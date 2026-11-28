@@ -129,7 +129,7 @@ jobs:
         if: steps.guard.outputs.skip != 'true'
         run: pnpm install --frozen-lockfile
       # The Rust core's WebAssembly module (public/core/sendit_core.wasm), which scripts/deploy.sh's
-      # `pnpm build` copies into the site: check.html's core section and the ?core= flag fetch it. Same
+      # `pnpm build` emits content-hashed into the site (vite.config.ts): check.html's core section and the ?core= flag fetch it. Same
       # toolchain (core/rust-toolchain.toml) and script as CI's build job; without it those 404 live.
       - name: Install the Rust toolchain (core/rust-toolchain.toml)
         if: steps.guard.outputs.skip != 'true'

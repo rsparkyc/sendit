@@ -18,8 +18,7 @@
 import { CAMPAIGN, evaluateMission, initialMissionPlan, makePlan, makeWorld, replayWithSamples, type MissionPlan } from '../app/mission-layer';
 import { BODY_DATA, ReplayEphemeris } from '../app/physics';
 import { replayOptions } from '../app/replay-options';
-import { compareFull, compileCore, CoreEngine } from '../app/core-engine';
-import { CORE_WASM_URL } from '../app/core-flag';
+import { compareFull, CoreEngine } from '../app/core-engine';
 import { CHECKPOINT_ASSET_URL } from '../physics/checkpoint-asset';
 import * as M2 from '../fixtures/model2-replay';
 import * as STAGED from '../fixtures/staged-replay';
@@ -39,29 +38,28 @@ export interface CoreCase {
 
 export interface CoreCheckResult {
   cases: CoreCase[];
-  /** Wall time, ms: loading (asset, module, engine), and all of it. */
+  /** Wall time, ms: loading (module compile on the page, asset, engine), and all of it. */
   loadMs: number;
   totalMs: number;
   moduleBytes: number;
 }
 
-self.onmessage = async () => {
+/** The page posts the core's module, compiled once on the main thread (core-module.ts), or why it failed. */
+export type CoreCheckInput = { module: WebAssembly.Module; moduleBytes: number; compileMs: number } | { error: string };
+
+self.onmessage = async (ev: MessageEvent<CoreCheckInput>) => {
   try {
     const t0 = performance.now();
-    const [asset, wasm] = await Promise.all([
-      fetch(CHECKPOINT_ASSET_URL).then(async (r) => {
-        if (!r.ok) throw new Error(`checkpoint asset: HTTP ${r.status}`);
-        return new Uint8Array(await r.arrayBuffer());
-      }),
-      fetch(new URL(CORE_WASM_URL, self.location.href)).then(async (r) => {
-        if (!r.ok) throw new Error(`core module: HTTP ${r.status} for ${CORE_WASM_URL} (build it with core/scripts/build-web.sh)`);
-        return new Uint8Array(await r.arrayBuffer());
-      }),
-    ]);
+    if ('error' in ev.data) throw new Error(`${ev.data.error} (build it with core/scripts/build-web.sh)`);
+    const { module, moduleBytes, compileMs } = ev.data;
+    const asset = await fetch(CHECKPOINT_ASSET_URL).then(async (r) => {
+      if (!r.ok) throw new Error(`checkpoint asset: HTTP ${r.status}`);
+      return new Uint8Array(await r.arrayBuffer());
+    });
     const eph = new ReplayEphemeris();
     eph.installCheckpoints(asset);
-    const engine = await CoreEngine.create(await compileCore(wasm), asset);
-    const loadMs = performance.now() - t0;
+    const engine = await CoreEngine.create(module, asset);
+    const loadMs = compileMs + performance.now() - t0;
     const world = makeWorld(eph.physics, BODY_DATA);
     const fp = world.fingerprint;
 
@@ -82,7 +80,7 @@ self.onmessage = async () => {
       // The whole ReplayResult and Evaluation, and every sample, bit for bit.
       out.push({ name: c.name, digest: ts.result.digest, coreDigest: core.result.digest, pinned: c.pinned, mismatch: compareFull({ result: ts.result, evaluation, samples: ts.samples }, core), samples: core.samples.length / 8, tsMs: b - a, coreMs: e - b });
     }
-    self.postMessage({ cases: out, loadMs, totalMs: performance.now() - t0, moduleBytes: wasm.length } satisfies CoreCheckResult);
+    self.postMessage({ cases: out, loadMs, totalMs: compileMs + performance.now() - t0, moduleBytes } satisfies CoreCheckResult);
   } catch (e) {
     self.postMessage({ error: e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e) });
   }

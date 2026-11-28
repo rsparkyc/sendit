@@ -40,7 +40,7 @@ test('?core=on: the game flies its replays in the Rust core', async ({ page }) =
 });
 
 test('?core=on falls back to the TypeScript when the module cannot load', async ({ page }) => {
-  await page.route('**/core/sendit_core.wasm', (r) => r.fulfill({ status: 404, body: 'gone' }));
+  await page.route('**/sendit_core*.wasm', (r) => r.fulfill({ status: 404, body: 'gone' }));
   await page.goto(`${BASE}/?core=on`);
   await page.waitForFunction(() => ((window as any).sendit?.coreStats?.tsRuns ?? 0) > 0, null, { timeout: 90_000 });
   const c = await page.evaluate(() => ({ ...(window as any).sendit.coreStats }));

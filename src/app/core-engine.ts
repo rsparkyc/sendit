@@ -5,15 +5,15 @@
  * proof and the rules that keep it). No DOM: runs in a worker, a page or Node.
  *
  * Not used by the game unless the feature flag (core-flag.ts) is on; the
- * module is fetched only then. The wasm file is built by
- * core/scripts/build-web.sh into public/core/ (not checked in).
+ * module is fetched only then, once per page (core-module.ts), and the
+ * compiled WebAssembly.Module is posted to each worker. The wasm file is
+ * built by core/scripts/build-web.sh into public/core/ (not checked in) and
+ * emitted content-hashed by the build (vite.config.ts).
  *
  * Memory protocol (core/src/wasm.rs): alloc, copy bytes in, call with
  * (pointer, length), read results from exported buffers, dealloc.
  */
 import { encodePlan, type Evaluation, type MissionDefinition, type MissionPlan, type Objective, type ReplayResult } from './mission-layer';
-
-export { CORE_WASM_URL } from './core-flag';
 
 export interface CoreReplay {
   outcome: string;

@@ -17,7 +17,8 @@
 import type { Evaluation, MissionPlan, ReplayResult } from './mission-layer';
 import type { Ephemeris } from './physics';
 import type { FromReplay, ToReplay } from './protocol';
-import { CORE_WASM_URL, coreMode, type CoreMode } from './core-flag';
+import { coreMode, type CoreMode } from './core-flag';
+import { coreModule } from './core-module';
 
 export const DEBOUNCE_MS = 12;
 export const CANCEL_AFTER_MS = 150;
@@ -84,7 +85,14 @@ export class ReplayClient {
       this.workerFailed(w, `replay worker failed: ${e.message || 'could not load or crashed'}`);
     };
     w.onmessageerror = () => this.workerFailed(w, 'replay worker: a message could not be read');
-    if (this.core.mode !== 'off') w.postMessage({ type: 'core', mode: this.core.mode, wasmUrl: new URL(CORE_WASM_URL, location.href).href } satisfies ToReplay);
+    if (this.core.mode !== 'off') {
+      // The page compiles the module once (core-module.ts) and hands each worker the compiled module.
+      w.postMessage({ type: 'core', mode: this.core.mode } satisfies ToReplay);
+      coreModule().then(
+        (module) => w.postMessage({ type: 'core-module', module, error: null } satisfies ToReplay),
+        (e: unknown) => w.postMessage({ type: 'core-module', module: null, error: e instanceof Error ? e.message : String(e) } satisfies ToReplay),
+      );
+    }
     return w;
   }
 
