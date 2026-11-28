@@ -168,10 +168,15 @@ test.describe('desktop', () => {
     const errors = watch(page);
     await fresh(page);
     const freeBefore = await page.evaluate(() => (window as any).sendit.layout.freeRect().right);
-    const n = await page.evaluate(() => (window as any).sendit.layout.entries.length);
+    const pops = page.locator('.dock.right .dock-body .undock:visible');
+    const n = await pops.count();
+    expect(n).toBeGreaterThanOrEqual(12);
     // Every panel has its own pop-out button; pop them out one by one.
-    for (let k = 0; k < n; k++) await page.locator('.dock.right .dock-body .undock').first().click();
+    for (let k = 0; k < n; k++) await pops.first().click();
     await expect(page.locator('.float-win')).toHaveCount(n);
+    // A panel the page hides for now (e.g. the leaderboard without a server) floats too, by its key.
+    const all = await page.evaluate(() => { const L = (window as any).sendit.layout; for (const e of L.entries) L.undock(e.key); return L.entries.length; });
+    await expect(page.locator('.float-win')).toHaveCount(all);
     expect((await box(page, '.dock.right')).width).toBeLessThan(80);
     expect(await page.evaluate(() => (window as any).sendit.layout.freeRect().right)).toBeLessThan(freeBefore);
     for (const w of await page.locator('.float-win').all()) {
@@ -247,7 +252,7 @@ test.describe('desktop', () => {
     expect(before.indexOf('time')).toBeGreaterThan(before.indexOf('info'));
     expect(before.slice(before.indexOf('view'), before.indexOf('view') + 3)).toEqual(['view', 'traj-view', 'info']);
     // Each panel has its own pop-out button (the readouts too, in a corner bar).
-    for (const name of ['View', 'Trajectory & overlays', 'Readouts', 'Time', 'Flight', 'Leaderboard', 'Spacecraft']) {
+    for (const name of ['View', 'Trajectory & overlays', 'Readouts', 'Time', 'Flight', 'Spacecraft']) {
       await expect(page.getByRole('button', { name: `Pop out ${name} into a floating window` })).toBeVisible();
     }
     await page.getByRole('button', { name: 'Pop out Trajectory & overlays into a floating window' }).click();
