@@ -58,19 +58,21 @@ test('?core=on falls back to the TypeScript when the module cannot load', async 
   expect(p.coreErrors).toBeGreaterThan(0);
 });
 
-test('?core=on: the planner corrects in the Rust core, to the same plan as the TypeScript', async ({ page }) => {
+test('?core=on: the planner corrects in the Rust core, to the same plan as the TypeScript', async ({ browser }) => {
   test.setTimeout(240_000);
   const warnings: string[] = [];
-  page.on('console', (m) => { if (m.type() === 'warning' && m.text().includes('sendit core')) warnings.push(m.text()); });
+  // A fresh context per engine: the page saves its plan on unload, so a reload in the same context would
+  // start the second run from the first run's corrected plan (and the added node would overlap it).
+  let page = await browser.newPage();
   const settled = () => page.waitForFunction(() => {
     const s = (window as any).sendit?.store.get();
     return s && s.replay && s.replay.plan === s.plan && s.replayStatus === 'idle' && s.replay.preview === null;
   }, null, { timeout: 120_000 });
   // "Target this flyby" on a lunar transfer burn (as planner.e2e.ts), once per engine.
   const correct = async (mode: 'off' | 'on') => {
-    await page.goto(`${BASE}/?core=${mode}`);
-    await page.evaluate(() => localStorage.clear());
-    await settled();
+    await page.close();
+    page = await browser.newPage();
+    page.on('console', (m) => { if (m.type() === 'warning' && m.text().includes('sendit core')) warnings.push(m.text()); });
     await page.goto(`${BASE}/?core=${mode}`);
     await settled();
     await page.evaluate(() => {
@@ -93,6 +95,7 @@ test('?core=on: the planner corrects in the Rust core, to the same plan as the T
   const ts = await correct('off');
   expect(ts.stats.core).toBe(0);
   const core = await correct('on');
+  await page.close();
   expect({ errors: core.stats.errors, typescript: core.stats.typescript, warnings }, JSON.stringify(core.stats)).toEqual({ errors: 0, typescript: 0, warnings: [] });
   expect(core.stats.core).toBeGreaterThan(10);
   // The corrected plan (every burn's numbers) is the TypeScript planner's.
