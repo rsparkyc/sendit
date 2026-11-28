@@ -1,0 +1,76 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  sendit leaderboard, native verifier (core/src/bin/lambda.rs): the Rust build
+  of the submit function's verification as a provided.al2023 arm64 custom
+  runtime, deployed alongside infra/leaderboard.yaml and receiving no traffic
+  (no function URL, no CloudFront permission, no table access). Invoked by
+  hand for measurements and shadow comparison only. A separate stack so the
+  production leaderboard template, and the automatic deploy's check that it
+  is unchanged, stay as they are. Deploy with scripts/deploy-leaderboard-rust.sh.
+
+Parameters:
+  ArtifactBucket:
+    Type: String
+    Description: Private S3 bucket (same region) holding the zip.
+  ArtifactKey:
+    Type: String
+    Description: Object key of the zip from core/scripts/package-lambda.sh (content-hash name).
+  LogRetentionDays:
+    Type: Number
+    Default: 14
+    AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90, 180, 365]
+
+Rules:
+  RequireUsEast1:
+    Assertions:
+      - Assert: !Equals [!Ref 'AWS::Region', us-east-1]
+        AssertDescription: Deploy this stack in us-east-1 (next to the leaderboard stack).
+
+Resources:
+  VerifyLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-verify'
+      RetentionInDays: !Ref LogRetentionDays
+
+  VerifyRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: leaderboard-rust-verify
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt VerifyLogGroup.Arn
+
+  VerifyFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-verify'
+      Description: sendit leaderboard native verifier (Rust, shadow; no traffic)
+      Runtime: provided.al2023
+      Architectures: [arm64]
+      Handler: bootstrap
+      Code: { S3Bucket: !Ref ArtifactBucket, S3Key: !Ref ArtifactKey }
+      Role: !GetAtt VerifyRole.Arn
+      # Same size as the TypeScript submit function (one full vCPU), for a like-for-like comparison.
+      MemorySize: 1769
+      Timeout: 40
+      ReservedConcurrentExecutions: 2
+      LoggingConfig: { LogGroup: !Ref VerifyLogGroup, LogFormat: Text }
+      Environment:
+        Variables:
+          MAX_BODY_BYTES: '20000'
+
+Outputs:
+  VerifyFunctionName:
+    Value: !Ref VerifyFunction
