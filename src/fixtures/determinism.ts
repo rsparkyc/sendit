@@ -4,8 +4,10 @@
  * engine whose physics drifts by even one ulp is caught.
  *
  * Do not change anything here without regenerating EXPECTED_HEX (and saying why):
- * the point is that these numbers never move.
+ * the point is that these numbers never move. EXPECTED_HEX lives in
+ * test/fixtures/golden.json ("determinism"), shared with the Rust core.
  */
+import GOLDEN from '../../test/fixtures/golden.json';
 import { FixedBodies, propagate, type Burn } from '../physics/spacecraft';
 
 export const GM_EARTH = 3.986004418e14;
@@ -52,12 +54,4 @@ export function toHex(values: ArrayLike<number>): string[] {
 }
 
 /** Final [x, y, z, vx, vy, vz, mass] at t1, recorded on V8 (Node, vitest). */
-export const EXPECTED_HEX: readonly string[] = [
-  '411aa7a37bb3bc76',
-  'c161fa6fe7646c9d',
-  'c1356c1e6a20aff5',
-  '40b9bf3496951c91',
-  '40a87fbbb081cd3a',
-  '40813171df732ba1',
-  '409364190a6de257',
-];
+export const EXPECTED_HEX: readonly string[] = GOLDEN.determinism;

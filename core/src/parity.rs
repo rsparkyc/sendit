@@ -551,25 +551,48 @@ pub fn eval_digests(eph: &mut ChebEphemeris, world: &World, order: &[f64]) -> [S
     [d[0].hex(), d[1].hex(), d[2].hex(), d[3].hex(), d[4].hex()]
 }
 
-/// The evaluation digests pinned in test/ephemeris-golden.test.ts.
-pub const GOLDEN_EVAL: [(&str, [&str; 5]); 5] = [
-    ("random", ["261000:9171d60c6ce5e3b8", "261000:9171d60c6ce5e3b8", "522000:82c96eaa2dffc3d5", "522000:965b9ca23aa9fcc7", "1134000:d62d40d35ff55e07"]),
-    ("boundaries", ["13050:201ad02ff97f504a", "13050:201ad02ff97f504a", "26100:9e67fba0028f6212", "26100:078eb3d8ee7000d0", "56700:143490ce1911c915"]),
-    ("ascending", ["52200:d664d112e3cb156b", "52200:d664d112e3cb156b", "104400:261e1a6d315cc001", "104400:7f229b290e82b6f4", "226800:679f22e7fdb47f67"]),
-    ("descending", ["52200:6d183e2aea51cfbc", "52200:6d183e2aea51cfbc", "104400:f51abd992531c9f0", "104400:1ba390edc5ca330e", "226800:c10a2dc356fbd9e1"]),
-    ("repeated", ["69600:7cdf8a6908631683", "69600:7cdf8a6908631683", "139200:4ecf8271731d99e0", "139200:37df1ba97aa83765", "302400:76af0d755b5f55bf"]),
-];
+/// The golden digests and pinned constants, shared with the TypeScript tests.
+pub const GOLDEN_JSON: &str = include_str!("../../test/fixtures/golden.json");
 
-/// The propagation digests pinned in test/ephemeris-golden.test.ts (names as in prop.txt).
-pub const GOLDEN_PROP: [(&str, &str); 4] = [
-    ("leo30", "185860:ea68c75025bc6e97"),
-    ("leoburns", "8590:ae68bf6567e1538c"),
-    ("helio", "790:2ab21683eb224e57"),
-    ("jovian", "2110:4de7f01a02f9252e"),
-];
+/// test/fixtures/golden.json, parsed.
+pub struct Golden {
+    /// Evaluation digests (test/ephemeris-golden.test.ts): order name, then
+    /// positions, evaluateNull, evaluateVel, bodyState, evaluateBodies.
+    pub eval: Vec<(String, [String; 5])>,
+    /// Propagation digests (names as in prop.txt).
+    pub prop: Vec<(String, String)>,
+    /// Final state of the canonical determinism scenario (src/fixtures/determinism.ts EXPECTED_HEX).
+    pub determinism: [u64; 7],
+}
 
-/// Final state of the canonical determinism scenario (src/fixtures/determinism.ts EXPECTED_HEX).
-pub const DETERMINISM_EXPECTED: [u64; 7] = [0x411aa7a37bb3bc76, 0xc161fa6fe7646c9d, 0xc1356c1e6a20aff5, 0x40b9bf3496951c91, 0x40a87fbbb081cd3a, 0x40813171df732ba1, 0x409364190a6de257];
+pub const EVAL_ORDERS: [&str; 5] = ["random", "boundaries", "ascending", "descending", "repeated"];
+pub const EVAL_NAMES: [&str; 5] = ["positions", "evaluateNull", "evaluateVel", "bodyState", "evaluateBodies"];
+
+pub fn golden() -> &'static Golden {
+    static G: std::sync::OnceLock<Golden> = std::sync::OnceLock::new();
+    G.get_or_init(|| {
+        let v = crate::json::parse(GOLDEN_JSON).expect("golden.json");
+        let eval = v.get("eval").expect("golden.json: eval");
+        let eval = EVAL_ORDERS
+            .iter()
+            .map(|o| {
+                let e = eval.get(o).unwrap_or_else(|| panic!("golden.json: eval.{o}"));
+                (o.to_string(), EVAL_NAMES.map(|n| e.str_of(n).to_string()))
+            })
+            .collect();
+        let prop = v
+            .get("prop")
+            .and_then(|p| p.as_object())
+            .expect("golden.json: prop")
+            .iter()
+            .map(|(k, d)| (k.clone(), d.as_str().expect("golden.json: prop digest").to_string()))
+            .collect();
+        let det = v.arr("determinism");
+        assert_eq!(det.len(), 7, "golden.json: determinism");
+        let determinism = std::array::from_fn(|i| u64::from_str_radix(det[i].as_str().unwrap(), 16).unwrap());
+        Golden { eval, prop, determinism }
+    })
+}
 
 pub fn golden_eval(eph: &mut ChebEphemeris, world: &World) -> Report {
     let mut r = Report::new("golden evaluation digests");
@@ -579,8 +602,8 @@ pub fn golden_eval(eph: &mut ChebEphemeris, world: &World) -> Report {
     let desc: Vec<f64> = asc.iter().rev().copied().collect();
     let rep: Vec<f64> = random[..200].iter().flat_map(|&t| [t, t, t + 1e-3, t]).collect();
     let orders: [&[f64]; 5] = [&random, &boundaries, &asc, &desc, &rep];
-    let names = ["positions", "evaluateNull", "evaluateVel", "bodyState", "evaluateBodies"];
-    for (i, (name, want)) in GOLDEN_EVAL.iter().enumerate() {
+    let names = EVAL_NAMES;
+    for (i, (name, want)) in golden().eval.iter().enumerate() {
         let got = eval_digests(eph, world, orders[i]);
         for k in 0..5 {
             r.checked += 1;
@@ -770,7 +793,7 @@ pub fn prop(text: &str, eph: &mut ChebEphemeris, fm: &mut ForceModel, section: &
                         r.fail(format!("{}: Rust took {} steps, TypeScript {}", c.name, run.steps.len(), k));
                     }
                 }
-                if let Some((_, g)) = GOLDEN_PROP.iter().find(|(n, _)| *n == c.name) {
+                if let Some((_, g)) = golden().prop.iter().find(|(n, _)| *n == c.name) {
                     r.checked += 1;
                     if run.digest != *g {
                         r.fail(format!("{}: digest got {} want {g} (golden test)", c.name, run.digest));
@@ -784,7 +807,7 @@ pub fn prop(text: &str, eph: &mut ChebEphemeris, fm: &mut ForceModel, section: &
                 for i in 0..7 {
                     let w = u64::from_str_radix(l.word(), 16).unwrap();
                     r.cmp(run.result.y[i], f64::from_bits(w), || format!("{name}: EXPECTED_HEX[{i}]"));
-                    r.cmp(run.result.y[i], f64::from_bits(DETERMINISM_EXPECTED[i]), || format!("{name}: pinned EXPECTED_HEX[{i}]"));
+                    r.cmp(run.result.y[i], f64::from_bits(golden().determinism[i]), || format!("{name}: pinned EXPECTED_HEX[{i}]"));
                 }
             }
             w => panic!("{section} line {ln}: {w}"),

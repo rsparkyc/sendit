@@ -1,0 +1,17 @@
+{
+  "_comment": "Golden digests and pinned constants shared by the TypeScript tests (test/ephemeris-golden.test.ts, src/fixtures/determinism.ts) and the Rust core (core/src/parity.rs). Never re-record a value to make a test pass: undo the change instead (see test/ephemeris-golden.test.ts).",
+  "eval": {
+    "random": { "positions": "261000:9171d60c6ce5e3b8", "evaluateNull": "261000:9171d60c6ce5e3b8", "evaluateVel": "522000:82c96eaa2dffc3d5", "bodyState": "522000:965b9ca23aa9fcc7", "evaluateBodies": "1134000:d62d40d35ff55e07" },
+    "boundaries": { "positions": "13050:201ad02ff97f504a", "evaluateNull": "13050:201ad02ff97f504a", "evaluateVel": "26100:9e67fba0028f6212", "bodyState": "26100:078eb3d8ee7000d0", "evaluateBodies": "56700:143490ce1911c915" },
+    "ascending": { "positions": "52200:d664d112e3cb156b", "evaluateNull": "52200:d664d112e3cb156b", "evaluateVel": "104400:261e1a6d315cc001", "bodyState": "104400:7f229b290e82b6f4", "evaluateBodies": "226800:679f22e7fdb47f67" },
+    "descending": { "positions": "52200:6d183e2aea51cfbc", "evaluateNull": "52200:6d183e2aea51cfbc", "evaluateVel": "104400:f51abd992531c9f0", "bodyState": "104400:1ba390edc5ca330e", "evaluateBodies": "226800:c10a2dc356fbd9e1" },
+    "repeated": { "positions": "69600:7cdf8a6908631683", "evaluateNull": "69600:7cdf8a6908631683", "evaluateVel": "139200:4ecf8271731d99e0", "bodyState": "139200:37df1ba97aa83765", "evaluateBodies": "302400:76af0d755b5f55bf" }
+  },
+  "prop": {
+    "leo30": "185860:ea68c75025bc6e97",
+    "leoburns": "8590:ae68bf6567e1538c",
+    "helio": "790:2ab21683eb224e57",
+    "jovian": "2110:4de7f01a02f9252e"
+  },
+  "determinism": ["411aa7a37bb3bc76", "c161fa6fe7646c9d", "c1356c1e6a20aff5", "40b9bf3496951c91", "40a87fbbb081cd3a", "40813171df732ba1", "409364190a6de257"]
+}
