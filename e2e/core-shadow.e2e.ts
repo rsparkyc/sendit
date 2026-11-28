@@ -25,3 +25,26 @@ test('?core=shadow: the game\'s replays are bit-identical in the Rust core', asy
   expect({ mode: c.mode, mismatches: c.mismatches, errors: c.errors, warnings }, JSON.stringify(c)).toEqual({ mode: 'shadow', mismatches: 0, errors: 0, warnings: [] });
   expect(c.compared).toBeGreaterThan(0);
 });
+
+test('?core=on: the game flies its replays in the Rust core', async ({ page }) => {
+  const warnings: string[] = [];
+  page.on('console', (m) => { if (m.type() === 'warning' && m.text().includes('sendit core')) warnings.push(m.text()); });
+  await page.goto(`${BASE}/?core=on`);
+  await page.waitForFunction(() => {
+    const c = (window as any).sendit?.coreStats;
+    return c && (c.coreRuns > 0 || c.errors > 0);
+  }, null, { timeout: 90_000 });
+  const c = await page.evaluate(() => ({ ...(window as any).sendit.coreStats }));
+  expect({ mode: c.mode, errors: c.errors, fallbacks: c.fallbacks, tsRuns: c.tsRuns, warnings }, JSON.stringify(c)).toEqual({ mode: 'on', errors: 0, fallbacks: 0, tsRuns: 0, warnings: [] });
+  expect(c.coreRuns).toBeGreaterThan(0);
+});
+
+test('?core=on falls back to the TypeScript when the module cannot load', async ({ page }) => {
+  await page.route('**/core/sendit_core.wasm', (r) => r.fulfill({ status: 404, body: 'gone' }));
+  await page.goto(`${BASE}/?core=on`);
+  await page.waitForFunction(() => ((window as any).sendit?.coreStats?.tsRuns ?? 0) > 0, null, { timeout: 90_000 });
+  const c = await page.evaluate(() => ({ ...(window as any).sendit.coreStats }));
+  expect(c.coreRuns).toBe(0);
+  expect(c.fallbacks).toBeGreaterThan(0);
+  expect(c.last).toContain('core module did not load');
+});

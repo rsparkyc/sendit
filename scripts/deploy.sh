@@ -50,8 +50,13 @@ aws s3 sync dist/assets "s3://$BUCKET/assets" --exclude '*' --include '*.webp' \
 aws s3 sync dist/assets "s3://$BUCKET/assets" --exclude '*.js' --exclude '*.mjs' --exclude '*.wasm' --exclude '*.webp' \
   --cache-control "$IMMUTABLE"
 
-# 2. Everything else (index.html and any unhashed public/ files): always revalidate.
-aws s3 sync dist "s3://$BUCKET" --exclude 'assets/*' --cache-control "$REVALIDATE"
+# 2. Everything else (index.html and any unhashed public/ files): always revalidate. The Rust core's
+#    module (public/core/, unhashed) as application/wasm, so browsers can compile it while streaming.
+if [[ -d dist/core ]]; then
+  aws s3 sync dist/core "s3://$BUCKET/core" --exclude '*' --include '*.wasm' \
+    --content-type application/wasm --cache-control "$REVALIDATE"
+fi
+aws s3 sync dist "s3://$BUCKET" --exclude 'assets/*' --exclude 'core/*.wasm' --cache-control "$REVALIDATE"
 
 # 3. Remove files no longer in the build. Old hashed assets are deleted too; a client
 #    holding a stale index.html for longer than this window would 404, acceptable here.

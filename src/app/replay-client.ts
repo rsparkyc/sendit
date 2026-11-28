@@ -60,9 +60,13 @@ export class ReplayClient {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private failures = 0;
   readonly stats = { runs: 0, cancels: 0, lastLatencyMs: 0, lastReplayMs: 0, latencies: [] as number[] };
-  /** Rust core shadow mode (core-flag.ts): replays compared, mismatches, the last mismatch or error, timings. */
-  readonly core: { mode: CoreMode; compared: number; mismatches: number; errors: number; last: string | null; lastTsMs: number; lastCoreMs: number } =
-    { mode: coreMode(), compared: 0, mismatches: 0, errors: 0, last: null, lastTsMs: 0, lastCoreMs: 0 };
+  /**
+   * Rust core (core-flag.ts). shadow: replays compared, mismatches, timings. on: full results the core
+   * computed (coreRuns) and the TypeScript computed (tsRuns: before the core loaded, or after a fallback).
+   * Both: errors, fallbacks (a worker gave up the core), the last mismatch or error.
+   */
+  readonly core: { mode: CoreMode; compared: number; mismatches: number; errors: number; fallbacks: number; coreRuns: number; tsRuns: number; last: string | null; lastTsMs: number; lastCoreMs: number } =
+    { mode: coreMode(), compared: 0, mismatches: 0, errors: 0, fallbacks: 0, coreRuns: 0, tsRuns: 0, last: null, lastTsMs: 0, lastCoreMs: 0 };
 
   constructor(
     private readonly eph: Ephemeris,
@@ -184,8 +188,9 @@ export class ReplayClient {
     }
     if (m.type === 'core-error') {
       this.core.errors++;
+      if (m.fallback) this.core.fallbacks++;
       this.core.last = m.message;
-      console.warn(`sendit core (shadow): ${m.message}`);
+      console.warn(`sendit core (${this.core.mode}): ${m.message}`);
       return;
     }
     if (m.type === 'chunk') {
@@ -215,6 +220,13 @@ export class ReplayClient {
       this.stats.runs++;
       this.stats.lastLatencyMs = latencyMs;
       this.stats.lastReplayMs = m.ms;
+      if (m.engine === 'core') {
+        this.core.coreRuns++;
+        this.core.lastCoreMs = m.ms;
+      } else {
+        this.core.tsRuns++;
+        this.core.lastTsMs = m.ms;
+      }
       this.stats.latencies.push(latencyMs);
       if (this.stats.latencies.length > 200) this.stats.latencies.shift();
       this.hooks.onResult({ plan: f.plan, result: m.result, evaluation: m.evaluation, samples: m.samples, replayMs: m.ms, latencyMs, stale: this.queued !== null, preview: null });

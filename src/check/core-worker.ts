@@ -15,10 +15,10 @@
  * initial plan of every campaign mission of 12 days or less (mission options:
  * their spheres, stopOnAtmosphere, vehicle ascents).
  */
-import { CAMPAIGN, initialMissionPlan, makePlan, makeWorld, replayWithSamples, type MissionPlan } from '../app/mission-layer';
+import { CAMPAIGN, evaluateMission, initialMissionPlan, makePlan, makeWorld, replayWithSamples, type MissionPlan } from '../app/mission-layer';
 import { BODY_DATA, ReplayEphemeris } from '../app/physics';
 import { replayOptions } from '../app/replay-options';
-import { compareReplays, compileCore, CoreEngine } from '../app/core-engine';
+import { compareFull, compileCore, CoreEngine } from '../app/core-engine';
 import { CORE_WASM_URL } from '../app/core-flag';
 import { CHECKPOINT_ASSET_URL } from '../physics/checkpoint-asset';
 import * as M2 from '../fixtures/model2-replay';
@@ -75,10 +75,12 @@ self.onmessage = async () => {
       const def = CAMPAIGN.find((m) => m.id === c.missionId) ?? null;
       const a = performance.now();
       const ts = replayWithSamples(c.plan, world, replayOptions(def), 6);
+      const evaluation = evaluateMission(def, ts.result, world, c.plan.epoch, c.plan);
       const b = performance.now();
-      const core = engine.replay(c.plan, c.missionId, 6);
+      const core = engine.replayFull(c.plan, c.missionId, def, 6);
       const e = performance.now();
-      out.push({ name: c.name, digest: ts.result.digest, coreDigest: core.digest, pinned: c.pinned, mismatch: compareReplays(ts, core), samples: core.samples.length / 8, tsMs: b - a, coreMs: e - b });
+      // The whole ReplayResult and Evaluation, and every sample, bit for bit.
+      out.push({ name: c.name, digest: ts.result.digest, coreDigest: core.result.digest, pinned: c.pinned, mismatch: compareFull({ result: ts.result, evaluation, samples: ts.samples }, core), samples: core.samples.length / 8, tsMs: b - a, coreMs: e - b });
     }
     self.postMessage({ cases: out, loadMs, totalMs: performance.now() - t0, moduleBytes: wasm.length } satisfies CoreCheckResult);
   } catch (e) {

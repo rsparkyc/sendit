@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { compareReplays, compileCore, CoreEngine } from './core-engine';
+import { compareFull, compareReplays, compileCore, CoreEngine } from './core-engine';
 import { coreMode } from './core-flag';
-import { CAMPAIGN, initialMissionPlan, makePlan, makeWorld, replayWithSamples } from './mission-layer';
+import { CAMPAIGN, evaluateMission, initialMissionPlan, makePlan, makeWorld, replayWithSamples } from './mission-layer';
 import { BODY_DATA, ReplayEphemeris } from './physics';
 import { replayOptions } from './replay-options';
 import * as M2 from '../fixtures/model2-replay';
@@ -32,9 +32,13 @@ describe.skipIf(!existsSync(WASM))('the Rust core as the replay engine (Node, wa
     ];
     for (const c of cases) {
       for (const perStep of [2, 12]) {
-        const ts = replayWithSamples(c.plan, world, replayOptions(CAMPAIGN.find((m) => m.id === c.id) ?? null), perStep);
+        const def = CAMPAIGN.find((m) => m.id === c.id) ?? null;
+        const ts = replayWithSamples(c.plan, world, replayOptions(def), perStep);
         const core = engine.replay(c.plan, c.id, perStep);
         expect(compareReplays(ts, core), `${c.id} ${c.plan.epoch} perStep ${perStep}`).toBeNull();
+        // The full result (every ReplayResult and Evaluation field) as the 'on' mode uses it.
+        const evaluation = evaluateMission(def, ts.result, world, c.plan.epoch, c.plan);
+        expect(compareFull({ result: ts.result, evaluation, samples: ts.samples }, engine.replayFull(c.plan, c.id, def, perStep)), `${c.id} full`).toBeNull();
         if (c.pinned) expect(core.digest).toBe(c.pinned);
       }
     }

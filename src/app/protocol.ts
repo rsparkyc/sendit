@@ -18,7 +18,7 @@ export type ToReplay =
   /** Chunks the main thread already has (a respawned worker starts with these). */
   | { type: 'chunks'; chunks: { k: number; coeffs: Float64Array }[] }
   | { type: 'run'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string }
-  /** Feature flag (core-flag.ts): 'shadow' loads the Rust core and checks every full replay against it. */
+  /** Feature flag (core-flag.ts): 'shadow' checks every full replay against the Rust core; 'on' flies them in it. */
   | { type: 'core'; mode: import('./core-flag').CoreMode; wasmUrl: string };
 
 export type FromReplay =
@@ -36,6 +36,8 @@ export type FromReplay =
       ms: number;
       /** Non-null for a preview: the plan was flown only to this mission time (s), not scored. */
       preview: number | null;
+      /** Which engine computed it: the Rust core ('on' mode) or the TypeScript. */
+      engine?: 'core' | 'typescript';
     }
   | { type: 'error'; id: number; message: string }
   /**
@@ -44,7 +46,8 @@ export type FromReplay =
    * core could not load or failed (the TypeScript result stands either way).
    */
   | { type: 'core-parity'; id: number; mismatch: string | null; tsMs: number; coreMs: number; samples: number }
-  | { type: 'core-error'; message: string };
+  /** The core failed (load or run). fallback: 'on' mode, the worker flies TypeScript from now on. */
+  | { type: 'core-error'; message: string; fallback: boolean };
 
 // ---------------------------------------------------------------------------
 // Planner worker (planner-worker.ts): porkchop grids, departure burns, the
