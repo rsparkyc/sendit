@@ -10,7 +10,8 @@
  *    over one scrolling column. Tabs and column follow one list, TABS (so the
  *    two orders cannot drift): Nodes (list and the selected node's editor)
  *    first, then Mission, Start and Vehicle (set once; each collapses by its
- *    header to a one-line summary, remembered), Events, Results, Orbit, View;
+ *    header to a one-line summary, remembered), Events, Results, Orbit, View,
+ *    Time;
  *    within a tab, panels keep the order main.ts adds them in. The tab of the section at the
  *    top of the column is highlighted as it scrolls. The orbit at the cursor is
  *    also a one-line strip above the timeline, next to the map. The dock
@@ -23,11 +24,16 @@
  *    half, full), dragged by its grip or set by tapping a tab.
  *
  * Floating windows (desktop and landscape tablets, not phones: floatAllowed):
- * the first panel of each tab has an undock button that moves the tab's
- * panels (the same nodes) into a window over the map (float-window.ts); its
- * tab stays in the strip, marked floating, and brings the window to front.
- * Which tabs float, and each window's place, size, collapse and opacity, are
- * remembered per mode; phones dock everything without forgetting them.
+ * every panel has its own pop-out button (in its header) that moves that panel
+ * (the same node) into a window over the map (float-window.ts). Its tab keeps
+ * showing the panels still docked; once all of a tab's panels float, the tab
+ * stays in the strip, marked floating, and brings its windows to front.
+ * Pressing a tab, or showTab, also brings that tab's floating panels to front.
+ * Docking a panel back returns it to its place in its tab (the order panels
+ * were added in). Which panels float, and each window's place, size, collapse
+ * and opacity, are remembered per mode, keyed by panel (layouts saved by older
+ * versions, keyed by tab, are dropped); phones dock everything without
+ * forgetting them.
  *
  * In every mode a compact status bar (time, play / warp, outcome, the one
  * number that matters now) and the timeline stay visible. The 3D view always
@@ -39,7 +45,7 @@ import { armClickBlock, onTap, ownTap } from './tap';
 import { DEFAULT_OPACITY, defaultRect, emptyFloats, floatAllowed, parseFloats, type FloatModes } from './float-geom';
 import { FloatWindow } from './float-window';
 
-export type TabId = 'nodes' | 'mission' | 'start' | 'vehicle' | 'events' | 'results' | 'orbit' | 'view';
+export type TabId = 'nodes' | 'mission' | 'start' | 'vehicle' | 'events' | 'results' | 'orbit' | 'view' | 'time';
 export type Mode = 'wide' | 'side' | 'sheet';
 export type SheetState = 'peek' | 'half' | 'full';
 export type Dock = 'left' | 'right' | 'bottom';
@@ -58,6 +64,7 @@ export const TABS: readonly { id: TabId; label: string; icon: string }[] = [
   { id: 'results', label: 'Results', icon: '★' },
   { id: 'orbit', label: 'Orbit', icon: '◯' },
   { id: 'view', label: 'View', icon: '◐' },
+  { id: 'time', label: 'Time', icon: '◷' },
 ];
 const TAB_IDS = TABS.map((t) => t.id);
 
@@ -78,6 +85,10 @@ interface Entry {
   tab: TabId;
   dock: Dock;
   order: number;
+  /** Panel key: its section class (persistence, window id). */
+  key: string;
+  /** Its title (window title, pop-out button). */
+  label: string;
 }
 
 export interface FreeRect {
@@ -135,7 +146,8 @@ export class Layout {
         this.collapsed = { ...this.collapsed, ...(saved.collapsed ?? {}) };
         for (const k of ['left', 'right'] as const) if (typeof saved.widths?.[k] === 'number') this.widths[k] = clampWidth(saved.widths[k]);
         if (Array.isArray(saved.panels)) this.panelCollapsed = new Set(saved.panels.filter((x: unknown) => typeof x === 'string'));
-        this.floats = parseFloats(saved.floats, TAB_IDS);
+        // Per-panel windows. (`floats`, from versions that floated whole tabs, is dropped.)
+        this.floats = parseFloats(saved.panelFloats);
         for (const m of Object.values(this.floats)) for (const f of Object.values(m)) this.zTop = Math.max(this.zTop, f.z);
       }
       else if (window.innerHeight < 520 && window.innerWidth > window.innerHeight) this.collapsed.side = true; // landscape phone: map first
@@ -160,7 +172,7 @@ export class Layout {
         el('span', { className: 'tab-float', ariaHidden: 'true', textContent: '⧉' }));
       b.setAttribute('aria-controls', 'sheet-body');
       onTap(b, () => this.pressTab(t.id));
-      b.ondblclick = () => { if (this.isFloating(t.id)) this.dock(t.id); };
+      b.ondblclick = () => { if (this.isFloating(t.id)) for (const e of this.entries) if (e.tab === t.id) this.dock(e.key); };
       b.onkeydown = (e) => {
         if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
         e.preventDefault();
@@ -210,9 +222,11 @@ export class Layout {
 
   /** Register a panel: its tab (sheet / side modes) and dock (wide mode), in order. */
   add(panel: HTMLElement, tab: TabId, dock: Dock, order = this.entries.length): void {
-    this.entries.push({ el: panel, tab, dock, order });
-    // Panel collapse by its header, remembered across reloads (sections from dom.ts).
     const key = this.panelKey(panel);
+    const label = panel.getAttribute('aria-label') || TABS.find((t) => t.id === tab)!.label;
+    const id = key ?? `panel-${order}`;
+    this.entries.push({ el: panel, tab, dock, order, key: id, label });
+    // Panel collapse by its header, remembered across reloads (sections from dom.ts).
     const head = panel.querySelector(':scope > .sec-h > .sec-title') as HTMLElement | null;
     if (key && head) {
       if (this.panelCollapsed.has(key)) {
@@ -226,16 +240,14 @@ export class Layout {
         this.emit();
       });
     }
-    // Undock: shown on the first panel of each tab (place()); it floats the whole tab.
-    if (head) {
-      const label = TABS.find((t) => t.id === tab)!.label;
-      const u = el('button', { className: 'btn small undock', type: 'button', textContent: '⧉', title: `Pop out ${label} into a floating window` });
-      u.setAttribute('aria-label', `Pop out ${label} into a floating window`);
-      // Touch taps act on pointerup and swallow the click that may follow (tap.ts): the browser may drop that
-      // click, or deliver it late onto the next tab's button, which lands under the finger once this tab floats.
-      onTap(u, (e) => this.undock(tab, e.type));
-      head.parentElement!.append(u);
-    }
+    // Undock: every panel, in its header (a panel without one gets a small corner bar); it floats that panel.
+    const u = el('button', { className: 'btn small undock', type: 'button', textContent: '⧉', title: `Pop out ${label} into a floating window` });
+    u.setAttribute('aria-label', `Pop out ${label} into a floating window`);
+    // Touch taps act on pointerup and swallow the click that may follow (tap.ts): the browser may drop that
+    // click, or deliver it late onto the next panel's button, which lands under the finger once this one floats.
+    onTap(u, (e) => this.undock(id, e.type));
+    if (head) head.parentElement!.append(u);
+    else panel.prepend(el('div', { className: 'pop-bar' }, u));
     this.entries.sort((a, b) => a.order - b.order);
     this.place();
   }
@@ -248,9 +260,11 @@ export class Layout {
 
   /** Bring a tab forward (sheet / side modes; in wide mode, scroll its first panel into view; floating: its window to front). */
   showTab(tab: TabId, open = true): void {
-    const w = this.windowOf(tab);
-    if (w) {
-      this.front(tab);
+    // The tab's floating panels come to front (expanded); all of them floating: that is all there is to show.
+    for (const e of orderEntries(this.entries)) {
+      const w = e.tab === tab ? this.windowOf(e.key) : null;
+      if (!w) continue;
+      this.front(e.key);
       if (open && w.state.collapsed) {
         w.state.collapsed = false;
         w.render();
@@ -258,18 +272,18 @@ export class Layout {
         this.persist();
       }
       w.flash();
-      return;
     }
+    if (this.isFloating(tab)) return;
     this.tab = tab;
     if (this.mode === 'sheet' && open && this.sheetState === 'peek') this.sheetState = 'half';
     if (this.mode === 'side' && open) this.collapsed.side = false;
     if (this.mode === 'wide') {
-      const e = this.entries.find((x) => x.tab === tab && x.dock !== 'bottom');
+      const e = orderEntries(this.entries).find((x) => x.tab === tab && x.dock !== 'bottom' && !this.windowOf(x.key));
       if (e) {
         e.el.classList.remove('collapsed');
-        const side = e.dock === 'left' ? 'left' : e.dock === 'right' ? 'right' : null;
-        if (side && this.collapsed[side]) {
-          this.collapsed[side] = false;
+        // Wide mode has one column, the right dock, whatever side the panel was registered on (#21).
+        if (this.collapsed.right) {
+          this.collapsed.right = false;
           this.persist();
         }
         this.scrolling = true;
@@ -311,7 +325,7 @@ export class Layout {
 
   private persist(): void {
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify({ tab: this.tab, collapsed: this.collapsed, widths: this.widths, panels: [...this.panelCollapsed], floats: this.floats }));
+      localStorage.setItem(STORE_KEY, JSON.stringify({ tab: this.tab, collapsed: this.collapsed, widths: this.widths, panels: [...this.panelCollapsed], panelFloats: this.floats }));
     } catch {
       /* not persistent */
     }
@@ -333,34 +347,41 @@ export class Layout {
     return floatAllowed(m, window.innerWidth, window.innerHeight) ? m : null;
   }
 
-  /** Is this tab in a floating window now? */
+  /** Is every panel of this tab in a floating window now? */
   isFloating(tab: TabId): boolean {
-    return this.windowOf(tab) !== null;
+    const es = this.entries.filter((e) => e.tab === tab);
+    return es.length > 0 && es.every((e) => this.windowOf(e.key) !== null);
   }
 
-  private windowOf(tab: TabId): FloatWindow | null {
+  /** Is this panel (by key) in a floating window now? */
+  isPanelFloating(key: string): boolean {
+    return this.windowOf(key) !== null;
+  }
+
+  private windowOf(key: string): FloatWindow | null {
     const fm = this.floatMode();
-    return fm ? this.windows.get(`${fm}:${tab}`) ?? null : null;
+    return fm ? this.windows.get(`${fm}:${key}`) ?? null : null;
   }
 
   /** Last pop-out requests and what came of them (diagnostics for tests; a few entries). */
   readonly undockLog: string[] = [];
 
-  /** Move a tab's panels into a floating window over the map (idempotent). */
-  undock(tab: TabId, via = 'call'): void {
+  /** Move one panel (by key) into a floating window over the map (idempotent). */
+  undock(key: string, via = 'call'): void {
     const fm = this.floatMode();
     const note = (what: string) => {
-      this.undockLog.push(`${Math.round(performance.now())} ${tab} via ${via}: ${what}`);
+      this.undockLog.push(`${Math.round(performance.now())} ${key} via ${via}: ${what}`);
       if (this.undockLog.length > 20) this.undockLog.shift();
     };
+    if (!this.entries.some((e) => e.key === key)) return note('no such panel');
     if (!fm) return note(`no floating in mode ${this.mode} at ${window.innerWidth}x${window.innerHeight}`);
-    if (this.floats[fm][tab] && this.windowOf(tab)) return note('already floating');
-    if (!this.floats[fm][tab]) {
+    if (this.floats[fm][key] && this.windowOf(key)) return note('already floating');
+    if (!this.floats[fm][key]) {
       const W = window.innerWidth;
       const H = window.innerHeight;
       const f = this.freeRect();
       const k = Object.keys(this.floats[fm]).length;
-      this.floats[fm][tab] = { ...defaultRect(tab, k, { left: f.left, top: f.top, right: W - f.right, bottom: H - f.bottom }), collapsed: false, opacity: DEFAULT_OPACITY, z: ++this.zTop };
+      this.floats[fm][key] = { ...defaultRect(key, k, { left: f.left, top: f.top, right: W - f.right, bottom: H - f.bottom }), collapsed: false, opacity: DEFAULT_OPACITY, z: ++this.zTop };
     }
     try {
       this.place();
@@ -368,10 +389,10 @@ export class Layout {
       note(`error ${e}`);
       throw e;
     }
-    note(this.windowOf(tab) ? 'floated' : 'no window made');
+    note(this.windowOf(key) ? 'floated' : 'no window made');
     this.persist();
     this.apply();
-    const w = this.windowOf(tab);
+    const w = this.windowOf(key);
     if (w) {
       w.clamp();
       w.root.focus({ preventScroll: true });
@@ -379,29 +400,32 @@ export class Layout {
     }
   }
 
-  /** Put a floating tab back in the dock (and show it there). */
-  dock(tab: TabId): void {
+  /** Put a floating panel back in its place in the dock (and show its tab there). */
+  dock(key: string): void {
     const fm = this.floatMode();
-    if (!fm || !this.floats[fm][tab]) return;
-    delete this.floats[fm][tab];
+    const e = this.entries.find((x) => x.key === key);
+    if (!fm || !e || !this.floats[fm][key]) return;
+    delete this.floats[fm][key];
     this.place();
-    this.showTab(tab);
-    this.tabButtons.get(tab)?.focus({ preventScroll: true });
+    this.showTab(e.tab);
+    this.tabButtons.get(e.tab)?.focus({ preventScroll: true });
   }
 
-  private front(tab: TabId): void {
-    const w = this.windowOf(tab);
+  private front(key: string): void {
+    const w = this.windowOf(key);
     if (!w || w.state.z === this.zTop) return;
     w.state.z = ++this.zTop;
     w.render();
     this.persist();
   }
 
-  /** Create / remove windows to match the floating tabs of the current mode. */
+  /** Create / remove windows to match the floating panels of the current mode. */
   private syncWindows(): void {
     const fm = this.floatMode();
     this.floatShown = fm;
-    const want = new Set(fm ? Object.keys(this.floats[fm]).map((t) => `${fm}:${t}`) : []);
+    const byKey = new Map(this.entries.map((e) => [e.key, e]));
+    // Saved windows for panels not (yet) registered wait in `floats` without a window.
+    const want = new Set(fm ? Object.keys(this.floats[fm]).filter((k) => byKey.has(k)).map((k) => `${fm}:${k}`) : []);
     for (const [k, w] of this.windows) {
       if (!want.has(k)) {
         w.root.remove();
@@ -409,16 +433,17 @@ export class Layout {
       }
     }
     if (!fm) return;
-    for (const [tab, st] of Object.entries(this.floats[fm])) {
-      const k = `${fm}:${tab}`;
-      if (this.windows.has(k)) continue;
-      const id = tab as TabId;
-      const w = new FloatWindow(tab, TABS.find((t) => t.id === tab)!.label, st, {
+    for (const [key, st] of Object.entries(this.floats[fm])) {
+      const e = byKey.get(key);
+      const k = `${fm}:${key}`;
+      if (!e || this.windows.has(k)) continue;
+      const w = new FloatWindow(key, e.label, st, {
         changed: () => this.persist(),
-        dock: () => this.dock(id),
-        front: () => this.front(id),
-        escape: () => this.tabButtons.get(id)?.focus(),
+        dock: () => this.dock(key),
+        front: () => this.front(key),
+        escape: () => this.tabButtons.get(e.tab)?.focus(),
       });
+      w.root.dataset.tab = e.tab;
       this.windows.set(k, w);
       this.floatLayer.append(w.root);
       w.clamp();
@@ -432,14 +457,10 @@ export class Layout {
     else if (this.tabRow.parentElement !== this.sheet) this.sheet.insertBefore(this.tabRow, this.sheetBody);
     this.syncWindows();
     const active = document.activeElement as HTMLElement | null;
-    const seen = new Set<TabId>();
     for (const e of orderEntries(this.entries)) {
-      const w = this.windowOf(e.tab);
+      const w = this.windowOf(e.key);
       const target = w ? w.body : this.mode === 'wide' ? (e.dock === 'bottom' ? this.bottomExtra : this.rightBody) : this.sheetBody;
       if (e.el.parentElement !== target || target.lastElementChild !== e.el) target.append(e.el);
-      const u = e.el.querySelector(':scope > .sec-h > .undock') as HTMLElement | null;
-      if (u) u.hidden = seen.has(e.tab);
-      seen.add(e.tab);
     }
     // Moving a node drops its focus: give it back (typing is never interrupted).
     if (active && active !== document.activeElement && active.isConnected && !active.closest('[hidden]')) active.focus({ preventScroll: true });
@@ -469,14 +490,14 @@ export class Layout {
     r.dataset.float = String(this.floatMode() !== null);
     r.dataset.allFloating = String(allFloat);
     if (allFloat) r.dataset[this.mode === 'wide' ? 'rightCollapsed' : 'sideCollapsed'] = 'true';
-    for (const e of this.entries) e.el.hidden = tabbed && !this.isFloating(e.tab) && e.tab !== this.tab;
+    for (const e of this.entries) e.el.hidden = tabbed && !this.windowOf(e.key) && e.tab !== this.tab;
     for (const [id, b] of this.tabButtons) {
       const fl = this.isFloating(id);
       b.classList.toggle('floating', fl);
-      b.title = fl ? 'Floating window: click to bring it to front, double-click to dock it back' : '';
+      b.title = fl ? 'Floating windows: click to bring them to front, double-click to dock them back' : '';
       // Named even when the collapsed rail hides the label (display: none), and say when it is a floating window.
       const label = TABS.find((t) => t.id === id)!.label;
-      b.setAttribute('aria-label', fl ? `${label} (floating window)` : label);
+      b.setAttribute('aria-label', fl ? `${label} (floating)` : label);
       const on = !fl && id === this.tab && (this.mode === 'sheet' ? this.sheetState !== 'peek' : this.mode === 'side' ? !this.collapsed.side : !this.collapsed.right);
       b.setAttribute('aria-selected', String(id === this.tab));
       b.classList.toggle('active', on);

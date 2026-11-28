@@ -381,7 +381,7 @@ function eventTargets(): string[] {
 const leaderboard = new LeaderboardPanel(store, editor);
 hudRoot.append(leaderboard.dialog);
 // One instance of each panel; the layout puts it in a dock (wide) or a tab (side / sheet).
-layout.add(hud.timePanel, 'view', 'left');
+layout.add(hud.timePanel, 'time', 'left');
 layout.add(new MissionPanel(ui).root, 'mission', 'left');
 layout.add(new ResultsPanel(ui).root, 'results', 'left');
 layout.add(leaderboard.root, 'results', 'left');

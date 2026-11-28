@@ -5,15 +5,15 @@ import { TABS, orderEntries, type TabId } from './layout';
 
 describe('panel order', () => {
   it('tabs: Nodes first, then the set-once tabs, then the rest', () => {
-    expect(TABS.map((t) => t.label)).toEqual(['Nodes', 'Mission', 'Start', 'Vehicle', 'Events', 'Results', 'Orbit', 'View']);
+    expect(TABS.map((t) => t.label)).toEqual(['Nodes', 'Mission', 'Start', 'Vehicle', 'Events', 'Results', 'Orbit', 'View', 'Time']);
   });
   it('the column follows the tab list, panels of one tab in the order they were added', () => {
     // Registration order of main.ts (left dock first), which used to differ from the tab order.
-    const added: TabId[] = ['view', 'mission', 'results', 'results', 'start', 'vehicle', 'vehicle', 'view', 'view', 'nodes', 'events', 'orbit', 'view'];
+    const added: TabId[] = ['time', 'mission', 'results', 'results', 'start', 'vehicle', 'vehicle', 'view', 'view', 'nodes', 'events', 'orbit', 'view'];
     const out = orderEntries(added.map((tab, order) => ({ tab, order })));
     const tabsSeen = out.map((e) => e.tab).filter((t, i, a) => a.indexOf(t) === i);
     expect(tabsSeen).toEqual(TABS.map((t) => t.id));
-    expect(out.filter((e) => e.tab === 'view').map((e) => e.order)).toEqual([0, 7, 8, 12]);
+    expect(out.filter((e) => e.tab === 'view').map((e) => e.order)).toEqual([7, 8, 12]);
   });
 });
 
@@ -64,7 +64,8 @@ describe('floating window geometry', () => {
 });
 
 describe('floating window persistence', () => {
-  const tabs = TABS.map((t) => t.id);
+  /** Panel keys (section classes) of main.ts. */
+  const tabs = ['nodes', 'mission', 'start', 'vehicle', 'craft', 'events', 'results', 'leaderboard', 'orbit', 'view', 'traj-view', 'time', 'info'];
   it('round-trips through JSON per mode', () => {
     const v = { wide: { nodes: { x: 10, y: 20, w: 300, h: 400, collapsed: true, opacity: 0.5, z: 3 } }, side: { orbit: { x: 1, y: 2, w: 250, h: 200, collapsed: false, opacity: 1, z: 1 } } };
     expect(parseFloats(JSON.parse(JSON.stringify(v)), tabs)).toEqual(v);
@@ -77,5 +78,27 @@ describe('floating window persistence', () => {
     expect(Object.keys(p)).toEqual(['wide', 'side']);
     expect(parseFloats(null, tabs)).toEqual({ wide: {}, side: {} });
     expect(parseFloats({ wide: { view: { x: 0, y: 0, w: 300, h: 300 } } }, tabs).wide.view.opacity).toBe(DEFAULT_OPACITY);
+  });
+  it('keeps one window per panel, with its own place, collapse and opacity', () => {
+    const v = { wide: {
+      time: { x: 10, y: 20, w: 300, h: 260, collapsed: false, opacity: 0.6, z: 2 },
+      'traj-view': { x: 400, y: 20, w: 320, h: 440, collapsed: true, opacity: 1, z: 5 },
+      info: { x: 40, y: 300, w: 320, h: 200, collapsed: false, opacity: 0.85, z: 1 },
+    }, side: {} };
+    const p = parseFloats(JSON.parse(JSON.stringify(v)), tabs);
+    expect(p).toEqual(v);
+    expect(Object.keys(p.wide)).toEqual(['time', 'traj-view', 'info']);
+  });
+  it('without a key list (read before the panels exist) keeps any plausible panel key, drops junk keys', () => {
+    const ok = { x: 0, y: 0, w: 300, h: 300 };
+    const p = parseFloats({ wide: { 'traj-view': ok, someday: ok, 'Bad Key': ok, '__proto__x': ok, '': ok, ['x'.repeat(60)]: ok } });
+    expect(Object.keys(p.wide)).toEqual(['traj-view', 'someday']);
+  });
+  it('a layout saved by the whole-tab version is not read as panels (it lived under another field)', () => {
+    // Layout reads `panelFloats`; the old `floats` field (keyed by tab) is ignored, so nothing throws and nothing floats.
+    const old = { tab: 'view', floats: { wide: { view: { x: 1, y: 2, w: 300, h: 300, collapsed: false, opacity: 1, z: 1 } } } };
+    expect(parseFloats((old as Record<string, unknown>).panelFloats)).toEqual({ wide: {}, side: {} });
+    expect(parseFloats('garbage')).toEqual({ wide: {}, side: {} });
+    expect(parseFloats({ wide: [1, 2], side: 'x' })).toEqual({ wide: {}, side: {} });
   });
 });

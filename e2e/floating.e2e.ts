@@ -39,7 +39,7 @@ async function fresh(page: Page): Promise<void> {
 }
 
 const box = async (page: Page, sel: string) => (await page.locator(sel).boundingBox())!;
-const win = (page: Page, tab: string) => page.locator(`.float-win[data-tab="${tab}"]`);
+const win = (page: Page, tab: string) => page.locator(`.float-win[data-panel="${tab}"]`);
 
 test.describe('desktop', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
@@ -48,7 +48,7 @@ test.describe('desktop', () => {
     const errors = watch(page);
     await fresh(page);
     const tabs = await page.locator('.dock.right [role="tab"] .tab-label').allTextContents();
-    expect(tabs).toEqual(['Nodes', 'Mission', 'Start', 'Vehicle', 'Events', 'Results', 'Orbit', 'View']);
+    expect(tabs).toEqual(['Nodes', 'Mission', 'Start', 'Vehicle', 'Events', 'Results', 'Orbit', 'View', 'Time']);
     // Every panel in the column, top to bottom, mapped to its tab: each tab's panels are contiguous, in tab order.
     const column = await page.evaluate(() => {
       const L = (window as any).sendit.layout;
@@ -90,7 +90,7 @@ test.describe('desktop', () => {
     await expect(page.locator('#tab-orbit')).toHaveClass(/floating/);
     expect(await page.locator('.dock.right .dock-body .panel.orbit').count()).toBe(0);
     // Opens over the map, clear of the dock and the timeline.
-    const b0 = await box(page, '.float-win[data-tab="orbit"]');
+    const b0 = await box(page, '.float-win[data-panel="orbit"]');
     const dock = await box(page, '.dock.right');
     const tl = await box(page, '.panel.scrubber');
     expect(b0.x + b0.width).toBeLessThanOrEqual(dock.x);
@@ -103,7 +103,7 @@ test.describe('desktop', () => {
     await page.mouse.down();
     await page.mouse.move(tb.x + 140, tb.y + 90, { steps: 6 });
     await page.mouse.up();
-    const b1 = await box(page, '.float-win[data-tab="orbit"]');
+    const b1 = await box(page, '.float-win[data-panel="orbit"]');
     expect(b1.x - b0.x).toBeCloseTo(120, -1);
     expect(b1.y - b0.y).toBeCloseTo(90 - tb.height / 2, -1);
     // Resize by the corner.
@@ -112,33 +112,33 @@ test.describe('desktop', () => {
     await page.mouse.down();
     await page.mouse.move(se.x + 60, se.y - 40, { steps: 5 });
     await page.mouse.up();
-    const b2 = await box(page, '.float-win[data-tab="orbit"]');
+    const b2 = await box(page, '.float-win[data-panel="orbit"]');
     expect(b2.width - b1.width).toBeCloseTo(52, -1);
     expect(b1.height - b2.height).toBeCloseTo(48, -1);
     // Keyboard: the move grip and the resize corner take arrow keys.
     await w.getByRole('button', { name: 'Move the Orbit window (arrow keys)' }).press('ArrowLeft');
-    expect((await box(page, '.float-win[data-tab="orbit"]')).x).toBeCloseTo(b2.x - 10, 0);
+    expect((await box(page, '.float-win[data-panel="orbit"]')).x).toBeCloseTo(b2.x - 10, 0);
     await w.getByRole('button', { name: 'Resize the Orbit window (arrow keys)' }).press('ArrowDown');
-    expect((await box(page, '.float-win[data-tab="orbit"]')).height).toBeCloseTo(b2.height + 10, 0);
+    expect((await box(page, '.float-win[data-panel="orbit"]')).height).toBeCloseTo(b2.height + 10, 0);
     // Opacity: the background, not the text.
     await w.getByRole('slider', { name: 'Orbit window background opacity' }).fill('40');
     expect(await w.evaluate((e) => getComputedStyle(e).backgroundColor)).toMatch(/0\.4\)$/);
     expect(await w.locator('.fw-body').evaluate((e) => getComputedStyle(e).opacity)).toBe('1');
     // A second window, opaque, to look at.
-    await page.getByRole('button', { name: 'Pop out Nodes into a floating window' }).click();
+    await page.getByRole('button', { name: 'Pop out Maneuver nodes into a floating window' }).click();
     await win(page, 'nodes').getByRole('slider').fill('100');
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${SHOTS}/desktop-two-windows.png` });
     // Collapse Nodes to its title bar.
-    await win(page, 'nodes').getByRole('button', { name: 'Collapse the Nodes window' }).click();
+    await win(page, 'nodes').getByRole('button', { name: 'Collapse the Maneuver nodes window' }).click();
     await expect(win(page, 'nodes').locator('.fw-body')).toBeHidden();
-    const before = await box(page, '.float-win[data-tab="orbit"]');
+    const before = await box(page, '.float-win[data-panel="orbit"]');
 
     // Reload: both windows back, same place, size, opacity, collapse.
     await page.reload();
     await settled(page);
     await expect(win(page, 'orbit')).toBeVisible();
-    const after = await box(page, '.float-win[data-tab="orbit"]');
+    const after = await box(page, '.float-win[data-panel="orbit"]');
     expect(after).toEqual(before);
     expect(await win(page, 'orbit').evaluate((e) => getComputedStyle(e).backgroundColor)).toMatch(/0\.4\)$/);
     await expect(win(page, 'nodes').locator('.fw-body')).toBeHidden();
@@ -164,14 +164,14 @@ test.describe('desktop', () => {
     expect(errors).toEqual([]);
   });
 
-  test('every tab undocked: the dock folds to its rail and the map takes the space', async ({ page }) => {
+  test('every panel undocked: the dock folds to its rail and the map takes the space', async ({ page }) => {
     const errors = watch(page);
     await fresh(page);
     const freeBefore = await page.evaluate(() => (window as any).sendit.layout.freeRect().right);
-    for (const name of ['Nodes', 'Mission', 'Start', 'Vehicle', 'Events', 'Results', 'Orbit', 'View']) {
-      await page.getByRole('button', { name: `Pop out ${name} into a floating window` }).click();
-    }
-    await expect(page.locator('.float-win')).toHaveCount(8);
+    const n = await page.evaluate(() => (window as any).sendit.layout.entries.length);
+    // Every panel has its own pop-out button; pop them out one by one.
+    for (let k = 0; k < n; k++) await page.locator('.dock.right .dock-body .undock').first().click();
+    await expect(page.locator('.float-win')).toHaveCount(n);
     expect((await box(page, '.dock.right')).width).toBeLessThan(80);
     expect(await page.evaluate(() => (window as any).sendit.layout.freeRect().right)).toBeLessThan(freeBefore);
     for (const w of await page.locator('.float-win').all()) {
@@ -190,7 +190,7 @@ test.describe('desktop', () => {
     await page.evaluate(() => { const w = (window as any).sendit; w.camera.setDistance(4e7, true); w.store.set({ paused: true }); });
     const dur = await page.evaluate(() => (window as any).sendit.store.get().plan.duration as number);
     const p = await clickableTrajectoryPoint(page, [0.05, 0.03, 0.08, 0.12, 0.2].map((f) => dur * f));
-    await page.getByRole('button', { name: 'Pop out Nodes into a floating window' }).click();
+    await page.getByRole('button', { name: 'Pop out Maneuver nodes into a floating window' }).click();
     // Put the window's body over that trajectory point and make it short, so its content scrolls.
     await page.evaluate(({ x, y }) => {
       const L = (window as any).sendit.layout;
@@ -238,6 +238,59 @@ test.describe('desktop', () => {
     expect(errors).toEqual([]);
   });
 
+  test('one panel of a tab floats on its own; its tab keeps the rest; docking returns it to its place', async ({ page }) => {
+    const errors = watch(page);
+    await fresh(page);
+    const column = () => page.evaluate(() => [...document.querySelectorAll('.dock.right .dock-body > .panel')].map((p) => [...p.classList].find((c) => c !== 'panel' && c !== 'ed' && c !== 'collapsed')));
+    const before = await column();
+    // Time has its own tab: View starts with the View panel.
+    expect(before.indexOf('time')).toBeGreaterThan(before.indexOf('info'));
+    expect(before.slice(before.indexOf('view'), before.indexOf('view') + 3)).toEqual(['view', 'traj-view', 'info']);
+    // Each panel has its own pop-out button (the readouts too, in a corner bar).
+    for (const name of ['View', 'Trajectory & overlays', 'Readouts', 'Time', 'Flight', 'Leaderboard', 'Spacecraft']) {
+      await expect(page.getByRole('button', { name: `Pop out ${name} into a floating window` })).toBeVisible();
+    }
+    await page.getByRole('button', { name: 'Pop out Trajectory & overlays into a floating window' }).click();
+    const w = win(page, 'traj-view');
+    await expect(w).toBeVisible();
+    await expect(w).toHaveAccessibleName('Trajectory & overlays');
+    await expect(w).toHaveAttribute('data-tab', 'view');
+    await expect(page.locator('#tab-view')).not.toHaveClass(/floating/);
+    expect(await column()).toEqual(before.filter((k) => k !== 'traj-view'));
+    // Collapse it and move it, reload: the panel window comes back as it was.
+    await w.getByRole('button', { name: 'Collapse the Trajectory & overlays window' }).click();
+    await w.getByRole('button', { name: 'Move the Trajectory & overlays window (arrow keys)' }).press('ArrowRight');
+    const b0 = await box(page, '.float-win[data-panel="traj-view"]');
+    await page.reload();
+    await settled(page);
+    await expect(win(page, 'traj-view')).toBeVisible();
+    expect(await box(page, '.float-win[data-panel="traj-view"]')).toEqual(b0);
+    await expect(win(page, 'traj-view').locator('.fw-body')).toBeHidden();
+    // The View tab brings the floating panel to front (expanded) and still shows the docked ones.
+    await page.locator('#tab-view').click();
+    await expect(win(page, 'traj-view').locator('.fw-body')).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/desktop-panel-window.png` });
+    // Dock back: same place and order as before.
+    await win(page, 'traj-view').getByRole('button', { name: 'Dock the Trajectory & overlays window back' }).click();
+    await expect(page.locator('.float-win')).toHaveCount(0);
+    expect(await column()).toEqual(before);
+    expect(errors).toEqual([]);
+  });
+
+  test('a tab on the collapsed rail expands the column and scrolls to its section (#21)', async ({ page }) => {
+    const errors = watch(page);
+    await fresh(page);
+    await page.locator('.dock.right .side-toggle').click();
+    await expect(page.locator('#hud')).toHaveAttribute('data-right-collapsed', 'true');
+    // Results was registered on the left dock in main.ts: in wide mode it still lives in the right column.
+    await page.locator('#tab-results').click();
+    await expect(page.locator('#hud')).toHaveAttribute('data-right-collapsed', 'false');
+    await page.waitForTimeout(300);
+    const top = await page.evaluate(() => document.querySelector('.panel.results')!.getBoundingClientRect().top - document.querySelector('.dock.right .dock-body')!.getBoundingClientRect().top);
+    expect(Math.abs(top)).toBeLessThan(4);
+    expect(errors).toEqual([]);
+  });
+
   test('windows stay in the viewport when the browser window shrinks', async ({ page }) => {
     const errors = watch(page);
     await fresh(page);
@@ -249,7 +302,7 @@ test.describe('desktop', () => {
     });
     await page.setViewportSize({ width: 1240, height: 640 });
     await page.waitForTimeout(300);
-    const b = await box(page, '.float-win[data-tab="events"]');
+    const b = await box(page, '.float-win[data-panel="events"]');
     expect(b.x + b.width).toBeLessThanOrEqual(1240);
     expect(b.y + b.height).toBeLessThanOrEqual(640);
     expect(b.x).toBeGreaterThanOrEqual(0);
@@ -270,8 +323,8 @@ test.describe('desktop', () => {
     await page.evaluate(() => (window as any).sendit.editor.addNode(3000, { kind: 'orbital', body: 'earth' }, [100, 0, 0]));
     await settled(page);
     await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: null }));
-    await page.getByRole('button', { name: 'Pop out Nodes into a floating window' }).click();
-    await win(page, 'nodes').getByRole('button', { name: 'Collapse the Nodes window' }).click();
+    await page.getByRole('button', { name: 'Pop out Maneuver nodes into a floating window' }).click();
+    await win(page, 'nodes').getByRole('button', { name: 'Collapse the Maneuver nodes window' }).click();
     await page.getByRole('button', { name: 'Pop out Orbit into a floating window' }).click();
     const z = async (t: string) => Number(await win(page, t).evaluate((e) => (e as HTMLElement).style.zIndex));
     expect(await z('orbit')).toBeGreaterThan(await z('nodes'));
@@ -299,20 +352,20 @@ test.describe('tablet landscape', () => {
     const errors = watch(page);
     await fresh(page);
     const tabs = await page.locator('.sheet [role="tab"] .tab-label').allTextContents();
-    expect(tabs).toEqual(['Nodes', 'Mission', 'Start', 'Vehicle', 'Events', 'Results', 'Orbit', 'View']);
+    expect(tabs).toEqual(['Nodes', 'Mission', 'Start', 'Vehicle', 'Events', 'Results', 'Orbit', 'View', 'Time']);
     await page.getByRole('tab', { name: 'Orbit' }).tap();
     await page.getByRole('button', { name: 'Pop out Orbit into a floating window' }).tap();
     await expect(win(page, 'orbit')).toBeVisible();
     await expect(page.locator('.sheet-body .panel.orbit')).toHaveCount(0);
     // Touch drag by the title bar.
     const tb = (await win(page, 'orbit').locator('.fw-title').boundingBox())!;
-    const b0 = await box(page, '.float-win[data-tab="orbit"]');
+    const b0 = await box(page, '.float-win[data-panel="orbit"]');
     const cdp = await page.context().newCDPSession(page);
     const pt = (x: number, y: number) => [{ x, y, id: 1 }];
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(tb.x + 10, tb.y + 10) });
     for (let k = 1; k <= 6; k++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(tb.x + 10 + k * 15, tb.y + 10 + k * 10) });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    const b1 = await box(page, '.float-win[data-tab="orbit"]');
+    const b1 = await box(page, '.float-win[data-panel="orbit"]');
     expect(b1.x - b0.x).toBeCloseTo(90, -1);
     expect(b1.y - b0.y).toBeCloseTo(60, -1);
     // Pop out Nodes: show its tab, bring the button into view, check that the button itself is the top element at its
@@ -324,7 +377,7 @@ test.describe('tablet landscape', () => {
     if ((await nodesTab.getAttribute('aria-selected')) !== 'true') await nodesTab.tap();
     const showPanels = page.getByRole('button', { name: 'Show panels' });
     if (await showPanels.isVisible()) await showPanels.tap();
-    const pop = page.getByRole('button', { name: 'Pop out Nodes into a floating window' });
+    const pop = page.getByRole('button', { name: 'Pop out Maneuver nodes into a floating window' });
     await pop.scrollIntoViewIfNeeded();
     const diag = () => page.evaluate(() => {
       const L = (window as any).sendit.layout;
@@ -334,7 +387,7 @@ test.describe('tablet landscape', () => {
       return JSON.stringify({
         viewport: [innerWidth, innerHeight], mode: L.mode, floatMode: L.floatMode?.(),
         tabs: [...document.querySelectorAll('.sheet [role="tab"]')].map((t) => `${t.textContent}${t.getAttribute('aria-selected') === 'true' ? '*' : ''}`),
-        floats: [...document.querySelectorAll('.float-win')].map((w) => (w as HTMLElement).dataset.tab),
+        floats: [...document.querySelectorAll('.float-win')].map((w) => (w as HTMLElement).dataset.panel),
         button: r ? { x: r.x, y: r.y, w: r.width, h: r.height, hidden: b!.hidden } : null,
         topAtButton: top ? `${top.tagName}.${top.className}` : null,
         undockLog: L.undockLog,
@@ -376,7 +429,7 @@ test.describe('tablet landscape', () => {
 
 test.describe('tablet landscape: a pop-out tap is never lost', () => {
   test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, userAgent: devices['iPad Mini'].userAgent });
-  const button = (page: Page, tab: string) => page.getByRole('button', { name: `Pop out ${tab} into a floating window` });
+  const button = (page: Page, tab: string) => page.getByRole('button', { name: `Pop out ${tab === 'Nodes' ? 'Maneuver nodes' : tab} into a floating window` });
   const log = (page: Page) => page.evaluate(() => JSON.stringify((window as any).sendit.layout.undockLog));
 
   const cdpTap = async (page: Page, x: number, y: number) => {
@@ -446,7 +499,7 @@ test.describe('tablet landscape: a pop-out tap is never lost', () => {
     await page.waitForTimeout(1500);
     const under = await replay(page, 'point');
     await page.waitForTimeout(300);
-    expect(await page.locator('.float-win').evaluateAll((ws) => ws.map((w) => (w as HTMLElement).dataset.tab)), `late click on ${under}; ${await log(page)}`).toEqual(['events']);
+    expect(await page.locator('.float-win').evaluateAll((ws) => ws.map((w) => (w as HTMLElement).dataset.panel)), `late click on ${under}; ${await log(page)}`).toEqual(['events']);
     expect(errors).toEqual([]);
   });
 
@@ -506,7 +559,7 @@ test.describe('tablet landscape: a pop-out tap is never lost', () => {
     await expect(win(page, 'events')).toBeVisible();
     // The column now shows another tab, whose pop-out button sits where the finger was: it must not fire.
     await page.waitForTimeout(800);
-    expect(await page.locator('.float-win').evaluateAll((ws) => ws.map((w) => (w as HTMLElement).dataset.tab)), await log(page)).toEqual(['events']);
+    expect(await page.locator('.float-win').evaluateAll((ws) => ws.map((w) => (w as HTMLElement).dataset.panel)), await log(page)).toEqual(['events']);
     expect(errors).toEqual([]);
   });
 
@@ -549,11 +602,11 @@ test.describe('phone', () => {
   test('no undock control; saved windows stay docked; tabs in the same order', async ({ page }) => {
     const errors = watch(page);
     await page.goto(`${BASE}/`);
-    await page.evaluate(() => localStorage.setItem('sendit.layout.v1', JSON.stringify({ floats: { wide: { nodes: { x: 100, y: 100, w: 300, h: 300, collapsed: false, opacity: 0.6, z: 1 } } } })));
+    await page.evaluate(() => localStorage.setItem('sendit.layout.v1', JSON.stringify({ panelFloats: { wide: { nodes: { x: 100, y: 100, w: 300, h: 300, collapsed: false, opacity: 0.6, z: 1 } } } })));
     await page.goto(`${BASE}/`);
     await settled(page);
     const tabs = await page.locator('.sheet [role="tab"] .tab-label').allTextContents();
-    expect(tabs).toEqual(['Nodes', 'Mission', 'Start', 'Vehicle', 'Events', 'Results', 'Orbit', 'View']);
+    expect(tabs).toEqual(['Nodes', 'Mission', 'Start', 'Vehicle', 'Events', 'Results', 'Orbit', 'View', 'Time']);
     for (const t of ['Nodes', 'Vehicle', 'Orbit']) {
       await page.getByRole('tab', { name: t }).tap();
       await page.waitForTimeout(150);
@@ -561,6 +614,26 @@ test.describe('phone', () => {
     }
     await expect(page.locator('.float-win')).toHaveCount(0);
     await page.screenshot({ path: `${SHOTS}/phone.png` });
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe('narrow phone', () => {
+  test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3, userAgent: devices['iPhone 13'].userAgent });
+  test('all nine tabs fit the strip at 360 px; the Time tab shows the Time panel', async ({ page }) => {
+    const errors = watch(page);
+    await fresh(page);
+    const fit = await page.locator('.sheet .tabs').evaluate((e) => ({ sw: e.scrollWidth, cw: e.clientWidth }));
+    expect(fit.sw).toBeLessThanOrEqual(fit.cw);
+    for (const b of await page.locator('.sheet [role="tab"]').all()) {
+      const r = (await b.boundingBox())!;
+      expect(r.width).toBeGreaterThanOrEqual(38);
+      expect(r.height).toBeGreaterThanOrEqual(44);
+    }
+    await page.getByRole('tab', { name: 'Time' }).tap();
+    await expect(page.locator('.sheet-body .panel.time')).toBeVisible();
+    await expect(page.locator('.sheet-body .panel.view')).toBeHidden();
+    await page.screenshot({ path: `${SHOTS}/phone-360-time.png` });
     expect(errors).toEqual([]);
   });
 });
