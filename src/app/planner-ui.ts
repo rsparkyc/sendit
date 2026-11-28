@@ -576,6 +576,11 @@ export class PlannerOverlay {
     this.tab('transfer');
   }
 
+  /** The planner worker's Rust core counts (PlannerClient.core). */
+  get coreStats(): PlannerClient['core'] {
+    return this.client.core;
+  }
+
   get isOpen(): boolean {
     return this.root.style.display !== 'none';
   }

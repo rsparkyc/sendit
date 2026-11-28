@@ -6,8 +6,10 @@ const FS = 'node:fs';
 const { existsSync, readFileSync } = (await import(/* @vite-ignore */ FS)) as { existsSync: (u: URL) => boolean; readFileSync: (u: URL) => Uint8Array<ArrayBuffer> };
 
 // The chunk pool worker (worker.ts) builds chunks in the core in 'on' mode; the main thread's Ephemeris
-// cannot tell, because the coefficients are the same bits. Needs core/scripts/build-web.sh (skipped without it).
-const WASM = new URL('../../public/core/sendit_core.wasm', import.meta.url);
+// cannot tell, because the coefficients are the same bits. Needs core/scripts/build-web.sh (skipped without it),
+// or CORE_WASM=path (core/scripts/test.sh runs it so, in CI's Rust core job; the unit job has no module).
+const CORE_WASM = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.CORE_WASM;
+const WASM = CORE_WASM ? new URL(CORE_WASM, `file://${(globalThis as { process?: { cwd(): string } }).process!.cwd()}/`) : new URL('../../public/core/sendit_core.wasm', import.meta.url);
 describe.skipIf(!existsSync(WASM))('chunks built in the Rust core (the chunk pool worker, wasm)', () => {
   it('are bit-identical to the TypeScript build, inside and just outside the checkpoint asset', async () => {
     const asset = readFileSync(new URL('../physics/data/checkpoints-1950-2100.bin', import.meta.url));

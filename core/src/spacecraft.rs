@@ -476,6 +476,14 @@ impl<E: Ephemeris> StepView<'_, '_, E> {
     pub fn interpolate(&mut self, t: f64, out: &mut [f64]) -> Result<(), DopError> {
         self.integ.interpolate(self.rhs, t, out)
     }
+    /// The state at t_prev (Dop853::y_old).
+    pub fn y_old(&self) -> &[f64] {
+        self.integ.y_old()
+    }
+    /// The step's dense-output polynomial (h, y_old, F): Dop853::dense, without y_old.
+    pub fn dense(&mut self) -> Result<(f64, &[f64]), DopError> {
+        self.integ.dense(self.rhs).map(|(h, _, f)| (h, f))
+    }
     /// The propagation's ephemeris (the event finder reads body states inside the step).
     pub fn body_state(&mut self, body: usize, t: f64, out: &mut [f64]) {
         self.rhs.ephem.body_state(body, t, out)

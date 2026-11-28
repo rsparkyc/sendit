@@ -14,8 +14,9 @@
  * radial-out) frame of the departure body.
  */
 import type { BodyData } from '../physics/solar-system';
-import { G0, propagate, type BodyOblateness, type Burn, type Ephemeris, type PropagateOptions } from '../physics/spacecraft';
+import { G0, type BodyOblateness, type Burn, type Ephemeris, type PropagateOptions } from '../physics/spacecraft';
 import { findBody } from './bodies';
+import { propagate } from './propagator';
 import { cross, dot, ECLIPTIC_POLE_ICRF, norm, scale, sub, unit, type ReadVec3, type Vec3 } from './kepler';
 
 /**
@@ -269,6 +270,8 @@ export function flyToTarget(ephem: Ephemeris, target: number, y0: ArrayLike<numb
   const res = propagate(ephem, y0, t0, tEnd, burns, {
     rtol: opts.rtol ?? 1e-11,
     dryMass: opts.dryMass,
+    // Interpolation happens only from searchFrom and at tRef, tB (unless a caller's onStep needs every step).
+    ...(opts.onStep ? {} : { denseFrom: searchFrom, denseAt: [tRef, tB] }),
     onStep: (t, _y, interp, tPrev) => {
       opts.onStep?.(t, _y, interp, tPrev);
       for (const tq of [tRef, tB]) {

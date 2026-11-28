@@ -94,6 +94,10 @@ export interface StageReport {
 }
 
 export type ToPlanner =
+  /** Feature flag (core-flag.ts): 'on' propagates in the Rust core (planning/propagator.ts; bit-identical). */
+  | { type: 'core'; mode: import('./core-flag').CoreMode }
+  /** The core's module, compiled once by the page (core-module.ts), or why it could not be (follows 'core'). */
+  | { type: 'core-module'; module: WebAssembly.Module | null; error: string | null }
   | { type: 'chunks'; chunks: { k: number; coeffs: Float64Array }[] }
   | { type: 'porkchop'; id: number; req: PorkchopRequest }
   | { type: 'cancel'; id: number }
@@ -103,6 +107,10 @@ export type ToPlanner =
 
 export type FromPlanner =
   | { type: 'ready' }
+  /** The core failed (load or run); the worker plans in TypeScript from now on. */
+  | { type: 'core-error'; message: string }
+  /** After each job: propagations so far in this worker, by engine (reruns: core propagation errors re-run in TypeScript). */
+  | { type: 'core-stats'; core: number; typescript: number; reruns: number }
   | { type: 'progress'; id: number; done: number; total: number; label: string }
   | {
       type: 'porkchop';
