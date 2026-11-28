@@ -123,12 +123,18 @@ jobs:
 
   # The Rust core's own checks (core/README.md): clippy's ban on libm/FMA float methods (core/clippy.toml),
   # the TypeScript vectors (pnpm core:vectors), then core/scripts/test.sh (data drift, no-FMA codegen,
-  # native parity, wasm parity scalar and SIMD), and the wasm modules' import list.
+  # native parity, wasm parity scalar and SIMD, the native Lambda verifier against the TypeScript
+  # leaderboard), and the wasm modules' import list. Twice: x86_64, and arm64 (the ARM Lambda's architecture:
+  # the parity suite and the Lambda verifier must hold on it before the leaderboard can run natively).
   rust:
-    name: Rust core
+    name: Rust core (${{ matrix.runner }})
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -154,8 +160,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             core/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('core/rust-toolchain.toml', 'core/Cargo.lock', 'core/Cargo.toml') }}-${{ hashFiles('core/src/**', 'core/tests/**') }}
-          restore-keys: cargo-${{ runner.os }}-${{ hashFiles('core/rust-toolchain.toml', 'core/Cargo.lock', 'core/Cargo.toml') }}-
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('core/rust-toolchain.toml', 'core/Cargo.lock', 'core/Cargo.toml') }}-${{ hashFiles('core/src/**', 'core/tests/**') }}
+          restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('core/rust-toolchain.toml', 'core/Cargo.lock', 'core/Cargo.toml') }}-
       - name: Clippy (banned float methods)
         working-directory: core
         run: cargo clippy -j 4 --release --all-targets -- -A clippy::all -D clippy::disallowed_methods
@@ -166,6 +172,9 @@ jobs:
           # check-no-fma.sh needs only macOS assembly; there is no macOS linker on Linux, so linking is a no-op.
           CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER: 'true'
         run: sh core/scripts/test.sh
+      - name: Package the ARM Lambda (core/scripts/package-lambda.sh)
+        if: ${{ runner.arch == 'ARM64' }}
+        run: sh core/scripts/package-lambda.sh
       - name: WebAssembly imports are only the expected set
         run: >-
           sh core/scripts/check-wasm-imports.sh
