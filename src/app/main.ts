@@ -977,6 +977,9 @@ function updatePaths(t: number, frame: FrameSpec, budget: number): void {
 }
 
 function invalidatePaths(): void {
+  // Clear the drawn lines too: a path drawn in the old frame must not outlive a frame change
+  // (the new centre body is skipped by updatePaths, so its old line would otherwise stay; #4).
+  for (let i = 0; i < n; i++) scene.setBodyPath(i, null);
   pathState.fill(null);
   trajectoryDirty = true;
 }
