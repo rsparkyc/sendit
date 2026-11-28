@@ -23,7 +23,7 @@
  * Sampling density adapts to the last run's step count so a long low-orbit
  * flight does not ship tens of thousands of points to draw.
  *
- * RUST CORE (feature flag core-flag.ts, default off; the module is fetched
+ * RUST CORE (feature flag core-flag.ts, default off; the page compiles the module once and posts it here; it is fetched
  * only when it is on):
  *  - 'shadow': after posting each full TypeScript result, the worker flies the
  *    same plan in the core (with the chunks the TypeScript built) and posts a
@@ -43,7 +43,7 @@ import { missionById } from './missions';
 import { BODY_DATA, ReplayEphemeris } from './physics';
 import type { FromReplay, ToReplay } from './protocol';
 import { replayOptions } from './replay-options';
-import { compareFull, compileCore, CoreEngine } from './core-engine';
+import { compareFull, CoreEngine } from './core-engine';
 import type { CoreMode } from './core-flag';
 import { CHECKPOINT_ASSET_URL } from '../physics/checkpoint-asset';
 
@@ -244,6 +244,8 @@ function evictCore(engine: CoreEngine, keep: [number, number] | null): void {
 
 let coreMode: CoreMode = 'off';
 let core: Promise<CoreEngine | null> | null = null;
+/** Settles the pending 'core' promise when the page posts the compiled module. */
+let moduleArrived: { res: (m: WebAssembly.Module) => void; rej: (e: Error) => void } | null = null;
 
 /** Fly the plan in the Rust core and compare with the TypeScript's replay (shadow mode). */
 async function shadowRun(job: Job, def: MissionDefinition | null, ts: Parameters<typeof compareFull>[0], tsMs: number, perStep: number): Promise<void> {
@@ -266,18 +268,26 @@ self.onmessage = (ev: MessageEvent<ToReplay>) => {
   const m = ev.data;
   if (m.type === 'core') {
     coreMode = m.mode;
-    core = m.mode === 'off'
-      ? null
-      : compileCore(m.wasmUrl)
-          .then(async (mod) => {
-            // 'on' builds its own chunks from the checkpoint asset; shadow is handed the TypeScript's.
-            if (m.mode === 'on') await ready;
-            return CoreEngine.create(mod, m.mode === 'on' ? assetBytes : null);
-          })
-          .catch((e) => {
-            post({ type: 'core-error', message: `core module did not load: ${e instanceof Error ? e.message : String(e)}`, fallback: m.mode === 'on' });
-            return null;
-          });
+    if (m.mode === 'off') {
+      core = null;
+      return;
+    }
+    // The page compiles the module once and posts it ('core-module'); until then runs wait on this.
+    const mode = m.mode;
+    core = new Promise<WebAssembly.Module>((res, rej) => { moduleArrived = { res, rej }; })
+      .then(async (mod) => {
+        // 'on' builds its own chunks from the checkpoint asset; shadow is handed the TypeScript's.
+        if (mode === 'on') await ready;
+        return CoreEngine.create(mod, mode === 'on' ? assetBytes : null);
+      })
+      .catch((e) => {
+        post({ type: 'core-error', message: `core module did not load: ${e instanceof Error ? e.message : String(e)}`, fallback: mode === 'on' });
+        return null;
+      });
+  } else if (m.type === 'core-module') {
+    if (m.module) moduleArrived?.res(m.module);
+    else moduleArrived?.rej(new Error(m.error ?? 'no module'));
+    moduleArrived = null;
   } else if (m.type === 'chunks') {
     for (const c of m.chunks) eph.add(c.k, c.coeffs);
   } else if (m.type === 'run') {

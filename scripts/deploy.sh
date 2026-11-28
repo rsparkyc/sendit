@@ -38,7 +38,8 @@ REVALIDATE="public, max-age=0, must-revalidate"
 
 # 1. Hashed assets first, so a new index.html never points at files not yet uploaded.
 #    Content types are explicit rather than left to the CLI's guess (workers are .js;
-#    WASM must be application/wasm for instantiateStreaming).
+#    WASM must be application/wasm for compileStreaming; the Rust core's module is emitted
+#    content-hashed as assets/sendit_core-<hash>.wasm by vite.config.ts, so it is cached immutably).
 aws s3 sync dist/assets "s3://$BUCKET/assets" --exclude '*' --include '*.js' --include '*.mjs' \
   --content-type 'text/javascript; charset=utf-8' --cache-control "$IMMUTABLE"
 aws s3 sync dist/assets "s3://$BUCKET/assets" --exclude '*' --include '*.wasm' \
@@ -50,8 +51,8 @@ aws s3 sync dist/assets "s3://$BUCKET/assets" --exclude '*' --include '*.webp' \
 aws s3 sync dist/assets "s3://$BUCKET/assets" --exclude '*.js' --exclude '*.mjs' --exclude '*.wasm' --exclude '*.webp' \
   --cache-control "$IMMUTABLE"
 
-# 2. Everything else (index.html and any unhashed public/ files): always revalidate. The Rust core's
-#    module (public/core/, unhashed) as application/wasm, so browsers can compile it while streaming.
+# 2. Everything else (index.html and any unhashed public/ files): always revalidate. The unhashed copy
+#    of the Rust core's module (public/core/; the app loads the hashed one) as application/wasm.
 if [[ -d dist/core ]]; then
   aws s3 sync dist/core "s3://$BUCKET/core" --exclude '*' --include '*.wasm' \
     --content-type application/wasm --cache-control "$REVALIDATE"

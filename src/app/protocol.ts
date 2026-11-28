@@ -19,7 +19,9 @@ export type ToReplay =
   | { type: 'chunks'; chunks: { k: number; coeffs: Float64Array }[] }
   | { type: 'run'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string }
   /** Feature flag (core-flag.ts): 'shadow' checks every full replay against the Rust core; 'on' flies them in it. */
-  | { type: 'core'; mode: import('./core-flag').CoreMode; wasmUrl: string };
+  | { type: 'core'; mode: import('./core-flag').CoreMode }
+  /** The core's module, compiled once by the page (core-module.ts), or why it could not be (follows 'core'). */
+  | { type: 'core-module'; module: WebAssembly.Module | null; error: string | null };
 
 export type FromReplay =
   | { type: 'ready' }

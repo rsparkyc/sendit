@@ -17,7 +17,8 @@ import type { Model2Result } from './model2-worker';
 import * as STAGED from '../fixtures/staged-replay';
 import type { StagedResult } from './staged-worker';
 import type { CheckResult } from './worker';
-import type { CoreCheckResult } from './core-worker';
+import type { CoreCheckInput, CoreCheckResult } from './core-worker';
+import { CORE_WASM_URL, coreModule } from '../app/core-module';
 
 const NAMES = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'mass'];
 const UNITS = ['m', 'm', 'm', 'm/s', 'm/s', 'm/s', 'kg'];
@@ -209,4 +210,15 @@ co.onmessage = (ev: MessageEvent<CoreCheckResult | { error: string }>) => {
   const ok = r.cases.length > 0 && r.cases.every((c) => c.mismatch === null && (c.pinned === null || c.digest === c.pinned));
   coreCheck({ ...r, verdict: ok ? 'PASS' : 'FAIL' });
 };
-co.postMessage(null);
+{
+  // The module is compiled once here and posted to the worker, as the game does (core-module.ts).
+  const t0 = performance.now();
+  coreModule().then(
+    async (module) => {
+      const compileMs = performance.now() - t0;
+      const entry = performance.getEntriesByName(new URL(CORE_WASM_URL, location.href).href)[0] as PerformanceResourceTiming | undefined;
+      co.postMessage({ module, moduleBytes: entry?.decodedBodySize ?? 0, compileMs } satisfies CoreCheckInput);
+    },
+    (e: unknown) => co.postMessage({ error: e instanceof Error ? e.message : String(e) } satisfies CoreCheckInput),
+  );
+}

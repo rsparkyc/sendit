@@ -24,9 +24,6 @@ export type CoreMode = 'off' | 'shadow' | 'on';
 
 export const CORE_FLAG_KEY = 'sendit.core';
 
-/** Where the site serves the core's module (public/core/ in the source tree, built by core/scripts/build-web.sh). */
-export const CORE_WASM_URL = `${import.meta.env?.BASE_URL ?? '/'}core/sendit_core.wasm`;
-
 function parse(v: string | null | undefined): CoreMode | null {
   return v === 'shadow' || v === 'on' || v === 'off' ? v : null;
 }
