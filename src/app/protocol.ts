@@ -2,10 +2,16 @@
 
 export type ToWorker =
   /** Build chunk k (and post it, plus any intermediate chunks it needed). */
-  { type: 'build'; k: number };
+  | { type: 'build'; k: number }
+  /** Feature flag (core-flag.ts): 'on' builds chunks in the Rust core (bit-identical coefficients). */
+  | { type: 'core'; mode: import('./core-flag').CoreMode }
+  /** The core's module, compiled once by the page (core-module.ts), or why it could not be (follows 'core'). */
+  | { type: 'core-module'; module: WebAssembly.Module | null; error: string | null };
 
 export type FromWorker =
-  | { type: 'chunk'; k: number; coeffs: Float64Array; ms: number }
+  | { type: 'chunk'; k: number; coeffs: Float64Array; ms: number; engine?: 'core' | 'typescript' }
+  /** The core failed (load or build); the worker builds in TypeScript from now on. */
+  | { type: 'core-error'; message: string }
   /** Finished the build request for k. */
   | { type: 'done'; k: number }
   | { type: 'error'; message: string; k?: number };

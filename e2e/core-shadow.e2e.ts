@@ -37,6 +37,10 @@ test('?core=on: the game flies its replays in the Rust core', async ({ page }) =
   const c = await page.evaluate(() => ({ ...(window as any).sendit.coreStats }));
   expect({ mode: c.mode, errors: c.errors, fallbacks: c.fallbacks, tsRuns: c.tsRuns, warnings }, JSON.stringify(c)).toEqual({ mode: 'on', errors: 0, fallbacks: 0, tsRuns: 0, warnings: [] });
   expect(c.coreRuns).toBeGreaterThan(0);
+  // The chunk pool's workers build in the core too (worker.ts); the coefficients are the same bits.
+  await page.waitForFunction(() => ((window as any).sendit?.pool?.stats?.core ?? 0) > 0, null, { timeout: 90_000 });
+  const p = await page.evaluate(() => ({ ...(window as any).sendit.pool.stats, buildMs: undefined }));
+  expect({ typescript: p.typescript, coreErrors: p.coreErrors }, JSON.stringify(p)).toEqual({ typescript: 0, coreErrors: 0 });
 });
 
 test('?core=on falls back to the TypeScript when the module cannot load', async ({ page }) => {
@@ -47,4 +51,9 @@ test('?core=on falls back to the TypeScript when the module cannot load', async 
   expect(c.coreRuns).toBe(0);
   expect(c.fallbacks).toBeGreaterThan(0);
   expect(c.last).toContain('core module did not load');
+  // The chunk pool falls back too: its workers build in TypeScript.
+  await page.waitForFunction(() => ((window as any).sendit?.pool?.stats?.typescript ?? 0) > 0, null, { timeout: 90_000 });
+  const p = await page.evaluate(() => ({ ...(window as any).sendit.pool.stats, buildMs: undefined }));
+  expect(p.core).toBe(0);
+  expect(p.coreErrors).toBeGreaterThan(0);
 });
