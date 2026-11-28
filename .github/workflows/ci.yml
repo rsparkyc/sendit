@@ -143,9 +143,10 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      # aarch64-apple-darwin: check-no-fma.sh emits assembly for it (rust-std only, no linking).
       - name: Install the Rust toolchain (core/rust-toolchain.toml) with clippy
         working-directory: core
-        run: rustup toolchain install && rustup component add clippy && rustc --version
+        run: rustup toolchain install && rustup component add clippy && rustup target add aarch64-apple-darwin && rustc --version
       - name: Cache cargo
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
