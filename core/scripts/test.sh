@@ -18,3 +18,7 @@ node scripts/run-wasm.mjs parity target/wasm-simd/wasm32-unknown-unknown/release
 # TypeScript app path, in V8, for the scalar and SIMD modules (core/ts/engine-full.vec.ts).
 (cd .. && CORE_WASM=core/target/wasm/wasm32-unknown-unknown/release/sendit_core.wasm node_modules/.bin/vitest run --config core/ts/vitest.config.ts --silent=false core/ts/engine-full.vec.ts)
 (cd .. && CORE_WASM=core/target/wasm-simd/wasm32-unknown-unknown/release/sendit_core.wasm node_modules/.bin/vitest run --config core/ts/vitest.config.ts --silent=false core/ts/engine-full.vec.ts)
+# The native Lambda verifier (src/bin/lambda.rs, built by `cargo build --release` in build.sh) through its
+# Runtime API loop against the TypeScript leaderboard's submit route, on the campaign references and
+# rejections (core/ts/lambda-parity.vec.ts). On the ARM runner this is the Lambda's architecture.
+(cd .. && LAMBDA_BIN=core/target/release/lambda node_modules/.bin/vitest run --config core/ts/vitest.config.ts --silent=false core/ts/lambda-parity.vec.ts)
