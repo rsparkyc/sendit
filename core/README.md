@@ -451,7 +451,32 @@ that no `.wasm` is requested).
   the V8 pins. The app in shadow mode: replays compared, 0 mismatches.
 - Firefox and WebKit: not run locally; CI's Determinism jobs run the same test.
 
-### Switching the app over (next steps, in order)
+### Steps 1-4 done (phase four, first part)
+
+- **Full result.** `engine_replay_full` returns `{"result": ReplayResult,
+  "evaluation": Evaluation | null}` as JSON in the TypeScript's shapes
+  (`src/mission/wire.rs`: numbers in JS shortest round-trip form, `-0`
+  kept, NaN/Infinity as `"\u0000..."` strings, an objective named by its
+  goal index or by the limit applied); `decodeCoreJson` turns it into the
+  app's types. `FlownAscent.detail` now keeps the whole computed ascent.
+  `compareFull` compares every field (numbers by `Object.is`) and every
+  sample's bits; shadow mode, check.html and `core-engine.test.ts` use it.
+- **Proof.** `core/ts/engine-full.vec.ts` (run by `test.sh` for the scalar
+  and SIMD modules): every replay-corpus plan and every campaign initial
+  plan through the app's call (replayOptions + replayWithSamples +
+  evaluateMission) against `CoreEngine.replayFull`, at perStep 2 and 12.
+- **`?core=on`** (or localStorage `sendit.core=on`): the replay worker builds
+  chunks in the core (`engine_ensure_chunk`, copies posted via
+  `engine_chunk_ptr`), flies preview and full replay and evaluates in it;
+  the TypeScript replay does not run. The core keeps 24 chunks (LRU outside
+  the current flight, `engine_evict`). Fallback: a load or run failure posts
+  `core-error` (fallback), the worker uses TypeScript for the rest of its
+  life and re-flies the run; `window.sendit.coreStats` counts coreRuns,
+  tsRuns, errors, fallbacks.
+- deploy.yml builds the module (same toolchain and script as CI); deploy.sh
+  uploads it as `application/wasm`.
+
+### Switching the app over (original plan)
 
 1. **Full result from the core.** The worker protocol posts a `ReplayResult`
    (events, burn and stage reports, launch insertion, ascent) and an
