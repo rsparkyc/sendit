@@ -339,6 +339,7 @@ struct Engine {
     world: crate::mission::replay::MissionWorld<'static>,
     state0: Vec<f64>,
     samples: Vec<f64>,
+    poles: crate::mission::objectives::Poles,
 }
 
 thread_local! {
@@ -354,7 +355,7 @@ pub extern "C" fn engine_new() -> u32 {
     let asset = file("checkpoints-1950-2100.bin");
     match crate::data::ephemeris(&w, asset.as_deref(), Some(&d.checkpoint_version)) {
         Ok((eph, fm)) => {
-            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial, samples: Vec::new() }));
+            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d) }));
             0
         }
         Err(m) => {
@@ -419,4 +420,70 @@ pub extern "C" fn engine_samples_ptr() -> *const f64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn engine_samples_len() -> usize {
     ENGINE.with(|e| e.borrow().as_ref().map_or(0, |en| en.samples.len()))
+}
+
+/// engine_replay, the full result: the report is JSON
+/// {"result": ReplayResult, "evaluation": Evaluation | null} in the
+/// TypeScript's shapes (src/mission/wire.rs); the evaluation is the
+/// campaign mission's (evaluate(mission, result, world, plan.epoch, plan)),
+/// null for any other id. Samples as engine_replay. Returns 0, or 1 when the
+/// plan did not decode (the reason in the report).
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_replay_full(ptr: *const u8, len: usize) -> u32 {
+    let t = text(ptr, len);
+    let mut f = t.splitn(3, '\n');
+    let (mission, per_step, plan) = (f.next().unwrap_or(""), f.next().unwrap_or("12"), f.next().unwrap_or(""));
+    let per_step: u32 = per_step.parse().unwrap_or(12).max(1);
+    ENGINE.with(|e| {
+        let mut g = e.borrow_mut();
+        let en = g.as_mut().expect("engine_new first");
+        let d = en.world.d;
+        let p = match crate::mission::plan::decode_plan(plan, d) {
+            Ok(p) => p,
+            Err(m) => {
+                REPORT.with(|rep| *rep.borrow_mut() = m);
+                en.samples.clear();
+                return 1;
+            }
+        };
+        let o = crate::mission::engine::replay_options_for(d, mission, &en.state0);
+        let (r, s) = crate::mission::engine::replay_with_samples(&p, &mut en.world, &o, per_step);
+        en.samples = s;
+        let ev = match d.mission(mission) {
+            Some(m) => crate::mission::wire::evaluation(&crate::mission::objectives::evaluate(m, &r, &mut en.world, &mut en.poles, p.epoch, Some(&p))),
+            None => "null".into(),
+        };
+        let json = format!("{{\"result\":{},\"evaluation\":{}}}", crate::mission::wire::replay_result(&r), ev);
+        REPORT.with(|rep| *rep.borrow_mut() = json);
+        0
+    })
+}
+
+/// Make chunk k present (built from the nearest checkpoint, with any chunks
+/// between). The report lists every chunk present afterwards, comma separated.
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_ensure_chunk(k: i32) {
+    ENGINE.with(|e| {
+        let mut g = e.borrow_mut();
+        let en = g.as_mut().expect("engine_new first");
+        en.world.eph.ensure_chunk(k as i64);
+        let v: Vec<String> = en.world.eph.built_chunks().iter().map(|k| k.to_string()).collect();
+        REPORT.with(|rep| *rep.borrow_mut() = v.join(","));
+    })
+}
+
+/// Chunk k's coefficients (float64), null / 0 when absent.
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_chunk_ptr(k: i32) -> *const f64 {
+    ENGINE.with(|e| e.borrow().as_ref().and_then(|en| en.world.eph.get_chunk(k as i64).map(|c| c.as_ptr())).unwrap_or(std::ptr::null()))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_chunk_len(k: i32) -> usize {
+    ENGINE.with(|e| e.borrow().as_ref().and_then(|en| en.world.eph.get_chunk(k as i64).map(|c| c.len())).unwrap_or(0))
+}
+
+/// Drop chunk k (ReplayEphemeris.evict: checkpoints stay, so it rebuilds bit-identically). Returns 1 if it was present.
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_evict(k: i32) -> u32 {
+    ENGINE.with(|e| e.borrow_mut().as_mut().expect("engine_new first").world.eph.evict(&[k as i64]) as u32)
 }

@@ -11,7 +11,7 @@
  * Memory protocol (core/src/wasm.rs): alloc, copy bytes in, call with
  * (pointer, length), read results from exported buffers, dealloc.
  */
-import { encodePlan, type MissionPlan } from './mission-layer';
+import { encodePlan, type Evaluation, type MissionDefinition, type MissionPlan, type Objective, type ReplayResult } from './mission-layer';
 
 export { CORE_WASM_URL } from './core-flag';
 
@@ -39,6 +39,42 @@ interface Exports {
   engine_replay(p: number, l: number): number;
   engine_samples_ptr(): number;
   engine_samples_len(): number;
+  engine_replay_full(p: number, l: number): number;
+  engine_ensure_chunk(k: number): void;
+  engine_chunk_ptr(k: number): number;
+  engine_chunk_len(k: number): number;
+  engine_evict(k: number): number;
+}
+
+/** The core's full replay: the same values as replayWithSamples + evaluateMission. */
+export interface CoreFullReplay {
+  result: ReplayResult;
+  evaluation: Evaluation | null;
+  samples: Float64Array;
+}
+
+/**
+ * Decode engine_replay_full's JSON (core/src/mission/wire.rs) into the app's
+ * types. Non-finite numbers arrive as "\u0000NaN" etc.; an objective result
+ * names its goal by index into the mission's goals (the objectives other than
+ * max-delta-v / max-time, in order) or carries the limit it applied.
+ */
+export function decodeCoreJson(json: string, def: MissionDefinition | null): { result: ReplayResult; evaluation: Evaluation | null } {
+  const o = JSON.parse(json, (_k, v: unknown) => (typeof v === 'string' && v.charCodeAt(0) === 0 ? Number(v.slice(1)) : v)) as {
+    result: ReplayResult;
+    evaluation: (Omit<Evaluation, 'objectives'> & { objectives: { objective: { goal: number } | Objective; ok: boolean; at?: number; detail: string }[] }) | null;
+  };
+  let evaluation: Evaluation | null = null;
+  if (o.evaluation) {
+    const goals = (def?.objectives ?? []).filter((x) => x.kind !== 'max-delta-v' && x.kind !== 'max-time');
+    const objectives = o.evaluation.objectives.map((r) => {
+      const objective = 'goal' in r.objective ? goals[r.objective.goal] : r.objective;
+      if (!objective) throw new Error(`core engine: objective ${JSON.stringify(r.objective)} not in the mission`);
+      return { ...r, objective, at: r.at };
+    });
+    evaluation = { ...o.evaluation, objectives };
+  }
+  return { result: o.result, evaluation };
 }
 
 const dv = new DataView(new ArrayBuffer(8));
@@ -108,6 +144,40 @@ export class CoreEngine {
     this.x.dealloc(p, b.length);
   }
 
+  /**
+   * The full replay: replayWithSamples(plan, world, replayOptions(def), perStep)
+   * and evaluateMission(def, result, world, plan.epoch, plan). `def` must be
+   * missionById(missionId)?.def ?? null (its objectives name the goals).
+   */
+  replayFull(plan: MissionPlan, missionId: string, def: MissionDefinition | null, perStep = 12): CoreFullReplay {
+    const input = new TextEncoder().encode(`${missionId}\n${perStep}\n${encodePlan(plan)}`);
+    const p = this.put(input);
+    const code = this.x.engine_replay_full(p, input.length);
+    this.x.dealloc(p, input.length);
+    const rep = this.report();
+    if (code !== 0) throw new Error(`core engine: plan did not decode: ${rep}`);
+    const samples = new Float64Array(this.x.memory.buffer, this.x.engine_samples_ptr(), this.x.engine_samples_len()).slice();
+    return { ...decodeCoreJson(rep, def), samples };
+  }
+
+  /** Make chunk k present (building it, and any between it and the nearest checkpoint); returns the chunks present. */
+  ensureChunk(k: number): number[] {
+    this.x.engine_ensure_chunk(k);
+    const r = this.report();
+    return r ? r.split(',').map(Number) : [];
+  }
+
+  /** A copy of chunk k's coefficients, or null. */
+  chunk(k: number): Float64Array | null {
+    const n = this.x.engine_chunk_len(k);
+    return n ? new Float64Array(this.x.memory.buffer, this.x.engine_chunk_ptr(k), n).slice() : null;
+  }
+
+  /** Drop chunk k (it rebuilds bit-identically from its checkpoint). */
+  evict(k: number): boolean {
+    return this.x.engine_evict(k) !== 0;
+  }
+
   /** replayWithSamples(plan, world, replayOptions(missionById(missionId)?.def ?? null), perStep). */
   replay(plan: MissionPlan, missionId: string, perStep = 12): CoreReplay {
     const input = new TextEncoder().encode(`${missionId}\n${perStep}\n${encodePlan(plan)}`);
@@ -130,6 +200,49 @@ export class CoreEngine {
       samples,
     };
   }
+}
+
+/**
+ * The first difference between two values (null if none): numbers by bits
+ * (Object.is, so -0 and NaN count), arrays and typed arrays element by
+ * element, objects key by key with undefined-valued keys treated as absent.
+ */
+export function firstDifference(a: unknown, b: unknown, path = ''): string | null {
+  if (typeof a === 'number' || typeof b === 'number') {
+    return Object.is(a, b) ? null : `${path || 'value'}: core ${String(b)}, TypeScript ${String(a)}`;
+  }
+  if (a === b) return null;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return `${path || 'value'}: core ${JSON.stringify(b)}, TypeScript ${JSON.stringify(a)}`;
+  if (ArrayBuffer.isView(a) || ArrayBuffer.isView(b) || Array.isArray(a) || Array.isArray(b)) {
+    const x = a as ArrayLike<unknown>;
+    const y = b as ArrayLike<unknown>;
+    if (Array.isArray(a) !== Array.isArray(b) || x.length !== y.length) return `${path}: length ${y.length}, TypeScript ${x.length}`;
+    for (let i = 0; i < x.length; i++) {
+      const d = firstDifference(x[i], y[i], `${path}[${i}]`);
+      if (d) return d;
+    }
+    return null;
+  }
+  const ra = a as Record<string, unknown>;
+  const rb = b as Record<string, unknown>;
+  const keys = new Set([...Object.keys(ra), ...Object.keys(rb)]);
+  for (const k of keys) {
+    if (ra[k] === undefined && rb[k] === undefined) continue;
+    if (!(k in rb) || rb[k] === undefined) return `${path}.${k}: missing in the core's result`;
+    if (!(k in ra) || ra[k] === undefined) return `${path}.${k}: only in the core's result`;
+    const d = firstDifference(ra[k], rb[k], `${path}.${k}`);
+    if (d) return d;
+  }
+  return null;
+}
+
+/** Compare the core's full replay with the TypeScript's: ReplayResult, Evaluation, every sample's bits. */
+export function compareFull(ts: { result: ReplayResult; evaluation: Evaluation | null; samples: Float64Array }, core: CoreFullReplay): string | null {
+  const a = new Uint32Array(ts.samples.buffer, ts.samples.byteOffset, ts.samples.length * 2);
+  const b = new Uint32Array(core.samples.buffer, core.samples.byteOffset, core.samples.length * 2);
+  if (a.length !== b.length) return `${core.samples.length} sample values, TypeScript ${ts.samples.length}`;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return `sample value ${i >> 1} differs (${core.samples[i >> 1]} vs TypeScript ${ts.samples[i >> 1]})`;
+  return firstDifference(ts.result, core.result, 'result') ?? firstDifference(ts.evaluation, core.evaluation, 'evaluation');
 }
 
 /**

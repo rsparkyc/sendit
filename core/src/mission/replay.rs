@@ -7,7 +7,7 @@
 use crate::cheb::ChebEphemeris;
 use crate::dop853::DopError;
 use crate::exact_math::{exact_ln, Hasher};
-use crate::mission::ascent::{compute_ascent, compute_direct_ascent, mass_above, Ascent, Geometry, StageUse};
+use crate::mission::ascent::{compute_ascent, compute_direct_ascent, mass_above, Ascent, AscentOk, DirectOk, Geometry, StageUse};
 use crate::mission::events::{EventFinder, NoStep, StepEnv, TrajectoryEvent, WorldBody};
 use crate::mission::jsfmt::{fixed, num};
 use crate::mission::launch::{direct_injection_state, launch_geometry, launch_site, launch_state, BurnoutState, Circularization, EarthModel, LaunchResult, ParkingOrbitLaunch};
@@ -61,6 +61,14 @@ pub struct FlownAscent {
     pub stages: Vec<StageUse>,
     /// Direct injection: burnout (time, altitude, horizontal, radial, downrange) and achieved C3.
     pub direct: Option<([f64; 5], f64)>,
+    /// The whole computed ascent (ReplayResult.ascent / .directAscent of the TypeScript).
+    pub detail: AscentDetail,
+}
+
+#[derive(Clone, Debug)]
+pub enum AscentDetail {
+    Parking(AscentOk),
+    Direct(DirectOk),
 }
 
 #[derive(Clone, Debug)]
@@ -271,6 +279,7 @@ pub fn replay(plan: &Plan, world: &mut MissionWorld<'_>, opts: &ReplayOptions, m
                         delta_v: a.delta_v,
                         stages: a.stages.clone(),
                         direct: Some(([b.time, b.altitude_m, b.horizontal_speed, b.radial_speed, b.downrange], a.achieved_c3)),
+                        detail: AscentDetail::Direct(a.clone()),
                     });
                     Ok(Ok(r))
                 } else {
@@ -308,6 +317,7 @@ pub fn replay(plan: &Plan, world: &mut MissionWorld<'_>, opts: &ReplayOptions, m
                                     delta_v: a.delta_v,
                                     stages: a.stages.clone(),
                                     direct: None,
+                                    detail: AscentDetail::Parking(a.clone()),
                                 })
                             }
                         }
