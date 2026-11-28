@@ -2,7 +2,8 @@ name: CI
 
 # Layout (README, "CI"): independent jobs in parallel.
 #   unit      typecheck + vitest
-#   rust      the Rust core: clippy float-method ban, core/scripts/test.sh, wasm import check
+#   rust      the Rust core: clippy float-method ban, core/scripts/test.sh, wasm import check (per arch, in 3
+#             parallel parts: main, engine-full-scalar, engine-full-simd)
 #   build     the production site (with the Rust core's wasm), shared with the browser jobs as the artifact site-dist
 #   engines   the cross-engine determinism suites (determinism, ephemeris), one job per engine
 #   ui        the UI suites (incl. smoke and mobile) on Chromium in 5 shards and on WebKit in 6 shards
@@ -127,13 +128,16 @@ jobs:
   # leaderboard), and the wasm modules' import list. Twice: x86_64, and arm64 (the ARM Lambda's architecture:
   # the parity suite and the Lambda verifier must hold on it before the leaderboard can run natively).
   rust:
-    name: Rust core (${{ matrix.runner }})
+    name: Rust core (${{ matrix.runner }}, ${{ matrix.part }})
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        # Parallel parts of core/scripts/test.sh (#39): main is everything but engine-full.vec.ts, which runs
+        # on the scalar and the SIMD module in their own jobs (about 10 min each on ARM).
+        part: [main, engine-full-scalar, engine-full-simd]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
@@ -163,19 +167,22 @@ jobs:
           key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('core/rust-toolchain.toml', 'core/Cargo.lock', 'core/Cargo.toml') }}-${{ hashFiles('core/src/**', 'core/tests/**') }}
           restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('core/rust-toolchain.toml', 'core/Cargo.lock', 'core/Cargo.toml') }}-
       - name: Clippy (banned float methods)
+        if: ${{ matrix.part == 'main' }}
         working-directory: core
         run: cargo clippy -j 4 --release --all-targets -- -A clippy::all -D clippy::disallowed_methods
       - name: Generate the TypeScript vectors
+        if: ${{ matrix.part == 'main' }}
         run: pnpm core:vectors
       - name: Core tests (core/scripts/test.sh)
         env:
           # check-no-fma.sh needs only macOS assembly; there is no macOS linker on Linux, so linking is a no-op.
           CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER: 'true'
-        run: sh core/scripts/test.sh
+        run: sh core/scripts/test.sh ${{ matrix.part }}
       - name: Package the ARM Lambda (core/scripts/package-lambda.sh)
-        if: ${{ runner.arch == 'ARM64' }}
+        if: ${{ runner.arch == 'ARM64' && matrix.part == 'main' }}
         run: sh core/scripts/package-lambda.sh
       - name: WebAssembly imports are only the expected set
+        if: ${{ matrix.part == 'main' }}
         run: >-
           sh core/scripts/check-wasm-imports.sh
           core/target/wasm/wasm32-unknown-unknown/release/sendit_core.wasm
