@@ -54,17 +54,16 @@ test('the URL overrides localStorage', async ({ page }) => {
 });
 
 test('shadow: a core that cannot load is reported, and the game plays on in TypeScript', async ({ page }) => {
+  test.info().annotations.push({ type: 'core-errors-expected', description: 'the module is made to 404' });
   await page.route('**/sendit_core*.wasm', (r) => r.fulfill({ status: 404, body: 'gone' }));
   await page.goto(`${BASE}/`);
-  await compared(page);
+  await page.waitForFunction(() => { const c = (window as any).sendit?.coreStats; return c && c.errors > 0 && c.tsRuns > 0; }, null, { timeout: 90_000 });
   const c = await page.evaluate(() => ({ ...(window as any).sendit.coreStats }));
   expect(c.errors).toBeGreaterThan(0);
   expect(c.last).toContain('core module did not load');
   expect(c.tsRuns).toBeGreaterThan(0);
   const r = await page.evaluate(() => (window as any).sendit.coreReports.recent[0]);
   expect(r).toMatchObject({ kind: 'error', mode: 'shadow', surface: 'replay' });
-  // Not a test failure in e2e/test.ts's sense: this test broke the core on purpose.
-  await page.evaluate(() => { (window as any).sendit.coreStats.errors = 0; });
 });
 
 test('?core=on: the game flies its replays in the Rust core', async ({ page }) => {
