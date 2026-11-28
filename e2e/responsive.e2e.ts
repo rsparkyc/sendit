@@ -146,7 +146,7 @@ for (const [name, opts] of Object.entries(SIZES)) {
 
       // Each tab (tabbed modes) or the docks (wide): no overflow, no small targets.
       if (a1.mode !== 'wide') {
-        for (const tab of ['Mission', 'Start', 'Events', 'Results', 'View']) {
+        for (const tab of ['Mission', 'Start', 'Events', 'Results', 'View', 'Time']) {
           await page.getByRole('tab', { name: tab }).click();
           await page.waitForTimeout(150);
           const a = await audit(page);

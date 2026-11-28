@@ -750,6 +750,11 @@ html.touch .fctl input.date-input { font-size: 16px; }
 .ed > .sec-h > .sec-title { flex: 1 1 auto; min-width: 0; }
 .undock { flex: none; margin-right: 6px; min-width: 26px; padding: 0 6px; color: var(--muted); }
 #hud:not([data-float="true"]) .undock, .float-win .undock { display: none; }
+/* A panel without a header (the readouts) carries its pop-out button in a corner bar. */
+.pop-bar { display: flex; justify-content: flex-end; margin-bottom: 2px; }
+#hud:not([data-float="true"]) .pop-bar, .float-win .pop-bar { display: none; }
+/* Nine tabs on a phone (360 px): just fit without scrolling; still 50 px tall. */
+@media (max-width: 420px) { .tab { min-width: 38px; } }
 .tab-float { display: none; font-size: 10px; line-height: 1; }
 .tab.floating .tab-float { display: block; }
 .tab.floating { color: var(--muted); border-bottom: 3px dashed rgba(125, 255, 176, 0.45); }

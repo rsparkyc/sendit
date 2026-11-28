@@ -31,8 +31,8 @@ export class FloatWindow {
   private readonly collapseBtn: HTMLButtonElement;
   private readonly opacityIn: HTMLInputElement;
 
-  constructor(readonly tab: string, label: string, readonly state: FloatState, private readonly hooks: FloatHooks) {
-    const titleId = `fw-title-${tab}`;
+  constructor(readonly key: string, label: string, readonly state: FloatState, private readonly hooks: FloatHooks) {
+    const titleId = `fw-title-${key}`;
     const grip = el('button', { className: 'btn small fw-move', type: 'button', textContent: '⠿', title: 'Drag the title bar to move; arrow keys move (Shift: faster)' });
     grip.setAttribute('aria-label', `Move the ${label} window (arrow keys)`);
     this.opacityIn = el('input', { className: 'fw-opacity', type: 'range', min: String(OPACITY_MIN * 100), max: '100', step: '5', title: 'Background opacity' });
@@ -47,7 +47,7 @@ export class FloatWindow {
     this.body = el('div', { className: 'fw-body' });
     const handles = (['e', 's', 'se'] as const).map((d) => this.resizer(d, label));
     this.root = el('section', { className: 'float-win', tabIndex: -1 }, this.bar, this.body, ...handles);
-    this.root.dataset.tab = tab;
+    this.root.dataset.panel = key;
     this.root.setAttribute('role', 'region');
     this.root.setAttribute('aria-labelledby', titleId);
 

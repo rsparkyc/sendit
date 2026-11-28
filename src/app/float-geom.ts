@@ -1,6 +1,9 @@
 /**
  * Floating panel windows: the pure parts (geometry and persistence). The DOM
- * side is float-window.ts; layout.ts owns which tabs float.
+ * side is float-window.ts; layout.ts owns which panels float.
+ *
+ * Each panel (a section with its own header) floats on its own, keyed by its
+ * panel key (the section's class: 'time', 'traj-view', 'craft', ...).
  *
  * A window is kept wholly inside the viewport (`clampRect`), on drag, resize,
  * restore and when the browser window shrinks; its size is clamped first, so
@@ -36,16 +39,21 @@ export const DEFAULT_OPACITY = 0.85;
 export const EDGE = 4;
 const CASCADE = 28;
 
-/** Preferred size per tab (px), before clamping to the free area. */
+/** Preferred size per panel key (px), before clamping to the free area. */
 const PREFERRED: Record<string, [number, number]> = {
   nodes: [380, 520],
   mission: [360, 380],
   start: [380, 480],
   vehicle: [400, 480],
+  craft: [380, 420],
   events: [360, 400],
   results: [360, 440],
+  leaderboard: [320, 200],
   orbit: [340, 380],
-  view: [320, 460],
+  time: [320, 280],
+  view: [320, 300],
+  'traj-view': [320, 440],
+  info: [320, 260],
 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -67,8 +75,8 @@ export function clampRect<T extends { x: number; y: number; w: number; h: number
 }
 
 /** Where a newly undocked window opens: the free map area, the k-th window cascaded. */
-export function defaultRect(tab: string, k: number, free: Bounds): { x: number; y: number; w: number; h: number } {
-  const [pw, ph] = PREFERRED[tab] ?? [360, 420];
+export function defaultRect(key: string, k: number, free: Bounds): { x: number; y: number; w: number; h: number } {
+  const [pw, ph] = PREFERRED[key] ?? [360, 420];
   const areaW = Math.max(FLOAT_MIN_W, free.right - free.left - 24);
   const areaH = Math.max(FLOAT_MIN_H, free.bottom - free.top - 24);
   const w = Math.min(pw, areaW);
@@ -79,22 +87,30 @@ export function defaultRect(tab: string, k: number, free: Bounds): { x: number; 
   return { x: free.left + 12 + off, y: free.top + 12 + off, w, h };
 }
 
-/** Floating windows per layout mode that may float, per tab. */
+/** Floating windows per layout mode that may float, per panel key. */
 export type FloatModes = Record<'wide' | 'side', Record<string, FloatState>>;
 
 export const emptyFloats = (): FloatModes => ({ wide: {}, side: {} });
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-/** Read saved floating windows, dropping anything malformed or for an unknown tab (pure). */
-export function parseFloats(v: unknown, tabs: readonly string[]): FloatModes {
+/** A plausible panel key (a CSS class name): anything else in saved data is dropped. */
+const KEY_RE = /^[a-z][a-z0-9-]{0,39}$/;
+
+/**
+ * Read saved floating windows, dropping anything malformed or for an unknown
+ * panel (pure). `keys`: the known panel keys; omitted, any plausible key is
+ * kept (the layout reads storage before main.ts has registered its panels, and
+ * only makes windows for panels that exist).
+ */
+export function parseFloats(v: unknown, keys?: readonly string[]): FloatModes {
   const out = emptyFloats();
   if (!v || typeof v !== 'object') return out;
   for (const mode of ['wide', 'side'] as const) {
     const m = (v as Record<string, unknown>)[mode];
     if (!m || typeof m !== 'object') continue;
     for (const [tab, s] of Object.entries(m as Record<string, unknown>)) {
-      if (!tabs.includes(tab) || !s || typeof s !== 'object') continue;
+      if (!KEY_RE.test(tab) || (keys && !keys.includes(tab)) || !s || typeof s !== 'object') continue;
       const o = s as Record<string, unknown>;
       if (!num(o.x) || !num(o.y) || !num(o.w) || !num(o.h)) continue;
       out[mode][tab] = {
