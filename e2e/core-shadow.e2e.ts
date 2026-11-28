@@ -57,3 +57,44 @@ test('?core=on falls back to the TypeScript when the module cannot load', async 
   expect(p.core).toBe(0);
   expect(p.coreErrors).toBeGreaterThan(0);
 });
+
+test('?core=on: the planner corrects in the Rust core, to the same plan as the TypeScript', async ({ page }) => {
+  test.setTimeout(240_000);
+  const warnings: string[] = [];
+  page.on('console', (m) => { if (m.type() === 'warning' && m.text().includes('sendit core')) warnings.push(m.text()); });
+  const settled = () => page.waitForFunction(() => {
+    const s = (window as any).sendit?.store.get();
+    return s && s.replay && s.replay.plan === s.plan && s.replayStatus === 'idle' && s.replay.preview === null;
+  }, null, { timeout: 120_000 });
+  // "Target this flyby" on a lunar transfer burn (as planner.e2e.ts), once per engine.
+  const correct = async (mode: 'off' | 'on') => {
+    await page.goto(`${BASE}/?core=${mode}`);
+    await page.evaluate(() => localStorage.clear());
+    await settled();
+    await page.goto(`${BASE}/?core=${mode}`);
+    await settled();
+    await page.evaluate(() => {
+      const w = (window as any).sendit;
+      const t = Date.UTC(2027, 0, 10, 20, 23, 4) / 1000 - Date.UTC(2000, 0, 1, 12) / 1000;
+      w.editor.setLaunch({ site: 'kourou', time: t, azimuthDeg: 62.7669, altitudeM: 200e3 });
+      w.editor.addNode(3019.5, { kind: 'orbital', body: 'earth' }, [3100, 0, 0]);
+    });
+    await settled();
+    await page.locator('.node-row').first().click();
+    await page.getByRole('button', { name: 'Target flyby…' }).click();
+    const pl = page.locator('.planner');
+    await pl.locator('select[title="Flyby body"]').selectOption('moon');
+    await pl.locator('.pl-target input[title="Closest-approach altitude, km"]').fill('300');
+    await pl.getByRole('button', { name: 'Target this flyby' }).click();
+    await page.waitForFunction(() => document.querySelector('.pl-target .pl-result')?.getAttribute('data-ok') !== null, null, { timeout: 120_000 });
+    expect(await pl.locator('.pl-target .pl-result').getAttribute('data-ok')).toBe('true');
+    return page.evaluate(() => ({ burns: JSON.stringify((window as any).sendit.store.get().plan.burns), stats: { ...(window as any).sendit.plannerCoreStats } }));
+  };
+  const ts = await correct('off');
+  expect(ts.stats.core).toBe(0);
+  const core = await correct('on');
+  expect({ errors: core.stats.errors, typescript: core.stats.typescript, warnings }, JSON.stringify(core.stats)).toEqual({ errors: 0, typescript: 0, warnings: [] });
+  expect(core.stats.core).toBeGreaterThan(10);
+  // The corrected plan (every burn's numbers) is the TypeScript planner's.
+  expect(core.burns).toBe(ts.burns);
+});

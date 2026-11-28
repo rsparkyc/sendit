@@ -44,6 +44,32 @@ interface Exports {
   engine_chunk_ptr(k: number): number;
   engine_chunk_len(k: number): number;
   engine_evict(k: number): number;
+  engine_propagate(y0: number, t0: number, t1: number, rtol: number, dry: number, burns: number, nb: number, record: number, denseFrom: number, denseAt: number, nAt: number): number;
+  engine_result_ptr(): number;
+}
+
+/** A burn for CoreEngine.propagate (physics/spacecraft.ts Burn). */
+export interface CoreBurn {
+  tStart: number;
+  duration: number;
+  thrust: number;
+  isp: number;
+  direction: readonly [number, number, number];
+  frame: { kind: 'inertial' } | { kind: 'orbital'; body: number };
+}
+
+/** Floats per step record of CoreEngine.propagate: t, tPrev, y[7], yOld[7], dense (0/1), h, F[7 * 7]. */
+export const STEP_RECORD = 67;
+
+/** CoreEngine.propagate's outcome: the result, or the core's propagation error (error non-null). */
+export interface CorePropagation {
+  error: string | null;
+  t: number;
+  y: Float64Array;
+  accepted: number;
+  rejected: number;
+  /** STEP_RECORD floats per accepted step (empty unless steps were asked for). */
+  steps: Float64Array;
 }
 
 /** The core's full replay: the same values as replayWithSamples + evaluateMission. */
@@ -176,6 +202,45 @@ export class CoreEngine {
   /** Drop chunk k (it rebuilds bit-identically from its checkpoint). */
   evict(k: number): boolean {
     return this.x.engine_evict(k) !== 0;
+  }
+
+  /**
+   * physics/spacecraft.ts propagate(ephem, y0, t0, t1, burns, { rtol, dryMass })
+   * over the engine's world (the replay's ephemeris and force model), in one
+   * call. `steps`: also return one record per accepted step, with the
+   * dense-output polynomial for steps with t >= denseFrom or containing a
+   * time of denseAt (core-propagate.ts runs onStep from them).
+   */
+  propagate(y0: ArrayLike<number>, t0: number, t1: number, burns: readonly CoreBurn[], rtol: number, dryMass: number, steps: { denseFrom: number; denseAt: readonly number[] } | null): CorePropagation {
+    const nb = burns.length;
+    const nAt = steps?.denseAt.length ?? 0;
+    const buf = new Float64Array(7 + 9 * nb + nAt);
+    for (let i = 0; i < 7; i++) buf[i] = y0[i];
+    burns.forEach((b, i) => {
+      const o = 7 + 9 * i;
+      buf[o] = b.tStart; buf[o + 1] = b.duration; buf[o + 2] = b.thrust; buf[o + 3] = b.isp;
+      buf[o + 4] = b.direction[0]; buf[o + 5] = b.direction[1]; buf[o + 6] = b.direction[2];
+      buf[o + 7] = b.frame.kind === 'orbital' ? 1 : 0; buf[o + 8] = b.frame.kind === 'orbital' ? b.frame.body : 0;
+    });
+    for (let i = 0; i < nAt; i++) buf[7 + 9 * nb + i] = steps!.denseAt[i];
+    const bytes = new Uint8Array(buf.buffer);
+    // alloc returns byte-aligned memory from Rust's allocator (8-aligned for these sizes); f64 reads need it aligned.
+    const p = this.put(bytes);
+    if (p % 8 !== 0) {
+      this.x.dealloc(p, bytes.length);
+      throw new Error('core engine: unaligned buffer');
+    }
+    let code: number;
+    try {
+      code = this.x.engine_propagate(p, t0, t1, rtol, dryMass, p + 56, nb, steps ? 1 : 0, steps?.denseFrom ?? Infinity, p + 56 + 72 * nb, nAt);
+    } finally {
+      this.x.dealloc(p, bytes.length);
+    }
+    if (code !== 0) return { error: this.report(), t: NaN, y: new Float64Array(7), accepted: 0, rejected: 0, steps: new Float64Array(0) };
+    const r = new Float64Array(this.x.memory.buffer, this.x.engine_result_ptr(), 10);
+    const out = { error: null, t: r[0], y: r.slice(1, 8), accepted: r[8], rejected: r[9], steps: new Float64Array(0) };
+    if (steps) out.steps = new Float64Array(this.x.memory.buffer, this.x.engine_samples_ptr(), this.x.engine_samples_len()).slice();
+    return out;
   }
 
   /** replayWithSamples(plan, world, replayOptions(missionById(missionId)?.def ?? null), perStep). */

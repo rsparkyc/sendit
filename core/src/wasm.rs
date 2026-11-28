@@ -340,6 +340,8 @@ struct Engine {
     state0: Vec<f64>,
     samples: Vec<f64>,
     poles: crate::mission::objectives::Poles,
+    /// engine_propagate's result: t, y[7], accepted, rejected.
+    result: [f64; 10],
 }
 
 thread_local! {
@@ -355,7 +357,7 @@ pub extern "C" fn engine_new() -> u32 {
     let asset = file("checkpoints-1950-2100.bin");
     match crate::data::ephemeris(&w, asset.as_deref(), Some(&d.checkpoint_version)) {
         Ok((eph, fm)) => {
-            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d) }));
+            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d), result: [0.0; 10] }));
             0
         }
         Err(m) => {
@@ -486,4 +488,91 @@ pub extern "C" fn engine_chunk_len(k: i32) -> usize {
 #[unsafe(no_mangle)]
 pub extern "C" fn engine_evict(k: i32) -> u32 {
     ENGINE.with(|e| e.borrow_mut().as_mut().expect("engine_new first").world.eph.evict(&[k as i64]) as u32)
+}
+
+/// Floats per step record of engine_propagate: t, tPrev, y[7], yOld[7], dense (0/1), h, F[7 * 7] (h and F zero when dense is 0).
+pub const STEP_RECORD: usize = 4 + 7 + 7 + 7 * 7;
+
+/// The planner's propagate (src/physics/spacecraft.ts propagate) in one call,
+/// over the engine's world (its ephemeris and force model are the replay's,
+/// which is what the planner worker's ReplayEphemeris is). y0: 7 floats;
+/// burns: 9 floats each as read_burns. Chunks covering [t0, t1] are built
+/// first (from the checkpoint asset) unless present.
+///
+/// record 0: no step records (no onStep). record 1: one STEP_RECORD per
+/// accepted step into engine_samples_ptr/len, so JavaScript can run its
+/// onStep after the fact; the dense-output polynomial (Dop853::dense) is
+/// included for steps with t >= dense_from or containing one of the n_at
+/// times at dense_at (tPrev < q <= t), zeros (dense 0) elsewhere.
+/// Result (t, y[7], accepted, rejected) in engine_result_ptr. Returns 0, or 1
+/// on a propagation error (InvalidBurn, the integrator, a dense-output stage),
+/// the reason in the report.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn engine_propagate(y0: *const f64, t0: f64, t1: f64, rtol: f64, dry: f64, burns: *const f64, nb: usize, record: u32, dense_from: f64, dense_at: *const f64, n_at: usize) -> u32 {
+    let y0 = unsafe { std::slice::from_raw_parts(y0, 7) }.to_vec();
+    let burns = read_burns(burns, nb);
+    let at: Vec<f64> = if n_at == 0 { Vec::new() } else { unsafe { std::slice::from_raw_parts(dense_at, n_at) }.to_vec() };
+    ENGINE.with(|e| {
+        let mut g = e.borrow_mut();
+        let en = g.as_mut().expect("engine_new first");
+        let Engine { world, samples, result, .. } = en;
+        samples.clear();
+        world.eph.ensure(t0.min(t1), t0.max(t1));
+        let opts = PropagateOptions { rtol, dry_mass: dry };
+        let mut dense_err: Option<String> = None;
+        let res = if record == 0 {
+            sc::propagate(&mut world.eph, &mut world.fm, &y0, t0, t1, &burns, &opts, None)
+        } else {
+            let mut cb = |v: &mut sc::StepView<'_, '_, ChebEphemeris>| {
+                let t = v.t();
+                let tp = v.t_prev();
+                let want = t >= dense_from || at.iter().any(|&q| q > tp && q <= t);
+                samples.push(t);
+                samples.push(tp);
+                samples.extend_from_slice(v.y());
+                samples.extend_from_slice(v.y_old());
+                if want {
+                    match v.dense() {
+                        Ok((h, f)) => {
+                            samples.push(1.0);
+                            samples.push(h);
+                            samples.extend_from_slice(f);
+                        }
+                        Err(e) => {
+                            dense_err = Some(format!("{e:?}"));
+                            return false;
+                        }
+                    }
+                } else {
+                    samples.push(0.0);
+                    samples.extend(std::iter::repeat_n(0.0, 1 + 7 * 7));
+                }
+                true
+            };
+            sc::propagate(&mut world.eph, &mut world.fm, &y0, t0, t1, &burns, &opts, Some(&mut cb))
+        };
+        if let Some(m) = dense_err {
+            REPORT.with(|rep| *rep.borrow_mut() = m);
+            return 1;
+        }
+        match res {
+            Ok(r) => {
+                result[0] = r.t;
+                result[1..8].copy_from_slice(&r.y);
+                result[8] = r.accepted as f64;
+                result[9] = r.rejected as f64;
+                0
+            }
+            Err(e) => {
+                REPORT.with(|rep| *rep.borrow_mut() = format!("{e:?}"));
+                1
+            }
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_result_ptr() -> *const f64 {
+    ENGINE.with(|e| e.borrow().as_ref().map_or(std::ptr::null(), |en| en.result.as_ptr()))
 }

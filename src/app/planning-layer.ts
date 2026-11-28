@@ -10,3 +10,4 @@ export { bPlane, flyToTarget, planDeparture, type DeparturePlan } from '../plann
 export { evaluateChain, optimizeChain, type ChainResult, type FlybyReport } from '../planning/flyby';
 export { computePorkchopAsync, gridMinimum, PorkchopJob, type PorkchopGrid, type PorkchopPoint, type PorkchopSpec, type TimeRange } from '../planning/porkchop';
 export { findBody, minFlybyAltitude } from '../planning/bodies';
+export { setPropagator, tsPropagate, type Propagator, type PlanningPropagateOptions } from '../planning/propagator';

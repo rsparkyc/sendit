@@ -14,7 +14,9 @@
  *              TypeScript replay does not run. Any failure (the module does
  *              not load, the engine traps or throws) is logged, counted
  *              (coreStats.errors, .fallbacks) and the worker falls back to
- *              the TypeScript for the rest of its life.
+ *              the TypeScript for the rest of its life. The chunk pool
+ *              builds its chunks in the core and the planner worker
+ *              propagates in it too (window.sendit.plannerCoreStats).
  *
  * Turn on with ?core=shadow or ?core=on in the page URL, or localStorage
  * 'sendit.core' = 'shadow' | 'on' (per browser); ?core=off overrides the

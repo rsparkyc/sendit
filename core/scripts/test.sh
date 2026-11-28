@@ -18,6 +18,12 @@ node scripts/run-wasm.mjs parity target/wasm-simd/wasm32-unknown-unknown/release
 # TypeScript app path, in V8, for the scalar and SIMD modules (core/ts/engine-full.vec.ts).
 (cd .. && CORE_WASM=core/target/wasm/wasm32-unknown-unknown/release/sendit_core.wasm node_modules/.bin/vitest run --config core/ts/vitest.config.ts --silent=false core/ts/engine-full.vec.ts)
 (cd .. && CORE_WASM=core/target/wasm-simd/wasm32-unknown-unknown/release/sendit_core.wasm node_modules/.bin/vitest run --config core/ts/vitest.config.ts --silent=false core/ts/engine-full.vec.ts)
+# The planner worker's propagations in the core (src/app/core-propagate.ts) against the TypeScript planner,
+# per call and end to end on porkchop transfers and campaign corrector runs (core/ts/planner.vec.ts).
+(cd .. && CORE_WASM=core/target/wasm/wasm32-unknown-unknown/release/sendit_core.wasm node_modules/.bin/vitest run --config core/ts/vitest.config.ts --silent=false core/ts/planner.vec.ts)
+(cd .. && CORE_WASM=core/target/wasm-simd/wasm32-unknown-unknown/release/sendit_core.wasm node_modules/.bin/vitest run --config core/ts/vitest.config.ts --silent=false core/ts/planner.vec.ts)
+# The chunk pool worker's core chunks (src/app/chunk-core.test.ts): skipped by CI's unit job, which has no module.
+(cd .. && CORE_WASM=core/target/wasm/wasm32-unknown-unknown/release/sendit_core.wasm node_modules/.bin/vitest run src/app/chunk-core.test.ts)
 # The native Lambda verifier (src/bin/lambda.rs, built by `cargo build --release` in build.sh) through its
 # Runtime API loop against the TypeScript leaderboard's submit route, on the campaign references and
 # rejections (core/ts/lambda-parity.vec.ts). On the ARM runner this is the Lambda's architecture.

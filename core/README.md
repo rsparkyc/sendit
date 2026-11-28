@@ -494,10 +494,48 @@ that no `.wasm` is requested).
 4. **Cancellation**: termination of the worker, as today; nothing changes.
 5. **`physics.ts` chunk pool and the planner worker**: last. The chunk pool
    (`worker.ts`) can build in the core with no API change (coefficients are
-   identical). The planner (porkchop, corrector) uses `propagate` directly; it
-   needs a batch API (`propagate(plan) -> samples`), already sketched above.
+   identical). Done (#33). The planner (porkchop, corrector) uses `propagate`
+   directly; it needs a batch API (`propagate(plan) -> samples`), already
+   sketched above. Done: see "The planner worker on the core" below.
 6. **The main-thread `Ephemeris`** evaluates chunks for drawing per frame; it
    stays TypeScript (cheap, and a postMessage per frame would cost more).
+
+### The planner worker on the core
+
+The porkchop is Lambert-only (no propagation) and stays TypeScript. Every
+propagation of the planning code (corrector iterations, the departure's
+parking-orbit phase, `flyToTarget`'s encounter search) goes through
+`src/planning/propagator.ts`, which is the TypeScript `propagate` unless the
+host installs another. In `?core=on` the planner worker installs
+`src/app/core-propagate.ts`: one `engine_propagate` call per propagation
+(y0, t0, t1, rtol, dry mass, burns as 9 floats each), the result in
+`engine_result_ptr` (t, y[7], accepted, rejected). With an `onStep`, the
+core also returns one 67-float record per accepted step (t, tPrev, y,
+yOld, and for the steps the caller interpolates in, `Dop853::dense`: h and
+the 7x7 polynomial), and the TypeScript runs `onStep` afterwards, its
+`interpolate` evaluating that polynomial with the operations of
+`dop853.ts interpolate` in the same order. Which steps get the polynomial is
+a hint from the caller (`denseFrom`, `denseAt`: `flyToTarget` interpolates
+only from `searchFrom` and at its two reference times), so the three extra
+derivative evaluations are paid only where the TypeScript pays them too. A
+core propagation error (step underflow through a body, an invalid burn)
+re-runs that call in TypeScript, so the planner sees the TypeScript's own
+error; a trap falls back to TypeScript for the worker's life (`core-error`,
+`window.sendit.plannerCoreStats`).
+
+Proof: `core/ts/planner.vec.ts` (test.sh, scalar and SIMD) runs the
+planner's jobs (`planner-core.ts`): Earth-Mars (minimum-C3 cell and an
+off-minimum cell) and Earth-Venus 2026 porkchop transfers through departure
+and the staged corrector, the lunar retarget, and the corrector on the
+lunar-orbit, Venus-flyby and Mars-flyby campaign references. Per call
+(2,246 propagations, 7,371 steps, 466,770 interpolations, 2 errors on both
+sides): final t, state and step counts, every step's t, tPrev and state,
+every interpolation, by bits. End to end: every message the jobs post with
+the core installed equals the TypeScript run's (timings excepted). The jobs
+run 1.5x faster on the core in V8 (5.8 s vs 3.9 s locally, warm; porkchop
+and replays inside the jobs are still TypeScript). e2e/core-shadow.e2e.ts
+runs "target this flyby" with the flag off and on in each browser and
+requires the same corrected burns.
 
 ### Loading and caching
 
