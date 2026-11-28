@@ -162,6 +162,9 @@ jobs:
       - name: Generate the TypeScript vectors
         run: pnpm core:vectors
       - name: Core tests (core/scripts/test.sh)
+        env:
+          # check-no-fma.sh needs only macOS assembly; there is no macOS linker on Linux, so linking is a no-op.
+          CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER: 'true'
         run: sh core/scripts/test.sh
       - name: WebAssembly imports are only the expected set
         run: >-
