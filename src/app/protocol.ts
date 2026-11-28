@@ -53,9 +53,9 @@ export type FromReplay =
    * (mismatch null: bit-identical). Sent after the run's result; `error`: the
    * core could not load or failed (the TypeScript result stands either way).
    */
-  | { type: 'core-parity'; id: number; mismatch: string | null; tsMs: number; coreMs: number; samples: number }
+  | { type: 'core-parity'; id: number; mismatch: string | null; tsMs: number; coreMs: number; samples: number; missionId: string; digest: string }
   /** The core failed (load or run). fallback: 'on' mode, the worker flies TypeScript from now on. */
-  | { type: 'core-error'; message: string; fallback: boolean };
+  | { type: 'core-error'; message: string; fallback: boolean; missionId?: string; digest?: string };
 
 // ---------------------------------------------------------------------------
 // Planner worker (planner-worker.ts): porkchop grids, departure burns, the

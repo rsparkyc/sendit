@@ -51,6 +51,7 @@ import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { ChunkPool } from './chunk-pool';
 import { PlannerOverlay } from './planner-ui';
 import { ReplayClient } from './replay-client';
+import { coreReports } from './core-report';
 import { sandboxSpheres } from './replay-options';
 import { SceneView, UNIT } from './scene';
 import { loadSaved, parsePlanHash, planHash, save, versionNotice } from './share';
@@ -1693,8 +1694,10 @@ Object.assign(window, {
     pool,
     planner,
     replayStats: replayClient.stats,
-    /** Rust core shadow mode (core-flag.ts; off unless ?core=shadow): replays compared, mismatches. */
+    /** Rust core (core-flag.ts; shadow by default in production builds): replays compared, mismatches, errors. */
     coreStats: replayClient.core,
+    /** Core mismatches and errors reported to the server (core-report.ts; sent from production builds only). */
+    coreReports,
     /** The planner worker on the Rust core ('on' mode): propagations by engine, errors. */
     plannerCoreStats: planner.coreStats,
     nodesOf: () => nodesOf(store.get().plan),

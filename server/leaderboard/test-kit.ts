@@ -157,6 +157,9 @@ export class Harness {
     this.service = new Service({ engine, store: this.store, config, now: () => this.clock });
   }
 
+  /** Every structured line the HTTP layer logged. */
+  readonly logs: Record<string, unknown>[] = [];
+
   async call(method: string, path: string, opts: { body?: unknown; raw?: string; query?: Record<string, string>; ip?: string; headers?: Record<string, string>; role?: Role } = {}): Promise<{ status: number; body: any; headers: Record<string, string> }> {
     const raw = opts.raw ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body));
     const res: UrlResponse = await handle(
@@ -170,7 +173,7 @@ export class Harness {
         requestContext: { http: { method, sourceIp: '198.51.100.1' } },
       },
       this.config.maxBodyBytes,
-      () => {},
+      (o) => this.logs.push(o),
       opts.role,
     );
     return { status: res.statusCode, body: JSON.parse(res.body), headers: res.headers };

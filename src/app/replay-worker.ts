@@ -23,10 +23,11 @@
  * Sampling density adapts to the last run's step count so a long low-orbit
  * flight does not ship tens of thousands of points to draw.
  *
- * RUST CORE (feature flag core-flag.ts, default off; the page compiles the module once and posts it here; it is fetched
- * only when it is on):
- *  - 'shadow': after posting each full TypeScript result, the worker flies the
- *    same plan in the core (with the chunks the TypeScript built) and posts a
+ * RUST CORE (feature flag core-flag.ts, shadow by default in production; the page compiles the module once and posts
+ * it here; it is never fetched when off):
+ *  - 'shadow': after posting a full TypeScript result, the worker flies the
+ *    same plan in the core (with the chunks the TypeScript built) once it has
+ *    been idle for SHADOW_IDLE_MS (only the newest plan), and posts a
  *    'core-parity' comparison of the whole ReplayResult, Evaluation and every
  *    sample. The posted result is always the TypeScript's.
  *  - 'on': the core builds the chunks (posted to the main thread as before),
@@ -175,7 +176,11 @@ async function runTs(job: Job, def: MissionDefinition | null): Promise<void> {
     const evaluation = evaluateMission(def, r.result, world, plan.epoch, plan);
     const shadow = coreMode === 'shadow' ? { result: r.result, evaluation, samples: r.samples.slice() } : null;
     post({ type: 'result', id: job.id, result: r.result, evaluation, samples: r.samples, ms: r.ms, preview: null, engine: 'typescript' }, [r.samples.buffer]);
-    if (shadow) await shadowRun(job, def, shadow, r.ms, perStep);
+    if (shadow) {
+      // Compared later, when the player has stopped editing (a newer replay replaces this one).
+      shadowNext = { job, def, ts: shadow, tsMs: r.ms, perStep };
+      scheduleShadow();
+    }
   } catch (e) {
     post({ type: 'error', id: job.id, message: e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e) });
   }
@@ -247,20 +252,48 @@ let core: Promise<CoreEngine | null> | null = null;
 /** Settles the pending 'core' promise when the page posts the compiled module. */
 let moduleArrived: { res: (m: WebAssembly.Module) => void; rej: (e: Error) => void } | null = null;
 
-/** Fly the plan in the Rust core and compare with the TypeScript's replay (shadow mode). */
-async function shadowRun(job: Job, def: MissionDefinition | null, ts: Parameters<typeof compareFull>[0], tsMs: number, perStep: number): Promise<void> {
+/**
+ * Shadow mode: the newest full TypeScript replay not yet compared. It is flown in the core only once the
+ * worker has had no run for SHADOW_IDLE_MS, so the comparison never delays a replay the player is waiting
+ * for (dragging a node replays many plans; only the one the player settles on is compared).
+ */
+const SHADOW_IDLE_MS = 400;
+type ShadowJob = { job: Job; def: MissionDefinition | null; ts: Parameters<typeof compareFull>[0]; tsMs: number; perStep: number };
+let shadowNext: ShadowJob | null = null;
+let shadowTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleShadow(): void {
+  if (shadowTimer !== null) clearTimeout(shadowTimer);
+  shadowTimer = setTimeout(() => {
+    shadowTimer = null;
+    void shadowRun();
+  }, SHADOW_IDLE_MS);
+}
+
+/** Fly the waiting plan in the Rust core and compare with the TypeScript's replay (shadow mode). */
+async function shadowRun(): Promise<void> {
+  if (busy || pending) return scheduleShadow();
+  const s = shadowNext;
+  shadowNext = null;
+  if (!s) return;
   const engine = await core;
   if (!engine) return;
+  if (busy || pending) {
+    // A run started while the module was loading: try again when it is idle (unless a newer replay replaced this one).
+    shadowNext ??= s;
+    return scheduleShadow();
+  }
+  const { job, def, ts, tsMs, perStep } = s;
   try {
     // The chunks the TypeScript replay used (bit-identical to the core's own builds, and already paid for).
     for (const k of eph.physics.builtChunks()) if (!engine.has(k)) engine.addChunk(k, eph.physics.getChunk(k)!);
     const t0 = performance.now();
     const c = engine.replayFull(job.plan, job.missionId, def, perStep);
     const coreMs = performance.now() - t0;
-    post({ type: 'core-parity', id: job.id, mismatch: compareFull(ts, c), tsMs, coreMs, samples: c.samples.length / 8 });
+    post({ type: 'core-parity', id: job.id, mismatch: compareFull(ts, c), tsMs, coreMs, samples: c.samples.length / 8, missionId: job.missionId, digest: ts.result.digest });
   } catch (e) {
     core = Promise.resolve(null);
-    post({ type: 'core-error', message: e instanceof Error ? e.message : String(e), fallback: false });
+    post({ type: 'core-error', message: e instanceof Error ? e.message : String(e), fallback: false, missionId: job.missionId, digest: ts.result.digest });
   }
 }
 

@@ -11,6 +11,7 @@ import type { ChunkPool } from './chunk-pool';
 import type { Ephemeris } from './physics';
 import type { FromPlanner, ToPlanner } from './protocol';
 import { coreMode } from './core-flag';
+import { reportCore } from './core-report';
 import { coreModule } from './core-module';
 
 type Job = Exclude<ToPlanner, { type: 'chunks' } | { type: 'cancel' } | { type: 'core' } | { type: 'core-module' }>;
@@ -51,6 +52,7 @@ export class PlannerClient {
         this.core.errors++;
         this.core.last = m.message;
         console.warn('sendit core (planner):', m.message);
+        reportCore({ kind: 'error', mode: 'on', surface: 'planner', missionId: null, digest: null, field: m.message || 'core error' });
         return;
       }
       if (m.type === 'core-stats') {

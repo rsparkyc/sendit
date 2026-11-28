@@ -404,9 +404,36 @@ switch-over).
 ## Phase three and four: design (browser worker, Lambda)
 
 Status at this checkpoint: the core runs in the browser behind a feature flag
-that defaults OFF (`src/app/core-flag.ts`). With the flag off the game never
-fetches the module and runs exactly as before (e2e/core-shadow.e2e.ts checks
-that no `.wasm` is requested).
+(`src/app/core-flag.ts`) that defaults to **shadow in production builds** (rollout
+step 1, see "Rollout" below; `off` in dev and unit tests). With `?core=off` (or
+localStorage `sendit.core=off`) the game never fetches the module and runs exactly
+as before (e2e/core-shadow.e2e.ts checks that no `.wasm` is requested).
+
+### Rollout
+
+1. **Shadow by default** (now). Players' sessions fly in TypeScript (the result
+   shown and submitted is always the TypeScript's) and compare the core. To keep
+   play as fast as before on phones the module is fetched about 2 s after start-up
+   when the page is idle (`replay-client.ts` `afterStartup`), and the replay worker
+   compares only the newest full replay once it has had no run for 400 ms
+   (`replay-worker.ts` `SHADOW_IDLE_MS`); a drag compares only the plan the player
+   settles on. Measured (Chromium, 390x844 mobile viewport, 4x CPU throttle,
+   lunar-transfer launch edits, two runs each): settled-edit latency median
+   277-278 ms off vs 284 ms shadow, max 615-641 vs 633-647 ms; 30-edit drag burst
+   median 323/472 off vs 324/453 shadow; first result 1.69 s vs 1.67 s; main-thread
+   long-task time +2 to +7 %; one core comparison 166 ms (TypeScript 196 ms).
+   The only new cost is the ~1 MB module download after start-up.
+   Mismatches and core errors (also from the chunk pool and planner in `on`) are
+   `console.warn`ed, counted (`window.sendit.coreStats`, `.coreReports`) and posted
+   to `POST /api/leaderboard/core-report` (`src/app/core-report.ts`; at most 5 per
+   page load, production builds only). The read function validates it (kind, mode,
+   surface, mission id, TypeScript digest, browser engine family, first differing
+   field, printable ASCII; no UA string, no IP, nothing stored), rate-limits it (10
+   per hour per address, 500 per hour overall) and logs one line
+   `{"level":"warn","msg":"core-report",...}` to its CloudWatch log group
+   (`/aws/lambda/<stack>-read`). Every e2e spec runs in shadow (e2e/test.ts fails a
+   test whose page saw a mismatch or core error).
+2. **`on` by default** (later): after a release of clean shadow reports.
 
 ### What exists now
 

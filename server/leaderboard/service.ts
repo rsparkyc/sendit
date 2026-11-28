@@ -32,6 +32,8 @@ export interface Reply {
   /** Seconds a shared cache may keep it (0: no-store). */
   readonly cache?: number;
   readonly retryAfter?: number;
+  /** Logged by the HTTP layer (one structured line, level warn); never part of the response. */
+  readonly log?: Record<string, unknown>;
 }
 
 export interface Deps {
@@ -87,6 +89,14 @@ function fields<K extends string>(body: unknown, keys: readonly K[], optional: r
   for (const k of keys) if (typeof norm[k] !== 'string') return fail('bad-request', `field "${k}" must be a string`);
   return norm as Record<K, string>;
 }
+
+const CORE_KINDS = ['mismatch', 'error'];
+const CORE_MODES = ['shadow', 'on'];
+const CORE_SURFACES = ['replay', 'pool', 'planner'];
+const CORE_BROWSERS = ['chromium', 'webkit', 'firefox', 'other'];
+/** Core reports per window: per address, and over every address (bounds the log volume). */
+const CORE_IP_LIMITS: readonly (readonly [number, number])[] = [[10, 3600]];
+const CORE_ALL_LIMITS: readonly (readonly [number, number])[] = [[500, 3600]];
 
 const isReply = (x: unknown): x is Reply => typeof x === 'object' && x !== null && 'status' in x && 'body' in x;
 
@@ -221,6 +231,31 @@ export class Service {
       out[b] = { ...valuesOf(s), submittedAt: iso(s.at), site: s.site ?? '', rank: n === null ? null : n + 1, ...(n === null ? { beyond: this.d.config.maxRankCount } : {}) };
     }
     return out;
+  }
+
+  // ------------------------------------------------------------- core-report
+
+  /** Rust core telemetry (api.ts CoreReport): validated, rate-limited, logged; nothing is stored. */
+  async coreReport(body: unknown, ip: string): Promise<Reply> {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return fail('bad-request', 'body must be a JSON object');
+    const o = body as Record<string, unknown>;
+    const allowed = ['kind', 'mode', 'surface', 'missionId', 'digest', 'browser', 'field'];
+    for (const k of Object.keys(o)) if (!allowed.includes(k)) return fail('unexpected-field', `unexpected field "${k.slice(0, 40)}"`);
+    const oneOf = (k: string, vs: readonly string[]) => typeof o[k] === 'string' && vs.includes(o[k] as string);
+    if (!oneOf('kind', CORE_KINDS) || !oneOf('mode', CORE_MODES) || !oneOf('surface', CORE_SURFACES) || !oneOf('browser', CORE_BROWSERS)) return fail('bad-request', 'kind, mode, surface or browser is not one of the known values');
+    if (!(o.missionId === null || (typeof o.missionId === 'string' && /^[a-z0-9-]{1,64}$/.test(o.missionId)))) return fail('bad-request', 'missionId must be null or a mission id');
+    if (!(o.digest === null || (typeof o.digest === 'string' && /^[0-9a-f]{1,32}$/.test(o.digest)))) return fail('bad-request', 'digest must be null or hex');
+    if (!(typeof o.field === 'string' && /^[\x20-\x7e]{1,200}$/.test(o.field))) return fail('bad-request', 'field must be 1-200 printable ASCII characters');
+    const now = this.now();
+    const ipHash = await ipHashOf(ip, this.d.config.ipSalt, now);
+    for (const [limit, win] of CORE_IP_LIMITS) {
+      if (!(await this.d.store.hit(`core#${ipHash}`, limit, win, now))) return fail('rate-limited', `at most ${limit} core reports per ${win} s from one address`, undefined, win - (Math.floor(now / 1000) % win));
+    }
+    for (const [limit, win] of CORE_ALL_LIMITS) {
+      if (!(await this.d.store.hit('core#all', limit, win, now))) return fail('rate-limited', `at most ${limit} core reports per ${win} s`, undefined, win - (Math.floor(now / 1000) % win));
+    }
+    const { kind, mode, surface, missionId, digest, browser, field } = o;
+    return { status: 202, body: { ok: true }, log: { msg: 'core-report', kind, mode, surface, missionId, digest, browser, field } };
   }
 
   // ---------------------------------------------------------------------- me

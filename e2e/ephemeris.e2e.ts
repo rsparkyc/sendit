@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import type { ChunkDigest } from './ephemeris-digest';

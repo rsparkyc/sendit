@@ -6,7 +6,7 @@
  *  - typing an azimuth outside the corridor keeps the nearest limit.
  * Mission "plane-change" launches from Cape Canaveral, corridor 35°–120°; the chart spans 18°–137°.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 
 const BASE = 'http://localhost:4173';
 test.skip(({ browserName }) => browserName !== 'chromium', 'Chromium only');

@@ -7,7 +7,7 @@
  * phones offer no undock; selecting a node brings a floating Nodes window to
  * front. Screenshots go to test-results/floating/.
  */
-import { devices, expect, test, type Page } from '@playwright/test';
+import { devices, expect, test, type Page } from './test';
 import { clickableTrajectoryPoint } from './view';
 
 const BASE = 'http://localhost:4173';

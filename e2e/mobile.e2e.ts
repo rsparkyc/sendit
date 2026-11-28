@@ -19,7 +19,7 @@
  * `isMobile` is unsupported, and Firefox for Android is not a target). What
  * emulation cannot show at all is in docs/mobile-testing.md.
  */
-import { devices, expect, test, type Page, type Route } from '@playwright/test';
+import { devices, expect, test, type Page, type Route } from './test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
