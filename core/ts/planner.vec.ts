@@ -37,7 +37,7 @@ import { defaultSite, solutionPlan } from '../../test/helpers/campaign-solutions
 
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 // Only with CORE_WASM (core/scripts/test.sh sets it right after building). `pnpm core:vectors` runs before the
-// build, and in CI core/target is restored from a cache, so a default path would load a stale module.
+// build, and in CI core/target is restored from a cache, so a default path would load a stale module (#38).
 const WASM = ENV.CORE_WASM;
 const DAY = 86400;
 const date = (y: number, mo: number, d: number) => calendarToTdb({ year: y, month: mo, day: d, hour: 0, minute: 0, second: 0 });
