@@ -43,6 +43,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { ChebyshevEphemeris } from '../src/physics/chebyshev-ephemeris';
 import { DAY, J2000_BODIES, bodyIndex } from '../src/physics/solar-system';
 import { propagate, type Burn } from '../src/physics/spacecraft';
+// The pinned digests, shared with the Rust core (core/src/parity.rs).
+import GOLDEN from './fixtures/golden.json';
 
 const N = J2000_BODIES.length;
 let eph: ChebyshevEphemeris;
@@ -138,23 +140,11 @@ function evalDigests(order: number[]): Record<string, string> {
 
 describe('ephemeris evaluation golden digests', () => {
   it('random times over chunks -2..2', () => {
-    expect(evalDigests(times().random)).toEqual({
-      positions: '261000:9171d60c6ce5e3b8',
-      evaluateNull: '261000:9171d60c6ce5e3b8',
-      evaluateVel: '522000:82c96eaa2dffc3d5',
-      bodyState: '522000:965b9ca23aa9fcc7',
-      evaluateBodies: '1134000:d62d40d35ff55e07',
-    });
+    expect(evalDigests(times().random)).toEqual(GOLDEN.eval.random);
   }, 120_000);
 
   it('chunk and segment boundaries', () => {
-    expect(evalDigests(times().boundaries)).toEqual({
-      positions: '13050:201ad02ff97f504a',
-      evaluateNull: '13050:201ad02ff97f504a',
-      evaluateVel: '26100:9e67fba0028f6212',
-      bodyState: '26100:078eb3d8ee7000d0',
-      evaluateBodies: '56700:143490ce1911c915',
-    });
+    expect(evalDigests(times().boundaries)).toEqual(GOLDEN.eval.boundaries);
   });
 
   it('ascending, descending and repeated times', () => {
@@ -162,29 +152,7 @@ describe('ephemeris evaluation golden digests', () => {
     const asc = [...r].sort((a, b) => a - b);
     const desc = [...asc].reverse();
     const rep = r.slice(0, 200).flatMap((t) => [t, t, t + 1e-3, t]);
-    expect([evalDigests(asc), evalDigests(desc), evalDigests(rep)]).toEqual([
-      {
-      positions: '52200:d664d112e3cb156b',
-      evaluateNull: '52200:d664d112e3cb156b',
-      evaluateVel: '104400:261e1a6d315cc001',
-      bodyState: '104400:7f229b290e82b6f4',
-      evaluateBodies: '226800:679f22e7fdb47f67',
-    },
-      {
-      positions: '52200:6d183e2aea51cfbc',
-      evaluateNull: '52200:6d183e2aea51cfbc',
-      evaluateVel: '104400:f51abd992531c9f0',
-      bodyState: '104400:1ba390edc5ca330e',
-      evaluateBodies: '226800:c10a2dc356fbd9e1',
-    },
-      {
-      positions: '69600:7cdf8a6908631683',
-      evaluateNull: '69600:7cdf8a6908631683',
-      evaluateVel: '139200:4ecf8271731d99e0',
-      bodyState: '139200:37df1ba97aa83765',
-      evaluateBodies: '302400:76af0d755b5f55bf',
-    },
-    ]);
+    expect([evalDigests(asc), evalDigests(desc), evalDigests(rep)]).toEqual([GOLDEN.eval.ascending, GOLDEN.eval.descending, GOLDEN.eval.repeated]);
   }, 120_000);
 });
 
@@ -221,7 +189,7 @@ describe('propagation golden digests (real ephemeris)', () => {
     const e = state(EARTH, 0);
     const R = 6_778_000;
     const v = Math.sqrt(J2000_BODIES[EARTH].gm / R);
-    expect(runDigest([e[0] + R, e[1], e[2], e[3], e[4] + v, e[5], 1000], 0, 30 * DAY)).toBe('185860:ea68c75025bc6e97');
+    expect(runDigest([e[0] + R, e[1], e[2], e[3], e[4] + v, e[5], 1000], 0, 30 * DAY)).toBe(GOLDEN.prop.leo30);
   }, 120_000);
 
   it('LEO backward in time with orbital-frame and inertial burns', () => {
@@ -233,14 +201,14 @@ describe('propagation golden digests (real ephemeris)', () => {
       { tStart: t0 + 3000, duration: 600, thrust: 50e3, isp: 450, direction: [1, 0.1, -0.05], frame: { kind: 'orbital', body: EARTH } },
       { tStart: t0 + 20000, duration: 300, thrust: 20e3, isp: 320, direction: [0.3, -1, 0.2], frame: { kind: 'inertial' } },
     ];
-    expect(runDigest([e[0], e[1] + R, e[2], e[3] - v, e[4], e[5] + 100, 20000], t0, t0 + 3 * DAY, burns)).toBe('8590:ae68bf6567e1538c');
+    expect(runDigest([e[0], e[1] + R, e[2], e[3] - v, e[4], e[5] + 100, 20000], t0, t0 + 3 * DAY, burns)).toBe(GOLDEN.prop.leoburns);
   }, 120_000);
 
   it('heliocentric cruise across chunks', () => {
     const e = state(EARTH, -C);
     const vn = Math.hypot(e[3], e[4], e[5]);
     const y0 = [e[0] + (1e9 * e[3]) / vn, e[1] + (1e9 * e[4]) / vn, e[2] + (1e9 * e[5]) / vn, e[3] * (1 + 3000 / vn), e[4] * (1 + 3000 / vn), e[5] * (1 + 3000 / vn), 1000];
-    expect(runDigest(y0, -C, 2.5 * C)).toBe('790:2ab21683eb224e57');
+    expect(runDigest(y0, -C, 2.5 * C)).toBe(GOLDEN.prop.helio);
   }, 120_000);
 
   it('Jovian system pass (J2/J4, moons, orbital burn about Jupiter)', () => {
@@ -248,6 +216,6 @@ describe('propagation golden digests (real ephemeris)', () => {
     const j = state(JUPITER, t0);
     const y0 = [j[0] + 3e9, j[1] - 1e9, j[2] + 2e8, j[3] - 9000, j[4] + 2500, j[5], 2000];
     const burns: Burn[] = [{ tStart: t0 + 2 * DAY, duration: 900, thrust: 4e3, isp: 320, direction: [-1, 0, 0.2], frame: { kind: 'orbital', body: JUPITER } }];
-    expect(runDigest(y0, t0, t0 + 12 * DAY, burns, 1e-11)).toBe('2110:4de7f01a02f9252e');
+    expect(runDigest(y0, t0, t0 + 12 * DAY, burns, 1e-11)).toBe(GOLDEN.prop.jovian);
   }, 120_000);
 });

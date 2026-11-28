@@ -374,9 +374,9 @@ trusting it.
   checked-out commit (x86_64 runner plus an ARM runner).
 - CI job 2: run the wasm parity in Playwright's three browsers. The
   `run-wasm.mjs` logic is plain JS and can be loaded in a page.
-- One shared set of golden digests: the TypeScript tests' constants are
-  duplicated in `src/parity.rs`. Next step: move them to one JSON file both
-  read.
+- One shared set of golden digests: test/fixtures/golden.json, imported by
+  the TypeScript tests and embedded in `src/parity.rs` (`include_str!` plus
+  `src/json.rs`).
 - Any change to TypeScript physics arithmetic must come with the same change
   in Rust in the same PR. Otherwise the vectors diverge and CI fails.
 
