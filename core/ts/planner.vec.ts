@@ -36,7 +36,9 @@ import { CAMPAIGN } from '../../src/mission/campaign';
 import { defaultSite, solutionPlan } from '../../test/helpers/campaign-solutions';
 
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
-const WASM = ENV.CORE_WASM ?? new URL('../target/wasm/wasm32-unknown-unknown/release/sendit_core.wasm', import.meta.url).pathname;
+// Only with CORE_WASM (core/scripts/test.sh sets it right after building). `pnpm core:vectors` runs before the
+// build, and in CI core/target is restored from a cache, so a default path would load a stale module.
+const WASM = ENV.CORE_WASM;
 const DAY = 86400;
 const date = (y: number, mo: number, d: number) => calendarToTdb({ year: y, month: mo, day: d, hour: 0, minute: 0, second: 0 });
 
@@ -45,9 +47,9 @@ function strip(m: FromPlanner): unknown {
   return JSON.parse(JSON.stringify(m, (k, v: unknown) => (k === 'ms' ? undefined : v instanceof Float64Array ? Array.from(v, (x) => (Object.is(x, -0) ? '-0' : Number.isNaN(x) ? 'NaN' : x)) : typeof v === 'number' && !Number.isFinite(v) ? String(v) : Object.is(v, -0) ? '-0' : v)));
 }
 
-it.skipIf(!ENV.CORE_WASM && !existsSync(WASM))('the planner worker on the core equals the TypeScript planner bit for bit', async () => {
+it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the TypeScript planner bit for bit', async () => {
   const asset = new Uint8Array(readFileSync(new URL('../../src/physics/data/checkpoints-1950-2100.bin', import.meta.url)));
-  const engine = await CoreEngine.create(await compileCore(new Uint8Array(readFileSync(WASM))), asset);
+  const engine = await CoreEngine.create(await compileCore(new Uint8Array(readFileSync(WASM!))), asset);
   const eph = new ReplayEphemeris();
   eph.installCheckpoints(asset);
   const fp = makeWorld(eph.physics, BODY_DATA).fingerprint;
