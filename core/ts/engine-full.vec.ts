@@ -11,7 +11,7 @@
  * field, and every sample. Run by core/scripts/test.sh for the scalar and the
  * SIMD module (CORE_WASM=path; default the scalar build).
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { compareFull, compileCore, CoreEngine } from '../../src/app/core-engine';
 import { CAMPAIGN, encodePlan, evaluateMission, initialMissionPlan, makeWorld, replayWithSamples, type MissionDefinition } from '../../src/app/mission-layer';
@@ -31,7 +31,8 @@ function leaves(v: unknown): number {
   return n;
 }
 
-it('engine_replay_full equals replayWithSamples + evaluateMission bit for bit', async () => {
+// Skipped by `pnpm core:vectors` before the module is built; core/scripts/test.sh runs it after (with CORE_WASM set).
+it.skipIf(!ENV.CORE_WASM && !existsSync(WASM))('engine_replay_full equals replayWithSamples + evaluateMission bit for bit', async () => {
   const asset = new Uint8Array(readFileSync(new URL('../../src/physics/data/checkpoints-1950-2100.bin', import.meta.url)));
   const engine = await CoreEngine.create(await compileCore(new Uint8Array(readFileSync(WASM))), asset);
   const eph = new ReplayEphemeris();

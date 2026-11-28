@@ -16,5 +16,5 @@ node scripts/run-wasm.mjs parity
 node scripts/run-wasm.mjs parity target/wasm-simd/wasm32-unknown-unknown/release/sendit_core.wasm --simd
 # The browser engine's full result (ReplayResult + Evaluation as JSON, every sample) against the
 # TypeScript app path, in V8, for the scalar and SIMD modules (core/ts/engine-full.vec.ts).
-(cd .. && node_modules/.bin/vitest run --config core/ts/vitest.config.ts core/ts/engine-full.vec.ts)
-(cd .. && CORE_WASM=core/target/wasm-simd/wasm32-unknown-unknown/release/sendit_core.wasm node_modules/.bin/vitest run --config core/ts/vitest.config.ts core/ts/engine-full.vec.ts)
+(cd .. && CORE_WASM=core/target/wasm/wasm32-unknown-unknown/release/sendit_core.wasm node_modules/.bin/vitest run --config core/ts/vitest.config.ts --silent=false core/ts/engine-full.vec.ts)
+(cd .. && CORE_WASM=core/target/wasm-simd/wasm32-unknown-unknown/release/sendit_core.wasm node_modules/.bin/vitest run --config core/ts/vitest.config.ts --silent=false core/ts/engine-full.vec.ts)
