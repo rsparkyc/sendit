@@ -45,6 +45,14 @@ against it gets added here; anything not ruled out here is fair game. Still chec
   repository variable `DEPLOY_ENABLED` is `true`). A red `main` deploys nothing, so later merges wait
   behind it. Manual redeploys and rollbacks: Actions → Deploy → Run workflow (README, "Deploy pipeline").
 
+## Issues
+
+The owner files bugs and feature requests as GitHub issues (`gh issue list`). Check them before starting
+work: an issue may already describe the task or a related bug. Reference the issue in the PR (`Fixes #n`
+to close it on merge, `Refs #n` for partial work). When work turns up a bug or follow-up that's out of
+scope, file it as an issue (`gh issue create`, with the `bug` or `enhancement` label) rather than leaving
+it only in a commit message or chat.
+
 ## Keeping this file current
 
 When work on the repo turns up something a future session should know (a rule, a gotcha, a workflow),
