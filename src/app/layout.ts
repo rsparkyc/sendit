@@ -250,6 +250,8 @@ export class Layout {
     else panel.prepend(el('div', { className: 'pop-bar' }, u));
     this.entries.sort((a, b) => a.order - b.order);
     this.place();
+    // Saved windows are made as their panels register: the tab strip and the column follow them.
+    if (this.windows.size > 0) this.apply();
   }
 
   /** Called when the free area of the map changes. */
