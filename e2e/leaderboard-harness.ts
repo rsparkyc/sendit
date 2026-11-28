@@ -43,10 +43,10 @@ export interface Reply {
   body: string;
 }
 
-export function makeLeaderboard(checkpoints: Uint8Array, o: { variant?: Variant; config?: Partial<Config> } = {}) {
+export function makeLeaderboard(checkpoints: Uint8Array, o: { variant?: Variant; config?: Partial<Config>; now?: () => number } = {}) {
   const engine = createEngine({ checkpoints, catalogue: catalogue(o.variant ?? 'normal') });
   const config: Config = { ...CONFIG, ...o.config };
-  const service = new Service({ engine, store: new Store(new FakeDynamo(LEADERBOARD_INDEXES), config.table), config });
+  const service = new Service({ engine, store: new Store(new FakeDynamo(LEADERBOARD_INDEXES), config.table), config, now: o.now });
   return async (method: string, url: string, headers: Record<string, string>, body: string | undefined): Promise<Reply> => {
     const u = new URL(url);
     const r = await handle(service, {
