@@ -12,7 +12,7 @@
  *    with the plan layer's message and not scored.
  * Screenshots go to test-results/vehicles/.
  */
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Page, type Route } from './test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';

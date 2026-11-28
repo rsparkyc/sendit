@@ -7,7 +7,7 @@
  * cutoff markers for a long low-thrust burn and a short one, the shortcut
  * reference, render-on-demand, and frame time on a throttled phone profile.
  */
-import { devices, expect, test, type Page } from '@playwright/test';
+import { devices, expect, test, type Page } from './test';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/responsive';

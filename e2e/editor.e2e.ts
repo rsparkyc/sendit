@@ -6,7 +6,7 @@
  * Edit-to-redraw latency is measured for a 10-day lunar flight and a 2-year
  * interplanetary coast and printed.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 import { clickableTrajectoryPoint } from './view';
 import { solveGeo } from './geo';
 

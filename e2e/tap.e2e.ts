@@ -4,7 +4,7 @@
  * when the click arrives 1.5 s late; a vertical swipe that starts on a step button scrolls the panel and does
  * not activate it. floating.e2e.ts covers the onTap layout controls the same way.
  */
-import { devices, expect, test, type Locator, type Page } from '@playwright/test';
+import { devices, expect, test, type Locator, type Page } from './test';
 import { clickableTrajectoryPoint, frames } from './view';
 
 const BASE = 'http://localhost:4173';

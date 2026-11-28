@@ -7,7 +7,7 @@
  * an ambiguous spot, a trajectory point), and the far-side hit test.
  * Screenshots go to test-results/interaction/ for a human to look at.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/interaction';

@@ -14,7 +14,7 @@
  *     "View flight" only when the server publishes plans; identity export.
  * Screenshots go to test-results/leaderboard/.
  */
-import { devices, expect, test, type Page, type Route } from '@playwright/test';
+import { devices, expect, test, type Page, type Route } from './test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';

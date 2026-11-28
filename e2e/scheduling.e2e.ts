@@ -6,7 +6,7 @@
  *  - jump back to 1955 (near the start of the checkpoint asset).
  * Numbers are printed; screenshots go to test-results/scheduling/.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/scheduling';

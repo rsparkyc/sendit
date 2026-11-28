@@ -13,6 +13,7 @@ import type { Ephemeris } from './physics';
 import { assetChunkRange } from './physics';
 import type { FromWorker, ToWorker } from './protocol';
 import { coreMode } from './core-flag';
+import { reportCore } from './core-report';
 import { coreModule } from './core-module';
 import { chunksMissing, chunksToEvict, EMPTY, nextChunks, outsideAsset, poolSizing, type ChunkRange } from './schedule';
 
@@ -177,6 +178,7 @@ export class ChunkPool {
       this.stats.coreErrors++;
       this.stats.lastCoreError = m.message;
       console.warn('sendit core (chunk pool):', m.message);
+      reportCore({ kind: 'error', mode: 'on', surface: 'pool', missionId: null, digest: null, field: m.message || 'core error' });
       return;
     }
     if (m.type === 'error') this.hooks.onError(m.message);

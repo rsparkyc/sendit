@@ -44,6 +44,7 @@ export async function handle(service: Service, ev: UrlEvent, maxBodyBytes: numbe
     log({ level: 'error', path, error: e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e) });
     reply = fail('server-error', 'internal error');
   }
+  if (reply.log) log({ level: 'warn', ...reply.log });
   const body = reply.body as { error?: string };
   log({ level: 'info', method, path, status: reply.status, error: body?.error, ms: Date.now() - t0 });
   return respond(reply);
@@ -62,7 +63,8 @@ async function route(service: Service, method: string, path: string, headers: Re
     case '/plan':
       return get ? service.plan(q) : fail('method-not-allowed', 'use GET');
     case '/submit':
-    case '/me': {
+    case '/me':
+    case '/core-report': {
       if (method !== 'POST') return fail('method-not-allowed', 'use POST');
       const declared = Number(headers['content-length'] ?? '0');
       if (declared > maxBodyBytes) return fail('body-too-large', `request body over ${maxBodyBytes} bytes`);
@@ -78,7 +80,7 @@ async function route(service: Service, method: string, path: string, headers: Re
         return fail('bad-request', 'body must be UTF-8 JSON');
       }
       const ip = clientIp(headers, ev.requestContext?.http?.sourceIp ?? '0.0.0.0');
-      return r === '/me' ? service.me(json, ip) : service.submit(json, ip);
+      return r === '/me' ? service.me(json, ip) : r === '/core-report' ? service.coreReport(json, ip) : service.submit(json, ip);
     }
     default:
       return fail('not-found', 'no such route');

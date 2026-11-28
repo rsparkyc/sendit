@@ -19,11 +19,24 @@ import type { Ephemeris } from './physics';
 import type { FromReplay, ToReplay } from './protocol';
 import { coreMode, type CoreMode } from './core-flag';
 import { coreModule } from './core-module';
+import { reportCore } from './core-report';
 
 export const DEBOUNCE_MS = 12;
 export const CANCEL_AFTER_MS = 150;
 /** Consecutive broken workers replaced before the client gives up (a worker that cannot load at all). */
 const MAX_WORKER_FAILURES = 3;
+
+/** Shadow mode fetches the core's module this long after start-up, then when the main thread is idle. */
+const SHADOW_MODULE_DELAY_MS = 2000;
+let startupWait: Promise<void> | null = null;
+
+function afterStartup(f: () => void): void {
+  startupWait ??= new Promise<void>((res) => setTimeout(() => {
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(() => res(), { timeout: 5000 });
+    else res();
+  }, SHADOW_MODULE_DELAY_MS));
+  void startupWait.then(f);
+}
 
 export interface ReplayDelivery {
   plan: MissionPlan;
@@ -88,10 +101,13 @@ export class ReplayClient {
     if (this.core.mode !== 'off') {
       // The page compiles the module once (core-module.ts) and hands each worker the compiled module.
       w.postMessage({ type: 'core', mode: this.core.mode } satisfies ToReplay);
-      coreModule().then(
+      const load = () => coreModule().then(
         (module) => w.postMessage({ type: 'core-module', module, error: null } satisfies ToReplay),
         (e: unknown) => w.postMessage({ type: 'core-module', module: null, error: e instanceof Error ? e.message : String(e) } satisfies ToReplay),
       );
+      // Shadow mode does not need the module to play: fetch and compile it once the page has settled.
+      if (this.core.mode === 'shadow') afterStartup(load);
+      else void load();
     }
     return w;
   }
@@ -189,6 +205,7 @@ export class ReplayClient {
         c.mismatches++;
         c.last = m.mismatch;
         console.warn(`sendit core (shadow): replay ${m.id} differs from the TypeScript: ${m.mismatch}`);
+        reportCore({ kind: 'mismatch', mode: 'shadow', surface: 'replay', missionId: m.missionId || null, digest: m.digest, field: m.mismatch });
       } else {
         console.info(`sendit core (shadow): replay ${m.id} bit-identical (${m.samples} samples; TypeScript ${m.tsMs.toFixed(0)} ms, core ${m.coreMs.toFixed(0)} ms)`);
       }
@@ -199,6 +216,7 @@ export class ReplayClient {
       if (m.fallback) this.core.fallbacks++;
       this.core.last = m.message;
       console.warn(`sendit core (${this.core.mode}): ${m.message}`);
+      if (this.core.mode !== 'off') reportCore({ kind: 'error', mode: this.core.mode, surface: 'replay', missionId: m.missionId || null, digest: m.digest ?? null, field: m.message || 'core error' });
       return;
     }
     if (m.type === 'chunk') {

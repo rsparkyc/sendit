@@ -600,3 +600,38 @@ describe('launch sites: per-site and all-sites boards', () => {
     expect(rows(await h.board('deltaV', 20, undefined, 'cape-canaveral'))).toEqual(['1.Player 1@cape-canaveral:1000']);
   });
 });
+
+describe('core-report (Rust core telemetry)', () => {
+  const report = { kind: 'mismatch', mode: 'shadow', surface: 'replay', missionId: 'leo-1', digest: '0123456789abcdef', browser: 'webkit', field: 'result.events[3].t: 1 vs TypeScript 2' };
+
+  it('logs a valid report (nothing stored but the rate-limit counters) and answers 202', async () => {
+    const h = new Harness();
+    const r = await h.call('POST', '/api/leaderboard/core-report', { body: report });
+    expect(r.status).toBe(202);
+    expect(h.logs).toContainEqual({ level: 'warn', ...report, msg: 'core-report' });
+    expect(h.db.calls.every((c) => c.op === 'UpdateItem')).toBe(true);
+  });
+
+  it('rejects unknown fields and values, and free text outside printable ASCII', async () => {
+    const h = new Harness();
+    for (const body of [{ ...report, ua: 'Mozilla/5.0' }, { ...report, kind: 'x' }, { ...report, missionId: 'A B' }, { ...report, digest: 'zz' }, { ...report, field: 'é' }, { ...report, field: '' }, { ...report, field: 'x'.repeat(201) }, [report]]) {
+      const r = await h.call('POST', '/api/leaderboard/core-report', { body });
+      expect(r.status, JSON.stringify(body)).toBeGreaterThanOrEqual(400);
+    }
+    expect(h.logs.some((l) => l.msg === 'core-report')).toBe(false);
+  });
+
+  it('is rate-limited per address', async () => {
+    const h = new Harness();
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) statuses.push((await h.call('POST', '/api/leaderboard/core-report', { body: report, ip: '203.0.113.9' })).status);
+    expect(statuses.slice(0, 10).every((s) => s === 202)).toBe(true);
+    expect(statuses[10]).toBe(429);
+  });
+
+  it('is served by the read function, not the submit function', async () => {
+    const h = new Harness();
+    expect((await h.call('POST', '/api/leaderboard/core-report', { body: report, role: 'read' })).status).toBe(202);
+    expect((await h.call('POST', '/api/leaderboard/core-report', { body: report, role: 'submit' })).status).toBe(404);
+  });
+});

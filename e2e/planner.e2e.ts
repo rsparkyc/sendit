@@ -6,7 +6,7 @@
  * flyby-chain check; the planner at a phone viewport with touch; check.html.
  * Timings are printed; screenshots go to test-results/planner/.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/planner';

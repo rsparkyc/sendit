@@ -10,7 +10,7 @@
  *    the scrubber still drags with marks present.
  * Screenshots go to test-results/shortcuts/.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 import { BINDINGS, comboCap } from '../src/app/shortcuts';
 import { dragSeparationLater, solveGeo } from './geo';
 
