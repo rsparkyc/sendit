@@ -12,6 +12,8 @@
 import type { Ephemeris } from './physics';
 import { assetChunkRange } from './physics';
 import type { FromWorker, ToWorker } from './protocol';
+import { coreMode } from './core-flag';
+import { coreModule } from './core-module';
 import { chunksMissing, chunksToEvict, EMPTY, nextChunks, outsideAsset, poolSizing, type ChunkRange } from './schedule';
 
 interface Slot {
@@ -40,7 +42,8 @@ export class ChunkPool {
   private readonly pins = new Set<Pin>();
   private wantState: ViewWant = { view: 0, direction: 0, ahead: 0, flight: EMPTY };
   readonly budget: number;
-  readonly stats = { built: 0, evicted: 0, buildMs: [] as number[] };
+  /** core: chunks the Rust core built ('on' mode, core-flag.ts); coreErrors: workers that fell back to TypeScript. */
+  readonly stats = { built: 0, evicted: 0, buildMs: [] as number[], core: 0, typescript: 0, coreErrors: 0, lastCoreError: null as string | null };
 
   constructor(
     private readonly eph: Ephemeris,
@@ -55,6 +58,14 @@ export class ChunkPool {
       const slot: Slot = { worker, busy: null };
       worker.onmessage = (ev: MessageEvent<FromWorker>) => this.onMessage(slot, ev.data);
       worker.onerror = (e) => hooks.onError(`chunk worker failed to load: ${e.message}`);
+      if (coreMode() === 'on') {
+        // The page compiles the module once (core-module.ts); each worker gets the compiled module.
+        worker.postMessage({ type: 'core', mode: 'on' } satisfies ToWorker);
+        coreModule().then(
+          (module) => worker.postMessage({ type: 'core-module', module, error: null } satisfies ToWorker),
+          (e: unknown) => worker.postMessage({ type: 'core-module', module: null, error: e instanceof Error ? e.message : String(e) } satisfies ToWorker),
+        );
+      }
       this.slots.push(slot);
     }
   }
@@ -151,12 +162,21 @@ export class ChunkPool {
     if (m.type === 'chunk') {
       if (this.eph.install(m.k, m.coeffs)) {
         this.stats.built++;
+        if (m.engine === 'core') this.stats.core++;
+        else this.stats.typescript++;
         if (m.ms > 0) {
           this.stats.buildMs.push(m.ms);
           if (this.stats.buildMs.length > 100) this.stats.buildMs.shift();
         }
         this.hooks.onInstall();
       }
+      return;
+    }
+    if (m.type === 'core-error') {
+      // Not a gameplay error: the worker builds the same coefficients in TypeScript from now on.
+      this.stats.coreErrors++;
+      this.stats.lastCoreError = m.message;
+      console.warn('sendit core (chunk pool):', m.message);
       return;
     }
     if (m.type === 'error') this.hooks.onError(m.message);
