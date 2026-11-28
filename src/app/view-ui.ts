@@ -14,6 +14,7 @@ import type { Editor } from './editor';
 import { DAY } from './time';
 import { setDistanceMode } from './units';
 import { onTimeMode, setTimeMode, timeMode } from './timefmt';
+import type { PathMode } from './orbit-lines';
 import { saveViewSettings, type DrawSpan, type ViewSettings } from './view-settings';
 
 export class ViewOptions {
@@ -156,6 +157,7 @@ export class ViewOptions {
       durRow, this.durNote,
       el('div', { className: 'sub', textContent: 'Ascending / descending nodes' }),
       el('label', { className: 'check' }, nodes, ' Mark AN / DN'), plane, this.nodeSummary,
+      this.buildPathList(commit),
       el('div', { className: 'sub', textContent: 'Reference geometry' }),
       el('label', { className: 'frow' }, el('span', { textContent: 'Body' }), ob),
       chk('show-axis', 'showAxis', 'Rotation axis (red north, blue south)'),
@@ -170,6 +172,61 @@ export class ViewOptions {
   }
 
   private readonly radiusText: HTMLElement;
+  private readonly pathRows: { id: string; state: HTMLElement; buttons: HTMLButtonElement[] }[] = [];
+  private readonly pathSummary = el('span', { className: 'path-summary' });
+  private pathAuto: readonly boolean[] = [];
+
+  /** "Orbit lines": per body, Auto / Show / Hide (orbit-lines.ts), in a collapsed list. */
+  private buildPathList(commit: () => void): HTMLElement {
+    const modes = this.settings.pathModes;
+    const list = el('div', { className: 'path-list' });
+    for (const bd of BODIES) {
+      const state = el('span', { className: 'path-state hint' });
+      const buttons = (['auto', 'show', 'hide'] as const).map((m) => {
+        const b = el('button', { type: 'button', className: 'btn small path-mode', textContent: m === 'auto' ? 'Auto' : m === 'show' ? 'Show' : 'Hide', title: `${bd.name}'s orbit line: ${m === 'auto' ? 'drawn when relevant to the mission and view' : m === 'show' ? 'always drawn' : 'never drawn'}` });
+        b.dataset.mode = m;
+        b.onclick = () => {
+          if (m === 'auto') delete modes[bd.id];
+          else modes[bd.id] = m;
+          commit();
+          this.syncPaths();
+        };
+        return b;
+      });
+      this.pathRows.push({ id: bd.id, state, buttons });
+      list.append(el('div', { className: 'path-row', dataset: { body: bd.id } }, el('span', { className: 'path-name' }, bd.name, ' ', state), el('div', { className: 'path-seg', role: 'group' }, ...buttons)));
+    }
+    const reset = el('button', { type: 'button', className: 'btn small path-reset', textContent: 'All to Auto', title: 'Clear every orbit-line override' });
+    reset.onclick = () => {
+      for (const k of Object.keys(modes)) delete modes[k];
+      commit();
+      this.syncPaths();
+    };
+    const det = el('details', { className: 'path-lines' }, el('summary', {}, 'Orbit lines ', this.pathSummary), list, reset);
+    this.syncPaths();
+    return det;
+  }
+
+  /** The auto rule's current result per body (BODIES order), for the list's labels. */
+  setPathAuto(auto: readonly boolean[]): void {
+    if (auto.length === this.pathAuto.length && auto.every((v, i) => v === this.pathAuto[i])) return;
+    this.pathAuto = auto.slice();
+    this.syncPaths();
+  }
+
+  private syncPaths(): void {
+    const modes = this.settings.pathModes;
+    let drawn = 0, overrides = 0;
+    this.pathRows.forEach((r, i) => {
+      const m: PathMode = modes[r.id] ?? 'auto';
+      if (m !== 'auto') overrides++;
+      const on = m === 'show' || (m === 'auto' && !!this.pathAuto[i]);
+      if (on) drawn++;
+      for (const b of r.buttons) b.setAttribute('aria-pressed', String(b.dataset.mode === m));
+      setText(r.state, m === 'auto' ? (on ? '· shown' : '· hidden') : '');
+    });
+    setText(this.pathSummary, `(${drawn} drawn${overrides ? `, ${overrides} set by hand` : ''})`);
+  }
   private readonly radiusInput: HTMLInputElement;
 
   /** Disc radius in body radii and its km readout (the caller knows the body). */
