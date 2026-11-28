@@ -2,6 +2,7 @@ name: CI
 
 # Layout (README, "CI"): independent jobs in parallel.
 #   unit      typecheck + vitest
+#   rust      the Rust core: clippy float-method ban, core/scripts/test.sh, wasm import check
 #   build     the production site (with the Rust core's wasm), shared with the browser jobs as the artifact site-dist
 #   engines   the cross-engine determinism suites (determinism, ephemeris), one job per engine
 #   ui        the UI suites (incl. smoke and mobile) on Chromium in 5 shards and on WebKit in 6 shards
@@ -119,6 +120,57 @@ jobs:
           path: dist/
           retention-days: 3
           if-no-files-found: error
+
+  # The Rust core's own checks (core/README.md): clippy's ban on libm/FMA float methods (core/clippy.toml),
+  # the TypeScript vectors (pnpm core:vectors), then core/scripts/test.sh (data drift, no-FMA codegen,
+  # native parity, wasm parity scalar and SIMD), and the wasm modules' import list.
+  rust:
+    name: Rust core
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      # aarch64-apple-darwin: check-no-fma.sh emits assembly for it (rust-std only, no linking).
+      - name: Install the Rust toolchain (core/rust-toolchain.toml) with clippy
+        working-directory: core
+        run: rustup toolchain install && rustup component add clippy && rustup target add aarch64-apple-darwin && rustc --version
+      - name: Cache cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('core/rust-toolchain.toml', 'core/Cargo.lock', 'core/Cargo.toml') }}-${{ hashFiles('core/src/**', 'core/tests/**') }}
+          restore-keys: cargo-${{ runner.os }}-${{ hashFiles('core/rust-toolchain.toml', 'core/Cargo.lock', 'core/Cargo.toml') }}-
+      - name: Clippy (banned float methods)
+        working-directory: core
+        run: cargo clippy -j 4 --release --all-targets -- -A clippy::all -D clippy::disallowed_methods
+      - name: Generate the TypeScript vectors
+        run: pnpm core:vectors
+      - name: Core tests (core/scripts/test.sh)
+        env:
+          # check-no-fma.sh needs only macOS assembly; there is no macOS linker on Linux, so linking is a no-op.
+          CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER: 'true'
+        run: sh core/scripts/test.sh
+      - name: WebAssembly imports are only the expected set
+        run: >-
+          sh core/scripts/check-wasm-imports.sh
+          core/target/wasm/wasm32-unknown-unknown/release/sendit_core.wasm
+          core/target/wasm-simd/wasm32-unknown-unknown/release/sendit_core.wasm
 
   engines:
     name: Determinism (${{ matrix.engine }})
@@ -377,7 +429,7 @@ jobs:
   # verification job succeeded, so the required check doesn't change when jobs or shards are added.
   gate:
     name: CI passed
-    needs: [changes, unit, build, engines, ui, firefox]
+    needs: [changes, unit, build, rust, engines, ui, firefox]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -395,7 +447,7 @@ jobs:
 
   deploy:
     name: Deploy
-    needs: [unit, build, engines, ui, firefox]
+    needs: [unit, build, rust, engines, ui, firefox]
     # Only a push to main in this repository (never a pull request, so never a fork), and only while the
     # kill switch is on. needs: makes every verification job a precondition.
     if: >-
