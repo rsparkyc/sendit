@@ -11,6 +11,35 @@ queue it with auto-merge, fix CI, and let deploys run. When a behaviour turns ou
 against it gets added here; anything not ruled out here is fair game. Still check before deleting data
 (the leaderboard table, buckets with content) or touching AWS resources that aren't sendit's.
 
+## Orchestrator and subagents
+
+The main session in this repo is an **orchestrator**: it talks with the owner, plans, writes briefs, merges
+and reports. The implementation work (code, tests, builds, investigations) runs in subagents (Opus), each in
+its own worktree. The main session reads and checks things itself, but leaves code changes, test runs and
+builds to subagents. Don't do code changes in the main checkout either: another session may be using it.
+
+**Briefs.** A subagent knows only its brief. Give it the goal, the branch to start from, the files and docs
+to read, what's already ruled out, and how to report. Every brief also says:
+- follow this file (commit, PR, `when-idle.sh`, no merging unless told to);
+- **close out before reporting:** stop every background job you started (watchers, `until`/`sleep` loops,
+  dev servers, browsers, `gh ... --watch`), and confirm with `ps` that none is left;
+- report what was proven, what wasn't run, commits and PR URL.
+
+**Closing out agents.** A report is not the end of an agent. When its result is in and nothing more is
+needed from it:
+1. stop it (`TaskStop`) along with any watcher the orchestrator started for it;
+2. once its work is merged, remove its worktree (`git worktree remove`, after checking it's clean and its
+   commits are on `main`) and delete the branch;
+3. only say "nothing is running" after checking: the status bar's agent and shell counts, and
+   `ps` for leftover `sleep`/`until` loops, Playwright browsers, `vite`, `cargo` or `node` processes.
+
+Another Claude session may be running in this repo at the same time. Leave its processes, worktrees and
+branches alone; if they seem stuck, tell the owner instead of killing them.
+
+**Machine load.** Many worktrees each hold `node_modules` and Rust build output, which Spotlight keeps
+re-indexing; prune finished worktrees promptly. `~/sendit/.claude/worktrees` and `core/target` should be
+excluded from Spotlight (System Settings → Spotlight → Search Privacy).
+
 ## Changing code
 
 - **Physics must stay bit-identical.** Replays are checked against golden digests and must match across
