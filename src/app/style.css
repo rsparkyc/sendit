@@ -781,3 +781,15 @@ html.touch .fw-rz.se { width: 40px; height: 40px; }
 .fw-rz.se:focus-visible { outline: 2px solid var(--accent); opacity: 1; }
 .float-win.collapsed .fw-rz { display: none; }
 .float-win.dragging, .float-win.resizing { -webkit-user-select: none; user-select: none; }
+/* Orbit lines (View tab): one row per body with an Auto / Show / Hide segmented control. */
+.path-lines > summary { cursor: pointer; min-height: var(--tap, 28px); display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.path-lines .path-summary { color: var(--muted); }
+.path-list { display: grid; gap: 2px; margin: 4px 0; }
+.path-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.path-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.path-seg { display: flex; flex: none; }
+.path-seg .btn.small { min-height: var(--tap, 26px); min-width: var(--tap, 40px); border-radius: 0; }
+.path-seg .btn.small:first-child { border-radius: 4px 0 0 4px; }
+.path-seg .btn.small:last-child { border-radius: 0 4px 4px 0; }
+.path-seg .btn.small[aria-pressed="true"] { border-color: var(--accent); background: rgba(125, 255, 176, 0.15); color: var(--fg); }
+.path-reset { min-height: var(--tap, 26px); }

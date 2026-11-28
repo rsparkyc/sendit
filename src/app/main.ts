@@ -31,6 +31,7 @@ import { MapInput } from './map-input';
 import { DOT_TAP_RADIUS, dotUnderTap, isDoubleTap, kindOfLabel, pickTarget, type PickCandidate } from './pick';
 import { poolSizing } from './schedule';
 import { objectiveBodies, statusOf } from './status';
+import { autoPaths, resolvePaths } from './orbit-lines';
 import { formatMet, el } from './dom';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { Labels, type LabelItem } from './labels';
@@ -949,11 +950,26 @@ function pathSpan(i: number, frame: FrameSpec): number {
   return JULIAN_YEAR;
 }
 
+/** Orbit-line visibility per body: the View tab's overrides over the auto rule (orbit-lines.ts). */
+const PARENTS = meta.map((m) => m.parent);
+function pathVisibility(frame: FrameSpec): boolean[] {
+  const s = store.get();
+  const def = missionById(s.missionId)?.def;
+  const idx = (id: string) => bodyIndex(id);
+  const named = def ? objectiveBodies(def.objectives).map(idx) : [];
+  const approached = listed.filter((x) => !x.distant).map((x) => idx(x.ev.body));
+  approached.push(idx(s.plan.start.kind === 'state' ? s.plan.start.center : 'earth'));
+  const auto = autoPaths({ parents: PARENTS, centre: frameCenter(frame), named, approached, focus: s.focus === SPACECRAFT ? null : s.focus });
+  viewOptions.setPathAuto(auto);
+  return resolvePaths(BODIES.map((b) => b.id), viewSettings.pathModes, auto);
+}
+
 function updatePaths(t: number, frame: FrameSpec, budget: number): void {
   pathsPending = false;
   const c = frameCenter(frame);
+  const visible = pathVisibility(frame);
   for (let i = 0; i < n; i++) {
-    if (i === c) {
+    if (i === c || !visible[i]) {
       if (pathState[i]) {
         scene.setBodyPath(i, null);
         pathState[i] = null;
@@ -1181,6 +1197,7 @@ function rebuildMarkers(frame: FrameSpec): void {
   const r = s.replay;
   if (!r || !trajectory) return;
   listed = listEvents(r.result.events, soi, { failureKinds: failureKinds(), targets: eventTargets(), dominant: (t) => dominantBody(t - r.plan.epoch) });
+  pathsPending = true; // the approached bodies feed the orbit-line auto rule
   const scratch = { pos: new Float64Array(3 * n), vel: new Float64Array(3 * n), fs: newFrameState() };
   const st = new Float64Array(6);
   const place = (t: number): Float64Array | null => {

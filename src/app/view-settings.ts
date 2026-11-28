@@ -6,6 +6,8 @@
  * with the layout. Pure apart from storage access.
  */
 
+import { cleanPathModes, type PathMode } from './orbit-lines';
+
 /** Drawn span after the last burn. 'auto': to the end on an escape or transfer, three revolutions on a closed orbit with the rest faint. */
 export type DrawSpan = 'auto' | 'rev1' | 'rev3' | 'time' | 'all';
 
@@ -31,6 +33,8 @@ export interface ViewSettings {
   distances: 'alt' | 'radius';
   /** Points in time: mission elapsed time, or absolute UTC / TDB (timefmt.ts). */
   timeMode: 'met' | 'utc' | 'tdb';
+  /** Orbit-line overrides by body id (orbit-lines.ts); absent: auto. */
+  pathModes: Record<string, PathMode>;
 }
 
 export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
@@ -47,6 +51,7 @@ export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
   discOpacity: 0.25,
   distances: 'alt',
   timeMode: 'met',
+  pathModes: {},
 };
 
 const KEY = 'sendit.view.v1';
@@ -59,12 +64,13 @@ export function loadViewSettings(): ViewSettings {
       for (const k of Object.keys(out) as (keyof ViewSettings)[]) if (typeof v[k] === typeof out[k]) (out as Record<string, unknown>)[k] = v[k];
       if (out.distances !== 'alt' && out.distances !== 'radius') out.distances = 'alt';
       if (!['met', 'utc', 'tdb'].includes(out.timeMode)) out.timeMode = 'met';
+      out.pathModes = cleanPathModes(v.pathModes);
       return out;
     }
   } catch {
     /* defaults */
   }
-  return { ...DEFAULT_VIEW_SETTINGS };
+  return { ...DEFAULT_VIEW_SETTINGS, pathModes: {} };
 }
 
 export function saveViewSettings(s: ViewSettings): void {
