@@ -1,8 +1,17 @@
-# sendit-core (phase one)
+# sendit-core
 
-A Rust port of the sendit physics hot path that reproduces the TypeScript's
-float64 results **bit for bit**, natively and as WebAssembly. Not yet used by
-the product: this phase proves identity and measures speed.
+sendit's physics engine, in Rust: the ephemeris (massive-body integrator,
+chunk builder, Chebyshev evaluation), the spacecraft propagation, the mission
+replay, the objectives and scoring, and the leaderboard verdict. It runs as
+WebAssembly in the game's workers (`src/app/core-engine.ts`) and natively as
+the leaderboard's verifier Lambda (`src/bin/lambda.rs`). It was ported from
+the game's TypeScript physics and reproduces its float64 results **bit for
+bit**; that TypeScript is retired (#26), and what it computed stays pinned as
+frozen fixtures (below, "Fixtures") and as the golden digests of
+`test/fixtures/golden.json`.
+
+The sections from "What is ported" on are the port's history: the TypeScript
+files they name no longer exist (git history has them).
 
 Toolchain: Rust 1.98.0 (pinned in `rust-toolchain.toml`, with the targets
 wasm32-unknown-unknown, aarch64-unknown-linux-gnu, x86_64-unknown-linux-gnu).
@@ -47,7 +56,9 @@ the server or CI yet.)
 
 ```sh
 sh core/scripts/fixtures.sh       # frozen fixtures -> core/fixtures/generated/ (gitignored; test.sh runs it)
-sh core/scripts/test.sh           # no-FMA check, native parity, wasm parity (scalar + SIMD)
+sh core/scripts/test.sh           # data drift, no-FMA check, native and wasm parity (scalar + SIMD),
+                                  # the frozen end-to-end checks, the unit tests that fly in the core,
+                                  # the native Lambda verifier
 python3 core/scripts/mutation-check.py   # every non-equivalent mutant must be caught
 cargo run --release --bin bench   # (in core/) native benchmark
 node core/scripts/run-wasm.mjs bench [module.wasm] [--simd]
@@ -80,9 +91,30 @@ under `core/fixtures/frozen/`, so the vectors no longer need the TypeScript to e
   Written once with `FREEZE=1` while the TypeScript existed and its live comparison
   passed in the same run.
 
-Unpacked, `fixtures/generated/` is byte-identical to a fresh `pnpm core:vectors` from
-the last TypeScript (checked when the files were frozen). `test/fixtures/golden.json`
-(#29) stays the independent cross-check across browsers and the server.
+Unpacked, `fixtures/generated/` was byte-identical to a fresh run of the TypeScript
+exporters (checked when the files were frozen; the exporters went with the TypeScript).
+`test/fixtures/golden.json` (#29) stays the independent cross-check across browsers and
+the server: the evaluation and propagation digests (`test/ephemeris-golden.test.ts`, in
+the core in Node; `src/parity.rs` natively) and the determinism scenario's final state
+(`test/determinism.test.ts`, and check.html in Chromium, Firefox and WebKit, both in the
+core). `src/fixtures/core-check.json` pins the check page's full replays the same way.
+
+**What still checks what, now the TypeScript is gone.**
+
+| Check | Against | Where |
+|---|---|---|
+| Native and wasm parity suite (every layer, every record) | frozen vectors | `test.sh`: `cargo test`, `run-wasm.mjs parity` (scalar, SIMD) |
+| Chunks the core builds | frozen SHA-256 | `scripts/fixtures.sh` |
+| engine-full corpus: 220 plans x 2 densities, result, evaluation, samples | frozen digests | `ts/engine-full.vec.ts` (scalar, SIMD) |
+| Planner jobs (porkchop transfers, corrector runs) | frozen digests | `ts/planner.vec.ts` (scalar, SIMD) |
+| Leaderboard verdicts and full responses, 217 submissions | frozen responses | `ts/lambda-parity.vec.ts` (native, x86_64 and arm64) |
+| Ephemeris and propagation golden digests, determinism scenario | golden.json | unit tests in the core (`test.sh`), `src/parity.rs` |
+| Browsers (Chromium, Firefox, WebKit) | golden.json, V8 pins | check.html (`e2e/determinism.e2e.ts`; the replays there fly on chunks the core builds in that browser) |
+
+What is no longer checked: a live comparison against an independent second
+implementation. A deliberate physics change now re-records these references
+from the core itself (a release: README, "Release: ..."); the TypeScript's
+numbers can no longer confirm it.
 
 ## How contraction and reassociation are guarded
 
@@ -420,201 +452,51 @@ switch-over).
   keep each value's operation sequence.
 - Fixture size: about 60 MB generated, fine on demand, too big to check in.
 
-## Phase three and four: design (browser worker, Lambda)
+## The core in the game
 
-Status at this checkpoint: the core runs in the browser behind a feature flag
-(`src/app/core-flag.ts`) that defaults to **on** in every build (rollout step 2, see
-"Rollout" below; dev and unit tests share the default so retiring the TypeScript
-removes the flag rather than a branch). With `?core=off` (or
-localStorage `sendit.core=off`) the game never fetches the module and runs exactly
-as before (e2e/core-shadow.e2e.ts checks that no `.wasm` is requested).
+The core is the game's only physics engine (#26 retired the TypeScript; the
+rollout went off, then shadow by default, then on by default with a TypeScript
+fallback, then core only).
 
-### Rollout
-
-1. **Shadow by default** (done). Players' sessions fly in TypeScript (the result
-   shown and submitted is always the TypeScript's) and compare the core. To keep
-   play as fast as before on phones the module is fetched about 2 s after start-up
-   when the page is idle (`replay-client.ts` `afterStartup`), and the replay worker
-   compares only the newest full replay once it has had no run for 400 ms
-   (`replay-worker.ts` `SHADOW_IDLE_MS`); a drag compares only the plan the player
-   settles on. Measured (Chromium, 390x844 mobile viewport, 4x CPU throttle,
-   lunar-transfer launch edits, two runs each): settled-edit latency median
-   277-278 ms off vs 284 ms shadow, max 615-641 vs 633-647 ms; 30-edit drag burst
-   median 323/472 off vs 324/453 shadow; first result 1.69 s vs 1.67 s; main-thread
-   long-task time +2 to +7 %; one core comparison 166 ms (TypeScript 196 ms).
-   The only new cost is the ~1 MB module download after start-up.
-   Mismatches and core errors (also from the chunk pool and planner in `on`) are
-   `console.warn`ed, counted (`window.sendit.coreStats`, `.coreReports`) and posted
-   to `POST /api/leaderboard/core-report` (`src/app/core-report.ts`; at most 5 per
-   page load, production builds only). The read function validates it (kind, mode,
-   surface, mission id, TypeScript digest, browser engine family, first differing
-   field, printable ASCII; no UA string, no IP, nothing stored), rate-limits it (10
-   per hour per address, 500 per hour overall) and logs one line
-   `{"level":"warn","msg":"core-report",...}` to its CloudWatch log group
-   (`/aws/lambda/<stack>-read`). Shadow in production showed 37 replays bit-identical
-   in the owner's session, the core 9-15 % faster on large replays.
-2. **`on` by default** (now). The replay worker, chunk pool and planner worker run
-   on the core; the module is fetched at start-up. If it does not load (or traps),
-   each surface logs a `console.warn`, reports through `core-report.ts` (mode `on`)
-   and falls back to the TypeScript, so the game stays playable. `?core=shadow` and
-   `?core=off` (or localStorage `sendit.core`) still work. Shadow mode logs only
-   mismatches and errors; the per-replay `bit-identical` lines need `?core-debug=1`
-   (or localStorage `sendit.core-debug=1`). Every e2e spec runs in `on` (e2e/test.ts
-   fails a test whose page saw a core error or fallback); e2e/core-shadow.e2e.ts
-   covers shadow, off and the fallback, at desktop and phone width.
-3. **Retire the TypeScript** (next): leaderboard verification moves to the native
-   verifier, then `src/physics` and the `off`/`shadow` modes and fallback go.
-
-### What exists now
-
-- `src/mission/engine.rs`: `replayWithSamples` + `replayOptions` ported
-  (sampling times `tPrev + ((t - tPrev) * i) / perStep`, de-duplication by
-  strictly increasing t, trimming at `finalT` and the appended final state);
-  the sandbox case computes its own spheres (`src/mission/sandbox.rs`).
-- `src/wasm.rs` engine exports: `engine_new` (built-in world, checkpoint
-  asset via `add_file`), `engine_add_chunk` / `engine_has_chunk`,
-  `engine_replay("mission\nperStep\nencodedPlan")` (summary in the report
-  buffer as hex bits, samples in `engine_samples_ptr/len`).
-- `src/app/core-engine.ts`: `CoreEngine` (no DOM; worker, page or Node),
-  `compileCore` (streaming compile when served as `application/wasm`),
-  `compareReplays` (outcome, digest, steps, final t and state, every sample's
-  bits).
-- `src/app/replay-worker.ts`, **shadow mode** (`?core=shadow`, or
-  localStorage `sendit.core=shadow`): after posting each full TypeScript
-  result, the worker hands the core the chunks the TypeScript built, flies the
-  same plan with the same `perStep`, and posts `core-parity`. The client counts
-  it (`window.sendit.coreStats`) and `console.warn`s a mismatch. The game
-  always shows the TypeScript result in this mode.
-- `check.html` section 4 (`src/check/core-worker.ts`): per browser, the core
-  (building its own chunks from the asset, as wasm) against the TypeScript in
-  the same engine and the V8 pins. e2e/determinism.e2e.ts runs it in CI's
-  three engine jobs; CI's build job now installs the pinned toolchain and runs
-  `core/scripts/build-web.sh` (module into `public/core/`, gitignored).
-- `src/bin/verify.rs`: the leaderboard verdict as a process (stdin
-  submission, stdout verdict), the core of a native Lambda handler.
-
-### Proven at this checkpoint
-
-- Sandbox spheres: the 27 pinned radii of `src/app/replay-options.test.ts`,
-  native, scalar wasm and SIMD wasm (parity section 17), plus the whole
-  existing suite unchanged (0 mismatches).
-- Node (V8 wasm), `src/app/core-engine.test.ts`: model-2 and staged fixtures
-  and the 4 campaign initial plans of 7 days or less, at perStep 2 and 12:
-  identical to `replayWithSamples`, fixtures equal to the V8 digests (skipped
-  where the module is not built, i.e. CI's unit job).
-- Chromium 159 (Playwright, local): check.html core section, 8 replays
-  (model-2, staged, 6 campaign initial plans up to 12 d), 55,664 samples
-  (x 8 values), 0 mismatches, digests equal to TypeScript-in-Chromium and to
-  the V8 pins. The app in shadow mode: replays compared, 0 mismatches.
-- Firefox and WebKit: not run locally; CI's Determinism jobs run the same test.
-
-### Steps 1-4 done (phase four, first part)
-
-- **Full result.** `engine_replay_full` returns `{"result": ReplayResult,
-  "evaluation": Evaluation | null}` as JSON in the TypeScript's shapes
-  (`src/mission/wire.rs`: numbers in JS shortest round-trip form, `-0`
-  kept, NaN/Infinity as `"\u0000..."` strings, an objective named by its
-  goal index or by the limit applied); `decodeCoreJson` turns it into the
-  app's types. `FlownAscent.detail` now keeps the whole computed ascent.
-  `compareFull` compares every field (numbers by `Object.is`) and every
-  sample's bits; shadow mode, check.html and `core-engine.test.ts` use it.
-- **Proof.** `core/ts/engine-full.vec.ts` (run by `test.sh` for the scalar
-  and SIMD modules): every replay-corpus plan and every campaign initial
-  plan through the app's call (replayOptions + replayWithSamples +
-  evaluateMission) against `CoreEngine.replayFull`, at perStep 2 and 12.
-- **`?core=on`** (or localStorage `sendit.core=on`): the replay worker builds
-  chunks in the core (`engine_ensure_chunk`, copies posted via
-  `engine_chunk_ptr`), flies preview and full replay and evaluates in it;
-  the TypeScript replay does not run. The core keeps 24 chunks (LRU outside
-  the current flight, `engine_evict`). Fallback: a load or run failure posts
-  `core-error` (fallback), the worker uses TypeScript for the rest of its
-  life and re-flies the run; `window.sendit.coreStats` counts coreRuns,
-  tsRuns, errors, fallbacks.
-- deploy.yml builds the module (same toolchain and script as CI); deploy.sh
-  uploads it as `application/wasm`.
-
-### Switching the app over (original plan)
-
-1. **Full result from the core.** The worker protocol posts a `ReplayResult`
-   (events, burn and stage reports, launch insertion, ascent) and an
-   `Evaluation`. Serialise both from Rust (a flat JSON writer; numbers as hex
-   bits or JS shortest round-trip via `jsfmt.rs`, which already formats
-   messages the JavaScript way) and decode into the same TypeScript types, so
-   `FromReplay` does not change. Add `core-parity` comparison of those too.
-2. **Flag value `core`**: the worker posts the core's result instead of the
-   TypeScript's (TypeScript not run). Keep `shadow` as the CI mode for one
-   release. Preview-then-refine works unchanged (it is a shorter plan).
-3. **Chunks**: in `core` mode the worker builds chunks in the core and posts
-   copies to the main thread (`Ephemeris.install`) for drawing, as now; add an
-   `engine_chunk_ptr(k)` export. Eviction: add `engine_evict` mirroring
-   `ReplayEphemeris.evict` (today the core keeps every chunk it was given).
-4. **Cancellation**: termination of the worker, as today; nothing changes.
-5. **`physics.ts` chunk pool and the planner worker**: last. The chunk pool
-   (`worker.ts`) can build in the core with no API change (coefficients are
-   identical). Done (#33). The planner (porkchop, corrector) uses `propagate`
-   directly; it needs a batch API (`propagate(plan) -> samples`), already
-   sketched above. Done: see "The planner worker on the core" below.
-6. **The main-thread `Ephemeris`** evaluates chunks for drawing per frame; it
-   stays TypeScript (cheap, and a postMessage per frame would cost more).
-
-### The planner worker on the core
-
-The porkchop is Lambert-only (no propagation) and stays TypeScript. Every
-propagation of the planning code (corrector iterations, the departure's
-parking-orbit phase, `flyToTarget`'s encounter search) goes through
-`src/planning/propagator.ts`, which is the TypeScript `propagate` unless the
-host installs another. In `?core=on` the planner worker installs
-`src/app/core-propagate.ts`: one `engine_propagate` call per propagation
-(y0, t0, t1, rtol, dry mass, burns as 9 floats each), the result in
-`engine_result_ptr` (t, y[7], accepted, rejected). With an `onStep`, the
-core also returns one 67-float record per accepted step (t, tPrev, y,
-yOld, and for the steps the caller interpolates in, `Dop853::dense`: h and
-the 7x7 polynomial), and the TypeScript runs `onStep` afterwards, its
-`interpolate` evaluating that polynomial with the operations of
-`dop853.ts interpolate` in the same order. Which steps get the polynomial is
-a hint from the caller (`denseFrom`, `denseAt`: `flyToTarget` interpolates
-only from `searchFrom` and at its two reference times), so the three extra
-derivative evaluations are paid only where the TypeScript pays them too. A
-core propagation error (step underflow through a body, an invalid burn)
-re-runs that call in TypeScript, so the planner sees the TypeScript's own
-error; a trap falls back to TypeScript for the worker's life (`core-error`,
-`window.sendit.plannerCoreStats`).
-
-Proof: `core/ts/planner.vec.ts` (test.sh, scalar and SIMD) runs the
-planner's jobs (`planner-core.ts`): Earth-Mars (minimum-C3 cell and an
-off-minimum cell) and Earth-Venus 2026 porkchop transfers through departure
-and the staged corrector, the lunar retarget, and the corrector on the
-lunar-orbit, Venus-flyby and Mars-flyby campaign references. Per call
-(2,246 propagations, 7,371 steps, 466,770 interpolations, 2 errors on both
-sides): final t, state and step counts, every step's t, tPrev and state,
-every interpolation, by bits. End to end: every message the jobs post with
-the core installed equals the TypeScript run's (timings excepted). The jobs
-run 1.5x faster on the core in V8 (5.8 s vs 3.9 s locally, warm; porkchop
-and replays inside the jobs are still TypeScript). e2e/core-shadow.e2e.ts
-runs "target this flyby" with the flag off and on in each browser and
-requires the same corrected burns.
-
-### Loading and caching
-
-- The module is 0.98 MB raw (about 315 KB gzip, 244 KB brotli). Serve it
-  content-hashed with `Cache-Control: immutable` once it is on by default
-  (today: `public/core/sendit_core.wasm`, unhashed, fetched only when the flag
-  is on). Vite can hash it via `?url` import once the build always has it.
-- Compile with `WebAssembly.compileStreaming` (needs `application/wasm`; the
-  code falls back to `compile(arrayBuffer)`). Compile once per page and post
-  the `WebAssembly.Module` to each worker (modules are structured-cloneable),
-  instead of each worker fetching (the replay client keeps two workers).
-- Measured in Chromium (check page, local, load ~2): asset + module fetch,
-  compile, instantiate and `engine_new` 42 ms.
-
-### Fallback
-
-- Module fetch or compile fails, `engine_new` fails, or the engine throws:
-  the worker posts `core-error`, the flag degrades to TypeScript for the rest
-  of the session (in `core` mode: re-run that plan in TypeScript). The
-  TypeScript physics stays in the bundle until retired.
-- A `core-parity` mismatch in shadow mode is a bug report, never a gameplay
-  change.
+- **Module.** `core/scripts/build-web.sh` builds `public/core/sendit_core.wasm`
+  (gitignored; CI's build job and deploy.yml run it); the site serves it
+  content-hashed as `application/wasm`. The page compiles it once
+  (`src/app/core-module.ts`, `WebAssembly.compileStreaming`) and posts the
+  `WebAssembly.Module` to each worker. About 1 MB raw (about 315 KB gzip).
+- **Replay worker** (`src/app/replay-worker.ts`): `engine_replay_full` for the
+  preview and the full replay (the scoring replay with the mission's options,
+  the evaluation, samples from inside the replay; `src/mission/engine.rs`,
+  `src/mission/wire.rs`), chunks built in the core and posted to the main
+  thread for drawing, at most 24 kept (LRU outside the current flight).
+- **Chunk pool** (`src/app/worker.ts`): `engine_ensure_chunk`, a copy posted,
+  the chunk evicted again.
+- **Planner worker** (`src/app/planner-worker.ts`, `planner-core.ts`): the
+  Lambert porkchop and flyby-chain math are TypeScript planning aids (they
+  evaluate the ephemeris, propagate nothing and score nothing). Every
+  propagation of the planning code goes through `src/planning/propagator.ts`,
+  which the worker sets to `src/app/core-propagate.ts`: one `engine_propagate`
+  per call, with step records and dense-output polynomials for the steps the
+  caller interpolates in (the `denseFrom` / `denseAt` hints), evaluated in
+  TypeScript with the core's operations in the same order. A propagation error
+  comes back as the message the TypeScript threw (`src/wasm.rs`
+  `propagate_message`). The corrected plan is re-flown with the scoring replay
+  (`engine_replay_full`; mission id "-" replays with no options).
+- **Failure.** If the module or the checkpoint asset does not load, or the core
+  traps, the worker posts `core-error` and answers every request with an
+  error; the page shows `src/app/core-failure.ts`'s notice (phone-sized, with a
+  reload button; `e2e/core-failure.e2e.ts`), counts it
+  (`window.sendit.coreStats`, `.coreFailure()`) and reports it to
+  `POST /api/leaderboard/core-report` (`src/app/core-report.ts`: kind `error`
+  only, at most 5 per page load, production builds only; the read function
+  validates, rate-limits and logs it, `{"msg":"core-report"}` in
+  `/aws/lambda/<stack>-read`). Every e2e spec fails on a core error unless it
+  breaks the core on purpose (`e2e/test.ts`).
+- **What stays TypeScript** (no physics result depends on it): the main
+  thread's Chebyshev evaluation of the core's chunks for drawing
+  (`src/physics/chebyshev-ephemeris.ts`), the body data and constants, the plan
+  codec, the objectives' conformance rules, launch geometry, the ascent
+  preview the editor shows while dragging (`planAscent`; the scored ascent is
+  the core's), and the Lambert, Kepler and porkchop planning math.
 
 ### Lambda recommendation
 
@@ -630,7 +512,8 @@ replay budget is replaced by deterministic bounds (step budget `MAX_STEPS`, the 
 span limits) and the chunk cache is LRU-bounded (`MAX_CHUNKS`, default 160).
 `ts/lambda-parity.vec.ts` checks, on 217 submissions, both the function URL route and the
 whole production path (service over the binary's direct invocations, 6-chunk cache) against
-the TypeScript reference engine (`server/leaderboard/ts-engine.ts`, test only).
+the TypeScript leaderboard's responses, frozen before the TypeScript physics was retired
+(`core/fixtures/frozen/lambda-parity.json`).
 `scripts/deploy-leaderboard.sh` packages and ships it on every deploy.
 
 The recommendation as written before the switch:
@@ -658,13 +541,3 @@ Measured locally (Apple M-series, 12 cores, load average 1.4-1.9, release):
 Unmeasured: Lambda's own cold start (runtime init, the 1.1 MB asset from the
 deployment package), Graviton speed, the Node Lambda's current cold start for
 comparison, and wasm in Firefox and WebKit (CI runs parity there, not timing).
-
-**Estimate of remaining work** (agent time, focused).
-- Full ReplayResult + Evaluation from the core, compared in shadow mode: 1 day.
-- `core` mode in the replay worker (core result, core-built chunks posted,
-  eviction, fallback): 1 day.
-- Planner and chunk-pool workers on the core: 1-2 days.
-- Lambda runtime loop, packaging, ARM CI parity job: 1-2 days.
-- Turning the flag on by default after a release in shadow mode, then
-  retiring `src/physics`: 1 day plus soak time.
-- Remaining total: roughly 5-7 days.

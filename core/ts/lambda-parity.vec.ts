@@ -1,9 +1,11 @@
 /**
  * The native leaderboard verifier (core/src/bin/lambda.rs) against the
- * TypeScript leaderboard (server/leaderboard: http.ts + service.ts submit,
- * over the in-memory DynamoDB fake, real replay), end to end: the binary runs
- * its real Lambda Runtime API loop against a local stand-in of the Runtime API
- * and gets the same function URL events as the TypeScript handler.
+ * TypeScript leaderboard's responses with the retired TypeScript replay
+ * (server/leaderboard: http.ts + service.ts submit, over the in-memory
+ * DynamoDB fake), frozen in core/fixtures/frozen/lambda-parity.json before the
+ * TypeScript physics was deleted (never re-recorded to make a test pass). End
+ * to end: the binary runs its real Lambda Runtime API loop against a local
+ * stand-in of the Runtime API and gets the function URL events.
  *
  * Corpus: every campaign reference plan (mission x offered site) and, for
  * each mission's default site, rejected submissions (unknown mission, old
@@ -15,22 +17,22 @@
  * the store stay in TypeScript).
  * Also the production path: the leaderboard service (engine.ts) over the
  * binary's direct invocations (ops check / verify, with a 6-chunk cache so
- * chunks are evicted and rebuilt) against the TypeScript reference service:
- * whole responses (status and body, ranks included) must be identical.
+ * chunks are evicted and rebuilt): whole responses (status and body, ranks
+ * included) must equal the frozen ones.
  *
  * Skipped unless LAMBDA_BIN is set (core/scripts/test.sh sets it):
  *   LAMBDA_BIN=core/target/release/lambda pnpm vitest run --config core/ts/vitest.config.ts core/ts/lambda-parity.vec.ts
  */
-import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { CAMPAIGN } from '../../src/mission/campaign';
 import { encodePlan, makePlan, type MissionPlan } from '../../src/mission/plan';
 import { initialMissionPlan } from '../../src/mission/objectives';
 import { solutionPlan, SOLUTIONS } from '../../test/helpers/campaign-solutions';
 import { createEngine } from '../../server/leaderboard/engine';
-import { CONFIG, Harness, testEngine } from '../../server/leaderboard/test-kit';
+import { CONFIG, Harness } from '../../server/leaderboard/test-kit';
+import { WORLD_FINGERPRINT } from '../../src/mission/world';
 import { nativeLambda } from './native-lambda';
-import { FREEZE, readFrozen, writeFrozen } from './frozen';
+import { readFrozen } from './frozen';
 
 const BIN = process.env.LAMBDA_BIN;
 const ASSET = new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url).pathname;
@@ -47,12 +49,9 @@ interface Res {
   body: string;
 }
 
-it.skipIf(!BIN)('native Lambda verifier agrees with the TypeScript leaderboard', async () => {
-  const engine = testEngine({ checkpoints: new Uint8Array(readFileSync(ASSET)) });
-  const fp = engine.fingerprint;
+it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leaderboard', async () => {
+  const fp = WORLD_FINGERPRINT;
   const config = { ...CONFIG, maxSteps: 100_000, replayBudgetMs: 1e9, playerLimits: [[1e9, 60]] as const, ipLimits: [[1e9, 60]] as const, nameBlocklist: [] };
-  // The TypeScript reference leaderboard (its own replay).
-  const h = new Harness(config, { engine });
   // The binary's function URL route (the verdict part of the submit response).
   const rt = await nativeLambda(BIN!, { CHECKPOINTS: ASSET });
   // The production path: the leaderboard service over the binary's direct invocations (check, verify),
@@ -110,22 +109,20 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the TypeScript leaderboard',
 
   let accepted = 0;
   const mismatches: string[] = [];
-  // The TypeScript leaderboard's response to every submission, frozen (core/fixtures/frozen/lambda-parity.json,
-  // FREEZE=1 writes it).
-  type Frozen = { name: string; status: number; body: unknown }[];
-  const frozen: Frozen = FREEZE ? [] : readFrozen<Frozen>('lambda-parity');
-  const got: Frozen = [];
+  // The TypeScript leaderboard's response to every submission, frozen (core/fixtures/frozen/lambda-parity.json).
+  type Frozen = { name: string; status: number; body: Record<string, unknown> }[];
+  const frozen = readFrozen<Frozen>('lambda-parity');
+  expect(subs.map((s) => s.name)).toEqual(frozen.map((f) => f.name));
   try {
-    for (const s of subs) {
+    for (const [i, s] of subs.entries()) {
       const method = s.method ?? 'POST';
       const path = s.path ?? '/api/leaderboard/submit';
       const raw = s.raw ?? JSON.stringify(s.body);
       const ip = '203.0.113.7';
-      const ts = await h.call(method, path, { raw, ip });
+      const ts = frozen[i];
       const ev: Ev = { rawPath: path, headers: { 'content-type': 'application/json' }, body: raw, isBase64Encoded: false, requestContext: { http: { method, sourceIp: '198.51.100.1' } } };
       const rs = (await rt.invoke(ev)) as Res;
       const pr = await prod.call(method, path, { raw, ip });
-      got.push({ name: s.name, status: ts.status, body: ts.body });
       try {
         expect({ status: pr.status, body: pr.body }).toStrictEqual({ status: ts.status, body: ts.body });
       } catch (e) {
@@ -140,8 +137,6 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the TypeScript leaderboard',
         mismatches.push(`${s.name}: ${(e as Error).message.slice(0, 2000)}`);
       }
     }
-    if (FREEZE) writeFrozen('lambda-parity', got);
-    else expect(got).toStrictEqual(frozen);
     // Base64 bodies (function URLs may deliver them so): same verdict as the plain body.
     const b64 = (await rt.invoke({ rawPath: '/api/leaderboard/submit', headers: {}, body: Buffer.from(JSON.stringify(subs[0].body)).toString('base64'), isBase64Encoded: true, requestContext: { http: { method: 'POST', sourceIp: '198.51.100.1' } } })) as Res;
     expect(b64.statusCode).toBe(200);

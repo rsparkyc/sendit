@@ -492,6 +492,30 @@ pub extern "C" fn engine_ensure_chunk(k: i32) {
     })
 }
 
+thread_local! {
+    static DETERMINISM: RefCell<[f64; 7]> = const { RefCell::new([0.0; 7]) };
+}
+
+/// The canonical determinism scenario (parity::determinism_scenario): 7 floats at
+/// determinism_ptr; returns 0, or 1 on error (report_ptr). Needs no engine or world.
+#[unsafe(no_mangle)]
+pub extern "C" fn determinism() -> u32 {
+    match parity::determinism_scenario() {
+        Ok(y) => {
+            DETERMINISM.with(|r| *r.borrow_mut() = y);
+            0
+        }
+        Err(e) => {
+            REPORT.with(|rep| *rep.borrow_mut() = format!("{e:?}"));
+            1
+        }
+    }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn determinism_ptr() -> *const f64 {
+    DETERMINISM.with(|r| r.as_ptr() as *const f64)
+}
+
 /// Chunk k's coefficients (float64), null / 0 when absent.
 #[unsafe(no_mangle)]
 pub extern "C" fn engine_chunk_ptr(k: i32) -> *const f64 {
@@ -583,11 +607,29 @@ pub extern "C" fn engine_propagate(y0: *const f64, t0: f64, t1: f64, rtol: f64, 
                 0
             }
             Err(e) => {
-                REPORT.with(|rep| *rep.borrow_mut() = format!("{e:?}"));
+                REPORT.with(|rep| *rep.borrow_mut() = propagate_message(&e));
                 1
             }
         }
     })
+}
+
+/// A propagation error as the planning code reports it (the retired TypeScript
+/// propagator's Error messages, numbers as JavaScript prints them).
+fn propagate_message(e: &sc::PropagateError) -> String {
+    use crate::dop853::DopError as D;
+    use crate::mission::jsfmt::num;
+    match e {
+        sc::PropagateError::InvalidBurn(m) => m.clone(),
+        sc::PropagateError::Integrator(d) => match d {
+            D::NonFiniteState { t, h } => format!("non-finite state in step at t={}, h={}: state or derivative is not finite", num(*t), num(*h)),
+            D::NonFiniteErrorNorm { t, h } => format!("non-finite error norm at t={}, h={}: state or derivative is not finite", num(*t), num(*h)),
+            D::StepUnderflow { t } => format!("step size underflow at t={}", num(*t)),
+            D::TEndNotAfter => "step: tEnd must be after current time".into(),
+            D::Rhs(m) => m.clone(),
+            other => format!("{other:?}"),
+        },
+    }
 }
 
 #[unsafe(no_mangle)]

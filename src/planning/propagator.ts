@@ -1,16 +1,16 @@
 /**
- * The propagator the planning code flies with: physics/spacecraft.ts
- * `propagate` unless a host installs another with the same results (the
- * planner worker installs the Rust core's, src/app/core-propagate.ts, when
- * the core flag is on). Module-level, so it applies to the realm (worker)
- * that sets it.
+ * The propagator the planning code flies with. The physics runs only in the
+ * Rust core, so a host installs it: the planner worker installs the core's
+ * (src/app/core-propagate.ts, one engine_propagate call per propagation).
+ * Module-level, so it applies to the realm (worker) that sets it. Propagating
+ * before one is installed throws.
  *
  * The extra options are hints for a batch propagator that cannot call back
  * into JavaScript inside a step: `onStep`'s `interpolate` is only used for
  * steps with t >= denseFrom or containing a time in denseAt (tPrev < q <= t).
- * The TypeScript propagator ignores them. Omitted: every step.
+ * Omitted: every step.
  */
-import { propagate as tsPropagate, type Burn, type Ephemeris, type PropagateOptions, type PropagateResult } from '../physics/spacecraft';
+import type { Burn, Ephemeris, PropagateOptions, PropagateResult } from '../physics/types';
 
 export interface PlanningPropagateOptions extends PropagateOptions {
   denseFrom?: number;
@@ -19,15 +19,14 @@ export interface PlanningPropagateOptions extends PropagateOptions {
 
 export type Propagator = (ephem: Ephemeris, y0: ArrayLike<number>, t0: number, t1: number, burns: readonly Burn[], opts: PlanningPropagateOptions) => PropagateResult;
 
-export { tsPropagate };
+let current: Propagator | null = null;
 
-let current: Propagator = tsPropagate;
-
-/** Install a propagator (null: the TypeScript one). */
+/** Install the propagator (null: none). */
 export function setPropagator(p: Propagator | null): void {
-  current = p ?? tsPropagate;
+  current = p;
 }
 
 export function propagate(ephem: Ephemeris, y0: ArrayLike<number>, t0: number, t1: number, burns: readonly Burn[] = [], opts: PlanningPropagateOptions = {}): PropagateResult {
+  if (!current) throw new Error('planning: no propagator installed (the Rust core is not loaded)');
   return current(ephem, y0, t0, t1, burns, opts);
 }

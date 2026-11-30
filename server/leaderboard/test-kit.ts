@@ -1,14 +1,14 @@
 /**
  * Test harness: the real HTTP layer, service, store and engine (engine.ts)
  * over the in-memory DynamoDB fake. The verifier behind the engine is the
- * TypeScript reference (ts-engine.ts, through `tsInvoke`: its plan decoder and
- * rules) with the replay replaced by a fast stand-in (`fakeFly`), so ranking
- * and abuse tests run in milliseconds. The real replay is exercised
- * separately (engine.test.ts; the Rust verifier in core/ts/lambda-parity.vec.ts).
+ * test reference (check-engine.ts, through `tsInvoke`: the mission layer's plan
+ * decoder and rules) with the flight replaced by a fast stand-in (`fakeFly`), so
+ * ranking and abuse tests run in milliseconds. The real verifier is the Rust
+ * core (core/ts/lambda-parity.vec.ts, the e2e leaderboard harness).
  */
 import type { Config } from './config';
 import { createEngine, type Engine } from './engine';
-import { createEngine as createTsEngine, tsInvoke, type MissionInfo, type Verdict, type VerifyOptions } from './ts-engine';
+import { createEngine as createTsEngine, tsInvoke, type MissionInfo, type Verdict, type VerifyOptions } from './check-engine';
 import { FakeDynamo, LEADERBOARD_INDEXES } from './fake-dynamo';
 import { handle, type Role, type UrlResponse } from './http';
 import { Service } from './service';
@@ -88,9 +88,9 @@ export function plan(engine: Engine, s: PlanSpec = {}): MissionPlan {
 
 export const encode = encodePlan;
 
-/** The production engine over the TypeScript reference verifier (fake `fly` unless given the checkpoints for the real one). */
-export function testEngine(o: { catalogue?: readonly MissionDefinition[]; fly?: typeof fakeFly; checkpoints?: Uint8Array; physics?: { model: number; fingerprint: string } } = {}): Engine {
-  const ts = createTsEngine({ catalogue: o.catalogue, fly: o.fly, checkpoints: o.checkpoints });
+/** The production engine over the test reference verifier (check-engine.ts; `fly` defaults to fakeFly). */
+export function testEngine(o: { catalogue?: readonly MissionDefinition[]; fly?: typeof fakeFly; physics?: { model: number; fingerprint: string } } = {}): Engine {
+  const ts = createTsEngine({ catalogue: o.catalogue, fly: o.fly ?? fakeFly });
   return createEngine({ catalogue: o.catalogue, invoke: tsInvoke(ts), physics: o.physics ?? { model: ts.model, fingerprint: ts.fingerprint } });
 }
 

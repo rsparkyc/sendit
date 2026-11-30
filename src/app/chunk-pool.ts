@@ -12,8 +12,8 @@
 import type { Ephemeris } from './physics';
 import { assetChunkRange } from './physics';
 import type { FromWorker, ToWorker } from './protocol';
-import { coreMode } from './core-flag';
 import { reportCore } from './core-report';
+import { coreFailed } from './core-failure';
 import { coreModule } from './core-module';
 import { chunksMissing, chunksToEvict, EMPTY, nextChunks, outsideAsset, poolSizing, type ChunkRange } from './schedule';
 
@@ -43,8 +43,10 @@ export class ChunkPool {
   private readonly pins = new Set<Pin>();
   private wantState: ViewWant = { view: 0, direction: 0, ahead: 0, flight: EMPTY };
   readonly budget: number;
-  /** core: chunks the Rust core built ('on' mode, core-flag.ts); coreErrors: workers that fell back to TypeScript. */
-  readonly stats = { built: 0, evicted: 0, buildMs: [] as number[], core: 0, typescript: 0, coreErrors: 0, lastCoreError: null as string | null };
+  /** Chunks are built by the Rust core in the workers; coreErrors: workers whose core did not load or failed. */
+  readonly stats = { built: 0, evicted: 0, buildMs: [] as number[], coreErrors: 0, lastCoreError: null as string | null };
+  /** Set once a worker's core failed: nothing more is scheduled (there is no other engine). */
+  private failed = false;
 
   constructor(
     private readonly eph: Ephemeris,
@@ -59,14 +61,11 @@ export class ChunkPool {
       const slot: Slot = { worker, busy: null };
       worker.onmessage = (ev: MessageEvent<FromWorker>) => this.onMessage(slot, ev.data);
       worker.onerror = (e) => hooks.onError(`chunk worker failed to load: ${e.message}`);
-      if (coreMode() === 'on') {
-        // The page compiles the module once (core-module.ts); each worker gets the compiled module.
-        worker.postMessage({ type: 'core', mode: 'on' } satisfies ToWorker);
-        coreModule().then(
-          (module) => worker.postMessage({ type: 'core-module', module, error: null } satisfies ToWorker),
-          (e: unknown) => worker.postMessage({ type: 'core-module', module: null, error: e instanceof Error ? e.message : String(e) } satisfies ToWorker),
-        );
-      }
+      // The page compiles the module once (core-module.ts); each worker gets the compiled module.
+      coreModule().then(
+        (module) => worker.postMessage({ type: 'core-module', module, error: null } satisfies ToWorker),
+        (e: unknown) => worker.postMessage({ type: 'core-module', module: null, error: e instanceof Error ? e.message : String(e) } satisfies ToWorker),
+      );
       this.slots.push(slot);
     }
   }
@@ -113,6 +112,7 @@ export class ChunkPool {
   }
 
   private pump(): void {
+    if (this.failed) return;
     const free = this.slots.filter((s) => s.busy === null);
     if (free.length === 0) return;
     const inFlight = new Set(this.slots.filter((s) => s.busy !== null).map((s) => s.busy!));
@@ -163,8 +163,6 @@ export class ChunkPool {
     if (m.type === 'chunk') {
       if (this.eph.install(m.k, m.coeffs)) {
         this.stats.built++;
-        if (m.engine === 'core') this.stats.core++;
-        else this.stats.typescript++;
         if (m.ms > 0) {
           this.stats.buildMs.push(m.ms);
           if (this.stats.buildMs.length > 100) this.stats.buildMs.shift();
@@ -174,14 +172,16 @@ export class ChunkPool {
       return;
     }
     if (m.type === 'core-error') {
-      // Not a gameplay error: the worker builds the same coefficients in TypeScript from now on.
       this.stats.coreErrors++;
       this.stats.lastCoreError = m.message;
+      this.failed = true;
       console.warn('sendit core (chunk pool):', m.message);
-      reportCore({ kind: 'error', mode: 'on', surface: 'pool', missionId: null, digest: null, field: m.message || 'core error' });
+      reportCore({ surface: 'pool', missionId: null, field: m.message || 'core error' });
+      coreFailed(m.message);
       return;
     }
-    if (m.type === 'error') this.hooks.onError(m.message);
+    // After a core failure every build answers with the same error: the banner already says it.
+    if (m.type === 'error' && !this.failed) this.hooks.onError(m.message);
     if (m.type === 'done' || (m.type === 'error' && m.k !== undefined)) {
       slot.busy = null;
       this.evict();

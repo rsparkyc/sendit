@@ -1,5 +1,5 @@
-//! Native benchmark of the workloads of test/ephemeris-bench.test.ts, on the
-//! chunks and cases exported by `pnpm core:vectors`. Run:
+//! Native benchmark of the ephemeris and propagation workloads, on the
+//! chunks and cases unpacked by `sh scripts/fixtures.sh`. Run:
 //!   cargo run --release --bin bench
 //! Reports median, IQR and range over repeated runs after warm-up.
 

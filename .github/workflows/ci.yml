@@ -102,9 +102,9 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      # The Rust core's WebAssembly module (public/core/sendit_core.wasm), served by the site for check.html's
-      # core-parity section (e2e/determinism.e2e.ts, every engine) and the ?core=shadow flag. The toolchain
-      # is the one core/rust-toolchain.toml pins.
+      # The Rust core's WebAssembly module (public/core/sendit_core.wasm): the game's physics engine, and
+      # check.html's checks (e2e/determinism.e2e.ts, every engine). The toolchain is the one
+      # core/rust-toolchain.toml pins.
       - name: Install the Rust toolchain (core/rust-toolchain.toml)
         working-directory: core
         run: rustup toolchain install && rustc --version
@@ -124,8 +124,9 @@ jobs:
 
   # The Rust core's own checks (core/README.md): clippy's ban on libm/FMA float methods (core/clippy.toml),
   # then core/scripts/test.sh (data drift, no-FMA codegen, the frozen parity fixtures unpacked by
-  # core/scripts/fixtures.sh, native parity, wasm parity scalar and SIMD, the native Lambda verifier against the TypeScript
-  # leaderboard), and the wasm modules' import list. Twice: x86_64, and arm64 (the ARM Lambda's architecture:
+  # core/scripts/fixtures.sh, native parity, wasm parity scalar and SIMD, the frozen TypeScript results in V8, the
+  # unit tests that fly in the core, the native Lambda verifier against the frozen TypeScript leaderboard), and the
+  # wasm modules' import list. Twice: x86_64, and arm64 (the ARM Lambda's architecture:
   # the parity suite and the Lambda verifier must hold on it before the leaderboard can run natively).
   rust:
     name: Rust core (${{ matrix.runner }}, ${{ matrix.part }})

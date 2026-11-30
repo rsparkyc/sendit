@@ -36,7 +36,7 @@ import { formatMet, el } from './dom';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { Labels, type LabelItem } from './labels';
 import type { Placed } from './label-layout';
-import { geocentricLatitudeDeg, LAUNCH_SITES, makeWorld, REPLAY_SAMPLE_STRIDE, simulationStartOffset, snapSeparationTime, planErrors, errorCount, type EventKind, type MissionPlan } from './mission-layer';
+import { geocentricLatitudeDeg, LAUNCH_SITES, REPLAY_SAMPLE_STRIDE, WORLD_FINGERPRINT, simulationStartOffset, snapSeparationTime, planErrors, errorCount, type EventKind, type MissionPlan } from './mission-layer';
 import { initialPlan, launchOf, missionById, missionForLoadedPlan, MISSIONS } from './missions';
 import { nodesOf, separationsOf, stageAt } from './nodes';
 import { orbitAbout, OrbitPanel, type OrbitSource } from './orbit-ui';
@@ -48,6 +48,7 @@ import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
 import { anchorSegments, bodyPath, frameAt, trajectoryPath, type FrameContext, type FramePath } from './paths';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
+import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
 import { PlannerOverlay } from './planner-ui';
 import { ReplayClient } from './replay-client';
@@ -100,8 +101,7 @@ const pool = new ChunkPool(eph, VIEW_LIMIT, {
 }, sizing);
 metrics.chunkMs = pool.stats.buildMs;
 
-const world = makeWorld(eph.physics, BODY_DATA);
-const fingerprint = world.fingerprint;
+const fingerprint = WORLD_FINGERPRINT;
 const soi = new Map(sandboxSpheres().map((s) => [s.body, s.radius]));
 
 // ---------------------------------------------------------------------------
@@ -1694,11 +1694,12 @@ Object.assign(window, {
     pool,
     planner,
     replayStats: replayClient.stats,
-    /** Rust core (core-flag.ts; shadow by default in production builds): replays compared, mismatches, errors. */
+    /** Rust core in the replay worker: runs, errors, the last error. */
     coreStats: replayClient.core,
-    /** Core mismatches and errors reported to the server (core-report.ts; sent from production builds only). */
+    /** Core errors reported to the server (core-report.ts; sent from production builds only). */
     coreReports,
-    /** The planner worker on the Rust core ('on' mode): propagations by engine, errors. */
+    /** The planner worker on the Rust core: propagations, errors. */
+    coreFailure,
     plannerCoreStats: planner.coreStats,
     nodesOf: () => nodesOf(store.get().plan),
     /** The current plan's problems as messages (empty: replayable). A plan with errors is never replayed, so tests waiting for a settled replay check this first. */

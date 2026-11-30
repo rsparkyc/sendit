@@ -17,26 +17,14 @@
 import type { Evaluation, MissionPlan, ReplayResult } from './mission-layer';
 import type { Ephemeris } from './physics';
 import type { FromReplay, ToReplay } from './protocol';
-import { coreDebug, coreMode, type CoreMode } from './core-flag';
 import { coreModule } from './core-module';
 import { reportCore } from './core-report';
+import { coreFailed } from './core-failure';
 
 export const DEBOUNCE_MS = 12;
 export const CANCEL_AFTER_MS = 150;
 /** Consecutive broken workers replaced before the client gives up (a worker that cannot load at all). */
 const MAX_WORKER_FAILURES = 3;
-
-/** Shadow mode fetches the core's module this long after start-up, then when the main thread is idle. */
-const SHADOW_MODULE_DELAY_MS = 2000;
-let startupWait: Promise<void> | null = null;
-
-function afterStartup(f: () => void): void {
-  startupWait ??= new Promise<void>((res) => setTimeout(() => {
-    if (typeof requestIdleCallback === 'function') requestIdleCallback(() => res(), { timeout: 5000 });
-    else res();
-  }, SHADOW_MODULE_DELAY_MS));
-  void startupWait.then(f);
-}
 
 export interface ReplayDelivery {
   plan: MissionPlan;
@@ -74,16 +62,8 @@ export class ReplayClient {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private failures = 0;
   readonly stats = { runs: 0, cancels: 0, lastLatencyMs: 0, lastReplayMs: 0, latencies: [] as number[] };
-  /**
-   * Rust core (core-flag.ts). shadow: replays compared, mismatches, timings. on: full results the core
-   * computed (coreRuns) and the TypeScript computed (tsRuns: before the core loaded, or after a fallback).
-   * Both: errors, fallbacks (a worker gave up the core), the last mismatch or error.
-   */
-  readonly core: { mode: CoreMode; compared: number; mismatches: number; errors: number; fallbacks: number; coreRuns: number; tsRuns: number; last: string | null; lastTsMs: number; lastCoreMs: number } =
-    { mode: coreMode(), compared: 0, mismatches: 0, errors: 0, fallbacks: 0, coreRuns: 0, tsRuns: 0, last: null, lastTsMs: 0, lastCoreMs: 0 };
-
-  /** Per-comparison console lines (core-flag.ts coreDebug); mismatches and errors are always logged. */
-  private readonly coreDebug = coreDebug();
+  /** Rust core: full results it computed, errors (the worker cannot fly after one), the last error, the last replay time. */
+  readonly core = { errors: 0, coreRuns: 0, last: null as string | null, lastCoreMs: 0 };
 
   constructor(
     private readonly eph: Ephemeris,
@@ -101,17 +81,11 @@ export class ReplayClient {
       this.workerFailed(w, `replay worker failed: ${e.message || 'could not load or crashed'}`);
     };
     w.onmessageerror = () => this.workerFailed(w, 'replay worker: a message could not be read');
-    if (this.core.mode !== 'off') {
-      // The page compiles the module once (core-module.ts) and hands each worker the compiled module.
-      w.postMessage({ type: 'core', mode: this.core.mode } satisfies ToReplay);
-      const load = () => coreModule().then(
-        (module) => w.postMessage({ type: 'core-module', module, error: null } satisfies ToReplay),
-        (e: unknown) => w.postMessage({ type: 'core-module', module: null, error: e instanceof Error ? e.message : String(e) } satisfies ToReplay),
-      );
-      // Shadow mode does not need the module to play: fetch and compile it once the page has settled.
-      if (this.core.mode === 'shadow') afterStartup(load);
-      else void load();
-    }
+    // The page compiles the module once (core-module.ts) and hands each worker the compiled module.
+    coreModule().then(
+      (module) => w.postMessage({ type: 'core-module', module, error: null } satisfies ToReplay),
+      (e: unknown) => w.postMessage({ type: 'core-module', module: null, error: e instanceof Error ? e.message : String(e) } satisfies ToReplay),
+    );
     return w;
   }
 
@@ -199,27 +173,12 @@ export class ReplayClient {
   }
 
   private onMessage(w: Worker, m: FromReplay): void {
-    if (m.type === 'core-parity') {
-      const c = this.core;
-      c.compared++;
-      c.lastTsMs = m.tsMs;
-      c.lastCoreMs = m.coreMs;
-      if (m.mismatch !== null) {
-        c.mismatches++;
-        c.last = m.mismatch;
-        console.warn(`sendit core (shadow): replay ${m.id} differs from the TypeScript: ${m.mismatch}`);
-        reportCore({ kind: 'mismatch', mode: 'shadow', surface: 'replay', missionId: m.missionId || null, digest: m.digest, field: m.mismatch });
-      } else if (this.coreDebug) {
-        console.info(`sendit core (shadow): replay ${m.id} bit-identical (${m.samples} samples; TypeScript ${m.tsMs.toFixed(0)} ms, core ${m.coreMs.toFixed(0)} ms)`);
-      }
-      return;
-    }
     if (m.type === 'core-error') {
       this.core.errors++;
-      if (m.fallback) this.core.fallbacks++;
       this.core.last = m.message;
-      console.warn(`sendit core (${this.core.mode}): ${m.message}`);
-      if (this.core.mode !== 'off') reportCore({ kind: 'error', mode: this.core.mode, surface: 'replay', missionId: m.missionId || null, digest: m.digest ?? null, field: m.message || 'core error' });
+      console.warn(`sendit core: ${m.message}`);
+      reportCore({ surface: 'replay', missionId: m.missionId || null, field: m.message || 'core error' });
+      coreFailed(m.message);
       return;
     }
     if (m.type === 'chunk') {
@@ -249,13 +208,8 @@ export class ReplayClient {
       this.stats.runs++;
       this.stats.lastLatencyMs = latencyMs;
       this.stats.lastReplayMs = m.ms;
-      if (m.engine === 'core') {
-        this.core.coreRuns++;
-        this.core.lastCoreMs = m.ms;
-      } else {
-        this.core.tsRuns++;
-        this.core.lastTsMs = m.ms;
-      }
+      this.core.coreRuns++;
+      this.core.lastCoreMs = m.ms;
       this.stats.latencies.push(latencyMs);
       if (this.stats.latencies.length > 200) this.stats.latencies.shift();
       this.hooks.onResult({ plan: f.plan, result: m.result, evaluation: m.evaluation, samples: m.samples, replayMs: m.ms, latencyMs, stale: this.queued !== null, preview: null });

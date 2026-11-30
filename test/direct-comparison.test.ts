@@ -24,7 +24,7 @@ import type { Stage } from '../src/mission/plan';
 import { J2000_BODIES } from '../src/physics/solar-system';
 import { vehicleSpec } from '../src/mission/vehicles';
 import { departureDv, directPayload, EARTH, parkingPayload } from './helpers/direct';
-import { realWorld } from './helpers/real-world';
+import { realEphemeris } from './helpers/real-world';
 
 const T = 8.5e8;
 const H = 185e3;
@@ -35,8 +35,8 @@ const DEG = Math.PI / 180;
 
 interface Row { vehicle: string; target: string; site: string; directPayload: number; parkingPayload: number; directDv: number; parkingDv: number; directWindowMin: number; parkingWindowMin: number }
 
-describe('direct injection against a parking orbit', () => {
-  const { eph } = realWorld();
+describe.skipIf(!realEphemeris)('direct injection against a parking orbit', () => {
+  const eph = realEphemeris!;
   const rows: Row[] = [];
 
   const compare = (vehicle: string, siteId: string, target: 'lunar' | 'escape') => {

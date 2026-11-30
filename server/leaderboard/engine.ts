@@ -13,7 +13,7 @@
  *
  * The transport is an `Invoke` function: Lambda Invoke in production
  * (lambda-invoke.ts), the binary through a local Runtime API in tests
- * (native-verifier.ts), or the TypeScript reference engine (ts-engine.ts, test
+ * (native-verifier.ts), or the test reference (check-engine.ts, test
  * only) through `tsInvoke` in the unit tests.
  */
 import type { ErrorCode } from '../../src/leaderboard/api';

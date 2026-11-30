@@ -44,14 +44,19 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
 
 - **Physics must stay bit-identical.** Replays are checked against golden digests and must match across
   engines (Chromium, WebKit, Firefox) and the server. Don't reorder floating-point operations or introduce
-  fused multiply-add or fast-math anywhere in `src/physics/` or the mission replay. A deliberate physics or
+  fused multiply-add or fast-math anywhere in `core/src/` (or in `src/physics/`'s Chebyshev evaluation). A deliberate physics or
   mission-version change is a release (README, "Release: …").
 - **The UI must work on phones.** Layouts from about 360 px wide, pointer events (no mouse-only or
   hover-only interactions), tap targets around 44 px, no keyboard-only actions. Check UI changes at a phone
   viewport as well as desktop.
-- **Rust core (`core/`).** A port of the physics to Rust, built to WASM for the browser and natively for
-  the leaderboard Lambda, is in progress. Gameplay physics stays in the browser; the cloud is only for
-  leaderboard validation. Avoid restructuring the TypeScript physics while the port is underway.
+- **Rust core (`core/`).** The physics engine is the Rust core, built to WASM for the browser and
+  natively for the leaderboard Lambda; the TypeScript physics is retired. Gameplay physics stays in the
+  browser; the cloud is only for leaderboard validation. Physics changes go in `core/src/` only. With no
+  second implementation left, bit-identity is held by frozen references (`core/fixtures/frozen/`,
+  `test/fixtures/golden.json`, `src/fixtures/core-check.json`): never re-record one to make a test pass;
+  re-recording is part of a deliberate physics release. The TypeScript left in `src/physics/` and
+  `src/planning/` is evaluation of the core's chunks, body data and planning aids (Lambert, porkchop),
+  none of it scored.
 
 ## Running things locally
 

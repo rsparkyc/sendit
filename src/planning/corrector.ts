@@ -11,7 +11,7 @@
  * B.R and optionally the periapsis time, weighted by v-infinity so it is in
  * metres; 4 unknowns), with backtracking when it does not reduce the miss.
  */
-import type { Burn, Ephemeris } from '../physics/spacecraft';
+import type { Burn, Ephemeris } from '../physics/types';
 import { propagate } from './propagator';
 import { bPlane } from './departure';
 import { cross, norm, unit, type Vec3 } from './kepler';
