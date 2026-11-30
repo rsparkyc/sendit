@@ -1,11 +1,14 @@
 /**
- * Test harness: the real HTTP layer, service, store, plan decoder and rules
- * over the in-memory DynamoDB fake, with the replay replaced by a fast
- * stand-in (`fakeFly`) so ranking and abuse tests run in milliseconds. The
- * real replay is exercised separately (engine.test.ts).
+ * Test harness: the real HTTP layer, service, store and engine (engine.ts)
+ * over the in-memory DynamoDB fake. The verifier behind the engine is the
+ * TypeScript reference (ts-engine.ts, through `tsInvoke`: its plan decoder and
+ * rules) with the replay replaced by a fast stand-in (`fakeFly`), so ranking
+ * and abuse tests run in milliseconds. The real replay is exercised
+ * separately (engine.test.ts; the Rust verifier in core/ts/lambda-parity.vec.ts).
  */
 import type { Config } from './config';
-import { createEngine, type Engine, type MissionInfo, type Verdict, type VerifyOptions } from './engine';
+import { createEngine, type Engine } from './engine';
+import { createEngine as createTsEngine, tsInvoke, type MissionInfo, type Verdict, type VerifyOptions } from './ts-engine';
 import { FakeDynamo, LEADERBOARD_INDEXES } from './fake-dynamo';
 import { handle, type Role, type UrlResponse } from './http';
 import { Service } from './service';
@@ -85,6 +88,12 @@ export function plan(engine: Engine, s: PlanSpec = {}): MissionPlan {
 
 export const encode = encodePlan;
 
+/** The production engine over the TypeScript reference verifier (fake `fly` unless given the checkpoints for the real one). */
+export function testEngine(o: { catalogue?: readonly MissionDefinition[]; fly?: typeof fakeFly; checkpoints?: Uint8Array; physics?: { model: number; fingerprint: string } } = {}): Engine {
+  const ts = createTsEngine({ catalogue: o.catalogue, fly: o.fly, checkpoints: o.checkpoints });
+  return createEngine({ catalogue: o.catalogue, invoke: tsInvoke(ts), physics: o.physics ?? { model: ts.model, fingerprint: ts.fingerprint } });
+}
+
 /**
  * Stand-in for the replay: success iff the plan has burns; delta-v = 10 x
  * total burn time; mission time = duration; score from the mission layer's
@@ -148,7 +157,7 @@ export class Harness {
     this.store = new Store(this.db, config.table);
     this.mission = opts.mission ?? TEST_MISSION;
     const fly = opts.fly ?? fakeFly;
-    this.setEngine(opts.engine ?? createEngine({ catalogue: [this.mission], fly: (p, m, o) => { this.flights++; return fly(p, m, o); } }));
+    this.setEngine(opts.engine ?? testEngine({ catalogue: [this.mission], fly: (p, m, o) => { this.flights++; return fly(p, m, o); } }));
   }
 
   setEngine(engine: Engine, config: Config = this.config): void {

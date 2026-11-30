@@ -588,6 +588,23 @@ requires the same corrected burns.
 
 ### Lambda recommendation
 
+**Status: done, in production.** Leaderboard verdicts come from the native verifier
+(`src/bin/lambda.rs`) as the `verify` function of `infra/leaderboard.yaml`; the TypeScript
+submit function keeps HTTP, DynamoDB (score cache, entries, ranks), rate limits and names,
+and invokes it synchronously (ops `check` and `verify`, see `direct` in lambda.rs and
+`server/leaderboard/engine.ts`). Chosen over wasm-in-Node (would keep the replay inside the
+Node function: slower, see below, and the module would have to be loaded there) and over a
+full Rust port of the HTTP/DynamoDB layer (much more code to port and re-test for no verdict
+change; the TypeScript store has its own tests and a DynamoDB fake). The former wall-clock
+replay budget is replaced by deterministic bounds (step budget `MAX_STEPS`, the plan layer's
+span limits) and the chunk cache is LRU-bounded (`MAX_CHUNKS`, default 160).
+`ts/lambda-parity.vec.ts` checks, on 217 submissions, both the function URL route and the
+whole production path (service over the binary's direct invocations, 6-chunk cache) against
+the TypeScript reference engine (`server/leaderboard/ts-engine.ts`, test only).
+`scripts/deploy-leaderboard.sh` packages and ships it on every deploy.
+
+The recommendation as written before the switch:
+
 Run the verdict natively: `aarch64-unknown-linux-gnu` (or `-musl`, static),
 `provided.al2023`, arm64, a small runtime-API loop around `src/bin/verify.rs`'s
 body, the checkpoint asset bundled next to the binary (1.1 MB), one warm

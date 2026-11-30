@@ -18,7 +18,7 @@ import { ChebyshevEphemeris } from '../../src/physics/chebyshev-ephemeris';
 import { installCheckpointAsset } from '../../src/physics/checkpoint-asset';
 import { J2000_BODIES } from '../../src/physics/solar-system';
 import { realWorld } from '../../test/helpers/real-world';
-import { createEngine } from '../../server/leaderboard/engine';
+import { createEngine } from '../../server/leaderboard/ts-engine';
 
 const ON = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.BENCH === '1';
 

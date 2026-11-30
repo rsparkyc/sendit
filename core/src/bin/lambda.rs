@@ -9,9 +9,15 @@
 //!   (the same field checks, body cap and error bodies / HTTP statuses as the
 //!   TypeScript service up to and including the verdict), and on acceptance
 //!   200 {mission, version, site, result: {score, deltaV, missionTime, digest}}:
-//!   the verified part of SubmitResponse. Not here (they stay in TypeScript):
-//!   the store (score cache, entries, ranks), rate limits, display-name
-//!   filtering, the read routes and the wall-clock replay budget.
+//!   the verified part of SubmitResponse (kept for the parity test and hand
+//!   checks; production sends no URL traffic here).
+//!
+//! Production contract: direct invocations from the TypeScript submit function
+//! (`direct` below: ops "check" and "verify"), which keeps the HTTP route, the
+//! store (score cache, entries, ranks), rate limits, display-name filtering
+//! and the read routes. The replay budget is deterministic: MAX_STEPS
+//! integrator steps (or the request's maxSteps) plus the plan layer's span
+//! limits; MAX_CHUNKS bounds the chunk cache (LRU, default 160).
 //!
 //! Runtime client: hand-written over std::net (the Runtime API is three
 //! plain HTTP/1.1 calls on localhost), so the crate keeps zero dependencies;
@@ -28,7 +34,7 @@ use sendit_core::json::{self, Value};
 use sendit_core::mission::jsfmt::num;
 use sendit_core::mission::mdata::MissionData;
 use sendit_core::mission::plan::decode_plan;
-use sendit_core::mission::verify::{check_rules, version_of, ObjectiveSummary, Verdict, Verifier};
+use sendit_core::mission::verify::{check_rules, site_of_plan, version_of, ObjectiveSummary, Verdict, Verifier};
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Instant;
@@ -84,7 +90,15 @@ fn init() -> Result<Verifier<'static>, String> {
     };
     let asset = std::fs::read(&path).map_err(|e| format!("checkpoint asset {}: {e}", path.display()))?;
     let d: &'static MissionData = Box::leak(Box::new(MissionData::parse(sendit_core::data::MISSION_JSON)));
-    Verifier::new(d, Some(&asset))
+    let mut v = Verifier::new(d, Some(&asset))?;
+    let env = |k: &str| std::env::var(k).ok().and_then(|s| s.parse::<u64>().ok()).filter(|n| *n > 0);
+    if let Some(n) = env("MAX_STEPS") {
+        v.max_steps = n;
+    }
+    if let Some(n) = env("MAX_CHUNKS") {
+        v.max_chunks = n as usize;
+    }
+    Ok(v)
 }
 
 fn ms(t: Instant) -> String {
@@ -124,6 +138,7 @@ fn fail(code: &str, message: &str, detail: Option<String>) -> Reply {
 fn handle(v: &mut Verifier<'static>, ev: &str, max_body: usize) -> String {
     let t0 = Instant::now();
     let (method, path, reply) = match json::parse(ev) {
+        Ok(e) if e.get("op").is_some() => return direct(v, &e, t0),
         Ok(e) => {
             let method = e.get("requestContext").and_then(|c| c.get("http")).and_then(|h| h.get("method")).and_then(|m| m.as_str()).unwrap_or("GET").to_string();
             let path = e.get("rawPath").and_then(|p| p.as_str()).unwrap_or("/").trim_end_matches('/').to_string();
@@ -218,26 +233,86 @@ fn submit(v: &mut Verifier<'static>, body: &Value) -> Reply {
                 jstr(&digest)
             ),
         },
-        Verdict::Rejected { code, message, flight } => {
-            let detail = match code {
-                "mission-version" => d.campaign.iter().find(|m| &m.id == id).and_then(version_of).map(|c| format!("{{\"current\":{}}}", jstr(&c))),
-                "version-mismatch" => decode_plan(plan_str, d).ok().map(|p| {
-                    format!("{{\"expected\":{{\"model\":{},\"data\":{}}},\"got\":{{\"model\":{},\"data\":{}}}}}", d.physics_model, jstr(&d.fingerprint), p.model, jstr(&p.data))
-                }),
-                "rule-violation" => match (decode_plan(plan_str, d), d.campaign.iter().find(|m| &m.id == id)) {
-                    (Ok(p), Some(m)) => {
-                        let is: Vec<String> = check_rules(&p, m, d).iter().map(|i| format!("{{\"code\":{},\"path\":{},\"message\":{}}}", jstr(i.code), jstr(&i.path), jstr(&i.message))).collect();
-                        Some(format!("{{\"issues\":[{}]}}", is.join(",")))
-                    }
-                    _ => None,
-                },
-                "objectives-not-met" => flight.map(|(outcome, reason, objs, digest)| {
-                    format!("{{\"outcome\":{},\"reason\":{},\"objectives\":{},\"digest\":{}}}", jstr(&outcome), jstr(&reason), objectives(&objs), jstr(&digest))
-                }),
-                _ => None,
-            };
-            fail(code, &message, detail)
-        }
+        Verdict::Rejected { code, message, flight } => fail(code, &message, detail_of(d, code, id, plan_str, flight)),
+    }
+}
+
+/// A direct invocation (lambda:InvokeFunction) from the TypeScript submit
+/// function (server/leaderboard/engine.ts `invokeVerifier`), which keeps the
+/// HTTP route, the store, ranks, rate limits and names:
+///   {op: "check", missionId, missionVersion, plan, allowVersionMismatch?}
+///     the cheap checks (mission, decode, physics version, rules), no replay
+///   {op: "verify", ...the same, maxSteps?}
+///     the checks, then replay + evaluate within maxSteps (default MAX_STEPS)
+/// Reply: {physics, ok: true, site[, flight: {status, success, score, deltaV,
+/// missionTime, digest, outcome, reason, objectives, steps}], chunks, ms} or
+/// {physics, ok: false, error, message[, detail]} (the leaderboard's error body).
+fn direct(v: &mut Verifier<'static>, e: &Value, t0: Instant) -> String {
+    let d = v_data(v);
+    let op = e.get("op").and_then(|x| x.as_str()).unwrap_or("");
+    let s = |k: &str| e.get(k).and_then(|x| x.as_str()).map(str::to_string);
+    let physics = jstr(&format!("{}.{}", d.physics_model, d.fingerprint));
+    let out = |body: String, code: &str| {
+        log(&format!("{{\"level\":\"info\",\"op\":{},\"error\":{},\"ms\":{},\"chunks\":{}}}", jstr(op), if code.is_empty() { "null".into() } else { jstr(code) }, ms(t0), v_chunks()));
+        format!("{{\"physics\":{physics},{body}}}")
+    };
+    let rejected = |code: &str, message: &str, detail: Option<String>| format!("\"ok\":false,\"error\":{},\"message\":{}{}", jstr(code), jstr(message), detail.map(|x| format!(",\"detail\":{x}")).unwrap_or_default());
+    let (id, version, plan) = match (s("missionId"), s("missionVersion"), s("plan")) {
+        (Some(a), Some(b), Some(c)) if op == "check" || op == "verify" => (a, b, c),
+        _ => return out(rejected("bad-request", "op must be check or verify, with string missionId, missionVersion and plan", None), "bad-request"),
+    };
+    let allow = e.get("allowVersionMismatch").and_then(|x| x.as_bool()) == Some(true);
+    let (p, m) = match v.check(&plan, &id, &version, allow) {
+        Ok(x) => x,
+        Err(Verdict::Rejected { code, message, flight }) => return out(rejected(code, &message, detail_of(d, code, &id, &plan, flight)), code),
+        Err(_) => unreachable!("check only rejects"),
+    };
+    let site = site_of_plan(&p);
+    if op == "check" {
+        return out(format!("\"ok\":true,\"site\":{}", jstr(&site)), "");
+    }
+    let max_steps = e.get("maxSteps").and_then(|x| x.as_f64()).filter(|x| *x >= 1.0 && *x <= 1.0e9).map(|x| x as u64).unwrap_or(v.max_steps);
+    let f = v.fly(&p, m, max_steps, allow);
+    CHUNKS.store(v.built_chunks(), std::sync::atomic::Ordering::Relaxed);
+    let flight = format!(
+        "{{\"status\":{},\"success\":{},\"score\":{},\"deltaV\":{},\"missionTime\":{},\"digest\":{},\"outcome\":{},\"reason\":{},\"objectives\":{},\"steps\":{}}}",
+        jstr(f.status),
+        f.success,
+        num(f.score),
+        num(f.delta_v),
+        num(f.mission_time),
+        jstr(&f.digest),
+        jstr(&f.outcome),
+        jstr(&f.reason),
+        objectives(&f.objectives),
+        f.steps
+    );
+    out(format!("\"ok\":true,\"site\":{},\"flight\":{flight},\"ms\":{}", jstr(&site), ms(t0)), "")
+}
+
+static CHUNKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+fn v_chunks() -> usize {
+    CHUNKS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The detail object of a rejection, as service.ts sends it (JSON text), or None.
+fn detail_of(d: &'static MissionData, code: &str, id: &str, plan_str: &str, flight: Option<(String, String, Vec<ObjectiveSummary>, String)>) -> Option<String> {
+    match code {
+        "mission-version" => d.campaign.iter().find(|m| m.id == id).and_then(version_of).map(|c| format!("{{\"current\":{}}}", jstr(&c))),
+        "version-mismatch" => decode_plan(plan_str, d).ok().map(|p| {
+            format!("{{\"expected\":{{\"model\":{},\"data\":{}}},\"got\":{{\"model\":{},\"data\":{}}}}}", d.physics_model, jstr(&d.fingerprint), p.model, jstr(&p.data))
+        }),
+        "rule-violation" => match (decode_plan(plan_str, d), d.campaign.iter().find(|m| m.id == id)) {
+            (Ok(p), Some(m)) => {
+                let is: Vec<String> = check_rules(&p, m, d).iter().map(|i| format!("{{\"code\":{},\"path\":{},\"message\":{}}}", jstr(i.code), jstr(&i.path), jstr(&i.message))).collect();
+                Some(format!("{{\"issues\":[{}]}}", is.join(",")))
+            }
+            _ => None,
+        },
+        "objectives-not-met" => flight.map(|(outcome, reason, objs, digest)| {
+            format!("{{\"outcome\":{},\"reason\":{},\"objectives\":{},\"digest\":{}}}", jstr(&outcome), jstr(&reason), objectives(&objs), jstr(&digest))
+        }),
+        _ => None,
     }
 }
 

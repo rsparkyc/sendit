@@ -9,7 +9,7 @@ export interface Config {
   readonly exposePlans: boolean;
   /** Largest request body accepted, bytes. */
   readonly maxBodyBytes: number;
-  /** Wall-clock budget for ephemeris building + replay of one submission, ms. */
+  /** Longest wait for the Rust verifier's answer on one submission, ms (its work is bounded by maxSteps; this catches an outage or a stall). */
   readonly replayBudgetMs: number;
   /** Integrator step budget per replay. */
   readonly maxSteps: number;
