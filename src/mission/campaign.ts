@@ -42,7 +42,9 @@
  *  - mars-orbit, Falcon 9 + 5.1 t orbiter: every m/s the upper stage falls
  *    short comes out of the capture margin (orbiter ~1.7 km/s for a ~1.2 km/s
  *    capture).
- *  - venus-to-mercury, Atlas V 401 + 1.4 t: ~4 % reserve, a probe with ~500 m/s.
+ *  - venus-to-mercury, Atlas V 401 + 1.4 t: a C3 ~20 departure (version 5,
+ *    Mariner 10 style) leaves the Centaur ~6 % of its propellant; a probe
+ *    with ~480 m/s trims after Venus (18-72 m/s in the references).
  *  - solar-escape / jupiter-saturn, Ariane 5 ECA + 8 t kick stage (30 kN):
  *    no launcher does these departures alone: the upper stage burns out,
  *    separates, and the kick stage finishes the same burn.
@@ -88,7 +90,7 @@
  *    earth-escape 0 (burnt out)           lunar-flyby 783 kg (~245 m/s)
  *    lunar-free-return 697 kg (~220 m/s)  lunar-orbit 496 kg (~180 m/s)
  *    venus-flyby 319 kg (~270 m/s)        mars-flyby 843 kg (~310 m/s)
- *    mars-orbit 587 kg (~215 m/s)         venus-to-mercury 329 kg (~375 m/s)
+ *    mars-orbit 587 kg (~215 m/s)         venus-to-mercury 1205 kg (~1240 m/s)
  *    solar-escape, jupiter-saturn 0 (the upper stage burns out; the kick
  *    stage finishes the departure)
  * Altitudes in objectives are above each body's reference (equatorial)
@@ -249,20 +251,20 @@ export const MARS_ORBIT: CompleteMission = {
 };
 
 export const VENUS_TO_MERCURY: CompleteMission = {
-  id: 'venus-to-mercury', title: 'Venus to Mercury', version: 4,
-  briefing: 'Reach Mercury slowly enough to matter: pass it below {pass} at under 13 km/s, after a flyby of Venus. Going straight to Mercury costs about the same to leave Earth but arrives near 16 km/s; Venus’s gravity bends the path for free. Launch in late 2031 on an Atlas V: the Centaur has the departure with a few per cent to spare, and your light probe has only about 500 m/s, so launch well.',
-  briefingDistances: { pass: { kind: 'altitude', body: 'mercury', value: 50_000e3 } },
-  epoch: utcTdb(2031, 10, 20),
+  id: 'venus-to-mercury', title: 'Venus to Mercury', version: 5,
+  briefing: 'Fly as Mariner 10 did in 1974: past Venus ({venus}) and on to Mercury, passing it below {pass} at under 12.5 km/s. Going straight to Mercury arrives near 16 km/s. Instead, leave Earth gently around the end of December 2029 (the Atlas V’s Centaur has that departure with room to spare) and aim the Venus pass close, a few thousand km, on the side that lets Venus’s gravity bend your path in toward Mercury. Your light probe carries only about 500 m/s, enough for a small trim after Venus to fix the aim at Mercury.',
+  briefingDistances: { venus: { kind: 'altitude-band', body: 'venus', lo: 300e3, hi: 30_000e3 }, pass: { kind: 'altitude', body: 'mercury', value: 50_000e3 } },
+  epoch: utcTdb(2029, 12, 27),
   start: launchStart(parSite('venus-to-mercury')),
-  rules: { ...launchRules('venus-to-mercury', 'atlas-v-401'), window: [utcTdb(2031, 8, 1), utcTdb(2032, 1, 1)] },
+  rules: { ...launchRules('venus-to-mercury', 'atlas-v-401'), window: [utcTdb(2029, 11, 1), utcTdb(2030, 2, 1)] },
   spacecraft: { wetMass: 1400, dryMass: 1200, engines: [{ thrust: 2e3, isp: 320 }] },
   maxDuration: 450 * DAY,
   atmosphereIsFailure: true,
   launchSites: CAMPAIGN_SITES['venus-to-mercury'],
   objectives: [
     { kind: 'sequence', steps: [
-      { kind: 'flyby', body: 'venus', minAltitude: 300e3, maxAltitude: 200_000e3 },
-      { kind: 'flyby', body: 'mercury', minAltitude: 200e3, maxAltitude: 50_000e3, maxSpeed: 13_000 },
+      { kind: 'flyby', body: 'venus', minAltitude: 300e3, maxAltitude: 30_000e3 },
+      { kind: 'flyby', body: 'mercury', minAltitude: 200e3, maxAltitude: 50_000e3, maxSpeed: 12_500 },
     ] },
     { kind: 'max-delta-v', max: loosestLimits('venus-to-mercury').maxDeltaV },
     { kind: 'max-time', max: loosestLimits('venus-to-mercury').maxTime },

@@ -14,12 +14,18 @@ that are not offered. Later logs win (sorted by name); a failed solution never
 replaces a good one. Prints a summary table. See README "Regenerating the
 campaign references".
 
-Usage: python3 scripts/gen-campaign-sites.py [LOGS_DIR]
+Usage: python3 scripts/gen-campaign-sites.py [--only MISSION[,MISSION]] [LOGS_DIR]
+  --only  regenerate just those missions; the others keep their entries in both files.
 """
 import glob, json, math, os, re, sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-S = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(REPO, 'campaign-solve-logs')
+ARGS = sys.argv[1:]
+ONLY = None
+if ARGS[:1] == ['--only']:
+    ONLY = set(ARGS[1].split(','))
+    ARGS = ARGS[2:]
+S = os.path.abspath(ARGS[0]) if ARGS else os.path.join(REPO, 'campaign-solve-logs')
 if not os.path.isdir(os.path.join(S, 'solve')):
     sys.exit(f'no solver logs: expected {os.path.join(S, "solve")}/*.log (see the docstring)')
 DAY = 86400
@@ -93,13 +99,25 @@ for m in ORDER:
         rows[m].append({'site': site, 'offered': True, 'deltaV': dv_key(v['dv']), 'ascentDeltaV': round(v['ascent'], 1), 'time': t_key(t), 'maxDeltaV': maxdv, 'maxTime': maxt,
                         '_flight': v['flight'], '_upper_left': LEFT.get((m, site, f"{v['dv']:.1f}"))})
 
-json.dump(fixture, open(os.path.join(REPO, 'test/fixtures/campaign-solutions.json'), 'w'), indent=1)
+FIX = os.path.join(REPO, 'test/fixtures/campaign-solutions.json')
+if ONLY:
+    old = json.load(open(FIX))
+    fixture = {m: (fixture[m] if m in ONLY else old[m]) for m in ORDER}
+json.dump(fixture, open(FIX, 'w'), indent=1)
 
 def fmt_time(x):
     return f'{x // DAY} * DAY' if x % DAY == 0 else str(x)
 
 out = []
+p = os.path.join(REPO, 'src/mission/campaign-sites.ts')
+src = open(p).read()
+def kept(m):
+    a = src.index(f"  '{m}': [")
+    return src[a:src.index('  ],', a) + 4]
 for m in ORDER:
+    if ONLY and m not in ONLY:
+        out.append(kept(m))
+        continue
     out.append(f"  '{m}': [")
     for r in rows[m]:
         if r['offered']:
@@ -107,8 +125,6 @@ for m in ORDER:
         else:
             out.append(f"    {{ site: '{r['site']}', offered: false, reason: {json.dumps(r['reason'], ensure_ascii=False).replace(chr(34), chr(39)) if chr(39) not in r['reason'] else json.dumps(r['reason'], ensure_ascii=False)} }},")
     out.append('  ],')
-p = os.path.join(REPO, 'src/mission/campaign-sites.ts')
-src = open(p).read()
 a = src.index('export const CAMPAIGN_SITES')
 b = src.index('};', a)
 src = src[:a] + 'export const CAMPAIGN_SITES: Readonly<Record<string, readonly SiteOption[]>> = {\n' + '\n'.join(out) + '\n' + src[b:]
@@ -116,6 +132,8 @@ open(p, 'w').write(src)
 
 # Report table
 for m in ORDER:
+    if ONLY and m not in ONLY:
+        continue
     for r in rows[m]:
         if r['offered']:
             print(f"{m:18} {r['site']:15} total {r['deltaV']:8.1f} ascent {r['ascentDeltaV']:7.1f} flight {r['_flight']:7.1f} time {r['time']/DAY:9.3f} d  maxDv {r['maxDeltaV']} maxT {r['maxTime']/DAY:.3f} d  upper left {r['_upper_left']}")

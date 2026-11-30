@@ -383,7 +383,11 @@ exactly as `keys` quantises them), so flying a reference scores exactly 10,000; 
 engine results (`core/ts/engine-full.vec.ts`) and the verifier's frozen answers
 (`core/ts/lambda-parity.vec.ts`) pin every reference's flight and score. Changing the
 references changes par and the limits, so it needs new mission versions (see the release
-notes); a new solver would have to fly in the core.
+notes); a new solver would have to fly in the core. The first such solver is
+`test/solver/chain-flight.ts` (a flyby chain on the core's planner), run for Venus to Mercury
+by `SOLVE=1 pnpm vitest run test/solver/venus-to-mercury.solve.test.ts --silent=false >
+campaign-solve-logs/solve/<name>.log`; `python3 scripts/gen-campaign-sites.py --only
+venus-to-mercury` then rewrites that mission's entries and keeps every other mission's.
 
 **Leaderboard server**
 
@@ -820,6 +824,29 @@ done
 The old versions' boards stay in the table but are no longer served. Rolling back means
 redeploying the previous commit's two bundles. The old boards are served again from that
 moment, and nothing has to be re-verified, because nothing was written to them.
+
+#### Release: Venus to Mercury, Mariner 10 style (venus-to-mercury version 5)
+
+Venus to Mercury moves from the late-2031 window to a Mariner 10-style flight in the
+December 2029 window: launch window 2029-11-01 to 2030-02-01, a gentle departure (C3 about
+20 km²/s²), a close Venus pass (300 to 30,000 km; the references pass at about 5,800 km),
+then Mercury below 50,000 km at under 12.5 km/s (was 13; the references pass 1,000 km at
+10.9 km/s). The per-site references were flown on the core by `test/solver/chain-flight.ts`
+(Atlas V 401: the Centaur departs, the probe makes one trim of 18-72 m/s after Venus), and
+the limits follow the usual rule (ascent + flight × 1.08; time × 1.15), so the old
+brute-force shot (C3 about 45, Venus at 199,000 km, about 14,500 m/s) no longer fits. Only
+mission data changes; the physics model does not. The mission keeps its place, tenth in the
+campaign.
+
+Old (version 4) plans launch in 2031, outside the new window, so none carries over. The
+automatic deploy's release gate stops on the version change; deploy with a manual run
+(Actions → Deploy → Run workflow, acknowledging the version change), then run the
+re-verification so the old entries are processed and marked:
+
+```sh
+node dist-server/leaderboard/admin.mjs reverify --mission venus-to-mercury --from 4 --dry-run
+node dist-server/leaderboard/admin.mjs reverify --mission venus-to-mercury --from 4
+```
 
 ## Deploy pipeline
 
