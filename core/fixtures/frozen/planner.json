@@ -1,9 +1,40 @@
 {
- "earth-mars porkchop min": "937faae1ae2ecfa87a9bf5620ecdf2eb67d4a1d8d1405388496054882d1707ca",
- "earth-mars porkchop other": "0b2dac2c19b166f69b8b89b4443f4c8c4662795512d16facc0587a3fea92ceb7",
- "earth-venus porkchop min": "a7f081285f0f727706e502de666e70044df101d1cf7b69c985908e9261b21339",
- "lunar retarget": "0c1a1bc79d3e993b79635d15f7885435c537d9509eb10519348e0aa20aa31458",
- "campaign lunar-orbit": "eed1e43fcd7542e355eff7d6857df043f4f1ca0c47d24ca20c33d4ab25760630",
- "campaign venus-flyby": "9a6fde7c809f196dc280fb22d3d0274e5ddd4466a64a62c8e3f7dc3d9a4fd6b5",
- "campaign mars-flyby": "fe469743b5610b53226c06ef5ec0d5fde7ffdaf487f36fa37db96000bfd7ace1"
+ "digests": {
+  "earth-mars porkchop min": "bae160223c528acbd71e8276e0f84ba8f5946d039521979ea06840d109bf7e9d",
+  "earth-mars porkchop other": "d1cd032a55ae4a84d27676cd04c6c2db439737d50cbb528634b0b83767bcf48d",
+  "earth-venus porkchop min": "cec273000cdfd51532a735297f58e86f2af81b2e7269c9cb9586a428ba861bf1",
+  "lunar retarget": "0c1a1bc79d3e993b79635d15f7885435c537d9509eb10519348e0aa20aa31458",
+  "campaign lunar-orbit": "eed1e43fcd7542e355eff7d6857df043f4f1ca0c47d24ca20c33d4ab25760630",
+  "campaign venus-flyby": "9a6fde7c809f196dc280fb22d3d0274e5ddd4466a64a62c8e3f7dc3d9a4fd6b5",
+  "campaign mars-flyby": "fe469743b5610b53226c06ef5ec0d5fde7ffdaf487f36fa37db96000bfd7ace1"
+ },
+ "inputs": {
+  "earth-mars porkchop min": [
+   "c09c43195710762f",
+   "40a073512f3788a7",
+   "4092fde510995798",
+   "41c93bb5ca439f65",
+   "41c9fcaf1656f182",
+   "41c93b640dbdd8c8",
+   "40587c38f7caf164"
+  ],
+  "earth-mars porkchop other": [
+   "c09a0dfcb36616dd",
+   "40a0210548fbcb90",
+   "4098098201d8790a",
+   "41c93eb84f1826a4",
+   "41ca0306e873ecae",
+   "41c93e971e0ac6be",
+   "4059cf4d8f8dd4b7"
+  ],
+  "earth-venus porkchop min": [
+   "c0a0977fb2568f02",
+   "c099a8bc961d0dd6",
+   "c04e749c5b92d100",
+   "41c8fd6b721cfb2b",
+   "41c94f4a6873ecae",
+   "41c8fd321b466ed8",
+   "40587c38434be509"
+  ]
+ }
 }

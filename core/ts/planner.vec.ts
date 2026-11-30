@@ -126,6 +126,14 @@ it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the
     if (!m) throw new Error(`no ${type}`);
     return m as Extract<FromPlanner, { type: T }>;
   };
+  // The porkchop jobs' departure inputs (cell, launch time and azimuth), frozen as hex: the Lambert grid
+  // and the launch geometry are TypeScript planning math whose libm calls (pow, acosh, sinh...) differ in
+  // the last bit between machines, so the frozen check starts the departure from fixed inputs and leaves
+  // the grid itself out (it propagates nothing).
+  const hex = (x: number) => { const b = new DataView(new ArrayBuffer(8)); b.setFloat64(0, x); return b.getBigUint64(0).toString(16).padStart(16, '0'); };
+  const unhex = (h: string) => { const b = new DataView(new ArrayBuffer(8)); b.setBigUint64(0, BigInt('0x' + h)); return b.getFloat64(0); };
+  const frozenInputs: Record<string, string[]> = FREEZE ? {} : (readFrozen('planner') as { inputs: Record<string, string[]> }).inputs;
+  const inputs: Record<string, string[]> = {};
   const transfer = (arrival: string, dep: [number, number], arr: [number, number], altitude: number, cell: 'min' | 'other'): Job => ({
     name: `earth-${arrival} porkchop ${cell}`,
     run: async (core, out) => {
@@ -143,8 +151,8 @@ it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the
       }
       const i = k % g.nDep;
       const j = (k - i) / g.nDep;
-      const tDep = g.depTimes[i];
-      const tArr = g.arrTimes[j];
+      let tDep = g.depTimes[i];
+      let tArr = g.arrTimes[j];
       const v = g.vInfDep[k];
       const dla = g.dla[k];
       const rla = g.rla[k];
@@ -152,6 +160,16 @@ it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the
       const site = 'cape-canaveral';
       const inc = defaultInclination(geocentricLatitudeDeg(launchSite(site)), (dla * 180) / Math.PI);
       const op = launchOpportunities(site, vInf, tDep, inc, tDep - 2 * DAY, tDep).filter((o) => o.allowed && o.t < tDep - 3 * 3600).at(-1)!;
+      const name = `earth-${arrival} porkchop ${cell}`;
+      inputs[name] = [...vInf, tDep, tArr, op.t, op.azimuthDeg].map(hex);
+      const f = frozenInputs[name]?.map(unhex);
+      if (f) {
+        [vInf[0], vInf[1], vInf[2]] = f;
+        [tDep, tArr] = [f[3], f[4]];
+        [op.t, op.azimuthDeg] = [f[5], f[6]];
+      }
+      // Only what follows (departure and correction) goes into the frozen digest.
+      out.length = 0;
       let plan: MissionPlan = setSpacecraft(initialPlan(MISSIONS[0], fp), SPACECRAFT_PRESETS[0].craft);
       plan = withLaunch(plan, { site, time: op.t, azimuthDeg: op.azimuthDeg, altitudeM: 200e3 });
       plan = { ...plan, data: fp };
@@ -232,8 +250,8 @@ it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the
     expect(digest(tsRun[q].out.filter((m) => m.type !== 'progress').map(strip)), jobs[q].name).toBe(d);
     got[jobs[q].name] = d;
   }
-  if (FREEZE) writeFrozen('planner', got);
-  else expect(got).toStrictEqual(readFrozen('planner'));
+  if (FREEZE) writeFrozen('planner', { digests: got, inputs });
+  else expect(got).toStrictEqual((readFrozen('planner') as { digests: Record<string, string> }).digests);
   const summary = jobs.map((j, q) => {
     const c = tsRun[q].out.find((m) => m.type === 'correct') as Extract<FromPlanner, { type: 'correct' }> | undefined;
     const it = c?.stages.reduce((s, x) => s + x.iterations, 0) ?? 0;
