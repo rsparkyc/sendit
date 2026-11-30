@@ -63,8 +63,9 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
 - Dev server: `pnpm dev`. Checks: `pnpm typecheck`, `pnpm test`.
 - **Wrap heavy commands in `scripts/when-idle.sh`** (Playwright suites, full unit runs, builds, cargo
   builds and benchmarks). It waits until the machine's load allows it, so parallel agents don't swamp the
-  computer.
-- Run only the browser specs you touched locally; the full browser suite runs in GitHub CI.
+  computer. It can wait up to about 30 minutes, so allow for that in timeouts.
+- Run only the browser specs you touched locally; the full browser suite runs in GitHub CI. Local
+  Playwright runs need `--config e2e/playwright.config.ts`.
 - **Tests must not depend on the wall clock.** The leaderboard rate limiter counts in fixed windows of
   real time, so a test that submits twice can straddle a window boundary and flake. Pin the harness clock
   (`makeLeaderboard(..., { now })`, starting at a window boundary) for anything involving rate limits,
@@ -82,6 +83,8 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
 - **Deploys are automatic.** A green CI run on `main` runs `.github/workflows/deploy.yml` (while the
   repository variable `DEPLOY_ENABLED` is `true`). A red `main` deploys nothing, so later merges wait
   behind it. Manual redeploys and rollbacks: Actions → Deploy → Run workflow (README, "Deploy pipeline").
+- **The deploy checks the leaderboard template.** `deploy.yml` fails unless `infra/leaderboard.yaml`
+  matches the deployed template, so put new Lambda resources in their own stack, or plan a hand deploy.
 
 ## Issues
 
