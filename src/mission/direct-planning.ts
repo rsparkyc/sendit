@@ -21,7 +21,7 @@
 import { ASCENT_BODIES, computeDirectAscent, type DirectAscentOk, type DirectBurnout } from './ascent';
 import { DEG } from '../physics/dmath';
 import { bodyIndex, type BodyData } from '../physics/solar-system';
-import type { Ephemeris } from '../physics/spacecraft';
+import type { Ephemeris } from '../physics/types';
 import { azimuthAllowed, launchGeometry, siteFrame, type LaunchSite } from './launch';
 import type { Stage } from './plan';
 

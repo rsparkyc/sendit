@@ -13,7 +13,7 @@
  *  - Jupiter with the Galilean moons; Saturn with its rings; Uranus on its side.
  *  - A phone-sized viewport of Earth.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = process.env.PLANET_SHOTS ?? 'test-results/planets';

@@ -16,7 +16,7 @@
  * number of time-bearing texts in every mode, none left in the old form.
  * Screenshots go to test-results/times/.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 import { solveGeo } from './geo';
 
 const BASE = 'http://localhost:4173';

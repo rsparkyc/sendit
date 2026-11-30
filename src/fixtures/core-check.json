@@ -1,0 +1,38 @@
+{
+ "_comment": "V8 (the TypeScript physics, before its retirement) replay digest and canonical full-result SHA-256 (src/fixtures/canonical.ts: result, evaluation, every sample at 6 per step) of each check-page case (src/check/core-worker.ts). Never re-record a value to make a test pass.",
+ "data": "76a862ea",
+ "cases": {
+  "model2 (sandbox)": {
+   "digest": "4ca023ac13053da6",
+   "full": "4a3af916cf89479b1fbdc4fef7d8e9a1900b220b19a3093c80b8361dff274b8b"
+  },
+  "staged (sandbox)": {
+   "digest": "e0410b5de464b677",
+   "full": "f13ac0de89c23ded70b1da1ad0bb0fb3ec1cdec0b3b9a88b985328710d5c74a4"
+  },
+  "plane-change initial plan": {
+   "digest": "d4d3448c9cbf46d6",
+   "full": "ff544334d59c71c706149af81129e23f86bb539c1b98c2127e2bdb939dbe9fd2"
+  },
+  "geo-from-leo initial plan": {
+   "digest": "3d224d7a5b933634",
+   "full": "471dbdae0f0b9aa0be5dcb8557590ffbe9b04500a9366713ecc38d5bddf9b80b"
+  },
+  "earth-escape initial plan": {
+   "digest": "3ef89a17db122f99",
+   "full": "5581e6eb33209f3df0d348aec73b2b85b81047943eccc72b54ce6d69b462c16b"
+  },
+  "lunar-flyby initial plan": {
+   "digest": "b636267b09c5986b",
+   "full": "d9a91e01d1f4e8ac8f2c66528f63a8bc43b387ca3a3b22bce05c9a833711538b"
+  },
+  "lunar-free-return initial plan": {
+   "digest": "a3b0ba93a204d0f8",
+   "full": "9933d9fb888511cb7372eeba2a8bd2783db9bd848799bf91fc53f94d88fe7fac"
+  },
+  "lunar-orbit initial plan": {
+   "digest": "7e70af690c0d3d2d",
+   "full": "075eefd821dd75dd551291bbe08129c5369228e83f2235df0972e1ca0a40c07e"
+  }
+ }
+}

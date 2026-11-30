@@ -1,11 +1,14 @@
 /**
- * Test harness: the real HTTP layer, service, store, plan decoder and rules
- * over the in-memory DynamoDB fake, with the replay replaced by a fast
- * stand-in (`fakeFly`) so ranking and abuse tests run in milliseconds. The
- * real replay is exercised separately (engine.test.ts).
+ * Test harness: the real HTTP layer, service, store and engine (engine.ts)
+ * over the in-memory DynamoDB fake. The verifier behind the engine is the
+ * test reference (check-engine.ts, through `tsInvoke`: the mission layer's plan
+ * decoder and rules) with the flight replaced by a fast stand-in (`fakeFly`), so
+ * ranking and abuse tests run in milliseconds. The real verifier is the Rust
+ * core (core/ts/lambda-parity.vec.ts, the e2e leaderboard harness).
  */
 import type { Config } from './config';
-import { createEngine, type Engine, type MissionInfo, type Verdict, type VerifyOptions } from './engine';
+import { createEngine, type Engine } from './engine';
+import { createEngine as createTsEngine, tsInvoke, type MissionInfo, type Verdict, type VerifyOptions } from './check-engine';
 import { FakeDynamo, LEADERBOARD_INDEXES } from './fake-dynamo';
 import { handle, type Role, type UrlResponse } from './http';
 import { Service } from './service';
@@ -85,6 +88,12 @@ export function plan(engine: Engine, s: PlanSpec = {}): MissionPlan {
 
 export const encode = encodePlan;
 
+/** The production engine over the test reference verifier (check-engine.ts; `fly` defaults to fakeFly). */
+export function testEngine(o: { catalogue?: readonly MissionDefinition[]; fly?: typeof fakeFly; physics?: { model: number; fingerprint: string } } = {}): Engine {
+  const ts = createTsEngine({ catalogue: o.catalogue, fly: o.fly ?? fakeFly });
+  return createEngine({ catalogue: o.catalogue, invoke: tsInvoke(ts), physics: o.physics ?? { model: ts.model, fingerprint: ts.fingerprint } });
+}
+
 /**
  * Stand-in for the replay: success iff the plan has burns; delta-v = 10 x
  * total burn time; mission time = duration; score from the mission layer's
@@ -148,7 +157,7 @@ export class Harness {
     this.store = new Store(this.db, config.table);
     this.mission = opts.mission ?? TEST_MISSION;
     const fly = opts.fly ?? fakeFly;
-    this.setEngine(opts.engine ?? createEngine({ catalogue: [this.mission], fly: (p, m, o) => { this.flights++; return fly(p, m, o); } }));
+    this.setEngine(opts.engine ?? testEngine({ catalogue: [this.mission], fly: (p, m, o) => { this.flights++; return fly(p, m, o); } }));
   }
 
   setEngine(engine: Engine, config: Config = this.config): void {
@@ -156,6 +165,9 @@ export class Harness {
     this.config = config;
     this.service = new Service({ engine, store: this.store, config, now: () => this.clock });
   }
+
+  /** Every structured line the HTTP layer logged. */
+  readonly logs: Record<string, unknown>[] = [];
 
   async call(method: string, path: string, opts: { body?: unknown; raw?: string; query?: Record<string, string>; ip?: string; headers?: Record<string, string>; role?: Role } = {}): Promise<{ status: number; body: any; headers: Record<string, string> }> {
     const raw = opts.raw ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body));
@@ -170,7 +182,7 @@ export class Harness {
         requestContext: { http: { method, sourceIp: '198.51.100.1' } },
       },
       this.config.maxBodyBytes,
-      () => {},
+      (o) => this.logs.push(o),
       opts.role,
     );
     return { status: res.statusCode, body: JSON.parse(res.body), headers: res.headers };

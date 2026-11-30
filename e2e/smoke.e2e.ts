@@ -11,7 +11,7 @@
  * Without WebGL only test 1 can run; 2 and 3 are skipped with the reason shown.
  * REQUIRE_WEBGL=1 (CI's Firefox job) turns a missing WebGL into a failure instead, so a broken Xvfb cannot go green.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/smoke';

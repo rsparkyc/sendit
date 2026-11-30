@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { decodePlan, encodePlan, fromBase64Url, LIMITS, makePlan, PlanError, toBase64Url, validatePlan, type MissionPlan, type PlanBurn } from '../src/mission/plan';
-import { replay } from '../src/mission/replay';
-import { earthOnlyWorld } from './helpers/mission-worlds';
 
 const burn = (start: number, i = 0): PlanBurn => ({
   start,
@@ -67,21 +65,6 @@ describe('mission plan encoding', () => {
     expect(encodePlan(plan(10)).length).toBeLessThan(1000);
   });
 
-  it('supports a launch start (seam for the launch module)', () => {
-    const base = plan(1);
-    const p: MissionPlan = { ...base, start: { kind: 'launch', site: 'cape', params: [base.epoch, 90, 200e3, 540] } };
-    expect(sameBits(decodePlan(encodePlan(p)), p)).toBe(true);
-    const w = earthOnlyWorld();
-    const q = { ...p, data: w.fingerprint };
-    expect(replay(q, w).outcome).toBe('unsupported-start');
-    const r = replay(q, w, { resolveLaunch: () => [6.678e6, 0, 0, 0, 7725.8, 0] });
-    expect(r.outcome).toBe('completed');
-    // Simulation starts at insertion; elapsed counts from liftoff (the epoch).
-    expect(r.elapsed).toBe(p.duration);
-    // Time rules: epoch is liftoff, no burns before insertion.
-    expect(validatePlan({ ...p, epoch: p.epoch + 1 }).join()).toMatch(/launch time\) must equal epoch/);
-    expect(validatePlan({ ...p, burns: [burn(100)] }).join()).toMatch(/before orbit insertion/);
-  });
 
   it('base64url is strict', () => {
     const bytes = Uint8Array.from({ length: 50 }, (_, i) => (i * 37) & 255);
@@ -144,14 +127,4 @@ describe('mission plan encoding', () => {
     expect(() => decodePlan(toBase64Url(Uint8Array.of(0x53, 7)))).toThrow(/format 7/);
   });
 
-  it('replay refuses a plan made against other data or another physics model', () => {
-    const w = earthOnlyWorld();
-    const p = { ...plan(1), burns: [], data: w.fingerprint };
-    expect(replay(p, w).outcome).toBe('completed');
-    const old = replay({ ...p, data: 'deadbeef' }, w);
-    expect(old.outcome).toBe('version-mismatch');
-    expect(old.reason).toMatch(/deadbeef/);
-    expect(replay({ ...p, model: 0 }, w).outcome).toBe('version-mismatch');
-    expect(replay({ ...p, data: 'deadbeef' }, w, { allowVersionMismatch: true }).outcome).toBe('completed');
-  });
 });

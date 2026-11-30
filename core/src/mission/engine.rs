@@ -16,8 +16,12 @@ pub const STRIDE: usize = 8;
 
 /// replay-options.ts replayOptions: a campaign mission's (missionReplayOptions),
 /// or the sandbox spheres for "sandbox" (and any id that is not a campaign mission,
-/// as missionById(...)?.def ?? null does for the app's own list).
+/// as missionById(...)?.def ?? null does for the app's own list). The id "-" replays
+/// with no options at all (the planner's state-before-a-burn replay).
 pub fn replay_options_for(d: &MissionData, mission_id: &str, state0: &[f64]) -> ReplayOptions {
+    if mission_id == "-" {
+        return ReplayOptions::default();
+    }
     match d.mission(mission_id) {
         Some(m) => mission_replay_options(m),
         None => ReplayOptions { spheres: sandbox_spheres(d, state0), ..Default::default() },

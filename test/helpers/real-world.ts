@@ -1,22 +1,26 @@
-/** The real ephemeris (ChebyshevEphemeris over J2000_BODIES) with the shipped checkpoint asset, and its mission world. Built once per test file. */
-import { ChebyshevEphemeris } from '../../src/physics/chebyshev-ephemeris';
-import { installCheckpointAsset } from '../../src/physics/checkpoint-asset';
-import { J2000_BODIES } from '../../src/physics/solar-system';
-import { worldFromBodyData, type MissionWorld } from '../../src/mission/world';
+/**
+ * The real ephemeris for tests: Chebyshev evaluation (src/physics/chebyshev-ephemeris.ts)
+ * over chunks the Rust core builds from the shipped checkpoint asset. Null without a
+ * core module (src/app/core-test-module.ts): tests that need it skip.
+ */
+import { loadTestCore } from '../../src/app/core-test-module';
+import { sourcedEphemeris } from '../../src/app/physics';
+import type { ChebyshevEphemeris } from '../../src/physics/chebyshev-ephemeris';
+import { corePropagator } from '../../src/app/core-propagate';
+import { setPropagator } from '../../src/planning/propagator';
 
-// node:fs through a computed specifier: the project has no Node type definitions.
-const FS = 'node:fs';
-const { readFileSync } = (await import(/* @vite-ignore */ FS)) as { readFileSync: (u: URL) => Uint8Array };
+const engine = await loadTestCore();
 
-let cached: { eph: ChebyshevEphemeris; world: MissionWorld } | null = null;
+export const realEphemeris: ChebyshevEphemeris | null = engine
+  ? sourcedEphemeris((k) => {
+      engine.ensureChunk(k);
+      const c = engine.chunk(k);
+      if (!c) throw new Error(`the core built no chunk ${k}`);
+      return c;
+    })
+  : null;
 
-export function realWorld(): { eph: ChebyshevEphemeris; world: MissionWorld } {
-  if (cached) return cached;
-  const eph = new ChebyshevEphemeris(J2000_BODIES);
-  installCheckpointAsset(eph, J2000_BODIES, new Uint8Array(readFileSync(new URL('../../src/physics/data/checkpoints-1950-2100.bin', import.meta.url))));
-  cached = { eph, world: worldFromBodyData(eph, J2000_BODIES) };
-  return cached;
+/** Install the core's propagator for the planning code (planning/propagator.ts), as the planner worker does. */
+export function installCorePropagator(): void {
+  if (engine) setPropagator(corePropagator(engine, { core: 0 }));
 }
-
-export const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
-export const SLOW = ENV.SLOW === '1';

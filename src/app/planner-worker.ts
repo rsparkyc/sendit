@@ -1,34 +1,65 @@
 /// <reference lib="webworker" />
-/** Planner worker: runs planner-core.ts jobs off the main thread. See planner-core.ts. */
-import { ReplayEphemeris } from './physics';
+/**
+ * Planner worker: runs planner-core.ts jobs off the main thread. See planner-core.ts.
+ *
+ * The page posts the compiled Rust core module ('core-module'); every
+ * propagation, replay and chunk of the planning jobs runs in it (the Lambert
+ * porkchop only evaluates the ephemeris). Without the module there is nothing
+ * to plan with: each job answers with an error saying the core did not load.
+ */
+import { CHECKPOINT_ASSET_URL } from './physics';
 import { plannerCore } from './planner-core';
 import type { FromPlanner, ToPlanner } from './protocol';
+import { CoreEngine } from './core-engine';
+import type { CorePropagateStats } from './core-propagate';
 
 declare const self: DedicatedWorkerGlobalScope;
 
-const eph = new ReplayEphemeris();
-const ready = eph.loadCheckpoints().catch((e) => console.warn('planner worker: checkpoint asset unavailable:', e));
-const core = plannerCore(eph, (m: FromPlanner, transfer: Transferable[] = []) => self.postMessage(m, transfer));
+const post = (m: FromPlanner, transfer: Transferable[] = []) => self.postMessage(m, transfer);
+const stats: CorePropagateStats = { core: 0 };
+let moduleArrived: { res: (m: WebAssembly.Module) => void; rej: (e: Error) => void } | null = null;
+const moduleReady = new Promise<WebAssembly.Module>((res, rej) => { moduleArrived = { res, rej }; });
+const asset = fetch(CHECKPOINT_ASSET_URL).then(async (res) => {
+  if (!res.ok) throw new Error(`checkpoint asset: HTTP ${res.status}`);
+  return new Uint8Array(await res.arrayBuffer());
+});
+/** The planner on the core, or the reason it could not start. */
+const core = Promise.all([moduleReady, asset])
+  .then(async ([mod, bytes]) => plannerCore(await CoreEngine.create(mod, bytes), post, stats))
+  .catch((e: unknown) => {
+    const message = `the physics engine (Rust core) did not load: ${e instanceof Error ? e.message : String(e)}`;
+    post({ type: 'core-error', message });
+    return new Error(message);
+  });
 
 self.onmessage = async (ev: MessageEvent<ToPlanner>) => {
   const m = ev.data;
-  if (m.type === 'chunks') {
-    for (const c of m.chunks) eph.add(c.k, c.coeffs);
+  if (m.type === 'core-module') {
+    if (m.module) moduleArrived?.res(m.module);
+    else moduleArrived?.rej(new Error(m.error ?? 'no module'));
+    moduleArrived = null;
     return;
   }
   if (m.type === 'cancel') {
-    core.aborts.get(m.id)?.abort(new Error('cancelled'));
+    const c = await core;
+    if (!(c instanceof Error)) c.aborts.get(m.id)?.abort(new Error('cancelled'));
     return;
   }
-  await ready;
-  try {
-    if (m.type === 'porkchop') await core.porkchop(m.id, m.req);
-    else if (m.type === 'departure') core.departure(m);
-    else if (m.type === 'correct') await core.correct(m);
-    else if (m.type === 'chain') core.chain(m);
-  } catch (e) {
-    self.postMessage({ type: 'error', id: m.id, message: e instanceof Error ? e.message : String(e) });
+  const c = await core;
+  if (m.type === 'chunks') {
+    if (!(c instanceof Error)) c.addChunks(m.chunks);
+    return;
   }
+  try {
+    if (c instanceof Error) throw c;
+    if (m.type === 'porkchop') await c.porkchop(m.id, m.req);
+    else if (m.type === 'departure') c.departure(m);
+    else if (m.type === 'correct') await c.correct(m);
+    else if (m.type === 'chain') c.chain(m);
+  } catch (e) {
+    post({ type: 'error', id: m.id, message: e instanceof Error ? e.message : String(e) });
+  }
+  post({ type: 'core-stats', core: stats.core });
 };
 
-void ready.then(() => self.postMessage({ type: 'ready' } satisfies FromPlanner));
+void core.then((c) => { if (!(c instanceof Error)) post({ type: 'ready' }); });

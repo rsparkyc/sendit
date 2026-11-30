@@ -1,41 +1,75 @@
 /// <reference lib="webworker" />
 /**
- * Chunk-pool worker: one of a small pool (see chunk-pool.ts). Loads the
- * checkpoint asset, then builds whichever chunk it is asked for and transfers
- * it to the main thread. Inside the asset (1950 to 2100) a chunk builds
- * directly from its own checkpoint, so several workers build in parallel with
- * bit-identical results; outside it the pool sends every chunk to one worker,
- * which integrates outward from the nearest checkpoint it knows. Built chunks
- * are dropped here after sending (checkpoints are kept), so a worker holds
- * almost no memory.
+ * Chunk-pool worker: one of a small pool (see chunk-pool.ts). Builds whichever
+ * chunk it is asked for in the Rust core (WebAssembly; the page compiles the
+ * module once and posts it) and transfers it to the main thread. Inside the
+ * checkpoint asset (1950 to 2100) a chunk builds directly from its own
+ * checkpoint, so several workers build in parallel with bit-identical results;
+ * outside it the pool sends every chunk to one worker, which integrates outward
+ * from the nearest checkpoint it knows. Built chunks are dropped here after
+ * sending (checkpoints are kept), so a worker holds almost no memory.
+ *
+ * If the core does not load or a build fails, the worker posts 'core-error'
+ * (the page shows it) and answers every build with an error.
  */
-import { ReplayEphemeris } from './physics';
+import { CHECKPOINT_ASSET_URL } from './physics';
 import type { FromWorker, ToWorker } from './protocol';
+import { CoreEngine } from './core-engine';
 
 declare const self: DedicatedWorkerGlobalScope;
 
-const eph = new ReplayEphemeris();
-const ready = eph.loadCheckpoints().catch((e) => {
-  self.postMessage({ type: 'error', message: `checkpoint asset unavailable (chunks will integrate from J2000): ${String(e)}` } satisfies FromWorker);
+let moduleArrived: { res: (m: WebAssembly.Module) => void; rej: (e: Error) => void } | null = null;
+const moduleReady = new Promise<WebAssembly.Module>((res, rej) => { moduleArrived = { res, rej }; });
+const asset = fetch(CHECKPOINT_ASSET_URL).then(async (res) => {
+  if (!res.ok) throw new Error(`checkpoint asset: HTTP ${res.status}`);
+  return new Uint8Array(await res.arrayBuffer());
 });
+/** The engine, or why there is none. */
+let core: Promise<CoreEngine | Error> = Promise.all([moduleReady, asset])
+  .then(([mod, bytes]) => CoreEngine.create(mod, bytes))
+  .catch((e: unknown) => {
+    const message = `the physics engine (Rust core) did not load: ${e instanceof Error ? e.message : String(e)}`;
+    self.postMessage({ type: 'core-error', message } satisfies FromWorker);
+    return new Error(message);
+  });
+
+/** Build chunk k in the core and post it (plus any intermediate chunks). Throws on any core failure. */
+function build(engine: CoreEngine, k: number, s: number): void {
+  const present = engine.ensureChunk(k);
+  const ms = performance.now() - s;
+  const ks = present.includes(k) ? present : [...present, k];
+  const out: { k: number; coeffs: Float64Array }[] = [];
+  for (const b of ks) {
+    const coeffs = engine.chunk(b);
+    if (!coeffs) throw new Error(`the core built no chunk ${b}`);
+    out.push({ k: b, coeffs });
+  }
+  // Drop them from the core (checkpoints stay) before posting, so a failure posts nothing.
+  for (const b of ks) engine.evict(b);
+  for (const c of out) self.postMessage({ type: 'chunk', k: c.k, coeffs: c.coeffs, ms: c.k === k ? ms : 0 } satisfies FromWorker, [c.coeffs.buffer]);
+}
 
 self.onmessage = async (ev: MessageEvent<ToWorker>) => {
   const m = ev.data;
-  if (m.type !== 'build') return;
-  await ready;
+  if (m.type === 'core-module') {
+    if (m.module) moduleArrived?.res(m.module);
+    else moduleArrived?.rej(new Error(m.error ?? 'no module'));
+    moduleArrived = null;
+    return;
+  }
+  const engine = await core;
+  if (engine instanceof Error) {
+    self.postMessage({ type: 'error', message: engine.message, k: m.k } satisfies FromWorker);
+    return;
+  }
   try {
-    const s = performance.now();
-    const t = eph.physics.t0 + m.k * eph.physics.layout.chunkSpan;
-    const built = eph.ensure(t, t);
-    const ms = performance.now() - s;
-    const ks = built.includes(m.k) ? built : [...built, m.k];
-    for (const k of ks) {
-      const coeffs = eph.copy(k)!;
-      self.postMessage({ type: 'chunk', k, coeffs, ms: k === m.k ? ms : 0 } satisfies FromWorker, [coeffs.buffer]);
-    }
-    eph.evict(ks);
+    build(engine, m.k, performance.now());
     self.postMessage({ type: 'done', k: m.k } satisfies FromWorker);
   } catch (e) {
-    self.postMessage({ type: 'error', message: e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e), k: m.k } satisfies FromWorker);
+    // A trapped instance may be in any state: no more builds in it.
+    const message = `the physics engine (Rust core) failed: ${e instanceof Error ? e.message : String(e)}`;
+    core = Promise.resolve(new Error(message));
+    self.postMessage({ type: 'core-error', message } satisfies FromWorker);
+    self.postMessage({ type: 'error', message, k: m.k } satisfies FromWorker);
   }
 };

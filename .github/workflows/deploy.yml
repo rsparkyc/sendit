@@ -1,7 +1,9 @@
 name: Deploy
 
-# Deploys the leaderboard stack, then the site, from one commit, with scripts/deploy-leaderboard.sh and
-# scripts/deploy.sh, then smoke-tests the live site (scripts/smoke-check.mjs). README, "Deploy pipeline".
+# Deploys the leaderboard stack (the Node bundle and the Rust verifier, built for arm64 by the verifier
+# job), then the site, from one commit, with scripts/deploy-leaderboard.sh and scripts/deploy.sh, then
+# smoke-tests the live site (scripts/smoke-check.mjs) and the verifier's verdicts
+# (scripts/leaderboard-check.mjs). README, "Deploy pipeline".
 #
 # - Called by ci.yml on a push to main after every verification job passed (while DEPLOY_ENABLED is 'true').
 # - Run by hand (Actions > Deploy > Run workflow, from main) to redeploy, roll back to an earlier commit of
@@ -49,8 +51,42 @@ permissions:
   contents: read
 
 jobs:
+  # The native verifier (core/scripts/package-lambda.sh: bootstrap + checkpoints.bin) on the Lambda's own
+  # architecture, so it links with plain cargo. The deploy job uploads it (content-hash key).
+  verifier:
+    name: Build the Rust verifier (arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          persist-credentials: false
+      - name: Install the Rust toolchain (core/rust-toolchain.toml)
+        working-directory: core
+        run: rustup toolchain install && rustc --version
+      - name: Cache cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            core/target/lambda
+          key: verifier-${{ runner.arch }}-${{ hashFiles('core/rust-toolchain.toml', 'core/Cargo.lock', 'core/Cargo.toml') }}-${{ hashFiles('core/src/**') }}
+          restore-keys: verifier-${{ runner.arch }}-${{ hashFiles('core/rust-toolchain.toml', 'core/Cargo.lock', 'core/Cargo.toml') }}-
+      - name: Package (core/scripts/package-lambda.sh)
+        run: sh core/scripts/package-lambda.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verifier-zip
+          path: core/target/lambda/lambda-rust.zip
+          if-no-files-found: error
+          retention-days: 7
+
   deploy:
     name: Deploy ${{ inputs.sha || github.sha }}
+    needs: verifier
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # Protection rules of this environment (README): deployment branches = main only; optionally required
@@ -181,13 +217,21 @@ jobs:
             exit 1
           fi
 
+      - name: Download the Rust verifier
+        if: steps.guard.outputs.skip != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verifier-zip
+          path: ${{ runner.temp }}/verifier
+
       - name: Deploy the leaderboard
         id: leaderboard
         if: steps.guard.outputs.skip != 'true'
         run: |
           [[ -z "${IP_HASH_SALT}" ]] || { echo "::error::IP_HASH_SALT must never be set here"; exit 1; }
           # An automatic deploy runs only after CI's unit-test job passed on this same commit.
-          SKIP_TESTS="${{ (inputs.automatic || inputs.skip_tests) && '1' || '0' }}" scripts/deploy-leaderboard.sh "$LEADERBOARD_STACK"
+          SKIP_TESTS="${{ (inputs.automatic || inputs.skip_tests) && '1' || '0' }}" VERIFY_ZIP="$RUNNER_TEMP/verifier/lambda-rust.zip" \
+            scripts/deploy-leaderboard.sh "$LEADERBOARD_STACK"
 
       - name: Deploy the site
         id: site
@@ -214,6 +258,12 @@ jobs:
       - name: Smoke check the live site
         if: steps.guard.outputs.skip != 'true'
         run: node scripts/smoke-check.mjs
+
+      # The deployed verifier accepts a reference plan and refuses a tampered one (directly and through
+      # the live submit route). Skipped after a physics change: its plans are then stale until regenerated.
+      - name: Check the verifier's verdicts
+        if: steps.guard.outputs.skip != 'true' && steps.gate.outputs.reverify_pending != 'true'
+        run: node scripts/leaderboard-check.mjs
 
       - name: Re-verification pending
         if: steps.gate.outputs.reverify_pending == 'true'

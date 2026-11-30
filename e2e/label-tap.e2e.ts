@@ -7,7 +7,7 @@
  * radius, 22 px against 7 px with a mouse) and screenshots it with clusters
  * on screen. Screenshots go to test-results/label-tap/.
  */
-import { devices, expect, test, type Page } from '@playwright/test';
+import { devices, expect, test, type Page } from './test';
 import { frames, settleCamera } from './view';
 
 const BASE = 'http://localhost:4173';

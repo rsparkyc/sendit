@@ -44,22 +44,32 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
 
 - **Physics must stay bit-identical.** Replays are checked against golden digests and must match across
   engines (Chromium, WebKit, Firefox) and the server. Don't reorder floating-point operations or introduce
-  fused multiply-add or fast-math anywhere in `src/physics/` or the mission replay. A deliberate physics or
+  fused multiply-add or fast-math anywhere in `core/src/` (or in `src/physics/`'s Chebyshev evaluation). A deliberate physics or
   mission-version change is a release (README, "Release: …").
 - **The UI must work on phones.** Layouts from about 360 px wide, pointer events (no mouse-only or
   hover-only interactions), tap targets around 44 px, no keyboard-only actions. Check UI changes at a phone
   viewport as well as desktop.
-- **Rust core (`core/`).** A port of the physics to Rust, built to WASM for the browser and natively for
-  the leaderboard Lambda, is in progress. Gameplay physics stays in the browser; the cloud is only for
-  leaderboard validation. Avoid restructuring the TypeScript physics while the port is underway.
+- **Rust core (`core/`).** The physics engine is the Rust core, built to WASM for the browser and
+  natively for the leaderboard Lambda; the TypeScript physics is retired. Gameplay physics stays in the
+  browser; the cloud is only for leaderboard validation. Physics changes go in `core/src/` only. With no
+  second implementation left, bit-identity is held by frozen references (`core/fixtures/frozen/`,
+  `test/fixtures/golden.json`, `src/fixtures/core-check.json`): never re-record one to make a test pass;
+  re-recording is part of a deliberate physics release. The TypeScript left in `src/physics/` and
+  `src/planning/` is evaluation of the core's chunks, body data and planning aids (Lambert, porkchop),
+  none of it scored.
 
 ## Running things locally
 
 - Dev server: `pnpm dev`. Checks: `pnpm typecheck`, `pnpm test`.
 - **Wrap heavy commands in `scripts/when-idle.sh`** (Playwright suites, full unit runs, builds, cargo
   builds and benchmarks). It waits until the machine's load allows it, so parallel agents don't swamp the
-  computer.
-- Run only the browser specs you touched locally; the full browser suite runs in GitHub CI.
+  computer. It can wait up to about 30 minutes, so allow for that in timeouts.
+- Run only the browser specs you touched locally; the full browser suite runs in GitHub CI. Local
+  Playwright runs need `--config e2e/playwright.config.ts`.
+- **Tests must not depend on the wall clock.** The leaderboard rate limiter counts in fixed windows of
+  real time, so a test that submits twice can straddle a window boundary and flake. Pin the harness clock
+  (`makeLeaderboard(..., { now })`, starting at a window boundary) for anything involving rate limits,
+  time windows or expiry.
 
 ## Git, PRs and deploys
 
@@ -73,6 +83,8 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
 - **Deploys are automatic.** A green CI run on `main` runs `.github/workflows/deploy.yml` (while the
   repository variable `DEPLOY_ENABLED` is `true`). A red `main` deploys nothing, so later merges wait
   behind it. Manual redeploys and rollbacks: Actions → Deploy → Run workflow (README, "Deploy pipeline").
+- **The deploy checks the leaderboard template.** `deploy.yml` fails unless `infra/leaderboard.yaml`
+  matches the deployed template, so put new Lambda resources in their own stack, or plan a hand deploy.
 
 ## Issues
 

@@ -7,7 +7,7 @@ Copies the crate to a temporary directory, applies one mutation at a time,
 runs the native parity suite against the generated fixtures and reports which
 sections caught it. Every mutation must be caught by at least one section.
 
-Usage (from the repository root, after `pnpm core:vectors`):
+Usage (from the repository root, after `sh core/scripts/fixtures.sh`):
     python3 core/scripts/mutation-check.py [substring ...]   (e.g. nbody.rs)
 """
 import os
@@ -318,7 +318,7 @@ TESTS_FOR = {'src/mission/objectives.rs': ['objectives'], 'src/mission/verify.rs
 
 def main() -> int:
     if not os.path.exists(os.path.join(FIXTURES, 'world.txt')):
-        print('run `pnpm core:vectors` first', file=sys.stderr)
+        print('run `sh core/scripts/fixtures.sh` first', file=sys.stderr)
         return 2
     tmp = tempfile.mkdtemp(prefix='sendit-core-mut-')
     work = os.path.join(tmp, 'core')

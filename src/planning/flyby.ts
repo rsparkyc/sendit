@@ -19,7 +19,7 @@
  * how good it is).
  */
 import type { BodyData } from '../physics/solar-system';
-import type { Ephemeris } from '../physics/spacecraft';
+import type { Ephemeris } from '../physics/types';
 import { findBody, minFlybyAltitude } from './bodies';
 import { captureDv, departureDv, ECLIPTIC_POLE_ICRF, type Vec3 } from './kepler';
 import { lambertInto } from './lambert';

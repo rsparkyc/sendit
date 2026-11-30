@@ -4,7 +4,7 @@
 # std code it pulls in) to assembly for the native targets that matter, and
 # the WebAssembly module (scalar and SIMD128), and fails if any fused
 # multiply-add instruction appears:
-#   aarch64 (macOS dev machines, the ARM Lambda): fmadd fmsub fnmadd fnmsub, vector fmla fmls
+#   aarch64 (macOS dev machines; the ARM Lambda, linux-musl, whose lambda binary is checked too): fmadd fmsub fnmadd fnmsub, vector fmla fmls
 #   x86_64: vfmadd* vfmsub* vfnmadd* vfnmsub* (and FMA4 vfmaddsd...)
 #   wasm32: f64x2.relaxed_madd / relaxed_nmadd (relaxed-simd), any *.fma
 # The parity vectors cannot prove absence of contraction (some fused forms are
@@ -31,20 +31,24 @@ control() { # target, pattern, extra rustc flags: the control must match the pat
   rustc -O --edition 2024 --crate-type lib --target "$1" $3 --emit=asm -o "$o" scripts/fma-control.rs
   if grep -Eiq "$2" "$o"; then echo "ok   $1: positive control (mul_add) is detected"; else echo "FAIL $1: positive control not detected"; fail=1; fi
 }
-for T in aarch64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
+for T in aarch64-apple-darwin aarch64-unknown-linux-gnu aarch64-unknown-linux-musl x86_64-unknown-linux-gnu; do
   case $T in
     aarch64*) control $T '^\s+(fmadd|fmsub|fnmadd|fnmsub|fmla|fmls)\s' "" ;;
     x86_64*) control $T '^\s+v?fn?m(add|sub)[0-9a-z]*\s' "-C target-feature=+fma" ;;
   esac
   touch src/lib.rs # force codegen so the .s is regenerated
   # Cross targets have no linker here; only the assembly is needed, so the link step is a no-op.
-  CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=true CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=true \
-    cargo rustc -q -j "$J" --release --bin bench --target "$T" --target-dir target/asm -- --emit=asm
-  f=$(ls -t target/asm/$T/release/deps/bench-*.s | head -1)
-  case $T in
-    aarch64*) check "$f" '^\s+(fmadd|fmsub|fnmadd|fnmsub|fmla|fmls)\s' "$T" ;;
-    x86_64*) check "$f" '^\s+v?fn?m(add|sub)[0-9a-z]*\s' "$T" ;;
-  esac
+  # The Lambda target also checks the binary that ships (bin lambda: the verifier and its runtime loop).
+  BINS=bench; [ $T = aarch64-unknown-linux-musl ] && BINS="bench lambda"
+  for B in $BINS; do
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=true CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=true CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=true \
+      cargo rustc -q -j "$J" --release --bin $B --target "$T" --target-dir target/asm -- --emit=asm
+    f=$(ls -t target/asm/$T/release/deps/$B-*.s | head -1)
+    case $T in
+      aarch64*) check "$f" '^\s+(fmadd|fmsub|fnmadd|fnmsub|fmla|fmls)\s' "$T ($B)" ;;
+      x86_64*) check "$f" '^\s+v?fn?m(add|sub)[0-9a-z]*\s' "$T ($B)" ;;
+    esac
+  done
 done
 for V in scalar simd; do
   if [ $V = simd ]; then RF="-C target-feature=+simd128"; else RF=""; fi

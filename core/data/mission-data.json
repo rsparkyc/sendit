@@ -373,6 +373,7 @@
  "sites": [
   {
    "id": "cape-canaveral",
+   "name": "Cape Canaveral SFS SLC-40, Florida, USA",
    "latDeg": 28.5619,
    "lonDeg": -80.5772,
    "heightM": 0,
@@ -381,6 +382,7 @@
   },
   {
    "id": "vandenberg",
+   "name": "Vandenberg SFB SLC-4E, California, USA",
    "latDeg": 34.6321,
    "lonDeg": -120.6106,
    "heightM": 0,
@@ -389,6 +391,7 @@
   },
   {
    "id": "kourou",
+   "name": "Guiana Space Centre ELA-3, Kourou, French Guiana",
    "latDeg": 5.239,
    "lonDeg": -52.7686,
    "heightM": 0,
@@ -397,6 +400,7 @@
   },
   {
    "id": "baikonur",
+   "name": "Baikonur Cosmodrome Site 1/5, Kazakhstan",
    "latDeg": 45.92,
    "lonDeg": 63.3422,
    "heightM": 90,
@@ -405,6 +409,7 @@
   },
   {
    "id": "tanegashima",
+   "name": "Tanegashima Space Center Yoshinobu LP-1, Japan",
    "latDeg": 30.4009,
    "lonDeg": 130.9749,
    "heightM": 0,
@@ -413,6 +418,7 @@
   },
   {
    "id": "mahia",
+   "name": "Rocket Lab Launch Complex 1A, Mahia Peninsula, New Zealand",
    "latDeg": -39.2615,
    "lonDeg": 177.8649,
    "heightM": 0,
@@ -421,6 +427,7 @@
   },
   {
    "id": "equator",
+   "name": "Equatorial reference site (0 N, 0 E, no range limits)",
    "latDeg": 0,
    "lonDeg": 0,
    "heightM": 0,

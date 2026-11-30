@@ -12,7 +12,7 @@
  *    with the plan layer's message and not scored.
  * Screenshots go to test-results/vehicles/.
  */
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Page, type Route } from './test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -223,7 +223,7 @@ test.describe('geostationary on the vehicle, to the leaderboard', () => {
       ssr: { noExternal: true, target: 'node' },
     });
     harness = await import(pathToFileURL(resolve(OUT, 'leaderboard-harness.mjs')).href);
-    checkpoints = new Uint8Array(readFileSync(resolve(ROOT, 'src/physics/data/checkpoints-1950-2100.bin')));
+    checkpoints = new Uint8Array(readFileSync(resolve(ROOT, 'src/data/checkpoints-1950-2100.bin')));
   });
 
   test('upper stage flies the transfer, separation, the satellite finishes; undo a separation; total Δv on the board', async ({ page }) => {

@@ -15,7 +15,7 @@
  *    (each by Earth's reference radius, 6,378.1366 km, to the displayed precision).
  * Screenshots go to test-results/distances/.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 import { solveGeo } from './geo';
 
 const BASE = 'http://localhost:4173';

@@ -2,19 +2,16 @@
  * The app's single adapter to src/mission (as physics.ts is to src/physics).
  * Nothing else in src/app imports the mission modules.
  *
- * TRAJECTORY SAMPLES FROM THE SCORING REPLAY. The drawn trajectory must be the
- * one `replay` flies, so samples are taken from inside `replay` itself, through
- * its `onStart` / `onStep` observers (dense output of each accepted step,
- * evaluated at a few times per step; observing does not change a bit of the
- * result, the digest test checks it). Cancellation uses `shouldStop`, polled
- * once per step; the replay then ends with outcome 'aborted'.
+ * The replay and the objective evaluation run in the Rust core
+ * (CoreEngine.replayFull in the replay worker); this layer is plan editing,
+ * the mission definitions and rules, launch geometry and the ascent preview.
  */
 import { DEFAULT_ASCENT_TIME_S, LAUNCH_SITES, asymptotePlaneNormals, azimuthAllowed, stellarDay, azimuthForInclination, geocentricLatitudeDeg, groundRelativeAzimuthDeg, launchFromParams, launchPlane, launchSite, launchToParams, orbitNormalOf, planeCrossings } from '../mission/launch';
-import { allowedSites, briefingText, missionForSite, siteOption, checkPlanConformance, evaluate, initialMissionPlan, missionReplayOptions, PAR_SCORE, type BriefingDistance, type CompleteMission, type ConformanceIssue, type Evaluation, type LeaderboardKeys, type MissionDefinition, type Objective, type ObjectiveResult, type SiteOption } from '../mission/objectives';
+import { allowedSites, briefingText, missionForSite, siteOption, checkPlanConformance, initialMissionPlan, missionReplayOptions, PAR_SCORE, type BriefingDistance, type CompleteMission, type ConformanceIssue, type Evaluation, type LeaderboardKeys, type MissionDefinition, type Objective, type ObjectiveResult, type SiteOption } from '../mission/objectives';
 import { LIMITS, PLAN_FORMAT, PlanError, decodePlan, isVehicleLaunch, vehicleStages, type PlanSeparation, encodePlan, makePlan, simulationStartOffset, validatePlan, validatePlanIssues, type Engine, type MissionPlan, type PlanBurn, type PlanFrame, type PlanStart, type Spacecraft } from '../mission/plan';
 import { ASCENT_BODIES, computeAscent, type AscentResult } from '../mission/ascent';
 import { launchGeometry } from '../mission/launch';
-import { replay, type BurnReport, type LaunchInsertion, type Outcome, type ReplayOptions, type ReplayResult } from '../mission/replay';
+import type { BurnReport, LaunchInsertion, Outcome, ReplayOptions, ReplayResult } from '../mission/replay';
 import { SAMPLE_MISSIONS } from '../mission/samples';
 import { PARKING_BAND, VEHICLES, catalogueStages, type VehicleSpec } from '../mission/vehicles';
 import { OLD_VERSION_MESSAGE } from '../mission/objectives';
@@ -22,7 +19,7 @@ import { snapSeparationTime, stagingIssues } from '../mission/plan';
 import { BODY_DATA } from './physics';
 import { CAMPAIGN } from '../mission/campaign';
 import type { EventKind, TrajectoryEvent } from '../mission/events';
-import { PHYSICS_MODEL, worldFromBodyData, type MissionWorld } from '../mission/world';
+import { PHYSICS_MODEL, WORLD_FINGERPRINT } from '../mission/world';
 import type { BodyData } from './physics';
 import { EARTH_ROTATION, bodyToIcrf as earthModelToIcrf, spinRate as earthSpinRate } from '../mission/earth-orientation';
 import { exactExp, exactLn } from '../mission/exact-math';
@@ -36,13 +33,13 @@ export function earthOrientation(t: number, out: Float64Array): number {
 export {
   allowedSites, briefingText, missionForSite, siteOption,
   CAMPAIGN, DEFAULT_ASCENT_TIME_S, LAUNCH_SITES, LIMITS, PAR_SCORE, initialMissionPlan, missionReplayOptions, validatePlanIssues, PHYSICS_MODEL, PLAN_FORMAT, PlanError, SAMPLE_MISSIONS,
-  asymptotePlaneNormals, azimuthAllowed, azimuthForInclination, checkPlanConformance, stellarDay, decodePlan, encodePlan, evaluate, geocentricLatitudeDeg, groundRelativeAzimuthDeg,
-  launchFromParams, launchPlane, launchSite, launchToParams, makePlan, orbitNormalOf, planeCrossings, replay, simulationStartOffset, validatePlan, isVehicleLaunch, vehicleStages,
-  VEHICLES, PARKING_BAND, catalogueStages, OLD_VERSION_MESSAGE, exactExp, exactLn, snapSeparationTime,
+  asymptotePlaneNormals, azimuthAllowed, azimuthForInclination, checkPlanConformance, stellarDay, decodePlan, encodePlan, geocentricLatitudeDeg, groundRelativeAzimuthDeg,
+  launchFromParams, launchPlane, launchSite, launchToParams, makePlan, orbitNormalOf, planeCrossings, simulationStartOffset, validatePlan, isVehicleLaunch, vehicleStages,
+  VEHICLES, PARKING_BAND, catalogueStages, OLD_VERSION_MESSAGE, exactExp, exactLn, snapSeparationTime, WORLD_FINGERPRINT,
 };
 export type { VehicleSpec };
 export type {
-  BriefingDistance, BurnReport, CompleteMission, ConformanceIssue, LaunchInsertion, LeaderboardKeys, Engine, Evaluation, EventKind, MissionDefinition, MissionPlan, MissionWorld, Objective, ObjectiveResult, Outcome,
+  BriefingDistance, BurnReport, CompleteMission, ConformanceIssue, LaunchInsertion, LeaderboardKeys, Engine, Evaluation, EventKind, MissionDefinition, MissionPlan, Objective, ObjectiveResult, Outcome,
   AscentResult, PlanBurn, PlanFrame, PlanSeparation, PlanStart, ReplayOptions, ReplayResult, SiteOption, Spacecraft, TrajectoryEvent,
 };
 export type { LaunchSite } from '../mission/launch';
@@ -78,68 +75,8 @@ export function ascentFor(stages: readonly Spacecraft[], site: string, t: number
   return computeAscent(stages, { gm: earth.gm, radius: earth.referenceRadius, altitudeM }, launchGeometry(launchSite(site), t, azimuthDeg), ASCENT_BODIES.earth);
 }
 
-/** Mission world over a physics ephemeris built from `data`. */
-export function makeWorld(ephemeris: Parameters<typeof worldFromBodyData>[0], data: readonly BodyData[]): MissionWorld {
-  return worldFromBodyData(ephemeris, data);
-}
-
 /** Sample layout: t, x, y, z, vx, vy, vz, mass (ICRF barycentric, s, m, m/s, kg). */
 export const REPLAY_SAMPLE_STRIDE = 8;
-
-function push(out: number[], last: { t: number }, t: number, y: ArrayLike<number>): void {
-  if (!(t > last.t)) return;
-  last.t = t;
-  out.push(t, y[0], y[1], y[2], y[3], y[4], y[5], y[6]);
-}
-
-export interface SampledReplay {
-  result: ReplayResult;
-  /** REPLAY_SAMPLE_STRIDE numbers per sample, strictly increasing t, ending at result.finalT. */
-  samples: Float64Array;
-  cancelled: boolean;
-  ms: number;
-}
-
-/**
- * Run `replay` (the scoring path) and also collect `perStep` dense-output
- * samples per accepted step. `cancel` is polled once per step.
- */
-export function replayWithSamples(plan: MissionPlan, world: MissionWorld, opts: ReplayOptions = {}, perStep = 12, cancel?: () => boolean): SampledReplay {
-  const out: number[] = [];
-  const tmp = new Float64Array(7);
-  const last = { t: -Infinity };
-  const t0 = performance.now();
-  const result = replay(plan, world, {
-    ...opts,
-    shouldStop: cancel,
-    onStart: (t, y) => push(out, last, t, y),
-    onStep: (t, tPrev, interp) => {
-      for (let i = 1; i <= perStep; i++) {
-        const ti = i === perStep ? t : tPrev + ((t - tPrev) * i) / perStep;
-        interp(ti, tmp);
-        push(out, last, ti, tmp);
-      }
-    },
-  });
-  const cancelled = result.outcome === 'aborted';
-  // Drop samples past the end of the flight (the step containing a terminal event).
-  const end = result.finalT;
-  let n = out.length / REPLAY_SAMPLE_STRIDE;
-  if (Number.isFinite(end)) {
-    while (n > 0 && out[(n - 1) * REPLAY_SAMPLE_STRIDE] > end) n--;
-    if (result.finalState.length === 7 && (n === 0 || out[(n - 1) * REPLAY_SAMPLE_STRIDE] < end)) {
-      out.length = n * REPLAY_SAMPLE_STRIDE;
-      out.push(end, ...result.finalState);
-      n++;
-    }
-  }
-  return { result, samples: Float64Array.from(out.slice(0, n * REPLAY_SAMPLE_STRIDE)), cancelled, ms: performance.now() - t0 };
-}
-
-/** Evaluate a mission's objectives (null mission: sandbox). */
-export function evaluateMission(mission: MissionDefinition | null, result: ReplayResult, world: MissionWorld, epoch: number, plan?: MissionPlan): Evaluation | null {
-  return mission ? evaluate(mission, result, world, epoch, plan) : null;
-}
 
 /** Number of problems in a planErrors result (zero: the plan can be replayed). */
 export function errorCount(e: { plan: readonly string[]; burns: ReadonlyMap<number, unknown>; separations: ReadonlyMap<number, unknown> }): number {

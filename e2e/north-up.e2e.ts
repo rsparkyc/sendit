@@ -3,7 +3,7 @@
  * screen (Chromium): the projected north end of the rotation axis sits directly
  * above the body's screen centre, from any turntable azimuth and elevation.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = process.env.NORTH_UP_SHOTS ?? 'test-results/north-up';

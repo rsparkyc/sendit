@@ -4,7 +4,7 @@
  */
 import { ASCENT_BODIES, computeAscent, computeDirectAscent, type AscentGeometry } from '../../src/mission/ascent';
 import type { Stage } from '../../src/mission/plan';
-import { G0 } from '../../src/physics/spacecraft';
+import { G0 } from '../../src/physics/types';
 
 export const EARTH = { gm: 3.986004418e14, radius: 6378136.6 };
 const dummy = (m: number): Stage => ({ wetMass: m, dryMass: m, engines: [{ thrust: 1, isp: 300 }] });

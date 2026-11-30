@@ -10,7 +10,7 @@
  *    the Orbit panel together; a node time can be typed in either mode.
  * Screenshots go to test-results/orbit/.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 import { referenceOf, solveGeo } from './geo';
 
 const BASE = 'http://localhost:4173';

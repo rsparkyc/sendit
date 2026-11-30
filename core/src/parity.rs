@@ -825,3 +825,26 @@ pub fn load_world(world: &World, mut chunk: impl FnMut(i64) -> Vec<u8>) -> (Cheb
     let fm = ForceModel::new(&world.gm, &world.fields, world.relativity);
     (eph, fm)
 }
+
+/// The canonical determinism scenario (src/fixtures/determinism.ts; golden.json "determinism"):
+/// Earth fixed at the origin, a 7000 km periapsis, a 400 s orbital-frame burn, 50 000 s. The
+/// browser check page runs it in the core in every engine (wasm `determinism`).
+pub fn determinism_scenario() -> Result<[f64; 7], sc::PropagateError> {
+    let mut eph = FixedBodies { gm: vec![3.986004418e14], pos: vec![0.0, 0.0, 0.0] };
+    let mut fm = ForceModel::point_masses(&eph.gm.clone());
+    let y0 = [7_000_000.0, 0.0, 0.0, 0.0, 8_600.0, 1_200.0, 1_500.0];
+    let burns = [Burn { t_start: 20_000.0, duration: 400.0, thrust: 2_000.0, isp: 315.0, direction: [1.0, 0.25, -0.5], frame: BurnFrame::Orbital { body: 0 } }];
+    let r = sc::propagate(&mut eph, &mut fm, &y0, 0.0, 50_000.0, &burns, &PropagateOptions { rtol: 1e-12, dry_mass: 1_000.0 }, None)?;
+    Ok(std::array::from_fn(|i| r.y[i]))
+}
+
+#[cfg(test)]
+mod determinism_tests {
+    #[test]
+    fn determinism_scenario_matches_golden() {
+        let y = super::determinism_scenario().unwrap();
+        for i in 0..7 {
+            assert_eq!(y[i].to_bits(), super::golden().determinism[i], "y[{i}]");
+        }
+    }
+}

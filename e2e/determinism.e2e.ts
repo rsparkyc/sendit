@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 
 const BASE = 'http://localhost:4173';
 
@@ -97,10 +97,12 @@ test('a staged replay with a launch-vehicle ascent gives the V8 digest and ascen
   expect({ model: got.model, data: got.data, digest: got.digest, outcome: got.outcome, ascent: got.ascent }, summary).toEqual({ model: MODEL, data: DATA, digest: DIGEST, outcome: 'completed', ascent: ASCENT_HEX });
 });
 
-// The Rust core as WebAssembly against the TypeScript in the same engine (src/check/core-worker.ts): the
-// fixtures (also against V8) and the short campaign missions' initial plans. Needs public/core/sendit_core.wasm
-// (core/scripts/build-web.sh; CI's build job makes it). 120 s allows for 2 CPUs under Docker.
-test('the Rust core (wasm) replays bit-identically to the TypeScript in this engine', async ({ page, browser }, info) => {
+// Full replays in the Rust core (WebAssembly) in this engine against the results pinned on V8 with the retired
+// TypeScript physics (src/check/core-worker.ts, src/fixtures/core-check.json): the fixtures and the short
+// campaign missions' initial plans, by digest and by a SHA-256 of the whole result, evaluation and samples.
+// Every check on the page runs in the core (public/core/sendit_core.wasm, core/scripts/build-web.sh; CI's
+// build job makes it). 120 s allows for 2 CPUs under Docker.
+test('full replays in the Rust core (wasm) are bit-identical to the V8 results', async ({ page, browser }, info) => {
   test.setTimeout(150_000);
   const seen = watch(page);
   const t0 = Date.now();
@@ -109,12 +111,12 @@ test('the Rust core (wasm) replays bit-identically to the TypeScript in this eng
     .waitForFunction(() => document.body.dataset.core !== undefined, null, { timeout: 120_000 })
     .then(() => true, () => false);
   const raw = await page.evaluate(() => document.body.dataset.core ?? null);
-  type Case = { name: string; digest: string; coreDigest: string; pinned: string | null; mismatch: string | null; samples: number; tsMs: number; coreMs: number };
+  type Case = { name: string; coreDigest: string; pinned: string; mismatch: string | null; samples: number; coreMs: number };
   const got = raw ? (JSON.parse(raw) as { verdict: string; error?: string; cases?: Case[]; loadMs?: number; totalMs?: number }) : { verdict: 'FAIL', error: 'no result after 120 s' };
-  const rows = (got.cases ?? []).map((c) => `  ${c.name.padEnd(30)} ts ${c.digest} core ${c.coreDigest}${c.pinned ? ` v8 ${c.pinned}` : ''} ${c.samples} samples ${c.mismatch ?? 'identical'} (${c.tsMs.toFixed(0)} / ${c.coreMs.toFixed(0)} ms)`).join('\n');
-  const summary = `[${info.project.name} ${browser.version()}] core parity ${got.verdict}${got.error ? `: ${got.error}` : ''} (load ${got.loadMs?.toFixed(0)} ms, total ${got.totalMs?.toFixed(0)} ms, page ${Date.now() - t0} ms)\n${rows}${seen.length ? `\n  page said:\n    ${seen.join('\n    ')}` : ''}`;
+  const rows = (got.cases ?? []).map((c) => `  ${c.name.padEnd(30)} core ${c.coreDigest} v8 ${c.pinned} ${c.samples} samples ${c.mismatch ?? 'identical'} (${c.coreMs.toFixed(0)} ms)`).join('\n');
+  const summary = `[${info.project.name} ${browser.version()}] core replays ${got.verdict}${got.error ? `: ${got.error}` : ''} (load ${got.loadMs?.toFixed(0)} ms, total ${got.totalMs?.toFixed(0)} ms, page ${Date.now() - t0} ms)\n${rows}${seen.length ? `\n  page said:\n    ${seen.join('\n    ')}` : ''}`;
   console.log(summary);
-  await info.attach('core-parity', { body: summary, contentType: 'text/plain' });
+  await info.attach('core-replays', { body: summary, contentType: 'text/plain' });
   expect(ok, summary).toBe(true);
   expect(got.verdict, summary).toBe('PASS');
   expect(got.cases?.length ?? 0, summary).toBeGreaterThanOrEqual(8);

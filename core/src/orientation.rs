@@ -22,7 +22,7 @@ pub struct Nutation {
     pub pm: f64,
 }
 
-/// IAU rotation constants of one body (src/physics/data/iau-rotation.json).
+/// IAU rotation constants of one body (src/data/iau-rotation.json).
 #[derive(Clone, Debug)]
 pub struct IauRotation {
     pub id: String,

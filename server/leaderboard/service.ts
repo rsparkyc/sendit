@@ -7,18 +7,19 @@
  *  1. shape: exactly the five string fields (a `score` or any other field is refused)
  *  2. secret format, name cleanup / filter
  *  3. mission id and version
+ *  4-6 run in the Rust verifier (engine.ts `check`, one invocation, no replay):
  *  4. strict plan decode + launch validation (bounded by the plan layer's limits)
  *  5. physics version of the plan (model, data fingerprint)
  *  6. leaderboard rules (start kind, sites, dates, duration, tolerance, spacecraft)
  *  7. rate limits, per player and per IP (one DynamoDB write per window)
  *  8. score cache: this exact plan under this physics and mission version already flown?
- *  9. replay + objectives within the wall-clock and step budgets (cached unless it timed out)
+ *  9. replay + objectives within the step budget (cached unless the verifier did not answer)
  * 10. update the player's group in one transaction: the flight's site entry and the
  *     all-sites entry each keep their own best per board (group.ts)
  */
 import { ALL_SITES, type BoardEntry, type BoardId, type BoardResponse, type ErrorCode, type ErrorResponse, type MeResponse, type MissionsResponse, type PlanResponse, type RankInfo, type SubmitResponse } from '../../src/leaderboard/api';
 import type { Config } from './config';
-import { PlanError, SCORE_HIGHER_IS_BETTER, siteOfPlan, type Engine, type MissionInfo, type MissionPlan, type Verdict } from './engine';
+import { SCORE_HIGHER_IS_BETTER, type Engine, type MissionInfo, type Verdict } from './engine';
 import { live, withFlight, type Change } from './group';
 import { sha256Hex } from './hash';
 import { ipHashOf, pidOf, playerHashOf, tagOf, validSecret } from './identity';
@@ -32,6 +33,8 @@ export interface Reply {
   /** Seconds a shared cache may keep it (0: no-store). */
   readonly cache?: number;
   readonly retryAfter?: number;
+  /** Logged by the HTTP layer (one structured line, level warn); never part of the response. */
+  readonly log?: Record<string, unknown>;
 }
 
 export interface Deps {
@@ -88,6 +91,14 @@ function fields<K extends string>(body: unknown, keys: readonly K[], optional: r
   return norm as Record<K, string>;
 }
 
+const CORE_KINDS = ['error'];
+const CORE_MODES = ['on'];
+const CORE_SURFACES = ['replay', 'pool', 'planner'];
+const CORE_BROWSERS = ['chromium', 'webkit', 'firefox', 'other'];
+/** Core reports per window: per address, and over every address (bounds the log volume). */
+const CORE_IP_LIMITS: readonly (readonly [number, number])[] = [[10, 3600]];
+const CORE_ALL_LIMITS: readonly (readonly [number, number])[] = [[500, 3600]];
+
 const isReply = (x: unknown): x is Reply => typeof x === 'object' && x !== null && 'status' in x && 'body' in x;
 
 export class Service {
@@ -137,22 +148,9 @@ export class Service {
     const m = this.missionAt(f.missionId, f.missionVersion);
     if (isReply(m)) return m;
 
-    let plan: MissionPlan;
-    try {
-      plan = engine.decode(f.plan);
-    } catch (e) {
-      if (e instanceof PlanError) return fail('invalid-plan', e.message);
-      throw e;
-    }
-    if (plan.model !== engine.model || plan.data !== engine.fingerprint) {
-      return fail(
-        'version-mismatch',
-        `this plan was made for ${plan.model < engine.model ? 'an older' : plan.model > engine.model ? 'a newer' : 'a different'} version of the game (physics model ${plan.model} / data ${plan.data}); the leaderboard runs model ${engine.model} / data ${engine.fingerprint}. Reload the game and fly it again.`,
-        { expected: { model: engine.model, data: engine.fingerprint }, got: { model: plan.model, data: plan.data } },
-      );
-    }
-    const issues = engine.checkRules(plan, m);
-    if (issues.length > 0) return fail('rule-violation', issues.map((i) => i.message).join('; '), { issues });
+    // Steps 4-6 in the Rust verifier, cheap (no replay): decode, launch validation, physics version, rules.
+    const checked = await engine.check(f.plan, m);
+    if (!checked.ok) return fail(checked.error, checked.message, checked.detail);
 
     const now = this.now();
     const playerHash = await playerHashOf(f.secret);
@@ -168,9 +166,11 @@ export class Service {
     const cacheKey = await sha256Hex(`v1|${engine.physicsVersion}|${m.id}|${m.version}|${f.plan}`);
     let v: CachedVerdict | null = await store.getCached(cacheKey);
     if (!v) {
-      const verdict: Verdict = engine.verify(plan, m, { deadline: Date.now() + config.replayBudgetMs, maxSteps: config.maxSteps }); // real wall clock, not the injectable `now`
+      const r = await engine.verify(f.plan, m, { maxSteps: config.maxSteps });
+      if (!r.ok) return fail(r.error, r.message, r.detail);
+      const verdict: Verdict = r.verdict;
       if (verdict.status === 'timeout') {
-        // Not cached: wall-clock time depends on the instance (cold chunks), the plan may fit next time.
+        // Not cached: the verifier did not answer (its work is bounded by steps; this is an outage or a stall).
         return fail('replay-timeout', `the server could not finish flying this plan within ${config.replayBudgetMs / 1000} s; try again shortly`, undefined, 30);
       }
       v = { status: verdict.status, success: verdict.success, score: verdict.score, deltaV: verdict.deltaV, missionTime: verdict.missionTime, digest: verdict.digest, outcome: verdict.outcome, reason: verdict.reason, objectives: verdict.objectives };
@@ -182,7 +182,7 @@ export class Service {
     if (!v.success) return fail('objectives-not-met', 'the flight does not complete the mission', { outcome: v.outcome, reason: v.reason, objectives: v.objectives, digest: v.digest });
 
     const values: Values = { score: v.score, deltaV: v.deltaV, missionTime: v.missionTime };
-    const site = siteOfPlan(plan);
+    const site = checked.site;
     const tag = await tagOf(playerHash);
     const id = { pid: pidOf(playerHash), name: name.name, tag };
     let change: Change | null = null;
@@ -221,6 +221,31 @@ export class Service {
       out[b] = { ...valuesOf(s), submittedAt: iso(s.at), site: s.site ?? '', rank: n === null ? null : n + 1, ...(n === null ? { beyond: this.d.config.maxRankCount } : {}) };
     }
     return out;
+  }
+
+  // ------------------------------------------------------------- core-report
+
+  /** Rust core telemetry (api.ts CoreReport): validated, rate-limited, logged; nothing is stored. */
+  async coreReport(body: unknown, ip: string): Promise<Reply> {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return fail('bad-request', 'body must be a JSON object');
+    const o = body as Record<string, unknown>;
+    const allowed = ['kind', 'mode', 'surface', 'missionId', 'digest', 'browser', 'field'];
+    for (const k of Object.keys(o)) if (!allowed.includes(k)) return fail('unexpected-field', `unexpected field "${k.slice(0, 40)}"`);
+    const oneOf = (k: string, vs: readonly string[]) => typeof o[k] === 'string' && vs.includes(o[k] as string);
+    if (!oneOf('kind', CORE_KINDS) || !oneOf('mode', CORE_MODES) || !oneOf('surface', CORE_SURFACES) || !oneOf('browser', CORE_BROWSERS)) return fail('bad-request', 'kind, mode, surface or browser is not one of the known values');
+    if (!(o.missionId === null || (typeof o.missionId === 'string' && /^[a-z0-9-]{1,64}$/.test(o.missionId)))) return fail('bad-request', 'missionId must be null or a mission id');
+    if (!(o.digest === null || (typeof o.digest === 'string' && /^[0-9a-f]{1,32}$/.test(o.digest)))) return fail('bad-request', 'digest must be null or hex');
+    if (!(typeof o.field === 'string' && /^[\x20-\x7e]{1,200}$/.test(o.field))) return fail('bad-request', 'field must be 1-200 printable ASCII characters');
+    const now = this.now();
+    const ipHash = await ipHashOf(ip, this.d.config.ipSalt, now);
+    for (const [limit, win] of CORE_IP_LIMITS) {
+      if (!(await this.d.store.hit(`core#${ipHash}`, limit, win, now))) return fail('rate-limited', `at most ${limit} core reports per ${win} s from one address`, undefined, win - (Math.floor(now / 1000) % win));
+    }
+    for (const [limit, win] of CORE_ALL_LIMITS) {
+      if (!(await this.d.store.hit('core#all', limit, win, now))) return fail('rate-limited', `at most ${limit} core reports per ${win} s`, undefined, win - (Math.floor(now / 1000) % win));
+    }
+    const { kind, mode, surface, missionId, digest, browser, field } = o;
+    return { status: 202, body: { ok: true }, log: { msg: 'core-report', kind, mode, surface, missionId, digest, browser, field } };
   }
 
   // ---------------------------------------------------------------------- me

@@ -1,5 +1,5 @@
 /**
- * The app's single adapter to src/planning (as physics.ts is to src/physics
+ * The app's single adapter to src/planning (as physics.ts is to the ephemeris
  * and mission-layer.ts to src/mission). Nothing else in src/app imports the
  * planning modules. Planning is advisory: whatever it proposes enters the
  * plan only as ordinary nodes through nodes.ts, and is then judged by the
@@ -10,3 +10,4 @@ export { bPlane, flyToTarget, planDeparture, type DeparturePlan } from '../plann
 export { evaluateChain, optimizeChain, type ChainResult, type FlybyReport } from '../planning/flyby';
 export { computePorkchopAsync, gridMinimum, PorkchopJob, type PorkchopGrid, type PorkchopPoint, type PorkchopSpec, type TimeRange } from '../planning/porkchop';
 export { findBody, minFlybyAltitude } from '../planning/bodies';
+export { setPropagator, type Propagator, type PlanningPropagateOptions } from '../planning/propagator';

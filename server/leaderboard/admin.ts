@@ -14,13 +14,16 @@
  * hide / unhide change every entry of the group in one transaction (a player
  * is hidden from every site board and the all-sites boards together).
  *
- * Environment: TABLE_NAME, AWS_REGION (default us-east-1), and credentials in
+ * reverify flies plans on the deployed Rust verifier (VERIFIER_FUNCTION, e.g.
+ * sendit-leaderboard-rust-verify; the operator needs lambda:InvokeFunction on it).
+ *
+ * Environment: TABLE_NAME, VERIFIER_FUNCTION, AWS_REGION (default us-east-1), and credentials in
  * AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_SESSION_TOKEN, e.g.
  *   eval "$(aws configure export-credentials --profile <profile> --format env)"
  */
 import { credentialsFromEnv, HttpDynamo } from './dynamo';
 import { createEngine } from './engine';
-import { readAsset } from './node-io';
+import { lambdaInvoke } from './lambda-invoke';
 import { withHidden } from './group';
 import { reverify } from './reverify';
 import { ALL, Store } from './store';
@@ -47,7 +50,11 @@ function need(opt: Record<string, string | true>, k: string): string {
 
 async function main(): Promise<void> {
   const { cmd, opt } = args(process.argv.slice(2));
-  const engine = createEngine({ checkpoints: await readAsset('checkpoints.bin', import.meta.url) });
+  const region = process.env.AWS_REGION ?? 'us-east-1';
+  const fn = process.env.VERIFIER_FUNCTION;
+  const engine = createEngine({
+    invoke: fn ? lambdaInvoke({ region, functionName: fn, creds: () => credentialsFromEnv(process.env), timeoutMs: 900_000 }) : () => Promise.reject(new Error('VERIFIER_FUNCTION is not set')),
+  });
   if (cmd === 'missions') {
     out(`physics ${engine.physicsVersion}`);
     for (const m of engine.missions()) out(`${m.id}\t${m.version}\t${m.title}`);

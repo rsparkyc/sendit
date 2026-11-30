@@ -57,7 +57,8 @@
  * costs, and is the same for every player, so it does not favour one plan.
  *
  * HOW THE NUMBERS WERE SET. Every (mission, site) pair was solved through the
- * plan -> replay path with the shared solvers (test/helpers/campaign-solvers.ts:
+ * plan -> replay path with the shared solvers (on the TypeScript physics, before
+ * its retirement in #26; the solvers went with it:
  * the parking altitude chosen with the ascent model, the departure flown by
  * the upper stage and split across a separation when it runs dry, the upper
  * stage dropped after the departure); the plans are kept only in

@@ -9,7 +9,7 @@ export interface Config {
   readonly exposePlans: boolean;
   /** Largest request body accepted, bytes. */
   readonly maxBodyBytes: number;
-  /** Wall-clock budget for ephemeris building + replay of one submission, ms. */
+  /** Longest wait for the Rust verifier's answer on one submission, ms (its work is bounded by maxSteps; this catches an outage or a stall). */
   readonly replayBudgetMs: number;
   /** Integrator step budget per replay. */
   readonly maxSteps: number;
@@ -54,7 +54,7 @@ export function configFromEnv(env: Readonly<Record<string, string | undefined>>)
     ipSalt,
     exposePlans: env.EXPOSE_PLANS === 'true',
     maxBodyBytes: int(env.MAX_BODY_BYTES, 20_000),
-    replayBudgetMs: int(env.REPLAY_BUDGET_MS, 30_000),
+    replayBudgetMs: int(env.REPLAY_BUDGET_MS, 45_000),
     maxSteps: int(env.MAX_STEPS, 100_000),
     maxBoardLimit: 100,
     maxRankCount: int(env.MAX_RANK_COUNT, 10_000),

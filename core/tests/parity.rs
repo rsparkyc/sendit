@@ -1,5 +1,5 @@
 //! Native run of the parity suite against core/fixtures/generated/ (written by
-//! `pnpm core:vectors`). Each section is one test; a missing fixture fails.
+//! `sh core/scripts/fixtures.sh` from the frozen fixtures). Each section is one test; a missing fixture fails.
 
 use sendit_core::fixture::World;
 use sendit_core::parity::{self, Report};
@@ -11,7 +11,7 @@ fn dir() -> PathBuf {
 }
 fn read(name: &str) -> String {
     let p = dir().join(name);
-    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e} (run `pnpm core:vectors` first)", p.display()))
+    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e} (run `sh scripts/fixtures.sh` in core/ first)", p.display()))
 }
 fn check(r: Report) {
     println!("{}", r.summary());
@@ -91,7 +91,7 @@ fn corrector_propagations() {
 }
 fn asset() -> Vec<u8> {
     // SENDIT_ASSET: the checkpoint asset when the crate is not in the repository (mutation-check.py).
-    let p = std::env::var_os("SENDIT_ASSET").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/physics/data/checkpoints-1950-2100.bin"));
+    let p = std::env::var_os("SENDIT_ASSET").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/data/checkpoints-1950-2100.bin"));
     std::fs::read(&p).unwrap_or_else(|e| panic!("checkpoint asset {}: {e}", p.display()))
 }
 #[test]
