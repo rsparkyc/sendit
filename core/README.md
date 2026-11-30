@@ -35,7 +35,7 @@ composition with Kahan-compensated q and v, the generalised Stormer-Verlet
 1PN kick (implicit in v', fixed iteration count), the massive-body zonal and
 harmonic pair forces with their reactions, the stage-time construction
 `(t0 + n h) + c_i h`, and `exportState`/`importState`. The proof would be the
-checkpoint asset's bytes (`src/physics/data/checkpoints-1950-2100.bin`) and the
+checkpoint asset's bytes (`src/data/checkpoints-1950-2100.bin`) and the
 chunk coefficients of chunks -3..2, compared bit for bit. (Phase one's status; the integrator, the chunk builder, the plan codec,
 launch, ascent, events and replay have since been ported, see the layer
 sections below, and the pinned mission replays are reproduced; objectives,
@@ -46,7 +46,7 @@ the server or CI yet.)
 ## Running
 
 ```sh
-pnpm core:vectors                 # TypeScript -> core/fixtures/generated/ (~25 s, ~60 MB, gitignored)
+sh core/scripts/fixtures.sh       # frozen fixtures -> core/fixtures/generated/ (gitignored; test.sh runs it)
 sh core/scripts/test.sh           # no-FMA check, native parity, wasm parity (scalar + SIMD)
 python3 core/scripts/mutation-check.py   # every non-equivalent mutant must be caught
 cargo run --release --bin bench   # (in core/) native benchmark
@@ -55,15 +55,34 @@ node core/scripts/run-wasm.mjs bench [module.wasm] [--simd]
 
 ### Fixtures
 
-`core/ts/export-vectors.vec.ts` (vitest, with its own config so it is not part
-of `pnpm test`) runs the TypeScript and writes text records, one per line,
-with every number as 16 hex digits of its float64 bits. Chunk coefficients are
-raw little-endian files. The exporter wraps `Dop853` and `propagate` with
-`vi.mock` (without changing their arithmetic) to record derivative calls and
-the corrector's propagations. The fixtures are generated on demand and not
-checked in: they are a pure function of the sources, and the golden digests
-that pin them are checked in on both sides. A mismatch report names the record
-line, the inputs (in hex) and the first differing values.
+The parity vectors were written by the TypeScript physics (`core/ts/export-*.vec.ts`,
+vitest with its own config): text records, one per line, with every number as 16 hex
+digits of its float64 bits, and chunk coefficients as raw little-endian files. The
+exporter wrapped `Dop853` and `propagate` with `vi.mock` (without changing their
+arithmetic) to record derivative calls and the corrector's propagations. A mismatch
+report names the record line, the inputs (in hex) and the first differing values.
+
+**Frozen (retiring the TypeScript, #26).** The last TypeScript output is checked in
+under `core/fixtures/frozen/`, so the vectors no longer need the TypeScript to exist:
+
+- `*.txt.xz`: every text vector file, complete (322 MB raw, 22 MB compressed; nothing
+  was dropped). `core/scripts/fixtures.sh` unpacks them into `core/fixtures/generated/`,
+  where the parity suite has always read them.
+- `chunks.sha256`: the SHA-256 of each of the 25 TypeScript-built chunk files (1.6 MB
+  each, 40 MB, not checked in). `fixtures.sh` rebuilds them in the core from the
+  checkpoint asset (`src/bin/fixture_chunks.rs`) and refuses to continue unless every
+  file matches its frozen digest byte for byte; the parity suite then checks the wasm
+  builds, the sequential builds and the checkpoints against them as before.
+- `engine-full.json`, `planner.json`, `lambda-parity.json`: the end-to-end references
+  the TypeScript gave (`core/ts/frozen.ts`: a SHA-256 of a bit-exact canonical form of
+  every replay result, evaluation and sample of the engine-full corpus; of every planner
+  job's messages; the leaderboard's full response to every lambda-parity submission).
+  Written once with `FREEZE=1` while the TypeScript existed and its live comparison
+  passed in the same run.
+
+Unpacked, `fixtures/generated/` is byte-identical to a fresh `pnpm core:vectors` from
+the last TypeScript (checked when the files were frozen). `test/fixtures/golden.json`
+(#29) stays the independent cross-check across browsers and the server.
 
 ## How contraction and reassociation are guarded
 

@@ -123,8 +123,8 @@ jobs:
           if-no-files-found: error
 
   # The Rust core's own checks (core/README.md): clippy's ban on libm/FMA float methods (core/clippy.toml),
-  # the TypeScript vectors (pnpm core:vectors), then core/scripts/test.sh (data drift, no-FMA codegen,
-  # native parity, wasm parity scalar and SIMD, the native Lambda verifier against the TypeScript
+  # then core/scripts/test.sh (data drift, no-FMA codegen, the frozen parity fixtures unpacked by
+  # core/scripts/fixtures.sh, native parity, wasm parity scalar and SIMD, the native Lambda verifier against the TypeScript
   # leaderboard), and the wasm modules' import list. Twice: x86_64, and arm64 (the ARM Lambda's architecture:
   # the parity suite and the Lambda verifier must hold on it before the leaderboard can run natively).
   rust:
@@ -170,9 +170,6 @@ jobs:
         if: ${{ matrix.part == 'main' }}
         working-directory: core
         run: cargo clippy -j 4 --release --all-targets -- -A clippy::all -D clippy::disallowed_methods
-      - name: Generate the TypeScript vectors
-        if: ${{ matrix.part == 'main' }}
-        run: pnpm core:vectors
       - name: Core tests (core/scripts/test.sh)
         env:
           # check-no-fma.sh needs only macOS assembly; there is no macOS linker on Linux, so linking is a no-op.

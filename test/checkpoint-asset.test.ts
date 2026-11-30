@@ -1,5 +1,5 @@
 /**
- * The shipped checkpoint asset (src/physics/data/checkpoints-1950-2100.bin):
+ * The shipped checkpoint asset (src/data/checkpoints-1950-2100.bin):
  * up to date with the code, refused when mismatched, and giving chunks
  * bit-identical to sequential building from the epoch.
  */
@@ -17,7 +17,7 @@ import { J2000_BODIES } from '../src/physics/solar-system';
 // node:fs through a computed specifier: the project has no Node type definitions.
 const FS = 'node:fs';
 const { readFileSync } = (await import(/* @vite-ignore */ FS)) as { readFileSync: (u: URL) => Uint8Array };
-const BYTES = new Uint8Array(readFileSync(new URL('../src/physics/data/checkpoints-1950-2100.bin', import.meta.url)));
+const BYTES = new Uint8Array(readFileSync(new URL('../src/data/checkpoints-1950-2100.bin', import.meta.url)));
 const sameBits = (a: Float64Array, b: Float64Array) => a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
 
 describe('checkpoint asset', () => {

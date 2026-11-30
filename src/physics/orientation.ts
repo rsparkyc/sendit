@@ -4,7 +4,7 @@
  * periodic term NAIF pck00011.tpc lists) evaluated deterministically, and the
  * time-dependent spin pole that orients each body's zonal (J2, J4) field.
  *
- * ONE SOURCE: the constants are src/physics/data/iau-rotation.json, generated
+ * ONE SOURCE: the constants are src/data/iau-rotation.json, generated
  * from pck00011.tpc by scripts/gen-iau-rotation.py. The display
  * (src/app/body-rotation.ts: textures, drawn axes and equators) reads the same
  * file, and test/orientation.test.ts checks that display, launch code
@@ -40,7 +40,7 @@
  *
  * DETERMINISM: dmath sin/cos and exactly rounded + - * / sqrt floor only.
  */
-import data from './data/iau-rotation.json';
+import data from '../data/iau-rotation.json';
 import { DEG, sincos, sincosInto } from './dmath';
 
 /** One periodic term: A = angle[0] + angle[1] T (+ angle[2] T^2) degrees; amplitudes in degrees. */
@@ -63,7 +63,7 @@ export interface IauRotation {
   readonly nut?: readonly IauNutationTerm[];
 }
 
-/** The generated constants, by body id (src/physics/data/iau-rotation.json). */
+/** The generated constants, by body id (src/data/iau-rotation.json). */
 export const IAU_ROTATION: Readonly<Record<string, IauRotation>> = data.bodies as Record<string, IauRotation>;
 /** Provenance of IAU_ROTATION. */
 export const IAU_ROTATION_SOURCE: string = data.source;

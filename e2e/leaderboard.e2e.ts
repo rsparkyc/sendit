@@ -42,7 +42,7 @@ test.beforeAll(async () => {
     ssr: { noExternal: true, target: 'node' },
   });
   harness = await import(pathToFileURL(resolve(OUT, 'leaderboard-harness.mjs')).href);
-  checkpoints = new Uint8Array(readFileSync(resolve(ROOT, 'src/physics/data/checkpoints-1950-2100.bin')));
+  checkpoints = new Uint8Array(readFileSync(resolve(ROOT, 'src/data/checkpoints-1950-2100.bin')));
 });
 
 async function serve(page: Page, h: Handler): Promise<string[]> {

@@ -1,9 +1,10 @@
 #!/bin/sh
 # The core's full test command: static no-FMA check, native parity suite,
-# WebAssembly parity (scalar and SIMD128). Needs `pnpm core:vectors` first.
+# WebAssembly parity (scalar and SIMD128) against the frozen fixtures (core/fixtures/frozen,
+# unpacked by scripts/fixtures.sh).
 # From the repository root: sh core/scripts/test.sh [part]
 #   all (default)       everything below
-#   main                everything except engine-full.vec.ts (needs `pnpm core:vectors`)
+#   main                everything except engine-full.vec.ts
 #   engine-full-scalar  build, then engine-full.vec.ts on the scalar module only (no vectors needed)
 #   engine-full-simd    build, then engine-full.vec.ts on the SIMD module only (no vectors needed)
 # CI runs main, engine-full-scalar and engine-full-simd as parallel jobs per architecture (#39).
@@ -25,6 +26,7 @@ fi
 git diff --exit-code -- data
 test -z "$(git status --porcelain -- data)" || { git status --porcelain -- data; echo "core/data: untracked generated files"; exit 1; }
 sh scripts/check-no-fma.sh
+sh scripts/fixtures.sh
 cargo test -j 4 --release
 sh scripts/build.sh
 node scripts/run-wasm.mjs parity

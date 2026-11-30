@@ -18,7 +18,7 @@ import { replayOptions } from './replay-options';
 const FS = 'node:fs';
 const { readFileSync } = (await import(/* @vite-ignore */ FS)) as { readFileSync: (u: URL) => Uint8Array };
 const eph = new ReplayEphemeris();
-eph.installCheckpoints(new Uint8Array(readFileSync(new URL('../physics/data/checkpoints-1950-2100.bin', import.meta.url))));
+eph.installCheckpoints(new Uint8Array(readFileSync(new URL('../data/checkpoints-1950-2100.bin', import.meta.url))));
 const world = makeWorld(eph.physics, BODY_DATA);
 const DAY = 86400;
 

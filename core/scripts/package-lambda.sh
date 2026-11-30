@@ -25,7 +25,7 @@ out=target/lambda/pkg
 rm -rf "$out" target/lambda/lambda-rust.zip
 mkdir -p "$out"
 cp "target/lambda/$T/release/lambda" "$out/bootstrap"
-cp ../src/physics/data/checkpoints-1950-2100.bin "$out/checkpoints.bin"
+cp ../src/data/checkpoints-1950-2100.bin "$out/checkpoints.bin"
 chmod 755 "$out/bootstrap"
 # Fixed timestamps so the zip (and its content-hash S3 key) depends only on the bytes.
 touch -t 202001010000 "$out/bootstrap" "$out/checkpoints.bin"

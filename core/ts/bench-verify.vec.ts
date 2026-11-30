@@ -23,7 +23,7 @@ import { createEngine } from '../../server/leaderboard/ts-engine';
 const ON = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.BENCH === '1';
 
 it.skipIf(!ON)('leaderboard-path benchmark (TypeScript)', () => {
-  const asset = new Uint8Array(readFileSync(new URL('../../src/physics/data/checkpoints-1950-2100.bin', import.meta.url)));
+  const asset = new Uint8Array(readFileSync(new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url)));
   const unhex = (s: string) => (s === '-' ? '' : Buffer.from(s, 'hex').toString('utf8'));
   const subs = readFileSync(new URL('../fixtures/generated/objectives.txt', import.meta.url), 'utf8').split('\n').filter((l, i, a) => l.startsWith('verify ') && a[i + 1]?.startsWith('accepted')).map((l) => l.split(' ')).filter((t) => t[4] !== '-')
     .map((t) => ({ plan: unhex(t[1]), id: unhex(t[2]), version: unhex(t[3]), site: t[4] }));

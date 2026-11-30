@@ -190,7 +190,7 @@ def many(command: str, ts: list, center: str) -> list:
 
 def bodies_at(jd: float) -> list:
     """Every body of the J2000 set at jd, built as fetch-horizons.py builds J2000."""
-    data = json.loads((ROOT / "src/physics/data/solar-system-j2000.json").read_text())
+    data = json.loads((ROOT / "src/data/solar-system-j2000.json").read_text())
     by_id = {b["id"]: b for b in fh.BODIES}
     systems = {s["id"]: s for s in fh.SYSTEMS}
     out = {}

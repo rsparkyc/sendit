@@ -320,7 +320,7 @@ it('export objective vectors', () => {
   }
 
   // ---- the leaderboard's verdicts (engine.ts + service.ts submit order)
-  const engine = createEngine({ checkpoints: new Uint8Array(readFileSync(new URL('../../src/physics/data/checkpoints-1950-2100.bin', import.meta.url))) });
+  const engine = createEngine({ checkpoints: new Uint8Array(readFileSync(new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url))) });
   const verifyRec = (planStr: string, id: string, version: string, site: string | null) => {
     W.add('verify', hex(planStr), hex(id), hex(version), site ?? '-');
     const rej = (code: string, msg: string) => W.add('rejected', code, hex(msg), 'noflight');

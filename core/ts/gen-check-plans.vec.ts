@@ -17,7 +17,7 @@ import { encodePlan } from '../../src/mission/plan';
 import { solutionPlan } from '../../test/helpers/campaign-solutions';
 import { createEngine } from '../../server/leaderboard/ts-engine';
 
-const ASSET = new URL('../../src/physics/data/checkpoints-1950-2100.bin', import.meta.url).pathname;
+const ASSET = new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url).pathname;
 const OUT = new URL('../../scripts/leaderboard-check-plans.json', import.meta.url).pathname;
 
 it('writes the post-deploy check plans', () => {

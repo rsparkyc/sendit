@@ -34,6 +34,7 @@ import { calendarToTdb } from '../../src/app/time';
 import { defaultInclination, launchOpportunities } from '../../src/app/transfer';
 import { CAMPAIGN } from '../../src/mission/campaign';
 import { defaultSite, solutionPlan } from '../../test/helpers/campaign-solutions';
+import { digest, FREEZE, readFrozen, writeFrozen } from './frozen';
 
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 // Only with CORE_WASM (core/scripts/test.sh sets it right after building). `pnpm core:vectors` runs before the
@@ -48,7 +49,7 @@ function strip(m: FromPlanner): unknown {
 }
 
 it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the TypeScript planner bit for bit', async () => {
-  const asset = new Uint8Array(readFileSync(new URL('../../src/physics/data/checkpoints-1950-2100.bin', import.meta.url)));
+  const asset = new Uint8Array(readFileSync(new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url)));
   const engine = await CoreEngine.create(await compileCore(new Uint8Array(readFileSync(WASM!))), asset);
   const eph = new ReplayEphemeris();
   eph.installCheckpoints(asset);
@@ -223,6 +224,16 @@ it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the
     const d = firstDifference(a, b, jobs[q].name);
     if (d) diffs.push(d);
   }
+  // Every job's messages (timings and progress excepted), frozen from the TypeScript planner
+  // (core/fixtures/frozen/planner.json, FREEZE=1 writes it).
+  const got: Record<string, string> = {};
+  for (let q = 0; q < jobs.length; q++) {
+    const d = digest(coreRun[q].out.filter((m) => m.type !== 'progress').map(strip));
+    expect(digest(tsRun[q].out.filter((m) => m.type !== 'progress').map(strip)), jobs[q].name).toBe(d);
+    got[jobs[q].name] = d;
+  }
+  if (FREEZE) writeFrozen('planner', got);
+  else expect(got).toStrictEqual(readFrozen('planner'));
   const summary = jobs.map((j, q) => {
     const c = tsRun[q].out.find((m) => m.type === 'correct') as Extract<FromPlanner, { type: 'correct' }> | undefined;
     const it = c?.stages.reduce((s, x) => s + x.iterations, 0) ?? 0;
