@@ -1,6 +1,12 @@
 /**
  * Golden digests of Chebyshev ephemeris evaluation and of spacecraft
- * propagation on the real 29-body ephemeris.
+ * propagation on the real 29-body ephemeris, now computed by the Rust core
+ * (WebAssembly, in Node): the chunks it builds, evaluated by the app's
+ * Chebyshev evaluation (src/physics/chebyshev-ephemeris.ts), and its
+ * propagation through the planner's call (src/app/core-propagate.ts). The
+ * digests were recorded with the TypeScript physics; core/src/parity.rs checks
+ * the same ones natively. Skipped without a core module (core/scripts/test.sh
+ * runs it with CORE_WASM).
  *
  * Mission replays are compared bit for bit, so performance work on the
  * evaluation and derivative hot paths must not move a single bit. These
@@ -39,22 +45,26 @@
  * Jovian system (J2/J4, moons), each including every accepted step and dense
  * output samples.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
-import { ChebyshevEphemeris } from '../src/physics/chebyshev-ephemeris';
+import { describe, expect, it } from 'vitest';
+import type { ChebyshevEphemeris } from '../src/physics/chebyshev-ephemeris';
 import { DAY, J2000_BODIES, bodyIndex } from '../src/physics/solar-system';
-import { propagate, type Burn } from '../src/physics/types';
+import type { Burn } from '../src/physics/types';
+import { loadTestCore } from '../src/app/core-test-module';
+import { corePropagator } from '../src/app/core-propagate';
+import { sourcedEphemeris } from '../src/app/physics';
 // The pinned digests, shared with the Rust core (core/src/parity.rs).
 import GOLDEN from './fixtures/golden.json';
 
 const N = J2000_BODIES.length;
-let eph: ChebyshevEphemeris;
-let C: number;
-
-beforeAll(() => {
-  eph = new ChebyshevEphemeris();
-  C = eph.layout.chunkSpan;
-  eph.ensure(-2 * C, 3 * C - 1);
-}, 300_000);
+const engine = await loadTestCore();
+const eph: ChebyshevEphemeris = sourcedEphemeris((k) => {
+  engine!.ensureChunk(k);
+  const c = engine!.chunk(k);
+  if (!c) throw new Error(`the core built no chunk ${k}`);
+  return c;
+});
+const C = eph.layout.chunkSpan;
+const propagate = engine ? corePropagator(engine, { core: 0 }) : null!;
 
 /** Collects float64 bit patterns and hashes them (two independent 32-bit lanes). */
 class Digest {
@@ -138,7 +148,7 @@ function evalDigests(order: number[]): Record<string, string> {
   return Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.hex()]));
 }
 
-describe('ephemeris evaluation golden digests', () => {
+describe.skipIf(!engine)('ephemeris evaluation golden digests', () => {
   it('random times over chunks -2..2', () => {
     expect(evalDigests(times().random)).toEqual(GOLDEN.eval.random);
   }, 120_000);
@@ -162,7 +172,7 @@ function runDigest(y0: number[], t0: number, t1: number, burns: Burn[] = [], rto
   const r = propagate(eph, y0, t0, t1, burns, {
     rtol,
     dryMass: 500,
-    onStep: (t, y, interp, tPrev) => {
+    onStep: (t: number, y: ArrayLike<number>, interp: (t: number, out: Float64Array) => void, tPrev: number) => {
       d.add(t);
       d.addAll(y);
       interp(tPrev + (t - tPrev) * 0.37, tmp);
@@ -176,7 +186,7 @@ function runDigest(y0: number[], t0: number, t1: number, burns: Burn[] = [], rto
   return d.hex();
 }
 
-describe('propagation golden digests (real ephemeris)', () => {
+describe.skipIf(!engine)('propagation golden digests (real ephemeris)', () => {
   const EARTH = bodyIndex('earth');
   const JUPITER = bodyIndex('jupiter');
   const state = (b: number, t: number) => {

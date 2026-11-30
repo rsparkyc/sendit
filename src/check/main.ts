@@ -1,8 +1,10 @@
 /**
- * Cross-engine determinism check page. Two independent checks, each in its own worker:
+ * Cross-engine determinism check page. Four checks, each in its own worker, all in the Rust core
+ * (WebAssembly; the module is compiled once here and posted to each worker, as the game does):
  *  1. the canonical integrator scenario (src/fixtures/determinism.ts), compared component by component;
  *  2. the model-2 mission replay (src/fixtures/model2-replay.ts) on the real ephemeris, compared by digest;
- *  3. the staged replay with a vehicle ascent (src/fixtures/staged-replay.ts), compared by digest and the ascent's bits.
+ *  3. the staged replay with a vehicle ascent (src/fixtures/staged-replay.ts), compared by digest and the ascent's bits;
+ *  4. full replays of the fixtures and short campaign plans (src/fixtures/core-check.json).
  *
  * Machine-readable results for e2e/determinism.e2e.ts, always set, failure included, so a test
  * fails at once with the reason instead of waiting for a result that never comes:
@@ -17,7 +19,8 @@ import type { Model2Result } from './model2-worker';
 import * as STAGED from '../fixtures/staged-replay';
 import type { StagedResult } from './staged-worker';
 import type { CheckResult } from './worker';
-import type { CoreCheckInput, CoreCheckResult } from './core-worker';
+import type { CoreCheckResult } from './core-worker';
+import type { CoreCheckInput } from './load-core';
 import { CORE_WASM_URL, coreModule } from '../app/core-module';
 
 const NAMES = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'mass'];
@@ -108,14 +111,13 @@ function coreCheck(r: (CoreCheckResult & { verdict: 'PASS' | 'FAIL' }) | { verdi
   if ('error' in r) {
     v.textContent = `FAIL: ${r.error}`;
   } else {
-    const bad = r.cases.filter((c) => c.mismatch !== null || (c.pinned !== null && c.digest !== c.pinned)).length;
-    v.textContent = r.verdict === 'PASS' ? `PASS (${r.cases.length} replays bit-identical)` : `FAIL (${bad} of ${r.cases.length} replays differ)`;
+    const bad = r.cases.filter((c) => c.mismatch !== null).length;
+    v.textContent = r.verdict === 'PASS' ? `PASS (${r.cases.length} replays bit-identical to V8)` : `FAIL (${bad} of ${r.cases.length} replays differ)`;
     const rows = $('core-rows');
     for (const c of r.cases) {
-      const ok = c.mismatch === null && (c.pinned === null || c.digest === c.pinned);
+      const ok = c.mismatch === null;
       const tr = document.createElement('tr');
-      const why = c.mismatch ?? (ok ? 'match' : `TypeScript digest ${c.digest}, V8 ${c.pinned}`);
-      tr.append(cell(c.name), cell(c.digest), cell(c.coreDigest), cell(String(c.samples)), cell(ok ? (c.pinned ? 'match (and V8)' : 'match') : why, ok ? 'match' : 'mismatch'), cell(`${c.tsMs.toFixed(0)} / ${c.coreMs.toFixed(0)}`));
+      tr.append(cell(c.name), cell(c.coreDigest), cell(c.pinned), cell(String(c.samples)), cell(c.mismatch ?? 'match', ok ? 'match' : 'mismatch'), cell(c.coreMs.toFixed(0)));
       rows.append(tr);
     }
     $('core-time').textContent = `${r.loadMs.toFixed(0)} ms (module ${(r.moduleBytes / 1024).toFixed(0)} KiB); all of it ${r.totalMs.toFixed(0)} ms`;
@@ -172,7 +174,6 @@ worker.onmessage = (ev: MessageEvent<CheckResult | { error: string }>) => {
   document.body.dataset.result = v.textContent;
   updateTitle();
 };
-worker.postMessage(null);
 
 const m2 = new Worker(new URL('./model2-worker.ts', import.meta.url), { type: 'module' });
 const m2fail = (error: string) => model2({ verdict: 'FAIL', error });
@@ -184,7 +185,6 @@ m2.onmessage = (ev: MessageEvent<Model2Result | { error: string }>) => {
   const ok = r.model === MODEL && r.data === DATA && r.digest === DIGEST && r.outcome === 'completed';
   model2({ ...r, verdict: ok ? 'PASS' : 'FAIL' });
 };
-m2.postMessage(null);
 
 const st = new Worker(new URL('./staged-worker.ts', import.meta.url), { type: 'module' });
 const stfail = (error: string) => staged({ verdict: 'FAIL', error });
@@ -198,7 +198,6 @@ st.onmessage = (ev: MessageEvent<StagedResult | { error: string }>) => {
     r.ascent.upperPropellant === w.upperPropellant && r.ascent.deltaV === w.deltaV && r.ascent.totalDeltaV === w.totalDeltaV;
   staged({ ...r, verdict: ok ? 'PASS' : 'FAIL' });
 };
-st.postMessage(null);
 
 const co = new Worker(new URL('./core-worker.ts', import.meta.url), { type: 'module' });
 const cofail = (error: string) => coreCheck({ verdict: 'FAIL', error });
@@ -207,18 +206,19 @@ co.onmessageerror = () => cofail('worker message could not be read');
 co.onmessage = (ev: MessageEvent<CoreCheckResult | { error: string }>) => {
   if ('error' in ev.data) return cofail(ev.data.error);
   const r = ev.data;
-  const ok = r.cases.length > 0 && r.cases.every((c) => c.mismatch === null && (c.pinned === null || c.digest === c.pinned));
+  const ok = r.cases.length > 0 && r.cases.every((c) => c.mismatch === null);
   coreCheck({ ...r, verdict: ok ? 'PASS' : 'FAIL' });
 };
 {
-  // The module is compiled once here and posted to the worker, as the game does (core-module.ts).
+  // The module is compiled once here and posted to every worker, as the game does (core-module.ts).
   const t0 = performance.now();
+  const all = [worker, m2, st, co];
   coreModule().then(
     async (module) => {
       const compileMs = performance.now() - t0;
       const entry = performance.getEntriesByName(new URL(CORE_WASM_URL, location.href).href)[0] as PerformanceResourceTiming | undefined;
-      co.postMessage({ module, moduleBytes: entry?.decodedBodySize ?? 0, compileMs } satisfies CoreCheckInput);
+      for (const w of all) w.postMessage({ module, moduleBytes: entry?.decodedBodySize ?? 0, compileMs } satisfies CoreCheckInput);
     },
-    (e: unknown) => co.postMessage({ error: e instanceof Error ? e.message : String(e) } satisfies CoreCheckInput),
+    (e: unknown) => { for (const w of all) w.postMessage({ error: e instanceof Error ? e.message : String(e) } satisfies CoreCheckInput); },
   );
 }

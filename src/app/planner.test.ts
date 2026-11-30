@@ -6,22 +6,20 @@
  * The closest approach is always the one measured in the real replay.
  */
 import { describe, expect, it } from 'vitest';
-import { geocentricLatitudeDeg, launchSite, type MissionPlan } from './mission-layer';
+import { geocentricLatitudeDeg, launchSite, WORLD_FINGERPRINT, type MissionPlan } from './mission-layer';
 import { initialPlan, MISSIONS, SPACECRAFT_PRESETS, withLaunch } from './missions';
 import { addNode, setSpacecraft } from './nodes';
-import { ReplayEphemeris } from './physics';
+import { loadTestCore } from './core-test-module';
 import { plannerCore } from './planner-core';
 import { porkchopRequest } from './porkchop-view';
 import type { FromPlanner } from './protocol';
 import { calendarToTdb } from './time';
 import { defaultInclination, launchOpportunities } from './transfer';
 
-const FS = 'node:fs';
-const { readFileSync } = (await import(/* @vite-ignore */ FS)) as { readFileSync: (u: URL) => Uint8Array };
-const eph = new ReplayEphemeris();
-eph.installCheckpoints(new Uint8Array(readFileSync(new URL('../data/checkpoints-1950-2100.bin', import.meta.url))));
+// The planner on the Rust core (Node, wasm); skipped without a module (core-test-module.ts).
+const engine = await loadTestCore();
 const out: FromPlanner[] = [];
-const core = plannerCore(eph, (m) => out.push(m));
+const core = engine ? plannerCore(engine, (m) => out.push(m)) : null!;
 const DAY = 86400;
 const CRAFT = Number((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.CRAFT ?? 0);
 const date = (y: number, mo: number, d: number) => calendarToTdb({ year: y, month: mo, day: d, hour: 0, minute: 0, second: 0 });
@@ -51,9 +49,9 @@ async function transfer(arrival: string, dep: [number, number], arr: [number, nu
   const inc = defaultInclination(geocentricLatitudeDeg(launchSite(site)), (dla * 180) / Math.PI);
   const ops = launchOpportunities(site, vInf, tDep, inc, tDep - 2 * DAY, tDep).filter((o) => o.allowed && o.t < tDep - 3 * 3600);
   const op = ops.at(-1)!;
-  let plan: MissionPlan = setSpacecraft(initialPlan(MISSIONS[0], eph.physics ? '00000000' : ''), SPACECRAFT_PRESETS[CRAFT].craft);
+  let plan: MissionPlan = setSpacecraft(initialPlan(MISSIONS[0], WORLD_FINGERPRINT), SPACECRAFT_PRESETS[CRAFT].craft);
   plan = withLaunch(plan, { site, time: op.t, azimuthDeg: op.azimuthDeg, altitudeM: 200e3 });
-  plan = { ...plan, data: (await import('./mission-layer')).makeWorld(eph.physics, (await import('./physics')).BODY_DATA).fingerprint };
+  plan = { ...plan, data: WORLD_FINGERPRINT };
   core.departure({ type: 'departure', id: 2, plan, departure: 'earth', vInf, tDep, tArr });
   const d = take('departure');
   await core.correct({ type: 'correct', id: 3, plan: d.plan, missionId: 'sandbox', burn: d.index, target: { body: arrival, altitude, theta: null, tArr } });
@@ -65,7 +63,7 @@ async function transfer(arrival: string, dep: [number, number], arr: [number, nu
   return { g, k, tDep, c, d };
 }
 
-describe('planning aids end to end (real N-body replay)', () => {
+describe.skipIf(!engine)('planning aids end to end (the Rust core)', () => {
   it('Earth to Mars 2026: minimum near Nov 2026 at C3 9-11, refined to a 500 km flyby measured in the replay', async () => {
     const { g, k, tDep, c } = await transfer('mars', [date(2026, 9, 1), date(2026, 12, 31)], [date(2027, 6, 1), date(2027, 11, 1)], 500e3);
     expect(g.c3[k] / 1e6).toBeGreaterThan(8.5);
@@ -83,9 +81,7 @@ describe('planning aids end to end (real N-body replay)', () => {
   }, 300_000);
 
   it('target this flyby: a trans-lunar burn retargeted to 300 km at the Moon, earlier burns untouched', async () => {
-    const { makeWorld } = await import('./mission-layer');
-    const { BODY_DATA } = await import('./physics');
-    let plan = initialPlan(MISSIONS[0], makeWorld(eph.physics, BODY_DATA).fingerprint);
+    let plan = initialPlan(MISSIONS[0], WORLD_FINGERPRINT);
     plan = withLaunch(plan, { site: 'kourou', time: calendarToTdb({ year: 2027, month: 1, day: 10, hour: 20, minute: 23, second: 4 }), azimuthDeg: 62.7669, altitudeM: 200e3 });
     // A small trim burn first (must stay bit-identical), then a trans-lunar burn that misses.
     plan = addNode(plan, { t: 1500, dv: [2, 0, 0], frame: { kind: 'orbital', body: 'earth' }, engine: 0 }).plan;

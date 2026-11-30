@@ -1,12 +1,12 @@
 /**
- * The Rust core (core/, built to WebAssembly) as a replay engine: the same
- * call as mission-layer.ts replayWithSamples with replay-options.ts
- * replayOptions, computed bit for bit the same way (core/README.md has the
- * proof and the rules that keep it). No DOM: runs in a worker, a page or Node.
+ * The Rust core (core/, built to WebAssembly): the game's only physics
+ * engine. The scoring replay with trajectory samples and the mission's
+ * evaluation, the planner's propagations and the ephemeris chunks, bit for bit
+ * what the retired TypeScript physics computed (core/README.md has the proof
+ * and the rules that keep it). No DOM: runs in a worker, a page or Node.
  *
- * Not used by the game unless the feature flag (core-flag.ts) is on; the
- * module is fetched only then, once per page (core-module.ts), and the
- * compiled WebAssembly.Module is posted to each worker. The wasm file is
+ * The page fetches and compiles the module once (core-module.ts) and posts the
+ * compiled WebAssembly.Module to each worker. The wasm file is
  * built by core/scripts/build-web.sh into public/core/ (not checked in) and
  * emitted content-hashed by the build (vite.config.ts).
  *
@@ -22,7 +22,7 @@ export interface CoreReplay {
   finalT: number;
   finalState: number[];
   reason: string;
-  /** REPLAY_SAMPLE_STRIDE numbers per sample, as replayWithSamples. */
+  /** REPLAY_SAMPLE_STRIDE numbers per sample (t, position, velocity, mass). */
   samples: Float64Array;
 }
 
@@ -46,9 +46,11 @@ interface Exports {
   engine_evict(k: number): number;
   engine_propagate(y0: number, t0: number, t1: number, rtol: number, dry: number, burns: number, nb: number, record: number, denseFrom: number, denseAt: number, nAt: number): number;
   engine_result_ptr(): number;
+  determinism(): number;
+  determinism_ptr(): number;
 }
 
-/** A burn for CoreEngine.propagate (physics/spacecraft.ts Burn). */
+/** A burn for CoreEngine.propagate (physics/types.ts Burn). */
 export interface CoreBurn {
   tStart: number;
   duration: number;
@@ -72,7 +74,7 @@ export interface CorePropagation {
   steps: Float64Array;
 }
 
-/** The core's full replay: the same values as replayWithSamples + evaluateMission. */
+/** The core's full replay: the result, the mission's evaluation and the samples. */
 export interface CoreFullReplay {
   result: ReplayResult;
   evaluation: Evaluation | null;
@@ -124,10 +126,16 @@ export async function compileCore(src: string | BufferSource): Promise<WebAssemb
 export class CoreEngine {
   private constructor(private readonly x: Exports) {}
 
+  /** The canonical determinism scenario (src/fixtures/determinism.ts) flown in the core: the final [x, y, z, vx, vy, vz, mass]. */
+  determinism(): Float64Array {
+    if (this.x.determinism() !== 0) throw new Error(`core determinism: ${this.report()}`);
+    return new Float64Array(this.x.memory.buffer, this.x.determinism_ptr(), 7).slice();
+  }
+
   /**
    * An engine instance over the core's built-in world. `checkpoints`: the
    * checkpoint asset's bytes (chunks are then built from the nearest
-   * checkpoint, as ReplayEphemeris does); chunks can also be handed in.
+   * checkpoint); chunks can also be handed in.
    */
   static async create(module: WebAssembly.Module, checkpoints: Uint8Array | null): Promise<CoreEngine> {
     // env.on_step is only used by the core's benchmark; the engine never calls it.
@@ -171,9 +179,11 @@ export class CoreEngine {
   }
 
   /**
-   * The full replay: replayWithSamples(plan, world, replayOptions(def), perStep)
-   * and evaluateMission(def, result, world, plan.epoch, plan). `def` must be
-   * missionById(missionId)?.def ?? null (its objectives name the goals).
+   * The full replay: the scoring replay of `plan` with the options of mission
+   * `missionId` (a campaign mission's; the sandbox's spheres for any other id;
+   * none for "-"), perStep dense-output samples per step, and the mission's
+   * evaluation. `def` must be missionById(missionId)?.def ?? null (its
+   * objectives name the goals).
    */
   replayFull(plan: MissionPlan, missionId: string, def: MissionDefinition | null, perStep = 12): CoreFullReplay {
     const input = new TextEncoder().encode(`${missionId}\n${perStep}\n${encodePlan(plan)}`);
@@ -205,7 +215,7 @@ export class CoreEngine {
   }
 
   /**
-   * physics/spacecraft.ts propagate(ephem, y0, t0, t1, burns, { rtol, dryMass })
+   * A spacecraft propagation (core/src/spacecraft.rs propagate) from y0 at t0 to t1 with `burns`
    * over the engine's world (the replay's ephemeris and force model), in one
    * call. `steps`: also return one record per accepted step, with the
    * dense-output polynomial for steps with t >= denseFrom or containing a
@@ -243,7 +253,7 @@ export class CoreEngine {
     return out;
   }
 
-  /** replayWithSamples(plan, world, replayOptions(missionById(missionId)?.def ?? null), perStep). */
+  /** The scoring replay with samples, as replayFull without the evaluation. */
   replay(plan: MissionPlan, missionId: string, perStep = 12): CoreReplay {
     const input = new TextEncoder().encode(`${missionId}\n${perStep}\n${encodePlan(plan)}`);
     const p = this.put(input);
@@ -265,70 +275,4 @@ export class CoreEngine {
       samples,
     };
   }
-}
-
-/**
- * The first difference between two values (null if none): numbers by bits
- * (Object.is, so -0 and NaN count), arrays and typed arrays element by
- * element, objects key by key with undefined-valued keys treated as absent.
- */
-export function firstDifference(a: unknown, b: unknown, path = ''): string | null {
-  if (typeof a === 'number' || typeof b === 'number') {
-    return Object.is(a, b) ? null : `${path || 'value'}: core ${String(b)}, TypeScript ${String(a)}`;
-  }
-  if (a === b) return null;
-  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return `${path || 'value'}: core ${JSON.stringify(b)}, TypeScript ${JSON.stringify(a)}`;
-  if (ArrayBuffer.isView(a) || ArrayBuffer.isView(b) || Array.isArray(a) || Array.isArray(b)) {
-    const x = a as ArrayLike<unknown>;
-    const y = b as ArrayLike<unknown>;
-    if (Array.isArray(a) !== Array.isArray(b) || x.length !== y.length) return `${path}: length ${y.length}, TypeScript ${x.length}`;
-    for (let i = 0; i < x.length; i++) {
-      const d = firstDifference(x[i], y[i], `${path}[${i}]`);
-      if (d) return d;
-    }
-    return null;
-  }
-  const ra = a as Record<string, unknown>;
-  const rb = b as Record<string, unknown>;
-  const keys = new Set([...Object.keys(ra), ...Object.keys(rb)]);
-  for (const k of keys) {
-    if (ra[k] === undefined && rb[k] === undefined) continue;
-    if (!(k in rb) || rb[k] === undefined) return `${path}.${k}: missing in the core's result`;
-    if (!(k in ra) || ra[k] === undefined) return `${path}.${k}: only in the core's result`;
-    const d = firstDifference(ra[k], rb[k], `${path}.${k}`);
-    if (d) return d;
-  }
-  return null;
-}
-
-/** Compare the core's full replay with the TypeScript's: ReplayResult, Evaluation, every sample's bits. */
-export function compareFull(ts: { result: ReplayResult; evaluation: Evaluation | null; samples: Float64Array }, core: CoreFullReplay): string | null {
-  const a = new Uint32Array(ts.samples.buffer, ts.samples.byteOffset, ts.samples.length * 2);
-  const b = new Uint32Array(core.samples.buffer, core.samples.byteOffset, core.samples.length * 2);
-  if (a.length !== b.length) return `${core.samples.length} sample values, TypeScript ${ts.samples.length}`;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return `sample value ${i >> 1} differs (${core.samples[i >> 1]} vs TypeScript ${ts.samples[i >> 1]})`;
-  return firstDifference(ts.result, core.result, 'result') ?? firstDifference(ts.evaluation, core.evaluation, 'evaluation');
-}
-
-/**
- * Compare a core replay with the TypeScript's (digest, outcome, steps, final
- * time and state, every sample bit for bit). Returns null when identical, or
- * the first difference.
- */
-export function compareReplays(
-  ts: { result: { outcome: string; digest: string; steps: number; finalT: number; finalState: readonly number[] }; samples: Float64Array },
-  core: CoreReplay,
-): string | null {
-  const r = ts.result;
-  if (r.outcome !== core.outcome) return `outcome ${core.outcome}, TypeScript ${r.outcome}`;
-  if (r.digest !== core.digest) return `digest ${core.digest}, TypeScript ${r.digest}`;
-  if (r.steps !== core.steps) return `steps ${core.steps}, TypeScript ${r.steps}`;
-  if (!Object.is(r.finalT, core.finalT)) return `final t ${core.finalT}, TypeScript ${r.finalT}`;
-  if (r.finalState.length !== core.finalState.length) return `final state length ${core.finalState.length}, TypeScript ${r.finalState.length}`;
-  for (let i = 0; i < r.finalState.length; i++) if (!Object.is(r.finalState[i], core.finalState[i])) return `final state [${i}] ${core.finalState[i]}, TypeScript ${r.finalState[i]}`;
-  const a = new Uint32Array(ts.samples.buffer, ts.samples.byteOffset, ts.samples.length * 2);
-  const b = new Uint32Array(core.samples.buffer, core.samples.byteOffset, core.samples.length * 2);
-  if (a.length !== b.length) return `${core.samples.length} sample values, TypeScript ${ts.samples.length}`;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return `sample value ${i >> 1} differs (${core.samples[i >> 1]} vs TypeScript ${ts.samples[i >> 1]})`;
-  return null;
 }

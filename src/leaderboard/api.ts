@@ -47,22 +47,23 @@ export interface MeRequest {
 
 /**
  * POST /api/leaderboard/core-report -> 202 { ok: true }. Telemetry for the
- * Rust core's rollout (src/app/core-report.ts): a shadow-mode mismatch or a
- * core error, logged by the server (CloudWatch, "msg":"core-report"), never
+ * Rust core (src/app/core-report.ts): a core error (the module did not load,
+ * or a run failed), logged by the server (CloudWatch, "msg":"core-report"), never
  * stored. No personal data. Rate-limited per address and overall.
  */
 export interface CoreReport {
-  readonly kind: 'mismatch' | 'error';
-  readonly mode: 'shadow' | 'on';
+  readonly kind: 'error';
+  /** Always 'on' (the core is the only engine; kept for the log format). */
+  readonly mode: 'on';
   /** Which part of the app ran the core. */
   readonly surface: 'replay' | 'pool' | 'planner';
   /** Mission id (a-z, 0-9, '-'), or null (sandbox, or not known). */
   readonly missionId: string | null;
-  /** The TypeScript flight's digest (16 hex), or null. */
+  /** The flight's digest (16 hex), or null (not known). */
   readonly digest: string | null;
   /** Browser engine family (from the user agent; the UA string is not sent). */
   readonly browser: 'chromium' | 'webkit' | 'firefox' | 'other';
-  /** The first mismatching field, or the error message (printable ASCII, at most 200 characters). */
+  /** The error message (printable ASCII, at most 200 characters). */
   readonly field: string;
 }
 

@@ -492,6 +492,30 @@ pub extern "C" fn engine_ensure_chunk(k: i32) {
     })
 }
 
+thread_local! {
+    static DETERMINISM: RefCell<[f64; 7]> = const { RefCell::new([0.0; 7]) };
+}
+
+/// The canonical determinism scenario (parity::determinism_scenario): 7 floats at
+/// determinism_ptr; returns 0, or 1 on error (report_ptr). Needs no engine or world.
+#[unsafe(no_mangle)]
+pub extern "C" fn determinism() -> u32 {
+    match parity::determinism_scenario() {
+        Ok(y) => {
+            DETERMINISM.with(|r| *r.borrow_mut() = y);
+            0
+        }
+        Err(e) => {
+            REPORT.with(|rep| *rep.borrow_mut() = format!("{e:?}"));
+            1
+        }
+    }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn determinism_ptr() -> *const f64 {
+    DETERMINISM.with(|r| r.as_ptr() as *const f64)
+}
+
 /// Chunk k's coefficients (float64), null / 0 when absent.
 #[unsafe(no_mangle)]
 pub extern "C" fn engine_chunk_ptr(k: i32) -> *const f64 {

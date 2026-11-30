@@ -176,7 +176,7 @@ export class ChunkPool {
       this.stats.lastCoreError = m.message;
       this.failed = true;
       console.warn('sendit core (chunk pool):', m.message);
-      reportCore({ kind: 'error', surface: 'pool', missionId: null, field: m.message || 'core error' });
+      reportCore({ surface: 'pool', missionId: null, field: m.message || 'core error' });
       coreFailed(m.message);
       return;
     }

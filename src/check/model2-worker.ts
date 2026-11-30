@@ -1,19 +1,14 @@
 /// <reference lib="webworker" />
 /**
- * The model-2 mission replay of src/fixtures/model2-replay.ts, computed exactly as
- * src/app/model2-replay.test.ts computes the V8 reference: the real Chebyshev
- * ephemeris from the checkpoint asset, the app's world (Earth and Moon gravity
- * fields, time-dependent poles) and the sandbox replay options. No WebGL and
- * none of the app's UI, so it runs in every engine on a headless runner.
- *
- * The checkpoint asset is required here: the app falls back to integrating from
- * J2000 when it is missing (correct, only far slower), but a proof run must not
- * silently take that path, so a failed fetch is reported as an error.
+ * The model-2 mission replay of src/fixtures/model2-replay.ts, flown in the Rust
+ * core as the game flies it (CoreEngine.replay, sandbox options): the core
+ * builds the flight's chunks from the checkpoint asset, then replays. No WebGL
+ * and none of the app's UI, so it runs in every engine on a headless runner.
  */
-import { makePlan, makeWorld, PHYSICS_MODEL, replayWithSamples } from '../app/mission-layer';
-import { BODY_DATA, ReplayEphemeris } from '../app/physics';
-import { replayOptions } from '../app/replay-options';
+import { makePlan, PHYSICS_MODEL, WORLD_FINGERPRINT } from '../app/mission-layer';
+import { Ephemeris } from '../app/physics';
 import { PLAN } from '../fixtures/model2-replay';
+import { onCore } from './load-core';
 
 export interface Model2Result {
   model: number;
@@ -22,39 +17,21 @@ export interface Model2Result {
   outcome: string;
   /** Chunks built for the flight span. */
   chunks: number;
-  /** Wall time, ms: checkpoint fetch and install, chunk building, the replay itself, and all of it. */
+  /** Wall time, ms: checkpoint fetch, chunk building, the replay itself, and all of it. */
   fetchMs: number;
   chunkMs: number;
   replayMs: number;
   totalMs: number;
 }
 
-self.onmessage = async () => {
-  try {
-    const t0 = performance.now();
-    const eph = new ReplayEphemeris();
-    await eph.loadCheckpoints();
-    const t1 = performance.now();
-    const ka = eph.chunkIndex(PLAN.epoch - 3600);
-    const kb = eph.chunkIndex(PLAN.epoch + PLAN.duration + 3600);
-    const span = eph.physics.layout.chunkSpan;
-    const built = eph.ensure(eph.physics.t0 + ka * span, eph.physics.t0 + kb * span);
-    const t2 = performance.now();
-    const world = makeWorld(eph.physics, BODY_DATA);
-    const r = replayWithSamples(makePlan({ ...PLAN, data: world.fingerprint }), world, replayOptions(null));
-    const t3 = performance.now();
-    self.postMessage({
-      model: PHYSICS_MODEL,
-      data: world.fingerprint,
-      digest: r.result.digest,
-      outcome: r.result.outcome,
-      chunks: built.length,
-      fetchMs: t1 - t0,
-      chunkMs: t2 - t1,
-      replayMs: t3 - t2,
-      totalMs: t3 - t0,
-    } satisfies Model2Result);
-  } catch (e) {
-    self.postMessage({ error: e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e) });
-  }
-};
+onCore((engine, { fetchMs, t0 }): Model2Result => {
+  const t1 = performance.now();
+  const layout = new Ephemeris();
+  const ka = layout.chunkIndex(PLAN.epoch - 3600);
+  const kb = layout.chunkIndex(PLAN.epoch + PLAN.duration + 3600);
+  for (let k = ka; k <= kb; k++) engine.ensureChunk(k);
+  const t2 = performance.now();
+  const r = engine.replay(makePlan({ ...PLAN, data: WORLD_FINGERPRINT }), 'sandbox', 6);
+  const t3 = performance.now();
+  return { model: PHYSICS_MODEL, data: WORLD_FINGERPRINT, digest: r.digest, outcome: r.outcome, chunks: kb - ka + 1, fetchMs, chunkMs: t2 - t1, replayMs: t3 - t2, totalMs: t3 - t0 };
+});

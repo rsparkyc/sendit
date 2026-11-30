@@ -1,5 +1,5 @@
-// Runs the parity-vector exporter (core/ts/*.vec.ts), not part of `pnpm test`.
-// `pnpm core:vectors` writes core/fixtures/generated/ (gitignored).
+// The core's end-to-end checks against the frozen TypeScript results (core/ts/*.vec.ts), not part of
+// `pnpm test`; core/scripts/test.sh runs them with CORE_WASM / LAMBDA_BIN.
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({

@@ -1,7 +1,7 @@
 /**
- * The planner worker on the Rust core ('on' mode, src/app/core-propagate.ts)
- * against the TypeScript, in V8 (Node), by bits, on the planner's own jobs
- * (planner-core.ts, exactly what the worker runs):
+ * The planner worker on the Rust core (src/app/core-propagate.ts, planner-core.ts,
+ * exactly what the worker runs), in V8 (Node), against the retired TypeScript
+ * planner by bits, on the planner's own jobs:
  *  - transfers from porkchop grids (Earth to Mars and to Venus 2026): the
  *    minimum-C3 cell and a second finite cell away from it, each through
  *    departure (parking-orbit propagation, planDeparture) and the staged
@@ -9,36 +9,33 @@
  *  - campaign references (lunar orbit, Venus flyby, Mars flyby): the corrector
  *    retargeting the transfer burn, and the lunar retarget of planner.test.ts.
  *
- * Two checks. Per call: while the jobs run on the TypeScript, every
- * propagation is also flown in the core and compared (final t, state,
- * accepted and rejected counts; every step's t, tPrev and state; every
- * interpolation the caller asked for, at the same times; errors on both
- * sides). End to end: the jobs run again with the core installed as the
- * planner's propagator, and every message they post must equal the
- * TypeScript run's (numbers by Object.is), timings excepted.
- * Run by core/scripts/test.sh (CORE_WASM=path; default the scalar build).
+ * Every message the jobs post (numbers by bits, timings and progress
+ * excepted) is digested and compared with the TypeScript planner's, frozen in
+ * core/fixtures/frozen/planner.json before the TypeScript physics was deleted
+ * (until then this test also compared every propagation call with the
+ * TypeScript's, step by step). The porkchop jobs start their departure from
+ * frozen inputs (see `frozenInputs`). Run by core/scripts/test.sh (CORE_WASM=path).
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { compileCore, CoreEngine, firstDifference } from '../../src/app/core-engine';
-import { corePropagator, type CorePropagateStats } from '../../src/app/core-propagate';
-import { geocentricLatitudeDeg, launchSite, makeWorld, type MissionPlan } from '../../src/app/mission-layer';
+import { compileCore, CoreEngine } from '../../src/app/core-engine';
+import type { CorePropagateStats } from '../../src/app/core-propagate';
+import { geocentricLatitudeDeg, launchSite, WORLD_FINGERPRINT, type MissionPlan } from '../../src/app/mission-layer';
 import { initialPlan, MISSIONS, SPACECRAFT_PRESETS, withLaunch } from '../../src/app/missions';
 import { addNode, setSpacecraft } from '../../src/app/nodes';
-import { BODY_DATA, ReplayEphemeris } from '../../src/app/physics';
 import { plannerCore } from '../../src/app/planner-core';
-import { setPropagator, tsPropagate, type Propagator } from '../../src/app/planning-layer';
+import { setPropagator } from '../../src/app/planning-layer';
 import { porkchopRequest } from '../../src/app/porkchop-view';
 import type { FromPlanner } from '../../src/app/protocol';
 import { calendarToTdb } from '../../src/app/time';
 import { defaultInclination, launchOpportunities } from '../../src/app/transfer';
 import { CAMPAIGN } from '../../src/mission/campaign';
 import { defaultSite, solutionPlan } from '../../test/helpers/campaign-solutions';
-import { digest, FREEZE, readFrozen, writeFrozen } from './frozen';
+import { digest, readFrozen } from './frozen';
 
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
-// Only with CORE_WASM (core/scripts/test.sh sets it right after building). `pnpm core:vectors` runs before the
-// build, and in CI core/target is restored from a cache, so a default path would load a stale module (#38).
+// Only with CORE_WASM (core/scripts/test.sh sets it right after building): in CI core/target is restored
+// from a cache, so a default path would load a stale module (#38).
 const WASM = ENV.CORE_WASM;
 const DAY = 86400;
 const date = (y: number, mo: number, d: number) => calendarToTdb({ year: y, month: mo, day: d, hour: 0, minute: 0, second: 0 });
@@ -48,76 +45,11 @@ function strip(m: FromPlanner): unknown {
   return JSON.parse(JSON.stringify(m, (k, v: unknown) => (k === 'ms' ? undefined : v instanceof Float64Array ? Array.from(v, (x) => (Object.is(x, -0) ? '-0' : Number.isNaN(x) ? 'NaN' : x)) : typeof v === 'number' && !Number.isFinite(v) ? String(v) : Object.is(v, -0) ? '-0' : v)));
 }
 
-it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the TypeScript planner bit for bit', async () => {
+it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the frozen TypeScript planner bit for bit', async () => {
   const asset = new Uint8Array(readFileSync(new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url)));
   const engine = await CoreEngine.create(await compileCore(new Uint8Array(readFileSync(WASM!))), asset);
-  const eph = new ReplayEphemeris();
-  eph.installCheckpoints(asset);
-  const fp = makeWorld(eph.physics, BODY_DATA).fingerprint;
-  const stats: CorePropagateStats = { core: 0, typescript: 0, reruns: 0 };
-  const failures: string[] = [];
-  const viaCore = corePropagator(engine, stats, (m) => failures.push(m));
-
-  // Per-call check: the TypeScript drives the planner; each call is re-flown in the core.
-  const calls = { n: 0, steps: 0, interps: 0, errors: 0, mismatches: [] as string[] };
-  const checking: Propagator = (ephem, y0, t0, t1, burns, opts) => {
-    calls.n++;
-    const rec: { t: number; tPrev: number; y: Float64Array; q: { t: number; out: Float64Array }[] }[] = [];
-    const user = opts.onStep;
-    let ts: ReturnType<Propagator> | null = null;
-    let tsErr: unknown = null;
-    try {
-      ts = tsPropagate(ephem, y0, t0, t1, burns, {
-        ...opts,
-        onStep: user && ((t, y, interp, tPrev) => {
-          const r = { t, tPrev, y: y.slice(), q: [] as { t: number; out: Float64Array }[] };
-          rec.push(r);
-          return user(t, y, (tq, out) => { interp(tq, out); r.q.push({ t: tq, out: out.slice() }); }, tPrev);
-        }),
-      });
-    } catch (e) {
-      tsErr = e;
-    }
-    const reruns = stats.reruns;
-    let i = 0;
-    const bad = (m: string) => { if (calls.mismatches.length < 20) calls.mismatches.push(`call ${calls.n}: ${m}`); };
-    let core: ReturnType<Propagator> | null = null;
-    // A core propagation error re-runs in TypeScript (stats.reruns), which then throws the TypeScript's error.
-    try {
-      core = viaCore(ephem, y0, t0, t1, burns, {
-        ...opts,
-        onStep: user && ((t, y, interp, tPrev) => {
-          const r = rec[i++];
-          if (!r) { bad(`core step ${i - 1} beyond the TypeScript's ${rec.length}`); return; }
-          const d = firstDifference([r.t, r.tPrev, r.y], [t, tPrev, y]);
-          if (d) bad(`step ${i - 1}: ${d}`);
-          calls.steps++;
-          const out = new Float64Array(7);
-          for (const q of r.q) {
-            interp(q.t, out);
-            calls.interps++;
-            const dq = firstDifference(q.out, out);
-            if (dq) bad(`step ${i - 1} interpolate(${q.t}): ${dq}`);
-          }
-        }),
-      });
-    } catch (e) {
-      if (!tsErr) bad(`core threw ${String(e)}, TypeScript did not`);
-      else if (String(e) !== String(tsErr)) bad(`core rerun threw ${String(e)}, TypeScript ${String(tsErr)}`);
-    }
-    if (tsErr) {
-      calls.errors++;
-      if (stats.reruns === reruns) bad(`TypeScript threw ${String(tsErr)}, the core did not report an error`);
-      throw tsErr;
-    }
-    if (stats.reruns !== reruns) bad('the core reported an error, TypeScript did not');
-    else if (core) {
-      if (user && i !== rec.length) bad(`core ${i} steps, TypeScript ${rec.length}`);
-      const d = firstDifference({ t: ts!.t, y: ts!.y, accepted: ts!.accepted, rejected: ts!.rejected }, { t: core.t, y: core.y, accepted: core.accepted, rejected: core.rejected });
-      if (d) bad(d);
-    }
-    return ts!;
-  };
+  const fp = WORLD_FINGERPRINT;
+  const stats: CorePropagateStats = { core: 0 };
 
   // The jobs.
   type Job = { name: string; run: (core: ReturnType<typeof plannerCore>, out: FromPlanner[]) => Promise<void> };
@@ -130,10 +62,8 @@ it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the
   // and the launch geometry are TypeScript planning math whose libm calls (pow, acosh, sinh...) differ in
   // the last bit between machines, so the frozen check starts the departure from fixed inputs and leaves
   // the grid itself out (it propagates nothing).
-  const hex = (x: number) => { const b = new DataView(new ArrayBuffer(8)); b.setFloat64(0, x); return b.getBigUint64(0).toString(16).padStart(16, '0'); };
   const unhex = (h: string) => { const b = new DataView(new ArrayBuffer(8)); b.setBigUint64(0, BigInt('0x' + h)); return b.getFloat64(0); };
-  const frozenInputs: Record<string, string[]> = FREEZE ? {} : (readFrozen('planner') as { inputs: Record<string, string[]> }).inputs;
-  const inputs: Record<string, string[]> = {};
+  const frozenInputs: Record<string, string[]> = (readFrozen('planner') as { inputs: Record<string, string[]> }).inputs;
   const transfer = (arrival: string, dep: [number, number], arr: [number, number], altitude: number, cell: 'min' | 'other'): Job => ({
     name: `earth-${arrival} porkchop ${cell}`,
     run: async (core, out) => {
@@ -161,7 +91,6 @@ it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the
       const inc = defaultInclination(geocentricLatitudeDeg(launchSite(site)), (dla * 180) / Math.PI);
       const op = launchOpportunities(site, vInf, tDep, inc, tDep - 2 * DAY, tDep).filter((o) => o.allowed && o.t < tDep - 3 * 3600).at(-1)!;
       const name = `earth-${arrival} porkchop ${cell}`;
-      inputs[name] = [...vInf, tDep, tArr, op.t, op.azimuthDeg].map(hex);
       const f = frozenInputs[name]?.map(unhex);
       if (f) {
         [vInf[0], vInf[1], vInf[2]] = f;
@@ -205,13 +134,12 @@ it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the
     })),
   ];
 
-  const runAll = async (p: Propagator) => {
-    setPropagator(p);
+  const runAll = async () => {
     const res: { name: string; out: FromPlanner[]; ms: number }[] = [];
     try {
       for (const j of jobs) {
         const out: FromPlanner[] = [];
-        const core = plannerCore(eph, (m) => out.push(m));
+        const core = plannerCore(engine, (m) => out.push(m), stats);
         const s = performance.now();
         try {
           await j.run(core, out);
@@ -226,43 +154,22 @@ it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the
     return res;
   };
 
-  // Each engine twice (the first run builds its chunks; the second is timed), then the per-call check.
-  const tsRun = await runAll(tsPropagate);
-  const before = { ...stats };
-  const coreRun = await runAll(viaCore);
-  const coreCalls = stats.core - before.core;
-  const tsRun2 = await runAll(tsPropagate);
-  const coreRun2 = await runAll(viaCore);
-  await runAll(checking);
+  // Twice: the first run builds its chunks; the second is timed.
+  const coreRun = await runAll();
+  const coreCalls = stats.core;
+  const coreRun2 = await runAll();
 
-  const diffs: string[] = [];
-  for (let q = 0; q < jobs.length; q++) {
-    const a = tsRun[q].out.filter((m) => m.type !== 'progress').map(strip);
-    const b = coreRun[q].out.filter((m) => m.type !== 'progress').map(strip);
-    const d = firstDifference(a, b, jobs[q].name);
-    if (d) diffs.push(d);
-  }
   // Every job's messages (timings and progress excepted), frozen from the TypeScript planner
-  // (core/fixtures/frozen/planner.json, FREEZE=1 writes it).
+  // (core/fixtures/frozen/planner.json; never re-recorded to make a test pass).
   const got: Record<string, string> = {};
-  for (let q = 0; q < jobs.length; q++) {
-    const d = digest(coreRun[q].out.filter((m) => m.type !== 'progress').map(strip));
-    expect(digest(tsRun[q].out.filter((m) => m.type !== 'progress').map(strip)), jobs[q].name).toBe(d);
-    got[jobs[q].name] = d;
-  }
-  if (FREEZE) writeFrozen('planner', { digests: got, inputs });
-  else expect(got).toStrictEqual((readFrozen('planner') as { digests: Record<string, string> }).digests);
+  for (let q = 0; q < jobs.length; q++) got[jobs[q].name] = digest(coreRun[q].out.filter((m) => m.type !== 'progress').map(strip));
+  expect(got).toStrictEqual((readFrozen('planner') as { digests: Record<string, string> }).digests);
   const summary = jobs.map((j, q) => {
-    const c = tsRun[q].out.find((m) => m.type === 'correct') as Extract<FromPlanner, { type: 'correct' }> | undefined;
+    const c = coreRun[q].out.find((m) => m.type === 'correct') as Extract<FromPlanner, { type: 'correct' }> | undefined;
     const it = c?.stages.reduce((s, x) => s + x.iterations, 0) ?? 0;
-    return `${j.name}: ${c ? `${c.ok ? 'ok' : 'failed'}, ${c.stages.length} stages, ${it} iterations` : 'no correct'}; TypeScript ${tsRun2[q].ms.toFixed(0)} ms, core ${coreRun2[q].ms.toFixed(0)} ms`;
+    return `${j.name}: ${c ? `${c.ok ? 'ok' : 'failed'}, ${c.stages.length} stages, ${it} iterations` : 'no correct'}; ${coreRun2[q].ms.toFixed(0)} ms`;
   });
-  const tsMs = tsRun2.reduce((s, r) => s + r.ms, 0);
   const coreMs = coreRun2.reduce((s, r) => s + r.ms, 0);
-  console.log(`planner on the core: ${calls.n} propagations checked (${calls.steps} steps, ${calls.interps} interpolations, ${calls.errors} errors on both sides), ${coreCalls} flown in the core end to end (${stats.reruns} core errors re-run in TypeScript); jobs TypeScript ${tsMs.toFixed(0)} ms, core ${coreMs.toFixed(0)} ms (x${(tsMs / coreMs).toFixed(2)})\n  ${summary.join('\n  ')}`);
-  expect(failures).toEqual([]);
-  expect(calls.mismatches).toEqual([]);
-  expect(diffs).toEqual([]);
-  expect(calls.n).toBeGreaterThan(100);
-  expect(calls.interps).toBeGreaterThan(1000);
+  console.log(`planner on the core: ${coreCalls} propagations; jobs ${coreMs.toFixed(0)} ms\n  ${summary.join('\n  ')}`);
+  expect(coreCalls).toBeGreaterThan(100);
 });

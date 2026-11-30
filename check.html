@@ -28,7 +28,7 @@
   </head>
   <body>
     <h1>sendit: cross-browser determinism check</h1>
-    <p>Runs the canonical mission scenario in a Web Worker and compares the final state bit for bit with the value recorded on V8 (Node).</p>
+    <p>Every check runs in the Rust core compiled to WebAssembly, in Web Workers, as the game does, and compares bit for bit with the values recorded on V8 (Node). First the canonical integrator scenario: its final state.</p>
     <div id="verdict">Running…</div>
     <div class="scroll">
       <table>
@@ -37,7 +37,7 @@
       </table>
     </div>
     <h2>Model-2 mission replay</h2>
-    <p>Flies the fixture mission (real ephemeris from the checkpoint asset, Earth and Moon gravity fields, time-dependent poles) in a second worker and compares its digest with the V8 value.</p>
+    <p>Flies the fixture mission (ephemeris chunks built from the checkpoint asset, Earth and Moon gravity fields, time-dependent poles) in a second worker and compares its digest with the V8 value.</p>
     <div id="m2-verdict">Running…</div>
     <dl>
       <dt>Digest</dt><dd id="m2-digest" class="mono">–</dd>
@@ -50,12 +50,12 @@
       <dt>Digest and ascent bits</dt><dd id="st-digest" class="mono">–</dd>
       <dt>Time (in worker)</dt><dd id="st-time">–</dd>
     </dl>
-    <h2>Rust core (WebAssembly) against the TypeScript</h2>
-    <p>Flies the two fixtures above and the initial plan of every short campaign mission twice in a fourth worker: in TypeScript and in the Rust core compiled to WebAssembly (which builds its own chunks from the checkpoint asset and computes its own replay options). Compares outcome, digest, steps, final state and every trajectory sample bit for bit, and the fixtures' digests with the V8 values.</p>
+    <h2>Full replays against V8</h2>
+    <p>Flies the two fixtures above and the initial plan of every short campaign mission in a fourth worker, with the game's own call, and compares each digest and a SHA-256 of the whole result, the mission evaluation and every trajectory sample with the values recorded on V8.</p>
     <div id="core-verdict">Running…</div>
     <div class="scroll">
       <table>
-        <thead><tr><th>Case</th><th>TypeScript digest</th><th>Core digest</th><th>Samples</th><th>Result</th><th>TS / core ms</th></tr></thead>
+        <thead><tr><th>Case</th><th>Digest</th><th>V8 digest</th><th>Samples</th><th>Result</th><th>ms</th></tr></thead>
         <tbody id="core-rows"></tbody>
       </table>
     </div>

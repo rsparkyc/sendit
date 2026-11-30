@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { browserFamily, coreReportBody, coreReports, reportCore } from './core-report';
-import { coreMode, DEFAULT_CORE_MODE } from './core-flag';
+
 
 describe('core-report', () => {
   it('sends the engine family, never the user agent', () => {
@@ -11,19 +11,14 @@ describe('core-report', () => {
   });
 
   it('bounds and cleans the free text', () => {
-    const b = coreReportBody({ kind: 'mismatch', mode: 'shadow', surface: 'replay', missionId: 'leo-1', digest: '0123456789abcdef', field: `é${'x'.repeat(300)}` }, 'Firefox/1');
+    const b = coreReportBody({ kind: 'error', mode: 'on', surface: 'replay', missionId: 'leo-1', digest: '0123456789abcdef', field: `é${'x'.repeat(300)}` }, 'Firefox/1');
     expect(b.field).toHaveLength(200);
     expect(b.field.startsWith('?x')).toBe(true);
     expect(Object.keys(b).sort()).toEqual(['browser', 'digest', 'field', 'kind', 'missionId', 'mode', 'surface']);
   });
 
   it('reports each distinct problem once, at most five per page', () => {
-    for (let i = 0; i < 8; i++) for (let j = 0; j < 2; j++) reportCore({ kind: 'error', mode: 'on', surface: 'pool', missionId: null, digest: null, field: `e${i}` });
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 2; j++) reportCore({ surface: 'pool', missionId: null, field: `e${i}` });
     expect({ sent: coreReports.sent, dropped: coreReports.dropped }).toEqual({ sent: 5, dropped: 3 });
-  });
-
-  it('the flag defaults to on in every build', () => {
-    expect(DEFAULT_CORE_MODE).toBe('on');
-    expect(coreMode()).toBe(DEFAULT_CORE_MODE);
   });
 });

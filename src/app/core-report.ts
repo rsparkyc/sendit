@@ -1,10 +1,9 @@
 /**
- * Rust core telemetry: a shadow-mode mismatch or a core error is posted to the
+ * Rust core telemetry: a core error (load or run) is posted to the
  * leaderboard server's POST /api/leaderboard/core-report, which logs it to
  * CloudWatch (the read function's log group, `"msg":"core-report"`). No
- * personal data: the kind, the flag mode, which part of the app, the mission
- * id, the TypeScript flight digest, the browser engine family and the first
- * difference (or the error message), truncated. Only production builds send;
+ * personal data: which part of the app, the mission id, the browser engine
+ * family and the error message, truncated. Only production builds send;
  * at most MAX_REPORTS distinct reports per page load (the server rate-limits
  * per address too). Every report is counted (window.sendit.coreReports) and
  * was already logged with console.warn by the caller.
@@ -40,8 +39,8 @@ export function coreReportBody(r: Omit<CoreReport, 'browser'>, ua: string): Core
   };
 }
 
-export function reportCore(r: Omit<CoreReport, 'browser'>): void {
-  const body = coreReportBody(r, globalThis.navigator?.userAgent ?? '');
+export function reportCore(r: Pick<CoreReport, 'surface' | 'missionId' | 'field'>): void {
+  const body = coreReportBody({ kind: 'error', mode: 'on', digest: null, ...r }, globalThis.navigator?.userAgent ?? '');
   const key = `${body.kind}|${body.surface}|${body.missionId}|${body.field}`;
   if (seen.has(key)) return;
   seen.add(key);

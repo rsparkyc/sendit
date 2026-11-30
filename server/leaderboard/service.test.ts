@@ -598,7 +598,7 @@ describe('launch sites: per-site and all-sites boards', () => {
 });
 
 describe('core-report (Rust core telemetry)', () => {
-  const report = { kind: 'mismatch', mode: 'shadow', surface: 'replay', missionId: 'leo-1', digest: '0123456789abcdef', browser: 'webkit', field: 'result.events[3].t: 1 vs TypeScript 2' };
+  const report = { kind: 'error', mode: 'on', surface: 'replay', missionId: 'leo-1', digest: '0123456789abcdef', browser: 'webkit', field: 'the physics engine (Rust core) failed: unreachable' };
 
   it('logs a valid report (nothing stored but the rate-limit counters) and answers 202', async () => {
     const h = new Harness();
@@ -610,7 +610,7 @@ describe('core-report (Rust core telemetry)', () => {
 
   it('rejects unknown fields and values, and free text outside printable ASCII', async () => {
     const h = new Harness();
-    for (const body of [{ ...report, ua: 'Mozilla/5.0' }, { ...report, kind: 'x' }, { ...report, missionId: 'A B' }, { ...report, digest: 'zz' }, { ...report, field: 'é' }, { ...report, field: '' }, { ...report, field: 'x'.repeat(201) }, [report]]) {
+    for (const body of [{ ...report, ua: 'Mozilla/5.0' }, { ...report, kind: 'x' }, { ...report, kind: 'mismatch' }, { ...report, mode: 'shadow' }, { ...report, missionId: 'A B' }, { ...report, digest: 'zz' }, { ...report, field: 'é' }, { ...report, field: '' }, { ...report, field: 'x'.repeat(201) }, [report]]) {
       const r = await h.call('POST', '/api/leaderboard/core-report', { body });
       expect(r.status, JSON.stringify(body)).toBeGreaterThanOrEqual(400);
     }

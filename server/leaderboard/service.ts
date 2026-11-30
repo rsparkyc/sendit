@@ -91,8 +91,8 @@ function fields<K extends string>(body: unknown, keys: readonly K[], optional: r
   return norm as Record<K, string>;
 }
 
-const CORE_KINDS = ['mismatch', 'error'];
-const CORE_MODES = ['shadow', 'on'];
+const CORE_KINDS = ['error'];
+const CORE_MODES = ['on'];
 const CORE_SURFACES = ['replay', 'pool', 'planner'];
 const CORE_BROWSERS = ['chromium', 'webkit', 'firefox', 'other'];
 /** Core reports per window: per address, and over every address (bounds the log volume). */

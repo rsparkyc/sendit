@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ChebyshevEphemeris } from '../src/physics/chebyshev-ephemeris';
+import type { ChebyshevEphemeris } from '../src/physics/chebyshev-ephemeris';
+import { installCorePropagator, realEphemeris } from './helpers/real-world';
 import { J2000_BODIES } from '../src/physics/solar-system';
 import { bForPeriapsis, correctBurn } from '../src/planning/corrector';
 import { flyToTarget, planDeparture } from '../src/planning/departure';
@@ -7,13 +8,15 @@ import { CASES, DAY, ENGINE, EPHEM_SPAN, setupCase } from './helpers/planning-ca
 
 let ephem: ChebyshevEphemeris;
 beforeAll(() => {
-  ephem = new ChebyshevEphemeris();
+  if (!realEphemeris) return;
+  ephem = realEphemeris;
+  installCorePropagator();
   ephem.ensure(...EPHEM_SPAN);
 }, 300000);
 
 const AIM_ALTITUDE = 500e3;
 
-describe('differential corrector from the Lambert first guess (finite burn, full N-body model)', () => {
+describe.skipIf(!realEphemeris)('differential corrector from the Lambert first guess (finite burn, full N-body model)', () => {
   for (const c of CASES) {
     it(`${c.name}: converges onto a ${AIM_ALTITUDE / 1e3} km flyby`, () => {
       const { p, tArr, t0, parking, target } = setupCase(ephem, c);

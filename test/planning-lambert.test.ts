@@ -3,27 +3,37 @@ import { cross, dot, ECLIPTIC_POLE_ICRF, keplerPropagate, norm, sub, type Vec3 }
 import { lambertStats, solveLambert } from '../src/planning/lambert';
 
 /**
- * Independent check by direct integration (a classical fixed-step RK4 in
- * AU / solar time units, test-only: the game's integrator is the Rust core's).
- * Used where the universal-variable Kepler propagator is itself ill-conditioned
- * (hyperbolas at hundreds of times escape speed).
+ * Independent check by direct integration (an adaptive Dormand-Prince 5(4)
+ * integrator in AU / solar time units, test-only: the game's integrator is the
+ * Rust core's). Used where the universal-variable Kepler propagator is itself
+ * ill-conditioned (hyperbolas at hundreds of times escape speed).
  */
 function integratedResidual(r1: Vec3, r2: Vec3, v1: Vec3, tof: number): number {
-  const n = 20000;
-  const h = tof / n;
   const f = (y: number[]): number[] => {
     const r = Math.sqrt(y[0] * y[0] + y[1] * y[1] + y[2] * y[2]);
     const k = -1 / (r * r * r);
     return [y[3], y[4], y[5], k * y[0], k * y[1], k * y[2]];
   };
+  const A = [[], [1 / 5], [3 / 40, 9 / 40], [44 / 45, -56 / 15, 32 / 9], [19372 / 6561, -25360 / 2187, 64448 / 6561, -212 / 729], [9017 / 3168, -355 / 33, 46732 / 5247, 49 / 176, -5103 / 18656], [35 / 384, 0, 500 / 1113, 125 / 192, -2187 / 6784, 11 / 84]];
+  const B5 = [35 / 384, 0, 500 / 1113, 125 / 192, -2187 / 6784, 11 / 84, 0];
+  const B4 = [5179 / 57600, 0, 7571 / 16695, 393 / 640, -92097 / 339200, 187 / 2100, 1 / 40];
   let y = [...r1, ...v1];
-  const add = (a: number[], b: number[], c: number) => a.map((x, i) => x + c * b[i]);
-  for (let i = 0; i < n; i++) {
-    const k1 = f(y);
-    const k2 = f(add(y, k1, h / 2));
-    const k3 = f(add(y, k2, h / 2));
-    const k4 = f(add(y, k3, h));
-    y = y.map((x, q) => x + (h / 6) * (k1[q] + 2 * k2[q] + 2 * k3[q] + k4[q]));
+  let t = 0;
+  let h = tof / 1000;
+  const tol = 1e-13;
+  for (let n = 0; t < tof && n < 2_000_000; n++) {
+    if (t + h > tof) h = tof - t;
+    const k: number[][] = [];
+    for (let st = 0; st < 7; st++) k.push(f(y.map((x, q) => x + h * A[st].reduce((a, c, m) => a + c * k[m][q], 0))));
+    const y5 = y.map((x, q) => x + h * B5.reduce((a, c, m) => a + c * k[m][q], 0));
+    const y4 = y.map((x, q) => x + h * B4.reduce((a, c, m) => a + c * k[m][q], 0));
+    let err = 0;
+    for (let q = 0; q < 6; q++) err = Math.max(err, Math.abs(y5[q] - y4[q]) / (tol * (1 + Math.max(Math.abs(y[q]), Math.abs(y5[q])))));
+    if (err <= 1) {
+      t += h;
+      y = y5;
+    }
+    h *= Math.min(5, Math.max(0.2, 0.9 * Math.pow(err || 1e-10, -1 / 5)));
   }
   return norm(sub([y[0], y[1], y[2]], r2)) / norm(r2);
 }

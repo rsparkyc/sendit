@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { decodePlan, encodePlan, fromBase64Url, LIMITS, makePlan, PlanError, toBase64Url, validatePlan, type MissionPlan, type PlanBurn } from '../src/mission/plan';
-import { earthOnlyWorld } from './helpers/mission-worlds';
 
 const burn = (start: number, i = 0): PlanBurn => ({
   start,

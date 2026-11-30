@@ -10,11 +10,11 @@
 import type { ChunkPool } from './chunk-pool';
 import type { Ephemeris } from './physics';
 import type { FromPlanner, ToPlanner } from './protocol';
-import { coreMode } from './core-flag';
 import { reportCore } from './core-report';
+import { coreFailed } from './core-failure';
 import { coreModule } from './core-module';
 
-type Job = Exclude<ToPlanner, { type: 'chunks' } | { type: 'cancel' } | { type: 'core' } | { type: 'core-module' }>;
+type Job = Exclude<ToPlanner, { type: 'chunks' } | { type: 'cancel' } | { type: 'core-module' }>;
 type Result<T extends Job['type']> = Extract<FromPlanner, { type: T }>;
 export type Progress = (label: string, done: number, total: number) => void;
 
@@ -30,14 +30,10 @@ export class PlannerClient {
   private current: { id: number; type: Job['type']; reject: (e: Error) => void; release: () => void } | null = null;
   private listeners = new Map<number, (m: FromPlanner) => void>();
   /** Propagations of terminated workers (cancelled jobs), so the counts below cover the session. */
-  private past = { core: 0, typescript: 0, reruns: 0 };
-  private latest = { core: 0, typescript: 0, reruns: 0 };
-  /**
-   * Rust core (core-flag.ts 'on'): propagations the planner ran in the core or
-   * in TypeScript after a fallback (reruns: core propagation errors re-run in
-   * TypeScript), core errors (each one a worker falling back to TypeScript).
-   */
-  readonly core = { mode: coreMode(), core: 0, typescript: 0, reruns: 0, errors: 0, last: null as string | null };
+  private past = 0;
+  private latest = 0;
+  /** Propagations the planner ran (all in the Rust core) and core load errors (the last message). */
+  readonly core = { core: 0, errors: 0, last: null as string | null };
 
   constructor(private readonly eph: Ephemeris, private readonly pool: ChunkPool) {
     this.worker = this.spawn();
@@ -52,25 +48,23 @@ export class PlannerClient {
         this.core.errors++;
         this.core.last = m.message;
         console.warn('sendit core (planner):', m.message);
-        reportCore({ kind: 'error', mode: 'on', surface: 'planner', missionId: null, digest: null, field: m.message || 'core error' });
+        reportCore({ surface: 'planner', missionId: null, field: m.message || 'core error' });
+        coreFailed(m.message);
         return;
       }
       if (m.type === 'core-stats') {
-        this.latest = { core: m.core, typescript: m.typescript, reruns: m.reruns };
-        for (const k of ['core', 'typescript', 'reruns'] as const) this.core[k] = this.past[k] + this.latest[k];
+        this.latest = m.core;
+        this.core.core = this.past + this.latest;
         return;
       }
       this.listeners.get(m.id)?.(m);
     };
     w.onerror = (e) => console.error('planner worker:', e.message);
-    if (this.core.mode === 'on') {
-      // The page compiles the module once (core-module.ts); each worker gets the compiled module.
-      w.postMessage({ type: 'core', mode: 'on' } satisfies ToPlanner);
-      coreModule().then(
-        (module) => w.postMessage({ type: 'core-module', module, error: null } satisfies ToPlanner),
-        (e: unknown) => w.postMessage({ type: 'core-module', module: null, error: e instanceof Error ? e.message : String(e) } satisfies ToPlanner),
-      );
-    }
+    // The page compiles the module once (core-module.ts); each worker gets the compiled module.
+    coreModule().then(
+      (module) => w.postMessage({ type: 'core-module', module, error: null } satisfies ToPlanner),
+      (e: unknown) => w.postMessage({ type: 'core-module', module: null, error: e instanceof Error ? e.message : String(e) } satisfies ToPlanner),
+    );
     return w;
   }
 
@@ -88,8 +82,8 @@ export class PlannerClient {
     if (c.type === 'porkchop') this.worker.postMessage({ type: 'cancel', id: c.id } satisfies ToPlanner);
     else {
       this.worker.terminate();
-      for (const k of ['core', 'typescript', 'reruns'] as const) this.past[k] += this.latest[k];
-      this.latest = { core: 0, typescript: 0, reruns: 0 };
+      this.past += this.latest;
+      this.latest = 0;
       this.worker = this.spawn();
     }
     c.reject(new Cancelled());

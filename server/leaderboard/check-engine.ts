@@ -1,37 +1,29 @@
 /**
- * REFERENCE ONLY (tests, vectors, parity): the TypeScript leaderboard engine
- * that verified submissions before the Rust core took over (engine.ts invokes
- * core/src/bin/lambda.rs now). Kept so the unit tests and core/ts parity
- * tests can compare against the TypeScript physics; it goes when src/physics
- * does. Nothing the Lambda bundle ships imports it.
- *
- * The leaderboard's former single adapter to the game code (as src/app/mission-layer.ts
- * is for the app).
+ * TEST REFERENCE: the verifier protocol's checks without the physics, for the
+ * leaderboard's unit tests (test-kit.ts). Production verifies in the Rust core
+ * (engine.ts invokes core/src/bin/lambda.rs); this answers the same requests
+ * with the mission layer's TypeScript decoder and rules and a stand-in `fly`
+ * the test supplies, so ranking and abuse tests run in milliseconds. Nothing
+ * the Lambda bundle ships imports it. The core's own answers are checked in
+ * core/ts/lambda-parity.vec.ts (frozen) and by the e2e leaderboard harness.
  *
  * It owns:
  *  - the mission catalogue as the leaderboard sees it (id + version), built
  *    from the mission layer's exported definitions;
  *  - the rules a plan must obey: the mission layer's own conformance check
  *    (spacecraft, duration, start kind, sites, window, altitude) plus a few
- *    server limits (dates inside the checkpoint asset, tolerance range);
- *  - the world (real ephemeris + checkpoint asset) and the replay +
- *    objective evaluation that produce the authoritative result, with the
- *    mission layer's quantised leaderboard keys;
- *  - a bounded module-scope cache of built ephemeris chunks.
+ *    server limits (dates inside the checkpoint asset, tolerance range).
  *
  * WHEN THE MISSION LAYER CHANGES. Only this file needs to follow: `catalogue`
  * (where the definitions come from), `defaultCatalogue`, `versionOf` and `checkRules`.
  */
-import { ChebyshevEphemeris } from '../../src/physics/chebyshev-ephemeris';
-import { ASSET_FIRST_DAY, ASSET_LAST_DAY, installCheckpointAsset } from '../../src/physics/checkpoint-asset';
-import { J2000_BODIES } from '../../src/physics/solar-system';
+import { ASSET_FIRST_DAY, ASSET_LAST_DAY } from '../../src/physics/checkpoint-asset';
 import * as campaign from '../../src/mission/campaign';
 import { LAUNCH_SITES } from '../../src/mission/launch';
-import { allowedSites, checkPlanConformance, evaluate, missionReplayOptions, type Evaluation, type MissionDefinition } from '../../src/mission/objectives';
+import { allowedSites, checkPlanConformance, type MissionDefinition } from '../../src/mission/objectives';
 import { decodePlan, encodePlan, LIMITS, PlanError, validatePlanIssues, type MissionPlan } from '../../src/mission/plan';
-import { replay, type ReplayOptions, type ReplayResult } from '../../src/mission/replay';
 import { SAMPLE_MISSIONS } from '../../src/mission/samples';
-import { PHYSICS_MODEL, worldFromBodyData, type MissionWorld } from '../../src/mission/world';
+import { PHYSICS_MODEL, WORLD_FINGERPRINT } from '../../src/mission/world';
 import type { Invoke, VerifierReply } from './engine';
 
 /**
@@ -43,7 +35,6 @@ export const SCORE_HIGHER_IS_BETTER = true;
 
 const DAY = 86400;
 const YEAR = 365.25 * DAY;
-const CHUNK_MARGIN = 3600;
 
 export interface MissionInfo {
   readonly id: string;
@@ -234,81 +225,22 @@ function isoOf(tdb: number): string {
   return new Date(Date.UTC(2000, 0, 1, 12) + tdb * 1000).toISOString().slice(0, 10);
 }
 
-// ---------------------------------------------------------------------- world
+// ---------------------------------------------------------------------- engine
 
 export interface EngineOptions {
-  /** Checkpoint asset bytes (src/data/checkpoints-1950-2100.bin). Without them chunk builds are far slower. */
-  readonly checkpoints?: Uint8Array;
-  /** Most built chunks kept in memory (LRU). */
-  readonly maxChunks?: number;
-  /** Replace the expensive part (tests). Default: real replay + evaluate. */
-  readonly fly?: (plan: MissionPlan, m: MissionInfo, opts: VerifyOptions) => Verdict;
+  /** The flight (a stand-in: there is no physics here). */
+  readonly fly: (plan: MissionPlan, m: MissionInfo, opts: VerifyOptions) => Verdict;
   /** Replace the catalogue (tests). */
   readonly catalogue?: readonly MissionDefinition[];
 }
 
-export function createEngine(o: EngineOptions = {}): Engine {
+export function createEngine(o: EngineOptions): Engine {
   const catalogue = buildCatalogue(o.catalogue ?? defaultCatalogue());
   const byId = new Map(catalogue.map((m) => [m.id, m]));
-  const eph = new ChebyshevEphemeris(J2000_BODIES);
-  if (o.checkpoints) installCheckpointAsset(eph, J2000_BODIES, o.checkpoints);
-  const world: MissionWorld = worldFromBodyData(eph, J2000_BODIES);
-  const maxChunks = o.maxChunks ?? 160;
-  const lastUse = new Map<number, number>();
-  let clock = 0;
-
-  const span = (plan: MissionPlan): [number, number] => [eph.chunkIndex(plan.epoch - CHUNK_MARGIN), eph.chunkIndex(plan.epoch + plan.duration + CHUNK_MARGIN)];
-
-  const missingChunks = (plan: MissionPlan): number => {
-    const [a, b] = span(plan);
-    let n = 0;
-    for (let k = a; k <= b; k++) if (!eph.hasChunk(k)) n++;
-    return n;
-  };
-
-  /** Build the plan's chunks one at a time (deadline checked between builds), then evict LRU. */
-  const prepare = (plan: MissionPlan, deadline: number): boolean => {
-    const [a, b] = span(plan);
-    const tick = ++clock;
-    for (let k = a; k <= b; k++) {
-      if (!eph.hasChunk(k)) {
-        if (Date.now() > deadline) return false;
-        const t = eph.t0 + k * eph.layout.chunkSpan;
-        eph.ensure(t, t);
-      }
-      lastUse.set(k, tick);
-    }
-    const built = eph.builtChunks();
-    if (built.length > maxChunks) {
-      const victims = built.filter((k) => k < a || k > b).sort((x, y) => (lastUse.get(x) ?? 0) - (lastUse.get(y) ?? 0)).slice(0, built.length - maxChunks);
-      eph.evict(victims);
-      for (const k of victims) lastUse.delete(k);
-    }
-    return true;
-  };
-
-  const realFly = (plan: MissionPlan, m: MissionInfo, opts: VerifyOptions): Verdict => {
-    const t0 = Date.now();
-    if (!prepare(plan, opts.deadline)) return verdict('timeout', null, null, 'ran out of time building the ephemeris', Date.now() - t0);
-    const ro: ReplayOptions = {
-      ...missionReplayOptions(m.def),
-      maxSteps: opts.maxSteps,
-      allowVersionMismatch: opts.allowVersionMismatch,
-      shouldStop: () => Date.now() > opts.deadline,
-    };
-    const r = replay(plan, world, ro);
-    const ms = Date.now() - t0;
-    if (r.outcome === 'aborted') return verdict('timeout', r, null, 'replay ran out of time', ms);
-    if (r.outcome === 'step-limit' || r.outcome === 'event-limit') return verdict('limit', r, null, r.reason, ms);
-    if (r.outcome === 'invalid-plan' || r.outcome === 'version-mismatch' || r.outcome === 'unsupported-start') return verdict('invalid', r, null, r.reason, ms);
-    if (r.outcome === 'physics-error') return verdict('error', r, null, r.reason, ms);
-    return verdict('ok', r, evaluate(m.def, r, world, plan.epoch, plan), r.reason, ms);
-  };
-
   return {
     model: PHYSICS_MODEL,
-    fingerprint: world.fingerprint,
-    physicsVersion: `${PHYSICS_MODEL}.${world.fingerprint}`,
+    fingerprint: WORLD_FINGERPRINT,
+    physicsVersion: `${PHYSICS_MODEL}.${WORLD_FINGERPRINT}`,
     missions: () => catalogue,
     mission: (id) => byId.get(id),
     decode: (s) => {
@@ -320,26 +252,8 @@ export function createEngine(o: EngineOptions = {}): Engine {
     },
     encode: encodePlan,
     checkRules: (plan, m) => checkRules(plan, m.def),
-    missingChunks,
-    verify: o.fly ?? realFly,
-  };
-}
-
-function verdict(status: Verdict['status'], r: ReplayResult | null, ev: Evaluation | null, reason: string, ms: number): Verdict {
-  // Rank on the mission layer's quantised keys (what the player sees); raw values only if it gives none.
-  const keys = ev?.keys;
-  return {
-    status,
-    success: status === 'ok' && ev !== null && ev.success,
-    score: keys?.score ?? ev?.score ?? 0,
-    deltaV: keys ? keys.deltaV / 10 : (ev?.deltaV ?? r?.deltaV ?? 0),
-    missionTime: keys ? keys.time : (ev?.missionTime ?? r?.elapsed ?? 0),
-    digest: r?.digest ?? '',
-    outcome: r?.outcome ?? status,
-    reason,
-    objectives: ev ? [...ev.objectives.map((x) => ({ kind: x.objective.kind, ok: x.ok, detail: x.detail })), ...(ev.ruleViolations ?? []).map((d) => ({ kind: 'rule', ok: false, detail: d }))] : [],
-    ms,
-    steps: r?.steps ?? 0,
+    missingChunks: () => 0,
+    verify: o.fly,
   };
 }
 
@@ -349,7 +263,7 @@ export type { MissionPlan };
 /**
  * The reference engine behind the verifier protocol (engine.ts Invoke), as
  * core/src/bin/lambda.rs `direct` answers it: lets the unit tests run the
- * service with the TypeScript replay or a fake `fly`. A 'timeout' verdict of
+ * service with a fake `fly`. A 'timeout' verdict of
  * the fly throws (as a verifier that does not answer).
  */
 export function tsInvoke(e: Engine): Invoke {

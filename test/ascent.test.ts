@@ -9,7 +9,6 @@ import { launchGeometry, launchSite, launchToParams } from '../src/mission/launc
 import { checkPlanConformance, fixedLaunch, vehicleLaunch, type MissionDefinition } from '../src/mission/objectives';
 import { makePlan, type MissionPlan, type Stage } from '../src/mission/plan';
 import { vehicleSpec, VEHICLES, withSpacecraft } from '../src/mission/vehicles';
-import { realWorld } from './helpers/real-world';
 
 const EARTH = { gm: 3.986004418e14, radius: 6378136.6 };
 const SC: Stage = { wetMass: 5000, dryMass: 1500, engines: [{ thrust: 20e3, isp: 320 }] };

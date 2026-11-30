@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ChebyshevEphemeris } from '../src/physics/chebyshev-ephemeris';
+import type { ChebyshevEphemeris } from '../src/physics/chebyshev-ephemeris';
+import { realEphemeris } from './helpers/real-world';
 import { J2000_BODIES } from '../src/physics/solar-system';
 import { tdbToIso, utcToTdb } from '../src/planning/bodies';
 import { evaluateChain, optimizeChain } from '../src/planning/flyby';
@@ -15,11 +16,12 @@ const M10 = ['earth', 'venus', 'mercury'];
 const M10_TIMES = [utcToTdb(1973, 11, 3 + 17.75 / 24), utcToTdb(1974, 2, 5 + 17 / 24), utcToTdb(1974, 3, 29 + 20.8 / 24)];
 
 beforeAll(() => {
-  ephem = new ChebyshevEphemeris();
+  if (!realEphemeris) return;
+  ephem = realEphemeris;
   ephem.ensure(utcToTdb(1973, 1, 1), 0);
 }, 600000);
 
-describe('flyby chain', () => {
+describe.skipIf(!realEphemeris)('flyby chain', () => {
   it('Mariner 10 Earth-Venus-Mercury at the flown dates is a near-ballistic Venus flyby at roughly the flown altitude', () => {
     const r = evaluateChain(ephem, J2000_BODIES, M10, M10_TIMES);
     const v = r.flybys[0];
