@@ -17,7 +17,7 @@
 import type { Evaluation, MissionPlan, ReplayResult } from './mission-layer';
 import type { Ephemeris } from './physics';
 import type { FromReplay, ToReplay } from './protocol';
-import { coreMode, type CoreMode } from './core-flag';
+import { coreDebug, coreMode, type CoreMode } from './core-flag';
 import { coreModule } from './core-module';
 import { reportCore } from './core-report';
 
@@ -81,6 +81,9 @@ export class ReplayClient {
    */
   readonly core: { mode: CoreMode; compared: number; mismatches: number; errors: number; fallbacks: number; coreRuns: number; tsRuns: number; last: string | null; lastTsMs: number; lastCoreMs: number } =
     { mode: coreMode(), compared: 0, mismatches: 0, errors: 0, fallbacks: 0, coreRuns: 0, tsRuns: 0, last: null, lastTsMs: 0, lastCoreMs: 0 };
+
+  /** Per-comparison console lines (core-flag.ts coreDebug); mismatches and errors are always logged. */
+  private readonly coreDebug = coreDebug();
 
   constructor(
     private readonly eph: Ephemeris,
@@ -206,7 +209,7 @@ export class ReplayClient {
         c.last = m.mismatch;
         console.warn(`sendit core (shadow): replay ${m.id} differs from the TypeScript: ${m.mismatch}`);
         reportCore({ kind: 'mismatch', mode: 'shadow', surface: 'replay', missionId: m.missionId || null, digest: m.digest, field: m.mismatch });
-      } else {
+      } else if (this.coreDebug) {
         console.info(`sendit core (shadow): replay ${m.id} bit-identical (${m.samples} samples; TypeScript ${m.tsMs.toFixed(0)} ms, core ${m.coreMs.toFixed(0)} ms)`);
       }
       return;

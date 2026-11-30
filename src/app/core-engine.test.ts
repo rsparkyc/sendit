@@ -10,8 +10,8 @@ import * as STAGED from '../fixtures/staged-replay';
 const FS = 'node:fs';
 const { existsSync, readFileSync } = (await import(/* @vite-ignore */ FS)) as { existsSync: (u: URL) => boolean; readFileSync: (u: URL) => Uint8Array<ArrayBuffer> };
 
-it('the Rust core is off unless the flag turns it on', () => {
-  expect(coreMode()).toBe('off');
+it('the Rust core is on unless the flag turns it off', () => {
+  expect(coreMode()).toBe('on');
 });
 
 // The core's module is built by core/scripts/build-web.sh (CI builds it for the browser
