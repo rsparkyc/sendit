@@ -375,15 +375,39 @@ Reality check:
 
 **The campaign references.** The per-site reference solutions
 (`test/fixtures/campaign-solutions.json`) and the `CAMPAIGN_SITES` table in
-`src/mission/campaign-sites.ts` were written by `pnpm gen:campaign-sites`
-(`scripts/gen-campaign-sites.py`) from the logs of solvers that ran on the TypeScript physics;
-those solvers went with it. Each reference's total delta-v and time are stored in the
+`src/mission/campaign-sites.ts` are written by `scripts/gen-campaign-sites.py` from the logs
+of the campaign reference solver. Each reference's total delta-v and time are stored in the
 leaderboard's quantised units (delta-v rounded up to 0.1 m/s, time up to the whole second,
 exactly as `keys` quantises them), so flying a reference scores exactly 10,000; the frozen
 engine results (`core/ts/engine-full.vec.ts`) and the verifier's frozen answers
-(`core/ts/lambda-parity.vec.ts`) pin every reference's flight and score. Changing the
-references changes par and the limits, so it needs new mission versions (see the release
-notes); a new solver would have to fly in the core.
+(`core/ts/lambda-parity.vec.ts`) pin every reference's flight and score. `parSite`, `sitePar`
+and `loosestLimits` are derived from the table. Changing the references changes par and the
+limits, so it needs new mission versions (see the release notes).
+
+**Regenerating the campaign references** (issue #51). The solver
+(`test/campaign-solve.test.ts`, per-mission solvers in `test/helpers/campaign-solvers.ts`,
+tools in `test/helpers/campaign-solver.ts`) re-flies a mission from every offered launch site
+on its vehicle: porkchop or flyby-chain search, departure planner and burn corrector
+(`src/planning` on the core's propagator), the ascent model's parking-altitude choice, tuning
+on the core's replay; each plan is then scored as a player's would be. One command builds the
+core, solves, and rewrites only the solved missions' rows and fixture entries (every other
+mission keeps what is committed):
+
+```sh
+scripts/solve-campaign.sh lunar-orbit,mars-flyby   # or pnpm solve:campaign; no argument: every registered solver
+CHECK=1 scripts/solve-campaign.sh mars-flyby       # solve, then only diff against the committed tables
+REFLY=1 CHECK=1 scripts/solve-campaign.sh          # re-fly the committed solutions and diff
+```
+
+`SITES=` narrows the sites; logs go to `campaign-solve-logs/` (not committed). Sites that are
+not offered are listed in `NOT_OFFERED` in the generator. A new or changed mission needs a
+solver registered in `SOLVERS`; venus-to-mercury has none yet (its rework brings its own), so
+its committed references are left alone. The solver runs the same algorithms as the TypeScript
+solvers that made the committed tables (deleted with the TypeScript physics), with every
+propagation, replay and pole in the core's bits, so re-solving an unchanged mission reproduces
+its committed plans and table rows exactly; a diff means the mission, vehicle or physics
+changed. The whole campaign solves in a few minutes. The solutions are evidence of
+achievability, not optima.
 
 **Leaderboard server**
 
