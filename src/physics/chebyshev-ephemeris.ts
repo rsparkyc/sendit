@@ -1,7 +1,11 @@
 /**
- * Production ephemeris: piecewise Chebyshev polynomials fitted to the N-body
- * integrator's output (the representation of JPL's DE files and Principia's
- * continuous trajectories).
+ * Production ephemeris EVALUATION: piecewise Chebyshev polynomials fitted to
+ * the N-body integrator's output (the representation of JPL's DE files and
+ * Principia's continuous trajectories). The chunks are built by the Rust core
+ * (core/src/chunk.rs, nbody.rs; this file once held the TypeScript builder,
+ * retired in #26); this class evaluates them for drawing and the planning aids,
+ * with the same operations as core/src/cheb.rs (test/ephemeris-golden.test.ts).
+ * A chunk not installed comes from `source` (the core) or throws.
  *
  * REPRESENTATION
  *  - Time is split into CHUNKS of CHUNK_DAYS = 128 days (`chunkSteps`
@@ -31,7 +35,7 @@
  *    the offsets are a pure function of the layout, so nothing but the numbers
  *    needs storing or transferring (see `ChebyshevLayout`).
  *
- * FIT
+ * FIT (the core's; described here because the layout follows from it)
  *  Least squares on the integrator's own grid: at every `stride`-th step inside
  *  the segment (including both ends; stride = segSteps/samples) the fit
  *  matches position, velocity*(L/2) and acceleration*(L/2)^2 (all in metres

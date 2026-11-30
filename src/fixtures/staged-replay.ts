@@ -9,9 +9,10 @@
  * (lunar-free-return's reference launch from Kourou, cut short). Replayed with
  * the app's sandbox options.
  *
- * src/app/staged-replay.test.ts pins the digest and the ascent's results on V8
- * (Node). check.html flies it in a worker in each browser engine (no WebGL),
- * and e2e/determinism.e2e.ts requires the same values there.
+ * The digest and the ascent's results were recorded on V8 (Node) with the
+ * TypeScript physics. check.html flies it in the core in a worker in each
+ * browser engine (no WebGL), and e2e/determinism.e2e.ts requires the same
+ * values there; src/app/core-engine.test.ts checks the digest in Node.
  *
  * When PHYSICS_MODEL, the data or the ascent model changes, regenerate the
  * values (and say why).

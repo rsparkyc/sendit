@@ -169,7 +169,7 @@ export class CoreEngine {
     return this.x.engine_has_chunk(k) !== 0;
   }
 
-  /** Install chunk k (coefficients built by the TypeScript or elsewhere; bit-identical). */
+  /** Install chunk k (coefficients another core instance built; bit-identical). */
   addChunk(k: number, coeffs: Float64Array): void {
     if (this.has(k)) return;
     const b = new Uint8Array(coeffs.buffer, coeffs.byteOffset, coeffs.byteLength);

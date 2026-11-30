@@ -15,7 +15,7 @@ import missionData from '../../core/data/mission-data.json';
 export const PHYSICS_MODEL = 2;
 // Model history:
 //  1: fixed J2000 poles for every zonal field.
-//  2: time-dependent IAU poles (src/physics/orientation.ts) in the massive-body
+//  2: time-dependent IAU poles (core/src/orientation.rs) in the massive-body
 //     integrator and the spacecraft; Miranda modelled; Moon parented to Earth;
 //     outer moons no longer lumped into their planet's GM (Pluto, Saturn).
 //     Mission layer (stage 3): altitude is measured above each body's

@@ -563,7 +563,7 @@ export function ascentRestartIssues(plan: MissionPlan, upperStage: number): Plan
   return out;
 }
 
-/** Standard gravity (as physics/spacecraft.ts G0), for burn-time bounds. */
+/** Standard gravity (as physics/types.ts G0), for burn-time bounds. */
 const G0_PLAN = 9.80665;
 
 /**
