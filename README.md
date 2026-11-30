@@ -556,7 +556,7 @@ Which UI tests run on which engine, what Playwright's WebKit does not prove abou
 ten-minute manual script for real phones: [docs/mobile-testing.md](docs/mobile-testing.md).
 
 The browser suite can be narrowed the way CI splits it (`e2e/playwright.config.ts`):
-`PW_SUITE=engines` runs only the cross-engine determinism files (`determinism`, `ephemeris`),
+`PW_SUITE=engines` runs only the cross-engine determinism file (`determinism`),
 `PW_SUITE=ui` every other file; `PW_PREBUILT=1` serves the existing `dist/` instead of
 building first. For example `PW_SUITE=ui pnpm test:browsers --project=chromium --shard=2/4`.
 
