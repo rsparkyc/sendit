@@ -22,8 +22,8 @@ describe('core-report', () => {
     expect({ sent: coreReports.sent, dropped: coreReports.dropped }).toEqual({ sent: 5, dropped: 3 });
   });
 
-  it('the flag defaults to off outside production builds', () => {
-    expect(DEFAULT_CORE_MODE).toBe(import.meta.env.PROD ? 'shadow' : 'off');
+  it('the flag defaults to on in every build', () => {
+    expect(DEFAULT_CORE_MODE).toBe('on');
     expect(coreMode()).toBe(DEFAULT_CORE_MODE);
   });
 });

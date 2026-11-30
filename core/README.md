@@ -404,14 +404,15 @@ switch-over).
 ## Phase three and four: design (browser worker, Lambda)
 
 Status at this checkpoint: the core runs in the browser behind a feature flag
-(`src/app/core-flag.ts`) that defaults to **shadow in production builds** (rollout
-step 1, see "Rollout" below; `off` in dev and unit tests). With `?core=off` (or
+(`src/app/core-flag.ts`) that defaults to **on** in every build (rollout step 2, see
+"Rollout" below; dev and unit tests share the default so retiring the TypeScript
+removes the flag rather than a branch). With `?core=off` (or
 localStorage `sendit.core=off`) the game never fetches the module and runs exactly
 as before (e2e/core-shadow.e2e.ts checks that no `.wasm` is requested).
 
 ### Rollout
 
-1. **Shadow by default** (now). Players' sessions fly in TypeScript (the result
+1. **Shadow by default** (done). Players' sessions fly in TypeScript (the result
    shown and submitted is always the TypeScript's) and compare the core. To keep
    play as fast as before on phones the module is fetched about 2 s after start-up
    when the page is idle (`replay-client.ts` `afterStartup`), and the replay worker
@@ -431,9 +432,19 @@ as before (e2e/core-shadow.e2e.ts checks that no `.wasm` is requested).
    field, printable ASCII; no UA string, no IP, nothing stored), rate-limits it (10
    per hour per address, 500 per hour overall) and logs one line
    `{"level":"warn","msg":"core-report",...}` to its CloudWatch log group
-   (`/aws/lambda/<stack>-read`). Every e2e spec runs in shadow (e2e/test.ts fails a
-   test whose page saw a mismatch or core error).
-2. **`on` by default** (later): after a release of clean shadow reports.
+   (`/aws/lambda/<stack>-read`). Shadow in production showed 37 replays bit-identical
+   in the owner's session, the core 9-15 % faster on large replays.
+2. **`on` by default** (now). The replay worker, chunk pool and planner worker run
+   on the core; the module is fetched at start-up. If it does not load (or traps),
+   each surface logs a `console.warn`, reports through `core-report.ts` (mode `on`)
+   and falls back to the TypeScript, so the game stays playable. `?core=shadow` and
+   `?core=off` (or localStorage `sendit.core`) still work. Shadow mode logs only
+   mismatches and errors; the per-replay `bit-identical` lines need `?core-debug=1`
+   (or localStorage `sendit.core-debug=1`). Every e2e spec runs in `on` (e2e/test.ts
+   fails a test whose page saw a core error or fallback); e2e/core-shadow.e2e.ts
+   covers shadow, off and the fallback, at desktop and phone width.
+3. **Retire the TypeScript** (next): leaderboard verification moves to the native
+   verifier, then `src/physics` and the `off`/`shadow` modes and fallback go.
 
 ### What exists now
 
