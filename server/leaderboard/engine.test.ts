@@ -12,7 +12,7 @@ import { encodePlan, fixtures, TLI_STAGE } from './fixtures';
 import { readAsset } from './node-io';
 import { Harness, secret, testEngine } from './test-kit';
 
-const bytes = await readAsset('../../src/physics/data/checkpoints-1950-2100.bin', import.meta.url);
+const bytes = await readAsset('../../src/data/checkpoints-1950-2100.bin', import.meta.url);
 const engine = createEngine({ checkpoints: bytes });
 const fx = fixtures(bytes);
 const mission = engine.mission('lunar-free-return');

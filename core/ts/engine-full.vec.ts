@@ -18,6 +18,7 @@ import { CAMPAIGN, encodePlan, evaluateMission, initialMissionPlan, makeWorld, r
 import { BODY_DATA, ReplayEphemeris } from '../../src/app/physics';
 import { replayOptions } from '../../src/app/replay-options';
 import { replayCorpus } from './replay-corpus';
+import { digest, FREEZE, readFrozen, writeFrozen } from './frozen';
 
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 // Only with CORE_WASM (test.sh sets it right after building): `pnpm core:vectors` runs before the build, and in
@@ -34,7 +35,7 @@ function leaves(v: unknown): number {
 }
 
 it.skipIf(!WASM || !existsSync(WASM))('engine_replay_full equals replayWithSamples + evaluateMission bit for bit', async () => {
-  const asset = new Uint8Array(readFileSync(new URL('../../src/physics/data/checkpoints-1950-2100.bin', import.meta.url)));
+  const asset = new Uint8Array(readFileSync(new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url)));
   const engine = await CoreEngine.create(await compileCore(new Uint8Array(readFileSync(WASM))), asset);
   const eph = new ReplayEphemeris();
   eph.installCheckpoints(asset);
@@ -61,6 +62,9 @@ it.skipIf(!WASM || !existsSync(WASM))('engine_replay_full equals replayWithSampl
   // A campaign reference flown as the sandbox (no evaluation, sandbox spheres).
   for (const c of replayCorpus(fp).filter((x) => x.reference).slice(0, 8)) add(`${c.name}/as-sandbox`, 'sandbox', c.plan);
 
+  // The TypeScript's full result per case, frozen (core/fixtures/frozen/engine-full.json, FREEZE=1 writes it).
+  const frozen: Record<string, string> = FREEZE ? {} : readFrozen('engine-full');
+  const got: Record<string, string> = {};
   let values = 0;
   const outcomes = new Map<string, number>();
   let evaluated = 0;
@@ -72,6 +76,10 @@ it.skipIf(!WASM || !existsSync(WASM))('engine_replay_full equals replayWithSampl
       const evaluation = evaluateMission(def, ts.result, world, c.plan.epoch, c.plan);
       const core = engine.replayFull(c.plan, c.id, def, perStep);
       expect(compareFull({ result: ts.result, evaluation, samples: ts.samples }, core), `${c.name} perStep ${perStep}`).toBeNull();
+      const key = `${c.name} perStep ${perStep}`;
+      const d = digest({ result: core.result, evaluation: core.evaluation, samples: core.samples });
+      expect(digest({ result: ts.result, evaluation, samples: ts.samples }), `${key}: canonical form`).toBe(d);
+      got[key] = d;
       values += ts.samples.length + leaves(ts.result) + leaves(evaluation);
       if (perStep === 12) {
         outcomes.set(ts.result.outcome, (outcomes.get(ts.result.outcome) ?? 0) + 1);
@@ -79,5 +87,7 @@ it.skipIf(!WASM || !existsSync(WASM))('engine_replay_full equals replayWithSampl
       }
     }
   }
+  if (FREEZE) writeFrozen('engine-full', got);
+  else expect(got).toStrictEqual(frozen);
   console.log(`engine-full (${WASM.split('/').slice(-4).join('/')}): ${cases.length} plans x 2 sample densities, ${evaluated} evaluations, outcomes ${JSON.stringify(Object.fromEntries(outcomes))}, ${values} values compared, 0 mismatches`);
 });

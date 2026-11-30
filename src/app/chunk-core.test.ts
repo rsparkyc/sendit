@@ -12,7 +12,7 @@ const CORE_WASM = (globalThis as { process?: { env: Record<string, string | unde
 const WASM = CORE_WASM ? new URL(CORE_WASM, `file://${(globalThis as { process?: { cwd(): string } }).process!.cwd()}/`) : new URL('../../public/core/sendit_core.wasm', import.meta.url);
 describe.skipIf(!existsSync(WASM))('chunks built in the Rust core (the chunk pool worker, wasm)', () => {
   it('are bit-identical to the TypeScript build, inside and just outside the checkpoint asset', async () => {
-    const asset = readFileSync(new URL('../physics/data/checkpoints-1950-2100.bin', import.meta.url));
+    const asset = readFileSync(new URL('../data/checkpoints-1950-2100.bin', import.meta.url));
     const engine = await CoreEngine.create(await compileCore(readFileSync(WASM)), asset);
     const eph = new ReplayEphemeris();
     eph.installCheckpoints(asset);

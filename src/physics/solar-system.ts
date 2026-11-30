@@ -1,7 +1,7 @@
 /**
  * Solar-system bodies and an `Ephemeris` backed by the N-body integrator.
  *
- * The body list is data-driven (src/physics/data/solar-system-j2000.json,
+ * The body list is data-driven (src/data/solar-system-j2000.json,
  * produced by scripts/fetch-horizons.py).
  *
  * BODIES (J2000_BODIES): Sun, Mercury, Venus, Earth, Moon, the Mars system
@@ -89,7 +89,7 @@
  * DETERMINISM: exactly-defined operations only (+ - * /, Math.sqrt, abs,
  * min/max, floor, comparisons); the pole model's sin/cos come from dmath.
  */
-import data from './data/solar-system-j2000.json';
+import data from '../data/solar-system-j2000.json';
 import type { Ephemeris } from './spacecraft';
 import type { TesseralTerm } from './gravity-field';
 import { KAHAN_LI_8, NBodyIntegrator, type NBodyPhysics, type ZonalHarmonic } from './nbody';
@@ -198,7 +198,7 @@ export interface Oblateness {
   readonly rotation?: IauRotation;
 }
 
-/** The IAU rotation model of a body (src/physics/data/iau-rotation.json), if there is one. */
+/** The IAU rotation model of a body (src/data/iau-rotation.json), if there is one. */
 export function rotationOf(b: BodyData): IauRotation | undefined {
   return Object.prototype.hasOwnProperty.call(IAU_ROTATION, b.id) ? IAU_ROTATION[b.id] : undefined;
 }

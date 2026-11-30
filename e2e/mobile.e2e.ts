@@ -233,7 +233,7 @@ test.describe('end to end', () => {
       ssr: { noExternal: true, target: 'node' },
     });
     harness = await import(pathToFileURL(resolve(OUT, 'leaderboard-harness.mjs')).href);
-    checkpoints = new Uint8Array(readFileSync(resolve(ROOT, 'src/physics/data/checkpoints-1950-2100.bin')));
+    checkpoints = new Uint8Array(readFileSync(resolve(ROOT, 'src/data/checkpoints-1950-2100.bin')));
   });
 
   test('touch only: lunar flyby planned, node added by tap and tuned (drag strip, steps, decimal comma), submitted to the in-process board', async ({ page }) => {

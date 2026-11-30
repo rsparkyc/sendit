@@ -6,7 +6,7 @@
  * texture (src/app/orientation.ts). test/orientation.test.ts checks that the
  * physics frame and the launch code's frame agree.
  *
- * MODEL: the IAU pole of src/physics/data/iau-rotation.json (pck00011, linear
+ * MODEL: the IAU pole of src/data/iau-rotation.json (pck00011, linear
  * precession of the mean pole) with the prime meridian from the IERS Earth
  * Rotation Angle in UT1 (IERS Conventions 2010, eq. 5.15), UT1 from a Delta-T
  * table. The accuracy of this model as ground-site positions is documented in
@@ -14,11 +14,11 @@
  *
  * DETERMINISM: + - * / floor and a table lookup only: a pure function of t.
  */
-import data from './data/iau-rotation.json';
+import data from '../data/iau-rotation.json';
 
 /**
  * Earth's IAU constants, from the one generated source the physics and the
- * display also read (src/physics/data/iau-rotation.json, pck00011): pole
+ * display also read (src/data/iau-rotation.json, pck00011): pole
  * alpha0 = 0 - 0.641 T, delta0 = 90 - 0.557 T; W = 190.147 + 360.9856235 d.
  */
 // Read from the JSON directly (not through orientation.ts, which imports this module).

@@ -30,9 +30,10 @@ import { solutionPlan, SOLUTIONS } from '../../test/helpers/campaign-solutions';
 import { createEngine } from '../../server/leaderboard/engine';
 import { CONFIG, Harness, testEngine } from '../../server/leaderboard/test-kit';
 import { nativeLambda } from './native-lambda';
+import { FREEZE, readFrozen, writeFrozen } from './frozen';
 
 const BIN = process.env.LAMBDA_BIN;
-const ASSET = new URL('../../src/physics/data/checkpoints-1950-2100.bin', import.meta.url).pathname;
+const ASSET = new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url).pathname;
 
 interface Ev {
   rawPath: string;
@@ -109,6 +110,11 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the TypeScript leaderboard',
 
   let accepted = 0;
   const mismatches: string[] = [];
+  // The TypeScript leaderboard's response to every submission, frozen (core/fixtures/frozen/lambda-parity.json,
+  // FREEZE=1 writes it).
+  type Frozen = { name: string; status: number; body: unknown }[];
+  const frozen: Frozen = FREEZE ? [] : readFrozen<Frozen>('lambda-parity');
+  const got: Frozen = [];
   try {
     for (const s of subs) {
       const method = s.method ?? 'POST';
@@ -119,6 +125,7 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the TypeScript leaderboard',
       const ev: Ev = { rawPath: path, headers: { 'content-type': 'application/json' }, body: raw, isBase64Encoded: false, requestContext: { http: { method, sourceIp: '198.51.100.1' } } };
       const rs = (await rt.invoke(ev)) as Res;
       const pr = await prod.call(method, path, { raw, ip });
+      got.push({ name: s.name, status: ts.status, body: ts.body });
       try {
         expect({ status: pr.status, body: pr.body }).toStrictEqual({ status: ts.status, body: ts.body });
       } catch (e) {
@@ -133,6 +140,8 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the TypeScript leaderboard',
         mismatches.push(`${s.name}: ${(e as Error).message.slice(0, 2000)}`);
       }
     }
+    if (FREEZE) writeFrozen('lambda-parity', got);
+    else expect(got).toStrictEqual(frozen);
     // Base64 bodies (function URLs may deliver them so): same verdict as the plain body.
     const b64 = (await rt.invoke({ rawPath: '/api/leaderboard/submit', headers: {}, body: Buffer.from(JSON.stringify(subs[0].body)).toString('base64'), isBase64Encoded: true, requestContext: { http: { method: 'POST', sourceIp: '198.51.100.1' } } })) as Res;
     expect(b64.statusCode).toBe(200);

@@ -19,7 +19,7 @@ it('the Rust core is on unless the flag turns it off', () => {
 const WASM = new URL('../../public/core/sendit_core.wasm', import.meta.url);
 describe.skipIf(!existsSync(WASM))('the Rust core as the replay engine (Node, wasm)', () => {
   it('replays the fixtures and short campaign plans bit-identically to replayWithSamples', async () => {
-    const asset = readFileSync(new URL('../physics/data/checkpoints-1950-2100.bin', import.meta.url));
+    const asset = readFileSync(new URL('../data/checkpoints-1950-2100.bin', import.meta.url));
     const engine = await CoreEngine.create(await compileCore(readFileSync(WASM)), asset);
     const eph = new ReplayEphemeris();
     eph.installCheckpoints(asset);

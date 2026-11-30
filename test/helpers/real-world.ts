@@ -13,7 +13,7 @@ let cached: { eph: ChebyshevEphemeris; world: MissionWorld } | null = null;
 export function realWorld(): { eph: ChebyshevEphemeris; world: MissionWorld } {
   if (cached) return cached;
   const eph = new ChebyshevEphemeris(J2000_BODIES);
-  installCheckpointAsset(eph, J2000_BODIES, new Uint8Array(readFileSync(new URL('../../src/physics/data/checkpoints-1950-2100.bin', import.meta.url))));
+  installCheckpointAsset(eph, J2000_BODIES, new Uint8Array(readFileSync(new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url))));
   cached = { eph, world: worldFromBodyData(eph, J2000_BODIES) };
   return cached;
 }

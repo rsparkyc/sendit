@@ -86,7 +86,7 @@ fn cases(file: &str) -> Vec<Case> {
 fn bench_chunk() {
     use sendit_core::chunk::{bases_for, build_chunk, decode_checkpoint_asset, initial_checkpoint, ChunkBuilder};
     let w = sendit_core::data::world();
-    let asset = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/physics/data/checkpoints-1950-2100.bin")).unwrap();
+    let asset = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/data/checkpoints-1950-2100.bin")).unwrap();
     let a = decode_checkpoint_asset(&asset).unwrap();
     let bases = bases_for(&w.layout);
     let cp = a.checkpoints.iter().find(|c| c.boundary == 0).unwrap().clone();
@@ -135,7 +135,7 @@ fn bench_mission() {
     });
     println!("computeDirectAscent (Falcon 9, C3 -2 km2/s2): {}", st.fmt("ms", 2));
     // Whole replays of named plans from replay.txt (no spheres, default options).
-    let asset = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/physics/data/checkpoints-1950-2100.bin")).unwrap();
+    let asset = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/data/checkpoints-1950-2100.bin")).unwrap();
     let w = sendit_core::data::world();
     let (eph, fm) = sendit_core::data::ephemeris(&w, Some(&asset), Some(&d.checkpoint_version)).unwrap();
     let mut world = sendit_core::mission::replay::MissionWorld { eph, fm, d: &d };
@@ -174,7 +174,7 @@ pub fn reference_submissions() -> Vec<(String, String, String, String)> {
 fn bench_verify() {
     use sendit_core::mission::{mdata::MissionData, objectives::mission_replay_options, plan, replay, verify::{Verdict, Verifier}};
     let d = MissionData::parse(sendit_core::data::MISSION_JSON);
-    let asset = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/physics/data/checkpoints-1950-2100.bin")).unwrap();
+    let asset = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/data/checkpoints-1950-2100.bin")).unwrap();
     let w = sendit_core::data::world();
     let k = {
         let (eph, _) = sendit_core::data::ephemeris(&w, Some(&asset), None).unwrap();

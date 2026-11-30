@@ -39,7 +39,7 @@ export const ASSET_FIRST_DAY = -18262.5;
 export const ASSET_LAST_DAY = 36525;
 
 /** URL of the shipped asset (resolved by Vite at build time). */
-export const CHECKPOINT_ASSET_URL: string = new URL('./data/checkpoints-1950-2100.bin', import.meta.url).href;
+export const CHECKPOINT_ASSET_URL: string = new URL('../data/checkpoints-1950-2100.bin', import.meta.url).href;
 
 export interface CheckpointAssetHeader {
   version: string;

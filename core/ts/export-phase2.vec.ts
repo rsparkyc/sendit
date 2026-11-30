@@ -16,7 +16,7 @@ import { Lines, zonalTermRecord } from './shared';
 
 const OUT = new URL('../fixtures/generated/', import.meta.url).pathname;
 mkdirSync(OUT, { recursive: true });
-const ASSET = new URL('../../src/physics/data/checkpoints-1950-2100.bin', import.meta.url);
+const ASSET = new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url);
 const assetBytes = () => new Uint8Array(readFileSync(ASSET));
 
 /** FNV-style digest of float64 bits (the golden-test Digest). */

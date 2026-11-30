@@ -9,7 +9,7 @@ const { readFileSync } = (await import(/* @vite-ignore */ FS)) as { readFileSync
 
 it('the cross-engine model-2 replay fixture matches this build (V8 reference for e2e/determinism.e2e.ts)', () => {
   const eph = new ReplayEphemeris();
-  eph.installCheckpoints(new Uint8Array(readFileSync(new URL('../physics/data/checkpoints-1950-2100.bin', import.meta.url))));
+  eph.installCheckpoints(new Uint8Array(readFileSync(new URL('../data/checkpoints-1950-2100.bin', import.meta.url))));
   const world = makeWorld(eph.physics, BODY_DATA);
   expect(PHYSICS_MODEL).toBe(MODEL);
   expect(world.fingerprint).toBe(DATA);

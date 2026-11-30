@@ -3,7 +3,7 @@
 Fetch solar-system initial conditions and validation states from JPL Horizons.
 
 Writes:
-  src/physics/data/solar-system-j2000.json   initial conditions + GM + radii (checked in)
+  src/data/solar-system-j2000.json   initial conditions + GM + radii (checked in)
   test/fixtures/horizons-reference.json      reference states at other dates (planetary
                                              set with system barycenters, as before)
   test/fixtures/horizons-moons.json          reference states of the full set (planets
@@ -18,7 +18,7 @@ Body sets:
     the older 11-body planetary set, still used by the baseline tests.
 
 Usage:  python3 scripts/fetch-horizons.py [--out DIR]
-        (needs src/physics/data/iau-rotation.json: run scripts/gen-iau-rotation.py first if the pck changes)
+        (needs src/data/iau-rotation.json: run scripts/gen-iau-rotation.py first if the pck changes)
 
 Sources:
   * State vectors: JPL Horizons API (https://ssd.jpl.nasa.gov/api/horizons.api),
@@ -42,7 +42,7 @@ Sources:
       Mercury, Venus, Pluto: omitted (no J2 in these sources; effects negligible here).
   * Spin-pole direction ("pole", J2000 value): the IAU WGCCRE 2015 model
     (Archinal et al. 2018, Celest. Mech. Dyn. Astr. 130:22) of NAIF
-    pck00011.tpc, read from src/physics/data/iau-rotation.json (made from the
+    pck00011.tpc, read from src/data/iau-rotation.json (made from the
     kernel by scripts/gen-iau-rotation.py, the single source of orientation for
     physics and display), periodic terms included, as an ICRF unit vector
     toward the IAU north pole. The dynamics use the same model's
@@ -138,7 +138,7 @@ FIELD_TAPER = {
     "saturn": [62, 78], "uranus": [35, 44], "neptune": [36, 45],
 }
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-IAU_JSON = ROOT / "src/physics/data/iau-rotation.json"
+IAU_JSON = ROOT / "src/data/iau-rotation.json"
 # Output root (default: the repository). `--out DIR` writes the same relative paths under DIR, e.g. to diff first.
 OUT = pathlib.Path(sys.argv[sys.argv.index("--out") + 1]).resolve() if "--out" in sys.argv else ROOT
 
@@ -351,7 +351,7 @@ def satellite_radii() -> dict:
 
 def iau_poles() -> dict:
     """J2000 IAU pole (RA, Dec in degrees, ICRF unit vector) of every body in
-    src/physics/data/iau-rotation.json, periodic terms included (T = 0)."""
+    src/data/iau-rotation.json, periodic terms included (T = 0)."""
     bodies = json.loads(IAU_JSON.read_text())["bodies"]
     poles = {}
     for body, m in bodies.items():
@@ -668,7 +668,7 @@ def main() -> None:
         "J4 (j4, same radius) for Jupiter..Neptune from the same headers. In systemBarycenters the planet's J2 is "
         "applied about the system barycenter (offset <~200 km for Jupiter).",
         poleSource="IAU WGCCRE 2015 (Archinal et al. 2018) via NAIF " + PCK_URL + ", as generated into "
-        "src/physics/data/iau-rotation.json by scripts/gen-iau-rotation.py: J2000 value including the periodic "
+        "src/data/iau-rotation.json by scripts/gen-iau-rotation.py: J2000 value including the periodic "
         "terms, ICRF unit vector toward the IAU north pole (poleRaDecDeg: RA, Dec). The dynamics orient each J2/J4 "
         "field by the same model's time-dependent pole (src/physics/orientation.ts).",
         radiusSource="JPL SSD Planetary Physical Parameters (mean radius), https://ssd.jpl.nasa.gov/planets/phys_par.html",
@@ -691,9 +691,9 @@ def main() -> None:
         source="JPL Horizons API (DE441)",
         bodies=refs,
     )
-    (OUT / "src/physics/data").mkdir(parents=True, exist_ok=True)
+    (OUT / "src/data").mkdir(parents=True, exist_ok=True)
     (OUT / "test/fixtures").mkdir(parents=True, exist_ok=True)
-    (OUT / "src/physics/data/solar-system-j2000.json").write_text(json.dumps(data, indent=2) + "\n")
+    (OUT / "src/data/solar-system-j2000.json").write_text(json.dumps(data, indent=2) + "\n")
     (OUT / "test/fixtures/horizons-reference.json").write_text(json.dumps(ref, indent=1) + "\n")
     sat_ref = dict(
         description="Horizons barycentric ICRF states (m, m/s) of every body of the full set (planets and major "

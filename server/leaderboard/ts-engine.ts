@@ -237,7 +237,7 @@ function isoOf(tdb: number): string {
 // ---------------------------------------------------------------------- world
 
 export interface EngineOptions {
-  /** Checkpoint asset bytes (src/physics/data/checkpoints-1950-2100.bin). Without them chunk builds are far slower. */
+  /** Checkpoint asset bytes (src/data/checkpoints-1950-2100.bin). Without them chunk builds are far slower. */
   readonly checkpoints?: Uint8Array;
   /** Most built chunks kept in memory (LRU). */
   readonly maxChunks?: number;

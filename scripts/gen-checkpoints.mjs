@@ -1,4 +1,4 @@
-// Generates src/physics/data/checkpoints-1950-2100.bin: the integrator
+// Generates src/data/checkpoints-1950-2100.bin: the integrator
 // checkpoint at every chunk boundary from 1950 to 2100 (see
 // src/physics/checkpoint-asset.ts). Run with `pnpm gen:checkpoints` (~80 s).
 // Loads the TypeScript sources through Vite's SSR module loader, so it runs
@@ -20,7 +20,7 @@ try {
     if (b % 20 === 0) process.stderr.write(`boundary ${b} (${((Date.now() - t0) / 1000).toFixed(0)} s)\n`);
   });
   const bytes = A.encodeCheckpointAsset(A.assetHeaderFor(eph, J2000_BODIES), cps);
-  const out = fileURLToPath(new URL('../src/physics/data/checkpoints-1950-2100.bin', import.meta.url));
+  const out = fileURLToPath(new URL('../src/data/checkpoints-1950-2100.bin', import.meta.url));
   writeFileSync(out, bytes);
   console.log(`wrote ${out}: ${cps.length} checkpoints (boundaries ${first}..${last}), ${bytes.length} bytes, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 } finally {
