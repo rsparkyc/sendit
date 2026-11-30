@@ -20,7 +20,7 @@ import {
   type DirectInjectionLaunch, type ParkingOrbitLaunch,
 } from '../../src/mission/launch';
 import { MAX_PARKING_ALTITUDE } from '../../src/mission/plan';
-import type { Ephemeris } from '../../src/physics/spacecraft';
+import type { Ephemeris } from '../../src/physics/types';
 
 const OUT = new URL('../fixtures/generated/', import.meta.url).pathname;
 mkdirSync(OUT, { recursive: true });

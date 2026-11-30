@@ -17,7 +17,7 @@
  * `PorkchopJob.step(cells)` computes up to that many more cells.
  */
 import type { BodyData } from '../physics/solar-system';
-import type { Ephemeris } from '../physics/spacecraft';
+import type { Ephemeris } from '../physics/types';
 import { findBody } from './bodies';
 import { captureDv, departureDv, ECLIPTIC_POLE_ICRF } from './kepler';
 import { lambertInto } from './lambert';

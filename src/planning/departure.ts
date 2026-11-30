@@ -14,7 +14,7 @@
  * radial-out) frame of the departure body.
  */
 import type { BodyData } from '../physics/solar-system';
-import { G0, type BodyOblateness, type Burn, type Ephemeris, type PropagateOptions } from '../physics/spacecraft';
+import { G0, type Burn, type Ephemeris, type PropagateOptions } from '../physics/types';
 import { findBody } from './bodies';
 import { propagate } from './propagator';
 import { cross, dot, ECLIPTIC_POLE_ICRF, norm, scale, sub, unit, type ReadVec3, type Vec3 } from './kepler';
@@ -309,30 +309,6 @@ export function flyToTarget(ephem: Ephemeris, target: number, y0: ArrayLike<numb
   return { tClosest: tBest, closest: best, distanceAtRef: norm(offset), offsetAtRef: offset, bt: bAt.bt, br: bAt.br, y: res.y };
 }
 
-/**
- * An ephemeris identical to `base` except that the listed bodies exert no
- * gravity on the spacecraft (GM 0, no J2), optionally without the Sun's GR term.
- * Planning diagnostics only: used to split a miss distance into its causes.
- */
-export class MaskedEphemeris implements Ephemeris {
-  readonly count: number;
-  readonly gm: Float64Array;
-  readonly oblateness?: readonly (BodyOblateness | null)[];
-  readonly relativity?: { readonly body: number };
-  constructor(private readonly base: Ephemeris, silent: readonly number[], keepRelativity = true, keepOblateness = true) {
-    this.count = base.count;
-    this.gm = Float64Array.from(base.gm as ArrayLike<number>);
-    for (const i of silent) this.gm[i] = 0;
-    if (base.oblateness && keepOblateness) this.oblateness = Array.from(base.oblateness, (o, i) => (silent.includes(i) ? null : o));
-    if (base.relativity && keepRelativity && !silent.includes(base.relativity.body)) this.relativity = base.relativity;
-  }
-  positions(t: number, out: Float64Array): void {
-    this.base.positions(t, out);
-  }
-  bodyState(body: number, t: number, out: Float64Array): void {
-    this.base.bodyState(body, t, out);
-  }
-}
 
 /**
  * Osculating hyperbolic excess velocity of a barycentric state relative to

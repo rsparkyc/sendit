@@ -49,8 +49,8 @@ vi.mock('../../src/physics/dop853', async (importOriginal) => {
   return { ...m, Dop853: RecordingDop853 };
 });
 
-vi.mock('../../src/physics/spacecraft', async (importOriginal) => {
-  const m = await importOriginal<typeof import('../../src/physics/spacecraft')>();
+vi.mock('../../src/physics/types', async (importOriginal) => {
+  const m = await importOriginal<typeof import('../../src/physics/types')>();
   const propagate: typeof m.propagate = (...args) => {
     const r = m.propagate(...args);
     if (rec.propSink !== null) rec.propSink(args, r);
@@ -67,7 +67,7 @@ import { BodyFrame, bodyToIcrf, IAU_ROTATION, PoleTable, poleAngles, poleAt, pol
 import { deltaT, EARTH_ROTATION, EARTH_ROTATION_IAU, earthPrimeMeridianDeg, primeMeridianDeg } from '../../src/physics/earth-rotation';
 import { ChebyshevEphemeris } from '../../src/physics/chebyshev-ephemeris';
 import { DAY, J2000_BODIES, JULIAN_YEAR, bodyIndex } from '../../src/physics/solar-system';
-import { FixedBodies, propagate, sharedBodyFrame, type Burn, type Ephemeris } from '../../src/physics/spacecraft';
+import { FixedBodies, propagate, sharedBodyFrame, type Burn, type Ephemeris } from '../../src/physics/types';
 import { EXPECTED_HEX, burns as detBurns, ephemeris as detEphem, options as detOptions, t0 as detT0, t1 as detT1, y0 as detY0, GM_EARTH } from '../../src/fixtures/determinism';
 import { correctBurn } from '../../src/planning/corrector';
 import { planDeparture } from '../../src/planning/departure';

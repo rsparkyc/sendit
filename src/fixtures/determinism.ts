@@ -8,7 +8,7 @@
  * test/fixtures/golden.json ("determinism"), shared with the Rust core.
  */
 import GOLDEN from '../../test/fixtures/golden.json';
-import { FixedBodies, propagate, type Burn } from '../physics/spacecraft';
+import { FixedBodies, propagate, type Burn } from '../physics/types';
 
 export const GM_EARTH = 3.986004418e14;
 

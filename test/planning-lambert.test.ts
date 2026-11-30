@@ -1,23 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { cross, dot, ECLIPTIC_POLE_ICRF, keplerPropagate, norm, sub, type Vec3 } from '../src/planning/kepler';
 import { lambertStats, solveLambert } from '../src/planning/lambert';
-import { FixedBodies, propagate } from '../src/physics/spacecraft';
 
 /**
- * Independent check with the game's DOP853 propagator (rtol 1e-14) about a
- * fixed Sun, in AU / solar time units scaled to SI. Used where the
- * universal-variable Kepler propagator is itself ill-conditioned (hyperbolas at
- * hundreds of times escape speed).
+ * Independent check by direct integration (a classical fixed-step RK4 in
+ * AU / solar time units, test-only: the game's integrator is the Rust core's).
+ * Used where the universal-variable Kepler propagator is itself ill-conditioned
+ * (hyperbolas at hundreds of times escape speed).
  */
-function dop853Residual(r1: Vec3, r2: Vec3, v1: Vec3, tof: number): number {
-  const AU = 1.495978707e11;
-  const mu = 1.32712440018e20;
-  const TU = Math.sqrt((AU * AU * AU) / mu);
-  const VU = AU / TU;
-  const eph = new FixedBodies([{ gm: mu, position: [0, 0, 0] }]);
-  const y0 = [r1[0] * AU, r1[1] * AU, r1[2] * AU, v1[0] * VU, v1[1] * VU, v1[2] * VU, 1];
-  const y = propagate(eph, y0, 0, tof * TU, [], { rtol: 1e-14 }).y;
-  return norm(sub([y[0] / AU, y[1] / AU, y[2] / AU], r2)) / norm(r2);
+function integratedResidual(r1: Vec3, r2: Vec3, v1: Vec3, tof: number): number {
+  const n = 20000;
+  const h = tof / n;
+  const f = (y: number[]): number[] => {
+    const r = Math.sqrt(y[0] * y[0] + y[1] * y[1] + y[2] * y[2]);
+    const k = -1 / (r * r * r);
+    return [y[3], y[4], y[5], k * y[0], k * y[1], k * y[2]];
+  };
+  let y = [...r1, ...v1];
+  const add = (a: number[], b: number[], c: number) => a.map((x, i) => x + c * b[i]);
+  for (let i = 0; i < n; i++) {
+    const k1 = f(y);
+    const k2 = f(add(y, k1, h / 2));
+    const k3 = f(add(y, k2, h / 2));
+    const k4 = f(add(y, k3, h));
+    y = y.map((x, q) => x + (h / 6) * (k1[q] + 2 * k2[q] + 2 * k3[q] + k4[q]));
+  }
+  return norm(sub([y[0], y[1], y[2]], r2)) / norm(r2);
 }
 
 /** Deterministic PRNG (mulberry32). */
@@ -185,9 +193,9 @@ describe('Izzo Lambert solver', () => {
         solutions++;
         const res = residual(r1, r2, s.v1, s.v2, tof, mu);
         if (res.dr > 1e-9) {
-          // Kepler check ill-conditioned (or a real failure): settle it with DOP853.
+          // Kepler check ill-conditioned (or a real failure): settle it by direct integration.
           dopChecks++;
-          res.dr = dop853Residual(r1, r2, s.v1, tof);
+          res.dr = integratedResidual(r1, r2, s.v1, tof);
           res.dv = 0;
         }
         if (tof < 0.01) {

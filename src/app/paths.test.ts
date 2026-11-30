@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { deriveMeta } from './body-meta';
 import { anchorSegments, bodyPath, trajectoryPath, type FrameContext } from './paths';
-import { BODIES, Ephemeris, ReplayEphemeris } from './physics';
+import { BODIES, Ephemeris } from './physics';
 import { stateAt, trajectoryFrom } from './trajectory';
 
 /** Body 0 fixed at a large offset (like the Sun far from a planet), body 1 circling it with period 2*pi. */
@@ -113,18 +113,13 @@ describe('body metadata from the real data', () => {
 });
 
 describe('physics adapter', () => {
-  // Builds real ephemeris chunks (seconds each with 26 bodies); the default 5 s is too tight under load.
-  it('never builds on evaluate, installs transferred chunks in any order, and evicts', { timeout: 60_000 }, () => {
-    const worker = new ReplayEphemeris();
+  it('never builds on evaluate, installs transferred chunks in any order, and evicts', () => {
     const main = new Ephemeris();
     const pos = new Float64Array(3 * main.count);
     expect(main.evaluate(1e6, pos, null)).toBe(false);
-    worker.ensure(1e6, 1e6);
-    main.install(0, worker.copy(0)!);
+    // Any coefficients of the right length: only coverage is tested here (test/ephemeris-golden.test.ts checks values).
+    main.install(0, new Float64Array(main.chunkLength));
     expect(main.evaluate(1e6, pos, null)).toBe(true);
-    const ref = new Float64Array(3 * main.count);
-    worker.physics.evaluate(1e6, ref, null);
-    expect(Array.from(pos)).toEqual(Array.from(ref));
     expect(main.evaluate(main.chunkSpan + 1, pos, null)).toBe(false);
     expect(main.coversRange(0, 10)).toBe(true);
     expect(main.evict([0])).toBe(1);

@@ -57,9 +57,8 @@
  * boundary belongs to the later one; the chunk is floor((t - t0)/C) and the
  * segment floor((t - chunkStart)/L), clamped into the chunk.
  */
-import { KAHAN_LI_8, NBodyIntegrator, type NBodyPhysics } from './nbody';
-import type { BodyOblateness, Ephemeris } from './spacecraft';
-import { DAY, DEFAULT_STEP, J2000_BODIES, initialState, oblatenessOf, solarSystemPhysics, type BodyData } from './solar-system';
+import type { Ephemeris } from './types';
+import { DAY, DEFAULT_STEP, J2000_BODIES, type BodyData } from './solar-system';
 
 /** Per-body fit: segment length in integrator steps, polynomial degree, samples per segment. */
 export interface BodyFit {
@@ -160,121 +159,6 @@ export function sampleIntervals(fit: BodyFit): number {
 // Fit basis: pseudo-inverse of the (pos, vel, acc) Chebyshev design matrix.
 
 /** pinv is (degree+1) x rows, row-major; rows = 3*(M+1). */
-interface FitBasis {
-  readonly m: number;
-  readonly cols: number;
-  readonly rows: number;
-  readonly pinv: Float64Array;
-}
-
-const basisCache = new Map<string, FitBasis>();
-
-function fitBasis(m: number, degree: number): FitBasis {
-  const key = `${m}/${degree}`;
-  const hit = basisCache.get(key);
-  if (hit !== undefined) return hit;
-  const cols = degree + 1;
-  const rows = 3 * (m + 1);
-  if (rows < cols) throw new Error(`fit ${key}: underdetermined`);
-  // Design matrix, row-major rows x cols.
-  const a = new Float64Array(rows * cols);
-  for (let j = 0; j <= m; j++) {
-    const x = (2 * j) / m - 1;
-    // T, T', T'' by recurrence.
-    let t0 = 1;
-    let t1 = x;
-    let d0 = 0;
-    let d1 = 1;
-    let e0 = 0;
-    let e1 = 0;
-    for (let k = 0; k < cols; k++) {
-      let t: number;
-      let d: number;
-      let e: number;
-      if (k === 0) {
-        t = 1;
-        d = 0;
-        e = 0;
-      } else if (k === 1) {
-        t = x;
-        d = 1;
-        e = 0;
-      } else {
-        t = 2 * x * t1 - t0;
-        d = 2 * t1 + 2 * x * d1 - d0;
-        e = 4 * d1 + 2 * x * e1 - e0;
-        t0 = t1;
-        t1 = t;
-        d0 = d1;
-        d1 = d;
-        e0 = e1;
-        e1 = e;
-      }
-      a[(3 * j) * cols + k] = t;
-      a[(3 * j + 1) * cols + k] = d;
-      a[(3 * j + 2) * cols + k] = e;
-    }
-  }
-  // Householder QR, in place. a becomes R above the diagonal and the
-  // Householder vectors below; vlead holds each vector's leading element.
-  const vlead = new Float64Array(cols);
-  const diag = new Float64Array(cols);
-  for (let k = 0; k < cols; k++) {
-    let s = 0;
-    for (let i = k; i < rows; i++) s += a[i * cols + k] * a[i * cols + k];
-    const norm = Math.sqrt(s);
-    if (norm === 0) throw new Error(`fit ${key}: rank deficient`);
-    const akk = a[k * cols + k];
-    const alpha = akk > 0 ? -norm : norm;
-    const v0 = akk - alpha;
-    vlead[k] = v0;
-    diag[k] = alpha;
-    // v = (v0, a[k+1..rows-1, k])
-    let vtv = v0 * v0;
-    for (let i = k + 1; i < rows; i++) vtv += a[i * cols + k] * a[i * cols + k];
-    for (let c = k + 1; c < cols; c++) {
-      let dot = v0 * a[k * cols + c];
-      for (let i = k + 1; i < rows; i++) dot += a[i * cols + k] * a[i * cols + c];
-      const f = (2 * dot) / vtv;
-      a[k * cols + c] -= f * v0;
-      for (let i = k + 1; i < rows; i++) a[i * cols + c] -= f * a[i * cols + k];
-    }
-    a[k * cols + k] = vtv; // stash v^T v
-  }
-  // pinv column r = R^-1 (Q^T e_r)[0..cols-1].
-  const pinv = new Float64Array(cols * rows);
-  const y = new Float64Array(rows);
-  for (let r = 0; r < rows; r++) {
-    for (let i = 0; i < rows; i++) y[i] = 0;
-    y[r] = 1;
-    for (let k = 0; k < cols; k++) {
-      const vtv = a[k * cols + k];
-      let dot = vlead[k] * y[k];
-      for (let i = k + 1; i < rows; i++) dot += a[i * cols + k] * y[i];
-      const f = (2 * dot) / vtv;
-      y[k] -= f * vlead[k];
-      for (let i = k + 1; i < rows; i++) y[i] -= f * a[i * cols + k];
-    }
-    for (let k = cols - 1; k >= 0; k--) {
-      let s = y[k];
-      for (let c = k + 1; c < cols; c++) s -= a[k * cols + c] * y[c];
-      y[k] = s / diag[k];
-    }
-    for (let k = 0; k < cols; k++) pinv[k * rows + r] = y[k];
-  }
-  const basis = { m, cols, rows, pinv };
-  basisCache.set(key, basis);
-  return basis;
-}
-
-// ---------------------------------------------------------------------------
-// Layout
-
-/**
- * Everything needed to interpret a chunk's Float64Array. Pure data, derived
- * deterministically from (fits, h, chunkSteps, centers, gm), so worker and main
- * thread build identical layouts and only the coefficient buffer crosses threads.
- */
 export class ChebyshevLayout {
   readonly count: number;
   readonly h: number;
@@ -524,243 +408,8 @@ function pairPlan(L: ChebyshevLayout): { a: Int32Array; b: Int32Array } {
 }
 
 // ---------------------------------------------------------------------------
-// Checkpoints and chunk building
-
-/**
- * Full-precision integrator state at a chunk boundary, as written by
- * NBodyIntegrator.exportState: q, v and their Kahan compensation terms
- * (4 * 3n float64). Boundary b is at t0 + b*C; b > 0 comes from forward
- * integration, b < 0 from backward, b = 0 is the initial state.
- * Transferable as `data.buffer`.
- */
-export interface Checkpoint {
-  readonly boundary: number;
-  readonly data: Float64Array;
-}
-
-export function initialCheckpoint(bodies: readonly BodyData[]): Checkpoint {
-  const n = bodies.length;
-  const data = new Float64Array(12 * n);
-  const s = initialState(bodies);
-  for (let i = 0; i < n; i++) {
-    for (let k = 0; k < 3; k++) {
-      data[3 * i + k] = s[6 * i + k];
-      data[3 * n + 3 * i + k] = s[6 * i + 3 + k];
-    }
-  }
-  return { boundary: 0, data };
-}
-
-function restoreIntegrator(gm: Float64Array, physics: NBodyPhysics, cp: Checkpoint, layout: ChebyshevLayout, t0: number, dir: 1 | -1): NBodyIntegrator {
-  const n = gm.length;
-  const m = 3 * n;
-  const state = new Float64Array(6 * n);
-  for (let i = 0; i < n; i++) {
-    for (let k = 0; k < 3; k++) {
-      state[6 * i + k] = cp.data[3 * i + k];
-      state[6 * i + 3 + k] = cp.data[m + 3 * i + k];
-    }
-  }
-  const it = new NBodyIntegrator(gm, state, t0, dir * layout.h, KAHAN_LI_8, physics);
-  it.importState(cp.data, Math.abs(cp.boundary) * layout.chunkSteps);
-  return it;
-}
-
-/**
- * Streaming fitter for one chunk. Feed it the state at every step (any
- * direction); it keeps one segment of samples per body and fits each segment
- * as soon as all its samples are in. The fit of a segment depends only on its
- * samples, so the result is the same whichever direction the steps come in.
- */
-class ChunkFitter {
-  readonly coeffs: Float64Array;
-  private readonly seg: Float64Array[];
-  private readonly gsys: Float64Array;
-  private readonly any: number;
-
-  constructor(
-    private readonly layout: ChebyshevLayout,
-    private readonly gm: ArrayLike<number>,
-  ) {
-    this.coeffs = new Float64Array(layout.chunkLength);
-    this.seg = [];
-    for (let b = 0; b < layout.count; b++) this.seg.push(new Float64Array((layout.samples[b] + 1) * 9));
-    // System GM, summed in the same order as the barycenter below.
-    this.gsys = new Float64Array(layout.sysPlanet.length);
-    for (let s = 0; s < layout.sysPlanet.length; s++) {
-      let g = gm[layout.sysPlanet[s]];
-      for (let k = layout.sysStart[s]; k < layout.sysStart[s + 1]; k++) g += gm[layout.sysMoons[k]];
-      this.gsys[s] = g;
-    }
-    let any = layout.chunkSteps;
-    for (let b = 0; b < layout.count; b++) any = Math.min(any, layout.sampleStride[b]);
-    this.any = any;
-  }
-
-  /** Does any body take a sample at step j (0..chunkSteps)? */
-  wants(j: number): boolean {
-    if (j % this.any !== 0) return false;
-    for (let b = 0; b < this.layout.count; b++) if (j % this.layout.sampleStride[b] === 0) return true;
-    return false;
-  }
-
-  /** Component c of the barycenter of system s, from q, v or a in `x`. */
-  private bary(s: number, x: ArrayLike<number>, o: number, c: number): number {
-    const L = this.layout;
-    const gm = this.gm;
-    const p = L.sysPlanet[s];
-    let sum = gm[p] * x[o + 3 * p + c];
-    for (let k = L.sysStart[s]; k < L.sysStart[s + 1]; k++) {
-      const i = L.sysMoons[k];
-      sum += gm[i] * x[o + 3 * i + c];
-    }
-    return sum / this.gsys[s];
-  }
-
-  /** The value fitted for body b (component c of q, v or a in `x`), see REPRESENTATION. */
-  private value(b: number, x: ArrayLike<number>, o: number, c: number): number {
-    const s = this.layout.systemOf[b];
-    if (s < 0) return x[o + 3 * b + c];
-    if (this.layout.center[b] >= 0) return x[o + 3 * b + c] - this.bary(s, x, o, c);
-    return this.bary(s, x, o, c);
-  }
-
-  private write(b: number, li: number, q: ArrayLike<number>, qo: number, v: ArrayLike<number>, vo: number, a: ArrayLike<number>, ao: number): void {
-    const buf = this.seg[b];
-    for (let c = 0; c < 3; c++) {
-      buf[9 * li + c] = this.value(b, q, qo, c);
-      buf[9 * li + 3 + c] = this.value(b, v, vo, c);
-      buf[9 * li + 6 + c] = this.value(b, a, ao, c);
-    }
-  }
-
-  /**
-   * State at step j of the chunk (0..chunkSteps, ascending in time): q, v, a
-   * of all bodies at offsets qo, vo, ao. `forward`: steps arrive in increasing j.
-   */
-  put(j: number, forward: boolean, q: ArrayLike<number>, qo: number, v: ArrayLike<number>, vo: number, a: ArrayLike<number>, ao: number): void {
-    const L = this.layout;
-    for (let b = 0; b < L.count; b++) {
-      const stride = L.sampleStride[b];
-      if (j % stride !== 0) continue;
-      const M = L.samples[b];
-      const i = j / stride;
-      const s = Math.floor(i / M);
-      const li = i - s * M;
-      const nseg = L.segCount[b];
-      if (forward) {
-        if (li === 0 && s > 0) {
-          this.write(b, M, q, qo, v, vo, a, ao);
-          this.fit(b, s - 1);
-        }
-        if (s < nseg) this.write(b, li, q, qo, v, vo, a, ao);
-      } else {
-        if (s < nseg) {
-          this.write(b, li, q, qo, v, vo, a, ao);
-          if (li === 0) this.fit(b, s);
-        }
-        if (li === 0 && s > 0) this.write(b, M, q, qo, v, vo, a, ao);
-      }
-    }
-  }
-
-  /** Fit segment s of body b from its M+1 buffered samples. */
-  private fit(b: number, s: number): void {
-    const L = this.layout;
-    const M = L.samples[b];
-    const basis = fitBasis(M, L.degree[b]);
-    const half = L.segLen[b] / 2;
-    const half2 = half * half;
-    const rows = basis.rows;
-    const cols = basis.cols;
-    const rhs = new Float64Array(rows);
-    const buf = this.seg[b];
-    const jm = Math.floor(M / 2);
-    const xm = (2 * jm) / M - 1;
-    const base = L.offset[b] + s * L.stride3[b];
-    const out = this.coeffs;
-    for (let c = 0; c < 3; c++) {
-      // Fit the residual from the tangent line at the middle sample, so the
-      // fitted values are small and the long dot products below do not lose
-      // the low bits of a 1e12 m coordinate. The line goes back into c0, c1.
-      const p0 = buf[9 * jm + c];
-      const v0 = buf[9 * jm + 3 + c] * half;
-      for (let j = 0; j <= M; j++) {
-        const x = (2 * j) / M - 1;
-        rhs[3 * j] = buf[9 * j + c] - p0 - v0 * (x - xm);
-        rhs[3 * j + 1] = buf[9 * j + 3 + c] * half - v0;
-        rhs[3 * j + 2] = buf[9 * j + 6 + c] * half2;
-      }
-      for (let kk = 0; kk < cols; kk++) {
-        let sum = 0;
-        const prow = kk * rows;
-        for (let r = 0; r < rows; r++) sum += basis.pinv[prow + r] * rhs[r];
-        if (kk === 0) sum += p0 - v0 * xm;
-        else if (kk === 1) sum += v0;
-        out[base + 3 * kk + c] = sum;
-      }
-    }
-  }
-}
-
-/**
- * Integrate one chunk and fit it. `start` must be the checkpoint at the
- * chunk's starting boundary in integration order: boundary k for forward chunk
- * k >= 0, boundary k+1 for backward chunk k < 0. `physics` must be the same
- * object configuration for every chunk of one ephemeris. Returns the coefficients and
- * the checkpoint at the far boundary.
- */
-export function buildChunk(
-  layout: ChebyshevLayout,
-  gm: Float64Array,
-  physics: NBodyPhysics,
-  t0: number,
-  k: number,
-  start: Checkpoint,
-): { coeffs: Float64Array; end: Checkpoint } {
-  const fwd = k >= 0;
-  if (start.boundary !== (fwd ? k : k + 1)) throw new Error(`chunk ${k}: wrong start checkpoint ${start.boundary}`);
-  const S = layout.chunkSteps;
-  const n = gm.length;
-  const fitter = new ChunkFitter(layout, gm);
-  const acc = new Float64Array(3 * n);
-  const it = restoreIntegrator(gm, physics, start, layout, t0, fwd ? 1 : -1);
-  const put = (j: number) => {
-    if (!fitter.wants(j)) return;
-    it.totalAcceleration(acc);
-    fitter.put(j, fwd, it.q, 0, it.v, 0, acc, 0);
-  };
-  put(fwd ? 0 : S);
-  for (let i = 1; i <= S; i++) {
-    it.step();
-    put(fwd ? i : S - i);
-  }
-  return { coeffs: fitter.coeffs, end: { boundary: fwd ? k + 1 : k, data: it.exportState() } };
-}
-
-/**
- * Fit every body of a chunk from samples on the integrator grid (S+1 steps
- * ascending, each q v a of 3n floats). Same result as buildChunk for the same
- * states. Exported for the tuner.
- */
-export function fitSamples(layout: ChebyshevLayout, samples: Float64Array, n: number, out: Float64Array, gm: ArrayLike<number> = J2000_BODIES.map((b) => b.gm)): void {
-  const m3 = 3 * n;
-  const fitter = new ChunkFitter(layout, gm);
-  for (let j = 0; j <= layout.chunkSteps; j++) {
-    if (!fitter.wants(j)) continue;
-    const o = j * 3 * m3;
-    fitter.put(j, true, samples, o, samples, o + m3, samples, o + 2 * m3);
-  }
-  out.set(fitter.coeffs);
-}
-
-// ---------------------------------------------------------------------------
 // Evaluation
 
-/**
- * Evaluate body b of a chunk at time t (chunkStart = t0 + k*C). Writes position
- * to pos[po..po+2] and, if vel is not null, velocity to vel[vo..vo+2].
- */
 function evalBody(
   layout: ChebyshevLayout,
   coeffs: Float64Array,
@@ -840,33 +489,26 @@ export interface ChebyshevEphemerisOptions {
   /** With `fits`: override the fit centers (default: each body's parent; -1 for barycentric fits). */
   centers?: readonly number[];
   /**
-   * Known checkpoints (e.g. a shipped static asset, or ones exported by another
-   * worker): any chunk starting at one of them is built without integrating
-   * from the epoch, and chunks starting at different checkpoints can be built
-   * independently, in parallel, with identical bits.
+   * Called for a chunk that is not installed (the Rust core builds it: CoreEngine.ensureChunk);
+   * without it, evaluating outside the installed chunks throws.
    */
-  checkpoints?: readonly Checkpoint[];
-  /** Massive-body forces. Default solarSystemPhysics(bodies), as IntegratedEphemeris. */
-  physics?: NBodyPhysics;
+  source?: (k: number) => Float64Array;
 }
 
 /**
- * Ephemeris backed by Chebyshev chunks. Missing chunks are built synchronously
- * on first use, outward from the nearest checkpoint in that direction (a
- * worker would run the same `buildChunk` and hand results to `addChunk`).
+ * Ephemeris backed by Chebyshev chunks built by the Rust core (core/src/chunk.rs)
+ * and installed here: this class only evaluates them (positions, velocities, the
+ * barycentric reconstruction of satellite systems). A missing chunk comes from
+ * `source` if given, else evaluating it throws.
  */
 export class ChebyshevEphemeris implements Ephemeris {
   readonly count: number;
   readonly gm: Float64Array;
   readonly t0: number;
   readonly layout: ChebyshevLayout;
-  readonly physics: NBodyPhysics;
-  readonly oblateness: readonly (BodyOblateness | null)[];
-  readonly relativity?: { readonly body: number };
   /** Built chunks by signed index. */
   private readonly chunks = new Map<number, Float64Array>();
-  /** Known checkpoints by boundary. */
-  private readonly cps = new Map<number, Checkpoint>();
+  private readonly source: ((k: number) => Float64Array) | null;
   private readonly tmpP: Float64Array;
   private readonly tmpV: Float64Array;
 
@@ -876,14 +518,10 @@ export class ChebyshevEphemeris implements Ephemeris {
     this.count = bodies.length;
     this.gm = Float64Array.from(bodies.map((b) => b.gm));
     this.t0 = opts.t0 ?? 0;
-    this.physics = opts.physics ?? solarSystemPhysics(bodies);
-    this.oblateness = bodies.map((b) => oblatenessOf(b));
-    if (this.physics.relativity) this.relativity = { body: this.physics.relativity.sun };
+    this.source = opts.source ?? null;
     this.layout = opts.fits
       ? new ChebyshevLayout(opts.fits, h, chunkSteps, opts.centers ?? centersOf(bodies), this.gm)
       : ChebyshevLayout.forBodies(bodies, h, chunkSteps);
-    this.cps.set(0, initialCheckpoint(bodies));
-    for (const cp of opts.checkpoints ?? []) this.addCheckpoint(cp);
     this.tmpP = new Float64Array(3 * this.count);
     this.tmpV = new Float64Array(3 * this.count);
     this.need = new Uint8Array(this.count);
@@ -927,45 +565,14 @@ export class ChebyshevEphemeris implements Ephemeris {
     return { tStart: this.t0 + lo * C, tEnd: this.t0 + (hi + 1) * C };
   }
 
-  /** Checkpoint at the outermost known boundary in direction dir (where extending would start). */
-  frontier(dir: 1 | -1): Checkpoint {
-    let best = this.cps.get(0)!;
-    for (const cp of this.cps.values()) if (dir * cp.boundary > dir * best.boundary) best = cp;
-    return best;
-  }
-
-  /** Checkpoint at boundary b, if known. */
-  checkpoint(b: number): Checkpoint | undefined {
-    return this.cps.get(b);
-  }
-
-  /** All known checkpoints, by ascending boundary (e.g. to ship as a static asset). */
-  checkpoints(): Checkpoint[] {
-    return [...this.cps.values()].sort((x, y) => x.boundary - y.boundary);
-  }
-
-  /** Make a checkpoint known (see ChebyshevEphemerisOptions.checkpoints). */
-  addCheckpoint(cp: Checkpoint): void {
-    if (cp.data.length !== 12 * this.count) throw new Error('checkpoint size does not match body count');
-    if (!this.cps.has(cp.boundary)) this.cps.set(cp.boundary, cp);
-  }
-
-  /**
-   * Install a chunk built elsewhere (worker, cache), in any order. `end` (if
-   * given) is the checkpoint at its far boundary in integration order.
-   */
-  addChunk(k: number, coeffs: Float64Array, end?: Checkpoint): void {
+  /** Install a chunk (built by the core), in any order. */
+  addChunk(k: number, coeffs: Float64Array): void {
     if (coeffs.length !== this.layout.chunkLength) throw new Error('chunk size does not match layout');
     this.chunks.set(k, coeffs);
     this.lastCoeffs = null;
-    if (end) this.addCheckpoint(end);
   }
 
-  /**
-   * Drop built chunks to free memory (about 1.07 MB each). Known checkpoints are
-   * kept (2.5 KB each), so an evicted chunk is rebuilt, bit-identical, from the
-   * checkpoint at its start if it is needed again. Returns how many were dropped.
-   */
+  /** Drop installed chunks to free memory (about 1.6 MB each). Returns how many were dropped. */
   evict(chunks: Iterable<number>): number {
     let n = 0;
     for (const k of chunks) if (this.chunks.delete(k)) n++;
@@ -973,19 +580,23 @@ export class ChebyshevEphemeris implements Ephemeris {
     return n;
   }
 
-  /** Build every chunk needed to cover [ta, tb]. */
+  /** Make every chunk of [ta, tb] present (from `source`). */
   ensure(ta: number, tb: number): void {
     const ka = this.chunkIndex(ta);
     const kb = this.chunkIndex(tb);
     for (let k = Math.min(ka, kb); k <= Math.max(ka, kb); k++) this.chunk(k);
   }
 
-  /** Coefficients of chunk k, building it (and any chunks between it and the nearest checkpoint) if needed. */
+  /** Coefficients of chunk k (from `source` if not installed). */
   private chunk(k: number): Float64Array {
     // Successive evaluations nearly always fall in the same chunk.
     if (k === this.lastK && this.lastCoeffs !== null) return this.lastCoeffs;
     let c = this.chunks.get(k);
-    if (c === undefined) c = this.extendTo(k);
+    if (c === undefined) {
+      if (!this.source) throw new Error(`ephemeris: chunk ${k} is not installed`);
+      c = this.source(k);
+      this.addChunk(k, c);
+    }
     this.lastK = k;
     this.lastCoeffs = c;
     return c;
@@ -993,21 +604,6 @@ export class ChebyshevEphemeris implements Ephemeris {
   /** One-entry cache of chunk(k); cleared whenever a chunk is replaced or evicted. */
   private lastK = 0;
   private lastCoeffs: Float64Array | null = null;
-
-  private extendTo(k: number): Float64Array {
-    const dir: 1 | -1 = k >= 0 ? 1 : -1;
-    // Start boundary of chunk j in integration order: j forward, j+1 backward.
-    const startOf = (j: number) => (dir > 0 ? j : j + 1);
-    let j = k;
-    while (!this.cps.has(startOf(j))) j -= dir;
-    for (; dir > 0 ? j <= k : j >= k; j += dir) {
-      if (this.chunks.has(j) && this.cps.has(startOf(j + dir))) continue;
-      const r = buildChunk(this.layout, this.gm, this.physics, this.t0, j, this.cps.get(startOf(j))!);
-      if (!this.chunks.has(j)) this.chunks.set(j, r.coeffs);
-      this.addCheckpoint(r.end);
-    }
-    return this.chunks.get(k)!;
-  }
 
   /**
    * Like evaluate, but never builds: returns false (leaving pos/vel untouched)

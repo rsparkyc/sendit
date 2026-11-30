@@ -42,7 +42,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ChebyshevEphemeris } from '../src/physics/chebyshev-ephemeris';
 import { DAY, J2000_BODIES, bodyIndex } from '../src/physics/solar-system';
-import { propagate, type Burn } from '../src/physics/spacecraft';
+import { propagate, type Burn } from '../src/physics/types';
 // The pinned digests, shared with the Rust core (core/src/parity.rs).
 import GOLDEN from './fixtures/golden.json';
 

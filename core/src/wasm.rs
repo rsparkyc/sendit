@@ -583,11 +583,29 @@ pub extern "C" fn engine_propagate(y0: *const f64, t0: f64, t1: f64, rtol: f64, 
                 0
             }
             Err(e) => {
-                REPORT.with(|rep| *rep.borrow_mut() = format!("{e:?}"));
+                REPORT.with(|rep| *rep.borrow_mut() = propagate_message(&e));
                 1
             }
         }
     })
+}
+
+/// A propagation error as the planning code reports it (the retired TypeScript
+/// propagator's Error messages, numbers as JavaScript prints them).
+fn propagate_message(e: &sc::PropagateError) -> String {
+    use crate::dop853::DopError as D;
+    use crate::mission::jsfmt::num;
+    match e {
+        sc::PropagateError::InvalidBurn(m) => m.clone(),
+        sc::PropagateError::Integrator(d) => match d {
+            D::NonFiniteState { t, h } => format!("non-finite state in step at t={}, h={}: state or derivative is not finite", num(*t), num(*h)),
+            D::NonFiniteErrorNorm { t, h } => format!("non-finite error norm at t={}, h={}: state or derivative is not finite", num(*t), num(*h)),
+            D::StepUnderflow { t } => format!("step size underflow at t={}", num(*t)),
+            D::TEndNotAfter => "step: tEnd must be after current time".into(),
+            D::Rhs(m) => m.clone(),
+            other => format!("{other:?}"),
+        },
+    }
 }
 
 #[unsafe(no_mangle)]

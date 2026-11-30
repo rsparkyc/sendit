@@ -63,7 +63,7 @@
  * the model is for. The losses come out at the textbook 1.3-2 km/s.
  */
 import { PI, atan2, sincos } from '../physics/dmath';
-import { G0 } from '../physics/spacecraft';
+import { G0 } from '../physics/types';
 import { exactExp, exactLn } from './exact-math';
 import type { Stage } from './plan';
 

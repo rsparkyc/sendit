@@ -1,56 +1,34 @@
 /**
- * The planning code's propagator (planning/propagator.ts) flown in the Rust
- * core: one engine_propagate call per propagation, the same bits as
- * physics/spacecraft.ts propagate (core/ts/planner.vec.ts proves it on the
- * planner's own calls). The planner worker installs it in 'on' mode
- * (core-flag.ts).
+ * The planning code's propagator (planning/propagator.ts), flown in the Rust
+ * core: one engine_propagate call per propagation (the physics of
+ * core/src/spacecraft.rs; core/ts/planner.vec.ts pins the planner's results).
+ * The planner worker installs it (planner-core.ts).
  *
  * onStep runs after the core has finished, over the step records it
  * returned: t, tPrev and y per accepted step, and for the steps the caller
  * interpolates in (the denseFrom / denseAt hints) the dense-output polynomial,
- * which `interpolate` evaluates here with the operations of
- * physics/dop853.ts interpolate, in the same order. Stopping from onStep
+ * which `interpolate` evaluates here with the core's dense-output operations
+ * (core/src/dop853.rs dense), in the same order. Stopping from onStep
  * (returning false) is not supported (the planning code never does).
  *
  * A propagation error in the core (invalid burn, step underflow, non-finite
- * state) re-runs that call in TypeScript, so the caller sees the TypeScript's
- * own error (or result). A core failure (a trap, a missing dense step) calls
- * onFailure and the TypeScript propagator is used from then on.
+ * state) throws an Error with the core's message, as the planning code expects.
  */
-import { tsPropagate, type PlanningPropagateOptions, type Propagator } from './planning-layer';
 import { STEP_RECORD, type CoreEngine } from './core-engine';
+import type { PlanningPropagateOptions, Propagator } from './planning-layer';
 
 const POWER = 7;
 
 /** Counts for the planner worker's stats. */
 export interface CorePropagateStats {
   core: number;
-  typescript: number;
-  /** Core propagation errors re-run in TypeScript (not failures). */
-  reruns: number;
 }
 
-export function corePropagator(engine: CoreEngine, stats: CorePropagateStats, onFailure: (message: string) => void): Propagator {
-  let broken = false;
-  return (ephem, y0, t0, t1, burns, opts: PlanningPropagateOptions) => {
-    if (broken) {
-      stats.typescript++;
-      return tsPropagate(ephem, y0, t0, t1, burns, opts);
-    }
+export function corePropagator(engine: CoreEngine, stats: CorePropagateStats): Propagator {
+  return (_ephem, y0, t0, t1, burns, opts: PlanningPropagateOptions) => {
+    const r = engine.propagate(y0, t0, t1, burns, opts.rtol ?? 1e-12, opts.dryMass ?? 0, opts.onStep ? { denseFrom: opts.denseFrom ?? -Infinity, denseAt: opts.denseAt ?? [] } : null);
+    if (r.error !== null) throw new Error(r.error);
     const onStep = opts.onStep;
-    let r: ReturnType<CoreEngine['propagate']>;
-    try {
-      r = engine.propagate(y0, t0, t1, burns, opts.rtol ?? 1e-12, opts.dryMass ?? 0, onStep ? { denseFrom: opts.denseFrom ?? -Infinity, denseAt: opts.denseAt ?? [] } : null);
-    } catch (e) {
-      broken = true;
-      onFailure(`core propagate failed, planning in TypeScript: ${e instanceof Error ? e.message : String(e)}`);
-      stats.typescript++;
-      return tsPropagate(ephem, y0, t0, t1, burns, opts);
-    }
-    if (r.error !== null) {
-      stats.reruns++;
-      return tsPropagate(ephem, y0, t0, t1, burns, opts);
-    }
     if (onStep) {
       const s = r.steps;
       let base = 0;
@@ -68,12 +46,7 @@ export function corePropagator(engine: CoreEngine, stats: CorePropagateStats, on
           for (let j = 0; j < 7; j++) out[j] = s[base + 9 + j];
           return;
         }
-        if (s[base + 16] !== 1) {
-          broken = true;
-          const m = `core propagate: interpolation at t=${t} in a step without dense output (the denseFrom/denseAt hint missed it)`;
-          onFailure(m);
-          throw new Error(m);
-        }
+        if (s[base + 16] !== 1) throw new Error(`core propagate: interpolation at t=${t} in a step without dense output (the denseFrom/denseAt hint missed it)`);
         const x = (t - tPrev) / s[base + 17];
         const x1 = 1 - x;
         const f = base + 18;
