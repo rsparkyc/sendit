@@ -36,7 +36,11 @@ const SITES = ENV.SITES ? ENV.SITES.split(',') : LAUNCH_SITES.map((s) => s.id);
 const LOGS = ENV.LOGS_DIR ?? 'campaign-solve-logs';
 
 describe.skipIf(!SOLVE)('campaign reference solver', { timeout: 12 * 3_600_000 }, async () => {
-  // Loaded only when solving: the helpers need the core module.
+  // Loaded only when solving: the helpers need the core module (vitest still collects a skipped suite).
+  if (!SOLVE) {
+    it.skip('solves the campaign (SOLVE=1)', () => {});
+    return;
+  }
   const { describeRun } = await import('./helpers/campaign-solver');
   const { SOLVERS, solutionLiteral } = await import('./helpers/campaign-solvers');
   const FS = 'node:fs';
