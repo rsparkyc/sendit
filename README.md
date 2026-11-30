@@ -643,9 +643,12 @@ work is bounded deterministically, so a verdict never depends on machine speed: 
 integrator steps (100 000; over it the plan is refused as `replay-limit` and that is cached)
 and the plan layer's span limits (a rule-conforming flight needs at most about 21 ephemeris
 chunks). Its chunk cache keeps at most `MAX_CHUNKS` (160) built chunks, least recently used
-evicted first (they rebuild bit-identically from the checkpoints). `REPLAY_BUDGET_MS` (30 s)
-is now only how long `submit` waits for an answer: if `verify` stalls or fails, the reply is a
-retryable `replay-timeout` (503) and nothing is cached. The function URLs of `submit` and
+evicted first (they rebuild bit-identically from the checkpoints). Measured worst case on
+the deployed function: about 26 s (all 21 chunks of jupiter-saturn's span cold, 13.8 s, plus a
+full step budget, 12.5 s), so every bounded verdict finishes inside its 45 s timeout.
+`REPLAY_BUDGET_MS` (45 s; the former 30 s wall-clock replay budget) is now only how long
+`submit` waits for an answer: if `verify` stalls or fails, the reply is a retryable
+`replay-timeout` (503) and nothing is cached. The function URLs of `submit` and
 `read` accept only the site's CloudFront distribution (origin access control), which serves
 them under `/api/*` on the site origin, so the browser needs no CORS; `verify` has no URL.
 

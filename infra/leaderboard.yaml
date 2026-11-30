@@ -240,10 +240,12 @@ Resources:
       Handler: handler.handler
       Code: { S3Bucket: !Ref ArtifactBucket, S3Key: !Ref ArtifactKey }
       Role: !GetAtt SubmitRole.Arn
-      # No replay here any more (VerifyFunction flies the plans): HTTP, DynamoDB and hashing only.
-      MemorySize: 512
-      # Longer than REPLAY_BUDGET_MS (its wait for the verifier) plus the DynamoDB writes.
-      Timeout: 40
+      # No replay here any more (VerifyFunction flies the plans), but one full vCPU still keeps the
+      # request signing, hashing and JSON fast: measured 512 MB at ~40 ms slower per warm submit.
+      MemorySize: 1769
+      # Longer than REPLAY_BUDGET_MS (its wait for the verifier) plus the DynamoDB writes, and shorter than
+      # the site distribution's 60 s origin read timeout for /api/leaderboard/submit.
+      Timeout: 55
       ReservedConcurrentExecutions: !Ref SubmitReservedConcurrency
       LoggingConfig: { LogGroup: !Ref SubmitLogGroup, LogFormat: Text }
       Environment:
@@ -254,7 +256,7 @@ Resources:
           EXPOSE_PLANS: !Ref ExposePlans
           NAME_BLOCKLIST: !Ref NameBlocklist
           VERIFIER_FUNCTION: !Ref VerifyFunction
-          REPLAY_BUDGET_MS: '30000'
+          REPLAY_BUDGET_MS: '45000'
           MAX_STEPS: '100000'
           MAX_BODY_BYTES: '20000'
           NODE_OPTIONS: --enable-source-maps
@@ -263,6 +265,8 @@ Resources:
   # function (ops check / verify), no URL. Its work is bounded by steps (MAX_STEPS, or the request's
   # maxSteps) and by the plan layer's span limits, so a verdict does not depend on machine speed;
   # the timeout only catches a stall (the submit function then answers replay-timeout, not cached).
+  # Measured worst case on this function: about 26 s (21 cold chunks of jupiter-saturn's span, 13.8 s,
+  # plus a full 100 000-step budget, 12.5 s), inside the 45 s timeout.
   VerifyFunction:
     Type: AWS::Lambda::Function
     Properties:
@@ -275,7 +279,7 @@ Resources:
       Role: !GetAtt VerifyRole.Arn
       # 1769 MB = one full vCPU; the replay is single-threaded CPU work.
       MemorySize: 1769
-      Timeout: 30
+      Timeout: 45
       ReservedConcurrentExecutions: !Ref SubmitReservedConcurrency
       LoggingConfig: { LogGroup: !Ref VerifyLogGroup, LogFormat: Text }
       Environment:
