@@ -120,7 +120,7 @@ export async function signV4(req: SignInput, creds: Credentials): Promise<Record
   return { ...headers, authorization: `AWS4-HMAC-SHA256 Credential=${creds.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}` };
 }
 
-function amzDateOf(ms: number): string {
+export function amzDateOf(ms: number): string {
   return new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 }
 

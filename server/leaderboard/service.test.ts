@@ -4,12 +4,12 @@
  * plan decoder and mission rules and a stand-in replay (test-kit.ts fakeFly).
  */
 import { describe, expect, it } from 'vitest';
-import { createEngine, type Engine } from './engine';
+import type { Engine } from './engine';
 import { withHidden } from './group';
 import { reverify } from './reverify';
 import { fixedLaunch, OLD_VERSION_MESSAGE, vehicleLaunch } from '../../src/mission/objectives';
 import { catalogueStages, PARKING_BAND } from '../../src/mission/vehicles';
-import { CONFIG, CRAFT, encode, fakeFly, Harness, plan, secret, SITES_MISSION, TEST_MISSION } from './test-kit';
+import { CONFIG, CRAFT, encode, fakeFly, Harness, plan, secret, SITES_MISSION, TEST_MISSION, testEngine } from './test-kit';
 
 const DAY = 86400;
 const V = String(TEST_MISSION.version);
@@ -345,10 +345,7 @@ describe('routing', () => {
 
 describe('re-verification', () => {
   /** The same engine under a different physics build (data fingerprint). */
-  const rebuilt = (e: Engine, fp: string, fly = fakeFly): Engine => {
-    const fresh = createEngine({ catalogue: [TEST_MISSION], fly });
-    return { ...fresh, fingerprint: fp, physicsVersion: `${e.model}.${fp}` };
-  };
+  const rebuilt = (e: Engine, fp: string, fly = fakeFly): Engine => testEngine({ catalogue: [TEST_MISSION], fly, physics: { model: e.model, fingerprint: fp } });
 
   it('after a physics change boards are empty until re-verified; re-verification keeps what still succeeds', async () => {
     const h = new Harness();
@@ -389,7 +386,7 @@ describe('re-verification', () => {
     const h = new Harness();
     await h.submit(1, plan(h.engine, { burns: [100] }));
     const v4 = { ...TEST_MISSION, version: 4 };
-    const e4 = createEngine({ catalogue: [v4], fly: fakeFly });
+    const e4 = testEngine({ catalogue: [v4], fly: fakeFly });
     const s = await reverify({ engine: e4, store: h.store, mission: e4.mission(TEST_MISSION.id)!, from: V });
     expect(s.written).toBe(1);
     h.setEngine(e4);
@@ -407,7 +404,7 @@ describe('a mission version that adds a launch vehicle', () => {
     const h = new Harness();
     const old = plan(h.engine, { burns: [100] });
     expect((await h.submit(1, old)).status).toBe(200);
-    const e4 = createEngine({ catalogue: [v4], fly: fakeFly });
+    const e4 = testEngine({ catalogue: [v4], fly: fakeFly });
     const lines: string[] = [];
     const s = await reverify({ engine: e4, store: h.store, mission: e4.mission(TEST_MISSION.id)!, from: V, log: (l) => lines.push(l) });
     expect(s).toMatchObject({ entries: 1, plansFlown: 1, written: 0 });
@@ -572,8 +569,7 @@ describe('launch sites: per-site and all-sites boards', () => {
       const v = fakeFly(p, m, o);
       return p.start.kind === 'launch' && p.start.site === 'equator' ? { ...v, success: false } : v;
     };
-    const fresh = createEngine({ catalogue: [SITES_MISSION], fly: fly2 });
-    const e2 = { ...fresh, fingerprint: 'feedf00d', physicsVersion: `${fresh.model}.feedf00d` };
+    const e2 = testEngine({ catalogue: [SITES_MISSION], fly: fly2, physics: { model: h.engine.model, fingerprint: 'feedf00d' } });
     h.setEngine(e2);
     expect((await h.board('deltaV', 20, undefined, 'all')).body.entries).toEqual([]);
     const s = await reverify({ engine: e2, store: h.store, mission: e2.mission(SITES_MISSION.id)! });

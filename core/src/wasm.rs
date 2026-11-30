@@ -286,8 +286,26 @@ thread_local! {
 #[unsafe(no_mangle)]
 pub extern "C" fn verifier_new() {
     let asset = file("checkpoints-1950-2100.bin").expect("add_file the checkpoint asset first");
-    let v = crate::mission::verify::Verifier::new(mission_data(), Some(&asset)).expect("verifier");
+    // A "mission-data.json" file (add_file) replaces the built-in mission data: the browser tests'
+    // in-process leaderboard serves variant catalogues (a mission updated, stricter rules) with it.
+    let d: &'static crate::mission::mdata::MissionData = match file("mission-data.json") {
+        Some(b) => Box::leak(Box::new(crate::mission::mdata::MissionData::parse(std::str::from_utf8(&b).expect("utf-8")))),
+        None => mission_data(),
+    };
+    let v = crate::mission::verify::Verifier::new(d, Some(&asset)).expect("verifier");
     VERIFIER.with(|x| *x.borrow_mut() = Some(v));
+}
+
+/// A direct request of the leaderboard's verifier protocol (mission/direct.rs, JSON in);
+/// the reply JSON in report_ptr/report_len. Returns 0 (ok) or 1 (rejected).
+#[unsafe(no_mangle)]
+pub extern "C" fn verifier_direct(ptr: *const u8, len: usize) -> u32 {
+    let (body, code) = match crate::json::parse(text(ptr, len)) {
+        Ok(e) => VERIFIER.with(|x| crate::mission::direct::direct(x.borrow_mut().as_mut().expect("verifier_new first"), &e)),
+        Err(_) => ("{\"physics\":\"\",\"ok\":false,\"error\":\"bad-request\",\"message\":\"request must be JSON\"}".to_string(), "bad-request".to_string()),
+    };
+    REPORT.with(|rep| *rep.borrow_mut() = body);
+    if code.is_empty() { 0 } else { 1 }
 }
 
 /// Verify a submission: the input is "plan\nmission id\nversion\nsite" (site "-": the plan's own).

@@ -22,7 +22,7 @@
  *    plan from before the mission had its launch vehicle, refused with the
  *    conformance reason) is not written there; each refusal is logged.
  * The whole group is written in one conditional transaction. */
-import { SCORE_HIGHER_IS_BETTER, siteOfPlan, type Engine, type MissionInfo } from './engine';
+import { SCORE_HIGHER_IS_BETTER, type Engine, type MissionInfo } from './engine';
 import { allFromSites, isHidden, live, slotOf } from './group';
 import { sha256Hex } from './hash';
 import { better, BOARDS, type BoardId, type Values } from './keys';
@@ -37,7 +37,6 @@ export interface ReverifyOptions {
   /** Re-fly even slots already verified under the current physics version. */
   readonly force?: boolean;
   readonly dryRun?: boolean;
-  readonly budgetMs?: number;
   readonly maxSteps?: number;
   readonly now?: () => number;
   readonly log?: (line: string) => void;
@@ -152,16 +151,14 @@ export async function reverify(o: ReverifyOptions): Promise<ReverifySummary> {
 
 async function fly(engine: Engine, mission: MissionInfo, encoded: string, planHash: string, at: number, o: ReverifyOptions): Promise<Candidate> {
   const base0 = { plan: encoded, planHash, at, values: { score: 0, deltaV: 0, missionTime: 0 } as Values, digest: '' };
-  let plan;
-  try {
-    plan = engine.decode(encoded);
-  } catch (e) {
-    return { ...base0, site: '', ok: false, reason: `plan no longer decodes: ${(e as Error).message}` };
+  const r = await engine.verify(encoded, mission, { maxSteps: o.maxSteps ?? 1_000_000, allowVersionMismatch: true });
+  if (!r.ok) {
+    if (r.error === 'rule-violation') return { ...base0, site: '', ok: false, reason: `breaks the mission rules: ${r.message}` };
+    return { ...base0, site: '', ok: false, reason: `plan no longer decodes: ${r.message}` };
   }
-  const base = { ...base0, site: siteOfPlan(plan) };
-  const issues = engine.checkRules(plan, mission);
-  if (issues.length > 0) return { ...base, ok: false, reason: `breaks the mission rules: ${issues.map((i) => i.message).join('; ')}` };
-  const v = engine.verify(plan, mission, { deadline: Date.now() + (o.budgetMs ?? 300_000), maxSteps: o.maxSteps ?? 1_000_000, allowVersionMismatch: true });
+  const base = { ...base0, site: r.site };
+  const v = r.verdict;
+  if (v.status === 'timeout') throw new Error(`re-verification stopped: ${v.reason}`);
   if (!v.success) return { ...base, ok: false, digest: v.digest, reason: v.status === 'ok' ? `objectives not met (${v.objectives.filter((x) => !x.ok).map((x) => x.detail).join('; ')})` : `${v.status}: ${v.reason}` };
   return { ...base, ok: true, values: { score: v.score, deltaV: v.deltaV, missionTime: v.missionTime }, digest: v.digest, reason: '' };
 }

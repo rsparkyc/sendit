@@ -13,13 +13,14 @@
  * accepted: mission, version, site and result (score, deltaV, missionTime,
  * digest) — the verified part of the TypeScript SubmitResponse (ranks and
  * the store stay in TypeScript).
+ * Also the production path: the leaderboard service (engine.ts) over the
+ * binary's direct invocations (ops check / verify, with a 6-chunk cache so
+ * chunks are evicted and rebuilt) against the TypeScript reference service:
+ * whole responses (status and body, ranks included) must be identical.
  *
  * Skipped unless LAMBDA_BIN is set (core/scripts/test.sh sets it):
  *   LAMBDA_BIN=core/target/release/lambda pnpm vitest run --config core/ts/vitest.config.ts core/ts/lambda-parity.vec.ts
  */
-import { spawn } from 'node:child_process';
-import { createServer, type IncomingMessage } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { CAMPAIGN } from '../../src/mission/campaign';
@@ -27,7 +28,8 @@ import { encodePlan, makePlan, type MissionPlan } from '../../src/mission/plan';
 import { initialMissionPlan } from '../../src/mission/objectives';
 import { solutionPlan, SOLUTIONS } from '../../test/helpers/campaign-solutions';
 import { createEngine } from '../../server/leaderboard/engine';
-import { CONFIG, Harness } from '../../server/leaderboard/test-kit';
+import { CONFIG, Harness, testEngine } from '../../server/leaderboard/test-kit';
+import { nativeLambda } from './native-lambda';
 
 const BIN = process.env.LAMBDA_BIN;
 const ASSET = new URL('../../src/physics/data/checkpoints-1950-2100.bin', import.meta.url).pathname;
@@ -44,62 +46,18 @@ interface Res {
   body: string;
 }
 
-/** A local Lambda Runtime API: hands out the queued events, collects the responses. */
-async function runtime(bin: string) {
-  const waiting: ((ev: [string, Ev]) => void)[] = [];
-  const queue: [string, Ev][] = [];
-  const pending = new Map<string, (r: Res) => void>();
-  let n = 0;
-  const read = (req: IncomingMessage) => new Promise<string>((ok) => {
-    let s = '';
-    req.setEncoding('utf8').on('data', (c) => (s += c)).on('end', () => ok(s));
-  });
-  const server = createServer(async (req, res) => {
-    const body = await read(req);
-    if (req.method === 'GET' && req.url === '/2018-06-01/runtime/invocation/next') {
-      const [id, ev] = await new Promise<[string, Ev]>((ok) => (queue.length ? ok(queue.shift()!) : waiting.push(ok)));
-      const text = JSON.stringify(ev);
-      res.writeHead(200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(text), 'lambda-runtime-aws-request-id': id, 'lambda-runtime-deadline-ms': String(Date.now() + 60_000) });
-      res.end(text);
-      return;
-    }
-    const m = /^\/2018-06-01\/runtime\/invocation\/([^/]+)\/response$/.exec(req.url ?? '');
-    if (req.method === 'POST' && m && pending.has(m[1])) {
-      pending.get(m[1])!(JSON.parse(body));
-      pending.delete(m[1]);
-      res.writeHead(202, { 'content-type': 'application/json' }).end('{"status":"OK"}');
-      return;
-    }
-    res.writeHead(404).end(`unexpected ${req.method} ${req.url}: ${body}`);
-  });
-  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
-  const port = (server.address() as AddressInfo).port;
-  const proc = spawn(bin, [], { env: { ...process.env, AWS_LAMBDA_RUNTIME_API: `127.0.0.1:${port}`, CHECKPOINTS: ASSET }, stdio: ['ignore', 'inherit', 'pipe'] });
-  let stderr = '';
-  proc.stderr.setEncoding('utf8').on('data', (c) => (stderr = (stderr + c).slice(-4000)));
-  const exited = new Promise<never>((_, no) => proc.on('exit', (c) => no(new Error(`lambda exited ${c}: ${stderr}`))));
-  return {
-    invoke(ev: Ev): Promise<Res> {
-      const id = `req-${++n}`;
-      const r = new Promise<Res>((ok) => pending.set(id, ok));
-      const w = waiting.shift();
-      if (w) w([id, ev]);
-      else queue.push([id, ev]);
-      return Promise.race([r, exited]);
-    },
-    close() {
-      proc.kill();
-      server.close();
-    },
-  };
-}
-
 it.skipIf(!BIN)('native Lambda verifier agrees with the TypeScript leaderboard', async () => {
-  const engine = createEngine({ checkpoints: new Uint8Array(readFileSync(ASSET)) });
+  const engine = testEngine({ checkpoints: new Uint8Array(readFileSync(ASSET)) });
   const fp = engine.fingerprint;
   const config = { ...CONFIG, maxSteps: 100_000, replayBudgetMs: 1e9, playerLimits: [[1e9, 60]] as const, ipLimits: [[1e9, 60]] as const, nameBlocklist: [] };
+  // The TypeScript reference leaderboard (its own replay).
   const h = new Harness(config, { engine });
-  const rt = await runtime(BIN!);
+  // The binary's function URL route (the verdict part of the submit response).
+  const rt = await nativeLambda(BIN!, { CHECKPOINTS: ASSET });
+  // The production path: the leaderboard service over the binary's direct invocations (check, verify),
+  // with a small chunk cache so evictions and rebuilds happen along the way.
+  const prodRt = await nativeLambda(BIN!, { CHECKPOINTS: ASSET, MAX_CHUNKS: '6' });
+  const prod = new Harness(config, { engine: createEngine({ invoke: prodRt.verifier }) });
   let player = 0;
   const secret = () => `parity${player++}`.padEnd(43, 'x');
   const subs: { name: string; body?: unknown; raw?: string; method?: string; path?: string }[] = [];
@@ -156,9 +114,16 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the TypeScript leaderboard',
       const method = s.method ?? 'POST';
       const path = s.path ?? '/api/leaderboard/submit';
       const raw = s.raw ?? JSON.stringify(s.body);
-      const ts = await h.call(method, path, { raw });
+      const ip = '203.0.113.7';
+      const ts = await h.call(method, path, { raw, ip });
       const ev: Ev = { rawPath: path, headers: { 'content-type': 'application/json' }, body: raw, isBase64Encoded: false, requestContext: { http: { method, sourceIp: '198.51.100.1' } } };
-      const rs = await rt.invoke(ev);
+      const rs = (await rt.invoke(ev)) as Res;
+      const pr = await prod.call(method, path, { raw, ip });
+      try {
+        expect({ status: pr.status, body: pr.body }).toStrictEqual({ status: ts.status, body: ts.body });
+      } catch (e) {
+        mismatches.push(`${s.name} (service over the verifier): ${(e as Error).message.slice(0, 2000)}`);
+      }
       const rb = JSON.parse(rs.body);
       const want = ts.status === 200 ? { mission: ts.body.mission, version: ts.body.version, site: ts.body.site, result: ts.body.result } : ts.body;
       if (ts.status === 200) accepted++;
@@ -169,10 +134,11 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the TypeScript leaderboard',
       }
     }
     // Base64 bodies (function URLs may deliver them so): same verdict as the plain body.
-    const b64 = await rt.invoke({ rawPath: '/api/leaderboard/submit', headers: {}, body: Buffer.from(JSON.stringify(subs[0].body)).toString('base64'), isBase64Encoded: true, requestContext: { http: { method: 'POST', sourceIp: '198.51.100.1' } } });
+    const b64 = (await rt.invoke({ rawPath: '/api/leaderboard/submit', headers: {}, body: Buffer.from(JSON.stringify(subs[0].body)).toString('base64'), isBase64Encoded: true, requestContext: { http: { method: 'POST', sourceIp: '198.51.100.1' } } })) as Res;
     expect(b64.statusCode).toBe(200);
   } finally {
     rt.close();
+    prodRt.close();
   }
   console.log(`lambda parity: ${subs.length} submissions, ${accepted} accepted, ${mismatches.length} mismatches`);
   expect(mismatches).toEqual([]);

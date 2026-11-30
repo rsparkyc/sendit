@@ -31,7 +31,7 @@ import { CAMPAIGN } from '../../src/mission/campaign';
 import { VEHICLES, SOLID_VEHICLES, PARKING_BAND } from '../../src/mission/vehicles';
 import { LIMITS, MAX_PARKING_ALTITUDE, DIRECT_C3_RANGE, DIRECT_ALTITUDE_RANGE, DIRECT_PARAMS } from '../../src/mission/plan';
 import { BISECT_MAX, NODES } from '../../src/mission/events';
-import { SERVER_RULES } from '../../server/leaderboard/engine';
+import { SERVER_RULES } from '../../server/leaderboard/ts-engine';
 import { configFromEnv } from '../../server/leaderboard/config';
 import { deriveMeta } from '../../src/app/body-meta';
 
@@ -60,14 +60,14 @@ it('generate core/data', () => {
     earthRotation: { ra0: EARTH_ROTATION.ra0, ra1: EARTH_ROTATION.ra1, dec0: EARTH_ROTATION.dec0, dec1: EARTH_ROTATION.dec1, w0: EARTH_ROTATION.w0, wDot: EARTH_ROTATION.wDot, w1: EARTH_ROTATION.w1 ?? 0 },
     wgs84: { a: WGS84.a, f: WGS84.f },
     launch: { defaultAscentTimeS: DEFAULT_ASCENT_TIME_S, defaultDownrangeDeg: DEFAULT_DOWNRANGE_DEG, maxParkingAltitude: MAX_PARKING_ALTITUDE },
-    sites: LAUNCH_SITES.map((s) => ({ id: s.id, latDeg: s.latDeg, lonDeg: s.lonDeg, heightM: s.heightM, azimuthMinDeg: s.azimuthMinDeg, azimuthMaxDeg: s.azimuthMaxDeg })),
+    sites: LAUNCH_SITES.map((s) => ({ id: s.id, name: s.name, latDeg: s.latDeg, lonDeg: s.lonDeg, heightM: s.heightM, azimuthMinDeg: s.azimuthMinDeg, azimuthMaxDeg: s.azimuthMaxDeg })),
     ascentBodies: ASCENT_BODIES,
     planLimits: { ...LIMITS, directC3Range: DIRECT_C3_RANGE, directAltitudeRange: DIRECT_ALTITUDE_RANGE, directParams: DIRECT_PARAMS },
     events: { nodes: NODES, bisectMax: BISECT_MAX },
     parkingBand: PARKING_BAND,
     vehicles: [...VEHICLES, ...SOLID_VEHICLES].map((v) => ({ id: v.id, stages: v.stages })),
     campaign: CAMPAIGN,
-    // The leaderboard's server rules (server/leaderboard/engine.ts) and default step budget (config.ts).
+    // The leaderboard's server rules (server/leaderboard/ts-engine.ts) and default step budget (config.ts).
     leaderboard: { ...SERVER_RULES, maxSteps: configFromEnv({ TABLE_NAME: "x", IP_HASH_SALT: "0123456789abcdef" }).maxSteps },
   };
   writeFileSync(DATA + 'mission-data.json', exactJson(data) + '\n');

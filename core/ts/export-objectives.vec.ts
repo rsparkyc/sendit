@@ -40,7 +40,7 @@ import {
 import { bodyIndexOf } from '../../src/mission/world';
 import { realWorld } from '../../test/helpers/real-world';
 import { solutionPlan, SOLUTIONS } from '../../test/helpers/campaign-solutions';
-import { checkRules, createEngine, PlanError } from '../../server/leaderboard/engine';
+import { checkRules, createEngine, PlanError } from '../../server/leaderboard/ts-engine';
 import { replayCorpus, replayRecord } from './replay-corpus';
 
 const OUT = new URL('../fixtures/generated/', import.meta.url).pathname;

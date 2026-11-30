@@ -4,6 +4,7 @@
 //! TypeScript before the next is ported (see core/README.md).
 
 pub mod ascent;
+pub mod direct;
 pub mod engine;
 pub mod jsfmt;
 pub mod events;

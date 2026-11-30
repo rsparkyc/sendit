@@ -346,7 +346,7 @@ Reality check:
   returns `AscentResult`, which includes `upperStage`, `upperPropellant`, `deltaV`, the
   `losses` breakdown and `stages[]`. Call it as the player drags altitude or azimuth to
   show upper-stage propellant at insertion. It takes 5-9 ms for the catalogue vehicles
-  (measured by `bench.mjs ascent`), so debounce it or run it in a worker.
+  (measured by the former TypeScript `bench.mjs ascent`), so debounce it or run it in a worker.
 - *Burns and separations.*
   - A burn needs `stage`.
   - A separation is `{ time }` in `plan.separations`.
@@ -625,15 +625,32 @@ player keeps a best per site on each board; the all-sites view shows each player
 their best over all sites and the site it was flown from. Scoring (par) is one per mission, so
 the all-sites board compares sites directly; each offered site has its own delta-v and time
 limits (`src/mission/campaign-sites.ts`). The server never trusts a
-result: it decodes the submitted plan strictly, checks it against the mission (the mission
-layer's `checkPlanConformance` plus server limits), re-flies it with the real ephemeris and
-scores it with the mission layer's quantised keys. API shapes: `src/leaderboard/api.ts`.
-Browser client: `src/leaderboard/client.ts`; import it dynamically when needed.
+result: the Rust core decodes the submitted plan strictly, checks it against the mission (the
+mission layer's conformance rules plus server limits), re-flies it with the real ephemeris and
+scores it with the mission layer's quantised keys, bit for bit as the browser does. API shapes:
+`src/leaderboard/api.ts`. Browser client: `src/leaderboard/client.ts`; import it dynamically when
+needed.
 
-Two Lambda functions run one bundle: `submit` (replays; low reserved concurrency) and
-`read` (boards, own rank). Their function URLs accept only the site's CloudFront
-distribution (origin access control), which serves them under `/api/*` on the site
-origin, so the browser needs no CORS.
+Three Lambda functions. `submit` and `read` run one Node bundle (`server/leaderboard/`, no
+physics in it): `submit` validates the request, applies rate limits and the name filter, keeps
+the score cache, entries and ranks in DynamoDB, and asks `verify` for every verdict; `read`
+serves boards and own rank. `verify` is the Rust core's native verifier
+(`core/src/bin/lambda.rs`, `provided.al2023` arm64, built by `core/scripts/package-lambda.sh`),
+invoked synchronously by `submit` (Lambda Invoke; the submit role may invoke only that
+function) with two operations: `check` (decode, launch validation, physics version, rules; no
+replay, before the rate limits) and `verify` (the same, then the replay and objectives). Its
+work is bounded deterministically, so a verdict never depends on machine speed: `MAX_STEPS`
+integrator steps (100 000; over it the plan is refused as `replay-limit` and that is cached)
+and the plan layer's span limits (a rule-conforming flight needs at most about 21 ephemeris
+chunks). Its chunk cache keeps at most `MAX_CHUNKS` (160) built chunks, least recently used
+evicted first (they rebuild bit-identically from the checkpoints). Measured worst case on
+the deployed function: about 26 s (all 21 chunks of jupiter-saturn's span cold, 13.8 s, plus a
+full step budget, 12.5 s), so every bounded verdict finishes inside its 45 s timeout.
+`REPLAY_BUDGET_MS` (45 s; the former 30 s wall-clock replay budget) is now only how long
+`submit` waits for an answer: if `verify` stalls or fails, the reply is a retryable
+`replay-timeout` (503) and nothing is cached. The function URLs of `submit` and
+`read` accept only the site's CloudFront distribution (origin access control), which serves
+them under `/api/*` on the site origin, so the browser needs no CORS; `verify` has no URL.
 
 ### First deployment
 
@@ -669,7 +686,9 @@ and `TABLE_NAME=<table>` from the stack outputs):
 - `... show|hide|unhide --mission <id> --version <v> --pid <pid>` inspects or hides a player
   (all their entries: every site board and the all-sites boards; a hidden player stays
   hidden when they submit again, from any site).
-- `... reverify --mission <id> [--from <old-version>] [--dry-run] [--force]` re-flies stored plans.
+- `... reverify --mission <id> [--from <old-version>] [--dry-run] [--force]` re-flies stored plans
+  on the deployed verifier: also set `VERIFIER_FUNCTION=<leaderboard-stack>-verify` (stack
+  output `VerifyFunctionName`); the operator needs `lambda:InvokeFunction` on it.
 
 Re-verification. Boards show only entries verified under the server's current physics
 version (`PHYSICS_MODEL` plus the world data fingerprint) and the current mission version,
@@ -751,11 +770,11 @@ new version, and as `mission-version` (409) when it is submitted under the old v
 number. So no stored result carries over, and the new boards start empty.
 
 Cost of a submission. Every vehicle launch runs the ascent model before the replay:
-5-9 ms per call for the campaign's vehicles (`bench.mjs ascent`). Only the
+5-9 ms per call for the campaign's vehicles (the former `bench.mjs ascent`). Only the
 mission's own vehicle can reach it, because the rule check comes first, and it is bit for
 bit. A warm lunar free return, ascent included, re-flies in about 25 ms (395 ms cold, with
 one chunk built). Decoding the largest staged plan the format allows takes about 0.3 ms,
-and checking its rules about 0.01 ms (`bench.mjs checks`). That plan has 6 stages of 8
+and checking its rules about 0.01 ms (the former `bench.mjs checks`). That plan has 6 stages of 8
 engines, 5 separations and 200 burns, encodes to 14 676 characters (under
 `maxEncodedLength` 16 384) and makes a 14.8 kB request (under `MAX_BODY_BYTES` 20 000).
 Each stored entry holds at most three plans, about 45 kB, well under DynamoDB's 400 KB
@@ -810,9 +829,11 @@ On a push to main, once every CI job has passed, the `deploy` job
 4. Pre-flight: both stacks are readable, and the deployed leaderboard template is identical to
    this commit's `infra/leaderboard.yaml`. The role can only swap the bundle; a template change
    is deployed by hand once (below), then automation resumes.
-5. `scripts/deploy-leaderboard.sh` (it runs `pnpm test` again, builds and uploads the bundle,
-   updates the stack), with `IP_HASH_SALT` and `EXPOSE_PLANS` forced empty, so CloudFormation
-   keeps the stored salt and setting. The salt is not stored in GitHub at all.
+5. `scripts/deploy-leaderboard.sh` (it runs `pnpm test` again, builds and uploads the Node
+   bundle and the Rust verifier, updates the stack), with `IP_HASH_SALT` and `EXPOSE_PLANS`
+   forced empty, so CloudFormation keeps the stored salt and setting. The salt is not stored in
+   GitHub at all. The verifier zip comes from the workflow's `verifier` job, which builds it with
+   `core/scripts/package-lambda.sh` on an arm64 runner (the Lambda's architecture) on every deploy.
 6. `scripts/deploy.sh` (site), same commit.
 7. Smoke check (`scripts/smoke-check.mjs`, Chromium against the live site): the missions endpoint
    serves exactly this commit's physics and mission versions (polled for up to 4 minutes: the
@@ -820,6 +841,14 @@ On a push to main, once every CI job has passed, the `deploy` job
    PASS overall and for its model-2 and staged replays, with this commit's model and data
    fingerprint. Any failure fails the job, and the run summary says what was deployed and what
    to do. The same check runs by hand: `pnpm build:leaderboard && SITE_URL=https://<site> node scripts/smoke-check.mjs`.
+8. Verifier check (`scripts/leaderboard-check.mjs`): the deployed `verify` function accepts the
+   lunar free return's reference plan with its known score, delta-v, time and digest and refuses
+   a tampered copy (its burn a minute early), and the live submit route refuses the tampered
+   copy as `objectives-not-met` with the same digest (a refusal writes nothing to the boards).
+   Its plans (`scripts/leaderboard-check-plans.json`) carry the physics version; after a physics
+   change regenerate them with `core/ts/gen-check-plans.vec.ts` (the step is skipped while
+   re-verification is pending). By hand: `SITE_URL=https://<site> LEADERBOARD_STACK=<stack>
+   AWS_PROFILE=<profile> node scripts/leaderboard-check.mjs` (`CHECK_REPEAT=n` prints latencies).
 
 Pull requests (from forks or not) can never reach the role: the deploy job runs only for
 `push` events on main, the `production` environment accepts only main, and the role's trust

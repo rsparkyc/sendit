@@ -1,9 +1,10 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
-  sendit leaderboard: DynamoDB table (on-demand, PITR, TTL) and two Lambda
-  functions (submit: replays plans; read: boards and own rank) behind
-  function URLs that only the site's CloudFront distribution can call (origin
-  access control). Deploy in us-east-1 next to infra/site.yaml; see README.md.
+  sendit leaderboard: DynamoDB table (on-demand, PITR, TTL), two Lambda
+  functions (submit: checks, rate limits, ranks; read: boards and own rank)
+  behind function URLs that only the site's CloudFront distribution can call
+  (origin access control), and the native verifier (the Rust core,
+  core/src/bin/lambda.rs) that the submit function invokes for every verdict. Deploy in us-east-1 next to infra/site.yaml; see README.md.
   Plain CloudFormation (no SAM transform): nothing here needs SAM, and plain
   templates deploy and diff exactly as written.
 
@@ -18,6 +19,9 @@ Parameters:
   ArtifactKey:
     Type: String
     Description: Object key of the bundle zip (scripts/deploy-leaderboard.sh uploads it under a content-hash name).
+  VerifyArtifactKey:
+    Type: String
+    Description: Object key of the native verifier zip (core/scripts/package-lambda.sh; scripts/deploy-leaderboard.sh uploads it under leaderboard-rust/<content hash>.zip).
   IpHashSalt:
     Type: String
     NoEcho: true
@@ -38,7 +42,7 @@ Parameters:
     Default: 3
     MinValue: 1
     MaxValue: 50
-    Description: Most submissions replayed at once (the cost ceiling; see README).
+    Description: Most submissions handled at once, and the verifier's concurrency (the cost ceiling; see README).
   ReadReservedConcurrency:
     Type: Number
     Default: 10
@@ -122,6 +126,12 @@ Resources:
       LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-submit'
       RetentionInDays: !Ref LogRetentionDays
 
+  VerifyLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-verify'
+      RetentionInDays: !Ref LogRetentionDays
+
   ReadLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
@@ -165,6 +175,30 @@ Resources:
                 Condition:
                   ForAllValues:StringLike:
                     dynamodb:LeadingKeys: ['R#*']
+              - Sid: InvokeTheVerifier
+                Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt VerifyFunction.Arn
+
+  # The verifier touches nothing but its own logs: no table, no network calls of its own.
+  VerifyRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: leaderboard-verify
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt VerifyLogGroup.Arn
 
   ReadRole:
     Type: AWS::IAM::Role
@@ -200,15 +234,18 @@ Resources:
     Type: AWS::Lambda::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-submit'
-      Description: sendit leaderboard submissions (re-flies each plan)
+      Description: sendit leaderboard submissions (the verdict comes from the verify function)
       Runtime: nodejs22.x
       Architectures: [arm64]
       Handler: handler.handler
       Code: { S3Bucket: !Ref ArtifactBucket, S3Key: !Ref ArtifactKey }
       Role: !GetAtt SubmitRole.Arn
-      # 1769 MB = one full vCPU; the replay is single-threaded CPU work.
+      # No replay here any more (VerifyFunction flies the plans), but one full vCPU still keeps the
+      # request signing, hashing and JSON fast: measured 512 MB at ~40 ms slower per warm submit.
       MemorySize: 1769
-      Timeout: 40
+      # Longer than REPLAY_BUDGET_MS (its wait for the verifier) plus the DynamoDB writes, and shorter than
+      # the site distribution's 60 s origin read timeout for /api/leaderboard/submit.
+      Timeout: 55
       ReservedConcurrentExecutions: !Ref SubmitReservedConcurrency
       LoggingConfig: { LogGroup: !Ref SubmitLogGroup, LogFormat: Text }
       Environment:
@@ -218,11 +255,38 @@ Resources:
           IP_HASH_SALT: !Ref IpHashSalt
           EXPOSE_PLANS: !Ref ExposePlans
           NAME_BLOCKLIST: !Ref NameBlocklist
-          REPLAY_BUDGET_MS: '30000'
+          VERIFIER_FUNCTION: !Ref VerifyFunction
+          REPLAY_BUDGET_MS: '45000'
+          MAX_STEPS: '100000'
+          MAX_BODY_BYTES: '20000'
+          NODE_OPTIONS: --enable-source-maps
+
+  # The Rust core's verifier as a provided.al2023 custom runtime: invoked directly by the submit
+  # function (ops check / verify), no URL. Its work is bounded by steps (MAX_STEPS, or the request's
+  # maxSteps) and by the plan layer's span limits, so a verdict does not depend on machine speed;
+  # the timeout only catches a stall (the submit function then answers replay-timeout, not cached).
+  # Measured worst case on this function: about 26 s (21 cold chunks of jupiter-saturn's span, 13.8 s,
+  # plus a full 100 000-step budget, 12.5 s), inside the 45 s timeout.
+  VerifyFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-verify'
+      Description: sendit leaderboard verifier (Rust core, native)
+      Runtime: provided.al2023
+      Architectures: [arm64]
+      Handler: bootstrap
+      Code: { S3Bucket: !Ref ArtifactBucket, S3Key: !Ref VerifyArtifactKey }
+      Role: !GetAtt VerifyRole.Arn
+      # 1769 MB = one full vCPU; the replay is single-threaded CPU work.
+      MemorySize: 1769
+      Timeout: 45
+      ReservedConcurrentExecutions: !Ref SubmitReservedConcurrency
+      LoggingConfig: { LogGroup: !Ref VerifyLogGroup, LogFormat: Text }
+      Environment:
+        Variables:
           MAX_STEPS: '100000'
           MAX_CHUNKS: '160'
           MAX_BODY_BYTES: '20000'
-          NODE_OPTIONS: --enable-source-maps
 
   ReadFunction:
     Type: AWS::Lambda::Function
@@ -244,7 +308,6 @@ Resources:
           TABLE_NAME: !Ref Table
           IP_HASH_SALT: !Ref IpHashSalt
           EXPOSE_PLANS: !Ref ExposePlans
-          MAX_CHUNKS: '1'
           NODE_OPTIONS: --enable-source-maps
 
   SubmitUrl:
@@ -301,6 +364,8 @@ Outputs:
     Value: !Ref SubmitFunction
   ReadFunctionName:
     Value: !Ref ReadFunction
+  VerifyFunctionName:
+    Value: !Ref VerifyFunction
   # Host names only (https://<id>.lambda-url.us-east-1.on.aws/ -> <id>.lambda-url.us-east-1.on.aws), for the site stack's origins.
   SubmitOriginDomain:
     Value: !Select [2, !Split ['/', !GetAtt SubmitUrl.FunctionUrl]]

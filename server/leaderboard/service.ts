@@ -7,18 +7,19 @@
  *  1. shape: exactly the five string fields (a `score` or any other field is refused)
  *  2. secret format, name cleanup / filter
  *  3. mission id and version
+ *  4-6 run in the Rust verifier (engine.ts `check`, one invocation, no replay):
  *  4. strict plan decode + launch validation (bounded by the plan layer's limits)
  *  5. physics version of the plan (model, data fingerprint)
  *  6. leaderboard rules (start kind, sites, dates, duration, tolerance, spacecraft)
  *  7. rate limits, per player and per IP (one DynamoDB write per window)
  *  8. score cache: this exact plan under this physics and mission version already flown?
- *  9. replay + objectives within the wall-clock and step budgets (cached unless it timed out)
+ *  9. replay + objectives within the step budget (cached unless the verifier did not answer)
  * 10. update the player's group in one transaction: the flight's site entry and the
  *     all-sites entry each keep their own best per board (group.ts)
  */
 import { ALL_SITES, type BoardEntry, type BoardId, type BoardResponse, type ErrorCode, type ErrorResponse, type MeResponse, type MissionsResponse, type PlanResponse, type RankInfo, type SubmitResponse } from '../../src/leaderboard/api';
 import type { Config } from './config';
-import { PlanError, SCORE_HIGHER_IS_BETTER, siteOfPlan, type Engine, type MissionInfo, type MissionPlan, type Verdict } from './engine';
+import { SCORE_HIGHER_IS_BETTER, type Engine, type MissionInfo, type Verdict } from './engine';
 import { live, withFlight, type Change } from './group';
 import { sha256Hex } from './hash';
 import { ipHashOf, pidOf, playerHashOf, tagOf, validSecret } from './identity';
@@ -147,22 +148,9 @@ export class Service {
     const m = this.missionAt(f.missionId, f.missionVersion);
     if (isReply(m)) return m;
 
-    let plan: MissionPlan;
-    try {
-      plan = engine.decode(f.plan);
-    } catch (e) {
-      if (e instanceof PlanError) return fail('invalid-plan', e.message);
-      throw e;
-    }
-    if (plan.model !== engine.model || plan.data !== engine.fingerprint) {
-      return fail(
-        'version-mismatch',
-        `this plan was made for ${plan.model < engine.model ? 'an older' : plan.model > engine.model ? 'a newer' : 'a different'} version of the game (physics model ${plan.model} / data ${plan.data}); the leaderboard runs model ${engine.model} / data ${engine.fingerprint}. Reload the game and fly it again.`,
-        { expected: { model: engine.model, data: engine.fingerprint }, got: { model: plan.model, data: plan.data } },
-      );
-    }
-    const issues = engine.checkRules(plan, m);
-    if (issues.length > 0) return fail('rule-violation', issues.map((i) => i.message).join('; '), { issues });
+    // Steps 4-6 in the Rust verifier, cheap (no replay): decode, launch validation, physics version, rules.
+    const checked = await engine.check(f.plan, m);
+    if (!checked.ok) return fail(checked.error, checked.message, checked.detail);
 
     const now = this.now();
     const playerHash = await playerHashOf(f.secret);
@@ -178,9 +166,11 @@ export class Service {
     const cacheKey = await sha256Hex(`v1|${engine.physicsVersion}|${m.id}|${m.version}|${f.plan}`);
     let v: CachedVerdict | null = await store.getCached(cacheKey);
     if (!v) {
-      const verdict: Verdict = engine.verify(plan, m, { deadline: Date.now() + config.replayBudgetMs, maxSteps: config.maxSteps }); // real wall clock, not the injectable `now`
+      const r = await engine.verify(f.plan, m, { maxSteps: config.maxSteps });
+      if (!r.ok) return fail(r.error, r.message, r.detail);
+      const verdict: Verdict = r.verdict;
       if (verdict.status === 'timeout') {
-        // Not cached: wall-clock time depends on the instance (cold chunks), the plan may fit next time.
+        // Not cached: the verifier did not answer (its work is bounded by steps; this is an outage or a stall).
         return fail('replay-timeout', `the server could not finish flying this plan within ${config.replayBudgetMs / 1000} s; try again shortly`, undefined, 30);
       }
       v = { status: verdict.status, success: verdict.success, score: verdict.score, deltaV: verdict.deltaV, missionTime: verdict.missionTime, digest: verdict.digest, outcome: verdict.outcome, reason: verdict.reason, objectives: verdict.objectives };
@@ -192,7 +182,7 @@ export class Service {
     if (!v.success) return fail('objectives-not-met', 'the flight does not complete the mission', { outcome: v.outcome, reason: v.reason, objectives: v.objectives, digest: v.digest });
 
     const values: Values = { score: v.score, deltaV: v.deltaV, missionTime: v.missionTime };
-    const site = siteOfPlan(plan);
+    const site = checked.site;
     const tag = await tagOf(playerHash);
     const id = { pid: pidOf(playerHash), name: name.name, tag };
     let change: Change | null = null;

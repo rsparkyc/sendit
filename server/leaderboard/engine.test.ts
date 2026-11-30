@@ -5,12 +5,12 @@
  * free return on its launch vehicle (format 2), about a second in total.
  */
 import { describe, expect, it } from 'vitest';
-import { createEngine, versionOf } from './engine';
+import { createEngine, versionOf } from './ts-engine';
 import { checkPlanConformance } from '../../src/mission/objectives';
 import { LIMITS } from '../../src/mission/plan';
 import { encodePlan, fixtures, TLI_STAGE } from './fixtures';
 import { readAsset } from './node-io';
-import { Harness, secret } from './test-kit';
+import { Harness, secret, testEngine } from './test-kit';
 
 const bytes = await readAsset('../../src/physics/data/checkpoints-1950-2100.bin', import.meta.url);
 const engine = createEngine({ checkpoints: bytes });
@@ -18,7 +18,7 @@ const fx = fixtures(bytes);
 const mission = engine.mission('lunar-free-return');
 
 describe.skipIf(!mission)('real engine: lunar free return', () => {
-  const h = new Harness(undefined, { engine });
+  const h = new Harness(undefined, { engine: testEngine({ checkpoints: bytes }) });
   const submit = (plan: string, player = 1) =>
     h.call('POST', '/api/leaderboard/submit', { body: { missionId: mission!.id, missionVersion: mission!.version, plan, name: 'Ada', secret: secret(player) } });
 
