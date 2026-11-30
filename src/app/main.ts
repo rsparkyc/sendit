@@ -528,6 +528,9 @@ const replayClient = new ReplayClient(eph, {
 });
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+/** The hash the app last read or wrote; anything else in the address bar is a navigation still to be handled. */
+let knownHash = location.hash;
+
 function planChanged(): void {
   const s = store.get();
   if (errorCount(planErrors(s.plan)) === 0) replayClient.request(s.plan, s.missionId);
@@ -537,8 +540,14 @@ function planChanged(): void {
     saveTimer = null;
     const st = store.get();
     save(st.missionId, st.plan, st.parked);
+    // The address bar moved to a hash the app has not handled yet (a link pasted or navigated to, whose hashchange
+    // event is still queued): writing now would overwrite the link before the listener below sees it (#27).
+    if (location.hash !== knownHash) return;
     const h = planHash(st.missionId, st.plan);
-    if (h && location.hash !== h) history.replaceState(null, '', h);
+    if (h && location.hash !== h) {
+      history.replaceState(null, '', h);
+      knownHash = location.hash;
+    }
   }, 250);
 }
 
@@ -547,9 +556,11 @@ function planChanged(): void {
 // was refused) does not run. Worse, the pending save above then wrote the current plan's hash over the link, so
 // even a manual reload lost it. Load the link the way a fresh page does: drop the pending save and reload.
 addEventListener('hashchange', () => {
-  if (new URLSearchParams(location.hash.slice(1)).get('p') === null) return;
   const s = store.get();
-  if (location.hash === planHash(s.missionId, s.plan)) return;
+  if (new URLSearchParams(location.hash.slice(1)).get('p') === null || location.hash === planHash(s.missionId, s.plan)) {
+    knownHash = location.hash;
+    return;
+  }
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = null;
   location.reload();

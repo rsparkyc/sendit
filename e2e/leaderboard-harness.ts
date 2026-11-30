@@ -119,13 +119,13 @@ export interface Reply {
   body: string;
 }
 
-export function makeLeaderboard(checkpoints: Uint8Array, o: { variant?: Variant; config?: Partial<Config> } = {}) {
+export function makeLeaderboard(checkpoints: Uint8Array, o: { variant?: Variant; config?: Partial<Config>; now?: () => number } = {}) {
   const variant = o.variant ?? 'normal';
   const defs = catalogue(variant);
   const verifier = wasmVerifier(checkpoints, variant === 'normal' ? null : JSON.stringify({ ...missionData, campaign: defs }));
   const engine = createEngine({ catalogue: defs, invoke: async (req) => (await verifier)(req) });
   const config: Config = { ...CONFIG, ...o.config };
-  const service = new Service({ engine, store: new Store(new FakeDynamo(LEADERBOARD_INDEXES), config.table), config });
+  const service = new Service({ engine, store: new Store(new FakeDynamo(LEADERBOARD_INDEXES), config.table), config, now: o.now });
   return async (method: string, url: string, headers: Record<string, string>, body: string | undefined): Promise<Reply> => {
     const u = new URL(url);
     const r = await handle(service, {
