@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p server/tsconfig.json",
     "build:leaderboard": "vite build --config server/leaderboard/vite.config.ts",
     "gen:campaign-sites": "python3 scripts/gen-campaign-sites.py",
+    "solve:campaign": "scripts/solve-campaign.sh",
     "test:browsers": "playwright test --config e2e/playwright.config.ts"
   },
   "devDependencies": {

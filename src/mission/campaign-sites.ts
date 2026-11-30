@@ -7,7 +7,7 @@
  *
  * WHERE THE NUMBERS COME FROM (version 4: launch vehicles). Each offered
  * (mission, site) pair was solved on the mission's launch vehicle with the
- * planning aids (test/mission-campaign-sites-solve.test.ts, SLOW=1: parking
+ * planning aids (test/campaign-solve.test.ts, scripts/solve-campaign.sh: parking
  * altitude chosen with the ascent model, the departure flown by the upper
  * stage and split across a separation when it runs short). The plans are kept
  * in test/fixtures/campaign-solutions.json and flown by

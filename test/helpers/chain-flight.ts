@@ -2,7 +2,7 @@
  * Reference solver for a flyby-chain flight (Earth -> flyby body -> target
  * flyby) on the Rust core, through exactly what the planner worker runs
  * (src/app/planner-core.ts). A tool for deriving campaign references, not
- * gameplay code; a general campaign solver (#51) can absorb it.
+ * gameplay code; registered as the venus-to-mercury solver in campaign-solvers.ts (#51).
  *
  *  1. `chainGeometry`: the patched-conic chain (`chain` job) near given dates
  *     gives the departure asymptote, the intermediate pass (altitude from the
@@ -127,4 +127,18 @@ export async function solveChainFlight(p: ReturnType<typeof makePlanner>, engine
     trimDv: Math.hypot(...nodes[nodes.length - 1].node.dv),
     success: ev.success, detail: `${rep.result.outcome} ${rep.result.reason}: ${ev.objectives.map((x) => `${x.ok ? 'ok' : 'NO'} ${x.detail}`).join('; ')}`,
   };
+}
+
+/**
+ * Venus to Mercury (version 5, Mariner 10 style): the December 2029 Earth-Venus-Mercury chain
+ * (the feasibility screen's dates, optimised within 4 days), flown from `site` with the Venus pass
+ * the chain asks for and a probe trim 5 days after Venus to a 1,000 km Mercury pass.
+ */
+let v2m: { p: ReturnType<typeof makePlanner>; g: ChainGeometry } | null = null;
+export async function venusToMercury(engine: CoreEngine, m: MissionEntry, site: string, t0: number): Promise<MissionPlan> {
+  if (!v2m) {
+    const p = makePlanner(engine);
+    v2m = { p, g: chainGeometry(p, ['earth', 'venus', 'mercury'], [t0, t0 + 169 * DAY, t0 + 301 * DAY], 4) };
+  }
+  return (await solveChainFlight(v2m.p, engine, m, v2m.g, site, { parkingAltitude: 200e3, arrivalAltitude: 1000e3, trimAfterDays: 5 })).plan;
 }

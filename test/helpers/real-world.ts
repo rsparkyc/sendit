@@ -11,6 +11,9 @@ import { setPropagator } from '../../src/planning/propagator';
 
 const engine = await loadTestCore();
 
+/** The core engine itself (null without a module). */
+export const coreEngine = engine;
+
 export const realEphemeris: ChebyshevEphemeris | null = engine
   ? sourcedEphemeris((k) => {
       engine.ensureChunk(k);
