@@ -13,6 +13,8 @@ mkdir -p fixtures/generated
 for f in fixtures/frozen/*.txt.xz; do
   xz -dc "$f" > "fixtures/generated/$(basename "$f" .xz)"
 done
+# The mission tables objectives.txt was recorded with (missions change versions; the vectors test the engine).
+cp fixtures/frozen/objectives-mission-data.json fixtures/generated/
 cargo run -q -j 4 --release --bin fixture_chunks -- ../src/data/checkpoints-1950-2100.bin fixtures/generated $(awk '{print $2}' fixtures/frozen/chunks.sha256)
 (cd fixtures/generated && shasum -a 256 -c ../frozen/chunks.sha256 >/dev/null) || { echo "core/fixtures: a chunk built by the core differs from the frozen TypeScript chunk"; exit 1; }
 echo "core/fixtures/generated: $(ls fixtures/frozen/*.txt.xz | wc -l | tr -d ' ') frozen vector files, $(wc -l < fixtures/frozen/chunks.sha256 | tr -d ' ') chunks checked against their frozen digests"

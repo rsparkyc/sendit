@@ -107,7 +107,9 @@ pub extern "C" fn run_section(section: u32, ptr: *const u8, len: usize) -> u32 {
         }
         16 => {
             let asset = file("checkpoints-1950-2100.bin").expect("add_file the checkpoint asset first");
-            crate::parity5::objectives(t, &crate::mission::mdata::MissionData::parse(crate::data::MISSION_JSON), &asset)
+            // The mission tables the vectors were recorded with (add_file "objectives-mission-data.json").
+            let md = file("objectives-mission-data.json").expect("add_file objectives-mission-data.json first");
+            crate::parity5::objectives(t, &crate::mission::mdata::MissionData::parse(std::str::from_utf8(&md).expect("utf-8")), &asset)
         }
         17 => crate::parity5::sandbox_spheres(&crate::mission::mdata::MissionData::parse(crate::data::MISSION_JSON), &crate::data::world().initial),
         11 => {

@@ -79,6 +79,7 @@ if (mode === 'parity') {
     X.dealloc(p, b.length);
   };
   addFile('checkpoints-1950-2100.bin', readFileSync(core + '../src/data/checkpoints-1950-2100.bin'));
+  addFile('objectives-mission-data.json', readFileSync(fx + 'objectives-mission-data.json'));
   for (const f of readdirSync(fx)) if (/^chunkA?_-?\d+\.bin$/.test(f)) addFile(f, readFileSync(fx + f));
   let bad = 0;
   for (const [id, file] of sections) {
