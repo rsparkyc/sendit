@@ -630,7 +630,7 @@ export function stagingIssues(plan: MissionPlan, first: number): PlanIssue[] {
   return out;
 }
 
-/** Launch semantics, mirroring what launch.ts launchFromParams / launchState would refuse. */
+/** Launch semantics, mirroring what launch.ts launchFromParams and the core's launch_state (launch.rs) would refuse. */
 function launchIssues(siteId: string, params: readonly number[], add: (code: PlanIssueCode, path: string, message: string) => void): void {
   const site = LAUNCH_SITES.find((s) => s.id === siteId);
   if (!site) {
