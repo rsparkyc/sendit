@@ -9,6 +9,8 @@
  * trajectory, burn arcs, event markers and panels are redrawn from it. No
  * trajectory is ever computed any other way.
  */
+import { coreModule } from './core-module';
+import { installAscentCore } from './core-ascent';
 import './style.css';
 import { deriveMeta } from './body-meta';
 import { OrbitCamera } from './camera';
@@ -577,6 +579,15 @@ store.subscribe((s, p) => {
   if (s.selectedEvent !== p.selectedEvent || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation) markersDirty = true;
 });
 planChanged();
+// The ascent preview (planAscent: the vehicle panel, stage figures, the staging check) runs in the
+// Rust core on this thread (core-ascent.ts), from the module the page compiles once. Until the
+// instance is made it shows nothing; then the plan is re-set so everything that shows it re-renders
+// (and the staging check runs; the replay is requested again for the new plan object, usually
+// superseding the first request inside its debounce, since instantiating takes milliseconds).
+coreModule().then(installAscentCore).then(
+  () => store.set({ plan: { ...store.get().plan } }),
+  (e: unknown) => console.warn('ascent preview: the core did not load:', e instanceof Error ? e.message : e),
+);
 
 function toStride7(samples: Float64Array): Float64Array {
   const m = samples.length / REPLAY_SAMPLE_STRIDE;

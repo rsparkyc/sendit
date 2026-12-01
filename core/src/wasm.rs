@@ -638,3 +638,72 @@ fn propagate_message(e: &sc::PropagateError) -> String {
 pub extern "C" fn engine_result_ptr() -> *const f64 {
     ENGINE.with(|e| e.borrow().as_ref().map_or(std::ptr::null(), |en| en.result.as_ptr()))
 }
+
+thread_local! {
+    static ASCENT_BODIES: crate::mission::mdata::MissionData = crate::mission::mdata::MissionData::parse(crate::data::MISSION_JSON);
+}
+
+/// The analytic ascent alone (mission::ascent compute_ascent / compute_direct_ascent),
+/// for the editor's preview and launch charts (src/app/core-ascent.ts). Needs no
+/// engine or world. Input: n float64 at ptr:
+///   mode (0 parking, 1 direct), body (0 earth, 1 moon), gm, radius,
+///   x1, x2 (parking: altitudeM, unused; direct: c3, injectionAltitudeM),
+///   alongTrack, crossTrack, stage count, then per stage wetMass, dryMass,
+///   engine count, then per engine thrust, isp, restartable, throttleable
+///   (flags: 0 absent, 1 false, 2 true).
+/// Returns 0 with the result as JSON in the report (wire::parking / wire::direct,
+/// or {"ok":false,"reason","liftoffTW"}), or 1 with the error in the report (what
+/// the TypeScript threw: exactLn / exactExp out of domain, or malformed input).
+#[unsafe(no_mangle)]
+pub extern "C" fn ascent(ptr: *const f64, n: usize) -> u32 {
+    use crate::mission::ascent::{compute_ascent, compute_direct_ascent, Ascent, Geometry};
+    use crate::mission::plan::{Engine, Stage};
+    use crate::mission::wire;
+    let x: &[f64] = if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(ptr, n) } };
+    let mut i = 0usize;
+    let mut next = || -> Result<f64, String> {
+        let v = *x.get(i).ok_or("ascent: input too short")?;
+        i += 1;
+        Ok(v)
+    };
+    let run = |next: &mut dyn FnMut() -> Result<f64, String>| -> Result<String, String> {
+        let count = |v: f64| -> Result<usize, String> { if (0.0..=1e6).contains(&v) && (v as usize) as f64 == v { Ok(v as usize) } else { Err(format!("ascent: bad count {v}")) } };
+        let flag = |v: f64| if v == 0.0 { None } else { Some(v == 2.0) };
+        let mode = next()?;
+        let body_id = next()?;
+        let (gm, radius, x1, x2) = (next()?, next()?, next()?, next()?);
+        let geom = Geometry { along_track: next()?, cross_track: next()? };
+        let ns = count(next()?)?;
+        let mut stages = Vec::with_capacity(ns.min(64));
+        for _ in 0..ns {
+            let (wet_mass, dry_mass) = (next()?, next()?);
+            let ne = count(next()?)?;
+            let mut engines = Vec::with_capacity(ne.min(64));
+            for _ in 0..ne {
+                engines.push(Engine { thrust: next()?, isp: next()?, restartable: flag(next()?), throttleable: flag(next()?) });
+            }
+            stages.push(Stage { wet_mass, dry_mass, engines });
+        }
+        ASCENT_BODIES.with(|d| {
+            let body = if body_id == 1.0 { &d.ascent_moon } else { &d.ascent_earth };
+            let refused = |reason: &str, tw: f64| format!("{{\"ok\":false,\"reason\":{},\"liftoffTW\":{}}}", wire::s(reason), wire::n(tw));
+            Ok(if mode == 1.0 {
+                match compute_direct_ascent(&stages, gm, radius, x1, x2, geom, body)? {
+                    Ascent::Ok(a) => wire::direct(&a),
+                    Ascent::Refused { reason, liftoff_tw } => refused(&reason, liftoff_tw),
+                }
+            } else {
+                match compute_ascent(&stages, gm, radius, x1, geom, body)? {
+                    Ascent::Ok(a) => wire::parking(&a),
+                    Ascent::Refused { reason, liftoff_tw } => refused(&reason, liftoff_tw),
+                }
+            })
+        })
+    };
+    let (code, text) = match run(&mut next) {
+        Ok(j) => (0, j),
+        Err(e) => (1, e),
+    };
+    REPORT.with(|rep| *rep.borrow_mut() = text);
+    code
+}

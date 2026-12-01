@@ -7,6 +7,7 @@
  * porkchop only evaluates the ephemeris). Without the module there is nothing
  * to plan with: each job answers with an error saying the core did not load.
  */
+import { installAscentCore } from './core-ascent';
 import { CHECKPOINT_ASSET_URL } from './physics';
 import { plannerCore } from './planner-core';
 import type { FromPlanner, ToPlanner } from './protocol';
@@ -25,7 +26,8 @@ const asset = fetch(CHECKPOINT_ASSET_URL).then(async (res) => {
 });
 /** The planner on the core, or the reason it could not start. */
 const core = Promise.all([moduleReady, asset])
-  .then(async ([mod, bytes]) => plannerCore(await CoreEngine.create(mod, bytes), post, stats))
+  // The planning code reads the ascent (mission-layer planAscent: nodes, staging), which runs in the core too (core-ascent.ts).
+  .then(async ([mod, bytes]) => { await installAscentCore(mod); return plannerCore(await CoreEngine.create(mod, bytes), post, stats); })
   .catch((e: unknown) => {
     const message = `the physics engine (Rust core) did not load: ${e instanceof Error ? e.message : String(e)}`;
     post({ type: 'core-error', message });

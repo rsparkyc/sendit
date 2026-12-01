@@ -17,7 +17,8 @@
  * (parking: the departure burn is then placed where it points right).
  */
 import { describe, expect, it } from 'vitest';
-import { ASCENT_BODIES, computeAscent, computeDirectAscent } from '../src/mission/ascent';
+import { ASCENT_BODIES } from '../src/mission/ascent';
+import { computeAscent, computeDirectAscent } from '../src/app/core-ascent';
 import { c3ForApoapsis, directAimError, directInjectionWindows, parkingAzimuthToward, windowSpan } from '../src/mission/direct-planning';
 import { launchGeometry, launchSite } from '../src/mission/launch';
 import type { Stage } from '../src/mission/plan';

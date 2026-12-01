@@ -29,7 +29,8 @@
  */
 import { missionById } from '../../src/app/missions';
 import { REPLAY_SAMPLE_STRIDE } from '../../src/app/mission-layer';
-import { ASCENT_BODIES, computeAscent, massAbove, type AscentResult } from '../../src/mission/ascent';
+import { ASCENT_BODIES, massAbove, type AscentResult } from '../../src/mission/ascent';
+import { computeAscent } from '../../src/app/core-ascent';
 import { launchGeometry, launchState, launchToParams, launchFromParams } from '../../src/mission/launch';
 import type { CompleteMission, Evaluation, MissionDefinition } from '../../src/mission/objectives';
 import { decodePlan, encodePlan, makePlan, type MissionPlan, type PlanBurn, type PlanSeparation, type Stage } from '../../src/mission/plan';

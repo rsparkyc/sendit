@@ -353,11 +353,15 @@ Reality check:
   `deltaV`, `ascentDeltaV`, `separatedAt` and `droppedInAscent`.
 - *Planning before a replay.* `computeAscent(vehicleStages(plan), { gm, radius,
   altitudeM }, launchGeometry(launchSite(id), t, azimuthDeg), ASCENT_BODIES.earth)`
-  returns `AscentResult`, which includes `upperStage`, `upperPropellant`, `deltaV`, the
-  `losses` breakdown and `stages[]`. Call it as the player drags altitude or azimuth to
-  show upper-stage propellant at insertion (an editor preview in TypeScript; the scored
-  ascent is the core's, from the same model). It takes 5-9 ms for the catalogue vehicles,
-  so debounce it or run it in a worker.
+  (`src/app/core-ascent.ts`) returns `AscentResult`, which includes `upperStage`,
+  `upperPropellant`, `deltaV`, the `losses` breakdown and `stages[]`. It is the Rust core's
+  ascent (the scored one) through the wasm export `ascent`, called synchronously on the
+  thread's own instance once `installAscentCore` has made it (the page does at load, from
+  the module it compiles once; null from `planAscent` / `ascentFor` until then). The editor
+  calls it as the player drags altitude or azimuth to show upper-stage propellant at
+  insertion; a few ms for the catalogue vehicles, and the launch charts' sweeps run in
+  `ascent-worker.ts`. `src/mission/ascent.ts` keeps only the model's description, types
+  and `ASCENT_BODIES`.
 - *Burns and separations.*
   - A burn needs `stage`.
   - A separation is `{ time }` in `plan.separations`.
@@ -438,13 +442,14 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   constants and the Chebyshev evaluation of the core's chunks for drawing);
   `mission-layer.ts` is the only one that imports `src/mission` (plans, missions,
   objectives' conformance rules, launch geometry and the ascent preview); `core-engine.ts`
-  is the only one that talks to the core.
+  is the only one that talks to the core's engine, `core-ascent.ts` to its ascent export.
 - **Workers and the core.** The page fetches and compiles the core's module once
   (`core-module.ts`) and posts it to the replay worker, the chunk-pool workers
-  (`worker.ts`, chunks for drawing) and the planner worker (`planner-worker.ts`: the
+  (`worker.ts`, chunks for drawing), the launch charts' `ascent-worker.ts` and the planner worker (`planner-worker.ts`: the
   Lambert porkchop and flyby math stay TypeScript planning aids, their propagations run in
   the core through `core-propagate.ts`). A core that fails to load or run shows
-  `core-failure.ts`'s notice and is reported (`core-report.ts`).
+  `core-failure.ts`'s notice and is reported (`core-report.ts`). The main thread also makes
+  its own small instance of the module for the ascent preview (`core-ascent.ts`).
 - **Nodes** (`nodes.ts`, pure): a maneuver node (time, prograde/normal/radial delta-v
   relative to a reference body, engine) is a view of a real finite `PlanBurn`: duration
   from the rocket equation with the mass at that point, centred on the node time.
