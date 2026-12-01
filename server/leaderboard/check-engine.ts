@@ -26,12 +26,8 @@ import { SAMPLE_MISSIONS } from '../../src/mission/samples';
 import { PHYSICS_MODEL, WORLD_FINGERPRINT } from '../../src/mission/world';
 import type { Invoke, VerifierReply } from './engine';
 
-/**
- * True if a higher `Evaluation.score` is better (objectives.ts: "Combined
- * score (higher is better)"). If the scoring ever becomes a cost, flip this
- * one constant (and bump every mission version).
- */
-export const SCORE_HIGHER_IS_BETTER = true;
+/** The one definition is engine.ts's (re-exported for code that reads it from here). */
+export { SCORE_HIGHER_IS_BETTER } from './engine';
 
 const DAY = 86400;
 const YEAR = 365.25 * DAY;
