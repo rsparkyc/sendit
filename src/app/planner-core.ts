@@ -25,7 +25,7 @@ import type { CoreEngine } from './core-engine';
 import { corePropagator, type CorePropagateStats } from './core-propagate';
 import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyToTarget, optimizeChain, planDeparture, setPropagator, turnSide, type BPlaneTarget, type ChainResult, type PositionTarget } from './planning-layer';
 import type { FlybyTarget, FromPlanner, StageReport, ToPlanner } from './protocol';
-import { sandboxSpheres } from './replay-options';
+import { sandboxSpheres } from './core-ascent';
 import { bPlaneAim, beforeBurn, measuredClosest, nodeFromAbsBurn, prefixPlan, sideOf, stagingOffsets, toAbsBurn } from './transfer';
 
 const DAY = 86400;
@@ -146,7 +146,10 @@ async function correctInner(m: Extract<ToPlanner, { type: 'correct' }>): Promise
   const bi = bodyIdx(target.body);
   const R = BODY_DATA[bi].referenceRadius;
   const mu = ephem.gm[bi];
-  const soi = sandboxSpheres().find((s) => s.body === target.body)?.radius ?? 1e9;
+  // The planner worker installs the core's ascent instance before any job runs (planner-worker.ts).
+  const spheres = sandboxSpheres();
+  if (!spheres) throw new Error('the sandbox spheres need the core (installAscentCore)');
+  const soi = spheres.find((s) => s.body === target.body)?.radius ?? 1e9;
   const burn0 = toAbsBurn(plan, i, bodyIdx) as Burn;
   const burnEnd = burn0.tStart + burn0.duration;
   // Encounter search ends at the next burn (the corrector flies only this burn) or the end of the plan.
