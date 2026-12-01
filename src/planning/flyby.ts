@@ -21,7 +21,8 @@
 import type { BodyData } from '../physics/solar-system';
 import type { Ephemeris } from '../physics/types';
 import { findBody, minFlybyAltitude } from './bodies';
-import { captureDv, departureDv, ECLIPTIC_POLE_ICRF, type Vec3 } from './kepler';
+import { bPlane } from './departure';
+import { captureDv, departureDv, dot, ECLIPTIC_POLE_ICRF, scale, sub, unit, type ReadVec3, type Vec3 } from './kepler';
 import { lambertInto } from './lambert';
 import type { ArrivalOrbit } from './porkchop';
 
@@ -297,4 +298,22 @@ function nelderMead(f: (u: number[]) => number, x0: number[], step: number, iter
   }
   simplex.sort((a, b) => a.c - b.c);
   return simplex[0];
+}
+
+/**
+ * B-plane side (deg, 0..360; transfer.ts PassSide: theta from +T, T in the
+ * ecliptic, R = S x T) of the pass that turns `vInfIn` toward `vInfOut`, e.g.
+ * a chain flyby's required turn toward the next body. B points away from the
+ * turn: the component of (in - out) normal to the incoming asymptote. 0 when
+ * there is no turn.
+ */
+export function turnSide(vInfIn: ReadVec3, vInfOut: ReadVec3): number {
+  const S = unit(vInfIn);
+  const d = sub(S, unit(vInfOut));
+  const B = unit(sub(d, scale(S, dot(d, S))));
+  // bPlane's axes (ecliptic T) from a synthetic state along the asymptote.
+  const b = bPlane(scale(B, 1e9), scale(S, 1e5), 1);
+  if (!Number.isFinite(b.bt) || !Number.isFinite(b.br) || (b.bt === 0 && b.br === 0)) return 0;
+  const deg = (Math.atan2(b.br, b.bt) * 180) / Math.PI;
+  return deg < 0 ? deg + 360 : deg;
 }

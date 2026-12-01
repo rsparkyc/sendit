@@ -7,7 +7,7 @@
  */
 export { bForPeriapsis, correctBurn, type BPlaneTarget, type CorrectorResult, type PositionTarget } from '../planning/corrector';
 export { bPlane, flyToTarget, planDeparture, type DeparturePlan } from '../planning/departure';
-export { evaluateChain, optimizeChain, type ChainResult, type FlybyReport } from '../planning/flyby';
+export { evaluateChain, optimizeChain, turnSide, type ChainResult, type FlybyReport } from '../planning/flyby';
 export { computePorkchopAsync, gridMinimum, PorkchopJob, type PorkchopGrid, type PorkchopPoint, type PorkchopSpec, type TimeRange } from '../planning/porkchop';
 export { findBody, minFlybyAltitude } from '../planning/bodies';
 export { setPropagator, type Propagator, type PlanningPropagateOptions } from '../planning/propagator';

@@ -6,7 +6,7 @@
  *
  *  1. `chainGeometry`: the patched-conic chain (`chain` job) near given dates
  *     gives the departure asymptote, the intermediate pass (altitude from the
- *     powered-flyby radius, B-plane side from the required turn) and the
+ *     powered-flyby radius, B-plane side from the required turn, the `sides` the chain job reports) and the
  *     arrival date;
  *  2. `solveChainFlight`, per launch site: the launch opportunity that puts
  *     the parking orbit in the asymptote's plane, the upper stage's departure
@@ -21,9 +21,7 @@ import { addNode, nodesOf } from '../../src/app/nodes';
 import type { CoreEngine } from '../../src/app/core-engine';
 import { plannerCore } from '../../src/app/planner-core';
 import type { FromPlanner } from '../../src/app/protocol';
-import { defaultInclination, launchOpportunities, measuredClosest, sideOf } from '../../src/app/transfer';
-import { bPlane } from '../../src/planning/departure';
-import { dot, scale, sub, unit, type Vec3 } from '../../src/planning/kepler';
+import { defaultInclination, launchOpportunities, measuredClosest } from '../../src/app/transfer';
 
 const DAY = 86400;
 export const iso = (t: number) => new Date(Date.UTC(2000, 0, 1, 12) + t * 1000).toISOString().slice(0, 16);
@@ -73,15 +71,9 @@ export function chainGeometry(p: { core: Planner; take: ReturnType<typeof makePl
   const ch = p.take('chain');
   const r = ch.result;
   const fv = r.flybys[0];
-  // B points away from the turn: the component of (in - out) normal to the incoming asymptote.
-  const S = unit(fv.vInfIn as Vec3);
-  const d = sub(S, unit(fv.vInfOut as Vec3));
-  const B = unit(sub(d, scale(S, dot(d, S))));
-  // bPlane's axes (ecliptic T) from a synthetic state along the asymptote.
-  const b = bPlane(scale(B, 1e9) as Vec3, scale(S, 1e5) as Vec3, 1);
   return {
     seq, times: ch.times, c3: r.c3, vInf: [...r.departureVInf],
-    passAltitude: fv.rpPowered - fv.radius, passTheta: sideOf(b.bt, b.br), passVInf: fv.vInfInMag, arrivalVInf: r.arrivalVInf,
+    passAltitude: fv.rpPowered - fv.radius, passTheta: ch.sides[0], passVInf: fv.vInfInMag, arrivalVInf: r.arrivalVInf,
   };
 }
 
