@@ -23,7 +23,7 @@ import { stageRows } from './vehicle';
 import { BODY_DATA, sourcedEphemeris, type Burn } from './physics';
 import type { CoreEngine } from './core-engine';
 import { corePropagator, type CorePropagateStats } from './core-propagate';
-import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyToTarget, optimizeChain, planDeparture, setPropagator, type BPlaneTarget, type PositionTarget } from './planning-layer';
+import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyToTarget, optimizeChain, planDeparture, setPropagator, turnSide, type BPlaneTarget, type ChainResult, type PositionTarget } from './planning-layer';
 import type { FlybyTarget, FromPlanner, StageReport, ToPlanner } from './protocol';
 import { sandboxSpheres } from './replay-options';
 import { bPlaneAim, beforeBurn, measuredClosest, nodeFromAbsBurn, prefixPlan, sideOf, stagingOffsets, toAbsBurn } from './transfer';
@@ -302,15 +302,18 @@ async function correctInner(m: Extract<ToPlanner, { type: 'correct' }>): Promise
   });
 }
 
+/** Pass side of each chain flyby toward the next body. */
+const sidesOf = (r: ChainResult): number[] => r.flybys.map((f) => turnSide(f.vInfIn, f.vInfOut));
+
 function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
   const t0 = performance.now();
   if (m.windowDays !== null) {
     const w = m.windowDays * DAY;
     const r = optimizeChain(ephem, BODY_DATA, m.seq, { windows: m.times.map((t) => ({ start: t - w, end: t + w })) });
-    post({ type: 'chain', id: m.id, times: r.times, result: r.result, evaluations: r.evaluations, ms: performance.now() - t0 });
+    post({ type: 'chain', id: m.id, times: r.times, result: r.result, sides: sidesOf(r.result), evaluations: r.evaluations, ms: performance.now() - t0 });
   } else {
     const r = evaluateChain(ephem, BODY_DATA, m.seq, m.times);
-    post({ type: 'chain', id: m.id, times: m.times, result: r, evaluations: 1, ms: performance.now() - t0 });
+    post({ type: 'chain', id: m.id, times: m.times, result: r, sides: sidesOf(r), evaluations: 1, ms: performance.now() - t0 });
   }
 }
 

@@ -118,5 +118,6 @@ export type FromPlanner =
       predicted: number | null;
       ms: number;
     }
-  | { type: 'chain'; id: number; times: number[]; result: import('./planning-layer').ChainResult; evaluations: number; ms: number }
+    /** Per flyby: the B-plane side (deg) of the turn toward the next body (planning/flyby.ts turnSide). */
+  | { type: 'chain'; id: number; times: number[]; result: import('./planning-layer').ChainResult; sides: number[]; evaluations: number; ms: number }
   | { type: 'error'; id: number; message: string };

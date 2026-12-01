@@ -279,6 +279,95 @@ test('flyby chain plausibility check and date search', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+/**
+ * Venus to Mercury (mission version 5, #64) with planner choices only, as the wiki tutorial flies it: the
+ * Flyby chain's Venus pass side "toward Mercury" (about 155°, between the presets) in Refine, then a
+ * separation, a probe node 5 days after Venus and Target flyby to Mercury. No burn value is typed.
+ */
+test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns', async ({ page }) => {
+  test.setTimeout(600_000);
+  await fresh(page);
+  await page.selectOption('select.mission-select', 'venus-to-mercury');
+  await settled(page);
+  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  const pl = page.locator('.planner');
+  // 1. Flyby chain: dates and the Venus pass side toward Mercury.
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  await pl.locator('input[title="Body sequence, separated by spaces"]').fill('earth venus mercury');
+  await pl.locator('input[title="One date per body (YYYY-MM-DD)"]').fill('2029-12-28 2030-06-10 2030-10-24');
+  await pl.getByRole('button', { name: 'Search dates' }).click();
+  await expect(pl.locator('.pl-chain .pl-result')).toContainText('Pass sides toward the next body', { timeout: 120_000 });
+  const dates = (await pl.locator('input[title="One date per body (YYYY-MM-DD)"]').inputValue()).split(' ');
+  console.log(`chain dates ${dates.join(' ')}; ${await pl.locator('.pl-chain .pl-result .hint').last().textContent()}`);
+  // 2. Transfer to Venus on the chain's dates.
+  await pl.getByRole('tab', { name: 'Transfer' }).click();
+  await expect(pl.locator('select[title="Arrival body"]')).toHaveValue('venus');
+  const next = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86400e3).toISOString().slice(0, 10);
+  await pl.locator('input[title="Earliest departure"]').fill(dates[0]);
+  await pl.locator('input[title="Latest departure"]').fill(next(dates[0]));
+  await pl.locator('input[title="Earliest arrival"]').fill(dates[1]);
+  await pl.locator('input[title="Latest arrival"]').fill(next(dates[1]));
+  await pl.getByRole('button', { name: 'Compute porkchop' }).click();
+  await expect(pl.locator('.pl-status')).toContainText('transfers in', { timeout: 60_000 });
+  await pl.getByRole('button', { name: 'Select minimum' }).click();
+  await pl.getByRole('button', { name: 'Insert departure burn' }).click();
+  await expect(pl.locator('.pl-use .pl-result')).toContainText('Inserted burn', { timeout: 60_000 });
+  // 3. Refine to Venus at 5,800 km on the chain's side toward Mercury.
+  await pl.locator('.pl-use input[title="Closest-approach altitude, km"]').fill('5800');
+  const side = pl.locator('.pl-use select[title="Pass side"]');
+  const label = (await side.locator('option', { hasText: 'toward Mercury' }).textContent())!;
+  const theta = Number(/([\d.]+)°/.exec(label)![1]);
+  expect(theta).toBeGreaterThan(140);
+  expect(theta).toBeLessThan(170);
+  await side.selectOption({ label });
+  await pl.getByRole('button', { name: 'Refine' }).click();
+  await page.waitForFunction(() => document.querySelector('.pl-use .pl-result')?.getAttribute('data-ok') !== null, null, { timeout: 180_000 });
+  console.log(`refine (${label}): ${(await pl.locator('.pl-use .pl-result').innerText()).replace(/\s*\n\s*/g, ' | ')}`);
+  expect(await pl.locator('.pl-use .pl-result').getAttribute('data-ok')).toBe('true');
+  const venus = await replayClosest(page, 'venus');
+  expect(Math.abs(venus - 5800e3)).toBeLessThan(100e3);
+  await page.screenshot({ path: `${SHOTS}/7-v2m-refined.png` });
+  await pl.getByRole('button', { name: 'Close planner' }).click();
+  // 4. Drop the Centaur at T+1d; a probe node at T+200d aimed at Mercury.
+  await page.getByRole('button', { name: '✂ Separation at cursor' }).click();
+  const sep = page.locator('input.sep-met-input').first();
+  await sep.fill('T+1d');
+  await sep.press('Enter');
+  await settled(page);
+  await page.getByRole('button', { name: '+ Node at cursor' }).click();
+  const met = page.locator('.node-row.selected input.met-input, input.met-input').last();
+  await met.fill('T+174d'); // 5 days after the Venus pass, as the campaign solver trims
+  await met.press('Enter');
+  await settled(page);
+  const n = await page.evaluate(() => (window as any).sendit.store.get().plan.burns.length);
+  expect(n).toBe(2);
+  // The new node is selected already (a tap on its row would deselect it).
+  const tf = page.getByRole('button', { name: 'Target flyby…' });
+  if (!(await tf.isVisible())) await page.locator('.node-row').nth(1).click();
+  await tf.click();
+  await pl.locator('select[title="Flyby body"]').selectOption('mercury');
+  await pl.locator('.pl-target input[title="Closest-approach altitude, km"]').fill('1000');
+  await pl.locator('.pl-target select[title="Pass side"]').selectOption('keep');
+  await pl.getByRole('button', { name: 'Target this flyby' }).click();
+  await page.waitForFunction(() => document.querySelector('.pl-target .pl-result')?.getAttribute('data-ok') !== null, null, { timeout: 300_000 });
+  console.log(`target Mercury: ${(await pl.locator('.pl-target .pl-result').innerText()).replace(/\s*\n\s*/g, ' | ')}`);
+  expect(await pl.locator('.pl-target .pl-result').getAttribute('data-ok')).toBe('true');
+  await pl.getByRole('button', { name: 'Close planner' }).click();
+  // 5. Mission complete.
+  await settled(page);
+  const ev = await page.evaluate(() => {
+    const s = (window as any).sendit.store.get();
+    const e = s.replay.evaluation;
+    return { missionId: s.missionId, success: e?.success, dv: e?.deltaV, objectives: e?.objectives.map((o: any) => `${o.ok ? 'ok' : 'NO'} ${o.detail}`) };
+  });
+  console.log(`Venus to Mercury: ${JSON.stringify(ev)}`);
+  await page.screenshot({ path: `${SHOTS}/7-v2m-result.png` });
+  expect(ev.missionId).toBe('venus-to-mercury');
+  expect(ev.success).toBe(true);
+  await expect(page.getByText('Mission complete').first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
   test('planner at 390 x 844 with touch: compute, tap and drag the chart, no horizontal scroll', async ({ page }) => {
