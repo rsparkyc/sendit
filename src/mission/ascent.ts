@@ -213,8 +213,7 @@ export function massAbove(stages: readonly Stage[], k: number): number {
  * burn); the cross-track cancellation and the non-rotating launch plane are
  * the parking model's approximations. The burnout direction (downrange
  * angle, flight-path angle) is the model's, of order a degree from a real
- * trajectory; the planning helpers (direct-planning.ts) use this same model,
- * so what they find is what replay flies.
+ * trajectory.
  */
 export interface DirectTarget {
   readonly gm: number;

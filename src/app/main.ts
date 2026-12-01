@@ -10,7 +10,7 @@
  * trajectory is ever computed any other way.
  */
 import { coreModule } from './core-module';
-import { installAscentCore } from './core-ascent';
+import { installAscentCore, sandboxSpheres } from './core-ascent';
 import './style.css';
 import { deriveMeta } from './body-meta';
 import { OrbitCamera } from './camera';
@@ -55,7 +55,6 @@ import { ChunkPool } from './chunk-pool';
 import { PlannerOverlay } from './planner-ui';
 import { ReplayClient } from './replay-client';
 import { coreReports } from './core-report';
-import { sandboxSpheres } from './replay-options';
 import { SceneView, UNIT } from './scene';
 import { loadSaved, parsePlanHash, planHash, save, versionNotice } from './share';
 import { Store, WARP_RATES, type AppState } from './store';
@@ -104,7 +103,10 @@ const pool = new ChunkPool(eph, VIEW_LIMIT, {
 metrics.chunkMs = pool.stats.buildMs;
 
 const fingerprint = WORLD_FINGERPRINT;
-const soi = new Map(sandboxSpheres().map((s) => [s.body, s.radius]));
+// The sandbox spheres of influence (drawn spheres, the event list, the dominant body), from the
+// Rust core (core-ascent.ts sandboxSpheres): empty until the core is installed below, then filled
+// in place (every holder of this map sees them) and the plan re-set so everything re-renders.
+const soi = new Map<string, number>();
 
 // ---------------------------------------------------------------------------
 // Initial state: shared link (#m=..&p=..) > saved work > sandbox. View params (#t=, frame=, ...) still apply.
@@ -584,8 +586,12 @@ planChanged();
 // instance is made it shows nothing; then the plan is re-set so everything that shows it re-renders
 // (and the staging check runs; the replay is requested again for the new plan object, usually
 // superseding the first request inside its debounce, since instantiating takes milliseconds).
+// The sandbox spheres of influence come from the same instance.
 coreModule().then(installAscentCore).then(
-  () => store.set({ plan: { ...store.get().plan } }),
+  () => {
+    for (const s of sandboxSpheres() ?? []) soi.set(s.body, s.radius);
+    store.set({ plan: { ...store.get().plan } });
+  },
   (e: unknown) => console.warn('ascent preview: the core did not load:', e instanceof Error ? e.message : e),
 );
 

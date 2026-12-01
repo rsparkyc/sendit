@@ -24,7 +24,7 @@ of it) is pointers and lengths anyway.
 
 | Layer | Rust | TypeScript | Vectors (values compared) |
 |---|---|---|---|
-| sin, cos, sincos, atan, atan2, rad; exactLn, exactExp, Hasher | `dmath.rs`, `exact_math.rs` | `physics/dmath.ts`, `mission/exact-math.ts` | 317,785 |
+| sin, cos, sincos, atan, atan2, rad; exactLn, exactExp, Hasher | `dmath.rs`, `exact_math.rs` | `physics/dmath.ts`, `mission/exact-math.ts` (exactLn / exactExp since removed from TypeScript, #58) | 317,785 |
 | DOP853, step control, dense output, refresh, stepFixed, error paths | `dop853.rs` | `physics/dop853.ts` | 29,348 |
 | Zonal series, full harmonic field (general and unrolled degree 4), addIcrf | `gravity.rs` | `physics/gravity-field.ts` | 64,680 |
 | IAU pole and prime meridian, PoleTable, polesAt, BodyFrame, Delta-T, ERA | `orientation.rs` | `physics/orientation.ts`, `earth-rotation.ts` | 837,247 |
@@ -216,9 +216,7 @@ level hold, midpoint steps, kick bisection, staging, impulsive
 circularisation, per-stage accounting with the ascent charged in the upper
 stage's propellant, refusals with their messages, and the errors exactLn /
 exactExp throw), canShutDown, canRestart, massAbove. The vehicle catalogue is
-data (core/data/mission-data.json, generated). direct-planning.ts is not on
-the replay path (planning helpers only) and is not ported; it calls the core's
-ascent through `src/app/core-ascent.ts`. The TypeScript ascent physics is retired
+data (core/data/mission-data.json, generated). The TypeScript ascent physics is retired
 (issue #45); `src/mission/ascent.ts` keeps the types and ASCENT_BODIES. Vectors
 (core/ts/export-ascent.vec.ts): every catalogue vehicle and the solid
 Minotaur V, flag variants, hot / weak / single-stage stacks and 400 random
@@ -517,8 +515,7 @@ fallback, then core only).
   (`src/physics/chebyshev-ephemeris.ts`), the body data and constants, the plan
   codec, the objectives' conformance rules, launch geometry, and the Lambert,
   Kepler and porkchop planning math.
-- **The ascent preview** (`planAscent`, `ascentFor`, the launch charts and the
-  direct-injection planning helpers) calls the core's ascent alone through the
+- **The ascent preview** (`planAscent`, `ascentFor`, the launch charts) calls the core's ascent alone through the
   export `ascent` (`src/wasm.rs`: float64 input, wire.rs JSON out; no engine
   or world), via `src/app/core-ascent.ts`: one instance per thread from the
   page's compiled module, synchronous once made. Until then `planAscent` is
@@ -526,6 +523,13 @@ fallback, then core only).
   so they re-render (the replay is requested again for it). test/ascent.test.ts pins its
   results (the golden hash the TypeScript model recorded, and the staged
   fixture's ASCENT_HEX through planAscent).
+- **The sandbox spheres of influence** (the page's event list and dominant body, the
+  planner's flyby staging) come from the same instance: the export `sandbox_spheres`
+  (`src/wasm.rs`, wrapping `mission/sandbox.rs`, the list the engine itself uses for a
+  sandbox replay) through `core-ascent.ts` `sandboxSpheres()`, null until the instance
+  is made (the page fills its map then and re-renders). `src/app/sandbox-spheres.test.ts`
+  pins the radii bit for bit (the TypeScript computation they replaced agreed on all
+  27 bodies before it was removed, #58).
 
 ### Lambda recommendation
 
