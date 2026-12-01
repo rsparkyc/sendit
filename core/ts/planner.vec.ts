@@ -19,6 +19,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { compileCore, CoreEngine } from '../../src/app/core-engine';
+import { installAscentCore } from '../../src/app/core-ascent';
 import type { CorePropagateStats } from '../../src/app/core-propagate';
 import { geocentricLatitudeDeg, launchSite, WORLD_FINGERPRINT, type MissionPlan } from '../../src/app/mission-layer';
 import { initialPlan, MISSIONS, SPACECRAFT_PRESETS, withLaunch } from '../../src/app/missions';
@@ -47,7 +48,9 @@ function strip(m: FromPlanner): unknown {
 
 it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the frozen TypeScript planner bit for bit', async () => {
   const asset = new Uint8Array(readFileSync(new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url)));
-  const engine = await CoreEngine.create(await compileCore(new Uint8Array(readFileSync(WASM!))), asset);
+  const module = await compileCore(new Uint8Array(readFileSync(WASM!)));
+  await installAscentCore(module); // planAscent (nodes, staging) runs in the core (src/app/core-ascent.ts)
+  const engine = await CoreEngine.create(module, asset);
   const fp = WORLD_FINGERPRINT;
   const stats: CorePropagateStats = { core: 0 };
 
