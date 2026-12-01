@@ -10,6 +10,9 @@ bit**; that TypeScript is retired (#26), and what it computed stays pinned as
 frozen fixtures (below, "Fixtures") and as the golden digests of
 `test/fixtures/golden.json`.
 
+What belongs in the core and what stays in TypeScript (mirrors, planner,
+mission data) is decided in `../docs/rust-and-typescript.md`.
+
 The sections from "What is ported" on are the port's history: the TypeScript
 files they name no longer exist (git history has them).
 

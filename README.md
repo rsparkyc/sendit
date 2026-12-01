@@ -11,7 +11,8 @@ Workers. Gameplay physics stays in the browser; the cloud only re-verifies leade
 submissions. It was ported from a TypeScript implementation and checked against it bit
 for bit; the TypeScript physics is retired, and its results stay pinned as frozen
 fixtures (`core/README.md`, "Fixtures"). If the module cannot load, the page says so
-(`src/app/core-failure.ts`): there is no other engine.
+(`src/app/core-failure.ts`): there is no other engine. What belongs in the core and what
+stays in TypeScript is decided in `docs/rust-and-typescript.md`.
 
 The site has two pages:
 

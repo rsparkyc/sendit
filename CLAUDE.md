@@ -56,7 +56,8 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
   `test/fixtures/golden.json`, `src/fixtures/core-check.json`): never re-record one to make a test pass;
   re-recording is part of a deliberate physics release. The TypeScript left in `src/physics/` and
   `src/planning/` is evaluation of the core's chunks, body data and planning aids (Lambert, porkchop),
-  none of it scored.
+  none of it scored. Whether new code belongs in Rust or TypeScript is decided in
+  `docs/rust-and-typescript.md`: follow it, and update it (with reasons) before moving code across the boundary.
 
 ## Running things locally
 
