@@ -26,6 +26,9 @@ import {
   launchForAsymptote, launchPlan, matchVelocity, nelderMead, norm, poleAt, porkchopBest, refRadius, REPLAY_SAMPLE_STRIDE, coreReplay, replay, replayMission, separateAfter, solveDeparture, solveTcm,
   stageDvLeft, unitv, type LaunchChoice,
 } from './campaign-solver';
+import { venusToMercury } from './chain-flight';
+import { coreEngine } from './real-world';
+import { missionById } from '../../src/app/missions';
 
 export const mission = (id: string): CompleteMission => CAMPAIGN.find((m) => m.id === id)!;
 const PRO: [number, number, number] = [1, 0, 0];
@@ -185,7 +188,8 @@ export function planeChange(site: string, alt: number): MissionPlan {
   return separateAfter(m, matchVelocity(m, raised, 'earth', a.t, target(poleAt('earth', a.t))));
 }
 
-export const SOLVERS: Record<string, (site: string) => MissionPlan> = {
+/** A mission's solver for one site; the planner-core ones (chain-flight.ts) are async. */
+export const SOLVERS: Record<string, (site: string) => MissionPlan | Promise<MissionPlan>> = {
   // Launching low and turning the plane in the circularisation at 400 km beats launching straight to 400 km (mission-campaign-solve.test.ts).
   'plane-change': (site) => planeChange(site, 180e3),
 
@@ -377,8 +381,9 @@ export const SOLVERS: Record<string, (site: string) => MissionPlan> = {
     });
   },
 
-  // 'venus-to-mercury' is being reworked (Mariner 10-style Dec 2029 window) with its own solver;
-  // register it here once that lands (issue #51). Until then its committed references stay as they are.
+  // Version 5, Mariner 10 style: the Dec 2029 Earth-Venus-Mercury chain on the planner core (chain-flight.ts):
+  // the Centaur departs, corrected to the chain's Venus pass; the probe trims after Venus to Mercury.
+  'venus-to-mercury': (site) => venusToMercury(coreEngine!, missionById('venus-to-mercury')!, site, utcTdb(2029, 12, 27)),
 
   'solar-escape': (site) => {
     const m = mission('solar-escape');

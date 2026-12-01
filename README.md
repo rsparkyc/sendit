@@ -401,8 +401,8 @@ REFLY=1 CHECK=1 scripts/solve-campaign.sh          # re-fly the committed soluti
 
 `SITES=` narrows the sites; logs go to `campaign-solve-logs/` (not committed). Sites that are
 not offered are listed in `NOT_OFFERED` in the generator. A new or changed mission needs a
-solver registered in `SOLVERS`; venus-to-mercury has none yet (its rework brings its own), so
-its committed references are left alone. The solver runs the same algorithms as the TypeScript
+solver registered in `SOLVERS`; venus-to-mercury's (version 5, Mariner 10 style) is the
+flyby-chain flight in `test/helpers/chain-flight.ts`. The solver runs the same algorithms as the TypeScript
 solvers that made the committed tables (deleted with the TypeScript physics), with every
 propagation, replay and pole in the core's bits, so re-solving an unchanged mission reproduces
 its committed plans and table rows exactly; a diff means the mission, vehicle or physics
@@ -844,6 +844,29 @@ done
 The old versions' boards stay in the table but are no longer served. Rolling back means
 redeploying the previous commit's two bundles. The old boards are served again from that
 moment, and nothing has to be re-verified, because nothing was written to them.
+
+#### Release: Venus to Mercury, Mariner 10 style (venus-to-mercury version 5)
+
+Venus to Mercury moves from the late-2031 window to a Mariner 10-style flight in the
+December 2029 window: launch window 2029-11-01 to 2030-02-01, a gentle departure (C3 about
+20 km²/s²), a close Venus pass (300 to 30,000 km; the references pass at about 5,800 km),
+then Mercury below 50,000 km at under 12.5 km/s (was 13; the references pass 1,000 km at
+10.9 km/s). The per-site references were flown on the core by `test/helpers/chain-flight.ts`
+(Atlas V 401: the Centaur departs, the probe makes one trim of 18-72 m/s after Venus), and
+the limits follow the usual rule (ascent + flight × 1.08; time × 1.15), so the old
+brute-force shot (C3 about 45, Venus at 199,000 km, about 14,500 m/s) no longer fits. Only
+mission data changes; the physics model does not. The mission keeps its place, tenth in the
+campaign.
+
+Old (version 4) plans launch in 2031, outside the new window, so none carries over. The
+automatic deploy's release gate stops on the version change; deploy with a manual run
+(Actions → Deploy → Run workflow, acknowledging the version change), then run the
+re-verification so the old entries are processed and marked:
+
+```sh
+node dist-server/leaderboard/admin.mjs reverify --mission venus-to-mercury --from 4 --dry-run
+node dist-server/leaderboard/admin.mjs reverify --mission venus-to-mercury --from 4
+```
 
 ## Deploy pipeline
 

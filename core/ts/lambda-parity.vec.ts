@@ -32,7 +32,7 @@ import { createEngine } from '../../server/leaderboard/engine';
 import { CONFIG, Harness } from '../../server/leaderboard/test-kit';
 import { WORLD_FINGERPRINT } from '../../src/mission/world';
 import { nativeLambda } from './native-lambda';
-import { readFrozen } from './frozen';
+import { FREEZE, readFrozen, writeFrozen } from './frozen';
 
 const BIN = process.env.LAMBDA_BIN;
 const ASSET = new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url).pathname;
@@ -109,6 +109,7 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
 
   let accepted = 0;
   const mismatches: string[] = [];
+  const refrozen: { name: string; status: number; body: Record<string, unknown> }[] = [];
   // The TypeScript leaderboard's response to every submission, frozen (core/fixtures/frozen/lambda-parity.json).
   type Frozen = { name: string; status: number; body: Record<string, unknown> }[];
   const frozen = readFrozen<Frozen>('lambda-parity');
@@ -123,6 +124,11 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
       const ev: Ev = { rawPath: path, headers: { 'content-type': 'application/json' }, body: raw, isBase64Encoded: false, requestContext: { http: { method, sourceIp: '198.51.100.1' } } };
       const rs = (await rt.invoke(ev)) as Res;
       const pr = await prod.call(method, path, { raw, ip });
+      // FREEZE=1 re-records the service's answers (a deliberate mission change); git diff must show only those.
+      if (FREEZE) {
+        refrozen.push({ name: s.name, status: pr.status, body: pr.body as Record<string, unknown> });
+        continue;
+      }
       try {
         expect({ status: pr.status, body: pr.body }).toStrictEqual({ status: ts.status, body: ts.body });
       } catch (e) {
@@ -143,6 +149,10 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
   } finally {
     rt.close();
     prodRt.close();
+  }
+  if (FREEZE) {
+    writeFrozen('lambda-parity', refrozen);
+    return;
   }
   console.log(`lambda parity: ${subs.length} submissions, ${accepted} accepted, ${mismatches.length} mismatches`);
   expect(mismatches).toEqual([]);

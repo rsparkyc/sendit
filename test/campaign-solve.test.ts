@@ -50,7 +50,7 @@ describe.skipIf(!SOLVE)('campaign reference solver', { timeout: 12 * 3_600_000 }
   for (const m of CAMPAIGN) {
     if (ONLY && !ONLY.includes(m.id)) continue;
     if (!ONLY && !REFLY && !SOLVERS[m.id]) continue;
-    it(m.id, () => {
+    it(m.id, async () => {
       const solve = REFLY ? (site: string): MissionPlan => solutionPlan(m, site, WORLD_FINGERPRINT) : SOLVERS[m.id];
       if (!solve) throw new Error(`${m.id}: no solver registered (test/helpers/campaign-solvers.ts)`);
       const out: Record<string, unknown> = {};
@@ -60,7 +60,7 @@ describe.skipIf(!SOLVE)('campaign reference solver', { timeout: 12 * 3_600_000 }
         if (REFLY && !SOLUTIONS[m.id]?.[site]) continue;
         const t0 = Date.now();
         try {
-          const s = solutionLiteral(m, solve(site));
+          const s = solutionLiteral(m, await solve(site));
           const d = `${site}: ${describeRun(m, s.x)} (${((Date.now() - t0) / 1000).toFixed(0)} s)`;
           console.log(d);
           lines.push(d);

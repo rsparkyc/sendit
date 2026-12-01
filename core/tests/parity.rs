@@ -138,7 +138,8 @@ fn replay() {
 }
 #[test]
 fn objectives() {
-    let d = sendit_core::mission::mdata::MissionData::parse(sendit_core::data::MISSION_JSON);
+    // The mission tables the vectors were recorded with (fixtures/frozen/objectives-mission-data.json), not the current ones.
+    let d = sendit_core::mission::mdata::MissionData::parse(&read("objectives-mission-data.json"));
     check(sendit_core::parity5::objectives(&read("objectives.txt"), &d, &asset()));
 }
 #[test]

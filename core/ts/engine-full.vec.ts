@@ -17,7 +17,7 @@ import { expect, it } from 'vitest';
 import { compileCore, CoreEngine } from '../../src/app/core-engine';
 import { CAMPAIGN, encodePlan, initialMissionPlan, WORLD_FINGERPRINT, type MissionDefinition } from '../../src/app/mission-layer';
 import { replayCorpus } from './replay-corpus';
-import { digest, readFrozen } from './frozen';
+import { digest, FREEZE, readFrozen, writeFrozen } from './frozen';
 
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 // Only with CORE_WASM (test.sh sets it right after building): in CI core/target is restored from a
@@ -75,6 +75,8 @@ it.skipIf(!WASM || !existsSync(WASM))('engine_replay_full equals the frozen Type
       }
     }
   }
-  expect(got).toStrictEqual(frozen);
+  // FREEZE=1 re-records from the core (a deliberate mission change); git diff must show only the changed missions' entries.
+  if (FREEZE) writeFrozen('engine-full', got);
+  else expect(got).toStrictEqual(frozen);
   console.log(`engine-full (${WASM.split('/').slice(-4).join('/')}): ${cases.length} plans x 2 sample densities, ${evaluated} evaluations, outcomes ${JSON.stringify(Object.fromEntries(outcomes))}, ${values} values, all equal to the frozen TypeScript results`);
 });

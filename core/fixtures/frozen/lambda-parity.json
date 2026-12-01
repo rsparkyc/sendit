@@ -6418,7 +6418,7 @@
   "status": 422,
   "body": {
    "error": "rule-violation",
-   "message": "wet mass must be 1400 kg (mission spacecraft), got 5100; dry mass must be 1200 kg (mission spacecraft), got 2950; engine 0 thrust must be 2000 N, got 10000; stage 0 must be the mission vehicle's (wet 307243 kg, dry 23154 kg, 1 engine(s)), bit for bit; stage 1 must be the mission vehicle's (wet 23146 kg, dry 2316 kg, 1 engine(s)), bit for bit; start time 911877107.6735537 outside the window 996580869.184..1009800069.184",
+   "message": "wet mass must be 1400 kg (mission spacecraft), got 5100; dry mass must be 1200 kg (mission spacecraft), got 2950; engine 0 thrust must be 2000 N, got 10000; stage 0 must be the mission vehicle's (wet 307243 kg, dry 23154 kg, 1 engine(s)), bit for bit; stage 1 must be the mission vehicle's (wet 23146 kg, dry 2316 kg, 1 engine(s)), bit for bit; start time 911877107.6735537 outside the window 941457669.184..949406469.184",
    "detail": {
     "issues": [
      {
@@ -6449,7 +6449,7 @@
      {
       "code": "launch-window",
       "path": "epoch",
-      "message": "start time 911877107.6735537 outside the window 996580869.184..1009800069.184"
+      "message": "start time 911877107.6735537 outside the window 941457669.184..949406469.184"
      }
     ]
    }
@@ -6982,13 +6982,13 @@
   "status": 200,
   "body": {
    "mission": "venus-to-mercury",
-   "version": "4",
+   "version": "5",
    "site": "cape-canaveral",
    "result": {
-    "score": 9962,
-    "deltaV": 14522.6,
-    "missionTime": 28963760,
-    "digest": "e6f0707e75e5e542"
+    "score": 9982,
+    "deltaV": 13637.8,
+    "missionTime": 25983774,
+    "digest": "7edfe649846f6bd5"
    },
    "improved": {
     "combined": true,
@@ -7002,25 +7002,25 @@
    },
    "ranks": {
     "combined": {
-     "score": 9962,
-     "deltaV": 14522.6,
-     "missionTime": 28963760,
+     "score": 9982,
+     "deltaV": 13637.8,
+     "missionTime": 25983774,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "cape-canaveral",
      "rank": 1
     },
     "deltaV": {
-     "score": 9962,
-     "deltaV": 14522.6,
-     "missionTime": 28963760,
+     "score": 9982,
+     "deltaV": 13637.8,
+     "missionTime": 25983774,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "cape-canaveral",
      "rank": 1
     },
     "time": {
-     "score": 9962,
-     "deltaV": 14522.6,
-     "missionTime": 28963760,
+     "score": 9982,
+     "deltaV": 13637.8,
+     "missionTime": 25983774,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "cape-canaveral",
      "rank": 1
@@ -7033,25 +7033,25 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9962,
-     "deltaV": 14522.6,
-     "missionTime": 28963760,
+     "score": 9982,
+     "deltaV": 13637.8,
+     "missionTime": 25983774,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "cape-canaveral",
      "rank": 1
     },
     "deltaV": {
-     "score": 9962,
-     "deltaV": 14522.6,
-     "missionTime": 28963760,
+     "score": 9982,
+     "deltaV": 13637.8,
+     "missionTime": 25983774,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "cape-canaveral",
      "rank": 1
     },
     "time": {
-     "score": 9962,
-     "deltaV": 14522.6,
-     "missionTime": 28963760,
+     "score": 9982,
+     "deltaV": 13637.8,
+     "missionTime": 25983774,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "cape-canaveral",
      "rank": 1
@@ -7064,13 +7064,13 @@
   "status": 200,
   "body": {
    "mission": "venus-to-mercury",
-   "version": "4",
+   "version": "5",
    "site": "vandenberg",
    "result": {
-    "score": 9834,
-    "deltaV": 14908.6,
-    "missionTime": 28943121,
-    "digest": "2df0525b307e9ada"
+    "score": 9879,
+    "deltaV": 13916.2,
+    "missionTime": 25991714,
+    "digest": "47741beea563e2ad"
    },
    "improved": {
     "combined": true,
@@ -7084,28 +7084,28 @@
    },
    "ranks": {
     "combined": {
-     "score": 9834,
-     "deltaV": 14908.6,
-     "missionTime": 28943121,
+     "score": 9879,
+     "deltaV": 13916.2,
+     "missionTime": 25991714,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "vandenberg",
      "rank": 2
     },
     "deltaV": {
-     "score": 9834,
-     "deltaV": 14908.6,
-     "missionTime": 28943121,
+     "score": 9879,
+     "deltaV": 13916.2,
+     "missionTime": 25991714,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "vandenberg",
      "rank": 2
     },
     "time": {
-     "score": 9834,
-     "deltaV": 14908.6,
-     "missionTime": 28943121,
+     "score": 9879,
+     "deltaV": 13916.2,
+     "missionTime": 25991714,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "vandenberg",
-     "rank": 1
+     "rank": 2
     }
    },
    "siteImproved": {
@@ -7115,25 +7115,25 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9834,
-     "deltaV": 14908.6,
-     "missionTime": 28943121,
+     "score": 9879,
+     "deltaV": 13916.2,
+     "missionTime": 25991714,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "vandenberg",
      "rank": 1
     },
     "deltaV": {
-     "score": 9834,
-     "deltaV": 14908.6,
-     "missionTime": 28943121,
+     "score": 9879,
+     "deltaV": 13916.2,
+     "missionTime": 25991714,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "vandenberg",
      "rank": 1
     },
     "time": {
-     "score": 9834,
-     "deltaV": 14908.6,
-     "missionTime": 28943121,
+     "score": 9879,
+     "deltaV": 13916.2,
+     "missionTime": 25991714,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "vandenberg",
      "rank": 1
@@ -7146,13 +7146,13 @@
   "status": 200,
   "body": {
    "mission": "venus-to-mercury",
-   "version": "4",
+   "version": "5",
    "site": "kourou",
    "result": {
-    "score": 9996,
-    "deltaV": 14419.1,
-    "missionTime": 28976081,
-    "digest": "105d5fc6bf64cc4b"
+    "score": 9993,
+    "deltaV": 13589.5,
+    "missionTime": 26020277,
+    "digest": "028870abadb0047d"
    },
    "improved": {
     "combined": true,
@@ -7166,25 +7166,25 @@
    },
    "ranks": {
     "combined": {
-     "score": 9996,
-     "deltaV": 14419.1,
-     "missionTime": 28976081,
+     "score": 9993,
+     "deltaV": 13589.5,
+     "missionTime": 26020277,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "kourou",
      "rank": 1
     },
     "deltaV": {
-     "score": 9996,
-     "deltaV": 14419.1,
-     "missionTime": 28976081,
+     "score": 9993,
+     "deltaV": 13589.5,
+     "missionTime": 26020277,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "kourou",
      "rank": 1
     },
     "time": {
-     "score": 9996,
-     "deltaV": 14419.1,
-     "missionTime": 28976081,
+     "score": 9993,
+     "deltaV": 13589.5,
+     "missionTime": 26020277,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "kourou",
      "rank": 3
@@ -7197,25 +7197,25 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9996,
-     "deltaV": 14419.1,
-     "missionTime": 28976081,
+     "score": 9993,
+     "deltaV": 13589.5,
+     "missionTime": 26020277,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "kourou",
      "rank": 1
     },
     "deltaV": {
-     "score": 9996,
-     "deltaV": 14419.1,
-     "missionTime": 28976081,
+     "score": 9993,
+     "deltaV": 13589.5,
+     "missionTime": 26020277,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "kourou",
      "rank": 1
     },
     "time": {
-     "score": 9996,
-     "deltaV": 14419.1,
-     "missionTime": 28976081,
+     "score": 9993,
+     "deltaV": 13589.5,
+     "missionTime": 26020277,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "kourou",
      "rank": 1
@@ -7228,13 +7228,13 @@
   "status": 200,
   "body": {
    "mission": "venus-to-mercury",
-   "version": "4",
+   "version": "5",
    "site": "baikonur",
    "result": {
-    "score": 9914,
-    "deltaV": 14680.5,
-    "missionTime": 28927693,
-    "digest": "6fa6ea56ee55d7b0"
+    "score": 9927,
+    "deltaV": 13792.6,
+    "missionTime": 25974428,
+    "digest": "271a82724a3a4e9c"
    },
    "improved": {
     "combined": true,
@@ -7248,25 +7248,25 @@
    },
    "ranks": {
     "combined": {
-     "score": 9914,
-     "deltaV": 14680.5,
-     "missionTime": 28927693,
+     "score": 9927,
+     "deltaV": 13792.6,
+     "missionTime": 25974428,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "baikonur",
      "rank": 3
     },
     "deltaV": {
-     "score": 9914,
-     "deltaV": 14680.5,
-     "missionTime": 28927693,
+     "score": 9927,
+     "deltaV": 13792.6,
+     "missionTime": 25974428,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "baikonur",
      "rank": 3
     },
     "time": {
-     "score": 9914,
-     "deltaV": 14680.5,
-     "missionTime": 28927693,
+     "score": 9927,
+     "deltaV": 13792.6,
+     "missionTime": 25974428,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "baikonur",
      "rank": 1
@@ -7279,25 +7279,25 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9914,
-     "deltaV": 14680.5,
-     "missionTime": 28927693,
+     "score": 9927,
+     "deltaV": 13792.6,
+     "missionTime": 25974428,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "baikonur",
      "rank": 1
     },
     "deltaV": {
-     "score": 9914,
-     "deltaV": 14680.5,
-     "missionTime": 28927693,
+     "score": 9927,
+     "deltaV": 13792.6,
+     "missionTime": 25974428,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "baikonur",
      "rank": 1
     },
     "time": {
-     "score": 9914,
-     "deltaV": 14680.5,
-     "missionTime": 28927693,
+     "score": 9927,
+     "deltaV": 13792.6,
+     "missionTime": 25974428,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "baikonur",
      "rank": 1
@@ -7310,13 +7310,13 @@
   "status": 200,
   "body": {
    "mission": "venus-to-mercury",
-   "version": "4",
+   "version": "5",
    "site": "tanegashima",
    "result": {
-    "score": 9975,
-    "deltaV": 14502,
-    "missionTime": 28927111,
-    "digest": "e16010eec9adf519"
+    "score": 9999,
+    "deltaV": 13597.6,
+    "missionTime": 25971873,
+    "digest": "2afc1cfae570cdb2"
    },
    "improved": {
     "combined": true,
@@ -7330,25 +7330,25 @@
    },
    "ranks": {
     "combined": {
-     "score": 9975,
-     "deltaV": 14502,
-     "missionTime": 28927111,
+     "score": 9999,
+     "deltaV": 13597.6,
+     "missionTime": 25971873,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 2
+     "rank": 1
     },
     "deltaV": {
-     "score": 9975,
-     "deltaV": 14502,
-     "missionTime": 28927111,
+     "score": 9999,
+     "deltaV": 13597.6,
+     "missionTime": 25971873,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
      "rank": 2
     },
     "time": {
-     "score": 9975,
-     "deltaV": 14502,
-     "missionTime": 28927111,
+     "score": 9999,
+     "deltaV": 13597.6,
+     "missionTime": 25971873,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
      "rank": 1
@@ -7361,25 +7361,25 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9975,
-     "deltaV": 14502,
-     "missionTime": 28927111,
+     "score": 9999,
+     "deltaV": 13597.6,
+     "missionTime": 25971873,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
      "rank": 1
     },
     "deltaV": {
-     "score": 9975,
-     "deltaV": 14502,
-     "missionTime": 28927111,
+     "score": 9999,
+     "deltaV": 13597.6,
+     "missionTime": 25971873,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
      "rank": 1
     },
     "time": {
-     "score": 9975,
-     "deltaV": 14502,
-     "missionTime": 28927111,
+     "score": 9999,
+     "deltaV": 13597.6,
+     "missionTime": 25971873,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
      "rank": 1
@@ -7392,13 +7392,13 @@
   "status": 200,
   "body": {
    "mission": "venus-to-mercury",
-   "version": "4",
+   "version": "5",
    "site": "mahia",
    "result": {
-    "score": 9911,
-    "deltaV": 14662.5,
-    "missionTime": 28983025,
-    "digest": "08f22d3ff96b2495"
+    "score": 9953,
+    "deltaV": 13710.4,
+    "missionTime": 25998946,
+    "digest": "4e4588ad6ee1539f"
    },
    "improved": {
     "combined": true,
@@ -7412,28 +7412,28 @@
    },
    "ranks": {
     "combined": {
-     "score": 9911,
-     "deltaV": 14662.5,
-     "missionTime": 28983025,
+     "score": 9953,
+     "deltaV": 13710.4,
+     "missionTime": 25998946,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "mahia",
-     "rank": 5
+     "rank": 4
     },
     "deltaV": {
-     "score": 9911,
-     "deltaV": 14662.5,
-     "missionTime": 28983025,
+     "score": 9953,
+     "deltaV": 13710.4,
+     "missionTime": 25998946,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "mahia",
      "rank": 4
     },
     "time": {
-     "score": 9911,
-     "deltaV": 14662.5,
-     "missionTime": 28983025,
+     "score": 9953,
+     "deltaV": 13710.4,
+     "missionTime": 25998946,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "mahia",
-     "rank": 6
+     "rank": 5
     }
    },
    "siteImproved": {
@@ -7443,25 +7443,25 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9911,
-     "deltaV": 14662.5,
-     "missionTime": 28983025,
+     "score": 9953,
+     "deltaV": 13710.4,
+     "missionTime": 25998946,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "mahia",
      "rank": 1
     },
     "deltaV": {
-     "score": 9911,
-     "deltaV": 14662.5,
-     "missionTime": 28983025,
+     "score": 9953,
+     "deltaV": 13710.4,
+     "missionTime": 25998946,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "mahia",
      "rank": 1
     },
     "time": {
-     "score": 9911,
-     "deltaV": 14662.5,
-     "missionTime": 28983025,
+     "score": 9953,
+     "deltaV": 13710.4,
+     "missionTime": 25998946,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "mahia",
      "rank": 1
@@ -7474,13 +7474,13 @@
   "status": 200,
   "body": {
    "mission": "venus-to-mercury",
-   "version": "4",
+   "version": "5",
    "site": "equator",
    "result": {
     "score": 10000,
-    "deltaV": 14417.7,
-    "missionTime": 28956240,
-    "digest": "8559185c5a795bef"
+    "deltaV": 13584.8,
+    "missionTime": 25994088,
+    "digest": "342b4cbb1bf9b1ff"
    },
    "improved": {
     "combined": true,
@@ -7495,27 +7495,27 @@
    "ranks": {
     "combined": {
      "score": 10000,
-     "deltaV": 14417.7,
-     "missionTime": 28956240,
+     "deltaV": 13584.8,
+     "missionTime": 25994088,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
      "rank": 1
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 14417.7,
-     "missionTime": 28956240,
+     "deltaV": 13584.8,
+     "missionTime": 25994088,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
      "rank": 1
     },
     "time": {
      "score": 10000,
-     "deltaV": 14417.7,
-     "missionTime": 28956240,
+     "deltaV": 13584.8,
+     "missionTime": 25994088,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
-     "rank": 4
+     "rank": 5
     }
    },
    "siteImproved": {
@@ -7526,24 +7526,24 @@
    "siteRanks": {
     "combined": {
      "score": 10000,
-     "deltaV": 14417.7,
-     "missionTime": 28956240,
+     "deltaV": 13584.8,
+     "missionTime": 25994088,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
      "rank": 1
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 14417.7,
-     "missionTime": 28956240,
+     "deltaV": 13584.8,
+     "missionTime": 25994088,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
      "rank": 1
     },
     "time": {
      "score": 10000,
-     "deltaV": 14417.7,
-     "missionTime": 28956240,
+     "deltaV": 13584.8,
+     "missionTime": 25994088,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
      "rank": 1
@@ -7556,13 +7556,13 @@
   "status": 200,
   "body": {
    "mission": "venus-to-mercury",
-   "version": "4",
+   "version": "5",
    "site": "equator",
    "result": {
     "score": 10000,
-    "deltaV": 14417.7,
-    "missionTime": 28956240,
-    "digest": "8559185c5a795bef"
+    "deltaV": 13584.8,
+    "missionTime": 25994088,
+    "digest": "342b4cbb1bf9b1ff"
    },
    "improved": {
     "combined": true,
@@ -7577,27 +7577,27 @@
    "ranks": {
     "combined": {
      "score": 10000,
-     "deltaV": 14417.7,
-     "missionTime": 28956240,
+     "deltaV": 13584.8,
+     "missionTime": 25994088,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
      "rank": 1
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 14417.7,
-     "missionTime": 28956240,
+     "deltaV": 13584.8,
+     "missionTime": 25994088,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
      "rank": 1
     },
     "time": {
      "score": 10000,
-     "deltaV": 14417.7,
-     "missionTime": 28956240,
+     "deltaV": 13584.8,
+     "missionTime": 25994088,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
-     "rank": 4
+     "rank": 5
     }
    },
    "siteImproved": {
@@ -7608,24 +7608,24 @@
    "siteRanks": {
     "combined": {
      "score": 10000,
-     "deltaV": 14417.7,
-     "missionTime": 28956240,
+     "deltaV": 13584.8,
+     "missionTime": 25994088,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
      "rank": 1
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 14417.7,
-     "missionTime": 28956240,
+     "deltaV": 13584.8,
+     "missionTime": 25994088,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
      "rank": 1
     },
     "time": {
      "score": 10000,
-     "deltaV": 14417.7,
-     "missionTime": 28956240,
+     "deltaV": 13584.8,
+     "missionTime": 25994088,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
      "rank": 1
@@ -7638,9 +7638,9 @@
   "status": 409,
   "body": {
    "error": "mission-version",
-   "message": "mission \"venus-to-mercury\" is now version 4; your plan was made for version 3. Reload to get the current mission.",
+   "message": "mission \"venus-to-mercury\" is now version 5; your plan was made for version 4. Reload to get the current mission.",
    "detail": {
-    "current": "4"
+    "current": "5"
    }
   }
  },
@@ -7733,20 +7733,20 @@
      {
       "kind": "sequence",
       "ok": false,
-      "detail": "step 2 (flyby) not met after step 1: closest approach 123463.4 km altitude, outside the band"
+      "detail": "step 2 (flyby) not met after step 1: closest approach 70348.3 km altitude, outside the band"
      },
      {
       "kind": "max-delta-v",
       "ok": true,
-      "detail": "used 14461.2 of 14830 m/s (ascent 9337.4 + flight 5123.8)"
+      "detail": "used 13628.8 of 13920 m/s (ascent 9399.1 + flight 4229.7)"
      },
      {
       "kind": "max-time",
       "ok": false,
-      "detail": "took 29042640 of 33350400 s"
+      "detail": "took 27720928 of 29894400 s"
      }
     ],
-    "digest": "74f345af0a3ed211"
+    "digest": "7ed1b469854760bd"
    }
   }
  },
@@ -7755,7 +7755,7 @@
   "status": 422,
   "body": {
    "error": "rule-violation",
-   "message": "wet mass must be 8000 kg (mission spacecraft), got 1400; dry mass must be 3100 kg (mission spacecraft), got 1200; engine 0 thrust must be 30000 N, got 2000; engine 0 Isp must be 450 s, got 320; the mission vehicle has 3 stage(s) below the spacecraft, the plan has 2",
+   "message": "wet mass must be 8000 kg (mission spacecraft), got 1400; dry mass must be 3100 kg (mission spacecraft), got 1200; engine 0 thrust must be 30000 N, got 2000; engine 0 Isp must be 450 s, got 320; the mission vehicle has 3 stage(s) below the spacecraft, the plan has 2; start time 946384498.7163246 outside the window 978264069.184..1041422469.184",
    "detail": {
     "issues": [
      {
@@ -7782,6 +7782,11 @@
       "code": "vehicle",
       "path": "lowerStages",
       "message": "the mission vehicle has 3 stage(s) below the spacecraft, the plan has 2"
+     },
+     {
+      "code": "launch-window",
+      "path": "epoch",
+      "message": "start time 946384498.7163246 outside the window 978264069.184..1041422469.184"
      }
     ]
    }
