@@ -725,7 +725,18 @@ and `TABLE_NAME=<table>` from the stack outputs):
   hidden when they submit again, from any site).
 - `... reverify --mission <id> [--from <old-version>] [--dry-run] [--force]` re-flies stored plans
   on the deployed verifier: also set `VERIFIER_FUNCTION=<leaderboard-stack>-verify` (stack
-  output `VerifyFunctionName`); the operator needs `lambda:InvokeFunction` on it.
+  output `VerifyFunctionName`); the operator needs `lambda:InvokeFunction` on it. Each plan is
+  one invocation with the submit path's step budget (100 000, `MAX_STEPS`), so a plan accepted
+  at submission always fits; `--max-steps <n>` (at most 200 000) raises it. A verifier
+  invocation takes well under a second for real plans; a plan that uses the whole budget about
+  10-12 s warm (measured on the deployed function: 100 000 steps 10.2-11.4 s, 200 000 steps
+  18.5-20.0 s; the plan layer's 200 000-event limit stops any flight near 215 000 steps, about
+  21 s), plus up to about 14 s of cold chunk building, inside the function's 45 s timeout.
+  When the verifier gives no verdict on a plan (timed out, unreachable, out of steps, or a
+  refusal that is not about the plan), that player's entries are left exactly as they are and
+  counted as `skipped`; after three such players in a row (an outage) the run stops. Either way
+  the command exits with status 2: run it again. Only a verdict on the plan itself (it no
+  longer decodes, breaks the rules, or flies and fails) marks an entry invalid.
 
 Re-verification. Boards show only entries verified under the server's current physics
 version (`PHYSICS_MODEL` plus the world data fingerprint) and the current mission version,
@@ -739,7 +750,7 @@ so `PHYSICS_MODEL` or the data fingerprint changes) or a mission's `version` is 
    new mission version, add `--from <old-version>`). Use `--dry-run` first to see what would change.
    Entries whose plans still succeed come back with recomputed values and their original
    submission times; the others are kept but marked invalid, with the reason.
-3. Run it again until it reports `written: 0` (an entry that changed while it was being
+3. Run it again until it reports `written: 0` and `skipped: 0` (an entry that changed while it was being
    re-verified is retried on the next run).
 
 #### Release: physics model 2

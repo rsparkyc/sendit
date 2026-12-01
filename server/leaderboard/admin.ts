@@ -4,7 +4,7 @@
  * no admin HTTP endpoint.
  *
  *   node dist-server/leaderboard/admin.mjs missions
- *   node dist-server/leaderboard/admin.mjs reverify --mission <id> [--from <version>] [--force] [--dry-run]
+ *   node dist-server/leaderboard/admin.mjs reverify --mission <id> [--from <version>] [--force] [--dry-run] [--max-steps <n>]
  *   node dist-server/leaderboard/admin.mjs show   --mission <id> --version <v> --pid <pid>
  *   node dist-server/leaderboard/admin.mjs hide   --mission <id> --version <v> --pid <pid>
  *   node dist-server/leaderboard/admin.mjs unhide --mission <id> --version <v> --pid <pid>
@@ -15,7 +15,11 @@
  * is hidden from every site board and the all-sites boards together).
  *
  * reverify flies plans on the deployed Rust verifier (VERIFIER_FUNCTION, e.g.
- * sendit-leaderboard-rust-verify; the operator needs lambda:InvokeFunction on it).
+ * sendit-leaderboard-verify; the operator needs lambda:InvokeFunction on it), one
+ * plan per invocation, with the submit path's step budget (REVERIFY_MAX_STEPS)
+ * unless --max-steps says otherwise. A plan the verifier gives no verdict on
+ * (timeout, outage, step budget used up) leaves that player unchanged; the run
+ * then exits with status 2 so it is not mistaken for a complete one.
  *
  * Environment: TABLE_NAME, VERIFIER_FUNCTION, AWS_REGION (default us-east-1), and credentials in
  * AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_SESSION_TOKEN, e.g.
@@ -25,10 +29,15 @@ import { credentialsFromEnv, HttpDynamo } from './dynamo';
 import { createEngine } from './engine';
 import { lambdaInvoke } from './lambda-invoke';
 import { withHidden } from './group';
-import { reverify } from './reverify';
+import { reverify, REVERIFY_MAX_STEPS } from './reverify';
 import { ALL, Store } from './store';
 
 const out = (s: string) => process.stdout.write(`${s}\n`);
+
+/** Longest wait for one verifier answer: its own Lambda timeout (45 s, infra/leaderboard.yaml) plus margin. */
+const VERIFIER_WAIT_MS = 60_000;
+/** --max-steps above this would not finish inside the verifier's 45 s timeout (about 125 µs a step there, worst case). */
+const MAX_STEPS_CAP = 200_000;
 
 function args(argv: readonly string[]): { cmd: string; opt: Record<string, string | true> } {
   const [cmd = 'help', ...rest] = argv;
@@ -53,7 +62,7 @@ async function main(): Promise<void> {
   const region = process.env.AWS_REGION ?? 'us-east-1';
   const fn = process.env.VERIFIER_FUNCTION;
   const engine = createEngine({
-    invoke: fn ? lambdaInvoke({ region, functionName: fn, creds: () => credentialsFromEnv(process.env), timeoutMs: 900_000 }) : () => Promise.reject(new Error('VERIFIER_FUNCTION is not set')),
+    invoke: fn ? lambdaInvoke({ region, functionName: fn, creds: () => credentialsFromEnv(process.env), timeoutMs: VERIFIER_WAIT_MS }) : () => Promise.reject(new Error('VERIFIER_FUNCTION is not set')),
   });
   if (cmd === 'missions') {
     out(`physics ${engine.physicsVersion}`);
@@ -61,7 +70,7 @@ async function main(): Promise<void> {
     return;
   }
   if (cmd === 'help') {
-    out('commands: missions | reverify --mission <id> [--from <v>] [--force] [--dry-run] | show|hide|unhide --mission <id> --version <v> --pid <pid>');
+    out('commands: missions | reverify --mission <id> [--from <v>] [--force] [--dry-run] [--max-steps <n>] | show|hide|unhide --mission <id> --version <v> --pid <pid>');
     return;
   }
   const table = process.env.TABLE_NAME;
@@ -73,9 +82,16 @@ async function main(): Promise<void> {
   if (cmd === 'reverify') {
     if (!mission) throw new Error(`mission ${missionId} is not in this build`);
     const from = typeof opt.from === 'string' ? opt.from : undefined;
-    out(`re-verifying ${missionId} ${from ?? mission.version} -> ${mission.version} under physics ${engine.physicsVersion}${opt['dry-run'] ? ' (dry run)' : ''}`);
-    const s = await reverify({ engine, store, mission, from, force: opt.force === true, dryRun: opt['dry-run'] === true, log: out });
-    out(JSON.stringify(s));
+    const maxSteps = opt['max-steps'] === undefined ? REVERIFY_MAX_STEPS : Number(need(opt, 'max-steps'));
+    if (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > MAX_STEPS_CAP) throw new Error(`--max-steps must be an integer from 1 to ${MAX_STEPS_CAP} (the verifier's 45 s timeout)`);
+    out(`re-verifying ${missionId} ${from ?? mission.version} -> ${mission.version} under physics ${engine.physicsVersion}, ${maxSteps} steps per plan${opt['dry-run'] ? ' (dry run)' : ''}`);
+    const t0 = Date.now();
+    const s = await reverify({ engine, store, mission, from, force: opt.force === true, dryRun: opt['dry-run'] === true, maxSteps, log: out });
+    out(JSON.stringify({ ...s, seconds: Math.round((Date.now() - t0) / 100) / 10 }));
+    if (s.skipped > 0) {
+      process.stderr.write(`${s.skipped} player(s) skipped and left unchanged (no verdict from the verifier)${s.stopped ? `; ${s.stopped}` : ''}: run again\n`);
+      process.exitCode = 2;
+    }
     return;
   }
 
