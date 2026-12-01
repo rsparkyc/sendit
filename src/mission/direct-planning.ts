@@ -18,7 +18,8 @@
  * contain s, which any liftoff time allows given an azimuth (bounded by the
  * range corridor; parkingWindow).
  */
-import { ASCENT_BODIES, computeDirectAscent, type DirectAscentOk, type DirectBurnout } from './ascent';
+import { ASCENT_BODIES, type DirectAscentOk, type DirectBurnout } from './ascent';
+import { computeDirectAscent } from '../app/core-ascent';
 import { DEG } from '../physics/dmath';
 import { bodyIndex, type BodyData } from '../physics/solar-system';
 import type { Ephemeris } from '../physics/types';

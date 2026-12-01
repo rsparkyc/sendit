@@ -9,7 +9,8 @@
 import { DEFAULT_ASCENT_TIME_S, LAUNCH_SITES, asymptotePlaneNormals, azimuthAllowed, stellarDay, azimuthForInclination, geocentricLatitudeDeg, groundRelativeAzimuthDeg, launchFromParams, launchPlane, launchSite, launchToParams, orbitNormalOf, planeCrossings } from '../mission/launch';
 import { allowedSites, briefingText, missionForSite, siteOption, checkPlanConformance, initialMissionPlan, missionReplayOptions, PAR_SCORE, type BriefingDistance, type CompleteMission, type ConformanceIssue, type Evaluation, type LeaderboardKeys, type MissionDefinition, type Objective, type ObjectiveResult, type SiteOption } from '../mission/objectives';
 import { LIMITS, PLAN_FORMAT, PlanError, decodePlan, isVehicleLaunch, vehicleStages, type PlanSeparation, encodePlan, makePlan, simulationStartOffset, validatePlan, validatePlanIssues, type Engine, type MissionPlan, type PlanBurn, type PlanFrame, type PlanStart, type Spacecraft } from '../mission/plan';
-import { ASCENT_BODIES, computeAscent, type AscentResult } from '../mission/ascent';
+import { ASCENT_BODIES, type AscentResult } from '../mission/ascent';
+import { ascentCore } from './core-ascent';
 import { launchGeometry } from '../mission/launch';
 import type { BurnReport, LaunchInsertion, Outcome, ReplayOptions, ReplayResult } from '../mission/replay';
 import { SAMPLE_MISSIONS } from '../mission/samples';
@@ -46,18 +47,21 @@ export type { LaunchSite } from '../mission/launch';
 
 const ascentCache = new Map<string, AscentResult | null>();
 /**
- * The ascent a vehicle-launch plan flies (the replay's own model and inputs),
- * or null for any other start; memoised on its inputs (about 1 ms each).
+ * The ascent a vehicle-launch plan flies (the replay's own model and inputs,
+ * run in the Rust core: core-ascent.ts), or null for any other start and
+ * until the core is installed (onAscentCore); memoised on its inputs.
  */
 export function planAscent(plan: MissionPlan, data: readonly BodyData[]): AscentResult | null {
   const st = plan.start;
   if (!isVehicleLaunch(st)) return null;
   const stages = vehicleStages(plan);
+  const core = ascentCore();
+  if (!core) return null;
   const key = JSON.stringify([st.site, st.params[0], st.params[1], st.params[2], stages]);
   let a = ascentCache.get(key);
   if (a === undefined) {
     const earth = data.find((b) => b.id === 'earth');
-    a = earth ? computeAscent(stages, { gm: earth.gm, radius: earth.referenceRadius, altitudeM: st.params[2] }, launchGeometry(launchSite(st.site), st.params[0], st.params[1]), ASCENT_BODIES.earth) : null;
+    a = earth ? core.parking(stages, { gm: earth.gm, radius: earth.referenceRadius, altitudeM: st.params[2] }, launchGeometry(launchSite(st.site), st.params[0], st.params[1]), ASCENT_BODIES.earth) : null;
     if (ascentCache.size > 64) ascentCache.clear();
     ascentCache.set(key, a);
   }
@@ -66,13 +70,14 @@ export function planAscent(plan: MissionPlan, data: readonly BodyData[]): Ascent
 
 /**
  * The ascent of `stages` from a site at liftoff t, azimuth and parking
- * altitude: the replay's own model (computeAscent with launchGeometry), not
- * memoised (chart sweeps call it tens of times; 5-9 ms each).
+ * altitude: the replay's own model (the core's, core-ascent.ts, with
+ * launchGeometry), null until the core is installed; not memoised (chart sweeps call it tens of times; 5-9 ms each).
  */
 export function ascentFor(stages: readonly Spacecraft[], site: string, t: number, azimuthDeg: number, altitudeM: number, data: readonly BodyData[] = BODY_DATA): AscentResult | null {
   const earth = data.find((b) => b.id === 'earth');
-  if (!earth) return null;
-  return computeAscent(stages, { gm: earth.gm, radius: earth.referenceRadius, altitudeM }, launchGeometry(launchSite(site), t, azimuthDeg), ASCENT_BODIES.earth);
+  const core = ascentCore();
+  if (!earth || !core) return null;
+  return core.parking(stages, { gm: earth.gm, radius: earth.referenceRadius, altitudeM }, launchGeometry(launchSite(site), t, azimuthDeg), ASCENT_BODIES.earth);
 }
 
 /** Sample layout: t, x, y, z, vx, vy, vz, mass (ICRF barycentric, s, m, m/s, kg). */

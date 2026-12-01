@@ -4,7 +4,8 @@
  * pad speed V = omega R cos(lat); azimuth sin A = cos i / cos lat;
  * along-track V sin A, cross-track V cos A.
  */
-import { ASCENT_BODIES, computeAscent } from '../../src/mission/ascent';
+import { ASCENT_BODIES } from '../../src/mission/ascent';
+import { computeAscent } from '../../src/app/core-ascent';
 import type { Stage } from '../../src/mission/plan';
 import type { VehicleSpec } from '../../src/mission/vehicles';
 

@@ -214,7 +214,9 @@ circularisation, per-stage accounting with the ascent charged in the upper
 stage's propellant, refusals with their messages, and the errors exactLn /
 exactExp throw), canShutDown, canRestart, massAbove. The vehicle catalogue is
 data (core/data/mission-data.json, generated). direct-planning.ts is not on
-the replay path (planning helpers only) and is not ported. Vectors
+the replay path (planning helpers only) and is not ported; it calls the core's
+ascent through `src/app/core-ascent.ts`. The TypeScript ascent physics is retired
+(issue #45); `src/mission/ascent.ts` keeps the types and ASCENT_BODIES. Vectors
 (core/ts/export-ascent.vec.ts): every catalogue vehicle and the solid
 Minotaur V, flag variants, hot / weak / single-stage stacks and 400 random
 stacks x every site x azimuths x parking altitudes / C3 and injection
@@ -500,9 +502,17 @@ fallback, then core only).
 - **What stays TypeScript** (no physics result depends on it): the main
   thread's Chebyshev evaluation of the core's chunks for drawing
   (`src/physics/chebyshev-ephemeris.ts`), the body data and constants, the plan
-  codec, the objectives' conformance rules, launch geometry, the ascent
-  preview the editor shows while dragging (`planAscent`; the scored ascent is
-  the core's), and the Lambert, Kepler and porkchop planning math.
+  codec, the objectives' conformance rules, launch geometry, and the Lambert,
+  Kepler and porkchop planning math.
+- **The ascent preview** (`planAscent`, `ascentFor`, the launch charts and the
+  direct-injection planning helpers) calls the core's ascent alone through the
+  export `ascent` (`src/wasm.rs`: float64 input, wire.rs JSON out; no engine
+  or world), via `src/app/core-ascent.ts`: one instance per thread from the
+  page's compiled module, synchronous once made. Until then `planAscent` is
+  null and the panels show no ascent; when it arrives the page re-sets the plan
+  so they re-render (the replay is requested again for it). test/ascent.test.ts pins its
+  results (the golden hash the TypeScript model recorded, and the staged
+  fixture's ASCENT_HEX through planAscent).
 
 ### Lambda recommendation
 

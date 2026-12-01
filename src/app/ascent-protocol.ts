@@ -29,4 +29,7 @@ export interface AscentPoint {
   ms: number;
 }
 
+/** What the page posts to ascent-worker.ts: the core's module (compiled once by the page, core-module.ts) first, then jobs. */
+export type ToAscent = AscentJob | { type: 'core-module'; module: WebAssembly.Module | null; error: string | null };
+
 export type FromAscent = AscentPoint | { type: 'done'; id: number; kind: 'alt' | 'az'; ms: number; n: number };

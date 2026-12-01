@@ -1,9 +1,16 @@
 /**
- * Ascent model (ascent.ts): determinism, behaviour, the vehicle launch in
- * replay, the scoring quantity and the vehicle-launch mission rule.
+ * Ascent model: determinism and behaviour, flown in the Rust core through its
+ * wasm export `ascent` (src/app/core-ascent.ts), which the editor's preview
+ * calls. The pinned values are what the retired TypeScript model computed.
+ * Skipped without the core's module (CI's unit job); core/scripts/test.sh runs it.
  */
 import { describe, expect, it } from 'vitest';
-import { ASCENT_BODIES, computeAscent, type AscentResult } from '../src/mission/ascent';
+import { ASCENT_BODIES, type AscentResult } from '../src/mission/ascent';
+import { computeAscent } from '../src/app/core-ascent';
+import { loadTestAscent } from '../src/app/core-test-module';
+import { planAscent } from '../src/app/mission-layer';
+import { BODY_DATA } from '../src/app/physics';
+import * as STAGED from '../src/fixtures/staged-replay';
 import { exactExp, Hasher } from '../src/mission/exact-math';
 import { launchGeometry, launchSite, launchToParams } from '../src/mission/launch';
 import { checkPlanConformance, fixedLaunch, vehicleLaunch, type MissionDefinition } from '../src/mission/objectives';
@@ -13,6 +20,7 @@ import { vehicleSpec, VEHICLES, withSpacecraft } from '../src/mission/vehicles';
 const EARTH = { gm: 3.986004418e14, radius: 6378136.6 };
 const SC: Stage = { wetMass: 5000, dryMass: 1500, engines: [{ thrust: 20e3, isp: 320 }] };
 const T = 8.5e8;
+const core = await loadTestAscent();
 
 function hashAscent(a: AscentResult): string {
   const h = new Hasher();
@@ -34,13 +42,28 @@ function cases(): AscentResult[] {
   return out;
 }
 
-describe('ascent model', () => {
+describe('exact math', () => {
   it('exactExp is accurate and inverts exactLn', () => {
     for (let i = 0; i <= 1000; i++) {
       const x = -700 + 1.4 * i;
       expect(Math.abs(exactExp(x) / Math.exp(x) - 1)).toBeLessThan(1e-15);
     }
     expect(exactExp(0)).toBe(1);
+  });
+});
+
+const hex = (x: number): string => {
+  const d = new DataView(new ArrayBuffer(8));
+  d.setFloat64(0, x);
+  return d.getUint32(0).toString(16).padStart(8, '0') + d.getUint32(4).toString(16).padStart(8, '0');
+};
+
+describe.skipIf(!core)('ascent model (the core)', () => {
+  it("the staged fixture's ascent, through the editor's planAscent, is the replay's (src/fixtures/staged-replay.ts ASCENT_HEX)", () => {
+    const plan = { ...STAGED.PLAN, format: 2 } as unknown as Parameters<typeof planAscent>[0];
+    const a = planAscent(plan, BODY_DATA);
+    if (!a || !a.ok) throw new Error(`no ascent: ${JSON.stringify(a)}`);
+    expect({ upperPropellant: hex(a.upperPropellant), deltaV: hex(a.deltaV) }).toEqual({ upperPropellant: STAGED.ASCENT_HEX.upperPropellant, deltaV: STAGED.ASCENT_HEX.deltaV });
   });
 
   it('is bit-reproducible, pinned (changing the model or its constants needs a PHYSICS_MODEL bump)', () => {

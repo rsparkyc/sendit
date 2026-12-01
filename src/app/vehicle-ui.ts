@@ -29,7 +29,8 @@ import type { AppState } from './store';
 import { bodyRadius, distanceMode, fromSurface, onDistanceMode } from './units';
 const fromSurfaceKm = (m: number) => fromSurface(m, 'earth');
 import { catalogueMatch, stagePlan, stageRows } from './vehicle';
-import type { AscentJob, FromAscent } from './ascent-protocol';
+import type { AscentJob, FromAscent, ToAscent } from './ascent-protocol';
+import { coreModule } from './core-module';
 import { fmtDv, fmtDvDelta, fmtMass, siteName } from './numfmt';
 
 const fmtKg = fmtMass;
@@ -234,6 +235,11 @@ export class LaunchFeedback {
     if (this.worker) return this.worker;
     const w = new Worker(new URL('./ascent-worker.ts', import.meta.url), { type: 'module' });
     w.onmessage = (ev: MessageEvent<FromAscent>) => this.onPoint(ev.data);
+    // The ascent runs in the core: the worker gets the module the page compiled once (core-module.ts).
+    coreModule().then(
+      (module) => w.postMessage({ type: 'core-module', module, error: null } satisfies ToAscent),
+      (e: unknown) => w.postMessage({ type: 'core-module', module: null, error: e instanceof Error ? e.message : String(e) } satisfies ToAscent),
+    );
     this.worker = w;
     return w;
   }

@@ -2,7 +2,8 @@
  * Test tooling for direct injection (ordinary Math): payload of a vehicle by
  * direct injection or through a parking orbit, for a target C3.
  */
-import { ASCENT_BODIES, computeAscent, computeDirectAscent, type AscentGeometry } from '../../src/mission/ascent';
+import { ASCENT_BODIES, type AscentGeometry } from '../../src/mission/ascent';
+import { computeAscent, computeDirectAscent } from '../../src/app/core-ascent';
 import type { Stage } from '../../src/mission/plan';
 import { G0 } from '../../src/physics/types';
 
