@@ -243,54 +243,6 @@ Assumptions beyond the parking model's:
 - The pitch program has one parameter, so expect the losses to be 100-300 m/s
   pessimistic for high-energy injections.
 - The burnout direction is the model's own, of order a degree from a real trajectory.
-  The planning aids use this same model.
-
-**Planning aids** (`direct-planning.ts`, advisory). `directInjectionWindows` returns the
-liftoff times and azimuths at which a direct injection from a site points its apoapsis at
-a body (for example the Moon at arrival) or its asymptote along a given direction, with
-the aim-error growth rate. `departureGeometry` gives the conic: eccentricity, apsides,
-asymptote, time to apoapsis. `directAimError`, `directAzimuthDeg`, `parkingAzimuthToward`
-and `windowSpan` measure window widths.
-
-**The trade-off** (`test/direct-comparison.test.ts`; 185 km; lunar C3 −2.04 km²/s², escape
-C3 10 km²/s²; window = liftoff span with the departure within 1° of the target, or for
-the parking orbit, a plane containing it with an in-corridor azimuth):
-
-| vehicle, site | target | payload direct / parking | total Δv direct / parking | window direct / parking |
-|---|---|---|---|---|
-| Atlas V 401, Cape | Moon | 2 986 / 3 669 kg | 13 377 / 12 772 m/s | 9 min / 530 min |
-| Atlas V 401, Cape | escape | 2 115 / 3 061 kg | 14 073 / 13 181 m/s | 10 min / 538 min |
-| Falcon 9, Cape | Moon | 7 284 / 7 267 kg | 12 165 / 12 170 m/s | 10 min / 535 min |
-| Minotaur V (solid), equator | Moon | 528 kg / impossible | 12 002 m/s / — | 8 min / — |
-| Minotaur V (solid), equator | escape | 408 kg / impossible | 12 551 m/s / — | 12 min / — |
-
-What the table shows:
-
-- A low thrust-to-weight upper stage (Centaur) pays heavily for climbing while it burns:
-  19-31 % less payload by direct injection. A parking orbit lets it burn horizontally at
-  perigee.
-- A high thrust-to-weight upper stage (Falcon 9) is indifferent: the model's parking
-  route has no restart penalty.
-- Solids cannot park at all.
-- The direct window is minutes; the parking window is hours. This is because the
-  departure direction is the site direction rotated by a fixed angle. For a short solid
-  ascent that angle puts the lunar apogee almost antipodal to the site, so windows exist
-  only on days when the Moon's declination is near minus the site's latitude: from Kourou,
-  one in 60 days near this epoch.
-
-Reality check:
-
-- LADEE (Minotaur V, all solid, 2013) had daily windows of 4-15 minutes over a 5-day
-  launch period.
-- Surveyor 1 (1966) flew a single-burn direct ascent on Atlas-Centaur. Its window opened
-  to the second, but the Surveyor direct-ascent windows were about 100 minutes (Surveyor
-  B: 06:51-08:33 EDT), because the injection was retargeted (azimuth and flight time)
-  through the window. The model's fixed-shape window is the lower bound of that.
-- Apollo, through a parking orbit, had windows of about 4.5 h with a narrower 72-108°
-  azimuth band.
-- Minotaur V's published TLI capability is 342 kg; the model gives 528 kg from the
-  equator (516 kg from the Cape), about 50 % high. The motor masses are approximate, and
-  the published figure includes an adapter and a Wallops launch.
 
 **Rules** (`objectives.ts`):
 
@@ -434,7 +386,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   in the one store (`store.ts`). Every edit makes a new plan; `replay-client.ts` sends it
   (debounced, newest wins, a long run is cancelled by terminating the worker) to
   `replay-worker.ts`, which flies it in the Rust core (`core-engine.ts` `replayFull`: the
-  scoring replay with the mission's options, the same ones `replay-options.ts` describes),
+  scoring replay with the mission's options, or the sandbox's spheres of influence, `core/src/mission/sandbox.rs`),
   evaluates the mission's objectives there, and returns trajectory samples taken from
   inside that same replay. Nothing else
   computes a displayed trajectory. Long flights get a preview first: the same replay cut

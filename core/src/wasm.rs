@@ -707,3 +707,21 @@ pub extern "C" fn ascent(ptr: *const f64, n: usize) -> u32 {
     REPORT.with(|rep| *rep.borrow_mut() = text);
     code
 }
+
+/// The sandbox replay spheres of influence (mission::sandbox, from the embedded
+/// mission data and the world's initial states): the app's drawn spheres, event
+/// list and planner (src/app/core-ascent.ts sandboxSpheres). Writes
+/// [{"body","radius"},...] (body-table order, wire numbers) to the report; returns 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn sandbox_spheres() -> u32 {
+    use crate::mission::wire;
+    let text = ASCENT_BODIES.with(|d| {
+        let items: Vec<String> = crate::mission::sandbox::sandbox_spheres(d, &crate::data::world().initial)
+            .iter()
+            .map(|(b, r)| format!("{{\"body\":{},\"radius\":{}}}", wire::s(b), wire::n(*r)))
+            .collect();
+        format!("[{}]", items.join(","))
+    });
+    REPORT.with(|rep| *rep.borrow_mut() = text);
+    0
+}

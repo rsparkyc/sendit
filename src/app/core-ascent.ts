@@ -2,7 +2,8 @@
  * The analytic ascent model in the Rust core (core/src/mission/ascent.rs, the
  * scored ascent): the wasm export `ascent` (core/src/wasm.rs) alone, for the
  * editor's ascent preview (mission-layer planAscent / ascentFor), the launch
- * charts (ascent-worker.ts) and tests. Pure: no engine, world or ephemeris, so
+ * charts (ascent-worker.ts) and tests; and the export `sandbox_spheres` for the
+ * sandbox spheres of influence (sandboxSpheres: main.ts, planner-core.ts). Pure: no engine, world or ephemeris, so
  * an instance is cheap and synchronous to call once made.
  *
  * One instance per thread, made from the module the page compiles once
@@ -24,6 +25,13 @@ interface Exports {
   report_ptr(): number;
   report_len(): number;
   ascent(p: number, n: number): number;
+  sandbox_spheres(): number;
+}
+
+/** A sandbox sphere of influence: a body and its Laplace radius (m). */
+export interface SandboxSphere {
+  body: string;
+  radius: number;
 }
 
 const flag = (b: boolean | undefined): number => (b === undefined ? 0 : b ? 2 : 1);
@@ -48,9 +56,23 @@ export class CoreAscent {
     new Float64Array(this.x.memory.buffer, p, v.length).set(v);
     const code = this.x.ascent(p, v.length);
     this.x.dealloc(p, bytes);
+    return this.report(code);
+  }
+
+  private report(code: number): unknown {
     const text = new TextDecoder().decode(new Uint8Array(this.x.memory.buffer, this.x.report_ptr(), this.x.report_len()));
     if (code !== 0) throw new Error(text);
     return JSON.parse(text, (_k, val: unknown) => (typeof val === 'string' && val.charCodeAt(0) === 0 ? Number(val.slice(1)) : val));
+  }
+
+  /**
+   * The sandbox replay spheres of influence (core/src/mission/sandbox.rs): every
+   * body that orbits another, radius a (m/M)^(2/5) from the J2000 states, kept when
+   * over 1.5 body radii; body-table order. The same list the core's engine uses
+   * for a sandbox replay.
+   */
+  spheres(): SandboxSphere[] {
+    return this.report(this.x.sandbox_spheres()) as SandboxSphere[];
   }
 
   /** computeAscent: the ascent to a circular parking orbit (throws what the model throws). */
@@ -87,6 +109,17 @@ export function installAscentCore(module: WebAssembly.Module): Promise<CoreAscen
 export function onAscentCore(f: () => void): void {
   if (installed) f();
   else listeners.push(f);
+}
+
+let spheres: readonly SandboxSphere[] | null = null;
+
+/**
+ * The sandbox spheres of influence from this thread's core (CoreAscent.spheres,
+ * computed once), or null until installAscentCore has finished (onAscentCore).
+ */
+export function sandboxSpheres(): readonly SandboxSphere[] | null {
+  if (!spheres && installed) spheres = installed.spheres();
+  return spheres;
 }
 
 function need(): CoreAscent {
