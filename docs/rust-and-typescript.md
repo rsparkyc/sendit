@@ -59,9 +59,12 @@ Never re-record a frozen reference to make a test pass; that is part of a delibe
 is scored on another.
 
 **Applied so far.** The editor's ascent preview calls the core (#45, PR #62). The campaign solver's
-launch state comes from the core (#58, PR #65). Under way: the sandbox spheres of influence
-(`sandboxSpheres`, a copy of `core/src/mission/sandbox.rs`) move to a core call, and the unused
-`src/mission/direct-planning.ts` is deleted.
+launch state comes from the core (#58, PR #65). The sandbox spheres of influence come from the core
+(PR #71): the wasm export `sandbox_spheres` (`core/src/wasm.rs`, wrapping
+`core/src/mission/sandbox.rs`), read through `sandboxSpheres()` in `src/app/core-ascent.ts` and
+pinned by `src/app/sandbox-spheres.test.ts`. The TypeScript copy (`src/app/replay-options.ts`), the
+unused `src/mission/direct-planning.ts` with its comparison test, and the TypeScript
+`exactLn`/`exactExp` were deleted with it.
 
 **Enforced by** review and this document; there is no mechanical check. When you find a duplicate,
 remove it or file an issue.
@@ -81,12 +84,23 @@ build.
 - Plan validation: `src/mission/plan.ts` (`decodePlan`, `validatePlanIssues`, `LIMITS`), mirrored
   from `core/src/mission/plan.rs`. Parity test: `core/ts/plan-validation.vec.ts` (#56).
 - Mission rule conformance: `checkPlanConformance` in `src/mission/objectives.ts`, which drives the
-  editor's rule warnings. Parity test: required; being added under #57.
+  editor's rule warnings. Parity test: `core/ts/conformance-parity.vec.ts` (against the core's
+  `check_plan_conformance`; it also fails if the two sides' lists of rule codes differ or a code has
+  no case) (#57, PR #70).
 - The stand-in verifier for the leaderboard's unit tests: `server/leaderboard/check-engine.ts`
-  (nothing in the Lambda bundle imports it). Parity test: required; being added under #57.
+  (nothing in the Lambda bundle imports it). Parity test: `core/ts/stand-in-verifier.vec.ts`, which
+  compares whole replies with the core's verifier protocol (#57, PR #70). The stand-in does not fly:
+  the test's `fly` supplies the flight. It does not mirror `site-mismatch` or the timeout path.
 
-**Where parity tests live.** In `core/ts/` as `*.vec.ts` files, run by `core/scripts/test.sh` (CI job
-`rust`) against the built core.
+**Where parity tests live.** In `core/ts/` as `*.vec.ts` files (shared wasm helper for the verifier
+ones: `core/ts/wasm-verifier.ts`), run by `core/scripts/test.sh` (CI job `rust`) against the built
+core.
+
+**Known differences.** When a parity test finds a disagreement that isn't fixed at once, record it in
+the test as a named known difference and file a `bug` issue (now: #68, `rules.launchOnly: false`
+with no `start`; #69, the stand-in does not answer malformed requests with bad-request). The test
+fails on any new drift, and also when a listed difference disappears, so the entry is removed with
+the fix.
 
 ## 4. Planner math stays in TypeScript
 
@@ -106,7 +120,8 @@ moves to the core.
 
 **Rule.** The campaign, vehicles, launch sites and plan limits are defined in TypeScript
 (`src/mission/campaign.ts`, `vehicles.ts`, `launch.ts`, `plan.ts`, `world.ts`, with body data from
-`src/physics/solar-system.ts` and `earth-rotation.ts`, and server rules from
+`src/physics/solar-system.ts`, `earth-rotation.ts`, `src/mission/ascent.ts`,
+`earth-orientation.ts` and `src/app/body-meta.ts`, and server rules from
 `server/leaderboard/check-engine.ts` and `config.ts`) and generated into
 `core/data/mission-data.json` by `core/ts/gen-data.vec.ts`; the crate embeds the result.
 
@@ -123,7 +138,8 @@ check starts failing often.
 and the data and evaluation modules in `src/physics/` (`solar-system.ts`, `chebyshev-ephemeris.ts`,
 `checkpoint-asset.ts`) serve display geometry (launch site and plane drawing, the drawn Earth frame,
 evaluating the core's ephemeris chunks for drawing) and inputs to data generation. They are not on a
-scored path. Don't add new physics here; new physics goes in the core and is called.
+scored path. `src/mission/exact-math.ts` now holds only `Hasher`, a digest helper for
+`test/ascent.test.ts`. Don't add new physics here; new physics goes in the core and is called.
 
 **Why.** They predate the port, are cheap to keep, and drawing does not need bit-identity with the
 server. Keep the no-FMA, no-reordering discipline in them anyway: their outputs feed the generated
@@ -141,10 +157,15 @@ leaderboard submissions; gameplay physics stays in the browser.
 
 1. Implement it in `core/src/` under the float rules (no libm transcendentals, no `mul_add`; use
    `dmath.rs`). Export it from `core/src/wasm.rs` as a plain `extern "C"` function (no wasm-bindgen).
-2. Wrap it in `src/app/core-engine.ts` (`CoreEngine`).
-3. Call it from a worker or the main thread. The page compiles the module once
-   (`coreModule()` in `src/app/core-module.ts`) and posts the compiled `WebAssembly.Module` to each
-   worker; instantiate from that module (`CoreEngine.create`) instead of fetching again.
+2. Wrap it. The page compiles the module once (`coreModule()` in `src/app/core-module.ts`) and posts
+   the compiled `WebAssembly.Module` to each worker; instantiate from that module, never fetch again.
+   Two patterns exist:
+   - `CoreEngine` (`src/app/core-engine.ts`): the engine with world and ephemeris, used inside workers
+     for replays and propagation (async create).
+   - `CoreAscent` (`src/app/core-ascent.ts`): for small pure exports (`ascent`, `sandbox_spheres`).
+     One instance per thread, installed with `installAscentCore` (main thread and workers),
+     synchronous calls once installed; `ascentCore()` is null until then.
+3. Call it from the thread that owns the instance.
 4. Before the wasm has loaded the result is not available: show a pending state, never a TypeScript
    approximation. If the module fails to load, the page says so (`src/app/core-failure.ts`); there is
    no fallback engine.
@@ -171,7 +192,8 @@ it.
 
 - **2026-12-01.** Recorded the boundary above: the core is the single authority for anything scored
   or verified; no TypeScript copies of core computations even for display (ascent preview #45/PR #62,
-  solver launch state #58/PR #65, `sandboxSpheres` and `direct-planning.ts` under way); editor rules
-  stay as TypeScript mirrors with required parity tests (#56, #57); planner math stays in TypeScript;
+  solver launch state PR #65, sandbox spheres and the removal of `direct-planning.ts` PR #71, all
+  #58); editor rules stay as TypeScript mirrors with required parity tests (#56; conformance and
+  stand-in verifier #57/PR #70, known differences #68, #69); planner math stays in TypeScript;
   mission data stays defined in TypeScript and generated into `core/data/`; remaining TypeScript
   deterministic-math helpers are display and data-generation only.
