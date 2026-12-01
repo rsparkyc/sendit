@@ -1,7 +1,7 @@
 /**
  * Boards, ranking order and the DynamoDB sort keys that encode it.
  *
- * ORDER (lower sort key ranks higher; fully deterministic; mirrors objectives.ts compareKeys):
+ * ORDER (lower sort key ranks higher; fully deterministic; mirrors core/src/mission/objectives.rs compare_keys):
  *  combined: score (better first: higher while SCORE_HIGHER_IS_BETTER), then
  *            delta-v ascending, then mission time ascending, then earlier
  *            submission of that result, then player hash.

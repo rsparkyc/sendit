@@ -114,6 +114,7 @@ core). `src/fixtures/core-check.json` pins the check page's full replays the sam
 | engine-full corpus: 220 plans x 2 densities, result, evaluation, samples | frozen digests | `ts/engine-full.vec.ts` (scalar, SIMD) |
 | Planner jobs (porkchop transfers, corrector runs) | frozen digests | `ts/planner.vec.ts` (scalar, SIMD) |
 | Leaderboard verdicts and full responses, 217 submissions | frozen responses | `ts/lambda-parity.vec.ts` (native, x86_64 and arm64) |
+| Plan decoding and validation (`plan.rs`) on the corpus, the initial plans and one invalid plan per rule | the live TypeScript `decodePlan` / `validatePlanIssues` (#56) | `ts/plan-validation.vec.ts` (scalar) |
 | Ephemeris and propagation golden digests, determinism scenario | golden.json | unit tests in the core (`test.sh`), `src/parity.rs` |
 | Browsers (Chromium, Firefox, WebKit) | golden.json, V8 pins | check.html (`e2e/determinism.e2e.ts`; the replays there fly on chunks the core builds in that browser) |
 
@@ -393,7 +394,17 @@ should not call back per step across a `postMessage`.
 Not measured: WebAssembly in a browser engine (Chromium, Firefox, WebKit),
 and native on Graviton.
 
-## Design note for the next phases
+## Design note for the next phases (history)
+
+*Written before the port finished; kept as the record of the plan, not as
+current guidance.* All of it has since happened (#26): the mission layer
+(events, replay, ascent, objectives, scoring, plan decoding) runs in the core,
+the TypeScript physics is deleted, and the leaderboard verifier is the native
+Lambda. There is no TypeScript side to keep identical any more: the old vector
+exporters (and the `pnpm core:vectors` script named below) are gone, their
+output frozen under `core/fixtures/frozen`. CI runs `core/scripts/test.sh` on
+x86_64 and arm64 (native and wasm parity) and the browser suite in all
+three engines. For the current state see "The core in the game" below.
 
 **Boundary.** Keep the mission layer in TypeScript for now, calling the core
 through a narrow API, and move it across in this order:
@@ -542,6 +553,8 @@ body, the checkpoint asset bundled next to the binary (1.1 MB), one warm
 over the 77 references) and needs no Node runtime; the startup is negligible
 next to chunk building. Keep the TypeScript Lambda as the fallback until ARM
 parity runs in CI (an arm64 runner running `core/scripts/test.sh`).
+(Since done: ARM parity runs in CI and the TypeScript Lambda is retired; there
+is no fallback.)
 A wasm-in-Node Lambda is the lower-risk intermediate (same Node runtime, one
 module swap) if the custom runtime is not wanted yet.
 

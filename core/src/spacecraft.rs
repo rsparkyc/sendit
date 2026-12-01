@@ -1,4 +1,5 @@
-//! Spacecraft dynamics and `propagate`: port of src/physics/spacecraft.ts.
+//! Spacecraft dynamics and `propagate`: port of the former
+//! src/physics/spacecraft.ts (deleted; this is now the only implementation).
 //!
 //! Forces: point masses, J2 in closed form, the terms above J2 (closed J4,
 //! zonal series, or the full field in the body-fixed frame) times the taper,

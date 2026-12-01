@@ -1,4 +1,5 @@
-//! Port of src/physics/gravity-field.ts: the zonal series about a pole and the
+//! Port of the former src/physics/gravity-field.ts (deleted; this is now the
+//! only implementation): the zonal series about a pole and the
 //! full spherical-harmonic field (Cunningham recursion, with the unrolled
 //! degree-4 evaluation). Same operations in the same order; + - * / sqrt only.
 

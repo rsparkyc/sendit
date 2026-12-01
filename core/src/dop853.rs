@@ -1,4 +1,5 @@
-//! Dormand-Prince 8(5,3) with dense output: port of src/physics/dop853.ts.
+//! Dormand-Prince 8(5,3) with dense output: port of the former
+//! src/physics/dop853.ts (deleted; this is now the only implementation).
 //!
 //! Same stage storage scheme (16 stage vectors with a slot permutation for
 //! FSAL), same sparse coefficient sums in ascending index order starting from

@@ -13,6 +13,14 @@ import missionData from '../../core/data/mission-data.json';
  * results; data changes are caught by the fingerprint automatically.
  */
 export const PHYSICS_MODEL = 2;
+/**
+ * Event-finder constants of the Rust core (core/src/mission/events.rs), recorded
+ * in core/data/mission-data.json ("events") so the core can check them: nodes
+ * per step and the bisection cap.
+ */
+export const NODES = 4;
+export const BISECT_MAX = 80;
+
 // Model history:
 //  1: fixed J2000 poles for every zonal field.
 //  2: time-dependent IAU poles (core/src/orientation.rs) in the massive-body

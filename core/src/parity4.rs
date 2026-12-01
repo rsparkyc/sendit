@@ -8,7 +8,7 @@ use crate::mission::plan::{Engine, Stage};
 use crate::parity::Report;
 use crate::parity3::unhex;
 
-/// A stage list as core/ts/export-ascent.vec.ts writes it (flags: 0 absent, 1 false, 2 true).
+/// A stage list as the former core/ts/export-ascent.vec.ts writes it (flags: 0 absent, 1 false, 2 true).
 pub fn stages_of(l: &mut Line<'_>) -> Vec<Stage> {
     let flag = |x: f64| if x == 0.0 { None } else { Some(x == 2.0) };
     (0..l.n())
@@ -70,7 +70,7 @@ fn outcome<T>(r: &mut Report, l: &mut Line<'_>, n: usize, res: Result<Ascent<T>,
     }
 }
 
-/// replay.txt (core/ts/export-replay.vec.ts): whole replays of the corpus on
+/// replay.txt (the former core/ts/export-replay.vec.ts): whole replays of the corpus on
 /// the real ephemeris (chunks built from the checkpoint asset): outcome,
 /// reason, digest, events, burn and stage reports, launch insertion, ascent
 /// totals, final state, steps, and dense-output samples seen by on_step.
@@ -236,7 +236,7 @@ pub fn replay(text: &str, d: &MissionData, asset: &[u8]) -> Report {
     r
 }
 
-/// ascent.txt (core/ts/export-ascent.vec.ts): computeAscent and
+/// ascent.txt (the former core/ts/export-ascent.vec.ts): computeAscent and
 /// computeDirectAscent outputs, refusals and thrown errors.
 pub fn ascent(text: &str, d: &MissionData) -> Report {
     let mut r = Report::new("ascent");
