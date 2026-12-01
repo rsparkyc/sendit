@@ -114,6 +114,7 @@ core). `src/fixtures/core-check.json` pins the check page's full replays the sam
 | engine-full corpus: 220 plans x 2 densities, result, evaluation, samples | frozen digests | `ts/engine-full.vec.ts` (scalar, SIMD) |
 | Planner jobs (porkchop transfers, corrector runs) | frozen digests | `ts/planner.vec.ts` (scalar, SIMD) |
 | Leaderboard verdicts and full responses, 217 submissions | frozen responses | `ts/lambda-parity.vec.ts` (native, x86_64 and arm64) |
+| Plan decoding and validation (`plan.rs`) on the corpus, the initial plans and one invalid plan per rule | the live TypeScript `decodePlan` / `validatePlanIssues` (#56) | `ts/plan-validation.vec.ts` (scalar) |
 | Ephemeris and propagation golden digests, determinism scenario | golden.json | unit tests in the core (`test.sh`), `src/parity.rs` |
 | Browsers (Chromium, Firefox, WebKit) | golden.json, V8 pins | check.html (`e2e/determinism.e2e.ts`; the replays there fly on chunks the core builds in that browser) |
 
