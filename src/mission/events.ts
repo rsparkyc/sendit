@@ -3,9 +3,6 @@
  * as the Rust core reports them in a replay (core/src/mission/events.rs, which
  * finds them). Types only: the event finder no longer exists in TypeScript.
  */
-export const NODES = 4;
-export const BISECT_MAX = 80;
-
 export type EventKind =
   /** Local minimum of distance to the body (closest approach). */
   | 'periapsis'

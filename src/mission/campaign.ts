@@ -78,7 +78,7 @@
  *  - par (scoring refs) = the best offered site's reference (lowest total
  *    delta-v; parSite), total delta-v and time, weights 1:1, stored in the
  *    leaderboard's quantised units (delta-v rounded up to 0.1 m/s, time up
- *    to the second, as deltaVKey / timeKey), so flying the reference scores
+ *    to the second, as core delta_v_key / time_key), so flying the reference scores
  *    exactly PAR_SCORE (10 000); each mission
  *    opens at that site. plane-change: the Cape, the site it is about.
  *

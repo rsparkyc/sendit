@@ -1,13 +1,9 @@
 /**
- * The canonical replay options for a mission: the ONE definition used by the
- * replay worker (what is drawn) and by scoring (tests, future leaderboard), so
- * the digest two players compare is the digest of what they saw.
- *  - A mission replays with the mission layer's missionReplayOptions (as scored).
- *  - Sandbox adds a sphere of influence around every body that orbits
+ * Sandbox replay spheres: the sandbox adds a sphere of influence around every body that orbits
  *    another (Laplace radius a (m/M)^(2/5)), so SOI crossings are marked.
  */
 import { deriveMeta } from './body-meta';
-import { exactExp, exactLn, missionReplayOptions, type MissionDefinition, type ReplayOptions } from './mission-layer';
+import { exactExp, exactLn } from './mission-layer';
 import { BODIES } from './physics';
 
 let soi: { body: string; radius: number }[] | null = null;
@@ -31,8 +27,4 @@ export function sandboxSpheres(): { body: string; radius: number }[] {
     if (r > b.radius * 1.5) soi!.push({ body: b.id, radius: r });
   });
   return soi;
-}
-
-export function replayOptions(def: MissionDefinition | null): ReplayOptions {
-  return def ? missionReplayOptions(def) : { spheres: sandboxSpheres() };
 }

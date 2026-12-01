@@ -1,4 +1,4 @@
-//! Reader for the parity fixtures written by core/ts/export-vectors.vec.ts:
+//! Reader for the parity fixtures written by the former core/ts/export-vectors.vec.ts:
 //! text, one record per line, whitespace-separated tokens; a number is 16 hex
 //! digits (the big-endian bytes of its float64), anything else is a word.
 
