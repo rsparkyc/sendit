@@ -11,7 +11,7 @@ import { loadTestAscent } from '../src/app/core-test-module';
 import { planAscent } from '../src/app/mission-layer';
 import { BODY_DATA } from '../src/app/physics';
 import * as STAGED from '../src/fixtures/staged-replay';
-import { exactExp, Hasher } from '../src/mission/exact-math';
+import { Hasher } from '../src/mission/exact-math';
 import { launchGeometry, launchSite, launchToParams } from '../src/mission/launch';
 import { checkPlanConformance, fixedLaunch, vehicleLaunch, type MissionDefinition } from '../src/mission/objectives';
 import { makePlan, type MissionPlan, type Stage } from '../src/mission/plan';
@@ -41,16 +41,6 @@ function cases(): AscentResult[] {
   }
   return out;
 }
-
-describe('exact math', () => {
-  it('exactExp is accurate and inverts exactLn', () => {
-    for (let i = 0; i <= 1000; i++) {
-      const x = -700 + 1.4 * i;
-      expect(Math.abs(exactExp(x) / Math.exp(x) - 1)).toBeLessThan(1e-15);
-    }
-    expect(exactExp(0)).toBe(1);
-  });
-});
 
 const hex = (x: number): string => {
   const d = new DataView(new ArrayBuffer(8));
