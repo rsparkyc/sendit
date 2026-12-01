@@ -65,7 +65,7 @@ export type Objective =
   | { readonly kind: 'max-time'; readonly max: number };
 
 export interface ScoreWeights {
-  /** Par delta-v, m/s: the reference solution's (see `score`). */
+  /** Par delta-v, m/s: the reference solution's (see core/src/mission/objectives.rs `score`). */
   readonly deltaVRef: number;
   /** Relative weight of delta-v in the combined score (weights are normalised by their sum). */
   readonly deltaVWeight: number;
@@ -312,51 +312,6 @@ export interface Evaluation {
 /** Score of a run that exactly matches the mission's par (deltaVRef, timeRef). */
 export const PAR_SCORE = 10_000;
 
-/** Quantise delta-v (m/s) to the leaderboard unit: tenths of m/s, rounded up. */
-export function deltaVKey(deltaV: number): number {
-  return Math.ceil(deltaV * 10);
-}
-
-/** Quantise mission time (s) to the leaderboard unit: whole seconds, rounded up. */
-export function timeKey(missionTime: number): number {
-  return Math.ceil(missionTime);
-}
-
-/**
- * Combined score: 0 on failure, else
- *
- *   floor(PAR_SCORE / cost),   cost = (wDv dv/dvRef + wT t/tRef) / (wDv + wT)
- *
- * with dv and t the quantised leaderboard values (keys / 10 m/s and whole s),
- * so the score is a function of the two numbers the player sees. A run at
- * par scores PAR_SCORE (10 000) on every mission; using 10% less of both
- * scores ~11 111; strictly decreasing in each of dv and t. See the report /
- * campaign.ts for the reasoning.
- */
-export function score(success: boolean, deltaV: number, missionTime: number, w: ScoreWeights): number {
-  if (!success) return 0;
-  const dv = deltaVKey(deltaV) / 10;
-  const t = timeKey(missionTime);
-  const cost = ((w.deltaVWeight * dv) / w.deltaVRef + (w.timeWeight * t) / w.timeRef) / (w.deltaVWeight + w.timeWeight);
-  if (!(cost > 0)) return 0;
-  return Math.floor(PAR_SCORE / cost);
-}
-
-/** Leaderboard keys of a successful run (null for a failure). */
-export function leaderboardKeys(success: boolean, deltaV: number, missionTime: number, w: ScoreWeights): LeaderboardKeys | null {
-  if (!success) return null;
-  return { score: score(true, deltaV, missionTime, w), deltaV: deltaVKey(deltaV), time: timeKey(missionTime) };
-}
-
-export type Board = 'combined' | 'delta-v' | 'time';
-
-/** Sort order of two entries on a board (negative: a ranks first). Ties left to the storage. */
-export function compareKeys(board: Board, a: LeaderboardKeys, b: LeaderboardKeys): number {
-  if (board === 'combined') return b.score - a.score || a.deltaV - b.deltaV || a.time - b.time;
-  if (board === 'delta-v') return a.deltaV - b.deltaV || a.time - b.time;
-  return a.time - b.time || a.deltaV - b.deltaV;
-}
-
 /** Launch site id of a plan, or null for a free 'state' start. */
 export function planLaunchSite(plan: MissionPlan): string | null {
   return plan.start.kind === 'launch' ? plan.start.site : null;
@@ -527,11 +482,6 @@ export function checkPlanConformance(mission: MissionDefinition, plan: MissionPl
     }
   }
   return out;
-}
-
-/** Messages of checkPlanConformance (kept for simple callers). */
-export function missionRuleViolations(mission: MissionDefinition, plan: MissionPlan): string[] {
-  return checkPlanConformance(mission, plan).map((i) => i.message);
 }
 
 /** Replay options a mission is scored with (use the same for drawing, so digests match). */

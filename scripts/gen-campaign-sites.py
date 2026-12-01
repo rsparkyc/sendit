@@ -72,7 +72,7 @@ for f in glob.glob(os.path.join(S, SUB, '*.log')):
         lower = [x for x in st if x[3]]
         LEFT.setdefault((mm.group(2), mm.group(1), mm.group(3)), (float(lower[-1][2]), int(lower[-1][1])))
 ceil10 = lambda x: int(math.ceil(x / 10 - 1e-9) * 10)
-# References are stored in the leaderboard's quantised units (objectives.ts deltaVKey / timeKey:
+# References are stored in the leaderboard's quantised units (core/src/mission/objectives.rs delta_v_key / time_key:
 # delta-v rounded UP to 0.1 m/s, time UP to the whole second), so flying a reference scores exactly
 # PAR_SCORE (10 000). Rounding to nearest left par 0.1 m/s below what its own flight is scored at.
 dv_key = lambda x: math.ceil(x * 10) / 10

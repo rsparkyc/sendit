@@ -13,7 +13,7 @@ pub fn unhex(s: &str) -> String {
     String::from_utf8(b).expect("utf-8")
 }
 
-/// plan.txt (core/ts/export-plan.vec.ts): decode outcome (re-encoding, or the
+/// plan.txt (the former core/ts/export-plan.vec.ts): decode outcome (re-encoding, or the
 /// error message) of every string, and validatePlanIssues (code, path, burn,
 /// message) of every plan the bytes describe.
 pub fn plan_codec(text: &str, d: &MissionData) -> Report {
@@ -89,7 +89,7 @@ pub fn plan_codec(text: &str, d: &MissionData) -> Report {
     r
 }
 
-/// launch.txt (core/ts/export-launch.vec.ts): Earth orientation, site frames,
+/// launch.txt (the former core/ts/export-launch.vec.ts): Earth orientation, site frames,
 /// launch planes and geometry, corridor checks, parking-orbit and
 /// direct-injection states (or the refusal message).
 pub fn launch(text: &str, d: &MissionData) -> Report {

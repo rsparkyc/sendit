@@ -162,7 +162,7 @@ export function parSite(id: string): string {
  * Par scoring of a campaign mission: the reference solution from the given
  * site (its par site, parSite, unless the mission is about one site), delta-v
  * and time, weights 1:1. One par for every site. The table's references are
- * already in the leaderboard's quantised units (deltaVKey / timeKey: delta-v
+ * already in the leaderboard's quantised units (core delta_v_key / time_key: delta-v
  * rounded up to 0.1 m/s, time up to the second), so the reference scores
  * exactly PAR_SCORE.
  */

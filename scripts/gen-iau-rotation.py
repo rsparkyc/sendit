@@ -1,7 +1,7 @@
 """Extract IAU WGCCRE rotation constants for the bodies of the physics data from
 NAIF's pck00011.tpc into src/data/iau-rotation.json: the single source of
-body orientation for the physics (pole of each J2/J4 field, src/physics/orientation.ts),
-the launch code's Earth pole (checked against it in test/orientation.test.ts) and the
+body orientation for the physics (pole of each J2/J4 field, core/src/orientation.rs),
+the launch code's Earth pole and the
 display (textures, drawn axes and equators, src/app/body-rotation.ts).
 
 Usage: python3 -I scripts/gen-iau-rotation.py path/to/pck00011.tpc > src/data/iau-rotation.json

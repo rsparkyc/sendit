@@ -46,7 +46,7 @@ Sources:
     kernel by scripts/gen-iau-rotation.py, the single source of orientation for
     physics and display), periodic terms included, as an ICRF unit vector
     toward the IAU north pole. The dynamics use the same model's
-    time-dependent pole (src/physics/orientation.ts); this vector is the J2000
+    time-dependent pole (core/src/orientation.rs); this vector is the J2000
     value for the mission layer and display.
   * Mean radii: JPL Solar System Dynamics "Planetary Physical Parameters"
     (https://ssd.jpl.nasa.gov/planets/phys_par.html) and Horizons body data pages;
@@ -73,11 +73,11 @@ Sources:
         with; a key the header does not list is 0.
       Uranus is a retrograde rotator (IAU north is its rotational south), so
       only its even zonals are used; the physics refuses odd or tesseral terms
-      on a retrograde body (spacecraft.ts checkFieldOrientation).
+      on a retrograde body (formerly spacecraft.ts checkFieldOrientation).
   * "fieldTaper" [inner, outer] (body radii, FIELD_TAPER below): a model
     choice, not fetched. The spacecraft feels a body's terms above J2 times a
-    C2 quintic step from 1 at inner to 0 at outer (spacecraft.ts
-    BodyOblateness.taper); inner is where the largest discarded acceleration
+    C2 quintic step from 1 at inner to 0 at outer (core/src/spacecraft.rs
+    taper); inner is where the largest discarded acceleration
     falls to 1e-12 m/s^2.
 
 Only a generic User-Agent is sent; no personal information.
@@ -123,7 +123,7 @@ FIELDS = {
     "neptune": ("nep098_part-1.cmt", [f"J80{n}" for n in range(2, 7)]),
 }
 # Sectoral and tesseral terms (the bodies whose rotation the physics follows
-# for them, src/physics/orientation.ts BodyFrame) and their maximum degree.
+# for them, core/src/orientation.rs BodyFrame) and their maximum degree.
 # Where the line is drawn and why: README "Force model" and solar-system.ts.
 EARTH_DEGREE = 4
 MOON_DEGREE = 4
@@ -131,8 +131,8 @@ MOON_DEGREE = 4
 # C2 quintic step from 1 at the inner to 0 at the outer radius (body radii,
 # j2Radius). Inner: where the largest discarded acceleration (max over
 # directions) falls to 1e-12 m/s^2 (~3 m in 30 days, vs 100-140 km from
-# truncating at degree 4); outer = 1.25 x inner. test/gravity-field.test.ts
-# recomputes the criterion from the coefficients.
+# truncating at degree 4); outer = 1.25 x inner. (The since-deleted
+# test/gravity-field.test.ts recomputed the criterion from the coefficients.)
 FIELD_TAPER = {
     "earth": [114, 143], "moon": [136, 170], "mars": [55, 69], "jupiter": [66, 83],
     "saturn": [62, 78], "uranus": [35, 44], "neptune": [36, 45],

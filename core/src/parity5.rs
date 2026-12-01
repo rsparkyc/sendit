@@ -1,5 +1,5 @@
 //! Mission-layer parity, last section: objectives, conformance, scoring,
-//! campaign sites and the leaderboard verdict (core/ts/export-objectives.vec.ts).
+//! campaign sites and the leaderboard verdict (the former core/ts/export-objectives.vec.ts).
 //! Same Report as src/parity.rs.
 
 use crate::fixture::{lines, Line};
