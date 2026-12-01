@@ -31,7 +31,7 @@ import { missionById } from '../../src/app/missions';
 import { REPLAY_SAMPLE_STRIDE } from '../../src/app/mission-layer';
 import { ASCENT_BODIES, massAbove, type AscentResult } from '../../src/mission/ascent';
 import { computeAscent } from '../../src/app/core-ascent';
-import { launchGeometry, launchState, launchToParams, launchFromParams } from '../../src/mission/launch';
+import { launchGeometry, launchToParams, launchFromParams } from '../../src/mission/launch';
 import type { CompleteMission, Evaluation, MissionDefinition } from '../../src/mission/objectives';
 import { decodePlan, encodePlan, makePlan, type MissionPlan, type PlanBurn, type PlanSeparation, type Stage } from '../../src/mission/plan';
 import type { ReplayResult } from '../../src/mission/replay';
@@ -146,7 +146,10 @@ export function choiceOf(p: MissionPlan): LaunchChoice {
 /** Barycentric state with mass at insertion (the vehicle's mass at insertion). */
 export function insertion(p: MissionPlan, m?: CompleteMission): { t: number; y: Float64Array } {
   if (p.start.kind !== 'launch') throw new Error('not a launch plan');
-  const r = launchState(launchFromParams(p.start.site, p.start.params), eph, J2000_BODIES);
+  // The core's replay of the launch alone (no burns or separations) up to just past insertion.
+  const ascentTime = launchFromParams(p.start.site, p.start.params).ascentTimeS ?? 0;
+  const r = replay({ ...p, duration: ascentTime + 1, burns: [], separations: [] }).launch;
+  if (!r) throw new Error('insertion: the core replay gave no launch insertion');
   const y = new Float64Array(7);
   y.set(r.state);
   const stages = [...(p.lowerStages ?? []), p.spacecraft];
