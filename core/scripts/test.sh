@@ -51,7 +51,7 @@ fi
 # The unit tests that fly in the core (src/app/core-test-module.ts): skipped by CI's unit job, which has no
 # module. The golden ephemeris and propagation digests, the determinism scenario, the check page's frozen
 # replays, the campaign missions, the planner and the ascent model (src/app/core-ascent.ts), on the scalar module; the digests also on the SIMD one.
-CORE_TESTS="test/ephemeris-golden.test.ts test/determinism.test.ts test/planning-porkchop.test.ts test/planning-flyby.test.ts test/planning-corrector.test.ts src/app/core-engine.test.ts src/app/missions.test.ts src/app/planner.test.ts test/ascent.test.ts test/ascent-validation.test.ts src/app/separations.test.ts src/app/sandbox-spheres.test.ts"
+CORE_TESTS="test/ephemeris-golden.test.ts test/determinism.test.ts test/planning-porkchop.test.ts test/planning-flyby.test.ts test/planning-corrector.test.ts src/app/core-engine.test.ts src/app/missions.test.ts src/app/planner.test.ts test/ascent.test.ts test/ascent-validation.test.ts src/app/separations.test.ts src/app/sandbox-spheres.test.ts src/app/node-names.test.ts"
 (cd .. && CORE_WASM=core/target/wasm/wasm32-unknown-unknown/release/sendit_core.wasm node_modules/.bin/vitest run $CORE_TESTS)
 (cd .. && CORE_WASM=core/target/wasm-simd/wasm32-unknown-unknown/release/sendit_core.wasm node_modules/.bin/vitest run test/ephemeris-golden.test.ts test/determinism.test.ts src/app/core-engine.test.ts)
 # The native Lambda verifier (src/bin/lambda.rs, built by `cargo build --release` in build.sh) through its

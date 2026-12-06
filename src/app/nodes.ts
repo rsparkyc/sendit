@@ -43,6 +43,8 @@ export interface ManeuverNode {
   frame: PlanFrame;
   /** Index into the firing stage's engines (spacecraft.engines for a spacecraft-only plan). */
   engine: number;
+  /** Player's name for a DISABLED (parked) node only; never read when building burns (node-names.ts). */
+  name?: string;
 }
 
 export interface NodeInfo {

@@ -253,6 +253,8 @@ html.touch .node-row, html.touch .event-row { min-height: 44px; padding: 8px; al
 .node-row.invalid { border-color: rgba(255, 110, 110, 0.7); }
 .node-row.invalid .nidx::before { content: '⚠ '; }
 .nidx { color: var(--burn); font-weight: 700; }
+.nname { color: var(--fg); font-weight: 600; max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.node-name { min-width: 0; }
 .ndv { color: var(--fg); }
 .nframe, .nact, .emet { color: var(--muted); }
 .nerr { flex-basis: 100%; color: var(--bad); font: 11px system-ui, sans-serif; white-space: pre-wrap; }
