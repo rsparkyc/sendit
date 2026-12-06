@@ -423,8 +423,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   objective's evidence. Map share with a node selected (grid sample, Chromium): 1280 x 720
   59 %, 1440 x 900 62 %, 1920 x 1080 67 % (two docks before: 51 / 54 / 64 %).
 - **Map colours and shapes** (`palette.ts`, with a legend next to the timeline): trajectory
-  near-white ahead of the cursor and grey behind it; burns drawn thick in the colour of the
-  stage that flies them (S1 magenta, S2 cyan, S3 pink, S4 lavender, spacecraft orange) with
+  magenta ahead of the cursor and green behind it (after Principia); burns drawn thick in the colour of the
+  stage that flies them (S1 cyan, S2 yellow, S3 periwinkle, S4 white, spacecraft orange) with
   the stage tag written on node and ignition / cutoff markers ("B1 · S2 end") and on timeline
   spans; events blue diamonds, closest approach amber, failures red and bold, separations
   teal ✂ "S1 → S2", plane AN / DN violet triangles, launch sites green squares (the only
