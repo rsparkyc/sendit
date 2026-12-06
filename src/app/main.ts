@@ -30,6 +30,7 @@ import { Layout } from './layout';
 import { installTapLayer } from './tap';
 import { LeaderboardPanel } from './leaderboard-ui';
 import { MapInput } from './map-input';
+import { ManeuverGizmo } from './gizmo';
 import { DOT_TAP_RADIUS, dotUnderTap, isDoubleTap, kindOfLabel, pickTarget, type PickCandidate } from './pick';
 import { poolSizing } from './schedule';
 import { objectiveBodies, statusOf } from './status';
@@ -878,6 +879,30 @@ canvas.addEventListener('pointermove', (e) => {
   hoverQueued = { x: e.clientX, y: e.clientY };
 });
 
+// In-map maneuver gizmo on the selected node (gizmo.ts): axis handles change delta-v, the centre grip the burn time.
+const gizmo = new ManeuverGizmo({
+  node(i) {
+    const x = nodesOf(store.get().plan)[i]?.node;
+    return x ? { dv: x.dv, t: x.t, inertial: x.frame.kind === 'inertial' } : null;
+  },
+  gesture(open) {
+    // One drag, one undo step: seal before (never merge with an earlier edit) and after (nor with a later one).
+    editor.sealHistory();
+    editor.gesture(open);
+    hideTapPop();
+  },
+  setDv: (i, dv) => editor.updateNode(i, { dv: [dv[0], dv[1], dv[2]] }, 'gizmo'),
+  timeAt(x, y) {
+    const t = pickTrajectory(x, y, 80);
+    return t === null || t < simulationStartOffset(store.get().plan.start) ? null : t;
+  },
+  setTime(i, t) {
+    editor.updateNode(i, { t }, 'gizmo');
+    return store.get().selectedNode ?? i;
+  },
+});
+hudRoot.append(gizmo.root);
+
 function addNodeAt(t: number): void {
   editor.addNode(Math.round(t * 10) / 10, { kind: 'orbital', body: dominantBody(t) });
 }
@@ -1640,6 +1665,13 @@ function tick(now: number): void {
     lastLayout = labels.update(items, { cursor: t, fadeScale: Math.max(1800, s.plan.duration * 0.08), discs, touch: document.documentElement.classList.contains('touch') });
     lastFramePos.set(framePos);
     lastItems = items;
+    // The maneuver gizmo sits on the selected node's marker (kept in place while a replay of an edit is in flight).
+    {
+      const sel = s.selectedNode;
+      const it = sel === null ? undefined : items.find((x) => x.key === `node:${sel}` && x.onScreen && !x.occluded);
+      const rc = canvas.getBoundingClientRect();
+      gizmo.update(sel, it ? { x: it.x + rc.left, y: it.y + rc.top } : null, !s.replay || s.replay.plan !== s.plan);
+    }
     // A picked trajectory point: the popover follows the spacecraft (which is at that point); it closes when time moves on.
     if (tapPick && !tapPop.hidden) {
       const tp = s.plan.epoch + tapPick.t;

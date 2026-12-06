@@ -69,3 +69,15 @@ export function stageChip(index: number, isSpacecraft: boolean, tag: string, tit
   return c;
 }
 
+// --- Maneuver gizmo (issue #5) ---------------------------------------------
+// Handles around the selected node: one colour per axis pair (the "plus"
+// handle filled, the "minus" one a ring, both labelled), and a white grip for
+// the burn time. The text labels and the fill / ring shapes carry the meaning
+// as well as the colour.
+export const GIZMO = {
+  prograde: '#ffd84d',
+  normal: '#5b9dff',
+  radial: '#ff6b4a',
+  time: '#ffffff',
+} as const;
+
