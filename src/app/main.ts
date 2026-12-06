@@ -60,6 +60,7 @@ import { loadSaved, parsePlanHash, planHash, save, versionNotice } from './share
 import { Store, WARP_RATES, type AppState } from './store';
 import { isTypingTarget, matchBinding, stepLevel } from './shortcuts';
 import { TimeKeys } from './time-keys';
+import { createFullscreenButton, maybeShowInstallHint, toggleFullscreen } from './fullscreen';
 import { calendarToTdb, formatCalendar, JULIAN_YEAR, parseCalendar, tdbToCalendar, utcMsToTdb } from './time';
 import { SAMPLE_STRIDE, stateAt, trajectoryFrom, type Trajectory } from './trajectory';
 
@@ -315,6 +316,10 @@ const hud = new Hud(
     status: (s) => statusOf(s, bodyName, (id) => (orbitSrc ? orbitAbout(orbitSrc, s.t, id, 'equator') : null)),
   },
 );
+// Full screen (#79): a topbar button where the Fullscreen API exists, else (iOS Safari) an Add to Home Screen hint.
+const fullscreenBtn = createFullscreenButton();
+if (fullscreenBtn) layout.topbar.append(fullscreenBtn);
+maybeShowInstallHint(hudRoot);
 
 // Spacecraft trajectory of the latest replay. Subscribed before the panels so they see it updated.
 let trajectory: Trajectory | null = null;
@@ -911,6 +916,7 @@ window.addEventListener('keydown', (e) => {
       return;
     case 'deleteNode': e.preventDefault(); if (i !== null) editor.removeNode(i); return;
     case 'help': hud.showKeys(); return;
+    case 'fullscreen': if (fullscreenBtn) { e.preventDefault(); void toggleFullscreen(); } return;
     case 'clearSelection':
       hideTapPop();
       store.set({ selectedNode: null, selectedSeparation: null, selectedEvent: null });
