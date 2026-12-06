@@ -536,7 +536,11 @@ html.touch .fctl .btn.small { min-width: 44px; flex: 1 0 44px; }
 #hud > .hover-mark, #hud > .hover-read { pointer-events: none; }
 /* Maneuver gizmo (gizmo.ts): a zero-size root at the node; 44 px handles; only the handles take pointers. */
 #hud > .gizmo { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 4; }
-.gizmo .gz-handle, .gizmo .gz-grip { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; display: flex; align-items: center; justify-content: center; cursor: grab; }
+.gizmo .gz-handle, .gizmo .gz-grip { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; display: flex; align-items: center; justify-content: center; cursor: grab; }
+/* Handles sit along the projected burn axes (issue #75); round hit areas, a depth cue (--gz-op, --gz-scale) for the end facing away. */
+.gizmo .gz-axis { position: absolute; left: 0; top: 0; height: 0; border-top: 1.5px solid var(--gz); opacity: 0.45; pointer-events: none; transform-origin: 50% 50%; }
+.gizmo .gz-handle::before, .gizmo .gz-handle .gz-label { opacity: var(--gz-op, 1); }
+.gizmo .gz-handle::before { scale: var(--gz-scale, 1); }
 .gizmo .gz-handle::before { content: ''; position: absolute; inset: 9px; border-radius: 50%; border: 2.5px solid var(--gz); box-shadow: 0 0 0 1px #000; }
 .gizmo .gz-handle.plus::before { background: var(--gz); }
 .gizmo .gz-handle.minus::before { background: rgba(0,0,0,0.55); }

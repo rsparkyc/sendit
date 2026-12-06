@@ -30,7 +30,7 @@ import { Layout } from './layout';
 import { installTapLayer } from './tap';
 import { LeaderboardPanel } from './leaderboard-ui';
 import { MapInput } from './map-input';
-import { ManeuverGizmo } from './gizmo';
+import { burnAxes, ManeuverGizmo, type ScreenAxis } from './gizmo';
 import { DOT_TAP_RADIUS, dotUnderTap, isDoubleTap, kindOfLabel, pickTarget, type PickCandidate } from './pick';
 import { poolSizing } from './schedule';
 import { objectiveBodies, statusOf } from './status';
@@ -213,7 +213,7 @@ if (params.has('el')) camera.elevation = Number(params.get('el'));
 
 /** Label clicks: a single click is a pick (labelPick); the second of a double click focuses (focusAt, same precedence as the map). */
 let lastLabelTap: { t: number; x: number; y: number } | null = null;
-const labels = new Labels(overlay, (key, x, y) => {
+function labelTap(key: string, x: number, y: number): void {
   const now = performance.now();
   if (isDoubleTap(lastLabelTap, now, x, y)) {
     lastLabelTap = null;
@@ -222,7 +222,8 @@ const labels = new Labels(overlay, (key, x, y) => {
   }
   lastLabelTap = { t: now, x, y };
   labelPick(key);
-}, canvas, (x, y) => {
+}
+const labels = new Labels(overlay, labelTap, canvas, (x, y) => {
   // Marker dots that take a tap (as candidatesAt counts them: drawn, not occluded, not absorbed into a cluster).
   const rect = canvas.getBoundingClientRect();
   const touch = document.documentElement.classList.contains('touch');
@@ -900,6 +901,7 @@ const gizmo = new ManeuverGizmo({
     editor.updateNode(i, { t }, 'gizmo');
     return store.get().selectedNode ?? i;
   },
+  tap: (i, x, y) => labelTap(`node:${i}`, x, y),
 });
 hudRoot.append(gizmo.root);
 
@@ -1247,6 +1249,36 @@ const fmtIn = (dt: number) => {
   return h > 48 ? `${(a / 86400).toFixed(1)} d` : h > 0 ? `${h} h ${String(m).padStart(2, '0')} m` : `${m} m ${String(sec).padStart(2, '0')} s`;
 };
 
+/** Per node of the replayed plan: its position and burn axes (rows, unit) in frame coordinates, for the gizmo. */
+const nodeGeom = new Map<number, { pos: Float64Array; axes: Float64Array }>();
+const gzAxes: ScreenAxis[] = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
+const gzP = new Float64Array(3);
+const gzA = { x: 0, y: 0 };
+const gzB = { x: 0, y: 0 };
+/** The selected node's burn axes as the camera sees them now (screen direction from projecting a short step along each, depth from the view rotation), or null. */
+function projectedAxes(i: number): ScreenAxis[] | null {
+  const g = nodeGeom.get(i);
+  if (!g || !scene.project(g.pos, 0, camera.position, gzA)) return null;
+  const c = camera.position;
+  const step = 1e-3 * Math.hypot(g.pos[0] - c[0], g.pos[1] - c[1], g.pos[2] - c[2]);
+  for (let k = 0; k < 3; k++) {
+    const v = gzAxes[k];
+    scene.viewDir(g.axes, 3 * k, v);
+    for (let j = 0; j < 3; j++) gzP[j] = g.pos[j] + step * g.axes[3 * k + j];
+    if (scene.project(gzP, 0, camera.position, gzB)) {
+      // Perspective-correct screen direction; its length is irrelevant (layoutHandles normalises it), but keep the end-on case near zero.
+      const dx = gzB.x - gzA.x, dy = gzB.y - gzA.y;
+      const l = Math.hypot(dx, dy);
+      const flat = Math.hypot(v.x, v.y);
+      if (l > 0) {
+        v.x = (dx / l) * flat;
+        v.y = (dy / l) * flat;
+      }
+    }
+  }
+  return gzAxes;
+}
+
 function rebuildMarkers(frame: FrameSpec): void {
   markersDirty = false;
   markers = [];
@@ -1285,10 +1317,24 @@ function rebuildMarkers(frame: FrameSpec): void {
   }
   // Nodes of the replayed plan, at the node (burn centre), and each burn's flown ignition and cutoff.
   burnEnds = [];
+  nodeGeom.clear();
   if (r.plan === s.plan) {
     nodesOf(r.plan).forEach((x, i) => {
       const pos = place(r.plan.epoch + x.node.t);
       if (!pos) return;
+      // The burn's axes at the node (place() left the spacecraft state, the bodies and the frame at its time in st and scratch), in frame coordinates.
+      {
+        const fr = x.node.frame;
+        const bi = fr.kind === 'orbital' ? bodyIndex(fr.body) : -1;
+        const body = bi >= 0 ? [scratch.pos[3 * bi], scratch.pos[3 * bi + 1], scratch.pos[3 * bi + 2], scratch.vel[3 * bi], scratch.vel[3 * bi + 1], scratch.vel[3 * bi + 2]] : undefined;
+        const ax = burnAxes(fr.kind === 'inertial', st, body);
+        if (ax) {
+          const a = scratch.fs.axes;
+          const out = new Float64Array(9);
+          for (let k = 0; k < 3; k++) for (let j = 0; j < 3; j++) out[3 * k + j] = a[3 * j] * ax[k][0] + a[3 * j + 1] * ax[k][1] + a[3 * j + 2] * ax[k][2];
+          nodeGeom.set(i, { pos, axes: out });
+        }
+      }
       const sel = s.selectedNode === i;
       const ss = burnStyle(r.plan, x.stage);
       const staged = (r.plan.lowerStages?.length ?? 0) > 0;
@@ -1670,7 +1716,7 @@ function tick(now: number): void {
       const sel = s.selectedNode;
       const it = sel === null ? undefined : items.find((x) => x.key === `node:${sel}` && x.onScreen && !x.occluded);
       const rc = canvas.getBoundingClientRect();
-      gizmo.update(sel, it ? { x: it.x + rc.left, y: it.y + rc.top } : null, !s.replay || s.replay.plan !== s.plan);
+      gizmo.update(sel, it ? { x: it.x + rc.left, y: it.y + rc.top } : null, !s.replay || s.replay.plan !== s.plan, sel === null || !it ? null : projectedAxes(sel));
     }
     // A picked trajectory point: the popover follows the spacecraft (which is at that point); it closes when time moves on.
     if (tapPick && !tapPop.hidden) {
@@ -1802,6 +1848,8 @@ Object.assign(window, {
     warpRate: () => WARP_RATES[store.get().warpIndex],
     /** What a tap on a map label or marker does (labelPick), for tests. */
     pickLabel: (key: string) => labelPick(key),
+    /** The maneuver gizmo's handle offsets from the node (px), in handle order, for tests. */
+    gizmoSpots: () => gizmo.handleSpots.map((q) => ({ ...q })),
     /** The label layout's cluster radius in the last frame (px; 22 in touch mode, 7 with a mouse), and its clusters. */
     labelState: () => ({ clusterRadius: labels.clusterRadius, expanded: labels.expanded, clusters: lastLayout.filter((p) => p.clusterSize > 0).map((p) => ({ key: p.key, x: p.x, y: p.y, size: p.clusterSize })) }),
     /** Screen disc (client px) of a body this frame, or null. */

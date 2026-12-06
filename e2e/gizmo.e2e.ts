@@ -3,7 +3,10 @@
  * (touch, synthetic pointer events from touch.ts): select a node by tapping its
  * marker; drag each axis handle and the burn-time grip; each drag changes the
  * node and is exactly one undo step; a touch elsewhere on the map still moves
- * the camera. Nothing here reads the wall clock: the drag holds until the value
+ * the camera. The handles lie along the burn's projected axes (issue #75), so
+ * each pull goes outward from the grip through the handle, and orbiting the
+ * camera turns them. A tap on the grip without a drag reaches the node's
+ * marker (issue #76). Nothing here reads the wall clock: the drag holds until the value
  * has changed (waitForFunction), however fast the machine is.
  */
 import { expect, test, type Page } from './test';
@@ -109,17 +112,37 @@ async function pull(page: Page, touch: boolean, testId: string, dx: number, dy: 
   }, { c, dx, dy });
 }
 
+/** A pull of `px` from the grip outward through a handle (its on-screen axis direction). */
+async function outwardOf(page: Page, testId: string, px: number): Promise<[number, number]> {
+  const g = await centre(page, 'gizmo-time');
+  const h = await centre(page, testId);
+  const l = Math.hypot(h.x - g.x, h.y - g.y);
+  expect(l, `${testId} is clear of the grip`).toBeGreaterThanOrEqual(44);
+  return [((h.x - g.x) / l) * px, ((h.y - g.y) / l) * px];
+}
+
+/** Handle offsets from the node once they hold still (two equal reads two frames apart). */
+async function steadySpots(page: Page): Promise<{ x: number; y: number }[]> {
+  let prev = '';
+  for (;;) {
+    const s = await page.evaluate(() => (window as any).sendit.gizmoSpots() as { x: number; y: number }[]);
+    const key = s.map((q) => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(' ');
+    if (key === prev) return s;
+    prev = key;
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  }
+}
+
 async function run(page: Page, touch: boolean): Promise<void> {
   await setup(page, touch);
   // Labels follow the node's frame: orbital here.
   await expect(page.getByTestId('gizmo-prograde-plus')).toHaveText('PRO');
 
   // Each axis: pull the plus handle outward; the component grows; one undo step; undo restores it exactly.
-  const outward: Record<string, [number, number]> = { prograde: [0, -60], normal: [52, -30], radial: [52, 30] };
   for (const [axis, k] of [['prograde', 0], ['normal', 1], ['radial', 2]] as const) {
     const before = await node0(page);
     const depth = await undoDepth(page);
-    const [dx, dy] = outward[axis];
+    const [dx, dy] = await outwardOf(page, `gizmo-${axis}-plus`, 60);
     await pull(page, touch, `gizmo-${axis}-plus`, dx, dy, `(() => { const n = window.sendit.nodesOf()[0]; return n && n.node.dv[${k}] > ${before.dv[k]} + 0.5; })()`);
     const after = await node0(page);
     expect(after.dv[k], `${axis} grew`).toBeGreaterThan(before.dv[k]);
@@ -134,7 +157,8 @@ async function run(page: Page, touch: boolean): Promise<void> {
   // A minus handle pulled outward lowers the component.
   {
     const before = await node0(page);
-    await pull(page, touch, 'gizmo-prograde-minus', 0, 60, `(() => { const n = window.sendit.nodesOf()[0]; return n && n.node.dv[0] < ${before.dv[0]} - 0.5; })()`);
+    const [dx, dy] = await outwardOf(page, 'gizmo-prograde-minus', 60);
+    await pull(page, touch, 'gizmo-prograde-minus', dx, dy, `(() => { const n = window.sendit.nodesOf()[0]; return n && n.node.dv[0] < ${before.dv[0]} - 0.5; })()`);
     await settled(page);
     await page.evaluate(() => (window as any).sendit.editor.undo());
     expect(await node0(page)).toEqual(before);
@@ -158,6 +182,55 @@ async function run(page: Page, touch: boolean): Promise<void> {
     expect(await node0(page)).toEqual(before);
   }
 
+  // Orbiting the camera turns the handles with the burn's axes on screen (issue #75); every handle stays clear of the others.
+  {
+    const a = await steadySpots(page);
+    await page.evaluate(() => {
+      const c = (window as any).sendit.camera;
+      c.azimuth += 0.8;
+      c.elevation = Math.max(-1.2, Math.min(1.2, c.elevation + 0.5));
+    });
+    const b = await steadySpots(page);
+    const turned = [0, 2, 4].map((i) => Math.abs(Math.atan2(a[i].x * b[i].y - a[i].y * b[i].x, a[i].x * b[i].x + a[i].y * b[i].y)));
+    expect(Math.max(...turned), 'some axis turned on screen').toBeGreaterThan(0.1);
+    for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) expect(Math.hypot(b[i].x - b[j].x, b[i].y - b[j].y)).toBeGreaterThanOrEqual(44);
+    // The drawn handles follow (the DOM, not only the layout).
+    const g = await centre(page, 'gizmo-time');
+    const h = await centre(page, 'gizmo-prograde-plus');
+    expect(h.x - g.x).toBeCloseTo(b[0].x, 0);
+    expect(h.y - g.y).toBeCloseTo(b[0].y, 0);
+    // And a pull outward along the turned axis still adds prograde.
+    const before = await node0(page);
+    const [dx, dy] = await outwardOf(page, 'gizmo-prograde-plus', 60);
+    await pull(page, touch, 'gizmo-prograde-plus', dx, dy, `(() => { const n = window.sendit.nodesOf()[0]; return n && n.node.dv[0] > ${before.dv[0]} + 0.5; })()`);
+    await settled(page);
+    await page.evaluate(() => (window as any).sendit.editor.undo());
+    expect(await node0(page)).toEqual(before);
+    await settled(page);
+  }
+
+  // A tap on the grip without a drag is a tap on the node's marker under it (issue #76): it leaves the node alone,
+  // and a double tap focuses the node as a double tap on its marker does (the camera re-frames it).
+  {
+    const before = await node0(page);
+    const depth = await undoDepth(page);
+    await page.evaluate(() => (window as any).sendit.camera.setDistance(9e6, true));
+    // Both taps in one synchronous script, so the double-tap window never depends on how fast the test runs.
+    const g = await centre(page, 'gizmo-time');
+    await page.evaluate(({ x, y, type }) => {
+      const grip = document.querySelector('[data-testid="gizmo-time"]')!;
+      const fire = (t: string, buttons: number) => grip.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 9200, pointerType: type, isPrimary: true, clientX: x, clientY: y, button: 0, buttons }));
+      for (let k = 0; k < 2; k++) {
+        fire('pointerdown', 1);
+        fire('pointerup', 0);
+      }
+    }, { x: g.x, y: g.y, type: touch ? 'touch' : 'mouse' });
+    expect(await node0(page)).toEqual(before);
+    expect(await undoDepth(page), 'a tap is no edit').toBe(depth);
+    await expect.poll(() => page.evaluate(() => (window as any).sendit.camera.targetDistance)).not.toBe(9e6);
+    await page.evaluate(() => (window as any).sendit.camera.setDistance(4e6, true));
+  }
+
   // Inertial frame (the panel's frame select): the handles relabel to ICRF axes.
   await page.evaluate(() => (window as any).sendit.editor.updateNode(0, { frame: { kind: 'inertial' } }));
   await settled(page);
@@ -179,8 +252,9 @@ test.describe('maneuver gizmo, phone', () => {
     const before = await node0(page);
     const az0 = await page.evaluate(() => (window as any).sendit.camera.azimuth);
     const g = await centre(page, 'gizmo-time');
-    // Just outside the ring of handles (68 px + half a 44 px handle), on the bare map.
-    const start = { x: g.x, y: g.y - 100 };
+    // Outside the ring of handles, on the bare map: the farthest handle plus half a 44 px handle and a margin.
+    const far = Math.max(...(await steadySpots(page)).map((q) => Math.hypot(q.x, q.y)));
+    const start = { x: g.x, y: g.y - far - 34 };
     expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, start)).toBe('CANVAS');
     await gesture(page, [line(start.x, start.y, start.x + 80, start.y, 10)]);
     expect(await page.evaluate(() => (window as any).sendit.camera.azimuth)).not.toBe(az0);
