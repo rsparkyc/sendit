@@ -320,8 +320,9 @@ const hud = new Hud(
 );
 // Full screen (#79): a topbar button where the Fullscreen API exists, else (iOS Safari) an Add to Home Screen hint.
 const fullscreenBtn = createFullscreenButton();
-if (fullscreenBtn) layout.topbar.append(fullscreenBtn);
-maybeShowInstallHint(hudRoot);
+// In the clock row, which has room on a phone: at the topbar's end it wrapped onto a row of its own there.
+if (fullscreenBtn) (layout.topbar.querySelector('.tb-clock') ?? layout.topbar).append(fullscreenBtn);
+maybeShowInstallHint(hudRoot, layout.topbar);
 
 // Spacecraft trajectory of the latest replay. Subscribed before the panels so they see it updated.
 let trajectory: Trajectory | null = null;

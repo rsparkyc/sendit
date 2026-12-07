@@ -125,15 +125,25 @@ function readSeen(): string | null {
   try { return localStorage.getItem(HINT_KEY); } catch { return '1'; } // no storage: don't nag every visit
 }
 
-/** Shows the Add to Home Screen hint once on iOS Safari; it is marked seen as soon as it appears. */
-export function maybeShowInstallHint(root: HTMLElement, p: PlatformInfo = platformInfo(), doc: Document = document): HTMLElement | null {
+/**
+ * Shows the Add to Home Screen hint once on iOS Safari; it is marked seen as soon as it appears. It sits just
+ * under the topbar (over the map, clear of the bottom sheet's tabs) and goes on the first touch anywhere else.
+ */
+export function maybeShowInstallHint(root: HTMLElement, below?: HTMLElement, p: PlatformInfo = platformInfo(), doc: Document = document): HTMLElement | null {
   if (!shouldShowInstallHint(p, fullscreenSupported(doc), readSeen())) return null;
   try { localStorage.setItem(HINT_KEY, '1'); } catch { /* ignore */ }
   const close = el('button', { className: 'btn a2hs-close', type: 'button', textContent: '×', ariaLabel: 'Dismiss' });
   const hint = el('div', { className: 'a2hs-hint', role: 'note' },
     el('span', { textContent: 'For full screen, tap Share, then Add to Home Screen.' }), close);
   hint.id = 'a2hs-hint';
-  close.onclick = () => hint.remove();
+  const place = (): void => { if (below) hint.style.top = `${Math.round(below.getBoundingClientRect().bottom + 8)}px`; };
+  const ro = below && typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null;
+  const outside = (e: Event): void => { if (!hint.contains(e.target as Node)) remove(); };
+  const remove = (): void => { hint.remove(); ro?.disconnect(); doc.removeEventListener('pointerdown', outside, true); };
+  close.onclick = remove;
+  doc.addEventListener('pointerdown', outside, true);
   root.append(hint);
+  place();
+  if (below) ro?.observe(below);
   return hint;
 }

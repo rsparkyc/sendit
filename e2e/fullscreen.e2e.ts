@@ -103,11 +103,26 @@ test('no Fullscreen API (iPhone Safari): button hidden, Add to Home Screen hint 
   const hint = page.locator('#a2hs-hint');
   await expect(hint).toBeVisible();
   await expect(hint).toContainText('Add to Home Screen');
+  // Under the topbar, clear of it and of the bottom sheet's tabs.
+  const hb = (await hint.boundingBox())!;
+  const tb = (await page.locator('.topbar').boundingBox())!;
+  const tab = (await page.getByRole('tab', { name: 'Mission' }).boundingBox())!;
+  expect(hb.y).toBeGreaterThanOrEqual(tb.y + tb.height);
+  expect(hb.y + hb.height).toBeLessThan(tab.y);
   await page.screenshot({ path: `${SHOTS}/fullscreen-iphone-hint-360.png` });
   await hint.getByRole('button', { name: 'Dismiss' }).tap();
   await expect(hint).toHaveCount(0);
   await page.reload();
   await ready(page);
   await expect(page.locator('#a2hs-hint')).toHaveCount(0); // not on every visit
+
+  // A first-time visitor's first tap elsewhere both dismisses the hint and reaches its target.
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await ready(page);
+  await expect(page.locator('#a2hs-hint')).toBeVisible();
+  await page.getByRole('tab', { name: 'Nodes' }).tap();
+  await expect(page.locator('#a2hs-hint')).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Nodes' })).toHaveAttribute('aria-selected', 'true');
   await ctx.close();
 });
