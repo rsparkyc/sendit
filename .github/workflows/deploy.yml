@@ -233,7 +233,7 @@ jobs:
           SKIP_TESTS="${{ (inputs.automatic || inputs.skip_tests) && '1' || '0' }}" VERIFY_ZIP="$RUNNER_TEMP/verifier/lambda-rust.zip" \
             scripts/deploy-leaderboard.sh "$LEADERBOARD_STACK"
 
-      # Streamed texture tiers (4096/8192 Earth and Moon, Earth's night lights at 4096): downloaded from
+      # Streamed texture tiers (4096/8192 Earth and Moon, Earth's night lights at 4096, Earth's clouds at 2048): downloaded from
       # NASA (SHA-256 checked, cached between runs), resampled and encoded into public/textures/, which
       # the build bakes into the bundle and scripts/deploy.sh uploads under /textures/ (immutable).
       # If a source is unreachable the site deploys with the bundled tiers only (a warning, not a failure).

@@ -119,3 +119,30 @@ export function remoteTiers(id: string, base = import.meta.env.BASE_URL): TierSp
     .map((t) => ({ width: t.width, url: `${base}textures/${t.file}`, bytes: t.bytes, remote: true }))
     .sort((a, b) => a.width - b.width);
 }
+
+/**
+ * CLOUDS (Earth's cloud layer, body-visuals.ts). Cosmetic and optional: devices that report under
+ * CLOUD_MIN_MEMORY_GB of memory get no cloud layer at all (the atmosphere stays).
+ */
+export const CLOUD_MIN_MEMORY_GB = 2;
+export function cloudsEnabled(caps: DeviceCaps): boolean {
+  return !(caps.memoryGB !== undefined && caps.memoryGB < CLOUD_MIN_MEMORY_GB);
+}
+
+/**
+ * Index of the cloud tier to show (tiers ascending by width), or -1 for no clouds: the widest tier no wider
+ * than the day map Earth shows (dayWidth, 0 while flat-coloured) and the device's width cap, never below
+ * the base tier. Streamed tiers only after the page has gone idle, and never on a phone (it keeps the
+ * small bundled tier).
+ */
+export function cloudTier(tiers: readonly TierSpec[], caps: DeviceCaps, dayWidth: number, idle: boolean): number {
+  if (!tiers.length || dayWidth <= 0 || !cloudsEnabled(caps)) return -1;
+  let want = 0;
+  for (let i = 1; i < tiers.length; i++) {
+    const t = tiers[i];
+    if (t.width > dayWidth || t.width > widthCap(caps)) break;
+    if (t.remote && (!idle || caps.phone)) break;
+    want = i;
+  }
+  return want;
+}
