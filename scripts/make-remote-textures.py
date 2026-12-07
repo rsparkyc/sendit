@@ -26,6 +26,7 @@ Image.MAX_IMAGE_PIXELS = None
 REMOTE = {
     'earth': ('world.topo.bathy.200404.3x21600x10800.jpg', -180.0, {4096: 88, 8192: 88}),
     'earth-night': ('BlackMarble_2016_3km.jpg', -180.0, {4096: 80}),
+    'earth-clouds': ('cloud_combined_2048.jpg', -180.0, {2048: 85}),
     'moon': ('lroc_color_poles_8k.tif', -180.0, {4096: 88, 8192: 88}),
 }
 

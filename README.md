@@ -559,6 +559,18 @@ browser reports at least 4 GB of memory, and even then take 8192 only when the b
 1400 CSS px in radius on screen; devices reporting under 2 GB stay on the bundled tiers. Sources and
 licences: `src/assets/planets/CREDITS.md` (also served as `/credits.html`, linked from the app).
 
+**Atmosphere and clouds** (`src/app/atmosphere.ts`). Earth has an atmosphere shell 80 km up, drawn
+from inside and additively with an analytic scattering approximation (blue limb on the day side, a warm
+band at the terminator, nothing at night), a limb haze added in Earth's own surface shader, and a cloud
+sphere 8 km up: the NASA Blue Marble cloud map as an alpha map on a Lambert material, so it is lit by
+the Sun and dark at night, drifting eastward once per 60 simulated days (driven by simulation time).
+Both draw before the trajectory lines and markers, which stay untinted. The cloud map has a bundled
+1024 tier and a streamed 2048 one (the largest the source offers), the latter on desktops only once
+Earth shows a 2048 day map; phones keep the bundled tier and skip the disk haze; devices reporting
+under 2 GB of memory get no clouds. Clouds are hidden while Earth is under 24 device px in radius
+(the depth buffer cannot separate 8 km from the ground at that range). Cosmetic only: nothing here
+touches the physics. `e2e/atmosphere.e2e.ts` checks the layers and takes screenshots.
+
 To try the streamed tiers locally: `scripts/build-remote-textures.sh`, then `pnpm dev`.
 `e2e/texture-tiers.e2e.ts` checks the tiers in the built site (the streamed part only when
 `public/textures/` exists, so not in CI).

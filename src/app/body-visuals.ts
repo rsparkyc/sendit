@@ -29,7 +29,11 @@
  *
  * LIGHTING is the scene's point light at the Sun (Lambert, so the terminator
  * follows the real Sun direction); Earth's night side shows city lights; the
- * Sun stays unlit. Saturn's rings are an annulus in its equatorial plane with
+ * Sun stays unlit. Earth also has an atmosphere shell, a limb haze and a cloud sphere (atmosphere.ts): the
+ * clouds are an alpha map on a Lambert sphere CLOUD_HEIGHT up (so lit by the same Sun and dark at night),
+ * drifting slowly with simulation time, with a bundled 1024 tier and a streamed 2048 one (cloudTier;
+ * phones keep the bundled one, low-memory devices get no clouds), hidden when Earth is under CLOUD_MIN_PX
+ * on screen (the log depth buffer cannot separate 8 km from the ground at that range). Saturn's rings are an annulus in its equatorial plane with
  * the planet's shadow computed per fragment.
  */
 import * as THREE from 'three';
@@ -37,7 +41,8 @@ import { BODIES } from './physics';
 import { IAU_ROTATION, bodyToIcrf, mul3 } from './body-rotation';
 import { bodyOrientation } from './orientation';
 import { RING_PROFILE, ringProfileTexture } from './saturn-rings';
-import { type DeviceCaps, type TierSpec, deviceCaps, gpuBudget, remoteTiers, shouldCancel, wantedTier } from './texture-tiers';
+import { type DeviceCaps, type TierSpec, cloudTier, cloudsEnabled, deviceCaps, gpuBudget, remoteTiers, shouldCancel, wantedTier } from './texture-tiers';
+import { ATMO_HEIGHT, CLOUD_DRIFT_PERIOD, CLOUD_HEIGHT, HAZE_CHUNK, HAZE_DECL, makeAtmosphereShell } from './atmosphere';
 
 const URLS = import.meta.glob('../assets/planets/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 function url(name: string): string | undefined {
@@ -45,6 +50,8 @@ function url(name: string): string | undefined {
 }
 
 const LO_PX = 6;
+/** Earth radius (device px) below which the cloud sphere is hidden. */
+const CLOUD_MIN_PX = 24;
 /** Cross-fade between tiers (ms). */
 const FADE_MS = 450;
 /** How long a tier is kept after it was last wanted (ms) before it is freed. */
@@ -133,6 +140,8 @@ export class BodyVisuals {
   /** Streamed tiers wait until the page has been idle once (first paint and start-up work done). */
   private idle = false;
   private frameNo = 0;
+  /** Earth's detail scale (device px per radius) this frame. */
+  private earthPx = 0;
   /** Time of the current update (ms, performance.now()). */
   private now = 0;
   private explicit: { t: number; axes: ArrayLike<number> } | null = null;
@@ -148,6 +157,18 @@ export class BodyVisuals {
   /** Earth's night lights: bundled 1024 tier, then streamed ones; shown with Earth's day map. */
   private night: Slot[] = [];
   private nightShown = -1;
+  /** Earth's cloud layer: bundled 1024 tier, then the streamed 2048 one (empty when disabled). */
+  private clouds: Slot[] = [];
+  private cloudShown = -1;
+  private cloudMesh: THREE.Mesh | null = null;
+  private cloudMat: THREE.MeshLambertMaterial | null = null;
+  private atmo: THREE.Mesh | null = null;
+  private readonly atmoUniforms = {
+    uCenter: { value: new THREE.Vector3() },
+    uR: { value: 1 },
+    uRa: { value: 1 },
+    uSun: { value: new THREE.Vector3(1, 0, 0) },
+  };
   private readonly ring: THREE.Mesh | null = null;
   private readonly ringUniforms = {
     uSunDir: { value: new THREE.Vector3(1, 0, 0) },
@@ -212,6 +233,7 @@ export class BodyVisuals {
       this.night = [slot({ width: 1024, url: nightHi, remote: false }), ...remoteTiers('earth-night').filter((t) => t.width > 1024).map(slot)];
       this.earth.material.emissive.setRGB(0, 0, 0);
     }
+    if (this.earth?.material) this.makeAtmosphere(this.earth);
     const saturn = this.entries.find((e) => e.id === 'saturn');
     if (saturn) this.ring = this.makeRing(saturn);
     if (typeof window !== 'undefined') (window as { senditVisuals?: BodyVisuals }).senditVisuals = this; // tests
@@ -224,6 +246,7 @@ export class BodyVisuals {
   private blendShader(e: BodyEntry, mat: THREE.MeshLambertMaterial): void {
     const isEarth = e.id === 'earth';
     const night = this.nightUniform;
+    const haze = !this.caps.phone; // phones: the atmosphere shell only
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uPrevMap = e.uPrev;
       shader.uniforms.uBlend = e.uBlend;
@@ -242,7 +265,8 @@ export class BodyVisuals {
       if (isEarth) {
         shader.uniforms.uSunDirView = night;
         f = f
-          .replace('#include <common>', '#include <common>\nuniform vec3 uSunDirView;')
+          .replace('#include <common>', `#include <common>\nuniform vec3 uSunDirView;\n${haze ? HAZE_DECL : ''}`)
+          .replace('#include <opaque_fragment>', `${haze ? HAZE_CHUNK : ''}\n#include <opaque_fragment>`)
           .replace(
             '#include <lights_fragment_begin>',
             'totalEmissiveRadiance *= smoothstep(0.05, -0.15, dot(normal, uSunDirView));\n#include <lights_fragment_begin>',
@@ -251,6 +275,25 @@ export class BodyVisuals {
       shader.fragmentShader = f;
     };
     mat.customProgramCacheKey = () => (isEarth ? 'tiered-earth-night' : 'tiered');
+  }
+
+  /** Atmosphere shell and (device permitting) cloud sphere, as children of Earth's mesh (unit radius). */
+  private makeAtmosphere(earth: BodyEntry): void {
+    const R = BODIES[earth.index].radius;
+    this.atmo = makeAtmosphereShell(this.atmoUniforms);
+    this.atmo.scale.setScalar(1 + ATMO_HEIGHT / R);
+    earth.mesh.add(this.atmo);
+    const lo = url('earth-clouds-lo');
+    if (!lo || !cloudsEnabled(this.caps)) return;
+    this.clouds = [slot({ width: 1024, url: lo, remote: false }), ...remoteTiers('earth-clouds').filter((t) => t.width > 1024).map(slot)];
+    this.cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, depthWrite: false, opacity: 0.95 });
+    this.cloudMesh = new THREE.Mesh(earth.mesh.geometry, this.cloudMat);
+    this.cloudMesh.name = 'clouds';
+    this.cloudMesh.scale.setScalar(1 + CLOUD_HEIGHT / R);
+    this.cloudMesh.renderOrder = -1;
+    this.cloudMesh.frustumCulled = false;
+    this.cloudMesh.visible = false;
+    earth.mesh.add(this.cloudMesh);
   }
 
   /** Simulation time (TDB s from J2000) and frame axes (rows = frame axes in ICRF) for this frame. */
@@ -263,11 +306,23 @@ export class BodyVisuals {
     return this.entries.find((e) => e.id === id)?.tiers.map((s) => s.spec.width) ?? [];
   }
 
+  /** Earth's atmosphere and cloud meshes (for tests): present, visible, and the cloud map's width. */
+  layers(): { atmosphere: boolean; clouds: boolean; cloudsVisible: boolean; cloudWidth: number; cloudTiers: number[] } {
+    return {
+      atmosphere: !!this.atmo?.parent,
+      clouds: !!this.cloudMesh?.parent,
+      cloudsVisible: !!this.cloudMesh?.visible,
+      cloudWidth: this.cloudShown >= 0 ? this.clouds[this.cloudShown].spec.width : 0,
+      cloudTiers: this.clouds.map((s) => s.spec.width),
+    };
+  }
+
   /** Width of the tier each body shows now (0: flat colour), for tests. */
   shownWidths(): Record<string, number> {
     const out: Record<string, number> = {};
     for (const e of this.entries) if (e.material) out[e.id] = e.shown >= 0 ? e.tiers[e.shown].spec.width : 0;
     if (this.night.length) out['earth-night'] = this.nightShown >= 0 ? this.night[this.nightShown].spec.width : 0;
+    if (this.clouds.length) out['earth-clouds'] = this.cloudShown >= 0 ? this.clouds[this.cloudShown].spec.width : 0;
     return out;
   }
 
@@ -369,6 +424,15 @@ export class BodyVisuals {
       this.v1.copy(sunPos).sub(this.earth.mesh.position).normalize().transformDirection(camera.matrixWorldInverse);
       this.nightUniform.value.copy(this.v1);
     }
+    if (this.atmo && this.earth && sunPos) {
+      const u = this.atmoUniforms;
+      u.uCenter.value.copy(this.earth.mesh.position);
+      u.uR.value = this.earth.mesh.scale.x;
+      u.uRa.value = this.earth.mesh.scale.x * this.atmo.scale.x;
+      u.uSun.value.copy(sunPos).sub(this.earth.mesh.position).normalize();
+    }
+    // Clouds drift eastward about the pole, driven by simulation time (deterministic).
+    if (this.cloudMesh && ta) this.cloudMesh.rotation.z = ((ta.t / CLOUD_DRIFT_PERIOD) % 1) * 2 * Math.PI;
     if (this.ring && sunPos) {
       const sat = this.ring.parent as THREE.Mesh;
       const u = this.ringUniforms;
@@ -425,9 +489,11 @@ export class BodyVisuals {
       const lb = this.loadingBig;
       if (lb && lb.e === e && e.tiers[lb.i].abort && shouldCancel(specs, this.caps, lb.i, px, inView)) e.tiers[lb.i].abort!.abort();
       this.show(e, oriented, want, now);
+      if (e === this.earth) this.earthPx = px;
     }
     if (best && !this.loadingBig) this.load(best.e.tiers, best.i, best.e);
     this.updateNight();
+    this.updateClouds();
     if (this.frameNo % 15 === 0) this.free();
     if (this.frameNo % 30 === 0) this.evict();
   }
@@ -512,7 +578,36 @@ export class BodyVisuals {
     if (had !== (mat.emissiveMap !== null)) mat.needsUpdate = true;
   }
 
-  private async fetchTexture(spec: TierSpec, signal: AbortSignal): Promise<{ tex: THREE.Texture; bytes: number; gpu: number }> {
+  /** Earth's cloud layer: a tier picked by cloudTier from the day map shown; hidden while Earth is tiny. */
+  private updateClouds(): void {
+    const e = this.earth;
+    const mesh = this.cloudMesh;
+    if (!e || !mesh || !this.cloudMat || !this.clouds.length) return;
+    const dayWidth = e.shown >= 0 ? e.tiers[e.shown].spec.width : 0;
+    const want = this.earthPx >= CLOUD_MIN_PX ? cloudTier(this.clouds.map((s) => s.spec), this.caps, dayWidth, this.idle) : -1;
+    if (want >= 0) {
+      this.clouds[0].lastWanted = this.now;
+      this.clouds[want].lastWanted = this.now;
+      const n = this.clouds[0].state === 'none' ? 0 : this.clouds[want].state === 'none' ? want : -1;
+      if (n >= 0 && !this.loadingBig) this.load(this.clouds, n, null);
+    }
+    let pick = -1;
+    if (want >= 0)
+      for (let i = this.clouds.length - 1; i >= 0; i--)
+        if (this.clouds[i].state === 'ready' && this.now - this.clouds[i].lastWanted <= KEEP_MS) {
+          pick = i;
+          break;
+        }
+    mesh.visible = pick >= 0;
+    if (pick === this.cloudShown) return;
+    this.cloudShown = pick;
+    const had = this.cloudMat.alphaMap !== null;
+    const tex = pick >= 0 ? this.clouds[pick].tex : null;
+    this.cloudMat.alphaMap = tex;
+    if (had !== (tex !== null)) this.cloudMat.needsUpdate = true;
+  }
+
+  private async fetchTexture(spec: TierSpec, signal: AbortSignal, linear = false): Promise<{ tex: THREE.Texture; bytes: number; gpu: number }> {
     const res = await fetch(spec.url, { signal });
     if (!res.ok) throw new Error(`${spec.url}: HTTP ${res.status}`);
     const blob = await res.blob();
@@ -542,7 +637,8 @@ export class BodyVisuals {
       w = img.naturalWidth;
       h = img.naturalHeight;
     }
-    tex.colorSpace = THREE.SRGBColorSpace;
+    // Colour maps are sRGB; the cloud map's grey value is the cloud's opacity, used as stored.
+    tex.colorSpace = linear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
     tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); // the globe is seen edge-on toward the limb
     tex.needsUpdate = true;
@@ -559,7 +655,7 @@ export class BodyVisuals {
     s.state = 'loading';
     s.abort = abort;
     if (big) this.loadingBig = { e, i };
-    this.fetchTexture(s.spec, abort.signal)
+    this.fetchTexture(s.spec, abort.signal, slots === this.clouds)
       .then(({ tex, gpu }) => {
         s.tex = tex;
         s.bytes = gpu;
@@ -610,6 +706,13 @@ export class BodyVisuals {
         this.stats.frees++;
       }
     }
+    for (let i = 1; i < this.clouds.length; i++) {
+      const s = this.clouds[i];
+      if (s.state === 'ready' && i !== this.cloudShown && t - s.lastWanted > KEEP_MS) {
+        this.release(s);
+        this.stats.frees++;
+      }
+    }
   }
 
   /** Drop least recently wanted textures while over budget (larger tiers and night lights first). */
@@ -621,6 +724,7 @@ export class BodyVisuals {
         if (s.state === 'ready' && s.lastWanted < this.now && e.fadeFrom !== s) cands.push({ slot: s, e, rank: s.lastWanted - (i > 0 ? 1e12 : 0) });
       });
     for (const s of this.night) if (s.state === 'ready' && s.lastWanted < this.now) cands.push({ slot: s, e: null, rank: s.lastWanted - 1e12 });
+    for (const s of this.clouds) if (s.state === 'ready' && s.lastWanted < this.now) cands.push({ slot: s, e: null, rank: s.lastWanted - 1e12 });
     cands.sort((a, b) => a.rank - b.rank);
     for (const c of cands) {
       if (this.stats.gpuBytes <= this.budget) break;
@@ -632,6 +736,11 @@ export class BodyVisuals {
         c.e.material!.map = null;
       }
       if (wasShown && !c.e) this.nightShown = -2;
+      if (!c.e && this.cloudShown >= 0 && this.clouds[this.cloudShown] === c.slot) {
+        this.cloudShown = -2;
+        this.cloudMat!.alphaMap = null;
+        this.cloudMat!.needsUpdate = true;
+      }
     }
   }
 }
