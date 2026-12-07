@@ -24,7 +24,8 @@ test('button and F key toggle full screen; the button follows fullscreenchange',
   await expect(btn).toBeVisible();
   await expect(btn).toHaveAttribute('aria-pressed', 'false');
   const box = await btn.boundingBox();
-  expect(box!.height).toBeGreaterThanOrEqual(28); // desktop --tap; 44 px on touch (checked below)
+  const help = await page.locator('.tb-help').boundingBox();
+  expect(box!.height).toBeGreaterThanOrEqual(help!.height - 0.5); // as big as the other topbar buttons; 44 px on touch (below)
   await page.screenshot({ path: `${SHOTS}/fullscreen-desktop.png` });
 
   await btn.click();
