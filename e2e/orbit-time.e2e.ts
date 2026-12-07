@@ -157,7 +157,7 @@ for (const [size, opts] of [['desktop', { viewport: { width: 1440, height: 900 }
       await setT(page, ca.t - ep - 1800);
       const o = await orbit(page);
       expect(o.body).toBe('moon');
-      console.log(`${size}: osculating periselene ${(o.o.rp / 1000).toFixed(1)} km from the centre vs closest approach ${(ca.distance / 1000).toFixed(1)} km`);
+      console.log(`${size}: osculating periselene ${(o.o.rp / 1000).toFixed(1)} km from the center vs closest approach ${(ca.distance / 1000).toFixed(1)} km`);
       expect(Math.abs(o.o.rp - ca.distance) / ca.distance).toBeLessThan(0.03);
       await expect(page.locator('.orbit-title')).toContainText('Moon');
       await expect(page.locator('.orbit-grid')).toContainText('Hyperbolic excess speed');

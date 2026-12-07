@@ -113,7 +113,7 @@ function lunarLaunch(m: CompleteMission, site: string, t0: number): LaunchChoice
 
 /** The injection leg: start (s after liftoff), delta-v, normal component; flown by the active stage, split if it runs dry. */
 const injectionPlan = (m: CompleteMission, l: LaunchChoice, x: number[], duration: number): MissionPlan =>
-  appendLeg(m, launchPlan(m, l, [], duration), l.t + x[0], x[1], [1, x[2], 0], 'earth', { centre: false });
+  appendLeg(m, launchPlan(m, l, [], duration), l.t + x[0], x[1], [1, x[2], 0], 'earth', { center: false });
 
 /** Scan the injection start over one parking orbit for the closest lunar approach, then tune [start, delta-v, normal]. */
 function tuneInjection(m: CompleteMission, l: LaunchChoice, dv0: number, cost: (x: number[]) => number): number[] {
@@ -138,7 +138,7 @@ function chainJS() {
   return (js ??= optimizeChain(eph, J2000_BODIES, ['earth', 'jupiter', 'saturn'], { windows: [[2034, 1, 2034, 12], [2035, 6, 2038, 1], [2037, 1, 2043, 1]].map(([a, am, b, bm]) => ({ start: utcTdb(a, am, 1), end: utcTdb(b, bm, 1) })), samples: 2000 }));
 }
 
-/** Launch into the departure asymptote's plane at the parking altitude the departure favours. */
+/** Launch into the departure asymptote's plane at the parking altitude the departure favors. */
 function asymptoteLaunch(m: CompleteMission, site: string, p: PorkchopPoint): LaunchChoice {
   const c3 = p.vInfDepVec[0] ** 2 + p.vInfDepVec[1] ** 2 + p.vInfDepVec[2] ** 2;
   const l0 = launchForAsymptote(site, p.vInfDepVec as number[], p.tDep, 200e3);
@@ -255,7 +255,7 @@ export const SOLVERS: Record<string, (site: string) => MissionPlan | Promise<Mis
     const l = withAltitude(m, { site, t: m.epoch, az: lowestInclination(site).az, alt: 200e3 }, (h) => departureDv(h, 9e6));
     // The upper stage's whole reserve as the first perigee kick, then drop it.
     const base = launchPlan(m, l, [], DAY);
-    let plan = appendLeg(m, base, l.t + 1000, stageDvLeft(m, base, l.t + 1000), PRO, 'earth', { centre: false });
+    let plan = appendLeg(m, base, l.t + 1000, stageDvLeft(m, base, l.t + 1000), PRO, 'earth', { center: false });
     plan = separateAfter(m, plan, 60);
     // Then the 5 kN stage: a fixed kick at the next perigee and a final one sized to escape.
     const kick = 650;

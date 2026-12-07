@@ -6,7 +6,7 @@ const base = (p: Partial<ScheduleInput> = {}): ScheduleInput => ({
 });
 
 describe('chunk scheduling (checkpoint asset: any chunk builds independently)', () => {
-  it('builds the view chunk first, then neighbours, then prefetch, with no path from the epoch', () => {
+  it('builds the view chunk first, then neighbors, then prefetch, with no path from the epoch', () => {
     const order = nextChunks(base());
     expect(order[0]).toBe(100);
     expect(order.slice(1, 3).sort()).toEqual([101, 99].sort());
@@ -14,7 +14,7 @@ describe('chunk scheduling (checkpoint asset: any chunk builds independently)', 
     expect(order).not.toContain(0);
   });
 
-  it('puts pinned requests before neighbours and warp look-ahead before prefetch', () => {
+  it('puts pinned requests before neighbors and warp look-ahead before prefetch', () => {
     const order = nextChunks(base({ pinned: [{ lo: 10, hi: 12 }], direction: 1, ahead: 4 }));
     expect(order.slice(0, 4)).toEqual([100, 10, 11, 12]);
     expect(order.slice(4, 8)).toEqual([101, 102, 103, 104]);

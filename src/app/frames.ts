@@ -8,18 +8,18 @@
  * then rendered in frame coordinates, so the camera lives in the frame too
  * (in a rotating frame the picture holds still while the axes turn).
  *
- *  - barycentric: origin at the barycentre of the listed bodies, ecliptic J2000 axes.
+ *  - barycentric: origin at the barycenter of the listed bodies, ecliptic J2000 axes.
  *  - inertial:    origin at one body, non-rotating; z along the body's north
  *                 rotation pole (from BodySnapshot.pole, taken at a fixed
  *                 epoch so the axes do not turn), x along the ascending node of
  *                 the body's equator on the ecliptic, y = z × x. Without a
  *                 pole (no rotation model, or the Sun) the axes are ecliptic.
  *  - rotating:    origin at `center`; x toward `secondary`; z along the
- *                 secondary's orbital angular momentum about the centre; y = z × x.
+ *                 secondary's orbital angular momentum about the center; y = z × x.
  *
  * The axes of inertial frames only choose what is "up" on screen (frame z):
- * ecliptic north for the barycentre and the Sun, the body's north pole for a
- * body-centred frame. That is a fixed rotation and changes nothing physical.
+ * ecliptic north for the barycenter and the Sun, the body's north pole for a
+ * body-centered frame. That is a fixed rotation and changes nothing physical.
  */
 
 export type FrameSpec =
@@ -70,7 +70,7 @@ export interface BodySnapshot {
   readonly t?: number;
   readonly orient?: Orientation;
   /**
-   * Display pole for body-centred inertial frames: writes the body's north
+   * Display pole for body-centered inertial frames: writes the body's north
    * pole (unit, ICRF) into out and returns true, or false to use ecliptic
    * axes. Must not depend on the snapshot time, or the frame would turn.
    */
@@ -154,7 +154,7 @@ export function computeFrame(spec: FrameSpec, s: BodySnapshot, out: FrameState):
   const hy = rz * vx - rx * vz;
   const hz = rx * vy - ry * vx;
   const h = Math.hypot(hx, hy, hz);
-  if (!(r > 0) || !(h > 0)) throw new Error('rotating frame undefined: secondary coincides with or moves radially from centre');
+  if (!(r > 0) || !(h > 0)) throw new Error('rotating frame undefined: secondary coincides with or moves radially from center');
   const xx = rx / r, xy = ry / r, xz = rz / r;
   const zx = hx / h, zy = hy / h, zz = hz / h;
   axes[0] = xx; axes[1] = xy; axes[2] = xz;
@@ -200,7 +200,7 @@ export function velocityToFrame(f: FrameState, p: ArrayLike<number>, v: ArrayLik
   out[2] = a[6] * ux + a[7] * uy + a[8] * uz;
 }
 
-/** The body whose distance/speed readouts are relative to (null = barycentre). */
+/** The body whose distance/speed readouts are relative to (null = barycenter). */
 export function frameCenter(spec: FrameSpec): number | null {
   return spec.kind === 'barycentric' ? null : spec.center;
 }
@@ -208,9 +208,9 @@ export function frameCenter(spec: FrameSpec): number | null {
 export function frameLabel(spec: FrameSpec, name: (i: number) => string): string {
   switch (spec.kind) {
     case 'barycentric':
-      return 'Inertial, centred on the Solar System barycentre';
+      return 'Inertial, centered on the Solar System barycenter';
     case 'inertial':
-      return `Inertial, centred on ${name(spec.center)}`;
+      return `Inertial, centered on ${name(spec.center)}`;
     case 'surface':
       return `Rotating with ${name(spec.center)}'s surface`;
     case 'rotating':
@@ -222,13 +222,13 @@ export function frameLabel(spec: FrameSpec, name: (i: number) => string): string
 export function frameExplain(spec: FrameSpec, name: (i: number) => string): string {
   switch (spec.kind) {
     case 'barycentric':
-      return 'Fixed stars do not turn; the Sun wobbles slightly about the centre of mass. Good for interplanetary flights.';
+      return 'Fixed stars do not turn; the Sun wobbles slightly about the center of mass. Good for interplanetary flights.';
     case 'inertial':
-      return `${name(spec.center)} stays at the centre and the stars stay still; orbits around it are closed ellipses.`;
+      return `${name(spec.center)} stays at the center and the stars stay still; orbits around it are closed ellipses.`;
     case 'surface':
       return `Turns with ${name(spec.center)}: the ground stands still, a geostationary satellite is a fixed point and a low orbit traces its ground track.`;
     case 'rotating':
-      return `${name(spec.center)} at the centre and ${name(spec.secondary)} held still on one axis: shows transfers and flybys between the two.`;
+      return `${name(spec.center)} at the center and ${name(spec.secondary)} held still on one axis: shows transfers and flybys between the two.`;
   }
 }
 

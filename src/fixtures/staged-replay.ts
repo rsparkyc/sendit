@@ -2,7 +2,7 @@
  * Cross-engine proof for a staged (format-2) replay with a vehicle ascent:
  * the ascent model (its deterministic exponential and logarithm, built from
  * basic arithmetic in src/mission/exact-math.ts and src/physics/dmath.ts)
- * followed by a flight with stages. A Falcon 9 (catalogue stages, written out)
+ * followed by a flight with stages. A Falcon 9 (catalog stages, written out)
  * under a 6.5 t probe launches from Kourou into a 180 km parking orbit in the
  * Moon's plane; the upper stage flies the trans-lunar injection, separates,
  * and the probe makes a small correction a day later, two days in all

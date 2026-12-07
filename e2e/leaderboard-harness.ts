@@ -4,7 +4,7 @@
  * server tests use, with the verdicts from the REAL Rust verifier: the core's
  * WebAssembly module (the same code as the native verifier Lambda, through
  * the same check / verify protocol, core/src/mission/direct.rs). Nothing about
- * the API's behaviour is mocked; variants only change the mission catalogue
+ * the API's behavior is mocked; variants only change the mission catalog
  * (in the verifier's mission data too) or the deployment config, as a real
  * deployment could.
  *
@@ -44,7 +44,7 @@ export type Variant = 'normal' | 'mission-updated' | 'stricter-rules' | 'stricte
 
 type Def = MissionDef & { objectives: unknown[]; rules: Record<string, unknown> };
 
-function catalogue(v: Variant): Def[] {
+function catalog(v: Variant): Def[] {
   return (missionData.campaign as unknown as Def[]).map((m) => {
     if (m.id !== 'lunar-flyby') return m;
     switch (v) {
@@ -121,9 +121,9 @@ export interface Reply {
 
 export function makeLeaderboard(checkpoints: Uint8Array, o: { variant?: Variant; config?: Partial<Config>; now?: () => number } = {}) {
   const variant = o.variant ?? 'normal';
-  const defs = catalogue(variant);
+  const defs = catalog(variant);
   const verifier = wasmVerifier(checkpoints, variant === 'normal' ? null : JSON.stringify({ ...missionData, campaign: defs }));
-  const engine = createEngine({ catalogue: defs, invoke: async (req) => (await verifier)(req) });
+  const engine = createEngine({ catalog: defs, invoke: async (req) => (await verifier)(req) });
   const config: Config = { ...CONFIG, ...o.config };
   const service = new Service({ engine, store: new Store(new FakeDynamo(LEADERBOARD_INDEXES), config.table), config, now: o.now });
   return async (method: string, url: string, headers: Record<string, string>, body: string | undefined): Promise<Reply> => {

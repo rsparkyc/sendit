@@ -2,7 +2,7 @@
  * Which bodies' orbit lines (paths) are drawn. Each body has a mode: 'show',
  * 'hide' or 'auto'; 'auto' follows the rule in autoPaths. Pure.
  *
- * The auto rule, for a frame centred on body C (the root, the Sun, for the
+ * The auto rule, for a frame centered on body C (the root, the Sun, for the
  * barycentric frame):
  *  1. The mission's bodies are drawn: the bodies its objectives name, the
  *     bodies the trajectory approaches (non-distant events), the start body and
@@ -23,8 +23,8 @@ export type PathMode = 'auto' | 'show' | 'hide';
 export interface AutoPathInputs {
   /** Parent index of every body (-1 for the root). */
   readonly parents: readonly number[];
-  /** Frame centre, or null for the barycentre (treated as the root). */
-  readonly centre: number | null;
+  /** Frame center, or null for the barycenter (treated as the root). */
+  readonly center: number | null;
   /** Bodies the objectives name. Empty: sandbox. */
   readonly named: readonly number[];
   /** Bodies the trajectory approaches and the start body. */
@@ -50,25 +50,25 @@ export function commonAncestor(parents: readonly number[], bodies: readonly numb
   return chain.length ? chain[0] : -1;
 }
 
-/** Auto visibility of every body's path (the frame centre is never drawn). */
+/** Auto visibility of every body's path (the frame center is never drawn). */
 export function autoPaths(inp: AutoPathInputs): boolean[] {
   const { parents } = inp;
   const n = parents.length;
   const root = parents.indexOf(-1);
-  const c = inp.centre ?? root;
+  const c = inp.center ?? root;
   const out = new Array<boolean>(n).fill(false);
   const inRange = (i: number) => i >= 0 && i < n;
   const mission = [...inp.named, ...inp.approached].filter(inRange);
   const withChain = (b: number) => {
-    // b and its ancestors up to, not including, the centre; nothing if b is the centre.
+    // b and its ancestors up to, not including, the center; nothing if b is the center.
     for (let i = b; i >= 0 && i !== c; i = parents[i]) out[i] = true;
   };
   for (const b of mission) withChain(b);
   if (inp.focus !== null && inRange(inp.focus)) withChain(inp.focus);
   if (inRange(c) && parents[c] >= 0) out[parents[c]] = true;
   const lca = commonAncestor(parents, mission);
-  const centreAbove = inp.named.length > 0 && lca >= 0 && lca !== c && ancestors(parents, lca).includes(c);
-  if (!centreAbove) for (let i = 0; i < n; i++) if (parents[i] === c) out[i] = true;
+  const centerAbove = inp.named.length > 0 && lca >= 0 && lca !== c && ancestors(parents, lca).includes(c);
+  if (!centerAbove) for (let i = 0; i < n; i++) if (parents[i] === c) out[i] = true;
   if (inRange(c)) out[c] = false;
   return out;
 }

@@ -59,8 +59,8 @@ async function setup(page: Page, touch: boolean): Promise<void> {
   await expect(page.getByTestId('gizmo-time')).toBeVisible();
 }
 
-/** Centre of an element once it has stopped moving (two equal reads one frame apart). */
-async function centre(page: Page, testId: string): Promise<{ x: number; y: number }> {
+/** Center of an element once it has stopped moving (two equal reads one frame apart). */
+async function center(page: Page, testId: string): Promise<{ x: number; y: number }> {
   const loc = page.getByTestId(testId);
   await expect(loc).toBeVisible();
   let prev = '';
@@ -80,8 +80,8 @@ async function centre(page: Page, testId: string): Promise<{ x: number; y: numbe
  * Mouse: real Playwright mouse; touch: synthetic touch pointer events dispatched to the element under the finger.
  */
 async function pull(page: Page, touch: boolean, testId: string, dx: number, dy: number, changed: string): Promise<void> {
-  const c = await centre(page, testId);
-  // The part is the topmost element at its centre (nothing covers it), or the press would go elsewhere.
+  const c = await center(page, testId);
+  // The part is the topmost element at its center (nothing covers it), or the press would go elsewhere.
   expect(await page.evaluate(({ x, y }) => (document.elementFromPoint(x, y) as HTMLElement | null)?.closest('[data-testid]')?.getAttribute('data-testid') ?? null, c)).toBe(testId);
   if (!touch) {
     await page.mouse.move(c.x, c.y);
@@ -114,8 +114,8 @@ async function pull(page: Page, touch: boolean, testId: string, dx: number, dy: 
 
 /** A pull of `px` from the grip outward through a handle (its on-screen axis direction). */
 async function outwardOf(page: Page, testId: string, px: number): Promise<[number, number]> {
-  const g = await centre(page, 'gizmo-time');
-  const h = await centre(page, testId);
+  const g = await center(page, 'gizmo-time');
+  const h = await center(page, testId);
   const l = Math.hypot(h.x - g.x, h.y - g.y);
   expect(l, `${testId} is clear of the grip`).toBeGreaterThanOrEqual(44);
   return [((h.x - g.x) / l) * px, ((h.y - g.y) / l) * px];
@@ -169,7 +169,7 @@ async function run(page: Page, touch: boolean): Promise<void> {
   {
     const before = await node0(page);
     const depth = await undoDepth(page);
-    const g = await centre(page, 'gizmo-time');
+    const g = await center(page, 'gizmo-time');
     const target = await page.evaluate((t) => (window as any).sendit.screenAt(t, true), before.t + 900);
     expect(target, 'a later trajectory point is on screen').not.toBeNull();
     await pull(page, touch, 'gizmo-time', target.x - g.x, target.y - g.y, `(() => { const n = window.sendit.nodesOf()[0]; return n && Math.abs(n.node.t - ${before.t}) > 30; })()`);
@@ -198,8 +198,8 @@ async function run(page: Page, touch: boolean): Promise<void> {
     expect(Math.max(...turned), 'some axis turned on screen').toBeGreaterThan(0.1);
     for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) expect(Math.hypot(b[i].x - b[j].x, b[i].y - b[j].y)).toBeGreaterThanOrEqual(44);
     // The drawn handles follow (the DOM, not only the layout).
-    const g = await centre(page, 'gizmo-time');
-    const h = await centre(page, 'gizmo-prograde-plus');
+    const g = await center(page, 'gizmo-time');
+    const h = await center(page, 'gizmo-prograde-plus');
     expect(h.x - g.x).toBeCloseTo(b[0].x, 0);
     expect(h.y - g.y).toBeCloseTo(b[0].y, 0);
     // And a pull outward along the turned axis still adds prograde.
@@ -219,7 +219,7 @@ async function run(page: Page, touch: boolean): Promise<void> {
     const depth = await undoDepth(page);
     const d0 = await page.evaluate(() => (window as any).sendit.camera.targetDistance);
     // Both taps in one synchronous script, so the double-tap window never depends on how fast the test runs.
-    const g = await centre(page, 'gizmo-time');
+    const g = await center(page, 'gizmo-time');
     await page.evaluate(({ x, y, type }) => {
       const grip = document.querySelector('[data-testid="gizmo-time"]')!;
       const fire = (t: string, buttons: number) => grip.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 9200, pointerType: type, isPrimary: true, clientX: x, clientY: y, button: 0, buttons }));
@@ -254,7 +254,7 @@ test.describe('maneuver gizmo, phone', () => {
     // A one-finger drag that starts away from the gizmo moves the camera and leaves the node alone.
     const before = await node0(page);
     const az0 = await page.evaluate(() => (window as any).sendit.camera.azimuth);
-    const g = await centre(page, 'gizmo-time');
+    const g = await center(page, 'gizmo-time');
     // Outside the ring of handles, on the bare map: the farthest handle plus half a 44 px handle and a margin.
     const far = Math.max(...(await steadySpots(page)).map((q) => Math.hypot(q.x, q.y)));
     const start = { x: g.x, y: g.y - far - 34 };

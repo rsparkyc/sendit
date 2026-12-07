@@ -24,7 +24,7 @@
  *    vGoal = |vIns d - vPad| = sqrt((vIns - u)^2 + c^2), u and c the pad
  *    velocity's components along the launch direction and across the orbit
  *    plane (launchGeometry). East from the equator is cheapest; a polar or
- *    retrograde launch pays for cancelling the rotation. The centrifugal
+ *    retrograde launch pays for canceling the rotation. The centrifugal
  *    relief uses the inertial horizontal speed u + v cos(gamma).
  *  - Trajectory: vertical rise to 50 m/s, a pitch-over kick, then a
  *    gravity turn (thrust along the velocity, so no steering loss):
@@ -66,7 +66,7 @@
  * than an optimal one, a single exponential atmosphere, one back-pressure
  * fraction and one drag scale for all vehicles, engines at full thrust
  * (no throttling, no max-Q bucket), parallel boosters given as their serial
- * equivalent (catalogue in vehicles.ts), fairing counted with the first
+ * equivalent (catalog in vehicles.ts), fairing counted with the first
  * stage. Calibrated against published payloads of real vehicles
  * (test/ascent-validation.test.ts and its fixture, which states the fit):
  * expect payload errors of order +-10-20 % per vehicle in absolute terms and
@@ -97,7 +97,7 @@ export interface AscentBody {
  * vacuum thrust: Merlin 1D 845/914 kN, RD-180 3827/4152 kN, RD-107A
  * 839/1021 kN: 8-18 %); drag area 0.25 m^2 per t^(2/3) (Falcon 9: CdA ~17
  * m^2, Cd ~2 on 10.5 m^2 including base and fins: high, it also absorbs
- * what else is not modelled); both fitted to the payloads of the fixture;
+ * what else is not modeled); both fitted to the payloads of the fixture;
  * powered insertion at 185 km, the reference LEO of user's guides.
  * Moon: no atmosphere, low insertion (lunar ascents insert at ~15-20 km).
  */
@@ -110,7 +110,7 @@ export const ASCENT_BODIES: Readonly<Record<string, AscentBody>> = {
 export interface AscentGeometry {
   /** Component of the pad's inertial velocity along the launch direction, m/s. */
   readonly alongTrack: number;
-  /** Component across the orbit plane (must be cancelled), m/s. */
+  /** Component across the orbit plane (must be canceled), m/s. */
   readonly crossTrack: number;
 }
 
@@ -203,7 +203,7 @@ export function massAbove(stages: readonly Stage[], k: number): number {
  *    flight-path angle at burnout is reported, and burnout is in general NOT
  *    the perigee of the departure conic.
  * The burnout state is inertial: in-plane pad-relative speed vp = sqrt(v^2 -
- * c^2) (the cross-track pad velocity c is cancelled first, as vGoal above
+ * c^2) (the cross-track pad velocity c is canceled first, as vGoal above
  * assumes), horizontal speed u + vp cos(gamma), radial speed vp sin(gamma).
  * The downrange angle is integrated, dtheta/dt = (u + v cos gamma) / r, and
  * the time is the burnout time: both follow from the ascent (the parking
@@ -213,7 +213,7 @@ export function massAbove(stages: readonly Stage[], k: number): number {
  *
  * ASSUMPTIONS AND EXPECTED ERROR (beyond the parking model's): staging is
  * instantaneous, with no coast between stages (fixed coasts are not
- * modelled); the pitch program is the same one-parameter gravity turn, so an
+ * modeled); the pitch program is the same one-parameter gravity turn, so an
  * optimised real direct ascent does better (expect the losses to be high by
  * of order 100-300 m/s for high-energy injections, which climb while they
  * burn); the cross-track cancellation and the non-rotating launch plane are
@@ -242,7 +242,7 @@ export interface DirectBurnout {
   readonly radialSpeed: number;
   /** Inertial flight-path angle above the local horizontal, rad. */
   readonly flightPathAngle: number;
-  /** Angle travelled from the liftoff site direction in the inertial launch plane, rad. */
+  /** Angle traveled from the liftoff site direction in the inertial launch plane, rad. */
   readonly downrange: number;
   /** C3 = v^2 - 2 mu / r, m^2/s^2. */
   readonly c3: number;

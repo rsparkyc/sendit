@@ -8,7 +8,7 @@
 #                 src/app/texture-tiers.ts bakes its manifest into the bundle; without it the app
 #                 simply uses the bundled tiers only.
 # Needs python3 (or $PYTHON) with numpy and Pillow, and cwebp. The deploy workflow runs this before scripts/deploy.sh.
-# Sources and licences: src/assets/planets/CREDITS.md.
+# Sources and licenses: src/assets/planets/CREDITS.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SRC="${1:-.texture-sources}"

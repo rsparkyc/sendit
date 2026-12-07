@@ -46,7 +46,7 @@ SOURCES = {
 }
 # (format, quality): chosen from the measurements printed by --survey (see CREDITS.md).
 # WebP beat JPEG at equal SSIM on every map surveyed (e.g. Moon hi: WebP q85 287 kB / SSIM 0.952 vs
-# JPEG q85 357 kB / 0.947), so every tier is WebP. q80 by default; the noisy, high-frequency grey
+# JPEG q85 357 kB / 0.947), so every tier is WebP. q80 by default; the noisy, high-frequency gray
 # Saturnian-moon maps keep SSIM >= 0.95 at much lower quality, so they get less.
 ENCODE = {'lo': ('webp', 80), 'hi': ('webp', 80)}
 QUALITY_OVERRIDE = {('tethys', 'hi'): 70, ('dione', 'hi'): 70, ('iapetus', 'hi'): 70, ('rhea', 'hi'): 75, ('mercury', 'hi'): 70}

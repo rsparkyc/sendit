@@ -89,9 +89,9 @@ export function plan(engine: Engine, s: PlanSpec = {}): MissionPlan {
 export const encode = encodePlan;
 
 /** The production engine over the test reference verifier (check-engine.ts; `fly` defaults to fakeFly). */
-export function testEngine(o: { catalogue?: readonly MissionDefinition[]; fly?: typeof fakeFly; physics?: { model: number; fingerprint: string } } = {}): Engine {
-  const ts = createTsEngine({ catalogue: o.catalogue, fly: o.fly ?? fakeFly });
-  return createEngine({ catalogue: o.catalogue, invoke: tsInvoke(ts), physics: o.physics ?? { model: ts.model, fingerprint: ts.fingerprint } });
+export function testEngine(o: { catalog?: readonly MissionDefinition[]; fly?: typeof fakeFly; physics?: { model: number; fingerprint: string } } = {}): Engine {
+  const ts = createTsEngine({ catalog: o.catalog, fly: o.fly ?? fakeFly });
+  return createEngine({ catalog: o.catalog, invoke: tsInvoke(ts), physics: o.physics ?? { model: ts.model, fingerprint: ts.fingerprint } });
 }
 
 /**
@@ -157,7 +157,7 @@ export class Harness {
     this.store = new Store(this.db, config.table);
     this.mission = opts.mission ?? TEST_MISSION;
     const fly = opts.fly ?? fakeFly;
-    this.setEngine(opts.engine ?? testEngine({ catalogue: [this.mission], fly: (p, m, o) => { this.flights++; return fly(p, m, o); } }));
+    this.setEngine(opts.engine ?? testEngine({ catalog: [this.mission], fly: (p, m, o) => { this.flights++; return fly(p, m, o); } }));
   }
 
   setEngine(engine: Engine, config: Config = this.config): void {

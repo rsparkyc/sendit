@@ -8,14 +8,14 @@
  * core/ts/lambda-parity.vec.ts (frozen) and by the e2e leaderboard harness.
  *
  * It owns:
- *  - the mission catalogue as the leaderboard sees it (id + version), built
+ *  - the mission catalog as the leaderboard sees it (id + version), built
  *    from the mission layer's exported definitions;
  *  - the rules a plan must obey: the mission layer's own conformance check
  *    (spacecraft, duration, start kind, sites, window, altitude) plus a few
  *    server limits (dates inside the checkpoint asset, tolerance range).
  *
- * WHEN THE MISSION LAYER CHANGES. Only this file needs to follow: `catalogue`
- * (where the definitions come from), `defaultCatalogue`, `versionOf` and `checkRules`.
+ * WHEN THE MISSION LAYER CHANGES. Only this file needs to follow: `catalog`
+ * (where the definitions come from), `defaultCatalog`, `versionOf` and `checkRules`.
  */
 import { ASSET_FIRST_DAY, ASSET_LAST_DAY } from '../../src/physics/checkpoint-asset';
 import * as campaign from '../../src/mission/campaign';
@@ -137,7 +137,7 @@ export interface Engine {
   verify(plan: MissionPlan, m: MissionInfo, opts: VerifyOptions): Verdict;
 }
 
-// ------------------------------------------------------------------ catalogue
+// ------------------------------------------------------------------ catalog
 
 /** Stable JSON (sorted keys) for hashing a definition. */
 function stableJson(v: unknown): string {
@@ -172,7 +172,7 @@ const isMission = (x: unknown): x is MissionDefinition =>
  * exported mission object of src/mission/campaign.ts, or its exported list),
  * else the sample missions with content-hash versions.
  */
-function defaultCatalogue(): MissionDefinition[] {
+function defaultCatalog(): MissionDefinition[] {
   const found = new Map<string, MissionDefinition>();
   for (const v of Object.values(campaign as Record<string, unknown>)) {
     for (const d of Array.isArray(v) ? v : [v]) if (isMission(d) && d.version !== undefined && !found.has(d.id)) found.set(d.id, d);
@@ -180,7 +180,7 @@ function defaultCatalogue(): MissionDefinition[] {
   return found.size > 0 ? [...found.values()] : [...SAMPLE_MISSIONS];
 }
 
-function buildCatalogue(defs: readonly MissionDefinition[]): MissionInfo[] {
+function buildCatalog(defs: readonly MissionDefinition[]): MissionInfo[] {
   const seen = new Set<string>();
   const out: MissionInfo[] = [];
   for (const def of defs) {
@@ -226,18 +226,18 @@ function isoOf(tdb: number): string {
 export interface EngineOptions {
   /** The flight (a stand-in: there is no physics here). */
   readonly fly: (plan: MissionPlan, m: MissionInfo, opts: VerifyOptions) => Verdict;
-  /** Replace the catalogue (tests). */
-  readonly catalogue?: readonly MissionDefinition[];
+  /** Replace the catalog (tests). */
+  readonly catalog?: readonly MissionDefinition[];
 }
 
 export function createEngine(o: EngineOptions): Engine {
-  const catalogue = buildCatalogue(o.catalogue ?? defaultCatalogue());
-  const byId = new Map(catalogue.map((m) => [m.id, m]));
+  const catalog = buildCatalog(o.catalog ?? defaultCatalog());
+  const byId = new Map(catalog.map((m) => [m.id, m]));
   return {
     model: PHYSICS_MODEL,
     fingerprint: WORLD_FINGERPRINT,
     physicsVersion: `${PHYSICS_MODEL}.${WORLD_FINGERPRINT}`,
-    missions: () => catalogue,
+    missions: () => catalog,
     mission: (id) => byId.get(id),
     decode: (s) => {
       const plan = decodePlan(s);

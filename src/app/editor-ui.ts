@@ -20,7 +20,7 @@ import { Tuner } from './tuner';
 import { parseDecimal } from './decimal';
 import { tooShort, objectiveBodies, finalOrbit } from './status';
 import { stageChip, stageStyle } from './palette';
-import { bandFromCentre, bodyRadius, convertText, distanceMode, fromCentre, fromSurface, onDistanceMode } from './units';
+import { bandFromCenter, bodyRadius, convertText, distanceMode, fromCenter, fromSurface, onDistanceMode } from './units';
 import { eventLabel, listEvents, type ListedEvent } from './events-view';
 import { groupCrossings, type PlaneCrossing } from './plane-nodes';
 import { formatDistance, formatSpeed } from './format';
@@ -217,17 +217,17 @@ export class MissionPanel {
 /** A briefing's structured distance in the player's convention (altitude or radius). */
 function briefingDistance(d: BriefingDistance): string {
   if (d.kind === 'altitude') return fromSurface(d.value, d.body);
-  if (d.kind === 'radius') return fromCentre(d.value, d.body);
-  return bandFromCentre(d.lo + bodyRadiusOf(d.body), d.hi + bodyRadiusOf(d.body), d.body);
+  if (d.kind === 'radius') return fromCenter(d.value, d.body);
+  return bandFromCenter(d.lo + bodyRadiusOf(d.body), d.hi + bodyRadiusOf(d.body), d.body);
 }
 
 const bodyRadiusOf = (id: string) => { const i = bodyIndex(id); return i >= 0 ? BODIES[i].refRadius : 0; };
 
 function objectiveText(o: Objective): string {
   switch (o.kind) {
-    case 'flyby': return `Fly by ${bodyName(o.body)}${o.minAltitude !== undefined || o.maxAltitude !== undefined ? ` at ${bandFromCentre((o.minAltitude ?? 0) + bodyRadiusOf(o.body), (o.maxAltitude ?? Infinity) + bodyRadiusOf(o.body), o.body)}` : ''}`;
-    case 'visit': return `Pass within ${fromCentre(o.within, o.body)} of ${bodyName(o.body)}`;
-    case 'orbit': return `Orbit ${bodyName(o.body)}: periapsis ${bandFromCentre(o.periapsis[0], o.periapsis[1], o.body)}, apoapsis ${bandFromCentre(o.apoapsis[0], o.apoapsis[1], o.body)}${o.inclination ? `, inclination ${o.inclination[0]}–${o.inclination[1]}°` : ''}, ${o.revolutions} revolutions`;
+    case 'flyby': return `Fly by ${bodyName(o.body)}${o.minAltitude !== undefined || o.maxAltitude !== undefined ? ` at ${bandFromCenter((o.minAltitude ?? 0) + bodyRadiusOf(o.body), (o.maxAltitude ?? Infinity) + bodyRadiusOf(o.body), o.body)}` : ''}`;
+    case 'visit': return `Pass within ${fromCenter(o.within, o.body)} of ${bodyName(o.body)}`;
+    case 'orbit': return `Orbit ${bodyName(o.body)}: periapsis ${bandFromCenter(o.periapsis[0], o.periapsis[1], o.body)}, apoapsis ${bandFromCenter(o.apoapsis[0], o.apoapsis[1], o.body)}${o.inclination ? `, inclination ${o.inclination[0]}–${o.inclination[1]}°` : ''}, ${o.revolutions} revolutions`;
     case 'reentry': return `Enter ${bodyName(o.body)}'s atmosphere${o.maxSpeed !== undefined ? ` below ${(o.maxSpeed / 1000).toFixed(1)} km/s` : ''}`;
     case 'return': return `Return to ${bodyName(o.body)} (below ${fromSurface(o.maxAltitude, o.body)})`;
     case 'escape': return `Escape ${bodyName(o.body)} at ≥ ${o.minSpeed} m/s excess`;
@@ -314,7 +314,7 @@ export class StartPanel {
     }, 'az-input');
     this.alt = numInput('Parking orbit altitude above Earth’s reference (equatorial) radius, km', '1', (v) => {
       const l = launch();
-      // The field follows the distance convention: radius from Earth's centre in radius mode.
+      // The field follows the distance convention: radius from Earth's center in radius mode.
       const altM = v * 1000 - (distanceMode() === 'radius' ? bodyRadius('earth') : 0);
       if (!l || !(altM > 0)) return;
       // Within the mission's band (clamped, with a note) or what a launch accepts in Sandbox.
@@ -483,7 +483,7 @@ export class StartPanel {
       // A mission fixes the parking orbit (rules.launch): shown read-only.
       const fixed = missionById(this.ctx.store.get().missionId)?.def?.rules.launch;
       this.alt.disabled = !!fixed;
-      this.alt.title = fixed ? `Fixed by this mission: parking orbit at ${fromSurface(fixed.altitudeM, 'earth')}` : `Parking orbit ${radiusMode ? 'radius from Earth’s centre' : 'altitude above Earth’s reference (equatorial) radius'}, km`;
+      this.alt.title = fixed ? `Fixed by this mission: parking orbit at ${fromSurface(fixed.altitudeM, 'earth')}` : `Parking orbit ${radiusMode ? 'radius from Earth’s center' : 'altitude above Earth’s reference (equatorial) radius'}, km`;
       const band = missionById(this.ctx.store.get().missionId)?.def?.rules.vehicle?.altitude;
       setText(this.altNote, fixed ? `Parking orbit fixed by this mission (${fromSurface(fixed.altitudeM, 'earth')}); ascent ${fixed.ascentTimeS} s, ${fixed.downrangeDeg}° downrange.` : band ? `This mission allows a parking orbit from ${fromSurface(band[0], 'earth')} to ${fromSurface(band[1], 'earth')}: lower is cheaper to reach.` : '');
       setText(this.corridor, `Range-safety azimuths ${site.azimuthMinDeg}° → ${site.azimuthMaxDeg}° (clockwise)${site.azimuthApproximate ? ', approximate' : ''}`);
@@ -665,7 +665,7 @@ export class NodesPanel {
     };
     this.timeTuner = new Tuner({
       label: 'Time',
-      title: 'Burn centre, mission elapsed time: "T+1d 02:03:04", "3h 20m", or seconds',
+      title: 'Burn center, mission elapsed time: "T+1d 02:03:04", "3h 20m", or seconds',
       inputClass: 'met-input',
       inputMode: 'text',
       levels: T_LEVELS,
@@ -978,7 +978,7 @@ export class NodesPanel {
       this.nameInput.placeholder = `Burn ${i + 1}`;
       if (document.activeElement !== this.nameInput) this.nameInput.value = s.nodeNames[i] ?? '';
       this.timeTuner.setValue(fmtTime(x.node.t, 1));
-      this.timeTuner.input.title = `Burn centre (${otherTime(x.node.t)}): type a MET "T+1d 02:03:04", "3h 20m", seconds, or a date (UTC or TDB)`;
+      this.timeTuner.input.title = `Burn center (${otherTime(x.node.t)}): type a MET "T+1d 02:03:04", "3h 20m", seconds, or a date (UTC or TDB)`;
       setValue(this.frameSel, x.node.frame.kind === 'orbital' ? x.node.frame.body : '@inertial');
       const engKey = engines.map((e) => `${e.thrust}/${e.isp}`).join();
       if (this.engineSel.dataset.key !== engKey) {
@@ -996,7 +996,7 @@ export class NodesPanel {
       const fired = this.kv('fired', 'Fired by', staged && stage ? `${stage.tag} · ${stage.name}` : '');
       fired.row.hidden = !(staged && stage);
       fired.b.className = 'nstage-name';
-      if (staged && stage) fired.b.style.setProperty('--stage', stageStyle(x.stage, stage.isSpacecraft, stage.tag).colour);
+      if (staged && stage) fired.b.style.setProperty('--stage', stageStyle(x.stage, stage.isSpacecraft, stage.tag).color);
       this.kv('req', 'Requested Δv', fmtDvFine(req));
       const rd = this.kv('rep', 'Replay Δv (expended)', rep ? fmtDvFine(rep.deltaV) : reports ? 'not flown' : '…');
       rd.b.className = rep && Math.abs(rep.deltaV - req) > 0.05 * Math.max(1, req) ? 'warn' : '';
@@ -1297,7 +1297,7 @@ export class ResultsPanel {
       const fate = x.droppedInAscent ? 'dropped in the ascent' : x.separatedAt !== null ? `separated ${fmtTime(x.separatedAt, 0)}` : 'to the end';
       const orbit = res.ascent && res.ascent.upperStage === x.stage ? ' · reached orbit' : '';
       const ss = stageStyle(x.stage, !!row?.isSpacecraft, row?.tag);
-      return `<div class="kv stage-line"><span><span class="nstage" style="--stage:${ss.colour}">${esc(ss.tag)}</span> ${esc(row?.name ?? '')}</span><b>Δv ${fmtDv(x.deltaV)}${x.ascentDeltaV > 0 && x.ascentDeltaV < x.deltaV - 0.05 ? ` (ascent ${fmtDv(x.ascentDeltaV)})` : ''} · ${fmtKg(x.propellantUsed)} used · ${fmtKg(x.propellantLeft)} left · ${fate}${orbit}</b></div>`;
+      return `<div class="kv stage-line"><span><span class="nstage" style="--stage:${ss.color}">${esc(ss.tag)}</span> ${esc(row?.name ?? '')}</span><b>Δv ${fmtDv(x.deltaV)}${x.ascentDeltaV > 0 && x.ascentDeltaV < x.deltaV - 0.05 ? ` (ascent ${fmtDv(x.ascentDeltaV)})` : ''} · ${fmtKg(x.propellantUsed)} used · ${fmtKg(x.propellantLeft)} left · ${fate}${orbit}</b></div>`;
     }).join('') : '';
     this.table.innerHTML =
       (res.launch ? `<div class="kv"><span>Orbit insertion (replay)</span><b>${esc(fmtTime(res.launch.t - r.plan.epoch, 0))}${res.launch.inclinationDeg !== undefined ? ` · inclination ${res.launch.inclinationDeg.toFixed(2)}°` : ''}</b></div>` : '') +

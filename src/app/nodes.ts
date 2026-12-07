@@ -8,7 +8,7 @@
  *   mass at ignition m0 = wet mass minus the propellant of all earlier burns
  *     (requested burn times, capped at the dry mass),
  *   ve = Isp g0, mf = m0 exp(-|dv| / ve), duration = (m0 - mf) ve / thrust,
- *   start = node time - duration / 2 (centred), direction = dv / |dv|.
+ *   start = node time - duration / 2 (centered), direction = dv / |dv|.
  * Converting back inverts each step, so a node survives a round trip to a few
  * ulps. Edits keep every earlier burn bit-for-bit and keep the REQUESTED
  * delta-v of every later node (later burn times are recomputed for the new
@@ -36,7 +36,7 @@ export const G0 = 9.80665;
 export type Vec3 = [number, number, number];
 
 export interface ManeuverNode {
-  /** Burn centre, seconds after the plan epoch. */
+  /** Burn center, seconds after the plan epoch. */
   t: number;
   /** Requested delta-v, m/s: (prograde, normal, radial-out) for an orbital frame, ICRF x y z for inertial. */
   dv: Vec3;

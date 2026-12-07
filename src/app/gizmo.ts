@@ -3,13 +3,13 @@
  *
  *  - Six axis handles in three pairs (prograde / retrograde, normal /
  *    anti-normal, radial out / in; ICRF +x/-x, +y/-y, +z/-z for an inertial
- *    node), each pair in its own colour (palette.ts GIZMO). The "plus" handle
+ *    node), each pair in its own color (palette.ts GIZMO). The "plus" handle
  *    is a filled disc, the "minus" one a ring, and each carries a text label.
  *  - Dragging a handle changes delta-v along its axis at a rate set by how far
  *    the handle is pulled from its rest point (outward adds along the handle's
  *    direction, pulling back past rest reverses): a short pull is fine
  *    control, a long one coarse.
- *  - Dragging the centre grip moves the node along the trajectory (burn time).
+ *  - Dragging the center grip moves the node along the trajectory (burn time).
  *  - Each drag is one undo step (the host opens a history gesture around it).
  *
  * Handles sit along the burn's real axes (issue #75): main.ts projects the
@@ -21,7 +21,7 @@
  *
  * The handles are DOM elements over the canvas with ~44 px hit areas, driven
  * by Pointer Events only. A pointer that starts on a handle never reaches the
- * canvas, so every other touch keeps its camera behaviour.
+ * canvas, so every other touch keeps its camera behavior.
  */
 import { el } from './dom';
 import { GIZMO } from './palette';
@@ -55,7 +55,7 @@ interface HandleDef {
 export const GIZMO_RADIUS = 76;
 /** Shortest distance of a handle from the node (an axis seen end-on), px: clear of the 44 px grip. */
 export const GIZMO_MIN_RADIUS = 50;
-/** Least distance between two handle centres, px: 44 px round hit areas never overlap. */
+/** Least distance between two handle centers, px: 44 px round hit areas never overlap. */
 export const GIZMO_SEPARATION = 48;
 const DEFS: HandleDef[] = [
   { axis: 0, sign: 1, angle: -90, orbital: ['PRO', 'Prograde'], inertial: ['+X', 'ICRF +x'] },

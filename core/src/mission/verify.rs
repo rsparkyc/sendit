@@ -101,7 +101,7 @@ pub fn check_rules(plan: &Plan, def: &Mission, d: &MissionData) -> Vec<Conforman
     let rules = &d.leaderboard;
     let mut out = check_plan_conformance(def, plan, d.default_ascent_time_s, d.default_downrange_deg);
     // `rules.launchOnly !== undefined`: the Rust rules keep launchOnly as a bool, so a
-    // definition with rules but no launchOnly counts as saying it (none in the catalogue).
+    // definition with rules but no launchOnly counts as saying it (none in the catalog).
     let mission_says_start = def.rules.as_ref().is_some_and(|r| r.launch_only) || def.start.is_some();
     if rules.launch_only_by_default && !mission_says_start && !matches!(plan.start, Start::Launch { .. }) {
         out.push(ConformanceIssue { code: "start-kind", path: "start.kind".into(), message: "leaderboard flights must start with a launch".into() });

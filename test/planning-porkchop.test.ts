@@ -109,13 +109,13 @@ describe.skipIf(!realEphemeris)('porkchop', () => {
     expect(p.dla).toBeCloseTo(g.dla[k], 12);
   }, 60000);
 
-  it('async computation reports progress and can be cancelled', async () => {
+  it('async computation reports progress and can be canceled', async () => {
     let calls = 0;
     const g = await computePorkchopAsync(ephem, J2000_BODIES, { ...spec2026, departureTimes: { ...spec2026.departureTimes, count: 50 }, arrivalTimes: { ...spec2026.arrivalTimes!, count: 50 } }, { chunk: 500, onProgress: () => calls++ });
     expect(calls).toBe(5);
     expect(Number.isFinite(g.c3[2499])).toBe(true);
     const ac = new AbortController();
-    const p = computePorkchopAsync(ephem, J2000_BODIES, spec2026, { chunk: 500, onProgress: (d) => { if (d >= 1000) ac.abort(new Error('cancelled')); }, signal: ac.signal });
-    await expect(p).rejects.toThrow('cancelled');
+    const p = computePorkchopAsync(ephem, J2000_BODIES, spec2026, { chunk: 500, onProgress: (d) => { if (d >= 1000) ac.abort(new Error('canceled')); }, signal: ac.signal });
+    await expect(p).rejects.toThrow('canceled');
   }, 60000);
 });

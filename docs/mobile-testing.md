@@ -16,7 +16,7 @@ Tests skipped on one engine say so in their own `test.skip(...)` with the reason
   flows they cover run on WebKit in `mobile.e2e.ts`, through `e2e/touch.ts` (synthetic Pointer Events).
 - `responsive` layout tests are skipped in WebKit: Playwright's WebKit is macOS WebKit, whose native
   `<select>` ignores `min-height` (the timeline's Fit menu measures 23 px instead of 44). No Mac has a
-  touch screen and iOS Safari honours the height, so this is an emulation artefact, but it means the
+  touch screen and iOS Safari honors the height, so this is an emulation artefact, but it means the
   layout checks (map share, overlaps, tap targets) are not run in WebKit. Fixing it for real would mean
   `appearance: none` plus a drawn chevron on every touch-mode `<select>`.
 
@@ -42,7 +42,7 @@ Playwright's WebKit is a build of WebKit for macOS (or Linux), not Safari and no
   handlers, not the browser's.
 - **Different form controls.** `<select>` opens a macOS menu, not the iOS wheel; date inputs differ.
 - **Emulated screen.** `screen.width` is the host's unless the test sets `screen`; `navigator.maxTouchPoints`
-  is 0; device pixel ratio is honoured but rendering runs on the Mac's GPU, so frame times say nothing about
+  is 0; device pixel ratio is honored but rendering runs on the Mac's GPU, so frame times say nothing about
   a phone's GPU, heat or battery.
 - **Different GPU and WebGL limits.** iOS caps canvas memory and WebGL contexts and may lose the context when
   the tab is backgrounded; none of that happens on a Mac.

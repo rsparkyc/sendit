@@ -14,7 +14,7 @@
  *  - the ± button negates the value (signed values only).
  *
  * No native `title` tooltips on the step buttons or the strip: they showed
- * over the neighbouring buttons. Everything they said is visible text or the
+ * over the neighboring buttons. Everything they said is visible text or the
  * accessible name.
  *
  * The three step sizes come from the caller (`levels`).

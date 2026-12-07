@@ -1,5 +1,5 @@
 /**
- * Burn names (#77): the model, the editor's undo behaviour, persistence, and
+ * Burn names (#77): the model, the editor's undo behavior, persistence, and
  * the guarantee that names are cosmetic: the same plan with and without names
  * has the same encoding (what the leaderboard receives and verifies), and the
  * same replay digest and evaluation (in the Rust core, when a module is built:

@@ -1,6 +1,6 @@
 /**
  * Map legend: a disclosure ("Legend") next to the timeline that lists what the
- * map draws, each entry with the shape and colour the map uses (palette.ts),
+ * map draws, each entry with the shape and color the map uses (palette.ts),
  * including one burn swatch per stage of the current plan with its tag. Closed
  * by default; open state remembered.
  */
@@ -18,7 +18,7 @@ export class MapLegend {
 
   constructor(private readonly store: Store<AppState>) {
     const sum = el('summary', { textContent: 'Legend' });
-    sum.title = 'What the colours and shapes on the map mean';
+    sum.title = 'What the colors and shapes on the map mean';
     this.root.append(sum, this.list);
     try { this.root.open = localStorage.getItem(KEY) === 'open'; } catch { /* default closed */ }
     this.root.addEventListener('toggle', () => { try { localStorage.setItem(KEY, this.root.open ? 'open' : ''); } catch { /* not kept */ } });
@@ -32,9 +32,9 @@ export class MapLegend {
     if (k === this.key) return;
     this.key = k;
     const item = (sw: HTMLElement, text: string) => el('li', {}, sw, el('span', { textContent: text }));
-    const line = (cls: string, colour: string, text: string, tag = '') => {
+    const line = (cls: string, color: string, text: string, tag = '') => {
       const sw = el('span', { className: `lg-sw ${cls}`, textContent: tag });
-      sw.style.setProperty('--c', colour);
+      sw.style.setProperty('--c', color);
       return item(sw, text);
     };
     const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
@@ -43,19 +43,19 @@ export class MapLegend {
       line('lg-line', hex(MAP.coastPast), 'Trajectory flown (behind the cursor)'),
       ...rows.slice().reverse().filter((r) => rows.length > 1 || r.isSpacecraft).map((r) => {
         const ss = stageStyle(r.index, r.isSpacecraft, r.tag);
-        return line('lg-burn', ss.colour, `Burn flown by ${r.name}${rows.length > 1 ? '' : ''}`, rows.length > 1 ? ss.tag : '');
+        return line('lg-burn', ss.color, `Burn flown by ${r.name}${rows.length > 1 ? '' : ''}`, rows.length > 1 ? ss.tag : '');
       }),
-      line('lg-dot lg-node', stageStyle(0, true).colour, 'Maneuver node (boxed label, stage tag), ▶ ignition, ■ cutoff'),
+      line('lg-dot lg-node', stageStyle(0, true).color, 'Maneuver node (boxed label, stage tag), ▶ ignition, ■ cutoff'),
       line('lg-glyph', MAP.separation, 'Separation (stage dropped → next stage)', '✂'),
       line('lg-diamond', MAP.event, 'Event (periapsis, SOI change…)'),
       line('lg-diamond', MAP.closest, 'Closest approach to a target'),
       line('lg-diamond lg-bold', MAP.failure, 'Failure (impact, atmosphere)'),
       line('lg-tri', MAP.planeNode, 'AN ▲ / DN ▼ plane crossing'),
       line('lg-square', MAP.site, 'Launch site (selected: ringed)'),
-      line('lg-line lg-faint', '#9fc6ff', 'Body orbits: thin, in the body’s colour'),
-      // The timeline above the scrubber uses the same shapes and colours (hover or tap a mark for what and when).
+      line('lg-line lg-faint', '#9fc6ff', 'Body orbits: thin, in the body’s color'),
+      // The timeline above the scrubber uses the same shapes and colors (hover or tap a mark for what and when).
       el('li', { className: 'lg-head', textContent: 'Timeline marks (hover or tap one; click to go there)' }),
-      line('lg-burn', stageStyle(0, true).colour, 'Burn (striped bar, its stage’s colour)'),
+      line('lg-burn', stageStyle(0, true).color, 'Burn (striped bar, its stage’s color)'),
       line('lg-bar', '#ff8a3d', 'Maneuver node'),
       line('lg-diamond', MAP.event, 'Event (periapsis, apoapsis, sphere of influence)'),
       line('lg-diamond', MAP.closest, 'Closest approach'),

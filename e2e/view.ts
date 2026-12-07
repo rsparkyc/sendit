@@ -1,7 +1,7 @@
 /**
  * Shared e2e helpers for finding things on the 3D map without assuming a viewing direction.
  *
- * Body-centred frames are pole-up (frames.ts / orientation.ts), so a fixed camera azimuth / elevation does not
+ * Body-centered frames are pole-up (frames.ts / orientation.ts), so a fixed camera azimuth / elevation does not
  * look at the trajectory from the same side in every frame or mission. Tests that need "a trajectory point I can
  * click" search for one instead: a few camera directions, a few candidate mission times, and a point counts only
  * if it is drawn (not behind a body), inside the canvas with a margin, and the canvas itself is the top element

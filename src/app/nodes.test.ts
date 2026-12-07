@@ -7,7 +7,7 @@ const base: MissionPlan = makePlan({ data: '01234567', epoch: 0, duration: 86400
 const node = (t: number, dv: [number, number, number], engine = 0): ManeuverNode => ({ t, dv, frame: { kind: 'orbital', body: 'earth' }, engine });
 
 describe('node <-> burn', () => {
-  it('uses the rocket equation with the mass at ignition, centred on the node time', () => {
+  it('uses the rocket equation with the mass at ignition, centered on the node time', () => {
     const b = nodeToBurn(node(1000, [3000, 0, 0]), craft, 30000);
     const ve = 450 * G0;
     const mf = 30000 * Math.exp(-3000 / ve);

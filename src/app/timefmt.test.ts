@@ -13,7 +13,7 @@ describe('time display convention', () => {
     expect(fmtTime(-600, 0, 'met', EP)).toBe('T−00:10:00');
   });
 
-  it('UTC: labelled, 69.184 s behind TDB in 2027, round trip (and typed MET still works)', () => {
+  it('UTC: labeled, 69.184 s behind TDB in 2027, round trip (and typed MET still works)', () => {
     const s = fmtTime(3600, 0, 'utc', EP);
     expect(s).toMatch(/^2027-01-10 12:58:5\d UTC\*?$/);
     expect(Math.abs(parseTime(s, 'utc', EP)! - 3600)).toBeLessThan(1);

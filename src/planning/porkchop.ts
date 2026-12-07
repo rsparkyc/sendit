@@ -3,7 +3,7 @@
  * bodies, with body states from the game's real ephemeris.
  *
  * Model: heliocentric (or about any `central` body) two-body conic between the
- * centres of the two bodies; departure v-infinity = transfer velocity minus the
+ * centers of the two bodies; departure v-infinity = transfer velocity minus the
  * departure body's velocity, both relative to the central body. The planet's
  * own gravity, finite burns and third bodies are ignored here; the result is a
  * first guess to refine against the N-body simulation (see departure.ts).

@@ -9,7 +9,7 @@
  * Without the directory (CI, a fresh checkout) the manifest is empty and only the bundled tiers exist.
  *
  * SELECTION. px is the body's radius in pixels at the scale of its nearest surface point (R k / (d - R)
- * for a camera d from the centre, k = pixels per radian): far away that is its on-screen radius, and its
+ * for a camera d from the center, k = pixels per radian): far away that is its on-screen radius, and its
  * circumference spans 2 pi px pixels across the texture's width; close in, it tracks the altitude, as the
  * patch below fills the screen. A tier is sharp enough once width >= 2 pi px * SHARPNESS. The
  * wanted tier is the smallest one that is sharp enough, else the largest allowed. Allowed means: no wider
@@ -77,7 +77,7 @@ export function allowed(t: TierSpec, tiers: readonly TierSpec[], caps: DeviceCap
  */
 export function wantedTier(tiers: readonly TierSpec[], caps: DeviceCaps, px: number, inView: boolean, minPx = 6): number {
   if (!(px >= minPx)) return -1;
-  // Out of view: the base tier only (it keeps the body coloured when it comes back).
+  // Out of view: the base tier only (it keeps the body colored when it comes back).
   if (!inView) return tiers.length ? 0 : -1;
   const need = 2 * Math.PI * Math.min(px, 1e6) * SHARPNESS;
   let best = -1;

@@ -29,7 +29,7 @@ Sources:
     (Park et al. 2021, AJ 161:105). Earth and Moon GM are split from GMB with EMRAT.
     Moon GMs: the "Bodies on the File" table of the JPL satellite ephemeris
     headers (jup365, sat441, ura111xl-799, nep097, plu060 .cmt, NAIF, URL below).
-    A planet's GM is the DE440 system GM minus the GMs of the moons modelled
+    A planet's GM is the DE440 system GM minus the GMs of the moons modeled
     here, so the moons left out (Amalthea, Hyperion, Phoebe, Puck, Proteus,
     Nix, Hydra, ...) stay lumped into the planet and the system's
     total GM, which drives its heliocentric motion, is unchanged.
@@ -161,7 +161,7 @@ BODIES = [
 ]
 BARYCENTER_IDS = ["jupiter", "saturn", "uranus", "neptune", "pluto"]
 
-# Satellite systems modelled with the planet and its major moons as separate
+# Satellite systems modeled with the planet and its major moons as separate
 # bodies. Planet: NAIF id of the planet itself. Moons: (id, name, NAIF id).
 # The selection and its reasons are in the header of src/physics/solar-system.ts.
 # The Earth-Moon system is one too (barycenter 3, GMs from the DE440 header, no
@@ -176,12 +176,12 @@ BARYCENTER_IDS = ["jupiter", "saturn", "uranus", "neptune", "pluto"]
 # States of system members: Horizons gives a planet or moon relative to its
 # system barycenter from the satellite ephemeris, and the barycenter relative
 # to the solar-system barycenter from DE441. For Uranus and Neptune the two
-# chains disagree (Horizons' SSB-centred Uranus 799 is 352 km from DE441's
+# chains disagree (Horizons' SSB-centered Uranus 799 is 352 km from DE441's
 # Uranus barycenter 7, while ura184 puts it 32 km away), so a member's SSB
 # state is built here as DE441 barycenter + (member relative to barycenter):
 # the system then moves on DE441's heliocentric orbit and is internally
 # consistent with the satellite ephemeris. The planet's state is the center of
-# mass of the planet and its unmodelled moons (planet_state).
+# mass of the planet and its unmodeled moons (planet_state).
 SYSTEMS = [
     dict(id="earth", name="Earth", planet="399", cmt=None, moons=[("moon", "Moon", "301")]),
     dict(id="jupiter", name="Jupiter", planet="599", cmt="jup365.cmt",
@@ -259,10 +259,10 @@ def with_bary(bary_state: list, rel_state: list) -> list:
 def planet_rel(moon_rel: dict, ext_rel: dict, gms: dict, planet_gm: float) -> list:
     """
     State, relative to the system barycenter, of the planet body: the center of
-    mass of the planet and the unmodelled moons INSIDE the modelled moons'
+    mass of the planet and the unmodeled moons INSIDE the modeled moons'
     orbits (Amalthea, Puck, Proteus, ...), which carries their
     GM. By the barycenter's definition (sum of GM r over every body of the
-    satellite file is 0) that is -(sum over modelled moons + sum over the
+    satellite file is 0) that is -(sum over modeled moons + sum over the
     excluded outer moons of GM r) / planet_gm. Differs from the planet center
     (NAIF x99) by the inner moons' reflex: < 0.3 km and a few mm/s.
 
@@ -284,39 +284,39 @@ def planet_rel(moon_rel: dict, ext_rel: dict, gms: dict, planet_gm: float) -> li
     return rel
 
 
-def system_shift(ext_rel: dict, gms: dict, modelled_gm: float) -> list:
+def system_shift(ext_rel: dict, gms: dict, modeled_gm: float) -> list:
     """
-    Offset added to every modelled member of a system so that their center of
+    Offset added to every modeled member of a system so that their center of
     mass is exactly the system barycenter (which moves on DE441's heliocentric
     orbit) while their relative states stay exactly Horizons': + sum over the
-    excluded outer moons of GM r / (GM of the modelled bodies). Zero when no
+    excluded outer moons of GM r / (GM of the modeled bodies). Zero when no
     moon is excluded; 82 m for Pluto-Charon.
     """
     s = [0.0] * 6
     for naif, r in ext_rel.items():
         for k in range(6):
-            s[k] += gms[naif] * r[k] / modelled_gm
+            s[k] += gms[naif] * r[k] / modeled_gm
     return s
 
 
 def system_members_at(sysd: dict, jd: float, gms: dict, bary: str) -> dict:
     """
-    SSB states (m, m/s) at jd of a system's modelled members, built as main()
+    SSB states (m, m/s) at jd of a system's modeled members, built as main()
     builds them at J2000: DE441 barycenter + (member relative to it), the
     planet as planet_rel, everything shifted by system_shift. Which moons are
     left out is decided at J2000 (as in main), so the construction is the same
     at every epoch. For other epochs' fixtures (fetch-voyager2-jupiter.py).
     """
-    modelled = [n for _, _, n in sysd["moons"]]
-    others = {n: g for n, g in gms.items() if n not in ("System", sysd["planet"]) and n not in modelled and g > 0}
-    r0 = {n: vectors(n, [JD_J2000], f"500@{bary}")[0]["state"] for n in list(others) + modelled}
-    rmin = min(math.hypot(*r0[n][:3]) for n in modelled)
+    modeled = [n for _, _, n in sysd["moons"]]
+    others = {n: g for n, g in gms.items() if n not in ("System", sysd["planet"]) and n not in modeled and g > 0}
+    r0 = {n: vectors(n, [JD_J2000], f"500@{bary}")[0]["state"] for n in list(others) + modeled}
+    rmin = min(math.hypot(*r0[n][:3]) for n in modeled)
     ext = [n for n in others if math.hypot(*r0[n][:3]) > rmin]
-    planet_gm = gms["System"] - sum(gms[n] for n in modelled) - sum(gms[n] for n in ext)
+    planet_gm = gms["System"] - sum(gms[n] for n in modeled) - sum(gms[n] for n in ext)
     b0 = vectors(bary, [jd])[0]["state"]
-    rels = {n: vectors(n, [jd], f"500@{bary}")[0]["state"] for n in modelled}
+    rels = {n: vectors(n, [jd], f"500@{bary}")[0]["state"] for n in modeled}
     ext_rel = {n: vectors(n, [jd], f"500@{bary}")[0]["state"] for n in ext}
-    shift = system_shift(ext_rel, gms, planet_gm + sum(gms[n] for n in modelled))
+    shift = system_shift(ext_rel, gms, planet_gm + sum(gms[n] for n in modeled))
     out = {sysd["id"]: with_bary(with_bary(b0, planet_rel(rels, ext_rel, gms, planet_gm)), shift)}
     for mid, _, n in sysd["moons"]:
         out[mid] = with_bary(with_bary(b0, rels[n]), shift)
@@ -486,36 +486,36 @@ def main() -> None:
     def bary_id(sysd):
         return "3" if sysd["id"] == "earth" else by_id[sysd["id"]]["horizons"]
 
-    # Per system: (barycenter Horizons id, modelled moon ids, excluded outer moons {naif: GM}, planet GM).
+    # Per system: (barycenter Horizons id, modeled moon ids, excluded outer moons {naif: GM}, planet GM).
     split = {}
     for sysd in SYSTEMS:
         gms = system_gms(sysd)
         bh = bary_id(sysd)
         sys_gm = gms["System"]  # km^3/s^2
-        modelled = [n for _, _, n in sysd["moons"]]
-        moon_gm = sum(gms[n] for n in modelled)
+        modeled = [n for _, _, n in sysd["moons"]]
+        moon_gm = sum(gms[n] for n in modeled)
         b0 = vectors(bh, [JD_J2000])[0]["state"]
-        rels = {naif: vectors(naif, [JD_J2000], f"500@{bh}")[0]["state"] for naif in modelled}
-        # Unmodelled moons with mass: lumped into the planet if inside every
-        # modelled moon's orbit (distance at J2000), otherwise left out (planet_rel).
-        others = {n: g for n, g in gms.items() if n not in ("System", sysd["planet"]) and n not in modelled and g > 0}
+        rels = {naif: vectors(naif, [JD_J2000], f"500@{bh}")[0]["state"] for naif in modeled}
+        # Unmodeled moons with mass: lumped into the planet if inside every
+        # modeled moon's orbit (distance at J2000), otherwise left out (planet_rel).
+        others = {n: g for n, g in gms.items() if n not in ("System", sysd["planet"]) and n not in modeled and g > 0}
         orel = {n: vectors(n, [JD_J2000], f"500@{bh}")[0]["state"] for n in others}
-        rmin = min(math.hypot(*rels[n][:3]) for n in modelled)
+        rmin = min(math.hypot(*rels[n][:3]) for n in modeled)
         ext = {n: others[n] for n in others if math.hypot(*orel[n][:3]) > rmin}
         lumped = sorted(n for n in others if n not in ext)
         ext_gm = sum(ext.values())
         # Earth: DE440's GM_EARTH itself (GMB - GM_MOON rounds 1 ulp differently).
         planet_gm = gms["399"] if sysd["id"] == "earth" else sys_gm - moon_gm - ext_gm
-        split[sysd["id"]] = (bh, modelled, ext, planet_gm)
+        split[sysd["id"]] = (bh, modeled, ext, planet_gm)
         ext_rel = {n: orel[n] for n in ext}
         shift = system_shift(ext_rel, gms, planet_gm + moon_gm)
         ps = with_bary(with_bary(b0, planet_rel(rels, ext_rel, gms, planet_gm)), shift)
         print(f"{sysd['name']}: lumped {lumped}, left out {sorted(ext)} (GM {ext_gm:.3e}), shift {math.hypot(*shift[:3]):.1f} m", file=sys.stderr)
         src = "DE440 header" if sysd["cmt"] is None else sysd["cmt"]
-        gm_note = (f"{src}: system GM minus the modelled moons" + (f" and the outer unmodelled moons {sorted(ext)} (left out)" if ext else "")
-                   + (f"; inner unmodelled moons {lumped} lumped in" if lumped else ""))
+        gm_note = (f"{src}: system GM minus the modeled moons" + (f" and the outer unmodeled moons {sorted(ext)} (left out)" if ext else "")
+                   + (f"; inner unmodeled moons {lumped} lumped in" if lumped else ""))
         if sysd["id"] == "earth":
-            # Earth and Moon keep their SSB-centred DE441 states: unlike the
+            # Earth and Moon keep their SSB-centered DE441 states: unlike the
             # satellite ephemerides, DE441 is one integration, so its Earth,
             # Moon and Earth-Moon barycenter agree exactly (re-adding the
             # relative state only adds rounding, ~3e-5 m).
@@ -587,8 +587,8 @@ def main() -> None:
     # satellite ephemeris), the same construction as the initial states, with
     # no shift (the reference is the real motion). A planet: planet_rel, i.e.
     # the center of mass of the planet and its lumped inner moons. Other
-    # bodies: Horizons SSB-centred states. (Moons used to take the SSB-centred
-    # states too, which for Uranus is a different chain: Horizons' SSB-centred
+    # bodies: Horizons SSB-centered states. (Moons used to take the SSB-centered
+    # states too, which for Uranus is a different chain: Horizons' SSB-centered
     # Uranian moons are 340-1050 km from DE441's barycenter + the satellite
     # ephemeris, and that, not the dynamics, was the "Uranian moons' 400 km".)
     sat_refs = []
@@ -612,17 +612,17 @@ def main() -> None:
         print(f"fetching reference states for {b['name']}", file=sys.stderr)
         sysd = system_of.get(b["id"])
         entry = dict(id=b["id"], horizonsId=b["horizonsId"])
-        if sysd is None or sysd["id"] == "earth":  # Earth, Moon: SSB-centred DE441 (see above)
+        if sysd is None or sysd["id"] == "earth":  # Earth, Moon: SSB-centered DE441 (see above)
             later = vectors(b["horizonsId"], sat_jds)
         else:
-            bh, modelled, ext, planet_gm = split[sysd["id"]]
+            bh, modeled, ext, planet_gm = split[sysd["id"]]
             bstates = bary_states[sysd["id"]]
             if b.get("parent") is not None:
                 rel = rel_series(b["horizonsId"], bh)
                 later = [dict(jd=bs["jd"], state=with_bary(bs["state"], r)) for bs, r in zip(bstates, rel)]
             else:
                 gms = system_gms(sysd)
-                mrel = {n: rel_series(n, bh) for n in modelled}
+                mrel = {n: rel_series(n, bh) for n in modeled}
                 erel = {n: rel_series(n, bh) for n in ext}
                 later = [dict(jd=bs["jd"], state=with_bary(bs["state"], planet_rel({n: mrel[n][j] for n in mrel}, {n: erel[n][j] for n in erel}, gms, planet_gm)))
                          for j, bs in enumerate(bstates)]
@@ -640,8 +640,8 @@ def main() -> None:
 
     # Reference radius for altitudes (physics model 2): the equatorial radius
     # the body's gravity field is referred to (j2Radius), or the mean radius
-    # for a body modelled as a point mass. Altitude everywhere (launch, events,
-    # objectives, planner, UI) is distance from the centre minus this radius;
+    # for a body modeled as a point mass. Altitude everywhere (launch, events,
+    # objectives, planner, UI) is distance from the center minus this radius;
     # "radius" (mean) stays for drawing. Inserted right after "radius".
     def with_reference_radius(row):
         out = {}
@@ -675,13 +675,13 @@ def main() -> None:
         referenceRadiusSource="referenceRadius (m): the altitude reference, the equatorial radius the gravity field is "
         "referred to (j2Radius) where there is a field, else the mean radius.",
         moonSource="Satellite systems (Earth-Moon, Jupiter..Pluto; each moon has 'parent'): state = DE441 system "
-        "barycenter + Horizons state relative to it (see scripts/fetch-horizons.py: Horizons' SSB-centred Uranus/Neptune "
-        "are inconsistent with DE441's barycenters by 364/60 km), all members shifted together so the modelled bodies' "
+        "barycenter + Horizons state relative to it (see scripts/fetch-horizons.py: Horizons' SSB-centered Uranus/Neptune "
+        "are inconsistent with DE441's barycenters by 364/60 km), all members shifted together so the modeled bodies' "
         "center of mass is the barycenter; GM, J2, J4 and RADIUS from the satellite ephemeris Horizons uses "
         "(" + SAT_URL + " jup365, sat441, ura184_part-1, nep098_part-1, plu060 .cmt; Earth-Moon: DE440 header); "
-        "planet GM = that file's system GM minus the modelled moons and minus the unmodelled moons outside the "
-        "modelled moons' orbits (Hyperion, Phoebe, Helene; Nix, Hydra, Kerberos, Styx), which are left out; "
-        "unmodelled inner moons stay lumped in the planet; radius from " + SAT_PHYS_URL + ".",
+        "planet GM = that file's system GM minus the modeled moons and minus the unmodeled moons outside the "
+        "modeled moons' orbits (Hyperion, Phoebe, Helene; Nix, Hydra, Kerberos, Styx), which are left out; "
+        "unmodeled inner moons stay lumped in the planet; radius from " + SAT_PHYS_URL + ".",
         generatedBy="scripts/fetch-horizons.py",
         bodies=bodies,
         systemBarycenters=barycenters,
@@ -703,7 +703,7 @@ def main() -> None:
         construction="Members of satellite systems (Earth-Moon, Jupiter..Pluto): DE441 system barycenter + Horizons "
         "state relative to that barycenter (as in solar-system-j2000.json, without the shift); the planet entry is the "
         "center of mass of the planet and its lumped inner moons (planetCenterSamples: the planet's center); other "
-        "bodies: Horizons SSB-centred states.",
+        "bodies: Horizons SSB-centered states.",
         bodies=sat_refs,
         systemBarycenters=sys_refs,
     )

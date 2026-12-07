@@ -19,7 +19,7 @@
  *             size cap standing in for the 1 MB page limit
  *
  * Sparse GSIs (an item is indexed only if it has both index key attributes)
- * and INCLUDE projections are modelled.
+ * and INCLUDE projections are modeled.
  *
  * REQUEST VALIDATION, as real DynamoDB does it (validateRequest / validateItem):
  * every ExpressionAttributeNames / Values entry must be used by an expression
@@ -30,7 +30,7 @@
  * non-empty strings; numbers must be well-formed and at most 38 digits; items
  * at most 400 KB; Limit a positive integer; unknown request fields refused.
  *
- * NOT modelled: capacity, throttling and its retries, item size limits (400
+ * NOT modeled: capacity, throttling and its retries, item size limits (400
  * KB) and the byte-based 1 MB page limit (a fixed item count is used), GSI
  * replication lag (the fake's indexes are always consistent; the real ones
  * are eventually consistent, so a board read right after a submission may not

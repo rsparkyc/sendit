@@ -1,9 +1,9 @@
-# Planet and moon textures: sources, licences, processing
+# Planet and moon textures: sources, licenses, processing
 
 Every texture in this directory was made by `scripts/make-planet-textures.py` from the source
 listed below. The same table is published on the site at `/credits.html` (linked from the viewer).
 
-**Licence summary.** USGS and NASA Goddard (Visible Earth, Scientific Visualization Studio) products
+**License summary.** USGS and NASA Goddard (Visible Earth, Scientific Visualization Studio) products
 are works of the U.S. Government and in the public domain. The Jupiter map (PIA07782) and the
 Triton map (PIA18668) are NASA Photojournal images, released for public use under NASA's media
 usage guidelines and the JPL image use policy with the credit line given; no Creative Commons or
@@ -22,24 +22,24 @@ from west to east, so an east-positive map starts at `CenterLongitude + UpperLef
 west-positive one at `-(CenterLongitude - UpperLeftCornerX / R)` deg east. The output always starts
 at 0 deg east. The renderer places longitude 0 on the IAU prime meridian (src/app/body-rotation.ts).
 
-| Body | Source (URL) | Author / credit | Licence | Source convention | Gaps / notes |
+| Body | Source (URL) | Author / credit | License | Source convention | Gaps / notes |
 |---|---|---|---|---|---|
 | Earth | Blue Marble Next Generation w/ topography and bathymetry, April 2004, 5400 x 2700: https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/april/world.topo.bathy.200404.3x5400x2700.jpg (page: https://visibleearth.nasa.gov/images/73776) | NASA Earth Observatory / Reto Stockli, NASA GSFC | Public domain (NASA) | -180 to 180, east-positive, geodetic latitude | none |
 | Earth (night lights) | Black Marble 2016, 0.1 deg, 3600 x 1800: https://assets.science.nasa.gov/content/dam/science/esd/eo/images/imagerecords/144000/144898/BlackMarble_2016_01deg.jpg | NASA Earth Observatory / Joshua Stevens, Miguel Roman, NASA GSFC | Public domain (NASA) | -180 to 180, east-positive | one tier, 1024 x 512, shown only on the night side |
-| Moon | CGI Moon Kit, LROC WAC colour mosaic with poles, 4096 x 2048: https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_4k.tif (page: https://svs.gsfc.nasa.gov/4720) | NASA Scientific Visualization Studio, Ernie Wright; LRO/LROC (NASA/GSFC/Arizona State University) | Public domain (NASA SVS) | -180 to 180, east-positive (0 deg at centre) | none |
-| Mercury | MESSENGER MDIS global mosaic 250 m (2013): https://planetarymaps.usgs.gov/mosaic/Mercury_MESSENGER_mosaic_global_250m_2013.tif | USGS Astrogeology; NASA/JHUAPL/Carnegie Institution of Washington | Public domain (USGS) | Equirectangular, CenterLongitude 0, PositiveEast, planetocentric | none (greyscale) |
-| Mars | Viking MDIM 2.1 colour mosaic 925 m: https://planetarymaps.usgs.gov/mosaic/Mars_Viking_ClrMosaic_global_925m.tif | USGS Astrogeology; NASA Viking | Public domain (USGS) | Simple cylindrical, CenterLongitude 0, PositiveEast, planetocentric | colour is the USGS Viking colour product |
+| Moon | CGI Moon Kit, LROC WAC color mosaic with poles, 4096 x 2048: https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_4k.tif (page: https://svs.gsfc.nasa.gov/4720) | NASA Scientific Visualization Studio, Ernie Wright; LRO/LROC (NASA/GSFC/Arizona State University) | Public domain (NASA SVS) | -180 to 180, east-positive (0 deg at center) | none |
+| Mercury | MESSENGER MDIS global mosaic 250 m (2013): https://planetarymaps.usgs.gov/mosaic/Mercury_MESSENGER_mosaic_global_250m_2013.tif | USGS Astrogeology; NASA/JHUAPL/Carnegie Institution of Washington | Public domain (USGS) | Equirectangular, CenterLongitude 0, PositiveEast, planetocentric | none (grayscale) |
+| Mars | Viking MDIM 2.1 color mosaic 925 m: https://planetarymaps.usgs.gov/mosaic/Mars_Viking_ClrMosaic_global_925m.tif | USGS Astrogeology; NASA Viking | Public domain (USGS) | Simple cylindrical, CenterLongitude 0, PositiveEast, planetocentric | color is the USGS Viking color product |
 | Jupiter | Cassini's Best Maps of Jupiter, cylindrical map, PIA07782, 3601 x 1801: https://assets.science.nasa.gov/content/dam/science/psd/photojournal/pia/pia07/pia07782/PIA07782.jpg (page: https://science.nasa.gov/photojournal/cassinis-best-maps-of-jupiter-cylindrical-map/) | NASA/JPL/Space Science Institute | NASA Photojournal, public use with credit | planetocentric latitude, 360 deg of longitude; the longitude origin is not stated by the source, the map is placed with its left edge at 0 deg | Clouds drift relative to System III, so feature longitudes (e.g. the Great Red Spot) are those of December 2000, not of the simulated date; belts and zones are at the right latitudes |
-| Io | Galileo SSI / Voyager global colour merge 1 km: https://planetarymaps.usgs.gov/mosaic/Io_GalileoSSI-Voyager_Global_Mosaic_ClrMerge_1km.tif | USGS Astrogeology; NASA Galileo, Voyager | Public domain (USGS) | Simple cylindrical, CenterLongitude 0, PositiveWest, planetocentric | none |
+| Io | Galileo SSI / Voyager global color merge 1 km: https://planetarymaps.usgs.gov/mosaic/Io_GalileoSSI-Voyager_Global_Mosaic_ClrMerge_1km.tif | USGS Astrogeology; NASA Galileo, Voyager | Public domain (USGS) | Simple cylindrical, CenterLongitude 0, PositiveWest, planetocentric | none |
 | Europa | Voyager / Galileo SSI global mosaic 500 m: https://planetarymaps.usgs.gov/mosaic/Europa_Voyager_GalileoSSI_global_mosaic_500m.tif | USGS Astrogeology; NASA Galileo, Voyager | Public domain (USGS) | Simple cylindrical, CenterLongitude 180, PositiveWest, planetocentric | 4.3% never imaged: neutral fill |
-| Ganymede | Voyager / Galileo SSI global colour mosaic 1.4 km: https://planetarymaps.usgs.gov/mosaic/Ganymede_Voyager_GalileoSSI_Global_ClrMosaic_1435m.tif | USGS Astrogeology; NASA Galileo, Voyager | Public domain (USGS) | Equirectangular, CenterLongitude 180, PositiveEast, planetocentric | 3.6% neutral fill |
+| Ganymede | Voyager / Galileo SSI global color mosaic 1.4 km: https://planetarymaps.usgs.gov/mosaic/Ganymede_Voyager_GalileoSSI_Global_ClrMosaic_1435m.tif | USGS Astrogeology; NASA Galileo, Voyager | Public domain (USGS) | Equirectangular, CenterLongitude 180, PositiveEast, planetocentric | 3.6% neutral fill |
 | Callisto | Voyager / Galileo SSI global mosaic 1 km: https://planetarymaps.usgs.gov/mosaic/Callisto_Voyager_GalileoSSI_global_mosaic_1km.tif | USGS Astrogeology; NASA Galileo, Voyager | Public domain (USGS) | Simple cylindrical, CenterLongitude 180, PositiveWest, planetocentric | 3.8% neutral fill |
 | Titan | Cassini ISS global mosaic 4 km (P19658): https://planetarymaps.usgs.gov/mosaic/Titan_ISS_P19658_Mosaic_Global_4km.tif | USGS Astrogeology; NASA/JPL/Space Science Institute | Public domain (USGS) | Equirectangular, CenterLongitude 180, PositiveWest, planetocentric | near-infrared surface view through the haze, not Titan's orange visible appearance |
 | Tethys | Cassini global mosaic 293 m: https://planetarymaps.usgs.gov/mosaic/Tethys_Cassini_mosaic_global_293m.tif | USGS Astrogeology; NASA/JPL/Space Science Institute | Public domain (USGS) | Equirectangular, CenterLongitude 0, PositiveEast, planetocentric | none |
 | Dione | Cassini / Voyager global mosaic 154 m: https://planetarymaps.usgs.gov/mosaic/Dione_Cassini_Voyager_mosaic_global_154m.tif | USGS Astrogeology; NASA Cassini, Voyager | Public domain (USGS) | Equirectangular, CenterLongitude 0, PositiveEast, planetocentric | 0.1% neutral fill |
 | Rhea | Cassini / Voyager global mosaic 417 m: https://planetarymaps.usgs.gov/mosaic/Rhea_Cassini_Voyager_mosaic_global_417m.tif | USGS Astrogeology; NASA Cassini, Voyager | Public domain (USGS) | Simple cylindrical, CenterLongitude 180, PositiveWest, planetocentric | none |
 | Iapetus | Cassini / Voyager global mosaic 783 m: https://planetarymaps.usgs.gov/mosaic/Iapetus_Cassini_Voyager_mosaic_global_783m.tif | USGS Astrogeology; NASA Cassini, Voyager | Public domain (USGS) | Simple cylindrical, CenterLongitude 0, PositiveWest, planetocentric | none |
-| Triton | Voyager 2 global colour mosaic 600 m (PIA18668): https://planetarymaps.usgs.gov/mosaic/Triton_Voyager2_ClrMosaic_GlobalFill_600m.tif | Paul Schenk, Lunar and Planetary Institute; NASA/JPL (PIA18668), distributed by USGS | NASA Photojournal / USGS, public use with credit | Equirectangular, CenterLongitude 0, PositiveEast, planetocentric | Voyager 2 saw mainly the southern hemisphere; the source already fills unseen areas with flat tones, and the remaining 38.6% no-data pixels got our neutral fill |
+| Triton | Voyager 2 global color mosaic 600 m (PIA18668): https://planetarymaps.usgs.gov/mosaic/Triton_Voyager2_ClrMosaic_GlobalFill_600m.tif | Paul Schenk, Lunar and Planetary Institute; NASA/JPL (PIA18668), distributed by USGS | NASA Photojournal / USGS, public use with credit | Equirectangular, CenterLongitude 0, PositiveEast, planetocentric | Voyager 2 saw mainly the southern hemisphere; the source already fills unseen areas with flat tones, and the remaining 38.6% no-data pixels got our neutral fill |
 | Pluto | New Horizons LORRI/MVIC global mosaic 300 m (July 2017): https://planetarymaps.usgs.gov/mosaic/Pluto_NewHorizons_Global_Mosaic_300m_Jul2017_8bit.tif | USGS Astrogeology; NASA/JHUAPL/SwRI | Public domain (USGS) | Equirectangular, CenterLongitude 180, PositiveEast, planetographic (= planetocentric on a sphere); north = IAU positive pole | 31.9% (the southern hemisphere in polar night in 2015) neutral fill |
 | Charon | New Horizons LORRI/MVIC global mosaic 300 m (July 2017): https://planetarymaps.usgs.gov/mosaic/Charon_NewHorizons_Global_Mosaic_300m_Jul2017_8bit.tif | USGS Astrogeology; NASA/JHUAPL/SwRI | Public domain (USGS) | Simple cylindrical, CenterLongitude 0, PositiveEast, planetographic (sphere) | 33.9% neutral fill |
 
@@ -55,11 +55,11 @@ east and encodes them as WebP, and the deploy pipeline serves them from `/textur
 content-hashed names. The app fetches them only when a body is large on screen (README, "Planet
 textures").
 
-| Body | Source (URL) | Author / credit | Licence | Tiers (WebP quality) |
+| Body | Source (URL) | Author / credit | License | Tiers (WebP quality) |
 |---|---|---|---|---|
 | Earth | Blue Marble Next Generation w/ topography and bathymetry, April 2004, 21600 x 10800: https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/april/world.topo.bathy.200404.3x21600x10800.jpg (page: https://visibleearth.nasa.gov/images/73776) | NASA Earth Observatory / Reto Stockli, NASA GSFC | Public domain (NASA) | 4096 x 2048 (q80), 8192 x 4096 (q75) |
 | Earth (night lights) | Black Marble 2016, 3 km, 13500 x 6750: https://assets.science.nasa.gov/content/dam/science/esd/eo/images/imagerecords/144000/144898/BlackMarble_2016_3km.jpg (page: https://earthobservatory.nasa.gov/features/NightLights) | NASA Earth Observatory / Joshua Stevens, Miguel Roman, NASA GSFC | Public domain (NASA) | 4096 x 2048 (q80) |
-| Moon | CGI Moon Kit, LROC WAC colour mosaic with poles, 8192 x 4096: https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_8k.tif (page: https://svs.gsfc.nasa.gov/4720) | NASA Scientific Visualization Studio, Ernie Wright; LRO/LROC (NASA/GSFC/Arizona State University) | Public domain (NASA SVS) | 4096 x 2048 (q80), 8192 x 4096 (q75) |
+| Moon | CGI Moon Kit, LROC WAC color mosaic with poles, 8192 x 4096: https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_8k.tif (page: https://svs.gsfc.nasa.gov/4720) | NASA Scientific Visualization Studio, Ernie Wright; LRO/LROC (NASA/GSFC/Arizona State University) | Public domain (NASA SVS) | 4096 x 2048 (q80), 8192 x 4096 (q75) |
 
 ## Sources considered and not used
 
@@ -74,7 +74,7 @@ textures").
   would be allowed with attribution, but several of its maps (Venus atmosphere, Uranus, Neptune,
   the Sun) are partly artistic; the public-domain mission products are preferred. Not used.
 
-## Not textured (flat colour), and why
+## Not textured (flat color), and why
 
 - **Sun**: no public-domain equirectangular photosphere map; it stays an unlit emissive disc.
 - **Venus**: the only global maps are Magellan radar mosaics of the surface; Venus as seen is
@@ -82,10 +82,10 @@ textures").
 - **Saturn**: no public-domain global cylindrical map of the planet was found (only regional
   mosaics and non-map portraits). The rings are drawn from measured ring boundaries (see below).
 - **Uranus, Neptune**: no public-domain global maps (the visible discs are nearly featureless;
-  the maps in circulation are artistic or have unstated licences).
+  the maps in circulation are artistic or have unstated licenses).
 - **Ariel, Umbriel, Titania, Oberon**: the Voyager 2 maps found online (JPL Solar System
-  Simulator, 1440 x 720) state no licence, and no USGS public-domain release of global mosaics
-  was found; per the licensing rule they are left as coloured spheres.
+  Simulator, 1440 x 720) state no license, and no USGS public-domain release of global mosaics
+  was found; per the licensing rule they are left as colored spheres.
 
 ## Saturn's rings (schematic, not an image)
 

@@ -1,13 +1,13 @@
 /**
  * The compact always-visible readout: outcome (with an icon and words, never
- * colour alone) and the single most relevant number. Pure.
+ * color alone) and the single most relevant number. Pure.
  */
 import { errorCount, planErrors, type Objective } from './mission-layer';
 import { missionById } from './missions';
 import { bodyOrientation } from './orientation';
 import { BODIES, bodyIndex } from './physics';
 import { osculating, planeBasis, type OrbitState } from './orbit-elements';
-import { fromCentre, fromSurface } from './units';
+import { fromCenter, fromSurface } from './units';
 import type { AppState } from './store';
 
 export type Tone = 'ok' | 'fail' | 'busy' | 'info';
@@ -91,7 +91,7 @@ export function finalOrbit(s: AppState, bodyName: (id: string) => string): strin
   const ap = [...ext].reverse().find((e) => e.kind === 'apoapsis');
   if (!pe || !ap) return null;
   const inc = inclinationAt(body, pe.t, pe.rel);
-  return `${bodyName(body)} orbit Pe ${fromCentre(pe.distance, body)} · Ap ${fromCentre(ap.distance, body)}${Number.isFinite(inc) ? ` · i ${inc.toFixed(2)}°` : ''}`;
+  return `${bodyName(body)} orbit Pe ${fromCenter(pe.distance, body)} · Ap ${fromCenter(ap.distance, body)}${Number.isFinite(inc) ? ` · i ${inc.toFixed(2)}°` : ''}`;
 }
 
 export function statusOf(s: AppState, bodyName: (id: string) => string, orbitNow?: OrbitNow): Status {
@@ -107,7 +107,7 @@ export function statusOf(s: AppState, bodyName: (id: string) => string, orbitNow
     if (now) {
       // An orbit goal: the orbit at the time cursor, from orbit-elements.ts, exactly as the Orbit panel shows it.
       const { o } = now;
-      key = `At cursor · ${bodyName(body!)} orbit: Pe ${fromCentre(o.rp, body!)} · Ap ${o.bound ? fromCentre(o.ra, body!) : 'none (escape)'} · i ${o.incDeg.toFixed(2)}°`;
+      key = `At cursor · ${bodyName(body!)} orbit: Pe ${fromCenter(o.rp, body!)} · Ap ${o.bound ? fromCenter(o.ra, body!) : 'none (escape)'} · i ${o.incDeg.toFixed(2)}°`;
     } else if (tob?.kind === 'orbit' && body) {
       // No state at the cursor: the orbit reached at the end (last apsides about the body), from the same osculating maths.
       key = finalOrbit(s, bodyName) ?? `${bodyName(body)}: no closed orbit`;

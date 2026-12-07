@@ -12,7 +12,7 @@
  *       a periapsis (closest approach) of body with altitude in the band
  *       (and speed relative to the body at most maxSpeed).
  *   { kind: 'visit', body, within }
- *       a closest approach within `within` metres of the centre.
+ *       a closest approach within `within` meters of the center.
  *   { kind: 'orbit', body, periapsis: [lo, hi], apoapsis: [lo, hi],
  *     inclination?: [loDeg, hiDeg], reference?: 'equator' | 'frame', revolutions }
  *       distance extrema to body stay inside the bands (and the orbit plane
@@ -232,7 +232,7 @@ export interface MissionDefinition {
 
 /**
  * A distance a briefing mentions: an altitude above the body's reference
- * radius, a band of such altitudes, or a distance from the body's centre
+ * radius, a band of such altitudes, or a distance from the body's center
  * (m). Altitude and radius differ only by BodyData.referenceRadius.
  */
 export type BriefingDistance =
@@ -242,11 +242,11 @@ export type BriefingDistance =
 
 const kmText = (m: number) => `${Math.round(m / 1000).toLocaleString('en-US')} km`;
 
-/** Default rendering of a briefing distance (altitudes as "N km altitude", radii as "N km from the centre"). */
+/** Default rendering of a briefing distance (altitudes as "N km altitude", radii as "N km from the center"). */
 export function defaultBriefingDistance(d: BriefingDistance): string {
   if (d.kind === 'altitude') return `${kmText(d.value)} altitude`;
   if (d.kind === 'altitude-band') return `${Math.round(d.lo / 1000).toLocaleString('en-US')}–${kmText(d.hi)} altitude`;
-  return `${kmText(d.value)} from ${d.body === 'sun' ? 'the Sun' : d.body[0].toUpperCase() + d.body.slice(1)}’s centre`;
+  return `${kmText(d.value)} from ${d.body === 'sun' ? 'the Sun' : d.body[0].toUpperCase() + d.body.slice(1)}’s center`;
 }
 
 /** The briefing with its `{key}` distances rendered by `fmt` (default: defaultBriefingDistance). Unknown keys are left as they are. */

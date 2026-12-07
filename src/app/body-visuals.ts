@@ -10,7 +10,7 @@
  * rotation at simulation time t and frameAxes the ICRF -> frame rotation of the
  * current plotting frame (frames.ts), because the scene is drawn in frame
  * coordinates. The app passes the simulation time and frame axes each frame
- * (setTime, from main.ts); until it has, bodies stay flat-coloured. The image
+ * (setTime, from main.ts); until it has, bodies stay flat-colored. The image
  * credits link lives in the app's status bar (hud.ts).
  *
  * LOADING (tier choice: texture-tiers.ts). Nothing is fetched before the first frame is drawn.
@@ -20,7 +20,7 @@
  * calls for them (wantedTier), one fetch at a time, largest body first, streamed ones only after the page
  * has gone idle once. A fetch the body no longer wants (camera moved away, with hysteresis) is aborted.
  * A newly ready tier cross-fades in over FADE_MS (both maps sampled in the shader) so there is no pop.
- * The flat colour stays until a texture is decoded and uploaded, and stays for good if loading fails.
+ * The flat color stays until a texture is decoded and uploaded, and stays for good if loading fails.
  * Textures are decoded off the main thread (createImageBitmap) where available and uploaded before they
  * are shown. GPU memory is estimated (w * h * 4 * 4/3 with mipmaps) and held under a device-dependent
  * budget (gpuBudget) by evicting the least recently wanted textures; tiers above the one wanted are freed
@@ -83,7 +83,7 @@ interface BodyEntry {
   baseColor: THREE.Color;
   rotation: (typeof IAU_ROTATION)[string] | undefined;
   tiers: Slot[];
-  /** Index of the tier on the material (-1: flat colour); -2 forces the next show() to rebuild it. */
+  /** Index of the tier on the material (-1: flat color); -2 forces the next show() to rebuild it. */
   shown: number;
   /** Tier being cross-faded out (still sampled by the shader), and when the fade began. */
   fadeFrom: Slot | null;
@@ -160,7 +160,7 @@ export class BodyVisuals {
   };
   private readonly sunIndex: number;
   private readonly disabled: boolean;
-  /** Bytes fetched so far, cancelled and freed tiers (for tests and the HUD). */
+  /** Bytes fetched so far, canceled and freed tiers (for tests and the HUD). */
   readonly stats = { bytes: 0, requests: 0, gpuBytes: 0, evictions: 0, cancels: 0, frees: 0 };
 
   constructor(
@@ -263,7 +263,7 @@ export class BodyVisuals {
     return this.entries.find((e) => e.id === id)?.tiers.map((s) => s.spec.width) ?? [];
   }
 
-  /** Width of the tier each body shows now (0: flat colour), for tests. */
+  /** Width of the tier each body shows now (0: flat color), for tests. */
   shownWidths(): Record<string, number> {
     const out: Record<string, number> = {};
     for (const e of this.entries) if (e.material) out[e.id] = e.shown >= 0 ? e.tiers[e.shown].spec.width : 0;
@@ -431,7 +431,7 @@ export class BodyVisuals {
   }
 
   /**
-   * Put the best ready tier on the material (flat colour if none, or not oriented yet): the highest ready
+   * Put the best ready tier on the material (flat color if none, or not oriented yet): the highest ready
    * tier wanted within the last KEEP_MS; while the wanted tier is not ready, a sharper one already shown
    * stays. A change between two maps cross-fades over FADE_MS.
    */
@@ -566,9 +566,9 @@ export class BodyVisuals {
       })
       .catch(() => {
         if (abort.signal.aborted) {
-          s.state = 'none'; // cancelled: may be asked for again later
+          s.state = 'none'; // canceled: may be asked for again later
           this.stats.cancels++;
-        } else s.state = 'failed'; // flat colour (or the lower tier) stays
+        } else s.state = 'failed'; // flat color (or the lower tier) stays
       })
       .finally(() => {
         s.abort = null;

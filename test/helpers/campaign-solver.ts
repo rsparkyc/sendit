@@ -195,13 +195,13 @@ export function stageDvLeft(m: CompleteMission, p: MissionPlan, t: number): numb
 }
 
 export interface LegOptions {
-  /** True (default): centre the burn (all its pieces) on tc; false: start at tc. */
-  centre?: boolean;
+  /** True (default): center the burn (all its pieces) on tc; false: start at tc. */
+  center?: boolean;
 }
 
 /**
  * Append a logical burn of `dv` m/s in direction `dir` (orbital frame of
- * `body`), centred on (or starting at) absolute time tc: the active stage
+ * `body`), centered on (or starting at) absolute time tc: the active stage
  * fires; if it runs dry, it burns to depletion, a separation follows 1 s
  * later, and the next stage finishes in the same direction.
  */
@@ -228,7 +228,7 @@ export function appendLeg(m: CompleteMission, p: MissionPlan, tc: number, dv: nu
     prop = stages[k].wetMass - stages[k].dryMass;
   }
   const total = pieces.reduce((a, x) => a + x.dur, 0) + (pieces.length - 1);
-  let t = (o.centre ?? true ? tc - total / 2 : tc) - p.epoch;
+  let t = (o.center ?? true ? tc - total / 2 : tc) - p.epoch;
   const burns = p.burns.slice();
   const seps = (p.separations ?? []).slice();
   pieces.forEach((x, i) => {
@@ -368,7 +368,7 @@ export function burnTime(m0: number, dv: number, thrust: number, isp: number): n
 }
 
 /**
- * Append a burn centred on absolute time tc (orbital frame of `body`) that
+ * Append a burn centered on absolute time tc (orbital frame of `body`) that
  * turns the velocity into `target(rel)` (a function of the body-relative state
  * there), refined by fixed-point iteration on the flown state after the burn.
  */
@@ -479,7 +479,7 @@ export function solveDeparture(m: CompleteMission, l: LaunchChoice, p: PorkchopP
   const dU = asc.upperPropellant / mdotU;
   const dvU = veU * Math.log(asc.massAtInsertion / (asc.massAtInsertion - asc.upperPropellant));
   const veS = eS.isp * G0;
-  // Aim first as if the upper stage could fly it all (direction and centre), then split that burn:
+  // Aim first as if the upper stage could fly it all (direction and center), then split that burn:
   // the spacecraft gives what the upper stage's propellant cannot.
   const whole = correct(ins.y, ins.t, dep.burn).r2.burn;
   const dvWhole = veU * Math.log(asc.massAtInsertion / (asc.massAtInsertion - mdotU * whole.duration));

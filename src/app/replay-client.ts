@@ -6,7 +6,7 @@
  * plan is posted. While a run is in flight, newer requests wait and only the
  * newest is flown next (intermediate drag positions are skipped). If a run
  * has been propagating for longer than CANCEL_AFTER_MS when a newer edit
- * arrives, it is cancelled by terminating the worker; a spare worker, seeded
+ * arrives, it is canceled by terminating the worker; a spare worker, seeded
  * with the main thread's chunks, takes over at once. (replay is synchronous
  * and exposes no abort signal, so termination is the only way to stop it
  * mid-flight without SharedArrayBuffer; see the report.)

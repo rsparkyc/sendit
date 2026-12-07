@@ -8,18 +8,18 @@
  * barycenter, the planets Jupiter, Saturn, Uranus, Neptune and Pluto THEMSELVES
  * (not their system barycenters), then 18 major moons, each with `parent`
  * (the Moon's parent is Earth). Indices 0..10 keep the ids of the older
- * 11-body set. A planet's GM is the system GM minus its modelled moons and
- * minus any moon OUTSIDE the innermost modelled moon's orbit (an exterior mass
+ * 11-body set. A planet's GM is the system GM minus its modeled moons and
+ * minus any moon OUTSIDE the innermost modeled moon's orbit (an exterior mass
  * lumped into the planet adds a central pull the real system does not have:
  * Pluto's small moons made Charon drift 39.5 km/yr); the generator then shifts
- * the modelled bodies so their centre of mass is the system barycenter
- * (Saturn 173 m, Pluto 92 m). Unmodelled moons inside the orbits stay lumped in.
+ * the modeled bodies so their center of mass is the system barycenter
+ * (Saturn 173 m, Pluto 92 m). Unmodeled moons inside the orbits stay lumped in.
  *
  * MOON SELECTION. Required: Io, Europa, Ganymede, Callisto, Titan, Triton,
  * Charon. For the rest two numbers were used (GM from the JPL satellite
  * ephemeris headers, a = semi-major axis): the planet's displacement from its
  * system barycenter that the moon causes, GM_moon/GM_system * a (how wrong the
- * planet's position is if the moon is not modelled), and the moon's escape
+ * planet's position is if the moon is not modeled), and the moon's escape
  * speed sqrt(2 GM/R) (the largest deflection a flyby of it can give):
  *   Saturn: Iapetus 11.3 km / 0.57 km/s, Rhea 2.1 / 0.64, Dione 0.73 / 0.51,
  *     Tethys 0.32 / 0.39: included. Enceladus 0.045 / 0.24, Mimas 0.012 /
@@ -43,13 +43,13 @@
  *   Pluto: Nix, Hydra, Kerberos, Styx (GM < 0.003): left out, and (exterior
  *     to Charon) not lumped into Pluto.
  * Rule: include a moon if it moves its planet by > 0.25 km or can deflect a
- * spacecraft by > 0.35 km/s, or if leaving it out costs a modelled moon more
- * than its neighbours' error; and its period is not much shorter than Io's.
+ * spacecraft by > 0.35 km/s, or if leaving it out costs a modeled moon more
+ * than its neighbors' error; and its period is not much shorter than Io's.
  *
  * POLES: every zonal field turns with its body's IAU pole (see orientation.ts
  * and the TIME-DEPENDENT FORCES note in nbody.ts); `pole` in the data is that
  * model at J2000. solarSystemPhysics(..., { fixedPoles: true }) gives the
- * model-1 behaviour (pole frozen at J2000) for comparisons.
+ * model-1 behavior (pole frozen at J2000) for comparisons.
  *
  * GRAVITY FIELDS (data: jn, tesseral, fieldTaper; sources in
  * scripts/fetch-horizons.py; evaluation in gravity-field.ts):
@@ -104,7 +104,7 @@ export interface BodyData {
   /**
    * Reference radius, m: the equatorial radius the gravity field is referred
    * to (j2Radius) where there is a field, else the mean radius. Altitude above
-   * a body is distance from its centre minus this radius, everywhere (launch,
+   * a body is distance from its center minus this radius, everywhere (launch,
    * events, impact and atmosphere thresholds, objectives, planner, UI).
    */
   readonly referenceRadius: number;

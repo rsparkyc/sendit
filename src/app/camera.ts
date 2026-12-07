@@ -1,9 +1,9 @@
 /**
- * Orbit camera around a focus point, in frame coordinates (float64, metres).
+ * Orbit camera around a focus point, in frame coordinates (float64, meters).
  * Zoom is exponential in distance and smoothed, so one wheel gesture feels the
  * same in low orbit and at 30 AU. Switching focus glides from the old point.
  * Frame z is "up" and dragging turns about it (ecliptic north for the
- * barycentre and the Sun, the centre body's north pole for a body-centred
+ * barycenter and the Sun, the center body's north pole for a body-centered
  * inertial or surface frame, the orbit normal for a rotating frame).
  */
 export const MIN_DISTANCE = 1; // m

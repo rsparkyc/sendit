@@ -94,7 +94,7 @@ jobs:
     environment:
       name: production
       url: ${{ vars.SITE_URL }}
-    # One deploy at a time, never cancelled half-way. A newer queued deploy replaces an older queued one.
+    # One deploy at a time, never canceled half-way. A newer queued deploy replaces an older queued one.
     concurrency:
       group: deploy-production
       cancel-in-progress: false
@@ -175,7 +175,7 @@ jobs:
         if: steps.guard.outputs.skip != 'true'
         run: sh core/scripts/build-web.sh
 
-      - name: Build the leaderboard bundle (expected catalogue)
+      - name: Build the leaderboard bundle (expected catalog)
         if: steps.guard.outputs.skip != 'true'
         run: |
           pnpm build:leaderboard

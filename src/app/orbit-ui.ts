@@ -14,7 +14,7 @@ import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextT
 import { latLon, osculating, planeBasis, type OrbitState } from './orbit-elements';
 import { BODIES, bodyIndex } from './physics';
 import type { AppState, Store } from './store';
-import { distanceRow, fromCentre, onDistanceMode } from './units';
+import { distanceRow, fromCenter, onDistanceMode } from './units';
 import type { TrajectoryEvent } from './mission-layer';
 
 export interface OrbitSource {
@@ -74,7 +74,7 @@ export class OrbitPanel {
   private readonly note = el('div', { className: 'hint orbit-note', textContent: 'Osculating elements: the two-body orbit that matches the position and velocity at this instant. This is an N-body flight, so they drift as other bodies and the planet’s oblateness pull; the replay’s real next apsis is shown alongside when known.' });
   /**
    * The same readout as one line, for the strip above the timeline (wide mode): the orbit at the time cursor,
-   * labelled so, next to the map and visible from every tab. "Details" opens the full panel.
+   * labeled so, next to the map and visible from every tab. "Details" opens the full panel.
    */
   readonly strip = el('div', { className: 'orbit-strip', role: 'status' });
   private readonly stripText = el('span', { className: 'os-text' });
@@ -131,11 +131,11 @@ export class OrbitPanel {
       const st0 = this.src.stage(t - s.plan.epoch);
       setText(this.stripText, [
         `${B.name}${this.pinned ? ' (pinned)' : ''}`,
-        `Pe ${fromCentre(o.rp, id)}`,
-        `Ap ${o.bound ? fromCentre(o.ra, id) : 'escape'}`,
+        `Pe ${fromCenter(o.rp, id)}`,
+        `Ap ${o.bound ? fromCenter(o.ra, id) : 'escape'}`,
         `i ${o.incDeg.toFixed(2)}°`,
         o.bound ? `T ${dur(o.period)}` : `v∞ ${ms(o.vInf)}`,
-        /^Altitude/.test(dl) ? `now ${dv} alt` : /^Radius/.test(dl) ? `now ${dv} radius` : `now ${dv} from the centre`,
+        /^Altitude/.test(dl) ? `now ${dv} alt` : /^Radius/.test(dl) ? `now ${dv} radius` : `now ${dv} from the center`,
         `${ms(o.speed)}`,
         st0 ? `${st0.tag} ${Math.round(this.sc[6]).toLocaleString('en-US')} kg` : '',
       ].filter(Boolean).join(' · '));
@@ -158,8 +158,8 @@ export class OrbitPanel {
     else rows.push(['Mass', `${Math.round(this.sc[6]).toLocaleString('en-US')} kg`]);
     // Orbit.
     head(`Orbit (osculating, ${plane})`);
-    rows.push(['Periapsis', fromCentre(o.rp, id)]);
-    rows.push(['Apoapsis', o.bound ? fromCentre(o.ra, id) : 'none (escape)', o.bound ? undefined : 'na']);
+    rows.push(['Periapsis', fromCenter(o.rp, id)]);
+    rows.push(['Apoapsis', o.bound ? fromCenter(o.ra, id) : 'none (escape)', o.bound ? undefined : 'na']);
     rows.push(['Semi-major axis', o.bound ? `${kmv(o.a)} radius` : `${kmv(o.a)} radius (hyperbolic)`]);
     rows.push(['Eccentricity', o.e.toFixed(6)]);
     rows.push(['Inclination', `${o.incDeg.toFixed(3)}°`]);
@@ -177,9 +177,9 @@ export class OrbitPanel {
     const ev = this.nextEvent(r.result.events, id, t);
     const at = (dt: number) => (Number.isFinite(dt) ? `in ${dur(dt)} · ${fmtTime(t + dt - s.plan.epoch, 0)}` : '—');
     rows.push(['Periapsis (osculating)', at(o.toPeriapsis)]);
-    if (ev.peri) rows.push(['Periapsis (replay)', `in ${dur(ev.peri.t - t)} · ${fromCentre(ev.peri.distance, id)}`, 'real']);
+    if (ev.peri) rows.push(['Periapsis (replay)', `in ${dur(ev.peri.t - t)} · ${fromCenter(ev.peri.distance, id)}`, 'real']);
     rows.push(['Apoapsis (osculating)', o.bound ? at(o.toApoapsis) : '— (not bound)', o.bound ? undefined : 'na']);
-    if (ev.apo) rows.push(['Apoapsis (replay)', `in ${dur(ev.apo.t - t)} · ${fromCentre(ev.apo.distance, id)}`, 'real']);
+    if (ev.apo) rows.push(['Apoapsis (replay)', `in ${dur(ev.apo.t - t)} · ${fromCenter(ev.apo.distance, id)}`, 'real']);
     rows.push(['Ascending node', o.raanDeg === null ? 'undefined (equatorial)' : at(o.toAscending)]);
     rows.push(['Descending node', o.raanDeg === null ? 'undefined (equatorial)' : at(o.toDescending)]);
     this.grid.replaceChildren(...rows.map(([k, v, cls]) => cls === 'h'

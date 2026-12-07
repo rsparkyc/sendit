@@ -10,7 +10,7 @@ import { withHidden } from './group';
 import { reverify, REVERIFY_MAX_STEPS } from './reverify';
 import { configFromEnv } from './config';
 import { fixedLaunch, OLD_VERSION_MESSAGE, vehicleLaunch } from '../../src/mission/objectives';
-import { catalogueStages, PARKING_BAND } from '../../src/mission/vehicles';
+import { catalogStages, PARKING_BAND } from '../../src/mission/vehicles';
 import { CONFIG, CRAFT, encode, fakeFly, Harness, plan, secret, SITES_MISSION, TEST_MISSION, testEngine } from './test-kit';
 
 const DAY = 86400;
@@ -347,7 +347,7 @@ describe('routing', () => {
 
 describe('re-verification', () => {
   /** The same engine under a different physics build (data fingerprint). */
-  const rebuilt = (e: Engine, fp: string, fly = fakeFly): Engine => testEngine({ catalogue: [TEST_MISSION], fly, physics: { model: e.model, fingerprint: fp } });
+  const rebuilt = (e: Engine, fp: string, fly = fakeFly): Engine => testEngine({ catalog: [TEST_MISSION], fly, physics: { model: e.model, fingerprint: fp } });
 
   it('after a physics change boards are empty until re-verified; re-verification keeps what still succeeds', async () => {
     const h = new Harness();
@@ -388,7 +388,7 @@ describe('re-verification', () => {
     const h = new Harness();
     await h.submit(1, plan(h.engine, { burns: [100] }));
     const v4 = { ...TEST_MISSION, version: 4 };
-    const e4 = testEngine({ catalogue: [v4], fly: fakeFly });
+    const e4 = testEngine({ catalog: [v4], fly: fakeFly });
     const s = await reverify({ engine: e4, store: h.store, mission: e4.mission(TEST_MISSION.id)!, from: V });
     expect(s.written).toBe(1);
     h.setEngine(e4);
@@ -405,7 +405,7 @@ describe('re-verification when the verifier gives no verdict', () => {
    * (a Lambda timeout or outage, as lambda-invoke.ts throws it), a reply to send instead, or undefined to answer.
    */
   const faulty = (fail: (req: VerifierRequest, burn: number | undefined) => Error | Awaited<ReturnType<Invoke>> | undefined, calls: VerifierRequest[] = []) => {
-    const ts = createTsEngine({ catalogue: [TEST_MISSION], fly: fakeFly });
+    const ts = createTsEngine({ catalog: [TEST_MISSION], fly: fakeFly });
     const inner = tsInvoke(ts);
     const invoke: Invoke = async (req) => {
       calls.push(req);
@@ -414,7 +414,7 @@ describe('re-verification when the verifier gives no verdict', () => {
       if (f instanceof Error) throw f;
       return f ?? inner(req);
     };
-    return createEngine({ catalogue: [TEST_MISSION], invoke, physics: { model: ts.model, fingerprint: 'feedf00d' } });
+    return createEngine({ catalog: [TEST_MISSION], invoke, physics: { model: ts.model, fingerprint: 'feedf00d' } });
   };
   const setup = async () => {
     const h = new Harness();
@@ -482,13 +482,13 @@ describe('re-verification when the verifier gives no verdict', () => {
 });
 
 describe('a mission version that adds a launch vehicle', () => {
-  const v4 = { ...TEST_MISSION, version: 4, rules: { ...TEST_MISSION.rules, vehicle: vehicleLaunch(catalogueStages('falcon-9'), PARKING_BAND) } };
+  const v4 = { ...TEST_MISSION, version: 4, rules: { ...TEST_MISSION.rules, vehicle: vehicleLaunch(catalogStages('falcon-9'), PARKING_BAND) } };
 
   it('refuses plans made for the previous version with the editor’s reason, and re-verification does not carry them over', async () => {
     const h = new Harness();
     const old = plan(h.engine, { burns: [100] });
     expect((await h.submit(1, old)).status).toBe(200);
-    const e4 = testEngine({ catalogue: [v4], fly: fakeFly });
+    const e4 = testEngine({ catalog: [v4], fly: fakeFly });
     const lines: string[] = [];
     const s = await reverify({ engine: e4, store: h.store, mission: e4.mission(TEST_MISSION.id)!, from: V, log: (l) => lines.push(l) });
     expect(s).toMatchObject({ entries: 1, plansFlown: 1, written: 0 });
@@ -653,7 +653,7 @@ describe('launch sites: per-site and all-sites boards', () => {
       const v = fakeFly(p, m, o);
       return p.start.kind === 'launch' && p.start.site === 'equator' ? { ...v, success: false } : v;
     };
-    const e2 = testEngine({ catalogue: [SITES_MISSION], fly: fly2, physics: { model: h.engine.model, fingerprint: 'feedf00d' } });
+    const e2 = testEngine({ catalog: [SITES_MISSION], fly: fly2, physics: { model: h.engine.model, fingerprint: 'feedf00d' } });
     h.setEngine(e2);
     expect((await h.board('deltaV', 20, undefined, 'all')).body.entries).toEqual([]);
     const s = await reverify({ engine: e2, store: h.store, mission: e2.mission(SITES_MISSION.id)! });

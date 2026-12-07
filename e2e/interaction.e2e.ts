@@ -86,7 +86,7 @@ test.describe('desktop', () => {
     expect(await time.locator('.tn-ctl > *').count()).toBe(1);
     expect(await time.locator('.tn-steps > .tn-pad').count()).toBe(1);
     await expect(pro.locator('.tn-pad')).toContainText('drag');
-    // No native tooltips on the step buttons and strip (they covered the neighbours).
+    // No native tooltips on the step buttons and strip (they covered the neighbors).
     expect(await pro.locator('.tn-steps [title]').count()).toBe(0);
     await page.locator('.panel.nodes').screenshot({ path: `${SHOTS}/1-node-controls-1280.png` });
 

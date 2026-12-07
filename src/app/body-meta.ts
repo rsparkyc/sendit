@@ -1,7 +1,7 @@
 /**
  * Display metadata derived from body data: parent body (for orbit periods and
- * label priority), orbital period, colour. Pure; works for any body list, so
- * new moons need no code here (a colour entry is optional).
+ * label priority), orbital period, color. Pure; works for any body list, so
+ * new moons need no code here (a color entry is optional).
  */
 
 export interface BodyLike {
@@ -34,7 +34,7 @@ const COLORS: Readonly<Record<string, string>> = {
   pluto: '#c9b49a',
 };
 
-/** Deterministic pleasant colour for bodies without an entry. */
+/** Deterministic pleasant color for bodies without an entry. */
 function fallbackColor(id: string): string {
   let h = 0;
   for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
