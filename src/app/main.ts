@@ -24,6 +24,7 @@ import { Timeline } from './timeline';
 import { fromSurface, onDistanceMode, setDistanceMode } from './units';
 import { mul3 } from './body-rotation';
 import { computeFrame, frameCenter, frameKey, newFrameState, parseFrameKey, toFrame, type FrameSpec } from './frames';
+import { LAGRANGE_NAMES, lagrangeDescription, lagrangePair, lagrangePoints } from './lagrange';
 import { Hud, type Readout } from './hud';
 import { bodyOrientation, displayPole } from './orientation';
 import { Layout } from './layout';
@@ -254,7 +255,7 @@ function labelPick(key: string): void {
     showTapPop(t - store.get().plan.epoch, at.x, at.y, `${c.ascending ? 'Ascending' : 'Descending'} node: the orbit crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination. A plane change is cheapest here.`);
     return;
   }
-  if (key.startsWith('site:') || key.startsWith('ax')) {
+  if (key.startsWith('site:') || key.startsWith('ax') || key.startsWith('lp:')) {
     const m = siteAndAxisTitles.get(key);
     if (m) showTapPop(null, at.x, at.y, m);
     return;
@@ -739,7 +740,11 @@ function focusAt(x: number, y: number, touch: boolean, preferKey?: string): void
     if (c.key.startsWith('sep:')) store.set({ selectedSeparation: Number(c.key.slice(4)), selectedNode: null });
     if (c.key.startsWith('ev:')) store.set({ selectedEvent: Number(c.key.slice(3)) });
     if (t !== null) focusCraftAt(t);
-  } else if (c.kind === 'site') focusSite(c.key);
+  } else if (c.kind === 'site') {
+    // Lagrange points are not a camera focus (yet): a double tap explains them, as a single tap does.
+    if (c.key.startsWith('lp:')) labelPick(c.key);
+    else focusSite(c.key);
+  }
   else if (c.kind === 'body') {
     const i = Number(c.key);
     if (s.focus !== i) store.set({ focus: i });
@@ -1397,6 +1402,8 @@ const ROT_S = new Float64Array(9);
 /** "Cape Canaveral SFS SLC-40, Florida, USA" -> "Cape Canaveral". */
 const ROT_F = new Float64Array(9);
 const sitePos = new Float64Array(3);
+const lagrangeIcrf = new Float64Array(15);
+const lagrangeFrame = new Float64Array(3);
 
 /**
  * Whether a frame-coordinate point is hidden behind a body as seen from the
@@ -1709,6 +1716,19 @@ function tick(now: number): void {
             items.push({ key, text: sel || pxE > 320 ? siteShort(site.name) : '', color: MAP.site, priority: sel ? 500 : 40, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: `marker site${sel ? ' selected' : ''}`, title, occluded: on && behindBody(sitePos, 0) });
           }
         }
+      }
+    }
+    // Lagrange points of the rotating frame's pair (or the focused body's): fixed in that frame.
+    const lp = lagrangePair(viewSettings.lagrange, frame, s.focus === SPACECRAFT ? null : s.focus, PARENTS);
+    if (lp && lagrangePoints(lp[0], lp[1], pos, vel, BODY_GM, lagrangeIcrf)) {
+      const [pa, pb] = [BODIES[lp[0]].name, BODIES[lp[1]].name];
+      for (let k = 0; k < 5; k++) {
+        toFrame(fs, lagrangeIcrf, 3 * k, lagrangeFrame, 0);
+        const on = scene.project(lagrangeFrame, 0, camera.position, proj);
+        const key = `lp:${lp[0]}:${lp[1]}:${k}`;
+        const title = lagrangeDescription(k, pa, pb);
+        siteAndAxisTitles.set(key, title);
+        items.push({ key, text: LAGRANGE_NAMES[k], color: MAP.lagrange, priority: 450, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: 'marker lagrange', title, occluded: on && behindBody(lagrangeFrame, 0) });
       }
     }
     // Reference geometry overlays.

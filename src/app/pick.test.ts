@@ -29,7 +29,7 @@ describe('pickTarget precedence', () => {
     expect(pickTarget([])).toBeNull();
   });
   it('label keys map to kinds', () => {
-    expect(['sc', 'node:1', 'burn:0:s', 'ev:3', 'pn:2', 'site:ksc', '4', 'axN'].map(kindOfLabel)).toEqual(['spacecraft', 'node', 'node', 'event', 'event', 'site', 'body', null]);
+    expect(['sc', 'node:1', 'burn:0:s', 'ev:3', 'pn:2', 'site:ksc', 'lp:3:9:0', '4', 'axN'].map(kindOfLabel)).toEqual(['spacecraft', 'node', 'node', 'event', 'event', 'site', 'site', 'body', null]);
   });
   it('double tap: close in time and place only', () => {
     expect(isDoubleTap({ t: 0, x: 0, y: 0 }, 200, 10, 10)).toBe(true);

@@ -53,7 +53,7 @@ export function kindOfLabel(key: string): PickKind | null {
   if (key === 'sc') return 'spacecraft';
   if (key.startsWith('node:') || key.startsWith('burn:') || key.startsWith('sep:')) return 'node';
   if (key.startsWith('ev:') || key.startsWith('pn:')) return 'event';
-  if (key.startsWith('site:')) return 'site';
+  if (key.startsWith('site:') || key.startsWith('lp:')) return 'site'; // launch sites and Lagrange points: tap to explain
   if (/^\d+$/.test(key)) return 'body';
   return null;
 }

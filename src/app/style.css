@@ -530,7 +530,9 @@ html.touch .fctl .btn.small { min-width: 44px; flex: 1 0 44px; }
 .label.marker.pnode .dot { border-radius: 0; width: 0; height: 0; left: -5px; top: -7px; background: none !important; box-shadow: none; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 9px solid #c9a2ff; }
 .label.marker.pnode.desc .dot { border-bottom: 0; border-top: 9px solid #c9a2ff; top: -2px; }
 .label.marker.pnode .text { color: #dcc6ff; }
-.label.marker.site .dot { border-radius: 1px; width: 7px; height: 7px; left: -3.5px; top: -3.5px; }
+.label.marker.lagrange .dot { border-radius: 0; width: 7px; height: 7px; left: -3.5px; top: -3.5px; transform: rotate(45deg); background: none !important; border: 1.5px solid #ffb070; box-sizing: border-box; }
+.label.marker.lagrange .text { color: #ffcf9e; }
+.label.marker.site .dot {border-radius: 1px; width: 7px; height: 7px; left: -3.5px; top: -3.5px; }
 .label.marker.site .text { color: #a8f0c0; }
 .label.marker.site.selected .dot { width: 11px; height: 11px; left: -5.5px; top: -5.5px; box-shadow: 0 0 0 2px #000, 0 0 0 4px #7dffb0; }
 .label.marker.site.selected .text { color: #fff; font-weight: 600; background: rgba(20,60,35,0.7); }
