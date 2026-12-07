@@ -1,7 +1,7 @@
 /**
  * Ascent model: what a launch costs. For a vehicle launch (plan.ts, a
- * 'launch' start with ascent: 'vehicle') the stages below the spacecraft fly
- * the ascent to the parking orbit ANALYTICALLY: nothing is flown through the
+ * 'launch' start with ascent: 'vehicle') the stages below the spacecraft (and
+ * the spacecraft, if they fall short) fly the ascent to the parking orbit ANALYTICALLY: nothing is flown through the
  * atmosphere in the N-body integrator. The model computes how much
  * propellant that takes and so what the stage that reaches orbit has left at
  * insertion, which is where the flight begins.
@@ -47,9 +47,15 @@
  *    dry mass drops); the stage burning when vGoal is reached is the UPPER
  *    stage. If the target is above hP the vehicle coasts on the transfer
  *    ellipse (perigee hP, apogee target) and the upper stage (then the next,
- *    if it runs dry) circularises impulsively at apogee. The spacecraft (the
- *    last stage) never flies the ascent: if the lower stages cannot reach
- *    orbit the launch is invalid.
+ *    if it runs dry, up to the spacecraft) circularises impulsively at apogee.
+ *  - The lower stages fly the ascent first. If they run dry short of vGoal,
+ *    the SPACECRAFT (the last stage) continues as the last ascent stage: the
+ *    same gravity turn and level-flight hold, on its own propellant, with its
+ *    own kick search over all the stages. It is then the upper stage and the
+ *    flight starts with what it has left. A vehicle whose lower stages reach
+ *    orbit computes exactly as it did before the spacecraft could fly the
+ *    ascent (the lower-stage-only search runs first and is kept). Only if
+ *    the spacecraft runs dry too is the launch invalid.
  *  - Reported: the delta-v the stages delivered (vacuum rocket equation over
  *    each stage's real mass change, everything above it as payload): the
  *    "ascent delta-v" that the scoring quantity (replay.ts totalDeltaV)

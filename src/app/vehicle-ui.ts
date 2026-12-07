@@ -110,8 +110,8 @@ export class VehiclePanel {
     const cat = catalogueMatch(plan.lowerStages);
     this.editBar.style.display = locked ? 'none' : '';
     setText(this.note, locked
-      ? `This mission fixes the vehicle${cat ? `: ${cat.name}` : ''} with its spacecraft on top. You choose the site, azimuth and parking altitude (Start); the ascent is paid for in upper-stage propellant.`
-      : rows.length === 1 ? 'Spacecraft only: it is delivered free to the parking orbit (no ascent is charged). Pick a vehicle preset or add a stage to fly a launch vehicle.' : `${cat ? cat.name : 'Custom vehicle'}: the lower stages fly the ascent (computed, not flown); burns after insertion use the lowest remaining stage.`);
+      ? `This mission fixes the vehicle${cat ? `: ${cat.name}` : ''} with its spacecraft on top. You choose the site, azimuth and parking altitude (Start); the ascent is paid for in upper-stage propellant (and the spacecraft's, if the lower stages fall short).`
+      : rows.length === 1 ? 'Spacecraft only: it is delivered free to the parking orbit (no ascent is charged). Pick a vehicle preset or add a stage to fly a launch vehicle.' : `${cat ? cat.name : 'Custom vehicle'}: the lower stages fly the ascent (computed, not flown), and the spacecraft finishes it on its own propellant if they fall short; burns after insertion use the lowest remaining stage.`);
     // Totals.
     const budget = rows.reduce((x, y) => x + y.deltaV, 0);
     const ok = a && a.ok ? a : null;
@@ -319,11 +319,13 @@ export class LaunchFeedback {
     }
     const up = rows[a.upperStage];
     const left = stagePlan(plan, a)[a.upperStage];
+    const scFinishes = a.upperStage === rows.length - 1;
     const L = a.losses;
     const req = L.orbitalSpeed + L.rotation + L.gravity + L.drag + L.backPressure + L.steering + L.circularization;
     this.summary.className = 'ascent-summary';
     this.summary.innerHTML = this.costLine(plan, a) +
-      `<div class="kv big"><span>Upper stage left at insertion</span><b class="upper-reserve">${fmtDv(stagePlanDv(plan, a))} · ${fmtKg(a.upperPropellant)}</b></div>` +
+      (scFinishes ? `<div class="hint sc-finishes">The lower stages fall short: the spacecraft finishes the ascent, spending ${fmtKg(a.stages[a.upperStage]?.propellantUsed ?? 0)} (${fmtDv(a.stages[a.upperStage]?.deltaV ?? 0)}).</div>` : '') +
+      `<div class="kv big"><span>${scFinishes ? 'Spacecraft' : 'Upper stage'} left at insertion</span><b class="upper-reserve">${fmtDv(stagePlanDv(plan, a))} · ${fmtKg(a.upperPropellant)}</b></div>` +
       `<div class="kv"><span>Reaches orbit on</span><b>${esc(up?.tag ?? '')} ${esc(up?.name ?? '')}</b></div>` +
       `<div class="kv"><span>Ascent Δv required</span><b class="ascent-required">${fmtDv(req)}</b></div>` +
       (left.requested > 0 ? `<div class="kv"><span>After your nodes on ${esc(up?.tag ?? '')}</span><b>${fmtKg(left.left)} · ${fmtDv(left.dvLeft)}</b></div>` : '');
@@ -450,8 +452,8 @@ export class LaunchFeedback {
     }
     const unit = kind === 'alt' ? (radius ? 'Parking orbit, km radius (from Earth’s centre)' : 'Parking orbit, km alt') : 'Azimuth (inclination above)';
     const pending = S.pts.some((p) => p === null);
-    box.innerHTML = `<div class="chart-title">Upper-stage Δv left (m/s) vs ${kind === 'alt' ? (radius ? 'parking radius' : 'parking altitude') : 'azimuth'}${pending ? ' <span class="computing">computing…</span>' : ''}</div>` +
-      `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Upper-stage delta-v left at insertion against ${kind === 'alt' ? (radius ? 'parking radius' : 'parking altitude') : 'azimuth'}; tap or drag to set">${parts.join('')}<text class="xl" x="${(ml + W - mr) / 2}" y="${H - 2}" text-anchor="middle">${esc(unit)}</text></svg>` +
+    box.innerHTML = `<div class="chart-title">Δv left at insertion (m/s) vs ${kind === 'alt' ? (radius ? 'parking radius' : 'parking altitude') : 'azimuth'}${pending ? ' <span class="computing">computing…</span>' : ''}</div>` +
+      `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Delta-v left at insertion on the stage that reaches orbit, against ${kind === 'alt' ? (radius ? 'parking radius' : 'parking altitude') : 'azimuth'}; tap or drag to set">${parts.join('')}<text class="xl" x="${(ml + W - mr) / 2}" y="${H - 2}" text-anchor="middle">${esc(unit)}</text></svg>` +
       `<div class="chart-read">${this.readout(kind, cur)}</div>`;
   }
 
@@ -462,7 +464,8 @@ export class LaunchFeedback {
     const radius = distanceMode() === 'radius';
     const xs = kind === 'alt' ? `${Math.round((x + (radius ? bodyRadius('earth') : 0)) / 1000).toLocaleString('en-US')} km ${radius ? 'radius' : 'alt'}` : `azimuth ${(((x % 360) + 360) % 360).toFixed(1)}°`;
     if (!p) return `${xs}: computing…`;
-    return p.ok ? `${xs}: ≈ ${fmtDv(interp(S, x))} left on the upper stage${this.dragging ? ' · release to set' : ''}` : `${xs}: cannot reach orbit (${esc(p.reason)})`;
+    const sc = p.ok && p.stage === stageRows(this.ctx.store.get().plan).length - 1;
+    return p.ok ? `${xs}: ≈ ${fmtDv(interp(S, x))} left on the ${sc ? 'spacecraft (it finishes the ascent)' : 'upper stage'}${this.dragging ? ' · release to set' : ''}` : `${xs}: cannot reach orbit (${esc(p.reason)})`;
   }
 
   /**

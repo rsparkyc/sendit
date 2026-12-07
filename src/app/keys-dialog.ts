@@ -52,7 +52,7 @@ export const LEGEND: Rows = [
 /** The panels, briefly (README "Flight-plan editor" says the same). */
 export const PANELS: Rows = [
   ['Vehicle', 'The stack, stage by stage: masses, engines, thrust-to-weight, delta-v with everything above it. A mission\'s vehicle is read-only; in Sandbox it is an editor (presets, add / remove / reorder stages)'],
-  ['Start → launch feedback', 'What the ascent costs (total Δv includes it), which stage reaches orbit and what the upper stage has left; two charts of that against parking altitude and azimuth: tap or drag one to set the value'],
+  ['Start → launch feedback', 'What the ascent costs (total Δv includes it), which stage reaches orbit and what the upper stage (or the spacecraft, if it finishes the ascent) has left; two charts of that against parking altitude and azimuth: tap or drag one to set the value'],
   ['Separations', 'Flight actions like burns: “Separation at cursor”, or “separate after” a burn. Burns after a separation are fired by the next stage'],
   ['Orbit', 'The orbit at the time cursor about the dominant (or a pinned) body: osculating elements, i.e. the two-body orbit matching this instant, which drift in an N-body flight; the replay\'s real next apsis alongside. The status bar shows the same orbit'],
   ['Time display', 'Mission elapsed time (T+), UTC or TDB, in View or by tapping the time under the timeline / in the status bar; every point in time follows it. The transfer planner keeps calendar dates, with T+ alongside'],

@@ -479,7 +479,7 @@ export function validatePlanIssues(plan: MissionPlan, opts: ValidateOptions = {}
     else lower.forEach((st, k) => stageOk(st, `lowerStages[${k}]`, (i) => `lowerStages[${k}].engines[${i}]`));
   }
   const stages: readonly (Stage | undefined)[] = Array.isArray(lower) && lower.length <= L.maxStages - 1 ? [...lower, plan.spacecraft] : [plan.spacecraft];
-  if (isFlownLaunch(st) && !(Array.isArray(lower) && lower.length >= 1)) add('stages', 'lowerStages', 'a vehicle launch needs at least one stage below the spacecraft (the spacecraft never flies the ascent)');
+  if (isFlownLaunch(st) && !(Array.isArray(lower) && lower.length >= 1)) add('stages', 'lowerStages', 'a vehicle launch needs at least one stage below the spacecraft (the spacecraft rides on a launch vehicle)');
 
   const burns = plan.burns;
   if (!Array.isArray(burns) || burns.length > L.maxBurns) add('burns', 'burns', `at most ${L.maxBurns} burns`);
