@@ -553,6 +553,12 @@ html.touch .fctl .btn.small { min-width: 44px; flex: 1 0 44px; }
 .gizmo .gz-handle.minus::before { background: rgba(0,0,0,0.55); }
 .gizmo .gz-label { position: relative; font: 700 8.5px/1 var(--mono); letter-spacing: -0.02em; color: var(--gz); text-shadow: 0 0 2px #000; }
 .gizmo .gz-handle.plus .gz-label { color: #000; text-shadow: none; }
+.gizmo .gz-icon { display: none; position: relative; width: 24px; height: 24px; fill: none; stroke: var(--gz); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: var(--gz-op, 1); scale: var(--gz-scale, 1); filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
+.gizmo .gz-icon .f { fill: var(--gz); stroke: none; }
+/* Orbital frame: navball markers on a dark disc; the text label stays for assistive tech and tests. */
+.gizmo.orbital .gz-icon { display: block; }
+.gizmo.orbital .gz-handle::before { background: rgba(0,0,0,0.6); inset: 6px; }
+.gizmo.orbital .gz-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .gizmo .gz-grip { left: 0; top: 0; }
 .gizmo .gz-grip::before { content: ''; position: absolute; inset: 12px; border-radius: 50%; border: 2px dashed var(--gz); box-shadow: 0 0 0 1px #000; }
 .gizmo .dragging { cursor: grabbing; }

@@ -228,7 +228,7 @@ impl HarmonicField {
         for k in 0..self.zi.len() {
             let i = self.zi[k];
             let n = k + 2;
-            v[i] = self.za[k] * z0 * v[i - n] - self.zb[k] * rho * v[i - 2 * n + 1];
+            v[i] = self.za[k] * z0 * v[i - n] - self.zb[k] * rho * v[i + 1 - 2 * n];
             w[i] = 0.0;
         }
         for k in 0..self.di.len() {

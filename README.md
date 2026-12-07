@@ -547,16 +547,29 @@ the public-domain sources (SHA-256 pinned), and `scripts/make-remote-textures.py
 into the bundle; without the directory the app has only the bundled tiers. The deploy workflow builds
 them before every site deploy (sources cached between runs); `scripts/deploy.sh` uploads them under
 `/textures/` with a one-year immutable `Cache-Control` and never deletes old ones. If the sources
-cannot be fetched the deploy continues with a warning and the bundled tiers only.
+cannot be fetched the deploy continues with a warning and the bundled tiers only. The streamed tiers
+are WebP quality 88 (75 visibly smoothed relief at 100%); textures use the GPU's maximum anisotropy.
 
-The app picks the smallest tier whose width is at least 0.75 x the body's on-screen circumference in
-pixels, streams the steps up to it one at a time (only after the page has been idle once), cross-fades
+The app picks the smallest tier whose width is at least the body's on-screen circumference in device
+pixels (CSS pixels times the render pixel ratio, so a retina screen asks for twice the width), streams the steps up to it one at a time (only after the page has been idle once), cross-fades
 each new tier in, aborts a fetch the camera has moved away from (with hysteresis), and frees tiers
 above the wanted one about five seconds after they stop being wanted. Tiers wider than
 `MAX_TEXTURE_SIZE` are never fetched. Phones (touch, screen under 900 px) stop at 4096 unless the
 browser reports at least 4 GB of memory, and even then take 8192 only when the body is more than
-1400 px in radius on screen; devices reporting under 2 GB stay on the bundled tiers. Sources and
+1400 CSS px in radius on screen; devices reporting under 2 GB stay on the bundled tiers. Sources and
 licenses: `src/assets/planets/CREDITS.md` (also served as `/credits.html`, linked from the app).
+
+**Atmosphere and clouds** (`src/app/atmosphere.ts`). Earth has an atmosphere shell 80 km up, drawn
+from inside and additively with an analytic scattering approximation (blue limb on the day side, a warm
+band at the terminator, nothing at night), a limb haze added in Earth's own surface shader, and a cloud
+sphere 8 km up: the NASA Blue Marble cloud map as an alpha map on a Lambert material, so it is lit by
+the Sun and dark at night, drifting eastward once per 60 simulated days (driven by simulation time).
+Both draw before the trajectory lines and markers, which stay untinted. The cloud map has a bundled
+1024 tier and a streamed 2048 one (the largest the source offers), the latter on desktops only once
+Earth shows a 2048 day map; phones keep the bundled tier and skip the disk haze; devices reporting
+under 2 GB of memory get no clouds. Clouds are hidden while Earth is under 24 device px in radius
+(the depth buffer cannot separate 8 km from the ground at that range). Cosmetic only: nothing here
+touches the physics. `e2e/atmosphere.e2e.ts` checks the layers and takes screenshots.
 
 To try the streamed tiers locally: `scripts/build-remote-textures.sh`, then `pnpm dev`.
 `e2e/texture-tiers.e2e.ts` checks the tiers in the built site (the streamed part only when

@@ -3,8 +3,12 @@
  *
  *  - Six axis handles in three pairs (prograde / retrograde, normal /
  *    anti-normal, radial out / in; ICRF +x/-x, +y/-y, +z/-z for an inertial
- *    node), each pair in its own color (palette.ts GIZMO). The "plus" handle
- *    is a filled disc, the "minus" one a ring, and each carries a text label.
+ *    node), each pair in its own color (palette.ts GIZMO). In an orbital
+ *    frame each handle shows a navball-style marker (drawn here, original
+ *    SVG): prograde a circle with three ticks, retrograde a circle with an X
+ *    (yellow-green), normal / anti-normal triangles (magenta), radial out /
+ *    in a circle with outward / inward ticks (cyan). In the inertial frame the
+ *    handles carry text labels (+X .. -Z): a filled disc for plus, a ring for minus.
  *  - Dragging a handle changes delta-v along its axis at a rate set by how far
  *    the handle is pulled from its rest point (outward adds along the handle's
  *    direction, pulling back past rest reverses): a short pull is fine
@@ -37,6 +41,8 @@ export interface GizmoHost {
   timeAt(x: number, y: number): number | null;
   /** Set node i's time; returns the node's index afterwards (nodes stay sorted by time). */
   setTime(i: number, t: number): number;
+  /** An axis drag of node i starts (null: it ends). The node's place on the trajectory does not change while only its delta-v does. */
+  pin?(i: number | null): void;
   /** A tap on the grip that did not move: the map handles it (select, double-tap focus) as a tap at that point. */
   tap(x: number, y: number, pointerType: string): void;
 }
@@ -67,6 +73,35 @@ const DEFS: HandleDef[] = [
 ];
 const AXIS_KEY = ['prograde', 'normal', 'radial'] as const;
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+/**
+ * Navball-style markers, in a 24 x 24 box drawn in currentColor, handle order (prograde, retrograde, normal,
+ * anti-normal, radial out, radial in). Original drawings that follow the familiar conventions.
+ */
+const ICONS: string[] = [
+  // Prograde: a ring with a center dot and three ticks (up, left, right).
+  '<circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3" class="f"/><path d="M12 7V2.5M7 12H2.5M17 12h4.5"/>',
+  // Retrograde: a ring crossed by an X, three ticks (down-left, down-right, up).
+  '<circle cx="12" cy="12" r="5.5"/><path d="M8.1 8.1l7.8 7.8M15.9 8.1l-7.8 7.8M12 6.5V2.5M8.1 15.9l-3.2 3.2M15.9 15.9l3.2 3.2"/>',
+  // Normal: a triangle, point up, with a center dot.
+  '<path d="M12 4L20 18H4Z"/><circle cx="12" cy="13.3" r="1.3" class="f"/>',
+  // Anti-normal: a triangle, point down, with ticks out of its corners.
+  '<path d="M12 18L5.5 7h13Z"/><path d="M12 18v3.5M5.5 7L2.5 4.5M18.5 7l3-2.5"/>',
+  // Radial out: a ring with a center dot and four ticks pointing out.
+  '<circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.3" class="f"/><path d="M15.2 8.8l3.5-3.5M8.8 8.8L5.3 5.3M8.8 15.2l-3.5 3.5M15.2 15.2l3.5 3.5"/>',
+  // Radial in: a wide ring with four ticks pointing in toward the center.
+  '<circle cx="12" cy="12" r="8"/><path d="M17.7 6.3l-3 3M6.3 6.3l3 3M6.3 17.7l3-3M17.7 17.7l-3 3"/>',
+];
+
+function icon(idx: number): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'gz-icon');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = ICONS[idx];
+  return svg;
+}
+
 type V3 = [number, number, number];
 
 /**
@@ -94,7 +129,7 @@ export function burnAxes(inertial: boolean, sc?: ArrayLike<number>, body?: Array
 
 /**
  * One burn axis as the camera sees it: (x, y) the screen direction of the
- * axis's plus end (y down; any length, normalised here), z its component
+ * axis's plus end (y down; any length, normalized here), z its component
  * toward the camera (-1..1, unit axis).
  */
 export interface ScreenAxis {
@@ -243,6 +278,7 @@ export class ManeuverGizmo {
       const key = AXIS_KEY[def.axis];
       const label = el('span', { className: 'gz-label' });
       const h = el('div', { className: `gz-handle ${def.sign > 0 ? 'plus' : 'minus'}`, dataset: { axis: key, sign: def.sign > 0 ? 'plus' : 'minus', testid: `gizmo-${key}-${def.sign > 0 ? 'plus' : 'minus'}` } }, label);
+      h.append(icon(idx));
       h.setAttribute('role', 'slider');
       h.style.setProperty('--gz', GIZMO[key]);
       this.handles.push({ def, el: h, label });
@@ -286,7 +322,9 @@ export class ManeuverGizmo {
       return;
     }
     if (this.drag?.kind === 'time') at = { x: this.drag.x, y: this.drag.y };
-    else if (this.drag && this.anchor) at = this.anchor;
+    // An axis drag follows the node's marker (the host keeps it pinned to its place on the line); the last place
+    // only while the marker is not drawn.
+    else if (this.drag && !at && this.anchor) at = this.anchor;
     if (at) this.anchor = at;
     else if (!replayPending && !this.drag) this.anchor = null;
     if (!this.anchor) {
@@ -295,6 +333,7 @@ export class ManeuverGizmo {
     }
     if (this.inertial !== n.inertial) {
       this.inertial = n.inertial;
+      this.root.classList.toggle('orbital', !n.inertial);
       for (const h of this.handles) {
         const [short, long] = n.inertial ? h.def.inertial : h.def.orbital;
         h.label.textContent = short;
@@ -360,6 +399,7 @@ export class ManeuverGizmo {
     e.preventDefault();
     e.stopPropagation();
     this.capture(e);
+    this.host.pin?.(this.node);
     this.host.gesture(true);
     this.drag = { kind: 'axis', h, id: e.pointerId, x0: e.clientX, y0: e.clientY, pull: 0, dv: [...n.dv], last: performance.now(), raf: 0 };
     this.handles[h].el.classList.add('dragging');
@@ -443,5 +483,6 @@ export class ManeuverGizmo {
     this.root.classList.remove('editing');
     this.layout();
     if (d.kind === 'axis' || d.moved) this.host.gesture(false);
+    if (d.kind === 'axis') this.host.pin?.(null);
   }
 }
