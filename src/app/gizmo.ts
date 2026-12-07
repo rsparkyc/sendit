@@ -37,8 +37,8 @@ export interface GizmoHost {
   timeAt(x: number, y: number): number | null;
   /** Set node i's time; returns the node's index afterwards (nodes stay sorted by time). */
   setTime(i: number, t: number): number;
-  /** A tap (no drag) on the grip: what a tap on node i's marker does (issue #76). */
-  tap?(i: number, x: number, y: number): void;
+  /** A tap on the grip that did not move: the map handles it (select, double-tap focus) as a tap at that point. */
+  tap(x: number, y: number, pointerType: string): void;
 }
 
 type Axis = 0 | 1 | 2;
@@ -227,7 +227,7 @@ export class ManeuverGizmo {
   /** The drag in progress. */
   private drag:
     | { kind: 'axis'; h: number; id: number; x0: number; y0: number; pull: number; dv: number[]; last: number; raf: number }
-    | { kind: 'time'; id: number; x: number; y: number; x0: number; y0: number; moved: boolean }
+    | { kind: 'time'; id: number; x: number; y: number; x0: number; y0: number; moved: boolean; type: string }
     | null = null;
 
   constructor(private readonly host: GizmoHost) {
@@ -387,10 +387,9 @@ export class ManeuverGizmo {
     e.preventDefault();
     e.stopPropagation();
     this.capture(e);
-    this.host.gesture(true);
-    this.drag = { kind: 'time', id: e.pointerId, x: this.anchor.x, y: this.anchor.y, x0: e.clientX, y0: e.clientY, moved: false };
-    this.grip.classList.add('dragging');
-    this.root.classList.add('editing');
+    // The edit (and its undo step) starts once the press moves past the tap slop: a tap or double tap on the grip
+    // goes to the map as if the grip were not there (it covers the node marker).
+    this.drag = { kind: 'time', id: e.pointerId, x: this.anchor.x, y: this.anchor.y, x0: e.clientX, y0: e.clientY, moved: false, type: e.pointerType };
   }
 
   private move(e: PointerEvent): void {
@@ -411,9 +410,13 @@ export class ManeuverGizmo {
       return;
     }
     if (this.node === null) return;
-    // Touch slop: a press that has not moved 8 px yet is still a tap (issue #76).
-    if (!d.moved && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 8) return;
-    d.moved = true;
+    if (!d.moved) {
+      if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) <= (d.type === 'mouse' ? 4 : 10)) return;
+      d.moved = true;
+      this.host.gesture(true);
+      this.grip.classList.add('dragging');
+      this.root.classList.add('editing');
+    }
     d.x = e.clientX;
     d.y = e.clientY;
     this.root.style.transform = `translate(${d.x}px, ${d.y}px)`;
@@ -425,11 +428,9 @@ export class ManeuverGizmo {
   private up(e: PointerEvent): void {
     const d = this.drag;
     if (!d || e.pointerId !== d.id) return;
-    const tap = e.type === 'pointerup' && d.kind === 'time' && !d.moved;
-    const node = this.node;
+    const tap = d.kind === 'time' && !d.moved && e.type === 'pointerup';
     this.cancelDrag();
-    // A tap on the grip without a drag does what a tap on the node's marker under it does (issue #76).
-    if (tap && node !== null) this.host.tap?.(node, e.clientX, e.clientY);
+    if (tap) this.host.tap(e.clientX, e.clientY, e.pointerType);
   }
 
   private cancelDrag(): void {
@@ -441,6 +442,6 @@ export class ManeuverGizmo {
     this.grip.classList.remove('dragging');
     this.root.classList.remove('editing');
     this.layout();
-    this.host.gesture(false);
+    if (d.kind === 'axis' || d.moved) this.host.gesture(false);
   }
 }
