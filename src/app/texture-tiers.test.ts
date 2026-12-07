@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import { type TierSpec, PHONE_TOP_PX, deviceCaps, gpuBudget, remoteTiers, shouldCancel, wantedTier, widthCap } from './texture-tiers';
+
+const tiers: TierSpec[] = [
+  { width: 512, url: 'lo', remote: false },
+  { width: 2048, url: 'hi', remote: false },
+  { width: 4096, url: 'r4', remote: true },
+  { width: 8192, url: 'r8', remote: true },
+];
+const desktop = deviceCaps(16384, 0, 1440, 8);
+const desktopNoMem = deviceCaps(16384, 0, 1440, undefined); // Safari/Firefox: no deviceMemory
+const phone = deviceCaps(8192, 5, 390, undefined); // iPhone: no deviceMemory
+const bigPhone = deviceCaps(8192, 5, 412, 8);
+const lowMem = deviceCaps(8192, 5, 360, 1);
+const smallGpu = deviceCaps(4096, 0, 1440, 8);
+
+describe('on-screen size', () => {
+  it('wants nothing below the minimum radius', () => {
+    expect(wantedTier(tiers, desktop, 3, true)).toBe(-1);
+    expect(wantedTier(tiers, desktop, NaN, true)).toBe(-1);
+  });
+  it('picks the smallest tier sharp enough for the radius', () => {
+    expect(wantedTier(tiers, desktop, 50, true)).toBe(0); // 2 pi 50 * 0.75 = 236 <= 512
+    expect(wantedTier(tiers, desktop, 300, true)).toBe(1); // 1414
+    expect(wantedTier(tiers, desktop, 600, true)).toBe(2); // 2827
+    expect(wantedTier(tiers, desktop, 1200, true)).toBe(3); // 5655
+    expect(wantedTier(tiers, desktop, 1e5, true)).toBe(3); // nothing sharp enough: the largest
+    expect(wantedTier(tiers, desktop, Infinity, true)).toBe(3); // camera inside the body
+  });
+  it('wants only the base tier when the body is out of view', () => {
+    expect(wantedTier(tiers, desktop, 5000, false)).toBe(0);
+  });
+});
+
+describe('device caps', () => {
+  it('never exceeds MAX_TEXTURE_SIZE', () => {
+    expect(wantedTier(tiers, smallGpu, 5000, true)).toBe(2);
+    expect(widthCap(smallGpu)).toBe(4096);
+  });
+  it('desktop without deviceMemory may take the top tier', () => {
+    expect(wantedTier(tiers, desktopNoMem, 5000, true)).toBe(3);
+  });
+  it('phone with unknown memory stops at 4096 however close', () => {
+    expect(widthCap(phone)).toBe(4096);
+    expect(wantedTier(tiers, phone, 1e5, true)).toBe(2);
+  });
+  it('phone with enough memory takes the top tier only up close', () => {
+    expect(wantedTier(tiers, bigPhone, 1300, true)).toBe(2);
+    expect(wantedTier(tiers, bigPhone, PHONE_TOP_PX, true)).toBe(3);
+  });
+  it('low-memory device never streams', () => {
+    expect(widthCap(lowMem)).toBe(2048);
+    expect(wantedTier(tiers, lowMem, 1e5, true)).toBe(1);
+  });
+  it('phones get a smaller GPU budget', () => {
+    expect(gpuBudget(phone)).toBeLessThan(gpuBudget(bigPhone));
+    expect(gpuBudget(bigPhone)).toBeLessThan(gpuBudget(desktop));
+    // A 4096 map (with mipmaps) fits the smallest phone budget.
+    expect((4096 * 2048 * 4 * 4) / 3).toBeLessThan(gpuBudget(phone));
+  });
+  it('classifies phones by touch and screen size', () => {
+    expect(deviceCaps(8192, 5, 390, 4).phone).toBe(true);
+    expect(deviceCaps(8192, 5, 1024, 4).phone).toBe(false); // tablet / touch laptop
+    expect(deviceCaps(8192, 0, 390, 4).phone).toBe(false);
+  });
+});
+
+describe('cancellation', () => {
+  it('keeps a fetch the body still wants', () => {
+    expect(shouldCancel(tiers, desktop, 3, 1200, true)).toBe(false);
+  });
+  it('keeps it within the hysteresis band', () => {
+    // 700 px wants tier 2 on its own, but 700 * 1.5 = 1050 px still wants tier 3.
+    expect(wantedTier(tiers, desktop, 700, true)).toBe(2);
+    expect(shouldCancel(tiers, desktop, 3, 700, true)).toBe(false);
+  });
+  it('cancels once the camera has moved well away', () => {
+    expect(shouldCancel(tiers, desktop, 3, 300, true)).toBe(true);
+    expect(shouldCancel(tiers, desktop, 2, 100, true)).toBe(true);
+  });
+  it('cancels a streamed tier when the body leaves the view, not a bundled one', () => {
+    expect(shouldCancel(tiers, desktop, 3, 5000, false)).toBe(true);
+    expect(shouldCancel(tiers, desktop, 1, 5000, false)).toBe(false);
+  });
+  it('cancels the top tier on a phone that zooms back out', () => {
+    expect(shouldCancel(tiers, bigPhone, 3, PHONE_TOP_PX, true)).toBe(false);
+    expect(shouldCancel(tiers, bigPhone, 3, 800, true)).toBe(true);
+  });
+});
+
+describe('manifest', () => {
+  it('lists streamed tiers ascending, or none without a manifest', () => {
+    const r = remoteTiers('earth', '/');
+    for (let i = 1; i < r.length; i++) expect(r[i].width).toBeGreaterThan(r[i - 1].width);
+    for (const t of r) {
+      expect(t.remote).toBe(true);
+      expect(t.url).toMatch(/^\/textures\/earth-\d+\.[0-9a-f]{12}\.webp$/);
+    }
+    expect(remoteTiers('no-such-body')).toEqual([]);
+  });
+});

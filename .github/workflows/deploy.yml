@@ -233,6 +233,24 @@ jobs:
           SKIP_TESTS="${{ (inputs.automatic || inputs.skip_tests) && '1' || '0' }}" VERIFY_ZIP="$RUNNER_TEMP/verifier/lambda-rust.zip" \
             scripts/deploy-leaderboard.sh "$LEADERBOARD_STACK"
 
+      # Streamed texture tiers (4096/8192 Earth and Moon, Earth's night lights at 4096): downloaded from
+      # NASA (SHA-256 checked, cached between runs), resampled and encoded into public/textures/, which
+      # the build bakes into the bundle and scripts/deploy.sh uploads under /textures/ (immutable).
+      # If a source is unreachable the site deploys with the bundled tiers only (a warning, not a failure).
+      - name: Cache texture sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .texture-sources
+          key: texture-sources-${{ hashFiles('scripts/build-remote-textures.sh') }}
+      - name: Build the streamed texture tiers
+        if: steps.guard.outputs.skip != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends webp python3-numpy python3-pil >/dev/null
+          if ! PYTHON=/usr/bin/python3 scripts/build-remote-textures.sh; then
+            rm -rf public/textures
+            echo "::warning::Streamed texture tiers could not be built; deploying with the bundled tiers only."
+          fi
+
       - name: Deploy the site
         id: site
         if: steps.guard.outputs.skip != 'true'
