@@ -154,6 +154,33 @@ async function run(page: Page, touch: boolean): Promise<void> {
     await settled(page);
   }
 
+  // While a handle is held, the trajectory re-propagates and redraws (a replay of the edited plan lands before the
+  // release), and the node and its gizmo stay on the line: every frame the grip sits on the node's drawn marker.
+  {
+    const before = await node0(page);
+    await page.evaluate(() => {
+      const w = window as any;
+      w.__gzP0 = w.sendit.store.get().plan;
+      w.__gzD0 = w.__gzP0.burns[0].duration;
+      w.__gzOff = 0;
+    });
+    const [dx, dy] = await outwardOf(page, 'gizmo-prograde-plus', 80);
+    const live = `(() => {
+      const w = window.sendit, s = w.store.get();
+      const g = document.querySelector('[data-testid="gizmo-time"]').getBoundingClientRect();
+      const m = w.labelAt('node:0');
+      if (!m || Math.hypot(g.x + g.width / 2 - m.x, g.y + g.height / 2 - m.y) > 2) window.__gzOff++;
+      const r = s.replay;
+      return !!r && r.plan !== window.__gzP0 && r.plan.burns[0].duration > window.__gzD0 * 1.5 && r.preview === null;
+    })()`;
+    await pull(page, touch, 'gizmo-prograde-plus', dx, dy, live);
+    expect(await page.evaluate(() => (window as any).__gzOff), 'frames where the grip was off the node marker during the drag').toBe(0);
+    await settled(page);
+    await page.evaluate(() => (window as any).sendit.editor.undo());
+    expect(await node0(page)).toEqual(before);
+    await settled(page);
+  }
+
   // A minus handle pulled outward lowers the component.
   {
     const before = await node0(page);

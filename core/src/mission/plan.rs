@@ -349,7 +349,7 @@ pub fn validate_plan_issues(plan: &Plan, d: &MissionData, launch: LaunchCheck, a
     }
     let stages: Vec<&Stage> = if lower_ok { lower.unwrap().iter().chain(std::iter::once(&plan.spacecraft)).collect() } else { vec![&plan.spacecraft] };
     if plan.start.is_flown() && !lower.is_some_and(|x| !x.is_empty()) {
-        v.add("stages", "lowerStages", "a vehicle launch needs at least one stage below the spacecraft (the spacecraft never flies the ascent)".into(), None);
+        v.add("stages", "lowerStages", "a vehicle launch needs at least one stage below the spacecraft (the spacecraft can only finish an ascent the lower stages start)".into(), None);
     }
 
     if plan.burns.len() > l.max_burns {
