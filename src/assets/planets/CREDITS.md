@@ -47,6 +47,33 @@ The `planetarymaps.usgs.gov/mosaic/...` URLs redirect to the USGS Astrogeology b
 `https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/...`, which is where the files were
 fetched from; each has an ISIS `.lbl` label beside it with the map projection.
 
+## Streamed high-resolution tiers (Earth, Moon)
+
+Larger tiers are not in the repository: `scripts/build-remote-textures.sh` downloads these sources
+(SHA-256 pinned), `scripts/make-remote-textures.py` resamples them (area filter), rolls them to 0 deg
+east and encodes them as WebP, and the deploy pipeline serves them from `/textures/` with
+content-hashed names. The app fetches them only when a body is large on screen (README, "Planet
+textures").
+
+| Body | Source (URL) | Author / credit | Licence | Tiers (WebP quality) |
+|---|---|---|---|---|
+| Earth | Blue Marble Next Generation w/ topography and bathymetry, April 2004, 21600 x 10800: https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/april/world.topo.bathy.200404.3x21600x10800.jpg (page: https://visibleearth.nasa.gov/images/73776) | NASA Earth Observatory / Reto Stockli, NASA GSFC | Public domain (NASA) | 4096 x 2048 (q80), 8192 x 4096 (q75) |
+| Earth (night lights) | Black Marble 2016, 3 km, 13500 x 6750: https://assets.science.nasa.gov/content/dam/science/esd/eo/images/imagerecords/144000/144898/BlackMarble_2016_3km.jpg (page: https://earthobservatory.nasa.gov/features/NightLights) | NASA Earth Observatory / Joshua Stevens, Miguel Roman, NASA GSFC | Public domain (NASA) | 4096 x 2048 (q80) |
+| Moon | CGI Moon Kit, LROC WAC colour mosaic with poles, 8192 x 4096: https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_8k.tif (page: https://svs.gsfc.nasa.gov/4720) | NASA Scientific Visualization Studio, Ernie Wright; LRO/LROC (NASA/GSFC/Arizona State University) | Public domain (NASA SVS) | 4096 x 2048 (q80), 8192 x 4096 (q75) |
+
+## Sources considered and not used
+
+- **KSP texture packs (CKAN): Real Solar System's RSS-Textures** (https://github.com/KSP-RO/RSS-Textures)
+  are licensed CC BY-NC-SA, and their README says parts derive from Steve Albers' and the Celestia
+  Motherlode's maps "used by permission of the licenses for non-commercial release". **RSSVE**
+  (https://github.com/KSP-RO/RSSVE) is CC BY-NC-SA 4.0 with cloud textures All Rights Reserved. The
+  non-commercial and share-alike terms, and permissions granted only for a non-commercial KSP release,
+  do not clearly allow redistribution in this web app, and the files are DXT-compressed derivatives of
+  the public-domain maps used here anyway. Not used.
+- **Solar System Scope** (https://www.solarsystemscope.com/textures/, CC BY 4.0, up to 8192 x 4096)
+  would be allowed with attribution, but several of its maps (Venus atmosphere, Uranus, Neptune,
+  the Sun) are partly artistic; the public-domain mission products are preferred. Not used.
+
 ## Not textured (flat colour), and why
 
 - **Sun**: no public-domain equirectangular photosphere map; it stays an unlit emissive disc.

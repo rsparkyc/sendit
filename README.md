@@ -520,6 +520,31 @@ tilts and turns; every control has a tap target of about 44 px and nothing needs
 Tapping a cluster of markers fans it out; tapping the time cycles the time display.
 The URL hash may also set the initial view, e.g. `#frame=rot:earth:moon&focus=earth&dist=1.3e9`.
 
+## Planet textures (`src/app/body-visuals.ts`, `texture-tiers.ts`)
+
+Each textured body bundles two WebP tiers (512 wide, and 1024 or 2048) from
+`scripts/make-planet-textures.py`. Earth, its night lights and the Moon also have streamed tiers
+(4096 and 8192; night lights 4096) that are not in git: `scripts/build-remote-textures.sh` downloads
+the public-domain sources (SHA-256 pinned), and `scripts/make-remote-textures.py` writes them to
+`public/textures/` as `<body>-<width>.<hash>.webp` plus `manifest.json`. The build bakes the manifest
+into the bundle; without the directory the app has only the bundled tiers. The deploy workflow builds
+them before every site deploy (sources cached between runs); `scripts/deploy.sh` uploads them under
+`/textures/` with a one-year immutable `Cache-Control` and never deletes old ones. If the sources
+cannot be fetched the deploy continues with a warning and the bundled tiers only.
+
+The app picks the smallest tier whose width is at least 0.75 x the body's on-screen circumference in
+pixels, streams the steps up to it one at a time (only after the page has been idle once), cross-fades
+each new tier in, aborts a fetch the camera has moved away from (with hysteresis), and frees tiers
+above the wanted one about five seconds after they stop being wanted. Tiers wider than
+`MAX_TEXTURE_SIZE` are never fetched. Phones (touch, screen under 900 px) stop at 4096 unless the
+browser reports at least 4 GB of memory, and even then take 8192 only when the body is more than
+1400 px in radius on screen; devices reporting under 2 GB stay on the bundled tiers. Sources and
+licences: `src/assets/planets/CREDITS.md` (also served as `/credits.html`, linked from the app).
+
+To try the streamed tiers locally: `scripts/build-remote-textures.sh`, then `pnpm dev`.
+`e2e/texture-tiers.e2e.ts` checks the tiers in the built site (the streamed part only when
+`public/textures/` exists, so not in CI).
+
 ## Develop
 
 Requires Node 22 and pnpm.
@@ -605,7 +630,7 @@ Deploy the site:
 AWS_PROFILE=<profile> scripts/deploy.sh <stack-name>
 ```
 
-The script builds, uploads hashed files under `/assets/` with
+The script builds, uploads hashed files under `/assets/` (and the streamed texture tiers under `/textures/`, if built) with
 `Cache-Control: public, max-age=31536000, immutable`, uploads everything else
 (including `index.html` and `check.html`) with `max-age=0, must-revalidate`, deletes
 files no longer in the build, and invalidates `/` and `/index.html`. Both HTML files are
