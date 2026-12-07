@@ -187,9 +187,12 @@ async function run(page: Page, touch: boolean): Promise<void> {
     const a = await steadySpots(page);
     await page.evaluate(() => {
       const c = (window as any).sendit.camera;
-      c.azimuth += 0.8;
-      c.elevation = Math.max(-1.2, Math.min(1.2, c.elevation + 0.5));
+      // Up over the orbit: the node stays in front of Earth.
+      c.azimuth += 1.0;
+      c.elevation = 1.1;
     });
+    // The view redraws on its own schedule (an idle map renders on a slow heartbeat): wait for the moved handles, then for them to hold still.
+    await page.waitForFunction((a0) => JSON.stringify((window as any).sendit.gizmoSpots().map((q: any) => [q.x.toFixed(1), q.y.toFixed(1)])) !== a0, JSON.stringify(a.map((q) => [q.x.toFixed(1), q.y.toFixed(1)])), { timeout: 30_000 });
     const b = await steadySpots(page);
     const turned = [0, 2, 4].map((i) => Math.abs(Math.atan2(a[i].x * b[i].y - a[i].y * b[i].x, a[i].x * b[i].x + a[i].y * b[i].y)));
     expect(Math.max(...turned), 'some axis turned on screen').toBeGreaterThan(0.1);
@@ -214,7 +217,7 @@ async function run(page: Page, touch: boolean): Promise<void> {
   {
     const before = await node0(page);
     const depth = await undoDepth(page);
-    await page.evaluate(() => (window as any).sendit.camera.setDistance(9e6, true));
+    const d0 = await page.evaluate(() => (window as any).sendit.camera.targetDistance);
     // Both taps in one synchronous script, so the double-tap window never depends on how fast the test runs.
     const g = await centre(page, 'gizmo-time');
     await page.evaluate(({ x, y, type }) => {
@@ -227,7 +230,7 @@ async function run(page: Page, touch: boolean): Promise<void> {
     }, { x: g.x, y: g.y, type: touch ? 'touch' : 'mouse' });
     expect(await node0(page)).toEqual(before);
     expect(await undoDepth(page), 'a tap is no edit').toBe(depth);
-    await expect.poll(() => page.evaluate(() => (window as any).sendit.camera.targetDistance)).not.toBe(9e6);
+    await expect.poll(() => page.evaluate(() => (window as any).sendit.camera.targetDistance)).not.toBe(d0);
     await page.evaluate(() => (window as any).sendit.camera.setDistance(4e6, true));
   }
 
