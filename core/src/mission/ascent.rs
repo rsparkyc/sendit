@@ -304,7 +304,10 @@ pub fn compute_ascent(stages: &[Stage], gm: f64, radius: f64, altitude_m: f64, g
     // (its own kick search), if it has engines and propellant to do so.
     let (mut hi, mut best) = solve(n - 1)?;
     let sc = &stages[n - 1];
-    if !best.reached && stage_flow(sc) > 0.0 && sc.wet_mass > sc.dry_mass {
+    let sc_flies = !best.reached && stage_flow(sc) > 0.0 && sc.wet_mass > sc.dry_mass;
+    // The lower stages' shortfall (what the refusal reports).
+    let lower_short = v_goal - best.v;
+    if sc_flies {
         (hi, best) = solve(n)?;
     }
     if best.reached && !can_shut_down(&stages[best.stage]) {
@@ -314,7 +317,8 @@ pub fn compute_ascent(stages: &[Stage], gm: f64, radius: f64, altitude_m: f64, g
         ));
     }
     if !best.reached {
-        return refuse(format!("the vehicle cannot reach the parking orbit: its stages, the spacecraft included, run dry {} m/s short of orbital speed", fixed(v_goal - best.v, 0)));
+        let tail = if sc_flies { ", and the spacecraft runs dry too before closing the gap" } else { "" };
+        return refuse(format!("the vehicle cannot reach the parking orbit: its lower stages run dry {} m/s short of orbital speed{tail}", fixed(lower_short, 0)));
     }
     if best.h < h_p - 1000.0 {
         return refuse(format!("the vehicle cannot climb to {} km while reaching orbital speed (reaches {} km)", fixed(h_p / 1000.0, 0), fixed(best.h / 1000.0, 0)));

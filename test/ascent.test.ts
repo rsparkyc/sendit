@@ -128,7 +128,7 @@ describe.skipIf(!core)('ascent model (the core)', () => {
     const tiny: Stage = { wetMass: 30000, dryMass: 29900, engines: [{ thrust: 200e3, isp: 450 }] };
     const a = computeAscent(withSpacecraft(vehicleSpec('falcon-9'), tiny), { ...EARTH, altitudeM: 200e3 }, launchGeometry(launchSite('cape-canaveral'), T, 90), ASCENT_BODIES.earth);
     expect(a.ok).toBe(false);
-    if (!a.ok) expect(a.reason).toMatch(/the spacecraft included, run dry \d+ m\/s short/);
+    if (!a.ok) expect(a.reason).toMatch(/lower stages run dry \d+ m\/s short of orbital speed, and the spacecraft runs dry too/);
   });
 
   it('works with no atmosphere (data per body)', () => {
