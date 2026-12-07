@@ -81,9 +81,10 @@ export function stageChip(index: number, isSpacecraft: boolean, tag: string, tit
 // the burn time. The text labels and the fill / ring shapes carry the meaning
 // as well as the colour.
 export const GIZMO = {
-  prograde: '#ffd84d',
-  normal: '#5b9dff',
-  radial: '#ff6b4a',
+  // Navball conventions: prograde / retrograde yellow-green, normal / anti-normal magenta, radial cyan.
+  prograde: '#d4ef3a',
+  normal: '#d860ff',
+  radial: '#3fd8f0',
   time: '#ffffff',
 } as const;
 
