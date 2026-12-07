@@ -648,7 +648,7 @@ function placeTapPop(x: number, y: number): void {
   tapPop.style.top = `${above >= 60 ? above : y + 20}px`;
 }
 
-new MapInput(canvas, {
+const mapInput = new MapInput(canvas, {
   rotate: (a, e) => camera.rotate(a, e),
   zoom: (f) => camera.zoom(f),
   fling: (a, e) => camera.fling(a, e),
@@ -658,7 +658,11 @@ new MapInput(canvas, {
   },
   // A click never adds a node: on the trajectory it picks that point (select, then "Add node here" or N / Enter);
   // near a marker it goes to the marker, by the same precedence as a double click (pick.ts). Bodies have no single-click action.
-  tap(x, y, type) {
+  tap: (x, y, type) => mapTap(x, y, type),
+  doubleTap: (x, y, type) => focusAt(x, y, type !== 'mouse'),
+});
+
+function mapTap(x: number, y: number, type: string): void {
     const c = pickTarget(candidatesAt(x, y, type !== 'mouse', false));
     if (!c || c.kind === 'trajectory') labels.expanded = null; // a tap away from an expanded cluster folds it
     if (!c) {
@@ -670,11 +674,7 @@ new MapInput(canvas, {
       hideTapPop();
       labelPick(c.key);
     }
-  },
-  doubleTap(x, y, type) {
-    focusAt(x, y, type !== 'mouse');
-  },
-});
+}
 
 /** Candidates under or near a client point, for pickTarget. Occluded markers and far-side trajectory points are never candidates. */
 function candidatesAt(x: number, y: number, touch: boolean, withBodies: boolean, preferKey?: string): PickCandidate[] {
@@ -900,6 +900,8 @@ const gizmo = new ManeuverGizmo({
     editor.updateNode(i, { t }, 'gizmo');
     return store.get().selectedNode ?? i;
   },
+  // The grip covers the node marker: its taps go to the map, sharing its double-tap tracking.
+  tap: (x, y, type) => mapInput.tapAt(x, y, type),
 });
 hudRoot.append(gizmo.root);
 
