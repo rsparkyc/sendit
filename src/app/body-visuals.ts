@@ -13,16 +13,19 @@
  * (setTime, from main.ts); until it has, bodies stay flat-coloured. The image
  * credits link lives in the app's status bar (hud.ts).
  *
- * LOADING. Nothing is fetched before the first frame is drawn. A body's low
- * tier (512 x 256) is fetched once it is at least LO_PX pixels in radius on
- * screen; its high tier (1024 or 2048 wide) only while it is in view and at
- * least HI_PX in radius, one fetch at a time, largest body first. The flat
- * colour stays until a texture is decoded and uploaded, and stays for good if
- * loading fails. Textures are decoded off the main thread (createImageBitmap)
- * where available. GPU memory is estimated (w * h * 4 * 4/3 with mipmaps) and
- * held under a budget (smaller on touch devices) by evicting the least
- * recently wanted textures, high tiers first; tiers wider than the device's
- * MAX_TEXTURE_SIZE are never requested.
+ * LOADING (tier choice: texture-tiers.ts). Nothing is fetched before the first frame is drawn.
+ * Each body has bundled tiers (512 wide, and 1024 or 2048) and, when the build carries the streamed-tier
+ * manifest, larger ones (4096, 8192) fetched from /textures/. A body's base tier is fetched once it is at
+ * least LO_PX pixels in radius on screen; larger tiers only while it is in view and its on-screen size
+ * calls for them (wantedTier), one fetch at a time, largest body first, streamed ones only after the page
+ * has gone idle once. A fetch the body no longer wants (camera moved away, with hysteresis) is aborted.
+ * A newly ready tier cross-fades in over FADE_MS (both maps sampled in the shader) so there is no pop.
+ * The flat colour stays until a texture is decoded and uploaded, and stays for good if loading fails.
+ * Textures are decoded off the main thread (createImageBitmap) where available and uploaded before they
+ * are shown. GPU memory is estimated (w * h * 4 * 4/3 with mipmaps) and held under a device-dependent
+ * budget (gpuBudget) by evicting the least recently wanted textures; tiers above the one wanted are freed
+ * KEEP_MS after they stop being wanted (checked on a timer too, as the app draws frames only on demand). Tiers wider than the device's MAX_TEXTURE_SIZE or width cap
+ * (phones, low-memory devices: widthCap) are never requested; a phone takes the top tier only up close.
  *
  * LIGHTING is the scene's point light at the Sun (Lambert, so the terminator
  * follows the real Sun direction); Earth's night side shows city lights; the
@@ -34,6 +37,7 @@ import { BODIES } from './physics';
 import { IAU_ROTATION, bodyToIcrf, mul3 } from './body-rotation';
 import { bodyOrientation } from './orientation';
 import { RING_PROFILE, ringProfileTexture } from './saturn-rings';
+import { type DeviceCaps, type TierSpec, deviceCaps, gpuBudget, remoteTiers, shouldCancel, wantedTier } from './texture-tiers';
 
 const URLS = import.meta.glob('../assets/planets/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 function url(name: string): string | undefined {
@@ -41,14 +45,34 @@ function url(name: string): string | undefined {
 }
 
 const LO_PX = 6;
-const HI_PX = 110;
+/** Cross-fade between tiers (ms). */
+const FADE_MS = 450;
+/** How long a tier is kept after it was last wanted (ms) before it is freed. */
+const KEEP_MS = 5000;
+const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
-type Tier = 'lo' | 'hi';
 interface Slot {
+  spec: TierSpec;
   tex: THREE.Texture | null;
   bytes: number;
   state: 'none' | 'loading' | 'ready' | 'failed';
   lastWanted: number;
+  abort: AbortController | null;
+}
+
+function slot(spec: TierSpec): Slot {
+  return { spec, tex: null, bytes: 0, state: 'none', lastWanted: 0, abort: null };
+}
+
+/** Bundled tiers (512 and the 1024/2048 'hi') followed by streamed ones, ascending by width. */
+function tiersFor(id: string, hiWidth: number): Slot[] {
+  const out: TierSpec[] = [];
+  const lo = url(`${id}-lo`);
+  const hi = url(`${id}-hi`);
+  if (lo) out.push({ width: 512, url: lo, remote: false });
+  if (hi) out.push({ width: hiWidth, url: hi, remote: false });
+  for (const r of remoteTiers(id)) if (r.width > (out.at(-1)?.width ?? 0)) out.push(r);
+  return out.map(slot);
 }
 
 interface BodyEntry {
@@ -58,9 +82,14 @@ interface BodyEntry {
   material: THREE.MeshLambertMaterial | null; // null for the Sun (left as scene made it)
   baseColor: THREE.Color;
   rotation: (typeof IAU_ROTATION)[string] | undefined;
-  tiers: Partial<Record<Tier, Slot>>;
-  /** Tier on the material; 'stale' forces the next show() to rebuild it. */
-  shown: Tier | null | 'stale';
+  tiers: Slot[];
+  /** Index of the tier on the material (-1: flat colour); -2 forces the next show() to rebuild it. */
+  shown: number;
+  /** Tier being cross-faded out (still sampled by the shader), and when the fade began. */
+  fadeFrom: Slot | null;
+  fadeStart: number;
+  uPrev: { value: THREE.Texture | null };
+  uBlend: { value: number };
 }
 
 /** Unit sphere in the body-fixed frame, u = east longitude / 360, v = (lat + 90) / 180. */
@@ -97,11 +126,15 @@ export function bodyFixedSphere(lonSegs = 64, latSegs = 32): THREE.BufferGeometr
 
 export class BodyVisuals {
   private readonly entries: BodyEntry[] = [];
-  private readonly maxTex: number;
+  private readonly caps: DeviceCaps;
   private readonly budget: number;
-  private readonly hiWidth = new Map<string, number>();
-  private loadingHi = false;
+  /** A fetch of a tier above the base one is in flight (one at a time). */
+  private loadingBig: { e: BodyEntry | null; i: number } | null = null;
+  /** Streamed tiers wait until the page has been idle once (first paint and start-up work done). */
+  private idle = false;
   private frameNo = 0;
+  /** Time of the current update (ms, performance.now()). */
+  private now = 0;
   private explicit: { t: number; axes: ArrayLike<number> } | null = null;
   private readonly rot = new Float64Array(9);
   private readonly m = new Float64Array(9);
@@ -112,7 +145,9 @@ export class BodyVisuals {
   private readonly v1 = new THREE.Vector3();
   private readonly nightUniform = { value: new THREE.Vector3(1, 0, 0) };
   private readonly earth: BodyEntry | undefined = undefined;
-  private night: Slot | null = null;
+  /** Earth's night lights: bundled 1024 tier, then streamed ones; shown with Earth's day map. */
+  private night: Slot[] = [];
+  private nightShown = -1;
   private readonly ring: THREE.Mesh | null = null;
   private readonly ringUniforms = {
     uSunDir: { value: new THREE.Vector3(1, 0, 0) },
@@ -125,8 +160,8 @@ export class BodyVisuals {
   };
   private readonly sunIndex: number;
   private readonly disabled: boolean;
-  /** Bytes fetched so far (for tests and the HUD). */
-  readonly stats = { bytes: 0, requests: 0, gpuBytes: 0, evictions: 0 };
+  /** Bytes fetched so far, cancelled and freed tiers (for tests and the HUD). */
+  readonly stats = { bytes: 0, requests: 0, gpuBytes: 0, evictions: 0, cancels: 0, frees: 0 };
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -136,14 +171,18 @@ export class BodyVisuals {
     this.sunIndex = lightBody;
     // `#textures=0` in the URL leaves the original flat-shaded spheres untouched (for comparisons).
     this.disabled = typeof location !== 'undefined' && /(^|[#&])textures=0(&|$)/.test(location.hash);
-    this.maxTex = renderer.capabilities.maxTextureSize;
-    const touch = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0;
-    const small = typeof window !== 'undefined' && Math.min(window.screen?.width ?? 1e4, window.screen?.height ?? 1e4) < 900;
-    this.budget = (touch && small ? 40 : 96) * 1024 * 1024;
-    if (this.disabled) {
-      this.maxTex = 0;
-      this.budget = 0;
-      return;
+    const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }) : undefined;
+    const screenMin = typeof window !== 'undefined' ? Math.min(window.screen?.width ?? 1e4, window.screen?.height ?? 1e4) : 1e4;
+    this.caps = deviceCaps(renderer.capabilities.maxTextureSize, nav?.maxTouchPoints ?? 0, screenMin, nav?.deviceMemory);
+    this.budget = this.disabled ? 0 : gpuBudget(this.caps);
+    if (this.disabled) return;
+    if (typeof window !== 'undefined') {
+      const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+      const go = () => (this.idle = true);
+      // Not before the first frames: wait a moment, then for an idle period (at most 3 s more).
+      setTimeout(() => (ric ? ric(go, { timeout: 3000 }) : go()), 1000);
+      // Frames are drawn on demand: free unwanted tiers on a timer as well, not only from update().
+      setInterval(() => this.free(), 2000);
     }
     const geom = bodyFixedSphere();
     for (let i = 0; i < meshes.length && i < BODIES.length; i++) {
@@ -158,38 +197,78 @@ export class BodyVisuals {
         mesh.material = material;
         old.dispose();
       }
-      const tiers: Partial<Record<Tier, Slot>> = {};
-      for (const tier of ['lo', 'hi'] as const) if (url(`${b.id}-${tier}`)) tiers[tier] = { tex: null, bytes: 0, state: 'none', lastWanted: 0 };
-      this.entries.push({ index: i, id: b.id, mesh, material, baseColor, rotation: IAU_ROTATION[b.id], tiers, shown: null });
-    }
-    // High-tier widths (written by scripts/make-planet-textures.py; 2048 unless listed).
-    for (const id of ['tethys', 'dione', 'rhea', 'iapetus']) this.hiWidth.set(id, 1024);
-    this.earth = this.entries.find((e) => e.id === 'earth');
-    if (this.earth?.material && url('earth-night-hi')) {
-      this.night = { tex: null, bytes: 0, state: 'none', lastWanted: 0 };
-      const u = this.nightUniform;
-      const mat = this.earth.material;
-      mat.emissive.setRGB(0, 0, 0);
-      mat.onBeforeCompile = (shader) => {
-        shader.uniforms.uSunDirView = u;
-        shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform vec3 uSunDirView;')
-          .replace(
-            '#include <lights_fragment_begin>',
-            // City lights only on the night side, fading through the terminator.
-            'totalEmissiveRadiance *= smoothstep(0.05, -0.15, dot(normal, uSunDirView));\n#include <lights_fragment_begin>',
-          );
+      // High-tier widths (written by scripts/make-planet-textures.py; 2048 unless listed).
+      const hiWidth = ['tethys', 'dione', 'rhea', 'iapetus'].includes(b.id) ? 1024 : 2048;
+      const e: BodyEntry = {
+        index: i, id: b.id, mesh, material, baseColor, rotation: IAU_ROTATION[b.id], tiers: tiersFor(b.id, hiWidth), shown: -1,
+        fadeFrom: null, fadeStart: 0, uPrev: { value: null }, uBlend: { value: 1 },
       };
-      mat.customProgramCacheKey = () => 'earth-night';
+      if (material) this.blendShader(e, material);
+      this.entries.push(e);
+    }
+    this.earth = this.entries.find((e) => e.id === 'earth');
+    const nightHi = url('earth-night-hi');
+    if (this.earth?.material && nightHi) {
+      this.night = [slot({ width: 1024, url: nightHi, remote: false }), ...remoteTiers('earth-night').filter((t) => t.width > 1024).map(slot)];
+      this.earth.material.emissive.setRGB(0, 0, 0);
     }
     const saturn = this.entries.find((e) => e.id === 'saturn');
     if (saturn) this.ring = this.makeRing(saturn);
     if (typeof window !== 'undefined') (window as { senditVisuals?: BodyVisuals }).senditVisuals = this; // tests
   }
 
+  /**
+   * Shader hooks: the diffuse map is mixed with the outgoing tier's map while a cross-fade runs; on Earth,
+   * city lights show only on the night side, fading through the terminator.
+   */
+  private blendShader(e: BodyEntry, mat: THREE.MeshLambertMaterial): void {
+    const isEarth = e.id === 'earth';
+    const night = this.nightUniform;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uPrevMap = e.uPrev;
+      shader.uniforms.uBlend = e.uBlend;
+      let f = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform sampler2D uPrevMap;\nuniform float uBlend;')
+        .replace(
+          '#include <map_fragment>',
+          [
+            '#ifdef USE_MAP',
+            '  vec4 sampledDiffuseColor = texture2D( map, vMapUv );',
+            '  if ( uBlend < 1.0 ) sampledDiffuseColor = mix( texture2D( uPrevMap, vMapUv ), sampledDiffuseColor, uBlend );',
+            '  diffuseColor *= sampledDiffuseColor;',
+            '#endif',
+          ].join('\n'),
+        );
+      if (isEarth) {
+        shader.uniforms.uSunDirView = night;
+        f = f
+          .replace('#include <common>', '#include <common>\nuniform vec3 uSunDirView;')
+          .replace(
+            '#include <lights_fragment_begin>',
+            'totalEmissiveRadiance *= smoothstep(0.05, -0.15, dot(normal, uSunDirView));\n#include <lights_fragment_begin>',
+          );
+      }
+      shader.fragmentShader = f;
+    };
+    mat.customProgramCacheKey = () => (isEarth ? 'tiered-earth-night' : 'tiered');
+  }
+
   /** Simulation time (TDB s from J2000) and frame axes (rows = frame axes in ICRF) for this frame. */
   setTime(t: number, frameAxes: ArrayLike<number>): void {
     this.explicit = { t, axes: frameAxes };
+  }
+
+  /** Widths of the tiers a body has (bundled and streamed), for tests. */
+  tierWidths(id: string): number[] {
+    return this.entries.find((e) => e.id === id)?.tiers.map((s) => s.spec.width) ?? [];
+  }
+
+  /** Width of the tier each body shows now (0: flat colour), for tests. */
+  shownWidths(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const e of this.entries) if (e.material) out[e.id] = e.shown >= 0 ? e.tiers[e.shown].spec.width : 0;
+    if (this.night.length) out['earth-night'] = this.nightShown >= 0 ? this.night[this.nightShown].spec.width : 0;
+    return out;
   }
 
   private makeRing(saturn: BodyEntry): THREE.Mesh {
@@ -267,6 +346,7 @@ export class BodyVisuals {
   update(camera: THREE.PerspectiveCamera, viewportHeight: number): void {
     if (this.disabled) return;
     this.frameNo++;
+    this.now = clock();
     const ta = this.timeAndAxes();
     this.explicit = null;
     const oriented = ta !== null;
@@ -301,66 +381,150 @@ export class BodyVisuals {
     this.pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.pv);
     const k = viewportHeight / 2 / Math.tan((camera.fov * Math.PI) / 360);
-    let bestHi: { e: BodyEntry; px: number } | null = null;
+    const now = this.now;
+    let best: { e: BodyEntry; i: number; px: number } | null = null;
     for (const e of this.entries) {
       if (!e.material) continue;
       const r = e.mesh.scale.x;
       const d = e.mesh.position.length();
-      const px = d > r ? (r / d) * k : Infinity;
+      // Detail scale: pixels per body radius at the nearest surface point. Far away this is the on-screen
+      // radius; close in it grows as the altitude shrinks, since the patch below fills the screen.
+      const px = d > r ? (r / (d - r)) * k : Infinity;
       this.sphere.set(e.mesh.position, r * (e.id === 'saturn' ? 2.4 : 1));
       const inView = this.frustum.intersectsSphere(this.sphere);
-      const lo = e.tiers.lo;
-      if (lo && px >= LO_PX) {
-        lo.lastWanted = this.frameNo;
-        if (lo.state === 'none' && oriented) this.load(e, 'lo');
+      const specs = e.tiers.map((s) => s.spec);
+      const want = wantedTier(specs, this.caps, px, inView, LO_PX);
+      if (want >= 0) {
+        // Wanted: the base tier, and every tier from the best one already here up to the wanted one (the
+        // steps in between show while the larger ones load; once superseded they are freed).
+        let top = 0;
+        for (let i = want; i > 0; i--)
+          if (e.tiers[i].state === 'ready') {
+            top = i;
+            break;
+          }
+        e.tiers[0].lastWanted = this.now;
+        for (let i = top; i <= want; i++) e.tiers[i].lastWanted = this.now;
+        if (e.tiers[0].state === 'none' && oriented) this.load(e.tiers, 0, e);
+        // The lowest missing tier above that: each step is a complete, sharper map on its own
+        // (4096 arrives well before 8192). Streamed tiers wait for the first idle period.
+        if (oriented && e.tiers[0].state === 'ready') {
+          let next = -1;
+          for (let i = top + 1; i <= want; i++) {
+            const s = e.tiers[i];
+            if (s.state === 'ready' || s.state === 'failed') continue;
+            if (s.state === 'none' && (!s.spec.remote || this.idle)) next = i;
+            break;
+          }
+          if (next > 0 && (!best || px > best.px)) best = { e, i: next, px };
+        }
       }
-      const hi = e.tiers.hi;
-      if (hi && inView && px >= HI_PX && (this.hiWidth.get(e.id) ?? 2048) <= this.maxTex) {
-        hi.lastWanted = this.frameNo;
-        if (hi.state === 'none' && lo?.state === 'ready' && (!bestHi || px > bestHi.px)) bestHi = { e, px };
-      }
-      this.show(e, oriented);
+      // Abandon a fetch the body no longer wants.
+      const lb = this.loadingBig;
+      if (lb && lb.e === e && e.tiers[lb.i].abort && shouldCancel(specs, this.caps, lb.i, px, inView)) e.tiers[lb.i].abort!.abort();
+      this.show(e, oriented, want, now);
     }
-    if (bestHi && !this.loadingHi) this.load(bestHi.e, 'hi');
-    if (this.night && this.earth?.tiers.hi?.lastWanted === this.frameNo) {
-      this.night.lastWanted = this.frameNo;
-      if (this.night.state === 'none' && this.earth.tiers.hi.state === 'ready') this.loadNight();
-    }
+    if (best && !this.loadingBig) this.load(best.e.tiers, best.i, best.e);
+    this.updateNight();
+    if (this.frameNo % 15 === 0) this.free();
     if (this.frameNo % 30 === 0) this.evict();
   }
 
-  /** Put the best ready tier on the material (flat colour if none, or not oriented yet). */
-  private show(e: BodyEntry, oriented: boolean): void {
+  /**
+   * Put the best ready tier on the material (flat colour if none, or not oriented yet): the highest ready
+   * tier wanted within the last KEEP_MS; while the wanted tier is not ready, a sharper one already shown
+   * stays. A change between two maps cross-fades over FADE_MS.
+   */
+  private show(e: BodyEntry, oriented: boolean, want: number, now: number): void {
     const mat = e.material!;
-    let want: Tier | null = null;
+    if (e.fadeFrom) {
+      const f = Math.min(1, (now - e.fadeStart) / FADE_MS);
+      e.uBlend.value = f;
+      if (f >= 1) {
+        e.fadeFrom = null;
+        e.uPrev.value = null;
+      }
+    }
+    let pick = -1;
     if (oriented) {
-      if (e.tiers.hi?.state === 'ready') want = 'hi';
-      else if (e.tiers.lo?.state === 'ready') want = 'lo';
+      for (let i = e.tiers.length - 1; i >= 0; i--) {
+        const s = e.tiers[i];
+        if (s.state === 'ready' && this.now - s.lastWanted <= KEEP_MS) {
+          pick = i;
+          break;
+        }
+      }
+      if (pick < want && e.shown > pick && e.tiers[e.shown]?.state === 'ready') pick = e.shown;
     }
-    if (want === e.shown) return;
-    e.shown = want;
-    mat.map = want ? e.tiers[want]!.tex : null;
-    mat.color.copy(want ? new THREE.Color(1, 1, 1) : e.baseColor);
-    if (e === this.earth && this.night) {
-      const on = want !== null && this.night.state === 'ready';
-      mat.emissiveMap = on ? this.night.tex : null;
-      mat.emissive.setRGB(on ? 1 : 0, on ? 1 : 0, on ? 1 : 0);
+    if (pick === e.shown) return;
+    const prev = e.shown >= 0 ? e.tiers[e.shown] : null;
+    const next = pick >= 0 ? e.tiers[pick] : null;
+    e.shown = pick;
+    if (prev?.tex && next?.tex && !e.fadeFrom) {
+      e.fadeFrom = prev;
+      e.fadeStart = now;
+      e.uPrev.value = prev.tex;
+      e.uBlend.value = 0;
+    } else if (!e.fadeFrom) {
+      e.uPrev.value = null;
+      e.uBlend.value = 1;
     }
-    mat.needsUpdate = true;
+    const hadMap = mat.map !== null;
+    mat.map = next ? next.tex : null;
+    mat.color.copy(next ? new THREE.Color(1, 1, 1) : e.baseColor);
+    // A program rebuild only when the map appears or disappears (USE_MAP); swapping maps needs none.
+    if (hadMap !== (mat.map !== null)) mat.needsUpdate = true;
   }
 
-  private async fetchTexture(name: string): Promise<{ tex: THREE.Texture; bytes: number; gpu: number }> {
-    const u = url(name);
-    if (!u) throw new Error(`no texture ${name}`);
-    const res = await fetch(u);
-    if (!res.ok) throw new Error(`${name}: HTTP ${res.status}`);
+  /** Earth's night lights: the widest tier not wider than the day map shown, from Earth's 2048 tier up. */
+  private updateNight(): void {
+    const e = this.earth;
+    if (!e?.material || !this.night.length) return;
+    const dayWidth = e.shown >= 0 ? e.tiers[e.shown].spec.width : 0;
+    let want = -1;
+    if (dayWidth >= 2048)
+      for (let i = 0; i < this.night.length; i++) {
+        const sp = this.night[i].spec;
+        if (sp.width <= dayWidth && (!sp.remote || this.idle)) want = i;
+      }
+    if (want >= 0) {
+      this.night[want].lastWanted = this.now;
+      this.night[0].lastWanted = this.now;
+      const n = this.night[0].state === 'none' ? 0 : this.night[want].state === 'none' ? want : -1;
+      if (n >= 0 && !this.loadingBig) this.load(this.night, n, null);
+    }
+    let pick = -1;
+    if (e.shown >= 0)
+      for (let i = this.night.length - 1; i >= 0; i--)
+        if (this.night[i].state === 'ready' && this.now - this.night[i].lastWanted <= KEEP_MS) {
+          pick = i;
+          break;
+        }
+    if (pick === this.nightShown) return;
+    this.nightShown = pick;
+    const mat = e.material;
+    const had = mat.emissiveMap !== null;
+    mat.emissiveMap = pick >= 0 ? this.night[pick].tex : null;
+    const on = pick >= 0 ? 1 : 0;
+    mat.emissive.setRGB(on, on, on);
+    if (had !== (mat.emissiveMap !== null)) mat.needsUpdate = true;
+  }
+
+  private async fetchTexture(spec: TierSpec, signal: AbortSignal): Promise<{ tex: THREE.Texture; bytes: number; gpu: number }> {
+    const res = await fetch(spec.url, { signal });
+    if (!res.ok) throw new Error(`${spec.url}: HTTP ${res.status}`);
     const blob = await res.blob();
     this.stats.bytes += blob.size;
     this.stats.requests++;
+    signal.throwIfAborted();
     let tex: THREE.Texture;
     let w: number, h: number;
     if (typeof createImageBitmap === 'function') {
       const bmp = await createImageBitmap(blob, { imageOrientation: 'flipY' });
+      if (signal.aborted) {
+        bmp.close();
+        signal.throwIfAborted();
+      }
       tex = new THREE.Texture(bmp);
       tex.flipY = false; // already flipped: row 0 is the south pole, v = 0
       w = bmp.width;
@@ -371,6 +535,7 @@ export class BodyVisuals {
       img.src = src;
       await img.decode();
       URL.revokeObjectURL(src);
+      signal.throwIfAborted();
       tex = new THREE.Texture(img);
       w = img.naturalWidth;
       h = img.naturalHeight;
@@ -379,66 +544,92 @@ export class BodyVisuals {
     tex.wrapS = THREE.RepeatWrapping;
     tex.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
     tex.needsUpdate = true;
+    // Upload now, so the frame that first samples it does not also pay for the upload.
+    this.renderer.initTexture(tex);
     return { tex, bytes: blob.size, gpu: Math.round((w * h * 4 * 4) / 3) };
   }
 
-  private load(e: BodyEntry, tier: Tier): void {
-    const slot = e.tiers[tier]!;
-    slot.state = 'loading';
-    if (tier === 'hi') this.loadingHi = true;
-    this.fetchTexture(`${e.id}-${tier}`)
+  /** Fetch tier i of `slots` (a body's tiers, or the night lights when e is null). */
+  private load(slots: Slot[], i: number, e: BodyEntry | null): void {
+    const s = slots[i];
+    const big = i > 0 || e === null;
+    const abort = new AbortController();
+    s.state = 'loading';
+    s.abort = abort;
+    if (big) this.loadingBig = { e, i };
+    this.fetchTexture(s.spec, abort.signal)
       .then(({ tex, gpu }) => {
-        slot.tex = tex;
-        slot.bytes = gpu;
-        slot.state = 'ready';
+        s.tex = tex;
+        s.bytes = gpu;
+        s.state = 'ready';
         this.stats.gpuBytes += gpu;
       })
       .catch(() => {
-        slot.state = 'failed'; // flat colour (or the lower tier) stays
+        if (abort.signal.aborted) {
+          s.state = 'none'; // cancelled: may be asked for again later
+          this.stats.cancels++;
+        } else s.state = 'failed'; // flat colour (or the lower tier) stays
       })
       .finally(() => {
-        if (tier === 'hi') this.loadingHi = false;
+        s.abort = null;
+        if (big) this.loadingBig = null;
       });
   }
 
-  private loadNight(): void {
-    const slot = this.night!;
-    slot.state = 'loading';
-    this.fetchTexture('earth-night-hi')
-      .then(({ tex, gpu }) => {
-        slot.tex = tex;
-        slot.bytes = gpu;
-        slot.state = 'ready';
-        this.stats.gpuBytes += gpu;
-        if (this.earth) this.earth.shown = 'stale';
-      })
-      .catch(() => {
-        slot.state = 'failed';
-      });
+  private release(s: Slot): void {
+    s.tex?.dispose();
+    const img = s.tex?.image as ImageBitmap | undefined;
+    if (img && typeof (img as ImageBitmap).close === 'function') img.close();
+    s.tex = null;
+    s.state = 'none';
+    this.stats.gpuBytes -= s.bytes;
+    s.bytes = 0;
   }
 
-  /** Drop least recently wanted textures while over budget (high tiers and night lights first). */
+  private inUse(e: BodyEntry, s: Slot): boolean {
+    return (e.shown >= 0 && e.tiers[e.shown] === s) || e.fadeFrom === s;
+  }
+
+  /** Free tiers above the base that have not been wanted for KEEP_MS and are not on screen. */
+  private free(): void {
+    const t = clock();
+    for (const e of this.entries)
+      for (let i = 1; i < e.tiers.length; i++) {
+        const s = e.tiers[i];
+        if (s.state === 'ready' && t - s.lastWanted > KEEP_MS && !this.inUse(e, s)) {
+          this.release(s);
+          this.stats.frees++;
+        }
+      }
+    for (let i = 0; i < this.night.length; i++) {
+      const s = this.night[i];
+      if (s.state === 'ready' && i !== this.nightShown && t - s.lastWanted > KEEP_MS) {
+        this.release(s);
+        this.stats.frees++;
+      }
+    }
+  }
+
+  /** Drop least recently wanted textures while over budget (larger tiers and night lights first). */
   private evict(): void {
     if (this.stats.gpuBytes <= this.budget) return;
     const cands: { slot: Slot; e: BodyEntry | null; rank: number }[] = [];
     for (const e of this.entries)
-      for (const tier of ['lo', 'hi'] as const) {
-        const s = e.tiers[tier];
-        if (s?.state === 'ready' && s.lastWanted < this.frameNo) cands.push({ slot: s, e, rank: s.lastWanted - (tier === 'hi' ? 1e9 : 0) });
-      }
-    if (this.night?.state === 'ready' && this.night.lastWanted < this.frameNo) cands.push({ slot: this.night, e: this.earth ?? null, rank: this.night.lastWanted - 1e9 });
+      e.tiers.forEach((s, i) => {
+        if (s.state === 'ready' && s.lastWanted < this.now && e.fadeFrom !== s) cands.push({ slot: s, e, rank: s.lastWanted - (i > 0 ? 1e12 : 0) });
+      });
+    for (const s of this.night) if (s.state === 'ready' && s.lastWanted < this.now) cands.push({ slot: s, e: null, rank: s.lastWanted - 1e12 });
     cands.sort((a, b) => a.rank - b.rank);
     for (const c of cands) {
       if (this.stats.gpuBytes <= this.budget) break;
-      c.slot.tex?.dispose();
-      const img = c.slot.tex?.image as ImageBitmap | undefined;
-      if (img && typeof (img as ImageBitmap).close === 'function') img.close();
-      c.slot.tex = null;
-      c.slot.state = 'none';
-      this.stats.gpuBytes -= c.slot.bytes;
+      const wasShown = c.e ? c.e.shown >= 0 && c.e.tiers[c.e.shown] === c.slot : this.night[this.nightShown] === c.slot;
+      this.release(c.slot);
       this.stats.evictions++;
-      c.slot.bytes = 0;
-      if (c.e) c.e.shown = 'stale';
+      if (wasShown && c.e) {
+        c.e.shown = -2; // show() re-picks (the map is gone)
+        c.e.material!.map = null;
+      }
+      if (wasShown && !c.e) this.nightShown = -2;
     }
   }
 }

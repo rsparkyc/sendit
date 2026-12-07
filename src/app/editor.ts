@@ -9,11 +9,13 @@ import { addNode, addSeparation, disableNode, enableNode, moveSeparation, nodesO
 import type { AppState, Store } from './store';
 import type { FrameSpec } from './frames';
 import { History } from './history';
+import { insertName, moveName, remapNames, removeName, sanitizeName, setName } from './node-names';
 
 /** What undo restores: the plan, the disabled nodes and the selection. */
 export interface PlanSnapshot {
   plan: MissionPlan;
   parked: readonly ManeuverNode[];
+  nodeNames: readonly string[];
   selectedNode: number | null;
 }
 import { bodyIndex } from './physics';
@@ -41,7 +43,7 @@ export class Editor {
 
   private snapshot(): PlanSnapshot {
     const s = this.store.get();
-    return { plan: s.plan, parked: s.parked, selectedNode: s.selectedNode };
+    return { plan: s.plan, parked: s.parked, nodeNames: s.nodeNames, selectedNode: s.selectedNode };
   }
 
   private historyChanged(): void {
@@ -67,14 +69,14 @@ export class Editor {
 
   undo(): boolean {
     const s = this.history.undo(this.snapshot());
-    if (s) this.store.set({ plan: s.plan, parked: s.parked, selectedNode: s.selectedNode });
+    if (s) this.store.set({ plan: s.plan, parked: s.parked, nodeNames: s.nodeNames, selectedNode: s.selectedNode });
     this.historyChanged();
     return !!s;
   }
 
   redo(): boolean {
     const s = this.history.redo(this.snapshot());
-    if (s) this.store.set({ plan: s.plan, parked: s.parked, selectedNode: s.selectedNode });
+    if (s) this.store.set({ plan: s.plan, parked: s.parked, nodeNames: s.nodeNames, selectedNode: s.selectedNode });
     this.historyChanged();
     return !!s;
   }
@@ -88,8 +90,12 @@ export class Editor {
     return this.store.get().plan;
   }
 
+  private get names(): readonly string[] {
+    return this.store.get().nodeNames;
+  }
+
   private commit(plan: MissionPlan, extra: Partial<AppState> = {}, key: string | null = null): void {
-    if (plan === this.plan && !('parked' in extra)) {
+    if (plan === this.plan && !('parked' in extra) && !('nodeNames' in extra)) {
       this.store.set(extra);
       return;
     }
@@ -102,19 +108,30 @@ export class Editor {
     const plan = initialPlan(m, this.fingerprint);
     const frame = SUGGESTED_FRAME[m.id]?.();
     this.resetHistory();
-    this.store.set({ missionId: m.id, plan, parked: [], selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, t: plan.epoch + 600, loadingTarget: plan.epoch + 600, ...(frame ? { frame } : {}) });
+    this.store.set({ missionId: m.id, plan, parked: [], nodeNames: [], selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, t: plan.epoch + 600, loadingTarget: plan.epoch + 600, ...(frame ? { frame } : {}) });
   }
 
   /** Replace the whole plan (shared link, saved state). */
-  load(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[] = []): void {
+  load(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[] = [], nodeNames: readonly string[] = []): void {
     const m = missionForLoadedPlan(missionId, plan);
     this.resetHistory();
-    this.store.set({ missionId: m.missionId, plan, parked, selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ...(m.notice ? { notice: m.notice } : {}) });
+    this.store.set({ missionId: m.missionId, plan, parked, nodeNames, selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ...(m.notice ? { notice: m.notice } : {}) });
   }
 
   /** Replace the plan with one made by a planning aid (same mission; ordinary nodes). */
   replacePlan(plan: MissionPlan, selectedNode: number | null = null): void {
-    this.commit(plan, { selectedNode });
+    this.commit(plan, { selectedNode, nodeNames: remapNames(this.names, this.plan.burns, plan.burns) });
+  }
+
+  /**
+   * Name burn i (cosmetic: the plan is untouched). A typing burst in one name field is one undo step
+   * (same key, coalesced within the history's idle window); an unchanged name records nothing.
+   */
+  renameNode(i: number, name: string): void {
+    if (i < 0 || i >= this.plan.burns.length) return;
+    const clean = sanitizeName(name);
+    if ((this.names[i] ?? '') === clean) return;
+    this.commit(this.plan, { nodeNames: setName(this.names, i, clean) }, `name:${i}`);
   }
 
   /** Re-stamp a plan made for another physics build so this build will replay it. */
@@ -150,14 +167,15 @@ export class Editor {
   addNode(t: number, frame: PlanFrame, dv: Vec3 = [1, 0, 0]): number {
     const engine = 0;
     const r = addNode(this.plan, { t, dv, frame, engine });
-    this.commit(r.plan, { selectedNode: r.index });
+    this.commit(r.plan, { selectedNode: r.index, nodeNames: insertName(this.names, r.index) });
     return r.index;
   }
 
   /** `key` coalesces repeated edits of one value into one undo step (see History). */
   updateNode(i: number, patch: Partial<ManeuverNode>, key: string | null = null): void {
-    const r = updateNode(this.plan, i, patch);
-    this.commit(r.plan, { selectedNode: r.index }, key);
+    const { name: _ignored, ...burnPatch } = patch;
+    const r = updateNode(this.plan, i, burnPatch);
+    this.commit(r.plan, { selectedNode: r.index, ...(r.index !== i ? { nodeNames: moveName(this.names, i, r.index) } : {}) }, key);
   }
 
   /** Add `delta` to delta-v component `axis` (0 prograde, 1 normal, 2 radial) of node i. */
@@ -176,20 +194,23 @@ export class Editor {
   }
 
   removeNode(i: number): void {
-    this.commit(removeNode(this.plan, i), { selectedNode: null });
+    this.commit(removeNode(this.plan, i), { selectedNode: null, nodeNames: removeName(this.names, i) });
   }
 
   disableNode(i: number): void {
     const r = disableNode(this.plan, i);
-    this.commit(r.plan, { parked: [...this.store.get().parked, r.parked], selectedNode: null });
+    const name = this.names[i];
+    const parked: ManeuverNode = name ? { ...r.parked, name } : r.parked;
+    this.commit(r.plan, { parked: [...this.store.get().parked, parked], nodeNames: removeName(this.names, i), selectedNode: null });
   }
 
   enableParked(k: number): void {
     const parked = [...this.store.get().parked];
     const [node] = parked.splice(k, 1);
     if (!node) return;
-    const r = enableNode(this.plan, node);
-    this.commit(r.plan, { parked, selectedNode: r.index });
+    const { name, ...burnNode } = node;
+    const r = enableNode(this.plan, burnNode);
+    this.commit(r.plan, { parked, selectedNode: r.index, nodeNames: insertName(this.names, r.index, name ?? '') });
   }
 
   /** Add a separation at mission time t (s after the epoch); returns its index, or null with a notice saying why not. */

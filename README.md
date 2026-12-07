@@ -423,8 +423,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   objective's evidence. Map share with a node selected (grid sample, Chromium): 1280 x 720
   59 %, 1440 x 900 62 %, 1920 x 1080 67 % (two docks before: 51 / 54 / 64 %).
 - **Map colours and shapes** (`palette.ts`, with a legend next to the timeline): trajectory
-  near-white ahead of the cursor and grey behind it; burns drawn thick in the colour of the
-  stage that flies them (S1 magenta, S2 cyan, S3 pink, S4 lavender, spacecraft orange) with
+  magenta ahead of the cursor and green behind it (after Principia); burns drawn thick in the colour of the
+  stage that flies them (S1 cyan, S2 yellow, S3 periwinkle, S4 white, spacecraft orange) with
   the stage tag written on node and ignition / cutoff markers ("B1 · S2 end") and on timeline
   spans; events blue diamonds, closest approach amber, failures red and bold, separations
   teal ✂ "S1 → S2", plane AN / DN violet triangles, launch sites green squares (the only
@@ -501,6 +501,17 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   pixels (more on touch) collapse into one cluster ("Burn 1 +2") that fans out on a tap; items far in
   time from the cursor fade; markers behind a body are drawn faded, without a name (the selected item and failures keep
   theirs), and are not tappable. A marker whose name is hidden is still tappable (the map picks within 28 px on touch).
+- Maneuver gizmo (`gizmo.ts`): on the selected node, six 44 px handles in three colour pairs (palette.ts `GIZMO`;
+  filled = plus, ring = minus, each labelled: PRO/RET, NRM/ANT, OUT/IN, or ±X/±Y/±Z for an inertial node). Dragging a
+  handle changes that delta-v component at a rate set by how far it is pulled (fine near rest, coarse further out);
+  dragging the dashed centre grip moves the node along the trajectory (burn time). Each drag is one undo step. The
+  handles are DOM elements over the canvas: a touch that starts on one edits, any other touch moves the camera.
+  Each handle pair lies along its burn axis as the camera sees it (the node's frame at the node: prograde, normal,
+  radial out from the spacecraft state relative to the reference body, built as the physics builds the thrust
+  direction; ICRF axes for an inertial node), re-projected every frame. An axis seen end-on keeps a 50 px minimum
+  length and blends toward a fixed screen angle; the end toward the camera is bright and on top, the far end dim and
+  smaller; crowded pairs are pushed apart so no two round 44 px hit areas overlap. A pull is measured outward along
+  the handle's on-screen direction. A tap on the grip without a drag acts as a tap on the node's marker beneath it.
 - Viewer pieces: `frames.ts`, `paths.ts`, `scene.ts`, `labels.ts`, `hud.ts`, `camera.ts`, `time.ts`.
 
 Keys (the in-app "Shortcuts and gestures" dialog, `?`, lists the same, with the map legend and the
@@ -525,6 +536,31 @@ installable (`public/manifest.webmanifest`, `display: fullscreen` with `standalo
 `apple-mobile-web-app-capable`), and a dismissible "Add to Home Screen" hint shows once on iOS Safari. Launched
 from the home screen, the layout fills the screen inside the safe-area insets.
 The URL hash may also set the initial view, e.g. `#frame=rot:earth:moon&focus=earth&dist=1.3e9`.
+
+## Planet textures (`src/app/body-visuals.ts`, `texture-tiers.ts`)
+
+Each textured body bundles two WebP tiers (512 wide, and 1024 or 2048) from
+`scripts/make-planet-textures.py`. Earth, its night lights and the Moon also have streamed tiers
+(4096 and 8192; night lights 4096) that are not in git: `scripts/build-remote-textures.sh` downloads
+the public-domain sources (SHA-256 pinned), and `scripts/make-remote-textures.py` writes them to
+`public/textures/` as `<body>-<width>.<hash>.webp` plus `manifest.json`. The build bakes the manifest
+into the bundle; without the directory the app has only the bundled tiers. The deploy workflow builds
+them before every site deploy (sources cached between runs); `scripts/deploy.sh` uploads them under
+`/textures/` with a one-year immutable `Cache-Control` and never deletes old ones. If the sources
+cannot be fetched the deploy continues with a warning and the bundled tiers only.
+
+The app picks the smallest tier whose width is at least 0.75 x the body's on-screen circumference in
+pixels, streams the steps up to it one at a time (only after the page has been idle once), cross-fades
+each new tier in, aborts a fetch the camera has moved away from (with hysteresis), and frees tiers
+above the wanted one about five seconds after they stop being wanted. Tiers wider than
+`MAX_TEXTURE_SIZE` are never fetched. Phones (touch, screen under 900 px) stop at 4096 unless the
+browser reports at least 4 GB of memory, and even then take 8192 only when the body is more than
+1400 px in radius on screen; devices reporting under 2 GB stay on the bundled tiers. Sources and
+licences: `src/assets/planets/CREDITS.md` (also served as `/credits.html`, linked from the app).
+
+To try the streamed tiers locally: `scripts/build-remote-textures.sh`, then `pnpm dev`.
+`e2e/texture-tiers.e2e.ts` checks the tiers in the built site (the streamed part only when
+`public/textures/` exists, so not in CI).
 
 ## Develop
 
@@ -611,7 +647,7 @@ Deploy the site:
 AWS_PROFILE=<profile> scripts/deploy.sh <stack-name>
 ```
 
-The script builds, uploads hashed files under `/assets/` with
+The script builds, uploads hashed files under `/assets/` (and the streamed texture tiers under `/textures/`, if built) with
 `Cache-Control: public, max-age=31536000, immutable`, uploads everything else
 (including `index.html` and `check.html`) with `max-age=0, must-revalidate`, deletes
 files no longer in the build, and invalidates `/` and `/index.html`. Both HTML files are

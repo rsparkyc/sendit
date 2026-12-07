@@ -30,6 +30,7 @@ import { Layout } from './layout';
 import { installTapLayer } from './tap';
 import { LeaderboardPanel } from './leaderboard-ui';
 import { MapInput } from './map-input';
+import { burnAxes, ManeuverGizmo, type ScreenAxis } from './gizmo';
 import { DOT_TAP_RADIUS, dotUnderTap, isDoubleTap, kindOfLabel, pickTarget, type PickCandidate } from './pick';
 import { poolSizing } from './schedule';
 import { objectiveBodies, statusOf } from './status';
@@ -56,6 +57,7 @@ import { PlannerOverlay } from './planner-ui';
 import { ReplayClient } from './replay-client';
 import { coreReports } from './core-report';
 import { SceneView, UNIT } from './scene';
+import { burnLabel } from './node-names';
 import { loadSaved, parsePlanHash, planHash, save, versionNotice } from './share';
 import { Store, WARP_RATES, type AppState } from './store';
 import { isTypingTarget, matchBinding, stepLevel } from './shortcuts';
@@ -116,18 +118,18 @@ const params = new URLSearchParams(location.hash.slice(1));
 const earth = bodyIndex('earth');
 const home = earth >= 0 ? earth : 0;
 
-function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'parked' | 'notice'> {
+function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'parked' | 'nodeNames' | 'notice'> {
   const link = parsePlanHash(location.hash, fingerprint);
   const saved = loadSaved();
   if (link.plan) {
     const m = missionForLoadedPlan(link.missionId ?? undefined, link.plan);
-    return { missionId: m.missionId, plan: link.plan, parked: [], notice: [link.mismatch, m.notice].filter(Boolean).join('\n') || null };
+    return { missionId: m.missionId, plan: link.plan, parked: [], nodeNames: link.names, notice: [link.mismatch, m.notice].filter(Boolean).join('\n') || null };
   }
   if (saved) {
     const m = missionForLoadedPlan(saved.missionId, saved.plan);
-    return { missionId: m.missionId, plan: saved.plan, parked: saved.parked, notice: [link.error, versionNotice(saved.plan, fingerprint, 'saved'), m.notice].filter(Boolean).join('\n') || null };
+    return { missionId: m.missionId, plan: saved.plan, parked: saved.parked, nodeNames: saved.names ?? [], notice: [link.error, versionNotice(saved.plan, fingerprint, 'saved'), m.notice].filter(Boolean).join('\n') || null };
   }
-  return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), parked: [], notice: link.error };
+  return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), parked: [], nodeNames: [], notice: link.error };
 }
 
 function defaultSecondary(c: number): number {
@@ -354,7 +356,7 @@ function dominantBody(tMission: number): string {
 
 function shareUrl(): string | null {
   const s = store.get();
-  const h = planHash(s.missionId, s.plan);
+  const h = planHash(s.missionId, s.plan, s.nodeNames);
   return h ? `${location.origin}${location.pathname}${h}` : null;
 }
 
@@ -544,15 +546,20 @@ function planChanged(): void {
   const s = store.get();
   if (errorCount(planErrors(s.plan)) === 0) replayClient.request(s.plan, s.missionId);
   else store.set({ replayStatus: 'idle' });
+  saveSoon();
+}
+
+/** Save the editor state and update the share link shortly (after a burst of edits settles). */
+function saveSoon(): void {
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveTimer = null;
     const st = store.get();
-    save(st.missionId, st.plan, st.parked);
+    save(st.missionId, st.plan, st.parked, st.nodeNames);
     // The address bar moved to a hash the app has not handled yet (a link pasted or navigated to, whose hashchange
     // event is still queued): writing now would overwrite the link before the listener below sees it (#27).
     if (location.hash !== knownHash) return;
-    const h = planHash(st.missionId, st.plan);
+    const h = planHash(st.missionId, st.plan, st.nodeNames);
     if (h && location.hash !== h) {
       history.replaceState(null, '', h);
       knownHash = location.hash;
@@ -566,7 +573,7 @@ function planChanged(): void {
 // even a manual reload lost it. Load the link the way a fresh page does: drop the pending save and reload.
 addEventListener('hashchange', () => {
   const s = store.get();
-  if (new URLSearchParams(location.hash.slice(1)).get('p') === null || location.hash === planHash(s.missionId, s.plan)) {
+  if (new URLSearchParams(location.hash.slice(1)).get('p') === null || location.hash === planHash(s.missionId, s.plan, s.nodeNames)) {
     knownHash = location.hash;
     return;
   }
@@ -582,7 +589,8 @@ store.subscribe((s, p) => {
     store.set({ t: s.plan.epoch + met, loadingTarget: s.plan.epoch + met });
   }
   if (s.plan !== p.plan || s.missionId !== p.missionId) planChanged();
-  else if (s.parked !== p.parked) save(s.missionId, s.plan, s.parked);
+  else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames) saveSoon();
+  if (s.nodeNames !== p.nodeNames) markersDirty = true;
   if (s.selectedEvent !== p.selectedEvent || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation) markersDirty = true;
 });
 planChanged();
@@ -652,7 +660,7 @@ function placeTapPop(x: number, y: number): void {
   tapPop.style.top = `${above >= 60 ? above : y + 20}px`;
 }
 
-new MapInput(canvas, {
+const mapInput = new MapInput(canvas, {
   rotate: (a, e) => camera.rotate(a, e),
   zoom: (f) => camera.zoom(f),
   fling: (a, e) => camera.fling(a, e),
@@ -662,7 +670,11 @@ new MapInput(canvas, {
   },
   // A click never adds a node: on the trajectory it picks that point (select, then "Add node here" or N / Enter);
   // near a marker it goes to the marker, by the same precedence as a double click (pick.ts). Bodies have no single-click action.
-  tap(x, y, type) {
+  tap: (x, y, type) => mapTap(x, y, type),
+  doubleTap: (x, y, type) => focusAt(x, y, type !== 'mouse'),
+});
+
+function mapTap(x: number, y: number, type: string): void {
     const c = pickTarget(candidatesAt(x, y, type !== 'mouse', false));
     if (!c || c.kind === 'trajectory') labels.expanded = null; // a tap away from an expanded cluster folds it
     if (!c) {
@@ -674,11 +686,7 @@ new MapInput(canvas, {
       hideTapPop();
       labelPick(c.key);
     }
-  },
-  doubleTap(x, y, type) {
-    focusAt(x, y, type !== 'mouse');
-  },
-});
+}
 
 /** Candidates under or near a client point, for pickTarget. Occluded markers and far-side trajectory points are never candidates. */
 function candidatesAt(x: number, y: number, touch: boolean, withBodies: boolean, preferKey?: string): PickCandidate[] {
@@ -882,6 +890,32 @@ canvas.addEventListener('pointermove', (e) => {
   }
   hoverQueued = { x: e.clientX, y: e.clientY };
 });
+
+// In-map maneuver gizmo on the selected node (gizmo.ts): axis handles change delta-v, the centre grip the burn time.
+const gizmo = new ManeuverGizmo({
+  node(i) {
+    const x = nodesOf(store.get().plan)[i]?.node;
+    return x ? { dv: x.dv, t: x.t, inertial: x.frame.kind === 'inertial' } : null;
+  },
+  gesture(open) {
+    // One drag, one undo step: seal before (never merge with an earlier edit) and after (nor with a later one).
+    editor.sealHistory();
+    editor.gesture(open);
+    hideTapPop();
+  },
+  setDv: (i, dv) => editor.updateNode(i, { dv: [dv[0], dv[1], dv[2]] }, 'gizmo'),
+  timeAt(x, y) {
+    const t = pickTrajectory(x, y, 80);
+    return t === null || t < simulationStartOffset(store.get().plan.start) ? null : t;
+  },
+  setTime(i, t) {
+    editor.updateNode(i, { t }, 'gizmo');
+    return store.get().selectedNode ?? i;
+  },
+  // The grip covers the node marker: its taps go to the map, sharing its double-tap tracking.
+  tap: (x, y, type) => mapInput.tapAt(x, y, type),
+});
+hudRoot.append(gizmo.root);
 
 function addNodeAt(t: number): void {
   editor.addNode(Math.round(t * 10) / 10, { kind: 'orbital', body: dominantBody(t) });
@@ -1228,6 +1262,36 @@ const fmtIn = (dt: number) => {
   return h > 48 ? `${(a / 86400).toFixed(1)} d` : h > 0 ? `${h} h ${String(m).padStart(2, '0')} m` : `${m} m ${String(sec).padStart(2, '0')} s`;
 };
 
+/** Per node of the replayed plan: its position and burn axes (rows, unit) in frame coordinates, for the gizmo. */
+const nodeGeom = new Map<number, { pos: Float64Array; axes: Float64Array }>();
+const gzAxes: ScreenAxis[] = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
+const gzP = new Float64Array(3);
+const gzA = { x: 0, y: 0 };
+const gzB = { x: 0, y: 0 };
+/** The selected node's burn axes as the camera sees them now (screen direction from projecting a short step along each, depth from the view rotation), or null. */
+function projectedAxes(i: number): ScreenAxis[] | null {
+  const g = nodeGeom.get(i);
+  if (!g || !scene.project(g.pos, 0, camera.position, gzA)) return null;
+  const c = camera.position;
+  const step = 1e-3 * Math.hypot(g.pos[0] - c[0], g.pos[1] - c[1], g.pos[2] - c[2]);
+  for (let k = 0; k < 3; k++) {
+    const v = gzAxes[k];
+    scene.viewDir(g.axes, 3 * k, v);
+    for (let j = 0; j < 3; j++) gzP[j] = g.pos[j] + step * g.axes[3 * k + j];
+    if (scene.project(gzP, 0, camera.position, gzB)) {
+      // Perspective-correct screen direction; its length is irrelevant (layoutHandles normalises it), but keep the end-on case near zero.
+      const dx = gzB.x - gzA.x, dy = gzB.y - gzA.y;
+      const l = Math.hypot(dx, dy);
+      const flat = Math.hypot(v.x, v.y);
+      if (l > 0) {
+        v.x = (dx / l) * flat;
+        v.y = (dy / l) * flat;
+      }
+    }
+  }
+  return gzAxes;
+}
+
 function rebuildMarkers(frame: FrameSpec): void {
   markersDirty = false;
   markers = [];
@@ -1266,15 +1330,29 @@ function rebuildMarkers(frame: FrameSpec): void {
   }
   // Nodes of the replayed plan, at the node (burn centre), and each burn's flown ignition and cutoff.
   burnEnds = [];
+  nodeGeom.clear();
   if (r.plan === s.plan) {
     nodesOf(r.plan).forEach((x, i) => {
       const pos = place(r.plan.epoch + x.node.t);
       if (!pos) return;
+      // The burn's axes at the node (place() left the spacecraft state, the bodies and the frame at its time in st and scratch), in frame coordinates.
+      {
+        const fr = x.node.frame;
+        const bi = fr.kind === 'orbital' ? bodyIndex(fr.body) : -1;
+        const body = bi >= 0 ? [scratch.pos[3 * bi], scratch.pos[3 * bi + 1], scratch.pos[3 * bi + 2], scratch.vel[3 * bi], scratch.vel[3 * bi + 1], scratch.vel[3 * bi + 2]] : undefined;
+        const ax = burnAxes(fr.kind === 'inertial', st, body);
+        if (ax) {
+          const a = scratch.fs.axes;
+          const out = new Float64Array(9);
+          for (let k = 0; k < 3; k++) for (let j = 0; j < 3; j++) out[3 * k + j] = a[3 * j] * ax[k][0] + a[3 * j + 1] * ax[k][1] + a[3 * j + 2] * ax[k][2];
+          nodeGeom.set(i, { pos, axes: out });
+        }
+      }
       const sel = s.selectedNode === i;
       const ss = burnStyle(r.plan, x.stage);
       const staged = (r.plan.lowerStages?.length ?? 0) > 0;
       const tag = staged ? ` · ${ss.tag}` : '';
-      markers.push({ key: `node:${i}`, text: `Burn ${i + 1}${tag}`, cls: `marker node ${sel ? 'selected' : ''}`, pos, priority: sel ? 950 : 700, color: ss.colour, title: `Maneuver node ${i + 1}${staged ? `, flown by ${ss.tag}` : ''}: the centre of a planned burn. Tap to edit it, double-tap to focus it.`, t: r.plan.epoch + x.node.t });
+      markers.push({ key: `node:${i}`, text: `${burnLabel(s.nodeNames, i)}${tag}`, cls: `marker node ${sel ? 'selected' : ''}`, pos, priority: sel ? 950 : 700, color: ss.colour, title: `Maneuver node ${i + 1}${staged ? `, flown by ${ss.tag}` : ''}: the centre of a planned burn. Tap to edit it, double-tap to focus it.`, t: r.plan.epoch + x.node.t });
       const flown = r.result.burns[i];
       if (!flown || !(flown.burnTime > 0)) return;
       const t0 = r.plan.epoch + r.plan.burns[i].start;
@@ -1429,7 +1507,7 @@ function phaseAt(t: number): string {
   for (let i = 0; i < r.plan.burns.length; i++) {
     const b = r.plan.burns[i];
     const flown = r.result.burns[i]?.burnTime ?? 0;
-    if (tm >= b.start && tm <= b.start + flown) return `Burn ${i + 1}`;
+    if (tm >= b.start && tm <= b.start + flown) return r.plan === store.get().plan ? burnLabel(store.get().nodeNames, i) : `Burn ${i + 1}`;
   }
   return 'Coast';
 }
@@ -1646,6 +1724,13 @@ function tick(now: number): void {
     lastLayout = labels.update(items, { cursor: t, fadeScale: Math.max(1800, s.plan.duration * 0.08), discs, touch: document.documentElement.classList.contains('touch') });
     lastFramePos.set(framePos);
     lastItems = items;
+    // The maneuver gizmo sits on the selected node's marker (kept in place while a replay of an edit is in flight).
+    {
+      const sel = s.selectedNode;
+      const it = sel === null ? undefined : items.find((x) => x.key === `node:${sel}` && x.onScreen && !x.occluded);
+      const rc = canvas.getBoundingClientRect();
+      gizmo.update(sel, it ? { x: it.x + rc.left, y: it.y + rc.top } : null, !s.replay || s.replay.plan !== s.plan, sel === null || !it ? null : projectedAxes(sel));
+    }
     // A picked trajectory point: the popover follows the spacecraft (which is at that point); it closes when time moves on.
     if (tapPick && !tapPop.hidden) {
       const tp = s.plan.epoch + tapPick.t;
@@ -1776,6 +1861,8 @@ Object.assign(window, {
     warpRate: () => WARP_RATES[store.get().warpIndex],
     /** What a tap on a map label or marker does (labelPick), for tests. */
     pickLabel: (key: string) => labelPick(key),
+    /** The maneuver gizmo's handle offsets from the node (px), in handle order, for tests. */
+    gizmoSpots: () => gizmo.handleSpots.map((q) => ({ ...q })),
     /** The label layout's cluster radius in the last frame (px; 22 in touch mode, 7 with a mouse), and its clusters. */
     labelState: () => ({ clusterRadius: labels.clusterRadius, expanded: labels.expanded, clusters: lastLayout.filter((p) => p.clusterSize > 0).map((p) => ({ key: p.key, x: p.x, y: p.y, size: p.clusterSize })) }),
     /** Screen disc (client px) of a body this frame, or null. */

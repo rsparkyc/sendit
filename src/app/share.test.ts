@@ -63,7 +63,7 @@ describe('share link', () => {
   });
 
   it('view-only hashes are not errors', () => {
-    expect(parsePlanHash('#t=2027-01-01&frame=bary', FP)).toEqual({ missionId: null, plan: null, error: null, mismatch: null });
+    expect(parsePlanHash('#t=2027-01-01&frame=bary', FP)).toEqual({ missionId: null, plan: null, names: [], error: null, mismatch: null });
   });
 
   it('local storage keeps even an invalid working plan', () => {

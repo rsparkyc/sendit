@@ -258,6 +258,8 @@ html.touch .node-row, html.touch .event-row { min-height: 44px; padding: 8px; al
 .node-row.invalid { border-color: rgba(255, 110, 110, 0.7); }
 .node-row.invalid .nidx::before { content: '⚠ '; }
 .nidx { color: var(--burn); font-weight: 700; }
+.nname { color: var(--fg); font-weight: 600; max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.node-name { min-width: 0; }
 .ndv { color: var(--fg); }
 .nframe, .nact, .emet { color: var(--muted); }
 .nerr { flex-basis: 100%; color: var(--bad); font: 11px system-ui, sans-serif; white-space: pre-wrap; }
@@ -539,6 +541,23 @@ html.touch .fctl .btn.small { min-width: 44px; flex: 1 0 44px; }
 .hover-read { position: absolute; left: 0; top: 0; pointer-events: none; font: 11px/1.35 var(--mono); color: var(--fg); background: var(--panel-solid); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; white-space: nowrap; z-index: 3; }
 /* `#hud > *` (id specificity) re-enabled pointer events on these: WebKit then hit-tests the hover ring under a resting cursor and the click misses the map. */
 #hud > .hover-mark, #hud > .hover-read { pointer-events: none; }
+/* Maneuver gizmo (gizmo.ts): a zero-size root at the node; 44 px handles; only the handles take pointers. */
+#hud > .gizmo { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 4; }
+.gizmo .gz-handle, .gizmo .gz-grip { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; display: flex; align-items: center; justify-content: center; cursor: grab; }
+/* Handles sit along the projected burn axes (issue #75); round hit areas, a depth cue (--gz-op, --gz-scale) for the end facing away. */
+.gizmo .gz-axis { position: absolute; left: 0; top: 0; height: 0; border-top: 1.5px solid var(--gz); opacity: 0.45; pointer-events: none; transform-origin: 50% 50%; }
+.gizmo .gz-handle::before, .gizmo .gz-handle .gz-label { opacity: var(--gz-op, 1); }
+.gizmo .gz-handle::before { scale: var(--gz-scale, 1); }
+.gizmo .gz-handle::before { content: ''; position: absolute; inset: 9px; border-radius: 50%; border: 2.5px solid var(--gz); box-shadow: 0 0 0 1px #000; }
+.gizmo .gz-handle.plus::before { background: var(--gz); }
+.gizmo .gz-handle.minus::before { background: rgba(0,0,0,0.55); }
+.gizmo .gz-label { position: relative; font: 700 8.5px/1 var(--mono); letter-spacing: -0.02em; color: var(--gz); text-shadow: 0 0 2px #000; }
+.gizmo .gz-handle.plus .gz-label { color: #000; text-shadow: none; }
+.gizmo .gz-grip { left: 0; top: 0; }
+.gizmo .gz-grip::before { content: ''; position: absolute; inset: 12px; border-radius: 50%; border: 2px dashed var(--gz); box-shadow: 0 0 0 1px #000; }
+.gizmo .dragging { cursor: grabbing; }
+.gizmo .dragging::before { box-shadow: 0 0 0 1px #000, 0 0 0 5px rgba(255,255,255,0.25); }
+.gizmo.editing .gz-handle:not(.dragging), .gizmo.editing .gz-grip:not(.dragging) { opacity: 0.35; }
 canvas#view { cursor: grab; }
 canvas#view.grabbing { cursor: grabbing; }
 canvas#view.add-here { cursor: crosshair; }

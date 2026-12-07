@@ -98,6 +98,39 @@ describe.skipIf(!core)('ascent model (the core)', () => {
     if (!heavy.ok) expect(heavy.reason).toMatch(/thrust-to-weight/);
   });
 
+  it('lets the spacecraft finish the ascent when the lower stages fall short (#83)', () => {
+    // Falcon 9 from SLC-40, due east to 200 km, with a 30 t spacecraft: the lower stages run dry
+    // about 640 m/s short; the spacecraft (T/W 0.68) closes the gap on its own propellant.
+    const big: Stage = { wetMass: 30000, dryMass: 12000, engines: [{ thrust: 200e3, isp: 450 }] };
+    const stages = withSpacecraft(vehicleSpec('falcon-9'), big);
+    const n = stages.length;
+    const a = computeAscent(stages, { ...EARTH, altitudeM: 200e3 }, launchGeometry(launchSite('cape-canaveral'), T, 90), ASCENT_BODIES.earth);
+    if (!a.ok) throw new Error(a.reason);
+    expect(a.upperStage).toBe(n - 1);
+    expect(a.stages.length).toBe(n);
+    expect(a.stages.slice(0, n - 1).every((s) => s.separated && s.propellantLeft === 0)).toBe(true);
+    const sc = a.stages[n - 1];
+    expect(sc.separated).toBe(false);
+    expect(sc.propellantUsed).toBeGreaterThan(0);
+    expect(sc.deltaV).toBeGreaterThan(0);
+    expect(a.upperPropellant).toBe(sc.propellantLeft);
+    expect(a.massAtInsertion).toBe(12000 + a.upperPropellant);
+    // Delta-v left on the spacecraft at insertion.
+    const left = 450 * 9.80665 * Math.log(a.massAtInsertion / 12000);
+    console.log('spacecraft finishes the ascent:', JSON.stringify({ shareDv: sc.deltaV, left, prop: a.upperPropellant }));
+    expect(left).toBeGreaterThan(3300);
+    expect(left).toBeLessThan(4044);
+    const sum = a.stages.reduce((s, x) => s + x.deltaV, 0);
+    expect(Math.abs(sum - a.deltaV)).toBeLessThan(1e-6);
+  });
+
+  it('still refuses when the spacecraft runs dry too (#83)', () => {
+    const tiny: Stage = { wetMass: 30000, dryMass: 29900, engines: [{ thrust: 200e3, isp: 450 }] };
+    const a = computeAscent(withSpacecraft(vehicleSpec('falcon-9'), tiny), { ...EARTH, altitudeM: 200e3 }, launchGeometry(launchSite('cape-canaveral'), T, 90), ASCENT_BODIES.earth);
+    expect(a.ok).toBe(false);
+    if (!a.ok) expect(a.reason).toMatch(/lower stages run dry \d+ m\/s short of orbital speed, and the spacecraft runs dry too/);
+  });
+
   it('works with no atmosphere (data per body)', () => {
     const a = computeAscent([{ wetMass: 8000, dryMass: 2000, engines: [{ thrust: 45e3, isp: 311 }] }, SC], { gm: 4.9028e12, radius: 1737.4e3, altitudeM: 18e3 }, { alongTrack: 4.6, crossTrack: 0 }, ASCENT_BODIES.moon);
     expect(a.ok).toBe(true);

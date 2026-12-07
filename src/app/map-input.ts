@@ -131,15 +131,7 @@ export class MapInput {
     if (!d) return;
     if (!d.moved) {
       const now = performance.now();
-      if (now - d.t0 < 600) {
-        if (isDoubleTap(this.lastTap, now, e.clientX, e.clientY)) {
-          this.lastTap = null;
-          this.h.doubleTap(e.clientX, e.clientY, e.pointerType);
-        } else {
-          this.lastTap = { t: now, x: e.clientX, y: e.clientY };
-          this.h.tap(e.clientX, e.clientY, e.pointerType);
-        }
-      }
+      if (now - d.t0 < 600) this.tapAt(e.clientX, e.clientY, e.pointerType);
       return;
     }
     this.lastTap = null; // a drag between two taps breaks a double tap
@@ -155,6 +147,21 @@ export class MapInput {
     }
     this.samples = [];
     this.h.changed();
+  }
+
+  /**
+   * A tap at a client point: `tap`, or `doubleTap` if it is the second of two quick taps there. Also used for taps
+   * on overlays that stand on the map (the maneuver gizmo's grip), so a double tap across the two still counts.
+   */
+  tapAt(x: number, y: number, pointerType: string): void {
+    const now = performance.now();
+    if (isDoubleTap(this.lastTap, now, x, y)) {
+      this.lastTap = null;
+      this.h.doubleTap(x, y, pointerType);
+    } else {
+      this.lastTap = { t: now, x, y };
+      this.h.tap(x, y, pointerType);
+    }
   }
 
   private cancel(e: PointerEvent): void {

@@ -50,6 +50,13 @@ aws s3 sync dist/assets "s3://$BUCKET/assets" --exclude '*' --include '*.webp' \
   --content-type 'image/webp' --cache-control "$IMMUTABLE"
 aws s3 sync dist/assets "s3://$BUCKET/assets" --exclude '*.js' --exclude '*.mjs' --exclude '*.wasm' --exclude '*.webp' \
   --cache-control "$IMMUTABLE"
+# Streamed high-resolution texture tiers (scripts/build-remote-textures.sh, run by the deploy workflow
+# before this script; absent in a plain checkout). Their names carry a content hash, so they are
+# immutable, and they are never deleted below: a page still on an older build keeps finding its files.
+if [[ -d dist/textures ]]; then
+  aws s3 sync dist/textures "s3://$BUCKET/textures" --exclude '*' --include '*.webp' --size-only \
+    --content-type 'image/webp' --cache-control "$IMMUTABLE"
+fi
 
 # 2. Everything else (index.html and any unhashed public/ files): always revalidate. The unhashed copy
 #    of the Rust core's module (public/core/; the app loads the hashed one) as application/wasm.
@@ -61,11 +68,12 @@ fi
 # binary/octet-stream, so its type is explicit. The icons (public/icons/*.png) are guessed as image/png.
 aws s3 cp dist/manifest.webmanifest "s3://$BUCKET/manifest.webmanifest" \
   --content-type 'application/manifest+json' --cache-control "$REVALIDATE"
-aws s3 sync dist "s3://$BUCKET" --exclude 'assets/*' --exclude 'core/*.wasm' --exclude 'manifest.webmanifest' --cache-control "$REVALIDATE"
+aws s3 sync dist "s3://$BUCKET" --exclude 'assets/*' --exclude 'core/*.wasm' --exclude 'textures/*.webp' --exclude 'manifest.webmanifest' --cache-control "$REVALIDATE"
 
 # 3. Remove files no longer in the build. Old hashed assets are deleted too; a client
 #    holding a stale index.html for longer than this window would 404, acceptable here.
-aws s3 sync dist "s3://$BUCKET" --delete
+#    Streamed texture tiers (textures/*.webp) are kept: they are few, hashed and shared across builds.
+aws s3 sync dist "s3://$BUCKET" --delete --exclude 'textures/*.webp'
 
 aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION" \
   --paths '/' '/index.html' --query 'Invalidation.Id' --output text
