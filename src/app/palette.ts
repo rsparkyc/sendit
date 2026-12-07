@@ -4,17 +4,21 @@
  * background; every kind differs by shape or text as well as colour, so a
  * colour-blind player (or a grey-scale screenshot) can still tell them apart.
  *
- *  Trajectory   coast ahead of the cursor: near-white thin line; behind the
- *               cursor: grey; far revolutions: faint white. (White is used by
- *               nothing else drawn on the map, so it never reads as a body's
- *               path or a launch site.)
+ *  Trajectory   after Principia's scheme (history green, prediction magenta):
+ *               ahead of the cursor a magenta thin line; behind the cursor
+ *               (already flown) green; far revolutions faint magenta. Neither
+ *               hue is used by a stage or a body orbit, so the trajectory never
+ *               reads as a burn or a body's path (launch sites are green too but
+ *               drawn as squares, never lines).
  *  Burns        thick line (4.5 px, three times the coast) in the colour of the
  *               stage that flies it; its node, ignition and cutoff markers carry
  *               the stage tag in text ("B1 · S2"); timeline spans are striped in
  *               the stage colour with the tag written on them.
- *  Stages       S1 magenta, S2 cyan, S3 pink, S4 lavender; the spacecraft (SC)
- *               orange. Lightness differs as well as hue (orange and cyan read
- *               light, magenta and pink mid) and the tag is always written.
+ *  Stages       S1 cyan, S2 yellow, S3 periwinkle, S4 white; the spacecraft
+ *               (SC) orange. No stage is magenta or green, the trajectory's hues
+ *               (checked for protan / deutan / tritan simulation: every pair of
+ *               trajectory, stage and body-orbit colours stays apart, CIE76
+ *               ΔE ≥ 19). The tag is always written.
  *  Bodies       their orbit paths in each body's own colour, thin and at 45 %
  *               opacity: always fainter and thinner than the trajectory.
  *  Markers      events: blue diamonds, plain text; closest approach: amber
@@ -22,8 +26,8 @@
  *               stage colour, boxed bold text; burn ignition ▶ / cutoff ■;
  *               separations: teal ✂ with "S1 → S2"; plane AN / DN: violet
  *               triangles up / down.
- *  Launch sites green squares (the selected one larger, ringed, white text on
- *               green): the only green on the map.
+ *  Launch sites mint squares (the selected one larger, ringed, white text on
+ *               green).
  *  Overlays     equator disc pale blue, target plane amber, spin axis red (N)
  *               and blue (S) with N / S labels.
  *  Selection    a white ring (dots) or a white outline (timeline spans).
@@ -32,13 +36,15 @@
 import { el } from './dom';
 
 /** Per-stage colours, by stage index from the bottom (S1 = 0). The spacecraft has its own. */
-const STAGE_COLOURS = ['#e05cff', '#4fd6ff', '#ff6fa3', '#c3b4ff'];
+const STAGE_COLOURS = ['#4fd6ff', '#ffe14d', '#8fa2ff', '#f4f7fb'];
 export const SPACECRAFT_COLOUR = '#ff8a3d';
 
 export const MAP = {
-  coast: 0xf4f7fb,
-  coastPast: 0x6f7a8a,
-  coastFar: 0xf4f7fb,
+  /** Trajectory ahead of the cursor (Principia's "prediction"). */
+  coast: 0xff4fd8,
+  /** Trajectory already flown (Principia's "history"). */
+  coastPast: 0x5fe08a,
+  coastFar: 0xff4fd8,
   site: '#7dffb0',
   event: '#9fc6ff',
   closest: '#ffd36b',
