@@ -225,7 +225,9 @@ pub fn compute_ascent(stages: &[Stage], gm: f64, radius: f64, altitude_m: f64, g
     }
     let rhs = Rhs { mu, r_, atm, eps, cd_a, u: geom.along_track };
 
-    let run = |kick: f64| -> Result<Run, String> {
+    // `last`: the number of stages that fly the ascent (n - 1: the lower
+    // stages; n: the spacecraft too, when the lower stages fall short).
+    let run = |kick: f64, last: usize| -> Result<Run, String> {
         let mut v = 0.0f64;
         let mut h = 0.0f64;
         let mut gam = 0.5 * PI - kick;
@@ -234,7 +236,7 @@ pub fn compute_ascent(stages: &[Stage], gm: f64, radius: f64, altitude_m: f64, g
         let mut mass = m0;
         let mut burnout = Vec::new();
         let mut out = [0.0f64; 8];
-        for k in 0..n - 1 {
+        for k in 0..last {
             let st = &stages[k];
             let f_ = stage_thrust(st);
             let mdot = stage_flow(st);
@@ -279,21 +281,35 @@ pub fn compute_ascent(stages: &[Stage], gm: f64, radius: f64, altitude_m: f64, g
             burnout.push(t);
             mass = mass_above(stages, k as isize);
         }
-        Ok(Run { reached: false, h, v, stage: n - 1, mass, t, lg, ld, ls, lp, burnout })
+        Ok(Run { reached: false, h, v, stage: last, mass, t, lg, ld, ls, lp, burnout })
+    };
+    let solve = |last: usize| -> Result<(f64, Run), String> {
+        let mut lo = 0.0f64;
+        let mut hi = 0.5f64;
+        for _ in 0..50 {
+            let mid = 0.5 * (lo + hi);
+            let r = run(mid, last)?;
+            if r.h > h_p {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        Ok((hi, run(hi, last)?))
     };
 
-    let mut lo = 0.0f64;
-    let mut hi = 0.5f64;
-    for _ in 0..50 {
-        let mid = 0.5 * (lo + hi);
-        let r = run(mid)?;
-        if r.h > h_p {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
+    // The lower stages alone first: a vehicle they carry to orbit computes
+    // exactly as before the spacecraft could fly the ascent. Only when they
+    // run dry short does the spacecraft continue as the last ascent stage
+    // (its own kick search), if it has engines and propellant to do so.
+    let (mut hi, mut best) = solve(n - 1)?;
+    let sc = &stages[n - 1];
+    let sc_flies = !best.reached && stage_flow(sc) > 0.0 && sc.wet_mass > sc.dry_mass;
+    // The lower stages' shortfall (what the refusal reports).
+    let lower_short = v_goal - best.v;
+    if sc_flies {
+        (hi, best) = solve(n)?;
     }
-    let best = run(hi)?;
     if best.reached && !can_shut_down(&stages[best.stage]) {
         return refuse(format!(
             "stage {} cannot shut down at orbital speed (a non-throttleable engine burns to depletion once lit): a parking orbit needs a stage that can stop; use direct injection",
@@ -301,7 +317,8 @@ pub fn compute_ascent(stages: &[Stage], gm: f64, radius: f64, altitude_m: f64, g
         ));
     }
     if !best.reached {
-        return refuse(format!("the vehicle cannot reach the parking orbit: its lower stages run dry {} m/s short of orbital speed", fixed(v_goal - best.v, 0)));
+        let tail = if sc_flies { ", and the spacecraft runs dry too before closing the gap" } else { "" };
+        return refuse(format!("the vehicle cannot reach the parking orbit: its lower stages run dry {} m/s short of orbital speed{tail}", fixed(lower_short, 0)));
     }
     if best.h < h_p - 1000.0 {
         return refuse(format!("the vehicle cannot climb to {} km while reaching orbital speed (reaches {} km)", fixed(h_p / 1000.0, 0), fixed(best.h / 1000.0, 0)));
@@ -333,7 +350,7 @@ pub fn compute_ascent(stages: &[Stage], gm: f64, radius: f64, altitude_m: f64, g
         }
         need -= ve * ln(mass / dry)?;
         used.push((up_start, dry, best.t));
-        if k + 1 >= n - 1 {
+        if k + 1 >= n {
             return refuse(format!("the vehicle cannot circularise at {} km: {} m/s short", fixed(altitude_m / 1000.0, 0), fixed(need, 0)));
         }
         k += 1;
