@@ -380,7 +380,9 @@ export class BodyVisuals {
     // Level of detail.
     this.pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.pv);
-    const k = viewportHeight / 2 / Math.tan((camera.fov * Math.PI) / 360);
+    // In device pixels: the canvas is drawn at the renderer's pixel ratio (2 on a retina screen).
+    this.caps.pixelRatio = this.renderer.getPixelRatio();
+    const k = (viewportHeight * this.caps.pixelRatio) / 2 / Math.tan((camera.fov * Math.PI) / 360);
     const now = this.now;
     let best: { e: BodyEntry; i: number; px: number } | null = null;
     for (const e of this.entries) {
@@ -542,7 +544,7 @@ export class BodyVisuals {
     }
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
-    tex.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
+    tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); // the globe is seen edge-on toward the limb
     tex.needsUpdate = true;
     // Upload now, so the frame that first samples it does not also pay for the upload.
     this.renderer.initTexture(tex);
