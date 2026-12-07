@@ -7,7 +7,7 @@
  *
  * onTap: mouse and keyboard use click. For touch and pen, a clean tap
  * (pointerdown and pointerup with the same pointerId, within a few px, not
- * cancelled) activates on pointerup, and the click that may follow is ignored
+ * canceled) activates on pointerup, and the click that may follow is ignored
  * however late it comes, with no timer:
  *  - the element remembers it handled this press and ignores its next pointer
  *    click until the next pointerdown anywhere;
@@ -75,14 +75,14 @@ function controlOf(t: EventTarget | null): HTMLElement | null {
   const c = t.closest<HTMLElement>(CONTROL);
   if (!c) return null;
   const n = t.closest(NATIVE);
-  if (n && (n === c || c.contains(n))) return null; // a field or link inside (or as) the control keeps native behaviour
+  if (n && (n === c || c.contains(n))) return null; // a field or link inside (or as) the control keeps native behavior
   return c;
 }
 
 let layer = false;
 /**
- * The tap layer: onTap's touch behaviour for every button-like control at once, without wiring each. A clean
- * touch / pen tap on a control (same pointerId, <= 12 px, not cancelled, pointerdown / pointerup not
+ * The tap layer: onTap's touch behavior for every button-like control at once, without wiring each. A clean
+ * touch / pen tap on a control (same pointerId, <= 12 px, not canceled, pointerdown / pointerup not
  * defaultPrevented, control not disabled and not wired with onTap) dispatches the control's click on pointerup
  * (detail 1, the tap's coordinates), focuses it as a tap would, and arms the blocker so the browser's own click
  * (prompt, late, or landing on another control) is swallowed. Handlers keep listening to click, so mouse and

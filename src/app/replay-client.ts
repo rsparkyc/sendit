@@ -6,11 +6,11 @@
  * plan is posted. While a run is in flight, newer requests wait and only the
  * newest is flown next (intermediate drag positions are skipped). If a run
  * has been propagating for longer than CANCEL_AFTER_MS when a newer edit
- * arrives, it is cancelled by terminating the worker; a spare worker, seeded
+ * arrives, it is canceled by terminating the worker; a spare worker, seeded
  * with the main thread's chunks, takes over at once. (replay is synchronous
  * and exposes no abort signal, so termination is the only way to stop it
  * mid-flight without SharedArrayBuffer; see the report.) During a continuous
- * drag (`setLive`) nothing is cancelled: each run finishes and is drawn, so
+ * drag (`setLive`) nothing is canceled: each run finishes and is drawn, so
  * the trajectory keeps up with the drag at the replay's own pace.
  *
  * Latency is measured from the edit (request time) to the moment the result
@@ -64,7 +64,7 @@ export class ReplayClient {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private failures = 0;
   /**
-   * A continuous drag is in progress (the maneuver gizmo): edits arrive every frame, so cancelling a slow run
+   * A continuous drag is in progress (the maneuver gizmo): edits arrive every frame, so canceling a slow run
    * for the newest would cancel every run and nothing would be drawn until the drag ends. While live, the run in
    * flight always finishes and is shown; only the newest edit waiting behind it flies next (the ones between are dropped).
    */

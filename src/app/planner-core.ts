@@ -212,7 +212,7 @@ async function correctInner(m: Extract<ToPlanner, { type: 'correct' }>): Promise
   if (target.tArr !== null || enc.closest > soi) {
     progress(m.id, 1, 4, `aim at ${target.body}'s position`);
     await yieldNow();
-    // Aim beside the body (10 radii toward ecliptic north), never at its centre: trial trajectories must not pass through it.
+    // Aim beside the body (10 radii toward ecliptic north), never at its center: trial trajectories must not pass through it.
     const tol0 = Math.min(20000e3, soi / 10);
     let r0: ReturnType<typeof correctBurn>;
     try {

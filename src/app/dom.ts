@@ -47,7 +47,7 @@ export function groupParent(i: number): number {
 
 /**
  * Fill a select with every body, moons grouped under their planet
- * (optgroup labelled with the planet, planet first). Values are body indices
+ * (optgroup labeled with the planet, planet first). Values are body indices
  * unless `value` maps them (e.g. to ids).
  */
 export function fillBodySelect(sel: HTMLSelectElement, value: (i: number) => string = String, extra: { value: string; label: string }[] = []): void {

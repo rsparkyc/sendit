@@ -124,7 +124,7 @@ export class ChunkPool {
       have, inFlight, view: w.view, direction: w.direction, ahead: w.ahead, flight: w.flight, pinned,
       radius: 3, limit: this.limit, slots: free.length + 2, maxFlight: Math.floor(this.budget / 2),
     });
-    // Outside the asset, chunks integrate from a neighbour: only worker 0, one at a time.
+    // Outside the asset, chunks integrate from a neighbor: only worker 0, one at a time.
     const outsideBusy = [...inFlight].some((k) => outsideAsset(k, this.asset));
     for (const k of ks) {
       let slot: Slot | undefined;

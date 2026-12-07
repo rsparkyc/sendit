@@ -35,7 +35,7 @@ describe('frames', () => {
     }
   });
 
-  it('barycentric origin is the GM-weighted centre', () => {
+  it('barycentric origin is the GM-weighted center', () => {
     const { f } = apply({ kind: 'barycentric' }, [0, 0, 0]);
     expect(f.origin[0]).toBeCloseTo((1000 * 1 + 10 * 101 - 50) / 1011, 12);
     expect(f.origin[1]).toBeCloseTo((1000 * 2 + 10 * 2 + 40) / 1011, 12);

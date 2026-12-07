@@ -19,7 +19,7 @@ import { formatCalendar, formatRate, tdbToCalendar, tdbToUtc, utcIsPredicted } f
 
 export interface HudBody {
   name: string;
-  /** Default secondary for a rotating frame centred here. */
+  /** Default secondary for a rotating frame centered here. */
   defaultSecondary: number;
 }
 
@@ -27,7 +27,7 @@ export interface Readout {
   title: string;
   /** Relative to: e.g. "Earth" or "SSB". */
   relativeTo: string;
-  /** Body id the distance is measured from (its centre), or null for a barycentre. */
+  /** Body id the distance is measured from (its center), or null for a barycenter. */
   relativeId?: string | null;
   distance: number;
   speed: number;
@@ -60,7 +60,7 @@ export class Hud {
   private readonly pauseBtn = el('button', { className: 'btn tb-btn', type: 'button' });
   private readonly focusSel = el('select', { title: 'Focus' });
   private readonly kindSel = el('select', { title: 'Frame type', className: 'frame-kind' });
-  private readonly centerSel = el('select', { title: 'Frame centre' });
+  private readonly centerSel = el('select', { title: 'Frame center' });
   private readonly frameNote = el('p', { className: 'hint frame-note' });
   private readonly secondarySel = el('select', { title: 'Body held fixed on the frame x axis' });
   private readonly readouts = el('div', { className: 'readouts' });
@@ -89,7 +89,7 @@ export class Hud {
       el('div', { className: 'tb-clock' }, this.pauseBtn, slower, this.warp, faster),
       el('div', { className: 'tb-time' }, this.tbDate, this.tbMet),
       status,
-      el('a', { className: 'tb-credits', id: 'image-credits', href: 'credits.html', textContent: 'Credits', title: 'Image credits: sources and licences of the planet and moon maps' }),
+      el('a', { className: 'tb-credits', id: 'image-credits', href: 'credits.html', textContent: 'Credits', title: 'Image credits: sources and licenses of the planet and moon maps' }),
       help,
     );
 
@@ -114,7 +114,7 @@ export class Hud {
 
     fillBodySelect(this.focusSel, String, actions.spacecraftName ? [{ value: '-1', label: actions.spacecraftName }] : []);
     this.focusSel.onchange = () => store.set({ focus: Number(this.focusSel.value) });
-    for (const [v, t] of [['inertial', 'Inertial, centred on a body'], ['surface', "Rotating with a body's surface"], ['rotating', 'Rotating with a line between two bodies'], ['barycentric', 'Inertial, Solar System centre']]) {
+    for (const [v, t] of [['inertial', 'Inertial, centered on a body'], ['surface', "Rotating with a body's surface"], ['rotating', 'Rotating with a line between two bodies'], ['barycentric', 'Inertial, Solar System center']]) {
       this.kindSel.append(el('option', { value: v, textContent: t }));
     }
     fillBodySelect(this.centerSel);
@@ -127,7 +127,7 @@ export class Hud {
     };
     this.secondarySel.onchange = onFrame;
     const lab = (t: string, s: HTMLSelectElement, cls = '') => el('label', { className: `frow ${cls}` }, el('span', { textContent: t }), s);
-    this.viewPanel = section('View', 'view', lab('Focus', this.focusSel), lab('Frame', this.kindSel), lab('Centre', this.centerSel, 'center'), lab('Toward', this.secondarySel, 'secondary'), this.frameNote);
+    this.viewPanel = section('View', 'view', lab('Focus', this.focusSel), lab('Frame', this.kindSel), lab('Center', this.centerSel, 'center'), lab('Toward', this.secondarySel, 'secondary'), this.frameNote);
 
     const perfD = el('details', { className: 'perf-d' }, el('summary', { textContent: 'Performance' }), this.perf);
     this.infoPanel = el('section', { className: 'panel info' }, this.readouts, perfD);

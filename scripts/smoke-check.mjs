@@ -3,7 +3,7 @@
 //
 //   SITE_URL=https://<site> node scripts/smoke-check.mjs
 //
-// Needs `pnpm build:leaderboard` (for the expected catalogue) and Playwright's Chromium
+// Needs `pnpm build:leaderboard` (for the expected catalog) and Playwright's Chromium
 // (`pnpm exec playwright install chromium`). Checks, failing loudly on the first that does not hold:
 //   1. GET /api/leaderboard/missions serves exactly this commit's physics version and mission versions
 //      (from `node dist-server/leaderboard/admin.mjs missions`). Polled for up to SMOKE_WAIT_S seconds

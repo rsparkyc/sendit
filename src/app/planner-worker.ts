@@ -44,7 +44,7 @@ self.onmessage = async (ev: MessageEvent<ToPlanner>) => {
   }
   if (m.type === 'cancel') {
     const c = await core;
-    if (!(c instanceof Error)) c.aborts.get(m.id)?.abort(new Error('cancelled'));
+    if (!(c instanceof Error)) c.aborts.get(m.id)?.abort(new Error('canceled'));
     return;
   }
   const c = await core;

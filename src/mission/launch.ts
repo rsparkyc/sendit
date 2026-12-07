@@ -36,7 +36,7 @@
  * two-stage-to-LEO ascents: Space Shuttle MECO at ~T+8:30 about 1,400-1,500 km
  * downrange (NASA STS press-kit ascent timelines), Falcon 9 SECO-1 at
  * ~T+8:30-9:00 for LEO missions (SpaceX mission timelines). Defaults: 540 s
- * and 13.5 deg (~1,500 km of ground arc). Approximate, labelled as such.
+ * and 13.5 deg (~1,500 km of ground arc). Approximate, labeled as such.
  *
  * "CIRCULAR": two options.
  *  - 'two-body': v = sqrt(GM/r), horizontal. Under Earth's J2 this is not a

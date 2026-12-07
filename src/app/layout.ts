@@ -38,7 +38,7 @@
  * In every mode a compact status bar (time, play / warp, outcome, the one
  * number that matters now) and the timeline stay visible. The 3D view always
  * covers the whole window; `freeRect` is the part no panel covers, and the
- * camera centres its focus there (so a dock or the sheet never hides it).
+ * camera centers its focus there (so a dock or the sheet never hides it).
  */
 import { el } from './dom';
 import { armClickBlock, onTap, ownTap } from './tap';
@@ -550,7 +550,7 @@ export class Layout {
     } else {
       out.bottom = Math.max(out.bottom, H - this.sheet.getBoundingClientRect().top);
     }
-    // Never let panels squeeze the map's centre to nothing.
+    // Never let panels squeeze the map's center to nothing.
     if (W - out.left - out.right < W * 0.35) out.left = out.right = 0;
     if (H - out.top - out.bottom < H * 0.3) out.bottom = Math.max(0, H * 0.7 - out.top);
     return out;

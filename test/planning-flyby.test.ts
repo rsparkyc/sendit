@@ -29,7 +29,7 @@ describe.skipIf(!realEphemeris)('flyby chain', () => {
     expect(r.ok).toBe(true);
     expect(Math.abs(v.mismatch)).toBeLessThan(300);
     expect(v.ballisticBelowMin).toBe(false);
-    // Centre-to-centre Lambert legs ignore the flyby's own duration; allow a generous band.
+    // Center-to-center Lambert legs ignore the flyby's own duration; allow a generous band.
     expect(v.rpBallistic - v.radius).toBeGreaterThan(2000e3);
     expect(v.rpBallistic - v.radius).toBeLessThan(12000e3);
   }, 60000);
@@ -51,7 +51,7 @@ describe.skipIf(!realEphemeris)('flyby chain', () => {
     const atFlown = evaluateChain(ephem, J2000_BODIES, M10, M10_TIMES);
     console.log(`search: ${a.evaluations} evaluations in ${ms.toFixed(0)} ms; cost ${(a.result.cost / 1e3).toFixed(3)} km/s (at flown dates ${(atFlown.cost / 1e3).toFixed(3)}); dates ${a.times.map((t) => tdbToIso(t).slice(0, 10)).join(', ')}; offsets from flown ${a.times.map((t, i) => ((t - M10_TIMES[i]) / DAY).toFixed(1)).join(', ')} d`);
     expect(a.result.cost).toBeLessThanOrEqual(atFlown.cost + 1);
-    // Mariner 10's launch was not minimum-energy, so only expect the same neighbourhood.
+    // Mariner 10's launch was not minimum-energy, so only expect the same neighborhood.
     for (let i = 0; i < 3; i++) expect(Math.abs(a.times[i] - M10_TIMES[i]) / DAY).toBeLessThan(30);
     expect(Math.abs(a.result.flybys[0].mismatch)).toBeLessThan(100);
   }, 120000);

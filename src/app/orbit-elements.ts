@@ -22,7 +22,7 @@ export type V3 = [number, number, number];
 export interface PlaneBasis { x: V3; y: V3; z: V3 }
 
 export interface OrbitState {
-  /** Distance from the body's centre, m; radial and total speed relative to it, m/s. */
+  /** Distance from the body's center, m; radial and total speed relative to it, m/s. */
   r: number;
   speed: number;
   vr: number;
@@ -32,7 +32,7 @@ export interface OrbitState {
   energy: number;
   a: number;
   e: number;
-  /** Periapsis and apoapsis distance from the centre, m (apoapsis Infinity when unbound). */
+  /** Periapsis and apoapsis distance from the center, m (apoapsis Infinity when unbound). */
   rp: number;
   ra: number;
   incDeg: number;

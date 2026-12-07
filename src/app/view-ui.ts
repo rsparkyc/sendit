@@ -129,7 +129,7 @@ export class ViewOptions {
     this.radiusText = radiusText;
     this.radiusInput = radius;
     const dist = el('select', { className: 'dist-sel', title: 'How distances to bodies are shown everywhere (objectives, markers, events, readouts)' });
-    dist.append(el('option', { value: 'alt', textContent: 'Altitude above the surface' }), el('option', { value: 'radius', textContent: 'Radius from the centre' }));
+    dist.append(el('option', { value: 'alt', textContent: 'Altitude above the surface' }), el('option', { value: 'radius', textContent: 'Radius from the center' }));
     dist.value = s.distances;
     dist.onchange = () => {
       s.distances = dist.value === 'radius' ? 'radius' : 'alt';
@@ -232,7 +232,7 @@ export class ViewOptions {
   /** Disc radius in body radii and its km readout (the caller knows the body). */
   showRadius(radii: number, km: number): void {
     setValue(this.radiusInput, String(radii));
-    setText(this.radiusText, `${radii.toFixed(2)} radii · ${Math.round(km).toLocaleString('en-US')} km from the centre`);
+    setText(this.radiusText, `${radii.toFixed(2)} radii · ${Math.round(km).toLocaleString('en-US')} km from the center`);
   }
 
   private spanSel!: HTMLSelectElement;

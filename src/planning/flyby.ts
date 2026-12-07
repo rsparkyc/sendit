@@ -1,6 +1,6 @@
 /**
  * Flyby chaining aid: for a body sequence and encounter dates, solve the
- * zero-revolution Lambert legs (planet centre to planet centre, from the real
+ * zero-revolution Lambert legs (planet center to planet center, from the real
  * ephemeris) and judge each intermediate flyby.
  *
  * At each flyby body:
@@ -213,7 +213,7 @@ const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
  * narrower than that can be missed, and Nelder-Mead stalls on the Lambert
  * cost's ridges (near-180 deg legs). Only zero-revolution legs are considered,
  * so resonant returns (e.g. Earth-Earth after exactly 1 or 2 years) and
- * deep-space manoeuvres are out of reach. Use it to tell plausible sequences
+ * deep-space maneuvers are out of reach. Use it to tell plausible sequences
  * from implausible ones and to seed refinement, not as the final answer.
  */
 export function optimizeChain(ephem: Ephemeris, bodies: readonly BodyData[], seq: readonly string[], search: ChainSearch, opts: ChainOptions = {}): ChainSearchResult {

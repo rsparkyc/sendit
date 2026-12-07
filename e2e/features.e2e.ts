@@ -3,7 +3,7 @@
  * ascending / descending nodes (equator and the Moon's plane), reference
  * overlays, launch-site markers in the surface frame, the drawn span (picture
  * changes, digest does not), burn arcs, far-side occlusion, the three-level
- * node step buttons, dock resize / collapse / persistence with re-centring,
+ * node step buttons, dock resize / collapse / persistence with re-centering,
  * the zoomable timeline, and the faint low-orbit trace. Screenshots go to
  * test-results/features/ for a human to look at.
  */
@@ -272,7 +272,7 @@ test.describe('desktop', () => {
     await page.locator('.panel.nodes').screenshot({ path: `${SHOTS}/8-node-buttons-desktop.png` });
   });
 
-  test('docks: resize, collapse, persist, reset; the focus re-centres in the free area', async ({ page }) => {
+  test('docks: resize, collapse, persist, reset; the focus re-centers in the free area', async ({ page }) => {
     await fresh(page);
     const focusX = () => page.evaluate(() => {
       const w = (window as any).sendit;

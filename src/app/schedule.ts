@@ -9,14 +9,14 @@
  *   1. the chunk under the view time (or the jump target);
  *   2. explicit coverage requests (planner, corrector), oldest first;
  *   3. look-ahead in the direction of time warp (enough for ~2 s of warp),
- *      then the immediate neighbours of the view chunk;
+ *      then the immediate neighbors of the view chunk;
  *   4. the flight span (the replay worker usually supplies it already);
  *   5. a small prefetch radius around the view.
  * Chunks outside the checkpoint asset are integrated from the nearest
  * checkpoint, so they must be built in order outward; the caller sends them
  * all to one worker (see `outsideAsset`).
  *
- * Eviction keeps the view neighbourhood, the flight span and pinned requests,
+ * Eviction keeps the view neighborhood, the flight span and pinned requests,
  * and drops the chunks farthest from the view time first until the count is
  * within budget.
  */
@@ -99,7 +99,7 @@ export function nextChunks(inp: ScheduleInput): number[] {
 export interface EvictInput {
   have: readonly number[];
   view: number;
-  /** Chunks that must stay (view neighbourhood, flight span, pinned requests). */
+  /** Chunks that must stay (view neighborhood, flight span, pinned requests). */
   keep: readonly ChunkRange[];
   budget: number;
 }
@@ -120,7 +120,7 @@ export function chunksMissing(have: ReadonlySet<number>, want: ChunkRange): numb
   return n;
 }
 
-/** True if chunk k must be integrated from a neighbour (outside the checkpoint asset). */
+/** True if chunk k must be integrated from a neighbor (outside the checkpoint asset). */
 export function outsideAsset(k: number, asset: ChunkRange): boolean {
   return k < asset.lo || k > asset.hi;
 }

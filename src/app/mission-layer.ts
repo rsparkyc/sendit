@@ -14,7 +14,7 @@ import { ascentCore } from './core-ascent';
 import { launchGeometry } from '../mission/launch';
 import type { BurnReport, LaunchInsertion, Outcome, ReplayOptions, ReplayResult } from '../mission/replay';
 import { SAMPLE_MISSIONS } from '../mission/samples';
-import { PARKING_BAND, VEHICLES, catalogueStages, type VehicleSpec } from '../mission/vehicles';
+import { PARKING_BAND, VEHICLES, catalogStages, type VehicleSpec } from '../mission/vehicles';
 import { OLD_VERSION_MESSAGE } from '../mission/objectives';
 import { snapSeparationTime, stagingIssues } from '../mission/plan';
 import { BODY_DATA } from './physics';
@@ -35,7 +35,7 @@ export {
   CAMPAIGN, DEFAULT_ASCENT_TIME_S, LAUNCH_SITES, LIMITS, PAR_SCORE, initialMissionPlan, missionReplayOptions, validatePlanIssues, PHYSICS_MODEL, PLAN_FORMAT, PlanError, SAMPLE_MISSIONS,
   asymptotePlaneNormals, azimuthAllowed, azimuthForInclination, checkPlanConformance, stellarDay, decodePlan, encodePlan, geocentricLatitudeDeg, groundRelativeAzimuthDeg,
   launchFromParams, launchPlane, launchSite, launchToParams, makePlan, orbitNormalOf, planeCrossings, simulationStartOffset, validatePlan, isVehicleLaunch, vehicleStages,
-  VEHICLES, PARKING_BAND, catalogueStages, OLD_VERSION_MESSAGE, snapSeparationTime, WORLD_FINGERPRINT,
+  VEHICLES, PARKING_BAND, catalogStages, OLD_VERSION_MESSAGE, snapSeparationTime, WORLD_FINGERPRINT,
 };
 export type { VehicleSpec };
 export type {

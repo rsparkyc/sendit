@@ -2,7 +2,7 @@
  * Launch-vehicle figures for the editor (pure; display maths with ordinary
  * Math). The plan layer and the replay decide what is flown; this only
  * describes the stack:
- *  - stage names (catalogue vehicles by name, else "Stage n"; the top stage
+ *  - stage names (catalog vehicles by name, else "Stage n"; the top stage
  *    is always "Spacecraft");
  *  - per stage: masses, engines, thrust-to-weight at ignition and the ideal
  *    delta-v with everything above it as payload; the total budget;
@@ -34,8 +34,8 @@ export interface StageRow {
 
 const sameStage = (a: Spacecraft, b: Spacecraft) => a.wetMass === b.wetMass && a.dryMass === b.dryMass && a.engines.length === b.engines.length && a.engines.every((e, i) => e.thrust === b.engines[i].thrust && e.isp === b.engines[i].isp);
 
-/** The catalogue vehicle whose stages these are (bit for bit), if any. */
-export function catalogueMatch(lower: readonly Spacecraft[] | undefined): { id: string; name: string } | null {
+/** The catalog vehicle whose stages these are (bit for bit), if any. */
+export function catalogMatch(lower: readonly Spacecraft[] | undefined): { id: string; name: string } | null {
   if (!lower || !lower.length) return null;
   const v = VEHICLES.find((x) => x.stages.length === lower.length && x.stages.every((s, i) => sameStage(s, lower[i])));
   return v ? { id: v.id, name: v.name.replace(/\s*\(.*\)\s*$/, '') } : null;
@@ -43,7 +43,7 @@ export function catalogueMatch(lower: readonly Spacecraft[] | undefined): { id: 
 
 export function stageRows(plan: Pick<MissionPlan, 'spacecraft' | 'lowerStages'>): StageRow[] {
   const stages = vehicleStages(plan);
-  const cat = catalogueMatch(plan.lowerStages);
+  const cat = catalogMatch(plan.lowerStages);
   const n = stages.length;
   return stages.map((s, k) => {
     let above = 0;

@@ -218,10 +218,10 @@ Ported: ascent.ts computeAscent and computeDirectAscent (gravity turn with
 level hold, midpoint steps, kick bisection, staging, impulsive
 circularisation, per-stage accounting with the ascent charged in the upper
 stage's propellant, refusals with their messages, and the errors exactLn /
-exactExp throw), canShutDown, canRestart, massAbove. The vehicle catalogue is
+exactExp throw), canShutDown, canRestart, massAbove. The vehicle catalog is
 data (core/data/mission-data.json, generated). The TypeScript ascent physics is retired
 (issue #45); `src/mission/ascent.ts` keeps the types and ASCENT_BODIES. Vectors
-(core/ts/export-ascent.vec.ts): every catalogue vehicle and the solid
+(core/ts/export-ascent.vec.ts): every catalog vehicle and the solid
 Minotaur V, flag variants, hot / weak / single-stage stacks and 400 random
 stacks x every site x azimuths x parking altitudes / C3 and injection
 altitude grids, the Moon's airless constants, synthetic geometries; every
@@ -345,7 +345,7 @@ A cold verification is dominated by chunk building (geo-from-leo: 7 ms of
 replay inside 160 ms native, 280 ms TypeScript). The wasm module is
 963 KiB raw, 315 KB gzip -9, 244 KB brotli -q 11.
 
-## TypeScript behaviours reproduced deliberately
+## TypeScript behaviors reproduced deliberately
 
 - nbody.ts `fieldOf`: a zonal term whose `tesseral` list is present but
   empty (or holds only zero terms) and which has no `jn` builds neither a

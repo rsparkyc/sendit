@@ -152,7 +152,7 @@ export function layoutLabels(items: readonly LayoutItem[], o: LayoutOptions): Pl
     };
     const lead = (dx: number, dy: number) => ({ x0: 0, y0: 0, x1: Math.max(dx, Math.min(0, dx + tw)), y1: Math.max(dy, Math.min(0, dy + H)) });
     // A point drawn over a globe (a launch site, a marker in front of the planet): its label goes just outside
-    // the disc, along the ray from the disc's centre through the point, with a leader line.
+    // the disc, along the ray from the disc's center through the point, with a leader line.
     const over = it.body ? undefined : discs.filter((d) => Math.hypot(x - d.x, y - d.y) < d.r).sort((a, b) => b.r - a.r)[0];
     if (over) {
       const a0 = Math.atan2(y - over.y, x - over.x);

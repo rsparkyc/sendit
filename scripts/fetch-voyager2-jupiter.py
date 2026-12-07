@@ -21,7 +21,7 @@ axes, 1979-06-04 17:00 to 1979-07-21 00:00 ET, SPK type 1 (modified
 difference arrays) converted by NIO2SPK from the Voyager navigation team's
 integrated trajectory file vgr2.jup230.nio (the jup230 Jovian satellite
 ephemeris solution). It is a numerically integrated, tracking-fitted
-trajectory, so maneuvers and modelled non-gravitational forces are in it. The
+trajectory, so maneuvers and modeled non-gravitational forces are in it. The
 type 1 evaluator below is a transcription of SPICE SPKE01. J2000 and ICRF axes
 differ by < 0.02 arcsec (< 0.1 km at 1e6 km): ignored.
 
@@ -41,7 +41,7 @@ axes), TIME_TYPE=TDB, km and km/s converted to m and m/s):
   * The state of every body of J2000_BODIES at EPOCH_B, constructed exactly as
     scripts/fetch-horizons.py constructs the J2000 initial conditions
     (system barycenter from DE441 + satellite-relative states; the planet as
-    the centre of mass of planet + unmodelled moons). Used to start a
+    the center of mass of planet + unmodeled moons). Used to start a
     test-only ephemeris close to the encounter (variant b).
 
 Times: t = seconds TDB from J2000 (SPK ET is TDB seconds from J2000).
@@ -196,7 +196,7 @@ def bodies_at(jd: float) -> list:
     out = {}
     for sysd in fh.SYSTEMS:
         if sysd["cmt"] is None:
-            continue  # Earth-Moon: SSB-centred DE441 states, as in fetch-horizons.py
+            continue  # Earth-Moon: SSB-centered DE441 states, as in fetch-horizons.py
         gms = fh.cmt_body_gms(sysd["cmt"])
         out.update(fh.system_members_at(sysd, jd, gms, by_id[sysd["id"]]["horizons"]))
     for b in data["bodies"]:

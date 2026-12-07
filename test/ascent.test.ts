@@ -1,5 +1,5 @@
 /**
- * Ascent model: determinism and behaviour, flown in the Rust core through its
+ * Ascent model: determinism and behavior, flown in the Rust core through its
  * wasm export `ascent` (src/app/core-ascent.ts), which the editor's preview
  * calls. The pinned values are what the retired TypeScript model computed.
  * Skipped without the core's module (CI's unit job); core/scripts/test.sh runs it.

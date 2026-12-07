@@ -21,7 +21,7 @@ async function open(page: Page, hash: string): Promise<void> {
   }, null, { timeout: 120_000 });
 }
 
-/** Camera at `dist` from Earth's centre, `turn` radians east of the Sun direction (0: noon, pi/2: terminator). */
+/** Camera at `dist` from Earth's center, `turn` radians east of the Sun direction (0: noon, pi/2: terminator). */
 async function view(page: Page, dist: number, turn: number): Promise<void> {
   await page.evaluate(([dist, turn]) => {
     const s = (window as any).sendit;

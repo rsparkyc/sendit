@@ -16,7 +16,7 @@
  * offers: MissionsResponse.missions[].sites) or ALL_SITES ('all', the default,
  * so calls without `site` get the all-sites boards). A player has one row per
  * site on each site board; on an all-sites board, one row (their best over
- * every site) labelled with the site it was flown from. Every row says its site.
+ * every site) labeled with the site it was flown from. Every row says its site.
  */
 
 /** The `site` value for the all-sites boards. */

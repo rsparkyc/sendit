@@ -18,9 +18,9 @@ type Job = Exclude<ToPlanner, { type: 'chunks' } | { type: 'cancel' } | { type: 
 type Result<T extends Job['type']> = Extract<FromPlanner, { type: T }>;
 export type Progress = (label: string, done: number, total: number) => void;
 
-export class Cancelled extends Error {
+export class Canceled extends Error {
   constructor() {
-    super('cancelled');
+    super('canceled');
   }
 }
 
@@ -29,7 +29,7 @@ export class PlannerClient {
   private nextId = 1;
   private current: { id: number; type: Job['type']; reject: (e: Error) => void; release: () => void } | null = null;
   private listeners = new Map<number, (m: FromPlanner) => void>();
-  /** Propagations of terminated workers (cancelled jobs), so the counts below cover the session. */
+  /** Propagations of terminated workers (canceled jobs), so the counts below cover the session. */
   private past = 0;
   private latest = 0;
   /** Propagations the planner ran (all in the Rust core) and core load errors (the last message). */
@@ -72,7 +72,7 @@ export class PlannerClient {
     return this.current !== null;
   }
 
-  /** Cancel the running job (its promise rejects with Cancelled). */
+  /** Cancel the running job (its promise rejects with Canceled). */
   cancel(): void {
     const c = this.current;
     if (!c) return;
@@ -86,7 +86,7 @@ export class PlannerClient {
       this.latest = 0;
       this.worker = this.spawn();
     }
-    c.reject(new Cancelled());
+    c.reject(new Canceled());
   }
 
   /** Run a job over ephemeris span [ta, tb]. */

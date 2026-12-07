@@ -100,7 +100,7 @@ for (const [name, opts] of Object.entries(SIZES)) {
     test.use(opts as any);
     test(`${name}: layout, map dominance, tap targets, no horizontal scroll`, async ({ page }) => {
       // Emulation artefact, not an iOS bug: Playwright WebKit is macOS WebKit, whose native <select> theme ignores min-height
-      // (the Fit menu measures 23 px); no Mac has a touch screen, and iOS Safari honours it. See docs/mobile-testing.md.
+      // (the Fit menu measures 23 px); no Mac has a touch screen, and iOS Safari honors it. See docs/mobile-testing.md.
       test.skip(test.info().project.name === 'webkit', 'macOS WebKit <select> theme ignores min-height under touch emulation');
       const errors = watch(page);
       await page.goto(`${BASE}/`);

@@ -12,7 +12,7 @@
  *
  * What the stand-in computes itself, and is compared exactly (the whole
  * reply: physics, ok, error, message, detail, site):
- *  - the mission catalogue and version check (unknown-mission, mission-version);
+ *  - the mission catalog and version check (unknown-mission, mission-version);
  *  - strict decoding and plan validation (invalid-plan);
  *  - the physics / data version check (version-mismatch, and allowVersionMismatch);
  *  - the leaderboard rules: checkPlanConformance plus the server rules
@@ -72,8 +72,8 @@ const KNOWN_DIFFERENCES: Record<string, string> = {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface Case {
   readonly name: string;
-  /** 'campaign': the built-in catalogue on both sides; 'synthetic': SYNTHETIC on both. */
-  readonly catalogue: 'campaign' | 'synthetic';
+  /** 'campaign': the built-in catalog on both sides; 'synthetic': SYNTHETIC on both. */
+  readonly catalog: 'campaign' | 'synthetic';
   readonly req: any;
   /** The core's reply kind the case is there for: 'ok', 'flight:<status>/<success>' or the error code. */
   readonly expects: string;
@@ -91,7 +91,7 @@ const SYNTHETIC = [OPEN_MISSION, LAUNCH_OPTIONAL];
 function cases(fp: string): Case[] {
   const out: Case[] = [];
   const req = (op: 'check' | 'verify', m: { id: string; version?: number }, plan: string, extra: Record<string, unknown> = {}) => ({ op, missionId: m.id, missionVersion: String(m.version), plan, ...extra });
-  const add = (name: string, expects: string, r: any, catalogue: Case['catalogue'] = 'campaign') => out.push({ name, catalogue, req: r, expects });
+  const add = (name: string, expects: string, r: any, catalog: Case['catalog'] = 'campaign') => out.push({ name, catalog, req: r, expects });
   const enc = (p: MissionPlan) => encodePlan(p);
   const mut = (p: MissionPlan, fn: (c: any) => void): MissionPlan => { const c = structuredClone(p) as any; fn(c); const { format: _f, model, ...rest } = c; return { ...makePlan(rest), model }; };
 
@@ -146,7 +146,7 @@ function cases(fp: string): Case[] {
   const other = byId('earth-escape');
   add('another mission\'s plan', 'rule-violation', req('check', other, s));
 
-  // Missions with no start rule (synthetic catalogue on both sides): the server's launch-only default, and its duration limit.
+  // Missions with no start rule (synthetic catalog on both sides): the server's launch-only default, and its duration limit.
   const launch = makePlan({ data: fp, epoch: T0, duration: 5 * DAY, rtol: 1e-10, start: { kind: 'launch', site: 'kourou', params: launchToParams({ mode: 'parking-orbit', siteId: 'kourou', launchTime: T0, azimuthDeg: 90, altitudeM: 200e3 }) }, spacecraft: CRAFT, burns: [] });
   const state = makePlan({ data: fp, epoch: T0, duration: 5 * DAY, rtol: 1e-10, start: { kind: 'state', center: 'earth', state: [7e6, 0, 0, 0, 7546.05, 0] }, spacecraft: CRAFT, burns: [] });
   add('open mission: launch', 'ok', req('check', OPEN_MISSION, enc(launch)), 'synthetic');
@@ -173,21 +173,21 @@ it.skipIf(!WASM || !existsSync(WASM))('the server tests\' stand-in verifier answ
     if (!coreFlight) throw new Error('the stand-in flew a plan the core did not');
     return { ...coreFlight, ms: 0 };
   };
-  const standIns = { campaign: tsInvoke(createEngine({ fly })), synthetic: tsInvoke(createEngine({ fly, catalogue: SYNTHETIC })) };
+  const standIns = { campaign: tsInvoke(createEngine({ fly })), synthetic: tsInvoke(createEngine({ fly, catalog: SYNTHETIC })) };
 
   const all = cases(fp);
   const problems: string[] = [];
   const differ: Record<string, string> = {};
   const kinds = new Set<string>();
   for (const c of all) {
-    const core = cores[c.catalogue](c.req);
+    const core = cores[c.catalog](c.req);
     const k = kindOf(core);
     kinds.add(k);
     if (k !== c.expects) problems.push(`${c.name}: the core answers ${k} (${String(core.message ?? '')}), the case is there for ${c.expects}`);
     coreFlight = core.ok && core.flight ? core.flight : null;
     let ts: unknown;
     try {
-      ts = JSON.parse(JSON.stringify(await standIns[c.catalogue](c.req as VerifierRequest)));
+      ts = JSON.parse(JSON.stringify(await standIns[c.catalog](c.req as VerifierRequest)));
     } catch (e) {
       ts = { threw: (e as Error).message };
     }

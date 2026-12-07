@@ -289,7 +289,7 @@ thread_local! {
 pub extern "C" fn verifier_new() {
     let asset = file("checkpoints-1950-2100.bin").expect("add_file the checkpoint asset first");
     // A "mission-data.json" file (add_file) replaces the built-in mission data: the browser tests'
-    // in-process leaderboard serves variant catalogues (a mission updated, stricter rules) with it.
+    // in-process leaderboard serves variant catalogs (a mission updated, stricter rules) with it.
     let d: &'static crate::mission::mdata::MissionData = match file("mission-data.json") {
         Some(b) => Box::leak(Box::new(crate::mission::mdata::MissionData::parse(std::str::from_utf8(&b).expect("utf-8")))),
         None => mission_data(),

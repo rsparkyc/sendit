@@ -1,10 +1,10 @@
 /**
- * The leaderboard's engine: the mission catalogue and the verdict on a plan.
+ * The leaderboard's engine: the mission catalog and the verdict on a plan.
  * The verdict comes from the Rust core's native verifier (core/src/bin/lambda.rs,
  * its own Lambda function), invoked synchronously; this file holds no physics
  * and imports nothing from src/physics or src/mission.
  *
- *  - catalogue: the campaign definitions as the core embeds them
+ *  - catalog: the campaign definitions as the core embeds them
  *    (core/data/mission-data.json: id, version, title, launch sites), so the
  *    read routes and the mission/version check need no invocation;
  *  - check: the cheap part of the verdict (decode, launch validation, physics
@@ -126,7 +126,7 @@ export interface Engine {
   verify(plan: string, m: MissionInfo, opts: VerifyOptions): Promise<Rejection | (Checked & { readonly verdict: Verdict })>;
 }
 
-// ------------------------------------------------------------------ catalogue
+// ------------------------------------------------------------------ catalog
 
 interface DataSite {
   readonly id: string;
@@ -165,7 +165,7 @@ function sitesOf(def: MissionDef, table: readonly DataSite[]): SiteInfo[] {
   return [...out.filter((s) => s.offered), ...out.filter((s) => !s.offered)];
 }
 
-export function buildCatalogue(defs: readonly MissionDef[], table: readonly DataSite[] = DATA.sites): MissionInfo[] {
+export function buildCatalog(defs: readonly MissionDef[], table: readonly DataSite[] = DATA.sites): MissionInfo[] {
   const seen = new Set<string>();
   const out: MissionInfo[] = [];
   for (const def of defs) {
@@ -182,15 +182,15 @@ export function buildCatalogue(defs: readonly MissionDef[], table: readonly Data
 
 export interface EngineOptions {
   readonly invoke: Invoke;
-  /** Replace the catalogue (tests). Default: the core's campaign. */
-  readonly catalogue?: readonly MissionDef[];
+  /** Replace the catalog (tests). Default: the core's campaign. */
+  readonly catalog?: readonly MissionDef[];
   /** Replace the physics version (tests). Default: the core's. */
   readonly physics?: { readonly model: number; readonly fingerprint: string };
 }
 
 export function createEngine(o: EngineOptions): Engine {
-  const catalogue = buildCatalogue(o.catalogue ?? DATA.campaign);
-  const byId = new Map(catalogue.map((m) => [m.id, m]));
+  const catalog = buildCatalog(o.catalog ?? DATA.campaign);
+  const byId = new Map(catalog.map((m) => [m.id, m]));
   const { model, fingerprint } = o.physics ?? PHYSICS;
   const physicsVersion = `${model}.${fingerprint}`;
   const call = async (req: VerifierRequest): Promise<VerifierReply> => {
@@ -203,7 +203,7 @@ export function createEngine(o: EngineOptions): Engine {
     model,
     fingerprint,
     physicsVersion,
-    missions: () => catalogue,
+    missions: () => catalog,
     mission: (id) => byId.get(id),
     async check(plan, m, opts = {}) {
       const r = await call({ op: 'check', missionId: m.id, missionVersion: m.version, plan, ...(opts.allowVersionMismatch ? { allowVersionMismatch: true } : {}) });

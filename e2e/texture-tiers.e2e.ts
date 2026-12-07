@@ -22,7 +22,7 @@ async function open(page: Page, hash: string): Promise<void> {
   }, null, { timeout: 120_000 });
 }
 
-/** Camera on Earth's day side (looking from the Sun direction) at distance `dist` from its centre. */
+/** Camera on Earth's day side (looking from the Sun direction) at distance `dist` from its center. */
 async function dayside(page: Page, dist: number): Promise<void> {
   await page.evaluate((dist) => {
     const s = (window as any).sendit;

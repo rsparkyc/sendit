@@ -66,7 +66,7 @@ describe('surface frame', () => {
   });
 });
 
-describe('body-centred inertial frame: north up', () => {
+describe('body-centered inertial frame: north up', () => {
   const epoch = 8.5e8; // plan epoch, 2026
   const pole = (b: number, out: Float64Array) => displayPole(b, epoch, out);
   /** Screen up in ICRF: the camera's up is frame +z (OrbitCamera elevation is about frame z), mapped back through the axes. */
@@ -84,7 +84,7 @@ describe('body-centred inertial frame: north up', () => {
     return [a[6], a[7], a[8]];
   }
 
-  it("Earth-centred: frame z (screen up) is Earth's north pole, fixed during playback", () => {
+  it("Earth-centered: frame z (screen up) is Earth's north pole, fixed during playback", () => {
     const M = new Float64Array(9);
     bodyOrientation(E, epoch, M);
     for (const t of [epoch, epoch + 30 * 86400]) {
@@ -107,7 +107,7 @@ describe('body-centred inertial frame: north up', () => {
     }
   });
 
-  it('Sun-centred and barycentric frames keep ecliptic north up', () => {
+  it('Sun-centered and barycentric frames keep ecliptic north up', () => {
     const S = bodyIndex('sun');
     expect(displayPole(S, epoch, new Float64Array(3))).toBe(false);
     for (const spec of [{ kind: 'inertial', center: S }, { kind: 'barycentric' }] as const) {

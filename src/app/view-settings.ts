@@ -29,7 +29,7 @@ export interface ViewSettings {
   /** Disc radius in body radii (0: default for the body) and opacity 0..1. */
   discRadius: number;
   discOpacity: number;
-  /** Distances to bodies: altitude above the surface or radius from the centre (units.ts). */
+  /** Distances to bodies: altitude above the surface or radius from the center (units.ts). */
   distances: 'alt' | 'radius';
   /** Points in time: mission elapsed time, or absolute UTC / TDB (timefmt.ts). */
   timeMode: 'met' | 'utc' | 'tdb';

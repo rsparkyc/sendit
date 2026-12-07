@@ -22,7 +22,7 @@ export interface TrajectoryEvent {
   /** Seconds from the ephemeris epoch (same time as propagate). */
   readonly t: number;
   readonly body: string;
-  /** Distance from the body centre, m. */
+  /** Distance from the body center, m. */
   readonly distance: number;
   /** distance - body radius, m. */
   readonly altitude: number;
@@ -38,7 +38,7 @@ export interface TrajectoryEvent {
 
 export interface SphereSpec {
   readonly body: string;
-  /** Radius from the body centre, m. */
+  /** Radius from the body center, m. */
   readonly radius: number;
 }
 
@@ -46,6 +46,6 @@ export interface EventOptions {
   /** Body ids to watch; default all bodies in the world. */
   readonly bodies?: readonly string[];
   readonly spheres?: readonly SphereSpec[];
-  /** Default true: atmosphere entry ends the flight (no aerodynamics are modelled). */
+  /** Default true: atmosphere entry ends the flight (no aerodynamics are modeled). */
   readonly stopOnAtmosphere?: boolean;
 }

@@ -15,7 +15,7 @@ export interface FrameContext {
   readonly evaluate: Evaluator;
   /** Body orientation, for surface-fixed frames. */
   readonly orient?: Orientation;
-  /** Display pole for body-centred inertial frames (BodySnapshot.pole). */
+  /** Display pole for body-centered inertial frames (BodySnapshot.pole). */
   readonly pole?: (body: number, out: Float64Array) => boolean;
 }
 

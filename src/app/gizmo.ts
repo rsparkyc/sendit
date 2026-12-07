@@ -3,7 +3,7 @@
  *
  *  - Six axis handles in three pairs (prograde / retrograde, normal /
  *    anti-normal, radial out / in; ICRF +x/-x, +y/-y, +z/-z for an inertial
- *    node), each pair in its own colour (palette.ts GIZMO). In an orbital
+ *    node), each pair in its own color (palette.ts GIZMO). In an orbital
  *    frame each handle shows a navball-style marker (drawn here, original
  *    SVG): prograde a circle with three ticks, retrograde a circle with an X
  *    (yellow-green), normal / anti-normal triangles (magenta), radial out /
@@ -13,7 +13,7 @@
  *    the handle is pulled from its rest point (outward adds along the handle's
  *    direction, pulling back past rest reverses): a short pull is fine
  *    control, a long one coarse.
- *  - Dragging the centre grip moves the node along the trajectory (burn time).
+ *  - Dragging the center grip moves the node along the trajectory (burn time).
  *  - Each drag is one undo step (the host opens a history gesture around it).
  *
  * Handles sit along the burn's real axes (issue #75): main.ts projects the
@@ -25,7 +25,7 @@
  *
  * The handles are DOM elements over the canvas with ~44 px hit areas, driven
  * by Pointer Events only. A pointer that starts on a handle never reaches the
- * canvas, so every other touch keeps its camera behaviour.
+ * canvas, so every other touch keeps its camera behavior.
  */
 import { el } from './dom';
 import { GIZMO } from './palette';
@@ -61,7 +61,7 @@ interface HandleDef {
 export const GIZMO_RADIUS = 76;
 /** Shortest distance of a handle from the node (an axis seen end-on), px: clear of the 44 px grip. */
 export const GIZMO_MIN_RADIUS = 50;
-/** Least distance between two handle centres, px: 44 px round hit areas never overlap. */
+/** Least distance between two handle centers, px: 44 px round hit areas never overlap. */
 export const GIZMO_SEPARATION = 48;
 const DEFS: HandleDef[] = [
   { axis: 0, sign: 1, angle: -90, orbital: ['PRO', 'Prograde'], inertial: ['+X', 'ICRF +x'] },
@@ -79,17 +79,17 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
  * anti-normal, radial out, radial in). Original drawings that follow the familiar conventions.
  */
 const ICONS: string[] = [
-  // Prograde: a ring with a centre dot and three ticks (up, left, right).
+  // Prograde: a ring with a center dot and three ticks (up, left, right).
   '<circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3" class="f"/><path d="M12 7V2.5M7 12H2.5M17 12h4.5"/>',
   // Retrograde: a ring crossed by an X, three ticks (down-left, down-right, up).
   '<circle cx="12" cy="12" r="5.5"/><path d="M8.1 8.1l7.8 7.8M15.9 8.1l-7.8 7.8M12 6.5V2.5M8.1 15.9l-3.2 3.2M15.9 15.9l3.2 3.2"/>',
-  // Normal: a triangle, point up, with a centre dot.
+  // Normal: a triangle, point up, with a center dot.
   '<path d="M12 4L20 18H4Z"/><circle cx="12" cy="13.3" r="1.3" class="f"/>',
   // Anti-normal: a triangle, point down, with ticks out of its corners.
   '<path d="M12 18L5.5 7h13Z"/><path d="M12 18v3.5M5.5 7L2.5 4.5M18.5 7l3-2.5"/>',
-  // Radial out: a ring with a centre dot and four ticks pointing out.
+  // Radial out: a ring with a center dot and four ticks pointing out.
   '<circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.3" class="f"/><path d="M15.2 8.8l3.5-3.5M8.8 8.8L5.3 5.3M8.8 15.2l-3.5 3.5M15.2 15.2l3.5 3.5"/>',
-  // Radial in: a wide ring with four ticks pointing in toward the centre.
+  // Radial in: a wide ring with four ticks pointing in toward the center.
   '<circle cx="12" cy="12" r="8"/><path d="M17.7 6.3l-3 3M6.3 6.3l3 3M6.3 17.7l3-3M17.7 17.7l-3 3"/>',
 ];
 
@@ -129,7 +129,7 @@ export function burnAxes(inertial: boolean, sc?: ArrayLike<number>, body?: Array
 
 /**
  * One burn axis as the camera sees it: (x, y) the screen direction of the
- * axis's plus end (y down; any length, normalised here), z its component
+ * axis's plus end (y down; any length, normalized here), z its component
  * toward the camera (-1..1, unit axis).
  */
 export interface ScreenAxis {

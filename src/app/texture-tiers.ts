@@ -10,10 +10,10 @@
  *
  * SELECTION. px is the body's radius in device pixels (CSS pixels times the renderer's pixel ratio: a
  * retina screen draws twice as many pixels per CSS pixel, and the texture has to keep up with those) at the scale of its nearest surface point (R k / (d - R)
- * for a camera d from the centre, k = pixels per radian): far away that is its on-screen radius, and its
+ * for a camera d from the center, k = pixels per radian): far away that is its on-screen radius, and its
  * circumference spans 2 pi px pixels across the texture's width; close in, it tracks the altitude, as the
  * patch below fills the screen. A tier is sharp enough once width >= 2 pi px * SHARPNESS (one texel per
- * device pixel at the centre of the disc). The
+ * device pixel at the center of the disc). The
  * wanted tier is the smallest one that is sharp enough, else the largest allowed. Allowed means: no wider
  * than the device's MAX_TEXTURE_SIZE or its width cap; on a phone the top tier (8192) also needs the
  * body to be very large on screen (PHONE_TOP_PX, in CSS pixels, so independent of the pixel ratio) and a
@@ -39,7 +39,7 @@ export interface DeviceCaps {
   pixelRatio: number;
 }
 
-/** Texels per device pixel (at the centre of the disc) a tier must reach to count as sharp. */
+/** Texels per device pixel (at the center of the disc) a tier must reach to count as sharp. */
 export const SHARPNESS = 1;
 /** Phone: radius in CSS px from which the top tier may load (the body overflows the screen several times). */
 export const PHONE_TOP_PX = 1400;
@@ -82,7 +82,7 @@ export function allowed(t: TierSpec, tiers: readonly TierSpec[], caps: DeviceCap
  */
 export function wantedTier(tiers: readonly TierSpec[], caps: DeviceCaps, px: number, inView: boolean, minPx = 6): number {
   if (!(px >= minPx)) return -1;
-  // Out of view: the base tier only (it keeps the body coloured when it comes back).
+  // Out of view: the base tier only (it keeps the body colored when it comes back).
   if (!inView) return tiers.length ? 0 : -1;
   const need = 2 * Math.PI * Math.min(px, 1e6) * SHARPNESS;
   let best = -1;
@@ -131,7 +131,7 @@ export function cloudsEnabled(caps: DeviceCaps): boolean {
 
 /**
  * Index of the cloud tier to show (tiers ascending by width), or -1 for no clouds: the widest tier no wider
- * than the day map Earth shows (dayWidth, 0 while flat-coloured) and the device's width cap, never below
+ * than the day map Earth shows (dayWidth, 0 while flat-colored) and the device's width cap, never below
  * the base tier. Streamed tiers only after the page has gone idle, and never on a phone (it keeps the
  * small bundled tier).
  */

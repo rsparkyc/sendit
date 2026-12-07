@@ -24,7 +24,7 @@ export const BISECT_MAX = 80;
 // Model history:
 //  1: fixed J2000 poles for every zonal field.
 //  2: time-dependent IAU poles (core/src/orientation.rs) in the massive-body
-//     integrator and the spacecraft; Miranda modelled; Moon parented to Earth;
+//     integrator and the spacecraft; Miranda modeled; Moon parented to Earth;
 //     outer moons no longer lumped into their planet's GM (Pluto, Saturn).
 //     Mission layer (stage 3): altitude is measured above each body's
 //     reference (equatorial) radius, BodyData.referenceRadius, everywhere;
@@ -33,7 +33,7 @@ export const BISECT_MAX = 80;
 /**
  * Atmosphere-top altitudes above the body's reference radius
  * (BodyData.referenceRadius: the equatorial radius of its gravity field), in
- * metres. Crossing this altitude counts as atmospheric entry (there is no
+ * meters. Crossing this altitude counts as atmospheric entry (there is no
  * aerodynamic model, so entry ends the flight). Values are the conventional
  * "entry interface" altitudes of real missions (values as commonly published
  * for those missions; check before relying on them for anything but gameplay):

@@ -339,7 +339,7 @@ html.touch .scrub-overview { height: 16px; }
 .scrubber.zoomed .scrub-overview { display: block; }
 .ov-win { position: absolute; top: 0; bottom: 0; background: rgba(125,255,176,0.35); border: 1px solid var(--accent); border-radius: 3px; min-width: 4px; }
 .ov-cursor { position: absolute; top: -1px; bottom: -1px; width: 2px; margin-left: -1px; background: #fff; }
-/* Timeline marks: shape and colour match the map legend (palette.ts MAP): ◆ event (blue), ◆ closest approach
+/* Timeline marks: shape and color match the map legend (palette.ts MAP): ◆ event (blue), ◆ closest approach
    (yellow), ■ failure (red), | maneuver node (orange), ▲ / ▼ plane crossing (violet), ● ringed: several marks. */
 .tick { top: 0; background: #9fc6ff; }
 .tick.event, .tick.closest, .tick.pnode { width: 8px; height: 8px; top: 0; margin-left: -4px; background: none; border-radius: 0; }
@@ -523,7 +523,7 @@ html.touch .fctl .btn.small { min-width: 44px; flex: 1 0 44px; }
 /* (wide mode's single dock is sized by --dock-r: 27% of the window, 360-460 px; resizable in layout.ts.) */
 
 /* Marker kinds: events are blue / yellow diamonds with plain text; maneuver nodes and burn ends are orange, bold, boxed;
-   plane nodes are violet triangles; launch sites green squares. Shape and weight differ, not only colour. */
+   plane nodes are violet triangles; launch sites green squares. Shape and weight differ, not only color. */
 .label.marker.ev .dot { border-radius: 1px; transform: rotate(45deg); }
 .label.marker.node .dot, .label.marker.burn-end .dot { width: 9px; height: 9px; left: -4.5px; top: -4.5px; border-radius: 50%; box-shadow: 0 0 0 2px #000, 0 0 0 3px #ff8a3d; }
 .label.marker.node .text { border: 1px solid rgba(255,138,61,0.7); border-radius: 3px; padding: 0 3px; background: rgba(20,12,6,0.6); }
@@ -712,7 +712,7 @@ html.touch .fctl input.date-input { font-size: 16px; }
 .lg-bar::before { content: ''; width: 3px; height: 11px; background: var(--c); border-radius: 1px; }
 .lg-head { font-weight: 600; color: var(--muted); margin-top: 4px; }
 
-/* Stage identity (palette.ts): chips, timeline spans striped in the stage colour with the tag written on them. */
+/* Stage identity (palette.ts): chips, timeline spans striped in the stage color with the tag written on them. */
 .nstage, .nstage.sc { background: var(--stage); color: #0b0b12; }
 .span.burn { background: repeating-linear-gradient(45deg, var(--stage, var(--burn)) 0 3px, color-mix(in srgb, var(--stage, var(--burn)) 45%, transparent) 3px 6px); }
 .span.burn .span-tag { position: absolute; left: 2px; top: -13px; font: 700 11px/1 var(--mono); color: var(--stage); text-shadow: 0 0 2px #000; pointer-events: none; white-space: nowrap; }

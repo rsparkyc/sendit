@@ -5,7 +5,7 @@
  * need nothing else; a leaderboard keys on `id` + `version`.
  *
  * LAUNCH VEHICLES (version 4; plane-change version 3). Every mission flies a
- * staged vehicle: a catalogue launcher (vehicles.ts, unmodified, bit for bit)
+ * staged vehicle: a catalog launcher (vehicles.ts, unmodified, bit for bit)
  * below the mission's spacecraft (rules.vehicle). The ascent is computed by
  * the ascent model (ascent.ts) and charged: what the upper stage has left at
  * insertion depends on the site (Earth's rotation), the azimuth (inclination)
@@ -24,7 +24,7 @@
  *    ~5°. Launching to 180 km and turning in the circularisation at 400 km
  *    (10 066 m/s) beats launching straight to 400 km and turning there
  *    (10 135 m/s), which the limit (10 130 m/s) refuses; a pure in-orbit
- *    plane change fails by kilometres per second (mission-campaign-solve.test.ts).
+ *    plane change fails by kilometers per second (mission-campaign-solve.test.ts).
  *    The briefing asks the question and does not answer it.
  *  - geo-from-leo, Ariane 5 ECA + 10 t: the hydrogen upper stage flies the
  *    transfer burn (GTO) with ~10 % to spare from Kourou; the satellite
@@ -56,7 +56,7 @@
  * upper stage has left), not the timing: a real ascent to 1 000 km would
  * coast for longer and insert further downrange. This shifts only the phase
  * of the parking orbit (when the player reaches a node), not what any orbit
- * costs, and is the same for every player, so it does not favour one plan.
+ * costs, and is the same for every player, so it does not favor one plan.
  *
  * HOW THE NUMBERS WERE SET. Every (mission, site) pair was solved through the
  * plan -> replay path with the shared solvers (on the TypeScript physics, before
@@ -112,7 +112,7 @@ import { CAMPAIGN_SITES, loosestLimits, offeredSites, parSite, sitePar } from '.
 import { vehicleLaunch, type Band, type CompleteMission } from './objectives';
 import { J2000_BODIES } from '../physics/solar-system';
 import { GEO_FROM_LEO, JAN_2027, LUNAR_FLYBY, LUNAR_FREE_RETURN } from './samples';
-import { catalogueStages, PARKING_BAND } from './vehicles';
+import { catalogStages, PARKING_BAND } from './vehicles';
 
 const DAY = 86400;
 const HOUR = 3600;
@@ -126,7 +126,7 @@ export function utcTdb(year: number, month: number, day: number, hour = 0): numb
 /**
  * A band of altitudes [lo, hi] (m) above a body's reference radius
  * (BodyData.referenceRadius, the radius every altitude in the game is
- * measured from), as the distances from its centre that orbit objectives use.
+ * measured from), as the distances from its center that orbit objectives use.
  */
 export function altitudeBand(body: string, lo: number, hi: number): Band {
   const b = J2000_BODIES.find((x) => x.id === body);
@@ -135,7 +135,7 @@ export function altitudeBand(body: string, lo: number, hi: number): Band {
 }
 const launchStart = (site: string, azimuthDeg = 90, altitudeM = 200e3) => ({ kind: 'launch' as const, site, azimuthDeg, altitudeM });
 /** Launch rules: site list, launch only, and the mission's launch vehicle with the allowed parking-orbit band. */
-const launchRules = (id: string, vehicle: string) => ({ launchOnly: true, sites: offeredSites(id), vehicle: vehicleLaunch(catalogueStages(vehicle), PARKING_BAND) });
+const launchRules = (id: string, vehicle: string) => ({ launchOnly: true, sites: offeredSites(id), vehicle: vehicleLaunch(catalogStages(vehicle), PARKING_BAND) });
 
 export const PLANE_CHANGE: CompleteMission = {
   id: 'plane-change', title: 'Plane change', version: 3,
@@ -176,7 +176,7 @@ export const EARTH_ESCAPE: CompleteMission = {
 
 export const LUNAR_ORBIT: CompleteMission = {
   id: 'lunar-orbit', title: 'Lunar orbit', version: 4,
-  briefing: 'Enter orbit around the Moon (periselene {peri}, aposelene below {apo}) and stay for three revolutions. Ariane’s hydrogen upper stage is efficient but weak: the injection takes about ten minutes, so centre it on the right point and aim for a low pass. Then separate it; your spacecraft brakes at periselene.',
+  briefing: 'Enter orbit around the Moon (periselene {peri}, aposelene below {apo}) and stay for three revolutions. Ariane’s hydrogen upper stage is efficient but weak: the injection takes about ten minutes, so center it on the right point and aim for a low pass. Then separate it; your spacecraft brakes at periselene.',
   briefingDistances: { peri: { kind: 'altitude-band', body: 'moon', lo: 50e3, hi: 500e3 }, apo: { kind: 'altitude', body: 'moon', value: 5000e3 } },
   epoch: JAN_2027,
   start: launchStart(parSite('lunar-orbit')),

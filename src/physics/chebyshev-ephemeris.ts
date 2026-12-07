@@ -38,7 +38,7 @@
  * FIT (the core's; described here because the layout follows from it)
  *  Least squares on the integrator's own grid: at every `stride`-th step inside
  *  the segment (including both ends; stride = segSteps/samples) the fit
- *  matches position, velocity*(L/2) and acceleration*(L/2)^2 (all in metres
+ *  matches position, velocity*(L/2) and acceleration*(L/2)^2 (all in meters
  *  after that scaling) with equal weight. The sample abscissae are
  *  x_j = 2j/M - 1, exact rationals, so no cosine is ever needed: Chebyshev
  *  *nodes* are not required for a well-conditioned fit when the problem is

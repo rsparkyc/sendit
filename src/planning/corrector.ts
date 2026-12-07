@@ -9,7 +9,7 @@
  * differences (4 extra propagations per iteration). The update is the
  * minimum-norm Gauss-Newton step in scaled controls (2 or 3 equations: B.T,
  * B.R and optionally the periapsis time, weighted by v-infinity so it is in
- * metres; 4 unknowns), with backtracking when it does not reduce the miss.
+ * meters; 4 unknowns), with backtracking when it does not reduce the miss.
  */
 import type { Burn, Ephemeris } from '../physics/types';
 import { propagate } from './propagator';
@@ -35,7 +35,7 @@ export interface BPlaneTarget {
 
 /**
  * Position target: spacecraft minus body at `epoch` equal to `offset` (default
- * zero, i.e. the body centre). Smooth and nearly linear while far from the
+ * zero, i.e. the body center). Smooth and nearly linear while far from the
  * body, so it is the right first stage from a Lambert guess that misses by
  * millions of km; switch to a B-plane target once within ~1e5 km.
  */

@@ -7,7 +7,7 @@ reference for physics, the editor, CI, hosting and the deploy pipeline; this fil
 
 Lean toward acting. In this repo the owner would rather Claude do something and be told to stop next time
 than stop to ask permission for routine work. Without asking first: commit to a branch, push, open a PR,
-queue it with auto-merge, fix CI, and let deploys run. When a behaviour turns out to overstep, a rule
+queue it with auto-merge, fix CI, and let deploys run. When a behavior turns out to overstep, a rule
 against it gets added here; anything not ruled out here is fair game. Still check before deleting data
 (the leaderboard table, buckets with content) or touching AWS resources that aren't sendit's.
 
@@ -46,6 +46,7 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
   engines (Chromium, WebKit, Firefox) and the server. Don't reorder floating-point operations or introduce
   fused multiply-add or fast-math anywhere in `core/src/` (or in `src/physics/`'s Chebyshev evaluation). A deliberate physics or
   mission-version change is a release (README, "Release: …").
+- **American English spelling** in code, UI and docs (center, color, meter, catalog, -ize). Exceptions: data/fixture JSON, proper names and URLs (Guiana Space Centre), external API names (`aria-labelledby`, GitHub `cancelled()`).
 - **The UI must work on phones.** Layouts from about 360 px wide, pointer events (no mouse-only or
   hover-only interactions), tap targets around 44 px, no keyboard-only actions. Check UI changes at a phone
   viewport as well as desktop.

@@ -10,7 +10,7 @@
  * in the burn (the parking plane should contain s, as a launch at the right
  * time and azimuth arranges; see `parkingNormalForAsymptote`). The impulsive
  * time is found on the real (N-body) parking orbit, then a finite burn of the
- * same delta-v is centred on it, its direction fixed in the (prograde, normal,
+ * same delta-v is centered on it, its direction fixed in the (prograde, normal,
  * radial-out) frame of the departure body.
  */
 import type { BodyData } from '../physics/solar-system';
@@ -87,7 +87,7 @@ export interface DeparturePlanInput {
 
 export interface DeparturePlan {
   burn: Burn;
-  /** Impulsive burn time, s TDB (centre of the finite burn). */
+  /** Impulsive burn time, s TDB (center of the finite burn). */
   tImpulse: number;
   /** Impulsive delta-v vector (ICRF, m/s) and its magnitude. */
   dv: Vec3;
@@ -179,7 +179,7 @@ export function planDeparture(ephem: Ephemeris, bodies: readonly BodyData[], inp
   const sAct: Vec3 = [Math.cos(th) * rhat[0] + Math.sin(th) * vdir[0], Math.cos(th) * rhat[1] + Math.sin(th) * vdir[1], Math.cos(th) * rhat[2] + Math.sin(th) * vdir[2]];
   const asymptoteError = Math.acos(Math.max(-1, Math.min(1, dot(sAct, s))));
 
-  // Finite burn via the rocket equation, centred on the impulsive time.
+  // Finite burn via the rocket equation, centered on the impulsive time.
   const m0 = y[6];
   const ve = input.engine.isp * G0;
   const duration = ((m0 * ve) / input.engine.thrust) * (1 - Math.exp(-dvMag / ve));

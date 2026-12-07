@@ -34,8 +34,8 @@ const finish = (code, pending) => {
   process.exit(code);
 };
 
-/** This commit's catalogue, from the admin CLI of the freshly built bundle (no AWS access needed). */
-function expectedCatalogue() {
+/** This commit's catalog, from the admin CLI of the freshly built bundle (no AWS access needed). */
+function expectedCatalog() {
   const out = execFileSync('node', ['dist-server/leaderboard/admin.mjs', 'missions'], { encoding: 'utf8' });
   const lines = out.trim().split('\n');
   const physics = /^physics (\S+)$/.exec(lines[0] ?? '')?.[1];
@@ -44,7 +44,7 @@ function expectedCatalogue() {
   return { physics, missions };
 }
 
-async function liveCatalogue() {
+async function liveCatalog() {
   const url = `${SITE_URL}/api/leaderboard/missions`;
   const res = await fetch(url, { headers: { accept: 'application/json' } });
   if (!res.ok) throw new Error(`GET ${url}: HTTP ${res.status}`);
@@ -56,10 +56,10 @@ async function liveCatalogue() {
   };
 }
 
-const want = expectedCatalogue();
+const want = expectedCatalog();
 let live;
 try {
-  live = await liveCatalogue();
+  live = await liveCatalog();
 } catch (e) {
   say('### Release gate: live leaderboard unreadable');
   say(`\`${e.message}\`. The gate cannot tell whether this commit changes the physics or a mission version, so nothing is deployed. Check the site, or deploy by hand (README, "Deploy by hand").`);

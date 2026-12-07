@@ -12,7 +12,7 @@
  * (x through the prime meridian, z along the pole) maps to ICRF by
  *   R = Rz(90 deg + alpha0) * Rx(90 deg - delta0) * Rz(W).
  * The same form serves every body in pck00011 (periodic nutation/libration
- * terms, needed for the Moon and some satellites, are not modelled; adding
+ * terms, needed for the Moon and some satellites, are not modeled; adding
  * them means extra sin terms in alpha0, delta0, W and nothing structural).
  *
  * EARTH uses that form with the prime meridian taken from the IERS Earth

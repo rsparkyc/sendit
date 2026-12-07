@@ -21,14 +21,14 @@ import { el, esc, section, setSummary, setText } from './dom';
 import { parseDecimal } from './decimal';
 import type { UiContext } from './editor-ui';
 import { stageChip } from './palette';
-import { PARKING_BAND, VEHICLES, azimuthAllowed, catalogueStages, launchPlane, launchSite, planAscent, planErrors, vehicleStages, type AscentResult, type MissionPlan, type Spacecraft } from './mission-layer';
+import { PARKING_BAND, VEHICLES, azimuthAllowed, catalogStages, launchPlane, launchSite, planAscent, planErrors, vehicleStages, type AscentResult, type MissionPlan, type Spacecraft } from './mission-layer';
 import { launchOf, missionById, withLaunch, withLaunchRule } from './missions';
 import { BODY_DATA } from './physics';
 import { clampToIntervals, corridorIntervals, corridorLabel } from './launch-limits';
 import type { AppState } from './store';
 import { bodyRadius, distanceMode, fromSurface, onDistanceMode } from './units';
 const fromSurfaceKm = (m: number) => fromSurface(m, 'earth');
-import { catalogueMatch, stagePlan, stageRows } from './vehicle';
+import { catalogMatch, stagePlan, stageRows } from './vehicle';
 import type { AscentJob, FromAscent, ToAscent } from './ascent-protocol';
 import { coreModule } from './core-module';
 import { fmtDv, fmtDvDelta, fmtMass, siteName } from './numfmt';
@@ -58,7 +58,7 @@ const DEFAULT_STAGE: Spacecraft = { wetMass: 30000, dryMass: 3000, engines: [{ t
 export class VehiclePanel {
   readonly root: HTMLElement;
   private readonly note = el('div', { className: 'hint vehicle-note' });
-  private readonly preset = el('select', { title: 'Start from a catalogue vehicle, or a spacecraft alone', className: 'vehicle-preset' });
+  private readonly preset = el('select', { title: 'Start from a catalog vehicle, or a spacecraft alone', className: 'vehicle-preset' });
   private readonly editBar = el('div', { className: 'row wrap vehicle-edit' });
   private readonly stack = el('div', { className: 'stack' });
   private readonly totals = el('div', { className: 'stack-totals' });
@@ -74,7 +74,7 @@ export class VehiclePanel {
       const v = this.preset.value;
       this.preset.value = '';
       if (v === '@none') ctx.editor.setStages(null);
-      else if (v) ctx.editor.setStages(catalogueStages(v));
+      else if (v) ctx.editor.setStages(catalogStages(v));
     };
     const add = el('button', { className: 'btn small', type: 'button', textContent: '+ Stage under the spacecraft' });
     add.onclick = () => ctx.editor.setStages([...(this.plan().lowerStages ?? []), { ...DEFAULT_STAGE, engines: DEFAULT_STAGE.engines.map((e) => ({ ...e })) }]);
@@ -107,7 +107,7 @@ export class VehiclePanel {
     if (fresh) this.lastResult = { stages: rows.length, result: fresh };
     const r = fresh ?? (this.lastResult && this.lastResult.stages === rows.length ? this.lastResult.result : null);
     this.root.classList.toggle('replay-pending', !fresh);
-    const cat = catalogueMatch(plan.lowerStages);
+    const cat = catalogMatch(plan.lowerStages);
     this.editBar.style.display = locked ? 'none' : '';
     setText(this.note, locked
       ? `This mission fixes the vehicle${cat ? `: ${cat.name}` : ''} with its spacecraft on top. You choose the site, azimuth and parking altitude (Start); the ascent is paid for in upper-stage propellant (and the spacecraft's, if the lower stages fall short).`
@@ -431,7 +431,7 @@ export class LaunchFeedback {
       const x = x0 + ((x1 - x0) * i) / 4;
       parts.push(`<text class="tl" x="${X(x).toFixed(1)}" y="${H - mb + 12}" text-anchor="middle">${xLabel(x)}</text>`);
     }
-    // Curve (segments between computed neighbours) and failures.
+    // Curve (segments between computed neighbors) and failures.
     let d = '';
     let last = -1;
     S.pts.forEach((p, i) => {
@@ -450,7 +450,7 @@ export class LaunchFeedback {
       parts.push(`<line class="cur" x1="${X(cur).toFixed(1)}" y1="${mt}" x2="${X(cur).toFixed(1)}" y2="${H - mb}"/>`);
       if (near && near.ok) parts.push(`<circle class="curpt" cx="${X(cur).toFixed(1)}" cy="${Y(interp(S, cur)).toFixed(1)}" r="4"/>`);
     }
-    const unit = kind === 'alt' ? (radius ? 'Parking orbit, km radius (from Earth’s centre)' : 'Parking orbit, km alt') : 'Azimuth (inclination above)';
+    const unit = kind === 'alt' ? (radius ? 'Parking orbit, km radius (from Earth’s center)' : 'Parking orbit, km alt') : 'Azimuth (inclination above)';
     const pending = S.pts.some((p) => p === null);
     box.innerHTML = `<div class="chart-title">Δv left at insertion (m/s) vs ${kind === 'alt' ? (radius ? 'parking radius' : 'parking altitude') : 'azimuth'}${pending ? ' <span class="computing">computing…</span>' : ''}</div>` +
       `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Delta-v left at insertion on the stage that reaches orbit, against ${kind === 'alt' ? (radius ? 'parking radius' : 'parking altitude') : 'azimuth'}; tap or drag to set">${parts.join('')}<text class="xl" x="${(ml + W - mr) / 2}" y="${H - 2}" text-anchor="middle">${esc(unit)}</text></svg>` +
@@ -473,8 +473,8 @@ export class LaunchFeedback {
    * (azimuth: the site's corridor, where a drag that runs into the red stops at the edge on its side and a
    * press inside the red snaps to the nearest edge; altitude: the parking band) and written to the plan
    * live, at most once per animation frame, inside one gesture with a coalescing history key: the drag is
-   * one undo step, and the replay client flies only the newest plan (stale runs skipped or cancelled).
-   * A cancelled pointer (the browser took a touch for a scroll) restores the plan from before the press.
+   * one undo step, and the replay client flies only the newest plan (stale runs skipped or canceled).
+   * A canceled pointer (the browser took a touch for a scroll) restores the plan from before the press.
    */
   private wireChart(box: HTMLElement, kind: 'alt' | 'az'): void {
     const valueAt = (clientX: number) => {
@@ -565,7 +565,7 @@ function nearest(S: Series, x: number) {
   return best;
 }
 
-/** Linear interpolation between the computed neighbours of x (display only). */
+/** Linear interpolation between the computed neighbors of x (display only). */
 function interp(S: Series, x: number): number {
   let lo: Series['pts'][number] = null, hi: Series['pts'][number] = null;
   for (const p of S.pts) {

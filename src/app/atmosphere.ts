@@ -6,11 +6,11 @@
  * against the globe but not depth-writing, so it shows only beyond the limb (and as sky when the camera is
  * inside it). Per fragment the view ray is intersected analytically with the shell and the planet: the chord
  * length through the shell times an exponential density at the ray's lowest point gives an optical depth,
- * and the colour comes from the sun angle at that point: blue on the day side, a warm band around the
+ * and the color comes from the sun angle at that point: blue on the day side, a warm band around the
  * terminator, nothing on the night side, with a Rayleigh-like phase plus a small forward-scattering lobe.
  *
  * DISK HAZE. Over the globe itself the haze is added in Earth's own surface shader (HAZE_CHUNK): a rim term
- * on the view angle with the same day/sunset colouring, so there is no second surface to z-fight with.
+ * on the view angle with the same day/sunset coloring, so there is no second surface to z-fight with.
  * Phones skip the disk haze (the shell alone).
  *
  * Shell and clouds are drawn with renderOrder -1: three.js draws opaque objects first, then transparent

@@ -154,7 +154,7 @@ secondary, and the stage data is approximate. The Electron's stage masses are es
 **How well it fits.**
 
 - *Absolute payloads.* Within −26 % to +31 %. Soyuz comes out optimistic; its fairing
-  and the boosters' large sea-level thrust loss are not modelled per vehicle. Atlas comes
+  and the boosters' large sea-level thrust loss are not modeled per vehicle. Atlas comes
   out pessimistic in LEO, because its single-RL10 Centaur has very low thrust-to-weight.
 - *Inclination and site trends.* Within 3–6 %:
   - Soyuz at 98° relative to 51.6°: published 0.81, model 0.86.
@@ -175,7 +175,7 @@ The ascent time, downrange angle and circularisation stay at their defaults. A m
 without a vehicle refuses extra stages and vehicle launches. `rules.launch` /
 `fixedLaunch` work as before.
 
-**Catalogue** (`vehicles.ts`). All entries are approximations:
+**Catalog** (`vehicles.ts`). All entries are approximations:
 
 - Falcon 9 and Atlas V 401 (medium, two stages).
 - Ariane 5 ECA (heavy, with a hydrogen upper stage).
@@ -312,7 +312,7 @@ Assumptions beyond the parking model's:
   thread's own instance once `installAscentCore` has made it (the page does at load, from
   the module it compiles once; null from `planAscent` / `ascentFor` until then). The editor
   calls it as the player drags altitude or azimuth to show upper-stage propellant at
-  insertion; a few ms for the catalogue vehicles, and the launch charts' sweeps run in
+  insertion; a few ms for the catalog vehicles, and the launch charts' sweeps run in
   `ascent-worker.ts`. `src/mission/ascent.ts` keeps only the model's description, types
   and `ASCENT_BODIES`.
 - *Burns and separations.*
@@ -384,7 +384,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 
 - **The plan is the source of truth.** Editor state is a `MissionPlan` (src/mission/plan.ts)
   in the one store (`store.ts`). Every edit makes a new plan; `replay-client.ts` sends it
-  (debounced, newest wins, a long run is cancelled by terminating the worker) to
+  (debounced, newest wins, a long run is canceled by terminating the worker) to
   `replay-worker.ts`, which flies it in the Rust core (`core-engine.ts` `replayFull`: the
   scoring replay with the mission's options, or the sandbox's spheres of influence, `core/src/mission/sandbox.rs`),
   evaluates the mission's objectives there, and returns trajectory samples taken from
@@ -405,7 +405,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   its own small instance of the module for the ascent preview (`core-ascent.ts`).
 - **Nodes** (`nodes.ts`, pure): a maneuver node (time, prograde/normal/radial delta-v
   relative to a reference body, engine) is a view of a real finite `PlanBurn`: duration
-  from the rocket equation with the mass at that point, centred on the node time.
+  from the rocket equation with the mass at that point, centered on the node time.
   Edits keep earlier burns bit-identical and later nodes' requested delta-v.
 - **Missions** (`missions.ts`): sandbox plus the sample missions, flown in the real
   ephemeris world with their objectives and limits, starting with no burns.
@@ -422,13 +422,13 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   marked "At cursor" above the timeline; the Results panel shows the final orbit and each
   objective's evidence. Map share with a node selected (grid sample, Chromium): 1280 x 720
   59 %, 1440 x 900 62 %, 1920 x 1080 67 % (two docks before: 51 / 54 / 64 %).
-- **Map colours and shapes** (`palette.ts`, with a legend next to the timeline): trajectory
-  magenta ahead of the cursor and green behind it (after Principia); burns drawn thick in the colour of the
+- **Map colors and shapes** (`palette.ts`, with a legend next to the timeline): trajectory
+  magenta ahead of the cursor and green behind it (after Principia); burns drawn thick in the color of the
   stage that flies them (S1 cyan, S2 yellow, S3 periwinkle, S4 white, spacecraft orange) with
   the stage tag written on node and ignition / cutoff markers ("B1 · S2 end") and on timeline
   spans; events blue diamonds, closest approach amber, failures red and bold, separations
   teal ✂ "S1 → S2", plane AN / DN violet triangles, launch sites green squares (the only
-  green on the map). Every kind differs by shape or text as well as colour.
+  green on the map). Every kind differs by shape or text as well as color.
 - **Number formats** (`numfmt.ts`): one precision per quantity. Budgets, limits and totals in
   whole m/s; a single burn's Δv to 0.1 m/s; masses in kg (t from 100 t); site names shortened
   without their parenthetical, the full name in the title and under the site selector. The
@@ -446,7 +446,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - **Ephemeris scheduling**: a small pool of `worker.ts` workers (`chunk-pool.ts`, sized from
   `hardwareConcurrency`) builds chunks from the checkpoint asset, any date 1950-2100,
   in parallel; `schedule.ts` (pure) picks the view chunk, coverage requests from the
-  planner, warp look-ahead, neighbours, the flight span and a small prefetch, and evicts
+  planner, warp look-ahead, neighbors, the flight span and a small prefetch, and evicts
   the chunks farthest from the view under a memory budget (smaller on small devices).
 - Missions: the campaign from `src/mission/campaign.ts` plus Sandbox; a mission fixes the
   spacecraft and start rules (`checkPlanConformance`); a loaded plan that does not conform
@@ -458,9 +458,9 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   descending nodes (`plane-nodes.ts`, pure: sign changes of the out-of-plane coordinate on the replayed
   trajectory, refined on a cubic Hermite) against the reference body's equator or a body's orbital plane,
   the rotation-axis and plane-disc overlays, and one distance convention for the whole UI (`units.ts`:
-  altitude by default, or radius from the centre; the Sun always from its centre). Altitude means one
+  altitude by default, or radius from the center; the Sun always from its center). Altitude means one
   thing in every layer (launch, replay events, impact and atmosphere thresholds, objectives, planner,
-  UI): distance from the body's centre minus its reference radius (`referenceRadius` in the body data,
+  UI): distance from the body's center minus its reference radius (`referenceRadius` in the body data,
   the equatorial radius its gravity field is referred to, e.g. 6,378.1366 km for Earth; the mean
   radius for bodies without a field). The mean radius is used only for drawing.
 - **Timeline** (`timeline.ts`): zoomable about the cursor (wheel, pinch, buttons, fit presets), adaptive
@@ -501,10 +501,10 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   pixels (more on touch) collapse into one cluster ("Burn 1 +2") that fans out on a tap; items far in
   time from the cursor fade; markers behind a body are drawn faded, without a name (the selected item and failures keep
   theirs), and are not tappable. A marker whose name is hidden is still tappable (the map picks within 28 px on touch).
-- Maneuver gizmo (`gizmo.ts`): on the selected node, six 44 px handles in three colour pairs (palette.ts `GIZMO`;
-  filled = plus, ring = minus, each labelled: PRO/RET, NRM/ANT, OUT/IN, or ±X/±Y/±Z for an inertial node). Dragging a
+- Maneuver gizmo (`gizmo.ts`): on the selected node, six 44 px handles in three color pairs (palette.ts `GIZMO`;
+  filled = plus, ring = minus, each labeled: PRO/RET, NRM/ANT, OUT/IN, or ±X/±Y/±Z for an inertial node). Dragging a
   handle changes that delta-v component at a rate set by how far it is pulled (fine near rest, coarse further out);
-  dragging the dashed centre grip moves the node along the trajectory (burn time). Each drag is one undo step. The
+  dragging the dashed center grip moves the node along the trajectory (burn time). Each drag is one undo step. The
   handles are DOM elements over the canvas: a touch that starts on one edits, any other touch moves the camera.
   Each handle pair lies along its burn axis as the camera sees it (the node's frame at the node: prograde, normal,
   radial out from the spacecraft state relative to the reference body, built as the physics builds the thrust
@@ -557,7 +557,7 @@ above the wanted one about five seconds after they stop being wanted. Tiers wide
 `MAX_TEXTURE_SIZE` are never fetched. Phones (touch, screen under 900 px) stop at 4096 unless the
 browser reports at least 4 GB of memory, and even then take 8192 only when the body is more than
 1400 CSS px in radius on screen; devices reporting under 2 GB stay on the bundled tiers. Sources and
-licences: `src/assets/planets/CREDITS.md` (also served as `/credits.html`, linked from the app).
+licenses: `src/assets/planets/CREDITS.md` (also served as `/credits.html`, linked from the app).
 
 **Atmosphere and clouds** (`src/app/atmosphere.ts`). Earth has an atmosphere shell 80 km up, drawn
 from inside and additively with an analytic scattering approximation (blue limb on the day side, a warm
@@ -819,7 +819,7 @@ include the site.
 
 #### Release: launch vehicles (mission versions 4; plane-change 3)
 
-Every campaign mission now launches on a catalogue vehicle (`rules.vehicle`), charges the
+Every campaign mission now launches on a catalog vehicle (`rules.vehicle`), charges the
 ascent, and scores and limits the total delta-v (ascent plus flight). The physics model
 does not change (no `PHYSICS_MODEL` bump: replay results of existing plans are
 unchanged), but every mission version does: plane-change 2 -> 3, every other mission
@@ -902,7 +902,7 @@ On a push to main, once every CI job has passed, the `deploy` job
 1. Guards: runs only from main and only for a commit of main; an automatic run whose commit is
    no longer main's head stops (the newer push's run deploys the newer commit, so a slow old run
    cannot roll a new deploy back). One deploy at a time (`concurrency: deploy-production`, never
-   cancelled half-way).
+   canceled half-way).
 2. Release gate (`scripts/release-gate.mjs`): compares this commit's physics version and mission
    versions (`admin.mjs missions` of a fresh `pnpm build:leaderboard`) with what the live
    `/api/leaderboard/missions` serves. If the physics version or any existing mission's version

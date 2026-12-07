@@ -79,7 +79,7 @@ function mut(p: MissionPlan, fn: (c: any) => void): MissionPlan {
 interface Case {
   readonly name: string;
   readonly mission: MissionDefinition;
-  /** Which core instance knows the mission: the built-in data, or the synthetic catalogue. */
+  /** Which core instance knows the mission: the built-in data, or the synthetic catalog. */
   readonly synthetic: boolean;
   readonly plan: MissionPlan;
   /** The conformance codes the case is there to raise (TypeScript side, as a set); [] for a conforming plan. */

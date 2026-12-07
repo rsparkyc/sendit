@@ -489,7 +489,7 @@ store.subscribe((s, p) => {
 });
 
 let viewDirty = true;
-/** Size the canvas and centre the camera's focus in the part of the map no panel covers. */
+/** Size the canvas and center the camera's focus in the part of the map no panel covers. */
 function resize(): void {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
@@ -758,7 +758,7 @@ function markerTime(key: string): number | null {
   return m ? m.t : null;
 }
 
-/** Focus the spacecraft (at time t: the time cursor moves there), at a distance that shows its neighbourhood. */
+/** Focus the spacecraft (at time t: the time cursor moves there), at a distance that shows its neighborhood. */
 function focusCraftAt(t: number | null): void {
   const s = store.get();
   camera.refocus();
@@ -773,7 +773,7 @@ function focusCraftAt(t: number | null): void {
   camera.setDistance(Math.max(5e4, Math.min(2e10, d)));
 }
 
-/** Focus Earth with the launch site facing the camera, in the centre of the view. */
+/** Focus Earth with the launch site facing the camera, in the center of the view. */
 function focusSite(key: string): void {
   const p = siteFrame.get(key);
   if (earth < 0 || !p) return;
@@ -892,7 +892,7 @@ canvas.addEventListener('pointermove', (e) => {
   hoverQueued = { x: e.clientX, y: e.clientY };
 });
 
-// In-map maneuver gizmo on the selected node (gizmo.ts): axis handles change delta-v, the centre grip the burn time.
+// In-map maneuver gizmo on the selected node (gizmo.ts): axis handles change delta-v, the center grip the burn time.
 const gizmo = new ManeuverGizmo({
   node(i) {
     const x = nodesOf(store.get().plan)[i]?.node;
@@ -902,7 +902,7 @@ const gizmo = new ManeuverGizmo({
     // One drag, one undo step: seal before (never merge with an earlier edit) and after (nor with a later one).
     editor.sealHistory();
     editor.gesture(open);
-    // While dragging, every replay runs to the end and is drawn (none is cancelled for a newer edit), so the line follows the drag.
+    // While dragging, every replay runs to the end and is drawn (none is canceled for a newer edit), so the line follows the drag.
     replayClient.setLive(open);
     hideTapPop();
   },
@@ -982,12 +982,12 @@ window.addEventListener('keydown', (e) => {
 // ---------------------------------------------------------------------------
 // Paths
 
-/** Body-centred inertial frames put the centre body's north pole (at the plan epoch) up on screen. */
+/** Body-centered inertial frames put the center body's north pole (at the plan epoch) up on screen. */
 const framePole = (b: number, out: Float64Array): boolean => displayPole(b, store.get().plan.epoch, out);
 const ctx: FrameContext = { count: n, gm: BODY_GM, evaluate: (t, p, v) => eph.evaluate(t, p, v), orient: bodyOrientation, pole: framePole };
 
 interface PathState {
-  center: number; // time the window is centred on
+  center: number; // time the window is centered on
   span: number;
   coverage: number; // coverageVersion when computed
   clipped: boolean;
@@ -1037,7 +1037,7 @@ function pathVisibility(frame: FrameSpec): boolean[] {
   const named = def ? objectiveBodies(def.objectives).map(idx) : [];
   const approached = listed.filter((x) => !x.distant).map((x) => idx(x.ev.body));
   approached.push(idx(s.plan.start.kind === 'state' ? s.plan.start.center : 'earth'));
-  const auto = autoPaths({ parents: PARENTS, centre: frameCenter(frame), named, approached, focus: s.focus === SPACECRAFT ? null : s.focus });
+  const auto = autoPaths({ parents: PARENTS, center: frameCenter(frame), named, approached, focus: s.focus === SPACECRAFT ? null : s.focus });
   viewOptions.setPathAuto(auto);
   return resolvePaths(BODIES.map((b) => b.id), viewSettings.pathModes, auto);
 }
@@ -1072,7 +1072,7 @@ function updatePaths(t: number, frame: FrameSpec, budget: number): void {
 
 function invalidatePaths(): void {
   // Clear the drawn lines too: a path drawn in the old frame must not outlive a frame change
-  // (the new centre body is skipped by updatePaths, so its old line would otherwise stay; #4).
+  // (the new center body is skipped by updatePaths, so its old line would otherwise stay; #4).
   for (let i = 0; i < n; i++) scene.setBodyPath(i, null);
   pathState.fill(null);
   trajectoryDirty = true;
@@ -1202,7 +1202,7 @@ function planeNormalAt(center: number, plane: string, t: number, bp: Float64Arra
   out[0] = hx / h; out[1] = hy / h; out[2] = hz / h;
   return true;
 }
-/** The node reference body: the frame's centre body, else the flight's home body. */
+/** The node reference body: the frame's center body, else the flight's home body. */
 function nodeCenter(): number {
   const c = frameCenter(store.get().frame);
   return c ?? home;
@@ -1300,7 +1300,7 @@ function projectedAxes(i: number): ScreenAxis[] | null {
     scene.viewDir(g.axes, 3 * k, v);
     for (let j = 0; j < 3; j++) gzP[j] = g.pos[j] + step * g.axes[3 * k + j];
     if (scene.project(gzP, 0, camera.position, gzB)) {
-      // Perspective-correct screen direction; its length is irrelevant (layoutHandles normalises it), but keep the end-on case near zero.
+      // Perspective-correct screen direction; its length is irrelevant (layoutHandles normalizes it), but keep the end-on case near zero.
       const dx = gzB.x - gzA.x, dy = gzB.y - gzA.y;
       const l = Math.hypot(dx, dy);
       const flat = Math.hypot(v.x, v.y);
@@ -1349,7 +1349,7 @@ function rebuildMarkers(frame: FrameSpec): void {
       t: x.ev.t,
     });
   }
-  // Nodes of the replayed plan, at the node (burn centre), and each burn's flown ignition and cutoff.
+  // Nodes of the replayed plan, at the node (burn center), and each burn's flown ignition and cutoff.
   burnEnds = [];
   nodeGeom.clear();
   // Also while a delta-v drag's replays lag the plan (same nodes, same times): the node and its gizmo stay on the line.
@@ -1377,7 +1377,7 @@ function rebuildMarkers(frame: FrameSpec): void {
       const ss = burnStyle(r.plan, x.stage);
       const staged = (r.plan.lowerStages?.length ?? 0) > 0;
       const tag = staged ? ` · ${ss.tag}` : '';
-      markers.push({ key: `node:${i}`, text: `${burnLabel(s.nodeNames, i)}${tag}`, cls: `marker node ${sel ? 'selected' : ''}`, pos, priority: sel ? 950 : 700, color: ss.colour, title: `Maneuver node ${i + 1}${staged ? `, flown by ${ss.tag}` : ''}: the centre of a planned burn. Tap to edit it, double-tap to focus it.`, t: r.plan.epoch + x.node.t });
+      markers.push({ key: `node:${i}`, text: `${burnLabel(s.nodeNames, i)}${tag}`, cls: `marker node ${sel ? 'selected' : ''}`, pos, priority: sel ? 950 : 700, color: ss.color, title: `Maneuver node ${i + 1}${staged ? `, flown by ${ss.tag}` : ''}: the center of a planned burn. Tap to edit it, double-tap to focus it.`, t: r.plan.epoch + x.node.t });
       const flown = r.result.burns[i];
       if (!flown || !(flown.burnTime > 0)) return;
       const t0 = r.plan.epoch + r.plan.burns[i].start;
@@ -1387,8 +1387,8 @@ function rebuildMarkers(frame: FrameSpec): void {
       const b = place(t1);
       if (!a || !b) return;
       const dur = flown.burnTime >= 120 ? `${(flown.burnTime / 60).toFixed(1)} min` : `${flown.burnTime.toFixed(0)} s`;
-      const start: Marker = { key: `burn:${i}:s`, text: `▶ B${i + 1}${tag} start${sel ? ` ${fmtTime(r.plan.burns[i].start, 0)}` : ''}`, cls: `marker burn-end start ${sel ? 'selected' : ''}`, pos: a, priority: sel ? 940 : 690, color: ss.colour, t: t0 };
-      const end: Marker = { key: `burn:${i}:e`, text: short ? `■ B${i + 1}${tag} cut short · ${dur} · out of propellant` : `■ B${i + 1}${tag} end · ${dur}`, cls: `marker burn-end end ${short ? 'short' : ''} ${sel ? 'selected' : ''}`, pos: b, priority: short ? 945 : sel ? 940 : 690, color: short ? MAP.failure : ss.colour, t: t1 };
+      const start: Marker = { key: `burn:${i}:s`, text: `▶ B${i + 1}${tag} start${sel ? ` ${fmtTime(r.plan.burns[i].start, 0)}` : ''}`, cls: `marker burn-end start ${sel ? 'selected' : ''}`, pos: a, priority: sel ? 940 : 690, color: ss.color, t: t0 };
+      const end: Marker = { key: `burn:${i}:e`, text: short ? `■ B${i + 1}${tag} cut short · ${dur} · out of propellant` : `■ B${i + 1}${tag} end · ${dur}`, cls: `marker burn-end end ${short ? 'short' : ''} ${sel ? 'selected' : ''}`, pos: b, priority: short ? 945 : sel ? 940 : 690, color: short ? MAP.failure : ss.color, t: t1 };
       burnEnds.push({ node: `node:${i}`, start, end });
     });
     // Separations: where a stage is dropped (distinct from burns and events: teal, scissors).
@@ -1517,7 +1517,7 @@ function readout(title: string, p: ArrayLike<number>, po: number, v: ArrayLike<n
   const ov = c === null ? fs.originVel : vel.subarray(3 * c, 3 * c + 3);
   return {
     title,
-    relativeTo: c === null ? 'barycentre' : BODIES[c].name,
+    relativeTo: c === null ? 'barycenter' : BODIES[c].name,
     relativeId: c === null ? null : BODIES[c].id,
     distance: Math.hypot(p[po] - ox[0], p[po + 1] - ox[1], p[po + 2] - ox[2]),
     speed: Math.hypot(v[vo] - ov[0], v[vo + 1] - ov[1], v[vo + 2] - ov[2]),
@@ -1768,8 +1768,8 @@ function tick(now: number): void {
 
     // Readouts.
     const ro: Readout[] = [];
-    // The focused body: its distance from the frame's centre (none when it is the centre: an "altitude" of minus its radius says nothing).
-    if (s.focus !== SPACECRAFT) ro.push(frameCenter(frame) === s.focus ? { title: BODIES[s.focus].name, relativeTo: '—', distance: NaN, speed: NaN, extra: 'Centre of the current frame.' } : readout(BODIES[s.focus].name, pos, 3 * s.focus, vel, 3 * s.focus, frame));
+    // The focused body: its distance from the frame's center (none when it is the center: an "altitude" of minus its radius says nothing).
+    if (s.focus !== SPACECRAFT) ro.push(frameCenter(frame) === s.focus ? { title: BODIES[s.focus].name, relativeTo: '—', distance: NaN, speed: NaN, extra: 'Center of the current frame.' } : readout(BODIES[s.focus].name, pos, 3 * s.focus, vel, 3 * s.focus, frame));
     const r = s.replay;
     if (r && trajectory) {
       if (scVisible) {
@@ -1815,7 +1815,7 @@ Object.assign(window, {
     camera,
     /** Rows of the current plotting frame's axes in ICRF (row-major 3x3); frame z is screen up. */
     frameAxes: (): number[] => Array.from(fs.axes),
-    /** Client px of a body's centre and of the end of its north pole axis (1.8 radii out, ICRF pole at the time cursor), or null. */
+    /** Client px of a body's center and of the end of its north pole axis (1.8 radii out, ICRF pole at the time cursor), or null. */
     poleOnScreen(body: string): { cx: number; cy: number; nx: number; ny: number } | null {
       const b = bodyIndex(body);
       const t = store.get().t;
@@ -1824,7 +1824,7 @@ Object.assign(window, {
       const c = framePos.subarray(3 * b, 3 * b + 3);
       const R = 1.8 * BODIES[b].radius;
       const end = [0, 0, 0];
-      // Pole tip in frame coordinates: centre + R * (axes * pole).
+      // Pole tip in frame coordinates: center + R * (axes * pole).
       const a = fs.axes;
       const pz = [m[2], m[5], m[8]];
       for (let k = 0; k < 3; k++) end[k] = c[k] + R * (a[3 * k] * pz[0] + a[3 * k + 1] * pz[1] + a[3 * k + 2] * pz[2]);

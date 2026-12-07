@@ -18,7 +18,7 @@ const ctx: FrameContext = {
 };
 
 describe('paths', () => {
-  it('body path in a centred inertial frame is a circle; in the rotating frame a point', () => {
+  it('body path in a centered inertial frame is a circle; in the rotating frame a point', () => {
     const p = bodyPath(ctx, { kind: 'inertial', center: 0 }, 1, 0, 2 * Math.PI, 64);
     for (let i = 0; i < p.times.length; i++) {
       // Without a display pole the inertial frame keeps ecliptic axes, which tilt the circle; the radius is preserved.
@@ -53,7 +53,7 @@ describe('paths', () => {
     }
   });
 
-  it('anchored float32 segments keep metre precision far from the origin', () => {
+  it('anchored float32 segments keep meter precision far from the origin', () => {
     // A 300 km path at 50 AU, 1 m spacing.
     const N = 1001;
     const pts = new Float64Array(3 * N);

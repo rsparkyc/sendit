@@ -178,7 +178,7 @@ test('planner by touch: compute, tap a cell, drag across the chart, nothing wide
   const canvas = pl.locator('.pl-canvas');
   // The drag path comes from where the chart actually is on screen, not from fixed fractions of its box: with
   // Linux fonts the planner lays out taller and its sticky header or the sheet's edge covered the old points.
-  // Centre the chart in its scroll container, clip its rect to every scrolling ancestor and the viewport, then take
+  // Center the chart in its scroll container, clip its rect to every scrolling ancestor and the viewport, then take
   // the first horizontal line (from the middle outwards) on which every point hits the chart itself.
   await canvas.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest' }));
   await page.waitForTimeout(100);
