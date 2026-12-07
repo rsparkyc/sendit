@@ -176,7 +176,7 @@ export const EARTH_ESCAPE: CompleteMission = {
 
 export const LUNAR_ORBIT: CompleteMission = {
   id: 'lunar-orbit', title: 'Lunar orbit', version: 4,
-  briefing: 'Enter orbit around the Moon (periselene {peri}, aposelene below {apo}) and stay for three revolutions. Ariane’s hydrogen upper stage is efficient but weak: the injection takes about ten minutes, so centre it on the right point and aim for a low pass. Then separate it; your spacecraft brakes at periselene.',
+  briefing: 'Enter orbit around the Moon (periselene {peri}, aposelene below {apo}) and stay for three revolutions. Ariane’s hydrogen upper stage is efficient but weak: the injection takes about ten minutes, so center it on the right point and aim for a low pass. Then separate it; your spacecraft brakes at periselene.',
   briefingDistances: { peri: { kind: 'altitude-band', body: 'moon', lo: 50e3, hi: 500e3 }, apo: { kind: 'altitude', body: 'moon', value: 5000e3 } },
   epoch: JAN_2027,
   start: launchStart(parSite('lunar-orbit')),
