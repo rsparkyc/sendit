@@ -529,6 +529,12 @@ the camera first), a trajectory point (the time cursor moves there and the space
 the same order, without bodies. Touch: one-finger drag orbits the camera, pinch zooms, two-finger drag
 tilts and turns; every control has a tap target of about 44 px and nothing needs hover or a keyboard.
 Tapping a cluster of markers fans it out; tapping the time cycles the time display.
+Full screen (`fullscreen.ts`): where the Fullscreen API exists (desktop browsers, Android Chrome, iPad) the
+topbar's full-screen button or F toggles it, and the button follows `fullscreenchange` (Esc or the system can
+leave on their own). iPhone Safari has no element full screen, so the button is hidden there; instead the site is
+installable (`public/manifest.webmanifest`, `display: fullscreen` with `standalone` as fallback, and
+`apple-mobile-web-app-capable`), and a dismissible "Add to Home Screen" hint shows once on iOS Safari. Launched
+from the home screen, the layout fills the screen inside the safe-area insets.
 The URL hash may also set the initial view, e.g. `#frame=rot:earth:moon&focus=earth&dist=1.3e9`.
 
 ## Planet textures (`src/app/body-visuals.ts`, `texture-tiers.ts`)
@@ -646,7 +652,9 @@ The script builds, uploads hashed files under `/assets/` (and the streamed textu
 (including `index.html` and `check.html`) with `max-age=0, must-revalidate`, deletes
 files no longer in the build, and invalidates `/` and `/index.html`. Both HTML files are
 revalidated on every request, so `check.html` needs no invalidation of its own unless an
-older copy without revalidation headers is cached.
+older copy without revalidation headers is cached. The web app manifest
+(`public/manifest.webmanifest`) is uploaded with an explicit `application/manifest+json`
+type, revalidated like the HTML; the home-screen icons are `public/icons/*.png`.
 
 ## Leaderboard (`server/leaderboard/`, `src/leaderboard/`, `infra/leaderboard.yaml`)
 

@@ -64,7 +64,11 @@ if [[ -d dist/core ]]; then
   aws s3 sync dist/core "s3://$BUCKET/core" --exclude '*' --include '*.wasm' \
     --content-type application/wasm --cache-control "$REVALIDATE"
 fi
-aws s3 sync dist "s3://$BUCKET" --exclude 'assets/*' --exclude 'core/*.wasm' --exclude 'textures/*.webp' --cache-control "$REVALIDATE"
+# The web app manifest (public/manifest.webmanifest): the CLI's guess for .webmanifest can fall back to
+# binary/octet-stream, so its type is explicit. The icons (public/icons/*.png) are guessed as image/png.
+aws s3 cp dist/manifest.webmanifest "s3://$BUCKET/manifest.webmanifest" \
+  --content-type 'application/manifest+json' --cache-control "$REVALIDATE"
+aws s3 sync dist "s3://$BUCKET" --exclude 'assets/*' --exclude 'core/*.wasm' --exclude 'textures/*.webp' --exclude 'manifest.webmanifest' --cache-control "$REVALIDATE"
 
 # 3. Remove files no longer in the build. Old hashed assets are deleted too; a client
 #    holding a stale index.html for longer than this window would 404, acceptable here.
