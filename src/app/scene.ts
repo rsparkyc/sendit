@@ -395,5 +395,15 @@ export class SceneView {
     out.y = (-v.y * 0.5 + 0.5) * el.clientHeight;
     return true;
   }
+  /**
+   * A frame-coordinate direction in camera view space: x right, y down on
+   * screen, z toward the camera (unit in, unit out). After render().
+   */
+  viewDir(d: ArrayLike<number>, di: number, out: { x: number; y: number; z: number }): void {
+    const v = this.tmp.set(d[di], d[di + 1], d[di + 2]).transformDirection(this.camera.matrixWorldInverse);
+    out.x = v.x;
+    out.y = -v.y;
+    out.z = v.z;
+  }
   private readonly tmp = new THREE.Vector3();
 }

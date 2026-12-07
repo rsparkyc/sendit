@@ -506,6 +506,12 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   handle changes that delta-v component at a rate set by how far it is pulled (fine near rest, coarse further out);
   dragging the dashed centre grip moves the node along the trajectory (burn time). Each drag is one undo step. The
   handles are DOM elements over the canvas: a touch that starts on one edits, any other touch moves the camera.
+  Each handle pair lies along its burn axis as the camera sees it (the node's frame at the node: prograde, normal,
+  radial out from the spacecraft state relative to the reference body, built as the physics builds the thrust
+  direction; ICRF axes for an inertial node), re-projected every frame. An axis seen end-on keeps a 50 px minimum
+  length and blends toward a fixed screen angle; the end toward the camera is bright and on top, the far end dim and
+  smaller; crowded pairs are pushed apart so no two round 44 px hit areas overlap. A pull is measured outward along
+  the handle's on-screen direction. A tap on the grip without a drag acts as a tap on the node's marker beneath it.
 - Viewer pieces: `frames.ts`, `paths.ts`, `scene.ts`, `labels.ts`, `hud.ts`, `camera.ts`, `time.ts`.
 
 Keys (the in-app "Shortcuts and gestures" dialog, `?`, lists the same, with the map legend and the

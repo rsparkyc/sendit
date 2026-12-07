@@ -12,6 +12,13 @@
  *  - Dragging the centre grip moves the node along the trajectory (burn time).
  *  - Each drag is one undo step (the host opens a history gesture around it).
  *
+ * Handles sit along the burn's real axes (issue #75): main.ts projects the
+ * node's three axes (the frame its delta-v is applied in) with the live camera
+ * every frame and passes them to update(); layoutHandles() turns them into
+ * handle spots. An axis seen end-on keeps a minimum length, its two ends get a
+ * depth cue (the end toward the camera is bright and on top, the far end dim
+ * and small), and handles are pushed apart so no two hit areas overlap.
+ *
  * The handles are DOM elements over the canvas with ~44 px hit areas, driven
  * by Pointer Events only. A pointer that starts on a handle never reaches the
  * canvas, so every other touch keeps its camera behaviour.
@@ -38,14 +45,18 @@ type Axis = 0 | 1 | 2;
 interface HandleDef {
   axis: Axis;
   sign: 1 | -1;
-  /** Screen angle of the handle from the node, degrees (0 = right, 90 = down). */
+  /** Fallback screen angle, degrees (0 = right, 90 = down): used while the axes are unknown, and blended in as an axis turns end-on. */
   angle: number;
   orbital: [string, string];
   inertial: [string, string];
 }
 
-/** Rest distance of the handles from the node, px. */
-export const GIZMO_RADIUS = 68;
+/** Rest distance of the handles from the node, px, for an axis lying flat on the screen. */
+export const GIZMO_RADIUS = 76;
+/** Shortest distance of a handle from the node (an axis seen end-on), px: clear of the 44 px grip. */
+export const GIZMO_MIN_RADIUS = 50;
+/** Least distance between two handle centres, px: 44 px round hit areas never overlap. */
+export const GIZMO_SEPARATION = 48;
 const DEFS: HandleDef[] = [
   { axis: 0, sign: 1, angle: -90, orbital: ['PRO', 'Prograde'], inertial: ['+X', 'ICRF +x'] },
   { axis: 0, sign: -1, angle: 90, orbital: ['RET', 'Retrograde'], inertial: ['−X', 'ICRF −x'] },
@@ -55,6 +66,138 @@ const DEFS: HandleDef[] = [
   { axis: 2, sign: -1, angle: 210, orbital: ['IN', 'Radial in'], inertial: ['−Z', 'ICRF −z'] },
 ];
 const AXIS_KEY = ['prograde', 'normal', 'radial'] as const;
+
+type V3 = [number, number, number];
+
+/**
+ * The node's burn axes in ICRF: rows are the directions its delta-v
+ * components act along. Orbital frame (prograde, normal, radial-out) from the
+ * spacecraft state relative to the reference body, built exactly as the
+ * physics builds the thrust direction (core/src/spacecraft.rs): prograde =
+ * v/|v|, normal = r x v / |r x v|, radial-out = prograde x normal. Inertial:
+ * ICRF x, y, z. Null when the orbital frame is undefined. Display only.
+ */
+export function burnAxes(inertial: boolean, sc?: ArrayLike<number>, body?: ArrayLike<number>): [V3, V3, V3] | null {
+  if (inertial) return [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  if (!sc || !body) return null;
+  const rx = sc[0] - body[0], ry = sc[1] - body[1], rz = sc[2] - body[2];
+  const vx = sc[3] - body[3], vy = sc[4] - body[4], vz = sc[5] - body[5];
+  const v = Math.hypot(vx, vy, vz);
+  const nx = ry * vz - rz * vy, ny = rz * vx - rx * vz, nz = rx * vy - ry * vx;
+  const nn = Math.hypot(nx, ny, nz);
+  if (!(v > 0) || !(nn > 0)) return null;
+  const p: V3 = [vx / v, vy / v, vz / v];
+  const n: V3 = [nx / nn, ny / nn, nz / nn];
+  const o: V3 = [p[1] * n[2] - p[2] * n[1], p[2] * n[0] - p[0] * n[2], p[0] * n[1] - p[1] * n[0]];
+  return [p, n, o];
+}
+
+/**
+ * One burn axis as the camera sees it: (x, y) the screen direction of the
+ * axis's plus end (y down; any length, normalised here), z its component
+ * toward the camera (-1..1, unit axis).
+ */
+export interface ScreenAxis {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** A handle's place: offset from the node (px, y down) and how much its end faces the camera (-1 away .. 1 toward). */
+export interface HandleSpot {
+  x: number;
+  y: number;
+  facing: number;
+}
+
+/**
+ * Handle spots for the three projected axes, in handle order (prograde +, -,
+ * normal +, -, radial +, -). Each pair sits at +-r along its axis's on-screen
+ * direction, r shrinking from GIZMO_RADIUS (axis flat on screen) to
+ * GIZMO_MIN_RADIUS (end-on). As an axis turns end-on its direction blends
+ * toward a fixed fallback angle (so it does not spin on tiny camera moves),
+ * and pairs that crowd each other are pushed apart (each pair stays
+ * symmetric about the node) until all handles are GIZMO_SEPARATION apart.
+ * Pure and deterministic.
+ */
+export function layoutHandles(axes: readonly ScreenAxis[] | null): HandleSpot[] {
+  const p: [number, number][] = [];
+  const facing: number[] = [];
+  for (let a = 0; a < 3; a++) {
+    const fa = (DEFS[2 * a].angle * Math.PI) / 180;
+    const ax = axes?.[a];
+    let dx = Math.cos(fa), dy = Math.sin(fa);
+    let flat = 1;
+    let z = 0;
+    if (ax) {
+      z = Math.max(-1, Math.min(1, ax.z));
+      flat = Math.sqrt(Math.max(0, 1 - z * z));
+      const l = Math.hypot(ax.x, ax.y);
+      // Weight of the real direction: 1 once the axis is 12 degrees or more off the line of sight, 0 end-on.
+      const w = l > 1e-9 ? Math.min(1, flat / 0.2) : 0;
+      if (w > 0) {
+        const bx = w * (ax.x / l) + (1 - w) * dx, by = w * (ax.y / l) + (1 - w) * dy;
+        const bl = Math.hypot(bx, by);
+        if (bl > 1e-9) {
+          dx = bx / bl;
+          dy = by / bl;
+        }
+      }
+    }
+    const r = GIZMO_MIN_RADIUS + (GIZMO_RADIUS - GIZMO_MIN_RADIUS) * flat;
+    p.push([dx * r, dy * r]);
+    facing.push(z);
+  }
+  // Push crowded handles apart: the six points are +-p[a]; a push on a minus end moves p[a] the other way.
+  for (let it = 0; it < 60; it++) {
+    let moved = false;
+    for (let i = 0; i < 6; i++) {
+      for (let j = i + 1; j < 6; j++) {
+        const ai = i >> 1, aj = j >> 1;
+        if (ai === aj) continue;
+        const si = i & 1 ? -1 : 1, sj = j & 1 ? -1 : 1;
+        let ex = si * p[ai][0] - sj * p[aj][0];
+        let ey = si * p[ai][1] - sj * p[aj][1];
+        let d = Math.hypot(ex, ey);
+        if (d >= GIZMO_SEPARATION) continue;
+        if (d < 1e-6) {
+          // Coincident: split along the perpendicular of the first one.
+          const l = Math.hypot(p[ai][0], p[ai][1]) || 1;
+          ex = -p[ai][1] / l;
+          ey = p[ai][0] / l;
+          d = 0;
+        } else {
+          ex /= d;
+          ey /= d;
+        }
+        const push = (GIZMO_SEPARATION - d) / 2 + 0.01;
+        p[ai][0] += si * ex * push;
+        p[ai][1] += si * ey * push;
+        p[aj][0] -= sj * ex * push;
+        p[aj][1] -= sj * ey * push;
+        moved = true;
+      }
+    }
+    for (const q of p) {
+      const l = Math.hypot(q[0], q[1]);
+      if (l < GIZMO_MIN_RADIUS) {
+        const k = l > 1e-9 ? GIZMO_MIN_RADIUS / l : 0;
+        if (k) {
+          q[0] *= k;
+          q[1] *= k;
+        } else q[0] = GIZMO_MIN_RADIUS;
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  const out: HandleSpot[] = [];
+  for (let a = 0; a < 3; a++) {
+    out.push({ x: p[a][0], y: p[a][1], facing: facing[a] });
+    out.push({ x: -p[a][0], y: -p[a][1], facing: -facing[a] });
+  }
+  return out;
+}
 
 /**
  * Delta-v rate (m/s per second) for a handle pulled `d` px along its outward
@@ -73,6 +216,11 @@ export class ManeuverGizmo {
   readonly root: HTMLElement;
   private readonly handles: { def: HandleDef; el: HTMLElement; label: HTMLElement }[] = [];
   private readonly grip: HTMLElement;
+  /** A faint line per axis through the node, minus end to plus end. */
+  private readonly lines: HTMLElement[] = [];
+  /** Where the handles are (offsets from the node, px), from the last projected axes. */
+  private spots: HandleSpot[] = layoutHandles(null);
+  private spotsKey = '';
   private node: number | null = null;
   private anchor: { x: number; y: number } | null = null;
   private inertial: boolean | null = null;
@@ -85,6 +233,12 @@ export class ManeuverGizmo {
   constructor(private readonly host: GizmoHost) {
     this.root = el('div', { className: 'gizmo', dataset: { testid: 'gizmo' } });
     this.root.hidden = true;
+    for (let a = 0; a < 3; a++) {
+      const line = el('div', { className: 'gz-axis' });
+      line.style.setProperty('--gz', GIZMO[AXIS_KEY[a]]);
+      this.lines.push(line);
+      this.root.append(line);
+    }
     DEFS.forEach((def, idx) => {
       const key = AXIS_KEY[def.axis];
       const label = el('span', { className: 'gz-label' });
@@ -118,9 +272,11 @@ export class ManeuverGizmo {
   /**
    * Called every rendered frame: the selected node index and its marker's
    * client position (null when not drawn: kept where it was while a drag or a
-   * replay is in flight, hidden otherwise).
+   * replay is in flight, hidden otherwise), and the node's three burn axes as
+   * the camera sees them (null: unknown, the handles keep their last places).
+   * The handles hold still during a drag.
    */
-  update(node: number | null, at: { x: number; y: number } | null, replayPending: boolean): void {
+  update(node: number | null, at: { x: number; y: number } | null, replayPending: boolean, axes: readonly ScreenAxis[] | null = null): void {
     if (node !== this.node && !this.drag) this.anchor = null;
     this.node = node;
     const n = node === null ? null : this.host.node(node);
@@ -146,6 +302,10 @@ export class ManeuverGizmo {
         h.el.title = `${long}: drag away from the node to add delta-v, faster the further you pull`;
       }
     }
+    if (axes && !this.drag) {
+      this.spots = layoutHandles(axes);
+      this.layout();
+    }
     this.root.hidden = false;
     this.root.style.transform = `translate(${this.anchor.x}px, ${this.anchor.y}px)`;
   }
@@ -154,13 +314,35 @@ export class ManeuverGizmo {
     this.root.hidden = true;
   }
 
+  /** Handle offsets from the node (px) as laid out now, in handle order; for tests. */
+  get handleSpots(): readonly HandleSpot[] {
+    return this.spots;
+  }
+
   private layout(): void {
-    for (const h of this.handles) {
-      const a = (h.def.angle * Math.PI) / 180;
-      h.el.style.left = `${GIZMO_RADIUS * Math.cos(a)}px`;
-      h.el.style.top = `${GIZMO_RADIUS * Math.sin(a)}px`;
-      h.el.style.transform = '';
+    const key = this.spots.map((q) => `${q.x.toFixed(1)},${q.y.toFixed(1)},${q.facing.toFixed(2)}`).join(' ');
+    if (key === this.spotsKey && !this.drag) {
+      for (const h of this.handles) h.el.style.transform = '';
+      return;
     }
+    this.spotsKey = key;
+    this.handles.forEach((h, i) => {
+      const q = this.spots[i];
+      h.el.style.left = `${q.x}px`;
+      h.el.style.top = `${q.y}px`;
+      h.el.style.transform = '';
+      // Depth cue: the end toward the camera bright, full size and on top; the far end dim and smaller.
+      const f = q.facing;
+      h.el.style.setProperty('--gz-op', (0.72 + 0.28 * f).toFixed(2));
+      h.el.style.setProperty('--gz-scale', (0.9 + 0.12 * f).toFixed(2));
+      h.el.style.zIndex = String(2 + Math.round(f * 2));
+      h.el.dataset.facing = f > 0.5 ? 'toward' : f < -0.5 ? 'away' : 'side';
+    });
+    this.lines.forEach((line, a) => {
+      const q = this.spots[2 * a];
+      line.style.width = `${2 * Math.hypot(q.x, q.y)}px`;
+      line.style.transform = `translate(-50%, -50%) rotate(${Math.atan2(q.y, q.x)}rad)`;
+    });
   }
 
   private capture(e: PointerEvent): void {
@@ -215,13 +397,16 @@ export class ManeuverGizmo {
     if (!d || e.pointerId !== d.id) return;
     e.preventDefault();
     if (d.kind === 'axis') {
+      // The pull is measured along the handle's outward direction on screen (from the node through the handle).
       const h = this.handles[d.h];
-      const a = (h.def.angle * Math.PI) / 180;
+      const q = this.spots[d.h];
+      const l = Math.hypot(q.x, q.y) || 1;
+      const ux = q.x / l, uy = q.y / l;
       const dx = e.clientX - d.x0;
       const dy = e.clientY - d.y0;
-      d.pull = dx * Math.cos(a) + dy * Math.sin(a);
-      const shown = Math.max(-GIZMO_RADIUS + 22, Math.min(140, d.pull));
-      h.el.style.transform = `translate(${shown * Math.cos(a)}px, ${shown * Math.sin(a)}px)`;
+      d.pull = dx * ux + dy * uy;
+      const shown = Math.max(-l + 22, Math.min(140, d.pull));
+      h.el.style.transform = `translate(${shown * ux}px, ${shown * uy}px)`;
       return;
     }
     if (this.node === null) return;
