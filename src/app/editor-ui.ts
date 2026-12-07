@@ -47,6 +47,7 @@ export function siteSummary(def: MissionDefinition, site: string): string | null
 import { conformance, craftPerformance, launchOf, missionById, MISSIONS, SPACECRAFT_PRESETS } from './missions';
 import { budget, dvMagnitude, elementsFromState, nodesOf, separationOffer, separationRefusal, separationsOf, stageAt, stateFromElements, type OrbitElements } from './nodes';
 import { stageRows } from './vehicle';
+import { burnLabel, NAME_MAX } from './node-names';
 import { LaunchFeedback } from './vehicle-ui';
 import { clampAzimuth, corridorLabel } from './launch-limits';
 import { BODIES, bodyIndex } from './physics';
@@ -618,6 +619,7 @@ export class NodesPanel {
   private readonly dvTuners: Tuner[] = [];
   private readonly frameSel = el('select', { title: 'Reference body of the orbital frame (prograde, normal, radial are relative to it)' });
   private readonly engineSel = el('select', { title: 'Engine' });
+  private readonly nameInput = el('input', { type: 'text', className: 'node-name', maxLength: NAME_MAX, autocomplete: 'off', spellcheck: false, enterKeyHint: 'done' });
   private readonly readout = el('div', { className: 'node-readout' });
   private readonly nodeErr = el('div', { className: 'error' });
   private readonly sepDetail = el('div', { className: 'sep-detail' });
@@ -635,6 +637,21 @@ export class NodesPanel {
       if (i === null) return;
       const frame: PlanFrame = this.frameSel.value === '@inertial' ? { kind: 'inertial' } : { kind: 'orbital', body: this.frameSel.value };
       ctx.editor.updateNode(i, { frame });
+    };
+    // Rename: every keystroke updates the name (one undo step per typing burst: Editor.renameNode). The field is
+    // not rewritten while it has focus, so trailing spaces typed mid-word survive the sanitizing.
+    this.nameInput.setAttribute('aria-label', 'Burn name');
+    this.nameInput.oninput = () => {
+      const i = ctx.store.get().selectedNode;
+      if (i !== null) ctx.editor.renameNode(i, this.nameInput.value);
+    };
+    this.nameInput.onblur = () => {
+      ctx.editor.sealHistory();
+      this.render();
+    };
+    this.nameInput.onkeydown = (e) => {
+      if (e.key === 'Enter') this.nameInput.blur();
+      e.stopPropagation(); // typing a name must not trigger the map's keyboard shortcuts
     };
     this.engineSel.onchange = () => {
       const i = ctx.store.get().selectedNode;
@@ -699,7 +716,7 @@ export class NodesPanel {
       nodeAction('Disable', 'toggle', 'Disable this node (kept below, Enable brings it back)', () => { const i = sel(); if (i !== null) ctx.editor.disableNode(i); }),
       nodeAction('Delete node', 'danger', 'Delete this node (Delete key; Undo brings it back)', () => { const i = sel(); if (i !== null) ctx.editor.removeNode(i); }),
       btn('Target flyby…', () => { const i = sel(); if (i !== null) ctx.openPlanner?.('target', i); }, 'Correct this burn toward a closest-approach altitude at a body'));
-    this.detail.append(this.timeTuner.root, ...this.dvTuners.map((t) => t.root), row('Frame', this.frameSel), row('Engine', this.engineSel), actions, this.nodeErr, this.readout);
+    this.detail.append(row('Name', this.nameInput), this.timeTuner.root, ...this.dvTuners.map((t) => t.root), row('Frame', this.frameSel), row('Engine', this.engineSel), actions, this.nodeErr, this.readout);
     const addCursor = btn('+ Node at cursor', () => this.addAtCursor(), 'Add a burn at the time cursor (or click the trajectory)');
     this.addSepBtn = btn('✂ Separation at cursor', () => this.addSepAtCursor(), 'Drop the active stage at the time cursor (with whatever propellant it still holds)');
     this.addSepBtn.classList.add('sep-add');
@@ -746,7 +763,7 @@ export class NodesPanel {
     syncHistory();
     this.root = section('Maneuver nodes', 'nodes', this.planErr, el('div', { className: 'row wrap' }, addCursor, this.addSepBtn, el('span', { className: 'hint', textContent: 'or pick a point on the trajectory' }), planner, el('span', { className: 'hist-group' }, this.undoBtn, this.redoBtn)), this.list, this.detail, this.sepDetail, this.parked);
     ctx.store.subscribe((s, p) => {
-      if (s.plan !== p.plan || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.parked !== p.parked) this.render();
+      if (s.plan !== p.plan || s.nodeNames !== p.nodeNames || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.parked !== p.parked) this.render();
     });
     this.render();
   }
@@ -798,7 +815,7 @@ export class NodesPanel {
   // Kept list rows (by burn index, separation index, offer after burn i): built once, updated in place.
   private readonly emptyHint = el('div', { className: 'hint' });
   private lastReports: readonly { deltaV: number; burnTime: number; propellant: number }[] | null = null;
-  private readonly burnRows = new Map<number, { el: HTMLElement; chip: HTMLElement; chipKey: string; met: HTMLElement; dv: HTMLElement; frame: HTMLElement; act: HTMLElement; err: HTMLElement }>();
+  private readonly burnRows = new Map<number, { el: HTMLElement; chip: HTMLElement; chipKey: string; name: HTMLElement; met: HTMLElement; dv: HTMLElement; frame: HTMLElement; act: HTMLElement; err: HTMLElement }>();
   private readonly sepRows = new Map<number, { el: HTMLElement; met: HTMLElement; what: HTMLElement; drops: HTMLElement; err: HTMLElement }>();
   private readonly offers = new Map<number, { el: HTMLElement; btn: HTMLButtonElement }>();
 
@@ -832,13 +849,14 @@ export class NodesPanel {
     const frame = el('span', { className: 'nframe' });
     const act = el('span', { className: 'nact' });
     const err = el('div', { className: 'nerr' });
-    const row = el('div', { className: 'node-row', dataset: { index: String(i) } }, el('span', { className: 'nidx', textContent: `#${i + 1}` }), chip, met, dv, frame, act);
+    const name = el('span', { className: 'nname' });
+    const row = el('div', { className: 'node-row', dataset: { index: String(i) } }, el('span', { className: 'nidx', textContent: `#${i + 1}` }), name, chip, met, dv, frame, act);
     row.onclick = () => this.ctx.store.set({ selectedNode: i, selectedSeparation: null });
     activatable(row, `Burn ${i + 1}`);
     row.append(el('span', { className: 'nrow-acts' },
       nodeAction('Disable', 'toggle', `Disable burn ${i + 1}`, () => this.ctx.editor.disableNode(i)),
       nodeAction('Delete', 'danger', `Delete burn ${i + 1}`, () => this.ctx.editor.removeNode(i))), err);
-    r = { el: row, chip, chipKey: '?', met, dv, frame, act, err };
+    r = { el: row, chip, chipKey: '?', name, met, dv, frame, act, err };
     this.burnRows.set(i, r);
     return r;
   }
@@ -918,6 +936,12 @@ export class NodesPanel {
         r.chip.replaceChildren(...(staged && st ? [stageChip(x.stage, st.isSpacecraft, st.tag, `Fired by ${st.name}`)] : []));
         r.chip.hidden = !chipKey;
       }
+      // Names are untrusted text (share links): textContent only.
+      const nm = s.nodeNames[i] ?? '';
+      setText(r.name, nm);
+      r.name.hidden = !nm;
+      r.name.title = nm;
+      r.el.setAttribute('aria-label', `${burnLabel(s.nodeNames, i)} at ${fmtTime(x.node.t, 0)}`);
       setText(r.met, fmtTime(x.node.t, 0));
       r.met.title = otherTime(x.node.t);
       setText(r.dv, fmtDvFine(dvMagnitude(x.node.dv)));
@@ -951,6 +975,8 @@ export class NodesPanel {
     if (x && i !== null) {
       const stage = rows[x.stage];
       const engines = (x.stage === rows.length - 1 ? plan.spacecraft : plan.lowerStages?.[x.stage] ?? plan.spacecraft).engines;
+      this.nameInput.placeholder = `Burn ${i + 1}`;
+      if (document.activeElement !== this.nameInput) this.nameInput.value = s.nodeNames[i] ?? '';
       this.timeTuner.setValue(fmtTime(x.node.t, 1));
       this.timeTuner.input.title = `Burn centre (${otherTime(x.node.t)}): type a MET "T+1d 02:03:04", "3h 20m", seconds, or a date (UTC or TDB)`;
       setValue(this.frameSel, x.node.frame.kind === 'orbital' ? x.node.frame.body : '@inertial');
@@ -1008,6 +1034,7 @@ export class NodesPanel {
       s.parked.forEach((n, k) => {
         this.parked.append(el('div', { className: 'node-row parked-row' },
           el('span', { className: 'nidx', textContent: 'off' }),
+          ...(n.name ? [el('span', { className: 'nname', textContent: n.name, title: n.name })] : []),
           el('span', { className: 'nmet', textContent: fmtTime(n.t, 0) }),
           el('span', { className: 'ndv', textContent: fmtDvFine(dvMagnitude(n.dv)) }),
           el('span', { className: 'nrow-acts' },

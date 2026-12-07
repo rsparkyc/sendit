@@ -42,6 +42,8 @@ export interface EditorState {
   plan: MissionPlan;
   /** Disabled nodes, kept outside the plan (editor-only). */
   parked: readonly ManeuverNode[];
+  /** Burn names, by plan burn index ('' unnamed). Cosmetic: never part of the plan (node-names.ts). */
+  nodeNames: readonly string[];
   selectedNode: number | null;
   /** Index into plan.separations (the separation shown in the nodes panel's detail). */
   selectedSeparation: number | null;

@@ -56,6 +56,7 @@ import { PlannerOverlay } from './planner-ui';
 import { ReplayClient } from './replay-client';
 import { coreReports } from './core-report';
 import { SceneView, UNIT } from './scene';
+import { burnLabel } from './node-names';
 import { loadSaved, parsePlanHash, planHash, save, versionNotice } from './share';
 import { Store, WARP_RATES, type AppState } from './store';
 import { isTypingTarget, matchBinding, stepLevel } from './shortcuts';
@@ -115,18 +116,18 @@ const params = new URLSearchParams(location.hash.slice(1));
 const earth = bodyIndex('earth');
 const home = earth >= 0 ? earth : 0;
 
-function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'parked' | 'notice'> {
+function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'parked' | 'nodeNames' | 'notice'> {
   const link = parsePlanHash(location.hash, fingerprint);
   const saved = loadSaved();
   if (link.plan) {
     const m = missionForLoadedPlan(link.missionId ?? undefined, link.plan);
-    return { missionId: m.missionId, plan: link.plan, parked: [], notice: [link.mismatch, m.notice].filter(Boolean).join('\n') || null };
+    return { missionId: m.missionId, plan: link.plan, parked: [], nodeNames: link.names, notice: [link.mismatch, m.notice].filter(Boolean).join('\n') || null };
   }
   if (saved) {
     const m = missionForLoadedPlan(saved.missionId, saved.plan);
-    return { missionId: m.missionId, plan: saved.plan, parked: saved.parked, notice: [link.error, versionNotice(saved.plan, fingerprint, 'saved'), m.notice].filter(Boolean).join('\n') || null };
+    return { missionId: m.missionId, plan: saved.plan, parked: saved.parked, nodeNames: saved.names ?? [], notice: [link.error, versionNotice(saved.plan, fingerprint, 'saved'), m.notice].filter(Boolean).join('\n') || null };
   }
-  return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), parked: [], notice: link.error };
+  return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), parked: [], nodeNames: [], notice: link.error };
 }
 
 function defaultSecondary(c: number): number {
@@ -349,7 +350,7 @@ function dominantBody(tMission: number): string {
 
 function shareUrl(): string | null {
   const s = store.get();
-  const h = planHash(s.missionId, s.plan);
+  const h = planHash(s.missionId, s.plan, s.nodeNames);
   return h ? `${location.origin}${location.pathname}${h}` : null;
 }
 
@@ -539,15 +540,20 @@ function planChanged(): void {
   const s = store.get();
   if (errorCount(planErrors(s.plan)) === 0) replayClient.request(s.plan, s.missionId);
   else store.set({ replayStatus: 'idle' });
+  saveSoon();
+}
+
+/** Save the editor state and update the share link shortly (after a burst of edits settles). */
+function saveSoon(): void {
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveTimer = null;
     const st = store.get();
-    save(st.missionId, st.plan, st.parked);
+    save(st.missionId, st.plan, st.parked, st.nodeNames);
     // The address bar moved to a hash the app has not handled yet (a link pasted or navigated to, whose hashchange
     // event is still queued): writing now would overwrite the link before the listener below sees it (#27).
     if (location.hash !== knownHash) return;
-    const h = planHash(st.missionId, st.plan);
+    const h = planHash(st.missionId, st.plan, st.nodeNames);
     if (h && location.hash !== h) {
       history.replaceState(null, '', h);
       knownHash = location.hash;
@@ -561,7 +567,7 @@ function planChanged(): void {
 // even a manual reload lost it. Load the link the way a fresh page does: drop the pending save and reload.
 addEventListener('hashchange', () => {
   const s = store.get();
-  if (new URLSearchParams(location.hash.slice(1)).get('p') === null || location.hash === planHash(s.missionId, s.plan)) {
+  if (new URLSearchParams(location.hash.slice(1)).get('p') === null || location.hash === planHash(s.missionId, s.plan, s.nodeNames)) {
     knownHash = location.hash;
     return;
   }
@@ -577,7 +583,8 @@ store.subscribe((s, p) => {
     store.set({ t: s.plan.epoch + met, loadingTarget: s.plan.epoch + met });
   }
   if (s.plan !== p.plan || s.missionId !== p.missionId) planChanged();
-  else if (s.parked !== p.parked) save(s.missionId, s.plan, s.parked);
+  else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames) saveSoon();
+  if (s.nodeNames !== p.nodeNames) markersDirty = true;
   if (s.selectedEvent !== p.selectedEvent || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation) markersDirty = true;
 });
 planChanged();
@@ -1268,7 +1275,7 @@ function rebuildMarkers(frame: FrameSpec): void {
       const ss = burnStyle(r.plan, x.stage);
       const staged = (r.plan.lowerStages?.length ?? 0) > 0;
       const tag = staged ? ` · ${ss.tag}` : '';
-      markers.push({ key: `node:${i}`, text: `Burn ${i + 1}${tag}`, cls: `marker node ${sel ? 'selected' : ''}`, pos, priority: sel ? 950 : 700, color: ss.colour, title: `Maneuver node ${i + 1}${staged ? `, flown by ${ss.tag}` : ''}: the centre of a planned burn. Tap to edit it, double-tap to focus it.`, t: r.plan.epoch + x.node.t });
+      markers.push({ key: `node:${i}`, text: `${burnLabel(s.nodeNames, i)}${tag}`, cls: `marker node ${sel ? 'selected' : ''}`, pos, priority: sel ? 950 : 700, color: ss.colour, title: `Maneuver node ${i + 1}${staged ? `, flown by ${ss.tag}` : ''}: the centre of a planned burn. Tap to edit it, double-tap to focus it.`, t: r.plan.epoch + x.node.t });
       const flown = r.result.burns[i];
       if (!flown || !(flown.burnTime > 0)) return;
       const t0 = r.plan.epoch + r.plan.burns[i].start;
@@ -1423,7 +1430,7 @@ function phaseAt(t: number): string {
   for (let i = 0; i < r.plan.burns.length; i++) {
     const b = r.plan.burns[i];
     const flown = r.result.burns[i]?.burnTime ?? 0;
-    if (tm >= b.start && tm <= b.start + flown) return `Burn ${i + 1}`;
+    if (tm >= b.start && tm <= b.start + flown) return r.plan === store.get().plan ? burnLabel(store.get().nodeNames, i) : `Burn ${i + 1}`;
   }
   return 'Coast';
 }
