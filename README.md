@@ -547,15 +547,16 @@ the public-domain sources (SHA-256 pinned), and `scripts/make-remote-textures.py
 into the bundle; without the directory the app has only the bundled tiers. The deploy workflow builds
 them before every site deploy (sources cached between runs); `scripts/deploy.sh` uploads them under
 `/textures/` with a one-year immutable `Cache-Control` and never deletes old ones. If the sources
-cannot be fetched the deploy continues with a warning and the bundled tiers only.
+cannot be fetched the deploy continues with a warning and the bundled tiers only. The streamed tiers
+are WebP quality 88 (75 visibly smoothed relief at 100%); textures use the GPU's maximum anisotropy.
 
-The app picks the smallest tier whose width is at least 0.75 x the body's on-screen circumference in
-pixels, streams the steps up to it one at a time (only after the page has been idle once), cross-fades
+The app picks the smallest tier whose width is at least the body's on-screen circumference in device
+pixels (CSS pixels times the render pixel ratio, so a retina screen asks for twice the width), streams the steps up to it one at a time (only after the page has been idle once), cross-fades
 each new tier in, aborts a fetch the camera has moved away from (with hysteresis), and frees tiers
 above the wanted one about five seconds after they stop being wanted. Tiers wider than
 `MAX_TEXTURE_SIZE` are never fetched. Phones (touch, screen under 900 px) stop at 4096 unless the
 browser reports at least 4 GB of memory, and even then take 8192 only when the body is more than
-1400 px in radius on screen; devices reporting under 2 GB stay on the bundled tiers. Sources and
+1400 CSS px in radius on screen; devices reporting under 2 GB stay on the bundled tiers. Sources and
 licences: `src/assets/planets/CREDITS.md` (also served as `/credits.html`, linked from the app).
 
 To try the streamed tiers locally: `scripts/build-remote-textures.sh`, then `pnpm dev`.
