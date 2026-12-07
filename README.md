@@ -501,6 +501,11 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   pixels (more on touch) collapse into one cluster ("Burn 1 +2") that fans out on a tap; items far in
   time from the cursor fade; markers behind a body are drawn faded, without a name (the selected item and failures keep
   theirs), and are not tappable. A marker whose name is hidden is still tappable (the map picks within 28 px on touch).
+- Maneuver gizmo (`gizmo.ts`): on the selected node, six 44 px handles in three colour pairs (palette.ts `GIZMO`;
+  filled = plus, ring = minus, each labelled: PRO/RET, NRM/ANT, OUT/IN, or ±X/±Y/±Z for an inertial node). Dragging a
+  handle changes that delta-v component at a rate set by how far it is pulled (fine near rest, coarse further out);
+  dragging the dashed centre grip moves the node along the trajectory (burn time). Each drag is one undo step. The
+  handles are DOM elements over the canvas: a touch that starts on one edits, any other touch moves the camera.
 - Viewer pieces: `frames.ts`, `paths.ts`, `scene.ts`, `labels.ts`, `hud.ts`, `camera.ts`, `time.ts`.
 
 Keys (the in-app "Shortcuts and gestures" dialog, `?`, lists the same, with the map legend and the

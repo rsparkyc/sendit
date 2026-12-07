@@ -62,7 +62,7 @@ async function audit(page: Page) {
     for (let x = 5; x < W; x += 20) for (let y = 5; y < H; y += 20) {
       total++;
       const e = document.elementFromPoint(x, y);
-      if (e && (e.id === 'view' || e.closest('#labels'))) free++;
+      if (e && (e.id === 'view' || e.closest('#labels') || e.closest('.gizmo'))) free++; // the node gizmo is part of the map
     }
     const fonts = [...document.querySelectorAll('#hud *')].filter((e) => vis(e) && e.childNodes.length && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())).map((e) => ({ px: parseFloat(getComputedStyle(e).fontSize), what: `${e.tagName.toLowerCase()}.${(e as HTMLElement).className}` }));
     const smallest = fonts.reduce((a, b) => (b.px < a.px ? b : a), { px: 99, what: '' });

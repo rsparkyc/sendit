@@ -30,6 +30,7 @@ import { Layout } from './layout';
 import { installTapLayer } from './tap';
 import { LeaderboardPanel } from './leaderboard-ui';
 import { MapInput } from './map-input';
+import { ManeuverGizmo } from './gizmo';
 import { DOT_TAP_RADIUS, dotUnderTap, isDoubleTap, kindOfLabel, pickTarget, type PickCandidate } from './pick';
 import { poolSizing } from './schedule';
 import { objectiveBodies, statusOf } from './status';
@@ -654,7 +655,7 @@ function placeTapPop(x: number, y: number): void {
   tapPop.style.top = `${above >= 60 ? above : y + 20}px`;
 }
 
-new MapInput(canvas, {
+const mapInput = new MapInput(canvas, {
   rotate: (a, e) => camera.rotate(a, e),
   zoom: (f) => camera.zoom(f),
   fling: (a, e) => camera.fling(a, e),
@@ -664,7 +665,11 @@ new MapInput(canvas, {
   },
   // A click never adds a node: on the trajectory it picks that point (select, then "Add node here" or N / Enter);
   // near a marker it goes to the marker, by the same precedence as a double click (pick.ts). Bodies have no single-click action.
-  tap(x, y, type) {
+  tap: (x, y, type) => mapTap(x, y, type),
+  doubleTap: (x, y, type) => focusAt(x, y, type !== 'mouse'),
+});
+
+function mapTap(x: number, y: number, type: string): void {
     const c = pickTarget(candidatesAt(x, y, type !== 'mouse', false));
     if (!c || c.kind === 'trajectory') labels.expanded = null; // a tap away from an expanded cluster folds it
     if (!c) {
@@ -676,11 +681,7 @@ new MapInput(canvas, {
       hideTapPop();
       labelPick(c.key);
     }
-  },
-  doubleTap(x, y, type) {
-    focusAt(x, y, type !== 'mouse');
-  },
-});
+}
 
 /** Candidates under or near a client point, for pickTarget. Occluded markers and far-side trajectory points are never candidates. */
 function candidatesAt(x: number, y: number, touch: boolean, withBodies: boolean, preferKey?: string): PickCandidate[] {
@@ -884,6 +885,32 @@ canvas.addEventListener('pointermove', (e) => {
   }
   hoverQueued = { x: e.clientX, y: e.clientY };
 });
+
+// In-map maneuver gizmo on the selected node (gizmo.ts): axis handles change delta-v, the centre grip the burn time.
+const gizmo = new ManeuverGizmo({
+  node(i) {
+    const x = nodesOf(store.get().plan)[i]?.node;
+    return x ? { dv: x.dv, t: x.t, inertial: x.frame.kind === 'inertial' } : null;
+  },
+  gesture(open) {
+    // One drag, one undo step: seal before (never merge with an earlier edit) and after (nor with a later one).
+    editor.sealHistory();
+    editor.gesture(open);
+    hideTapPop();
+  },
+  setDv: (i, dv) => editor.updateNode(i, { dv: [dv[0], dv[1], dv[2]] }, 'gizmo'),
+  timeAt(x, y) {
+    const t = pickTrajectory(x, y, 80);
+    return t === null || t < simulationStartOffset(store.get().plan.start) ? null : t;
+  },
+  setTime(i, t) {
+    editor.updateNode(i, { t }, 'gizmo');
+    return store.get().selectedNode ?? i;
+  },
+  // The grip covers the node marker: its taps go to the map, sharing its double-tap tracking.
+  tap: (x, y, type) => mapInput.tapAt(x, y, type),
+});
+hudRoot.append(gizmo.root);
 
 function addNodeAt(t: number): void {
   editor.addNode(Math.round(t * 10) / 10, { kind: 'orbital', body: dominantBody(t) });
@@ -1647,6 +1674,13 @@ function tick(now: number): void {
     lastLayout = labels.update(items, { cursor: t, fadeScale: Math.max(1800, s.plan.duration * 0.08), discs, touch: document.documentElement.classList.contains('touch') });
     lastFramePos.set(framePos);
     lastItems = items;
+    // The maneuver gizmo sits on the selected node's marker (kept in place while a replay of an edit is in flight).
+    {
+      const sel = s.selectedNode;
+      const it = sel === null ? undefined : items.find((x) => x.key === `node:${sel}` && x.onScreen && !x.occluded);
+      const rc = canvas.getBoundingClientRect();
+      gizmo.update(sel, it ? { x: it.x + rc.left, y: it.y + rc.top } : null, !s.replay || s.replay.plan !== s.plan);
+    }
     // A picked trajectory point: the popover follows the spacecraft (which is at that point); it closes when time moves on.
     if (tapPick && !tapPop.hidden) {
       const tp = s.plan.epoch + tapPick.t;
