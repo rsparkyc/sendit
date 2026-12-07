@@ -902,7 +902,15 @@ const gizmo = new ManeuverGizmo({
     // One drag, one undo step: seal before (never merge with an earlier edit) and after (nor with a later one).
     editor.sealHistory();
     editor.gesture(open);
+    // While dragging, every replay runs to the end and is drawn (none is canceled for a newer edit), so the line follows the drag.
+    replayClient.setLive(open);
     hideTapPop();
+  },
+  pin(i) {
+    // An axis drag changes only delta-v: the node stays at its drag-start place on the line (see rebuildMarkers).
+    const g = i === null ? undefined : nodeGeom.get(i);
+    pinnedNode = i !== null && g ? { i, pos: g.pos.slice(), axes: g.axes.slice() } : null;
+    markersDirty = true;
   },
   setDv: (i, dv) => editor.updateNode(i, { dv: [dv[0], dv[1], dv[2]] }, 'gizmo'),
   timeAt(x, y) {
@@ -1265,6 +1273,18 @@ const fmtIn = (dt: number) => {
 
 /** Per node of the replayed plan: its position and burn axes (rows, unit) in frame coordinates, for the gizmo. */
 const nodeGeom = new Map<number, { pos: Float64Array; axes: Float64Array }>();
+/**
+ * The node whose delta-v the gizmo is dragging, held where it was when the drag began. Its time does not change,
+ * and the path up to its burn does not depend on its delta-v, so that is its place on the trajectory; read from
+ * each (changing) replay instead, it would move with the burn while the replays lag the drag.
+ */
+let pinnedNode: { i: number; pos: Float64Array; axes: Float64Array } | null = null;
+/** Whether two plans have the same nodes at the same times (a delta-v edit; a node's time is start + duration / 2, so allow rounding): node markers of one fit the other. */
+function sameNodeTimes(a: MissionPlan, b: MissionPlan): boolean {
+  if (a === b) return true;
+  const na = nodesOf(a), nb = nodesOf(b);
+  return na.length === nb.length && na.every((x, i) => Math.abs(x.node.t - nb[i].node.t) < 1e-3 && x.stage === nb[i].stage);
+}
 const gzAxes: ScreenAxis[] = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
 const gzP = new Float64Array(3);
 const gzA = { x: 0, y: 0 };
@@ -1280,7 +1300,7 @@ function projectedAxes(i: number): ScreenAxis[] | null {
     scene.viewDir(g.axes, 3 * k, v);
     for (let j = 0; j < 3; j++) gzP[j] = g.pos[j] + step * g.axes[3 * k + j];
     if (scene.project(gzP, 0, camera.position, gzB)) {
-      // Perspective-correct screen direction; its length is irrelevant (layoutHandles normalises it), but keep the end-on case near zero.
+      // Perspective-correct screen direction; its length is irrelevant (layoutHandles normalizes it), but keep the end-on case near zero.
       const dx = gzB.x - gzA.x, dy = gzB.y - gzA.y;
       const l = Math.hypot(dx, dy);
       const flat = Math.hypot(v.x, v.y);
@@ -1332,10 +1352,14 @@ function rebuildMarkers(frame: FrameSpec): void {
   // Nodes of the replayed plan, at the node (burn center), and each burn's flown ignition and cutoff.
   burnEnds = [];
   nodeGeom.clear();
-  if (r.plan === s.plan) {
+  // Also while a delta-v drag's replays lag the plan (same nodes, same times): the node and its gizmo stay on the line.
+  if (sameNodeTimes(r.plan, s.plan)) {
     nodesOf(r.plan).forEach((x, i) => {
-      const pos = place(r.plan.epoch + x.node.t);
+      const pin = pinnedNode?.i === i ? pinnedNode : null;
+      const pos = pin ? pin.pos.slice() : place(r.plan.epoch + x.node.t);
       if (!pos) return;
+      if (pin) nodeGeom.set(i, { pos, axes: pin.axes });
+      else
       // The burn's axes at the node (place() left the spacecraft state, the bodies and the frame at its time in st and scratch), in frame coordinates.
       {
         const fr = x.node.frame;

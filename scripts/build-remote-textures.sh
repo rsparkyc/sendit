@@ -19,6 +19,7 @@ mkdir -p "$SRC"
 SOURCES=(
   "7d3a8c58de56782a68156c67dd171074e210a7feec9283987622e569fa338f6a world.topo.bathy.200404.3x21600x10800.jpg https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/april/world.topo.bathy.200404.3x21600x10800.jpg"
   "230aac448ae68c358be433dd518888cccb3a85ccf66f7b44326441c324ad6725 BlackMarble_2016_3km.jpg https://assets.science.nasa.gov/content/dam/science/esd/eo/images/imagerecords/144000/144898/BlackMarble_2016_3km.jpg"
+  "daddaad84d7a33bbbc86cdda3f591099f57cee8607b7bcf3b67eb7e4f7a1c793 cloud_combined_2048.jpg https://assets.science.nasa.gov/content/dam/science/esd/eo/content-feature/bluemarble/images/cloud_combined_2048.jpg"
   "4af8b0cd4d50c30851359d98e7e72040240dd8d03256b58b345b5b76e9edb4ef lroc_color_poles_8k.tif https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_8k.tif"
 )
 

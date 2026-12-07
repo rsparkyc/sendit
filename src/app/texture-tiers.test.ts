@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type TierSpec, PHONE_TOP_PX, deviceCaps, gpuBudget, remoteTiers, shouldCancel, wantedTier, widthCap } from './texture-tiers';
+import { type TierSpec, PHONE_TOP_PX, cloudTier, cloudsEnabled, deviceCaps, gpuBudget, remoteTiers, shouldCancel, wantedTier, widthCap } from './texture-tiers';
 
 const tiers: TierSpec[] = [
   { width: 512, url: 'lo', remote: false },
@@ -20,12 +20,17 @@ describe('on-screen size', () => {
     expect(wantedTier(tiers, desktop, NaN, true)).toBe(-1);
   });
   it('picks the smallest tier sharp enough for the radius', () => {
-    expect(wantedTier(tiers, desktop, 50, true)).toBe(0); // 2 pi 50 * 0.75 = 236 <= 512
-    expect(wantedTier(tiers, desktop, 300, true)).toBe(1); // 1414
-    expect(wantedTier(tiers, desktop, 600, true)).toBe(2); // 2827
-    expect(wantedTier(tiers, desktop, 1200, true)).toBe(3); // 5655
+    expect(wantedTier(tiers, desktop, 50, true)).toBe(0); // 2 pi 50 = 314 <= 512
+    expect(wantedTier(tiers, desktop, 300, true)).toBe(1); // 1885
+    expect(wantedTier(tiers, desktop, 600, true)).toBe(2); // 3770
+    expect(wantedTier(tiers, desktop, 1200, true)).toBe(3); // 7540
     expect(wantedTier(tiers, desktop, 1e5, true)).toBe(3); // nothing sharp enough: the largest
     expect(wantedTier(tiers, desktop, Infinity, true)).toBe(3); // camera inside the body
+  });
+  it('asks for one texel per device pixel: Earth half the height of a retina 1440x900 screen streams 4096', () => {
+    // 225 CSS px radius at pixel ratio 2 = 450 device px: 2 pi 450 = 2827 > 2048.
+    expect(wantedTier(tiers, deviceCaps(16384, 0, 1440, 8, 2), 450, true)).toBe(2);
+    expect(wantedTier(tiers, desktop, 225, true)).toBe(1); // the same view at pixel ratio 1
   });
   it('wants only the base tier when the body is out of view', () => {
     expect(wantedTier(tiers, desktop, 5000, false)).toBe(0);
@@ -47,6 +52,11 @@ describe('device caps', () => {
   it('phone with enough memory takes the top tier only up close', () => {
     expect(wantedTier(tiers, bigPhone, 1300, true)).toBe(2);
     expect(wantedTier(tiers, bigPhone, PHONE_TOP_PX, true)).toBe(3);
+  });
+  it('the phone top-tier gate counts CSS pixels, whatever the pixel ratio', () => {
+    const dense = deviceCaps(8192, 5, 412, 8, 3);
+    expect(wantedTier(tiers, dense, 3 * 1300, true)).toBe(2);
+    expect(wantedTier(tiers, dense, 3 * PHONE_TOP_PX, true)).toBe(3);
   });
   it('low-memory device never streams', () => {
     expect(widthCap(lowMem)).toBe(2048);
@@ -70,9 +80,9 @@ describe('cancellation', () => {
     expect(shouldCancel(tiers, desktop, 3, 1200, true)).toBe(false);
   });
   it('keeps it within the hysteresis band', () => {
-    // 700 px wants tier 2 on its own, but 700 * 1.5 = 1050 px still wants tier 3.
-    expect(wantedTier(tiers, desktop, 700, true)).toBe(2);
-    expect(shouldCancel(tiers, desktop, 3, 700, true)).toBe(false);
+    // 600 px wants tier 2 on its own (3770 <= 4096), but 600 * 1.5 = 900 px still wants tier 3 (5655).
+    expect(wantedTier(tiers, desktop, 600, true)).toBe(2);
+    expect(shouldCancel(tiers, desktop, 3, 600, true)).toBe(false);
   });
   it('cancels once the camera has moved well away', () => {
     expect(shouldCancel(tiers, desktop, 3, 300, true)).toBe(true);
@@ -97,5 +107,38 @@ describe('manifest', () => {
       expect(t.url).toMatch(/^\/textures\/earth-\d+\.[0-9a-f]{12}\.webp$/);
     }
     expect(remoteTiers('no-such-body')).toEqual([]);
+  });
+});
+
+describe('cloud layer', () => {
+  const clouds: TierSpec[] = [
+    { width: 1024, url: 'c1', remote: false },
+    { width: 2048, url: 'c2', remote: true },
+  ];
+  it('shows nothing until Earth has a day map', () => {
+    expect(cloudTier(clouds, desktop, 0, true)).toBe(-1);
+  });
+  it('keeps the bundled tier under a narrow day map, and until the page is idle', () => {
+    expect(cloudTier(clouds, desktop, 512, true)).toBe(0);
+    expect(cloudTier(clouds, desktop, 2048, false)).toBe(0);
+  });
+  it('streams the wider tier on a desktop once the day map is that wide', () => {
+    expect(cloudTier(clouds, desktop, 2048, true)).toBe(1);
+    expect(cloudTier(clouds, desktopNoMem, 8192, true)).toBe(1);
+  });
+  it('phones keep the bundled tier', () => {
+    expect(cloudTier(clouds, phone, 4096, true)).toBe(0);
+    expect(cloudTier(clouds, bigPhone, 8192, true)).toBe(0);
+  });
+  it('low-memory devices get no clouds at all', () => {
+    expect(cloudsEnabled(lowMem)).toBe(false);
+    expect(cloudTier(clouds, lowMem, 2048, true)).toBe(-1);
+    expect(cloudsEnabled(phone)).toBe(true);
+  });
+  it('respects the device width cap', () => {
+    expect(cloudTier(clouds, deviceCaps(1024, 0, 1440, 8), 2048, true)).toBe(0);
+  });
+  it('wants nothing without tiers', () => {
+    expect(cloudTier([], desktop, 2048, true)).toBe(-1);
   });
 });

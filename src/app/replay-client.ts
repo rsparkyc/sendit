@@ -9,7 +9,9 @@
  * arrives, it is canceled by terminating the worker; a spare worker, seeded
  * with the main thread's chunks, takes over at once. (replay is synchronous
  * and exposes no abort signal, so termination is the only way to stop it
- * mid-flight without SharedArrayBuffer; see the report.)
+ * mid-flight without SharedArrayBuffer; see the report.) During a continuous
+ * drag (`setLive`) nothing is canceled: each run finishes and is drawn, so
+ * the trajectory keeps up with the drag at the replay's own pace.
  *
  * Latency is measured from the edit (request time) to the moment the result
  * has been handed to the store, i.e. what the player waits for.
@@ -61,6 +63,12 @@ export class ReplayClient {
   private queued: Job | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private failures = 0;
+  /**
+   * A continuous drag is in progress (the maneuver gizmo): edits arrive every frame, so canceling a slow run
+   * for the newest would cancel every run and nothing would be drawn until the drag ends. While live, the run in
+   * flight always finishes and is shown; only the newest edit waiting behind it flies next (the ones between are dropped).
+   */
+  private live = false;
   readonly stats = { runs: 0, cancels: 0, lastLatencyMs: 0, lastReplayMs: 0, latencies: [] as number[] };
   /** Rust core: full results it computed, errors (the worker cannot fly after one), the last error, the last replay time. */
   readonly core = { errors: 0, coreRuns: 0, last: null as string | null, lastCoreMs: 0 };
@@ -115,6 +123,11 @@ export class ReplayClient {
     else this.hooks.onStatus('idle');
   }
 
+  /** Start or end a continuous drag (see `live`). */
+  setLive(on: boolean): void {
+    this.live = on;
+  }
+
   /** Request a replay of `plan` (debounced; the newest request wins). */
   request(plan: MissionPlan, missionId: string): void {
     this.queued = { id: this.nextId++, plan, missionId, requestedAt: this.queued?.requestedAt ?? performance.now() };
@@ -137,7 +150,7 @@ export class ReplayClient {
     }
     const f = this.inFlight;
     if (f) {
-      if (f.replayingSince !== null && performance.now() - f.replayingSince > CANCEL_AFTER_MS) this.cancel();
+      if (!this.live && f.replayingSince !== null && performance.now() - f.replayingSince > CANCEL_AFTER_MS) this.cancel();
       else return; // sent when the current run finishes
     }
     this.queued = null;
