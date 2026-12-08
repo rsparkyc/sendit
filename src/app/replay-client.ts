@@ -2,8 +2,8 @@
  * Main-thread side of the replay worker: debounces edits, keeps one replay in
  * flight, cancels and measures.
  *
- * Every plan change calls `request(plan)`. After a short debounce the newest
- * plan is posted. While a run is in flight, newer requests wait and only the
+ * Every plan change calls `request(plan)`. DEBOUNCE_MS after the first edit
+ * of a burst the newest plan is posted (a later edit does not restart the wait). While a run is in flight, newer requests wait and only the
  * newest is flown next (intermediate drag positions are skipped). If a run
  * has been propagating for longer than CANCEL_AFTER_MS when a newer edit
  * arrives, it is canceled by terminating the worker; a spare worker, seeded
@@ -132,7 +132,10 @@ export class ReplayClient {
   request(plan: MissionPlan, missionId: string): void {
     this.queued = { id: this.nextId++, plan, missionId, requestedAt: this.queued?.requestedAt ?? performance.now() };
     // Latency is from the FIRST edit not yet shown (what the player perceives while dragging).
-    if (this.timer !== null) clearTimeout(this.timer);
+    // The timer runs from the first edit of a burst and is not restarted by later ones (dispatch takes the newest).
+    // Restarting it was a trailing debounce: with edits closer together than DEBOUNCE_MS (the gizmo edits every
+    // animation frame, and a 120 Hz display gives 8 ms frames) it never fired, and nothing replayed until release.
+    if (this.timer !== null) return;
     this.timer = setTimeout(() => {
       this.timer = null;
       this.dispatch();
