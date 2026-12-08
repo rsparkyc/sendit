@@ -291,3 +291,66 @@ test.describe('maneuver gizmo, phone', () => {
     expect(await node0(page)).toEqual(before);
   });
 });
+
+// The owner's report after #96: on a 120 Hz display the trajectory did not follow a held handle, only the release.
+// The gizmo edits once per animation frame; frames 8 ms apart kept restarting the replay client's 12 ms debounce, so
+// no replay was ever posted during the drag. Animation frames are paced at about 7 ms here (Playwright's own run at
+// the display's 60 Hz), on the owner's kind of plan: a launch from a site, two burns, a long flight, an inertial view.
+test.describe('maneuver gizmo, 120 Hz frames', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+  test('a held handle replays the edited plan before release on a launch-start, two-burn, long flight', async ({ page }) => {
+    await page.addInitScript(() => {
+      let id = 0;
+      const timers = new Map<number, ReturnType<typeof setTimeout>>();
+      window.requestAnimationFrame = (cb) => {
+        const k = ++id;
+        timers.set(k, setTimeout(() => { timers.delete(k); cb(performance.now()); }, 7));
+        return k;
+      };
+      window.cancelAnimationFrame = (k) => { clearTimeout(timers.get(k)); timers.delete(k); };
+    });
+    await page.goto(`${BASE}/`);
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(`${BASE}/`);
+    await settled(page);
+    await page.evaluate(() => {
+      const w = (window as any).sendit;
+      w.editor.setLaunch({ site: 'cape-canaveral', time: w.store.get().plan.epoch, azimuthDeg: 90, altitudeM: 200e3 });
+      w.editor.setDuration(450 * 86400);
+    });
+    await settled(page);
+    await page.evaluate(() => {
+      const w = (window as any).sendit;
+      w.editor.addNode(41881, { kind: 'orbital', body: 'earth' }, [3000, 0, 0]);
+      w.editor.addNode(160 * 86400, { kind: 'orbital', body: 'earth' }, [134.6, 0, 0]);
+      const s = w.store.get();
+      w.store.set({ frame: { kind: 'inertial', center: 3 }, selectedNode: null, t: s.plan.epoch + 41881, paused: true, loadingTarget: s.plan.epoch + 41881, focus: -1 });
+      w.camera.setDistance(3e7);
+    });
+    await settled(page);
+    await page.waitForFunction(() => {
+      const n = (window as any).sendit.labelAt('node:0');
+      return n && !n.occluded;
+    }, null, { timeout: 30_000 });
+    await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
+    await expect(page.getByTestId('gizmo-time')).toBeVisible();
+    await page.evaluate(() => {
+      const w = window as any;
+      w.__gzP0 = w.sendit.store.get().plan;
+      w.__gzD0 = w.__gzP0.burns[0].duration;
+      w.__gzOff = 0;
+    });
+    const [dx, dy] = await outwardOf(page, 'gizmo-prograde-plus', 80);
+    // Passes only once a replay of an edited plan (a longer burn) lands while the handle is still held.
+    const live = `(() => {
+      const w = window.sendit, s = w.store.get();
+      const g = document.querySelector('[data-testid="gizmo-time"]').getBoundingClientRect();
+      const m = w.labelAt('node:0');
+      if (!m || Math.hypot(g.x + g.width / 2 - m.x, g.y + g.height / 2 - m.y) > 2) window.__gzOff++;
+      const r = s.replay;
+      return !!r && r.plan !== window.__gzP0 && r.plan.burns[0].duration > window.__gzD0 * 1.05;
+    })()`;
+    await pull(page, false, 'gizmo-prograde-plus', dx, dy, live);
+    expect(await page.evaluate(() => (window as any).__gzOff), 'frames where the grip was off the node marker during the drag').toBe(0);
+  });
+});
