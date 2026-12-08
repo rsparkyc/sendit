@@ -37,8 +37,12 @@ export interface GizmoHost {
   gesture(open: boolean): void;
   /** Set node i's delta-v (one coalesced undo step per drag). */
   setDv(i: number, dv: number[]): void;
-  /** Mission time of the trajectory point nearest a client point, or null. */
-  timeAt(x: number, y: number): number | null;
+  /**
+   * Mission time of the trajectory point nearest a client point, or null. With `drag` (the node's current time and
+   * the previous pointer position), only the stretch of path near that time is searched, so a drag slides the node
+   * continuously and never jumps to another revolution drawn nearby.
+   */
+  timeAt(x: number, y: number, drag?: { t: number; px: number; py: number }): number | null;
   /** Set node i's time; returns the node's index afterwards (nodes stay sorted by time). */
   setTime(i: number, t: number): number;
   /** An axis drag of node i starts (null: it ends). The node's place on the trajectory does not change while only its delta-v does. */
@@ -468,11 +472,12 @@ export class ManeuverGizmo {
       this.grip.classList.add('dragging');
       this.root.classList.add('editing');
     }
+    const prev = { x: d.x, y: d.y };
     d.x = e.clientX;
     d.y = e.clientY;
     this.root.style.transform = `translate(${d.x}px, ${d.y}px)`;
-    const t = this.host.timeAt(e.clientX, e.clientY);
     const n = this.host.node(this.node);
+    const t = this.host.timeAt(e.clientX, e.clientY, n ? { t: n.t, px: prev.x, py: prev.y } : undefined);
     if (t !== null && n && Math.round(t * 10) / 10 !== n.t) this.node = this.host.setTime(this.node, Math.round(t * 10) / 10);
   }
 
