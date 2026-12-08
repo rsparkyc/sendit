@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
@@ -26,8 +27,21 @@ function coreWasm(): Plugin {
   };
 }
 
+/** Build stamp shown in the "?" dialog (src/app/build-info.ts): UI only, never physics or replays. */
+function buildSha(): string {
+  const env = process.env.GITHUB_SHA;
+  if (env) return env.slice(0, 7);
+  try { return execSync('git rev-parse --short=7 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() || 'dev'; }
+  catch { return 'dev'; }
+}
+
 export default defineConfig({
   plugins: [coreWasm()],
+  define: {
+    __BUILD_SHA__: JSON.stringify(buildSha()),
+    __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+    __BUILD_RUN__: JSON.stringify(process.env.GITHUB_RUN_NUMBER ?? ''),
+  },
   build: {
     outDir: 'dist',
     target: 'es2022',
