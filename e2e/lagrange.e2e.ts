@@ -81,8 +81,9 @@ test('the View setting turns them off, and on for the focused body in other fram
     sel.value = 'focus';
     sel.dispatchEvent(new Event('change'));
   });
-  await frames(page);
-  expect(Object.keys(await points(page)).sort()).toEqual(['L1', 'L2', 'L3', 'L4', 'L5']);
+  // Polled: the camera may still be moving in on the focused Moon, and markers that pass within a few pixels of
+  // each other on the way are drawn as one cluster until they part.
+  await expect.poll(async () => Object.keys(await points(page)).sort(), { timeout: 15_000 }).toEqual(['L1', 'L2', 'L3', 'L4', 'L5']);
   await page.evaluate(() => {
     const sel = document.querySelector<HTMLSelectElement>('.lagrange-sel')!;
     sel.value = 'off';
