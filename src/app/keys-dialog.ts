@@ -7,6 +7,7 @@
  * Escape, Close or a click on the backdrop; focus stays inside while open and
  * goes back to the button that opened it.
  */
+import { buildStamp } from './build-info';
 import { el } from './dom';
 import { BINDINGS, BINDING_NOTES, GROUP_TITLE, type BindingGroup } from './shortcuts';
 
@@ -110,7 +111,7 @@ export class KeysDialog {
     close.onclick = () => this.root.close();
     this.root.setAttribute('aria-labelledby', 'keys-title');
     this.body.setAttribute('aria-label', 'Shortcuts and gestures list');
-    this.root.append(el('header', { className: 'keys-head' }, title, close), this.body);
+    this.root.append(el('header', { className: 'keys-head' }, title, close), this.body, el('footer', { className: 'keys-foot' }, buildStamp()));
     // Backdrop click: the dialog box itself is the target only outside its content (the ::backdrop area).
     this.root.addEventListener('click', (e) => {
       if (e.target !== this.root) return;

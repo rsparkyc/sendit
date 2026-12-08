@@ -202,6 +202,9 @@ for (const [name, opts] of Object.entries(SIZES)) {
       else await page.keyboard.press('Shift+Slash');
       const dlg = page.locator('dialog.keys');
       await expect(dlg).toBeVisible();
+      // Build stamp in the footer, visible at every width (sha or "dev", then the UTC build time).
+      await expect(dlg.locator('#build-stamp')).toBeVisible();
+      await expect(dlg.locator('#build-stamp')).toHaveText(/^build ([0-9a-f]{7}|dev) · \d{4}-\d{2}-\d{2} \d{2}:\d{2}Z/);
       const vp = page.viewportSize()!;
       const out = await dlg.evaluate((d, vp) => {
         const bad: string[] = [];

@@ -415,6 +415,10 @@ dialog.keys { box-sizing: border-box; width: min(980px, calc(100vw - 24px)); max
 dialog.keys[open] { display: flex; }
 .keys-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); flex: none; }
 .keys-head h2 { margin: 0; }
+.keys-foot { flex: none; border-top: 1px solid var(--line); padding: 6px 14px; }
+.build-stamp { margin: 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.build-stamp a { color: inherit; text-underline-offset: 2px; display: inline-block; padding: 4px 0; }
+html.touch .build-stamp a { padding: 12px 4px; }
 .keys-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 4px 14px 14px; columns: 2 420px; column-gap: 24px; }
 .keys-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .kblock { break-inside: avoid-column; margin-bottom: 6px; }
