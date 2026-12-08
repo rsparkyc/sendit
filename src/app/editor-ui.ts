@@ -638,14 +638,20 @@ export class NodesPanel {
       const frame: PlanFrame = this.frameSel.value === '@inertial' ? { kind: 'inertial' } : { kind: 'orbital', body: this.frameSel.value };
       ctx.editor.updateNode(i, { frame });
     };
-    // Rename: every keystroke updates the name (one undo step per typing burst: Editor.renameNode). The field is
+    // Rename: every keystroke updates the name; one visit to the field (focus .. blur) is one undo step, however
+    // slowly it is typed or however long the page stalls between keys (a history gesture, like a drag). The field is
     // not rewritten while it has focus, so trailing spaces typed mid-word survive the sanitizing.
     this.nameInput.setAttribute('aria-label', 'Burn name');
     this.nameInput.oninput = () => {
       const i = ctx.store.get().selectedNode;
       if (i !== null) ctx.editor.renameNode(i, this.nameInput.value);
     };
+    this.nameInput.onfocus = () => {
+      ctx.editor.sealHistory();
+      ctx.editor.gesture(true);
+    };
     this.nameInput.onblur = () => {
+      ctx.editor.gesture(false);
       ctx.editor.sealHistory();
       this.render();
     };
