@@ -68,6 +68,15 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
   computer. It can wait up to about 30 minutes, so allow for that in timeouts.
 - Run only the browser specs you touched locally; the full browser suite runs in GitHub CI. Local
   Playwright runs need `--config e2e/playwright.config.ts`.
+- Local browser runs (Playwright or `pnpm build`) need the Rust core built first:
+  `sh core/scripts/build-web.sh`. Without it every page fails with "WebAssembly.compile(): expected magic
+  word".
+- **Debugging a bug the owner reports: check locally first, not through CI.** Reproduce it in a headed
+  browser against a local production build (`pnpm build` + `pnpm preview`), mirroring what the owner
+  actually did (holding still, real pointer input). Once the fix works there, give the owner the worktree
+  and the command to serve it so they can try it by hand, then push and open the PR without waiting on CI.
+  Passing e2e tests have claimed fixes the owner could not see; their own check is the proof. Normal
+  feature work still goes through CI as usual.
 - **Tests must not depend on the wall clock.** The leaderboard rate limiter counts in fixed windows of
   real time, so a test that submits twice can straddle a window boundary and flake. Pin the harness clock
   (`makeLeaderboard(..., { now })`, starting at a window boundary) for anything involving rate limits,
