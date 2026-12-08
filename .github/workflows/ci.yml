@@ -227,12 +227,15 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ matrix.engine }}
-      - name: Install the browser and its system dependencies
+      - name: Install the browser
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: pnpm exec playwright install --with-deps "${{ matrix.engine }}"
-      - name: Install the browser's system dependencies (browser cached)
-        if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: pnpm exec playwright install-deps "${{ matrix.engine }}"
+        run: pnpm exec playwright install "${{ matrix.engine }}"
+      - name: Install the browser's system dependencies (apt, cached)
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright-system-deps
+        with:
+          browser: ${{ matrix.engine }}
+          playwright-version: ${{ steps.pw.outputs.version }}
       - name: Cross-engine determinism tests
         run: pnpm test:browsers --project="${{ matrix.engine }}"
       - name: Upload the blob report (for the merged report)
@@ -293,12 +296,15 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-firefox
-      - name: Install the browser and its system dependencies
+      - name: Install the browser
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: pnpm exec playwright install --with-deps firefox
-      - name: Install the browser's system dependencies (browser cached)
-        if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: pnpm exec playwright install-deps firefox
+        run: pnpm exec playwright install firefox
+      - name: Install the browser's system dependencies (apt, cached)
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright-system-deps
+        with:
+          browser: firefox
+          playwright-version: ${{ steps.pw.outputs.version }}
       - name: Smoke tests (headed Firefox under Xvfb)
         run: xvfb-run -a pnpm test:browsers --project=firefox e2e/smoke.e2e.ts
       - name: Upload the blob report (for the merged report)
@@ -371,12 +377,15 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ matrix.engine }}
-      - name: Install the browser and its system dependencies
+      - name: Install the browser
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: pnpm exec playwright install --with-deps "${{ matrix.engine }}"
-      - name: Install the browser's system dependencies (browser cached)
-        if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: pnpm exec playwright install-deps "${{ matrix.engine }}"
+        run: pnpm exec playwright install "${{ matrix.engine }}"
+      - name: Install the browser's system dependencies (apt, cached)
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright-system-deps
+        with:
+          browser: ${{ matrix.engine }}
+          playwright-version: ${{ steps.pw.outputs.version }}
       - name: UI suites
         run: pnpm test:browsers --project="${{ matrix.engine }}" --shard="${{ matrix.shard }}/${{ matrix.of }}"
       - name: Upload the blob report (for the merged report)

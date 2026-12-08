@@ -1,0 +1,66 @@
+name: Playwright system dependencies (apt, cached)
+description: >
+  Installs the apt packages Playwright needs for one browser. The .deb files are cached, so a warm
+  run installs them with dpkg and never touches the Ubuntu mirror. A cold run downloads them with apt
+  retries and per-attempt time limits, so a stalled mirror fails fast and retries instead of eating
+  the job's timeout.
+inputs:
+  browser:
+    description: Playwright browser name (chromium, firefox, webkit)
+    required: true
+  playwright-version:
+    description: Playwright version (part of the cache key)
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Restore the cached apt packages
+      id: apt-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/playwright-apt-debs
+        key: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ inputs.playwright-version }}-${{ inputs.browser }}
+    - name: Install the apt packages
+      shell: bash
+      env:
+        BROWSER: ${{ inputs.browser }}
+        CACHE_HIT: ${{ steps.apt-cache.outputs.cache-hit }}
+      run: |
+        set -euo pipefail
+        debs="$HOME/playwright-apt-debs"
+        mkdir -p "$debs/partial"
+        # `install-deps --dry-run` prints the apt-get command; keep the package names after the flags.
+        dry=$(pnpm exec playwright install-deps --dry-run "$BROWSER")
+        pkgs=$(printf '%s\n' "$dry" | grep -o 'apt-get install.*' | tr -d '"' | tr ' ' '\n' \
+          | grep -v -e '^apt-get$' -e '^install$' -e '^-' -e '^$' | sort -u | tr '\n' ' ')
+        echo "Packages: $pkgs"
+        if [ "$CACHE_HIT" = "true" ] && ls "$debs"/*.deb >/dev/null 2>&1; then
+          echo "apt cache hit: installing $(ls "$debs"/*.deb | wc -l) cached .debs with dpkg (no mirror)"
+          # shellcheck disable=SC2086
+          if sudo dpkg -i "$debs"/*.deb && dpkg -s $pkgs >/dev/null 2>&1; then
+            exit 0
+          fi
+          echo "::warning::Cached .debs did not install cleanly; falling back to the mirror"
+        fi
+        apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20
+                  -o "Dir::Cache::archives=$debs")
+        for attempt in 1 2; do
+          echo "apt attempt $attempt"
+          # shellcheck disable=SC2086
+          if timeout 300 sudo apt-get "${apt_opts[@]}" update \
+             && timeout 300 sudo apt-get "${apt_opts[@]}" install -y --no-install-recommends --download-only $pkgs \
+             && timeout 300 sudo apt-get "${apt_opts[@]}" install -y --no-install-recommends $pkgs; then
+            sudo rm -rf "$debs/partial" "$debs/lock"
+            sudo chown -R "$(id -u):$(id -g)" "$debs"
+            echo "Downloaded $(ls "$debs"/*.deb 2>/dev/null | wc -l) .debs into the cache"
+            exit 0
+          fi
+          echo "::warning::apt attempt $attempt failed or timed out"
+        done
+        exit 1
+    - name: Save the apt packages
+      if: steps.apt-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/playwright-apt-debs
+        key: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ inputs.playwright-version }}-${{ inputs.browser }}
