@@ -33,6 +33,15 @@ async function points(page: Page): Promise<Record<string, { x: number; y: number
   });
 }
 
+/**
+ * Wait for all five markers. Polled, not read after a fixed number of frames: on a slow CI machine the camera
+ * may still be moving in on the focused body, and markers that pass within a few pixels of each other on the
+ * way are drawn as one cluster until they part.
+ */
+async function allFive(page: Page): Promise<void> {
+  await expect.poll(async () => Object.keys(await points(page)).sort(), { timeout: 20_000 }).toEqual(['L1', 'L2', 'L3', 'L4', 'L5']);
+}
+
 for (const vp of [{ name: 'desktop', width: 1280, height: 800, touch: false }, { name: 'phone', width: 360, height: 740, touch: true }]) {
   test.describe(vp.name, () => {
     test.use({ viewport: { width: vp.width, height: vp.height }, hasTouch: vp.touch, isMobile: vp.touch });
@@ -40,13 +49,16 @@ for (const vp of [{ name: 'desktop', width: 1280, height: 800, touch: false }, {
     test('Earth–Moon points stay put in the rotating frame and explain themselves on a tap', async ({ page }) => {
       await page.goto(`${BASE}/`);
       await page.evaluate(() => localStorage.clear());
+      // A full load of the view link (a hash-only goto is a same-document navigation: the running app may
+      // rewrite the hash to its plan link before a reload, and the reload then loses the view).
+      await page.goto('about:blank');
       await page.goto(`${BASE}/#frame=rot:earth:moon&focus=earth&dist=${vp.touch ? 3e9 : 1.6e9}&el=1.5&az=-1.5708`);
-      await page.reload();
       await settled(page);
       await frames(page, 6);
       await page.screenshot({ path: `test-results/lagrange/${vp.name}.png` });
+      // Polled: on a slow machine the markers can take more than a few frames to appear (see allFive).
+      await allFive(page);
       const a = await points(page);
-      expect(Object.keys(a).sort()).toEqual(['L1', 'L2', 'L3', 'L4', 'L5']);
 
       // Three days later the Moon has moved 40° on its orbit; in the rotating frame nothing moved.
       await page.evaluate(() => { const s = (window as any).sendit.store; s.set({ t: s.get().t + 3 * 86400, loadingTarget: s.get().t + 3 * 86400 }); });
@@ -71,8 +83,8 @@ for (const vp of [{ name: 'desktop', width: 1280, height: 800, touch: false }, {
 test('the View setting turns them off, and on for the focused body in other frames', async ({ page }) => {
   await page.goto(`${BASE}/`);
   await page.evaluate(() => localStorage.clear());
+  await page.goto('about:blank'); // a full load of the view link (see above)
   await page.goto(`${BASE}/#frame=in:earth&focus=moon&dist=4e9`);
-  await page.reload();
   await settled(page);
   await frames(page);
   expect(await page.locator('#labels .label.lagrange').count()).toBe(0);
@@ -81,9 +93,7 @@ test('the View setting turns them off, and on for the focused body in other fram
     sel.value = 'focus';
     sel.dispatchEvent(new Event('change'));
   });
-  // Polled: the camera may still be moving in on the focused Moon, and markers that pass within a few pixels of
-  // each other on the way are drawn as one cluster until they part.
-  await expect.poll(async () => Object.keys(await points(page)).sort(), { timeout: 15_000 }).toEqual(['L1', 'L2', 'L3', 'L4', 'L5']);
+  await allFive(page);
   await page.evaluate(() => {
     const sel = document.querySelector<HTMLSelectElement>('.lagrange-sel')!;
     sel.value = 'off';
