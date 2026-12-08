@@ -524,7 +524,35 @@ let lastFullReplay: AppState['replay'] = null;
  * Drag preview (gizmo axis drag on burn `burn`; replay-client.ts requestPreview): the slices of the newest edit
  * so far, merged into one trajectory once per animation frame.
  */
-const dragPreview = { burn: null as number | null, used: false, slices: [] as Float64Array[], from: NaN, plan: null as MissionPlan | null, t: NaN, raf: 0 };
+const dragPreview = {
+  burn: null as number | null, used: false, slices: [] as Float64Array[], from: NaN, plan: null as MissionPlan | null, t: NaN, raf: 0,
+  /** The samples last drawn: their part past the newest preview's end is kept (the far revolutions do not blink away). */
+  drawn: null as Float64Array | null,
+  /** When the preview in flight was posted (performance.now), whether it is still flying, and a newer edit waits. */
+  sent: 0, flying: false, pending: false, timer: 0 as ReturnType<typeof setTimeout> | 0,
+};
+/**
+ * A preview in flight runs this long (ms) before a newer edit restarts it. Restarting on every drag frame flew only
+ * the first day or two after the burn, so the far revolutions (the faint band) changed only on release.
+ */
+const PREVIEW_RUN_MS = 200;
+
+function sendPreview(): void {
+  if (dragPreview.timer) clearTimeout(dragPreview.timer);
+  dragPreview.timer = 0;
+  dragPreview.pending = false;
+  const s = store.get();
+  if (dragPreview.burn === null || errorCount(planErrors(s.plan)) > 0) return;
+  dragPreview.sent = performance.now();
+  dragPreview.flying = true;
+  replayClient.requestPreview(s.plan, s.missionId, dragPreview.burn);
+}
+
+/** The edited burns flown for their planned durations (the base replay's own times are for the old plan). */
+function previewBurns(base: NonNullable<AppState['replay']>, plan: MissionPlan, burn: number): NonNullable<AppState['replay']>['result'] {
+  const burns = base.result.burns.map((b, k) => (k < burn || !plan.burns[k] ? b : { ...b, burnTime: plan.burns[k].duration }));
+  return { ...base.result, burns };
+}
 
 function flushPreview(): void {
   dragPreview.raf = 0;
@@ -544,7 +572,21 @@ function flushPreview(): void {
     samples.set(x, o);
     o += x.length;
   }
-  store.set({ replay: { ...base, plan, samples, evaluation: null, preview: dragPreview.t - plan.epoch }, replayStatus: 'running' });
+  // Past the newest preview's end, the last drawn line (one edit older) until this preview gets there.
+  const prev = dragPreview.drawn;
+  let out = samples;
+  if (prev && len >= S) {
+    const end = samples[len - S];
+    let k = prev.length;
+    while (k >= S && prev[k - S] > end) k -= S;
+    if (k < prev.length) {
+      out = new Float64Array(len + prev.length - k);
+      out.set(samples);
+      out.set(prev.subarray(k), len);
+    }
+  }
+  dragPreview.drawn = out;
+  store.set({ replay: { ...base, plan, result: previewBurns(base, plan, dragPreview.burn), samples: out, evaluation: null, preview: dragPreview.t - plan.epoch }, replayStatus: 'running' });
 }
 
 const replayClient = new ReplayClient(eph, {
@@ -557,6 +599,8 @@ const replayClient = new ReplayClient(eph, {
     dragPreview.t = d.t;
     if (d.first) metrics.previewLatencyMs = d.latencyMs;
     if (!dragPreview.raf) dragPreview.raf = requestAnimationFrame(flushPreview);
+    if (d.done) dragPreview.flying = false;
+    if (dragPreview.pending && (d.done || performance.now() - dragPreview.sent >= PREVIEW_RUN_MS)) sendPreview();
   },
   onResult(d) {
     if (d.preview === null) lastFullReplay = { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: null };
@@ -592,7 +636,13 @@ function planChanged(): void {
     // A gizmo axis drag: only the flight after the edited burn changes; the worker flies it progressively.
     if (dragPreview.burn !== null && lastFullReplay) {
       dragPreview.used = true;
-      replayClient.requestPreview(s.plan, s.missionId, dragPreview.burn);
+      const age = performance.now() - dragPreview.sent;
+      if (!dragPreview.flying || age >= PREVIEW_RUN_MS) sendPreview();
+      else {
+        // The preview in flight runs on; the newest edit goes when it is done or PREVIEW_RUN_MS old.
+        dragPreview.pending = true;
+        if (!dragPreview.timer) dragPreview.timer = setTimeout(sendPreview, PREVIEW_RUN_MS - age);
+      }
     } else replayClient.request(s.plan, s.missionId);
   }
   else store.set({ replayStatus: 'idle' });
@@ -963,6 +1013,11 @@ const gizmo = new ManeuverGizmo({
       dragPreview.burn = null;
       dragPreview.used = false;
       dragPreview.slices = [];
+      dragPreview.drawn = null;
+      dragPreview.flying = false;
+      dragPreview.pending = false;
+      if (dragPreview.timer) clearTimeout(dragPreview.timer);
+      dragPreview.timer = 0;
       if (dragPreview.raf) cancelAnimationFrame(dragPreview.raf);
       dragPreview.raf = 0;
       replayClient.endPreview();
