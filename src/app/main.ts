@@ -83,6 +83,8 @@ const metrics = {
   frameIntervalMs: 0,
   /** Edit to trajectory-on-screen, ms: replay client latency plus the redraw. */
   redrawLatencyMs: 0,
+  /** Gizmo drag: edit to the first preview slice delivered, ms. */
+  previewLatencyMs: 0,
   errors: [] as string[],
 };
 let coverageVersion = 0;
@@ -516,8 +518,48 @@ document.addEventListener('visibilitychange', () => {
 // ---------------------------------------------------------------------------
 // Replay: every plan change is replayed in the worker
 
+/** The latest full (not preview) replay delivered: a drag preview draws its trajectory up to the edited burn. */
+let lastFullReplay: AppState['replay'] = null;
+/**
+ * Drag preview (gizmo axis drag on burn `burn`; replay-client.ts requestPreview): the slices of the newest edit
+ * so far, merged into one trajectory once per animation frame.
+ */
+const dragPreview = { burn: null as number | null, used: false, slices: [] as Float64Array[], from: NaN, plan: null as MissionPlan | null, t: NaN, raf: 0 };
+
+function flushPreview(): void {
+  dragPreview.raf = 0;
+  const base = lastFullReplay;
+  const plan = dragPreview.plan;
+  if (dragPreview.burn === null || !base || !plan) return;
+  const S = REPLAY_SAMPLE_STRIDE;
+  const bs = base.samples;
+  let n = 0;
+  while (n * S < bs.length && bs[n * S] <= dragPreview.from) n++;
+  let len = n * S;
+  for (const x of dragPreview.slices) len += x.length;
+  const samples = new Float64Array(len);
+  samples.set(bs.subarray(0, n * S));
+  let o = n * S;
+  for (const x of dragPreview.slices) {
+    samples.set(x, o);
+    o += x.length;
+  }
+  store.set({ replay: { ...base, plan, samples, evaluation: null, preview: dragPreview.t - plan.epoch }, replayStatus: 'running' });
+}
+
 const replayClient = new ReplayClient(eph, {
+  onPreview(d) {
+    if (dragPreview.burn === null) return;
+    if (d.first) dragPreview.slices = [];
+    dragPreview.slices.push(d.samples);
+    dragPreview.from = d.from;
+    dragPreview.plan = d.plan;
+    dragPreview.t = d.t;
+    if (d.first) metrics.previewLatencyMs = d.latencyMs;
+    if (!dragPreview.raf) dragPreview.raf = requestAnimationFrame(flushPreview);
+  },
   onResult(d) {
+    if (d.preview === null) lastFullReplay = { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: null };
     store.set({
       replay: { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: d.preview },
       replayStatus: d.stale || d.preview !== null ? 'running' : store.get().replayStatus,
@@ -546,7 +588,13 @@ let knownHash = location.hash;
 
 function planChanged(): void {
   const s = store.get();
-  if (errorCount(planErrors(s.plan)) === 0) replayClient.request(s.plan, s.missionId);
+  if (errorCount(planErrors(s.plan)) === 0) {
+    // A gizmo axis drag: only the flight after the edited burn changes; the worker flies it progressively.
+    if (dragPreview.burn !== null && lastFullReplay) {
+      dragPreview.used = true;
+      replayClient.requestPreview(s.plan, s.missionId, dragPreview.burn);
+    } else replayClient.request(s.plan, s.missionId);
+  }
   else store.set({ replayStatus: 'idle' });
   saveSoon();
 }
@@ -909,6 +957,18 @@ const gizmo = new ManeuverGizmo({
     editor.gesture(open);
     // While dragging, every replay runs to the end and is drawn (none is canceled for a newer edit), so the line follows the drag.
     replayClient.setLive(open);
+    if (!open && dragPreview.burn !== null) {
+      // The drag ended: no more preview slices; the full replay of the final plan (scored) replaces the preview.
+      const used = dragPreview.used;
+      dragPreview.burn = null;
+      dragPreview.used = false;
+      dragPreview.slices = [];
+      if (dragPreview.raf) cancelAnimationFrame(dragPreview.raf);
+      dragPreview.raf = 0;
+      replayClient.endPreview();
+      const s = store.get();
+      if (used && errorCount(planErrors(s.plan)) === 0) replayClient.request(s.plan, s.missionId);
+    }
     hideTapPop();
   },
   pin(i) {
@@ -917,7 +977,11 @@ const gizmo = new ManeuverGizmo({
     pinnedNode = i !== null && g ? { i, pos: g.pos.slice(), axes: g.axes.slice() } : null;
     markersDirty = true;
   },
-  setDv: (i, dv) => editor.updateNode(i, { dv: [dv[0], dv[1], dv[2]] }, 'gizmo'),
+  setDv: (i, dv) => {
+    // Node i flies burn i (nodesOf): its edits are previewed from that burn on.
+    dragPreview.burn = i;
+    editor.updateNode(i, { dv: [dv[0], dv[1], dv[2]] }, 'gizmo');
+  },
   timeAt(x, y) {
     const t = pickTrajectory(x, y, 80);
     return t === null || t < simulationStartOffset(store.get().plan.start) ? null : t;
@@ -1099,7 +1163,8 @@ function rebuildTrajectory(frame: FrameSpec): void {
   trajectoryClipped = path.times.length < trajectory.n;
   trajectoryPathCache = path;
   scene.setTrajectory(anchorSegments(path.points, UNIT));
-  scene.setTrajectoryDim(r.plan !== s.plan);
+  // Dimmed while a newer edit is waiting, except during a gizmo drag: there every edit is newer than the line, which keeps up.
+  scene.setTrajectoryDim(r.plan !== s.plan && dragPreview.burn === null);
   // Burn arcs: the samples between each burn's actual ignition and cutoff.
   const arcs: (ReturnType<typeof anchorSegments>[number] & { hex: number })[] = [];
   const times = path.times;

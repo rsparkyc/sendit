@@ -60,6 +60,10 @@ pub struct TrajectoryEvent {
 pub trait StepEnv {
     fn interp(&mut self, t: f64, out: &mut [f64]) -> Result<(), DopError>;
     fn body_state(&mut self, body: usize, t: f64, out: &mut [f64]);
+    /// The state at the end of the step, the step size proposed next and whether a burn is flying (a snapshot to resume from).
+    fn resume_point(&self) -> Option<(&[f64], f64, bool)> {
+        None
+    }
 }
 
 impl<E: crate::spacecraft::Ephemeris> StepEnv for crate::spacecraft::StepView<'_, '_, E> {
@@ -68,6 +72,9 @@ impl<E: crate::spacecraft::Ephemeris> StepEnv for crate::spacecraft::StepView<'_
     }
     fn body_state(&mut self, body: usize, t: f64, out: &mut [f64]) {
         crate::spacecraft::StepView::body_state(self, body, t, out)
+    }
+    fn resume_point(&self) -> Option<(&[f64], f64, bool)> {
+        Some((self.y(), self.h_next(), self.burning()))
     }
 }
 

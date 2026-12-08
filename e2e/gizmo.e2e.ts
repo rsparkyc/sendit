@@ -171,7 +171,9 @@ async function run(page: Page, touch: boolean): Promise<void> {
       const m = w.labelAt('node:0');
       if (!m || Math.hypot(g.x + g.width / 2 - m.x, g.y + g.height / 2 - m.y) > 2) window.__gzOff++;
       const r = s.replay;
-      return !!r && r.plan !== window.__gzP0 && r.plan.burns[0].duration > window.__gzD0 * 1.5 && r.preview === null;
+      // The full replay, or the drag preview (the flight after the edited burn, flown progressively) past the burn.
+      const b = r && r.plan.burns[0];
+      return !!r && r.plan !== window.__gzP0 && b.duration > window.__gzD0 * 1.5 && (r.preview === null || r.preview > b.start + b.duration);
     })()`;
     await pull(page, touch, 'gizmo-prograde-plus', dx, dy, live);
     expect(await page.evaluate(() => (window as any).__gzOff), 'frames where the grip was off the node marker during the drag').toBe(0);
@@ -340,17 +342,60 @@ test.describe('maneuver gizmo, 120 Hz frames', () => {
       w.__gzD0 = w.__gzP0.burns[0].duration;
       w.__gzOff = 0;
     });
+    // The drawn trajectory 10 days after the node, before the drag (samples: t, position, velocity, mass).
+    await page.evaluate(() => {
+      const w = window as any;
+      const r = w.sendit.store.get().replay;
+      w.__gzT = r.plan.epoch + r.plan.burns[0].start + 10 * 86400;
+      w.__gzAt = (sm: Float64Array, t: number) => {
+        for (let i = 8; i < sm.length; i += 8) if (sm[i] >= t) { const u = (t - sm[i - 8]) / (sm[i] - sm[i - 8]); return [1, 2, 3].map((k) => sm[i - 8 + k] + u * (sm[i + k] - sm[i - 8 + k])); }
+        return null;
+      };
+      w.__gzX0 = w.__gzAt(r.samples, w.__gzT);
+      // Frames (7 ms paced) from the first edit of the drag, and their intervals.
+      w.__gzFrames = [];
+      w.__gzSeen = null;
+      const tick = () => { if (w.__gzEdit0 !== undefined) w.__gzFrames.push(performance.now()); if (!w.__gzDone) requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+      w.sendit.store.subscribe((s: any, p: any) => {
+        if (w.__gzEdit0 === undefined && s.plan !== p.plan) w.__gzEdit0 = performance.now();
+        const r = s.replay;
+        if (w.__gzSeen === null && r !== p.replay && r && r.plan !== w.__gzP0 && r.preview !== null) {
+          const x = w.__gzAt(r.samples, w.__gzT);
+          if (x && Math.hypot(x[0] - w.__gzX0[0], x[1] - w.__gzX0[1], x[2] - w.__gzX0[2]) > 1e3) w.__gzSeen = { at: performance.now(), frames: w.__gzFrames.length };
+        }
+      });
+    });
     const [dx, dy] = await outwardOf(page, 'gizmo-prograde-plus', 80);
-    // Passes only once a replay of an edited plan (a longer burn) lands while the handle is still held.
+    // Passes only once a replay of an edited plan (a longer burn) lands while the handle is still held. On the way it
+    // the page notes the first frame whose drawn trajectory (the store's replay, drawn on the next frame) moved 10 days
+    // after the node by more than 1 km from the pre-drag line (the handle is a rate control: the first edits are
+    // small): a progressive preview of the flight after the edited burn.
     const live = `(() => {
       const w = window.sendit, s = w.store.get();
       const g = document.querySelector('[data-testid="gizmo-time"]').getBoundingClientRect();
       const m = w.labelAt('node:0');
       if (!m || Math.hypot(g.x + g.width / 2 - m.x, g.y + g.height / 2 - m.y) > 2) window.__gzOff++;
       const r = s.replay;
-      return !!r && r.plan !== window.__gzP0 && r.plan.burns[0].duration > window.__gzD0 * 1.05;
+      return !!r && r.plan !== window.__gzP0 && r.plan.burns[0].duration > window.__gzD0 * 1.05 && window.__gzSeen !== null;
     })()`;
     await pull(page, false, 'gizmo-prograde-plus', dx, dy, live);
+    const run = await page.evaluate(() => {
+      const w = window as any;
+      w.__gzDone = true;
+      const f: number[] = w.__gzFrames;
+      const gaps = f.slice(1).map((x, i) => x - f[i]).sort((a, b) => a - b);
+      return { seen: w.__gzSeen, ms: w.__gzSeen.at - w.__gzEdit0, median: gaps[gaps.length >> 1], stats: w.sendit.replayStats };
+    });
+    console.log(`held drag: trajectory moved after ${run.seen.frames} frames (${run.ms.toFixed(0)} ms), median frame ${run.median.toFixed(1)} ms, ${run.stats.previewSlices} preview slices, ${run.stats.previewFallbacks} fallbacks`);
+    expect(run.seen.frames, 'frames from the first edit to a visibly moved trajectory').toBeLessThanOrEqual(6);
+    expect(run.stats.previewFallbacks, 'previews resumed from the burn (no full replays during the drag)').toBe(0);
+    // Headless Chromium draws WebGL in software (tens of ms a frame); this only catches a main thread stalled by the drag.
+    expect(run.median, 'median frame interval during the drag (ms)').toBeLessThan(250);
     expect(await page.evaluate(() => (window as any).__gzOff), 'frames where the grip was off the node marker during the drag').toBe(0);
+    // After the release the full (scored) replay of the final plan replaces the preview, and it is the same flight.
+    await settled(page);
+    const end = await page.evaluate(() => { const r = (window as any).sendit.store.get().replay; return { preview: r.preview, outcome: r.result.outcome }; });
+    expect(end.preview).toBeNull();
   });
 });

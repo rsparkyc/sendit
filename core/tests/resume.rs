@@ -1,0 +1,114 @@
+//! The drag preview's resume (mission/engine.rs Preview, spacecraft.rs Propagation): a propagation advanced in
+//! slices takes exactly the steps of one run to the end, and a preview resumed from a replay's snapshot at a
+//! burn's start produces, bit for bit, the samples the full replay produces after that point, also for an
+//! edited burn (the edit the maneuver gizmo makes). Plans: the replay corpus (core/fixtures/generated/replay.txt,
+//! written by `sh scripts/fixtures.sh`).
+
+use sendit_core::mission::engine::{replay_with_snapshots, Preview, Snapshot, STRIDE};
+use sendit_core::mission::mdata::MissionData;
+use sendit_core::mission::plan::{decode_plan, Plan};
+use sendit_core::mission::replay::{MissionWorld, ReplayOptions};
+use std::path::PathBuf;
+
+fn dir() -> PathBuf {
+    std::env::var_os("SENDIT_FIXTURES").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/generated"))
+}
+
+fn plans(d: &MissionData) -> Vec<(String, Plan)> {
+    let text = std::fs::read_to_string(dir().join("replay.txt")).expect("run `sh scripts/fixtures.sh` in core/ first");
+    let mut out = Vec::new();
+    for name in ["model2-nospheres", "staged", "lunar-free-return/cape-canaveral", "venus-flyby/cape-canaveral", "geo-from-leo/cape-canaveral", "plane-change/cape-canaveral"] {
+        let line = text.lines().find(|l| l.starts_with(&format!("replay {name} "))).unwrap_or_else(|| panic!("no replay {name}"));
+        let p = decode_plan(line.split(' ').nth(2).unwrap(), d).unwrap();
+        out.push((name.to_string(), p));
+    }
+    out
+}
+
+fn bits(v: &[f64]) -> Vec<u64> {
+    v.iter().map(|x| x.to_bits()).collect()
+}
+
+/// The preview from `snap` to its end, `slice` steps per advance (u64::MAX: one call).
+fn preview(plan: &Plan, world: &mut MissionWorld<'_>, snap: &Snapshot, slice: u64) -> (Vec<f64>, f64) {
+    let mut p = Preview::start(plan, world, snap, 12).unwrap();
+    let mut out = Vec::new();
+    let mut calls = 0;
+    while !p.advance(world, slice, &mut out).unwrap() {
+        calls += 1;
+        assert!(calls < 1_000_000);
+    }
+    (out, p.t())
+}
+
+/// The full replay's samples strictly after t0 and strictly before t1.
+fn between(samples: &[f64], t0: f64, t1: f64) -> Vec<f64> {
+    samples.chunks(STRIDE).filter(|s| s[0] > t0 && s[0] < t1).flatten().copied().collect()
+}
+
+#[test]
+fn sliced_preview_matches_one_shot_and_the_full_replay() {
+    let d: &'static MissionData = Box::leak(Box::new(MissionData::parse(sendit_core::data::MISSION_JSON)));
+    let asset = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/data/checkpoints-1950-2100.bin")).unwrap();
+    let w = sendit_core::data::world();
+    let (eph, fm) = sendit_core::data::ephemeris(&w, Some(&asset), Some(&d.checkpoint_version)).unwrap();
+    let mut world = MissionWorld { eph, fm, d };
+    let o = ReplayOptions::default();
+    let mut checked = 0;
+    for (name, plan) in plans(d) {
+        let starts: Vec<f64> = plan.burns.iter().map(|b| plan.epoch + b.start).collect();
+        let until = starts.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let (r0, s0, snaps) = replay_with_snapshots(&plan, &mut world, &o, 12, until);
+        // Snapshots change nothing: the replay with them is the replay without.
+        let (r1, s1, none) = replay_with_snapshots(&plan, &mut world, &o, 12, f64::NEG_INFINITY);
+        assert!(none.is_empty());
+        assert_eq!(r0.digest, r1.digest, "{name}: digest");
+        assert_eq!(bits(&s0), bits(&s1), "{name}: samples");
+        for (k, &start) in starts.iter().enumerate() {
+            // The gizmo's edit: the node keeps its time (the burn's middle), the burn grows 10% and turns, so it starts earlier.
+            let mut edited = plan.clone();
+            let grow = edited.burns[k].duration * 0.1;
+            edited.burns[k].duration += grow;
+            edited.burns[k].start -= grow / 2.0;
+            edited.burns[k].direction[1] += 0.05;
+            let limit = (edited.epoch + edited.burns[k].start).min(start);
+            // The latest snapshot before both starts, and one well before (resuming earlier flies more, the same way).
+            let cands: Vec<&Snapshot> = snaps.iter().filter(|s| s.t < limit).collect();
+            let picks: Vec<&Snapshot> = match cands.len() {
+                0 => continue,
+                n => vec![cands[n - 1], cands[n / 2]],
+            };
+            for snap in picks {
+                if plan.separations.iter().flatten().any(|x| plan.epoch + x == snap.t) {
+                    continue;
+                }
+                // Slices of 1 and 7 steps against one call: the same samples, bit for bit.
+                let (one, end) = preview(&plan, &mut world, snap, u64::MAX);
+                for slice in [1u64, 7] {
+                    let (sl, end2) = preview(&plan, &mut world, snap, slice);
+                    assert_eq!(end.to_bits(), end2.to_bits(), "{name} burn {k}: end, slices of {slice}");
+                    assert_eq!(bits(&sl), bits(&one), "{name} burn {k}: samples, slices of {slice}");
+                }
+                // The preview is the full replay after the snapshot (up to an event that ended the replay).
+                let stop = end.min(r0.final_t);
+                let full = between(&s0, snap.t, stop);
+                assert!(!full.is_empty(), "{name} burn {k}: samples to compare");
+                assert_eq!(bits(&between(&one, snap.t, stop)), bits(&full), "{name} burn {k}: preview = full replay after the snapshot");
+
+                // The edited plan resumed from the base plan's snapshot = the edited plan's full replay.
+                let (re, se, _) = replay_with_snapshots(&edited, &mut world, &o, 12, f64::NEG_INFINITY);
+                if re.outcome == "invalid-plan" {
+                    continue;
+                }
+                let (pe, end_e) = preview(&edited, &mut world, snap, 5);
+                let stop = end_e.min(re.final_t);
+                let full = between(&se, snap.t, stop);
+                assert!(!full.is_empty(), "{name} burn {k}: edited samples to compare");
+                assert_eq!(bits(&between(&pe, snap.t, stop)), bits(&full), "{name} burn {k}: edited preview = edited full replay");
+                checked += 1;
+            }
+        }
+    }
+    println!("{checked} snapshots checked against the edited full replay");
+    assert!(checked >= 4, "only {checked} snapshots checked");
+}
