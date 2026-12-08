@@ -32,6 +32,7 @@ import { installTapLayer } from './tap';
 import { LeaderboardPanel } from './leaderboard-ui';
 import { MapInput } from './map-input';
 import { burnAxes, ManeuverGizmo, type ScreenAxis } from './gizmo';
+import { dragReach, dragSampleIndex, sampleIndexAt, type ScreenPt } from './path-drag';
 import { DOT_TAP_RADIUS, dotUnderTap, isDoubleTap, kindOfLabel, pickTarget, type PickCandidate } from './pick';
 import { poolSizing } from './schedule';
 import { objectiveBodies, statusOf } from './status';
@@ -927,6 +928,24 @@ function pickTrajectory(x: number, y: number, radius = 14): number | null {
 }
 const pickScreen = { x: 0, y: 0 };
 
+/**
+ * Mission time a node drag moves to: the nearest point within a short stretch of drawn path around mission time
+ * `fromT` (path-drag.ts), so the node slides along its revolution instead of jumping to another one drawn nearby.
+ */
+function dragTrajectory(x: number, y: number, fromT: number, prevX: number, prevY: number): number | null {
+  const path = trajectoryPathCache;
+  if (!path || path.times.length === 0) return null;
+  const rect = canvas.getBoundingClientRect();
+  const pr = { x: 0, y: 0 };
+  const at = (i: number): ScreenPt => {
+    if (!scene.project(path.points, 3 * i, camera.position, pr) || behindBody(path.points, 3 * i)) return null;
+    return { x: pr.x + rect.left, y: pr.y + rect.top };
+  };
+  const epoch = store.get().plan.epoch;
+  const i = dragSampleIndex(at, path.times.length, sampleIndexAt(path.times, fromT + epoch), x, y, dragReach(prevX, prevY, x, y));
+  return i < 0 ? null : path.times[i] - epoch;
+}
+
 /** "T+… · alt … km · … m/s (Earth)": the point's mission time, altitude and speed relative to its reference body. */
 function pointReadout(tm: number): string {
   const r = store.get().replay;
@@ -1037,8 +1056,8 @@ const gizmo = new ManeuverGizmo({
     dragPreview.burn = i;
     editor.updateNode(i, { dv: [dv[0], dv[1], dv[2]] }, 'gizmo');
   },
-  timeAt(x, y) {
-    const t = pickTrajectory(x, y, 80);
+  timeAt(x, y, drag) {
+    const t = drag ? dragTrajectory(x, y, drag.t, drag.px, drag.py) : pickTrajectory(x, y, 80);
     return t === null || t < simulationStartOffset(store.get().plan.start) ? null : t;
   },
   setTime(i, t) {
