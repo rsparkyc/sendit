@@ -51,6 +51,8 @@ export const MAP = {
   failure: '#ff4d4d',
   separation: '#3fd0c0',
   planeNode: '#c9a2ff',
+  /** Lagrange points L1–L5. */
+  lagrange: '#ffb070',
 } as const;
 
 export interface StageStyle {
