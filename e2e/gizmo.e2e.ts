@@ -461,3 +461,76 @@ for (const touch of [false, true]) {
     });
   });
 }
+
+// The owner's case: a launch from Cape Canaveral, one node in low orbit, the prograde handle pulled out and then held
+// still (no pointer moves: the handle is a rate control). Before release, what the map draws from the preview must
+// follow the edit: the burn arc (the edited burn's own length) and the far revolutions, days after the burn, that
+// make up the faint band around the orbit. Both used to change only on release.
+test.describe('maneuver gizmo, held still', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+  test('a held handle updates the burn arc and the far revolutions before release', async ({ page }) => {
+    await page.goto(`${BASE}/`);
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(`${BASE}/`);
+    await settled(page);
+    await page.evaluate(() => {
+      const w = (window as any).sendit;
+      w.editor.setLaunch({ site: 'cape-canaveral', time: w.store.get().plan.epoch, azimuthDeg: 90, altitudeM: 200e3 });
+    });
+    await settled(page);
+    await page.evaluate(() => {
+      const w = (window as any).sendit;
+      w.editor.addNode(1200, { kind: 'orbital', body: 'earth' }, [1, 0, 0]);
+      const s = w.store.get();
+      w.store.set({ selectedNode: null, t: s.plan.epoch + 1200, paused: true, loadingTarget: s.plan.epoch + 1200, focus: -1 });
+      w.camera.setDistance(5e7);
+    });
+    await settled(page);
+    // Turn the camera until the node is in front of the Earth.
+    await expect.poll(() => page.evaluate(() => {
+      const w = (window as any).sendit;
+      const n = w.labelAt('node:0');
+      if (n && !n.occluded) return true;
+      w.camera.rotate(Math.PI / 6, 0);
+      return false;
+    }), { timeout: 30_000 }).toBe(true);
+    await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
+    await expect(page.getByTestId('gizmo-time')).toBeVisible();
+    // Before the drag: the burn's flown time and the drawn position 8 days after the burn.
+    await page.evaluate(() => {
+      const w = window as any;
+      const r = w.sendit.store.get().replay;
+      w.__hP0 = r.plan;
+      w.__hArc0 = r.result.burns[0].burnTime;
+      w.__hT = r.plan.epoch + r.plan.burns[0].start + 8 * 86400;
+      w.__hAt = (sm: Float64Array, t: number) => {
+        for (let i = 8; i < sm.length; i += 8) if (sm[i] >= t) return [sm[i + 1], sm[i + 2], sm[i + 3]];
+        return null;
+      };
+      w.__hX0 = w.__hAt(r.samples, w.__hT);
+      w.__hMoves = 0;
+    });
+    const [dx, dy] = await outwardOf(page, 'gizmo-prograde-plus', 90);
+    const c = await center(page, 'gizmo-prograde-plus');
+    await page.mouse.move(c.x, c.y);
+    await page.mouse.down();
+    for (let k = 1; k <= 8; k++) await page.mouse.move(c.x + (dx * k) / 8, c.y + (dy * k) / 8);
+    // From here the mouse holds still: no more pointer moves reach the page.
+    await page.evaluate(() => document.addEventListener('pointermove', () => (window as any).__hMoves++, true));
+    await page.waitForFunction(() => {
+      const w = window as any;
+      const r = w.sendit.store.get().replay;
+      if (!r || r.preview === null || r.plan === w.__hP0) return false;
+      // The burn arc: the drawn replay's burn is the edited (longer) burn.
+      if (!(r.result.burns[0].burnTime > 5 * w.__hArc0)) return false;
+      // The far revolutions: 8 days after the burn, the drawn line moved by more than 50 km.
+      const x = w.__hAt(r.samples, w.__hT);
+      return !!x && Math.hypot(x[0] - w.__hX0[0], x[1] - w.__hX0[1], x[2] - w.__hX0[2]) > 50e3;
+    }, null, { timeout: 30_000 });
+    expect(await page.evaluate(() => (window as any).__hMoves), 'pointer moves while held').toBe(0);
+    expect(await page.evaluate(() => (window as any).sendit.store.get().replay.preview), 'still a preview (not released)').not.toBeNull();
+    await page.mouse.up();
+    await settled(page);
+    expect(await page.evaluate(() => (window as any).sendit.store.get().replay.preview)).toBeNull();
+  });
+});
