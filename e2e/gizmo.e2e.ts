@@ -400,6 +400,68 @@ test.describe('maneuver gizmo, 120 Hz frames', () => {
   });
 });
 
+// The owner's report: a pulled-out handle floated detached from its axis line, which stayed at its resting length
+// and only met the handle again on release. While held, the line must run from the node all the way to the handle.
+/** Screen distance from a handle's center to the nearer end of its axis line (px). */
+async function stemGap(page: Page, testId: string): Promise<number> {
+  return page.evaluate((testId) => {
+    const handle = document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
+    const idx = ['prograde', 'normal', 'radial'].indexOf(handle.dataset.axis!);
+    const lineEl = document.querySelectorAll('.gizmo .gz-axis')[idx] as HTMLElement;
+    const g = document.querySelector('[data-testid="gizmo-time"]')!.getBoundingClientRect();
+    // The gizmo's origin (the node) is the grip's center; the line's box sits there and turns about its own center.
+    const gx = g.x + g.width / 2, gy = g.y + g.height / 2;
+    const cs = getComputedStyle(lineEl);
+    const w = lineEl.offsetWidth, hh = lineEl.offsetHeight;
+    const m = new DOMMatrix(cs.transform === 'none' ? undefined : cs.transform);
+    const end = (px: number) => {
+      const p = m.transformPoint(new DOMPoint(px - w / 2, 0));
+      return { x: gx + lineEl.offsetLeft + w / 2 + p.x, y: gy + lineEl.offsetTop + hh / 2 + p.y };
+    };
+    const h = handle.getBoundingClientRect();
+    const hx = h.x + h.width / 2, hy = h.y + h.height / 2;
+    return Math.min(...[end(0), end(w)].map((e) => Math.hypot(e.x - hx, e.y - hy)));
+  }, testId);
+}
+
+for (const touch of [false, true]) {
+  test.describe(`maneuver gizmo stem, ${touch ? 'phone' : 'desktop'}`, () => {
+    test.use(touch ? { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 800 } });
+    test('a held, pulled-out handle stays at the end of its axis line', async ({ page }) => {
+      await setup(page, touch);
+      const id = 'gizmo-prograde-plus';
+      expect(await stemGap(page, id), 'at rest').toBeLessThan(3);
+      const c = await center(page, id);
+      const [dx, dy] = await outwardOf(page, id, 90);
+      const fire = (type: string, x: number, y: number, buttons: number) => page.evaluate(({ type, x, y, buttons, c }) => {
+        const w = window as any;
+        w.__gzT ??= document.elementFromPoint(c.x, c.y);
+        w.__gzT.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 9300, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, button: type === 'pointermove' ? -1 : 0, buttons }));
+      }, { type, x, y, buttons, c });
+      if (touch) {
+        await page.evaluate(() => { (Element.prototype as any).setPointerCapture = () => {}; });
+        await fire('pointerdown', c.x, c.y, 1);
+        for (let k = 1; k <= 8; k++) await fire('pointermove', c.x + (dx * k) / 8, c.y + (dy * k) / 8, 1);
+      } else {
+        await page.mouse.move(c.x, c.y);
+        await page.mouse.down();
+        for (let k = 1; k <= 8; k++) await page.mouse.move(c.x + (dx * k) / 8, c.y + (dy * k) / 8);
+      }
+      // The handle really is pulled out.
+      const h = await page.getByTestId(id).boundingBox();
+      expect(Math.hypot(h!.x + h!.width / 2 - c.x, h!.y + h!.height / 2 - c.y)).toBeGreaterThan(60);
+      if (process.env.GZ_SHOT) await page.screenshot({ path: `${process.env.GZ_SHOT}-${touch ? 'phone' : 'desktop'}.png` });
+      for (let f = 0; f < 10; f++) {
+        expect(await stemGap(page, id), `frame ${f}`).toBeLessThan(3);
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
+      }
+      if (touch) await fire('pointerup', c.x + dx, c.y + dy, 0);
+      else await page.mouse.up();
+      await expect.poll(() => stemGap(page, id), { message: 'after release' }).toBeLessThan(3);
+    });
+  });
+}
+
 // The owner's case: a launch from Cape Canaveral, one node in low orbit, the prograde handle pulled out and then held
 // still (no pointer moves: the handle is a rate control). Before release, what the map draws from the preview must
 // follow the edit: the burn arc (the edited burn's own length) and the far revolutions, days after the burn, that
