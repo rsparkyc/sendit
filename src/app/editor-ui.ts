@@ -925,7 +925,9 @@ export class NodesPanel {
     };
     // Replay-derived numbers keep their last value (dimmed) while a new replay is pending.
     if (reports && reports.length === infos.length) this.lastReports = reports;
-    const shown = reports ?? (this.lastReports && this.lastReports.length === infos.length ? this.lastReports : null);
+    // A drag preview flies only the trajectory, not the burns' reports: the old ones would read as this edit's (pending: '…').
+    const previewing = !!s.replay && s.replay.preview !== null && s.replay.plan === plan;
+    const shown = reports ?? (!previewing && this.lastReports && this.lastReports.length === infos.length ? this.lastReports : null);
     const stale = !reports;
     let si = 0;
     infos.forEach((x, i) => {
