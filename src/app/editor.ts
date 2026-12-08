@@ -125,7 +125,8 @@ export class Editor {
 
   /**
    * Name burn i (cosmetic: the plan is untouched). A typing burst in one name field is one undo step
-   * (same key, coalesced within the history's idle window); an unchanged name records nothing.
+   * (same key: coalesced while the field has focus, a history gesture opened by EditorUI, else within the
+   * history's idle window); an unchanged name records nothing.
    */
   renameNode(i: number, name: string): void {
     if (i < 0 || i >= this.plan.burns.length) return;
