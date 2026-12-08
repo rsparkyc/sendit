@@ -385,13 +385,15 @@ test.describe('maneuver gizmo, 120 Hz frames', () => {
       w.__gzDone = true;
       const f: number[] = w.__gzFrames;
       const gaps = f.slice(1).map((x, i) => x - f[i]).sort((a, b) => a - b);
-      return { seen: w.__gzSeen, ms: w.__gzSeen.at - w.__gzEdit0, median: gaps[gaps.length >> 1], stats: w.sendit.replayStats };
+      return { seen: w.__gzSeen, ms: w.__gzSeen.at - w.__gzEdit0, median: gaps[gaps.length >> 1], frames: f.length, stats: w.sendit.replayStats };
     });
     console.log(`held drag: trajectory moved after ${run.seen.frames} frames (${run.ms.toFixed(0)} ms), median frame ${run.median.toFixed(1)} ms, ${run.stats.previewSlices} preview slices, ${run.stats.previewFallbacks} fallbacks`);
     expect(run.seen.frames, 'frames from the first edit to a visibly moved trajectory').toBeLessThanOrEqual(6);
     expect(run.stats.previewFallbacks, 'previews resumed from the burn (no full replays during the drag)').toBe(0);
-    // Headless Chromium draws WebGL in software (tens of ms a frame); this only catches a main thread stalled by the drag.
-    expect(run.median, 'median frame interval during the drag (ms)').toBeLessThan(250);
+    // No wall-clock bound on the frame interval (#114): headless software WebGL on a shared CI runner varied from
+    // ~60 ms locally to 300 ms. Instead the drag must keep frames coming and previews landing (median is only logged).
+    expect(run.frames, 'animation frames drawn during the drag').toBeGreaterThanOrEqual(10);
+    expect(run.stats.previewSlices, 'preview slices delivered during the drag').toBeGreaterThan(0);
     expect(await page.evaluate(() => (window as any).__gzOff), 'frames where the grip was off the node marker during the drag').toBe(0);
     // After the release the full (scored) replay of the final plan replaces the preview, and it is the same flight.
     await settled(page);
