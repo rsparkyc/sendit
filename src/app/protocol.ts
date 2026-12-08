@@ -22,6 +22,11 @@ export type ToReplay =
   /** Chunks the main thread already has (a respawned worker starts with these). */
   | { type: 'chunks'; chunks: { k: number; coeffs: Float64Array }[] }
   | { type: 'run'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string }
+  /**
+   * Drag preview (the maneuver gizmo): `plan` is an edit of burn `burn` of the plan the worker last replayed in
+   * full; fly it from just before that burn, a time slice at a time, posting each slice. A newer message ends it.
+   */
+  | { type: 'preview'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number }
   /** The Rust core's module, compiled once by the page (core-module.ts), or why it could not be. */
   | { type: 'core-module'; module: WebAssembly.Module | null; error: string | null };
 
@@ -42,6 +47,13 @@ export type FromReplay =
       preview: number | null;
     }
   | { type: 'error'; id: number; message: string }
+  /**
+   * A slice of drag preview `id`: samples after time `from` (absolute s; the first slice of a preview starts
+   * there, the trajectory before it is the last full replay's), up to `t`; `done` at the end of the flight.
+   */
+  | { type: 'preview'; id: number; from: number; samples: Float64Array; t: number; first: boolean; done: boolean; ms: number }
+  /** Drag preview `id` cannot resume (no full replay of the same plan before the burn): replay it in full. */
+  | { type: 'preview-unavailable'; id: number }
   /** The core failed (load or run): the worker cannot fly anything from now on (each run answers with an error). */
   | { type: 'core-error'; message: string; missionId?: string };
 

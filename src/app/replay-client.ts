@@ -15,6 +15,11 @@
  *
  * Latency is measured from the edit (request time) to the moment the result
  * has been handed to the store, i.e. what the player waits for.
+ *
+ * Drag previews (`requestPreview`, the maneuver gizmo): posted at once, no
+ * debounce; the worker flies the flight after the edited burn in time slices
+ * and a newer preview ends the one running (replay-worker.ts). Each slice goes
+ * to `onPreview`. A preview the worker cannot resume falls back to `request`.
  */
 import type { Evaluation, MissionPlan, ReplayResult } from './mission-layer';
 import type { Ephemeris } from './physics';
@@ -41,8 +46,22 @@ export interface ReplayDelivery {
   preview: number | null;
 }
 
+/** A slice of a drag preview: the edited plan's trajectory after `from` (absolute s), so far up to `t`. */
+export interface PreviewDelivery {
+  plan: MissionPlan;
+  from: number;
+  samples: Float64Array;
+  t: number;
+  /** The first slice of this preview (the samples after `from` start over). */
+  first: boolean;
+  done: boolean;
+  /** Edit to this slice drawn (ms; first slices only). */
+  latencyMs: number;
+}
+
 export interface ReplayClientHooks {
   onResult(d: ReplayDelivery): void;
+  onPreview?(d: PreviewDelivery): void;
   onChunk(k: number, coeffs: Float64Array): void;
   onStatus(s: 'idle' | 'running' | 'chunks'): void;
   onError(message: string): void;
@@ -69,7 +88,9 @@ export class ReplayClient {
    * flight always finishes and is shown; only the newest edit waiting behind it flies next (the ones between are dropped).
    */
   private live = false;
-  readonly stats = { runs: 0, cancels: 0, lastLatencyMs: 0, lastReplayMs: 0, latencies: [] as number[] };
+  readonly stats = { runs: 0, cancels: 0, lastLatencyMs: 0, lastReplayMs: 0, latencies: [] as number[], previews: 0, previewSlices: 0, previewFallbacks: 0, previewLatencies: [] as number[], previewSliceMs: [] as number[] };
+  /** The drag preview the page waits for (only the newest one's slices are delivered). */
+  private preview: (Job & { burn: number }) | null = null;
   /** Rust core: full results it computed, errors (the worker cannot fly after one), the last error, the last replay time. */
   readonly core = { errors: 0, coreRuns: 0, last: null as string | null, lastCoreMs: 0 };
 
@@ -126,6 +147,25 @@ export class ReplayClient {
   /** Start or end a continuous drag (see `live`). */
   setLive(on: boolean): void {
     this.live = on;
+  }
+
+  /**
+   * Drag preview of `plan`, an edit of burn `burn` (see the header). Posted at once: the worker drops a running
+   * preview for it between two slices. Falls back to `request` when the worker cannot resume.
+   */
+  requestPreview(plan: MissionPlan, missionId: string, burn: number): void {
+    if (this.failures > MAX_WORKER_FAILURES) return;
+    // Latency is from the first edit not yet drawn (a drawn preview's time is set to Infinity).
+    const prev = this.preview?.requestedAt;
+    const requestedAt = prev !== undefined && Number.isFinite(prev) ? prev : performance.now();
+    this.preview = { id: this.nextId++, plan, missionId, burn, requestedAt };
+    this.stats.previews++;
+    this.post({ type: 'preview', id: this.preview.id, plan, missionId, burn });
+  }
+
+  /** Stop delivering preview slices (the drag ended: the full replay follows). */
+  endPreview(): void {
+    this.preview = null;
   }
 
   /** Request a replay of `plan` (debounced; the newest request wins). */
@@ -203,6 +243,28 @@ export class ReplayClient {
     }
     if (w !== this.worker) return; // spare saying ready, or a terminated worker's last words
     if (m.type === 'ready') return;
+    if (m.type === 'preview' || m.type === 'preview-unavailable') {
+      const pv = this.preview;
+      if (!pv || m.id !== pv.id) return; // an older edit's preview
+      if (m.type === 'preview-unavailable') {
+        this.preview = null;
+        this.stats.previewFallbacks++;
+        this.request(pv.plan, pv.missionId);
+        return;
+      }
+      this.stats.previewSlices++;
+      this.stats.previewSliceMs.push(m.ms);
+      if (this.stats.previewSliceMs.length > 200) this.stats.previewSliceMs.shift();
+      const latencyMs = performance.now() - pv.requestedAt;
+      if (m.first) {
+        this.stats.previewLatencies.push(latencyMs);
+        if (this.stats.previewLatencies.length > 200) this.stats.previewLatencies.shift();
+        // Latency of the next edit is from that edit on (this one is drawn).
+        pv.requestedAt = Infinity;
+      }
+      this.hooks.onPreview?.({ plan: pv.plan, from: m.from, samples: m.samples, t: m.t, first: m.first, done: m.done, latencyMs });
+      return;
+    }
     const f = this.inFlight;
     if (!f || m.id !== f.id) return;
     if (m.type === 'replaying') {

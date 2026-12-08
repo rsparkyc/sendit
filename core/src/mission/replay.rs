@@ -23,6 +23,9 @@ pub struct ReplayOptions {
     pub max_steps: Option<u64>,
     pub max_events: Option<usize>,
     pub allow_version_mismatch: bool,
+    /// Set to (dry-mass cutoff, flying stage) at the start of each propagation segment (the drag preview
+    /// reads it when it snapshots a step; nothing in the replay reads it back).
+    pub segment_probe: Option<std::rc::Rc<std::cell::Cell<(f64, usize)>>>,
 }
 
 #[derive(Clone, Debug)]
@@ -212,6 +215,26 @@ struct Stop {
     y: Vec<f64>,
 }
 
+/// The plan's burns as the propagator flies them (absolute start times, the engines' thrust and isp).
+pub fn plan_burns(plan: &Plan, d: &MissionData) -> Result<Vec<Burn>, String> {
+    let body_index = |id: &str| d.bodies.iter().position(|b| b.id == id);
+    let stages = plan.stages();
+    let epoch = plan.epoch;
+    let mut burns: Vec<Burn> = Vec::new();
+    for (i, b) in plan.burns.iter().enumerate() {
+        let e = &stages[plan.burn_stage(b)].engines[b.engine];
+        let frame = match &b.frame {
+            Frame::Orbital(body) => match body_index(body) {
+                Some(k) => BurnFrame::Orbital { body: k },
+                None => return Err(format!("burns[{i}].frame.body: unknown body {body}")),
+            },
+            Frame::Inertial => BurnFrame::Inertial,
+        };
+        burns.push(Burn { t_start: epoch + b.start, duration: b.duration, thrust: e.thrust, isp: e.isp, direction: b.direction, frame });
+    }
+    Ok(burns)
+}
+
 /// Replay `plan`. `on_step(t, t_prev, view)` observes every accepted step
 /// before its events are searched (it must not change anything).
 pub fn replay(plan: &Plan, world: &mut MissionWorld<'_>, opts: &ReplayOptions, mut on_start: Option<&mut dyn FnMut(f64, &[f64])>, mut on_step: Option<&mut dyn FnMut(f64, f64, &mut dyn StepEnv)>) -> ReplayResult {
@@ -354,18 +377,10 @@ pub fn replay(plan: &Plan, world: &mut MissionWorld<'_>, opts: &ReplayOptions, m
     };
     let cutoff = |k: usize| mass_above(&stages, k as isize) + stages[k].dry_mass;
 
-    let mut burns: Vec<Burn> = Vec::new();
-    for (i, b) in plan.burns.iter().enumerate() {
-        let e = &stages[plan.burn_stage(b)].engines[b.engine];
-        let frame = match &b.frame {
-            Frame::Orbital(body) => match body_index(body) {
-                Some(k) => BurnFrame::Orbital { body: k },
-                None => return fail("invalid-plan", format!("burns[{i}].frame.body: unknown body {body}")),
-            },
-            Frame::Inertial => BurnFrame::Inertial,
-        };
-        burns.push(Burn { t_start: epoch + b.start, duration: b.duration, thrust: e.thrust, isp: e.isp, direction: b.direction, frame });
-    }
+    let burns = match plan_burns(plan, d) {
+        Ok(b) => b,
+        Err(m) => return fail("invalid-plan", m),
+    };
 
     let wb: Vec<WorldBody> = d.bodies.iter().map(|b| WorldBody { id: &b.id, radius: b.reference_radius, atmosphere: b.atmosphere }).collect();
     let mut finder = match EventFinder::new(&wb, opts.bodies.as_deref(), &opts.spheres, opts.stop_on_atmosphere.unwrap_or(true)) {
@@ -424,6 +439,9 @@ pub fn replay(plan: &Plan, world: &mut MissionWorld<'_>, opts: &ReplayOptions, m
         for seg in 0..=sep_times.len() {
             let t_end = if seg < sep_times.len() { sep_times[seg] } else { t1 };
             let popts = PropagateOptions { rtol: plan.rtol, dry_mass: cutoff(active) };
+            if let Some(c) = &opts.segment_probe {
+                c.set((popts.dry_mass, active));
+            }
             let mut cb = |v: &mut StepView<'_, '_, ChebEphemeris>| -> bool {
                 steps += 1;
                 let (t, t_prev) = (v.t(), v.t_prev());

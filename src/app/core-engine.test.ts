@@ -39,4 +39,51 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
     expect(frozen.cases['model2 (sandbox)'].digest).toBe(M2.DIGEST);
     expect(frozen.cases['staged (sandbox)'].digest).toBe(STAGED.DIGEST);
   }, 120_000);
+
+  it('drag previews: resumed before an edited burn, in slices or at once, they fly the full replay of the edited plan bit for bit', () => {
+    const S = 8;
+    const fly = (plan: MissionPlan, k: number, slice: number) => {
+      const from = engine!.previewBegin(plan, k, 6);
+      if (from === null) return null;
+      const parts: number[] = [];
+      let t = from;
+      for (let n = 0; n < 1e6; n++) {
+        const r = engine!.previewStep(slice)!;
+        parts.push(...r.samples);
+        t = r.t;
+        if (r.done) break;
+      }
+      return { from, t, samples: parts };
+    };
+    const between = (sm: ArrayLike<number>, a: number, b: number) => {
+      const out: number[] = [];
+      for (let i = 0; i < sm.length; i += S) if (sm[i] > a && sm[i] < b) for (let j = 0; j < S; j++) out.push(sm[i + j]);
+      return out;
+    };
+    let checked = 0;
+    for (const c of checkCases(WORLD_FINGERPRINT)) {
+      const def = CAMPAIGN.find((m) => m.id === c.missionId) ?? null;
+      c.plan.burns.forEach((b, k) => {
+        // The gizmo's edit: the node (the burn's middle) stays, the burn grows 10% and so starts earlier.
+        const grow = b.duration * 0.1;
+        const burns = c.plan.burns.map((x, j) => (j === k ? { ...x, start: x.start - grow / 2, duration: x.duration + grow } : x));
+        const edited = makePlan({ ...c.plan, burns });
+        engine!.replayFull(c.plan, c.missionId, def, 6);
+        const sliced = fly(edited, k, 3);
+        engine!.replayFull(c.plan, c.missionId, def, 6);
+        const once = fly(edited, k, 1e9);
+        if (!sliced || !once) return;
+        expect(once.t, `${c.name} burn ${k}: end`).toBe(sliced.t);
+        expect(once.samples, `${c.name} burn ${k}: slices = one call`).toEqual(sliced.samples);
+        const full = engine!.replayFull(edited, c.missionId, def, 6);
+        if (full.result.outcome === 'invalid-plan') return;
+        const end = Math.min(once.t, full.result.finalT);
+        const want = between(full.samples, once.from, end);
+        expect(want.length, `${c.name} burn ${k}: samples to compare`).toBeGreaterThan(0);
+        expect(between(once.samples, once.from, end), `${c.name} burn ${k}: preview = full replay`).toEqual(want);
+        checked++;
+      });
+    }
+    expect(checked).toBeGreaterThanOrEqual(2);
+  }, 120_000);
 });

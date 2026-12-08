@@ -28,6 +28,18 @@
  *
  * Sampling density adapts to the last run's step count so a long low-orbit
  * flight does not ship tens of thousands of points to draw.
+ *
+ * DRAG PREVIEW (issue #6). While the maneuver gizmo drags a node, each edit is
+ * posted as 'preview'. The trajectory before the edited burn does not depend on
+ * it, so the core resumes from the last state the latest full replay passed
+ * through while coasting before the burn (CoreEngine.previewBegin; the cache key
+ * is prefixKey) and flies only what follows, PREVIEW_SLICE_MS of integration at
+ * a time, posting each slice so the page draws it at once. Between slices the
+ * worker yields: a newer message (the next drag frame) ends the preview and the
+ * newest edit starts over from the burn. Slices take exactly the steps of one
+ * run, and the resumed flight is bit for bit the full replay's (core/tests/
+ * resume.rs). Previews are drawn only, never scored: the full replay after the
+ * drag is the one that counts, as before.
  */
 import type { MissionDefinition, MissionPlan } from './mission-layer';
 import { missionById } from './missions';
@@ -45,8 +57,16 @@ function post(m: FromReplay, transfer: Transferable[] = []): void {
 }
 
 type Job = { id: number; plan: MissionPlan; missionId: string };
+type PreviewJob = Job & { burn: number };
 
 let pending: Job | null = null;
+let pendingPreview: PreviewJob | null = null;
+/** Integration time per preview slice (ms): a slice is drawn as soon as it lands, about one frame's worth. */
+const PREVIEW_SLICE_MS = 12;
+/** Steps per preview slice, adapted to PREVIEW_SLICE_MS from the last slice's pace. */
+let sliceSteps = 40;
+/** The plan of the latest full replay in the core (its snapshots are what a preview resumes from), and its final time. */
+let lastFull: { plan: MissionPlan; missionId: string; finalT: number } | null = null;
 let busy = false;
 const PREVIEW_ABOVE_MS = 60;
 const PREVIEW_MS = 25;
@@ -63,10 +83,16 @@ async function pump(): Promise<void> {
   if (busy) return;
   busy = true;
   try {
-    while (pending) {
-      const job = pending;
-      pending = null;
-      await run(job);
+    while (pending || pendingPreview) {
+      if (pending) {
+        const job = pending;
+        pending = null;
+        await run(job);
+      } else {
+        const job = pendingPreview!;
+        pendingPreview = null;
+        await runPreview(job);
+      }
     }
   } finally {
     busy = false;
@@ -74,6 +100,62 @@ async function pump(): Promise<void> {
 }
 
 const yieldNow = () => new Promise((r) => setTimeout(r, 0));
+/** Yield to the message queue without setTimeout's clamping (a newer edit gets in between preview slices). */
+const yieldChannel = new MessageChannel();
+const yieldQueue: (() => void)[] = [];
+yieldChannel.port1.onmessage = () => yieldQueue.shift()?.();
+const yieldFast = () => new Promise<void>((r) => { yieldQueue.push(r); yieldChannel.port2.postMessage(0); });
+
+/**
+ * What the flight before burn k depends on: the plan without burn k's own numbers, the burns after it, the
+ * separations from its start on and the duration (the gizmo changes burn k's direction and duration, and its
+ * start with them: the node is the burn's middle). Two plans with the same key fly the same until burn k.
+ */
+export function prefixKey(plan: MissionPlan, missionId: string, k: number): string {
+  const b = plan.burns[k];
+  if (!b) return '';
+  const { duration: _d, burns, separations, ...rest } = plan;
+  return JSON.stringify({ missionId, rest, burns: burns.slice(0, k), engine: b.engine, stage: b.stage ?? null, frame: b.frame, separations: (separations ?? []).filter((x) => x.time < b.start) });
+}
+
+/** Fly a drag preview a slice at a time, or say it cannot (the page then replays in full). */
+async function runPreview(job: PreviewJob): Promise<void> {
+  const engine = await core;
+  const base = lastFull;
+  const b = job.plan.burns[job.burn];
+  const ok = !(engine instanceof Error) && base && b && prefixKey(base.plan, base.missionId, job.burn) === prefixKey(job.plan, job.missionId, job.burn)
+    // The base flight ended (impact) before the burn: the edit changes nothing drawn, and the preview would fly on through.
+    && base.finalT > base.plan.epoch + Math.min(b.start, base.plan.burns[job.burn]?.start ?? -Infinity);
+  if (!ok) {
+    post({ type: 'preview-unavailable', id: job.id });
+    return;
+  }
+  try {
+    const from = (engine as CoreEngine).previewBegin(job.plan, job.burn, fullPerStep(job.plan));
+    if (from === null) {
+      post({ type: 'preview-unavailable', id: job.id });
+      return;
+    }
+    let first = true;
+    for (;;) {
+      const a = performance.now();
+      const r = (engine as CoreEngine).previewStep(sliceSteps);
+      if (!r) return;
+      const ms = performance.now() - a;
+      if (ms > 0.5) sliceSteps = Math.max(4, Math.min(5000, Math.round((sliceSteps * PREVIEW_SLICE_MS) / ms)));
+      else sliceSteps = Math.min(5000, sliceSteps * 2);
+      post({ type: 'preview', id: job.id, from, samples: r.samples, t: r.t, first, done: r.done, ms }, [r.samples.buffer]);
+      first = false;
+      if (r.done) return;
+      await yieldFast();
+      if (pending || pendingPreview) return; // the newest edit wins
+    }
+  } catch (e) {
+    // A preview is only a drawing: say so and let the full replay (which reports core failures) take over.
+    console.warn('sendit preview:', e instanceof Error ? e.message : e);
+    post({ type: 'preview-unavailable', id: job.id });
+  }
+}
 
 /** The flight's chunk span, or null if the plan's times are not usable. */
 function span(plan: MissionPlan): [number, number] | null {
@@ -152,6 +234,7 @@ async function runCore(job: Job, def: MissionDefinition | null, engine: CoreEngi
   if (pv) {
     const a = performance.now();
     const r = engine.replayFull({ ...plan, duration: pv.cut }, job.missionId, def, pv.perStep);
+    lastFull = null; // a cut replay's snapshots end at the cut
     post({ type: 'result', id: job.id, result: r.result, evaluation: null, samples: r.samples, ms: performance.now() - a, preview: pv.cut }, [r.samples.buffer]);
     await yieldNow();
     if (pending) return;
@@ -159,6 +242,7 @@ async function runCore(job: Job, def: MissionDefinition | null, engine: CoreEngi
   const a = performance.now();
   const r = engine.replayFull(plan, job.missionId, def, fullPerStep(plan));
   const ms = performance.now() - a;
+  lastFull = { plan, missionId: job.missionId, finalT: r.result.finalT };
   last = { ms, steps: r.result.steps, duration: plan.duration };
   post({ type: 'result', id: job.id, result: r.result, evaluation: r.evaluation, samples: r.samples, ms, preview: null }, [r.samples.buffer]);
   evictCore(engine, ks);
@@ -205,6 +289,9 @@ self.onmessage = (ev: MessageEvent<ToReplay>) => {
     for (const c of m.chunks) seeds.set(c.k, c.coeffs);
   } else if (m.type === 'run') {
     pending = { id: m.id, plan: m.plan, missionId: m.missionId };
+    void pump();
+  } else if (m.type === 'preview') {
+    pendingPreview = { id: m.id, plan: m.plan, missionId: m.missionId, burn: m.burn };
     void pump();
   }
 };

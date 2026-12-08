@@ -362,6 +362,12 @@ struct Engine {
     poles: crate::mission::objectives::Poles,
     /// engine_propagate's result: t, y[7], accepted, rejected.
     result: [f64; 10],
+    /// Snapshots the last engine_replay_full took while coasting before its plan's last burn, and that
+    /// plan's burn start times (engine_preview_begin resumes from one).
+    snaps: Vec<crate::mission::engine::Snapshot>,
+    snap_starts: Vec<f64>,
+    /// The drag preview in progress (engine_preview_begin / engine_preview_step).
+    preview: Option<crate::mission::engine::Preview>,
 }
 
 thread_local! {
@@ -377,7 +383,7 @@ pub extern "C" fn engine_new() -> u32 {
     let asset = file("checkpoints-1950-2100.bin");
     match crate::data::ephemeris(&w, asset.as_deref(), Some(&d.checkpoint_version)) {
         Ok((eph, fm)) => {
-            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d), result: [0.0; 10] }));
+            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d), result: [0.0; 10], snaps: Vec::new(), snap_starts: Vec::new(), preview: None }));
             0
         }
         Err(m) => {
@@ -469,8 +475,12 @@ pub extern "C" fn engine_replay_full(ptr: *const u8, len: usize) -> u32 {
             }
         };
         let o = crate::mission::engine::replay_options_for(d, mission, &en.state0);
-        let (r, s) = crate::mission::engine::replay_with_samples(&p, &mut en.world, &o, per_step);
+        let starts: Vec<f64> = p.burns.iter().map(|b| p.epoch + b.start).collect();
+        let until = starts.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let (r, s, snaps) = crate::mission::engine::replay_with_snapshots(&p, &mut en.world, &o, per_step, until);
         en.samples = s;
+        en.snaps = snaps;
+        en.snap_starts = starts;
         let ev = match d.mission(mission) {
             Some(m) => crate::mission::wire::evaluation(&crate::mission::objectives::evaluate(m, &r, &mut en.world, &mut en.poles, p.epoch, Some(&p))),
             None => "null".into(),
@@ -478,6 +488,79 @@ pub extern "C" fn engine_replay_full(ptr: *const u8, len: usize) -> u32 {
         let json = format!("{{\"result\":{},\"evaluation\":{}}}", crate::mission::wire::replay_result(&r), ev);
         REPORT.with(|rep| *rep.borrow_mut() = json);
         0
+    })
+}
+
+/// Start a drag preview (mission/engine.rs Preview): input "per step\nburn index\nencoded plan". It resumes
+/// from the last snapshot the last engine_replay_full took before that burn's start (in its plan and in this
+/// one), so it is valid only when everything else before the burn is what that replay flew (the caller checks).
+/// Returns 0 started (the snapshot's time in engine_result_ptr[0]), 1 the plan did not decode or the preview
+/// cannot start there (reason in the report), 2 no snapshot before that burn's start.
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_preview_begin(ptr: *const u8, len: usize) -> u32 {
+    let t = text(ptr, len);
+    let mut f = t.splitn(3, '\n');
+    let (per_step, k, plan) = (f.next().unwrap_or("12"), f.next().unwrap_or(""), f.next().unwrap_or(""));
+    let per_step: u32 = per_step.parse().unwrap_or(12).max(1);
+    ENGINE.with(|e| {
+        let mut g = e.borrow_mut();
+        let en = g.as_mut().expect("engine_new first");
+        en.preview = None;
+        en.samples.clear();
+        let p = match crate::mission::plan::decode_plan(plan, en.world.d) {
+            Ok(p) => p,
+            Err(m) => {
+                REPORT.with(|rep| *rep.borrow_mut() = m);
+                return 1;
+            }
+        };
+        let Some(b) = k.parse::<usize>().ok().and_then(|k| p.burns.get(k)) else {
+            REPORT.with(|rep| *rep.borrow_mut() = format!("no burn {k}"));
+            return 1;
+        };
+        let k: usize = k.parse().unwrap_or(0);
+        let Some(&base) = en.snap_starts.get(k) else { return 2 };
+        let limit = (p.epoch + b.start).min(base);
+        let Some(snap) = en.snaps.iter().rev().find(|s| s.t < limit).copied() else { return 2 };
+        match crate::mission::engine::Preview::start(&p, &mut en.world, &snap, per_step) {
+            Ok(pv) => {
+                en.preview = Some(pv);
+                en.result[0] = snap.t;
+                0
+            }
+            Err(m) => {
+                REPORT.with(|rep| *rep.borrow_mut() = m);
+                1
+            }
+        }
+    })
+}
+
+/// Advance the drag preview by up to max_steps integrator steps; its new samples (STRIDE numbers each) replace
+/// engine_samples_ptr/len, the time reached is in engine_result_ptr[0]. Returns 0 more to fly, 1 done, 2 no
+/// preview, 3 a propagation error (reason in the report; the preview is dropped).
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_preview_step(max_steps: u32) -> u32 {
+    ENGINE.with(|e| {
+        let mut g = e.borrow_mut();
+        let en = g.as_mut().expect("engine_new first");
+        let Engine { world, samples, result, preview, .. } = en;
+        samples.clear();
+        let Some(pv) = preview.as_mut() else { return 2 };
+        let r = pv.advance(world, max_steps as u64, samples);
+        result[0] = pv.t();
+        match r {
+            Ok(false) => 0,
+            Ok(true) => {
+                *preview = None;
+                1
+            }
+            Err(m) => {
+                *preview = None;
+                REPORT.with(|rep| *rep.borrow_mut() = m);
+                3
+            }
+        }
     })
 }
 

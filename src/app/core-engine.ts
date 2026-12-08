@@ -46,6 +46,8 @@ interface Exports {
   engine_evict(k: number): number;
   engine_propagate(y0: number, t0: number, t1: number, rtol: number, dry: number, burns: number, nb: number, record: number, denseFrom: number, denseAt: number, nAt: number): number;
   engine_result_ptr(): number;
+  engine_preview_begin(p: number, l: number): number;
+  engine_preview_step(maxSteps: number): number;
   determinism(): number;
   determinism_ptr(): number;
 }
@@ -251,6 +253,35 @@ export class CoreEngine {
     const out = { error: null, t: r[0], y: r.slice(1, 8), accepted: r[8], rejected: r[9], steps: new Float64Array(0) };
     if (steps) out.steps = new Float64Array(this.x.memory.buffer, this.x.engine_samples_ptr(), this.x.engine_samples_len()).slice();
     return out;
+  }
+
+  /**
+   * Start a drag preview of `plan` (an edit of burn `burn`): the flight resumed from the last state the
+   * latest replayFull passed through while coasting before that burn's start (in its plan and in this one),
+   * so only valid when everything else before the burn is what that replay flew. Returns the time it resumes
+   * from (absolute s), or null when there is no such state (the caller replays in full instead).
+   */
+  previewBegin(plan: MissionPlan, burn: number, perStep = 12): number | null {
+    const input = new TextEncoder().encode(`${perStep}\n${burn}\n${encodePlan(plan)}`);
+    const p = this.put(input);
+    const code = this.x.engine_preview_begin(p, input.length);
+    this.x.dealloc(p, input.length);
+    if (code !== 0) return null;
+    return new Float64Array(this.x.memory.buffer, this.x.engine_result_ptr(), 1)[0];
+  }
+
+  /**
+   * Fly the preview up to `maxSteps` integrator steps. The new samples (REPLAY_SAMPLE_STRIDE numbers each,
+   * after the previous ones), the time reached and whether the flight's end is reached; null when there is
+   * no preview. Throws on a propagation error. Slices take exactly the steps of one run (core/tests/resume.rs).
+   */
+  previewStep(maxSteps: number): { samples: Float64Array; t: number; done: boolean } | null {
+    const code = this.x.engine_preview_step(maxSteps);
+    if (code === 2) return null;
+    if (code === 3) throw new Error(`core engine: preview: ${this.report()}`);
+    const samples = new Float64Array(this.x.memory.buffer, this.x.engine_samples_ptr(), this.x.engine_samples_len()).slice();
+    const t = new Float64Array(this.x.memory.buffer, this.x.engine_result_ptr(), 1)[0];
+    return { samples, t, done: code === 1 };
   }
 
   /** The scoring replay with samples, as replayFull without the evaluation. */
