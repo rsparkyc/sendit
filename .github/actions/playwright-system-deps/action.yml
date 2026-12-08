@@ -29,19 +29,27 @@ runs:
         set -euo pipefail
         debs="$HOME/playwright-apt-debs"
         mkdir -p "$debs/partial"
-        # `install-deps --dry-run` prints the apt-get command; keep the package names after the flags.
-        dry=$(pnpm exec playwright install-deps --dry-run "$BROWSER")
-        pkgs=$(printf '%s\n' "$dry" | grep -o 'apt-get install.*' | tr -d '"' | tr ' ' '\n' \
-          | grep -v -e '^apt-get$' -e '^install$' -e '^-' -e '^$' | sort -u | tr '\n' ' ')
-        echo "Packages: $pkgs"
+        # `install-deps --dry-run` simulates the install (`apt-get install -s`) and lists the packages
+        # still missing, transitive ones included; it exits 1 when any are missing.
+        missing() {
+          local out
+          out=$(pnpm exec playwright install-deps --dry-run "$BROWSER" 2>&1) || true
+          if grep -q 'All system dependencies are installed' <<<"$out"; then return 0; fi
+          if ! grep -q 'Missing system dependencies' <<<"$out"; then
+            echo "::error::Unexpected output from install-deps --dry-run: $out" >&2; exit 1
+          fi
+          sed -n 's/^  \([^ ]\+\)$/\1/p' <<<"$out" | tr '\n' ' '
+        }
         if [ "$CACHE_HIT" = "true" ] && ls "$debs"/*.deb >/dev/null 2>&1; then
           echo "apt cache hit: installing $(ls "$debs"/*.deb | wc -l) cached .debs with dpkg (no mirror)"
-          # shellcheck disable=SC2086
-          if sudo dpkg -i "$debs"/*.deb && dpkg -s $pkgs >/dev/null 2>&1; then
-            exit 0
-          fi
-          echo "::warning::Cached .debs did not install cleanly; falling back to the mirror"
+          sudo dpkg -i "$debs"/*.deb || true
+          pkgs=$(missing)
+          if [ -z "$pkgs" ]; then echo "All system dependencies installed from the cache"; exit 0; fi
+          echo "::warning::Still missing after the cached .debs ($pkgs); falling back to the mirror"
         fi
+        pkgs=$(missing)
+        if [ -z "$pkgs" ]; then echo "All system dependencies are already installed"; exit 0; fi
+        echo "Missing packages: $pkgs"
         apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20
                   -o "Dir::Cache::archives=$debs")
         for attempt in 1 2; do
