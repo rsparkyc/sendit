@@ -362,6 +362,7 @@ export class ManeuverGizmo {
     const key = this.spots.map((q) => `${q.x.toFixed(1)},${q.y.toFixed(1)},${q.facing.toFixed(2)}`).join(' ');
     if (key === this.spotsKey && !this.drag) {
       for (const h of this.handles) h.el.style.transform = '';
+      this.lines.forEach((_, a) => this.drawLine(a, this.spots[2 * a], this.spots[2 * a + 1]));
       return;
     }
     this.spotsKey = key;
@@ -377,11 +378,15 @@ export class ManeuverGizmo {
       h.el.style.zIndex = String(2 + Math.round(f * 2));
       h.el.dataset.facing = f > 0.5 ? 'toward' : f < -0.5 ? 'away' : 'side';
     });
-    this.lines.forEach((line, a) => {
-      const q = this.spots[2 * a];
-      line.style.width = `${2 * Math.hypot(q.x, q.y)}px`;
-      line.style.transform = `translate(-50%, -50%) rotate(${Math.atan2(q.y, q.x)}rad)`;
-    });
+    this.lines.forEach((_, a) => this.drawLine(a, this.spots[2 * a], this.spots[2 * a + 1]));
+  }
+
+  /** Axis a's line from one end to the other (offsets from the node, px). */
+  private drawLine(a: number, p: { x: number; y: number }, m: { x: number; y: number }): void {
+    const line = this.lines[a];
+    const cx = (p.x + m.x) / 2, cy = (p.y + m.y) / 2;
+    line.style.width = `${Math.hypot(p.x - m.x, p.y - m.y)}px`;
+    line.style.transform = `translate(${cx}px, ${cy}px) translate(-50%, -50%) rotate(${Math.atan2(p.y - m.y, p.x - m.x)}rad)`;
   }
 
   private capture(e: PointerEvent): void {
@@ -447,6 +452,12 @@ export class ManeuverGizmo {
       d.pull = dx * ux + dy * uy;
       const shown = Math.max(-l + 22, Math.min(140, d.pull));
       h.el.style.transform = `translate(${shown * ux}px, ${shown * uy}px)`;
+      // The handle's axis line stretches (or shrinks) with it, so the handle stays at the end of its line.
+      const end = { x: q.x + shown * ux, y: q.y + shown * uy };
+      const other = this.spots[d.h ^ 1];
+      const a = h.def.axis;
+      if (d.h === 2 * a) this.drawLine(a, end, other);
+      else this.drawLine(a, other, end);
       return;
     }
     if (this.node === null) return;
