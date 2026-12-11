@@ -51,7 +51,7 @@ import { MAP, stageStyle } from './palette';
 import { siteShort } from './numfmt';
 import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
-import { anchorSegments, bodyPath, frameAt, trajectoryPath, type FrameContext, type FramePath } from './paths';
+import { anchorSegments, bodyPath, frameAt, trajectoryPathJob, type FrameContext, type FramePath, type PathJob } from './paths';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
@@ -1140,6 +1140,13 @@ let trajectoryDirty = false;
 let trajectoryCoverage = -1;
 let trajectoryClipped = false;
 let trajectoryPathCache: FramePath | null = null;
+/**
+ * The trajectory's path in the frame, being built over several frames (a long flight's samples
+ * take seconds; one go froze the page). Until it is done the previous line stays drawn.
+ */
+let pathJob: { job: PathJob; frame: FrameSpec; t0: number } | null = null;
+/** Main-thread time per frame for the trajectory path and the plane crossings, ms. */
+const SLICE_MS = 8;
 let markersDirty = true;
 
 interface Marker {
@@ -1221,11 +1228,14 @@ function invalidatePaths(): void {
   trajectoryDirty = true;
 }
 
-/** Rebuild the trajectory, burn arcs and markers in the current frame. */
-function rebuildTrajectory(frame: FrameSpec): void {
-  const s = store.get();
-  const r = s.replay;
+/**
+ * Rebuild the trajectory, burn arcs and markers in the current frame: starts the path job and
+ * works on it until `deadline`; stepTrajectory carries on in later frames.
+ */
+function rebuildTrajectory(frame: FrameSpec, deadline: number): void {
+  const r = store.get().replay;
   trajectoryCoverage = coverageVersion;
+  pathJob = null;
   if (!r || !trajectory || trajectory.n < 2) {
     scene.setTrajectory(null);
     scene.setBurnArcs(null);
@@ -1233,7 +1243,25 @@ function rebuildTrajectory(frame: FrameSpec): void {
     markers = [];
     return;
   }
-  const path = trajectoryPath(ctx, frame, trajectory);
+  pathJob = { job: trajectoryPathJob(ctx, frame, trajectory), frame, t0: performance.now() };
+  stepTrajectory(deadline);
+}
+
+/** Work on the pending path job until `deadline`; once it is done, draw the path. True when done (or none). */
+function stepTrajectory(deadline: number): boolean {
+  if (!pathJob) return true;
+  const path = pathJob.job.step(deadline);
+  if (!path) return false;
+  const frame = pathJob.frame;
+  pathJob = null;
+  finishTrajectory(frame, path);
+  return true;
+}
+
+function finishTrajectory(frame: FrameSpec, path: FramePath): void {
+  const s = store.get();
+  const r = s.replay!;
+  if (!trajectory) return;
   trajectoryClipped = path.times.length < trajectory.n;
   trajectoryPathCache = path;
   scene.setTrajectory(anchorSegments(path.points, UNIT));
@@ -1351,8 +1379,15 @@ function nodeCenter(): number {
   const c = frameCenter(store.get().frame);
   return c ?? home;
 }
-function computeCrossings(): void {
+/**
+ * The plane crossings, found over several frames like the trajectory path: a long flight has
+ * hundreds of thousands of samples, each needing the ephemeris. The samples go through the same
+ * steps in the same order as in one go, so the crossings are the same.
+ */
+let crossingJob: { step(deadline: number): boolean } | null = null;
+function computeCrossings(deadline: number): void {
   crossingsDirty = false;
+  crossingJob = null;
   crossings = [];
   crossingPos = [];
   const r = store.get().replay;
@@ -1362,41 +1397,67 @@ function computeCrossings(): void {
   const target = plane === 'equator' || plane === 'ecliptic' ? -1 : bodyIndex(plane);
   crossingLabel = plane === 'ecliptic' ? 'the ecliptic' : plane === 'equator' || target === center ? `${BODIES[center].name}'s equator` : `${BODIES[target]?.name ?? plane}'s orbital plane`;
   const usePlane = target === center ? 'equator' : plane;
-  if (!r || !trajectory || !viewSettings.showNodes) return;
+  const tr = trajectory;
+  if (!r || !tr || !viewSettings.showNodes) return;
+  const label = crossingLabel;
   const R = soi.get(BODIES[center].id) ?? Infinity;
   const bp = new Float64Array(3 * n);
   const bv = new Float64Array(3 * n);
-  const d = trajectory.data;
+  const d = tr.data;
+  const found: PlaneCrossing[] = [];
   let run: RelSample[] = [];
   const flush = () => {
-    if (run.length > 1) crossings.push(...planeCrossings(run));
+    if (run.length > 1) found.push(...planeCrossings(run));
     run = [];
   };
-  for (let i = 0; i < trajectory.n; i++) {
-    const o = i * SAMPLE_STRIDE;
-    const t = d[o];
-    if (!eph.evaluate(t, bp, bv)) { flush(); continue; }
-    const rel = [d[o + 1] - bp[3 * center], d[o + 2] - bp[3 * center + 1], d[o + 3] - bp[3 * center + 2], d[o + 4] - bv[3 * center], d[o + 5] - bv[3 * center + 1], d[o + 6] - bv[3 * center + 2]];
-    const nrm = [0, 0, 0];
-    if (Math.hypot(rel[0], rel[1], rel[2]) > R || !planeNormalAt(center, usePlane, t, bp, bv, nrm)) { flush(); continue; }
-    run.push({ t, s: rel, n: nrm });
-  }
-  flush();
   // Positions in the current frame (on the drawn path).
   const frame = store.get().frame;
   const scratch = { pos: new Float64Array(3 * n), vel: new Float64Array(3 * n), fs: newFrameState() };
   const st = new Float64Array(6);
-  crossingPos = crossings.map((c) => {
-    if (!stateAt(trajectory!, c.t, st)) return null;
-    const f = frameAt(ctx, frame, c.t, scratch);
-    if (!f) return null;
-    const q = new Float64Array(3);
-    toFrame(f, st, 0, q, 0);
-    return q;
-  });
-  eventsPanel.setCrossings(crossings, r.plan.epoch, crossingLabel);
-  nodeSummaryCenter = BODIES[center].name;
-  nodeSummary();
+  const pos: (Float64Array | null)[] = [];
+  let i = 0;
+  let j = 0;
+  const job = {
+    step(dl: number): boolean {
+      while (i < tr.n) {
+        const end = Number.isFinite(dl) ? Math.min(tr.n, i + 256) : tr.n;
+        for (; i < end; i++) {
+          const o = i * SAMPLE_STRIDE;
+          const t = d[o];
+          if (!eph.evaluate(t, bp, bv)) { flush(); continue; }
+          const rel = [d[o + 1] - bp[3 * center], d[o + 2] - bp[3 * center + 1], d[o + 3] - bp[3 * center + 2], d[o + 4] - bv[3 * center], d[o + 5] - bv[3 * center + 1], d[o + 6] - bv[3 * center + 2]];
+          const nrm = [0, 0, 0];
+          if (Math.hypot(rel[0], rel[1], rel[2]) > R || !planeNormalAt(center, usePlane, t, bp, bv, nrm)) { flush(); continue; }
+          run.push({ t, s: rel, n: nrm });
+        }
+        if (i >= tr.n) flush();
+        else if (performance.now() >= dl) return false;
+      }
+      while (j < found.length) {
+        const end = Number.isFinite(dl) ? Math.min(found.length, j + 64) : found.length;
+        for (; j < end; j++) {
+          const c = found[j];
+          let q: Float64Array | null = null;
+          if (stateAt(tr, c.t, st)) {
+            const f = frameAt(ctx, frame, c.t, scratch);
+            if (f) {
+              q = new Float64Array(3);
+              toFrame(f, st, 0, q, 0);
+            }
+          }
+          pos.push(q);
+        }
+        if (j < found.length && performance.now() >= dl) return false;
+      }
+      crossings = found;
+      crossingPos = pos;
+      eventsPanel.setCrossings(crossings, r.plan.epoch, label);
+      nodeSummaryCenter = BODIES[center].name;
+      nodeSummary();
+      return true;
+    },
+  };
+  if (!job.step(deadline)) crossingJob = job;
 }
 let nodeSummaryCenter = '';
 /** The node-crossing summary in View: its "next" crossing follows the time cursor. */
@@ -1756,7 +1817,7 @@ function tick(now: number): void {
   // Render only when something can have changed: time running, the view or store touched,
   // camera moving, new ephemeris coverage, paths or trajectory pending. A slow heartbeat
   // picks up anything else (textures arriving). requestAnimationFrame already stops in hidden tabs.
-  const busy = !s.paused || s.loadingTarget !== null || viewDirty || !camera.settled() || coverageVersion !== renderedCoverage || trajectoryDirty || markersDirty || pathsPending;
+  const busy = !s.paused || s.loadingTarget !== null || viewDirty || !camera.settled() || coverageVersion !== renderedCoverage || trajectoryDirty || markersDirty || pathsPending || pathJob !== null || crossingJob !== null;
   if (!busy && now - lastRender < 1000) {
     requestAnimationFrame(tick);
     return;
@@ -1772,11 +1833,16 @@ function tick(now: number): void {
     updatePaths(t, frame, 2);
 
     // Spacecraft.
-    if (trajectoryDirty || (trajectoryClipped && trajectoryCoverage !== coverageVersion)) {
+    const sliceEnd = performance.now() + SLICE_MS;
+    if (trajectoryDirty || (!pathJob && trajectoryClipped && trajectoryCoverage !== coverageVersion)) {
       trajectoryDirty = false;
-      rebuildTrajectory(frame);
+      rebuildTrajectory(frame, sliceEnd);
       const r = store.get().replay;
-      if (r) metrics.redrawLatencyMs = r.latencyMs + (performance.now() - cpu0);
+      if (r && !pathJob) metrics.redrawLatencyMs = r.latencyMs + (performance.now() - cpu0);
+    } else if (pathJob) {
+      const t0 = pathJob.t0;
+      const r = store.get().replay;
+      if (stepTrajectory(sliceEnd) && r) metrics.redrawLatencyMs = r.latencyMs + (performance.now() - t0);
     } else if (markersDirty) rebuildMarkers(frame);
     let scVisible = false;
     if (trajectory) {
@@ -1833,7 +1899,8 @@ function tick(now: number): void {
       items.push({ key: m.key, text: m.text, color: m.color, priority: m.priority, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: m.cls, title: m.title, occluded: on && behindBody(m.pos, 0), t: m.t });
     }
     // Ascending / descending nodes: the ones around the cursor (all of them when few).
-    if (crossingsDirty) computeCrossings();
+    if (crossingsDirty) computeCrossings(performance.now() + SLICE_MS);
+    else if (crossingJob && crossingJob.step(performance.now() + SLICE_MS)) crossingJob = null;
     if (viewSettings.showNodes && crossings.length) {
       const near = crossingsNear(crossings, t);
       let nextA = -1, nextD = -1;

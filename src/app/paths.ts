@@ -58,20 +58,44 @@ export function bodyPath(ctx: FrameContext, spec: FrameSpec, body: number, ta: n
 
 /** Every trajectory sample in the frame (samples outside ephemeris coverage are dropped). */
 export function trajectoryPath(ctx: FrameContext, spec: FrameSpec, tr: Trajectory): FramePath {
+  return trajectoryPathJob(ctx, spec, tr).step(Infinity)!;
+}
+
+/**
+ * trajectoryPath in slices: `step(deadline)` works until `performance.now()` passes the deadline
+ * and returns the path once every sample is done (null until then). A long flight has hundreds of
+ * thousands of samples, each needing the ephemeris; done in one go that blocked the page for
+ * seconds. The samples go through the same operations in the same order, so the result is the
+ * same as trajectoryPath's.
+ */
+export interface PathJob {
+  step(deadline: number): FramePath | null;
+}
+export function trajectoryPathJob(ctx: FrameContext, spec: FrameSpec, tr: Trajectory): PathJob {
   const s = scratch(ctx);
   const pts = new Float64Array(3 * tr.n);
   const ts = new Float64Array(tr.n);
   let m = 0;
-  for (let i = 0; i < tr.n; i++) {
-    const o = i * SAMPLE_STRIDE;
-    const t = tr.data[o];
-    if (!ctx.evaluate(t, s.pos, s.vel)) continue;
-    computeFrame(spec, { count: ctx.count, pos: s.pos, vel: s.vel, gm: ctx.gm, t, orient: ctx.orient, pole: ctx.pole }, s.fs);
-    toFrame(s.fs, tr.data, o + 1, pts, 3 * m);
-    ts[m] = t;
-    m++;
-  }
-  return { points: pts.slice(0, 3 * m), times: ts.slice(0, m) };
+  let i = 0;
+  return {
+    step(deadline) {
+      while (i < tr.n) {
+        // Look at the clock every 256 samples.
+        const end = Number.isFinite(deadline) ? Math.min(tr.n, i + 256) : tr.n;
+        for (; i < end; i++) {
+          const o = i * SAMPLE_STRIDE;
+          const t = tr.data[o];
+          if (!ctx.evaluate(t, s.pos, s.vel)) continue;
+          computeFrame(spec, { count: ctx.count, pos: s.pos, vel: s.vel, gm: ctx.gm, t, orient: ctx.orient, pole: ctx.pole }, s.fs);
+          toFrame(s.fs, tr.data, o + 1, pts, 3 * m);
+          ts[m] = t;
+          m++;
+        }
+        if (i < tr.n && performance.now() >= deadline) return null;
+      }
+      return { points: pts.slice(0, 3 * m), times: ts.slice(0, m) };
+    },
+  };
 }
 
 export interface AnchoredSegment {
