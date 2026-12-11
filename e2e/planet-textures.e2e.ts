@@ -207,3 +207,39 @@ test('phone viewport, download accounting and frame time', async ({ page, browse
   }
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+// Bodies textured later (Venus, the outer planets, Mimas, Enceladus, the Sun): each fetches its map and is
+// photographed lit from the Sun, at a desktop and a phone viewport.
+for (const [label, w, h] of [['desktop', 1280, 800], ['phone', 360, 740]] as const) {
+  test(`newly textured bodies (${label})`, async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width: w, height: h });
+    const t = '2024-06-20T12:00:00';
+    await open(page, `t=${t}&frame=in:venus&focus=venus&dist=4e7`);
+    const bodies: [string, string, number][] = [
+      ['venus', 'sun', 2.4e7], ['saturn', 'sun', 2.6e8], ['uranus', 'sun', 1.0e8], ['neptune', 'sun', 1.0e8],
+      ['mimas', 'sun', 1.2e6], ['enceladus', 'sun', 1.5e6],
+    ];
+    for (const [id, toward, dist] of bodies) {
+      await page.evaluate((id) => {
+        const s = (window as any).sendit;
+        const i = s.bodies.indexOf(id);
+        s.store.set({ focus: i, frame: { kind: 'inertial', center: i } });
+      }, id);
+      await page.waitForTimeout(1000);
+      await lookFrom(page, id, toward, dist);
+      await page.evaluate(() => ((window as any).sendit.camera.azimuth += 0.4));
+      await textured(page, id, 'hi');
+      await shot(page, `${id}-${label}`);
+    }
+    await page.evaluate(() => {
+      const s = (window as any).sendit;
+      s.store.set({ focus: 0, frame: { kind: 'inertial', center: 0 } });
+    });
+    await page.waitForTimeout(1000);
+    await lookFrom(page, 'sun', 'earth', 3e9);
+    await textured(page, 'sun', 'hi');
+    await shot(page, `sun-${label}`);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+}

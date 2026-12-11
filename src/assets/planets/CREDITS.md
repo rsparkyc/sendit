@@ -7,14 +7,16 @@ listed below. The same table is published on the site at `/credits.html` (linked
 are works of the U.S. Government and in the public domain. The Jupiter map (PIA07782) and the
 Triton map (PIA18668) are NASA Photojournal images, released for public use under NASA's media
 usage guidelines and the JPL image use policy with the credit line given; no Creative Commons or
-non-commercial terms apply. Rotation constants are from NAIF pck00011 (public domain, NASA/JPL).
+non-commercial terms apply. The Mimas map (PIA18437) is a NASA Photojournal image under the same
+terms. The Sun, Venus, Saturn, Uranus and Neptune maps are from Solar System Scope and are licensed
+**CC BY 4.0** (attribution required, given below and on `/credits.html`). Rotation constants are from NAIF pck00011 (public domain, NASA/JPL).
 
 **Processing, all bodies.** Decoded as images only (nothing executed), box-filtered down, rolled so
 that the left edge is 0 deg and east longitude increases to the right (planetocentric, east-positive,
 0-360), never-imaged pixels (value 0) replaced by one flat neutral tone (the mean of the imaged
 pixels), resampled to the tiers below and encoded as WebP. No detail was added, painted or
 synthesized. Low tier: 512 x 256. High tier: 2048 x 1024 (1024 x 512 for Tethys, Dione, Rhea and
-Iapetus), WebP quality 80 (Tethys/Dione/Iapetus/Mercury 70, Rhea 75).
+Iapetus, Mimas and Enceladus; the Sun has one 1024 x 512 tier), WebP quality 80 (Tethys/Dione/Iapetus/Mercury 70, Rhea 75).
 
 **Longitude conventions.** The source convention is taken from each product's ISIS label
 (`CenterLongitude`, `LongitudeDirection`, `UpperLeftCornerX`): for every map, image columns run
@@ -43,6 +45,13 @@ at 0 deg east. The renderer places longitude 0 on the IAU prime meridian (src/ap
 | Triton | Voyager 2 global color mosaic 600 m (PIA18668): https://planetarymaps.usgs.gov/mosaic/Triton_Voyager2_ClrMosaic_GlobalFill_600m.tif | Paul Schenk, Lunar and Planetary Institute; NASA/JPL (PIA18668), distributed by USGS | NASA Photojournal / USGS, public use with credit | Equirectangular, CenterLongitude 0, PositiveEast, planetocentric | Voyager 2 saw mainly the southern hemisphere; the source already fills unseen areas with flat tones, and the remaining 38.6% no-data pixels got our neutral fill |
 | Pluto | New Horizons LORRI/MVIC global mosaic 300 m (July 2017): https://planetarymaps.usgs.gov/mosaic/Pluto_NewHorizons_Global_Mosaic_300m_Jul2017_8bit.tif | USGS Astrogeology; NASA/JHUAPL/SwRI | Public domain (USGS) | Equirectangular, CenterLongitude 180, PositiveEast, planetographic (= planetocentric on a sphere); north = IAU positive pole | 31.9% (the southern hemisphere in polar night in 2015) neutral fill |
 | Charon | New Horizons LORRI/MVIC global mosaic 300 m (July 2017): https://planetarymaps.usgs.gov/mosaic/Charon_NewHorizons_Global_Mosaic_300m_Jul2017_8bit.tif | USGS Astrogeology; NASA/JHUAPL/SwRI | Public domain (USGS) | Simple cylindrical, CenterLongitude 0, PositiveEast, planetographic (sphere) | 33.9% neutral fill |
+| Mimas | Color Maps of Mimas - 2014, global color mosaic 200 m/px, PIA18437, 6356 x 3178: https://assets.science.nasa.gov/content/dam/science/psd/photojournal/pia/pia18/pia18437/PIA18437.jpg (page: https://science.nasa.gov/photojournal/color-maps-of-mimas-2014/) | NASA/JPL-Caltech/Space Science Institute/Lunar and Planetary Institute (Paul Schenk) | NASA Photojournal, public use with credit | no label; left edge at 0 deg E (360 deg W), east increasing to the right, checked against Herschel crater (about 112 deg W) | 1024 high tier |
+| Enceladus | Cassini global mosaic 110 m: https://planetarymaps.usgs.gov/mosaic/Enceladus_Cassini_mosaic_global_110m.tif | USGS Astrogeology; NASA/JPL/Space Science Institute | Public domain (USGS) | Simple cylindrical, CenterLongitude 180, PositiveWest, planetocentric | 1024 high tier; no-data under 0.1% |
+| Sun | Solar System Scope, 2k_sun.jpg, 2048 x 1024: https://www.solarsystemscope.com/textures/download/2k_sun.jpg (page: https://www.solarsystemscope.com/textures/) | Solar System Scope (INOVE) | CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) | longitude arbitrary (the photosphere has no fixed features) | partly artistic photosphere texture; one 1024 x 512 tier, put on the Sun's unlit material in place of its flat color once the page is idle |
+| Venus | Solar System Scope, 2k_venus_atmosphere.jpg, 2048 x 1024: https://www.solarsystemscope.com/textures/download/2k_venus_atmosphere.jpg | Solar System Scope (INOVE) | CC BY 4.0 | longitude arbitrary (cloud tops, which rotate in about 4 days, not with the surface) | partly artistic cloud-top texture, not the radar surface |
+| Saturn | Solar System Scope, 2k_saturn.jpg, 2048 x 1024: https://www.solarsystemscope.com/textures/download/2k_saturn.jpg | Solar System Scope (INOVE), based on NASA/JPL/Space Science Institute Cassini imagery | CC BY 4.0 | longitude arbitrary (banded) | belts and zones only |
+| Uranus | Solar System Scope, 2k_uranus.jpg, 2048 x 1024: https://www.solarsystemscope.com/textures/download/2k_uranus.jpg | Solar System Scope (INOVE) | CC BY 4.0 | longitude arbitrary | nearly featureless, as seen by Voyager 2 |
+| Neptune | Solar System Scope, 2k_neptune.jpg, 2048 x 1024: https://www.solarsystemscope.com/textures/download/2k_neptune.jpg | Solar System Scope (INOVE) | CC BY 4.0 | longitude arbitrary | partly artistic; storm positions are not those of the simulated date |
 
 The `planetarymaps.usgs.gov/mosaic/...` URLs redirect to the USGS Astrogeology bucket
 `https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/...`, which is where the files were
@@ -73,21 +82,15 @@ textures").
   do not clearly allow redistribution in this web app, and the files are DXT-compressed derivatives of
   the public-domain maps used here anyway. Not used.
 - **Solar System Scope** (https://www.solarsystemscope.com/textures/, CC BY 4.0, up to 8192 x 4096)
-  would be allowed with attribution, but several of its maps (Venus atmosphere, Uranus, Neptune,
-  the Sun) are partly artistic; the public-domain mission products are preferred. Not used.
+  is used only where no public-domain global map exists (Sun, Venus clouds, Saturn, Uranus, Neptune);
+  several of its maps are partly artistic, and the public-domain mission products are preferred
+  everywhere else.
 
 ## Not textured (flat color), and why
 
-- **Sun**: no public-domain equirectangular photosphere map; it stays an unlit emissive disc.
-- **Venus**: the only global maps are Magellan radar mosaics of the surface; Venus as seen is
-  featureless cloud, so a radar map would misrepresent its appearance.
-- **Saturn**: no public-domain global cylindrical map of the planet was found (only regional
-  mosaics and non-map portraits). The rings are drawn from measured ring boundaries (see below).
-- **Uranus, Neptune**: no public-domain global maps (the visible discs are nearly featureless;
-  the maps in circulation are artistic or have unstated licenses).
-- **Ariel, Umbriel, Titania, Oberon**: the Voyager 2 maps found online (JPL Solar System
+- **Ariel, Umbriel, Titania, Oberon, Miranda**: the Voyager 2 maps found online (JPL Solar System
   Simulator, 1440 x 720) state no license, and no USGS public-domain release of global mosaics
-  was found; per the licensing rule they are left as colored spheres.
+  was found (the USGS Astrogeology mosaic bucket has none for the Uranian moons, checked again in December 2026), and Solar System Scope has no maps of them; per the licensing rule they are left as colored spheres.
 
 ## Saturn's rings (schematic, not an image)
 
