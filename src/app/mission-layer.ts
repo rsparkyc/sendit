@@ -21,6 +21,7 @@ import { OLD_VERSION_MESSAGE } from '../mission/objectives';
 import { snapSeparationTime, stagingIssues } from '../mission/plan';
 import { BODY_DATA } from './physics';
 import { CAMPAIGN } from '../mission/campaign';
+import { HISTORICAL, type HistoricalMission, type HistoricalEvent } from '../mission/historical';
 import type { EventKind, TrajectoryEvent } from '../mission/events';
 import { PHYSICS_MODEL, worldFromBodyData, type MissionWorld } from '../mission/world';
 import type { BodyData } from './physics';
@@ -38,9 +39,9 @@ export {
   CAMPAIGN, DEFAULT_ASCENT_TIME_S, LAUNCH_SITES, LIMITS, PAR_SCORE, initialMissionPlan, missionReplayOptions, validatePlanIssues, PHYSICS_MODEL, PLAN_FORMAT, PlanError, SAMPLE_MISSIONS,
   asymptotePlaneNormals, azimuthAllowed, azimuthForInclination, checkPlanConformance, stellarDay, decodePlan, encodePlan, evaluate, geocentricLatitudeDeg, groundRelativeAzimuthDeg,
   launchFromParams, launchPlane, launchSite, launchToParams, makePlan, orbitNormalOf, planeCrossings, replay, simulationStartOffset, validatePlan, isVehicleLaunch, vehicleStages,
-  VEHICLES, PARKING_BAND, catalogueStages, OLD_VERSION_MESSAGE, exactExp, exactLn, snapSeparationTime,
+  HISTORICAL, VEHICLES, PARKING_BAND, catalogueStages, OLD_VERSION_MESSAGE, exactExp, exactLn, snapSeparationTime,
 };
-export type { VehicleSpec };
+export type { VehicleSpec, HistoricalMission, HistoricalEvent };
 export type {
   BriefingDistance, BurnReport, CompleteMission, ConformanceIssue, LaunchInsertion, LeaderboardKeys, Engine, Evaluation, EventKind, MissionDefinition, MissionPlan, MissionWorld, Objective, ObjectiveResult, Outcome,
   AscentResult, PlanBurn, PlanFrame, PlanSeparation, PlanStart, ReplayOptions, ReplayResult, SiteOption, Spacecraft, TrajectoryEvent,

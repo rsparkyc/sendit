@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { decodePlan, encodePlan, evaluateMission, makeWorld, planErrors, replay, replayWithSamples, REPLAY_SAMPLE_STRIDE, type MissionPlan, type ReplayResult } from './mission-layer';
-import { conformance, initialPlan, launchOf, missionById, withLaunch, withLaunchRule, type MissionEntry } from './missions';
+import { conformance, initialPlan, isHistorical, launchOf, missionById, missionForLoadedPlan, withLaunch, withLaunchRule, type MissionEntry } from './missions';
 import solutions from '../../test/fixtures/campaign-solutions.json';
 import { addNode, nodesOf, updateNode, type Vec3 } from './nodes';
 import { BODY_DATA, ReplayEphemeris } from './physics';
@@ -236,4 +236,22 @@ describe('sample missions in the real world', () => {
     expect(ev.flightDeltaV).toBeLessThan(4500);
     expect(ev.deltaV).toBe(ev.ascentDeltaV + ev.flightDeltaV);
   }, 60_000);
+});
+
+describe('historical missions in the picker', () => {
+  const byId = missionById, initial = initialPlan, forLoaded = missionForLoadedPlan;
+  it('are view-only entries with their pre-built plan and no mission definition (never scored)', () => {
+    for (const id of ['historical-messenger', 'historical-parker']) {
+      const m = byId(id)!;
+      expect(m.chapter).toBe('Historical missions');
+      expect(m.def).toBeNull();
+      expect(isHistorical(id)).toBe(true);
+      const plan = initial(m, 'x');
+      expect(plan).toBe(m.historical!.plan);
+      expect(forLoaded(id, plan)).toEqual({ missionId: id, notice: null });
+      const edited = { ...plan, duration: plan.duration + 1 };
+      expect(encodePlan(edited)).not.toBe(encodePlan(plan));
+      expect(forLoaded(id, edited).missionId).toBe('sandbox');
+    }
+  });
 });

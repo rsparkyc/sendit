@@ -104,8 +104,37 @@ export const SOLID_VEHICLES: readonly VehicleSpec[] = [
   },
 ];
 
+const deltaII = parallelStage({ prop: 9 * 16800, dry: 9 * 2300, engine: eng(9 * 628e3, 278) }, eng(1054e3, 302), 77, 840);
+const deltaIVH = parallelStage({ prop: 2 * 202000, dry: 2 * 26000, engine: eng(2 * 3560e3, 412) }, eng(2065e3, 412), 242, 3500);
+
+/**
+ * Vehicles of the historical missions (src/mission/historical.ts): each has a
+ * solid kick stage on top of its liquid upper stage. Kept OUT of VEHICLES so
+ * the pinned ascent cases and the payload calibration are unchanged.
+ * APPROXIMATE: public figures (Wikipedia, which cites the user's guides), not
+ * checked against the guides.
+ */
+export const HISTORICAL_VEHICLES: readonly VehicleSpec[] = [
+  {
+    id: 'delta-ii-7925h',
+    name: 'Delta II 7925H (approximate)',
+    class: 'medium',
+    stages: [deltaII.first, stage(95550 - deltaII.coreBurned, 5680, [eng(1054e3, 302)]), stage(6000, 950, [eng(43.6e3, 319)]), solid(2010, 125, 66e3, 292)],
+    notes: 'Thor core (RS-27A, 1054 kN vacuum, 302 s) with nine GEM-46 boosters (16.8 t propellant, 628 kN, 278 s each; six ground-lit and three air-lit in reality, all nine given as firing with the core for 77 s here, serially). Delta K second stage (AJ10-118K, 43.6 kN, 319 s, restartable). Star 48B solid third stage (2.01 t, 66 kN, 292 s). 9.5 ft fairing ~0.84 t with stage 1. Flew MESSENGER (2004).',
+    sources: ['https://en.wikipedia.org/wiki/Delta_II', 'https://en.wikipedia.org/wiki/Star_48'],
+  },
+  {
+    id: 'delta-iv-heavy-star48bv',
+    name: 'Delta IV Heavy + Star 48BV (approximate)',
+    class: 'heavy',
+    stages: [deltaIVH.first, stage(202000 - deltaIVH.coreBurned, 26000, [eng(3560e3, 412)]), stage(27200, 3490, [eng(110e3, 465.5)]), solid(2010, 150, 68.6e3, 292)],
+    notes: 'Three Common Booster Cores (RS-68A, 3560 kN vacuum, 412 s; ~202 t propellant each). The two side cores burn 242 s with the centre core throttled to 58 %, given serially; the centre core then finishes at full thrust. 5 m DCSS (RL10B-2, 110 kN, 465.5 s, restartable). Star 48BV solid kick stage (2.01 t, 68.6 kN, 292 s). 5 m fairing ~3.5 t with stage 1. Flew Parker Solar Probe (2018).',
+    sources: ['https://en.wikipedia.org/wiki/Delta_IV_Heavy', 'https://en.wikipedia.org/wiki/Star_48'],
+  },
+];
+
 export function vehicleSpec(id: string): VehicleSpec {
-  const v = VEHICLES.find((x) => x.id === id) ?? SOLID_VEHICLES.find((x) => x.id === id);
+  const v = VEHICLES.find((x) => x.id === id) ?? SOLID_VEHICLES.find((x) => x.id === id) ?? HISTORICAL_VEHICLES.find((x) => x.id === id);
   if (!v) throw new Error(`unknown vehicle ${id}`);
   return v;
 }
