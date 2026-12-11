@@ -1,7 +1,7 @@
 /**
  * The campaign's reference solutions, one per (mission, offered site), as
- * kept in test/fixtures/campaign-solutions.json (printed by
- * test/mission-campaign-sites-solve.test.ts, SLOW=1). The default site's
+ * kept in test/fixtures/campaign-solutions.json (written from
+ * test/campaign-solve.test.ts by scripts/gen-campaign-sites.py). The default site's
  * solution is the mission's par (test/mission-campaign.test.ts); the others
  * are the per-site references (test/mission-campaign-sites.test.ts). They
  * live only under test/, never in the mission definitions.

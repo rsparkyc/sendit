@@ -40,7 +40,7 @@ export function niceStep(span: number, maxTicks: number): number {
 /**
  * Axis step for a window [w0, w1] (absolute s; labels are mission time from `ep`) drawn `W` px wide:
  * the finest nice step whose longest label (at ~7 px per character of the 11 px monospace font,
- * plus a gap) still fits between neighbouring ticks. Long flights get coarse, readable steps.
+ * plus a gap) still fits between neighboring ticks. Long flights get coarse, readable steps.
  */
 export function axisStep(w0: number, w1: number, ep: number, W: number, charPx = 7, gapPx = 16): number {
   const span = w1 - w0;
@@ -518,9 +518,9 @@ export class Timeline {
       sp.setAttribute('aria-label', burnTip);
       sp.dataset.tip = burnTip;
       sp.dataset.times = String(t0);
-      sp.style.setProperty('--stage', ss.colour);
+      sp.style.setProperty('--stage', ss.color);
       sp.dataset.stage = ss.tag;
-      // The tag written on the span when there is room (CSS hides it on narrow spans); colour is the second cue.
+      // The tag written on the span when there is room (CSS hides it on narrow spans); color is the second cue.
       if (staged && w > 3) sp.append(el('span', { className: 'span-tag', textContent: ss.tag }));
       sp.style.left = `${Math.max(0, x0)}%`;
       sp.style.width = `${Math.min(100 - Math.max(0, x0), Math.max(w, 0))}%`;
@@ -567,7 +567,7 @@ export class Timeline {
   }
 }
 
-/** Touch layouts: burn bars are not tap targets (too thin; the node mark at their centre is). */
+/** Touch layouts: burn bars are not tap targets (too thin; the node mark at their center is). */
 function touchUi(): boolean {
   return document.documentElement.classList.contains('touch');
 }

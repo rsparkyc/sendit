@@ -12,6 +12,9 @@
 import type { Ephemeris } from './physics';
 import { assetChunkRange } from './physics';
 import type { FromWorker, ToWorker } from './protocol';
+import { reportCore } from './core-report';
+import { coreFailed } from './core-failure';
+import { coreModule } from './core-module';
 import { chunksMissing, chunksToEvict, EMPTY, nextChunks, outsideAsset, poolSizing, type ChunkRange } from './schedule';
 
 interface Slot {
@@ -40,7 +43,10 @@ export class ChunkPool {
   private readonly pins = new Set<Pin>();
   private wantState: ViewWant = { view: 0, direction: 0, ahead: 0, flight: EMPTY };
   readonly budget: number;
-  readonly stats = { built: 0, evicted: 0, buildMs: [] as number[] };
+  /** Chunks are built by the Rust core in the workers; coreErrors: workers whose core did not load or failed. */
+  readonly stats = { built: 0, evicted: 0, buildMs: [] as number[], coreErrors: 0, lastCoreError: null as string | null };
+  /** Set once a worker's core failed: nothing more is scheduled (there is no other engine). */
+  private failed = false;
 
   constructor(
     private readonly eph: Ephemeris,
@@ -55,6 +61,11 @@ export class ChunkPool {
       const slot: Slot = { worker, busy: null };
       worker.onmessage = (ev: MessageEvent<FromWorker>) => this.onMessage(slot, ev.data);
       worker.onerror = (e) => hooks.onError(`chunk worker failed to load: ${e.message}`);
+      // The page compiles the module once (core-module.ts); each worker gets the compiled module.
+      coreModule().then(
+        (module) => worker.postMessage({ type: 'core-module', module, error: null } satisfies ToWorker),
+        (e: unknown) => worker.postMessage({ type: 'core-module', module: null, error: e instanceof Error ? e.message : String(e) } satisfies ToWorker),
+      );
       this.slots.push(slot);
     }
   }
@@ -101,6 +112,7 @@ export class ChunkPool {
   }
 
   private pump(): void {
+    if (this.failed) return;
     const free = this.slots.filter((s) => s.busy === null);
     if (free.length === 0) return;
     const inFlight = new Set(this.slots.filter((s) => s.busy !== null).map((s) => s.busy!));
@@ -112,7 +124,7 @@ export class ChunkPool {
       have, inFlight, view: w.view, direction: w.direction, ahead: w.ahead, flight: w.flight, pinned,
       radius: 3, limit: this.limit, slots: free.length + 2, maxFlight: Math.floor(this.budget / 2),
     });
-    // Outside the asset, chunks integrate from a neighbour: only worker 0, one at a time.
+    // Outside the asset, chunks integrate from a neighbor: only worker 0, one at a time.
     const outsideBusy = [...inFlight].some((k) => outsideAsset(k, this.asset));
     for (const k of ks) {
       let slot: Slot | undefined;
@@ -159,7 +171,17 @@ export class ChunkPool {
       }
       return;
     }
-    if (m.type === 'error') this.hooks.onError(m.message);
+    if (m.type === 'core-error') {
+      this.stats.coreErrors++;
+      this.stats.lastCoreError = m.message;
+      this.failed = true;
+      console.warn('sendit core (chunk pool):', m.message);
+      reportCore({ surface: 'pool', missionId: null, field: m.message || 'core error' });
+      coreFailed(m.message);
+      return;
+    }
+    // After a core failure every build answers with the same error: the banner already says it.
+    if (m.type === 'error' && !this.failed) this.hooks.onError(m.message);
     if (m.type === 'done' || (m.type === 'error' && m.k !== undefined)) {
       slot.busy = null;
       this.evict();

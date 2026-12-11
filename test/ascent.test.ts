@@ -1,20 +1,26 @@
 /**
- * Ascent model (ascent.ts): determinism, behaviour, the vehicle launch in
- * replay, the scoring quantity and the vehicle-launch mission rule.
+ * Ascent model: determinism and behavior, flown in the Rust core through its
+ * wasm export `ascent` (src/app/core-ascent.ts), which the editor's preview
+ * calls. The pinned values are what the retired TypeScript model computed.
+ * Skipped without the core's module (CI's unit job); core/scripts/test.sh runs it.
  */
 import { describe, expect, it } from 'vitest';
-import { ASCENT_BODIES, computeAscent, type AscentResult } from '../src/mission/ascent';
-import { exactExp, Hasher } from '../src/mission/exact-math';
+import { ASCENT_BODIES, type AscentResult } from '../src/mission/ascent';
+import { computeAscent } from '../src/app/core-ascent';
+import { loadTestAscent } from '../src/app/core-test-module';
+import { planAscent } from '../src/app/mission-layer';
+import { BODY_DATA } from '../src/app/physics';
+import * as STAGED from '../src/fixtures/staged-replay';
+import { Hasher } from '../src/mission/exact-math';
 import { launchGeometry, launchSite, launchToParams } from '../src/mission/launch';
 import { checkPlanConformance, fixedLaunch, vehicleLaunch, type MissionDefinition } from '../src/mission/objectives';
 import { makePlan, type MissionPlan, type Stage } from '../src/mission/plan';
-import { replay } from '../src/mission/replay';
 import { vehicleSpec, VEHICLES, withSpacecraft } from '../src/mission/vehicles';
-import { realWorld } from './helpers/real-world';
 
 const EARTH = { gm: 3.986004418e14, radius: 6378136.6 };
 const SC: Stage = { wetMass: 5000, dryMass: 1500, engines: [{ thrust: 20e3, isp: 320 }] };
 const T = 8.5e8;
+const core = await loadTestAscent();
 
 function hashAscent(a: AscentResult): string {
   const h = new Hasher();
@@ -36,13 +42,18 @@ function cases(): AscentResult[] {
   return out;
 }
 
-describe('ascent model', () => {
-  it('exactExp is accurate and inverts exactLn', () => {
-    for (let i = 0; i <= 1000; i++) {
-      const x = -700 + 1.4 * i;
-      expect(Math.abs(exactExp(x) / Math.exp(x) - 1)).toBeLessThan(1e-15);
-    }
-    expect(exactExp(0)).toBe(1);
+const hex = (x: number): string => {
+  const d = new DataView(new ArrayBuffer(8));
+  d.setFloat64(0, x);
+  return d.getUint32(0).toString(16).padStart(8, '0') + d.getUint32(4).toString(16).padStart(8, '0');
+};
+
+describe.skipIf(!core)('ascent model (the core)', () => {
+  it("the staged fixture's ascent, through the editor's planAscent, is the replay's (src/fixtures/staged-replay.ts ASCENT_HEX)", () => {
+    const plan = { ...STAGED.PLAN, format: 2 } as unknown as Parameters<typeof planAscent>[0];
+    const a = planAscent(plan, BODY_DATA);
+    if (!a || !a.ok) throw new Error(`no ascent: ${JSON.stringify(a)}`);
+    expect({ upperPropellant: hex(a.upperPropellant), deltaV: hex(a.deltaV) }).toEqual({ upperPropellant: STAGED.ASCENT_HEX.upperPropellant, deltaV: STAGED.ASCENT_HEX.deltaV });
   });
 
   it('is bit-reproducible, pinned (changing the model or its constants needs a PHYSICS_MODEL bump)', () => {
@@ -87,6 +98,39 @@ describe('ascent model', () => {
     if (!heavy.ok) expect(heavy.reason).toMatch(/thrust-to-weight/);
   });
 
+  it('lets the spacecraft finish the ascent when the lower stages fall short (#83)', () => {
+    // Falcon 9 from SLC-40, due east to 200 km, with a 30 t spacecraft: the lower stages run dry
+    // about 640 m/s short; the spacecraft (T/W 0.68) closes the gap on its own propellant.
+    const big: Stage = { wetMass: 30000, dryMass: 12000, engines: [{ thrust: 200e3, isp: 450 }] };
+    const stages = withSpacecraft(vehicleSpec('falcon-9'), big);
+    const n = stages.length;
+    const a = computeAscent(stages, { ...EARTH, altitudeM: 200e3 }, launchGeometry(launchSite('cape-canaveral'), T, 90), ASCENT_BODIES.earth);
+    if (!a.ok) throw new Error(a.reason);
+    expect(a.upperStage).toBe(n - 1);
+    expect(a.stages.length).toBe(n);
+    expect(a.stages.slice(0, n - 1).every((s) => s.separated && s.propellantLeft === 0)).toBe(true);
+    const sc = a.stages[n - 1];
+    expect(sc.separated).toBe(false);
+    expect(sc.propellantUsed).toBeGreaterThan(0);
+    expect(sc.deltaV).toBeGreaterThan(0);
+    expect(a.upperPropellant).toBe(sc.propellantLeft);
+    expect(a.massAtInsertion).toBe(12000 + a.upperPropellant);
+    // Delta-v left on the spacecraft at insertion.
+    const left = 450 * 9.80665 * Math.log(a.massAtInsertion / 12000);
+    console.log('spacecraft finishes the ascent:', JSON.stringify({ shareDv: sc.deltaV, left, prop: a.upperPropellant }));
+    expect(left).toBeGreaterThan(3300);
+    expect(left).toBeLessThan(4044);
+    const sum = a.stages.reduce((s, x) => s + x.deltaV, 0);
+    expect(Math.abs(sum - a.deltaV)).toBeLessThan(1e-6);
+  });
+
+  it('still refuses when the spacecraft runs dry too (#83)', () => {
+    const tiny: Stage = { wetMass: 30000, dryMass: 29900, engines: [{ thrust: 200e3, isp: 450 }] };
+    const a = computeAscent(withSpacecraft(vehicleSpec('falcon-9'), tiny), { ...EARTH, altitudeM: 200e3 }, launchGeometry(launchSite('cape-canaveral'), T, 90), ASCENT_BODIES.earth);
+    expect(a.ok).toBe(false);
+    if (!a.ok) expect(a.reason).toMatch(/lower stages run dry \d+ m\/s short of orbital speed, and the spacecraft runs dry too/);
+  });
+
   it('works with no atmosphere (data per body)', () => {
     const a = computeAscent([{ wetMass: 8000, dryMass: 2000, engines: [{ thrust: 45e3, isp: 311 }] }, SC], { gm: 4.9028e12, radius: 1737.4e3, altitudeM: 18e3 }, { alongTrack: 4.6, crossTrack: 0 }, ASCENT_BODIES.moon);
     expect(a.ok).toBe(true);
@@ -94,49 +138,5 @@ describe('ascent model', () => {
   });
 });
 
-describe('vehicle launch in replay', () => {
-  const { world } = realWorld();
-  const f9 = vehicleSpec('falcon-9');
-  const plan = (over: Partial<MissionPlan> = {}): MissionPlan => makePlan({
-    data: world.fingerprint, epoch: T, duration: 3 * 3600, rtol: 1e-10,
-    start: { kind: 'launch', site: 'cape-canaveral', params: launchToParams({ mode: 'parking-orbit', siteId: 'cape-canaveral', launchTime: T, azimuthDeg: 90, altitudeM: 200e3 }), ascent: 'vehicle' },
-    spacecraft: SC, lowerStages: f9.stages,
-    burns: [{ start: 1200, duration: 120, stage: 1, engine: 0, direction: [1, 0, 0], frame: { kind: 'orbital', body: 'earth' } }, { start: 2000, duration: 30, stage: 2, engine: 0, direction: [1, 0, 0], frame: { kind: 'orbital', body: 'earth' } }],
-    separations: [{ time: 1500 }],
-    ...over,
-  });
-
-  it('starts at insertion with the upper stage partly used, and scores ascent + flight', () => {
-    const r = replay(plan(), world);
-    expect(r.outcome).toBe('completed');
-    expect(r.ascent?.upperStage).toBe(1);
-    expect(r.stages[0].droppedInAscent).toBe(true);
-    expect(r.stages[1].separatedAt).toBe(1500);
-    expect(r.totalDeltaV).toBeCloseTo(r.ascent!.deltaV + r.deltaV, 9);
-    expect(r.finalState[6]).toBeLessThan(SC.wetMass);
-    console.log('vehicle launch:', JSON.stringify(r.stages), 'total delta-v', r.totalDeltaV);
-    expect(replay(plan(), world).digest).toBe(r.digest);
-  });
-
-  it('refuses a burn of a stage the ascent already dropped', () => {
-    const r = replay(plan({ burns: [{ start: 1200, duration: 10, stage: 0, engine: 0, direction: [1, 0, 0], frame: { kind: 'inertial' } }] }), world);
-    expect(r.outcome).toBe('invalid-plan');
-    expect(r.reason).toMatch(/fires stage 0, but stage 1/);
-  });
-
-  it('mission rule: fixed vehicle bit for bit, altitude band, fixed ascent parameters', () => {
-    const m: MissionDefinition = { id: 'x', title: 'x', objectives: [], scoring: { deltaVRef: 1, deltaVWeight: 1, timeRef: 1, timeWeight: 1 }, spacecraft: SC, rules: { vehicle: vehicleLaunch(f9.stages, [180e3, 400e3]) } };
-    expect(checkPlanConformance(m, plan())).toEqual([]);
-    const bad = plan({ lowerStages: [f9.stages[0], { ...f9.stages[1], dryMass: f9.stages[1].dryMass * (1 + 2 ** -52) }] });
-    expect(checkPlanConformance(m, bad).map((i) => i.code)).toEqual(['vehicle']);
-    const high = plan({ start: { kind: 'launch', site: 'cape-canaveral', params: [T, 90, 500e3, 540, 13.5, 0], ascent: 'vehicle' } });
-    expect(checkPlanConformance(m, high).map((i) => i.code)).toEqual(['launch-altitude']);
-    const free = plan({ start: { kind: 'launch', site: 'cape-canaveral', params: [T, 90, 200e3, 540, 13.5, 0] } });
-    expect(checkPlanConformance(m, free).map((i) => i.code)).toContain('start-kind');
-    // A fixed (free-delivery) mission refuses extra stages and vehicle launches.
-    const fixed: MissionDefinition = { ...m, rules: { launch: fixedLaunch(200e3) } };
-    expect(checkPlanConformance(fixed, plan()).map((i) => i.code)).toEqual(expect.arrayContaining(['vehicle', 'start-kind']));
-  });
-});
 
 const GOLDEN_ASCENT = '6da26c29d9751b7f';

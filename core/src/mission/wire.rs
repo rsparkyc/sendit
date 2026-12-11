@@ -90,7 +90,7 @@ fn stage_use(u: &StageUse) -> String {
     ])
 }
 
-fn parking(a: &AscentOk) -> String {
+pub fn parking(a: &AscentOk) -> String {
     let l = &a.losses;
     obj(&[
         ("ok", "true".into()),
@@ -117,7 +117,7 @@ fn parking(a: &AscentOk) -> String {
     ])
 }
 
-fn direct(a: &DirectOk) -> String {
+pub fn direct(a: &DirectOk) -> String {
     let l = &a.losses;
     let b = &a.burnout;
     obj(&[

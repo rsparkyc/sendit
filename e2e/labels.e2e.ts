@@ -7,7 +7,7 @@
  * test-results/labels/ (LABELS_SHOTS=<dir> overrides; LABELS_NO_ASSERT=1
  * only takes the screenshots, for comparing with an older build).
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 import { solveGeo } from './geo';
 
 const BASE = 'http://localhost:4173';

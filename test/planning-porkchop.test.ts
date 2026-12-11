@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ChebyshevEphemeris } from '../src/physics/chebyshev-ephemeris';
+import type { ChebyshevEphemeris } from '../src/physics/chebyshev-ephemeris';
+import { realEphemeris } from './helpers/real-world';
 import { J2000_BODIES } from '../src/physics/solar-system';
 import { tdbToIso, utcToTdb } from '../src/planning/bodies';
 import { computePorkchop, computePorkchopAsync, PorkchopJob, type PorkchopGrid, type PorkchopSpec } from '../src/planning/porkchop';
@@ -9,7 +10,8 @@ const DEG = 180 / Math.PI;
 let ephem: ChebyshevEphemeris;
 
 beforeAll(() => {
-  ephem = new ChebyshevEphemeris();
+  if (!realEphemeris) return;
+  ephem = realEphemeris;
   ephem.ensure(utcToTdb(2020, 1, 1), utcToTdb(2028, 1, 1));
 }, 300000);
 
@@ -29,7 +31,7 @@ function show(label: string, m: ReturnType<typeof minOfType>) {
   console.log(`${label}: C3 ${m.c3.toFixed(3)} km2/s2, ${tdbToIso(m.tDep).slice(0, 10)} -> ${tdbToIso(m.tArr).slice(0, 10)}, RLA ${m.rla.toFixed(1)} DLA ${m.dla.toFixed(2)} deg, vinf arr ${m.vInfArr.toFixed(3)} km/s`);
 }
 
-describe('porkchop', () => {
+describe.skipIf(!realEphemeris)('porkchop', () => {
   const spec2026: PorkchopSpec = {
     departure: 'Earth',
     arrival: 'mars',
@@ -107,13 +109,13 @@ describe('porkchop', () => {
     expect(p.dla).toBeCloseTo(g.dla[k], 12);
   }, 60000);
 
-  it('async computation reports progress and can be cancelled', async () => {
+  it('async computation reports progress and can be canceled', async () => {
     let calls = 0;
     const g = await computePorkchopAsync(ephem, J2000_BODIES, { ...spec2026, departureTimes: { ...spec2026.departureTimes, count: 50 }, arrivalTimes: { ...spec2026.arrivalTimes!, count: 50 } }, { chunk: 500, onProgress: () => calls++ });
     expect(calls).toBe(5);
     expect(Number.isFinite(g.c3[2499])).toBe(true);
     const ac = new AbortController();
-    const p = computePorkchopAsync(ephem, J2000_BODIES, spec2026, { chunk: 500, onProgress: (d) => { if (d >= 1000) ac.abort(new Error('cancelled')); }, signal: ac.signal });
-    await expect(p).rejects.toThrow('cancelled');
+    const p = computePorkchopAsync(ephem, J2000_BODIES, spec2026, { chunk: 500, onProgress: (d) => { if (d >= 1000) ac.abort(new Error('canceled')); }, signal: ac.signal });
+    await expect(p).rejects.toThrow('canceled');
   }, 60000);
 });

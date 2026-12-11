@@ -1,5 +1,6 @@
-//! Port of src/physics/orientation.ts (IAU rotation model, PoleTable,
-//! BodyFrame) and src/physics/earth-rotation.ts (Delta-T, Earth Rotation Angle).
+//! IAU rotation model, PoleTable and BodyFrame (ported from the former
+//! src/physics/orientation.ts, now deleted) and src/physics/earth-rotation.ts
+//! (Delta-T, Earth Rotation Angle).
 //! dmath sin/cos and exactly rounded + - * / sqrt floor only.
 //!
 //! Caches (the pole table's node cache and current interval, the body frame's
@@ -22,7 +23,7 @@ pub struct Nutation {
     pub pm: f64,
 }
 
-/// IAU rotation constants of one body (src/physics/data/iau-rotation.json).
+/// IAU rotation constants of one body (src/data/iau-rotation.json).
 #[derive(Clone, Debug)]
 pub struct IauRotation {
     pub id: String,

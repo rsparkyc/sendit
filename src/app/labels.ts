@@ -177,7 +177,7 @@ export class Labels {
       e.el.style.opacity = p.opacity < 1 && !item.occluded ? p.opacity.toFixed(2) : '';
       e.dot.style.display = item.marker ? '' : 'none';
       e.dot.style.background = item.color;
-      if (e.el.style.getPropertyValue('--mc') !== item.color) e.el.style.setProperty('--mc', item.color); // marker colour for rings and boxes (style.css)
+      if (e.el.style.getPropertyValue('--mc') !== item.color) e.el.style.setProperty('--mc', item.color); // marker color for rings and boxes (style.css)
       if (e.text.textContent !== p.text) e.text.textContent = p.text;
       e.text.style.display = p.label ? '' : 'none';
       if (p.label) {

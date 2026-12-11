@@ -9,6 +9,8 @@
  * trajectory, burn arcs, event markers and panels are redrawn from it. No
  * trajectory is ever computed any other way.
  */
+import { coreModule } from './core-module';
+import { installAscentCore, sandboxSpheres } from './core-ascent';
 import './style.css';
 import { deriveMeta } from './body-meta';
 import { OrbitCamera } from './camera';
@@ -22,12 +24,15 @@ import { Timeline } from './timeline';
 import { fromSurface, onDistanceMode, setDistanceMode } from './units';
 import { mul3 } from './body-rotation';
 import { computeFrame, frameCenter, frameKey, newFrameState, parseFrameKey, toFrame, type FrameSpec } from './frames';
+import { LAGRANGE_NAMES, lagrangeDescription, lagrangePair, lagrangePoints } from './lagrange';
 import { Hud, type Readout } from './hud';
 import { bodyOrientation, displayPole } from './orientation';
 import { Layout } from './layout';
 import { installTapLayer } from './tap';
 import { LeaderboardPanel } from './leaderboard-ui';
 import { MapInput } from './map-input';
+import { burnAxes, ManeuverGizmo, type ScreenAxis } from './gizmo';
+import { dragReach, dragSampleIndex, sampleIndexAt, type ScreenPt } from './path-drag';
 import { DOT_TAP_RADIUS, dotUnderTap, isDoubleTap, kindOfLabel, pickTarget, type PickCandidate } from './pick';
 import { poolSizing } from './schedule';
 import { objectiveBodies, statusOf } from './status';
@@ -36,7 +41,7 @@ import { formatMet, el } from './dom';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { Labels, type LabelItem } from './labels';
 import type { Placed } from './label-layout';
-import { geocentricLatitudeDeg, LAUNCH_SITES, makeWorld, REPLAY_SAMPLE_STRIDE, simulationStartOffset, snapSeparationTime, planErrors, errorCount, type EventKind, type MissionPlan } from './mission-layer';
+import { geocentricLatitudeDeg, LAUNCH_SITES, REPLAY_SAMPLE_STRIDE, WORLD_FINGERPRINT, simulationStartOffset, snapSeparationTime, planErrors, errorCount, type EventKind, type MissionPlan } from './mission-layer';
 import { initialPlan, launchOf, missionById, missionForLoadedPlan, MISSIONS } from './missions';
 import { nodesOf, separationsOf, stageAt } from './nodes';
 import { orbitAbout, OrbitPanel, type OrbitSource } from './orbit-ui';
@@ -48,15 +53,18 @@ import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
 import { anchorSegments, bodyPath, frameAt, trajectoryPath, type FrameContext, type FramePath } from './paths';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
+import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
 import { PlannerOverlay } from './planner-ui';
 import { ReplayClient } from './replay-client';
-import { sandboxSpheres } from './replay-options';
+import { coreReports } from './core-report';
 import { SceneView, UNIT } from './scene';
+import { burnLabel } from './node-names';
 import { loadSaved, parsePlanHash, planHash, save, versionNotice } from './share';
 import { Store, WARP_RATES, type AppState } from './store';
 import { isTypingTarget, matchBinding, stepLevel } from './shortcuts';
 import { TimeKeys } from './time-keys';
+import { createFullscreenButton, maybeShowInstallHint, toggleFullscreen } from './fullscreen';
 import { calendarToTdb, formatCalendar, JULIAN_YEAR, parseCalendar, tdbToCalendar, utcMsToTdb } from './time';
 import { SAMPLE_STRIDE, stateAt, trajectoryFrom, type Trajectory } from './trajectory';
 
@@ -76,6 +84,8 @@ const metrics = {
   frameIntervalMs: 0,
   /** Edit to trajectory-on-screen, ms: replay client latency plus the redraw. */
   redrawLatencyMs: 0,
+  /** Gizmo drag: edit to the first preview slice delivered, ms. */
+  previewLatencyMs: 0,
   errors: [] as string[],
 };
 let coverageVersion = 0;
@@ -99,9 +109,11 @@ const pool = new ChunkPool(eph, VIEW_LIMIT, {
 }, sizing);
 metrics.chunkMs = pool.stats.buildMs;
 
-const world = makeWorld(eph.physics, BODY_DATA);
-const fingerprint = world.fingerprint;
-const soi = new Map(sandboxSpheres().map((s) => [s.body, s.radius]));
+const fingerprint = WORLD_FINGERPRINT;
+// The sandbox spheres of influence (drawn spheres, the event list, the dominant body), from the
+// Rust core (core-ascent.ts sandboxSpheres): empty until the core is installed below, then filled
+// in place (every holder of this map sees them) and the plan re-set so everything re-renders.
+const soi = new Map<string, number>();
 
 // ---------------------------------------------------------------------------
 // Initial state: shared link (#m=..&p=..) > saved work > sandbox. View params (#t=, frame=, ...) still apply.
@@ -110,18 +122,18 @@ const params = new URLSearchParams(location.hash.slice(1));
 const earth = bodyIndex('earth');
 const home = earth >= 0 ? earth : 0;
 
-function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'parked' | 'notice'> {
+function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'parked' | 'nodeNames' | 'notice'> {
   const link = parsePlanHash(location.hash, fingerprint);
   const saved = loadSaved();
   if (link.plan) {
     const m = missionForLoadedPlan(link.missionId ?? undefined, link.plan);
-    return { missionId: m.missionId, plan: link.plan, parked: [], notice: [link.mismatch, m.notice].filter(Boolean).join('\n') || null };
+    return { missionId: m.missionId, plan: link.plan, parked: [], nodeNames: link.names, notice: [link.mismatch, m.notice].filter(Boolean).join('\n') || null };
   }
   if (saved) {
     const m = missionForLoadedPlan(saved.missionId, saved.plan);
-    return { missionId: m.missionId, plan: saved.plan, parked: saved.parked, notice: [link.error, versionNotice(saved.plan, fingerprint, 'saved'), m.notice].filter(Boolean).join('\n') || null };
+    return { missionId: m.missionId, plan: saved.plan, parked: saved.parked, nodeNames: saved.names ?? [], notice: [link.error, versionNotice(saved.plan, fingerprint, 'saved'), m.notice].filter(Boolean).join('\n') || null };
   }
-  return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), parked: [], notice: link.error };
+  return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), parked: [], nodeNames: [], notice: link.error };
 }
 
 function defaultSecondary(c: number): number {
@@ -246,7 +258,7 @@ function labelPick(key: string): void {
     showTapPop(t - store.get().plan.epoch, at.x, at.y, `${c.ascending ? 'Ascending' : 'Descending'} node: the orbit crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination. A plane change is cheapest here.`);
     return;
   }
-  if (key.startsWith('site:') || key.startsWith('ax')) {
+  if (key.startsWith('site:') || key.startsWith('ax') || key.startsWith('lp:')) {
     const m = siteAndAxisTitles.get(key);
     if (m) showTapPop(null, at.x, at.y, m);
     return;
@@ -310,6 +322,11 @@ const hud = new Hud(
     status: (s) => statusOf(s, bodyName, (id) => (orbitSrc ? orbitAbout(orbitSrc, s.t, id, 'equator') : null)),
   },
 );
+// Full screen (#79): a topbar button where the Fullscreen API exists, else (iOS Safari) an Add to Home Screen hint.
+const fullscreenBtn = createFullscreenButton();
+// In the clock row, which has room on a phone: at the topbar's end it wrapped onto a row of its own there.
+if (fullscreenBtn) (layout.topbar.querySelector('.tb-clock') ?? layout.topbar).append(fullscreenBtn);
+maybeShowInstallHint(hudRoot, layout.topbar);
 
 // Spacecraft trajectory of the latest replay. Subscribed before the panels so they see it updated.
 let trajectory: Trajectory | null = null;
@@ -344,7 +361,7 @@ function dominantBody(tMission: number): string {
 
 function shareUrl(): string | null {
   const s = store.get();
-  const h = planHash(s.missionId, s.plan);
+  const h = planHash(s.missionId, s.plan, s.nodeNames);
   return h ? `${location.origin}${location.pathname}${h}` : null;
 }
 
@@ -476,7 +493,7 @@ store.subscribe((s, p) => {
 });
 
 let viewDirty = true;
-/** Size the canvas and centre the camera's focus in the part of the map no panel covers. */
+/** Size the canvas and center the camera's focus in the part of the map no panel covers. */
 function resize(): void {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
@@ -502,8 +519,92 @@ document.addEventListener('visibilitychange', () => {
 // ---------------------------------------------------------------------------
 // Replay: every plan change is replayed in the worker
 
+/** The latest full (not preview) replay delivered: a drag preview draws its trajectory up to the edited burn. */
+let lastFullReplay: AppState['replay'] = null;
+/**
+ * Drag preview (gizmo axis drag on burn `burn`; replay-client.ts requestPreview): the slices of the newest edit
+ * so far, merged into one trajectory once per animation frame.
+ */
+const dragPreview = {
+  burn: null as number | null, used: false, slices: [] as Float64Array[], from: NaN, plan: null as MissionPlan | null, t: NaN, raf: 0,
+  /** The samples last drawn: their part past the newest preview's end is kept (the far revolutions do not blink away). */
+  drawn: null as Float64Array | null,
+  /** When the preview in flight was posted (performance.now), whether it is still flying, and a newer edit waits. */
+  sent: 0, flying: false, pending: false, timer: 0 as ReturnType<typeof setTimeout> | 0,
+};
+/**
+ * A preview in flight runs this long (ms) before a newer edit restarts it. Restarting on every drag frame flew only
+ * the first day or two after the burn, so the far revolutions (the faint band) changed only on release.
+ */
+const PREVIEW_RUN_MS = 200;
+
+function sendPreview(): void {
+  if (dragPreview.timer) clearTimeout(dragPreview.timer);
+  dragPreview.timer = 0;
+  dragPreview.pending = false;
+  const s = store.get();
+  if (dragPreview.burn === null || errorCount(planErrors(s.plan)) > 0) return;
+  dragPreview.sent = performance.now();
+  dragPreview.flying = true;
+  replayClient.requestPreview(s.plan, s.missionId, dragPreview.burn);
+}
+
+/** The edited burns flown for their planned durations (the base replay's own times are for the old plan). */
+function previewBurns(base: NonNullable<AppState['replay']>, plan: MissionPlan, burn: number): NonNullable<AppState['replay']>['result'] {
+  const burns = base.result.burns.map((b, k) => (k < burn || !plan.burns[k] ? b : { ...b, burnTime: plan.burns[k].duration }));
+  return { ...base.result, burns };
+}
+
+function flushPreview(): void {
+  dragPreview.raf = 0;
+  const base = lastFullReplay;
+  const plan = dragPreview.plan;
+  if (dragPreview.burn === null || !base || !plan) return;
+  const S = REPLAY_SAMPLE_STRIDE;
+  const bs = base.samples;
+  let n = 0;
+  while (n * S < bs.length && bs[n * S] <= dragPreview.from) n++;
+  let len = n * S;
+  for (const x of dragPreview.slices) len += x.length;
+  const samples = new Float64Array(len);
+  samples.set(bs.subarray(0, n * S));
+  let o = n * S;
+  for (const x of dragPreview.slices) {
+    samples.set(x, o);
+    o += x.length;
+  }
+  // Past the newest preview's end, the last drawn line (one edit older) until this preview gets there.
+  const prev = dragPreview.drawn;
+  let out = samples;
+  if (prev && len >= S) {
+    const end = samples[len - S];
+    let k = prev.length;
+    while (k >= S && prev[k - S] > end) k -= S;
+    if (k < prev.length) {
+      out = new Float64Array(len + prev.length - k);
+      out.set(samples);
+      out.set(prev.subarray(k), len);
+    }
+  }
+  dragPreview.drawn = out;
+  store.set({ replay: { ...base, plan, result: previewBurns(base, plan, dragPreview.burn), samples: out, evaluation: null, preview: dragPreview.t - plan.epoch }, replayStatus: 'running' });
+}
+
 const replayClient = new ReplayClient(eph, {
+  onPreview(d) {
+    if (dragPreview.burn === null) return;
+    if (d.first) dragPreview.slices = [];
+    dragPreview.slices.push(d.samples);
+    dragPreview.from = d.from;
+    dragPreview.plan = d.plan;
+    dragPreview.t = d.t;
+    if (d.first) metrics.previewLatencyMs = d.latencyMs;
+    if (!dragPreview.raf) dragPreview.raf = requestAnimationFrame(flushPreview);
+    if (d.done) dragPreview.flying = false;
+    if (dragPreview.pending && (d.done || performance.now() - dragPreview.sent >= PREVIEW_RUN_MS)) sendPreview();
+  },
   onResult(d) {
+    if (d.preview === null) lastFullReplay = { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: null };
     store.set({
       replay: { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: d.preview },
       replayStatus: d.stale || d.preview !== null ? 'running' : store.get().replayStatus,
@@ -527,17 +628,43 @@ const replayClient = new ReplayClient(eph, {
 });
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+/** The hash the app last read or wrote; anything else in the address bar is a navigation still to be handled. */
+let knownHash = location.hash;
+
 function planChanged(): void {
   const s = store.get();
-  if (errorCount(planErrors(s.plan)) === 0) replayClient.request(s.plan, s.missionId);
+  if (errorCount(planErrors(s.plan)) === 0) {
+    // A gizmo axis drag: only the flight after the edited burn changes; the worker flies it progressively.
+    if (dragPreview.burn !== null && lastFullReplay) {
+      dragPreview.used = true;
+      const age = performance.now() - dragPreview.sent;
+      if (!dragPreview.flying || age >= PREVIEW_RUN_MS) sendPreview();
+      else {
+        // The preview in flight runs on; the newest edit goes when it is done or PREVIEW_RUN_MS old.
+        dragPreview.pending = true;
+        if (!dragPreview.timer) dragPreview.timer = setTimeout(sendPreview, PREVIEW_RUN_MS - age);
+      }
+    } else replayClient.request(s.plan, s.missionId);
+  }
   else store.set({ replayStatus: 'idle' });
+  saveSoon();
+}
+
+/** Save the editor state and update the share link shortly (after a burst of edits settles). */
+function saveSoon(): void {
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveTimer = null;
     const st = store.get();
-    save(st.missionId, st.plan, st.parked);
-    const h = planHash(st.missionId, st.plan);
-    if (h && location.hash !== h) history.replaceState(null, '', h);
+    save(st.missionId, st.plan, st.parked, st.nodeNames);
+    // The address bar moved to a hash the app has not handled yet (a link pasted or navigated to, whose hashchange
+    // event is still queued): writing now would overwrite the link before the listener below sees it (#27).
+    if (location.hash !== knownHash) return;
+    const h = planHash(st.missionId, st.plan, st.nodeNames);
+    if (h && location.hash !== h) {
+      history.replaceState(null, '', h);
+      knownHash = location.hash;
+    }
   }, 250);
 }
 
@@ -546,9 +673,11 @@ function planChanged(): void {
 // was refused) does not run. Worse, the pending save above then wrote the current plan's hash over the link, so
 // even a manual reload lost it. Load the link the way a fresh page does: drop the pending save and reload.
 addEventListener('hashchange', () => {
-  if (new URLSearchParams(location.hash.slice(1)).get('p') === null) return;
   const s = store.get();
-  if (location.hash === planHash(s.missionId, s.plan)) return;
+  if (new URLSearchParams(location.hash.slice(1)).get('p') === null || location.hash === planHash(s.missionId, s.plan, s.nodeNames)) {
+    knownHash = location.hash;
+    return;
+  }
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = null;
   location.reload();
@@ -561,10 +690,24 @@ store.subscribe((s, p) => {
     store.set({ t: s.plan.epoch + met, loadingTarget: s.plan.epoch + met });
   }
   if (s.plan !== p.plan || s.missionId !== p.missionId) planChanged();
-  else if (s.parked !== p.parked) save(s.missionId, s.plan, s.parked);
+  else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames) saveSoon();
+  if (s.nodeNames !== p.nodeNames) markersDirty = true;
   if (s.selectedEvent !== p.selectedEvent || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation) markersDirty = true;
 });
 planChanged();
+// The ascent preview (planAscent: the vehicle panel, stage figures, the staging check) runs in the
+// Rust core on this thread (core-ascent.ts), from the module the page compiles once. Until the
+// instance is made it shows nothing; then the plan is re-set so everything that shows it re-renders
+// (and the staging check runs; the replay is requested again for the new plan object, usually
+// superseding the first request inside its debounce, since instantiating takes milliseconds).
+// The sandbox spheres of influence come from the same instance.
+coreModule().then(installAscentCore).then(
+  () => {
+    for (const s of sandboxSpheres() ?? []) soi.set(s.body, s.radius);
+    store.set({ plan: { ...store.get().plan } });
+  },
+  (e: unknown) => console.warn('ascent preview: the core did not load:', e instanceof Error ? e.message : e),
+);
 
 function toStride7(samples: Float64Array): Float64Array {
   const m = samples.length / REPLAY_SAMPLE_STRIDE;
@@ -618,7 +761,7 @@ function placeTapPop(x: number, y: number): void {
   tapPop.style.top = `${above >= 60 ? above : y + 20}px`;
 }
 
-new MapInput(canvas, {
+const mapInput = new MapInput(canvas, {
   rotate: (a, e) => camera.rotate(a, e),
   zoom: (f) => camera.zoom(f),
   fling: (a, e) => camera.fling(a, e),
@@ -628,7 +771,11 @@ new MapInput(canvas, {
   },
   // A click never adds a node: on the trajectory it picks that point (select, then "Add node here" or N / Enter);
   // near a marker it goes to the marker, by the same precedence as a double click (pick.ts). Bodies have no single-click action.
-  tap(x, y, type) {
+  tap: (x, y, type) => mapTap(x, y, type),
+  doubleTap: (x, y, type) => focusAt(x, y, type !== 'mouse'),
+});
+
+function mapTap(x: number, y: number, type: string): void {
     const c = pickTarget(candidatesAt(x, y, type !== 'mouse', false));
     if (!c || c.kind === 'trajectory') labels.expanded = null; // a tap away from an expanded cluster folds it
     if (!c) {
@@ -640,11 +787,7 @@ new MapInput(canvas, {
       hideTapPop();
       labelPick(c.key);
     }
-  },
-  doubleTap(x, y, type) {
-    focusAt(x, y, type !== 'mouse');
-  },
-});
+}
 
 /** Candidates under or near a client point, for pickTarget. Occluded markers and far-side trajectory points are never candidates. */
 function candidatesAt(x: number, y: number, touch: boolean, withBodies: boolean, preferKey?: string): PickCandidate[] {
@@ -696,7 +839,11 @@ function focusAt(x: number, y: number, touch: boolean, preferKey?: string): void
     if (c.key.startsWith('sep:')) store.set({ selectedSeparation: Number(c.key.slice(4)), selectedNode: null });
     if (c.key.startsWith('ev:')) store.set({ selectedEvent: Number(c.key.slice(3)) });
     if (t !== null) focusCraftAt(t);
-  } else if (c.kind === 'site') focusSite(c.key);
+  } else if (c.kind === 'site') {
+    // Lagrange points are not a camera focus (yet): a double tap explains them, as a single tap does.
+    if (c.key.startsWith('lp:')) labelPick(c.key);
+    else focusSite(c.key);
+  }
   else if (c.kind === 'body') {
     const i = Number(c.key);
     if (s.focus !== i) store.set({ focus: i });
@@ -715,7 +862,7 @@ function markerTime(key: string): number | null {
   return m ? m.t : null;
 }
 
-/** Focus the spacecraft (at time t: the time cursor moves there), at a distance that shows its neighbourhood. */
+/** Focus the spacecraft (at time t: the time cursor moves there), at a distance that shows its neighborhood. */
 function focusCraftAt(t: number | null): void {
   const s = store.get();
   camera.refocus();
@@ -730,7 +877,7 @@ function focusCraftAt(t: number | null): void {
   camera.setDistance(Math.max(5e4, Math.min(2e10, d)));
 }
 
-/** Focus Earth with the launch site facing the camera, in the centre of the view. */
+/** Focus Earth with the launch site facing the camera, in the center of the view. */
 function focusSite(key: string): void {
   const p = siteFrame.get(key);
   if (earth < 0 || !p) return;
@@ -780,6 +927,24 @@ function pickTrajectory(x: number, y: number, radius = 14): number | null {
   return bestT === null ? null : bestT - store.get().plan.epoch;
 }
 const pickScreen = { x: 0, y: 0 };
+
+/**
+ * Mission time a node drag moves to: the nearest point within a short stretch of drawn path around mission time
+ * `fromT` (path-drag.ts), so the node slides along its revolution instead of jumping to another one drawn nearby.
+ */
+function dragTrajectory(x: number, y: number, fromT: number, prevX: number, prevY: number): { t: number; at: { x: number; y: number } | null } | null {
+  const path = trajectoryPathCache;
+  if (!path || path.times.length === 0) return null;
+  const rect = canvas.getBoundingClientRect();
+  const pr = { x: 0, y: 0 };
+  const at = (i: number): ScreenPt => {
+    if (!scene.project(path.points, 3 * i, camera.position, pr) || behindBody(path.points, 3 * i)) return null;
+    return { x: pr.x + rect.left, y: pr.y + rect.top };
+  };
+  const epoch = store.get().plan.epoch;
+  const i = dragSampleIndex(at, path.times.length, sampleIndexAt(path.times, fromT + epoch), x, y, dragReach(prevX, prevY, x, y));
+  return i < 0 ? null : { t: path.times[i] - epoch, at: at(i) };
+}
 
 /** "T+… · alt … km · … m/s (Earth)": the point's mission time, altitude and speed relative to its reference body. */
 function pointReadout(tm: number): string {
@@ -849,6 +1014,61 @@ canvas.addEventListener('pointermove', (e) => {
   hoverQueued = { x: e.clientX, y: e.clientY };
 });
 
+// In-map maneuver gizmo on the selected node (gizmo.ts): axis handles change delta-v, the center grip the burn time.
+const gizmo = new ManeuverGizmo({
+  node(i) {
+    const x = nodesOf(store.get().plan)[i]?.node;
+    return x ? { dv: x.dv, t: x.t, inertial: x.frame.kind === 'inertial' } : null;
+  },
+  gesture(open) {
+    // One drag, one undo step: seal before (never merge with an earlier edit) and after (nor with a later one).
+    editor.sealHistory();
+    editor.gesture(open);
+    // While dragging, every replay runs to the end and is drawn (none is canceled for a newer edit), so the line follows the drag.
+    replayClient.setLive(open);
+    if (!open && dragPreview.burn !== null) {
+      // The drag ended: no more preview slices; the full replay of the final plan (scored) replaces the preview.
+      const used = dragPreview.used;
+      dragPreview.burn = null;
+      dragPreview.used = false;
+      dragPreview.slices = [];
+      dragPreview.drawn = null;
+      dragPreview.flying = false;
+      dragPreview.pending = false;
+      if (dragPreview.timer) clearTimeout(dragPreview.timer);
+      dragPreview.timer = 0;
+      if (dragPreview.raf) cancelAnimationFrame(dragPreview.raf);
+      dragPreview.raf = 0;
+      replayClient.endPreview();
+      const s = store.get();
+      if (used && errorCount(planErrors(s.plan)) === 0) replayClient.request(s.plan, s.missionId);
+    }
+    hideTapPop();
+  },
+  pin(i) {
+    // An axis drag changes only delta-v: the node stays at its drag-start place on the line (see rebuildMarkers).
+    const g = i === null ? undefined : nodeGeom.get(i);
+    pinnedNode = i !== null && g ? { i, pos: g.pos.slice(), axes: g.axes.slice() } : null;
+    markersDirty = true;
+  },
+  setDv: (i, dv) => {
+    // Node i flies burn i (nodesOf): its edits are previewed from that burn on.
+    dragPreview.burn = i;
+    editor.updateNode(i, { dv: [dv[0], dv[1], dv[2]] }, 'gizmo');
+  },
+  timeAt(x, y, drag) {
+    const hit = drag ? dragTrajectory(x, y, drag.t, drag.px, drag.py) : (() => { const t = pickTrajectory(x, y, 80); return t === null ? null : { t, at: null }; })();
+    return hit === null || hit.t < simulationStartOffset(store.get().plan.start) ? null : hit;
+  },
+  setTime(i, t) {
+    editor.updateNode(i, { t }, 'gizmo');
+    return store.get().selectedNode ?? i;
+  },
+  // The grip covers the node marker: its taps go to the map, sharing its double-tap tracking.
+  tap: (x, y, type) => mapInput.tapAt(x, y, type),
+});
+hudRoot.append(gizmo.root);
+
 function addNodeAt(t: number): void {
   editor.addNode(Math.round(t * 10) / 10, { kind: 'orbital', body: dominantBody(t) });
 }
@@ -882,6 +1102,7 @@ window.addEventListener('keydown', (e) => {
       return;
     case 'deleteNode': e.preventDefault(); if (i !== null) editor.removeNode(i); return;
     case 'help': hud.showKeys(); return;
+    case 'fullscreen': if (fullscreenBtn) { e.preventDefault(); void toggleFullscreen(); } return;
     case 'clearSelection':
       hideTapPop();
       store.set({ selectedNode: null, selectedSeparation: null, selectedEvent: null });
@@ -904,12 +1125,12 @@ window.addEventListener('keydown', (e) => {
 // ---------------------------------------------------------------------------
 // Paths
 
-/** Body-centred inertial frames put the centre body's north pole (at the plan epoch) up on screen. */
+/** Body-centered inertial frames put the center body's north pole (at the plan epoch) up on screen. */
 const framePole = (b: number, out: Float64Array): boolean => displayPole(b, store.get().plan.epoch, out);
 const ctx: FrameContext = { count: n, gm: BODY_GM, evaluate: (t, p, v) => eph.evaluate(t, p, v), orient: bodyOrientation, pole: framePole };
 
 interface PathState {
-  center: number; // time the window is centred on
+  center: number; // time the window is centered on
   span: number;
   coverage: number; // coverageVersion when computed
   clipped: boolean;
@@ -959,7 +1180,7 @@ function pathVisibility(frame: FrameSpec): boolean[] {
   const named = def ? objectiveBodies(def.objectives).map(idx) : [];
   const approached = listed.filter((x) => !x.distant).map((x) => idx(x.ev.body));
   approached.push(idx(s.plan.start.kind === 'state' ? s.plan.start.center : 'earth'));
-  const auto = autoPaths({ parents: PARENTS, centre: frameCenter(frame), named, approached, focus: s.focus === SPACECRAFT ? null : s.focus });
+  const auto = autoPaths({ parents: PARENTS, center: frameCenter(frame), named, approached, focus: s.focus === SPACECRAFT ? null : s.focus });
   viewOptions.setPathAuto(auto);
   return resolvePaths(BODIES.map((b) => b.id), viewSettings.pathModes, auto);
 }
@@ -994,7 +1215,7 @@ function updatePaths(t: number, frame: FrameSpec, budget: number): void {
 
 function invalidatePaths(): void {
   // Clear the drawn lines too: a path drawn in the old frame must not outlive a frame change
-  // (the new centre body is skipped by updatePaths, so its old line would otherwise stay; #4).
+  // (the new center body is skipped by updatePaths, so its old line would otherwise stay; #4).
   for (let i = 0; i < n; i++) scene.setBodyPath(i, null);
   pathState.fill(null);
   trajectoryDirty = true;
@@ -1016,7 +1237,8 @@ function rebuildTrajectory(frame: FrameSpec): void {
   trajectoryClipped = path.times.length < trajectory.n;
   trajectoryPathCache = path;
   scene.setTrajectory(anchorSegments(path.points, UNIT));
-  scene.setTrajectoryDim(r.plan !== s.plan);
+  // Dimmed while a newer edit is waiting, except during a gizmo drag: there every edit is newer than the line, which keeps up.
+  scene.setTrajectoryDim(r.plan !== s.plan && dragPreview.burn === null);
   // Burn arcs: the samples between each burn's actual ignition and cutoff.
   const arcs: (ReturnType<typeof anchorSegments>[number] & { hex: number })[] = [];
   const times = path.times;
@@ -1124,7 +1346,7 @@ function planeNormalAt(center: number, plane: string, t: number, bp: Float64Arra
   out[0] = hx / h; out[1] = hy / h; out[2] = hz / h;
   return true;
 }
-/** The node reference body: the frame's centre body, else the flight's home body. */
+/** The node reference body: the frame's center body, else the flight's home body. */
 function nodeCenter(): number {
   const c = frameCenter(store.get().frame);
   return c ?? home;
@@ -1193,6 +1415,48 @@ const fmtIn = (dt: number) => {
   return h > 48 ? `${(a / 86400).toFixed(1)} d` : h > 0 ? `${h} h ${String(m).padStart(2, '0')} m` : `${m} m ${String(sec).padStart(2, '0')} s`;
 };
 
+/** Per node of the replayed plan: its position and burn axes (rows, unit) in frame coordinates, for the gizmo. */
+const nodeGeom = new Map<number, { pos: Float64Array; axes: Float64Array }>();
+/**
+ * The node whose delta-v the gizmo is dragging, held where it was when the drag began. Its time does not change,
+ * and the path up to its burn does not depend on its delta-v, so that is its place on the trajectory; read from
+ * each (changing) replay instead, it would move with the burn while the replays lag the drag.
+ */
+let pinnedNode: { i: number; pos: Float64Array; axes: Float64Array } | null = null;
+/** Whether two plans have the same nodes at the same times (a delta-v edit; a node's time is start + duration / 2, so allow rounding): node markers of one fit the other. */
+function sameNodeTimes(a: MissionPlan, b: MissionPlan): boolean {
+  if (a === b) return true;
+  const na = nodesOf(a), nb = nodesOf(b);
+  return na.length === nb.length && na.every((x, i) => Math.abs(x.node.t - nb[i].node.t) < 1e-3 && x.stage === nb[i].stage);
+}
+const gzAxes: ScreenAxis[] = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
+const gzP = new Float64Array(3);
+const gzA = { x: 0, y: 0 };
+const gzB = { x: 0, y: 0 };
+/** The selected node's burn axes as the camera sees them now (screen direction from projecting a short step along each, depth from the view rotation), or null. */
+function projectedAxes(i: number): ScreenAxis[] | null {
+  const g = nodeGeom.get(i);
+  if (!g || !scene.project(g.pos, 0, camera.position, gzA)) return null;
+  const c = camera.position;
+  const step = 1e-3 * Math.hypot(g.pos[0] - c[0], g.pos[1] - c[1], g.pos[2] - c[2]);
+  for (let k = 0; k < 3; k++) {
+    const v = gzAxes[k];
+    scene.viewDir(g.axes, 3 * k, v);
+    for (let j = 0; j < 3; j++) gzP[j] = g.pos[j] + step * g.axes[3 * k + j];
+    if (scene.project(gzP, 0, camera.position, gzB)) {
+      // Perspective-correct screen direction; its length is irrelevant (layoutHandles normalizes it), but keep the end-on case near zero.
+      const dx = gzB.x - gzA.x, dy = gzB.y - gzA.y;
+      const l = Math.hypot(dx, dy);
+      const flat = Math.hypot(v.x, v.y);
+      if (l > 0) {
+        v.x = (dx / l) * flat;
+        v.y = (dy / l) * flat;
+      }
+    }
+  }
+  return gzAxes;
+}
+
 function rebuildMarkers(frame: FrameSpec): void {
   markersDirty = false;
   markers = [];
@@ -1229,17 +1493,35 @@ function rebuildMarkers(frame: FrameSpec): void {
       t: x.ev.t,
     });
   }
-  // Nodes of the replayed plan, at the node (burn centre), and each burn's flown ignition and cutoff.
+  // Nodes of the replayed plan, at the node (burn center), and each burn's flown ignition and cutoff.
   burnEnds = [];
-  if (r.plan === s.plan) {
+  nodeGeom.clear();
+  // Also while a delta-v drag's replays lag the plan (same nodes, same times): the node and its gizmo stay on the line.
+  if (sameNodeTimes(r.plan, s.plan)) {
     nodesOf(r.plan).forEach((x, i) => {
-      const pos = place(r.plan.epoch + x.node.t);
+      const pin = pinnedNode?.i === i ? pinnedNode : null;
+      const pos = pin ? pin.pos.slice() : place(r.plan.epoch + x.node.t);
       if (!pos) return;
+      if (pin) nodeGeom.set(i, { pos, axes: pin.axes });
+      else
+      // The burn's axes at the node (place() left the spacecraft state, the bodies and the frame at its time in st and scratch), in frame coordinates.
+      {
+        const fr = x.node.frame;
+        const bi = fr.kind === 'orbital' ? bodyIndex(fr.body) : -1;
+        const body = bi >= 0 ? [scratch.pos[3 * bi], scratch.pos[3 * bi + 1], scratch.pos[3 * bi + 2], scratch.vel[3 * bi], scratch.vel[3 * bi + 1], scratch.vel[3 * bi + 2]] : undefined;
+        const ax = burnAxes(fr.kind === 'inertial', st, body);
+        if (ax) {
+          const a = scratch.fs.axes;
+          const out = new Float64Array(9);
+          for (let k = 0; k < 3; k++) for (let j = 0; j < 3; j++) out[3 * k + j] = a[3 * j] * ax[k][0] + a[3 * j + 1] * ax[k][1] + a[3 * j + 2] * ax[k][2];
+          nodeGeom.set(i, { pos, axes: out });
+        }
+      }
       const sel = s.selectedNode === i;
       const ss = burnStyle(r.plan, x.stage);
       const staged = (r.plan.lowerStages?.length ?? 0) > 0;
       const tag = staged ? ` · ${ss.tag}` : '';
-      markers.push({ key: `node:${i}`, text: `Burn ${i + 1}${tag}`, cls: `marker node ${sel ? 'selected' : ''}`, pos, priority: sel ? 950 : 700, color: ss.colour, title: `Maneuver node ${i + 1}${staged ? `, flown by ${ss.tag}` : ''}: the centre of a planned burn. Tap to edit it, double-tap to focus it.`, t: r.plan.epoch + x.node.t });
+      markers.push({ key: `node:${i}`, text: `${burnLabel(s.nodeNames, i)}${tag}`, cls: `marker node ${sel ? 'selected' : ''}`, pos, priority: sel ? 950 : 700, color: ss.color, title: `Maneuver node ${i + 1}${staged ? `, flown by ${ss.tag}` : ''}: the center of a planned burn. Tap to edit it, double-tap to focus it.`, t: r.plan.epoch + x.node.t });
       const flown = r.result.burns[i];
       if (!flown || !(flown.burnTime > 0)) return;
       const t0 = r.plan.epoch + r.plan.burns[i].start;
@@ -1249,8 +1531,8 @@ function rebuildMarkers(frame: FrameSpec): void {
       const b = place(t1);
       if (!a || !b) return;
       const dur = flown.burnTime >= 120 ? `${(flown.burnTime / 60).toFixed(1)} min` : `${flown.burnTime.toFixed(0)} s`;
-      const start: Marker = { key: `burn:${i}:s`, text: `▶ B${i + 1}${tag} start${sel ? ` ${fmtTime(r.plan.burns[i].start, 0)}` : ''}`, cls: `marker burn-end start ${sel ? 'selected' : ''}`, pos: a, priority: sel ? 940 : 690, color: ss.colour, t: t0 };
-      const end: Marker = { key: `burn:${i}:e`, text: short ? `■ B${i + 1}${tag} cut short · ${dur} · out of propellant` : `■ B${i + 1}${tag} end · ${dur}`, cls: `marker burn-end end ${short ? 'short' : ''} ${sel ? 'selected' : ''}`, pos: b, priority: short ? 945 : sel ? 940 : 690, color: short ? MAP.failure : ss.colour, t: t1 };
+      const start: Marker = { key: `burn:${i}:s`, text: `▶ B${i + 1}${tag} start${sel ? ` ${fmtTime(r.plan.burns[i].start, 0)}` : ''}`, cls: `marker burn-end start ${sel ? 'selected' : ''}`, pos: a, priority: sel ? 940 : 690, color: ss.color, t: t0 };
+      const end: Marker = { key: `burn:${i}:e`, text: short ? `■ B${i + 1}${tag} cut short · ${dur} · out of propellant` : `■ B${i + 1}${tag} end · ${dur}`, cls: `marker burn-end end ${short ? 'short' : ''} ${sel ? 'selected' : ''}`, pos: b, priority: short ? 945 : sel ? 940 : 690, color: short ? MAP.failure : ss.color, t: t1 };
       burnEnds.push({ node: `node:${i}`, start, end });
     });
     // Separations: where a stage is dropped (distinct from burns and events: teal, scissors).
@@ -1283,6 +1565,8 @@ const ROT_S = new Float64Array(9);
 /** "Cape Canaveral SFS SLC-40, Florida, USA" -> "Cape Canaveral". */
 const ROT_F = new Float64Array(9);
 const sitePos = new Float64Array(3);
+const lagrangeIcrf = new Float64Array(15);
+const lagrangeFrame = new Float64Array(3);
 
 /**
  * Whether a frame-coordinate point is hidden behind a body as seen from the
@@ -1379,7 +1663,7 @@ function readout(title: string, p: ArrayLike<number>, po: number, v: ArrayLike<n
   const ov = c === null ? fs.originVel : vel.subarray(3 * c, 3 * c + 3);
   return {
     title,
-    relativeTo: c === null ? 'barycentre' : BODIES[c].name,
+    relativeTo: c === null ? 'barycenter' : BODIES[c].name,
     relativeId: c === null ? null : BODIES[c].id,
     distance: Math.hypot(p[po] - ox[0], p[po + 1] - ox[1], p[po + 2] - ox[2]),
     speed: Math.hypot(v[vo] - ov[0], v[vo + 1] - ov[1], v[vo + 2] - ov[2]),
@@ -1394,7 +1678,7 @@ function phaseAt(t: number): string {
   for (let i = 0; i < r.plan.burns.length; i++) {
     const b = r.plan.burns[i];
     const flown = r.result.burns[i]?.burnTime ?? 0;
-    if (tm >= b.start && tm <= b.start + flown) return `Burn ${i + 1}`;
+    if (tm >= b.start && tm <= b.start + flown) return r.plan === store.get().plan ? burnLabel(store.get().nodeNames, i) : `Burn ${i + 1}`;
   }
   return 'Coast';
 }
@@ -1597,6 +1881,19 @@ function tick(now: number): void {
         }
       }
     }
+    // Lagrange points of the rotating frame's pair (or the focused body's): fixed in that frame.
+    const lp = lagrangePair(viewSettings.lagrange, frame, s.focus === SPACECRAFT ? null : s.focus, PARENTS);
+    if (lp && lagrangePoints(lp[0], lp[1], pos, vel, BODY_GM, lagrangeIcrf)) {
+      const [pa, pb] = [BODIES[lp[0]].name, BODIES[lp[1]].name];
+      for (let k = 0; k < 5; k++) {
+        toFrame(fs, lagrangeIcrf, 3 * k, lagrangeFrame, 0);
+        const on = scene.project(lagrangeFrame, 0, camera.position, proj);
+        const key = `lp:${lp[0]}:${lp[1]}:${k}`;
+        const title = lagrangeDescription(k, pa, pb);
+        siteAndAxisTitles.set(key, title);
+        items.push({ key, text: LAGRANGE_NAMES[k], color: MAP.lagrange, priority: 450, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: 'marker lagrange', title, occluded: on && behindBody(lagrangeFrame, 0) });
+      }
+    }
     // Reference geometry overlays.
     items.push(...overlays(t, s.focus));
     // Burn ends: expanded once ignition and cutoff are 28 px apart on screen, else the single "Burn N" marker stands for both.
@@ -1611,6 +1908,13 @@ function tick(now: number): void {
     lastLayout = labels.update(items, { cursor: t, fadeScale: Math.max(1800, s.plan.duration * 0.08), discs, touch: document.documentElement.classList.contains('touch') });
     lastFramePos.set(framePos);
     lastItems = items;
+    // The maneuver gizmo sits on the selected node's marker (kept in place while a replay of an edit is in flight).
+    {
+      const sel = s.selectedNode;
+      const it = sel === null ? undefined : items.find((x) => x.key === `node:${sel}` && x.onScreen && !x.occluded);
+      const rc = canvas.getBoundingClientRect();
+      gizmo.update(sel, it ? { x: it.x + rc.left, y: it.y + rc.top } : null, !s.replay || s.replay.plan !== s.plan, sel === null || !it ? null : projectedAxes(sel));
+    }
     // A picked trajectory point: the popover follows the spacecraft (which is at that point); it closes when time moves on.
     if (tapPick && !tapPop.hidden) {
       const tp = s.plan.epoch + tapPick.t;
@@ -1623,8 +1927,8 @@ function tick(now: number): void {
 
     // Readouts.
     const ro: Readout[] = [];
-    // The focused body: its distance from the frame's centre (none when it is the centre: an "altitude" of minus its radius says nothing).
-    if (s.focus !== SPACECRAFT) ro.push(frameCenter(frame) === s.focus ? { title: BODIES[s.focus].name, relativeTo: '—', distance: NaN, speed: NaN, extra: 'Centre of the current frame.' } : readout(BODIES[s.focus].name, pos, 3 * s.focus, vel, 3 * s.focus, frame));
+    // The focused body: its distance from the frame's center (none when it is the center: an "altitude" of minus its radius says nothing).
+    if (s.focus !== SPACECRAFT) ro.push(frameCenter(frame) === s.focus ? { title: BODIES[s.focus].name, relativeTo: '—', distance: NaN, speed: NaN, extra: 'Center of the current frame.' } : readout(BODIES[s.focus].name, pos, 3 * s.focus, vel, 3 * s.focus, frame));
     const r = s.replay;
     if (r && trajectory) {
       if (scVisible) {
@@ -1670,7 +1974,7 @@ Object.assign(window, {
     camera,
     /** Rows of the current plotting frame's axes in ICRF (row-major 3x3); frame z is screen up. */
     frameAxes: (): number[] => Array.from(fs.axes),
-    /** Client px of a body's centre and of the end of its north pole axis (1.8 radii out, ICRF pole at the time cursor), or null. */
+    /** Client px of a body's center and of the end of its north pole axis (1.8 radii out, ICRF pole at the time cursor), or null. */
     poleOnScreen(body: string): { cx: number; cy: number; nx: number; ny: number } | null {
       const b = bodyIndex(body);
       const t = store.get().t;
@@ -1679,7 +1983,7 @@ Object.assign(window, {
       const c = framePos.subarray(3 * b, 3 * b + 3);
       const R = 1.8 * BODIES[b].radius;
       const end = [0, 0, 0];
-      // Pole tip in frame coordinates: centre + R * (axes * pole).
+      // Pole tip in frame coordinates: center + R * (axes * pole).
       const a = fs.axes;
       const pz = [m[2], m[5], m[8]];
       for (let k = 0; k < 3; k++) end[k] = c[k] + R * (a[3 * k] * pz[0] + a[3 * k + 1] * pz[1] + a[3 * k + 2] * pz[2]);
@@ -1693,8 +1997,13 @@ Object.assign(window, {
     pool,
     planner,
     replayStats: replayClient.stats,
-    /** Rust core shadow mode (core-flag.ts; off unless ?core=shadow): replays compared, mismatches. */
+    /** Rust core in the replay worker: runs, errors, the last error. */
     coreStats: replayClient.core,
+    /** Core errors reported to the server (core-report.ts; sent from production builds only). */
+    coreReports,
+    /** The planner worker on the Rust core: propagations, errors. */
+    coreFailure,
+    plannerCoreStats: planner.coreStats,
     nodesOf: () => nodesOf(store.get().plan),
     /** The current plan's problems as messages (empty: replayable). A plan with errors is never replayed, so tests waiting for a settled replay check this first. */
     planErrors: (): string[] => { const e = planErrors(store.get().plan); return [...e.plan, ...[...e.burns].flatMap(([i, m]) => m.map((x) => `burns[${i}]: ${x}`)), ...[...e.separations].flatMap(([j, m]) => m.map((x) => `separations[${j}]: ${x}`))]; },
@@ -1736,6 +2045,8 @@ Object.assign(window, {
     warpRate: () => WARP_RATES[store.get().warpIndex],
     /** What a tap on a map label or marker does (labelPick), for tests. */
     pickLabel: (key: string) => labelPick(key),
+    /** The maneuver gizmo's handle offsets from the node (px), in handle order, for tests. */
+    gizmoSpots: () => gizmo.handleSpots.map((q) => ({ ...q })),
     /** The label layout's cluster radius in the last frame (px; 22 in touch mode, 7 with a mouse), and its clusters. */
     labelState: () => ({ clusterRadius: labels.clusterRadius, expanded: labels.expanded, clusters: lastLayout.filter((p) => p.clusterSize > 0).map((p) => ({ key: p.key, x: p.x, y: p.y, size: p.clusterSize })) }),
     /** Screen disc (client px) of a body this frame, or null. */

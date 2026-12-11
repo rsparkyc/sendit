@@ -20,7 +20,7 @@ import { Tuner } from './tuner';
 import { parseDecimal } from './decimal';
 import { tooShort, objectiveBodies, finalOrbit } from './status';
 import { stageChip, stageStyle } from './palette';
-import { bandFromCentre, bodyRadius, convertText, distanceMode, fromCentre, fromSurface, onDistanceMode } from './units';
+import { bandFromCenter, bodyRadius, convertText, distanceMode, fromCenter, fromSurface, onDistanceMode } from './units';
 import { eventLabel, listEvents, type ListedEvent } from './events-view';
 import { groupCrossings, type PlaneCrossing } from './plane-nodes';
 import { formatDistance, formatSpeed } from './format';
@@ -47,6 +47,7 @@ export function siteSummary(def: MissionDefinition, site: string): string | null
 import { conformance, craftPerformance, launchOf, missionById, MISSIONS, SPACECRAFT_PRESETS } from './missions';
 import { budget, dvMagnitude, elementsFromState, nodesOf, separationOffer, separationRefusal, separationsOf, stageAt, stateFromElements, type OrbitElements } from './nodes';
 import { stageRows } from './vehicle';
+import { burnLabel, NAME_MAX } from './node-names';
 import { LaunchFeedback } from './vehicle-ui';
 import { clampAzimuth, corridorLabel } from './launch-limits';
 import { BODIES, bodyIndex } from './physics';
@@ -242,17 +243,17 @@ export class MissionPanel {
 /** A briefing's structured distance in the player's convention (altitude or radius). */
 function briefingDistance(d: BriefingDistance): string {
   if (d.kind === 'altitude') return fromSurface(d.value, d.body);
-  if (d.kind === 'radius') return fromCentre(d.value, d.body);
-  return bandFromCentre(d.lo + bodyRadiusOf(d.body), d.hi + bodyRadiusOf(d.body), d.body);
+  if (d.kind === 'radius') return fromCenter(d.value, d.body);
+  return bandFromCenter(d.lo + bodyRadiusOf(d.body), d.hi + bodyRadiusOf(d.body), d.body);
 }
 
 const bodyRadiusOf = (id: string) => { const i = bodyIndex(id); return i >= 0 ? BODIES[i].refRadius : 0; };
 
 function objectiveText(o: Objective): string {
   switch (o.kind) {
-    case 'flyby': return `Fly by ${bodyName(o.body)}${o.minAltitude !== undefined || o.maxAltitude !== undefined ? ` at ${bandFromCentre((o.minAltitude ?? 0) + bodyRadiusOf(o.body), (o.maxAltitude ?? Infinity) + bodyRadiusOf(o.body), o.body)}` : ''}`;
-    case 'visit': return `Pass within ${fromCentre(o.within, o.body)} of ${bodyName(o.body)}`;
-    case 'orbit': return `Orbit ${bodyName(o.body)}: periapsis ${bandFromCentre(o.periapsis[0], o.periapsis[1], o.body)}, apoapsis ${bandFromCentre(o.apoapsis[0], o.apoapsis[1], o.body)}${o.inclination ? `, inclination ${o.inclination[0]}–${o.inclination[1]}°` : ''}, ${o.revolutions} revolutions`;
+    case 'flyby': return `Fly by ${bodyName(o.body)}${o.minAltitude !== undefined || o.maxAltitude !== undefined ? ` at ${bandFromCenter((o.minAltitude ?? 0) + bodyRadiusOf(o.body), (o.maxAltitude ?? Infinity) + bodyRadiusOf(o.body), o.body)}` : ''}`;
+    case 'visit': return `Pass within ${fromCenter(o.within, o.body)} of ${bodyName(o.body)}`;
+    case 'orbit': return `Orbit ${bodyName(o.body)}: periapsis ${bandFromCenter(o.periapsis[0], o.periapsis[1], o.body)}, apoapsis ${bandFromCenter(o.apoapsis[0], o.apoapsis[1], o.body)}${o.inclination ? `, inclination ${o.inclination[0]}–${o.inclination[1]}°` : ''}, ${o.revolutions} revolutions`;
     case 'reentry': return `Enter ${bodyName(o.body)}'s atmosphere${o.maxSpeed !== undefined ? ` below ${(o.maxSpeed / 1000).toFixed(1)} km/s` : ''}`;
     case 'return': return `Return to ${bodyName(o.body)} (below ${fromSurface(o.maxAltitude, o.body)})`;
     case 'escape': return `Escape ${bodyName(o.body)} at ≥ ${o.minSpeed} m/s excess`;
@@ -339,7 +340,7 @@ export class StartPanel {
     }, 'az-input');
     this.alt = numInput('Parking orbit altitude above Earth’s reference (equatorial) radius, km', '1', (v) => {
       const l = launch();
-      // The field follows the distance convention: radius from Earth's centre in radius mode.
+      // The field follows the distance convention: radius from Earth's center in radius mode.
       const altM = v * 1000 - (distanceMode() === 'radius' ? bodyRadius('earth') : 0);
       if (!l || !(altM > 0)) return;
       // Within the mission's band (clamped, with a note) or what a launch accepts in Sandbox.
@@ -508,7 +509,7 @@ export class StartPanel {
       // A mission fixes the parking orbit (rules.launch): shown read-only.
       const fixed = missionById(this.ctx.store.get().missionId)?.def?.rules.launch;
       this.alt.disabled = !!fixed;
-      this.alt.title = fixed ? `Fixed by this mission: parking orbit at ${fromSurface(fixed.altitudeM, 'earth')}` : `Parking orbit ${radiusMode ? 'radius from Earth’s centre' : 'altitude above Earth’s reference (equatorial) radius'}, km`;
+      this.alt.title = fixed ? `Fixed by this mission: parking orbit at ${fromSurface(fixed.altitudeM, 'earth')}` : `Parking orbit ${radiusMode ? 'radius from Earth’s center' : 'altitude above Earth’s reference (equatorial) radius'}, km`;
       const band = missionById(this.ctx.store.get().missionId)?.def?.rules.vehicle?.altitude;
       setText(this.altNote, fixed ? `Parking orbit fixed by this mission (${fromSurface(fixed.altitudeM, 'earth')}); ascent ${fixed.ascentTimeS} s, ${fixed.downrangeDeg}° downrange.` : band ? `This mission allows a parking orbit from ${fromSurface(band[0], 'earth')} to ${fromSurface(band[1], 'earth')}: lower is cheaper to reach.` : '');
       setText(this.corridor, `Range-safety azimuths ${site.azimuthMinDeg}° → ${site.azimuthMaxDeg}° (clockwise)${site.azimuthApproximate ? ', approximate' : ''}`);
@@ -644,6 +645,7 @@ export class NodesPanel {
   private readonly dvTuners: Tuner[] = [];
   private readonly frameSel = el('select', { title: 'Reference body of the orbital frame (prograde, normal, radial are relative to it)' });
   private readonly engineSel = el('select', { title: 'Engine' });
+  private readonly nameInput = el('input', { type: 'text', className: 'node-name', maxLength: NAME_MAX, autocomplete: 'off', spellcheck: false, enterKeyHint: 'done' });
   private readonly readout = el('div', { className: 'node-readout' });
   private readonly nodeErr = el('div', { className: 'error' });
   private readonly sepDetail = el('div', { className: 'sep-detail' });
@@ -662,6 +664,27 @@ export class NodesPanel {
       const frame: PlanFrame = this.frameSel.value === '@inertial' ? { kind: 'inertial' } : { kind: 'orbital', body: this.frameSel.value };
       ctx.editor.updateNode(i, { frame });
     };
+    // Rename: every keystroke updates the name; one visit to the field (focus .. blur) is one undo step, however
+    // slowly it is typed or however long the page stalls between keys (a history gesture, like a drag). The field is
+    // not rewritten while it has focus, so trailing spaces typed mid-word survive the sanitizing.
+    this.nameInput.setAttribute('aria-label', 'Burn name');
+    this.nameInput.oninput = () => {
+      const i = ctx.store.get().selectedNode;
+      if (i !== null) ctx.editor.renameNode(i, this.nameInput.value);
+    };
+    this.nameInput.onfocus = () => {
+      ctx.editor.sealHistory();
+      ctx.editor.gesture(true);
+    };
+    this.nameInput.onblur = () => {
+      ctx.editor.gesture(false);
+      ctx.editor.sealHistory();
+      this.render();
+    };
+    this.nameInput.onkeydown = (e) => {
+      if (e.key === 'Enter') this.nameInput.blur();
+      e.stopPropagation(); // typing a name must not trigger the map's keyboard shortcuts
+    };
     this.engineSel.onchange = () => {
       const i = ctx.store.get().selectedNode;
       if (i !== null) ctx.editor.updateNode(i, { engine: Number(this.engineSel.value) });
@@ -674,7 +697,7 @@ export class NodesPanel {
     };
     this.timeTuner = new Tuner({
       label: 'Time',
-      title: 'Burn centre, mission elapsed time: "T+1d 02:03:04", "3h 20m", or seconds',
+      title: 'Burn center, mission elapsed time: "T+1d 02:03:04", "3h 20m", or seconds',
       inputClass: 'met-input',
       inputMode: 'text',
       levels: T_LEVELS,
@@ -725,7 +748,7 @@ export class NodesPanel {
       nodeAction('Disable', 'toggle', 'Disable this node (kept below, Enable brings it back)', () => { const i = sel(); if (i !== null) ctx.editor.disableNode(i); }),
       nodeAction('Delete node', 'danger', 'Delete this node (Delete key; Undo brings it back)', () => { const i = sel(); if (i !== null) ctx.editor.removeNode(i); }),
       btn('Target flyby…', () => { const i = sel(); if (i !== null) ctx.openPlanner?.('target', i); }, 'Correct this burn toward a closest-approach altitude at a body'));
-    this.detail.append(this.timeTuner.root, ...this.dvTuners.map((t) => t.root), row('Frame', this.frameSel), row('Engine', this.engineSel), actions, this.nodeErr, this.readout);
+    this.detail.append(row('Name', this.nameInput), this.timeTuner.root, ...this.dvTuners.map((t) => t.root), row('Frame', this.frameSel), row('Engine', this.engineSel), actions, this.nodeErr, this.readout);
     const addCursor = btn('+ Node at cursor', () => this.addAtCursor(), 'Add a burn at the time cursor (or click the trajectory)');
     this.addSepBtn = btn('✂ Separation at cursor', () => this.addSepAtCursor(), 'Drop the active stage at the time cursor (with whatever propellant it still holds)');
     this.addSepBtn.classList.add('sep-add');
@@ -772,7 +795,7 @@ export class NodesPanel {
     syncHistory();
     this.root = section('Maneuver nodes', 'nodes', this.planErr, el('div', { className: 'row wrap' }, addCursor, this.addSepBtn, el('span', { className: 'hint', textContent: 'or pick a point on the trajectory' }), planner, el('span', { className: 'hist-group' }, this.undoBtn, this.redoBtn)), this.list, this.detail, this.sepDetail, this.parked);
     ctx.store.subscribe((s, p) => {
-      if (s.plan !== p.plan || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.parked !== p.parked) this.render();
+      if (s.plan !== p.plan || s.nodeNames !== p.nodeNames || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.parked !== p.parked) this.render();
     });
     this.render();
   }
@@ -824,7 +847,7 @@ export class NodesPanel {
   // Kept list rows (by burn index, separation index, offer after burn i): built once, updated in place.
   private readonly emptyHint = el('div', { className: 'hint' });
   private lastReports: readonly { deltaV: number; burnTime: number; propellant: number }[] | null = null;
-  private readonly burnRows = new Map<number, { el: HTMLElement; chip: HTMLElement; chipKey: string; met: HTMLElement; dv: HTMLElement; frame: HTMLElement; act: HTMLElement; err: HTMLElement }>();
+  private readonly burnRows = new Map<number, { el: HTMLElement; chip: HTMLElement; chipKey: string; name: HTMLElement; met: HTMLElement; dv: HTMLElement; frame: HTMLElement; act: HTMLElement; err: HTMLElement }>();
   private readonly sepRows = new Map<number, { el: HTMLElement; met: HTMLElement; what: HTMLElement; drops: HTMLElement; err: HTMLElement }>();
   private readonly offers = new Map<number, { el: HTMLElement; btn: HTMLButtonElement }>();
 
@@ -858,13 +881,14 @@ export class NodesPanel {
     const frame = el('span', { className: 'nframe' });
     const act = el('span', { className: 'nact' });
     const err = el('div', { className: 'nerr' });
-    const row = el('div', { className: 'node-row', dataset: { index: String(i) } }, el('span', { className: 'nidx', textContent: `#${i + 1}` }), chip, met, dv, frame, act);
+    const name = el('span', { className: 'nname' });
+    const row = el('div', { className: 'node-row', dataset: { index: String(i) } }, el('span', { className: 'nidx', textContent: `#${i + 1}` }), name, chip, met, dv, frame, act);
     row.onclick = () => this.ctx.store.set({ selectedNode: i, selectedSeparation: null });
     activatable(row, `Burn ${i + 1}`);
     row.append(el('span', { className: 'nrow-acts' },
       nodeAction('Disable', 'toggle', `Disable burn ${i + 1}`, () => this.ctx.editor.disableNode(i)),
       nodeAction('Delete', 'danger', `Delete burn ${i + 1}`, () => this.ctx.editor.removeNode(i))), err);
-    r = { el: row, chip, chipKey: '?', met, dv, frame, act, err };
+    r = { el: row, chip, chipKey: '?', name, met, dv, frame, act, err };
     this.burnRows.set(i, r);
     return r;
   }
@@ -927,7 +951,9 @@ export class NodesPanel {
     };
     // Replay-derived numbers keep their last value (dimmed) while a new replay is pending.
     if (reports && reports.length === infos.length) this.lastReports = reports;
-    const shown = reports ?? (this.lastReports && this.lastReports.length === infos.length ? this.lastReports : null);
+    // A drag preview flies only the trajectory, not the burns' reports: the old ones would read as this edit's (pending: '…').
+    const previewing = !!s.replay && s.replay.preview !== null && s.replay.plan === plan;
+    const shown = reports ?? (!previewing && this.lastReports && this.lastReports.length === infos.length ? this.lastReports : null);
     const stale = !reports;
     let si = 0;
     infos.forEach((x, i) => {
@@ -944,6 +970,12 @@ export class NodesPanel {
         r.chip.replaceChildren(...(staged && st ? [stageChip(x.stage, st.isSpacecraft, st.tag, `Fired by ${st.name}`)] : []));
         r.chip.hidden = !chipKey;
       }
+      // Names are untrusted text (share links): textContent only.
+      const nm = s.nodeNames[i] ?? '';
+      setText(r.name, nm);
+      r.name.hidden = !nm;
+      r.name.title = nm;
+      r.el.setAttribute('aria-label', `${burnLabel(s.nodeNames, i)} at ${fmtTime(x.node.t, 0)}`);
       setText(r.met, fmtTime(x.node.t, 0));
       r.met.title = otherTime(x.node.t);
       setText(r.dv, fmtDvFine(dvMagnitude(x.node.dv)));
@@ -977,8 +1009,10 @@ export class NodesPanel {
     if (x && i !== null) {
       const stage = rows[x.stage];
       const engines = (x.stage === rows.length - 1 ? plan.spacecraft : plan.lowerStages?.[x.stage] ?? plan.spacecraft).engines;
+      this.nameInput.placeholder = `Burn ${i + 1}`;
+      if (document.activeElement !== this.nameInput) this.nameInput.value = s.nodeNames[i] ?? '';
       this.timeTuner.setValue(fmtTime(x.node.t, 1));
-      this.timeTuner.input.title = `Burn centre (${otherTime(x.node.t)}): type a MET "T+1d 02:03:04", "3h 20m", seconds, or a date (UTC or TDB)`;
+      this.timeTuner.input.title = `Burn center (${otherTime(x.node.t)}): type a MET "T+1d 02:03:04", "3h 20m", seconds, or a date (UTC or TDB)`;
       setValue(this.frameSel, x.node.frame.kind === 'orbital' ? x.node.frame.body : '@inertial');
       const engKey = engines.map((e) => `${e.thrust}/${e.isp}`).join();
       if (this.engineSel.dataset.key !== engKey) {
@@ -996,7 +1030,7 @@ export class NodesPanel {
       const fired = this.kv('fired', 'Fired by', staged && stage ? `${stage.tag} · ${stage.name}` : '');
       fired.row.hidden = !(staged && stage);
       fired.b.className = 'nstage-name';
-      if (staged && stage) fired.b.style.setProperty('--stage', stageStyle(x.stage, stage.isSpacecraft, stage.tag).colour);
+      if (staged && stage) fired.b.style.setProperty('--stage', stageStyle(x.stage, stage.isSpacecraft, stage.tag).color);
       this.kv('req', 'Requested Δv', fmtDvFine(req));
       const rd = this.kv('rep', 'Replay Δv (expended)', rep ? fmtDvFine(rep.deltaV) : reports ? 'not flown' : '…');
       rd.b.className = rep && Math.abs(rep.deltaV - req) > 0.05 * Math.max(1, req) ? 'warn' : '';
@@ -1034,6 +1068,7 @@ export class NodesPanel {
       s.parked.forEach((n, k) => {
         this.parked.append(el('div', { className: 'node-row parked-row' },
           el('span', { className: 'nidx', textContent: 'off' }),
+          ...(n.name ? [el('span', { className: 'nname', textContent: n.name, title: n.name })] : []),
           el('span', { className: 'nmet', textContent: fmtTime(n.t, 0) }),
           el('span', { className: 'ndv', textContent: fmtDvFine(dvMagnitude(n.dv)) }),
           el('span', { className: 'nrow-acts' },
@@ -1296,7 +1331,7 @@ export class ResultsPanel {
       const fate = x.droppedInAscent ? 'dropped in the ascent' : x.separatedAt !== null ? `separated ${fmtTime(x.separatedAt, 0)}` : 'to the end';
       const orbit = res.ascent && res.ascent.upperStage === x.stage ? ' · reached orbit' : '';
       const ss = stageStyle(x.stage, !!row?.isSpacecraft, row?.tag);
-      return `<div class="kv stage-line"><span><span class="nstage" style="--stage:${ss.colour}">${esc(ss.tag)}</span> ${esc(row?.name ?? '')}</span><b>Δv ${fmtDv(x.deltaV)}${x.ascentDeltaV > 0 && x.ascentDeltaV < x.deltaV - 0.05 ? ` (ascent ${fmtDv(x.ascentDeltaV)})` : ''} · ${fmtKg(x.propellantUsed)} used · ${fmtKg(x.propellantLeft)} left · ${fate}${orbit}</b></div>`;
+      return `<div class="kv stage-line"><span><span class="nstage" style="--stage:${ss.color}">${esc(ss.tag)}</span> ${esc(row?.name ?? '')}</span><b>Δv ${fmtDv(x.deltaV)}${x.ascentDeltaV > 0 && x.ascentDeltaV < x.deltaV - 0.05 ? ` (ascent ${fmtDv(x.ascentDeltaV)})` : ''} · ${fmtKg(x.propellantUsed)} used · ${fmtKg(x.propellantLeft)} left · ${fate}${orbit}</b></div>`;
     }).join('') : '';
     this.table.innerHTML =
       (res.launch ? `<div class="kv"><span>Orbit insertion (replay)</span><b>${esc(fmtTime(res.launch.t - r.plan.epoch, 0))}${res.launch.inclinationDeg !== undefined ? ` · inclination ${res.launch.inclinationDeg.toFixed(2)}°` : ''}</b></div>` : '') +

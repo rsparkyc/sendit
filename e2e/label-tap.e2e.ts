@@ -7,7 +7,7 @@
  * radius, 22 px against 7 px with a mouse) and screenshots it with clusters
  * on screen. Screenshots go to test-results/label-tap/.
  */
-import { devices, expect, test, type Page } from '@playwright/test';
+import { devices, expect, test, type Page } from './test';
 import { frames, settleCamera } from './view';
 
 const BASE = 'http://localhost:4173';
@@ -125,7 +125,7 @@ for (const [size, use] of [
     test(`${size}: another label's text laid over a cluster's dot does not take the tap; the cluster expands`, async ({ page }) => {
       const touch = size === 'phone';
       const c = await setUp(page);
-      // Build the overlap on purpose: a stylesheet rule (it outlasts relayouts) centres another shown label's text on
+      // Build the overlap on purpose: a stylesheet rule (it outlasts relayouts) centers another shown label's text on
       // the cluster's dot. That text is a click target of its own.
       const other = await page.evaluate(([cx, cy, ck]) => {
         const texts = [...document.querySelectorAll<HTMLElement>('#labels .label:not(.occluded) .text')].filter((t) => {

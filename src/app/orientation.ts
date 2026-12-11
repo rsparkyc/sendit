@@ -31,11 +31,11 @@ const POLE_CACHE = new Map<string, Float64Array | null>();
 const POLE_M = new Float64Array(9);
 
 /**
- * North pole (unit, ICRF) used as screen "up" in a body-centred inertial frame,
+ * North pole (unit, ICRF) used as screen "up" in a body-centered inertial frame,
  * taken at a fixed epoch (the plan epoch) so the view does not drift during
  * playback; the pole moves negligibly over a mission. The IAU north pole as
  * given (Venus, Uranus and Pluto point to the ecliptic south). False for the
- * Sun (Sun-centred views keep ecliptic north) and bodies without a rotation model.
+ * Sun (Sun-centered views keep ecliptic north) and bodies without a rotation model.
  */
 export function displayPole(body: number, epoch: number, out: Float64Array): boolean {
   const key = `${body}:${epoch}`;

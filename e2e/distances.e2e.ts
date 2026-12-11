@@ -5,8 +5,8 @@
  * trajectory readouts, titles and accessible names) at desktop and phone
  * sizes, and checks that:
  *  - no distance in km to a body appears without its word: "alt" /
- *    "altitude" / "Altitude above", "radius" / "Radius from …’s centre",
- *    "from the centre", "from barycentre", or AU / the Sun's centre;
+ *    "altitude" / "Altitude above", "radius" / "Radius from …’s center",
+ *    "from the center", "from barycenter", or AU / the Sun's center;
  *  - in the plane-change parking orbit every altitude shown agrees (status
  *    Pe/Ap, the osculating orbit at the cursor, lie within a few km of the
  *    replay's apsis rows; the readout and hover readout lie
@@ -15,7 +15,7 @@
  *    (each by Earth's reference radius, 6,378.1366 km, to the displayed precision).
  * Screenshots go to test-results/distances/.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 import { solveGeo } from './geo';
 
 const BASE = 'http://localhost:4173';
@@ -123,15 +123,15 @@ async function collect(page: Page): Promise<string[]> {
 
 /**
  * Distances in km without a word saying what they are measured from. A
- * distance is labelled when the words right after it, or the label right
- * before it, say alt / altitude / radius / centre / barycentre / AU.
+ * distance is labeled when the words right after it, or the label right
+ * before it, say alt / altitude / radius / center / barycenter / AU.
  */
-const AFTER_OK = /^(?:\s?(?:alt|altitude|radius)(?![a-z])|\s?from (?:the |\w+(?:’|')s )?centre|\s?from the Sun|\s?from barycentre|–|\s?to [\d,]+ km (?:alt|radius))/;
-const BEFORE_OK = /(?:Altitude above \w+|Radius from \w+(?:’|')s centre|Distance from barycentre|Distance from Sun(?:’|')s centre|alt(?:itude)?,? km|Radius, km|radius, km)\s*$/;
+const AFTER_OK = /^(?:\s?(?:alt|altitude|radius)(?![a-z])|\s?from (?:the |\w+(?:’|')s )?center|\s?from the Sun|\s?from barycenter|–|\s?to [\d,]+ km (?:alt|radius))/;
+const BEFORE_OK = /(?:Altitude above \w+|Radius from \w+(?:’|')s center|Distance from barycenter|Distance from Sun(?:’|')s center|alt(?:itude)?,? km|Radius, km|radius, km)\s*$/;
 /** Not distances to a body (removed before checking): the corrector's B-plane miss and its Lambert-guess caveat. */
 const NOT_TO_BODY = [/misses by millions of km/g];
 
-function unlabelled(texts: string[]): string[] {
+function unlabeled(texts: string[]): string[] {
   const bad = new Set<string>();
   for (const s of texts) {
     const t = NOT_TO_BODY.reduce((a, r) => a.replace(r, '«skipped»'), s);
@@ -164,8 +164,8 @@ async function audit(page: Page, name: string, tm: number | null): Promise<strin
     }
     await page.evaluate(() => (window as any).sendit.planner.close?.());
   }
-  const bad = unlabelled(all);
-  console.log(`${name}: ${all.length} texts with km, unlabelled: ${JSON.stringify(bad, null, 1)}`);
+  const bad = unlabeled(all);
+  console.log(`${name}: ${all.length} texts with km, unlabeled: ${JSON.stringify(bad, null, 1)}`);
   return bad;
 }
 
@@ -196,7 +196,7 @@ const SCENARIOS: { name: string; setup: (page: Page) => Promise<number | null> }
       await node(page, 3019.5, 3155.2);
       const moon = await page.evaluate(() => (window as any).sendit.store.get().replay.result.events.some((e: any) => e.body === 'moon' && e.kind === 'periapsis'));
       expect(moon, 'a lunar flyby').toBe(true);
-      // Near the Moon: the readout's reference is the Moon in a Moon-centred frame.
+      // Near the Moon: the readout's reference is the Moon in a Moon-centered frame.
       const tm = await page.evaluate(() => { const s = (window as any).sendit.store.get(); const e = s.replay.result.events.find((x: any) => x.body === 'moon' && x.kind === 'periapsis'); return e.t - s.plan.epoch; });
       await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ frame: { kind: 'inertial', center: w.bodies.indexOf('moon') } }); });
       await setTime(page, tm - 3600);
@@ -227,16 +227,16 @@ const SCENARIOS: { name: string; setup: (page: Page) => Promise<number | null> }
   },
 ];
 
-test('the checker flags the forms that slipped through before and passes labelled ones', () => {
-  expect(unlabelled(['Distance from Earth 6,778 km'])).toHaveLength(1);
-  expect(unlabelled(['Two-body osculating: Pe 300 km, Ap 300 km'])).toHaveLength(1);
-  expect(unlabelled(['the corrector reached a 412 km pass'])).toHaveLength(1);
-  expect(unlabelled(['Altitude above Earth 407 km', 'Radius from Earth’s centre 6,778 km', 'Pe 407 km alt · Ap 6,779 km radius', 'Distance from barycentre 5.2031 AU', '35,693–35,893 km alt', '1.02 radii · 6,500 km from the centre'])).toEqual([]);
+test('the checker flags the forms that slipped through before and passes labeled ones', () => {
+  expect(unlabeled(['Distance from Earth 6,778 km'])).toHaveLength(1);
+  expect(unlabeled(['Two-body osculating: Pe 300 km, Ap 300 km'])).toHaveLength(1);
+  expect(unlabeled(['the corrector reached a 412 km pass'])).toHaveLength(1);
+  expect(unlabeled(['Altitude above Earth 407 km', 'Radius from Earth’s center 6,778 km', 'Pe 407 km alt · Ap 6,779 km radius', 'Distance from barycenter 5.2031 AU', '35,693–35,893 km alt', '1.02 radii · 6,500 km from the center'])).toEqual([]);
 });
 
 test.describe('distance convention audit', () => {
   for (const sc of SCENARIOS) {
-    test(`every distance to a body is labelled: ${sc.name}`, async ({ page }) => {
+    test(`every distance to a body is labeled: ${sc.name}`, async ({ page }) => {
       const tm = await sc.setup(page);
       const badAlt = await audit(page, `${sc.name}-alt`, tm);
       await page.setViewportSize(SIZES.desktop);
@@ -248,13 +248,13 @@ test.describe('distance convention audit', () => {
     });
   }
 
-  test('heliocentric and barycentric readouts are from the centre', async ({ page }) => {
+  test('heliocentric and barycentric readouts are from the center', async ({ page }) => {
     await fresh(page);
     const ro = page.locator('.readouts');
     await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ frame: { kind: 'inertial', center: w.bodies.indexOf('sun') }, focus: w.bodies.indexOf('mars') }); });
-    await expect(ro).toContainText(/Distance from Sun’s centre\s*1\.\d{4} AU/);
+    await expect(ro).toContainText(/Distance from Sun’s center\s*1\.\d{4} AU/);
     await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ frame: { kind: 'barycentric' } }); });
-    await expect(ro).toContainText(/Distance from barycentre\s*1\.\d{4} AU/);
+    await expect(ro).toContainText(/Distance from barycenter\s*1\.\d{4} AU/);
   });
 
   test('plane change: readout, hover, status and apsis rows agree, and all switch together', async ({ page }) => {
@@ -271,7 +271,7 @@ test.describe('distance convention audit', () => {
       const pe = await rows('periapsis');
       const ap = await rows('apoapsis');
       const roText = await page.locator('.readouts').innerText();
-      const label = word === 'alt' ? 'Altitude above Earth' : 'Radius from Earth’s centre';
+      const label = word === 'alt' ? 'Altitude above Earth' : 'Radius from Earth’s center';
       const ro = n(new RegExp(`${label}\\s*([\\d,]+) km`).exec(roText)![1]);
       const extra = new RegExp(`Earth ([\\d,]+) km ${word}`).exec(roText);
       let hover = '';
@@ -309,7 +309,7 @@ test.describe('distance convention audit', () => {
     a.ap.forEach((x, i) => shift(x, r.ap[i]));
     shift(a.ro, r.ro);
     // Under a loaded parallel run the second hover sometimes finds no free point on screen (about 1 run in 6):
-    // checked when found; the labelled-text audit above covers the hover text in radius mode as well.
+    // checked when found; the labeled-text audit above covers the hover text in radius mode as well.
     if (Number.isFinite(r.hover)) {
       expect(r.hover).toBeGreaterThanOrEqual(lo + 6378.1366);
       expect(r.hover).toBeLessThanOrEqual(hi + 6378.1366);

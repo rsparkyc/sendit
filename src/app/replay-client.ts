@@ -2,23 +2,31 @@
  * Main-thread side of the replay worker: debounces edits, keeps one replay in
  * flight, cancels and measures.
  *
- * Every plan change calls `request(plan)`. After a short debounce the newest
- * plan is posted. While a run is in flight, newer requests wait and only the
+ * Every plan change calls `request(plan)`. DEBOUNCE_MS after the first edit
+ * of a burst the newest plan is posted (a later edit does not restart the wait). While a run is in flight, newer requests wait and only the
  * newest is flown next (intermediate drag positions are skipped). If a run
  * has been propagating for longer than CANCEL_AFTER_MS when a newer edit
- * arrives, it is cancelled by terminating the worker; a spare worker, seeded
+ * arrives, it is canceled by terminating the worker; a spare worker, seeded
  * with the main thread's chunks, takes over at once. (replay is synchronous
  * and exposes no abort signal, so termination is the only way to stop it
- * mid-flight without SharedArrayBuffer; see the report.)
+ * mid-flight without SharedArrayBuffer; see the report.) During a continuous
+ * drag (`setLive`) nothing is canceled: each run finishes and is drawn, so
+ * the trajectory keeps up with the drag at the replay's own pace.
  *
  * Latency is measured from the edit (request time) to the moment the result
  * has been handed to the store, i.e. what the player waits for.
+ *
+ * Drag previews (`requestPreview`, the maneuver gizmo): posted at once, no
+ * debounce; the worker flies the flight after the edited burn in time slices
+ * and a newer preview ends the one running (replay-worker.ts). Each slice goes
+ * to `onPreview`. A preview the worker cannot resume falls back to `request`.
  */
 import type { Evaluation, MissionPlan, ReplayResult } from './mission-layer';
 import type { Ephemeris } from './physics';
 import type { FromReplay, ToReplay } from './protocol';
-import { coreMode, type CoreMode } from './core-flag';
 import { coreModule } from './core-module';
+import { reportCore } from './core-report';
+import { coreFailed } from './core-failure';
 
 export const DEBOUNCE_MS = 12;
 export const CANCEL_AFTER_MS = 150;
@@ -38,8 +46,22 @@ export interface ReplayDelivery {
   preview: number | null;
 }
 
+/** A slice of a drag preview: the edited plan's trajectory after `from` (absolute s), so far up to `t`. */
+export interface PreviewDelivery {
+  plan: MissionPlan;
+  from: number;
+  samples: Float64Array;
+  t: number;
+  /** The first slice of this preview (the samples after `from` start over). */
+  first: boolean;
+  done: boolean;
+  /** Edit to this slice drawn (ms; first slices only). */
+  latencyMs: number;
+}
+
 export interface ReplayClientHooks {
   onResult(d: ReplayDelivery): void;
+  onPreview?(d: PreviewDelivery): void;
   onChunk(k: number, coeffs: Float64Array): void;
   onStatus(s: 'idle' | 'running' | 'chunks'): void;
   onError(message: string): void;
@@ -60,14 +82,17 @@ export class ReplayClient {
   private queued: Job | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private failures = 0;
-  readonly stats = { runs: 0, cancels: 0, lastLatencyMs: 0, lastReplayMs: 0, latencies: [] as number[] };
   /**
-   * Rust core (core-flag.ts). shadow: replays compared, mismatches, timings. on: full results the core
-   * computed (coreRuns) and the TypeScript computed (tsRuns: before the core loaded, or after a fallback).
-   * Both: errors, fallbacks (a worker gave up the core), the last mismatch or error.
+   * A continuous drag is in progress (the maneuver gizmo): edits arrive every frame, so canceling a slow run
+   * for the newest would cancel every run and nothing would be drawn until the drag ends. While live, the run in
+   * flight always finishes and is shown; only the newest edit waiting behind it flies next (the ones between are dropped).
    */
-  readonly core: { mode: CoreMode; compared: number; mismatches: number; errors: number; fallbacks: number; coreRuns: number; tsRuns: number; last: string | null; lastTsMs: number; lastCoreMs: number } =
-    { mode: coreMode(), compared: 0, mismatches: 0, errors: 0, fallbacks: 0, coreRuns: 0, tsRuns: 0, last: null, lastTsMs: 0, lastCoreMs: 0 };
+  private live = false;
+  readonly stats = { runs: 0, cancels: 0, lastLatencyMs: 0, lastReplayMs: 0, latencies: [] as number[], previews: 0, previewSlices: 0, previewFallbacks: 0, previewLatencies: [] as number[], previewSliceMs: [] as number[] };
+  /** The drag preview the page waits for (only the newest one's slices are delivered). */
+  private preview: (Job & { burn: number }) | null = null;
+  /** Rust core: full results it computed, errors (the worker cannot fly after one), the last error, the last replay time. */
+  readonly core = { errors: 0, coreRuns: 0, last: null as string | null, lastCoreMs: 0 };
 
   constructor(
     private readonly eph: Ephemeris,
@@ -85,14 +110,11 @@ export class ReplayClient {
       this.workerFailed(w, `replay worker failed: ${e.message || 'could not load or crashed'}`);
     };
     w.onmessageerror = () => this.workerFailed(w, 'replay worker: a message could not be read');
-    if (this.core.mode !== 'off') {
-      // The page compiles the module once (core-module.ts) and hands each worker the compiled module.
-      w.postMessage({ type: 'core', mode: this.core.mode } satisfies ToReplay);
-      coreModule().then(
-        (module) => w.postMessage({ type: 'core-module', module, error: null } satisfies ToReplay),
-        (e: unknown) => w.postMessage({ type: 'core-module', module: null, error: e instanceof Error ? e.message : String(e) } satisfies ToReplay),
-      );
-    }
+    // The page compiles the module once (core-module.ts) and hands each worker the compiled module.
+    coreModule().then(
+      (module) => w.postMessage({ type: 'core-module', module, error: null } satisfies ToReplay),
+      (e: unknown) => w.postMessage({ type: 'core-module', module: null, error: e instanceof Error ? e.message : String(e) } satisfies ToReplay),
+    );
     return w;
   }
 
@@ -122,11 +144,38 @@ export class ReplayClient {
     else this.hooks.onStatus('idle');
   }
 
+  /** Start or end a continuous drag (see `live`). */
+  setLive(on: boolean): void {
+    this.live = on;
+  }
+
+  /**
+   * Drag preview of `plan`, an edit of burn `burn` (see the header). Posted at once: the worker drops a running
+   * preview for it between two slices. Falls back to `request` when the worker cannot resume.
+   */
+  requestPreview(plan: MissionPlan, missionId: string, burn: number): void {
+    if (this.failures > MAX_WORKER_FAILURES) return;
+    // Latency is from the first edit not yet drawn (a drawn preview's time is set to Infinity).
+    const prev = this.preview?.requestedAt;
+    const requestedAt = prev !== undefined && Number.isFinite(prev) ? prev : performance.now();
+    this.preview = { id: this.nextId++, plan, missionId, burn, requestedAt };
+    this.stats.previews++;
+    this.post({ type: 'preview', id: this.preview.id, plan, missionId, burn });
+  }
+
+  /** Stop delivering preview slices (the drag ended: the full replay follows). */
+  endPreview(): void {
+    this.preview = null;
+  }
+
   /** Request a replay of `plan` (debounced; the newest request wins). */
   request(plan: MissionPlan, missionId: string): void {
     this.queued = { id: this.nextId++, plan, missionId, requestedAt: this.queued?.requestedAt ?? performance.now() };
     // Latency is from the FIRST edit not yet shown (what the player perceives while dragging).
-    if (this.timer !== null) clearTimeout(this.timer);
+    // The timer runs from the first edit of a burst and is not restarted by later ones (dispatch takes the newest).
+    // Restarting it was a trailing debounce: with edits closer together than DEBOUNCE_MS (the gizmo edits every
+    // animation frame, and a 120 Hz display gives 8 ms frames) it never fired, and nothing replayed until release.
+    if (this.timer !== null) return;
     this.timer = setTimeout(() => {
       this.timer = null;
       this.dispatch();
@@ -144,7 +193,7 @@ export class ReplayClient {
     }
     const f = this.inFlight;
     if (f) {
-      if (f.replayingSince !== null && performance.now() - f.replayingSince > CANCEL_AFTER_MS) this.cancel();
+      if (!this.live && f.replayingSince !== null && performance.now() - f.replayingSince > CANCEL_AFTER_MS) this.cancel();
       else return; // sent when the current run finishes
     }
     this.queued = null;
@@ -180,25 +229,12 @@ export class ReplayClient {
   }
 
   private onMessage(w: Worker, m: FromReplay): void {
-    if (m.type === 'core-parity') {
-      const c = this.core;
-      c.compared++;
-      c.lastTsMs = m.tsMs;
-      c.lastCoreMs = m.coreMs;
-      if (m.mismatch !== null) {
-        c.mismatches++;
-        c.last = m.mismatch;
-        console.warn(`sendit core (shadow): replay ${m.id} differs from the TypeScript: ${m.mismatch}`);
-      } else {
-        console.info(`sendit core (shadow): replay ${m.id} bit-identical (${m.samples} samples; TypeScript ${m.tsMs.toFixed(0)} ms, core ${m.coreMs.toFixed(0)} ms)`);
-      }
-      return;
-    }
     if (m.type === 'core-error') {
       this.core.errors++;
-      if (m.fallback) this.core.fallbacks++;
       this.core.last = m.message;
-      console.warn(`sendit core (${this.core.mode}): ${m.message}`);
+      console.warn(`sendit core: ${m.message}`);
+      reportCore({ surface: 'replay', missionId: m.missionId || null, field: m.message || 'core error' });
+      coreFailed(m.message);
       return;
     }
     if (m.type === 'chunk') {
@@ -207,6 +243,28 @@ export class ReplayClient {
     }
     if (w !== this.worker) return; // spare saying ready, or a terminated worker's last words
     if (m.type === 'ready') return;
+    if (m.type === 'preview' || m.type === 'preview-unavailable') {
+      const pv = this.preview;
+      if (!pv || m.id !== pv.id) return; // an older edit's preview
+      if (m.type === 'preview-unavailable') {
+        this.preview = null;
+        this.stats.previewFallbacks++;
+        this.request(pv.plan, pv.missionId);
+        return;
+      }
+      this.stats.previewSlices++;
+      this.stats.previewSliceMs.push(m.ms);
+      if (this.stats.previewSliceMs.length > 200) this.stats.previewSliceMs.shift();
+      const latencyMs = performance.now() - pv.requestedAt;
+      if (m.first) {
+        this.stats.previewLatencies.push(latencyMs);
+        if (this.stats.previewLatencies.length > 200) this.stats.previewLatencies.shift();
+        // Latency of the next edit is from that edit on (this one is drawn).
+        pv.requestedAt = Infinity;
+      }
+      this.hooks.onPreview?.({ plan: pv.plan, from: m.from, samples: m.samples, t: m.t, first: m.first, done: m.done, latencyMs });
+      return;
+    }
     const f = this.inFlight;
     if (!f || m.id !== f.id) return;
     if (m.type === 'replaying') {
@@ -228,13 +286,8 @@ export class ReplayClient {
       this.stats.runs++;
       this.stats.lastLatencyMs = latencyMs;
       this.stats.lastReplayMs = m.ms;
-      if (m.engine === 'core') {
-        this.core.coreRuns++;
-        this.core.lastCoreMs = m.ms;
-      } else {
-        this.core.tsRuns++;
-        this.core.lastTsMs = m.ms;
-      }
+      this.core.coreRuns++;
+      this.core.lastCoreMs = m.ms;
       this.stats.latencies.push(latencyMs);
       if (this.stats.latencies.length > 200) this.stats.latencies.shift();
       this.hooks.onResult({ plan: f.plan, result: m.result, evaluation: m.evaluation, samples: m.samples, replayMs: m.ms, latencyMs, stale: this.queued !== null, preview: null });

@@ -7,7 +7,7 @@
  * phones offer no undock; selecting a node brings a floating Nodes window to
  * front. Screenshots go to test-results/floating/.
  */
-import { devices, expect, test, type Page } from '@playwright/test';
+import { devices, expect, test, type Page } from './test';
 import { clickableTrajectoryPoint } from './view';
 
 const BASE = 'http://localhost:4173';
@@ -374,7 +374,7 @@ test.describe('tablet landscape', () => {
     expect(b1.x - b0.x).toBeCloseTo(90, -1);
     expect(b1.y - b0.y).toBeCloseTo(60, -1);
     // Pop out Nodes: show its tab, bring the button into view, check that the button itself is the top element at its
-    // centre (on other font metrics it can sit under the floating Orbit window or a sticky header), tap, and expect
+    // center (on other font metrics it can sit under the floating Orbit window or a sticky header), tap, and expect
     // the window at once; a failure prints what the layout looked like.
     // Tapping the tab that is already shown collapses the column, so tap Nodes only if it is not the shown tab,
     // and reopen the column if it is collapsed.
@@ -471,7 +471,7 @@ test.describe('tablet landscape: a pop-out tap is never lost', () => {
     t.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, detail: 1, clientX: h.x, clientY: h.y }));
     return `${t.tagName}.${t.className} ${t.getAttribute('aria-label') ?? t.textContent}`;
   }, where);
-  const centre = async (page: Page, tab: string) => { const b = (await button(page, tab).boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  const center = async (page: Page, tab: string) => { const b = (await button(page, tab).boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
 
   test('a touch tap whose click the browser drops still pops out, exactly once', async ({ page }) => {
     const errors = watch(page);
@@ -482,7 +482,7 @@ test.describe('tablet landscape: a pop-out tap is never lost', () => {
       (window as any).__dropped = 0;
       window.addEventListener('click', (e) => { (window as any).__dropped++; e.stopImmediatePropagation(); e.preventDefault(); }, true);
     });
-    const c = await centre(page, 'Events');
+    const c = await center(page, 'Events');
     await cdpTap(page, c.x, c.y);
     await expect(win(page, 'events'), await log(page)).toBeVisible({ timeout: 3000 });
     await page.waitForTimeout(600);
@@ -497,7 +497,7 @@ test.describe('tablet landscape: a pop-out tap is never lost', () => {
     await showSide(page, 'Events');
     // Hold the tap's own click back, as a slow browser would, then deliver a click where the finger was.
     await holdClicks(page);
-    const c = await centre(page, 'Events');
+    const c = await center(page, 'Events');
     await cdpTap(page, c.x, c.y);
     await expect(win(page, 'events')).toBeVisible({ timeout: 3000 });
     // 1.5 s later, the click arrives where the finger was: on the next tab's pop-out button by now.
@@ -530,7 +530,7 @@ test.describe('tablet landscape: a pop-out tap is never lost', () => {
     await fresh(page);
     await showSide(page, 'Events');
     await holdClicks(page);
-    const c = await centre(page, 'Events');
+    const c = await center(page, 'Events');
     await cdpTap(page, c.x, c.y);
     await expect(win(page, 'events')).toBeVisible({ timeout: 3000 });
     await page.waitForTimeout(1500);

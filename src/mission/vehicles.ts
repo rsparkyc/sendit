@@ -67,7 +67,7 @@ export const VEHICLES: readonly VehicleSpec[] = [
     name: 'Soyuz-2.1b (approximate)',
     class: 'medium',
     stages: [soyuz.first, stage(90100 - soyuz.coreBurned, 6545, [eng(990.2e3, 319)]), stage(25400, 2355, [eng(294.3e3, 359)])],
-    notes: 'Four RD-107A boosters with the RD-108A core in parallel (given serially), RD-0124 third stage. Fairing not modelled separately.',
+    notes: 'Four RD-107A boosters with the RD-108A core in parallel (given serially), RD-0124 third stage. Fairing not modeled separately.',
     sources: ['https://en.wikipedia.org/wiki/Soyuz-2', 'https://en.wikipedia.org/wiki/Soyuz_at_the_Guiana_Space_Centre'],
   },
   {
@@ -99,7 +99,7 @@ export const SOLID_VEHICLES: readonly VehicleSpec[] = [
       solid(2010, 154 + 300, 68.6e3, 288),
       solid(1066, 82, 54.8e3, 290),
     ],
-    notes: 'Five solid stages: SR-118, SR-119, SR-120 (Peacekeeper), Star 48BV, Star 37FM. Thrust and Isp from the Minotaur V article (SR-118 Isp taken as ~286 s vacuum, the article quotes 229 s); propellant and dry masses are APPROXIMATE public figures for the motors (Peacekeeper stages, ATK Star motor catalogue values as remembered, not checked against the catalogue); fairing ~0.5 t with stage 1; ~0.3 t of guidance, avionics and structure (assumed) with stage 4. Total ~89.1 t against the published 89.4 t liftoff. Published capability: 342 kg to TLI (flew LADEE, 2013, from Wallops).',
+    notes: 'Five solid stages: SR-118, SR-119, SR-120 (Peacekeeper), Star 48BV, Star 37FM. Thrust and Isp from the Minotaur V article (SR-118 Isp taken as ~286 s vacuum, the article quotes 229 s); propellant and dry masses are APPROXIMATE public figures for the motors (Peacekeeper stages, ATK Star motor catalog values as remembered, not checked against the catalog); fairing ~0.5 t with stage 1; ~0.3 t of guidance, avionics and structure (assumed) with stage 4. Total ~89.1 t against the published 89.4 t liftoff. Published capability: 342 kg to TLI (flew LADEE, 2013, from Wallops).',
     sources: ['https://en.wikipedia.org/wiki/Minotaur_V', 'https://en.wikipedia.org/wiki/LGM-118_Peacekeeper'],
   },
 ];
@@ -144,8 +144,8 @@ export function withSpacecraft(v: VehicleSpec, spacecraft: Stage): Stage[] {
   return [...v.stages, spacecraft];
 }
 
-/** A catalogue vehicle's lower stages as fresh plain data (mission rules keep their own copy). */
-export function catalogueStages(id: string): Stage[] {
+/** A catalog vehicle's lower stages as fresh plain data (mission rules keep their own copy). */
+export function catalogStages(id: string): Stage[] {
   return vehicleSpec(id).stages.map((s) => ({ wetMass: s.wetMass, dryMass: s.dryMass, engines: s.engines.map((e) => ({ ...e })) }));
 }
 
@@ -153,6 +153,6 @@ export function catalogueStages(id: string): Stage[] {
  * Parking-orbit altitudes the campaign allows (rules.vehicle), m: from 180 km
  * (the lowest orbit that stays clear of the 122 km atmosphere top through the
  * J2 wobble and the oblate surface) to 1 000 km. Lower is cheaper to reach;
- * the ascent model charges every kilometre above.
+ * the ascent model charges every kilometer above.
  */
 export const PARKING_BAND: readonly [number, number] = [180e3, 1000e3];

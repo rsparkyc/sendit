@@ -1,6 +1,6 @@
 /**
  * Porkchop chart maths, pure (no DOM): the request for a date grid, the
- * plotted quantity per cell, a perceptually uniform sequential colour scale
+ * plotted quantity per cell, a perceptually uniform sequential color scale
  * (viridis: dark violet = low = good, bright yellow = high, legible on the dark
  * UI), contour lines by marching squares, date ticks, and cell lookup.
  */
@@ -40,10 +40,10 @@ export function field(g: Grid, q: Quantity): Float64Array {
 }
 
 /**
- * Colour range: from the minimum to a cap that keeps the interesting region
+ * Color range: from the minimum to a cap that keeps the interesting region
  * spread over the scale (min + 4 x (median - min), at most the max).
  */
-export function colourRange(f: ArrayLike<number>): [number, number] {
+export function colorRange(f: ArrayLike<number>): [number, number] {
   const v: number[] = [];
   for (let i = 0; i < f.length; i++) if (Number.isFinite(f[i])) v.push(f[i]);
   if (v.length === 0) return [0, 1];
@@ -82,7 +82,7 @@ export function contourLevels(lo: number, hi: number, count = 8): number[] {
 
 /**
  * Contour segments of `level` on an nx-by-ny field (x fastest), in cell
- * coordinates (x = i, y = j at sample centres). Marching squares; cells with
+ * coordinates (x = i, y = j at sample centers). Marching squares; cells with
  * a NaN corner are skipped. Returns [x1, y1, x2, y2] per segment.
  */
 export function contour(f: ArrayLike<number>, nx: number, ny: number, level: number): number[] {

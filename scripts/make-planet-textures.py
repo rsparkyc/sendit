@@ -27,6 +27,7 @@ TIERS = {'lo': 512, 'hi': 2048}  # width; height = width / 2
 SOURCES = {
     'earth': ('nasa/world.topo.bathy.200404.3x5400x2700.jpg', None, -180.0, False),
     'earth-night': ('nasa/BlackMarble_2016_01deg.jpg', None, -180.0, False),
+    'earth-clouds': ('nasa/cloud_combined_2048.jpg', None, -180.0, False),
     'moon': ('nasa/lroc_color_poles_4k.tif', None, -180.0, False),
     'mercury': ('usgs/Mercury_MESSENGER_mosaic_global_250m_2013.tif', 'lbl', None, True),
     'mars': ('usgs/Mars_Viking_ClrMosaic_global_925m.tif', 'lbl', None, True),
@@ -46,13 +47,14 @@ SOURCES = {
 }
 # (format, quality): chosen from the measurements printed by --survey (see CREDITS.md).
 # WebP beat JPEG at equal SSIM on every map surveyed (e.g. Moon hi: WebP q85 287 kB / SSIM 0.952 vs
-# JPEG q85 357 kB / 0.947), so every tier is WebP. q80 by default; the noisy, high-frequency grey
+# JPEG q85 357 kB / 0.947), so every tier is WebP. q80 by default; the noisy, high-frequency gray
 # Saturnian-moon maps keep SSIM >= 0.95 at much lower quality, so they get less.
 ENCODE = {'lo': ('webp', 80), 'hi': ('webp', 80)}
 QUALITY_OVERRIDE = {('tethys', 'hi'): 70, ('dione', 'hi'): 70, ('iapetus', 'hi'): 70, ('rhea', 'hi'): 75, ('mercury', 'hi'): 70}
 # Bodies under ~800 km radius whose source maps are mostly noise/airbrush at 2048 px: 1024 px high tier.
 HI_WIDTH = {'tethys': 1024, 'dione': 1024, 'rhea': 1024, 'iapetus': 1024}
 NIGHT_TIERS = {'hi': 1024}  # night lights: one tier, loaded with Earth's high tier
+CLOUD_TIERS = {'lo': 1024}  # clouds: one bundled tier (alpha only, see body-visuals.ts); 2048 is streamed
 
 
 def left_edge_east(lbl_path):
@@ -155,7 +157,7 @@ def main():
         a, valid = load(path, 4096)
         if lbl:
             edge = left_edge_east(os.path.splitext(path)[0] + '.lbl')
-        tiers = NIGHT_TIERS if body == 'earth-night' else {**TIERS, 'hi': HI_WIDTH.get(body, TIERS['hi'])}
+        tiers = NIGHT_TIERS if body == 'earth-night' else CLOUD_TIERS if body == 'earth-clouds' else {**TIERS, 'hi': HI_WIDTH.get(body, TIERS['hi'])}
         top = max(tiers.values())
         a = resample(a, top, top // 2)
         v = np.asarray(Image.fromarray((valid * 255).astype(np.uint8)).resize((top, top // 2), Image.BOX)) > 127

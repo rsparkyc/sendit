@@ -1,6 +1,7 @@
 /**
- * Declarative mission objectives, evaluated against a replay result, and the
- * score.
+ * Declarative mission objectives and the score. They are evaluated against a
+ * replay by the Rust core (core/src/mission/objectives.rs); this file declares
+ * them, the conformance rules and the leaderboard keys.
  *
  * LANGUAGE. A mission lists objectives; all must hold. Each goal objective is
  * satisfied at some time (the earliest that works), and `sequence` requires
@@ -11,7 +12,7 @@
  *       a periapsis (closest approach) of body with altitude in the band
  *       (and speed relative to the body at most maxSpeed).
  *   { kind: 'visit', body, within }
- *       a closest approach within `within` metres of the centre.
+ *       a closest approach within `within` meters of the center.
  *   { kind: 'orbit', body, periapsis: [lo, hi], apoapsis: [lo, hi],
  *     inclination?: [loDeg, hiDeg], reference?: 'equator' | 'frame', revolutions }
  *       distance extrema to body stay inside the bands (and the orbit plane
@@ -38,11 +39,9 @@
  * exactly defined, so evaluation is as deterministic as the replay.
  */
 import type { TrajectoryEvent } from './events';
-import { cos, DEG, PI } from '../physics/dmath';
 import { DEFAULT_ASCENT_TIME_S, DEFAULT_DOWNRANGE_DEG, launchToParams } from './launch';
 import { isDirectLaunch, isFlownLaunch, makePlan, type MissionPlan, type Spacecraft, type Stage } from './plan';
 import type { ReplayOptions, ReplayResult } from './replay';
-import { bodyIndexOf, bodyPoleAt, type MissionWorld } from './world';
 
 export type Band = readonly [number, number];
 
@@ -66,7 +65,7 @@ export type Objective =
   | { readonly kind: 'max-time'; readonly max: number };
 
 export interface ScoreWeights {
-  /** Par delta-v, m/s: the reference solution's (see `score`). */
+  /** Par delta-v, m/s: the reference solution's (see core/src/mission/objectives.rs `score`). */
   readonly deltaVRef: number;
   /** Relative weight of delta-v in the combined score (weights are normalised by their sum). */
   readonly deltaVWeight: number;
@@ -233,7 +232,7 @@ export interface MissionDefinition {
 
 /**
  * A distance a briefing mentions: an altitude above the body's reference
- * radius, a band of such altitudes, or a distance from the body's centre
+ * radius, a band of such altitudes, or a distance from the body's center
  * (m). Altitude and radius differ only by BodyData.referenceRadius.
  */
 export type BriefingDistance =
@@ -243,11 +242,11 @@ export type BriefingDistance =
 
 const kmText = (m: number) => `${Math.round(m / 1000).toLocaleString('en-US')} km`;
 
-/** Default rendering of a briefing distance (altitudes as "N km altitude", radii as "N km from the centre"). */
+/** Default rendering of a briefing distance (altitudes as "N km altitude", radii as "N km from the center"). */
 export function defaultBriefingDistance(d: BriefingDistance): string {
   if (d.kind === 'altitude') return `${kmText(d.value)} altitude`;
   if (d.kind === 'altitude-band') return `${Math.round(d.lo / 1000).toLocaleString('en-US')}–${kmText(d.hi)} altitude`;
-  return `${kmText(d.value)} from ${d.body === 'sun' ? 'the Sun' : d.body[0].toUpperCase() + d.body.slice(1)}’s centre`;
+  return `${kmText(d.value)} from ${d.body === 'sun' ? 'the Sun' : d.body[0].toUpperCase() + d.body.slice(1)}’s center`;
 }
 
 /** The briefing with its `{key}` distances rendered by `fmt` (default: defaultBriefingDistance). Unknown keys are left as they are. */
@@ -312,224 +311,6 @@ export interface Evaluation {
 
 /** Score of a run that exactly matches the mission's par (deltaVRef, timeRef). */
 export const PAR_SCORE = 10_000;
-
-/** Quantise delta-v (m/s) to the leaderboard unit: tenths of m/s, rounded up. */
-export function deltaVKey(deltaV: number): number {
-  return Math.ceil(deltaV * 10);
-}
-
-/** Quantise mission time (s) to the leaderboard unit: whole seconds, rounded up. */
-export function timeKey(missionTime: number): number {
-  return Math.ceil(missionTime);
-}
-
-/**
- * Combined score: 0 on failure, else
- *
- *   floor(PAR_SCORE / cost),   cost = (wDv dv/dvRef + wT t/tRef) / (wDv + wT)
- *
- * with dv and t the quantised leaderboard values (keys / 10 m/s and whole s),
- * so the score is a function of the two numbers the player sees. A run at
- * par scores PAR_SCORE (10 000) on every mission; using 10% less of both
- * scores ~11 111; strictly decreasing in each of dv and t. See the report /
- * campaign.ts for the reasoning.
- */
-export function score(success: boolean, deltaV: number, missionTime: number, w: ScoreWeights): number {
-  if (!success) return 0;
-  const dv = deltaVKey(deltaV) / 10;
-  const t = timeKey(missionTime);
-  const cost = ((w.deltaVWeight * dv) / w.deltaVRef + (w.timeWeight * t) / w.timeRef) / (w.deltaVWeight + w.timeWeight);
-  if (!(cost > 0)) return 0;
-  return Math.floor(PAR_SCORE / cost);
-}
-
-/** Leaderboard keys of a successful run (null for a failure). */
-export function leaderboardKeys(success: boolean, deltaV: number, missionTime: number, w: ScoreWeights): LeaderboardKeys | null {
-  if (!success) return null;
-  return { score: score(true, deltaV, missionTime, w), deltaV: deltaVKey(deltaV), time: timeKey(missionTime) };
-}
-
-export type Board = 'combined' | 'delta-v' | 'time';
-
-/** Sort order of two entries on a board (negative: a ranks first). Ties left to the storage. */
-export function compareKeys(board: Board, a: LeaderboardKeys, b: LeaderboardKeys): number {
-  if (board === 'combined') return b.score - a.score || a.deltaV - b.deltaV || a.time - b.time;
-  if (board === 'delta-v') return a.deltaV - b.deltaV || a.time - b.time;
-  return a.time - b.time || a.deltaV - b.deltaV;
-}
-
-interface Ctx {
-  readonly result: ReplayResult;
-  readonly world: MissionWorld;
-  readonly epoch: number;
-}
-
-const NONE = { t: null as number | null, detail: '' };
-type Met = { t: number | null; detail: string };
-
-function eventsOf(ctx: Ctx, body: string, after: number, kinds: readonly string[]): TrajectoryEvent[] {
-  return ctx.result.events.filter((e) => e.body === body && e.t > after && kinds.includes(e.kind));
-}
-
-function cross(r: readonly number[]): [number, number, number] {
-  return [r[1] * r[5] - r[2] * r[4], r[2] * r[3] - r[0] * r[5], r[0] * r[4] - r[1] * r[3]];
-}
-
-/** Earliest time > after at which the goal is met. */
-function goal(o: Objective, ctx: Ctx, after: number): Met {
-  const fmtKm = (m: number) => `${(m / 1000).toFixed(1)} km`;
-  switch (o.kind) {
-    case 'flyby': {
-      const lo = o.minAltitude ?? -Infinity;
-      const hi = o.maxAltitude ?? Infinity;
-      const ps = eventsOf(ctx, o.body, after, ['periapsis']);
-      const vmax = o.maxSpeed ?? Infinity;
-      const hit = ps.find((e) => e.altitude >= lo && e.altitude <= hi && e.speed <= vmax);
-      if (hit) return { t: hit.t, detail: `closest approach ${fmtKm(hit.altitude)} altitude${o.maxSpeed !== undefined ? ` at ${(hit.speed / 1000).toFixed(2)} km/s` : ''}` };
-      const fast = ps.find((e) => e.altitude >= lo && e.altitude <= hi);
-      if (fast) return { t: null, detail: `closest approach ${fmtKm(fast.altitude)} altitude at ${(fast.speed / 1000).toFixed(2)} km/s, faster than ${(vmax / 1000).toFixed(2)} km/s` };
-      const best = ps.reduce<TrajectoryEvent | null>((b, e) => (b === null || e.altitude < b.altitude ? e : b), null);
-      return { t: null, detail: best ? `closest approach ${fmtKm(best.altitude)} altitude, outside the band` : `no close approach to ${o.body}` };
-    }
-    case 'visit': {
-      const hit = eventsOf(ctx, o.body, after, ['periapsis']).find((e) => e.distance <= o.within);
-      return hit ? { t: hit.t, detail: `passed within ${fmtKm(hit.distance)}` } : { t: null, detail: `never within ${fmtKm(o.within)} of ${o.body}` };
-    }
-    case 'return': {
-      const hit = eventsOf(ctx, o.body, after, ['periapsis', 'atmosphere-entry']).find((e) => e.kind === 'atmosphere-entry' || e.altitude <= o.maxAltitude);
-      return hit ? { t: hit.t, detail: `returned to ${o.body} (${hit.kind}, ${fmtKm(hit.altitude)})` } : { t: null, detail: `no return to ${o.body}` };
-    }
-    case 'reentry': {
-      const r = ctx.result;
-      const last = r.events[r.events.length - 1];
-      if (r.outcome !== 'atmosphere' || !last || last.body !== o.body || !(last.t > after)) return { t: null, detail: `flight did not end in ${o.body}'s atmosphere` };
-      if (o.maxSpeed !== undefined && last.speed > o.maxSpeed) return { t: null, detail: `entry at ${last.speed.toFixed(0)} m/s exceeds ${o.maxSpeed} m/s` };
-      return { t: last.t, detail: `entered at ${last.speed.toFixed(0)} m/s` };
-    }
-    case 'escape': {
-      const r = ctx.result;
-      if (r.outcome !== 'completed' || !(r.finalT > after)) return { t: null, detail: 'flight did not complete' };
-      const k = bodyIndexOf(ctx.world, o.body);
-      const bs = new Float64Array(6);
-      ctx.world.ephemeris.bodyState(k, r.finalT, bs);
-      const y = r.finalState;
-      let r2 = 0;
-      let v2 = 0;
-      for (let j = 0; j < 3; j++) {
-        r2 += (y[j] - bs[j]) * (y[j] - bs[j]);
-        v2 += (y[j + 3] - bs[j + 3]) * (y[j + 3] - bs[j + 3]);
-      }
-      const vinf2 = v2 - (2 * ctx.world.ephemeris.gm[k]) / Math.sqrt(r2);
-      const ok = vinf2 >= o.minSpeed * o.minSpeed;
-      const shown = vinf2 > 0 ? `${Math.sqrt(vinf2).toFixed(0)} m/s` : 'bound';
-      return { t: ok ? r.finalT : null, detail: `excess speed ${shown}` };
-    }
-    case 'orbit':
-      return orbitGoal(o, ctx, after);
-    case 'sequence': {
-      let t = after;
-      const parts: string[] = [];
-      for (let i = 0; i < o.steps.length; i++) {
-        const m = goal(o.steps[i], ctx, t);
-        if (m.t === null) return { t: null, detail: `step ${i + 1} (${o.steps[i].kind}) not met after step ${i}: ${m.detail}` };
-        parts.push(m.detail);
-        t = m.t;
-      }
-      return { t, detail: parts.join('; then ') };
-    }
-    case 'max-delta-v':
-    case 'max-time':
-      return NONE;
-  }
-}
-
-function orbitGoal(o: Extract<Objective, { kind: 'orbit' }>, ctx: Ctx, after: number): Met {
-  const k = bodyIndexOf(ctx.world, o.body);
-  if (k < 0) return { t: null, detail: `unknown body ${o.body}` };
-  const mu = ctx.world.ephemeris.gm[k];
-  // Equator: the body's pole at the time of each extremum (the time-dependent
-  // pole the physics uses, bodyPoleAt); 'frame' or no pole known: the frame z axis.
-  const axis = [0, 0, 1];
-  const useEquator = o.reference !== 'frame';
-  const inc = o.inclination;
-  const cosHi = inc ? cos(inc[1] * DEG) : -1; // cos i >= cosHi  <=>  i <= hi
-  const cosLo = inc ? cos(inc[0] * DEG) : 1; //  cos i <= cosLo  <=>  i >= lo
-  const ext = eventsOf(ctx, o.body, after, ['periapsis', 'apoapsis']);
-  const inBand = (e: TrajectoryEvent): boolean => {
-    const band = e.kind === 'periapsis' ? o.periapsis : o.apoapsis;
-    if (!(e.distance >= band[0] && e.distance <= band[1])) return false;
-    if (!inc) return true;
-    if (!useEquator || !bodyPoleAt(ctx.world, k, e.t, axis)) {
-      axis[0] = 0;
-      axis[1] = 0;
-      axis[2] = 1;
-    }
-    const h = cross(e.rel);
-    const hn = Math.sqrt(h[0] * h[0] + h[1] * h[1] + h[2] * h[2]);
-    const hk = h[0] * axis[0] + h[1] * axis[1] + h[2] * axis[2];
-    return hk >= cosHi * hn && hk <= cosLo * hn;
-  };
-  let best = 0;
-  for (let s = 0; s < ext.length; s++) {
-    if (!inBand(ext[s])) continue;
-    // Run of in-band extrema starting at s; needs one of each kind for a period.
-    let rp = NaN;
-    let ra = NaN;
-    let need = Infinity;
-    let j = s;
-    for (; j < ext.length && inBand(ext[j]); j++) {
-      const e = ext[j];
-      if (e.kind === 'periapsis' && Number.isNaN(rp)) rp = e.distance;
-      if (e.kind === 'apoapsis' && Number.isNaN(ra)) ra = e.distance;
-      if (need === Infinity && !Number.isNaN(rp) && !Number.isNaN(ra)) {
-        const a = 0.5 * (rp + ra);
-        need = ext[s].t + o.revolutions * 2 * PI * Math.sqrt((a * a * a) / mu);
-      }
-      if (e.t >= need) return { t: e.t, detail: `held ${o.revolutions} revolutions (rp ${(rp / 1000).toFixed(0)} km, ra ${(ra / 1000).toFixed(0)} km)` };
-      if (need !== Infinity) best = Math.max(best, ((e.t - ext[s].t) / (need - ext[s].t)) * o.revolutions);
-    }
-    s = j; // Later starts inside the same run cannot finish earlier: skip it (keeps this linear).
-  }
-  const ext0 = ext.length > 0 ? `; first extrema ${ext.slice(0, 2).map((e) => `${e.kind} ${(e.distance / 1000).toFixed(0)} km`).join(', ')}` : '';
-  return { t: null, detail: `orbit held for at most ${best.toFixed(2)} of ${o.revolutions} revolutions${ext0}` };
-}
-
-/**
- * Evaluate a mission's objectives against a replay. With `plan`, also check
- * the mission's rules (start, spacecraft, duration; see missionRuleViolations):
- * a plan that breaks them fails. Leaderboard submissions must pass the plan.
- */
-export function evaluate(mission0: MissionDefinition, result: ReplayResult, world: MissionWorld, epoch: number, plan?: MissionPlan): Evaluation {
-  const site = plan ? planLaunchSite(plan) : null;
-  const mission = site === null ? mission0 : missionForSite(mission0, site);
-  const ctx: Ctx = { result, world, epoch };
-  const out: ObjectiveResult[] = [];
-  let last = -Infinity;
-  for (const o of mission.objectives) {
-    if (o.kind === 'max-delta-v' || o.kind === 'max-time') continue;
-    const m = goal(o, ctx, -Infinity);
-    out.push({ objective: o, ok: m.t !== null, at: m.t ?? undefined, detail: m.detail });
-    if (m.t !== null && m.t > last) last = m.t;
-  }
-  const goalsOk = out.every((r) => r.ok);
-  const missionTime = last === -Infinity ? result.elapsed : last - epoch;
-  // The scored delta-v includes the ascent (vehicle launch): totalDeltaV.
-  const dv = result.totalDeltaV;
-  const ascentDv = result.ascent ? result.ascent.deltaV : 0;
-  for (const o of mission.objectives) {
-    if (o.kind === 'max-delta-v') out.push({ objective: o, ok: dv <= o.max, detail: ascentDv > 0 ? `used ${dv.toFixed(1)} of ${o.max} m/s (ascent ${ascentDv.toFixed(1)} + flight ${result.deltaV.toFixed(1)})` : `used ${dv.toFixed(1)} of ${o.max} m/s` });
-    else if (o.kind === 'max-time') out.push({ objective: o, ok: goalsOk && missionTime <= o.max, detail: `took ${missionTime.toFixed(0)} of ${o.max} s` });
-  }
-  // Impact always fails; atmospheric entry only counts if a reentry objective accepted it
-  // (or the mission says entry is not a failure).
-  const atmOk = mission.atmosphereIsFailure === false || out.some((r) => r.ok && usesReentry(r.objective));
-  const ended = result.outcome === 'completed' || (result.outcome === 'atmosphere' && atmOk);
-  const ruleViolations = plan ? missionRuleViolations(mission, plan) : undefined;
-  const success = ended && out.every((r) => r.ok) && (ruleViolations === undefined || ruleViolations.length === 0);
-  const keys = leaderboardKeys(success, dv, missionTime, mission.scoring);
-  const ev: Evaluation = { success, objectives: out, deltaV: dv, ascentDeltaV: ascentDv, flightDeltaV: result.deltaV, missionTime, score: keys?.score ?? 0 };
-  return { ...ev, ...(keys ? { keys } : {}), ...(ruleViolations ? { ruleViolations } : {}), ...(site !== null ? { site } : {}) };
-}
 
 /** Launch site id of a plan, or null for a free 'state' start. */
 export function planLaunchSite(plan: MissionPlan): string | null {
@@ -701,11 +482,6 @@ export function checkPlanConformance(mission: MissionDefinition, plan: MissionPl
     }
   }
   return out;
-}
-
-/** Messages of checkPlanConformance (kept for simple callers). */
-export function missionRuleViolations(mission: MissionDefinition, plan: MissionPlan): string[] {
-  return checkPlanConformance(mission, plan).map((i) => i.message);
 }
 
 /** Replay options a mission is scored with (use the same for drawing, so digests match). */

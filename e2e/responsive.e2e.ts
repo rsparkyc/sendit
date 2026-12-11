@@ -7,7 +7,7 @@
  * cutoff markers for a long low-thrust burn and a short one, the shortcut
  * reference, render-on-demand, and frame time on a throttled phone profile.
  */
-import { devices, expect, test, type Page } from '@playwright/test';
+import { devices, expect, test, type Page } from './test';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/responsive';
@@ -62,7 +62,7 @@ async function audit(page: Page) {
     for (let x = 5; x < W; x += 20) for (let y = 5; y < H; y += 20) {
       total++;
       const e = document.elementFromPoint(x, y);
-      if (e && (e.id === 'view' || e.closest('#labels'))) free++;
+      if (e && (e.id === 'view' || e.closest('#labels') || e.closest('.gizmo'))) free++; // the node gizmo is part of the map
     }
     const fonts = [...document.querySelectorAll('#hud *')].filter((e) => vis(e) && e.childNodes.length && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())).map((e) => ({ px: parseFloat(getComputedStyle(e).fontSize), what: `${e.tagName.toLowerCase()}.${(e as HTMLElement).className}` }));
     const smallest = fonts.reduce((a, b) => (b.px < a.px ? b : a), { px: 99, what: '' });
@@ -100,7 +100,7 @@ for (const [name, opts] of Object.entries(SIZES)) {
     test.use(opts as any);
     test(`${name}: layout, map dominance, tap targets, no horizontal scroll`, async ({ page }) => {
       // Emulation artefact, not an iOS bug: Playwright WebKit is macOS WebKit, whose native <select> theme ignores min-height
-      // (the Fit menu measures 23 px); no Mac has a touch screen, and iOS Safari honours it. See docs/mobile-testing.md.
+      // (the Fit menu measures 23 px); no Mac has a touch screen, and iOS Safari honors it. See docs/mobile-testing.md.
       test.skip(test.info().project.name === 'webkit', 'macOS WebKit <select> theme ignores min-height under touch emulation');
       const errors = watch(page);
       await page.goto(`${BASE}/`);

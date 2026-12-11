@@ -3,7 +3,7 @@
  * bodies, with body states from the game's real ephemeris.
  *
  * Model: heliocentric (or about any `central` body) two-body conic between the
- * centres of the two bodies; departure v-infinity = transfer velocity minus the
+ * centers of the two bodies; departure v-infinity = transfer velocity minus the
  * departure body's velocity, both relative to the central body. The planet's
  * own gravity, finite burns and third bodies are ignored here; the result is a
  * first guess to refine against the N-body simulation (see departure.ts).
@@ -17,7 +17,7 @@
  * `PorkchopJob.step(cells)` computes up to that many more cells.
  */
 import type { BodyData } from '../physics/solar-system';
-import type { Ephemeris } from '../physics/spacecraft';
+import type { Ephemeris } from '../physics/types';
 import { findBody } from './bodies';
 import { captureDv, departureDv, ECLIPTIC_POLE_ICRF } from './kepler';
 import { lambertInto } from './lambert';

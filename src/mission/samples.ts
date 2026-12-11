@@ -5,7 +5,7 @@
  * complete setup for the real ephemeris: a launch window from January 2027,
  * every launch site (campaign-sites.ts), and par-based scoring.
  *
- * Version 4 (launch vehicles): each flies a catalogue launcher (rules.vehicle)
+ * Version 4 (launch vehicles): each flies a catalog launcher (rules.vehicle)
  * and the ascent is charged; scoring and the delta-v limits are on the total
  * delta-v (ascent + flight). geo-from-leo: a 10 t satellite on an Ariane 5
  * ECA, whose upper stage flies the transfer burn; the two lunar missions: a
@@ -18,12 +18,12 @@
  */
 import { CAMPAIGN_SITES, loosestLimits, offeredSites, parSite, sitePar } from './campaign-sites';
 import { vehicleLaunch, type CompleteMission } from './objectives';
-import { catalogueStages, PARKING_BAND } from './vehicles';
+import { catalogStages, PARKING_BAND } from './vehicles';
 
 const DAY = 86400;
 /** 2027-01-10 12:00 UTC as TDB seconds from J2000 (TT - UTC = 69.184 s). */
 export const JAN_2027 = (Date.UTC(2027, 0, 10, 12) - Date.UTC(2000, 0, 1, 12)) / 1000 + 69.184;
-const LUNAR_RULES = { launchOnly: true, window: [JAN_2027, JAN_2027 + 60 * DAY] as const, vehicle: vehicleLaunch(catalogueStages('falcon-9'), PARKING_BAND) };
+const LUNAR_RULES = { launchOnly: true, window: [JAN_2027, JAN_2027 + 60 * DAY] as const, vehicle: vehicleLaunch(catalogStages('falcon-9'), PARKING_BAND) };
 /** Lunar probe on a Falcon 9: 6.5 t, 10 kN, Isp 320 s. The upper stage flies the injection. */
 const LUNAR_PROBE = { wetMass: 6500, dryMass: 3250, engines: [{ thrust: 10e3, isp: 320 }] };
 const R_GEO = 42_164e3; // geostationary radius, m
@@ -37,7 +37,7 @@ export const GEO_FROM_LEO: CompleteMission = {
   briefingDistances: { geo: { kind: 'radius', body: 'earth', value: R_GEO } },
   epoch: JAN_2027,
   start: { kind: 'launch', site: parSite('geo-from-leo'), azimuthDeg: 90, altitudeM: 200e3 },
-  rules: { launchOnly: true, sites: offeredSites('geo-from-leo'), vehicle: vehicleLaunch(catalogueStages('ariane-5-eca'), PARKING_BAND) },
+  rules: { launchOnly: true, sites: offeredSites('geo-from-leo'), vehicle: vehicleLaunch(catalogStages('ariane-5-eca'), PARKING_BAND) },
   spacecraft: { wetMass: 10000, dryMass: 4500, engines: [{ thrust: 10e3, isp: 320 }] },
   maxDuration: 6 * DAY,
   atmosphereIsFailure: true,

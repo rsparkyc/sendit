@@ -25,9 +25,9 @@ import { geocentricLatitudeDeg, launchSite, type MissionPlan } from './mission-l
 import { launchOf, missionById } from './missions';
 import { dvMagnitude, nodesOf } from './nodes';
 import { BODIES, type Ephemeris } from './physics';
-import { bodyRadius, convertText, distanceMode, fromCentre, fromSurface, onDistanceMode } from './units';
-import { Cancelled, PlannerClient } from './planner-client';
-import { argMin, cellAt, colourRange, contour, contourLevels, field, monthTicks, porkchopRequest, QUANTITIES, transferType, viridis, vInfVector, type Grid, type Quantity } from './porkchop-view';
+import { bodyRadius, convertText, distanceMode, fromCenter, fromSurface, onDistanceMode } from './units';
+import { Canceled, PlannerClient } from './planner-client';
+import { argMin, cellAt, colorRange, contour, contourLevels, field, monthTicks, porkchopRequest, QUANTITIES, transferType, viridis, vInfVector, type Grid, type Quantity } from './porkchop-view';
 import type { FromPlanner, StageReport } from './protocol';
 import type { AppState, Store } from './store';
 import { calendarToTdb, DAY, formatCalendar, tdbToCalendar } from './time';
@@ -65,7 +65,7 @@ function dateInput(title: string, v: string): HTMLInputElement {
 
 /**
  * A closest-approach distance field that follows the View setting (units.ts): altitude above the
- * surface, or radius from the centre. The value shown is converted when the setting changes; `metresAlt`
+ * surface, or radius from the center. The value shown is converted when the setting changes; `metersAlt`
  * always returns the altitude the planner works with.
  */
 class FlybyDistance {
@@ -93,9 +93,60 @@ class FlybyDistance {
     this.label.textContent = radius ? 'Radius, km' : 'Altitude, km';
   }
   /** The requested closest approach as an altitude above the surface, m. */
-  metresAlt(): number {
+  metersAlt(): number {
     const v = Number(this.input.value) * 1e3;
     return this.mode === 'radius' ? v - bodyRadius(this.body()) : v;
+  }
+}
+
+/** A flyby chain's pass sides: per flyby, the side that turns toward the next body. */
+interface ChainSide { body: string; next: string; theta: number }
+
+/**
+ * Pass-side choice for the corrector: the presets (transfer.ts PASS_SIDES), "toward <next body>"
+ * for each flyby of the last Flyby chain result (its required turn, planning/flyby.ts turnSide),
+ * or any angle typed in. Picking a preset or a chain side fills the angle field, so Angle starts
+ * from it.
+ */
+class PassSidePicker {
+  readonly select = el('select', { className: 'pl-input', title: 'Pass side' });
+  readonly angle = numIn('Pass side angle, deg (0 prograde, 90 south, 180 retrograde, 270 north)', '0', '0.1');
+  readonly angleField = field2('Side angle, deg', this.angle);
+  private chain: ChainSide[] = [];
+  constructor() {
+    this.fill();
+    this.select.addEventListener('change', () => this.sync());
+    this.sync();
+  }
+  setChain(sides: ChainSide[]): void {
+    const keep = this.select.value;
+    this.chain = sides;
+    this.fill();
+    this.select.value = [...this.select.options].some((o) => o.value === keep) ? keep : 'keep';
+    this.sync();
+  }
+  private fill(): void {
+    const name = (id: string) => BODIES.find((b) => b.id === id)?.name ?? id;
+    this.select.replaceChildren(
+      ...PASS_SIDES.map((s) => el('option', { value: s.value, textContent: s.label })),
+      ...this.chain.map((c, i) => el('option', { value: `chain:${i}`, textContent: `${name(c.body)} pass toward ${name(c.next)} (chain, ${c.theta.toFixed(1)}°)` })),
+      el('option', { value: 'angle', textContent: 'Angle…' }));
+  }
+  private sync(): void {
+    const v = this.select.value;
+    this.angleField.style.display = v === 'angle' ? '' : 'none';
+    const t = this.preset(v);
+    if (t !== null) this.angle.value = String(Math.round(t * 10) / 10);
+  }
+  private preset(v: string): number | null {
+    if (v.startsWith('chain:')) return this.chain[Number(v.slice(6))]?.theta ?? null;
+    return PASS_SIDES.find((s) => s.value === v)?.theta ?? null;
+  }
+  /** Side angle in degrees, null to keep the current side, NaN for an invalid angle. */
+  theta(): number | null {
+    if (this.select.value !== 'angle') return this.preset(this.select.value);
+    const a = this.angle.value.trim() === '' ? NaN : Number(this.angle.value);
+    return Number.isFinite(a) ? ((a % 360) + 360) % 360 : NaN;
   }
 }
 
@@ -247,7 +298,7 @@ class PorkchopChart {
     this.onSelect();
   }
 
-  /** Plot geometry: time <-> CSS px (cell centres span the plot less half a cell each side). */
+  /** Plot geometry: time <-> CSS px (cell centers span the plot less half a cell each side). */
   private geom() {
     const g = this.grid!;
     const P = this.pad;
@@ -316,7 +367,7 @@ class PorkchopChart {
     this.f = null;
     if (g) {
       this.f = field(g, this.q);
-      this.range = colourRange(this.f);
+      this.range = colorRange(this.f);
       // Heatmap at grid resolution, scaled when drawn.
       const im = document.createElement('canvas');
       im.width = g.nDep;
@@ -374,7 +425,7 @@ class PorkchopChart {
       return;
     }
     ctx.imageSmoothingEnabled = false;
-    // Cell centres map to [0, n-1]; extend half a cell each side.
+    // Cell centers map to [0, n-1]; extend half a cell each side.
     const sx = pw / g.nDep;
     const sy = ph / g.nArr;
     ctx.drawImage(this.image, P.l, P.t, pw, ph);
@@ -397,7 +448,7 @@ class PorkchopChart {
         ctx.fillText(String(lv), X(seg[m]) + 2, Y(seg[m + 1]) - 2);
       }
     }
-    // Type I / II boundary (transfer angle 180 deg): dashed, labelled on both sides.
+    // Type I / II boundary (transfer angle 180 deg): dashed, labeled on both sides.
     const th = contour(g.theta, g.nDep, g.nArr, Math.PI);
     ctx.save();
     ctx.setLineDash([6, 4]);
@@ -505,7 +556,7 @@ export class PlannerOverlay {
   private readonly incIn = numIn('Parking orbit inclination, deg', '', '0.1');
   private readonly opsBox = el('div', { className: 'pl-ops' });
   private readonly altIn = new FlybyDistance('500', () => this.departure?.body ?? this.arrSel.value);
-  private readonly sideSel = el('select', { className: 'pl-input', title: 'Pass side' });
+  private readonly side = new PassSidePicker();
   private readonly result = el('div', { className: 'pl-result' });
   private chosenOp: LaunchOpportunity | null = null;
   /** Zoom history: ranges shown before the current one ([0] is the computed original). */
@@ -522,7 +573,7 @@ export class PlannerOverlay {
   private readonly tBurn = el('select', { className: 'pl-input', title: 'Burn to correct' });
   private readonly tBody = el('select', { className: 'pl-input', title: 'Flyby body' });
   private readonly tAlt = new FlybyDistance('300', () => this.tBody.value);
-  private readonly tSide = el('select', { className: 'pl-input', title: 'Pass side' });
+  private readonly tSide = new PassSidePicker();
   private readonly tResult = el('div', { className: 'pl-result' });
   // Chain tab.
   private readonly cSeq = el('input', { className: 'pl-input', type: 'text', value: 'earth venus earth', title: 'Body sequence, separated by spaces' });
@@ -545,7 +596,6 @@ export class PlannerOverlay {
     // Other bodies, other timescales: new dates for the pair.
     this.depSel.addEventListener('change', () => this.suggestDates(false));
     this.arrSel.addEventListener('change', () => this.suggestDates(false));
-    for (const sel of [this.sideSel, this.tSide]) for (const s of PASS_SIDES) sel.append(el('option', { value: s.value, textContent: s.label }));
 
     const close = button('Close planner', () => this.close(), 'pl-close');
     const head = el('div', { className: 'pl-head' }, el('div', { className: 'pl-title', textContent: 'Planner' }), el('div', { className: 'pl-tabs', role: 'tablist' }), close);
@@ -574,6 +624,11 @@ export class PlannerOverlay {
     this.zoomBoxBtn.setAttribute('aria-pressed', 'false');
     this.syncZoomUi();
     this.tab('transfer');
+  }
+
+  /** The planner worker's Rust core counts (PlannerClient.core). */
+  get coreStats(): PlannerClient['core'] {
+    return this.client.core;
   }
 
   get isOpen(): boolean {
@@ -611,8 +666,8 @@ export class PlannerOverlay {
     try {
       return await f();
     } catch (e) {
-      if (e instanceof Cancelled) {
-        this.status.textContent = 'Cancelled.';
+      if (e instanceof Canceled) {
+        this.status.textContent = 'Canceled.';
         return null;
       }
       throw e;
@@ -633,14 +688,14 @@ export class PlannerOverlay {
       field2('Show', this.qSel),
       el('div', { className: 'pl-row' }, button('Compute porkchop', () => void this.compute(), 'primary'), button('Select minimum', () => this.pickMin()), button('Suggest dates', () => this.suggestDates(true))),
       this.status);
-    const legend = el('div', { className: 'hint' }, 'Colour: viridis, dark = low (better). White lines: contours of the shown quantity. Orange dashed: 180° transfer angle, Type I below, Type II above. Faded cells are above the colour range. Tap or drag on the chart to read values; release to select. Zoom: drag a box with the mouse, or turn on Zoom box and drag with a finger; each zoom recomputes the grid over the new dates.');
+    const legend = el('div', { className: 'hint' }, 'Color: viridis, dark = low (better). White lines: contours of the shown quantity. Orange dashed: 180° transfer angle, Type I below, Type II above. Faded cells are above the color range. Tap or drag on the chart to read values; release to select. Zoom: drag a box with the mouse, or turn on Zoom box and drag with a finger; each zoom recomputes the grid over the new dates.');
     this.useBox.append(
       el('div', { className: 'sub', textContent: 'Use this transfer' }),
       field2('Parking inclination, deg', this.incIn),
       this.opsBox,
       el('div', { className: 'pl-row' }, button('Insert departure burn', () => void this.insertDeparture(), 'primary')),
       el('div', { className: 'sub', textContent: 'Refine to a flyby (corrector, real N-body)' }),
-      el('div', { className: 'pl-pair' }, this.altIn.root, field2('Pass', this.sideSel)),
+      el('div', { className: 'pl-pair' }, this.altIn.root, field2('Pass', this.side.select)), this.side.angleField,
       el('div', { className: 'pl-row' }, button('Refine', () => void this.refine(), 'primary')),
       this.result);
     this.incIn.addEventListener('change', () => this.proposeLaunch());
@@ -687,7 +742,7 @@ export class PlannerOverlay {
     const { t: earliest, fromView: fromNow } = earliestDeparture(s.plan.epoch, s.t, deadline);
     const sug = suggestDates(BODIES, this.depSel.value, this.arrSel.value, earliest, deadline);
     if (!sug) {
-      this.status.textContent = 'No suggested dates: the porkchop is Sun-centred, so choose two different planets (or their moons).';
+      this.status.textContent = 'No suggested dates: the porkchop is Sun-centered, so choose two different planets (or their moons).';
       return;
     }
     const [a, b, c, d] = sug.range;
@@ -939,10 +994,10 @@ export class PlannerOverlay {
       this.result.innerHTML += '<div class="pl-fail">Insert the departure burn first.</div>';
       return;
     }
-    await this.correct(d.index, d.body, this.altIn.metresAlt(), this.sideSel.value, d.tArr, this.result);
+    await this.correct(d.index, d.body, this.altIn.metersAlt(), this.side.theta(), d.tArr, this.result);
   }
 
-  private async correct(burn: number, body: string, altitude: number, sideValue: string, tArr: number | null, out: HTMLElement): Promise<void> {
+  private async correct(burn: number, body: string, altitude: number, theta: number | null, tArr: number | null, out: HTMLElement): Promise<void> {
     const before = this.store.get().plan;
     if (!before.burns[burn]) {
       out.innerHTML = '<div class="pl-fail">No such burn.</div>';
@@ -952,7 +1007,10 @@ export class PlannerOverlay {
       out.innerHTML = '<div class="pl-fail">Give a closest-approach altitude of 0 km or more.</div>';
       return;
     }
-    const theta = PASS_SIDES.find((s) => s.value === sideValue)?.theta ?? null;
+    if (theta !== null && !Number.isFinite(theta)) {
+      out.innerHTML = '<div class="pl-fail">Give a pass side angle in degrees (0 prograde, 90 south, 180 retrograde, 270 north).</div>';
+      return;
+    }
     const end = Math.max(before.epoch + before.duration, (tArr ?? 0) + 30 * DAY);
     const t0 = performance.now();
     out.innerHTML = '<div class="hint">Correcting…</div>';
@@ -961,7 +1019,7 @@ export class PlannerOverlay {
       return null;
     });
     if (!r) {
-      if (!out.querySelector('.pl-fail')) out.innerHTML = '<div class="hint">Cancelled; the plan is unchanged.</div>';
+      if (!out.querySelector('.pl-fail')) out.innerHTML = '<div class="hint">Canceled; the plan is unchanged.</div>';
       return;
     }
     // Only apply if the plan has not been edited meanwhile.
@@ -999,8 +1057,8 @@ export class PlannerOverlay {
         el('p', { className: 'blurb', textContent: 'Adjust one burn (direction, duration, start time) so the real N-body trajectory passes a body at the altitude you ask for. Earlier burns are not touched; later burns are ignored while correcting, so target an encounter before the next burn. The result is measured in the scoring replay.' }),
         field2('Burn', this.tBurn),
         field2('Body', this.tBody),
-        el('div', { className: 'pl-pair' }, this.tAlt.root, field2('Pass', this.tSide)),
-        el('div', { className: 'pl-row' }, button('Target this flyby', () => void this.correct(Number(this.tBurn.value), this.tBody.value, this.tAlt.metresAlt(), this.tSide.value, null, this.tResult), 'primary'))),
+        el('div', { className: 'pl-pair' }, this.tAlt.root, field2('Pass', this.tSide.select)), this.tSide.angleField,
+        el('div', { className: 'pl-row' }, button('Target this flyby', () => void this.correct(Number(this.tBurn.value), this.tBody.value, this.tAlt.metersAlt(), this.tSide.theta(), null, this.tResult), 'primary'))),
       this.tResult);
   }
 
@@ -1036,10 +1094,15 @@ export class PlannerOverlay {
       if (!r) return;
       if (search) this.cDates.value = r.times.map(dayStr).join(' ');
       this.cResult.innerHTML = chainTable(seq, r.times, r.result, r.ms, r.evaluations);
+      // Offer each flyby's turn toward the next body as a pass side in Refine and Target flyby.
+      const sides: ChainSide[] = r.result.flybys.map((f, i) => ({ body: f.body, next: r.result.flybys[i + 1]?.body ?? seq[seq.length - 1], theta: r.sides[i] }));
+      this.side.setChain(sides);
+      this.tSide.setChain(sides);
+      if (sides.length) this.cResult.append(el('div', { className: 'hint', textContent: `Pass sides toward the next body (Refine and Target flyby offer them under Pass): ${sides.map((s) => `${BODIES.find((b) => b.id === s.body)?.name ?? s.body} ${s.theta.toFixed(1)}°`).join(', ')}.` }));
     };
     return el('div', { className: 'pl-chain' },
       el('div', { className: 'pl-form' },
-        el('p', { className: 'pl-warn', textContent: 'Plausibility check only: planet-centre to planet-centre Lambert legs, zero revolutions. Resonant returns (e.g. Earth to Earth after exactly a year), multi-revolution legs and deep-space manoeuvres are not considered, so a sequence flagged here may still be flyable, and one that passes still needs real refinement.' }),
+        el('p', { className: 'pl-warn', textContent: 'Plausibility check only: planet-center to planet-center Lambert legs, zero revolutions. Resonant returns (e.g. Earth to Earth after exactly a year), multi-revolution legs and deep-space maneuvers are not considered, so a sequence flagged here may still be flyable, and one that passes still needs real refinement.' }),
         field2('Bodies', this.cSeq),
         field2('Dates', this.cDates),
         field2('Search ± days', this.cWin),
@@ -1053,7 +1116,7 @@ function chainTable(seq: string[], times: number[], r: import('./planning-layer'
   const km = (m: number) => (Number.isFinite(m) ? `${(m / 1e3).toLocaleString('en-US', { maximumFractionDigits: 0 })} km` : '—');
   const rows = r.flybys.map((f) => {
     const flag = f.poweredBelowSurface ? '<b class="bad">below the surface</b>' : f.poweredBelowMin ? '<b class="warnc">below the minimum altitude</b>' : 'ok';
-    return `<tr><td>${esc(name(f.body))}<br><small>${dayStr(f.t)}</small></td><td>${(f.vInfInMag / 1e3).toFixed(2)} / ${(f.vInfOutMag / 1e3).toFixed(2)} km/s</td><td>${(f.mismatch).toFixed(0)} m/s</td><td>${(f.turnAngle * DEG).toFixed(1)}°</td><td>${Number.isFinite(f.rpPowered) ? esc(fromCentre(f.rpPowered, f.body)) : '—'}<br><small>ballistic ${Number.isFinite(f.rpBallistic) ? esc(fromCentre(f.rpBallistic, f.body)) : '—'}</small></td><td>${flag}</td></tr>`;
+    return `<tr><td>${esc(name(f.body))}<br><small>${dayStr(f.t)}</small></td><td>${(f.vInfInMag / 1e3).toFixed(2)} / ${(f.vInfOutMag / 1e3).toFixed(2)} km/s</td><td>${(f.mismatch).toFixed(0)} m/s</td><td>${(f.turnAngle * DEG).toFixed(1)}°</td><td>${Number.isFinite(f.rpPowered) ? esc(fromCenter(f.rpPowered, f.body)) : '—'}<br><small>ballistic ${Number.isFinite(f.rpBallistic) ? esc(fromCenter(f.rpBallistic, f.body)) : '—'}</small></td><td>${flag}</td></tr>`;
   }).join('');
   return `<div class="${r.ok ? 'pl-ok' : 'pl-fail'}">${seq.map(name).join(' → ')}: departure C3 ${(r.c3 / 1e6).toFixed(2)} km²/s², arrival v∞ ${(r.arrivalVInf / 1e3).toFixed(2)} km/s, Δv estimate ${(r.totalDv / 1e3).toFixed(2)} km/s (departure + |mismatches| + arrival). ${evals > 1 ? `${evals.toLocaleString('en-US')} evaluations, ` : ''}${ms.toFixed(0)} ms.</div>` +
     (rows ? `<table class="pl-table"><tr><th>Flyby</th><th>v∞ in / out</th><th>Mismatch</th><th>Turn</th><th>Required periapsis</th><th>Check</th></tr>${rows}</table>` : '<div class="hint">No intermediate flybys (a direct leg).</div>') +

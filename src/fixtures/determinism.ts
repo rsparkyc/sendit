@@ -1,44 +1,17 @@
 /**
- * Canonical determinism scenario. A browser page and test/determinism.test.ts both
- * run this and compare the final state bit-for-bit against EXPECTED_HEX, so any
- * engine whose physics drifts by even one ulp is caught.
+ * Canonical determinism scenario: Earth fixed at the origin, a 7000 km x ~13 700 km
+ * orbit (e ~ 0.32, i ~ 8 deg) from periapsis [7e6, 0, 0, 0, 8600, 1200, 1500], a
+ * 400 s, 2 kN, Isp 315 s burn in the orbital frame (direction [1, 0.25, -0.5]) at
+ * t = 20 000 s, rtol 1e-12, dry mass 1000 kg, flown to t = 50 000 s. The Rust core
+ * runs it (core/src/parity.rs determinism_scenario, wasm `determinism`): the check
+ * page in every browser and test/determinism.test.ts in Node compare the final
+ * state bit for bit with EXPECTED_HEX, recorded on V8 with the retired TypeScript
+ * integrator, so any engine whose physics drifts by one ulp is caught.
  *
- * Do not change anything here without regenerating EXPECTED_HEX (and saying why):
- * the point is that these numbers never move. EXPECTED_HEX lives in
- * test/fixtures/golden.json ("determinism"), shared with the Rust core.
+ * EXPECTED_HEX lives in test/fixtures/golden.json ("determinism"), shared with the
+ * Rust core. Never re-record it to make a test pass.
  */
 import GOLDEN from '../../test/fixtures/golden.json';
-import { FixedBodies, propagate, type Burn } from '../physics/spacecraft';
-
-export const GM_EARTH = 3.986004418e14;
-
-/** Earth fixed at the origin. */
-export const ephemeris = new FixedBodies([{ gm: GM_EARTH, position: [0, 0, 0] }]);
-
-/** Periapsis of a 7000 km x ~13 700 km orbit (e ~ 0.32, i ~ 8 deg). */
-export const y0: readonly number[] = [7_000_000, 0, 0, 0, 8_600, 1_200, 1_500];
-
-export const t0 = 0;
-/** About 4.7 orbits (period is roughly 10 500 s before the burn). */
-export const t1 = 50_000;
-
-/** A 400 s mixed-direction burn in the orbital frame during the second orbit. */
-export const burns: readonly Burn[] = [
-  {
-    tStart: 20_000,
-    duration: 400,
-    thrust: 2_000,
-    isp: 315,
-    direction: [1, 0.25, -0.5],
-    frame: { kind: 'orbital', body: 0 },
-  },
-];
-
-export const options = { rtol: 1e-12, dryMass: 1_000 } as const;
-
-export function runScenario(): Float64Array {
-  return propagate(ephemeris, y0, t0, t1, burns, options).y;
-}
 
 /** Big-endian hex of the IEEE-754 bytes of each component. */
 export function toHex(values: ArrayLike<number>): string[] {

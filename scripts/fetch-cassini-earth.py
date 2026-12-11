@@ -14,7 +14,7 @@ first segment (to 08-19 01:00) so no segment seam is crossed.
 
 CASSINI'S SSB STATE IS BUILT AS EARTH (DE441, CENTER=500@0) + CASSINI
 RELATIVE TO EARTH (CENTER=500@399), like the Voyager and moon fixtures.
-Horizons' own SSB-centred -82 is NOT used: in this period it differs from that
+Horizons' own SSB-centered -82 is NOT used: in this period it differs from that
 construction by an almost constant 118 km (0.2 mm/s), i.e. its chain to the
 SSB is inconsistent with its Earth, and a trajectory taken that way does not
 conserve energy about Earth (it shows up as a spurious ~1/r^3 force: one-hour
@@ -23,7 +23,7 @@ the one the tracking-based fit constrains. The size of the difference is
 printed when this script runs.
 
 Horizons settings are those of scripts/fetch-horizons.py (geometric states,
-VEC_CORR=NONE; ICRF with REF_PLANE=FRAME; TDB; SSB-centred; m, m/s), via
+VEC_CORR=NONE; ICRF with REF_PLANE=FRAME; TDB; SSB-centered; m, m/s), via
 fetch-voyager2-jupiter.py's 9-decimal JD query. Times t are whole seconds TDB
 from J2000. Also stored: Sun, Earth and Moon at every sample, to check the
 game ephemeris there (0.37 years before J2000, so its drift is negligible).
@@ -57,7 +57,7 @@ def main() -> None:
     ssb = v2.many("-82", ts, "500@0")
     full["cassini"] = [v2.with_bary(e, g) if hasattr(v2, "with_bary") else [a + b for a, b in zip(e, g)] for e, g in zip(full["earth"], geo)]
     off = max(sum((a - b - c) ** 2 for a, b, c in zip(s_[:3], e[:3], g[:3])) ** 0.5 for s_, e, g in zip(ssb, full["earth"], geo))
-    print(f"Horizons SSB-centred -82 vs Earth + Earth-centred -82: up to {off / 1e3:.1f} km", file=sys.stderr)
+    print(f"Horizons SSB-centered -82 vs Earth + Earth-centered -82: up to {off / 1e3:.1f} km", file=sys.stderr)
     out = {k: [v2.rnd(x) for x in v] for k, v in full.items()}
     fx = dict(
         description="Cassini Earth flyby reference (see scripts/fetch-cassini-earth.py). Barycentric ICRF, "

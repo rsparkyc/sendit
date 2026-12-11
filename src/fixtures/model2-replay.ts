@@ -5,9 +5,10 @@
  * into a 250 km parking orbit, a 300 s apogee-raising burn, two days of
  * flight (Earth's degree-4 field with its time-dependent pole and Earth
  * rotation angle, the Moon's field, the Sun, events, a finite burn), replayed
- * with the app's sandbox options. test: src/app/model2-replay.test.ts pins the
- * digest on V8 (Node); e2e/determinism.e2e.ts flies the same plan in each
- * browser engine through the editor and must get the same digest.
+ * with the app's sandbox options. DIGEST was recorded on V8 (Node) with the
+ * TypeScript physics; src/app/core-engine.test.ts (the core in Node) and
+ * check.html (the core in each browser engine, e2e/determinism.e2e.ts) must
+ * get the same digest.
  *
  * When PHYSICS_MODEL or the data changes, regenerate DIGEST (and say why).
  */

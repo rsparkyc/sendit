@@ -1,6 +1,5 @@
 node_modules
 dist
-e2e/.dist-ephemeris
 e2e/.dist-node
 playwright-report
 test-results
@@ -10,3 +9,5 @@ dist-server
 campaign-solve-logs
 public/core/
 solve-*.log
+.texture-sources/
+public/textures/

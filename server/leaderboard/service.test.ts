@@ -4,12 +4,14 @@
  * plan decoder and mission rules and a stand-in replay (test-kit.ts fakeFly).
  */
 import { describe, expect, it } from 'vitest';
-import { createEngine, type Engine } from './engine';
+import { createEngine, type Engine, type Invoke, type VerifierRequest } from './engine';
+import { createEngine as createTsEngine, tsInvoke } from './check-engine';
 import { withHidden } from './group';
-import { reverify } from './reverify';
+import { reverify, REVERIFY_MAX_STEPS } from './reverify';
+import { configFromEnv } from './config';
 import { fixedLaunch, OLD_VERSION_MESSAGE, vehicleLaunch } from '../../src/mission/objectives';
-import { catalogueStages, PARKING_BAND } from '../../src/mission/vehicles';
-import { CONFIG, CRAFT, encode, fakeFly, Harness, plan, secret, SITES_MISSION, TEST_MISSION } from './test-kit';
+import { catalogStages, PARKING_BAND } from '../../src/mission/vehicles';
+import { CONFIG, CRAFT, encode, fakeFly, Harness, plan, secret, SITES_MISSION, TEST_MISSION, testEngine } from './test-kit';
 
 const DAY = 86400;
 const V = String(TEST_MISSION.version);
@@ -345,10 +347,7 @@ describe('routing', () => {
 
 describe('re-verification', () => {
   /** The same engine under a different physics build (data fingerprint). */
-  const rebuilt = (e: Engine, fp: string, fly = fakeFly): Engine => {
-    const fresh = createEngine({ catalogue: [TEST_MISSION], fly });
-    return { ...fresh, fingerprint: fp, physicsVersion: `${e.model}.${fp}` };
-  };
+  const rebuilt = (e: Engine, fp: string, fly = fakeFly): Engine => testEngine({ catalog: [TEST_MISSION], fly, physics: { model: e.model, fingerprint: fp } });
 
   it('after a physics change boards are empty until re-verified; re-verification keeps what still succeeds', async () => {
     const h = new Harness();
@@ -389,7 +388,7 @@ describe('re-verification', () => {
     const h = new Harness();
     await h.submit(1, plan(h.engine, { burns: [100] }));
     const v4 = { ...TEST_MISSION, version: 4 };
-    const e4 = createEngine({ catalogue: [v4], fly: fakeFly });
+    const e4 = testEngine({ catalog: [v4], fly: fakeFly });
     const s = await reverify({ engine: e4, store: h.store, mission: e4.mission(TEST_MISSION.id)!, from: V });
     expect(s.written).toBe(1);
     h.setEngine(e4);
@@ -400,14 +399,96 @@ describe('re-verification', () => {
   });
 });
 
+describe('re-verification when the verifier gives no verdict', () => {
+  /**
+   * A fake verifier under a new physics build: `fail(req, plan burn)` returns an Error to throw
+   * (a Lambda timeout or outage, as lambda-invoke.ts throws it), a reply to send instead, or undefined to answer.
+   */
+  const faulty = (fail: (req: VerifierRequest, burn: number | undefined) => Error | Awaited<ReturnType<Invoke>> | undefined, calls: VerifierRequest[] = []) => {
+    const ts = createTsEngine({ catalog: [TEST_MISSION], fly: fakeFly });
+    const inner = tsInvoke(ts);
+    const invoke: Invoke = async (req) => {
+      calls.push(req);
+      const burn = ts.decode(req.plan).burns[0]?.duration;
+      const f = fail(req, burn);
+      if (f instanceof Error) throw f;
+      return f ?? inner(req);
+    };
+    return createEngine({ catalog: [TEST_MISSION], invoke, physics: { model: ts.model, fingerprint: 'feedf00d' } });
+  };
+  const setup = async () => {
+    const h = new Harness();
+    for (const i of [1, 2, 3]) await h.submit(i, plan(h.engine, { burns: [i * 100] }));
+    return { h };
+  };
+  const groupOf = async (h: Harness, i: number) => {
+    const pid = (await h.me(i)).body.player.pid;
+    return (await h.store.findByPid(TEST_MISSION.id, V, pid))!;
+  };
+
+  it('a verifier timeout skips that player, leaves their entries untouched and counts it', async () => {
+    const { h } = await setup();
+    const g2 = await groupOf(h, 2);
+    const e = faulty((_r, burn) => (burn === 200 ? new Error('verifier Unhandled error: Task timed out after 45.00 seconds') : undefined));
+    const lines: string[] = [];
+    const s = await reverify({ engine: e, store: h.store, mission: e.mission(TEST_MISSION.id)!, now: () => h.clock, log: (l) => lines.push(l) });
+    expect(s).toMatchObject({ entries: 3, written: 2, skipped: 1, slotsInvalid: 0 });
+    expect(s.stopped).toBeUndefined();
+    expect(await groupOf(h, 2)).toEqual(g2);
+    expect(lines.some((l) => /SKIPPED, left unchanged.*timed out/.test(l))).toBe(true);
+    // The next run (verifier healthy) picks the skipped player up; the others are already done.
+    const ok = faulty(() => undefined);
+    expect(await reverify({ engine: ok, store: h.store, mission: ok.mission(TEST_MISSION.id)!, now: () => h.clock })).toMatchObject({ unchanged: 2, written: 1, skipped: 0 });
+    expect((await groupOf(h, 2)).all!.slots.combined).toMatchObject({ status: 'valid' });
+  });
+
+  it('an outage stops the run after a few players in a row, without touching any row', async () => {
+    const { h } = await setup();
+    const groups = await Promise.all([1, 2, 3].map((i) => groupOf(h, i)));
+    const e = faulty(() => new Error('Lambda Invoke sendit-leaderboard-verify: HTTP 503'));
+    const s = await reverify({ engine: e, store: h.store, mission: e.mission(TEST_MISSION.id)!, now: () => h.clock, maxConsecutiveSkips: 2 });
+    expect(s).toMatchObject({ entries: 2, plansFlown: 2, written: 0, skipped: 2, slotsInvalid: 0 });
+    expect(s.stopped).toMatch(/2 players in a row/);
+    expect(await Promise.all([1, 2, 3].map((i) => groupOf(h, i)))).toEqual(groups);
+  });
+
+  it('a step budget that runs out, or a refusal that is not about the plan, is no verdict either', async () => {
+    const { h } = await setup();
+    const groups = await Promise.all([1, 2, 3].map((i) => groupOf(h, i)));
+    const physics = `${h.engine.model}.feedf00d`;
+    const e = faulty((req, burn) => {
+      if (burn === 100) return { physics, ok: true, site: 'kourou', flight: { status: 'limit', success: false, score: 0, deltaV: 0, missionTime: 0, digest: '', outcome: 'step-limit', reason: 'step limit', objectives: [], steps: req.maxSteps ?? 0 } };
+      if (burn === 200) return { physics, ok: false, error: 'bad-request', message: 'op must be check or verify' };
+      return { physics, ok: false, error: 'unknown-mission', message: 'no mission' };
+    });
+    const s = await reverify({ engine: e, store: h.store, mission: e.mission(TEST_MISSION.id)!, now: () => h.clock, maxConsecutiveSkips: 10 });
+    expect(s).toMatchObject({ entries: 3, written: 0, skipped: 3, slotsInvalid: 0 });
+    expect(await Promise.all([1, 2, 3].map((i) => groupOf(h, i)))).toEqual(groups);
+  });
+
+  it('flies each plan with the submit path\'s step budget by default, or the one given', async () => {
+    const { h } = await setup();
+    const calls: VerifierRequest[] = [];
+    const e = faulty(() => undefined, calls);
+    await reverify({ engine: e, store: h.store, mission: e.mission(TEST_MISSION.id)!, now: () => h.clock, dryRun: true });
+    // The same budget submissions are accepted under (the submit path's default MAX_STEPS).
+    expect(REVERIFY_MAX_STEPS).toBe(configFromEnv({ TABLE_NAME: 't', IP_HASH_SALT: 'x'.repeat(16) }).maxSteps);
+    expect(calls.length).toBe(3);
+    expect(calls.every((c) => c.op === 'verify' && c.maxSteps === 100_000 && c.allowVersionMismatch === true)).toBe(true);
+    calls.length = 0;
+    await reverify({ engine: e, store: h.store, mission: e.mission(TEST_MISSION.id)!, now: () => h.clock, dryRun: true, maxSteps: 150_000 });
+    expect(calls.map((c) => c.maxSteps)).toEqual([150_000, 150_000, 150_000]);
+  });
+});
+
 describe('a mission version that adds a launch vehicle', () => {
-  const v4 = { ...TEST_MISSION, version: 4, rules: { ...TEST_MISSION.rules, vehicle: vehicleLaunch(catalogueStages('falcon-9'), PARKING_BAND) } };
+  const v4 = { ...TEST_MISSION, version: 4, rules: { ...TEST_MISSION.rules, vehicle: vehicleLaunch(catalogStages('falcon-9'), PARKING_BAND) } };
 
   it('refuses plans made for the previous version with the editor’s reason, and re-verification does not carry them over', async () => {
     const h = new Harness();
     const old = plan(h.engine, { burns: [100] });
     expect((await h.submit(1, old)).status).toBe(200);
-    const e4 = createEngine({ catalogue: [v4], fly: fakeFly });
+    const e4 = testEngine({ catalog: [v4], fly: fakeFly });
     const lines: string[] = [];
     const s = await reverify({ engine: e4, store: h.store, mission: e4.mission(TEST_MISSION.id)!, from: V, log: (l) => lines.push(l) });
     expect(s).toMatchObject({ entries: 1, plansFlown: 1, written: 0 });
@@ -572,8 +653,7 @@ describe('launch sites: per-site and all-sites boards', () => {
       const v = fakeFly(p, m, o);
       return p.start.kind === 'launch' && p.start.site === 'equator' ? { ...v, success: false } : v;
     };
-    const fresh = createEngine({ catalogue: [SITES_MISSION], fly: fly2 });
-    const e2 = { ...fresh, fingerprint: 'feedf00d', physicsVersion: `${fresh.model}.feedf00d` };
+    const e2 = testEngine({ catalog: [SITES_MISSION], fly: fly2, physics: { model: h.engine.model, fingerprint: 'feedf00d' } });
     h.setEngine(e2);
     expect((await h.board('deltaV', 20, undefined, 'all')).body.entries).toEqual([]);
     const s = await reverify({ engine: e2, store: h.store, mission: e2.mission(SITES_MISSION.id)! });
@@ -598,5 +678,40 @@ describe('launch sites: per-site and all-sites boards', () => {
     expect(await reverify({ engine: h.engine, store: h.store, mission: h.engine.mission(SITES_MISSION.id)! })).toMatchObject({ entries: 1, written: 1 });
     expect(rows(await h.board('deltaV', 20, undefined, 'all'))).toEqual(['1.Player 1@cape-canaveral:1000']);
     expect(rows(await h.board('deltaV', 20, undefined, 'cape-canaveral'))).toEqual(['1.Player 1@cape-canaveral:1000']);
+  });
+});
+
+describe('core-report (Rust core telemetry)', () => {
+  const report = { kind: 'error', mode: 'on', surface: 'replay', missionId: 'leo-1', digest: '0123456789abcdef', browser: 'webkit', field: 'the physics engine (Rust core) failed: unreachable' };
+
+  it('logs a valid report (nothing stored but the rate-limit counters) and answers 202', async () => {
+    const h = new Harness();
+    const r = await h.call('POST', '/api/leaderboard/core-report', { body: report });
+    expect(r.status).toBe(202);
+    expect(h.logs).toContainEqual({ level: 'warn', ...report, msg: 'core-report' });
+    expect(h.db.calls.every((c) => c.op === 'UpdateItem')).toBe(true);
+  });
+
+  it('rejects unknown fields and values, and free text outside printable ASCII', async () => {
+    const h = new Harness();
+    for (const body of [{ ...report, ua: 'Mozilla/5.0' }, { ...report, kind: 'x' }, { ...report, kind: 'mismatch' }, { ...report, mode: 'shadow' }, { ...report, missionId: 'A B' }, { ...report, digest: 'zz' }, { ...report, field: 'é' }, { ...report, field: '' }, { ...report, field: 'x'.repeat(201) }, [report]]) {
+      const r = await h.call('POST', '/api/leaderboard/core-report', { body });
+      expect(r.status, JSON.stringify(body)).toBeGreaterThanOrEqual(400);
+    }
+    expect(h.logs.some((l) => l.msg === 'core-report')).toBe(false);
+  });
+
+  it('is rate-limited per address', async () => {
+    const h = new Harness();
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) statuses.push((await h.call('POST', '/api/leaderboard/core-report', { body: report, ip: '203.0.113.9' })).status);
+    expect(statuses.slice(0, 10).every((s) => s === 202)).toBe(true);
+    expect(statuses[10]).toBe(429);
+  });
+
+  it('is served by the read function, not the submit function', async () => {
+    const h = new Harness();
+    expect((await h.call('POST', '/api/leaderboard/core-report', { body: report, role: 'read' })).status).toBe(202);
+    expect((await h.call('POST', '/api/leaderboard/core-report', { body: report, role: 'submit' })).status).toBe(404);
   });
 });

@@ -1,10 +1,11 @@
-//! Port of src/physics/nbody.ts: the fixed-step Kahan-Li 8th-order symmetric
+//! Port of the former src/physics/nbody.ts (deleted; this is now the only
+//! implementation): the fixed-step Kahan-Li 8th-order symmetric
 //! composition for the massive bodies, with Kahan-compensated q and v, the
 //! zonal / harmonic pair forces with their reactions (poles from PoleTables,
 //! body frames for tesseral terms), the stage-time construction
 //! `(t0 + n h) + c_i h`, and the Sun's 1PN term through the generalised
 //! Stormer-Verlet base method (implicit half-kick, fixed iteration count).
-//! Every expression is the TypeScript's, in its order.
+//! Every expression was the TypeScript's, in its order.
 
 use crate::gravity::{HarmonicField, TesseralTerm, ZonalSeries};
 use crate::orientation::{BodyFrame, IauRotation, PoleTable, PrimeMeridianKind, POLE_NODE_SPACING};
@@ -48,7 +49,7 @@ pub fn kahan_li_8() -> Scheme {
     Scheme { a: w, b }
 }
 
-/// ZonalHarmonic of nbody.ts.
+/// ZonalHarmonic of the former nbody.ts.
 #[derive(Clone, Debug)]
 pub struct ZonalTerm {
     pub body: usize,
@@ -251,7 +252,7 @@ fn add_zonal_accelerations(gm: &[f64], q: &[f64], zonal: &[ZonalTerm], fields: &
     }
 }
 
-/// NBodyIntegrator of nbody.ts.
+/// NBodyIntegrator of the former nbody.ts.
 pub struct NBodyIntegrator {
     pub n: usize,
     pub gm: Vec<f64>,

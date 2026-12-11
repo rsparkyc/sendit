@@ -1,9 +1,9 @@
 /**
- * Body-centred inertial views put the centre body's north pole straight up on
+ * Body-centered inertial views put the center body's north pole straight up on
  * screen (Chromium): the projected north end of the rotation axis sits directly
- * above the body's screen centre, from any turntable azimuth and elevation.
+ * above the body's screen center, from any turntable azimuth and elevation.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = process.env.NORTH_UP_SHOTS ?? 'test-results/north-up';
@@ -24,19 +24,19 @@ async function expectNorthUp(page: Page, body: string): Promise<void> {
     await page.waitForTimeout(300);
     const p = await page.evaluate((b) => (window as any).sendit.poleOnScreen(b), body);
     expect(p, `${body} pole on screen at az ${az}`).not.toBeNull();
-    expect(Math.abs(p.nx - p.cx), `${body} pole x vs centre x at az ${az}, el ${el}`).toBeLessThan(1.5);
-    expect(p.ny, `${body} pole above centre at az ${az}, el ${el}`).toBeLessThan(p.cy - 10);
+    expect(Math.abs(p.nx - p.cx), `${body} pole x vs center x at az ${az}, el ${el}`).toBeLessThan(1.5);
+    expect(p.ny, `${body} pole above center at az ${az}, el ${el}`).toBeLessThan(p.cy - 10);
   }
 }
 
-test('Earth- and Mars-centred inertial views have north up', async ({ page }) => {
+test('Earth- and Mars-centered inertial views have north up', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page, 't=2024-06-20T12:00:00&frame=in:earth&focus=earth&dist=4e7');
   await page.evaluate(() => { (window as any).sendit.viewSettings.showAxis = true; (window as any).sendit.viewSettings.showEquator = true; });
   await expectNorthUp(page, 'earth');
   await page.evaluate(() => { const c = (window as any).sendit.camera; c.azimuth = -Math.PI / 2; c.elevation = 0.25; });
   await page.waitForTimeout(1500);
-  await page.screenshot({ path: `${SHOTS}/earth-centred.png` });
+  await page.screenshot({ path: `${SHOTS}/earth-centered.png` });
   await page.evaluate(() => {
     const s = (window as any).sendit;
     const m = s.bodies.indexOf('mars');
@@ -45,5 +45,5 @@ test('Earth- and Mars-centred inertial views have north up', async ({ page }) =>
   });
   await page.waitForTimeout(1500);
   await expectNorthUp(page, 'mars');
-  await page.screenshot({ path: `${SHOTS}/mars-centred.png` });
+  await page.screenshot({ path: `${SHOTS}/mars-centered.png` });
 });

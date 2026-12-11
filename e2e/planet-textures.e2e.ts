@@ -5,7 +5,7 @@
  *
  * Views (camera placed from real ephemeris positions in the page):
  *  - Earth at J2000.0 (2000-01-01 11:58:56 UTC) seen from the Sun: day side
- *    centred near 1 deg E, 23 deg S, so Africa and Europe face the camera.
+ *    centered near 1 deg E, 23 deg S, so Africa and Europe face the camera.
  *  - Earth at 2024-06-20 20:51 UTC (June solstice) from the Sun: Pacific near
  *    132 deg W in daylight, northern hemisphere tilted toward the Sun.
  *  - The Moon seen from Earth: the near side (maria of Imbrium/Serenitatis/
@@ -13,7 +13,7 @@
  *  - Jupiter with the Galilean moons; Saturn with its rings; Uranus on its side.
  *  - A phone-sized viewport of Earth.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = process.env.PLANET_SHOTS ?? 'test-results/planets';

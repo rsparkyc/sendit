@@ -84,7 +84,7 @@ export interface ClientOptions {
   readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null;
   /** Retries after the first attempt. Default 2. */
   readonly retries?: number;
-  /** Longest Retry-After honoured automatically, s. Default 30. */
+  /** Longest Retry-After honored automatically, s. Default 30. */
   readonly maxRetryAfter?: number;
   /** Per-attempt timeouts, ms. */
   readonly submitTimeoutMs?: number;
@@ -206,7 +206,7 @@ async function request<T>(r: Req): Promise<T> {
 
   let last: LeaderboardError | null = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
-    if (r.signal?.aborted) throw new LeaderboardError('aborted', 'cancelled', 0);
+    if (r.signal?.aborted) throw new LeaderboardError('aborted', 'canceled', 0);
     const ctl = new AbortController();
     const onAbort = () => ctl.abort();
     r.signal?.addEventListener('abort', onAbort);
@@ -215,7 +215,7 @@ async function request<T>(r: Req): Promise<T> {
     try {
       res = await f(url, { method: r.method, headers, body, signal: ctl.signal, credentials: 'omit', cache: 'no-store' });
     } catch (e) {
-      last = new LeaderboardError(r.signal?.aborted ? 'aborted' : 'network', r.signal?.aborted ? 'cancelled' : `could not reach the leaderboard (${(e as Error).message})`, 0);
+      last = new LeaderboardError(r.signal?.aborted ? 'aborted' : 'network', r.signal?.aborted ? 'canceled' : `could not reach the leaderboard (${(e as Error).message})`, 0);
       if (r.signal?.aborted) throw last;
       if (attempt < retries) await sleep(backoffMs(attempt));
       continue;

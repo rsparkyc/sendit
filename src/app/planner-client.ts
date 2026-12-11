@@ -10,14 +10,17 @@
 import type { ChunkPool } from './chunk-pool';
 import type { Ephemeris } from './physics';
 import type { FromPlanner, ToPlanner } from './protocol';
+import { reportCore } from './core-report';
+import { coreFailed } from './core-failure';
+import { coreModule } from './core-module';
 
-type Job = Exclude<ToPlanner, { type: 'chunks' } | { type: 'cancel' }>;
+type Job = Exclude<ToPlanner, { type: 'chunks' } | { type: 'cancel' } | { type: 'core-module' }>;
 type Result<T extends Job['type']> = Extract<FromPlanner, { type: T }>;
 export type Progress = (label: string, done: number, total: number) => void;
 
-export class Cancelled extends Error {
+export class Canceled extends Error {
   constructor() {
-    super('cancelled');
+    super('canceled');
   }
 }
 
@@ -26,6 +29,11 @@ export class PlannerClient {
   private nextId = 1;
   private current: { id: number; type: Job['type']; reject: (e: Error) => void; release: () => void } | null = null;
   private listeners = new Map<number, (m: FromPlanner) => void>();
+  /** Propagations of terminated workers (canceled jobs), so the counts below cover the session. */
+  private past = 0;
+  private latest = 0;
+  /** Propagations the planner ran (all in the Rust core) and core load errors (the last message). */
+  readonly core = { core: 0, errors: 0, last: null as string | null };
 
   constructor(private readonly eph: Ephemeris, private readonly pool: ChunkPool) {
     this.worker = this.spawn();
@@ -36,9 +44,27 @@ export class PlannerClient {
     w.onmessage = (ev: MessageEvent<FromPlanner>) => {
       const m = ev.data;
       if (m.type === 'ready') return;
+      if (m.type === 'core-error') {
+        this.core.errors++;
+        this.core.last = m.message;
+        console.warn('sendit core (planner):', m.message);
+        reportCore({ surface: 'planner', missionId: null, field: m.message || 'core error' });
+        coreFailed(m.message);
+        return;
+      }
+      if (m.type === 'core-stats') {
+        this.latest = m.core;
+        this.core.core = this.past + this.latest;
+        return;
+      }
       this.listeners.get(m.id)?.(m);
     };
     w.onerror = (e) => console.error('planner worker:', e.message);
+    // The page compiles the module once (core-module.ts); each worker gets the compiled module.
+    coreModule().then(
+      (module) => w.postMessage({ type: 'core-module', module, error: null } satisfies ToPlanner),
+      (e: unknown) => w.postMessage({ type: 'core-module', module: null, error: e instanceof Error ? e.message : String(e) } satisfies ToPlanner),
+    );
     return w;
   }
 
@@ -46,7 +72,7 @@ export class PlannerClient {
     return this.current !== null;
   }
 
-  /** Cancel the running job (its promise rejects with Cancelled). */
+  /** Cancel the running job (its promise rejects with Canceled). */
   cancel(): void {
     const c = this.current;
     if (!c) return;
@@ -56,9 +82,11 @@ export class PlannerClient {
     if (c.type === 'porkchop') this.worker.postMessage({ type: 'cancel', id: c.id } satisfies ToPlanner);
     else {
       this.worker.terminate();
+      this.past += this.latest;
+      this.latest = 0;
       this.worker = this.spawn();
     }
-    c.reject(new Cancelled());
+    c.reject(new Canceled());
   }
 
   /** Run a job over ephemeris span [ta, tb]. */

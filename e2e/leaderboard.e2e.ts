@@ -14,7 +14,7 @@
  *     "View flight" only when the server publishes plans; identity export.
  * Screenshots go to test-results/leaderboard/.
  */
-import { devices, expect, test, type Page, type Route } from '@playwright/test';
+import { devices, expect, test, type Page, type Route } from './test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -28,7 +28,7 @@ test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: these flows 
 test.describe.configure({ mode: 'serial' });
 
 type Handler = (method: string, url: string, headers: Record<string, string>, body: string | undefined) => Promise<{ status: number; headers: Record<string, string>; body: string }>;
-let harness: { makeLeaderboard(c: Uint8Array, o?: { variant?: string; config?: Record<string, unknown> }): Handler };
+let harness: { makeLeaderboard(c: Uint8Array, o?: { variant?: string; config?: Record<string, unknown>; now?: () => number }): Handler };
 let checkpoints: Uint8Array;
 
 test.beforeAll(async () => {
@@ -42,7 +42,7 @@ test.beforeAll(async () => {
     ssr: { noExternal: true, target: 'node' },
   });
   harness = await import(pathToFileURL(resolve(OUT, 'leaderboard-harness.mjs')).href);
-  checkpoints = new Uint8Array(readFileSync(resolve(ROOT, 'src/physics/data/checkpoints-1950-2100.bin')));
+  checkpoints = new Uint8Array(readFileSync(resolve(ROOT, 'src/data/checkpoints-1950-2100.bin')));
 });
 
 async function serve(page: Page, h: Handler): Promise<string[]> {
@@ -297,7 +297,13 @@ test.describe('desktop', () => {
 
   test('refusal: rate limited, then unreachable', async ({ page }) => {
     const errors = watch(page, /Failed to load resource.*429|net::ERR_FAILED/);
-    await serve(page, harness.makeLeaderboard(checkpoints, { config: { playerLimits: [[1, 600]] } }));
+    // Rate limits count in fixed wall-clock windows (store.hit). On the real clock the second submission crossed
+    // a 600 s boundary whenever the test ran at hh:x9:5x, landed in a fresh window and was accepted (#27). Start
+    // the server's clock at the beginning of a window so both submissions fall in the same one.
+    const t0 = Date.now();
+    const start = Math.floor(t0 / 600_000) * 600_000;
+    const now = () => start + (Date.now() - t0);
+    await serve(page, harness.makeLeaderboard(checkpoints, { config: { playerLimits: [[1, 600]] }, now }));
     await solvedLunarFlyby(page);
     await page.getByRole('button', { name: 'Submit to leaderboard' }).click();
     const dlg = page.locator('dialog.lb');

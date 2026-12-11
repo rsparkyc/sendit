@@ -7,6 +7,7 @@
  *   GET  /api/leaderboard/board?mission=&version=&board=&site=&limit=&cursor=  -> BoardResponse
  *   POST /api/leaderboard/submit   SubmitRequest            -> SubmitResponse
  *   POST /api/leaderboard/me       MeRequest                -> MeResponse
+ *   POST /api/leaderboard/core-report CoreReport            -> 202 { ok: true } (telemetry, logged only)
  *   GET  /api/leaderboard/plan?mission=&version=&board=&site=&pid= -> PlanResponse (403 unless the deployment exposes plans)
  * Every error is an ErrorResponse with the HTTP status listed at ErrorCode.
  *
@@ -15,7 +16,7 @@
  * offers: MissionsResponse.missions[].sites) or ALL_SITES ('all', the default,
  * so calls without `site` get the all-sites boards). A player has one row per
  * site on each site board; on an all-sites board, one row (their best over
- * every site) labelled with the site it was flown from. Every row says its site.
+ * every site) labeled with the site it was flown from. Every row says its site.
  */
 
 /** The `site` value for the all-sites boards. */
@@ -42,6 +43,28 @@ export interface MeRequest {
   readonly secret: string;
   /** Launch-site id or ALL_SITES (default). */
   readonly site?: SiteFilter;
+}
+
+/**
+ * POST /api/leaderboard/core-report -> 202 { ok: true }. Telemetry for the
+ * Rust core (src/app/core-report.ts): a core error (the module did not load,
+ * or a run failed), logged by the server (CloudWatch, "msg":"core-report"), never
+ * stored. No personal data. Rate-limited per address and overall.
+ */
+export interface CoreReport {
+  readonly kind: 'error';
+  /** Always 'on' (the core is the only engine; kept for the log format). */
+  readonly mode: 'on';
+  /** Which part of the app ran the core. */
+  readonly surface: 'replay' | 'pool' | 'planner';
+  /** Mission id (a-z, 0-9, '-'), or null (sandbox, or not known). */
+  readonly missionId: string | null;
+  /** The flight's digest (16 hex), or null (not known). */
+  readonly digest: string | null;
+  /** Browser engine family (from the user agent; the UA string is not sent). */
+  readonly browser: 'chromium' | 'webkit' | 'firefox' | 'other';
+  /** The error message (printable ASCII, at most 200 characters). */
+  readonly field: string;
 }
 
 export interface Values {

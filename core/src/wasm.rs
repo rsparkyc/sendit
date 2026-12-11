@@ -107,7 +107,9 @@ pub extern "C" fn run_section(section: u32, ptr: *const u8, len: usize) -> u32 {
         }
         16 => {
             let asset = file("checkpoints-1950-2100.bin").expect("add_file the checkpoint asset first");
-            crate::parity5::objectives(t, &crate::mission::mdata::MissionData::parse(crate::data::MISSION_JSON), &asset)
+            // The mission tables the vectors were recorded with (add_file "objectives-mission-data.json").
+            let md = file("objectives-mission-data.json").expect("add_file objectives-mission-data.json first");
+            crate::parity5::objectives(t, &crate::mission::mdata::MissionData::parse(std::str::from_utf8(&md).expect("utf-8")), &asset)
         }
         17 => crate::parity5::sandbox_spheres(&crate::mission::mdata::MissionData::parse(crate::data::MISSION_JSON), &crate::data::world().initial),
         11 => {
@@ -286,8 +288,26 @@ thread_local! {
 #[unsafe(no_mangle)]
 pub extern "C" fn verifier_new() {
     let asset = file("checkpoints-1950-2100.bin").expect("add_file the checkpoint asset first");
-    let v = crate::mission::verify::Verifier::new(mission_data(), Some(&asset)).expect("verifier");
+    // A "mission-data.json" file (add_file) replaces the built-in mission data: the browser tests'
+    // in-process leaderboard serves variant catalogs (a mission updated, stricter rules) with it.
+    let d: &'static crate::mission::mdata::MissionData = match file("mission-data.json") {
+        Some(b) => Box::leak(Box::new(crate::mission::mdata::MissionData::parse(std::str::from_utf8(&b).expect("utf-8")))),
+        None => mission_data(),
+    };
+    let v = crate::mission::verify::Verifier::new(d, Some(&asset)).expect("verifier");
     VERIFIER.with(|x| *x.borrow_mut() = Some(v));
+}
+
+/// A direct request of the leaderboard's verifier protocol (mission/direct.rs, JSON in);
+/// the reply JSON in report_ptr/report_len. Returns 0 (ok) or 1 (rejected).
+#[unsafe(no_mangle)]
+pub extern "C" fn verifier_direct(ptr: *const u8, len: usize) -> u32 {
+    let (body, code) = match crate::json::parse(text(ptr, len)) {
+        Ok(e) => VERIFIER.with(|x| crate::mission::direct::direct(x.borrow_mut().as_mut().expect("verifier_new first"), &e)),
+        Err(_) => ("{\"physics\":\"\",\"ok\":false,\"error\":\"bad-request\",\"message\":\"request must be JSON\"}".to_string(), "bad-request".to_string()),
+    };
+    REPORT.with(|rep| *rep.borrow_mut() = body);
+    if code.is_empty() { 0 } else { 1 }
 }
 
 /// Verify a submission: the input is "plan\nmission id\nversion\nsite" (site "-": the plan's own).
@@ -340,6 +360,14 @@ struct Engine {
     state0: Vec<f64>,
     samples: Vec<f64>,
     poles: crate::mission::objectives::Poles,
+    /// engine_propagate's result: t, y[7], accepted, rejected.
+    result: [f64; 10],
+    /// Snapshots the last engine_replay_full took while coasting before its plan's last burn, and that
+    /// plan's burn start times (engine_preview_begin resumes from one).
+    snaps: Vec<crate::mission::engine::Snapshot>,
+    snap_starts: Vec<f64>,
+    /// The drag preview in progress (engine_preview_begin / engine_preview_step).
+    preview: Option<crate::mission::engine::Preview>,
 }
 
 thread_local! {
@@ -355,7 +383,7 @@ pub extern "C" fn engine_new() -> u32 {
     let asset = file("checkpoints-1950-2100.bin");
     match crate::data::ephemeris(&w, asset.as_deref(), Some(&d.checkpoint_version)) {
         Ok((eph, fm)) => {
-            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d) }));
+            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d), result: [0.0; 10], snaps: Vec::new(), snap_starts: Vec::new(), preview: None }));
             0
         }
         Err(m) => {
@@ -447,8 +475,12 @@ pub extern "C" fn engine_replay_full(ptr: *const u8, len: usize) -> u32 {
             }
         };
         let o = crate::mission::engine::replay_options_for(d, mission, &en.state0);
-        let (r, s) = crate::mission::engine::replay_with_samples(&p, &mut en.world, &o, per_step);
+        let starts: Vec<f64> = p.burns.iter().map(|b| p.epoch + b.start).collect();
+        let until = starts.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let (r, s, snaps) = crate::mission::engine::replay_with_snapshots(&p, &mut en.world, &o, per_step, until);
         en.samples = s;
+        en.snaps = snaps;
+        en.snap_starts = starts;
         let ev = match d.mission(mission) {
             Some(m) => crate::mission::wire::evaluation(&crate::mission::objectives::evaluate(m, &r, &mut en.world, &mut en.poles, p.epoch, Some(&p))),
             None => "null".into(),
@@ -456,6 +488,79 @@ pub extern "C" fn engine_replay_full(ptr: *const u8, len: usize) -> u32 {
         let json = format!("{{\"result\":{},\"evaluation\":{}}}", crate::mission::wire::replay_result(&r), ev);
         REPORT.with(|rep| *rep.borrow_mut() = json);
         0
+    })
+}
+
+/// Start a drag preview (mission/engine.rs Preview): input "per step\nburn index\nencoded plan". It resumes
+/// from the last snapshot the last engine_replay_full took before that burn's start (in its plan and in this
+/// one), so it is valid only when everything else before the burn is what that replay flew (the caller checks).
+/// Returns 0 started (the snapshot's time in engine_result_ptr[0]), 1 the plan did not decode or the preview
+/// cannot start there (reason in the report), 2 no snapshot before that burn's start.
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_preview_begin(ptr: *const u8, len: usize) -> u32 {
+    let t = text(ptr, len);
+    let mut f = t.splitn(3, '\n');
+    let (per_step, k, plan) = (f.next().unwrap_or("12"), f.next().unwrap_or(""), f.next().unwrap_or(""));
+    let per_step: u32 = per_step.parse().unwrap_or(12).max(1);
+    ENGINE.with(|e| {
+        let mut g = e.borrow_mut();
+        let en = g.as_mut().expect("engine_new first");
+        en.preview = None;
+        en.samples.clear();
+        let p = match crate::mission::plan::decode_plan(plan, en.world.d) {
+            Ok(p) => p,
+            Err(m) => {
+                REPORT.with(|rep| *rep.borrow_mut() = m);
+                return 1;
+            }
+        };
+        let Some(b) = k.parse::<usize>().ok().and_then(|k| p.burns.get(k)) else {
+            REPORT.with(|rep| *rep.borrow_mut() = format!("no burn {k}"));
+            return 1;
+        };
+        let k: usize = k.parse().unwrap_or(0);
+        let Some(&base) = en.snap_starts.get(k) else { return 2 };
+        let limit = (p.epoch + b.start).min(base);
+        let Some(snap) = en.snaps.iter().rev().find(|s| s.t < limit).copied() else { return 2 };
+        match crate::mission::engine::Preview::start(&p, &mut en.world, &snap, per_step) {
+            Ok(pv) => {
+                en.preview = Some(pv);
+                en.result[0] = snap.t;
+                0
+            }
+            Err(m) => {
+                REPORT.with(|rep| *rep.borrow_mut() = m);
+                1
+            }
+        }
+    })
+}
+
+/// Advance the drag preview by up to max_steps integrator steps; its new samples (STRIDE numbers each) replace
+/// engine_samples_ptr/len, the time reached is in engine_result_ptr[0]. Returns 0 more to fly, 1 done, 2 no
+/// preview, 3 a propagation error (reason in the report; the preview is dropped).
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_preview_step(max_steps: u32) -> u32 {
+    ENGINE.with(|e| {
+        let mut g = e.borrow_mut();
+        let en = g.as_mut().expect("engine_new first");
+        let Engine { world, samples, result, preview, .. } = en;
+        samples.clear();
+        let Some(pv) = preview.as_mut() else { return 2 };
+        let r = pv.advance(world, max_steps as u64, samples);
+        result[0] = pv.t();
+        match r {
+            Ok(false) => 0,
+            Ok(true) => {
+                *preview = None;
+                1
+            }
+            Err(m) => {
+                *preview = None;
+                REPORT.with(|rep| *rep.borrow_mut() = m);
+                3
+            }
+        }
     })
 }
 
@@ -472,6 +577,30 @@ pub extern "C" fn engine_ensure_chunk(k: i32) {
     })
 }
 
+thread_local! {
+    static DETERMINISM: RefCell<[f64; 7]> = const { RefCell::new([0.0; 7]) };
+}
+
+/// The canonical determinism scenario (parity::determinism_scenario): 7 floats at
+/// determinism_ptr; returns 0, or 1 on error (report_ptr). Needs no engine or world.
+#[unsafe(no_mangle)]
+pub extern "C" fn determinism() -> u32 {
+    match parity::determinism_scenario() {
+        Ok(y) => {
+            DETERMINISM.with(|r| *r.borrow_mut() = y);
+            0
+        }
+        Err(e) => {
+            REPORT.with(|rep| *rep.borrow_mut() = format!("{e:?}"));
+            1
+        }
+    }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn determinism_ptr() -> *const f64 {
+    DETERMINISM.with(|r| r.as_ptr() as *const f64)
+}
+
 /// Chunk k's coefficients (float64), null / 0 when absent.
 #[unsafe(no_mangle)]
 pub extern "C" fn engine_chunk_ptr(k: i32) -> *const f64 {
@@ -486,4 +615,196 @@ pub extern "C" fn engine_chunk_len(k: i32) -> usize {
 #[unsafe(no_mangle)]
 pub extern "C" fn engine_evict(k: i32) -> u32 {
     ENGINE.with(|e| e.borrow_mut().as_mut().expect("engine_new first").world.eph.evict(&[k as i64]) as u32)
+}
+
+/// Floats per step record of engine_propagate: t, tPrev, y[7], yOld[7], dense (0/1), h, F[7 * 7] (h and F zero when dense is 0).
+pub const STEP_RECORD: usize = 4 + 7 + 7 + 7 * 7;
+
+/// The planner's propagate (src/physics/spacecraft.ts propagate) in one call,
+/// over the engine's world (its ephemeris and force model are the replay's,
+/// which is what the planner worker's ReplayEphemeris is). y0: 7 floats;
+/// burns: 9 floats each as read_burns. Chunks covering [t0, t1] are built
+/// first (from the checkpoint asset) unless present.
+///
+/// record 0: no step records (no onStep). record 1: one STEP_RECORD per
+/// accepted step into engine_samples_ptr/len, so JavaScript can run its
+/// onStep after the fact; the dense-output polynomial (Dop853::dense) is
+/// included for steps with t >= dense_from or containing one of the n_at
+/// times at dense_at (tPrev < q <= t), zeros (dense 0) elsewhere.
+/// Result (t, y[7], accepted, rejected) in engine_result_ptr. Returns 0, or 1
+/// on a propagation error (InvalidBurn, the integrator, a dense-output stage),
+/// the reason in the report.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn engine_propagate(y0: *const f64, t0: f64, t1: f64, rtol: f64, dry: f64, burns: *const f64, nb: usize, record: u32, dense_from: f64, dense_at: *const f64, n_at: usize) -> u32 {
+    let y0 = unsafe { std::slice::from_raw_parts(y0, 7) }.to_vec();
+    let burns = read_burns(burns, nb);
+    let at: Vec<f64> = if n_at == 0 { Vec::new() } else { unsafe { std::slice::from_raw_parts(dense_at, n_at) }.to_vec() };
+    ENGINE.with(|e| {
+        let mut g = e.borrow_mut();
+        let en = g.as_mut().expect("engine_new first");
+        let Engine { world, samples, result, .. } = en;
+        samples.clear();
+        world.eph.ensure(t0.min(t1), t0.max(t1));
+        let opts = PropagateOptions { rtol, dry_mass: dry };
+        let mut dense_err: Option<String> = None;
+        let res = if record == 0 {
+            sc::propagate(&mut world.eph, &mut world.fm, &y0, t0, t1, &burns, &opts, None)
+        } else {
+            let mut cb = |v: &mut sc::StepView<'_, '_, ChebEphemeris>| {
+                let t = v.t();
+                let tp = v.t_prev();
+                let want = t >= dense_from || at.iter().any(|&q| q > tp && q <= t);
+                samples.push(t);
+                samples.push(tp);
+                samples.extend_from_slice(v.y());
+                samples.extend_from_slice(v.y_old());
+                if want {
+                    match v.dense() {
+                        Ok((h, f)) => {
+                            samples.push(1.0);
+                            samples.push(h);
+                            samples.extend_from_slice(f);
+                        }
+                        Err(e) => {
+                            dense_err = Some(format!("{e:?}"));
+                            return false;
+                        }
+                    }
+                } else {
+                    samples.push(0.0);
+                    samples.extend(std::iter::repeat_n(0.0, 1 + 7 * 7));
+                }
+                true
+            };
+            sc::propagate(&mut world.eph, &mut world.fm, &y0, t0, t1, &burns, &opts, Some(&mut cb))
+        };
+        if let Some(m) = dense_err {
+            REPORT.with(|rep| *rep.borrow_mut() = m);
+            return 1;
+        }
+        match res {
+            Ok(r) => {
+                result[0] = r.t;
+                result[1..8].copy_from_slice(&r.y);
+                result[8] = r.accepted as f64;
+                result[9] = r.rejected as f64;
+                0
+            }
+            Err(e) => {
+                REPORT.with(|rep| *rep.borrow_mut() = propagate_message(&e));
+                1
+            }
+        }
+    })
+}
+
+/// A propagation error as the planning code reports it (the retired TypeScript
+/// propagator's Error messages, numbers as JavaScript prints them).
+fn propagate_message(e: &sc::PropagateError) -> String {
+    use crate::dop853::DopError as D;
+    use crate::mission::jsfmt::num;
+    match e {
+        sc::PropagateError::InvalidBurn(m) => m.clone(),
+        sc::PropagateError::Integrator(d) => match d {
+            D::NonFiniteState { t, h } => format!("non-finite state in step at t={}, h={}: state or derivative is not finite", num(*t), num(*h)),
+            D::NonFiniteErrorNorm { t, h } => format!("non-finite error norm at t={}, h={}: state or derivative is not finite", num(*t), num(*h)),
+            D::StepUnderflow { t } => format!("step size underflow at t={}", num(*t)),
+            D::TEndNotAfter => "step: tEnd must be after current time".into(),
+            D::Rhs(m) => m.clone(),
+            other => format!("{other:?}"),
+        },
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_result_ptr() -> *const f64 {
+    ENGINE.with(|e| e.borrow().as_ref().map_or(std::ptr::null(), |en| en.result.as_ptr()))
+}
+
+thread_local! {
+    static ASCENT_BODIES: crate::mission::mdata::MissionData = crate::mission::mdata::MissionData::parse(crate::data::MISSION_JSON);
+}
+
+/// The analytic ascent alone (mission::ascent compute_ascent / compute_direct_ascent),
+/// for the editor's preview and launch charts (src/app/core-ascent.ts). Needs no
+/// engine or world. Input: n float64 at ptr:
+///   mode (0 parking, 1 direct), body (0 earth, 1 moon), gm, radius,
+///   x1, x2 (parking: altitudeM, unused; direct: c3, injectionAltitudeM),
+///   alongTrack, crossTrack, stage count, then per stage wetMass, dryMass,
+///   engine count, then per engine thrust, isp, restartable, throttleable
+///   (flags: 0 absent, 1 false, 2 true).
+/// Returns 0 with the result as JSON in the report (wire::parking / wire::direct,
+/// or {"ok":false,"reason","liftoffTW"}), or 1 with the error in the report (what
+/// the TypeScript threw: exactLn / exactExp out of domain, or malformed input).
+#[unsafe(no_mangle)]
+pub extern "C" fn ascent(ptr: *const f64, n: usize) -> u32 {
+    use crate::mission::ascent::{compute_ascent, compute_direct_ascent, Ascent, Geometry};
+    use crate::mission::plan::{Engine, Stage};
+    use crate::mission::wire;
+    let x: &[f64] = if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(ptr, n) } };
+    let mut i = 0usize;
+    let mut next = || -> Result<f64, String> {
+        let v = *x.get(i).ok_or("ascent: input too short")?;
+        i += 1;
+        Ok(v)
+    };
+    let run = |next: &mut dyn FnMut() -> Result<f64, String>| -> Result<String, String> {
+        let count = |v: f64| -> Result<usize, String> { if (0.0..=1e6).contains(&v) && (v as usize) as f64 == v { Ok(v as usize) } else { Err(format!("ascent: bad count {v}")) } };
+        let flag = |v: f64| if v == 0.0 { None } else { Some(v == 2.0) };
+        let mode = next()?;
+        let body_id = next()?;
+        let (gm, radius, x1, x2) = (next()?, next()?, next()?, next()?);
+        let geom = Geometry { along_track: next()?, cross_track: next()? };
+        let ns = count(next()?)?;
+        let mut stages = Vec::with_capacity(ns.min(64));
+        for _ in 0..ns {
+            let (wet_mass, dry_mass) = (next()?, next()?);
+            let ne = count(next()?)?;
+            let mut engines = Vec::with_capacity(ne.min(64));
+            for _ in 0..ne {
+                engines.push(Engine { thrust: next()?, isp: next()?, restartable: flag(next()?), throttleable: flag(next()?) });
+            }
+            stages.push(Stage { wet_mass, dry_mass, engines });
+        }
+        ASCENT_BODIES.with(|d| {
+            let body = if body_id == 1.0 { &d.ascent_moon } else { &d.ascent_earth };
+            let refused = |reason: &str, tw: f64| format!("{{\"ok\":false,\"reason\":{},\"liftoffTW\":{}}}", wire::s(reason), wire::n(tw));
+            Ok(if mode == 1.0 {
+                match compute_direct_ascent(&stages, gm, radius, x1, x2, geom, body)? {
+                    Ascent::Ok(a) => wire::direct(&a),
+                    Ascent::Refused { reason, liftoff_tw } => refused(&reason, liftoff_tw),
+                }
+            } else {
+                match compute_ascent(&stages, gm, radius, x1, geom, body)? {
+                    Ascent::Ok(a) => wire::parking(&a),
+                    Ascent::Refused { reason, liftoff_tw } => refused(&reason, liftoff_tw),
+                }
+            })
+        })
+    };
+    let (code, text) = match run(&mut next) {
+        Ok(j) => (0, j),
+        Err(e) => (1, e),
+    };
+    REPORT.with(|rep| *rep.borrow_mut() = text);
+    code
+}
+
+/// The sandbox replay spheres of influence (mission::sandbox, from the embedded
+/// mission data and the world's initial states): the app's drawn spheres, event
+/// list and planner (src/app/core-ascent.ts sandboxSpheres). Writes
+/// [{"body","radius"},...] (body-table order, wire numbers) to the report; returns 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn sandbox_spheres() -> u32 {
+    use crate::mission::wire;
+    let text = ASCENT_BODIES.with(|d| {
+        let items: Vec<String> = crate::mission::sandbox::sandbox_spheres(d, &crate::data::world().initial)
+            .iter()
+            .map(|(b, r)| format!("{{\"body\":{},\"radius\":{}}}", wire::s(b), wire::n(*r)))
+            .collect();
+        format!("[{}]", items.join(","))
+    });
+    REPORT.with(|rep| *rep.borrow_mut() = text);
+    0
 }

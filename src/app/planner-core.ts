@@ -9,18 +9,23 @@
  *    the closest approach actually achieved. Cancel: the client terminates.
  *  - chain: flyby-chain plausibility (fixed dates or a date search).
  *
- * Ephemeris: the real ChebyshevEphemeris with the checkpoint asset, seeded
- * with the chunks the main thread's pool built for the job's date range.
+ * Everything physical runs in the Rust core (`engine`): the propagations of the
+ * planning code (core-propagate.ts, installed here), the scoring replays, and
+ * the ephemeris chunks, which the Lambert grid and the planning code evaluate
+ * here (seeded with the chunks the main thread's pool built; the rest the core
+ * builds on demand).
  */
-import { makeWorld, replay, simulationStartOffset, type MissionPlan } from './mission-layer';
+import { simulationStartOffset, type MissionPlan } from './mission-layer';
 import { missionById } from './missions';
 import { addNode, burnToNode, nodesOf, splitAcrossSeparation, stageAt, stageCutoffMass, updateNode } from './nodes';
 import { vehicleStages } from './mission-layer';
 import { stageRows } from './vehicle';
-import { BODY_DATA, ReplayEphemeris, type Burn } from './physics';
-import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyToTarget, optimizeChain, planDeparture, type BPlaneTarget, type PositionTarget } from './planning-layer';
+import { BODY_DATA, sourcedEphemeris, type Burn } from './physics';
+import type { CoreEngine } from './core-engine';
+import { corePropagator, type CorePropagateStats } from './core-propagate';
+import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyToTarget, optimizeChain, planDeparture, setPropagator, turnSide, type BPlaneTarget, type ChainResult, type PositionTarget } from './planning-layer';
 import type { FlybyTarget, FromPlanner, StageReport, ToPlanner } from './protocol';
-import { replayOptions, sandboxSpheres } from './replay-options';
+import { sandboxSpheres } from './core-ascent';
 import { bPlaneAim, beforeBurn, measuredClosest, nodeFromAbsBurn, prefixPlan, sideOf, stagingOffsets, toAbsBurn } from './transfer';
 
 const DAY = 86400;
@@ -32,10 +37,20 @@ class StageFailed extends Error {}
 /** B-plane miss (m) at which the close-in stage is accepted even if the time residual has stalled. */
 const B_MISS_OK = 5e3;
 
-/** Planning jobs against one ephemeris; results go to `post` (a worker posts them, a test collects them). */
-export function plannerCore(eph: ReplayEphemeris, post: (m: FromPlanner, transfer?: Transferable[]) => void) {
-const ephem = eph.physics;
-const world = makeWorld(ephem, BODY_DATA);
+/**
+ * Planning jobs on one core engine; results go to `post` (a worker posts them, a test collects them).
+ * Installs the core's propagator for the planning code (`stats` counts its calls).
+ */
+export function plannerCore(engine: CoreEngine, post: (m: FromPlanner, transfer?: Transferable[]) => void, stats: CorePropagateStats = { core: 0 }) {
+const ephem = sourcedEphemeris((k) => {
+  engine.ensureChunk(k);
+  const c = engine.chunk(k);
+  if (!c) throw new Error(`the core built no chunk ${k}`);
+  return c;
+});
+setPropagator(corePropagator(engine, stats));
+/** The scoring replay in the core: `missionId` '-' flies without events beyond impacts (no spheres, no mission options). */
+const replay = (plan: MissionPlan, missionId: string) => engine.replayFull(plan, missionId, missionById(missionId)?.def ?? null, 1).result;
 const aborts = new Map<number, AbortController>();
 
 function progress(id: number, done: number, total: number, label: string): void {
@@ -68,7 +83,7 @@ async function porkchop(id: number, req: Extract<ToPlanner, { type: 'porkchop' }
 function stateBefore(plan: MissionPlan, i: number, until: number): { y: Float64Array; t: number } {
   const pre = prefixPlan(plan, i, until);
   if (!pre) throw new Error('that burn starts at orbit insertion: move it later to leave room before it');
-  const r = replay(pre, world, {});
+  const r = replay(pre, '-');
   if (r.outcome !== 'completed') throw new Error(`the flight before this burn does not complete (${r.outcome}: ${r.reason})`);
   return { y: Float64Array.from(r.finalState), t: r.finalT };
 }
@@ -131,7 +146,10 @@ async function correctInner(m: Extract<ToPlanner, { type: 'correct' }>): Promise
   const bi = bodyIdx(target.body);
   const R = BODY_DATA[bi].referenceRadius;
   const mu = ephem.gm[bi];
-  const soi = sandboxSpheres().find((s) => s.body === target.body)?.radius ?? 1e9;
+  // The planner worker installs the core's ascent instance before any job runs (planner-worker.ts).
+  const spheres = sandboxSpheres();
+  if (!spheres) throw new Error('the sandbox spheres need the core (installAscentCore)');
+  const soi = spheres.find((s) => s.body === target.body)?.radius ?? 1e9;
   const burn0 = toAbsBurn(plan, i, bodyIdx) as Burn;
   const burnEnd = burn0.tStart + burn0.duration;
   // Encounter search ends at the next burn (the corrector flies only this burn) or the end of the plan.
@@ -194,7 +212,7 @@ async function correctInner(m: Extract<ToPlanner, { type: 'correct' }>): Promise
   if (target.tArr !== null || enc.closest > soi) {
     progress(m.id, 1, 4, `aim at ${target.body}'s position`);
     await yieldNow();
-    // Aim beside the body (10 radii toward ecliptic north), never at its centre: trial trajectories must not pass through it.
+    // Aim beside the body (10 radii toward ecliptic north), never at its center: trial trajectories must not pass through it.
     const tol0 = Math.min(20000e3, soi / 10);
     let r0: ReturnType<typeof correctBurn>;
     try {
@@ -278,8 +296,7 @@ async function correctInner(m: Extract<ToPlanner, { type: 'correct' }>): Promise
   if (plan.epoch + next2.duration < e2.tClosest + DAY) next2 = { ...next2, duration: e2.tClosest + 2 * DAY - plan.epoch };
   progress(m.id, 4, 4, 'replaying the corrected plan');
   await yieldNow();
-  const def = missionById(m.missionId)?.def ?? null;
-  const rr = replay(next2, world, replayOptions(def));
+  const rr = replay(next2, m.missionId);
   const meas = measuredClosest(rr.events, target.body, burnEnd);
   post({
     type: 'correct', id: m.id, ok: true,
@@ -288,17 +305,28 @@ async function correctInner(m: Extract<ToPlanner, { type: 'correct' }>): Promise
   });
 }
 
+/** Pass side of each chain flyby toward the next body. */
+const sidesOf = (r: ChainResult): number[] => r.flybys.map((f) => turnSide(f.vInfIn, f.vInfOut));
+
 function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
   const t0 = performance.now();
   if (m.windowDays !== null) {
     const w = m.windowDays * DAY;
     const r = optimizeChain(ephem, BODY_DATA, m.seq, { windows: m.times.map((t) => ({ start: t - w, end: t + w })) });
-    post({ type: 'chain', id: m.id, times: r.times, result: r.result, evaluations: r.evaluations, ms: performance.now() - t0 });
+    post({ type: 'chain', id: m.id, times: r.times, result: r.result, sides: sidesOf(r.result), evaluations: r.evaluations, ms: performance.now() - t0 });
   } else {
     const r = evaluateChain(ephem, BODY_DATA, m.seq, m.times);
-    post({ type: 'chain', id: m.id, times: m.times, result: r, evaluations: 1, ms: performance.now() - t0 });
+    post({ type: 'chain', id: m.id, times: m.times, result: r, sides: sidesOf(r), evaluations: 1, ms: performance.now() - t0 });
   }
 }
 
-return { porkchop, departure, correct, chain, aborts };
+/** Install chunks the main thread already has (the same bits as the core's own). */
+function addChunks(chunks: readonly { k: number; coeffs: Float64Array }[]): void {
+  for (const c of chunks) {
+    if (!ephem.hasChunk(c.k)) ephem.addChunk(c.k, c.coeffs);
+    engine.addChunk(c.k, c.coeffs);
+  }
+}
+
+return { addChunks, porkchop, departure, correct, chain, aborts };
 }

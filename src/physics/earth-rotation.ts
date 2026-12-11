@@ -6,7 +6,7 @@
  * texture (src/app/orientation.ts). test/orientation.test.ts checks that the
  * physics frame and the launch code's frame agree.
  *
- * MODEL: the IAU pole of src/physics/data/iau-rotation.json (pck00011, linear
+ * MODEL: the IAU pole of src/data/iau-rotation.json (pck00011, linear
  * precession of the mean pole) with the prime meridian from the IERS Earth
  * Rotation Angle in UT1 (IERS Conventions 2010, eq. 5.15), UT1 from a Delta-T
  * table. The accuracy of this model as ground-site positions is documented in
@@ -14,11 +14,11 @@
  *
  * DETERMINISM: + - * / floor and a table lookup only: a pure function of t.
  */
-import data from './data/iau-rotation.json';
+import data from '../data/iau-rotation.json';
 
 /**
  * Earth's IAU constants, from the one generated source the physics and the
- * display also read (src/physics/data/iau-rotation.json, pck00011): pole
+ * display also read (src/data/iau-rotation.json, pck00011): pole
  * alpha0 = 0 - 0.641 T, delta0 = 90 - 0.557 T; W = 190.147 + 360.9856235 d.
  */
 // Read from the JSON directly (not through orientation.ts, which imports this module).
@@ -138,27 +138,4 @@ export function primeMeridianDeg(m: RotationModel, t: number): number {
   if (m.w1 !== undefined) w += (m.w1 * t) / (SECONDS_PER_DAY * DAYS_PER_CENTURY);
   w = w - 360 * Math.floor(w / 360);
   return w;
-}
-
-/** Earth's prime meridian W (degrees, [0, 360)) at TDB t: the ERA model above. The physics' Earth frame uses exactly this. */
-export function earthPrimeMeridianDeg(t: number): number {
-  // primeMeridianDeg(EARTH_ROTATION, t) with its constants hoisted (same
-  // operations in the same order, so the same bits; test/orientation.test.ts).
-  const d = (t - deltaT(t)) / SECONDS_PER_DAY;
-  const nd = E_N * d;
-  let w = E_W0 + E_REM * d + 360 * (nd - Math.floor(nd));
-  w += (E_W1 * t) / (SECONDS_PER_DAY * DAYS_PER_CENTURY);
-  return w - 360 * Math.floor(w / 360);
-}
-const E_N = Math.floor(EARTH_ROTATION.wDot / 360);
-const E_REM = EARTH_ROTATION.wDot - 360 * E_N;
-const E_W0 = EARTH_ROTATION.w0;
-const E_W1 = EARTH_ROTATION.w1!;
-
-/** Numbers of EARTH_ROTATION that a replay depends on, for the world fingerprint. */
-export function earthRotationConstants(): number[] {
-  const m = EARTH_ROTATION;
-  const out = [m.w0, m.wDot, m.w1 ?? 0];
-  for (const [y, v] of DELTA_T_TABLE) out.push(y, v);
-  return out;
 }

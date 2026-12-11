@@ -2,16 +2,17 @@
  * Cross-engine proof for a staged (format-2) replay with a vehicle ascent:
  * the ascent model (its deterministic exponential and logarithm, built from
  * basic arithmetic in src/mission/exact-math.ts and src/physics/dmath.ts)
- * followed by a flight with stages. A Falcon 9 (catalogue stages, written out)
+ * followed by a flight with stages. A Falcon 9 (catalog stages, written out)
  * under a 6.5 t probe launches from Kourou into a 180 km parking orbit in the
  * Moon's plane; the upper stage flies the trans-lunar injection, separates,
  * and the probe makes a small correction a day later, two days in all
  * (lunar-free-return's reference launch from Kourou, cut short). Replayed with
  * the app's sandbox options.
  *
- * src/app/staged-replay.test.ts pins the digest and the ascent's results on V8
- * (Node). check.html flies it in a worker in each browser engine (no WebGL),
- * and e2e/determinism.e2e.ts requires the same values there.
+ * The digest and the ascent's results were recorded on V8 (Node) with the
+ * TypeScript physics. check.html flies it in the core in a worker in each
+ * browser engine (no WebGL), and e2e/determinism.e2e.ts requires the same
+ * values there; src/app/core-engine.test.ts checks the digest in Node.
  *
  * When PHYSICS_MODEL, the data or the ascent model changes, regenerate the
  * values (and say why).

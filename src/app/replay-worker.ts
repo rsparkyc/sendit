@@ -1,13 +1,19 @@
 /// <reference lib="webworker" />
 /**
- * Replay worker: flies the current plan with the mission layer's `replay`
- * (the scoring path) and returns the result, the objective evaluation and
- * trajectory samples taken from inside that same replay.
+ * Replay worker: flies the current plan in the Rust core (WebAssembly,
+ * CoreEngine.replayFull: the scoring replay and the objective evaluation) and
+ * returns its result with trajectory samples taken from inside that replay.
  *
- * Ephemeris: the real ChebyshevEphemeris with the checkpoint asset, so a
- * flight's span costs one chunk build per 128 days wherever it is; chunks it
+ * The page compiles the module once and posts it ('core-module'). The core
+ * builds the flight's ephemeris chunks from the checkpoint asset; chunks it
  * builds are posted to the main thread for drawing. A fresh worker (after a
- * cancel by termination) is seeded with the chunks the main thread holds.
+ * cancel by termination) is seeded with the chunks the main thread holds. The
+ * core keeps at most CORE_MAX_CHUNKS chunks (least recently used outside the
+ * current flight are evicted; they rebuild bit-identically).
+ *
+ * If the module or the asset does not load, or the core fails in a run, the
+ * worker posts 'core-error' (the page shows it to the player) and answers every
+ * run with an error: there is no other engine.
  *
  * Runs are processed newest-first: if several requests queued while one was
  * running, only the latest is flown.
@@ -23,59 +29,49 @@
  * Sampling density adapts to the last run's step count so a long low-orbit
  * flight does not ship tens of thousands of points to draw.
  *
- * RUST CORE (feature flag core-flag.ts, default off; the page compiles the module once and posts it here; it is fetched
- * only when it is on):
- *  - 'shadow': after posting each full TypeScript result, the worker flies the
- *    same plan in the core (with the chunks the TypeScript built) and posts a
- *    'core-parity' comparison of the whole ReplayResult, Evaluation and every
- *    sample. The posted result is always the TypeScript's.
- *  - 'on': the core builds the chunks (posted to the main thread as before),
- *    flies the preview and the full replay and evaluates the mission; its
- *    result is posted (engine 'core') and the TypeScript replay does not run.
- *    The core keeps at most CORE_MAX_CHUNKS chunks (least recently used
- *    outside the current flight are evicted; they rebuild bit-identically).
- *    Any failure (module fetch or compile, engine creation, a trap or throw
- *    in a run) posts 'core-error' with fallback, disables the core for the
- *    rest of this worker's life, and the run is flown in TypeScript.
+ * DRAG PREVIEW (issue #6). While the maneuver gizmo drags a node, each edit is
+ * posted as 'preview'. The trajectory before the edited burn does not depend on
+ * it, so the core resumes from the last state the latest full replay passed
+ * through while coasting before the burn (CoreEngine.previewBegin; the cache key
+ * is prefixKey) and flies only what follows, PREVIEW_SLICE_MS of integration at
+ * a time, posting each slice so the page draws it at once. Between slices the
+ * worker yields: a newer message (the next drag frame) ends the preview and the
+ * newest edit starts over from the burn. Slices take exactly the steps of one
+ * run, and the resumed flight is bit for bit the full replay's (core/tests/
+ * resume.rs). Previews are drawn only, never scored: the full replay after the
+ * drag is the one that counts, as before.
  */
-import { evaluateMission, makeWorld, replayWithSamples, type MissionDefinition, type MissionPlan } from './mission-layer';
+import type { MissionDefinition, MissionPlan } from './mission-layer';
 import { missionById } from './missions';
-import { BODY_DATA, ReplayEphemeris } from './physics';
+import { CHECKPOINT_ASSET_URL, Ephemeris } from './physics';
 import type { FromReplay, ToReplay } from './protocol';
-import { replayOptions } from './replay-options';
-import { compareFull, CoreEngine } from './core-engine';
-import type { CoreMode } from './core-flag';
-import { CHECKPOINT_ASSET_URL } from '../physics/checkpoint-asset';
+import { CoreEngine } from './core-engine';
 
 declare const self: DedicatedWorkerGlobalScope;
 
-const eph = new ReplayEphemeris();
-const world = makeWorld(eph.physics, BODY_DATA);
-/** The checkpoint asset's bytes (also handed to the core in 'on' mode). */
-let assetBytes: Uint8Array | null = null;
-const ready = fetch(CHECKPOINT_ASSET_URL)
-  .then(async (res) => {
-    if (!res.ok) throw new Error(`checkpoint asset: HTTP ${res.status}`);
-    assetBytes = new Uint8Array(await res.arrayBuffer());
-    eph.installCheckpoints(assetBytes);
-  })
-  .catch((e) => {
-    // Still correct without the asset, only slower (chunks integrate from J2000).
-    console.warn('replay worker: checkpoint asset unavailable:', e);
-  });
+/** Chunk layout only (index and span); this worker evaluates nothing. */
+const layout = new Ephemeris();
 
 function post(m: FromReplay, transfer: Transferable[] = []): void {
   self.postMessage(m, transfer);
 }
 
 type Job = { id: number; plan: MissionPlan; missionId: string };
+type PreviewJob = Job & { burn: number };
 
 let pending: Job | null = null;
+let pendingPreview: PreviewJob | null = null;
+/** Integration time per preview slice (ms): a slice is drawn as soon as it lands, about one frame's worth. */
+const PREVIEW_SLICE_MS = 12;
+/** Steps per preview slice, adapted to PREVIEW_SLICE_MS from the last slice's pace. */
+let sliceSteps = 40;
+/** The plan of the latest full replay in the core (its snapshots are what a preview resumes from), and its final time. */
+let lastFull: { plan: MissionPlan; missionId: string; finalT: number } | null = null;
 let busy = false;
 const PREVIEW_ABOVE_MS = 60;
 const PREVIEW_MS = 25;
 const TARGET_SAMPLES = 12000;
-/** Chunks the core keeps in 'on' mode (each ~1 MB: 128 days of every body). */
+/** Chunks the core keeps (each ~1.6 MB: 128 days of every body). */
 const CORE_MAX_CHUNKS = 24;
 let last = { ms: 0, steps: 0, duration: 1 };
 
@@ -87,11 +83,16 @@ async function pump(): Promise<void> {
   if (busy) return;
   busy = true;
   try {
-    await ready;
-    while (pending) {
-      const job = pending;
-      pending = null;
-      await run(job);
+    while (pending || pendingPreview) {
+      if (pending) {
+        const job = pending;
+        pending = null;
+        await run(job);
+      } else {
+        const job = pendingPreview!;
+        pendingPreview = null;
+        await runPreview(job);
+      }
     }
   } finally {
     busy = false;
@@ -99,11 +100,67 @@ async function pump(): Promise<void> {
 }
 
 const yieldNow = () => new Promise((r) => setTimeout(r, 0));
+/** Yield to the message queue without setTimeout's clamping (a newer edit gets in between preview slices). */
+const yieldChannel = new MessageChannel();
+const yieldQueue: (() => void)[] = [];
+yieldChannel.port1.onmessage = () => yieldQueue.shift()?.();
+const yieldFast = () => new Promise<void>((r) => { yieldQueue.push(r); yieldChannel.port2.postMessage(0); });
+
+/**
+ * What the flight before burn k depends on: the plan without burn k's own numbers, the burns after it, the
+ * separations from its start on and the duration (the gizmo changes burn k's direction and duration, and its
+ * start with them: the node is the burn's middle). Two plans with the same key fly the same until burn k.
+ */
+export function prefixKey(plan: MissionPlan, missionId: string, k: number): string {
+  const b = plan.burns[k];
+  if (!b) return '';
+  const { duration: _d, burns, separations, ...rest } = plan;
+  return JSON.stringify({ missionId, rest, burns: burns.slice(0, k), engine: b.engine, stage: b.stage ?? null, frame: b.frame, separations: (separations ?? []).filter((x) => x.time < b.start) });
+}
+
+/** Fly a drag preview a slice at a time, or say it cannot (the page then replays in full). */
+async function runPreview(job: PreviewJob): Promise<void> {
+  const engine = await core;
+  const base = lastFull;
+  const b = job.plan.burns[job.burn];
+  const ok = !(engine instanceof Error) && base && b && prefixKey(base.plan, base.missionId, job.burn) === prefixKey(job.plan, job.missionId, job.burn)
+    // The base flight ended (impact) before the burn: the edit changes nothing drawn, and the preview would fly on through.
+    && base.finalT > base.plan.epoch + Math.min(b.start, base.plan.burns[job.burn]?.start ?? -Infinity);
+  if (!ok) {
+    post({ type: 'preview-unavailable', id: job.id });
+    return;
+  }
+  try {
+    const from = (engine as CoreEngine).previewBegin(job.plan, job.burn, fullPerStep(job.plan));
+    if (from === null) {
+      post({ type: 'preview-unavailable', id: job.id });
+      return;
+    }
+    let first = true;
+    for (;;) {
+      const a = performance.now();
+      const r = (engine as CoreEngine).previewStep(sliceSteps);
+      if (!r) return;
+      const ms = performance.now() - a;
+      if (ms > 0.5) sliceSteps = Math.max(4, Math.min(5000, Math.round((sliceSteps * PREVIEW_SLICE_MS) / ms)));
+      else sliceSteps = Math.min(5000, sliceSteps * 2);
+      post({ type: 'preview', id: job.id, from, samples: r.samples, t: r.t, first, done: r.done, ms }, [r.samples.buffer]);
+      first = false;
+      if (r.done) return;
+      await yieldFast();
+      if (pending || pendingPreview) return; // the newest edit wins
+    }
+  } catch (e) {
+    // A preview is only a drawing: say so and let the full replay (which reports core failures) take over.
+    console.warn('sendit preview:', e instanceof Error ? e.message : e);
+    post({ type: 'preview-unavailable', id: job.id });
+  }
+}
 
 /** The flight's chunk span, or null if the plan's times are not usable. */
 function span(plan: MissionPlan): [number, number] | null {
   if (!(Number.isFinite(plan.epoch) && Number.isFinite(plan.duration) && plan.duration > 0 && plan.duration < 50 * 365.25 * 86400)) return null;
-  return [eph.chunkIndex(plan.epoch - 3600), eph.chunkIndex(plan.epoch + plan.duration + 3600)];
+  return [layout.chunkIndex(plan.epoch - 3600), layout.chunkIndex(plan.epoch + plan.duration + 3600)];
 }
 
 /** The preview's cut (mission time, s), or null for no preview. */
@@ -124,68 +181,27 @@ function fullPerStep(plan: MissionPlan): number {
 
 async function run(job: Job): Promise<void> {
   const def = missionById(job.missionId)?.def ?? null;
-  if (coreMode === 'on') {
-    const engine = await core;
-    if (engine) {
-      try {
-        await runCore(job, def, engine);
-        return;
-      } catch (e) {
-        // Fall back for good: a trapped instance may be in any state.
-        core = Promise.resolve(null);
-        post({ type: 'core-error', message: `core run failed, flying it in TypeScript: ${e instanceof Error ? e.message : String(e)}`, fallback: true });
-        if (pending) return; // superseded meanwhile
-      }
-    }
+  const engine = await core;
+  if (engine instanceof Error) {
+    post({ type: 'error', id: job.id, message: engine.message });
+    return;
   }
-  await runTs(job, def);
-}
-
-async function runTs(job: Job, def: MissionDefinition | null): Promise<void> {
   try {
-    const { plan } = job;
-    const t0 = performance.now();
-    // Chunks for the flight span, one at a time so newer requests can supersede this one.
-    const ks = span(plan);
-    if (ks) {
-      for (let k = ks[0]; k <= ks[1]; k++) {
-        if (eph.has(k)) continue;
-        const sp = eph.physics.layout.chunkSpan;
-        const built = eph.ensure(eph.physics.t0 + k * sp, eph.physics.t0 + k * sp);
-        for (const b of built) {
-          const c = eph.copy(b)!;
-          post({ type: 'chunk', k: b, coeffs: c }, [c.buffer]);
-        }
-        await yieldNow();
-        if (pending) return; // superseded
-      }
-    }
-    post({ type: 'replaying', id: job.id, chunkMs: performance.now() - t0 });
-    const opts = replayOptions(def);
-    const pv = previewCut(plan);
-    if (pv) {
-      const r = replayWithSamples({ ...plan, duration: pv.cut }, world, opts, pv.perStep);
-      post({ type: 'result', id: job.id, result: r.result, evaluation: null, samples: r.samples, ms: r.ms, preview: pv.cut, engine: 'typescript' }, [r.samples.buffer]);
-      await yieldNow();
-      if (pending) return; // superseded: never fly the stale full plan
-    }
-    const perStep = fullPerStep(plan);
-    const r = replayWithSamples(plan, world, opts, perStep);
-    last = { ms: r.ms, steps: r.result.steps, duration: plan.duration };
-    const evaluation = evaluateMission(def, r.result, world, plan.epoch, plan);
-    const shadow = coreMode === 'shadow' ? { result: r.result, evaluation, samples: r.samples.slice() } : null;
-    post({ type: 'result', id: job.id, result: r.result, evaluation, samples: r.samples, ms: r.ms, preview: null, engine: 'typescript' }, [r.samples.buffer]);
-    if (shadow) await shadowRun(job, def, shadow, r.ms, perStep);
+    await runCore(job, def, engine);
   } catch (e) {
-    post({ type: 'error', id: job.id, message: e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e) });
+    // A trapped instance may be in any state: no more runs in it.
+    const message = `the physics engine (Rust core) failed: ${e instanceof Error ? e.message : String(e)}`;
+    core = Promise.resolve(new Error(message));
+    post({ type: 'core-error', message, missionId: job.missionId });
+    post({ type: 'error', id: job.id, message });
   }
 }
 
-/** Chunk use order in the core ('on' mode), for eviction: most recent last. */
+/** Chunk use order in the core, for eviction: most recent last. */
 const coreUse = new Map<number, number>();
 let useTick = 0;
 
-/** 'on' mode: chunks, preview, full replay and evaluation in the core. Throws on any core failure. */
+/** Chunks, preview, full replay and evaluation in the core. Throws on any core failure. */
 async function runCore(job: Job, def: MissionDefinition | null, engine: CoreEngine): Promise<void> {
   const { plan } = job;
   const t0 = performance.now();
@@ -194,15 +210,16 @@ async function runCore(job: Job, def: MissionDefinition | null, engine: CoreEngi
     for (let k = ks[0]; k <= ks[1]; k++) {
       coreUse.set(k, ++useTick);
       if (engine.has(k)) continue;
-      // A chunk the main thread seeded this worker with (or the TypeScript built before a fallback).
-      const seeded = eph.physics.getChunk(k);
+      // A chunk the main thread seeded this worker with.
+      const seeded = seeds.get(k);
       if (seeded) {
         engine.addChunk(k, seeded);
+        seeds.delete(k);
         continue;
       }
       const before = new Set(chunksPosted);
       for (const b of engine.ensureChunk(k)) {
-        if (before.has(b) || eph.has(b)) continue;
+        if (before.has(b)) continue;
         const c = engine.chunk(b);
         if (!c) continue;
         chunksPosted.add(b);
@@ -217,15 +234,17 @@ async function runCore(job: Job, def: MissionDefinition | null, engine: CoreEngi
   if (pv) {
     const a = performance.now();
     const r = engine.replayFull({ ...plan, duration: pv.cut }, job.missionId, def, pv.perStep);
-    post({ type: 'result', id: job.id, result: r.result, evaluation: null, samples: r.samples, ms: performance.now() - a, preview: pv.cut, engine: 'core' }, [r.samples.buffer]);
+    lastFull = null; // a cut replay's snapshots end at the cut
+    post({ type: 'result', id: job.id, result: r.result, evaluation: null, samples: r.samples, ms: performance.now() - a, preview: pv.cut }, [r.samples.buffer]);
     await yieldNow();
     if (pending) return;
   }
   const a = performance.now();
   const r = engine.replayFull(plan, job.missionId, def, fullPerStep(plan));
   const ms = performance.now() - a;
+  lastFull = { plan, missionId: job.missionId, finalT: r.result.finalT };
   last = { ms, steps: r.result.steps, duration: plan.duration };
-  post({ type: 'result', id: job.id, result: r.result, evaluation: r.evaluation, samples: r.samples, ms, preview: null, engine: 'core' }, [r.samples.buffer]);
+  post({ type: 'result', id: job.id, result: r.result, evaluation: r.evaluation, samples: r.samples, ms, preview: null }, [r.samples.buffer]);
   evictCore(engine, ks);
 }
 
@@ -242,58 +261,39 @@ function evictCore(engine: CoreEngine, keep: [number, number] | null): void {
   }
 }
 
-let coreMode: CoreMode = 'off';
-let core: Promise<CoreEngine | null> | null = null;
-/** Settles the pending 'core' promise when the page posts the compiled module. */
-let moduleArrived: { res: (m: WebAssembly.Module) => void; rej: (e: Error) => void } | null = null;
+/** Chunks the main thread seeded this worker with, until the core takes them. */
+const seeds = new Map<number, Float64Array>();
 
-/** Fly the plan in the Rust core and compare with the TypeScript's replay (shadow mode). */
-async function shadowRun(job: Job, def: MissionDefinition | null, ts: Parameters<typeof compareFull>[0], tsMs: number, perStep: number): Promise<void> {
-  const engine = await core;
-  if (!engine) return;
-  try {
-    // The chunks the TypeScript replay used (bit-identical to the core's own builds, and already paid for).
-    for (const k of eph.physics.builtChunks()) if (!engine.has(k)) engine.addChunk(k, eph.physics.getChunk(k)!);
-    const t0 = performance.now();
-    const c = engine.replayFull(job.plan, job.missionId, def, perStep);
-    const coreMs = performance.now() - t0;
-    post({ type: 'core-parity', id: job.id, mismatch: compareFull(ts, c), tsMs, coreMs, samples: c.samples.length / 8 });
-  } catch (e) {
-    core = Promise.resolve(null);
-    post({ type: 'core-error', message: e instanceof Error ? e.message : String(e), fallback: false });
-  }
-}
+let moduleArrived: { res: (m: WebAssembly.Module) => void; rej: (e: Error) => void } | null = null;
+const moduleReady = new Promise<WebAssembly.Module>((res, rej) => { moduleArrived = { res, rej }; });
+const asset = fetch(CHECKPOINT_ASSET_URL).then(async (res) => {
+  if (!res.ok) throw new Error(`checkpoint asset: HTTP ${res.status}`);
+  return new Uint8Array(await res.arrayBuffer());
+});
+/** The engine, or why there is none (the page shows it; every run answers with it). */
+let core: Promise<CoreEngine | Error> = Promise.all([moduleReady, asset])
+  .then(([mod, bytes]) => CoreEngine.create(mod, bytes))
+  .catch((e: unknown) => {
+    const message = `the physics engine (Rust core) did not load: ${e instanceof Error ? e.message : String(e)}`;
+    post({ type: 'core-error', message });
+    return new Error(message);
+  });
 
 self.onmessage = (ev: MessageEvent<ToReplay>) => {
   const m = ev.data;
-  if (m.type === 'core') {
-    coreMode = m.mode;
-    if (m.mode === 'off') {
-      core = null;
-      return;
-    }
-    // The page compiles the module once and posts it ('core-module'); until then runs wait on this.
-    const mode = m.mode;
-    core = new Promise<WebAssembly.Module>((res, rej) => { moduleArrived = { res, rej }; })
-      .then(async (mod) => {
-        // 'on' builds its own chunks from the checkpoint asset; shadow is handed the TypeScript's.
-        if (mode === 'on') await ready;
-        return CoreEngine.create(mod, mode === 'on' ? assetBytes : null);
-      })
-      .catch((e) => {
-        post({ type: 'core-error', message: `core module did not load: ${e instanceof Error ? e.message : String(e)}`, fallback: mode === 'on' });
-        return null;
-      });
-  } else if (m.type === 'core-module') {
+  if (m.type === 'core-module') {
     if (m.module) moduleArrived?.res(m.module);
     else moduleArrived?.rej(new Error(m.error ?? 'no module'));
     moduleArrived = null;
   } else if (m.type === 'chunks') {
-    for (const c of m.chunks) eph.add(c.k, c.coeffs);
+    for (const c of m.chunks) seeds.set(c.k, c.coeffs);
   } else if (m.type === 'run') {
     pending = { id: m.id, plan: m.plan, missionId: m.missionId };
+    void pump();
+  } else if (m.type === 'preview') {
+    pendingPreview = { id: m.id, plan: m.plan, missionId: m.missionId, burn: m.burn };
     void pump();
   }
 };
 
-void ready.then(() => post({ type: 'ready' }));
+void core.then((e) => { if (!(e instanceof Error)) post({ type: 'ready' }); });

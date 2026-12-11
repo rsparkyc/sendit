@@ -8,27 +8,34 @@
  * These are the author's solutions; the UI never shows them.
  */
 import { describe, expect, it } from 'vitest';
-import { decodePlan, encodePlan, evaluateMission, makeWorld, planErrors, replay, replayWithSamples, REPLAY_SAMPLE_STRIDE, type MissionPlan, type ReplayResult } from './mission-layer';
+import { decodePlan, encodePlan, planErrors, REPLAY_SAMPLE_STRIDE, WORLD_FINGERPRINT, type MissionPlan, type ReplayResult } from './mission-layer';
 import { conformance, initialPlan, isHistorical, launchOf, missionById, missionForLoadedPlan, withLaunch, withLaunchRule, type MissionEntry } from './missions';
 import solutions from '../../test/fixtures/campaign-solutions.json';
 import { addNode, nodesOf, updateNode, type Vec3 } from './nodes';
-import { BODY_DATA, ReplayEphemeris } from './physics';
-import { replayOptions } from './replay-options';
+import { BODY_DATA, sourcedEphemeris } from './physics';
+import { loadTestCore } from './core-test-module';
 
-const FS = 'node:fs';
-const { readFileSync } = (await import(/* @vite-ignore */ FS)) as { readFileSync: (u: URL) => Uint8Array };
-const eph = new ReplayEphemeris();
-eph.installCheckpoints(new Uint8Array(readFileSync(new URL('../physics/data/checkpoints-1950-2100.bin', import.meta.url))));
-const world = makeWorld(eph.physics, BODY_DATA);
+// The replays run in the Rust core; without a module the flight tests are skipped (core-test-module.ts).
+const engine = await loadTestCore();
+/** Body positions from the core's chunks (evaluated here, as the app draws them). */
+const eph = sourcedEphemeris((k) => {
+  engine!.ensureChunk(k);
+  return engine!.chunk(k)!;
+});
 const DAY = 86400;
+
+/** The plan flown in the core: the result, the evaluation and samples (12 per step). */
+function replayFull(plan: MissionPlan, m: MissionEntry) {
+  return engine!.replayFull(plan, m.id, m.def, 12);
+}
 
 function fly(m: MissionEntry, plan: MissionPlan) {
   const shared = decodePlan(encodePlan(plan)); // as a player receiving the link would
-  const r = replayWithSamples(shared, world, replayOptions(m.def));
+  const r = replayFull(shared, m);
   // With the plan, as the game and the server do: the launch site's own limits apply.
-  const ev = evaluateMission(m.def, r.result, world, shared.epoch, shared)!;
+  const ev = r.evaluation!;
   if (shared.start.kind === 'launch') expect(ev.site).toBe(shared.start.site);
-  console.log(`${m.id}: ${r.result.outcome} ${r.result.reason} success=${ev.success} score=${ev.score} dv=${ev.deltaV.toFixed(1)} t=${(ev.missionTime / DAY).toFixed(2)}d digest=${r.result.digest} (${r.ms.toFixed(0)} ms)\n  ` +
+  console.log(`${m.id}: ${r.result.outcome} ${r.result.reason} success=${ev.success} score=${ev.score} dv=${ev.deltaV.toFixed(1)} t=${(ev.missionTime / DAY).toFixed(2)}d digest=${r.result.digest}\n  ` +
     ev.objectives.map((o) => `${o.ok ? 'ok' : 'NO'} ${o.objective.kind}: ${o.detail}`).join('\n  '));
   return { r, ev };
 }
@@ -44,7 +51,7 @@ const SOLUTIONS = solutions as unknown as Record<string, Record<string, Solution
  * solution places. The nodes give each burn its stage.
  */
 function referenceByNodes(m: MissionEntry): MissionPlan {
-  const base = initialPlan(m, world.fingerprint);
+  const base = initialPlan(m, WORLD_FINGERPRINT);
   const l = launchOf(base)!;
   const s = SOLUTIONS[m.id][l.site];
   const launched = withLaunch({ ...base, duration: s.duration, separations: s.separations }, { site: l.site, time: s.params[0], azimuthDeg: s.params[1], altitudeM: s.params[2] });
@@ -60,7 +67,7 @@ describe('vehicle launch (rules.vehicle)', () => {
       const V = m.def!.rules.vehicle!;
       expect(V.kind).toBe('vehicle');
       expect(m.def!.rules.launch).toBeUndefined();
-      const base = initialPlan(m, world.fingerprint);
+      const base = initialPlan(m, WORLD_FINGERPRINT);
       expect(base.start.kind === 'launch' && base.start.ascent).toBe('vehicle');
       expect(base.lowerStages).toEqual(V.lowerStages);
       expect(conformance(m, base)).toEqual([]);
@@ -81,14 +88,14 @@ describe('vehicle launch (rules.vehicle)', () => {
       expect(conformance(m, withLaunchRule(m, old))).toEqual([]);
     }
     const sb = missionById('sandbox')!;
-    const p = withLaunch(initialPlan(sb, world.fingerprint), { site: 'kourou', time: 8.5e8, azimuthDeg: 90, altitudeM: 1500e3 });
+    const p = withLaunch(initialPlan(sb, WORLD_FINGERPRINT), { site: 'kourou', time: 8.5e8, azimuthDeg: 90, altitudeM: 1500e3 });
     expect(withLaunchRule(sb, p)).toBe(p);
     expect(conformance(sb, p)).toEqual([]);
   });
 
   it('nodes in a vehicle launch are fired by the active stage; an emptied stage separates before the next node', () => {
     const m = missionById('lunar-flyby')!;
-    const base = initialPlan(m, world.fingerprint);
+    const base = initialPlan(m, WORLD_FINGERPRINT);
     const L = base.lowerStages!.length;
     let plan = addNode(base, { t: 3000, dv: [100, 0, 0], frame: { kind: 'orbital', body: 'earth' }, engine: 0 }).plan;
     expect(plan.burns[0].stage).toBe(L - 1); // the upper stage, with what the ascent left it
@@ -104,28 +111,7 @@ describe('vehicle launch (rules.vehicle)', () => {
   });
 });
 
-describe('replayWithSamples', () => {
-  it('draws from the scoring replay without changing a bit of it (same digest as a plain replay)', () => {
-    const m = missionById('lunar-free-return')!;
-    const plan = referenceByNodes(m);
-    const sampled = replayWithSamples(plan, world, replayOptions(m.def));
-    const plain = replay(plan, world, replayOptions(m.def));
-    expect(sampled.result.digest).toBe(plain.digest);
-    expect(sampled.result).toEqual(plain);
-    const n = sampled.samples.length / REPLAY_SAMPLE_STRIDE;
-    expect(n).toBeGreaterThan(100);
-    expect(sampled.samples[(n - 1) * REPLAY_SAMPLE_STRIDE]).toBe(plain.finalT);
-  });
-
-  it('can be cancelled from the per-step hook', () => {
-    const m = missionById('lunar-flyby')!;
-    let steps = 0;
-    const r = replayWithSamples(referenceByNodes(m), world, replayOptions(m.def), 4, () => ++steps > 5);
-    expect(r.cancelled).toBe(true);
-  });
-});
-
-describe('sample missions in the real world', () => {
+describe.skipIf(!engine)('sample missions in the real world (the Rust core)', () => {
   it('lunar flyby: one trans-lunar burn by the upper stage from a parking orbit in the Moon’s plane', () => {
     const m = missionById('lunar-flyby')!;
     const plan = referenceByNodes(m);
@@ -147,14 +133,14 @@ describe('sample missions in the real world', () => {
 
   it('geostationary: upper-stage transfer burn at the equator crossing, separate, circularise and remove the inclination at apogee', () => {
     const m = missionById('geo-from-leo')!;
-    let plan = { ...initialPlan(m, world.fingerprint), duration: 4.6 * DAY };
-    const mu = eph.physics.gm[BODY_DATA.findIndex((b) => b.id === 'earth')];
+    let plan = { ...initialPlan(m, WORLD_FINGERPRINT), duration: 4.6 * DAY };
+    const mu = eph.gm[BODY_DATA.findIndex((b) => b.id === 'earth')];
     const earthIndex = BODY_DATA.findIndex((b) => b.id === 'earth');
-    const pole = world.bodies[earthIndex].pole!;
+    const pole = BODY_DATA[earthIndex].pole!;
     const es = new Float64Array(6);
     const rel = (s: Float64Array, i: number) => {
       const o = i * REPLAY_SAMPLE_STRIDE;
-      eph.physics.bodyState(earthIndex, s[o], es);
+      eph.bodyState(earthIndex, s[o], es);
       return [0, 1, 2, 3, 4, 5].map((k) => s[o + 1 + k] - es[k]);
     };
     const dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -163,7 +149,7 @@ describe('sample missions in the real world', () => {
     const R_GEO = 42_164e3;
 
     // 1. Coast: find the first equator crossing after insertion.
-    const coast = replayWithSamples({ ...plan, duration: 3 * 3600 }, world, replayOptions(m.def));
+    const coast = replayFull({ ...plan, duration: 3 * 3600 }, m);
     let tNode = NaN;
     for (let i = 1; i < coast.samples.length / REPLAY_SAMPLE_STRIDE; i++) {
       const a = dot(rel(coast.samples, i - 1), pole);
@@ -179,7 +165,7 @@ describe('sample missions in the real world', () => {
     // 2. Transfer burn: tune prograde delta-v so the first apogee is at GEO radius.
     plan = addNode(plan, { t: tNode, dv: [2440, 0, 0], frame: { kind: 'orbital', body: 'earth' }, engine: 0 }).plan;
     const apogee = (p: MissionPlan, after: number) => {
-      const r = replayWithSamples({ ...p, duration: 1 * DAY }, world, replayOptions(m.def)).result;
+      const r = replayFull({ ...p, duration: 1 * DAY }, m).result;
       return r.events.find((e) => e.body === 'earth' && e.kind === 'apoapsis' && e.t > p.epoch + after);
     };
     // Apogee radius grows monotonically with the injection: bisect.
@@ -218,7 +204,7 @@ describe('sample missions in the real world', () => {
     for (let k = 0; k < 4; k++) {
       const info = nodesOf(plan)[1];
       const tAfter = plan.epoch + info.burn.start + info.burn.duration + 120;
-      const run = replayWithSamples({ ...plan, duration: info.burn.start + info.burn.duration + 240 }, world, replayOptions(m.def));
+      const run = replayFull({ ...plan, duration: info.burn.start + info.burn.duration + 240 }, m);
       result = run.result;
       let i = 0;
       while ((i + 1) * REPLAY_SAMPLE_STRIDE < run.samples.length && run.samples[(i + 1) * REPLAY_SAMPLE_STRIDE] <= tAfter) i++;

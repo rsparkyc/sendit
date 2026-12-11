@@ -53,7 +53,7 @@ export function kindOfLabel(key: string): PickKind | null {
   if (key === 'sc') return 'spacecraft';
   if (key.startsWith('node:') || key.startsWith('burn:') || key.startsWith('sep:')) return 'node';
   if (key.startsWith('ev:') || key.startsWith('pn:')) return 'event';
-  if (key.startsWith('site:')) return 'site';
+  if (key.startsWith('site:') || key.startsWith('lp:')) return 'site'; // launch sites and Lagrange points: tap to explain
   if (/^\d+$/.test(key)) return 'body';
   return null;
 }
@@ -67,7 +67,7 @@ export function isDoubleTap(prev: { t: number; x: number; y: number } | null, t:
 
 /**
  * A label's text can lie over another marker's dot (the text boxes are laid out around dots, and on touch they
- * carry padding for a finger). A dot must always take a tap at its centre, so a tap on label text first looks for
+ * carry padding for a finger). A dot must always take a tap at its center, so a tap on label text first looks for
  * a marker dot within `radius` px of the tap: the nearest one wins (its own label's dot included), and only
  * where there is none does the text take the tap. The radius is the dot's own hit disc (small: text taps a little
  * away from any dot still go to the text). Nothing moves, so the labels do not jitter.

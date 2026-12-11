@@ -4,7 +4,7 @@
  * target), and departure / arrival ranges around the next transfer window
  * (least departure C3) from `earliest` on, kept inside the mission's time limit.
  *
- * Advisory and pure: two-body (Sun-centred) Kepler orbits from the J2000
+ * Advisory and pure: two-body (Sun-centered) Kepler orbits from the J2000
  * states and a coarse Lambert scan, which put a window within days of the real one;
  * the chart itself is computed on the real ephemeris, and the ranges are wide
  * enough to contain the minimum.
@@ -49,7 +49,7 @@ function bodyTargets(objs: readonly Objective[], out: string[]): string[] {
 
 /**
  * Departure and arrival planets for a plan's mission. Departure: Earth for a
- * launch, the start centre's planet for a free start. Arrival: the planet of
+ * launch, the start center's planet for a free start. Arrival: the planet of
  * the first flyby / visit / orbit goal that is not the departure planet.
  * Null fields: the mission says nothing (keep the current choice).
  */

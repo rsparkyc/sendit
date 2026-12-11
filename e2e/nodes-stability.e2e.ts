@@ -7,7 +7,7 @@
  * element and keeps focus, and the dock's scroll position does not change.
  * Run at the dock's narrowest and widest (360 and 460 px).
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 import { solveGeo } from './geo';
 
 const BASE = 'http://localhost:4173';

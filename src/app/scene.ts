@@ -1,9 +1,9 @@
 /**
  * three.js rendering. Everything is positioned in frame coordinates (float64,
- * metres) on the CPU and handed to three.js relative to the camera, which sits
+ * meters) on the CPU and handed to three.js relative to the camera, which sits
  * at the scene origin (floating origin): the float32 values the GPU sees are
  * small wherever precision matters, so there is no jitter in low orbit or at
- * 30 AU. Render units are kilometres.
+ * 30 AU. Render units are kilometers.
  *
  * Depth: a logarithmic depth buffer (three.js `logarithmicDepthBuffer`, which
  * writes gl_FragDepth = log2(1 + w) / log2(1 + far)) covers near = 1 m to
@@ -22,7 +22,7 @@ import type { AnchoredSegment } from './paths';
 import { BodyVisuals } from './body-visuals';
 import { MAP } from './palette';
 
-export const UNIT = 1000; // metres per render unit
+export const UNIT = 1000; // meters per render unit
 
 export interface BodyVisual {
   readonly radius: number; // m
@@ -75,13 +75,13 @@ class AnchoredLine {
 
 /**
  * Burn arcs: screen-space thick lines (three.js Line2, width in CSS px), so a
- * powered arc reads as different from a coast by width, not only by colour.
+ * powered arc reads as different from a coast by width, not only by color.
  * Depth-tested like the trajectory, so the far side hides behind a planet.
  */
 class ThickAnchoredLine {
   readonly group = new THREE.Group();
   private segs: { anchor: Float64Array; line: Line2 }[] = [];
-  /** One material per colour (each stage flies in its own colour, palette.ts). */
+  /** One material per color (each stage flies in its own color, palette.ts). */
   private readonly materials = new Map<number, LineMaterial>();
   private readonly res = new THREE.Vector2(1, 1);
   constructor(private readonly make: (hex: number) => LineMaterial) {}
@@ -123,7 +123,7 @@ class ThickAnchoredLine {
 
 /**
  * A reference plane disc (equator or an orbital plane): translucent, fading rim, depth-tested but
- * not depth-writing. Drawn procedurally in the fragment shader from the distance to the centre (no
+ * not depth-writing. Drawn procedurally in the fragment shader from the distance to the center (no
  * texture, so it is smooth at any size or zoom): solid core, raised-cosine fade to zero at the rim,
  * faint rings every quarter radius anti-aliased with screen-space derivatives (about one device
  * pixel wide at any zoom), and a little ordered noise so the alpha gradient does not band on a
@@ -178,7 +178,7 @@ class PlaneDisc {
   }
 }
 
-/** Rotation axis: north half red, south half blue, through the poles to `length` from the centre. */
+/** Rotation axis: north half red, south half blue, through the poles to `length` from the center. */
 class AxisLine {
   readonly group = new THREE.Group();
   constructor() {
@@ -195,7 +195,7 @@ class AxisLine {
 }
 
 export interface OverlayPose {
-  /** Centre in frame coordinates, m. */
+  /** Center in frame coordinates, m. */
   pos: ArrayLike<number>;
   /** Body-fixed (or plane) -> frame rotation, row-major 3x3; its third column is the plane normal / pole. */
   rot: ArrayLike<number>;
@@ -288,7 +288,7 @@ export class SceneView {
     }
   }
 
-  /** Powered arcs, drawn thick over the trajectory, each in its stage's colour (palette.ts). */
+  /** Powered arcs, drawn thick over the trajectory, each in its stage's color (palette.ts). */
   setBurnArcs(segs: (AnchoredSegment & { hex: number })[] | null): void {
     if (segs && segs.length) this.burnArcs.set(segs);
     else this.burnArcs.clear();
@@ -394,6 +394,16 @@ export class SceneView {
     out.x = (v.x * 0.5 + 0.5) * el.clientWidth;
     out.y = (-v.y * 0.5 + 0.5) * el.clientHeight;
     return true;
+  }
+  /**
+   * A frame-coordinate direction in camera view space: x right, y down on
+   * screen, z toward the camera (unit in, unit out). After render().
+   */
+  viewDir(d: ArrayLike<number>, di: number, out: { x: number; y: number; z: number }): void {
+    const v = this.tmp.set(d[di], d[di + 1], d[di + 2]).transformDirection(this.camera.matrixWorldInverse);
+    out.x = v.x;
+    out.y = -v.y;
+    out.z = v.z;
   }
   private readonly tmp = new THREE.Vector3();
 }

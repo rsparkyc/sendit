@@ -9,17 +9,17 @@
  * test/historical-solve.test.ts (SOLVE_HISTORICAL=1) to write the shipped plans.
  */
 import { J2000_BODIES } from '../../src/physics/solar-system';
-import type { Burn } from '../../src/physics/spacecraft';
-import { propagate } from '../../src/physics/spacecraft';
+import type { Burn } from '../../src/physics/types';
+import { propagate } from '../../src/planning/propagator';
 import type { CompleteMission } from '../../src/mission/objectives';
 import type { MissionPlan, Stage } from '../../src/mission/plan';
-import { replay } from '../../src/mission/replay';
 import { bForPeriapsis, correctBurn, type BPlaneTarget } from '../../src/planning/corrector';
 import { bPlane as bPlaneOf, flyToTarget, osculatingVInf, planDeparture } from '../../src/planning/departure';
 import { solveLambert } from '../../src/planning/lambert';
 import { cross, dot, norm, unit, ECLIPTIC_POLE_ICRF, type Vec3 } from '../../src/planning/kepler';
 import { asymptotePlaneNormals, launchSite, planeCrossings } from '../../src/mission/launch';
-import { ascentFor, bodyIdx, burnTime, eph, insertion, launchForAsymptote, launchPlan, planBurn, poleAt, refRadius, stateAt, world, type LaunchChoice } from './campaign-solver';
+import { ascentFor, bodyIdx, burnTime, eph, insertion, launchForAsymptote, launchPlan, planBurn, refRadius, replay, stateAt, type LaunchChoice } from './campaign-solver';
+import iauRotation from '../../src/data/iau-rotation.json';
 
 export const DAY = 86400;
 const G0 = 9.80665;
@@ -122,7 +122,11 @@ export interface Aim {
 /** B-plane angle putting the approach hyperbola's plane through the body's pole (a polar orbit). */
 export function polarBeta(body: string, t: number, vIn: Vec3): number {
   const S = unit(vIn);
-  const p = poleAt(body, t) as unknown as Vec3;
+  // The body's IAU pole at J2000 (its drift over the mission is negligible for choosing a plane).
+  void t;
+  const iau = (iauRotation as unknown as { bodies: Record<string, { ra: number[]; dec: number[] }> }).bodies[body];
+  const ra = (iau.ra[0] * Math.PI) / 180, de = (iau.dec[0] * Math.PI) / 180;
+  const p: Vec3 = [Math.cos(de) * Math.cos(ra), Math.cos(de) * Math.sin(ra), Math.sin(de)];
   const pp: Vec3 = unit([p[0] - dot(p, S) * S[0], p[1] - dot(p, S) * S[1], p[2] - dot(p, S) * S[2]]);
   const T = unit(cross(S, ECLIPTIC_POLE_ICRF));
   const R = cross(S, T);
@@ -233,7 +237,7 @@ export function aimLeg(plan: MissionPlan, scStage: number, t0: number, tBurn: nu
 
 /** Full replay as the app runs it. */
 export function flyAll(plan: MissionPlan) {
-  return replay(plan, world);
+  return replay(plan);
 }
 
 /**

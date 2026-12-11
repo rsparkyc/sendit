@@ -3,7 +3,7 @@ Description: >-
   sendit: the IAM role GitHub Actions assumes (OIDC federation, no long-lived keys) to run
   scripts/deploy-leaderboard.sh and scripts/deploy.sh from .github/workflows/deploy.yml, and
   optionally the account's GitHub OIDC provider. The role can update the leaderboard stack's
-  two functions to a new bundle, upload the bundle and the site files, and invalidate the
+  three functions to new bundles (the Node bundle and the Rust verifier), upload them and the site files, and invalidate the
   distribution; nothing else (no table access, no IAM changes, no other stacks). Changes to
   infra/leaderboard.yaml beyond the bundle (new resources, roles, table settings) fail under
   this role and are deployed by hand, as before. Deploy in us-east-1; see README.md,
@@ -146,6 +146,12 @@ Resources:
                 Resource:
                   - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${LeaderboardStackName}-submit'
                   - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${LeaderboardStackName}-read'
+                  - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${LeaderboardStackName}-verify'
+              # scripts/leaderboard-check.mjs: the post-deploy check sends two known plans to the verifier.
+              - Sid: CheckTheVerifier
+                Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${LeaderboardStackName}-verify'
               # CloudFormation resolves the execution roles' Arn attribute on every function update, even a
               # code-only one (seen on the first automatic deploy: iam:GetRole was refused and the update rolled back).
               - Sid: ReadTheFunctionsOwnRoles
@@ -168,12 +174,15 @@ Resources:
                 Condition:
                   StringEquals:
                     iam:PassedToService: lambda.amazonaws.com
-              # deploy-leaderboard.sh: head-object, then cp under leaderboard/; Lambda reads the zip with these credentials.
+              # deploy-leaderboard.sh: head-object, then cp under leaderboard/ (Node bundle) and leaderboard-rust/
+              # (verifier); Lambda reads the zips with these credentials.
               # No s3:ListBucket: a missing key then answers 403 instead of 404, which the script treats the same (upload).
               - Sid: BundleObjects
                 Effect: Allow
                 Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:AbortMultipartUpload]
-                Resource: !Sub 'arn:${AWS::Partition}:s3:::${ArtifactBucket}/leaderboard/*'
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:s3:::${ArtifactBucket}/leaderboard/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${ArtifactBucket}/leaderboard-rust/*'
               # deploy.sh: aws s3 sync (list, upload, --delete).
               - Sid: SiteList
                 Effect: Allow

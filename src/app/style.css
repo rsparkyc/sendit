@@ -74,6 +74,11 @@ html.touch .label .text { padding: 8px 6px; margin: -8px -6px; line-height: 16px
 .chip.tone-info { color: var(--fg); }
 .tb-key { font: 12px var(--mono); color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .tb-help { font-weight: 700; }
+.tb-fullscreen { display: inline-flex; align-items: center; justify-content: center; padding: 2px 6px; }
+.tb-fullscreen svg { display: block; }
+.a2hs-hint { position: absolute; left: calc(var(--sa-l) + 12px); right: calc(var(--sa-r) + 12px); top: calc(var(--sa-t) + 120px); margin: 0 auto; max-width: 360px; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; z-index: 30; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.a2hs-hint span { flex: 1; }
+.a2hs-close { min-width: 44px; min-height: 44px; font-size: 20px; }
 .tb-credits { margin-left: auto; color: var(--muted); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; padding: 4px 2px; white-space: nowrap; }
 html.touch .tb-credits { min-height: 44px; display: inline-flex; align-items: center; padding: 0 6px; }
 html.touch .ed .sec-title { min-height: 40px; }
@@ -257,6 +262,8 @@ html.touch .node-row, html.touch .event-row { min-height: 44px; padding: 8px; al
 .node-row.invalid { border-color: rgba(255, 110, 110, 0.7); }
 .node-row.invalid .nidx::before { content: '⚠ '; }
 .nidx { color: var(--burn); font-weight: 700; }
+.nname { color: var(--fg); font-weight: 600; max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.node-name { min-width: 0; }
 .ndv { color: var(--fg); }
 .nframe, .nact, .emet { color: var(--muted); }
 .nerr { flex-basis: 100%; color: var(--bad); font: 11px system-ui, sans-serif; white-space: pre-wrap; }
@@ -336,7 +343,7 @@ html.touch .scrub-overview { height: 16px; }
 .scrubber.zoomed .scrub-overview { display: block; }
 .ov-win { position: absolute; top: 0; bottom: 0; background: rgba(125,255,176,0.35); border: 1px solid var(--accent); border-radius: 3px; min-width: 4px; }
 .ov-cursor { position: absolute; top: -1px; bottom: -1px; width: 2px; margin-left: -1px; background: #fff; }
-/* Timeline marks: shape and colour match the map legend (palette.ts MAP): ◆ event (blue), ◆ closest approach
+/* Timeline marks: shape and color match the map legend (palette.ts MAP): ◆ event (blue), ◆ closest approach
    (yellow), ■ failure (red), | maneuver node (orange), ▲ / ▼ plane crossing (violet), ● ringed: several marks. */
 .tick { top: 0; background: #9fc6ff; }
 .tick.event, .tick.closest, .tick.pnode { width: 8px; height: 8px; top: 0; margin-left: -4px; background: none; border-radius: 0; }
@@ -412,6 +419,10 @@ dialog.keys { box-sizing: border-box; width: min(980px, calc(100vw - 24px)); max
 dialog.keys[open] { display: flex; }
 .keys-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); flex: none; }
 .keys-head h2 { margin: 0; }
+.keys-foot { flex: none; border-top: 1px solid var(--line); padding: 6px 14px; }
+.build-stamp { margin: 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.build-stamp a { color: inherit; text-underline-offset: 2px; display: inline-block; padding: 4px 0; }
+html.touch .build-stamp a { padding: 12px 4px; }
 .keys-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 4px 14px 14px; columns: 2 420px; column-gap: 24px; }
 .keys-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .kblock { break-inside: avoid-column; margin-bottom: 6px; }
@@ -520,14 +531,16 @@ html.touch .fctl .btn.small { min-width: 44px; flex: 1 0 44px; }
 /* (wide mode's single dock is sized by --dock-r: 27% of the window, 360-460 px; resizable in layout.ts.) */
 
 /* Marker kinds: events are blue / yellow diamonds with plain text; maneuver nodes and burn ends are orange, bold, boxed;
-   plane nodes are violet triangles; launch sites green squares. Shape and weight differ, not only colour. */
+   plane nodes are violet triangles; launch sites green squares. Shape and weight differ, not only color. */
 .label.marker.ev .dot { border-radius: 1px; transform: rotate(45deg); }
 .label.marker.node .dot, .label.marker.burn-end .dot { width: 9px; height: 9px; left: -4.5px; top: -4.5px; border-radius: 50%; box-shadow: 0 0 0 2px #000, 0 0 0 3px #ff8a3d; }
 .label.marker.node .text { border: 1px solid rgba(255,138,61,0.7); border-radius: 3px; padding: 0 3px; background: rgba(20,12,6,0.6); }
 .label.marker.pnode .dot { border-radius: 0; width: 0; height: 0; left: -5px; top: -7px; background: none !important; box-shadow: none; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 9px solid #c9a2ff; }
 .label.marker.pnode.desc .dot { border-bottom: 0; border-top: 9px solid #c9a2ff; top: -2px; }
 .label.marker.pnode .text { color: #dcc6ff; }
-.label.marker.site .dot { border-radius: 1px; width: 7px; height: 7px; left: -3.5px; top: -3.5px; }
+.label.marker.lagrange .dot { border-radius: 0; width: 7px; height: 7px; left: -3.5px; top: -3.5px; transform: rotate(45deg); background: none !important; border: 1.5px solid #ffb070; box-sizing: border-box; }
+.label.marker.lagrange .text { color: #ffcf9e; }
+.label.marker.site .dot {border-radius: 1px; width: 7px; height: 7px; left: -3.5px; top: -3.5px; }
 .label.marker.site .text { color: #a8f0c0; }
 .label.marker.site.selected .dot { width: 11px; height: 11px; left: -5.5px; top: -5.5px; box-shadow: 0 0 0 2px #000, 0 0 0 4px #7dffb0; }
 .label.marker.site.selected .text { color: #fff; font-weight: 600; background: rgba(20,60,35,0.7); }
@@ -538,6 +551,29 @@ html.touch .fctl .btn.small { min-width: 44px; flex: 1 0 44px; }
 .hover-read { position: absolute; left: 0; top: 0; pointer-events: none; font: 11px/1.35 var(--mono); color: var(--fg); background: var(--panel-solid); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; white-space: nowrap; z-index: 3; }
 /* `#hud > *` (id specificity) re-enabled pointer events on these: WebKit then hit-tests the hover ring under a resting cursor and the click misses the map. */
 #hud > .hover-mark, #hud > .hover-read { pointer-events: none; }
+/* Maneuver gizmo (gizmo.ts): a zero-size root at the node; 44 px handles; only the handles take pointers. */
+#hud > .gizmo { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 4; }
+.gizmo .gz-handle, .gizmo .gz-grip { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; display: flex; align-items: center; justify-content: center; cursor: grab; }
+/* Handles sit along the projected burn axes (issue #75); round hit areas, a depth cue (--gz-op, --gz-scale) for the end facing away. */
+.gizmo .gz-axis { position: absolute; left: 0; top: 0; height: 0; border-top: 1.5px solid var(--gz); opacity: 0.45; pointer-events: none; transform-origin: 50% 50%; }
+.gizmo .gz-handle::before, .gizmo .gz-handle .gz-label { opacity: var(--gz-op, 1); }
+.gizmo .gz-handle::before { scale: var(--gz-scale, 1); }
+.gizmo .gz-handle::before { content: ''; position: absolute; inset: 9px; border-radius: 50%; border: 2.5px solid var(--gz); box-shadow: 0 0 0 1px #000; }
+.gizmo .gz-handle.plus::before { background: var(--gz); }
+.gizmo .gz-handle.minus::before { background: rgba(0,0,0,0.55); }
+.gizmo .gz-label { position: relative; font: 700 8.5px/1 var(--mono); letter-spacing: -0.02em; color: var(--gz); text-shadow: 0 0 2px #000; }
+.gizmo .gz-handle.plus .gz-label { color: #000; text-shadow: none; }
+.gizmo .gz-icon { display: none; position: relative; width: 24px; height: 24px; fill: none; stroke: var(--gz); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: var(--gz-op, 1); scale: var(--gz-scale, 1); filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
+.gizmo .gz-icon .f { fill: var(--gz); stroke: none; }
+/* Orbital frame: navball markers on a dark disc; the text label stays for assistive tech and tests. */
+.gizmo.orbital .gz-icon { display: block; }
+.gizmo.orbital .gz-handle::before { background: rgba(0,0,0,0.6); inset: 6px; }
+.gizmo.orbital .gz-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.gizmo .gz-grip { left: 0; top: 0; }
+.gizmo .gz-grip::before { content: ''; position: absolute; inset: 12px; border-radius: 50%; border: 2px dashed var(--gz); box-shadow: 0 0 0 1px #000; }
+.gizmo .dragging { cursor: grabbing; }
+.gizmo .dragging::before { box-shadow: 0 0 0 1px #000, 0 0 0 5px rgba(255,255,255,0.25); }
+.gizmo.editing .gz-handle:not(.dragging), .gizmo.editing .gz-grip:not(.dragging) { opacity: 0.35; }
 canvas#view { cursor: grab; }
 canvas#view.grabbing { cursor: grabbing; }
 canvas#view.add-here { cursor: crosshair; }
@@ -686,7 +722,7 @@ html.touch .fctl input.date-input { font-size: 16px; }
 .lg-bar::before { content: ''; width: 3px; height: 11px; background: var(--c); border-radius: 1px; }
 .lg-head { font-weight: 600; color: var(--muted); margin-top: 4px; }
 
-/* Stage identity (palette.ts): chips, timeline spans striped in the stage colour with the tag written on them. */
+/* Stage identity (palette.ts): chips, timeline spans striped in the stage color with the tag written on them. */
 .nstage, .nstage.sc { background: var(--stage); color: #0b0b12; }
 .span.burn { background: repeating-linear-gradient(45deg, var(--stage, var(--burn)) 0 3px, color-mix(in srgb, var(--stage, var(--burn)) 45%, transparent) 3px 6px); }
 .span.burn .span-tag { position: absolute; left: 2px; top: -13px; font: 700 11px/1 var(--mono); color: var(--stage); text-shadow: 0 0 2px #000; pointer-events: none; white-space: nowrap; }
@@ -802,3 +838,15 @@ html.touch .fw-rz.se { width: 40px; height: 40px; }
 .path-seg .btn.small:last-child { border-radius: 0 4px 4px 0; }
 .path-seg .btn.small[aria-pressed="true"] { border-color: var(--accent); background: rgba(125, 255, 176, 0.15); color: var(--fg); }
 .path-reset { min-height: var(--tap, 26px); }
+
+/* core-failure.ts: the physics engine did not load or failed. */
+.core-failure {
+  position: fixed; top: calc(8px + var(--sa-t)); left: calc(8px + var(--sa-l)); right: calc(8px + var(--sa-r)); z-index: 1000;
+  max-width: 560px; margin: 0 auto; padding: 12px 14px;
+  background: var(--panel-solid); color: var(--fg);
+  border: 1px solid var(--bad); border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  font-size: 14px; line-height: 1.4; overflow-wrap: anywhere;
+}
+.core-failure p { margin: 0 0 8px; }
+.core-failure .core-failure-detail { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+.core-failure button { min-height: 44px; min-width: 88px; padding: 0 16px; font-size: 14px; }

@@ -479,7 +479,7 @@ export function validatePlanIssues(plan: MissionPlan, opts: ValidateOptions = {}
     else lower.forEach((st, k) => stageOk(st, `lowerStages[${k}]`, (i) => `lowerStages[${k}].engines[${i}]`));
   }
   const stages: readonly (Stage | undefined)[] = Array.isArray(lower) && lower.length <= L.maxStages - 1 ? [...lower, plan.spacecraft] : [plan.spacecraft];
-  if (isFlownLaunch(st) && !(Array.isArray(lower) && lower.length >= 1)) add('stages', 'lowerStages', 'a vehicle launch needs at least one stage below the spacecraft (the spacecraft never flies the ascent)');
+  if (isFlownLaunch(st) && !(Array.isArray(lower) && lower.length >= 1)) add('stages', 'lowerStages', 'a vehicle launch needs at least one stage below the spacecraft (the spacecraft can only finish an ascent the lower stages start)');
 
   const burns = plan.burns;
   if (!Array.isArray(burns) || burns.length > L.maxBurns) add('burns', 'burns', `at most ${L.maxBurns} burns`);
@@ -563,7 +563,7 @@ export function ascentRestartIssues(plan: MissionPlan, upperStage: number): Plan
   return out;
 }
 
-/** Standard gravity (as physics/spacecraft.ts G0), for burn-time bounds. */
+/** Standard gravity (as physics/types.ts G0), for burn-time bounds. */
 const G0_PLAN = 9.80665;
 
 /**
@@ -630,7 +630,7 @@ export function stagingIssues(plan: MissionPlan, first: number): PlanIssue[] {
   return out;
 }
 
-/** Launch semantics, mirroring what launch.ts launchFromParams / launchState would refuse. */
+/** Launch semantics, mirroring what launch.ts launchFromParams and the core's launch_state (launch.rs) would refuse. */
 function launchIssues(siteId: string, params: readonly number[], add: (code: PlanIssueCode, path: string, message: string) => void): void {
   const site = LAUNCH_SITES.find((s) => s.id === siteId);
   if (!site) {

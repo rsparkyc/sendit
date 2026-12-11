@@ -7,7 +7,7 @@
  *
  * WHERE THE NUMBERS COME FROM (version 4: launch vehicles). Each offered
  * (mission, site) pair was solved on the mission's launch vehicle with the
- * planning aids (test/mission-campaign-sites-solve.test.ts, SLOW=1: parking
+ * planning aids (test/campaign-solve.test.ts, scripts/solve-campaign.sh: parking
  * altitude chosen with the ascent model, the departure flown by the upper
  * stage and split across a separation when it runs short). The plans are kept
  * in test/fixtures/campaign-solutions.json and flown by
@@ -117,13 +117,13 @@ export const CAMPAIGN_SITES: Readonly<Record<string, readonly SiteOption[]>> = {
     { site: 'equator', offered: true, deltaV: 13871.1, ascentDeltaV: 9013.8, time: 26070642, maxDeltaV: 14260, maxTime: 348 * DAY },
   ],
   'venus-to-mercury': [
-    { site: 'cape-canaveral', offered: true, deltaV: 14522.6, ascentDeltaV: 9416.1, time: 28963760, maxDeltaV: 14940, maxTime: 386 * DAY },
-    { site: 'vandenberg', offered: true, deltaV: 14908.6, ascentDeltaV: 9756.1, time: 28943121, maxDeltaV: 15330, maxTime: 386 * DAY },
-    { site: 'kourou', offered: true, deltaV: 14419.1, ascentDeltaV: 9350.8, time: 28976081, maxDeltaV: 14830, maxTime: 386 * DAY },
-    { site: 'baikonur', offered: true, deltaV: 14680.5, ascentDeltaV: 9596.4, time: 28927693, maxDeltaV: 15090, maxTime: 386 * DAY },
-    { site: 'tanegashima', offered: true, deltaV: 14502.0, ascentDeltaV: 9422.0, time: 28927111, maxDeltaV: 14910, maxTime: 386 * DAY },
-    { site: 'mahia', offered: true, deltaV: 14662.5, ascentDeltaV: 9517.4, time: 28983025, maxDeltaV: 15080, maxTime: 386 * DAY },
-    { site: 'equator', offered: true, deltaV: 14417.7, ascentDeltaV: 9337.4, time: 28956240, maxDeltaV: 14830, maxTime: 386 * DAY },
+    { site: 'cape-canaveral', offered: true, deltaV: 13637.8, ascentDeltaV: 9436.4, time: 25983774, maxDeltaV: 13980, maxTime: 346 * DAY },
+    { site: 'vandenberg', offered: true, deltaV: 13916.2, ascentDeltaV: 9755.1, time: 25991714, maxDeltaV: 14250, maxTime: 346 * DAY },
+    { site: 'kourou', offered: true, deltaV: 13589.5, ascentDeltaV: 9400.2, time: 26020277, maxDeltaV: 13930, maxTime: 347 * DAY },
+    { site: 'baikonur', offered: true, deltaV: 13792.6, ascentDeltaV: 9641.9, time: 25974428, maxDeltaV: 14130, maxTime: 346 * DAY },
+    { site: 'tanegashima', offered: true, deltaV: 13597.6, ascentDeltaV: 9452.1, time: 25971873, maxDeltaV: 13930, maxTime: 346 * DAY },
+    { site: 'mahia', offered: true, deltaV: 13710.4, ascentDeltaV: 9522.8, time: 25998946, maxDeltaV: 14050, maxTime: 347 * DAY },
+    { site: 'equator', offered: true, deltaV: 13584.8, ascentDeltaV: 9399.1, time: 25994088, maxDeltaV: 13920, maxTime: 346 * DAY },
   ],
   'solar-escape': [
     { site: 'cape-canaveral', offered: true, deltaV: 16470.3, ascentDeltaV: 9351.1, time: 71779226, maxDeltaV: 17040, maxTime: 956 * DAY },
@@ -162,7 +162,7 @@ export function parSite(id: string): string {
  * Par scoring of a campaign mission: the reference solution from the given
  * site (its par site, parSite, unless the mission is about one site), delta-v
  * and time, weights 1:1. One par for every site. The table's references are
- * already in the leaderboard's quantised units (deltaVKey / timeKey: delta-v
+ * already in the leaderboard's quantised units (core delta_v_key / time_key: delta-v
  * rounded up to 0.1 m/s, time up to the second), so the reference scores
  * exactly PAR_SCORE.
  */

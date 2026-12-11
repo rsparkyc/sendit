@@ -11,7 +11,7 @@
  */
 import { it } from 'vitest';
 import { encodePlan, type MissionPlan, type Stage } from '../src/mission/plan';
-import { catalogueStages } from '../src/mission/vehicles';
+import { catalogStages } from '../src/mission/vehicles';
 import { utcToTdb } from '../src/planning/bodies';
 import { norm, type Vec3 } from '../src/planning/kepler';
 import { evaluateDesign, helio, perihelion, replanBeta, turn, gmOf, type Encounter, type Leg } from './helpers/historical-design';
@@ -70,7 +70,7 @@ it.skipIf(!RUN || (ONLY && ONLY !== 'messenger'))('solve messenger', () => {
   const x = [-2.870013284079212, 2.4299550666569, 1.5055523419842118, -0.27829806986794065, -2.0411744585326224, 3.0470847602187745, 0.1858174738691615, 0.0018574580071034105, 6.266424970087439];
   const vInf0: Vec3 = [x[0] * 1e3, x[1] * 1e3, x[2] * 1e3];
   const d = evaluateDesign(enc, legs, { vInf0, beta: x.slice(3) });
-  const lower = catalogueStages('delta-ii-7925h');
+  const lower = catalogStages('delta-ii-7925h');
   const craft = HISTORICAL_SPACECRAFT.messenger;
   const m = pseudoMission('messenger', lower, craft);
   const sc = SC([...lower, craft]);
@@ -141,7 +141,7 @@ it.skipIf(!RUN || (ONLY && ONLY !== 'parker'))('solve parker', () => {
   const legs: Leg[] = enc.slice(0, -1).map((_, k) => ({ tDsm: enc[k].t + (enc[k + 1].t - enc[k].t) * (0.5 + 0.45 * Math.tanh(x[17 + k])) }));
   const vInf0: Vec3 = [x[0] * 1e3, x[1] * 1e3, x[2] * 1e3];
   const d = evaluateDesign(enc, legs, { vInf0, beta: x.slice(3, 10) }, 6, { rp: enc[7].rp, beta: x[9] });
-  const lower = catalogueStages('delta-iv-heavy-star48bv');
+  const lower = catalogStages('delta-iv-heavy-star48bv');
   const craft = HISTORICAL_SPACECRAFT.parker;
   const m = pseudoMission('parker', lower, craft);
   const sc = SC([...lower, craft]);

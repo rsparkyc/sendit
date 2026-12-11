@@ -1,15 +1,22 @@
 /**
- * Tools the campaign solutions (test/mission-campaign*.test.ts) are built
- * with: plans flown exactly as a player's would be (encode -> decode ->
- * replay with the mission's options -> evaluate with conformance), state
- * sampling through the replay hooks, conversion from the planning modules'
- * physics burns, and a small Nelder-Mead minimiser for tuning on the replay.
- * Advisory code (ordinary Math is fine here).
+ * Tools the campaign reference solver (test/campaign-solve.test.ts,
+ * test/helpers/campaign-solvers.ts) is built with, on the Rust core: plans
+ * flown exactly as a player's would be (encode -> decode -> the core's full
+ * replay with the mission's options and its evaluation), state sampling
+ * through the core's dense-output samples, conversion from the planning
+ * modules' physics burns, and a small Nelder-Mead minimiser for tuning on the
+ * replay. The planning modules (src/planning) fly on the core's propagator,
+ * as the planner worker does. Advisory code (ordinary Math is fine here).
  *
- * VEHICLE LAUNCHES (part three). Every campaign mission launches on its
- * vehicle (rules.vehicle): `launchPlan` builds the vehicle-launch plan, the
- * ascent model (ascent.ts) gives the stage that reaches orbit and what it has
- * left, and `appendLeg` turns a "logical" burn (a delta-v at a time, in a
+ * A port of the helpers that produced the committed references on the
+ * TypeScript physics (deleted in f211848, "WIP part 2"); the algorithms are
+ * unchanged, only the physics calls go to the core, so on the same inputs
+ * they make the same plans bit for bit.
+ *
+ * VEHICLE LAUNCHES. Every campaign mission launches on its vehicle
+ * (rules.vehicle): `launchPlan` builds the vehicle-launch plan, the ascent
+ * model (ascent.ts) gives the stage that reaches orbit and what it has left,
+ * and `appendLeg` turns a "logical" burn (a delta-v at a time, in a
  * direction) into what the stack can fly: the active stage fires; if it runs
  * dry first, it burns to depletion, separates one second later and the next
  * stage finishes the delta-v in the same direction. Solvers tune delta-v
@@ -20,27 +27,83 @@
  * mission's band that minimises the ascent's delta-v plus an analytic
  * estimate of what the flight needs from there.
  */
-import { ASCENT_BODIES, computeAscent, massAbove, type AscentResult } from '../../src/mission/ascent';
-import { launchGeometry, launchState, launchToParams, launchFromParams } from '../../src/mission/launch';
-import { evaluate, missionReplayOptions, type CompleteMission, type Evaluation } from '../../src/mission/objectives';
+import { missionById } from '../../src/app/missions';
+import { REPLAY_SAMPLE_STRIDE } from '../../src/app/mission-layer';
+import { ASCENT_BODIES, massAbove, type AscentResult } from '../../src/mission/ascent';
+import { computeAscent } from '../../src/app/core-ascent';
+import { launchGeometry, launchToParams, launchFromParams } from '../../src/mission/launch';
+import type { CompleteMission, Evaluation, MissionDefinition } from '../../src/mission/objectives';
 import { decodePlan, encodePlan, makePlan, type MissionPlan, type PlanBurn, type PlanSeparation, type Stage } from '../../src/mission/plan';
-import { replay, type ReplayResult } from '../../src/mission/replay';
+import type { ReplayResult } from '../../src/mission/replay';
+import { WORLD_FINGERPRINT } from '../../src/mission/world';
 import { J2000_BODIES } from '../../src/physics/solar-system';
-import type { Burn } from '../../src/physics/spacecraft';
-import { realWorld } from './real-world';
-import { bodyPoleAt } from '../../src/mission/world';
+import type { Burn } from '../../src/physics/types';
+import { coreEngine, installCorePropagator, realEphemeris } from './real-world';
+import iauRotation from '../../src/data/iau-rotation.json';
+import { DEG, sincos } from '../../src/physics/dmath';
 
-export const { eph, world } = realWorld();
+if (!realEphemeris || !coreEngine) throw new Error('campaign solver: no core module (run core/scripts/build-web.sh, or set CORE_WASM)');
+installCorePropagator();
+export const eph = realEphemeris;
+const engine = coreEngine;
 export const DAY = 86400;
 export const bodyIdx = (id: string) => J2000_BODIES.findIndex((b) => b.id === id);
 /** Reference radius (altitude zero) of a body. */
 export const refRadius = (id: string) => J2000_BODIES[bodyIdx(id)].referenceRadius;
-/** A body's pole at t as the physics (and the orbit objective) uses it. */
-export function poleAt(id: string, t: number): number[] {
-  const out = [0, 0, 1];
-  bodyPoleAt(world, bodyIdx(id), t, out);
-  return out;
+
+/**
+ * Earth's pole at t (ICRF unit vector), bit for bit the one the physics uses:
+ * core/src/orientation.rs PoleTable (Hermite interpolation between daily
+ * nodes of the IAU pole, src/data/iau-rotation.json, dmath sin/cos). Earth's
+ * model has no nutation terms, so each node is pole_at directly.
+ */
+const EARTH_IAU = iauRotation.bodies.earth;
+const CENTURY = 36525 * DAY;
+const reduceDeg = (x: number) => x - 360 * Math.floor(x / 360);
+function poleNode(t: number, sp: number): number[] {
+  const tt = t / CENTURY;
+  const [r0, r1, r2] = EARTH_IAU.ra;
+  const [d0, d1, d2] = EARTH_IAU.dec;
+  const ra = r0 + r1 * tt + r2 * tt * tt;
+  const dec = d0 + d1 * tt + d2 * tt * tt;
+  const da = ((r1 + 2 * r2 * tt) / CENTURY) * DEG;
+  const dd = ((d1 + 2 * d2 * tt) / CENTURY) * DEG;
+  const [sa, ca] = sincos(reduceDeg(ra) * DEG);
+  const [sd, cd] = sincos(dec * DEG);
+  return [cd * ca, cd * sa, sd, sp * (-sd * ca * dd - cd * sa * da), sp * (-sd * sa * dd + cd * ca * da), sp * (cd * dd)];
 }
+export function poleAt(id: string, t: number): number[] {
+  if (id !== 'earth') throw new Error('poleAt: earth only');
+  const sp = DAY;
+  const k = Math.floor(t / sp);
+  const c = [...poleNode(k * sp, sp), ...poleNode((k + 1) * sp, sp)];
+  const s = (t - k * sp) / sp;
+  const s1 = 1 - s;
+  const h00 = (1 + 2 * s) * s1 * s1, h10 = s * s1 * s1, h01 = s * s * (3 - 2 * s), h11 = -s * s * s1;
+  const x = h00 * c[0] + h10 * c[3] + h01 * c[6] + h11 * c[9];
+  const y = h00 * c[1] + h10 * c[4] + h01 * c[7] + h11 * c[10];
+  const z = h00 * c[2] + h10 * c[5] + h01 * c[8] + h11 * c[11];
+  const inv = 1 / Math.sqrt(x * x + y * y + z * z);
+  return [x * inv, y * inv, z * inv];
+}
+
+const defOf = (id: string): MissionDefinition | null => (missionById(id)?.def as MissionDefinition | undefined) ?? null;
+
+/**
+ * The core's scoring replay of a plan: with mission `m`'s replay options and
+ * evaluation, or none (m omitted: the plain replay the old helpers called
+ * `replay(plan, world)`). perStep dense samples per step (REPLAY_SAMPLE_STRIDE
+ * numbers each: t, position, velocity, mass).
+ */
+export function coreReplay(p: MissionPlan, m?: CompleteMission, perStep = 1): { r: ReplayResult; ev: Evaluation | null; samples: Float64Array } {
+  const out = m ? engine.replayFull(p, m.id, defOf(m.id), perStep) : engine.replayFull(p, '-', null, perStep);
+  return { r: out.result, ev: out.evaluation, samples: out.samples };
+}
+/** The plain replay (no mission options). */
+export const replay = (p: MissionPlan): ReplayResult => coreReplay(p).r;
+/** The replay with the mission's options (its spheres). */
+export const replayMission = (p: MissionPlan, m: CompleteMission): ReplayResult => coreReplay(p, m).r;
+export { REPLAY_SAMPLE_STRIDE };
 
 export interface LaunchChoice { site: string; t: number; az: number; alt: number }
 
@@ -68,7 +131,7 @@ export function ascentFor(m: CompleteMission, l: LaunchChoice): Extract<AscentRe
 
 export function launchPlan(m: CompleteMission, l: LaunchChoice, burns: PlanBurn[], duration: number, separations: PlanSeparation[] = []): MissionPlan {
   return makePlan({
-    data: world.fingerprint, epoch: l.t, duration, rtol: 1e-10,
+    data: WORLD_FINGERPRINT, epoch: l.t, duration, rtol: 1e-10,
     start: { kind: 'launch', site: l.site, params: launchToParams({ mode: 'parking-orbit', siteId: l.site, launchTime: l.t, azimuthDeg: l.az, altitudeM: l.alt }), ascent: 'vehicle' },
     spacecraft: m.spacecraft, lowerStages: stagesOf(m).slice(0, -1), burns, separations: separations.slice().sort((a, b) => a.time - b.time),
   });
@@ -83,7 +146,10 @@ export function choiceOf(p: MissionPlan): LaunchChoice {
 /** Barycentric state with mass at insertion (the vehicle's mass at insertion). */
 export function insertion(p: MissionPlan, m?: CompleteMission): { t: number; y: Float64Array } {
   if (p.start.kind !== 'launch') throw new Error('not a launch plan');
-  const r = launchState(launchFromParams(p.start.site, p.start.params), eph, J2000_BODIES);
+  // The core's replay of the launch alone (no burns or separations) up to just past insertion.
+  const ascentTime = launchFromParams(p.start.site, p.start.params).ascentTimeS ?? 0;
+  const r = replay({ ...p, duration: ascentTime + 1, burns: [], separations: [] }).launch;
+  if (!r) throw new Error('insertion: the core replay gave no launch insertion');
   const y = new Float64Array(7);
   y.set(r.state);
   const stages = [...(p.lowerStages ?? []), p.spacecraft];
@@ -94,7 +160,7 @@ export function insertion(p: MissionPlan, m?: CompleteMission): { t: number; y: 
 
 /** Replay a plan up to absolute time t (burns and separations after t dropped); returns the state there. */
 export function stateAt(p: MissionPlan, t: number): Float64Array {
-  const r = replay({ ...p, duration: t - p.epoch, burns: p.burns.filter((b) => b.start < t - p.epoch), ...(p.separations ? { separations: p.separations.filter((x) => x.time < t - p.epoch) } : {}) }, world);
+  const r = replay({ ...p, duration: t - p.epoch, burns: p.burns.filter((b) => b.start < t - p.epoch), ...(p.separations ? { separations: p.separations.filter((x) => x.time < t - p.epoch) } : {}) });
   if (r.outcome !== 'completed') throw new Error(`stateAt: ${r.outcome} ${r.reason}`);
   return Float64Array.from(r.finalState);
 }
@@ -129,13 +195,13 @@ export function stageDvLeft(m: CompleteMission, p: MissionPlan, t: number): numb
 }
 
 export interface LegOptions {
-  /** True (default): centre the burn (all its pieces) on tc; false: start at tc. */
-  centre?: boolean;
+  /** True (default): center the burn (all its pieces) on tc; false: start at tc. */
+  center?: boolean;
 }
 
 /**
  * Append a logical burn of `dv` m/s in direction `dir` (orbital frame of
- * `body`), centred on (or starting at) absolute time tc: the active stage
+ * `body`), centered on (or starting at) absolute time tc: the active stage
  * fires; if it runs dry, it burns to depletion, a separation follows 1 s
  * later, and the next stage finishes in the same direction.
  */
@@ -162,7 +228,7 @@ export function appendLeg(m: CompleteMission, p: MissionPlan, tc: number, dv: nu
     prop = stages[k].wetMass - stages[k].dryMass;
   }
   const total = pieces.reduce((a, x) => a + x.dur, 0) + (pieces.length - 1);
-  let t = (o.centre ?? true ? tc - total / 2 : tc) - p.epoch;
+  let t = (o.center ?? true ? tc - total / 2 : tc) - p.epoch;
   const burns = p.burns.slice();
   const seps = (p.separations ?? []).slice();
   pieces.forEach((x, i) => {
@@ -220,9 +286,9 @@ export function physicsBurn(epoch: number, b: PlanBurn, m: CompleteMission): Bur
 
 /** Fly as a player's shared plan is scored. */
 export function fly(m: CompleteMission, p: MissionPlan): { r: ReplayResult; ev: Evaluation } {
-  const shared = decodePlan(encodePlan(p));
-  const r = replay(shared, world, missionReplayOptions(m));
-  return { r, ev: evaluate(m, r, world, shared.epoch, shared) };
+  const x = coreReplay(decodePlan(encodePlan(p)), m);
+  if (!x.ev) throw new Error(`${m.id}: the core gave no evaluation`);
+  return { r: x.r, ev: x.ev };
 }
 
 export function describeRun(m: CompleteMission, x: { r: ReplayResult; ev: Evaluation }): string {
@@ -302,7 +368,7 @@ export function burnTime(m0: number, dv: number, thrust: number, isp: number): n
 }
 
 /**
- * Append a burn centred on absolute time tc (orbital frame of `body`) that
+ * Append a burn centered on absolute time tc (orbital frame of `body`) that
  * turns the velocity into `target(rel)` (a function of the body-relative state
  * there), refined by fixed-point iteration on the flown state after the burn.
  */
@@ -413,7 +479,7 @@ export function solveDeparture(m: CompleteMission, l: LaunchChoice, p: PorkchopP
   const dU = asc.upperPropellant / mdotU;
   const dvU = veU * Math.log(asc.massAtInsertion / (asc.massAtInsertion - asc.upperPropellant));
   const veS = eS.isp * G0;
-  // Aim first as if the upper stage could fly it all (direction and centre), then split that burn:
+  // Aim first as if the upper stage could fly it all (direction and center), then split that burn:
   // the spacecraft gives what the upper stage's propellant cannot.
   const whole = correct(ins.y, ins.t, dep.burn).r2.burn;
   const dvWhole = veU * Math.log(asc.massAtInsertion / (asc.massAtInsertion - mdotU * whole.duration));

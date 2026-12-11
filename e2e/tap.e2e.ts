@@ -4,7 +4,7 @@
  * when the click arrives 1.5 s late; a vertical swipe that starts on a step button scrolls the panel and does
  * not activate it. floating.e2e.ts covers the onTap layout controls the same way.
  */
-import { devices, expect, test, type Locator, type Page } from '@playwright/test';
+import { devices, expect, test, type Locator, type Page } from './test';
 import { clickableTrajectoryPoint, frames } from './view';
 
 const BASE = 'http://localhost:4173';
@@ -55,7 +55,7 @@ async function showSide(page: Page, name: string): Promise<void> {
 }
 
 /**
- * The control's centre after scrolling it into view, checked to be the top element there (a panel or label over it
+ * The control's center after scrolling it into view, checked to be the top element there (a panel or label over it
  * would take the tap), and a counter of the click events that reach it (the app's onclick handlers run on exactly
  * these: a swallowed click never reaches the target).
  */
@@ -71,7 +71,7 @@ async function aim(page: Page, loc: Locator): Promise<{ x: number; y: number }> 
     e.addEventListener('click', () => (window as any).__hits++);
     return { x, y, ok: !!top && e.contains(top), top: top ? `${top.tagName}.${(top as HTMLElement).className}` : 'nothing' };
   });
-  expect(r.ok, `the control is not on top at its centre (${Math.round(r.x)}, ${Math.round(r.y)}): ${r.top} is`).toBe(true);
+  expect(r.ok, `the control is not on top at its center (${Math.round(r.x)}, ${Math.round(r.y)}): ${r.top} is`).toBe(true);
   return r;
 }
 const hits = (page: Page) => page.evaluate(() => (window as any).__hits as number);

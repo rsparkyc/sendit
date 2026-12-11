@@ -19,7 +19,7 @@
  * `isMobile` is unsupported, and Firefox for Android is not a target). What
  * emulation cannot show at all is in docs/mobile-testing.md.
  */
-import { devices, expect, test, type Page, type Route } from '@playwright/test';
+import { devices, expect, test, type Page, type Route } from './test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -178,7 +178,7 @@ test('planner by touch: compute, tap a cell, drag across the chart, nothing wide
   const canvas = pl.locator('.pl-canvas');
   // The drag path comes from where the chart actually is on screen, not from fixed fractions of its box: with
   // Linux fonts the planner lays out taller and its sticky header or the sheet's edge covered the old points.
-  // Centre the chart in its scroll container, clip its rect to every scrolling ancestor and the viewport, then take
+  // Center the chart in its scroll container, clip its rect to every scrolling ancestor and the viewport, then take
   // the first horizontal line (from the middle outwards) on which every point hits the chart itself.
   await canvas.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest' }));
   await page.waitForTimeout(100);
@@ -233,7 +233,7 @@ test.describe('end to end', () => {
       ssr: { noExternal: true, target: 'node' },
     });
     harness = await import(pathToFileURL(resolve(OUT, 'leaderboard-harness.mjs')).href);
-    checkpoints = new Uint8Array(readFileSync(resolve(ROOT, 'src/physics/data/checkpoints-1950-2100.bin')));
+    checkpoints = new Uint8Array(readFileSync(resolve(ROOT, 'src/data/checkpoints-1950-2100.bin')));
   });
 
   test('touch only: lunar flyby planned, node added by tap and tuned (drag strip, steps, decimal comma), submitted to the in-process board', async ({ page }) => {

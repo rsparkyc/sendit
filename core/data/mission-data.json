@@ -373,6 +373,7 @@
  "sites": [
   {
    "id": "cape-canaveral",
+   "name": "Cape Canaveral SFS SLC-40, Florida, USA",
    "latDeg": 28.5619,
    "lonDeg": -80.5772,
    "heightM": 0,
@@ -381,6 +382,7 @@
   },
   {
    "id": "vandenberg",
+   "name": "Vandenberg SFB SLC-4E, California, USA",
    "latDeg": 34.6321,
    "lonDeg": -120.6106,
    "heightM": 0,
@@ -389,6 +391,7 @@
   },
   {
    "id": "kourou",
+   "name": "Guiana Space Centre ELA-3, Kourou, French Guiana",
    "latDeg": 5.239,
    "lonDeg": -52.7686,
    "heightM": 0,
@@ -397,6 +400,7 @@
   },
   {
    "id": "baikonur",
+   "name": "Baikonur Cosmodrome Site 1/5, Kazakhstan",
    "latDeg": 45.92,
    "lonDeg": 63.3422,
    "heightM": 90,
@@ -405,6 +409,7 @@
   },
   {
    "id": "tanegashima",
+   "name": "Tanegashima Space Center Yoshinobu LP-1, Japan",
    "latDeg": 30.4009,
    "lonDeg": 130.9749,
    "heightM": 0,
@@ -413,6 +418,7 @@
   },
   {
    "id": "mahia",
+   "name": "Rocket Lab Launch Complex 1A, Mahia Peninsula, New Zealand",
    "latDeg": -39.2615,
    "lonDeg": 177.8649,
    "heightM": 0,
@@ -421,6 +427,7 @@
   },
   {
    "id": "equator",
+   "name": "Equatorial reference site (0 N, 0 E, no range limits)",
    "latDeg": 0,
    "lonDeg": 0,
    "heightM": 0,
@@ -1517,7 +1524,7 @@
    "id": "lunar-orbit",
    "title": "Lunar orbit",
    "version": 4,
-   "briefing": "Enter orbit around the Moon (periselene {peri}, aposelene below {apo}) and stay for three revolutions. Ariane’s hydrogen upper stage is efficient but weak: the injection takes about ten minutes, so centre it on the right point and aim for a low pass. Then separate it; your spacecraft brakes at periselene.",
+   "briefing": "Enter orbit around the Moon (periselene {peri}, aposelene below {apo}) and stay for three revolutions. Ariane’s hydrogen upper stage is efficient but weak: the injection takes about ten minutes, so center it on the right point and aim for a low pass. Then separate it; your spacecraft brakes at periselene.",
    "briefingDistances": {
     "peri": {
      "kind": "altitude-band",
@@ -2191,16 +2198,22 @@
   {
    "id": "venus-to-mercury",
    "title": "Venus to Mercury",
-   "version": 4,
-   "briefing": "Reach Mercury slowly enough to matter: pass it below {pass} at under 13 km/s, after a flyby of Venus. Going straight to Mercury costs about the same to leave Earth but arrives near 16 km/s; Venus’s gravity bends the path for free. Launch in late 2031 on an Atlas V: the Centaur has the departure with a few per cent to spare, and your light probe has only about 500 m/s, so launch well.",
+   "version": 5,
+   "briefing": "Fly as Mariner 10 did in 1974: past Venus ({venus}) and on to Mercury, passing it below {pass} at under 12.5 km/s. Going straight to Mercury arrives near 16 km/s. Instead, leave Earth gently around the end of December 2029 (the Atlas V’s Centaur has that departure with room to spare) and aim the Venus pass close, a few thousand km, on the side that lets Venus’s gravity bend your path in toward Mercury. Your light probe carries only about 500 m/s, enough for a small trim after Venus to fix the aim at Mercury.",
    "briefingDistances": {
+    "venus": {
+     "kind": "altitude-band",
+     "body": "venus",
+     "lo": 300000,
+     "hi": 30000000
+    },
     "pass": {
      "kind": "altitude",
      "body": "mercury",
      "value": 50000000
     }
    },
-   "epoch": 1003492869.184,
+   "epoch": 946296069.184,
    "start": {
     "kind": "launch",
     "site": "equator",
@@ -2247,7 +2260,7 @@
      "downrangeDeg": 13.5,
      "circularization": "j2-mean"
     },
-    "window": [996580869.184, 1009800069.184]
+    "window": [941457669.184, 949406469.184]
    },
    "spacecraft": {
     "wetMass": 1400,
@@ -2265,65 +2278,65 @@
     {
      "site": "cape-canaveral",
      "offered": true,
-     "deltaV": 14522.6,
-     "ascentDeltaV": 9416.1,
-     "time": 28963760,
-     "maxDeltaV": 14940,
-     "maxTime": 33350400
+     "deltaV": 13637.8,
+     "ascentDeltaV": 9436.4,
+     "time": 25983774,
+     "maxDeltaV": 13980,
+     "maxTime": 29894400
     },
     {
      "site": "vandenberg",
      "offered": true,
-     "deltaV": 14908.6,
-     "ascentDeltaV": 9756.1,
-     "time": 28943121,
-     "maxDeltaV": 15330,
-     "maxTime": 33350400
+     "deltaV": 13916.2,
+     "ascentDeltaV": 9755.1,
+     "time": 25991714,
+     "maxDeltaV": 14250,
+     "maxTime": 29894400
     },
     {
      "site": "kourou",
      "offered": true,
-     "deltaV": 14419.1,
-     "ascentDeltaV": 9350.8,
-     "time": 28976081,
-     "maxDeltaV": 14830,
-     "maxTime": 33350400
+     "deltaV": 13589.5,
+     "ascentDeltaV": 9400.2,
+     "time": 26020277,
+     "maxDeltaV": 13930,
+     "maxTime": 29980800
     },
     {
      "site": "baikonur",
      "offered": true,
-     "deltaV": 14680.5,
-     "ascentDeltaV": 9596.4,
-     "time": 28927693,
-     "maxDeltaV": 15090,
-     "maxTime": 33350400
+     "deltaV": 13792.6,
+     "ascentDeltaV": 9641.9,
+     "time": 25974428,
+     "maxDeltaV": 14130,
+     "maxTime": 29894400
     },
     {
      "site": "tanegashima",
      "offered": true,
-     "deltaV": 14502,
-     "ascentDeltaV": 9422,
-     "time": 28927111,
-     "maxDeltaV": 14910,
-     "maxTime": 33350400
+     "deltaV": 13597.6,
+     "ascentDeltaV": 9452.1,
+     "time": 25971873,
+     "maxDeltaV": 13930,
+     "maxTime": 29894400
     },
     {
      "site": "mahia",
      "offered": true,
-     "deltaV": 14662.5,
-     "ascentDeltaV": 9517.4,
-     "time": 28983025,
-     "maxDeltaV": 15080,
-     "maxTime": 33350400
+     "deltaV": 13710.4,
+     "ascentDeltaV": 9522.8,
+     "time": 25998946,
+     "maxDeltaV": 14050,
+     "maxTime": 29980800
     },
     {
      "site": "equator",
      "offered": true,
-     "deltaV": 14417.7,
-     "ascentDeltaV": 9337.4,
-     "time": 28956240,
-     "maxDeltaV": 14830,
-     "maxTime": 33350400
+     "deltaV": 13584.8,
+     "ascentDeltaV": 9399.1,
+     "time": 25994088,
+     "maxDeltaV": 13920,
+     "maxTime": 29894400
     }
    ],
    "objectives": [
@@ -2334,30 +2347,30 @@
        "kind": "flyby",
        "body": "venus",
        "minAltitude": 300000,
-       "maxAltitude": 200000000
+       "maxAltitude": 30000000
       },
       {
        "kind": "flyby",
        "body": "mercury",
        "minAltitude": 200000,
        "maxAltitude": 50000000,
-       "maxSpeed": 13000
+       "maxSpeed": 12500
       }
      ]
     },
     {
      "kind": "max-delta-v",
-     "max": 15330
+     "max": 14250
     },
     {
      "kind": "max-time",
-     "max": 33350400
+     "max": 29980800
     }
    ],
    "scoring": {
-    "deltaVRef": 14417.7,
+    "deltaVRef": 13584.8,
     "deltaVWeight": 1,
-    "timeRef": 28956240,
+    "timeRef": 25994088,
     "timeWeight": 1
    }
   },

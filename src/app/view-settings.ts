@@ -6,6 +6,7 @@
  * with the layout. Pure apart from storage access.
  */
 
+import type { LagrangeMode } from './lagrange';
 import { cleanPathModes, type PathMode } from './orbit-lines';
 
 /** Drawn span after the last burn. 'auto': to the end on an escape or transfer, three revolutions on a closed orbit with the rest faint. */
@@ -20,6 +21,8 @@ export interface ViewSettings {
   /** Node reference plane: 'equator' (of the craft's reference body) or a target body id (its orbital plane). */
   nodePlane: string;
   showNodes: boolean;
+  /** Lagrange points (lagrange.ts): the rotating frame's pair, also the focused body's pair, or none. */
+  lagrange: LagrangeMode;
   /** Overlays: body id or '' for the focused body. */
   overlayBody: string;
   showAxis: boolean;
@@ -29,7 +32,7 @@ export interface ViewSettings {
   /** Disc radius in body radii (0: default for the body) and opacity 0..1. */
   discRadius: number;
   discOpacity: number;
-  /** Distances to bodies: altitude above the surface or radius from the centre (units.ts). */
+  /** Distances to bodies: altitude above the surface or radius from the center (units.ts). */
   distances: 'alt' | 'radius';
   /** Points in time: mission elapsed time, or absolute UTC / TDB (timefmt.ts). */
   timeMode: 'met' | 'utc' | 'tdb';
@@ -43,6 +46,7 @@ export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
   brightAll: false,
   nodePlane: 'equator',
   showNodes: true,
+  lagrange: 'rotating',
   overlayBody: '',
   showAxis: false,
   showEquator: false,
@@ -64,6 +68,7 @@ export function loadViewSettings(): ViewSettings {
       for (const k of Object.keys(out) as (keyof ViewSettings)[]) if (typeof v[k] === typeof out[k]) (out as Record<string, unknown>)[k] = v[k];
       if (out.distances !== 'alt' && out.distances !== 'radius') out.distances = 'alt';
       if (!['met', 'utc', 'tdb'].includes(out.timeMode)) out.timeMode = 'met';
+      if (!['rotating', 'focus', 'off'].includes(out.lagrange)) out.lagrange = 'rotating';
       out.pathModes = cleanPathModes(v.pathModes);
       return out;
     }

@@ -95,6 +95,14 @@ export class ViewOptions {
       s.nodePlane = plane.value;
       commit();
     };
+    // Lagrange points.
+    const lag = el('select', { className: 'lagrange-sel', title: 'Lagrange points L1–L5 drawn on the map (tap one for what it is)' });
+    lag.append(el('option', { value: 'rotating', textContent: 'Of the rotating frame\'s pair' }), el('option', { value: 'focus', textContent: 'Also of the focused body and its parent' }), el('option', { value: 'off', textContent: 'Off' }));
+    lag.value = s.lagrange;
+    lag.onchange = () => {
+      s.lagrange = lag.value as ViewSettings['lagrange'];
+      commit();
+    };
     // Overlays.
     const ob = el('select', { className: 'overlay-body', title: 'Body whose axis and equator are drawn' });
     ob.append(el('option', { value: '', textContent: 'Focused body' }));
@@ -129,7 +137,7 @@ export class ViewOptions {
     this.radiusText = radiusText;
     this.radiusInput = radius;
     const dist = el('select', { className: 'dist-sel', title: 'How distances to bodies are shown everywhere (objectives, markers, events, readouts)' });
-    dist.append(el('option', { value: 'alt', textContent: 'Altitude above the surface' }), el('option', { value: 'radius', textContent: 'Radius from the centre' }));
+    dist.append(el('option', { value: 'alt', textContent: 'Altitude above the surface' }), el('option', { value: 'radius', textContent: 'Radius from the center' }));
     dist.value = s.distances;
     dist.onchange = () => {
       s.distances = dist.value === 'radius' ? 'radius' : 'alt';
@@ -157,6 +165,8 @@ export class ViewOptions {
       durRow, this.durNote,
       el('div', { className: 'sub', textContent: 'Ascending / descending nodes' }),
       el('label', { className: 'check' }, nodes, ' Mark AN / DN'), plane, this.nodeSummary,
+      el('div', { className: 'sub', textContent: 'Lagrange points' }),
+      el('label', { className: 'frow' }, el('span', { textContent: 'Show' }), lag),
       this.buildPathList(commit),
       el('div', { className: 'sub', textContent: 'Reference geometry' }),
       el('label', { className: 'frow' }, el('span', { textContent: 'Body' }), ob),
@@ -232,7 +242,7 @@ export class ViewOptions {
   /** Disc radius in body radii and its km readout (the caller knows the body). */
   showRadius(radii: number, km: number): void {
     setValue(this.radiusInput, String(radii));
-    setText(this.radiusText, `${radii.toFixed(2)} radii · ${Math.round(km).toLocaleString('en-US')} km from the centre`);
+    setText(this.radiusText, `${radii.toFixed(2)} radii · ${Math.round(km).toLocaleString('en-US')} km from the center`);
   }
 
   private spanSel!: HTMLSelectElement;

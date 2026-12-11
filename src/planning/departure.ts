@@ -10,12 +10,13 @@
  * in the burn (the parking plane should contain s, as a launch at the right
  * time and azimuth arranges; see `parkingNormalForAsymptote`). The impulsive
  * time is found on the real (N-body) parking orbit, then a finite burn of the
- * same delta-v is centred on it, its direction fixed in the (prograde, normal,
+ * same delta-v is centered on it, its direction fixed in the (prograde, normal,
  * radial-out) frame of the departure body.
  */
 import type { BodyData } from '../physics/solar-system';
-import { G0, propagate, type BodyOblateness, type Burn, type Ephemeris, type PropagateOptions } from '../physics/spacecraft';
+import { G0, type Burn, type Ephemeris, type PropagateOptions } from '../physics/types';
 import { findBody } from './bodies';
+import { propagate } from './propagator';
 import { cross, dot, ECLIPTIC_POLE_ICRF, norm, scale, sub, unit, type ReadVec3, type Vec3 } from './kepler';
 
 /**
@@ -86,7 +87,7 @@ export interface DeparturePlanInput {
 
 export interface DeparturePlan {
   burn: Burn;
-  /** Impulsive burn time, s TDB (centre of the finite burn). */
+  /** Impulsive burn time, s TDB (center of the finite burn). */
   tImpulse: number;
   /** Impulsive delta-v vector (ICRF, m/s) and its magnitude. */
   dv: Vec3;
@@ -178,7 +179,7 @@ export function planDeparture(ephem: Ephemeris, bodies: readonly BodyData[], inp
   const sAct: Vec3 = [Math.cos(th) * rhat[0] + Math.sin(th) * vdir[0], Math.cos(th) * rhat[1] + Math.sin(th) * vdir[1], Math.cos(th) * rhat[2] + Math.sin(th) * vdir[2]];
   const asymptoteError = Math.acos(Math.max(-1, Math.min(1, dot(sAct, s))));
 
-  // Finite burn via the rocket equation, centred on the impulsive time.
+  // Finite burn via the rocket equation, centered on the impulsive time.
   const m0 = y[6];
   const ve = input.engine.isp * G0;
   const duration = ((m0 * ve) / input.engine.thrust) * (1 - Math.exp(-dvMag / ve));
@@ -269,6 +270,8 @@ export function flyToTarget(ephem: Ephemeris, target: number, y0: ArrayLike<numb
   const res = propagate(ephem, y0, t0, tEnd, burns, {
     rtol: opts.rtol ?? 1e-11,
     dryMass: opts.dryMass,
+    // Interpolation happens only from searchFrom and at tRef, tB (unless a caller's onStep needs every step).
+    ...(opts.onStep ? {} : { denseFrom: searchFrom, denseAt: [tRef, tB] }),
     onStep: (t, _y, interp, tPrev) => {
       opts.onStep?.(t, _y, interp, tPrev);
       for (const tq of [tRef, tB]) {
@@ -306,30 +309,6 @@ export function flyToTarget(ephem: Ephemeris, target: number, y0: ArrayLike<numb
   return { tClosest: tBest, closest: best, distanceAtRef: norm(offset), offsetAtRef: offset, bt: bAt.bt, br: bAt.br, y: res.y };
 }
 
-/**
- * An ephemeris identical to `base` except that the listed bodies exert no
- * gravity on the spacecraft (GM 0, no J2), optionally without the Sun's GR term.
- * Planning diagnostics only: used to split a miss distance into its causes.
- */
-export class MaskedEphemeris implements Ephemeris {
-  readonly count: number;
-  readonly gm: Float64Array;
-  readonly oblateness?: readonly (BodyOblateness | null)[];
-  readonly relativity?: { readonly body: number };
-  constructor(private readonly base: Ephemeris, silent: readonly number[], keepRelativity = true, keepOblateness = true) {
-    this.count = base.count;
-    this.gm = Float64Array.from(base.gm as ArrayLike<number>);
-    for (const i of silent) this.gm[i] = 0;
-    if (base.oblateness && keepOblateness) this.oblateness = Array.from(base.oblateness, (o, i) => (silent.includes(i) ? null : o));
-    if (base.relativity && keepRelativity && !silent.includes(base.relativity.body)) this.relativity = base.relativity;
-  }
-  positions(t: number, out: Float64Array): void {
-    this.base.positions(t, out);
-  }
-  bodyState(body: number, t: number, out: Float64Array): void {
-    this.base.bodyState(body, t, out);
-  }
-}
 
 /**
  * Osculating hyperbolic excess velocity of a barycentric state relative to

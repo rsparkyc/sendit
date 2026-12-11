@@ -5,7 +5,7 @@ Horizons, as a fixture for src/mission/earth-orientation.ts.
 
 Horizons is asked for the vector of Earth (399) as seen from a topocentric
 site (CENTER=coord@399, geodetic WGS84 coordinates); we store the negation,
-i.e. the site relative to the geocenter, in ICRF, metres, at TDB epochs.
+i.e. the site relative to the geocenter, in ICRF, meters, at TDB epochs.
 Horizons applies the full IERS Earth orientation (precession-nutation,
 UT1 from EOP data, polar motion where available), so the residual against our
 simplified model measures every approximation at once.
@@ -75,7 +75,7 @@ def site_vectors(site: dict) -> list:
 
 def main() -> None:
     out = {
-        "description": "Ground-site position relative to Earth's center, ICRF, metres; t = seconds TDB from J2000. Negated Horizons vector of Earth (399) from CENTER=coord@399 (geodetic WGS84 site).",
+        "description": "Ground-site position relative to Earth's center, ICRF, meters; t = seconds TDB from J2000. Negated Horizons vector of Earth (399) from CENTER=coord@399 (geodetic WGS84 site).",
         "source": API,
         "generatedBy": "scripts/fetch-horizons-sites.py",
         "sites": [],

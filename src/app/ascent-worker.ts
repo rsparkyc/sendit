@@ -1,20 +1,25 @@
 /// <reference lib="webworker" />
 /**
  * Ascent sweeps for the launch charts, off the main thread. Each evaluation
- * is the replay's own ascent model (mission-layer ascentFor, 5-9 ms). A job
+ * is the replay's own ascent model, in the Rust core (mission-layer ascentFor,
+ * core-ascent.ts; the page posts the compiled module first, and jobs wait
+ * for it). A job
  * is a list of points along one parameter (parking altitude or azimuth);
  * points are evaluated coarse to fine (every 8th, then every 4th, ...) and
  * posted one by one, and a newer job of the same kind replaces an older one
  * between points, so a drag never queues stale work.
  */
 import { ascentFor, type Spacecraft } from './mission-layer';
-import type { AscentJob, AscentPoint } from './ascent-protocol';
+import type { AscentJob, AscentPoint, ToAscent } from './ascent-protocol';
+import { ascentCore, installAscentCore } from './core-ascent';
 
 declare const self: DedicatedWorkerGlobalScope;
 const G0 = 9.80665;
 
 const jobs = new Map<string, { job: AscentJob; order: number[]; next: number; t0: number }>();
 let scheduled = false;
+/** Why the core is unavailable (points then fail with it), or null. */
+let coreError: string | null = null;
 
 function order(n: number): number[] {
   const out: number[] = [];
@@ -44,12 +49,13 @@ function point(job: AscentJob, i: number): AscentPoint {
   const t0 = performance.now();
   const a = ascentFor(job.stages, job.site, job.time, az, alt);
   const ms = performance.now() - t0;
-  if (!a || !a.ok) return { type: 'point', id: job.id, kind: job.kind, i, x, ok: false, dv: NaN, prop: NaN, stage: -1, reason: a && !a.ok ? a.reason : 'no Earth data', ms };
+  if (!a || !a.ok) return { type: 'point', id: job.id, kind: job.kind, i, x, ok: false, dv: NaN, prop: NaN, stage: -1, reason: a && !a.ok ? a.reason : (coreError ?? 'no Earth data'), ms };
   return { type: 'point', id: job.id, kind: job.kind, i, x, ok: true, dv: upperDv(job.stages, a.upperStage, a.upperPropellant), prop: a.upperPropellant, stage: a.upperStage, reason: '', ms };
 }
 
 function pump(): void {
   scheduled = false;
+  if (!ascentCore() && coreError === null) return; // resumed once the core is installed
   for (const [kind, j] of jobs) {
     if (j.next >= j.order.length) {
       jobs.delete(kind);
@@ -64,11 +70,28 @@ function pump(): void {
   }
 }
 
-self.onmessage = (ev: MessageEvent<AscentJob>) => {
-  const job = ev.data;
-  jobs.set(job.kind, { job, order: order(job.xs.length), next: 0, t0: performance.now() });
+function schedule(): void {
   if (!scheduled) {
     scheduled = true;
     setTimeout(pump, 0);
   }
+}
+
+self.onmessage = (ev: MessageEvent<ToAscent>) => {
+  const m = ev.data;
+  if ('type' in m && m.type === 'core-module') {
+    if (m.module) {
+      installAscentCore(m.module).then(schedule, (e: unknown) => {
+        coreError = `the core did not load: ${e instanceof Error ? e.message : String(e)}`;
+        schedule();
+      });
+    } else {
+      coreError = `the core did not load: ${m.error ?? 'unknown error'}`;
+      schedule();
+    }
+    return;
+  }
+  const job = m as AscentJob;
+  jobs.set(job.kind, { job, order: order(job.xs.length), next: 0, t0: performance.now() });
+  schedule();
 };

@@ -3,7 +3,8 @@
  *  - launch feedback: parking altitude and azimuth move the upper-stage
  *    reserve and the two charts (computed in a worker; timings logged), the
  *    charts set the value by tap, at desktop and phone sizes;
- *  - a vehicle that cannot reach the chosen orbit says why;
+ *  - a vehicle that cannot reach the chosen orbit says why; at 360 px, the
+ *    spacecraft finishing an ascent its lower stages fall short of;
  *  - the geostationary mission flown with the upper stage on the transfer
  *    burn, a separation and the satellite finishing; undoing a separation;
  *    submitted to the in-process leaderboard, the board shows total delta-v;
@@ -12,7 +13,7 @@
  *    with the plan layer's message and not scored.
  * Screenshots go to test-results/vehicles/.
  */
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Page, type Route } from './test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -129,6 +130,29 @@ for (const [size, opts] of [['desktop', { viewport: { width: 1440, height: 900 }
   });
 }
 
+test.describe('phone, 360 px', () => {
+  test.use({ ...PHONE, viewport: { width: 360, height: 780 } });
+
+  test('the spacecraft finishes the ascent when the lower stages fall short (#83)', async ({ page }) => {
+    const errors = watch(page);
+    await fresh(page);
+    // The vehicle panel is folded on a phone: pick the preset through the select's change event.
+    await page.evaluate(() => { const el = document.querySelector('select.vehicle-preset') as HTMLSelectElement; el.value = 'falcon-9'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+    await page.evaluate(() => (window as any).sendit.editor.setSpacecraft({ wetMass: 30000, dryMass: 12000, engines: [{ thrust: 200e3, isp: 450 }] }));
+    await openTab(page, 'Start');
+    await expect(page.locator('.ascent-fail')).toHaveCount(0);
+    await expect(page.locator('.sc-finishes').first()).toBeAttached();
+    await page.locator('.sc-finishes').first().scrollIntoViewIfNeeded();
+    await expect(page.locator('.sc-finishes').first()).toContainText('the spacecraft finishes the ascent');
+    await expect(page.locator('.ascent-summary').first()).toContainText('Spacecraft left at insertion');
+    expect(await reserve(page)).toBeGreaterThan(2000);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    await page.locator('.ascent-summary').first().screenshot({ path: `${SHOTS}/phone-360-spacecraft-finishes.png` });
+    expect(errors).toEqual([]);
+  });
+});
+
 test.describe('desktop flows', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -223,7 +247,7 @@ test.describe('geostationary on the vehicle, to the leaderboard', () => {
       ssr: { noExternal: true, target: 'node' },
     });
     harness = await import(pathToFileURL(resolve(OUT, 'leaderboard-harness.mjs')).href);
-    checkpoints = new Uint8Array(readFileSync(resolve(ROOT, 'src/physics/data/checkpoints-1950-2100.bin')));
+    checkpoints = new Uint8Array(readFileSync(resolve(ROOT, 'src/data/checkpoints-1950-2100.bin')));
   });
 
   test('upper stage flies the transfer, separation, the satellite finishes; undo a separation; total Δv on the board', async ({ page }) => {

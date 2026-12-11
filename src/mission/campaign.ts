@@ -5,7 +5,7 @@
  * need nothing else; a leaderboard keys on `id` + `version`.
  *
  * LAUNCH VEHICLES (version 4; plane-change version 3). Every mission flies a
- * staged vehicle: a catalogue launcher (vehicles.ts, unmodified, bit for bit)
+ * staged vehicle: a catalog launcher (vehicles.ts, unmodified, bit for bit)
  * below the mission's spacecraft (rules.vehicle). The ascent is computed by
  * the ascent model (ascent.ts) and charged: what the upper stage has left at
  * insertion depends on the site (Earth's rotation), the azimuth (inclination)
@@ -24,7 +24,7 @@
  *    ~5°. Launching to 180 km and turning in the circularisation at 400 km
  *    (10 066 m/s) beats launching straight to 400 km and turning there
  *    (10 135 m/s), which the limit (10 130 m/s) refuses; a pure in-orbit
- *    plane change fails by kilometres per second (mission-campaign-solve.test.ts).
+ *    plane change fails by kilometers per second (mission-campaign-solve.test.ts).
  *    The briefing asks the question and does not answer it.
  *  - geo-from-leo, Ariane 5 ECA + 10 t: the hydrogen upper stage flies the
  *    transfer burn (GTO) with ~10 % to spare from Kourou; the satellite
@@ -42,7 +42,9 @@
  *  - mars-orbit, Falcon 9 + 5.1 t orbiter: every m/s the upper stage falls
  *    short comes out of the capture margin (orbiter ~1.7 km/s for a ~1.2 km/s
  *    capture).
- *  - venus-to-mercury, Atlas V 401 + 1.4 t: ~4 % reserve, a probe with ~500 m/s.
+ *  - venus-to-mercury, Atlas V 401 + 1.4 t: a C3 ~20 departure (version 5,
+ *    Mariner 10 style) leaves the Centaur ~6 % of its propellant; a probe
+ *    with ~480 m/s trims after Venus (18-72 m/s in the references).
  *  - solar-escape / jupiter-saturn, Ariane 5 ECA + 8 t kick stage (30 kN):
  *    no launcher does these departures alone: the upper stage burns out,
  *    separates, and the kick stage finishes the same burn.
@@ -54,10 +56,11 @@
  * upper stage has left), not the timing: a real ascent to 1 000 km would
  * coast for longer and insert further downrange. This shifts only the phase
  * of the parking orbit (when the player reaches a node), not what any orbit
- * costs, and is the same for every player, so it does not favour one plan.
+ * costs, and is the same for every player, so it does not favor one plan.
  *
  * HOW THE NUMBERS WERE SET. Every (mission, site) pair was solved through the
- * plan -> replay path with the shared solvers (test/helpers/campaign-solvers.ts:
+ * plan -> replay path with the shared solvers (on the TypeScript physics, before
+ * its retirement in #26; the solvers went with it:
  * the parking altitude chosen with the ascent model, the departure flown by
  * the upper stage and split across a separation when it runs dry, the upper
  * stage dropped after the departure); the plans are kept only in
@@ -75,7 +78,7 @@
  *  - par (scoring refs) = the best offered site's reference (lowest total
  *    delta-v; parSite), total delta-v and time, weights 1:1, stored in the
  *    leaderboard's quantised units (delta-v rounded up to 0.1 m/s, time up
- *    to the second, as deltaVKey / timeKey), so flying the reference scores
+ *    to the second, as core delta_v_key / time_key), so flying the reference scores
  *    exactly PAR_SCORE (10 000); each mission
  *    opens at that site. plane-change: the Cape, the site it is about.
  *
@@ -87,7 +90,7 @@
  *    earth-escape 0 (burnt out)           lunar-flyby 783 kg (~245 m/s)
  *    lunar-free-return 697 kg (~220 m/s)  lunar-orbit 496 kg (~180 m/s)
  *    venus-flyby 319 kg (~270 m/s)        mars-flyby 843 kg (~310 m/s)
- *    mars-orbit 587 kg (~215 m/s)         venus-to-mercury 329 kg (~375 m/s)
+ *    mars-orbit 587 kg (~215 m/s)         venus-to-mercury 1205 kg (~1240 m/s)
  *    solar-escape, jupiter-saturn 0 (the upper stage burns out; the kick
  *    stage finishes the departure)
  * Altitudes in objectives are above each body's reference (equatorial)
@@ -109,7 +112,7 @@ import { CAMPAIGN_SITES, loosestLimits, offeredSites, parSite, sitePar } from '.
 import { vehicleLaunch, type Band, type CompleteMission } from './objectives';
 import { J2000_BODIES } from '../physics/solar-system';
 import { GEO_FROM_LEO, JAN_2027, LUNAR_FLYBY, LUNAR_FREE_RETURN } from './samples';
-import { catalogueStages, PARKING_BAND } from './vehicles';
+import { catalogStages, PARKING_BAND } from './vehicles';
 
 const DAY = 86400;
 const HOUR = 3600;
@@ -123,7 +126,7 @@ export function utcTdb(year: number, month: number, day: number, hour = 0): numb
 /**
  * A band of altitudes [lo, hi] (m) above a body's reference radius
  * (BodyData.referenceRadius, the radius every altitude in the game is
- * measured from), as the distances from its centre that orbit objectives use.
+ * measured from), as the distances from its center that orbit objectives use.
  */
 export function altitudeBand(body: string, lo: number, hi: number): Band {
   const b = J2000_BODIES.find((x) => x.id === body);
@@ -132,7 +135,7 @@ export function altitudeBand(body: string, lo: number, hi: number): Band {
 }
 const launchStart = (site: string, azimuthDeg = 90, altitudeM = 200e3) => ({ kind: 'launch' as const, site, azimuthDeg, altitudeM });
 /** Launch rules: site list, launch only, and the mission's launch vehicle with the allowed parking-orbit band. */
-const launchRules = (id: string, vehicle: string) => ({ launchOnly: true, sites: offeredSites(id), vehicle: vehicleLaunch(catalogueStages(vehicle), PARKING_BAND) });
+const launchRules = (id: string, vehicle: string) => ({ launchOnly: true, sites: offeredSites(id), vehicle: vehicleLaunch(catalogStages(vehicle), PARKING_BAND) });
 
 export const PLANE_CHANGE: CompleteMission = {
   id: 'plane-change', title: 'Plane change', version: 3,
@@ -173,7 +176,7 @@ export const EARTH_ESCAPE: CompleteMission = {
 
 export const LUNAR_ORBIT: CompleteMission = {
   id: 'lunar-orbit', title: 'Lunar orbit', version: 4,
-  briefing: 'Enter orbit around the Moon (periselene {peri}, aposelene below {apo}) and stay for three revolutions. Ariane’s hydrogen upper stage is efficient but weak: the injection takes about ten minutes, so centre it on the right point and aim for a low pass. Then separate it; your spacecraft brakes at periselene.',
+  briefing: 'Enter orbit around the Moon (periselene {peri}, aposelene below {apo}) and stay for three revolutions. Ariane’s hydrogen upper stage is efficient but weak: the injection takes about ten minutes, so center it on the right point and aim for a low pass. Then separate it; your spacecraft brakes at periselene.',
   briefingDistances: { peri: { kind: 'altitude-band', body: 'moon', lo: 50e3, hi: 500e3 }, apo: { kind: 'altitude', body: 'moon', value: 5000e3 } },
   epoch: JAN_2027,
   start: launchStart(parSite('lunar-orbit')),
@@ -248,20 +251,20 @@ export const MARS_ORBIT: CompleteMission = {
 };
 
 export const VENUS_TO_MERCURY: CompleteMission = {
-  id: 'venus-to-mercury', title: 'Venus to Mercury', version: 4,
-  briefing: 'Reach Mercury slowly enough to matter: pass it below {pass} at under 13 km/s, after a flyby of Venus. Going straight to Mercury costs about the same to leave Earth but arrives near 16 km/s; Venus’s gravity bends the path for free. Launch in late 2031 on an Atlas V: the Centaur has the departure with a few per cent to spare, and your light probe has only about 500 m/s, so launch well.',
-  briefingDistances: { pass: { kind: 'altitude', body: 'mercury', value: 50_000e3 } },
-  epoch: utcTdb(2031, 10, 20),
+  id: 'venus-to-mercury', title: 'Venus to Mercury', version: 5,
+  briefing: 'Fly as Mariner 10 did in 1974: past Venus ({venus}) and on to Mercury, passing it below {pass} at under 12.5 km/s. Going straight to Mercury arrives near 16 km/s. Instead, leave Earth gently around the end of December 2029 (the Atlas V’s Centaur has that departure with room to spare) and aim the Venus pass close, a few thousand km, on the side that lets Venus’s gravity bend your path in toward Mercury. Your light probe carries only about 500 m/s, enough for a small trim after Venus to fix the aim at Mercury.',
+  briefingDistances: { venus: { kind: 'altitude-band', body: 'venus', lo: 300e3, hi: 30_000e3 }, pass: { kind: 'altitude', body: 'mercury', value: 50_000e3 } },
+  epoch: utcTdb(2029, 12, 27),
   start: launchStart(parSite('venus-to-mercury')),
-  rules: { ...launchRules('venus-to-mercury', 'atlas-v-401'), window: [utcTdb(2031, 8, 1), utcTdb(2032, 1, 1)] },
+  rules: { ...launchRules('venus-to-mercury', 'atlas-v-401'), window: [utcTdb(2029, 11, 1), utcTdb(2030, 2, 1)] },
   spacecraft: { wetMass: 1400, dryMass: 1200, engines: [{ thrust: 2e3, isp: 320 }] },
   maxDuration: 450 * DAY,
   atmosphereIsFailure: true,
   launchSites: CAMPAIGN_SITES['venus-to-mercury'],
   objectives: [
     { kind: 'sequence', steps: [
-      { kind: 'flyby', body: 'venus', minAltitude: 300e3, maxAltitude: 200_000e3 },
-      { kind: 'flyby', body: 'mercury', minAltitude: 200e3, maxAltitude: 50_000e3, maxSpeed: 13_000 },
+      { kind: 'flyby', body: 'venus', minAltitude: 300e3, maxAltitude: 30_000e3 },
+      { kind: 'flyby', body: 'mercury', minAltitude: 200e3, maxAltitude: 50_000e3, maxSpeed: 12_500 },
     ] },
     { kind: 'max-delta-v', max: loosestLimits('venus-to-mercury').maxDeltaV },
     { kind: 'max-time', max: loosestLimits('venus-to-mercury').maxTime },

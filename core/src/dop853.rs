@@ -1,4 +1,5 @@
-//! Dormand-Prince 8(5,3) with dense output: port of src/physics/dop853.ts.
+//! Dormand-Prince 8(5,3) with dense output: port of the former
+//! src/physics/dop853.ts (deleted; this is now the only implementation).
 //!
 //! Same stage storage scheme (16 stage vectors with a slot permutation for
 //! FSAL), same sparse coefficient sums in ascending index order starting from
@@ -345,6 +346,25 @@ impl Dop853 {
             out[j] = v + self.y_old[j];
         }
         Ok(())
+    }
+
+    /// The state at the start of the last accepted step (interpolate at t_previous).
+    pub fn y_old(&self) -> &[f64] {
+        &self.y_old
+    }
+
+    /// The last accepted step's dense-output polynomial (h, y_old, F, as
+    /// `interpolate` uses them), preparing it first if needed. Read-only
+    /// otherwise: lets a caller outside WebAssembly evaluate `interpolate`'s
+    /// polynomial itself (src/app/core-propagate.ts).
+    pub fn dense<R: Rhs>(&mut self, rhs: &mut R) -> Result<(f64, &[f64], &[f64]), DopError> {
+        if !self.dense_ready {
+            self.prepare_dense(rhs);
+            if let Some(e) = rhs.take_error() {
+                return Err(DopError::Rhs(e));
+            }
+        }
+        Ok((self.h_prev, &self.y_old, &self.f))
     }
 
     fn prepare_dense<R: Rhs>(&mut self, rhs: &mut R) {

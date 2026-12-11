@@ -6,6 +6,10 @@ import { addNode, addSeparation, moveSeparation, nodesOf, removeSeparation, sepa
 import { stagePlan, stageRows } from './vehicle';
 import { planAscent } from './mission-layer';
 import { BODY_DATA } from './physics';
+import { loadTestAscent } from './core-test-module';
+
+// planAscent runs in the Rust core (core-ascent.ts): its test is skipped without the module (CI's unit job).
+const core = await loadTestAscent();
 
 const earth = { kind: 'orbital' as const, body: 'earth' };
 const geo = () => initialPlan(missionById('geo-from-leo')!, '01234567');
@@ -36,7 +40,7 @@ describe('separations', () => {
     expect(nodesOf(back).map((x) => x.stage)).toEqual([L - 1, L - 1]);
   });
 
-  it('flags a burn spanning a separation with the plan layer reason; refuses a separation that would drop the spacecraft or precede insertion', () => {
+  it.skipIf(!core)('flags a burn spanning a separation with the plan layer reason; refuses a separation that would drop the spacecraft or precede insertion', () => {
     let p = addNode(geo(), { t: 2040, dv: [2497, 0, 0], frame: earth, engine: 0 }).plan;
     const r = addSeparation(p, 2040);
     if ('error' in r) throw new Error(r.error);
@@ -57,7 +61,7 @@ describe('separations', () => {
     expect(separationsOf(p)).toHaveLength(1);
   });
 
-  it('stage figures: names, per-stage delta-v with the stack above, the ascent leaving the upper stage its propellant', () => {
+  it.skipIf(!core)('stage figures: names, per-stage delta-v with the stack above, the ascent leaving the upper stage its propellant', () => {
     const p = geo();
     const rows = stageRows(p);
     expect(rows.at(-1)!.name).toBe('Spacecraft');

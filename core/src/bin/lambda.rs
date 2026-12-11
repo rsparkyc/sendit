@@ -9,9 +9,15 @@
 //!   (the same field checks, body cap and error bodies / HTTP statuses as the
 //!   TypeScript service up to and including the verdict), and on acceptance
 //!   200 {mission, version, site, result: {score, deltaV, missionTime, digest}}:
-//!   the verified part of SubmitResponse. Not here (they stay in TypeScript):
-//!   the store (score cache, entries, ranks), rate limits, display-name
-//!   filtering, the read routes and the wall-clock replay budget.
+//!   the verified part of SubmitResponse (kept for the parity test and hand
+//!   checks; production sends no URL traffic here).
+//!
+//! Production contract: direct invocations from the TypeScript submit function
+//! (`direct` below: ops "check" and "verify"), which keeps the HTTP route, the
+//! store (score cache, entries, ranks), rate limits, display-name filtering
+//! and the read routes. The replay budget is deterministic: MAX_STEPS
+//! integrator steps (or the request's maxSteps) plus the plan layer's span
+//! limits; MAX_CHUNKS bounds the chunk cache (LRU, default 160).
 //!
 //! Runtime client: hand-written over std::net (the Runtime API is three
 //! plain HTTP/1.1 calls on localhost), so the crate keeps zero dependencies;
@@ -27,8 +33,8 @@
 use sendit_core::json::{self, Value};
 use sendit_core::mission::jsfmt::num;
 use sendit_core::mission::mdata::MissionData;
-use sendit_core::mission::plan::decode_plan;
-use sendit_core::mission::verify::{check_rules, version_of, ObjectiveSummary, Verdict, Verifier};
+use sendit_core::mission::direct::{detail_of, jstr};
+use sendit_core::mission::verify::{Verdict, Verifier};
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Instant;
@@ -84,7 +90,15 @@ fn init() -> Result<Verifier<'static>, String> {
     };
     let asset = std::fs::read(&path).map_err(|e| format!("checkpoint asset {}: {e}", path.display()))?;
     let d: &'static MissionData = Box::leak(Box::new(MissionData::parse(sendit_core::data::MISSION_JSON)));
-    Verifier::new(d, Some(&asset))
+    let mut v = Verifier::new(d, Some(&asset))?;
+    let env = |k: &str| std::env::var(k).ok().and_then(|s| s.parse::<u64>().ok()).filter(|n| *n > 0);
+    if let Some(n) = env("MAX_STEPS") {
+        v.max_steps = n;
+    }
+    if let Some(n) = env("MAX_CHUNKS") {
+        v.max_chunks = n as usize;
+    }
+    Ok(v)
 }
 
 fn ms(t: Instant) -> String {
@@ -124,6 +138,7 @@ fn fail(code: &str, message: &str, detail: Option<String>) -> Reply {
 fn handle(v: &mut Verifier<'static>, ev: &str, max_body: usize) -> String {
     let t0 = Instant::now();
     let (method, path, reply) = match json::parse(ev) {
+        Ok(e) if e.get("op").is_some() => return direct(v, &e, t0),
         Ok(e) => {
             let method = e.get("requestContext").and_then(|c| c.get("http")).and_then(|h| h.get("method")).and_then(|m| m.as_str()).unwrap_or("GET").to_string();
             let path = e.get("rawPath").and_then(|p| p.as_str()).unwrap_or("/").trim_end_matches('/').to_string();
@@ -218,27 +233,26 @@ fn submit(v: &mut Verifier<'static>, body: &Value) -> Reply {
                 jstr(&digest)
             ),
         },
-        Verdict::Rejected { code, message, flight } => {
-            let detail = match code {
-                "mission-version" => d.campaign.iter().find(|m| &m.id == id).and_then(version_of).map(|c| format!("{{\"current\":{}}}", jstr(&c))),
-                "version-mismatch" => decode_plan(plan_str, d).ok().map(|p| {
-                    format!("{{\"expected\":{{\"model\":{},\"data\":{}}},\"got\":{{\"model\":{},\"data\":{}}}}}", d.physics_model, jstr(&d.fingerprint), p.model, jstr(&p.data))
-                }),
-                "rule-violation" => match (decode_plan(plan_str, d), d.campaign.iter().find(|m| &m.id == id)) {
-                    (Ok(p), Some(m)) => {
-                        let is: Vec<String> = check_rules(&p, m, d).iter().map(|i| format!("{{\"code\":{},\"path\":{},\"message\":{}}}", jstr(i.code), jstr(&i.path), jstr(&i.message))).collect();
-                        Some(format!("{{\"issues\":[{}]}}", is.join(",")))
-                    }
-                    _ => None,
-                },
-                "objectives-not-met" => flight.map(|(outcome, reason, objs, digest)| {
-                    format!("{{\"outcome\":{},\"reason\":{},\"objectives\":{},\"digest\":{}}}", jstr(&outcome), jstr(&reason), objectives(&objs), jstr(&digest))
-                }),
-                _ => None,
-            };
-            fail(code, &message, detail)
-        }
+        Verdict::Rejected { code, message, flight } => fail(code, &message, detail_of(d, code, id, plan_str, flight)),
     }
+}
+
+/// A direct invocation (lambda:InvokeFunction) from the TypeScript submit
+/// function (server/leaderboard/engine.ts `invokeVerifier`), which keeps the
+/// HTTP route, the store, ranks, rate limits and names:
+///   {op: "check", missionId, missionVersion, plan, allowVersionMismatch?}
+///     the cheap checks (mission, decode, physics version, rules), no replay
+///   {op: "verify", ...the same, maxSteps?}
+///     the checks, then replay + evaluate within maxSteps (default MAX_STEPS)
+/// Reply: {physics, ok: true, site[, flight: {status, success, score, deltaV,
+/// missionTime, digest, outcome, reason, objectives, steps}], chunks, ms} or
+/// {physics, ok: false, error, message[, detail]} (the leaderboard's error body).
+fn direct(v: &mut Verifier<'static>, e: &Value, t0: Instant) -> String {
+    let op = e.get("op").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let (body, code) = sendit_core::mission::direct::direct(v, e);
+    log(&format!("{{\"level\":\"info\",\"op\":{},\"error\":{},\"ms\":{},\"chunks\":{}}}", jstr(&op), if code.is_empty() { "null".into() } else { jstr(&code) }, ms(t0), v.built_chunks()));
+    // Time in the verifier, appended to the reply object.
+    format!("{},\"ms\":{}}}", &body[..body.len() - 1], ms(t0))
 }
 
 fn v_data(_v: &Verifier<'static>) -> &'static MissionData {
@@ -248,10 +262,6 @@ fn v_data(_v: &Verifier<'static>) -> &'static MissionData {
     D.get_or_init(|| Box::leak(Box::new(MissionData::parse(sendit_core::data::MISSION_JSON))))
 }
 
-fn objectives(o: &[ObjectiveSummary]) -> String {
-    let v: Vec<String> = o.iter().map(|x| format!("{{\"kind\":{},\"ok\":{},\"detail\":{}}}", jstr(&x.kind), x.ok, jstr(&x.detail))).collect();
-    format!("[{}]", v.join(","))
-}
 
 trait Pipe: Sized {
     fn pipe<R>(self, f: impl FnOnce(Self) -> R) -> R {
@@ -262,26 +272,6 @@ impl<T> Pipe for T {}
 
 // ---------------------------------------------------------------- JSON and base64
 
-/// JSON.stringify of a string.
-fn jstr(s: &str) -> String {
-    let mut o = String::with_capacity(s.len() + 2);
-    o.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => o.push_str("\\\""),
-            '\\' => o.push_str("\\\\"),
-            '\n' => o.push_str("\\n"),
-            '\r' => o.push_str("\\r"),
-            '\t' => o.push_str("\\t"),
-            '\u{8}' => o.push_str("\\b"),
-            '\u{c}' => o.push_str("\\f"),
-            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
-            c => o.push(c),
-        }
-    }
-    o.push('"');
-    o
-}
 
 fn base64(s: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(s.len() * 3 / 4);

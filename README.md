@@ -4,17 +4,28 @@ A browser game about planning interplanetary flybys with real N-body physics.
 Mission replays must give bit-identical results in every browser, so the physics
 uses only exactly-rounded floating-point operations.
 
+The physics engine is the Rust core (`core/`), compiled to WebAssembly for the browser
+and natively for the leaderboard's verifier Lambda: the ephemeris chunks, the scoring
+replay and the mission evaluation, and the planner's propagations all run in it, in Web
+Workers. Gameplay physics stays in the browser; the cloud only re-verifies leaderboard
+submissions. It was ported from a TypeScript implementation and checked against it bit
+for bit; the TypeScript physics is retired, and its results stay pinned as frozen
+fixtures (`core/README.md`, "Fixtures"). If the module cannot load, the page says so
+(`src/app/core-failure.ts`): there is no other engine. What belongs in the core and what
+stays in TypeScript is decided in `docs/rust-and-typescript.md`.
+
 The site has two pages:
 
 - `index.html`: the flight-plan editor on the 3D solar-system view. Physics runs in Web
   Workers; see `src/app/` below.
-- `check.html`: the cross-browser determinism diagnostic. It runs the canonical scenario
-  (`src/fixtures/determinism.ts`) in a Web Worker and reports PASS only if all seven
-  final state components match the stored Float64 bits.
+- `check.html`: the cross-browser determinism diagnostic. In Web Workers, in the core, it
+  runs the canonical scenario (`src/fixtures/determinism.ts`), the model-2 and staged
+  fixture replays and the short campaign missions' initial plans, and reports PASS only if
+  every result matches the Float64 bits recorded on V8.
 
-## Force model (`src/physics/`, `PHYSICS_MODEL` 2)
+## Force model (`core/src/`, `PHYSICS_MODEL` 2)
 
-Massive bodies (`nbody.ts`, Kahan-Li 8th-order symmetric composition, step 1/32 d):
+Massive bodies (`nbody.rs`, Kahan-Li 8th-order symmetric composition, step 1/32 d):
 the Sun, Mercury, Venus, Earth, the Moon, the Mars system barycenter, Jupiter, Saturn,
 Uranus, Neptune, Pluto, and 18 moons: Io, Europa, Ganymede, Callisto; Tethys, Dione,
 Rhea, Titan, Iapetus, Mimas, Enceladus; Ariel, Umbriel, Titania, Oberon, Miranda;
@@ -27,7 +38,7 @@ Initial states and GMs come from DE440/DE441 and the JPL satellite ephemerides, 
 - J2 (and J4) of selected bodies on selected others, with the reaction.
 - Saturn J3..J8 and Jupiter J3..J6 on their moons.
 
-The spacecraft (`spacecraft.ts`, DOP853) feels these fields:
+The spacecraft (`spacecraft.rs`, DOP853) feels these fields:
 
 | Body | Field | Source |
 |---|---|---|
@@ -40,10 +51,10 @@ The spacecraft (`spacecraft.ts`, DOP853) feels these fields:
 Uranus rotates retrograde, so only its even zonals are used.
 
 - **Orientation.** Fields turn with each body's time-dependent IAU pole, taken from
-  pck00011 (`orientation.ts`).
+  pck00011 (`orientation.rs`).
 - **Body-fixed frames.** These use the IAU prime meridian, including the Moon's
   libration terms. Earth instead uses the Earth Rotation Angle with Delta-T
-  (`earth-rotation.ts`); the launch code uses the same definition.
+  (`src/physics/earth-rotation.ts`, mirrored in the core); the launch code uses the same definition.
 - **J2** acts at any distance.
 - **Terms above J2** are multiplied by a taper: exactly 1 inside an inner radius, a C2
   quintic step, and exactly 0 (skipped) beyond an outer radius. The radii, in body
@@ -62,8 +73,8 @@ Left out on purpose:
   worse against DE441: shifting the prime meridian by 0.01° moves the Moon by 50–90 km.
 - **Tides and asteroids.**
 
-The measurements are in the header comments of `solar-system.ts` (`MASSIVE_BODY_FIELDS`)
-and in `test/gravity-field.test.ts`.
+The measurements are in the header comments of `src/physics/solar-system.ts` (the body
+data, `MASSIVE_BODY_FIELDS`), made with the TypeScript physics before its retirement.
 
 ## Launch vehicles and the ascent (`src/mission/plan.ts`, `ascent.ts`, `vehicles.ts`)
 
@@ -143,7 +154,7 @@ secondary, and the stage data is approximate. The Electron's stage masses are es
 **How well it fits.**
 
 - *Absolute payloads.* Within −26 % to +31 %. Soyuz comes out optimistic; its fairing
-  and the boosters' large sea-level thrust loss are not modelled per vehicle. Atlas comes
+  and the boosters' large sea-level thrust loss are not modeled per vehicle. Atlas comes
   out pessimistic in LEO, because its single-RL10 Centaur has very low thrust-to-weight.
 - *Inclination and site trends.* Within 3–6 %:
   - Soyuz at 98° relative to 51.6°: published 0.81, model 0.86.
@@ -164,7 +175,7 @@ The ascent time, downrange angle and circularisation stay at their defaults. A m
 without a vehicle refuses extra stages and vehicle launches. `rules.launch` /
 `fixedLaunch` work as before.
 
-**Catalogue** (`vehicles.ts`). All entries are approximations:
+**Catalog** (`vehicles.ts`). All entries are approximations:
 
 - Falcon 9 and Atlas V 401 (medium, two stages).
 - Ariane 5 ECA (heavy, with a hydrogen upper stage).
@@ -232,54 +243,6 @@ Assumptions beyond the parking model's:
 - The pitch program has one parameter, so expect the losses to be 100-300 m/s
   pessimistic for high-energy injections.
 - The burnout direction is the model's own, of order a degree from a real trajectory.
-  The planning aids use this same model.
-
-**Planning aids** (`direct-planning.ts`, advisory). `directInjectionWindows` returns the
-liftoff times and azimuths at which a direct injection from a site points its apoapsis at
-a body (for example the Moon at arrival) or its asymptote along a given direction, with
-the aim-error growth rate. `departureGeometry` gives the conic: eccentricity, apsides,
-asymptote, time to apoapsis. `directAimError`, `directAzimuthDeg`, `parkingAzimuthToward`
-and `windowSpan` measure window widths.
-
-**The trade-off** (`test/direct-comparison.test.ts`; 185 km; lunar C3 −2.04 km²/s², escape
-C3 10 km²/s²; window = liftoff span with the departure within 1° of the target, or for
-the parking orbit, a plane containing it with an in-corridor azimuth):
-
-| vehicle, site | target | payload direct / parking | total Δv direct / parking | window direct / parking |
-|---|---|---|---|---|
-| Atlas V 401, Cape | Moon | 2 986 / 3 669 kg | 13 377 / 12 772 m/s | 9 min / 530 min |
-| Atlas V 401, Cape | escape | 2 115 / 3 061 kg | 14 073 / 13 181 m/s | 10 min / 538 min |
-| Falcon 9, Cape | Moon | 7 284 / 7 267 kg | 12 165 / 12 170 m/s | 10 min / 535 min |
-| Minotaur V (solid), equator | Moon | 528 kg / impossible | 12 002 m/s / — | 8 min / — |
-| Minotaur V (solid), equator | escape | 408 kg / impossible | 12 551 m/s / — | 12 min / — |
-
-What the table shows:
-
-- A low thrust-to-weight upper stage (Centaur) pays heavily for climbing while it burns:
-  19-31 % less payload by direct injection. A parking orbit lets it burn horizontally at
-  perigee.
-- A high thrust-to-weight upper stage (Falcon 9) is indifferent: the model's parking
-  route has no restart penalty.
-- Solids cannot park at all.
-- The direct window is minutes; the parking window is hours. This is because the
-  departure direction is the site direction rotated by a fixed angle. For a short solid
-  ascent that angle puts the lunar apogee almost antipodal to the site, so windows exist
-  only on days when the Moon's declination is near minus the site's latitude: from Kourou,
-  one in 60 days near this epoch.
-
-Reality check:
-
-- LADEE (Minotaur V, all solid, 2013) had daily windows of 4-15 minutes over a 5-day
-  launch period.
-- Surveyor 1 (1966) flew a single-burn direct ascent on Atlas-Centaur. Its window opened
-  to the second, but the Surveyor direct-ascent windows were about 100 minutes (Surveyor
-  B: 06:51-08:33 EDT), because the injection was retargeted (azimuth and flight time)
-  through the window. The model's fixed-shape window is the lower bound of that.
-- Apollo, through a parking orbit, had windows of about 4.5 h with a narrower 72-108°
-  azimuth band.
-- Minotaur V's published TLI capability is 342 kg; the model gives 528 kg from the
-  equator (516 kg from the Cape), about 50 % high. The motor masses are approximate, and
-  the published figure includes an adapter and a Wallops launch.
 
 **Rules** (`objectives.ts`):
 
@@ -343,10 +306,15 @@ Reality check:
   `deltaV`, `ascentDeltaV`, `separatedAt` and `droppedInAscent`.
 - *Planning before a replay.* `computeAscent(vehicleStages(plan), { gm, radius,
   altitudeM }, launchGeometry(launchSite(id), t, azimuthDeg), ASCENT_BODIES.earth)`
-  returns `AscentResult`, which includes `upperStage`, `upperPropellant`, `deltaV`, the
-  `losses` breakdown and `stages[]`. Call it as the player drags altitude or azimuth to
-  show upper-stage propellant at insertion. It takes 5-9 ms for the catalogue vehicles
-  (measured by `bench.mjs ascent`), so debounce it or run it in a worker.
+  (`src/app/core-ascent.ts`) returns `AscentResult`, which includes `upperStage`,
+  `upperPropellant`, `deltaV`, the `losses` breakdown and `stages[]`. It is the Rust core's
+  ascent (the scored one) through the wasm export `ascent`, called synchronously on the
+  thread's own instance once `installAscentCore` has made it (the page does at load, from
+  the module it compiles once; null from `planAscent` / `ascentFor` until then). The editor
+  calls it as the player drags altitude or azimuth to show upper-stage propellant at
+  insertion; a few ms for the catalog vehicles, and the launch charts' sweeps run in
+  `ascent-worker.ts`. `src/mission/ascent.ts` keeps only the model's description, types
+  and `ASCENT_BODIES`.
 - *Burns and separations.*
   - A burn needs `stage`.
   - A separation is `{ time }` in `plan.separations`.
@@ -362,27 +330,41 @@ Reality check:
   `initialMissionPlan`, `launchFields` and the editor's `withLaunchRule` use its altitude
   band and `lowerStages`.
 
-**Regenerating the campaign references.** The per-site reference solutions
+**The campaign references.** The per-site reference solutions
 (`test/fixtures/campaign-solutions.json`) and the `CAMPAIGN_SITES` table in
-`src/mission/campaign-sites.ts` are written by `pnpm gen:campaign-sites` from solver logs:
+`src/mission/campaign-sites.ts` are written by `scripts/gen-campaign-sites.py` from the logs
+of the campaign reference solver. Each reference's total delta-v and time are stored in the
+leaderboard's quantised units (delta-v rounded up to 0.1 m/s, time up to the whole second,
+exactly as `keys` quantises them), so flying a reference scores exactly 10,000; the frozen
+engine results (`core/ts/engine-full.vec.ts`) and the verifier's frozen answers
+(`core/ts/lambda-parity.vec.ts`) pin every reference's flight and score. `parSite`, `sitePar`
+and `loosestLimits` are derived from the table. Changing the references changes par and the
+limits, so it needs new mission versions (see the release notes).
+
+**Regenerating the campaign references** (issue #51). The solver
+(`test/campaign-solve.test.ts`, per-mission solvers in `test/helpers/campaign-solvers.ts`,
+tools in `test/helpers/campaign-solver.ts`) re-flies a mission from every offered launch site
+on its vehicle: porkchop or flyby-chain search, departure planner and burn corrector
+(`src/planning` on the core's propagator), the ascent model's parking-altitude choice, tuning
+on the core's replay; each plan is then scored as a player's would be. One command builds the
+core, solves, and rewrites only the solved missions' rows and fixture entries (every other
+mission keeps what is committed):
 
 ```sh
-mkdir -p campaign-solve-logs/solve
-# One mission per process; logs are read in name order, later ones win.
-SLOW=1 ONLY=geo-from-leo pnpm vitest run test/mission-campaign-sites-solve.test.ts --silent=false \
-  > campaign-solve-logs/solve/geo-from-leo.log
-# ...repeat for each mission (SITES=<id,id> narrows to some sites)...
-pnpm gen:campaign-sites            # or: python3 scripts/gen-campaign-sites.py <logs dir>
+scripts/solve-campaign.sh lunar-orbit,mars-flyby   # or pnpm solve:campaign; no argument: every registered solver
+CHECK=1 scripts/solve-campaign.sh mars-flyby       # solve, then only diff against the committed tables
+REFLY=1 CHECK=1 scripts/solve-campaign.sh          # re-fly the committed solutions and diff
 ```
 
-The generator stores each reference's total delta-v and time in the leaderboard's quantised
-units (delta-v rounded up to 0.1 m/s, time up to the whole second, exactly as `keys` quantises
-them), so flying a reference scores exactly 10,000; `test/mission-campaign*.test.ts` check it.
-
-Run one mission per process. Most take minutes; the lunar free return's per-site solver takes
-about fifteen minutes. An optional `campaign-solve-logs/not-offered.json` (`{ mission: { site:
-reason } }`) marks sites that are not offered. The logs directory is not committed. Changing the
-references changes par and the limits, so it needs new mission versions (see the release notes).
+`SITES=` narrows the sites; logs go to `campaign-solve-logs/` (not committed). Sites that are
+not offered are listed in `NOT_OFFERED` in the generator. A new or changed mission needs a
+solver registered in `SOLVERS`; venus-to-mercury's (version 5, Mariner 10 style) is the
+flyby-chain flight in `test/helpers/chain-flight.ts`. The solver runs the same algorithms as the TypeScript
+solvers that made the committed tables (deleted with the TypeScript physics), with every
+propagation, replay and pole in the core's bits, so re-solving an unchanged mission reproduces
+its committed plans and table rows exactly; a diff means the mission, vehicle or physics
+changed. The whole campaign solves in a few minutes. The solutions are evidence of
+achievability, not optima.
 
 **Leaderboard server**
 
@@ -434,17 +416,28 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 
 - **The plan is the source of truth.** Editor state is a `MissionPlan` (src/mission/plan.ts)
   in the one store (`store.ts`). Every edit makes a new plan; `replay-client.ts` sends it
-  (debounced, newest wins, a long run is cancelled by terminating the worker) to
-  `replay-worker.ts`, which flies it with the mission layer's `replay` (the scoring path)
-  using the canonical options in `replay-options.ts`, evaluates the mission's objectives,
-  and returns trajectory samples taken from inside that same replay. Nothing else
+  (debounced, newest wins, a long run is canceled by terminating the worker) to
+  `replay-worker.ts`, which flies it in the Rust core (`core-engine.ts` `replayFull`: the
+  scoring replay with the mission's options, or the sandbox's spheres of influence, `core/src/mission/sandbox.rs`),
+  evaluates the mission's objectives there, and returns trajectory samples taken from
+  inside that same replay. Nothing else
   computes a displayed trajectory. Long flights get a preview first: the same replay cut
   short (an exact prefix of the flight), then the full one.
-- **Adapters.** `physics.ts` is the only module that imports `src/physics`;
-  `mission-layer.ts` is the only one that imports `src/mission`.
+- **Adapters.** `physics.ts` is the only module that imports `src/physics` (body data,
+  constants and the Chebyshev evaluation of the core's chunks for drawing);
+  `mission-layer.ts` is the only one that imports `src/mission` (plans, missions,
+  objectives' conformance rules, launch geometry and the ascent preview); `core-engine.ts`
+  is the only one that talks to the core's engine, `core-ascent.ts` to its ascent export.
+- **Workers and the core.** The page fetches and compiles the core's module once
+  (`core-module.ts`) and posts it to the replay worker, the chunk-pool workers
+  (`worker.ts`, chunks for drawing), the launch charts' `ascent-worker.ts` and the planner worker (`planner-worker.ts`: the
+  Lambert porkchop and flyby math stay TypeScript planning aids, their propagations run in
+  the core through `core-propagate.ts`). A core that fails to load or run shows
+  `core-failure.ts`'s notice and is reported (`core-report.ts`). The main thread also makes
+  its own small instance of the module for the ascent preview (`core-ascent.ts`).
 - **Nodes** (`nodes.ts`, pure): a maneuver node (time, prograde/normal/radial delta-v
   relative to a reference body, engine) is a view of a real finite `PlanBurn`: duration
-  from the rocket equation with the mass at that point, centred on the node time.
+  from the rocket equation with the mass at that point, centered on the node time.
   Edits keep earlier burns bit-identical and later nodes' requested delta-v.
 - **Missions** (`missions.ts`): sandbox plus the sample missions, flown in the real
   ephemeris world with their objectives and limits, starting with no burns.
@@ -461,13 +454,13 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   marked "At cursor" above the timeline; the Results panel shows the final orbit and each
   objective's evidence. Map share with a node selected (grid sample, Chromium): 1280 x 720
   59 %, 1440 x 900 62 %, 1920 x 1080 67 % (two docks before: 51 / 54 / 64 %).
-- **Map colours and shapes** (`palette.ts`, with a legend next to the timeline): trajectory
-  near-white ahead of the cursor and grey behind it; burns drawn thick in the colour of the
-  stage that flies them (S1 magenta, S2 cyan, S3 pink, S4 lavender, spacecraft orange) with
+- **Map colors and shapes** (`palette.ts`, with a legend next to the timeline): trajectory
+  magenta ahead of the cursor and green behind it (after Principia); burns drawn thick in the color of the
+  stage that flies them (S1 cyan, S2 yellow, S3 periwinkle, S4 white, spacecraft orange) with
   the stage tag written on node and ignition / cutoff markers ("B1 · S2 end") and on timeline
   spans; events blue diamonds, closest approach amber, failures red and bold, separations
   teal ✂ "S1 → S2", plane AN / DN violet triangles, launch sites green squares (the only
-  green on the map). Every kind differs by shape or text as well as colour.
+  green on the map). Every kind differs by shape or text as well as color.
 - **Number formats** (`numfmt.ts`): one precision per quantity. Budgets, limits and totals in
   whole m/s; a single burn's Δv to 0.1 m/s; masses in kg (t from 100 t); site names shortened
   without their parenthetical, the full name in the title and under the site selector. The
@@ -485,7 +478,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - **Ephemeris scheduling**: a small pool of `worker.ts` workers (`chunk-pool.ts`, sized from
   `hardwareConcurrency`) builds chunks from the checkpoint asset, any date 1950-2100,
   in parallel; `schedule.ts` (pure) picks the view chunk, coverage requests from the
-  planner, warp look-ahead, neighbours, the flight span and a small prefetch, and evicts
+  planner, warp look-ahead, neighbors, the flight span and a small prefetch, and evicts
   the chunks farthest from the view under a memory budget (smaller on small devices).
 - Missions: the campaign from `src/mission/campaign.ts` plus Sandbox; a mission fixes the
   spacecraft and start rules (`checkPlanConformance`); a loaded plan that does not conform
@@ -497,9 +490,9 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   descending nodes (`plane-nodes.ts`, pure: sign changes of the out-of-plane coordinate on the replayed
   trajectory, refined on a cubic Hermite) against the reference body's equator or a body's orbital plane,
   the rotation-axis and plane-disc overlays, and one distance convention for the whole UI (`units.ts`:
-  altitude by default, or radius from the centre; the Sun always from its centre). Altitude means one
+  altitude by default, or radius from the center; the Sun always from its center). Altitude means one
   thing in every layer (launch, replay events, impact and atmosphere thresholds, objectives, planner,
-  UI): distance from the body's centre minus its reference radius (`referenceRadius` in the body data,
+  UI): distance from the body's center minus its reference radius (`referenceRadius` in the body data,
   the equatorial radius its gravity field is referred to, e.g. 6,378.1366 km for Earth; the mean
   radius for bodies without a field). The mean radius is used only for drawing.
 - **Timeline** (`timeline.ts`): zoomable about the cursor (wheel, pinch, buttons, fit presets), adaptive
@@ -540,6 +533,17 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   pixels (more on touch) collapse into one cluster ("Burn 1 +2") that fans out on a tap; items far in
   time from the cursor fade; markers behind a body are drawn faded, without a name (the selected item and failures keep
   theirs), and are not tappable. A marker whose name is hidden is still tappable (the map picks within 28 px on touch).
+- Maneuver gizmo (`gizmo.ts`): on the selected node, six 44 px handles in three color pairs (palette.ts `GIZMO`;
+  filled = plus, ring = minus, each labeled: PRO/RET, NRM/ANT, OUT/IN, or ±X/±Y/±Z for an inertial node). Dragging a
+  handle changes that delta-v component at a rate set by how far it is pulled (fine near rest, coarse further out);
+  dragging the dashed center grip moves the node along the trajectory (burn time). Each drag is one undo step. The
+  handles are DOM elements over the canvas: a touch that starts on one edits, any other touch moves the camera.
+  Each handle pair lies along its burn axis as the camera sees it (the node's frame at the node: prograde, normal,
+  radial out from the spacecraft state relative to the reference body, built as the physics builds the thrust
+  direction; ICRF axes for an inertial node), re-projected every frame. An axis seen end-on keeps a 50 px minimum
+  length and blends toward a fixed screen angle; the end toward the camera is bright and on top, the far end dim and
+  smaller; crowded pairs are pushed apart so no two round 44 px hit areas overlap. A pull is measured outward along
+  the handle's on-screen direction. A tap on the grip without a drag acts as a tap on the node's marker beneath it.
 - Viewer pieces: `frames.ts`, `paths.ts`, `scene.ts`, `labels.ts`, `hud.ts`, `camera.ts`, `time.ts`.
 
 Keys (the in-app "Shortcuts and gestures" dialog, `?`, lists the same, with the map legend and the
@@ -557,7 +561,51 @@ the camera first), a trajectory point (the time cursor moves there and the space
 the same order, without bodies. Touch: one-finger drag orbits the camera, pinch zooms, two-finger drag
 tilts and turns; every control has a tap target of about 44 px and nothing needs hover or a keyboard.
 Tapping a cluster of markers fans it out; tapping the time cycles the time display.
+Full screen (`fullscreen.ts`): where the Fullscreen API exists (desktop browsers, Android Chrome, iPad) the
+topbar's full-screen button or F toggles it, and the button follows `fullscreenchange` (Esc or the system can
+leave on their own). iPhone Safari has no element full screen, so the button is hidden there; instead the site is
+installable (`public/manifest.webmanifest`, `display: fullscreen` with `standalone` as fallback, and
+`apple-mobile-web-app-capable`), and a dismissible "Add to Home Screen" hint shows once on iOS Safari. Launched
+from the home screen, the layout fills the screen inside the safe-area insets.
 The URL hash may also set the initial view, e.g. `#frame=rot:earth:moon&focus=earth&dist=1.3e9`.
+
+## Planet textures (`src/app/body-visuals.ts`, `texture-tiers.ts`)
+
+Each textured body bundles two WebP tiers (512 wide, and 1024 or 2048) from
+`scripts/make-planet-textures.py`. Earth, its night lights and the Moon also have streamed tiers
+(4096 and 8192; night lights 4096) that are not in git: `scripts/build-remote-textures.sh` downloads
+the public-domain sources (SHA-256 pinned), and `scripts/make-remote-textures.py` writes them to
+`public/textures/` as `<body>-<width>.<hash>.webp` plus `manifest.json`. The build bakes the manifest
+into the bundle; without the directory the app has only the bundled tiers. The deploy workflow builds
+them before every site deploy (sources cached between runs); `scripts/deploy.sh` uploads them under
+`/textures/` with a one-year immutable `Cache-Control` and never deletes old ones. If the sources
+cannot be fetched the deploy continues with a warning and the bundled tiers only. The streamed tiers
+are WebP quality 88 (75 visibly smoothed relief at 100%); textures use the GPU's maximum anisotropy.
+
+The app picks the smallest tier whose width is at least the body's on-screen circumference in device
+pixels (CSS pixels times the render pixel ratio, so a retina screen asks for twice the width), streams the steps up to it one at a time (only after the page has been idle once), cross-fades
+each new tier in, aborts a fetch the camera has moved away from (with hysteresis), and frees tiers
+above the wanted one about five seconds after they stop being wanted. Tiers wider than
+`MAX_TEXTURE_SIZE` are never fetched. Phones (touch, screen under 900 px) stop at 4096 unless the
+browser reports at least 4 GB of memory, and even then take 8192 only when the body is more than
+1400 CSS px in radius on screen; devices reporting under 2 GB stay on the bundled tiers. Sources and
+licenses: `src/assets/planets/CREDITS.md` (also served as `/credits.html`, linked from the app).
+
+**Atmosphere and clouds** (`src/app/atmosphere.ts`). Earth has an atmosphere shell 80 km up, drawn
+from inside and additively with an analytic scattering approximation (blue limb on the day side, a warm
+band at the terminator, nothing at night), a limb haze added in Earth's own surface shader, and a cloud
+sphere 8 km up: the NASA Blue Marble cloud map as an alpha map on a Lambert material, so it is lit by
+the Sun and dark at night, drifting eastward once per 60 simulated days (driven by simulation time).
+Both draw before the trajectory lines and markers, which stay untinted. The cloud map has a bundled
+1024 tier and a streamed 2048 one (the largest the source offers), the latter on desktops only once
+Earth shows a 2048 day map; phones keep the bundled tier and skip the disk haze; devices reporting
+under 2 GB of memory get no clouds. Clouds are hidden while Earth is under 24 device px in radius
+(the depth buffer cannot separate 8 km from the ground at that range). Cosmetic only: nothing here
+touches the physics. `e2e/atmosphere.e2e.ts` checks the layers and takes screenshots.
+
+To try the streamed tiers locally: `scripts/build-remote-textures.sh`, then `pnpm dev`.
+`e2e/texture-tiers.e2e.ts` checks the tiers in the built site (the streamed part only when
+`public/textures/` exists, so not in CI).
 
 ## Develop
 
@@ -577,7 +625,7 @@ Which UI tests run on which engine, what Playwright's WebKit does not prove abou
 ten-minute manual script for real phones: [docs/mobile-testing.md](docs/mobile-testing.md).
 
 The browser suite can be narrowed the way CI splits it (`e2e/playwright.config.ts`):
-`PW_SUITE=engines` runs only the cross-engine determinism files (`determinism`, `ephemeris`),
+`PW_SUITE=engines` runs only the cross-engine determinism file (`determinism`),
 `PW_SUITE=ui` every other file; `PW_PREBUILT=1` serves the existing `dist/` instead of
 building first. For example `PW_SUITE=ui pnpm test:browsers --project=chromium --shard=2/4`.
 
@@ -614,10 +662,12 @@ unit tests 43-150 s (depending on that load), typecheck 4 s, build 1 s, each eng
 so about 6-7 minutes from push to green, bounded by `build` plus the slowest UI shard and
 by `unit`. More shards would shave the UI path further at the cost of more setup minutes.
 
-`.github/workflows/slow.yml` runs the `SLOW=1` validation suites that the default path skips
-(the campaign and per-site campaign suites, the Voyager 2 variant (a), `pnpm test:slow`) every
-Monday and on demand (Actions > Slow validation > Run workflow), one job each. The reference
-solvers (`*-solve.test.ts`) are generators that take hours and are not run there.
+The `rust` jobs run `core/scripts/test.sh` on x86_64 and arm64: the native and WebAssembly
+parity suites against the frozen fixtures, the frozen TypeScript results in V8
+(`core/ts/*.vec.ts`), the unit tests that fly in the core (the `unit` job has no Rust
+toolchain, so they skip there) and the native Lambda verifier. The `engines` jobs run
+`check.html` in Chromium, Firefox and WebKit: every check there flies in the core and is
+compared with the golden digests recorded on V8.
 
 ## Hosting
 
@@ -642,12 +692,14 @@ Deploy the site:
 AWS_PROFILE=<profile> scripts/deploy.sh <stack-name>
 ```
 
-The script builds, uploads hashed files under `/assets/` with
+The script builds, uploads hashed files under `/assets/` (and the streamed texture tiers under `/textures/`, if built) with
 `Cache-Control: public, max-age=31536000, immutable`, uploads everything else
 (including `index.html` and `check.html`) with `max-age=0, must-revalidate`, deletes
 files no longer in the build, and invalidates `/` and `/index.html`. Both HTML files are
 revalidated on every request, so `check.html` needs no invalidation of its own unless an
-older copy without revalidation headers is cached.
+older copy without revalidation headers is cached. The web app manifest
+(`public/manifest.webmanifest`) is uploaded with an explicit `application/manifest+json`
+type, revalidated like the HTML; the home-screen icons are `public/icons/*.png`.
 
 ## Leaderboard (`server/leaderboard/`, `src/leaderboard/`, `infra/leaderboard.yaml`)
 
@@ -657,15 +709,32 @@ player keeps a best per site on each board; the all-sites view shows each player
 their best over all sites and the site it was flown from. Scoring (par) is one per mission, so
 the all-sites board compares sites directly; each offered site has its own delta-v and time
 limits (`src/mission/campaign-sites.ts`). The server never trusts a
-result: it decodes the submitted plan strictly, checks it against the mission (the mission
-layer's `checkPlanConformance` plus server limits), re-flies it with the real ephemeris and
-scores it with the mission layer's quantised keys. API shapes: `src/leaderboard/api.ts`.
-Browser client: `src/leaderboard/client.ts`; import it dynamically when needed.
+result: the Rust core decodes the submitted plan strictly, checks it against the mission (the
+mission layer's conformance rules plus server limits), re-flies it with the real ephemeris and
+scores it with the mission layer's quantised keys, bit for bit as the browser does. API shapes:
+`src/leaderboard/api.ts`. Browser client: `src/leaderboard/client.ts`; import it dynamically when
+needed.
 
-Two Lambda functions run one bundle: `submit` (replays; low reserved concurrency) and
-`read` (boards, own rank). Their function URLs accept only the site's CloudFront
-distribution (origin access control), which serves them under `/api/*` on the site
-origin, so the browser needs no CORS.
+Three Lambda functions. `submit` and `read` run one Node bundle (`server/leaderboard/`, no
+physics in it): `submit` validates the request, applies rate limits and the name filter, keeps
+the score cache, entries and ranks in DynamoDB, and asks `verify` for every verdict; `read`
+serves boards and own rank. `verify` is the Rust core's native verifier
+(`core/src/bin/lambda.rs`, `provided.al2023` arm64, built by `core/scripts/package-lambda.sh`),
+invoked synchronously by `submit` (Lambda Invoke; the submit role may invoke only that
+function) with two operations: `check` (decode, launch validation, physics version, rules; no
+replay, before the rate limits) and `verify` (the same, then the replay and objectives). Its
+work is bounded deterministically, so a verdict never depends on machine speed: `MAX_STEPS`
+integrator steps (100 000; over it the plan is refused as `replay-limit` and that is cached)
+and the plan layer's span limits (a rule-conforming flight needs at most about 21 ephemeris
+chunks). Its chunk cache keeps at most `MAX_CHUNKS` (160) built chunks, least recently used
+evicted first (they rebuild bit-identically from the checkpoints). Measured worst case on
+the deployed function: about 26 s (all 21 chunks of jupiter-saturn's span cold, 13.8 s, plus a
+full step budget, 12.5 s), so every bounded verdict finishes inside its 45 s timeout.
+`REPLAY_BUDGET_MS` (45 s; the former 30 s wall-clock replay budget) is now only how long
+`submit` waits for an answer: if `verify` stalls or fails, the reply is a retryable
+`replay-timeout` (503) and nothing is cached. The function URLs of `submit` and
+`read` accept only the site's CloudFront distribution (origin access control), which serves
+them under `/api/*` on the site origin, so the browser needs no CORS; `verify` has no URL.
 
 ### First deployment
 
@@ -701,13 +770,26 @@ and `TABLE_NAME=<table>` from the stack outputs):
 - `... show|hide|unhide --mission <id> --version <v> --pid <pid>` inspects or hides a player
   (all their entries: every site board and the all-sites boards; a hidden player stays
   hidden when they submit again, from any site).
-- `... reverify --mission <id> [--from <old-version>] [--dry-run] [--force]` re-flies stored plans.
+- `... reverify --mission <id> [--from <old-version>] [--dry-run] [--force]` re-flies stored plans
+  on the deployed verifier: also set `VERIFIER_FUNCTION=<leaderboard-stack>-verify` (stack
+  output `VerifyFunctionName`); the operator needs `lambda:InvokeFunction` on it. Each plan is
+  one invocation with the submit path's step budget (100 000, `MAX_STEPS`), so a plan accepted
+  at submission always fits; `--max-steps <n>` (at most 200 000) raises it. A verifier
+  invocation takes well under a second for real plans; a plan that uses the whole budget about
+  10-12 s warm (measured on the deployed function: 100 000 steps 10.2-11.4 s, 200 000 steps
+  18.5-20.0 s; the plan layer's 200 000-event limit stops any flight near 215 000 steps, about
+  21 s), plus up to about 14 s of cold chunk building, inside the function's 45 s timeout.
+  When the verifier gives no verdict on a plan (timed out, unreachable, out of steps, or a
+  refusal that is not about the plan), that player's entries are left exactly as they are and
+  counted as `skipped`; after three such players in a row (an outage) the run stops. Either way
+  the command exits with status 2: run it again. Only a verdict on the plan itself (it no
+  longer decodes, breaks the rules, or flies and fails) marks an entry invalid.
 
 Re-verification. Boards show only entries verified under the server's current physics
 version (`PHYSICS_MODEL` plus the world data fingerprint) and the current mission version,
 because both are part of the board key. When a change alters replay results (the golden
-digests in `test/mission-replay-api.test.ts` change, so `PHYSICS_MODEL` or the data
-fingerprint changes) or a mission's `version` is bumped:
+digests and frozen fixtures change (`test/fixtures/golden.json`, `core/fixtures/frozen/`),
+so `PHYSICS_MODEL` or the data fingerprint changes) or a mission's `version` is bumped:
 
 1. Deploy the new bundle (step 1). The affected boards are empty from that moment, and
    plans made with the old build are refused with `version-mismatch`.
@@ -715,7 +797,7 @@ fingerprint changes) or a mission's `version` is bumped:
    new mission version, add `--from <old-version>`). Use `--dry-run` first to see what would change.
    Entries whose plans still succeed come back with recomputed values and their original
    submission times; the others are kept but marked invalid, with the reason.
-3. Run it again until it reports `written: 0` (an entry that changed while it was being
+3. Run it again until it reports `written: 0` and `skipped: 0` (an entry that changed while it was being
    re-verified is retried on the next run).
 
 #### Release: physics model 2
@@ -769,7 +851,7 @@ include the site.
 
 #### Release: launch vehicles (mission versions 4; plane-change 3)
 
-Every campaign mission now launches on a catalogue vehicle (`rules.vehicle`), charges the
+Every campaign mission now launches on a catalog vehicle (`rules.vehicle`), charges the
 ascent, and scores and limits the total delta-v (ascent plus flight). The physics model
 does not change (no `PHYSICS_MODEL` bump: replay results of existing plans are
 unchanged), but every mission version does: plane-change 2 -> 3, every other mission
@@ -783,11 +865,11 @@ new version, and as `mission-version` (409) when it is submitted under the old v
 number. So no stored result carries over, and the new boards start empty.
 
 Cost of a submission. Every vehicle launch runs the ascent model before the replay:
-5-9 ms per call for the campaign's vehicles (`bench.mjs ascent`). Only the
+5-9 ms per call for the campaign's vehicles (the former `bench.mjs ascent`). Only the
 mission's own vehicle can reach it, because the rule check comes first, and it is bit for
 bit. A warm lunar free return, ascent included, re-flies in about 25 ms (395 ms cold, with
 one chunk built). Decoding the largest staged plan the format allows takes about 0.3 ms,
-and checking its rules about 0.01 ms (`bench.mjs checks`). That plan has 6 stages of 8
+and checking its rules about 0.01 ms (the former `bench.mjs checks`). That plan has 6 stages of 8
 engines, 5 separations and 200 burns, encodes to 14 676 characters (under
 `maxEncodedLength` 16 384) and makes a 14.8 kB request (under `MAX_BODY_BYTES` 20 000).
 Each stored entry holds at most three plans, about 45 kB, well under DynamoDB's 400 KB
@@ -821,6 +903,29 @@ The old versions' boards stay in the table but are no longer served. Rolling bac
 redeploying the previous commit's two bundles. The old boards are served again from that
 moment, and nothing has to be re-verified, because nothing was written to them.
 
+#### Release: Venus to Mercury, Mariner 10 style (venus-to-mercury version 5)
+
+Venus to Mercury moves from the late-2031 window to a Mariner 10-style flight in the
+December 2029 window: launch window 2029-11-01 to 2030-02-01, a gentle departure (C3 about
+20 km²/s²), a close Venus pass (300 to 30,000 km; the references pass at about 5,800 km),
+then Mercury below 50,000 km at under 12.5 km/s (was 13; the references pass 1,000 km at
+10.9 km/s). The per-site references were flown on the core by `test/helpers/chain-flight.ts`
+(Atlas V 401: the Centaur departs, the probe makes one trim of 18-72 m/s after Venus), and
+the limits follow the usual rule (ascent + flight × 1.08; time × 1.15), so the old
+brute-force shot (C3 about 45, Venus at 199,000 km, about 14,500 m/s) no longer fits. Only
+mission data changes; the physics model does not. The mission keeps its place, tenth in the
+campaign.
+
+Old (version 4) plans launch in 2031, outside the new window, so none carries over. The
+automatic deploy's release gate stops on the version change; deploy with a manual run
+(Actions → Deploy → Run workflow, acknowledging the version change), then run the
+re-verification so the old entries are processed and marked:
+
+```sh
+node dist-server/leaderboard/admin.mjs reverify --mission venus-to-mercury --from 4 --dry-run
+node dist-server/leaderboard/admin.mjs reverify --mission venus-to-mercury --from 4
+```
+
 ## Deploy pipeline
 
 On a push to main, once every CI job has passed, the `deploy` job
@@ -829,7 +934,7 @@ On a push to main, once every CI job has passed, the `deploy` job
 1. Guards: runs only from main and only for a commit of main; an automatic run whose commit is
    no longer main's head stops (the newer push's run deploys the newer commit, so a slow old run
    cannot roll a new deploy back). One deploy at a time (`concurrency: deploy-production`, never
-   cancelled half-way).
+   canceled half-way).
 2. Release gate (`scripts/release-gate.mjs`): compares this commit's physics version and mission
    versions (`admin.mjs missions` of a fresh `pnpm build:leaderboard`) with what the live
    `/api/leaderboard/missions` serves. If the physics version or any existing mission's version
@@ -842,9 +947,11 @@ On a push to main, once every CI job has passed, the `deploy` job
 4. Pre-flight: both stacks are readable, and the deployed leaderboard template is identical to
    this commit's `infra/leaderboard.yaml`. The role can only swap the bundle; a template change
    is deployed by hand once (below), then automation resumes.
-5. `scripts/deploy-leaderboard.sh` (it runs `pnpm test` again, builds and uploads the bundle,
-   updates the stack), with `IP_HASH_SALT` and `EXPOSE_PLANS` forced empty, so CloudFormation
-   keeps the stored salt and setting. The salt is not stored in GitHub at all.
+5. `scripts/deploy-leaderboard.sh` (it runs `pnpm test` again, builds and uploads the Node
+   bundle and the Rust verifier, updates the stack), with `IP_HASH_SALT` and `EXPOSE_PLANS`
+   forced empty, so CloudFormation keeps the stored salt and setting. The salt is not stored in
+   GitHub at all. The verifier zip comes from the workflow's `verifier` job, which builds it with
+   `core/scripts/package-lambda.sh` on an arm64 runner (the Lambda's architecture) on every deploy.
 6. `scripts/deploy.sh` (site), same commit.
 7. Smoke check (`scripts/smoke-check.mjs`, Chromium against the live site): the missions endpoint
    serves exactly this commit's physics and mission versions (polled for up to 4 minutes: the
@@ -852,6 +959,14 @@ On a push to main, once every CI job has passed, the `deploy` job
    PASS overall and for its model-2 and staged replays, with this commit's model and data
    fingerprint. Any failure fails the job, and the run summary says what was deployed and what
    to do. The same check runs by hand: `pnpm build:leaderboard && SITE_URL=https://<site> node scripts/smoke-check.mjs`.
+8. Verifier check (`scripts/leaderboard-check.mjs`): the deployed `verify` function accepts the
+   lunar free return's reference plan with its known score, delta-v, time and digest and refuses
+   a tampered copy (its burn a minute early), and the live submit route refuses the tampered
+   copy as `objectives-not-met` with the same digest (a refusal writes nothing to the boards).
+   Its plans (`scripts/leaderboard-check-plans.json`) carry the physics version; after a physics
+   change regenerate them with `core/ts/gen-check-plans.vec.ts` (the step is skipped while
+   re-verification is pending). By hand: `SITE_URL=https://<site> LEADERBOARD_STACK=<stack>
+   AWS_PROFILE=<profile> node scripts/leaderboard-check.mjs` (`CHECK_REPEAT=n` prints latencies).
 
 Pull requests (from forks or not) can never reach the role: the deploy job runs only for
 `push` events on main, the `production` environment accepts only main, and the role's trust

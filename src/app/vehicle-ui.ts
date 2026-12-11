@@ -21,15 +21,16 @@ import { el, esc, section, setSummary, setText } from './dom';
 import { parseDecimal } from './decimal';
 import type { UiContext } from './editor-ui';
 import { stageChip } from './palette';
-import { PARKING_BAND, VEHICLES, azimuthAllowed, catalogueStages, launchPlane, launchSite, planAscent, planErrors, vehicleStages, type AscentResult, type MissionPlan, type Spacecraft } from './mission-layer';
+import { PARKING_BAND, VEHICLES, azimuthAllowed, catalogStages, launchPlane, launchSite, planAscent, planErrors, vehicleStages, type AscentResult, type MissionPlan, type Spacecraft } from './mission-layer';
 import { launchOf, missionById, withLaunch, withLaunchRule } from './missions';
 import { BODY_DATA } from './physics';
 import { clampToIntervals, corridorIntervals, corridorLabel } from './launch-limits';
 import type { AppState } from './store';
 import { bodyRadius, distanceMode, fromSurface, onDistanceMode } from './units';
 const fromSurfaceKm = (m: number) => fromSurface(m, 'earth');
-import { catalogueMatch, stagePlan, stageRows } from './vehicle';
-import type { AscentJob, FromAscent } from './ascent-protocol';
+import { catalogMatch, stagePlan, stageRows } from './vehicle';
+import type { AscentJob, FromAscent, ToAscent } from './ascent-protocol';
+import { coreModule } from './core-module';
 import { fmtDv, fmtDvDelta, fmtMass, siteName } from './numfmt';
 
 const fmtKg = fmtMass;
@@ -57,7 +58,7 @@ const DEFAULT_STAGE: Spacecraft = { wetMass: 30000, dryMass: 3000, engines: [{ t
 export class VehiclePanel {
   readonly root: HTMLElement;
   private readonly note = el('div', { className: 'hint vehicle-note' });
-  private readonly preset = el('select', { title: 'Start from a catalogue vehicle, or a spacecraft alone', className: 'vehicle-preset' });
+  private readonly preset = el('select', { title: 'Start from a catalog vehicle, or a spacecraft alone', className: 'vehicle-preset' });
   private readonly editBar = el('div', { className: 'row wrap vehicle-edit' });
   private readonly stack = el('div', { className: 'stack' });
   private readonly totals = el('div', { className: 'stack-totals' });
@@ -73,7 +74,7 @@ export class VehiclePanel {
       const v = this.preset.value;
       this.preset.value = '';
       if (v === '@none') ctx.editor.setStages(null);
-      else if (v) ctx.editor.setStages(catalogueStages(v));
+      else if (v) ctx.editor.setStages(catalogStages(v));
     };
     const add = el('button', { className: 'btn small', type: 'button', textContent: '+ Stage under the spacecraft' });
     add.onclick = () => ctx.editor.setStages([...(this.plan().lowerStages ?? []), { ...DEFAULT_STAGE, engines: DEFAULT_STAGE.engines.map((e) => ({ ...e })) }]);
@@ -106,11 +107,11 @@ export class VehiclePanel {
     if (fresh) this.lastResult = { stages: rows.length, result: fresh };
     const r = fresh ?? (this.lastResult && this.lastResult.stages === rows.length ? this.lastResult.result : null);
     this.root.classList.toggle('replay-pending', !fresh);
-    const cat = catalogueMatch(plan.lowerStages);
+    const cat = catalogMatch(plan.lowerStages);
     this.editBar.style.display = locked ? 'none' : '';
     setText(this.note, locked
-      ? `This mission fixes the vehicle${cat ? `: ${cat.name}` : ''} with its spacecraft on top. You choose the site, azimuth and parking altitude (Start); the ascent is paid for in upper-stage propellant.`
-      : rows.length === 1 ? 'Spacecraft only: it is delivered free to the parking orbit (no ascent is charged). Pick a vehicle preset or add a stage to fly a launch vehicle.' : `${cat ? cat.name : 'Custom vehicle'}: the lower stages fly the ascent (computed, not flown); burns after insertion use the lowest remaining stage.`);
+      ? `This mission fixes the vehicle${cat ? `: ${cat.name}` : ''} with its spacecraft on top. You choose the site, azimuth and parking altitude (Start); the ascent is paid for in upper-stage propellant (and the spacecraft's, if the lower stages fall short).`
+      : rows.length === 1 ? 'Spacecraft only: it is delivered free to the parking orbit (no ascent is charged). Pick a vehicle preset or add a stage to fly a launch vehicle.' : `${cat ? cat.name : 'Custom vehicle'}: the lower stages fly the ascent (computed, not flown), and the spacecraft finishes it on its own propellant if they fall short; burns after insertion use the lowest remaining stage.`);
     // Totals.
     const budget = rows.reduce((x, y) => x + y.deltaV, 0);
     const ok = a && a.ok ? a : null;
@@ -234,6 +235,11 @@ export class LaunchFeedback {
     if (this.worker) return this.worker;
     const w = new Worker(new URL('./ascent-worker.ts', import.meta.url), { type: 'module' });
     w.onmessage = (ev: MessageEvent<FromAscent>) => this.onPoint(ev.data);
+    // The ascent runs in the core: the worker gets the module the page compiled once (core-module.ts).
+    coreModule().then(
+      (module) => w.postMessage({ type: 'core-module', module, error: null } satisfies ToAscent),
+      (e: unknown) => w.postMessage({ type: 'core-module', module: null, error: e instanceof Error ? e.message : String(e) } satisfies ToAscent),
+    );
     this.worker = w;
     return w;
   }
@@ -313,11 +319,13 @@ export class LaunchFeedback {
     }
     const up = rows[a.upperStage];
     const left = stagePlan(plan, a)[a.upperStage];
+    const scFinishes = a.upperStage === rows.length - 1;
     const L = a.losses;
     const req = L.orbitalSpeed + L.rotation + L.gravity + L.drag + L.backPressure + L.steering + L.circularization;
     this.summary.className = 'ascent-summary';
     this.summary.innerHTML = this.costLine(plan, a) +
-      `<div class="kv big"><span>Upper stage left at insertion</span><b class="upper-reserve">${fmtDv(stagePlanDv(plan, a))} · ${fmtKg(a.upperPropellant)}</b></div>` +
+      (scFinishes ? `<div class="hint sc-finishes">The lower stages fall short: the spacecraft finishes the ascent, spending ${fmtKg(a.stages[a.upperStage]?.propellantUsed ?? 0)} (${fmtDv(a.stages[a.upperStage]?.deltaV ?? 0)}).</div>` : '') +
+      `<div class="kv big"><span>${scFinishes ? 'Spacecraft' : 'Upper stage'} left at insertion</span><b class="upper-reserve">${fmtDv(stagePlanDv(plan, a))} · ${fmtKg(a.upperPropellant)}</b></div>` +
       `<div class="kv"><span>Reaches orbit on</span><b>${esc(up?.tag ?? '')} ${esc(up?.name ?? '')}</b></div>` +
       `<div class="kv"><span>Ascent Δv required</span><b class="ascent-required">${fmtDv(req)}</b></div>` +
       (left.requested > 0 ? `<div class="kv"><span>After your nodes on ${esc(up?.tag ?? '')}</span><b>${fmtKg(left.left)} · ${fmtDv(left.dvLeft)}</b></div>` : '');
@@ -423,7 +431,7 @@ export class LaunchFeedback {
       const x = x0 + ((x1 - x0) * i) / 4;
       parts.push(`<text class="tl" x="${X(x).toFixed(1)}" y="${H - mb + 12}" text-anchor="middle">${xLabel(x)}</text>`);
     }
-    // Curve (segments between computed neighbours) and failures.
+    // Curve (segments between computed neighbors) and failures.
     let d = '';
     let last = -1;
     S.pts.forEach((p, i) => {
@@ -442,10 +450,10 @@ export class LaunchFeedback {
       parts.push(`<line class="cur" x1="${X(cur).toFixed(1)}" y1="${mt}" x2="${X(cur).toFixed(1)}" y2="${H - mb}"/>`);
       if (near && near.ok) parts.push(`<circle class="curpt" cx="${X(cur).toFixed(1)}" cy="${Y(interp(S, cur)).toFixed(1)}" r="4"/>`);
     }
-    const unit = kind === 'alt' ? (radius ? 'Parking orbit, km radius (from Earth’s centre)' : 'Parking orbit, km alt') : 'Azimuth (inclination above)';
+    const unit = kind === 'alt' ? (radius ? 'Parking orbit, km radius (from Earth’s center)' : 'Parking orbit, km alt') : 'Azimuth (inclination above)';
     const pending = S.pts.some((p) => p === null);
-    box.innerHTML = `<div class="chart-title">Upper-stage Δv left (m/s) vs ${kind === 'alt' ? (radius ? 'parking radius' : 'parking altitude') : 'azimuth'}${pending ? ' <span class="computing">computing…</span>' : ''}</div>` +
-      `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Upper-stage delta-v left at insertion against ${kind === 'alt' ? (radius ? 'parking radius' : 'parking altitude') : 'azimuth'}; tap or drag to set">${parts.join('')}<text class="xl" x="${(ml + W - mr) / 2}" y="${H - 2}" text-anchor="middle">${esc(unit)}</text></svg>` +
+    box.innerHTML = `<div class="chart-title">Δv left at insertion (m/s) vs ${kind === 'alt' ? (radius ? 'parking radius' : 'parking altitude') : 'azimuth'}${pending ? ' <span class="computing">computing…</span>' : ''}</div>` +
+      `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Delta-v left at insertion on the stage that reaches orbit, against ${kind === 'alt' ? (radius ? 'parking radius' : 'parking altitude') : 'azimuth'}; tap or drag to set">${parts.join('')}<text class="xl" x="${(ml + W - mr) / 2}" y="${H - 2}" text-anchor="middle">${esc(unit)}</text></svg>` +
       `<div class="chart-read">${this.readout(kind, cur)}</div>`;
   }
 
@@ -456,7 +464,8 @@ export class LaunchFeedback {
     const radius = distanceMode() === 'radius';
     const xs = kind === 'alt' ? `${Math.round((x + (radius ? bodyRadius('earth') : 0)) / 1000).toLocaleString('en-US')} km ${radius ? 'radius' : 'alt'}` : `azimuth ${(((x % 360) + 360) % 360).toFixed(1)}°`;
     if (!p) return `${xs}: computing…`;
-    return p.ok ? `${xs}: ≈ ${fmtDv(interp(S, x))} left on the upper stage${this.dragging ? ' · release to set' : ''}` : `${xs}: cannot reach orbit (${esc(p.reason)})`;
+    const sc = p.ok && p.stage === stageRows(this.ctx.store.get().plan).length - 1;
+    return p.ok ? `${xs}: ≈ ${fmtDv(interp(S, x))} left on the ${sc ? 'spacecraft (it finishes the ascent)' : 'upper stage'}${this.dragging ? ' · release to set' : ''}` : `${xs}: cannot reach orbit (${esc(p.reason)})`;
   }
 
   /**
@@ -464,8 +473,8 @@ export class LaunchFeedback {
    * (azimuth: the site's corridor, where a drag that runs into the red stops at the edge on its side and a
    * press inside the red snaps to the nearest edge; altitude: the parking band) and written to the plan
    * live, at most once per animation frame, inside one gesture with a coalescing history key: the drag is
-   * one undo step, and the replay client flies only the newest plan (stale runs skipped or cancelled).
-   * A cancelled pointer (the browser took a touch for a scroll) restores the plan from before the press.
+   * one undo step, and the replay client flies only the newest plan (stale runs skipped or canceled).
+   * A canceled pointer (the browser took a touch for a scroll) restores the plan from before the press.
    */
   private wireChart(box: HTMLElement, kind: 'alt' | 'az'): void {
     const valueAt = (clientX: number) => {
@@ -556,7 +565,7 @@ function nearest(S: Series, x: number) {
   return best;
 }
 
-/** Linear interpolation between the computed neighbours of x (display only). */
+/** Linear interpolation between the computed neighbors of x (display only). */
 function interp(S: Series, x: number): number {
   let lo: Series['pts'][number] = null, hi: Series['pts'][number] = null;
   for (const p of S.pts) {

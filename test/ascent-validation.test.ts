@@ -15,12 +15,16 @@ import { describe, expect, it } from 'vitest';
 import data from './fixtures/launch-performance.json';
 import { payload, perigeeBurn } from './helpers/payload';
 import { vehicleSpec } from '../src/mission/vehicles';
+import { loadTestAscent } from '../src/app/core-test-module';
+
+// The ascent model runs in the Rust core (src/app/core-ascent.ts): skipped without its module (CI's unit job).
+const core = await loadTestAscent();
 
 const sites = data.sites as Record<string, { latDeg: number }>;
 
-describe('ascent model vs published performance', () => {
+describe.skipIf(!core)('ascent model vs published performance', () => {
   const model = new Map<string, number>();
-  for (const p of data.points) {
+  if (core) for (const p of data.points) {
     const h = p.altitudeKm * 1e3;
     model.set(p.id, payload(vehicleSpec(p.vehicle), { latDeg: sites[p.site].latDeg, incDeg: p.incDeg, altitudeM: h, afterDv: p.orbit === 'gto' ? perigeeBurn(h, 35786e3) : undefined }));
   }

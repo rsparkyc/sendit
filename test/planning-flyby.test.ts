@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ChebyshevEphemeris } from '../src/physics/chebyshev-ephemeris';
+import type { ChebyshevEphemeris } from '../src/physics/chebyshev-ephemeris';
+import { realEphemeris } from './helpers/real-world';
 import { J2000_BODIES } from '../src/physics/solar-system';
 import { tdbToIso, utcToTdb } from '../src/planning/bodies';
 import { evaluateChain, optimizeChain } from '../src/planning/flyby';
@@ -15,11 +16,12 @@ const M10 = ['earth', 'venus', 'mercury'];
 const M10_TIMES = [utcToTdb(1973, 11, 3 + 17.75 / 24), utcToTdb(1974, 2, 5 + 17 / 24), utcToTdb(1974, 3, 29 + 20.8 / 24)];
 
 beforeAll(() => {
-  ephem = new ChebyshevEphemeris();
+  if (!realEphemeris) return;
+  ephem = realEphemeris;
   ephem.ensure(utcToTdb(1973, 1, 1), 0);
 }, 600000);
 
-describe('flyby chain', () => {
+describe.skipIf(!realEphemeris)('flyby chain', () => {
   it('Mariner 10 Earth-Venus-Mercury at the flown dates is a near-ballistic Venus flyby at roughly the flown altitude', () => {
     const r = evaluateChain(ephem, J2000_BODIES, M10, M10_TIMES);
     const v = r.flybys[0];
@@ -27,7 +29,7 @@ describe('flyby chain', () => {
     expect(r.ok).toBe(true);
     expect(Math.abs(v.mismatch)).toBeLessThan(300);
     expect(v.ballisticBelowMin).toBe(false);
-    // Centre-to-centre Lambert legs ignore the flyby's own duration; allow a generous band.
+    // Center-to-center Lambert legs ignore the flyby's own duration; allow a generous band.
     expect(v.rpBallistic - v.radius).toBeGreaterThan(2000e3);
     expect(v.rpBallistic - v.radius).toBeLessThan(12000e3);
   }, 60000);
@@ -49,7 +51,7 @@ describe('flyby chain', () => {
     const atFlown = evaluateChain(ephem, J2000_BODIES, M10, M10_TIMES);
     console.log(`search: ${a.evaluations} evaluations in ${ms.toFixed(0)} ms; cost ${(a.result.cost / 1e3).toFixed(3)} km/s (at flown dates ${(atFlown.cost / 1e3).toFixed(3)}); dates ${a.times.map((t) => tdbToIso(t).slice(0, 10)).join(', ')}; offsets from flown ${a.times.map((t, i) => ((t - M10_TIMES[i]) / DAY).toFixed(1)).join(', ')} d`);
     expect(a.result.cost).toBeLessThanOrEqual(atFlown.cost + 1);
-    // Mariner 10's launch was not minimum-energy, so only expect the same neighbourhood.
+    // Mariner 10's launch was not minimum-energy, so only expect the same neighborhood.
     for (let i = 0; i < 3; i++) expect(Math.abs(a.times[i] - M10_TIMES[i]) / DAY).toBeLessThan(30);
     expect(Math.abs(a.result.flybys[0].mismatch)).toBeLessThan(100);
   }, 120000);

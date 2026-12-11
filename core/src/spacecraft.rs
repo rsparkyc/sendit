@@ -1,4 +1,5 @@
-//! Spacecraft dynamics and `propagate`: port of src/physics/spacecraft.ts.
+//! Spacecraft dynamics and `propagate`: port of the former
+//! src/physics/spacecraft.ts (deleted; this is now the only implementation).
 //!
 //! Forces: point masses, J2 in closed form, the terms above J2 (closed J4,
 //! zonal series, or the full field in the body-fixed frame) times the taper,
@@ -473,8 +474,24 @@ impl<E: Ephemeris> StepView<'_, '_, E> {
     pub fn y(&self) -> &[f64] {
         &self.integ.y
     }
+    /// The step size the integrator proposes next (where a resumed run picks up).
+    pub fn h_next(&self) -> f64 {
+        self.integ.h
+    }
+    /// A burn is flying in this step.
+    pub fn burning(&self) -> bool {
+        self.rhs.active.is_some()
+    }
     pub fn interpolate(&mut self, t: f64, out: &mut [f64]) -> Result<(), DopError> {
         self.integ.interpolate(self.rhs, t, out)
+    }
+    /// The state at t_prev (Dop853::y_old).
+    pub fn y_old(&self) -> &[f64] {
+        self.integ.y_old()
+    }
+    /// The step's dense-output polynomial (h, y_old, F): Dop853::dense, without y_old.
+    pub fn dense(&mut self) -> Result<(f64, &[f64]), DopError> {
+        self.integ.dense(self.rhs).map(|(h, _, f)| (h, f))
     }
     /// The propagation's ephemeris (the event finder reads body states inside the step).
     pub fn body_state(&mut self, body: usize, t: f64, out: &mut [f64]) {
@@ -510,6 +527,8 @@ fn validate_burns(burns: &[Burn]) -> Result<(), PropagateError> {
 
 /// Propagate a spacecraft from t0 to t1 through a list of burns. `on_step` is
 /// called after every accepted step; returning false stops the propagation.
+/// One `Propagation` run to the end: exactly the steps a sliced run takes.
+#[allow(clippy::too_many_arguments)]
 pub fn propagate<E: Ephemeris>(
     ephem: &mut E,
     fm: &mut ForceModel,
@@ -518,108 +537,185 @@ pub fn propagate<E: Ephemeris>(
     t1: f64,
     burns: &[Burn],
     opts: &PropagateOptions,
-    mut on_step: Option<&mut dyn FnMut(&mut StepView<'_, '_, E>) -> bool>,
+    on_step: Option<&mut dyn FnMut(&mut StepView<'_, '_, E>) -> bool>,
 ) -> Result<PropagateResult, PropagateError> {
-    validate_burns(burns)?;
-    let n_bodies = ephem.count();
-    let nz = fm.z_body.len();
-    let dry_mass = opts.dry_mass;
-    let mut rhs = Deriv::new(ephem, fm, opts.rtol, n_bodies, nz);
-    let err = PropagateError::Integrator;
-    let mut integ = Dop853::new(STATE_SIZE);
-    integ.reset(&mut rhs, t0, y0, None);
-    if let Some(e) = rhs.take_error() {
-        return Err(err(DopError::Rhs(e)));
+    let mut p = Propagation::start(ephem, fm, y0, t0, burns, opts, None)?;
+    match p.advance(ephem, fm, t1, burns, opts, u64::MAX, on_step)? {
+        Some(r) => Ok(r),
+        None => unreachable!("an unbounded advance runs to the end"),
     }
-    let mut coast_step = integ.h;
-    let mut active: Option<usize> = None;
-    let mut i = 0usize;
-    while integ.t < t1 {
-        let t = integ.t;
-        while i < burns.len() && burns[i].t_start + burns[i].duration <= t {
-            i += 1;
+}
+
+/// The segment `propagate` is integrating: its end, the burn flying in it, whether it ends with the tank dry.
+#[derive(Clone, Copy)]
+struct Segment {
+    end: f64,
+    burning: Option<usize>,
+    runs_dry: bool,
+}
+
+/// A propagation that can pause between accepted steps and resume (`advance` with a step budget).
+/// Everything the loop carries from one step to the next lives here, so a run advanced in slices
+/// takes exactly the steps, and computes exactly the numbers, of one run to the end.
+pub struct Propagation {
+    integ: Dop853,
+    coast_step: f64,
+    active: Option<usize>,
+    i: usize,
+    seg: Option<Segment>,
+}
+
+impl Propagation {
+    /// Start at (t0, y0). `h0`: a step size to start with (a resumed replay's next step), else the initial-step heuristic.
+    #[allow(clippy::too_many_arguments)]
+    pub fn start<E: Ephemeris>(ephem: &mut E, fm: &mut ForceModel, y0: &[f64], t0: f64, burns: &[Burn], opts: &PropagateOptions, h0: Option<f64>) -> Result<Propagation, PropagateError> {
+        validate_burns(burns)?;
+        let n_bodies = ephem.count();
+        let nz = fm.z_body.len();
+        let mut rhs = Deriv::new(ephem, fm, opts.rtol, n_bodies, nz);
+        let mut integ = Dop853::new(STATE_SIZE);
+        integ.reset(&mut rhs, t0, y0, h0);
+        if let Some(e) = rhs.take_error() {
+            return Err(PropagateError::Integrator(DopError::Rhs(e)));
         }
-        let next = burns.get(i);
-        let mut seg_end = t1;
-        let mut burning: Option<usize> = None;
-        let mut runs_dry = false;
-        match next {
-            Some(nb) if nb.t_start <= t => {
-                let propellant = integ.y[6] - dry_mass;
-                if propellant <= 0.0 {
-                    i += 1;
-                    continue;
-                }
-                let mdot = nb.thrust / (nb.isp * G0);
-                let requested_end = nb.t_start + nb.duration;
-                let dry_time = t + propellant / mdot;
-                burning = Some(i);
-                if dry_time < requested_end {
-                    if dry_time <= seg_end {
-                        seg_end = dry_time;
-                        runs_dry = true;
+        let coast_step = integ.h;
+        Ok(Propagation { integ, coast_step, active: None, i: 0, seg: None })
+    }
+
+    pub fn t(&self) -> f64 {
+        self.integ.t
+    }
+
+    /// Integrate toward t1 for at most `max_steps` accepted steps. Ok(None): paused (call again);
+    /// Ok(Some(result)): reached t1, or `on_step` stopped it. `burns` and `opts` must be the ones it started with.
+    #[allow(clippy::too_many_arguments)]
+    pub fn advance<E: Ephemeris>(
+        &mut self,
+        ephem: &mut E,
+        fm: &mut ForceModel,
+        t1: f64,
+        burns: &[Burn],
+        opts: &PropagateOptions,
+        max_steps: u64,
+        mut on_step: Option<&mut dyn FnMut(&mut StepView<'_, '_, E>) -> bool>,
+    ) -> Result<Option<PropagateResult>, PropagateError> {
+        let n_bodies = ephem.count();
+        let nz = fm.z_body.len();
+        let dry_mass = opts.dry_mass;
+        let mut rhs = Deriv::new(ephem, fm, opts.rtol, n_bodies, nz);
+        let err = PropagateError::Integrator;
+        let integ = &mut self.integ;
+        // Resuming: the right-hand side flies the active burn again (its fields are set exactly as when it started).
+        if let Some(b) = self.active {
+            rhs.active_index = b as isize;
+            rhs.active = Some(burns[b].clone());
+            let [dx, dy, dz] = burns[b].direction;
+            let inv = 1.0 / (dx * dx + dy * dy + dz * dz).sqrt();
+            rhs.ux = dx * inv;
+            rhs.uy = dy * inv;
+            rhs.uz = dz * inv;
+        }
+        let mut taken: u64 = 0;
+        while integ.t < t1 {
+            let seg = match self.seg {
+                Some(s) => s,
+                None => {
+                    let t = integ.t;
+                    while self.i < burns.len() && burns[self.i].t_start + burns[self.i].duration <= t {
+                        self.i += 1;
                     }
-                } else if requested_end < seg_end {
-                    seg_end = requested_end;
+                    let next = burns.get(self.i);
+                    let mut seg_end = t1;
+                    let mut burning: Option<usize> = None;
+                    let mut runs_dry = false;
+                    match next {
+                        Some(nb) if nb.t_start <= t => {
+                            let propellant = integ.y[6] - dry_mass;
+                            if propellant <= 0.0 {
+                                self.i += 1;
+                                continue;
+                            }
+                            let mdot = nb.thrust / (nb.isp * G0);
+                            let requested_end = nb.t_start + nb.duration;
+                            let dry_time = t + propellant / mdot;
+                            burning = Some(self.i);
+                            if dry_time < requested_end {
+                                if dry_time <= seg_end {
+                                    seg_end = dry_time;
+                                    runs_dry = true;
+                                }
+                            } else if requested_end < seg_end {
+                                seg_end = requested_end;
+                            }
+                        }
+                        Some(nb) if nb.t_start < seg_end => seg_end = nb.t_start,
+                        _ => {}
+                    }
+                    if burning != self.active {
+                        self.active = burning;
+                        rhs.active_index = burning.map(|b| b as isize).unwrap_or(-1);
+                        rhs.active = burning.map(|b| burns[b].clone());
+                        if let Some(b) = burning {
+                            let [dx, dy, dz] = burns[b].direction;
+                            let inv = 1.0 / (dx * dx + dy * dy + dz * dz).sqrt();
+                            rhs.ux = dx * inv;
+                            rhs.uy = dy * inv;
+                            rhs.uz = dz * inv;
+                            self.coast_step = integ.h;
+                            integ.refresh(&mut rhs);
+                            let span = seg_end - t;
+                            if integ.h > span / 8.0 {
+                                integ.h = span / 8.0;
+                            }
+                        } else {
+                            integ.refresh(&mut rhs);
+                            integ.h = self.coast_step;
+                        }
+                        if let Some(e) = rhs.take_error() {
+                            return Err(err(DopError::Rhs(e)));
+                        }
+                    }
+                    let s = Segment { end: seg_end, burning, runs_dry };
+                    self.seg = Some(s);
+                    s
+                }
+            };
+            // integrateTo(segEnd, onStep)
+            while integ.t < seg.end {
+                if taken >= max_steps {
+                    return Ok(None);
+                }
+                integ.step(&mut rhs, seg.end).map_err(err)?;
+                taken += 1;
+                if let Some(cb) = on_step.as_deref_mut() {
+                    let mut view = StepView { integ, rhs: &mut rhs };
+                    let go = cb(&mut view);
+                    if let Some(e) = rhs.take_error() {
+                        return Err(err(DopError::Rhs(e)));
+                    }
+                    if !go {
+                        let mut y = [0.0; 7];
+                        y.copy_from_slice(&integ.y);
+                        return Ok(Some(PropagateResult { t: integ.t, y, accepted: integ.accepted, rejected: integ.rejected, stopped: true }));
+                    }
                 }
             }
-            Some(nb) if nb.t_start < seg_end => seg_end = nb.t_start,
-            _ => {}
-        }
-        if burning != active {
-            active = burning;
-            rhs.active_index = burning.map(|b| b as isize).unwrap_or(-1);
-            rhs.active = burning.map(|b| burns[b].clone());
-            if let Some(b) = burning {
-                let [dx, dy, dz] = burns[b].direction;
-                let inv = 1.0 / (dx * dx + dy * dy + dz * dz).sqrt();
-                rhs.ux = dx * inv;
-                rhs.uy = dy * inv;
-                rhs.uz = dz * inv;
-                coast_step = integ.h;
-                integ.refresh(&mut rhs);
-                let span = seg_end - t;
-                if integ.h > span / 8.0 {
-                    integ.h = span / 8.0;
+            self.seg = None;
+            if seg.runs_dry {
+                integ.y[6] = dry_mass;
+            }
+            if let Some(b) = seg.burning {
+                if integ.t >= burns[b].t_start + burns[b].duration {
+                    self.i += 1;
+                } else if seg.runs_dry {
+                    self.i += 1;
                 }
-            } else {
-                integ.refresh(&mut rhs);
-                integ.h = coast_step;
-            }
-            if let Some(e) = rhs.take_error() {
-                return Err(err(DopError::Rhs(e)));
+            } else if seg.runs_dry {
+                self.i += 1;
             }
         }
-        // integrateTo(segEnd, onStep)
-        while integ.t < seg_end {
-            integ.step(&mut rhs, seg_end).map_err(err)?;
-            if let Some(cb) = on_step.as_deref_mut() {
-                let mut view = StepView { integ: &mut integ, rhs: &mut rhs };
-                let go = cb(&mut view);
-                if let Some(e) = rhs.take_error() {
-                    return Err(err(DopError::Rhs(e)));
-                }
-                if !go {
-                    let mut y = [0.0; 7];
-                    y.copy_from_slice(&integ.y);
-                    return Ok(PropagateResult { t: integ.t, y, accepted: integ.accepted, rejected: integ.rejected, stopped: true });
-                }
-            }
-        }
-        if runs_dry {
-            integ.y[6] = dry_mass;
-        }
-        if let Some(b) = burning {
-            if integ.t >= burns[b].t_start + burns[b].duration {
-                i += 1;
-            } else if runs_dry {
-                i += 1;
-            }
-        } else if runs_dry {
-            i += 1;
-        }
+        let mut y = [0.0; 7];
+        y.copy_from_slice(&integ.y);
+        Ok(Some(PropagateResult { t: integ.t, y, accepted: integ.accepted, rejected: integ.rejected, stopped: false }))
     }
-    let mut y = [0.0; 7];
-    y.copy_from_slice(&integ.y);
-    Ok(PropagateResult { t: integ.t, y, accepted: integ.accepted, rejected: integ.rejected, stopped: false })
 }

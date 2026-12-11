@@ -1,23 +1,41 @@
 import { describe, expect, it } from 'vitest';
 import { cross, dot, ECLIPTIC_POLE_ICRF, keplerPropagate, norm, sub, type Vec3 } from '../src/planning/kepler';
 import { lambertStats, solveLambert } from '../src/planning/lambert';
-import { FixedBodies, propagate } from '../src/physics/spacecraft';
 
 /**
- * Independent check with the game's DOP853 propagator (rtol 1e-14) about a
- * fixed Sun, in AU / solar time units scaled to SI. Used where the
- * universal-variable Kepler propagator is itself ill-conditioned (hyperbolas at
- * hundreds of times escape speed).
+ * Independent check by direct integration (an adaptive Dormand-Prince 5(4)
+ * integrator in AU / solar time units, test-only: the game's integrator is the
+ * Rust core's). Used where the universal-variable Kepler propagator is itself
+ * ill-conditioned (hyperbolas at hundreds of times escape speed).
  */
-function dop853Residual(r1: Vec3, r2: Vec3, v1: Vec3, tof: number): number {
-  const AU = 1.495978707e11;
-  const mu = 1.32712440018e20;
-  const TU = Math.sqrt((AU * AU * AU) / mu);
-  const VU = AU / TU;
-  const eph = new FixedBodies([{ gm: mu, position: [0, 0, 0] }]);
-  const y0 = [r1[0] * AU, r1[1] * AU, r1[2] * AU, v1[0] * VU, v1[1] * VU, v1[2] * VU, 1];
-  const y = propagate(eph, y0, 0, tof * TU, [], { rtol: 1e-14 }).y;
-  return norm(sub([y[0] / AU, y[1] / AU, y[2] / AU], r2)) / norm(r2);
+function integratedResidual(r1: Vec3, r2: Vec3, v1: Vec3, tof: number): number {
+  const f = (y: number[]): number[] => {
+    const r = Math.sqrt(y[0] * y[0] + y[1] * y[1] + y[2] * y[2]);
+    const k = -1 / (r * r * r);
+    return [y[3], y[4], y[5], k * y[0], k * y[1], k * y[2]];
+  };
+  const A = [[], [1 / 5], [3 / 40, 9 / 40], [44 / 45, -56 / 15, 32 / 9], [19372 / 6561, -25360 / 2187, 64448 / 6561, -212 / 729], [9017 / 3168, -355 / 33, 46732 / 5247, 49 / 176, -5103 / 18656], [35 / 384, 0, 500 / 1113, 125 / 192, -2187 / 6784, 11 / 84]];
+  const B5 = [35 / 384, 0, 500 / 1113, 125 / 192, -2187 / 6784, 11 / 84, 0];
+  const B4 = [5179 / 57600, 0, 7571 / 16695, 393 / 640, -92097 / 339200, 187 / 2100, 1 / 40];
+  let y = [...r1, ...v1];
+  let t = 0;
+  let h = tof / 1000;
+  const tol = 1e-13;
+  for (let n = 0; t < tof && n < 2_000_000; n++) {
+    if (t + h > tof) h = tof - t;
+    const k: number[][] = [];
+    for (let st = 0; st < 7; st++) k.push(f(y.map((x, q) => x + h * A[st].reduce((a, c, m) => a + c * k[m][q], 0))));
+    const y5 = y.map((x, q) => x + h * B5.reduce((a, c, m) => a + c * k[m][q], 0));
+    const y4 = y.map((x, q) => x + h * B4.reduce((a, c, m) => a + c * k[m][q], 0));
+    let err = 0;
+    for (let q = 0; q < 6; q++) err = Math.max(err, Math.abs(y5[q] - y4[q]) / (tol * (1 + Math.max(Math.abs(y[q]), Math.abs(y5[q])))));
+    if (err <= 1) {
+      t += h;
+      y = y5;
+    }
+    h *= Math.min(5, Math.max(0.2, 0.9 * Math.pow(err || 1e-10, -1 / 5)));
+  }
+  return norm(sub([y[0], y[1], y[2]], r2)) / norm(r2);
 }
 
 /** Deterministic PRNG (mulberry32). */
@@ -185,9 +203,9 @@ describe('Izzo Lambert solver', () => {
         solutions++;
         const res = residual(r1, r2, s.v1, s.v2, tof, mu);
         if (res.dr > 1e-9) {
-          // Kepler check ill-conditioned (or a real failure): settle it with DOP853.
+          // Kepler check ill-conditioned (or a real failure): settle it by direct integration.
           dopChecks++;
-          res.dr = dop853Residual(r1, r2, s.v1, tof);
+          res.dr = integratedResidual(r1, r2, s.v1, tof);
           res.dv = 0;
         }
         if (tof < 0.01) {

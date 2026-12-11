@@ -1,15 +1,18 @@
 /**
- * The app's single adapter to src/physics. Nothing else in src/app imports from
- * the physics modules, so API additions (new bodies, integrator changes) are
- * absorbed here. Body count and order always come from the data.
+ * The app's single adapter to src/physics (body data, the ephemeris's chunk
+ * evaluation, shared types). Nothing else in src/app imports from the physics
+ * modules. Body count and order always come from the data.
  *
- * Used on both threads: the worker builds chunks and propagates spacecraft; the
- * main thread installs transferred chunks and evaluates them, and never builds.
+ * The physics itself runs in the Rust core (WebAssembly): it builds every
+ * ephemeris chunk and flies every trajectory. TypeScript only evaluates chunks
+ * the core built (polynomial evaluation, for drawing and for the planner's
+ * Lambert grid), which test/ephemeris-golden.test.ts pins to the golden digests.
  */
 import { ChebyshevEphemeris } from '../physics/chebyshev-ephemeris';
-import { assetBoundaries, CHECKPOINT_ASSET_URL, installCheckpointAsset } from '../physics/checkpoint-asset';
+import { assetBoundaries } from '../physics/checkpoint-asset';
 import { J2000_BODIES, type BodyData } from '../physics/solar-system';
-export type { Burn } from '../physics/spacecraft';
+export type { Burn } from '../physics/types';
+export { CHECKPOINT_ASSET_URL } from '../physics/checkpoint-asset';
 
 export interface BodyInfo {
   readonly index: number;
@@ -118,7 +121,7 @@ export class Ephemeris {
     return true;
   }
 
-  /** The physics Ephemeris (for the mission world; do not propagate on the main thread). */
+  /** The underlying Chebyshev ephemeris (evaluation only). */
   get physics(): ChebyshevEphemeris {
     return this.eph;
   }
@@ -138,54 +141,9 @@ export const BODY_DATA: readonly BodyData[] = J2000_BODIES;
 export type { BodyData };
 
 /**
- * Ephemeris used by the replay worker: the real ChebyshevEphemeris with the
- * shipped checkpoint asset installed, so any chunk between 1950 and 2100 is
- * built directly from its nearest checkpoint (a flight's span is available in
- * a few chunk builds, not by integrating outward from J2000). Chunks are
- * bit-identical either way, so replay results do not depend on who built them.
+ * An ephemeris whose missing chunks come from `source` (the planner worker: the
+ * Rust core builds them, CoreEngine.ensureChunk). Only evaluates.
  */
-export class ReplayEphemeris {
-  readonly physics = new ChebyshevEphemeris(J2000_BODIES);
-  readonly chunkLength = this.physics.layout.chunkLength;
-
-  /** Fetch and install the checkpoint asset. Without it chunks are still correct, only slower to build. */
-  async loadCheckpoints(): Promise<void> {
-    const res = await fetch(CHECKPOINT_ASSET_URL);
-    if (!res.ok) throw new Error(`checkpoint asset: HTTP ${res.status}`);
-    installCheckpointAsset(this.physics, J2000_BODIES, new Uint8Array(await res.arrayBuffer()));
-  }
-
-  /** Install checkpoints from bytes (tests, Node). */
-  installCheckpoints(bytes: Uint8Array): void {
-    installCheckpointAsset(this.physics, J2000_BODIES, bytes);
-  }
-
-  chunkIndex(t: number): number {
-    return this.physics.chunkIndex(t);
-  }
-
-  has(k: number): boolean {
-    return this.physics.hasChunk(k);
-  }
-
-  add(k: number, coeffs: Float64Array): void {
-    if (!this.physics.hasChunk(k)) this.physics.addChunk(k, coeffs);
-  }
-
-  /** Build every chunk covering [ta, tb]; returns the indices that were newly built. */
-  ensure(ta: number, tb: number): number[] {
-    const before = new Set(this.physics.builtChunks());
-    this.physics.ensure(ta, tb);
-    return this.physics.builtChunks().filter((k) => !before.has(k));
-  }
-
-  /** Drop built chunks (checkpoints are kept, so they rebuild quickly). */
-  evict(ks: Iterable<number>): number {
-    return this.physics.evict(ks);
-  }
-
-  /** Copy of chunk k for transfer. */
-  copy(k: number): Float64Array | undefined {
-    return this.physics.getChunk(k)?.slice();
-  }
+export function sourcedEphemeris(source: (k: number) => Float64Array): ChebyshevEphemeris {
+  return new ChebyshevEphemeris(J2000_BODIES, { source });
 }

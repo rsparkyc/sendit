@@ -10,7 +10,7 @@
  * between the orbit normal r x v and the plane normal.
  */
 
-/** Relative position and velocity of the craft about the plane's centre body at one sample. */
+/** Relative position and velocity of the craft about the plane's center body at one sample. */
 export interface RelSample {
   t: number;
   /** x y z vx vy vz relative to the reference body, m and m/s (any inertial axes). */
