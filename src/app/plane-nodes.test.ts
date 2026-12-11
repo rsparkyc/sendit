@@ -99,4 +99,32 @@ describe('crossingsNear / groupCrossings', () => {
     expect(g[1]).toEqual([1]);
     expect(g[2].length).toBe(38);
   });
+  it('groups exactly as re-scanning each run would, in linear time', () => {
+    // The previous implementation, kept as the reference.
+    const slow = (cs: readonly { inclinationDeg: number }[], tolDeg = 0.5) => {
+      const out: number[][] = [];
+      let run: number[] = [];
+      const flush = () => { if (run.length >= 4) out.push(run); else for (const i of run) out.push([i]); run = []; };
+      cs.forEach((c, i) => {
+        if (run.length) {
+          const incs = [...run.map((j) => cs[j].inclinationDeg), c.inclinationDeg];
+          if (Math.max(...incs) - Math.min(...incs) > tolDeg) flush();
+        }
+        run.push(i);
+      });
+      flush();
+      return out;
+    };
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    for (const spread of [0.05, 0.3, 1, 5]) {
+      const cs = Array.from({ length: 2000 }, (_, i) => ({ ...many[0], t: i, inclinationDeg: 28 + spread * rnd() }));
+      expect(groupCrossings(cs)).toEqual(slow(cs));
+    }
+    // A parking orbit's worth of crossings in one run (this took seconds when each crossing re-scanned the run).
+    const big = Array.from({ length: 100_000 }, (_, i) => ({ ...many[0], t: i }));
+    const t0 = performance.now();
+    expect(groupCrossings(big)).toHaveLength(1);
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
 });

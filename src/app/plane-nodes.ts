@@ -96,16 +96,18 @@ export function crossingsNear(crossings: readonly PlaneCrossing[], t: number, ma
 export function groupCrossings(crossings: readonly PlaneCrossing[], tolDeg = 0.5): number[][] {
   const out: number[][] = [];
   let run: number[] = [];
+  // The run's inclination range, kept as it grows: a parking orbit can give tens of thousands of
+  // crossings in one run, and re-scanning the run per crossing froze the page for seconds.
+  let lo = 0, hi = 0;
   const flush = () => {
     if (run.length >= 4) out.push(run);
     else for (const i of run) out.push([i]);
     run = [];
   };
   crossings.forEach((c, i) => {
-    if (run.length) {
-      const incs = [...run.map((j) => crossings[j].inclinationDeg), c.inclinationDeg];
-      if (Math.max(...incs) - Math.min(...incs) > tolDeg) flush();
-    }
+    const inc = c.inclinationDeg;
+    if (run.length && Math.max(hi, inc) - Math.min(lo, inc) > tolDeg) flush();
+    if (run.length) { lo = Math.min(lo, inc); hi = Math.max(hi, inc); } else lo = hi = inc;
     run.push(i);
   });
   flush();

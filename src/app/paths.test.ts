@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deriveMeta } from './body-meta';
-import { anchorSegments, bodyPath, trajectoryPath, type FrameContext } from './paths';
+import { anchorSegments, bodyPath, trajectoryPath, trajectoryPathJob, type FrameContext } from './paths';
 import { BODIES, Ephemeris } from './physics';
 import { stateAt, trajectoryFrom } from './trajectory';
 
@@ -51,6 +51,25 @@ describe('paths', () => {
       expect(fp.points[3 * i]).toBeCloseTo(1e8 + 1000, 1);
       expect(Math.abs(fp.points[3 * i + 1])).toBeLessThan(1e-2);
     }
+  });
+
+  it('the sliced trajectory path is the same as the one-go path, bit for bit', () => {
+    const data: number[] = [];
+    for (let i = 0; i <= 3000; i++) {
+      const t = i * 0.01;
+      const r = 1e8 + 1000 + i;
+      data.push(t, OFFSET + r * Math.cos(t), r * Math.sin(t), i, -r * Math.sin(t), r * Math.cos(t), 0);
+    }
+    const tr = trajectoryFrom(Float64Array.from(data));
+    const spec = { kind: 'rotating', center: 0, secondary: 1 } as const;
+    const whole = trajectoryPath(ctx, spec, tr);
+    const job = trajectoryPathJob(ctx, spec, tr);
+    let sliced = null;
+    let slices = 0;
+    while (!(sliced = job.step(-1))) slices++; // an expired deadline: one 256-sample block per step
+    expect(slices).toBeGreaterThan(5);
+    expect(sliced.times).toEqual(whole.times);
+    expect(sliced.points).toEqual(whole.points);
   });
 
   it('anchored float32 segments keep meter precision far from the origin', () => {
