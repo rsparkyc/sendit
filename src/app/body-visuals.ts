@@ -219,7 +219,7 @@ export class BodyVisuals {
         old.dispose();
       }
       // High-tier widths (written by scripts/make-planet-textures.py; 2048 unless listed).
-      const hiWidth = ['tethys', 'dione', 'rhea', 'iapetus'].includes(b.id) ? 1024 : 2048;
+      const hiWidth = ['tethys', 'dione', 'rhea', 'iapetus', 'mimas', 'enceladus'].includes(b.id) ? 1024 : 2048;
       const e: BodyEntry = {
         index: i, id: b.id, mesh, material, baseColor, rotation: IAU_ROTATION[b.id], tiers: tiersFor(b.id, hiWidth), shown: -1,
         fadeFrom: null, fadeStart: 0, uPrev: { value: null }, uBlend: { value: 1 },
@@ -234,6 +234,7 @@ export class BodyVisuals {
       this.earth.material.emissive.setRGB(0, 0, 0);
     }
     if (this.earth?.material) this.makeAtmosphere(this.earth);
+    this.loadSunMap(this.entries.find((e) => e.index === lightBody));
     const saturn = this.entries.find((e) => e.id === 'saturn');
     if (saturn) this.ring = this.makeRing(saturn);
     if (typeof window !== 'undefined') (window as { senditVisuals?: BodyVisuals }).senditVisuals = this; // tests
@@ -605,6 +606,27 @@ export class BodyVisuals {
     const tex = pick >= 0 ? this.clouds[pick].tex : null;
     this.cloudMat.alphaMap = tex;
     if (had !== (tex !== null)) this.cloudMat.needsUpdate = true;
+  }
+
+  /**
+   * The Sun keeps the unlit material scene.ts gave it; its one photosphere map (1024 wide) is put on that
+   * material once the page has gone idle, and only if it is a plain unlit (MeshBasicMaterial) one.
+   */
+  private loadSunMap(e: BodyEntry | undefined): void {
+    const sunUrl = url('sun-hi');
+    const mat = e?.mesh.material;
+    if (!sunUrl || !(mat instanceof THREE.MeshBasicMaterial) || typeof window === 'undefined') return;
+    const go = () =>
+      this.fetchTexture({ width: 1024, url: sunUrl, remote: false }, new AbortController().signal)
+        .then(({ tex, gpu }) => {
+          mat.map = tex;
+          mat.color.setRGB(1, 1, 1); // the map carries the color; tinting it with the flat color darkens it
+          mat.needsUpdate = true;
+          this.stats.gpuBytes += gpu;
+        })
+        .catch(() => {}); // flat color stays
+    const wait = () => (this.idle ? go() : setTimeout(wait, 500));
+    setTimeout(wait, 1000);
   }
 
   private async fetchTexture(spec: TierSpec, signal: AbortSignal, linear = false): Promise<{ tex: THREE.Texture; bytes: number; gpu: number }> {

@@ -589,7 +589,10 @@ above the wanted one about five seconds after they stop being wanted. Tiers wide
 `MAX_TEXTURE_SIZE` are never fetched. Phones (touch, screen under 900 px) stop at 4096 unless the
 browser reports at least 4 GB of memory, and even then take 8192 only when the body is more than
 1400 CSS px in radius on screen; devices reporting under 2 GB stay on the bundled tiers. Sources and
-licenses: `src/assets/planets/CREDITS.md` (also served as `/credits.html`, linked from the app).
+licenses: `src/assets/planets/CREDITS.md` (also served as `/credits.html`, linked from the app). Most maps
+are public-domain mission mosaics; the Sun, Venus, Saturn, Uranus and Neptune, which have none, use
+Solar System Scope maps under CC BY 4.0 (credited there). The Sun's single 1024 tier goes on its unlit
+material once the page is idle. Only the five small Uranian moons stay flat-colored.
 
 **Atmosphere and clouds** (`src/app/atmosphere.ts`). Earth has an atmosphere shell 80 km up, drawn
 from inside and additively with an analytic scattering approximation (blue limb on the day side, a warm
