@@ -3,7 +3,7 @@
  * object (the plan is immutable), so "did the plan change" is an identity
  * check and the replay client sees each edit exactly once.
  */
-import { initialPlan, missionById, missionForLoadedPlan, MISSIONS, withLaunch, withLaunchRule, withStateStart, type LaunchDefaults } from './missions';
+import { HISTORICAL_VIEW_ONLY, initialPlan, isHistorical, missionById, missionForLoadedPlan, MISSIONS, withLaunch, withLaunchRule, withStateStart, type LaunchDefaults } from './missions';
 import { PHYSICS_MODEL, type MissionPlan, type PlanFrame, type Spacecraft } from './mission-layer';
 import { addNode, addSeparation, disableNode, enableNode, moveSeparation, nodesOf, removeNode, removeSeparation, separationOffer, setSpacecraft, setStages, updateNode, type ManeuverNode, type Vec3 } from './nodes';
 import type { AppState, Store } from './store';
@@ -95,6 +95,11 @@ export class Editor {
   }
 
   private commit(plan: MissionPlan, extra: Partial<AppState> = {}, key: string | null = null): void {
+    if (plan !== this.plan && isHistorical(this.store.get().missionId)) {
+      // Historical missions are view-only: their plan is the pre-built reconstruction.
+      this.store.set({ notice: HISTORICAL_VIEW_ONLY });
+      return;
+    }
     if (plan === this.plan && !('parked' in extra) && !('nodeNames' in extra)) {
       this.store.set(extra);
       return;
@@ -147,6 +152,10 @@ export class Editor {
   }
 
   setStateStart(center: string, epoch: number, state: number[]): void {
+    if (isHistorical(this.store.get().missionId)) {
+      this.store.set({ notice: HISTORICAL_VIEW_ONLY });
+      return;
+    }
     const def = missionById(this.store.get().missionId)?.def;
     if (def && (def.rules.launchOnly || def.start.kind === 'launch')) {
       this.store.set({ notice: `“${def.title}” starts with a launch; a free start is available in Sandbox.` });

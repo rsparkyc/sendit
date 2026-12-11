@@ -378,6 +378,38 @@ achievability, not optima.
 - *Physics model.* The ascent constants are part of the physics model: a change needs a
   `PHYSICS_MODEL` bump.
 
+## Historical missions (`src/mission/historical.ts`)
+
+View-only reconstructions of real gravity-assist tours, listed in the mission picker under
+"Historical missions": MESSENGER (2004-2011) and Parker Solar Probe (2018-2024). Each is an
+ordinary plan (format 3: a vehicle launch, the liquid upper stage's departure burn, a solid kick
+stage burned to depletion, then one spacecraft burn per leg) flown by the unchanged physics.
+Picking one loads the pre-built plan; edits are refused with a notice, nothing is scored, and the
+leaderboard panel is hidden (the entry has no mission definition). A shared link opens as the
+historical mission only if it carries the exact pre-built plan; anything else opens in Sandbox.
+
+- **Vehicles.** `HISTORICAL_VEHICLES` in `vehicles.ts`: Delta II 7925H (Star 48B third stage)
+  and Delta IV Heavy + Star 48BV, approximate public figures. Kept out of `VEHICLES` so the
+  pinned ascent cases and the payload calibration do not change.
+- **How the plans were made** (offline; nothing is solved at runtime):
+  1. A patched-conic design with the historical encounter dates fixed
+     (`test/helpers/historical-design.ts`): launch v-infinity, one deep-space manoeuvre per leg
+     (MESSENGER's at the historical DSM dates), flyby B-plane angles (and, for Parker, periapsis
+     altitudes and DSM times) optimised by multistart Nelder-Mead. The optimum is pinned in
+     `test/historical-solve.test.ts`. For MESSENGER it lands close to the flown mission: C3
+     16.4 km²/s², DSMs 318 / 216 / 73 / 251 / 179 m/s against the flown 316 / 226 / 72 / 247 / 178.
+  2. The N-body realisation (`test/helpers/historical-solver.ts`): a launch whose parking plane
+     holds the departure asymptote, the departure burns, then per leg a spacecraft burn corrected
+     (planning corrector, then Newton on the full replay) so the next flyby has the design's
+     B-plane point at the historical periapsis time. MESSENGER ends with a retrograde insertion
+     burn into a 200 × 15 193 km polar-ish orbit at Mercury.
+  3. `SOLVE_HISTORICAL=1 ONLY=messenger|parker pnpm vitest run test/historical-solve.test.ts`
+     writes `src/mission/data/historical-plans.json` (encoded plan, replay digest, achieved
+     encounters). `test/historical.test.ts` replays each plan and checks the digest and that every
+     flyby is within a day of the historical date.
+- **A physics or ephemeris change** changes these replays like any other: re-run the solver (the
+  plan strings carry the physics model and data fingerprint).
+
 ## Flight-plan editor (`src/app/`)
 
 The main page is the game's core loop: an editable mission plan, replayed live.

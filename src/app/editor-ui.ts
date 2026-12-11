@@ -27,7 +27,7 @@ import { formatDistance, formatSpeed } from './format';
 import { fmtAngle, fmtDv, fmtDvFine, fmtMass, tidyDetail, siteName } from './numfmt';
 import {
   LAUNCH_SITES, PAR_SCORE, allowedSites, briefingText, missionForSite, siteOption, azimuthAllowed, azimuthForInclination, groundRelativeAzimuthDeg, launchPlane, launchSite, planErrors, errorCount, simulationStartOffset, snapSeparationTime,
-  type BriefingDistance, type MissionDefinition, type MissionPlan, type Objective, type PlanFrame,
+  type BriefingDistance, type HistoricalMission, type MissionDefinition, type MissionPlan, type Objective, type PlanFrame,
 } from './mission-layer';
 
 /** The mission as flown from the plan's launch site (that site's limits); unchanged for a free start. */
@@ -52,7 +52,7 @@ import { LaunchFeedback } from './vehicle-ui';
 import { clampAzimuth, corridorLabel } from './launch-limits';
 import { BODIES, bodyIndex } from './physics';
 import type { AppState, Store } from './store';
-import { calendarToTdb, DAY, formatCalendar, parseCalendar, tdbToCalendar } from './time';
+import { calendarToTdb, DAY, formatCalendar, parseCalendar, tdbToCalendar, tdbToUtc, utcMsToTdb } from './time';
 
 export interface UiContext {
   store: Store<AppState>;
@@ -127,7 +127,7 @@ export class MissionPanel {
       group.append(el('option', { value: m.id, textContent: m.title }));
     }
     this.sel.onchange = () => {
-      if (ctx.store.get().plan.burns.length > 0 && !confirm('Start this mission with a fresh plan? The current plan stays in its share link only.')) {
+      if (ctx.store.get().plan.burns.length > 0 && !missionById(ctx.store.get().missionId)?.historical && !confirm('Start this mission with a fresh plan? The current plan stays in its share link only.')) {
         this.sel.value = ctx.store.get().missionId;
         return;
       }
@@ -205,12 +205,38 @@ export class MissionPanel {
         setText(this.par, `Par (the best site's reference solution): Δv ${fmtDv(sc.deltaVRef)}, ${(sc.timeRef / DAY).toFixed(1)} d.${vehicleNote}${siteNote} Matching par scores ${PAR_SCORE.toLocaleString('en-US')}; less Δv and less time score higher. Leaderboards also rank by total Δv alone and by time alone.`);
         const issues = conformance(m, s.plan);
         setText(this.rules, issues.length ? `Mission rules: ${issues.map((i) => i.message).join('; ')}` : '');
+      } else if (m?.historical) {
+        this.renderHistorical(m.historical);
       } else {
         setText(this.score, 'Sandbox: no objectives.');
         setText(this.par, '');
         setText(this.rules, '');
       }
     }
+  }
+
+  /** A historical mission: the vehicle, how faithful the reconstruction is, and its flybys (tap to jump there). */
+  private renderHistorical(h: HistoricalMission): void {
+    const s = this.ctx.store.get();
+    this.objectives.replaceChildren();
+    this.objectives.append(el('li', { className: 'obj hist-info' }, el('span', { className: 'otext' }, el('b', { textContent: `Launch: ${h.vehicle}` }), el('br'), el('small', { textContent: h.note }))));
+    for (const e of h.events) {
+      const go = el('button', { className: 'btn small hist-go', type: 'button', textContent: 'Go', title: `Jump to ${e.label}` });
+      go.onclick = () => this.ctx.store.set({ t: e.t, paused: true, loadingTarget: e.t });
+      const got = tdbToUtc(e.t);
+      const gotText = got ? formatCalendar(got, false) : '';
+      const dd = (e.t - utcMsToTdb(Date.parse(e.historicalDate))) / DAY;
+      this.objectives.append(
+        el('li', { className: 'obj hist-event' },
+          go,
+          el('span', { className: 'otext' }, el('b', { textContent: e.label }), el('br'),
+            el('small', { textContent: `Historical ${e.historicalDate.slice(0, 10)}, ${e.historicalAltitudeKm.toLocaleString('en-US')} km · here ${gotText} UTC (${Math.abs(dd) < 0.05 ? 'same day' : `${dd > 0 ? '+' : ''}${dd.toFixed(1)} d`}), ${Math.round(e.altitudeKm).toLocaleString('en-US')} km` }))));
+    }
+    setText(this.score, `View-only reconstruction · spacecraft Δv ${fmtDv(h.spacecraftDeltaV)}`);
+    this.score.className = 'score';
+    setText(this.par, 'Not scored and not on the leaderboard. Editing is off; pick Sandbox to fly your own.');
+    setText(this.rules, '');
+    void s;
   }
 }
 

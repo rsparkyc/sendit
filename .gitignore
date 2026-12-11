@@ -8,5 +8,6 @@ dist-server
 .claude/worktrees/
 campaign-solve-logs
 public/core/
+solve-*.log
 .texture-sources/
 public/textures/

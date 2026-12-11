@@ -9,6 +9,7 @@
  */
 import { CAMPAIGN, checkPlanConformance, DEFAULT_ASCENT_TIME_S, initialMissionPlan, launchToParams, makePlan, type CompleteMission, type ConformanceIssue, type MissionPlan, type Spacecraft } from './mission-layer';
 import { calendarToTdb, DAY } from './time';
+import { encodePlan, HISTORICAL, type HistoricalMission } from './mission-layer';
 
 export interface SpacecraftPreset {
   id: string;
@@ -44,6 +45,8 @@ export interface MissionEntry {
   launch: LaunchDefaults;
   duration: number;
   craft: Spacecraft;
+  /** A historical mission: a pre-built plan to watch, view-only, never scored. */
+  historical?: HistoricalMission;
 }
 
 const JAN_2027 = calendarToTdb({ year: 2027, month: 1, day: 10, hour: 12, minute: 0, second: 0 });
@@ -80,7 +83,26 @@ export const MISSIONS: readonly MissionEntry[] = [
       craft: m.spacecraft,
     };
   }),
+  ...HISTORICAL.map((h): MissionEntry => {
+    const st = h.plan.start;
+    return {
+      id: `historical-${h.id}`,
+      title: h.title,
+      def: null,
+      blurb: h.description,
+      chapter: 'Historical missions',
+      launch: st.kind === 'launch' ? { site: st.site, time: st.params[0], azimuthDeg: st.params[1], altitudeM: st.params[2] } : { site: 'cape-canaveral', time: h.plan.epoch, azimuthDeg: 90, altitudeM: 200e3 },
+      duration: h.plan.duration,
+      craft: h.plan.spacecraft,
+      historical: h,
+    };
+  }),
 ];
+
+/** True for a historical mission (view-only). */
+export function isHistorical(id: string): boolean {
+  return !!missionById(id)?.historical;
+}
 
 export function missionById(id: string): MissionEntry | undefined {
   return MISSIONS.find((m) => m.id === id);
@@ -95,6 +117,7 @@ export function launchParams(l: LaunchDefaults): number[] {
 
 /** A fresh plan for a mission: its default start, spacecraft and duration, no burns. */
 export function initialPlan(m: MissionEntry, fingerprint: string): MissionPlan {
+  if (m.historical) return m.historical.plan;
   if (m.def) return initialMissionPlan(m.def, fingerprint);
   return makePlan({
     data: fingerprint,
@@ -189,6 +212,11 @@ export function spacecraftIssues(entry: MissionEntry, plan: MissionPlan): string
  */
 export function missionForLoadedPlan(missionId: string | undefined, plan: MissionPlan): { missionId: string; notice: string | null } {
   const entry = missionById(missionId ?? '') ?? MISSIONS[0];
+  if (entry.historical) {
+    // Only the exact pre-built plan is the historical mission; anything else is the player's own flight.
+    if (encodePlan(plan) === encodePlan(entry.historical.plan)) return { missionId: entry.id, notice: null };
+    return { missionId: 'sandbox', notice: `This plan is not the pre-built "${entry.title}" flight, so it opened in Sandbox.` };
+  }
   const issues = conformance(entry, plan);
   if (issues.length === 0) return { missionId: entry.id, notice: null };
   return { missionId: 'sandbox', notice: `This plan does not follow the rules of "${entry.title}" (${issues[0].message}${issues.length > 1 ? `, and ${issues.length - 1} more` : ''}), so it opened in Sandbox and is not scored as that mission.` };
@@ -199,3 +227,5 @@ export function craftPerformance(sc: Spacecraft): { engine: number; twr: number;
   const g0 = 9.80665;
   return sc.engines.map((e, engine) => ({ engine, twr: e.thrust / (sc.wetMass * g0), dv: e.isp * g0 * Math.log(sc.wetMass / sc.dryMass) }));
 }
+
+export const HISTORICAL_VIEW_ONLY = 'Historical missions are view-only: watch the pre-built flight. Pick Sandbox (or a campaign mission) to fly your own.';
