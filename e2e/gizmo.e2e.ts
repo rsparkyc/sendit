@@ -536,3 +536,54 @@ test.describe('maneuver gizmo, held still', () => {
     expect(await page.evaluate(() => (window as any).sendit.store.get().replay.preview)).toBeNull();
   });
 });
+
+// The owner's report after #116: during a burn-time drag the gizmo followed the pointer off the orbit line and only
+// snapped back onto it on release. The gizmo is drawn at the point the drag chose on the trajectory, every move.
+for (const touch of [false, true]) {
+  test.describe(`maneuver gizmo time drag, ${touch ? 'phone' : 'desktop'}`, () => {
+    test.use(touch ? { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 800 } });
+    test('the grip stays on the trajectory while the pointer wanders off it', async ({ page }) => {
+      await setup(page, touch);
+      const before = await node0(page);
+      const depth = await undoDepth(page);
+      const g = await center(page, 'gizmo-time');
+      const target = await page.evaluate((t) => (window as any).sendit.screenAt(t, true), before.t + 600);
+      expect(target, 'a later trajectory point is on screen').not.toBeNull();
+      // Along the path's chord toward the target, but 40 px off to one side.
+      const l = Math.hypot(target.x - g.x, target.y - g.y);
+      const nx = -(target.y - g.y) / l, ny = (target.x - g.x) / l;
+      const fire = (type: string, x: number, y: number, buttons: number) => page.evaluate(({ type, x, y, buttons, g, touch }) => {
+        const w = window as any;
+        w.__gzT ??= document.elementFromPoint(g.x, g.y);
+        w.__gzT.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 9400, pointerType: touch ? 'touch' : 'mouse', isPrimary: true, clientX: x, clientY: y, button: type === 'pointermove' ? -1 : 0, buttons }));
+      }, { type, x, y, buttons, g, touch });
+      await page.evaluate(() => { (Element.prototype as any).setPointerCapture = () => {}; (Element.prototype as any).releasePointerCapture = () => {}; });
+      await fire('pointerdown', g.x, g.y, 1);
+      let p = { x: g.x, y: g.y };
+      for (let k = 1; k <= 12; k++) {
+        const off = 40 * Math.min(1, k / 4);
+        p = { x: g.x + ((target.x - g.x) * k) / 12 + nx * off, y: g.y + ((target.y - g.y) * k) / 12 + ny * off };
+        await fire('pointermove', p.x, p.y, 1);
+        if (k < 4) continue;
+        // Right after the move (no frame or replay in between) and a frame later: the grip is on the drawn line at
+        // the node's time, and the pointer is off it.
+        for (let f = 0; f < 2; f++) {
+          const r = await page.evaluate(() => {
+            const w = (window as any).sendit;
+            const b = document.querySelector('[data-testid="gizmo-time"]')!.getBoundingClientRect();
+            const n = w.nodesOf()[0].node;
+            return { gx: b.x + b.width / 2, gy: b.y + b.height / 2, m: w.screenAt(n.t, true) };
+          });
+          expect(r.m, `step ${k}: the node's point is drawn`).not.toBeNull();
+          expect(Math.hypot(r.gx - r.m.x, r.gy - r.m.y), `step ${k} frame ${f}: grip on the trajectory`).toBeLessThan(2);
+          expect(Math.hypot(r.gx - p.x, r.gy - p.y), `step ${k}: the pointer is off the line`).toBeGreaterThan(15);
+          await page.evaluate(() => new Promise((res) => requestAnimationFrame(res)));
+        }
+      }
+      await fire('pointerup', p.x, p.y, 0);
+      const after = await node0(page);
+      expect(Math.abs(after.t - before.t), 'the node moved along the path').toBeGreaterThan(30);
+      expect(await undoDepth(page), 'one drag, one undo step').toBe(depth + 1);
+    });
+  });
+}

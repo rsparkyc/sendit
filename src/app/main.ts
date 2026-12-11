@@ -932,7 +932,7 @@ const pickScreen = { x: 0, y: 0 };
  * Mission time a node drag moves to: the nearest point within a short stretch of drawn path around mission time
  * `fromT` (path-drag.ts), so the node slides along its revolution instead of jumping to another one drawn nearby.
  */
-function dragTrajectory(x: number, y: number, fromT: number, prevX: number, prevY: number): number | null {
+function dragTrajectory(x: number, y: number, fromT: number, prevX: number, prevY: number): { t: number; at: { x: number; y: number } | null } | null {
   const path = trajectoryPathCache;
   if (!path || path.times.length === 0) return null;
   const rect = canvas.getBoundingClientRect();
@@ -943,7 +943,7 @@ function dragTrajectory(x: number, y: number, fromT: number, prevX: number, prev
   };
   const epoch = store.get().plan.epoch;
   const i = dragSampleIndex(at, path.times.length, sampleIndexAt(path.times, fromT + epoch), x, y, dragReach(prevX, prevY, x, y));
-  return i < 0 ? null : path.times[i] - epoch;
+  return i < 0 ? null : { t: path.times[i] - epoch, at: at(i) };
 }
 
 /** "T+… · alt … km · … m/s (Earth)": the point's mission time, altitude and speed relative to its reference body. */
@@ -1057,8 +1057,8 @@ const gizmo = new ManeuverGizmo({
     editor.updateNode(i, { dv: [dv[0], dv[1], dv[2]] }, 'gizmo');
   },
   timeAt(x, y, drag) {
-    const t = drag ? dragTrajectory(x, y, drag.t, drag.px, drag.py) : pickTrajectory(x, y, 80);
-    return t === null || t < simulationStartOffset(store.get().plan.start) ? null : t;
+    const hit = drag ? dragTrajectory(x, y, drag.t, drag.px, drag.py) : (() => { const t = pickTrajectory(x, y, 80); return t === null ? null : { t, at: null }; })();
+    return hit === null || hit.t < simulationStartOffset(store.get().plan.start) ? null : hit;
   },
   setTime(i, t) {
     editor.updateNode(i, { t }, 'gizmo');

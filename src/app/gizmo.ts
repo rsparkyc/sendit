@@ -40,9 +40,10 @@ export interface GizmoHost {
   /**
    * Mission time of the trajectory point nearest a client point, or null. With `drag` (the node's current time and
    * the previous pointer position), only the stretch of path near that time is searched, so a drag slides the node
-   * continuously and never jumps to another revolution drawn nearby.
+   * continuously and never jumps to another revolution drawn nearby. `at` is that point's client position (null when
+   * it is not drawn): during a drag the gizmo is drawn there, on the line, wherever the pointer wanders.
    */
-  timeAt(x: number, y: number, drag?: { t: number; px: number; py: number }): number | null;
+  timeAt(x: number, y: number, drag?: { t: number; px: number; py: number }): { t: number; at: { x: number; y: number } | null } | null;
   /** Set node i's time; returns the node's index afterwards (nodes stay sorted by time). */
   setTime(i: number, t: number): number;
   /** An axis drag of node i starts (null: it ends). The node's place on the trajectory does not change while only its delta-v does. */
@@ -266,7 +267,7 @@ export class ManeuverGizmo {
   /** The drag in progress. */
   private drag:
     | { kind: 'axis'; h: number; id: number; x0: number; y0: number; pull: number; dv: number[]; last: number; raf: number }
-    | { kind: 'time'; id: number; x: number; y: number; x0: number; y0: number; moved: boolean; type: string }
+    | { kind: 'time'; id: number; x: number; y: number; px: number; py: number; x0: number; y0: number; moved: boolean; type: string }
     | null = null;
 
   constructor(private readonly host: GizmoHost) {
@@ -438,7 +439,7 @@ export class ManeuverGizmo {
     this.capture(e);
     // The edit (and its undo step) starts once the press moves past the tap slop: a tap or double tap on the grip
     // goes to the map as if the grip were not there (it covers the node marker).
-    this.drag = { kind: 'time', id: e.pointerId, x: this.anchor.x, y: this.anchor.y, x0: e.clientX, y0: e.clientY, moved: false, type: e.pointerType };
+    this.drag = { kind: 'time', id: e.pointerId, x: this.anchor.x, y: this.anchor.y, px: e.clientX, py: e.clientY, x0: e.clientX, y0: e.clientY, moved: false, type: e.pointerType };
   }
 
   private move(e: PointerEvent): void {
@@ -472,13 +473,19 @@ export class ManeuverGizmo {
       this.grip.classList.add('dragging');
       this.root.classList.add('editing');
     }
-    const prev = { x: d.x, y: d.y };
-    d.x = e.clientX;
-    d.y = e.clientY;
-    this.root.style.transform = `translate(${d.x}px, ${d.y}px)`;
+    const prev = { x: d.px, y: d.py };
+    d.px = e.clientX;
+    d.py = e.clientY;
     const n = this.host.node(this.node);
-    const t = this.host.timeAt(e.clientX, e.clientY, n ? { t: n.t, px: prev.x, py: prev.y } : undefined);
-    if (t !== null && n && Math.round(t * 10) / 10 !== n.t) this.node = this.host.setTime(this.node, Math.round(t * 10) / 10);
+    const hit = this.host.timeAt(e.clientX, e.clientY, n ? { t: n.t, px: prev.x, py: prev.y } : undefined);
+    // The gizmo is drawn at the chosen point on the trajectory, not under the pointer: it slides along the line at
+    // once, before the edited plan's replay lands.
+    if (hit?.at) {
+      d.x = hit.at.x;
+      d.y = hit.at.y;
+      this.root.style.transform = `translate(${d.x}px, ${d.y}px)`;
+    }
+    if (hit && n && Math.round(hit.t * 10) / 10 !== n.t) this.node = this.host.setTime(this.node, Math.round(hit.t * 10) / 10);
   }
 
   private up(e: PointerEvent): void {
