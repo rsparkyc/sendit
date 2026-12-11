@@ -56,6 +56,62 @@ export function bodyPath(ctx: FrameContext, spec: FrameSpec, body: number, ta: n
   return { points: Float64Array.from(pts), times: Float64Array.from(ts) };
 }
 
+/** Largest turn between consecutive chords that refinePath leaves alone, radians (about 6 degrees). */
+export const PATH_MAX_TURN = 0.1;
+
+/**
+ * Smooth a body path by bisection: wherever the line turns by more than
+ * `maxTurn` at a vertex, the two intervals beside it get a midpoint sample,
+ * pass after pass, until the line is smooth or holds `maxSamples` points. A
+ * frame centered on another body adds that body's motion to the path (Uranus
+ * seen from Earth makes one loop a year, 84 loops an orbit), which an even
+ * sampling over the orbit cuts into corners; refinement puts the points where
+ * the line bends. Rendering only: samples are fresh ephemeris evaluations.
+ */
+export function refinePath(ctx: FrameContext, spec: FrameSpec, body: number, path: FramePath, maxSamples: number, maxTurn = PATH_MAX_TURN): FramePath {
+  const s = scratch(ctx);
+  const q = [0, 0, 0];
+  const cosMax = Math.cos(maxTurn);
+  let pts = Array.from(path.points);
+  let ts = Array.from(path.times);
+  for (let pass = 0; pass < 12 && ts.length < maxSamples; pass++) {
+    const m = ts.length;
+    const mark = new Uint8Array(m);
+    let any = false;
+    for (let i = 1; i < m - 1; i++) {
+      const ax = pts[3 * i] - pts[3 * i - 3], ay = pts[3 * i + 1] - pts[3 * i - 2], az = pts[3 * i + 2] - pts[3 * i - 1];
+      const bx = pts[3 * i + 3] - pts[3 * i], by = pts[3 * i + 4] - pts[3 * i + 1], bz = pts[3 * i + 5] - pts[3 * i + 2];
+      const la = Math.hypot(ax, ay, az), lb = Math.hypot(bx, by, bz);
+      if (la === 0 || lb === 0) continue;
+      if ((ax * bx + ay * by + az * bz) / (la * lb) < cosMax) {
+        mark[i - 1] = 1;
+        mark[i] = 1;
+        any = true;
+      }
+    }
+    if (!any) break;
+    const np: number[] = [];
+    const nt: number[] = [];
+    let budget = maxSamples - m;
+    for (let i = 0; i < m; i++) {
+      np.push(pts[3 * i], pts[3 * i + 1], pts[3 * i + 2]);
+      nt.push(ts[i]);
+      if (i === m - 1 || !mark[i] || budget <= 0) continue;
+      const t = 0.5 * (ts[i] + ts[i + 1]);
+      if (t <= ts[i] || t >= ts[i + 1] || !ctx.evaluate(t, s.pos, s.vel)) continue;
+      computeFrame(spec, { count: ctx.count, pos: s.pos, vel: s.vel, gm: ctx.gm, t, orient: ctx.orient, pole: ctx.pole }, s.fs);
+      toFrame(s.fs, s.pos, 3 * body, q, 0);
+      np.push(q[0], q[1], q[2]);
+      nt.push(t);
+      budget--;
+    }
+    if (nt.length === m) break;
+    pts = np;
+    ts = nt;
+  }
+  return { points: Float64Array.from(pts), times: Float64Array.from(ts) };
+}
+
 /** Every trajectory sample in the frame (samples outside ephemeris coverage are dropped). */
 export function trajectoryPath(ctx: FrameContext, spec: FrameSpec, tr: Trajectory): FramePath {
   const s = scratch(ctx);

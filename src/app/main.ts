@@ -51,7 +51,7 @@ import { MAP, stageStyle } from './palette';
 import { siteShort } from './numfmt';
 import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
-import { anchorSegments, bodyPath, frameAt, trajectoryPath, type FrameContext, type FramePath } from './paths';
+import { anchorSegments, bodyPath, frameAt, refinePath, trajectoryPath, type FrameContext, type FramePath } from './paths';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
@@ -70,6 +70,8 @@ import { SAMPLE_STRIDE, stateAt, trajectoryFrom, type Trajectory } from './traje
 
 const SPACECRAFT = -1;
 const PATH_SAMPLES = 360;
+/** Cap on a body path's samples after refinement (refinePath), to bound main-thread work. */
+const PATH_MAX_SAMPLES = 8000;
 const n = BODIES.length;
 const meta = deriveMeta(BODIES);
 const sunIndex = meta.findIndex((m) => m.parent < 0);
@@ -1207,9 +1209,10 @@ function updatePaths(t: number, frame: FrameSpec, budget: number): void {
     }
     budget--;
     // Samples the ephemeris cannot evaluate yet are dropped; redrawn when coverage grows.
-    const p = bodyPath(ctx, frame, i, t - span / 2, t + span / 2, PATH_SAMPLES);
+    const even = bodyPath(ctx, frame, i, t - span / 2, t + span / 2, PATH_SAMPLES);
+    const p = refinePath(ctx, frame, i, even, PATH_MAX_SAMPLES);
     scene.setBodyPath(i, anchorSegments(p.points, UNIT));
-    pathState[i] = { center: t, span, coverage: coverageVersion, clipped: p.times.length < PATH_SAMPLES + 1 };
+    pathState[i] = { center: t, span, coverage: coverageVersion, clipped: even.times.length < PATH_SAMPLES + 1 };
   }
 }
 
