@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deriveMeta } from './body-meta';
-import { anchorSegments, bodyPath, trajectoryPath, type FrameContext } from './paths';
+import { anchorRuns, anchorSegments, bodyPath, keplerPosition, trajectoryPath, type FrameContext } from './paths';
 import { BODIES, Ephemeris } from './physics';
 import { stateAt, trajectoryFrom } from './trajectory';
 
@@ -35,6 +35,47 @@ describe('paths', () => {
     const p = bodyPath(ctx, { kind: 'barycentric' }, 1, 50, 150, 100);
     expect(p.times.length).toBe(51);
     expect(p.times[p.times.length - 1]).toBe(100);
+  });
+
+  it('splits the path at a coverage gap instead of bridging it with a chord', () => {
+    const gappy: FrameContext = { ...ctx, evaluate: (t, pos, vel) => !(t > 1 && t < 4) && ctx.evaluate(t, pos, vel) };
+    const p = bodyPath(gappy, { kind: 'barycentric' }, 1, 0, 2 * Math.PI, 64);
+    expect(p.runs!.length).toBe(2);
+    const segs = anchorRuns(p, 1);
+    expect(segs.length).toBe(2);
+    // No segment step is longer than one sample's arc (2*pi*1e8/64 ~ 1e7 m).
+    for (const sg of segs) for (let i = 3; i < sg.verts.length; i += 3) {
+      expect(Math.hypot(sg.verts[i] - sg.verts[i - 3], sg.verts[i + 1] - sg.verts[i - 2], sg.verts[i + 2] - sg.verts[i - 1])).toBeLessThan(1.1e7);
+    }
+  });
+
+  it('fills a partly covered orbit about its parent with the Kepler ellipse: closed and on the circle', () => {
+    // mu so that the circle of radius 1e8 at speed 1e8 m/s has period 2*pi: mu = r v^2.
+    const c2: FrameContext = { ...ctx, gm: [1e24 - 1e-6, 1e-6], evaluate: (t, pos, vel) => t >= 0 && t <= 1 && ctx.evaluate(t, pos, vel) };
+    const p = bodyPath(c2, { kind: 'inertial', center: 0 }, 1, -Math.PI, Math.PI, 72, true);
+    expect(p.times.length).toBe(73);
+    expect(p.runs!.length).toBe(1);
+    expect(p.filled).toBeGreaterThan(50);
+    for (let i = 0; i < p.times.length; i++) expect(Math.hypot(p.points[3 * i], p.points[3 * i + 1], p.points[3 * i + 2]) / 1e8).toBeCloseTo(1, 6);
+    // Closed: the first and last samples (one period apart) coincide.
+    const n = p.times.length - 1;
+    for (let k = 0; k < 3; k++) expect(Math.abs(p.points[k] - p.points[3 * n + k])).toBeLessThan(1);
+    // Without fill the same window is a partial arc.
+    expect(bodyPath(c2, { kind: 'inertial', center: 0 }, 1, -Math.PI, Math.PI, 72).times.length).toBeLessThan(20);
+  });
+
+  it('keplerPosition propagates an eccentric orbit and rejects unbound ones', () => {
+    const mu = 3.986e14;
+    const r = [0, 0, 0];
+    // Periapsis 7000 km, e = 0.5: back at periapsis after one period, at apoapsis after half.
+    const rp = 7e6, e = 0.5, a = rp / (1 - e);
+    const vp = Math.sqrt((mu * (1 + e)) / rp);
+    const T = 2 * Math.PI * Math.sqrt((a * a * a) / mu);
+    expect(keplerPosition(mu, [rp, 0, 0, 0, vp, 0], 0, T / 2, r)).toBe(true);
+    expect(r[0] / (a * (1 + e))).toBeCloseTo(-1, 9);
+    expect(keplerPosition(mu, [rp, 0, 0, 0, vp, 0], 0, -3 * T, r)).toBe(true);
+    expect(r[0] / rp).toBeCloseTo(1, 9);
+    expect(keplerPosition(mu, [rp, 0, 0, 0, 2 * vp, 0], 0, 100, r)).toBe(false);
   });
 
   it('trajectory samples transform with the frame at their own time', () => {

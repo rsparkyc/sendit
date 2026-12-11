@@ -23,6 +23,10 @@ export interface FrameContext {
 export interface FramePath {
   readonly points: Float64Array;
   readonly times: Float64Array;
+  /** Start index of each contiguous run of samples (a new run begins after a gap). Absent: one run. */
+  readonly runs?: readonly number[];
+  /** Samples filled from the Kepler orbit rather than evaluated. */
+  readonly filled?: number;
 }
 
 function scratch(ctx: FrameContext) {
@@ -38,22 +42,119 @@ export function frameAt(ctx: FrameContext, spec: FrameSpec, t: number, s = scrat
 /**
  * Path of body `body` over [ta, tb] with n+1 evenly spaced samples, each
  * transformed with the frame at its own time. Samples the ephemeris cannot
- * evaluate are dropped (so the caller may pass an unclipped window).
+ * evaluate are dropped (so the caller may pass an unclipped window), and the
+ * path is split there (`runs`) so a gap is never bridged by a straight chord.
+ *
+ * With `fill` (an inertial frame centered on the body's parent), missing
+ * samples are instead filled by a two-body Kepler orbit from the nearest
+ * evaluated sample: display only, so an outer planet's orbit stays a closed
+ * ellipse while the ephemeris covers only part of its period.
  */
-export function bodyPath(ctx: FrameContext, spec: FrameSpec, body: number, ta: number, tb: number, n: number): FramePath {
+export function bodyPath(ctx: FrameContext, spec: FrameSpec, body: number, ta: number, tb: number, n: number, fill = false): FramePath {
   const s = scratch(ctx);
-  const pts: number[] = [];
-  const ts: number[] = [];
   const q = [0, 0, 0];
+  const ok = new Array<boolean>(n + 1).fill(false);
+  const pts = new Float64Array(3 * (n + 1));
+  // Relative state (body - center, ICRF) of each evaluated sample, and the frame axes of one of them.
+  const rel = fill && spec.kind === 'inertial' ? new Float64Array(6 * (n + 1)) : null;
+  let axes: Float64Array | null = null;
+  let filled = 0;
   for (let i = 0; i <= n; i++) {
     const t = ta + ((tb - ta) * i) / n;
     if (!ctx.evaluate(t, s.pos, s.vel)) continue;
     computeFrame(spec, { count: ctx.count, pos: s.pos, vel: s.vel, gm: ctx.gm, t, orient: ctx.orient, pole: ctx.pole }, s.fs);
     toFrame(s.fs, s.pos, 3 * body, q, 0);
-    pts.push(q[0], q[1], q[2]);
-    ts.push(t);
+    pts[3 * i] = q[0];
+    pts[3 * i + 1] = q[1];
+    pts[3 * i + 2] = q[2];
+    ok[i] = true;
+    if (rel && spec.kind === 'inertial') {
+      const c = spec.center;
+      for (let k = 0; k < 3; k++) {
+        rel[6 * i + k] = s.pos[3 * body + k] - s.pos[3 * c + k];
+        rel[6 * i + 3 + k] = s.vel[3 * body + k] - s.vel[3 * c + k];
+      }
+      if (!axes) axes = Float64Array.from(s.fs.axes);
+    }
   }
-  return { points: Float64Array.from(pts), times: Float64Array.from(ts) };
+  if (rel && axes && spec.kind === 'inertial') {
+    const mu = ctx.gm[spec.center] + ctx.gm[body];
+    const r = [0, 0, 0];
+    const evaluated = ok.slice();
+    for (let i = 0; i <= n; i++) {
+      if (ok[i]) continue;
+      // Nearest evaluated sample.
+      let j = -1;
+      for (let d = 1; j < 0 && d <= n; d++) {
+        if (i - d >= 0 && evaluated[i - d]) j = i - d;
+        else if (i + d <= n && evaluated[i + d]) j = i + d;
+      }
+      if (j < 0) break;
+      const dt = ((tb - ta) * (i - j)) / n;
+      if (!keplerPosition(mu, rel, 6 * j, dt, r)) continue;
+      for (let k = 0; k < 3; k++) pts[3 * i + k] = axes[3 * k] * r[0] + axes[3 * k + 1] * r[1] + axes[3 * k + 2] * r[2];
+      ok[i] = true;
+      filled++;
+    }
+  }
+  const out: number[] = [];
+  const ts: number[] = [];
+  const runs: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    if (!ok[i]) continue;
+    if (i === 0 || !ok[i - 1]) runs.push(ts.length);
+    out.push(pts[3 * i], pts[3 * i + 1], pts[3 * i + 2]);
+    ts.push(ta + ((tb - ta) * i) / n);
+  }
+  return { points: Float64Array.from(out), times: Float64Array.from(ts), runs, filled };
+}
+
+/**
+ * Position after dt on the bound two-body orbit through state s[o..o+6)
+ * (relative position, m; velocity, m/s), about gravitational parameter mu.
+ * False if the orbit is not bound. Display only (not the mission physics).
+ */
+export function keplerPosition(mu: number, s: ArrayLike<number>, o: number, dt: number, out: number[]): boolean {
+  const x = s[o], y = s[o + 1], z = s[o + 2];
+  const vx = s[o + 3], vy = s[o + 4], vz = s[o + 5];
+  const r0 = Math.hypot(x, y, z);
+  const v2 = vx * vx + vy * vy + vz * vz;
+  const inv = 2 / r0 - v2 / mu;
+  if (!(r0 > 0) || !(inv > 0) || !(mu > 0)) return false;
+  const a = 1 / inv;
+  const nMean = Math.sqrt(mu / (a * a * a));
+  const sig = (x * vx + y * vy + z * vz) / Math.sqrt(mu * a); // e sin E0
+  const ec = 1 - r0 / a; // e cos E0
+  // Only the phase matters for the position: wrap to one period.
+  let m = (nMean * dt) % (2 * Math.PI);
+  if (m < 0) m += 2 * Math.PI;
+  // Solve m = dE + sig (1 - cos dE) - ec sin dE for dE.
+  let dE = m;
+  for (let it = 0; it < 50; it++) {
+    const f = dE + sig * (1 - Math.cos(dE)) - ec * Math.sin(dE) - m;
+    const fp = 1 + sig * Math.sin(dE) - ec * Math.cos(dE);
+    const step = f / fp;
+    dE -= step;
+    if (Math.abs(step) < 1e-13) break;
+  }
+  const f = 1 - (a / r0) * (1 - Math.cos(dE));
+  const g = m / nMean - (dE - Math.sin(dE)) / nMean;
+  out[0] = f * x + g * vx;
+  out[1] = f * y + g * vy;
+  out[2] = f * z + g * vz;
+  return true;
+}
+
+/** anchorSegments for each contiguous run of a path, so gaps stay gaps. */
+export function anchorRuns(p: FramePath, unit: number): AnchoredSegment[] {
+  const runs = p.runs ?? [0];
+  const n = p.times.length;
+  const out: AnchoredSegment[] = [];
+  for (let k = 0; k < runs.length; k++) {
+    const end = k + 1 < runs.length ? runs[k + 1] : n;
+    out.push(...anchorSegments(p.points.subarray(3 * runs[k], 3 * end), unit));
+  }
+  return out;
 }
 
 /** Every trajectory sample in the frame (samples outside ephemeris coverage are dropped). */
