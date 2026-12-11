@@ -930,6 +930,20 @@ function pickTrajectory(x: number, y: number, radius = 14): number | null {
 }
 const pickScreen = { x: 0, y: 0 };
 
+/** Client position of the drawn trajectory's sample nearest mission time `tMission`, or null (off screen, or hidden behind a body with `visibleOnly`). */
+function trajectoryScreenAt(tMission: number, visibleOnly = false): { x: number; y: number } | null {
+  const path = trajectoryPathCache;
+  if (!path || path.times.length === 0) return null;
+  const t = store.get().plan.epoch + tMission;
+  let best = 0;
+  for (let i = 0; i < path.times.length; i++) if (Math.abs(path.times[i] - t) < Math.abs(path.times[best] - t)) best = i;
+  const pr = { x: 0, y: 0 };
+  if (!scene.project(path.points, 3 * best, camera.position, pr)) return null;
+  if (visibleOnly && behindBody(path.points, 3 * best)) return null;
+  const rect = canvas.getBoundingClientRect();
+  return { x: pr.x + rect.left, y: pr.y + rect.top };
+}
+
 /**
  * Mission time a node drag moves to: the nearest point within a short stretch of drawn path around mission time
  * `fromT` (path-drag.ts), so the node slides along its revolution instead of jumping to another one drawn nearby.
@@ -1062,6 +1076,7 @@ const gizmo = new ManeuverGizmo({
     const hit = drag ? dragTrajectory(x, y, drag.t, drag.px, drag.py) : (() => { const t = pickTrajectory(x, y, 80); return t === null ? null : { t, at: null }; })();
     return hit === null || hit.t < simulationStartOffset(store.get().plan.start) ? null : hit;
   },
+  pathAt: (t) => trajectoryScreenAt(t, true),
   setTime(i, t) {
     editor.updateNode(i, { t }, 'gizmo');
     return store.get().selectedNode ?? i;
@@ -2064,17 +2079,6 @@ Object.assign(window, {
     bodies: BODIES.map((b) => b.id),
     frameKey: () => frameKey(store.get().frame, (i) => BODIES[i].id),
     /** Screen position of the drawn trajectory at mission time t (for tests clicking on it). */
-    screenAt(tMission: number, visibleOnly = false): { x: number; y: number } | null {
-      const path = trajectoryPathCache;
-      if (!path) return null;
-      const t = store.get().plan.epoch + tMission;
-      let best = 0;
-      for (let i = 0; i < path.times.length; i++) if (Math.abs(path.times[i] - t) < Math.abs(path.times[best] - t)) best = i;
-      const pr = { x: 0, y: 0 };
-      if (!scene.project(path.points, 3 * best, camera.position, pr)) return null;
-      if (visibleOnly && behindBody(path.points, 3 * best)) return null;
-      const rect = canvas.getBoundingClientRect();
-      return { x: pr.x + rect.left, y: pr.y + rect.top };
-    },
+    screenAt: trajectoryScreenAt,
   },
 });
