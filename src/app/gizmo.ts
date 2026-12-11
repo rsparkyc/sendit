@@ -44,6 +44,12 @@ export interface GizmoHost {
    * it is not drawn): during a drag the gizmo is drawn there, on the line, wherever the pointer wanders.
    */
   timeAt(x: number, y: number, drag?: { t: number; px: number; py: number }): { t: number; at: { x: number; y: number } | null } | null;
+  /**
+   * Client position of the drawn trajectory at mission time t (the sample timeAt would pick), or null when it is not
+   * drawn there. During a time drag the grip is redrawn there every frame: a replay that lands mid-drag redraws the
+   * line, and the grip moves with it instead of staying where the old line was.
+   */
+  pathAt?(t: number): { x: number; y: number } | null;
   /** Set node i's time; returns the node's index afterwards (nodes stay sorted by time). */
   setTime(i: number, t: number): number;
   /** An axis drag of node i starts (null: it ends). The node's place on the trajectory does not change while only its delta-v does. */
@@ -326,7 +332,15 @@ export class ManeuverGizmo {
       this.hide();
       return;
     }
-    if (this.drag?.kind === 'time') at = { x: this.drag.x, y: this.drag.y };
+    if (this.drag?.kind === 'time') {
+      const d = this.drag;
+      const p = d.moved ? this.host.pathAt?.(n.t) : null;
+      if (p) {
+        d.x = p.x;
+        d.y = p.y;
+      }
+      at = { x: d.x, y: d.y };
+    }
     // An axis drag follows the node's marker (the host keeps it pinned to its place on the line); the last place
     // only while the marker is not drawn.
     else if (this.drag && !at && this.anchor) at = this.anchor;
