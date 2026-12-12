@@ -20,7 +20,7 @@ builds to subagents. Don't do code changes in the main checkout either: another 
 
 **Briefs.** A subagent knows only its brief. Give it the goal, the branch to start from, the files and docs
 to read, what's already ruled out, and how to report. Every brief also says:
-- follow this file (commit, PR, `when-idle.sh`, no merging unless told to);
+- follow this file (commit, PR, leases via `scripts/lease.sh`, no merging unless told to);
 - **close out before reporting:** stop every background job you started (watchers, `until`/`sleep` loops,
   dev servers, browsers, `gh ... --watch`), and confirm with `ps` that none is left;
 - report what was proven, what wasn't run, commits and PR URL.
@@ -63,9 +63,17 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
 ## Running things locally
 
 - Dev server: `pnpm dev`. Checks: `pnpm typecheck`, `pnpm test`.
-- **Wrap heavy commands in `scripts/when-idle.sh`** (Playwright suites, full unit runs, builds, cargo
-  builds and benchmarks). It waits until the machine's load allows it, so parallel agents don't swamp the
-  computer. It can wait up to about 30 minutes, so allow for that in timeouts.
+- **Run heavy commands under a lease: `scripts/lease.sh`** (Playwright, full unit runs, builds, cargo
+  builds and benchmarks). One budget of CPU slots and memory is shared by every worktree and agent on the
+  machine; a job waits in FIFO order until its share is free and the tools inside it are capped to it.
+  Use a preset: `scripts/lease.sh --preset browser -- pnpm exec playwright test --config e2e/playwright.config.ts e2e/x.e2e.ts`
+  (`browser`, `unit`, `build`, `cargo`), or `--cpu N --mem 6G`. `scripts/lease.sh status` shows who holds
+  what. Waits can be long (default timeout 1 hour, exit 75), so allow for that in timeouts.
+  `scripts/when-idle.sh <cmd>` still works and takes a lease guessed from the command.
+- **Per-agent limits.** Local browser runs use 1 worker (the browser preset; `--workers` is clamped to the
+  lease) and at most `--repeat-each=3`. Browser leases also take turns on port 4173, the preview server's
+  port. Proof that needs many repeats or workers goes to CI, not this machine. Don't work around a lease
+  (raising the budget, `SENDIT_LEASE_ALLOW_REPEAT`, running unleased) without the owner's say-so.
 - Run only the browser specs you touched locally; the full browser suite runs in GitHub CI. Local
   Playwright runs need `--config e2e/playwright.config.ts`.
 - Local browser runs (Playwright or `pnpm build`) need the Rust core built first:

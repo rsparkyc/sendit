@@ -54,8 +54,8 @@ export interface GizmoHost {
   setTime(i: number, t: number): number;
   /** An axis drag of node i starts (null: it ends). The node's place on the trajectory does not change while only its delta-v does. */
   pin?(i: number | null): void;
-  /** A tap on the grip that did not move: the map handles it (select, double-tap focus) as a tap at that point. */
-  tap(x: number, y: number, pointerType: string): void;
+  /** A tap on the grip that did not move: the map handles it (select, double-tap focus) as a tap at that point. `at`: its pointerup's Event.timeStamp. */
+  tap(x: number, y: number, pointerType: string, at: number): void;
 }
 
 type Axis = 0 | 1 | 2;
@@ -507,7 +507,7 @@ export class ManeuverGizmo {
     if (!d || e.pointerId !== d.id) return;
     const tap = d.kind === 'time' && !d.moved && e.type === 'pointerup';
     this.cancelDrag();
-    if (tap) this.host.tap(e.clientX, e.clientY, e.pointerType);
+    if (tap) this.host.tap(e.clientX, e.clientY, e.pointerType, e.timeStamp);
   }
 
   private cancelDrag(): void {

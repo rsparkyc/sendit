@@ -1082,7 +1082,7 @@ const gizmo = new ManeuverGizmo({
     return store.get().selectedNode ?? i;
   },
   // The grip covers the node marker: its taps go to the map, sharing its double-tap tracking.
-  tap: (x, y, type) => mapInput.tapAt(x, y, type),
+  tap: (x, y, type, at) => mapInput.tapAt(x, y, type, at),
 });
 hudRoot.append(gizmo.root);
 
