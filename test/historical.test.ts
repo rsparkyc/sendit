@@ -7,13 +7,15 @@ import { describe, expect, it } from 'vitest';
 import { HISTORICAL } from '../src/mission/historical';
 import solved from '../src/mission/data/historical-plans.json';
 import { coreEngine } from './helpers/real-world';
+import { REPLAY_SAMPLE_STRIDE } from '../src/app/mission-layer';
 
 const DAY = 86400;
 const data = solved as unknown as Record<string, { digest: string }>;
 
 describe('historical missions', () => {
   it('are both shipped', () => {
-    expect(HISTORICAL.map((h) => h.id)).toEqual(['messenger', 'parker']);
+    expect(HISTORICAL.map((h) => h.id)).toEqual(['messenger', 'parker', 'l1-station']);
+    expect(HISTORICAL.map((h) => h.hypothetical)).toEqual([false, false, true]);
   });
   for (const h of HISTORICAL) {
     it.skipIf(!coreEngine)(`${h.id} replays as solved and keeps its flyby dates`, () => {
@@ -31,4 +33,34 @@ describe('historical missions', () => {
       }
     }, 600_000);
   }
+});
+
+describe('hypothetical L1 station', () => {
+  const h = HISTORICAL.find((x) => x.id === 'l1-station')!;
+  const info = (solved as unknown as Record<string, { l1: { arrival: number; holdDays: number } }>)['l1-station'].l1;
+  it.skipIf(!coreEngine)('launches from Cape Canaveral and holds at Earth–Moon L1 for 60 days on under 4 m/s of trims', async () => {
+    const { fromL1 } = await import('./helpers/l1-point');
+    expect(h.plan.start.kind === 'launch' && h.plan.start.site).toBe('cape-canaveral');
+    const { result: r, samples } = coreEngine!.replayFull(h.plan, '-', null, 8);
+    expect(r.outcome).toBe('completed');
+    expect(info.holdDays).toBe(60);
+    expect(r.finalT - info.arrival).toBeGreaterThanOrEqual(60 * DAY - 1);
+    // Burns: the injection (upper stage), the insertion (main engine), then trims on the small thruster.
+    const trims = r.burns.map((b, i) => ({ b, p: h.plan.burns[i] })).filter((x) => x.p.engine === 1 && x.p.stage === 2);
+    const insertion = r.burns.find((_, i) => h.plan.burns[i].engine === 0 && h.plan.burns[i].stage === 2)!;
+    expect(insertion.deltaV).toBeLessThan(800);
+    expect(trims.reduce((a, x) => a + x.b.deltaV, 0)).toBeLessThan(4);
+    let worstEarly = 0, worstAfter = 0;
+    for (let i = 0; i < samples.length; i += REPLAY_SAMPLE_STRIDE) {
+      const t = samples[i];
+      if (t < info.arrival + 600) continue;
+      const d = fromL1(t, samples.subarray(i + 1, i + 7)).d;
+      if (t < info.arrival + 10 * DAY) worstEarly = Math.max(worstEarly, d);
+      else worstAfter = Math.max(worstAfter, d);
+    }
+    // Within 500 km of L1 from the insertion on, and within 5 km from day 10, once the arrival error is trimmed out.
+    expect(worstEarly).toBeLessThan(500e3);
+    expect(worstAfter).toBeLessThan(5e3);
+    console.log(`L1: worst ${(worstEarly / 1e3).toFixed(1)} km in the first 10 days, ${(worstAfter / 1e3).toFixed(2)} km after`);
+  }, 600_000);
 });

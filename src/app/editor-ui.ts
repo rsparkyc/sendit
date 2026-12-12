@@ -232,7 +232,7 @@ export class MissionPanel {
           el('span', { className: 'otext' }, el('b', { textContent: e.label }), el('br'),
             el('small', { textContent: `Historical ${e.historicalDate.slice(0, 10)}, ${e.historicalAltitudeKm.toLocaleString('en-US')} km · here ${gotText} UTC (${Math.abs(dd) < 0.05 ? 'same day' : `${dd > 0 ? '+' : ''}${dd.toFixed(1)} d`}), ${Math.round(e.altitudeKm).toLocaleString('en-US')} km` }))));
     }
-    setText(this.score, `View-only reconstruction · spacecraft Δv ${fmtDv(h.spacecraftDeltaV)}`);
+    setText(this.score, `${h.hypothetical ? 'View-only hypothetical plan (never flown)' : 'View-only reconstruction'} · spacecraft Δv ${fmtDv(h.spacecraftDeltaV)}`);
     this.score.className = 'score';
     setText(this.par, 'Not scored and not on the leaderboard. Editing is off; pick Sandbox to fly your own.');
     setText(this.rules, '');

@@ -388,6 +388,19 @@ Picking one loads the pre-built plan; edits are refused with a notice, nothing i
 leaderboard panel is hidden (the entry has no mission definition). A shared link opens as the
 historical mission only if it carries the exact pre-built plan; anything else opens in Sandbox.
 
+**Hypothetical missions** use the same mechanism for showcase plans that were never flown:
+`hypothetical: true` in `HISTORICAL_FACTS` lists them under "Hypothetical missions" and labels
+them "(hypothetical)" and "never flown". So far one: the Earth–Moon L1 station. Falcon 9 from
+Cape Canaveral, the upper stage's translunar injection timed so the coast passes through L1
+(3.3 days), a 762 m/s insertion by the 6.5 t probe matching L1's velocity, then 60 days held
+there with daily trims on a 220 N thruster (about 3.1 m/s in all, almost all of it in the first
+week, while the 300 km arrival error is trimmed out; then millimetres per second a day, within
+about 2.5 km of the point). L1 is an equilibrium of the elliptic three-body problem, so the
+Moon's eccentric orbit costs nothing; the trims fight the Sun and the point's instability.
+`SOLVE_L1=1 pnpm vitest run test/l1-solve.test.ts` solves it (`test/helpers/l1-solve-run.ts`);
+`test/historical.test.ts` checks the digest, the distance from L1 (`test/helpers/l1-point.ts`,
+the map markers' L1) and the trim budget.
+
 - **Vehicles.** `HISTORICAL_VEHICLES` in `vehicles.ts`: Delta II 7925H (Star 48B third stage)
   and Delta IV Heavy + Star 48BV, approximate public figures. Kept out of `VEHICLES` so the
   pinned ascent cases and the payload calibration do not change.

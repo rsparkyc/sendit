@@ -240,4 +240,12 @@ describe('historical missions in the picker', () => {
       expect(forLoaded(id, edited).missionId).toBe('sandbox');
     }
   });
+  it('list the hypothetical L1 station apart, also view-only', () => {
+    const m = byId('historical-l1-station')!;
+    expect(m.chapter).toBe('Hypothetical missions');
+    expect(m.historical!.hypothetical).toBe(true);
+    expect(m.def).toBeNull();
+    expect(isHistorical(m.id)).toBe(true);
+    expect(m.launch.site).toBe('cape-canaveral');
+  });
 });
