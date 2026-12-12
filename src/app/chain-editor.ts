@@ -1,7 +1,8 @@
 /**
  * The planner's Flyby chain tab: build a body sequence from chips (no typing),
  * tune each encounter date with a slider, choose the short or long way for
- * each leg, set a total Δv budget, and see the chain drawn (top-down sketch,
+ * each leg (or a number of complete revolutions, or a resonant return to the
+ * same body with a resonance ratio and crank angle), set a total Δv budget, and see the chain drawn (top-down sketch,
  * one close-up per flyby) with plain numbers beside it. Every change is
  * re-evaluated in the planner worker, coalesced so only one job runs at a time
  * and the latest settings always win.
@@ -13,9 +14,9 @@
  * budget" moves to the nearest such date.
  */
 import { el, esc } from './dom';
-import { chainSvg, flybySvg, nextDate, verdict, VERDICT_COLOR, VERDICT_TEXT, type PickBody } from './flyby-view';
+import { chainSvg, flybySvg, nextDate, semiMajorAxis, verdict, VERDICT_COLOR, VERDICT_TEXT, type PickBody } from './flyby-view';
 import { BODIES } from './physics';
-import type { ChainResult, LegType } from './planning-layer';
+import type { ChainResult, LegSpec, LegType, Resonance } from './planning-layer';
 import type { FromPlanner } from './protocol';
 import { calendarToTdb, DAY, tdbToCalendar } from './time';
 import { fromCenter, fromSurface } from './units';
@@ -25,7 +26,7 @@ const DEG = 180 / Math.PI;
 type ChainMsg = Extract<FromPlanner, { type: 'chain' }>;
 
 interface Host {
-  runChain(job: { seq: string[]; times: number[]; windowDays: number | null; legTypes: LegType[]; scan?: { halfDays: number; steps: number } }, span: number, quiet: boolean): Promise<ChainMsg | null>;
+  runChain(job: { seq: string[]; times: number[]; windowDays: number | null; legs: LegSpec[]; scan?: { halfDays: number; steps: number } }, span: number, quiet: boolean): Promise<ChainMsg | null>;
   setChainSides(sides: ChainSide[]): void;
 }
 
@@ -48,6 +49,11 @@ const nameOf = (id: string) => BODIES.find((b) => b.id === id)?.name ?? id;
 const muOf = (id: string) => BODIES.find((b) => b.id === id)?.gm ?? 0;
 const pick = (id: string) => PICKABLE.find((b) => b.id === id) ?? PICKABLE[0];
 const SCAN_STEPS = 60;
+/** Resonance choices for a same-body leg: m body periods to n spacecraft revolutions, or a half-period return. */
+const RATIOS = ['1:1', '2:1', '3:1', '3:2', '4:3', '1:2', '2:3', 'half'] as const;
+const resonanceOf = (v: string): Resonance => (v === 'half' ? 'half' : { m: Number(v.split(':')[0]), n: Number(v.split(':')[1]) });
+const ratioOf = (r: Resonance): string => (r === 'half' ? 'half' : `${r.m}:${r.n}`);
+const MAX_REVS = 5;
 
 interface Stop { id: string; anchor: number; offset: number }
 
@@ -68,7 +74,7 @@ export class ChainEditor {
   private readonly win = el('input', { type: 'range', className: 'pl-range', min: '10', max: '365', step: '5', value: '60', title: 'Date range of each slider, ± days' });
   private readonly winOut = el('span');
   private stops: Stop[];
-  private legTypes: LegType[];
+  private legs: LegSpec[];
   private scan: number[][] | null = null;
   private last: ChainMsg | null = null;
   private busy = false;
@@ -80,7 +86,7 @@ export class ChainEditor {
     const t0 = parseDay('2026-03-20')!;
     this.stops = [{ id: 'earth', anchor: t0, offset: 0 }];
     for (const id of ['venus', 'earth']) this.stops.push({ id, anchor: this.defaultDate(this.stops.length, id), offset: 0 });
-    this.legTypes = ['auto', 'auto'];
+    this.legs = [{ type: 'auto' }, { type: 'auto' }];
     const chips = el('div', { className: 'pl-chips', role: 'group', ariaLabel: 'Add a stop' },
       el('span', { className: 'pl-chips-label', textContent: 'Add a stop:' }),
       ...PICKABLE.map((b) => {
@@ -112,7 +118,7 @@ export class ChainEditor {
           btn('Search dates', () => void this.search()),
           btn('Snap to budget', () => this.snap(), '', 'Move the one date that brings the chain within the Δv budget with the smallest change')),
         this.status,
-        el('p', { className: 'pl-warn', textContent: 'Plausibility check only: planet-center to planet-center Lambert legs, zero revolutions. Resonant returns, multi-revolution legs and deep-space maneuvers are not considered; refine any chain in the Transfer and Target flyby tabs.' })),
+        el('p', { className: 'pl-warn', textContent: 'Plausibility check only: planet-center to planet-center Lambert legs (zero or more complete revolutions), and resonant returns to the same body modelled on the v∞ sphere (two-body arcs; the return date follows from the body). Deep-space maneuvers are not considered; refine any chain in the Transfer and Target flyby tabs.' })),
       el('div', { className: 'pl-chain-out' }, this.visual, this.result));
   }
 
@@ -129,19 +135,44 @@ export class ChainEditor {
 
   private addStop(id: string): void {
     this.stops.push({ id, anchor: this.defaultDate(this.stops.length, id), offset: 0 });
-    this.legTypes.push('auto');
+    this.legs.push({ type: 'auto' });
     this.changed();
   }
 
   private removeStop(i: number): void {
     if (this.stops.length <= 2) return;
     this.stops.splice(i, 1);
-    this.legTypes.splice(Math.max(0, i - 1), 1);
+    this.legs.splice(Math.max(0, i - 1), 1);
+    this.dropBadResonances();
     this.changed();
+  }
+
+  /** A resonant leg needs the same body at both ends and an incoming leg; otherwise it goes back to a plain leg. */
+  private dropBadResonances(): void {
+    this.legs.forEach((l, k) => {
+      if (l.resonance && !this.resonantAllowed(k + 1)) this.legs[k] = { type: 'auto' };
+    });
+  }
+
+  /** Leg i (1-based) may be resonant. */
+  private resonantAllowed(i: number): boolean {
+    return i >= 2 && this.stops[i - 1].id === this.stops[i].id;
+  }
+
+  /** Move stop i to the resonance's approximate return date (the worker solves the exact one). */
+  private placeReturn(i: number): void {
+    const r = this.legs[i - 1].resonance;
+    if (!r) return;
+    const b = pick(this.stops[i].id);
+    const a = semiMajorAxis(b.helio, SUN.gm);
+    const P = 2 * Math.PI * Math.sqrt((a * a * a) / SUN.gm);
+    this.stops[i].anchor = this.time(i - 1) + Math.round(((r === 'half' ? 0.5 : r.m) * P) / DAY) * DAY;
+    this.stops[i].offset = 0;
   }
 
   private changed(): void {
     this.scan = null;
+    this.dropBadResonances();
     this.renderStops();
     this.request(true);
   }
@@ -153,16 +184,7 @@ export class ChainEditor {
     const rows: HTMLElement[] = [];
     this.stops.forEach((s, i) => {
       if (i > 0) {
-        const way = el('select', { className: 'pl-input', title: `Leg ${i} way round` });
-        for (const [v, l] of [['auto', 'Prograde (auto)'], ['short', 'Short way, Type I (< 180°)'], ['long', 'Long way, Type II (> 180°)']] as const) way.append(el('option', { value: v, textContent: l }));
-        way.value = this.legTypes[i - 1];
-        way.onchange = () => {
-          this.legTypes[i - 1] = way.value as LegType;
-          this.scan = null;
-          this.request(true);
-        };
-        const legInfo = el('span', { className: 'pl-leg-info', textContent: `Leg ${i}: ${nameOf(this.stops[i - 1].id)} → ${nameOf(s.id)}, ${Math.round((this.time(i) - this.time(i - 1)) / DAY)} days` });
-        rows.push(el('div', { className: 'pl-legrow' }, legInfo, way));
+        rows.push(this.legRow(i));
       }
       const sel = el('select', { className: 'pl-input', title: `Stop ${i + 1} body` });
       for (const b of PICKABLE) sel.append(el('option', { value: b.id, textContent: b.name }));
@@ -171,7 +193,9 @@ export class ChainEditor {
         s.id = sel.value;
         this.changed();
       };
+      const derived = i > 0 && !!this.legs[i - 1].resonance;
       const date = el('input', { type: 'date', className: 'pl-input', title: `Stop ${i + 1} date`, value: dayStr(this.time(i)) });
+      date.disabled = derived;
       date.onchange = () => {
         const t = parseDay(date.value);
         if (t === null) return;
@@ -188,6 +212,8 @@ export class ChainEditor {
         this.request(false);
       };
       slider.onchange = () => this.request(true);
+      slider.disabled = derived;
+      if (derived) slider.title = `Stop ${i + 1} date slider (set by the resonance)`;
       this.sliders.push(slider);
       const role = i === 0 ? 'Depart' : i === n - 1 ? 'Arrive' : 'Flyby';
       const rm = btn('✕', () => this.removeStop(i), 'pl-rm', `Remove stop ${i + 1}`);
@@ -200,10 +226,90 @@ export class ChainEditor {
     this.paintTracks();
   }
 
+  /** Leg i's row (1-based): route and flight time, way round, revolutions and branch, or resonance and crank. */
+  private legRow(i: number): HTMLElement {
+    const leg = this.legs[i - 1];
+    const refresh = () => {
+      this.scan = null;
+      this.renderStops();
+      this.request(true);
+    };
+    const way = el('select', { className: 'pl-input', title: `Leg ${i} way round` });
+    const ways: [string, string][] = [['auto', 'Prograde (auto)'], ['short', 'Short way, Type I (< 180°)'], ['long', 'Long way, Type II (> 180°)']];
+    if (this.resonantAllowed(i)) ways.push(['resonant', 'Resonant return (same body)']);
+    for (const [v, l] of ways) way.append(el('option', { value: v, textContent: l }));
+    way.value = leg.resonance ? 'resonant' : leg.type ?? 'auto';
+    way.onchange = () => {
+      if (way.value === 'resonant') {
+        this.legs[i - 1] = { resonance: { m: 1, n: 1 }, crank: 0 };
+        this.placeReturn(i);
+      } else {
+        this.legs[i - 1] = { type: way.value as LegType, revs: leg.resonance ? 0 : leg.revs, branch: leg.branch };
+      }
+      refresh();
+    };
+    const legInfo = el('span', { className: 'pl-leg-info', textContent: this.legText(i) });
+    const controls: HTMLElement[] = [way];
+    if (leg.resonance) {
+      const ratio = el('select', { className: 'pl-input', title: `Leg ${i} resonance` });
+      for (const r of RATIOS) ratio.append(el('option', { value: r, textContent: r === 'half' ? 'Half a period (far side)' : `${r} (${r.split(':')[0]} body periods, ${r.split(':')[1]} spacecraft rev${r.split(':')[1] === '1' ? '' : 's'})` }));
+      ratio.value = ratioOf(leg.resonance);
+      ratio.onchange = () => {
+        leg.resonance = resonanceOf(ratio.value);
+        this.placeReturn(i);
+        refresh();
+      };
+      controls.push(ratio);
+      if (leg.resonance === 'half') {
+        const side = el('select', { className: 'pl-input', title: `Leg ${i} out of plane side` });
+        side.append(el('option', { value: '1', textContent: 'Tilt north (crank set by v∞)' }), el('option', { value: '-1', textContent: 'Tilt south (crank set by v∞)' }));
+        side.value = (leg.crank ?? 0) >= 0 ? '1' : '-1';
+        side.onchange = () => {
+          leg.crank = Number(side.value);
+          refresh();
+        };
+        controls.push(side);
+      } else {
+        const crank = el('input', { type: 'range', className: 'pl-range pl-crank', min: '-180', max: '180', step: '1', value: String(Math.round(((leg.crank ?? 0) * 180) / Math.PI)), title: `Leg ${i} crank angle` });
+        const out = el('span', { className: 'pl-crank-out', textContent: `crank ${crank.value}°` });
+        crank.oninput = () => {
+          leg.crank = (Number(crank.value) * Math.PI) / 180;
+          out.textContent = `crank ${crank.value}°`;
+          this.request(false);
+        };
+        crank.onchange = () => this.request(true);
+        controls.push(el('div', { className: 'pl-slider-row pl-crank-row' }, crank, out));
+      }
+    } else {
+      const revs = el('select', { className: 'pl-input', title: `Leg ${i} revolutions` });
+      for (let k = 0; k <= MAX_REVS; k++) revs.append(el('option', { value: String(k), textContent: k === 0 ? '0 revolutions' : `${k} full revolution${k > 1 ? 's' : ''}` }));
+      revs.value = String(leg.revs ?? 0);
+      revs.onchange = () => {
+        leg.revs = Number(revs.value);
+        refresh();
+      };
+      controls.push(revs);
+      if ((leg.revs ?? 0) > 0) {
+        const br = el('select', { className: 'pl-input', title: `Leg ${i} branch` });
+        for (const [v, l] of [['best', 'Cheaper branch'], ['left', 'Left branch (longer period)'], ['right', 'Right branch (shorter period)']] as const) br.append(el('option', { value: v, textContent: l }));
+        br.value = leg.branch ?? 'best';
+        br.onchange = () => {
+          leg.branch = br.value as LegSpec['branch'];
+          refresh();
+        };
+        controls.push(br);
+      }
+    }
+    return el('div', { className: 'pl-legrow' }, legInfo, el('div', { className: 'pl-leg-controls' }, ...controls));
+  }
+
+  private legText(i: number): string {
+    return `Leg ${i}: ${nameOf(this.stops[i - 1].id)} → ${nameOf(this.stops[i].id)}, ${Math.round((this.time(i) - this.time(i - 1)) / DAY)} days`;
+  }
+
   private updateLegInfo(): void {
     this.list.querySelectorAll('.pl-leg-info').forEach((e, k) => {
-      const i = k + 1;
-      e.textContent = `Leg ${i}: ${nameOf(this.stops[i - 1].id)} → ${nameOf(this.stops[i].id)}, ${Math.round((this.time(i) - this.time(i - 1)) / DAY)} days`;
+      e.textContent = this.legText(k + 1);
     });
   }
 
@@ -265,7 +371,7 @@ export class ChainEditor {
   private job(scan: boolean, windowDays: number | null = null) {
     const W = Number(this.win.value);
     return {
-      job: { seq: this.stops.map((s) => s.id), times: this.stops.map((_, i) => this.time(i)), windowDays, legTypes: this.legTypes.slice(), scan: scan ? { halfDays: W, steps: SCAN_STEPS } : undefined },
+      job: { seq: this.stops.map((s) => s.id), times: this.stops.map((_, i) => this.time(i)), windowDays, legs: this.legs.map((l) => ({ ...l })), scan: scan ? { halfDays: W, steps: SCAN_STEPS } : undefined },
       span: (Math.max(W, windowDays ?? 0) + 1) * DAY,
     };
   }
@@ -300,6 +406,7 @@ export class ChainEditor {
           this.renderStops();
         }
         this.last = r;
+        if (!moved) this.syncDerived(r);
         this.render(r);
         this.paintTracks();
       }
@@ -311,6 +418,19 @@ export class ChainEditor {
       this.pending = null;
       if (p && !this.searching) void this.runNow(p.scan, p.loud);
     }
+  }
+
+  /** Resonant returns set their stop's date: show the solved one. */
+  private syncDerived(r: ChainMsg): void {
+    let any = false;
+    this.legs.forEach((l, k) => {
+      const t = r.result.times[k + 1];
+      if (!l.resonance || !Number.isFinite(t) || t === this.time(k + 1)) return;
+      this.stops[k + 1].anchor = t;
+      this.stops[k + 1].offset = 0;
+      any = true;
+    });
+    if (any) this.renderStops();
   }
 
   private async search(): Promise<void> {
@@ -350,15 +470,21 @@ export class ChainEditor {
     const cards = res.flybys.map((f, k) => {
       const v = verdict(f);
       const alt = Number.isFinite(f.rpPowered) ? fromSurface(f.rpPowered - f.radius, f.body) : '—';
-      return `<div class="pl-flyby-card" data-body="${esc(f.body)}" data-verdict="${v}">` +
-        `<div class="pl-card-title">Flyby ${k + 1}: ${esc(nameOf(f.body))}, ${dayStr(f.t)}</div>` + flybySvg(f, muOf(f.body), nameOf(f.body)) +
+      const title = `<div class="pl-card-title">Flyby ${k + 1}: ${esc(nameOf(f.body))}, ${dayStr(f.t)}</div>`;
+      if (!Number.isFinite(f.vInfInMag) || !Number.isFinite(f.vInfOutMag)) {
+        return `<div class="pl-flyby-card" data-body="${esc(f.body)}" data-verdict="none">${title}<div class="pl-fail">No close-up: a leg next to this flyby has no solution (see the leg table).</div></div>`;
+      }
+      return `<div class="pl-flyby-card" data-body="${esc(f.body)}" data-verdict="${v}">` + title + flybySvg(f, muOf(f.body), nameOf(f.body)) +
         `<div class="pl-verdict" style="color:${VERDICT_COLOR[v]}">${esc(VERDICT_TEXT[v])}</div>` +
         `<dl class="pl-kv"><dt>Closest approach (altitude)</dt><dd>${esc(alt)}</dd>` +
         `<dt>Lowest safe altitude</dt><dd>${esc(fromSurface(f.minRadius - f.radius, f.body))}</dd>` +
         `<dt>Turn needed</dt><dd>${(f.turnAngle * DEG).toFixed(1)}°</dd>` +
         `<dt>Most turn a free flyby gives at the lowest safe altitude</dt><dd>${(maxTurnAt(f) * DEG).toFixed(1)}°</dd>` +
         `<dt>Speed mismatch (v∞ out − in)</dt><dd>${f.mismatch.toFixed(0)} m/s</dd>` +
-        `<dt>Periapsis burn (powered flyby)</dt><dd>${f.periapsisDv.toFixed(0)} m/s</dd></dl></div>`;
+        `<dt>Periapsis burn (powered flyby)</dt><dd>${f.periapsisDv.toFixed(0)} m/s</dd>` +
+        `</dl>` +
+        (res.legs[k + 1]?.resonant ? `<div class="hint pl-card-res">Sends the spacecraft on ${esc(res.legs[k + 1].resonant!.ratio === 'half' ? 'a half-period return' : `a ${res.legs[k + 1].resonant!.ratio} resonant orbit`)}: v∞ turned to pump ${(res.legs[k + 1].resonant!.pump * DEG).toFixed(1)}°, crank ${(res.legs[k + 1].resonant!.crank * DEG).toFixed(0)}°.</div>` : '') +
+        `</div>`;
     }).join('');
     this.visual.innerHTML = `<div class="pl-map-wrap">${map}</div>${cards ? `<div class="pl-cards">${cards}</div>` : ''}`;
     this.result.innerHTML = chainTable(seq, r.times, res, r.ms, r.evaluations, cap);
@@ -373,10 +499,24 @@ function maxTurnAt(f: ChainResult['flybys'][number]): number {
   return 2 * Math.asin(1 / (1 + (f.minRadius * f.vInfInMag * f.vInfInMag) / mu));
 }
 
+/** The leg table's Transfer cell: angle and type, revolutions and branch, or the resonance's numbers. */
+function legKind(l: ChainResult['legs'][number]): string {
+  if (l.note) return `<b class="bad">${esc(l.note)}</b>`;
+  const res = l.resonant;
+  if (res) {
+    const what = res.ratio === 'half' ? 'Half-period return (π, far side)' : `${esc(res.ratio)} resonant return (${l.revs} rev${l.revs === 1 ? '' : 's'}, 2π)`;
+    return `${what}<br><small>v∞ ${(res.vInf / 1e3).toFixed(2)} km/s held, pump ${(res.pump * DEG).toFixed(1)}°, crank ${(res.crank * DEG).toFixed(0)}°, spacecraft period ${(res.scPeriod / DAY).toFixed(1)} d (body ${(res.bodyPeriod / DAY).toFixed(1)} d); misses the body by ${Math.round(res.returnError / 1e3).toLocaleString('en-US')} km at the return (its real orbit is not a fixed ellipse)</small>`;
+  }
+  if (!Number.isFinite(l.transferAngle)) return '—';
+  const revs = l.revs > 0 ? `${l.revs} rev${l.revs > 1 ? 's' : ''} + ` : '';
+  const branch = l.revs > 0 ? `, ${l.branch} branch` : '';
+  return `${revs}${(l.transferAngle * DEG).toFixed(0)}° (${l.transferAngle < Math.PI ? 'Type I' : 'Type II'}${l.retrograde ? ', retrograde' : ''}${branch})`;
+}
+
 function chainTable(seq: string[], times: number[], r: ChainResult, ms: number, evals: number, cap: number): string {
   const kms = (v: number) => (Number.isFinite(v) ? `${(v / 1e3).toFixed(2)} km/s` : '—');
   const within = r.totalDv <= cap;
-  const legRows = r.legs.map((l, i) => `<tr><td>Leg ${i + 1}</td><td>${esc(nameOf(l.from))} → ${esc(nameOf(l.to))}</td><td>${dayStr(l.t0)} → ${dayStr(l.t1)}</td><td>${Math.round((l.t1 - l.t0) / DAY)} d</td><td>${Number.isFinite(l.transferAngle) ? `${(l.transferAngle * DEG).toFixed(0)}° (${l.transferAngle < Math.PI ? 'Type I' : 'Type II'}${l.retrograde ? ', retrograde' : ''})` : '—'}</td></tr>`).join('');
+  const legRows = r.legs.map((l, i) => `<tr data-leg="${i + 1}"><td>Leg ${i + 1}</td><td>${esc(nameOf(l.from))} → ${esc(nameOf(l.to))}</td><td>${dayStr(l.t0)} → ${dayStr(l.t1)}</td><td>${Math.round((l.t1 - l.t0) / DAY)} d</td><td>${legKind(l)}</td></tr>`).join('');
   const burns = [`<tr><td>Departure burn from a 200 km parking orbit at ${esc(nameOf(seq[0]))}</td><td>${kms(r.departureDv)}</td></tr>`,
     ...r.flybys.map((f) => `<tr><td>Periapsis burn at ${esc(nameOf(f.body))}</td><td>${kms(Math.abs(f.mismatch))}</td></tr>`),
     `<tr><td>Arrival at ${esc(nameOf(seq[seq.length - 1]))} (flyby, no capture)</td><td>${kms(r.arrivalDv)}</td></tr>`,
@@ -386,7 +526,7 @@ function chainTable(seq: string[], times: number[], r: ChainResult, ms: number, 
     return `<tr><td>${esc(nameOf(f.body))}<br><small>${dayStr(f.t)}</small></td><td>${(f.vInfInMag / 1e3).toFixed(2)} / ${(f.vInfOutMag / 1e3).toFixed(2)} km/s</td><td>${f.mismatch.toFixed(0)} m/s</td><td>${(f.turnAngle * DEG).toFixed(1)}°</td><td>${Number.isFinite(f.rpPowered) ? esc(fromCenter(f.rpPowered, f.body)) : '—'}<br><small>ballistic ${Number.isFinite(f.rpBallistic) ? esc(fromCenter(f.rpBallistic, f.body)) : '—'}</small></td><td>${flag}</td></tr>`;
   }).join('');
   return `<div class="${r.ok ? 'pl-ok' : 'pl-fail'}">${seq.map(nameOf).map(esc).join(' → ')}: departure C3 ${(r.c3 / 1e6).toFixed(2)} km²/s², arrival v∞ ${kms(r.arrivalVInf)}, Δv estimate ${kms(r.totalDv)}. ${evals > 1 ? `${evals.toLocaleString('en-US')} evaluations, ` : ''}${ms.toFixed(0)} ms.</div>` +
-    `<table class="pl-table pl-legs"><tr><th>Leg</th><th>Route</th><th>Dates</th><th>Flight time</th><th>Transfer angle</th></tr>${legRows}</table>` +
+    `<table class="pl-table pl-legs"><tr><th>Leg</th><th>Route</th><th>Dates</th><th>Flight time</th><th>Transfer</th></tr>${legRows}</table>` +
     `<table class="pl-table pl-burns"><tr><th>Burn</th><th>Δv</th></tr>${burns}</table>` +
     (rows ? `<table class="pl-table"><tr><th>Flyby</th><th>v∞ in / out</th><th>Mismatch</th><th>Turn</th><th>Required periapsis</th><th>Check</th></tr>${rows}</table>` : '<div class="hint">No intermediate flybys (a direct leg).</div>') +
     `<div class="hint">Dates: ${times.map(dayStr).join(', ')}. Mismatch: |v∞ out| − |v∞ in|, which a ballistic flyby cannot provide (powered-flyby periapsis burn in the Δv estimate). Required periapsis from the powered-flyby model; minimum altitudes are the top of the atmosphere.</div>`;

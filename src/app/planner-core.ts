@@ -310,7 +310,7 @@ const sidesOf = (r: ChainResult): number[] => r.flybys.map((f) => turnSide(f.vIn
 
 function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
   const t0 = performance.now();
-  const opts = { legTypes: m.legTypes };
+  const opts = { legs: m.legs };
   let times = m.times;
   let r: ChainResult;
   let evaluations = 1;
@@ -322,6 +322,7 @@ function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
     evaluations = o.evaluations;
   } else {
     r = evaluateChain(ephem, BODY_DATA, m.seq, m.times, opts);
+    times = r.times;
   }
   let scan: number[][] | undefined;
   if (m.scan) {
@@ -332,7 +333,7 @@ function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
         const ts = times.slice();
         ts[i] = times[i] + (-halfDays + (2 * halfDays * k) / steps) * DAY;
         let ok = true;
-        for (let j = 1; j < ts.length; j++) if (!(ts[j] > ts[j - 1])) ok = false;
+        for (let j = 1; j < ts.length; j++) if (!(ts[j] > ts[j - 1]) && !m.legs?.[j - 1]?.resonance) ok = false;
         const c = ok ? evaluateChain(ephem, BODY_DATA, m.seq, ts, opts) : null;
         row.push(c && c.ok && Number.isFinite(c.totalDv) ? c.totalDv : Infinity);
         evaluations++;

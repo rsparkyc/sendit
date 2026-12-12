@@ -102,10 +102,10 @@ export type ToPlanner =
   | { type: 'departure'; id: number; plan: import('./mission-layer').MissionPlan; departure: string; vInf: number[]; tDep: number; tArr: number }
   | { type: 'correct'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number; target: FlybyTarget }
   /**
-   * legTypes: per leg short/long way (planning/flyby.ts LegType). scan: also return, per encounter, the
+   * legs: per leg way round, revolutions and branch, or a resonant return (planning/flyby.ts LegSpec). scan: also return, per encounter, the
    * chain's total Δv with that one date moved by -halfDays..+halfDays in `steps` equal steps (others fixed).
    */
-  | { type: 'chain'; id: number; seq: string[]; times: number[]; windowDays: number | null; legTypes?: import('./planning-layer').LegType[]; scan?: { halfDays: number; steps: number } };
+  | { type: 'chain'; id: number; seq: string[]; times: number[]; windowDays: number | null; legs?: import('./planning-layer').LegSpec[]; scan?: { halfDays: number; steps: number } };
 
 export type FromPlanner =
   | { type: 'ready' }

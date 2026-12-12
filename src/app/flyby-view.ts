@@ -146,7 +146,8 @@ export function chainSvg(p: ChainPicture, size = 420): string {
   });
   const legPts = legs.map((l, i) => {
     const r0 = p.states[i].slice(0, 3);
-    return Number.isFinite(l.v1[0]) ? arc(r0, l.v1, l.t1 - l.t0, p.muSun, 80) : [toEcliptic(r0), toEcliptic(p.states[i + 1])];
+    // Enough points per revolution that multi-revolution loops and resonant orbits stay smooth.
+    return Number.isFinite(l.v1[0]) ? arc(r0, l.v1, l.t1 - l.t0, p.muSun, 80 * (1 + l.revs)) : [toEcliptic(r0), toEcliptic(p.states[i + 1])];
   });
   let ext = 0;
   for (const o of [...orbits.map((o) => o.pts), ...legPts]) for (const [x, y] of o) ext = Math.max(ext, Math.abs(x), Math.abs(y));
@@ -162,10 +163,16 @@ export function chainSvg(p: ChainPicture, size = 420): string {
   out.push(`<circle cx="${h}" cy="${h}" r="6" fill="#ffd24a"/><text x="${h + 8}" y="${h - 8}" class="lbl">Sun</text>`);
   const flyIdx = new Map(p.result.flybys.map((f, i) => [i + 1, f]));
   legPts.forEach((pts, i) => {
-    const ok = Number.isFinite(legs[i].v1[0]);
-    out.push(`<path class="pl-leg" data-leg="${i + 1}" d="${path(pts)}" fill="none" stroke="${ok ? '#ffffff' : '#ff6b6b'}" stroke-width="2"${ok ? '' : ' stroke-dasharray="6 4"'}/>`);
-    const m = pts[Math.floor(pts.length / 2)];
-    out.push(`<text x="${fx(sx(m[0]) + 6)}" y="${fx(sy(m[1]) - 6)}" class="lbl leg">Leg ${i + 1}</text>`);
+    const l = legs[i];
+    const ok = Number.isFinite(l.v1[0]);
+    const res = l.resonant;
+    // Resonant returns in green (a 2 pi return draws a closed loop: the spacecraft's whole orbit); multi-revolution legs loop too.
+    const col = !ok ? '#ff6b6b' : res ? '#7fe0c0' : '#ffffff';
+    const kind = res ? 'resonant' : l.revs > 0 ? 'multirev' : 'lambert';
+    out.push(`<path class="pl-leg" data-leg="${i + 1}" data-kind="${kind}" d="${path(pts)}${res && res.ratio !== 'half' && ok ? 'Z' : ''}" fill="none" stroke="${col}" stroke-width="2"${ok ? '' : ' stroke-dasharray="6 4"'}/>`);
+    const m = pts[Math.floor(pts.length / (res && res.ratio !== 'half' ? 4 : 2))];
+    const tag = res ? ` (${res.ratio === 'half' ? 'half-period' : res.ratio})` : l.revs > 0 ? ` (${l.revs} rev${l.revs > 1 ? 's' : ''})` : '';
+    out.push(`<text x="${fx(sx(m[0]) + 6)}" y="${fx(sy(m[1]) - 6)}" class="lbl leg">Leg ${i + 1}${esc(tag)}</text>`);
   });
   p.seq.forEach((id, i) => {
     const [x, y] = toEcliptic(p.states[i]);

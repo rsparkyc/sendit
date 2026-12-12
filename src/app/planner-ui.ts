@@ -33,7 +33,7 @@ import type { AppState, Store } from './store';
 import { calendarToTdb, DAY, formatCalendar, tdbToCalendar } from './time';
 import { earliestDeparture, missionDeadline, suggestDates, transferBodies } from './porkchop-dates';
 import { ChainEditor } from './chain-editor';
-import type { LegType } from './planning-layer';
+import type { LegSpec } from './planning-layer';
 import { defaultInclination, launchOpportunities, PASS_SIDES, type LaunchOpportunity } from './transfer';
 
 const DEG = 180 / Math.PI;
@@ -1076,7 +1076,7 @@ export class PlannerOverlay {
   }
 
   /** For ChainEditor: run a chain job in the worker (null when canceled). */
-  async runChain(job: { seq: string[]; times: number[]; windowDays: number | null; legTypes: LegType[]; scan?: { halfDays: number; steps: number } }, span: number, quiet: boolean): Promise<Extract<FromPlanner, { type: 'chain' }> | null> {
+  async runChain(job: { seq: string[]; times: number[]; windowDays: number | null; legs: LegSpec[]; scan?: { halfDays: number; steps: number } }, span: number, quiet: boolean): Promise<Extract<FromPlanner, { type: 'chain' }> | null> {
     const ta = Math.min(...job.times) - span;
     const tb = Math.max(...job.times) + span;
     if (quiet) return this.client.run({ type: 'chain', ...job }, ta, tb, () => undefined).catch((e: Error) => (e instanceof Canceled ? null : Promise.reject(e)));

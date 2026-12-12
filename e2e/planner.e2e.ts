@@ -323,6 +323,68 @@ test('flyby chain: pick bodies, see the chain drawn, drag a date slider, search 
   expect(errors).toEqual([]);
 });
 
+test('flyby chain: Earth → Venus → Earth → Earth with a resonant return and a multi-revolution leg', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fresh(page);
+  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  // Default Earth → Venus → Earth, then Earth again: leg 3 goes from Earth back to Earth.
+  await pl.getByRole('button', { name: 'Add Earth to the end of the chain' }).click();
+  await expect(pl.locator('.pl-stop')).toHaveCount(4);
+  // Resonant return is offered for the Earth → Earth leg only.
+  await expect(pl.locator('select[title="Leg 1 way round"] option[value="resonant"]')).toHaveCount(0);
+  await pl.locator('select[title="Leg 3 way round"]').selectOption('resonant');
+  await pl.locator('select[title="Leg 3 resonance"]').selectOption('1:1');
+  // The return date is set by the resonance, not by its slider.
+  await expect(pl.locator('input[title="Stop 4 date"]')).toBeDisabled();
+  await pl.getByRole('button', { name: 'Check these dates' }).click();
+  await expect(pl.locator('.pl-legs tr[data-leg="3"]')).toContainText('1:1 resonant return', { timeout: 60_000 });
+  await expect(pl.locator('svg.pl-chain-map path.pl-leg[data-kind="resonant"]')).toHaveCount(1);
+  // The Earth flyby that feeds the return has a close-up with a verdict and names the resonant orbit.
+  const card = pl.locator('.pl-flyby-card[data-body="earth"]');
+  await expect(card.locator('.pl-verdict')).not.toBeEmpty();
+  await expect(card).toContainText('1:1 resonant orbit');
+  await expect(card).toHaveAttribute('data-verdict', /ok|powered|low|surface/);
+  await pl.locator('svg.pl-chain-map').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/4c-chain-resonant.png` });
+  // Crank: dragging the slider changes the resonant orbit on the map.
+  const before = await pl.locator('svg.pl-chain-map path.pl-leg[data-kind="resonant"]').getAttribute('d');
+  const crank = pl.locator('input[title="Leg 3 crank angle"]');
+  await crank.scrollIntoViewIfNeeded();
+  const box = (await crank.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => pl.locator('svg.pl-chain-map path.pl-leg[data-kind="resonant"]').getAttribute('d'), { timeout: 30_000 }).not.toBe(before);
+  // Half-period return: lands on the far side.
+  await pl.locator('select[title="Leg 3 resonance"]').selectOption('half');
+  await expect(pl.locator('.pl-legs tr[data-leg="3"]')).toContainText(/Half-period return|cannot reach/, { timeout: 60_000 });
+  await pl.locator('svg.pl-chain-map').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/4d-chain-half.png` });
+  // A generic return with one full revolution: Earth → Earth over about 2.4 years as a 1-rev Lambert leg.
+  await pl.locator('select[title="Leg 3 way round"]').selectOption('auto');
+  await expect(pl.locator('input[title="Stop 4 date"]')).toBeEnabled();
+  await pl.locator('input[title="Stop 4 date"]').fill('2029-06-01');
+  await pl.locator('select[title="Leg 3 revolutions"]').selectOption('1');
+  await expect(pl.locator('select[title="Leg 3 branch"]')).toHaveValue('best');
+  await expect(pl.locator('.pl-legs tr[data-leg="3"]')).toContainText(/1 rev \+ \d+° .*(left|right) branch/, { timeout: 60_000 });
+  await expect(pl.locator('svg.pl-chain-map path.pl-leg[data-kind="multirev"]')).toHaveCount(1);
+  await pl.locator('svg.pl-chain-map').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/4e-chain-multirev.png` });
+  // Phone width: the resonant leg's controls wrap and stay inside the screen.
+  await pl.locator('select[title="Leg 3 way round"]').selectOption('resonant');
+  await page.setViewportSize({ width: 360, height: 780 });
+  const crankPhone = pl.locator('input[title="Leg 3 crank angle"]');
+  await crankPhone.scrollIntoViewIfNeeded();
+  const cb = (await crankPhone.boundingBox())!;
+  expect(cb.x).toBeGreaterThanOrEqual(0);
+  expect(cb.x + cb.width).toBeLessThanOrEqual(360);
+  await page.screenshot({ path: `${SHOTS}/4f-chain-resonant-phone.png` });
+  expect(errors).toEqual([]);
+});
+
 /**
  * Venus to Mercury (mission version 5, #64) with planner choices only, as the wiki tutorial flies it: the
  * Flyby chain's Venus pass side "toward Mercury" (about 155°, between the presets) in Refine, then a
