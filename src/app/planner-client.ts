@@ -12,6 +12,7 @@ import type { Ephemeris } from './physics';
 import type { FromPlanner, ToPlanner } from './protocol';
 import { reportCore } from './core-report';
 import { coreFailed } from './core-failure';
+import { pageLeaving } from './page-leaving';
 import { coreModule } from './core-module';
 
 type Job = Exclude<ToPlanner, { type: 'chunks' } | { type: 'cancel' } | { type: 'core-module' }>;
@@ -45,6 +46,7 @@ export class PlannerClient {
       const m = ev.data;
       if (m.type === 'ready') return;
       if (m.type === 'core-error') {
+        if (pageLeaving()) return; // loads cut off by the browser as the page is left: not a core error
         this.core.errors++;
         this.core.last = m.message;
         console.warn('sendit core (planner):', m.message);
@@ -59,7 +61,7 @@ export class PlannerClient {
       }
       this.listeners.get(m.id)?.(m);
     };
-    w.onerror = (e) => console.error('planner worker:', e.message);
+    w.onerror = (e) => { if (!pageLeaving()) console.error('planner worker:', e.message); };
     // The page compiles the module once (core-module.ts); each worker gets the compiled module.
     coreModule().then(
       (module) => w.postMessage({ type: 'core-module', module, error: null } satisfies ToPlanner),

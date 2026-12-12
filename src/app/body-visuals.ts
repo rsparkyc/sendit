@@ -37,6 +37,7 @@
  * the planet's shadow computed per fragment.
  */
 import * as THREE from 'three';
+import { onPageLeaving, pageLeaving } from './page-leaving';
 import { BODIES } from './physics';
 import { IAU_ROTATION, bodyToIcrf, mul3 } from './body-rotation';
 import { bodyOrientation } from './orientation';
@@ -181,6 +182,12 @@ export class BodyVisuals {
   };
   private readonly sunIndex: number;
   private readonly disabled: boolean;
+  /**
+   * Texture fetches in flight. They are aborted when the page starts being left (page-leaving.ts): the browser
+   * would cut them off anyway, and WebKit logs each fetch it cuts off as an error ("Fetch API cannot load ...
+   * due to access control checks"); an aborted tier is simply asked for again if the page stays.
+   */
+  private readonly inFlight = new Set<AbortController>();
   /** Bytes fetched so far, canceled and freed tiers (for tests and the HUD). */
   readonly stats = { bytes: 0, requests: 0, gpuBytes: 0, evictions: 0, cancels: 0, frees: 0 };
 
@@ -197,6 +204,7 @@ export class BodyVisuals {
     this.caps = deviceCaps(renderer.capabilities.maxTextureSize, nav?.maxTouchPoints ?? 0, screenMin, nav?.deviceMemory);
     this.budget = this.disabled ? 0 : gpuBudget(this.caps);
     if (this.disabled) return;
+    onPageLeaving(() => { for (const a of this.inFlight) a.abort(); });
     if (typeof window !== 'undefined') {
       const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
       const go = () => (this.idle = true);
@@ -616,16 +624,22 @@ export class BodyVisuals {
     const sunUrl = url('sun-hi');
     const mat = e?.mesh.material;
     if (!sunUrl || !(mat instanceof THREE.MeshBasicMaterial) || typeof window === 'undefined') return;
-    const go = () =>
-      this.fetchTexture({ width: 1024, url: sunUrl, remote: false }, new AbortController().signal)
+    const go = () => {
+      const abort = this.track(new AbortController());
+      this.fetchTexture({ width: 1024, url: sunUrl, remote: false }, abort.signal)
         .then(({ tex, gpu }) => {
           mat.map = tex;
           mat.color.setRGB(1, 1, 1); // the map carries the color; tinting it with the flat color darkens it
           mat.needsUpdate = true;
           this.stats.gpuBytes += gpu;
         })
-        .catch(() => {}); // flat color stays
-    const wait = () => (this.idle ? go() : setTimeout(wait, 500));
+        .catch(() => {
+          if (abort.signal.aborted || pageLeaving()) setTimeout(wait, 500); // cut off as the page was being left: again, if it stays
+          // otherwise the flat color stays
+        })
+        .finally(() => this.inFlight.delete(abort));
+    };
+    const wait = () => (this.idle && !pageLeaving() ? go() : setTimeout(wait, 500));
     setTimeout(wait, 1000);
   }
 
@@ -636,6 +650,9 @@ export class BodyVisuals {
     this.stats.bytes += blob.size;
     this.stats.requests++;
     signal.throwIfAborted();
+    // WebKit reads a Blob through an internal blob: URL. A read started in a page that is being left is refused
+    // and logged as an error ("Cannot load blob:... due to access control checks", #104): do not start one.
+    if (pageLeaving()) throw new DOMException('the page is being left', 'AbortError');
     let tex: THREE.Texture;
     let w: number, h: number;
     if (typeof createImageBitmap === 'function') {
@@ -669,11 +686,18 @@ export class BodyVisuals {
     return { tex, bytes: blob.size, gpu: Math.round((w * h * 4 * 4) / 3) };
   }
 
+  /** Note a fetch as in flight, so that it is aborted when the page starts being left. */
+  private track(abort: AbortController): AbortController {
+    this.inFlight.add(abort);
+    return abort;
+  }
+
   /** Fetch tier i of `slots` (a body's tiers, or the night lights when e is null). */
   private load(slots: Slot[], i: number, e: BodyEntry | null): void {
     const s = slots[i];
     const big = i > 0 || e === null;
-    const abort = new AbortController();
+    if (pageLeaving()) return; // asked for again on a later frame, if the page stays
+    const abort = this.track(new AbortController());
     s.state = 'loading';
     s.abort = abort;
     if (big) this.loadingBig = { e, i };
@@ -685,12 +709,13 @@ export class BodyVisuals {
         this.stats.gpuBytes += gpu;
       })
       .catch(() => {
-        if (abort.signal.aborted) {
+        if (abort.signal.aborted || pageLeaving()) {
           s.state = 'none'; // canceled: may be asked for again later
           this.stats.cancels++;
         } else s.state = 'failed'; // flat color (or the lower tier) stays
       })
       .finally(() => {
+        this.inFlight.delete(abort);
         s.abort = null;
         if (big) this.loadingBig = null;
       });
