@@ -48,8 +48,8 @@ fi
 # checkPlanConformance (core/ts/conformance-parity.vec.ts) and the server tests' stand-in verifier, check-engine.ts tsInvoke
 # (core/ts/stand-in-verifier.vec.ts).
 (cd .. && CORE_WASM=core/target/wasm/wasm32-unknown-unknown/release/sendit_core.wasm node_modules/.bin/vitest run --config core/ts/vitest.config.ts --silent=false core/ts/conformance-parity.vec.ts core/ts/stand-in-verifier.vec.ts)
-# The unit tests that fly in the core (src/app/core-test-module.ts): skipped by CI's unit job, which has no
-# module. The golden ephemeris and propagation digests, the determinism scenario, the check page's frozen
+# The unit tests that fly in the core (src/app/core-test-module.ts): also run by CI's unit job (with the build
+# job's module) on x86_64; here on each architecture. The golden ephemeris and propagation digests, the determinism scenario, the check page's frozen
 # replays, the campaign missions, the planner, the historical missions' shipped plans and the ascent model (src/app/core-ascent.ts), on the scalar module; the digests also on the SIMD one.
 CORE_TESTS="test/ephemeris-golden.test.ts test/determinism.test.ts test/planning-porkchop.test.ts test/planning-flyby.test.ts test/planning-corrector.test.ts src/app/core-engine.test.ts src/app/missions.test.ts src/app/planner.test.ts test/ascent.test.ts test/ascent-validation.test.ts src/app/separations.test.ts src/app/sandbox-spheres.test.ts src/app/node-names.test.ts test/historical.test.ts"
 (cd .. && CORE_WASM=core/target/wasm/wasm32-unknown-unknown/release/sendit_core.wasm node_modules/.bin/vitest run $CORE_TESTS)
