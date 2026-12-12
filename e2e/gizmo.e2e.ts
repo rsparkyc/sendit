@@ -355,11 +355,28 @@ test.describe('maneuver gizmo, 120 Hz frames', () => {
       // Frames (7 ms paced) from the first edit of the drag, and their intervals.
       w.__gzFrames = [];
       w.__gzSeen = null;
-      const tick = () => { if (w.__gzEdit0 !== undefined) w.__gzFrames.push(performance.now()); if (!w.__gzDone) requestAnimationFrame(tick); };
+      // The frame in which a preview slice had first arrived from the worker, and the one in which a preview was first
+      // in the store (drawn on the next frame); previews posted to the worker by the end of the first edit.
+      w.__gzSliceFrame = null;
+      w.__gzDrawnFrame = null;
+      const stats = w.sendit.replayStats;
+      const previews0 = stats.previews, slices0 = stats.previewSlices;
+      const tick = () => {
+        if (w.__gzEdit0 !== undefined) {
+          w.__gzFrames.push(performance.now());
+          if (w.__gzSliceFrame === null && stats.previewSlices > slices0) w.__gzSliceFrame = w.__gzFrames.length;
+        }
+        if (!w.__gzDone) requestAnimationFrame(tick);
+      };
       requestAnimationFrame(tick);
       w.sendit.store.subscribe((s: any, p: any) => {
-        if (w.__gzEdit0 === undefined && s.plan !== p.plan) w.__gzEdit0 = performance.now();
+        if (w.__gzEdit0 === undefined && s.plan !== p.plan) {
+          w.__gzEdit0 = performance.now();
+          // The app's own subscriber (planChanged) ran before this one.
+          w.__gzPosted = stats.previews - previews0;
+        }
         const r = s.replay;
+        if (w.__gzDrawnFrame === null && r !== p.replay && r && r.plan !== w.__gzP0 && r.preview !== null) w.__gzDrawnFrame = w.__gzFrames.length;
         if (w.__gzSeen === null && r !== p.replay && r && r.plan !== w.__gzP0 && r.preview !== null) {
           const x = w.__gzAt(r.samples, w.__gzT);
           if (x && Math.hypot(x[0] - w.__gzX0[0], x[1] - w.__gzX0[1], x[2] - w.__gzX0[2]) > 1e3) w.__gzSeen = { at: performance.now(), frames: w.__gzFrames.length };
@@ -367,17 +384,20 @@ test.describe('maneuver gizmo, 120 Hz frames', () => {
       });
     });
     const [dx, dy] = await outwardOf(page, 'gizmo-prograde-plus', 80);
-    // Passes only once a replay of an edited plan (a longer burn) lands while the handle is still held. On the way it
+    // Passes only once a replay of an edited plan (a longer burn) lands while the handle is still held. On the way
     // the page notes the first frame whose drawn trajectory (the store's replay, drawn on the next frame) moved 10 days
     // after the node by more than 1 km from the pre-drag line (the handle is a rate control: the first edits are
-    // small): a progressive preview of the flight after the edited burn.
+    // small): a progressive preview of the flight after the edited burn. The hold lasts for a count of animation
+    // frames, not for an amount of delta-v: the handle adds at most 0.1 s of its rate per frame, so the 5 % longer
+    // burn this used to wait for (about 220 m/s, some 86 frames) did not fit in the 30 s hold once a runner's frames
+    // took 350 ms (#132).
     const live = `(() => {
       const w = window.sendit, s = w.store.get();
       const g = document.querySelector('[data-testid="gizmo-time"]').getBoundingClientRect();
       const m = w.labelAt('node:0');
       if (!m || Math.hypot(g.x + g.width / 2 - m.x, g.y + g.height / 2 - m.y) > 2) window.__gzOff++;
       const r = s.replay;
-      return !!r && r.plan !== window.__gzP0 && r.plan.burns[0].duration > window.__gzD0 * 1.05 && window.__gzSeen !== null;
+      return !!r && r.plan !== window.__gzP0 && r.plan.burns[0].duration > window.__gzD0 && window.__gzSeen !== null && window.__gzFrames.length >= 10;
     })()`;
     await pull(page, false, 'gizmo-prograde-plus', dx, dy, live);
     const run = await page.evaluate(() => {
@@ -385,10 +405,17 @@ test.describe('maneuver gizmo, 120 Hz frames', () => {
       w.__gzDone = true;
       const f: number[] = w.__gzFrames;
       const gaps = f.slice(1).map((x, i) => x - f[i]).sort((a, b) => a - b);
-      return { seen: w.__gzSeen, ms: w.__gzSeen.at - w.__gzEdit0, median: gaps[gaps.length >> 1], frames: f.length, stats: w.sendit.replayStats };
+      return { seen: w.__gzSeen, ms: w.__gzSeen.at - w.__gzEdit0, median: gaps[gaps.length >> 1], frames: f.length, stats: w.sendit.replayStats, posted: w.__gzPosted, sliceFrame: w.__gzSliceFrame, drawnFrame: w.__gzDrawnFrame };
     });
-    console.log(`held drag: trajectory moved after ${run.seen.frames} frames (${run.ms.toFixed(0)} ms), median frame ${run.median.toFixed(1)} ms, ${run.stats.previewSlices} preview slices, ${run.stats.previewFallbacks} fallbacks`);
-    expect(run.seen.frames, 'frames from the first edit to a visibly moved trajectory').toBeLessThanOrEqual(6);
+    console.log(`held drag: trajectory moved after ${run.seen.frames} frames (${run.ms.toFixed(0)} ms), median frame ${run.median.toFixed(1)} ms, ${run.stats.previewSlices} preview slices, ${run.stats.previewFallbacks} fallbacks; ${run.posted} preview posted with the first edit, first slice in by frame ${run.sliceFrame}, in the store in frame ${run.drawnFrame}`);
+    // No bound on the frames from the first edit to the moved trajectory (#132; only logged above): that count is the
+    // worker's speed against the page's frame pace, two threads racing, and a loaded runner took 9 and 10 frames where
+    // 1 to 5 are usual. What the page itself owes the drag is checked instead, and neither depends on how fast
+    // anything runs: the first edit is posted to the worker at once (no debounce: the #96 bug posted nothing while
+    // frames kept coming), and a preview slice that has arrived is in the store by the next frame.
+    expect(run.posted, 'previews posted to the worker by the end of the first edit').toBeGreaterThanOrEqual(1);
+    expect(run.sliceFrame, 'a preview slice arrived during the drag').not.toBeNull();
+    expect(run.drawnFrame, 'frame in which the first preview was in the store, against the frame its first slice had arrived by').toBeLessThanOrEqual(run.sliceFrame + 1);
     expect(run.stats.previewFallbacks, 'previews resumed from the burn (no full replays during the drag)').toBe(0);
     // No wall-clock bound on the frame interval (#114): headless software WebGL on a shared CI runner varied from
     // ~60 ms locally to 300 ms. Instead the drag must keep frames coming and previews landing (median is only logged).
