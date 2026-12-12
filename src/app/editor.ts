@@ -113,14 +113,14 @@ export class Editor {
     const plan = initialPlan(m, this.fingerprint);
     const frame = SUGGESTED_FRAME[m.id]?.();
     this.resetHistory();
-    this.store.set({ missionId: m.id, plan, parked: [], nodeNames: [], selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, t: plan.epoch + 600, loadingTarget: plan.epoch + 600, ...(frame ? { frame } : {}) });
+    this.store.set({ missionId: m.id, plan, parked: [], nodeNames: [], selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, applied: null, t: plan.epoch + 600, loadingTarget: plan.epoch + 600, ...(frame ? { frame } : {}) });
   }
 
   /** Replace the whole plan (shared link, saved state). */
   load(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[] = [], nodeNames: readonly string[] = []): void {
     const m = missionForLoadedPlan(missionId, plan);
     this.resetHistory();
-    this.store.set({ missionId: m.missionId, plan, parked, nodeNames, selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ...(m.notice ? { notice: m.notice } : {}) });
+    this.store.set({ missionId: m.missionId, plan, parked, nodeNames, selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, applied: null, ...(m.notice ? { notice: m.notice } : {}) });
   }
 
   /** Replace the plan with one made by a planning aid (same mission; ordinary nodes). */

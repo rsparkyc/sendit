@@ -34,7 +34,7 @@ export interface BodyVisual {
 class AnchoredLine {
   readonly group = new THREE.Group();
   private segs: { anchor: Float64Array; line: THREE.Line; first: number; count: number }[] = [];
-  constructor(private readonly material: THREE.LineBasicMaterial) {}
+  constructor(private readonly material: THREE.LineBasicMaterial | THREE.LineDashedMaterial) {}
 
   set(segments: AnchoredSegment[]): void {
     this.clear();
@@ -44,6 +44,7 @@ class AnchoredLine {
       g.setAttribute('position', new THREE.BufferAttribute(s.verts, 3));
       const line = new THREE.Line(g, this.material);
       line.frustumCulled = false; // bounding spheres would be computed in anchor space; cheap to skip
+      if (this.material instanceof THREE.LineDashedMaterial) line.computeLineDistances();
       this.group.add(line);
       const count = s.verts.length / 3;
       this.segs.push({ anchor: s.anchor, line, first, count });
@@ -224,6 +225,11 @@ export class SceneView {
   private readonly overlayPos = { equator: new Float64Array(3), target: new Float64Array(3), axis: new Float64Array(3) };
   private readonly m4 = new THREE.Matrix4();
   private readonly trajectoryMaterial: THREE.LineBasicMaterial;
+  /** Comparing (#144): the applied plan's path (solid) and the edited plan's (dashed), drawn instead of the usual trajectory. */
+  private readonly current: AnchoredLine;
+  private readonly planned: AnchoredLine;
+  private readonly plannedMaterial: THREE.LineDashedMaterial;
+  private comparing = false;
   private readonly light: THREE.PointLight;
   private readonly lightBody: number;
 
@@ -260,7 +266,11 @@ export class SceneView {
     this.farMaterial = far;
     this.trajectoryFarBefore = new AnchoredLine(far);
     this.trajectoryFarAfter = new AnchoredLine(far);
-    this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarAfter.group, this.burnArcs.group);
+    this.current = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.current, transparent: true, opacity: 0.9, depthWrite: false }));
+    this.plannedMaterial = new THREE.LineDashedMaterial({ color: MAP.planned, transparent: true, opacity: 0.95, depthWrite: false, dashSize: 1, gapSize: 0.7 });
+    this.planned = new AnchoredLine(this.plannedMaterial);
+    this.current.group.visible = this.planned.group.visible = false;
+    this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarAfter.group, this.current.group, this.planned.group, this.burnArcs.group);
     this.light = new THREE.PointLight(0xffffff, 3, 0, 0);
     this.scene.add(this.light, new THREE.AmbientLight(0xffffff, 0.06));
     this.visuals = new BodyVisuals(this.renderer, this.bodies, lightBody); // textures, IAU orientation, rings
@@ -289,10 +299,27 @@ export class SceneView {
 
   /** The spacecraft trajectory (drawn dim before `split`, bright after; see setTrajectorySplit). */
   setTrajectory(segs: AnchoredSegment[] | null): void {
-    for (const l of [this.trajectory, this.trajectoryPast, this.trajectoryFarBefore, this.trajectoryFarAfter]) {
+    for (const l of [this.trajectory, this.trajectoryPast, this.trajectoryFarBefore, this.trajectoryFarAfter, this.planned]) {
       if (segs) l.set(segs);
       else l.clear();
     }
+  }
+
+  /**
+   * Compare (#144): `current` is the applied plan's path, drawn solid; the trajectory (setTrajectory) is then
+   * drawn dashed in the planned color instead of in its usual cursor-split styles. Null: no comparison.
+   */
+  setComparison(current: AnchoredSegment[] | null): void {
+    this.comparing = !!current;
+    if (current) this.current.set(current);
+    else this.current.clear();
+    this.current.group.visible = this.planned.group.visible = this.comparing;
+    for (const l of [this.trajectory, this.trajectoryPast, this.trajectoryFarBefore, this.trajectoryFarAfter]) l.group.visible = !this.comparing;
+  }
+
+  /** Whether the current vs planned comparison is drawn (tests). */
+  get comparisonShown(): boolean {
+    return this.comparing && this.planned.group.visible;
   }
 
   /** Powered arcs, drawn thick over the trajectory, each in its stage's color (palette.ts). */
@@ -303,7 +330,7 @@ export class SceneView {
 
   /** Dim the trajectory (e.g. it belongs to a plan that is no longer current). */
   setTrajectoryDim(dim: boolean): void {
-    for (const l of [this.trajectory, this.trajectoryPast]) l.group.visible = true;
+    for (const l of [this.trajectory, this.trajectoryPast]) l.group.visible = !this.comparing;
     (this.trajectoryMaterial.opacity) = dim ? 0.35 : 0.9;
   }
 
@@ -322,6 +349,7 @@ export class SceneView {
     this.trajectoryPast.setRange(w0, v);
     this.trajectory.setRange(v, w1);
     this.trajectoryFarAfter.setRange(w1, faintRest ? total - 1 : E);
+    this.planned.setRange(0, faintRest ? total - 1 : E);
   }
 
   /** Tests and before / after screenshots: the faint revolutions without the draw-once stencil (and at the old opacity). */
@@ -372,6 +400,13 @@ export class SceneView {
     this.trajectoryPast.place(cam);
     this.trajectoryFarBefore.place(cam);
     this.trajectoryFarAfter.place(cam);
+    if (this.comparing) {
+      this.current.place(cam);
+      this.planned.place(cam);
+      // Dashes about 1.5 % of the view distance long, whatever the zoom.
+      const d = Math.hypot(target[0] - cam[0], target[1] - cam[1], target[2] - cam[2]) / UNIT;
+      if (d > 0) this.plannedMaterial.scale = 1 / (0.015 * d);
+    }
     this.burnArcs.place(cam);
     for (const [o, k] of [[this.equatorDisc.mesh, this.overlayPos.equator], [this.targetDisc.mesh, this.overlayPos.target], [this.axis.group, this.overlayPos.axis]] as const) {
       if (o.visible) o.position.set((k[0] - cam[0]) / UNIT, (k[1] - cam[1]) / UNIT, (k[2] - cam[2]) / UNIT);

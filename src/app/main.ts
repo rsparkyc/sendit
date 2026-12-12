@@ -9,6 +9,7 @@
  * trajectory, burn arcs, event markers and panels are redrawn from it. No
  * trajectory is ever computed any other way.
  */
+import { hasUnapplied } from './applied';
 import { coreModule } from './core-module';
 import { installAscentCore, sandboxSpheres } from './core-ascent';
 import './style.css';
@@ -337,7 +338,25 @@ store.subscribe((s, p) => {
     trajectory = s.replay ? trajectoryFrom(toStride7(s.replay.samples)) : null;
     trajectoryDirty = true;
   }
+  // Current vs planned (#144): whether there is something to compare follows the plan and the applied plan.
+  if (s.applied !== p.applied || (s.plan !== p.plan && s.applied)) trajectoryDirty = true;
 });
+
+/**
+ * The applied plan's trajectory (#144): where the craft currently goes. Taken from the full replay of the plan
+ * when it is applied (the first full replay of a newly loaded plan, then each Apply), so no second replay runs.
+ */
+let appliedTrajectory: Trajectory | null = null;
+/** Apply asked for while the current plan's full replay was still on its way: applied when it lands. */
+let applyPending = false;
+function tryApply(): void {
+  const s = store.get();
+  const r = s.replay;
+  if (!(r && r.plan === s.plan && r.preview === null)) return;
+  applyPending = false;
+  appliedTrajectory = trajectoryFrom(toStride7(r.samples));
+  store.set({ applied: s.plan });
+}
 const tmpState = new Float64Array(6);
 const tmpPos = new Float64Array(3 * n);
 
@@ -379,6 +398,10 @@ const ui: UiContext = {
   shareUrl,
   openPlanner(tab, node) {
     planner.open(tab, node ?? null);
+  },
+  applyPlan() {
+    applyPending = true;
+    tryApply();
   },
 };
 
@@ -618,6 +641,8 @@ const replayClient = new ReplayClient(eph, {
       replay: { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: d.preview, horizon: d.horizon },
       replayStatus: d.stale || d.preview !== null ? 'running' : store.get().replayStatus,
     });
+    // The first full replay of a newly loaded plan is the applied path (#144); a pending Apply lands here.
+    if (d.preview === null && (applyPending || !store.get().applied)) tryApply();
   },
   onChunk(k, coeffs) {
     if (eph.install(k, coeffs)) {
@@ -1275,6 +1300,7 @@ function rebuildTrajectory(frame: FrameSpec): void {
   trajectoryCoverage = coverageVersion;
   if (!r || !trajectory || trajectory.n < 2) {
     scene.setTrajectory(null);
+    scene.setComparison(null);
     scene.setBurnArcs(null);
     trajectoryPathCache = null;
     markers = [];
@@ -1284,6 +1310,8 @@ function rebuildTrajectory(frame: FrameSpec): void {
   trajectoryClipped = path.times.length < trajectory.n;
   trajectoryPathCache = path;
   scene.setTrajectory(anchorSegments(path.points, UNIT));
+  // Unapplied edits (#144): the applied plan's path solid, this one dashed.
+  scene.setComparison(appliedTrajectory && appliedTrajectory.n >= 2 && hasUnapplied(s.applied, s.plan) ? anchorSegments(trajectoryPath(ctx, frame, appliedTrajectory).points, UNIT) : null);
   // Dimmed while a newer edit is waiting, except during a gizmo drag: there every edit is newer than the line, which keeps up.
   scene.setTrajectoryDim(r.plan !== s.plan && dragPreview.burn === null);
   // Burn arcs: the samples between each burn's actual ignition and cutoff.
