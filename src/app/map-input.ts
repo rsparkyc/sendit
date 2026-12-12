@@ -9,6 +9,10 @@
  *  - a tap or click that did not move reports `tap`; the second of two quick
  *    taps at the same spot reports `doubleTap` instead (never a second `tap`).
  *    A press that moved beyond the slop is a camera drag and reports nothing.
+ *    Taps are timed by their events' timestamps (when the input happened), not
+ *    by when the handlers ran: the first tap of a double tap can start work
+ *    (selecting a node rebuilds its editor and redraws the map) that delays the
+ *    handling of the second, which must not turn a double tap into two taps.
  *
  * The canvas has `touch-action: none`, so the browser neither scrolls nor
  * zooms the page while a finger is on the map; pinch-zoom of the page stays
@@ -74,7 +78,7 @@ export class MapInput {
     this.h.stop();
     this.samples = [];
     if (this.pts.size === 1) {
-      this.drag = { x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false, type: e.pointerType };
+      this.drag = { x0: e.clientX, y0: e.clientY, t0: e.timeStamp, moved: false, type: e.pointerType };
       this.pinch = null;
     } else if (this.pts.size === 2) {
       if (this.drag) this.drag.moved = true; // a second finger is never a tap
@@ -120,7 +124,7 @@ export class MapInput {
     if (this.pts.size === 1) {
       // Pinch ended with one finger still down: continue as a drag from here, never a tap.
       const [rest] = [...this.pts.values()];
-      this.drag = { x0: rest.x, y0: rest.y, t0: performance.now(), moved: true, type: rest.type };
+      this.drag = { x0: rest.x, y0: rest.y, t0: e.timeStamp, moved: true, type: rest.type };
       this.pinch = null;
       return;
     }
@@ -130,8 +134,7 @@ export class MapInput {
     this.pinch = null;
     if (!d) return;
     if (!d.moved) {
-      const now = performance.now();
-      if (now - d.t0 < 600) this.tapAt(e.clientX, e.clientY, e.pointerType);
+      if (e.timeStamp - d.t0 < 600) this.tapAt(e.clientX, e.clientY, e.pointerType, e.timeStamp);
       return;
     }
     this.lastTap = null; // a drag between two taps breaks a double tap
@@ -152,14 +155,14 @@ export class MapInput {
   /**
    * A tap at a client point: `tap`, or `doubleTap` if it is the second of two quick taps there. Also used for taps
    * on overlays that stand on the map (the maneuver gizmo's grip), so a double tap across the two still counts.
+   * `at` is the timestamp of the event that ended the tap (Event.timeStamp of its pointerup).
    */
-  tapAt(x: number, y: number, pointerType: string): void {
-    const now = performance.now();
-    if (isDoubleTap(this.lastTap, now, x, y)) {
+  tapAt(x: number, y: number, pointerType: string, at: number): void {
+    if (isDoubleTap(this.lastTap, at, x, y)) {
       this.lastTap = null;
       this.h.doubleTap(x, y, pointerType);
     } else {
-      this.lastTap = { t: now, x, y };
+      this.lastTap = { t: at, x, y };
       this.h.tap(x, y, pointerType);
     }
   }
