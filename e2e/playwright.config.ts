@@ -12,6 +12,10 @@ const ENGINE_FILES = ['**/determinism.e2e.ts'];
 const SUITE = process.env.PW_SUITE ?? '';
 if (!['', 'engines', 'ui'].includes(SUITE)) throw new Error(`PW_SUITE must be engines or ui, not ${SUITE}`);
 const PREBUILT = process.env.PW_PREBUILT === '1';
+// Local runs go through scripts/lease.sh, which sets SENDIT_LEASE_WORKERS (and clamps --workers on the
+// command line to it). Outside a lease, local runs get 1 worker; CI keeps Playwright's default.
+const LEASE_WORKERS = Number(process.env.SENDIT_LEASE_WORKERS) || 0;
+const WORKERS = LEASE_WORKERS || (process.env.CI ? undefined : 1);
 
 export default defineConfig({
   testDir: '.',
@@ -19,6 +23,7 @@ export default defineConfig({
   testIgnore: SUITE === 'ui' ? ENGINE_FILES : undefined,
   timeout: 180_000,
   fullyParallel: true,
+  workers: WORKERS,
   forbidOnly: !!process.env.CI,
   retries: 0,
   // No retries: a flaky test fails the run. On CI the blob report lets the shards be merged into one HTML

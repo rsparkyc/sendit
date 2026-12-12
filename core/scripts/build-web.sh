@@ -5,7 +5,7 @@
 # in: CI builds it before `pnpm build`. Run from anywhere.
 set -eu
 cd "$(dirname "$0")/.."
-cargo rustc -j 4 --release --lib --crate-type cdylib --target wasm32-unknown-unknown --target-dir target/wasm
+cargo rustc -j "${CARGO_BUILD_JOBS:-4}" --release --lib --crate-type cdylib --target wasm32-unknown-unknown --target-dir target/wasm
 mkdir -p ../public/core
 cp target/wasm/wasm32-unknown-unknown/release/sendit_core.wasm ../public/core/sendit_core.wasm
 ls -l ../public/core/sendit_core.wasm
