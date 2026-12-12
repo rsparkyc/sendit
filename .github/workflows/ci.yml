@@ -1,7 +1,7 @@
 name: CI
 
 # Layout (README, "CI"): independent jobs in parallel.
-#   unit      typecheck + vitest
+#   unit      typecheck + vitest, with the build job's core wasm (REQUIRE_CORE=1: a core-backed suite can't skip)
 #   rust      the Rust core: clippy float-method ban, core/scripts/test.sh, wasm import check (per arch, in 3
 #             parallel parts: main, engine-full-scalar, engine-full-simd)
 #   build     the production site (with the Rust core's wasm), shared with the browser jobs as the artifact site-dist
@@ -59,9 +59,12 @@ jobs:
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
+  # The unit tests that fly in the Rust core (src/app/core-test-module.ts) load the build job's wasm (artifact
+  # core-wasm) rather than compiling the core a second time; REQUIRE_CORE=1 makes a missing module fail them
+  # instead of skipping them (#141).
   unit:
     name: Typecheck and unit tests
-    needs: changes
+    needs: [changes, build]
     if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -80,7 +83,15 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Typecheck
         run: pnpm typecheck
-      - name: Unit tests
+      - name: Download the core's WebAssembly module
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: core-wasm
+          path: public/core
+      - name: Unit tests (with the core)
+        env:
+          CORE_WASM: public/core/sendit_core.wasm
+          REQUIRE_CORE: '1'
         run: pnpm test
 
   build:
@@ -110,6 +121,13 @@ jobs:
         run: rustup toolchain install && rustc --version
       - name: Build the Rust core as WebAssembly
         run: sh core/scripts/build-web.sh
+      - name: Upload the core's WebAssembly module (for the unit job)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: core-wasm
+          path: public/core/sendit_core.wasm
+          retention-days: 3
+          if-no-files-found: error
       - name: Build the site
         run: pnpm build
       - name: Build the leaderboard bundle
