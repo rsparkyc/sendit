@@ -1,9 +1,10 @@
 /**
  * Operator CLI (bundled to dist-server/leaderboard/admin.mjs). Talks to the
  * production table directly with the operator's own AWS credentials; there is
- * no admin HTTP endpoint.
+ * no admin HTTP endpoint reachable through the site.
  *
  *   node dist-server/leaderboard/admin.mjs missions
+ *   node dist-server/leaderboard/admin.mjs save-mission --file <mission.json> [--plan <share link or plan>] [--check]
  *   node dist-server/leaderboard/admin.mjs reverify --mission <id> [--from <version>] [--force] [--dry-run] [--max-steps <n>]
  *   node dist-server/leaderboard/admin.mjs show   --mission <id> --version <v> --pid <pid>
  *   node dist-server/leaderboard/admin.mjs hide   --mission <id> --version <v> --pid <pid>
@@ -21,13 +22,21 @@
  * (timeout, outage, step budget used up) leaves that player unchanged; the run
  * then exits with status 2 so it is not mistaken for a complete one.
  *
- * Environment: TABLE_NAME, VERIFIER_FUNCTION, AWS_REGION (default us-east-1), and credentials in
+ * save-mission stores a historical or hypothetical mission (missions.ts, save-mission.ts) without a
+ * build: it invokes the submit function (SUBMIT_FUNCTION, e.g. sendit-leaderboard-submit; the
+ * operator needs lambda:InvokeFunction on it), which replays the plan as it would a leaderboard
+ * submission and stores the mission only if the replay is accepted. --check only validates the file.
+ *
+ * Environment: TABLE_NAME, VERIFIER_FUNCTION, SUBMIT_FUNCTION (save-mission), AWS_REGION (default us-east-1), and credentials in
  * AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_SESSION_TOKEN, e.g.
  *   eval "$(aws configure export-credentials --profile <profile> --format env)"
  */
 import { credentialsFromEnv, HttpDynamo } from './dynamo';
 import { createEngine } from './engine';
-import { lambdaInvoke } from './lambda-invoke';
+import type { UrlEvent, UrlResponse } from './http';
+import { lambdaInvoke, lambdaInvokeJson } from './lambda-invoke';
+import { readAsset } from './node-io';
+import { saveMission, saveRequestOf } from './save-mission';
 import { withHidden } from './group';
 import { reverify, REVERIFY_MAX_STEPS } from './reverify';
 import { ALL, Store } from './store';
@@ -69,8 +78,23 @@ async function main(): Promise<void> {
     for (const m of engine.missions()) out(`${m.id}\t${m.version}\t${m.title}`);
     return;
   }
+  if (cmd === 'save-mission') {
+    const file = need(opt, 'file');
+    const req = saveRequestOf(JSON.parse(new TextDecoder().decode(await readAsset(file, `file://${process.cwd()}/`))), typeof opt.plan === 'string' ? opt.plan : undefined);
+    if (opt.check) {
+      out(`ok: ${req.id} (${req.hypothetical ? 'hypothetical' : 'historical'}), plan ${req.plan.length} characters`);
+      return;
+    }
+    const submitFn = process.env.SUBMIT_FUNCTION;
+    if (!submitFn) throw new Error('SUBMIT_FUNCTION is not set (the leaderboard stack output SubmitFunctionName)');
+    // The submit function's own timeout (55 s) plus margin; no retries: a save is not idempotent in its version.
+    const invoke = lambdaInvokeJson<UrlEvent, UrlResponse>({ region, functionName: submitFn, creds: () => credentialsFromEnv(process.env), timeoutMs: 70_000, retries: 0 });
+    const r = await saveMission(req, invoke);
+    out(`${r.created ? 'created' : 'updated'} ${r.mission.id} version ${r.mission.version}: digest ${r.mission.result.digest}, delta-v ${r.mission.result.deltaV} m/s, physics ${r.mission.physics}`);
+    return;
+  }
   if (cmd === 'help') {
-    out('commands: missions | reverify --mission <id> [--from <v>] [--force] [--dry-run] [--max-steps <n>] | show|hide|unhide --mission <id> --version <v> --pid <pid>');
+    out('commands: missions | save-mission --file <json> [--plan <link>] [--check] | reverify --mission <id> [--from <v>] [--force] [--dry-run] [--max-steps <n>] | show|hide|unhide --mission <id> --version <v> --pid <pid>');
     return;
   }
   const table = process.env.TABLE_NAME;

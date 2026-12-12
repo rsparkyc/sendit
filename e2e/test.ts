@@ -50,7 +50,17 @@ function filterWebkitBlobNoise(proto: any): void {
   }
 }
 
-export const test = base.extend<{ coreHealthy: void }, { webkitBlobFilter: void }>({
+export const test = base.extend<{ coreHealthy: void; storedMissions: void }, { webkitBlobFilter: void }>({
+  // The app asks for stored missions at startup (src/app/stored-missions.ts); the preview server has no API, so
+  // answer an empty list (a 404 would log a console error). A test's own route for the API is registered later
+  // and wins (e2e/leaderboard.e2e.ts serves the real handler).
+  storedMissions: [
+    async ({ page }, use) => {
+      await page.route('**/api/leaderboard/stored-missions', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"physics":{"model":0,"data":""},"missions":[]}' }));
+      await use();
+    },
+    { auto: true },
+  ],
   webkitBlobFilter: [
     async ({ browser, browserName }, use) => {
       if (browserName === 'webkit') {

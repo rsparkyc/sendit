@@ -161,13 +161,15 @@ Resources:
                 Action: [dynamodb:GetItem, dynamodb:Query]
                 Resource: [!GetAtt Table.Arn, !Sub '${Table.Arn}/index/*']
               # Group writes are TransactWriteItems of Puts, which IAM authorises per item as dynamodb:PutItem.
+              # MISSION#*: stored missions (server/leaderboard/missions.ts), saved only by the operator's direct
+              # invocation of this function (never through its URL).
               - Sid: WriteEntriesAndScoreCache
                 Effect: Allow
                 Action: dynamodb:PutItem
                 Resource: !GetAtt Table.Arn
                 Condition:
                   ForAllValues:StringLike:
-                    dynamodb:LeadingKeys: ['E#*', 'S#*']
+                    dynamodb:LeadingKeys: ['E#*', 'S#*', 'MISSION#*']
               - Sid: RateCounters
                 Effect: Allow
                 Action: dynamodb:UpdateItem
@@ -292,7 +294,7 @@ Resources:
     Type: AWS::Lambda::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-read'
-      Description: sendit leaderboard boards, own rank, mission list
+      Description: sendit leaderboard boards, own rank, mission list, stored missions
       Runtime: nodejs22.x
       Architectures: [arm64]
       Handler: handler.handler

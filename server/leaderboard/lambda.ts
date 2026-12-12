@@ -11,6 +11,7 @@ import { credentialsFromEnv, HttpDynamo } from './dynamo';
 import { createEngine, type Invoke } from './engine';
 import { handle, type Role, type UrlEvent, type UrlResponse } from './http';
 import { lambdaInvoke } from './lambda-invoke';
+import { MissionStore } from './missions';
 import { Service } from './service';
 import { Store } from './store';
 
@@ -21,7 +22,7 @@ const invoke: Invoke = fn
   : () => Promise.reject(new Error('VERIFIER_FUNCTION is not set'));
 const engine = createEngine({ invoke });
 const db = new HttpDynamo(config.region, () => credentialsFromEnv(process.env));
-const service = new Service({ engine, store: new Store(db, config.table), config });
+const service = new Service({ engine, store: new Store(db, config.table), config, missions: new MissionStore(db, config.table) });
 const role: Role = process.env.ROLE === 'submit' || process.env.ROLE === 'read' ? process.env.ROLE : 'all';
 
 const log = (o: Record<string, unknown>) => console.log(JSON.stringify(o));

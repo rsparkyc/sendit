@@ -266,7 +266,8 @@ export function tsInvoke(e: Engine): Invoke {
   return async (req) => {
     const physics = e.physicsVersion;
     const rej = (error: string, message: string, detail?: unknown): VerifierReply => ({ physics, ok: false, error: error as never, message, ...(detail === undefined ? {} : { detail }) });
-    const m = e.mission(req.missionId);
+    if (req.mission && req.mission.id !== req.missionId) return rej('bad-request', 'mission.id must equal missionId');
+    const m = req.mission ? buildCatalog([req.mission as unknown as MissionDefinition])[0] : e.mission(req.missionId);
     if (!m) return rej('unknown-mission', `no mission "${req.missionId.slice(0, 40)}"`);
     if (m.version !== req.missionVersion) return rej('mission-version', `mission "${req.missionId}" is now version ${m.version}; your plan was made for version ${req.missionVersion.slice(0, 32)}. Reload to get the current mission.`, { current: m.version });
     let plan: MissionPlan;

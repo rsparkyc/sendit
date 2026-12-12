@@ -44,7 +44,7 @@ export function siteSummary(def: MissionDefinition, site: string): string | null
   // Limits are whole m/s (rounded up to 10 m/s): no false decimal.
   return `Reference ${fmtDv(o.deltaV)}, ${d(o.time)} · limits ${fmtDv(o.maxDeltaV)}, ${d(o.maxTime)}`;
 }
-import { conformance, craftPerformance, launchOf, missionById, MISSIONS, SPACECRAFT_PRESETS } from './missions';
+import { conformance, craftPerformance, launchOf, missionById, MISSIONS, onMissionsChanged, SPACECRAFT_PRESETS } from './missions';
 import { budget, dvMagnitude, elementsFromState, nodesOf, separationOffer, separationRefusal, separationsOf, stageAt, stateFromElements, type OrbitElements } from './nodes';
 import { stageRows } from './vehicle';
 import { burnLabel, NAME_MAX } from './node-names';
@@ -117,15 +117,12 @@ export class MissionPanel {
   private readonly par = el('div', { className: 'hint' });
 
   constructor(private readonly ctx: UiContext) {
-    // Grouped by chapter, in campaign order (a progression).
-    let group: HTMLElement | null = null;
-    for (const m of MISSIONS) {
-      if (!group || group.getAttribute('label') !== m.chapter) {
-        group = el('optgroup', { label: m.chapter });
-        this.sel.append(group);
-      }
-      group.append(el('option', { value: m.id, textContent: m.title }));
-    }
+    this.fillPicker();
+    // Stored missions arrive after startup (stored-missions.ts): rebuild, keeping the selection.
+    onMissionsChanged(() => {
+      this.fillPicker();
+      setValue(this.sel, ctx.store.get().missionId);
+    });
     this.sel.onchange = () => {
       if (ctx.store.get().plan.burns.length > 0 && !missionById(ctx.store.get().missionId)?.historical && !confirm('Start this mission with a fresh plan? The current plan stays in its share link only.')) {
         this.sel.value = ctx.store.get().missionId;
@@ -141,6 +138,19 @@ export class MissionPanel {
     ctx.store.subscribe((s, p) => this.render(s, p));
     onDistanceMode(() => this.render(ctx.store.get(), null));
     this.render(ctx.store.get(), null);
+  }
+
+  /** The picker's options, grouped by chapter, in campaign order (a progression). */
+  private fillPicker(): void {
+    this.sel.replaceChildren();
+    let group: HTMLElement | null = null;
+    for (const m of MISSIONS) {
+      if (!group || group.getAttribute('label') !== m.chapter) {
+        group = el('optgroup', { label: m.chapter });
+        this.sel.append(group);
+      }
+      group.append(el('option', { value: m.id, textContent: m.title }));
+    }
   }
 
   private render(s: AppState, p: AppState | null): void {
@@ -221,6 +231,11 @@ export class MissionPanel {
     this.objectives.replaceChildren();
     this.objectives.append(el('li', { className: 'obj hist-info' }, el('span', { className: 'otext' }, el('b', { textContent: `Launch: ${h.vehicle}` }), el('br'), el('small', { textContent: h.note }))));
     for (const e of h.events) {
+      if (!Number.isFinite(e.t)) {
+        // A stored mission's event: the real date and altitude only (no solved counterpart to jump to).
+        this.objectives.append(el('li', { className: 'obj hist-event' }, el('span', { className: 'otext' }, el('b', { textContent: e.label }), el('br'), el('small', { textContent: `Historical ${e.historicalDate.slice(0, 10)}, ${e.historicalAltitudeKm.toLocaleString('en-US')} km` }))));
+        continue;
+      }
       const go = el('button', { className: 'btn small hist-go', type: 'button', textContent: 'Go', title: `Jump to ${e.label}` });
       go.onclick = () => this.ctx.store.set({ t: e.t, paused: true, loadingTarget: e.t });
       const got = tdbToUtc(e.t);
@@ -232,7 +247,7 @@ export class MissionPanel {
           el('span', { className: 'otext' }, el('b', { textContent: e.label }), el('br'),
             el('small', { textContent: `Historical ${e.historicalDate.slice(0, 10)}, ${e.historicalAltitudeKm.toLocaleString('en-US')} km · here ${gotText} UTC (${Math.abs(dd) < 0.05 ? 'same day' : `${dd > 0 ? '+' : ''}${dd.toFixed(1)} d`}), ${Math.round(e.altitudeKm).toLocaleString('en-US')} km` }))));
     }
-    setText(this.score, `${h.hypothetical ? 'View-only hypothetical plan (never flown)' : 'View-only reconstruction'} · spacecraft Δv ${fmtDv(h.spacecraftDeltaV)}`);
+    setText(this.score, `${h.hypothetical ? 'View-only hypothetical plan (never flown)' : 'View-only reconstruction'}${Number.isFinite(h.spacecraftDeltaV) ? ` · spacecraft Δv ${fmtDv(h.spacecraftDeltaV)}` : ''}`);
     this.score.className = 'score';
     setText(this.par, 'Not scored and not on the leaderboard. Editing is off; pick Sandbox to fly your own.');
     setText(this.rules, '');
