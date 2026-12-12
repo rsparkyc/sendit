@@ -78,7 +78,7 @@ async function chartState(page: Page, padDays = 0) {
       depStep: (g.depTimes[g.nDep - 1] - g.depTimes[0]) / (g.nDep - 1) / 86400,
       at: { x: r.left + G.xOf(dep), y: r.top + G.yOf(arr) },
       box: { x0: r.left + G.xOf(Math.max(G.t0x, dep - d)), y0: r.top + G.yOf(Math.min(G.t1y, arr + d)), x1: r.left + G.xOf(Math.min(G.t1x, dep + d)), y1: r.top + G.yOf(Math.max(G.t0y, arr - d)) },
-      inputs: [...document.querySelectorAll('.planner input[type="date"]')].map((e) => (e as HTMLInputElement).value),
+      inputs: [...document.querySelectorAll('.planner .pl-pane:not(.pl-chain) input[type="date"]')].map((e) => (e as HTMLInputElement).value),
     };
   }, padDays);
 }
