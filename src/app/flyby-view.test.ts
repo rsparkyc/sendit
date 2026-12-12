@@ -59,5 +59,9 @@ describe('flyby maths', () => {
     expect(svg).toContain('data-verdict="ok"');
     expect(svg).toContain('polyline');
     expect(svg).not.toContain('NaN');
+    // A leg with no solution gives NaN v-infinity: a placeholder, never NaN attributes.
+    const bad = flybySvg({ ...f, vInfIn: [NaN, NaN, NaN], vInfOut: [NaN, NaN, NaN], vInfInMag: NaN, vInfOutMag: NaN, turnAngle: NaN, rpPowered: NaN, rpBallistic: NaN, periapsisDv: NaN }, MU_VENUS, 'Venus');
+    expect(bad).not.toContain('NaN');
+    expect(bad).toContain('data-verdict="none"');
   });
 });
