@@ -36,8 +36,16 @@ async function setup(page: Page): Promise<void> {
 
 const az = (page: Page) => page.evaluate(() => (window as any).sendit.store.get().plan.start.params[1] as number);
 const undoDepth = (page: Page) => page.evaluate(() => (window as any).sendit.editor.history.past.length as number);
+/**
+ * Viewport position of an azimuth on the chart. The chart replaces its <svg> on every draw (each step of a
+ * drag), so the box is read in one step inside the page: locator.boundingBox() finds the element and measures
+ * it in two, and returns null when a draw replaced the <svg> in between (#63).
+ */
 async function xOf(page: Page, deg: number): Promise<{ x: number; y: number }> {
-  const b = (await page.locator('.az-chart svg').boundingBox())!;
+  const b = await page.evaluate(() => {
+    const r = document.querySelector('.az-chart svg')!.getBoundingClientRect();
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
+  });
   return { x: b.x + (b.width * (ML + ((deg - AZ0) / (AZ1 - AZ0)) * (W - ML - MR))) / W, y: b.y + b.height * 0.5 };
 }
 /** Marker x and the right-hand red region's left edge, in SVG units. */
