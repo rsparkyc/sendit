@@ -14,6 +14,7 @@ import { assetChunkRange } from './physics';
 import type { FromWorker, ToWorker } from './protocol';
 import { reportCore } from './core-report';
 import { coreFailed } from './core-failure';
+import { pageLeaving } from './page-leaving';
 import { coreModule } from './core-module';
 import { chunksMissing, chunksToEvict, EMPTY, nextChunks, outsideAsset, poolSizing, type ChunkRange } from './schedule';
 
@@ -60,7 +61,7 @@ export class ChunkPool {
       const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
       const slot: Slot = { worker, busy: null };
       worker.onmessage = (ev: MessageEvent<FromWorker>) => this.onMessage(slot, ev.data);
-      worker.onerror = (e) => hooks.onError(`chunk worker failed to load: ${e.message}`);
+      worker.onerror = (e) => { if (!pageLeaving()) hooks.onError(`chunk worker failed to load: ${e.message}`); };
       // The page compiles the module once (core-module.ts); each worker gets the compiled module.
       coreModule().then(
         (module) => worker.postMessage({ type: 'core-module', module, error: null } satisfies ToWorker),
@@ -171,6 +172,9 @@ export class ChunkPool {
       }
       return;
     }
+    // The browser cuts a page's loads off when it is being left: a worker failing then says nothing about the core
+    // (page-leaving.ts). Its state is still kept in step, in case the page stays after all.
+    if (m.type === 'core-error' && pageLeaving()) return;
     if (m.type === 'core-error') {
       this.stats.coreErrors++;
       this.stats.lastCoreError = m.message;
@@ -181,7 +185,7 @@ export class ChunkPool {
       return;
     }
     // After a core failure every build answers with the same error: the banner already says it.
-    if (m.type === 'error' && !this.failed) this.hooks.onError(m.message);
+    if (m.type === 'error' && !this.failed && !pageLeaving()) this.hooks.onError(m.message);
     if (m.type === 'done' || (m.type === 'error' && m.k !== undefined)) {
       slot.busy = null;
       this.evict();

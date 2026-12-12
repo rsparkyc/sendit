@@ -6,9 +6,11 @@
  * family and the error message, truncated. Only production builds send;
  * at most MAX_REPORTS distinct reports per page load (the server rate-limits
  * per address too). Every report is counted (window.sendit.coreReports) and
- * was already logged with console.warn by the caller.
+ * was already logged with console.warn by the caller. Nothing is reported from a
+ * page that is being left (page-leaving.ts).
  */
 import type { CoreReport } from '../leaderboard/api';
+import { pageLeaving } from './page-leaving';
 
 const MAX_REPORTS = 5;
 const MAX_FIELD = 200;
@@ -40,6 +42,8 @@ export function coreReportBody(r: Omit<CoreReport, 'browser'>, ua: string): Core
 }
 
 export function reportCore(r: Pick<CoreReport, 'surface' | 'missionId' | 'field'>): void {
+  // A page being left has its loads cut off by the browser: what fails then is not a core error (page-leaving.ts).
+  if (pageLeaving()) return;
   const body = coreReportBody({ kind: 'error', mode: 'on', digest: null, ...r }, globalThis.navigator?.userAgent ?? '');
   const key = `${body.kind}|${body.surface}|${body.missionId}|${body.field}`;
   if (seen.has(key)) return;

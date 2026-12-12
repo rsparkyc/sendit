@@ -9,34 +9,54 @@ import { test as base, expect, type ConsoleMessage } from '@playwright/test';
 export * from '@playwright/test';
 
 /**
- * WebKit sometimes logs `Cannot load blob:http://localhost:4173/<uuid> due to access control checks.` (#104).
- * The app creates no blob URL on WebKit (body-visuals.ts decodes textures with createImageBitmap(blob));
- * the UUID URL is WebKit's own internal blob URL for reading a Blob, and the message appears when such a
- * read is cut off (a texture fetch aborted, or the page navigated or closed with a decode in flight). The
- * app sees nothing (no exception, no rejection it doesn't handle), so it is noise for the specs' "no console
- * errors" checks. WebKit reports it as a JavaScript-source error, so Playwright delivers it as a 'pageerror'
- * (its message cut to "ttp://localhost:4173/<uuid> due to access control checks." by the name: message split),
- * and sometimes as a 'console' error: both are filtered. Matched narrowly: a same-origin, bare-UUID path ending
- * in exactly this wording.
+ * WebKit's console errors for loads it cut off itself because the page was being left (#104):
+ *
+ *   Fetch API cannot load http://localhost:4173/assets/<file> due to access control checks.
+ *   Cannot load blob:http://localhost:4173/<uuid> due to access control checks.
+ *
+ * Neither is about access control. Measured in Playwright's WebKit 1.65.1 (Linux and macOS) on small test pages
+ * and on the built site:
+ *  - When a navigation or reload starts, WebKit fires `beforeunload`, then cancels every fetch in flight (the
+ *    page's and its workers': each rejects with "Load failed"), then fires `pagehide`. For a fetch it cancels this
+ *    way it can log the first message. Leaving the built site within 40 ms of its load event logged it for the
+ *    workers' checkpoint fetch in nearly every one of 48 tries; a spec that leaves about a second after the page
+ *    went idle can catch the Sun map's fetch (`sun-hi-*.webp`) the same way.
+ *  - A Blob is read through an internal blob: URL (the bare UUID). A read that is started once the page is being
+ *    left, e.g. createImageBitmap(blob) for a texture whose download had just finished, is refused and logs the
+ *    second message: 16 of 16 tries when started from `pagehide`, never for a read already in flight or in a
+ *    page that stays.
+ * The app does what it can at the source (src/app/page-leaving.ts): from `beforeunload` on it aborts its texture
+ * fetches, starts no Blob decode, and no longer takes the cut-off loads for a failure of the Rust core (it used
+ * to log "the physics engine did not load: Load failed" and post a core-report from the page being left). What
+ * it cannot stop is the message for a fetch inside a worker: by the time the page could tell the worker, WebKit
+ * has canceled the fetch, and terminating workers at `beforeunload` would break a page that then stays (a
+ * download link, a canceled prompt). So these messages are hidden from the specs' "no console errors" checks.
+ *
+ * Matched narrowly: only this wording, and only for a URL of the site under test (same origin as the page, where
+ * an access-control failure cannot happen, so the message can only mean a canceled load). WebKit reports them
+ * as JavaScript-source errors, which Playwright delivers as 'pageerror' with everything up to the first ": "
+ * cut off ("Fetch API cannot load http:/" + "/localhost:4173/...", "Cannot load blob:h" + "ttp://localhost:4173/..."),
+ * and sometimes as 'console' errors with the whole text: both forms are matched.
  */
-const WEBKIT_BLOB_NOISE = /localhost:\d+\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} due to access control checks\.$/;
+const WEBKIT_UNLOAD_NOISE =
+  /^(?:(?:Fetch API cannot load|Cannot load) (?:blob:)?http:\/\/localhost:\d+\/\S*|\/localhost:\d+\/\S*|ttp:\/\/localhost:\d+\/\S*) due to access control checks\.$/;
 
 /**
- * Hide WebKit's blob noise from every 'console' and 'pageerror' listener on every page of this worker, the
+ * Hide WebKit's unload noise from every 'console' and 'pageerror' listener on every page of this worker, the
  * `page` fixture's and pages a spec opens itself (browser.newContext().newPage()): patched once on the shared
  * Page prototype, so listeners registered anywhere (module-level arrays included) see the same filtered stream.
  */
-function filterWebkitBlobNoise(proto: any): void {
-  if (proto.__senditBlobFilter) return;
-  proto.__senditBlobFilter = true;
+function filterWebkitUnloadNoise(proto: any): void {
+  if (proto.__senditUnloadFilter) return;
+  proto.__senditUnloadFilter = true;
   const wrapped = { console: new WeakMap<object, (...a: never[]) => unknown>(), pageerror: new WeakMap<object, (...a: never[]) => unknown>() };
   const wrap = (event: string, fn: (...a: any[]) => unknown) => {
     if (event !== 'console' && event !== 'pageerror') return fn;
     let g = wrapped[event].get(fn);
     if (!g) {
       g = event === 'console'
-        ? (m: ConsoleMessage) => (m.type() === 'error' && WEBKIT_BLOB_NOISE.test(m.text()) ? undefined : fn(m))
-        : (e: Error) => (WEBKIT_BLOB_NOISE.test(e?.message ?? '') ? undefined : fn(e));
+        ? (m: ConsoleMessage) => (m.type() === 'error' && WEBKIT_UNLOAD_NOISE.test(m.text()) ? undefined : fn(m))
+        : (e: Error) => (WEBKIT_UNLOAD_NOISE.test(e?.message ?? '') ? undefined : fn(e));
       wrapped[event].set(fn, g);
     }
     return g;
@@ -50,12 +70,12 @@ function filterWebkitBlobNoise(proto: any): void {
   }
 }
 
-export const test = base.extend<{ coreHealthy: void }, { webkitBlobFilter: void }>({
-  webkitBlobFilter: [
+export const test = base.extend<{ coreHealthy: void }, { webkitUnloadFilter: void }>({
+  webkitUnloadFilter: [
     async ({ browser, browserName }, use) => {
       if (browserName === 'webkit') {
         const ctx = await browser.newContext();
-        filterWebkitBlobNoise(Object.getPrototypeOf(await ctx.newPage()));
+        filterWebkitUnloadNoise(Object.getPrototypeOf(await ctx.newPage()));
         await ctx.close();
       }
       await use();

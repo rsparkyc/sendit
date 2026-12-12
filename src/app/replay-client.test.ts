@@ -43,3 +43,32 @@ describe('ReplayClient cancel (#72)', () => {
     expect(next.plan.duration).toBe(2);
   });
 });
+
+describe('ReplayClient while the page is being left (#104)', () => {
+  afterEach(() => { vi.unstubAllGlobals(); FakeWorker.all = []; });
+
+  it('a worker failing after the page started being left is not shown, logged or counted; one failing in a page that stays is', async () => {
+    vi.stubGlobal('Worker', FakeWorker);
+    const { ReplayClient } = await import('./replay-client');
+    const { pageLifecycle } = await import('./page-leaving');
+    const errors: string[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const eph = { chunkIndex: () => 0, chunk: () => null } as any;
+    const c = new ReplayClient(eph, { onResult: () => {}, onChunk: () => {}, onStatus: () => {}, onError: (m) => errors.push(m) });
+    const [worker] = FakeWorker.all;
+    const message = 'the physics engine (Rust core) did not load: Load failed';
+    try {
+      pageLifecycle('beforeunload'); // WebKit: the worker's fetch is cut off right after this, before pagehide
+      worker.say({ type: 'core-error', message, missionId: '' });
+      (worker.onerror as (e: { message: string }) => void)({ message: 'Load failed' });
+      expect({ errors, coreErrors: c.core.errors, warned: warn.mock.calls.length }).toEqual({ errors: [], coreErrors: 0, warned: 0 });
+      pageLifecycle('pageshow');
+      FakeWorker.all[FakeWorker.all.length - 1].say({ type: 'core-error', message, missionId: '' });
+      expect({ coreErrors: c.core.errors, last: c.core.last, warned: warn.mock.calls.length }).toEqual({ coreErrors: 1, last: message, warned: 1 });
+    } finally {
+      pageLifecycle('pageshow');
+      warn.mockRestore();
+    }
+  });
+});
+

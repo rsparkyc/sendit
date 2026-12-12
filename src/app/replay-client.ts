@@ -27,6 +27,7 @@ import type { FromReplay, ToReplay } from './protocol';
 import { coreModule } from './core-module';
 import { reportCore } from './core-report';
 import { coreFailed } from './core-failure';
+import { pageLeaving } from './page-leaving';
 
 export const DEBOUNCE_MS = 12;
 export const CANCEL_AFTER_MS = 150;
@@ -124,7 +125,7 @@ export class ReplayClient {
    * this the status stayed 'chunks' or 'running' for good. A broken spare is just replaced.
    */
   private workerFailed(w: Worker, message: string): void {
-    this.hooks.onError(message);
+    if (!pageLeaving()) this.hooks.onError(message);
     w.terminate();
     if (w === this.spare) {
       this.spare = null;
@@ -245,6 +246,9 @@ export class ReplayClient {
   }
 
   private onMessage(w: Worker, m: FromReplay): void {
+    // The browser cuts a page's loads off when it is being left: a worker failing then says nothing about the core
+    // (page-leaving.ts). Its state is still kept in step, in case the page stays after all.
+    if (m.type === 'core-error' && pageLeaving()) return;
     if (m.type === 'core-error') {
       this.core.errors++;
       this.core.last = m.message;
@@ -297,7 +301,7 @@ export class ReplayClient {
     }
     this.inFlight = null;
     if (m.type === 'error') {
-      this.hooks.onError(m.message);
+      if (!pageLeaving()) this.hooks.onError(m.message);
     } else {
       const latencyMs = performance.now() - f.requestedAt;
       this.failures = 0;
