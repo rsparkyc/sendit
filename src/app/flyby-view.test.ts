@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ballisticPeriapsis, eccentricity, flybySvg, hohmannTime, maxTurn, maxTurnPowered, periapsisBurn, semiMajorAxis, turnAngle, verdict } from './flyby-view';
+import { ballisticPeriapsis, chainSvg, eccentricity, flybySvg, hohmannTime, maxTurn, maxTurnPowered, periapsisBurn, semiMajorAxis, turnAngle, verdict } from './flyby-view';
 
 const MU_VENUS = 3.24859e14;
 const R_VENUS = 6051.8e3;
@@ -59,5 +59,33 @@ describe('flyby maths', () => {
     expect(svg).toContain('data-verdict="ok"');
     expect(svg).toContain('polyline');
     expect(svg).not.toContain('NaN');
+    // A leg with no solution gives NaN v-infinity: a placeholder, never NaN attributes.
+    const bad = flybySvg({ ...f, vInfIn: [NaN, NaN, NaN], vInfOut: [NaN, NaN, NaN], vInfInMag: NaN, vInfOutMag: NaN, turnAngle: NaN, rpPowered: NaN, rpBallistic: NaN, periapsisDv: NaN }, MU_VENUS, 'Venus');
+    expect(bad).not.toContain('NaN');
+    expect(bad).toContain('data-verdict="none"');
+  });
+});
+
+describe('chain map with unsolved multi-rev and resonant legs', () => {
+  it('draws placeholders, never NaN', () => {
+    const nan: [number, number, number] = [NaN, NaN, NaN];
+    const e = [AU, 0, 0, 0, 29.78e3, 0];
+    const v = [0.72 * AU, 0.1 * AU, 0, -3e3, 35e3, 0];
+    const leg = (o: object) => ({ from: 'earth', to: 'earth', t0: 0, t1: 3e7, v1: nan, v2: nan, retrograde: false, transferAngle: NaN, revs: 0, branch: null, resonant: null, ...o });
+    const result = {
+      ok: false, times: [0, 1e7, 4e7, 7e7], states: [e, v, e, e], departureVInf: nan, c3: NaN, departureDv: NaN, arrivalVInf: NaN, arrivalDv: NaN, totalDv: NaN, cost: Infinity,
+      legs: [
+        leg({ to: 'venus', revs: 2, branch: 'left', note: 'no 2-revolution solution' }),
+        leg({ from: 'venus', revs: 1, branch: 'right' }),
+        leg({ note: 'a resonant return needs an incoming leg', resonant: null }),
+      ],
+      flybys: [],
+    } as unknown as Parameters<typeof chainSvg>[0]['result'];
+    const svg = chainSvg({ seq: ['earth', 'venus', 'earth', 'earth'], names: ['Earth', 'Venus', 'Earth', 'Earth'], times: result.times, states: result.states, result, muSun: MU_SUN });
+    expect(svg).not.toContain('NaN');
+    expect(svg).toContain('stroke-dasharray="6 4"');
+    // A resonant leg that solved but whose sampled loop is unusable still yields no NaN.
+    const half = { ...result, legs: [result.legs[0], result.legs[1], leg({ v1: [NaN, 1, 1], resonant: { ratio: '2:1', vInf: NaN, pump: NaN, crank: NaN, bodyPeriod: NaN, scPeriod: NaN, returnError: NaN } })] };
+    expect(chainSvg({ seq: ['earth', 'venus', 'earth', 'earth'], names: ['Earth', 'Venus', 'Earth', 'Earth'], times: result.times, states: result.states, result: half, muSun: MU_SUN })).not.toContain('NaN');
   });
 });

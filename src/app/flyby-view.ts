@@ -150,12 +150,12 @@ export function chainSvg(p: ChainPicture, size = 420): string {
     return Number.isFinite(l.v1[0]) ? arc(r0, l.v1, l.t1 - l.t0, p.muSun, 80 * (1 + l.revs)) : [toEcliptic(r0), toEcliptic(p.states[i + 1])];
   });
   let ext = 0;
-  for (const o of [...orbits.map((o) => o.pts), ...legPts]) for (const [x, y] of o) ext = Math.max(ext, Math.abs(x), Math.abs(y));
+  for (const o of [...orbits.map((o) => o.pts), ...legPts]) for (const [x, y] of o) if (Number.isFinite(x) && Number.isFinite(y)) ext = Math.max(ext, Math.abs(x), Math.abs(y));
   ext = ext > 0 ? ext * 1.12 : 1;
   const h = size / 2;
   const sx = (x: number) => h + (x / ext) * h;
   const sy = (y: number) => h - (y / ext) * h;
-  const path = (pts: [number, number][]) => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${fx(sx(x))},${fx(sy(y))}`).join('');
+  const path = (pts: [number, number][]) => pts.filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y)).map(([x, y], i) => `${i ? 'L' : 'M'}${fx(sx(x))},${fx(sy(y))}`).join('');
   const out: string[] = [];
   out.push(`<svg class="pl-chain-map" viewBox="0 0 ${size} ${size}" width="100%" role="img" aria-label="Top-down view of the chain: ${esc(p.names.join(' to '))}" xmlns="http://www.w3.org/2000/svg">`);
   out.push(`<rect width="${size}" height="${size}" fill="#0b0f18" rx="6"/>`);
@@ -172,7 +172,7 @@ export function chainSvg(p: ChainPicture, size = 420): string {
     out.push(`<path class="pl-leg" data-leg="${i + 1}" data-kind="${kind}" d="${path(pts)}${res && res.ratio !== 'half' && ok ? 'Z' : ''}" fill="none" stroke="${col}" stroke-width="2"${ok ? '' : ' stroke-dasharray="6 4"'}/>`);
     const m = pts[Math.floor(pts.length / (res && res.ratio !== 'half' ? 4 : 2))];
     const tag = res ? ` (${res.ratio === 'half' ? 'half-period' : res.ratio})` : l.revs > 0 ? ` (${l.revs} rev${l.revs > 1 ? 's' : ''})` : '';
-    out.push(`<text x="${fx(sx(m[0]) + 6)}" y="${fx(sy(m[1]) - 6)}" class="lbl leg">Leg ${i + 1}${esc(tag)}</text>`);
+    if (m && Number.isFinite(m[0] + m[1])) out.push(`<text x="${fx(sx(m[0]) + 6)}" y="${fx(sy(m[1]) - 6)}" class="lbl leg">Leg ${i + 1}${esc(tag)}</text>`);
   });
   p.seq.forEach((id, i) => {
     const [x, y] = toEcliptic(p.states[i]);
@@ -196,6 +196,10 @@ export function chainSvg(p: ChainPicture, size = 420): string {
  * powered-flyby model's periapsis), and the v∞ in / out arrows.
  */
 export function flybySvg(f: FlybyReport, mu: number, name: string, size = 260): string {
+  if (!(Number.isFinite(f.vInfInMag) && Number.isFinite(f.vInfOutMag) && f.vInfInMag > 0 && f.vInfOutMag > 0 && mu > 0)) {
+    // A leg with no Lambert solution (e.g. dates out of order while editing): nothing to draw.
+    return `<svg class="pl-flyby-svg" data-verdict="none" viewBox="0 0 ${size} ${size / 3}" width="100%" role="img" aria-label="${esc(name)} flyby: no solution" xmlns="http://www.w3.org/2000/svg"><rect width="${size}" height="${size / 3}" fill="#0b0f18" rx="6"/><text x="10" y="${size / 6}" class="lbl">No transfer for these dates</text></svg>`;
+  }
   const v = verdict(f);
   const col = VERDICT_COLOR[v];
   const rp = Number.isFinite(f.rpPowered) && f.rpPowered > 0 ? f.rpPowered : f.radius * 0.5;
