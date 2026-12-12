@@ -57,6 +57,7 @@ import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
 import { PlannerOverlay } from './planner-ui';
 import { ReplayClient } from './replay-client';
+import { removedBurn, trimReplay } from './replay-trim';
 import { coreReports } from './core-report';
 import { SceneView, UNIT } from './scene';
 import { burnLabel } from './node-names';
@@ -633,8 +634,23 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
 /** The hash the app last read or wrote; anything else in the address bar is a navigation still to be handled. */
 let knownHash = location.hash;
 
+/** The plan the last planChanged saw (a node deleted since: its trajectory is cut back at once, replay-trim.ts). */
+let lastPlan: MissionPlan | null = null;
+
 function planChanged(): void {
   const s = store.get();
+  const prev = lastPlan;
+  lastPlan = s.plan;
+  const dropped = prev && s.plan !== prev ? removedBurn(prev, s.plan) : null;
+  if (dropped !== null && prev) {
+    // The old flight runs through a burn that is gone: never draw it again (a run in flight for it is canceled,
+    // its result dropped), and show only its part before that burn until the new replay arrives.
+    replayClient.invalidate();
+    lastFullReplay = null;
+    const r = store.get().replay;
+    const kept = r ? trimReplay(r, prev, s.plan, dropped) : null;
+    store.set({ replay: kept, replayStatus: 'running' });
+  }
   if (errorCount(planErrors(s.plan)) === 0) {
     // A gizmo axis drag: only the flight after the edited burn changes; the worker flies it progressively.
     if (dragPreview.burn !== null && lastFullReplay) {
