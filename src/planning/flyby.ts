@@ -32,7 +32,16 @@ export interface ChainOptions {
   parkingAltitude?: number;
   /** Final arrival. Default flyby (no burn). */
   arrivalOrbit?: ArrivalOrbit;
+  /**
+   * Per leg: 'short' (transfer angle under 180 deg, Type I) or 'long' (over
+   * 180 deg, Type II) way round; 'auto' or missing: prograde about the ecliptic
+   * pole, whichever angle that gives. Forcing the way that is not prograde
+   * makes the leg retrograde.
+   */
+  legTypes?: readonly LegType[];
 }
+
+export type LegType = 'auto' | 'short' | 'long';
 
 export interface FlybyReport {
   body: string;
@@ -62,7 +71,9 @@ export interface FlybyReport {
 
 export interface ChainResult {
   ok: boolean;
-  legs: { from: string; to: string; t0: number; t1: number; v1: Vec3; v2: Vec3 }[];
+  legs: { from: string; to: string; t0: number; t1: number; v1: Vec3; v2: Vec3; retrograde: boolean; transferAngle: number }[];
+  /** Central-body-relative ICRF state of each encounter body at its encounter, m and m/s. */
+  states: number[][];
   departureVInf: Vec3;
   c3: number;
   departureDv: number;
@@ -115,12 +126,20 @@ export function evaluateChain(ephem: Ephemeris, bodies: readonly BodyData[], seq
   for (let i = 0; i + 1 < seq.length; i++) {
     const a = st[i];
     const b = st[i + 1];
-    const n = times[i + 1] > times[i] ? lambertInto(a[0], a[1], a[2], b[0], b[1], b[2], times[i + 1] - times[i], mu, buf, false, 0, ECLIPTIC_POLE_ICRF) : 0;
+    // Prograde transfer angle about the ecliptic pole (0..2 pi).
+    const ra = Math.hypot(a[0], a[1], a[2]);
+    const rb = Math.hypot(b[0], b[1], b[2]);
+    const h: Vec3 = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const short = Math.acos(Math.max(-1, Math.min(1, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (ra * rb))));
+    const progradeAngle = dot(h, ECLIPTIC_POLE_ICRF) >= 0 ? short : 2 * Math.PI - short;
+    const want = opts.legTypes?.[i] ?? 'auto';
+    const retro = want === 'short' ? progradeAngle > Math.PI : want === 'long' ? progradeAngle < Math.PI : false;
+    const n = times[i + 1] > times[i] ? lambertInto(a[0], a[1], a[2], b[0], b[1], b[2], times[i + 1] - times[i], mu, buf, retro, 0, ECLIPTIC_POLE_ICRF) : 0;
     if (n === 0) {
       ok = false;
       buf.fill(NaN);
     }
-    legs.push({ from: bodies[idx[i]].id, to: bodies[idx[i + 1]].id, t0: times[i], t1: times[i + 1], v1: [buf[0], buf[1], buf[2]], v2: [buf[3], buf[4], buf[5]] });
+    legs.push({ from: bodies[idx[i]].id, to: bodies[idx[i + 1]].id, t0: times[i], t1: times[i + 1], v1: [buf[0], buf[1], buf[2]], v2: [buf[3], buf[4], buf[5]], retrograde: retro, transferAngle: retro ? 2 * Math.PI - progradeAngle : progradeAngle });
   }
   const vinf = (v: Vec3, s: Float64Array): Vec3 => [v[0] - s[3], v[1] - s[4], v[2] - s[5]];
   const mag = (v: Vec3) => Math.hypot(v[0], v[1], v[2]);
@@ -162,7 +181,7 @@ export function evaluateChain(ephem: Ephemeris, bodies: readonly BodyData[], seq
   const dvArr = ao.kind === 'flyby' ? 0 : captureDv(arrV, ephem.gm[arrB], bodies[arrB].referenceRadius + ao.altitude, ao.eccentricity ?? 0);
   const totalDv = dvDep + mismatchSum + dvArr;
   return {
-    ok, legs, departureVInf: depV, c3: depVm * depVm, departureDv: dvDep, flybys,
+    ok, legs, states: st.map((x) => Array.from(x)), departureVInf: depV, c3: depVm * depVm, departureDv: dvDep, flybys,
     arrivalVInf: arrV, arrivalDv: dvArr, totalDv,
     cost: ok && Number.isFinite(totalDv) ? totalDv + penalty : Infinity,
   };

@@ -32,6 +32,8 @@ import type { FromPlanner, StageReport } from './protocol';
 import type { AppState, Store } from './store';
 import { calendarToTdb, DAY, formatCalendar, tdbToCalendar } from './time';
 import { earliestDeparture, missionDeadline, suggestDates, transferBodies } from './porkchop-dates';
+import { ChainEditor } from './chain-editor';
+import type { LegType } from './planning-layer';
 import { defaultInclination, launchOpportunities, PASS_SIDES, type LaunchOpportunity } from './transfer';
 
 const DEG = 180 / Math.PI;
@@ -100,7 +102,7 @@ class FlybyDistance {
 }
 
 /** A flyby chain's pass sides: per flyby, the side that turns toward the next body. */
-interface ChainSide { body: string; next: string; theta: number }
+export interface ChainSide { body: string; next: string; theta: number }
 
 /**
  * Pass-side choice for the corrector: the presets (transfer.ts PASS_SIDES), "toward <next body>"
@@ -576,10 +578,7 @@ export class PlannerOverlay {
   private readonly tSide = new PassSidePicker();
   private readonly tResult = el('div', { className: 'pl-result' });
   // Chain tab.
-  private readonly cSeq = el('input', { className: 'pl-input', type: 'text', value: 'earth venus earth', title: 'Body sequence, separated by spaces' });
-  private readonly cDates = el('input', { className: 'pl-input', type: 'text', value: '2026-03-20 2026-08-15 2027-06-01', title: 'One date per body (YYYY-MM-DD)' });
-  private readonly cWin = numIn('Search window, ± days', '60', '1');
-  private readonly cResult = el('div', { className: 'pl-result' });
+  private readonly chainUi = new ChainEditor(this);
 
   constructor(private readonly store: Store<AppState>, private readonly editor: Editor, eph: Ephemeris, pool: ChunkPool) {
     this.client = new PlannerClient(eph, pool);
@@ -1073,52 +1072,20 @@ export class PlannerOverlay {
   // -- Chain ----------------------------------------------------------------
 
   private chainPane(): HTMLElement {
-    const run = async (search: boolean) => {
-      const seq = this.cSeq.value.trim().toLowerCase().split(/[\s,>-]+/).filter(Boolean);
-      const times = this.cDates.value.trim().split(/[\s,]+/).map(parseDay);
-      if (seq.length < 2 || times.length !== seq.length || times.some((t) => t === null)) {
-        this.cResult.innerHTML = '<div class="pl-fail">Give at least two bodies and one YYYY-MM-DD date per body.</div>';
-        return;
-      }
-      const unknown = seq.filter((s) => !BODIES.some((b) => b.id === s || b.name.toLowerCase() === s));
-      if (unknown.length) {
-        this.cResult.innerHTML = `<div class="pl-fail">Unknown body: ${esc(unknown.join(', '))}</div>`;
-        return;
-      }
-      const ts = times as number[];
-      const w = search ? Math.max(1, Number(this.cWin.value) || 60) : null;
-      const r = await this.job(() => this.client.run({ type: 'chain', seq, times: ts, windowDays: w }, Math.min(...ts) - (w ?? 0) * DAY, Math.max(...ts) + (w ?? 0) * DAY, this.onProgress)).catch((e: Error) => {
-        this.cResult.innerHTML = `<div class="pl-fail">${esc(e.message)}</div>`;
-        return null;
-      });
-      if (!r) return;
-      if (search) this.cDates.value = r.times.map(dayStr).join(' ');
-      this.cResult.innerHTML = chainTable(seq, r.times, r.result, r.ms, r.evaluations);
-      // Offer each flyby's turn toward the next body as a pass side in Refine and Target flyby.
-      const sides: ChainSide[] = r.result.flybys.map((f, i) => ({ body: f.body, next: r.result.flybys[i + 1]?.body ?? seq[seq.length - 1], theta: r.sides[i] }));
-      this.side.setChain(sides);
-      this.tSide.setChain(sides);
-      if (sides.length) this.cResult.append(el('div', { className: 'hint', textContent: `Pass sides toward the next body (Refine and Target flyby offer them under Pass): ${sides.map((s) => `${BODIES.find((b) => b.id === s.body)?.name ?? s.body} ${s.theta.toFixed(1)}°`).join(', ')}.` }));
-    };
-    return el('div', { className: 'pl-chain' },
-      el('div', { className: 'pl-form' },
-        el('p', { className: 'pl-warn', textContent: 'Plausibility check only: planet-center to planet-center Lambert legs, zero revolutions. Resonant returns (e.g. Earth to Earth after exactly a year), multi-revolution legs and deep-space maneuvers are not considered, so a sequence flagged here may still be flyable, and one that passes still needs real refinement.' }),
-        field2('Bodies', this.cSeq),
-        field2('Dates', this.cDates),
-        field2('Search ± days', this.cWin),
-        el('div', { className: 'pl-row' }, button('Check these dates', () => void run(false), 'primary'), button('Search dates', () => void run(true)))),
-      this.cResult);
+    return this.chainUi.root;
   }
-}
 
-function chainTable(seq: string[], times: number[], r: import('./planning-layer').ChainResult, ms: number, evals: number): string {
-  const name = (id: string) => BODIES.find((b) => b.id === id)?.name ?? id;
-  const km = (m: number) => (Number.isFinite(m) ? `${(m / 1e3).toLocaleString('en-US', { maximumFractionDigits: 0 })} km` : '—');
-  const rows = r.flybys.map((f) => {
-    const flag = f.poweredBelowSurface ? '<b class="bad">below the surface</b>' : f.poweredBelowMin ? '<b class="warnc">below the minimum altitude</b>' : 'ok';
-    return `<tr><td>${esc(name(f.body))}<br><small>${dayStr(f.t)}</small></td><td>${(f.vInfInMag / 1e3).toFixed(2)} / ${(f.vInfOutMag / 1e3).toFixed(2)} km/s</td><td>${(f.mismatch).toFixed(0)} m/s</td><td>${(f.turnAngle * DEG).toFixed(1)}°</td><td>${Number.isFinite(f.rpPowered) ? esc(fromCenter(f.rpPowered, f.body)) : '—'}<br><small>ballistic ${Number.isFinite(f.rpBallistic) ? esc(fromCenter(f.rpBallistic, f.body)) : '—'}</small></td><td>${flag}</td></tr>`;
-  }).join('');
-  return `<div class="${r.ok ? 'pl-ok' : 'pl-fail'}">${seq.map(name).join(' → ')}: departure C3 ${(r.c3 / 1e6).toFixed(2)} km²/s², arrival v∞ ${(r.arrivalVInf / 1e3).toFixed(2)} km/s, Δv estimate ${(r.totalDv / 1e3).toFixed(2)} km/s (departure + |mismatches| + arrival). ${evals > 1 ? `${evals.toLocaleString('en-US')} evaluations, ` : ''}${ms.toFixed(0)} ms.</div>` +
-    (rows ? `<table class="pl-table"><tr><th>Flyby</th><th>v∞ in / out</th><th>Mismatch</th><th>Turn</th><th>Required periapsis</th><th>Check</th></tr>${rows}</table>` : '<div class="hint">No intermediate flybys (a direct leg).</div>') +
-    `<div class="hint">Dates: ${times.map(dayStr).join(', ')}. Mismatch: |v∞ out| − |v∞ in|, which a ballistic flyby cannot provide (powered-flyby periapsis burn in the Δv estimate). Required periapsis from the powered-flyby model; minimum altitudes are the top of the atmosphere.</div>`;
+  /** For ChainEditor: run a chain job in the worker (null when canceled). */
+  async runChain(job: { seq: string[]; times: number[]; windowDays: number | null; legTypes: LegType[]; scan?: { halfDays: number; steps: number } }, span: number, quiet: boolean): Promise<Extract<FromPlanner, { type: 'chain' }> | null> {
+    const ta = Math.min(...job.times) - span;
+    const tb = Math.max(...job.times) + span;
+    if (quiet) return this.client.run({ type: 'chain', ...job }, ta, tb, () => undefined).catch((e: Error) => (e instanceof Canceled ? null : Promise.reject(e)));
+    return this.job(() => this.client.run({ type: 'chain', ...job }, ta, tb, this.onProgress));
+  }
+
+  /** For ChainEditor: offer each flyby's turn toward the next body as a pass side in Refine and Target flyby. */
+  setChainSides(sides: ChainSide[]): void {
+    this.side.setChain(sides);
+    this.tSide.setChain(sides);
+  }
 }

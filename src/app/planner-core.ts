@@ -310,14 +310,37 @@ const sidesOf = (r: ChainResult): number[] => r.flybys.map((f) => turnSide(f.vIn
 
 function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
   const t0 = performance.now();
+  const opts = { legTypes: m.legTypes };
+  let times = m.times;
+  let r: ChainResult;
+  let evaluations = 1;
   if (m.windowDays !== null) {
     const w = m.windowDays * DAY;
-    const r = optimizeChain(ephem, BODY_DATA, m.seq, { windows: m.times.map((t) => ({ start: t - w, end: t + w })) });
-    post({ type: 'chain', id: m.id, times: r.times, result: r.result, sides: sidesOf(r.result), evaluations: r.evaluations, ms: performance.now() - t0 });
+    const o = optimizeChain(ephem, BODY_DATA, m.seq, { windows: m.times.map((t) => ({ start: t - w, end: t + w })) }, opts);
+    times = o.times;
+    r = o.result;
+    evaluations = o.evaluations;
   } else {
-    const r = evaluateChain(ephem, BODY_DATA, m.seq, m.times);
-    post({ type: 'chain', id: m.id, times: m.times, result: r, sides: sidesOf(r), evaluations: 1, ms: performance.now() - t0 });
+    r = evaluateChain(ephem, BODY_DATA, m.seq, m.times, opts);
   }
+  let scan: number[][] | undefined;
+  if (m.scan) {
+    const { halfDays, steps } = m.scan;
+    scan = times.map((_, i) => {
+      const row: number[] = [];
+      for (let k = 0; k <= steps; k++) {
+        const ts = times.slice();
+        ts[i] = times[i] + (-halfDays + (2 * halfDays * k) / steps) * DAY;
+        let ok = true;
+        for (let j = 1; j < ts.length; j++) if (!(ts[j] > ts[j - 1])) ok = false;
+        const c = ok ? evaluateChain(ephem, BODY_DATA, m.seq, ts, opts) : null;
+        row.push(c && c.ok && Number.isFinite(c.totalDv) ? c.totalDv : Infinity);
+        evaluations++;
+      }
+      return row;
+    });
+  }
+  post({ type: 'chain', id: m.id, times, result: r, sides: sidesOf(r), evaluations, ms: performance.now() - t0, scan });
 }
 
 /** Install chunks the main thread already has (the same bits as the core's own). */

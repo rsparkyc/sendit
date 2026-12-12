@@ -34,6 +34,18 @@ describe.skipIf(!realEphemeris)('flyby chain', () => {
     expect(v.rpBallistic - v.radius).toBeLessThan(12000e3);
   }, 60000);
 
+  it('leg types: short way under 180 deg, long way over; auto is unchanged', () => {
+    const auto = evaluateChain(ephem, J2000_BODIES, M10, M10_TIMES);
+    const autoAgain = evaluateChain(ephem, J2000_BODIES, M10, M10_TIMES, { legTypes: ['auto', 'auto'] });
+    expect(autoAgain.totalDv).toBe(auto.totalDv);
+    expect(auto.states.length).toBe(3);
+    const short = evaluateChain(ephem, J2000_BODIES, M10, M10_TIMES, { legTypes: ['short', 'short'] });
+    const long = evaluateChain(ephem, J2000_BODIES, M10, M10_TIMES, { legTypes: ['long', 'long'] });
+    for (const l of short.legs) expect(l.transferAngle).toBeLessThan(Math.PI);
+    for (const l of long.legs) expect(l.transferAngle).toBeGreaterThan(Math.PI);
+    expect(long.totalDv).not.toBe(short.totalDv);
+  }, 60000);
+
   it('flags a turn that would need a periapsis below the surface', () => {
     // Venus 30 days after launch: hopeless geometry.
     const r = evaluateChain(ephem, J2000_BODIES, M10, [M10_TIMES[0], M10_TIMES[0] + 30 * DAY, M10_TIMES[2]]);
