@@ -64,7 +64,8 @@ async function renameFlow(page: Page, typeName: (text: string) => Promise<void>)
   await settled(page);
   expect(await page.evaluate(() => (window as any).sendit.store.get().nodeNames)).toEqual(['<b>TLI</b>']);
   await expect(page.locator('.node-row[data-index="0"] .nname')).toHaveText('<b>TLI</b>');
-  expect(await digest(page)).toBe(d0);
+  // The same plan after the reload (a sandbox flight's prediction horizon follows the measured pace, #143, so its digest may differ).
+  expect(await hashP(page)).toBe(p0);
 }
 
 test.describe('desktop', () => {

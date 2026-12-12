@@ -1,8 +1,9 @@
 /**
  * The "Trajectory and overlays" controls of the View tab: the drawn span
  * after the last burn (with the bright current-revolution option, one
- * control), the flight length (the plan's duration, which is replayed and
- * scored), the ascending / descending node reference plane, and the
+ * control), the flight plan in Principia's terms (issue #143, prediction.ts):
+ * the plan length (the plan's duration, a hard stop, replayed and scored)
+ * and the prediction step budget, the ascending / descending node reference plane, and the
  * reference-geometry overlays. Display settings persist (view-settings.ts);
  * the duration is an ordinary plan edit.
  */
@@ -12,6 +13,7 @@ import { BODIES } from './physics';
 import type { AppState, Store } from './store';
 import type { Editor } from './editor';
 import { DAY } from './time';
+import { formatSpan, PREDICTION_STEP_CHOICES } from './prediction';
 import { setDistanceMode } from './units';
 import { onTimeMode, setTimeMode, timeMode } from './timefmt';
 import type { PathMode } from './orbit-lines';
@@ -22,6 +24,7 @@ export class ViewOptions {
   private readonly durText = el('span', { className: 'dur-text' });
   private readonly durNote = el('div', { className: 'hint dur-note' });
   private readonly daysRow: HTMLElement;
+  private readonly horizonNote = el('div', { className: 'hint horizon-note' });
   private readonly nodeSummary = el('div', { className: 'hint node-summary' });
 
   constructor(
@@ -80,6 +83,17 @@ export class ViewOptions {
       b('+1 d', 'Flight length +1 day', () => setDur(dur() + DAY)),
       b('×2', 'Double the flight length', () => setDur(dur() * 2)),
       b('Max', 'Flight length: the mission maximum', () => { const m = this.maxDuration(); if (m) setDur(m); }));
+    // The prediction step budget (issue #143). The integrator tolerance stays the plan's, unchanged.
+    const steps = el('select', { className: 'steps-sel', title: 'Prediction budget: integrator steps flown past the later of the cursor and the last burn or separation (never past the plan length)' });
+    for (const n of PREDICTION_STEP_CHOICES) steps.append(el('option', { value: String(n), textContent: n.toLocaleString('en-US') }));
+    steps.value = String(s.predictSteps);
+    steps.onchange = () => {
+      const v = Number(steps.value);
+      if (PREDICTION_STEP_CHOICES.includes(v)) {
+        s.predictSteps = v;
+        commit();
+      }
+    };
     // Nodes.
     const nodes = el('input', { type: 'checkbox', id: 'show-plane-nodes' });
     nodes.checked = s.showNodes;
@@ -161,8 +175,11 @@ export class ViewOptions {
       el('div', { className: 'sub', textContent: 'Drawn after the last burn' }),
       span, this.daysRow, this.spanNote,
       el('label', { className: 'check' }, bright, ' Bright: every revolution drawn (else only the one at the cursor)'),
-      el('div', { className: 'sub', textContent: 'Flight length (replayed and scored)' }),
+      el('div', { className: 'sub', textContent: 'Flight plan' }),
+      el('div', { className: 'frow' }, el('span', { textContent: 'Plan length' })),
       durRow, this.durNote,
+      el('label', { className: 'frow' }, el('span', { textContent: 'Steps' }), steps),
+      this.horizonNote,
       el('div', { className: 'sub', textContent: 'Ascending / descending nodes' }),
       el('label', { className: 'check' }, nodes, ' Mark AN / DN'), plane, this.nodeSummary,
       el('div', { className: 'sub', textContent: 'Lagrange points' }),
@@ -279,6 +296,11 @@ export class ViewOptions {
     this.daysRow.hidden = this.settings.span !== 'time';
     const max = this.maxDuration();
     setText(this.durText, `${(st.plan.duration / DAY).toFixed(2)} d${max ? ` / ${(max / DAY).toFixed(1)} max` : ''}`);
-    setText(this.durNote, max ? 'Capped by the mission maximum. An objective that needs time in orbit needs the flight to run long enough.' : 'Sandbox: no limit (long flights take longer to replay).');
+    setText(this.durNote, max ? 'Hard stop, capped by the mission maximum; the mission is scored over the whole plan length.' : 'Hard stop: the prediction never runs past it.');
+    const r = st.replay;
+    const h = r && r.plan === st.plan ? (r.horizon ?? null) : null;
+    setText(this.horizonNote, h !== null
+      ? `Predicted to ${formatSpan(h)} of ${formatSpan(st.plan.duration)}: past the cursor and the last burn by about ${this.settings.predictSteps.toLocaleString('en-US')} steps. Move the cursor further to extend it.`
+      : max ? 'Prediction: the whole plan length (a mission is scored over all of it).' : 'Prediction: the whole plan length.');
   }
 }

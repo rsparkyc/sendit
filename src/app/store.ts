@@ -35,6 +35,8 @@ export interface ReplayView {
   latencyMs: number;
   /** Non-null for a preview: only the first `preview` seconds were flown; the full replay is coming. Not scored. */
   preview: number | null;
+  /** Non-null when the flight was flown only to its prediction horizon (mission time, s), short of the plan length (prediction.ts). */
+  horizon?: number | null;
 }
 
 export interface EditorState {

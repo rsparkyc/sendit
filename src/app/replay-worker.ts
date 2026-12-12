@@ -26,6 +26,15 @@
  * posted as a preview (shown as such, not scored), then the full replay runs
  * unless a newer edit has arrived meanwhile.
  *
+ * PREDICTION HORIZON (issue #143, prediction.ts). A run may carry a step
+ * budget and the cursor: a plan without objectives (sandbox, historical) is
+ * then flown only to its prediction horizon (past the later of the cursor and
+ * the plan's last action, about that many steps more, within the plan length),
+ * the same replay cut earlier, so its trajectory is the full flight's first
+ * part bit for bit; the result says so (`horizon`). A scored mission is still
+ * replayed over the whole plan length (its evaluation, as the leaderboard
+ * scores it); its preview, when one is flown, is cut at the horizon.
+ *
  * Sampling density adapts to the last run's step count so a long low-orbit
  * flight does not ship tens of thousands of points to draw.
  *
@@ -46,6 +55,8 @@ import { missionById } from './missions';
 import { CHECKPOINT_ASSET_URL, Ephemeris } from './physics';
 import type { FromReplay, ToReplay } from './protocol';
 import { CoreEngine } from './core-engine';
+import { measuredPace, predictionEnd } from './prediction';
+import { simulationStartOffset } from './mission-layer';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -56,7 +67,7 @@ function post(m: FromReplay, transfer: Transferable[] = []): void {
   self.postMessage(m, transfer);
 }
 
-type Job = { id: number; plan: MissionPlan; missionId: string };
+type Job = { id: number; plan: MissionPlan; missionId: string; predict: { steps: number; cursorMet: number } | null };
 type PreviewJob = Job & { burn: number };
 
 let pending: Job | null = null;
@@ -74,6 +85,13 @@ const TARGET_SAMPLES = 12000;
 /** Chunks the core keeps (each ~1.6 MB: 128 days of every body). */
 const CORE_MAX_CHUNKS = 24;
 let last = { ms: 0, steps: 0, duration: 1 };
+/** Simulated s per step of the last run (prediction.ts measuredPace); NaN before one. */
+let pace = NaN;
+
+/** Mission time a job's flight is drawn to: its prediction horizon, or the plan length without one. */
+function horizonOf(plan: MissionPlan, predict: Job['predict']): number {
+  return predict ? predictionEnd(plan, { cursorMet: predict.cursorMet, steps: predict.steps, secondsPerStep: pace }) : plan.duration;
+}
 
 function perStepFor(steps: number): number {
   return Math.max(2, Math.min(12, Math.round(TARGET_SAMPLES / Math.max(1, steps))));
@@ -131,7 +149,9 @@ async function runPreview(job: PreviewJob): Promise<void> {
     return;
   }
   try {
-    const from = (engine as CoreEngine).previewBegin(job.plan, job.burn, fullPerStep(job.plan));
+    const cut = missionById(job.missionId)?.def ? job.plan.duration : horizonOf(job.plan, job.predict);
+    const plan = cut < job.plan.duration ? { ...job.plan, duration: cut } : job.plan;
+    const from = (engine as CoreEngine).previewBegin(plan, job.burn, fullPerStep(plan));
     if (from === null) {
       post({ type: 'preview-unavailable', id: job.id });
       return;
@@ -164,13 +184,13 @@ function span(plan: MissionPlan): [number, number] | null {
 }
 
 /** The preview's cut (mission time, s), or null for no preview. */
-function previewCut(plan: MissionPlan): { cut: number; perStep: number } | null {
+function previewCut(plan: MissionPlan, horizon: number): { cut: number; perStep: number } | null {
   // Expected cost from the last run, scaled by duration.
   const expect = last.ms * (plan.duration / last.duration);
   if (!(expect > PREVIEW_ABOVE_MS)) return null;
   const frac = PREVIEW_MS / expect;
   const start = plan.start.kind === 'launch' ? (plan.start.params[3] ?? 540) : 0;
-  const cut = Math.max(start + 3600, plan.duration * frac);
+  const cut = Math.max(start + 3600, horizon < plan.duration ? horizon : plan.duration * frac);
   return cut < plan.duration * 0.8 ? { cut, perStep: perStepFor(last.steps * frac) } : null;
 }
 
@@ -203,7 +223,10 @@ let useTick = 0;
 
 /** Chunks, preview, full replay and evaluation in the core. Throws on any core failure. */
 async function runCore(job: Job, def: MissionDefinition | null, engine: CoreEngine): Promise<void> {
-  const { plan } = job;
+  // A plan without objectives is flown only to its prediction horizon (header); a mission in full.
+  const horizon = horizonOf(job.plan, job.predict);
+  const cutHere = !def && horizon < job.plan.duration;
+  const plan = cutHere ? { ...job.plan, duration: horizon } : job.plan;
   const t0 = performance.now();
   const ks = span(plan);
   if (ks) {
@@ -230,12 +253,12 @@ async function runCore(job: Job, def: MissionDefinition | null, engine: CoreEngi
     }
   }
   post({ type: 'replaying', id: job.id, chunkMs: performance.now() - t0 });
-  const pv = previewCut(plan);
+  const pv = cutHere ? null : previewCut(plan, horizon);
   if (pv) {
     const a = performance.now();
     const r = engine.replayFull({ ...plan, duration: pv.cut }, job.missionId, def, pv.perStep);
     lastFull = null; // a cut replay's snapshots end at the cut
-    post({ type: 'result', id: job.id, result: r.result, evaluation: null, samples: r.samples, ms: performance.now() - a, preview: pv.cut }, [r.samples.buffer]);
+    post({ type: 'result', id: job.id, result: r.result, evaluation: null, samples: r.samples, ms: performance.now() - a, preview: pv.cut, horizon: null }, [r.samples.buffer]);
     await yieldNow();
     if (pending) return;
   }
@@ -244,7 +267,8 @@ async function runCore(job: Job, def: MissionDefinition | null, engine: CoreEngi
   const ms = performance.now() - a;
   lastFull = { plan, missionId: job.missionId, finalT: r.result.finalT };
   last = { ms, steps: r.result.steps, duration: plan.duration };
-  post({ type: 'result', id: job.id, result: r.result, evaluation: r.evaluation, samples: r.samples, ms, preview: null }, [r.samples.buffer]);
+  pace = measuredPace(simulationStartOffset(plan.start), r.result.finalT - plan.epoch, r.result.steps) ?? pace;
+  post({ type: 'result', id: job.id, result: r.result, evaluation: r.evaluation, samples: r.samples, ms, preview: null, horizon: cutHere ? horizon : null }, [r.samples.buffer]);
   evictCore(engine, ks);
 }
 
@@ -288,10 +312,10 @@ self.onmessage = (ev: MessageEvent<ToReplay>) => {
   } else if (m.type === 'chunks') {
     for (const c of m.chunks) seeds.set(c.k, c.coeffs);
   } else if (m.type === 'run') {
-    pending = { id: m.id, plan: m.plan, missionId: m.missionId };
+    pending = { id: m.id, plan: m.plan, missionId: m.missionId, predict: m.predict };
     void pump();
   } else if (m.type === 'preview') {
-    pendingPreview = { id: m.id, plan: m.plan, missionId: m.missionId, burn: m.burn };
+    pendingPreview = { id: m.id, plan: m.plan, missionId: m.missionId, burn: m.burn, predict: m.predict };
     void pump();
   }
 };

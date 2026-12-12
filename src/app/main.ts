@@ -427,6 +427,13 @@ onDistanceMode(() => {
   if (st.replay) store.set({ replay: { ...st.replay } }); // re-render the status line and markers in the new convention
 });
 const viewOptions = new ViewOptions(store, editor, viewSettings, () => {
+  if (viewSettings.predictSteps !== predictSteps) {
+    // A new prediction budget: fly the plan again to the new horizon.
+    predictSteps = viewSettings.predictSteps;
+    syncPredict();
+    const s = store.get();
+    if (errorCount(planErrors(s.plan)) === 0) replayClient.request(s.plan, s.missionId);
+  }
   viewDirty = true;
   crossingsDirty = true;
   updateDrawn();
@@ -606,9 +613,9 @@ const replayClient = new ReplayClient(eph, {
     if (dragPreview.pending && (d.done || performance.now() - dragPreview.sent >= PREVIEW_RUN_MS)) sendPreview();
   },
   onResult(d) {
-    if (d.preview === null) lastFullReplay = { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: null };
+    if (d.preview === null) lastFullReplay = { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: null, horizon: d.horizon };
     store.set({
-      replay: { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: d.preview },
+      replay: { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: d.preview, horizon: d.horizon },
       replayStatus: d.stale || d.preview !== null ? 'running' : store.get().replayStatus,
     });
   },
@@ -627,6 +634,23 @@ const replayClient = new ReplayClient(eph, {
     // The status is back to idle; say why the trajectory did not update instead of showing a stale one silently.
     store.set({ notice: `The replay failed: ${message.split('\n')[0]}` });
   },
+});
+
+/**
+ * Prediction horizon (issue #143, prediction.ts): every run carries the step budget and the cursor. A flight
+ * flown only to its horizon is extended when the cursor moves past it (scrubbing or playing on).
+ */
+function syncPredict(): void {
+  const s = store.get();
+  replayClient.predict = { steps: viewSettings.predictSteps, cursorMet: s.t - s.plan.epoch };
+}
+syncPredict();
+let predictSteps = viewSettings.predictSteps;
+store.subscribe((s, p) => {
+  if (s.t === p.t && s.plan === p.plan) return;
+  syncPredict();
+  const r = s.replay;
+  if (r && r.plan === s.plan && r.horizon != null && s.t - s.plan.epoch > r.horizon && s.replayStatus === 'idle' && errorCount(planErrors(s.plan)) === 0) replayClient.request(s.plan, s.missionId);
 });
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1768,7 +1792,8 @@ function tick(now: number): void {
     direction: rate > 0 ? 1 : 0,
     // Two seconds of warp ahead (at least the next chunk), capped.
     ahead: rate > 0 ? Math.min(12, Math.ceil((2 * rate) / eph.chunkSpan) + 1) : 0,
-    flight: Number.isFinite(pl.epoch) && pl.duration > 0 ? { lo: eph.chunkIndex(pl.epoch), hi: eph.chunkIndex(pl.epoch + Math.min(pl.duration, 50 * JULIAN_YEAR)) } : { lo: 0, hi: -1 },
+    // The flight's span: to its prediction horizon when it was flown only that far (#143).
+    flight: Number.isFinite(pl.epoch) && pl.duration > 0 ? { lo: eph.chunkIndex(pl.epoch), hi: eph.chunkIndex(pl.epoch + Math.min(s.replay?.plan === pl ? (s.replay.horizon ?? pl.duration) : pl.duration, 50 * JULIAN_YEAR)) } : { lo: 0, hi: -1 },
   });
   if (s.loadingTarget !== null && coverageVersion !== lastCoverageForWant) {
     lastCoverageForWant = coverageVersion;

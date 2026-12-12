@@ -21,12 +21,17 @@ export type FromWorker =
 export type ToReplay =
   /** Chunks the main thread already has (a respawned worker starts with these). */
   | { type: 'chunks'; chunks: { k: number; coeffs: Float64Array }[] }
-  | { type: 'run'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string }
+  /**
+   * Replay `plan`. With `predict`, a plan without objectives is flown only to its prediction horizon
+   * (prediction.ts: past the later of the cursor and the last action, about `steps` more steps, within the
+   * plan length); a mission's preview is cut there. Null: the whole plan length.
+   */
+  | { type: 'run'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; predict: { steps: number; cursorMet: number } | null }
   /**
    * Drag preview (the maneuver gizmo): `plan` is an edit of burn `burn` of the plan the worker last replayed in
    * full; fly it from just before that burn, a time slice at a time, posting each slice. A newer message ends it.
    */
-  | { type: 'preview'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number }
+  | { type: 'preview'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number; predict: { steps: number; cursorMet: number } | null }
   /** The Rust core's module, compiled once by the page (core-module.ts), or why it could not be. */
   | { type: 'core-module'; module: WebAssembly.Module | null; error: string | null };
 
@@ -45,6 +50,8 @@ export type FromReplay =
       ms: number;
       /** Non-null for a preview: the plan was flown only to this mission time (s), not scored. */
       preview: number | null;
+      /** Non-null when this (final) result was flown only to its prediction horizon, mission time (s), short of the plan length. */
+      horizon: number | null;
     }
   | { type: 'error'; id: number; message: string }
   /**

@@ -207,7 +207,7 @@ const SCENARIOS: { name: string; setup: (page: Page) => Promise<number | null> }
     name: 'heliocentric',
     setup: async (page) => {
       await fresh(page, 'earth-escape');
-      await enter(page, 'input[title^="Flight duration"]', '80');
+      await enter(page, 'input[title^="Plan length"]', '80');
       await settled(page);
       await node(page, 3000, 4200);
       const w = await page.evaluate(() => { const w = (window as any).sendit; return { sun: w.bodies.indexOf('sun') }; });

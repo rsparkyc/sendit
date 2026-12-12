@@ -296,7 +296,7 @@ test('2-year interplanetary coast: edit-to-redraw latency', async ({ page }) => 
   await page.selectOption('select[title="Body the orbit is about"]', 'sun');
   await enter(page, 'input[title="Periapsis altitude, km"]', '148900000');
   await enter(page, 'input[title="Apoapsis altitude, km"]', '228000000');
-  await enter(page, 'input[title^="Flight duration"]', '730');
+  await enter(page, 'input[title^="Plan length"]', '730');
   let s = await settled(page);
   await page.getByRole('button', { name: '+ Node at cursor' }).click();
   await enter(page, 'input.met-input', '20d');
