@@ -767,6 +767,10 @@ html.touch .fctl input.date-input { font-size: 16px; }
 /* Nodes panel holds still while a replay recomputes (editor-ui.ts NodesPanel): rows are kept and
    updated in place; each field has a fixed width so changing digits never re-wraps a row; replay
    values keep their last value, dimmed, while a new replay is pending; readout lines stay one line. */
+/* The panel's grids get a column that is the panel's width, not their content's: with the default (auto) column a
+   readout line wider than the panel (white-space: nowrap) widened every row to its own width, clipped by the dock,
+   and the tuners' buttons then resized whenever that line's text changed ("flown …" while a replay is pending, #117). */
+.nodes .sec-body, .nodes .node-detail, .nodes .node-readout { grid-template-columns: minmax(0, 1fr); }
 .node-list .node-row > .nmet { min-width: 14ch; }
 .node-list .node-row > .ndv { min-width: 12ch; text-align: right; }
 .node-list .node-row > .nact { min-width: 17ch; }

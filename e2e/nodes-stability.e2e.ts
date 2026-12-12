@@ -6,6 +6,14 @@
  * buttons) may move by more than 0.5 px, the clicked button stays the same
  * element and keeps focus, and the dock's scroll position does not change.
  * Run at the dock's narrowest and widest (360 and 460 px).
+ *
+ * Two checks do not depend on the machine's speed or fonts (issue #117):
+ * the panel's rows fit its width (a row wider than the panel made every row
+ * as wide as the longest readout line, so the controls resized whenever that
+ * line's text changed), and the "preview" state of a replay (readout values
+ * shown as "…"), which a slow machine reaches on its own (replay-worker.ts,
+ * PREVIEW_ABOVE_MS of real time) and a fast one never does, is shown by the
+ * test itself while the recorder runs.
  */
 import { expect, test, type Page } from './test';
 import { solveGeo } from './geo';
@@ -100,7 +108,32 @@ for (const width of [360, 460]) {
       await page.waitForTimeout(300);
       const b = (await step.boundingBox())!;
       const handle = await step.elementHandle();
+      // The panel's rows fit inside it: none is wider than the panel's content box (clipped by the dock).
+      const fit = await page.evaluate(() => {
+        const body = document.querySelector('.nodes .sec-body') as HTMLElement;
+        const cs = getComputedStyle(body);
+        const box = body.getBoundingClientRect();
+        const right = box.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth);
+        return [...body.querySelectorAll('.node-list, .node-detail, .node-row, .tuner, .node-readout .kv')]
+          .map((e) => ({ el: e.className, over: Math.round((e.getBoundingClientRect().right - right) * 10) / 10 }))
+          .filter((o) => o.over > 0.5);
+      });
+      expect(fit).toEqual([]);
       await startRecorder(page);
+      // A replay's preview for this plan, as a slow machine shows before the full replay lands: the readout's
+      // replay values read "…". Set here rather than waited for, so it is sampled whatever the replay's speed.
+      const readout = page.locator('.nodes .node-readout').first();
+      await page.evaluate(() => {
+        const st = (window as any).sendit.store;
+        const replay = st.get().replay;
+        (window as any).__replay0 = replay;
+        st.set({ replay: { ...replay, preview: 1 } });
+      });
+      await expect(readout).toContainText('flown …');
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await page.evaluate(() => (window as any).sendit.store.set({ replay: (window as any).__replay0 }));
+      await expect(readout).not.toContainText('flown …');
+      await settled(page);
       // Clicks at a fixed screen point, as a user does: if the button moved, the click lands elsewhere.
       const dvOf = () => page.evaluate(() => (window as any).sendit.nodesOf()[0].node.dv[0] as number);
       const dv0 = await dvOf();
