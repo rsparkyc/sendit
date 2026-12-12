@@ -101,7 +101,11 @@ export type ToPlanner =
   | { type: 'cancel'; id: number }
   | { type: 'departure'; id: number; plan: import('./mission-layer').MissionPlan; departure: string; vInf: number[]; tDep: number; tArr: number }
   | { type: 'correct'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number; target: FlybyTarget }
-  | { type: 'chain'; id: number; seq: string[]; times: number[]; windowDays: number | null };
+  /**
+   * legs: per leg way round, revolutions and branch, or a resonant return (planning/flyby.ts LegSpec). scan: also return, per encounter, the
+   * chain's total Δv with that one date moved by -halfDays..+halfDays in `steps` equal steps (others fixed).
+   */
+  | { type: 'chain'; id: number; seq: string[]; times: number[]; windowDays: number | null; legs?: import('./planning-layer').LegSpec[]; scan?: { halfDays: number; steps: number } };
 
 export type FromPlanner =
   | { type: 'ready' }
@@ -131,5 +135,5 @@ export type FromPlanner =
       ms: number;
     }
     /** Per flyby: the B-plane side (deg) of the turn toward the next body (planning/flyby.ts turnSide). */
-  | { type: 'chain'; id: number; times: number[]; result: import('./planning-layer').ChainResult; sides: number[]; evaluations: number; ms: number }
+  | { type: 'chain'; id: number; times: number[]; result: import('./planning-layer').ChainResult; sides: number[]; evaluations: number; ms: number; scan?: number[][] }
   | { type: 'error'; id: number; message: string };

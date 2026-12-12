@@ -483,7 +483,10 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   porkchop heatmap (viridis, contours, Type I/II boundary, real-date axes; tap, drag or
   hover to read, release to select), launch opportunities into a plane containing the
   departure asymptote, an inserted departure node, refinement by the differential
-  corrector, "Target flyby" on any burn, and a flyby-chain plausibility check. Work runs in
+  corrector, "Target flyby" on any burn, and a flyby-chain plausibility check (`chain-editor.ts`:
+  bodies picked from chips, a date slider per encounter, short/long way per leg, a total Δv budget
+  that colours each date slider where the chain fits, and a top-down sketch of the Lambert legs
+  with a close-up of each flyby, drawn by `flyby-view.ts`). Work runs in
   `planner-worker.ts` (logic in `planner-core.ts`, pure helpers in `transfer.ts` and
   `porkchop-view.ts`); `planning-layer.ts` is the only module that imports `src/planning`.
   Everything it changes is an ordinary node; reported closest approaches come from the

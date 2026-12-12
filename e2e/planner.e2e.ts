@@ -78,7 +78,7 @@ async function chartState(page: Page, padDays = 0) {
       depStep: (g.depTimes[g.nDep - 1] - g.depTimes[0]) / (g.nDep - 1) / 86400,
       at: { x: r.left + G.xOf(dep), y: r.top + G.yOf(arr) },
       box: { x0: r.left + G.xOf(Math.max(G.t0x, dep - d)), y0: r.top + G.yOf(Math.min(G.t1y, arr + d)), x1: r.left + G.xOf(Math.min(G.t1x, dep + d)), y1: r.top + G.yOf(Math.max(G.t0y, arr - d)) },
-      inputs: [...document.querySelectorAll('.planner input[type="date"]')].map((e) => (e as HTMLInputElement).value),
+      inputs: [...document.querySelectorAll('.planner .pl-pane:not(.pl-chain) input[type="date"]')].map((e) => (e as HTMLInputElement).value),
     };
   }, padDays);
 }
@@ -275,18 +275,113 @@ test('porkchop zoom: two box zooms into the Earth to Mars 2026 minimum, back and
   expect(errors).toEqual([]);
 });
 
-test('flyby chain plausibility check and date search', async ({ page }) => {
+test('flyby chain: pick bodies, see the chain drawn, drag a date slider, search dates', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await fresh(page);
   await page.getByRole('button', { name: 'Transfer planner…' }).click();
   const pl = page.locator('.planner');
   await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  // Default Earth → Venus → Earth; build Earth → Venus → Mars from chips and selects, no typing.
+  await expect(pl.locator('.pl-stop')).toHaveCount(3);
+  await pl.getByRole('button', { name: 'Remove stop 3' }).click();
+  await expect(pl.locator('.pl-stop')).toHaveCount(2);
+  await pl.getByRole('button', { name: 'Add Mars to the end of the chain' }).click();
+  await expect(pl.locator('.pl-stop')).toHaveCount(3);
+  await expect(pl.locator('select[title="Stop 3 body"]')).toHaveValue('mars');
   await pl.getByRole('button', { name: 'Check these dates' }).click();
-  await expect(pl.locator('.pl-chain .pl-table')).toBeVisible({ timeout: 60_000 });
+  await expect(pl.locator('.pl-chain .pl-table').first()).toBeVisible({ timeout: 60_000 });
+  // The visual: top-down map with two legs and three encounters, one flyby close-up with a verdict.
+  await expect(pl.locator('svg.pl-chain-map path.pl-leg')).toHaveCount(2);
+  await expect(pl.locator('svg.pl-chain-map .pl-enc')).toHaveCount(3);
+  await expect(pl.locator('.pl-flyby-card[data-body="venus"] svg.pl-flyby-svg polyline')).toHaveCount(1);
+  await expect(pl.locator('.pl-flyby-card .pl-verdict')).not.toBeEmpty();
+  await expect(pl.locator('.pl-burns')).toContainText('Total');
+  await page.screenshot({ path: `${SHOTS}/4-chain.png` });
+  // Drag the Venus date slider: the drawing and numbers follow.
+  const legBefore = await pl.locator('svg.pl-chain-map path.pl-leg').first().getAttribute('d');
+  const dateBefore = await pl.locator('input[title="Stop 2 date"]').inputValue();
+  const slider = pl.locator('input[title="Stop 2 date slider"]');
+  const box = (await slider.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(pl.locator('input[title="Stop 2 date"]')).not.toHaveValue(dateBefore);
+  await expect.poll(() => pl.locator('svg.pl-chain-map path.pl-leg').first().getAttribute('d'), { timeout: 30_000 }).not.toBe(legBefore);
+  // Released: the budget scan colours the slider tracks.
+  await expect(pl.locator('input[title="Stop 1 date slider"][data-scan="true"]')).toHaveCount(1, { timeout: 60_000 });
+  // Long way round for leg 1: the transfer angle goes over 180°.
+  await pl.locator('select[title="Leg 1 way round"]').selectOption('long');
+  await expect(pl.locator('.pl-legs')).toContainText('Type II', { timeout: 30_000 });
+  await pl.locator('select[title="Leg 1 way round"]').selectOption('short');
+  await expect(pl.locator('.pl-legs tr').nth(1)).toContainText('Type I', { timeout: 30_000 });
+  await page.screenshot({ path: `${SHOTS}/4b-chain-slid.png` });
   const t0 = Date.now();
   await pl.getByRole('button', { name: 'Search dates' }).click();
-  await expect(pl.locator('.pl-chain .pl-result')).toContainText('evaluations', { timeout: 120_000 });
+  await expect(pl.locator('.pl-chain-status')).toContainText('evaluations', { timeout: 120_000 });
   console.log(`chain search ${Date.now() - t0} ms: ${(await pl.locator('.pl-chain .pl-result .pl-ok, .pl-chain .pl-result .pl-fail').first().textContent())?.slice(0, 200)}`);
-  await page.screenshot({ path: `${SHOTS}/4-chain.png` });
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: Earth → Venus → Earth → Earth with a resonant return and a multi-revolution leg', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fresh(page);
+  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  // Default Earth → Venus → Earth, then Earth again: leg 3 goes from Earth back to Earth.
+  await pl.getByRole('button', { name: 'Add Earth to the end of the chain' }).click();
+  await expect(pl.locator('.pl-stop')).toHaveCount(4);
+  // Resonant return is offered for the Earth → Earth leg only.
+  await expect(pl.locator('select[title="Leg 1 way round"] option[value="resonant"]')).toHaveCount(0);
+  await pl.locator('select[title="Leg 3 way round"]').selectOption('resonant');
+  await pl.locator('select[title="Leg 3 resonance"]').selectOption('1:1');
+  // The return date is set by the resonance, not by its slider.
+  await expect(pl.locator('input[title="Stop 4 date"]')).toBeDisabled();
+  await pl.getByRole('button', { name: 'Check these dates' }).click();
+  await expect(pl.locator('.pl-legs tr[data-leg="3"]')).toContainText('1:1 resonant return', { timeout: 60_000 });
+  await expect(pl.locator('svg.pl-chain-map path.pl-leg[data-kind="resonant"]')).toHaveCount(1);
+  // The Earth flyby that feeds the return has a close-up with a verdict and names the resonant orbit.
+  const card = pl.locator('.pl-flyby-card[data-body="earth"]');
+  await expect(card.locator('.pl-verdict')).not.toBeEmpty();
+  await expect(card).toContainText('1:1 resonant orbit');
+  await expect(card).toHaveAttribute('data-verdict', /ok|powered|low|surface/);
+  await pl.locator('svg.pl-chain-map').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/4c-chain-resonant.png` });
+  // Crank: dragging the slider changes the resonant orbit on the map.
+  const before = await pl.locator('svg.pl-chain-map path.pl-leg[data-kind="resonant"]').getAttribute('d');
+  const crank = pl.locator('input[title="Leg 3 crank angle"]');
+  await crank.scrollIntoViewIfNeeded();
+  const box = (await crank.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => pl.locator('svg.pl-chain-map path.pl-leg[data-kind="resonant"]').getAttribute('d'), { timeout: 30_000 }).not.toBe(before);
+  // Half-period return: lands on the far side.
+  await pl.locator('select[title="Leg 3 resonance"]').selectOption('half');
+  await expect(pl.locator('.pl-legs tr[data-leg="3"]')).toContainText(/Half-period return|cannot reach/, { timeout: 60_000 });
+  await pl.locator('svg.pl-chain-map').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/4d-chain-half.png` });
+  // A generic return with one full revolution: Earth → Earth over about 2.4 years as a 1-rev Lambert leg.
+  await pl.locator('select[title="Leg 3 way round"]').selectOption('auto');
+  await expect(pl.locator('input[title="Stop 4 date"]')).toBeEnabled();
+  await pl.locator('input[title="Stop 4 date"]').fill('2029-06-01');
+  await pl.locator('select[title="Leg 3 revolutions"]').selectOption('1');
+  await expect(pl.locator('select[title="Leg 3 branch"]')).toHaveValue('best');
+  await expect(pl.locator('.pl-legs tr[data-leg="3"]')).toContainText(/1 rev \+ \d+° .*(left|right) branch/, { timeout: 60_000 });
+  await expect(pl.locator('svg.pl-chain-map path.pl-leg[data-kind="multirev"]')).toHaveCount(1);
+  await pl.locator('svg.pl-chain-map').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/4e-chain-multirev.png` });
+  // Phone width: the resonant leg's controls wrap and stay inside the screen.
+  await pl.locator('select[title="Leg 3 way round"]').selectOption('resonant');
+  await page.setViewportSize({ width: 360, height: 780 });
+  const crankPhone = pl.locator('input[title="Leg 3 crank angle"]');
+  await crankPhone.scrollIntoViewIfNeeded();
+  const cb = (await crankPhone.boundingBox())!;
+  expect(cb.x).toBeGreaterThanOrEqual(0);
+  expect(cb.x + cb.width).toBeLessThanOrEqual(360);
+  await page.screenshot({ path: `${SHOTS}/4f-chain-resonant-phone.png` });
   expect(errors).toEqual([]);
 });
 
@@ -304,11 +399,16 @@ test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns'
   const pl = page.locator('.planner');
   // 1. Flyby chain: dates and the Venus pass side toward Mercury.
   await pl.getByRole('tab', { name: 'Flyby chain' }).click();
-  await pl.locator('input[title="Body sequence, separated by spaces"]').fill('earth venus mercury');
-  await pl.locator('input[title="One date per body (YYYY-MM-DD)"]').fill('2029-12-28 2030-06-10 2030-10-24');
+  await pl.locator('select[title="Stop 2 body"]').selectOption('venus');
+  await pl.locator('select[title="Stop 3 body"]').selectOption('mercury');
+  for (const [i, d] of ['2029-12-28', '2030-06-10', '2030-10-24'].entries()) {
+    await pl.locator(`input[title="Stop ${i + 1} date"]`).fill(d);
+    await pl.locator(`input[title="Stop ${i + 1} date"]`).dispatchEvent('change');
+  }
   await pl.getByRole('button', { name: 'Search dates' }).click();
+  await expect(pl.locator('.pl-chain-status')).toContainText('evaluations', { timeout: 120_000 });
   await expect(pl.locator('.pl-chain .pl-result')).toContainText('Pass sides toward the next body', { timeout: 120_000 });
-  const dates = (await pl.locator('input[title="One date per body (YYYY-MM-DD)"]').inputValue()).split(' ');
+  const dates = await Promise.all([1, 2, 3].map((i) => pl.locator(`input[title="Stop ${i} date"]`).inputValue()));
   console.log(`chain dates ${dates.join(' ')}; ${await pl.locator('.pl-chain .pl-result .hint').last().textContent()}`);
   // 2. Transfer to Venus on the chain's dates.
   await pl.getByRole('tab', { name: 'Transfer' }).click();
