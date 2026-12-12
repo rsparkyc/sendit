@@ -51,7 +51,7 @@ import { MAP, stageStyle } from './palette';
 import { siteShort } from './numfmt';
 import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
-import { anchorSegments, bodyPath, frameAt, refinePath, trajectoryPath, type FrameContext, type FramePath } from './paths';
+import { anchorRuns, anchorSegments, bodyPath, frameAt, refineRuns, trajectoryPath, type FrameContext, type FramePath } from './paths';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
@@ -1224,10 +1224,15 @@ function updatePaths(t: number, frame: FrameSpec, budget: number): void {
     }
     budget--;
     // Samples the ephemeris cannot evaluate yet are dropped; redrawn when coverage grows.
-    const even = bodyPath(ctx, frame, i, t - span / 2, t + span / 2, PATH_SAMPLES);
-    const p = refinePath(ctx, frame, i, even, PATH_MAX_SAMPLES);
-    scene.setBodyPath(i, anchorSegments(p.points, UNIT));
-    pathState[i] = { center: t, span, coverage: coverageVersion, clipped: even.times.length < PATH_SAMPLES + 1 };
+    // Centered on its parent, gaps are filled from a Kepler orbit so the ellipse stays closed: the ephemeris
+    // covers only part of an outer planet's period, and a partial arc read as a broken orbit.
+    const fill = frame.kind === 'inertial' && PARENTS[i] === c;
+    const even = bodyPath(ctx, frame, i, t - span / 2, t + span / 2, PATH_SAMPLES, fill);
+    // Refined run by run, so a coverage gap stays a gap (no chord across it).
+    const p = refineRuns(ctx, frame, i, even, PATH_MAX_SAMPLES);
+    scene.setBodyPath(i, anchorRuns(p, UNIT));
+    // A filled or split path is redrawn from real samples as coverage grows, like a clipped one.
+    pathState[i] = { center: t, span, coverage: coverageVersion, clipped: (even.runs?.length ?? 1) > 1 || even.times.length < PATH_SAMPLES + 1 || (even.filled ?? 0) > 0 };
   }
 }
 
