@@ -53,6 +53,7 @@ import { clampAzimuth, corridorLabel } from './launch-limits';
 import { BODIES, bodyIndex } from './physics';
 import type { AppState, Store } from './store';
 import { formatSpan } from './prediction';
+import { hasUnapplied } from './applied';
 import { calendarToTdb, DAY, formatCalendar, parseCalendar, tdbToCalendar, tdbToUtc, utcMsToTdb } from './time';
 
 export interface UiContext {
@@ -66,6 +67,8 @@ export interface UiContext {
   shareUrl(): string | null;
   /** Open the planner overlay on a tab (optionally with a burn preselected). */
   openPlanner?(tab: 'transfer' | 'target' | 'chain', node?: number): void;
+  /** Apply the edits (#144): the current plan becomes the applied path that later edits are compared against. */
+  applyPlan?(): void;
 }
 
 export function bodyName(id: string): string {
@@ -641,6 +644,8 @@ export class NodesPanel {
   private readonly detail = el('div', { className: 'node-detail' });
   private readonly parked = el('div', { className: 'parked' });
   private readonly planErr = el('div', { className: 'error' });
+  /** Unapplied edits (#144): what the dashed path is, and Apply. */
+  private readonly applyBar = el('div', { className: 'apply-bar row wrap' });
   // Detail controls.
   private readonly timeTuner: Tuner;
   private readonly dvTuners: Tuner[] = [];
@@ -794,9 +799,14 @@ export class NodesPanel {
     };
     ctx.editor.onHistory(syncHistory);
     syncHistory();
-    this.root = section('Maneuver nodes', 'nodes', this.planErr, el('div', { className: 'row wrap' }, addCursor, this.addSepBtn, el('span', { className: 'hint', textContent: 'or pick a point on the trajectory' }), planner, el('span', { className: 'hist-group' }, this.undoBtn, this.redoBtn)), this.list, this.detail, this.sepDetail, this.parked);
+    const applyBtn = el('button', { className: 'btn small apply-btn', type: 'button', textContent: 'Apply' });
+    applyBtn.setAttribute('aria-label', 'Apply the edits: the dashed path becomes the current one, and later edits are compared against it');
+    applyBtn.onclick = () => ctx.applyPlan?.();
+    this.applyBar.append(el('span', { className: 'hint', textContent: 'Edits not applied: solid is where the craft goes now, dashed with your edits.' }), applyBtn);
+    this.applyBar.hidden = true;
+    this.root = section('Maneuver nodes', 'nodes', this.planErr, this.applyBar, el('div', { className: 'row wrap' }, addCursor, this.addSepBtn, el('span', { className: 'hint', textContent: 'or pick a point on the trajectory' }), planner, el('span', { className: 'hist-group' }, this.undoBtn, this.redoBtn)), this.list, this.detail, this.sepDetail, this.parked);
     ctx.store.subscribe((s, p) => {
-      if (s.plan !== p.plan || s.nodeNames !== p.nodeNames || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.parked !== p.parked) this.render();
+      if (s.plan !== p.plan || s.nodeNames !== p.nodeNames || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.parked !== p.parked || s.applied !== p.applied) this.render();
     });
     this.render();
   }
@@ -927,6 +937,7 @@ export class NodesPanel {
     const errs = planErrors(plan);
     const reports = s.replay && s.replay.plan === plan && s.replay.preview === null ? s.replay.result.burns : null;
     setText(this.planErr, errs.plan.join('\n'));
+    this.applyBar.hidden = !this.ctx.applyPlan || !hasUnapplied(s.applied, plan);
     // List: burns and separations in flight order, each burn with the stage that fires it. Rows are kept
     // (keyed) and updated in place, so a replay finishing never rebuilds them under the pointer.
     const rows = stageRows(plan);
