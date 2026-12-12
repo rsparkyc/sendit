@@ -54,6 +54,27 @@ async function fresh(page: Page, mission = 'geo-from-leo'): Promise<void> {
   await settled(page);
 }
 
+/**
+ * A double click at a client point whose two clicks happen at the same instant, whatever the load on the machine: the four
+ * pointer events are made first (an event's timeStamp is when it was made; the app times taps by it), then delivered in one
+ * task, each press to whatever is under the point by then. Use it where the first click starts work in the page (selecting a
+ * node, moving the time cursor). `page.mouse.dblclick` sends the events one at a time and waits for the page after each, so
+ * there the second click can come later than the app's double-click window (350 ms) on a slow runner, and is then a second
+ * single click: nothing is focused (#133).
+ */
+async function doubleClick(page: Page, x: number, y: number): Promise<void> {
+  await page.evaluate(([cx, cy]) => {
+    const ev = (type: string) => new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 9500, pointerType: 'mouse', isPrimary: true, clientX: cx, clientY: cy, button: 0, buttons: type === 'pointerdown' ? 1 : 0 });
+    const clicks = [[ev('pointerdown'), ev('pointerup')], [ev('pointerdown'), ev('pointerup')]];
+    for (const [down, up] of clicks) {
+      const target = document.elementFromPoint(cx, cy);
+      if (!target) throw new Error(`nothing at ${cx}, ${cy}`);
+      target.dispatchEvent(down);
+      target.dispatchEvent(up);
+    }
+  }, [x, y] as const);
+}
+
 const nodeCount = (page: Page) => page.evaluate(() => (window as any).sendit.nodesOf().length as number);
 const state = (page: Page) => page.evaluate(() => {
   const s = (window as any).sendit.store.get();
@@ -200,7 +221,7 @@ test.describe('desktop', () => {
       return null;
     }, p!.t);
     expect(q).not.toBeNull();
-    await page.mouse.dblclick(q!.x, q!.y);
+    await doubleClick(page, q!.x, q!.y);
     await frames(page);
     expect(await nodeCount(page)).toBe(1);
     const s2 = await state(page);
@@ -259,7 +280,13 @@ test.describe('desktop', () => {
     expect(amb, 'node marker over the Earth disc').not.toBeNull();
     console.log(`ambiguous spot candidates: ${amb!.kinds.join(', ')}`);
     await page.screenshot({ path: `${SHOTS}/7-ambiguous-before-1280.png` });
-    await page.mouse.dblclick(amb!.x, amb!.y);
+    // The first click selects the node (its editor opens, the gizmo is drawn). However long the page is busy with that
+    // before it gets to the second click, the two are still a double click: here it is kept busy for longer than the
+    // double-click window, once, right after the first click is handled.
+    await page.evaluate(() => {
+      window.addEventListener('pointerup', () => { const t0 = performance.now(); while (performance.now() - t0 < 450); }, { once: true });
+    });
+    await doubleClick(page, amb!.x, amb!.y);
     await frames(page);
     expect(await page.evaluate(() => (window as any).sendit.lastFocusPick()?.kind)).toBe('node');
     const s = await state(page);
