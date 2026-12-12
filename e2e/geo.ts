@@ -62,7 +62,7 @@ async function typeNode(page: Page, t: number, dv: readonly number[]): Promise<v
 export async function solveGeo(page: Page, durationDays?: number): Promise<number[]> {
   const site = await page.evaluate(() => (window as any).sendit.store.get().plan.start.site as string);
   const ref = referenceOf('geo-from-leo', site);
-  await enter(page, 'input[title^="Flight duration"]', String(durationDays ?? Math.ceil((ref.duration / 86400) * 100) / 100));
+  await enter(page, 'input[title^="Plan length"]', String(durationDays ?? Math.ceil((ref.duration / 86400) * 100) / 100));
   await settled(page);
   // The reference's parking altitude (the field follows the altitude convention by default).
   await enter(page, 'input.parking-alt', String(ref.params[2] / 1000));

@@ -35,6 +35,8 @@ export interface ReplayView {
   latencyMs: number;
   /** Non-null for a preview: only the first `preview` seconds were flown; the full replay is coming. Not scored. */
   preview: number | null;
+  /** Non-null when the flight was flown only to its prediction horizon (mission time, s), short of the plan length (prediction.ts). */
+  horizon?: number | null;
 }
 
 export interface EditorState {
@@ -50,6 +52,12 @@ export interface EditorState {
   /** Index into the replay's events. */
   selectedEvent: number | null;
   replay: ReplayView | null;
+  /**
+   * The applied plan (#144): where the craft "currently" goes. While the plan differs from it (edits not yet
+   * applied), the map draws the applied plan's path solid and the edited plan's dashed. Null until the first
+   * full replay of a newly loaded plan, which becomes the applied one.
+   */
+  applied?: MissionPlan | null;
   /** 'running': a replay of the current plan is in flight; 'chunks': waiting for the ephemeris span. */
   replayStatus: 'idle' | 'running' | 'chunks';
   /** Problem loading a shared link or saved plan (shown until dismissed). */

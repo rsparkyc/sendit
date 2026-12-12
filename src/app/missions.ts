@@ -67,6 +67,7 @@ export const MISSIONS: readonly MissionEntry[] = [
     blurb: 'No objectives. Launch or start in any orbit and fly, with any spacecraft.',
     chapter: 'Sandbox',
     launch: { site: 'cape-canaveral', time: JAN_2027, azimuthDeg: 90, altitudeM: 200e3 },
+    // Plan length: a hard stop; the prediction within it is flown only past the cursor and the last action (prediction.ts, #143).
     duration: 10 * DAY,
     craft: SPACECRAFT_PRESETS[0].craft,
   },

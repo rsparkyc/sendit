@@ -44,6 +44,8 @@ export interface ReplayDelivery {
   stale: boolean;
   /** Non-null for a preview (prefix of the flight to this mission time); the full replay follows. */
   preview: number | null;
+  /** Non-null when the final result was flown only to its prediction horizon (mission time, s; prediction.ts). */
+  horizon: number | null;
 }
 
 /** A slice of a drag preview: the edited plan's trajectory after `from` (absolute s), so far up to `t`. */
@@ -93,6 +95,11 @@ export class ReplayClient {
   private preview: (Job & { burn: number }) | null = null;
   /** Rust core: full results it computed, errors (the worker cannot fly after one), the last error, the last replay time. */
   readonly core = { errors: 0, coreRuns: 0, last: null as string | null, lastCoreMs: 0 };
+  /**
+   * Prediction horizon for the runs posted from now on (prediction.ts; issue #143): the step budget and the
+   * cursor's mission time. Null: fly the whole plan length.
+   */
+  predict: { steps: number; cursorMet: number } | null = null;
 
   constructor(
     private readonly eph: Ephemeris,
@@ -160,7 +167,7 @@ export class ReplayClient {
     const requestedAt = prev !== undefined && Number.isFinite(prev) ? prev : performance.now();
     this.preview = { id: this.nextId++, plan, missionId, burn, requestedAt };
     this.stats.previews++;
-    this.post({ type: 'preview', id: this.preview.id, plan, missionId, burn });
+    this.post({ type: 'preview', id: this.preview.id, plan, missionId, burn, predict: this.predict });
   }
 
   /** Stop delivering preview slices (the drag ended: the full replay follows). */
@@ -206,7 +213,7 @@ export class ReplayClient {
     this.queued = null;
     this.inFlight = { ...job, replayingSince: null };
     this.hooks.onStatus('chunks');
-    this.post({ type: 'run', id: job.id, plan: job.plan, missionId: job.missionId });
+    this.post({ type: 'run', id: job.id, plan: job.plan, missionId: job.missionId, predict: this.predict });
   }
 
   /** Run dispatch again after `ms` (no-op if a dispatch is already scheduled). */
@@ -292,7 +299,7 @@ export class ReplayClient {
     }
     if (m.type === 'result' && m.preview !== null) {
       // First look at a long flight: show it, keep waiting for the full replay.
-      this.hooks.onResult({ plan: f.plan, result: m.result, evaluation: null, samples: m.samples, replayMs: m.ms, latencyMs: performance.now() - f.requestedAt, stale: this.queued !== null, preview: m.preview });
+      this.hooks.onResult({ plan: f.plan, result: m.result, evaluation: null, samples: m.samples, replayMs: m.ms, latencyMs: performance.now() - f.requestedAt, stale: this.queued !== null, preview: m.preview, horizon: null });
       return;
     }
     this.inFlight = null;
@@ -308,7 +315,7 @@ export class ReplayClient {
       this.core.lastCoreMs = m.ms;
       this.stats.latencies.push(latencyMs);
       if (this.stats.latencies.length > 200) this.stats.latencies.shift();
-      this.hooks.onResult({ plan: f.plan, result: m.result, evaluation: m.evaluation, samples: m.samples, replayMs: m.ms, latencyMs, stale: this.queued !== null, preview: null });
+      this.hooks.onResult({ plan: f.plan, result: m.result, evaluation: m.evaluation, samples: m.samples, replayMs: m.ms, latencyMs, stale: this.queued !== null, preview: null, horizon: m.horizon });
     }
     if (this.queued) this.dispatch();
     else this.hooks.onStatus('idle');

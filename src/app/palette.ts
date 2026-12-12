@@ -45,6 +45,9 @@ export const MAP = {
   /** Trajectory already flown (Principia's "history"). */
   coastPast: 0x5fe08a,
   coastFar: 0xff4fd8,
+  /** Comparing (#144): where the craft goes with the applied plan (solid) and with the unapplied edits (dashed). */
+  current: 0xa874ff,
+  planned: 0x4fa8ff,
   site: '#7dffb0',
   event: '#9fc6ff',
   closest: '#ffd36b',

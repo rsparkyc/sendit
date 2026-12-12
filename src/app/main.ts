@@ -9,6 +9,7 @@
  * trajectory, burn arcs, event markers and panels are redrawn from it. No
  * trajectory is ever computed any other way.
  */
+import { hasUnapplied } from './applied';
 import { coreModule } from './core-module';
 import { installAscentCore, sandboxSpheres } from './core-ascent';
 import './style.css';
@@ -337,7 +338,25 @@ store.subscribe((s, p) => {
     trajectory = s.replay ? trajectoryFrom(toStride7(s.replay.samples)) : null;
     trajectoryDirty = true;
   }
+  // Current vs planned (#144): whether there is something to compare follows the plan and the applied plan.
+  if (s.applied !== p.applied || (s.plan !== p.plan && s.applied)) trajectoryDirty = true;
 });
+
+/**
+ * The applied plan's trajectory (#144): where the craft currently goes. Taken from the full replay of the plan
+ * when it is applied (the first full replay of a newly loaded plan, then each Apply), so no second replay runs.
+ */
+let appliedTrajectory: Trajectory | null = null;
+/** Apply asked for while the current plan's full replay was still on its way: applied when it lands. */
+let applyPending = false;
+function tryApply(): void {
+  const s = store.get();
+  const r = s.replay;
+  if (!(r && r.plan === s.plan && r.preview === null)) return;
+  applyPending = false;
+  appliedTrajectory = trajectoryFrom(toStride7(r.samples));
+  store.set({ applied: s.plan });
+}
 const tmpState = new Float64Array(6);
 const tmpPos = new Float64Array(3 * n);
 
@@ -379,6 +398,10 @@ const ui: UiContext = {
   shareUrl,
   openPlanner(tab, node) {
     planner.open(tab, node ?? null);
+  },
+  applyPlan() {
+    applyPending = true;
+    tryApply();
   },
 };
 
@@ -427,6 +450,13 @@ onDistanceMode(() => {
   if (st.replay) store.set({ replay: { ...st.replay } }); // re-render the status line and markers in the new convention
 });
 const viewOptions = new ViewOptions(store, editor, viewSettings, () => {
+  if (viewSettings.predictSteps !== predictSteps) {
+    // A new prediction budget: fly the plan again to the new horizon.
+    predictSteps = viewSettings.predictSteps;
+    syncPredict();
+    const s = store.get();
+    if (errorCount(planErrors(s.plan)) === 0) replayClient.request(s.plan, s.missionId);
+  }
   viewDirty = true;
   crossingsDirty = true;
   updateDrawn();
@@ -606,11 +636,13 @@ const replayClient = new ReplayClient(eph, {
     if (dragPreview.pending && (d.done || performance.now() - dragPreview.sent >= PREVIEW_RUN_MS)) sendPreview();
   },
   onResult(d) {
-    if (d.preview === null) lastFullReplay = { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: null };
+    if (d.preview === null) lastFullReplay = { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: null, horizon: d.horizon };
     store.set({
-      replay: { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: d.preview },
+      replay: { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: d.preview, horizon: d.horizon },
       replayStatus: d.stale || d.preview !== null ? 'running' : store.get().replayStatus,
     });
+    // The first full replay of a newly loaded plan is the applied path (#144); a pending Apply lands here.
+    if (d.preview === null && (applyPending || !store.get().applied)) tryApply();
   },
   onChunk(k, coeffs) {
     if (eph.install(k, coeffs)) {
@@ -627,6 +659,23 @@ const replayClient = new ReplayClient(eph, {
     // The status is back to idle; say why the trajectory did not update instead of showing a stale one silently.
     store.set({ notice: `The replay failed: ${message.split('\n')[0]}` });
   },
+});
+
+/**
+ * Prediction horizon (issue #143, prediction.ts): every run carries the step budget and the cursor. A flight
+ * flown only to its horizon is extended when the cursor moves past it (scrubbing or playing on).
+ */
+function syncPredict(): void {
+  const s = store.get();
+  replayClient.predict = { steps: viewSettings.predictSteps, cursorMet: s.t - s.plan.epoch };
+}
+syncPredict();
+let predictSteps = viewSettings.predictSteps;
+store.subscribe((s, p) => {
+  if (s.t === p.t && s.plan === p.plan) return;
+  syncPredict();
+  const r = s.replay;
+  if (r && r.plan === s.plan && r.horizon != null && s.t - s.plan.epoch > r.horizon && s.replayStatus === 'idle' && errorCount(planErrors(s.plan)) === 0) replayClient.request(s.plan, s.missionId);
 });
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1251,6 +1300,7 @@ function rebuildTrajectory(frame: FrameSpec): void {
   trajectoryCoverage = coverageVersion;
   if (!r || !trajectory || trajectory.n < 2) {
     scene.setTrajectory(null);
+    scene.setComparison(null);
     scene.setBurnArcs(null);
     trajectoryPathCache = null;
     markers = [];
@@ -1260,6 +1310,8 @@ function rebuildTrajectory(frame: FrameSpec): void {
   trajectoryClipped = path.times.length < trajectory.n;
   trajectoryPathCache = path;
   scene.setTrajectory(anchorSegments(path.points, UNIT));
+  // Unapplied edits (#144): the applied plan's path solid, this one dashed.
+  scene.setComparison(appliedTrajectory && appliedTrajectory.n >= 2 && hasUnapplied(s.applied, s.plan) ? anchorSegments(trajectoryPath(ctx, frame, appliedTrajectory).points, UNIT) : null);
   // Dimmed while a newer edit is waiting, except during a gizmo drag: there every edit is newer than the line, which keeps up.
   scene.setTrajectoryDim(r.plan !== s.plan && dragPreview.burn === null);
   // Burn arcs: the samples between each burn's actual ignition and cutoff.
@@ -1768,7 +1820,8 @@ function tick(now: number): void {
     direction: rate > 0 ? 1 : 0,
     // Two seconds of warp ahead (at least the next chunk), capped.
     ahead: rate > 0 ? Math.min(12, Math.ceil((2 * rate) / eph.chunkSpan) + 1) : 0,
-    flight: Number.isFinite(pl.epoch) && pl.duration > 0 ? { lo: eph.chunkIndex(pl.epoch), hi: eph.chunkIndex(pl.epoch + Math.min(pl.duration, 50 * JULIAN_YEAR)) } : { lo: 0, hi: -1 },
+    // The flight's span: to its prediction horizon when it was flown only that far (#143).
+    flight: Number.isFinite(pl.epoch) && pl.duration > 0 ? { lo: eph.chunkIndex(pl.epoch), hi: eph.chunkIndex(pl.epoch + Math.min(s.replay?.plan === pl ? (s.replay.horizon ?? pl.duration) : pl.duration, 50 * JULIAN_YEAR)) } : { lo: 0, hi: -1 },
   });
   if (s.loadingTarget !== null && coverageVersion !== lastCoverageForWant) {
     lastCoverageForWant = coverageVersion;

@@ -52,6 +52,8 @@ import { LaunchFeedback } from './vehicle-ui';
 import { clampAzimuth, corridorLabel } from './launch-limits';
 import { BODIES, bodyIndex } from './physics';
 import type { AppState, Store } from './store';
+import { formatSpan } from './prediction';
+import { hasUnapplied } from './applied';
 import { calendarToTdb, DAY, formatCalendar, parseCalendar, tdbToCalendar, tdbToUtc, utcMsToTdb } from './time';
 
 export interface UiContext {
@@ -65,6 +67,8 @@ export interface UiContext {
   shareUrl(): string | null;
   /** Open the planner overlay on a tab (optionally with a burn preselected). */
   openPlanner?(tab: 'transfer' | 'target' | 'chain', node?: number): void;
+  /** Apply the edits (#144): the current plan becomes the applied path that later edits are compared against. */
+  applyPlan?(): void;
 }
 
 export function bodyName(id: string): string {
@@ -414,10 +418,10 @@ export class StartPanel {
       row('True anom °', this.orbitIn.trueAnomalyDeg),
       this.orbitOut,
     );
-    this.duration = numInput('Flight duration, days (simulation stops here)', '0.5', (v) => {
+    this.duration = numInput('Plan length, days: a hard stop; the prediction runs past the cursor and the last burn within it (View tab: steps)', '0.5', (v) => {
       if (v > 0) ctx.editor.setDuration(v * DAY);
     });
-    this.root = section('Start', 'start', row('Start', this.kind), this.launchBox, this.orbitBox, row('Duration d', this.duration), this.err);
+    this.root = section('Start', 'start', row('Start', this.kind), this.launchBox, this.orbitBox, row('Plan length d', this.duration), this.err);
     ctx.store.subscribe((s, p) => {
       if (s.plan !== p.plan) this.render(s.plan);
     });
@@ -640,6 +644,8 @@ export class NodesPanel {
   private readonly detail = el('div', { className: 'node-detail' });
   private readonly parked = el('div', { className: 'parked' });
   private readonly planErr = el('div', { className: 'error' });
+  /** Unapplied edits (#144): what the dashed path is, and Apply. */
+  private readonly applyBar = el('div', { className: 'apply-bar row wrap' });
   // Detail controls.
   private readonly timeTuner: Tuner;
   private readonly dvTuners: Tuner[] = [];
@@ -793,9 +799,14 @@ export class NodesPanel {
     };
     ctx.editor.onHistory(syncHistory);
     syncHistory();
-    this.root = section('Maneuver nodes', 'nodes', this.planErr, el('div', { className: 'row wrap' }, addCursor, this.addSepBtn, el('span', { className: 'hint', textContent: 'or pick a point on the trajectory' }), planner, el('span', { className: 'hist-group' }, this.undoBtn, this.redoBtn)), this.list, this.detail, this.sepDetail, this.parked);
+    const applyBtn = el('button', { className: 'btn small apply-btn', type: 'button', textContent: 'Apply' });
+    applyBtn.setAttribute('aria-label', 'Apply the edits: the dashed path becomes the current one, and later edits are compared against it');
+    applyBtn.onclick = () => ctx.applyPlan?.();
+    this.applyBar.append(el('span', { className: 'hint', textContent: 'Edits not applied: solid is where the craft goes now, dashed with your edits.' }), applyBtn);
+    this.applyBar.hidden = true;
+    this.root = section('Maneuver nodes', 'nodes', this.planErr, this.applyBar, el('div', { className: 'row wrap' }, addCursor, this.addSepBtn, el('span', { className: 'hint', textContent: 'or pick a point on the trajectory' }), planner, el('span', { className: 'hist-group' }, this.undoBtn, this.redoBtn)), this.list, this.detail, this.sepDetail, this.parked);
     ctx.store.subscribe((s, p) => {
-      if (s.plan !== p.plan || s.nodeNames !== p.nodeNames || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.parked !== p.parked) this.render();
+      if (s.plan !== p.plan || s.nodeNames !== p.nodeNames || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.parked !== p.parked || s.applied !== p.applied) this.render();
     });
     this.render();
   }
@@ -926,6 +937,7 @@ export class NodesPanel {
     const errs = planErrors(plan);
     const reports = s.replay && s.replay.plan === plan && s.replay.preview === null ? s.replay.result.burns : null;
     setText(this.planErr, errs.plan.join('\n'));
+    this.applyBar.hidden = !this.ctx.applyPlan || !hasUnapplied(s.applied, plan);
     // List: burns and separations in flight order, each burn with the stage that fires it. Rows are kept
     // (keyed) and updated in place, so a replay finishing never rebuilds them under the pointer.
     const rows = stageRows(plan);
@@ -1298,11 +1310,13 @@ export class ResultsPanel {
     const errs = planErrors(s.plan);
     const invalid = errorCount(errs) > 0;
     const preview = r?.preview ?? null;
+    const horizon = current ? (r?.horizon ?? null) : null;
     setText(this.status, invalid
       ? 'Plan has errors (see the nodes / start panels): showing the last valid flight.'
       : s.replayStatus === 'chunks' ? 'Preparing the ephemeris for this flight…'
       : preview !== null && current ? `Preview: first ${(preview / DAY).toFixed(1)} of ${(s.plan.duration / DAY).toFixed(1)} days flown; refining…`
-      : s.replayStatus === 'running' || !current ? 'Replaying…' : '');
+      : s.replayStatus === 'running' || !current ? 'Replaying…'
+      : horizon !== null ? `Predicted to ${formatSpan(horizon)} of the ${formatSpan(s.plan.duration)} plan length (step budget); move the cursor further to extend it.` : '');
     this.status.className = `status results-status${invalid ? ' error' : ''}`;
     this.status.title = this.status.textContent ?? '';
     if (!r) {
@@ -1312,7 +1326,7 @@ export class ResultsPanel {
     const res = r.result;
     const bad = res.outcome !== 'completed' && !(res.outcome === 'atmosphere' && r.evaluation?.success);
     this.outcome.className = `outcome o-${res.outcome}${bad ? ' fail' : ''}${current ? '' : ' stale'}`;
-    this.outcome.innerHTML = `<b>${esc(OUTCOME_TEXT[res.outcome] ?? res.outcome)}</b> ${res.reason ? `<span>${esc(res.reason)}</span>` : ''}`;
+    this.outcome.innerHTML = `<b>${esc(horizon !== null && res.outcome === 'completed' ? 'Prediction' : OUTCOME_TEXT[res.outcome] ?? res.outcome)}</b> ${res.reason ? `<span>${esc(res.reason)}</span>` : ''}`;
     const fin = finalOrbit(s, bodyName);
     const evObjs = r.evaluation?.objectives ?? [];
     this.evidence.innerHTML = (fin ? `<div class="kv final-orbit"><span>Final orbit (end of flight)</span><b>${esc(fin)}</b></div>` : '') +

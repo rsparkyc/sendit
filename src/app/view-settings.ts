@@ -8,6 +8,7 @@
 
 import type { LagrangeMode } from './lagrange';
 import { cleanPathModes, type PathMode } from './orbit-lines';
+import { DEFAULT_PREDICTION_STEPS, PREDICTION_STEP_CHOICES } from './prediction';
 
 /** Drawn span after the last burn. 'auto': to the end on an escape or transfer, three revolutions on a closed orbit with the rest faint. */
 export type DrawSpan = 'auto' | 'rev1' | 'rev3' | 'time' | 'all';
@@ -38,6 +39,8 @@ export interface ViewSettings {
   timeMode: 'met' | 'utc' | 'tdb';
   /** Orbit-line overrides by body id (orbit-lines.ts); absent: auto. */
   pathModes: Record<string, PathMode>;
+  /** Prediction step budget past the later of the cursor and the last action (prediction.ts; issue #143). */
+  predictSteps: number;
 }
 
 export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
@@ -56,6 +59,7 @@ export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
   distances: 'alt',
   timeMode: 'met',
   pathModes: {},
+  predictSteps: DEFAULT_PREDICTION_STEPS,
 };
 
 const KEY = 'sendit.view.v1';
@@ -70,6 +74,7 @@ export function loadViewSettings(): ViewSettings {
       if (!['met', 'utc', 'tdb'].includes(out.timeMode)) out.timeMode = 'met';
       if (!['rotating', 'focus', 'off'].includes(out.lagrange)) out.lagrange = 'rotating';
       out.pathModes = cleanPathModes(v.pathModes);
+      if (!PREDICTION_STEP_CHOICES.includes(out.predictSteps)) out.predictSteps = DEFAULT_PREDICTION_STEPS;
       return out;
     }
   } catch {

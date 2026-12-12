@@ -881,3 +881,8 @@ html.touch .fw-rz.se { width: 40px; height: 40px; }
 .planner .pl-kv dd { margin: 0; font-family: var(--mono); text-align: right; }
 .planner svg .lbl { fill: #cfd6e4; font: 11px var(--mono, monospace); }
 .planner svg .lbl.leg { fill: #fff; }
+
+/* Unapplied edits (#144): solid purple is the applied path, dashed blue the edited one. */
+.apply-bar { align-items: center; gap: 6px; margin: 4px 0; padding: 4px 6px; border-left: 3px solid #4fa8ff; background: rgba(79, 168, 255, 0.08); }
+.apply-bar[hidden] { display: none; }
+.apply-bar .hint { flex: 1 1 12em; min-width: 0; }

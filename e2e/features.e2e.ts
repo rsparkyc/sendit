@@ -323,7 +323,7 @@ test.describe('desktop', () => {
   test('timeline: zoom into a burn inside a 10-day flight, scrub to a second, fit all', async ({ page }) => {
     await fresh(page, 'geo-from-leo');
     await solveGeo(page);
-    await enter(page, 'input[title^="Flight duration"]', '10');
+    await enter(page, 'input[title^="Plan length"]', '10');
     await settled(page);
     await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
     await page.selectOption('.tl-presets', 'burn');
@@ -370,7 +370,7 @@ test.describe('desktop', () => {
 
   test('low Earth orbit: faint revolutions do not hide the planet (before / after)', async ({ page }) => {
     await fresh(page);
-    await enter(page, 'input[title^="Flight duration"]', '10');
+    await enter(page, 'input[title^="Plan length"]', '10');
     await settled(page);
     await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ focus: w.bodies.indexOf('earth'), t: w.store.get().plan.epoch + 5 * 86400, paused: true }); w.camera.elevation = 0.5; w.camera.setDistance(2.6e7, true); });
     await page.waitForTimeout(3000);
