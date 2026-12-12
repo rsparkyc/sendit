@@ -20,6 +20,7 @@ import type { Config } from '../server/leaderboard/config';
 import { createEngine, type Invoke, type MissionDef, type VerifierReply } from '../server/leaderboard/engine';
 import { FakeDynamo, LEADERBOARD_INDEXES } from '../server/leaderboard/fake-dynamo';
 import { handle } from '../server/leaderboard/http';
+import { MissionStore } from '../server/leaderboard/missions';
 import { Service } from '../server/leaderboard/service';
 import { Store } from '../server/leaderboard/store';
 
@@ -125,7 +126,8 @@ export function makeLeaderboard(checkpoints: Uint8Array, o: { variant?: Variant;
   const verifier = wasmVerifier(checkpoints, variant === 'normal' ? null : JSON.stringify({ ...missionData, campaign: defs }));
   const engine = createEngine({ catalog: defs, invoke: async (req) => (await verifier)(req) });
   const config: Config = { ...CONFIG, ...o.config };
-  const service = new Service({ engine, store: new Store(new FakeDynamo(LEADERBOARD_INDEXES), config.table), config, now: o.now });
+  const db = new FakeDynamo(LEADERBOARD_INDEXES);
+  const service = new Service({ engine, store: new Store(db, config.table), config, now: o.now, missions: new MissionStore(db, config.table) });
   return async (method: string, url: string, headers: Record<string, string>, body: string | undefined): Promise<Reply> => {
     const u = new URL(url);
     const r = await handle(service, {

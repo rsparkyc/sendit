@@ -423,6 +423,24 @@ the map markers' L1) and the trim budget.
 - **A physics or ephemeris change** changes these replays like any other: re-run the solver (the
   plan strings carry the physics model and data fingerprint).
 
+### Stored missions (no build needed, #137)
+
+Historical and hypothetical missions can also be **stored on the server** instead of shipped in
+the bundle, so adding one needs no code change, CI run or deploy. The game fetches
+`GET /api/leaderboard/stored-missions` once at startup (`src/app/stored-missions.ts`) and adds
+each one, view-only and unscored like the bundled ones, to the picker's "Historical missions" or
+"Hypothetical missions" group (`addStoredMissions` in `src/app/missions.ts`). The fetch is
+optional: offline, on the dev server (no API) or on any error the picker has the bundled
+missions only. A bundled mission wins over a stored one with the same id; a stored plan made
+for other physics is not listed (the server lists only missions verified under its current
+physics, and the client checks again). A shared link to a stored mission opens in Sandbox until
+the list arrives, then switches to the mission if the plan is still the stored one. Stored
+events show the real date and altitude only (there is no solved counterpart to jump to).
+
+Saving is the operator's job, through the leaderboard (see "Stored missions" under Leaderboard
+operations): the server replays the reference plan with the same checks as a leaderboard
+submission before it accepts the mission.
+
 ## Flight-plan editor (`src/app/`)
 
 The main page is the game's core loop: an editable mission plan, replayed live.
@@ -752,6 +770,23 @@ full step budget, 12.5 s), so every bounded verdict finishes inside its 45 s tim
 `read` accept only the site's CloudFront distribution (origin access control), which serves
 them under `/api/*` on the site origin, so the browser needs no CORS; `verify` has no URL.
 
+**Stored missions** (`server/leaderboard/missions.ts`) live in the same table under their own
+partition, `pk = MISSION#catalog`, `sk = M#<id>` (the mission as JSON in `m`, and its
+`version`), apart from every leaderboard row and in no index; one Query lists them. `read`
+serves them at `GET /api/leaderboard/stored-missions` (cached 60 s). `submit` saves them at
+`POST /api/leaderboard/admin/missions` (`SaveMissionRequest` in `src/leaderboard/api.ts`), and
+only for a **direct Lambda invocation**: the auth is IAM (`lambda:InvokeFunction` on the submit
+function, which only the operator's own credentials have). Every request through the site is a
+function URL event, which always carries `requestContext.domainName`, and is refused with
+`forbidden` (and CloudFront routes that path to `read`, which does not serve it). There is no
+secret to create or rotate. Before storing, `submit` sends the reference plan to `verify` with
+the mission's definition inline (`mission` in the verifier request: the core checks against it
+instead of its built-in catalog; a definition it cannot read is `bad-request`), so the plan
+gets exactly a submission's checks: strict decode, launch validation, physics version, server
+rules, then the replay within `MAX_STEPS` and the mission's objectives (none by default; a
+save may list some). A refusal comes back with the submission's error code; nothing is stored.
+Each save of an id bumps its `version` (conditional write). A campaign mission's id is refused.
+
 ### First deployment
 
 ```sh
@@ -786,6 +821,17 @@ and `TABLE_NAME=<table>` from the stack outputs):
 - `... show|hide|unhide --mission <id> --version <v> --pid <pid>` inspects or hides a player
   (all their entries: every site board and the all-sites boards; a hidden player stays
   hidden when they submit again, from any site).
+- `... save-mission --file <mission.json> [--plan <share link>] [--check]` stores a historical
+  or hypothetical mission (see "Stored missions" above): set `SUBMIT_FUNCTION=<leaderboard-stack>-submit`
+  (stack output `SubmitFunctionName`); the operator needs `lambda:InvokeFunction` on it. The file
+  is a `SaveMissionRequest`: `{"id": "l1-station", "title": "...", "vehicle": "Falcon 9",
+  "description": "...", "note": "...", "hypothetical": true, "plan": "<encoded plan or a whole
+  share link>", "events": [{"label", "date", "altitudeKm"}], "objectives": [...]}` (`events` and
+  `objectives` optional). `--plan` replaces the file's plan (paste a share link from the editor);
+  `--check` validates the file without sending it. The server answers with the replay's digest,
+  or the refusal (for example `objectives-not-met` with the objectives' details). Saving the same
+  id again replaces the mission (next version). `core/ts/stored-mission.vec.ts` seeds the L1
+  station this way against the real verifier, in memory (its digest matches the bundled plan's).
 - `... reverify --mission <id> [--from <old-version>] [--dry-run] [--force]` re-flies stored plans
   on the deployed verifier: also set `VERIFIER_FUNCTION=<leaderboard-stack>-verify` (stack
   output `VerifyFunctionName`); the operator needs `lambda:InvokeFunction` on it. Each plan is

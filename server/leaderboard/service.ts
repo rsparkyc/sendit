@@ -17,7 +17,7 @@
  * 10. update the player's group in one transaction: the flight's site entry and the
  *     all-sites entry each keep their own best per board (group.ts)
  */
-import { ALL_SITES, type BoardEntry, type BoardId, type BoardResponse, type ErrorCode, type ErrorResponse, type MeResponse, type MissionsResponse, type PlanResponse, type RankInfo, type SubmitResponse } from '../../src/leaderboard/api';
+import { ALL_SITES, type BoardEntry, type BoardId, type BoardResponse, type ErrorCode, type ErrorResponse, type MeResponse, type MissionsResponse, type PlanResponse, type RankInfo, type SaveMissionResponse, type StoredMission, type StoredMissionsResponse, type SubmitResponse } from '../../src/leaderboard/api';
 import type { Config } from './config';
 import { SCORE_HIGHER_IS_BETTER, type Engine, type MissionInfo, type Verdict } from './engine';
 import { live, withFlight, type Change } from './group';
@@ -25,6 +25,7 @@ import { sha256Hex } from './hash';
 import { ipHashOf, pidOf, playerHashOf, tagOf, validSecret } from './identity';
 import { BOARDS, type Values } from './keys';
 import { blocklistFilter, RESERVED_TERMS, sanitizeName, type NameFilter } from './names';
+import { missionInfoOf, parseSave, type MissionStore } from './missions';
 import { ALL, boardPk, type CachedVerdict, type Entry, type Slot, type Store } from './store';
 
 export interface Reply {
@@ -44,6 +45,8 @@ export interface Deps {
   readonly now?: () => number;
   /** Name filter; default: reserved terms plus config.nameBlocklist. */
   readonly nameFilter?: NameFilter;
+  /** Stored missions (missions.ts); without it their routes answer not-found. */
+  readonly missions?: MissionStore;
 }
 
 const STATUS: Record<ErrorCode, number> = {
@@ -65,6 +68,7 @@ const STATUS: Record<ErrorCode, number> = {
   'rate-limited': 429,
   'replay-timeout': 503,
   'plans-not-public': 403,
+  forbidden: 403,
   'server-error': 500,
 };
 
@@ -134,6 +138,61 @@ export class Service {
       exposePlans: this.d.config.exposePlans,
     };
     return { status: 200, body, cache: 60 };
+  }
+
+  // --------------------------------------------------------- stored missions
+
+  /** GET /stored-missions: the stored missions verified under the current physics. */
+  async storedMissions(): Promise<Reply> {
+    const store = this.d.missions;
+    if (!store) return fail('not-found', 'no such route');
+    const e = this.d.engine;
+    const all = await store.list();
+    const body: StoredMissionsResponse = { physics: { model: e.model, data: e.fingerprint }, missions: all.filter((m) => m.physics === e.physicsVersion).sort((a, b) => (a.id < b.id ? -1 : 1)) };
+    return { status: 200, body, cache: 60 };
+  }
+
+  /**
+   * POST /admin/missions (operator only, missions.ts): replay the reference plan
+   * as a leaderboard submission would be, then store the mission.
+   */
+  async saveMission(body: unknown): Promise<Reply> {
+    const store = this.d.missions;
+    if (!store) return fail('not-found', 'no such route');
+    const { engine, config } = this.d;
+    const req = parseSave(body);
+    if (typeof req === 'string') return fail('bad-request', req);
+    if (engine.mission(req.id)) return fail('bad-request', `"${req.id}" is a campaign mission's id`);
+    const prev = await store.get(req.id);
+    const version = (prev?.version ?? 0) + 1;
+    const objectives = req.objectives ?? [];
+    const m = missionInfoOf({ id: req.id, title: req.title, version, objectives });
+    const r = await engine.verify(req.plan, m, { maxSteps: config.maxSteps });
+    if (!r.ok) return fail(r.error, r.message, r.detail);
+    const v = r.verdict;
+    if (v.status === 'timeout') return fail('replay-timeout', `the verifier did not answer: ${v.reason}`, undefined, 30);
+    if (v.status === 'limit') return fail('replay-limit', `the flight is too expensive to verify: ${v.reason}`);
+    if (v.status === 'invalid') return fail('invalid-plan', v.reason);
+    if (v.status === 'error') return fail('invalid-plan', `the physics refused this plan: ${v.reason}`);
+    if (!v.success) return fail('objectives-not-met', 'the flight does not complete the mission', { outcome: v.outcome, reason: v.reason, objectives: v.objectives, digest: v.digest });
+    const stored: StoredMission = {
+      id: req.id,
+      version,
+      title: req.title,
+      vehicle: req.vehicle,
+      description: req.description,
+      note: req.note,
+      hypothetical: req.hypothetical,
+      plan: req.plan,
+      events: req.events ?? [],
+      objectives,
+      result: { digest: v.digest, deltaV: v.deltaV, missionTime: v.missionTime },
+      physics: engine.physicsVersion,
+      savedAt: iso(this.now()),
+    };
+    if (!(await store.put(stored))) return fail('server-error', 'the mission was saved by someone else at the same time; try again');
+    const res: SaveMissionResponse = { mission: stored, created: version === 1 };
+    return { status: 200, body: res, log: { msg: 'mission-saved', id: stored.id, version, digest: v.digest } };
   }
 
   // ------------------------------------------------------------------ submit

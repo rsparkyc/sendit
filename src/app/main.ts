@@ -41,8 +41,9 @@ import { formatMet, el } from './dom';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { Labels, type LabelItem } from './labels';
 import type { Placed } from './label-layout';
-import { geocentricLatitudeDeg, LAUNCH_SITES, REPLAY_SAMPLE_STRIDE, WORLD_FINGERPRINT, simulationStartOffset, snapSeparationTime, planErrors, errorCount, type EventKind, type MissionPlan } from './mission-layer';
-import { initialPlan, launchOf, missionById, missionForLoadedPlan, MISSIONS } from './missions';
+import { geocentricLatitudeDeg, LAUNCH_SITES, REPLAY_SAMPLE_STRIDE, WORLD_FINGERPRINT, simulationStartOffset, snapSeparationTime, planErrors, errorCount, type EventKind, type HistoricalMission, type MissionPlan } from './mission-layer';
+import { addStoredMissions, initialPlan, launchOf, missionById, missionForLoadedPlan, MISSIONS } from './missions';
+import { fetchStoredMissions, historicalOf } from './stored-missions';
 import { nodesOf, separationsOf, stageAt } from './nodes';
 import { orbitAbout, OrbitPanel, type OrbitSource } from './orbit-ui';
 import { ECLIPTIC_POLE } from './orbit-elements';
@@ -178,6 +179,19 @@ const store = new Store<AppState>({
   replayStatus: 'idle',
 });
 const editor = new Editor(store, fingerprint);
+
+// Stored missions (#137), fetched in the background; without them (offline, no API, any error) the
+// bundled missions are all there is. A link or saved work for a stored mission opened in Sandbox
+// before the mission was known: once it is, open it as that mission, unless the plan changed meanwhile.
+{
+  const wanted = parsePlanHash(location.hash, fingerprint).missionId ?? loadSaved()?.missionId ?? null;
+  const plan0 = store.get().plan;
+  void fetchStoredMissions().then((list) => {
+    const added = addStoredMissions(list.map((s) => historicalOf(s, fingerprint)).filter((h): h is HistoricalMission => h !== null));
+    const s = store.get();
+    if (wanted && added.includes(wanted) && s.missionId === 'sandbox' && s.plan === plan0 && missionForLoadedPlan(wanted, s.plan).missionId === wanted) store.set({ missionId: wanted });
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Scene, camera, labels, HUD, panels

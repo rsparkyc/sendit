@@ -12,7 +12,8 @@ export interface UrlEvent {
   readonly queryStringParameters?: Readonly<Record<string, string | undefined>>;
   readonly body?: string;
   readonly isBase64Encoded?: boolean;
-  readonly requestContext?: { readonly http?: { readonly method?: string; readonly sourceIp?: string } };
+  /** `domainName` is set on every function URL event (and so on everything through the site); a direct invocation has none. */
+  readonly requestContext?: { readonly domainName?: string; readonly http?: { readonly method?: string; readonly sourceIp?: string } };
 }
 
 export interface UrlResponse {
@@ -23,10 +24,14 @@ export interface UrlResponse {
 
 const PREFIX = '/api/leaderboard';
 
+/** Routes of the submit function (they call the verifier); the read function serves the rest. */
+const SUBMIT_ROUTES = [`${PREFIX}/submit`, `${PREFIX}/admin/missions`];
+
 /**
  * Which routes this function serves. Two functions run the same bundle:
- * 'submit' (only POST /submit: replays, low reserved concurrency) and 'read'
- * (everything else), so a flood of submissions cannot starve board reads.
+ * 'submit' (POST /submit and the operator's POST /admin/missions: replays, low
+ * reserved concurrency) and 'read' (everything else), so a flood of
+ * submissions cannot starve board reads.
  */
 export type Role = 'submit' | 'read' | 'all';
 
@@ -38,7 +43,7 @@ export async function handle(service: Service, ev: UrlEvent, maxBodyBytes: numbe
   for (const [k, v] of Object.entries(ev.headers ?? {})) headers[k.toLowerCase()] = v;
   let reply: Reply;
   try {
-    const isSubmit = path === `${PREFIX}/submit`;
+    const isSubmit = SUBMIT_ROUTES.includes(path);
     reply = (role === 'submit' && !isSubmit) || (role === 'read' && isSubmit) ? fail('not-found', 'no such route') : await route(service, method, path, headers, ev, maxBodyBytes);
   } catch (e) {
     log({ level: 'error', path, error: e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e) });
@@ -62,6 +67,20 @@ async function route(service: Service, method: string, path: string, headers: Re
       return get ? service.board(q) : fail('method-not-allowed', 'use GET');
     case '/plan':
       return get ? service.plan(q) : fail('method-not-allowed', 'use GET');
+    case '/stored-missions':
+      return get ? service.storedMissions() : fail('method-not-allowed', 'use GET');
+    case '/admin/missions': {
+      // Operator only: a direct Lambda invocation (IAM lambda:InvokeFunction), never a function URL event (missions.ts).
+      if (ev.requestContext?.domainName !== undefined) return fail('forbidden', 'mission saving is not available through the site');
+      if (method !== 'POST') return fail('method-not-allowed', 'use POST');
+      let json: unknown;
+      try {
+        json = JSON.parse(ev.isBase64Encoded ? new TextDecoder('utf-8', { fatal: true }).decode(base64Bytes(ev.body ?? '')) : (ev.body ?? ''));
+      } catch {
+        return fail('bad-request', 'body must be UTF-8 JSON');
+      }
+      return service.saveMission(json);
+    }
     case '/submit':
     case '/me':
     case '/core-report': {

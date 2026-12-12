@@ -187,7 +187,20 @@ impl<'d> Verifier<'d> {
             Some(m) => m,
             None => return Err(reject("unknown-mission", format!("no mission \"{}\"", slice16(mission_id, 40)))),
         };
-        let mv = version_of(m).unwrap();
+        let plan = self.check_mission(plan_str, m, mission_version, allow_version_mismatch)?;
+        Ok((plan, m))
+    }
+
+    /// `check` against a given definition instead of the catalog's (a stored
+    /// mission, server/leaderboard/missions.ts: its definition comes with the
+    /// request). The same checks in the same order after the id lookup.
+    pub fn check_mission(&self, plan_str: &str, m: &Mission, mission_version: &str, allow_version_mismatch: bool) -> Result<Plan, Verdict> {
+        let d = self.world.d;
+        let mission_id = m.id.as_str();
+        let mv = match version_of(m) {
+            Some(v) => v,
+            None => return Err(reject("unknown-mission", format!("no mission \"{}\"", slice16(mission_id, 40)))),
+        };
         if mv != mission_version {
             return Err(reject("mission-version", format!("mission \"{mission_id}\" is now version {mv}; your plan was made for version {}. Reload to get the current mission.", slice16(mission_version, 32))));
         }
@@ -210,7 +223,7 @@ impl<'d> Verifier<'d> {
         if !issues.is_empty() {
             return Err(reject("rule-violation", issues.iter().map(|i| i.message.as_str()).collect::<Vec<_>>().join("; ")));
         }
-        Ok((plan, m))
+        Ok(plan)
     }
 
     /// Replay + evaluate a checked plan within `max_steps` (engine.ts realFly

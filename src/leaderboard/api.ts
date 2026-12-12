@@ -9,6 +9,10 @@
  *   POST /api/leaderboard/me       MeRequest                -> MeResponse
  *   POST /api/leaderboard/core-report CoreReport            -> 202 { ok: true } (telemetry, logged only)
  *   GET  /api/leaderboard/plan?mission=&version=&board=&site=&pid= -> PlanResponse (403 unless the deployment exposes plans)
+ *   GET  /api/leaderboard/stored-missions                  -> StoredMissionsResponse (missions saved without a build)
+ *   POST /api/leaderboard/admin/missions SaveMissionRequest -> SaveMissionResponse (operator only: a direct
+ *        Lambda invocation of the submit function; refused with `forbidden` through the site, see
+ *        server/leaderboard/missions.ts)
  * Every error is an ErrorResponse with the HTTP status listed at ErrorCode.
  *
  * LAUNCH SITES. Every board (combined, delta-v, time) exists per launch site
@@ -180,7 +184,7 @@ export interface PlanResponse {
  *  unknown-mission 404, mission-version 409 (detail.current), version-mismatch 409 (detail.expected / detail.got),
  *  invalid-plan 422, rule-violation 422 (detail.issues), objectives-not-met 422 (detail.objectives),
  *  replay-limit 422 (the flight needs more integrator steps or events than allowed),
- *  rate-limited 429 (retryAfter), replay-timeout 503 (retryAfter), plans-not-public 403, server-error 500.
+ *  rate-limited 429 (retryAfter), replay-timeout 503 (retryAfter), plans-not-public 403, forbidden 403, server-error 500.
  */
 export type ErrorCode =
   | 'bad-request'
@@ -201,6 +205,7 @@ export type ErrorCode =
   | 'rate-limited'
   | 'replay-timeout'
   | 'plans-not-public'
+  | 'forbidden'
   | 'server-error';
 
 export interface ErrorResponse {
@@ -209,4 +214,71 @@ export interface ErrorResponse {
   readonly detail?: unknown;
   /** Seconds, for rate-limited and replay-timeout. */
   readonly retryAfter?: number;
+}
+
+// ------------------------------------------------------------ stored missions
+
+/** A dated event of a stored mission (historical: the real date and altitude, shown next to the replay's). */
+export interface StoredMissionEvent {
+  readonly label: string;
+  /** ISO UTC date of the real event. */
+  readonly date: string;
+  /** Real altitude, km. */
+  readonly altitudeKm: number;
+}
+
+/**
+ * What an operator saves (scripts/save-mission.ts): a view-only showcase like
+ * the bundled historical and hypothetical missions (src/mission/historical.ts),
+ * a reference plan and optional objectives the plan must meet.
+ */
+export interface SaveMissionRequest {
+  /** a-z, 0-9 and '-', 1-48 characters; not a campaign mission's id. */
+  readonly id: string;
+  readonly title: string;
+  /** Launch vehicle as shown (a name, not an id). */
+  readonly vehicle: string;
+  readonly description: string;
+  /** How faithful the plan is, caveats. */
+  readonly note: string;
+  /** Never flown (listed under "Hypothetical missions"), else historical. */
+  readonly hypothetical: boolean;
+  /** The reference plan, encoded (src/mission/plan.ts encodePlan, as in a share link). */
+  readonly plan: string;
+  readonly events?: readonly StoredMissionEvent[];
+  /** Objectives the reference plan must meet (src/mission/objectives.ts Objective); default none. */
+  readonly objectives?: readonly unknown[];
+}
+
+/** A stored mission as the server keeps and serves it. */
+export interface StoredMission {
+  readonly id: string;
+  /** 1 on the first save, +1 on each later save. */
+  readonly version: number;
+  readonly title: string;
+  readonly vehicle: string;
+  readonly description: string;
+  readonly note: string;
+  readonly hypothetical: boolean;
+  readonly plan: string;
+  readonly events: readonly StoredMissionEvent[];
+  readonly objectives: readonly unknown[];
+  /** The server's replay of the plan at save time. */
+  readonly result: { readonly digest: string; readonly deltaV: number; readonly missionTime: number };
+  /** Physics version (model.fingerprint) the plan was verified under. */
+  readonly physics: string;
+  /** ISO time of the save. */
+  readonly savedAt: string;
+}
+
+export interface StoredMissionsResponse {
+  readonly physics: { readonly model: number; readonly data: string };
+  /** Only missions verified under the server's current physics, by id. */
+  readonly missions: readonly StoredMission[];
+}
+
+export interface SaveMissionResponse {
+  readonly mission: StoredMission;
+  /** True for a new id, false when an existing mission was replaced. */
+  readonly created: boolean;
 }

@@ -5,7 +5,7 @@
  * only that one function (infra/leaderboard.yaml).
  */
 import { amzDateOf, signV4, type Credentials } from './dynamo';
-import type { Invoke, VerifierReply } from './engine';
+import type { Invoke, VerifierReply, VerifierRequest } from './engine';
 
 export interface LambdaInvokeOptions {
   readonly region: string;
@@ -19,6 +19,11 @@ export interface LambdaInvokeOptions {
 }
 
 export function lambdaInvoke(o: LambdaInvokeOptions): Invoke {
+  return lambdaInvokeJson<VerifierRequest, VerifierReply>(o);
+}
+
+/** Any function, JSON in and out (the operator's mission saves invoke the submit function this way). */
+export function lambdaInvokeJson<Req, Res>(o: LambdaInvokeOptions): (req: Req) => Promise<Res> {
   const host = `lambda.${o.region}.amazonaws.com`;
   const path = `/2015-03-31/functions/${encodeURIComponent(o.functionName)}/invocations`;
   const retries = o.retries ?? 2;
@@ -38,8 +43,8 @@ export function lambdaInvoke(o: LambdaInvokeOptions): Invoke {
       }
       if (!res.ok) throw new Error(`Lambda Invoke ${o.functionName}: HTTP ${res.status}: ${text.slice(0, 300)}`);
       const fnError = res.headers.get('x-amz-function-error');
-      if (fnError) throw new Error(`verifier ${fnError} error: ${text.slice(0, 300)}`);
-      return JSON.parse(text) as VerifierReply;
+      if (fnError) throw new Error(`${o.functionName} ${fnError} error: ${text.slice(0, 300)}`);
+      return JSON.parse(text) as Res;
     }
   };
 }

@@ -3,6 +3,7 @@ declare const process: {
   readonly env: Record<string, string | undefined>;
   readonly argv: readonly string[];
   exitCode: number | undefined;
+  cwd(): string;
   readonly stdout: { write(s: string): boolean };
   readonly stderr: { write(s: string): boolean };
 };

@@ -104,6 +104,8 @@ export interface VerifierRequest {
   readonly plan: string;
   readonly maxSteps?: number;
   readonly allowVersionMismatch?: boolean;
+  /** A definition outside the core's catalog (a stored mission, missions.ts): checked against instead of a lookup by id. */
+  readonly mission?: MissionDef;
 }
 
 /** The verifier's reply. `physics`: model.fingerprint of the build that answered. */
@@ -199,6 +201,8 @@ export function createEngine(o: EngineOptions): Engine {
     if (o.physics === undefined && r.physics !== physicsVersion) throw new Error(`verifier runs physics ${r.physics}, this server ${physicsVersion}`);
     return r;
   };
+  // A mission that is not this catalog's own (a stored mission) travels with the request.
+  const inline = (m: MissionInfo): { mission?: MissionDef } => (byId.get(m.id) === m ? {} : { mission: m.def });
   return {
     model,
     fingerprint,
@@ -206,13 +210,13 @@ export function createEngine(o: EngineOptions): Engine {
     missions: () => catalog,
     mission: (id) => byId.get(id),
     async check(plan, m, opts = {}) {
-      const r = await call({ op: 'check', missionId: m.id, missionVersion: m.version, plan, ...(opts.allowVersionMismatch ? { allowVersionMismatch: true } : {}) });
+      const r = await call({ op: 'check', missionId: m.id, missionVersion: m.version, plan, ...(opts.allowVersionMismatch ? { allowVersionMismatch: true } : {}), ...inline(m) });
       return r.ok ? { ok: true, site: r.site } : { ok: false, error: r.error, message: r.message, ...(r.detail === undefined ? {} : { detail: r.detail }) };
     },
     async verify(plan, m, opts) {
       let r: VerifierReply;
       try {
-        r = await call({ op: 'verify', missionId: m.id, missionVersion: m.version, plan, maxSteps: opts.maxSteps, ...(opts.allowVersionMismatch ? { allowVersionMismatch: true } : {}) });
+        r = await call({ op: 'verify', missionId: m.id, missionVersion: m.version, plan, maxSteps: opts.maxSteps, ...(opts.allowVersionMismatch ? { allowVersionMismatch: true } : {}), ...inline(m) });
       } catch (e) {
         const reason = `verifier did not answer: ${(e as Error).message}`;
         return { ok: true, site: '', verdict: { status: 'timeout', success: false, score: 0, deltaV: 0, missionTime: 0, digest: '', outcome: 'timeout', reason, objectives: [], steps: 0 } };

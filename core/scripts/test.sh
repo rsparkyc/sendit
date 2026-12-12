@@ -46,8 +46,8 @@ fi
 (cd .. && CORE_WASM=core/target/wasm/wasm32-unknown-unknown/release/sendit_core.wasm node_modules/.bin/vitest run --config core/ts/vitest.config.ts --silent=false core/ts/plan-validation.vec.ts)
 # The TypeScript copies of the mission rules against the core's verifier (verifier_direct), live (#57): the editor's
 # checkPlanConformance (core/ts/conformance-parity.vec.ts) and the server tests' stand-in verifier, check-engine.ts tsInvoke
-# (core/ts/stand-in-verifier.vec.ts).
-(cd .. && CORE_WASM=core/target/wasm/wasm32-unknown-unknown/release/sendit_core.wasm node_modules/.bin/vitest run --config core/ts/vitest.config.ts --silent=false core/ts/conformance-parity.vec.ts core/ts/stand-in-verifier.vec.ts)
+# (core/ts/stand-in-verifier.vec.ts). Stored missions (#137) saved through the server with the core's verdict (core/ts/stored-mission.vec.ts).
+(cd .. && CORE_WASM=core/target/wasm/wasm32-unknown-unknown/release/sendit_core.wasm node_modules/.bin/vitest run --config core/ts/vitest.config.ts --silent=false core/ts/conformance-parity.vec.ts core/ts/stand-in-verifier.vec.ts core/ts/stored-mission.vec.ts)
 # The unit tests that fly in the core (src/app/core-test-module.ts): skipped by CI's unit job, which has no
 # module. The golden ephemeris and propagation digests, the determinism scenario, the check page's frozen
 # replays, the campaign missions, the planner, the historical missions' shipped plans and the ascent model (src/app/core-ascent.ts), on the scalar module; the digests also on the SIMD one.

@@ -11,6 +11,7 @@ import { createEngine, type Engine } from './engine';
 import { createEngine as createTsEngine, tsInvoke, type MissionInfo, type Verdict, type VerifyOptions } from './check-engine';
 import { FakeDynamo, LEADERBOARD_INDEXES } from './fake-dynamo';
 import { handle, type Role, type UrlResponse } from './http';
+import { MissionStore } from './missions';
 import { Service } from './service';
 import { Store } from './store';
 import { launchToParams } from '../../src/mission/launch';
@@ -141,6 +142,7 @@ export function secret(i: number): string {
 export class Harness {
   readonly db: FakeDynamo;
   readonly store: Store;
+  readonly missions: MissionStore;
   service!: Service;
   engine!: Engine;
   clock = Date.UTC(2026, 10, 26, 12);
@@ -155,6 +157,7 @@ export class Harness {
   ) {
     this.db = new FakeDynamo(LEADERBOARD_INDEXES, opts.pageSize);
     this.store = new Store(this.db, config.table);
+    this.missions = new MissionStore(this.db, config.table);
     this.mission = opts.mission ?? TEST_MISSION;
     const fly = opts.fly ?? fakeFly;
     this.setEngine(opts.engine ?? testEngine({ catalog: [this.mission], fly: (p, m, o) => { this.flights++; return fly(p, m, o); } }));
@@ -163,13 +166,13 @@ export class Harness {
   setEngine(engine: Engine, config: Config = this.config): void {
     this.engine = engine;
     this.config = config;
-    this.service = new Service({ engine, store: this.store, config, now: () => this.clock });
+    this.service = new Service({ engine, store: this.store, config, now: () => this.clock, missions: this.missions });
   }
 
   /** Every structured line the HTTP layer logged. */
   readonly logs: Record<string, unknown>[] = [];
 
-  async call(method: string, path: string, opts: { body?: unknown; raw?: string; query?: Record<string, string>; ip?: string; headers?: Record<string, string>; role?: Role } = {}): Promise<{ status: number; body: any; headers: Record<string, string> }> {
+  async call(method: string, path: string, opts: { body?: unknown; raw?: string; query?: Record<string, string>; ip?: string; headers?: Record<string, string>; role?: Role; direct?: boolean } = {}): Promise<{ status: number; body: any; headers: Record<string, string> }> {
     const raw = opts.raw ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body));
     const res: UrlResponse = await handle(
       this.service,
@@ -179,7 +182,8 @@ export class Harness {
         queryStringParameters: opts.query,
         body: raw,
         isBase64Encoded: false,
-        requestContext: { http: { method, sourceIp: '198.51.100.1' } },
+        // Through the site every event is a function URL event (domainName set); `direct`: a Lambda invocation.
+        requestContext: { ...(opts.direct ? {} : { domainName: 'test.lambda-url.us-east-1.on.aws' }), http: { method, sourceIp: '198.51.100.1' } },
       },
       this.config.maxBodyBytes,
       (o) => this.logs.push(o),

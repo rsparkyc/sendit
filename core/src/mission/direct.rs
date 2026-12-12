@@ -4,11 +4,15 @@
 //! used by the browser tests' in-process leaderboard):
 //!   {op: "check", missionId, missionVersion, plan, allowVersionMismatch?}
 //!   {op: "verify", ...the same, maxSteps?}
+//!   either op with `mission`: a mission definition (the JSON of src/mission's
+//!   MissionDefinition) to check against instead of the catalog's, for the
+//!   stored missions (server/leaderboard/missions.ts); its id must be missionId.
 //! Reply: {physics, ok: true, site[, flight]} or {physics, ok: false, error, message[, detail]}.
 
 use crate::json::Value;
 use crate::mission::jsfmt::num;
-use crate::mission::mdata::MissionData;
+use crate::mission::mdata::{mission_of, MissionData};
+use crate::mission::objectives::Mission;
 use crate::mission::plan::decode_plan;
 use crate::mission::verify::{check_rules, site_of_plan, version_of, ObjectiveSummary, Verdict, Verifier};
 
@@ -25,9 +29,30 @@ pub fn direct(v: &mut Verifier<'_>, e: &Value) -> (String, String) {
         _ => return out(rejected("bad-request", "op must be check or verify, with string missionId, missionVersion and plan", None), "bad-request"),
     };
     let allow = e.get("allowVersionMismatch").and_then(|x| x.as_bool()) == Some(true);
-    let (p, m) = match v.check(&plan, &id, &version, allow) {
+    // A stored mission's definition, sent with the request. The server checks its shape before
+    // sending it; a definition the parser still cannot read is refused, not a crash (native builds).
+    let inline: Option<Mission> = match e.get("mission") {
+        None | Some(Value::Null) => None,
+        Some(x) => match parse_mission(x) {
+            Some(m) if m.id == id => Some(m),
+            Some(_) => return out(rejected("bad-request", "mission.id must equal missionId", None), "bad-request"),
+            None => return out(rejected("bad-request", "mission is not a readable mission definition", None), "bad-request"),
+        },
+    };
+    let checked = match &inline {
+        Some(m) => v.check_mission(&plan, m, &version, allow).map(|p| (p, m)),
+        None => v.check(&plan, &id, &version, allow),
+    };
+    let (p, m) = match checked {
         Ok(x) => x,
-        Err(Verdict::Rejected { code, message, flight }) => return out(rejected(code, &message, detail_of(d, code, &id, &plan, flight)), code),
+        Err(Verdict::Rejected { code, message, flight }) => {
+            let detail = match (&inline, code) {
+                (Some(m), "rule-violation") => decode_plan(&plan, d).ok().map(|p| rule_issues(&p, m, d)),
+                (Some(_), "mission-version") => None,
+                _ => detail_of(d, code, &id, &plan, flight),
+            };
+            return out(rejected(code, &message, detail), code);
+        }
         Err(_) => unreachable!("check only rejects"),
     };
     let site = site_of_plan(&p);
@@ -60,10 +85,7 @@ pub fn detail_of(d: &MissionData, code: &str, id: &str, plan_str: &str, flight: 
             format!("{{\"expected\":{{\"model\":{},\"data\":{}}},\"got\":{{\"model\":{},\"data\":{}}}}}", d.physics_model, jstr(&d.fingerprint), p.model, jstr(&p.data))
         }),
         "rule-violation" => match (decode_plan(plan_str, d), d.campaign.iter().find(|m| m.id == id)) {
-            (Ok(p), Some(m)) => {
-                let is: Vec<String> = check_rules(&p, m, d).iter().map(|i| format!("{{\"code\":{},\"path\":{},\"message\":{}}}", jstr(i.code), jstr(&i.path), jstr(&i.message))).collect();
-                Some(format!("{{\"issues\":[{}]}}", is.join(",")))
-            }
+            (Ok(p), Some(m)) => Some(rule_issues(&p, m, d)),
             _ => None,
         },
         "objectives-not-met" => flight.map(|(outcome, reason, objs, digest)| {
@@ -71,6 +93,26 @@ pub fn detail_of(d: &MissionData, code: &str, id: &str, plan_str: &str, flight: 
         }),
         _ => None,
     }
+}
+
+/// The rule-violation detail: {issues: [{code, path, message}]}.
+fn rule_issues(p: &crate::mission::plan::Plan, m: &Mission, d: &MissionData) -> String {
+    let is: Vec<String> = check_rules(p, m, d).iter().map(|i| format!("{{\"code\":{},\"path\":{},\"message\":{}}}", jstr(i.code), jstr(&i.path), jstr(&i.message))).collect();
+    format!("{{\"issues\":[{}]}}", is.join(","))
+}
+
+/// mdata::mission_of on an untrusted object: None for anything it cannot read. Its accessors panic
+/// on a missing or mistyped field; native builds (the Lambda) unwind and catch that, the wasm
+/// module (panic = abort) only ever receives definitions the server has already checked.
+fn parse_mission(x: &Value) -> Option<Mission> {
+    if x.as_object().is_none() {
+        return None;
+    }
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| mission_of(x)));
+    std::panic::set_hook(hook);
+    r.ok()
 }
 
 pub fn objectives(o: &[ObjectiveSummary]) -> String {
@@ -97,4 +139,19 @@ pub fn jstr(s: &str) -> String {
     }
     o.push('"');
     o
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_mission;
+    use crate::json::parse;
+
+    #[test]
+    fn an_unreadable_inline_mission_is_refused_not_a_crash() {
+        assert!(parse_mission(&parse("[]").unwrap()).is_none());
+        assert!(parse_mission(&parse("{\"id\":\"x\"}").unwrap()).is_none());
+        assert!(parse_mission(&parse("{\"id\":\"x\",\"objectives\":[{\"kind\":\"nope\"}],\"scoring\":{\"deltaVRef\":1,\"deltaVWeight\":1,\"timeRef\":1,\"timeWeight\":1}}").unwrap()).is_none());
+        let m = parse_mission(&parse("{\"id\":\"x\",\"title\":\"X\",\"version\":1,\"objectives\":[],\"scoring\":{\"deltaVRef\":1,\"deltaVWeight\":1,\"timeRef\":1,\"timeWeight\":1}}").unwrap()).unwrap();
+        assert_eq!(m.id, "x");
+    }
 }

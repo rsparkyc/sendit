@@ -58,8 +58,8 @@ function chapterOf(m: CompleteMission, index: number): string {
   return 'Interplanetary';
 }
 
-/** Sandbox, then the campaign in its authored order (a progression). */
-export const MISSIONS: readonly MissionEntry[] = [
+/** Sandbox, then the campaign in its authored order (a progression), then the historical and hypothetical missions (stored ones join at startup: addStoredMissions). */
+export const MISSIONS: MissionEntry[] = [
   {
     id: 'sandbox',
     title: 'Sandbox',
@@ -83,21 +83,60 @@ export const MISSIONS: readonly MissionEntry[] = [
       craft: m.spacecraft,
     };
   }),
-  ...HISTORICAL.map((h): MissionEntry => {
-    const st = h.plan.start;
-    return {
-      id: `historical-${h.id}`,
-      title: h.title,
-      def: null,
-      blurb: h.description,
-      chapter: h.hypothetical ? 'Hypothetical missions' : 'Historical missions',
-      launch: st.kind === 'launch' ? { site: st.site, time: st.params[0], azimuthDeg: st.params[1], altitudeM: st.params[2] } : { site: 'cape-canaveral', time: h.plan.epoch, azimuthDeg: 90, altitudeM: 200e3 },
-      duration: h.plan.duration,
-      craft: h.plan.spacecraft,
-      historical: h,
-    };
-  }),
+  ...HISTORICAL.map(historicalEntry),
 ];
+
+/** The picker entry of a historical or hypothetical mission (bundled or stored). */
+function historicalEntry(h: HistoricalMission): MissionEntry {
+  const st = h.plan.start;
+  return {
+    id: `historical-${h.id}`,
+    title: h.title,
+    def: null,
+    blurb: h.description,
+    chapter: h.hypothetical ? 'Hypothetical missions' : 'Historical missions',
+    launch: st.kind === 'launch' ? { site: st.site, time: st.params[0], azimuthDeg: st.params[1], altitudeM: st.params[2] } : { site: 'cape-canaveral', time: h.plan.epoch, azimuthDeg: 90, altitudeM: 200e3 },
+    duration: h.plan.duration,
+    craft: h.plan.spacecraft,
+    historical: h,
+  };
+}
+
+const missionListeners: (() => void)[] = [];
+
+/** Called after stored missions join MISSIONS (the picker rebuilds). */
+export function onMissionsChanged(cb: () => void): void {
+  missionListeners.push(cb);
+}
+
+/**
+ * Add stored missions (stored-missions.ts, already converted) to MISSIONS, each
+ * after the last entry of its chapter so the picker's groups stay together.
+ * A bundled mission wins over a stored one with the same id. Returns the ids added.
+ */
+export function addStoredMissions(list: readonly HistoricalMission[]): string[] {
+  const added: string[] = [];
+  for (const h of list) {
+    const e = historicalEntry(h);
+    if (missionById(e.id)) continue;
+    let at = MISSIONS.length;
+    for (let i = MISSIONS.length - 1; i >= 0; i--) {
+      if (MISSIONS[i].chapter === e.chapter) {
+        at = i + 1;
+        break;
+      }
+    }
+    // A chapter not seen yet goes last; Historical comes before Hypothetical.
+    if (at === MISSIONS.length && e.chapter === 'Historical missions') {
+      const hyp = MISSIONS.findIndex((m) => m.chapter === 'Hypothetical missions');
+      if (hyp >= 0) at = hyp;
+    }
+    MISSIONS.splice(at, 0, e);
+    added.push(e.id);
+  }
+  if (added.length > 0) for (const cb of missionListeners) cb();
+  return added;
+}
 
 /** True for a historical mission (view-only). */
 export function isHistorical(id: string): boolean {
