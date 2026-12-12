@@ -648,6 +648,25 @@ The browser suite can be narrowed the way CI splits it (`e2e/playwright.config.t
 `PW_SUITE=ui` every other file; `PW_PREBUILT=1` serves the existing `dist/` instead of
 building first. For example `PW_SUITE=ui pnpm test:browsers --project=chromium --shard=2/4`.
 
+### Heavy local work: leases
+
+Many agents and worktrees share one Mac, so heavy local commands (Playwright, full vitest runs, builds,
+cargo) run under a machine-wide lease: `scripts/lease.sh [--preset browser|unit|build|cargo|light]
+[--cpu N] [--mem 6G] -- <command>`. The budget (default: cores minus 2 CPU slots, half the RAM; override
+with `SENDIT_LEASE_CPU_BUDGET`, `SENDIT_LEASE_MEM_BUDGET` or `~/.cache/sendit-leases/config.json`) lives in
+`~/.cache/sendit-leases/`, outside every worktree. Requests wait in strict FIFO order, so a big job is not
+starved by small ones, and also while the 1-minute load is above 1.5 x the core count (work outside the
+system). A lease records its wrapper's and its command's PIDs with their start times and is reclaimed once
+both are gone, so a killed agent does not leak capacity.
+
+Inside a lease the tools are capped to it: `SENDIT_LEASE_WORKERS` sets Playwright's `workers`
+(`e2e/playwright.config.ts`; 1 outside a lease locally), `VITEST_MAX_WORKERS` vitest's `maxWorkers`,
+`CARGO_BUILD_JOBS` cargo (also `core/scripts/build-web.sh`), `RAYON_NUM_THREADS`/`GOMAXPROCS` the bundler.
+`--workers`, `-j` and `--maxWorkers` on the command line are clamped to the lease and `--repeat-each` to 3
+(`SENDIT_LEASE_MAX_REPEAT`). The browser preset is 2 CPU slots with 1 worker and holds port 4173 (the
+preview server's fixed port) exclusively. `scripts/lease.sh status` lists leases, the queue and free
+capacity; `scripts/test-lease.sh` tests the mechanism. `scripts/when-idle.sh` is kept as a wrapper.
+
 ## CI
 
 `.github/workflows/ci.yml` runs on every push and pull request, as parallel jobs:

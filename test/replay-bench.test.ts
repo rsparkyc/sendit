@@ -2,7 +2,7 @@
  * Replay timing benchmark for issue #6 (cache the flight up to the last edit).
  * Skipped unless BENCH=1:
  *
- *   BENCH=1 scripts/when-idle.sh pnpm vitest run test/replay-bench.test.ts
+ *   BENCH=1 scripts/lease.sh --preset unit -- pnpm vitest run test/replay-bench.test.ts
  *
  * Flies campaign reference solutions (test/fixtures/campaign-solutions.json) in
  * the Rust core (WASM), the engine the editor's replay worker uses for every

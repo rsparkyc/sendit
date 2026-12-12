@@ -57,5 +57,6 @@ export default defineConfig({
   worker: { format: 'es' },
   // Several tests build real ephemeris chunks; the 5 s default is too tight on a loaded CI runner.
   // Other agents' git worktrees under .claude/ are not this checkout's tests.
-  test: { testTimeout: 30_000, exclude: [...configDefaults.exclude, '**/.claude/**'] },
+  // Inside a lease (scripts/lease.sh) vitest uses at most the lease's workers.
+  test: { testTimeout: 30_000, ...(Number(process.env.VITEST_MAX_WORKERS) > 0 ? { maxWorkers: Number(process.env.VITEST_MAX_WORKERS) } : {}), exclude: [...configDefaults.exclude, '**/.claude/**'] },
 });
