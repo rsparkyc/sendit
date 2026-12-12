@@ -90,7 +90,7 @@ export const MISSIONS: readonly MissionEntry[] = [
       title: h.title,
       def: null,
       blurb: h.description,
-      chapter: 'Historical missions',
+      chapter: h.hypothetical ? 'Hypothetical missions' : 'Historical missions',
       launch: st.kind === 'launch' ? { site: st.site, time: st.params[0], azimuthDeg: st.params[1], altitudeM: st.params[2] } : { site: 'cape-canaveral', time: h.plan.epoch, azimuthDeg: 90, altitudeM: 200e3 },
       duration: h.plan.duration,
       craft: h.plan.spacecraft,

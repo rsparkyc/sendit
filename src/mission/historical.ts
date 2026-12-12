@@ -4,13 +4,17 @@
  * plans were solved offline (test/historical-solve.test.ts) and ship as
  * encoded plan strings in data/historical-plans.json; nothing is solved at
  * runtime. They are not missions with objectives and are never scored.
+ *
+ * Hypothetical missions (`hypothetical: true`, so far the Earth–Moon L1 station) use the same
+ * mechanism for plans that were never flown: a pre-built showcase, solved offline the same way
+ * (test/l1-solve.test.ts), view-only, unscored, listed apart from the historical ones.
  */
 import solved from './data/historical-plans.json';
 import { decodePlan, type MissionPlan, type Spacecraft } from './plan';
 import { vehicleSpec } from './vehicles';
 
 /** Spacecraft as flown (approximate public figures). */
-export const HISTORICAL_SPACECRAFT: Readonly<Record<'messenger' | 'parker', Spacecraft>> = {
+export const HISTORICAL_SPACECRAFT: Readonly<Record<'messenger' | 'parker' | 'l1-station', Spacecraft>> = {
   // 1107.9 kg at launch; LVA (LEROS 1b) 645 N, 317 s. The real craft carried 607.8 kg of
   // propellant (dry ~500 kg); the reconstruction's manoeuvres cost more than the flown ones, so its
   // dry mass is lowered to 440 kg to leave room for the orbit insertion (see the mission note).
@@ -18,6 +22,8 @@ export const HISTORICAL_SPACECRAFT: Readonly<Record<'messenger' | 'parker', Spac
   // 685 kg at launch, 555 kg dry; twelve 4.4 N hydrazine thrusters (~220 s) taken together. The
   // reconstruction's corrections cost more than the flown ones: dry mass lowered to 500 kg.
   parker: { wetMass: 685, dryMass: 500, engines: [{ thrust: 52.8, isp: 220 }] },
+  // Hypothetical: the campaign's 6.5 t lunar probe (10 kN, 320 s) with a 220 N, 290 s thruster for the trims.
+  'l1-station': { wetMass: 6500, dryMass: 3250, engines: [{ thrust: 10e3, isp: 320 }, { thrust: 220, isp: 290 }] },
 };
 
 export interface HistoricalEvent {
@@ -39,6 +45,8 @@ export interface HistoricalMission {
   /** How faithful the reconstruction is. */
   note: string;
   plan: MissionPlan;
+  /** Never flown: a hypothetical showcase plan (listed and labelled apart from the historical ones). */
+  hypothetical: boolean;
   events: readonly HistoricalEvent[];
   /** Delta-v of the spacecraft's own burns in the reconstruction, m/s. */
   spacecraftDeltaV: number;
@@ -53,7 +61,7 @@ interface SolvedEntry {
 
 const DATA = solved as unknown as Record<string, SolvedEntry>;
 
-export const HISTORICAL_FACTS: Record<string, { title: string; vehicle: string; description: string; caveat: string; events: { label: string; date: string; altitudeKm: number }[] }> = {
+export const HISTORICAL_FACTS: Record<string, { title: string; vehicle: string; description: string; caveat: string; hypothetical?: boolean; events: { label: string; date: string; altitudeKm: number }[] }> = {
   messenger: {
     title: 'MESSENGER (2004-2011)',
     vehicle: 'delta-ii-7925h',
@@ -86,6 +94,14 @@ export const HISTORICAL_FACTS: Record<string, { title: string; vehicle: string; 
       { label: 'Closest perihelion', date: '2024-12-24T11:53Z', altitudeKm: 6_200_000 },
     ],
   },
+  'l1-station': {
+    title: 'Earth–Moon L1 station (hypothetical)',
+    vehicle: 'falcon-9',
+    hypothetical: true,
+    caveat: 'The Falcon 9 upper stage flies the translunar injection, timed so the coast passes through L1; the probe matches L1\'s velocity there in one main-engine burn, then trims once a day with a 220 N thruster to stay on the point.',
+    description: 'A hypothetical mission, never flown: a probe launched from Cape Canaveral parks at the Earth–Moon L1 point, about 58 000 km short of the Moon on the Earth–Moon line, and holds there for 60 days with small daily trim burns.',
+    events: [],
+  },
 };
 
 /** TDB seconds from J2000 for an ISO UTC date (TT - UTC = 32.184 s + 32 or 37 leap seconds in the 2004-2024 span; good to seconds). */
@@ -103,8 +119,12 @@ function build(id: string): HistoricalMission | null {
   let worst = 0;
   for (const e of events) if (e.body !== 'sun') worst = Math.max(worst, Math.abs(e.t - utcIsoToTdb(e.historicalDate)));
   const within = worst < 3600 ? 'within an hour' : worst < 86400 ? `within ${Math.ceil(worst / 3600)} hours` : `within ${Math.ceil(worst / 86400)} days`;
+  if (f.hypothetical) {
+    const note = `Hypothetical: never flown. A plan solved in the game's own physics, launch vehicle model and solved manoeuvres. ${f.caveat}`;
+    return { id, title: f.title, vehicle: vehicleSpec(f.vehicle).name, description: f.description, note, plan: decodePlan(s.plan), hypothetical: true, events, spacecraftDeltaV: s.deltaV };
+  }
   const note = `Reconstruction, not flight data: the game's own physics, launch vehicle model and solved manoeuvres. Flybys ${within} of the historical times${events.some((e) => e.body !== 'sun' && Math.abs(e.altitudeKm - e.historicalAltitudeKm) > 100) ? ' (some altitudes differ, see below)' : ', at about the flown altitudes'}. ${f.caveat}`;
-  return { id, title: f.title, vehicle: vehicleSpec(f.vehicle).name, description: f.description, note, plan: decodePlan(s.plan), events, spacecraftDeltaV: s.deltaV };
+  return { id, title: f.title, vehicle: vehicleSpec(f.vehicle).name, description: f.description, note, plan: decodePlan(s.plan), hypothetical: false, events, spacecraftDeltaV: s.deltaV };
 }
 
-export const HISTORICAL: readonly HistoricalMission[] = ['messenger', 'parker'].map(build).filter((x): x is HistoricalMission => x !== null);
+export const HISTORICAL: readonly HistoricalMission[] = ['messenger', 'parker', 'l1-station'].map(build).filter((x): x is HistoricalMission => x !== null);
