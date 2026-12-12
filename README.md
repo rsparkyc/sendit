@@ -378,6 +378,51 @@ achievability, not optima.
 - *Physics model.* The ascent constants are part of the physics model: a change needs a
   `PHYSICS_MODEL` bump.
 
+## Historical missions (`src/mission/historical.ts`)
+
+View-only reconstructions of real gravity-assist tours, listed in the mission picker under
+"Historical missions": MESSENGER (2004-2011) and Parker Solar Probe (2018-2024). Each is an
+ordinary plan (format 3: a vehicle launch, the liquid upper stage's departure burn, a solid kick
+stage burned to depletion, then one spacecraft burn per leg) flown by the unchanged physics.
+Picking one loads the pre-built plan; edits are refused with a notice, nothing is scored, and the
+leaderboard panel is hidden (the entry has no mission definition). A shared link opens as the
+historical mission only if it carries the exact pre-built plan; anything else opens in Sandbox.
+
+**Hypothetical missions** use the same mechanism for showcase plans that were never flown:
+`hypothetical: true` in `HISTORICAL_FACTS` lists them under "Hypothetical missions" and labels
+them "(hypothetical)" and "never flown". So far one: the Earth–Moon L1 station. Falcon 9 from
+Cape Canaveral, the upper stage's translunar injection timed so the coast passes through L1
+(3.3 days), a 762 m/s insertion by the 6.5 t probe matching L1's velocity, then 60 days held
+there with daily trims on a 220 N thruster (about 3.1 m/s in all, almost all of it in the first
+week, while the 300 km arrival error is trimmed out; then millimetres per second a day, within
+about 2.5 km of the point). L1 is an equilibrium of the elliptic three-body problem, so the
+Moon's eccentric orbit costs nothing; the trims fight the Sun and the point's instability.
+`SOLVE_L1=1 pnpm vitest run test/l1-solve.test.ts` solves it (`test/helpers/l1-solve-run.ts`);
+`test/historical.test.ts` checks the digest, the distance from L1 (`test/helpers/l1-point.ts`,
+the map markers' L1) and the trim budget.
+
+- **Vehicles.** `HISTORICAL_VEHICLES` in `vehicles.ts`: Delta II 7925H (Star 48B third stage)
+  and Delta IV Heavy + Star 48BV, approximate public figures. Kept out of `VEHICLES` so the
+  pinned ascent cases and the payload calibration do not change.
+- **How the plans were made** (offline; nothing is solved at runtime):
+  1. A patched-conic design with the historical encounter dates fixed
+     (`test/helpers/historical-design.ts`): launch v-infinity, one deep-space manoeuvre per leg
+     (MESSENGER's at the historical DSM dates), flyby B-plane angles (and, for Parker, periapsis
+     altitudes and DSM times) optimised by multistart Nelder-Mead. The optimum is pinned in
+     `test/historical-solve.test.ts`. For MESSENGER it lands close to the flown mission: C3
+     16.4 km²/s², DSMs 318 / 216 / 73 / 251 / 179 m/s against the flown 316 / 226 / 72 / 247 / 178.
+  2. The N-body realisation (`test/helpers/historical-solver.ts`): a launch whose parking plane
+     holds the departure asymptote, the departure burns, then per leg a spacecraft burn corrected
+     (planning corrector, then Newton on the full replay) so the next flyby has the design's
+     B-plane point at the historical periapsis time. MESSENGER ends with a retrograde insertion
+     burn into a 200 × 15 193 km polar-ish orbit at Mercury.
+  3. `SOLVE_HISTORICAL=1 ONLY=messenger|parker pnpm vitest run test/historical-solve.test.ts`
+     writes `src/mission/data/historical-plans.json` (encoded plan, replay digest, achieved
+     encounters). `test/historical.test.ts` replays each plan and checks the digest and that every
+     flyby is within a day of the historical date.
+- **A physics or ephemeris change** changes these replays like any other: re-run the solver (the
+  plan strings carry the physics model and data fingerprint).
+
 ## Flight-plan editor (`src/app/`)
 
 The main page is the game's core loop: an editable mission plan, replayed live.
@@ -557,7 +602,10 @@ above the wanted one about five seconds after they stop being wanted. Tiers wide
 `MAX_TEXTURE_SIZE` are never fetched. Phones (touch, screen under 900 px) stop at 4096 unless the
 browser reports at least 4 GB of memory, and even then take 8192 only when the body is more than
 1400 CSS px in radius on screen; devices reporting under 2 GB stay on the bundled tiers. Sources and
-licenses: `src/assets/planets/CREDITS.md` (also served as `/credits.html`, linked from the app).
+licenses: `src/assets/planets/CREDITS.md` (also served as `/credits.html`, linked from the app). Most maps
+are public-domain mission mosaics; the Sun, Venus, Saturn, Uranus and Neptune, which have none, use
+Solar System Scope maps under CC BY 4.0 (credited there). The Sun's single 1024 tier goes on its unlit
+material once the page is idle. Only the five small Uranian moons stay flat-colored.
 
 **Atmosphere and clouds** (`src/app/atmosphere.ts`). Earth has an atmosphere shell 80 km up, drawn
 from inside and additively with an analytic scattering approximation (blue limb on the day side, a warm

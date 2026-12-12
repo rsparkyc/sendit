@@ -1,0 +1,121 @@
+{
+ "parker": {
+  "plan": "UwMCAOpiqHaO97eP-4DBQQhXfsvnC6hBlWR54X_9pT0CDmNhcGUtY2FuYXZlcmFsBo73t4_7gMFBpc24zqdqVEAAAAAAQJUGQQAAAAAA4IBAAAAAAAAAK0AAAAAAAAAAAAXH3nZIIswhQQAAAACAGetAAgAAAAAgKVtBAAAAAADAeUAAAAAAAGiCP0EAAAAAAMB5QADLCUm8rXf5QAAAAAAAZNlAAQAAAAAgKUtBAAAAAADAeUAAAAAAAID43UAAAAAAAESrQAEAAAAAANv6QAAAAAAAGH1AAAAAAAAA4KBAAAAAAADAYkABAAAAAIC_8EAAAAAAAEByQAMAAAAAAGiFQAAAAAAAQH9AAWZmZmZmZkpAAAAAAACAa0AACwAAAAAs4DvnukABcmSDS8KLQAIApQaRW_Xp7z_g9vaGq_plv4r3q10RwbI_AQVlYXJ0aAFAjphQBWC-QABAjphQhWC-QKl_BVvE-VRAAwClBpFb9envP-D29oar-mW_iverXRHBsj8BBWVhcnRoAT-kBGJs8L5AAADQWpWIXSpBKJzNppI0WUAEAKXkY8vGGe4_2LFmirV3x789yetjWkfSPwAAQOCnMfKnc0HkKMS1Z2tdQAQAdxOsNYkhsT8lgXWrqTPbv9b1I7fx4uw_AADA_zO1_oGIQQNYgi2b_mhABAAKkeNrUZjUP3vbpkU_t76_-8_087kN7j8AAEAY6JsFrpBBRFePTfIqk0AEABjtxG3pku-_ca4C3c2Uwz8cTHPgUUqsvwAAsGyb-RqxlUFnWP-aghaDQAQABg7TbxG-5T-Uap3VkznVv4NakOSa8eQ_AACoro1Qy5aeQf2q_zGqW5FABACieH41fUfjP6yLsejz4-i_VByDcHbmxr8AACz7-lYSkaVBZGQR9e6qokAEACYGkOJus-G_kDE4Xnx56r-mg9xVUQO5PwA",
+  "digest": "94a351596af71a6b",
+  "deltaV": 496.7,
+  "totalDeltaV": 18906,
+  "achieved": [
+   {
+    "label": "Venus flyby 1",
+    "body": "venus",
+    "t": 591828309.2054659,
+    "altitudeKm": 2416.1
+   },
+   {
+    "label": "Venus flyby 2",
+    "body": "venus",
+    "t": 630656109.2030612,
+    "altitudeKm": 3010.7
+   },
+   {
+    "label": "Venus flyby 3",
+    "body": "venus",
+    "t": 647709789.1922716,
+    "altitudeKm": 742.4
+   },
+   {
+    "label": "Venus flyby 4",
+    "body": "venus",
+    "t": 667123569.1851668,
+    "altitudeKm": 2311.9
+   },
+   {
+    "label": "Venus flyby 5",
+    "body": "venus",
+    "t": 687649089.1781924,
+    "altitudeKm": 3142.1
+   },
+   {
+    "label": "Venus flyby 6",
+    "body": "venus",
+    "t": 745914549.1733117,
+    "altitudeKm": 4423.4
+   },
+   {
+    "label": "Venus flyby 7",
+    "body": "venus",
+    "t": 784186149.1709569,
+    "altitudeKm": 333.5
+   },
+   {
+    "label": "Closest perihelion",
+    "body": "sun",
+    "t": 788420113.926633,
+    "altitudeKm": 6167440.2
+   }
+  ]
+ },
+ "messenger": {
+  "plan": "UwMCAOpiqHaetTuntEKhQaJ_ItNX8ahBlWR54X_9pT0CDmNhcGUtY2FuYXZlcmFsBp61O6e0QqFBDxZaRoieQUAAAAAAQJUGQQAAAAAA4IBAAAAAAAAAK0AAAAAAAAAAAAUoIorUem4IQQAAAAAACdVAAgAAAACIj1VBAAAAAABgcUAAAAAAADAVMEEAAAAAAOByQACvu-tWKgbyQAAAAAAAMLZAAQAAAAAwFTBBAAAAAADgckAAAAAAAAAmu0AAAAAAALCNQAEAAAAAAErlQAAAAAAA8HNAAAAAAAAArqBAAAAAAABAX0ABAAAAAAAd8EAAAAAAAEByQAOamZmZmU-RQAAAAAAAgHtAAQAAAAAAKIRAAAAAAADQc0AADAAAAABKD31TtEAgD2Ueh3ljQAIAXbarB5P67z_xKiy1iZ6OP5bvMwl4_KA_AQVlYXJ0aAF5KD1Iye-0QAB5KD1ISfC0QBvkbKRNzVVAAwBdtqsHk_rvP_EqLLWJno4_lu8zCXj8oD8BBWVhcnRoAQnczn5-g7VAAACygeU6xjNBdHrxB3VFYUAEAH0Cr7zU5uU__LifDpQL5T8mndtnFiTUPwAAxCFJn7FrhEEJTTgheuJ_QAQAYyEoLmnO6r8uhhufQurgv5rmHALwksG_AADu6vZhXwqTQcuj7vQJY1xABAC4DMAa05buv7MVrbAC6bo_idGUa3GM0T8AAASjHgImGJhBp537jFMfdkAEAB_tXftM4tI_C1XhvTkH7D8LOqaBXG_YPwAANE2450NEm0GdefUFQz5cQAQA1J3A7x8yPD98jIhBHQrqv_Z9DQl9meK_AAAu1eiQrE-gQf1cxxIUd31ABAALbSsf6VnYP4dwZ0lUn-y_f-cQ2v8Rzj8AAHACShe196NBiciy9RjFgUAEADDcDGFnotE_TSAT1D4-7r9WSY0iI33GPwAAMq1108jmqEGU3HiTZv2HQAQAAAAAAAAA8L8AAAAAAAAAAAAAAAAAAAAAAQdtZXJjdXJ5",
+  "digest": "54c56ba125f6749b",
+  "deltaV": 2614.1,
+  "totalDeltaV": 15474,
+  "achieved": [
+   {
+    "label": "Earth flyby",
+    "body": "earth",
+    "t": 176282050.77281627,
+    "altitudeKm": 2334.9
+   },
+   {
+    "label": "Venus flyby 1",
+    "body": "venus",
+    "t": 214950909.76855078,
+    "altitudeKm": 2988.4
+   },
+   {
+    "label": "Venus flyby 2",
+    "body": "venus",
+    "t": 234356949.57662418,
+    "altitudeKm": 336.7
+   },
+   {
+    "label": "Mercury flyby 1",
+    "body": "mercury",
+    "t": 253609509.16306758,
+    "altitudeKm": 200.5
+   },
+   {
+    "label": "Mercury flyby 2",
+    "body": "mercury",
+    "t": 276554469.20520794,
+    "altitudeKm": 200.8
+   },
+   {
+    "label": "Mercury flyby 3",
+    "body": "mercury",
+    "t": 307533369.0103783,
+    "altitudeKm": 229.4
+   },
+   {
+    "label": "Mercury orbit insertion",
+    "body": "mercury",
+    "t": 353681513.0097711,
+    "altitudeKm": 185
+   }
+  ]
+ },
+ "l1-station": {
+  "plan": "UwICAOpiqHaq3dY1KWvJQQDEnZnZ2lRBu73X2d982z0CDmNhcGUtY2FuYXZlcmFsBqrd1jUpa8lBTVxRu6dqVEAAAAAAAPkFQQAAAAAA4IBAAAAAAAAAK0AAAAAAAAAAAAMAAAAA4IwaQQAAAAAAiddAAQAAAAA0YV9BAAAAAABwc0AAAAAAwDj7QAAAAAAAQK9AAQAAAAAQ8C1BAAAAAADAdUAAAAAAAGS5QAAAAAAAZKlAAgAAAAAAiMNAAAAAAAAAdEAAAAAAAIBrQAAAAAAAIHJAIQAAan0lePgpoEAg5TQOunVNQAEAAAAAAAAA8D8FnGsvXc6mPwAAAAAAAAAAAQVlYXJ0aAH-UF5gz0-lQAAAQNyZsUERQW8kzJltf3tAAgANCGqqzXXiv9wLs7NCvuc_8QPuj5Hc1T8AAABA3JmZixZBJAUrtDBeH0ACAa6-NTBISO4_0ykjrDtZyz-pptglPAvPPwAAAEDcmZnRG0H8p2jbc-M5QAIBUskIBLtkaT98dYzQ3yTfPxTbwrSS9Ou_AAAAIO7MzIsgQbAPqKwxiy5AAgGw4SOnw6xqP2UyoshtOd8_VS87ftXu678AAAAg7szMLiNBGiKDi9ckIkACAZXGK4dhbWU_zowdGfX03j-ZoIgR4QHsvwAAACDuzMzRJUGXYOgkdqoVQAIBCKuEhKJDcT81a1H7w2DePycgZutHKuy_AAAAIO7MzHQoQTreS5ux7wlAAgEu_O4a24SEP4wr-8w2rN0_f6v5yNtZ7L8AAAAg7szMFytBFVCCesUH_z8CAdMNnO0Hy5I_IPS5m-7u3D_DKBy5hInsvwAAACDuzMy6LUFHLcP94X7yPwIBiAeYQQoCmj9tqhvEURfcP4vt94_Fvey_AAAAEHdm5i4wQTURms3E6-U_AgF8NSw1Y5KcP0gnuVPA7No_jUZmskME7b8AAAAQd2ZmgDFBRMG0SXzP2T8CAU083rbr5pk_1_hutzZU2T-OnkinSGDtvwAAABB3ZubRMkEgMEAq1zHOPwIB-jqu91UJkj_Ny60aj8_XP1GLSyWSsu2_AAAAEHdmZiM0QfVQQQakisE_AgFrcnWdGOBbv0UijIp-6tc_SwFn7oOu7b8AAAAQd2bmdDVBROgVgmJWtD8CAddx1AmTq6q_VJMX4-j32z_B54FG_7vsvwAAABB3ZmbGNkGultIDg1GoPwIB4WzOxm1hw7_BarMUs4niP1VNUeEmoem_AAAAEHdmZmk5QdAW6XoHxK0_AgH3BikEFJ_Lv207RbQDT-o_-4ZA4Hzb4L8AAAAQd2bmXT1Bxxrj0RR2sD8CAanajWEFpuY_cbxNhCqH5D9Jahjfsu_SPwAAAIg7M3MAQEEfHGdCceiqPwIBeW3beY527T87yKXGvDPXvzhjQYZ4esK_AAAAiDsz81FBQV1ab9hhMq8_AgHfvTaHPcPoP2Vs1lDEQeK_5K1T_zyb0b8AAACIOzNzo0JBg6gVWdXbrT8CARNVjqH_kNo_Fn7rqLD06b948nHL3l7avwAAAIg7M7OdREGcZMin1mmtPwIBU_Q7qTuB0795SjhZKBfrvyMwT1Sl7du_AAAAiDsz85dGQZliHe9pdq4_AgECuVlgdKDmv9ZxU2tMNOM_rL3KgG3v1z8AAACIOzPzOklBqfiB72QQsD8CAdEu5rR0duc_zRad8fiD4D8_LVdMIVbcPwAAAIg7MzM1S0ERmBAFpP-3PwIBNCOiYRPo6D-F2U6RHerhv4DO4wgRMdK_AAAAiDszM9hNQaFcWh2KLbA_AgGj4ZI88MfPv4Ma_6usSuq_EzWmi4tr4L8AAACIOzOzKU9BANeIlKrwqD8CAdC3-r8I-Oq_gap6ipJO4D8xbsNwmy_GPwAAAMSdmfmRUEEqKi-PVT-vPwIBCPlUk_zQ3L9Xk4qJwbrqP6TkTjlcMdQ_AAAAxJ2ZGY9RQZ8LJfsltbM_AgG08_E7GqrtP6lUiCPmZNY_nqqRXqdFwT8AAADEnZk5jFJBbgGR29sBvT8CAUA8VqULDu8_xQtIi9oAyr-8PVSCZafAvwAAAMSdmVmJU0FoI-E4akCwPwIB9GbEPRQr6D-BzDlOS9ziv_cN-VdxWdK_AAAAxJ2ZeYZUQRWyr8kFiak_AgHDDG4zCurqv0oQrtuafuC_5SaBazz_xL8A",
+  "digest": "a5bf76fc6ac8bce3",
+  "deltaV": 765.5,
+  "totalDeltaV": 12914,
+  "achieved": [],
+  "l1": {
+   "arrival": 853189586.0788939,
+   "insertionDeltaV": 762.42,
+   "stationKeepingDeltaV": 3.129,
+   "holdDays": 60
+  }
+ }
+}

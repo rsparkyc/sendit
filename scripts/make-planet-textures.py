@@ -44,6 +44,14 @@ SOURCES = {
     'triton': ('usgs/Triton_Voyager2_ClrMosaic_GlobalFill_600m.tif', 'lbl', None, True),
     'pluto': ('usgs/Pluto_NewHorizons_Global_Mosaic_300m_Jul2017_8bit.tif', 'lbl', None, True),
     'charon': ('usgs/Charon_NewHorizons_Global_Mosaic_300m_Jul2017_8bit.tif', 'lbl', None, True),
+    'mimas': ('nasa/PIA18437.jpg', None, 0.0, False),
+    'enceladus': ('usgs/Enceladus_Cassini_mosaic_global_110m.tif', 'lbl', None, True),
+    # Solar System Scope (CC BY 4.0): no public-domain global map of these exists (CREDITS.md).
+    'sun': ('sss/2k_sun.jpg', None, 0.0, False),
+    'venus': ('sss/2k_venus_atmosphere.jpg', None, 0.0, False),
+    'saturn': ('sss/2k_saturn.jpg', None, 0.0, False),
+    'uranus': ('sss/2k_uranus.jpg', None, 0.0, False),
+    'neptune': ('sss/2k_neptune.jpg', None, 0.0, False),
 }
 # (format, quality): chosen from the measurements printed by --survey (see CREDITS.md).
 # WebP beat JPEG at equal SSIM on every map surveyed (e.g. Moon hi: WebP q85 287 kB / SSIM 0.952 vs
@@ -52,8 +60,9 @@ SOURCES = {
 ENCODE = {'lo': ('webp', 80), 'hi': ('webp', 80)}
 QUALITY_OVERRIDE = {('tethys', 'hi'): 70, ('dione', 'hi'): 70, ('iapetus', 'hi'): 70, ('rhea', 'hi'): 75, ('mercury', 'hi'): 70}
 # Bodies under ~800 km radius whose source maps are mostly noise/airbrush at 2048 px: 1024 px high tier.
-HI_WIDTH = {'tethys': 1024, 'dione': 1024, 'rhea': 1024, 'iapetus': 1024}
+HI_WIDTH = {'tethys': 1024, 'dione': 1024, 'rhea': 1024, 'iapetus': 1024, 'mimas': 1024, 'enceladus': 1024}
 NIGHT_TIERS = {'hi': 1024}  # night lights: one tier, loaded with Earth's high tier
+SUN_TIERS = {'hi': 1024}  # Sun: one tier (granulation is barely visible; the disc is unlit)
 CLOUD_TIERS = {'lo': 1024}  # clouds: one bundled tier (alpha only, see body-visuals.ts); 2048 is streamed
 
 
@@ -157,7 +166,7 @@ def main():
         a, valid = load(path, 4096)
         if lbl:
             edge = left_edge_east(os.path.splitext(path)[0] + '.lbl')
-        tiers = NIGHT_TIERS if body == 'earth-night' else CLOUD_TIERS if body == 'earth-clouds' else {**TIERS, 'hi': HI_WIDTH.get(body, TIERS['hi'])}
+        tiers = NIGHT_TIERS if body == 'earth-night' else SUN_TIERS if body == 'sun' else CLOUD_TIERS if body == 'earth-clouds' else {**TIERS, 'hi': HI_WIDTH.get(body, TIERS['hi'])}
         top = max(tiers.values())
         a = resample(a, top, top // 2)
         v = np.asarray(Image.fromarray((valid * 255).astype(np.uint8)).resize((top, top // 2), Image.BOX)) > 127

@@ -51,7 +51,7 @@ import { MAP, stageStyle } from './palette';
 import { siteShort } from './numfmt';
 import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
-import { anchorRuns, anchorSegments, bodyPath, frameAt, trajectoryPath, type FrameContext, type FramePath } from './paths';
+import { anchorRuns, anchorSegments, bodyPath, frameAt, refineRuns, trajectoryPath, type FrameContext, type FramePath } from './paths';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
@@ -70,6 +70,8 @@ import { SAMPLE_STRIDE, stateAt, trajectoryFrom, type Trajectory } from './traje
 
 const SPACECRAFT = -1;
 const PATH_SAMPLES = 360;
+/** Cap on a body path's samples after refinement (refinePath), to bound main-thread work. */
+const PATH_MAX_SAMPLES = 8000;
 const n = BODIES.length;
 const meta = deriveMeta(BODIES);
 const sunIndex = meta.findIndex((m) => m.parent < 0);
@@ -928,6 +930,20 @@ function pickTrajectory(x: number, y: number, radius = 14): number | null {
 }
 const pickScreen = { x: 0, y: 0 };
 
+/** Client position of the drawn trajectory's sample nearest mission time `tMission`, or null (off screen, or hidden behind a body with `visibleOnly`). */
+function trajectoryScreenAt(tMission: number, visibleOnly = false): { x: number; y: number } | null {
+  const path = trajectoryPathCache;
+  if (!path || path.times.length === 0) return null;
+  const t = store.get().plan.epoch + tMission;
+  let best = 0;
+  for (let i = 0; i < path.times.length; i++) if (Math.abs(path.times[i] - t) < Math.abs(path.times[best] - t)) best = i;
+  const pr = { x: 0, y: 0 };
+  if (!scene.project(path.points, 3 * best, camera.position, pr)) return null;
+  if (visibleOnly && behindBody(path.points, 3 * best)) return null;
+  const rect = canvas.getBoundingClientRect();
+  return { x: pr.x + rect.left, y: pr.y + rect.top };
+}
+
 /**
  * Mission time a node drag moves to: the nearest point within a short stretch of drawn path around mission time
  * `fromT` (path-drag.ts), so the node slides along its revolution instead of jumping to another one drawn nearby.
@@ -1060,6 +1076,7 @@ const gizmo = new ManeuverGizmo({
     const hit = drag ? dragTrajectory(x, y, drag.t, drag.px, drag.py) : (() => { const t = pickTrajectory(x, y, 80); return t === null ? null : { t, at: null }; })();
     return hit === null || hit.t < simulationStartOffset(store.get().plan.start) ? null : hit;
   },
+  pathAt: (t) => trajectoryScreenAt(t, true),
   setTime(i, t) {
     editor.updateNode(i, { t }, 'gizmo');
     return store.get().selectedNode ?? i;
@@ -1210,10 +1227,12 @@ function updatePaths(t: number, frame: FrameSpec, budget: number): void {
     // Centered on its parent, gaps are filled from a Kepler orbit so the ellipse stays closed: the ephemeris
     // covers only part of an outer planet's period, and a partial arc read as a broken orbit.
     const fill = frame.kind === 'inertial' && PARENTS[i] === c;
-    const p = bodyPath(ctx, frame, i, t - span / 2, t + span / 2, PATH_SAMPLES, fill);
+    const even = bodyPath(ctx, frame, i, t - span / 2, t + span / 2, PATH_SAMPLES, fill);
+    // Refined run by run, so a coverage gap stays a gap (no chord across it).
+    const p = refineRuns(ctx, frame, i, even, PATH_MAX_SAMPLES);
     scene.setBodyPath(i, anchorRuns(p, UNIT));
-    // A filled path is redrawn from real samples as coverage grows, like a clipped one.
-    pathState[i] = { center: t, span, coverage: coverageVersion, clipped: (p.runs?.length ?? 1) > 1 || p.times.length < PATH_SAMPLES + 1 || (p.filled ?? 0) > 0 };
+    // A filled or split path is redrawn from real samples as coverage grows, like a clipped one.
+    pathState[i] = { center: t, span, coverage: coverageVersion, clipped: (even.runs?.length ?? 1) > 1 || even.times.length < PATH_SAMPLES + 1 || (even.filled ?? 0) > 0 };
   }
 }
 
@@ -2065,17 +2084,6 @@ Object.assign(window, {
     bodies: BODIES.map((b) => b.id),
     frameKey: () => frameKey(store.get().frame, (i) => BODIES[i].id),
     /** Screen position of the drawn trajectory at mission time t (for tests clicking on it). */
-    screenAt(tMission: number, visibleOnly = false): { x: number; y: number } | null {
-      const path = trajectoryPathCache;
-      if (!path) return null;
-      const t = store.get().plan.epoch + tMission;
-      let best = 0;
-      for (let i = 0; i < path.times.length; i++) if (Math.abs(path.times[i] - t) < Math.abs(path.times[best] - t)) best = i;
-      const pr = { x: 0, y: 0 };
-      if (!scene.project(path.points, 3 * best, camera.position, pr)) return null;
-      if (visibleOnly && behindBody(path.points, 3 * best)) return null;
-      const rect = canvas.getBoundingClientRect();
-      return { x: pr.x + rect.left, y: pr.y + rect.top };
-    },
+    screenAt: trajectoryScreenAt,
   },
 });

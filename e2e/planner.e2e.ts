@@ -23,10 +23,21 @@ function watch(page: Page): void {
 }
 
 async function settled(page: Page): Promise<void> {
-  await page.waitForFunction(() => {
-    const s = (window as any).sendit?.store.get();
-    return s && s.replay && s.replay.plan === s.plan && s.replayStatus === 'idle' && s.replay.preview === null;
-  }, null, { timeout: 120_000 });
+  try {
+    await page.waitForFunction(() => {
+      const s = (window as any).sendit?.store.get();
+      return s && s.replay && s.replay.plan === s.plan && s.replayStatus === 'idle' && s.replay.preview === null;
+    }, null, { timeout: 120_000 });
+  } catch (e) {
+    // Say what the page was waiting on: a stuck status, a replay of another plan, or a plan with errors.
+    const why = await page.evaluate(() => {
+      const w = (window as any).sendit;
+      const s = w?.store.get();
+      if (!s) return 'no store';
+      return JSON.stringify({ status: s.replayStatus, replay: s.replay === null ? null : { samePlan: s.replay.plan === s.plan, preview: s.replay.preview }, planErrors: w.planErrors(), notice: s.notice ?? null, stats: { runs: w.replayStats.runs, cancels: w.replayStats.cancels }, core: w.coreStats });
+    }).catch((x: unknown) => `state unavailable: ${x}`);
+    throw new Error(`${e instanceof Error ? e.message : e}\nreplay state: ${why}`);
+  }
 }
 
 async function fresh(page: Page): Promise<void> {
@@ -478,7 +489,10 @@ test('split across a separation: a departure the upper stage cannot complete, sp
   test.setTimeout(300_000);
   await fresh(page);
   await page.selectOption('select.mission-select', 'jupiter-saturn');
-  await settled(page);
+  // Not settled(page) here: the mission's own plan (years in the parking orbit, the 200,000-event cap) is the
+  // slowest replay in the game, and this test replaces it with the departure below before using any replay.
+  // Waiting for it took 20-70 s locally and past 120 s on CI WebKit (#72); the next edit cancels it instead.
+  await page.waitForFunction(() => (window as any).sendit.store.get().missionId === 'jupiter-saturn');
   await page.getByRole('button', { name: 'Transfer planner…' }).click();
   const pl = page.locator('.planner');
   await pl.locator('select[title="Arrival body"]').selectOption('jupiter');

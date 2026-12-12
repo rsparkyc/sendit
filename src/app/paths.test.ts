@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deriveMeta } from './body-meta';
-import { anchorRuns, anchorSegments, bodyPath, keplerPosition, trajectoryPath, type FrameContext } from './paths';
+import { anchorRuns, anchorSegments, bodyPath, keplerPosition, PATH_MAX_TURN, refinePath, trajectoryPath, type FrameContext } from './paths';
 import { BODIES, Ephemeris } from './physics';
 import { stateAt, trajectoryFrom } from './trajectory';
 
@@ -165,5 +165,47 @@ describe('physics adapter', () => {
     expect(main.coversRange(0, 10)).toBe(true);
     expect(main.evict([0])).toBe(1);
     expect(main.covers(1e6)).toBe(false);
+  });
+
+  it('refines an outer body seen from an inner one (Uranus from Earth) until every corner is under the limit', () => {
+    // Sun fixed; "Earth" (1 AU, 1 yr) and "Uranus" (19 AU, 84 yr); periods in years as time units.
+    const AU = 1.496e11;
+    const outer: FrameContext = {
+      count: 3,
+      gm: [1, 1e-6, 1e-5],
+      evaluate(t, pos, vel) {
+        const e = 2 * Math.PI * t, u = (2 * Math.PI * t) / 84;
+        pos.set([0, 0, 0, AU * Math.cos(e), AU * Math.sin(e), 0, 19 * AU * Math.cos(u), 19 * AU * Math.sin(u), 0]);
+        vel.fill(0);
+        return true;
+      },
+    };
+    const frame = { kind: 'inertial', center: 1 } as const;
+    const maxTurn = (pts: Float64Array) => {
+      let worst = 0;
+      for (let i = 1; i < pts.length / 3 - 1; i++) {
+        const a = [0, 1, 2].map((k) => pts[3 * i + k] - pts[3 * i - 3 + k]);
+        const b = [0, 1, 2].map((k) => pts[3 * i + 3 + k] - pts[3 * i + k]);
+        const c = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(...a) * Math.hypot(...b));
+        worst = Math.max(worst, Math.acos(Math.min(1, Math.max(-1, c))));
+      }
+      return worst;
+    };
+    const even = bodyPath(outer, frame, 2, -42, 42, 360);
+    // Even sampling: about 4 samples per yearly loop, corners of tens of degrees.
+    expect(maxTurn(even.points)).toBeGreaterThan(0.5);
+    const fine = refinePath(outer, frame, 2, even, 8000);
+    expect(fine.times.length).toBeLessThanOrEqual(8000);
+    expect(maxTurn(fine.points)).toBeLessThanOrEqual(PATH_MAX_TURN);
+    // Times stay ordered and the original samples are kept.
+    for (let i = 1; i < fine.times.length; i++) expect(fine.times[i]).toBeGreaterThan(fine.times[i - 1]);
+    expect(fine.times[0]).toBe(-42);
+    expect(fine.times[fine.times.length - 1]).toBe(42);
+    console.log(`refined ${even.times.length} -> ${fine.times.length} samples, max turn ${maxTurn(even.points).toFixed(2)} -> ${maxTurn(fine.points).toFixed(3)} rad`);
+  });
+
+  it('leaves an already smooth path alone', () => {
+    const p = bodyPath(ctx, { kind: 'inertial', center: 0 }, 1, 0, 2 * Math.PI, 360);
+    expect(refinePath(ctx, { kind: 'inertial', center: 0 }, 1, p, 8000).times.length).toBe(361);
   });
 });

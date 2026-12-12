@@ -21,6 +21,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import type { AnchoredSegment } from './paths';
 import { BodyVisuals } from './body-visuals';
 import { MAP } from './palette';
+import { SunFx } from './sun-fx';
 
 export const UNIT = 1000; // meters per render unit
 
@@ -263,7 +264,13 @@ export class SceneView {
     this.light = new THREE.PointLight(0xffffff, 3, 0, 0);
     this.scene.add(this.light, new THREE.AmbientLight(0xffffff, 0.06));
     this.visuals = new BodyVisuals(this.renderer, this.bodies, lightBody); // textures, IAU orientation, rings
+    this.sunFx = new SunFx(this.scene); // glow and lens flare (sun-fx.ts)
+    if (lightBody < 0) this.sunFx.enabled = false;
+    if (typeof window !== 'undefined') (window as { senditSunFx?: SunFx }).senditSunFx = this.sunFx; // tests
   }
+
+  /** Sun glow and lens flare (sun-fx.ts). */
+  readonly sunFx: SunFx;
 
   /** Surface textures and orientation (body-visuals.ts). */
   readonly visuals: BodyVisuals;
@@ -372,7 +379,10 @@ export class SceneView {
     const l = this.lightBody;
     if (l >= 0) this.light.position.copy(this.bodies[l].position);
     this.visuals.update(c, this.renderer.domElement.clientHeight);
+    const el = this.renderer.domElement;
+    if (l >= 0) this.sunFx.update(c, this.bodies[l], this.bodies, el.clientWidth, el.clientHeight);
     this.renderer.render(this.scene, c);
+    this.sunFx.renderOverlay(this.renderer);
   }
 
   /** Pixel radius of a sphere of radius r (m) at distance d (m). */

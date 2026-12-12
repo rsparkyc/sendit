@@ -193,13 +193,29 @@ export class ReplayClient {
     }
     const f = this.inFlight;
     if (f) {
-      if (!this.live && f.replayingSince !== null && performance.now() - f.replayingSince > CANCEL_AFTER_MS) this.cancel();
-      else return; // sent when the current run finishes
+      const age = f.replayingSince === null ? null : performance.now() - f.replayingSince;
+      if (!this.live && age !== null && age > CANCEL_AFTER_MS) this.cancel();
+      else {
+        // Sent when the current run finishes, or canceled once it has replayed for CANCEL_AFTER_MS: look again
+        // then (a run still building chunks is looked at again when it starts replaying, see onMessage).
+        // Without this a newer edit made early in a long run waited for the whole run (#72).
+        if (!this.live && age !== null) this.redispatchIn(CANCEL_AFTER_MS - age + 1);
+        return;
+      }
     }
     this.queued = null;
     this.inFlight = { ...job, replayingSince: null };
     this.hooks.onStatus('chunks');
     this.post({ type: 'run', id: job.id, plan: job.plan, missionId: job.missionId });
+  }
+
+  /** Run dispatch again after `ms` (no-op if a dispatch is already scheduled). */
+  private redispatchIn(ms: number): void {
+    if (this.timer !== null) return;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.dispatch();
+    }, Math.max(0, ms));
   }
 
   private post(m: ToReplay, transfer: Transferable[] = []): void {
@@ -270,6 +286,8 @@ export class ReplayClient {
     if (m.type === 'replaying') {
       f.replayingSince = performance.now();
       this.hooks.onStatus('running');
+      // A newer edit already waits: cancel this run if it is still replaying CANCEL_AFTER_MS from now.
+      if (this.queued && !this.live) this.redispatchIn(CANCEL_AFTER_MS + 1);
       return;
     }
     if (m.type === 'result' && m.preview !== null) {
