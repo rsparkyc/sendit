@@ -83,6 +83,12 @@ export class ReplayClient {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private failures = 0;
   /**
+   * Runs and previews with an id below this were requested for a plan an edit has since invalidated (a node
+   * deleted: their flight passes through a burn that no longer exists). Their results are never delivered, and
+   * a run still in flight for one is canceled at once rather than after CANCEL_AFTER_MS.
+   */
+  private validFrom = 0;
+  /**
    * A continuous drag is in progress (the maneuver gizmo): edits arrive every frame, so canceling a slow run
    * for the newest would cancel every run and nothing would be drawn until the drag ends. While live, the run in
    * flight always finishes and is shown; only the newest edit waiting behind it flies next (the ones between are dropped).
@@ -168,6 +174,15 @@ export class ReplayClient {
     this.preview = null;
   }
 
+  /**
+   * Everything requested so far is for a plan that is no longer valid: drop its results (see `validFrom`).
+   * Call before `request`ing the edited plan.
+   */
+  invalidate(): void {
+    this.validFrom = this.nextId;
+    this.preview = null;
+  }
+
   /** Request a replay of `plan` (debounced; the newest request wins). */
   request(plan: MissionPlan, missionId: string): void {
     this.queued = { id: this.nextId++, plan, missionId, requestedAt: this.queued?.requestedAt ?? performance.now() };
@@ -194,7 +209,7 @@ export class ReplayClient {
     const f = this.inFlight;
     if (f) {
       const age = f.replayingSince === null ? null : performance.now() - f.replayingSince;
-      if (!this.live && age !== null && age > CANCEL_AFTER_MS) this.cancel();
+      if (!this.live && (f.id < this.validFrom || (age !== null && age > CANCEL_AFTER_MS))) this.cancel();
       else {
         // Sent when the current run finishes, or canceled once it has replayed for CANCEL_AFTER_MS: look again
         // then (a run still building chunks is looked at again when it starts replaying, see onMessage).
@@ -290,7 +305,9 @@ export class ReplayClient {
       if (this.queued && !this.live) this.redispatchIn(CANCEL_AFTER_MS + 1);
       return;
     }
+    const valid = f.id >= this.validFrom;
     if (m.type === 'result' && m.preview !== null) {
+      if (!valid) return;
       // First look at a long flight: show it, keep waiting for the full replay.
       this.hooks.onResult({ plan: f.plan, result: m.result, evaluation: null, samples: m.samples, replayMs: m.ms, latencyMs: performance.now() - f.requestedAt, stale: this.queued !== null, preview: m.preview });
       return;
@@ -308,7 +325,7 @@ export class ReplayClient {
       this.core.lastCoreMs = m.ms;
       this.stats.latencies.push(latencyMs);
       if (this.stats.latencies.length > 200) this.stats.latencies.shift();
-      this.hooks.onResult({ plan: f.plan, result: m.result, evaluation: m.evaluation, samples: m.samples, replayMs: m.ms, latencyMs, stale: this.queued !== null, preview: null });
+      if (valid) this.hooks.onResult({ plan: f.plan, result: m.result, evaluation: m.evaluation, samples: m.samples, replayMs: m.ms, latencyMs, stale: this.queued !== null, preview: null });
     }
     if (this.queued) this.dispatch();
     else this.hooks.onStatus('idle');
