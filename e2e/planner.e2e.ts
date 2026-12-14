@@ -493,6 +493,62 @@ test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns'
   expect(errors).toEqual([]);
 });
 
+/** "Use this chain" (#161): Earth → Venus → Mercury from the Flyby chain tab, flown leg by leg by the planner. */
+test('flyby chain: Use this chain flies Earth → Venus → Mercury into nodes', async ({ page }) => {
+  test.setTimeout(600_000);
+  await fresh(page);
+  await page.selectOption('select.mission-select', 'venus-to-mercury');
+  await settled(page);
+  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  await pl.locator('select[title="Stop 2 body"]').selectOption('venus');
+  await pl.locator('select[title="Stop 3 body"]').selectOption('mercury');
+  for (const [i, d] of ['2029-12-25', '2030-06-15', '2030-10-26'].entries()) {
+    await pl.locator(`input[title="Stop ${i + 1} date"]`).fill(d);
+    await pl.locator(`input[title="Stop ${i + 1} date"]`).dispatchEvent('change');
+  }
+  await pl.getByRole('button', { name: 'Check these dates' }).click();
+  await expect(pl.locator('.pl-chain .pl-result')).toContainText('Dates: 2029-12-25, 2030-06-15, 2030-10-26', { timeout: 120_000 });
+  const use = pl.getByRole('button', { name: /^Use this chain/ });
+  await expect(use).toBeVisible({ timeout: 120_000 });
+  console.log(`chain: ${(await pl.locator('.pl-chain .pl-result > div').first().textContent())}`);
+  const before = await page.evaluate(() => (window as any).sendit.store.get().plan.burns.length);
+  expect(before).toBe(0);
+  await use.click();
+  const out = pl.locator('.pl-apply-out');
+  await expect(out).toHaveAttribute('data-state', /done|failed|canceled/, { timeout: 540_000 });
+  console.log(`use this chain: ${(await out.innerText()).replace(/\s*\n\s*/g, ' | ')}`);
+  await out.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/8-use-chain.png` });
+  // Leg 1 (departure and the Venus flyby) is flown and applied; the report covers each leg tried.
+  await expect(out.locator('tr[data-leg="1"]')).toHaveAttribute('data-ok', 'true');
+  await expect(out).toContainText('Applied');
+  const after = await page.evaluate(() => (window as any).sendit.store.get().plan.burns.length);
+  expect(after).toBeGreaterThanOrEqual(1);
+  const venus = await replayClosest(page, 'venus');
+  expect(venus).toBeLessThan(50_000e3);
+  if ((await out.getAttribute('data-state')) === 'done') {
+    expect(after).toBe(2);
+    expect(await replayClosest(page, 'mercury')).toBeLessThan(5_000e3);
+  }
+  // At a 360 px phone width: the action and its report fit, and the button is a full tap target.
+  await page.setViewportSize({ width: 360, height: 780 });
+  await use.scrollIntoViewIfNeeded();
+  const phone = await page.evaluate(() => {
+    const p = document.querySelector('.planner') as HTMLElement;
+    const b = [...p.querySelectorAll('.pl-apply button')][0] as HTMLElement;
+    const o = p.querySelector('.pl-apply-out') as HTMLElement;
+    return { sw: p.scrollWidth, cw: p.clientWidth, btnH: b.getBoundingClientRect().height, outRight: o.getBoundingClientRect().right, vw: innerWidth };
+  });
+  console.log(`use this chain at 360 px: ${JSON.stringify(phone)}`);
+  await page.screenshot({ path: `${SHOTS}/8b-use-chain-phone.png` });
+  expect(phone.sw).toBeLessThanOrEqual(phone.cw);
+  expect(phone.btnH).toBeGreaterThanOrEqual(43);
+  expect(phone.outRight).toBeLessThanOrEqual(phone.vw + 1);
+  expect(errors).toEqual([]);
+});
+
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
   test('planner at 390 x 844 with touch: compute, tap and drag the chart, no horizontal scroll', async ({ page }) => {

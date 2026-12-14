@@ -17,12 +17,14 @@
 import type { ChunkPool } from './chunk-pool';
 import { el, esc, fillBodySelect, formatMet } from './dom';
 import { errorCount, planErrors } from './mission-layer';
-import { splitAcrossSeparation } from './nodes';
+import { addNode, addSeparation, splitAcrossSeparation } from './nodes';
 import { stageRows } from './vehicle';
 import { fmtTime, otherTime, parseTime, plannerDate, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import type { Editor } from './editor';
 import { geocentricLatitudeDeg, launchSite, type MissionPlan } from './mission-layer';
-import { launchOf, missionById } from './missions';
+import { launchOf, missionById, withLaunch, withLaunchRule } from './missions';
+import { chainLegSteps, correctionTime, CORRECTION_GUESS_DV, declinationDeg, type ChainLegStep } from './chain-apply';
+import type { ChainResult } from './planning-layer';
 import { dvMagnitude, nodesOf } from './nodes';
 import { BODIES, type Ephemeris } from './physics';
 import { bodyRadius, convertText, distanceMode, fromCenter, fromSurface, onDistanceMode } from './units';
@@ -1087,5 +1089,118 @@ export class PlannerOverlay {
   setChainSides(sides: ChainSide[]): void {
     this.side.setChain(sides);
     this.tSide.setChain(sides);
+  }
+
+  /**
+   * For ChainEditor: "Use this chain" (#161). Flies the chain's steps on a working copy of the plan (departure
+   * burn, then the corrector per leg, a correction burn after each flyby) and applies the result once, at the
+   * end, through editor.replacePlan. A leg that fails stops the run; the legs before it are applied. Canceled,
+   * an error, or a plan edited while it ran: nothing is applied and the plan is unchanged.
+   * Reports into `out` (data-state: running, done, failed, canceled).
+   */
+  async useChain(chain: { seq: string[]; times: number[]; result: ChainResult; sides: number[] }, out: HTMLElement): Promise<void> {
+    const name = (id: string) => BODIES.find((b) => b.id === id)?.name ?? id;
+    const steps = chainLegSteps(chain.seq, chain.times, chain.result, chain.sides);
+    const rows: string[] = [];
+    const show = (state: string, tail = '') => {
+      out.dataset.state = state;
+      out.innerHTML = (rows.length ? `<table class="pl-table pl-apply-legs"><tr><th>Leg</th><th>Result</th></tr>${rows.join('')}</table>` : '') + tail;
+    };
+    const legRow = (s: ChainLegStep, ok: boolean, text: string) => rows.push(`<tr data-leg="${s.leg}" data-ok="${ok}"><td>Leg ${s.leg}<br><small>${esc(name(s.from))} → ${esc(name(s.body))}</small></td><td>${ok ? '' : '<b class="bad">failed</b>: '}${text}</td></tr>`);
+    if ('error' in steps) return show('failed', `<div class="pl-fail">This chain cannot be used: ${esc(steps.error)}.</div>`);
+    const start = this.store.get().plan;
+    const missionId = this.store.get().missionId;
+    const tDep = chain.times[0];
+    const late = start.burns.findIndex((b) => start.epoch + b.start + b.duration >= tDep - 2 * 3600);
+    if (late >= 0) return show('failed', `<div class="pl-fail">The plan already has burn #${late + 1} at or after the departure (${esc(fmtDate(tDep))}); remove it (and any later burns) first.</div>`);
+    let work = start;
+    let applied = 0;
+    let lastIndex: number | null = null;
+    /** Stop: apply what succeeded (unless canceled or the plan changed), then report. */
+    const finish = (state: 'done' | 'failed' | 'canceled', note: string) => {
+      let tail = note;
+      if (state === 'canceled') tail += '<div class="hint">Canceled; the plan is unchanged.</div>';
+      else if (applied === 0) tail += '<div class="hint">Nothing was applied; the plan is unchanged.</div>';
+      else if (this.store.get().plan !== start) tail += '<div class="pl-fail">Not applied: the plan changed while the chain was being flown.</div>';
+      else {
+        this.editor.replacePlan(work, lastIndex);
+        tail += `<div class="pl-ok">Applied ${applied === steps.length ? 'every leg' : `legs 1 to ${applied}`}: ordinary nodes, edit them freely.</div>`;
+      }
+      show(state, tail);
+    };
+    const run = <T>(f: () => Promise<T>): Promise<T | null | Error> => this.job(f).catch((e: Error) => e);
+    show('running', '<div class="hint">Flying the chain: leg 1, departure burn…</div>');
+
+    // Leg 1: launch (proposed opportunity) and departure burn.
+    const vInf = chain.result.departureVInf;
+    const l = launchOf(work);
+    if (l && chain.seq[0] === 'earth') {
+      const lat = geocentricLatitudeDeg(launchSite(l.site));
+      const inc = defaultInclination(lat, declinationDeg(vInf));
+      const ops = launchOpportunities(l.site, vInf, tDep, inc, tDep - 2 * DAY, tDep + DAY).filter((o) => o.allowed && o.t < tDep - 3 * 3600);
+      const op = ops.at(-1);
+      if (!op) {
+        legRow(steps[0], false, `no allowed launch from ${esc(launchSite(l.site).name)} reaches a ${inc.toFixed(1)}° plane containing this departure.`);
+        return finish('failed', '');
+      }
+      work = withLaunchRule(missionById(missionId), withLaunch(work, { ...l, time: op.t, azimuthDeg: op.azimuthDeg }));
+    }
+    const plan0 = work;
+    const dep = await run(() => this.client.run({ type: 'departure', plan: plan0, departure: chain.seq[0], vInf: [vInf[0], vInf[1], vInf[2]], tDep, tArr: chain.times[1] }, plan0.epoch, chain.times[1] + 30 * DAY, this.onProgress));
+    if (dep === null) return finish('canceled', '');
+    if (dep instanceof Error) {
+      legRow(steps[0], false, `departure burn: ${esc(dep.message)}`);
+      return finish('failed', '');
+    }
+    work = this.withinMission(dep.plan);
+    const why0 = this.refusal(work);
+    if (why0 || nodesOf(work)[dep.index]?.short) {
+      legRow(steps[0], false, `departure burn: ${esc(why0 ? `the plan would not be valid (${why0})` : dep.warning ?? 'the stage runs dry')}.`);
+      return finish('failed', '');
+    }
+    let burn = dep.index;
+    let prev: number | null = null;
+    for (const s of steps) {
+      if (s.leg > 1) {
+        // A correction burn shortly after the previous flyby (in the stage then active), sized by the corrector.
+        const t = correctionTime(prev!, s.tArr) - work.epoch;
+        const longer = { ...work, duration: Math.max(work.duration, s.tArr + 2 * DAY - work.epoch) };
+        const a = addNode(longer, { t, dv: [CORRECTION_GUESS_DV, 0, 0], frame: { kind: 'orbital', body: 'sun' }, engine: 0 });
+        work = a.plan;
+        burn = a.index;
+      }
+      show('running', `<div class="hint">Flying the chain: leg ${s.leg} of ${steps.length}, correcting toward ${esc(name(s.body))}…</div>`);
+      const before = work;
+      const b = burn;
+      const end = Math.max(before.epoch + before.duration, s.tArr + 30 * DAY);
+      const r = await run(() => this.client.run({ type: 'correct', plan: before, missionId, burn: b, target: { body: s.body, altitude: s.altitude, theta: s.theta, tArr: s.tArr } }, before.epoch, end, this.onProgress));
+      if (r === null) return finish('canceled', '');
+      if (r instanceof Error) {
+        legRow(s, false, esc(r.message));
+        return finish('failed', '');
+      }
+      const next = r.ok && r.plan ? this.withinMission(r.plan) : null;
+      const why = next ? this.refusal(next) : null;
+      const info = next ? nodesOf(next)[b] : undefined;
+      if (!r.ok || !next || !r.measured || why || info?.short) {
+        const text = !r.ok ? convertText(r.message, s.body) : why ? `the plan would not be valid (${why})` : info?.short ? 'the stage runs dry before completing the burn' : `the replay shows no approach to ${name(s.body)}`;
+        legRow(s, false, esc(text));
+        return finish('failed', '');
+      }
+      work = next;
+      lastIndex = b;
+      prev = r.measured.t;
+      legRow(s, true, `closest approach <b>${esc(fromSurface(r.measured.altitude, s.body))}</b> (asked ${esc(fromSurface(s.altitude, s.body))}) at ${esc(fmtDate(r.measured.t))}; burn #${b + 1} ${dvMagnitude(info!.node.dv).toFixed(1)} m/s${r.measured.impact ? '; <b class="bad">enters the atmosphere or impacts</b>' : ''}`);
+      applied = s.leg;
+      if (s.leg === 1 && steps.length > 1) {
+        // Drop a lower stage a day after the departure so the spacecraft fires the corrections (as the campaign does).
+        const db = work.burns[dep.index];
+        if (db && nodesOf(work)[dep.index].stage < (work.lowerStages?.length ?? 0)) {
+          const sep = addSeparation(work, db.start + db.duration + DAY);
+          if (!('error' in sep) && !this.refusal(sep.plan)) work = sep.plan;
+        }
+      }
+    }
+    finish('done', '');
   }
 }
