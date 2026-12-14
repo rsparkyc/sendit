@@ -219,8 +219,8 @@ export class ChainEditor {
       const rm = btn('✕', () => this.removeStop(i), 'pl-rm', `Remove stop ${i + 1}`);
       rm.disabled = n <= 2;
       rows.push(el('div', { className: 'pl-stop', dataset: { stop: String(i + 1) } },
-        el('span', { className: 'pl-stop-n', textContent: `${i + 1}. ${role}` }), sel, date, rm,
-        el('div', { className: 'pl-slider-row pl-stop-slider' }, slider)));
+        el('span', { className: 'pl-stop-n', textContent: `${i + 1}. ${role}` }), sel, rm,
+        el('div', { className: 'pl-stop-date' }, date, el('div', { className: 'pl-slider-row pl-stop-slider' }, slider))));
     });
     this.list.replaceChildren(...rows);
     this.paintTracks();
