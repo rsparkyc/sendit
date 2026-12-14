@@ -28,6 +28,7 @@ type ChainMsg = Extract<FromPlanner, { type: 'chain' }>;
 interface Host {
   runChain(job: { seq: string[]; times: number[]; windowDays: number | null; legs: LegSpec[]; scan?: { halfDays: number; steps: number } }, span: number, quiet: boolean): Promise<ChainMsg | null>;
   setChainSides(sides: ChainSide[]): void;
+  useChain(chain: { seq: string[]; times: number[]; result: ChainResult; sides: number[] }, out: HTMLElement): Promise<void>;
 }
 
 const dayStr = (t: number) => {
@@ -81,6 +82,15 @@ export class ChainEditor {
   private pending: { scan: boolean; loud: boolean } | null = null;
   private sliders: HTMLInputElement[] = [];
   private searching = false;
+  /** "Use this chain" (#161): shown once a check succeeds; its per-leg report below. */
+  private readonly useOut = el('div', { className: 'pl-apply-out', role: 'status' });
+  private readonly useBtn = btn('Use this chain', () => void this.useChain(), 'primary', 'Use this chain: insert the departure burn and a corrected burn per leg');
+  private readonly useBox = el('div', { className: 'pl-apply' },
+    el('div', { className: 'sub', textContent: 'Use this chain' }),
+    el('p', { className: 'hint', textContent: 'Inserts the departure burn, refines it to the first flyby at the chain\'s closest-approach altitude and pass side, then adds a burn two days after each flyby, corrected toward the next stop. The plan changes once, at the end; canceled, it stays as it was. A leg that fails stops the run, and the legs before it are applied.' }),
+    el('div', { className: 'pl-row' }, this.useBtn),
+    this.useOut);
+  private using = false;
 
   constructor(private readonly host: Host) {
     const t0 = parseDay('2026-03-20')!;
@@ -119,7 +129,8 @@ export class ChainEditor {
           btn('Snap to budget', () => this.snap(), '', 'Move the one date that brings the chain within the Δv budget with the smallest change')),
         this.status,
         el('p', { className: 'pl-warn', textContent: 'Plausibility check only: planet-center to planet-center Lambert legs (zero or more complete revolutions), and resonant returns to the same body modelled on the v∞ sphere (two-body arcs; the return date follows from the body). Deep-space maneuvers are not considered; refine any chain in the Transfer and Target flyby tabs.' })),
-      el('div', { className: 'pl-chain-out' }, this.visual, this.result));
+      el('div', { className: 'pl-chain-out' }, this.visual, this.result, this.useBox));
+    this.useBox.style.display = 'none';
   }
 
   // -- Sequence -------------------------------------------------------------------
@@ -379,7 +390,10 @@ export class ChainEditor {
   /** Evaluate the current settings; coalesced so one job runs at a time and the latest settings win. */
   request(scan: boolean, loud = false): void {
     if (this.searching) return;
-    if (this.busy) {
+    // New settings: the last "Use this chain" report is about the old ones.
+    if (!this.using) this.useOut.replaceChildren();
+    // While a chain is being flown a chain job would cancel its planner job: hold the request until it ends.
+    if (this.busy || this.using) {
       this.pending = { scan: scan || !!this.pending?.scan, loud: loud || !!this.pending?.loud };
       return;
     }
@@ -414,9 +428,11 @@ export class ChainEditor {
       this.result.innerHTML = `<div class="pl-fail">${esc((e as Error).message)}</div>`;
     } finally {
       this.busy = false;
-      const p = this.pending;
-      this.pending = null;
-      if (p && !this.searching) void this.runNow(p.scan, p.loud);
+      if (!this.using) {
+        const p = this.pending;
+        this.pending = null;
+        if (p && !this.searching) void this.runNow(p.scan, p.loud);
+      }
     }
   }
 
@@ -459,6 +475,25 @@ export class ChainEditor {
     }
   }
 
+  private async useChain(): Promise<void> {
+    const r = this.last;
+    if (!r || this.using) return;
+    this.using = true;
+    this.useBtn.disabled = true;
+    try {
+      await this.host.useChain({ seq: this.stops.map((s) => s.id), times: r.times, result: r.result, sides: r.sides }, this.useOut);
+    } catch (e) {
+      this.useOut.dataset.state = 'failed';
+      this.useOut.innerHTML = `<div class="pl-fail">${esc((e as Error).message)}</div>`;
+    } finally {
+      this.using = false;
+      this.useBtn.disabled = false;
+      const p = this.pending;
+      this.pending = null;
+      if (p && !this.busy && !this.searching) void this.runNow(p.scan, p.loud);
+    }
+  }
+
   // -- Output ---------------------------------------------------------------------
 
   private render(r: ChainMsg): void {
@@ -490,6 +525,7 @@ export class ChainEditor {
     this.result.innerHTML = chainTable(seq, r.times, res, r.ms, r.evaluations, cap);
     const sides: ChainSide[] = res.flybys.map((f, i) => ({ body: f.body, next: res.flybys[i + 1]?.body ?? seq[seq.length - 1], theta: r.sides[i] }));
     this.host.setChainSides(sides);
+    this.useBox.style.display = res.ok ? '' : 'none';
     if (sides.length) this.result.append(el('div', { className: 'hint', textContent: `Pass sides toward the next body (Refine and Target flyby offer them under Pass): ${sides.map((s) => `${nameOf(s.body)} ${s.theta.toFixed(1)}°`).join(', ')}.` }));
   }
 }
