@@ -863,9 +863,13 @@ html.touch .fw-rz.se { width: 40px; height: 40px; }
 .planner .pl-chips-label { color: var(--muted); font-size: 12px; }
 .planner .pl-chip { min-height: 44px; padding: 4px 12px; border-radius: 22px; }
 .planner .pl-stops { display: grid; gap: 6px; }
-.planner .pl-stop { display: grid; grid-template-columns: 5.5em 1fr 1fr 44px; gap: 6px; align-items: center; padding: 6px; border: 1px solid var(--line); border-radius: 6px; }
+.planner .pl-stop { display: grid; grid-template-columns: 5.5em minmax(0, 1fr) 44px; gap: 6px; align-items: center; padding: 6px; border: 1px solid var(--line); border-radius: 6px; }
+/* The date gets its own line with the slider (label, body and remove above it): squeezed into the first
+   line it was too narrow to show the year. The slider takes what's left, down to nothing on tiny panels. */
+.planner .pl-stop-date { grid-column: 1 / -1; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px; align-items: center; }
+.planner .pl-stop-date > input[type="date"] { width: auto; min-width: 10.5em; }
 .planner .pl-stop-n { font-size: 12px; color: var(--muted); }
-.planner .pl-stop-slider { grid-column: 1 / -1; }
+.planner .pl-stop-slider { min-width: 0; }
 .planner .pl-legrow { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted); padding-left: 1em; }
 .planner .pl-legrow select { max-width: 14rem; }
 .planner .pl-legrow { flex-wrap: wrap; }

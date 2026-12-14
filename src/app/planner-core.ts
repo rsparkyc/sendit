@@ -316,7 +316,9 @@ function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
   let evaluations = 1;
   if (m.windowDays !== null) {
     const w = m.windowDays * DAY;
-    const o = optimizeChain(ephem, BODY_DATA, m.seq, { windows: m.times.map((t) => ({ start: t - w, end: t + w })) }, opts);
+    const tw = m.tofWindows;
+    const windows = tw ? m.times.map((t, i) => (i === 0 ? { start: t - w, end: t + w } : { start: tw[i - 1][0], end: tw[i - 1][1] })) : m.times.map((t) => ({ start: t - w, end: t + w }));
+    const o = optimizeChain(ephem, BODY_DATA, m.seq, { windows, tof: !!tw }, opts);
     times = o.times;
     r = o.result;
     evaluations = o.evaluations;
@@ -326,12 +328,17 @@ function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
   }
   let scan: number[][] | undefined;
   if (m.scan) {
-    const { halfDays, steps } = m.scan;
+    const { halfDays, steps, tof } = m.scan;
     scan = times.map((_, i) => {
       const row: number[] = [];
       for (let k = 0; k <= steps; k++) {
         const ts = times.slice();
-        ts[i] = times[i] + (-halfDays + (2 * halfDays * k) / steps) * DAY;
+        if (!tof) ts[i] = times[i] + (-halfDays + (2 * halfDays * k) / steps) * DAY;
+        else {
+          // Move encounter i (by a date offset for the first, by leg i's flight time for the others); later ones follow.
+          const d = i === 0 ? (-halfDays + (2 * halfDays * k) / steps) * DAY : tof[i - 1][0] + ((tof[i - 1][1] - tof[i - 1][0]) * k) / steps - (times[i] - times[i - 1]);
+          for (let j = i; j < ts.length; j++) ts[j] = times[j] + d;
+        }
         let ok = true;
         for (let j = 1; j < ts.length; j++) if (!(ts[j] > ts[j - 1]) && !m.legs?.[j - 1]?.resonance) ok = false;
         const c = ok ? evaluateChain(ephem, BODY_DATA, m.seq, ts, opts) : null;
