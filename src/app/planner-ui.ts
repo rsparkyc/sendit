@@ -28,7 +28,7 @@ import { BODIES, type Ephemeris } from './physics';
 import { bodyRadius, convertText, distanceMode, fromCenter, fromSurface, onDistanceMode } from './units';
 import { Canceled, PlannerClient } from './planner-client';
 import { argMin, cellAt, colorRange, contour, contourLevels, field, monthTicks, porkchopRequest, QUANTITIES, transferType, viridis, vInfVector, type Grid, type Quantity } from './porkchop-view';
-import type { FromPlanner, StageReport } from './protocol';
+import type { ChainScan, FromPlanner, StageReport } from './protocol';
 import type { AppState, Store } from './store';
 import { calendarToTdb, DAY, formatCalendar, tdbToCalendar } from './time';
 import { earliestDeparture, missionDeadline, suggestDates, transferBodies } from './porkchop-dates';
@@ -1076,7 +1076,7 @@ export class PlannerOverlay {
   }
 
   /** For ChainEditor: run a chain job in the worker (null when canceled). */
-  async runChain(job: { seq: string[]; times: number[]; windowDays: number | null; legs: LegSpec[]; scan?: { halfDays: number; steps: number } }, span: number, quiet: boolean): Promise<Extract<FromPlanner, { type: 'chain' }> | null> {
+  async runChain(job: { seq: string[]; times: number[]; windowDays: number | null; legs: LegSpec[]; scan?: ChainScan; tofWindows?: [number, number][] }, span: number, quiet: boolean): Promise<Extract<FromPlanner, { type: 'chain' }> | null> {
     const ta = Math.min(...job.times) - span;
     const tb = Math.max(...job.times) + span;
     if (quiet) return this.client.run({ type: 'chain', ...job }, ta, tb, () => undefined).catch((e: Error) => (e instanceof Canceled ? null : Promise.reject(e)));

@@ -486,8 +486,13 @@ function finishResonant(r: ResonantSolve, s1: Float64Array, mu: number): ChainLe
 }
 
 export interface ChainSearch {
-  /** Window for each encounter time (s TDB), same length as the sequence. */
+  /**
+   * Window for each encounter time (s TDB), same length as the sequence. With `tof`, only the first is a
+   * date window; each later one bounds that leg's time of flight (s) from the previous encounter.
+   */
   windows: readonly { start: number; end: number }[];
+  /** Windows after the first are time-of-flight bounds (each encounter follows the previous one). */
+  tof?: boolean;
   /** Quasi-random samples for the global stage. Default 4000. */
   samples?: number;
   /** Local refinements started from the best distinct samples. Default 8. */
@@ -545,7 +550,13 @@ export function optimizeChain(ephem: Ephemeris, bodies: readonly BodyData[], seq
   // A resonant leg's end date is derived: that dimension is not searched.
   const span = search.windows.map((w, i) => (i > 0 && isResonantLeg(opts, i - 1) ? 0 : w.end - w.start));
   let evaluations = 0;
-  const toTimes = (u: readonly number[]) => u.map((x, i) => lo[i] + Math.min(1, Math.max(0, x)) * span[i]);
+  const at = (u: readonly number[], i: number) => lo[i] + Math.min(1, Math.max(0, u[i])) * span[i];
+  const toTimes = (u: readonly number[]): number[] => {
+    if (!search.tof) return u.map((_, i) => at(u, i));
+    const t: number[] = [];
+    for (let i = 0; i < n; i++) t.push(i === 0 ? at(u, 0) : t[i - 1] + at(u, i));
+    return t;
+  };
   const f = (u: readonly number[]): number => {
     evaluations++;
     const t = toTimes(u);

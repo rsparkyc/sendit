@@ -103,9 +103,13 @@ export type ToPlanner =
   | { type: 'correct'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number; target: FlybyTarget }
   /**
    * legs: per leg way round, revolutions and branch, or a resonant return (planning/flyby.ts LegSpec). scan: also return, per encounter, the
-   * chain's total Δv with that one date moved by -halfDays..+halfDays in `steps` equal steps (others fixed).
+   * chain's total Δv with that one date moved by -halfDays..+halfDays in `steps` equal steps (others fixed). With scan.tof
+   * (one [min, max] time-of-flight range in s per leg), row 0 moves the whole chain by -halfDays..+halfDays and row i sweeps
+   * leg i's flight time over its range, later encounters following (each later leg keeps its flight time). tofWindows: a
+   * date search (windowDays) bounds each leg's flight time by tofWindows instead of a date window.
    */
-  | { type: 'chain'; id: number; seq: string[]; times: number[]; windowDays: number | null; legs?: import('./planning-layer').LegSpec[]; scan?: { halfDays: number; steps: number } };
+  | { type: 'chain'; id: number; seq: string[]; times: number[]; windowDays: number | null; legs?: import('./planning-layer').LegSpec[]; scan?: ChainScan; tofWindows?: [number, number][] };
+export interface ChainScan { halfDays: number; steps: number; tof?: [number, number][] }
 
 export type FromPlanner =
   | { type: 'ready' }

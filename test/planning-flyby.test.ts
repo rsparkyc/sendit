@@ -67,4 +67,18 @@ describe.skipIf(!realEphemeris)('flyby chain', () => {
     for (let i = 0; i < 3; i++) expect(Math.abs(a.times[i] - M10_TIMES[i]) / DAY).toBeLessThan(30);
     expect(Math.abs(a.result.flybys[0].mismatch)).toBeLessThan(100);
   }, 120000);
+
+  it('flight-time search keeps every leg inside its flight-time window', () => {
+    const tofs = [M10_TIMES[1] - M10_TIMES[0], M10_TIMES[2] - M10_TIMES[1]];
+    const windows = [{ start: M10_TIMES[0] - 20 * DAY, end: M10_TIMES[0] + 20 * DAY }, ...tofs.map((d) => ({ start: d - 15 * DAY, end: d + 15 * DAY }))];
+    const a = optimizeChain(ephem, J2000_BODIES, M10, { windows, tof: true, samples: 1500 });
+    expect(a.times[0]).toBeGreaterThanOrEqual(windows[0].start);
+    expect(a.times[0]).toBeLessThanOrEqual(windows[0].end);
+    for (let i = 1; i < 3; i++) {
+      const d = a.times[i] - a.times[i - 1];
+      expect(d).toBeGreaterThanOrEqual(windows[i].start - 1e-6);
+      expect(d).toBeLessThanOrEqual(windows[i].end + 1e-6);
+    }
+    expect(a.result.cost).toBeLessThanOrEqual(evaluateChain(ephem, J2000_BODIES, M10, M10_TIMES).cost + 1);
+  }, 120000);
 });

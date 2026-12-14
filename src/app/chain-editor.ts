@@ -1,6 +1,8 @@
 /**
  * The planner's Flyby chain tab: build a body sequence from chips (no typing),
- * tune each encounter date with a slider, choose the short or long way for
+ * tune the departure date and each leg's flight time with sliders (a leg's
+ * slider is centred on the Hohmann time between its bodies, and moving a stop
+ * moves every later one with it, so later legs keep their flight times), choose the short or long way for
  * each leg (or a number of complete revolutions, or a resonant return to the
  * same body with a resonance ratio and crank angle), set a total Δv budget, and see the chain drawn (top-down sketch,
  * one close-up per flyby) with plain numbers beside it. Every change is
@@ -9,15 +11,15 @@
  *
  * The budget is a single total (departure + flyby periapsis burns + arrival):
  * the chain's Δv is one sum, and a total trades naturally between burns. Each
- * date slider's track is coloured where the chain stays within the budget with
- * only that date moved (a scan run when a slider is released), and "Snap to
- * budget" moves to the nearest such date.
+ * slider's track is coloured where the chain stays within the budget with only
+ * that slider moved (a scan run when a slider is released), and "Snap to
+ * budget" moves to the nearest such setting.
  */
 import { el, esc } from './dom';
-import { chainSvg, flybySvg, nextDate, semiMajorAxis, verdict, VERDICT_COLOR, VERDICT_TEXT, type PickBody } from './flyby-view';
+import { chainSvg, flybySvg, legReference, MIN_TOF_DAYS, nextDate, rippleTimes, semiMajorAxis, tofSlider, verdict, VERDICT_COLOR, VERDICT_TEXT, type PickBody } from './flyby-view';
 import { BODIES } from './physics';
 import type { ChainResult, LegSpec, LegType, Resonance } from './planning-layer';
-import type { FromPlanner } from './protocol';
+import type { ChainScan, FromPlanner } from './protocol';
 import { calendarToTdb, DAY, tdbToCalendar } from './time';
 import { fromCenter, fromSurface } from './units';
 import type { ChainSide } from './planner-ui';
@@ -26,7 +28,7 @@ const DEG = 180 / Math.PI;
 type ChainMsg = Extract<FromPlanner, { type: 'chain' }>;
 
 interface Host {
-  runChain(job: { seq: string[]; times: number[]; windowDays: number | null; legs: LegSpec[]; scan?: { halfDays: number; steps: number } }, span: number, quiet: boolean): Promise<ChainMsg | null>;
+  runChain(job: { seq: string[]; times: number[]; windowDays: number | null; legs: LegSpec[]; scan?: ChainScan; tofWindows?: [number, number][] }, span: number, quiet: boolean): Promise<ChainMsg | null>;
   setChainSides(sides: ChainSide[]): void;
 }
 
@@ -55,7 +57,8 @@ const resonanceOf = (v: string): Resonance => (v === 'half' ? 'half' : { m: Numb
 const ratioOf = (r: Resonance): string => (r === 'half' ? 'half' : `${r.m}:${r.n}`);
 const MAX_REVS = 5;
 
-interface Stop { id: string; anchor: number; offset: number }
+/** A stop: body and absolute encounter time (s TDB). */
+interface Stop { id: string; t: number }
 
 function btn(text: string, onClick: () => void, cls = '', title = ''): HTMLButtonElement {
   const b = el('button', { className: `btn pl-btn ${cls}`, textContent: text, type: 'button', title: title || text, ariaLabel: title || text });
@@ -71,7 +74,7 @@ export class ChainEditor {
   private readonly status = el('div', { className: 'hint pl-chain-status', role: 'status' });
   private readonly budget = el('input', { type: 'range', className: 'pl-range', min: '1', max: '30', step: '0.1', value: '10', title: 'Δv budget, km/s' });
   private readonly budgetOut = el('span', { className: 'pl-budget-out' });
-  private readonly win = el('input', { type: 'range', className: 'pl-range', min: '10', max: '365', step: '5', value: '60', title: 'Date range of each slider, ± days' });
+  private readonly win = el('input', { type: 'range', className: 'pl-range', min: '10', max: '365', step: '5', value: '60', title: 'Range of each slider, ± days (around the Hohmann time for a leg)' });
   private readonly winOut = el('span');
   private stops: Stop[];
   private legs: LegSpec[];
@@ -80,12 +83,16 @@ export class ChainEditor {
   private busy = false;
   private pending: { scan: boolean; loud: boolean } | null = null;
   private sliders: HTMLInputElement[] = [];
+  private dates: HTMLInputElement[] = [];
   private searching = false;
+  /** Centre of the departure date slider (s TDB); the slider's value is whole days from it. */
+  private depAnchor: number;
 
   constructor(private readonly host: Host) {
     const t0 = parseDay('2026-03-20')!;
-    this.stops = [{ id: 'earth', anchor: t0, offset: 0 }];
-    for (const id of ['venus', 'earth']) this.stops.push({ id, anchor: this.defaultDate(this.stops.length, id), offset: 0 });
+    this.depAnchor = t0;
+    this.stops = [{ id: 'earth', t: t0 }];
+    for (const id of ['venus', 'earth']) this.stops.push({ id, t: this.defaultDate(this.stops.length, id) });
     this.legs = [{ type: 'auto' }, { type: 'auto' }];
     const chips = el('div', { className: 'pl-chips', role: 'group', ariaLabel: 'Add a stop' },
       el('span', { className: 'pl-chips-label', textContent: 'Add a stop:' }),
@@ -108,11 +115,11 @@ export class ChainEditor {
     this.renderStops();
     this.root = el('div', { className: 'pl-chain' },
       el('div', { className: 'pl-form' },
-        el('p', { className: 'blurb', textContent: 'Pick the bodies in order (departure, flybys, arrival), then drag the date sliders: the drawing and the numbers follow. Search dates finds the cheapest dates within each slider\'s range.' }),
+        el('p', { className: 'blurb', textContent: 'Pick the bodies in order (departure, flybys, arrival), then drag the sliders (the departure date, then each leg\'s flight time, centred on the Hohmann time): the drawing and the numbers follow, and later dates move with an earlier one. Search dates finds the cheapest dates within each slider\'s range.' }),
         chips,
         this.list,
         el('label', { className: 'pl-field' }, el('span', { textContent: 'Δv budget (total of all burns)' }), el('div', { className: 'pl-slider-row' }, this.budget, this.budgetOut)),
-        el('label', { className: 'pl-field' }, el('span', { textContent: 'Date slider range' }), el('div', { className: 'pl-slider-row' }, this.win, this.winOut)),
+        el('label', { className: 'pl-field' }, el('span', { textContent: 'Slider range (departure date, flight time around Hohmann)' }), el('div', { className: 'pl-slider-row' }, this.win, this.winOut)),
         el('div', { className: 'pl-row' },
           btn('Check these dates', () => this.request(true, true), 'primary'),
           btn('Search dates', () => void this.search()),
@@ -125,7 +132,30 @@ export class ChainEditor {
   // -- Sequence -------------------------------------------------------------------
 
   private time(i: number): number {
-    return this.stops[i].anchor + this.stops[i].offset * DAY;
+    return this.stops[i].t;
+  }
+
+  /** Move stop i to time t; every later stop moves with it, so later legs keep their flight times. */
+  private moveStop(i: number, t: number): void {
+    rippleTimes(this.stops.map((s) => s.t), i, t).forEach((x, j) => {
+      this.stops[j].t = x;
+    });
+  }
+
+  /** Leg i's (1-based) reference flight time: Hohmann between its bodies (one period for the same body), s. */
+  private legRef(i: number): number {
+    return legReference(pick(this.stops[i - 1].id), pick(this.stops[i].id), SUN.gm);
+  }
+
+  /** Leg i's flight-time slider: values are days from the reference time. */
+  private legSlider(i: number) {
+    return tofSlider(this.legRef(i), Number(this.win.value));
+  }
+
+  /** Reset leg i (1-based) to its reference flight time, later stops following. */
+  private resetLeg(i: number): void {
+    if (i < 1 || i >= this.stops.length) return;
+    this.moveStop(i, this.time(i - 1) + Math.max(30 * DAY, this.legRef(i)));
   }
 
   private defaultDate(i: number, id: string): number {
@@ -134,15 +164,22 @@ export class ChainEditor {
   }
 
   private addStop(id: string): void {
-    this.stops.push({ id, anchor: this.defaultDate(this.stops.length, id), offset: 0 });
+    this.stops.push({ id, t: this.defaultDate(this.stops.length, id) });
     this.legs.push({ type: 'auto' });
     this.changed();
   }
 
   private removeStop(i: number): void {
     if (this.stops.length <= 2) return;
+    const tofs = this.stops.map((s, j) => (j > 0 ? s.t - this.stops[j - 1].t : 0));
     this.stops.splice(i, 1);
     this.legs.splice(Math.max(0, i - 1), 1);
+    if (i === 0) this.depAnchor = this.time(0);
+    else if (i < this.stops.length) {
+      // The merged leg starts at its Hohmann time; legs after it keep their flight times.
+      this.resetLeg(i);
+      for (let j = i + 1; j < this.stops.length; j++) this.stops[j].t = this.stops[j - 1].t + tofs[j + 1];
+    }
     this.dropBadResonances();
     this.changed();
   }
@@ -166,8 +203,7 @@ export class ChainEditor {
     const b = pick(this.stops[i].id);
     const a = semiMajorAxis(b.helio, SUN.gm);
     const P = 2 * Math.PI * Math.sqrt((a * a * a) / SUN.gm);
-    this.stops[i].anchor = this.time(i - 1) + Math.round(((r === 'half' ? 0.5 : r.m) * P) / DAY) * DAY;
-    this.stops[i].offset = 0;
+    this.moveStop(i, this.time(i - 1) + Math.round(((r === 'half' ? 0.5 : r.m) * P) / DAY) * DAY);
   }
 
   private changed(): void {
@@ -181,6 +217,7 @@ export class ChainEditor {
     const W = Number(this.win.value);
     const n = this.stops.length;
     this.sliders = [];
+    this.dates = [];
     const rows: HTMLElement[] = [];
     this.stops.forEach((s, i) => {
       if (i > 0) {
@@ -191,6 +228,9 @@ export class ChainEditor {
       sel.value = s.id;
       sel.onchange = () => {
         s.id = sel.value;
+        // A new body changes the legs on both sides: both go back to their Hohmann times (later legs keep theirs).
+        this.resetLeg(i);
+        this.resetLeg(i + 1);
         this.changed();
       };
       const derived = i > 0 && !!this.legs[i - 1].resonance;
@@ -199,21 +239,31 @@ export class ChainEditor {
       date.onchange = () => {
         const t = parseDay(date.value);
         if (t === null) return;
-        s.anchor = t;
-        s.offset = 0;
+        if (i > 0 && !(t - this.time(i - 1) >= MIN_TOF_DAYS * DAY)) {
+          date.value = dayStr(this.time(i));
+          this.status.textContent = `Stop ${i + 1} must come at least ${MIN_TOF_DAYS} days after stop ${i}.`;
+          return;
+        }
+        if (i === 0) this.depAnchor = t;
+        this.moveStop(i, t);
         this.changed();
       };
-      s.offset = Math.max(-W, Math.min(W, s.offset));
-      const slider = el('input', { type: 'range', className: 'pl-range pl-date-range', min: String(-W), max: String(W), step: '1', value: String(s.offset), title: `Stop ${i + 1} date slider` });
-      slider.oninput = () => {
-        s.offset = Number(slider.value);
-        date.value = dayStr(this.time(i));
-        this.updateLegInfo();
-        this.request(false);
-      };
+      this.dates.push(date);
+      let slider: HTMLInputElement;
+      if (i === 0) {
+        const v = Math.max(-W, Math.min(W, Math.round((this.time(0) - this.depAnchor) / DAY)));
+        slider = el('input', { type: 'range', className: 'pl-range pl-date-range', min: String(-W), max: String(W), step: '1', value: String(v), title: 'Departure date slider', ariaLabel: 'Departure date slider' });
+        slider.oninput = () => this.slide(0, this.depAnchor + Number(slider.value) * DAY);
+      } else {
+        const ls = this.legSlider(i);
+        const ref = this.legRef(i);
+        const v = Math.max(ls.min, Math.min(ls.max, Math.round((this.time(i) - this.time(i - 1) - ref) / DAY)));
+        slider = el('input', { type: 'range', className: 'pl-range pl-date-range pl-tof-range', min: String(ls.min), max: String(ls.max), step: '1', value: String(v), title: `Leg ${i} flight time slider`, ariaLabel: `Leg ${i} flight time, days from the ${this.stops[i - 1].id === s.id ? 'one-period' : 'Hohmann'} time of ${Math.round(ref / DAY)} days (middle)` });
+        slider.oninput = () => this.slide(i, this.time(i - 1) + ref + Number(slider.value) * DAY);
+      }
       slider.onchange = () => this.request(true);
       slider.disabled = derived;
-      if (derived) slider.title = `Stop ${i + 1} date slider (set by the resonance)`;
+      if (derived) slider.title = `Leg ${i} flight time (set by the resonance)`;
       this.sliders.push(slider);
       const role = i === 0 ? 'Depart' : i === n - 1 ? 'Arrive' : 'Flyby';
       const rm = btn('✕', () => this.removeStop(i), 'pl-rm', `Remove stop ${i + 1}`);
@@ -224,6 +274,16 @@ export class ChainEditor {
     });
     this.list.replaceChildren(...rows);
     this.paintTracks();
+  }
+
+  /** A slider moved stop i to time t: later stops follow; refresh the dates and leg lines in place. */
+  private slide(i: number, t: number): void {
+    this.moveStop(i, t);
+    this.dates.forEach((d, j) => {
+      d.value = dayStr(this.time(j));
+    });
+    this.updateLegInfo();
+    this.request(false);
   }
 
   /** Leg i's row (1-based): route and flight time, way round, revolutions and branch, or resonance and crank. */
@@ -304,7 +364,8 @@ export class ChainEditor {
   }
 
   private legText(i: number): string {
-    return `Leg ${i}: ${nameOf(this.stops[i - 1].id)} → ${nameOf(this.stops[i].id)}, ${Math.round((this.time(i) - this.time(i - 1)) / DAY)} days`;
+    const sameBody = this.stops[i - 1].id === this.stops[i].id;
+    return `Leg ${i}: ${nameOf(this.stops[i - 1].id)} → ${nameOf(this.stops[i].id)}, ${Math.round((this.time(i) - this.time(i - 1)) / DAY)} days (${sameBody ? 'one period' : 'Hohmann'} ${Math.round(this.legRef(i) / DAY)} d)`;
   }
 
   private updateLegInfo(): void {
@@ -320,10 +381,10 @@ export class ChainEditor {
   /** Colour each date slider's track: green where the chain is within budget (that date moved alone), red elsewhere. */
   private paintTracks(): void {
     const cap = Number(this.budget.value) * 1e3;
-    const W = Number(this.win.value);
     this.sliders.forEach((sl, i) => {
       const row = this.scan?.[i];
-      if (!row || this.scanW !== W) {
+      const r = this.scanRanges?.[i];
+      if (!row || !r || sl.disabled || r[0] !== Number(sl.min) || r[1] !== Number(sl.max)) {
         sl.style.background = '';
         sl.removeAttribute('data-scan');
         return;
@@ -334,7 +395,8 @@ export class ChainEditor {
     });
   }
 
-  private scanW = 0;
+  /** Slider [min, max] each scan row covers (the scan is painted only while a slider still has that range). */
+  private scanRanges: [number, number][] | null = null;
 
   /** Move the single date that reaches the budget with the smallest change. */
   private snap(): void {
@@ -347,33 +409,70 @@ export class ChainEditor {
       this.status.textContent = 'Release a slider or press Check these dates first (the budget scan runs then).';
       return;
     }
-    let best: { i: number; off: number } | null = null;
+    // Each scan row spans its slider's range: value = min + (max - min) k / steps.
+    let best: { i: number; v: number; d: number } | null = null;
+    const ranges = this.scanRanges;
     this.scan.forEach((row, i) => {
-      row.forEach((v, k) => {
-        if (!(v <= cap)) return;
-        const off = -this.scanW + (2 * this.scanW * k) / SCAN_STEPS;
-        if (!best || Math.abs(off - this.stops[i].offset) < Math.abs(best.off - this.stops[best.i].offset)) best = { i, off };
+      const r = ranges?.[i];
+      const sl = this.sliders[i];
+      if (!r || !sl || sl.disabled) return;
+      row.forEach((c, k) => {
+        if (!(c <= cap)) return;
+        const v = Math.round(r[0] + ((r[1] - r[0]) * k) / SCAN_STEPS);
+        const d = Math.abs(v - Number(sl.value));
+        if (!best || d < best.d) best = { i, v, d };
       });
     });
     if (!best) {
-      this.status.textContent = 'No single date within the sliders\' range brings this chain within the budget. Try Search dates, a wider range or another sequence.';
+      this.status.textContent = 'No single slider within its range brings this chain within the budget. Try Search dates, a wider range or another sequence.';
       return;
     }
-    const b: { i: number; off: number } = best;
-    this.stops[b.i].offset = Math.round(b.off);
-    this.status.textContent = `Moved stop ${b.i + 1} (${nameOf(this.stops[b.i].id)}) to ${dayStr(this.time(b.i))}.`;
+    const b: { i: number; v: number } = best;
+    this.moveStop(b.i, b.i === 0 ? this.depAnchor + b.v * DAY : this.time(b.i - 1) + this.legRef(b.i) + b.v * DAY);
+    this.status.textContent = b.i === 0
+      ? `Moved the departure (${nameOf(this.stops[0].id)}) to ${dayStr(this.time(0))}; later dates moved with it.`
+      : `Set leg ${b.i} (${nameOf(this.stops[b.i - 1].id)} → ${nameOf(this.stops[b.i].id)}) to ${Math.round((this.time(b.i) - this.time(b.i - 1)) / DAY)} days: stop ${b.i + 1} on ${dayStr(this.time(b.i))}.`;
     this.renderStops();
     this.request(true);
   }
 
   // -- Worker ---------------------------------------------------------------------
 
+  /**
+   * A worker job for the current settings. Leg sliders are flight times: the scan sweeps each leg's flight time over
+   * its slider's range (later stops following), and a search bounds each leg's flight time the same way. A resonant
+   * leg's flight time is pinned to its current one (the worker derives the return).
+   */
   private job(scan: boolean, windowDays: number | null = null) {
     const W = Number(this.win.value);
+    const n = this.stops.length;
+    const tof: [number, number][] = this.legs.map((l, k) => {
+      if (l.resonance) {
+        const cur = this.time(k + 1) - this.time(k);
+        return [cur, cur];
+      }
+      const ls = this.legSlider(k + 1);
+      return [ls.lo, ls.hi];
+    });
     return {
-      job: { seq: this.stops.map((s) => s.id), times: this.stops.map((_, i) => this.time(i)), windowDays, legs: this.legs.map((l) => ({ ...l })), scan: scan ? { halfDays: W, steps: SCAN_STEPS } : undefined },
-      span: (Math.max(W, windowDays ?? 0) + 1) * DAY,
+      job: {
+        seq: this.stops.map((s) => s.id), times: this.stops.map((_, i) => this.time(i)), windowDays, legs: this.legs.map((l) => ({ ...l })),
+        scan: scan ? { halfDays: W, steps: SCAN_STEPS, tof } : undefined,
+        tofWindows: windowDays !== null ? tof : undefined,
+      },
+      // Later stops can move by up to every earlier leg's range.
+      span: (2 * W * n + (windowDays ?? 0) + 1) * DAY,
     };
+  }
+
+  /** Slider ranges a scan job covers (row 0: departure ± W around the evaluated date; rows i: leg i's range). */
+  private rangesFor(): [number, number][] {
+    const W = Number(this.win.value);
+    return this.stops.map((_, i) => {
+      if (i === 0) return [-W, W];
+      const ls = this.legSlider(i);
+      return [ls.min, ls.max];
+    });
   }
 
   /** Evaluate the current settings; coalesced so one job runs at a time and the latest settings win. */
@@ -389,20 +488,17 @@ export class ChainEditor {
   private async runNow(scan: boolean, loud: boolean): Promise<void> {
     this.busy = true;
     const { job, span } = this.job(scan);
-    const W = Number(this.win.value);
+    const ranges = this.rangesFor();
     const anchors = this.stops.map((_, i) => this.time(i));
     try {
       const r = await this.host.runChain(job, span, !loud);
       if (r) {
         const moved = this.stops.some((_, i) => this.time(i) !== anchors[i]);
         if (r.scan && !moved) {
-          // Scan rows are centred on the dates evaluated: re-centre the sliders there.
+          // The departure row is centred on the date evaluated: re-centre its slider there.
           this.scan = r.scan;
-          this.scanW = W;
-          this.stops.forEach((s, i) => {
-            s.anchor = anchors[i];
-            s.offset = 0;
-          });
+          this.scanRanges = ranges;
+          this.depAnchor = anchors[0];
           this.renderStops();
         }
         this.last = r;
@@ -426,16 +522,20 @@ export class ChainEditor {
     this.legs.forEach((l, k) => {
       const t = r.result.times[k + 1];
       if (!l.resonance || !Number.isFinite(t) || t === this.time(k + 1)) return;
-      this.stops[k + 1].anchor = t;
-      this.stops[k + 1].offset = 0;
+      this.moveStop(k + 1, t);
       any = true;
     });
-    if (any) this.renderStops();
+    if (any) {
+      // Later stops moved with the solved return: evaluate again (the return date does not change).
+      this.renderStops();
+      this.request(true);
+    }
   }
 
   private async search(): Promise<void> {
     const W = Number(this.win.value);
     const { job, span } = this.job(true, W);
+    const ranges = this.rangesFor();
     this.status.textContent = 'Searching dates…';
     this.searching = true;
     this.pending = null;
@@ -443,15 +543,15 @@ export class ChainEditor {
       const r = await this.host.runChain(job, span, false);
       if (!r) return;
       this.stops.forEach((s, i) => {
-        s.anchor = r.times[i];
-        s.offset = 0;
+        s.t = r.times[i];
       });
+      this.depAnchor = r.times[0];
       this.scan = r.scan ?? null;
-      this.scanW = W;
+      this.scanRanges = ranges;
       this.last = r;
       this.renderStops();
       this.render(r);
-      this.status.textContent = `Search: ${r.evaluations.toLocaleString('en-US')} evaluations, ${r.ms.toFixed(0)} ms. Sliders re-centred on the found dates.`;
+      this.status.textContent = `Search: ${r.evaluations.toLocaleString('en-US')} evaluations, ${r.ms.toFixed(0)} ms. Departure slider re-centred on the found date; leg sliders show the found flight times.`;
     } catch (e) {
       this.result.innerHTML = `<div class="pl-fail">${esc((e as Error).message)}</div>`;
     } finally {

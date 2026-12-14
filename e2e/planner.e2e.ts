@@ -297,19 +297,33 @@ test('flyby chain: pick bodies, see the chain drawn, drag a date slider, search 
   await expect(pl.locator('.pl-flyby-card .pl-verdict')).not.toBeEmpty();
   await expect(pl.locator('.pl-burns')).toContainText('Total');
   await page.screenshot({ path: `${SHOTS}/4-chain.png` });
-  // Drag the Venus date slider: the drawing and numbers follow.
+  // Leg sliders set flight time and sit in the middle (the Hohmann time) by default.
+  const legInfo = pl.locator('.pl-leg-info').first();
+  await expect(legInfo).toContainText(/Leg 1: Earth → Venus, (\d+) days \(Hohmann \1 d\)/);
+  const tofOf = async (k: number) => Number(/, (\d+) days/.exec((await pl.locator('.pl-leg-info').nth(k).textContent())!)![1]);
+  const leg2Before = await tofOf(1);
+  // Drag the Venus leg's flight-time slider: the drawing and numbers follow, and the Mars date moves with Venus.
   const legBefore = await pl.locator('svg.pl-chain-map path.pl-leg').first().getAttribute('d');
   const dateBefore = await pl.locator('input[title="Stop 2 date"]').inputValue();
-  const slider = pl.locator('input[title="Stop 2 date slider"]');
+  const marsBefore = await pl.locator('input[title="Stop 3 date"]').inputValue();
+  const slider = pl.locator('input[title="Leg 1 flight time slider"]');
   const box = (await slider.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2, { steps: 8 });
   await page.mouse.up();
   await expect(pl.locator('input[title="Stop 2 date"]')).not.toHaveValue(dateBefore);
+  await expect(pl.locator('input[title="Stop 3 date"]')).not.toHaveValue(marsBefore);
+  expect(await tofOf(1)).toBe(leg2Before);
+  expect(await tofOf(0)).toBeGreaterThan(Number(/\(Hohmann (\d+) d\)/.exec((await legInfo.textContent())!)![1]));
   await expect.poll(() => pl.locator('svg.pl-chain-map path.pl-leg').first().getAttribute('d'), { timeout: 30_000 }).not.toBe(legBefore);
+  // Typing a date sets that leg's flight time; later stops keep theirs.
+  await pl.locator('input[title="Stop 2 date"]').fill('2026-08-01');
+  await pl.locator('input[title="Stop 2 date"]').dispatchEvent('change');
+  await expect(legInfo).toContainText(/, 134 days/);
+  expect(await tofOf(1)).toBe(leg2Before);
   // Released: the budget scan colours the slider tracks.
-  await expect(pl.locator('input[title="Stop 1 date slider"][data-scan="true"]')).toHaveCount(1, { timeout: 60_000 });
+  await expect(pl.locator('input[title="Departure date slider"][data-scan="true"]')).toHaveCount(1, { timeout: 60_000 });
   // Long way round for leg 1: the transfer angle goes over 180°.
   await pl.locator('select[title="Leg 1 way round"]').selectOption('long');
   await expect(pl.locator('.pl-legs')).toContainText('Type II', { timeout: 30_000 });
