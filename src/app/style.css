@@ -258,7 +258,6 @@ html.touch .node-row, html.touch .event-row { min-height: 44px; padding: 8px; al
 .parked-row { opacity: 0.85; border-style: dashed; border-color: var(--line); }
 .hist-group { display: inline-flex; gap: 4px; margin-left: auto; }
 .btn:disabled { opacity: 0.4; cursor: default; }
-.tp-hint { color: var(--muted); font-size: 11px; align-self: center; }
 .node-row.invalid { border-color: rgba(255, 110, 110, 0.7); }
 .node-row.invalid .nidx::before { content: '⚠ '; }
 .nidx { color: var(--burn); font-weight: 700; }
@@ -406,8 +405,18 @@ html.touch .scrub-ticks .span.burn { pointer-events: none; }
 .label.marker.failure .dot { width: 12px; height: 12px; left: -6px; top: -6px; box-shadow: 0 0 0 2px #fff, 0 0 10px 3px #ff3030; }
 
 /* Tap popover. */
-.tap-pop { position: absolute; width: 250px; display: flex; align-items: center; gap: 6px; padding: 6px; background: var(--panel-solid); border: 1px solid var(--accent); border-radius: 8px; z-index: 8; box-shadow: 0 4px 18px rgba(0,0,0,0.6); }
-.tp-t { font: 12px var(--mono); flex: 1; }
+.tap-pop { position: absolute; min-width: 240px; max-width: min(320px, calc(100vw - 16px)); box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: var(--panel-solid); border: 1px solid var(--accent); border-radius: 10px; z-index: 8; box-shadow: 0 4px 18px rgba(0,0,0,0.6); }
+.tp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px -6px -2px 0; }
+.tp-time { font: 600 14px var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); white-space: nowrap; }
+.tp-close { flex: none; width: 44px; height: 44px; margin: -6px -6px -6px 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 15px; cursor: pointer; touch-action: manipulation; }
+.tp-close:hover, .tp-close:focus-visible { color: var(--fg); background: rgba(255,255,255,0.07); }
+.tp-text { font-size: 12.5px; line-height: 1.4; color: var(--fg); }
+.tp-kv { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; row-gap: 3px; margin: 0; font-size: 12.5px; }
+.tp-kv dt { color: var(--muted); }
+.tp-kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--fg); }
+.tp-add { width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; touch-action: manipulation; }
+.tp-kbd { display: none; font: 11px var(--mono); padding: 1px 6px; border: 1px solid currentColor; border-radius: 4px; opacity: 0.7; line-height: 1.4; }
+@media (hover: hover) and (pointer: fine) { html:not(.touch) .tp-kbd { display: inline-block; } }
 
 /* Dialogs. */
 dialog { color: var(--fg); background: var(--panel-solid); border: 1px solid var(--line); border-radius: 10px; padding: 14px; max-width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; overscroll-behavior: contain; }
