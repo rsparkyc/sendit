@@ -89,12 +89,40 @@ export function hohmannTime(a1: number, a2: number, muSun: number): number {
   return Math.PI * Math.sqrt((a * a * a) / muSun);
 }
 
-/** A starting date for the next encounter: the previous one plus a Hohmann-like time (at least 30 days). */
-export function nextDate(prevT: number, from: PickBody, to: PickBody, muSun: number): number {
+/**
+ * A leg's reference time of flight between two bodies, s, rounded to whole days: the Hohmann transfer time
+ * between circular orbits at their semi-major axes, or one orbital period of the body (at least a year) for a
+ * return to the same body (a half-period Lambert leg back to the same point is degenerate).
+ */
+export function legReference(from: PickBody, to: PickBody, muSun: number): number {
   const a1 = semiMajorAxis(from.helio, muSun);
   const a2 = semiMajorAxis(to.helio, muSun);
   const t = from.id === to.id ? 365.25 * 86400 * Math.max(1, Math.sqrt((a1 / 1.496e11) ** 3)) : hohmannTime(a1, a2, muSun);
-  return prevT + Math.max(30 * 86400, Math.round(t / 86400) * 86400);
+  return Math.round(t / 86400) * 86400;
+}
+
+/** A starting date for the next encounter: the previous one plus the leg's reference time (at least 30 days). */
+export function nextDate(prevT: number, from: PickBody, to: PickBody, muSun: number): number {
+  return prevT + Math.max(30 * 86400, legReference(from, to, muSun));
+}
+
+/** Shortest flight time a chain leg's slider allows, days. */
+export const MIN_TOF_DAYS = 5;
+
+/**
+ * A leg's flight-time slider around its reference time `ref` (s) with ± `halfDays`: slider values are whole days
+ * from `ref`, from `min` (raised so the flight time stays at least MIN_TOF_DAYS) to `max`; lo and hi are the flight
+ * times (s) at the ends.
+ */
+export function tofSlider(ref: number, halfDays: number): { min: number; max: number; lo: number; hi: number } {
+  const min = Math.max(-halfDays, Math.ceil(MIN_TOF_DAYS - ref / 86400));
+  return { min, max: halfDays, lo: ref + min * 86400, hi: ref + halfDays * 86400 };
+}
+
+/** The encounter times with encounter i moved to `t` and every later one moved with it (each later leg keeps its flight time). */
+export function rippleTimes(times: readonly number[], i: number, t: number): number[] {
+  const d = t - times[i];
+  return times.map((x, j) => (j >= i ? x + d : x));
 }
 
 // -- Diagrams -----------------------------------------------------------------------

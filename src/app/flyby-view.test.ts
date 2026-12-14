@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ballisticPeriapsis, chainSvg, eccentricity, flybySvg, hohmannTime, maxTurn, maxTurnPowered, periapsisBurn, semiMajorAxis, turnAngle, verdict } from './flyby-view';
+import { ballisticPeriapsis, chainSvg, eccentricity, flybySvg, hohmannTime, legReference, maxTurn, maxTurnPowered, MIN_TOF_DAYS, nextDate, periapsisBurn, rippleTimes, semiMajorAxis, tofSlider, turnAngle, verdict } from './flyby-view';
 
 const MU_VENUS = 3.24859e14;
 const R_VENUS = 6051.8e3;
@@ -51,6 +51,40 @@ describe('flyby maths', () => {
     expect(hohmannTime(AU, 1.524 * AU, MU_SUN) / 86400).toBeCloseTo(259, 0);
     const v = Math.sqrt(MU_SUN / AU);
     expect(semiMajorAxis([AU, 0, 0, 0, v, 0], MU_SUN) / AU).toBeCloseTo(1, 12);
+  });
+
+  it('chain leg sliders: centred on the Hohmann time, flight time kept above the minimum', () => {
+    const circ = (id: string, a: number) => ({ id, name: id, helio: [a, 0, 0, 0, Math.sqrt(MU_SUN / a), 0] });
+    const earth = circ('earth', AU);
+    const mars = circ('mars', 1.524 * AU);
+    const ref = legReference(earth, mars, MU_SUN);
+    // Circular orbits at each semi-major axis: t = pi sqrt(a^3 / mu), a = (r1 + r2) / 2, rounded to whole days.
+    expect(ref).toBe(Math.round(hohmannTime(AU, 1.524 * AU, MU_SUN) / 86400) * 86400);
+    expect(ref / 86400).toBe(259);
+    expect(legReference(mars, earth, MU_SUN)).toBe(ref);
+    // A return to the same body: one period, at least a year.
+    expect(legReference(earth, earth, MU_SUN) / 86400).toBe(365);
+    expect(nextDate(1000, earth, mars, MU_SUN)).toBe(1000 + ref);
+    // Slider: whole days from the reference, ±60 days.
+    expect(tofSlider(ref, 60)).toEqual({ min: -60, max: 60, lo: ref - 60 * 86400, hi: ref + 60 * 86400 });
+    // A range wider than the reference: the low end stops at the minimum flight time.
+    const s = tofSlider(100 * 86400, 365);
+    expect(s.min).toBe(MIN_TOF_DAYS - 100);
+    expect(s.lo).toBe(MIN_TOF_DAYS * 86400);
+    expect(s.hi).toBe(465 * 86400);
+  });
+
+  it('moving a stop moves every later one, so later legs keep their flight times', () => {
+    const D = 86400;
+    const times = [0, 100 * D, 250 * D, 600 * D];
+    const moved = rippleTimes(times, 1, 130 * D);
+    expect(moved).toEqual([0, 130 * D, 280 * D, 630 * D]);
+    const tof = (ts: number[]) => ts.slice(1).map((t, i) => t - ts[i]);
+    expect(tof(moved).slice(1)).toEqual(tof(times).slice(1));
+    // The departure moving shifts the whole chain.
+    expect(tof(rippleTimes(times, 0, -40 * D))).toEqual(tof(times));
+    expect(rippleTimes(times, 0, -40 * D)[3]).toBe(560 * D);
+    expect(times).toEqual([0, 100 * D, 250 * D, 600 * D]);
   });
 
   it('close-up SVG carries the verdict', () => {
