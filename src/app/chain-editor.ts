@@ -95,6 +95,8 @@ export class ChainEditor {
     el('div', { className: 'pl-row' }, this.useBtn),
     this.useOut);
   private using = false;
+  /** Last HTML written to the drawing. */
+  private visualHtml = '';
   /** Centre of the departure date slider (s TDB); the slider's value is whole days from it. */
   private depAnchor: number;
 
@@ -621,7 +623,13 @@ export class ChainEditor {
         (res.legs[k + 1]?.resonant ? `<div class="hint pl-card-res">Sends the spacecraft on ${esc(res.legs[k + 1].resonant!.ratio === 'half' ? 'a half-period return' : `a ${res.legs[k + 1].resonant!.ratio} resonant orbit`)}: v∞ turned to pump ${(res.legs[k + 1].resonant!.pump * DEG).toFixed(1)}°, crank ${(res.legs[k + 1].resonant!.crank * DEG).toFixed(0)}°.</div>` : '') +
         `</div>`;
     }).join('');
-    this.visual.innerHTML = `<div class="pl-map-wrap">${map}</div>${cards ? `<div class="pl-cards">${cards}</div>` : ''}`;
+    // Unchanged drawing (a scan or budget re-render of the same dates): keep the nodes, so the page does not
+    // swap out what a reader (or a test) is looking at.
+    const html = `<div class="pl-map-wrap">${map}</div>${cards ? `<div class="pl-cards">${cards}</div>` : ''}`;
+    if (html !== this.visualHtml) {
+      this.visual.innerHTML = html;
+      this.visualHtml = html;
+    }
     this.result.innerHTML = chainTable(seq, r.times, res, r.ms, r.evaluations, cap);
     const sides: ChainSide[] = res.flybys.map((f, i) => ({ body: f.body, next: res.flybys[i + 1]?.body ?? seq[seq.length - 1], theta: r.sides[i] }));
     this.host.setChainSides(sides);
