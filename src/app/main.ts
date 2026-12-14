@@ -734,33 +734,49 @@ function hideTapPop(): void {
 /** Popover at a screen point: a sentence (optional) and, for a trajectory time t (mission time), its readout and "Add node here". */
 function showTapPop(t: number | null, x: number, y: number, text?: string): void {
   tapPick = t === null ? null : { t, x, y };
-  const kids: (HTMLElement | null)[] = [];
+  const kids: HTMLElement[] = [];
+  const head = el('div', { className: 'tp-head' });
+  const close = el('button', { className: 'tp-close', type: 'button', textContent: '✕', ariaLabel: 'Dismiss' });
+  close.onclick = hideTapPop;
+  const parts = t === null ? null : pointParts(t);
+  head.append(el('span', { className: 'tp-time', textContent: parts ? parts.time : 'Point' }), close);
+  kids.push(head);
   if (text) kids.push(el('div', { className: 'tp-text', textContent: text }));
-  if (t !== null) {
-    const add = el('button', { className: 'btn primary', type: 'button', textContent: 'Add node here' });
+  if (t !== null && parts) {
+    if (parts.dist !== null) {
+      const dl = el('dl', { className: 'tp-kv' });
+      dl.append(
+        el('dt', { textContent: 'Distance' }), el('dd', { textContent: parts.dist }),
+        el('dt', { textContent: 'Speed' }), el('dd', { textContent: `${parts.speed} (${parts.body}-relative)` }),
+      );
+      kids.push(dl);
+    }
+    const add = el('button', { className: 'btn primary tp-add', type: 'button', ariaLabel: 'Add node here' });
+    add.append(el('span', { textContent: 'Add node here' }));
+    const kbd = el('kbd', { className: 'tp-kbd', textContent: 'N' });
+    kbd.setAttribute('aria-hidden', 'true');
+    add.append(kbd);
     add.onclick = () => {
       const p = tapPick;
       hideTapPop();
       if (p) addNodeAt(p.t);
     };
-    kids.push(el('span', { className: 'tp-t', textContent: pointReadout(t) }), add);
-    if (!document.documentElement.classList.contains('touch')) kids.push(el('span', { className: 'tp-hint', textContent: 'or N' }));
+    kids.push(add);
   }
-  const close = el('button', { className: 'btn', type: 'button', textContent: '✕', ariaLabel: 'Dismiss' });
-  close.onclick = hideTapPop;
-  kids.push(close);
-  tapPop.replaceChildren(...kids.filter((k): k is HTMLElement => !!k));
+  tapPop.replaceChildren(...kids);
   tapPop.hidden = false;
   placeTapPop(x, y);
 }
 function placeTapPop(x: number, y: number): void {
   const W = window.innerWidth;
-  const pw = Math.min(300, W - 16);
+  const H = window.innerHeight;
+  const pw = tapPop.offsetWidth || Math.min(300, W - 16);
   tapPop.style.left = `${Math.max(8, Math.min(W - pw - 8, x - pw / 2))}px`;
   // Never over the picked point (a second click there must reach the map): above it, or below if no room.
   const h = tapPop.offsetHeight || 80;
   const above = y - h - 20;
-  tapPop.style.top = `${above >= 60 ? above : y + 20}px`;
+  const top = above >= 60 ? above : y + 20;
+  tapPop.style.top = `${Math.max(8, Math.min(H - h - 8, top))}px`;
 }
 
 const mapInput = new MapInput(canvas, {
@@ -962,18 +978,24 @@ function dragTrajectory(x: number, y: number, fromT: number, prevX: number, prev
   return i < 0 ? null : { t: path.times[i] - epoch, at: at(i) };
 }
 
-/** "T+… · alt … km · … m/s (Earth)": the point's mission time, altitude and speed relative to its reference body. */
-function pointReadout(tm: number): string {
+/** The point's mission time, distance from its reference body, speed relative to it ("12,345 m/s") and that body's name. */
+function pointParts(tm: number): { time: string; dist: string | null; speed: string; body: string } {
   const r = store.get().replay;
   const t = (r?.plan.epoch ?? store.get().plan.epoch) + tm;
   const st = new Float64Array(6);
   const bp = new Float64Array(3 * n);
   const bv = new Float64Array(3 * n);
-  if (!trajectory || !stateAt(trajectory, t, st) || !eph.evaluate(t, bp, bv)) return fmtTime(tm, 0);
+  if (!trajectory || !stateAt(trajectory, t, st) || !eph.evaluate(t, bp, bv)) return { time: fmtTime(tm, 0), dist: null, speed: '', body: '' };
   const di = bodyIndex(dominantBody(tm));
   const alt = Math.hypot(st[0] - bp[3 * di], st[1] - bp[3 * di + 1], st[2] - bp[3 * di + 2]) - BODIES[di].refRadius;
   const v = Math.hypot(st[3] - bv[3 * di], st[4] - bv[3 * di + 1], st[5] - bv[3 * di + 2]);
-  return `${fmtTime(tm, 0)} · ${fromSurface(alt, BODIES[di].id)} · ${v.toFixed(0)} m/s (${BODIES[di].name})`;
+  return { time: fmtTime(tm, 0), dist: fromSurface(alt, BODIES[di].id), speed: `${Math.round(v).toLocaleString('en-US')} m/s`, body: BODIES[di].name };
+}
+
+/** "T+… · alt … km · … m/s (Earth)": the point's mission time, altitude and speed relative to its reference body. */
+function pointReadout(tm: number): string {
+  const p = pointParts(tm);
+  return p.dist === null ? p.time : `${p.time} · ${p.dist} · ${p.speed} (${p.body})`;
 }
 
 // Pointer feedback: over a point a click would pick, a crosshair cursor, a marker on the curve and a readout.
