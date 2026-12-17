@@ -120,6 +120,8 @@ export class ReplayClient {
       (module) => w.postMessage({ type: 'core-module', module, error: null } satisfies ToReplay),
       (e: unknown) => w.postMessage({ type: 'core-module', module: null, error: e instanceof Error ? e.message : String(e) } satisfies ToReplay),
     );
+    // A respawned worker keeps the page's exact mode (tests only).
+    if (this.exact) w.postMessage({ type: 'exact', on: true } satisfies ToReplay);
     return w;
   }
 
@@ -147,6 +149,13 @@ export class ReplayClient {
     this.spare = null;
     if (this.queued) this.dispatch();
     else this.hooks.onStatus('idle');
+  }
+
+  /** Tests only: fly later runs and previews without burn execution errors (protocol.ts, 'exact'). */
+  private exact = false;
+  setExact(on: boolean): void {
+    this.exact = on;
+    for (const w of [this.worker, this.spare]) w?.postMessage({ type: 'exact', on } satisfies ToReplay);
   }
 
   /** Start or end a continuous drag (see `live`). */

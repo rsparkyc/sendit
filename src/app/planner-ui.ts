@@ -636,6 +636,11 @@ export class PlannerOverlay {
     return this.root.style.display !== 'none';
   }
 
+  /** Tests only (window.sendit.setExact): plan with flights without burn execution errors. */
+  setExact(on: boolean): void {
+    this.client.setExact(on);
+  }
+
   open(tab = 'transfer', node: number | null = null): void {
     this.root.style.display = '';
     this.refreshTarget();

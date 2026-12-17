@@ -2104,6 +2104,17 @@ Object.assign(window, {
     coreFailure,
     plannerCoreStats: planner.coreStats,
     nodesOf: () => nodesOf(store.get().plan),
+    /**
+     * Tests only: replay without burn execution errors (#165) from now on, and replay the current plan again. For
+     * browser specs about something other than the errors (e.g. the planner's targeting); the leaderboard's verifier
+     * always flies with the errors.
+     */
+    setExact(on: boolean): void {
+      replayClient.setExact(on);
+      planner.setExact(on);
+      const s = store.get();
+      if (errorCount(planErrors(s.plan)) === 0) replayClient.request(s.plan, s.missionId);
+    },
     /** The current plan's problems as messages (empty: replayable). A plan with errors is never replayed, so tests waiting for a settled replay check this first. */
     planErrors: (): string[] => { const e = planErrors(store.get().plan); return [...e.plan, ...[...e.burns].flatMap(([i, m]) => m.map((x) => `burns[${i}]: ${x}`)), ...[...e.separations].flatMap(([j, m]) => m.map((x) => `separations[${j}]: ${x}`))]; },
     ascentMetrics,

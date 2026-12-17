@@ -43,8 +43,16 @@ test('cones are drawn per burn and collapse when the cursor passes the burn', as
   // Back before it: drawn again.
   await page.evaluate((t) => (window as any).sendit.store.set({ t: t - 3600 }), b0end);
   await expect.poll(() => page.evaluate(() => (window as any).sendit.conesShown().length)).toBe(n);
-  // The selected burn shows its 1σ precision in the editor and on the gizmo.
-  await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
+  // The selected burn shows its 1σ precision in the editor and on the gizmo. The gizmo sits on the node's marker
+  // and is hidden while that marker is behind a body (from this view the injection's marker is behind Earth), so
+  // select the first burn whose marker is in view.
+  const shown = await page.evaluate((k) => {
+    for (let i = 0; i < k; i++) { const a = (window as any).sendit.labelAt(`node:${i}`); if (a && !a.occluded) return i; }
+    return -1;
+  }, n);
+  expect(shown, 'a burn marker in view').toBeGreaterThanOrEqual(0);
+  await page.evaluate((i) => (window as any).sendit.store.set({ selectedNode: i }), shown);
   await expect(page.getByText('Execution error (1σ)')).toBeVisible();
+  await expect(page.getByTestId('gizmo-precision')).toBeVisible();
   await expect(page.getByTestId('gizmo-precision')).toHaveText(/^±[0-9.]+ m\/s 1σ$/);
 });

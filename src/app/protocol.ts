@@ -28,7 +28,13 @@ export type ToReplay =
    */
   | { type: 'preview'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number }
   /** The Rust core's module, compiled once by the page (core-module.ts), or why it could not be. */
-  | { type: 'core-module'; module: WebAssembly.Module | null; error: string | null };
+  | { type: 'core-module'; module: WebAssembly.Module | null; error: string | null }
+  /**
+   * Tests only (window.sendit.setExact): fly later runs and previews without burn execution errors (CoreEngine.setExact,
+   * #165), for browser specs about something other than the errors. The game never sends it; the leaderboard's
+   * verifier always flies with the errors, so an exact flight does not verify.
+   */
+  | { type: 'exact'; on: boolean };
 
 export type FromReplay =
   | { type: 'ready' }
@@ -105,6 +111,8 @@ export type ToPlanner =
   | { type: 'chunks'; chunks: { k: number; coeffs: Float64Array }[] }
   | { type: 'porkchop'; id: number; req: PorkchopRequest }
   | { type: 'cancel'; id: number }
+  /** Tests only (window.sendit.setExact): plan with flights without burn execution errors (see ToReplay 'exact'). */
+  | { type: 'exact'; on: boolean }
   | { type: 'departure'; id: number; plan: import('./mission-layer').MissionPlan; departure: string; vInf: number[]; tDep: number; tArr: number }
   | { type: 'correct'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number; target: FlybyTarget }
   /**

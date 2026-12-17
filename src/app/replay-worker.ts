@@ -68,6 +68,8 @@ type Job = { id: number; plan: MissionPlan; missionId: string };
 type PreviewJob = Job & { burn: number };
 
 let pending: Job | null = null;
+/** Fly without burn execution errors (tests only: the 'exact' message). */
+let exact = false;
 let pendingPreview: PreviewJob | null = null;
 /** The cones still to fly for the latest full replay (run id, plan, final time). */
 let pendingCone: { id: number; plan: MissionPlan; finalT: number } | null = null;
@@ -139,6 +141,7 @@ export function prefixKey(plan: MissionPlan, missionId: string, k: number): stri
 /** Fly a drag preview a slice at a time, or say it cannot (the page then replays in full). */
 async function runPreview(job: PreviewJob): Promise<void> {
   const engine = await core;
+  if (!(engine instanceof Error)) engine.setExact(exact);
   const base = lastFull;
   const b = job.plan.burns[job.burn];
   const ok = !(engine instanceof Error) && base && b && prefixKey(base.plan, base.missionId, job.burn) === prefixKey(job.plan, job.missionId, job.burn)
@@ -233,6 +236,7 @@ async function run(job: Job): Promise<void> {
     post({ type: 'error', id: job.id, message: engine.message });
     return;
   }
+  engine.setExact(exact);
   try {
     await runCore(job, def, engine);
   } catch (e) {
@@ -338,6 +342,8 @@ self.onmessage = (ev: MessageEvent<ToReplay>) => {
   } else if (m.type === 'run') {
     pending = { id: m.id, plan: m.plan, missionId: m.missionId };
     void pump();
+  } else if (m.type === 'exact') {
+    exact = m.on;
   } else if (m.type === 'preview') {
     pendingPreview = { id: m.id, plan: m.plan, missionId: m.missionId, burn: m.burn };
     void pump();

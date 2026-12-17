@@ -19,15 +19,24 @@ declare const self: DedicatedWorkerGlobalScope;
 const post = (m: FromPlanner, transfer: Transferable[] = []) => self.postMessage(m, transfer);
 const stats: CorePropagateStats = { core: 0 };
 let moduleArrived: { res: (m: WebAssembly.Module) => void; rej: (e: Error) => void } | null = null;
+/** Fly without burn execution errors (tests only: the 'exact' message). */
+let exact = false;
 const moduleReady = new Promise<WebAssembly.Module>((res, rej) => { moduleArrived = { res, rej }; });
 const asset = fetch(CHECKPOINT_ASSET_URL).then(async (res) => {
   if (!res.ok) throw new Error(`checkpoint asset: HTTP ${res.status}`);
   return new Uint8Array(await res.arrayBuffer());
 });
+let setExact: (on: boolean) => void = () => {};
 /** The planner on the core, or the reason it could not start. */
 const core = Promise.all([moduleReady, asset])
   // The planning code reads the ascent (mission-layer planAscent: nodes, staging), which runs in the core too (core-ascent.ts).
-  .then(async ([mod, bytes]) => { await installAscentCore(mod); return plannerCore(await CoreEngine.create(mod, bytes), post, stats); })
+  .then(async ([mod, bytes]) => {
+    await installAscentCore(mod);
+    const engine = await CoreEngine.create(mod, bytes);
+    engine.setExact(exact);
+    setExact = (on) => engine.setExact(on);
+    return plannerCore(engine, post, stats);
+  })
   .catch((e: unknown) => {
     const message = `the physics engine (Rust core) did not load: ${e instanceof Error ? e.message : String(e)}`;
     post({ type: 'core-error', message });
@@ -40,6 +49,11 @@ self.onmessage = async (ev: MessageEvent<ToPlanner>) => {
     if (m.module) moduleArrived?.res(m.module);
     else moduleArrived?.rej(new Error(m.error ?? 'no module'));
     moduleArrived = null;
+    return;
+  }
+  if (m.type === 'exact') {
+    exact = m.on;
+    setExact(m.on);
     return;
   }
   if (m.type === 'cancel') {
