@@ -9,6 +9,7 @@
  * trajectory, burn arcs, event markers and panels are redrawn from it. No
  * trajectory is ever computed any other way.
  */
+import { timeEl } from './time-el';
 import { coreModule } from './core-module';
 import { installAscentCore, sandboxSpheres } from './core-ascent';
 import './style.css';
@@ -756,7 +757,7 @@ function showTapPop(t: number | null, x: number, y: number, text?: string): void
   const close = el('button', { className: 'tp-close', type: 'button', textContent: '✕', ariaLabel: 'Dismiss' });
   close.onclick = hideTapPop;
   const parts = t === null ? null : pointParts(t);
-  head.append(el('span', { className: 'tp-time', textContent: parts ? parts.time : 'Point' }), close);
+  head.append((parts && t !== null ? timeEl(t, 0, 'tp-time') : el('span', { className: 'tp-time', textContent: 'Point' })), close);
   kids.push(head);
   if (text) kids.push(el('div', { className: 'tp-text', textContent: text }));
   if (t !== null && parts) {
@@ -2125,6 +2126,7 @@ Object.assign(window, {
     ascentMetrics,
     orbit: () => orbitPanel.last,
     fmtTime: (t: number, d = 0) => fmtTime(t, d),
+    setTimeMode,
     /** The current plan with these burns and separations, as nodes (tests re-enter a reference solution through the UI). */
     nodesOfBurns: (burns: MissionPlan['burns'], separations?: MissionPlan['separations']) => nodesOf({ ...store.get().plan, burns, ...(separations ? { separations } : {}) }).map((x) => ({ t: x.node.t, dv: x.node.dv, stage: x.stage })),
     shareUrl,

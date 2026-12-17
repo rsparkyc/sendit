@@ -9,6 +9,7 @@
  * The numbers come from orbit-elements.ts (pure). Where the replay knows a
  * real upcoming apsis about the body, it is shown next to the osculating one.
  */
+import { timeEl } from './time-el';
 import { el, formatMet, section, setText } from './dom';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { latLon, osculating, planeBasis, type OrbitState } from './orbit-elements';
@@ -141,7 +142,7 @@ export class OrbitPanel {
       ].filter(Boolean).join(' · '));
     }
     // Now.
-    const rows: [string, string, string?][] = [];
+    const rows: [string, string | (string | Node)[], string?][] = [];
     const head = (x: string) => rows.push([x, '', 'h']);
     head('Now');
     const [dl, dv] = distanceRow(o.r, id, B.name);
@@ -175,7 +176,7 @@ export class OrbitPanel {
     // Next.
     head('Next');
     const ev = this.nextEvent(r.result.events, id, t);
-    const at = (dt: number) => (Number.isFinite(dt) ? `in ${dur(dt)} · ${fmtTime(t + dt - s.plan.epoch, 0)}` : '—');
+    const at = (dt: number): string | (string | Node)[] => (Number.isFinite(dt) ? [`in ${dur(dt)} · `, timeEl(t + dt - s.plan.epoch)] : '—');
     rows.push(['Periapsis (osculating)', at(o.toPeriapsis)]);
     if (ev.peri) rows.push(['Periapsis (replay)', `in ${dur(ev.peri.t - t)} · ${fromCenter(ev.peri.distance, id)}`, 'real']);
     rows.push(['Apoapsis (osculating)', o.bound ? at(o.toApoapsis) : '— (not bound)', o.bound ? undefined : 'na']);
@@ -184,7 +185,7 @@ export class OrbitPanel {
     rows.push(['Descending node', o.raanDeg === null ? 'undefined (equatorial)' : at(o.toDescending)]);
     this.grid.replaceChildren(...rows.map(([k, v, cls]) => cls === 'h'
       ? el('div', { className: 'orbit-h', textContent: k })
-      : el('div', { className: `kv orbit-kv${cls ? ` ${cls}` : ''}` }, el('span', { textContent: k }), el('b', { className: 'sel', textContent: v }))));
+      : el('div', { className: `kv orbit-kv${cls ? ` ${cls}` : ''}` }, el('span', { textContent: k }), el('b', { className: 'sel' }, ...(typeof v === 'string' ? [v] : v)))));
   }
 
   private nextEvent(events: readonly TrajectoryEvent[], body: string, t: number): { peri?: TrajectoryEvent; apo?: TrajectoryEvent } {

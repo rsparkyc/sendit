@@ -35,8 +35,8 @@ export function setTimeEpoch(e: number): void {
 }
 export const timeEpoch = (): number => epoch;
 
-/** Next mode in the one-tap cycle. */
-export const nextTimeMode = (m: TimeMode): TimeMode => (m === 'met' ? 'utc' : m === 'utc' ? 'tdb' : 'met');
+/** The mode a click on any time switches to: MET and UTC toggle (TDB, chosen in View, goes back to MET). */
+export const nextTimeMode = (m: TimeMode): TimeMode => (m === 'met' ? 'utc' : 'met');
 export const TIME_MODE_LABEL: Record<TimeMode, string> = { met: 'MET', utc: 'UTC', tdb: 'TDB' };
 
 function absolute(tMission: number, m: 'utc' | 'tdb', seconds: boolean, ep: number, decimals = 0): string {
@@ -74,6 +74,12 @@ export function plannerDate(tAbs: number, withMet = true, m: TimeMode = mode, ep
   if (!Number.isFinite(tAbs)) return '—';
   const abs = absolute(tAbs - ep, m === 'tdb' ? 'tdb' : 'utc', false, ep);
   return withMet && ep !== 0 ? `${abs} · ${formatMet(tAbs - ep, 0)}` : abs;
+}
+
+/** The tooltip of a clickable time: the other form, and what a click does. */
+export function timeTip(tMission: number, m: TimeMode = mode, ep = epoch): string {
+  const o = otherTime(tMission, m, ep);
+  return `${o ? `${o} · ` : ''}click to show times as ${TIME_MODE_LABEL[nextTimeMode(m)]}`;
 }
 
 /** Both, for a title: "T+00:34:00 · 2027-01-10 12:34:00 UTC". */

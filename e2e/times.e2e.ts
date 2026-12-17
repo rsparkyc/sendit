@@ -45,14 +45,9 @@ async function fresh(page: Page, mission: string): Promise<void> {
 }
 
 async function setMode(page: Page, m: Mode): Promise<void> {
-  const want = { met: 'MET', utc: 'UTC', tdb: 'TDB' }[m];
-  for (let k = 0; k < 4; k++) {
-    const txt = (await page.locator('.scrub-met').textContent()) ?? '';
-    if (m === 'met' ? /^T[+−]/.test(txt.trim()) : txt.includes(want)) return;
-    await page.evaluate(() => (document.querySelector('.scrub-met') as HTMLElement).click());
-    await page.waitForTimeout(200);
-  }
-  throw new Error(`could not switch to ${m}`);
+  // A click toggles MET and UTC only; TDB is chosen in View. Set it directly.
+  await page.evaluate((x) => (window as any).sendit.setTimeMode(x), m);
+  await page.waitForTimeout(200);
 }
 
 /** Hover and pin the drawn trajectory near mission time tm: the readouts' text. */
@@ -208,4 +203,30 @@ test('lunar flyby: every point in time follows the time-display setting', async 
   await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ t: w.store.get().plan.epoch + 3 * 86400, paused: true }); w.camera.setDistance(4e8, true); });
   await page.waitForTimeout(400);
   await audit(page, 'lunar', 3 * 86400);
+});
+
+async function openTab(page: Page, name: string): Promise<void> {
+  const tab = page.getByRole('tab', { name });
+  if (await tab.count()) await tab.first().click();
+}
+
+test('a time in a list toggles MET/UTC on click; its tooltip shows the other form', async ({ page }) => {
+  test.setTimeout(240_000);
+  await fresh(page, 'lunar-flyby');
+  await setMode(page, 'met');
+  await openTab(page, 'Events');
+  const t = page.locator('.event-row .emet.time-toggle').first();
+  await expect(t).toHaveText(/^T[+−]/);
+  await expect(t).toHaveAttribute('title', /UTC.*click to show times as UTC/);
+  const rowsSelected = await page.evaluate(() => (window as any).sendit.store.get().selectedEvent);
+  await t.click();
+  await expect(t).toHaveText(/UTC\*?$/);
+  await expect(t).toHaveAttribute('title', /^T[+−].* MET · click to show times as MET/);
+  // Every time on the page follows (shared mode), the row was not activated, and the choice is persisted.
+  await expect(page.locator('.scrub-met')).toContainText('UTC');
+  expect(await page.evaluate(() => (window as any).sendit.store.get().selectedEvent)).toBe(rowsSelected);
+  await page.reload();
+  await settled(page);
+  await expect(page.locator('.scrub-met')).toContainText('UTC');
+  await setMode(page, 'met');
 });

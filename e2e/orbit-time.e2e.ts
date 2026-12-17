@@ -126,8 +126,7 @@ for (const [size, opts] of [['desktop', { viewport: { width: 1440, height: 900 }
       await page.locator('input.met-input').press('Enter');
       await expect.poll(() => page.evaluate(() => (window as any).sendit.nodesOf()[1].node.t)).toBeCloseTo(t1 + 60, 0);
       // And in MET.
-      await page.locator('.scrub-met').click(); // TDB
-      await page.locator('.scrub-met').click(); // MET
+      await page.locator('.scrub-met').click(); // MET (a click toggles MET and UTC)
       await page.locator('input.met-input').fill(`T+${new Date(t1 * 1000).toISOString().slice(11, 19)}`);
       await page.locator('input.met-input').press('Enter');
       await expect.poll(() => page.evaluate(() => (window as any).sendit.nodesOf()[1].node.t)).toBeCloseTo(Math.floor(t1), 0);
