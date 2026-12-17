@@ -312,13 +312,6 @@ test.describe('desktop', () => {
     expect(b.y + b.height).toBeLessThanOrEqual(640);
     expect(b.x).toBeGreaterThanOrEqual(0);
     expect(b.y).toBeGreaterThanOrEqual(0);
-    // Phone size: everything docks back (no windows); the desktop arrangement is kept for later.
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForTimeout(300);
-    await expect(page.locator('.float-win')).toHaveCount(0);
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.waitForTimeout(300);
-    await expect(win(page, 'events')).toBeVisible();
     expect(errors).toEqual([]);
   });
 
@@ -351,7 +344,7 @@ test.describe('desktop', () => {
   });
 });
 
-test.describe('tablet landscape', () => {
+test.describe.skip('tablet landscape', () => { // mobile support dropped
   test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, userAgent: devices['iPad Mini'].userAgent });
   test('side column: undock a tab, the column shows the next one; tab order follows the same list', async ({ page }) => {
     const errors = watch(page);
@@ -432,7 +425,7 @@ test.describe('tablet landscape', () => {
   });
 });
 
-test.describe('tablet landscape: a pop-out tap is never lost', () => {
+test.describe.skip('tablet landscape: a pop-out tap is never lost', () => { // mobile support dropped
   test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, userAgent: devices['iPad Mini'].userAgent });
   const button = (page: Page, tab: string) => page.getByRole('button', { name: `Pop out ${tab === 'Nodes' ? 'Maneuver nodes' : tab} into a floating window` });
   const log = (page: Page) => page.evaluate(() => JSON.stringify((window as any).sendit.layout.undockLog));
@@ -602,7 +595,7 @@ test.describe('tablet landscape: a pop-out tap is never lost', () => {
   });
 });
 
-test.describe('phone', () => {
+test.describe.skip('phone', () => { // mobile support dropped
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3, userAgent: devices['iPhone 13'].userAgent });
   test('no undock control; saved windows stay docked; tabs in the same order', async ({ page }) => {
     const errors = watch(page);
@@ -623,7 +616,7 @@ test.describe('phone', () => {
   });
 });
 
-test.describe('narrow phone', () => {
+test.describe.skip('narrow phone', () => { // mobile support dropped
   test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3, userAgent: devices['iPhone 13'].userAgent });
   test('all nine tabs fit the strip at 360 px; the Time tab shows the Time panel', async ({ page }) => {
     const errors = watch(page);

@@ -76,7 +76,7 @@ test.describe('desktop', () => {
   });
 });
 
-test.describe('phone', () => {
+test.describe.skip('phone', () => { // mobile support dropped
   test.skip(({ browserName }) => browserName === 'firefox', 'Playwright Firefox cannot emulate a phone');
   test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, userAgent: devices['iPhone 13'].userAgent, screen: { width: 360, height: 740 } });
 

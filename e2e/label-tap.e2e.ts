@@ -90,6 +90,7 @@ for (const [size, use] of [
 ] as const) {
   test.describe(size, () => {
     test.use(use as any);
+    test.skip(size === 'phone', 'mobile support dropped');
     test(`${size}: ${size === 'phone' ? 'a touch tap' : 'a mouse click'} on a marker cluster expands it; a second one picks a member`, async ({ page }) => {
       const touch = size === 'phone';
       const c = await setUp(page);

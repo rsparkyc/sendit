@@ -66,6 +66,7 @@ test('desktop: flare with the Sun in view, none behind Earth', async ({ page }) 
 });
 
 test('phone: flare with the Sun in view, none behind Earth', async ({ browser }) => {
+  test.skip(true, 'mobile support dropped');
   const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, screen: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   await open(page);

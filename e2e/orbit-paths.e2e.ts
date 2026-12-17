@@ -50,6 +50,7 @@ async function orbitLines(page: Page): Promise<Record<string, { segs: number; ve
 
 for (const [label, w, h] of [['desktop', 1280, 800], ['phone', 360, 740]] as const) {
   test(`outer planet orbits are closed ellipses about the Sun (${label})`, async ({ page }) => {
+    test.skip(label === 'phone', 'mobile support dropped');
     await page.setViewportSize({ width: w, height: h });
     await openJupiterSaturn(page);
     const lines = await orbitLines(page);

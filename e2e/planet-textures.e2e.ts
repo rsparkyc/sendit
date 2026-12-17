@@ -143,6 +143,7 @@ test('Jupiter with its moons, Saturn with rings, Uranus on its side', async ({ p
 });
 
 test('phone viewport, download accounting and frame time', async ({ page, browser }) => {
+  test.skip(true, 'mobile support dropped');
   // Five page loads and two 10-second frame-time samples: on a 2-core Linux runner with software WebGL this
   // ran past the default 180 s once (it timed out in a screenshot). Nothing here is a timing assertion.
   test.slow();
@@ -212,6 +213,7 @@ test('phone viewport, download accounting and frame time', async ({ page, browse
 // photographed lit from the Sun, at a desktop and a phone viewport.
 for (const [label, w, h] of [['desktop', 1280, 800], ['phone', 360, 740]] as const) {
   test(`newly textured bodies (${label})`, async ({ page }) => {
+    test.skip(label === 'phone', 'mobile support dropped');
     test.slow();
     await page.setViewportSize({ width: w, height: h });
     const t = '2024-06-20T12:00:00';

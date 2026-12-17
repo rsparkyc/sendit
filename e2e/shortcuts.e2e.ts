@@ -194,6 +194,7 @@ const SIZES = {
 for (const [name, opts] of Object.entries(SIZES)) {
   test.describe(`shortcuts dialog ${name}`, () => {
     test.use(opts);
+    test.skip('hasTouch' in opts, 'mobile support dropped');
     test('fits the viewport, scrolls to the last row, lists every bound key, closes', async ({ page }) => {
       await fresh(page);
       const help = page.locator('.tb-help');

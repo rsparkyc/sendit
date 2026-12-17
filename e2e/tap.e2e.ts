@@ -10,6 +10,7 @@ import { clickableTrajectoryPoint, frames } from './view';
 const BASE = 'http://localhost:4173';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'drives touch through CDP Input.dispatchTouchEvent');
+test.skip(true, 'mobile support dropped'); // the whole file is phone/touch
 test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, userAgent: devices['iPad Mini'].userAgent });
 
 function watch(page: Page): string[] {
