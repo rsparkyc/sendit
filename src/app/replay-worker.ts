@@ -49,7 +49,7 @@
  * at most CONE_MAX_STEPS steps, up to the next burn, and posts each burn's
  * set as 'cone'. Display only: any newer run or preview stops them.
  */
-import type { MissionDefinition, MissionPlan } from './mission-layer';
+import { REPLAY_SAMPLE_STRIDE, type MissionDefinition, type MissionPlan } from './mission-layer';
 import { missionById } from './missions';
 import { CHECKPOINT_ASSET_URL, Ephemeris } from './physics';
 import type { FromReplay, ToReplay } from './protocol';
@@ -82,6 +82,24 @@ const CONE_MAX_STEPS = 4000;
  * as a few straight chords (issue #174). The integration itself is the same at any value.
  */
 const CONE_PER_STEP = 16;
+/**
+ * Display points kept per cone sample. A leg of many parking-orbit revolutions runs to CONE_MAX_STEPS steps, and
+ * at CONE_PER_STEP that was 64,000 points a sample, transformed and drawn eight times per burn on the main thread (multi-second stalls);
+ * longer samples are thinned evenly to this many (the first and last kept).
+ */
+export const CONE_MAX_POINTS = 2500;
+
+/** Thin a sample (`stride` numbers per point) to at most `max` points, evenly by index, keeping both ends. */
+export function thinSamples(x: Float64Array, stride: number, max: number): Float64Array {
+  const n = x.length / stride;
+  if (n <= max) return x;
+  const out = new Float64Array(max * stride);
+  for (let i = 0; i < max; i++) {
+    const j = i === max - 1 ? n - 1 : Math.floor((i * (n - 1)) / (max - 1));
+    out.set(x.subarray(j * stride, (j + 1) * stride), i * stride);
+  }
+  return out;
+}
 /** Integration time per preview slice (ms): a slice is drawn as soon as it lands, about one frame's worth. */
 const PREVIEW_SLICE_MS = 12;
 /** Steps per preview slice, adapted to PREVIEW_SLICE_MS from the last slice's pace. */
@@ -202,7 +220,7 @@ async function runCones(job: { id: number; plan: MissionPlan; finalT: number }):
       const trajectories: Float64Array[] = [];
       for (let s = 0; s < CONE_SAMPLES; s++) {
         const x = engine.cone(plan, k, s, tStop, CONE_MAX_STEPS, CONE_PER_STEP);
-        if (x && x.length) trajectories.push(x);
+        if (x && x.length) trajectories.push(thinSamples(x, REPLAY_SAMPLE_STRIDE, CONE_MAX_POINTS));
         await yieldFast();
         if (pending || pendingPreview) return;
       }
