@@ -46,8 +46,8 @@ const date = (y: number, mo: number, d: number) => calendarToTdb({ year: y, mont
 function strip(m: FromPlanner): unknown {
   // Plans carry the physics model they were made with: the TypeScript's were model 2; this build's are
   // PHYSICS_MODEL (3, burn execution errors, #165), flown here without errors (CoreEngine.setExact), so
-  // they are compared as model 2.
-  return JSON.parse(JSON.stringify(m, (k, v: unknown) => (k === 'ms' ? undefined : k === 'model' && v === PHYSICS_MODEL ? 2 : v instanceof Float64Array ? Array.from(v, (x) => (Object.is(x, -0) ? '-0' : Number.isNaN(x) ? 'NaN' : x)) : typeof v === 'number' && !Number.isFinite(v) ? String(v) : Object.is(v, -0) ? '-0' : v)));
+  // they are compared as model 2. onTarget (the as-flown verdict, #171) is newer than the frozen planner.
+  return JSON.parse(JSON.stringify(m, (k, v: unknown) => (k === 'ms' || k === 'onTarget' ? undefined : k === 'model' && v === PHYSICS_MODEL ? 2 : v instanceof Float64Array ? Array.from(v, (x) => (Object.is(x, -0) ? '-0' : Number.isNaN(x) ? 'NaN' : x)) : typeof v === 'number' && !Number.isFinite(v) ? String(v) : Object.is(v, -0) ? '-0' : v)));
 }
 
 it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the frozen TypeScript planner bit for bit', async () => {
@@ -148,7 +148,7 @@ it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the
     try {
       for (const j of jobs) {
         const out: FromPlanner[] = [];
-        const core = plannerCore(engine, (m) => out.push(m), stats);
+        const core = plannerCore(engine, (m) => out.push(m), stats, { seedSmallBurns: false });
         const s = performance.now();
         try {
           await j.run(core, out);

@@ -42,11 +42,19 @@ class StageFailed extends Error {}
 /** B-plane miss (m) at which the close-in stage is accepted even if the time residual has stalled. */
 const B_MISS_OK = 5e3;
 
+export interface PlannerOptions {
+  /**
+   * Seed small burns by their delta-v vector before the corrector (#172; default on). Off only for the frozen
+   * parity check (core/ts/planner.vec.ts), which compares with the TypeScript planner from before the seed.
+   */
+  seedSmallBurns?: boolean;
+}
+
 /**
  * Planning jobs on one core engine; results go to `post` (a worker posts them, a test collects them).
  * Installs the core's propagator for the planning code (`stats` counts its calls).
  */
-export function plannerCore(engine: CoreEngine, post: (m: FromPlanner, transfer?: Transferable[]) => void, stats: CorePropagateStats = { core: 0 }) {
+export function plannerCore(engine: CoreEngine, post: (m: FromPlanner, transfer?: Transferable[]) => void, stats: CorePropagateStats = { core: 0 }, opts: PlannerOptions = {}) {
 const ephem = sourcedEphemeris((k) => {
   engine.ensureChunk(k);
   const c = engine.chunk(k);
@@ -223,7 +231,7 @@ async function correctInner(m: Extract<ToPlanner, { type: 'correct' }>): Promise
     // controls (two angles about the current direction, duration, start) are tuned for big burns, and a few
     // m/s pointed the wrong way need angles of order a radian (or a direction it cannot reach), so its first
     // stage stalled far off. The vector problem is nearly linear.
-    const seeded = seedSmallBurn(burn, y0, t0, bi, tRef, tol0, stageCutoffMass(plan, i), rtol);
+    const seeded = opts.seedSmallBurns === false ? null : seedSmallBurn(burn, y0, t0, bi, tRef, tol0, stageCutoffMass(plan, i), rtol);
     if (seeded) {
       stages.push(seeded.report);
       if (seeded.burn) burn = seeded.burn;
