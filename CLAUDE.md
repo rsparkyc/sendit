@@ -47,9 +47,8 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
   fused multiply-add or fast-math anywhere in `core/src/` (or in `src/physics/`'s Chebyshev evaluation). A deliberate physics or
   mission-version change is a release (README, "Release: …").
 - **American English spelling** in code, UI and docs (center, color, meter, catalog, -ize). Exceptions: data/fixture JSON, proper names and URLs (Guiana Space Centre), external API names (`aria-labelledby`, GitHub `cancelled()`).
-- **The UI must work on phones.** Layouts from about 360 px wide, pointer events (no mouse-only or
-  hover-only interactions), tap targets around 44 px, no keyboard-only actions. Check UI changes at a phone
-  viewport as well as desktop.
+- **Desktop only.** Mobile support was dropped (Dec 2026): no phone layouts, tap-target sizes or phone
+  viewport checks are required. Keep the UI usable with a mouse and keyboard on desktop browsers.
 - **Rust core (`core/`).** The physics engine is the Rust core, built to WASM for the browser and
   natively for the leaderboard Lambda; the TypeScript physics is retired. Gameplay physics stays in the
   browser; the cloud is only for leaderboard validation. Physics changes go in `core/src/` only. With no
