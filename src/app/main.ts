@@ -2064,6 +2064,9 @@ Object.assign(window, {
     },
     viewSettings,
     crossings: () => crossings,
+    /** Uncertainty cones of the latest full replay (burn -> sampled flights), and the burns whose cones are drawn. */
+    cones: () => cones,
+    conesShown: (): number[] => (conesKey && conesKey !== 'none' ? conesKey.split('|')[0].split(',').filter(Boolean).map(Number) : []),
     crossingLabel: () => crossingLabel,
     drawn: () => drawn,
     editor,

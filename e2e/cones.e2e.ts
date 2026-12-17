@@ -1,0 +1,50 @@
+/**
+ * Burn execution errors (issue #165): the map's uncertainty cones. A campaign reference (lunar flyby from Cape
+ * Canaveral, its injection and trims) is opened from a share link; after the replay, the worker sends a cone per
+ * burn (CONE_SAMPLES flights each), and the map draws the cones of the burns the time cursor has not passed.
+ * Moving the cursor past a burn's cutoff removes that burn's cone; moving it back shows it again. The node
+ * editor and the gizmo show the burn's 1σ precision.
+ */
+import { expect, test, type Page } from './test';
+import { planHash } from '../src/app/share';
+import { CAMPAIGN } from '../src/mission/campaign';
+import { WORLD_FINGERPRINT } from '../src/mission/world';
+import { solutionPlan } from '../test/helpers/campaign-solutions';
+
+const BASE = 'http://localhost:4173';
+
+async function settled(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const s = (window as any).sendit?.store.get();
+    return s && s.replay && s.replay.plan === s.plan && s.replayStatus === 'idle' && s.replay.preview === null && s.loadingTarget === null;
+  }, null, { timeout: 120_000 });
+}
+
+test('cones are drawn per burn and collapse when the cursor passes the burn', async ({ page }) => {
+  test.setTimeout(180_000);
+  const m = CAMPAIGN.find((x) => x.id === 'lunar-flyby')!;
+  const plan = solutionPlan(m, 'cape-canaveral', WORLD_FINGERPRINT);
+  await page.goto(`${BASE}/${planHash(m.id, plan, [])}`);
+  await settled(page);
+  const n = plan.burns.length;
+  // Every burn's cone arrives (8 sampled flights each).
+  await page.waitForFunction((k) => (window as any).sendit.cones().size === k, n, { timeout: 120_000 });
+  const sizes = await page.evaluate(() => [...(window as any).sendit.cones().values()].map((x: Float64Array[]) => x.length));
+  expect(sizes.every((x: number) => x >= 6)).toBe(true);
+  // Cursor at the start: every cone is drawn.
+  await page.evaluate(() => { const s = (window as any).sendit.store; s.set({ t: s.get().plan.epoch + 600 }); });
+  await expect.poll(() => page.evaluate(() => (window as any).sendit.conesShown().length)).toBe(n);
+  await page.screenshot({ path: 'test-results/cones/all.png' });
+  // Past the first burn's cutoff: its cone is gone, the later ones stay.
+  const b0end = plan.epoch + plan.burns[0].start + plan.burns[0].duration;
+  await page.evaluate((t) => (window as any).sendit.store.set({ t: t + 60 }), b0end);
+  await expect.poll(() => page.evaluate(() => (window as any).sendit.conesShown())).toEqual(Array.from({ length: n - 1 }, (_, i) => i + 1));
+  await page.screenshot({ path: 'test-results/cones/after-first.png' });
+  // Back before it: drawn again.
+  await page.evaluate((t) => (window as any).sendit.store.set({ t: t - 3600 }), b0end);
+  await expect.poll(() => page.evaluate(() => (window as any).sendit.conesShown().length)).toBe(n);
+  // The selected burn shows its 1σ precision in the editor and on the gizmo.
+  await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
+  await expect(page.getByText('Execution error (1σ)')).toBeVisible();
+  await expect(page.getByTestId('gizmo-precision')).toHaveText(/^±[0-9.]+ m\/s 1σ$/);
+});
