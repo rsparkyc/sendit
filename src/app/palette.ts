@@ -53,6 +53,8 @@ export const MAP = {
   planeNode: '#c9a2ff',
   /** Lagrange points L1–L5. */
   lagrange: '#ffb070',
+  /** Uncertainty cones (lines and fills), whichever stage flies the burn. */
+  cone: 0x4fd6ff,
 } as const;
 
 export interface StageStyle {

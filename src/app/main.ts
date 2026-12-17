@@ -1365,7 +1365,7 @@ function updateCones(frame: FrameSpec, t: number): void {
       continue;
     }
     const s0 = segs.length, b0 = bands.length;
-    const hex = burnStyle(r.plan, nodes[k]?.stage).hex;
+    const hex = MAP.cone;
     const paths = [];
     for (const x of cones.get(k)!) {
       const tr = trajectoryFrom(toStride7(x));
@@ -1375,8 +1375,8 @@ function updateCones(frame: FrameSpec, t: number): void {
       paths.push(path);
       segs.push(...anchorSegments(path.points, UNIT).map((a) => ({ ...a, hex })));
     }
-    // Issue #179: the corner flights (the most the error can be) drawn as lines, and nested fills (the bound, ±2σ,
-    // ±1σ) that step brighter toward the centre flight.
+    // Issue #179: the corner flights (the most the error can be) drawn as lines, and nested fills (CONE_SHELLS, from the
+    // bound in) that grow brighter toward the centre flight.
     const c = coneCenters.get(k);
     let center = null;
     if (c) {

@@ -86,7 +86,7 @@ class AnchoredLine {
 /**
  * The cones' filled envelopes (issue #179): overlapping triangle fans (paths.ts coneFill), max-blended so the
  * overlaps don't add up: a pixel takes the brightest fill over it, the stage color scaled by the shell's
- * opacity. Nested shells so read as a stepped gradient with hard edges. Drawn over a dark sky only.
+ * opacity. Many nested shells read as a smooth gradient with a hard outer edge. Drawn over a dark sky only.
  */
 class ConeFills {
   readonly group = new THREE.Group();

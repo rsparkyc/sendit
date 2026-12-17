@@ -282,17 +282,21 @@ export function anchorSegments(points: Float64Array, unit: number, maxVerts = 25
 
 /** The bound of a burn's error draws, 2√3 σ (core/src/mission/dispersion.rs DRAW_BOUND). */
 export const CONE_DRAW_BOUND = 2 * Math.sqrt(3);
+/** Shells in the cone's fill gradient (issue #179 follow-up): enough that max-blended steps read as smooth. */
+export const CONE_SHELL_COUNT = 10;
 /**
- * The cone's nested shells (issue #179): ±1σ, ±2σ and the bound, as shares of the ±2√3σ corner flights (scaled
- * toward the centre flight at matched times: exact in the linear regime), and the fill brightness of each. The
- * fills are max-blended (scene.ts ConeFills), so a pixel takes its innermost shell's brightness: a stepped
- * gradient, brightest near the centre flight, with a hard edge at each shell and at the bound.
+ * The cone's nested shells (issue #179): CONE_SHELL_COUNT envelopes from the ±2√3σ corner flights (scale 1, the
+ * bound) inward toward the centre flight (scaled at matched times: exact in the linear regime), with the fill
+ * brightness of each. The fills are max-blended (scene.ts ConeFills), so a pixel takes its innermost shell's
+ * brightness: with this many small steps the fill fades smoothly from the planned path out to the bound, where
+ * the outermost shell (and the corner flight lines) give a hard edge.
  */
-export const CONE_SHELLS: readonly { scale: number; opacity: number }[] = [
-  { scale: 1, opacity: 0.07 },
-  { scale: 2 / CONE_DRAW_BOUND, opacity: 0.13 },
-  { scale: 1 / CONE_DRAW_BOUND, opacity: 0.2 },
-];
+export const CONE_SHELLS: readonly { scale: number; opacity: number }[] = Array.from({ length: CONE_SHELL_COUNT }, (_, i) => {
+  const scale = 1 - i / CONE_SHELL_COUNT;
+  // Brightness rises from 0.06 at the bound to 0.24 nearest the centre, eased so the middle carries most of the ramp.
+  const u = 1 - scale;
+  return { scale, opacity: 0.06 + 0.18 * u * (2 - u) };
+});
 
 /** An anchored triangle mesh (positions relative to `anchor`, in render units). */
 export interface AnchoredMesh {
