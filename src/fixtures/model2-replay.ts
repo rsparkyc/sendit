@@ -24,4 +24,4 @@ export const PLAN = {
 };
 /** World fingerprint and replay digest recorded on V8 (Node, vitest). */
 export const DATA = '76a862ea';
-export const DIGEST = '4ca023ac13053da6'; // equal to the model-2 golden digest of test/mission-replay-api.test.ts (no sphere events in two days of Earth orbit)
+export const DIGEST = '5ce6b5e94a77f8c7'; // physics model 3 (burn execution errors, #165); model 2 was 4ca023ac13053da6

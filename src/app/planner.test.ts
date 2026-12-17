@@ -18,6 +18,9 @@ import { defaultInclination, launchOpportunities } from './transfer';
 
 // The planner on the Rust core (Node, wasm); skipped without a module (core-test-module.ts).
 const engine = await loadTestCore();
+// Burns flown exactly as commanded (no execution errors, physics model 3, #165): these checks are about the
+// nominal design (planner targeting, the samples' single-burn references, frozen pre-model-3 results).
+engine?.setExact(true);
 const out: FromPlanner[] = [];
 const core = engine ? plannerCore(engine, (m) => out.push(m)) : null!;
 const DAY = 86400;

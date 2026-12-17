@@ -527,7 +527,7 @@ pub extern "C" fn engine_preview_begin(ptr: *const u8, len: usize) -> u32 {
         let Some(&base) = en.snap_starts.get(k) else { return 2 };
         let limit = (p.epoch + b.start).min(base);
         let Some(snap) = en.snaps.iter().rev().find(|s| s.t < limit).copied() else { return 2 };
-        match crate::mission::engine::Preview::start(&p, &mut en.world, &snap, per_step) {
+        match crate::mission::engine::Preview::start_with(&p, &mut en.world, &snap, per_step, if en.exact { crate::mission::dispersion::Dispersion::None } else { crate::mission::dispersion::Dispersion::Actual }) {
             Ok(pv) => {
                 en.preview = Some(pv);
                 en.result[0] = snap.t;
