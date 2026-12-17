@@ -15,6 +15,7 @@
  * Labels and markers are DOM elements positioned each frame (see labels.ts).
  */
 import * as THREE from 'three';
+import { Starfield } from './starfield';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
@@ -256,6 +257,7 @@ export class SceneView {
   readonly renderer: THREE.WebGLRenderer;
   readonly camera: THREE.PerspectiveCamera;
   private readonly scene = new THREE.Scene();
+  private readonly stars = new Starfield();
   private readonly bodies: THREE.Mesh[] = [];
   private readonly paths: AnchoredLine[] = [];
   private readonly trajectory: AnchoredLine;
@@ -282,6 +284,7 @@ export class SceneView {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true, stencil: true });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     this.renderer.setClearColor(0x05070b);
+    this.scene.background = this.stars.texture;
     this.camera = new THREE.PerspectiveCamera(50, 1, 1e-3, 1e12);
     this.camera.up.set(0, 0, 1);
     this.lightBody = lightBody;
@@ -329,6 +332,7 @@ export class SceneView {
 
   resize(w: number, h: number): void {
     this.renderer.setSize(w, h, false);
+    this.stars.resize(w, h, this.renderer.getPixelRatio());
     this.burnArcs.setResolution(w, h);
     this.cones.setResolution(w, h);
     this.camera.aspect = w / h;
