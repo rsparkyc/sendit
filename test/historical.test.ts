@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { HISTORICAL } from '../src/mission/historical';
-import solved from '../src/mission/data/historical-plans.json';
+import solved from '../src/mission/data/historical-plans.json' with { type: 'json' };
 import { coreEngine } from './helpers/real-world';
 import { REPLAY_SAMPLE_STRIDE } from '../src/app/mission-layer';
 

@@ -5,7 +5,7 @@
  * core; its fingerprint is computed there from the same data (core/src/mission,
  * core/data/mission-data.json "fingerprint").
  */
-import missionData from '../../core/data/mission-data.json';
+import missionData from '../../core/data/mission-data.json' with { type: 'json' };
 
 /**
  * Version of the physics MODEL (force model, integrator, event finder) that a

@@ -12,7 +12,7 @@ import { decodePlan, encodePlan, planErrors, REPLAY_SAMPLE_STRIDE, WORLD_FINGERP
 import { conformance, initialPlan, isHistorical, launchOf, missionById, missionForLoadedPlan, withLaunch, withLaunchRule, type MissionEntry } from './missions';
 // The references as flown before burn execution errors (physics model 3, #165): re-entered as nodes, a burn's
 // commanded values change in the last bits and its errors re-roll, so they are flown exactly (setExact below).
-import solutions from '../../test/fixtures/campaign-solutions-model2.json';
+import solutions from '../../test/fixtures/campaign-solutions-model2.json' with { type: 'json' };
 import { addNode, nodesOf, updateNode, type Vec3 } from './nodes';
 import { BODY_DATA, sourcedEphemeris } from './physics';
 import { loadTestCore } from './core-test-module';

@@ -39,7 +39,7 @@ import { WORLD_FINGERPRINT } from '../../src/mission/world';
 import { J2000_BODIES } from '../../src/physics/solar-system';
 import type { Burn } from '../../src/physics/types';
 import { coreEngine, installCorePropagator, realEphemeris } from './real-world';
-import iauRotation from '../../src/data/iau-rotation.json';
+import iauRotation from '../../src/data/iau-rotation.json' with { type: 'json' };
 import { DEG, sincos } from '../../src/physics/dmath';
 
 if (!realEphemeris || !coreEngine) throw new Error('campaign solver: no core module (run core/scripts/build-web.sh, or set CORE_WASM)');

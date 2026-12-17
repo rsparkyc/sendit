@@ -14,7 +14,7 @@
  *
  * DETERMINISM: + - * / floor and a table lookup only: a pure function of t.
  */
-import data from '../data/iau-rotation.json';
+import data from '../data/iau-rotation.json' with { type: 'json' };
 
 /**
  * Earth's IAU constants, from the one generated source the physics and the

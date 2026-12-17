@@ -12,7 +12,7 @@
  *
  * When PHYSICS_MODEL or the data changes, regenerate DIGEST (and say why).
  */
-export const MODEL = 2;
+export const MODEL = 3;
 /** Plan without its data fingerprint (the page and the test fill in their world's). */
 export const PLAN = {
   epoch: 8.5e8,

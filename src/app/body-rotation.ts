@@ -17,7 +17,7 @@
  * planetocentric east longitude lon and latitude lat is the direction
  * (cos lat cos lon, cos lat sin lon, sin lat).
  */
-import data from '../data/iau-rotation.json';
+import data from '../data/iau-rotation.json' with { type: 'json' };
 
 const DEG = Math.PI / 180;
 const DAY = 86400;

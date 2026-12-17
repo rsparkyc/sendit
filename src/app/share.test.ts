@@ -53,7 +53,7 @@ describe('share link', () => {
     const old = { ...plan, model: PHYSICS_MODEL - 1, data: '2cb83544' };
     const link = parsePlanHash(planHash('lunar-flyby', old)!, FP);
     expect(link.plan).not.toBeNull();
-    expect(link.mismatch).toMatch(/^This link was made for an older version of the game \(physics model 1, data 2cb83544\)/);
+    expect(link.mismatch!.startsWith(`This link was made for an older version of the game (physics model ${PHYSICS_MODEL - 1}, data 2cb83544)`)).toBe(true);
     expect(link.mismatch).toMatch(/refused \(outcome: version mismatch\)/);
     expect(versionNotice(old, FP, 'saved')).toMatch(/^Your saved plan was made for an older version of the game/);
     expect(versionNotice({ ...plan, model: PHYSICS_MODEL + 1 }, FP, 'saved')).toMatch(/a newer version/);

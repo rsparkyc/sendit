@@ -17,7 +17,7 @@
  * When PHYSICS_MODEL, the data or the ascent model changes, regenerate the
  * values (and say why).
  */
-export const MODEL = 2;
+export const MODEL = 3;
 /** Plan without its data fingerprint (the page and the test fill in their world's). */
 export const PLAN = {
   epoch: 852884584.4447339,
@@ -38,4 +38,4 @@ export const PLAN = {
 /** Recorded on V8 (Node, vitest): world fingerprint, replay digest, and the ascent's results as IEEE-754 hex. */
 export const DATA = '76a862ea';
 export const DIGEST = '044754229603fa74'; // physics model 3 (burn execution errors, #165); model 2 was e0410b5de464b677
-export const ASCENT_HEX = { upperPropellant: '40d07951053aeccc', deltaV: '40c176bac81447b9', totalDeltaV: '40c7e8f53264ac73' };
+export const ASCENT_HEX = { upperPropellant: '40d07951053aeccc', deltaV: '40c176bac81447b9', totalDeltaV: '40c7e8ec1990775a' }; // totalDeltaV: model 3 (the burns' errors); model 2 was 40c7e8f53264ac73

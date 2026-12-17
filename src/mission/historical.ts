@@ -9,7 +9,7 @@
  * mechanism for plans that were never flown: a pre-built showcase, solved offline the same way
  * (test/l1-solve.test.ts), view-only, unscored, listed apart from the historical ones.
  */
-import solved from './data/historical-plans.json';
+import solved from './data/historical-plans.json' with { type: 'json' };
 import { decodePlan, type MissionPlan, type Spacecraft } from './plan';
 import { vehicleSpec } from './vehicles';
 

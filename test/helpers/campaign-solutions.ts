@@ -9,8 +9,8 @@
 import { launchToParams } from '../../src/mission/launch';
 import type { CompleteMission } from '../../src/mission/objectives';
 import { makePlan, type MissionPlan, type PlanBurn, type PlanSeparation } from '../../src/mission/plan';
-import data from '../fixtures/campaign-solutions.json';
-import model2 from '../fixtures/campaign-solutions-model2.json';
+import data from '../fixtures/campaign-solutions.json' with { type: 'json' };
+import model2 from '../fixtures/campaign-solutions-model2.json' with { type: 'json' };
 
 export interface Solution {
   /** [liftoff TDB s, azimuth deg, parking altitude m]. */

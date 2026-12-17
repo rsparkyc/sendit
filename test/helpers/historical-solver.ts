@@ -19,7 +19,7 @@ import { solveLambert } from '../../src/planning/lambert';
 import { cross, dot, norm, unit, ECLIPTIC_POLE_ICRF, type Vec3 } from '../../src/planning/kepler';
 import { asymptotePlaneNormals, launchSite, planeCrossings } from '../../src/mission/launch';
 import { ascentFor, bodyIdx, burnTime, eph, insertion, launchForAsymptote, launchPlan, planBurn, refRadius, replay, stateAt, type LaunchChoice } from './campaign-solver';
-import iauRotation from '../../src/data/iau-rotation.json';
+import iauRotation from '../../src/data/iau-rotation.json' with { type: 'json' };
 
 export const DAY = 86400;
 const G0 = 9.80665;
