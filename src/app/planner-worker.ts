@@ -71,6 +71,7 @@ self.onmessage = async (ev: MessageEvent<ToPlanner>) => {
     if (m.type === 'porkchop') await c.porkchop(m.id, m.req);
     else if (m.type === 'departure') c.departure(m);
     else if (m.type === 'correct') await c.correct(m);
+    else if (m.type === 'trims') await c.trims(m);
     else if (m.type === 'chain') c.chain(m);
   } catch (e) {
     post({ type: 'error', id: m.id, message: e instanceof Error ? e.message : String(e) });

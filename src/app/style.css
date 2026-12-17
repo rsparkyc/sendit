@@ -521,6 +521,10 @@ html.touch .planner .pl-input { font-size: 16px; }
 .planner .pl-op.blocked { opacity: 0.5; cursor: not-allowed; }
 .planner .pl-ok { font-size: 13px; padding: 6px 8px; border-radius: 4px; background: rgba(125, 255, 176, 0.08); border: 1px solid rgba(125, 255, 176, 0.35); }
 .planner .pl-fail { font-size: 13px; padding: 6px 8px; border-radius: 4px; background: rgba(255, 60, 60, 0.12); border: 1px solid rgba(255, 110, 110, 0.5); color: #ffb0b0; }
+.planner .pl-flown { margin-top: 4px; }
+.planner .pl-check { display: flex; align-items: center; gap: 6px; font-size: 13px; margin: 4px 0; }
+.planner .pl-trims:not(:empty) { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.planner .pl-log pre { font-size: 11px; white-space: pre-wrap; margin: 4px 0 0; }
 .planner .pl-warn { font-size: 12px; padding: 6px 8px; border-radius: 4px; background: rgba(255, 207, 107, 0.1); border: 1px solid rgba(255, 207, 107, 0.45); color: var(--warn); margin: 0; }
 .planner .pl-result { display: grid; gap: 6px; overflow-x: auto; }
 .planner .pl-table { border-collapse: collapse; font: 12px var(--mono); width: 100%; }

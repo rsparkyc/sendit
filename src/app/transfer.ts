@@ -112,6 +112,38 @@ export function measuredClosest(events: readonly TrajectoryEvent[], body: string
   return best;
 }
 
+/**
+ * How close to the requested closest-approach altitude the flight as flown (with burn execution errors) must
+ * pass for the planner to call it on target, m: 5 % of the altitude, at least 10 km (the corrector's own
+ * acceptance for the exact design is the same, then 10 km / 5 %).
+ */
+export function flownTolerance(altitude: number): number {
+  return Math.max(10e3, 0.05 * altitude);
+}
+
+/** A measured closest approach meets an altitude request (as flown). */
+export function onTarget(meas: { altitude: number; impact: boolean } | null, altitude: number): boolean {
+  return !!meas && !meas.impact && Math.abs(meas.altitude - altitude) <= flownTolerance(altitude);
+}
+
+/**
+ * Times (s TDB) of the correction trims in a coast from `from` (after the burn and any separation) to an
+ * encounter at `tEnc`, the way flight projects plan their TCMs: an early trim (5 % of the way, between 2 h and
+ * 10 days) that removes most of the departure's error while it is cheap, a midcourse trim at 75 % (coasts of
+ * 10 days or more), and a late one shortly before the encounter (2 days, or a tenth of the coast if shorter).
+ */
+export function trimTimes(from: number, tEnc: number): number[] {
+  const span = tEnc - from;
+  if (!(span > 4 * 3600)) return [];
+  const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+  const early = from + clamp(0.05 * span, Math.min(2 * 3600, 0.2 * span), 10 * 86400);
+  const late = tEnc - Math.min(2 * 86400, 0.1 * span);
+  const out = [early];
+  if (span >= 10 * 86400) out.push(from + 0.75 * span);
+  if (late > out[out.length - 1] + 0.05 * span) out.push(late);
+  return out;
+}
+
 export interface LaunchOpportunity {
   /** Liftoff, s TDB. */
   t: number;

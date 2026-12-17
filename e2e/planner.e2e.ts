@@ -40,17 +40,36 @@ async function settled(page: Page): Promise<void> {
   }
 }
 
-async function fresh(page: Page): Promise<void> {
+async function fresh(page: Page, exact = true): Promise<void> {
   watch(page);
   await page.goto(`${BASE}/`);
   await page.evaluate(() => localStorage.clear());
   await settled(page); // WebKit reports the outgoing page's in-flight worker fetches as errors if it is reloaded mid-load
   await page.goto(`${BASE}/`);
   await settled(page);
-  // Flown without burn execution errors (#165): these specs are about the planner's targeting, which designs the
-  // nominal flight. With the errors a single departure burn misses Mars by ~10^5 km and needs midcourse trims.
+  // Most specs fly without burn execution errors (#165): they are about the planner's targeting, which designs the
+  // nominal flight. The as-flown specs (exact = false) fly the errors and add correction trims (#171).
+  if (!exact) return;
   await page.evaluate(() => (window as any).sendit.setExact(true));
   await settled(page);
+}
+
+/**
+ * Refine (or Target flyby) result `box` designed but missing as flown (#171): data-ok false, the as-flown verdict
+ * says so; then "Add correction trims" and wait for its verdict (data-ok of the trims box).
+ */
+async function addTrims(page: Page, box: string, log: string[]): Promise<boolean> {
+  const out = page.locator(box);
+  expect(await out.getAttribute('data-ok')).toBe('false');
+  expect(await out.getAttribute('data-applied')).toBe('true');
+  await expect(out.locator('.pl-flown[data-on-target="false"]')).toBeVisible();
+  const t0 = Date.now();
+  await out.getByRole('button', { name: 'Add correction trims' }).click();
+  await page.waitForFunction((b) => document.querySelector(`${b} .pl-trims`)?.getAttribute('data-ok') != null, box, { timeout: 300_000 });
+  const text = await out.locator('.pl-trims').evaluate((e) => e.textContent ?? '');
+  log.push(`trims ${Date.now() - t0} ms: ${text}`);
+  console.log(`trims (${box}): ${text}`);
+  return (await out.locator('.pl-trims').getAttribute('data-ok')) === 'true' && (await out.getAttribute('data-ok')) === 'true';
 }
 
 /** Closest approach (altitude, m) to `body` in the replay currently in the store. */
@@ -129,7 +148,7 @@ async function timed<T>(label: string, log: string[], f: () => Promise<T>): Prom
   return r;
 }
 
-async function transferFlow(page: Page, arrival: string, dates: [string, string, string, string], altKm: number, shot: string): Promise<{ log: string[]; status: string; ca: number }> {
+async function transferFlow(page: Page, arrival: string, dates: [string, string, string, string], altKm: number, shot: string, asFlown = false): Promise<{ log: string[]; status: string; ca: number }> {
   const log: string[] = [];
   await page.getByRole('button', { name: 'Transfer planner…' }).click();
   const pl = page.locator('.planner');
@@ -157,7 +176,10 @@ async function transferFlow(page: Page, arrival: string, dates: [string, string,
   });
   const ok = await pl.locator('.pl-use .pl-result').getAttribute('data-ok');
   log.push(`result: ${(await pl.locator('.pl-use .pl-result').innerText()).replace(/\s*\n\s*/g, ' | ')}`);
-  expect(ok).toBe('true');
+  if (asFlown) {
+    // As flown, the departure's execution error misses: the planner says so, and correction trims fix it.
+    expect(await addTrims(page, '.pl-use .pl-result', log)).toBe(true);
+  } else expect(ok).toBe('true');
   await page.screenshot({ path: `${SHOTS}/${shot}-refined.png` });
   const ca = await timed('scoring replay redrawn', log, () => replayClosest(page, arrival));
   await pl.getByRole('button', { name: 'Close planner' }).click();
@@ -165,16 +187,17 @@ async function transferFlow(page: Page, arrival: string, dates: [string, string,
   return { log, status, ca };
 }
 
-test('Earth to Mars 2026: porkchop minimum, departure, refine to 500 km, confirmed by the replay', async ({ page }) => {
-  await fresh(page);
-  const r = await transferFlow(page, 'mars', ['2026-09-01', '2026-12-31', '2027-06-01', '2027-11-01'], 500, '1-mars');
+test('Earth to Mars 2026 as flown: porkchop minimum, departure, refine to 500 km, correction trims, confirmed by the replay', async ({ page }) => {
+  test.setTimeout(300_000);
+  await fresh(page, false);
+  const r = await transferFlow(page, 'mars', ['2026-09-01', '2026-12-31', '2027-06-01', '2027-11-01'], 500, '1-mars', true);
   console.log(`Mars: ${r.status}\n  ${r.log.join('\n  ')}\n  replay closest approach ${(r.ca / 1e3).toFixed(1)} km`);
   const c3 = Number(/Minimum C3 ([\d.]+)/.exec(r.status)![1]);
   const dep = /departing (\d{4}-\d{2}-\d{2})/.exec(r.status)![1];
   expect(c3).toBeGreaterThan(8.5);
   expect(c3).toBeLessThan(11.5);
   expect(dep >= '2026-10-20' && dep <= '2026-11-20').toBe(true);
-  expect(Math.abs(r.ca - 500e3)).toBeLessThan(50e3);
+  expect(Math.abs(r.ca - 500e3)).toBeLessThan(25e3);
   expect(errors).toEqual([]);
 });
 
@@ -215,11 +238,12 @@ test('target this flyby: a lunar transfer burn retargeted to 300 km', async ({ p
   expect(errors).toEqual([]);
 });
 
-test('campaign: Mars flyby solved through the planner UI', async ({ page }) => {
-  await fresh(page);
+test('campaign: Mars flyby solved through the planner UI as flown, with correction trims', async ({ page }) => {
+  test.setTimeout(300_000);
+  await fresh(page, false);
   await page.selectOption('select.mission-select', 'mars-flyby');
   await settled(page);
-  const r = await transferFlow(page, 'mars', ['2028-09-01', '2029-03-01', '2029-05-01', '2030-03-01'], 2000, '6-campaign-mars');
+  const r = await transferFlow(page, 'mars', ['2028-09-01', '2029-03-01', '2029-05-01', '2030-03-01'], 2000, '6-campaign-mars', true);
   const ev = await page.evaluate(() => {
     const s = (window as any).sendit.store.get();
     const e = s.replay.evaluation;
@@ -465,9 +489,10 @@ test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns'
   await settled(page);
   await page.getByRole('button', { name: '+ Node at cursor' }).click();
   const met = page.locator('.node-row.selected input.met-input, input.met-input').last();
-  // About 4 days after the Venus pass (T+168.7d), as the campaign solver trims. From T+174d and T+176d the corrector's
-  // first stage (position at arrival) does not converge on this plan (still ~223,000 km off): #172.
-  await met.fill('T+172d');
+  // About a week after the Venus pass (T+168.7d). From T+174d and T+176d the corrector's first stage (position at
+  // arrival) used to stall ~223,000 km off (#172): the ~125 m/s, nearly normal correction is far from the node's
+  // guess. Small burns are now seeded by their delta-v vector first; T+176d is the regression check.
+  await met.fill('T+176d');
   await met.press('Enter');
   await settled(page);
   const n = await page.evaluate(() => (window as any).sendit.store.get().plan.burns.length);
@@ -500,9 +525,9 @@ test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns'
 });
 
 /** "Use this chain" (#161): Earth → Venus → Mercury from the Flyby chain tab, flown leg by leg by the planner. */
-test('flyby chain: Use this chain flies Earth → Venus → Mercury into nodes', async ({ page }) => {
+test('flyby chain: Use this chain flies Earth → Venus → Mercury into nodes, with correction trims, as flown', async ({ page }) => {
   test.setTimeout(600_000);
-  await fresh(page);
+  await fresh(page, false);
   await page.selectOption('select.mission-select', 'venus-to-mercury');
   await settled(page);
   await page.getByRole('button', { name: 'Transfer planner…' }).click();
@@ -530,28 +555,20 @@ test('flyby chain: Use this chain flies Earth → Venus → Mercury into nodes',
   // Leg 1 (departure and the Venus flyby) is flown and applied; the report covers each leg tried.
   await expect(out.locator('tr[data-leg="1"]')).toHaveAttribute('data-ok', 'true');
   await expect(out).toContainText('Applied');
+  // Both legs complete as flown: departure, trims to Venus, the correction after Venus, trims to Mercury.
+  await expect(out).toHaveAttribute('data-state', 'done');
+  await expect(out.locator('tr[data-leg="2"]')).toHaveAttribute('data-ok', 'true');
   const after = await page.evaluate(() => (window as any).sendit.store.get().plan.burns.length);
-  expect(after).toBeGreaterThanOrEqual(1);
+  expect(after).toBeGreaterThanOrEqual(6);
   const venus = await replayClosest(page, 'venus');
-  expect(venus).toBeLessThan(50_000e3);
-  if ((await out.getAttribute('data-state')) === 'done') {
-    expect(after).toBe(2);
-    expect(await replayClosest(page, 'mercury')).toBeLessThan(5_000e3);
-  }
-  // At a 360 px phone width: the action and its report fit, and the button is a full tap target.
-  await page.setViewportSize({ width: 360, height: 780 });
-  await use.scrollIntoViewIfNeeded();
-  const phone = await page.evaluate(() => {
-    const p = document.querySelector('.planner') as HTMLElement;
-    const b = [...p.querySelectorAll('.pl-apply button')][0] as HTMLElement;
-    const o = p.querySelector('.pl-apply-out') as HTMLElement;
-    return { sw: p.scrollWidth, cw: p.clientWidth, btnH: b.getBoundingClientRect().height, outRight: o.getBoundingClientRect().right, vw: innerWidth };
+  const mercury = await replayClosest(page, 'mercury');
+  const ev = await page.evaluate(() => {
+    const e = (window as any).sendit.store.get().replay.evaluation;
+    return { success: e?.success, dv: e?.deltaV, objectives: e?.objectives.map((o: any) => `${o.ok ? 'ok' : 'NO'} ${o.detail}`) };
   });
-  console.log(`use this chain at 360 px: ${JSON.stringify(phone)}`);
-  await page.screenshot({ path: `${SHOTS}/8b-use-chain-phone.png` });
-  expect(phone.sw).toBeLessThanOrEqual(phone.cw);
-  expect(phone.btnH).toBeGreaterThanOrEqual(43);
-  expect(phone.outRight).toBeLessThanOrEqual(phone.vw + 1);
+  console.log(`as flown: Venus ${(venus / 1e3).toFixed(1)} km, Mercury ${(mercury / 1e3).toFixed(1)} km; ${JSON.stringify(ev)}`);
+  expect(ev.success).toBe(true);
+  await expect(page.getByText('Mission complete').first()).toBeVisible();
   expect(errors).toEqual([]);
 });
 

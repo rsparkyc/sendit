@@ -989,6 +989,27 @@ is a pure function of them, so replay stays deterministic and the server checks 
   after each replay. Moving the time cursor past a burn's cutoff removes its cone: from
   there on the line is the flight actually flown, and later burns' cones start from it.
   The editor and the gizmo show each burn's 1σ precision in m/s.
+- **The planner reports the flight as flown** (#171). Refine and Target flyby design the
+  burn for the exact flight, then judge it by the scoring replay with every burn's error:
+  the result is on target (`data-ok`) only when the flown closest approach is within 5 % of
+  the requested altitude (at least 10 km). A burn that misses as flown is still applied
+  (it is the right design) and the result offers **Add correction trims**: midcourse trims
+  of the spacecraft in the coast before the encounter, an early one (5 % of the way, at most
+  10 days), one at 75 % and a late one 2 days out, plus final trims closer in (down to 2 h)
+  when the firing engine's cutoff error is too coarse for the request. The spacecraft fires
+  them (a separation is added a day after the burn when a lower stage is still attached),
+  on its most precise engine. Each trim is an inertial node whose delta-v vector is solved
+  (minimum-norm Newton on the B-plane, then an altitude secant) from the state actually
+  flown before it; the last one is iterated against the scoring replay with its own error
+  included. "Use this chain" adds them for each leg (a checkbox, on by default) and counts a
+  leg only when it is on target as flown. Solved as flown: Earth to Mars 2026 (sandbox,
+  500 km: 293,220 km as refined, 511 km with five trims, 45 m/s), the campaign Mars flyby
+  and Venus to Mercury through "Use this chain" (5,939 km and 507 km, 10 m/s of trims).
+- **Target flyby from a small node** (#172). The corrector's controls (two angles about
+  the burn's direction, duration, start) suit big burns; a few-m/s node whose correction
+  points far from its guess (Venus to Mercury from T+174d: about 125 m/s nearly normal to a
+  5 m/s prograde guess) stalled its first stage ~200,000 km off. Burns under 500 m/s are
+  now seeded by Newton on their delta-v vector first.
 - **References.** Each reference solution got spacecraft trims after its long coasts
   (`test/helpers/dispersion-repair.ts`, `REPAIR=1` in `test/campaign-solve.test.ts`), and
   the per-site limits were re-derived from them with the usual rule.
