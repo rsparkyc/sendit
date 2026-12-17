@@ -65,7 +65,7 @@ export const HISTORICAL_FACTS: Record<string, { title: string; vehicle: string; 
   messenger: {
     title: 'MESSENGER (2004-2011)',
     vehicle: 'delta-ii-7925h',
-    caveat: 'Deep-space manoeuvres are re-solved, not the flown ones (those were about 1.04 km/s in all, plus a 0.86 km/s insertion), and cost more here, so the model spacecraft is given about 60 kg more propellant than MESSENGER carried. Launch time of day differs (geometry of this launch model).',
+    caveat: 'Deep-space manoeuvres are re-solved, not the flown ones (those were about 1.04 km/s in all, plus a 0.86 km/s insertion), and cost more here, so the model spacecraft is given about 60 kg more propellant than MESSENGER carried. Launch time of day differs (geometry of this launch model). Small trajectory-correction trims before each flyby take out the burns\' execution errors, as the real mission\'s TCMs did.',
     description: 'NASA/JHUAPL MESSENGER reached Mercury orbit by losing speed through six planetary flybys: Earth once, Venus twice and Mercury three times, with five deep-space manoeuvres between them, before a 15-minute insertion burn in March 2011.',
     events: [
       { label: 'Earth flyby', date: '2005-08-02T19:13Z', altitudeKm: 2347 },
@@ -80,7 +80,7 @@ export const HISTORICAL_FACTS: Record<string, { title: string; vehicle: string; 
   parker: {
     title: 'Parker Solar Probe (2018-2024)',
     vehicle: 'delta-iv-heavy-star48bv',
-    caveat: 'Parker flew its tour with only small trajectory corrections; this reconstruction needs larger ones between flybys because its flyby geometry was solved approximately. Flyby altitudes are free to differ from the flown ones where that saves propellant, and the model spacecraft carries about 55 kg more propellant than Parker did.',
+    caveat: 'Parker flew its tour with only small trajectory corrections; this reconstruction needs larger ones between flybys because its flyby geometry was solved approximately. Flyby altitudes are free to differ from the flown ones where that saves propellant, and the model spacecraft carries about 55 kg more propellant than Parker did. Small trims before each flyby take out the burns\' execution errors.',
     description: 'NASA/JHUAPL Parker Solar Probe left Earth with the highest launch energy of its time and then used seven Venus flybys, with no large engine burns, to lower its perihelion step by step to about 9.9 solar radii (6.9 million km from the Sun\'s centre) in December 2024.',
     events: [
       { label: 'Venus flyby 1', date: '2018-10-03T08:44Z', altitudeKm: 2548 },
@@ -98,7 +98,7 @@ export const HISTORICAL_FACTS: Record<string, { title: string; vehicle: string; 
     title: 'Earth–Moon L1 station (hypothetical)',
     vehicle: 'falcon-9',
     hypothetical: true,
-    caveat: 'The Falcon 9 upper stage flies the translunar injection, timed so the coast passes through L1; the probe matches L1\'s velocity there in one main-engine burn, then trims once a day with a 220 N thruster to stay on the point.',
+    caveat: 'The Falcon 9 upper stage flies the translunar injection, timed so the coast passes through L1, with a course correction on the way; the probe matches L1\'s velocity there in one main-engine burn, then trims once a day with a 220 N thruster to stay on the point.',
     description: 'A hypothetical mission, never flown: a probe launched from Cape Canaveral parks at the Earth–Moon L1 point, about 58 000 km short of the Moon on the Earth–Moon line, and holds there for 60 days with small daily trim burns.',
     events: [],
   },

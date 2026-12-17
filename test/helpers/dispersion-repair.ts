@@ -43,7 +43,7 @@ export function exact<T>(f: () => T): T {
 }
 
 /** Position (barycentric) at absolute time t: the plan flown up to t, actual errors unless inside exact(). */
-function posAt(p: MissionPlan, t: number): number[] | null {
+export function posAt(p: MissionPlan, t: number): number[] | null {
   const q: MissionPlan = { ...p, duration: t - p.epoch, burns: p.burns.filter((b) => b.start < t - p.epoch), separations: (p.separations ?? []).filter((x) => x.time < t - p.epoch) };
   const r = coreReplay(q).r;
   if (r.outcome !== 'completed') return null;
@@ -62,28 +62,28 @@ function solve3(J: number[][], e: number[]): number[] | null {
 }
 
 /** The plan with a spacecraft trim of delta-v vector x (m/s, inertial) starting at absolute t. */
-function withTrim(m: CompleteMission, p: MissionPlan, t: number, x: number[]): MissionPlan {
+function withTrim(m: CompleteMission, p: MissionPlan, t: number, x: number[], eng = 0): MissionPlan {
   const sc = scIndex(m);
   const st = stagesOf(m)[sc];
-  const e = st.engines[0];
+  const e = st.engines[eng];
   const mass = stackAt(m, p, t).mass;
   const dv = norm(x);
   const duration = Math.max(1e-3, (dv * mass) / e.thrust);
-  const b: PlanBurn = { start: t - p.epoch, duration, stage: sc, engine: 0, direction: dv > 0 ? [x[0], x[1], x[2]] : [1, 0, 0], frame: { kind: 'inertial' } };
+  const b: PlanBurn = { start: t - p.epoch, duration, stage: sc, engine: eng, direction: dv > 0 ? [x[0], x[1], x[2]] : [1, 0, 0], frame: { kind: 'inertial' } };
   return { ...p, burns: [...p.burns, b].sort((a, c) => a.start - c.start) };
 }
 
-/** Correct one trim at t so the actual flight is at `target` at time T. Returns the plan with it, or null. */
-export function solveTrim(m: CompleteMission, p: MissionPlan, t: number, T: number, target: number[], log: string[]): MissionPlan | null {
+/** Correct one trim at t (on the spacecraft's engine `eng`) so the actual flight is at `target` at time T. Returns the plan with it, or null. */
+export function solveTrim(m: CompleteMission, p: MissionPlan, t: number, T: number, target: number[], log: string[], eng = 0): MissionPlan | null {
   const h = 0.05;
-  const base = exact(() => withTrim(m, p, t, [h, 0, 0]));
+  const base = exact(() => withTrim(m, p, t, [h, 0, 0], eng));
   const r0 = exact(() => posAt(base, T));
   if (!r0) return null;
   const J: number[][] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
   for (let i = 0; i < 3; i++) {
     const x = [h, 0, 0];
     x[i] += h;
-    const ri = exact(() => posAt(withTrim(m, p, t, x), T));
+    const ri = exact(() => posAt(withTrim(m, p, t, x, eng), T));
     if (!ri) return null;
     for (let k = 0; k < 3; k++) J[k][i] = (ri[k] - r0[k]) / h;
   }
@@ -91,7 +91,7 @@ export function solveTrim(m: CompleteMission, p: MissionPlan, t: number, T: numb
   if (!before) return null;
   const miss0 = norm(sub(before, target));
   const evalAt = (x: number[]) => {
-    const q = withTrim(m, p, t, x);
+    const q = withTrim(m, p, t, x, eng);
     if (validatePlan(q).length) return null;
     const r = posAt(q, T);
     return r ? { q, x, e: sub(r, target), err: norm(sub(r, target)) } : null;
