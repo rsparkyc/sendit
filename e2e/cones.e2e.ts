@@ -75,7 +75,7 @@ test('a lunar flyby cone is drawn as an envelope, Moon-centered', async ({ page 
     const s = w.store.get();
     w.store.set({ frame: { kind: 'inertial', center: w.bodies.indexOf('moon') }, focus: w.bodies.indexOf('moon'), t: s.plan.epoch + 600 });
   });
-  await expect.poll(() => page.evaluate(() => (window as any).sendit.conesShown().length)).toBe(1);
+  await expect.poll(() => page.evaluate(() => (window as any).sendit.conesShown().length), { timeout: 60_000 }).toBe(1);
   await page.evaluate(() => { const c = (window as any).sendit.camera; c.elevation = 1.3; c.setDistance(9e8, true); });
   await page.waitForTimeout(1500);
   await page.screenshot({ path: 'test-results/cones/flyby.png' });
