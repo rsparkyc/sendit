@@ -46,6 +46,12 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
   engines (Chromium, WebKit, Firefox) and the server. Don't reorder floating-point operations or introduce
   fused multiply-add or fast-math anywhere in `core/src/` (or in `src/physics/`'s Chebyshev evaluation). A deliberate physics or
   mission-version change is a release (README, "Release: …").
+- **A release regenerates the leaderboard check plans in the same PR** (`scripts/leaderboard-check-plans.json`,
+  README "Re-verification" step 0). The release deploy skips the verdict check, so stale plans only fail on
+  the next automatic deploy.
+- **Cap display data sent from a worker to the page.** Point counts that scale with integrator steps can
+  reach the 4,000-step cap on sandbox plans with many parking-orbit revolutions (hundreds of thousands of
+  points); thin or resample to a fixed maximum before posting.
 - **American English spelling** in code, UI and docs (center, color, meter, catalog, -ize). Exceptions: data/fixture JSON, proper names and URLs (Guiana Space Centre), external API names (`aria-labelledby`, GitHub `cancelled()`).
 - **Desktop only.** Mobile support was dropped (Dec 2026): no phone layouts, tap-target sizes or phone
   viewport checks are required. Keep the UI usable with a mouse and keyboard on desktop browsers.
