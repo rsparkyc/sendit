@@ -661,6 +661,46 @@ function directLaunchIssues(siteId: string, params: readonly number[], add: (cod
   if (!(params[3] >= h0 && params[3] <= h1)) add('launch-altitude', 'start.params[3]', `start.params[3]: injection altitude must be in [${h0}, ${h1}] m, got ${params[3]}`);
 }
 
+/**
+ * BURN EXECUTION ERRORS (issue #165; physics model 3). Every flight-plan burn
+ * is flown with a small error that the core (core/src/mission/dispersion.rs)
+ * derives deterministically from a hash of the burn's exact commanded values,
+ * its index and the plan's mission context; the commanded values are kept as
+ * typed. Each engine falls in the first class whose maxThrust it is below:
+ *  - cutoffSigmaS: 1σ cutoff-timing error, s. It changes the impulse by
+ *    thrust × dt, so the speed error is about thrust × dt ÷ mass: a 4 kN probe
+ *    engine on 2.7 t about 0.1 m/s, a 100 kN upper stage on 25 t about
+ *    1 m/s, a 4 MN booster on 300 t about 10 m/s. Engines that cannot be shut
+ *    down (non-throttleable: they burn to depletion) have no cutoff error.
+ *  - pointingSigmaRad: 1σ pointing error per axis across the thrust direction.
+ * Defined here and generated into core/data/mission-data.json
+ * ("burnDispersion"), which the core reads: the editor's precision readout
+ * and the core use the same numbers. The ascent is not dispersed.
+ */
+export const BURN_DISPERSION: readonly { readonly maxThrust: number; readonly label: string; readonly cutoffSigmaS: number; readonly pointingSigmaRad: number }[] = [
+  { maxThrust: 50e3, label: 'probe', cutoffSigmaS: 0.07, pointingSigmaRad: (0.05 * Math.PI) / 180 },
+  { maxThrust: 1e6, label: 'upper stage', cutoffSigmaS: 0.25, pointingSigmaRad: (0.02 * Math.PI) / 180 },
+  { maxThrust: Infinity, label: 'booster', cutoffSigmaS: 0.8, pointingSigmaRad: (0.5 * Math.PI) / 180 },
+];
+
+/** The dispersion class of an engine. */
+export function dispersionClass(thrust: number): (typeof BURN_DISPERSION)[number] {
+  return BURN_DISPERSION.find((c) => thrust < c.maxThrust) ?? BURN_DISPERSION[BURN_DISPERSION.length - 1];
+}
+
+/**
+ * 1σ execution precision of a burn, m/s (display only): the cutoff error's
+ * speed (thrust × σt ÷ mass, none for engines that burn to depletion) and the
+ * pointing error across the burn (Δv × σθ per axis), combined as
+ * sqrt(along² + 2 across²).
+ */
+export function burnPrecision(engine: Pick<Engine, 'thrust' | 'throttleable'>, massAtStart: number, deltaV: number): { along: number; across: number; total: number } {
+  const c = dispersionClass(engine.thrust);
+  const along = engine.throttleable === false ? 0 : (engine.thrust * c.cutoffSigmaS) / massAtStart;
+  const across = Math.abs(deltaV) * c.pointingSigmaRad;
+  return { along, across, total: Math.sqrt(along * along + 2 * across * across) };
+}
+
 /** Highest parking-orbit altitude a launch start accepts, m. */
 export const MAX_PARKING_ALTITUDE = 2_000e3;
 

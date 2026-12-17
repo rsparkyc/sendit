@@ -23,7 +23,7 @@ The site has two pages:
   fixture replays and the short campaign missions' initial plans, and reports PASS only if
   every result matches the Float64 bits recorded on V8.
 
-## Force model (`core/src/`, `PHYSICS_MODEL` 2)
+## Force model (`core/src/`, `PHYSICS_MODEL` 3)
 
 Massive bodies (`nbody.rs`, Kahan-Li 8th-order symmetric composition, step 1/32 d):
 the Sun, Mercury, Venus, Earth, the Moon, the Mars system barycenter, Jupiter, Saturn,
@@ -962,6 +962,52 @@ re-verification so the old entries are processed and marked:
 ```sh
 node dist-server/leaderboard/admin.mjs reverify --mission venus-to-mercury --from 4 --dry-run
 node dist-server/leaderboard/admin.mjs reverify --mission venus-to-mercury --from 4
+```
+
+#### Release: burn execution errors (physics model 3; mission versions +1)
+
+Issue #165. Every flight-plan burn is now flown with a small execution error, so a plan's
+burns are no longer delivered exactly as typed. The commanded values stay exact; the error
+is a pure function of them, so replay stays deterministic and the server checks it.
+
+- **Error model** (`core/src/mission/dispersion.rs`, sigmas in `src/mission/plan.ts`
+  `BURN_DISPERSION`, generated into `core/data/mission-data.json`). Per engine class (by
+  thrust): a 1σ cutoff-timing error (probe below 50 kN 0.07 s, upper stage below 1 MN
+  0.25 s, booster 0.8 s), which changes the impulse by thrust × dt, so about 0.1 m/s for a
+  4 kN probe on 2.7 t, about 1 m/s for a 100 kN upper stage on 25 t and about 10 m/s for a
+  4 MN booster on 300 t; and a 1σ pointing error per axis across the thrust (probe 0.05°,
+  upper stage 0.02°, booster 0.5°). Engines that cannot be shut down (solids) have no
+  cutoff error. The cutoff error is applied as a thrust factor over the commanded window
+  (same impulse and propellant as a longer or shorter burn; the burn windows, and so the
+  no-overlap and separation rules, are unchanged). The ascent is not dispersed.
+- **Determinism.** SplitMix64 over the bit patterns of the burn's commanded values, its
+  index, and the plan's mission context (epoch and start); an Irwin-Hall (sum of four
+  uniforms) unit normal, bounded at ±3.46σ. Integer operations and + − × ÷ √ only, in the
+  order written in the module's header, which is the specification.
+- **The map** draws each burn's uncertainty cone: 8 more flights with that burn's error
+  re-drawn (display only), from the burn to the next one, computed in the replay worker
+  after each replay. Moving the time cursor past a burn's cutoff removes its cone: from
+  there on the line is the flight actually flown, and later burns' cones start from it.
+  The editor and the gizmo show each burn's 1σ precision in m/s.
+- **References.** Each reference solution got spacecraft trims after its long coasts
+  (`test/helpers/dispersion-repair.ts`, `REPAIR=1` in `test/campaign-solve.test.ts`), and
+  the per-site limits were re-derived from them with the usual rule.
+
+Plans made for model 2 are refused (version-mismatch, "made for an older version of the
+game"), as in the model 2 release, and every mission's version goes up by one
+(plane-change 3 -> 4, venus-to-mercury 5 -> 6, the others 4 -> 5), so every board starts
+empty. The automatic deploy's release gate stops on the version change: deploy with a manual
+run (Actions -> Deploy -> Run workflow, acknowledging it), then re-verify so the old entries
+are processed. Old plans fly with their burns' new errors and almost all miss; those are
+marked invalid with the reason, and a plan that still succeeds is carried over:
+
+```sh
+for m in plane-change:3 geo-from-leo:4 earth-escape:4 lunar-flyby:4 lunar-free-return:4 \
+         lunar-orbit:4 venus-flyby:4 mars-flyby:4 mars-orbit:4 venus-to-mercury:5 \
+         solar-escape:4 jupiter-saturn:4; do
+  node dist-server/leaderboard/admin.mjs reverify --mission "${m%%:*}" --from "${m##*:}" --dry-run
+done
+# then the same without --dry-run, repeated until it reports written: 0 and skipped: 0.
 ```
 
 ## Deploy pipeline

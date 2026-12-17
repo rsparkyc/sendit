@@ -52,6 +52,12 @@ export type FromReplay =
    * there, the trajectory before it is the last full replay's), up to `t`; `done` at the end of the flight.
    */
   | { type: 'preview'; id: number; from: number; samples: Float64Array; t: number; first: boolean; done: boolean; ms: number }
+  /**
+   * The uncertainty cone of burn `burn` of run `id` (display only, issue #165): flights of the run's plan with
+   * that burn's execution error re-drawn (`samples` per trajectory, REPLAY_SAMPLE_STRIDE numbers each), from
+   * before the burn to the next burn's start (or the end of the flight).
+   */
+  | { type: 'cone'; id: number; burn: number; trajectories: Float64Array[] }
   /** Drag preview `id` cannot resume (no full replay of the same plan before the burn): replay it in full. */
   | { type: 'preview-unavailable'; id: number }
   /** The core failed (load or run): the worker cannot fly anything from now on (each run answers with an error). */

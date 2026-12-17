@@ -15,6 +15,11 @@
  * makes of the fixture: `python3 scripts/gen-campaign-sites.py --check
  * campaign-solve-logs/refly`).
  *
+ * REPAIR=1 (burn execution errors, issue #165) re-flies the committed
+ * solutions with trims added by test/helpers/dispersion-repair.ts, so they
+ * succeed under their actual errors, and writes them as solved
+ * (LOGS_DIR/solve/, which gen-campaign-sites.py reads as usual).
+ *
  * Slow (tens of minutes; outer-planet flights take years of replay), so it
  * runs only with SOLVE=1. Use scripts/solve-campaign.sh, which builds the core
  * first and regenerates the tables afterwards:
@@ -31,6 +36,7 @@ import { SOLUTIONS, solutionPlan } from './helpers/campaign-solutions';
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined>; cwd(): string } }).process!.env;
 const SOLVE = !!ENV.SOLVE;
 const REFLY = !!ENV.REFLY;
+const REPAIR = !!ENV.REPAIR;
 const ONLY = ENV.ONLY ? ENV.ONLY.split(',') : null;
 const SITES = ENV.SITES ? ENV.SITES.split(',') : LAUNCH_SITES.map((s) => s.id);
 const LOGS = ENV.LOGS_DIR ?? 'campaign-solve-logs';
@@ -43,21 +49,33 @@ describe.skipIf(!SOLVE)('campaign reference solver', { timeout: 12 * 3_600_000 }
   }
   const { describeRun } = await import('./helpers/campaign-solver');
   const { SOLVERS, solutionLiteral } = await import('./helpers/campaign-solvers');
+  const { repairUntilOk } = await import('./helpers/dispersion-repair');
   const FS = 'node:fs';
   const { mkdirSync, writeFileSync } = (await import(/* @vite-ignore */ FS)) as { mkdirSync(p: string, o: { recursive: boolean }): void; writeFileSync(p: string, d: string): void };
   const DIR = `${LOGS}/${REFLY ? 'refly' : 'solve'}`;
   mkdirSync(DIR, { recursive: true });
   for (const m of CAMPAIGN) {
     if (ONLY && !ONLY.includes(m.id)) continue;
-    if (!ONLY && !REFLY && !SOLVERS[m.id]) continue;
+    if (!ONLY && !REFLY && !REPAIR && !SOLVERS[m.id]) continue;
     it(m.id, async () => {
-      const solve = REFLY ? (site: string): MissionPlan => solutionPlan(m, site, WORLD_FINGERPRINT) : SOLVERS[m.id];
+      const solve = REFLY
+        ? (site: string): MissionPlan => solutionPlan(m, site, WORLD_FINGERPRINT)
+        : REPAIR
+          ? (site: string): MissionPlan => {
+              const log: string[] = [];
+              try {
+                return repairUntilOk(m, solutionPlan(m, site, WORLD_FINGERPRINT), log).plan;
+              } finally {
+                console.log(`${m.id} @ ${site} repair:\n  ${log.join('\n  ')}`);
+              }
+            }
+          : SOLVERS[m.id];
       if (!solve) throw new Error(`${m.id}: no solver registered (test/helpers/campaign-solvers.ts)`);
       const out: Record<string, unknown> = {};
       const lines: string[] = [];
       for (const site of SITES) {
         if (!m.launchSites!.find((o) => o.site === site)?.offered) continue;
-        if (REFLY && !SOLUTIONS[m.id]?.[site]) continue;
+        if ((REFLY || REPAIR) && !SOLUTIONS[m.id]?.[site]) continue;
         const t0 = Date.now();
         try {
           const s = solutionLiteral(m, await solve(site));

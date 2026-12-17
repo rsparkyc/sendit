@@ -103,7 +103,8 @@ pub extern "C" fn run_section(section: u32, ptr: *const u8, len: usize) -> u32 {
         14 => crate::parity4::ascent(t, &crate::mission::mdata::MissionData::parse(crate::data::MISSION_JSON)),
         15 => {
             let asset = file("checkpoints-1950-2100.bin").expect("add_file the checkpoint asset first");
-            crate::parity4::replay(t, &crate::mission::mdata::MissionData::parse(crate::data::MISSION_JSON), &asset)
+            // Recorded by the model-2 build (MissionData::as_recorded): no burn execution errors.
+            crate::parity4::replay(t, &crate::mission::mdata::MissionData::parse(crate::data::MISSION_JSON).as_recorded(crate::mission::mdata::MissionData::FROZEN_MODEL), &asset)
         }
         16 => {
             let asset = file("checkpoints-1950-2100.bin").expect("add_file the checkpoint asset first");
@@ -368,6 +369,8 @@ struct Engine {
     snap_starts: Vec<f64>,
     /// The drag preview in progress (engine_preview_begin / engine_preview_step).
     preview: Option<crate::mission::engine::Preview>,
+    /// engine_set_exact: replays fly the burns without execution errors (reference tooling only).
+    exact: bool,
 }
 
 thread_local! {
@@ -383,7 +386,7 @@ pub extern "C" fn engine_new() -> u32 {
     let asset = file("checkpoints-1950-2100.bin");
     match crate::data::ephemeris(&w, asset.as_deref(), Some(&d.checkpoint_version)) {
         Ok((eph, fm)) => {
-            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d), result: [0.0; 10], snaps: Vec::new(), snap_starts: Vec::new(), preview: None }));
+            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d), result: [0.0; 10], snaps: Vec::new(), snap_starts: Vec::new(), preview: None, exact: false }));
             0
         }
         Err(m) => {
@@ -432,7 +435,8 @@ pub extern "C" fn engine_replay(ptr: *const u8, len: usize) -> u32 {
                 return 1;
             }
         };
-        let o = crate::mission::engine::replay_options_for(d, mission, &en.state0);
+        let mut o = crate::mission::engine::replay_options_for(d, mission, &en.state0);
+        o.exact = en.exact;
         let (r, s) = crate::mission::engine::replay_with_samples(&p, &mut en.world, &o, per_step);
         en.samples = s;
         let fs: Vec<String> = r.final_state.iter().map(|v| format!("{:016x}", v.to_bits())).collect();
@@ -474,7 +478,8 @@ pub extern "C" fn engine_replay_full(ptr: *const u8, len: usize) -> u32 {
                 return 1;
             }
         };
-        let o = crate::mission::engine::replay_options_for(d, mission, &en.state0);
+        let mut o = crate::mission::engine::replay_options_for(d, mission, &en.state0);
+        o.exact = en.exact;
         let starts: Vec<f64> = p.burns.iter().map(|b| p.epoch + b.start).collect();
         let until = starts.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let (r, s, snaps) = crate::mission::engine::replay_with_snapshots(&p, &mut en.world, &o, per_step, until);
@@ -561,6 +566,80 @@ pub extern "C" fn engine_preview_step(max_steps: u32) -> u32 {
                 3
             }
         }
+    })
+}
+
+/// Reference tooling only (test/helpers/dispersion-repair.ts): 1 makes engine_replay and engine_replay_full
+/// fly every burn exactly as commanded, without its execution error (mission/dispersion.rs); 0 (the default,
+/// and what the app always uses) flies them as the scoring replay and the verifier do.
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_set_exact(on: u32) {
+    ENGINE.with(|e| e.borrow_mut().as_mut().expect("engine_new first").exact = on != 0)
+}
+
+/// One trajectory of the map's uncertainty cone (display only): input "per step\nburn index\nsample\nt stop
+/// (absolute s)\nmax steps\nencoded plan". Flies the plan from the last snapshot the last engine_replay_full
+/// took before that burn's start (the caller passes the same plan), with every burn's actual execution error
+/// except that burn's, which takes display sample `sample` (mission/dispersion.rs Dispersion::Sample), up to
+/// t stop or max steps. Samples (STRIDE numbers each, t <= t stop) in engine_samples_ptr/len. Returns 0, 1 the
+/// plan did not decode or the flight failed (reason in the report), 2 no snapshot before that burn.
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_cone(ptr: *const u8, len: usize) -> u32 {
+    let t = text(ptr, len);
+    let mut f = t.splitn(6, '\n');
+    let per_step: u32 = f.next().unwrap_or("2").parse().unwrap_or(2).max(1);
+    let k: usize = f.next().unwrap_or("").parse().unwrap_or(usize::MAX);
+    let sample: u32 = f.next().unwrap_or("0").parse().unwrap_or(0);
+    let t_stop: f64 = f.next().unwrap_or("").parse().unwrap_or(f64::INFINITY);
+    let max_steps: u64 = f.next().unwrap_or("").parse().unwrap_or(20_000);
+    let plan = f.next().unwrap_or("");
+    ENGINE.with(|e| {
+        let mut g = e.borrow_mut();
+        let en = g.as_mut().expect("engine_new first");
+        en.samples.clear();
+        let p = match crate::mission::plan::decode_plan(plan, en.world.d) {
+            Ok(p) => p,
+            Err(m) => {
+                REPORT.with(|rep| *rep.borrow_mut() = m);
+                return 1;
+            }
+        };
+        let Some(b) = p.burns.get(k) else {
+            REPORT.with(|rep| *rep.borrow_mut() = format!("no burn {k}"));
+            return 1;
+        };
+        let start = p.epoch + b.start;
+        let Some(snap) = en.snaps.iter().rev().find(|s| s.t < start).copied() else { return 2 };
+        let mode = crate::mission::dispersion::Dispersion::Sample { burn: k, sample };
+        let mut pv = match crate::mission::engine::Preview::start_with(&p, &mut en.world, &snap, per_step, mode) {
+            Ok(pv) => pv,
+            Err(m) => {
+                REPORT.with(|rep| *rep.borrow_mut() = m);
+                return 1;
+            }
+        };
+        let mut out = Vec::new();
+        let mut left = max_steps;
+        while left > 0 && pv.t() < t_stop {
+            let n = left.min(500);
+            left -= n;
+            match pv.advance(&mut en.world, n, &mut out) {
+                Ok(false) => {}
+                Ok(true) => break,
+                Err(m) => {
+                    REPORT.with(|rep| *rep.borrow_mut() = m);
+                    break;
+                }
+            }
+        }
+        let stride = crate::mission::engine::STRIDE;
+        let mut n = out.len() / stride;
+        while n > 0 && out[(n - 1) * stride] > t_stop {
+            n -= 1;
+        }
+        out.truncate(n * stride);
+        en.samples = out;
+        0
     })
 }
 

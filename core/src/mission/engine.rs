@@ -8,7 +8,7 @@ use crate::mission::events::StepEnv;
 use crate::mission::mdata::MissionData;
 use crate::mission::objectives::mission_replay_options;
 use crate::mission::ascent::mass_above;
-use crate::mission::replay::{plan_burns, replay, MissionWorld, ReplayOptions, ReplayResult};
+use crate::mission::replay::{replay, MissionWorld, ReplayOptions, ReplayResult};
 use crate::spacecraft::{Burn, Propagation, PropagateOptions, StepView};
 use crate::cheb::ChebEphemeris;
 use crate::mission::sandbox::sandbox_spheres;
@@ -135,7 +135,12 @@ pub struct Preview {
 
 impl Preview {
     pub fn start(plan: &Plan, world: &mut MissionWorld<'_>, snap: &Snapshot, per_step: u32) -> Result<Preview, String> {
-        let burns = plan_burns(plan, world.d)?;
+        Self::start_with(plan, world, snap, per_step, crate::mission::dispersion::Dispersion::Actual)
+    }
+
+    /// start, flying the plan's burns with the given execution errors (the map's cone samples one burn).
+    pub fn start_with(plan: &Plan, world: &mut MissionWorld<'_>, snap: &Snapshot, per_step: u32, mode: crate::mission::dispersion::Dispersion) -> Result<Preview, String> {
+        let burns = crate::mission::replay::plan_burns_with(plan, world.d, mode)?;
         let t1 = plan.epoch + plan.duration;
         let mut ends: Vec<f64> = Vec::new();
         for x in plan.separations.iter().flatten() {

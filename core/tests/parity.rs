@@ -133,7 +133,8 @@ fn ascent() {
 }
 #[test]
 fn replay() {
-    let d = sendit_core::mission::mdata::MissionData::parse(sendit_core::data::MISSION_JSON);
+    // Recorded by the model-2 build (MissionData::as_recorded): no burn execution errors.
+    let d = sendit_core::mission::mdata::MissionData::parse(sendit_core::data::MISSION_JSON).as_recorded(sendit_core::mission::mdata::MissionData::FROZEN_MODEL);
     check(sendit_core::parity4::replay(&read("replay.txt"), &d, &asset()));
 }
 #[test]

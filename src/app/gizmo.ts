@@ -32,7 +32,7 @@ import { GIZMO } from './palette';
 
 export interface GizmoHost {
   /** Delta-v of node i (m/s, in its frame) and whether its frame is inertial; null if there is no such node. */
-  node(i: number): { dv: readonly number[]; t: number; inertial: boolean } | null;
+  node(i: number): { dv: readonly number[]; t: number; inertial: boolean; precision?: number } | null;
   /** A drag starts (open an undo step) or ends (close it). */
   gesture(open: boolean): void;
   /** Set node i's delta-v (one coalesced undo step per drag). */
@@ -262,6 +262,7 @@ export class ManeuverGizmo {
   readonly root: HTMLElement;
   private readonly handles: { def: HandleDef; el: HTMLElement; label: HTMLElement }[] = [];
   private readonly grip: HTMLElement;
+  private readonly prec: HTMLElement;
   /** A faint line per axis through the node, minus end to plus end. */
   private readonly lines: HTMLElement[] = [];
   /** Where the handles are (offsets from the node, px), from the last projected axes. */
@@ -302,6 +303,9 @@ export class ManeuverGizmo {
     this.grip.style.setProperty('--gz', GIZMO.time);
     this.grip.addEventListener('pointerdown', (e) => this.timeDown(e));
     this.root.append(this.grip);
+    // The burn's 1σ execution error (issue #165), under the grip.
+    this.prec = el('div', { className: 'gz-prec', dataset: { testid: 'gizmo-precision' } });
+    this.root.append(this.prec);
     for (const t of [...this.handles.map((h) => h.el), this.grip]) {
       t.addEventListener('pointermove', (e) => this.move(e));
       t.addEventListener('pointerup', (e) => this.up(e));
@@ -364,6 +368,9 @@ export class ManeuverGizmo {
       this.spots = layoutHandles(axes);
       this.layout();
     }
+    const pt = n.precision === undefined ? '' : `±${n.precision < 10 ? n.precision.toPrecision(2) : n.precision.toFixed(0)} m/s 1σ`;
+    if (this.prec.textContent !== pt) this.prec.textContent = pt;
+    this.prec.hidden = !pt;
     this.root.hidden = false;
     this.root.style.transform = `translate(${this.anchor.x}px, ${this.anchor.y}px)`;
   }

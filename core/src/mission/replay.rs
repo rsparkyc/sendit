@@ -26,6 +26,9 @@ pub struct ReplayOptions {
     /// Set to (dry-mass cutoff, flying stage) at the start of each propagation segment (the drag preview
     /// reads it when it snapshots a step; nothing in the replay reads it back).
     pub segment_probe: Option<std::rc::Rc<std::cell::Cell<(f64, usize)>>>,
+    /// Fly the burns without their execution errors (mission/dispersion.rs). Only the reference tooling
+    /// sets it (the browser engine's engine_set_exact); the scoring replay and the verifier never do.
+    pub exact: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -215,8 +218,14 @@ struct Stop {
     y: Vec<f64>,
 }
 
-/// The plan's burns as the propagator flies them (absolute start times, the engines' thrust and isp).
+/// The plan's burns as the propagator flies them (absolute start times, the engines' thrust and isp), with
+/// their execution errors (mission/dispersion.rs) in builds of physics model 3 and later.
 pub fn plan_burns(plan: &Plan, d: &MissionData) -> Result<Vec<Burn>, String> {
+    plan_burns_with(plan, d, crate::mission::dispersion::Dispersion::Actual)
+}
+
+/// plan_burns with the given execution errors (a display sample for the map's cone, or none).
+pub fn plan_burns_with(plan: &Plan, d: &MissionData, mode: crate::mission::dispersion::Dispersion) -> Result<Vec<Burn>, String> {
     let body_index = |id: &str| d.bodies.iter().position(|b| b.id == id);
     let stages = plan.stages();
     let epoch = plan.epoch;
@@ -232,6 +241,7 @@ pub fn plan_burns(plan: &Plan, d: &MissionData) -> Result<Vec<Burn>, String> {
         };
         burns.push(Burn { t_start: epoch + b.start, duration: b.duration, thrust: e.thrust, isp: e.isp, direction: b.direction, frame });
     }
+    crate::mission::dispersion::disperse(plan, d, &mut burns, mode);
     Ok(burns)
 }
 
@@ -377,7 +387,8 @@ pub fn replay(plan: &Plan, world: &mut MissionWorld<'_>, opts: &ReplayOptions, m
     };
     let cutoff = |k: usize| mass_above(&stages, k as isize) + stages[k].dry_mass;
 
-    let burns = match plan_burns(plan, d) {
+    let mode = if opts.exact { crate::mission::dispersion::Dispersion::None } else { crate::mission::dispersion::Dispersion::Actual };
+    let burns = match plan_burns_with(plan, d, mode) {
         Ok(b) => b,
         Err(m) => return fail("invalid-plan", m),
     };

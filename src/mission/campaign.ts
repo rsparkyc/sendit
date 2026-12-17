@@ -138,7 +138,7 @@ const launchStart = (site: string, azimuthDeg = 90, altitudeM = 200e3) => ({ kin
 const launchRules = (id: string, vehicle: string) => ({ launchOnly: true, sites: offeredSites(id), vehicle: vehicleLaunch(catalogStages(vehicle), PARKING_BAND) });
 
 export const PLANE_CHANGE: CompleteMission = {
-  id: 'plane-change', title: 'Plane change', version: 3,
+  id: 'plane-change', title: 'Plane change', version: 4,
   briefing: 'Reach a circular orbit at {orbit}, inclined 64-66° to the equator, from Cape Canaveral on a Soyuz. Range safety stops the Cape from launching steeper than about 60°, so the last few degrees have to be turned after launch. You can steer some of the inclination in the ascent, and turn the rest in orbit; you can launch straight to {orbit}, or launch lower and climb. Each choice moves the bill between the launcher and the upper stage. Which combination is cheapest?',
   briefingDistances: { orbit: { kind: 'altitude', body: 'earth', value: 400e3 } },
   epoch: JAN_2027,
@@ -157,7 +157,7 @@ export const PLANE_CHANGE: CompleteMission = {
 };
 
 export const EARTH_ESCAPE: CompleteMission = {
-  id: 'earth-escape', title: 'Escape', version: 4,
+  id: 'earth-escape', title: 'Escape', version: 5,
   briefing: 'Leave Earth for good with at least 3 km/s to spare (hyperbolic excess speed). The Soyuz upper stage gives you a strong first kick; after it separates, your own stage pushes only 5 kN, and one long burn would spend its thrust far from perigee. Split the rest over several perigee passes, raising apogee each time, so every burn happens deep in Earth’s gravity where it counts most.',
   epoch: JAN_2027,
   start: launchStart(parSite('earth-escape')),
@@ -175,7 +175,7 @@ export const EARTH_ESCAPE: CompleteMission = {
 };
 
 export const LUNAR_ORBIT: CompleteMission = {
-  id: 'lunar-orbit', title: 'Lunar orbit', version: 4,
+  id: 'lunar-orbit', title: 'Lunar orbit', version: 5,
   briefing: 'Enter orbit around the Moon (periselene {peri}, aposelene below {apo}) and stay for three revolutions. Ariane’s hydrogen upper stage is efficient but weak: the injection takes about ten minutes, so center it on the right point and aim for a low pass. Then separate it; your spacecraft brakes at periselene.',
   briefingDistances: { peri: { kind: 'altitude-band', body: 'moon', lo: 50e3, hi: 500e3 }, apo: { kind: 'altitude', body: 'moon', value: 5000e3 } },
   epoch: JAN_2027,
@@ -194,7 +194,7 @@ export const LUNAR_ORBIT: CompleteMission = {
 };
 
 export const VENUS_FLYBY: CompleteMission = {
-  id: 'venus-flyby', title: 'Venus flyby', version: 4,
+  id: 'venus-flyby', title: 'Venus flyby', version: 5,
   briefing: 'Fly past Venus ({pass}) in the spring 2028 window on an Atlas V. Pick a departure date from the porkchop plot, then a launch site, time and azimuth whose parking orbit contains the departure direction: it lies 35° north of the equator, so the parking orbit must be inclined at least that much, which costs the ascent some of Earth’s rotation. The Centaur has just enough for the departure if you launch well; your probe’s small engine can make up only a little.',
   briefingDistances: { pass: { kind: 'altitude-band', body: 'venus', lo: 300e3, hi: 30000e3 } },
   epoch: utcTdb(2028, 3, 20),
@@ -213,7 +213,7 @@ export const VENUS_FLYBY: CompleteMission = {
 };
 
 export const MARS_FLYBY: CompleteMission = {
-  id: 'mars-flyby', title: 'Mars flyby', version: 4,
+  id: 'mars-flyby', title: 'Mars flyby', version: 5,
   briefing: 'Fly past Mars ({pass}) in the 2028-29 window on a Falcon 9. Its upper stage can just make the departure from a low parking orbit launched close to due east; a higher orbit or a steeper launch leaves it short, and your probe carries only about 800 m/s for the difference and the corrections.',
   briefingDistances: { pass: { kind: 'altitude-band', body: 'mars', lo: 200e3, hi: 20000e3 } },
   epoch: utcTdb(2028, 11, 20),
@@ -232,7 +232,7 @@ export const MARS_FLYBY: CompleteMission = {
 };
 
 export const MARS_ORBIT: CompleteMission = {
-  id: 'mars-orbit', title: 'Mars orbit', version: 4,
+  id: 'mars-orbit', title: 'Mars orbit', version: 5,
   briefing: 'Capture into an elliptical orbit around Mars (periapsis {peri}, apoapsis {apo}) and hold it for two revolutions. The Falcon 9 upper stage does the departure; your orbiter must keep its propellant for the capture, so every m/s the upper stage falls short comes out of the capture margin. After ten months of cruise a small midcourse correction a month out puts periapsis where you want it; then brake there.',
   briefingDistances: { peri: { kind: 'altitude-band', body: 'mars', lo: 200e3, hi: 1000e3 }, apo: { kind: 'altitude-band', body: 'mars', lo: 5000e3, hi: 40000e3 } },
   epoch: utcTdb(2028, 11, 20),
@@ -251,7 +251,7 @@ export const MARS_ORBIT: CompleteMission = {
 };
 
 export const VENUS_TO_MERCURY: CompleteMission = {
-  id: 'venus-to-mercury', title: 'Venus to Mercury', version: 5,
+  id: 'venus-to-mercury', title: 'Venus to Mercury', version: 6,
   briefing: 'Fly as Mariner 10 did in 1974: past Venus ({venus}) and on to Mercury, passing it below {pass} at under 12.5 km/s. Going straight to Mercury arrives near 16 km/s. Instead, leave Earth gently around the end of December 2029 (the Atlas V’s Centaur has that departure with room to spare) and aim the Venus pass close, a few thousand km, on the side that lets Venus’s gravity bend your path in toward Mercury. Your light probe carries only about 500 m/s, enough for a small trim after Venus to fix the aim at Mercury.',
   briefingDistances: { venus: { kind: 'altitude-band', body: 'venus', lo: 300e3, hi: 30_000e3 }, pass: { kind: 'altitude', body: 'mercury', value: 50_000e3 } },
   epoch: utcTdb(2029, 12, 27),
@@ -280,7 +280,7 @@ export const VENUS_TO_MERCURY: CompleteMission = {
 const HEAVY = { wetMass: 8000, dryMass: 3100, engines: [{ thrust: 30e3, isp: 450 }] };
 
 export const SOLAR_ESCAPE: CompleteMission = {
-  id: 'solar-escape', title: 'Leave the Sun', version: 4,
+  id: 'solar-escape', title: 'Leave the Sun', version: 5,
   briefing: 'Leave the solar system with at least 7.5 km/s of excess speed over the Sun. Even an Ariane 5 cannot do it alone: its upper stage gives about half the departure, then separates and your kick stage burns the rest in the same pass. Then fly behind Jupiter, so its gravity turns your path toward the direction Jupiter is moving and hands you some of its orbital speed. Launch in 2031 or 2032.',
   epoch: utcTdb(2031, 1, 1),
   start: launchStart(parSite('solar-escape')),
@@ -298,7 +298,7 @@ export const SOLAR_ESCAPE: CompleteMission = {
 };
 
 export const JUPITER_SATURN: CompleteMission = {
-  id: 'jupiter-saturn', title: 'Jupiter to Saturn', version: 4,
+  id: 'jupiter-saturn', title: 'Jupiter to Saturn', version: 5,
   briefing: 'Fly past Jupiter and on to Saturn (below {pass}) in under 7.4 years. The planets line up for this only about every 20 years; launch in 2034. The departure is split across a separation: the Ariane upper stage burns out, your kick stage finishes it. Aim the Jupiter flyby so it bends you toward where Saturn will be, and trim the path after the flyby with what the kick stage has left.',
   briefingDistances: { pass: { kind: 'altitude', body: 'saturn', value: 2_000_000e3 } },
   epoch: utcTdb(2034, 6, 10),

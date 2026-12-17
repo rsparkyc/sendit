@@ -28,6 +28,7 @@
  */
 import { makePlan, planAscent, simulationStartOffset, vehicleStages, isVehicleLaunch, type MissionPlan, type PlanBurn, type PlanFrame, type PlanSeparation, type Spacecraft } from './mission-layer';
 import { BODY_DATA } from './physics';
+import { burnPrecision } from '../mission/plan';
 import { osculating } from './orbit-elements';
 
 /** Standard gravity, m/s^2 (defines Isp; same constant as the physics). */
@@ -169,6 +170,17 @@ export function nodesOf(plan: MissionPlan): NodeInfo[] {
     mass[k] = m - used;
     return { node, burn, m0: m, m1: m - used, short: want > used * (1 + 1e-12), stage: k };
   });
+}
+
+/**
+ * 1σ execution precision of node i's burn, m/s (issue #165; plan.ts burnPrecision): its engine's cutoff-timing
+ * error at the mass at ignition, and its pointing error on the requested delta-v. Display only: the burn is
+ * flown with a deterministic error of about this size (core/src/mission/dispersion.rs).
+ */
+export function nodePrecision(plan: MissionPlan, info: NodeInfo): { along: number; across: number; total: number } {
+  const e = vehicleStages(plan)[info.stage]?.engines[info.burn.engine] ?? plan.spacecraft.engines[0];
+  const dv = Math.hypot(info.node.dv[0], info.node.dv[1], info.node.dv[2]);
+  return burnPrecision(e, info.m0, dv);
 }
 
 function sortNodes(nodes: ManeuverNode[]): ManeuverNode[] {

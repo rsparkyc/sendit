@@ -1,5 +1,5 @@
 {
- "physicsModel": 2,
+ "physicsModel": 3,
  "fingerprint": "76a862ea",
  "checkpointVersion": "87364e3630c0060b",
  "bodies": [
@@ -481,6 +481,23 @@
   "nodes": 4,
   "bisectMax": 80
  },
+ "burnDispersion": [
+  {
+   "maxThrust": 50000,
+   "cutoffSigmaS": 0.07,
+   "pointingSigmaRad": 0.0008726646259971648
+  },
+  {
+   "maxThrust": 1000000,
+   "cutoffSigmaS": 0.25,
+   "pointingSigmaRad": 0.00034906585039886593
+  },
+  {
+   "maxThrust": null,
+   "cutoffSigmaS": 0.8,
+   "pointingSigmaRad": 0.008726646259971648
+  }
+ ],
  "parkingBand": [180000, 1000000],
  "vehicles": [
   {
