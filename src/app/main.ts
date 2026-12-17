@@ -417,15 +417,15 @@ store.subscribe((s, p) => { if (s.plan.epoch !== p.plan.epoch) setTimeEpoch(s.pl
 onTimeMode(() => {
   markersDirty = true;
   viewDirty = true;
-  crossingsDirty = true;
-  const st = store.get();
-  if (st.replay) store.set({ replay: { ...st.replay } }); // panels, timeline and markers re-render in the new convention
+  // Display only: bump the format version so panels re-render their text. Never replace the
+  // replay here: a new replay object rebuilds the trajectory (every sample) and every panel.
+  store.set({ fmt: (store.get().fmt ?? 0) + 1 });
+  if (crossings.length) nodeSummary();
 });
 onDistanceMode(() => {
   markersDirty = true;
   viewDirty = true;
-  const st = store.get();
-  if (st.replay) store.set({ replay: { ...st.replay } }); // re-render the status line and markers in the new convention
+  store.set({ fmt: (store.get().fmt ?? 0) + 1 }); // display only, as for the time mode
 });
 const viewOptions = new ViewOptions(store, editor, viewSettings, () => {
   viewDirty = true;
@@ -2127,6 +2127,7 @@ Object.assign(window, {
     orbit: () => orbitPanel.last,
     fmtTime: (t: number, d = 0) => fmtTime(t, d),
     setTimeMode,
+    setDistanceMode,
     /** The current plan with these burns and separations, as nodes (tests re-enter a reference solution through the UI). */
     nodesOfBurns: (burns: MissionPlan['burns'], separations?: MissionPlan['separations']) => nodesOf({ ...store.get().plan, burns, ...(separations ? { separations } : {}) }).map((x) => ({ t: x.node.t, dv: x.node.dv, stage: x.stage })),
     shareUrl,

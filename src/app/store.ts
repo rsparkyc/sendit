@@ -20,6 +20,12 @@ export interface ViewState {
   loadingTarget: number | null;
   /** Chunks still missing before the target is shown. */
   loadingChunks: number;
+  /**
+   * Bumped when a display convention changes (time mode MET/UTC/TDB, distance
+   * mode): panels that format times or distances re-render on it. Display only:
+   * the replay and trajectory are untouched, so nothing is re-flown or rebuilt.
+   */
+  fmt?: number;
 }
 
 /** A finished replay of the current (or a recent) plan, as drawn and scored. */

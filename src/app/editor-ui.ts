@@ -163,7 +163,7 @@ export class MissionPanel {
       setText(this.blurb, m?.def ? briefingText(m.def, briefingDistance) : (m?.blurb ?? ''));
       setSummary(this.root, m?.title ?? '');
     }
-    if (!p || s.replay !== p.replay || s.missionId !== p.missionId || s.plan !== p.plan) {
+    if (!p || s.replay !== p.replay || s.fmt !== p.fmt || s.missionId !== p.missionId || s.plan !== p.plan) {
       const m = missionById(s.missionId);
       const ev = s.replay?.evaluation;
       const current = s.replay?.plan === s.plan;
@@ -799,7 +799,7 @@ export class NodesPanel {
     syncHistory();
     this.root = section('Maneuver nodes', 'nodes', this.planErr, el('div', { className: 'row wrap' }, addCursor, this.addSepBtn, el('span', { className: 'hint', textContent: 'or pick a point on the trajectory' }), planner, el('span', { className: 'hist-group' }, this.undoBtn, this.redoBtn)), this.list, this.detail, this.sepDetail, this.parked);
     ctx.store.subscribe((s, p) => {
-      if (s.plan !== p.plan || s.nodeNames !== p.nodeNames || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.parked !== p.parked) this.render();
+      if (s.plan !== p.plan || s.nodeNames !== p.nodeNames || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.fmt !== p.fmt || s.parked !== p.parked) this.render();
     });
     this.render();
   }
@@ -1101,7 +1101,7 @@ export class EventsPanel {
     this.root = section('Events', 'events', this.summary, this.list, this.planeList);
     onDistanceMode(() => this.render());
     ctx.store.subscribe((s, p) => {
-      if (s.replay !== p.replay || s.selectedEvent !== p.selectedEvent) this.render();
+      if (s.replay !== p.replay || s.fmt !== p.fmt || s.selectedEvent !== p.selectedEvent) this.render();
     });
     this.render();
   }
@@ -1294,7 +1294,7 @@ export class ResultsPanel {
     this.share.append(copy);
     this.root = section('Flight', 'results', this.status, this.outcome, this.evidence, this.table, this.burns, this.share, this.digest);
     ctx.store.subscribe((s, p) => {
-      if (s.replay !== p.replay || s.plan !== p.plan || s.replayStatus !== p.replayStatus) this.render();
+      if (s.replay !== p.replay || s.fmt !== p.fmt || s.plan !== p.plan || s.replayStatus !== p.replayStatus) this.render();
     });
     this.render();
   }

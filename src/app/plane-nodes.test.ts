@@ -99,4 +99,25 @@ describe('crossingsNear / groupCrossings', () => {
     expect(g[1]).toEqual([1]);
     expect(g[2].length).toBe(38);
   });
+  it('groups as the whole-run range rule does (kept incrementally, linear in the crossings)', () => {
+    const naive = (cs: readonly { inclinationDeg: number }[], tol = 0.5): number[][] => {
+      const out: number[][] = [];
+      let run: number[] = [];
+      const flush = () => { if (run.length >= 4) out.push(run); else for (const i of run) out.push([i]); run = []; };
+      cs.forEach((c, i) => {
+        if (run.length) { const incs = [...run.map((j) => cs[j].inclinationDeg), c.inclinationDeg]; if (Math.max(...incs) - Math.min(...incs) > tol) flush(); }
+        run.push(i);
+      });
+      flush();
+      return out;
+    };
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    let inc = 28;
+    const cs = Array.from({ length: 3000 }, (_, i) => {
+      inc += rnd() < 0.05 ? (rnd() - 0.5) * 4 : (rnd() - 0.5) * 0.2;
+      return { t: i, ascending: i % 2 === 0, inclinationDeg: inc, r: [0, 0, 0] as [number, number, number] };
+    });
+    expect(groupCrossings(cs)).toEqual(naive(cs));
+  });
 });

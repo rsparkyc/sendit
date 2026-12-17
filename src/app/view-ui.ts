@@ -176,7 +176,7 @@ export class ViewOptions {
       el('label', { className: 'frow' }, el('span', { textContent: 'Radius' }), radius), radiusText,
       el('label', { className: 'frow' }, el('span', { textContent: 'Opacity' }), opacity));
     store.subscribe((st, p) => {
-      if (st.plan !== p.plan || st.missionId !== p.missionId || st.replay !== p.replay) this.sync();
+      if (st.plan !== p.plan || st.missionId !== p.missionId || st.replay !== p.replay || st.fmt !== p.fmt) this.sync();
     });
     this.sync();
   }

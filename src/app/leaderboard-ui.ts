@@ -65,7 +65,7 @@ export class LeaderboardPanel {
       if (e.target === this.dialog) this.dialog.close();
     });
     store.subscribe((s, p) => {
-      if (s.replay !== p.replay || s.plan !== p.plan || s.missionId !== p.missionId || s.replayStatus !== p.replayStatus) this.render();
+      if (s.replay !== p.replay || s.fmt !== p.fmt || s.plan !== p.plan || s.missionId !== p.missionId || s.replayStatus !== p.replayStatus) this.render();
     });
     this.render();
   }
