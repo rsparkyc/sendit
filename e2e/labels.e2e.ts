@@ -1,7 +1,7 @@
 /**
  * Map label management near a body (label-layout.ts): the solved
  * geostationary mission looking at Earth, and a lunar flyby looking at the
- * Moon, at desktop and phone sizes. Visible label texts never overlap each
+ * Moon, at desktop size. Visible label texts never overlap each
  * other or sit on the globe; co-located markers collapse into one cluster
  * that expands on a tap and stays tappable. Screenshots go to
  * test-results/labels/ (LABELS_SHOTS=<dir> overrides; LABELS_NO_ASSERT=1
@@ -71,7 +71,7 @@ async function check(page: Page, body: string, name: string): Promise<void> {
   }
 }
 
-for (const [size, vp] of [['desktop', { width: 1280, height: 720 }], ['phone', { width: 390, height: 844 }]] as const) {
+for (const [size, vp] of [['desktop', { width: 1280, height: 720 }]] as const) {
   test.describe(size, () => {
     // Set up at desktop size (the editor's fields are all on screen), then resize to the size under test.
     test.use({ viewport: { width: 1280, height: 720 } });

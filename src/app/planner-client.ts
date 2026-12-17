@@ -67,7 +67,15 @@ export class PlannerClient {
       (module) => w.postMessage({ type: 'core-module', module, error: null } satisfies ToPlanner),
       (e: unknown) => w.postMessage({ type: 'core-module', module: null, error: e instanceof Error ? e.message : String(e) } satisfies ToPlanner),
     );
+    if (this.exact) w.postMessage({ type: 'exact', on: true } satisfies ToPlanner);
     return w;
+  }
+
+  /** Tests only: plan with flights without burn execution errors (protocol.ts, 'exact'). */
+  private exact = false;
+  setExact(on: boolean): void {
+    this.exact = on;
+    this.worker.postMessage({ type: 'exact', on } satisfies ToPlanner);
   }
 
   get busy(): boolean {

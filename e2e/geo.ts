@@ -32,23 +32,32 @@ async function settled(page: Page): Promise<void> {
   }, null, { timeout: 120_000 });
 }
 
-/** The reference's nodes on the current plan: [{ t, dv, stage }]. */
-export async function referenceNodes(page: Page, mission: string): Promise<{ t: number; dv: [number, number, number]; stage: number }[]> {
+type Frame = { kind: 'orbital'; body: string } | { kind: 'inertial' };
+
+/** The reference's nodes on the current plan: [{ t, dv, stage, frame }]. */
+export async function referenceNodes(page: Page, mission: string): Promise<{ t: number; dv: [number, number, number]; stage: number; frame: Frame }[]> {
   const site = await page.evaluate(() => (window as any).sendit.store.get().plan.start.site as string);
   const s = (solutions as unknown as Record<string, Record<string, Sol>>)[mission][site];
-  return page.evaluate(([b, sp]) => (window as any).sendit.nodesOfBurns(b, sp), [s.burns, s.separations] as const);
+  const nodes: { t: number; dv: [number, number, number]; stage: number }[] = await page.evaluate(([b, sp]) => (window as any).sendit.nodesOfBurns(b, sp), [s.burns, s.separations] as const);
+  return nodes.map((n, i) => ({ ...n, frame: (s.burns[i] as { frame: Frame }).frame }));
 }
 
 export function referenceOf(mission: string, site: string): Sol {
   return (solutions as unknown as Record<string, Record<string, Sol>>)[mission][site];
 }
 
-/** Type one node in through the node editor. */
-async function typeNode(page: Page, t: number, dv: readonly number[]): Promise<void> {
+/** Type one node in through the node editor (in its frame: the reference's trims are inertial). */
+async function typeNode(page: Page, t: number, dv: readonly number[], frame?: Frame): Promise<void> {
   const add = page.getByRole('button', { name: '+ Node at cursor' });
   if (!(await add.isVisible())) { const tab = page.getByRole('tab', { name: 'Nodes' }); if (await tab.count()) await tab.first().click(); }
   await add.click();
   await enter(page, 'input.met-input', String(t));
+  if (frame) {
+    const sel = page.locator('select[title^="Reference body of the orbital frame"]').first();
+    const want = frame.kind === 'inertial' ? '@inertial' : frame.body;
+    if ((await sel.inputValue()) !== want) { await sel.selectOption(want); await settled(page); }
+  }
+  // The dv fields keep their titles (Prograde, Normal, Radial out) in the inertial frame, where they are ICRF x y z.
   await enter(page, 'input[title="Prograde delta-v, m/s"]', String(dv[0]));
   await enter(page, 'input[title="Normal delta-v, m/s"]', String(dv[1]));
   await enter(page, 'input[title="Radial out delta-v, m/s"]', String(dv[2]));
@@ -58,7 +67,14 @@ async function typeNode(page: Page, t: number, dv: readonly number[]): Promise<v
 /**
  * Solve geo-from-leo through the UI. `durationDays` defaults to the reference's
  * flight (rounded up). Returns the stage of each burn as the plan has them.
+ *
+ * Since physics model 3 (burn execution errors, #165) the reference has 4 burns: the upper stage's transfer, the
+ * satellite's circularisation, and two small inertial trims by the satellite that correct the errors flown. All
+ * of them are typed in; the plan completes under its actual errors.
  */
+/** Burns of the geo-from-leo reference: transfer, circularisation and two trims (model 3). */
+export const GEO_BURNS = 4;
+
 export async function solveGeo(page: Page, durationDays?: number): Promise<number[]> {
   const site = await page.evaluate(() => (window as any).sendit.store.get().plan.start.site as string);
   const ref = referenceOf('geo-from-leo', site);
@@ -68,15 +84,15 @@ export async function solveGeo(page: Page, durationDays?: number): Promise<numbe
   await enter(page, 'input.parking-alt', String(ref.params[2] / 1000));
   await settled(page);
   const nodes = await referenceNodes(page, 'geo-from-leo');
-  expect(nodes.length).toBe(2);
+  expect(nodes.length).toBe(GEO_BURNS);
   // 1. The upper stage flies the transfer burn.
-  await typeNode(page, nodes[0].t, nodes[0].dv);
+  await typeNode(page, nodes[0].t, nodes[0].dv, nodes[0].frame);
   // 2. Separate it after cutoff (it still holds propellant, so nothing separates by itself).
   await page.locator('.sep-offer').first().click();
   await settled(page);
   await expect(page.locator('.sep-row')).toHaveCount(1);
-  // 3. The satellite circularises and removes the inclination.
-  await typeNode(page, nodes[1].t, nodes[1].dv);
+  // 3. The satellite circularises and removes the inclination, then trims.
+  for (const n of nodes.slice(1)) await typeNode(page, n.t, n.dv, n.frame);
   return page.evaluate(() => (window as any).sendit.nodesOf().map((x: { stage: number }) => x.stage));
 }
 

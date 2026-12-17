@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { HISTORICAL } from '../src/mission/historical';
-import solved from '../src/mission/data/historical-plans.json';
+import solved from '../src/mission/data/historical-plans.json' with { type: 'json' };
 import { coreEngine } from './helpers/real-world';
 import { REPLAY_SAMPLE_STRIDE } from '../src/app/mission-layer';
 
@@ -38,7 +38,7 @@ describe('historical missions', () => {
 describe('hypothetical L1 station', () => {
   const h = HISTORICAL.find((x) => x.id === 'l1-station')!;
   const info = (solved as unknown as Record<string, { l1: { arrival: number; holdDays: number } }>)['l1-station'].l1;
-  it.skipIf(!coreEngine)('launches from Cape Canaveral and holds at Earth–Moon L1 for 60 days on under 4 m/s of trims', async () => {
+  it.skipIf(!coreEngine)('launches from Cape Canaveral and holds at Earth–Moon L1 for 60 days on under 8 m/s of trims', async () => {
     const { fromL1 } = await import('./helpers/l1-point');
     expect(h.plan.start.kind === 'launch' && h.plan.start.site).toBe('cape-canaveral');
     const { result: r, samples } = coreEngine!.replayFull(h.plan, '-', null, 8);
@@ -49,7 +49,10 @@ describe('hypothetical L1 station', () => {
     const trims = r.burns.map((b, i) => ({ b, p: h.plan.burns[i] })).filter((x) => x.p.engine === 1 && x.p.stage === 2);
     const insertion = r.burns.find((_, i) => h.plan.burns[i].engine === 0 && h.plan.burns[i].stage === 2)!;
     expect(insertion.deltaV).toBeLessThan(800);
-    expect(trims.reduce((a, x) => a + x.b.deltaV, 0)).toBeLessThan(4);
+    // Physics model 3 (burn execution errors): the trims also correct the injection's error on the way
+    // (about 1.4 m/s) and the insertion's (its pointing error, ~0.7 m/s, is trimmed out over the first
+    // days): about 6.6 m/s in all, where model 2's exact burns needed 3.1.
+    expect(trims.reduce((a, x) => a + x.b.deltaV, 0)).toBeLessThan(8);
     let worstEarly = 0, worstAfter = 0;
     for (let i = 0; i < samples.length; i += REPLAY_SAMPLE_STRIDE) {
       const t = samples[i];

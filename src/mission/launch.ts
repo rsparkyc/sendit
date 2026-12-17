@@ -62,7 +62,7 @@
 import { DEG, atan2, sincos } from '../physics/dmath';
 import { bodyIndex, type BodyData } from '../physics/solar-system';
 import type { Ephemeris } from '../physics/types';
-import sitesData from './data/launch-sites.json';
+import sitesData from './data/launch-sites.json' with { type: 'json' };
 import { EARTH_ROTATION, WGS84, geodeticToBodyFixed, poleAt, siteIcrf, spinRate } from './earth-orientation';
 
 export interface LaunchSite {

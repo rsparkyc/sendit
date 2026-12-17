@@ -48,6 +48,8 @@ interface Exports {
   engine_result_ptr(): number;
   engine_preview_begin(p: number, l: number): number;
   engine_preview_step(maxSteps: number): number;
+  engine_set_exact(on: number): void;
+  engine_cone(p: number, n: number): number;
   determinism(): number;
   determinism_ptr(): number;
 }
@@ -282,6 +284,30 @@ export class CoreEngine {
     const samples = new Float64Array(this.x.memory.buffer, this.x.engine_samples_ptr(), this.x.engine_samples_len()).slice();
     const t = new Float64Array(this.x.memory.buffer, this.x.engine_result_ptr(), 1)[0];
     return { samples, t, done: code === 1 };
+  }
+
+  /**
+   * Reference tooling only (test/helpers/dispersion-repair.ts): true makes replay and replayFull fly every
+   * burn exactly as commanded, without its execution error (core/src/mission/dispersion.rs). The app never
+   * sets it: what it flies is what the verifier flies.
+   */
+  setExact(on: boolean): void {
+    this.x.engine_set_exact(on ? 1 : 0);
+  }
+
+  /**
+   * One trajectory of the map's uncertainty cone for burn `burn` (display only): `plan` (the plan of the
+   * latest replayFull) flown from that replay's last coasting state before the burn, with every burn's
+   * actual execution error except this burn's, which takes display sample `sample`, up to `tStop` (absolute
+   * s) or `maxSteps` steps. Samples (REPLAY_SAMPLE_STRIDE numbers each), or null when it cannot be flown.
+   */
+  cone(plan: MissionPlan, burn: number, sample: number, tStop: number, maxSteps: number, perStep = 1): Float64Array | null {
+    const input = new TextEncoder().encode(`${perStep}\n${burn}\n${sample}\n${tStop}\n${maxSteps}\n${encodePlan(plan)}`);
+    const p = this.put(input);
+    const code = this.x.engine_cone(p, input.length);
+    this.x.dealloc(p, input.length);
+    if (code !== 0) return null;
+    return new Float64Array(this.x.memory.buffer, this.x.engine_samples_ptr(), this.x.engine_samples_len()).slice();
   }
 
   /** The scoring replay with samples, as replayFull without the evaluation. */

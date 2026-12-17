@@ -15,7 +15,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import missionData from '../core/data/mission-data.json';
+import missionData from '../core/data/mission-data.json' with { type: 'json' };
 import type { Config } from '../server/leaderboard/config';
 import { createEngine, type Invoke, type MissionDef, type VerifierReply } from '../server/leaderboard/engine';
 import { FakeDynamo, LEADERBOARD_INDEXES } from '../server/leaderboard/fake-dynamo';

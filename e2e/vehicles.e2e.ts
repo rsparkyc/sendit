@@ -261,7 +261,8 @@ test.describe('geostationary on the vehicle, to the leaderboard', () => {
     });
     await fresh(page, 'geo-from-leo');
     await solveGeo(page);
-    await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'SC']);
+    // Transfer by the upper stage; circularisation and two trims by the satellite.
+    await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'SC', 'SC', 'SC']);
     await expect(page.locator('.label.marker.sep')).toHaveCount(1);
     await expect(page.locator('.tick.sep')).toHaveCount(1);
     await expect(page.locator('.score.success')).toContainText('Δv total');
@@ -271,9 +272,9 @@ test.describe('geostationary on the vehicle, to the leaderboard', () => {
     const flown = await page.evaluate(() => (window as any).sendit.store.get().replay.result);
     // Delete the separation: the satellite's burn goes back to the upper stage. Undo restores it.
     await page.locator('.sep-row').getByRole('button', { name: /Delete separation/ }).click();
-    await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'S3']);
+    await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'S3', 'S3', 'S3']);
     await page.getByRole('button', { name: /Undo the last plan edit/ }).click();
-    await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'SC']);
+    await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'SC', 'SC', 'SC']);
     await settled(page);
     expect(await page.evaluate(() => (window as any).sendit.store.get().replay.result.digest)).toBe(flown.digest);
     // Drag the separation on the timeline: it moves (one undo step), then undo.

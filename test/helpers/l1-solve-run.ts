@@ -92,7 +92,17 @@ export function solveL1(log: (s: string) => void): void {
   const arr = pass(o.x);
   log(`transfer ${o.x.map((v) => v.toFixed(5))}: passes ${(arr.d / 1e3).toFixed(2)} km from L1 at +${((arr.t - base.epoch) / DAY).toFixed(3)} d, ${arr.v.toFixed(1)} m/s relative`);
 
-  let plan: MissionPlan = { ...transfer(o.x), duration: 10 * DAY };
+  insertAndHold(transfer(o.x), arr.t, log);
+}
+
+/**
+ * Steps 2 and 3 on a transfer plan that passes L1 at time `pass`: the insertion, then the daily trims,
+ * each solved from the replayed (actual) state; stores the result. Also used by the model-3 repair
+ * (test/helpers/historical-repair-run.ts), which keeps the transfer and adds trims on the way.
+ */
+export function insertAndHold(transferPlan: MissionPlan, pass: number, log: (s: string) => void): void {
+  const arr = { t: pass };
+  let plan: MissionPlan = { ...transferPlan, duration: 10 * DAY };
   // Insertion: start 250 s before the pass (the burn is about 500 s), velocity matched to L1's 60 s after it ends.
   const t0 = arr.t - 250;
   const y0 = stateAt(plan, t0);
@@ -107,6 +117,7 @@ export function solveL1(log: (s: string) => void): void {
     if (Math.hypot(...res) < 1e-4) break;
   }
   plan = withBurn(plan, t0, dv, 0, y0[6]);
+  plan = { ...plan, burns: [...plan.burns].sort((a, b) => a.start - b.start) };
   log(`insertion ${Math.hypot(...dv).toFixed(2)} m/s`);
 
   // Daily trims: aim to be on L1 two days later.

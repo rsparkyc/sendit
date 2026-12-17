@@ -40,6 +40,14 @@
  * run, and the resumed flight is bit for bit the full replay's (core/tests/
  * resume.rs). Previews are drawn only, never scored: the full replay after the
  * drag is the one that counts, as before.
+ *
+ * UNCERTAINTY CONES (issue #165). Every burn is flown with a small execution
+ * error (core/src/mission/dispersion.rs). After a full replay, when nothing
+ * else waits, the worker flies CONE_SAMPLES other draws of each burn's error
+ * (CoreEngine.cone: resumed from the replay's snapshot before the burn, so a
+ * sample costs only the coast after it), one integrator sample per step and
+ * at most CONE_MAX_STEPS steps, up to the next burn, and posts each burn's
+ * set as 'cone'. Display only: any newer run or preview stops them.
  */
 import type { MissionDefinition, MissionPlan } from './mission-layer';
 import { missionById } from './missions';
@@ -60,7 +68,14 @@ type Job = { id: number; plan: MissionPlan; missionId: string };
 type PreviewJob = Job & { burn: number };
 
 let pending: Job | null = null;
+/** Fly without burn execution errors (tests only: the 'exact' message). */
+let exact = false;
 let pendingPreview: PreviewJob | null = null;
+/** The cones still to fly for the latest full replay (run id, plan, final time). */
+let pendingCone: { id: number; plan: MissionPlan; finalT: number } | null = null;
+/** Display samples per burn's cone, and the step budget of each. */
+export const CONE_SAMPLES = 8;
+const CONE_MAX_STEPS = 4000;
 /** Integration time per preview slice (ms): a slice is drawn as soon as it lands, about one frame's worth. */
 const PREVIEW_SLICE_MS = 12;
 /** Steps per preview slice, adapted to PREVIEW_SLICE_MS from the last slice's pace. */
@@ -83,15 +98,20 @@ async function pump(): Promise<void> {
   if (busy) return;
   busy = true;
   try {
-    while (pending || pendingPreview) {
+    while (pending || pendingPreview || pendingCone) {
       if (pending) {
         const job = pending;
         pending = null;
         await run(job);
-      } else {
-        const job = pendingPreview!;
+      } else if (pendingPreview) {
+        const job = pendingPreview;
         pendingPreview = null;
+        pendingCone = null; // the plan is being edited: its cones would be stale
         await runPreview(job);
+      } else {
+        const job = pendingCone!;
+        pendingCone = null;
+        await runCones(job);
       }
     }
   } finally {
@@ -121,6 +141,7 @@ export function prefixKey(plan: MissionPlan, missionId: string, k: number): stri
 /** Fly a drag preview a slice at a time, or say it cannot (the page then replays in full). */
 async function runPreview(job: PreviewJob): Promise<void> {
   const engine = await core;
+  if (!(engine instanceof Error)) engine.setExact(exact);
   const base = lastFull;
   const b = job.plan.burns[job.burn];
   const ok = !(engine instanceof Error) && base && b && prefixKey(base.plan, base.missionId, job.burn) === prefixKey(job.plan, job.missionId, job.burn)
@@ -157,6 +178,35 @@ async function runPreview(job: PreviewJob): Promise<void> {
   }
 }
 
+/** The next burn's start or the flight's end, the end of burn k's cone (absolute s). */
+export function coneEnd(plan: MissionPlan, k: number, finalT: number): number {
+  const next = plan.burns[k + 1];
+  return Math.min(finalT, next ? plan.epoch + next.start : plan.epoch + plan.duration);
+}
+
+/** Fly the cones of the latest full replay, burn by burn, until something newer arrives. */
+async function runCones(job: { id: number; plan: MissionPlan; finalT: number }): Promise<void> {
+  const engine = await core;
+  if (engine instanceof Error || lastFull?.plan !== job.plan) return;
+  const { plan } = job;
+  try {
+    for (let k = 0; k < plan.burns.length; k++) {
+      if (plan.epoch + plan.burns[k].start >= job.finalT) break;
+      const tStop = coneEnd(plan, k, job.finalT);
+      const trajectories: Float64Array[] = [];
+      for (let s = 0; s < CONE_SAMPLES; s++) {
+        const x = engine.cone(plan, k, s, tStop, CONE_MAX_STEPS, 1);
+        if (x && x.length) trajectories.push(x);
+        await yieldFast();
+        if (pending || pendingPreview) return;
+      }
+      post({ type: 'cone', id: job.id, burn: k, trajectories }, trajectories.map((x) => x.buffer));
+    }
+  } catch (e) {
+    console.warn('sendit cone:', e instanceof Error ? e.message : e);
+  }
+}
+
 /** The flight's chunk span, or null if the plan's times are not usable. */
 function span(plan: MissionPlan): [number, number] | null {
   if (!(Number.isFinite(plan.epoch) && Number.isFinite(plan.duration) && plan.duration > 0 && plan.duration < 50 * 365.25 * 86400)) return null;
@@ -186,6 +236,7 @@ async function run(job: Job): Promise<void> {
     post({ type: 'error', id: job.id, message: engine.message });
     return;
   }
+  engine.setExact(exact);
   try {
     await runCore(job, def, engine);
   } catch (e) {
@@ -246,6 +297,7 @@ async function runCore(job: Job, def: MissionDefinition | null, engine: CoreEngi
   last = { ms, steps: r.result.steps, duration: plan.duration };
   post({ type: 'result', id: job.id, result: r.result, evaluation: r.evaluation, samples: r.samples, ms, preview: null }, [r.samples.buffer]);
   evictCore(engine, ks);
+  pendingCone = { id: job.id, plan, finalT: r.result.finalT };
 }
 
 /** Chunks this worker has posted to the main thread (the core built them). */
@@ -290,6 +342,8 @@ self.onmessage = (ev: MessageEvent<ToReplay>) => {
   } else if (m.type === 'run') {
     pending = { id: m.id, plan: m.plan, missionId: m.missionId };
     void pump();
+  } else if (m.type === 'exact') {
+    exact = m.on;
   } else if (m.type === 'preview') {
     pendingPreview = { id: m.id, plan: m.plan, missionId: m.missionId, burn: m.burn };
     void pump();

@@ -197,7 +197,14 @@ test.describe('burn markers', () => {
     await page.screenshot({ path: `${SHOTS}/burn-1-long.png` });
     // Tapping/clicking a burn end selects its node.
     await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: null }));
-    await page.locator('.label.marker.burn-end.end .text').first().click();
+    // The cutoff may share its place with another marker (with burn execution errors, #165, the burn's end moves a
+    // little, and here another marker shares its place): then it is a cluster, whose first click expands it.
+    const endLabel = page.locator('.label.marker.burn-end.end').first();
+    if (await endLabel.evaluate((e) => e.classList.contains('cluster'))) {
+      await endLabel.locator('.text').click();
+      await expect(endLabel).not.toHaveClass(/cluster/);
+    }
+    await endLabel.locator('.text').click();
     expect(await page.evaluate(() => (window as any).sendit.store.get().selectedNode)).toBe(0);
     // Short burn far away: the two ends collapse into the single marker.
     await page.evaluate(() => (window as any).sendit.editor.addNode(30000, { kind: 'orbital', body: 'earth' }, [5, 0, 0]));

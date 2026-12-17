@@ -1,6 +1,5 @@
 /**
- * The Orbit panel and the time-display setting, in Chromium at desktop and
- * phone sizes:
+ * The Orbit panel and the time-display setting, in Chromium at desktop size:
  *  - geostationary: after the transfer burn the osculating apoapsis is near
  *    geostationary altitude, and it changes when the cursor crosses the burn;
  *  - lunar flyby: inside the Moon's sphere of influence the reference body
@@ -16,7 +15,6 @@ import { referenceOf, solveGeo } from './geo';
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/orbit';
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: these flows run in Chromium and WebKit; Firefox has the smaller smoke.e2e.ts (and CI Linux Firefox has no WebGL)');
-const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
 
 function watch(page: Page): string[] {
   const errors: string[] = [];
@@ -51,7 +49,7 @@ async function openTab(page: Page, name: string): Promise<void> {
   if (await tab.count()) await tab.first().click();
 }
 
-for (const [size, opts] of [['desktop', { viewport: { width: 1440, height: 900 } }], ['phone', PHONE]] as const) {
+for (const [size, opts] of [['desktop', { viewport: { width: 1440, height: 900 } }]] as const) {
   test.describe(size, () => {
     test.use(opts as any);
 

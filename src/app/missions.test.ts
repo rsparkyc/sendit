@@ -10,13 +10,18 @@
 import { describe, expect, it } from 'vitest';
 import { decodePlan, encodePlan, planErrors, REPLAY_SAMPLE_STRIDE, WORLD_FINGERPRINT, type MissionPlan, type ReplayResult } from './mission-layer';
 import { conformance, initialPlan, isHistorical, launchOf, missionById, missionForLoadedPlan, withLaunch, withLaunchRule, type MissionEntry } from './missions';
-import solutions from '../../test/fixtures/campaign-solutions.json';
+// The references as flown before burn execution errors (physics model 3, #165): re-entered as nodes, a burn's
+// commanded values change in the last bits and its errors re-roll, so they are flown exactly (setExact below).
+import solutions from '../../test/fixtures/campaign-solutions-model2.json' with { type: 'json' };
 import { addNode, nodesOf, updateNode, type Vec3 } from './nodes';
 import { BODY_DATA, sourcedEphemeris } from './physics';
 import { loadTestCore } from './core-test-module';
 
 // The replays run in the Rust core; without a module the flight tests are skipped (core-test-module.ts).
 const engine = await loadTestCore();
+// Burns flown exactly as commanded (no execution errors, physics model 3, #165): these checks are about the
+// nominal design (planner targeting, the samples' single-burn references, frozen pre-model-3 results).
+engine?.setExact(true);
 /** Body positions from the core's chunks (evaluated here, as the app draws them). */
 const eph = sourcedEphemeris((k) => {
   engine!.ensureChunk(k);

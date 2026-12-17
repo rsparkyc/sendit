@@ -5,14 +5,14 @@
  * core; its fingerprint is computed there from the same data (core/src/mission,
  * core/data/mission-data.json "fingerprint").
  */
-import missionData from '../../core/data/mission-data.json';
+import missionData from '../../core/data/mission-data.json' with { type: 'json' };
 
 /**
  * Version of the physics MODEL (force model, integrator, event finder) that a
  * plan is replayed with. Bump by hand whenever code changes could change replay
  * results; data changes are caught by the fingerprint automatically.
  */
-export const PHYSICS_MODEL = 2;
+export const PHYSICS_MODEL = 3;
 /**
  * Event-finder constants of the Rust core (core/src/mission/events.rs), recorded
  * in core/data/mission-data.json ("events") so the core can check them: nodes
@@ -29,6 +29,10 @@ export const BISECT_MAX = 80;
 //     Mission layer (stage 3): altitude is measured above each body's
 //     reference (equatorial) radius, BodyData.referenceRadius, everywhere;
 //     inclination objectives use the time-dependent pole the physics uses.
+//  3: burn execution errors (issue #165): every flight-plan burn is flown
+//     with a deterministic cutoff-timing and pointing error derived from a
+//     hash of the burn (core/src/mission/dispersion.rs, plan.ts
+//     BURN_DISPERSION). Force model, integrator and event finder unchanged.
 
 /**
  * Atmosphere-top altitudes above the body's reference radius

@@ -88,11 +88,11 @@ describe('submit: validation and rejection', () => {
 
   it('reports a plan made under an older physics model as made for an older version', async () => {
     const h = new Harness();
-    const old = { ...plan(h.engine), model: h.engine.model - 1, data: '2cb83544' }; // physics model 1's data stamp
+    const old = { ...plan(h.engine), model: h.engine.model - 1, data: '2cb83544' }; // an older model's data stamp
     const r = await h.submit(1, old);
     expect(r.status).toBe(409);
     expect(r.body.error).toBe('version-mismatch');
-    expect(r.body.message).toMatch(/made for an older version of the game \(physics model 1 \/ data 2cb83544\)/);
+    expect(r.body.message).toContain(`made for an older version of the game (physics model ${h.engine.model - 1} / data 2cb83544)`);
     expect(r.body.detail).toEqual({ expected: { model: h.engine.model, data: h.engine.fingerprint }, got: { model: h.engine.model - 1, data: '2cb83544' } });
     expect(h.flights).toBe(0);
   });

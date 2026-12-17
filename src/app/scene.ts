@@ -217,6 +217,8 @@ export class SceneView {
   private readonly trajectoryFarBefore: AnchoredLine;
   private readonly trajectoryFarAfter: AnchoredLine;
   private readonly burnArcs: ThickAnchoredLine;
+  /** Uncertainty cones (issue #165): thin translucent lines, one per sampled flight. */
+  private readonly cones: ThickAnchoredLine;
   private readonly farMaterial: THREE.LineBasicMaterial;
   private readonly equatorDisc: PlaneDisc;
   private readonly targetDisc: PlaneDisc;
@@ -251,6 +253,7 @@ export class SceneView {
     this.trajectory = new AnchoredLine(this.trajectoryMaterial);
     this.trajectoryPast = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.coastPast, transparent: true, opacity: 0.8, depthWrite: false }));
     this.burnArcs = new ThickAnchoredLine((color) => new LineMaterial({ color, linewidth: 4.5, worldUnits: false, transparent: true, opacity: 0.95, depthWrite: false }));
+    this.cones = new ThickAnchoredLine((color) => new LineMaterial({ color, linewidth: 1.5, worldUnits: false, transparent: true, opacity: 0.45, depthWrite: false }));
     this.equatorDisc = new PlaneDisc(0x9fc6ff);
     this.targetDisc = new PlaneDisc(0xffd36b);
     this.scene.add(this.equatorDisc.mesh, this.targetDisc.mesh, this.axis.group);
@@ -260,7 +263,7 @@ export class SceneView {
     this.farMaterial = far;
     this.trajectoryFarBefore = new AnchoredLine(far);
     this.trajectoryFarAfter = new AnchoredLine(far);
-    this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarAfter.group, this.burnArcs.group);
+    this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarAfter.group, this.burnArcs.group, this.cones.group);
     this.light = new THREE.PointLight(0xffffff, 3, 0, 0);
     this.scene.add(this.light, new THREE.AmbientLight(0xffffff, 0.06));
     this.visuals = new BodyVisuals(this.renderer, this.bodies, lightBody); // textures, IAU orientation, rings
@@ -278,6 +281,7 @@ export class SceneView {
   resize(w: number, h: number): void {
     this.renderer.setSize(w, h, false);
     this.burnArcs.setResolution(w, h);
+    this.cones.setResolution(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -299,6 +303,12 @@ export class SceneView {
   setBurnArcs(segs: (AnchoredSegment & { hex: number })[] | null): void {
     if (segs && segs.length) this.burnArcs.set(segs);
     else this.burnArcs.clear();
+  }
+
+  /** The uncertainty cones of the burns not yet scrubbed past (null or empty: none). */
+  setCones(segs: (AnchoredSegment & { hex: number })[] | null): void {
+    if (segs && segs.length) this.cones.set(segs);
+    else this.cones.clear();
   }
 
   /** Dim the trajectory (e.g. it belongs to a plan that is no longer current). */
@@ -373,6 +383,7 @@ export class SceneView {
     this.trajectoryFarBefore.place(cam);
     this.trajectoryFarAfter.place(cam);
     this.burnArcs.place(cam);
+    this.cones.place(cam);
     for (const [o, k] of [[this.equatorDisc.mesh, this.overlayPos.equator], [this.targetDisc.mesh, this.overlayPos.target], [this.axis.group, this.overlayPos.axis]] as const) {
       if (o.visible) o.position.set((k[0] - cam[0]) / UNIT, (k[1] - cam[1]) / UNIT, (k[2] - cam[2]) / UNIT);
     }

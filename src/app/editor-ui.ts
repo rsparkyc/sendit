@@ -45,7 +45,7 @@ export function siteSummary(def: MissionDefinition, site: string): string | null
   return `Reference ${fmtDv(o.deltaV)}, ${d(o.time)} · limits ${fmtDv(o.maxDeltaV)}, ${d(o.maxTime)}`;
 }
 import { conformance, craftPerformance, launchOf, missionById, MISSIONS, SPACECRAFT_PRESETS } from './missions';
-import { budget, dvMagnitude, elementsFromState, nodesOf, separationOffer, separationRefusal, separationsOf, stageAt, stateFromElements, type OrbitElements } from './nodes';
+import { budget, dvMagnitude, elementsFromState, nodesOf, nodePrecision, separationOffer, separationRefusal, separationsOf, stageAt, stateFromElements, type OrbitElements } from './nodes';
 import { stageRows } from './vehicle';
 import { burnLabel, NAME_MAX } from './node-names';
 import { LaunchFeedback } from './vehicle-ui';
@@ -627,6 +627,9 @@ export class CraftPanel {
 
 // ---------------------------------------------------------------------------
 
+/** A 1σ execution precision, m/s, with two significant digits. */
+const fmtPrecision = (v: number) => `${v < 10 ? v.toPrecision(2) : v.toFixed(0)} m/s`;
+
 /** Small, medium, large steps (buttons ‹ ‹‹ ‹‹‹; keys with Alt, plain, Shift). Δv: trim to shape. Time: 1 s to 10 min. */
 export const DV_LEVELS = [0.1, 1, 10] as const;
 export const T_LEVELS = [1, 60, 600] as const;
@@ -978,7 +981,7 @@ export class NodesPanel {
       r.el.setAttribute('aria-label', `${burnLabel(s.nodeNames, i)} at ${fmtTime(x.node.t, 0)}`);
       setText(r.met, fmtTime(x.node.t, 0));
       r.met.title = otherTime(x.node.t);
-      setText(r.dv, fmtDvFine(dvMagnitude(x.node.dv)));
+      setText(r.dv, `${fmtDvFine(dvMagnitude(x.node.dv))} ±${fmtPrecision(nodePrecision(plan, x).total)}`);
       setText(r.frame, frame);
       setText(r.act, actual ? `actual ${fmtDvFine(actual.deltaV)}` : 'actual …');
       r.act.classList.toggle('stale', stale);
@@ -1032,6 +1035,9 @@ export class NodesPanel {
       fired.b.className = 'nstage-name';
       if (staged && stage) fired.b.style.setProperty('--stage', stageStyle(x.stage, stage.isSpacecraft, stage.tag).color);
       this.kv('req', 'Requested Δv', fmtDvFine(req));
+      const pr = nodePrecision(plan, x);
+      const prec = this.kv('prec', 'Execution error (1σ)', `±${fmtPrecision(pr.total)}`);
+      prec.row.title = `Every burn is flown with a small error, fixed by its exact values: cutoff timing ±${fmtPrecision(pr.along)} along the burn, pointing ±${fmtPrecision(pr.across)} across it (1σ, this engine's class). The map's faint lines after the burn show where other errors of this size would take you; move the time cursor past the burn to see where it actually went.`;
       const rd = this.kv('rep', 'Replay Δv (expended)', rep ? fmtDvFine(rep.deltaV) : reports ? 'not flown' : '…');
       rd.b.className = rep && Math.abs(rep.deltaV - req) > 0.05 * Math.max(1, req) ? 'warn' : '';
       this.kv('burn', 'Burn', `${x.burn.duration.toFixed(2)} s · flown ${rep ? `${rep.burnTime.toFixed(2)} s` : '…'}`);

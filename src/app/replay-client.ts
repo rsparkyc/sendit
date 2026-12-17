@@ -63,6 +63,8 @@ export interface PreviewDelivery {
 export interface ReplayClientHooks {
   onResult(d: ReplayDelivery): void;
   onPreview?(d: PreviewDelivery): void;
+  /** A burn's uncertainty cone for the plan of the latest full result (display only). */
+  onCone?(d: { plan: MissionPlan; burn: number; trajectories: Float64Array[] }): void;
   onChunk(k: number, coeffs: Float64Array): void;
   onStatus(s: 'idle' | 'running' | 'chunks'): void;
   onError(message: string): void;
@@ -92,6 +94,8 @@ export class ReplayClient {
   readonly stats = { runs: 0, cancels: 0, lastLatencyMs: 0, lastReplayMs: 0, latencies: [] as number[], previews: 0, previewSlices: 0, previewFallbacks: 0, previewLatencies: [] as number[], previewSliceMs: [] as number[] };
   /** The drag preview the page waits for (only the newest one's slices are delivered). */
   private preview: (Job & { burn: number }) | null = null;
+  /** The run of the latest full result delivered (its cones are delivered too). */
+  private lastResult: { id: number; plan: MissionPlan } | null = null;
   /** Rust core: full results it computed, errors (the worker cannot fly after one), the last error, the last replay time. */
   readonly core = { errors: 0, coreRuns: 0, last: null as string | null, lastCoreMs: 0 };
 
@@ -116,6 +120,8 @@ export class ReplayClient {
       (module) => w.postMessage({ type: 'core-module', module, error: null } satisfies ToReplay),
       (e: unknown) => w.postMessage({ type: 'core-module', module: null, error: e instanceof Error ? e.message : String(e) } satisfies ToReplay),
     );
+    // A respawned worker keeps the page's exact mode (tests only).
+    if (this.exact) w.postMessage({ type: 'exact', on: true } satisfies ToReplay);
     return w;
   }
 
@@ -143,6 +149,13 @@ export class ReplayClient {
     this.spare = null;
     if (this.queued) this.dispatch();
     else this.hooks.onStatus('idle');
+  }
+
+  /** Tests only: fly later runs and previews without burn execution errors (protocol.ts, 'exact'). */
+  private exact = false;
+  setExact(on: boolean): void {
+    this.exact = on;
+    for (const w of [this.worker, this.spare]) w?.postMessage({ type: 'exact', on } satisfies ToReplay);
   }
 
   /** Start or end a continuous drag (see `live`). */
@@ -285,6 +298,10 @@ export class ReplayClient {
       this.hooks.onPreview?.({ plan: pv.plan, from: m.from, samples: m.samples, t: m.t, first: m.first, done: m.done, latencyMs });
       return;
     }
+    if (m.type === 'cone') {
+      if (this.lastResult && m.id === this.lastResult.id) this.hooks.onCone?.({ plan: this.lastResult.plan, burn: m.burn, trajectories: m.trajectories });
+      return;
+    }
     const f = this.inFlight;
     if (!f || m.id !== f.id) return;
     if (m.type === 'replaying') {
@@ -312,6 +329,7 @@ export class ReplayClient {
       this.core.lastCoreMs = m.ms;
       this.stats.latencies.push(latencyMs);
       if (this.stats.latencies.length > 200) this.stats.latencies.shift();
+      this.lastResult = { id: f.id, plan: f.plan };
       this.hooks.onResult({ plan: f.plan, result: m.result, evaluation: m.evaluation, samples: m.samples, replayMs: m.ms, latencyMs, stale: this.queued !== null, preview: null });
     }
     if (this.queued) this.dispatch();

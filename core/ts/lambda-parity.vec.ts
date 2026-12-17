@@ -113,7 +113,7 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
   // The TypeScript leaderboard's response to every submission, frozen (core/fixtures/frozen/lambda-parity.json).
   type Frozen = { name: string; status: number; body: Record<string, unknown> }[];
   const frozen = readFrozen<Frozen>('lambda-parity');
-  expect(subs.map((s) => s.name)).toEqual(frozen.map((f) => f.name));
+  if (!FREEZE) expect(subs.map((s) => s.name)).toEqual(frozen.map((f) => f.name));
   try {
     for (const [i, s] of subs.entries()) {
       const method = s.method ?? 'POST';

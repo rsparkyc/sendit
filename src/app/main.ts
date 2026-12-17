@@ -43,7 +43,7 @@ import { Labels, type LabelItem } from './labels';
 import type { Placed } from './label-layout';
 import { geocentricLatitudeDeg, LAUNCH_SITES, REPLAY_SAMPLE_STRIDE, WORLD_FINGERPRINT, simulationStartOffset, snapSeparationTime, planErrors, errorCount, type EventKind, type MissionPlan } from './mission-layer';
 import { initialPlan, launchOf, missionById, missionForLoadedPlan, MISSIONS } from './missions';
-import { nodesOf, separationsOf, stageAt } from './nodes';
+import { nodePrecision, nodesOf, separationsOf, stageAt } from './nodes';
 import { orbitAbout, OrbitPanel, type OrbitSource } from './orbit-ui';
 import { ECLIPTIC_POLE } from './orbit-elements';
 import { separationTag, stageRows } from './vehicle';
@@ -524,6 +524,13 @@ document.addEventListener('visibilitychange', () => {
 /** The latest full (not preview) replay delivered: a drag preview draws its trajectory up to the edited burn. */
 let lastFullReplay: AppState['replay'] = null;
 /**
+ * Uncertainty cones (issue #165) of lastFullReplay's plan, by burn: flights with that burn's execution error
+ * re-drawn (the replay worker's 'cone'). A burn's cone is drawn until the time cursor passes its cutoff; from
+ * then on only the trajectory actually flown is shown there, and the later burns' cones start from it.
+ */
+let cones = new Map<number, Float64Array[]>();
+let conesKey = '';
+/**
  * Drag preview (gizmo axis drag on burn `burn`; replay-client.ts requestPreview): the slices of the newest edit
  * so far, merged into one trajectory once per animation frame.
  */
@@ -605,7 +612,17 @@ const replayClient = new ReplayClient(eph, {
     if (d.done) dragPreview.flying = false;
     if (dragPreview.pending && (d.done || performance.now() - dragPreview.sent >= PREVIEW_RUN_MS)) sendPreview();
   },
+  onCone(d) {
+    if (!lastFullReplay || d.plan !== lastFullReplay.plan) return;
+    cones.set(d.burn, d.trajectories);
+    conesKey = '';
+    viewDirty = true;
+  },
   onResult(d) {
+    if (d.preview === null) {
+      cones = new Map();
+      conesKey = '';
+    }
     if (d.preview === null) lastFullReplay = { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: null };
     store.set({
       replay: { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: d.preview },
@@ -1055,8 +1072,10 @@ canvas.addEventListener('pointermove', (e) => {
 // In-map maneuver gizmo on the selected node (gizmo.ts): axis handles change delta-v, the center grip the burn time.
 const gizmo = new ManeuverGizmo({
   node(i) {
-    const x = nodesOf(store.get().plan)[i]?.node;
-    return x ? { dv: x.dv, t: x.t, inertial: x.frame.kind === 'inertial' } : null;
+    const plan = store.get().plan;
+    const info = nodesOf(plan)[i];
+    const x = info?.node;
+    return x ? { dv: x.dv, t: x.t, inertial: x.frame.kind === 'inertial', precision: nodePrecision(plan, info).total } : null;
   },
   gesture(open) {
     // One drag, one undo step: seal before (never merge with an earlier edit) and after (nor with a later one).
@@ -1302,9 +1321,40 @@ function rebuildTrajectory(frame: FrameSpec): void {
     if (to - from >= 2) arcs.push(...anchorSegments(path.points.slice(3 * from, 3 * to), UNIT).map((x) => ({ ...x, hex })));
   });
   scene.setBurnArcs(arcs);
+  conesKey = '';
   updateDrawn();
   crossingsDirty = true;
   rebuildMarkers(frame);
+}
+
+/**
+ * Draw the cones of the burns whose cutoff is after the time cursor (`t`), in the current frame, when what
+ * they show changed (new cones, a burn scrubbed past, a new frame or replay).
+ */
+function updateCones(frame: FrameSpec, t: number): void {
+  const r = lastFullReplay;
+  const s = store.get();
+  if (!r || !s.replay || s.replay.plan !== r.plan || dragPreview.burn !== null) {
+    if (conesKey !== 'none') scene.setCones(null);
+    conesKey = 'none';
+    return;
+  }
+  const shown = [...cones.keys()].filter((k) => r.plan.burns[k] && r.plan.epoch + r.plan.burns[k].start + r.plan.burns[k].duration > t).sort((a, b) => a - b);
+  const key = `${shown.join(',')}|${cones.size}`;
+  if (key === conesKey) return;
+  conesKey = key;
+  const nodes = nodesOf(r.plan);
+  const segs: (ReturnType<typeof anchorSegments>[number] & { hex: number })[] = [];
+  for (const k of shown) {
+    const hex = burnStyle(r.plan, nodes[k]?.stage).hex;
+    for (const x of cones.get(k)!) {
+      const tr = trajectoryFrom(toStride7(x));
+      if (tr.n < 2) continue;
+      const path = trajectoryPath(ctx, frame, tr);
+      if (path.times.length >= 2) segs.push(...anchorSegments(path.points, UNIT).map((a) => ({ ...a, hex })));
+    }
+  }
+  scene.setCones(segs);
 }
 
 /** Stage style of the stage that flies a burn (`stage`: its index from nodesOf; the spacecraft if unknown). */
@@ -1823,6 +1873,7 @@ function tick(now: number): void {
       const r = store.get().replay;
       if (r) metrics.redrawLatencyMs = r.latencyMs + (performance.now() - cpu0);
     } else if (markersDirty) rebuildMarkers(frame);
+    updateCones(frame, t);
     let scVisible = false;
     if (trajectory) {
       scVisible = stateAt(trajectory, t, scState);
@@ -2013,6 +2064,9 @@ Object.assign(window, {
     },
     viewSettings,
     crossings: () => crossings,
+    /** Uncertainty cones of the latest full replay (burn -> sampled flights), and the burns whose cones are drawn. */
+    cones: () => cones,
+    conesShown: (): number[] => (conesKey && conesKey !== 'none' ? conesKey.split('|')[0].split(',').filter(Boolean).map(Number) : []),
     crossingLabel: () => crossingLabel,
     drawn: () => drawn,
     editor,
@@ -2050,6 +2104,17 @@ Object.assign(window, {
     coreFailure,
     plannerCoreStats: planner.coreStats,
     nodesOf: () => nodesOf(store.get().plan),
+    /**
+     * Tests only: replay without burn execution errors (#165) from now on, and replay the current plan again. For
+     * browser specs about something other than the errors (e.g. the planner's targeting); the leaderboard's verifier
+     * always flies with the errors.
+     */
+    setExact(on: boolean): void {
+      replayClient.setExact(on);
+      planner.setExact(on);
+      const s = store.get();
+      if (errorCount(planErrors(s.plan)) === 0) replayClient.request(s.plan, s.missionId);
+    },
     /** The current plan's problems as messages (empty: replayable). A plan with errors is never replayed, so tests waiting for a settled replay check this first. */
     planErrors: (): string[] => { const e = planErrors(store.get().plan); return [...e.plan, ...[...e.burns].flatMap(([i, m]) => m.map((x) => `burns[${i}]: ${x}`)), ...[...e.separations].flatMap(([j, m]) => m.map((x) => `separations[${j}]: ${x}`))]; },
     ascentMetrics,

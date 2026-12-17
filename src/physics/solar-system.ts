@@ -89,7 +89,7 @@
  * DETERMINISM: exactly-defined operations only (+ - * /, Math.sqrt, abs,
  * min/max, floor, comparisons); the pole model's sin/cos come from dmath.
  */
-import data from '../data/solar-system-j2000.json';
+import data from '../data/solar-system-j2000.json' with { type: 'json' };
 
 export interface BodyData {
   readonly id: string;

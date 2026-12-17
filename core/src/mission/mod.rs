@@ -5,6 +5,7 @@
 
 pub mod ascent;
 pub mod direct;
+pub mod dispersion;
 pub mod engine;
 pub mod jsfmt;
 pub mod events;

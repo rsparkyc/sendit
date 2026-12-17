@@ -28,7 +28,13 @@ export type ToReplay =
    */
   | { type: 'preview'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number }
   /** The Rust core's module, compiled once by the page (core-module.ts), or why it could not be. */
-  | { type: 'core-module'; module: WebAssembly.Module | null; error: string | null };
+  | { type: 'core-module'; module: WebAssembly.Module | null; error: string | null }
+  /**
+   * Tests only (window.sendit.setExact): fly later runs and previews without burn execution errors (CoreEngine.setExact,
+   * #165), for browser specs about something other than the errors. The game never sends it; the leaderboard's
+   * verifier always flies with the errors, so an exact flight does not verify.
+   */
+  | { type: 'exact'; on: boolean };
 
 export type FromReplay =
   | { type: 'ready' }
@@ -52,6 +58,12 @@ export type FromReplay =
    * there, the trajectory before it is the last full replay's), up to `t`; `done` at the end of the flight.
    */
   | { type: 'preview'; id: number; from: number; samples: Float64Array; t: number; first: boolean; done: boolean; ms: number }
+  /**
+   * The uncertainty cone of burn `burn` of run `id` (display only, issue #165): flights of the run's plan with
+   * that burn's execution error re-drawn (`samples` per trajectory, REPLAY_SAMPLE_STRIDE numbers each), from
+   * before the burn to the next burn's start (or the end of the flight).
+   */
+  | { type: 'cone'; id: number; burn: number; trajectories: Float64Array[] }
   /** Drag preview `id` cannot resume (no full replay of the same plan before the burn): replay it in full. */
   | { type: 'preview-unavailable'; id: number }
   /** The core failed (load or run): the worker cannot fly anything from now on (each run answers with an error). */
@@ -99,8 +111,15 @@ export type ToPlanner =
   | { type: 'chunks'; chunks: { k: number; coeffs: Float64Array }[] }
   | { type: 'porkchop'; id: number; req: PorkchopRequest }
   | { type: 'cancel'; id: number }
+  /** Tests only (window.sendit.setExact): plan with flights without burn execution errors (see ToReplay 'exact'). */
+  | { type: 'exact'; on: boolean }
   | { type: 'departure'; id: number; plan: import('./mission-layer').MissionPlan; departure: string; vInf: number[]; tDep: number; tArr: number }
   | { type: 'correct'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number; target: FlybyTarget }
+  /**
+   * Correction trims (#171): midcourse trims of the spacecraft in the coast after burn `after`, toward the encounter
+   * with target.body, each solved against the flight actually flown (burn execution errors included). See planner-core.ts.
+   */
+  | { type: 'trims'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; after: number; target: FlybyTarget }
   /**
    * legs: per leg way round, revolutions and branch, or a resonant return (planning/flyby.ts LegSpec). scan: also return, per encounter, the
    * chain's total Δv with that one date moved by -halfDays..+halfDays in `steps` equal steps (others fixed). With scan.tof
@@ -136,6 +155,27 @@ export type FromPlanner =
       measured: { t: number; altitude: number; speed: number; impact: boolean; outcome: string } | null;
       /** Corrector's own prediction (for comparison), m altitude. */
       predicted: number | null;
+      /** The flight as flown (with burn execution errors) passes within flownTolerance of the requested altitude. */
+      onTarget: boolean;
+      ms: number;
+    }
+  | {
+      type: 'trims';
+      id: number;
+      /** Every trim was solved (the plan is in `plan`); onTarget says whether the flight as flown meets the request. */
+      ok: boolean;
+      message: string;
+      plan: import('./mission-layer').MissionPlan | null;
+      /** The trims added: burn index in `plan`, center time (s TDB), delta-v (m/s). */
+      trims: { index: number; t: number; dv: number }[];
+      /** Separation added so the spacecraft fires the trims (mission time, s), or null. */
+      separation: number | null;
+      /** Closest approach in the scoring replay of `plan` (as flown). */
+      measured: { t: number; altitude: number; speed: number; impact: boolean; outcome: string } | null;
+      /** Closest approach the solver predicts for the exact flight, m altitude. */
+      predicted: number | null;
+      onTarget: boolean;
+      log: string[];
       ms: number;
     }
     /** Per flyby: the B-plane side (deg) of the turn toward the next body (planning/flyby.ts turnSide). */

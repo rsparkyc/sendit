@@ -32,7 +32,7 @@ const R_GEO = 42_164e3; // geostationary radius, m
 export const GEO_FROM_LEO: CompleteMission = {
   id: 'geo-from-leo',
   title: 'Geostationary',
-  version: 4,
+  version: 5,
   briefing: 'Climb from a low parking orbit to geostationary orbit: {geo}, circular, within 1° of the equator, held for three revolutions, on an Ariane 5. Its hydrogen upper stage burns at the equator crossing to raise apogee; separate it there, and your satellite circularises and removes the launch-site inclination together at apogee, where the plane change is cheapest. A site near the equator pays twice: more of Earth’s rotation in the ascent, less plane to remove.',
   briefingDistances: { geo: { kind: 'radius', body: 'earth', value: R_GEO } },
   epoch: JAN_2027,
@@ -62,7 +62,7 @@ export const GEO_FROM_LEO: CompleteMission = {
 export const LUNAR_FLYBY: CompleteMission = {
   id: 'lunar-flyby',
   title: 'Lunar flyby',
-  version: 4,
+  version: 5,
   briefing: 'Fly past the Moon at {pass} without hitting it, on a Falcon 9. Launch when your site passes under the Moon’s orbital plane (from a site too far from the equator to reach that plane, into a plane through where the Moon will be), so one prograde burn of the upper stage in the parking orbit does the job; the burn’s timing sets where you meet the Moon. Launch steeply or high and the upper stage runs short: your probe has to finish the burn.',
   briefingDistances: { pass: { kind: 'altitude-band', body: 'moon', lo: 100e3, hi: 10_000e3 } },
   epoch: JAN_2027,
@@ -89,8 +89,8 @@ export const LUNAR_FLYBY: CompleteMission = {
 export const LUNAR_FREE_RETURN: CompleteMission = {
   id: 'lunar-free-return',
   title: 'Free return',
-  version: 4,
-  briefing: 'One injection, no corrections: swing around the Moon and fall back into Earth’s atmosphere below 11.5 km/s, as Apollo’s free-return trajectories did. The budget covers the ascent and the injection only, and a minute’s change in its timing misses the return corridor.',
+  version: 5,
+  briefing: 'One injection and small trims: swing around the Moon and fall back into Earth’s atmosphere below 11.5 km/s, as Apollo’s free-return trajectories did. The budget covers the ascent, the injection and a few metres per second of trims for its execution error; a minute’s change in the injection’s timing misses the return corridor.',
   epoch: JAN_2027,
   start: { kind: 'launch', site: parSite('lunar-free-return'), azimuthDeg: 90, altitudeM: 200e3 },
   rules: { ...LUNAR_RULES, sites: offeredSites('lunar-free-return') },

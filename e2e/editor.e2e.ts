@@ -192,11 +192,20 @@ test('trans-lunar burn tuned into a flyby, then a lunar impact flagged as failur
   }
   console.log(`10-day lunar flight: replay ${median(rep).toFixed(0)} ms median, edit->redraw ${median(lat).toFixed(0)} ms median (max ${Math.max(...lat).toFixed(0)} ms)`);
 
-  // Impact: ignite 30 s later.
+  // Impact: ignite about 30 s later. Every burn is flown with an execution error fixed by its exact values (physics
+  // model 3, #165): ~1 m/s (1σ) on this upper-stage injection moves the lunar arrival by hundreds of km, so the
+  // ignition time that hits the Moon is not known in advance. Try a few around 30 s later; one of them impacts
+  // (the search is deterministic: the same times give the same errors on every run).
   await page.selectOption('select.frame-kind', 'inertial');
-  await enter(page, 'input.met-input', '3049.5');
-  s = await settled(page);
-  expect(s.outcome).toBe('impact');
+  const tried: string[] = [];
+  for (const ign of ['3049.5', '3044.5', '3054.5', '3039.5', '3059.5', '3034.5', '3064.5']) {
+    await enter(page, 'input.met-input', ign);
+    s = await settled(page);
+    tried.push(`${ign}: ${s.outcome} (Moon ${Number.isFinite(moonCa(s)) ? Math.round(moonCa(s) / 1000) : 'none'} km)`);
+    if (s.outcome === 'impact') break;
+  }
+  console.log('impact search:', tried.join('; '));
+  expect(s.outcome, tried.join('; ')).toBe('impact');
   await expect(page.locator('.outcome.fail')).toContainText('IMPACT');
   await expect(page.locator('.event-row.failure').first()).toContainText('IMPACT');
   await page.locator('.event-row.failure').first().click();
@@ -211,11 +220,12 @@ test('solve the geostationary mission by numeric entry; objectives turn complete
   await fresh(page);
   await page.selectOption('select.mission-select', 'geo-from-leo');
   await settled(page);
-  // The reference approach: the upper stage flies the transfer, a separation drops it, the satellite circularises.
+  // The reference approach: the upper stage flies the transfer, a separation drops it, the satellite circularises
+  // and trims out the execution errors.
   const stages = await solveGeo(page);
   const L = await page.evaluate(() => (window as any).sendit.store.get().plan.lowerStages.length);
-  expect(stages).toEqual([L - 1, L]);
-  await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'SC']);
+  expect(stages).toEqual([L - 1, L, L, L]);
+  await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'SC', 'SC', 'SC']);
   const s = await settled(page);
   expect(s.success).toBe(true);
   expect(s.objectives!.every(Boolean)).toBe(true);

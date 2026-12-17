@@ -97,6 +97,16 @@ pub struct MissionData {
     pub vehicles: Vec<(String, Vec<Stage>)>,
     pub campaign: Vec<Mission>,
     pub leaderboard: ServerRules,
+    /// Burn execution error classes (src/mission/plan.ts BURN_DISPERSION; core/src/mission/dispersion.rs), by rising thrust.
+    pub burn_dispersion: Vec<DispersionClass>,
+}
+
+/// One engine class of the burn execution errors: engines below max_thrust (N; the last class: any).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DispersionClass {
+    pub max_thrust: f64,
+    pub cutoff_sigma_s: f64,
+    pub pointing_sigma_rad: f64,
 }
 
 /// The leaderboard's server rules (server/leaderboard/engine.ts SERVER_RULES) and step budget (config.ts default).
@@ -228,6 +238,15 @@ pub fn mission_of(v: &Value) -> Mission {
 }
 
 impl MissionData {
+    /// The data as the build of physics model `model` had it: the frozen parity vectors (core/fixtures/frozen)
+    /// were recorded by the model-2 build, so they are checked with physics_model 2 (the version check acts as
+    /// it did, and the model-3 burn execution errors are off).
+    pub fn as_recorded(mut self, model: u32) -> MissionData {
+        self.physics_model = model;
+        self
+    }
+    /// Physics model of the build that recorded the frozen vectors.
+    pub const FROZEN_MODEL: u32 = 2;
     pub fn parse(text: &str) -> MissionData {
         let d = parse(text).expect("mission-data.json");
         let l = d.get("planLimits").unwrap();
@@ -306,6 +325,19 @@ impl MissionData {
                     max_steps: b.num("maxSteps") as u64,
                 }
             },
+            burn_dispersion: d
+                .get("burnDispersion")
+                .and_then(|x| x.as_array())
+                .map(|a| {
+                    a.iter()
+                        .map(|c| DispersionClass {
+                            max_thrust: c.get("maxThrust").and_then(|x| x.as_f64()).unwrap_or(f64::INFINITY),
+                            cutoff_sigma_s: c.num("cutoffSigmaS"),
+                            pointing_sigma_rad: c.num("pointingSigmaRad"),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
         }
     }
 

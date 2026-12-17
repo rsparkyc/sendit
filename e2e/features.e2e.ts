@@ -15,7 +15,6 @@ const SHOTS = 'test-results/features';
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: these flows run in Chromium and WebKit; Firefox has the smaller smoke.e2e.ts (and CI Linux Firefox has no WebGL)');
 
-const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
 
 const errors: string[] = [];
 function watch(page: Page): void {
@@ -382,58 +381,5 @@ test.describe('desktop', () => {
     await page.evaluate(() => (window as any).sendit.camera.setDistance(2.6e7, true));
     await page.waitForTimeout(600);
     await page.screenshot({ path: `${SHOTS}/11b-leo-after-stencil.png` });
-  });
-});
-
-test.describe('phone', () => {
-  test.use(PHONE);
-
-  test('phone: node buttons fit at 360-390 px, timeline zoom, sheet drag to any height, panel collapse', async ({ page }) => {
-    test.skip(test.info().project.name !== 'chromium', 'drives touch through CDP Input.dispatchTouchEvent (Chromium only); the WebKit touch flow is mobile.e2e.ts');
-
-    await fresh(page, 'geo-from-leo');
-    await solveGeo(page);
-    await settled(page);
-    await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
-    await page.getByRole('tab', { name: 'Nodes' }).tap();
-    await page.locator('.sheet-grip').tap();
-    const steps = page.locator('.tn-steps').first();
-    await steps.scrollIntoViewIfNeeded();
-    for (const b of await steps.locator('button').all()) {
-      const r = (await b.boundingBox())!;
-      expect(r.height).toBeGreaterThanOrEqual(43);
-      expect(r.width).toBeGreaterThanOrEqual(40);
-    }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: `${SHOTS}/p1-node-buttons-phone.png` });
-    // Timeline: fit burn, then fit all.
-    await page.locator('.tl-presets').selectOption('burn');
-    const win = await page.evaluate(() => (window as any).sendit.timeline.window());
-    expect(win[1] - win[0]).toBeLessThan(1200);
-    await expect(page.locator('.scrub-overview')).toBeVisible();
-    await page.screenshot({ path: `${SHOTS}/p2-timeline-zoomed-phone.png` });
-    // Portrait phones have no ⤢ button (room for the time readout in the row): the Fit menu's "Whole flight".
-    await expect(page.getByRole('button', { name: 'Fit the whole flight' })).toBeHidden();
-    await page.locator('.tl-presets').selectOption('all');
-    await expect(page.locator('.scrub-overview')).toBeHidden();
-    // Sheet: drag the grip to a height between the snap points; it stays there.
-    const g = (await page.locator('.sheet-grip').boundingBox())!;
-    const H = 844;
-    const cdp = await page.context().newCDPSession(page);
-    const y0 = g.y + g.height / 2;
-    const target = H - H * 0.66;
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 195, y: y0 }] });
-    for (let k = 1; k <= 10; k++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 195, y: y0 + ((target - y0) * k) / 10 }] });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await page.waitForTimeout(400);
-    const sh = (await page.locator('.sheet').boundingBox())!.height;
-    console.log(`sheet dragged to ${sh.toFixed(0)} px of ${H}`);
-    expect(Math.abs(sh - H * 0.66)).toBeLessThan(60);
-    // Panels collapse by their header in the sheet.
-    await page.getByRole('tab', { name: 'View' }).tap();
-    await page.locator('.panel.traj-view .sec-title').tap();
-    await expect(page.locator('.panel.traj-view')).toHaveClass(/collapsed/);
-    await page.screenshot({ path: `${SHOTS}/p3-sheet-custom-height.png` });
-    expect(errors).toEqual([]);
   });
 });
