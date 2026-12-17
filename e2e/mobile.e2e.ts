@@ -31,6 +31,7 @@ const ROOT = resolve(import.meta.dirname, '..');
 const OUT = resolve(import.meta.dirname, '.dist-node/leaderboard-mobile');
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Playwright Firefox cannot emulate a phone (isMobile unsupported); Firefox for Android is not a target');
+test.skip(true, 'mobile support dropped'); // the whole file is phone/touch
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3, userAgent: devices['iPhone 13'].userAgent, screen: { width: 390, height: 844 } }); // screen too: the app sizes its pixel-ratio cap from it
 
 function watch(page: Page): string[] {

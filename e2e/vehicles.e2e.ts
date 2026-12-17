@@ -82,6 +82,7 @@ async function openTab(page: Page, name: string): Promise<void> {
 for (const [size, opts] of [['desktop', { viewport: { width: 1440, height: 900 } }], ['phone', PHONE]] as const) {
   test.describe(size, () => {
     test.use(opts as any);
+    test.skip(size === 'phone', 'mobile support dropped');
 
     test('launch feedback: altitude and azimuth move the upper-stage reserve and the charts; charts set the value', async ({ page }) => {
       const errors = watch(page);
@@ -130,7 +131,7 @@ for (const [size, opts] of [['desktop', { viewport: { width: 1440, height: 900 }
   });
 }
 
-test.describe('phone, 360 px', () => {
+test.describe.skip('phone, 360 px', () => { // mobile support dropped
   test.use({ ...PHONE, viewport: { width: 360, height: 780 } });
 
   test('the spacecraft finishes the ascent when the lower stages fall short (#83)', async ({ page }) => {

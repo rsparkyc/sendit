@@ -276,7 +276,7 @@ test.describe('maneuver gizmo, desktop', () => {
   });
 });
 
-test.describe('maneuver gizmo, phone', () => {
+test.describe.skip('maneuver gizmo, phone', () => { // mobile support dropped
   test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
   test('touch drags on the handles edit; a touch elsewhere still orbits the camera', async ({ page }) => {
     await run(page, true);
@@ -456,6 +456,7 @@ async function stemGap(page: Page, testId: string): Promise<number> {
 for (const touch of [false, true]) {
   test.describe(`maneuver gizmo stem, ${touch ? 'phone' : 'desktop'}`, () => {
     test.use(touch ? { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 800 } });
+    test.skip(touch, 'mobile support dropped');
     test('a held, pulled-out handle stays at the end of its axis line', async ({ page }) => {
       await setup(page, touch);
       const id = 'gizmo-prograde-plus';
@@ -569,6 +570,7 @@ test.describe('maneuver gizmo, held still', () => {
 for (const touch of [false, true]) {
   test.describe(`maneuver gizmo time drag, ${touch ? 'phone' : 'desktop'}`, () => {
     test.use(touch ? { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 800 } });
+    test.skip(touch, 'mobile support dropped');
     test('the grip stays on the trajectory while the pointer wanders off it', async ({ page }) => {
       await setup(page, touch);
       const before = await node0(page);

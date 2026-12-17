@@ -10,6 +10,8 @@ import { expect, test, type Page } from './test';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/planner';
+/** Phone checks are off: mobile support dropped (desktop only). Set true to restore them. */
+const MOBILE = false as boolean;
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: these flows run in Chromium and WebKit; Firefox has the smaller smoke.e2e.ts (and CI Linux Firefox has no WebGL)');
 test.describe.configure({ mode: 'serial' });
@@ -415,7 +417,8 @@ test('flyby chain: Earth → Venus → Earth → Earth with a resonant return an
   await expect(pl.locator('svg.pl-chain-map path.pl-leg[data-kind="multirev"]')).toHaveCount(1);
   await pl.locator('svg.pl-chain-map').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/4e-chain-multirev.png` });
-  // Phone width: the resonant leg's controls wrap and stay inside the screen.
+  // Phone width: the resonant leg's controls wrap and stay inside the screen. Off: mobile support dropped.
+  if (MOBILE) {
   await pl.locator('select[title="Leg 3 way round"]').selectOption('resonant');
   await page.setViewportSize({ width: 360, height: 780 });
   const crankPhone = pl.locator('input[title="Leg 3 crank angle"]');
@@ -424,6 +427,7 @@ test('flyby chain: Earth → Venus → Earth → Earth with a resonant return an
   expect(cb.x).toBeGreaterThanOrEqual(0);
   expect(cb.x + cb.width).toBeLessThanOrEqual(360);
   await page.screenshot({ path: `${SHOTS}/4f-chain-resonant-phone.png` });
+  }
   expect(errors).toEqual([]);
 });
 

@@ -112,7 +112,7 @@ test.describe('desktop', () => {
   });
 });
 
-test.describe('touch', () => {
+test.describe.skip('touch', () => { // mobile support dropped
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
 
   test('touch drag into the red stops at the limit', async ({ page }) => {

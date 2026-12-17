@@ -75,6 +75,7 @@ test('web app manifest is linked, served and valid; icons load', async ({ page, 
 });
 
 test('phone 360 px: 44 px button, no horizontal scroll', async ({ browser }) => {
+  test.skip(true, 'mobile support dropped');
   const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   await page.goto(BASE + '/');
@@ -91,6 +92,7 @@ test('phone 360 px: 44 px button, no horizontal scroll', async ({ browser }) => 
 });
 
 test('no Fullscreen API (iPhone Safari): button hidden, Add to Home Screen hint once', async ({ browser }) => {
+  test.skip(true, 'mobile support dropped');
   const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, userAgent: IPHONE_SAFARI });
   await ctx.addInitScript(() => {
     Object.defineProperty(Document.prototype, 'fullscreenEnabled', { get: () => false, configurable: true });

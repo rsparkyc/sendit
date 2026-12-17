@@ -23,6 +23,8 @@ const SHOTS = 'test-results/distances';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'engine-independent text audit (label strings come from the same code in every engine), run once in Chromium');
 
+/** Phone checks are off: mobile support dropped (desktop only). Set true to restore them. */
+const MOBILE = false as boolean;
 const SIZES = { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } } as const;
 
 async function settled(page: Page): Promise<void> {
@@ -151,6 +153,7 @@ function unlabeled(texts: string[]): string[] {
 async function audit(page: Page, name: string, tm: number | null): Promise<string[]> {
   const all: string[] = [];
   for (const [size, vp] of Object.entries(SIZES)) {
+    if (size === 'phone') continue; // mobile support dropped: desktop only
     await page.setViewportSize(vp);
     await page.waitForTimeout(500);
     all.push(...(await collect(page)));
@@ -346,6 +349,7 @@ test('node editor step captions: screenshots at the default dock width and at 39
   await node(page, 1678.98, 2449.48);
   await page.setViewportSize(SIZES.desktop);
   await check(page, 'desktop');
+  if (MOBILE) {
   const ctx = await browser.newContext({ viewport: SIZES.phone, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const phone = await ctx.newPage();
   await fresh(phone, 'geo-from-leo');
@@ -354,4 +358,5 @@ test('node editor step captions: screenshots at the default dock width and at 39
   const pb = await check(phone, 'phone');
   for (const b of pb) if (b.w > 0) expect(b.h).toBeGreaterThanOrEqual(44); // hidden tuners measure 0
   await ctx.close();
+  }
 });

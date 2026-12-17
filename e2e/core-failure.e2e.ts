@@ -7,6 +7,7 @@ import { expect, test } from './test';
 
 const BASE = 'http://localhost:4173';
 
+test.skip(true, 'mobile support dropped'); // the whole file is phone/touch
 test.use({ viewport: { width: 360, height: 740 }, hasTouch: true });
 
 test('a core that does not load shows a clear, phone-sized error', async ({ page }, info) => {

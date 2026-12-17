@@ -98,6 +98,7 @@ async function audit(page: Page) {
 for (const [name, opts] of Object.entries(SIZES)) {
   test.describe(name, () => {
     test.use(opts as any);
+    test.skip(name !== 'desktop', 'mobile support dropped');
     test(`${name}: layout, map dominance, tap targets, no horizontal scroll`, async ({ page }) => {
       // Emulation artefact, not an iOS bug: Playwright WebKit is macOS WebKit, whose native <select> theme ignores min-height
       // (the Fit menu measures 23 px); no Mac has a touch screen, and iOS Safari honors it. See docs/mobile-testing.md.
@@ -234,7 +235,7 @@ test.describe('burn markers', () => {
   });
 });
 
-test.describe('phone performance', () => {
+test.describe.skip('phone performance', () => { // mobile support dropped
   test.use(SIZES['phone-portrait'] as any);
   test('frame time at 390 x 844 with 4x CPU throttling; idle when still', async ({ page }) => {
     test.skip(test.info().project.name !== 'chromium', 'CPU throttling is a CDP (Chromium-only) emulation');

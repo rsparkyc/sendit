@@ -45,6 +45,7 @@ async function allFive(page: Page): Promise<void> {
 for (const vp of [{ name: 'desktop', width: 1280, height: 800, touch: false }, { name: 'phone', width: 360, height: 740, touch: true }]) {
   test.describe(vp.name, () => {
     test.use({ viewport: { width: vp.width, height: vp.height }, hasTouch: vp.touch, isMobile: vp.touch });
+    test.skip(vp.touch, 'mobile support dropped');
 
     test('Earth–Moon points stay put in the rotating frame and explain themselves on a tap', async ({ page }) => {
       await page.goto(`${BASE}/`);

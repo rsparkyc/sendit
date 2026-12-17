@@ -99,7 +99,7 @@ async function currentVersion(h: Handler, id: string): Promise<string> {
 
 const encodedPlan = (page: Page) => page.evaluate(() => new URLSearchParams(new URL((window as any).sendit.shareUrl()).hash.slice(1)).get('p')!);
 
-test.describe('phone', () => {
+test.describe.skip('phone', () => { // mobile support dropped
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3, userAgent: devices['iPhone 13'].userAgent });
 
   test('touch only: lunar flyby planned, tuned, completed, submitted and found on the board', async ({ page }) => {

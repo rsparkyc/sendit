@@ -147,6 +147,7 @@ async function audit(page: Page, name: string, tm: number): Promise<void> {
   const counts: Record<string, number> = {};
   const state = await page.evaluate(() => { const s = (window as any).sendit.store.get(); return { t: s.t, selectedNode: s.selectedNode, selectedEvent: s.selectedEvent, selectedSeparation: s.selectedSeparation, paused: true }; });
   for (const [size, vp] of Object.entries(SIZES)) {
+    if (size === 'phone') continue; // mobile support dropped: desktop only
     await page.setViewportSize(vp);
     await page.waitForTimeout(400);
     for (const m of ['met', 'utc', 'tdb'] as Mode[]) {

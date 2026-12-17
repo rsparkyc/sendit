@@ -359,7 +359,7 @@ test.describe('desktop', () => {
   });
 });
 
-test.describe('phone', () => {
+test.describe.skip('phone', () => { // mobile support dropped
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
 
   test('node controls fit at 390 px; delete by tap and undo; double tap focuses without adding', async ({ page }) => {
