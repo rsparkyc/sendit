@@ -829,6 +829,15 @@ because both are part of the board key. When a change alters replay results (the
 digests and frozen fixtures change (`test/fixtures/golden.json`, `core/fixtures/frozen/`),
 so `PHYSICS_MODEL` or the data fingerprint changes) or a mission's `version` is bumped:
 
+0. In the release PR, regenerate the post-deploy check plans for the lunar free return
+   (`scripts/leaderboard-check-plans.json`, `core/ts/gen-check-plans.vec.ts`): they carry the
+   physics version and lunar-free-return's mission version, and the first automatic deploy
+   after the release fails its verifier check if they are stale (the manual release deploy
+   skips that check, so it does not notice):
+   `(cd core && cargo build --release --bin lambda) && LAMBDA_BIN=core/target/release/lambda pnpm vitest run --config core/ts/vitest.config.ts core/ts/gen-check-plans.vec.ts`
+   (add `CORE_WASM=<module>` to also cross-check the WebAssembly verifier). It flies both plans
+   on the native verifier as production does (execution errors included) and fails unless the
+   reference succeeds and the tampered copy flies and fails.
 1. Deploy the new bundle (step 1). The affected boards are empty from that moment, and
    plans made with the old build are refused with `version-mismatch`.
 2. With the same build, run `admin.mjs reverify --mission <id>` for every mission (for a
@@ -1069,8 +1078,9 @@ On a push to main, once every CI job has passed, the `deploy` job
    a tampered copy (its burn a minute early), and the live submit route refuses the tampered
    copy as `objectives-not-met` with the same digest (a refusal writes nothing to the boards).
    Its plans (`scripts/leaderboard-check-plans.json`) carry the physics version; after a physics
-   change regenerate them with `core/ts/gen-check-plans.vec.ts` (the step is skipped while
-   re-verification is pending). By hand: `SITE_URL=https://<site> LEADERBOARD_STACK=<stack>
+   or mission version change regenerate them with `core/ts/gen-check-plans.vec.ts` (step 0 of
+   "Re-verification"; the step is skipped while re-verification is pending, so a stale file
+   first fails the next automatic deploy). By hand: `SITE_URL=https://<site> LEADERBOARD_STACK=<stack>
    AWS_PROFILE=<profile> node scripts/leaderboard-check.mjs` (`CHECK_REPEAT=n` prints latencies).
 
 Pull requests (from forks or not) can never reach the role: the deploy job runs only for
