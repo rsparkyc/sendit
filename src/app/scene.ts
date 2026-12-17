@@ -79,6 +79,50 @@ class AnchoredLine {
  * powered arc reads as different from a coast by width, not only by color.
  * Depth-tested like the trajectory, so the far side hides behind a planet.
  */
+/**
+ * Translucent triangle strips (the uncertainty cones' band, issue #174), each stored relative to its own anchor
+ * like AnchoredLine: `verts` holds two rails interleaved (left, right, left, right, ...), drawn as a strip.
+ */
+class AnchoredBand {
+  readonly group = new THREE.Group();
+  private segs: { anchor: Float64Array; mesh: THREE.Mesh }[] = [];
+  private readonly materials = new Map<number, THREE.MeshBasicMaterial>();
+  private material(hex: number): THREE.MeshBasicMaterial {
+    let m = this.materials.get(hex);
+    if (!m) {
+      m = new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false });
+      this.materials.set(hex, m);
+    }
+    return m;
+  }
+  set(segments: (AnchoredSegment & { hex: number })[]): void {
+    this.clear();
+    for (const s of segments) {
+      const n = s.verts.length / 6; // rail pairs
+      if (n < 2) continue;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(s.verts, 3));
+      const idx = new Uint32Array(6 * (n - 1));
+      for (let i = 0; i < n - 1; i++) idx.set([2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2], 6 * i);
+      g.setIndex(new THREE.BufferAttribute(idx, 1));
+      const mesh = new THREE.Mesh(g, this.material(s.hex));
+      mesh.frustumCulled = false;
+      this.group.add(mesh);
+      this.segs.push({ anchor: s.anchor, mesh });
+    }
+  }
+  clear(): void {
+    for (const s of this.segs) {
+      s.mesh.geometry.dispose();
+      this.group.remove(s.mesh);
+    }
+    this.segs = [];
+  }
+  place(cam: Float64Array): void {
+    for (const s of this.segs) s.mesh.position.set((s.anchor[0] - cam[0]) / UNIT, (s.anchor[1] - cam[1]) / UNIT, (s.anchor[2] - cam[2]) / UNIT);
+  }
+}
+
 class ThickAnchoredLine {
   readonly group = new THREE.Group();
   private segs: { anchor: Float64Array; line: Line2 }[] = [];
@@ -219,6 +263,8 @@ export class SceneView {
   private readonly burnArcs: ThickAnchoredLine;
   /** Uncertainty cones (issue #165): thin translucent lines, one per sampled flight. */
   private readonly cones: ThickAnchoredLine;
+  /** The cones' envelope: a translucent band between each cone's two outermost samples. */
+  private readonly coneBands = new AnchoredBand();
   private readonly farMaterial: THREE.LineBasicMaterial;
   private readonly equatorDisc: PlaneDisc;
   private readonly targetDisc: PlaneDisc;
@@ -253,7 +299,7 @@ export class SceneView {
     this.trajectory = new AnchoredLine(this.trajectoryMaterial);
     this.trajectoryPast = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.coastPast, transparent: true, opacity: 0.8, depthWrite: false }));
     this.burnArcs = new ThickAnchoredLine((color) => new LineMaterial({ color, linewidth: 4.5, worldUnits: false, transparent: true, opacity: 0.95, depthWrite: false }));
-    this.cones = new ThickAnchoredLine((color) => new LineMaterial({ color, linewidth: 1.5, worldUnits: false, transparent: true, opacity: 0.45, depthWrite: false }));
+    this.cones = new ThickAnchoredLine((color) => new LineMaterial({ color, linewidth: 1, worldUnits: false, transparent: true, opacity: 0.3, depthWrite: false }));
     this.equatorDisc = new PlaneDisc(0x9fc6ff);
     this.targetDisc = new PlaneDisc(0xffd36b);
     this.scene.add(this.equatorDisc.mesh, this.targetDisc.mesh, this.axis.group);
@@ -263,7 +309,7 @@ export class SceneView {
     this.farMaterial = far;
     this.trajectoryFarBefore = new AnchoredLine(far);
     this.trajectoryFarAfter = new AnchoredLine(far);
-    this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarAfter.group, this.burnArcs.group, this.cones.group);
+    this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarAfter.group, this.burnArcs.group, this.coneBands.group, this.cones.group);
     this.light = new THREE.PointLight(0xffffff, 3, 0, 0);
     this.scene.add(this.light, new THREE.AmbientLight(0xffffff, 0.06));
     this.visuals = new BodyVisuals(this.renderer, this.bodies, lightBody); // textures, IAU orientation, rings
@@ -306,9 +352,11 @@ export class SceneView {
   }
 
   /** The uncertainty cones of the burns not yet scrubbed past (null or empty: none). */
-  setCones(segs: (AnchoredSegment & { hex: number })[] | null): void {
+  setCones(segs: (AnchoredSegment & { hex: number })[] | null, bands: (AnchoredSegment & { hex: number })[] | null = null): void {
     if (segs && segs.length) this.cones.set(segs);
     else this.cones.clear();
+    if (bands && bands.length) this.coneBands.set(bands);
+    else this.coneBands.clear();
   }
 
   /** Dim the trajectory (e.g. it belongs to a plan that is no longer current). */
@@ -384,6 +432,7 @@ export class SceneView {
     this.trajectoryFarAfter.place(cam);
     this.burnArcs.place(cam);
     this.cones.place(cam);
+    this.coneBands.place(cam);
     for (const [o, k] of [[this.equatorDisc.mesh, this.overlayPos.equator], [this.targetDisc.mesh, this.overlayPos.target], [this.axis.group, this.overlayPos.axis]] as const) {
       if (o.visible) o.position.set((k[0] - cam[0]) / UNIT, (k[1] - cam[1]) / UNIT, (k[2] - cam[2]) / UNIT);
     }

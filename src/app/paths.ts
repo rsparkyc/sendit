@@ -279,3 +279,47 @@ export function anchorSegments(points: Float64Array, unit: number, maxVerts = 25
   }
   return out;
 }
+
+/**
+ * The envelope band of a set of sampled flights (the uncertainty cone, issue #174): a triangle strip between
+ * the two samples whose end points lie farthest apart. The second rail is the other sample interpolated
+ * (linearly in its dense output) at the first one's times, so the band follows both paths smoothly. Rail pairs
+ * are interleaved (left, right, ...) relative to each piece's anchor, in render units; pieces of at most
+ * `maxPairs` pairs share their end pair. Empty with fewer than two usable paths.
+ */
+export function coneBand(paths: readonly FramePath[], unit: number, maxPairs = 256): AnchoredSegment[] {
+  const ps = paths.filter((p) => p.times.length >= 2);
+  if (ps.length < 2) return [];
+  let bi = 0, bj = 1, best = -1;
+  for (let i = 0; i < ps.length; i++) {
+    const a = ps[i].points, ia = a.length - 3;
+    for (let j = i + 1; j < ps.length; j++) {
+      const b = ps[j].points, ib = b.length - 3;
+      const d = Math.hypot(a[ia] - b[ib], a[ia + 1] - b[ib + 1], a[ia + 2] - b[ib + 2]);
+      if (d > best) { best = d; bi = i; bj = j; }
+    }
+  }
+  const A = ps[bi], B = ps[bj];
+  const rails: number[] = [];
+  let k = 0;
+  const tb = B.times;
+  for (let i = 0; i < A.times.length; i++) {
+    const t = A.times[i];
+    if (t < tb[0] || t > tb[tb.length - 1]) continue;
+    while (k < tb.length - 2 && tb[k + 1] < t) k++;
+    const span = tb[k + 1] - tb[k];
+    const f = span > 0 ? (t - tb[k]) / span : 0;
+    rails.push(A.points[3 * i], A.points[3 * i + 1], A.points[3 * i + 2]);
+    for (let c = 0; c < 3; c++) rails.push(B.points[3 * k + c] + (B.points[3 * (k + 1) + c] - B.points[3 * k + c]) * f);
+  }
+  const n = rails.length / 6;
+  const out: AnchoredSegment[] = [];
+  for (let start = 0; start < n - 1; start += maxPairs - 1) {
+    const end = Math.min(n, start + maxPairs);
+    const anchor = Float64Array.from(rails.slice(6 * start, 6 * start + 3));
+    const verts = new Float32Array(6 * (end - start));
+    for (let i = 6 * start; i < 6 * end; i++) verts[i - 6 * start] = (rails[i] - anchor[i % 3]) / unit;
+    out.push({ anchor, verts });
+  }
+  return out;
+}

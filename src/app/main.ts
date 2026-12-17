@@ -51,7 +51,7 @@ import { MAP, stageStyle } from './palette';
 import { siteShort } from './numfmt';
 import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
-import { anchorRuns, anchorSegments, bodyPath, frameAt, refineRuns, trajectoryPath, type FrameContext, type FramePath } from './paths';
+import { anchorRuns, anchorSegments, bodyPath, coneBand, frameAt, refineRuns, trajectoryPath, type FrameContext, type FramePath } from './paths';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
@@ -1345,16 +1345,21 @@ function updateCones(frame: FrameSpec, t: number): void {
   conesKey = key;
   const nodes = nodesOf(r.plan);
   const segs: (ReturnType<typeof anchorSegments>[number] & { hex: number })[] = [];
+  const bands: typeof segs = [];
   for (const k of shown) {
     const hex = burnStyle(r.plan, nodes[k]?.stage).hex;
+    const paths = [];
     for (const x of cones.get(k)!) {
       const tr = trajectoryFrom(toStride7(x));
       if (tr.n < 2) continue;
       const path = trajectoryPath(ctx, frame, tr);
-      if (path.times.length >= 2) segs.push(...anchorSegments(path.points, UNIT).map((a) => ({ ...a, hex })));
+      if (path.times.length < 2) continue;
+      paths.push(path);
+      segs.push(...anchorSegments(path.points, UNIT).map((a) => ({ ...a, hex })));
     }
+    bands.push(...coneBand(paths, UNIT).map((a) => ({ ...a, hex })));
   }
-  scene.setCones(segs);
+  scene.setCones(segs, bands);
 }
 
 /** Stage style of the stage that flies a burn (`stage`: its index from nodesOf; the spacecraft if unknown). */
