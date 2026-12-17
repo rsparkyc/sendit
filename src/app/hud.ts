@@ -201,7 +201,7 @@ export class Hud {
       this.tbMet.title = `${otherTime(s.t - s.plan.epoch)} · tap to show times as ${TIME_MODE_LABEL[nextTimeMode(timeMode())]}`;
       this.tbMet.setAttribute('aria-label', `Time ${fmtTime(s.t - s.plan.epoch, 0)}; tap to show times as ${TIME_MODE_LABEL[nextTimeMode(timeMode())]}`);
     }
-    if (!p || s.t !== p.t || s.replay !== p.replay || s.plan !== p.plan || s.replayStatus !== p.replayStatus || s.missionId !== p.missionId) {
+    if (!p || s.t !== p.t || s.replay !== p.replay || s.fmt !== p.fmt || s.plan !== p.plan || s.replayStatus !== p.replayStatus || s.missionId !== p.missionId) {
       const st = this.actions.status(s);
       this.chip.className = `chip tone-${st.tone}`;
       this.chip.textContent = `${st.icon} ${st.text}`;

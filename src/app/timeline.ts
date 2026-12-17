@@ -171,7 +171,7 @@ export class Timeline {
     this.wireZoom();
     this.wireTicks();
     store.subscribe((s, p) => {
-      if (s.t !== p.t || s.replay !== p.replay || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.plan !== p.plan || s.selectedEvent !== p.selectedEvent) this.render(s);
+      if (s.t !== p.t || s.replay !== p.replay || s.fmt !== p.fmt || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.plan !== p.plan || s.selectedEvent !== p.selectedEvent) this.render(s);
     });
     // First render after the app has finished setting up (the mark getters read state created later).
     requestAnimationFrame(() => {

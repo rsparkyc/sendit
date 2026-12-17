@@ -97,7 +97,7 @@ export class OrbitPanel {
     det.onclick = () => this.onDetails();
     this.strip.append(el('span', { className: 'os-label', textContent: 'At cursor' }), this.stripText, det);
     this.root = section('Orbit', 'orbit', el('div', { className: 'row wrap' }, this.titleEl, this.pin), this.grid, this.note);
-    store.subscribe((s, p) => { if (s.t !== p.t || s.replay !== p.replay) this.schedule(); });
+    store.subscribe((s, p) => { if (s.t !== p.t || s.replay !== p.replay || s.fmt !== p.fmt) this.schedule(); });
     onDistanceMode(() => this.schedule());
     this.schedule();
   }

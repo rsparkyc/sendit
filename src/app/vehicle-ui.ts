@@ -81,7 +81,7 @@ export class VehiclePanel {
     this.editBar.append(this.preset, add);
     this.root = section('Vehicle', 'vehicle', this.note, this.editBar, this.totals, this.stack, this.errs);
     ctx.store.subscribe((s, p) => {
-      if (s.plan !== p.plan || s.missionId !== p.missionId || s.replay !== p.replay) this.render(s);
+      if (s.plan !== p.plan || s.missionId !== p.missionId || s.replay !== p.replay || s.fmt !== p.fmt) this.render(s);
     });
     this.render(ctx.store.get());
   }
