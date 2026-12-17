@@ -36,7 +36,7 @@ describe('cone envelope (issues #174, #179)', () => {
     expect(Math.max(...mesh[0].index)).toBeLessThan(mesh[0].verts.length / 3);
   });
   it('splits long cones into pieces that share their end ring', () => {
-    const mesh = coneFill(corners(300), 1, { ringsPerPiece: 128 });
+    const mesh = coneFill(corners(300), 1, { rings: 300, ringsPerPiece: 128 });
     expect(mesh.length).toBe(3);
     expect(mesh.reduce((s, m) => s + m.verts.length / 3 / 9, 0)).toBe(300 + 2);
   });

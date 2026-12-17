@@ -312,7 +312,7 @@ export function coneRings(paths: readonly FramePath[], opts: { center?: FramePat
   const ps = paths.filter((p) => p.times.length >= 2);
   const center = opts.center && opts.center.times.length >= 2 ? opts.center : null;
   if (ps.length < 2) return null;
-  const scale = opts.scale ?? 1, maxRings = opts.rings ?? 400;
+  const scale = opts.scale ?? 1, maxRings = opts.rings ?? 250;
   let t0 = -Infinity, t1 = Infinity;
   for (const p of center ? [...ps, center] : ps) { t0 = Math.max(t0, p.times[0]); t1 = Math.min(t1, p.times[p.times.length - 1]); }
   if (!(t1 > t0)) return null;
@@ -367,37 +367,43 @@ export function coneFill(paths: readonly FramePath[], unit: number, opts: { cent
     const verts = new Float32Array(3 * k * (end - start));
     for (let q = 0; q < verts.length; q++) verts[q] = (points[3 * k * start + q] - anchor[q % 3]) / unit;
     const index: number[] = [];
-    for (let i = start; i < end - 1; i++) hullFaces(points, 3 * k * i, 2 * k, k * (i - start), index);
+    // The hull of the samples only: the centres lie inside it (and the scaled shells' centres are its centre).
+    const idx: number[] = [];
+    for (let j = 0; j < 2 * k; j++) if (j !== c && j !== k + c) idx.push(j);
+    for (let i = start; i < end - 1; i++) hullFaces(points, 3 * k * i, idx, k * (i - start), index);
     out.push({ anchor, verts, index: Uint32Array.from(index) });
   }
   return out;
 }
 
-/** Faces of the convex hull of `m` points at `o` in `pts` (3 each), as index triples offset by `base`. */
-function hullFaces(pts: Float64Array, o: number, m: number, base: number, out: number[]): void {
+/** Faces of the convex hull of the points `idx` (indices of 3-number points from `o` in `pts`), offset by `base`. */
+function hullFaces(pts: Float64Array, o: number, idx: readonly number[], base: number, out: number[]): void {
+  const m = idx.length;
+  const P = new Float64Array(3 * m);
+  for (let i = 0; i < m; i++) for (let c = 0; c < 3; c++) P[3 * i + c] = pts[o + 3 * idx[i] + c];
   let size = 0;
-  for (let i = 1; i < m; i++) size = Math.max(size, Math.hypot(pts[o + 3 * i] - pts[o], pts[o + 3 * i + 1] - pts[o + 1], pts[o + 3 * i + 2] - pts[o + 2]));
+  for (let i = 1; i < m; i++) size = Math.max(size, Math.hypot(P[3 * i] - P[0], P[3 * i + 1] - P[1], P[3 * i + 2] - P[2]));
   if (!(size > 0)) return;
   const before = out.length;
   for (let a = 0; a < m; a++) {
-    const ax = pts[o + 3 * a], ay = pts[o + 3 * a + 1], az = pts[o + 3 * a + 2];
+    const ax = P[3 * a], ay = P[3 * a + 1], az = P[3 * a + 2];
     for (let b = a + 1; b < m; b++) {
-      const ux = pts[o + 3 * b] - ax, uy = pts[o + 3 * b + 1] - ay, uz = pts[o + 3 * b + 2] - az;
+      const ux = P[3 * b] - ax, uy = P[3 * b + 1] - ay, uz = P[3 * b + 2] - az;
       for (let c = b + 1; c < m; c++) {
-        const vx = pts[o + 3 * c] - ax, vy = pts[o + 3 * c + 1] - ay, vz = pts[o + 3 * c + 2] - az;
+        const vx = P[3 * c] - ax, vy = P[3 * c + 1] - ay, vz = P[3 * c + 2] - az;
         const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
         const nn = Math.hypot(nx, ny, nz);
         if (nn <= 1e-12 * size * size) continue;
         const eps = 1e-9 * nn * size;
         let pos = false, neg = false;
         for (let d = 0; d < m && !(pos && neg); d++) {
-          const s = nx * (pts[o + 3 * d] - ax) + ny * (pts[o + 3 * d + 1] - ay) + nz * (pts[o + 3 * d + 2] - az);
+          const s = nx * (P[3 * d] - ax) + ny * (P[3 * d + 1] - ay) + nz * (P[3 * d + 2] - az);
           if (s > eps) pos = true;
           else if (s < -eps) neg = true;
         }
-        if (!(pos && neg)) out.push(base + a, base + b, base + c);
-        // Flat (coplanar) point sets make every triple a face: enough to cover them, stop early.
-        if (out.length - before > 3 * 300) return;
+        if (!(pos && neg)) out.push(base + idx[a], base + idx[b], base + idx[c]);
+        // Flat (coplanar) point sets make every triple a face: the first ones (a fan from point 0) cover them.
+        if (out.length - before > 3 * 200) return;
       }
     }
   }
