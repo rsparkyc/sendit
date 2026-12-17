@@ -14,6 +14,7 @@
  * Each panel builds its DOM once and updates it from the store.
  */
 import { el, esc, fillBodySelect, formatMet, parseDuration, section, setSummary, setText, setValue } from './dom';
+import { setTimeEl, timeEl, timeHtml, hydrateTimes } from './time-el';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import type { Editor } from './editor';
 import { Tuner } from './tuner';
@@ -944,7 +945,7 @@ export class NodesPanel {
       const e = errs.separations.get(sp.index);
       const r = this.sepRowFor(sp.index);
       r.el.className = `node-row sep-row${s.selectedSeparation === sp.index && s.selectedNode === null ? ' selected' : ''}${e ? ' invalid' : ''}`;
-      setText(r.met, fmtTime(sp.time, 0));
+      setTimeEl(r.met, sp.time);
       setText(r.what, `Separate ${rows[sp.dropped]?.tag ?? '?'} → ${rows[sp.next]?.tag ?? '?'}`);
       setText(r.drops, sp.empty ? 'stage empty' : `drops ${fmtKg(sp.propellantLeft)} propellant`);
       r.el.setAttribute('aria-label', `Separation ${sp.index + 1} at ${fmtTime(sp.time, 0)}`);
@@ -979,8 +980,7 @@ export class NodesPanel {
       r.name.hidden = !nm;
       r.name.title = nm;
       r.el.setAttribute('aria-label', `${burnLabel(s.nodeNames, i)} at ${fmtTime(x.node.t, 0)}`);
-      setText(r.met, fmtTime(x.node.t, 0));
-      r.met.title = otherTime(x.node.t);
+      setTimeEl(r.met, x.node.t);
       setText(r.dv, `${fmtDvFine(dvMagnitude(x.node.dv))} ±${fmtPrecision(nodePrecision(plan, x).total)}`);
       setText(r.frame, frame);
       setText(r.act, actual ? `actual ${fmtDvFine(actual.deltaV)}` : 'actual …');
@@ -1044,7 +1044,9 @@ export class NodesPanel {
       const other = this.kv('other', timeMode() === 'met' ? 'Absolute' : 'Mission elapsed', otherTime(x.node.t));
       other.row.dataset.timeOther = '1';
       other.b.className = 'node-time-other';
-      this.kv('ign', 'Ignition → cutoff', `${fmtTime(x.burn.start, 1)} → ${fmtTime(x.burn.start + x.burn.duration, 1)}`);
+      const ign = this.kv('ign', 'Ignition → cutoff');
+      ign.b.replaceChildren(timeEl(x.burn.start, 1), ' → ', timeEl(x.burn.start + x.burn.duration, 1));
+      ign.b.title = '';
       this.kv('mass', 'Mass', `${fmtKg(x.m0)} → ${fmtKg(x.m1)}`);
       this.kv('prop', 'Propellant', `${fmtKg(x.m0 - x.m1)} · flown ${rep ? fmtKg(rep.propellant) : '…'} · ${Number.isFinite(mdot) ? mdot.toFixed(2) : '—'} kg/s`);
       for (const k of ['rep', 'burn', 'prop']) this.kv(k).row.classList.toggle('stale', stale);
@@ -1075,7 +1077,7 @@ export class NodesPanel {
         this.parked.append(el('div', { className: 'node-row parked-row' },
           el('span', { className: 'nidx', textContent: 'off' }),
           ...(n.name ? [el('span', { className: 'nname', textContent: n.name, title: n.name })] : []),
-          el('span', { className: 'nmet', textContent: fmtTime(n.t, 0) }),
+          timeEl(n.t, 0, 'nmet'),
           el('span', { className: 'ndv', textContent: fmtDvFine(dvMagnitude(n.dv)) }),
           el('span', { className: 'nrow-acts' },
             nodeAction('Enable', 'toggle', `Enable the disabled node at ${fmtTime(n.t, 0)}`, () => this.ctx.editor.enableParked(k)),
@@ -1124,7 +1126,7 @@ export class EventsPanel {
         this.ctx.focusBody(ev.body);
       };
       const rowEl = el('div', { className: `event-row ${x.failure ? 'failure' : ''} ${x.role} k-${ev.kind}${s.selectedEvent === x.index ? ' selected' : ''}`, dataset: { index: String(x.index) } },
-        el('span', { className: 'emet', textContent: fmtTime(ev.t - epoch, 0), title: otherTime(ev.t - epoch) }),
+        timeEl(ev.t - epoch, 0, 'emet'),
         el('span', { className: 'ename', textContent: eventLabel(x, bodyName) }),
         el('span', { className: 'eval', textContent: `${fromSurface(ev.altitude, ev.body)} · ${formatSpeed(ev.speed)}` }),
         focus);
@@ -1142,9 +1144,9 @@ export class EventsPanel {
       const open = this.expanded.has(key) || g.some((x) => x.index === s.selectedEvent);
       const alts = g.map((x) => x.ev.altitude);
       const sum = el('button', { className: 'event-row apsis-group', type: 'button', ariaExpanded: String(open) },
-        el('span', { className: 'emet', textContent: fmtTime(g[0].ev.t - epoch, 0) }),
+        timeEl(g[0].ev.t - epoch, 0, 'emet'),
         el('span', { className: 'ename', textContent: `${open ? '▾' : '▸'} ${g.length} apsides at ${bodyName(g[0].ev.body)} (near-circular)` }),
-        el('span', { className: 'eval', textContent: `${fromSurface(Math.min(...alts), g[0].ev.body)} – ${fromSurface(Math.max(...alts), g[0].ev.body)} · until ${fmtTime(g[g.length - 1].ev.t - epoch, 0)}` }));
+        el('span', { className: 'eval' }, `${fromSurface(Math.min(...alts), g[0].ev.body)} – ${fromSurface(Math.max(...alts), g[0].ev.body)} · until `, timeEl(g[g.length - 1].ev.t - epoch)));
       sum.onclick = () => {
         if (this.expanded.has(key)) this.expanded.delete(key);
         else this.expanded.add(key);
@@ -1184,7 +1186,7 @@ export class EventsPanel {
     this.planeList.append(el('div', { className: 'sub', textContent: `Nodes on ${label}` }));
     const row = (c: PlaneCrossing) => {
       const r = el('div', { className: `event-row pnode ${c.ascending ? 'asc' : 'desc'}` },
-        el('span', { className: 'emet', textContent: fmtTime(c.t - epoch, 0) }),
+        timeEl(c.t - epoch, 0, 'emet'),
         el('span', { className: 'ename', textContent: c.ascending ? '▲ Ascending node' : '▼ Descending node' }),
         el('span', { className: 'eval', textContent: `${c.inclinationDeg.toFixed(2)}° relative inclination` }));
       r.onclick = () => this.ctx.store.set({ t: c.t, paused: true, loadingTarget: c.t });
@@ -1200,9 +1202,9 @@ export class EventsPanel {
       const open = this.expanded.has(key);
       const a = list[g[0]], b = list[g[g.length - 1]];
       const sum = el('button', { className: 'event-row apsis-group', type: 'button', ariaExpanded: String(open) },
-        el('span', { className: 'emet', textContent: fmtTime(a.t - epoch, 0) }),
+        timeEl(a.t - epoch, 0, 'emet'),
         el('span', { className: 'ename', textContent: `${open ? '▾' : '▸'} ${g.length} node crossings at ${a.inclinationDeg.toFixed(2)}°` }),
-        el('span', { className: 'eval', textContent: `until ${fmtTime(b.t - epoch, 0)}` }));
+        el('span', { className: 'eval' }, 'until ', timeEl(b.t - epoch)));
       sum.onclick = () => {
         if (open) this.expanded.delete(key);
         else this.expanded.add(key);
@@ -1334,13 +1336,13 @@ export class ResultsPanel {
     const remaining = ve0 * Math.log((sc.dryMass + Math.max(0, scLeft)) / sc.dryMass);
     const stageLines = staged ? res.stages.map((x) => {
       const row = rows[x.stage];
-      const fate = x.droppedInAscent ? 'dropped in the ascent' : x.separatedAt !== null ? `separated ${fmtTime(x.separatedAt, 0)}` : 'to the end';
+      const fate = x.droppedInAscent ? 'dropped in the ascent' : x.separatedAt !== null ? `separated ${timeHtml(x.separatedAt)}` : 'to the end';
       const orbit = res.ascent && res.ascent.upperStage === x.stage ? ' · reached orbit' : '';
       const ss = stageStyle(x.stage, !!row?.isSpacecraft, row?.tag);
       return `<div class="kv stage-line"><span><span class="nstage" style="--stage:${ss.color}">${esc(ss.tag)}</span> ${esc(row?.name ?? '')}</span><b>Δv ${fmtDv(x.deltaV)}${x.ascentDeltaV > 0 && x.ascentDeltaV < x.deltaV - 0.05 ? ` (ascent ${fmtDv(x.ascentDeltaV)})` : ''} · ${fmtKg(x.propellantUsed)} used · ${fmtKg(x.propellantLeft)} left · ${fate}${orbit}</b></div>`;
     }).join('') : '';
     this.table.innerHTML =
-      (res.launch ? `<div class="kv"><span>Orbit insertion (replay)</span><b>${esc(fmtTime(res.launch.t - r.plan.epoch, 0))}${res.launch.inclinationDeg !== undefined ? ` · inclination ${res.launch.inclinationDeg.toFixed(2)}°` : ''}</b></div>` : '') +
+      (res.launch ? `<div class="kv"><span>Orbit insertion (replay)</span><b>${timeHtml(res.launch.t - r.plan.epoch)}${res.launch.inclinationDeg !== undefined ? ` · inclination ${res.launch.inclinationDeg.toFixed(2)}°` : ''}</b></div>` : '') +
       (res.ascent
         ? `<div class="kv dv-total"><span>Δv total (ranked)</span><b>${fmtDvFine(res.totalDeltaV)}</b></div>` +
           `<div class="kv"><span>= ascent + flown</span><b>${fmtDv(res.ascent.deltaV)} + ${fmtDv(res.deltaV)}</b></div>`
@@ -1350,8 +1352,9 @@ export class ResultsPanel {
       `<div class="kv"><span>Spacecraft propellant</span><b>${fmtKg(sc.wetMass - sc.dryMass - scLeft)} used · ${fmtKg(scLeft)} left</b></div>` +
       stageLines +
       `<div class="kv"><span>Flight duration</span><b>${esc(formatMet(res.elapsed, 0).replace(/^T[+−]/, ''))}</b></div>` +
-      `<div class="kv"><span>Ended</span><b>${Number.isFinite(res.finalT) ? esc(fmtTime(res.finalT - r.plan.epoch, 0)) : '—'}</b></div>`;
+      `<div class="kv"><span>Ended</span><b>${Number.isFinite(res.finalT) ? timeHtml(res.finalT - r.plan.epoch) : '—'}</b></div>`;
     const nodes = nodesOf(r.plan);
+    hydrateTimes(this.table);
     this.burns.innerHTML = res.burns.length
       ? `<tr><th>#</th><th>planned</th><th>flown</th><th>time</th><th>prop.</th></tr>` +
         res.burns.map((x, i) => `<tr><td>${i + 1}</td><td>${fmtDvFine(dvMagnitude(nodes[i]?.node.dv ?? [0, 0, 0]))}</td><td>${fmtDvFine(x.deltaV)}</td><td>${x.burnTime.toFixed(1)} s</td><td>${fmtKg(x.propellant)}</td></tr>`).join('')

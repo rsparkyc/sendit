@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bothTimes, fmtTime, otherTime, parseTime } from './timefmt';
+import { bothTimes, fmtTime, nextTimeMode, otherTime, parseTime, timeTip } from './timefmt';
 import { calendarToTdb } from './time';
 
 const EP = calendarToTdb({ year: 2027, month: 1, day: 10, hour: 12, minute: 0, second: 0 });
@@ -33,5 +33,19 @@ describe('time display convention', () => {
     expect(otherTime(60, 'met', EP)).toMatch(/UTC/);
     expect(otherTime(60, 'utc', EP)).toBe('T+00:01:00 MET');
     expect(bothTimes(60, EP)).toMatch(/^T\+00:01:00 · 2027-01-10/);
+  });
+});
+
+describe('clickable time (toggle MET/UTC)', () => {
+  it('a click toggles MET and UTC; TDB goes back to MET', () => {
+    expect(nextTimeMode('met')).toBe('utc');
+    expect(nextTimeMode('utc')).toBe('met');
+    expect(nextTimeMode('tdb')).toBe('met');
+  });
+  it('the tooltip shows the other form and what a click does', () => {
+    expect(timeTip(60, 'met', EP)).toMatch(/^2027-01-10 \d\d:\d\d:\d\d UTC\*? · click to show times as UTC$/);
+    expect(timeTip(60, 'utc', EP)).toBe('T+00:01:00 MET · click to show times as MET');
+    expect(timeTip(-3600, 'utc', EP)).toBe('T−01:00:00 MET · click to show times as MET');
+    expect(timeTip(86400 * 2 + 5, 'tdb', EP)).toMatch(/^T\+2d 00:00:05 MET|^T\+48:00:05 MET/);
   });
 });
