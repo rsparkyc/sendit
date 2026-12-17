@@ -22,7 +22,7 @@
 //!   2. the burn: its index in plan.burns, start, duration, stage
 //!      (burn_stage), engine, the three direction components as given, and
 //!      the frame (0 inertial; 1 then the body id for orbital);
-//!   3. only for a display sample (the map's cone), sample + 1.
+//!   (a display sample of the map's cone draws nothing: see sample_draws).
 //! Generator: SplitMix64 with state h: next() = mix(state += 0x9e3779b97f4a7c15).
 //! uniform() = (next() >> 11) as f64 * 2^-53, in [0, 1).
 //! gauss() = ((u1 + u2) + (u3 + u4) - 2) * sqrt(3): the Irwin-Hall sum of
@@ -141,6 +141,9 @@ pub fn context_hash(plan: &Plan) -> H {
 
 /// The three unit-variance draws (g_t, g_a, g_b) of burn `i`, or of its display sample.
 pub fn draws(plan: &Plan, ctx: H, i: usize, sample: Option<u32>) -> [f64; 3] {
+    if let Some(s) = sample {
+        return sample_draws(s);
+    }
     let b = &plan.burns[i];
     let mut h = ctx;
     h.w(i as u64).f(b.start).f(b.duration).w(plan.burn_stage(b) as u64).w(b.engine as u64);
@@ -155,14 +158,29 @@ pub fn draws(plan: &Plan, ctx: H, i: usize, sample: Option<u32>) -> [f64; 3] {
             h.w(1).s(body);
         }
     }
-    if let Some(s) = sample {
-        h.w(s as u64 + 1);
-    }
     let mut r = Rng(h.0);
     let gt = r.gauss();
     let ga = r.gauss();
     let gb = r.gauss();
     [gt, ga, gb]
+}
+
+/// Number of display samples of a burn's cone: the 8 corners of the error box, then its centre.
+pub const CONE_SAMPLES: u32 = 9;
+/// The bound of gauss(), 2 sqrt(3) (Irwin-Hall(4) scaled to unit variance never reaches it).
+pub const DRAW_BOUND: f64 = 2.0 * SQRT3;
+
+/// The draws of display sample `s` of the map's cone (issue #179), deterministic rather than random so the cone
+/// bounds every error the burn can actually take: samples 0..8 are the corners of the box of reachable draws,
+/// ±DRAW_BOUND on each of (g_t, g_a, g_b) (bit 0 of s the sign of g_t, bit 1 of g_a, bit 2 of g_b, set =
+/// negative); any other sample is the box's centre (no error on this burn). In the linear regime every actual
+/// error flies inside the hull of the corner flights. Display only: the scoring replay never takes a sample.
+pub fn sample_draws(s: u32) -> [f64; 3] {
+    if s >= 8 {
+        return [0.0, 0.0, 0.0];
+    }
+    let c = |bit: u32| if s & bit != 0 { -DRAW_BOUND } else { DRAW_BOUND };
+    [c(1), c(2), c(4)]
 }
 
 pub fn class_of(classes: &[DispersionClass], thrust: f64) -> Option<DispersionClass> {
@@ -245,5 +263,16 @@ mod tests {
         assert!(m.abs() < 0.01);
         assert!((s2 / n as f64 - 1.0).abs() < 0.01);
         assert!(mx <= 2.0 * SQRT3);
+    }
+    #[test]
+    fn cone_samples_are_the_box_corners_then_its_centre() {
+        let mut seen = std::collections::HashSet::new();
+        for s in 0..8 {
+            let g = sample_draws(s);
+            assert!(g.iter().all(|x| x.abs() == DRAW_BOUND));
+            seen.insert(g.map(|x| x > 0.0));
+        }
+        assert_eq!(seen.len(), 8);
+        assert_eq!(sample_draws(8), [0.0; 3]);
     }
 }

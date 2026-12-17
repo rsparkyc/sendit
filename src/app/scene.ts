@@ -18,7 +18,7 @@ import * as THREE from 'three';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
-import type { AnchoredSegment } from './paths';
+import type { AnchoredMesh, AnchoredSegment } from './paths';
 import { BodyVisuals } from './body-visuals';
 import { MAP } from './palette';
 import { SunFx } from './sun-fx';
@@ -83,29 +83,32 @@ class AnchoredLine {
  * Translucent triangle strips (the uncertainty cones' band, issue #174), each stored relative to its own anchor
  * like AnchoredLine: `verts` holds two rails interleaved (left, right, left, right, ...), drawn as a strip.
  */
-class AnchoredBand {
+/**
+ * The cones' filled envelopes (issue #179): overlapping triangle fans (paths.ts coneFill), max-blended so the
+ * overlaps don't add up: a pixel takes the brightest fill over it, the stage color scaled by the shell's
+ * opacity. Nested shells so read as a stepped gradient with hard edges. Drawn over a dark sky only.
+ */
+class ConeFills {
   readonly group = new THREE.Group();
   private segs: { anchor: Float64Array; mesh: THREE.Mesh }[] = [];
-  private readonly materials = new Map<number, THREE.MeshBasicMaterial>();
-  private material(hex: number): THREE.MeshBasicMaterial {
-    let m = this.materials.get(hex);
+  private readonly materials = new Map<string, THREE.MeshBasicMaterial>();
+  private material(hex: number, opacity: number): THREE.MeshBasicMaterial {
+    const key = `${hex}|${opacity}`;
+    let m = this.materials.get(key);
     if (!m) {
-      m = new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false });
-      this.materials.set(hex, m);
+      m = new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(opacity), side: THREE.DoubleSide, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation });
+      this.materials.set(key, m);
     }
     return m;
   }
-  set(segments: (AnchoredSegment & { hex: number })[]): void {
+  set(meshes: (AnchoredMesh & { hex: number; opacity: number })[]): void {
     this.clear();
-    for (const s of segments) {
-      const n = s.verts.length / 6; // rail pairs
-      if (n < 2) continue;
+    for (const s of meshes) {
+      if (s.index.length < 3) continue;
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(s.verts, 3));
-      const idx = new Uint32Array(6 * (n - 1));
-      for (let i = 0; i < n - 1; i++) idx.set([2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2], 6 * i);
-      g.setIndex(new THREE.BufferAttribute(idx, 1));
-      const mesh = new THREE.Mesh(g, this.material(s.hex));
+      g.setIndex(new THREE.BufferAttribute(s.index, 1));
+      const mesh = new THREE.Mesh(g, this.material(s.hex, s.opacity));
       mesh.frustumCulled = false;
       this.group.add(mesh);
       this.segs.push({ anchor: s.anchor, mesh });
@@ -263,8 +266,8 @@ export class SceneView {
   private readonly burnArcs: ThickAnchoredLine;
   /** Uncertainty cones (issue #165): thin translucent lines, one per sampled flight. */
   private readonly cones: ThickAnchoredLine;
-  /** The cones' envelope: a translucent band between each cone's two outermost samples. */
-  private readonly coneBands = new AnchoredBand();
+  /** The cones' envelopes: nested translucent tubes (issue #179). */
+  private readonly coneBands = new ConeFills();
   private readonly farMaterial: THREE.LineBasicMaterial;
   private readonly equatorDisc: PlaneDisc;
   private readonly targetDisc: PlaneDisc;
@@ -352,7 +355,7 @@ export class SceneView {
   }
 
   /** The uncertainty cones of the burns not yet scrubbed past (null or empty: none). */
-  setCones(segs: (AnchoredSegment & { hex: number })[] | null, bands: (AnchoredSegment & { hex: number })[] | null = null): void {
+  setCones(segs: (AnchoredSegment & { hex: number })[] | null, bands: (AnchoredMesh & { hex: number; opacity: number })[] | null = null): void {
     if (segs && segs.length) this.cones.set(segs);
     else this.cones.clear();
     if (bands && bands.length) this.coneBands.set(bands);

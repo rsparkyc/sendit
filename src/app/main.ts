@@ -51,7 +51,7 @@ import { MAP, stageStyle } from './palette';
 import { siteShort } from './numfmt';
 import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
-import { anchorRuns, anchorSegments, bodyPath, coneBand, frameAt, refineRuns, trajectoryPath, type FrameContext, type FramePath } from './paths';
+import { anchorRuns, anchorSegments, bodyPath, coneFill, CONE_SHELLS, frameAt, refineRuns, trajectoryPath, type FrameContext, type FramePath } from './paths';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
@@ -529,6 +529,8 @@ let lastFullReplay: AppState['replay'] = null;
  * then on only the trajectory actually flown is shown there, and the later burns' cones start from it.
  */
 let cones = new Map<number, Float64Array[]>();
+/** Per burn, the cone's centre flight (no error on that burn; issue #179), when it could be flown. */
+let coneCenters = new Map<number, Float64Array>();
 let conesKey = '';
 /**
  * Drag preview (gizmo axis drag on burn `burn`; replay-client.ts requestPreview): the slices of the newest edit
@@ -615,12 +617,15 @@ const replayClient = new ReplayClient(eph, {
   onCone(d) {
     if (!lastFullReplay || d.plan !== lastFullReplay.plan) return;
     cones.set(d.burn, d.trajectories);
+    if (d.center) coneCenters.set(d.burn, d.center);
+    else coneCenters.delete(d.burn);
     conesKey = '';
     viewDirty = true;
   },
   onResult(d) {
     if (d.preview === null) {
       cones = new Map();
+      coneCenters = new Map();
       conesKey = '';
     }
     if (d.preview === null) lastFullReplay = { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: null };
@@ -1345,7 +1350,7 @@ function updateCones(frame: FrameSpec, t: number): void {
   conesKey = key;
   const nodes = nodesOf(r.plan);
   const segs: (ReturnType<typeof anchorSegments>[number] & { hex: number })[] = [];
-  const bands: typeof segs = [];
+  const bands: (ReturnType<typeof coneFill>[number] & { hex: number; opacity: number })[] = [];
   for (const k of shown) {
     const hex = burnStyle(r.plan, nodes[k]?.stage).hex;
     const paths = [];
@@ -1357,7 +1362,15 @@ function updateCones(frame: FrameSpec, t: number): void {
       paths.push(path);
       segs.push(...anchorSegments(path.points, UNIT).map((a) => ({ ...a, hex })));
     }
-    bands.push(...coneBand(paths, UNIT).map((a) => ({ ...a, hex })));
+    // Issue #179: the corner flights (the most the error can be) drawn as lines, and nested fills (the bound, ±2σ,
+    // ±1σ) that step brighter toward the centre flight.
+    const c = coneCenters.get(k);
+    let center = null;
+    if (c) {
+      const tr = trajectoryFrom(toStride7(c));
+      if (tr.n >= 2) center = trajectoryPath(ctx, frame, tr);
+    }
+    for (const sh of CONE_SHELLS) bands.push(...coneFill(paths, UNIT, { center, scale: sh.scale }).map((a) => ({ ...a, hex, opacity: sh.opacity })));
   }
   scene.setCones(segs, bands);
 }
