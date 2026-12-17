@@ -1,30 +1,50 @@
 import { describe, expect, it } from 'vitest';
-import { coneBand, type FramePath } from '../src/app/paths';
+import { coneExcess, coneFill, coneRings, CONE_SHELLS, type FramePath } from '../src/app/paths';
 
-const line = (y: number, n: number, t0 = 0): FramePath => {
+/** A straight sample flight from (0, y0, z0) along x, with an offset growing as (y, z) per second. */
+const line = (y: number, z: number, n: number, t0 = 0): FramePath => {
   const points = new Float64Array(3 * n), times = new Float64Array(n);
-  for (let i = 0; i < n; i++) { points.set([i, y * i, 0], 3 * i); times[i] = t0 + i; }
+  for (let i = 0; i < n; i++) { const t = t0 + i; points.set([t, y * t, z * t], 3 * i); times[i] = t; }
   return { points, times };
 };
+const corners = (n: number) => [-1, 1].flatMap((y) => [-1, 1].flatMap((z) => [line(y, z, n), line(y * 0.5, z * 0.5, n)]));
 
-describe('coneBand (issue #174)', () => {
-  it('spans the two samples whose ends lie farthest apart, interpolating the second at the first one\'s times', () => {
-    const band = coneBand([line(0.1, 5), line(-1, 9, -0.5), line(2, 5)], 1);
-    expect(band).toHaveLength(1);
-    const v = band[0].verts;
-    // Rails: the y = -x sample (t -0.5..7.5) and y = 2x (t 0..4) at the first one's times inside 0..4; last t = 3.5.
-    expect(v.length / 6).toBeGreaterThanOrEqual(4);
-    const last = v.length - 6;
-    const ys = [v[last + 1] + band[0].anchor[1], v[last + 4] + band[0].anchor[1]].sort((a, b) => a - b);
-    expect(ys[0]).toBeCloseTo(-4, 5);
-    expect(ys[1]).toBeCloseTo(7, 5);
+describe('cone envelope (issues #174, #179)', () => {
+  it('rings sample every flight at matched times, the centre last', () => {
+    const r = coneRings([line(1, 0, 5), line(-1, 0, 9, -0.5)], { center: line(0, 0, 5) })!;
+    expect(r.perRing).toBe(3);
+    expect([...r.times]).toEqual([0, 1, 2, 3, 4]);
+    // At t = 4: (4, 4, 0), (4, -4, 0) interpolated, centre (4, 0, 0).
+    expect([...r.points.slice(36, 45)].map((x) => Math.round(x * 1e9) / 1e9)).toEqual([4, 4, 0, 4, -4, 0, 4, 0, 0]);
   });
-  it('splits long bands into pieces that share their end pair', () => {
-    const band = coneBand([line(0, 600), line(1, 600)], 1, 256);
-    expect(band.length).toBe(3);
-    expect(band.reduce((s, b) => s + b.verts.length / 6, 0)).toBe(600 + 2);
+  it('scales the samples toward the centre', () => {
+    const r = coneRings([line(1, 0, 3), line(-1, 0, 3)], { center: line(0, 0, 3), scale: 0.5 })!;
+    expect(r.points[3 * (3 * 2) + 1]).toBeCloseTo(1, 12);
+  });
+  it('the fill covers every point between the flights, from any direction', () => {
+    const paths = corners(20);
+    const r = coneRings(paths, { center: line(0, 0, 20) })!;
+    for (const v of [[0, 0, 1], [0, 1, 0], [1, 0, 0], [0.6, 0, 0.8]]) {
+      expect(coneExcess(r, 10, [10, 3, -2], v)).toBe(0);
+    }
+    expect(coneExcess(r, 10, [10, 12, 0], [0, 0, 1])!).toBeCloseTo(2 / 20, 9);
+    // Hull faces: each ring pair's 18 points (8 corners and the centre, twice) give a closed convex hull.
+    const mesh = coneFill(paths, 1, { center: line(0, 0, 20) });
+    expect(mesh.length).toBe(1);
+    expect(mesh[0].index.length % 3).toBe(0);
+    expect(mesh[0].index.length / 3 / 19).toBeGreaterThanOrEqual(12);
+    expect(Math.max(...mesh[0].index)).toBeLessThan(mesh[0].verts.length / 3);
+  });
+  it('splits long cones into pieces that share their end ring', () => {
+    const mesh = coneFill(corners(300), 1, { rings: 300, ringsPerPiece: 128 });
+    expect(mesh.length).toBe(3);
+    expect(mesh.reduce((s, m) => s + m.verts.length / 3 / 9, 0)).toBe(300 + 2);
+  });
+  it('shells step brighter inward', () => {
+    expect(CONE_SHELLS.map((s) => s.scale)).toEqual([...CONE_SHELLS.map((s) => s.scale)].sort((a, b) => b - a));
+    expect(CONE_SHELLS.map((s) => s.opacity)).toEqual([...CONE_SHELLS.map((s) => s.opacity)].sort((a, b) => a - b));
   });
   it('is empty with fewer than two usable paths', () => {
-    expect(coneBand([line(0, 5)], 1)).toEqual([]);
+    expect(coneFill([line(0, 0, 5)], 1)).toEqual([]);
   });
 });

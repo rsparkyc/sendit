@@ -280,46 +280,186 @@ export function anchorSegments(points: Float64Array, unit: number, maxVerts = 25
   return out;
 }
 
+/** The bound of a burn's error draws, 2√3 σ (core/src/mission/dispersion.rs DRAW_BOUND). */
+export const CONE_DRAW_BOUND = 2 * Math.sqrt(3);
 /**
- * The envelope band of a set of sampled flights (the uncertainty cone, issue #174): a triangle strip between
- * the two samples whose end points lie farthest apart. The second rail is the other sample interpolated
- * (linearly in its dense output) at the first one's times, so the band follows both paths smoothly. Rail pairs
- * are interleaved (left, right, ...) relative to each piece's anchor, in render units; pieces of at most
- * `maxPairs` pairs share their end pair. Empty with fewer than two usable paths.
+ * The cone's nested shells (issue #179): ±1σ, ±2σ and the bound, as shares of the ±2√3σ corner flights (scaled
+ * toward the centre flight at matched times: exact in the linear regime), and the fill brightness of each. The
+ * fills are max-blended (scene.ts ConeFills), so a pixel takes its innermost shell's brightness: a stepped
+ * gradient, brightest near the centre flight, with a hard edge at each shell and at the bound.
  */
-export function coneBand(paths: readonly FramePath[], unit: number, maxPairs = 256): AnchoredSegment[] {
+export const CONE_SHELLS: readonly { scale: number; opacity: number }[] = [
+  { scale: 1, opacity: 0.07 },
+  { scale: 2 / CONE_DRAW_BOUND, opacity: 0.13 },
+  { scale: 1 / CONE_DRAW_BOUND, opacity: 0.2 },
+];
+
+/** An anchored triangle mesh (positions relative to `anchor`, in render units). */
+export interface AnchoredMesh {
+  anchor: Float64Array;
+  verts: Float32Array;
+  index: Uint32Array;
+}
+
+/**
+ * The sample flights at matched times (issue #179): `rings` times at most, from the reference flight's own (the
+ * centre's, else the first sample's) inside the span every flight covers, each flight interpolated linearly in
+ * its dense output. Per ring, the samples' points then the centre's (3 numbers each; the centre is the samples'
+ * centroid without `center`), every sample first scaled toward the centre by `scale`. Null with fewer than two
+ * usable samples or no common span.
+ */
+export function coneRings(paths: readonly FramePath[], opts: { center?: FramePath | null; scale?: number; rings?: number } = {}): { times: Float64Array; points: Float64Array; perRing: number } | null {
   const ps = paths.filter((p) => p.times.length >= 2);
-  if (ps.length < 2) return [];
-  let bi = 0, bj = 1, best = -1;
-  for (let i = 0; i < ps.length; i++) {
-    const a = ps[i].points, ia = a.length - 3;
-    for (let j = i + 1; j < ps.length; j++) {
-      const b = ps[j].points, ib = b.length - 3;
-      const d = Math.hypot(a[ia] - b[ib], a[ia + 1] - b[ib + 1], a[ia + 2] - b[ib + 2]);
-      if (d > best) { best = d; bi = i; bj = j; }
-    }
+  const center = opts.center && opts.center.times.length >= 2 ? opts.center : null;
+  if (ps.length < 2) return null;
+  const scale = opts.scale ?? 1, maxRings = opts.rings ?? 250;
+  let t0 = -Infinity, t1 = Infinity;
+  for (const p of center ? [...ps, center] : ps) { t0 = Math.max(t0, p.times[0]); t1 = Math.min(t1, p.times[p.times.length - 1]); }
+  if (!(t1 > t0)) return null;
+  const ref = center ?? ps[0];
+  const inside: number[] = [];
+  for (let i = 0; i < ref.times.length; i++) if (ref.times[i] >= t0 && ref.times[i] <= t1) inside.push(ref.times[i]);
+  if (inside.length < 2) return null;
+  const n = Math.min(maxRings, inside.length), m = ps.length, k1 = m + 1;
+  const times = new Float64Array(n);
+  for (let i = 0; i < n; i++) times[i] = inside[i === n - 1 ? inside.length - 1 : Math.floor((i * (inside.length - 1)) / (n - 1))];
+  const points = new Float64Array(3 * k1 * n);
+  const ks = new Array<number>(m).fill(0);
+  let kc = 0;
+  for (let i = 0; i < n; i++) {
+    const o = 3 * k1 * i, oc = o + 3 * m;
+    for (let j = 0; j < m; j++) ks[j] = interpAt(ps[j], times[i], ks[j], points, o + 3 * j);
+    if (center) kc = interpAt(center, times[i], kc, points, oc);
+    else for (let j = 0; j < m; j++) for (let c = 0; c < 3; c++) points[oc + c] += points[o + 3 * j + c] / m;
+    if (scale !== 1) for (let j = 0; j < m; j++) for (let c = 0; c < 3; c++) points[o + 3 * j + c] = points[oc + c] + (points[o + 3 * j + c] - points[oc + c]) * scale;
   }
-  const A = ps[bi], B = ps[bj];
-  const rails: number[] = [];
-  let k = 0;
-  const tb = B.times;
-  for (let i = 0; i < A.times.length; i++) {
-    const t = A.times[i];
-    if (t < tb[0] || t > tb[tb.length - 1]) continue;
-    while (k < tb.length - 2 && tb[k + 1] < t) k++;
-    const span = tb[k + 1] - tb[k];
-    const f = span > 0 ? (t - tb[k]) / span : 0;
-    rails.push(A.points[3 * i], A.points[3 * i + 1], A.points[3 * i + 2]);
-    for (let c = 0; c < 3; c++) rails.push(B.points[3 * k + c] + (B.points[3 * (k + 1) + c] - B.points[3 * k + c]) * f);
-  }
-  const n = rails.length / 6;
-  const out: AnchoredSegment[] = [];
-  for (let start = 0; start < n - 1; start += maxPairs - 1) {
-    const end = Math.min(n, start + maxPairs);
-    const anchor = Float64Array.from(rails.slice(6 * start, 6 * start + 3));
-    const verts = new Float32Array(6 * (end - start));
-    for (let i = 6 * start; i < 6 * end; i++) verts[i - 6 * start] = (rails[i] - anchor[i % 3]) / unit;
-    out.push({ anchor, verts });
+  return { times, points, perRing: k1 };
+}
+
+function interpAt(p: FramePath, t: number, k: number, out: Float64Array, o: number): number {
+  const ts = p.times;
+  while (k < ts.length - 2 && ts[k + 1] < t) k++;
+  const span = ts[k + 1] - ts[k];
+  const f = span > 0 ? Math.min(1, Math.max(0, (t - ts[k]) / span)) : 0;
+  for (let c = 0; c < 3; c++) out[o + c] = p.points[3 * k + c] + (p.points[3 * (k + 1) + c] - p.points[3 * k + c]) * f;
+  return k;
+}
+
+/**
+ * The filled envelope of a set of sampled flights (the uncertainty cone, issues #174 and #179), seen from any
+ * direction: between consecutive rings (coneRings), the faces of the convex hull of the two rings' points (found
+ * by brute force: a triple is a face when every other point lies on one side of its plane). A convex solid's
+ * projection is its faces' projections, so in any view the fill covers every sample flight and everything
+ * between them at matched times, through a flyby's fold too. Consecutive hulls share a ring and overlap, so they
+ * are drawn max-blended (scene.ts). Pieces of at most `ringsPerPiece` rings, each anchored at its first centre,
+ * share their end ring.
+ */
+export function coneFill(paths: readonly FramePath[], unit: number, opts: { center?: FramePath | null; scale?: number; rings?: number; ringsPerPiece?: number } = {}): AnchoredMesh[] {
+  const r = coneRings(paths, opts);
+  if (!r) return [];
+  const { points, perRing: k } = r, n = r.times.length;
+  const per = Math.max(2, opts.ringsPerPiece ?? 128);
+  const c = k - 1;
+  const out: AnchoredMesh[] = [];
+  for (let start = 0; start < n - 1; start += per - 1) {
+    const end = Math.min(n, start + per);
+    const anchor = Float64Array.from(points.subarray(3 * (k * start + c), 3 * (k * start + c) + 3));
+    const verts = new Float32Array(3 * k * (end - start));
+    for (let q = 0; q < verts.length; q++) verts[q] = (points[3 * k * start + q] - anchor[q % 3]) / unit;
+    const index: number[] = [];
+    // The hull of the samples only: the centres lie inside it (and the scaled shells' centres are its centre).
+    const idx: number[] = [];
+    for (let j = 0; j < 2 * k; j++) if (j !== c && j !== k + c) idx.push(j);
+    for (let i = start; i < end - 1; i++) hullFaces(points, 3 * k * i, idx, k * (i - start), index);
+    out.push({ anchor, verts, index: Uint32Array.from(index) });
   }
   return out;
+}
+
+/** Faces of the convex hull of the points `idx` (indices of 3-number points from `o` in `pts`), offset by `base`. */
+function hullFaces(pts: Float64Array, o: number, idx: readonly number[], base: number, out: number[]): void {
+  const m = idx.length;
+  const P = new Float64Array(3 * m);
+  for (let i = 0; i < m; i++) for (let c = 0; c < 3; c++) P[3 * i + c] = pts[o + 3 * idx[i] + c];
+  let size = 0;
+  for (let i = 1; i < m; i++) size = Math.max(size, Math.hypot(P[3 * i] - P[0], P[3 * i + 1] - P[1], P[3 * i + 2] - P[2]));
+  if (!(size > 0)) return;
+  const before = out.length;
+  for (let a = 0; a < m; a++) {
+    const ax = P[3 * a], ay = P[3 * a + 1], az = P[3 * a + 2];
+    for (let b = a + 1; b < m; b++) {
+      const ux = P[3 * b] - ax, uy = P[3 * b + 1] - ay, uz = P[3 * b + 2] - az;
+      for (let c = b + 1; c < m; c++) {
+        const vx = P[3 * c] - ax, vy = P[3 * c + 1] - ay, vz = P[3 * c + 2] - az;
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const nn = Math.hypot(nx, ny, nz);
+        if (nn <= 1e-12 * size * size) continue;
+        const eps = 1e-9 * nn * size;
+        let pos = false, neg = false;
+        for (let d = 0; d < m && !(pos && neg); d++) {
+          const s = nx * (P[3 * d] - ax) + ny * (P[3 * d + 1] - ay) + nz * (P[3 * d + 2] - az);
+          if (s > eps) pos = true;
+          else if (s < -eps) neg = true;
+        }
+        if (!(pos && neg)) out.push(base + idx[a], base + idx[b], base + idx[c]);
+        // Flat (coplanar) point sets make every triple a face: the first ones (a fan from point 0) cover them.
+        if (out.length - before > 3 * 200) return;
+      }
+    }
+  }
+}
+
+/**
+ * How far `p` lies outside the cone at ring time `t` seen along `view` (a unit vector): its distance outside
+ * the convex hull of the ring's projected points (the nearest ring to t), as a share of that hull's diameter
+ * (0: inside). For tests (issue #179's containment).
+ */
+export function coneExcess(rings: NonNullable<ReturnType<typeof coneRings>>, t: number, p: ArrayLike<number>, view: readonly number[]): number | null {
+  const n = rings.times.length, k = rings.perRing;
+  if (t < rings.times[0] || t > rings.times[n - 1]) return null;
+  let i = 0, best = Infinity;
+  for (let j = 0; j < n; j++) { const d = Math.abs(rings.times[j] - t); if (d < best) { best = d; i = j; } }
+  // Axes of the view plane.
+  const e = Math.abs(view[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const d0 = e[0] * view[0] + e[1] * view[1] + e[2] * view[2];
+  const u0 = [e[0] - d0 * view[0], e[1] - d0 * view[1], e[2] - d0 * view[2]];
+  const un = Math.hypot(u0[0], u0[1], u0[2]);
+  const u = u0.map((x) => x / un);
+  const v = [view[1] * u[2] - view[2] * u[1], view[2] * u[0] - view[0] * u[2], view[0] * u[1] - view[1] * u[0]];
+  const pr = (x: ArrayLike<number>, o = 0): [number, number] => [x[o] * u[0] + x[o + 1] * u[1] + x[o + 2] * u[2], x[o] * v[0] + x[o + 1] * v[1] + x[o + 2] * v[2]];
+  const pts: [number, number][] = [];
+  for (let j = 0; j < k; j++) pts.push(pr(rings.points, 3 * (k * i + j)));
+  const hull = hull2(pts);
+  let diam = 0;
+  for (const a of pts) for (const b of pts) diam = Math.max(diam, Math.hypot(a[0] - b[0], a[1] - b[1]));
+  const q = pr(p);
+  let out = 0;
+  if (hull.length >= 3) {
+    let inside = true;
+    for (let j = 0; j < hull.length; j++) {
+      const a = hull[j], b = hull[(j + 1) % hull.length];
+      if ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) < 0) { inside = false; break; }
+    }
+    if (inside) return 0;
+  }
+  out = Infinity;
+  for (let j = 0; j < hull.length; j++) out = Math.min(out, segDist(q, hull[j], hull[(j + 1) % hull.length]));
+  return diam > 0 ? out / diam : out > 0 ? Infinity : 0;
+}
+
+function segDist(q: [number, number], a: [number, number], b: [number, number]): number {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy;
+  const f = l > 0 ? Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l)) : 0;
+  return Math.hypot(q[0] - a[0] - f * dx, q[1] - a[1] - f * dy);
+}
+
+/** Convex hull, counter-clockwise (monotone chain). */
+function hull2(p: [number, number][]): [number, number][] {
+  const s = [...p].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (s.length < 3) return s;
+  const cross = (o: [number, number], a: [number, number], b: [number, number]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo: [number, number][] = [], hi: [number, number][] = [];
+  for (const x of s) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], x) <= 0) lo.pop(); lo.push(x); }
+  for (const x of s.reverse()) { while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], x) <= 0) hi.pop(); hi.push(x); }
+  return lo.slice(0, -1).concat(hi.slice(0, -1));
 }

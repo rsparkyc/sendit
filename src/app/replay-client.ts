@@ -64,7 +64,7 @@ export interface ReplayClientHooks {
   onResult(d: ReplayDelivery): void;
   onPreview?(d: PreviewDelivery): void;
   /** A burn's uncertainty cone for the plan of the latest full result (display only). */
-  onCone?(d: { plan: MissionPlan; burn: number; trajectories: Float64Array[] }): void;
+  onCone?(d: { plan: MissionPlan; burn: number; trajectories: Float64Array[]; center: Float64Array | null }): void;
   onChunk(k: number, coeffs: Float64Array): void;
   onStatus(s: 'idle' | 'running' | 'chunks'): void;
   onError(message: string): void;
@@ -299,7 +299,7 @@ export class ReplayClient {
       return;
     }
     if (m.type === 'cone') {
-      if (this.lastResult && m.id === this.lastResult.id) this.hooks.onCone?.({ plan: this.lastResult.plan, burn: m.burn, trajectories: m.trajectories });
+      if (this.lastResult && m.id === this.lastResult.id) this.hooks.onCone?.({ plan: this.lastResult.plan, burn: m.burn, trajectories: m.trajectories, center: m.center });
       return;
     }
     const f = this.inFlight;

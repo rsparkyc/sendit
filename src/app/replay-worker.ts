@@ -43,7 +43,8 @@
  *
  * UNCERTAINTY CONES (issue #165). Every burn is flown with a small execution
  * error (core/src/mission/dispersion.rs). After a full replay, when nothing
- * else waits, the worker flies CONE_SAMPLES other draws of each burn's error
+ * else waits, the worker flies CONE_SAMPLES fixed draws of each burn's error
+ * (the 8 corners of the box of errors it can take, then its centre: issue #179)
  * (CoreEngine.cone: resumed from the replay's snapshot before the burn, so a
  * sample costs only the coast after it), one integrator sample per step and
  * at most CONE_MAX_STEPS steps, up to the next burn, and posts each burn's
@@ -73,8 +74,14 @@ let exact = false;
 let pendingPreview: PreviewJob | null = null;
 /** The cones still to fly for the latest full replay (run id, plan, final time). */
 let pendingCone: { id: number; plan: MissionPlan; finalT: number } | null = null;
-/** Display samples per burn's cone, and the step budget of each. */
-export const CONE_SAMPLES = 8;
+/**
+ * Display samples per burn's cone, and the step budget of each: the 8 corners of the error box (±3.46σ on the
+ * cutoff and both pointing axes, the most the error can be), then its centre (core/src/mission/dispersion.rs
+ * sample_draws, issue #179). The corners bound every actual error; the centre anchors the inner (±2σ) band.
+ */
+export const CONE_SAMPLES = 9;
+/** The sample that is the error box's centre (sent as the cone's `center`, not among its trajectories). */
+const CONE_CENTER = 8;
 const CONE_MAX_STEPS = 4000;
 /**
  * Display points per integrator step of a cone sample, taken from the step's dense output as the nominal
@@ -85,9 +92,10 @@ const CONE_PER_STEP = 16;
 /**
  * Display points kept per cone sample. A leg of many parking-orbit revolutions runs to CONE_MAX_STEPS steps, and
  * at CONE_PER_STEP that was 64,000 points a sample, transformed and drawn eight times per burn on the main thread (multi-second stalls);
- * longer samples are thinned evenly to this many (the first and last kept).
+ * longer samples are thinned evenly to this many (the first and last kept). CONE_SAMPLES × this bounds a burn's
+ * cone at under 20,000 points, as the 8 × 2,500 of #175 did.
  */
-export const CONE_MAX_POINTS = 2500;
+export const CONE_MAX_POINTS = 2200;
 
 /** Thin a sample (`stride` numbers per point) to at most `max` points, evenly by index, keeping both ends. */
 export function thinSamples(x: Float64Array, stride: number, max: number): Float64Array {
@@ -218,13 +226,20 @@ async function runCones(job: { id: number; plan: MissionPlan; finalT: number }):
       if (plan.epoch + plan.burns[k].start >= job.finalT) break;
       const tStop = coneEnd(plan, k, job.finalT);
       const trajectories: Float64Array[] = [];
+      let center: Float64Array | null = null;
       for (let s = 0; s < CONE_SAMPLES; s++) {
         const x = engine.cone(plan, k, s, tStop, CONE_MAX_STEPS, CONE_PER_STEP);
-        if (x && x.length) trajectories.push(thinSamples(x, REPLAY_SAMPLE_STRIDE, CONE_MAX_POINTS));
+        if (x && x.length) {
+          const y = thinSamples(x, REPLAY_SAMPLE_STRIDE, CONE_MAX_POINTS);
+          if (s === CONE_CENTER) center = y;
+          else trajectories.push(y);
+        }
         await yieldFast();
         if (pending || pendingPreview) return;
       }
-      post({ type: 'cone', id: job.id, burn: k, trajectories }, trajectories.map((x) => x.buffer));
+      const buffers = trajectories.map((x) => x.buffer);
+      if (center) buffers.push(center.buffer);
+      post({ type: 'cone', id: job.id, burn: k, trajectories, center }, buffers);
     }
   } catch (e) {
     console.warn('sendit cone:', e instanceof Error ? e.message : e);

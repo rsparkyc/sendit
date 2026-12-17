@@ -56,3 +56,27 @@ test('cones are drawn per burn and collapse when the cursor passes the burn', as
   await expect(page.getByTestId('gizmo-precision')).toBeVisible();
   await expect(page.getByTestId('gizmo-precision')).toHaveText(/^±[0-9.]+ m\/s 1σ$/);
 });
+
+/**
+ * Issue #179: a sandbox lunar flyby (the Tanegashima reference's injection alone, no trims), viewed Moon-centered
+ * inertial. The cone's envelope is drawn (nested shells and the outer rails); the screenshot is for review.
+ */
+test('a lunar flyby cone is drawn as an envelope, Moon-centered', async ({ page }) => {
+  test.setTimeout(180_000);
+  const m = CAMPAIGN.find((x) => x.id === 'lunar-flyby')!;
+  const ref = solutionPlan(m, 'tanegashima', WORLD_FINGERPRINT);
+  const plan = { ...ref, burns: ref.burns.slice(0, 1) };
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto(`${BASE}/${planHash('sandbox', plan, [])}`);
+  await settled(page);
+  await page.waitForFunction(() => (window as any).sendit.cones().size === 1, null, { timeout: 120_000 });
+  await page.evaluate(() => {
+    const w = (window as any).sendit;
+    const s = w.store.get();
+    w.store.set({ frame: { kind: 'inertial', center: w.bodies.indexOf('moon') }, focus: w.bodies.indexOf('moon'), t: s.plan.epoch + 600 });
+  });
+  await expect.poll(() => page.evaluate(() => (window as any).sendit.conesShown().length), { timeout: 60_000 }).toBe(1);
+  await page.evaluate(() => { const c = (window as any).sendit.camera; c.elevation = 1.3; c.setDistance(9e8, true); });
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: 'test-results/cones/flyby.png' });
+});
