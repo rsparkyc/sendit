@@ -76,6 +76,12 @@ let pendingCone: { id: number; plan: MissionPlan; finalT: number } | null = null
 /** Display samples per burn's cone, and the step budget of each. */
 export const CONE_SAMPLES = 8;
 const CONE_MAX_STEPS = 4000;
+/**
+ * Display points per integrator step of a cone sample, taken from the step's dense output as the nominal
+ * trajectory's are (perStepFor): far out the adaptive steps are long, and one point per step drew the samples
+ * as a few straight chords (issue #174). The integration itself is the same at any value.
+ */
+const CONE_PER_STEP = 16;
 /** Integration time per preview slice (ms): a slice is drawn as soon as it lands, about one frame's worth. */
 const PREVIEW_SLICE_MS = 12;
 /** Steps per preview slice, adapted to PREVIEW_SLICE_MS from the last slice's pace. */
@@ -195,7 +201,7 @@ async function runCones(job: { id: number; plan: MissionPlan; finalT: number }):
       const tStop = coneEnd(plan, k, job.finalT);
       const trajectories: Float64Array[] = [];
       for (let s = 0; s < CONE_SAMPLES; s++) {
-        const x = engine.cone(plan, k, s, tStop, CONE_MAX_STEPS, 1);
+        const x = engine.cone(plan, k, s, tStop, CONE_MAX_STEPS, CONE_PER_STEP);
         if (x && x.length) trajectories.push(x);
         await yieldFast();
         if (pending || pendingPreview) return;
