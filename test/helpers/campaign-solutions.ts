@@ -10,6 +10,7 @@ import { launchToParams } from '../../src/mission/launch';
 import type { CompleteMission } from '../../src/mission/objectives';
 import { makePlan, type MissionPlan, type PlanBurn, type PlanSeparation } from '../../src/mission/plan';
 import data from '../fixtures/campaign-solutions.json';
+import model2 from '../fixtures/campaign-solutions-model2.json';
 
 export interface Solution {
   /** [liftoff TDB s, azimuth deg, parking altitude m]. */
@@ -21,10 +22,16 @@ export interface Solution {
 }
 
 export const SOLUTIONS = data as unknown as Record<string, Record<string, Solution>>;
+/**
+ * The references as physics model 2 had them (before the trims for burn execution errors, issue #165): frozen
+ * inputs of the parity vectors recorded against the retired TypeScript (core/ts/planner.vec.ts), which fly
+ * them without execution errors (CoreEngine.setExact).
+ */
+export const SOLUTIONS_MODEL2 = model2 as unknown as Record<string, Record<string, Solution>>;
 
 /** The solution's plan: a vehicle launch on the mission's vehicle. */
-export function solutionPlan(m: CompleteMission, site: string, fingerprint: string): MissionPlan {
-  const s = SOLUTIONS[m.id]?.[site];
+export function solutionPlan(m: CompleteMission, site: string, fingerprint: string, table = SOLUTIONS): MissionPlan {
+  const s = table[m.id]?.[site];
   if (!s) throw new Error(`no solution for ${m.id} from ${site}`);
   return makePlan({
     data: fingerprint, epoch: s.params[0], duration: s.duration, rtol: s.rtol,

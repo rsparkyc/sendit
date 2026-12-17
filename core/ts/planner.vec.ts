@@ -6,7 +6,7 @@
  *    minimum-C3 cell and a second finite cell away from it, each through
  *    departure (parking-orbit propagation, planDeparture) and the staged
  *    corrector (every iteration's propagation, the encounter search);
- *  - campaign references (lunar orbit, Venus flyby, Mars flyby): the corrector
+ *  - campaign references as physics model 2 had them, flown without burn execution errors (lunar orbit, Venus flyby, Mars flyby): the corrector
  *    retargeting the transfer burn, and the lunar retarget of planner.test.ts.
  *
  * Every message the jobs post (numbers by bits, timings and progress
@@ -31,8 +31,9 @@ import type { FromPlanner } from '../../src/app/protocol';
 import { calendarToTdb } from '../../src/app/time';
 import { defaultInclination, launchOpportunities } from '../../src/app/transfer';
 import { CAMPAIGN } from '../../src/mission/campaign';
-import { defaultSite, solutionPlan } from '../../test/helpers/campaign-solutions';
+import { defaultSite, solutionPlan, SOLUTIONS_MODEL2 } from '../../test/helpers/campaign-solutions';
 import { digest, readFrozen } from './frozen';
+import { PHYSICS_MODEL } from '../../src/mission/world';
 
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 // Only with CORE_WASM (core/scripts/test.sh sets it right after building): in CI core/target is restored
@@ -43,7 +44,10 @@ const date = (y: number, mo: number, d: number) => calendarToTdb({ year: y, mont
 
 /** Messages without timings (ms, and each stage's ms). */
 function strip(m: FromPlanner): unknown {
-  return JSON.parse(JSON.stringify(m, (k, v: unknown) => (k === 'ms' ? undefined : v instanceof Float64Array ? Array.from(v, (x) => (Object.is(x, -0) ? '-0' : Number.isNaN(x) ? 'NaN' : x)) : typeof v === 'number' && !Number.isFinite(v) ? String(v) : Object.is(v, -0) ? '-0' : v)));
+  // Plans carry the physics model they were made with: the TypeScript's were model 2; this build's are
+  // PHYSICS_MODEL (3, burn execution errors, #165), flown here without errors (CoreEngine.setExact), so
+  // they are compared as model 2.
+  return JSON.parse(JSON.stringify(m, (k, v: unknown) => (k === 'ms' ? undefined : k === 'model' && v === PHYSICS_MODEL ? 2 : v instanceof Float64Array ? Array.from(v, (x) => (Object.is(x, -0) ? '-0' : Number.isNaN(x) ? 'NaN' : x)) : typeof v === 'number' && !Number.isFinite(v) ? String(v) : Object.is(v, -0) ? '-0' : v)));
 }
 
 it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the frozen TypeScript planner bit for bit', async () => {
@@ -51,6 +55,8 @@ it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the
   const module = await compileCore(new Uint8Array(readFileSync(WASM!)));
   await installAscentCore(module); // planAscent (nodes, staging) runs in the core (src/app/core-ascent.ts)
   const engine = await CoreEngine.create(module, asset);
+  // Frozen against the retired TypeScript, which flew burns exactly: no execution errors (physics model 3, #165).
+  engine.setExact(true);
   const fp = WORLD_FINGERPRINT;
   const stats: CorePropagateStats = { core: 0 };
 
@@ -129,7 +135,7 @@ it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the
       name: `campaign ${id}`,
       run: async (core) => {
         const m = CAMPAIGN.find((x) => x.id === id)!;
-        const plan = solutionPlan(m, defaultSite(m), fp);
+        const plan = solutionPlan(m, defaultSite(m), fp, SOLUTIONS_MODEL2);
         let burn = 0;
         plan.burns.forEach((b, i) => { if (b.duration > plan.burns[burn].duration) burn = i; });
         await core.correct({ type: 'correct', id: 5, plan, missionId: id, burn, target: { body, altitude, theta: null, tArr: null } });
