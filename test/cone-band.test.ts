@@ -123,6 +123,8 @@ describe('cone envelope (issues #174, #179)', () => {
     expect(g.coherent).toBeLessThan(160);
     expect(g.index.length).toBeGreaterThan(0);
     let longest = 0;
+    // Samples fanning apart get no ribbon past the split (at most a quad or so right at it, before they open up).
+    expect(g.ribbons).toBeLessThanOrEqual(8);
     for (let f = 0; f < g.index.length; f += 3) {
       const v = [g.index[f], g.index[f + 1], g.index[f + 2]];
       // No triangle past the last sample's stop, and none using a sample's points past its own stop.
@@ -140,6 +142,36 @@ describe('cone envelope (issues #174, #179)', () => {
     // Every triangle is local: the samples stay within ~1 of the centre where they are coherent,
     // slices are ~7 apart.
     expect(longest).toBeLessThan(30);
+  });
+  it('past divergence, shades between neighbours that travel together and not between those that separate', () => {
+    // A straight centre; every sample is thrown off halfway, each its own way, except samples 0 and 1 (neighbours,
+    // corners differing in one bit), which go off together 0.5 apart.
+    const N = 400;
+    const dirs = [[0, 1], [0, 1], [1, 0], [-1, 0], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7]];
+    const flight = (j: number | null): FramePath => {
+      const points = new Float64Array(3 * N), times = new Float64Array(N);
+      for (let i = 0; i < N; i++) {
+        let oy = 0, oz = 0;
+        if (j !== null) {
+          const ang = (j * Math.PI) / 4;
+          oy = Math.cos(ang) * 0.5; oz = Math.sin(ang) * 0.5;
+          if (i > N / 2) { oy += dirs[j][0] * (i - N / 2) * 20; oz += dirs[j][1] * (i - N / 2) * 20; }
+          if (j <= 1 && i > N / 2) { oy = (j - 0.5) * 0.5 + dirs[j][0] * (i - N / 2) * 20; oz = dirs[j][1] * (i - N / 2) * 20; }
+        }
+        points.set([i, oy, oz], 3 * i); times[i] = i;
+      }
+      return { points, times };
+    };
+    const g = coneFillGeometry(Array.from({ length: 8 }, (_, j) => flight(j)), { center: flight(null), rings: 100 })!;
+    for (let j = 0; j < 8; j++) expect(g.diverged[j]).toBeLessThan(60);
+    expect(g.ribbons).toBeGreaterThan(50);
+    // Every ribbon triangle joins samples 0 and 1 only, past the divergence.
+    const first = g.index.length - 3 * g.ribbons;
+    for (let f = first; f < g.index.length; f++) {
+      const x = g.index[f], q = (x % g.perRing) - (g.samples + 1);
+      expect(q === 0 || q === 1).toBe(true);
+      expect(Math.floor(x / g.perRing)).toBeGreaterThanOrEqual(Math.min(g.diverged[0], g.diverged[1]) - 1);
+    }
   });
   it('cuts only the sample that diverges; the fill between the others goes on', () => {
     // A straight cone of 8 samples within 1 of the centre; sample 0 is thrown sharply away halfway.

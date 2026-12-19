@@ -372,6 +372,8 @@ export interface ConeFillGeometry {
   coherent: number;
   /** Per sample: the slice where it stops being coherent (`rings`: never); its strips and cross-section points end there. */
   diverged: Int32Array;
+  /** Triangles in the pairwise ribbons past divergence (the last ones in `index`). */
+  ribbons: number;
 }
 
 /**
@@ -390,6 +392,10 @@ const ACROSS_RATIO = 2;
  * match only searches MATCH_LOOKAHEAD slices ahead, and the triangle guard drops any long edge.
  */
 export const CONE_DIVERGE_JUMP = 4;
+/** Past divergence, neighbouring samples are shaded between while no farther apart than this many of their steps. */
+export const CONE_PAIR_SPAN = 8;
+/** ... and while their separation changes by no more than this share of their step (an opening of under ~15 degrees). */
+export const CONE_PAIR_OPEN = 0.25;
 /** A fill triangle whose longest edge exceeds this many times its slice's local scale is dropped (no-bleed guard). */
 const CONE_TRIANGLE_GUARD = 4;
 /** Segments of the centre flight searched ahead of the last match (coneFillGeometry). */
@@ -533,6 +539,7 @@ export function coneFillGeometry(paths: readonly FramePath[], opts: { center?: F
   }
   for (let v = 0; v < K * n; v++) t[v] = v % K === m ? 0 : 1;
   const index: number[] = [];
+  let ribbons = 0;
   const present = new Uint8Array(m * n);
   const D = (u: number, v: number) => Math.hypot(points[3 * u] - points[3 * v], points[3 * u + 1] - points[3 * v + 1], points[3 * u + 2] - points[3 * v + 2]);
   // Push a triangle unless one of its edges is far longer than its slice's local scale (never bridging).
@@ -557,7 +564,27 @@ export function coneFillGeometry(paths: readonly FramePath[], opts: { center?: F
       for (const [a, b] of edges) if (ok[m * i + a] && ok[m * i + b]) push(i, c0, K * i + off + a, K * i + off + b);
     }
   }
-  return { points, t, index: Uint32Array.from(index), perRing: K, rings: n, times, samples: m, present, coherent, diverged };
+  // Past a sample's divergence: ribbons between neighbouring samples (error-box edges, and each with the centre) that still travel together,
+  // through their same-time points (offset m + 1; t = 1, the cone's edge, so the shading carries on without a step).
+  // A quad between slices i and i + 1 is filled while both its widths are within CONE_PAIR_SPAN of the longer of the
+  // two flights' steps there (L) and its width changes by at most CONE_PAIR_OPEN * L: a ribbon no wider than a few of
+  // its own steps cannot reach across the track, and two flights opening apart faster than that (a fan, a jump) are
+  // splitting up, not travelling together. Elsewhere only the lines.
+  // Each corner also pairs with the centre flight (j = -1: the centre, t = 0), so a spread that still travels
+  // together keeps the cone's bright core and fades to its edge as before.
+  const Q = (i: number, j: number) => (j < 0 ? K * i + m : K * i + m + 1 + j);
+  const pairs: [number, number][] = [...edges, ...Array.from({ length: m }, (_, j): [number, number] => [-1, j])];
+  for (const [a, b] of pairs) {
+    const from = a < 0 ? diverged[b] : Math.min(diverged[a], diverged[b]);
+    for (let i = Math.max(0, from - 1); i < n - 1; i++) {
+      const w0 = D(Q(i, a), Q(i, b)), w1 = D(Q(i + 1, a), Q(i + 1, b));
+      const L = Math.max(D(Q(i, a), Q(i + 1, a)), D(Q(i, b), Q(i + 1, b)));
+      if (!(L > 0) || Math.max(w0, w1) > CONE_PAIR_SPAN * L || Math.abs(w1 - w0) > CONE_PAIR_OPEN * L) continue;
+      index.push(Q(i, a), Q(i, b), Q(i + 1, b), Q(i, a), Q(i + 1, b), Q(i + 1, a));
+      ribbons += 2;
+    }
+  }
+  return { points, t, index: Uint32Array.from(index), perRing: K, rings: n, times, samples: m, present, coherent, diverged, ribbons };
 }
 
 /** The cone fill (coneFillGeometry) in pieces of at most `ringsPerPiece` slices, anchored at their first centre. */
@@ -578,6 +605,7 @@ export function coneFill(paths: readonly FramePath[], unit: number, opts: { cent
     const verts = new Float32Array(3 * nv);
     for (let q = 0; q < verts.length; q++) verts[q] = (points[3 * v0 + q] - anchor[q % 3]) / unit;
     const index: number[] = [];
+  let ribbons = 0;
     for (let i = start; i < end; i++) {
       for (const f of bySlice[i]) {
         const tri = [g.index[f], g.index[f + 1], g.index[f + 2]];
