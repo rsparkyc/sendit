@@ -247,11 +247,15 @@ test.describe('desktop', () => {
     await oneNode(page);
     const moon = await page.evaluate(() => (window as any).sendit.bodies.indexOf('moon'));
     const earth = await page.evaluate(() => (window as any).sendit.bodies.indexOf('earth'));
+    // Time cursor past the burn, where its uncertainty cone is not drawn: with the cone, a frame takes several times as
+    // long in CI's software WebGL, and this test waits for many frames (#194). The double click on the node moves it back.
     // The Moon, seen from a distance where it is a small disc.
-    await page.evaluate((m) => { const w = (window as any).sendit; w.store.set({ focus: m }); w.camera.setDistance(3e7, true); }, moon);
-    await settle(page);
-    await page.evaluate((e) => (window as any).sendit.store.set({ focus: e }), earth);
-    await page.evaluate(() => { const w = (window as any).sendit; w.camera.setDistance(1.2e9, true); });
+    await page.evaluate((e) => {
+      const w = (window as any).sendit;
+      w.store.set({ focus: e, t: w.store.get().plan.epoch + 7000 });
+      w.camera.setDistance(1.2e9, true);
+    }, earth);
+    await settled(page);
     await settle(page);
     const mp = await page.evaluate((m) => (window as any).sendit.labelAt(String(m)), moon);
     expect(mp, 'the Moon on screen').not.toBeNull();
@@ -259,15 +263,15 @@ test.describe('desktop', () => {
     await frames(page);
     expect((await state(page)).focus).toBe(moon);
     expect(await nodeCount(page)).toBe(1);
-    await page.waitForTimeout(400); // camera glide (screenshot only)
-    await page.screenshot({ path: `${SHOTS}/6-dblclick-moon-1280.png` });
 
     // Back to Earth, looking down so the node marker sits over the planet's disc: ambiguous spot.
     await page.evaluate((e) => { const w = (window as any).sendit; w.store.set({ focus: e, selectedNode: null }); w.camera.elevation = 0.25; w.camera.setDistance(2.4e7, true); }, earth);
     await settle(page); // the double click on the Moon started a glide; the spot must be found in the final view
     let amb: { x: number; y: number; kinds: string[] } | null = null;
+    // The marker is in front of the disc for azimuths of about 180 to 270 degrees: start in the middle and widen to both sides.
     for (let k = 0; k < 24 && !amb; k++) {
-      await page.evaluate((a) => { (window as any).sendit.camera.azimuth = a; }, (k * Math.PI) / 12);
+      const step = k % 2 ? (k + 1) / 2 : -k / 2;
+      await page.evaluate((a) => { (window as any).sendit.camera.azimuth = a; }, ((15 + step) * Math.PI) / 12);
       await settle(page);
       amb = await page.evaluate(() => {
         const w = (window as any).sendit;
@@ -279,7 +283,6 @@ test.describe('desktop', () => {
     }
     expect(amb, 'node marker over the Earth disc').not.toBeNull();
     console.log(`ambiguous spot candidates: ${amb!.kinds.join(', ')}`);
-    await page.screenshot({ path: `${SHOTS}/7-ambiguous-before-1280.png` });
     // The first click selects the node (its editor opens, the gizmo is drawn). However long the page is busy with that
     // before it gets to the second click, the two are still a double click: here it is kept busy for longer than the
     // double-click window, once, right after the first click is handled.
@@ -288,15 +291,17 @@ test.describe('desktop', () => {
     });
     await doubleClick(page, amb!.x, amb!.y);
     await frames(page);
-    expect(await page.evaluate(() => (window as any).sendit.lastFocusPick()?.kind)).toBe('node');
-    const s = await state(page);
+    // Read everything in one go: the cone is drawn again and the camera glides, so each call to the page waits for a slow frame.
+    const s = await page.evaluate(() => {
+      const w = (window as any).sendit;
+      const st = w.store.get();
+      return { pick: w.lastFocusPick()?.kind, focus: st.focus, selectedNode: st.selectedNode, t: st.t - st.plan.epoch, nodes: w.nodesOf().map((n: any) => n.node.t) };
+    });
+    expect(s.pick).toBe('node');
     expect(s.focus).toBe(-1);
     expect(s.selectedNode).toBe(0);
-    const nodeT = await page.evaluate(() => (window as any).sendit.nodesOf()[0].node.t);
-    expect(Math.abs(s.t - s.epoch - nodeT)).toBeLessThan(1);
-    expect(await nodeCount(page)).toBe(1);
-    await page.waitForTimeout(400);
-    await page.screenshot({ path: `${SHOTS}/8-dblclick-node-1280.png` });
+    expect(s.nodes).toHaveLength(1);
+    expect(Math.abs(s.t - s.nodes[0])).toBeLessThan(1);
     expect(errors).toEqual([]);
   });
 
