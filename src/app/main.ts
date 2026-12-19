@@ -52,7 +52,7 @@ import { MAP, stageStyle } from './palette';
 import { siteShort } from './numfmt';
 import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
-import { anchorRuns, anchorSegments, bodyPath, coneFill, frameAt, refineRuns, trajectoryPath, type AnchoredSegment, type ConeMesh, type FrameContext, type FramePath } from './paths';
+import { anchorRuns, anchorSegments, bodyPath, coneFill, CONE_FILL_RINGS, frameAt, refineRuns, trajectoryPath, type AnchoredSegment, type ConeMesh, type FrameContext, type FramePath } from './paths';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
@@ -1383,7 +1383,7 @@ function updateCones(frame: FrameSpec, t: number): void {
       const tr = trajectoryFrom(toStride7(c));
       if (tr.n >= 2) center = trajectoryPath(ctx, frame, tr);
     }
-    bands.push(...coneFill(paths, UNIT, { center }).map((a) => ({ ...a, hex })));
+    bands.push(...coneFill(paths, UNIT, { center, rings: CONE_FILL_RINGS }).map((a) => ({ ...a, hex })));
     coneDrawn.set(k, { frame: frameKey, flights: cones.get(k)!, segs: segs.slice(s0), bands: bands.slice(b0) });
   }
   scene.setCones(segs, bands);

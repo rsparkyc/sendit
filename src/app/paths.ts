@@ -289,6 +289,12 @@ export const CONE_DRAW_BOUND = 2 * Math.sqrt(3);
  */
 export const CONE_FILL_PEAK = 0.3;
 export const CONE_FILL_FALLOFF = 1.1;
+/**
+ * Most matched time slices in a cone's fill (CLAUDE.md, cap display data). Each slice pair's pyramids overlap the
+ * next pair's on screen, so the fill's overdraw grows with the slice count: at 250 a close view of a long burn's
+ * cone took seconds per frame in software GL (PR #185's CI timeout). The corner flight lines keep full detail.
+ */
+export const CONE_FILL_RINGS = 120;
 
 /** An anchored triangle mesh (positions relative to `anchor`, in render units). */
 export interface AnchoredMesh {
