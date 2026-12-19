@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coneExcess, coneFill, coneRings, type FramePath } from '../src/app/paths';
+import { coneExcess, coneFill, coneRings, CONE_FILL_RINGS, type FramePath } from '../src/app/paths';
 
 /** A straight sample flight from (0, y0, z0) along x, with an offset growing as (y, z) per second. */
 const line = (y: number, z: number, n: number, t0 = 0): FramePath => {
@@ -44,6 +44,21 @@ describe('cone envelope (issues #174, #179)', () => {
     const mesh = coneFill(corners(300), 1, { rings: 300, ringsPerPiece: 128 });
     expect(mesh.length).toBe(3);
     expect(mesh.reduce((s, m) => s + m.t.length - (m.t.length + 1) / 10 + 1, 0) / 9).toBe(300 + 2);
+  });
+  it('bounds the fill geometry for a worst-case 4,000-step leg', () => {
+    // A twisting leg: the hull of each slice pair is a full 3D solid (the most faces).
+    const twist = (a: number, r: number, n: number): FramePath => {
+      const points = new Float64Array(3 * n), times = new Float64Array(n);
+      for (let i = 0; i < n; i++) { const u = i / 10; points.set([i, r * u * Math.cos(a + i * 0.01), r * u * Math.sin(a + i * 0.01)], 3 * i); times[i] = i; }
+      return { points, times };
+    };
+    const paths = Array.from({ length: 8 }, (_, j) => twist((j * Math.PI) / 4, 1 + (j % 2), 4000));
+    const mesh = coneFill(paths, 1, { center: twist(0, 0, 4000), rings: CONE_FILL_RINGS });
+    const tris = mesh.reduce((s, m) => s + m.index.length / 3, 0), verts = mesh.reduce((s, m) => s + m.t.length, 0);
+    // Per slice pair at most 4 * 200 triangles (hullFaces' cap), 10 vertices per slice plus a mid point.
+    expect(tris).toBeGreaterThan(0);
+    expect(tris).toBeLessThanOrEqual((CONE_FILL_RINGS - 1) * 4 * 200);
+    expect(verts).toBeLessThanOrEqual(CONE_FILL_RINGS * 11);
   });
   it('is empty with fewer than two usable paths', () => {
     expect(coneFill([line(0, 0, 5)], 1)).toEqual([]);
