@@ -610,6 +610,14 @@ are public-domain mission mosaics; the Sun, Venus, Saturn, Uranus and Neptune, w
 Solar System Scope maps under CC BY 4.0 (credited there). The Sun's single 1024 tier goes on its unlit
 material once the page is idle. Only the five small Uranian moons stay flat-colored.
 
+**Sky** (`src/app/sky.ts`). Real stars (8,849, to magnitude 6.5, from NASA's SKY2000 catalog) and the Milky
+Way's glow (from a NASA star map), about 190 kB together, stored in ICRF directions and turned by the
+plotting frame's axes and the camera's rotation only: no parallax, behind everything, no depth. In a surface or
+rotating frame the sky turns, as it should. Strength presets (`subtle`, `medium`, `strong`) are in
+`SKY_STRENGTHS`; the default, `subtle`, is `DEFAULT_SKY_STRENGTH`. Try one from the console with
+`sendit.scene.sky.strength = 'strong'` and then move the camera. Assets: `scripts/make-sky.py`; sources and
+licenses: `src/assets/sky/CREDITS.md`.
+
 **Atmosphere and clouds** (`src/app/atmosphere.ts`). Earth has an atmosphere shell 80 km up, drawn
 from inside and additively with an analytic scattering approximation (blue limb on the day side, a warm
 band at the terminator, nothing at night), a limb haze added in Earth's own surface shader, and a cloud

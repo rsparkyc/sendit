@@ -89,7 +89,7 @@ export class Hud {
       el('div', { className: 'tb-clock' }, this.pauseBtn, slower, this.warp, faster),
       el('div', { className: 'tb-time' }, this.tbDate, this.tbMet),
       status,
-      el('a', { className: 'tb-credits', id: 'image-credits', href: 'credits.html', textContent: 'Credits', title: 'Image credits: sources and licenses of the planet and moon maps' }),
+      el('a', { className: 'tb-credits', id: 'image-credits', href: 'credits.html', textContent: 'Credits', title: 'Image credits: sources and licenses of the planet and moon maps and the sky' }),
       help,
     );
 

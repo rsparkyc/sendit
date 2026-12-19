@@ -15,7 +15,7 @@
  * Labels and markers are DOM elements positioned each frame (see labels.ts).
  */
 import * as THREE from 'three';
-import { Starfield } from './starfield';
+import { Sky, SKY_BG } from './sky';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
@@ -257,7 +257,8 @@ export class SceneView {
   readonly renderer: THREE.WebGLRenderer;
   readonly camera: THREE.PerspectiveCamera;
   private readonly scene = new THREE.Scene();
-  private readonly stars = new Starfield();
+  /** Stars and the Milky Way (sky.ts). */
+  readonly sky = new Sky();
   private readonly bodies: THREE.Mesh[] = [];
   private readonly paths: AnchoredLine[] = [];
   private readonly trajectory: AnchoredLine;
@@ -283,8 +284,8 @@ export class SceneView {
   constructor(canvas: HTMLCanvasElement, visuals: readonly BodyVisual[], lightBody: number) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true, stencil: true });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
-    this.renderer.setClearColor(0x05070b);
-    this.scene.background = this.stars.texture;
+    this.renderer.setClearColor(SKY_BG);
+    this.scene.add(this.sky.group);
     this.camera = new THREE.PerspectiveCamera(50, 1, 1e-3, 1e12);
     this.camera.up.set(0, 0, 1);
     this.lightBody = lightBody;
@@ -332,7 +333,6 @@ export class SceneView {
 
   resize(w: number, h: number): void {
     this.renderer.setSize(w, h, false);
-    this.stars.resize(w, h, this.renderer.getPixelRatio());
     this.burnArcs.setResolution(w, h);
     this.cones.setResolution(w, h);
     this.camera.aspect = w / h;
@@ -422,13 +422,14 @@ export class SceneView {
 
   /**
    * Render with the camera at `cam` looking at `target` (frame coords, m).
-   * bodyPos holds frame coordinates of every body.
+   * bodyPos holds frame coordinates of every body; axes are the frame's axes in ICRF (rows), for the sky.
    */
-  render(cam: Float64Array, target: Float64Array, bodyPos: Float64Array): void {
+  render(cam: Float64Array, target: Float64Array, bodyPos: Float64Array, axes: ArrayLike<number>): void {
     const c = this.camera;
     c.position.set(0, 0, 0);
     c.lookAt((target[0] - cam[0]) / UNIT, (target[1] - cam[1]) / UNIT, (target[2] - cam[2]) / UNIT);
     c.updateMatrixWorld();
+    this.sky.update(axes, c, this.renderer.getPixelRatio());
     for (let i = 0; i < this.bodies.length; i++) {
       this.bodies[i].position.set((bodyPos[3 * i] - cam[0]) / UNIT, (bodyPos[3 * i + 1] - cam[1]) / UNIT, (bodyPos[3 * i + 2] - cam[2]) / UNIT);
       this.paths[i].place(cam);

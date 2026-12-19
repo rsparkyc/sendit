@@ -496,6 +496,7 @@ store.subscribe((s, p) => {
 });
 
 let viewDirty = true;
+scene.sky.onLoad = () => { viewDirty = true; };
 /** Size the canvas and center the camera's focus in the part of the map no panel covers. */
 function resize(): void {
   const w = canvas.clientWidth;
@@ -1938,7 +1939,7 @@ function tick(now: number): void {
     }
     camera.update(dtReal, focusPos, minDist);
     scene.visuals.setTime(t, fs.axes);
-    scene.render(camera.position, camera.target, framePos);
+    scene.render(camera.position, camera.target, framePos, fs.axes);
     camera.markRendered();
 
     // Labels and markers.
