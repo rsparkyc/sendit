@@ -59,7 +59,7 @@ test('cones are drawn per burn and collapse when the cursor passes the burn', as
 
 /**
  * Issue #179: a sandbox lunar flyby (the Tanegashima reference's injection alone, no trims), viewed Moon-centered
- * inertial. The cone's envelope is drawn (nested shells and the outer rails); the screenshot is for review.
+ * inertial. The cone's envelope is drawn (one fill shaded per pixel and the outer rails); the screenshot is for review.
  */
 test('a lunar flyby cone is drawn as an envelope, Moon-centered', async ({ page }) => {
   test.setTimeout(180_000);
@@ -79,4 +79,8 @@ test('a lunar flyby cone is drawn as an envelope, Moon-centered', async ({ page 
   await page.evaluate(() => { const c = (window as any).sendit.camera; c.elevation = 1.3; c.setDistance(9e8, true); });
   await page.waitForTimeout(1500);
   await page.screenshot({ path: 'test-results/cones/flyby.png' });
+  // A close-up of the fill's gradient, for review of its smoothness.
+  await page.evaluate(() => (window as any).sendit.camera.setDistance(2.5e8, true));
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: 'test-results/cones/flyby-close.png' });
 });

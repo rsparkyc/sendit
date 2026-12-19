@@ -283,22 +283,29 @@ export function anchorSegments(points: Float64Array, unit: number, maxVerts = 25
 /** The bound of a burn's error draws, 2√3 σ (core/src/mission/dispersion.rs DRAW_BOUND). */
 export const CONE_DRAW_BOUND = 2 * Math.sqrt(3);
 /**
- * The cone's nested shells (issue #179): ±1σ, ±2σ and the bound, as shares of the ±2√3σ corner flights (scaled
- * toward the centre flight at matched times: exact in the linear regime), and the fill brightness of each. The
- * fills are max-blended (scene.ts ConeFills), so a pixel takes its innermost shell's brightness: a stepped
- * gradient, brightest near the centre flight, with a hard edge at each shell and at the bound.
+ * The cone fill's brightness falloff (issue #179 follow-up): the GPU fades the fill per pixel as
+ * CONE_FILL_PEAK * exp(-CONE_FILL_FALLOFF * t * t), t being 0 on the centre flight and 1 on the bound (scene.ts
+ * ConeFills), so the edge keeps CONE_FILL_PEAK * exp(-CONE_FILL_FALLOFF): faint but hard.
  */
-export const CONE_SHELLS: readonly { scale: number; opacity: number }[] = [
-  { scale: 1, opacity: 0.07 },
-  { scale: 2 / CONE_DRAW_BOUND, opacity: 0.13 },
-  { scale: 1 / CONE_DRAW_BOUND, opacity: 0.2 },
-];
+export const CONE_FILL_PEAK = 0.3;
+export const CONE_FILL_FALLOFF = 1.1;
+/**
+ * Most matched time slices in a cone's fill (CLAUDE.md, cap display data). Each slice pair's pyramids overlap the
+ * next pair's on screen, so the fill's overdraw grows with the slice count: at 250 a close view of a long burn's
+ * cone took seconds per frame in software GL (PR #185's CI timeout). The corner flight lines keep full detail.
+ */
+export const CONE_FILL_RINGS = 120;
 
 /** An anchored triangle mesh (positions relative to `anchor`, in render units). */
 export interface AnchoredMesh {
   anchor: Float64Array;
   verts: Float32Array;
   index: Uint32Array;
+}
+
+/** A cone fill piece: an anchored mesh with, per vertex, its place `t` from the centre flight (0) to the bound (1). */
+export interface ConeMesh extends AnchoredMesh {
+  t: Float32Array;
 }
 
 /**
@@ -347,31 +354,47 @@ function interpAt(p: FramePath, t: number, k: number, out: Float64Array, o: numb
 
 /**
  * The filled envelope of a set of sampled flights (the uncertainty cone, issues #174 and #179), seen from any
- * direction: between consecutive rings (coneRings), the faces of the convex hull of the two rings' points (found
- * by brute force: a triple is a face when every other point lies on one side of its plane). A convex solid's
- * projection is its faces' projections, so in any view the fill covers every sample flight and everything
- * between them at matched times, through a flyby's fold too. Consecutive hulls share a ring and overlap, so they
- * are drawn max-blended (scene.ts). Pieces of at most `ringsPerPiece` rings, each anchored at its first centre,
- * share their end ring.
+ * direction, with a gradient coordinate per vertex. Between consecutive rings (coneRings), the faces of the convex
+ * hull of the two rings' sample points (found by brute force: a triple is a face when every other point lies on
+ * one side of its plane), each also joined to the ring pair's mid centre point M by its three side triangles: the
+ * pyramids from M over the hull's faces tile the hull (M lies inside it), so in any view the fill covers every
+ * sample flight and everything between them at matched times, through a flyby's fold too. The samples carry t = 1,
+ * M carries t = 0; drawn max-blended (scene.ts), a pixel takes the smallest t over it, which runs continuously
+ * from the centre flight out to the bound. Pieces of at most `ringsPerPiece` rings, each anchored at its first
+ * centre, share their end ring.
  */
-export function coneFill(paths: readonly FramePath[], unit: number, opts: { center?: FramePath | null; scale?: number; rings?: number; ringsPerPiece?: number } = {}): AnchoredMesh[] {
+export function coneFill(paths: readonly FramePath[], unit: number, opts: { center?: FramePath | null; rings?: number; ringsPerPiece?: number } = {}): ConeMesh[] {
   const r = coneRings(paths, opts);
   if (!r) return [];
   const { points, perRing: k } = r, n = r.times.length;
   const per = Math.max(2, opts.ringsPerPiece ?? 128);
   const c = k - 1;
-  const out: AnchoredMesh[] = [];
+  const out: ConeMesh[] = [];
+  const idx: number[] = [];
+  for (let j = 0; j < 2 * k; j++) if (j !== c && j !== k + c) idx.push(j);
+  const faces: number[] = [];
   for (let start = 0; start < n - 1; start += per - 1) {
     const end = Math.min(n, start + per);
+    const rings = end - start, mids = rings - 1;
     const anchor = Float64Array.from(points.subarray(3 * (k * start + c), 3 * (k * start + c) + 3));
-    const verts = new Float32Array(3 * k * (end - start));
-    for (let q = 0; q < verts.length; q++) verts[q] = (points[3 * k * start + q] - anchor[q % 3]) / unit;
+    const nv = k * rings + mids;
+    const verts = new Float32Array(3 * nv);
+    const t = new Float32Array(nv);
+    for (let q = 0; q < 3 * k * rings; q++) verts[q] = (points[3 * k * start + q] - anchor[q % 3]) / unit;
+    for (let v = 0; v < k * rings; v++) t[v] = v % k === c ? 0 : 1;
     const index: number[] = [];
-    // The hull of the samples only: the centres lie inside it (and the scaled shells' centres are its centre).
-    const idx: number[] = [];
-    for (let j = 0; j < 2 * k; j++) if (j !== c && j !== k + c) idx.push(j);
-    for (let i = start; i < end - 1; i++) hullFaces(points, 3 * k * i, idx, k * (i - start), index);
-    out.push({ anchor, verts, index: Uint32Array.from(index) });
+    for (let i = start; i < end - 1; i++) {
+      const m = k * rings + (i - start);
+      const c0 = 3 * (k * i + c), c1 = 3 * (k * (i + 1) + c);
+      for (let q = 0; q < 3; q++) verts[3 * m + q] = ((points[c0 + q] + points[c1 + q]) / 2 - anchor[q]) / unit;
+      faces.length = 0;
+      hullFaces(points, 3 * k * i, idx, k * (i - start), faces);
+      for (let f = 0; f < faces.length; f += 3) {
+        const a = faces[f], b = faces[f + 1], d = faces[f + 2];
+        index.push(a, b, d, m, a, b, m, b, d, m, d, a);
+      }
+    }
+    out.push({ anchor, verts, index: Uint32Array.from(index), t });
   }
   return out;
 }

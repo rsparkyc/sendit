@@ -52,7 +52,7 @@ import { MAP, stageStyle } from './palette';
 import { siteShort } from './numfmt';
 import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
-import { anchorRuns, anchorSegments, bodyPath, coneFill, CONE_SHELLS, frameAt, refineRuns, trajectoryPath, type AnchoredMesh, type AnchoredSegment, type FrameContext, type FramePath } from './paths';
+import { anchorRuns, anchorSegments, bodyPath, coneFill, CONE_FILL_RINGS, frameAt, refineRuns, trajectoryPath, type AnchoredSegment, type ConeMesh, type FrameContext, type FramePath } from './paths';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
@@ -534,7 +534,7 @@ let cones = new Map<number, Float64Array[]>();
 /** Per burn, the cone's centre flight (no error on that burn; issue #179), when it could be flown. */
 let coneCenters = new Map<number, Float64Array>();
 /** Per burn, its cone as last drawn (lines and fills), with the frame and the flights it was built from. */
-const coneDrawn = new Map<number, { frame: string; flights: Float64Array[]; segs: (AnchoredSegment & { hex: number })[]; bands: (AnchoredMesh & { hex: number; opacity: number })[] }>();
+const coneDrawn = new Map<number, { frame: string; flights: Float64Array[]; segs: (AnchoredSegment & { hex: number })[]; bands: (ConeMesh & { hex: number })[] }>();
 let conesKey = '';
 /**
  * Drag preview (gizmo axis drag on burn `burn`; replay-client.ts requestPreview): the slices of the newest edit
@@ -1355,10 +1355,10 @@ function updateCones(frame: FrameSpec, t: number): void {
   conesKey = key;
   const nodes = nodesOf(r.plan);
   const segs: (AnchoredSegment & { hex: number })[] = [];
-  const bands: (AnchoredMesh & { hex: number; opacity: number })[] = [];
+  const bands: (ConeMesh & { hex: number })[] = [];
   const frameKey = JSON.stringify(frame);
   for (const k of shown) {
-    // A burn's cone is built once per frame and set of flights (the hulls cost a few ms per shell).
+    // A burn's cone is built once per frame and set of flights (the hulls cost a few ms).
     const done = coneDrawn.get(k);
     if (done && done.frame === frameKey && done.flights === cones.get(k)) {
       segs.push(...done.segs);
@@ -1366,7 +1366,7 @@ function updateCones(frame: FrameSpec, t: number): void {
       continue;
     }
     const s0 = segs.length, b0 = bands.length;
-    const hex = burnStyle(r.plan, nodes[k]?.stage).hex;
+    const hex = MAP.cone;
     const paths = [];
     for (const x of cones.get(k)!) {
       const tr = trajectoryFrom(toStride7(x));
@@ -1376,15 +1376,15 @@ function updateCones(frame: FrameSpec, t: number): void {
       paths.push(path);
       segs.push(...anchorSegments(path.points, UNIT).map((a) => ({ ...a, hex })));
     }
-    // Issue #179: the corner flights (the most the error can be) drawn as lines, and nested fills (the bound, ±2σ,
-    // ±1σ) that step brighter toward the centre flight.
+    // Issue #179: the corner flights (the most the error can be) drawn as lines, and one fill whose brightness the GPU
+    // fades per pixel from the centre flight out to the bound.
     const c = coneCenters.get(k);
     let center = null;
     if (c) {
       const tr = trajectoryFrom(toStride7(c));
       if (tr.n >= 2) center = trajectoryPath(ctx, frame, tr);
     }
-    for (const sh of CONE_SHELLS) bands.push(...coneFill(paths, UNIT, { center, scale: sh.scale }).map((a) => ({ ...a, hex, opacity: sh.opacity })));
+    bands.push(...coneFill(paths, UNIT, { center, rings: CONE_FILL_RINGS }).map((a) => ({ ...a, hex })));
     coneDrawn.set(k, { frame: frameKey, flights: cones.get(k)!, segs: segs.slice(s0), bands: bands.slice(b0) });
   }
   scene.setCones(segs, bands);

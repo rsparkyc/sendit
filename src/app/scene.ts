@@ -19,7 +19,7 @@ import { Sky, SKY_BG } from './sky';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
-import type { AnchoredMesh, AnchoredSegment } from './paths';
+import { CONE_FILL_FALLOFF, CONE_FILL_PEAK, type AnchoredSegment, type ConeMesh } from './paths';
 import { BodyVisuals } from './body-visuals';
 import { MAP } from './palette';
 import { SunFx } from './sun-fx';
@@ -85,31 +85,50 @@ class AnchoredLine {
  * like AnchoredLine: `verts` holds two rails interleaved (left, right, left, right, ...), drawn as a strip.
  */
 /**
- * The cones' filled envelopes (issue #179): overlapping triangle fans (paths.ts coneFill), max-blended so the
- * overlaps don't add up: a pixel takes the brightest fill over it, the stage color scaled by the shell's
- * opacity. Nested shells so read as a stepped gradient with hard edges. Drawn over a dark sky only.
+ * The cones' filled envelopes (issue #179): overlapping meshes (paths.ts coneFill) carrying a gradient coordinate
+ * t per vertex (0 on the centre flight, 1 on the bound). The fragment shader turns the interpolated t into a
+ * brightness, CONE_FILL_PEAK * exp(-CONE_FILL_FALLOFF * t^2), so the fade is computed per pixel; the fills are
+ * max-blended, so overlaps don't add up and a pixel takes its brightest (innermost) fill. Past t = 1 nothing is
+ * drawn, so the bound stays a hard edge. Drawn over a dark sky only.
  */
 class ConeFills {
   readonly group = new THREE.Group();
   private segs: { anchor: Float64Array; mesh: THREE.Mesh }[] = [];
-  private readonly materials = new Map<string, THREE.MeshBasicMaterial>();
-  private material(hex: number, opacity: number): THREE.MeshBasicMaterial {
-    const key = `${hex}|${opacity}`;
-    let m = this.materials.get(key);
+  private readonly materials = new Map<number, THREE.ShaderMaterial>();
+  private material(hex: number): THREE.ShaderMaterial {
+    let m = this.materials.get(hex);
     if (!m) {
-      m = new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(opacity), side: THREE.DoubleSide, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation });
-      this.materials.set(key, m);
+      m = new THREE.ShaderMaterial({
+        uniforms: { color: { value: new THREE.Color(hex) }, peak: { value: CONE_FILL_PEAK }, falloff: { value: CONE_FILL_FALLOFF } },
+        vertexShader: `attribute float t;
+varying float vT;
+void main() {
+  vT = t;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`,
+        fragmentShader: `uniform vec3 color;
+uniform float peak;
+uniform float falloff;
+varying float vT;
+void main() {
+  float t = clamp(vT, 0.0, 1.0);
+  gl_FragColor = vec4(color * (peak * exp(-falloff * t * t)), 1.0);
+}`,
+        side: THREE.DoubleSide, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation,
+      });
+      this.materials.set(hex, m);
     }
     return m;
   }
-  set(meshes: (AnchoredMesh & { hex: number; opacity: number })[]): void {
+  set(meshes: (ConeMesh & { hex: number })[]): void {
     this.clear();
     for (const s of meshes) {
       if (s.index.length < 3) continue;
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(s.verts, 3));
+      g.setAttribute('t', new THREE.BufferAttribute(s.t, 1));
       g.setIndex(new THREE.BufferAttribute(s.index, 1));
-      const mesh = new THREE.Mesh(g, this.material(s.hex, s.opacity));
+      const mesh = new THREE.Mesh(g, this.material(s.hex));
       mesh.frustumCulled = false;
       this.group.add(mesh);
       this.segs.push({ anchor: s.anchor, mesh });
@@ -359,7 +378,7 @@ export class SceneView {
   }
 
   /** The uncertainty cones of the burns not yet scrubbed past (null or empty: none). */
-  setCones(segs: (AnchoredSegment & { hex: number })[] | null, bands: (AnchoredMesh & { hex: number; opacity: number })[] | null = null): void {
+  setCones(segs: (AnchoredSegment & { hex: number })[] | null, bands: (ConeMesh & { hex: number })[] | null = null): void {
     if (segs && segs.length) this.cones.set(segs);
     else this.cones.clear();
     if (bands && bands.length) this.coneBands.set(bands);
