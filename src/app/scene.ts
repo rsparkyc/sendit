@@ -19,7 +19,7 @@ import { Sky, SKY_BG } from './sky';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
-import { CONE_FILL_FALLOFF, CONE_FILL_PEAK, type AnchoredSegment, type ConeMesh } from './paths';
+import { CONE_FILL_FALLOFF, CONE_FILL_PEAK, longEnough, type AnchoredSegment, type Bound, type ConeMesh } from './paths';
 import { BodyVisuals } from './body-visuals';
 import { glowUniform, patchGlow, type GlowUniform } from './orbit-glow';
 import { MAP } from './palette';
@@ -151,7 +151,7 @@ void main() {
 
 class ThickAnchoredLine {
   readonly group = new THREE.Group();
-  private segs: { anchor: Float64Array; line: Line2 }[] = [];
+  private segs: { anchor: Float64Array; line: Line2; bound?: Bound }[] = [];
   /** One material per color (each stage flies in its own color, palette.ts). */
   private readonly materials = new Map<number, LineMaterial>();
   private readonly res = new THREE.Vector2(1, 1);
@@ -169,7 +169,8 @@ class ThickAnchoredLine {
     this.res.set(w, h);
     for (const m of this.materials.values()) m.resolution.set(w, h);
   }
-  set(segments: (AnchoredSegment & { hex: number })[]): void {
+  /** `bound`: the extent of the whole line a segment belongs to (see hideShort). */
+  set(segments: (AnchoredSegment & { hex: number; bound?: Bound })[]): void {
     this.clear();
     for (const s of segments) {
       const g = new LineGeometry();
@@ -177,7 +178,7 @@ class ThickAnchoredLine {
       const line = new Line2(g, this.material(s.hex));
       line.frustumCulled = false;
       this.group.add(line);
-      this.segs.push({ anchor: s.anchor, line });
+      this.segs.push({ anchor: s.anchor, line, bound: s.bound });
     }
   }
   clear(): void {
@@ -190,7 +191,14 @@ class ThickAnchoredLine {
   place(cam: Float64Array): void {
     for (const s of this.segs) s.line.position.set((s.anchor[0] - cam[0]) / UNIT, (s.anchor[1] - cam[1]) / UNIT, (s.anchor[2] - cam[2]) / UNIT);
   }
+  /** Hide the lines shorter than `minPx` on screen: round caps would make each a dot (paths.ts longEnough). */
+  hideShort(cam: Float64Array, pxPerRadian: number, minPx: number): void {
+    for (const s of this.segs) s.line.visible = !s.bound || longEnough(s.bound, cam, pxPerRadian, minPx);
+  }
 }
+
+/** Burn arc width, CSS px. */
+const BURN_ARC_PX = 4.5;
 
 /**
  * A reference plane disc (equator or an orbital plane): translucent, fading rim, depth-tested but
@@ -329,7 +337,7 @@ export class SceneView {
     this.trajectoryMaterial = new THREE.LineBasicMaterial({ color: MAP.coast, transparent: true, opacity: 0.9, depthWrite: false });
     this.trajectory = new AnchoredLine(this.trajectoryMaterial);
     this.trajectoryPast = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.coastPast, transparent: true, opacity: 0.8, depthWrite: false }));
-    this.burnArcs = new ThickAnchoredLine((color) => new LineMaterial({ color, linewidth: 4.5, worldUnits: false, transparent: true, opacity: 0.95, depthWrite: false }));
+    this.burnArcs = new ThickAnchoredLine((color) => new LineMaterial({ color, linewidth: BURN_ARC_PX, worldUnits: false, transparent: true, opacity: 0.95, depthWrite: false }));
     this.cones = new ThickAnchoredLine((color) => new LineMaterial({ color, linewidth: 1, worldUnits: false, transparent: true, opacity: 0.3, depthWrite: false }));
     this.equatorDisc = new PlaneDisc(0x9fc6ff);
     this.targetDisc = new PlaneDisc(0xffd36b);
@@ -383,8 +391,11 @@ export class SceneView {
     }
   }
 
-  /** Powered arcs, drawn thick over the trajectory, each in its stage's color (palette.ts). */
-  setBurnArcs(segs: (AnchoredSegment & { hex: number })[] | null): void {
+  /**
+   * Powered arcs, drawn thick over the trajectory, each in its stage's color (palette.ts). One shorter on screen
+   * than the line is wide is not drawn: its node marker shows it.
+   */
+  setBurnArcs(segs: (AnchoredSegment & { hex: number; bound: Bound })[] | null): void {
     if (segs && segs.length) this.burnArcs.set(segs);
     else this.burnArcs.clear();
   }
@@ -470,6 +481,7 @@ export class SceneView {
     this.trajectoryFarBefore.place(cam);
     this.trajectoryFarAfter.place(cam);
     this.burnArcs.place(cam);
+    this.burnArcs.hideShort(cam, this.pixelRadius(1, 1), BURN_ARC_PX);
     this.cones.place(cam);
     this.coneBands.place(cam);
     for (const [o, k] of [[this.equatorDisc.mesh, this.overlayPos.equator], [this.targetDisc.mesh, this.overlayPos.target], [this.axis.group, this.overlayPos.axis]] as const) {

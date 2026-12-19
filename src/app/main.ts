@@ -53,7 +53,7 @@ import { MAP, stageStyle } from './palette';
 import { siteShort } from './numfmt';
 import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
-import { anchorRuns, anchorSegments, bodyPath, coneFill, CONE_FILL_RINGS, frameAt, refineRuns, trajectoryPath, type AnchoredSegment, type ConeMesh, type FrameContext, type FramePath } from './paths';
+import { anchorRuns, anchorSegments, bodyPath, boundOf, coneFill, CONE_FILL_RINGS, frameAt, pathArc, refineRuns, trajectoryPath, type AnchoredSegment, type Bound, type ConeMesh, type FrameContext, type FramePath } from './paths';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
@@ -1421,22 +1421,17 @@ function rebuildTrajectory(frame: FrameSpec): void {
   scene.setTrajectory(anchorSegments(path.points, UNIT, 256, glow?.data));
   // Dimmed while a newer edit is waiting, except during a gizmo drag: there every edit is newer than the line, which keeps up.
   scene.setTrajectoryDim(r.plan !== s.plan && dragPreview.burn === null);
-  // Burn arcs: the samples between each burn's actual ignition and cutoff.
-  const arcs: (ReturnType<typeof anchorSegments>[number] & { hex: number })[] = [];
-  const times = path.times;
+  // Burn arcs: the drawn path from each burn's ignition to its actual cutoff, and nothing of the coast around it.
+  const arcs: (AnchoredSegment & { hex: number; bound: Bound })[] = [];
   const burnNodes = nodesOf(r.plan);
   r.result.burns.forEach((b, i) => {
-    const hex = burnStyle(r.plan, burnNodes[i]?.stage).hex;
     if (!(b.burnTime > 0)) return;
     const ta = r.plan.epoch + r.plan.burns[i].start;
-    const tb = ta + b.burnTime;
-    let lo = 0;
-    while (lo < times.length && times[lo] < ta) lo++;
-    let hi = lo;
-    while (hi < times.length && times[hi] <= tb) hi++;
-    const from = Math.max(0, lo - 1);
-    const to = Math.min(times.length, hi + 1);
-    if (to - from >= 2) arcs.push(...anchorSegments(path.points.slice(3 * from, 3 * to), UNIT).map((x) => ({ ...x, hex })));
+    const arc = pathArc(path, ta, ta + b.burnTime);
+    if (!arc) return;
+    const hex = burnStyle(r.plan, burnNodes[i]?.stage).hex;
+    const bound = boundOf(arc);
+    arcs.push(...anchorSegments(arc, UNIT).map((x) => ({ ...x, hex, bound })));
   });
   scene.setBurnArcs(arcs);
   conesKey = '';

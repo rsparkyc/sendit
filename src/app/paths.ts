@@ -251,6 +251,67 @@ export function trajectoryPath(ctx: FrameContext, spec: FrameSpec, tr: Trajector
   return { points: pts.slice(0, 3 * m), times: ts.slice(0, m) };
 }
 
+/**
+ * The stretch of a drawn path between two times (a burn's ignition and cutoff): its ends interpolated along the
+ * drawn line, with the path's own samples in between. Never a neighboring sample outside [ta, tb]: in a coast those
+ * are days away (issue #198). Clipped to the path; null when nothing of [ta, tb] is on it.
+ */
+export function pathArc(path: FramePath, ta: number, tb: number): Float64Array | null {
+  const { times, points } = path;
+  const n = times.length;
+  if (n < 2) return null;
+  const a = Math.max(ta, times[0]);
+  const b = Math.min(tb, times[n - 1]);
+  if (!(b > a)) return null;
+  // First sample after `a`, and the first at or after `b`. Samples within a rounding of an end (absolute times
+  // resolve about 1e-7 s) are that end.
+  const EPS = 1e-6;
+  let lo = 0;
+  while (lo < n && times[lo] <= a + EPS) lo++;
+  let hi = lo;
+  while (hi < n && times[hi] < b - EPS) hi++;
+  const out = new Float64Array(3 * (hi - lo + 2));
+  const at = (t: number, o: number) => {
+    // The interval ending at j: the first sample at or after t.
+    let j = 1, h = n - 1;
+    while (j < h) {
+      const m = (j + h) >> 1;
+      if (times[m] < t) j = m + 1;
+      else h = m;
+    }
+    const f = (t - times[j - 1]) / (times[j] - times[j - 1]);
+    for (let k = 0; k < 3; k++) out[o + k] = points[3 * j - 3 + k] * (1 - f) + points[3 * j + k] * f;
+  };
+  at(a, 0);
+  out.set(points.subarray(3 * lo, 3 * hi), 3);
+  at(b, out.length - 3);
+  return out;
+}
+
+/** A sphere around a set of points (the middle of their box), frame coordinates, m. */
+export interface Bound {
+  readonly center: Float64Array;
+  readonly radius: number;
+}
+
+export function boundOf(points: Float64Array): Bound {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < points.length; i++) {
+    lo[i % 3] = Math.min(lo[i % 3], points[i]);
+    hi[i % 3] = Math.max(hi[i % 3], points[i]);
+  }
+  return { center: Float64Array.from(lo, (v, k) => (v + hi[k]) / 2), radius: Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 };
+}
+
+/**
+ * Whether something of this size is at least `minPx` long on screen from `cam` (`pxPerRadian`: the view's scale).
+ * A thick line has round caps, so a shorter one is drawn as a dot of the line's width, not as a line.
+ */
+export function longEnough(b: Bound, cam: ArrayLike<number>, pxPerRadian: number, minPx: number): boolean {
+  const d = Math.hypot(b.center[0] - cam[0], b.center[1] - cam[1], b.center[2] - cam[2]) - b.radius;
+  return d <= 0 || (2 * b.radius * pxPerRadian) / d >= minPx;
+}
+
 export interface AnchoredSegment {
   /** Float64 anchor in frame coordinates, m. */
   readonly anchor: Float64Array;
