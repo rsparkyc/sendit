@@ -125,16 +125,42 @@ describe('cone envelope (issues #174, #179)', () => {
     let longest = 0;
     for (let f = 0; f < g.index.length; f += 3) {
       const v = [g.index[f], g.index[f + 1], g.index[f + 2]];
-      // No triangle past the stop.
-      expect(Math.max(...v.map((x) => Math.floor(x / g.perRing)))).toBeLessThanOrEqual(g.coherent - 1);
+      // No triangle past the last sample's stop, and none using a sample's points past its own stop.
+      expect(Math.max(...v.map((x) => Math.floor(x / g.perRing)))).toBeLessThanOrEqual(Math.max(...g.diverged) + 6);
+      for (const x of v) {
+        const sl = Math.floor(x / g.perRing), j = (x % g.perRing) % (g.samples + 1);
+        // (A cross-section point may sit a few slices ahead of the sample's own index: as it opens, its match leads.)
+        if (x % g.perRing !== g.samples) expect(sl).toBeLessThanOrEqual(g.diverged[j] + 6);
+      }
       for (let e = 0; e < 3; e++) {
         const a = v[e], b = v[(e + 1) % 3];
         longest = Math.max(longest, Math.hypot(g.points[3 * a] - g.points[3 * b], g.points[3 * a + 1] - g.points[3 * b + 1], g.points[3 * a + 2] - g.points[3 * b + 2]));
       }
     }
-    // Every triangle is local: the samples stay within the bend radius (CONE_COHERENT) of the centre where it is coherent,
+    // Every triangle is local: the samples stay within ~1 of the centre where they are coherent,
     // slices are ~7 apart.
     expect(longest).toBeLessThan(30);
+  });
+  it('cuts only the sample that diverges; the fill between the others goes on', () => {
+    // A straight cone of 8 samples within 1 of the centre; sample 0 is thrown sharply away halfway.
+    const N = 400;
+    const flight = (j: number | null): FramePath => {
+      const points = new Float64Array(3 * N), times = new Float64Array(N);
+      for (let i = 0; i < N; i++) {
+        let oy = 0, oz = 0;
+        if (j !== null) { const ang = (j * Math.PI) / 4; oy = Math.cos(ang) * (1 + i / N); oz = Math.sin(ang) * (1 + i / N); }
+        if (j === 0 && i > N / 2) oy += (i - N / 2) * 20;
+        points.set([i, oy, oz], 3 * i); times[i] = i;
+      }
+      return { points, times };
+    };
+    const g = coneFillGeometry(Array.from({ length: 8 }, (_, j) => flight(j)), { center: flight(null), rings: 100 })!;
+    expect(g.diverged[0]).toBeGreaterThan(45);
+    expect(g.diverged[0]).toBeLessThan(60);
+    for (let j = 1; j < 8; j++) expect(g.diverged[j]).toBe(100);
+    const last = Math.max(...Array.from(g.index, (x) => Math.floor(x / g.perRing)));
+    expect(last).toBe(99);
+    for (const x of g.index) if (x % g.perRing === 0) expect(Math.floor(x / g.perRing)).toBeLessThanOrEqual(g.diverged[0] + 2);
   });
   it('is empty with fewer than two usable paths', () => {
     expect(coneFill([line(0, 0, 5)], 1)).toEqual([]);
