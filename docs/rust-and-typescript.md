@@ -105,7 +105,7 @@ the fix.
 ## 4. Planner math stays in TypeScript
 
 **Rule.** The mission planner's math, `src/planning/` (`lambert.ts`, `kepler.ts`, `porkchop.ts`,
-`flyby.ts`, `corrector.ts`, `departure.ts`), stays in TypeScript.
+`flyby.ts`, `chain-grid.ts`, `corrector.ts`, `departure.ts`), stays in TypeScript.
 
 **Why.** It produces guesses, not scores. Every propagation it relies on goes through the core
 (`src/app/planner-core.ts`, `planner-worker.ts`), and a corrected plan is re-flown by the core before

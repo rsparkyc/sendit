@@ -121,14 +121,10 @@ export type ToPlanner =
    */
   | { type: 'trims'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; after: number; target: FlybyTarget }
   /**
-   * legs: per leg way round, revolutions and branch, or a resonant return (planning/flyby.ts LegSpec). scan: also return, per encounter, the
-   * chain's total Δv with that one date moved by -halfDays..+halfDays in `steps` equal steps (others fixed). With scan.tof
-   * (one [min, max] time-of-flight range in s per leg), row 0 moves the whole chain by -halfDays..+halfDays and row i sweeps
-   * leg i's flight time over its range, later encounters following (each later leg keeps its flight time). tofWindows: a
+   * legs: per leg way round, revolutions and branch, or a resonant return (planning/flyby.ts LegSpec). tofWindows: a
    * date search (windowDays) bounds each leg's flight time by tofWindows instead of a date window.
    */
-  | { type: 'chain'; id: number; seq: string[]; times: number[]; windowDays: number | null; legs?: import('./planning-layer').LegSpec[]; scan?: ChainScan; tofWindows?: [number, number][] };
-export interface ChainScan { halfDays: number; steps: number; tof?: [number, number][] }
+  | { type: 'chain'; id: number; seq: string[]; times: number[]; windowDays: number | null; legs?: import('./planning-layer').LegSpec[]; tofWindows?: [number, number][] };
 
 export type FromPlanner =
   | { type: 'ready' }
@@ -179,5 +175,5 @@ export type FromPlanner =
       ms: number;
     }
     /** Per flyby: the B-plane side (deg) of the turn toward the next body (planning/flyby.ts turnSide). */
-  | { type: 'chain'; id: number; times: number[]; result: import('./planning-layer').ChainResult; sides: number[]; evaluations: number; ms: number; scan?: number[][] }
+  | { type: 'chain'; id: number; times: number[]; result: import('./planning-layer').ChainResult; sides: number[]; evaluations: number; ms: number }
   | { type: 'error'; id: number; message: string };

@@ -170,7 +170,8 @@ export interface ChainResult {
 /** Penalty per unit fraction of the minimum radius that a powered flyby dips below it, m/s. */
 export const ALTITUDE_PENALTY = 10e3;
 
-function powered(vin: number, vout: number, mu: number, delta: number): number {
+/** Periapsis radius of a powered flyby (v-infinity in, out, impulse at periapsis) that turns by `delta`, m. */
+export function poweredPeriapsis(vin: number, vout: number, mu: number, delta: number): number {
   // f(rp) = asin(1/e_in) + asin(1/e_out) decreases from pi (rp -> 0) to 0.
   if (delta >= Math.PI) return 0;
   if (delta <= 0) return Infinity;
@@ -192,7 +193,7 @@ export function isResonantLeg(opts: ChainOptions, i: number): boolean {
 }
 
 /** Most 'best'-branch legs whose combinations are tried exhaustively; further ones pick per leg (lowest v-infinity sum). */
-const MAX_BEST_LEGS = 4;
+export const MAX_BEST_LEGS = 4;
 
 /**
  * Evaluate a chain at fixed encounter times (a resonant leg replaces its end
@@ -214,6 +215,20 @@ export function evaluateChain(ephem: Ephemeris, bodies: readonly BodyData[], seq
     if (!out || r.cost < out.cost || (!Number.isFinite(out.cost) && r.ok && !out.ok)) out = r;
   }
   return out!;
+}
+
+/** Prograde transfer angle from position a to b about the ecliptic pole, rad (0..2 pi). */
+export function progradeTransferAngle(a: ReadVec3, b: ReadVec3): number {
+  const ra = Math.hypot(a[0], a[1], a[2]);
+  const rb = Math.hypot(b[0], b[1], b[2]);
+  const h: Vec3 = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const short = Math.acos(Math.max(-1, Math.min(1, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (ra * rb))));
+  return dot(h, ECLIPTIC_POLE_ICRF) >= 0 ? short : 2 * Math.PI - short;
+}
+
+/** Whether a leg asked to go the `want` way round flies retrograde, given its prograde transfer angle. */
+export function legRetrograde(want: LegType, progradeAngle: number): boolean {
+  return want === 'short' ? progradeAngle > Math.PI : want === 'long' ? progradeAngle < Math.PI : false;
 }
 
 function evaluateFixed(ephem: Ephemeris, bodies: readonly BodyData[], seq: readonly string[], times: readonly number[], opts: ChainOptions): ChainResult {
@@ -257,14 +272,8 @@ function evaluateFixed(ephem: Ephemeris, bodies: readonly BodyData[], seq: reado
     st.push(stateAt(i + 1));
     const a = st[i];
     const b = st[i + 1];
-    // Prograde transfer angle about the ecliptic pole (0..2 pi).
-    const ra = Math.hypot(a[0], a[1], a[2]);
-    const rb = Math.hypot(b[0], b[1], b[2]);
-    const h: Vec3 = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-    const short = Math.acos(Math.max(-1, Math.min(1, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (ra * rb))));
-    const progradeAngle = dot(h, ECLIPTIC_POLE_ICRF) >= 0 ? short : 2 * Math.PI - short;
-    const want = spec?.type ?? opts.legTypes?.[i] ?? 'auto';
-    const retro = want === 'short' ? progradeAngle > Math.PI : want === 'long' ? progradeAngle < Math.PI : false;
+    const progradeAngle = progradeTransferAngle(a, b);
+    const retro = legRetrograde(spec?.type ?? opts.legTypes?.[i] ?? 'auto', progradeAngle);
     const revs = Math.max(0, Math.floor(spec?.revs ?? 0));
     let branch: ChainLeg['branch'] = 'zero';
     let note: string | undefined;
@@ -311,7 +320,7 @@ function evaluateFixed(ephem: Ephemeris, bodies: readonly BodyData[], seq: reado
     const turn = Math.acos(Math.max(-1, Math.min(1, (vin[0] * vout[0] + vin[1] * vout[1] + vin[2] * vout[2]) / (a * c))));
     const s2 = Math.sin(turn / 2);
     const rpB = s2 > 0 ? (muB / (a * a)) * (1 / s2 - 1) : Infinity;
-    const rpP = powered(a, c, muB, turn);
+    const rpP = poweredPeriapsis(a, c, muB, turn);
     const pdv = Number.isFinite(rpP) ? Math.abs(Math.sqrt(c * c + (2 * muB) / rpP) - Math.sqrt(a * a + (2 * muB) / rpP)) : Math.abs(c - a);
     const R = bodies[b].referenceRadius;
     const Rmin = R + minFlybyAltitude(bodies[b]);
@@ -340,7 +349,7 @@ function evaluateFixed(ephem: Ephemeris, bodies: readonly BodyData[], seq: reado
 
 // -- Resonant returns -----------------------------------------------------------
 
-interface ResonantSolve {
+export interface ResonantSolve {
   ok: boolean;
   note?: string;
   t1: number;
@@ -402,7 +411,7 @@ export function bodyReturnTime(ephem: Ephemeris, b: number, cen: number, s0: Arr
  * is two-body. See ResonantLeg.returnError for how the body's non-Keplerian
  * motion shows up.
  */
-function resonantLeg(ephem: Ephemeris, b: number, cen: number, mu: number, s0: Float64Array, t0: number, prev: ChainLeg | null, sameBody: boolean, spec: LegSpec): ResonantSolve {
+export function resonantLeg(ephem: Ephemeris, b: number, cen: number, mu: number, s0: ArrayLike<number>, t0: number, prev: Pick<ChainLeg, 'v2'> | null, sameBody: boolean, spec: LegSpec): ResonantSolve {
   const res = spec.resonance!;
   const half = res === 'half';
   const nanV: Vec3 = [NaN, NaN, NaN];

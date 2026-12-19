@@ -106,23 +106,12 @@ export function nextDate(prevT: number, from: PickBody, to: PickBody, muSun: num
   return prevT + Math.max(30 * 86400, legReference(from, to, muSun));
 }
 
-/** Shortest flight time a chain leg's slider allows, days. */
+/** Shortest flight time of a chain leg, days. */
 export const MIN_TOF_DAYS = 5;
 
-/**
- * A leg's flight-time slider around its reference time `ref` (s) with ± `halfDays`: slider values are whole days
- * from `ref`, from `min` (raised so the flight time stays at least MIN_TOF_DAYS) to `max`; lo and hi are the flight
- * times (s) at the ends.
- */
-export function tofSlider(ref: number, halfDays: number): { min: number; max: number; lo: number; hi: number } {
-  const min = Math.max(-halfDays, Math.ceil(MIN_TOF_DAYS - ref / 86400));
-  return { min, max: halfDays, lo: ref + min * 86400, hi: ref + halfDays * 86400 };
-}
-
-/** The encounter times with encounter i moved to `t` and every later one moved with it (each later leg keeps its flight time). */
-export function rippleTimes(times: readonly number[], i: number, t: number): number[] {
-  const d = t - times[i];
-  return times.map((x, j) => (j >= i ? x + d : x));
+/** Flight times (s) a date search tries for a leg: its reference time `ref` (s) ± `halfDays`, at least MIN_TOF_DAYS. */
+export function tofRange(ref: number, halfDays: number): [number, number] {
+  return [Math.max(MIN_TOF_DAYS * 86400, ref - halfDays * 86400), ref + halfDays * 86400];
 }
 
 // -- Diagrams -----------------------------------------------------------------------

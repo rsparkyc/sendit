@@ -483,14 +483,30 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   porkchop heatmap (viridis, contours, Type I/II boundary, real-date axes; tap, drag or
   hover to read, release to select), launch opportunities into a plane containing the
   departure asymptote, an inserted departure node, refinement by the differential
-  corrector, "Target flyby" on any burn, and a flyby-chain plausibility check (`chain-editor.ts`:
-  bodies picked from chips, a date slider per encounter, short/long way per leg, a total Δv budget
-  that colours each date slider where the chain fits, and a top-down sketch of the Lambert legs
-  with a close-up of each flyby, drawn by `flyby-view.ts`). Work runs in
-  `planner-worker.ts` (logic in `planner-core.ts`, pure helpers in `transfer.ts` and
+  corrector, "Target flyby" on any burn, and a flyby-chain plausibility check (the Flyby chain tab,
+  below). Work runs in `planner-worker.ts` (logic in `planner-core.ts`, pure helpers in `transfer.ts` and
   `porkchop-view.ts`); `planning-layer.ts` is the only module that imports `src/planning`.
   Everything it changes is an ordinary node; reported closest approaches come from the
   scoring replay.
+- **Flyby chain tab** (`chain-editor.ts`; each plot's canvas in `chain-plot.ts`; grids and the rules
+  below in `src/planning/chain-grid.ts`): bodies picked from chips, then one porkchop per leg,
+  departure date across and flight time up, with a draggable dot and a slider per axis.
+  - A flyby date is one leg's arrival and the next one's departure, so the plots are linked. Up and down
+    changes that leg's flight time, and later stops move along keeping theirs. Left and right moves the
+    launch on the first leg; on a later leg it moves that flyby by making the leg before it longer or
+    shorter, and the launch stays put.
+  - A resonant return has a fixed flight time: it gets a panel with its ratio and crank and no plot.
+    Moving the flyby after it moves the return as a block, and the nearest earlier leg that is not
+    resonant changes length.
+  - Color is the whole chain's Δv with the dot there, on one scale for all plots, or that leg's departure
+    v∞ alone ("This leg only", with a line where v∞ in equals v∞ out). A green outline marks dates within
+    the total Δv budget with every flyby high enough, hatching a flyby that is too low, and a cross the
+    cheapest cell. Each cell agrees with `evaluateChain` at its dates, including the branch chosen for legs
+    with revolutions (`test/planning-chain-grid.test.ts`).
+  - The grids run on the page, at most about 10 ms per frame, from the ephemeris chunks it holds; solved
+    legs are remembered, so a drag redraws the other plots from a few new ones. They cover 1950 to 2100.
+    The top-down sketch, flyby close-ups (`flyby-view.ts`), tables, date search and "Use this chain" use
+    the planner worker's evaluation of the same dates.
 - **Ephemeris scheduling**: a small pool of `worker.ts` workers (`chunk-pool.ts`, sized from
   `hardwareConcurrency`) builds chunks from the checkpoint asset, any date 1950-2100,
   in parallel; `schedule.ts` (pure) picks the view chunk, coverage requests from the
