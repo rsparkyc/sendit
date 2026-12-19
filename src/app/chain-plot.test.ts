@@ -8,7 +8,7 @@ describe('chain plot windows', () => {
       expect(w.x0 % w.sx).toBe(0);
       expect(w.y0 % w.sy).toBe(0);
       expect(w.y0).toBeGreaterThanOrEqual(5);
-      expect([w.sx, w.nx, w.ny]).toEqual([{ wide: 5, closer: 3, close: 1 }[zoom], NX, NY]);
+      expect([w.sx, w.nx, w.ny]).toEqual([{ wide: 6, closer: 3, close: 1 }[zoom], NX, NY]);
       expect(9650.3).toBeGreaterThan(w.x0);
       expect(9650.3).toBeLessThan(w.x0 + (NX - 1) * w.sx);
       expect(146).toBeGreaterThan(w.y0);

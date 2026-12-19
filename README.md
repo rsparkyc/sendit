@@ -490,7 +490,11 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   scoring replay.
 - **Flyby chain tab** (`chain-editor.ts`; each plot's canvas in `chain-plot.ts`; grids and the rules
   below in `src/planning/chain-grid.ts`): bodies picked from chips, then one porkchop per leg,
-  departure date across and flight time up, with a draggable dot and a slider per axis.
+  departure date across and flight time up, with a dot to drag or, once it has the focus, move with the
+  arrow keys (a day, or 10 with Shift). The plotting area is square at every window width.
+  - Stops are reordered by dragging a card's grip (`stop-drag.ts`), or with the arrow keys on it. The launch
+    keeps its date, legs whose two bodies are still neighbors in the same order keep their flight time and
+    settings, and other legs start over at their Hohmann time (`moveStop` in `chain-grid.ts`).
   - A flyby date is one leg's arrival and the next one's departure, so the plots are linked. Up and down
     changes that leg's flight time, and later stops move along keeping theirs. Left and right moves the
     launch on the first leg; on a later leg it moves that flyby by making the leg before it longer or
