@@ -38,6 +38,8 @@ export interface ViewSettings {
   timeMode: 'met' | 'utc' | 'tdb';
   /** Orbit-line overrides by body id (orbit-lines.ts); absent: auto. */
   pathModes: Record<string, PathMode>;
+  /** "Animate orbits" (orbit-glow.ts). 'auto' until the user chooses: on, unless the system asks for reduced motion. */
+  animateOrbits: 'auto' | 'on' | 'off';
 }
 
 export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
@@ -56,6 +58,7 @@ export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
   distances: 'alt',
   timeMode: 'met',
   pathModes: {},
+  animateOrbits: 'auto',
 };
 
 const KEY = 'sendit.view.v1';
@@ -69,6 +72,7 @@ export function loadViewSettings(): ViewSettings {
       if (out.distances !== 'alt' && out.distances !== 'radius') out.distances = 'alt';
       if (!['met', 'utc', 'tdb'].includes(out.timeMode)) out.timeMode = 'met';
       if (!['rotating', 'focus', 'off'].includes(out.lagrange)) out.lagrange = 'rotating';
+      if (!['auto', 'on', 'off'].includes(out.animateOrbits)) out.animateOrbits = 'auto';
       out.pathModes = cleanPathModes(v.pathModes);
       return out;
     }
@@ -76,6 +80,11 @@ export function loadViewSettings(): ViewSettings {
     /* defaults */
   }
   return { ...DEFAULT_VIEW_SETTINGS, pathModes: {} };
+}
+
+/** Whether the orbit lines are animated: the user's choice, else on unless reduced motion is asked for. */
+export function orbitsAnimated(s: Pick<ViewSettings, 'animateOrbits'>, reducedMotion: boolean): boolean {
+  return s.animateOrbits === 'auto' ? !reducedMotion : s.animateOrbits === 'on';
 }
 
 export function saveViewSettings(s: ViewSettings): void {

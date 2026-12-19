@@ -4,7 +4,7 @@
  * by the replay client) (a test that breaks the core on purpose adds the annotation 'core-errors-expected').
  * Specs import from here instead of '@playwright/test'.
  */
-import { test as base, expect, type ConsoleMessage } from '@playwright/test';
+import { test as base, expect, type BrowserContext, type ConsoleMessage } from '@playwright/test';
 
 export * from '@playwright/test';
 
@@ -70,7 +70,27 @@ function filterWebkitUnloadNoise(proto: any): void {
   }
 }
 
-export const test = base.extend<{ coreHealthy: void }, { webkitUnloadFilter: void }>({
+/**
+ * Turn the orbit lines' traveling glow ("Animate orbits") off, as the user's own choice in the stored view settings, so
+ * screenshots and idle-render counts don't depend on wall time. Runs before the app on every load (specs clear the
+ * storage); a stored "on" stays. Contexts a spec opens itself keep the app's default.
+ */
+async function stillOrbits(ctx: BrowserContext): Promise<void> {
+  await ctx.addInitScript(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem('sendit.view.v1') ?? '{}') ?? {};
+      if (v.animateOrbits !== 'on') localStorage.setItem('sendit.view.v1', JSON.stringify({ ...v, animateOrbits: 'off' }));
+    } catch { /* no storage on this page */ }
+  });
+}
+
+export const test = base.extend<{ coreHealthy: void; orbitGlow: boolean }, { webkitUnloadFilter: void }>({
+  /** The app's default for "Animate orbits" instead of off (the spec about it). */
+  orbitGlow: [false, { option: true }],
+  context: async ({ context, orbitGlow }, use) => {
+    if (!orbitGlow) await stillOrbits(context);
+    await use(context);
+  },
   webkitUnloadFilter: [
     async ({ browser, browserName }, use) => {
       if (browserName === 'webkit') {

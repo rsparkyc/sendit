@@ -19,7 +19,8 @@ import { Editor } from './editor';
 import { bodyName, CraftPanel, DV_LEVELS, T_LEVELS, EventsPanel, MissionPanel, NodesPanel, ResultsPanel, StartPanel, type UiContext } from './editor-ui';
 import { listEvents, eventMarker, eventExplain, eventWords, type ListedEvent } from './events-view';
 import { crossingsNear, planeCrossings, type PlaneCrossing, type RelSample } from './plane-nodes';
-import { drawnEnd, defaultDiscRadius, loadViewSettings } from './view-settings';
+import { drawnEnd, defaultDiscRadius, loadViewSettings, orbitsAnimated } from './view-settings';
+import { bodyGlow, GLOW_QUICK, glowParts, OrbitGlow, trajectoryGlow, type LineGlow } from './orbit-glow';
 import { ViewOptions } from './view-ui';
 import { Timeline } from './timeline';
 import { fromSurface, onDistanceMode, setDistanceMode } from './units';
@@ -431,6 +432,8 @@ const viewOptions = new ViewOptions(store, editor, viewSettings, () => {
   viewDirty = true;
   crossingsDirty = true;
   updateDrawn();
+  applyGlow();
+  if (glowOn) trajectoryDirty = true; // its pulses depend on the drawn span
   orbitPanel?.schedule();
 });
 layout.add(hud.viewPanel, 'view', 'right');
@@ -1201,6 +1204,7 @@ interface PathState {
   center: number; // time the window is centered on
   span: number;
   coverage: number; // coverageVersion when computed
+  glow: boolean; // built with the traveling glow's phases
   clipped: boolean;
 }
 const pathState: (PathState | null)[] = new Array(n).fill(null);
@@ -1261,13 +1265,14 @@ function updatePaths(t: number, frame: FrameSpec, budget: number): void {
     if (i === c || !visible[i]) {
       if (pathState[i]) {
         scene.setBodyPath(i, null);
+        orbitGlow.set(i, null);
         pathState[i] = null;
       }
       continue;
     }
     const span = pathSpan(i, frame);
     const s = pathState[i];
-    const stale = !s || Math.abs(t - s.center) > span / 24 || (s.clipped && s.coverage !== coverageVersion);
+    const stale = !s || s.glow !== glowOn || Math.abs(t - s.center) > span / 24 || (s.clipped && s.coverage !== coverageVersion);
     if (!stale) continue;
     if (budget <= 0) {
       pathsPending = true;
@@ -1281,9 +1286,11 @@ function updatePaths(t: number, frame: FrameSpec, budget: number): void {
     const even = bodyPath(ctx, frame, i, t - span / 2, t + span / 2, PATH_SAMPLES, fill);
     // Refined run by run, so a coverage gap stays a gap (no chord across it).
     const p = refineRuns(ctx, frame, i, even, PATH_MAX_SAMPLES);
-    scene.setBodyPath(i, anchorRuns(p, UNIT));
+    const glow = glowOn ? bodyGlow(p, glowPeriod(i, c)) : null;
+    orbitGlow.set(i, glow);
+    scene.setBodyPath(i, anchorRuns(p, UNIT, glow?.data));
     // A filled or split path is redrawn from real samples as coverage grows, like a clipped one.
-    pathState[i] = { center: t, span, coverage: coverageVersion, clipped: (even.runs?.length ?? 1) > 1 || even.times.length < PATH_SAMPLES + 1 || (even.filled ?? 0) > 0 };
+    pathState[i] = { center: t, span, glow: glowOn, coverage: coverageVersion, clipped: (even.runs?.length ?? 1) > 1 || even.times.length < PATH_SAMPLES + 1 || (even.filled ?? 0) > 0 };
   }
 }
 
@@ -1295,6 +1302,53 @@ function invalidatePaths(): void {
   trajectoryDirty = true;
 }
 
+// The glow traveling along the orbit lines (orbit-glow.ts): "Animate orbits" in the View tab.
+const orbitGlow = new OrbitGlow(scene.glow);
+let glowOn = false;
+function applyGlow(): void {
+  const on = orbitsAnimated(viewSettings, reducedMotion.matches);
+  viewOptions.setAnimated(on);
+  if (on === glowOn) return;
+  glowOn = on;
+  scene.setGlow(on);
+  if (!on) orbitGlow.clear();
+  // The lines are rebuilt with or without their phases (updatePaths compares pathState.glow).
+  trajectoryDirty = true;
+  pathsPending = true;
+  viewDirty = true;
+}
+reducedMotion.addEventListener?.('change', applyGlow);
+
+/** The true orbital period that sets the pace of body i's glow, in a frame centered on body c. */
+function glowPeriod(i: number, c: number | null): number {
+  // A body seen from its own satellite (the Earth from the Moon) circles once per the satellite's orbit.
+  if (c !== null && c >= 0 && PARENTS[c] === i) return meta[c].period;
+  return Number.isFinite(meta[i].period) ? meta[i].period : JULIAN_YEAR;
+}
+
+/** Vertices at which craftGlow looks at the orbit, spread over the drawn line (and the ones beside each burn's two ends). */
+const GLOW_ORBIT_SAMPLES = 600;
+/** The glow of the trajectory as drawn, from the craft's osculating period about its dominant body along it. */
+function craftGlow(path: FramePath): LineGlow | null {
+  const r = store.get().replay;
+  const times = path.times;
+  const end = drawn.faintRest ? Infinity : drawn.t;
+  const last = Math.min(times.length - 1, vertexAt(times, end) + 1);
+  if (!r || last < 1) return null;
+  const at = new Set<number>();
+  for (let k = 0; k <= GLOW_ORBIT_SAMPLES; k++) at.add(Math.round((k * last) / GLOW_ORBIT_SAMPLES));
+  r.plan.burns.forEach((b, i) => {
+    const t0 = r.plan.epoch + b.start;
+    for (const t of [t0, t0 + (r.result.burns[i]?.burnTime ?? b.duration)]) {
+      const v = vertexAt(times, t);
+      for (const x of [v, v + 1]) if (x <= last) at.add(x);
+    }
+  });
+  const ts = [...at].sort((a, b) => a - b).map((v) => times[v]);
+  const body = ts.map((t) => bodyIndex(dominantBody(t - r.plan.epoch)));
+  return trajectoryGlow(times, glowParts({ t: ts, period: ts.map(periodAt), body }, end));
+}
+
 /** Rebuild the trajectory, burn arcs and markers in the current frame. */
 function rebuildTrajectory(frame: FrameSpec): void {
   const s = store.get();
@@ -1302,6 +1356,7 @@ function rebuildTrajectory(frame: FrameSpec): void {
   trajectoryCoverage = coverageVersion;
   if (!r || !trajectory || trajectory.n < 2) {
     scene.setTrajectory(null);
+    orbitGlow.set(n, null);
     scene.setBurnArcs(null);
     trajectoryPathCache = null;
     markers = [];
@@ -1310,7 +1365,10 @@ function rebuildTrajectory(frame: FrameSpec): void {
   const path = trajectoryPath(ctx, frame, trajectory);
   trajectoryClipped = path.times.length < trajectory.n;
   trajectoryPathCache = path;
-  scene.setTrajectory(anchorSegments(path.points, UNIT));
+  updateDrawn();
+  const glow = glowOn ? craftGlow(path) : null;
+  orbitGlow.set(n, glow);
+  scene.setTrajectory(anchorSegments(path.points, UNIT, 256, glow?.data));
   // Dimmed while a newer edit is waiting, except during a gizmo drag: there every edit is newer than the line, which keeps up.
   scene.setTrajectoryDim(r.plan !== s.plan && dragPreview.burn === null);
   // Burn arcs: the samples between each burn's actual ignition and cutoff.
@@ -1332,7 +1390,6 @@ function rebuildTrajectory(frame: FrameSpec): void {
   });
   scene.setBurnArcs(arcs);
   conesKey = '';
-  updateDrawn();
   crossingsDirty = true;
   rebuildMarkers(frame);
 }
@@ -1844,6 +1901,26 @@ function revolutionWindow(t: number, times: Float64Array | number[], scVisible: 
   return [idx(t - 0.25 * P), idx(t + 1.05 * P) + 1];
 }
 let lastRender = 0;
+/** Frames that only moved the glow (not counted in renderCount), when the last one was drawn, and whether it showed any. */
+let glowFrames = 0;
+let lastGlowDraw = 0;
+let glowShown = false;
+/** Tests: wall time (s) the glow is held at, or null for the real clock. */
+let glowHold: number | null = null;
+let heldDrawn: number | null = null;
+/** Between full frames: redraw only when a glow has moved, at about 60 fps for quick sweeps and 30 for slow ones. */
+function glowTick(now: number, t: number): void {
+  if (glowHold !== null && glowHold === heldDrawn) return;
+  const fastest = orbitGlow.update(glowHold ?? now / 1000, t);
+  // Every line in its pause: nothing changes (after one last frame without the glow).
+  if (!fastest && !glowShown) return;
+  if (glowHold === null && now - lastGlowDraw < (fastest && fastest < GLOW_QUICK ? 1000 / 60 : 1000 / 30) - 4) return;
+  heldDrawn = glowHold;
+  glowShown = fastest > 0;
+  lastGlowDraw = now;
+  glowFrames++;
+  scene.redraw();
+}
 let renderCount = 0;
 const busyLabel = () => (store.get().paused && camera.settled() ? 'idle when still · ' : '');
 let renderedCoverage = -1;
@@ -1886,6 +1963,7 @@ function tick(now: number): void {
   // picks up anything else (textures arriving). requestAnimationFrame already stops in hidden tabs.
   const busy = !s.paused || s.loadingTarget !== null || viewDirty || !camera.settled() || coverageVersion !== renderedCoverage || trajectoryDirty || markersDirty || pathsPending;
   if (!busy && now - lastRender < 1000) {
+    if (glowOn) glowTick(now, t);
     requestAnimationFrame(tick);
     return;
   }
@@ -1939,6 +2017,11 @@ function tick(now: number): void {
     }
     camera.update(dtReal, focusPos, minDist);
     scene.visuals.setTime(t, fs.axes);
+    if (glowOn) {
+      glowShown = orbitGlow.update(glowHold ?? now / 1000, t) > 0;
+      heldDrawn = glowHold;
+      lastGlowDraw = now;
+    }
     scene.render(camera.position, camera.target, framePos, fs.axes);
     camera.markRendered();
 
@@ -2082,6 +2165,7 @@ function tick(now: number): void {
   }
   requestAnimationFrame(tick);
 }
+applyGlow();
 requestAnimationFrame(tick);
 
 // For automated checks and debugging from the console.
@@ -2162,6 +2246,8 @@ Object.assign(window, {
     leaderboard,
     /** Frames actually rendered so far (render-on-demand check). */
     renders: () => renderCount,
+    /** The orbit lines' glow: frames that only moved it, and a fixed wall time (s) to hold it at (null: run). */
+    glow: { on: () => glowOn, frames: () => glowFrames, hold: (s: number | null): void => { glowHold = s; } },
     /** Map pick at a client point: the candidates (kinds, keys) and the winner by the precedence in pick.ts. */
     pickAt(x: number, y: number, touch = false, withBodies = true): { candidates: PickCandidate[]; winner: PickCandidate | null } {
       const candidates = candidatesAt(x, y, touch, withBodies);
