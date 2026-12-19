@@ -30,7 +30,7 @@ import { BODIES, type Ephemeris } from './physics';
 import { bodyRadius, convertText, distanceMode, fromCenter, fromSurface, onDistanceMode } from './units';
 import { Canceled, PlannerClient } from './planner-client';
 import { argMin, cellAt, colorRange, contour, contourLevels, field, monthTicks, porkchopRequest, QUANTITIES, transferType, viridis, vInfVector, type Grid, type Quantity } from './porkchop-view';
-import type { ChainScan, FromPlanner, StageReport } from './protocol';
+import type { FromPlanner, StageReport } from './protocol';
 import type { AppState, Store } from './store';
 import { calendarToTdb, DAY, formatCalendar, tdbToCalendar } from './time';
 import { earliestDeparture, missionDeadline, suggestDates, transferBodies } from './porkchop-dates';
@@ -590,10 +590,11 @@ export class PlannerOverlay {
   private readonly tSide = new PassSidePicker();
   private readonly tResult = el('div', { className: 'pl-result' });
   // Chain tab.
-  private readonly chainUi = new ChainEditor(this);
+  private readonly chainUi: ChainEditor;
 
-  constructor(private readonly store: Store<AppState>, private readonly editor: Editor, eph: Ephemeris, pool: ChunkPool) {
+  constructor(private readonly store: Store<AppState>, private readonly editor: Editor, eph: Ephemeris, private readonly pool: ChunkPool) {
     this.client = new PlannerClient(eph, pool);
+    this.chainUi = new ChainEditor(this, eph);
     this.progress = new Progress(() => this.client.cancel());
     this.chart = new PorkchopChart(() => this.showReadout(), () => this.selectCell(), (a, b, c, d) => void this.zoomTo(a, b, c, d));
     fillBodySelect(this.depSel, (i) => BODIES[i].id);
@@ -667,6 +668,7 @@ export class PlannerOverlay {
 
   close(): void {
     this.root.style.display = 'none';
+    this.chainUi.hide();
   }
 
   private tab(id: string): void {
@@ -676,6 +678,8 @@ export class PlannerOverlay {
       t.btn.setAttribute('aria-selected', String(k === id));
     }
     if (id === 'transfer') this.chart.draw();
+    if (id === 'chain' && this.isOpen) this.chainUi.show();
+    else this.chainUi.hide();
   }
 
   private async job<T>(f: () => Promise<T>): Promise<T | null> {
@@ -1162,8 +1166,23 @@ export class PlannerOverlay {
     return this.chainUi.root;
   }
 
+  /** For ChainEditor: whether a planner job is running. */
+  plannerBusy(): boolean {
+    return this.client.busy;
+  }
+
+  /** For ChainEditor: hold the page's ephemeris over a span, for its plots. */
+  requireEphemeris(ta: number, tb: number, onProgress: (missing: number, total: number) => void): { ready: Promise<void>; release: () => void } {
+    return this.pool.require(ta, tb, onProgress);
+  }
+
+  /** The chain plots' drawing times, ms (window.sendit, for measuring). */
+  get chainTiming(): ChainEditor['timing'] {
+    return this.chainUi.timing;
+  }
+
   /** For ChainEditor: run a chain job in the worker (null when canceled). */
-  async runChain(job: { seq: string[]; times: number[]; windowDays: number | null; legs: LegSpec[]; scan?: ChainScan; tofWindows?: [number, number][] }, span: number, quiet: boolean): Promise<Extract<FromPlanner, { type: 'chain' }> | null> {
+  async runChain(job: { seq: string[]; times: number[]; windowDays: number | null; legs: LegSpec[]; tofWindows?: [number, number][] }, span: number, quiet: boolean): Promise<Extract<FromPlanner, { type: 'chain' }> | null> {
     const ta = Math.min(...job.times) - span;
     const tb = Math.max(...job.times) + span;
     if (quiet) return this.client.run({ type: 'chain', ...job }, ta, tb, () => undefined).catch((e: Error) => (e instanceof Canceled ? null : Promise.reject(e)));

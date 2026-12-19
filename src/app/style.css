@@ -870,31 +870,52 @@ html.touch .fw-rz.se { width: 40px; height: 40px; }
 .core-failure button { min-height: 44px; min-width: 88px; padding: 0 16px; font-size: 14px; }
 
 /* Flyby chain tab (chain-editor.ts). */
-.planner .pl-chain { grid-template-columns: minmax(18rem, 26rem) minmax(0, 1fr); gap: 16px; }
-@media (max-width: 860px) { .planner .pl-chain { grid-template-columns: 1fr; } }
+.planner .pl-chain { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+/* Denser than the other tabs, so the plots start high on the page. */
+html:not(.touch) .planner .pl-chain .pl-btn, html:not(.touch) .planner .pl-chain .pl-input { min-height: 34px; padding-top: 3px; padding-bottom: 3px; }
+.planner .pl-chain > .blurb { margin: 0; max-width: 100rem; }
 .planner .pl-chain-out { display: grid; gap: 12px; align-content: start; min-width: 0; }
 .planner .pl-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .planner .pl-chips-label { color: var(--muted); font-size: 12px; }
 .planner .pl-chip { min-height: 44px; padding: 4px 12px; border-radius: 22px; }
-.planner .pl-stops { display: grid; gap: 6px; }
-.planner .pl-stop { display: grid; grid-template-columns: 5.5em minmax(0, 1fr) 44px; gap: 6px; align-items: center; padding: 6px; border: 1px solid var(--line); border-radius: 6px; }
-/* The date gets its own line with the slider (label, body and remove above it): squeezed into the first
-   line it was too narrow to show the year. The slider takes what's left, down to nothing on tiny panels. */
-.planner .pl-stop-date { grid-column: 1 / -1; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px; align-items: center; }
-.planner .pl-stop-date > input[type="date"] { width: auto; min-width: 10.5em; }
+.planner .pl-stops { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 8px; }
+.planner .pl-stop { display: grid; grid-template-columns: 5em minmax(0, 1fr) 44px; gap: 6px; align-items: center; padding: 6px; border: 1px solid var(--line); border-radius: 6px; }
+/* The date gets its own line: squeezed into the first one it was too narrow to show the year. */
+.planner .pl-stop > input[type="date"] { grid-column: 1 / -1; }
 .planner .pl-stop-n { font-size: 12px; color: var(--muted); }
-.planner .pl-stop-slider { min-width: 0; }
-.planner .pl-legrow { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted); padding-left: 1em; }
-.planner .pl-legrow select { max-width: 14rem; }
-.planner .pl-legrow { flex-wrap: wrap; }
-.planner .pl-leg-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
-.planner .pl-crank-row { min-width: 12rem; flex: 1 1 12rem; }
+.planner .pl-chain-bar { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: end; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.planner .pl-chain-bar > label { flex: 1 1 15rem; max-width: 24rem; }
+.planner .pl-budget-out { min-width: 5.5em; font-family: var(--mono); color: var(--fg); }
+.planner .pl-choice .pl-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: rgba(125, 255, 176, 0.08); }
+/* One porkchop per leg (chain-plot.ts) and what its marks mean. */
+.planner .pl-plot-key { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; font-size: 12px; color: var(--muted); }
+.planner .pl-ramp { display: inline-block; width: 150px; height: 12px; margin: 0 6px; vertical-align: -1px; border-radius: 2px; background: linear-gradient(90deg, #440154, #472c7a, #3b518b, #2c718e, #21908d, #27ad81, #5cc863, #aadc32, #fde725); }
+.planner .pl-sw { display: inline-block; width: 20px; height: 12px; margin-right: 6px; vertical-align: -1px; }
+.planner .pl-sw.in { border: 2px solid var(--accent); }
+.planner .pl-sw.low { background: repeating-linear-gradient(135deg, #8391a8 0 1px, #14303d 1px 5px); }
+.planner .pl-sw.arr { height: 0; border-top: 2px dashed #fff; vertical-align: 4px; }
+.planner .pl-sw.match { height: 0; border-top: 3px solid #fff; vertical-align: 4px; }
+.planner .pl-x { color: var(--accent); }
+.planner .pl-legplots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 12px; align-items: start; }
+.planner .pl-legplot-card { display: grid; gap: 8px; align-content: start; padding: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.planner .pl-leg-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.planner .pl-leg-at { min-height: 68px; padding: 8px 10px; font-size: 12px; background: rgba(255, 255, 255, 0.04); border-radius: 4px; }
+.planner .pl-leg-at b { font-size: 13px; font-weight: 600; }
+.planner .pl-leg-at b.bad { font-size: inherit; }
+.planner .pl-legplot { display: block; width: 100%; height: 320px; touch-action: none; cursor: crosshair; }
+.planner .pl-leg-read { min-height: 2.8em; font: 12px/1.4 var(--mono); color: var(--muted); }
+.planner .pl-leg-slider { display: grid; grid-template-columns: 6em minmax(0, 1fr) 6.5em; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+.planner .pl-leg-out { font-family: var(--mono); color: var(--fg); text-align: right; }
+.planner .pl-leg-info { font-size: 12px; color: var(--muted); }
+.planner .pl-leg-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.planner .pl-leg-controls select { flex: 1 1 10rem; width: auto; }
+.planner .pl-crank-row { min-width: 12rem; flex: 1 1 100%; }
 .planner .pl-crank-out { min-width: 6.5em; font-variant-numeric: tabular-nums; }
 .planner .pl-slider-row { display: flex; gap: 8px; align-items: center; }
 .planner .pl-range { flex: 1; min-height: 32px; touch-action: none; border-radius: 4px; }
-.planner .pl-chain-visual { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.planner .pl-chain-visual { display: grid; grid-template-columns: minmax(0, 34rem) minmax(0, 1fr); gap: 12px; align-items: start; }
 @media (max-width: 1100px) { .planner .pl-chain-visual { grid-template-columns: 1fr; } }
-.planner .pl-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 10px; }
+.planner .pl-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 10px; }
 .planner .pl-flyby-card { border: 1px solid var(--line); border-radius: 6px; padding: 6px; display: grid; gap: 4px; }
 .planner .pl-card-title { font-weight: 600; font-size: 13px; }
 .planner .pl-verdict { font-weight: 600; font-size: 12px; }

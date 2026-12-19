@@ -754,29 +754,7 @@ function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
     r = evaluateChain(ephem, BODY_DATA, m.seq, m.times, opts);
     times = r.times;
   }
-  let scan: number[][] | undefined;
-  if (m.scan) {
-    const { halfDays, steps, tof } = m.scan;
-    scan = times.map((_, i) => {
-      const row: number[] = [];
-      for (let k = 0; k <= steps; k++) {
-        const ts = times.slice();
-        if (!tof) ts[i] = times[i] + (-halfDays + (2 * halfDays * k) / steps) * DAY;
-        else {
-          // Move encounter i (by a date offset for the first, by leg i's flight time for the others); later ones follow.
-          const d = i === 0 ? (-halfDays + (2 * halfDays * k) / steps) * DAY : tof[i - 1][0] + ((tof[i - 1][1] - tof[i - 1][0]) * k) / steps - (times[i] - times[i - 1]);
-          for (let j = i; j < ts.length; j++) ts[j] = times[j] + d;
-        }
-        let ok = true;
-        for (let j = 1; j < ts.length; j++) if (!(ts[j] > ts[j - 1]) && !m.legs?.[j - 1]?.resonance) ok = false;
-        const c = ok ? evaluateChain(ephem, BODY_DATA, m.seq, ts, opts) : null;
-        row.push(c && c.ok && Number.isFinite(c.totalDv) ? c.totalDv : Infinity);
-        evaluations++;
-      }
-      return row;
-    });
-  }
-  post({ type: 'chain', id: m.id, times, result: r, sides: sidesOf(r), evaluations, ms: performance.now() - t0, scan });
+  post({ type: 'chain', id: m.id, times, result: r, sides: sidesOf(r), evaluations, ms: performance.now() - t0 });
 }
 
 /** Install chunks the main thread already has (the same bits as the core's own). */
