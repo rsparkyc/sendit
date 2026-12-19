@@ -63,6 +63,7 @@ import { coreReports } from './core-report';
 import { SceneView, UNIT } from './scene';
 import { burnLabel } from './node-names';
 import { loadSaved, parsePlanHash, planHash, save, versionNotice } from './share';
+import { decodeView, encodeView } from './view-hash';
 import { Store, WARP_RATES, type AppState } from './store';
 import { isTypingTarget, matchBinding, stepLevel } from './shortcuts';
 import { TimeKeys } from './time-keys';
@@ -123,6 +124,8 @@ const soi = new Map<string, number>();
 // Initial state: shared link (#m=..&p=..) > saved work > sandbox. View params (#t=, frame=, ...) still apply.
 
 const params = new URLSearchParams(location.hash.slice(1));
+/** The whole view from a link's `v=` (view-hash.ts); it wins over the loose view params. Null without one or if malformed. */
+const urlView = decodeView(params.get('v'));
 const earth = bodyIndex('earth');
 const home = earth >= 0 ? earth : 0;
 
@@ -151,6 +154,7 @@ function defaultSecondary(c: number): number {
 
 const ed0 = initialEditor();
 function initialTime(): number {
+  if (urlView) return urlView.t;
   const p = params.get('t');
   if (p !== null) {
     if (/^-?\d+(\.\d+)?(e\d+)?$/.test(p)) return Number(p);
@@ -159,22 +163,22 @@ function initialTime(): number {
   }
   return ed0.plan.epoch + simulationStartOffset(ed0.plan.start) + 60;
 }
-const focusParam = params.get('focus');
+const focusParam = urlView?.focus ?? params.get('focus');
 const initialFocus = focusParam === 'sc' ? SPACECRAFT : focusParam && bodyIndex(focusParam) >= 0 ? bodyIndex(focusParam) : home;
-const initialFrame: FrameSpec = parseFrameKey(params.get('frame') ?? '', bodyIndex) ?? { kind: 'inertial', center: home };
+const initialFrame: FrameSpec = parseFrameKey(urlView?.frame ?? params.get('frame') ?? '', bodyIndex) ?? { kind: 'inertial', center: home };
 const t0 = initialTime();
 
 const store = new Store<AppState>({
   t: t0,
-  paused: params.get('paused') !== '0',
-  warpIndex: Math.max(0, Math.min(WARP_RATES.length - 1, Number(params.get('warp') ?? 3))),
+  paused: urlView ? urlView.paused : params.get('paused') !== '0',
+  warpIndex: Math.max(0, Math.min(WARP_RATES.length - 1, urlView?.warp ?? Number(params.get('warp') ?? 3))),
   focus: initialFocus,
   frame: initialFrame,
   loadingTarget: t0,
   loadingChunks: 0,
   ...ed0,
-  selectedNode: null,
-  selectedSeparation: null,
+  selectedNode: urlView?.node != null && urlView.node < ed0.plan.burns.length ? urlView.node : null,
+  selectedSeparation: urlView?.sep != null && urlView.sep < (ed0.plan.separations?.length ?? 0) ? urlView.sep : null,
   selectedEvent: null,
   replay: null,
   replayStatus: 'idle',
@@ -220,6 +224,11 @@ reducedMotion.addEventListener?.('change', () => (camera.inertia = !reducedMotio
 camera.setDistance(Number(params.get('dist') ?? 6e7), true);
 if (params.has('az')) camera.azimuth = Number(params.get('az'));
 if (params.has('el')) camera.elevation = Number(params.get('el'));
+if (urlView) {
+  camera.setDistance(urlView.dist, true);
+  camera.azimuth = urlView.az;
+  camera.elevation = urlView.el;
+}
 
 /** Label clicks: a single click is a pick (labelPick); the second of a double click focuses (focusAt, same precedence as the map). */
 let lastLabelTap: { t: number; x: number; y: number } | null = null;
@@ -366,7 +375,24 @@ function dominantBody(tMission: number): string {
 function shareUrl(): string | null {
   const s = store.get();
   const h = planHash(s.missionId, s.plan, s.nodeNames);
-  return h ? `${location.origin}${location.pathname}${h}` : null;
+  return h ? `${location.origin}${location.pathname}${h}&v=${viewParam()}` : null;
+}
+
+/** The current view as a `v=` value (view-hash.ts): share links and the address bar reproduce what is on screen. */
+function viewParam(): string {
+  const s = store.get();
+  return encodeView({
+    focus: s.focus === SPACECRAFT ? 'sc' : BODIES[s.focus].id,
+    frame: frameKey(s.frame, (i) => BODIES[i].id),
+    t: s.loadingTarget ?? s.t,
+    warp: s.warpIndex,
+    paused: s.paused,
+    az: camera.azimuth,
+    el: camera.elevation,
+    dist: camera.targetDistance,
+    node: s.selectedNode,
+    sep: s.selectedSeparation,
+  });
 }
 
 const ui: UiContext = {
@@ -692,13 +718,36 @@ function saveSoon(): void {
     // The address bar moved to a hash the app has not handled yet (a link pasted or navigated to, whose hashchange
     // event is still queued): writing now would overwrite the link before the listener below sees it (#27).
     if (location.hash !== knownHash) return;
-    const h = planHash(st.missionId, st.plan, st.nodeNames);
-    if (h && location.hash !== h) {
-      history.replaceState(null, '', h);
-      knownHash = location.hash;
-    }
+    writeHash();
   }, 250);
 }
+
+/** Put the plan and the current view in the address bar (no history entry); nothing while the plan is invalid. */
+function writeHash(): void {
+  if (location.hash !== knownHash) return;
+  const st = store.get();
+  const h = planHash(st.missionId, st.plan, st.nodeNames);
+  if (!h) return;
+  const full = `${h}&v=${viewParam()}`;
+  if (location.hash !== full) {
+    history.replaceState(null, '', full);
+    knownHash = location.hash;
+  }
+}
+
+// The view (camera, time cursor, focus, frame, selection) follows the address bar once it holds still for a
+// moment (~300 ms); while playing, the moving time cursor is written about once a second.
+let lastView = '';
+let viewTicks = 0;
+setInterval(() => {
+  const v = viewParam();
+  const playing = !store.get().paused;
+  if (v === lastView || (playing && ++viewTicks >= 3)) {
+    viewTicks = 0;
+    if (saveTimer === null) writeHash();
+  }
+  lastView = v;
+}, 300);
 
 // A plan link opened in a tab that already runs the app (pasted into the address bar, or a fragment-only navigation)
 // changes only the hash: the page is not reloaded, and the startup code that loads a shared link (and says why it
@@ -706,7 +755,8 @@ function saveSoon(): void {
 // even a manual reload lost it. Load the link the way a fresh page does: drop the pending save and reload.
 addEventListener('hashchange', () => {
   const s = store.get();
-  if (new URLSearchParams(location.hash.slice(1)).get('p') === null || location.hash === planHash(s.missionId, s.plan, s.nodeNames)) {
+  const h = planHash(s.missionId, s.plan, s.nodeNames);
+  if (new URLSearchParams(location.hash.slice(1)).get('p') === null || location.hash === h || (h !== null && location.hash.startsWith(`${h}&v=`) && location.hash.slice(h.length + 3) === viewParam())) {
     knownHash = location.hash;
     return;
   }
