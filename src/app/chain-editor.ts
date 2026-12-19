@@ -1,7 +1,8 @@
 /**
  * The planner's Flyby chain tab: build a body sequence from chips (no typing)
  * and tune its dates on one porkchop plot per leg (departure date across,
- * flight time up, a draggable dot, and a slider per axis for the keyboard).
+ * flight time up, and a dot to drag or move with the arrow keys). Stops are
+ * reordered by dragging their cards (stop-drag.ts).
  * A flyby date is one leg's arrival and the next one's departure, so the plots
  * are coupled; the rules are planning/chain-grid.ts's (a resonant return has a
  * fixed flight time, so it gets a panel of its own controls and no plot).
@@ -24,8 +25,9 @@ import { CHAIN_SPAN, chainFloor, LEG_SPAN, LegPlot, plotWindow, slideWindow, typ
 import { el, esc } from './dom';
 import { chainSvg, flybySvg, legReference, MIN_TOF_DAYS, nextDate, semiMajorAxis, tofRange, verdict, VERDICT_COLOR, VERDICT_TEXT, type PickBody } from './flyby-view';
 import { assetChunkRange, BODIES, BODY_DATA, type Ephemeris } from './physics';
-import { ChainSolver, dayTime, GridJob, minStopDeparture, nearestWithinBudget, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ChainResult, type ChainSpec, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes } from './planning-layer';
+import { ChainSolver, dayTime, dropBadResonances, GridJob, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ChainResult, type ChainSpec, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes } from './planning-layer';
 import type { FromPlanner } from './protocol';
+import { stopDrag } from './stop-drag';
 import { calendarToTdb, DAY, tdbToCalendar } from './time';
 import { fromCenter, fromSurface } from './units';
 import type { ChainSide } from './planner-ui';
@@ -85,12 +87,12 @@ function btn(text: string, onClick: () => void, cls = '', title = ''): HTMLButto
   return b;
 }
 
-/** One leg's panel: its plot and sliders, or a resonant leg's lines (no plot). */
+/** One leg's panel: its plot and the dot's dates as text, or a resonant leg's lines (no plot). */
 interface Panel {
   root: HTMLElement;
   at: HTMLElement;
   info: HTMLElement;
-  plot: { view: LegPlot; read: HTMLElement; dep: HTMLInputElement; tof: HTMLInputElement; depOut: HTMLElement; tofOut: HTMLElement; cheapest: HTMLButtonElement; hover: number | null; key: string; job: { key: string; run: GridJob } | null } | null;
+  plot: { view: LegPlot; read: HTMLElement; dep: HTMLElement; tof: HTMLElement; cheapest: HTMLButtonElement; hover: number | null; key: string; job: { key: string; run: GridJob } | null } | null;
 }
 
 export class ChainEditor {
@@ -112,12 +114,13 @@ export class ChainEditor {
   private busy = false;
   private pending: { loud: boolean } | null = null;
   private dates: HTMLInputElement[] = [];
+  private grips: HTMLButtonElement[] = [];
   private panels: Panel[] = [];
   private mode: ColorMode = 'chain';
   private zoom: Zoom = 'closer';
   /** Bottom of the plots' shared color scale, m/s; held while something is being dragged. */
   private floor: number | null = null;
-  /** The leg being dragged (its plot or a slider): its axes stay put until the release. */
+  /** The leg whose dot is being dragged: its axes stay put until the release. */
   private active = -1;
   private history: { stops: Stop[]; legs: LegSpec[] }[] = [];
   private readonly solver: ChainSolver;
@@ -198,7 +201,7 @@ export class ChainEditor {
     this.renderStops();
     this.renderKey();
     this.root = el('div', { className: 'pl-chain' },
-      el('p', { className: 'blurb', textContent: 'Pick the bodies in order (departure, flybys, arrival), then drag the dot in a leg\'s plot or use the sliders under it. Up and down changes that leg\'s flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby\'s date by making the leg before it longer or shorter. The dashed line marks the same arrival date.' }),
+      el('p', { className: 'blurb', textContent: 'Pick the bodies in order (departure, flybys, arrival); drag a stop by its ⠿ handle to move it. Then drag the dot in a leg\'s plot, or select it and use the arrow keys (Shift for bigger steps). Up and down changes that leg\'s flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby\'s date by making the leg before it longer or shorter. The dashed line marks the same arrival date.' }),
       this.list,
       chips,
       el('div', { className: 'pl-chain-bar' },
@@ -305,6 +308,20 @@ export class ChainEditor {
     this.changed();
   }
 
+  /** Move stop i (0-based) to another place: one Undo step, and the grip keeps the focus for the next arrow key. */
+  private move(i: number, to: number): void {
+    const was = { seq: this.stops.map((s) => s.id), times: this.times, legs: this.legs };
+    const c = moveStop(was, i, to, (a, b) => nextDate(0, pick(a), pick(b), SUN.gm));
+    if (c !== was) {
+      this.remember();
+      this.stops = c.seq.map((id, k) => ({ id, t: c.times[k] }));
+      this.legs = c.legs;
+      this.changed();
+    }
+    this.grips[to].focus();
+    this.status.textContent = `${nameOf(was.seq[i])} is now stop ${to + 1} of ${this.stops.length}.`;
+  }
+
   private defaultDate(i: number, id: string): number {
     const prev = this.stops[i - 1];
     return nextDate(this.time(i - 1), pick(prev.id), pick(id), SUN.gm);
@@ -332,16 +349,9 @@ export class ChainEditor {
     this.changed();
   }
 
-  /** A resonant leg needs the same body at both ends and an incoming leg; otherwise it goes back to a plain leg. */
+  /** A resonant leg that cannot be one any more goes back to a plain leg. */
   private dropBadResonances(): void {
-    this.legs.forEach((l, k) => {
-      if (l.resonance && !this.resonantAllowed(k + 1)) this.legs[k] = { type: 'auto' };
-    });
-  }
-
-  /** Leg i (1-based) may be resonant. */
-  private resonantAllowed(i: number): boolean {
-    return i >= 2 && this.stops[i - 1].id === this.stops[i].id;
+    this.legs = dropBadResonances(this.stops.map((s) => s.id), this.legs);
   }
 
   /** The sequence, a leg's settings or a typed date changed: rebuild the panels around the new dates. */
@@ -356,7 +366,7 @@ export class ChainEditor {
     this.draw();
   }
 
-  /** Dates moved (a drag, a slider): update in place. */
+  /** Dates moved (a drag, an arrow key): update in place. */
   private moved(): void {
     this.syncDates();
     this.request();
@@ -366,6 +376,7 @@ export class ChainEditor {
   private renderStops(): void {
     const n = this.stops.length;
     this.dates = [];
+    this.grips = [];
     const rows: HTMLElement[] = [];
     this.stops.forEach((s, i) => {
       const sel = el('select', { className: 'pl-input', title: `Stop ${i + 1} body` });
@@ -398,11 +409,15 @@ export class ChainEditor {
       };
       this.dates.push(date);
       const role = i === 0 ? 'Depart' : i === n - 1 ? 'Arrive' : 'Flyby';
+      const what = `Move stop ${i + 1} (${nameOf(s.id)})`;
+      const grip = el('button', { type: 'button', className: 'pl-grip', title: `${what}: drag, or press the arrow keys`, ariaLabel: `${what}, ${role}: arrow keys change its place` },
+        el('span', { className: 'pl-grip-dots', textContent: '⠿', ariaHidden: 'true' }), `${i + 1}. ${role}`);
+      stopDrag(this.list, grip, i, (to) => this.move(i, to));
+      this.grips.push(grip);
       const rm = btn('✕', () => this.removeStop(i), 'pl-rm', `Remove stop ${i + 1}`);
       rm.disabled = n <= 2;
       rows.push(el('div', { className: 'pl-stop', dataset: { stop: String(i + 1) } },
-        el('span', { className: 'pl-stop-n', textContent: `${i + 1}. ${role}` }), sel, rm,
-        date));
+        grip, sel, rm, date));
     });
     this.list.replaceChildren(...rows);
     this.active = -1;
@@ -419,7 +434,7 @@ export class ChainEditor {
     });
   }
 
-  /** Leg i's panel (1-based): what happens where it starts, its settings, and its plot with a slider per axis. */
+  /** Leg i's panel (1-based): what happens where it starts, its settings, and its plot with the dot's dates under it. */
   private legPanel(i: number): Panel {
     const at = el('div', { className: 'pl-leg-at' });
     const info = el('div', { className: 'pl-leg-info' });
@@ -437,47 +452,32 @@ export class ChainEditor {
       if (c >= 0) this.goTo(k, v.grid!, c);
     }, '', `Go to the cheapest flyable dates in the plot of leg ${i}`);
     head.append(cheapest);
-    let begun = false;
-    const begin = () => {
-      if (begun) return;
-      begun = true;
-      this.remember();
-      this.active = k;
-    };
-    const end = () => {
-      begun = false;
-      this.active = -1;
-      this.draw();
-    };
     const view = new LegPlot(i, plotWindow(0, 100, 100, this.zoom, MIN_TOF_DAYS), {
-      start: begin,
+      start: () => {
+        this.remember();
+        this.active = k;
+      },
       move: (dep, tof) => this.place(k, dep, tof),
-      end,
+      end: () => {
+        this.active = -1;
+        this.draw();
+      },
+      nudge: (dep, tof, repeat) => {
+        // Holding a key down is one change to undo.
+        if (!repeat) this.remember();
+        this.place(k, dep ? this.time(k) + dep * DAY : null, tof ? this.time(k + 1) - this.time(k) + tof * DAY : null);
+      },
       hover: (c) => {
         this.panels[k].plot!.hover = c;
         this.readout(k);
       },
     });
-    const slider = (label: string, title: string, set: (days: number) => void) => {
-      const s = el('input', { type: 'range', className: 'pl-range', step: '1', title, ariaLabel: title });
-      const out = el('span', { className: 'pl-leg-out' });
-      s.oninput = () => {
-        begin();
-        set(Number(s.value));
-      };
-      s.onchange = end;
-      root.append(el('div', { className: 'pl-leg-slider' }, el('span', { textContent: label }), s, out));
-      return { s, out };
-    };
-    root.append(view.canvas, read);
-    // A slider moves by whole days from where the dot is, so a time of day found by a search is kept.
-    const dep = slider(i === 1 ? 'Departure' : 'Flyby date', i === 1 ? 'Departure date slider' : `Leg ${i} flyby date slider`, (v) => this.place(k, this.time(k) + (v - Math.round(timeDay(this.time(k)))) * DAY, null));
-    const tof = slider('Flight time', `Leg ${i} flight time slider`, (v) => {
-      const now = this.time(k + 1) - this.time(k);
-      this.place(k, null, now + (v - Math.round(now / DAY)) * DAY);
-    });
+    const dep = el('b');
+    const tof = el('b');
+    root.append(view.root, el('div', { className: 'pl-leg-dates' },
+      el('span', {}, i === 1 ? 'Departure ' : 'Flyby date ', dep), el('span', {}, 'Flight time ', tof)), read);
     root.append(info);
-    return { root, at, info, plot: { view, read, dep: dep.s, depOut: dep.out, tof: tof.s, tofOut: tof.out, cheapest, hover: null, key: '', job: null } };
+    return { root, at, info, plot: { view, read, dep, tof, cheapest, hover: null, key: '', job: null } };
   }
 
   /** Move leg k's (0-based) dot; null leaves that axis alone. */
@@ -509,7 +509,7 @@ export class ChainEditor {
     const refresh = () => this.changed();
     const way = el('select', { className: 'pl-input', title: `Leg ${i} way round` });
     const ways: [string, string][] = [['auto', 'Prograde (auto)'], ['short', 'Short way, Type I (< 180°)'], ['long', 'Long way, Type II (> 180°)']];
-    if (this.resonantAllowed(i)) ways.push(['resonant', 'Resonant return (same body)']);
+    if (resonantAllowed(this.stops.map((s) => s.id), i - 1)) ways.push(['resonant', 'Resonant return (same body)']);
     for (const [v, l] of ways) way.append(el('option', { value: v, textContent: l }));
     way.value = leg.resonance ? 'resonant' : leg.type ?? 'auto';
     way.onchange = () => {
@@ -745,7 +745,7 @@ export class ChainEditor {
       if (!p.plot) return;
       p.plot.view.draw({ dep: this.time(k), tof: this.time(k + 1) - this.time(k), ...dot }, style);
       p.plot.cheapest.disabled = p.plot.view.cheapest() < 0;
-      this.syncSliders(k);
+      this.syncDot(k);
       if (ready) this.readout(k);
     });
     this.legsBox.dataset.state = ready && !left ? 'ready' : 'busy';
@@ -785,21 +785,14 @@ export class ChainEditor {
     return false;
   }
 
-  private syncSliders(k: number): void {
+  /** Leg k's dot as text, under the plot and for screen readers. */
+  private syncDot(k: number): void {
     const p = this.panels[k].plot!;
-    const w = p.view.win;
-    const t = this.times;
-    const set = (s: HTMLInputElement, lo: number, hi: number, v: number, text: string, out: HTMLElement) => {
-      s.min = String(lo);
-      s.max = String(hi);
-      s.value = String(v);
-      s.setAttribute('aria-valuetext', text);
-      out.textContent = text;
-    };
-    const first = this.cover?.ready ? timeDay(minStopDeparture(t, resonantFlags(this.legs), k, MIN_TOF, this.returns())) : -Infinity;
-    const tof = Math.round((t[k + 1] - t[k]) / DAY);
-    set(p.dep, Math.max(w.x0, Math.ceil(first)), w.x0 + (w.nx - 1) * w.sx, Math.round(timeDay(t[k])), dayStr(t[k]), p.depOut);
-    set(p.tof, w.y0, w.y0 + (w.ny - 1) * w.sy, tof, `${tof} days`, p.tofOut);
+    const date = dayStr(this.time(k));
+    const days = Math.round((this.time(k + 1) - this.time(k)) / DAY);
+    p.dep.textContent = date;
+    p.tof.textContent = `${days} days`;
+    p.view.setValue(days, `${k === 0 ? 'Departure' : 'Flyby date'} ${date}, flight time ${days} days`);
   }
 
   /** What happens where leg k starts: the launch, or the flyby and whether it can be flown. */

@@ -338,9 +338,10 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   await pl.getByRole('button', { name: 'Add Jupiter to the end of the chain' }).click();
   await expect(pl.locator('select[title="Stop 3 body"]')).toHaveValue('mars');
   await expect(plots).toHaveCount(3);
-  // One slider per axis of each plot, and nothing else dates the legs.
-  await expect(pl.locator('.pl-legplot-card input[type="range"]')).toHaveCount(6);
+  // The plots have no sliders; the dates are there as text.
+  await expect(pl.locator('.pl-legplot-card input[type="range"]')).toHaveCount(0);
   await plotsReady(pl);
+  await expect(pl.locator('.pl-leg-dates').first()).toHaveText(/^Departure 2026-03-20\s*Flight time \d+ days$/);
   await pl.getByRole('button', { name: 'Check these dates' }).click();
   await expect(pl.locator('.pl-chain .pl-table').first()).toBeVisible({ timeout: 60_000 });
   // The visual: top-down map with the legs and encounters, a flyby close-up with a verdict.
@@ -383,15 +384,31 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   now = await dates();
   expect(now.slice(0, 3)).toEqual(was.slice(0, 3));
   expect(now[3]).toBeLessThan(was[3]);
-  // The sliders do the same from the keyboard, a day at a time, and Undo takes it back.
+  // The arrow keys do the same to a dot with the focus, a day at a time (10 with Shift), and Undo takes it back.
   was = now;
-  await pl.locator('input[title="Leg 2 flyby date slider"]').press('ArrowLeft');
+  const dot = pl.getByRole('slider', { name: /^Leg 2 dot/ });
+  await dot.focus();
+  expect(await dot.evaluate((e) => { const s = getComputedStyle(e); return [s.outlineStyle, s.outlineWidth]; })).toEqual(['solid', '3px']);
+  await page.keyboard.press('ArrowLeft');
   now = await dates();
   expect(now).toEqual([was[0], was[1] - 1, was[2] - 1, was[3] - 1]);
-  await pl.locator('input[title="Leg 2 flight time slider"]').press('ArrowRight');
+  await page.keyboard.press('ArrowUp');
   expect(await dates()).toEqual([was[0], was[1] - 1, was[2], was[3]]);
   await pl.getByRole('button', { name: 'Undo the last change to the chain' }).click();
   expect(await dates()).toEqual(now);
+  await dot.focus();
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.press('Shift+ArrowRight');
+  expect(await dates()).toEqual([now[0], now[1] + 10, now[2], now[3]]);
+  const iso = (d: number) => new Date(d * 86400e3).toISOString().slice(0, 10);
+  await expect(dot).toHaveAttribute('aria-valuetext', `Flyby date ${iso(now[1] + 10)}, flight time ${now[2] - now[1] - 10} days`);
+  await expect(pl.locator('.pl-leg-dates').nth(1)).toContainText(iso(now[1] + 10));
+  // The knob sits on the dot the canvas draws; pressing the dot gives it the focus.
+  const knob = (await dot.boundingBox())!;
+  await dot.blur();
+  await page.mouse.click(knob.x + knob.width / 2, knob.y + knob.height / 2);
+  await expect(dot).toBeFocused();
+  expect(await dates()).toEqual([now[0], now[1] + 10, now[2], now[3]]);
   // Pointing at a plot reads it.
   await plotsReady(pl);
   await plots.first().scrollIntoViewIfNeeded();
@@ -424,6 +441,109 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   const timing = await page.evaluate(() => (window as any).sendit.planner.chainTiming);
   const stat = (a: number[]) => { const s = [...a].sort((x, y) => x - y); return `${s.length}, median ${s[s.length >> 1]?.toFixed(1)}, max ${s[s.length - 1]?.toFixed(1)} ms`; };
   console.log(`chain plots: frames ${stat(timing.frames)}; change to all plots drawn ${stat(timing.settled)}`);
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: drag a stop or use the arrow keys to reorder; Escape cancels; one Undo step', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fresh(page);
+  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  await pl.getByRole('button', { name: 'Add Jupiter to the end of the chain' }).click();
+  const state = () => pl.locator('.pl-stop').evaluateAll((cards) => cards.map((c) => `${c.querySelector('.pl-grip')!.textContent!.replace('⠿', '')} ${c.querySelector('select')!.value} ${c.querySelector('input')!.value}`));
+  const tofs = (s: string[]) => s.slice(1).map((x, i) => (Date.parse(x.slice(-10)) - Date.parse(s[i].slice(-10))) / 86400e3);
+  const grip = (i: number) => pl.locator('.pl-grip').nth(i);
+  const undo = pl.getByRole('button', { name: 'Undo the last change to the chain' });
+  /** Take stop `from`'s grip and move it over card `to`, without letting go. */
+  const carry = async (from: number, to: number) => {
+    const a = (await grip(from).boundingBox())!;
+    const b = (await pl.locator('.pl-stop').nth(to).boundingBox())!;
+    await page.mouse.move(a.x + 10, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 6 });
+  };
+  const first = await state();
+  expect(first.map((x) => x.slice(0, -11))).toEqual(['1. Depart earth', '2. Flyby venus', '3. Flyby earth', '4. Arrive jupiter']);
+  // Escape in mid-drag puts it back, and does not close the planner.
+  await carry(3, 1);
+  await expect(pl.locator('.pl-stop').nth(1)).toHaveAttribute('data-drop', 'before');
+  await page.screenshot({ path: `${SHOTS}/4g-chain-reorder.png` });
+  await page.keyboard.press('Escape');
+  await expect(pl.locator('.pl-stop[data-drop], .pl-stop.dragging')).toHaveCount(0);
+  await page.mouse.up();
+  await expect(pl).toBeVisible();
+  expect(await state()).toEqual(first);
+  // Dropped where it was, or away from the cards: nothing changes, and there is still only the added stop to undo.
+  await carry(2, 2);
+  await page.mouse.up();
+  await carry(2, 1);
+  await page.mouse.move(700, 800, { steps: 3 });
+  await expect(pl.locator('.pl-stop[data-drop]')).toHaveCount(0);
+  await page.mouse.up();
+  expect(await state()).toEqual(first);
+  // Jupiter dropped on stop 2: Earth → Jupiter → Venus → Earth. The launch date and Venus → Earth's flight time stay.
+  await carry(3, 1);
+  await page.mouse.up();
+  const second = await state();
+  expect(second.map((x) => x.slice(0, -11))).toEqual(['1. Depart earth', '2. Flyby jupiter', '3. Flyby venus', '4. Arrive earth']);
+  expect(second[0]).toBe(first[0]);
+  expect(tofs(second)[2]).toBe(tofs(first)[1]);
+  await expect(pl.locator('.pl-chain-status')).toHaveText('Jupiter is now stop 2 of 4.');
+  await undo.click();
+  expect(await state()).toEqual(first);
+  // Keyboard: the stop moves a place per press and the grip keeps the focus, so it can go on.
+  await grip(0).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(grip(1)).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(grip(2)).toBeFocused();
+  expect((await state()).map((x) => x.slice(0, -11))).toEqual(['1. Depart venus', '2. Flyby earth', '3. Flyby earth', '4. Arrive jupiter']);
+  for (let i = 0; i < 2; i++) if (JSON.stringify(await state()) !== JSON.stringify(first)) await undo.click();
+  expect(await state()).toEqual(first);
+  await undo.click();
+  await expect(undo).toBeDisabled();
+  await expect(pl.locator('.pl-stop')).toHaveCount(3);
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: square plots at every width, and no body name cut off', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fresh(page);
+  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  // Enough stops to wrap, inner planets only: an outer one has the page load decades of planet positions.
+  for (const b of ['Mercury', 'Venus', 'Earth', 'Mars', 'Earth']) await pl.getByRole('button', { name: `Add ${b} to the end of the chain` }).click();
+  await expect(pl.locator('canvas.pl-legplot')).toHaveCount(7);
+  for (const width of [1024, 1280, 1440, 1920, 2560]) {
+    // Sizes are layout alone: no need to wait for the plots to be drawn.
+    await page.setViewportSize({ width, height: 1000 });
+    expect(await page.evaluate(() => innerWidth)).toBe(width);
+    const m = await pl.evaluate((root) => ({
+      // The plotting area is the box inside the axis labels' padding.
+      plots: [...root.querySelectorAll('.pl-plot-box')].map((b) => { const s = getComputedStyle(b); return [parseFloat(s.width), parseFloat(s.height)]; }),
+      // A picker's own best width fits its longest name.
+      pickers: [...root.querySelectorAll<HTMLSelectElement>('.pl-stop select')].map((e) => {
+        const c = e.cloneNode(true) as HTMLSelectElement;
+        c.style.width = 'max-content';
+        c.style.position = 'absolute';
+        e.after(c);
+        const need = c.getBoundingClientRect().width;
+        c.remove();
+        return e.getBoundingClientRect().width - need;
+      }),
+      spill: [...root.querySelectorAll<HTMLElement>('.pl-stop, .pl-legplot-card')].filter((c) => c.scrollWidth > c.offsetWidth).length,
+    }));
+    expect([m.plots.length, m.pickers.length]).toEqual([7, 8]);
+    for (const [w, h] of m.plots) {
+      expect(Math.abs(w - h)).toBeLessThan(0.1);
+      expect(w).toBeGreaterThan(300);
+      expect(w).toBeLessThan(430);
+    }
+    expect(Math.min(...m.pickers)).toBeGreaterThanOrEqual(0);
+    expect(m.spill).toBe(0);
+  }
   expect(errors).toEqual([]);
 });
 
@@ -623,12 +743,12 @@ test('flyby chain: Use this chain flies Earth → Venus → Mercury into nodes, 
   }
   await pl.getByRole('button', { name: 'Check these dates' }).click();
   await expect(pl.locator('.pl-chain .pl-result')).toContainText('Dates: 2029-12-25, 2030-06-15, 2030-10-26', { timeout: 120_000 });
-  // Off and back with the plot's sliders: the same dates give the same chain.
+  // Off and back with the arrow keys on the plot's dot: the same dates give the same chain.
   await plotsReady(pl);
   const summary = pl.locator('.pl-chain .pl-result > div').first();
   const line = async () => (await summary.textContent())!.replace(/[\d.,]+ ms\.$/, '');
   const first = await line();
-  for (const key of ['ArrowRight', 'ArrowLeft']) await pl.locator('input[title="Leg 2 flyby date slider"]').press(key);
+  for (const key of ['ArrowRight', 'ArrowLeft']) await pl.getByRole('slider', { name: /^Leg 2 dot/ }).press(key);
   await expect(pl.locator('.pl-chain .pl-result')).toContainText('Dates: 2029-12-25, 2030-06-15, 2030-10-26', { timeout: 30_000 });
   await expect.poll(line, { timeout: 30_000 }).toBe(first);
   const use = pl.getByRole('button', { name: /^Use this chain/ });
