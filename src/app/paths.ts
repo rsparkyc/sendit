@@ -292,11 +292,11 @@ export const CONE_DRAW_BOUND = 2 * Math.sqrt(3);
 export const CONE_FILL_PEAK = 0.3;
 export const CONE_FILL_FALLOFF = 1.1;
 /**
- * Most matched time slices in a cone's fill (CLAUDE.md, cap display data). Each slice pair's pyramids overlap the
- * next pair's on screen, so the fill's overdraw grows with the slice count: at 250 a close view of a long burn's
- * cone took seconds per frame in software GL (PR #185's CI timeout). The corner flight lines keep full detail.
+ * Most matched time slices in a cone's fill (CLAUDE.md, cap display data): enough that the strips between
+ * slices stay short along a curving or spiralling flight (so no chord cuts across a bend), while the geometry stays
+ * bounded at about CONE_FILL_RINGS * 17 vertices and CONE_FILL_RINGS * 56 triangles per cone.
  */
-export const CONE_FILL_RINGS = 120;
+export const CONE_FILL_RINGS = 300;
 
 /** An anchored triangle mesh (positions relative to `anchor`, in render units). */
 export interface AnchoredMesh {
@@ -354,84 +354,211 @@ function interpAt(p: FramePath, t: number, k: number, out: Float64Array, o: numb
   return k;
 }
 
+/** The cone fill in world coordinates (coneFillGeometry): points (3 numbers each), their t, and triangles. */
+export interface ConeFillGeometry {
+  points: Float64Array;
+  t: Float32Array;
+  index: Uint32Array;
+  /** Vertices per slice: the samples' cross-section points, the centre, the samples at the slice's time. */
+  perRing: number;
+  rings: number;
+  /** The slices' times. */
+  times: Float64Array;
+  /** Sample flights (vertices 0..samples - 1 of each slice; the centre follows). */
+  samples: number;
+  /** Per slice and sample: whether the fill reaches it there, by a cross-section point or a same-time chord. */
+  present: Uint8Array;
+}
+
 /**
- * The filled envelope of a set of sampled flights (the uncertainty cone, issues #174 and #179), seen from any
- * direction, with a gradient coordinate per vertex. Between consecutive rings (coneRings), the faces of the convex
- * hull of the two rings' sample points (found by brute force: a triple is a face when every other point lies on
- * one side of its plane), each also joined to the ring pair's mid centre point M by its three side triangles: the
- * pyramids from M over the hull's faces tile the hull (M lies inside it), so in any view the fill covers every
- * sample flight and everything between them at matched times, through a flyby's fold too. The samples carry t = 1,
- * M carries t = 0; drawn max-blended (scene.ts), a pixel takes the smallest t over it, which runs continuously
- * from the centre flight out to the bound. Pieces of at most `ringsPerPiece` rings, each anchored at its first
- * centre, share their end ring.
+ * A same-time chord from the centre to a sample is drawn when at most this many times the sample's distance from
+ * the centre flight (coneFillGeometry): longer, the sample is mostly ahead or behind along the track, and the chord
+ * would cut across the curve.
  */
-export function coneFill(paths: readonly FramePath[], unit: number, opts: { center?: FramePath | null; rings?: number; ringsPerPiece?: number } = {}): ConeMesh[] {
+const ACROSS_RATIO = 2;
+/** Segments of the centre flight searched ahead of the last match (coneFillGeometry). */
+const MATCH_LOOKAHEAD = 32;
+
+/**
+ * The filled envelope of a set of sampled flights (the uncertainty cone, issues #174 and #179), with a gradient
+ * coordinate t per vertex: 0 on the centre flight, 1 on the samples. A tube of cross-sections along the centre
+ * flight, so it never bridges across a bend, a fold or the loops of a spiral, and its outer boundary is the
+ * outermost sample lines:
+ * - each sample point at a slice (coneRings) is matched to the nearest point of the centre flight, searched
+ *   forward from its previous match (continuous, never jumping to another loop; a sample run past the centre
+ *   flight's end stays unmatched), so a sample far ahead or behind along the track pairs with the centre beside it;
+ * - at each centre slice, each sample's cross-section point: where along that sample's flight its match passes
+ *   the slice (interpolated), or none where it doesn't;
+ * - per sample, a strip from the centre out to its cross-section points, joined between consecutive slices;
+ * - per slice, the triangles from the centre to each edge of the error box (corners differing in one sign bit of
+ *   sample_draws), filling between the strips where the flight runs toward the camera;
+ * - the same strips and triangles from the samples at the slice's own time, where those lie across the track
+ *   (ACROSS_RATIO): they fill a sample swung far out sideways, whose nearest centre point stops advancing, and
+ *   the cone's ends, where the tube's cross-sections are incomplete.
+ * Drawn max-blended (scene.ts), a pixel takes its smallest t: the strip reaching farthest out that way, so the fade
+ * runs smoothly from the centre flight to the outermost sample.
+ */
+export function coneFillGeometry(paths: readonly FramePath[], opts: { center?: FramePath | null; rings?: number } = {}): ConeFillGeometry | null {
   const r = coneRings(paths, opts);
-  if (!r) return [];
-  const { points, perRing: k } = r, n = r.times.length;
+  if (!r) return null;
+  const { points: P, perRing: k, times } = r, n = times.length;
+  const m = k - 1;
+  const edges: [number, number][] = [];
+  for (let a = 0; a < m; a++) for (let b = a + 1; b < m; b++) if (m !== 8 || [1, 2, 4].includes(a ^ b)) edges.push([a, b]);
+  const C = (i: number, c: number) => P[3 * (k * i + m) + c];
+  // Nearest point of centre segment g (slices g, g + 1) to the point at `o`: its parameter, squared distance, and
+  // the parameter before clamping to the segment.
+  const near = (g: number, o: number): [number, number, number] => {
+    let dd = 0, ds = 0;
+    for (let c = 0; c < 3; c++) { const d = C(g + 1, c) - C(g, c); dd += d * d; ds += d * (P[o + c] - C(g, c)); }
+    const raw = dd > 0 ? ds / dd : 0;
+    const f = Math.min(1, Math.max(0, raw));
+    let e = 0;
+    for (let c = 0; c < 3; c++) { const x = C(g, c) + (C(g + 1, c) - C(g, c)) * f - P[o + c]; e += x * x; }
+    return [f, e, raw];
+  };
+  // Per slice: the samples' cross-section points (0..m - 1), the centre (m), the samples at the slice's time.
+  const K = 2 * m + 1;
+  const points = new Float64Array(3 * K * n);
+  const t = new Float32Array(K * n);
+  // Whether sample j has a cross-section point at slice i; whether its same-time point lies across the track.
+  const has = new Uint8Array(m * n);
+  const across = new Uint8Array(m * n);
+  for (let i = 0; i < n; i++) {
+    points.set(P.subarray(3 * (k * i + m), 3 * (k * i + m) + 3), 3 * (K * i + m));
+    points.set(P.subarray(3 * k * i, 3 * (k * i + m)), 3 * (K * i + m + 1));
+  }
+  for (let j = 0; j < m; j++) {
+    // The match (a slice parameter u = segment + fraction) of each of the sample's points, or NaN past the end.
+    const u = new Float64Array(n);
+    let g = 0, past = false;
+    for (let i = 0; i < n; i++) {
+      const o = 3 * (k * i + j);
+      if (past || n < 2) { u[i] = past ? NaN : 0; continue; }
+      let [bf, be, br] = near(g, o);
+      for (let h = g + 1; h < Math.min(n - 1, g + 1 + MATCH_LOOKAHEAD); h++) {
+        const [hf, he, hr] = near(h, o);
+        if (he < be) { be = he; bf = hf; br = hr; g = h; }
+      }
+      // Ahead of the centre's last point by more than a rounding error: past its end. The first such point keeps
+      // its parameter beyond the end, so the slices before it still get the sample's cross-section points.
+      if (g === n - 2 && br > 1 + 1e-9) { past = true; u[i] = n - 2 + br; continue; }
+      // The same-time chord from the centre to the sample runs across the track (not along the curve) when it is
+      // little longer than the sample's distance from the centre flight.
+      const chord = Math.hypot(P[o] - C(i, 0), P[o + 1] - C(i, 1), P[o + 2] - C(i, 2));
+      across[m * i + j] = chord <= ACROSS_RATIO * Math.sqrt(be) + 1e-9 * chord ? 1 : 0;
+      u[i] = Math.max(i > 0 && !Number.isNaN(u[i - 1]) ? u[i - 1] : 0, g + bf);
+    }
+    // Cross-section points: for each centre slice s, where u passes s.
+    let i = 0;
+    for (let sl = 0; sl < n; sl++) {
+      while (i < n - 1 && !Number.isNaN(u[i + 1]) && u[i + 1] < sl) i++;
+      const v = 3 * (K * sl + j);
+      if (Number.isNaN(u[i]) || u[i] > sl + 1e-9) continue;
+      let f: number;
+      if (Math.abs(u[i] - sl) <= 1e-9) f = 0;
+      else if (i < n - 1 && !Number.isNaN(u[i + 1]) && u[i + 1] >= sl) f = (sl - u[i]) / (u[i + 1] - u[i]);
+      else continue;
+      const o0 = 3 * (k * i + j), o1 = 3 * (k * Math.min(n - 1, i + 1) + j);
+      for (let c = 0; c < 3; c++) points[v + c] = P[o0 + c] + (P[o1 + c] - P[o0 + c]) * f;
+      has[m * sl + j] = 1;
+    }
+  }
+  for (let v = 0; v < K * n; v++) t[v] = v % K === m ? 0 : 1;
+  const index: number[] = [];
+  const present = new Uint8Array(m * n);
+  for (let i = 0; i < n; i++) {
+    const c0 = K * i + m;
+    for (let j = 0; j < m; j++) present[m * i + j] = has[m * i + j] | across[m * i + j];
+    // The tube (cross-section points) and, where they run across the track, the same-time chords (offset m + 1).
+    for (const [off, ok] of [[0, has], [m + 1, across]] as const) {
+      if (i < n - 1) {
+        for (let j = 0; j < m; j++) {
+          if (!ok[m * i + j] || !ok[m * (i + 1) + j]) continue;
+          const s0 = K * i + off + j, s1 = s0 + K;
+          index.push(c0, s0, s1, c0, s1, c0 + K);
+        }
+      }
+      for (const [a, b] of edges) if (ok[m * i + a] && ok[m * i + b]) index.push(c0, K * i + off + a, K * i + off + b);
+    }
+  }
+  return { points, t, index: Uint32Array.from(index), perRing: K, rings: n, times, samples: m, present };
+}
+
+/** The cone fill (coneFillGeometry) in pieces of at most `ringsPerPiece` slices, anchored at their first centre. */
+export function coneFill(paths: readonly FramePath[], unit: number, opts: { center?: FramePath | null; rings?: number; ringsPerPiece?: number } = {}): ConeMesh[] {
+  const g = coneFillGeometry(paths, opts);
+  if (!g) return [];
+  const { points, perRing: k, rings: n } = g;
   const per = Math.max(2, opts.ringsPerPiece ?? 128);
-  const c = k - 1;
+  const m = g.samples;
   const out: ConeMesh[] = [];
-  const idx: number[] = [];
-  for (let j = 0; j < 2 * k; j++) if (j !== c && j !== k + c) idx.push(j);
-  const faces: number[] = [];
+  // Triangles by slice: each joins slices i and i + 1 at most; a piece takes those of its slices but the last's cross-sections.
+  const bySlice: number[][] = Array.from({ length: n }, () => []);
+  for (let f = 0; f < g.index.length; f += 3) bySlice[Math.floor(Math.min(g.index[f], g.index[f + 1], g.index[f + 2]) / k)].push(f);
   for (let start = 0; start < n - 1; start += per - 1) {
     const end = Math.min(n, start + per);
-    const rings = end - start, mids = rings - 1;
-    const anchor = Float64Array.from(points.subarray(3 * (k * start + c), 3 * (k * start + c) + 3));
-    const nv = k * rings + mids;
+    const v0 = k * start, nv = k * (end - start);
+    const anchor = Float64Array.from(points.subarray(3 * (v0 + m), 3 * (v0 + m) + 3));
     const verts = new Float32Array(3 * nv);
-    const t = new Float32Array(nv);
-    for (let q = 0; q < 3 * k * rings; q++) verts[q] = (points[3 * k * start + q] - anchor[q % 3]) / unit;
-    for (let v = 0; v < k * rings; v++) t[v] = v % k === c ? 0 : 1;
+    for (let q = 0; q < verts.length; q++) verts[q] = (points[3 * v0 + q] - anchor[q % 3]) / unit;
     const index: number[] = [];
-    for (let i = start; i < end - 1; i++) {
-      const m = k * rings + (i - start);
-      const c0 = 3 * (k * i + c), c1 = 3 * (k * (i + 1) + c);
-      for (let q = 0; q < 3; q++) verts[3 * m + q] = ((points[c0 + q] + points[c1 + q]) / 2 - anchor[q]) / unit;
-      faces.length = 0;
-      hullFaces(points, 3 * k * i, idx, k * (i - start), faces);
-      for (let f = 0; f < faces.length; f += 3) {
-        const a = faces[f], b = faces[f + 1], d = faces[f + 2];
-        index.push(a, b, d, m, a, b, m, b, d, m, d, a);
+    for (let i = start; i < end; i++) {
+      for (const f of bySlice[i]) {
+        const tri = [g.index[f], g.index[f + 1], g.index[f + 2]];
+        if (i === end - 1 && end < n) continue; // the next piece draws its first slice
+        if (tri.some((v) => v >= k * end)) continue;
+        index.push(...tri.map((v) => v - v0));
       }
     }
-    out.push({ anchor, verts, index: Uint32Array.from(index), t });
+    out.push({ anchor, verts, index: Uint32Array.from(index), t: g.t.slice(v0, v0 + nv) });
   }
   return out;
 }
 
-/** Faces of the convex hull of the points `idx` (indices of 3-number points from `o` in `pts`), offset by `base`. */
-function hullFaces(pts: Float64Array, o: number, idx: readonly number[], base: number, out: number[]): void {
-  const m = idx.length;
-  const P = new Float64Array(3 * m);
-  for (let i = 0; i < m; i++) for (let c = 0; c < 3; c++) P[3 * i + c] = pts[o + 3 * idx[i] + c];
-  let size = 0;
-  for (let i = 1; i < m; i++) size = Math.max(size, Math.hypot(P[3 * i] - P[0], P[3 * i + 1] - P[1], P[3 * i + 2] - P[2]));
-  if (!(size > 0)) return;
-  const before = out.length;
-  for (let a = 0; a < m; a++) {
-    const ax = P[3 * a], ay = P[3 * a + 1], az = P[3 * a + 2];
-    for (let b = a + 1; b < m; b++) {
-      const ux = P[3 * b] - ax, uy = P[3 * b + 1] - ay, uz = P[3 * b + 2] - az;
-      for (let c = b + 1; c < m; c++) {
-        const vx = P[3 * c] - ax, vy = P[3 * c + 1] - ay, vz = P[3 * c + 2] - az;
-        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-        const nn = Math.hypot(nx, ny, nz);
-        if (nn <= 1e-12 * size * size) continue;
-        const eps = 1e-9 * nn * size;
-        let pos = false, neg = false;
-        for (let d = 0; d < m && !(pos && neg); d++) {
-          const s = nx * (P[3 * d] - ax) + ny * (P[3 * d + 1] - ay) + nz * (P[3 * d + 2] - az);
-          if (s > eps) pos = true;
-          else if (s < -eps) neg = true;
-        }
-        if (!(pos && neg)) out.push(base + idx[a], base + idx[b], base + idx[c]);
-        // Flat (coplanar) point sets make every triple a face: the first ones (a fan from point 0) cover them.
-        if (out.length - before > 3 * 200) return;
-      }
+/**
+ * How far `p` lies outside the fill as drawn (coneFillGeometry's triangles; only those of slices `near` = [first,
+ * last] if given) seen along `view`, as a share of `width` (0: inside). For tests.
+ */
+export function coneFillExcess(g: ConeFillGeometry, p: ArrayLike<number>, view: readonly number[], width: number, near?: [number, number]): number {
+  const { pr } = viewAxes(view);
+  const q = pr(p);
+  let best = Infinity;
+  const V = (v: number) => pr(g.points, 3 * v);
+  for (let f = 0; f < g.index.length; f += 3) {
+    if (near) {
+      const sl = Math.floor(Math.min(g.index[f], g.index[f + 1], g.index[f + 2]) / g.perRing);
+      if (sl < near[0] || sl > near[1]) continue;
     }
+    const a = V(g.index[f]), b = V(g.index[f + 1]), c = V(g.index[f + 2]);
+    const r = best * width;
+    if (q[0] < Math.min(a[0], b[0], c[0]) - r || q[0] > Math.max(a[0], b[0], c[0]) + r) continue;
+    if (q[1] < Math.min(a[1], b[1], c[1]) - r || q[1] > Math.max(a[1], b[1], c[1]) + r) continue;
+    const d = triDist(q, a, b, c);
+    if (d === 0) return 0;
+    best = Math.min(best, width > 0 ? d / width : Infinity);
   }
+  return best;
+}
+
+function triDist(q: [number, number], a: [number, number], b: [number, number], c: [number, number]): number {
+  const cr = (u: [number, number], v: [number, number]) => (v[0] - u[0]) * (q[1] - u[1]) - (v[1] - u[1]) * (q[0] - u[0]);
+  const d1 = cr(a, b), d2 = cr(b, c), d3 = cr(c, a);
+  const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  if (area !== 0 && ((d1 >= 0 && d2 >= 0 && d3 >= 0) || (d1 <= 0 && d2 <= 0 && d3 <= 0))) return 0;
+  return Math.min(segDist(q, a, b), segDist(q, b, c), segDist(q, c, a));
+}
+
+/** Orthonormal axes of the plane seen along `view` (a unit vector), and the projection onto them. */
+function viewAxes(view: readonly number[]) {
+  const e = Math.abs(view[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const d0 = e[0] * view[0] + e[1] * view[1] + e[2] * view[2];
+  const u0 = [e[0] - d0 * view[0], e[1] - d0 * view[1], e[2] - d0 * view[2]];
+  const un = Math.hypot(u0[0], u0[1], u0[2]);
+  const u = u0.map((x) => x / un);
+  const v = [view[1] * u[2] - view[2] * u[1], view[2] * u[0] - view[0] * u[2], view[0] * u[1] - view[1] * u[0]];
+  const pr = (x: ArrayLike<number>, o = 0): [number, number] => [x[o] * u[0] + x[o + 1] * u[1] + x[o + 2] * u[2], x[o] * v[0] + x[o + 1] * v[1] + x[o + 2] * v[2]];
+  return { pr };
 }
 
 /**

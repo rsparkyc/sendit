@@ -4,7 +4,8 @@
  * cone is flown as the replay worker flies it (CONE_SAMPLES fixed draws: the error box's 8 corners, then its
  * centre), and the actual flight (the scoring replay, with the plan's own errors) is checked against the cone
  * as drawn: at matched times, inside the convex hull of the cone's flights projected along several view
- * directions (paths.ts coneExcess). The cone is exact in the linear regime (0.1% allowed for the linearisation);
+ * directions (paths.ts coneExcess), and inside the fill as drawn (coneFillGeometry, coneFillExcess) wherever
+ * its cross-section is complete. The cone is exact in the linear regime (0.1% allowed for the linearisation);
  * a close lunar encounter bends it, and those cases' measured excess is pinned in their tolerance. The worst
  * excess per cone is printed.
  *
@@ -13,7 +14,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadTestCore } from '../src/app/core-test-module';
 import { CAMPAIGN, REPLAY_SAMPLE_STRIDE, WORLD_FINGERPRINT, type MissionPlan } from '../src/app/mission-layer';
-import { coneExcess } from '../src/app/paths';
+import { coneExcess, coneFillExcess, coneFillGeometry, CONE_FILL_RINGS, type FramePath } from '../src/app/paths';
 import { solutionPlan } from './helpers/campaign-solutions';
 
 const engine = await loadTestCore();
@@ -42,7 +43,7 @@ function at(x: Float64Array, t: number, hint: { k: number }): number[] | null {
 const VIEWS = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0.577, 0.577, 0.577], [0.707, -0.707, 0], [0, 0.6, -0.8]];
 
 /** Worst excess of the actual flight outside burn k's cone (share of the cone's width, and metres), and when. */
-function worst(plan: MissionPlan, missionId: string, k: number): { excess: number; metres: number; at: number } {
+function worst(plan: MissionPlan, missionId: string, k: number): { excess: number; metres: number; at: number; fill: number; partial: number } {
   const def = CAMPAIGN.find((m) => m.id === missionId) ?? null;
   const full = engine!.replayFull(plan, missionId, def, 6);
   const tStop = coneEnd(plan, k, full.result.finalT);
@@ -69,7 +70,7 @@ function worst(plan: MissionPlan, missionId: string, k: number): { excess: numbe
     act.push(p);
   }
   const rings = { times: Float64Array.from(times), points: Float64Array.from(pts), perRing: CONE_SAMPLES };
-  let excess = 0, metres = 0, when = NaN;
+  let excess = 0, metres = 0, when = NaN, fill = 0;
   for (let i = 0; i < times.length; i++) {
     for (const v of VIEWS) {
       const n = Math.hypot(v[0], v[1], v[2]);
@@ -86,7 +87,38 @@ function worst(plan: MissionPlan, missionId: string, k: number): { excess: numbe
       metres = e * d;
     }
   }
-  return { excess, metres, at: when };
+  // The fill as drawn (paths.ts coneFillGeometry, as main.ts builds it), at its own slices: the actual flight there
+  // seen from the same views, as a share of the cone's width.
+  // Each flight densified with its velocities (16 steps per centre step, as the map draws flights densely), so the
+  // check is of the fill's shape and not of long chords across a low orbit.
+  const dense: number[] = [];
+  for (let i = 0; i < times.length; i++) for (let q = 0; q < (i < times.length - 1 ? 16 : 1); q++) dense.push(times[i] + (q / 16) * ((times[i + 1] ?? times[i]) - times[i]));
+  const asPath = (j: number): FramePath => {
+    const points = new Float64Array(3 * dense.length), h = { k: 0 };
+    for (let i = 0; i < dense.length; i++) points.set(at(flights[j], dense[i], h)!, 3 * i);
+    return { points, times: Float64Array.from(dense) };
+  };
+  const g = coneFillGeometry([0, 1, 2, 3, 4, 5, 6, 7].map(asPath), { center: asPath(8), rings: CONE_FILL_RINGS })!;
+  // Slices whose cross-section is complete (every sample reached by the fill there), but a cone's first and last.
+  // At its very ends the samples spread along the track run ahead of the centre's start or past its end, where
+  // the fill (never bridging along the curve) has no cross-section; their lines alone show them there.
+  const hf = { k: 0 };
+  let partial = 0;
+  for (let i = 0; i < g.rings; i++) {
+    if (g.times[i] <= t0) continue;
+    if (i === 0 || i === g.rings - 1 || g.present.slice(8 * i, 8 * i + 8).some((x) => !x)) { partial++; continue; }
+    const p = at(full.samples, g.times[i], hf);
+    if (!p) continue;
+    // The cone's width at that time: the largest distance between its flights there.
+    const ring = flights.map((f) => at(f, g.times[i], { k: 0 })!);
+    let w = 0;
+    for (const a of ring) for (const b of ring) w = Math.max(w, Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]));
+    for (const v of VIEWS) {
+      const n = Math.hypot(v[0], v[1], v[2]);
+      fill = Math.max(fill, coneFillExcess(g, p, v.map((x) => x / n), w, [i - 3, i + 3]));
+    }
+  }
+  return { excess, metres, at: when, fill, partial: partial / g.rings };
 }
 
 describe.skipIf(!engine)('the uncertainty cone contains the actual flight (issue #179)', { timeout: 600_000 }, () => {
@@ -109,14 +141,21 @@ describe.skipIf(!engine)('the uncertainty cone contains the actual flight (issue
   for (const c of cases) {
     it(c.name, () => {
       const lines: string[] = [];
-      let max = 0;
+      let max = 0, fill = 0, partial = 0;
       for (let k = 0; k < c.plan.burns.length; k++) {
         const w = worst(c.plan, c.missionId, k);
         max = Math.max(max, w.excess);
-        lines.push(`burn ${k}: ${(100 * w.excess).toFixed(3)}% of the cone's width${w.excess > 0 ? ` (${w.metres.toFixed(1)} m) at T+${(w.at / 3600).toFixed(2)} h` : ''}`);
+        fill = Math.max(fill, w.fill);
+        partial = Math.max(partial, w.partial);
+        lines.push(`burn ${k}: ${(100 * w.excess).toFixed(3)}% of the cone's width${w.excess > 0 ? ` (${w.metres.toFixed(1)} m) at T+${(w.at / 3600).toFixed(2)} h` : ''}, fill ${(100 * w.fill).toFixed(3)}% (${(100 * w.partial).toFixed(1)}% end slices)`);
       }
       console.log(`CONE ${c.name}: ${lines.join('; ')}`);
       expect(max, c.name).toBeLessThanOrEqual(c.tol);
+      // The fill as drawn (paths.ts coneFillGeometry) covers the flight as well as the samples' hull does, wherever its
+      // cross-section is complete: all but a cone's ends. Between its slices (CONE_FILL_RINGS) the fill is straight,
+      // a chord across a low orbit's curve: measured 0.23% (the plane change's last burn), so at least 0.5% here.
+      expect(fill, `${c.name} fill`).toBeLessThanOrEqual(Math.max(c.tol, 0.005));
+      expect(partial, `${c.name} end slices`).toBeLessThanOrEqual(0.1);
     });
   }
 });

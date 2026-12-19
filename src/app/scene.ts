@@ -87,11 +87,12 @@ class AnchoredLine {
  * like AnchoredLine: `verts` holds two rails interleaved (left, right, left, right, ...), drawn as a strip.
  */
 /**
- * The cones' filled envelopes (issue #179): overlapping meshes (paths.ts coneFill) carrying a gradient coordinate
- * t per vertex (0 on the centre flight, 1 on the bound). The fragment shader turns the interpolated t into a
- * brightness, CONE_FILL_PEAK * exp(-CONE_FILL_FALLOFF * t^2), so the fade is computed per pixel; the fills are
- * max-blended, so overlaps don't add up and a pixel takes its brightest (innermost) fill. Past t = 1 nothing is
- * drawn, so the bound stays a hard edge. Drawn over a dark sky only.
+ * The cones' filled envelopes (issue #179): strips from the centre flight out to each sample flight and each
+ * slice's cross-section (paths.ts coneFill), carrying a gradient coordinate t per vertex (0 on the centre flight,
+ * 1 on the samples). The fragment shader turns the interpolated t into a brightness,
+ * CONE_FILL_PEAK * exp(-CONE_FILL_FALLOFF * t^2), so the fade is computed per pixel; the fills are max-blended,
+ * so overlaps don't add up and a pixel takes its brightest (innermost) fill. Nothing is drawn past the outermost
+ * sample lines, so the bound stays a hard edge. Drawn over a dark sky only.
  */
 class ConeFills {
   readonly group = new THREE.Group();
