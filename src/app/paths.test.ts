@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deriveMeta } from './body-meta';
-import { anchorRuns, anchorSegments, bodyPath, keplerPosition, PATH_MAX_TURN, refinePath, trajectoryPath, type FrameContext } from './paths';
+import { anchorRuns, anchorSegments, bodyPath, boundOf, keplerPosition, longEnough, pathArc, PATH_MAX_TURN, refinePath, trajectoryPath, type FrameContext, type FramePath } from './paths';
 import { BODIES, Ephemeris } from './physics';
 import { stateAt, trajectoryFrom } from './trajectory';
 
@@ -207,5 +207,61 @@ describe('physics adapter', () => {
   it('leaves an already smooth path alone', () => {
     const p = bodyPath(ctx, { kind: 'inertial', center: 0 }, 1, 0, 2 * Math.PI, 360);
     expect(refinePath(ctx, { kind: 'inertial', center: 0 }, 1, p, 8000).times.length).toBe(361);
+  });
+});
+
+describe('burn arcs (issue #198)', () => {
+  const DAY = 86400;
+  const T0 = 9.46e8; // absolute times: ~30 years past J2000
+  /** A path along x at 30 km/s, bent by a y that grows with the sample index. */
+  const path = (ts: number[]): FramePath => ({ times: Float64Array.from(ts), points: Float64Array.from(ts.flatMap((t, i) => [3e4 * (t - T0), 1e6 * i, 0])) });
+  const xs = (p: Float64Array) => Array.from(p).filter((_, i) => i % 3 === 0).map((x) => x / 3e4);
+
+  it('a sub-second burn between samples days apart covers only the burn', () => {
+    const p = path([T0, T0 + 5 * DAY, T0 + 10 * DAY]);
+    const arc = pathArc(p, T0 + 7 * DAY, T0 + 7 * DAY + 0.5)!;
+    expect(arc.length).toBe(6);
+    expect(Math.hypot(arc[3] - arc[0], arc[4] - arc[1])).toBeCloseTo(15e3, -1);
+    expect(arc[0] / 3e4).toBeCloseTo(7 * DAY, 5);
+    expect(arc[1]).toBeCloseTo(1e6 * 1.4, 3); // on the drawn line
+  });
+
+  it('a burn whose ends are samples leaves out the coast samples beside them', () => {
+    const t = T0 + 5 * DAY;
+    const p = path([T0, t, t + 0.25, t + 0.5, T0 + 10 * DAY]);
+    expect(Array.from(pathArc(p, t, t + 0.5)!)).toEqual(Array.from(p.points.subarray(3, 12)));
+    // A time a rounding away from the sample is that sample, not a second point on it.
+    expect(pathArc(p, t - 2e-7, t + 0.5 + 2e-7)!.length).toBe(9);
+  });
+
+  it('a long burn keeps every sample inside it, with its ends between samples', () => {
+    const p = path(Array.from({ length: 101 }, (_, i) => T0 + 10 * i));
+    const arc = pathArc(p, T0 + 205, T0 + 795)!;
+    const x = xs(arc);
+    expect(x.length).toBe(61); // samples 210..790 and the two ends
+    expect(x[0]).toBeCloseTo(205, 5);
+    expect(x[60]).toBeCloseTo(795, 5);
+    expect(Array.from(arc.subarray(3, 180))).toEqual(Array.from(p.points.subarray(3 * 21, 3 * 80)));
+  });
+
+  it('a burn at the start or the end of the path is clipped to it; one off it has no arc', () => {
+    const p = path([T0, T0 + 10, T0 + 20, T0 + 30]);
+    expect(xs(pathArc(p, T0, T0 + 12)!).map((v) => +v.toFixed(5))).toEqual([0, 10, 12]);
+    expect(xs(pathArc(p, T0 - 5, T0 + 5)!).map((v) => +v.toFixed(5))).toEqual([0, 5]);
+    expect(xs(pathArc(p, T0 + 18, T0 + 30)!).map((v) => +v.toFixed(5))).toEqual([18, 20, 30]);
+    expect(xs(pathArc(p, T0 + 25, T0 + 99)!).map((v) => +v.toFixed(5))).toEqual([25, 30]);
+    expect(pathArc(p, T0 + 30, T0 + 40)).toBeNull();
+    expect(pathArc(p, T0 - 9, T0 - 1)).toBeNull();
+    expect(pathArc(p, T0 + 5, T0 + 5)).toBeNull();
+    expect(pathArc({ times: new Float64Array(0), points: new Float64Array(0) }, T0, T0 + 1)).toBeNull();
+  });
+
+  it('is long enough to draw by its length on screen', () => {
+    const b = boundOf(Float64Array.from([0, 0, 0, 3e5, 4e5, 0])); // 500 km
+    expect(Array.from(b.center)).toEqual([1.5e5, 2e5, 0]);
+    expect(b.radius).toBeCloseTo(2.5e5, 6);
+    expect(longEnough(b, [0, 0, 1e7], 1000, 4.5)).toBe(true); // about 50 px
+    expect(longEnough(b, [0, 0, 1e11], 1000, 4.5)).toBe(false);
+    expect(longEnough(b, [1.5e5, 2e5, 1e3], 1000, 4.5)).toBe(true); // inside it
   });
 });
