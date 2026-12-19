@@ -146,13 +146,13 @@ export function keplerPosition(mu: number, s: ArrayLike<number>, o: number, dt: 
 }
 
 /** anchorSegments for each contiguous run of a path, so gaps stay gaps. */
-export function anchorRuns(p: FramePath, unit: number): AnchoredSegment[] {
+export function anchorRuns(p: FramePath, unit: number, glow?: Float32Array): AnchoredSegment[] {
   const runs = p.runs ?? [0];
   const n = p.times.length;
   const out: AnchoredSegment[] = [];
   for (let k = 0; k < runs.length; k++) {
     const end = k + 1 < runs.length ? runs[k + 1] : n;
-    out.push(...anchorSegments(p.points.subarray(3 * runs[k], 3 * end), unit));
+    out.push(...anchorSegments(p.points.subarray(3 * runs[k], 3 * end), unit, 256, glow?.subarray(3 * runs[k], 3 * end)));
   }
   return out;
 }
@@ -256,6 +256,8 @@ export interface AnchoredSegment {
   readonly anchor: Float64Array;
   /** Vertices relative to the anchor, in render units (km), float32. */
   readonly verts: Float32Array;
+  /** The glow's 3 numbers per vertex (orbit-glow.ts), when the line has one. */
+  readonly glow?: Float32Array;
 }
 
 /**
@@ -264,7 +266,7 @@ export interface AnchoredSegment {
  * segment's extent, not to the distance from the frame origin. Consecutive
  * segments share an endpoint so the line is unbroken.
  */
-export function anchorSegments(points: Float64Array, unit: number, maxVerts = 256): AnchoredSegment[] {
+export function anchorSegments(points: Float64Array, unit: number, maxVerts = 256, glow?: Float32Array): AnchoredSegment[] {
   const n = points.length / 3;
   const out: AnchoredSegment[] = [];
   if (n < 2) return out;
@@ -275,7 +277,7 @@ export function anchorSegments(points: Float64Array, unit: number, maxVerts = 25
     for (let i = start; i < end; i++) {
       for (let k = 0; k < 3; k++) verts[3 * (i - start) + k] = (points[3 * i + k] - anchor[k]) / unit;
     }
-    out.push({ anchor, verts });
+    out.push(glow ? { anchor, verts, glow: glow.slice(3 * start, 3 * end) } : { anchor, verts });
   }
   return out;
 }

@@ -1,0 +1,96 @@
+/**
+ * "Animate orbits" (src/app/orbit-glow.ts): the glow traveling along the orbit lines is drawn by cheap frames that only
+ * move it, none while every line pauses or with the toggle off, and the choice and the reduced-motion default hold.
+ * The glow's clock is held at given times (sendit.glow.hold), so nothing here depends on wall time passing.
+ */
+import { expect, test, type Page } from './test';
+
+const BASE = 'http://localhost:4173';
+
+test.skip(({ browserName }) => browserName !== 'chromium', 'rendering checks run in Chromium');
+test.use({ orbitGlow: true });
+
+async function open(page: Page): Promise<void> {
+  await page.goto(`${BASE}/`);
+  await page.waitForFunction(() => {
+    const s = (window as any).sendit?.store.get();
+    return s && s.replay && s.replay.plan === s.plan && s.replayStatus === 'idle' && s.replay.preview === null && s.loadingTarget === null;
+  }, null, { timeout: 120_000 });
+  await page.evaluate(() => (window as any).sendit.store.set({ paused: true }));
+  await page.waitForFunction(() => (window as any).sendit.camera.settled(), null, { timeout: 30_000 });
+}
+const glowOn = (page: Page): Promise<boolean> => page.evaluate(() => (window as any).sendit.glow.on());
+const toggle = (page: Page) => page.locator('#animate-orbits');
+
+/** Hold the glow at wall time `s`, let the loop draw it, and read the canvas (r + g + b per pixel). */
+async function heldAt(page: Page, s: number): Promise<{ frames: number; data: number[] }> {
+  return page.evaluate(async (at) => {
+    const w = (window as any).sendit;
+    w.glow.hold(at);
+    for (let i = 0; i < 4; i++) await new Promise((r) => requestAnimationFrame(r));
+    w.scene.redraw(); // the drawing buffer is only readable right after a draw
+    const gl = w.scene.renderer.domElement as HTMLCanvasElement;
+    const c = document.createElement('canvas');
+    c.width = gl.width; c.height = gl.height;
+    const g = c.getContext('2d')!;
+    g.drawImage(gl, 0, 0);
+    const px = g.getImageData(0, 0, c.width, c.height).data;
+    const data: number[] = [];
+    for (let i = 0; i < px.length; i += 4) data.push(px[i] + px[i + 1] + px[i + 2]);
+    return { frames: w.glow.frames(), data };
+  }, s);
+}
+const changed = (a: number[], b: number[]) => a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 12 ? 1 : 0), 0);
+
+test('the glow moves along the lines, pauses, and stops with the toggle', async ({ page }) => {
+  await open(page);
+  expect(await glowOn(page)).toBe(true);
+  // Only the trajectory, so all that is lit belongs to one cycle; nothing may be pending once its paths are drawn.
+  await page.evaluate(() => { const w = (window as any).sendit; for (const b of w.bodies) w.viewSettings.pathModes[b] = 'hide'; w.store.set({ focus: w.bodies.indexOf('earth') }); });
+  await page.waitForTimeout(1500);
+  // A jump of the held clock far past the last cycle starts a new one at that time.
+  await heldAt(page, 1e6);
+  const a = await heldAt(page, 1e6 + 0.5);
+  const b = await heldAt(page, 1e6 + 1);
+  expect(b.frames, 'a frame per glow position').toBeGreaterThan(a.frames);
+  // Held in the pause (the default flight stays in low orbit: lit for 1.8 s of every 4.8 s): dark, and no more glow frames.
+  const dark = await heldAt(page, 1e6 + 4);
+  const still = await heldAt(page, 1e6 + 4.1);
+  expect(still.frames).toBe(dark.frames);
+  expect(changed(dark.data, still.data)).toBe(0);
+  expect(changed(a.data, dark.data), 'lit pixels').toBeGreaterThan(5);
+  expect(changed(a.data, b.data), 'the glow has moved').toBeGreaterThan(5);
+  // Toggle off: same picture as in the pause, and no glow frames on the real clock.
+  await page.evaluate(() => (window as any).sendit.glow.hold(null));
+  await page.getByRole('tab', { name: 'View' }).click();
+  await toggle(page).uncheck();
+  expect(await glowOn(page)).toBe(false);
+  await page.waitForTimeout(500);
+  const f0 = await page.evaluate(() => [(window as any).sendit.glow.frames(), (window as any).sendit.renders()]);
+  await page.waitForTimeout(2000);
+  const f1 = await page.evaluate(() => [(window as any).sendit.glow.frames(), (window as any).sendit.renders()]);
+  expect(f1[0]).toBe(f0[0]);
+  expect(f1[1] - f0[1], 'only the idle heartbeat').toBeLessThanOrEqual(4);
+  // The choice is kept.
+  await page.reload();
+  await open(page);
+  expect(await glowOn(page)).toBe(false);
+});
+
+test('off by default under reduced motion, and an explicit choice wins', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  expect(await glowOn(page)).toBe(false);
+  await page.getByRole('tab', { name: 'View' }).click();
+  await expect(toggle(page)).not.toBeChecked();
+  // Saving another setting is not a choice about this one.
+  await page.locator('#show-axis').check();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(toggle(page)).toBeChecked();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(toggle(page)).not.toBeChecked();
+  await toggle(page).check();
+  await page.reload();
+  await open(page);
+  expect(await glowOn(page)).toBe(true);
+});

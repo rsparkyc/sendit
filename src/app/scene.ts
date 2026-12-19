@@ -21,6 +21,7 @@ import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import type { AnchoredMesh, AnchoredSegment } from './paths';
 import { BodyVisuals } from './body-visuals';
+import { glowUniform, patchGlow, type GlowUniform } from './orbit-glow';
 import { MAP } from './palette';
 import { SunFx } from './sun-fx';
 
@@ -35,7 +36,7 @@ export interface BodyVisual {
 class AnchoredLine {
   readonly group = new THREE.Group();
   private segs: { anchor: Float64Array; line: THREE.Line; first: number; count: number }[] = [];
-  constructor(private readonly material: THREE.LineBasicMaterial) {}
+  constructor(readonly material: THREE.LineBasicMaterial) {}
 
   set(segments: AnchoredSegment[]): void {
     this.clear();
@@ -43,6 +44,7 @@ class AnchoredLine {
     for (const s of segments) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(s.verts, 3));
+      if (s.glow) g.setAttribute('glow', new THREE.BufferAttribute(s.glow, 3));
       const line = new THREE.Line(g, this.material);
       line.frustumCulled = false; // bounding spheres would be computed in anchor space; cheap to skip
       this.group.add(line);
@@ -271,6 +273,8 @@ export class SceneView {
   private readonly cones: ThickAnchoredLine;
   /** The cones' envelopes: nested translucent tubes (issue #179). */
   private readonly coneBands = new ConeFills();
+  /** The traveling glow (orbit-glow.ts): one uniform per body line, then the trajectory's. */
+  readonly glow: GlowUniform[];
   private readonly farMaterial: THREE.LineBasicMaterial;
   private readonly equatorDisc: PlaneDisc;
   private readonly targetDisc: PlaneDisc;
@@ -317,6 +321,7 @@ export class SceneView {
     this.trajectoryFarBefore = new AnchoredLine(far);
     this.trajectoryFarAfter = new AnchoredLine(far);
     this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarAfter.group, this.burnArcs.group, this.coneBands.group, this.cones.group);
+    this.glow = [...this.paths.map(glowUniform), glowUniform()];
     this.light = new THREE.PointLight(0xffffff, 3, 0, 0);
     this.scene.add(this.light, new THREE.AmbientLight(0xffffff, 0.06));
     this.visuals = new BodyVisuals(this.renderer, this.bodies, lightBody); // textures, IAU orientation, rings
@@ -337,6 +342,12 @@ export class SceneView {
     this.cones.setResolution(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+  }
+
+  /** Switch the line materials between three.js's own shader and the one with the traveling glow. */
+  setGlow(on: boolean): void {
+    this.paths.forEach((l, i) => patchGlow(l.material, on ? this.glow[i] : null));
+    for (const m of [this.trajectoryMaterial, this.trajectoryPast.material, this.farMaterial]) patchGlow(m, on ? this.glow[this.paths.length] : null);
   }
 
   setBodyPath(i: number, segs: AnchoredSegment[] | null): void {
@@ -449,7 +460,12 @@ export class SceneView {
     this.visuals.update(c, this.renderer.domElement.clientHeight);
     const el = this.renderer.domElement;
     if (l >= 0) this.sunFx.update(c, this.bodies[l], this.bodies, el.clientWidth, el.clientHeight);
-    this.renderer.render(this.scene, c);
+    this.redraw();
+  }
+
+  /** Draw the last frame again with the same camera and positions (only the glow has moved). */
+  redraw(): void {
+    this.renderer.render(this.scene, this.camera);
     this.sunFx.renderOverlay(this.renderer);
   }
 

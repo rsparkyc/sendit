@@ -618,6 +618,16 @@ rotating frame the sky turns, as it should. Strength presets (`subtle`, `medium`
 `sendit.scene.sky.strength = 'strong'` and then move the camera. Assets: `scripts/make-sky.py`; sources and
 licenses: `src/assets/sky/CREDITS.md`.
 
+**Orbit animation** (`src/app/orbit-glow.ts`; "Animate orbits" in View, on unless the system asks for reduced
+motion, an explicit choice wins). A soft glow sweeps along each body's orbit line and the trajectory in the
+direction of motion, then pauses for 3 s. A sweep lasts the true orbital period, compressed: `1.5 s * (period /
+90 min)^0.15`, the same in every frame; within it the glow moves evenly in orbital time. A body's line that
+closes is swept from the body once around; one that doesn't, from its start to its end. The trajectory pulses
+once per revolution, all in step; arcs that complete no revolution (transfers, escapes) are swept once, with
+their own duration as the period. The constants are at the top of the file. Phases are per-vertex attributes
+built with the path; between full frames only a uniform changes and the scene is redrawn (about 60 fps for
+sweeps under 2.5 s, else 30; nothing while every line pauses). Browser specs run with it off (`e2e/test.ts`).
+
 **Atmosphere and clouds** (`src/app/atmosphere.ts`). Earth has an atmosphere shell 80 km up, drawn
 from inside and additively with an analytic scattering approximation (blue limb on the day side, a warm
 band at the terminator, nothing at night), a limb haze added in Earth's own surface shader, and a cloud

@@ -155,6 +155,10 @@ export class ViewOptions {
     onTimeMode(() => {
       if (tm.value !== timeMode()) { tm.value = timeMode(); s.timeMode = timeMode(); saveViewSettings(s); }
     });
+    this.animate.onchange = () => {
+      s.animateOrbits = this.animate.checked ? 'on' : 'off';
+      commit();
+    };
     this.root = section('Trajectory & overlays', 'traj-view',
       el('label', { className: 'frow' }, el('span', { textContent: 'Distances' }), dist),
       el('label', { className: 'frow' }, el('span', { textContent: 'Times' }), tm),
@@ -167,6 +171,7 @@ export class ViewOptions {
       el('label', { className: 'check' }, nodes, ' Mark AN / DN'), plane, this.nodeSummary,
       el('div', { className: 'sub', textContent: 'Lagrange points' }),
       el('label', { className: 'frow' }, el('span', { textContent: 'Show' }), lag),
+      el('label', { className: 'check', title: 'A soft glow travels along each orbit in the direction of motion, slower on longer orbits (display only)' }, this.animate, ' Animate orbits'),
       this.buildPathList(commit),
       el('div', { className: 'sub', textContent: 'Reference geometry' }),
       el('label', { className: 'frow' }, el('span', { textContent: 'Body' }), ob),
@@ -179,6 +184,12 @@ export class ViewOptions {
       if (st.plan !== p.plan || st.missionId !== p.missionId || st.replay !== p.replay || st.fmt !== p.fmt) this.sync();
     });
     this.sync();
+  }
+
+  private readonly animate = el('input', { type: 'checkbox', id: 'animate-orbits' });
+  /** Show whether orbits are animated now (the caller resolves the default with the system's reduced-motion setting). */
+  setAnimated(on: boolean): void {
+    this.animate.checked = on;
   }
 
   private readonly radiusText: HTMLElement;
