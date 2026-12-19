@@ -564,26 +564,71 @@ export function coneFillGeometry(paths: readonly FramePath[], opts: { center?: F
       for (const [a, b] of edges) if (ok[m * i + a] && ok[m * i + b]) push(i, c0, K * i + off + a, K * i + off + b);
     }
   }
-  // Past a sample's divergence: ribbons between neighbouring samples (error-box edges, and each with the centre) that still travel together,
-  // through their same-time points (offset m + 1; t = 1, the cone's edge, so the shading carries on without a step).
-  // A quad between slices i and i + 1 is filled while both its widths are within CONE_PAIR_SPAN of the longer of the
-  // two flights' steps there (L) and its width changes by at most CONE_PAIR_OPEN * L: a ribbon no wider than a few of
-  // its own steps cannot reach across the track, and two flights opening apart faster than that (a fan, a jump) are
-  // splitting up, not travelling together. Elsewhere only the lines.
-  // Each corner also pairs with the centre flight (j = -1: the centre, t = 0), so a spread that still travels
-  // together keeps the cone's bright core and fades to its edge as before.
-  const Q = (i: number, j: number) => (j < 0 ? K * i + m : K * i + m + 1 + j);
-  const pairs: [number, number][] = [...edges, ...Array.from({ length: m }, (_, j): [number, number] => [-1, j])];
-  for (const [a, b] of pairs) {
-    const from = a < 0 ? diverged[b] : Math.min(diverged[a], diverged[b]);
+  // Past a sample's divergence: ribbons between neighbouring flights that still travel together,
+  // through their same-time points. A quad between slices i and i + 1 is filled while both its widths are within
+  // CONE_PAIR_SPAN of the longer of the two flights' steps there (L) and its width changes by at most
+  // CONE_PAIR_OPEN * L: a ribbon no wider than a few of its own steps cannot reach across the track, and two flights
+  // opening apart faster than that (a fan, a jump) are splitting up, not travelling together. Elsewhere only the
+  // lines. Every ribbon's long edges run along two flights (samples or the centre), whose lines are drawn.
+  // Pairs: the error box's edges, and each corner with the centre flight (j = m: its line is drawn too), so a spread
+  // that travels together round the centre keeps its band.
+  const Q = (i: number, j: number) => (j === m ? K * i + m : K * i + m + 1 + j);
+  const pairs: [number, number][] = [...edges, ...Array.from({ length: m }, (_, j): [number, number] => [j, m])];
+  const E = pairs.length;
+  const fill: number[] = [];
+  const inBand = new Uint8Array((m + 1) * n);
+  for (let e = 0; e < E; e++) {
+    const [a, b] = pairs[e];
+    const from = b === m ? diverged[a] : Math.min(diverged[a], diverged[b]);
     for (let i = Math.max(0, from - 1); i < n - 1; i++) {
       const w0 = D(Q(i, a), Q(i, b)), w1 = D(Q(i + 1, a), Q(i + 1, b));
       const L = Math.max(D(Q(i, a), Q(i + 1, a)), D(Q(i, b), Q(i + 1, b)));
       if (!(L > 0) || Math.max(w0, w1) > CONE_PAIR_SPAN * L || Math.abs(w1 - w0) > CONE_PAIR_OPEN * L) continue;
-      index.push(Q(i, a), Q(i, b), Q(i + 1, b), Q(i, a), Q(i + 1, b), Q(i + 1, a));
-      ribbons += 2;
+      fill.push(e, i);
+      inBand[(m + 1) * i + a] = inBand[(m + 1) * i + b] = inBand[(m + 1) * (i + 1) + a] = inBand[(m + 1) * (i + 1) + b] = 1;
     }
   }
+  if (!fill.length) return { points, t, index: Uint32Array.from(index), perRing: K, rings: n, times, samples: m, present, coherent, diverged, ribbons };
+  // Ribbons need their own vertices (their own brightness): widen each slice with the samples and the centre again
+  // (2m + 1..) and the midpoint of each pair (3m + 2..). Only cones that diverge pay for them.
+  const K2 = K + m + 1 + E;
+  const P2 = new Float64Array(3 * K2 * n), T2 = new Float32Array(K2 * n);
+  for (let i = 0; i < n; i++) {
+    P2.set(points.subarray(3 * K * i, 3 * K * (i + 1)), 3 * K2 * i);
+    T2.set(t.subarray(K * i, K * (i + 1)), K2 * i);
+    P2.set(points.subarray(3 * (K * i + m + 1), 3 * K * (i + 1)), 3 * (K2 * i + K));
+    P2.set(points.subarray(3 * (K * i + m), 3 * (K * i + m + 1)), 3 * (K2 * i + K + m));
+    for (let e = 0; e < E; e++) {
+      const [a, b] = pairs[e], v = 3 * (K2 * i + K + m + 1 + e), pa = 3 * Q(i, a), pb = 3 * Q(i, b);
+      for (let c = 0; c < 3; c++) P2[v + c] = (points[pa + c] + points[pb + c]) / 2;
+    }
+  }
+  for (let q = 0; q < index.length; q++) index[q] = K2 * Math.floor(index[q] / K) + (index[q] % K);
+  const X = (i: number, j: number) => K2 * i + K + j, Mv = (i: number, e: number) => K2 * i + K + m + 1 + e;
+  // The ribbons' brightness: per slice, t is the distance from the middle (centroid) of the samples still in a ribbon
+  // there (the centre among them) over the farthest of them, so it is brightest inside the band they span and fades to
+  // 1 at its outermost flights, whichever they are (the centre flight may by now run along an edge). Each ribbon is split along its
+  // midline (a vertex at the edge's midpoint), so the brightest points lie inside it, not on its edges. Where the
+  // samples still sit evenly round the centre, as at the divergence, this matches the cone's own t.
+  for (let i = 0; i < n; i++) {
+    let cnt = 0;
+    const cen = [0, 0, 0];
+    for (let j = 0; j <= m; j++) if (inBand[(m + 1) * i + j]) { cnt++; for (let c = 0; c < 3; c++) cen[c] += points[3 * Q(i, j) + c]; }
+    if (!cnt) continue;
+    for (let c = 0; c < 3; c++) cen[c] /= cnt;
+    const r = (v: number) => Math.hypot(P2[3 * v] - cen[0], P2[3 * v + 1] - cen[1], P2[3 * v + 2] - cen[2]);
+    let R = 0;
+    for (let j = 0; j <= m; j++) if (inBand[(m + 1) * i + j]) R = Math.max(R, r(X(i, j)));
+    for (let j = 0; j <= m; j++) T2[X(i, j)] = R > 0 ? r(X(i, j)) / R : 1;
+    for (let e = 0; e < E; e++) T2[Mv(i, e)] = R > 0 ? r(Mv(i, e)) / R : 1;
+  }
+  for (let f = 0; f < fill.length; f += 2) {
+    const e = fill[f], i = fill[f + 1], [a, b] = pairs[e];
+    const A0 = X(i, a), B0 = X(i, b), M0 = Mv(i, e), A1 = A0 + K2, B1 = B0 + K2, M1 = M0 + K2;
+    index.push(A0, M0, A1, M0, M1, A1, M0, B0, B1, M0, B1, M1);
+    ribbons += 4;
+  }
+  return { points: P2, t: T2, index: Uint32Array.from(index), perRing: K2, rings: n, times, samples: m, present, coherent, diverged, ribbons };
   return { points, t, index: Uint32Array.from(index), perRing: K, rings: n, times, samples: m, present, coherent, diverged, ribbons };
 }
 
@@ -605,7 +650,6 @@ export function coneFill(paths: readonly FramePath[], unit: number, opts: { cent
     const verts = new Float32Array(3 * nv);
     for (let q = 0; q < verts.length; q++) verts[q] = (points[3 * v0 + q] - anchor[q % 3]) / unit;
     const index: number[] = [];
-  let ribbons = 0;
     for (let i = start; i < end; i++) {
       for (const f of bySlice[i]) {
         const tri = [g.index[f], g.index[f + 1], g.index[f + 2]];

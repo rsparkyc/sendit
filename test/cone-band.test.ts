@@ -165,12 +165,53 @@ describe('cone envelope (issues #174, #179)', () => {
     const g = coneFillGeometry(Array.from({ length: 8 }, (_, j) => flight(j)), { center: flight(null), rings: 100 })!;
     for (let j = 0; j < 8; j++) expect(g.diverged[j]).toBeLessThan(60);
     expect(g.ribbons).toBeGreaterThan(50);
-    // Every ribbon triangle joins samples 0 and 1 only, past the divergence.
-    const first = g.index.length - 3 * g.ribbons;
+    // Every ribbon triangle joins samples 0 and 1 only (or the midpoint of their edge, the first), past the divergence.
+    const first = g.index.length - 3 * g.ribbons, m = g.samples, K = 2 * m + 1;
     for (let f = first; f < g.index.length; f++) {
-      const x = g.index[f], q = (x % g.perRing) - (g.samples + 1);
-      expect(q === 0 || q === 1).toBe(true);
+      const x = g.index[f], q = (x % g.perRing) - K;
+      expect(q === 0 || q === 1 || q === m + 1).toBe(true);
       expect(Math.floor(x / g.perRing)).toBeGreaterThanOrEqual(Math.min(g.diverged[0], g.diverged[1]) - 1);
+    }
+  });
+  it('past divergence, the ribbons are brightest inside the band, never on its outer flights', () => {
+    // Samples 0, 1 and 3 go off together in a row (0 and 3 outermost, 1 between; edges 0-1 and 1-3), the rest scatter.
+    const N = 400;
+    const dirs = [[0, 1], [0, 1], [1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7]];
+    const across: Record<number, number> = { 0: -0.5, 1: 0, 3: 0.5 };
+    const flight = (j: number | null): FramePath => {
+      const points = new Float64Array(3 * N), times = new Float64Array(N);
+      for (let i = 0; i < N; i++) {
+        let oy = 0, oz = 0;
+        if (j !== null) {
+          const ang = (j * Math.PI) / 4;
+          oy = Math.cos(ang) * 0.5; oz = Math.sin(ang) * 0.5;
+          if (i > N / 2) {
+            if (j in across) { oy = across[j]; oz = (i - N / 2) * 20; }
+            else { oy += dirs[j][0] * (i - N / 2) * 20; oz += dirs[j][1] * (i - N / 2) * 20; }
+          }
+        }
+        points.set([i, oy, oz], 3 * i); times[i] = i;
+      }
+      return { points, times };
+    };
+    const g = coneFillGeometry(Array.from({ length: 8 }, (_, j) => flight(j)), { center: flight(null), rings: 100 })!;
+    expect(g.ribbons).toBeGreaterThan(50);
+    const first = g.index.length - 3 * g.ribbons, m = g.samples, K = 2 * m + 1;
+    // Per slice, the brightest (least t) ribbon vertex, and the t of the outer flights 0 and 3.
+    const best = new Map<number, [number, number]>();
+    const outer = new Map<number, number[]>();
+    for (let f = first; f < g.index.length; f++) {
+      const x = g.index[f], sl = Math.floor(x / g.perRing), q = (x % g.perRing) - K;
+      if (!best.has(sl) || g.t[x] < best.get(sl)![0]) best.set(sl, [g.t[x], q]);
+      if (q === 0 || q === 3) outer.set(sl, [...(outer.get(sl) ?? []), g.t[x]]);
+    }
+    expect(best.size).toBeGreaterThan(20);
+    for (const [sl, [tb, q]] of best) {
+      // The brightest point is inside the band (sample 1 or an edge's midpoint), well brighter than the edges.
+      expect(q === 0 || q === 3).toBe(false);
+      expect(tb).toBeLessThan(0.6);
+      // (Once they are in a row: at the split itself they still sit round the centre.)
+      if (sl > Math.max(g.diverged[0], g.diverged[1], g.diverged[3]) + 1) for (const to of outer.get(sl) ?? []) expect(to).toBeCloseTo(1, 1);
     }
   });
   it('cuts only the sample that diverges; the fill between the others goes on', () => {
