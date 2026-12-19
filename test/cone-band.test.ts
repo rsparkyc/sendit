@@ -30,8 +30,10 @@ describe('cone envelope (issues #174, #179)', () => {
     expect(coneExcess(r, 10, [10, 12, 0], [0, 0, 1])!).toBeCloseTo(2 / 20, 9);
     // Per slice: 8 cross-section points, the centre, the 8 samples at that time. Per slice pair and sample, two
     // strip triangles; per slice, one from the centre to each of the error box's 12 edges. Here the samples lie
-    // straight across the track, so both the tube and the same-time chords are drawn (and coincide).
-    const g = coneFillGeometry(paths, { center: line(0, 0, 20) })!;
+    // straight across the track, so both the tube and the same-time chords are drawn (and coincide). A narrow cone
+    // (opening at 0.1 per unit along the track).
+    const narrow = [-1, 1].flatMap((y) => [-1, 1].flatMap((z) => [line(y / 10, z / 10, 20), line(y / 20, z / 20, 20)]));
+    const g = coneFillGeometry(narrow, { center: line(0, 0, 20) })!;
     expect(g.perRing).toBe(17);
     expect(g.t.length).toBe(17 * 20);
     expect([...g.t].filter((x) => x === 1).length).toBe(16 * 20);
@@ -39,10 +41,12 @@ describe('cone envelope (issues #174, #179)', () => {
     expect(Math.max(...g.index)).toBeLessThan(g.t.length);
     // The fill covers a point between the flights, seen from the side and end-on; not one outside them.
     const w = 20;
-    expect(coneFillExcess(g, [10, 3, -2], [0, 0, 1], w)).toBe(0);
-    expect(coneFillExcess(g, [10, 3, -2], [1, 0, 0], w)).toBe(0);
-    expect(coneFillExcess(g, [10, 12, 0], [0, 0, 1], w)).toBeGreaterThan(0);
-    const mesh = coneFill(paths, 1, { center: line(0, 0, 20) });
+    expect(coneFillExcess(g, [10, 0.3, -0.2], [0, 0, 1], w)).toBe(0);
+    expect(coneFillExcess(g, [10, 0.3, -0.2], [1, 0, 0], w)).toBe(0);
+    expect(coneFillExcess(g, [10, 1.2, 0], [0, 0, 1], w)).toBeGreaterThan(0);
+    // A wide cone (45 degrees) fanning out steadily from its burn stays coherent too.
+    expect(coneFillGeometry(paths, { center: line(0, 0, 20) })!.coherent).toBe(20);
+    const mesh = coneFill(narrow, 1, { center: line(0, 0, 20) });
     expect(mesh.length).toBe(1);
     expect(mesh[0].index.length).toBe(g.index.length);
   });
@@ -88,6 +92,49 @@ describe('cone envelope (issues #174, #179)', () => {
     expect(tris).toBeGreaterThan(0);
     expect(tris).toBeLessThanOrEqual((CONE_FILL_RINGS + 5) * 56);
     expect(verts).toBeLessThanOrEqual((CONE_FILL_RINGS + 5) * 17);
+  });
+  it('stops the fill where a flyby scatters the samples, with no large triangle', () => {
+    // Approach along x, a tight bend (radius 50) at the "periapsis", then away along y. The samples stay within 1 of
+    // the centre until the bend; past it each heads off its own way (as onto different orbits after a close flyby).
+    const N = 2000, R = 50;
+    const at = (i: number): [number, number] => {
+      const s = i - 1000; // arc length from the periapsis
+      if (s < 0) return [s, 0];
+      const a = Math.min(s / R, Math.PI / 2);
+      return s <= (R * Math.PI) / 2 ? [R * Math.sin(a), R * (1 - Math.cos(a))] : [R, R + s - (R * Math.PI) / 2];
+    };
+    const flight = (j: number | null): FramePath => {
+      const points = new Float64Array(3 * N), times = new Float64Array(N);
+      for (let i = 0; i < N; i++) {
+        const [x, y] = at(i);
+        let ox = 0, oy = 0, oz = 0;
+        if (j !== null) {
+          const ang = (j * Math.PI) / 4, after = Math.max(0, i - 1000);
+          oz = j % 2 ? 1 : -1;
+          ox = Math.cos(ang) * (1 + after * 2); oy = Math.sin(ang) * (1 + after * 2);
+        }
+        points.set([x + ox, y + oy, oz], 3 * i); times[i] = i;
+      }
+      return { points, times };
+    };
+    const g = coneFillGeometry(Array.from({ length: 8 }, (_, j) => flight(j)), { center: flight(null), rings: 300 })!;
+    // The fill stops near the periapsis (slice ~150 of 300), not at the end.
+    expect(g.coherent).toBeGreaterThan(100);
+    expect(g.coherent).toBeLessThan(160);
+    expect(g.index.length).toBeGreaterThan(0);
+    let longest = 0;
+    for (let f = 0; f < g.index.length; f += 3) {
+      const v = [g.index[f], g.index[f + 1], g.index[f + 2]];
+      // No triangle past the stop.
+      expect(Math.max(...v.map((x) => Math.floor(x / g.perRing)))).toBeLessThanOrEqual(g.coherent - 1);
+      for (let e = 0; e < 3; e++) {
+        const a = v[e], b = v[(e + 1) % 3];
+        longest = Math.max(longest, Math.hypot(g.points[3 * a] - g.points[3 * b], g.points[3 * a + 1] - g.points[3 * b + 1], g.points[3 * a + 2] - g.points[3 * b + 2]));
+      }
+    }
+    // Every triangle is local: the samples stay within the bend radius (CONE_COHERENT) of the centre where it is coherent,
+    // slices are ~7 apart.
+    expect(longest).toBeLessThan(30);
   });
   it('is empty with fewer than two usable paths', () => {
     expect(coneFill([line(0, 0, 5)], 1)).toEqual([]);

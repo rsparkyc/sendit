@@ -368,6 +368,8 @@ export interface ConeFillGeometry {
   samples: number;
   /** Per slice and sample: whether the fill reaches it there, by a cross-section point or a same-time chord. */
   present: Uint8Array;
+  /** The first slice where the cone stops being coherent (CONE_COHERENT, CONE_DIVERGE_RATE; `rings`: never): the fill ends before it. */
+  coherent: number;
 }
 
 /**
@@ -376,6 +378,25 @@ export interface ConeFillGeometry {
  * would cut across the curve.
  */
 const ACROSS_RATIO = 2;
+/**
+ * The cone stays coherent (coneFillGeometry) while every sample lies within this share of the centre flight's local
+ * radius of curvature from it: a tube narrower than its bend radius cannot fold over itself or reach another loop. A close flyby that
+ * throws the samples onto different orbits moves them by distances comparable to the orbit's own curvature (and
+ * the curvature is tightest at periapsis), so the fill stops there; the sample lines alone show the spread beyond.
+ */
+export const CONE_COHERENT = 1;
+/**
+ * Nor may a sample's distance from the centre flight suddenly open faster (per unit of arc along it, over about 1%
+ * of the cone's slices) than CONE_DIVERGE_JUMP times its average opening since the cone's start, and at least
+ * CONE_DIVERGE_RATE. A cone fanning out from its burn opens at a steady rate, however wide (a translunar injection's
+ * error spreads to hundreds of thousands of km); samples kept close until a flyby and then thrown apart (whose
+ * centre runs out on a nearly straight asymptote, where the curvature test alone sees nothing) suddenly open far
+ * faster than they had.
+ */
+export const CONE_DIVERGE_RATE = 0.2;
+export const CONE_DIVERGE_JUMP = 4;
+/** A fill triangle whose longest edge exceeds this many times its slice's local scale is dropped (no-bleed guard). */
+const CONE_TRIANGLE_GUARD = 4;
 /** Segments of the centre flight searched ahead of the last match (coneFillGeometry). */
 const MATCH_LOOKAHEAD = 32;
 
@@ -417,6 +438,27 @@ export function coneFillGeometry(paths: readonly FramePath[], opts: { center?: F
     for (let c = 0; c < 3; c++) { const x = C(g, c) + (C(g + 1, c) - C(g, c)) * f - P[o + c]; e += x * x; }
     return [f, e, raw];
   };
+  // The centre flight's local radius of curvature per slice: the circle through it and its neighbours h slices away
+  // (Infinity where straight), and its step to the next slice.
+  const h = Math.max(1, Math.round(n / 100));
+  const radius = new Float64Array(n), step = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - h), b = Math.min(n - 1, i + h);
+    if (i < n - 1) step[i] = Math.hypot(C(i + 1, 0) - C(i, 0), C(i + 1, 1) - C(i, 1), C(i + 1, 2) - C(i, 2));
+    if (a === i || b === i) { radius[i] = Infinity; continue; }
+    const u = [0, 1, 2].map((c) => C(i, c) - C(a, c)), v = [0, 1, 2].map((c) => C(b, c) - C(i, c)), w = [0, 1, 2].map((c) => C(b, c) - C(a, c));
+    const cx = u[1] * v[2] - u[2] * v[1], cy = u[2] * v[0] - u[0] * v[2], cz = u[0] * v[1] - u[1] * v[0];
+    const area2 = Math.hypot(cx, cy, cz);
+    radius[i] = area2 > 0 ? (Math.hypot(...u) * Math.hypot(...v) * Math.hypot(...w)) / (2 * area2) : Infinity;
+  }
+  // The first slice where the cone stops being coherent (n: never), and per slice the samples' largest distance from
+  // the centre flight (the local scale for the triangle guard).
+  let coherent = n;
+  const reach = new Float64Array(n);
+  // Arc length along the centre flight to each slice.
+  const arc = new Float64Array(n);
+  for (let i = 1; i < n; i++) arc[i] = arc[i - 1] + step[i - 1];
+  const arcAt = (u: number) => { const a = Math.min(n - 1, Math.max(0, Math.floor(u))); return a >= n - 1 ? arc[n - 1] : arc[a] + (arc[a + 1] - arc[a]) * (u - a); };
   // Per slice: the samples' cross-section points (0..m - 1), the centre (m), the samples at the slice's time.
   const K = 2 * m + 1;
   const points = new Float64Array(3 * K * n);
@@ -431,6 +473,7 @@ export function coneFillGeometry(paths: readonly FramePath[], opts: { center?: F
   for (let j = 0; j < m; j++) {
     // The match (a slice parameter u = segment + fraction) of each of the sample's points, or NaN past the end.
     const u = new Float64Array(n);
+    const dist = new Float64Array(n);
     let g = 0, past = false;
     for (let i = 0; i < n; i++) {
       const o = 3 * (k * i + j);
@@ -443,6 +486,24 @@ export function coneFillGeometry(paths: readonly FramePath[], opts: { center?: F
       // Ahead of the centre's last point by more than a rounding error: past its end. The first such point keeps
       // its parameter beyond the end, so the slices before it still get the sample's cross-section points.
       if (g === n - 2 && br > 1 + 1e-9) { past = true; u[i] = n - 2 + br; continue; }
+      // Coherent: within CONE_COHERENT of the curvature radius where it is matched, and not suddenly opening faster
+      // (CONE_DIVERGE_RATE, CONE_DIVERGE_JUMP). Else the fill stops at this slice.
+      const d = Math.sqrt(be), at = Math.min(n - 1, g + Math.round(bf));
+      dist[i] = d;
+      const uHere = Math.max(i > 0 && !Number.isNaN(u[i - 1]) ? u[i - 1] : 0, g + bf);
+      // Divergence rate over the last h slices: growth of the distance per unit of arc between the matches.
+      const w = i - h;
+      let fast = false;
+      if (w >= 0 && !Number.isNaN(u[w])) {
+        const sw = arcAt(u[w]), sh = arcAt(uHere);
+        // The average opening before the window (from the cone's start, through it when the window starts there).
+        const avg = sw > 0 ? dist[w] / sw : sh > 0 ? d / sh : 0;
+        fast = d - dist[w] > Math.max(CONE_DIVERGE_RATE, CONE_DIVERGE_JUMP * avg) * Math.max(0, arcAt(uHere) - sw);
+      }
+      // Diverged: the fill stops at this slice, and the sample gives no cross-section points from here on (its match
+      // may lag far behind, beside an earlier stretch it no longer follows).
+      if (d > CONE_COHERENT * Math.min(radius[at], radius[i]) || fast) { coherent = Math.min(coherent, i); past = true; u[i] = NaN; continue; }
+      reach[i] = Math.max(reach[i], d);
       // The same-time chord from the centre to the sample runs across the track (not along the curve) when it is
       // little longer than the sample's distance from the centre flight.
       const chord = Math.hypot(P[o] - C(i, 0), P[o + 1] - C(i, 1), P[o + 2] - C(i, 2));
@@ -467,22 +528,30 @@ export function coneFillGeometry(paths: readonly FramePath[], opts: { center?: F
   for (let v = 0; v < K * n; v++) t[v] = v % K === m ? 0 : 1;
   const index: number[] = [];
   const present = new Uint8Array(m * n);
-  for (let i = 0; i < n; i++) {
+  const D = (u: number, v: number) => Math.hypot(points[3 * u] - points[3 * v], points[3 * u + 1] - points[3 * v + 1], points[3 * u + 2] - points[3 * v + 2]);
+  // Push a triangle unless one of its edges is far longer than its slice's local scale (never bridging).
+  const push = (i: number, a: number, b: number, c: number) => {
+    const scale = CONE_TRIANGLE_GUARD * (Math.max(reach[i], reach[Math.min(n - 1, i + 1)]) + step[i]);
+    if (Math.max(D(a, b), D(b, c), D(c, a)) > scale) return;
+    index.push(a, b, c);
+  };
+  for (let i = 0; i < coherent; i++) {
     const c0 = K * i + m;
     for (let j = 0; j < m; j++) present[m * i + j] = has[m * i + j] | across[m * i + j];
     // The tube (cross-section points) and, where they run across the track, the same-time chords (offset m + 1).
     for (const [off, ok] of [[0, has], [m + 1, across]] as const) {
-      if (i < n - 1) {
+      if (i < coherent - 1) {
         for (let j = 0; j < m; j++) {
           if (!ok[m * i + j] || !ok[m * (i + 1) + j]) continue;
           const s0 = K * i + off + j, s1 = s0 + K;
-          index.push(c0, s0, s1, c0, s1, c0 + K);
+          push(i, c0, s0, s1);
+          push(i, c0, s1, c0 + K);
         }
       }
-      for (const [a, b] of edges) if (ok[m * i + a] && ok[m * i + b]) index.push(c0, K * i + off + a, K * i + off + b);
+      for (const [a, b] of edges) if (ok[m * i + a] && ok[m * i + b]) push(i, c0, K * i + off + a, K * i + off + b);
     }
   }
-  return { points, t, index: Uint32Array.from(index), perRing: K, rings: n, times, samples: m, present };
+  return { points, t, index: Uint32Array.from(index), perRing: K, rings: n, times, samples: m, present, coherent };
 }
 
 /** The cone fill (coneFillGeometry) in pieces of at most `ringsPerPiece` slices, anchored at their first centre. */
