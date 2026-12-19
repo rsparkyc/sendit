@@ -614,7 +614,7 @@ material once the page is idle. Only the five small Uranian moons stay flat-colo
 Way's glow (from a NASA star map), about 190 kB together, stored in ICRF directions and turned by the
 plotting frame's axes and the camera's rotation only: no parallax, behind everything, no depth. In a surface or
 rotating frame the sky turns, as it should. Strength presets (`subtle`, `medium`, `strong`) are in
-`SKY_STRENGTHS`; the default is `DEFAULT_SKY_STRENGTH`. Try one from the console with
+`SKY_STRENGTHS`; the default, `subtle`, is `DEFAULT_SKY_STRENGTH`. Try one from the console with
 `sendit.scene.sky.strength = 'strong'` and then move the camera. Assets: `scripts/make-sky.py`; sources and
 licenses: `src/assets/sky/CREDITS.md`.
 

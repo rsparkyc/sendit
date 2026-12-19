@@ -22,14 +22,14 @@ export interface SkyStrength {
   readonly magLimit: number;
 }
 
-/** How strong the sky is. The one place to tune it. */
+/** How strong the sky is. The one place to tune it. The owner chose `subtle` (PR #186). */
 export const SKY_STRENGTHS = {
   subtle: { milkyWay: 0.2, star: 0.1, magLimit: 5.5 },
   medium: { milkyWay: 0.34, star: 0.15, magLimit: 6 },
   strong: { milkyWay: 0.53, star: 0.22, magLimit: 6.5 },
 } as const satisfies Record<string, SkyStrength>;
 export type SkyStrengthName = keyof typeof SKY_STRENGTHS;
-export const DEFAULT_SKY_STRENGTH: SkyStrengthName = 'medium';
+export const DEFAULT_SKY_STRENGTH: SkyStrengthName = 'subtle';
 
 /** Background under the sky (also the renderer's clear color). */
 export const SKY_BG = 0x05070b;

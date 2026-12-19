@@ -57,7 +57,7 @@ test('stars are drawn at their true directions, and the Milky Way toward the gal
     const p = await look(ra, dec);
     expect(p, name).not.toBeNull();
     expect(p!.off, `${name}: brightest pixel within 2.5 px of its direction (${JSON.stringify(p)})`).toBeLessThan(2.5);
-    expect(p!.peak, name).toBeGreaterThan(80); // background is under 30; a star centered between pixels peaks at about half
+    expect(p!.peak - p!.mean, `${name} stands out from the sky`).toBeGreaterThan(40); // a star centered between pixels peaks at about half
   }
   const bulge = await look(271.5, -28.5); // the Large Sagittarius Star Cloud, by the galactic center
   const pole = await look(192.86, 27.13); // the north galactic pole: no Milky Way

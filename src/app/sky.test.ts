@@ -5,7 +5,7 @@ import { computeFrame, newFrameState, toFrame, type BodySnapshot, type FrameSpec
 import { bodyOrientation, displayPole } from './orientation';
 import { BODIES, bodyIndex, sourcedEphemeris } from './physics';
 import { calendarToTdb, parseCalendar } from './time';
-import { decodeStars, icrfDir, milkyWayUv, SKY_STRENGTHS, skyRotation, starColor, starsToMagnitude } from './sky';
+import { DEFAULT_SKY_STRENGTH, decodeStars, icrfDir, milkyWayUv, SKY_STRENGTHS, skyRotation, starColor, starsToMagnitude } from './sky';
 
 const FS = 'node:fs'; // not a literal: the app's tsconfig has no Node types
 const { readFileSync } = (await import(/* @vite-ignore */ FS)) as { readFileSync(p: URL): Uint8Array };
@@ -125,7 +125,8 @@ describe.skipIf(!core)('the Sun among the stars (the app\'s own ephemeris)', () 
   });
 });
 
-it('strength presets grow in order', () => {
+it('strength presets grow in order, and the default is the faintest', () => {
+  expect(DEFAULT_SKY_STRENGTH).toBe('subtle');
   const { subtle, medium, strong } = SKY_STRENGTHS;
   for (const k of ['milkyWay', 'star', 'magLimit'] as const) {
     expect(subtle[k]).toBeLessThan(medium[k]);
