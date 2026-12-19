@@ -513,11 +513,13 @@ test('flyby chain: square plots at every width, and no body name cut off', async
   await page.getByRole('button', { name: 'Transfer planner…' }).click();
   const pl = page.locator('.planner');
   await pl.getByRole('tab', { name: 'Flyby chain' }).click();
-  for (const b of ['Mercury', 'Neptune', 'Mars', 'Jupiter', 'Saturn']) await pl.getByRole('button', { name: `Add ${b} to the end of the chain` }).click();
+  // Enough stops to wrap, inner planets only: an outer one has the page load decades of planet positions.
+  for (const b of ['Mercury', 'Venus', 'Earth', 'Mars', 'Earth']) await pl.getByRole('button', { name: `Add ${b} to the end of the chain` }).click();
   await expect(pl.locator('canvas.pl-legplot')).toHaveCount(7);
   for (const width of [1024, 1280, 1440, 1920, 2560]) {
+    // Sizes are layout alone: no need to wait for the plots to be drawn.
     await page.setViewportSize({ width, height: 1000 });
-    await plotsReady(pl);
+    expect(await page.evaluate(() => innerWidth)).toBe(width);
     const m = await pl.evaluate((root) => ({
       // The plotting area is the box inside the axis labels' padding.
       plots: [...root.querySelectorAll('.pl-plot-box')].map((b) => { const s = getComputedStyle(b); return [parseFloat(s.width), parseFloat(s.height)]; }),
@@ -533,6 +535,7 @@ test('flyby chain: square plots at every width, and no body name cut off', async
       }),
       spill: [...root.querySelectorAll<HTMLElement>('.pl-stop, .pl-legplot-card')].filter((c) => c.scrollWidth > c.offsetWidth).length,
     }));
+    expect([m.plots.length, m.pickers.length]).toEqual([7, 8]);
     for (const [w, h] of m.plots) {
       expect(Math.abs(w - h)).toBeLessThan(0.1);
       expect(w).toBeGreaterThan(300);
