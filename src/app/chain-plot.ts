@@ -1,6 +1,6 @@
 /**
  * One leg's porkchop in the Flyby chain tab: the plot window (pure), and the
- * canvas with its draggable dot. The numbers come from planning/chain-grid.ts;
+ * canvas with its dot (dragged, or moved with the arrow keys). The numbers come from planning/chain-grid.ts;
  * chain-editor.ts decides what a drag moves.
  */
 import { el } from './dom';
@@ -11,13 +11,13 @@ import { DAY } from './time';
 // -- Window (pure) --------------------------------------------------------------------
 
 /** Cells per plot. */
-export const NX = 72;
-export const NY = 56;
+export const NX = 64;
+export const NY = 64;
 export type Zoom = 'wide' | 'closer' | 'close';
 export type ColorMode = 'chain' | 'leg';
-const ZOOM: Record<Zoom, { sx: number; y: number }> = { wide: { sx: 5, y: 1 }, closer: { sx: 3, y: 2 }, close: { sx: 1, y: 4 } };
+const ZOOM: Record<Zoom, { sx: number; y: number }> = { wide: { sx: 6, y: 1 }, closer: { sx: 3, y: 2 }, close: { sx: 1, y: 4 } };
 /** Cells kept between the dot and the plot's edges (x, y). */
-const MARGIN = [6, 4] as const;
+const MARGIN = [5, 5] as const;
 
 /**
  * A plot's window around its dot (departure as a day number, flight time in days). Steps are whole days and the
@@ -85,6 +85,9 @@ const DARK = '#05070b';
 const GREEN = '#7dffb0';
 /** A press this close to the dot (CSS px) takes hold of it; farther away the dot jumps to the press. */
 const GRAB = 14;
+/** Days an arrow key moves the dot, alone and with Shift. */
+const KEY_DAYS = [1, 10] as const;
+const ARROWS: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 
 export interface Dot {
   /** Departure of the leg, s TDB. */
@@ -106,6 +109,8 @@ export interface PlotEvents {
   /** The dot dragged to a departure (s TDB) and a flight time (s). */
   move(dep: number, tof: number): void;
   end(): void;
+  /** An arrow key moved the dot by whole days on one axis; `repeat` while the key is held. */
+  nudge(dep: number, tof: number, repeat: boolean): void;
   hover(cell: number | null): void;
 }
 
@@ -141,7 +146,10 @@ function sized(cv: HTMLCanvasElement, w: number, h: number, dpr: number): Canvas
 }
 
 export class LegPlot {
+  /** The canvas and, over its dot, the knob that takes keyboard focus. Sized so the plotting area is square. */
+  readonly root: HTMLElement;
   readonly canvas: HTMLCanvasElement;
+  private readonly knob: HTMLElement;
   /** Axes shown now; the grid drawn may still be an older window's, shifted into place. */
   win: GridWindow;
   grid: LegGrid | null = null;
@@ -157,8 +165,18 @@ export class LegPlot {
 
   constructor(leg: number, win: GridWindow, on: PlotEvents) {
     this.win = win;
-    this.canvas = el('canvas', { className: 'pl-legplot', title: `Leg ${leg} porkchop plot`, ariaLabel: `Porkchop plot of leg ${leg}: departure date across, flight time up. The two sliders below it set the same values.` });
+    this.canvas = el('canvas', { className: 'pl-legplot', title: `Leg ${leg} porkchop plot`, ariaLabel: `Porkchop plot of leg ${leg}: departure date across, flight time up.` });
     this.canvas.setAttribute('role', 'img');
+    this.knob = el('div', { className: 'pl-dot', tabIndex: 0, role: 'slider', ariaLabel: `Leg ${leg} dot: left and right arrows change the ${leg === 1 ? 'departure' : 'flyby'} date, up and down the flight time, a day at a time, ${KEY_DAYS[1]} days with Shift` });
+    this.root = el('div', { className: 'pl-plot-box' }, this.canvas, this.knob);
+    this.root.style.padding = `${PAD.t}px ${PAD.r}px ${PAD.b}px ${PAD.l}px`;
+    this.knob.addEventListener('keydown', (e) => {
+      const a = ARROWS[e.key];
+      if (!a || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      const days = KEY_DAYS[e.shiftKey ? 1 : 0];
+      if (!this.dragging) on.nudge(a[0] * days, a[1] * days, e.repeat);
+    });
     let grab: { x: number; y: number; dep: number; tof: number } | null = null;
     const at = (e: PointerEvent) => {
       const r = this.canvas.getBoundingClientRect();
@@ -183,6 +201,8 @@ export class LegPlot {
     };
     this.canvas.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
+      // The arrow keys carry on from where the pointer leaves the dot.
+      this.knob.focus({ preventScroll: true });
       const p = at(e);
       const g = this.geom();
       const near = Math.hypot(p.x - g.px(timeDay(this.dot.dep)), p.y - g.py(this.dot.tof / DAY)) <= GRAB;
@@ -192,6 +212,8 @@ export class LegPlot {
       on.start();
       move(e);
     });
+    // The press would move focus off the dot again.
+    this.canvas.addEventListener('mousedown', (e) => e.preventDefault());
     this.canvas.addEventListener('pointermove', move);
     const end = () => {
       if (!grab) return;
@@ -266,6 +288,7 @@ export class LegPlot {
     const y = g.py(tof);
     // Where the dot is, CSS px: browser tests take hold of it there.
     this.canvas.dataset.dot = `${x.toFixed(1)},${y.toFixed(1)}`;
+    this.knob.style.translate = `${x.toFixed(1)}px ${y.toFixed(1)}px`;
     // Same arrival date: departure + flight time is constant along this diagonal.
     c.setLineDash([5, 5]);
     c.lineWidth = 1.5;
@@ -311,6 +334,14 @@ export class LegPlot {
     c.strokeStyle = 'rgba(140,160,190,0.5)';
     c.strokeRect(PAD.l, PAD.t, g.pw, g.ph);
     this.axes(c, g);
+  }
+
+  /** What a screen reader says the dot is at: flight time in whole days within the plot's axis, and both dates as text. */
+  setValue(days: number, text: string): void {
+    const w = this.win;
+    for (const [k, v] of [['valuemin', w.y0], ['valuemax', w.y0 + (w.ny - 1) * w.sy], ['valuenow', days], ['valuetext', text]] as const) {
+      if (this.knob.getAttribute(`aria-${k}`) !== String(v)) this.knob.setAttribute(`aria-${k}`, String(v));
+    }
   }
 
   private axes(c: CanvasRenderingContext2D, g: ReturnType<LegPlot['geom']>): void {

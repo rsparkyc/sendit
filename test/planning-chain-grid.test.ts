@@ -5,10 +5,19 @@ import { realEphemeris } from './helpers/real-world';
 import { J2000_BODIES } from '../src/physics/solar-system';
 import { utcToTdb } from '../src/planning/bodies';
 import { evaluateChain, type LegSpec } from '../src/planning/flyby';
-import { ChainSolver, cheapestCell, dayTime, GridJob, minStopDeparture, nearestWithinBudget, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ChainSpec, type GridWindow, type LegGrid, type ReturnTimes } from '../src/planning/chain-grid';
+import { ChainSolver, cheapestCell, dayTime, GridJob, moveStop, nearestWithinBudget, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type Chain, type ChainSpec, type GridWindow, type LegGrid, type ReturnTimes } from '../src/planning/chain-grid';
 
 const DAY = 86400;
 const MIN = 5 * DAY;
+
+/** Earliest time leg k can leave with earlier stops fixed (-Infinity for the first leg). */
+function minStopDeparture(times: readonly number[], resonant: readonly boolean[], k: number, minTof: number, r: ReturnTimes): number {
+  const p = stretchedLeg(resonant, k);
+  if (p < 0) return -Infinity;
+  let t = times[p] + minTof;
+  for (let i = p + 1; i < k; i++) t = r.after(i, t);
+  return t;
+}
 
 describe('chain coupling', () => {
   const none: ReturnTimes = { after: () => NaN, before: () => NaN };
@@ -59,6 +68,63 @@ describe('chain coupling', () => {
     expect(nearestWithinBudget([g], t, 5)).toEqual({ leg: 0, cell: 1 });
     expect(nearestWithinBudget([g], t, 6)).toEqual({ leg: 0, cell: 5 });
     expect(nearestWithinBudget([g], t, 3.5)).toBeNull();
+  });
+});
+
+describe('reordering stops', () => {
+  const plain: LegSpec = { type: 'auto' };
+  const long: LegSpec = { type: 'long', revs: 1, branch: 'left' };
+  const short: LegSpec = { type: 'short' };
+  const res: LegSpec = { resonance: { m: 2, n: 1 }, crank: 0.5 };
+  /** A chain from stop names, flight times (days) and legs, launched on day 7. */
+  const chain = (names: string, tofs: number[], legs: LegSpec[]): Chain => {
+    const times = [7 * DAY];
+    for (const f of tofs) times.push(times[times.length - 1] + f * DAY);
+    return { seq: names.split(' '), times, legs };
+  };
+  /** New legs fly for 1000 days, so they are easy to tell. */
+  const moved = (c: Chain, from: number, to: number) => {
+    const m = moveStop(c, from, to, () => 1000 * DAY);
+    return { seq: m.seq.join(' '), start: m.times[0] / DAY, tofs: m.times.slice(1).map((t, i) => (t - m.times[i]) / DAY), legs: m.legs };
+  };
+
+  it('keeps the launch date and every leg whose two stops stay next to each other in order; the rest are new', () => {
+    const c = chain('earth venus mars jupiter', [100, 200, 300], [long, short, long]);
+    expect(moved(c, 3, 0)).toEqual({ seq: 'jupiter earth venus mars', start: 7, tofs: [1000, 100, 200], legs: [plain, long, short] });
+    expect(moved(c, 0, 3)).toEqual({ seq: 'venus mars jupiter earth', start: 7, tofs: [200, 300, 1000], legs: [short, long, plain] });
+    // Swapping neighbors turns their leg round: that is a new leg too.
+    expect(moved(c, 1, 2)).toEqual({ seq: 'earth mars venus jupiter', start: 7, tofs: [1000, 1000, 1000], legs: [plain, plain, plain] });
+    // The input is left alone (it goes on the Undo list).
+    expect(c).toEqual(chain('earth venus mars jupiter', [100, 200, 300], [long, short, long]));
+  });
+
+  it('asks for a new leg by its bodies', () => {
+    const asked: string[] = [];
+    moveStop(chain('earth venus mars', [100, 200], [plain, plain]), 2, 0, (a, b) => (asked.push(`${a} ${b}`), DAY));
+    expect(asked).toEqual(['mars earth']);
+  });
+
+  it('a leg between the same two bodies is kept even when the stops were others; each is used once', () => {
+    // The first Earth goes between Venus and the second Earth: Venus to Earth is there as before.
+    expect(moved(chain('earth venus earth jupiter', [100, 200, 300], [long, short, long]), 0, 1)).toEqual({ seq: 'venus earth earth jupiter', start: 7, tofs: [200, 1000, 300], legs: [short, plain, long] });
+    expect(moved(chain('earth venus mars earth venus', [100, 200, 300, 400], [long, short, short, long]), 2, 4).tofs).toEqual([100, 1000, 400, 200]);
+  });
+
+  it('does nothing when the order of bodies stays the same', () => {
+    const c = chain('earth earth venus', [100, 200], [long, short]);
+    expect(moveStop(c, 1, 1, () => DAY)).toBe(c);
+    expect(moveStop(c, 0, 1, () => DAY)).toBe(c);
+  });
+
+  it('a resonant return moves with its two stops; as the first leg, or with another body in between, it is a plain leg again', () => {
+    const c = chain('venus earth earth mars', [100, 730, 300], [short, res, long]);
+    expect(moved(c, 3, 0)).toEqual({ seq: 'mars venus earth earth', start: 7, tofs: [1000, 100, 730], legs: [plain, short, res] });
+    expect(moved(c, 0, 3)).toEqual({ seq: 'earth earth mars venus', start: 7, tofs: [730, 300, 1000], legs: [plain, long, plain] });
+    expect(moved(c, 0, 2)).toEqual({ seq: 'earth earth venus mars', start: 7, tofs: [730, 1000, 1000], legs: [plain, plain, plain] });
+    // Earth to Mars is still there, from the other Earth.
+    expect(moved(c, 3, 2).legs).toEqual([short, long, plain]);
+    // Bodies that become neighbors start as a plain leg, as when a stop is added.
+    expect(moved(chain('earth venus earth', [100, 200], [long, short]), 1, 0)).toEqual({ seq: 'venus earth earth', start: 7, tofs: [200, 1000], legs: [short, plain] });
   });
 });
 

@@ -878,11 +878,25 @@ html:not(.touch) .planner .pl-chain .pl-btn, html:not(.touch) .planner .pl-chain
 .planner .pl-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .planner .pl-chips-label { color: var(--muted); font-size: 12px; }
 .planner .pl-chip { min-height: 44px; padding: 4px 12px; border-radius: 22px; }
-.planner .pl-stops { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 8px; }
-.planner .pl-stop { display: grid; grid-template-columns: 5em minmax(0, 1fr) 44px; gap: 6px; align-items: center; padding: 6px; border: 1px solid var(--line); border-radius: 6px; }
+.planner .pl-stops { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 10px; }
+/* The body picker is never narrower than its longest name (an <option> cut off looks like another word). */
+.planner .pl-stop { position: relative; display: grid; grid-template-columns: max-content minmax(max-content, 1fr) 36px; gap: 6px; align-items: center; padding: 6px; border: 1px solid var(--line); border-radius: 6px; }
 /* The date gets its own line: squeezed into the first one it was too narrow to show the year. */
 .planner .pl-stop > input[type="date"] { grid-column: 1 / -1; }
-.planner .pl-stop-n { font-size: 12px; color: var(--muted); }
+.planner .pl-stop .pl-rm { min-width: 0; padding-left: 0; padding-right: 0; }
+/* Stop order (stop-drag.ts): the grip, the card being dragged, and a bar where it would land. */
+.planner .pl-grip { display: flex; gap: 6px; align-items: center; min-height: 34px; padding: 0 6px 0 4px; font: inherit; font-size: 12px; color: var(--muted); background: none; border: 0; border-radius: 4px; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+.planner .pl-grip:hover { color: var(--fg); background: rgba(255, 255, 255, 0.07); }
+.planner .pl-grip-dots { font-size: 16px; line-height: 1; }
+.planner .pl-stop.dragging { z-index: 2; background: var(--panel); border-color: var(--accent); opacity: 0.85; }
+.planner .pl-stop.dragging .pl-grip { cursor: grabbing; }
+.planner .pl-stop[data-drop] { border-color: var(--accent); }
+.planner .pl-stop[data-drop]::after { content: ''; position: absolute; z-index: 3; background: var(--accent); border-radius: 2px; inset: -1px auto -1px auto; width: 4px; }
+.planner .pl-stop[data-drop="before"]::after { left: -8px; }
+.planner .pl-stop[data-drop="after"]::after { right: -8px; }
+.planner .pl-stop[data-drop="above"]::after, .planner .pl-stop[data-drop="below"]::after { inset: auto -1px; width: auto; height: 4px; }
+.planner .pl-stop[data-drop="above"]::after { top: -8px; }
+.planner .pl-stop[data-drop="below"]::after { bottom: -8px; }
 .planner .pl-chain-bar { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: end; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
 .planner .pl-chain-bar > label { flex: 1 1 15rem; max-width: 24rem; }
 .planner .pl-budget-out { min-width: 5.5em; font-family: var(--mono); color: var(--fg); }
@@ -896,19 +910,26 @@ html:not(.touch) .planner .pl-chain .pl-btn, html:not(.touch) .planner .pl-chain
 .planner .pl-sw.arr { height: 0; border-top: 2px dashed #fff; vertical-align: 4px; }
 .planner .pl-sw.match { height: 0; border-top: 3px solid #fff; vertical-align: 4px; }
 .planner .pl-x { color: var(--accent); }
-.planner .pl-legplots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 12px; align-items: start; }
-.planner .pl-legplot-card { display: grid; gap: 8px; align-content: start; padding: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
-.planner .pl-leg-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.planner .pl-legplots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 12px; align-items: start; }
+.planner .pl-legplot-card { max-width: 500px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; padding: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.planner .pl-leg-head { min-height: 34px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .planner .pl-leg-at { min-height: 68px; padding: 8px 10px; font-size: 12px; background: rgba(255, 255, 255, 0.04); border-radius: 4px; }
 .planner .pl-leg-at b { font-size: 13px; font-weight: 600; }
 .planner .pl-leg-at b.bad { font-size: inherit; }
-.planner .pl-legplot { display: block; width: 100%; height: 320px; touch-action: none; cursor: crosshair; }
+/* The padding (chain-plot.ts) holds the axis labels; what it leaves is the plotting area, a square. */
+.planner .pl-plot-box { position: relative; box-sizing: content-box; aspect-ratio: 1; }
+.planner .pl-legplot { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+/* Takes the keyboard focus for the dot the canvas draws. */
+.planner .pl-dot { position: absolute; left: -13px; top: -13px; width: 26px; height: 26px; border-radius: 50%; pointer-events: none; }
+.planner .pl-dot:focus { outline: 3px solid var(--accent); outline-offset: 0; box-shadow: 0 0 0 5px rgba(5, 7, 11, 0.7); }
 .planner .pl-leg-read { min-height: 2.8em; font: 12px/1.4 var(--mono); color: var(--muted); }
-.planner .pl-leg-slider { display: grid; grid-template-columns: 6em minmax(0, 1fr) 6.5em; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
-.planner .pl-leg-out { font-family: var(--mono); color: var(--fg); text-align: right; }
+.planner .pl-leg-dates { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; font-size: 13px; color: var(--muted); }
+.planner .pl-leg-dates b { font-family: var(--mono); font-weight: 400; color: var(--fg); }
 .planner .pl-leg-info { font-size: 12px; color: var(--muted); }
 .planner .pl-leg-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .planner .pl-leg-controls select { flex: 1 1 10rem; width: auto; }
+/* A resonant leg's choices are long sentences: one per line. */
+.planner .pl-legplot-card[data-kind="resonant"] .pl-leg-controls select { flex-basis: 100%; }
 .planner .pl-crank-row { min-width: 12rem; flex: 1 1 100%; }
 .planner .pl-crank-out { min-width: 6.5em; font-variant-numeric: tabular-nums; }
 .planner .pl-slider-row { display: flex; gap: 8px; align-items: center; }

@@ -79,13 +79,40 @@ export function setDeparture(times: readonly number[], resonant: readonly boolea
   return build(times[0], f, resonant, r);
 }
 
-/** Earliest time leg k can leave with earlier stops fixed (-Infinity for the first leg). */
-export function minStopDeparture(times: readonly number[], resonant: readonly boolean[], k: number, minTof: number, r: ReturnTimes): number {
-  const p = stretchedLeg(resonant, k);
-  if (p < 0) return -Infinity;
-  let t = times[p] + minTof;
-  for (let i = p + 1; i < k; i++) t = r.after(i, t);
-  return t;
+/** Leg k (0-based) may be a resonant return: it needs the same body at both ends and an incoming leg. */
+export const resonantAllowed = (seq: readonly string[], k: number): boolean => k >= 1 && seq[k] === seq[k + 1];
+
+/** The legs' settings with every resonance that is no longer possible back to a plain leg. */
+export const dropBadResonances = (seq: readonly string[], legs: readonly LegSpec[]): LegSpec[] =>
+  legs.map((l, k) => (l.resonance && !resonantAllowed(seq, k) ? { type: 'auto' } : l));
+
+/** A chain's stops, when it is at each (s), and its legs' settings. */
+export interface Chain {
+  seq: string[];
+  times: number[];
+  legs: LegSpec[];
+}
+
+/**
+ * Move stop `from` to place `to` (0-based). The launch keeps its date. A leg that still joins the same two stops in
+ * the same order keeps its flight time and settings, and so does one between other stops of the same two bodies; any
+ * other leg is a new plain one that flies for `tof` of its bodies, s. The same chain object when the order of bodies
+ * does not change. Resonant returns keep their old length here: `retime` puts them on their exact dates.
+ */
+export function moveStop(c: Chain, from: number, to: number, tof: (a: string, b: string) => number): Chain {
+  const order = c.seq.map((_, i) => i);
+  order.splice(to, 0, ...order.splice(from, 1));
+  const seq = order.map((i) => c.seq[i]);
+  if (seq.every((id, i) => id === c.seq[i])) return c;
+  const old = tofsOf(c.times);
+  // Each new leg's old one: the one between the same stops first, then one between the same bodies that is left.
+  const source = c.legs.map((_, k) => (order[k + 1] === order[k] + 1 ? order[k] : -1));
+  source.forEach((s, k) => {
+    if (s < 0) source[k] = c.legs.findIndex((_, j) => !source.includes(j) && c.seq[j] === seq[k] && c.seq[j + 1] === seq[k + 1]);
+  });
+  const times = [c.times[0]];
+  source.forEach((s, k) => times.push(times[k] + (s < 0 ? tof(seq[k], seq[k + 1]) : old[s])));
+  return { seq, times, legs: dropBadResonances(seq, source.map((s) => (s < 0 ? { type: 'auto' } : c.legs[s]))) };
 }
 
 // -- Solver -----------------------------------------------------------------------
