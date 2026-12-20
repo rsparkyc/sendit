@@ -2017,8 +2017,8 @@ function phaseAt(t: number): string {
 /**
  * Vertex window drawn bright around the time cursor: when the craft is on a
  * bound orbit whose period is short against the drawn path (a parking orbit
- * wrapped dozens of times), the quarter revolution before the cursor and one
- * revolution after it; the rest is drawn faint. "Show all revolutions" in
+ * wrapped dozens of times), the revolution last flown (or before the cursor,
+ * when it is in the past) and one revolution after it; the rest is drawn faint. "Show all revolutions" in
  * the View panel turns this off.
  */
 function revolutionWindow(t: number, times: Float64Array | number[], scVisible: boolean): [number, number] {
@@ -2044,7 +2044,7 @@ function revolutionWindow(t: number, times: Float64Array | number[], scVisible: 
     }
     return Math.max(0, lo - 1);
   };
-  return [idx(t - 0.25 * P), idx(t + 1.05 * P) + 1];
+  return [idx(Math.min(t, nowT(store.get())) - P), idx(t + 1.05 * P) + 1];
 }
 let lastRender = 0;
 /** Frames that only moved the glow (not counted in renderCount), when the last one was drawn, and whether it showed any. */

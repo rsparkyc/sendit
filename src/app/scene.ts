@@ -336,7 +336,7 @@ export class SceneView {
     }
     this.trajectoryMaterial = new THREE.LineBasicMaterial({ color: MAP.coast, transparent: true, opacity: 0.9, depthWrite: false });
     this.trajectory = new AnchoredLine(this.trajectoryMaterial);
-    this.trajectoryPast = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.coastPast, transparent: true, opacity: 0.8, depthWrite: false }));
+    this.trajectoryPast = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.coastPast, transparent: true, opacity: 1, depthWrite: false }));
     this.burnArcs = new ThickAnchoredLine((color) => new LineMaterial({ color, linewidth: BURN_ARC_PX, worldUnits: false, transparent: true, opacity: 0.95, depthWrite: false }));
     this.planned = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.planned, transparent: true, opacity: 0.95, depthWrite: false }));
     // Its own material: the coast carries no glow (the craft is planned to fly the blue line).
@@ -353,6 +353,9 @@ export class SceneView {
     this.plannedFaint = new AnchoredLine(far(MAP.planned));
     this.coastFaint = new AnchoredLine(far(MAP.coast));
     this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarAfter.group, this.coastFaint.group, this.plannedFaint.group, this.bandFills.group, this.bandLines.group, this.coast.group, this.planned.group, this.burnArcs.group);
+    // What was flown stays on top of what is ahead: on a closed orbit the coast runs over the same ellipse and would hide it.
+    this.trajectoryPast.group.renderOrder = 1;
+    this.burnArcs.group.renderOrder = 2;
     this.glow = [...this.paths.map(glowUniform), glowUniform()];
     this.light = new THREE.PointLight(0xffffff, 3, 0, 0);
     this.scene.add(this.light, new THREE.AmbientLight(0xffffff, 0.06));
