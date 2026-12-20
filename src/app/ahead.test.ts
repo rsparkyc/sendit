@@ -90,7 +90,16 @@ describe('how far off a closest approach can be (#206)', () => {
     const x = new Float64Array(14); // a straight pass at 3 past the body, sampled only at its ends
     x.set([0, -100, 3, 0, 20, 0, 0], 0);
     x.set([10, 100, 3, 0, 20, 0, 0], 7);
-    expect(closestDistance(x)).toBeCloseTo(3, 6);
+    expect(closestDistance(x, 5)).toBeCloseTo(3, 6);
+    // Two passes, at 3 and at 1: the one near the time asked for. Leaving for good, or hitting at the end.
+    const two = new Float64Array(28);
+    two.set([0, -100, 3, 0, 20, 0, 0], 0);
+    two.set([10, 100, 3, 0, 20, 0, 0], 7);
+    two.set([20, 100, 1, 0, -20, 0, 0], 14);
+    two.set([30, -100, 1, 0, -20, 0, 0], 21);
+    expect([closestDistance(two, 4), closestDistance(two, 26)].map((v) => +v.toFixed(6))).toEqual([3, 1]);
+    expect(closestDistance(two.subarray(7, 14), 10)).toBeCloseTo(Math.hypot(100, 3), 9);
+    expect(closestDistance(two.subarray(0, 7), 0)).toBeCloseTo(Math.hypot(100, 3), 9);
   });
   it('gives an event the range of its own encounter', () => {
     const s = { coast: null, encounters: [{ body: 'moon', t: 5000, lo: 1e6, hi: 3e6 }] };

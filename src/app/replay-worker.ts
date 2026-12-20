@@ -225,7 +225,7 @@ async function runBand(job: NonNullable<typeof pendingBand>): Promise<void> {
         out.forEach((o, i) => o.push(cutSamples(x, parts[i].t0 === job.now ? before(x, job.now) : parts[i].t0, parts[i].t1, max, AHEAD_MAX_SKIP)));
         lows?.forEach((l, i) => {
           const e = job.encounters[i];
-          const d = closestDistance(engine.relative(BODIES.findIndex((b) => b.id === e.body), e.a, e.b, 4000));
+          const d = closestDistance(engine.relative(BODIES.findIndex((b) => b.id === e.body), e.a, e.b, 4000), e.t);
           if (Number.isFinite(d)) l.push(d - BODIES.find((b) => b.id === e.body)!.refRadius);
         });
       }
@@ -396,7 +396,10 @@ async function runCore(job: RunJob, def: MissionDefinition | null, engine: CoreE
     post({ type: 'coast', id: job.id, k, coast }, coast ? [coast.buffer] : []);
   }
   const t = plan.epoch + (job.now ?? 0);
-  pendingBand = { id: job.id, plan, k, levels: tracking?.levels ?? [], now: t, finalT: r.result.finalT, center: r.samples.slice(), encounters: encountersAhead(r.result.events, t, plan.epoch + plan.duration) };
+  // Passes before the first burn whose error is not known are certain.
+  const open = tracking?.levels.findIndex((l) => l !== KNOWN) ?? -1;
+  const unsure = plan.burns[open >= 0 ? open : k];
+  pendingBand = { id: job.id, plan, k, levels: tracking?.levels ?? [], now: t, finalT: r.result.finalT, center: r.samples.slice(), encounters: encountersAhead(r.result.events, Math.max(t, unsure ? plan.epoch + unsure.start + unsure.duration : Infinity), plan.epoch + plan.duration) };
   post({ type: 'result', id: job.id, result: r.result, evaluation: r.evaluation, samples: r.samples, ms, preview: null, tracking }, [r.samples.buffer]);
   evictCore(engine, ks);
 }

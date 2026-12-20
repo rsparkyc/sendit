@@ -229,7 +229,7 @@ const MAX_PASSES = 3;
 const ENCOUNTER_DISTANCE = 2e9;
 const CLOSEST_KINDS: readonly string[] = ['periapsis', 'impact', 'atmosphere-entry'];
 
-/** The estimate's closest approaches after `t0` worth a range. */
+/** The estimate's closest approaches worth a range: after `t0`, the first time its errors are not known (a burn's cutoff, or now). */
 export function encountersAhead(events: readonly TrajectoryEvent[], t0: number, end: number): Encounter[] {
   const by = new Map<string, number[]>();
   for (const e of events) {
@@ -247,23 +247,32 @@ export function encountersAhead(events: readonly TrajectoryEvent[], t0: number, 
   return out.sort((x, y) => x.t - y.t).slice(0, MAX_ENCOUNTERS);
 }
 
-/** Smallest distance in a flight relative to a body (7 numbers per sample: t, position, velocity), by cubic Hermite between samples. */
-export function closestDistance(x: Float64Array): number {
-  let best = Infinity;
+/**
+ * Closest distance of the pass nearest in time to `t` in a flight relative to a body (7 numbers per sample: t, position,
+ * velocity), by cubic Hermite between samples. A flight still coming closer at its end (an impact) is closest there; one
+ * without a pass, wherever it is closest. A periapsis of the orbit it left long before is not the pass.
+ */
+export function closestDistance(x: Float64Array, t: number): number {
   const p = [0, 0, 0];
   const n = x.length / 7;
+  const r = (i: number) => Math.hypot(x[7 * i + 1], x[7 * i + 2], x[7 * i + 3]);
   const rv = (i: number) => x[7 * i + 1] * x[7 * i + 4] + x[7 * i + 2] * x[7 * i + 5] + x[7 * i + 3] * x[7 * i + 6];
+  let best = Infinity, off = Infinity, least = Infinity;
   for (let i = 0; i < n; i++) {
-    best = Math.min(best, Math.hypot(x[7 * i + 1], x[7 * i + 2], x[7 * i + 3]));
-    if (i + 1 >= n || !(rv(i) < 0 && rv(i + 1) > 0)) continue;
+    least = Math.min(least, r(i));
+    const pass = i + 1 < n ? rv(i) < 0 && rv(i + 1) >= 0 : rv(i) < 0;
+    if (!pass || Math.abs(x[7 * i] - t) >= off) continue;
+    off = Math.abs(x[7 * i] - t);
+    best = r(i);
+    if (i + 1 >= n) continue;
     const h = x[7 * i + 7] - x[7 * i];
-    for (let q = 1; q < 32; q++) {
+    for (let q = 1; q <= 32; q++) {
       const s = q / 32, s2 = s * s, s3 = s2 * s;
       for (let c = 0; c < 3; c++) p[c] = (2 * s3 - 3 * s2 + 1) * x[7 * i + 1 + c] + (s3 - 2 * s2 + s) * h * x[7 * i + 4 + c] + (3 * s2 - 2 * s3) * x[7 * i + 8 + c] + (s3 - s2) * h * x[7 * i + 11 + c];
       best = Math.min(best, Math.hypot(p[0], p[1], p[2]));
     }
   }
-  return best;
+  return Number.isFinite(best) ? best : least;
 }
 
 /** How far from the estimate the craft can be at t (absolute s), m; null when its position is known or not covered. */

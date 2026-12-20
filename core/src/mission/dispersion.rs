@@ -419,7 +419,7 @@ mod tests {
                 }
             }
             let k = (3 * n) as f64;
-            assert!((left - q.powi(level as i32)).abs() < 1e-12);
+            assert!((left - (0..level).fold(1.0, |f, _| f * q)).abs() < 1e-12);
             assert!((s / k).abs() < 0.02, "level {level}: unbiased");
             assert!((s2 / k - 1.0).abs() < 0.03, "level {level}: variance {} of the claimed", s2 / k);
             assert!((in1 as f64 / k - 0.683).abs() < 0.02, "level {level}: 1 sigma {}", in1 as f64 / k);
