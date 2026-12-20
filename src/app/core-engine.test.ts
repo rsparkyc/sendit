@@ -119,13 +119,13 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
     it('the coast leaves out the burns ahead; the band’s center run is the planned flight', () => {
       const planned = full(1);
       const end = cutoff(1) + 3600;
-      const coast = engine!.coast(plan, 1, end, 1e5)!;
+      const coast = engine!.coast(plan, 1, end + 5 * 86400, 1e5, 8)!;
       expect(coast[coast.length - 1], 'mass: burn 2 not flown').toBeGreaterThan(planned.samples[planned.samples.length - 1]);
       const p = [0, 0, 0], q = [0, 0, 0];
       const apart = (x: Float64Array, t: number) => { positionAt(x, t, p); positionAt(planned.samples, t, q); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
-      expect(apart(coast, start(1)), 'interpolated over a long step').toBeLessThan(50);
+      expect(apart(coast, start(1)), 'at ignition').toBeLessThan(1);
       expect(apart(coast, end)).toBeGreaterThan(1000);
-      expect(apart(engine!.cone(plan, 1, 8, end, 1e5, 1, 8)!, end)).toBeLessThan(1);
+      expect(apart(engine!.cone(plan, 1, 8, end + 5 * 86400, 1e5, 8, 8)!, end)).toBeLessThan(1);
     }, 120_000);
 
     it('the band compounds: past burn 2 it holds burn 1’s error carried on plus burn 2’s own; a burn behind the cursor adds none', () => {
@@ -134,17 +134,19 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
       const spread = (k: number, runs: number) => {
         full(k);
         const p = [0, 0, 0], q = [0, 0, 0];
-        positionAt(engine!.cone(plan, k, runs, t, 1e5, 1, runs)!, t, q);
+        // Flown past t: the samples stop at the last step before the end asked for.
+        const fly = (r: number) => engine!.cone(plan, k, r, start(2), 1e5, 8, runs)!;
+        positionAt(fly(runs), t, q);
         let sum = 0;
         for (let r = 0; r < runs; r++) {
-          positionAt(engine!.cone(plan, k, r, t, 1e5, 1, runs)!, t, p);
+          positionAt(fly(r), t, p);
           sum += (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2;
         }
         return Math.sqrt(sum / runs);
       };
       const both = spread(0, bandRuns(2)), second = spread(1, bandRuns(1));
       expect(second).toBeGreaterThan(0);
-      expect(both).toBeGreaterThan(second);
+      expect(both).toBeGreaterThan(1.2 * second);
     }, 120_000);
 
     it('resumes from the planned flight’s states after the scored replay that follows it', () => {

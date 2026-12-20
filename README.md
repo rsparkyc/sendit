@@ -1061,7 +1061,8 @@ is a pure function of them, so replay stays deterministic and the server checks 
   covers each leg's first three revolutions. Burns behind the cursor add nothing.
   It is flat rather than round: cutoff timing (along the thrust) outweighs pointing by 1.4 to 1
   at a 4 km/s injection, 3 to 1 at 600 m/s and 19 to 1 at a 6 m/s probe trim, and
-  an error along the track changes the period, so the spread keeps growing along the track.
+  the flight stretches that: an hour after the injection the spread's longest axis is 5 times the
+  next one, a day after it 12 times.
   The editor and the gizmo show each burn's 1σ precision in m/s.
 - **The planner reports the flight as flown** (#171). Refine and Target flyby design the
   burn for the exact flight, then judge it by the scoring replay with every burn's error:
