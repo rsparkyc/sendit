@@ -25,7 +25,8 @@
  */
 import { expect, it } from 'vitest';
 import { CAMPAIGN } from '../../src/mission/campaign';
-import { encodePlan, makePlan, type MissionPlan } from '../../src/mission/plan';
+import { encodePlan, type MissionPlan } from '../../src/mission/plan';
+import { carryOver } from '../../src/mission/seeds';
 import { initialMissionPlan } from '../../src/mission/objectives';
 import { solutionPlan, SOLUTIONS } from '../../test/helpers/campaign-solutions';
 import { createEngine } from '../../server/leaderboard/engine';
@@ -65,7 +66,7 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
   const enc = (name: string, p: MissionPlan, id: string, version: string) => {
     let s: string;
     try {
-      s = encodePlan(p);
+      s = encodePlan(carryOver(p));
     } catch {
       return; // the encoder refuses it: cannot be submitted
     }
@@ -75,7 +76,7 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
     const ver = String(m.version);
     for (const site of Object.keys(SOLUTIONS[m.id] ?? {})) {
       const base = solutionPlan(m, site, fp);
-      const s = encodePlan(base);
+      const s = encodePlan(carryOver(base));
       sub(`${m.id}/${site}`, s, m.id, ver);
       if (site !== (m.start.kind === 'launch' ? m.start.site : '')) continue;
       sub(`${m.id}: numeric version`, s, m.id, m.version);
@@ -88,7 +89,7 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
       enc(`${m.id}: heavier`, { ...base, spacecraft: { ...base.spacecraft, wetMass: base.spacecraft.wetMass + 1 } }, m.id, ver);
       const lastB = base.burns[base.burns.length - 1];
       const extra = { ...lastB, start: lastB.start + lastB.duration + 600, duration: 30, direction: [0, 0, 1] as [number, number, number] };
-      if (extra.start + 30 < base.duration) enc(`${m.id}: extra burn`, makePlan({ ...base, burns: [...base.burns, extra] }), m.id, ver);
+      if (extra.start + 30 < base.duration) enc(`${m.id}: extra burn`, { ...base, burns: [...base.burns, extra] }, m.id, ver);
       const o = CAMPAIGN[(CAMPAIGN.indexOf(m) + 1) % CAMPAIGN.length];
       sub(`${m.id}: plan for ${o.id}`, s, o.id, String(o.version));
       enc(`${m.id}: fresh plan`, initialMissionPlan(m, fp), m.id, ver);

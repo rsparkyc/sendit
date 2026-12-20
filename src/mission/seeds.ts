@@ -57,8 +57,11 @@ export function model3Seeds(plan: MissionPlan): string[] {
   });
 }
 
-/** A model-3 plan as this model's finished flight with the same errors: every burn flown, the clock at the end. */
+/**
+ * A model-3 plan as this model's finished flight with the same errors: every burn flown, the clock at the end.
+ * (A burn after the flight's end never fired, then or now: no seed.)
+ */
 export function carryOver(plan: MissionPlan): MissionPlan {
   const seeds = model3Seeds(plan);
-  return { ...plan, model: SEED_MODEL, now: plan.duration, burns: plan.burns.map((b, i) => ({ ...b, seed: seeds[i] })) };
+  return { ...plan, model: SEED_MODEL, now: plan.duration, burns: plan.burns.map((b, i) => (b.start <= plan.duration ? { ...b, seed: seeds[i] } : b)) };
 }

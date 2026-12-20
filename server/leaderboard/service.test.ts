@@ -88,7 +88,8 @@ describe('submit: validation and rejection', () => {
 
   it('reports a plan made under an older physics model as made for an older version', async () => {
     const h = new Harness();
-    const old = { ...plan(h.engine), model: h.engine.model - 1, data: '2cb83544' }; // an older model's data stamp
+    const { now: _now, ...p } = plan(h.engine);
+    const old = { ...p, burns: p.burns.map(({ seed: _seed, ...b }) => b), model: h.engine.model - 1, data: '2cb83544' }; // an older model's data stamp
     const r = await h.submit(1, old);
     expect(r.status).toBe(409);
     expect(r.body.error).toBe('version-mismatch');
@@ -135,6 +136,16 @@ describe('submit: validation and rejection', () => {
     const r = await h.submit(1, { ...p, start: { kind: 'state', center: 'earth', state: [7e6, 0, 0, 0, 7.5e3, 0] } });
     expect(r.body.error).toBe('rule-violation');
     expect(h.flights).toBe(0);
+  });
+
+  it('refuses a flight with a burn that has not been flown, without flying it', async () => {
+    const h = new Harness();
+    const p = plan(h.engine, { burns: [100, 100] });
+    const { seed: _seed, ...ahead } = p.burns[1];
+    const r = await h.submit(1, { ...p, now: 3500, burns: [p.burns[0], ahead] });
+    expect(r.status).toBe(422);
+    expect(r.body.error).toBe('not-flown');
+    expect(r.body.message).toMatch(/burn 2 has not been flown yet/);
   });
 
   it('accepts the mission version as the string /missions returns, or as an integer', async () => {

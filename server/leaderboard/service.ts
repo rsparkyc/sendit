@@ -60,6 +60,7 @@ const STATUS: Record<ErrorCode, number> = {
   'version-mismatch': 409,
   'invalid-plan': 422,
   'rule-violation': 422,
+  'not-flown': 422,
   'objectives-not-met': 422,
   'replay-limit': 422,
   'rate-limited': 429,

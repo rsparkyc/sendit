@@ -61,6 +61,8 @@ export function explainError(e: ErrorLike): Explained {
     }
     case 'rule-violation':
       return { title: 'The plan breaks the mission rules', text: 'The server refused the plan before flying it:', items: list(e.detail, 'issues').length ? list(e.detail, 'issues') : [e.message], action: 'fix' };
+    case 'not-flown':
+      return { title: 'The flight is not finished', text: `Only a flight that has been flown can be scored: ${e.message}.`, items: [], action: 'fix' };
     case 'objectives-not-met':
       return { title: 'Objectives not met on the server', text: 'The server re-flew your plan and it did not complete the mission:', items: list(e.detail, 'objectives').length ? list(e.detail, 'objectives') : [e.message], action: 'fix' };
     case 'invalid-plan':

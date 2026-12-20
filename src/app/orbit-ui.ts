@@ -137,7 +137,7 @@ export class OrbitPanel {
         `Ap ${o.bound ? fromCenter(o.ra, id) : 'escape'}`,
         `i ${o.incDeg.toFixed(2)}°`,
         o.bound ? `T ${dur(o.period)}` : `v∞ ${ms(o.vInf)}`,
-        /^Altitude/.test(dl) ? `now ${dv} alt` : /^Radius/.test(dl) ? `now ${dv} radius` : `now ${dv} from the center`,
+        /^Altitude/.test(dl) ? `at ${dv} alt` : /^Radius/.test(dl) ? `at ${dv} radius` : `at ${dv} from the center`,
         `${ms(o.speed)}`,
         st0 ? `${st0.tag} ${Math.round(this.sc[6]).toLocaleString('en-US')} kg` : '',
       ].filter(Boolean).join(' · '));

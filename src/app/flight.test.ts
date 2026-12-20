@@ -213,7 +213,11 @@ describe('links and saves carry the flight', () => {
     expect(openPlan(old, FP)).toEqual(o); // the same errors every time
     expect(validatePlan(o.plan)).toEqual([]);
     expect(openPlan({ ...plan(), model: 3 }, FP)).toEqual({ plan: plan(), now: null, notice: null });
-    expect(openPlan({ ...old, duration: 10 }, FP).now).toBeNull(); // saved half edited
+    // A burn past the end of the flight never fired: it has no seed, and the plan is valid.
+    const cut = openPlan({ ...old, duration: 2000 }, FP);
+    expect(cut.plan.burns.map((b) => b.seed !== undefined)).toEqual([true, false]);
+    expect(validatePlan(cut.plan)).toEqual([]);
+    expect(openPlan({ ...old, duration: -5 }, FP).now).toBeNull(); // saved half edited: never a flight
     expect(openPlan({ ...old, model: 2 }, FP).plan.model).toBe(2); // versionNotice's
   });
 });

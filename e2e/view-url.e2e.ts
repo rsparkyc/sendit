@@ -6,7 +6,7 @@ import { expect, test, type Page } from './test';
 import { planHash } from '../src/app/share';
 import { CAMPAIGN } from '../src/mission/campaign';
 import { WORLD_FINGERPRINT } from '../src/mission/world';
-import { solutionPlan } from '../test/helpers/campaign-solutions';
+import { flownSolution, solutionPlan } from '../test/helpers/campaign-solutions';
 
 const BASE = 'http://localhost:4173';
 
@@ -28,7 +28,7 @@ function viewOf(page: Page) {
 test('the URL captures the view and a fresh page restores it', async ({ page, browser }) => {
   test.setTimeout(180_000);
   const m = CAMPAIGN.find((x) => x.id === 'lunar-flyby')!;
-  const plan = solutionPlan(m, 'cape-canaveral', WORLD_FINGERPRINT);
+  const plan = flownSolution(m, 'cape-canaveral', WORLD_FINGERPRINT);
   const h = planHash(m.id, plan, [])!;
   await page.goto(`${BASE}/${h}`);
   await ready(page);
