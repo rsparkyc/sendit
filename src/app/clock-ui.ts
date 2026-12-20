@@ -18,6 +18,8 @@ export interface ClockActions {
   rewind(): void;
   /** Play on from an ignition: fires the burn. */
   fire(): void;
+  /** Open the planner's Correct course tab. */
+  correct(): void;
 }
 
 export const REWIND_HINT = 'Take the flight back to this time. Burns from there on are no longer flown, and get new errors when they fire again. This cannot be undone.';
@@ -44,14 +46,16 @@ export class ClockBar {
   private readonly due = el('span', { className: 'cb-due', role: 'status' });
   private readonly track = el('span', { className: 'cb-track', title: TRACKING_HINT });
   private readonly fireBtn = el('button', { className: 'btn small primary cb-fire', type: 'button', title: 'Fire the burn and fly on (Space)' });
+  private readonly courseBtn = el('button', { className: 'btn small cb-course', type: 'button', textContent: 'Correct course…', title: 'Work out a correction from what is known of the flight now' });
   private readonly nowBtn = el('button', { className: 'btn small cb-now', type: 'button', textContent: 'Back to now', title: 'Bring the time cursor back to where the flight is (T)' });
   private readonly rewindBtn = el('button', { className: 'btn small cb-rewind', type: 'button', textContent: 'Rewind to here', title: REWIND_HINT });
 
   constructor(private readonly store: Store<AppState>, actions: ClockActions) {
     this.nowBtn.onclick = () => actions.lookAtNow();
     this.rewindBtn.onclick = () => actions.rewind();
+    this.courseBtn.onclick = () => actions.correct();
     this.fireBtn.onclick = () => actions.fire();
-    this.root = el('div', { className: 'panel clock-bar' }, this.where, this.nowBtn, this.rewindBtn, this.track, this.due, this.fireBtn);
+    this.root = el('div', { className: 'panel clock-bar' }, this.where, this.nowBtn, this.rewindBtn, this.track, this.courseBtn, this.due, this.fireBtn);
     store.subscribe((s, p) => {
       if (s.t !== p.t || s.now !== p.now || s.plan !== p.plan || s.paused !== p.paused || s.replay !== p.replay || s.spread !== p.spread || s.nodeNames !== p.nodeNames || s.missionId !== p.missionId) this.render(s);
     });
@@ -71,6 +75,7 @@ export class ClockBar {
     const due = !over && s.paused && atIgnition(s);
     const k = burnsIgnited(s.plan);
     setText(this.due, due ? `${burnLabel(s.nodeNames, k)} is due.` : over ? 'The whole flight has been flown.' : s.now === null ? 'Not started: play to fly.' : '');
+    this.courseBtn.hidden = over || k === 0 || isHistorical(s.missionId);
     this.fireBtn.hidden = !due;
     setText(this.fireBtn, `Fire burn ${k + 1}`);
   }

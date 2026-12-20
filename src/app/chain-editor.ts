@@ -30,7 +30,7 @@ import type { FromPlanner } from './protocol';
 import { stopDrag } from './stop-drag';
 import { calendarToTdb, DAY, tdbToCalendar } from './time';
 import { fromCenter, fromSurface } from './units';
-import type { ChainSide } from './planner-ui';
+import type { ChainSide } from './planner-widgets';
 
 const DEG = 180 / Math.PI;
 type ChainMsg = Extract<FromPlanner, { type: 'chain' }>;
@@ -42,7 +42,7 @@ interface Host {
   requireEphemeris(ta: number, tb: number, onProgress: (missing: number, total: number) => void): { ready: Promise<void>; release: () => void };
   runChain(job: { seq: string[]; times: number[]; windowDays: number | null; legs: LegSpec[]; tofWindows?: [number, number][] }, span: number, quiet: boolean): Promise<ChainMsg | null>;
   setChainSides(sides: ChainSide[]): void;
-  useChain(chain: { seq: string[]; times: number[]; result: ChainResult; sides: number[] }, out: HTMLElement, opts: { trims: boolean }): Promise<void>;
+  useChain(chain: { seq: string[]; times: number[]; result: ChainResult; sides: number[] }, out: HTMLElement): Promise<void>;
 }
 
 const dayStr = (t: number) => {
@@ -138,12 +138,9 @@ export class ChainEditor {
   /** "Use this chain" (#161): shown once a check succeeds; its per-leg report below. */
   private readonly useOut = el('div', { className: 'pl-apply-out', role: 'status' });
   private readonly useBtn = btn('Use this chain', () => void this.useChain(), 'primary', 'Use this chain: insert the departure burn and a corrected burn per leg');
-  /** Add correction trims before each encounter (#171) of a leg that would still miss. */
-  private readonly useTrims = el('input', { type: 'checkbox', checked: true, title: 'Add correction trims where a leg would still miss' });
   private readonly useBox = el('div', { className: 'pl-apply' },
     el('div', { className: 'sub', textContent: 'Use this chain' }),
-    el('p', { className: 'hint', textContent: 'Inserts the departure burn, refines it to the first flyby at the chain\'s closest-approach altitude and pass side, then adds a burn two days after each flyby, corrected toward the next stop. With correction trims on, a leg that would still miss also gets midcourse trims of the spacecraft (early, midcourse and a few days before the encounter). A leg counts only if it passes on target as planned. Every burn gets a small random error when it fires, so correct the miss after each one (Correct its miss, on the flown node). The plan changes once, at the end; canceled, it stays as it was. A leg that fails stops the run, and the legs before it are applied.' }),
-    el('label', { className: 'pl-check' }, this.useTrims, ' Add correction trims where a leg would still miss'),
+    el('p', { className: 'hint', textContent: 'Inserts the burns the design needs and nothing else: the departure burn, refined to the first flyby at the chain\'s closest-approach altitude and pass side, then a burn two days after each flyby toward the next stop. No burn goes exactly as planned, so you will need corrections on the way: plan them one at a time as you fly, with Correct course. A leg that fails stops the run, and the legs before it are applied.' }),
     el('div', { className: 'pl-row' }, this.useBtn),
     this.useOut);
   private using = false;
@@ -933,7 +930,7 @@ export class ChainEditor {
     this.using = true;
     this.useBtn.disabled = true;
     try {
-      await this.host.useChain({ seq: this.stops.map((s) => s.id), times: r.times, result: r.result, sides: r.sides }, this.useOut, { trims: this.useTrims.checked });
+      await this.host.useChain({ seq: this.stops.map((s) => s.id), times: r.times, result: r.result, sides: r.sides }, this.useOut);
     } catch (e) {
       this.useOut.dataset.state = 'failed';
       this.useOut.innerHTML = `<div class="pl-fail">${esc((e as Error).message)}</div>`;

@@ -4,6 +4,7 @@
  * replay). Panels and the renderer read it and call `set`. Per-frame values
  * (camera, positions) are deliberately not in it.
  */
+import type { Aim } from './aims';
 import type { Spread } from './ahead';
 import type { Tracked } from './tracking';
 import type { FrameSpec } from './frames';
@@ -69,6 +70,8 @@ export interface EditorState {
   parked: readonly ManeuverNode[];
   /** Burn names, by plan burn index ('' unnamed). Cosmetic: never part of the plan (node-names.ts). */
   nodeNames: readonly string[];
+  /** The passes the planning aids aimed for (aims.ts): beside the plan, never part of it. */
+  aims: readonly Aim[];
   selectedNode: number | null;
   /** Index into plan.separations (the separation shown in the nodes panel's detail). */
   selectedSeparation: number | null;

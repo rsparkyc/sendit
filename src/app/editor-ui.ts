@@ -78,7 +78,7 @@ export interface UiContext {
   /** Share URL for the current plan, or null if the plan is invalid. */
   shareUrl(): string | null;
   /** Open the planner overlay on a tab (optionally with a burn preselected). */
-  openPlanner?(tab: 'transfer' | 'target' | 'chain', node?: number): void;
+  openPlanner?(tab: 'transfer' | 'target' | 'chain' | 'course', node?: number): void;
 }
 
 export function bodyName(id: string): string {
@@ -789,7 +789,7 @@ export class NodesPanel {
       nodeAction('Delete node', 'danger', 'Delete this node (Delete key; Undo brings it back)', () => { const i = sel(); if (i !== null) ctx.editor.removeNode(i); }),
       btn('Target flyby…', () => { const i = sel(); if (i !== null) ctx.openPlanner?.('target', i); }, 'Correct this burn toward a closest-approach altitude at a body'),
     ];
-    this.missAct = btn('Correct its miss…', () => { const i = sel(); if (i !== null) ctx.openPlanner?.('target', i); }, 'Plan correction trims after this flown burn, toward a closest approach at a body');
+    this.missAct = btn('Correct course…', () => { const i = sel(); if (i !== null) ctx.openPlanner?.('course', i); }, 'Plan a correction for what this burn missed by');
     const actions = el('div', { className: 'row wrap' },
       btn('Go to node', () => { const i = sel(); if (i !== null) this.goTo(i); }),
       ...this.editActs, this.missAct);

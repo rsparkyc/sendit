@@ -134,15 +134,15 @@ const urlView = decodeView(params.get('v'));
 const earth = bodyIndex('earth');
 const home = earth >= 0 ? earth : 0;
 
-function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'now' | 'parked' | 'nodeNames' | 'notice'> {
+function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'now' | 'parked' | 'nodeNames' | 'aims' | 'notice'> {
   const link = parsePlanHash(location.hash, fingerprint);
   const saved = loadSaved();
-  const from = link.plan ? { missionId: link.missionId ?? undefined, plan: link.plan, parked: [], names: link.names, source: 'link' as const } : saved ? { ...saved, names: saved.names ?? [], source: 'saved' as const } : null;
-  if (!from) return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), now: null, parked: [], nodeNames: [], notice: link.error };
+  const from = link.plan ? { missionId: link.missionId ?? undefined, plan: link.plan, parked: [], names: link.names, aims: link.aims, source: 'link' as const } : saved ? { ...saved, names: saved.names ?? [], source: 'saved' as const } : null;
+  if (!from) return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), now: null, parked: [], nodeNames: [], aims: [], notice: link.error };
   const open = openPlan(from.plan, fingerprint);
   const m = missionForLoadedPlan(from.missionId, open.plan);
   const notes = [link.error, versionNotice(open.plan, fingerprint, from.source), isHistorical(m.missionId) ? null : open.notice, m.notice];
-  return { missionId: m.missionId, plan: open.plan, now: open.now, parked: from.parked, nodeNames: from.names, notice: notes.filter(Boolean).join('\n') || null };
+  return { missionId: m.missionId, plan: open.plan, now: open.now, parked: from.parked, nodeNames: from.names, aims: from.aims ?? [], notice: notes.filter(Boolean).join('\n') || null };
 }
 
 function defaultSecondary(c: number): number {
@@ -386,7 +386,7 @@ function dominantBody(tMission: number): string {
 
 function shareUrl(): string | null {
   const s = store.get();
-  const h = planHash(s.missionId, flightRecord(s), s.nodeNames);
+  const h = planHash(s.missionId, flightRecord(s), s.nodeNames, s.aims);
   return h ? `${location.origin}${location.pathname}${h}&v=${viewParam()}` : null;
 }
 
@@ -525,6 +525,7 @@ const clockBar = new ClockBar(store, {
   lookAtNow: () => lookAt(nowT(store.get())),
   rewind: () => rewindTo(store.get().t - store.get().plan.epoch),
   fire: () => togglePlay(),
+  correct: () => planner.open('course'),
 });
 layout.bottom.prepend(clockBar.root);
 const legend = new MapLegend(store);
@@ -733,7 +734,7 @@ function saveSoon(): void {
   saveTimer = setTimeout(() => {
     saveTimer = null;
     const st = store.get();
-    save(st.missionId, flightRecord(st), st.parked, st.nodeNames);
+    save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims);
     // The address bar moved to a hash the app has not handled yet (a link pasted or navigated to, whose hashchange
     // event is still queued): writing now would overwrite the link before the listener below sees it (#27).
     if (location.hash !== knownHash) return;
@@ -746,7 +747,7 @@ function saveNow(): void {
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = null;
   const st = store.get();
-  save(st.missionId, flightRecord(st), st.parked, st.nodeNames);
+  save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims);
   writeHash();
 }
 addEventListener('pagehide', saveNow);
@@ -756,7 +757,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveN
 function writeHash(): void {
   if (location.hash !== knownHash) return;
   const st = store.get();
-  const h = planHash(st.missionId, flightRecord(st), st.nodeNames);
+  const h = planHash(st.missionId, flightRecord(st), st.nodeNames, st.aims);
   if (!h) return;
   const full = `${h}&v=${viewParam()}`;
   if (location.hash !== full) {
@@ -777,7 +778,7 @@ setInterval(() => {
     viewTicks = 0;
     if (saveTimer === null) {
       const st = store.get();
-      if (st.now !== savedNow) save(st.missionId, flightRecord(st), st.parked, st.nodeNames);
+      if (st.now !== savedNow) save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims);
       savedNow = st.now;
       writeHash();
     }
@@ -791,7 +792,7 @@ setInterval(() => {
 // even a manual reload lost it. Load the link the way a fresh page does: drop the pending save and reload.
 addEventListener('hashchange', () => {
   const s = store.get();
-  const h = planHash(s.missionId, flightRecord(s), s.nodeNames);
+  const h = planHash(s.missionId, flightRecord(s), s.nodeNames, s.aims);
   if (new URLSearchParams(location.hash.slice(1)).get('p') === null || location.hash === h || (h !== null && location.hash.startsWith(`${h}&v=`) && location.hash.slice(h.length + 3) === viewParam())) {
     knownHash = location.hash;
     return;
@@ -808,7 +809,7 @@ store.subscribe((s, p) => {
     store.set({ t: s.plan.epoch + met, loadingTarget: s.plan.epoch + met });
   }
   if (s.plan !== p.plan || s.missionId !== p.missionId) planChanged();
-  else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames) saveSoon();
+  else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames || s.aims !== p.aims) saveSoon();
   if (s.nodeNames !== p.nodeNames) markersDirty = true;
   if (s.selectedEvent !== p.selectedEvent || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation) markersDirty = true;
 });

@@ -149,7 +149,7 @@ async function correct(m: Extract<ToPlanner, { type: 'correct' }>): Promise<void
     await correctInner(m);
   } catch (e) {
     if (!(e instanceof StageFailed)) throw e;
-    post({ type: 'correct', id: m.id, ok: false, message: `The corrector failed (${e.message}); the plan was left as it was.`, plan: null, stages: [], measured: null, predicted: null, onTarget: false, ms: 0 });
+    post({ type: 'correct', id: m.id, ok: false, message: `The corrector failed (${e.message}); the plan was left as it was.`, plan: null, stages: [], measured: null, predicted: null, side: null, onTarget: false, ms: 0 });
   }
 }
 
@@ -158,7 +158,7 @@ async function correctInner(m: Extract<ToPlanner, { type: 'correct' }>): Promise
   const { plan, target } = m;
   const i = m.burn;
   const stages: StageReport[] = [];
-  const fail = (message: string) => post({ type: 'correct', id: m.id, ok: false, message, plan: null, stages, measured: null, predicted: null, onTarget: false, ms: performance.now() - t0w });
+  const fail = (message: string) => post({ type: 'correct', id: m.id, ok: false, message, plan: null, stages, measured: null, predicted: null, side: null, onTarget: false, ms: performance.now() - t0w });
   if (!plan.burns[i]) return fail('no such burn');
   const until = beforeBurn(plan, i);
   if (until === null) return fail('this burn starts right at orbit insertion or at the end of the previous burn; move it later to leave room');
@@ -332,7 +332,7 @@ async function correctInner(m: Extract<ToPlanner, { type: 'correct' }>): Promise
   post({
     type: 'correct', id: m.id, ok: true,
     message: meas ? `Closest approach in the replay: ${(meas.altitude / 1e3).toFixed(1)} km altitude${meas.impact ? ' (enters the atmosphere / impacts)' : ''}` : `The replay shows no approach to ${target.body}`,
-    plan: next2, stages, measured: meas ? { ...meas, outcome: rr.outcome } : null, predicted: e2.closest - R, onTarget: onTarget(meas, target.altitude), ms: performance.now() - t0w,
+    plan: next2, stages, measured: meas ? { ...meas, outcome: rr.outcome } : null, predicted: e2.closest - R, side, onTarget: onTarget(meas, target.altitude), ms: performance.now() - t0w,
   });
 }
 

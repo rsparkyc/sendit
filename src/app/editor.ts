@@ -13,6 +13,7 @@ import { PHYSICS_MODEL, randomSeed, type SeedSource, simulationStartOffset, type
 import { addNode, addSeparation, disableNode, enableNode, moveSeparation, nodesOf, removeNode, removeSeparation, separationOffer, setSpacecraft, setStages, updateNode, type ManeuverNode, type Vec3 } from './nodes';
 import type { AppState, Store } from './store';
 import type { FrameSpec } from './frames';
+import type { Aim } from './aims';
 import { History } from './history';
 import { earliestIgnition, ignite, nextIgnition, nowMet, nowT, openPlan, pastChange, rewound } from './flight';
 import { insertName, moveName, remapNames, removeName, sanitizeName, setName } from './node-names';
@@ -22,6 +23,7 @@ export interface PlanSnapshot {
   plan: MissionPlan;
   parked: readonly ManeuverNode[];
   nodeNames: readonly string[];
+  aims: readonly Aim[];
   selectedNode: number | null;
 }
 import { bodyIndex } from './physics';
@@ -53,7 +55,7 @@ export class Editor {
 
   private snapshot(): PlanSnapshot {
     const s = this.store.get();
-    return { plan: s.plan, parked: s.parked, nodeNames: s.nodeNames, selectedNode: s.selectedNode };
+    return { plan: s.plan, parked: s.parked, nodeNames: s.nodeNames, aims: s.aims, selectedNode: s.selectedNode };
   }
 
   private historyChanged(): void {
@@ -94,7 +96,7 @@ export class Editor {
       this.store.set({ notice: `Cannot undo further: it would change what has already been flown. ${why}` });
       return false;
     }
-    if (s) this.store.set({ plan: s.plan, parked: s.parked, nodeNames: s.nodeNames, selectedNode: s.selectedNode });
+    if (s) this.store.set({ plan: s.plan, parked: s.parked, nodeNames: s.nodeNames, aims: s.aims, selectedNode: s.selectedNode });
     this.historyChanged();
     return !!s;
   }
@@ -168,22 +170,22 @@ export class Editor {
     // The cursor starts with the clock; in a historical flight (all flown) at its start, to be looked through.
     const t = plan.epoch + simulationStartOffset(plan.start);
     this.resetHistory();
-    this.store.set({ missionId: m.id, plan, now, parked: [], nodeNames: [], selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ahead: null, paused: true, t, loadingTarget: t, ...(frame ? { frame } : {}) });
+    this.store.set({ missionId: m.id, plan, now, parked: [], nodeNames: [], aims: [], selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ahead: null, paused: true, t, loadingTarget: t, ...(frame ? { frame } : {}) });
   }
 
   /** Replace the whole plan (shared link, saved state, a leaderboard flight): the clock is the plan's own. */
-  load(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[] = [], nodeNames: readonly string[] = []): void {
+  load(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[] = [], nodeNames: readonly string[] = [], aims: readonly Aim[] = []): void {
     const open = openPlan(plan, this.fingerprint);
     const m = missionForLoadedPlan(missionId, open.plan);
     const notice = [isHistorical(m.missionId) ? null : open.notice, m.notice].filter(Boolean).join('\n');
     const t = nowT(open);
     this.resetHistory();
-    this.store.set({ missionId: m.missionId, plan: open.plan, now: open.now, paused: true, t, loadingTarget: t, parked, nodeNames, selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ahead: null, ...(notice ? { notice } : {}) });
+    this.store.set({ missionId: m.missionId, plan: open.plan, now: open.now, paused: true, t, loadingTarget: t, parked, nodeNames, aims, selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ahead: null, ...(notice ? { notice } : {}) });
   }
 
-  /** Replace the plan with one made by a planning aid (same mission; ordinary nodes). */
-  replacePlan(plan: MissionPlan, selectedNode: number | null = null): void {
-    this.commit(plan, { selectedNode, nodeNames: remapNames(this.names, this.plan.burns, plan.burns) });
+  /** Replace the plan with one made by a planning aid (same mission; ordinary nodes), which may note the passes it aims for. */
+  replacePlan(plan: MissionPlan, selectedNode: number | null = null, aims: readonly Aim[] = this.store.get().aims): void {
+    this.commit(plan, { selectedNode, aims, nodeNames: remapNames(this.names, this.plan.burns, plan.burns) });
   }
 
   /**

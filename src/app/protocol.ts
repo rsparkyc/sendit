@@ -167,6 +167,8 @@ export type FromPlanner =
       measured: { t: number; altitude: number; speed: number; impact: boolean; outcome: string } | null;
       /** Corrector's own prediction (for comparison), m altitude. */
       predicted: number | null;
+      /** The side it passes on, deg (transfer.ts PassSide). */
+      side: number | null;
       /** The flight as flown (with burn execution errors) passes within flownTolerance of the requested altitude. */
       onTarget: boolean;
       ms: number;
