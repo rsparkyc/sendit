@@ -13,6 +13,7 @@
  *    with the plan layer's message and not scored.
  * Screenshots go to test-results/vehicles/.
  */
+import { flyReference } from './flight';
 import { expect, test, type Page, type Route } from './test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -266,26 +267,26 @@ test.describe('geostationary on the vehicle, to the leaderboard', () => {
     await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'SC', 'SC', 'SC']);
     await expect(page.locator('.label.marker.sep')).toHaveCount(1);
     await expect(page.locator('.tick.sep')).toHaveCount(1);
-    await expect(page.locator('.score.success')).toContainText('Δv total');
+    await expect(page.locator('.score')).toContainText('Projected'); // its trims correct errors it has not had yet
     await page.locator('.nodes').screenshot({ path: `${SHOTS}/7-geo-nodes-with-separation.png` });
     await page.locator('.vehicle').screenshot({ path: `${SHOTS}/7b-geo-stack-after-replay.png` });
     await page.locator('.results').screenshot({ path: `${SHOTS}/7c-geo-results.png` });
-    const flown = await page.evaluate(() => (window as any).sendit.store.get().replay.result);
+    const planned = await page.evaluate(() => (window as any).sendit.store.get().replay.result);
     // Delete the separation: the satellite's burn goes back to the upper stage. Undo restores it.
     await page.locator('.sep-row').getByRole('button', { name: /Delete separation/ }).click();
     await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'S3', 'S3', 'S3']);
     await page.getByRole('button', { name: /Undo the last plan edit/ }).click();
     await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'SC', 'SC', 'SC']);
     await settled(page);
-    expect(await page.evaluate(() => (window as any).sendit.store.get().replay.result.digest)).toBe(flown.digest);
+    expect(await page.evaluate(() => (window as any).sendit.store.get().replay.result.digest)).toBe(planned.digest);
     // Drag the separation on the timeline: it moves (one undo step), then undo.
     await dragSeparationLater(page);
     await settled(page); // the moved separation is a valid plan: it is replayed and settles
     const moved = await page.evaluate(() => (window as any).sendit.store.get().plan.separations[0].time);
-    expect(moved).toBeGreaterThan(flown.stages.find((s: any) => s.separatedAt !== null && !s.droppedInAscent).separatedAt);
+    expect(moved).toBeGreaterThan(planned.stages.find((s: any) => s.separatedAt !== null && !s.droppedInAscent).separatedAt);
     await page.getByRole('button', { name: /Undo the last plan edit/ }).click();
     await settled(page);
-    expect(await page.evaluate(() => (window as any).sendit.store.get().replay.result.digest)).toBe(flown.digest);
+    expect(await page.evaluate(() => (window as any).sendit.store.get().replay.result.digest)).toBe(planned.digest);
     // Drag the separation into the satellite's burn: it snaps to just before or after the burn, a plan with no errors.
     const burn = await dragSeparationIntoBurn(page);
     await expect.poll(() => page.evaluate(() => (window as any).sendit.store.get().plan.separations[0].time)).not.toBe(burn.before);
@@ -295,7 +296,11 @@ test.describe('geostationary on the vehicle, to the leaderboard', () => {
     await settled(page);
     await page.getByRole('button', { name: /Undo the last plan edit/ }).click();
     await settled(page);
-    expect(await page.evaluate(() => (window as any).sendit.store.get().replay.result.digest)).toBe(flown.digest);
+    expect(await page.evaluate(() => (window as any).sendit.store.get().replay.result.digest)).toBe(planned.digest);
+    // Fly it, with the errors its trims were solved against; only then can it be submitted.
+    await flyReference(page);
+    await expect(page.locator('.score.success')).toContainText('Δv total');
+    const flown = await page.evaluate(() => (window as any).sendit.store.get().replay.result);
     // Submit.
     await page.getByRole('button', { name: 'Submit to leaderboard' }).click();
     const dlg = page.locator('dialog.lb');

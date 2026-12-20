@@ -679,7 +679,7 @@ async function trimsInner(m: Extract<ToPlanner, { type: 'trims' }>, log: string[
   const hit = onTarget(meas, target.altitude);
   done({
     ok: true,
-    message: meas ? `With ${added.length} trims, the closest approach as flown is ${(meas.altitude / 1e3).toFixed(1)} km altitude${meas.impact ? ' (enters the atmosphere / impacts)' : ''}` : `The replay shows no approach to ${target.body}`,
+    message: meas ? `With ${added.length} trims, the closest approach is ${(meas.altitude / 1e3).toFixed(1)} km altitude${meas.impact ? ' (enters the atmosphere / impacts)' : ''}` : `The replay shows no approach to ${target.body}`,
     plan, trims: added, separation, measured: meas ? { ...meas, outcome: rr.outcome } : null, predicted, onTarget: hit,
   });
 }

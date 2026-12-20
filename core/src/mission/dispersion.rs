@@ -83,8 +83,8 @@ pub enum Dispersion {
     /// The plan's actual errors (model 4: of the burns flown so far, those with a seed).
     #[default]
     Actual,
-    /// The actual errors of the burns before `from`; the burns from `from` on exactly as commanded (the map's
-    /// planned path: what is ahead of the time cursor, display only).
+    /// The actual errors of the burns before `from`; the burns from `from` on exactly as commanded (for
+    /// plans of model 3: in model 4 a burn not yet flown has no seed and flies so by itself; tests and references).
     ExactFrom(usize),
     /// The actual errors of the burns before `from`; every burn from `from` on takes its error from run `run` of
     /// the `runs`-run design (sample_draws): one sample flight of the map's error band, display only.

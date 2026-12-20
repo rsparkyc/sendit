@@ -50,28 +50,38 @@ async function fresh(page: Page, exact = true): Promise<void> {
   await page.goto(`${BASE}/`);
   await settled(page);
   // Most specs fly without burn execution errors (#165): they are about the planner's targeting, which designs the
-  // nominal flight. The as-flown specs (exact = false) fly the errors and add correction trims (#171).
+  // nominal flight. The as-flown specs (exact = false) fly the errors and add correction trims (#171, #205).
   if (!exact) return;
   await page.evaluate(() => (window as any).sendit.setExact(true));
   await settled(page);
 }
 
 /**
- * Refine (or Target flyby) result `box` designed but missing as flown (#171): data-ok false, the as-flown verdict
- * says so; then "Add correction trims" and wait for its verdict (data-ok of the trims box).
+ * The last burn is on target as planned. Fly it (its error comes from a fixed seed) and two days on, see it miss, and
+ * add correction trims after it from its "Correct its miss…" button. Returns the trims' verdict (data-ok).
  */
-async function addTrims(page: Page, box: string, log: string[]): Promise<boolean> {
-  const out = page.locator(box);
-  expect(await out.getAttribute('data-ok')).toBe('false');
-  expect(await out.getAttribute('data-applied')).toBe('true');
-  await expect(out.locator('.pl-flown[data-on-target="false"]')).toBeVisible();
+async function flyAndTrim(page: Page, arrival: string, altKm: number, log: string[]): Promise<boolean> {
+  const pl = page.locator('.planner');
+  await pl.getByRole('button', { name: 'Close planner' }).click();
+  await page.evaluate(() => {
+    const w = (window as any).sendit;
+    const b = w.store.get().plan.burns.at(-1);
+    w.setSeeds(['0123456789abcdef']);
+    w.flyTo(b.start + b.duration + 2 * 86400);
+  });
+  const missed = await replayClosest(page, arrival);
+  expect(Math.abs(missed - altKm * 1e3)).toBeGreaterThan(100e3);
+  await page.evaluate(() => { const st = (window as any).sendit.store; st.set({ selectedNode: st.get().plan.burns.length - 1 }); });
+  await page.getByRole('button', { name: 'Correct its miss…' }).click();
+  await pl.locator('select[title="Flyby body"]').selectOption(arrival);
+  await pl.locator('.pl-target input[title="Closest-approach altitude, km"]').fill(String(altKm));
+  await pl.getByRole('button', { name: 'Target this flyby' }).click();
   const t0 = Date.now();
-  await out.getByRole('button', { name: 'Add correction trims' }).click();
-  await page.waitForFunction((b) => document.querySelector(`${b} .pl-trims`)?.getAttribute('data-ok') != null, box, { timeout: 300_000 });
-  const text = await out.locator('.pl-trims').evaluate((e) => e.textContent ?? '');
-  log.push(`trims ${Date.now() - t0} ms: ${text}`);
-  console.log(`trims (${box}): ${text}`);
-  return (await out.locator('.pl-trims').getAttribute('data-ok')) === 'true' && (await out.getAttribute('data-ok')) === 'true';
+  await pl.locator('.pl-target').getByRole('button', { name: 'Add correction trims' }).click();
+  await page.waitForFunction(() => document.querySelector('.pl-target .pl-trims')?.getAttribute('data-ok') != null, null, { timeout: 300_000 });
+  const text = await pl.locator('.pl-target .pl-trims').evaluate((e) => e.textContent ?? '');
+  log.push(`missed by ${((missed - altKm * 1e3) / 1e3).toFixed(0)} km; trims ${Date.now() - t0} ms: ${text}`);
+  return (await pl.locator('.pl-target .pl-trims').getAttribute('data-ok')) === 'true';
 }
 
 /** Closest approach (altitude, m) to `body` in the replay currently in the store. */
@@ -178,10 +188,9 @@ async function transferFlow(page: Page, arrival: string, dates: [string, string,
   });
   const ok = await pl.locator('.pl-use .pl-result').getAttribute('data-ok');
   log.push(`result: ${(await pl.locator('.pl-use .pl-result').innerText()).replace(/\s*\n\s*/g, ' | ')}`);
-  if (asFlown) {
-    // As flown, the departure's execution error misses: the planner says so, and correction trims fix it.
-    expect(await addTrims(page, '.pl-use .pl-result', log)).toBe(true);
-  } else expect(ok).toBe('true');
+  expect(ok).toBe('true');
+  // Flown, the departure's execution error misses; correction trims fix it.
+  if (asFlown) expect(await flyAndTrim(page, arrival, altKm, log)).toBe(true);
   await page.screenshot({ path: `${SHOTS}/${shot}-refined.png` });
   const ca = await timed('scoring replay redrawn', log, () => replayClosest(page, arrival));
   await pl.getByRole('button', { name: 'Close planner' }).click();
@@ -711,7 +720,7 @@ test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns'
   console.log(`target Mercury: ${(await pl.locator('.pl-target .pl-result').innerText()).replace(/\s*\n\s*/g, ' | ')}`);
   expect(await pl.locator('.pl-target .pl-result').getAttribute('data-ok')).toBe('true');
   await pl.getByRole('button', { name: 'Close planner' }).click();
-  // 5. Mission complete.
+  // 5. The mission succeeds as planned.
   await settled(page);
   const ev = await page.evaluate(() => {
     const s = (window as any).sendit.store.get();
@@ -722,12 +731,13 @@ test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns'
   await page.screenshot({ path: `${SHOTS}/7-v2m-result.png` });
   expect(ev.missionId).toBe('venus-to-mercury');
   expect(ev.success).toBe(true);
-  await expect(page.getByText('Mission complete').first()).toBeVisible();
+  // Nothing has been flown yet.
+  await expect(page.getByText('Projected: goals met').first()).toBeVisible();
   expect(errors).toEqual([]);
 });
 
 /** "Use this chain" (#161): Earth → Venus → Mercury from the Flyby chain tab, flown leg by leg by the planner. */
-test('flyby chain: Use this chain flies Earth → Venus → Mercury into nodes, with correction trims, as flown', async ({ page }) => {
+test('flyby chain: Use this chain flies Earth → Venus → Mercury into nodes, on target as planned', async ({ page }) => {
   test.setTimeout(600_000);
   await fresh(page, false);
   await page.selectOption('select.mission-select', 'venus-to-mercury');
@@ -765,20 +775,21 @@ test('flyby chain: Use this chain flies Earth → Venus → Mercury into nodes, 
   // Leg 1 (departure and the Venus flyby) is flown and applied; the report covers each leg tried.
   await expect(out.locator('tr[data-leg="1"]')).toHaveAttribute('data-ok', 'true');
   await expect(out).toContainText('Applied');
-  // Both legs complete as flown: departure, trims to Venus, the correction after Venus, trims to Mercury.
+  // Both legs on target as planned: the departure and the correction after Venus. (No trims: the burns have no errors until they fire.)
   await expect(out).toHaveAttribute('data-state', 'done');
   await expect(out.locator('tr[data-leg="2"]')).toHaveAttribute('data-ok', 'true');
   const after = await page.evaluate(() => (window as any).sendit.store.get().plan.burns.length);
-  expect(after).toBeGreaterThanOrEqual(6);
+  expect(after).toBe(2);
   const venus = await replayClosest(page, 'venus');
   const mercury = await replayClosest(page, 'mercury');
   const ev = await page.evaluate(() => {
     const e = (window as any).sendit.store.get().replay.evaluation;
     return { success: e?.success, dv: e?.deltaV, objectives: e?.objectives.map((o: any) => `${o.ok ? 'ok' : 'NO'} ${o.detail}`) };
   });
-  console.log(`as flown: Venus ${(venus / 1e3).toFixed(1)} km, Mercury ${(mercury / 1e3).toFixed(1)} km; ${JSON.stringify(ev)}`);
+  console.log(`as planned: Venus ${(venus / 1e3).toFixed(1)} km, Mercury ${(mercury / 1e3).toFixed(1)} km; ${JSON.stringify(ev)}`);
   expect(ev.success).toBe(true);
-  await expect(page.getByText('Mission complete').first()).toBeVisible();
+  // Nothing has been flown yet.
+  await expect(page.getByText('Projected: goals met').first()).toBeVisible();
   expect(errors).toEqual([]);
 });
 

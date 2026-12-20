@@ -14,6 +14,7 @@
  *     "View flight" only when the server publishes plans; identity export.
  * Screenshots go to test-results/leaderboard/.
  */
+import { flyReference } from './flight';
 import { devices, expect, test, type Page, type Route } from './test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -87,6 +88,9 @@ async function solvedLunarFlyby(page: Page): Promise<void> {
     w.editor.addNode(3019.5, { kind: 'orbital', body: 'earth' }, [3155.2, 0, 0]);
   });
   await settled(page);
+  // Planned, the goals are met but nothing can be submitted; flown, it can.
+  await expect(page.getByRole('button', { name: 'Submit to leaderboard' })).toBeDisabled();
+  await flyReference(page);
   expect(await page.evaluate(() => (window as any).sendit.store.get().replay.evaluation.success)).toBe(true);
 }
 

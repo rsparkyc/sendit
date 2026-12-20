@@ -7,6 +7,7 @@
  * interplanetary coast and printed.
  */
 import { expect, test, type Page } from './test';
+import { flyReference } from './flight';
 import { clickableTrajectoryPoint } from './view';
 import { solveGeo } from './geo';
 
@@ -192,10 +193,8 @@ test('trans-lunar burn tuned into a flyby, then a lunar impact flagged as failur
   }
   console.log(`10-day lunar flight: replay ${median(rep).toFixed(0)} ms median, edit->redraw ${median(lat).toFixed(0)} ms median (max ${Math.max(...lat).toFixed(0)} ms)`);
 
-  // Impact: ignite about 30 s later. Every burn is flown with an execution error fixed by its exact values (physics
-  // model 3, #165): ~1 m/s (1σ) on this upper-stage injection moves the lunar arrival by hundreds of km, so the
-  // ignition time that hits the Moon is not known in advance. Try a few around 30 s later; one of them impacts
-  // (the search is deterministic: the same times give the same errors on every run).
+  // Impact: ignite about 30 s later. Try a few times around that; one of them impacts (the burn has not been flown,
+  // so it flies exactly as planned and the search is deterministic).
   await page.selectOption('select.frame-kind', 'inertial');
   const tried: string[] = [];
   for (const ign of ['3049.5', '3044.5', '3054.5', '3039.5', '3059.5', '3034.5', '3064.5']) {
@@ -226,6 +225,9 @@ test('solve the geostationary mission by numeric entry; objectives turn complete
   const L = await page.evaluate(() => (window as any).sendit.store.get().plan.lowerStages.length);
   expect(stages).toEqual([L - 1, L, L, L]);
   await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'SC', 'SC', 'SC']);
+  // Not flown yet: nothing is complete. Flown, with the errors its trims were solved against, it is.
+  await expect(page.getByText('MISSION COMPLETE')).toHaveCount(0);
+  await flyReference(page);
   const s = await settled(page);
   expect(s.success).toBe(true);
   expect(s.objectives!.every(Boolean)).toBe(true);

@@ -958,7 +958,7 @@ html:not(.touch) .planner .pl-chain .pl-btn, html:not(.touch) .planner .pl-chain
 .cb-due { margin-left: auto; color: var(--muted); }
 .cb-fire:not([hidden]) { display: inline-block; }
 .tl-now { position: absolute; top: -4px; bottom: 11px; width: 2px; margin-left: -1px; background: #7dff9a; pointer-events: none; z-index: 1; }
-.tl-now > span { position: absolute; top: -11px; left: 4px; font: 700 10px var(--mono); color: #7dff9a; }
+.tl-now > span { position: absolute; top: -11px; left: 4px; font: 700 11px var(--mono); color: #7dff9a; }
 .tl-flown { position: absolute; left: 0; top: 11px; height: 5px; border-radius: 3px; background: rgba(125, 255, 154, 0.35); pointer-events: none; }
 .scrubber.zoomed .tl-flown { top: 24px; }
 .ov-now { position: absolute; top: -1px; bottom: -1px; width: 2px; margin-left: -1px; background: #7dff9a; }

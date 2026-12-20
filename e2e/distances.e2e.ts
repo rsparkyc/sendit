@@ -16,6 +16,7 @@
  * Screenshots go to test-results/distances/.
  */
 import { expect, test, type Page } from './test';
+import { flyReference } from './flight';
 import { solveGeo } from './geo';
 
 const BASE = 'http://localhost:4173';
@@ -182,6 +183,7 @@ const SCENARIOS: { name: string; setup: (page: Page) => Promise<number | null> }
     setup: async (page) => {
       await fresh(page, 'geo-from-leo');
       await solveGeo(page);
+      await flyReference(page); // its trims correct the errors it was solved with
       expect(await page.evaluate(() => (window as any).sendit.store.get().replay.evaluation.success)).toBe(true);
       await setTime(page, 3 * 86400);
       return 3 * 86400;

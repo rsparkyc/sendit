@@ -676,6 +676,8 @@ export class NodesPanel {
   // Detail controls.
   private readonly timeTuner: Tuner;
   private readonly dvTuners: Tuner[] = [];
+  /** Offered on a flown burn instead: trims for what it missed by. */
+  private readonly missAct: HTMLButtonElement;
   /** Actions on the selected node that change it (not offered on a flown burn). */
   private readonly editActs: HTMLElement[];
   private readonly frameSel = el('select', { title: 'Reference body of the orbital frame (prograde, normal, radial are relative to it)' });
@@ -784,9 +786,10 @@ export class NodesPanel {
       nodeAction('Delete node', 'danger', 'Delete this node (Delete key; Undo brings it back)', () => { const i = sel(); if (i !== null) ctx.editor.removeNode(i); }),
       btn('Target flyby…', () => { const i = sel(); if (i !== null) ctx.openPlanner?.('target', i); }, 'Correct this burn toward a closest-approach altitude at a body'),
     ];
+    this.missAct = btn('Correct its miss…', () => { const i = sel(); if (i !== null) ctx.openPlanner?.('target', i); }, 'Plan correction trims after this flown burn, toward a closest approach at a body');
     const actions = el('div', { className: 'row wrap' },
       btn('Go to node', () => { const i = sel(); if (i !== null) this.goTo(i); }),
-      ...this.editActs);
+      ...this.editActs, this.missAct);
     this.detail.append(row('Name', this.nameInput), this.timeTuner.root, ...this.dvTuners.map((t) => t.root), row('Frame', this.frameSel), row('Engine', this.engineSel), actions, this.nodeErr, this.readout);
     const addCursor = btn('+ Node at cursor', () => this.addAtCursor(), 'Add a burn at the time cursor (or click the trajectory)');
     this.addSepBtn = btn('✂ Separation at cursor', () => this.addSepAtCursor(), 'Drop the active stage at the time cursor (with whatever propellant it still holds)');
@@ -1062,6 +1065,7 @@ export class NodesPanel {
       const flownBurn = i < fired;
       lock(flownBurn, this.timeTuner.root, ...this.dvTuners.map((t) => t.root), this.frameSel, this.engineSel);
       for (const a of this.editActs) a.hidden = flownBurn;
+      this.missAct.hidden = !flownBurn;
       const stage = rows[x.stage];
       const engines = (x.stage === rows.length - 1 ? plan.spacecraft : plan.lowerStages?.[x.stage] ?? plan.spacecraft).engines;
       this.nameInput.placeholder = `Burn ${i + 1}`;

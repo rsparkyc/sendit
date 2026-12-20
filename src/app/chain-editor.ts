@@ -138,12 +138,12 @@ export class ChainEditor {
   /** "Use this chain" (#161): shown once a check succeeds; its per-leg report below. */
   private readonly useOut = el('div', { className: 'pl-apply-out', role: 'status' });
   private readonly useBtn = btn('Use this chain', () => void this.useChain(), 'primary', 'Use this chain: insert the departure burn and a corrected burn per leg');
-  /** Add correction trims before each encounter (#171), solved against the flight as flown. */
-  private readonly useTrims = el('input', { type: 'checkbox', checked: true, title: 'Add correction trims before each encounter' });
+  /** Add correction trims before each encounter (#171) of a leg that would still miss. */
+  private readonly useTrims = el('input', { type: 'checkbox', checked: true, title: 'Add correction trims where a leg would still miss' });
   private readonly useBox = el('div', { className: 'pl-apply' },
     el('div', { className: 'sub', textContent: 'Use this chain' }),
-    el('p', { className: 'hint', textContent: 'Inserts the departure burn, refines it to the first flyby at the chain\'s closest-approach altitude and pass side, then adds a burn two days after each flyby, corrected toward the next stop. Every burn is flown with a small execution error, so with correction trims on, each leg also gets midcourse trims of the spacecraft (early, midcourse and a few days before the encounter), each solved against the flight as flown. A leg counts only if the flight as flown passes on target. The plan changes once, at the end; canceled, it stays as it was. A leg that fails stops the run, and the legs before it are applied.' }),
-    el('label', { className: 'pl-check' }, this.useTrims, ' Add correction trims before each encounter'),
+    el('p', { className: 'hint', textContent: 'Inserts the departure burn, refines it to the first flyby at the chain\'s closest-approach altitude and pass side, then adds a burn two days after each flyby, corrected toward the next stop. With correction trims on, a leg that would still miss also gets midcourse trims of the spacecraft (early, midcourse and a few days before the encounter). A leg counts only if it passes on target as planned. Every burn gets a small random error when it fires, so correct the miss after each one (Correct its miss, on the flown node). The plan changes once, at the end; canceled, it stays as it was. A leg that fails stops the run, and the legs before it are applied.' }),
+    el('label', { className: 'pl-check' }, this.useTrims, ' Add correction trims where a leg would still miss'),
     el('div', { className: 'pl-row' }, this.useBtn),
     this.useOut);
   private using = false;
