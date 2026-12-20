@@ -1,8 +1,22 @@
-//! Burn execution errors (issue #165, physics model 3). Every flight-plan burn
-//! is flown with a cutoff-timing error and a pointing error drawn from a
-//! deterministic generator seeded by a hash of the burn's exact commanded
-//! values, its index and the plan's mission context. The commanded values stay
-//! as the player typed them; only the burn handed to the propagator changes.
+//! Burn execution errors (issue #165). A flight-plan burn is flown with a
+//! cutoff-timing error and a pointing error drawn from a deterministic
+//! generator. The commanded values stay as the player typed them; only the
+//! burn handed to the propagator changes. What seeds the generator depends on
+//! the physics model the PLAN was made with:
+//!
+//!   model 4 and later (issues #202, #205): the burn's own seed, a random
+//!     64-bit number the game created when its clock reached the ignition and
+//!     stored in the plan (PlanBurn::seed). The error depends on the seed and
+//!     the engine class, not on the commanded values. A burn without a seed has
+//!     not been flown yet and flies exactly as commanded.
+//!   model 3 and earlier, in builds of model 3 and later: a hash of the burn's
+//!     exact commanded values, its index and the plan's mission context
+//!     (scheme 1, below). Kept forever, so every plan of those models replays
+//!     bit for bit. (The model-2 builds flew no errors: MissionData::as_recorded.)
+//!
+//! The two meet: the generator of both starts from one u64, so a model-3 plan
+//! with each burn's hash stored as its seed (model3_seeds) is a model-4 flight
+//! with the very same errors.
 //!
 //! EXACT SPECIFICATION (bit-identical in wasm and native: integer operations,
 //! then only + - * / sqrt on f64, in the order written, no FMA):
@@ -12,6 +26,7 @@
 //!   z = (z ^ (z >> 27)) * 0x94d049bb133111eb
 //!   z ^ (z >> 31)
 //! absorb(h, w) = mix((h + 0x9e3779b97f4a7c15) ^ w).
+//! SCHEME 1 (model 3): the generator's state is a hash h.
 //! Words absorbed, starting from h = SEED (0x73656e6469740001, "sendit" and
 //! scheme 1), each f64 as its IEEE-754 bit pattern, each string as its byte
 //! length then one word per UTF-8 byte:
@@ -23,7 +38,8 @@
 //!      (burn_stage), engine, the three direction components as given, and
 //!      the frame (0 inertial; 1 then the body id for orbital);
 //!   (a display sample of the map's error band draws nothing: see sample_draws).
-//! Generator: SplitMix64 with state h: next() = mix(state += 0x9e3779b97f4a7c15).
+//! SCHEME 2 (model 4): the generator's state h is the burn's seed itself.
+//! Generator (both): SplitMix64 with state h: next() = mix(state += 0x9e3779b97f4a7c15).
 //! uniform() = (next() >> 11) as f64 * 2^-53, in [0, 1).
 //! gauss() = ((u1 + u2) + (u3 + u4) - 2) * sqrt(3): the Irwin-Hall sum of
 //!   four uniforms, unit variance, bounded at ±2 sqrt(3) (±3.46 σ). Chosen over
@@ -52,6 +68,8 @@ use crate::spacecraft::Burn;
 
 /// First physics model whose builds fly burns with execution errors.
 pub const DISPERSION_MODEL: u32 = 3;
+/// First physics model whose plans store a seed per flown burn (scheme 2).
+pub const SEED_MODEL: u32 = 4;
 pub const SEED: u64 = 0x7365_6e64_6974_0001;
 const GOLDEN: u64 = 0x9e37_79b9_7f4a_7c15;
 const SQRT3: f64 = 1.7320508075688772;
@@ -62,7 +80,7 @@ const TWO_M53: f64 = 1.1102230246251565e-16;
 pub enum Dispersion {
     /// Exact commanded values (builds before DISPERSION_MODEL).
     None,
-    /// The plan's actual errors.
+    /// The plan's actual errors (model 4: of the burns flown so far, those with a seed).
     #[default]
     Actual,
     /// The actual errors of the burns before `from`; the burns from `from` on exactly as commanded (the map's
@@ -154,8 +172,8 @@ pub fn context_hash(plan: &Plan) -> H {
     h
 }
 
-/// The three unit-variance draws (g_t, g_a, g_b) of burn `i`.
-pub fn draws(plan: &Plan, ctx: H, i: usize) -> [f64; 3] {
+/// The hash that seeds burn `i` of a model-3 plan (scheme 1).
+pub fn burn_hash(plan: &Plan, ctx: H, i: usize) -> u64 {
     let b = &plan.burns[i];
     let mut h = ctx;
     h.w(i as u64).f(b.start).f(b.duration).w(plan.burn_stage(b) as u64).w(b.engine as u64);
@@ -170,7 +188,18 @@ pub fn draws(plan: &Plan, ctx: H, i: usize) -> [f64; 3] {
             h.w(1).s(body);
         }
     }
-    let mut r = Rng(h.0);
+    h.0
+}
+
+/// Every burn's scheme-1 hash: the seeds with which a model-3 plan is the same flight in model 4.
+pub fn model3_seeds(plan: &Plan) -> Vec<u64> {
+    let ctx = context_hash(plan);
+    (0..plan.burns.len()).map(|i| burn_hash(plan, ctx, i)).collect()
+}
+
+/// The three unit-variance draws (g_t, g_a, g_b) of a generator started at `seed`.
+pub fn draws(seed: u64) -> [f64; 3] {
+    let mut r = Rng(seed);
     let gt = r.gauss();
     let ga = r.gauss();
     let gb = r.gauss();
@@ -259,7 +288,11 @@ pub fn disperse(plan: &Plan, d: &MissionData, burns: &mut [Burn], mode: Dispersi
         let g = match mode {
             Dispersion::ExactFrom(from) if i >= from => continue,
             Dispersion::Sample { from, run, runs } if i >= from => sample_draws(run, runs, plan.burns.len() - from, i - from),
-            _ => draws(plan, ctx, i),
+            _ if plan.model >= SEED_MODEL => match pb.seed {
+                Some(s) => draws(s),
+                None => continue,
+            },
+            _ => draws(burn_hash(plan, ctx, i)),
         };
         burns[i] = apply(&burns[i], &c, g, e.throttleable != Some(false));
     }

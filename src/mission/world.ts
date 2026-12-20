@@ -12,7 +12,7 @@ import missionData from '../../core/data/mission-data.json' with { type: 'json' 
  * plan is replayed with. Bump by hand whenever code changes could change replay
  * results; data changes are caught by the fingerprint automatically.
  */
-export const PHYSICS_MODEL = 3;
+export const PHYSICS_MODEL = 4;
 /**
  * Event-finder constants of the Rust core (core/src/mission/events.rs), recorded
  * in core/data/mission-data.json ("events") so the core can check them: nodes
@@ -33,6 +33,10 @@ export const BISECT_MAX = 80;
 //     with a deterministic cutoff-timing and pointing error derived from a
 //     hash of the burn (core/src/mission/dispersion.rs, plan.ts
 //     BURN_DISPERSION). Force model, integrator and event finder unchanged.
+//  4: the running clock (issues #202, #205): a burn's error comes from the
+//     random seed stored with it when it was flown, not from a hash; a burn not
+//     flown yet flies as commanded. Nothing else changed, and the core still
+//     replays model-3 plans bit for bit, with their hashes (replay.rs replays).
 
 /**
  * Atmosphere-top altitudes above the body's reference radius
