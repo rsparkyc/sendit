@@ -503,6 +503,8 @@ html.touch .lb-close { min-width: 44px; }
 .planner .pl-target { max-width: 60rem; }
 .planner .pl-field { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
 .planner .pl-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 8px; }
+.planner .pl-waiting td { vertical-align: middle; }
+.planner .pl-waiting .btn { min-height: 28px; padding: 3px 10px; font-size: 12px; }
 .planner .pl-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .planner .pl-input { font: 14px var(--mono); color: var(--fg); background: rgba(0,0,0,0.35); border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; min-height: 44px; width: 100%; color-scheme: dark; }
 /* iOS Safari zooms the whole page when a focused field's text is smaller than 16px. */

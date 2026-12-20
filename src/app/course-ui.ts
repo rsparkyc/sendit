@@ -57,13 +57,15 @@ export function verdictText(r: Pick<CorrectionResult, 'verdict' | 'dv' | 'precis
     case 'wait':
       return { worth: false, text: `Not worth it yet: the pass may be ${off} off now, and still ${a ? roughDistance(a.within) : '?'} off after this burn, because ${a && a.own > a.tracking ? 'the burn’s own error is as large as the miss' : 'tracking does not know the flight well enough'}. ${a && a.own > a.tracking ? 'A later burn has less time to drift off.' : 'Let time pass first, then look again.'}` };
     default:
-      return { worth: true, text: `Worth it: the pass at ${bodyName(body)} may be ${off} off now, and no more than ${a ? roughDistance(a.within) : '?'} off after this burn.` };
+      return { worth: true, text: `Worth it: the pass at ${bodyName(body)} may be ${off} off now, and within about ${a ? roughDistance(a.within) : '?'} after this burn.` };
   }
 }
 
 export class CoursePane {
   readonly root = el('div', { className: 'pl-target pl-course' });
   private readonly state = el('div', { className: 'pl-ok pl-coursestate' });
+  /** What came of adding the correction, under its button. */
+  private readonly added = el('div');
   private readonly aimSel = el('select', { className: 'pl-input', title: 'The pass to aim for' });
   private readonly body = el('select', { className: 'pl-input', title: 'Body to pass' });
   private readonly alt = new FlybyDistance('500', () => this.body.value);
@@ -232,14 +234,16 @@ export class CoursePane {
       (r.verdict === 'fine' ? '' : row('Pass with it', `${esc(fromSurface(a.altitude, target.body))} ±${roughDistance(a.within)}${hit(a.hit)}`, tip) +
       row('… from what tracking doesn’t know yet', `±${roughDistance(a.tracking)}`) +
       row('… from the burn’s own error', `±${roughDistance(a.own)}`) +
+      (a.again < 0.8 * a.within ? row('If you work it out again just before it fires', `±${roughDistance(a.again)}`, 'By then tracking will know more. The burn itself stays as it was worked out now.') : '') +
       row('The burn', `${small(r.dv)} ${esc(waitText(r.at - now))}, ${esc(fmtTime(r.at, 0))}`) +
       (b.later !== null && a.later !== null ? row('To make up after the pass', `${small(b.later)} without it, ${small(a.later)} with it`, 'A pass that is off sends the craft off course toward the next stop. This is what it typically costs to put that right.') : '') +
       this.budget(from, r.dv));
-    if (r.options.length > 1 && r.verdict !== 'fine') out.append(this.waiting(r.options, now));
     if (r.plan) {
       const add = button(v.worth ? 'Add this correction' : 'Add it anyway', () => this.add(r, target, from), v.worth ? 'primary pl-courseadd' : 'pl-courseadd');
-      out.append(el('div', { className: 'pl-row' }, add));
+      out.append(el('div', { className: 'pl-row' }, add), this.added);
+      this.added.replaceChildren();
     }
+    if (r.options.length > 1 && r.verdict !== 'fine') out.append(this.waiting(r.options, now));
     const log = el('details', { className: 'pl-log' }, el('summary', { textContent: `Details (${(r.ms / 1000).toFixed(1)} s)` }), el('pre', { textContent: r.log.join('\n') }));
     out.append(log);
   }
@@ -272,12 +276,12 @@ export class CoursePane {
     }
     table.append(body);
     return el('div', {}, el('h4', { textContent: 'What waiting would do' }), table,
-      el('div', { className: 'hint', textContent: 'These are estimates. To wait, close the planner, play on, and work it out again later: tracking will know more by then.' }));
+      el('div', { className: 'hint', textContent: 'Estimates, for a correction worked out at that time. To wait, close the planner, play on, and work it out again then: tracking will know more.' }));
   }
 
   private add(r: CorrectionResult, target: { body: string; altitude: number; theta: number | null }, from: MissionPlan): void {
     const s = this.store.get();
-    const say = (cls: string, text: string) => this.out.append(el('div', { className: cls, textContent: text, role: 'status' }));
+    const say = (cls: string, text: string) => this.added.append(el('div', { className: cls, textContent: text, role: 'status' }));
     // (The clock may have moved on and a burn may have fired: the numbers are for another flight then.)
     if (s.plan !== from) { say('pl-fail', 'The plan has changed since this was worked out. Work it out again.'); return; }
     const plan = this.host.within(r.plan!);
@@ -288,6 +292,6 @@ export class CoursePane {
     for (const b of this.out.querySelectorAll<HTMLButtonElement>('.pl-courseadd, .pl-waiting button')) b.disabled = true;
     say('pl-ok', `Added as burn #${r.index + 1}${r.separation !== null ? ', with a separation before it so the spacecraft’s own engine fires it' : ''}. Close the planner and play on to fly it. If you planned it well ahead, work it out again shortly before it fires.`);
     const fly = button('Back to the flight', () => this.host.close());
-    this.out.append(el('div', { className: 'pl-row' }, fly));
+    this.added.append(el('div', { className: 'pl-row' }, fly));
   }
 }

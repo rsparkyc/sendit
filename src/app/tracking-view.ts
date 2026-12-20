@@ -11,6 +11,7 @@ export const TRACKING_HINT =
 
 /** A distance to two figures: "850 m", "4.2 km", "1.3 million km". */
 export function roughDistance(m: number): string {
+  if (m < 1) return '0 m';
   if (m < 950) return `${Number(m.toPrecision(2))} m`;
   const km = Number((m / 1e3).toPrecision(2));
   return km >= 1e6 ? `${Number((km / 1e6).toPrecision(2))} million km` : `${km.toLocaleString('en-US')} km`;

@@ -196,8 +196,8 @@ export type FromPlanner =
       tEnc: number;
       /** The pass with no correction, by the estimate: 95 % of flights are within `within` of it and within `off` of the altitude asked. */
       before: { altitude: number; t: number; within: number; off: number; hit: number; later: number | null } | null;
-      /** With it: 95 % of flights are within `within` of the altitude asked; what tracking and its own error each make of that. */
-      after: { altitude: number; t: number; within: number; hit: number; tracking: number; own: number; later: number | null } | null;
+      /** With it: 95 % of flights are within `within` of the altitude asked; what tracking and its own error each make of that; and `again`, should it be worked out again just before it fires. */
+      after: { altitude: number; t: number; within: number; hit: number; tracking: number; own: number; again: number; later: number | null } | null;
       options: CorrectionOption[];
       log: string[];
       ms: number;

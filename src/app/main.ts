@@ -575,8 +575,8 @@ document.addEventListener('visibilitychange', () => {
 let lastFullReplay: AppState['replay'] = null;
 /** The error band around the latest flight's planned path, from its burn k on (ahead.ts), and as last drawn (and what it was drawn for). */
 let band: { of: ReplayView; plan: MissionPlan; k: number; legs: readonly BandLeg[]; done: boolean; drawn: { key: string; legs: readonly BandLeg[]; lines: AnchoredSegment[]; fills: (ConeMesh & { hex: number })[] } | null } | null = null;
-/** The band on the map: the burn it starts at and its legs, or null. */
-let bandShown: { k: number; legs: readonly BandLeg[] } | null = null;
+/** The band on the map: the burn it starts at, its legs, and the plan and frame it was drawn for; or null. */
+let bandShown: { k: number; legs: readonly BandLeg[]; plan: MissionPlan; view: string } | null = null;
 let bandDirty = true;
 /** Per leg's burn, the end of its bright stretch (absolute s; rebuildTrajectory). */
 const legBright = new Map<number, number>();
@@ -1610,6 +1610,37 @@ function rebuildTrajectory(frame: FrameSpec): void {
   rebuildMarkers(frame);
 }
 
+/** Longest a frame spends on a band being refined, ms. */
+const BAND_FRAME_MS = 4;
+type BandMeshes = { lines: AnchoredSegment[]; fills: (ConeMesh & { hex: number })[] };
+let bandWork: { key: string; legs: readonly BandLeg[]; steps: Generator<void, BandMeshes> } | null = null;
+/** The band's lines and fills in this frame, a path at a time. */
+function* bandMeshes(legs: readonly BandLeg[], center: Float64Array, frame: FrameSpec): Generator<void, BandMeshes> {
+  const lines: AnchoredSegment[] = [];
+  const fills: BandMeshes['fills'] = [];
+  const pathOf = (x: Float64Array, leg: BandLeg) => {
+    const tr = trajectoryFrom(toStride7(cutSamples(x, leg.t0, legBright.get(leg.burn) ?? leg.t1, Infinity, 1)));
+    const p = tr.n >= 2 ? trajectoryPath(ctx, frame, tr) : null;
+    return p && p.times.length >= 2 ? p : null;
+  };
+  for (const leg of legs) {
+    const rails: FramePath[] = [];
+    for (const x of leg.rails) {
+      const p = pathOf(x, leg);
+      if (p) rails.push(p);
+      yield;
+    }
+    if (rails.length < 2) continue;
+    for (const p of rails) lines.push(...anchorSegments(p.points, UNIT));
+    const hex = leg.burn === COAST_LEG ? MAP.coast : MAP.band;
+    const mid = pathOf(leg.center ?? center, leg);
+    yield;
+    fills.push(...coneFill(rails, UNIT, { center: mid, rings: legRings(legs.length, CONE_FILL_RINGS), box: leg.box && rails.length === 8 }).map((m) => ({ ...m, hex })));
+    yield;
+  }
+  return { lines, fills };
+}
+
 /** Draw the error band around the planned path over each leg's bright stretch (rebuildTrajectory), when it or the path changed. */
 function updateBand(frame: FrameSpec): void {
   if (!bandDirty) return;
@@ -1623,24 +1654,21 @@ function updateBand(frame: FrameSpec): void {
   }
   const key = JSON.stringify([frame, set.legs.map((l) => legBright.get(l.burn) ?? null), trajectoryClipped ? coverageVersion : 0]);
   if (set.drawn?.key !== key || set.drawn.legs !== set.legs) {
-    const lines: AnchoredSegment[] = [];
-    const fills: (ConeMesh & { hex: number })[] = [];
-    const pathOf = (x: Float64Array, leg: BandLeg) => {
-      const tr = trajectoryFrom(toStride7(cutSamples(x, leg.t0, legBright.get(leg.burn) ?? leg.t1, Infinity, 1)));
-      const p = tr.n >= 2 ? trajectoryPath(ctx, frame, tr) : null;
-      return p && p.times.length >= 2 ? p : null;
-    };
-    for (const leg of set.legs) {
-      const rails = leg.rails.map((x) => pathOf(x, leg)).filter((p) => p !== null);
-      if (rails.length < 2) continue;
-      for (const p of rails) lines.push(...anchorSegments(p.points, UNIT));
-      const hex = leg.burn === COAST_LEG ? MAP.coast : MAP.band;
-      fills.push(...coneFill(rails, UNIT, { center: pathOf(leg.center ?? r.samples, leg), rings: legRings(set.legs.length, CONE_FILL_RINGS), box: leg.box && rails.length === 8 }).map((m) => ({ ...m, hex })));
+    if (bandWork?.key !== key || bandWork.legs !== set.legs) bandWork = { key, legs: set.legs, steps: bandMeshes(set.legs, r.samples, frame) };
+    // A band that tracking refines is worked out over a few frames, the one before staying up meanwhile: at once it
+    // would cost a frame or two each time. Any other (a new plan or view) is drawn right away.
+    const until = bandShown?.plan === set.plan && bandShown.view === JSON.stringify(frame) && !store.get().paused ? performance.now() + BAND_FRAME_MS : Infinity;
+    let step = bandWork.steps.next();
+    while (!step.done && performance.now() < until) step = bandWork.steps.next();
+    if (!step.done) {
+      bandDirty = viewDirty = true;
+      return;
     }
-    set.drawn = { key, legs: set.legs, lines, fills };
+    bandWork = null;
+    set.drawn = { key, legs: set.legs, ...step.value };
   }
   scene.setBand(set.drawn.lines, set.drawn.fills);
-  bandShown = { k: set.k, legs: set.legs };
+  bandShown = { k: set.k, legs: set.legs, plan: set.plan, view: JSON.stringify(frame) };
 }
 
 /** Stage style of the stage that flies a burn (`stage`: its index from nodesOf; the spacecraft if unknown). */

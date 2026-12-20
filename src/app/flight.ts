@@ -202,5 +202,5 @@ export function progressKey(s: AppState): string {
   const r = bestEstimate(s);
   const v = r && verdict(s, r);
   const seps = s.now === null ? -1 : (s.plan.separations ?? []).filter((x) => x.time <= s.now!).length;
-  return `${s.now !== null}/${burnsIgnited(s.plan)}/${burnsDone(s)}/${seps}/${v?.complete}/${v?.projected}/${v?.confirming}`;
+  return `${s.now !== null}/${burnsIgnited(s.plan)}/${burnsDone(s)}/${seps}/${v?.complete}/${v?.projected}/${v?.confirming}/${!!r && flightOver(s, r)}`;
 }

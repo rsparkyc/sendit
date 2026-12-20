@@ -612,9 +612,8 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
   };
   type Setup = ReturnType<typeof setup>;
   /** First stage: the B-plane well before the encounter. Enough for the numbers of a later correction. */
-  const coarse = (s: Setup, tt: number, hold: boolean) => {
+  const coarse = (s: Setup, tt: number, hold: boolean, aimAt: (Tb: number) => { bt: number; br: number } = () => aim0) => {
     const off = stagingOffsets(soi, speed).first;
-    const aim = aim0;
     let T = hold ? tWant! : T0;
     let x: V3 = [0, 0, 0];
     if (far) {
@@ -627,7 +626,7 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
     }
     for (let k = 0; ; k++) {
       const Tb = Math.max(Math.min(hold ? T0 : T, T) - off, epoch + tt + 0.5 * (T - epoch - tt));
-      const f = s.res(Tb, T, aim, hold);
+      const f = s.res(Tb, T, aimAt(Tb), hold);
       const r = newton3(f, x, 1e3);
       if (!r) return null;
       x = r.x;
@@ -708,10 +707,15 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
   const dv = norm3(x);
   const [share] = left([at]);
   const own = ownError(s, c.J, x);
-  const odds = oddsAfter(best.rp - R, plus(own, cov0, share));
-  const after = { later: later(aimB, plus(own, cov0, share)), altitude: best.rp - R, t: T, within: odds.within, hit: odds.hit, tracking: oddsAfter(target.altitude, plus([[0, 0], [0, 0]], cov0, share)).within, own: oddsAfter(target.altitude, own).within };
+  // The burn is worked out from what is known now and keeps all of today's doubt, also when it fires later: what
+  // tracking finds out until then only helps if it is worked out again (`again`).
+  const left0 = plus(own, cov0, 1);
+  const odds = oddsAfter(best.rp - R, left0);
+  const after = { later: later(aimB, left0), altitude: best.rp - R, t: T, within: odds.within, hit: odds.hit, tracking: oddsAfter(target.altitude, cov0).within, own: oddsAfter(target.altitude, own).within, again: oddsAfter(target.altitude, plus(own, cov0, share)).within };
 
-  // The same for other times.
+  // The same for other times. Each aims where the flight with the burn above crosses that plane: so far out, other
+  // bodies still bend it (the Earth near the Moon), and a two-body aim point there would be another pass.
+  const crossing = (Tb: number) => s.rel(x, Tb);
   const span = T0 - epoch - soonest;
   const all = [0, ...[1, 3, 6, 12, 24, 48, 72, 120, 240, 480, 720, 1440, 2400, 4800, 9600, 19200].map((h) => h * 3600).filter((d) => d < 0.9 * span)].map((d) => soonest + d);
   const times = all.length <= 6 ? all : [0, 1, 2, 3, 4, 5].map((i) => all[Math.round((i * (all.length - 1)) / 5)]);
@@ -723,7 +727,7 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
     if (ahead.some((b) => b.start < times[i])) break;
     try {
       const si = setup(times[i]);
-      const ci = coarse(si, times[i], hold);
+      const ci = coarse(si, times[i], hold, crossing);
       if (!ci) continue;
       // What tracking finds out until then changes the correction: by as much as it is still unsure of now.
       const [g, h] = [minNormStep(ci.J, [1, 0]), minNormStep(ci.J, [0, 1])];

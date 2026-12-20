@@ -14,6 +14,8 @@ import { plannerCore } from './planner-core';
 import { porkchopRequest } from './porkchop-view';
 import type { FromPlanner, ToPlanner } from './protocol';
 import { Tracker } from './estimate';
+import { designPlan } from '../../test/helpers/pilot';
+import type { CompleteMission } from '../mission/objectives';
 import { planningLevels } from './tracking';
 import { seedStream } from '../../test/helpers/pilot';
 import { calendarToTdb } from './time';
@@ -95,6 +97,10 @@ describe.skipIf(!engine)('one correction at a time, from the best estimate (the 
     const r0 = await ask(early.plan, early.now);
     expect(r0.ok).toBe(true);
     expect(r0.before!.off).toBeGreaterThan(10 * TOL);
+    // Worked out now for a burn days ahead: today's doubt stays in it, whatever tracking finds out until then.
+    const ahead = await ask(early.plan, early.now, { at: early.now + 10 * DAY });
+    expect(ahead.after!.tracking).toBeCloseTo(r0.after!.tracking, -5);
+    expect(ahead.after!.again).toBeLessThan(0.2 * ahead.after!.within);
     // The flight as estimated an hour on is the same for another seed: nothing of the true one leaks into the plan.
     const other = { ...ignite(c.plan!, () => 'fedcba9876543210'), now: cutoff + 1 };
     const same = { ...fired, now: cutoff + 1 };
@@ -117,6 +123,8 @@ describe.skipIf(!engine)('one correction at a time, from the best estimate (the 
     expect(r.index).toBe(1);
     expect(r.plan!.burns[1].start).toBeGreaterThan(late.now);
     expect(r.plan!.burns[1].seed).toBeUndefined();
+    // The table of times says the same of this one as the burn itself does.
+    expect(Math.abs(r.options[0].dv / r.dv - 1)).toBeLessThan(0.05);
     // Waiting: later costs more and misses by less.
     expect(r.options.length).toBeGreaterThan(3);
     expect(r.options.at(-1)!.dv).toBeGreaterThan(r.options[0].dv);
@@ -133,6 +141,18 @@ describe.skipIf(!engine)('one correction at a time, from the best estimate (the 
     expect(within).toBeGreaterThanOrEqual(52);
     expect(within).toBeLessThanOrEqual(60);
   }, 600_000);
+
+  it('lunar flyby: the table of times agrees with the burn, where the Earth bends the approach', async () => {
+    const m = missionById('lunar-flyby')!.def as CompleteMission;
+    const fired = ignite(designPlan(m), () => '0123456789abcdef');
+    const now = fired.burns[0].start + fired.burns[0].duration + 12 * 3600;
+    const plan = { ...fired, now };
+    core.setTracking(planningLevels(plan, { plan, tracking: new Tracker(engine!).at(plan, m.id, m, now) }));
+    await core.correction({ type: 'correction', id: 21, plan, missionId: m.id, now, target: { body: 'moon', altitude: 2000e3, theta: null, tArr: null }, at: null, replace: null, nextStop: null });
+    const r = take('correction');
+    expect(r.dv).toBeGreaterThan(1);
+    expect(Math.abs(r.options[0].dv / r.dv - 1)).toBeLessThan(0.1);
+  }, 120_000);
 
   it('says no instead of planning a burn for nothing', async () => {
     const { c } = await refined('mars-flyby', 'mars', [date(2028, 9, 1), date(2029, 3, 1)], [date(2029, 5, 1), date(2030, 3, 1)], 2000e3);
