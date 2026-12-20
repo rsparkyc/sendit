@@ -28,7 +28,7 @@ function watch(page: Page): void {
 async function settled(page: Page): Promise<string> {
   await page.waitForFunction(() => {
     const s = (window as any).sendit?.store.get();
-    return s && s.replay && s.replay.plan === s.plan && s.replayStatus === 'idle' && s.replay.preview === null && s.loadingTarget === null;
+    return s && s.replay && s.replay.plan === s.plan && s.replayStatus === 'idle' && s.replay.preview === null && s.loadingTarget === null && (window as any).sendit.aheadSettled();
   }, null, { timeout: 120_000 });
   return page.evaluate(() => (window as any).sendit.store.get().replay.result.digest);
 }

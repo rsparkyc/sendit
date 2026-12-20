@@ -307,6 +307,14 @@ function jumpTo(t: number): void {
   store.set({ loadingTarget: t });
 }
 
+// The drawn flight's trajectory (ahead.ts drawnFlight). Subscribed before the top bar and the panels so they see it updated.
+let trajectory: Trajectory | null = null;
+store.subscribe((s, p) => {
+  const r = drawnFlight(s);
+  if (r !== drawnFlight(p)) trajectory = r ? trajectoryFrom(toStride7(r.samples)) : null;
+  if (r !== drawnFlight(p) || s.ahead !== p.ahead) trajectoryDirty = true;
+});
+
 /** The Orbit panel's state source; the status line's orbit reads it too (one orbit computation: orbit-ui.ts orbitAbout). */
 let orbitSrc: OrbitSource | null = null;
 const hud = new Hud(
@@ -343,13 +351,6 @@ const fullscreenBtn = createFullscreenButton();
 if (fullscreenBtn) (layout.topbar.querySelector('.tb-clock') ?? layout.topbar).append(fullscreenBtn);
 maybeShowInstallHint(hudRoot, layout.topbar);
 
-// The drawn flight's trajectory (ahead.ts drawnFlight). Subscribed before the panels so they see it updated.
-let trajectory: Trajectory | null = null;
-store.subscribe((s, p) => {
-  const r = drawnFlight(s);
-  if (r !== drawnFlight(p)) trajectory = r ? trajectoryFrom(toStride7(r.samples)) : null;
-  if (r !== drawnFlight(p) || s.ahead !== p.ahead) trajectoryDirty = true;
-});
 const tmpState = new Float64Array(6);
 const tmpPos = new Float64Array(3 * n);
 
@@ -2283,6 +2284,11 @@ Object.assign(window, {
       return { k: s.ahead?.k ?? r?.plan.burns.length ?? null, tBurn: s.ahead ? s.ahead.plan.epoch + s.ahead.plan.burns[s.ahead.k].start : null, coast: s.ahead?.coast ? s.ahead.coast.length / REPLAY_SAMPLE_STRIDE : 0, flight: r };
     },
     band: () => bandShown,
+    /** Whether what is ahead is drawn for the cursor where it is now (after it passes a burn, the worker flies it again). */
+    aheadSettled: (): boolean => {
+      const s = store.get();
+      return !!s.replay && (s.ahead?.k ?? s.replay.plan.burns.length) === burnsFlown(s.replay.plan, s.t);
+    },
     crossingLabel: () => crossingLabel,
     drawn: () => drawn,
     editor,
