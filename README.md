@@ -468,12 +468,30 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   objective's evidence. Map share with a node selected (grid sample, Chromium): 1280 x 720
   59 %, 1440 x 900 62 %, 1920 x 1080 67 % (two docks before: 51 / 54 / 64 %).
 - **Map colors and shapes** (`palette.ts`, with a legend next to the timeline): trajectory
-  magenta ahead of the cursor and green behind it (after Principia); burns drawn thick in the color of the
+  green behind the time cursor, purple ahead with no further burns, blue as planned from the
+  first burn ahead on, inside a lighter blue error band (see "Ahead of the cursor"); burns drawn thick in the color of the
   stage that flies them (S1 cyan, S2 yellow, S3 periwinkle, S4 white, spacecraft orange) with
   the stage tag written on node and ignition / cutoff markers ("B1 · S2 end") and on timeline
   spans; events blue diamonds, closest approach amber, failures red and bold, separations
   teal ✂ "S1 → S2", plane AN / DN violet triangles, launch sites green squares (the only
   green on the map). Every kind differs by shape or text as well as color.
+- **Ahead of the cursor** (`ahead.ts`, #203). The time cursor stands in for "now". A burn is
+  history once its cutoff is behind the cursor; a burn the cursor is inside is still ahead, so
+  a node just added at the cursor shows its plan. Three lines: *green*, the flight as flown,
+  errors included, up to the cursor (or the ignition of a burn around it); *purple*, from
+  there with no further burns, always shown, with no band; *blue*, from the first burn ahead
+  on, every burn exactly as commanded from the state actually flown to. With no burn ahead
+  there is only purple. Nodes, burn arcs, events, closest approaches, plane crossings, hover,
+  picking and the glow belong to the flight drawn green, purple, then blue; the purple coast
+  past an ignition is a reference line and cannot be picked. The Nodes, Events and Orbit panels and the
+  timeline read the same flight. Status, mission objectives, Results and the leaderboard keep
+  judging the scored flight, every burn with its error, so before a burn they can disagree
+  with the blue line: a plan whose later trims correct the errors of its own earlier burns
+  arrives as scored, while the blue line, without those errors, misses.
+  The replay worker flies the planned flight and the coast first ('planned'), then the scored
+  one ('result'), then the band ('band'). Crossing a burn re-flies only the first two and the band.
+  Everything ahead depends only on which burn is the first ahead, so moving the cursor between
+  burns costs nothing, and the page keeps the last few for scrubbing back.
 - **Number formats** (`numfmt.ts`): one precision per quantity. Budgets, limits and totals in
   whole m/s; a single burn's Δv to 0.1 m/s; masses in kg (t from 100 t); site names shortened
   without their parenthetical, the full name in the title and under the site selector. The
@@ -1031,10 +1049,19 @@ is a pure function of them, so replay stays deterministic and the server checks 
   index, and the plan's mission context (epoch and start); an Irwin-Hall (sum of four
   uniforms) unit normal, bounded at ±3.46σ. Integer operations and + − × ÷ √ only, in the
   order written in the module's header, which is the specification.
-- **The map** draws each burn's uncertainty cone: 8 more flights with that burn's error
-  re-drawn (display only), from the burn to the next one, computed in the replay worker
-  after each replay. Moving the time cursor past a burn's cutoff removes its cone: from
-  there on the line is the flight actually flown, and later burns' cones start from it.
+- **The map** draws one error band around the planned (blue) path: display-only flights that
+  draw an error for *every* burn ahead of the time cursor, so past the second burn it holds the
+  first one's error carried on plus the second's own (#203). Each of a burn's three error
+  axes (timing, two pointing) is set to plus or minus its bound (3.46σ), with sign patterns from a
+  two-level orthogonal design (`dispersion.rs` `sample_draws`): 8 flights for one burn ahead (all the
+  corners of its error box), 16 for two, 32 for three or more. Every axis is balanced and
+  independent of every other, so while errors stay small the flights' mean square spread in any direction is
+  that of all the errors combined, without the 8ⁿ flights of every combination. Past ten burns
+  sign patterns are reused. Of a leg's 16 or 32 flights the 8 outermost are drawn. The band
+  covers each leg's first three revolutions. Burns behind the cursor add nothing.
+  It is flat rather than round: cutoff timing (along the thrust) outweighs pointing by 1.4 to 1
+  at a 4 km/s injection, 3 to 1 at 600 m/s and 19 to 1 at a 6 m/s probe trim, and
+  an error along the track changes the period, so the spread keeps growing along the track.
   The editor and the gizmo show each burn's 1σ precision in m/s.
 - **The planner reports the flight as flown** (#171). Refine and Target flyby design the
   burn for the exact flight, then judge it by the scoring replay with every burn's error:

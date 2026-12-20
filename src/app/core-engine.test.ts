@@ -3,6 +3,8 @@ import { CAMPAIGN, initialMissionPlan, makePlan, WORLD_FINGERPRINT, type Mission
 import { loadTestCore } from './core-test-module';
 import { canonicalDigest } from '../fixtures/canonical';
 import frozen from '../fixtures/core-check.json';
+import { solutionPlan } from '../../test/helpers/campaign-solutions';
+import { bandRuns, positionAt } from './ahead';
 import * as M2 from '../fixtures/model2-replay';
 import * as STAGED from '../fixtures/staged-replay';
 
@@ -86,4 +88,72 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
     }
     expect(checked).toBeGreaterThanOrEqual(2);
   }, 120_000);
+
+  describe('what is ahead of the time cursor (#203)', () => {
+    const S = 8;
+    const def = CAMPAIGN.find((m) => m.id === 'lunar-flyby')!;
+    const plan = solutionPlan(def, 'cape-canaveral', WORLD_FINGERPRINT);
+    const start = (k: number) => plan.epoch + plan.burns[k].start;
+    const cutoff = (k: number) => start(k) + plan.burns[k].duration;
+    const upTo = (x: Float64Array, t: number) => { let n = 0; while (n < x.length && x[n] < t) n += S; return Array.from(x.subarray(0, n)); };
+    const full = (from: number | null) => {
+      engine!.setExactFrom(from);
+      try { return engine!.replayFull(plan, def.id, def, 6); } finally { engine!.setExactFrom(null); }
+    };
+
+    it('the planned flight is the scored one up to the first burn ahead, bit for bit, and the scored one is untouched', () => {
+      expect(plan.burns.length).toBeGreaterThanOrEqual(2);
+      const actual = full(null);
+      for (let k = 0; k <= plan.burns.length; k++) {
+        const planned = full(k);
+        const same = k < plan.burns.length ? start(k) : Infinity;
+        const a = upTo(actual.samples, same);
+        expect(a.length, `k ${k}`).toBeGreaterThan(0);
+        expect(upTo(planned.samples, same), `k ${k}`).toEqual(a);
+        if (k < plan.burns.length) expect(planned.result.digest).not.toBe(actual.result.digest);
+        else expect(planned.result.digest).toBe(actual.result.digest);
+      }
+      expect(full(null).result.digest).toBe(actual.result.digest);
+    }, 120_000);
+
+    it('the coast leaves out the burns ahead; the band’s center run is the planned flight', () => {
+      const planned = full(1);
+      const end = cutoff(1) + 3600;
+      const coast = engine!.coast(plan, 1, end, 1e5)!;
+      expect(coast[coast.length - 1], 'mass: burn 2 not flown').toBeGreaterThan(planned.samples[planned.samples.length - 1]);
+      const p = [0, 0, 0], q = [0, 0, 0];
+      const apart = (x: Float64Array, t: number) => { positionAt(x, t, p); positionAt(planned.samples, t, q); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
+      expect(apart(coast, start(1)), 'interpolated over a long step').toBeLessThan(50);
+      expect(apart(coast, end)).toBeGreaterThan(1000);
+      expect(apart(engine!.cone(plan, 1, 8, end, 1e5, 1, 8)!, end)).toBeLessThan(1);
+    }, 120_000);
+
+    it('the band compounds: past burn 2 it holds burn 1’s error carried on plus burn 2’s own; a burn behind the cursor adds none', () => {
+      const t = start(2) - 60;
+      /** Root mean square distance (m) of the runs from their center at t. */
+      const spread = (k: number, runs: number) => {
+        full(k);
+        const p = [0, 0, 0], q = [0, 0, 0];
+        positionAt(engine!.cone(plan, k, runs, t, 1e5, 1, runs)!, t, q);
+        let sum = 0;
+        for (let r = 0; r < runs; r++) {
+          positionAt(engine!.cone(plan, k, r, t, 1e5, 1, runs)!, t, p);
+          sum += (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2;
+        }
+        return Math.sqrt(sum / runs);
+      };
+      const both = spread(0, bandRuns(2)), second = spread(1, bandRuns(1));
+      expect(second).toBeGreaterThan(0);
+      expect(both).toBeGreaterThan(second);
+    }, 120_000);
+
+    it('resumes from the planned flight’s states after the scored replay that follows it', () => {
+      full(1);
+      const want = Array.from(engine!.cone(plan, 1, 3, cutoff(1) + 600, 1e5)!);
+      engine!.holdSnapshots(true);
+      full(null);
+      engine!.holdSnapshots(false);
+      expect(Array.from(engine!.cone(plan, 1, 3, cutoff(1) + 600, 1e5)!)).toEqual(want);
+    }, 120_000);
+  });
 });

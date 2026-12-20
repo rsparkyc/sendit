@@ -48,8 +48,9 @@ interface Exports {
   engine_result_ptr(): number;
   engine_preview_begin(p: number, l: number): number;
   engine_preview_step(maxSteps: number): number;
-  engine_set_exact(on: number): void;
-  engine_cone(p: number, n: number): number;
+  engine_set_exact(from: number): void;
+  engine_hold_snapshots(on: number): void;
+  engine_ahead(p: number, n: number): number;
   determinism(): number;
   determinism_ptr(): number;
 }
@@ -287,27 +288,47 @@ export class CoreEngine {
   }
 
   /**
-   * Reference tooling only (test/helpers/dispersion-repair.ts): true makes replay and replayFull fly every
-   * burn exactly as commanded, without its execution error (core/src/mission/dispersion.rs). The app never
-   * sets it: what it flies is what the verifier flies.
+   * Reference tooling and tests only (test/helpers/dispersion-repair.ts): true makes replay and replayFull fly every
+   * burn exactly as commanded, without its execution error (core/src/mission/dispersion.rs). What the game scores
+   * is what the verifier flies: always with the errors.
    */
   setExact(on: boolean): void {
-    this.x.engine_set_exact(on ? 1 : 0);
+    this.setExactFrom(on ? 0 : null);
   }
 
   /**
-   * One trajectory of the map's uncertainty cone for burn `burn` (display only): `plan` (the plan of the
-   * latest replayFull) flown from that replay's last coasting state before the burn, with every burn's
-   * actual execution error except this burn's, which takes display sample `sample`, up to `tStop` (absolute
-   * s) or `maxSteps` steps. Samples (REPLAY_SAMPLE_STRIDE numbers each), or null when it cannot be flown.
+   * Display only: replays and drag previews fly the burns from index `k` on exactly as commanded, the ones before
+   * with their execution errors (the map's planned path, ahead.ts); null: every burn with its error, as scored.
    */
-  cone(plan: MissionPlan, burn: number, sample: number, tStop: number, maxSteps: number, perStep = 1): Float64Array | null {
-    const input = new TextEncoder().encode(`${perStep}\n${burn}\n${sample}\n${tStop}\n${maxSteps}\n${encodePlan(plan)}`);
+  setExactFrom(k: number | null): void {
+    this.x.engine_set_exact(k ?? -1);
+  }
+
+  /** While on, replayFull leaves the states cone, coast and previewBegin resume from as they are (an earlier replay's). */
+  holdSnapshots(on: boolean): void {
+    this.x.engine_hold_snapshots(on ? 1 : 0);
+  }
+
+  /**
+   * One flight of what is ahead of the time cursor (display only): `plan` (the plan of the latest replayFull)
+   * flown from that replay's last coasting state before burn `from`, up to `tStop` (absolute s) or `maxSteps`
+   * steps. Burns before `from` keep their actual errors; `from` and every later burn take theirs from run `run` of
+   * the error band's `runs`-run design (core/src/mission/dispersion.rs sample_draws; run >= runs: no errors).
+   * Samples (REPLAY_SAMPLE_STRIDE numbers each), or null when it cannot be flown. With 8 runs and tStop at the next
+   * burn's start it is burn `from`'s own error box (its 8 corners, then its center).
+   */
+  cone(plan: MissionPlan, from: number, run: number, tStop: number, maxSteps: number, perStep = 1, runs = 8): Float64Array | null {
+    const input = new TextEncoder().encode(`${perStep}\n${from}\n${run}\n${runs}\n${tStop}\n${maxSteps}\n${encodePlan(plan)}`);
     const p = this.put(input);
-    const code = this.x.engine_cone(p, input.length);
+    const code = this.x.engine_ahead(p, input.length);
     this.x.dealloc(p, input.length);
     if (code !== 0) return null;
     return new Float64Array(this.x.memory.buffer, this.x.engine_samples_ptr(), this.x.engine_samples_len()).slice();
+  }
+
+  /** The flight with no burn from `from` on (cone's other arguments): where the craft goes if nothing more is done. */
+  coast(plan: MissionPlan, from: number, tStop: number, maxSteps: number, perStep = 1): Float64Array | null {
+    return this.cone(plan, from, 0, tStop, maxSteps, perStep, 0);
   }
 
   /** The scoring replay with samples, as replayFull without the evaluation. */

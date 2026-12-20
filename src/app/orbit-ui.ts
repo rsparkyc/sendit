@@ -9,6 +9,7 @@
  * The numbers come from orbit-elements.ts (pure). Where the replay knows a
  * real upcoming apsis about the body, it is shown next to the osculating one.
  */
+import { drawnFlight } from './ahead';
 import { timeEl } from './time-el';
 import { el, formatMet, section, setText } from './dom';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
@@ -97,7 +98,7 @@ export class OrbitPanel {
     det.onclick = () => this.onDetails();
     this.strip.append(el('span', { className: 'os-label', textContent: 'At cursor' }), this.stripText, det);
     this.root = section('Orbit', 'orbit', el('div', { className: 'row wrap' }, this.titleEl, this.pin), this.grid, this.note);
-    store.subscribe((s, p) => { if (s.t !== p.t || s.replay !== p.replay || s.fmt !== p.fmt) this.schedule(); });
+    store.subscribe((s, p) => { if (s.t !== p.t || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt) this.schedule(); });
     onDistanceMode(() => this.schedule());
     this.schedule();
   }
@@ -110,7 +111,7 @@ export class OrbitPanel {
 
   private render(): void {
     const s = this.store.get();
-    const r = s.replay;
+    const r = drawnFlight(s);
     const t = s.t;
     if (!r || !this.src.craft(t, this.sc) || !this.src.bodies(t, this.pos, this.vel)) {
       setText(this.titleEl, 'Orbit: no flight at the cursor');

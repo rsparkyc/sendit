@@ -39,8 +39,10 @@ export class MapLegend {
     };
     const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
     const items: HTMLElement[] = [
-      line('lg-line', hex(MAP.coast), 'Trajectory ahead of the cursor'),
-      line('lg-line', hex(MAP.coastPast), 'Trajectory flown (behind the cursor)'),
+      line('lg-line', hex(MAP.coastPast), 'Flown: the trajectory behind the time cursor'),
+      line('lg-line', hex(MAP.coast), 'Ahead, with no further burns'),
+      line('lg-line', hex(MAP.planned), 'Planned: ahead, with the burns as planned'),
+      line('lg-band', hex(MAP.band), 'Where burn errors can take the planned path'),
       ...rows.slice().reverse().filter((r) => rows.length > 1 || r.isSpacecraft).map((r) => {
         const ss = stageStyle(r.index, r.isSpacecraft, r.tag);
         return line('lg-burn', ss.color, `Burn flown by ${r.name}${rows.length > 1 ? '' : ''}`, rows.length > 1 ? ss.tag : '');

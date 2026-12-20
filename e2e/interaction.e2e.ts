@@ -247,8 +247,8 @@ test.describe('desktop', () => {
     await oneNode(page);
     const moon = await page.evaluate(() => (window as any).sendit.bodies.indexOf('moon'));
     const earth = await page.evaluate(() => (window as any).sendit.bodies.indexOf('earth'));
-    // Time cursor past the burn, where its uncertainty cone is not drawn: with the cone, a frame takes several times as
-    // long in CI's software WebGL, and this test waits for many frames (#194). The double click on the node moves it back.
+    // Time cursor past the burn, where its error band is not drawn: with it, a frame takes longer in
+    // CI's software WebGL, and this test waits for many frames (#194). The double click on the node moves it back.
     // The Moon, seen from a distance where it is a small disc.
     await page.evaluate((e) => {
       const w = (window as any).sendit;
@@ -291,7 +291,7 @@ test.describe('desktop', () => {
     });
     await doubleClick(page, amb!.x, amb!.y);
     await frames(page);
-    // Read everything in one go: the cone is drawn again and the camera glides, so each call to the page waits for a slow frame.
+    // Read everything in one go: the error band is drawn again and the camera glides, so each call to the page waits for a slow frame.
     const s = await page.evaluate(() => {
       const w = (window as any).sendit;
       const st = w.store.get();
