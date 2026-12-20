@@ -3,7 +3,7 @@ import { bestEstimate, positionSpread } from './ahead';
 import { burnsIgnited, flightOver, nowMet } from './flight';
 import { burnLabel } from './node-names';
 import type { AppState } from './store';
-import { KNOWN, allKnown, knownAt, openShare } from './tracking';
+import { KNOWN, allKnown, openShare } from './tracking';
 
 export const TRACKING_HINT =
   'How a burn really went is not known at once. The craft is tracked from Earth, and as game time passes the estimate closes in on where it really is: within hours near Earth, days far out. ' +
@@ -36,7 +36,7 @@ export function trackingText(s: Pick<AppState, 'plan' | 'now' | 'replay' | 'spre
   const off = positionSpread(s.spread, s.plan.epoch + now);
   const size = off ? ` ±${roughDistance(off)} now,` : '';
   const left = Math.round(100 * Math.max(...open.map((i) => openShare(t.levels[i]))));
-  const at = knownAt(t);
+  const at = t.knownAt;
   return `Tracking ${what}:${size} ${left}% of the error left${at !== null && at > now ? `, known in about ${about(at - now)}` : ''}`;
 }
 

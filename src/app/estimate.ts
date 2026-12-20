@@ -8,7 +8,7 @@ import type { CoreEngine, CoreFullReplay } from './core-engine';
 import { burnsIgnited } from './flight';
 import type { MissionDefinition, MissionPlan } from './mission-layer';
 import { BODIES } from './physics';
-import { KNOWN, allKnown, bumped, levelTimes, levelsAt, type Tracked } from './tracking';
+import { KNOWN, allKnown, allKnownAt, bumped, levelTimes, levelsAt, type Tracked } from './tracking';
 
 const EARTH = BODIES.findIndex((b) => b.id === 'earth');
 /** Samples of the true flight used for its distance from Earth. */
@@ -42,7 +42,7 @@ export class Tracker {
       this.truth = { key, times: levelTimes(this.engine.relative(EARTH, cutoffs[0] - 600, Infinity, TRACK_SAMPLES), plan.epoch, cutoffs), end: finalT < end - 1e-3 ? finalT : plan.duration };
     }
     const base = levelsAt(this.truth, now);
-    return base.every((l) => l === KNOWN) ? null : { times: this.truth.times, end: this.truth.end, base, levels: base };
+    return base.every((l) => l === KNOWN) ? null : { times: this.truth.times, end: this.truth.end, base, levels: base, knownAt: null };
   }
 }
 
@@ -51,6 +51,10 @@ export function flyEstimate(engine: CoreEngine, plan: MissionPlan, missionId: st
   for (let t = known; ; t = { ...t, levels: bumped(t.levels) }) {
     engine.setTracking(t && t.levels);
     const flight = engine.replayFull(plan, missionId, def, perStep);
-    if (!t || allKnown(t) || !(flight.result.finalT - plan.epoch < (now ?? 0) - 1e-3)) return { flight, tracking: t };
+    if (!t || allKnown(t)) return { flight, tracking: t };
+    if (flight.result.finalT - plan.epoch < (now ?? 0) - 1e-3) continue;
+    const cutoffs = plan.burns.slice(0, t.levels.length).map((b) => plan.epoch + b.start + b.duration);
+    const times = levelTimes(engine.relative(EARTH, cutoffs[0] - 600, Infinity, TRACK_SAMPLES), plan.epoch, cutoffs);
+    return { flight, tracking: { ...t, knownAt: allKnownAt(times) } };
   }
 }

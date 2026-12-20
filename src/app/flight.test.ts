@@ -239,7 +239,7 @@ describe('what is said of a flight part way', () => {
   });
   it('goals met by the estimate are confirmed only once tracking has settled it, and the true end stops only the clock (#206)', () => {
     const one = ignite(plan(1000), counter());
-    const r = (levels: number[], end = 100_000) => ({ ...replayOf(one, {}, ok), tracking: { times: [[]], end, base: levels, levels } }) as ReplayView;
+    const r = (levels: number[], end = 100_000) => ({ ...replayOf(one, {}, ok), tracking: { times: [[]], end, base: levels, levels, knownAt: null } }) as ReplayView;
     const st = (now: number, x: ReplayView) => statusOf({ plan: one, now, replay: x, missionId: 'lunar-flyby', replayStatus: 'idle', t: EPOCH } as unknown as AppState, (b) => b).text;
     expect(verdict({ plan: one, now: 9000 }, r([5]))).toEqual({ complete: false, projected: true, confirming: true });
     expect(st(9000, r([5]))).toBe('Goals met by the estimate: tracking to confirm');

@@ -12,7 +12,8 @@
  * true path. What a level makes of the burn's error is the core's (core/src/mission/dispersion.rs estimate).
  *
  * The levels follow from the plan, its seeds and the clock alone: a reload or a link shows the same picture. d is taken
- * along the part of the true flight behind now: ranging gives that distance directly, and nothing ahead of now enters.
+ * along the part of the true flight behind now: ranging gives that distance directly. When it will be known is said from
+ * the estimate (knownAt), so that nothing ahead of now shows.
  */
 import { burnsIgnited } from './flight';
 import type { MissionPlan } from './mission-layer';
@@ -51,6 +52,11 @@ export interface Tracked {
   /** Per flown burn, its level by the clock when this flight was flown, and the level it was flown with (see bumped). */
   base: number[];
   levels: number[];
+  /**
+   * When the last open burn's error should be known, mission time, going by the estimate; null when not before it ends.
+   * The one to show: `times` go along the true flight, and where they stop would give away an impact ahead.
+   */
+  knownAt: number | null;
 }
 
 /**
@@ -108,10 +114,10 @@ export function planningLevels(plan: MissionPlan, shown: { plan: MissionPlan; tr
   return out.some((l) => l !== KNOWN) ? out : null;
 }
 
-/** When the last open burn's error will be known, mission time; null when that is not before the flight's (planned) end. */
-export function knownAt(t: Tracked): number | null {
+/** When the last burn reaches the last level, from levelTimes; null when the flight ends before that. */
+export function allKnownAt(times: readonly number[][]): number | null {
   let last = -Infinity;
-  for (const ts of t.times) {
+  for (const ts of times) {
     if (ts.length < KNOWN_LEVEL) return null;
     last = Math.max(last, ts[KNOWN_LEVEL - 1]);
   }

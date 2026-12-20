@@ -9,7 +9,7 @@ import { loadTestCore } from '../src/app/core-test-module';
 import { positionAt } from '../src/app/ahead';
 import { Tracker, flyEstimate } from '../src/app/estimate';
 import { PHYSICS_MODEL, WORLD_FINGERPRINT, makePlan, type MissionPlan } from '../src/app/mission-layer';
-import { KNOWN, KNOWN_LEVEL, TRACKING, allKnown, bumped, knownAt, levelTimes, levelsAt, openShare, planningLevels, trackingTau } from '../src/app/tracking';
+import { KNOWN, KNOWN_LEVEL, TRACKING, allKnown, allKnownAt, bumped, levelTimes, levelsAt, openShare, planningLevels, trackingTau } from '../src/app/tracking';
 import type { ReplayView } from '../src/app/store';
 
 const HOUR = 3600;
@@ -41,8 +41,9 @@ describe('the tracking rule', () => {
     expect(levelsAt(t, 1000 + 3.5 * per)).toEqual([3, 0]);
     expect(levelsAt(t, a[KNOWN_LEVEL - 1])[0]).toBe(KNOWN);
     expect(levelsAt({ ...t, end: 2000 }, 2000)).toEqual([KNOWN, KNOWN]); // over: all known
-    expect(knownAt({ ...t, base: [], levels: [] })).toBe(b[KNOWN_LEVEL - 1]);
+    expect(allKnownAt(t.times)).toBe(b[KNOWN_LEVEL - 1]);
     expect([openShare(0), openShare(KNOWN)]).toEqual([1, 0]);
+    expect(allKnownAt([a, b.slice(0, 5)])).toBeNull();
     expect(openShare(KNOWN_LEVEL)).toBeLessThanOrEqual(0.01);
     expect(bumped([KNOWN, 3, KNOWN_LEVEL - 1])).toEqual([KNOWN, 11, KNOWN]);
   });
@@ -79,6 +80,14 @@ describe.skipIf(!engine)('the estimate after a burn', { timeout: 600_000 }, () =
   const fly = (p: MissionPlan, now: number | null, tracker = new Tracker(engine!)) => {
     const known = tracker.at(p, 'sandbox', null, now);
     return flyEstimate(engine!, p, 'sandbox', null, now, known, 4);
+  };
+  /** The shortest retrograde burn (to 0.1 s) that, as commanded, comes down within the first orbits. */
+  const deorbitEdge = () => {
+    const down = (d: number) => { const { seed: _s, ...b } = raise(0, [-1, 0, 0], d).burns[0]; void _s; return truth({ ...raise(0), burns: [b] }).result.finalT < START + CUT + 1.5 * HOUR; };
+    let [lo, hi] = [50, 290];
+    expect([down(lo), down(hi)]).toEqual([false, true]);
+    while (hi - lo > 0.1) { const m = (lo + hi) / 2; if (down(m)) hi = m; else lo = m; }
+    return hi;
   };
   const truth = (p: MissionPlan) => { engine!.setTracking(null); return engine!.replayFull(p, 'sandbox', null, 4); };
 
@@ -129,7 +138,7 @@ describe.skipIf(!engine)('the estimate after a burn', { timeout: 600_000 }, () =
     const shown = [1, 2, 3].map((i) => {
       const { flight, tracking } = fly(raise(i), CUT + 1);
       expect(tracking!.levels).toEqual([0]);
-      return { samples: flight.samples, events: JSON.stringify(flight.result.events), burns: JSON.stringify(flight.result.burns), corner: engine!.cone(raise(i), 0, 3, START + 40_000, 50_000, 4, 8)! };
+      return { samples: flight.samples, known: tracking!.knownAt, events: JSON.stringify(flight.result.events), burns: JSON.stringify(flight.result.burns), corner: engine!.cone(raise(i), 0, 3, START + 40_000, 50_000, 4, 8)! };
     });
     const { seed: _s, ...asPlanned } = raise(1).burns[0];
     void _s;
@@ -137,6 +146,8 @@ describe.skipIf(!engine)('the estimate after a burn', { timeout: 600_000 }, () =
     for (const x of shown) {
       expect(x.samples).toEqual(planned.samples); // the burn as commanded
       expect(x.events).toBe(JSON.stringify(planned.result.events));
+      expect(x.known).not.toBeNull();
+      expect(x.known).toBe(shown[0].known); // when it will be known, too
       expect(x.burns).toBe(shown[0].burns);
       expect(x.corner).toEqual(shown[0].corner);
     }
@@ -152,7 +163,7 @@ describe.skipIf(!engine)('the estimate after a burn', { timeout: 600_000 }, () =
     expect(a.flight.samples).toEqual(b.flight.samples);
     const real = truth(p);
     expect(a.flight.samples).not.toEqual(real.samples);
-    for (const now of [knownAt(a.tracking!)! + 1, p.duration]) {
+    for (const now of [allKnownAt(a.tracking!.times)! + 1, p.duration]) {
       const c = fly(p, now, tracker);
       expect(c.tracking).toBeNull();
       expect(c.flight.result.digest).toBe(real.result.digest);
@@ -162,16 +173,26 @@ describe.skipIf(!engine)('the estimate after a burn', { timeout: 600_000 }, () =
     expect(fly(p, CUT + 100, tracker).tracking!.levels).toEqual([0]);
   });
 
+  it('says when the error will be known from the estimate: an impact ahead does not show', () => {
+    // A deorbit burn near the edge: true flights that come down and ones that do not, all shown alike at cutoff.
+    const edge = deorbitEdge();
+    const seen = new Set<string>(), truths = new Set<boolean>();
+    for (let i = 0; i < 40; i++) {
+      const p = raise(i, [-1, 0, 0], edge);
+      const t = fly(p, CUT + 1).tracking!;
+      truths.add(allKnownAt(t.times) === null);
+      seen.add(String(t.knownAt));
+    }
+    expect(truths.size).toBe(2);
+    expect(seen.size).toBe(1);
+  });
+
   it('never ends before now while the craft flies on', () => {
     // A deorbit burn that only just does it, or not: the estimate (as commanded at first) comes down, some true flights do not.
     let saw = 0;
-    // The shortest burn (to 0.1 s) that, as commanded, comes down within the first orbits.
-    const down = (d: number) => { const { seed: _s, ...b } = raise(0, [-1, 0, 0], d).burns[0]; void _s; return truth({ ...raise(0), burns: [b] }).result.finalT < START + CUT + 1.5 * HOUR; };
-    let [lo, hi] = [50, 290];
-    expect([down(lo), down(hi)]).toEqual([false, true]);
-    while (hi - lo > 0.1) { const m = (lo + hi) / 2; if (down(m)) hi = m; else lo = m; }
+    const edge = deorbitEdge();
     for (let i = 0; i < 40; i++) {
-      const p = raise(i, [-1, 0, 0], hi);
+      const p = raise(i, [-1, 0, 0], edge);
       const real = truth(p);
       const end = real.result.finalT - START;
       for (let now = CUT + 600; now < Math.min(end, CUT + 5 * HOUR); now += 600) {
