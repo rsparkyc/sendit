@@ -483,7 +483,7 @@ async function trimsInner(m: Extract<ToPlanner, { type: 'trims' }>, log: string[
   log.push(`as flown before the trims: closest ${((enc0.closest - R) / 1e3).toFixed(0)} km altitude at ${new Date(Date.UTC(2000, 0, 1, 12) + T * 1000).toISOString().slice(0, 16)}`);
   // Burns ahead fly as commanded (their errors are unknown until they fire): nothing to trim until one has missed.
   if (onTarget({ altitude: enc0.closest - R, impact: enc0.closest < R }, target.altitude)) {
-    return done({ ok: false, message: `the flight already passes ${target.body} on target, so there is nothing to trim. Fly burn #${m.after + 1}, then add trims for the miss its error leaves` });
+    return done({ ok: false, message: `the flight already passes ${target.body} on target, so there is nothing to trim${a.seed === undefined ? `. Fly burn #${m.after + 1}, then add trims for the miss its error leaves` : ''}` });
   }
   // The spacecraft fires the trims: drop a lower stage a day after the burn (a tenth of the coast if shorter).
   let separation: number | null = null;

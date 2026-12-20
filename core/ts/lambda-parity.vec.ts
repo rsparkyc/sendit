@@ -26,6 +26,7 @@
 import { expect, it } from 'vitest';
 import { CAMPAIGN } from '../../src/mission/campaign';
 import { encodePlan, type MissionPlan } from '../../src/mission/plan';
+import { PHYSICS_MODEL } from '../../src/mission/world';
 import { carryOver } from '../../src/mission/seeds';
 import { initialMissionPlan } from '../../src/mission/objectives';
 import { solutionPlan, SOLUTIONS } from '../../test/helpers/campaign-solutions';
@@ -82,7 +83,7 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
       sub(`${m.id}: numeric version`, s, m.id, m.version);
       sub(`${m.id}: old version`, s, m.id, String(m.version - 1));
       sub(`${m.id}: unknown mission`, s, m.id + 'x', ver);
-      sub(`${m.id}: truncated plan`, s.slice(0, -3), m.id, ver);
+      sub(`${m.id}: truncated plan`, encodePlan(base).slice(0, -3), m.id, ver); // as frozen (the decoder's message names the field it stopped in)
       sub(`${m.id}: not a plan`, 'not a plan', m.id, ver);
       enc(`${m.id}: data mismatch`, { ...base, data: '00000000' }, m.id, ver);
       enc(`${m.id}: rtol`, { ...base, rtol: 1e-9 }, m.id, ver);
@@ -108,6 +109,10 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
     { name: 'unknown route', path: '/api/leaderboard/nope', body: ok0 },
   );
 
+  // The frozen answers are from the release of physics model 3. The references are sent as flights of this model with the
+  // same errors (carryOver), so every verdict must be the same to the bit; only a version refusal names the model.
+  const as3 = <T>(body: T): T => ((body as { error?: string }).error !== 'version-mismatch' ? body
+    : JSON.parse(JSON.stringify(body).replaceAll(`model ${PHYSICS_MODEL} `, 'model 3 ').replaceAll(`"model":${PHYSICS_MODEL}`, '"model":3')) as T);
   let accepted = 0;
   const mismatches: string[] = [];
   const refrozen: { name: string; status: number; body: Record<string, unknown> }[] = [];
@@ -131,11 +136,11 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
         continue;
       }
       try {
-        expect({ status: pr.status, body: pr.body }).toStrictEqual({ status: ts.status, body: ts.body });
+        expect({ status: pr.status, body: as3(pr.body) }).toStrictEqual({ status: ts.status, body: ts.body });
       } catch (e) {
         mismatches.push(`${s.name} (service over the verifier): ${(e as Error).message.slice(0, 2000)}`);
       }
-      const rb = JSON.parse(rs.body);
+      const rb = as3(JSON.parse(rs.body));
       const want = ts.status === 200 ? { mission: ts.body.mission, version: ts.body.version, site: ts.body.site, result: ts.body.result } : ts.body;
       if (ts.status === 200) accepted++;
       try {

@@ -204,7 +204,7 @@ it.skipIf(!WASM || !existsSync(WASM))('the server tests\' stand-in verifier answ
 
   expect(problems).toEqual([]);
   // Every reply kind of the protocol is covered.
-  expect([...kinds].sort()).toEqual(['bad-request', 'flight:limit/false', 'flight:ok/false', 'flight:ok/true', 'invalid-plan', 'mission-version', 'ok', 'rule-violation', 'unknown-mission', 'version-mismatch']);
+  expect([...kinds].sort()).toEqual(['bad-request', 'flight:limit/false', 'flight:ok/false', 'flight:ok/true', 'invalid-plan', 'mission-version', 'not-flown', 'ok', 'rule-violation', 'unknown-mission', 'version-mismatch']);
   // Agreement, apart from the documented known differences (each must still differ).
   expect(Object.keys(differ).sort()).toEqual(Object.keys(KNOWN_DIFFERENCES).sort());
 });
