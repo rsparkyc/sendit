@@ -48,6 +48,8 @@ fi
 # checkPlanConformance (core/ts/conformance-parity.vec.ts) and the server tests' stand-in verifier, check-engine.ts tsInvoke
 # (core/ts/stand-in-verifier.vec.ts).
 (cd .. && CORE_WASM=core/target/wasm/wasm32-unknown-unknown/release/sendit_core.wasm node_modules/.bin/vitest run --config core/ts/vitest.config.ts --silent=false core/ts/conformance-parity.vec.ts core/ts/stand-in-verifier.vec.ts)
+# Leaderboard entries of physics model 3 re-verify to the values they were accepted with (core/ts/model3-entries.vec.ts, #207).
+(cd .. && CORE_WASM=core/target/wasm/wasm32-unknown-unknown/release/sendit_core.wasm node_modules/.bin/vitest run --config core/ts/vitest.config.ts --silent=false core/ts/model3-entries.vec.ts)
 # The unit tests that fly in the core (src/app/core-test-module.ts): also run by CI's unit job (with the build
 # job's module) on x86_64; here on each architecture. The golden ephemeris and propagation digests, the determinism scenario, the check page's frozen
 # replays, the campaign missions, the planner, the historical missions' shipped plans and the ascent model (src/app/core-ascent.ts), on the scalar module; the digests also on the SIMD one.

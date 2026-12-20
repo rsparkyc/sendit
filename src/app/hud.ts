@@ -85,7 +85,7 @@ export class Hud {
     slower.onclick = () => this.stepWarp(-1);
     faster.onclick = () => this.stepWarp(1);
     this.pauseBtn.onclick = () => actions.togglePlay();
-    const help = el('button', { className: 'btn tb-btn tb-help', type: 'button', textContent: '?', title: 'Shortcuts and gestures (?)', ariaLabel: 'Shortcuts and gestures' });
+    const help = el('button', { className: 'btn tb-btn tb-help', type: 'button', textContent: '?', title: 'Help: how to fly, shortcuts, gestures (?)', ariaLabel: 'Help and shortcuts' });
     help.onclick = () => this.showKeys(help);
     const status = el('div', { className: 'tb-status', role: 'status' }, this.chip, this.key);
     status.setAttribute('aria-live', 'polite');
@@ -110,7 +110,7 @@ export class Hud {
       b.onclick = () => actions.jumpTo(p.t);
       presets.append(b);
     }
-    const help2 = el('button', { className: 'btn small keys-open', type: 'button', textContent: 'Shortcuts and gestures' });
+    const help2 = el('button', { className: 'btn small keys-open', type: 'button', textContent: 'Help and shortcuts' });
     help2.onclick = () => this.showKeys(help2);
     presets.append(help2);
     this.timePanel = section('Time cursor', 'time', this.date, this.utc, el('label', { className: 'sr-only', htmlFor: 'jump-date', textContent: 'Jump to a TDB date' }), jumpForm, this.jumpError, presets);

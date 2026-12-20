@@ -233,7 +233,7 @@ export const MARS_FLYBY: CompleteMission = {
 
 export const MARS_ORBIT: CompleteMission = {
   id: 'mars-orbit', title: 'Mars orbit', version: 5,
-  briefing: 'Capture into an elliptical orbit around Mars (periapsis {peri}, apoapsis {apo}) and hold it for two revolutions. The Falcon 9 upper stage does the departure; your orbiter must keep its propellant for the capture, so every m/s the upper stage falls short comes out of the capture margin. After ten months of cruise a small midcourse correction a month out puts periapsis where you want it; then brake there.',
+  briefing: 'Capture into an elliptical orbit around Mars (periapsis {peri}, apoapsis {apo}) and hold it for two revolutions. The Falcon 9 upper stage does the departure; your orbiter must keep its propellant for the capture, so every m/s the upper stage falls short comes out of the capture margin. After ten months of cruise your corrections on the way (one soon after the departure, one nearer Mars) put periapsis where you want it; then brake there.',
   briefingDistances: { peri: { kind: 'altitude-band', body: 'mars', lo: 200e3, hi: 1000e3 }, apo: { kind: 'altitude-band', body: 'mars', lo: 5000e3, hi: 40000e3 } },
   epoch: utcTdb(2028, 11, 20),
   start: launchStart(parSite('mars-orbit')),
@@ -252,7 +252,7 @@ export const MARS_ORBIT: CompleteMission = {
 
 export const VENUS_TO_MERCURY: CompleteMission = {
   id: 'venus-to-mercury', title: 'Venus to Mercury', version: 6,
-  briefing: 'Fly as Mariner 10 did in 1974: past Venus ({venus}) and on to Mercury, passing it below {pass} at under 12.5 km/s. Going straight to Mercury arrives near 16 km/s. Instead, leave Earth gently around the end of December 2029 (the Atlas V’s Centaur has that departure with room to spare) and aim the Venus pass close, a few thousand km, on the side that lets Venus’s gravity bend your path in toward Mercury. Your light probe carries only about 500 m/s, enough for a small trim after Venus to fix the aim at Mercury.',
+  briefing: 'Fly as Mariner 10 did in 1974: past Venus ({venus}) and on to Mercury, passing it below {pass} at under 12.5 km/s. Going straight to Mercury arrives near 16 km/s. Instead, leave Earth gently around the end of December 2029 (the Atlas V’s Centaur has that departure with room to spare) and aim the Venus pass close, a few thousand km, on the side that lets Venus’s gravity bend your path in toward Mercury. Your light probe carries only about 500 m/s, so correct while it is cheap: once tracking knows how the departure went, again before Venus (a kilometer off there is many at Mercury), and again after it toward Mercury.',
   briefingDistances: { venus: { kind: 'altitude-band', body: 'venus', lo: 300e3, hi: 30_000e3 }, pass: { kind: 'altitude', body: 'mercury', value: 50_000e3 } },
   epoch: utcTdb(2029, 12, 27),
   start: launchStart(parSite('venus-to-mercury')),
@@ -299,7 +299,7 @@ export const SOLAR_ESCAPE: CompleteMission = {
 
 export const JUPITER_SATURN: CompleteMission = {
   id: 'jupiter-saturn', title: 'Jupiter to Saturn', version: 5,
-  briefing: 'Fly past Jupiter and on to Saturn (below {pass}) in under 7.4 years. The planets line up for this only about every 20 years; launch in 2034. The departure is split across a separation: the Ariane upper stage burns out, your kick stage finishes it. Aim the Jupiter flyby so it bends you toward where Saturn will be, and trim the path after the flyby with what the kick stage has left.',
+  briefing: 'Fly past Jupiter and on to Saturn (below {pass}) in under 7.4 years. The planets line up for this only about every 20 years; launch in 2034. The departure is split across a separation: the Ariane upper stage burns out, your kick stage finishes it. Aim the Jupiter flyby so it bends you toward where Saturn will be, and correct the path on the way and after the flyby with what the kick stage has left.',
   briefingDistances: { pass: { kind: 'altitude', body: 'saturn', value: 2_000_000e3 } },
   epoch: utcTdb(2034, 6, 10),
   start: launchStart(parSite('jupiter-saturn')),

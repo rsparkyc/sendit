@@ -74,7 +74,7 @@ export class ClockBar {
     const over = flightOver(s, bestEstimate(s));
     const due = !over && s.paused && atIgnition(s);
     const k = burnsIgnited(s.plan);
-    setText(this.due, due ? `${burnLabel(s.nodeNames, k)} is due.` : over ? 'The whole flight has been flown.' : s.now === null ? 'Not started: play to fly.' : '');
+    setText(this.due, due ? `${burnLabel(s.nodeNames, k)} is due.` : over ? 'The whole flight has been flown.' : s.now === null ? s.plan.burns.length ? 'Not started: play to fly.' : 'Not started: plan a burn, then play.' : '');
     this.courseBtn.hidden = over || k === 0 || isHistorical(s.missionId);
     this.fireBtn.hidden = !due;
     setText(this.fireBtn, `Fire burn ${k + 1}`);

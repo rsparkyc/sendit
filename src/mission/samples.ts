@@ -63,7 +63,7 @@ export const LUNAR_FLYBY: CompleteMission = {
   id: 'lunar-flyby',
   title: 'Lunar flyby',
   version: 5,
-  briefing: 'Fly past the Moon at {pass} without hitting it, on a Falcon 9. Launch when your site passes under the Moon’s orbital plane (from a site too far from the equator to reach that plane, into a plane through where the Moon will be), so one prograde burn of the upper stage in the parking orbit does the job; the burn’s timing sets where you meet the Moon. Launch steeply or high and the upper stage runs short: your probe has to finish the burn.',
+  briefing: 'Fly past the Moon at {pass} without hitting it, on a Falcon 9. Launch when your site passes under the Moon’s orbital plane (from a site too far from the equator to reach that plane, into a plane through where the Moon will be), so one prograde burn of the upper stage in the parking orbit does the job; the burn’s timing sets where you meet the Moon. Launch steeply or high and the upper stage runs short: your probe has to finish the burn. No injection goes exactly as planned: wait some hours while tracking finds out how yours went, then correct the course with the probe’s own engine.',
   briefingDistances: { pass: { kind: 'altitude-band', body: 'moon', lo: 100e3, hi: 10_000e3 } },
   epoch: JAN_2027,
   start: { kind: 'launch', site: parSite('lunar-flyby'), azimuthDeg: 90, altitudeM: 200e3 },
@@ -82,15 +82,15 @@ export const LUNAR_FLYBY: CompleteMission = {
 };
 
 /**
- * Lunar free return: one burn in low Earth orbit, a lunar flyby, then back to
- * Earth's atmosphere with no further burns (the delta-v budget allows only
- * the injection).
+ * Lunar free return: an injection in low Earth orbit, a lunar flyby, then back to
+ * Earth's atmosphere. The delta-v budget allows the injection and early corrections
+ * of its execution error (#207).
  */
 export const LUNAR_FREE_RETURN: CompleteMission = {
   id: 'lunar-free-return',
   title: 'Free return',
   version: 5,
-  briefing: 'One injection and small trims: swing around the Moon and fall back into Earth’s atmosphere below 11.5 km/s, as Apollo’s free-return trajectories did. The budget covers the ascent, the injection and a few metres per second of trims for its execution error; a minute’s change in the injection’s timing misses the return corridor.',
+  briefing: 'One injection and a correction or two: swing around the Moon and fall back into Earth’s atmosphere below 11.5 km/s, as Apollo’s free-return trajectories did. Aim the pass behind the Moon so it bends you back to Earth. The injection’s error has to be put right within the first day, when that is cheap; the budget leaves little for more. A pass that is only a little off brings you back somewhere else, so correct once more well before the Moon.',
   epoch: JAN_2027,
   start: { kind: 'launch', site: parSite('lunar-free-return'), azimuthDeg: 90, altitudeM: 200e3 },
   rules: { ...LUNAR_RULES, sites: offeredSites('lunar-free-return') },

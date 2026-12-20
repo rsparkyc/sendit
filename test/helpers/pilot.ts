@@ -67,6 +67,7 @@ export class Pilot {
   private out: FromPlanner[] = [];
   readonly log: string[] = [];
   readonly corrections: Flown['corrections'] = [];
+  idle = 0;
 
   constructor(private readonly engine: CoreEngine, readonly m: CompleteMission, public plan: MissionPlan, private readonly seed: () => string) {
     this.tracker = new Tracker(engine);
@@ -109,6 +110,8 @@ export class Pilot {
 
   /** Between burns: corrections toward `aim` until the pass is as good as certain to count. `replace`: the design's own burn for it. */
   async steer(aim: Aim, nextStop: number | null, replace: number | null = null): Promise<void> {
+    if (this.idle) this.advance(this.met + this.idle);
+    this.idle = 0;
     for (let k = 0; k < 40; k++) {
       const next = replace !== null ? this.plan.burns[replace] : undefined;
       const r = await this.tool(aim, null, replace, nextStop);
@@ -232,8 +235,8 @@ function simplex(f: (x: number[]) => number, x0: number[], size: number, evals: 
 type Orbit = { body: string; periapsis: Band; apoapsis: Band; inclination?: Band };
 const off = (x: number, b: Band) => Math.max(0, Math.abs(x - (b[0] + b[1]) / 2) / ((b[1] - b[0]) / 2) - 0.4);
 
-/** Fly `m` from its design with seeds from stream `n`. */
-export async function flyMission(engine: CoreEngine, m: CompleteMission, n: number, design = designPlan(m)): Promise<Flown> {
+/** Fly `m` from its design with seeds from stream `n`. `idle`: a slow player, who looks at the first correction only this long (s) after the burn. */
+export async function flyMission(engine: CoreEngine, m: CompleteMission, n: number, design = designPlan(m), idle = 0): Promise<Flown> {
   engine.setExact(false);
   engine.setTracking(null);
   const exact = engine.replayFull(design, m.id, m, 1).result;
@@ -246,6 +249,7 @@ export async function flyMission(engine: CoreEngine, m: CompleteMission, n: numb
   };
   const sides = new Map(exact.events.filter((e) => e.kind === 'periapsis' && e.body !== 'sun' && e.distance < 2e9).map((e) => [e.t, side(e.body, e.t)]));
   const p = new Pilot(engine, m, design, seedStream(n));
+  p.idle = idle;
   try {
     return await flyWith(p, m, design, exact, (t) => sides.get(t) ?? null);
   } catch (e) {

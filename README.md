@@ -525,7 +525,10 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     not. "Mission complete", submitting and the digest wait until every flown burn is known, or the flight is over; until
     then goals met are "met by the estimate".
   - *Shown:* the line in the clock bar, "estimated" instead of "actual" Δv in the Nodes panel, a purple band around the coast, and
-    ± on closest approaches (the largest difference over the band's flights, so about 3.5σ).
+    ± on closest approaches and on the craft's position. The band is drawn at the errors' bound, 3.46σ: everything that can
+    happen. The ± is the 95 % range (19 of 20 flights end up within it, about 2σ), computed from the same flights
+    (`pass.ts`: the covariance of the pass's angular momentum, put through the exact relation to the closest distance, so a pass
+    near the body is not given an altitude below the ground). "(may hit)" appears from a 1 % chance on.
   - Looking ahead with the cursor tells nothing more; rewinding goes back to what was known then.
 - **What is ahead of now** (`ahead.ts`, #203). One flight serves the map, the panels and the verdict: burns that fired fly
   with their errors as far as tracking has found them out, the ones ahead, with no seed yet, exactly as commanded. Three lines: *green*, flown, up to now;
@@ -540,12 +543,28 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   without their parenthetical, the full name in the title and under the site selector. The
   Start panel's first line says what the launch leaves for the flight and what it costs or
   saves in ascent Δv against the mission's reference launch.
+- **Correcting the course** (the planner's "Correct course" tab: `course-ui.ts`, `planner-core.ts` `correction`, #207; also
+  opened from the clock bar and from a flown burn). It works out *one* correction, from the best estimate, at the time
+  the player picks; never several, and never from the true flight or an error still to come. Nothing is added before
+  "Add this correction".
+  - *What it aims for:* the passes the planning aids noted when they planned them (`aims.ts`: body, altitude, side, date), so
+    nothing is entered again. They live beside the plan like burn names (`aims` in storage, `&a=` in a link) and are never
+    part of its encoding, its replay or a submission; older links simply have none. With another stop after
+    the pass, arriving on time is worth what being late would cost to make up, and the cost after the flyby is shown.
+  - *What it shows:* the pass without and with the burn, each with its 95 % range; how much of the latter is tracking and how much the
+    burn's own error; Δv, what is left in the tanks and under the mission's limit; and a table of later times with the Δv
+    they would likely take (including what tracking will have found out by then) and the miss they would leave.
+  - *When it says no:* the pass is on target already (no burn is offered), the burn would be smaller than the engine does
+    accurately (under 2σ of its cutoff error), or it would hardly help yet because tracking does not know enough. Only the last can
+    be added anyway.
+  - A planned burn between now and the pass (a chain's burn after a flyby) is aimed again instead of adding another.
 - **Planner** (`planner-ui.ts`, a full-window mode opened from the nodes panel):
   porkchop heatmap (viridis, contours, Type I/II boundary, real-date axes; tap, drag or
   hover to read, release to select), launch opportunities into a plane containing the
   departure asymptote, an inserted departure node, refinement by the differential
-  corrector, "Target flyby" on any burn, and a flyby-chain plausibility check (the Flyby chain tab,
-  below). Work runs in `planner-worker.ts` (logic in `planner-core.ts`, pure helpers in `transfer.ts` and
+  corrector, "Target flyby" on any burn ahead, and flyby chains (the Flyby chain tab, below). "Use this chain" adds
+  the burns the design needs, the departure and one after each flyby, and no corrections: there is nothing to correct
+  before a burn has been flown. Work runs in `planner-worker.ts` (logic in `planner-core.ts`, pure helpers in `transfer.ts` and
   `porkchop-view.ts`); `planning-layer.ts` is the only module that imports `src/planning`.
   Everything it changes is an ordinary node; reported closest approaches come from the
   scoring replay.
@@ -643,7 +662,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   the handle's on-screen direction. A tap on the grip without a drag acts as a tap on the node's marker beneath it.
 - Viewer pieces: `frames.ts`, `paths.ts`, `scene.ts`, `labels.ts`, `hud.ts`, `camera.ts`, `time.ts`.
 
-Keys (the in-app "Shortcuts and gestures" dialog, `?`, lists the same, with the map legend and the
+Keys (the in-app "Help and shortcuts" dialog, `?`, lists the same, with the map legend and the
 panels): Space plays and pauses the flight, `,` and `.` change warp, J and K move the time cursor, T brings it back to now. With a node selected: W/S prograde, D/A
 normal, E/Q radial (Alt, none, Shift: the small, medium, large step, 0.1, 1, 10 m/s and 1 s, 1 min, 10 min for time), `[` `]` move it in time, Delete
 removes it, Esc clears the selection, N (or Enter) adds a node at the picked trajectory point or else at the time cursor. Ctrl/Cmd Z undoes any plan edit and Shift Ctrl/Cmd Z (or Ctrl Y) redoes it
@@ -1168,9 +1187,11 @@ plan. The engine classes, sigmas and the draw itself (`dispersion.rs`) are those
   begun. Plans of models 1 and 2 stay "made for an older version" and can be adopted as a new, unflown plan.
 - **References.** Every frozen fixture and golden digest is unchanged; the ones made with model 3 replay as model 3. New for
   model 4: `src/fixtures/seeded-replay.ts`, checked on V8 and, through check.html, in every browser engine.
-- **Leaderboard, interim until #207.** The server refuses a plan with a burn not yet flown (`not-flown`).
-- **Planner, interim until #207.** A burn ahead has no error, so a refined burn is on target as planned and there is
-  nothing to trim. Correction trims are offered once the burn has been flown and missed; they correct the flight from now on.
+- **Leaderboard.** A submission is a finished flight: the plan with a seed for every burn, judged by flying it
+  again. A burn not yet flown (`not-flown`), and a seed record that is cut short, of an unknown kind, missing for a burn behind the clock or
+  there for one ahead of it (`invalid-plan`), are refused. Nothing records rewinds, and nothing proves a seed was drawn by chance.
+- **Planner.** Corrections are planned one at a time as the flight goes ("Correcting the course" above); the automatic correction trims of
+  model 3 are gone.
 
 To release: the automatic deploy's gate stops on the version change, so deploy with a manual run acknowledging it
 (leaderboard first, then the site). Boards are empty from then until re-verified. Mission versions do not change and

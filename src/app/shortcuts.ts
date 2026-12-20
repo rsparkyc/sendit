@@ -1,7 +1,7 @@
 /**
  * The keyboard binding table: one list that drives both the key handling
  * (main.ts asks `matchBinding` which action a keydown means) and the
- * "Shortcuts and gestures" dialog (keys-dialog.ts renders `BINDINGS`), so the
+ * "Help and shortcuts" dialog (keys-dialog.ts renders `BINDINGS`), so the
  * reference cannot drift from what the keys do. Pure: no DOM.
  *
  * Letter keys that act by position (J / K, W A S D Q E, brackets, Z / Y) match

@@ -679,7 +679,7 @@ export class NodesPanel {
   // Detail controls.
   private readonly timeTuner: Tuner;
   private readonly dvTuners: Tuner[] = [];
-  /** Offered on a flown burn instead: trims for what it missed by. */
+  /** Offered on a flown burn instead: a correction for what it missed by. */
   private readonly missAct: HTMLButtonElement;
   /** Actions on the selected node that change it (not offered on a flown burn). */
   private readonly editActs: HTMLElement[];
@@ -988,7 +988,7 @@ export class NodesPanel {
     this.addSepBtn.style.display = staged ? '' : 'none';
     const want: HTMLElement[] = [];
     if (infos.length === 0 && seps.length === 0) {
-      setText(this.emptyHint, staged ? 'No burns yet. The first burn is fired by the stage that reached orbit.' : 'No burns yet.');
+      setText(this.emptyHint, staged ? 'No burns yet. The first burn is fired by the stage that reached orbit. New here? ? at the top says how a flight goes.' : 'No burns yet. New here? ? at the top says how a flight goes.');
       want.push(this.emptyHint);
     }
     const sepRow = (sp: (typeof seps)[number]) => {

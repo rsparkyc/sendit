@@ -1209,7 +1209,7 @@
    "id": "lunar-flyby",
    "title": "Lunar flyby",
    "version": 5,
-   "briefing": "Fly past the Moon at {pass} without hitting it, on a Falcon 9. Launch when your site passes under the Moon’s orbital plane (from a site too far from the equator to reach that plane, into a plane through where the Moon will be), so one prograde burn of the upper stage in the parking orbit does the job; the burn’s timing sets where you meet the Moon. Launch steeply or high and the upper stage runs short: your probe has to finish the burn.",
+   "briefing": "Fly past the Moon at {pass} without hitting it, on a Falcon 9. Launch when your site passes under the Moon’s orbital plane (from a site too far from the equator to reach that plane, into a plane through where the Moon will be), so one prograde burn of the upper stage in the parking orbit does the job; the burn’s timing sets where you meet the Moon. Launch steeply or high and the upper stage runs short: your probe has to finish the burn. No injection goes exactly as planned: wait some hours while tracking finds out how yours went, then correct the course with the probe’s own engine.",
    "briefingDistances": {
     "pass": {
      "kind": "altitude-band",
@@ -1377,7 +1377,7 @@
    "id": "lunar-free-return",
    "title": "Free return",
    "version": 5,
-   "briefing": "One injection and small trims: swing around the Moon and fall back into Earth’s atmosphere below 11.5 km/s, as Apollo’s free-return trajectories did. The budget covers the ascent, the injection and a few metres per second of trims for its execution error; a minute’s change in the injection’s timing misses the return corridor.",
+   "briefing": "One injection and a correction or two: swing around the Moon and fall back into Earth’s atmosphere below 11.5 km/s, as Apollo’s free-return trajectories did. Aim the pass behind the Moon so it bends you back to Earth. The injection’s error has to be put right within the first day, when that is cheap; the budget leaves little for more. A pass that is only a little off brings you back somewhere else, so correct once more well before the Moon.",
    "epoch": 852854469.184,
    "start": {
     "kind": "launch",
@@ -2047,7 +2047,7 @@
    "id": "mars-orbit",
    "title": "Mars orbit",
    "version": 5,
-   "briefing": "Capture into an elliptical orbit around Mars (periapsis {peri}, apoapsis {apo}) and hold it for two revolutions. The Falcon 9 upper stage does the departure; your orbiter must keep its propellant for the capture, so every m/s the upper stage falls short comes out of the capture margin. After ten months of cruise a small midcourse correction a month out puts periapsis where you want it; then brake there.",
+   "briefing": "Capture into an elliptical orbit around Mars (periapsis {peri}, apoapsis {apo}) and hold it for two revolutions. The Falcon 9 upper stage does the departure; your orbiter must keep its propellant for the capture, so every m/s the upper stage falls short comes out of the capture margin. After ten months of cruise your corrections on the way (one soon after the departure, one nearer Mars) put periapsis where you want it; then brake there.",
    "briefingDistances": {
     "peri": {
      "kind": "altitude-band",
@@ -2216,7 +2216,7 @@
    "id": "venus-to-mercury",
    "title": "Venus to Mercury",
    "version": 6,
-   "briefing": "Fly as Mariner 10 did in 1974: past Venus ({venus}) and on to Mercury, passing it below {pass} at under 12.5 km/s. Going straight to Mercury arrives near 16 km/s. Instead, leave Earth gently around the end of December 2029 (the Atlas V’s Centaur has that departure with room to spare) and aim the Venus pass close, a few thousand km, on the side that lets Venus’s gravity bend your path in toward Mercury. Your light probe carries only about 500 m/s, enough for a small trim after Venus to fix the aim at Mercury.",
+   "briefing": "Fly as Mariner 10 did in 1974: past Venus ({venus}) and on to Mercury, passing it below {pass} at under 12.5 km/s. Going straight to Mercury arrives near 16 km/s. Instead, leave Earth gently around the end of December 2029 (the Atlas V’s Centaur has that departure with room to spare) and aim the Venus pass close, a few thousand km, on the side that lets Venus’s gravity bend your path in toward Mercury. Your light probe carries only about 500 m/s, so correct while it is cheap: once tracking knows how the departure went, again before Venus (a kilometer off there is many at Mercury), and again after it toward Mercury.",
    "briefingDistances": {
     "venus": {
      "kind": "altitude-band",
@@ -2562,7 +2562,7 @@
    "id": "jupiter-saturn",
    "title": "Jupiter to Saturn",
    "version": 5,
-   "briefing": "Fly past Jupiter and on to Saturn (below {pass}) in under 7.4 years. The planets line up for this only about every 20 years; launch in 2034. The departure is split across a separation: the Ariane upper stage burns out, your kick stage finishes it. Aim the Jupiter flyby so it bends you toward where Saturn will be, and trim the path after the flyby with what the kick stage has left.",
+   "briefing": "Fly past Jupiter and on to Saturn (below {pass}) in under 7.4 years. The planets line up for this only about every 20 years; launch in 2034. The departure is split across a separation: the Ariane upper stage burns out, your kick stage finishes it. Aim the Jupiter flyby so it bends you toward where Saturn will be, and correct the path on the way and after the flyby with what the kick stage has left.",
    "briefingDistances": {
     "pass": {
      "kind": "altitude",

@@ -139,6 +139,13 @@ function cases(fp: string): Case[] {
   // A burn that has not been flown has no error yet, and nothing to judge (model 4).
   add('not flown', 'not-flown', req('check', pc, enc(mut(sol, (p) => { delete p.now; for (const b of p.burns) delete b.seed; }))));
   add('last burn not flown', 'not-flown', req('verify', pc, enc(mut(sol, (p) => { const b = p.burns[p.burns.length - 1]; p.now = b.start; delete b.seed; }))));
+  // Seed records that are not what the game writes (the last burns.length x 9 bytes: kind, seed).
+  const bytes = (f: (b: Buffer) => Buffer) => f(Buffer.from(s, 'base64url')).toString('base64url');
+  const n = sol.burns.length;
+  add('seed of an unknown kind', 'invalid-plan', req('verify', pc, bytes((b) => { b[b.length - 9] = 9; return b; })));
+  add('seeds cut short', 'invalid-plan', req('verify', pc, bytes((b) => b.subarray(0, b.length - 7))));
+  add('a seed missing for a burn behind the clock', 'invalid-plan', req('verify', pc, bytes((b) => { b.writeUInt16LE(n - 1, b.length - 9 * n - 2); return b.subarray(0, b.length - 9); })));
+  add('more seeds than burns', 'invalid-plan', req('verify', pc, bytes((b) => { b.writeUInt16LE(n + 1, b.length - 9 * n - 2); return Buffer.concat([b, b.subarray(b.length - 9)]); })));
   add('newer model', 'version-mismatch', req('verify', pc, enc({ ...sol, model: sol.model + 1 })));
 
   // Rule violations: the mission's (conformance) and the server's own.

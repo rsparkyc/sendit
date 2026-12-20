@@ -2,17 +2,20 @@
  * Can every campaign mission be won by playing it (issue #207)? The test pilot (helpers/pilot.ts) flies each one step by
  * step, seeing only the best estimate. Here: a few fixed seeds of the quick missions. The wide run, with the table of
  * success, delta-v and time against the limits: scripts/fly-campaign.sh (PILOT=<flights per mission>, ONLY=<ids>,
- * PILOT_OUT=<file> for the JSON).
+ * PILOT_OUT=<file> for the JSON, SITE=<launch site>, IDLE=<hours before the first correction>).
  */
 import { describe, expect, it } from 'vitest';
 import { loadTestCore } from '../src/app/core-test-module';
 import { CAMPAIGN } from '../src/mission/campaign';
 import { validatePlan } from '../src/mission/plan';
-import { flyMission, type Flown } from './helpers/pilot';
+import { designPlan, flyMission, type Flown } from './helpers/pilot';
 
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process!.env;
 const WIDE = Number(ENV.PILOT ?? 0);
 const FROM = Number(ENV.PILOT_FROM ?? 0);
+/** Other launch sites than the mission's own (a site id), and a player who only looks this many hours after the first burn. */
+const SITE = ENV.SITE || undefined;
+const IDLE = Number(ENV.IDLE ?? 0) * 3600;
 const ONLY = ENV.ONLY ? ENV.ONLY.split(',') : null;
 const engine = await loadTestCore();
 
@@ -26,8 +29,8 @@ describe.skipIf(!engine || !WIDE)('the pilot flies the campaign many times', { t
         let line: object;
         const t0 = performance.now();
         try {
-          const f: Flown = await flyMission(engine!, m, n);
-          line = { id: m.id, n, success: f.success, goals: f.goals, dv: f.ev.deltaV, time: f.ev.missionTime, detail: f.ev.objectives.map((o) => `${o.ok ? 'ok' : 'NO'} ${o.detail}`), corrections: f.corrections, log: f.log, ms: performance.now() - t0 };
+          const f: Flown = await flyMission(engine!, m, n, designPlan(m, SITE), IDLE);
+          line = { id: m.id, n, ...(SITE ? { site: SITE } : {}), success: f.success, goals: f.goals, dv: f.ev.deltaV, time: f.ev.missionTime, detail: f.ev.objectives.map((o) => `${o.ok ? 'ok' : 'NO'} ${o.detail}`), corrections: f.corrections, log: f.log, ms: performance.now() - t0 };
         } catch (e) {
           line = { id: m.id, n, success: false, goals: false, error: e instanceof Error ? e.stack : String(e) };
         }

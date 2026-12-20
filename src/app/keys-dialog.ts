@@ -1,5 +1,5 @@
 /**
- * The "Shortcuts and gestures" dialog. The keyboard part is generated from the
+ * The help dialog ("Help and shortcuts"): how a flight goes, then the controls. The keyboard part is generated from the
  * binding table (shortcuts.ts) that also drives the key handling. A fixed
  * header with the Close button, a body that scrolls on its own, sized to fit
  * the viewport; key / action in two columns on wide screens, stacked on
@@ -48,6 +48,15 @@ export const LEGEND: Rows = [
   ['Pale marker', 'Far in time from the time cursor; names near the cursor and the selected item win the space'],
   ['Name with a thin line', 'No room beside the marker (or it is over a planet): the name sits off to the side, the line points to the marker'],
   ['Burn 1 +2 (ringed dot)', 'Several markers at one spot: tap to fan them out, then tap the one you want'],
+];
+
+/** How a flight goes, for someone who has just arrived. */
+export const FLYING: Rows = [
+  ['1. Plan', 'Add the burns your mission needs: by hand (pick a point on the path, “Add node here”, pull its handles) or with the Transfer planner, which also does chains of flybys. The blue line is where they take you if they go exactly as planned; the band around it is where you may end up'],
+  ['2. Fly', 'Press play. Now moves on, the path behind it turns green and can no longer be changed. The clock stops at every burn: look at it once more, then fire it'],
+  ['3. Wait for tracking', 'A burn never goes exactly as planned, and nobody knows at once how it went. As time passes, tracking finds out and the band narrows: hours near Earth, days far out. Moving the time cursor only looks ahead; it tells you nothing new'],
+  ['4. Correct', '“Correct course…” works out one correction from what is known now: what it costs, how far off the pass can still be after it, and what waiting would change. Early is cheap but inaccurate, late is accurate but dear. Often one early and one late is right'],
+  ['5. Again', 'After a flyby the next leg is yours to correct too. A flight that went wrong can be rewound: burns fired again get new errors'],
 ];
 
 /** The panels, briefly (README "Flight-plan editor" says the same). */
@@ -106,11 +115,11 @@ export class KeysDialog {
   private opener: HTMLElement | null = null;
 
   constructor(private readonly fallbackFocus: () => HTMLElement | null) {
-    const title = el('h2', { id: 'keys-title', textContent: 'Shortcuts and gestures' });
+    const title = el('h2', { id: 'keys-title', textContent: 'Help and shortcuts' });
     const close = el('button', { className: 'btn keys-close', type: 'button', textContent: 'Close' });
     close.onclick = () => this.root.close();
     this.root.setAttribute('aria-labelledby', 'keys-title');
-    this.body.setAttribute('aria-label', 'Shortcuts and gestures list');
+    this.body.setAttribute('aria-label', 'Help text');
     this.root.append(el('header', { className: 'keys-head' }, title, close), this.body, el('footer', { className: 'keys-foot' }, buildStamp()));
     // Backdrop click: the dialog box itself is the target only outside its content (the ::backdrop area).
     this.root.addEventListener('click', (e) => {
@@ -141,7 +150,7 @@ export class KeysDialog {
     if (!touch) gestures.reverse();
     const keyboard = keyboardSections();
     const ordered = touch ? [...gestures, ...keyboard] : [...keyboard, ...gestures];
-    this.body.replaceChildren(...ordered, block('Panels', 'k-panels', textRows(PANELS)), block('Map markers', 'k-legend', textRows(LEGEND)));
+    this.body.replaceChildren(block('How a flight goes', 'k-flying', textRows(FLYING)), ...ordered, block('Panels', 'k-panels', textRows(PANELS)), block('Map markers', 'k-legend', textRows(LEGEND)));
   }
 
   show(opener?: HTMLElement | null): void {

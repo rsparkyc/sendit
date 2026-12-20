@@ -216,6 +216,7 @@ export class CoursePane {
     const out = this.out;
     out.dataset.verdict = r.verdict ?? '';
     out.dataset.dv = String(r.dv);
+    out.dataset.within = String(r.after?.within ?? NaN);
     if (!r.ok || !r.before || !r.after) {
       out.innerHTML = `<div class="pl-fail">${esc(r.message)}</div>`;
       return;
