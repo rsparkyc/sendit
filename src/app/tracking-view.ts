@@ -40,10 +40,11 @@ export function trackingText(s: Pick<AppState, 'plan' | 'now' | 'replay' | 'spre
   return `Tracking ${what}:${size} ${left}% of the error left${at !== null && at > now ? `, known in about ${about(at - now)}` : ''}`;
 }
 
-/** " ±120 km" for a closest approach at altitude `alt` that may end up anywhere in the range; '' when it is as good as known. */
-export function spreadText(range: { lo: number; hi: number } | null, alt: number): string {
-  if (!range) return '';
-  const d = Math.max(range.hi - alt, alt - range.lo);
-  if (!(d >= 50)) return '';
-  return ` ±${roughDistance(d)}${range.lo <= 0 && alt > 0 ? ' (may hit)' : ''}`;
+/** What a ± after a distance means, for its tooltip. */
+export const SPREAD_HINT = 'The ± is how far off this can be: 19 of 20 flights end up within it. It comes from burn errors, those flown that tracking has not found out yet and those of the burns ahead.';
+
+/** " ±120 km" for a closest approach at altitude `alt` (ahead.ts spreadOf); '' when it is as good as known. */
+export function spreadText(off: { within: number; hit: number } | null, alt: number): string {
+  if (!off || !(off.within >= 50)) return '';
+  return ` ±${roughDistance(off.within)}${off.hit >= 0.01 && alt > 0 ? ' (may hit)' : ''}`;
 }

@@ -2386,7 +2386,7 @@ Object.assign(window, {
     aheadSettled: () => flightSettled() && replayClient.idle && !trackingBehind(),
     /** Whether the band of the flight drawn is there too, whole. */
     bandSettled: () => band?.of === lastFullReplay && !!band?.done && !bandDirty,
-    /** How far from the estimate the craft can be at mission time `met`, m (null: known), and the encounters' ranges (ahead.ts Spread). */
+    /** How far from the estimate the craft can be at mission time `met`, m (null: known), and how far off the encounters can be (ahead.ts Spread). */
     positionSpread: (met: number) => positionSpread(store.get().spread, store.get().plan.epoch + met),
     encounters: () => store.get().spread?.encounters ?? null,
     /** The game clock, mission time (s). */

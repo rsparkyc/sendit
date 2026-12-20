@@ -658,7 +658,7 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
   await yieldNow();
   let s = setup(at);
   let c = coarse(s, at, false);
-  if (!c) throw new StageFailed(`no burn at that time brings the pass to ${(target.altitude / 1e3).toFixed(0)} km; try another time or another pass side`);
+  if (!c) throw new StageFailed(Math.hypot(...p0.r) > 3 * soi ? `the flight goes nowhere near ${name}, and no small burn changes that: plan a transfer first` : `no burn at that time brings the pass to ${(target.altitude / 1e3).toFixed(0)} km; try another time or another pass side`);
   // With another stop after this one, arriving at the planned time is worth what being late there would cost to make up.
   let hold = false;
   if (m.nextStop !== null && tWant !== null && m.nextStop > tWant + DAY) {
@@ -744,7 +744,7 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
   log.push(`${dv.toFixed(3)} m/s at +${(at / DAY).toFixed(2)} d (${verdict}${hold ? ', on time' : ''}): off by up to ${(before.off / 1e3).toFixed(0)} km before, ${(after.within / 1e3).toFixed(0)} km after (tracking ${(after.tracking / 1e3).toFixed(0)}, its own error ${(after.own / 1e3).toFixed(0)}); estimate ${((best.rp - R) / 1e3).toFixed(1)} km`);
   const out = { verdict, at, dv, precision: s.precision, separation: s.separation, tEnc: T, before, after, options } as const;
   // Nothing the engine cannot do, and no burn for nothing.
-  if (dv < 2 * s.precision || dv < 0.01) return done({ ok: true, message: '', ...out });
+  if (verdict === 'fine' || dv < 2 * s.precision || dv < 0.01) return done({ ok: true, message: '', ...out });
   // The burns ahead keep their nodes; one at the closest approach (a capture) moves with it.
   const moved = T - (tWant ?? T0);
   let plan: MissionPlan = s.withX(x).plan;

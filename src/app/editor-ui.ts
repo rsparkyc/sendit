@@ -15,7 +15,7 @@
  */
 import { bestEstimate, spreadOf } from './ahead';
 import { KNOWN, allKnown, openShare } from './tracking';
-import { TRACKING_HINT, spreadText } from './tracking-view';
+import { SPREAD_HINT, TRACKING_HINT, spreadText } from './tracking-view';
 import { CARRIED_OVER, burnsDone, burnsIgnited, earliestIgnition, flightOver, nowMet, progressKey, verdict } from './flight';
 import { el, esc, fillBodySelect, formatMet, parseDuration, section, setSummary, setText, setValue } from './dom';
 import { setTimeEl, timeEl, timeHtml, hydrateTimes } from './time-el';
@@ -1193,7 +1193,7 @@ export class EventsPanel {
       const rowEl = el('div', { className: `event-row ${x.failure ? 'failure' : ''} ${x.role} k-${ev.kind}${s.selectedEvent === x.index ? ' selected' : ''}`, dataset: { index: String(x.index) } },
         timeEl(ev.t - epoch, 0, 'emet'),
         el('span', { className: 'ename', textContent: eventLabel(x, bodyName) }),
-        el('span', { className: 'eval', title: spreadText(spreadOf(s.spread, ev), ev.altitude) ? 'The ± covers where burn errors, flown and ahead, can put it.' : '', textContent: `${fromSurface(ev.altitude, ev.body)}${spreadText(spreadOf(s.spread, ev), ev.altitude)} · ${formatSpeed(ev.speed)}` }),
+        el('span', { className: 'eval', title: spreadText(spreadOf(s.spread, ev), ev.altitude) ? SPREAD_HINT : '', textContent: `${fromSurface(ev.altitude, ev.body)}${spreadText(spreadOf(s.spread, ev), ev.altitude)} · ${formatSpeed(ev.speed)}` }),
         focus);
       rowEl.onclick = () => this.ctx.store.set({ selectedEvent: x.index, t: ev.t, paused: true, loadingTarget: ev.t });
       activatable(rowEl);

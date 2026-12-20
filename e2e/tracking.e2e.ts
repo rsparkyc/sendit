@@ -107,7 +107,7 @@ test('a closest approach is given with its ±, which narrows', async ({ page }) 
   await page.evaluate(() => { const w = (window as any).sendit; w.rewindTo(-Infinity); w.setSeeds(['1111111111111111']); });
   await settled(page);
   const end = plan.burns[0].start + plan.burns[0].duration;
-  const range = () => page.evaluate(() => { const e = (window as any).sendit.encounters().find((x: any) => x.body === 'moon'); return e.hi - e.lo; });
+  const range = () => page.evaluate(() => { const e = (window as any).sendit.encounters().find((x: any) => x.body === 'moon'); return e.within; });
   await flyTo(page, end + 60);
   const at0 = await range();
   const pm = async () => page.evaluate(() => /Closest to (?:the )?Moon [^±]*(±[\d.,]+ (?:million )?k?m)/.exec(document.body.innerText)?.[1] ?? null);

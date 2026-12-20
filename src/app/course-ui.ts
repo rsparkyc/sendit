@@ -228,13 +228,13 @@ export class CoursePane {
     out.innerHTML =
       `<div class="${v.worth ? 'pl-ok' : 'pl-warn'}" role="status">${esc(v.text)}</div>` +
       row('Pass without it', `${esc(fromSurface(b.altitude, target.body))} ±${roughDistance(b.within)}${hit(b.hit)}`, tip) +
-      row('Pass with it', `${esc(fromSurface(a.altitude, target.body))} ±${roughDistance(a.within)}${hit(a.hit)}`, tip) +
+      (r.verdict === 'fine' ? '' : row('Pass with it', `${esc(fromSurface(a.altitude, target.body))} ±${roughDistance(a.within)}${hit(a.hit)}`, tip) +
       row('… from what tracking doesn’t know yet', `±${roughDistance(a.tracking)}`) +
       row('… from the burn’s own error', `±${roughDistance(a.own)}`) +
       row('The burn', `${small(r.dv)} ${esc(waitText(r.at - now))}, ${esc(fmtTime(r.at, 0))}`) +
       (b.later !== null && a.later !== null ? row('To make up after the pass', `${small(b.later)} without it, ${small(a.later)} with it`, 'A pass that is off sends the craft off course toward the next stop. This is what it typically costs to put that right.') : '') +
-      this.budget(from, r.dv);
-    if (r.options.length > 1) out.append(this.waiting(r.options, now));
+      this.budget(from, r.dv));
+    if (r.options.length > 1 && r.verdict !== 'fine') out.append(this.waiting(r.options, now));
     if (r.plan) {
       const add = button(v.worth ? 'Add this correction' : 'Add it anyway', () => this.add(r, target, from), v.worth ? 'primary pl-courseadd' : 'pl-courseadd');
       out.append(el('div', { className: 'pl-row' }, add));

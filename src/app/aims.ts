@@ -27,7 +27,7 @@ function cleanAim(x: unknown): Aim | null {
   const a = x as Partial<Aim> | null;
   if (!a || typeof a !== 'object' || typeof a.body !== 'string' || !BODIES.some((b) => b.id === a.body)) return null;
   if (!Number.isFinite(a.altitude) || !(a.altitude! >= 0 && a.altitude! < 1e12) || !Number.isFinite(a.t)) return null;
-  const theta = typeof a.theta === 'number' && Number.isFinite(a.theta) ? ((a.theta % 360) + 360) % 360 : null;
+  const theta = typeof a.theta === 'number' && Number.isFinite(a.theta) ? (a.theta >= 0 && a.theta < 360 ? a.theta : ((a.theta % 360) + 360) % 360) : null;
   return { body: a.body, altitude: a.altitude!, theta, t: a.t! };
 }
 

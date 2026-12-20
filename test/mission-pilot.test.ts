@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadTestCore } from '../src/app/core-test-module';
 import { CAMPAIGN } from '../src/mission/campaign';
+import { validatePlan } from '../src/mission/plan';
 import { flyMission, type Flown } from './helpers/pilot';
 
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process!.env;
@@ -36,4 +37,32 @@ describe.skipIf(!engine || !WIDE)('the pilot flies the campaign many times', { t
   }
 });
 
-void expect;
+/** Flights of each mission flown here: fixed seeds, the quick missions. */
+const QUICK: Record<string, number[]> = { 'lunar-flyby': [1, 2], 'geo-from-leo': [1], 'earth-escape': [1], 'mars-flyby': [1], 'venus-to-mercury': [1] };
+
+describe.skipIf(!engine || !!WIDE)('the pilot wins by waiting for tracking and correcting', { timeout: 300_000 }, () => {
+  for (const [id, seeds] of Object.entries(QUICK)) {
+    it(id, async () => {
+      const m = CAMPAIGN.find((x) => x.id === id)!;
+      for (const n of seeds) {
+        const f = await flyMission(engine!, m, n);
+        expect(f.ev.objectives.filter((o) => !o.ok).map((o) => o.detail), `flight ${n}:\n${f.log.join('\n')}`).toEqual([]);
+        // What the leaderboard takes: every burn flown, with its seed, to the end.
+        expect(f.plan.burns.every((b) => /^[0-9a-f]{16}$/.test(b.seed ?? ''))).toBe(true);
+        expect(validatePlan(f.plan)).toEqual([]);
+        // Only real burns: none below what the engine can do.
+        for (const c of f.corrections) expect(c.dv).toBeGreaterThan(0.05);
+      }
+    });
+  }
+  it('the same seeds fly the same flight; without corrections a lunar flyby misses', async () => {
+    const m = CAMPAIGN.find((x) => x.id === 'lunar-flyby')!;
+    const [a, b] = [await flyMission(engine!, m, 1), await flyMission(engine!, m, 1)];
+    expect(a.plan).toEqual(b.plan);
+    expect(a.corrections.length).toBeGreaterThan(0);
+    const kept = a.plan.burns.filter((_, i) => i === 0);
+    const { separations: _s, ...rest } = a.plan;
+    void _s;
+    expect(engine!.replayFull({ ...rest, burns: kept, separations: [] }, m.id, m, 1).evaluation!.success).toBe(false);
+  });
+});

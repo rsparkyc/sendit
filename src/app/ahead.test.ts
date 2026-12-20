@@ -84,7 +84,7 @@ describe('how far off a closest approach can be (#206)', () => {
   const ev = (body: string, t: number, distance = 1e7, kind = 'periapsis') => ({ body, t, distance, altitude: distance - 6e6, kind }) as TrajectoryEvent;
   it('follows the encounters ahead, not orbits, the past or far bodies', () => {
     const es = [ev('moon', 50), ev('moon', 5000), ev('sun', 6000), ev('jupiter', 6000, 5e11), ev('mars', 9000, 1e7, 'atmosphere-entry'), ev('mars', 9100, 6e6, 'impact'), ...[1, 2, 3, 4].map((i) => ev('earth', 1000 * i))];
-    expect(encountersAhead(es, 100, 20_000)).toEqual([{ body: 'moon', t: 5000, a: 100, b: 20_000 }, { body: 'mars', t: 9000, a: 100, b: 20_000 }]);
+    expect(encountersAhead(es, 100, 20_000)).toEqual([{ body: 'moon', t: 5000, altitude: 4e6, a: 100, b: 20_000 }, { body: 'mars', t: 9000, altitude: 4e6, a: 100, b: 20_000 }]);
   });
   it('finds the closest distance between samples', () => {
     const x = new Float64Array(14); // a straight pass at 3 past the body, sampled only at its ends
@@ -101,17 +101,18 @@ describe('how far off a closest approach can be (#206)', () => {
     expect(closestDistance(two.subarray(7, 14), 10)).toBeCloseTo(Math.hypot(100, 3), 9);
     expect(closestDistance(two.subarray(0, 7), 0)).toBeCloseTo(Math.hypot(100, 3), 9);
   });
-  it('gives an event the range of its own encounter', () => {
-    const s = { coast: null, encounters: [{ body: 'moon', t: 5000, lo: 1e6, hi: 3e6 }] };
-    expect(spreadOf(s, ev('moon', 5600, 8e6))).toEqual({ lo: 1e6, hi: 3e6 });
-    expect(spreadOf(s, ev('moon', 5600, 10e6))).toEqual({ lo: 1e6, hi: 4e6 });
+  it('gives an event the odds of its own encounter', () => {
+    const s = { coast: null, encounters: [{ body: 'moon', t: 5000, within: 2e6, hit: 0.1 }] };
+    expect(spreadOf(s, ev('moon', 5600, 8e6))).toEqual({ within: 2e6, hit: 0.1 });
     expect(spreadOf(s, ev('moon', 5000, 1e7, 'apoapsis'))).toBeNull();
     expect(spreadOf(s, ev('mars', 5000))).toBeNull();
     expect(spreadOf(null, ev('moon', 5000))).toBeNull();
   });
   it('says how far from the estimate the craft can be at a time', () => {
     const coast = { burn: -1, t0: 0, t1: 10, center: fly(11), rails: [fly(11, 0, 3, 4), fly(11, 0, -1)], box: false };
-    expect(positionSpread({ coast, encounters: [] }, 2)).toBeCloseTo(10, 6);
+    // Two flights 10 m and 2 m off at their 3.46-sigma bounds: 2 sigma of the two together.
+    expect(positionSpread({ coast, encounters: [] }, 2)).toBeCloseTo((2 / Math.sqrt(12)) * Math.sqrt((100 + 4) / 2), 6);
+    expect(positionSpread({ coast: { ...coast, share: 0.5 }, encounters: [] }, 2)).toBeCloseTo((1 / Math.sqrt(12)) * Math.sqrt((100 + 4) / 2), 6);
     expect(positionSpread({ coast, encounters: [] }, 11)).toBeNull();
     expect(positionSpread({ coast: null, encounters: [] }, 2)).toBeNull();
   });

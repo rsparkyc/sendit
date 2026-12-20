@@ -62,7 +62,8 @@ import { CoreEngine } from './core-engine';
 import { burnsIgnited } from './flight';
 import { KNOWN } from './tracking';
 import { Tracker, flyEstimate } from './estimate';
-import { BAND_RAILS, COAST_LEG, bandRuns, closestDistance, cutSamples, encountersAhead, legPoints, legsFrom, outerRails, prefixKey, type BandLeg, type Encounter, type Spread } from './ahead';
+import { bandOdds, passAt, type BandPass } from './pass';
+import { BAND_RAILS, COAST_LEG, bandRuns, closestDistance, cutSamples, encountersAhead, legPoints, legsFrom, outerRails, prefixKey, railShare, type BandLeg, type Encounter, type Spread } from './ahead';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -215,7 +216,7 @@ async function runBand(job: NonNullable<typeof pendingBand>): Promise<void> {
   const done: BandLeg[] = [];
   const spread: Spread = { coast: null, encounters: [] };
   /** The closest approaches follow the planned flights, or the coast's when no burn is left; null: not followed. */
-  let lows: number[][] | null = null;
+  let passes: BandPass[][] | null = null;
   /** `runs` flights of `p` to tStop, cut to the stretches; null when something newer arrived. */
   const fly = async (p: MissionPlan, runs: number, parts: readonly { t0: number; t1: number }[], tStop: number): Promise<Float64Array[][] | null> => {
     const out: Float64Array[][] = parts.map(() => []);
@@ -223,10 +224,12 @@ async function runBand(job: NonNullable<typeof pendingBand>): Promise<void> {
       const x = engine.cone(p, from, r, tStop, Math.floor(BAND_STEPS / runs), AHEAD_PER_STEP, runs);
       if (x) {
         out.forEach((o, i) => o.push(cutSamples(x, parts[i].t0 === job.now ? before(x, job.now) : parts[i].t0, parts[i].t1, max, AHEAD_MAX_SKIP)));
-        lows?.forEach((l, i) => {
+        passes?.forEach((l, i) => {
           const e = job.encounters[i];
-          const d = closestDistance(engine.relative(BODIES.findIndex((b) => b.id === e.body), e.a, e.b, 4000), e.t);
-          if (Number.isFinite(d)) l.push(d - BODIES.find((b) => b.id === e.body)!.refRadius);
+          const bi = BODIES.findIndex((b) => b.id === e.body);
+          const rel = engine.relative(bi, e.a, e.b, 4000);
+          const d = closestDistance(rel, e.t);
+          if (Number.isFinite(d)) l.push({ pass: passAt(rel, e.t, BODIES[bi].gm), altitude: d - BODIES[bi].refRadius });
         });
       }
       await yieldFast();
@@ -235,11 +238,14 @@ async function runBand(job: NonNullable<typeof pendingBand>): Promise<void> {
     return out;
   };
   /** Follow the encounters through the flights that come next, which must reach their ends. */
-  const follow = () => { lows = job.encounters.map(() => []); };
+  const follow = () => { passes = job.encounters.map(() => []); };
   const reach = (t: number) => job.encounters.reduce((m, e) => Math.max(m, e.b), t);
   const followed = () => {
-    spread.encounters = job.encounters.flatMap((e, i) => (lows?.[i].length ? [{ body: e.body, t: e.t, lo: Math.min(...lows[i]), hi: Math.max(...lows[i]) }] : []));
-    lows = null;
+    spread.encounters = job.encounters.flatMap((e, i) => {
+      const b = BODIES.find((x) => x.id === e.body)!;
+      return passes?.[i].length ? [{ body: e.body, t: e.t, ...bandOdds(passes[i], e.altitude, b.gm, b.refRadius) }] : [];
+    });
+    passes = null;
   };
   const send = (runs: number, last: boolean) => post({ type: 'band', id: job.id, k, legs: done, runs, ms: performance.now() - a, spread, done: last });
   try {
@@ -259,7 +265,7 @@ async function runBand(job: NonNullable<typeof pendingBand>): Promise<void> {
         const flights = got[0];
         const box = runs === 8 && flights.length === 8 && flights.every((f) => f.length >= 2 * S);
         const rails = box ? flights : outerRails(flights, mid, BAND_RAILS).map((j) => flights[j]);
-        if (rails.length > 1) done.push((spread.coast = { ...leg, rails, center: mid, box }));
+        if (rails.length > 1) done.push((spread.coast = { ...leg, rails, center: mid, box, share: box ? 1 : railShare(flights, rails, mid) }));
       }
     }
     if (!legs.length) {

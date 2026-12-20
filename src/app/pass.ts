@@ -83,6 +83,31 @@ function probit(p: number): number {
   return ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q) / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
 }
 
+/** One flight of the band at an encounter: its pass (null: none) and its closest altitude, m. */
+export interface BandPass { pass: Pass | null; altitude: number }
+
+/**
+ * How far off the closest approach shown at `altitude` can be, from the band's flights. Passes on a long approach go by
+ * their angular momentum (header); on a nearly round orbit, where the energy counts as much, the altitudes themselves are
+ * about normal.
+ */
+export function bandOdds(flights: readonly BandPass[], altitude: number, mu: number, radius: number): Odds {
+  const ps = flights.flatMap((f) => (f.pass ? [f.pass] : []));
+  if (ps.length === flights.length && ps.length) {
+    const h = [0, 1, 2].map((k) => ps.reduce((s, p) => s + p.h[k], 0) / ps.length) as Vec3;
+    const e = ps.reduce((s, p) => s + p.e, 0) / ps.length;
+    const h2 = h[0] ** 2 + h[1] ** 2 + h[2] ** 2;
+    if (1 + (2 * e * h2) / (mu * mu) > 0.8 ** 2) {
+      // (A flight that ends in the body is shown at its surface; its pass is the one it would have made.)
+      const at = altitude > 1000 ? altitude : periapsisRadius(h, e, mu) - radius;
+      return passOdds({ h, e, altitude: at }, passCovariance(ps.map((p) => p.h)), mu, radius, altitude);
+    }
+  }
+  const sigma = Math.sqrt(flights.reduce((s, f) => s + (f.altitude - altitude) ** 2, 0) / Math.max(1, flights.length)) / BAND_SIGMAS;
+  const z = sigma > 0 ? Math.max(0, altitude) / sigma : altitude > 0 ? Infinity : 0;
+  return { within: 1.96 * sigma, hit: z === Infinity ? 0 : 0.5 * Math.exp(-0.717 * z - 0.416 * z * z) };
+}
+
 const POINTS = 2048;
 let points: Float64Array | null = null;
 /** A fixed, evenly spread set of normal points in three dimensions (Halton sequence): nothing here is random. */
