@@ -27,6 +27,8 @@ const asset = fetch(CHECKPOINT_ASSET_URL).then(async (res) => {
   return new Uint8Array(await res.arrayBuffer());
 });
 let setExact: (on: boolean) => void = () => {};
+/** The next job's plan has flown burns whose errors are only known this far (the 'tracking' message). */
+let setTracking: (levels: number[] | null) => void = () => {};
 /** The planner on the core, or the reason it could not start. */
 const core = Promise.all([moduleReady, asset])
   // The planning code reads the ascent (mission-layer planAscent: nodes, staging), which runs in the core too (core-ascent.ts).
@@ -35,6 +37,7 @@ const core = Promise.all([moduleReady, asset])
     const engine = await CoreEngine.create(mod, bytes);
     engine.setExact(exact);
     setExact = (on) => engine.setExact(on);
+    setTracking = (levels) => engine.setTracking(levels);
     return plannerCore(engine, post, stats);
   })
   .catch((e: unknown) => {
@@ -62,6 +65,10 @@ self.onmessage = async (ev: MessageEvent<ToPlanner>) => {
     return;
   }
   const c = await core;
+  if (m.type === 'tracking') {
+    setTracking(m.levels);
+    return;
+  }
   if (m.type === 'chunks') {
     if (!(c instanceof Error)) c.addChunks(m.chunks);
     return;

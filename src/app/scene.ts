@@ -414,10 +414,10 @@ export class SceneView {
     this.coastFaint.set(coastFaint);
   }
 
-  /** The error band around the planned flight (null: none). */
-  setBand(lines: AnchoredSegment[] | null, fills: ConeMesh[] | null = null): void {
+  /** The error band around what is ahead, each fill in the color of its line (null: none). */
+  setBand(lines: AnchoredSegment[] | null, fills: (ConeMesh & { hex: number })[] | null = null): void {
     this.bandLines.set(lines ?? []);
-    this.bandFills.set((fills ?? []).map((m) => ({ ...m, hex: MAP.band })));
+    this.bandFills.set(fills ?? []);
   }
 
   /** Dim the trajectory (e.g. it belongs to a plan that is no longer current). */

@@ -10,6 +10,7 @@ import { atIgnition, burnsIgnited, flightOver, nowMet, nowT } from './flight';
 import { isHistorical } from './missions';
 import { burnLabel } from './node-names';
 import type { AppState, Store } from './store';
+import { TRACKING_HINT, trackingText } from './tracking-view';
 
 export interface ClockActions {
   lookAtNow(): void;
@@ -41,6 +42,7 @@ export class ClockBar {
   readonly root: HTMLElement;
   private readonly where = el('span', { className: 'cb-where' });
   private readonly due = el('span', { className: 'cb-due', role: 'status' });
+  private readonly track = el('span', { className: 'cb-track', title: TRACKING_HINT });
   private readonly fireBtn = el('button', { className: 'btn small primary cb-fire', type: 'button', title: 'Fire the burn and fly on (Space)' });
   private readonly nowBtn = el('button', { className: 'btn small cb-now', type: 'button', textContent: 'Back to now', title: 'Bring the time cursor back to where the flight is (T)' });
   private readonly rewindBtn = el('button', { className: 'btn small cb-rewind', type: 'button', textContent: 'Rewind to here', title: REWIND_HINT });
@@ -49,9 +51,9 @@ export class ClockBar {
     this.nowBtn.onclick = () => actions.lookAtNow();
     this.rewindBtn.onclick = () => actions.rewind();
     this.fireBtn.onclick = () => actions.fire();
-    this.root = el('div', { className: 'panel clock-bar' }, this.where, this.nowBtn, this.rewindBtn, this.due, this.fireBtn);
+    this.root = el('div', { className: 'panel clock-bar' }, this.where, this.nowBtn, this.rewindBtn, this.track, this.due, this.fireBtn);
     store.subscribe((s, p) => {
-      if (s.t !== p.t || s.now !== p.now || s.plan !== p.plan || s.paused !== p.paused || s.replay !== p.replay || s.nodeNames !== p.nodeNames || s.missionId !== p.missionId) this.render(s);
+      if (s.t !== p.t || s.now !== p.now || s.plan !== p.plan || s.paused !== p.paused || s.replay !== p.replay || s.spread !== p.spread || s.nodeNames !== p.nodeNames || s.missionId !== p.missionId) this.render(s);
     });
     this.render(store.get());
   }
@@ -63,6 +65,8 @@ export class ClockBar {
     this.nowBtn.disabled = Math.abs(d) <= 0.5;
     this.rewindBtn.hidden = isHistorical(s.missionId);
     this.rewindBtn.disabled = s.now === null || s.t - s.plan.epoch >= nowMet(s) - 0.5;
+    setText(this.track, trackingText(s));
+    this.track.hidden = !this.track.textContent;
     const over = flightOver(s, bestEstimate(s));
     const due = !over && s.paused && atIgnition(s);
     const k = burnsIgnited(s.plan);

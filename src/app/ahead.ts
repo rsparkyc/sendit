@@ -3,20 +3,25 @@
  * color, and the sampling of the error band around the planned path. Pure; shared by the replay worker (which flies
  * it), the page (which draws it) and the tests. The clock itself is in flight.ts.
  *
- *  - Green: the flight as flown, with its burns' errors, up to now.
+ * All of it is the best estimate (issue #206, tracking.ts): the burns already flown have the errors tracking makes out
+ * so far, not their actual ones.
+ *
+ *  - Green: the flight as flown, up to now.
  *  - Purple: on from there with no further burns: to the next burn, then a coast past it.
  *  - Blue: from the next ignition on, every burn ahead exactly as commanded, from the state actually flown to.
- *  - Band around blue: flights that draw an error for every burn ahead (bandRuns), so it compounds from burn to burn.
+ *  - Band around blue: flights that draw an error for every burn ahead (bandRuns), so it compounds from burn to burn,
+ *    and what tracking has left open of the burns flown.
+ *  - Band around purple: the latter alone, from now on, while any of it is open.
  */
-import { REPLAY_SAMPLE_STRIDE, type MissionPlan } from './mission-layer';
+import { REPLAY_SAMPLE_STRIDE, type MissionPlan, type TrajectoryEvent } from './mission-layer';
 import type { AppState, ReplayView } from './store';
 
 const S = REPLAY_SAMPLE_STRIDE;
 
 /**
  * The player's best estimate of the flight: what the map, the readouts, the status and the planner's starting points
- * show. Until tracking exists (issue #206) it is the true path itself (AppState.replay); then it will start off after
- * each burn and close in on it. Everything shown to the player goes through here, so only this has to change.
+ * show. It starts off after each burn as commanded and closes in on the true path (tracking.ts). The replay worker flies
+ * it; the true path itself never reaches the page while any flown burn's error is open.
  */
 export function bestEstimate(s: Pick<AppState, 'replay'>): ReplayView | null {
   return s.replay;
@@ -191,9 +196,80 @@ export function legRings(legs: number, one: number): number {
   return Math.max(24, Math.min(one, Math.floor((2 * one) / Math.max(1, legs))));
 }
 
+/** BandLeg.burn of the band around the purple line: what tracking has left open of the burns flown, with no further ones. */
+export const COAST_LEG = -1;
+
 /** A leg of the band as the worker sends it: its sample flights (REPLAY_SAMPLE_STRIDE numbers per sample). */
 export interface BandLeg extends Leg {
+  /** The path the band is around, when it is not the planned flight (COAST_LEG). */
+  center?: Float64Array;
   rails: Float64Array[];
   /** The rails are the 8 corners of burn `burn`'s own error box, in order (the first leg); else the outermost runs. */
   box: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// How far off the estimate's numbers can be, from the band's flights
+
+/** Closest approaches and the position now, over the band's flights (their errors are at the bound, 3.46 sigma, per axis). */
+export interface Spread {
+  /** Largest distance of a flight from the estimate now, m; null when no flown burn's error is open. */
+  position: number | null;
+  /** Per encounter ahead: the body, the estimate's time, and the lowest and highest closest altitude (m). */
+  encounters: { body: string; t: number; lo: number; hi: number }[];
+}
+
+/** A closest approach ahead to follow through the band's flights, in [a, b] (absolute s). */
+export interface Encounter { body: string; t: number; a: number; b: number }
+
+/** At most this many bodies' passes, this many passes of one body (more is an orbit, not an encounter). */
+const MAX_ENCOUNTERS = 8;
+const MAX_PASSES = 3;
+/** Farther than this at closest (m) is not an encounter. */
+const ENCOUNTER_DISTANCE = 2e9;
+const CLOSEST_KINDS: readonly string[] = ['periapsis', 'impact', 'atmosphere-entry'];
+
+/** The estimate's closest approaches after `t0` worth a range. */
+export function encountersAhead(events: readonly TrajectoryEvent[], t0: number, end: number): Encounter[] {
+  const by = new Map<string, number[]>();
+  for (const e of events) {
+    if (e.t <= t0 || e.body === 'sun' || e.distance > ENCOUNTER_DISTANCE || !CLOSEST_KINDS.includes(e.kind)) continue;
+    const ts = by.get(e.body) ?? [];
+    // (An entry and the impact after it are one pass.)
+    if (!ts.length || e.t - ts[ts.length - 1] > 3600 || e.kind === 'periapsis') ts.push(e.t);
+    by.set(e.body, ts);
+  }
+  const out: Encounter[] = [];
+  for (const [body, ts] of by) {
+    if (ts.length > MAX_PASSES) continue;
+    ts.forEach((t, i) => out.push({ body, t, a: i ? (ts[i - 1] + t) / 2 : Math.max(t0, t - 10 * 86400), b: i + 1 < ts.length ? (t + ts[i + 1]) / 2 : Math.min(end, t + 10 * 86400) }));
+  }
+  return out.sort((x, y) => x.t - y.t).slice(0, MAX_ENCOUNTERS);
+}
+
+/** Smallest distance in a flight relative to a body (7 numbers per sample: t, position, velocity), by cubic Hermite between samples. */
+export function closestDistance(x: Float64Array): number {
+  let best = Infinity;
+  const p = [0, 0, 0];
+  const n = x.length / 7;
+  const rv = (i: number) => x[7 * i + 1] * x[7 * i + 4] + x[7 * i + 2] * x[7 * i + 5] + x[7 * i + 3] * x[7 * i + 6];
+  for (let i = 0; i < n; i++) {
+    best = Math.min(best, Math.hypot(x[7 * i + 1], x[7 * i + 2], x[7 * i + 3]));
+    if (i + 1 >= n || !(rv(i) < 0 && rv(i + 1) > 0)) continue;
+    const h = x[7 * i + 7] - x[7 * i];
+    for (let q = 1; q < 32; q++) {
+      const s = q / 32, s2 = s * s, s3 = s2 * s;
+      for (let c = 0; c < 3; c++) p[c] = (2 * s3 - 3 * s2 + 1) * x[7 * i + 1 + c] + (s3 - 2 * s2 + s) * h * x[7 * i + 4 + c] + (3 * s2 - 2 * s3) * x[7 * i + 8 + c] + (s3 - s2) * h * x[7 * i + 11 + c];
+      best = Math.min(best, Math.hypot(p[0], p[1], p[2]));
+    }
+  }
+  return best;
+}
+
+/** The range of an event's closest altitude over the band, if it is one of the encounters followed. */
+export function spreadOf(spread: Spread | null, ev: TrajectoryEvent): { lo: number; hi: number } | null {
+  if (!spread || !CLOSEST_KINDS.includes(ev.kind)) return null;
+  let best: Spread['encounters'][number] | null = null;
+  for (const e of spread.encounters) if (e.body === ev.body && Math.abs(e.t - ev.t) < 2 * 86400 && (!best || Math.abs(e.t - ev.t) < Math.abs(best.t - ev.t))) best = e;
+  return best && { lo: Math.min(best.lo, ev.altitude), hi: Math.max(best.hi, ev.altitude) };
 }

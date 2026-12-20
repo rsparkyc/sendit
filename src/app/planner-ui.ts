@@ -31,6 +31,8 @@ import { bodyRadius, convertText, distanceMode, fromCenter, fromSurface, onDista
 import { Canceled, PlannerClient } from './planner-client';
 import { argMin, cellAt, colorRange, contour, contourLevels, field, monthTicks, porkchopRequest, QUANTITIES, transferType, viridis, vInfVector, type Grid, type Quantity } from './porkchop-view';
 import type { FromPlanner, StageReport } from './protocol';
+import { bestEstimate } from './ahead';
+import { planningLevels } from './tracking';
 import { burnsIgnited, flightRecord, nowT, pastChange } from './flight';
 import type { AppState, Store } from './store';
 import { calendarToTdb, DAY, formatCalendar, tdbToCalendar } from './time';
@@ -594,7 +596,7 @@ export class PlannerOverlay {
   private readonly chainUi: ChainEditor;
 
   constructor(private readonly store: Store<AppState>, private readonly editor: Editor, eph: Ephemeris, private readonly pool: ChunkPool) {
-    this.client = new PlannerClient(eph, pool);
+    this.client = new PlannerClient(eph, pool, (plan) => planningLevels(plan, bestEstimate(store.get())));
     this.chainUi = new ChainEditor(this, eph);
     this.progress = new Progress(() => this.client.cancel());
     this.chart = new PorkchopChart(() => this.showReadout(), () => this.selectCell(), (a, b, c, d) => void this.zoomTo(a, b, c, d));

@@ -41,21 +41,28 @@
  * resume.rs). Previews are drawn only, never scored: the full replay after the
  * drag is the one that counts, as before.
  *
- * AHEAD OF NOW (issues #203, #205; ahead.ts). One replay is the whole picture: the burns flown so far have their
- * errors (from the seeds in the plan), the burns ahead fly exactly as commanded, since nobody knows their errors.
+ * AHEAD OF NOW (issues #203, #205; ahead.ts). One replay is the whole picture: the burns flown so far have the errors
+ * tracking makes out at the clock's time, the burns ahead fly exactly as commanded, since nobody knows their errors.
  * With burns left to fire, the coast that has none of them is posted just before the result ('coast'). When nothing
  * else waits, the band around the planned path: first 8 flights over the first leg (the corners of that burn's own
  * error box), then, with more burns ahead, 16 or 32 flights that draw an error for every one of them (bandRuns).
  * Flights resume from the replay's snapshot before the next burn, so a sample costs only what follows it; each leg
  * keeps its 8 outermost, and only those are posted ('band'). Any newer message stops them.
+ *
+ * TRACKING (issue #206; tracking.ts). The true flight of the burns flown so far is flown once per history (estimate.ts Tracker) and
+ * stays here: it gives the times at which tracking reaches each level and where the flight ends. What is posted is
+ * flown with the errors made out at `now`, until every one of them is known: then it is the true flight, the one that is
+ * scored. While an error is open, the band starts at the first open burn's and also goes around the coast.
  */
 import { REPLAY_SAMPLE_STRIDE, type MissionDefinition, type MissionPlan } from './mission-layer';
 import { missionById } from './missions';
-import { CHECKPOINT_ASSET_URL, Ephemeris } from './physics';
+import { BODIES, CHECKPOINT_ASSET_URL, Ephemeris } from './physics';
 import type { FromReplay, ToReplay } from './protocol';
 import { CoreEngine } from './core-engine';
 import { burnsIgnited } from './flight';
-import { BAND_RAILS, bandRuns, cutSamples, legPoints, legsFrom, outerRails, prefixKey, type BandLeg } from './ahead';
+import { KNOWN } from './tracking';
+import { Tracker, flyEstimate } from './estimate';
+import { BAND_RAILS, COAST_LEG, bandRuns, closestDistance, cutSamples, encountersAhead, legPoints, legsFrom, outerRails, positionAt, prefixKey, type BandLeg, type Encounter, type Spread } from './ahead';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -67,14 +74,15 @@ function post(m: FromReplay, transfer: Transferable[] = []): void {
 }
 
 type Job = { id: number; plan: MissionPlan; missionId: string };
+type RunJob = Job & { now: number | null; update: boolean };
 type PreviewJob = Job & { burn: number };
 
-let pending: Job | null = null;
+let pending: RunJob | null = null;
 /** Fly without burn execution errors (tests only: the 'exact' message). */
 let exact = false;
 let pendingPreview: PreviewJob | null = null;
-/** The band still to fly (run id, plan, burns flown, the planned flight's samples and points per step). */
-let pendingBand: { id: number; plan: MissionPlan; k: number; finalT: number; center: Float64Array } | null = null;
+/** The band still to fly (run id, plan, burns flown, the levels they were flown with, now, the planned flight's samples). */
+let pendingBand: { id: number; plan: MissionPlan; k: number; levels: number[]; now: number; finalT: number; center: Float64Array; encounters: Encounter[] } | null = null;
 /**
  * Display points per integrator step of a coast or a band sample, taken from the step's dense output: far out the
  * adaptive steps are long, and one point per step drew the samples as a few straight chords (issue #174). Thinned to
@@ -92,6 +100,8 @@ const PREVIEW_SLICE_MS = 12;
 let sliceSteps = 40;
 /** The latest full replay in the core (its snapshots are what a preview resumes from): its plan and final time. */
 let lastFull: { plan: MissionPlan; missionId: string; finalT: number } | null = null;
+/** What tracking makes of the flown burns (estimate.ts). */
+let tracker: Tracker | null = null;
 let busy = false;
 const PREVIEW_ABOVE_MS = 60;
 const PREVIEW_MS = 25;
@@ -178,14 +188,18 @@ async function runPreview(job: PreviewJob): Promise<void> {
   }
 }
 
-/** Fly the error band around the latest flight's planned path until something newer arrives (see the header). */
+/** Fly the error band around the latest flight until something newer arrives (see the header). */
 async function runBand(job: NonNullable<typeof pendingBand>): Promise<void> {
   const engine = await core;
   if (engine instanceof Error || lastFull?.plan !== job.plan) return;
-  const { plan, k, center } = job;
+  const { plan, k, center, levels } = job;
+  // The first burn whose error is not known: an open flown one, else the next to fire.
+  const first = levels.findIndex((l) => l !== KNOWN);
+  const open = levels.filter((l) => l !== KNOWN).length;
+  const from = open ? first : k;
+  const planEnd = plan.epoch + plan.duration;
   const legs = legsFrom(plan, k, job.finalT);
-  if (!legs.length) return;
-  const max = legPoints(legs.length);
+  const max = legPoints(legs.length + (open ? 1 : 0));
   const a = performance.now();
   const S = REPLAY_SAMPLE_STRIDE;
   /** Where the kept points of a stretch from t0 run out at the planned flight's step sizes (it has `per` samples a step). */
@@ -196,35 +210,93 @@ async function runBand(job: NonNullable<typeof pendingBand>): Promise<void> {
     const j = (i + Math.ceil((1.2 * max * AHEAD_MAX_SKIP * per) / AHEAD_PER_STEP)) * S;
     return j < center.length ? Math.min(t1, center[j]) : t1;
   };
-  /** `runs` flights to tStop, cut to legs `from` on; null when something newer arrived. */
-  const fly = async (runs: number, from: number, to: number, tStop: number): Promise<Float64Array[][] | null> => {
-    const out: Float64Array[][] = legs.slice(from, to).map(() => []);
+  const done: BandLeg[] = [];
+  const spread: Spread = { position: null, encounters: [] };
+  /** The closest approaches follow the planned flights, or the coast's when no burn is left; null: not followed. */
+  let lows: number[][] | null = null;
+  /** `runs` flights of `p` to tStop, cut to the stretches; null when something newer arrived. */
+  const fly = async (p: MissionPlan, runs: number, parts: readonly { t0: number; t1: number }[], tStop: number): Promise<Float64Array[][] | null> => {
+    const out: Float64Array[][] = parts.map(() => []);
     for (let r = 0; r < runs; r++) {
-      const x = engine.cone(plan, k, r, tStop, Math.floor(BAND_STEPS / runs), AHEAD_PER_STEP, runs);
-      if (x) out.forEach((o, i) => o.push(cutSamples(x, legs[from + i].t0, legs[from + i].t1, max, AHEAD_MAX_SKIP)));
+      const x = engine.cone(p, from, r, tStop, Math.floor(BAND_STEPS / runs), AHEAD_PER_STEP, runs);
+      if (x) {
+        out.forEach((o, i) => o.push(cutSamples(x, parts[i].t0, parts[i].t1, max, AHEAD_MAX_SKIP)));
+        lows?.forEach((l, i) => {
+          const e = job.encounters[i];
+          const d = closestDistance(engine.relative(BODIES.findIndex((b) => b.id === e.body), e.a, e.b, 4000));
+          if (Number.isFinite(d)) l.push(d - BODIES.find((b) => b.id === e.body)!.refRadius);
+        });
+      }
       await yieldFast();
       if (pending || pendingPreview) return null;
     }
     return out;
   };
-  const done: BandLeg[] = [];
-  const send = (runs: number) => post({ type: 'band', id: job.id, k, legs: done, runs, ms: performance.now() - a });
+  /** Follow the encounters through the flights that come next, which must reach their ends. */
+  const follow = () => { lows = job.encounters.map(() => []); };
+  const reach = (t: number) => job.encounters.reduce((m, e) => Math.max(m, e.b), t);
+  const followed = () => {
+    spread.encounters = job.encounters.flatMap((e, i) => (lows?.[i].length ? [{ body: e.body, t: e.t, lo: Math.min(...lows[i]), hi: Math.max(...lows[i]) }] : []));
+    lows = null;
+  };
+  const send = (runs: number, last: boolean) => post({ type: 'band', id: job.id, k, legs: done, runs, ms: performance.now() - a, spread, done: last });
   try {
-    const first = await fly(8, 0, 1, keptEnd(legs[0].t0, legs[0].t1));
-    if (!first) return;
-    if (first[0].length === 8 && first[0].every((x) => x.length)) done.push({ ...legs[0], rails: first[0], box: true });
-    send(8);
-    if (legs.length === 1) return;
-    const runs = bandRuns(plan.burns.length - k);
+    if (open) {
+      // Around the coast: only what is still open of the burns flown.
+      const coast = { ...plan, burns: plan.burns.slice(0, k) };
+      const runs = bandRuns(open);
+      const leg = { burn: COAST_LEG, t0: job.now, t1: planEnd };
+      const stop = keptEnd(leg.t0, leg.t1);
+      const x = engine.cone(coast, from, runs, stop, Math.floor(BAND_STEPS / runs), AHEAD_PER_STEP, runs);
+      const mid = x ? cutSamples(x, leg.t0, leg.t1, max, AHEAD_MAX_SKIP) : null;
+      if (!legs.length) follow();
+      const got = await fly(coast, runs, [leg], legs.length ? stop : reach(stop));
+      if (!got) return;
+      if (!legs.length) followed();
+      if (mid && mid.length >= 2 * S) {
+        const flights = got[0];
+        const box = runs === 8 && flights.length === 8 && flights.every((f) => f.length >= 2 * S);
+        const rails = box ? flights : outerRails(flights, mid, BAND_RAILS).map((j) => flights[j]);
+        if (rails.length > 1) done.push({ ...leg, rails, center: mid, box });
+        const p = [0, 0, 0], q = [0, 0, 0];
+        positionAt(mid, job.now, p);
+        spread.position = 0;
+        for (const f of flights) {
+          if (!f.length) continue;
+          positionAt(f, job.now, q);
+          spread.position = Math.max(spread.position, Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]));
+        }
+      }
+    }
+    if (!legs.length) {
+      send(8, true);
+      return;
+    }
+    const count = open + plan.burns.length - k;
+    if (!open) {
+      const one = legs.length === 1;
+      if (one) follow();
+      const stop = keptEnd(legs[0].t0, legs[0].t1);
+      const box = await fly(plan, 8, [legs[0]], one ? reach(stop) : stop);
+      if (!box) return;
+      if (one) followed();
+      if (box[0].length === 8 && box[0].every((x) => x.length)) done.push({ ...legs[0], rails: box[0], box: true });
+      send(8, one);
+      if (one) return;
+    } else send(8, false);
+    const runs = bandRuns(count);
+    const rest = open ? legs : legs.slice(1);
     const last = legs[legs.length - 1];
-    const rest = await fly(runs, 1, legs.length, keptEnd(last.t0, last.t1));
-    if (!rest) return;
-    rest.forEach((flights, i) => {
-      const leg = legs[i + 1];
+    follow();
+    const flown = await fly(plan, runs, rest, reach(keptEnd(last.t0, last.t1)));
+    if (!flown) return;
+    followed();
+    flown.forEach((flights, i) => {
+      const leg = rest[i];
       const rails = outerRails(flights, cutSamples(center, leg.t0, leg.t1, Infinity, 1), BAND_RAILS).map((j) => flights[j]);
       if (rails.length > 1) done.push({ ...leg, rails, box: false });
     });
-    send(runs);
+    send(runs, true);
   } catch (e) {
     console.warn('sendit band:', e instanceof Error ? e.message : e);
   }
@@ -237,13 +309,13 @@ function span(plan: MissionPlan): [number, number] | null {
 }
 
 /** The preview's cut (mission time, s), or null for no preview. */
-function previewCut(plan: MissionPlan): { cut: number; perStep: number } | null {
+function previewCut(plan: MissionPlan, now: number | null): { cut: number; perStep: number } | null {
   // Expected cost from the last run, scaled by duration.
   const expect = last.ms * (plan.duration / last.duration);
   if (!(expect > PREVIEW_ABOVE_MS)) return null;
   const frac = PREVIEW_MS / expect;
   const start = plan.start.kind === 'launch' ? (plan.start.params[3] ?? 540) : 0;
-  const cut = Math.max(start + 3600, plan.duration * frac, plan.now ?? 0);
+  const cut = Math.max(start + 3600, plan.duration * frac, now ?? 0);
   return cut < plan.duration * 0.8 ? { cut, perStep: perStepFor(last.steps * frac) } : null;
 }
 
@@ -252,7 +324,7 @@ function fullPerStep(plan: MissionPlan): number {
   return last.steps ? perStepFor(steps) : 12;
 }
 
-async function run(job: Job): Promise<void> {
+async function run(job: RunJob): Promise<void> {
   const def = missionById(job.missionId)?.def ?? null;
   const engine = await core;
   if (engine instanceof Error) {
@@ -275,7 +347,7 @@ const coreUse = new Map<number, number>();
 let useTick = 0;
 
 /** Chunks, preview, full replay and evaluation in the core. Throws on any core failure. */
-async function runCore(job: Job, def: MissionDefinition | null, engine: CoreEngine): Promise<void> {
+async function runCore(job: RunJob, def: MissionDefinition | null, engine: CoreEngine): Promise<void> {
   const { plan } = job;
   const t0 = performance.now();
   const ks = span(plan);
@@ -303,20 +375,23 @@ async function runCore(job: Job, def: MissionDefinition | null, engine: CoreEngi
     }
   }
   post({ type: 'replaying', id: job.id, chunkMs: performance.now() - t0 });
-  const pv = previewCut(plan);
+  engine.setExact(exact);
+  if (!exact) tracker ??= new Tracker(engine);
+  const known = exact ? null : tracker!.at(plan, job.missionId, def, job.now);
+  const pv = job.update ? null : previewCut(plan, job.now);
   if (pv) {
     const a = performance.now();
-    engine.setExact(exact);
+    lastFull = null; // until this run is through: nothing shown may resume from the true flight's snapshots
+    engine.setTracking(known && known.levels);
     const r = engine.replayFull({ ...plan, duration: pv.cut }, job.missionId, def, pv.perStep);
     lastFull = null; // a cut replay's snapshots end at the cut
-    post({ type: 'result', id: job.id, result: r.result, evaluation: null, samples: r.samples, ms: performance.now() - a, preview: pv.cut }, [r.samples.buffer]);
+    post({ type: 'result', id: job.id, result: r.result, evaluation: null, samples: r.samples, ms: performance.now() - a, preview: pv.cut, tracking: known }, [r.samples.buffer]);
     await yieldNow();
     if (pending) return;
   }
   pendingBand = null;
   const a = performance.now();
-  engine.setExact(exact);
-  const r = engine.replayFull(plan, job.missionId, def, fullPerStep(plan));
+  const { flight: r, tracking } = flyEstimate(engine, plan, job.missionId, def, job.now, known, fullPerStep(plan));
   const ms = performance.now() - a;
   lastFull = { plan, missionId: job.missionId, finalT: r.result.finalT };
   last = { ms, steps: r.result.steps, duration: plan.duration };
@@ -325,9 +400,10 @@ async function runCore(job: Job, def: MissionDefinition | null, engine: CoreEngi
     const x = r.result.outcome === 'invalid-plan' ? null : engine.coast(plan, k, plan.epoch + plan.duration, (COAST_POINTS * AHEAD_MAX_SKIP) / AHEAD_PER_STEP, AHEAD_PER_STEP);
     const coast = x && x.length ? cutSamples(x, -Infinity, Infinity, COAST_POINTS, AHEAD_MAX_SKIP) : null;
     post({ type: 'coast', id: job.id, k, coast }, coast ? [coast.buffer] : []);
-    pendingBand = { id: job.id, plan, k, finalT: r.result.finalT, center: r.samples.slice() };
   }
-  post({ type: 'result', id: job.id, result: r.result, evaluation: r.evaluation, samples: r.samples, ms, preview: null }, [r.samples.buffer]);
+  const t = plan.epoch + (job.now ?? 0);
+  pendingBand = { id: job.id, plan, k, levels: tracking?.levels ?? [], now: t, finalT: r.result.finalT, center: r.samples.slice(), encounters: encountersAhead(r.result.events, t, plan.epoch + plan.duration) };
+  post({ type: 'result', id: job.id, result: r.result, evaluation: r.evaluation, samples: r.samples, ms, preview: null, tracking }, [r.samples.buffer]);
   evictCore(engine, ks);
 }
 
@@ -371,7 +447,7 @@ self.onmessage = (ev: MessageEvent<ToReplay>) => {
   } else if (m.type === 'chunks') {
     for (const c of m.chunks) seeds.set(c.k, c.coeffs);
   } else if (m.type === 'run') {
-    pending = { id: m.id, plan: m.plan, missionId: m.missionId };
+    pending = { id: m.id, plan: m.plan, missionId: m.missionId, now: m.now, update: m.update };
     void pump();
   } else if (m.type === 'exact') {
     exact = m.on;

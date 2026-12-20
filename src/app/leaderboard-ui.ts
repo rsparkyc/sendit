@@ -93,9 +93,11 @@ export class LeaderboardPanel {
     // While a replay of the current plan is pending, keep the last note (its length changes the panel's height).
     const pending = !s.replay || s.replay.plan !== s.plan || s.replay.preview !== null || s.replayStatus !== 'idle';
     if (pending && this.available !== false && this.note.textContent) return;
+    const r0 = bestEstimate(s);
     this.note.textContent =
       this.available === false ? 'The leaderboard is not online yet. Your plan is kept here and in its share link.'
       : ok ? VERIFY_LINE
+      : r0 && verdict(s, r0).confirming ? 'The goals are met by the estimate. Play on until tracking confirms it, then submit the flight.'
       : this.goalsProjected() ? 'The plan reaches the goals. Fly it to submit the flight.' : 'Complete the mission to submit your flight.';
   }
 

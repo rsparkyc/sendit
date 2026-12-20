@@ -4,6 +4,8 @@
  * replay). Panels and the renderer read it and call `set`. Per-frame values
  * (camera, positions) are deliberately not in it.
  */
+import type { Spread } from './ahead';
+import type { Tracked } from './tracking';
 import type { FrameSpec } from './frames';
 import type { Evaluation, MissionPlan, ReplayResult } from './mission-layer';
 import type { ManeuverNode } from './nodes';
@@ -30,8 +32,8 @@ export interface ViewState {
 
 /**
  * A finished replay of the current (or a recent) plan: up to now as flown, with
- * the burns' errors, then with the burns ahead exactly as commanded (a burn has
- * no error until it fires, so nothing here can give one away).
+ * what tracking makes of the burns' errors, then with the burns ahead exactly as
+ * commanded (a burn has no error until it fires, so nothing here can give one away).
  */
 export interface ReplayView {
   /** Plan the result belongs to (identity: compare with EditorState.plan; its `now` and seeds say what of it has been flown). */
@@ -45,6 +47,8 @@ export interface ReplayView {
   latencyMs: number;
   /** Non-null for a preview: only the first `preview` seconds were flown; the full replay is coming. Not scored. */
   preview: number | null;
+  /** What tracking knew of the flown burns' errors when this was flown (tracking.ts). Null: none is open, and this is the true flight. */
+  tracking: Tracked | null;
 }
 
 /** What the map draws beside the flight while burns are left to fire, for `plan` with its first `k` burns flown. Display only. */
@@ -71,13 +75,14 @@ export interface EditorState {
   /** Index into the drawn flight's events (ahead.ts bestEstimate). */
   selectedEvent: number | null;
   /**
-   * The true path: the simulation's flight. What the player is shown is the best
-   * estimate (ahead.ts bestEstimate), the same flight until tracking makes them
-   * differ (issue #206). Panels and the map read the estimate, not this.
+   * The best estimate of the flight (ahead.ts bestEstimate, through which it is read): the true path as far as
+   * tracking has found it out (issue #206), and the true path itself once nothing is open.
    */
   replay: ReplayView | null;
   /** The coast with no further burns; null when every burn is flown (the flight itself is that coast). */
   ahead: AheadView | null;
+  /** How far off the estimate can be, from the band's flights (the last one drawn for this plan; null: not known yet). */
+  spread: Spread | null;
   /** 'running': a replay of the current plan is in flight; 'chunks': waiting for the ephemeris span. */
   replayStatus: 'idle' | 'running' | 'chunks';
   /** Problem loading a shared link or saved plan (shown until dismissed). */

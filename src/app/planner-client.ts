@@ -9,13 +9,14 @@
  */
 import type { ChunkPool } from './chunk-pool';
 import type { Ephemeris } from './physics';
+import type { MissionPlan } from './mission-layer';
 import type { FromPlanner, ToPlanner } from './protocol';
 import { reportCore } from './core-report';
 import { coreFailed } from './core-failure';
 import { pageLeaving } from './page-leaving';
 import { coreModule } from './core-module';
 
-type Job = Exclude<ToPlanner, { type: 'chunks' } | { type: 'cancel' } | { type: 'core-module' }>;
+type Job = Exclude<ToPlanner, { type: 'chunks' } | { type: 'cancel' } | { type: 'core-module' } | { type: 'tracking' }>;
 type Result<T extends Job['type']> = Extract<FromPlanner, { type: T }>;
 export type Progress = (label: string, done: number, total: number) => void;
 
@@ -36,7 +37,8 @@ export class PlannerClient {
   /** Propagations the planner ran (all in the Rust core) and core load errors (the last message). */
   readonly core = { core: 0, errors: 0, last: null as string | null };
 
-  constructor(private readonly eph: Ephemeris, private readonly pool: ChunkPool) {
+  /** `levels`: what is known of the errors of a plan's flown burns (tracking.ts planningLevels): every job plans from that. */
+  constructor(private readonly eph: Ephemeris, private readonly pool: ChunkPool, private readonly levels: (plan: MissionPlan) => number[] | null) {
     this.worker = this.spawn();
   }
 
@@ -114,6 +116,7 @@ export class PlannerClient {
       const c = this.eph.chunk(k);
       if (c) chunks.push({ k, coeffs: c.slice() });
     }
+    this.worker.postMessage({ type: 'tracking', levels: 'plan' in job ? this.levels(job.plan as MissionPlan) : null } satisfies ToPlanner);
     this.worker.postMessage({ type: 'chunks', chunks } satisfies ToPlanner, chunks.map((c) => c.coeffs.buffer));
     return new Promise<Result<T>>((resolve, reject) => {
       this.current = { id, type: job.type, reject, release: cov.release };

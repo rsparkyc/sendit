@@ -8,8 +8,10 @@ import { bodyOrientation } from './orientation';
 import { BODIES, bodyIndex } from './physics';
 import { osculating, planeBasis, type OrbitState } from './orbit-elements';
 import { fromCenter, fromSurface } from './units';
-import { bestEstimate } from './ahead';
+import { bestEstimate, spreadOf } from './ahead';
+import { spreadText } from './tracking-view';
 import { flightOver, verdict } from './flight';
+import { allKnown } from './tracking';
 import type { AppState } from './store';
 
 export type Tone = 'ok' | 'fail' | 'busy' | 'info';
@@ -119,7 +121,7 @@ export function statusOf(s: AppState, bodyName: (id: string) => string, orbitNow
       key = finalOrbit(s, bodyName) ?? `${bodyName(body)}: no closed orbit`;
     } else if (body) {
       const alts = r.result.events.filter((e) => e.body === body && (e.kind === 'periapsis' || e.kind === 'impact' || e.kind === 'atmosphere-entry')).map((e) => e.altitude);
-      key = alts.length ? `Closest to ${bodyName(body)} ${fromSurface(Math.min(...alts), body)}` : `${bodyName(body)}: no approach`;
+      key = alts.length ? `Closest to ${bodyName(body)} ${fromSurface(Math.min(...alts), body)}${spreadText(spreadOf(s.spread, r.result.events.find((e) => e.body === body && e.altitude === Math.min(...alts))!), Math.min(...alts))}` : `${bodyName(body)}: no approach`;
     } else key = `Δv ${Math.round(r.result.totalDeltaV).toLocaleString('en-US')} m/s${r.result.ascent ? ' total' : ''}`;
   }
   if (errorCount(errs) > 0) return { tone: 'fail', icon: '⚠', text: 'Plan has errors', key };
@@ -128,12 +130,15 @@ export function statusOf(s: AppState, bodyName: (id: string) => string, orbitNow
   const out = r.result.outcome;
   const bad = out !== 'completed' && !(out === 'atmosphere' && ev?.success);
   const over = flightOver(s, r);
+  // The clock is at the end and the flight as it really went is on its way from the worker.
+  if (over && !allKnown(r.tracking)) return { tone: 'busy', icon: '…', text: 'Replaying', key };
   const end = out === 'impact' ? 'Impact' : out === 'atmosphere' ? 'Atmospheric entry' : out.replace(/-/g, ' ');
   // (An invalid or refused plan is not a projection.)
   if (bad) return { tone: 'fail', icon: '✗', text: over || out === 'invalid-plan' || out === 'version-mismatch' ? end : `Projected: ${end.toLowerCase()}`, key };
   if (m?.def && ev) {
     const v = verdict(s, r);
     if (v.complete) return { tone: 'ok', icon: '✓', text: 'Mission complete', key };
+    if (v.confirming) return { tone: 'info', icon: '○', text: 'Goals met by the estimate: tracking to confirm', key };
     if (ev.success) return { tone: 'info', icon: '○', text: 'Projected: goals met', key };
     const n = ev.objectives.filter((o) => o.ok).length;
     const short = ev.objectives.some((o) => tooShort(o, out));

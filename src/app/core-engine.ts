@@ -13,6 +13,7 @@
  * Memory protocol (core/src/wasm.rs): alloc, copy bytes in, call with
  * (pointer, length), read results from exported buffers, dealloc.
  */
+import { TRACKING } from './tracking';
 import { encodePlan, type Evaluation, type MissionDefinition, type MissionPlan, type Objective, type ReplayResult } from './mission-layer';
 
 export interface CoreReplay {
@@ -49,6 +50,9 @@ interface Exports {
   engine_preview_begin(p: number, l: number): number;
   engine_preview_step(maxSteps: number): number;
   engine_set_exact(from: number): void;
+  engine_set_tracking(p: number, n: number): void;
+  engine_relative(body: number, t0: number, t1: number, max: number): number;
+  engine_relative_ptr(): number;
   engine_ahead(p: number, n: number): number;
   determinism(): number;
   determinism_ptr(): number;
@@ -305,10 +309,29 @@ export class CoreEngine {
   }
 
   /**
+   * Display and planning aids only (issue #206): later replays, drag previews and cone flights fly the burns already
+   * flown with the errors tracking makes out at `levels` (tracking.ts; by burn index, KNOWN: the actual one) instead of
+   * their actual ones. Null (the default): the actual errors, as the scoring replay and the verifier always fly.
+   */
+  setTracking(levels: readonly number[] | null): void {
+    const input = new TextEncoder().encode(levels ? `${TRACKING.step}\n${levels.join(',')}` : '');
+    const p = this.put(input);
+    this.x.engine_set_tracking(p, input.length);
+    this.x.dealloc(p, input.length);
+  }
+
+  /** The latest flight's samples in [t0, t1] relative to body `body` (display only), at most `max`: t, position, velocity each. */
+  relative(body: number, t0: number, t1: number, max: number): Float64Array {
+    const n = this.x.engine_relative(body, t0, t1, max);
+    return new Float64Array(this.x.memory.buffer, this.x.engine_relative_ptr(), 7 * n).slice();
+  }
+
+  /**
    * One flight of what is ahead of now (display only): `plan` (the plan of the latest replayFull)
    * flown from that replay's last coasting state before burn `from`, up to `tStop` (absolute s) or `maxSteps`
-   * steps. Burns before `from` keep their actual errors; `from` and every later burn take theirs from run `run` of
-   * the error band's `runs`-run design (core/src/mission/dispersion.rs sample_draws; run >= runs: no errors).
+   * steps. Burns before `from` keep their errors (setTracking); `from` and every later burn take theirs from run `run` of
+   * the error band's `runs`-run design (core/src/mission/dispersion.rs sample_draws; run >= runs: no errors), a flown one
+   * around its estimate and only as wide as tracking leaves it.
    * Samples (REPLAY_SAMPLE_STRIDE numbers each), or null when it cannot be flown. With 8 runs and tStop at the next
    * burn's start it is burn `from`'s own error box (its 8 corners, then its center).
    */

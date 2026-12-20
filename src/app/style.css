@@ -955,6 +955,8 @@ html:not(.touch) .planner .pl-chain .pl-btn, html:not(.touch) .planner .pl-chain
 .clock-bar { display: flex; align-items: center; gap: 8px; padding: 3px 10px; min-height: 30px; font: 12px var(--mono); }
 .cb-where { min-width: 24ch; color: var(--muted); }
 .clock-bar.looking .cb-where { color: #fff; }
+.cb-track { color: #d9a8ff; cursor: help; }
+.cb-track[hidden] { display: none; }
 .cb-due { margin-left: auto; color: var(--muted); }
 .cb-fire:not([hidden]) { display: inline-block; }
 .tl-now { position: absolute; top: -4px; bottom: 11px; width: 2px; margin-left: -1px; background: #7dff9a; pointer-events: none; z-index: 1; }

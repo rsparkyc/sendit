@@ -13,7 +13,9 @@
  *
  * Each panel builds its DOM once and updates it from the store.
  */
-import { bestEstimate } from './ahead';
+import { bestEstimate, spreadOf } from './ahead';
+import { KNOWN, allKnown, openShare } from './tracking';
+import { TRACKING_HINT, spreadText } from './tracking-view';
 import { CARRIED_OVER, burnsDone, burnsIgnited, earliestIgnition, flightOver, nowMet, progressKey, verdict } from './flight';
 import { el, esc, fillBodySelect, formatMet, parseDuration, section, setSummary, setText, setValue } from './dom';
 import { setTimeEl, timeEl, timeHtml, hydrateTimes } from './time-el';
@@ -210,7 +212,8 @@ export class MissionPanel {
               el('span', { className: 'mark', textContent: state === 'ok' ? '✓' : state === 'no' ? '✗' : '…' }),
               el('span', { className: 'otext' }, el('b', { textContent: objectiveText(o) }), el('br'), r ? el('small', { textContent: tidyDetail(convertText(r.detail ?? '', objectiveBodies([o])[0] ?? null)) }) : el('small', { className: 'placeholder', textContent: 'computing…' }), extend)));
         }
-        if (v?.projected) this.objectives.prepend(el('li', { className: 'obj-projected', textContent: 'Projected: what the flight reaches if every burn ahead goes exactly as planned. Nothing is done until it has been flown.' }));
+        if (v?.confirming) this.objectives.prepend(el('li', { className: 'obj-projected', textContent: 'Met by the best estimate. It counts once tracking has found out how the last burns went, or at the end of the flight: play on.' }));
+        else if (v?.projected) this.objectives.prepend(el('li', { className: 'obj-projected', textContent: 'Projected: what the flight reaches if every burn ahead goes exactly as planned. Nothing is done until it has been flown.' }));
         if (ev?.success) {
           const k = ev.keys;
           setText(this.score, `${v?.complete ? 'MISSION COMPLETE · score' : 'Projected, if flown as planned: score'} ${(k?.score ?? ev.score).toLocaleString('en-US')} · Δv total ${k ? fmtDvFine(k.deltaV / 10) : fmtDvFine(ev.deltaV)}${ev.ascentDeltaV > 0 ? ` (ascent ${fmtDv(ev.ascentDeltaV)} + flown ${fmtDv(ev.flightDeltaV)})` : ''} · time ${((k?.time ?? ev.missionTime) / DAY).toFixed(2)} d`);
@@ -1034,7 +1037,10 @@ export class NodesPanel {
       setText(r.dv, `${fmtDvFine(dvMagnitude(x.node.dv))} ±${fmtPrecision(nodePrecision(plan, x).total)}`);
       setText(r.frame, frame);
       // Only a burn that has been flown has an actual result.
-      setText(r.act, i < done ? (actual ? `actual ${fmtDvFine(actual.deltaV)}` : 'actual …') : i < fired ? 'firing…' : 'planned');
+      // Until tracking has settled it, that is an estimate, with the part of the burn's 1σ still open.
+      const level = flight?.tracking ? flight.tracking.levels[i] ?? 0 : KNOWN;
+      r.act.title = i < done && level !== KNOWN ? TRACKING_HINT : '';
+      setText(r.act, i < done ? (actual ? (level === KNOWN ? `actual ${fmtDvFine(actual.deltaV)}` : `estimated ${fmtDvFine(actual.deltaV)} ±${fmtPrecision(nodePrecision(plan, x).total * openShare(level))}`) : 'actual …') : i < fired ? 'firing…' : 'planned');
       r.act.classList.toggle('stale', stale && i < done);
       r.acts.hidden = i < fired;
       // The selected row's problems are spelled out in the editor (below its buttons); the row keeps
@@ -1160,7 +1166,7 @@ export class EventsPanel {
     this.root = section('Events', 'events', this.summary, this.list, this.planeList);
     onDistanceMode(() => this.render());
     ctx.store.subscribe((s, p) => {
-      if (s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedEvent !== p.selectedEvent) this.render();
+      if (s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedEvent !== p.selectedEvent || s.spread !== p.spread) this.render();
     });
     this.render();
   }
@@ -1187,7 +1193,7 @@ export class EventsPanel {
       const rowEl = el('div', { className: `event-row ${x.failure ? 'failure' : ''} ${x.role} k-${ev.kind}${s.selectedEvent === x.index ? ' selected' : ''}`, dataset: { index: String(x.index) } },
         timeEl(ev.t - epoch, 0, 'emet'),
         el('span', { className: 'ename', textContent: eventLabel(x, bodyName) }),
-        el('span', { className: 'eval', textContent: `${fromSurface(ev.altitude, ev.body)} · ${formatSpeed(ev.speed)}` }),
+        el('span', { className: 'eval', title: spreadText(spreadOf(s.spread, ev), ev.altitude) ? 'The ± covers where burn errors, flown and ahead, can put it.' : '', textContent: `${fromSurface(ev.altitude, ev.body)}${spreadText(spreadOf(s.spread, ev), ev.altitude)} · ${formatSpeed(ev.speed)}` }),
         focus);
       rowEl.onclick = () => this.ctx.store.set({ selectedEvent: x.index, t: ev.t, paused: true, loadingTarget: ev.t });
       activatable(rowEl);
@@ -1378,7 +1384,8 @@ export class ResultsPanel {
     }
     const res = r.result;
     // Up to now as flown; the rest as planned: said so until the whole flight has been flown.
-    const projected = !flightOver(s, r) && !['invalid-plan', 'version-mismatch', 'unsupported-start'].includes(res.outcome);
+    const known = allKnown(r.tracking);
+    const projected = !(flightOver(s, r) && known) && !['invalid-plan', 'version-mismatch', 'unsupported-start'].includes(res.outcome);
     const done = burnsDone(s);
     const bad = res.outcome !== 'completed' && !(res.outcome === 'atmosphere' && r.evaluation?.success);
     this.outcome.className = `outcome o-${res.outcome}${bad ? ' fail' : ''}${current ? '' : ' stale'}`;
@@ -1421,7 +1428,8 @@ export class ResultsPanel {
       ? `<tr><th>#</th><th>planned</th><th>flown</th><th>time</th><th>prop.</th></tr>` +
         res.burns.map((x, i) => `<tr class="${i < done ? 'flown' : 'ahead'}"><td>${i + 1}</td><td>${fmtDvFine(dvMagnitude(nodes[i]?.node.dv ?? [0, 0, 0]))}</td><td>${i < done ? fmtDvFine(x.deltaV) : '—'}</td><td>${x.burnTime.toFixed(1)} s</td><td>${fmtKg(x.propellant)}</td></tr>`).join('')
       : '';
-    setText(this.digest, `digest ${res.digest} · ${res.steps} steps · replay ${r.replayMs.toFixed(0)} ms · edit→redraw ${r.latencyMs.toFixed(0)} ms`);
+    // The digest of an estimate is no flight's: the true one is shown once tracking has settled every burn.
+    setText(this.digest, `${known ? `digest ${res.digest}` : 'estimate (digest once tracking has settled)'} · ${res.steps} steps · replay ${r.replayMs.toFixed(0)} ms · edit→redraw ${r.latencyMs.toFixed(0)} ms`);
   }
 }
 

@@ -23,6 +23,7 @@
  */
 import { PHYSICS_MODEL, carryOver, simulationStartOffset, validatePlan, type MissionPlan, type PlanBurn, type SeedSource } from './mission-layer';
 import { bestEstimate } from './ahead';
+import { allKnown } from './tracking';
 import type { AppState, ReplayView } from './store';
 
 type Clock = Pick<AppState, 'plan' | 'now'>;
@@ -54,8 +55,12 @@ export function earliestIgnition(s: Clock): number {
   return Math.max(nowMet(s), b ? b.start + b.duration : -Infinity);
 }
 
-/** Where the flight ends, mission time: its duration, or where the flight shown for this plan ends before that (an impact). */
+/**
+ * Where the flight ends, mission time: its duration, or where the true flight ends before that (an impact). For the
+ * clock, which stops there whatever the estimate says: never shown before the clock is there.
+ */
 export function endMet(plan: MissionPlan, flight: ReplayView | null): number {
+  if (flight?.plan === plan && flight.tracking) return Math.min(flight.tracking.end, plan.duration);
   const end = flight?.plan === plan && flight.preview === null ? flight.result.finalT - plan.epoch : NaN;
   return Number.isFinite(end) ? Math.min(end, plan.duration) : plan.duration;
 }
@@ -163,20 +168,25 @@ export interface Verdict {
   complete: boolean;
   /** Part of what was judged has not been flown yet: the burns ahead as planned. */
   projected: boolean;
+  /** The goals are met, with no burn left to fire, as far as the estimate goes: tracking has yet to settle it. */
+  confirming: boolean;
 }
 
 /**
  * What can be said of the mission now. The evaluation judges a whole flight:
  * up to now as flown, then with the burns ahead exactly as planned. Only what is
- * behind now has happened; the rest is a projection.
+ * behind now has happened; the rest is a projection. And what has happened is only
+ * known once tracking has found every flown burn's error out (or the flight is
+ * over): the flight judged is then the true one, so a verdict never gives the truth away early.
  */
 export function verdict(s: Clock, flight: ReplayView): Verdict {
   const now = nowMet(s);
   const ev = flight.evaluation;
   const over = flightOver(s, flight);
   const burnsLeft = !over && burnsIgnited(s.plan) < s.plan.burns.length;
-  const complete = !!ev?.success && !burnsLeft && s.now !== null && now >= Math.min(ev.missionTime, endMet(s.plan, flight)) - 1e-3;
-  return { complete, projected: !complete && !over };
+  const met = !!ev?.success && !burnsLeft && s.now !== null && now >= Math.min(ev.missionTime, endMet(s.plan, flight)) - 1e-3;
+  const known = allKnown(flight.tracking);
+  return { complete: met && known, projected: !(met && known) && !(over && known), confirming: met && !known };
 }
 
 /** Burns that have been flown to their end (cutoff behind now): the ones whose actual result the player has. */
@@ -192,5 +202,5 @@ export function progressKey(s: AppState): string {
   const r = bestEstimate(s);
   const v = r && verdict(s, r);
   const seps = s.now === null ? -1 : (s.plan.separations ?? []).filter((x) => x.time <= s.now!).length;
-  return `${s.now !== null}/${burnsIgnited(s.plan)}/${burnsDone(s)}/${seps}/${v?.complete}/${v?.projected}`;
+  return `${s.now !== null}/${burnsIgnited(s.plan)}/${burnsDone(s)}/${seps}/${v?.complete}/${v?.projected}/${v?.confirming}`;
 }

@@ -21,8 +21,11 @@ export type FromWorker =
 export type ToReplay =
   /** Chunks the main thread already has (a respawned worker starts with these). */
   | { type: 'chunks'; chunks: { k: number; coeffs: Float64Array }[] }
-  /** Fly `plan`: its flown burns with their errors (their seeds are in it), the rest as commanded. */
-  | { type: 'run'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string }
+  /**
+   * Fly `plan` as known at the game clock `now` (mission time; null: not begun): its flown burns with what tracking
+   * makes of their errors by then, the rest as commanded. `update`: only the clock has moved since the last run.
+   */
+  | { type: 'run'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; now: number | null; update: boolean }
   /**
    * Drag preview (the maneuver gizmo): `plan` is an edit of burn `burn` of the plan the worker last replayed in
    * full; fly it from just before that burn, a time slice at a time, posting each slice. A newer message ends it.
@@ -51,6 +54,8 @@ export type FromReplay =
       ms: number;
       /** Non-null for a preview: the plan was flown only to this mission time (s), not scored. */
       preview: number | null;
+      /** What tracking knew when this was flown; null when no flown burn's error is open. */
+      tracking: import('./tracking').Tracked | null;
     }
   | { type: 'error'; id: number; message: string }
   /**
@@ -60,8 +65,8 @@ export type FromReplay =
   | { type: 'preview'; id: number; from: number; samples: Float64Array; t: number; first: boolean; done: boolean; ms: number }
   /** The coast from run `id`'s next burn (k) with no further burns (display only, issue #203). Sent just before its 'result'. */
   | { type: 'coast'; id: number; k: number; coast: Float64Array | null }
-  /** The error band around run `id`'s planned path from burn k on: the legs flown so far (a later one replaces it). */
-  | { type: 'band'; id: number; k: number; legs: import('./ahead').BandLeg[]; runs: number; ms: number }
+  /** The error band of run `id` (next burn: k): the legs flown so far (a later one replaces it; `done`: the last one). */
+  | { type: 'band'; id: number; k: number; legs: import('./ahead').BandLeg[]; runs: number; ms: number; spread: import('./ahead').Spread; done: boolean }
   /** Drag preview `id` cannot resume (no full replay of the same plan before the burn): replay it in full. */
   | { type: 'preview-unavailable'; id: number }
   /** The core failed (load or run): the worker cannot fly anything from now on (each run answers with an error). */
@@ -109,13 +114,15 @@ export type ToPlanner =
   | { type: 'chunks'; chunks: { k: number; coeffs: Float64Array }[] }
   | { type: 'porkchop'; id: number; req: PorkchopRequest }
   | { type: 'cancel'; id: number }
+  /** Before every job: what is known of the errors of its plan's flown burns (tracking.ts planningLevels): it plans from the best estimate. */
+  | { type: 'tracking'; levels: number[] | null }
   /** Tests only (window.sendit.setExact): plan with flights without burn execution errors (see ToReplay 'exact'). */
   | { type: 'exact'; on: boolean }
   | { type: 'departure'; id: number; plan: import('./mission-layer').MissionPlan; departure: string; vInf: number[]; tDep: number; tArr: number }
   | { type: 'correct'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number; target: FlybyTarget }
   /**
    * Correction trims (#171): midcourse trims of the spacecraft in the coast after burn `after`, toward the encounter
-   * with target.body, each solved against the flight actually flown (burn execution errors included). See planner-core.ts.
+   * with target.body, each solved against the best estimate of the flight flown. See planner-core.ts.
    */
   | { type: 'trims'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; after: number; target: FlybyTarget }
   /**

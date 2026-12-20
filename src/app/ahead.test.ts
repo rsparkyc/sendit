@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bandRuns, bestEstimate, brightEnd, cutSamples, historyKey, LEG_REVS, legPoints, legRings, legsFrom, outerRails, positionAt, prefixKey, splitFlight, vertexAt } from './ahead';
-import type { MissionPlan } from './mission-layer';
+import { bandRuns, bestEstimate, brightEnd, closestDistance, cutSamples, encountersAhead, spreadOf, historyKey, LEG_REVS, legPoints, legRings, legsFrom, outerRails, positionAt, prefixKey, splitFlight, vertexAt } from './ahead';
+import type { MissionPlan, TrajectoryEvent } from './mission-layer';
 import type { ReplayView } from './store';
 
 const burn = (start: number, duration: number) => ({ start, duration, engine: 0, frame: { kind: 'inertial' } });
@@ -15,7 +15,7 @@ const fly = (n: number, t0 = 0, y = 0, z = 0) => {
 };
 
 describe('what is ahead of now (#203, #205)', () => {
-  it('shows the player the best estimate: the true path, until there is tracking (#206)', () => {
+  it('shows the player the best estimate, as the replay worker flew it (#206: test/tracking.test.ts)', () => {
     const a = {} as ReplayView;
     expect(bestEstimate({ replay: a })).toBe(a);
     expect(bestEstimate({ replay: null })).toBeNull();
@@ -77,5 +77,27 @@ describe('the error band’s sampling (#203)', () => {
     const all = [...inner.slice(0, 12), ...ring, ...inner.slice(12)];
     expect(outerRails(all, fly(20))).toEqual([12, 13, 14, 15, 16, 17, 18, 19]);
     expect(outerRails(ring.slice(0, 5), fly(20))).toEqual([0, 1, 2, 3, 4]);
+  });
+});
+
+describe('how far off a closest approach can be (#206)', () => {
+  const ev = (body: string, t: number, distance = 1e7, kind = 'periapsis') => ({ body, t, distance, altitude: distance - 6e6, kind }) as TrajectoryEvent;
+  it('follows the encounters ahead, not orbits, the past or far bodies', () => {
+    const es = [ev('moon', 50), ev('moon', 5000), ev('sun', 6000), ev('jupiter', 6000, 5e11), ev('mars', 9000, 1e7, 'atmosphere-entry'), ev('mars', 9100, 6e6, 'impact'), ...[1, 2, 3, 4].map((i) => ev('earth', 1000 * i))];
+    expect(encountersAhead(es, 100, 20_000)).toEqual([{ body: 'moon', t: 5000, a: 100, b: 20_000 }, { body: 'mars', t: 9000, a: 100, b: 20_000 }]);
+  });
+  it('finds the closest distance between samples', () => {
+    const x = new Float64Array(14); // a straight pass at 3 past the body, sampled only at its ends
+    x.set([0, -100, 3, 0, 20, 0, 0], 0);
+    x.set([10, 100, 3, 0, 20, 0, 0], 7);
+    expect(closestDistance(x)).toBeCloseTo(3, 6);
+  });
+  it('gives an event the range of its own encounter', () => {
+    const s = { position: 1, encounters: [{ body: 'moon', t: 5000, lo: 1e6, hi: 3e6 }] };
+    expect(spreadOf(s, ev('moon', 5600, 8e6))).toEqual({ lo: 1e6, hi: 3e6 });
+    expect(spreadOf(s, ev('moon', 5600, 10e6))).toEqual({ lo: 1e6, hi: 4e6 });
+    expect(spreadOf(s, ev('moon', 5000, 1e7, 'apoapsis'))).toBeNull();
+    expect(spreadOf(s, ev('mars', 5000))).toBeNull();
+    expect(spreadOf(null, ev('moon', 5000))).toBeNull();
   });
 });

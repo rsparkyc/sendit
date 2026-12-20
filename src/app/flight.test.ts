@@ -228,7 +228,7 @@ describe('what is said of a flight part way', () => {
     const p = plan(1000, 5000);
     const one = ignite(p, counter());
     const two = ignite(one, counter());
-    const v = (q: MissionPlan, now: number | null, ev: unknown = ok) => verdict({ plan: q, now }, replayOf(q, {}, ev));
+    const v = (q: MissionPlan, now: number | null, ev: unknown = ok) => { const { confirming, ...rest } = verdict({ plan: q, now }, replayOf(q, {}, ev)); expect(confirming).toBe(false); return rest; };
     expect(v(p, null)).toEqual({ complete: false, projected: true });
     expect(v(one, 4000)).toEqual({ complete: false, projected: true });
     expect(v(two, 7000)).toEqual({ complete: false, projected: true });
@@ -236,6 +236,20 @@ describe('what is said of a flight part way', () => {
     // The goals met early, with a burn still to fire: not complete until it has.
     expect(v(one, 4000, { ...ok, missionTime: 3000 })).toEqual({ complete: false, projected: true });
     expect(v(two, 100_000, { ...ok, success: false })).toEqual({ complete: false, projected: false });
+  });
+  it('goals met by the estimate are confirmed only once tracking has settled it, and the true end stops only the clock (#206)', () => {
+    const one = ignite(plan(1000), counter());
+    const r = (levels: number[], end = 100_000) => ({ ...replayOf(one, {}, ok), tracking: { times: [[]], end, base: levels, levels } }) as ReplayView;
+    const st = (now: number, x: ReplayView) => statusOf({ plan: one, now, replay: x, missionId: 'lunar-flyby', replayStatus: 'idle', t: EPOCH } as unknown as AppState, (b) => b).text;
+    expect(verdict({ plan: one, now: 9000 }, r([5]))).toEqual({ complete: false, projected: true, confirming: true });
+    expect(st(9000, r([5]))).toBe('Goals met by the estimate: tracking to confirm');
+    expect(verdict({ plan: one, now: 9000 }, r([-1]))).toEqual({ complete: true, projected: false, confirming: false });
+    // The true flight hits at 20,000 s; the estimate does not. Nothing says so until the clock stops there.
+    const doomed = r([5], 20_000);
+    expect([st(7000, doomed), st(7000, r([5]))]).toEqual(['Projected: goals met', 'Projected: goals met']);
+    expect(flightOver({ plan: one, now: 19_000 }, doomed)).toBe(false);
+    expect(advance({ plan: one, now: 19_000 }, 1e6, doomed)).toEqual({ now: 20_000, stop: 'end' });
+    expect(st(20_000, doomed)).toBe('Replaying'); // until the worker has flown it as it was
   });
   it('the status says so', () => {
     const p = plan(1000);
