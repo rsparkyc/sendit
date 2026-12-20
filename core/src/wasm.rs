@@ -369,8 +369,6 @@ struct Engine {
     snap_starts: Vec<f64>,
     /// The drag preview in progress (engine_preview_begin / engine_preview_step).
     preview: Option<crate::mission::engine::Preview>,
-    /// engine_hold_snapshots: replays leave snaps, snap_starts and start_snap as they are.
-    hold: bool,
     /// The state at the start of that flight, for a burn with no snapshot before it (display only).
     start_snap: Option<crate::mission::engine::Snapshot>,
     /// engine_set_exact: replays and previews fly the burns from this index on without execution errors.
@@ -390,7 +388,7 @@ pub extern "C" fn engine_new() -> u32 {
     let asset = file("checkpoints-1950-2100.bin");
     match crate::data::ephemeris(&w, asset.as_deref(), Some(&d.checkpoint_version)) {
         Ok((eph, fm)) => {
-            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d), result: [0.0; 10], snaps: Vec::new(), snap_starts: Vec::new(), preview: None, hold: false, start_snap: None, exact_from: None }));
+            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d), result: [0.0; 10], snaps: Vec::new(), snap_starts: Vec::new(), preview: None, start_snap: None, exact_from: None }));
             0
         }
         Err(m) => {
@@ -486,20 +484,18 @@ pub extern "C" fn engine_replay_full(ptr: *const u8, len: usize) -> u32 {
         o.exact_from = en.exact_from;
         let starts: Vec<f64> = p.burns.iter().map(|b| p.epoch + b.start).collect();
         let until = starts.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let (r, s, snaps) = crate::mission::engine::replay_with_snapshots(&p, &mut en.world, &o, per_step, if en.hold { f64::NEG_INFINITY } else { until });
-        if !en.hold {
-            let (n, first) = (crate::mission::engine::STRIDE, per_step as usize * crate::mission::engine::STRIDE);
-            en.start_snap = (s.len() > first).then(|| {
-                let stages = p.stages();
-                let stage = r.ascent.as_ref().map_or(0, |a| a.upper_stage);
-                let mut y = [0.0; 7];
-                y.copy_from_slice(&s[1..n]);
-                let dry_mass = crate::mission::ascent::mass_above(&stages, stage as isize) + stages[stage].dry_mass;
-                crate::mission::engine::Snapshot { t: s[0], y, h: s[first] - s[0], dry_mass, stage }
-            });
-            en.snaps = snaps;
-            en.snap_starts = starts;
-        }
+        let (r, s, snaps) = crate::mission::engine::replay_with_snapshots(&p, &mut en.world, &o, per_step, until);
+        let (n, first) = (crate::mission::engine::STRIDE, per_step as usize * crate::mission::engine::STRIDE);
+        en.start_snap = (s.len() > first).then(|| {
+            let stages = p.stages();
+            let stage = r.ascent.as_ref().map_or(0, |a| a.upper_stage);
+            let mut y = [0.0; 7];
+            y.copy_from_slice(&s[1..n]);
+            let dry_mass = crate::mission::ascent::mass_above(&stages, stage as isize) + stages[stage].dry_mass;
+            crate::mission::engine::Snapshot { t: s[0], y, h: s[first] - s[0], dry_mass, stage }
+        });
+        en.snaps = snaps;
+        en.snap_starts = starts;
         en.samples = s;
         let ev = match d.mission(mission) {
             Some(m) => crate::mission::wire::evaluation(&crate::mission::objectives::evaluate(m, &r, &mut en.world, &mut en.poles, p.epoch, Some(&p))),
@@ -593,14 +589,7 @@ pub extern "C" fn engine_set_exact(from: i32) {
     ENGINE.with(|e| e.borrow_mut().as_mut().expect("engine_new first").exact_from = usize::try_from(from).ok())
 }
 
-/// While on, engine_replay_full leaves the snapshots the drag preview and engine_ahead resume from as they are: the
-/// page resumes from the planned path's, and the scoring replay of the same plan follows it.
-#[unsafe(no_mangle)]
-pub extern "C" fn engine_hold_snapshots(on: u32) {
-    ENGINE.with(|e| e.borrow_mut().as_mut().expect("engine_new first").hold = on != 0)
-}
-
-/// One flight of what is ahead of the time cursor (display only): input "per step\nfirst burn ahead\nrun\nruns\nt stop
+/// One flight of what is ahead of now (display only): input "per step\nfirst burn ahead\nrun\nruns\nt stop
 /// (absolute s)\nmax steps\nencoded plan". Flies the plan from the last snapshot the last engine_replay_full took
 /// before that burn's start (the caller passes the same plan), or from the start of the flight when there is none,
 /// with the actual execution errors of the burns before it, up to t stop or max steps. The burns from it on take

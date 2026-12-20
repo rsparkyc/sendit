@@ -39,7 +39,7 @@ export class MapLegend {
     };
     const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
     const items: HTMLElement[] = [
-      line('lg-line', hex(MAP.coastPast), 'Flown: the trajectory behind the time cursor'),
+      line('lg-line', hex(MAP.coastPast), 'Flown: the trajectory up to now'),
       line('lg-line', hex(MAP.coast), 'Ahead, with no further burns'),
       line('lg-line', hex(MAP.planned), 'Planned: ahead, with the burns as planned'),
       line('lg-band', hex(MAP.band), 'Where burn errors can take the planned path'),

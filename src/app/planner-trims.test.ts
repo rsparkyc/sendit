@@ -1,4 +1,7 @@
 /**
+ * Plans of physics model 3 (every burn's error fixed in advance), where one pass of the planner can be judged
+ * as flown; the last test is the game's own case (model 4, #205): nothing to trim until a burn has fired and missed.
+ *
  * Correction trims (#171) through what the planner worker runs (planner-core.ts), flown WITH burn execution
  * errors (physics model 3), from a refined departure to Mars. The corrector designs the exact
  * flight, so as flown the departure's error misses Mars; its report says so (onTarget false) instead of
@@ -7,6 +10,7 @@
  * trims) completes as flown; the sandbox's 200 kN stage cannot trim that finely, and the report says so.
  */
 import { describe, expect, it } from 'vitest';
+import { advance, ignite } from './flight';
 import { geocentricLatitudeDeg, launchSite, WORLD_FINGERPRINT, type MissionPlan } from './mission-layer';
 import { initialPlan, launchOf, missionById, withLaunch, withLaunchRule } from './missions';
 import { addNode, addSeparation } from './nodes';
@@ -52,7 +56,7 @@ describe('trim times', () => {
 });
 
 /** Porkchop minimum, launch opportunity, departure node, refine: as the Transfer tab does. */
-async function refined(missionId: string, arrival: string, dep: [number, number], arr: [number, number], altitude: number) {
+async function refined(missionId: string, arrival: string, dep: [number, number], arr: [number, number], altitude: number, model = 3) {
   await core.porkchop(1, porkchopRequest('earth', arrival, dep[0], dep[1], arr[0], arr[1], 120, 120));
   const g = take('porkchop').grid;
   let k = -1;
@@ -63,7 +67,7 @@ async function refined(missionId: string, arrival: string, dep: [number, number]
   const v = g.vInfDep[k];
   const vInf = [v * Math.cos(g.dla[k]) * Math.cos(g.rla[k]), v * Math.cos(g.dla[k]) * Math.sin(g.rla[k]), v * Math.sin(g.dla[k])];
   const entry = missionById(missionId)!;
-  let plan: MissionPlan = initialPlan(entry, WORLD_FINGERPRINT);
+  let plan: MissionPlan = { ...initialPlan(entry, WORLD_FINGERPRINT), model };
   const l = launchOf(plan)!;
   const inc = defaultInclination(geocentricLatitudeDeg(launchSite(l.site)), (g.dla[k] * 180) / Math.PI);
   const op = launchOpportunities(l.site, vInf, tDep, inc, tDep - 2 * DAY, tDep).filter((o) => o.allowed && o.t < tDep - 3 * 3600).at(-1)!;
@@ -77,6 +81,7 @@ async function refined(missionId: string, arrival: string, dep: [number, number]
   expect(c.ok).toBe(true);
   // Honest: on target only if the flight as flown is.
   expect(c.onTarget).toBe(onTarget(c.measured, altitude));
+  if (model !== 3) return { c, t: null!, def: entry.def ?? null };
   await core.trims({ type: 'trims', id: 4, plan: c.plan!, missionId, after: d.index, target: { ...target, tArr: null } });
   const t = take('trims');
   console.log(`${missionId} trims: ${t.message}\n  ${t.log.join('\n  ')}\n  ${t.trims.map((x) => `#${x.index + 1} ${x.dv.toFixed(2)} m/s`).join(', ')}; ${(t.ms / 1000).toFixed(1)} s`);
@@ -104,7 +109,7 @@ describe.skipIf(!engine)('correction trims, flown with execution errors (the Rus
     const steps = chainLegSteps(seq, ch.times, ch.result, ch.sides);
     if ('error' in steps) throw new Error(steps.error);
     const entry = missionById('venus-to-mercury')!;
-    let work: MissionPlan = initialPlan(entry, WORLD_FINGERPRINT);
+    let work: MissionPlan = { ...initialPlan(entry, WORLD_FINGERPRINT), model: 3 };
     const vInf = ch.result.departureVInf;
     const tDep = ch.times[0];
     const l = launchOf(work)!;
@@ -155,5 +160,31 @@ describe.skipIf(!engine)('correction trims, flown with execution errors (the Rus
     // The big engine's cutoff error (~4 m/s) two days out is hundreds of km; the verdict follows the replay.
     expect(t.onTarget).toBe(onTarget(t.measured, 500e3));
     expect(Math.abs(t.measured!.altitude - 500e3)).toBeLessThan(Math.abs(c.measured!.altitude - 500e3));
+  }, 600_000);
+
+  it('model 4: a burn ahead is on target as planned and has nothing to trim; once it has fired and missed, the trims aim the flight again', async () => {
+    const { c } = await refined('mars-flyby', 'mars', [date(2028, 9, 1), date(2029, 3, 1)], [date(2029, 5, 1), date(2030, 3, 1)], 2000e3, 4);
+    expect(c.onTarget).toBe(true);
+    const target = { body: 'mars', altitude: 2000e3, theta: null, tArr: null };
+    await core.trims({ type: 'trims', id: 20, plan: c.plan!, missionId: 'mars-flyby', after: 0, target });
+    const none = take('trims');
+    expect(none.ok).toBe(false);
+    expect(none.message).toMatch(/nothing to trim. Fly burn #1/);
+    // The clock reaches the burn and it fires; two days later its error is there to correct.
+    const at = advance({ plan: c.plan!, now: null }, 1e9, null);
+    expect(at.stop).toBe('burn');
+    const fired = ignite(c.plan!, () => '0123456789abcdef');
+    const now = at.now + 2 * DAY;
+    await core.trims({ type: 'trims', id: 21, plan: { ...fired, now }, missionId: 'mars-flyby', after: 0, target });
+    const t = take('trims');
+    console.log(`model 4 trims after the burn: ${t.message}\n  ${t.log.join('\n  ')}`);
+    expect(t.ok).toBe(true);
+    expect(t.onTarget).toBe(true);
+    // What was flown is untouched, and every trim is ahead of now, not yet flown.
+    expect(t.plan!.burns[0]).toEqual(fired.burns[0]);
+    for (const b of t.plan!.burns.slice(1)) {
+      expect(b.start).toBeGreaterThan(now);
+      expect(b.seed).toBeUndefined();
+    }
   }, 600_000);
 });

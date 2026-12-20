@@ -6,10 +6,10 @@
  * digest it returns the ascent's results as IEEE-754 hex, so a mismatch says
  * whether the ascent (its deterministic exp/log) or the flight differs.
  */
-import { makePlan, PHYSICS_MODEL, WORLD_FINGERPRINT } from '../app/mission-layer';
+import { makePlan, WORLD_FINGERPRINT } from '../app/mission-layer';
 import { Ephemeris } from '../app/physics';
 import { f64Hex } from '../app/staged-replay-hex';
-import { PLAN } from '../fixtures/staged-replay';
+import { MODEL, PLAN } from '../fixtures/staged-replay';
 import { onCore } from './load-core';
 
 export interface StagedResult {
@@ -30,11 +30,11 @@ onCore((engine, { fetchMs, t0 }): StagedResult => {
   const layout = new Ephemeris();
   for (let k = layout.chunkIndex(PLAN.epoch - 3600); k <= layout.chunkIndex(PLAN.epoch + PLAN.duration + 3600); k++) engine.ensureChunk(k);
   const t2 = performance.now();
-  const r = engine.replayFull(makePlan({ ...PLAN, data: WORLD_FINGERPRINT }), 'sandbox', null, 6).result;
+  const r = engine.replayFull({ ...makePlan({ ...PLAN, data: WORLD_FINGERPRINT }), model: MODEL }, 'sandbox', null, 6).result;
   const t3 = performance.now();
   if (!r.ascent) throw new Error(`no ascent: ${r.outcome} ${r.reason}`);
   return {
-    model: PHYSICS_MODEL,
+    model: MODEL,
     data: WORLD_FINGERPRINT,
     digest: r.digest,
     outcome: r.outcome,

@@ -41,21 +41,20 @@
  * resume.rs). Previews are drawn only, never scored: the full replay after the
  * drag is the one that counts, as before.
  *
- * AHEAD OF THE CURSOR (issue #203; ahead.ts). Every burn is flown with a small execution error
- * (core/src/mission/dispersion.rs). The map must not show the errors of burns still ahead of the time cursor, so
- * a run flies the plan twice: first the planned flight (burns with k and later exactly as commanded) with the
- * coast that has none of them, posted at once as 'planned' for the map; then the scored flight ('result'). When
- * nothing else waits, the band around the planned path: first 8 flights over the first leg (the corners of that
- * burn's own error box), then, with more burns ahead, 16 or 32 flights that draw an error for every one of them
- * (bandRuns). Flights resume from the planned replay's snapshot before burn k, so a sample costs only what
- * follows it; each leg keeps its 8 outermost, and only those are posted ('band'). Any newer message stops them.
- * The cursor passing a burn ('ahead') re-flies these, not the scored flight.
+ * AHEAD OF NOW (issues #203, #205; ahead.ts). One replay is the whole picture: the burns flown so far have their
+ * errors (from the seeds in the plan), the burns ahead fly exactly as commanded, since nobody knows their errors.
+ * With burns left to fire, the coast that has none of them is posted just before the result ('coast'). When nothing
+ * else waits, the band around the planned path: first 8 flights over the first leg (the corners of that burn's own
+ * error box), then, with more burns ahead, 16 or 32 flights that draw an error for every one of them (bandRuns).
+ * Flights resume from the replay's snapshot before the next burn, so a sample costs only what follows it; each leg
+ * keeps its 8 outermost, and only those are posted ('band'). Any newer message stops them.
  */
 import { REPLAY_SAMPLE_STRIDE, type MissionDefinition, type MissionPlan } from './mission-layer';
 import { missionById } from './missions';
 import { CHECKPOINT_ASSET_URL, Ephemeris } from './physics';
 import type { FromReplay, ToReplay } from './protocol';
 import { CoreEngine } from './core-engine';
+import { burnsIgnited } from './flight';
 import { BAND_RAILS, bandRuns, cutSamples, legPoints, legsFrom, outerRails, prefixKey, type BandLeg } from './ahead';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -67,15 +66,13 @@ function post(m: FromReplay, transfer: Transferable[] = []): void {
   self.postMessage(m, transfer);
 }
 
-type Job = { id: number; plan: MissionPlan; missionId: string; k: number };
+type Job = { id: number; plan: MissionPlan; missionId: string };
 type PreviewJob = Job & { burn: number };
 
 let pending: Job | null = null;
 /** Fly without burn execution errors (tests only: the 'exact' message). */
 let exact = false;
 let pendingPreview: PreviewJob | null = null;
-/** The cursor passed a burn of the latest full replay's plan: fly what is ahead again, from burn k on. */
-let pendingAhead: { id: number; k: number } | null = null;
 /** The band still to fly (run id, plan, burns flown, the planned flight's samples and points per step). */
 let pendingBand: { id: number; plan: MissionPlan; k: number; finalT: number; center: Float64Array } | null = null;
 /**
@@ -93,8 +90,8 @@ const BAND_STEPS = 160_000;
 const PREVIEW_SLICE_MS = 12;
 /** Steps per preview slice, adapted to PREVIEW_SLICE_MS from the last slice's pace. */
 let sliceSteps = 40;
-/** The latest full replay in the core (its snapshots are what a preview resumes from): its plan, the burns it flew with their errors, its final time. */
-let lastFull: { id: number; plan: MissionPlan; missionId: string; finalT: number; k: number } | null = null;
+/** The latest full replay in the core (its snapshots are what a preview resumes from): its plan and final time. */
+let lastFull: { plan: MissionPlan; missionId: string; finalT: number } | null = null;
 let busy = false;
 const PREVIEW_ABOVE_MS = 60;
 const PREVIEW_MS = 25;
@@ -111,7 +108,7 @@ async function pump(): Promise<void> {
   if (busy) return;
   busy = true;
   try {
-    while (pending || pendingPreview || pendingAhead || pendingBand) {
+    while (pending || pendingPreview || pendingBand) {
       if (pending) {
         const job = pending;
         pending = null;
@@ -119,12 +116,8 @@ async function pump(): Promise<void> {
       } else if (pendingPreview) {
         const job = pendingPreview;
         pendingPreview = null;
-        pendingAhead = pendingBand = null; // the plan is being edited: they would be stale
+        pendingBand = null; // the plan is being edited: it would be stale
         await runPreview(job);
-      } else if (pendingAhead) {
-        const job = pendingAhead;
-        pendingAhead = pendingBand = null;
-        await runAhead(job);
       } else {
         const job = pendingBand!;
         pendingBand = null;
@@ -143,20 +136,15 @@ const yieldQueue: (() => void)[] = [];
 yieldChannel.port1.onmessage = () => yieldQueue.shift()?.();
 const yieldFast = () => new Promise<void>((r) => { yieldQueue.push(r); yieldChannel.port2.postMessage(0); });
 
-/** The errors to fly: the first k burns' (all of them for null), or none in the tests' exact mode. */
-function flyFrom(engine: CoreEngine, k: number | null): void {
-  engine.setExactFrom(exact ? 0 : k);
-}
-
 /** Fly a drag preview a slice at a time, or say it cannot (the page then replays in full). */
 async function runPreview(job: PreviewJob): Promise<void> {
   const engine = await core;
-  if (!(engine instanceof Error)) flyFrom(engine, job.k);
+  if (!(engine instanceof Error)) engine.setExact(exact);
   const base = lastFull;
   const b = job.plan.burns[job.burn];
   const ok = !(engine instanceof Error) && base && b
-    // The snapshots before the burn are this preview's flight: the same burns before it were flown with their errors.
-    && (base.k === job.k || job.burn <= Math.min(base.k, job.k)) && prefixKey(base.plan, base.missionId, job.burn) === prefixKey(job.plan, job.missionId, job.burn)
+    // The snapshots before the burn are this preview's flight: everything before it is the same.
+    && prefixKey(base.plan, base.missionId, job.burn) === prefixKey(job.plan, job.missionId, job.burn)
     // The base flight ended (impact) before the burn: the edit changes nothing drawn, and the preview would fly on through.
     && base.finalT > base.plan.epoch + Math.min(b.start, base.plan.burns[job.burn]?.start ?? -Infinity);
   if (!ok) {
@@ -190,37 +178,10 @@ async function runPreview(job: PreviewJob): Promise<void> {
   }
 }
 
-/** The planned flight (burns from k on as commanded) and the coast with none of them: posted as 'planned'. Nothing when every burn is flown. */
-function flyPlanned(engine: CoreEngine, job: Job, def: MissionDefinition | null): void {
-  const a = performance.now();
-  flyFrom(engine, job.k);
-  const r = engine.replayFull(job.plan, job.missionId, def, fullPerStep(job.plan));
-  lastFull = { id: job.id, plan: job.plan, missionId: job.missionId, finalT: r.result.finalT, k: job.k };
-  if (job.k >= job.plan.burns.length) return;
-  const { plan, k } = job;
-  const end = plan.epoch + plan.duration;
-  const x = r.result.outcome === 'invalid-plan' ? null : engine.coast(plan, k, end, (COAST_POINTS * AHEAD_MAX_SKIP) / AHEAD_PER_STEP, AHEAD_PER_STEP);
-  const coast = x && x.length ? cutSamples(x, -Infinity, Infinity, COAST_POINTS, AHEAD_MAX_SKIP) : null;
-  pendingBand = { id: job.id, plan, k, finalT: r.result.finalT, center: r.samples.slice() };
-  post({ type: 'planned', id: job.id, k, result: r.result, samples: r.samples, coast, ms: performance.now() - a }, coast ? [r.samples.buffer, coast.buffer] : [r.samples.buffer]);
-}
-
-/** The cursor passed a burn: the planned flight and coast from there, for the plan of the latest full replay. */
-async function runAhead(job: { id: number; k: number }): Promise<void> {
-  const engine = await core;
-  if (engine instanceof Error || !lastFull || lastFull.id !== job.id) return;
-  const { plan, missionId } = lastFull;
-  try {
-    flyPlanned(engine, { id: job.id, plan, missionId, k: job.k }, missionById(missionId)?.def ?? null);
-  } catch (e) {
-    console.warn('sendit ahead:', e instanceof Error ? e.message : e);
-  }
-}
-
-/** Fly the error band around the latest planned flight until something newer arrives (see the header). */
+/** Fly the error band around the latest flight's planned path until something newer arrives (see the header). */
 async function runBand(job: NonNullable<typeof pendingBand>): Promise<void> {
   const engine = await core;
-  if (engine instanceof Error || lastFull?.plan !== job.plan || lastFull.k !== job.k) return;
+  if (engine instanceof Error || lastFull?.plan !== job.plan) return;
   const { plan, k, center } = job;
   const legs = legsFrom(plan, k, job.finalT);
   if (!legs.length) return;
@@ -242,7 +203,7 @@ async function runBand(job: NonNullable<typeof pendingBand>): Promise<void> {
       const x = engine.cone(plan, k, r, tStop, Math.floor(BAND_STEPS / runs), AHEAD_PER_STEP, runs);
       if (x) out.forEach((o, i) => o.push(cutSamples(x, legs[from + i].t0, legs[from + i].t1, max, AHEAD_MAX_SKIP)));
       await yieldFast();
-      if (pending || pendingPreview || pendingAhead) return null;
+      if (pending || pendingPreview) return null;
     }
     return out;
   };
@@ -282,7 +243,7 @@ function previewCut(plan: MissionPlan): { cut: number; perStep: number } | null 
   if (!(expect > PREVIEW_ABOVE_MS)) return null;
   const frac = PREVIEW_MS / expect;
   const start = plan.start.kind === 'launch' ? (plan.start.params[3] ?? 540) : 0;
-  const cut = Math.max(start + 3600, plan.duration * frac);
+  const cut = Math.max(start + 3600, plan.duration * frac, plan.now ?? 0);
   return cut < plan.duration * 0.8 ? { cut, perStep: perStepFor(last.steps * frac) } : null;
 }
 
@@ -345,30 +306,27 @@ async function runCore(job: Job, def: MissionDefinition | null, engine: CoreEngi
   const pv = previewCut(plan);
   if (pv) {
     const a = performance.now();
-    flyFrom(engine, job.k);
+    engine.setExact(exact);
     const r = engine.replayFull({ ...plan, duration: pv.cut }, job.missionId, def, pv.perStep);
     lastFull = null; // a cut replay's snapshots end at the cut
     post({ type: 'result', id: job.id, result: r.result, evaluation: null, samples: r.samples, ms: performance.now() - a, preview: pv.cut }, [r.samples.buffer]);
     await yieldNow();
     if (pending) return;
   }
-  // What the map draws first (the planned flight); then the flight that is scored, every burn with its error.
   pendingBand = null;
-  const ahead = job.k < plan.burns.length;
-  if (ahead) {
-    flyPlanned(engine, job, def);
-    await yieldNow();
-    if (pending) return;
-  }
   const a = performance.now();
-  // The planned flight's snapshots stay: what is ahead and drag previews resume from them.
-  engine.holdSnapshots(ahead);
-  flyFrom(engine, null);
+  engine.setExact(exact);
   const r = engine.replayFull(plan, job.missionId, def, fullPerStep(plan));
-  engine.holdSnapshots(false);
   const ms = performance.now() - a;
-  if (!ahead) lastFull = { id: job.id, plan, missionId: job.missionId, finalT: r.result.finalT, k: job.k };
+  lastFull = { plan, missionId: job.missionId, finalT: r.result.finalT };
   last = { ms, steps: r.result.steps, duration: plan.duration };
+  const k = burnsIgnited(plan);
+  if (k < plan.burns.length) {
+    const x = r.result.outcome === 'invalid-plan' ? null : engine.coast(plan, k, plan.epoch + plan.duration, (COAST_POINTS * AHEAD_MAX_SKIP) / AHEAD_PER_STEP, AHEAD_PER_STEP);
+    const coast = x && x.length ? cutSamples(x, -Infinity, Infinity, COAST_POINTS, AHEAD_MAX_SKIP) : null;
+    post({ type: 'coast', id: job.id, k, coast }, coast ? [coast.buffer] : []);
+    pendingBand = { id: job.id, plan, k, finalT: r.result.finalT, center: r.samples.slice() };
+  }
   post({ type: 'result', id: job.id, result: r.result, evaluation: r.evaluation, samples: r.samples, ms, preview: null }, [r.samples.buffer]);
   evictCore(engine, ks);
 }
@@ -413,16 +371,12 @@ self.onmessage = (ev: MessageEvent<ToReplay>) => {
   } else if (m.type === 'chunks') {
     for (const c of m.chunks) seeds.set(c.k, c.coeffs);
   } else if (m.type === 'run') {
-    pending = { id: m.id, plan: m.plan, missionId: m.missionId, k: m.k };
-    pendingAhead = null;
-    void pump();
-  } else if (m.type === 'ahead') {
-    pendingAhead = { id: m.id, k: m.k };
+    pending = { id: m.id, plan: m.plan, missionId: m.missionId };
     void pump();
   } else if (m.type === 'exact') {
     exact = m.on;
   } else if (m.type === 'preview') {
-    pendingPreview = { id: m.id, plan: m.plan, missionId: m.missionId, burn: m.burn, k: m.k };
+    pendingPreview = { id: m.id, plan: m.plan, missionId: m.missionId, burn: m.burn };
     void pump();
   }
 };

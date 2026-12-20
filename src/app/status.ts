@@ -8,6 +8,8 @@ import { bodyOrientation } from './orientation';
 import { BODIES, bodyIndex } from './physics';
 import { osculating, planeBasis, type OrbitState } from './orbit-elements';
 import { fromCenter, fromSurface } from './units';
+import { bestEstimate } from './ahead';
+import { flightOver, verdict } from './flight';
 import type { AppState } from './store';
 
 export type Tone = 'ok' | 'fail' | 'busy' | 'info';
@@ -81,7 +83,7 @@ export type OrbitNow = (body: string) => { o: Pick<OrbitState, 'rp' | 'ra' | 'in
  * shows this (the final orbit); the status line shows the orbit at the time cursor.
  */
 export function finalOrbit(s: AppState, bodyName: (id: string) => string): string | null {
-  const r = s.replay;
+  const r = bestEstimate(s);
   const m = missionById(s.missionId);
   const tob = m?.def ? targetObjective(m.def.objectives) : null;
   if (!r || tob?.kind !== 'orbit') return null;
@@ -94,8 +96,12 @@ export function finalOrbit(s: AppState, bodyName: (id: string) => string): strin
   return `${bodyName(body)} orbit Pe ${fromCenter(pe.distance, body)} · Ap ${fromCenter(ap.distance, body)}${Number.isFinite(inc) ? ` · i ${inc.toFixed(2)}°` : ''}`;
 }
 
+/**
+ * Only what has been flown is stated as done (flight.ts verdict); what the burns ahead would make of it, flown as
+ * planned, is marked as projected.
+ */
 export function statusOf(s: AppState, bodyName: (id: string) => string, orbitNow?: OrbitNow): Status {
-  const r = s.replay;
+  const r = bestEstimate(s);
   const m = missionById(s.missionId);
   const errs = planErrors(s.plan);
   const current = !!r && r.plan === s.plan;
@@ -121,12 +127,17 @@ export function statusOf(s: AppState, bodyName: (id: string) => string, orbitNow
   const ev = r.evaluation;
   const out = r.result.outcome;
   const bad = out !== 'completed' && !(out === 'atmosphere' && ev?.success);
-  if (bad) return { tone: 'fail', icon: '✗', text: out === 'impact' ? 'Impact' : out === 'atmosphere' ? 'Atmospheric entry' : out.replace(/-/g, ' '), key };
+  const over = flightOver(s, r);
+  const end = out === 'impact' ? 'Impact' : out === 'atmosphere' ? 'Atmospheric entry' : out.replace(/-/g, ' ');
+  // (An invalid or refused plan is not a projection.)
+  if (bad) return { tone: 'fail', icon: '✗', text: over || out === 'invalid-plan' || out === 'version-mismatch' ? end : `Projected: ${end.toLowerCase()}`, key };
   if (m?.def && ev) {
-    if (ev.success) return { tone: 'ok', icon: '✓', text: 'Mission complete', key };
+    const v = verdict(s, r);
+    if (v.complete) return { tone: 'ok', icon: '✓', text: 'Mission complete', key };
+    if (ev.success) return { tone: 'info', icon: '○', text: 'Projected: goals met', key };
     const n = ev.objectives.filter((o) => o.ok).length;
     const short = ev.objectives.some((o) => tooShort(o, out));
-    return { tone: 'info', icon: '○', text: `Objectives ${n}/${ev.objectives.length}${short ? ' · flight too short' : ''}`, key };
+    return { tone: 'info', icon: '○', text: `${v.projected ? 'Projected: objectives' : 'Objectives'} ${n}/${ev.objectives.length}${short ? ' · flight too short' : ''}`, key };
   }
-  return { tone: 'info', icon: '✓', text: 'Flight completed', key };
+  return over ? { tone: 'info', icon: '✓', text: 'Flight completed', key } : { tone: 'info', icon: '○', text: s.now === null ? 'Ready to fly' : 'In flight', key };
 }

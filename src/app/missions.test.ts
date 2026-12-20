@@ -238,7 +238,10 @@ describe('historical missions in the picker', () => {
       expect(m.def).toBeNull();
       expect(isHistorical(id)).toBe(true);
       const plan = initial(m, 'x');
-      expect(plan).toBe(m.historical!.plan);
+      // A finished flight with the errors it was solved with (model 3), kept as seeds.
+      expect(m.historical!.plan.model).toBe(3);
+      expect(plan).toEqual(carryOver(m.historical!.plan));
+      expect(plan.now).toBe(plan.duration);
       expect(forLoaded(id, plan)).toEqual({ missionId: id, notice: null });
       const edited = { ...plan, duration: plan.duration + 1 };
       expect(encodePlan(edited)).not.toBe(encodePlan(plan));

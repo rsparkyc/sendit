@@ -11,7 +11,7 @@
  */
 
 export type ActionId =
-  | 'togglePlay' | 'timeBack' | 'timeForward' | 'warpSlower' | 'warpFaster'
+  | 'togglePlay' | 'lookAtNow' | 'timeBack' | 'timeForward' | 'warpSlower' | 'warpFaster'
   | 'help' | 'clearSelection' | 'fullscreen'
   | 'addNode' | 'undo' | 'redo'
   | 'progradePlus' | 'progradeMinus' | 'normalPlus' | 'normalMinus' | 'radialPlus' | 'radialMinus'
@@ -75,9 +75,10 @@ export const BINDINGS: readonly Binding[] = [
   { id: 'nodeEarlier', group: 'edit', caps: ['['], desc: 'Move the selected node earlier', combos: [c('BracketLeft', 'level')], needsNode: true },
   { id: 'nodeLater', group: 'edit', caps: [']'], desc: 'Move the selected node later', combos: [c('BracketRight', 'level')], needsNode: true },
   { id: 'deleteNode', group: 'edit', caps: ['Delete', 'Backspace'], desc: 'Delete the selected node (Undo brings it back)', combos: [k('Delete', 'anyShift'), k('Backspace', 'anyShift')], needsNode: true },
-  { id: 'togglePlay', group: 'time', caps: ['Space'], desc: 'Pause / resume', combos: [c('Space', 'anyShift')] },
-  { id: 'timeBack', group: 'time', caps: ['J'], desc: 'Hold: move the time cursor back at the current warp rate; tap: a short step (pauses playback)', combos: [c('KeyJ')], hold: false },
-  { id: 'timeForward', group: 'time', caps: ['K'], desc: 'Hold: move the time cursor forward at the current warp rate; tap: a short step (pauses playback)', combos: [c('KeyK')], hold: false },
+  { id: 'togglePlay', group: 'time', caps: ['Space'], desc: 'Fly on from now, or pause (at an ignition: fire the burn)', combos: [c('Space', 'anyShift')] },
+  { id: 'lookAtNow', group: 'time', caps: ['T'], desc: 'Bring the time cursor back to now', combos: [c('KeyT')], hold: false },
+  { id: 'timeBack', group: 'time', caps: ['J'], desc: 'Hold: look back: move the time cursor at the current warp rate; tap: a short step (pauses; nothing is flown)', combos: [c('KeyJ')], hold: false },
+  { id: 'timeForward', group: 'time', caps: ['K'], desc: 'Hold: look ahead: move the time cursor at the current warp rate; tap: a short step (pauses; nothing is flown)', combos: [c('KeyK')], hold: false },
   { id: 'warpSlower', group: 'time', caps: ['Shift', 'J', 'or', ','], desc: 'Slower time warp (one step, as «)', combos: [c('KeyJ', 'shift'), k(',')] },
   { id: 'warpFaster', group: 'time', caps: ['Shift', 'K', 'or', '.'], desc: 'Faster time warp (one step, as »)', combos: [c('KeyK', 'shift'), k('.')] },
   { id: 'addNode', group: 'edit', caps: ['N', 'Enter'], desc: 'Add a node at the picked trajectory point (else N: at the time cursor)', combos: [k('n', 'anyShift'), { key: 'Enter', mod: 'none', whenPicked: true }] },

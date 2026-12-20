@@ -21,21 +21,18 @@ export type FromWorker =
 export type ToReplay =
   /** Chunks the main thread already has (a respawned worker starts with these). */
   | { type: 'chunks'; chunks: { k: number; coeffs: Float64Array }[] }
-  /** Fly `plan`; `k`: its burns behind the time cursor (ahead.ts burnsFlown), so what is ahead is drawn from there. */
-  | { type: 'run'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; k: number }
-  /** The cursor passed a burn: what is ahead of it for the plan of run `id` (the latest full one) is now from burn k on. */
-  | { type: 'ahead'; id: number; k: number }
+  /** Fly `plan`: its flown burns with their errors (their seeds are in it), the rest as commanded. */
+  | { type: 'run'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string }
   /**
    * Drag preview (the maneuver gizmo): `plan` is an edit of burn `burn` of the plan the worker last replayed in
    * full; fly it from just before that burn, a time slice at a time, posting each slice. A newer message ends it.
    */
-  | { type: 'preview'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number; k: number }
+  | { type: 'preview'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number }
   /** The Rust core's module, compiled once by the page (core-module.ts), or why it could not be. */
   | { type: 'core-module'; module: WebAssembly.Module | null; error: string | null }
   /**
    * Tests only (window.sendit.setExact): fly later runs and previews without burn execution errors (CoreEngine.setExact,
-   * #165), for browser specs about something other than the errors. The game never sends it; the leaderboard's
-   * verifier always flies with the errors, so an exact flight does not verify.
+   * #165), flown burns included. The game never sends it, and the leaderboard's verifier always flies with the errors.
    */
   | { type: 'exact'; on: boolean };
 
@@ -61,12 +58,8 @@ export type FromReplay =
    * there, the trajectory before it is the last full replay's), up to `t`; `done` at the end of the flight.
    */
   | { type: 'preview'; id: number; from: number; samples: Float64Array; t: number; first: boolean; done: boolean; ms: number }
-  /**
-   * What is ahead of the time cursor in run `id`'s plan, with its first k burns flown (display only, issue #203): the
-   * planned flight (burns from k on as commanded) and the coast with none of them. Sent before the run's 'result'
-   * (the scored flight), and again when the cursor passes a burn.
-   */
-  | { type: 'planned'; id: number; k: number; result: import('./mission-layer').ReplayResult; samples: Float64Array; coast: Float64Array | null; ms: number }
+  /** The coast from run `id`'s next burn (k) with no further burns (display only, issue #203). Sent just before its 'result'. */
+  | { type: 'coast'; id: number; k: number; coast: Float64Array | null }
   /** The error band around run `id`'s planned path from burn k on: the legs flown so far (a later one replaces it). */
   | { type: 'band'; id: number; k: number; legs: import('./ahead').BandLeg[]; runs: number; ms: number }
   /** Drag preview `id` cannot resume (no full replay of the same plan before the burn): replay it in full. */

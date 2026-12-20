@@ -468,7 +468,8 @@ async function trimsInner(m: Extract<ToPlanner, { type: 'trims' }>, log: string[
   const soi = spheres.find((s) => s.body === target.body)?.radius ?? 1e9;
   const rtol = Math.min(plan.rtol, 1e-11);
   const epoch = plan.epoch;
-  const aEnd = epoch + a.start + a.duration;
+  // The coast the trims go in: from the burn's end, or from now when that is later.
+  const aEnd = epoch + Math.max(a.start + a.duration, plan.now ?? -Infinity);
   const nextB = plan.burns[m.after + 1];
   const tEnd0 = nextB ? epoch + nextB.start : Math.max(epoch + plan.duration, (target.tArr ?? 0) + 30 * DAY);
   progress(m.id, 0, 5, 'the encounter as flown (replay)');
@@ -480,6 +481,10 @@ async function trimsInner(m: Extract<ToPlanner, { type: 'trims' }>, log: string[
   let T = enc0.tClosest;
   if (nextB && epoch + nextB.start < T) return done({ ok: false, message: `burn #${m.after + 2} comes before the encounter with ${target.body}: trims go in the coast that ends at the encounter, so add them before adding later burns` });
   log.push(`as flown before the trims: closest ${((enc0.closest - R) / 1e3).toFixed(0)} km altitude at ${new Date(Date.UTC(2000, 0, 1, 12) + T * 1000).toISOString().slice(0, 16)}`);
+  // Burns ahead fly as commanded (their errors are unknown until they fire): nothing to trim until one has missed.
+  if (onTarget({ altitude: enc0.closest - R, impact: enc0.closest < R }, target.altitude)) {
+    return done({ ok: false, message: `the flight already passes ${target.body} on target, so there is nothing to trim. Fly burn #${m.after + 1}, then add trims for the miss its error leaves` });
+  }
   // The spacecraft fires the trims: drop a lower stage a day after the burn (a tenth of the coast if shorter).
   let separation: number | null = null;
   const stages = vehicleStages(plan);

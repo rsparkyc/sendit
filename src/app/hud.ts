@@ -13,6 +13,8 @@ import { hasSurfaceFrame } from './orientation';
 import { formatSpeed } from './format';
 import { distanceRow } from './units';
 import type { Status } from './status';
+import { atIgnition, burnsIgnited, flightOver, nowMet } from './flight';
+import { bestEstimate } from './ahead';
 import type { AppState, Store } from './store';
 import { WARP_RATES } from './store';
 import { formatCalendar, formatRate, tdbToCalendar, tdbToUtc, utcIsPredicted } from './time';
@@ -40,6 +42,8 @@ export interface HudActions {
   presets: { label: string; t: number }[];
   spacecraftName: string | null;
   status(s: AppState): Status;
+  /** Fly on from now, or pause. */
+  togglePlay(): void;
 }
 
 export class Hud {
@@ -80,14 +84,14 @@ export class Hud {
     const faster = el('button', { className: 'btn tb-btn', type: 'button', textContent: '»', title: 'Faster time warp (Shift+K or .)', ariaLabel: 'Faster time warp' });
     slower.onclick = () => this.stepWarp(-1);
     faster.onclick = () => this.stepWarp(1);
-    this.pauseBtn.onclick = () => store.set({ paused: !store.get().paused });
+    this.pauseBtn.onclick = () => actions.togglePlay();
     const help = el('button', { className: 'btn tb-btn tb-help', type: 'button', textContent: '?', title: 'Shortcuts and gestures (?)', ariaLabel: 'Shortcuts and gestures' });
     help.onclick = () => this.showKeys(help);
     const status = el('div', { className: 'tb-status', role: 'status' }, this.chip, this.key);
     status.setAttribute('aria-live', 'polite');
     topbar.append(
       el('div', { className: 'tb-clock' }, this.pauseBtn, slower, this.warp, faster),
-      el('div', { className: 'tb-time' }, this.tbDate, this.tbMet),
+      el('div', { className: 'tb-time' }, el('span', { className: 'tb-now', textContent: 'Now', title: 'The flight’s clock: everything before it has happened. Play and time warp move it; the timeline below only moves the time cursor.' }), this.tbDate, this.tbMet),
       status,
       el('a', { className: 'tb-credits', id: 'image-credits', href: 'credits.html', textContent: 'Credits', title: 'Image credits: sources and licenses of the planet and moon maps and the sky' }),
       help,
@@ -109,7 +113,7 @@ export class Hud {
     const help2 = el('button', { className: 'btn small keys-open', type: 'button', textContent: 'Shortcuts and gestures' });
     help2.onclick = () => this.showKeys(help2);
     presets.append(help2);
-    this.timePanel = section('Time', 'time', this.date, this.utc, el('label', { className: 'sr-only', htmlFor: 'jump-date', textContent: 'Jump to a TDB date' }), jumpForm, this.jumpError, presets);
+    this.timePanel = section('Time cursor', 'time', this.date, this.utc, el('label', { className: 'sr-only', htmlFor: 'jump-date', textContent: 'Jump to a TDB date' }), jumpForm, this.jumpError, presets);
     this.jumpInput.id = 'jump-date';
 
     fillBodySelect(this.focusSel, String, actions.spacecraftName ? [{ value: '-1', label: actions.spacecraftName }] : []);
@@ -169,15 +173,16 @@ export class Hud {
   }
 
   private render(s: AppState, p: AppState | null): void {
-    if (!p || s.paused !== p.paused) {
+    if (!p || s.paused !== p.paused || s.now !== p.now || s.plan !== p.plan || s.replay !== p.replay) {
       this.pauseBtn.textContent = s.paused ? '▶' : '❚❚';
-      this.pauseBtn.ariaLabel = s.paused ? 'Play (Space)' : 'Pause (Space)';
+      const over = flightOver(s, bestEstimate(s));
+      this.pauseBtn.ariaLabel = !s.paused ? 'Pause (Space)' : over ? 'Play the flight back from the time cursor (Space)' : atIgnition(s) ? `Fire burn ${burnsIgnited(s.plan) + 1} and fly on (Space)` : 'Play: fly on from now (Space)';
       this.pauseBtn.title = this.pauseBtn.ariaLabel;
       this.pauseBtn.classList.toggle('active', s.paused);
     }
     if (!p || s.warpIndex !== p.warpIndex || s.paused !== p.paused) {
       this.warp.textContent = formatRate(WARP_RATES[s.warpIndex]);
-      this.warp.title = `Time warp: simulated time per real second${s.paused ? ' (paused)' : ''}. Shift+J / Shift+K: slower / faster; hold J / K: move back / forward at this rate`;
+      this.warp.title = `Time warp: simulated time per real second${s.paused ? ' (paused)' : ''}. Stops at every burn. Shift+J / Shift+K: slower / faster; hold J / K: move the time cursor at this rate`;
     }
     if (!p || s.focus !== p.focus) this.focusSel.value = String(s.focus);
     if (!p || s.frame !== p.frame) {
@@ -190,18 +195,21 @@ export class Hud {
       this.kindSel.title = frameLabel(f, (i) => this.bodies[i].name);
       this.frameNote.textContent = `${frameLabel(f, (i) => this.bodies[i].name)}. ${frameExplain(f, (i) => this.bodies[i].name)}`;
     }
+    if (!p || s.now !== p.now || s.plan !== p.plan) {
+      const now = nowMet(s);
+      // The secondary line: the same instant in the other form (timefmt otherTime), the documented exception.
+      this.tbDate.textContent = otherTime(now);
+      this.tbMet.textContent = fmtTime(now, 0);
+      this.tbMet.title = `Now: ${otherTime(now)} · tap to show times as ${TIME_MODE_LABEL[nextTimeMode(timeMode())]}`;
+      this.tbMet.setAttribute('aria-label', `Now ${fmtTime(now, 0)}; tap to show times as ${TIME_MODE_LABEL[nextTimeMode(timeMode())]}`);
+    }
     if (!p || s.t !== p.t || s.plan !== p.plan) {
       const cal = formatCalendar(tdbToCalendar(s.t));
       this.date.textContent = `${cal} TDB`;
       const u = tdbToUtc(s.t);
       this.utc.textContent = !u ? 'UTC not shown before 1972' : `${formatCalendar(u)} UTC${utcIsPredicted(s.t) ? ' (predicted: no new leap seconds)' : ''}`;
-      // The secondary line: the same instant in the other form (timefmt otherTime), the documented exception.
-      this.tbDate.textContent = otherTime(s.t - s.plan.epoch);
-      this.tbMet.textContent = fmtTime(s.t - s.plan.epoch, 0);
-      this.tbMet.title = `${otherTime(s.t - s.plan.epoch)} · tap to show times as ${TIME_MODE_LABEL[nextTimeMode(timeMode())]}`;
-      this.tbMet.setAttribute('aria-label', `Time ${fmtTime(s.t - s.plan.epoch, 0)}; tap to show times as ${TIME_MODE_LABEL[nextTimeMode(timeMode())]}`);
     }
-    if (!p || s.t !== p.t || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.plan !== p.plan || s.replayStatus !== p.replayStatus || s.missionId !== p.missionId) {
+    if (!p || s.t !== p.t || s.now !== p.now || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.plan !== p.plan || s.replayStatus !== p.replayStatus || s.missionId !== p.missionId) {
       const st = this.actions.status(s);
       this.chip.className = `chip tone-${st.tone}`;
       this.chip.textContent = `${st.icon} ${st.text}`;

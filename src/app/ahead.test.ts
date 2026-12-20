@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bandRuns, brightEnd, burnsFlown, cutSamples, drawnFlight, historyKey, LEG_REVS, legPoints, legRings, legsFrom, outerRails, positionAt, prefixKey, splitFlight, vertexAt } from './ahead';
+import { bandRuns, bestEstimate, brightEnd, cutSamples, historyKey, LEG_REVS, legPoints, legRings, legsFrom, outerRails, positionAt, prefixKey, splitFlight, vertexAt } from './ahead';
 import type { MissionPlan } from './mission-layer';
 import type { ReplayView } from './store';
 
@@ -14,21 +14,16 @@ const fly = (n: number, t0 = 0, y = 0, z = 0) => {
   return out;
 };
 
-describe('what is ahead of the time cursor (#203)', () => {
-  it('a burn is history once its cutoff is behind the cursor; one around the cursor is still ahead', () => {
-    expect([0, 1099, 1105, 1110, 1110.1, 1505, 1521, 5000].map((t) => burnsFlown(P, t))).toEqual([0, 0, 0, 0, 1, 1, 2, 3]);
-    expect(burnsFlown(plan(), 5000)).toBe(0);
+describe('what is ahead of now (#203, #205)', () => {
+  it('shows the player the best estimate: the true path, until there is tracking (#206)', () => {
+    const a = {} as ReplayView;
+    expect(bestEstimate({ replay: a })).toBe(a);
+    expect(bestEstimate({ replay: null })).toBeNull();
   });
-  it('draws the planned flight when there is one, else the scored one', () => {
-    const a = {} as ReplayView, b = {} as ReplayView;
-    expect(drawnFlight({ replay: a, ahead: null })).toBe(a);
-    expect(drawnFlight({ replay: a, ahead: { plan: P, missionId: '', k: 0, flight: b, coast: null } })).toBe(b);
-    expect(drawnFlight({ replay: null, ahead: null })).toBeNull();
-  });
-  it('green to the cursor, purple to the ignition of the first burn ahead, blue from there', () => {
+  it('green to now, purple to the ignition of the first burn ahead, blue from there', () => {
     const times = [1000, 1050, 1100, 1105, 1110, 1200, 1300];
     expect(splitFlight(times, 1060, 1100)).toEqual({ flown: 1, burn: 2 });
-    // The cursor inside the burn: green stops at its ignition.
+    // Now inside the burn: green stops at its ignition.
     expect(splitFlight(times, 1106, 1100)).toEqual({ flown: 2, burn: 2 });
     // No burn ahead: no blue.
     expect(splitFlight(times, 1200, Infinity)).toEqual({ flown: 5, burn: 6 });

@@ -25,7 +25,7 @@ describe('ReplayClient cancel (#72)', () => {
     vi.stubGlobal('Worker', FakeWorker);
     const { ReplayClient, CANCEL_AFTER_MS, DEBOUNCE_MS } = await import('./replay-client');
     const eph = { chunkIndex: () => 0, chunk: () => null } as any;
-    const c = new ReplayClient(eph, { flown: () => 0, onPlanned: () => {}, onResult: () => {}, onChunk: () => {}, onStatus: () => {}, onError: () => {} });
+    const c = new ReplayClient(eph, { onResult: () => {}, onChunk: () => {}, onStatus: () => {}, onError: () => {} });
     const plan = (n: number) => ({ epoch: 0, duration: n } as any);
     c.request(plan(1), 'm');
     vi.advanceTimersByTime(DEBOUNCE_MS);
@@ -44,38 +44,35 @@ describe('ReplayClient cancel (#72)', () => {
   });
 });
 
-describe('ReplayClient: what is ahead of the cursor (#203)', () => {
+describe('ReplayClient: the flight, its coast and its band (#203, #205)', () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); FakeWorker.all = []; });
 
-  it('delivers the planned flight before the scored one, asks again when a burn is passed, and drops stale bands', async () => {
+  it('delivers the coast with the flight it belongs to, then its band, and drops a band of an older flight', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('Worker', FakeWorker);
     const { ReplayClient, DEBOUNCE_MS } = await import('./replay-client');
     const eph = { chunkIndex: () => 0, chunk: () => null } as any;
     const got: string[] = [];
     const c = new ReplayClient(eph, {
-      flown: () => 1, onPlanned: (d) => got.push(`planned ${d.k} ${d.scored}`), onBand: (d) => got.push(`band ${d.k}`),
-      onResult: () => got.push('result'), onChunk: () => {}, onStatus: () => {}, onError: () => {},
+      onBand: (d) => got.push(`band ${d.k}`),
+      onResult: (d) => got.push(`result ${d.ahead ? `${d.ahead.k} ${d.ahead.coast!.length}` : 'all flown'}`), onChunk: () => {}, onStatus: () => {}, onError: () => {},
     });
-    const plan = { epoch: 0, duration: 1 } as any;
-    c.request(plan, 'm');
-    vi.advanceTimersByTime(DEBOUNCE_MS);
     const w = FakeWorker.all[0];
-    const run = w.sent.find((m) => m.type === 'run');
-    expect(run.k).toBe(1);
-    c.requestAhead(2); // nothing to ask about before the result
-    const planned = (k: number) => w.say({ type: 'planned', id: run.id, k, result: {}, samples: new Float64Array(), coast: null, ms: 1 });
-    const band = (k: number) => w.say({ type: 'band', id: run.id, k, legs: [], runs: 8, ms: 1 });
-    planned(1);
-    w.say({ type: 'result', id: run.id, result: {}, evaluation: null, samples: new Float64Array(), ms: 1, preview: null });
-    band(1);
-    c.requestAhead(1); // what it has
-    c.requestAhead(2);
-    expect(w.sent.filter((m) => m.type === 'ahead').map((m) => m.k)).toEqual([2]);
-    band(1); // of the burn just passed
-    planned(2);
-    band(2);
-    expect(got).toEqual(['planned 1 false', 'result', 'band 1', 'planned 2 true', 'band 2']);
+    const run = (n: number, k: number | null) => {
+      c.request({ epoch: 0, duration: n } as any, 'm');
+      vi.advanceTimersByTime(DEBOUNCE_MS);
+      const { id } = w.sent.filter((m) => m.type === 'run').at(-1);
+      if (k !== null) w.say({ type: 'coast', id, k, coast: new Float64Array(8) });
+      w.say({ type: 'result', id, result: {}, evaluation: null, samples: new Float64Array(), ms: 1, preview: null });
+      return id;
+    };
+    const band = (id: number, k: number) => w.say({ type: 'band', id, k, legs: [], runs: 8, ms: 1 });
+    const a = run(1, 1);
+    band(a, 1);
+    const b = run(2, null); // every burn flown: no coast, no band
+    band(a, 1);
+    expect(b).not.toBe(a);
+    expect(got).toEqual(['result 1 8', 'band 1', 'result all flown']);
   });
 });
 
@@ -89,7 +86,7 @@ describe('ReplayClient while the page is being left (#104)', () => {
     const errors: string[] = [];
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const eph = { chunkIndex: () => 0, chunk: () => null } as any;
-    const c = new ReplayClient(eph, { flown: () => 0, onPlanned: () => {}, onResult: () => {}, onChunk: () => {}, onStatus: () => {}, onError: (m) => errors.push(m) });
+    const c = new ReplayClient(eph, { onResult: () => {}, onChunk: () => {}, onStatus: () => {}, onError: (m) => errors.push(m) });
     const [worker] = FakeWorker.all;
     const message = 'the physics engine (Rust core) did not load: Load failed';
     try {

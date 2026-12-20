@@ -22,6 +22,7 @@ import * as campaign from '../../src/mission/campaign';
 import { LAUNCH_SITES } from '../../src/mission/launch';
 import { allowedSites, checkPlanConformance, type MissionDefinition } from '../../src/mission/objectives';
 import { decodePlan, encodePlan, LIMITS, PlanError, validatePlanIssues, type MissionPlan } from '../../src/mission/plan';
+import { SEED_MODEL } from '../../src/mission/seeds';
 import { SAMPLE_MISSIONS } from '../../src/mission/samples';
 import { PHYSICS_MODEL, WORLD_FINGERPRINT } from '../../src/mission/world';
 import type { Invoke, VerifierReply } from './engine';
@@ -283,6 +284,9 @@ export function tsInvoke(e: Engine): Invoke {
         { expected: { model: e.model, data: e.fingerprint }, got: { model: plan.model, data: plan.data } },
       );
     }
+    // Only a flight that has been flown can be judged: an unfired burn has no error yet (verify.rs; interim, issue #207).
+    const unflown = plan.model >= SEED_MODEL ? plan.burns.findIndex((b) => b.seed === undefined) : -1;
+    if (unflown >= 0) return rej('not-flown', `burn ${unflown + 1} has not been flown yet; fly the whole plan before submitting it`);
     const issues = e.checkRules(plan, m);
     if (issues.length > 0) return rej('rule-violation', issues.map((i) => i.message).join('; '), { issues });
     const site = siteOfPlan(plan);

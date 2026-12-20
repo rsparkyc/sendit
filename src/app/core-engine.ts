@@ -49,7 +49,6 @@ interface Exports {
   engine_preview_begin(p: number, l: number): number;
   engine_preview_step(maxSteps: number): number;
   engine_set_exact(from: number): void;
-  engine_hold_snapshots(on: number): void;
   engine_ahead(p: number, n: number): number;
   determinism(): number;
   determinism_ptr(): number;
@@ -297,20 +296,16 @@ export class CoreEngine {
   }
 
   /**
-   * Display only: replays and drag previews fly the burns from index `k` on exactly as commanded, the ones before
-   * with their execution errors (the map's planned path, ahead.ts); null: every burn with its error, as scored.
+   * Reference tooling and tests only: replays and drag previews fly the burns from index `k` on exactly as commanded,
+   * the ones before with their execution errors; null: every burn as its plan says. (The game needs none of this: a
+   * burn that has not fired has no seed, and flies as commanded.)
    */
   setExactFrom(k: number | null): void {
     this.x.engine_set_exact(k ?? -1);
   }
 
-  /** While on, replayFull leaves the states cone, coast and previewBegin resume from as they are (an earlier replay's). */
-  holdSnapshots(on: boolean): void {
-    this.x.engine_hold_snapshots(on ? 1 : 0);
-  }
-
   /**
-   * One flight of what is ahead of the time cursor (display only): `plan` (the plan of the latest replayFull)
+   * One flight of what is ahead of now (display only): `plan` (the plan of the latest replayFull)
    * flown from that replay's last coasting state before burn `from`, up to `tStop` (absolute s) or `maxSteps`
    * steps. Burns before `from` keep their actual errors; `from` and every later burn take theirs from run `run` of
    * the error band's `runs`-run design (core/src/mission/dispersion.rs sample_draws; run >= runs: no errors).

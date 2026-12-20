@@ -5,9 +5,9 @@
  * builds the flight's chunks from the checkpoint asset, then replays. No WebGL
  * and none of the app's UI, so it runs in every engine on a headless runner.
  */
-import { makePlan, PHYSICS_MODEL, WORLD_FINGERPRINT } from '../app/mission-layer';
+import { makePlan, WORLD_FINGERPRINT } from '../app/mission-layer';
 import { Ephemeris } from '../app/physics';
-import { PLAN } from '../fixtures/model2-replay';
+import { MODEL, PLAN } from '../fixtures/model2-replay';
 import { onCore } from './load-core';
 
 export interface Model2Result {
@@ -31,7 +31,7 @@ onCore((engine, { fetchMs, t0 }): Model2Result => {
   const kb = layout.chunkIndex(PLAN.epoch + PLAN.duration + 3600);
   for (let k = ka; k <= kb; k++) engine.ensureChunk(k);
   const t2 = performance.now();
-  const r = engine.replay(makePlan({ ...PLAN, data: WORLD_FINGERPRINT }), 'sandbox', 6);
+  const r = engine.replay({ ...makePlan({ ...PLAN, data: WORLD_FINGERPRINT }), model: MODEL }, 'sandbox', 6);
   const t3 = performance.now();
-  return { model: PHYSICS_MODEL, data: WORLD_FINGERPRINT, digest: r.digest, outcome: r.outcome, chunks: kb - ka + 1, fetchMs, chunkMs: t2 - t1, replayMs: t3 - t2, totalMs: t3 - t0 };
+  return { model: MODEL, data: WORLD_FINGERPRINT, digest: r.digest, outcome: r.outcome, chunks: kb - ka + 1, fetchMs, chunkMs: t2 - t1, replayMs: t3 - t2, totalMs: t3 - t0 };
 });

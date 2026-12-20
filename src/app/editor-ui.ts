@@ -13,7 +13,8 @@
  *
  * Each panel builds its DOM once and updates it from the store.
  */
-import { drawnFlight } from './ahead';
+import { bestEstimate } from './ahead';
+import { CARRIED_OVER, burnsDone, burnsIgnited, earliestIgnition, flightOver, nowMet, progressKey, verdict } from './flight';
 import { el, esc, fillBodySelect, formatMet, parseDuration, section, setSummary, setText, setValue } from './dom';
 import { setTimeEl, timeEl, timeHtml, hydrateTimes } from './time-el';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
@@ -55,6 +56,15 @@ import { clampAzimuth, corridorLabel } from './launch-limits';
 import { BODIES, bodyIndex } from './physics';
 import type { AppState, Store } from './store';
 import { calendarToTdb, DAY, formatCalendar, parseCalendar, tdbToCalendar, tdbToUtc, utcMsToTdb } from './time';
+
+/** Controls for what is in the past: shown, but out of reach. */
+function lock(on: boolean, ...els: HTMLElement[]): void {
+  for (const x of els) {
+    x.inert = on;
+    x.classList.toggle('flown-lock', on);
+  }
+}
+const BEGUN_LOCK = 'Locked: the flight has begun. Rewind to its start to change this.';
 
 export interface UiContext {
   store: Store<AppState>;
@@ -135,7 +145,7 @@ export class MissionPanel {
       }
       ctx.editor.selectMission(this.sel.value);
     };
-    const reset = el('button', { className: 'btn small', textContent: 'Reset plan', title: 'Default launch and spacecraft, no burns' });
+    const reset = el('button', { className: 'btn small', textContent: 'Reset plan', title: 'Default launch and spacecraft, no burns, not yet flown' });
     reset.onclick = () => {
       if (confirm('Discard the current plan?')) ctx.editor.selectMission(ctx.store.get().missionId);
     };
@@ -151,10 +161,15 @@ export class MissionPanel {
       if (s.notice) {
         const adopt = el('button', { className: 'btn small', textContent: 'Adopt for this build' });
         adopt.onclick = () => this.ctx.editor.adoptForThisBuild();
+        const rewind = el('button', { className: 'btn small', textContent: 'Rewind to the start' });
+        rewind.onclick = () => {
+          this.ctx.editor.rewind(-Infinity);
+          this.ctx.store.set({ notice: null });
+        };
         const dismiss = el('button', { className: 'btn small', textContent: 'Dismiss' });
         dismiss.onclick = () => this.ctx.store.set({ notice: null });
         const mismatch = /physics model/.test(s.notice);
-        this.notice.append(el('div', { textContent: s.notice }), el('div', { className: 'row' }, mismatch ? adopt : '', dismiss));
+        this.notice.append(el('div', { textContent: s.notice }), el('div', { className: 'row' }, mismatch ? adopt : '', s.notice.includes(CARRIED_OVER) ? rewind : '', dismiss));
       }
       this.notice.style.display = s.notice ? '' : 'none';
     }
@@ -164,10 +179,12 @@ export class MissionPanel {
       setText(this.blurb, m?.def ? briefingText(m.def, briefingDistance) : (m?.blurb ?? ''));
       setSummary(this.root, m?.title ?? '');
     }
-    if (!p || s.replay !== p.replay || s.fmt !== p.fmt || s.missionId !== p.missionId || s.plan !== p.plan) {
+    if (!p || s.replay !== p.replay || s.fmt !== p.fmt || s.missionId !== p.missionId || s.plan !== p.plan || progressKey(s) !== progressKey(p)) {
       const m = missionById(s.missionId);
-      const ev = s.replay?.evaluation;
-      const current = s.replay?.plan === s.plan;
+      const flight = bestEstimate(s);
+      const ev = flight?.evaluation;
+      const current = flight?.plan === s.plan;
+      const v = flight && verdict(s, flight);
       this.objectives.replaceChildren();
       if (m?.def) {
         const results = ev?.objectives ?? [];
@@ -176,7 +193,7 @@ export class MissionPanel {
         for (const o of def.objectives) {
           const r = results.find((x) => x.objective === o) ?? results.find((x) => JSON.stringify(x.objective) === JSON.stringify(o));
           const state = !r ? 'pending' : r.ok ? 'ok' : 'no';
-          const short = !!r && !!s.replay && tooShort(r, s.replay.result.outcome);
+          const short = !!r && !!flight && tooShort(r, flight.result.outcome);
           const max = m.def.maxDuration;
           let extend: HTMLElement | null = null;
           if (short) {
@@ -189,18 +206,19 @@ export class MissionPanel {
             }
           }
           this.objectives.append(
-            el('li', { className: `obj ${state}${current ? '' : ' stale'}` },
+            el('li', { className: `obj ${state}${current ? '' : ' stale'}${v?.projected ? ' projected' : ''}` },
               el('span', { className: 'mark', textContent: state === 'ok' ? '✓' : state === 'no' ? '✗' : '…' }),
               el('span', { className: 'otext' }, el('b', { textContent: objectiveText(o) }), el('br'), r ? el('small', { textContent: tidyDetail(convertText(r.detail ?? '', objectiveBodies([o])[0] ?? null)) }) : el('small', { className: 'placeholder', textContent: 'computing…' }), extend)));
         }
+        if (v?.projected) this.objectives.prepend(el('li', { className: 'obj-projected', textContent: 'Projected: what the flight reaches if every burn ahead goes exactly as planned. Nothing is done until it has been flown.' }));
         if (ev?.success) {
           const k = ev.keys;
-          setText(this.score, `MISSION COMPLETE · score ${(k?.score ?? ev.score).toLocaleString('en-US')} · Δv total ${k ? fmtDvFine(k.deltaV / 10) : fmtDvFine(ev.deltaV)}${ev.ascentDeltaV > 0 ? ` (ascent ${fmtDv(ev.ascentDeltaV)} + flown ${fmtDv(ev.flightDeltaV)})` : ''} · time ${((k?.time ?? ev.missionTime) / DAY).toFixed(2)} d`);
-        } else setText(this.score, ev ? (ev.ruleViolations?.length ? 'Not scored: the plan breaks the mission rules' : 'Objectives not met yet') : 'Computing…');
+          setText(this.score, `${v?.complete ? 'MISSION COMPLETE · score' : 'Projected, if flown as planned: score'} ${(k?.score ?? ev.score).toLocaleString('en-US')} · Δv total ${k ? fmtDvFine(k.deltaV / 10) : fmtDvFine(ev.deltaV)}${ev.ascentDeltaV > 0 ? ` (ascent ${fmtDv(ev.ascentDeltaV)} + flown ${fmtDv(ev.flightDeltaV)})` : ''} · time ${((k?.time ?? ev.missionTime) / DAY).toFixed(2)} d`);
+        } else setText(this.score, ev ? (ev.ruleViolations?.length ? 'Not scored: the plan breaks the mission rules' : v?.projected ? 'Projected: objectives not met as planned' : 'Objectives not met') : 'Computing…');
         // A grade for an earlier plan stays up, dimmed, until the new one lands; with none
         // yet (first load, mission switch, reset) a placeholder holds the line's height.
         if (ev && !current) this.score.textContent += ' · updating…';
-        this.score.className = `score${ev?.success ? ' success' : ''}${!ev ? ' placeholder' : current ? '' : ' stale'}`;
+        this.score.className = `score${v?.complete ? ' success' : ''}${!ev ? ' placeholder' : current ? '' : ' stale'}`;
         const sc = m.def.scoring;
         const siteNote = m.def.launchSites?.length ? ` Par is the same for every site; the Δv and time limits above are for the chosen site${s.plan.start.kind === 'launch' ? ` (${siteName(LAUNCH_SITES.find((x) => x.id === (s.plan.start as { site: string }).site)?.name ?? '')})` : ''}.` : '';
         const vehicleNote = m.def.rules.vehicle ? ' Δv is the TOTAL: the ascent (what the vehicle spends reaching your parking orbit) plus everything flown after insertion, by any stage. The reference drops the upper stage with propellant still in it, so par can be beaten: a better site, azimuth or parking orbit, or using more of the upper stage, all lower the total.' : '';
@@ -270,6 +288,7 @@ function objectiveText(o: Objective): string {
 export class StartPanel {
   readonly root: HTMLElement;
   private readonly kind = el('select', { title: 'How the flight starts' });
+  private readonly lockNote = el('div', { className: 'hint lock-note' });
   private readonly launchBox = el('div', { className: 'launch-box' });
   private readonly orbitBox = el('div', { className: 'orbit-box' });
   // Launch.
@@ -419,10 +438,17 @@ export class StartPanel {
     this.duration = numInput('Flight duration, days (simulation stops here)', '0.5', (v) => {
       if (v > 0) ctx.editor.setDuration(v * DAY);
     });
-    this.root = section('Start', 'start', row('Start', this.kind), this.launchBox, this.orbitBox, row('Duration d', this.duration), this.err);
+    this.root = section('Start', 'start', this.lockNote, row('Start', this.kind), this.launchBox, this.orbitBox, row('Duration d', this.duration), this.err);
+    const syncLock = (s: AppState) => {
+      const on = s.now !== null && !missionById(s.missionId)?.historical;
+      setText(this.lockNote, on ? BEGUN_LOCK : '');
+      lock(on, this.kind, this.launchBox, this.orbitBox);
+    };
     ctx.store.subscribe((s, p) => {
       if (s.plan !== p.plan) this.render(s.plan);
+      if (s.now !== p.now || s.missionId !== p.missionId) syncLock(s);
     });
+    syncLock(ctx.store.get());
     onDistanceMode(() => this.render(ctx.store.get().plan));
     this.render(ctx.store.get().plan);
   }
@@ -572,7 +598,7 @@ export class CraftPanel {
     this.editBox.append(this.preset, row('Wet kg', this.wet), row('Dry kg', this.dry), this.engines, add);
     this.root = section('Spacecraft', 'craft', this.fixed, this.editBox, this.perf, this.errs);
     ctx.store.subscribe((s, p) => {
-      if (s.plan !== p.plan || s.missionId !== p.missionId) this.render();
+      if (s.plan !== p.plan || s.missionId !== p.missionId || (s.now === null) !== (p.now === null)) this.render();
     });
     this.render();
   }
@@ -582,6 +608,8 @@ export class CraftPanel {
     const sc = st.plan.spacecraft;
     const entry = missionById(st.missionId);
     const locked = !!entry?.def;
+    lock(st.now !== null, this.editBox);
+    this.editBox.title = st.now !== null ? BEGUN_LOCK : '';
     this.editBox.style.display = locked ? 'none' : '';
     this.fixed.style.display = locked ? '' : 'none';
     if (locked) {
@@ -648,6 +676,8 @@ export class NodesPanel {
   // Detail controls.
   private readonly timeTuner: Tuner;
   private readonly dvTuners: Tuner[] = [];
+  /** Actions on the selected node that change it (not offered on a flown burn). */
+  private readonly editActs: HTMLElement[];
   private readonly frameSel = el('select', { title: 'Reference body of the orbital frame (prograde, normal, radial are relative to it)' });
   private readonly engineSel = el('select', { title: 'Engine' });
   private readonly nameInput = el('input', { type: 'text', className: 'node-name', maxLength: NAME_MAX, autocomplete: 'off', spellcheck: false, enterKeyHint: 'done' });
@@ -655,6 +685,7 @@ export class NodesPanel {
   private readonly nodeErr = el('div', { className: 'error' });
   private readonly sepDetail = el('div', { className: 'sep-detail' });
   private readonly sepTuner: Tuner;
+  private readonly sepDelete: HTMLElement;
   private readonly sepReadout = el('div', { className: 'node-readout' });
   private readonly sepErr = el('div', { className: 'error' });
   private readonly addSepBtn: HTMLButtonElement;
@@ -748,11 +779,14 @@ export class NodesPanel {
         ctx.editor.updateNode(i, { dv });
       },
     }));
-    const actions = el('div', { className: 'row wrap' },
-      btn('Go to node', () => { const i = sel(); if (i !== null) this.goTo(i); }),
+    this.editActs = [
       nodeAction('Disable', 'toggle', 'Disable this node (kept below, Enable brings it back)', () => { const i = sel(); if (i !== null) ctx.editor.disableNode(i); }),
       nodeAction('Delete node', 'danger', 'Delete this node (Delete key; Undo brings it back)', () => { const i = sel(); if (i !== null) ctx.editor.removeNode(i); }),
-      btn('Target flyby…', () => { const i = sel(); if (i !== null) ctx.openPlanner?.('target', i); }, 'Correct this burn toward a closest-approach altitude at a body'));
+      btn('Target flyby…', () => { const i = sel(); if (i !== null) ctx.openPlanner?.('target', i); }, 'Correct this burn toward a closest-approach altitude at a body'),
+    ];
+    const actions = el('div', { className: 'row wrap' },
+      btn('Go to node', () => { const i = sel(); if (i !== null) this.goTo(i); }),
+      ...this.editActs);
     this.detail.append(row('Name', this.nameInput), this.timeTuner.root, ...this.dvTuners.map((t) => t.root), row('Frame', this.frameSel), row('Engine', this.engineSel), actions, this.nodeErr, this.readout);
     const addCursor = btn('+ Node at cursor', () => this.addAtCursor(), 'Add a burn at the time cursor (or click the trajectory)');
     this.addSepBtn = btn('✂ Separation at cursor', () => this.addSepAtCursor(), 'Drop the active stage at the time cursor (with whatever propellant it still holds)');
@@ -784,9 +818,10 @@ export class NodesPanel {
         return null;
       },
     });
+    this.sepDelete = nodeAction('Delete separation', 'danger', 'Delete this separation (Undo brings it back)', () => { const j = selSep(); if (j !== null) ctx.editor.removeSeparation(j); });
     this.sepDetail.append(this.sepTuner.root, this.sepReadout, this.sepErr, el('div', { className: 'row wrap' },
       btn('Go to separation', () => { const j = selSep(); const sp = j !== null ? ctx.store.get().plan.separations?.[j] : undefined; if (sp) { const ep = ctx.store.get().plan.epoch; ctx.store.set({ t: ep + sp.time, paused: true, loadingTarget: ep + sp.time }); } }),
-      nodeAction('Delete separation', 'danger', 'Delete this separation (Undo brings it back)', () => { const j = selSep(); if (j !== null) ctx.editor.removeSeparation(j); })));
+      this.sepDelete));
     const planner = btn('Transfer planner…', () => ctx.openPlanner?.('transfer'), 'Porkchop plots, departure burns, flyby targeting and chains');
     this.undoBtn.setAttribute('aria-label', 'Undo the last plan edit (Ctrl or ⌘ Z)');
     this.redoBtn.setAttribute('aria-label', 'Redo (Shift Ctrl or ⌘ Z)');
@@ -800,7 +835,7 @@ export class NodesPanel {
     syncHistory();
     this.root = section('Maneuver nodes', 'nodes', this.planErr, el('div', { className: 'row wrap' }, addCursor, this.addSepBtn, el('span', { className: 'hint', textContent: 'or pick a point on the trajectory' }), planner, el('span', { className: 'hist-group' }, this.undoBtn, this.redoBtn)), this.list, this.detail, this.sepDetail, this.parked);
     ctx.store.subscribe((s, p) => {
-      if (s.plan !== p.plan || s.nodeNames !== p.nodeNames || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.parked !== p.parked) this.render();
+      if (s.plan !== p.plan || s.nodeNames !== p.nodeNames || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.parked !== p.parked || progressKey(s) !== progressKey(p)) this.render();
     });
     this.render();
   }
@@ -823,10 +858,15 @@ export class NodesPanel {
     const s = this.ctx.store.get();
     const plan = s.plan;
     let t = s.t - plan.epoch;
-    const lo = simulationStartOffset(plan.start) + 60;
-    if (!(t >= lo && t <= plan.duration)) {
-      const last = nodesOf(plan).at(-1);
-      t = last ? last.node.t + 600 : lo + 600;
+    if (s.now !== null) {
+      // In flight: at the cursor, or a minute from now when it is there (the editor refuses a cursor in the past).
+      if (t >= s.now - 0.06) t = Math.min(plan.duration, Math.max(t, earliestIgnition(s) + 60));
+    } else {
+      const lo = simulationStartOffset(plan.start) + 60;
+      if (!(t >= lo && t <= plan.duration)) {
+        const last = nodesOf(plan).at(-1);
+        t = last ? last.node.t + 600 : lo + 600;
+      }
     }
     const body = this.ctx.dominantBody(t);
     this.ctx.editor.addNode(Math.round(t), { kind: 'orbital', body });
@@ -835,7 +875,7 @@ export class NodesPanel {
   addSepAtCursor(): void {
     const s = this.ctx.store.get();
     const t = Math.round((s.t - s.plan.epoch) * 10) / 10;
-    const why = separationRefusal(s.plan, t);
+    const why = s.now !== null && t <= s.now ? 'that time is in the past' : separationRefusal(s.plan, t);
     if (why) {
       this.ctx.store.set({ notice: `Cannot separate at ${fmtTime(t, 0)}: ${why}` });
       return;
@@ -852,8 +892,8 @@ export class NodesPanel {
   // Kept list rows (by burn index, separation index, offer after burn i): built once, updated in place.
   private readonly emptyHint = el('div', { className: 'hint' });
   private lastReports: readonly { deltaV: number; burnTime: number; propellant: number }[] | null = null;
-  private readonly burnRows = new Map<number, { el: HTMLElement; chip: HTMLElement; chipKey: string; name: HTMLElement; met: HTMLElement; dv: HTMLElement; frame: HTMLElement; act: HTMLElement; err: HTMLElement }>();
-  private readonly sepRows = new Map<number, { el: HTMLElement; met: HTMLElement; what: HTMLElement; drops: HTMLElement; err: HTMLElement }>();
+  private readonly burnRows = new Map<number, { el: HTMLElement; acts: HTMLElement; chip: HTMLElement; chipKey: string; name: HTMLElement; met: HTMLElement; dv: HTMLElement; frame: HTMLElement; act: HTMLElement; err: HTMLElement }>();
+  private readonly sepRows = new Map<number, { el: HTMLElement; acts: HTMLElement; met: HTMLElement; what: HTMLElement; drops: HTMLElement; err: HTMLElement }>();
   private readonly offers = new Map<number, { el: HTMLElement; btn: HTMLButtonElement }>();
 
   private parkedShown: unknown = null;
@@ -890,10 +930,11 @@ export class NodesPanel {
     const row = el('div', { className: 'node-row', dataset: { index: String(i) } }, el('span', { className: 'nidx', textContent: `#${i + 1}` }), name, chip, met, dv, frame, act);
     row.onclick = () => this.ctx.store.set({ selectedNode: i, selectedSeparation: null });
     activatable(row, `Burn ${i + 1}`);
-    row.append(el('span', { className: 'nrow-acts' },
+    const acts = el('span', { className: 'nrow-acts' },
       nodeAction('Disable', 'toggle', `Disable burn ${i + 1}`, () => this.ctx.editor.disableNode(i)),
-      nodeAction('Delete', 'danger', `Delete burn ${i + 1}`, () => this.ctx.editor.removeNode(i))), err);
-    r = { el: row, chip, chipKey: '?', name, met, dv, frame, act, err };
+      nodeAction('Delete', 'danger', `Delete burn ${i + 1}`, () => this.ctx.editor.removeNode(i)));
+    row.append(acts, err);
+    r = { el: row, acts, chip, chipKey: '?', name, met, dv, frame, act, err };
     this.burnRows.set(i, r);
     return r;
   }
@@ -908,8 +949,9 @@ export class NodesPanel {
     const row = el('div', { className: 'node-row sep-row', dataset: { sep: String(j) } }, el('span', { className: 'nidx sep-icon', textContent: '✂' }), met, what, drops);
     row.onclick = () => this.ctx.store.set({ selectedSeparation: j, selectedNode: null });
     activatable(row);
-    row.append(el('span', { className: 'nrow-acts' }, nodeAction('Delete', 'danger', `Delete separation ${j + 1}`, () => this.ctx.editor.removeSeparation(j))), err);
-    r = { el: row, met, what, drops, err };
+    const acts = el('span', { className: 'nrow-acts' }, nodeAction('Delete', 'danger', `Delete separation ${j + 1}`, () => this.ctx.editor.removeSeparation(j)));
+    row.append(acts, err);
+    r = { el: row, acts, met, what, drops, err };
     this.sepRows.set(j, r);
     return r;
   }
@@ -929,8 +971,7 @@ export class NodesPanel {
     const plan = s.plan;
     const infos = nodesOf(plan);
     const errs = planErrors(plan);
-    // Burns ahead of the cursor as planned, like the map (their errors are not known yet).
-    const flight = drawnFlight(s);
+    const flight = bestEstimate(s);
     const reports = flight && flight.plan === plan && flight.preview === null ? flight.result.burns : null;
     setText(this.planErr, errs.plan.join('\n'));
     // List: burns and separations in flight order, each burn with the stage that fires it. Rows are kept
@@ -948,6 +989,7 @@ export class NodesPanel {
       const e = errs.separations.get(sp.index);
       const r = this.sepRowFor(sp.index);
       r.el.className = `node-row sep-row${s.selectedSeparation === sp.index && s.selectedNode === null ? ' selected' : ''}${e ? ' invalid' : ''}`;
+      r.acts.hidden = s.now !== null && sp.time <= s.now;
       setTimeEl(r.met, sp.time);
       setText(r.what, `Separate ${rows[sp.dropped]?.tag ?? '?'} → ${rows[sp.next]?.tag ?? '?'}`);
       setText(r.drops, sp.empty ? 'stage empty' : `drops ${fmtKg(sp.propellantLeft)} propellant`);
@@ -962,6 +1004,8 @@ export class NodesPanel {
     const previewing = !!flight && flight.preview !== null && flight.plan === plan;
     const shown = reports ?? (!previewing && this.lastReports && this.lastReports.length === infos.length ? this.lastReports : null);
     const stale = !reports;
+    const fired = burnsIgnited(plan);
+    const done = burnsDone(s);
     let si = 0;
     infos.forEach((x, i) => {
       while (si < seps.length && seps[si].time <= x.burn.start) want.push(sepRow(seps[si++]));
@@ -970,7 +1014,7 @@ export class NodesPanel {
       const actual = shown?.[i];
       const st = rows[x.stage];
       const r = this.burnRowFor(i);
-      r.el.className = `node-row${s.selectedNode === i ? ' selected' : ''}${e ? ' invalid' : ''}`;
+      r.el.className = `node-row${s.selectedNode === i ? ' selected' : ''}${e ? ' invalid' : ''}${i < fired ? ' flown' : ''}`;
       const chipKey = staged && st ? `${x.stage}/${st.tag}/${st.name}/${st.isSpacecraft}` : '';
       if (r.chipKey !== chipKey) {
         r.chipKey = chipKey;
@@ -986,8 +1030,10 @@ export class NodesPanel {
       setTimeEl(r.met, x.node.t);
       setText(r.dv, `${fmtDvFine(dvMagnitude(x.node.dv))} ±${fmtPrecision(nodePrecision(plan, x).total)}`);
       setText(r.frame, frame);
-      setText(r.act, actual ? `actual ${fmtDvFine(actual.deltaV)}` : 'actual …');
-      r.act.classList.toggle('stale', stale);
+      // Only a burn that has been flown has an actual result.
+      setText(r.act, i < done ? (actual ? `actual ${fmtDvFine(actual.deltaV)}` : 'actual …') : i < fired ? 'firing…' : 'planned');
+      r.act.classList.toggle('stale', stale && i < done);
+      r.acts.hidden = i < fired;
       // The selected row's problems are spelled out in the editor (below its buttons); the row keeps
       // its ⚠ and border, so editing a burn never grows the list above the controls.
       const msgs = [...(e ?? []), x.short ? (staged ? `Not enough propellant in ${st?.name ?? 'this stage'}: this burn will be cut short. Separate before it, or split it across a separation.` : 'Not enough propellant: this burn will be cut short') : ''].filter(Boolean);
@@ -997,7 +1043,7 @@ export class NodesPanel {
       want.push(r.el);
       // "Separate now": after the last burn of a lower stage (prominent when it left the stage dry).
       const offer = separationOffer(plan, i);
-      if (offer) {
+      if (offer && offer.time > nowMet(s)) {
         const o = this.offerFor(i);
         o.btn.className = `btn small sep-offer${offer.empty ? ' empty' : ''}`;
         setText(o.btn, offer.empty ? `✂ ${rows[offer.stage].tag} is empty: separate now` : `✂ Separate ${rows[offer.stage].tag} after burn ${i + 1}`);
@@ -1013,6 +1059,9 @@ export class NodesPanel {
     const x = i !== null ? infos[i] : undefined;
     this.detail.style.display = x ? '' : 'none';
     if (x && i !== null) {
+      const flownBurn = i < fired;
+      lock(flownBurn, this.timeTuner.root, ...this.dvTuners.map((t) => t.root), this.frameSel, this.engineSel);
+      for (const a of this.editActs) a.hidden = flownBurn;
       const stage = rows[x.stage];
       const engines = (x.stage === rows.length - 1 ? plan.spacecraft : plan.lowerStages?.[x.stage] ?? plan.spacecraft).engines;
       this.nameInput.placeholder = `Burn ${i + 1}`;
@@ -1033,17 +1082,17 @@ export class NodesPanel {
       const mdot = engines[x.burn.engine]?.thrust / ((engines[x.burn.engine]?.isp ?? 1) * 9.80665);
       // Kept lines, updated in place; replay values keep their last value (dimmed) while pending.
       const req = dvMagnitude(x.node.dv);
-      const fired = this.kv('fired', 'Fired by', staged && stage ? `${stage.tag} · ${stage.name}` : '');
-      fired.row.hidden = !(staged && stage);
-      fired.b.className = 'nstage-name';
-      if (staged && stage) fired.b.style.setProperty('--stage', stageStyle(x.stage, stage.isSpacecraft, stage.tag).color);
+      const firedBy = this.kv('fired', 'Fired by', staged && stage ? `${stage.tag} · ${stage.name}` : '');
+      firedBy.row.hidden = !(staged && stage);
+      firedBy.b.className = 'nstage-name';
+      if (staged && stage) firedBy.b.style.setProperty('--stage', stageStyle(x.stage, stage.isSpacecraft, stage.tag).color);
       this.kv('req', 'Requested Δv', fmtDvFine(req));
       const pr = nodePrecision(plan, x);
       const prec = this.kv('prec', 'Execution error (1σ)', `±${fmtPrecision(pr.total)}`);
-      prec.row.title = `Every burn is flown with a small error, fixed by its exact values: cutoff timing ±${fmtPrecision(pr.along)} along the burn, pointing ±${fmtPrecision(pr.across)} across it (1σ, this engine's class). The map's band around the blue path shows where the errors of the burns ahead can take you; move the time cursor past the burn to see where it actually went.`;
-      const rd = this.kv('rep', 'Replay Δv (expended)', rep ? fmtDvFine(rep.deltaV) : reports ? 'not flown' : '…');
+      prec.row.title = `Every burn is flown with a small random error, drawn when it fires: cutoff timing ±${fmtPrecision(pr.along)} along the burn, pointing ±${fmtPrecision(pr.across)} across it (1σ, this engine's class). The map's band around the blue path shows where the errors of the burns ahead can take you; fly past a burn to see where it actually went.`;
+      const rd = this.kv('rep', i < done ? 'Actual Δv (expended)' : 'Projected Δv (as planned)', rep ? fmtDvFine(rep.deltaV) : reports ? 'not reached' : '…');
       rd.b.className = rep && Math.abs(rep.deltaV - req) > 0.05 * Math.max(1, req) ? 'warn' : '';
-      this.kv('burn', 'Burn', `${x.burn.duration.toFixed(2)} s · flown ${rep ? `${rep.burnTime.toFixed(2)} s` : '…'}`);
+      this.kv('burn', 'Burn', `${x.burn.duration.toFixed(2)} s · ${i < done ? 'flown' : 'projected'} ${rep ? `${rep.burnTime.toFixed(2)} s` : '…'}`);
       const other = this.kv('other', timeMode() === 'met' ? 'Absolute' : 'Mission elapsed', otherTime(x.node.t));
       other.row.dataset.timeOther = '1';
       other.b.className = 'node-time-other';
@@ -1051,7 +1100,7 @@ export class NodesPanel {
       ign.b.replaceChildren(timeEl(x.burn.start, 1), ' → ', timeEl(x.burn.start + x.burn.duration, 1));
       ign.b.title = '';
       this.kv('mass', 'Mass', `${fmtKg(x.m0)} → ${fmtKg(x.m1)}`);
-      this.kv('prop', 'Propellant', `${fmtKg(x.m0 - x.m1)} · flown ${rep ? fmtKg(rep.propellant) : '…'} · ${Number.isFinite(mdot) ? mdot.toFixed(2) : '—'} kg/s`);
+      this.kv('prop', 'Propellant', `${fmtKg(x.m0 - x.m1)} · ${i < done ? 'flown' : 'projected'} ${rep ? fmtKg(rep.propellant) : '…'} · ${Number.isFinite(mdot) ? mdot.toFixed(2) : '—'} kg/s`);
       for (const k of ['rep', 'burn', 'prop']) this.kv(k).row.classList.toggle('stale', stale);
       const nodeMsgs = [...(errs.burns.get(i) ?? []), x.short ? 'Not enough propellant left for the requested Δv: the burn will run the tanks dry.' : ''].filter(Boolean).join('\n');
       setText(this.nodeErr, nodeMsgs);
@@ -1061,6 +1110,9 @@ export class NodesPanel {
     const sp = j !== null ? seps[j] : undefined;
     this.sepDetail.style.display = sp ? '' : 'none';
     if (sp) {
+      const past = s.now !== null && sp.time <= s.now;
+      lock(past, this.sepTuner.root);
+      this.sepDelete.hidden = past;
       this.sepTuner.setValue(fmtTime(sp.time, 1));
       this.sepTuner.input.title = `Separation time (${otherTime(sp.time)})`;
       const from = rows[sp.dropped];
@@ -1111,7 +1163,7 @@ export class EventsPanel {
 
   private render(): void {
     const s = this.ctx.store.get();
-    const r = drawnFlight(s); // the events on the map: the planned path's, past the first burn ahead
+    const r = bestEstimate(s);
     this.list.replaceChildren();
     if (!r) {
       setText(this.summary, 'Waiting for the replay…');
@@ -1297,14 +1349,14 @@ export class ResultsPanel {
     this.share.append(copy);
     this.root = section('Flight', 'results', this.status, this.outcome, this.evidence, this.table, this.burns, this.share, this.digest);
     ctx.store.subscribe((s, p) => {
-      if (s.replay !== p.replay || s.fmt !== p.fmt || s.plan !== p.plan || s.replayStatus !== p.replayStatus) this.render();
+      if (s.replay !== p.replay || s.fmt !== p.fmt || s.plan !== p.plan || s.replayStatus !== p.replayStatus || progressKey(s) !== progressKey(p)) this.render();
     });
     this.render();
   }
 
   private render(): void {
     const s = this.ctx.store.get();
-    const r = s.replay;
+    const r = bestEstimate(s);
     const current = r?.plan === s.plan;
     const errs = planErrors(s.plan);
     const invalid = errorCount(errs) > 0;
@@ -1321,12 +1373,15 @@ export class ResultsPanel {
       return;
     }
     const res = r.result;
+    // Up to now as flown; the rest as planned: said so until the whole flight has been flown.
+    const projected = !flightOver(s, r) && !['invalid-plan', 'version-mismatch', 'unsupported-start'].includes(res.outcome);
+    const done = burnsDone(s);
     const bad = res.outcome !== 'completed' && !(res.outcome === 'atmosphere' && r.evaluation?.success);
     this.outcome.className = `outcome o-${res.outcome}${bad ? ' fail' : ''}${current ? '' : ' stale'}`;
-    this.outcome.innerHTML = `<b>${esc(OUTCOME_TEXT[res.outcome] ?? res.outcome)}</b> ${res.reason ? `<span>${esc(res.reason)}</span>` : ''}`;
+    this.outcome.innerHTML = `<b>${projected ? 'Projected: ' : ''}${esc(OUTCOME_TEXT[res.outcome] ?? res.outcome)}</b> ${res.reason ? `<span>${esc(res.reason)}</span>` : ''}`;
     const fin = finalOrbit(s, bodyName);
     const evObjs = r.evaluation?.objectives ?? [];
-    this.evidence.innerHTML = (fin ? `<div class="kv final-orbit"><span>Final orbit (end of flight)</span><b>${esc(fin)}</b></div>` : '') +
+    this.evidence.innerHTML = (fin ? `<div class="kv final-orbit"><span>Final orbit (${projected ? 'projected' : 'end of flight'})</span><b>${esc(fin)}</b></div>` : '') +
       (evObjs.length ? `<ul class="evidence-list">${evObjs.map((o) => `<li class="${o.ok ? 'ok' : 'no'}"><span class="mark">${o.ok ? '✓' : '✗'}</span> <b>${esc(objectiveText(o.objective))}</b> <small>${esc(tidyDetail(convertText(o.detail ?? '', objectiveBodies([o.objective])[0] ?? null)))}</small></li>`).join('')}</ul>` : '');
     const b = budget(r.plan);
     const rows = stageRows(r.plan);
@@ -1347,9 +1402,9 @@ export class ResultsPanel {
     this.table.innerHTML =
       (res.launch ? `<div class="kv"><span>Orbit insertion (replay)</span><b>${timeHtml(res.launch.t - r.plan.epoch)}${res.launch.inclinationDeg !== undefined ? ` · inclination ${res.launch.inclinationDeg.toFixed(2)}°` : ''}</b></div>` : '') +
       (res.ascent
-        ? `<div class="kv dv-total"><span>Δv total (ranked)</span><b>${fmtDvFine(res.totalDeltaV)}</b></div>` +
+        ? `<div class="kv dv-total"><span>Δv total (${projected ? 'projected' : 'ranked'})</span><b>${fmtDvFine(res.totalDeltaV)}</b></div>` +
           `<div class="kv"><span>= ascent + flown</span><b>${fmtDv(res.ascent.deltaV)} + ${fmtDv(res.deltaV)}</b></div>`
-        : `<div class="kv dv-total"><span>Δv used (replay)</span><b>${fmtDv(res.totalDeltaV)}</b></div>`) +
+        : `<div class="kv dv-total"><span>Δv ${projected ? 'used (projected)' : 'used (replay)'}</span><b>${fmtDv(res.totalDeltaV)}</b></div>`) +
       `<div class="kv"><span>Δv requested (spacecraft nodes)</span><b>${fmtDv(b.requested)}</b></div>` +
       `<div class="kv"><span>Spacecraft Δv remaining (E1)</span><b>${fmtDv(remaining)}</b></div>` +
       `<div class="kv"><span>Spacecraft propellant</span><b>${fmtKg(sc.wetMass - sc.dryMass - scLeft)} used · ${fmtKg(scLeft)} left</b></div>` +
@@ -1360,7 +1415,7 @@ export class ResultsPanel {
     hydrateTimes(this.table);
     this.burns.innerHTML = res.burns.length
       ? `<tr><th>#</th><th>planned</th><th>flown</th><th>time</th><th>prop.</th></tr>` +
-        res.burns.map((x, i) => `<tr><td>${i + 1}</td><td>${fmtDvFine(dvMagnitude(nodes[i]?.node.dv ?? [0, 0, 0]))}</td><td>${fmtDvFine(x.deltaV)}</td><td>${x.burnTime.toFixed(1)} s</td><td>${fmtKg(x.propellant)}</td></tr>`).join('')
+        res.burns.map((x, i) => `<tr class="${i < done ? 'flown' : 'ahead'}"><td>${i + 1}</td><td>${fmtDvFine(dvMagnitude(nodes[i]?.node.dv ?? [0, 0, 0]))}</td><td>${i < done ? fmtDvFine(x.deltaV) : '—'}</td><td>${x.burnTime.toFixed(1)} s</td><td>${fmtKg(x.propellant)}</td></tr>`).join('')
       : '';
     setText(this.digest, `digest ${res.digest} · ${res.steps} steps · replay ${r.replayMs.toFixed(0)} ms · edit→redraw ${r.latencyMs.toFixed(0)} ms`);
   }

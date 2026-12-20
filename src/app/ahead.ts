@@ -1,13 +1,11 @@
 /**
- * What is ahead of the time cursor (issue #203, step 1 of #202): which burns are history, which stretch of which
- * flight the map draws in which color, and the sampling of the error band around the planned path. Pure; shared by
- * the replay worker (which flies it), the page (which draws it) and the tests.
+ * What is ahead of now (issues #203, #205; steps 1 and 2 of #202): which stretch of the flight the map draws in which
+ * color, and the sampling of the error band around the planned path. Pure; shared by the replay worker (which flies
+ * it), the page (which draws it) and the tests. The clock itself is in flight.ts.
  *
- * The cursor stands in for "now". A burn is history once its cutoff is behind the cursor; a burn the cursor is
- * inside is still ahead (it is being planned, not yet settled), so a node added at the cursor shows its plan.
- *  - Green: the flight as flown, with its burns' errors, up to the cursor (or the ignition of a burn around it).
- *  - Purple: on from there with no further burns: the flown path to the first burn ahead, then a coast past it.
- *  - Blue: from that burn's ignition on, every burn ahead exactly as commanded, from the state actually flown to.
+ *  - Green: the flight as flown, with its burns' errors, up to now.
+ *  - Purple: on from there with no further burns: to the next burn, then a coast past it.
+ *  - Blue: from the next ignition on, every burn ahead exactly as commanded, from the state actually flown to.
  *  - Band around blue: flights that draw an error for every burn ahead (bandRuns), so it compounds from burn to burn.
  */
 import { REPLAY_SAMPLE_STRIDE, type MissionPlan } from './mission-layer';
@@ -15,19 +13,13 @@ import type { AppState, ReplayView } from './store';
 
 const S = REPLAY_SAMPLE_STRIDE;
 
-/** Burns whose cutoff is behind time `t` (absolute, s): history. Burn number `burnsFlown` is the first one ahead. */
-export function burnsFlown(plan: MissionPlan, t: number): number {
-  let k = 0;
-  while (k < plan.burns.length && plan.epoch + plan.burns[k].start + plan.burns[k].duration < t) k++;
-  return k;
-}
-
 /**
- * The flight the map draws: burns ahead of the cursor as commanded; the scored flight itself when none is (`ahead` is
- * then null). `ahead` can be a moment newer than `replay`: an edit's planned flight arrives before its scored one.
+ * The player's best estimate of the flight: what the map, the readouts, the status and the planner's starting points
+ * show. Until tracking exists (issue #206) it is the true path itself (AppState.replay); then it will start off after
+ * each burn and close in on it. Everything shown to the player goes through here, so only this has to change.
  */
-export function drawnFlight(s: Pick<AppState, 'replay' | 'ahead'>): ReplayView | null {
-  return s.ahead?.flight ?? s.replay;
+export function bestEstimate(s: Pick<AppState, 'replay'>): ReplayView | null {
+  return s.replay;
 }
 
 /**
@@ -61,7 +53,7 @@ export function vertexAt(times: ArrayLike<number>, t: number): number {
 }
 
 /**
- * The drawn flight's vertices by color: green [0, flown], purple [flown, burn], blue from `burn` on. `tBurn`:
+ * The drawn flight's vertices by color: green [0, flown] (`t`: now), purple [flown, burn], blue from `burn` on. `tBurn`:
  * ignition of the first burn ahead (Infinity: none). A shared end vertex joins two colors.
  */
 export function splitFlight(times: ArrayLike<number>, t: number, tBurn: number): { flown: number; burn: number } {
