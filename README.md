@@ -23,7 +23,7 @@ The site has two pages:
   fixture replays and the short campaign missions' initial plans, and reports PASS only if
   every result matches the Float64 bits recorded on V8.
 
-## Force model (`core/src/`, `PHYSICS_MODEL` 3)
+## Force model (`core/src/`, `PHYSICS_MODEL` 4)
 
 Massive bodies (`nbody.rs`, Kahan-Li 8th-order symmetric composition, step 1/32 d):
 the Sun, Mercury, Venus, Earth, the Moon, the Mars system barycenter, Jupiter, Saturn,
@@ -456,7 +456,9 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   ephemeris world with their objectives and limits, starting with no burns.
   `missions.test.ts` holds the author's solutions (the UI never shows them).
 - **Sharing** (`share.ts`): `#m=<mission>&p=<plan>` with the plan encoder; the working
-  plan is also kept in local storage. The replay digest is shown under the flight panel.
+  plan is also kept in local storage. Both carry the flight's clock and the seeds of the burns flown, so a reload or
+  a link in mid-flight is the same flight, with no new draw (the save is written at each ignition and rewind, while
+  playing, and when the page is hidden). The replay digest is shown under the flight panel.
 - Panels: `editor-ui.ts` (plain DOM, built once and updated in place from the store;
   helpers in `dom.ts`), events filtering in `events-view.ts`, editing actions in `editor.ts`.
 - **Layout** (`layout.ts`): one instance of every panel, the same tabs in every mode. On a
@@ -468,30 +470,41 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   objective's evidence. Map share with a node selected (grid sample, Chromium): 1280 x 720
   59 %, 1440 x 900 62 %, 1920 x 1080 67 % (two docks before: 51 / 54 / 64 %).
 - **Map colors and shapes** (`palette.ts`, with a legend next to the timeline): trajectory
-  green behind the time cursor, purple ahead with no further burns, blue as planned from the
-  first burn ahead on, inside a lighter blue error band (see "Ahead of the cursor"); burns drawn thick in the color of the
+  green up to now, purple ahead with no further burns, blue as planned from the
+  first burn ahead on, inside a lighter blue error band (see "What is ahead of now"); burns drawn thick in the color of the
   stage that flies them (S1 cyan, S2 yellow, S3 periwinkle, S4 white, spacecraft orange) with
   the stage tag written on node and ignition / cutoff markers ("B1 · S2 end") and on timeline
   spans; events blue diamonds, closest approach amber, failures red and bold, separations
   teal ✂ "S1 → S2", plane AN / DN violet triangles, launch sites green squares (the only
   green on the map). Every kind differs by shape or text as well as color.
-- **Ahead of the cursor** (`ahead.ts`, #203). The time cursor stands in for "now". A burn is
-  history once its cutoff is behind the cursor; a burn the cursor is inside is still ahead, so
-  a node just added at the cursor shows its plan. Three lines: *green*, the flight as flown,
-  errors included, up to the cursor (or the ignition of a burn around it); *purple*, from
-  there with no further burns, always shown, with no band; *blue*, from the first burn ahead
-  on, every burn exactly as commanded from the state actually flown to. With no burn ahead
-  there is only purple. Nodes, burn arcs, events, closest approaches, plane crossings, hover,
-  picking and the glow belong to the flight drawn green, purple, then blue; the purple coast
-  past an ignition is a reference line and cannot be picked. The Nodes, Events and Orbit panels and the
-  timeline read the same flight. Status, mission objectives, Results and the leaderboard keep
-  judging the scored flight, every burn with its error, so before a burn they can disagree
-  with the blue line: a plan whose later trims correct the errors of its own earlier burns
-  arrives as scored, while the blue line, without those errors, misses.
-  The replay worker flies the planned flight and the coast first ('planned'), then the scored
-  one ('result'), then the band ('band'). Crossing a burn re-flies only the first two and the band.
-  Everything ahead depends only on which burn is the first ahead, so moving the cursor between
-  burns costs nothing, and the page keeps the last few for scrubbing back.
+- **The flight's clock** (`flight.ts`, pure; `clock-ui.ts`, #202, #205). Two times, never mixed:
+  - *Now* (`AppState.now`, mission time, null before the flight begins) is how far the flight has been flown. Only
+    playing moves it: Space or the play button in the status bar, at the chosen warp, with the time cursor going
+    along. It stops exactly at every ignition, where the burn can still be changed; playing on, or "Fire burn N",
+    fires it. It also stops where the flight ends, an impact included, and waits while a flight is being computed.
+  - The *time cursor* (`AppState.t`; the timeline, J, K, presets) looks anywhere along the flight and changes nothing.
+    The bar above the timeline says how far it is from now and has "Back to now" (T) and "Rewind to here". New nodes
+    go at the cursor, only ahead of now.
+  - *The past is locked* (`pastChange`, checked on every edit in `editor.ts`): burns that have ignited, separations
+    behind now, the launch, start and vehicle once the flight has begun, and an end of flight before now. Names
+    can always be changed.
+  - *Rewind* takes now back. Burns from the target on lose their seeds and get new errors when they fire again; burns
+    cut off by then keep theirs. A target inside a burn goes to its ignition, not fired; one at or before the
+    start gives a flight not begun. Rewinding is not counted or recorded anywhere.
+  - *Undo* never crosses an ignition or a rewind: both clear the history, so no step can bring back, discard or reroll a
+    seed. Planning steps between burns undo as before.
+  - Reset plan and choosing a mission give a flight not begun; a link or save opens at its own now, paused; the
+    transfer planner's changes keep now. Historical missions are finished flights, for viewing only.
+- **True path and best estimate** (`store.ts`, `ahead.ts` `bestEstimate`). `AppState.replay` is the simulation's own
+  flight; everything shown to the player goes through `bestEstimate(s)`. They are equal until tracking (#206).
+- **What is ahead of now** (`ahead.ts`, #203). One flight serves the map, the panels and the verdict: burns that fired fly
+  with their errors, the ones ahead, with no seed yet, exactly as commanded. Three lines: *green*, flown, up to now;
+  *purple*, from there with no further burns, always shown; *blue*, from the first burn ahead on. With no burn
+  ahead there is only purple. The purple coast past an ignition is a reference line and cannot be picked. The replay
+  worker flies the coast ('coast'), the flight ('result'), then the band ('band').
+- **Nothing shown uses an error that has not happened.** Status, objectives and Results judge the flight as flown and
+  label the rest "Projected". "Mission complete", and submitting, need every burn flown, the goals met, and now at the mission time
+  (`flight.ts` `verdict`).
 - **Number formats** (`numfmt.ts`): one precision per quantity. Budgets, limits and totals in
   whole m/s; a single burn's Δv to 0.1 m/s; masses in kg (t from 100 t); site names shortened
   without their parenthetical, the full name in the title and under the site selector. The
@@ -601,7 +614,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - Viewer pieces: `frames.ts`, `paths.ts`, `scene.ts`, `labels.ts`, `hud.ts`, `camera.ts`, `time.ts`.
 
 Keys (the in-app "Shortcuts and gestures" dialog, `?`, lists the same, with the map legend and the
-panels): Space pauses, `,` and `.` change warp. With a node selected: W/S prograde, D/A
+panels): Space plays and pauses the flight, `,` and `.` change warp, J and K move the time cursor, T brings it back to now. With a node selected: W/S prograde, D/A
 normal, E/Q radial (Alt, none, Shift: the small, medium, large step, 0.1, 1, 10 m/s and 1 s, 1 min, 10 min for time), `[` `]` move it in time, Delete
 removes it, Esc clears the selection, N (or Enter) adds a node at the picked trajectory point or else at the time cursor. Ctrl/Cmd Z undoes any plan edit and Shift Ctrl/Cmd Z (or Ctrl Y) redoes it
 (`history.ts`: a drag or a burst of step clicks on one value is one step); the nodes panel has Undo / Redo buttons.
@@ -1050,7 +1063,7 @@ is a pure function of them, so replay stays deterministic and the server checks 
   uniforms) unit normal, bounded at ±3.46σ. Integer operations and + − × ÷ √ only, in the
   order written in the module's header, which is the specification.
 - **The map** draws one error band around the planned (blue) path: display-only flights that
-  draw an error for *every* burn ahead of the time cursor, so past the second burn it holds the
+  draw an error for *every* burn not yet flown, so past the second burn it holds the
   first one's error carried on plus the second's own (#203). Each of a burn's three error
   axes (timing, two pointing) is set to plus or minus its bound (3.46σ), with sign patterns from a
   two-level orthogonal design (`dispersion.rs` `sample_draws`): 8 flights for one burn ahead (all the
@@ -1058,13 +1071,13 @@ is a pure function of them, so replay stays deterministic and the server checks 
   independent of every other, so while errors stay small the flights' mean square spread in any direction is
   that of all the errors combined, without the 8ⁿ flights of every combination. Past ten burns
   sign patterns are reused. Of a leg's 16 or 32 flights the 8 outermost are drawn. The band
-  covers each leg's first three revolutions. Burns behind the cursor add nothing.
+  covers each leg's first three revolutions. Burns already flown add nothing.
   It is flat rather than round: cutoff timing (along the thrust) outweighs pointing by 1.4 to 1
   at a 4 km/s injection, 3 to 1 at 600 m/s and 19 to 1 at a 6 m/s probe trim, and
   the flight stretches that: an hour after the injection the spread's longest axis is 5 times the
   next one, a day after it 12 times.
   The editor and the gizmo show each burn's 1σ precision in m/s.
-- **The planner reports the flight as flown** (#171). Refine and Target flyby design the
+- **The planner reports the flight as flown** (#171; model 3 only, see the next release for what model 4 changes). Refine and Target flyby design the
   burn for the exact flight, then judge it by the scoring replay with every burn's error:
   the result is on target (`data-ok`) only when the flown closest approach is within 5 % of
   the requested altitude (at least 10 km). A burn that misses as flown is still applied
@@ -1102,6 +1115,40 @@ for m in plane-change:3 geo-from-leo:4 earth-escape:4 lunar-flyby:4 lunar-free-r
          lunar-orbit:4 venus-flyby:4 mars-flyby:4 mars-orbit:4 venus-to-mercury:5 \
          solar-escape:4 jupiter-saturn:4; do
   node dist-server/leaderboard/admin.mjs reverify --mission "${m%%:*}" --from "${m##*:}" --dry-run
+done
+# then the same without --dry-run, repeated until it reports written: 0 and skipped: 0.
+```
+
+#### Release: the running clock (physics model 4; mission versions unchanged)
+
+Issues #202, #205. A burn's error no longer follows from its commanded values. It comes from a random seed, drawn
+(`crypto.getRandomValues`, `src/mission/seeds.ts`) when the game clock reaches the burn's ignition and stored in the
+plan. The engine classes, sigmas and the draw itself (`dispersion.rs`) are those of model 3.
+
+- **Plan format.** A flight that has begun is written as format 4: the plan in its own format (1 to 3), then its clock and one
+  entry per burn flown, each a kind byte and the 64-bit seed. Kind 1 is a plain seed; other kinds are reserved,
+  so an entry can later carry a server signature. A flight not begun is written as before, with model 4. The rules
+  (`plan.ts` `flightIssues`, `plan.rs`): a burn has a seed exactly when now has reached its ignition.
+- **Replay.** A burn with a seed flies with that seed's error, one without flies exactly as commanded. Seeds are taken on trust:
+  a player could choose them (agreed in #202).
+- **Older plans.** The core still flies model-3 plans bit for bit (the hash). Their hashes, stored as seeds, give the same
+  flight in model 4, so the page opens a model-3 plan with burns as a finished flight with the errors it had
+  (`seeds.ts` `carryOver`), to view, submit, or rewind and fly on. A model-3 plan with no burns is simply a flight not
+  begun. Plans of models 1 and 2 stay "made for an older version" and can be adopted as a new, unflown plan.
+- **References.** Every frozen fixture and golden digest is unchanged; the ones made with model 3 replay as model 3. New for
+  model 4: `src/fixtures/seeded-replay.ts`, checked on V8 and, through check.html, in every browser engine.
+- **Leaderboard, interim until #207.** The server refuses a plan with a burn not yet flown (`not-flown`).
+- **Planner, interim until #207.** A burn ahead has no error, so a refined burn is on target as planned and there is
+  nothing to trim. Correction trims are offered once the burn has been flown and missed; they correct the flight from now on.
+
+To release: the automatic deploy's gate stops on the version change, so deploy with a manual run acknowledging it
+(leaderboard first, then the site). Boards are empty from then until re-verified. Mission versions do not change and
+model-3 plans keep their flights, so re-verification (no `--from`) is expected to keep every entry that was valid:
+
+```sh
+for m in plane-change geo-from-leo earth-escape lunar-flyby lunar-free-return lunar-orbit \
+         venus-flyby mars-flyby mars-orbit venus-to-mercury solar-escape jupiter-saturn; do
+  node dist-server/leaderboard/admin.mjs reverify --mission "$m" --dry-run
 done
 # then the same without --dry-run, repeated until it reports written: 0 and skipped: 0.
 ```
