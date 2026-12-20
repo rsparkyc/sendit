@@ -75,8 +75,19 @@ const GOLDEN: u64 = 0x9e37_79b9_7f4a_7c15;
 const SQRT3: f64 = 1.7320508075688772;
 const TWO_M53: f64 = 1.1102230246251565e-16;
 
+/// What tracking has made out of the errors of the burns flown so far (issue #206; the map's best estimate and its
+/// error band, never the scored flight). Which level each burn is at now, and the constants, are the page's
+/// (src/app/tracking.ts); what a level knows is `estimate`'s.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Tracking {
+    /// Each level leaves this share of the level before's variance.
+    pub q: f64,
+    /// Per burn, by its index in the plan: the level, or negative: its error is known. A burn past the end has none.
+    pub levels: Vec<i32>,
+}
+
 /// Which errors a burn list is flown with.
-#[derive(Clone, Copy, Debug, PartialEq, Default)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub enum Dispersion {
     /// Exact commanded values (builds before DISPERSION_MODEL).
     None,
@@ -86,16 +97,21 @@ pub enum Dispersion {
     /// The actual errors of the burns before `from`; the burns from `from` on exactly as commanded (for
     /// plans of model 3: in model 4 a burn not yet flown has no seed and flies so by itself; tests and references).
     ExactFrom(usize),
-    /// The actual errors of the burns before `from`; every burn from `from` on takes its error from run `run` of
-    /// the `runs`-run design (sample_draws): one sample flight of the map's error band, display only.
-    Sample { from: usize, run: u32, runs: u32 },
+    /// As Actual, but each flown burn with a level in the tracking takes the error tracking makes out (display only).
+    Estimate(Tracking),
+    /// One sample flight of the map's error band (display only): run `run` of the `runs`-run design (sample_draws).
+    /// Every burn from `from` on takes its whole error from it, except a flown one with a level in `known`: that
+    /// takes its estimated error plus the run's share of what tracking has left open, or its actual error once that
+    /// is known. The burns before `from` fly as in Estimate.
+    Sample { from: usize, run: u32, runs: u32, known: Tracking },
 }
 
 impl Dispersion {
-    /// The actual errors, but none from burn `from` on when given (ReplayOptions::exact_from).
-    pub fn exact_from(from: Option<usize>) -> Self {
+    /// The actual errors; those tracking makes out, when given (ReplayOptions::tracking); or none from burn `from` on
+    /// (ReplayOptions::exact_from).
+    pub fn of(from: Option<usize>, tracking: Option<&Tracking>) -> Self {
         match from {
-            None => Dispersion::Actual,
+            None => tracking.map_or(Dispersion::Actual, |t| Dispersion::Estimate(t.clone())),
             Some(0) => Dispersion::None,
             Some(k) => Dispersion::ExactFrom(k),
         }
@@ -238,6 +254,36 @@ pub fn sample_draws(run: u32, runs: u32, burns: usize, j: usize) -> [f64; 3] {
     [c(0), c(1), c(2)]
 }
 
+/// Mixed into a burn's seed for the noise of its tracking: a stream independent of the one its error comes from.
+const TRACK: u64 = 0x7472_6163_6b00_0001;
+
+/// What tracking makes of a burn's three draws at `level` (issue #206), and the share of their variance still open.
+///
+/// Level j leaves f = q^j of it: the measurements so far carry the information I = 1/f - 1, in units of the prior's
+/// (unit variance, mean 0: the burn as commanded). Their sum is I g + W(I), with g the true draw and W a random walk of
+/// variance I, and the estimate is the mean of g given that sum: (I g + W) / (1 + I) = (1 - f) g + f W. So the
+/// error left has variance f and is independent of the estimate and of every estimate before it: neither the
+/// picture now nor the way it has moved says which way the truth lies. (One fixed noise draw per axis, scaled with f,
+/// would have the same spread at any one level, but two looks would be enough to solve for g.)
+/// The prior is taken as normal; gauss() is bounded, so an estimate past its bound is pulled back to it.
+pub fn estimate(seed: u64, q: f64, level: u32) -> ([f64; 3], f64) {
+    let g = draws(seed);
+    let mut r = Rng(mix(seed ^ TRACK));
+    let (mut f, mut info) = (1.0f64, 0.0f64);
+    let mut w = [0.0f64; 3];
+    for _ in 0..level {
+        f *= q;
+        let i1 = (1.0 - f) / f;
+        let s = (i1 - info).sqrt();
+        for x in &mut w {
+            *x += s * r.gauss();
+        }
+        info = i1;
+    }
+    let e = |a: usize| ((1.0 - f) * g[a] + f * w[a]).clamp(-DRAW_BOUND, DRAW_BOUND);
+    ([e(0), e(1), e(2)], f)
+}
+
 pub fn class_of(classes: &[DispersionClass], thrust: f64) -> Option<DispersionClass> {
     classes.iter().find(|c| thrust < c.max_thrust).or(classes.last()).copied()
 }
@@ -282,12 +328,31 @@ pub fn disperse(plan: &Plan, d: &MissionData, burns: &mut [Burn], mode: Dispersi
     }
     let stages = plan.stages();
     let ctx = context_hash(plan);
+    // A flown burn's seed and tracking level, when it has one.
+    let tracked = |i: usize| match &mode {
+        Dispersion::Estimate(k) | Dispersion::Sample { known: k, .. } if plan.model >= SEED_MODEL => plan.burns[i].seed.zip(k.levels.get(i).copied()).map(|(s, l)| (s, l, k.q)),
+        _ => None,
+    };
+    // The burns a sample flight varies, in order: the columns of its design.
+    let open = |i: usize, from: usize| i >= from && tracked(i).is_none_or(|(_, l, _)| l >= 0);
     for (i, pb) in plan.burns.iter().enumerate() {
         let e = &stages[plan.burn_stage(pb)].engines[pb.engine];
         let Some(c) = class_of(&d.burn_dispersion, e.thrust) else { continue };
-        let g = match mode {
-            Dispersion::ExactFrom(from) if i >= from => continue,
-            Dispersion::Sample { from, run, runs } if i >= from => sample_draws(run, runs, plan.burns.len() - from, i - from),
+        let g = match &mode {
+            Dispersion::ExactFrom(from) if i >= *from => continue,
+            Dispersion::Sample { from, run, runs, .. } if open(i, *from) => {
+                let (n, j) = ((0..plan.burns.len()).filter(|&x| open(x, *from)).count(), (0..i).filter(|&x| open(x, *from)).count());
+                let d = sample_draws(*run, *runs, n, j);
+                match tracked(i) {
+                    None => d,
+                    Some((s, l, q)) => {
+                        let (e, f) = estimate(s, q, l as u32);
+                        let r = f.sqrt();
+                        [0, 1, 2].map(|a| (e[a] + r * d[a]).clamp(-DRAW_BOUND, DRAW_BOUND))
+                    }
+                }
+            }
+            _ if tracked(i).is_some_and(|(_, l, _)| l >= 0) => tracked(i).map(|(s, l, q)| estimate(s, q, l as u32).0).unwrap(),
             _ if plan.model >= SEED_MODEL => match pb.seed {
                 Some(s) => draws(s),
                 None => continue,
@@ -322,6 +387,48 @@ mod tests {
         assert!(m.abs() < 0.01);
         assert!((s2 / n as f64 - 1.0).abs() < 0.01);
         assert!(mx <= 2.0 * SQRT3);
+    }
+    /// Over many seeds, the estimate at each level misses the truth by just the spread it claims (so the truth is
+    /// inside the band as often as it should be), and neither it nor its last move says which way.
+    #[test]
+    fn tracking_is_calibrated_and_gives_nothing_away() {
+        let n = 20_000u64;
+        let q = 0.85;
+        for level in [1u32, 4, 12, 30, 56] {
+            let (mut s, mut s2, mut in1, mut in2, mut worst) = (0.0, 0.0, 0, 0, 0.0f64);
+            let (mut with_est, mut with_move, mut est2, mut move2) = (0.0, 0.0, 0.0, 0.0);
+            let mut left = 0.0;
+            for seed in 0..n {
+                let seed = mix(seed);
+                let g = draws(seed);
+                let (e, f) = estimate(seed, q, level);
+                let (p, _) = estimate(seed, q, level - 1);
+                left = f;
+                for a in 0..3 {
+                    let d = (g[a] - e[a]) / f.sqrt();
+                    let m = e[a] - p[a];
+                    s += d;
+                    s2 += d * d;
+                    in1 += (d.abs() < 1.0) as u32;
+                    in2 += (d.abs() < 2.0) as u32;
+                    worst = worst.max(d.abs());
+                    with_est += d * e[a];
+                    with_move += d * m;
+                    est2 += e[a] * e[a];
+                    move2 += m * m;
+                }
+            }
+            let k = (3 * n) as f64;
+            assert!((left - q.powi(level as i32)).abs() < 1e-12);
+            assert!((s / k).abs() < 0.02, "level {level}: unbiased");
+            assert!((s2 / k - 1.0).abs() < 0.03, "level {level}: variance {} of the claimed", s2 / k);
+            assert!((in1 as f64 / k - 0.683).abs() < 0.02, "level {level}: 1 sigma {}", in1 as f64 / k);
+            assert!((in2 as f64 / k - 0.954).abs() < 0.01, "level {level}: 2 sigma {}", in2 as f64 / k);
+            assert!(worst < 5.0, "level {level}: {worst}");
+            assert!((with_est / (k * s2 / k * est2 / k).sqrt() / k.sqrt()).abs() < 0.02, "level {level}: the estimate says nothing more");
+            assert!((with_move / (k * s2 / k * move2 / k).sqrt() / k.sqrt()).abs() < 0.02, "level {level}: nor how it moved");
+        }
+        assert_eq!(estimate(7, q, 0), ([0.0; 3], 1.0), "at cutoff: as commanded, whatever the seed");
     }
     #[test]
     fn one_burn_is_sampled_at_its_box_corners_then_its_centre() {

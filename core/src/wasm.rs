@@ -373,6 +373,10 @@ struct Engine {
     start_snap: Option<crate::mission::engine::Snapshot>,
     /// engine_set_exact: replays and previews fly the burns from this index on without execution errors.
     exact_from: Option<usize>,
+    /// engine_set_tracking: they, and the flights ahead of now, fly the flown burns as tracking makes them out.
+    tracking: Option<crate::mission::dispersion::Tracking>,
+    /// engine_relative's result.
+    rel: Vec<f64>,
 }
 
 thread_local! {
@@ -388,7 +392,7 @@ pub extern "C" fn engine_new() -> u32 {
     let asset = file("checkpoints-1950-2100.bin");
     match crate::data::ephemeris(&w, asset.as_deref(), Some(&d.checkpoint_version)) {
         Ok((eph, fm)) => {
-            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d), result: [0.0; 10], snaps: Vec::new(), snap_starts: Vec::new(), preview: None, start_snap: None, exact_from: None }));
+            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d), result: [0.0; 10], snaps: Vec::new(), snap_starts: Vec::new(), preview: None, start_snap: None, exact_from: None, tracking: None, rel: Vec::new() }));
             0
         }
         Err(m) => {
@@ -482,6 +486,7 @@ pub extern "C" fn engine_replay_full(ptr: *const u8, len: usize) -> u32 {
         };
         let mut o = crate::mission::engine::replay_options_for(d, mission, &en.state0);
         o.exact_from = en.exact_from;
+        o.tracking = en.tracking.clone();
         let starts: Vec<f64> = p.burns.iter().map(|b| p.epoch + b.start).collect();
         let until = starts.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let (r, s, snaps) = crate::mission::engine::replay_with_snapshots(&p, &mut en.world, &o, per_step, until);
@@ -538,7 +543,7 @@ pub extern "C" fn engine_preview_begin(ptr: *const u8, len: usize) -> u32 {
         let Some(&base) = en.snap_starts.get(k) else { return 2 };
         let limit = (p.epoch + b.start).min(base);
         let Some(snap) = en.snaps.iter().rev().find(|s| s.t < limit).copied() else { return 2 };
-        match crate::mission::engine::Preview::start_with(&p, &mut en.world, &snap, per_step, crate::mission::dispersion::Dispersion::exact_from(en.exact_from)) {
+        match crate::mission::engine::Preview::start_with(&p, &mut en.world, &snap, per_step, crate::mission::dispersion::Dispersion::of(en.exact_from, en.tracking.as_ref())) {
             Ok(pv) => {
                 en.preview = Some(pv);
                 en.result[0] = snap.t;
@@ -589,12 +594,52 @@ pub extern "C" fn engine_set_exact(from: i32) {
     ENGINE.with(|e| e.borrow_mut().as_mut().expect("engine_new first").exact_from = usize::try_from(from).ok())
 }
 
+/// Display and planning aids only (issue #206): engine_replay_full, the drag preview and engine_ahead fly the flown
+/// burns with the errors tracking makes out so far (mission/dispersion.rs Tracking), not their actual ones. Input
+/// "q\nlevel,level,...", one level per burn from the first (negative: known); empty input: the actual errors again
+/// (the default; the scoring replay and the verifier never fly otherwise).
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_set_tracking(ptr: *const u8, len: usize) {
+    let t = text(ptr, len);
+    let tracking = t.split_once('\n').map(|(q, l)| crate::mission::dispersion::Tracking { q: q.parse().expect("q"), levels: l.split(',').filter(|x| !x.is_empty()).map(|x| x.parse().expect("level")).collect() });
+    ENGINE.with(|e| e.borrow_mut().as_mut().expect("engine_new first").tracking = tracking);
+}
+
+/// The flight in engine_samples_ptr relative to a body (display only): at most `max` of its samples with t0 <= t <= t1,
+/// evenly thinned and with the last one, as 7 floats each (t, position, velocity) at engine_relative_ptr. Returns
+/// how many.
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_relative(body: usize, t0: f64, t1: f64, max: usize) -> usize {
+    ENGINE.with(|e| {
+        let mut g = e.borrow_mut();
+        let Engine { world, samples, rel, .. } = g.as_mut().expect("engine_new first");
+        rel.clear();
+        let s: Vec<&[f64]> = samples.chunks_exact(crate::mission::engine::STRIDE).filter(|x| x[0] >= t0 && x[0] <= t1).collect();
+        let step = s.len().div_ceil(max.max(2) - 1).max(1);
+        let mut b = [0.0f64; 6];
+        for (i, x) in s.iter().enumerate() {
+            if i % step != 0 && i != s.len() - 1 {
+                continue;
+            }
+            sc::Ephemeris::body_state(&mut world.eph, body, x[0], &mut b);
+            rel.push(x[0]);
+            rel.extend((0..6).map(|j| x[1 + j] - b[j]));
+        }
+        rel.len() / 7
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_relative_ptr() -> *const f64 {
+    ENGINE.with(|e| e.borrow().as_ref().map_or(std::ptr::null(), |en| en.rel.as_ptr()))
+}
+
 /// One flight of what is ahead of now (display only): input "per step\nfirst burn ahead\nrun\nruns\nt stop
 /// (absolute s)\nmax steps\nencoded plan". Flies the plan from the last snapshot the last engine_replay_full took
 /// before that burn's start (the caller passes the same plan), or from the start of the flight when there is none,
 /// with the actual execution errors of the burns before it, up to t stop or max steps. The burns from it on take
 /// their errors from run `run` of the error band's `runs`-run design (mission/dispersion.rs sample_draws; run >= runs:
-/// none, the planned path); with runs 0 they are not flown at all (the path with no further burns). Samples (STRIDE
+/// none, the planned path), a flown one of them its estimated error plus the run's share of what tracking has left
+/// open (engine_set_tracking); with runs 0 they are not flown at all (the path with no further burns). Samples (STRIDE
 /// numbers each, t <= t stop) in engine_samples_ptr/len. Returns 0, 1 the plan did not decode or the flight failed
 /// (reason in the report), 2 no state before that burn.
 #[unsafe(no_mangle)]
@@ -625,7 +670,7 @@ pub extern "C" fn engine_ahead(ptr: *const u8, len: usize) -> u32 {
         };
         let start = p.epoch + b.start;
         let Some(snap) = en.snaps.iter().rev().find(|s| s.t < start).copied().or(en.start_snap.filter(|s| s.t <= start)) else { return 2 };
-        let mode = crate::mission::dispersion::Dispersion::Sample { from: k, run, runs };
+        let mode = crate::mission::dispersion::Dispersion::Sample { from: k, run, runs, known: en.tracking.clone().unwrap_or_default() };
         if runs == 0 {
             p.burns.truncate(k);
         }

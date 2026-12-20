@@ -30,6 +30,10 @@ pub struct ReplayOptions {
     /// whole plan as commanded. Only the browser engine sets it (engine_set_exact, for reference tooling and the
     /// map's planned path); the scoring replay and the verifier never do.
     pub exact_from: Option<usize>,
+    /// Fly the flown burns with the errors tracking makes out so far instead of their actual ones: the best estimate
+    /// shown to the player (issue #206). Only the browser engine sets it (engine_set_tracking); the scoring replay
+    /// and the verifier never do.
+    pub tracking: Option<crate::mission::dispersion::Tracking>,
 }
 
 #[derive(Clone, Debug)]
@@ -397,7 +401,7 @@ pub fn replay(plan: &Plan, world: &mut MissionWorld<'_>, opts: &ReplayOptions, m
     };
     let cutoff = |k: usize| mass_above(&stages, k as isize) + stages[k].dry_mass;
 
-    let mode = crate::mission::dispersion::Dispersion::exact_from(opts.exact_from);
+    let mode = crate::mission::dispersion::Dispersion::of(opts.exact_from, opts.tracking.as_ref());
     let burns = match plan_burns_with(plan, d, mode) {
         Ok(b) => b,
         Err(m) => return fail("invalid-plan", m),
