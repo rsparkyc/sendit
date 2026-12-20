@@ -62,7 +62,7 @@ export function verdictText(r: Pick<CorrectionResult, 'verdict' | 'dv' | 'precis
 }
 
 export class CoursePane {
-  readonly root = el('div', { className: 'pl-target pl-course' });
+  readonly root = el('div', { className: 'pl-course' });
   private readonly state = el('div', { className: 'pl-ok pl-coursestate' });
   /** What came of adding the correction, under its button. */
   private readonly added = el('div');
@@ -81,6 +81,8 @@ export class CoursePane {
   /** A time picked in the table of later times (mission time, s). */
   private picked: number | null = null;
   private busy = false;
+  /** Whether the player chose the pass themself since the pane opened (else the next remembered one is offered). */
+  private aimTouched = false;
 
   constructor(private readonly store: Store<AppState>, private readonly editor: Editor, private readonly host: CourseHost) {
     fillBodySelect(this.body, (i) => BODIES[i].id);
@@ -91,7 +93,7 @@ export class CoursePane {
       this.state,
       el('div', { className: 'pl-form' }, field2('Aim for', this.aimSel), this.other, el('div', { className: 'pl-pair' }, field2('When', this.when), field2('Burn', this.burnSel)), el('div', { className: 'pl-row' }, this.go)),
       this.out);
-    this.aimSel.onchange = () => this.syncAim();
+    this.aimSel.onchange = () => { this.aimTouched = true; this.syncAim(); };
     this.burnSel.onchange = () => { this.burnSel.dataset.touched = '1'; };
     this.when.onchange = () => { if (this.when.value !== 'picked') this.picked = null; };
     this.body.addEventListener('change', () => { this.alt.setMeters(suggestedAltitude(this.def(), this.body.value)); });
@@ -105,6 +107,7 @@ export class CoursePane {
   aimAt(a: { body: string; altitude: number; theta: number | null; t: number }): void {
     this.extra = a;
     this.picked = null;
+    this.aimTouched = false;
     this.out.replaceChildren();
     this.refresh();
   }
@@ -114,6 +117,7 @@ export class CoursePane {
     void _node;
     this.extra = null;
     this.picked = null;
+    this.aimTouched = false;
     delete this.burnSel.dataset.touched;
     if (!this.busy) this.out.replaceChildren();
     this.refresh();
@@ -146,7 +150,7 @@ export class CoursePane {
       : flightOver(s, bestEstimate(s)) ? 'The whole flight has been flown. Rewind to fly part of it again.'
       : k === 0 ? 'No burn has fired yet, so there is nothing to correct. Play to the first burn and fire it, then come back when tracking has found out how it went.'
       : track ? `${track}. Wait for a better picture, or correct now.` : 'How the burns went is fully known: waiting tells you nothing more.';
-    const keep = this.aimSel.value;
+    const keep = this.aimTouched ? this.aimSel.value : '';
     this.aims = this.candidates(s);
     this.aimSel.replaceChildren(
       ...this.aims.map((a, i) => el('option', { value: `${i}`, textContent: `${bodyName(a.body)}, ${fromSurface(a.altitude, a.body)}${Number.isFinite(a.t) ? `, ${plannerDate(a.t, false)}` : ''}` })),
@@ -205,6 +209,9 @@ export class CoursePane {
     this.busy = true;
     this.go.disabled = true;
     this.out.innerHTML = '<div class="hint">Working it out…</div>';
+    delete this.out.dataset.verdict;
+    delete this.out.dataset.dv;
+    delete this.out.dataset.within;
     const end = Math.max(plan.epoch + plan.duration, (tEnc ?? 0) + 60 * DAY);
     const r = await this.host.run({ type: 'correction', plan, missionId: s.missionId, now, target, at, replace: replace !== null && Number.isInteger(replace) ? replace : null, nextStop }, plan.epoch, end).catch((e: Error) => e);
     this.busy = false;
