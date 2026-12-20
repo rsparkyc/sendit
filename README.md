@@ -458,7 +458,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - **Sharing** (`share.ts`): `#m=<mission>&p=<plan>` with the plan encoder; the working
   plan is also kept in local storage. Both carry the flight's clock and the seeds of the burns flown, so a reload or
   a link in mid-flight is the same flight, with no new draw (the save is written at each ignition and rewind, while
-  playing, and when the page is hidden). The replay digest is shown under the flight panel.
+  playing, and when the page is hidden). The replay digest is shown under the flight panel
+  once every burn flown is known.
 - Panels: `editor-ui.ts` (plain DOM, built once and updated in place from the store;
   helpers in `dom.ts`), events filtering in `events-view.ts`, editing actions in `editor.ts`.
 - **Layout** (`layout.ts`): one instance of every panel, the same tabs in every mode. On a
@@ -471,7 +472,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   59 %, 1440 x 900 62 %, 1920 x 1080 67 % (two docks before: 51 / 54 / 64 %).
 - **Map colors and shapes** (`palette.ts`, with a legend next to the timeline): trajectory
   green up to now, purple ahead with no further burns, blue as planned from the
-  first burn ahead on, inside a lighter blue error band (see "What is ahead of now"); burns drawn thick in the color of the
+  first burn ahead on, inside a lighter blue error band, and a purple one around the coast while a burn is being tracked (see "What is ahead of now"); burns drawn thick in the color of the
   stage that flies them (S1 cyan, S2 yellow, S3 periwinkle, S4 white, spacecraft orange) with
   the stage tag written on node and ignition / cutoff markers ("B1 · S2 end") and on timeline
   spans; events blue diamonds, closest approach amber, failures red and bold, separations
@@ -495,15 +496,44 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     seed. Planning steps between burns undo as before.
   - Reset plan and choosing a mission give a flight not begun; a link or save opens at its own now, paused; the
     transfer planner's changes keep now. Historical missions are finished flights, for viewing only.
-- **True path and best estimate** (`store.ts`, `ahead.ts` `bestEstimate`). `AppState.replay` is the simulation's own
-  flight; everything shown to the player goes through `bestEstimate(s)`. They are equal until tracking (#206).
+- **Tracking: the best estimate** (`tracking.ts`, `estimate.ts`, `tracking-view.ts`, #206). When a burn cuts off, nobody
+  knows its error. What the player sees is a best estimate (`ahead.ts` `bestEstimate(s)`, `AppState.replay`): the burn as
+  commanded at first, closing in on the true path as the clock runs, inside a band that narrows.
+  - *How fast.* The variance still open falls by d(ln f)/dt = −1/τ, with τ = 45 min × √(1 + d / 40,000 km) and d the
+    distance from Earth. No ground stations. σ left, as a share of what it was at cutoff:
+
+    | distance | τ | after | σ left | after | σ left |
+    | --- | --- | --- | --- | --- | --- |
+    | low orbit | 49 min | 1.5 h | 40 % | 4 h | 9 % |
+    | the Moon | 2.4 h | 6 h | 29 % | 12 h | 9 % |
+    | 1 AU | 1.9 d | 2 d | 59 % | 8 d | 12 % |
+
+    So an error is known after about 8 h in low orbit, a day at the Moon and 18 days at 1 AU.
+
+    The constants are in one place, `TRACKING` in `tracking.ts`. f falls in steps ("levels") of 15 %, and the flight is
+    flown again only at a step; at 1 % of σ (level 57) the error counts as known and the flight shown is the true one.
+  - *What it makes of an error* is the core's (`dispersion.rs` `estimate`): a Bayesian filter. The measurements so far add up to a
+    noisy sum whose noise is a random walk from the burn's seed, and the estimate is the mean of the error given
+    that sum. So the truth lies in the band as often as its width says, and neither the estimate nor the way it has moved
+    tells which way the truth lies. It depends on the plan, its seeds and now alone: a reload or a link shows the same.
+  - *No leaks.* The replay worker flies the true flight of the burns flown and keeps it (`Tracker`). The page gets the
+    estimate, and of the truth two things: when each level is reached, and where the flight ends, read only by the clock so that it stops
+    there (`flight.ts` `endMet`). The planner worker starts from the estimate too. The scored replay, the share link,
+    the save and the server know nothing of tracking.
+  - *What has happened.* The clock stops where the true flight ends, whatever the estimate said; a flight that is over is known
+    in full. If the estimate ends (an impact) before now while the craft flies on, its levels go up until it does
+    not. "Mission complete", submitting and the digest wait until every flown burn is known, or the flight is over; until
+    then goals met are "met by the estimate".
+  - *Shown:* the line in the clock bar, "estimated" instead of "actual" Δv in the Nodes panel, a purple band around the coast, and
+    ± on closest approaches (the largest difference over the band's flights, so about 3.5σ).
+  - Looking ahead with the cursor tells nothing more; rewinding goes back to what was known then.
 - **What is ahead of now** (`ahead.ts`, #203). One flight serves the map, the panels and the verdict: burns that fired fly
-  with their errors, the ones ahead, with no seed yet, exactly as commanded. Three lines: *green*, flown, up to now;
+  with their errors as far as tracking has found them out, the ones ahead, with no seed yet, exactly as commanded. Three lines: *green*, flown, up to now;
   *purple*, from there with no further burns, always shown; *blue*, from the first burn ahead on. With no burn
   ahead there is only purple. The purple coast past an ignition is a reference line and cannot be picked. The replay
   worker flies the coast ('coast'), the flight ('result'), then the band ('band').
 - **Nothing shown uses an error that has not happened.** Status, objectives and Results judge the flight as flown and
-  label the rest "Projected". "Mission complete", and submitting, need every burn flown, the goals met, and now at the mission time
+  label the rest "Projected". "Mission complete", and submitting, need every burn flown and known, the goals met, and now at the mission time
   (`flight.ts` `verdict`).
 - **Number formats** (`numfmt.ts`): one precision per quantity. Budgets, limits and totals in
   whole m/s; a single burn's Δv to 0.1 m/s; masses in kg (t from 100 t); site names shortened
@@ -1071,7 +1101,8 @@ is a pure function of them, so replay stays deterministic and the server checks 
   independent of every other, so while errors stay small the flights' mean square spread in any direction is
   that of all the errors combined, without the 8ⁿ flights of every combination. Past ten burns
   sign patterns are reused. Of a leg's 16 or 32 flights the 8 outermost are drawn. The band
-  covers each leg's first three revolutions. Burns already flown add nothing.
+  covers each leg's first three revolutions. Burns already flown add what tracking has left open of their errors, around
+  their estimate (#206).
   It is flat rather than round: cutoff timing (along the thrust) outweighs pointing by 1.4 to 1
   at a 4 km/s injection, 3 to 1 at 600 m/s and 19 to 1 at a 6 m/s probe trim, and
   the flight stretches that: an hour after the injection the spread's longest axis is 5 times the

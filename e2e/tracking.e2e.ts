@@ -41,7 +41,7 @@ test('a burn’s result is found out by playing on, not by looking ahead or relo
   const T = b.end + 5 * HOUR;
   await seeds('1111111111111111');
   await flyTo(page, b.end + 60);
-  await expect(track).toContainText(/^Tracking Burn 1: position within [\d.,]+ k?m, 100% of the error still open, known in about \d+ (min|h)\.$/);
+  await expect(track).toContainText(/^Tracking Burn 1: ±[\d.,]+ k?m now, 100% of the error left, known in about \d+ (min|h)$/);
   await expect(row).toContainText('estimated');
   const cut = await picture(page, T);
   expect(cut).toMatchObject({ levels: [0], legs: [-1] });
@@ -64,6 +64,7 @@ test('a burn’s result is found out by playing on, not by looking ahead or relo
   const orbit = await picture(page, T);
   expect(orbit.levels![0]).toBeGreaterThan(5);
   expect(orbit.width).toBeLessThan(0.7 * cut.width);
+  await expect(track).toContainText(/±[\d.,]+ k?m now, \d\d% of the error left/);
   await page.screenshot({ path: `${SHOTS}/3-ninety-minutes.png` });
   await flyTo(page, b.end + 4 * HOUR);
   const later = await picture(page, T);

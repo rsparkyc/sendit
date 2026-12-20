@@ -46,11 +46,12 @@ test('the plan and its band start at the first burn ahead, and a burn that is fl
   await page.waitForTimeout(300);
   expect(await ahead(page)).toEqual(a0);
   expect(await done()).toBe(planned);
-  // The first burn flown: history, and everything ahead starts at the second.
+  // The first burn flown: history, and everything ahead starts at the second. Its error is still open, so there is a band
+  // around the coast too (burn -1, #206).
   await page.evaluate((s) => (window as any).sendit.setSeeds(s), model3Seeds(plan));
   await page.evaluate((t) => (window as any).sendit.flyTo(t), plan.burns[0].start + plan.burns[0].duration + 60);
   await settled(page);
-  await expect.poll(() => band(page), { timeout: 60_000 }).toEqual({ k: 1, burns: from(1) });
+  await expect.poll(() => band(page), { timeout: 60_000 }).toEqual({ k: 1, burns: [-1, ...from(1)] });
   expect((await ahead(page)).tBurn).toBeCloseTo(start(1), 3);
   await page.screenshot({ path: 'test-results/cones/after-first.png' });
   // Every burn flown, with the errors the reference was solved with: the finished flight the link opened as.

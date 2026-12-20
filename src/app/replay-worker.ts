@@ -210,6 +210,8 @@ async function runBand(job: NonNullable<typeof pendingBand>): Promise<void> {
     const j = (i + Math.ceil((1.2 * max * AHEAD_MAX_SKIP * per) / AHEAD_PER_STEP)) * S;
     return j < center.length ? Math.min(t1, center[j]) : t1;
   };
+  /** The last sample at or before t: a stretch from now on starts there, so it has a position now. */
+  const before = (x: Float64Array, t: number) => { let i = 0; while ((i + 1) * S < x.length && x[(i + 1) * S] <= t) i++; return Math.min(t, x[i * S]); };
   const done: BandLeg[] = [];
   const spread: Spread = { coast: null, encounters: [] };
   /** The closest approaches follow the planned flights, or the coast's when no burn is left; null: not followed. */
@@ -220,7 +222,7 @@ async function runBand(job: NonNullable<typeof pendingBand>): Promise<void> {
     for (let r = 0; r < runs; r++) {
       const x = engine.cone(p, from, r, tStop, Math.floor(BAND_STEPS / runs), AHEAD_PER_STEP, runs);
       if (x) {
-        out.forEach((o, i) => o.push(cutSamples(x, parts[i].t0, parts[i].t1, max, AHEAD_MAX_SKIP)));
+        out.forEach((o, i) => o.push(cutSamples(x, parts[i].t0 === job.now ? before(x, job.now) : parts[i].t0, parts[i].t1, max, AHEAD_MAX_SKIP)));
         lows?.forEach((l, i) => {
           const e = job.encounters[i];
           const d = closestDistance(engine.relative(BODIES.findIndex((b) => b.id === e.body), e.a, e.b, 4000));
@@ -248,7 +250,7 @@ async function runBand(job: NonNullable<typeof pendingBand>): Promise<void> {
       const leg = { burn: COAST_LEG, t0: job.now, t1: planEnd };
       const stop = keptEnd(leg.t0, leg.t1);
       const x = engine.cone(coast, from, runs, stop, Math.floor(BAND_STEPS / runs), AHEAD_PER_STEP, runs);
-      const mid = x ? cutSamples(x, leg.t0, leg.t1, max, AHEAD_MAX_SKIP) : null;
+      const mid = x ? cutSamples(x, before(x, job.now), leg.t1, max, AHEAD_MAX_SKIP) : null;
       if (!legs.length) follow();
       const got = await fly(coast, runs, [leg], legs.length ? stop : reach(stop));
       if (!got) return;

@@ -51,8 +51,11 @@ describe('the tracking rule', () => {
     const shown = (plan: MissionPlan, levels: number[] | null) => ({ plan, tracking: levels && { levels } }) as unknown as ReplayView;
     expect(planningLevels(p, shown(p, [KNOWN, 7]))).toEqual([KNOWN, 7]);
     expect(planningLevels(p, shown(p, null))).toBeNull();
-    expect(planningLevels(p, shown({ ...p }, [12]))).toEqual([12, 0]);
-    expect(planningLevels(p, shown({ ...p }, null))).toEqual([0, 0]);
+    expect(planningLevels(p, shown({ ...p }, null))).toBeNull(); // the same flight in another object (flightRecord)
+    const before = { burns: [{ seed: 'a' }, {}, {}] } as unknown as MissionPlan;
+    expect(planningLevels(p, shown(before, [12]))).toEqual([12, 0]);
+    expect(planningLevels(p, shown(before, null))).toEqual([KNOWN, 0]);
+    expect(planningLevels(p, shown({ burns: [{ seed: 'a' }, { seed: 'old' }, {}] } as unknown as MissionPlan, null))).toEqual([KNOWN, 0]);
     expect(planningLevels(p, null)).toEqual([0, 0]);
   });
 });

@@ -99,10 +99,12 @@ export const bumped = (levels: readonly number[]): number[] => levels.map((l) =>
 /** Every flown burn's error is known: the flight shown is the true one. */
 export const allKnown = (t: Tracked | null): boolean => !t || t.levels.every((l) => l === KNOWN);
 
-/** The levels to plan with (planner worker): the flight shown, and a burn it does not have yet as just cut off. Null: nothing open. */
+/**
+ * The levels to plan with (planner worker), from the flight shown: what it knows of each burn flown, and nothing of one it
+ * does not have yet (fired since, or flown again with another seed). Null: nothing is open.
+ */
 export function planningLevels(plan: MissionPlan, shown: { plan: MissionPlan; tracking: Tracked | null } | null): number[] | null {
-  const k = burnsIgnited(plan);
-  const out = Array.from({ length: k }, (_, i) => (shown?.plan === plan && !shown.tracking ? KNOWN : shown?.tracking?.levels[i] ?? 0));
+  const out = plan.burns.slice(0, burnsIgnited(plan)).map((b, i) => (shown?.plan.burns[i]?.seed !== b.seed ? 0 : shown!.tracking ? shown!.tracking.levels[i] ?? 0 : KNOWN));
   return out.some((l) => l !== KNOWN) ? out : null;
 }
 

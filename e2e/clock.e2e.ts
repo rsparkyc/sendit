@@ -144,9 +144,10 @@ test('the past is locked: a flown burn has no controls, the launch and vehicle a
   await page.evaluate((s) => (window as any).sendit.setSeeds(s), [A]);
   await page.evaluate((t) => (window as any).sendit.flyTo(t), burns[0].start + burns[0].duration + 1000);
   await settled(page);
-  // The actual delta-v is shown for the burn flown, not for the one ahead.
-  await expect(page.locator('.node-row').nth(0)).toContainText('actual');
-  await expect(page.locator('.node-row').nth(1)).not.toContainText('actual');
+  // The burn flown shows the delta-v it gave, as far as tracking knows it (#206); the one ahead does not.
+  await expect(page.locator('.node-row').nth(0)).toContainText('estimated');
+  await expect(page.locator('.node-row').nth(1)).toContainText('planned');
+  await expect(page.locator('.node-row').filter({ hasText: 'actual' })).toHaveCount(0);
   const before = await page.evaluate(() => JSON.stringify((window as any).sendit.store.get().plan.burns));
   await page.evaluate(() => { const e = (window as any).sendit.editor; e.updateNode(0, { dv: [1, 2, 3] }); e.nudgeTime(0, 60); e.removeNode(0); e.disableNode(0); e.addNode(100, { kind: 'orbital', body: 'earth' }); });
   expect(await page.evaluate(() => JSON.stringify((window as any).sendit.store.get().plan.burns))).toBe(before);

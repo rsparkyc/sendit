@@ -34,10 +34,10 @@ export function trackingText(s: Pick<AppState, 'plan' | 'now' | 'replay' | 'spre
   if (b && now < b.start + b.duration) return `${burnLabel(s.nodeNames, k)} is firing.`;
   const what = open.length === 1 ? burnLabel(s.nodeNames, open[0]) : `${open.length} burns`;
   const off = positionSpread(s.spread, s.plan.epoch + now);
-  const size = off ? ` position within ${roughDistance(off)},` : '';
+  const size = off ? ` ±${roughDistance(off)} now,` : '';
   const left = Math.round(100 * Math.max(...open.map((i) => openShare(t.levels[i]))));
   const at = knownAt(t);
-  return `Tracking ${what}:${size} ${left}% of the error still open${at !== null && at > now ? `, known in about ${about(at - now)}` : ''}.`;
+  return `Tracking ${what}:${size} ${left}% of the error left${at !== null && at > now ? `, known in about ${about(at - now)}` : ''}`;
 }
 
 /** " ±120 km" for a closest approach at altitude `alt` that may end up anywhere in the range; '' when it is as good as known. */
