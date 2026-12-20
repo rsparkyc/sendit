@@ -66,6 +66,10 @@ pinned by `src/app/sandbox-spheres.test.ts`. The TypeScript copy (`src/app/repla
 unused `src/mission/direct-planning.ts` with its comparison test, and the TypeScript
 `exactLn`/`exactExp` were deleted with it.
 
+What tracking makes of a flown burn's error (#206) is the core's too (`dispersion.rs` `estimate`, flown after
+`engine_set_tracking`); the page decides only how fast it works (`src/app/tracking.ts`), which is display and
+planning knowledge that no score depends on.
+
 **Enforced by** review and this document; there is no mechanical check. When you find a duplicate,
 remove it or file an issue.
 

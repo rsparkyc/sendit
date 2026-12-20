@@ -4,6 +4,10 @@
  */
 import { expect, test, type Page } from './test';
 import { settled as flightSettled } from './flight';
+import { planHash } from '../src/app/share';
+import { CAMPAIGN } from '../src/mission/campaign';
+import { WORLD_FINGERPRINT } from '../src/mission/world';
+import { solutionPlan } from '../test/helpers/campaign-solutions';
 
 const SHOTS = process.env.SHOTS_206 ?? 'test-results/tracking';
 test.skip(({ browserName }) => browserName !== 'chromium', 'runs in Chromium');
@@ -90,4 +94,27 @@ test('a burn’s result is found out by playing on, not by looking ahead or relo
   await page.evaluate((t) => (window as any).sendit.rewindTo(t), b.end + 4 * HOUR);
   await settled(page);
   expect(await picture(page, T)).toEqual(later);
+});
+
+/** A lunar flyby: what its closest approach can still be is said with it, and shrinks. */
+test('a closest approach is given with its ±, which narrows', async ({ page }) => {
+  test.setTimeout(240_000);
+  page.on('dialog', (d) => void d.accept());
+  const m = CAMPAIGN.find((x) => x.id === 'lunar-flyby')!;
+  const plan = solutionPlan(m, 'cape-canaveral', WORLD_FINGERPRINT);
+  await page.goto(`http://localhost:4173/${planHash(m.id, plan, [])}`);
+  await settled(page);
+  await page.evaluate(() => { const w = (window as any).sendit; w.rewindTo(-Infinity); w.setSeeds(['1111111111111111']); });
+  await settled(page);
+  const end = plan.burns[0].start + plan.burns[0].duration;
+  const range = () => page.evaluate(() => { const e = (window as any).sendit.encounters().find((x: any) => x.body === 'moon'); return e.hi - e.lo; });
+  await flyTo(page, end + 60);
+  const at0 = await range();
+  const pm = async () => page.evaluate(() => /Closest to (?:the )?Moon [^±]*(±[\d.,]+ (?:million )?k?m)/.exec(document.body.innerText)?.[1] ?? null);
+  const a = await pm();
+  expect(a).not.toBeNull();
+  await page.screenshot({ path: `${SHOTS}/6-moon-cutoff.png` });
+  await flyTo(page, Math.min(end + 10 * HOUR, plan.burns[1].start - 60));
+  expect(await range()).toBeLessThan(at0);
+  expect(await pm()).not.toBe(a);
 });

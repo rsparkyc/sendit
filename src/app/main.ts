@@ -1276,7 +1276,7 @@ function trackingBehind(): boolean {
 }
 
 /** The estimate is flown again at most this often (ms), and, up to the second time, not before the last one's band is drawn. */
-const TRACK_EVERY_MS = 250;
+const TRACK_EVERY_MS = 500;
 const TRACK_BAND_MS = 1000;
 let trackedAt = -Infinity;
 /** Fly the flight shown again once tracking has found out more. The clock does not wait for it. */
