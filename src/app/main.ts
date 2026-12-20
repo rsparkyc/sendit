@@ -63,7 +63,7 @@ import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
 import { PlannerOverlay } from './planner-ui';
 import { ReplayClient } from './replay-client';
-import { COAST_LEG, LEG_REVS, bestEstimate, brightEnd, cutSamples, spreadOf, legRings, legsFrom, splitFlight, vertexAt, type BandLeg } from './ahead';
+import { COAST_LEG, LEG_REVS, bestEstimate, brightEnd, cutSamples, positionSpread, spreadOf, legRings, legsFrom, splitFlight, vertexAt, type BandLeg } from './ahead';
 import { coreReports } from './core-report';
 import { SceneView, UNIT } from './scene';
 import { burnLabel } from './node-names';
@@ -2383,8 +2383,11 @@ Object.assign(window, {
     band: () => bandShown,
     /** Whether the flight drawn is the current plan's (after a burn fires or a rewind, it is flown again). */
     aheadSettled: () => flightSettled() && replayClient.idle && !trackingBehind(),
-    /** What is drawn around the flight for what tracking has left open: distance now (m), encounters (ahead.ts Spread). */
-    spread: () => store.get().spread,
+    /** Whether the band of the flight drawn is there too, whole. */
+    bandSettled: () => band?.of === lastFullReplay && !!band?.done && !bandDirty,
+    /** How far from the estimate the craft can be at mission time `met`, m (null: known), and the encounters' ranges (ahead.ts Spread). */
+    positionSpread: (met: number) => positionSpread(store.get().spread, store.get().plan.epoch + met),
+    encounters: () => store.get().spread?.encounters ?? null,
     /** The game clock, mission time (s). */
     now: (): number => nowMet(store.get()),
     togglePlay,

@@ -62,7 +62,7 @@ import { CoreEngine } from './core-engine';
 import { burnsIgnited } from './flight';
 import { KNOWN } from './tracking';
 import { Tracker, flyEstimate } from './estimate';
-import { BAND_RAILS, COAST_LEG, bandRuns, closestDistance, cutSamples, encountersAhead, legPoints, legsFrom, outerRails, positionAt, prefixKey, type BandLeg, type Encounter, type Spread } from './ahead';
+import { BAND_RAILS, COAST_LEG, bandRuns, closestDistance, cutSamples, encountersAhead, legPoints, legsFrom, outerRails, prefixKey, type BandLeg, type Encounter, type Spread } from './ahead';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -211,7 +211,7 @@ async function runBand(job: NonNullable<typeof pendingBand>): Promise<void> {
     return j < center.length ? Math.min(t1, center[j]) : t1;
   };
   const done: BandLeg[] = [];
-  const spread: Spread = { position: null, encounters: [] };
+  const spread: Spread = { coast: null, encounters: [] };
   /** The closest approaches follow the planned flights, or the coast's when no burn is left; null: not followed. */
   let lows: number[][] | null = null;
   /** `runs` flights of `p` to tStop, cut to the stretches; null when something newer arrived. */
@@ -257,15 +257,7 @@ async function runBand(job: NonNullable<typeof pendingBand>): Promise<void> {
         const flights = got[0];
         const box = runs === 8 && flights.length === 8 && flights.every((f) => f.length >= 2 * S);
         const rails = box ? flights : outerRails(flights, mid, BAND_RAILS).map((j) => flights[j]);
-        if (rails.length > 1) done.push({ ...leg, rails, center: mid, box });
-        const p = [0, 0, 0], q = [0, 0, 0];
-        positionAt(mid, job.now, p);
-        spread.position = 0;
-        for (const f of flights) {
-          if (!f.length) continue;
-          positionAt(f, job.now, q);
-          spread.position = Math.max(spread.position, Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]));
-        }
+        if (rails.length > 1) done.push((spread.coast = { ...leg, rails, center: mid, box }));
       }
     }
     if (!legs.length) {

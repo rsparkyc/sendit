@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bandRuns, bestEstimate, brightEnd, closestDistance, cutSamples, encountersAhead, spreadOf, historyKey, LEG_REVS, legPoints, legRings, legsFrom, outerRails, positionAt, prefixKey, splitFlight, vertexAt } from './ahead';
+import { bandRuns, bestEstimate, brightEnd, closestDistance, cutSamples, encountersAhead, spreadOf, historyKey, LEG_REVS, legPoints, legRings, legsFrom, outerRails, positionAt, positionSpread, prefixKey, splitFlight, vertexAt } from './ahead';
 import type { MissionPlan, TrajectoryEvent } from './mission-layer';
 import type { ReplayView } from './store';
 
@@ -93,11 +93,17 @@ describe('how far off a closest approach can be (#206)', () => {
     expect(closestDistance(x)).toBeCloseTo(3, 6);
   });
   it('gives an event the range of its own encounter', () => {
-    const s = { position: 1, encounters: [{ body: 'moon', t: 5000, lo: 1e6, hi: 3e6 }] };
+    const s = { coast: null, encounters: [{ body: 'moon', t: 5000, lo: 1e6, hi: 3e6 }] };
     expect(spreadOf(s, ev('moon', 5600, 8e6))).toEqual({ lo: 1e6, hi: 3e6 });
     expect(spreadOf(s, ev('moon', 5600, 10e6))).toEqual({ lo: 1e6, hi: 4e6 });
     expect(spreadOf(s, ev('moon', 5000, 1e7, 'apoapsis'))).toBeNull();
     expect(spreadOf(s, ev('mars', 5000))).toBeNull();
     expect(spreadOf(null, ev('moon', 5000))).toBeNull();
+  });
+  it('says how far from the estimate the craft can be at a time', () => {
+    const coast = { burn: -1, t0: 0, t1: 10, center: fly(11), rails: [fly(11, 0, 3, 4), fly(11, 0, -1)], box: false };
+    expect(positionSpread({ coast, encounters: [] }, 2)).toBeCloseTo(10, 6);
+    expect(positionSpread({ coast, encounters: [] }, 11)).toBeNull();
+    expect(positionSpread({ coast: null, encounters: [] }, 2)).toBeNull();
   });
 });

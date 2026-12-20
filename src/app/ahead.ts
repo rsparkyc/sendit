@@ -211,10 +211,10 @@ export interface BandLeg extends Leg {
 // ---------------------------------------------------------------------------
 // How far off the estimate's numbers can be, from the band's flights
 
-/** Closest approaches and the position now, over the band's flights (their errors are at the bound, 3.46 sigma, per axis). */
+/** Closest approaches and positions over the band's flights (their errors are at the bound, 3.46 sigma, per axis). */
 export interface Spread {
-  /** Largest distance of a flight from the estimate now, m; null when no flown burn's error is open. */
-  position: number | null;
+  /** The band around the coast (COAST_LEG): where the craft can be; null when no flown burn's error is open. */
+  coast: BandLeg | null;
   /** Per encounter ahead: the body, the estimate's time, and the lowest and highest closest altitude (m). */
   encounters: { body: string; t: number; lo: number; hi: number }[];
 }
@@ -264,6 +264,20 @@ export function closestDistance(x: Float64Array): number {
     }
   }
   return best;
+}
+
+/** How far from the estimate the craft can be at t (absolute s), m; null when its position is known or not covered. */
+export function positionSpread(spread: Spread | null, t: number): number | null {
+  const c = spread?.coast;
+  if (!c?.center || t < c.center[0] || t > c.center[c.center.length - S]) return null;
+  const p = [0, 0, 0], q = [0, 0, 0];
+  positionAt(c.center, t, p);
+  let far = 0;
+  for (const x of c.rails) {
+    positionAt(x, t, q);
+    far = Math.max(far, Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]));
+  }
+  return far;
 }
 
 /** The range of an event's closest altitude over the band, if it is one of the encounters followed. */

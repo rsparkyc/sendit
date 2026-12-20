@@ -1,5 +1,5 @@
 /** What tracking knows, in words (issue #206): the clock bar's line, and the range of a closest approach. Pure. */
-import { bestEstimate } from './ahead';
+import { bestEstimate, positionSpread } from './ahead';
 import { burnsIgnited, flightOver, nowMet } from './flight';
 import { burnLabel } from './node-names';
 import type { AppState } from './store';
@@ -33,7 +33,8 @@ export function trackingText(s: Pick<AppState, 'plan' | 'now' | 'replay' | 'spre
   const b = s.plan.burns[k];
   if (b && now < b.start + b.duration) return `${burnLabel(s.nodeNames, k)} is firing.`;
   const what = open.length === 1 ? burnLabel(s.nodeNames, open[0]) : `${open.length} burns`;
-  const size = s.spread?.position ? ` position within ${roughDistance(s.spread.position)},` : '';
+  const off = positionSpread(s.spread, s.plan.epoch + now);
+  const size = off ? ` position within ${roughDistance(off)},` : '';
   const left = Math.round(100 * Math.max(...open.map((i) => openShare(t.levels[i]))));
   const at = knownAt(t);
   return `Tracking ${what}:${size} ${left}% of the error still open${at !== null && at > now ? `, known in about ${about(at - now)}` : ''}.`;
