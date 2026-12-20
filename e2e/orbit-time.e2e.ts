@@ -40,7 +40,8 @@ async function fresh(page: Page, mission: string): Promise<void> {
 }
 const setT = async (page: Page, tm: number) => {
   await page.evaluate((x) => { const w = (window as any).sendit; w.store.set({ t: w.store.get().plan.epoch + x, paused: true, loadingTarget: w.store.get().plan.epoch + x }); }, tm);
-  await page.waitForFunction(() => (window as any).sendit.store.get().loadingTarget === null);
+  // Past a burn, what is ahead is flown again: wait for it, then for the panels' next frame.
+  await page.waitForFunction(() => { const w = (window as any).sendit; return w.store.get().loadingTarget === null && w.aheadSettled(); });
   await page.waitForTimeout(150);
 };
 const orbit = (page: Page) => page.evaluate(() => (window as any).sendit.orbit());
