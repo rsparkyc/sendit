@@ -27,8 +27,6 @@ const asset = fetch(CHECKPOINT_ASSET_URL).then(async (res) => {
   return new Uint8Array(await res.arrayBuffer());
 });
 let setExact: (on: boolean) => void = () => {};
-/** The next job's plan has flown burns whose errors are only known this far (the 'tracking' message). */
-let setTracking: (levels: number[] | null) => void = () => {};
 /** The planner on the core, or the reason it could not start. */
 const core = Promise.all([moduleReady, asset])
   // The planning code reads the ascent (mission-layer planAscent: nodes, staging), which runs in the core too (core-ascent.ts).
@@ -37,7 +35,6 @@ const core = Promise.all([moduleReady, asset])
     const engine = await CoreEngine.create(mod, bytes);
     engine.setExact(exact);
     setExact = (on) => engine.setExact(on);
-    setTracking = (levels) => engine.setTracking(levels);
     return plannerCore(engine, post, stats);
   })
   .catch((e: unknown) => {
@@ -66,7 +63,8 @@ self.onmessage = async (ev: MessageEvent<ToPlanner>) => {
   }
   const c = await core;
   if (m.type === 'tracking') {
-    setTracking(m.levels);
+    // The next job's plan has flown burns whose errors are only known this far.
+    if (!(c instanceof Error)) c.setTracking(m.levels);
     return;
   }
   if (m.type === 'chunks') {
@@ -78,7 +76,7 @@ self.onmessage = async (ev: MessageEvent<ToPlanner>) => {
     if (m.type === 'porkchop') await c.porkchop(m.id, m.req);
     else if (m.type === 'departure') c.departure(m);
     else if (m.type === 'correct') await c.correct(m);
-    else if (m.type === 'trims') await c.trims(m);
+    else if (m.type === 'correction') await c.correction(m);
     else if (m.type === 'chain') c.chain(m);
   } catch (e) {
     post({ type: 'error', id: m.id, message: e instanceof Error ? e.message : String(e) });

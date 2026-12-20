@@ -123,3 +123,22 @@ export function allKnownAt(times: readonly number[][]): number | null {
   }
   return last;
 }
+
+/**
+ * Share of the variance open at `from` still open at each of `ts` (absolute s, ascending), along a flight relative to
+ * Earth (7 numbers per sample, levelTimes' input): what waiting would do, going by the estimate.
+ */
+export function openVariance(rel: Float64Array, from: number, ts: readonly number[]): number[] {
+  const n = rel.length / 7;
+  const rate = (i: number) => 1 / trackingTau(Math.hypot(rel[7 * i + 1], rel[7 * i + 2], rel[7 * i + 3]));
+  let i = 1, x = 0, t = from;
+  return ts.map((to) => {
+    while (t < to && i < n) {
+      const b = Math.min(to, rel[7 * i]);
+      if (b > t) { x += (b - t) * 0.5 * (rate(i - 1) + rate(i)); t = b; }
+      if (rel[7 * i] <= t) i++;
+    }
+    const f = Math.exp(-x);
+    return f < TRACKING.known ? 0 : f;
+  });
+}
