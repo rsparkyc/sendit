@@ -9,6 +9,7 @@
  *  - Green: the flight as flown, up to now.
  *  - Purple: on from there with no further burns: to the next burn, then a coast past it.
  *  - Blue: from the next ignition on, every burn ahead exactly as commanded, from the state actually flown to.
+ *  - While a burn fires, purple is the coast if the engine shut down now, and blue starts at now with the rest of the burn (cut.ts).
  *  - Band around blue: flights that draw an error for every burn ahead (bandRuns), so it compounds from burn to burn,
  *    and what tracking has left open of the burns flown.
  *  - Band around purple: the latter alone, from now on, while any of it is open.
@@ -112,6 +113,13 @@ export function bandRuns(burns: number): number {
 
 /** Sample flights drawn per leg: the outermost of the band's runs there (outerRails). */
 export const BAND_RAILS = 8;
+/**
+ * Display points per integrator step of a coast or a band sample, taken from the step's dense output: far out the
+ * adaptive steps are long, and one point per step drew the samples as a few straight chords (issue #174). Thinned to
+ * no fewer than AHEAD_PER_STEP / AHEAD_MAX_SKIP per step to fit their point budgets (CLAUDE.md, cap display data).
+ */
+export const AHEAD_PER_STEP = 16;
+export const AHEAD_MAX_SKIP = 8;
 /** Points sent to the page per leg and rail, and for all of a band's legs together per rail. */
 const LEG_POINTS = 2200;
 const RAIL_POINTS = 8800;

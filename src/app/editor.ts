@@ -229,7 +229,7 @@ export class Editor {
     // The cursor starts with the clock; in a historical flight (all flown) at its start, to be looked through.
     const t = plan.epoch + simulationStartOffset(plan.start);
     this.resetHistory();
-    this.store.set({ missionId: m.id, plan, now, parked: [], nodeNames: [], nodeGround: [], aims: [], selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ahead: null, paused: true, t, loadingTarget: t, ...(frame ? { frame } : {}) });
+    this.store.set({ missionId: m.id, plan, now, parked: [], nodeNames: [], nodeGround: [], aims: [], selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ahead: null, cut: null, paused: true, t, loadingTarget: t, ...(frame ? { frame } : {}) });
   }
 
   /** Replace the whole plan (shared link, saved state, a leaderboard flight): the clock is the plan's own. */
@@ -239,7 +239,7 @@ export class Editor {
     const notice = [isHistorical(m.missionId) ? null : open.notice, m.notice].filter(Boolean).join('\n');
     const t = nowT(open);
     this.resetHistory();
-    this.store.set({ missionId: m.missionId, plan: open.plan, now: open.now, paused: true, t, loadingTarget: t, parked, nodeNames, nodeGround, aims, selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ahead: null, ...(notice ? { notice } : {}) });
+    this.store.set({ missionId: m.missionId, plan: open.plan, now: open.now, paused: true, t, loadingTarget: t, parked, nodeNames, nodeGround, aims, selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ahead: null, cut: null, ...(notice ? { notice } : {}) });
   }
 
   /** Replace the plan with one made by a planning aid (same mission; ordinary nodes), which may note the passes it aims for. */

@@ -49,6 +49,13 @@ export function nextIgnition(plan: MissionPlan): number | null {
   return plan.burns[burnsIgnited(plan)]?.start ?? null;
 }
 
+/** The burn that is firing at now (from its ignition, not at its cutoff); null when none is. */
+export function firingBurn(s: Clock): number | null {
+  const k = burnsIgnited(s.plan) - 1;
+  const b = s.plan.burns[k];
+  return b && s.now !== null && s.now >= b.start && s.now < b.start + b.duration ? k : null;
+}
+
 /** Earliest mission time a new burn can ignite: now, or the cutoff of the burn still firing. */
 export function earliestIgnition(s: Clock): number {
   const b = s.plan.burns[burnsIgnited(s.plan) - 1];

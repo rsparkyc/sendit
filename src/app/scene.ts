@@ -300,6 +300,9 @@ export class SceneView {
   private readonly coastFaint: AnchoredLine;
   /** The error band's outermost sample flights: 1 px lines (cheaper than the fat Line2 they were; #195). */
   private readonly bandLines: AnchoredLine;
+  /** The same around the coast while a burn fires: replaced many times a second, the rest of the band is not. */
+  private readonly cutLines: AnchoredLine;
+  private readonly cutFills = new ConeFills();
   /** The band's fill (issue #179). */
   private readonly bandFills = new ConeFills();
   /** The traveling glow (orbit-glow.ts): one uniform per body line, then the trajectory's. */
@@ -342,6 +345,7 @@ export class SceneView {
     // Its own material: the coast carries no glow (the craft is planned to fly the blue line).
     this.coast = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.coast, transparent: true, opacity: 0.75, depthWrite: false }));
     this.bandLines = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.band, transparent: true, opacity: 0.3, depthWrite: false }));
+    this.cutLines = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.band, transparent: true, opacity: 0.3, depthWrite: false }));
     this.equatorDisc = new PlaneDisc(0x9fc6ff);
     this.targetDisc = new PlaneDisc(0xffd36b);
     this.scene.add(this.equatorDisc.mesh, this.targetDisc.mesh, this.axis.group);
@@ -352,7 +356,7 @@ export class SceneView {
     this.trajectoryFarAfter = new AnchoredLine(far(MAP.coast));
     this.plannedFaint = new AnchoredLine(far(MAP.planned));
     this.coastFaint = new AnchoredLine(far(MAP.coast));
-    this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarAfter.group, this.coastFaint.group, this.plannedFaint.group, this.bandFills.group, this.bandLines.group, this.coast.group, this.planned.group, this.burnArcs.group);
+    this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarAfter.group, this.coastFaint.group, this.plannedFaint.group, this.bandFills.group, this.bandLines.group, this.cutFills.group, this.cutLines.group, this.coast.group, this.planned.group, this.burnArcs.group);
     // What was flown stays on top of what is ahead: on a closed orbit the coast runs over the same ellipse and would hide it.
     this.trajectoryPast.group.renderOrder = 1;
     this.burnArcs.group.renderOrder = 2;
@@ -406,10 +410,14 @@ export class SceneView {
     else this.burnArcs.clear();
   }
 
-  /** From the first burn ahead on: the planned flight and the coast without it, each in a bright and a faint part (empty: none). */
-  setAhead(planned: AnchoredSegment[], plannedFaint: AnchoredSegment[], coast: AnchoredSegment[], coastFaint: AnchoredSegment[]): void {
+  /** From the first burn ahead (or the one firing) on: the planned flight, in a bright and a faint part (empty: none). */
+  setPlanned(planned: AnchoredSegment[], plannedFaint: AnchoredSegment[]): void {
     this.planned.set(planned);
     this.plannedFaint.set(plannedFaint);
+  }
+
+  /** The coast without it, likewise. */
+  setCoast(coast: AnchoredSegment[], coastFaint: AnchoredSegment[]): void {
     this.coast.set(coast);
     this.coastFaint.set(coastFaint);
   }
@@ -418,6 +426,17 @@ export class SceneView {
   setBand(lines: AnchoredSegment[] | null, fills: (ConeMesh & { hex: number })[] | null = null): void {
     this.bandLines.set(lines ?? []);
     this.bandFills.set(fills ?? []);
+  }
+
+  /** The band around the coast while a burn fires (empty: none). */
+  setCutBand(lines: AnchoredSegment[], fills: (ConeMesh & { hex: number })[]): void {
+    this.cutLines.set(lines);
+    this.cutFills.set(fills);
+  }
+
+  /** What follows now on the trajectory's own line: purple, or while a burn fires the rest of it, as planned. */
+  setTrajectoryFiring(on: boolean): void {
+    for (const l of [this.trajectory, this.trajectoryFarAfter]) l.material.color.set(on ? MAP.planned : MAP.coast);
   }
 
   /** Dim the trajectory (e.g. it belongs to a plan that is no longer current). */
@@ -498,7 +517,7 @@ export class SceneView {
     this.trajectoryFarAfter.place(cam);
     this.burnArcs.place(cam);
     this.burnArcs.hideShort(cam, this.pixelRadius(1, 1), BURN_ARC_PX);
-    for (const l of [this.planned, this.plannedFaint, this.coast, this.coastFaint, this.bandLines, this.bandFills]) l.place(cam);
+    for (const l of [this.planned, this.plannedFaint, this.coast, this.coastFaint, this.bandLines, this.bandFills, this.cutLines, this.cutFills]) l.place(cam);
     for (const [o, k] of [[this.equatorDisc.mesh, this.overlayPos.equator], [this.targetDisc.mesh, this.overlayPos.target], [this.axis.group, this.overlayPos.axis]] as const) {
       if (o.visible) o.position.set((k[0] - cam[0]) / UNIT, (k[1] - cam[1]) / UNIT, (k[2] - cam[2]) / UNIT);
     }

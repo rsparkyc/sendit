@@ -49,6 +49,9 @@
  * Flights resume from the replay's snapshot before the next burn, so a sample costs only what follows it; each leg
  * keeps its 8 outermost, and only those are posted ('band'). Any newer message stops them.
  *
+ * WHILE A BURN FIRES (issue #216; cut.ts) a run's results are preceded by the coast if the engine shut down now ('cut'), and
+ * the page asks for it again as the clock runs; that is answered between two flights of whatever else is being flown.
+ *
  * TRACKING (issue #206; tracking.ts). The true flight of the burns flown so far is flown once per history (estimate.ts Tracker) and
  * stays here: it gives the times at which tracking reaches each level and where the flight ends. What is posted is
  * flown with the errors made out at `now`, until every one of them is known: then it is the true flight, the one that is
@@ -59,11 +62,12 @@ import { missionById } from './missions';
 import { BODIES, CHECKPOINT_ASSET_URL, Ephemeris } from './physics';
 import type { FromReplay, ToReplay } from './protocol';
 import { CoreEngine } from './core-engine';
-import { burnsIgnited } from './flight';
+import { burnsIgnited, firingBurn } from './flight';
+import { flyCut } from './cut';
 import { KNOWN } from './tracking';
 import { Tracker, flyEstimate } from './estimate';
 import { bandOdds, passAt, type BandPass } from './pass';
-import { BAND_RAILS, COAST_LEG, bandRuns, closestDistance, cutSamples, encountersAhead, legPoints, legsFrom, outerRails, prefixKey, railShare, type BandLeg, type Encounter, type Spread } from './ahead';
+import { AHEAD_MAX_SKIP, AHEAD_PER_STEP, BAND_RAILS, COAST_LEG, bandRuns, closestDistance, cutSamples, encountersAhead, legPoints, legsFrom, outerRails, prefixKey, railShare, type BandLeg, type Encounter, type Spread } from './ahead';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -84,13 +88,6 @@ let exact = false;
 let pendingPreview: PreviewJob | null = null;
 /** The band still to fly (run id, plan, burns flown, the levels they were flown with, now, the planned flight's samples). */
 let pendingBand: { id: number; plan: MissionPlan; k: number; levels: number[]; now: number; finalT: number; center: Float64Array; encounters: Encounter[] } | null = null;
-/**
- * Display points per integrator step of a coast or a band sample, taken from the step's dense output: far out the
- * adaptive steps are long, and one point per step drew the samples as a few straight chords (issue #174). Thinned to
- * no fewer than AHEAD_PER_STEP / AHEAD_MAX_SKIP per step to fit their point budgets (CLAUDE.md, cap display data).
- */
-const AHEAD_PER_STEP = 16;
-const AHEAD_MAX_SKIP = 8;
 /** Points and steps of the coast with no further burns: about 130 revolutions of a low orbit, or years between planets. */
 const COAST_POINTS = 4400;
 /** Integrator steps of a whole band; a flight of it ends at its share. A low-orbit revolution takes about 16. */
@@ -100,7 +97,7 @@ const PREVIEW_SLICE_MS = 12;
 /** Steps per preview slice, adapted to PREVIEW_SLICE_MS from the last slice's pace. */
 let sliceSteps = 40;
 /** The latest full replay in the core (its snapshots are what a preview resumes from): its plan and final time. */
-let lastFull: { plan: MissionPlan; missionId: string; finalT: number } | null = null;
+let lastFull: { id: number; plan: MissionPlan; missionId: string; finalT: number; levels: number[] } | null = null;
 /** What tracking makes of the flown burns (estimate.ts). */
 let tracker: Tracker | null = null;
 let busy = false;
@@ -385,6 +382,7 @@ async function runCore(job: RunJob, def: MissionDefinition | null, engine: CoreE
     engine.setTracking(known && known.levels);
     const r = engine.replayFull({ ...plan, duration: pv.cut }, job.missionId, def, pv.perStep);
     lastFull = null; // a cut replay's snapshots end at the cut
+    postCut(engine, job, known?.levels ?? []);
     post({ type: 'result', id: job.id, result: r.result, evaluation: null, samples: r.samples, ms: performance.now() - a, preview: pv.cut, tracking: known }, [r.samples.buffer]);
     await yieldNow();
     if (pending) return;
@@ -393,7 +391,8 @@ async function runCore(job: RunJob, def: MissionDefinition | null, engine: CoreE
   const a = performance.now();
   const { flight: r, tracking } = flyEstimate(engine, plan, job.missionId, def, job.now, known, fullPerStep(plan));
   const ms = performance.now() - a;
-  lastFull = { plan, missionId: job.missionId, finalT: r.result.finalT };
+  lastFull = { id: job.id, plan, missionId: job.missionId, finalT: r.result.finalT, levels: tracking?.levels ?? [] };
+  postCut(engine, job, tracking?.levels ?? []);
   last = { ms, steps: r.result.steps, duration: plan.duration };
   const k = burnsIgnited(plan);
   if (k < plan.burns.length) {
@@ -408,6 +407,31 @@ async function runCore(job: RunJob, def: MissionDefinition | null, engine: CoreE
   pendingBand = { id: job.id, plan, k, levels: tracking?.levels ?? [], now: t, finalT: r.result.finalT, center: r.samples.slice(), encounters: encountersAhead(r.result.events, Math.max(t, unsure ? plan.epoch + unsure.start + unsure.duration : Infinity), plan.epoch + plan.duration) };
   post({ type: 'result', id: job.id, result: r.result, evaluation: r.evaluation, samples: r.samples, ms, preview: null, tracking }, [r.samples.buffer]);
   evictCore(engine, ks);
+}
+
+/** While a burn fires, a run's results come with the coast if it shut down now: the page never shows the whole burn's in its place. */
+function postCut(engine: CoreEngine, job: RunJob, levels: readonly number[]): void {
+  const k = firingBurn(job);
+  if (k === null) return;
+  const a = performance.now();
+  const cut = flyCut(engine, job.plan, k, job.now!, levels, null);
+  if (cut) post({ type: 'cut', id: job.id, first: true, cut, ms: performance.now() - a }, [cut.coast.buffer]);
+}
+
+/** Answer the page's request for it at a later time. Between two flights of a band: the engine's snapshots are the latest full replay's. */
+async function answerCut(id: number, t: number, until: number): Promise<void> {
+  const engine = await core;
+  const a = performance.now();
+  let cut: ReturnType<typeof flyCut> = null;
+  try {
+    const f = lastFull;
+    // (Asked for up to the cutoff itself, where the burn no longer counts as firing.)
+    const k = f ? burnsIgnited(f.plan) - 1 : -1;
+    if (!(engine instanceof Error) && f?.id === id && k >= 0) cut = flyCut(engine, f.plan, k, t, f.levels, until);
+  } catch (e) {
+    console.warn('sendit cut:', e instanceof Error ? e.message : e);
+  }
+  post({ type: 'cut', id, first: false, cut, ms: performance.now() - a }, cut ? [cut.coast.buffer] : []);
 }
 
 /** Chunks this worker has posted to the main thread (the core built them). */
@@ -452,6 +476,8 @@ self.onmessage = (ev: MessageEvent<ToReplay>) => {
   } else if (m.type === 'run') {
     pending = { id: m.id, plan: m.plan, missionId: m.missionId, now: m.now, update: m.update };
     void pump();
+  } else if (m.type === 'cut') {
+    void answerCut(m.id, m.t, m.until);
   } else if (m.type === 'exact') {
     exact = m.on;
   } else if (m.type === 'preview') {

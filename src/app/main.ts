@@ -24,7 +24,7 @@ import { bodyGlow, GLOW_QUICK, glowParts, OrbitGlow, trajectoryGlow, type LineGl
 import { ViewOptions } from './view-ui';
 import { Timeline } from './timeline';
 import { ClockBar, REWIND_HINT } from './clock-ui';
-import { advance, atIgnition, burnsIgnited, flightOver, flightRecord, nextIgnition, nowMet, nowT, openPlan } from './flight';
+import { advance, atIgnition, burnsIgnited, firingBurn, flightOver, flightRecord, nextIgnition, nowMet, nowT, openPlan } from './flight';
 import { levelsAt } from './tracking';
 import { spreadText } from './tracking-view';
 import { fromSurface, onDistanceMode, setDistanceMode } from './units';
@@ -188,6 +188,7 @@ const store = new Store<AppState>({
   selectedEvent: null,
   replay: null,
   ahead: null,
+  cut: null,
   spread: null,
   replayStatus: 'idle',
 });
@@ -318,12 +319,21 @@ function lookAt(t: number): void {
   store.set({ t, paused: true, loadingTarget: t });
 }
 
+/** The coast to draw while a burn fires (cut.ts); null when none does. */
+function cutShown(s: AppState): AppState['cut'] {
+  const k = firingBurn(s);
+  return k !== null && s.cut?.k === k && s.cut.plan === bestEstimate(s)?.plan ? s.cut : null;
+}
+
 // The drawn flight's trajectory (ahead.ts bestEstimate). Subscribed before the top bar and the panels so they see it updated.
 let trajectory: Trajectory | null = null;
 store.subscribe((s, p) => {
   const r = bestEstimate(s);
   if (r !== bestEstimate(p)) trajectory = r ? trajectoryFrom(toStride7(r.samples)) : null;
   if (r !== bestEstimate(p) || s.ahead !== p.ahead) trajectoryDirty = true;
+  // While a burn fires, only the purple line moves (drawCut); when it starts or ends, all of what is ahead is drawn anew.
+  if (cutShown(s)?.k !== cutShown(p)?.k) trajectoryDirty = true;
+  else if (s.cut !== p.cut) viewDirty = true;
 });
 
 /** The Orbit panel's state source; the status line's orbit reads it too (one orbit computation: orbit-ui.ts orbitAbout). */
@@ -728,9 +738,16 @@ function flushPreview(): void {
   dragPreview.drawn = out;
   const view = { ...base, plan, result: previewBurns(base, plan, dragPreview.burn), samples: out, evaluation: null, preview: dragPreview.t - plan.epoch };
   // The coast with no burns ahead does not depend on them (a flown burn cannot be dragged).
-  const a = store.get().ahead;
-  store.set({ replay: view, ahead: a && { ...a, plan }, replayStatus: 'running' });
+  const { ahead: a, cut } = store.get();
+  store.set({ replay: view, ahead: a && { ...a, plan }, cut: cut && { ...cut, plan }, replayStatus: 'running' });
 }
+
+/** A run's own cut is as old as its request: one the page has asked for since, of the same burn, is further on. */
+function newerCut(old: AppState['cut'], cut: AppState['cut']): AppState['cut'] {
+  return old && cut && old.plan === cut.plan && old.k === cut.k && old.t >= cut.t && old.t <= nowMet(store.get()) + 1 ? old : cut;
+}
+/** A plan whose cut could not be flown: not asked for again. */
+let cutFailed: MissionPlan | null = null;
 
 const replayClient = new ReplayClient(eph, {
   onPreview(d) {
@@ -764,8 +781,13 @@ const replayClient = new ReplayClient(eph, {
       replay: view,
       ...(store.get().replay?.plan === d.plan ? {} : { spread: null }),
       ahead: d.ahead && { plan: d.plan, ...d.ahead },
+      cut: newerCut(store.get().cut, d.cut && { plan: d.plan, ...d.cut }),
       replayStatus: d.stale || d.preview !== null ? 'running' : store.get().replayStatus,
     });
+  },
+  onCut(plan, cut) {
+    if (!cut) cutFailed = plan;
+    else if (bestEstimate(store.get())?.plan === plan) store.set({ cut: { plan, ...cut } });
   },
   onChunk(k, coeffs) {
     if (eph.install(k, coeffs)) {
@@ -1370,6 +1392,38 @@ function updateTracking(now: number): void {
   replayClient.requestUpdate(s.plan, s.missionId, nowMet(s));
 }
 
+/** While a burn fires, its purple line is flown again at most this often (ms), and not for less than this share of the burn while playing. */
+const CUT_EVERY_MS = 50;
+const CUT_SHARE = 1e-3;
+let cutAt = -Infinity;
+/** Keep the coast "if the engine shut down now" (cut.ts) with the clock: one request at a time, the last one drawn before the next. */
+function updateCut(now: number): void {
+  const s = store.get();
+  const k = firingBurn(s);
+  const r = bestEstimate(s);
+  if (k === null || !flightSettled() || !r || cutFailed === s.plan || !cutDrawn()) return;
+  const b = s.plan.burns[k];
+  const met = nowMet(s);
+  let t = met;
+  if (s.cut?.plan === s.plan && s.cut.k === k) {
+    const off = Math.abs(met - s.cut.t);
+    // Paused: exactly now, with its band.
+    if (s.paused ? off < 1e-3 && cutAsked === s.cut.plan : now - cutAt < CUT_EVERY_MS || off < CUT_SHARE * b.duration) return;
+  }
+  // By the time it is drawn, the clock is further on.
+  if (!s.paused) t = Math.min(b.start + b.duration, met + WARP_RATES[s.warpIndex] * (cutLag / 1000));
+  const T = s.plan.epoch + met;
+  const period = periodAt(T);
+  const end = drawnEnd(viewSettings, T, period, s.plan.epoch + s.plan.duration).t;
+  if (!replayClient.requestCut(t, Math.max(end, T + LEG_REVS * (period || 0)))) return;
+  cutAt = now;
+  cutAsked = s.plan;
+}
+/** The plan it was last asked for (the one that comes with a run has no band). */
+let cutAsked: MissionPlan | null = null;
+/** Request to drawn, ms (running mean). */
+let cutLag = 40;
+
 /** Advance the clock by `dt` s of flight; the cursor goes with it. It stops at every ignition and at the flight's end. */
 function advanceClock(dt: number): void {
   const s = store.get();
@@ -1621,7 +1675,8 @@ function rebuildTrajectory(frame: FrameSpec): void {
   legBright.clear();
   if (!r || !trajectory || trajectory.n < 2) {
     scene.setTrajectory(null);
-    scene.setAhead([], [], [], []);
+    scene.setPlanned([], []);
+    scene.setCoast([], []);
     orbitGlow.set(n, null);
     scene.setBurnArcs(null);
     trajectoryPathCache = null;
@@ -1635,8 +1690,12 @@ function rebuildTrajectory(frame: FrameSpec): void {
   const glow = glowOn ? craftGlow(path) : null;
   orbitGlow.set(n, glow);
   // Green and purple up to the first burn ahead (split at the cursor each frame); blue from its ignition on.
-  const k = s.ahead?.k ?? Infinity;
-  const tBurn = k < r.plan.burns.length ? r.plan.epoch + r.plan.burns[k].start : Infinity;
+  // While a burn fires, what is ahead starts with the rest of it: blue from now (setTrajectoryFiring up to its cutoff), and
+  // purple is the coast if it shut down now, drawn on its own as the clock runs (drawCut).
+  const firing = cutShown(s);
+  const k = firing?.k ?? s.ahead?.k ?? Infinity;
+  const cutoffOf = (i: number) => r.plan.epoch + r.plan.burns[i].start + (r.result.burns[i]?.burnTime ?? r.plan.burns[i].duration);
+  const tBurn = firing ? cutoffOf(firing.k) : k < r.plan.burns.length ? r.plan.epoch + r.plan.burns[k].start : Infinity;
   burnVertex = splitFlight(path.times, -Infinity, tBurn).burn;
   scene.setTrajectory(anchorSegments(path.points.subarray(0, 3 * burnVertex + 3), UNIT, 256, glow?.data.subarray(0, 3 * burnVertex + 3)));
   const planned: AnchoredSegment[] = [], plannedFaint: AnchoredSegment[] = [], coast: AnchoredSegment[] = [], coastFaint: AnchoredSegment[] = [];
@@ -1645,15 +1704,15 @@ function rebuildTrajectory(frame: FrameSpec): void {
     const legs = legsFrom(r.plan, k, r.result.finalT);
     legs.forEach((leg, i) => {
       const lastLeg = i === legs.length - 1;
-      const cutoff = leg.t0 + (r.result.burns[leg.burn]?.burnTime ?? r.plan.burns[leg.burn].duration);
+      const cutoff = cutoffOf(leg.burn);
       const end = viewSettings.brightAll && !lastLeg ? leg.t1 : lastLeg ? Math.min(leg.t1, drawn.t) : brightEnd(leg, cutoff, periodAt(Math.min(cutoff, leg.t1)));
       legBright.set(leg.burn, end);
-      const a = vertexAt(path.times, leg.t0 + 1e-6);
+      const a = vertexAt(path.times, (leg.burn === firing?.k ? cutoff : leg.t0) + 1e-6);
       const z = lastLeg ? path.times.length - 1 : vertexAt(path.times, leg.t1 + 1e-6);
       const b = end >= leg.t1 ? z : vertexAt(path.times, end) + 1;
       brightAndFaint(path, a, b, lastLeg && !drawn.faintRest ? Math.min(z, b) : z, planned, plannedFaint, glow?.data);
     });
-    const c = s.ahead?.coast;
+    const c = firing ? null : s.ahead?.coast;
     const tr = c && trajectory.data[(trajectory.n - 1) * SAMPLE_STRIDE] > tBurn ? trajectoryFrom(toStride7(c)) : null;
     if (tr && tr.n >= 2) {
       const p = trajectoryPath(ctx, frame, tr);
@@ -1669,8 +1728,12 @@ function rebuildTrajectory(frame: FrameSpec): void {
   // The band around the purple line: as far as that is drawn bright, and at least the next revolutions from now.
   const tNow = nowT(s);
   const reach = Number.isFinite(tBurn) ? Math.max(tBurn, coastBright) : drawn.t;
-  legBright.set(COAST_LEG, Math.max(reach, tNow + LEG_REVS * (periodAt(tNow) || 0)));
-  scene.setAhead(planned, plannedFaint, coast, coastFaint);
+  if (firing) legBright.delete(COAST_LEG); // drawn by drawCut, over its whole stretch
+  else legBright.set(COAST_LEG, Math.max(reach, tNow + LEG_REVS * (periodAt(tNow) || 0)));
+  scene.setPlanned(planned, plannedFaint);
+  scene.setTrajectoryFiring(!!firing);
+  if (!firing) scene.setCoast(coast, coastFaint);
+  else cutDraw = null; // in this frame, at once
   // Dimmed while a newer edit is waiting, except during a gizmo drag: there every edit is newer than the line, which keeps up.
   scene.setTrajectoryDim(r.plan !== s.plan && dragPreview.burn === null);
   // Burn arcs: the drawn path from each burn's ignition to its actual cutoff, and nothing of the coast around it.
@@ -1732,9 +1795,13 @@ function updateBand(frame: FrameSpec): void {
     bandShown = null;
     return;
   }
-  const key = JSON.stringify([frame, set.legs.map((l) => legBright.get(l.burn) ?? null), trajectoryClipped ? coverageVersion : 0]);
+  // While a burn fires, the band around where the whole of it leads is the planned path's, up to the next burn (purple has its own, drawCut).
+  const firing = cutShown(store.get());
+  const next = firing ? r.plan.burns[firing.k + 1]?.start : undefined;
+  const legs = firing ? set.legs.map((l) => (l.burn === COAST_LEG ? { ...l, burn: firing.k, t1: Math.min(l.t1, next === undefined ? Infinity : r.plan.epoch + next) } : l)) : set.legs;
+  const key = JSON.stringify([frame, legs.map((l) => [l.burn, legBright.get(l.burn) ?? null]), trajectoryClipped ? coverageVersion : 0]);
   if (set.drawn?.key !== key || set.drawn.legs !== set.legs) {
-    if (bandWork?.key !== key || bandWork.legs !== set.legs) bandWork = { key, legs: set.legs, steps: bandMeshes(set.legs, r.samples, frame) };
+    if (bandWork?.key !== key || bandWork.legs !== set.legs) bandWork = { key, legs: set.legs, steps: bandMeshes(legs, r.samples, frame) };
     // A band that tracking refines is worked out over a few frames, the one before staying up meanwhile: at once it
     // would cost a frame or two each time. Any other (a new plan or view) is drawn right away.
     const until = bandShown?.plan === set.plan && bandShown.view === JSON.stringify(frame) && !store.get().paused ? performance.now() + BAND_FRAME_MS : Infinity;
@@ -1749,6 +1816,60 @@ function updateBand(frame: FrameSpec): void {
   }
   scene.setBand(set.drawn.lines, set.drawn.fills);
   bandShown = { k: set.k, legs: set.legs, plan: set.plan, view: JSON.stringify(frame) };
+}
+
+type CutMeshes = BandMeshes & { coast: AnchoredSegment[]; faint: AnchoredSegment[] };
+/** The purple line while a burn fires, as drawn: the cut it is of and the view it was drawn for. */
+let cutDraw: { cut: AppState['cut']; view: string } | null = null;
+let cutWork: { cut: AppState['cut']; view: string; steps: Generator<void, CutMeshes> } | null = null;
+/** The newest one is on the map (or none is wanted). */
+const cutDrawn = (): boolean => { const c = cutShown(store.get()); return !c || cutDraw?.cut === c; };
+
+function* cutMeshes(cut: NonNullable<AppState['cut']>, frame: FrameSpec): Generator<void, CutMeshes> {
+  const coast: AnchoredSegment[] = [], faint: AnchoredSegment[] = [];
+  const tr = trajectoryFrom(toStride7(cut.coast));
+  const p = tr.n >= 2 ? trajectoryPath(ctx, frame, tr) : null;
+  yield;
+  const z = p ? p.times.length - 1 : 0;
+  if (p && z > 0) {
+    // The orbit it is on: the best estimate's, then.
+    const T = cut.plan.epoch + cut.t;
+    const span = drawnEnd(viewSettings, T, periodAt(T), p.times[z]);
+    const b = span.t >= p.times[z] ? z : vertexAt(p.times, span.t) + 1;
+    brightAndFaint(p, 0, b, span.faintRest ? z : b, coast, faint);
+  }
+  yield;
+  const band = cut.band ? yield* bandMeshes([cut.band], cut.band.center!, frame) : { lines: [], fills: [] };
+  return { coast, faint, ...band };
+}
+
+/**
+ * Draw the coast "if the engine shut down now" (cut.ts) and its band, together, when a new one has come: over a few frames while
+ * it plays, the one before staying up meanwhile; at once when there is none yet or the view changed.
+ */
+function drawCut(frame: FrameSpec): void {
+  const s = store.get();
+  const cut = cutShown(s);
+  if (!cut) {
+    if (cutDraw) scene.setCutBand([], []);
+    cutDraw = cutWork = null;
+    return;
+  }
+  const view = JSON.stringify([frame, viewSettings.span, viewSettings.spanDays]);
+  if (cutDraw?.cut === cut && cutDraw.view === view) return;
+  if (cutWork?.cut !== cut || cutWork.view !== view) cutWork = { cut, view, steps: cutMeshes(cut, frame) };
+  const until = cutDraw?.view === view && !s.paused ? performance.now() + BAND_FRAME_MS : Infinity;
+  let step = cutWork.steps.next();
+  while (!step.done && performance.now() < until) step = cutWork.steps.next();
+  if (!step.done) {
+    viewDirty = true;
+    return;
+  }
+  cutWork = null;
+  cutDraw = { cut, view };
+  scene.setCoast(step.value.coast, step.value.faint);
+  scene.setCutBand(step.value.lines, step.value.fills);
+  if (cut.band) cutLag += 0.2 * (Math.min(500, performance.now() - cutAt) - cutLag);
 }
 
 /** Stage style of the stage that flies a burn (`stage`: its index from nodesOf; the spacecraft if unknown). */
@@ -2228,6 +2349,7 @@ function tick(now: number): void {
   if (now - lastRender < 200) metrics.frameIntervalMs = metrics.frameIntervalMs * 0.95 + (now - lastRender) * 0.05;
   const cpu0 = performance.now();
   updateTracking(now);
+  updateCut(now);
   let s = store.get();
 
   // Time.
@@ -2285,6 +2407,7 @@ function tick(now: number): void {
       if (r) metrics.redrawLatencyMs = r.latencyMs + (performance.now() - cpu0);
     } else if (markersDirty) rebuildMarkers(frame);
     updateBand(frame);
+    drawCut(frame);
     let scVisible = false;
     if (trajectory) {
       scVisible = stateAt(trajectory, t, scState);
@@ -2492,6 +2615,10 @@ Object.assign(window, {
       return { k: s.ahead?.k ?? r?.plan.burns.length ?? null, tBurn: s.ahead ? s.ahead.plan.epoch + s.ahead.plan.burns[s.ahead.k].start : null, coast: s.ahead?.coast ? s.ahead.coast.length / REPLAY_SAMPLE_STRIDE : 0, flight: r };
     },
     band: () => bandShown,
+    /** While a burn fires, the coast drawn if it shut down now (cut.ts): the burn, when (mission time), its samples and whether it has a band. */
+    cut: () => { const c = cutShown(store.get()); return c && cutDraw ? { k: c.k, t: cutDraw.cut!.t, coast: cutDraw.cut!.coast, band: cutDraw.cut!.band } : null; },
+    /** Paused: the coast drawn while a burn fires is exactly now's. */
+    cutSettled: () => { const s = store.get(), c = cutShown(s); return firingBurn(s) === null || (!!c && cutAsked === c.plan && cutDrawn() && Math.abs(c.t - nowMet(s)) < 1e-3); },
     /** Whether the flight drawn is the current plan's (after a burn fires or a rewind, it is flown again). */
     aheadSettled: () => flightSettled() && replayClient.idle && !trackingBehind(),
     /** Whether the band of the flight drawn is there too, whole. */

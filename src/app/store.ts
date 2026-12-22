@@ -4,6 +4,7 @@
  * replay). Panels and the renderer read it and call `set`. Per-frame values
  * (camera, positions) are deliberately not in it.
  */
+import type { Cut } from './cut';
 import type { Aim } from './aims';
 import type { Spread } from './ahead';
 import type { Tracked } from './tracking';
@@ -89,6 +90,8 @@ export interface EditorState {
   replay: ReplayView | null;
   /** The coast with no further burns; null when every burn is flown (the flight itself is that coast). */
   ahead: AheadView | null;
+  /** While a burn fires: the coast if the engine shut down now (cut.ts), as last flown for `plan`. */
+  cut: (Cut & { plan: MissionPlan }) | null;
   /** How far off the estimate can be, from the band's flights (the last one drawn for this plan; null: not known yet). */
   spread: Spread | null;
   /** 'running': a replay of the current plan is in flight; 'chunks': waiting for the ephemeris span. */
