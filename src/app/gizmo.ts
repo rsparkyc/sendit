@@ -375,7 +375,7 @@ export class ManeuverGizmo {
       this.spots = layoutHandles(axes);
       this.layout();
     }
-    const pt = [n.precision === undefined ? '' : `±${n.precision < 10 ? n.precision.toPrecision(2) : n.precision.toFixed(0)} m/s 1σ`, n.groundSpeed ? `ground speed after: ${n.groundSpeed}` : ''].filter(Boolean).join('\n');
+    const pt = [n.precision === undefined ? '' : `±${n.precision < 10 ? n.precision.toPrecision(2) : n.precision.toFixed(0)} m/s 1σ`, n.groundSpeed ? `ground ${n.groundSpeed}` : ''].filter(Boolean).join('\n');
     if (this.prec.textContent !== pt) this.prec.textContent = pt;
     this.prec.hidden = !pt;
     this.root.hidden = false;

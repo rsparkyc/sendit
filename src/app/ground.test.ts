@@ -249,6 +249,26 @@ describe.skipIf(!engine)('flown in the Rust core', () => {
     near(again.dv, s.dv, 2);
   });
 
+  it('a burn that went 1.8 m/s wrong is put right by a second Stop, one revolution later', () => {
+    const { plan, i, f } = atApogee();
+    const s = stopOverGround(w, known(plan, f), clock(plan), i, 'earth');
+    if (!s.ok) throw new Error(JSON.stringify(s));
+    // The burn as it went: 1.8 m/s (its 1 sigma) too strong.
+    const n = Math.hypot(...s.dv);
+    let p = updateNode(plan, i, { dv: s.dv.map((x) => x * (1 + 1.8 / n)) as unknown as Vec3 }).plan;
+    const wrong = fly(p);
+    const off = atCutoff(wrong, p, i, 'earth');
+    expect(off.speed).toBeCloseTo(1.8, 1);
+    // Back at the height of the burn after one revolution, where stopping is a round orbit again.
+    const a = addNode(p, { t: nodesOf(p)[i].node.t + off.orbit.period, dv: [1, 0, 0], frame: { kind: 'inertial' }, engine: 0 });
+    const trim = stopOverGround(w, known(p, wrong), clock(a.plan), a.index, 'earth');
+    if (!trim.ok) throw new Error(JSON.stringify(trim));
+    expect(Math.hypot(...trim.dv)).toBeLessThan(6);
+    p = updateNode(a.plan, a.index, { dv: trim.dv }).plan;
+    const g = fly(p);
+    expect(g.evaluation!.success).toBe(true);
+  });
+
   it('the axes do not depend on the burn itself, and retrograde over the ground slows it down', () => {
     const { plan, i, f } = atApogee();
     const a = nodeGroundAxes(w, known(plan, f), plan, i, 'earth')!;
