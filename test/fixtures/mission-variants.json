@@ -1,0 +1,12 @@
+[
+  { "default": true, "title": "Heavy satellite", "notes": "A test fixture: variants for geo-from-leo that the game does not ship." },
+  {
+    "id": "light",
+    "title": "Light satellite",
+    "version": 1,
+    "briefing": "Take a light satellite to {geo} on a Falcon 9.",
+    "launch": { "launcher": "falcon-9", "altitude": "250 km" },
+    "spacecraft": { "wetMass": "3,136 kg", "dryMass": "1.4 t", "engines": [{ "thrust": "440 N", "isp": "320 s" }] },
+    "maxDuration": "10 days"
+  }
+]

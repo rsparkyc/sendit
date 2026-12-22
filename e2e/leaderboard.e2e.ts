@@ -15,47 +15,25 @@
  * Screenshots go to test-results/leaderboard/.
  */
 import { flyReference } from './flight';
-import { devices, expect, test, type Page, type Route } from './test';
+import { buildHarness, serve, type Handler, type Harness } from './leaderboard-build';
+import { devices, expect, test, type Page } from './test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/leaderboard';
 const ROOT = resolve(import.meta.dirname, '..');
-const OUT = resolve(import.meta.dirname, '.dist-node/leaderboard');
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: these flows run in Chromium and WebKit; Firefox has the smaller smoke.e2e.ts (and CI Linux Firefox has no WebGL)');
 test.describe.configure({ mode: 'serial' });
 
-type Handler = (method: string, url: string, headers: Record<string, string>, body: string | undefined) => Promise<{ status: number; headers: Record<string, string>; body: string }>;
-let harness: { makeLeaderboard(c: Uint8Array, o?: { variant?: string; config?: Record<string, unknown>; now?: () => number }): Handler };
+let harness: Harness;
 let checkpoints: Uint8Array;
 
 test.beforeAll(async () => {
-  const { build } = await import('vite');
-  await build({
-    configFile: false,
-    root: ROOT,
-    logLevel: 'warn',
-    publicDir: false,
-    build: { ssr: resolve(import.meta.dirname, 'leaderboard-harness.ts'), outDir: OUT, emptyOutDir: true, target: 'node22', minify: false, rollupOptions: { output: { format: 'es', entryFileNames: '[name].mjs' } } },
-    ssr: { noExternal: true, target: 'node' },
-  });
-  harness = await import(pathToFileURL(resolve(OUT, 'leaderboard-harness.mjs')).href);
+  harness = await buildHarness('leaderboard');
   checkpoints = new Uint8Array(readFileSync(resolve(ROOT, 'src/data/checkpoints-1950-2100.bin')));
 });
-
-async function serve(page: Page, h: Handler): Promise<string[]> {
-  const seen: string[] = [];
-  await page.route('**/api/leaderboard/**', async (route: Route) => {
-    const r = route.request();
-    seen.push(`${r.method()} ${new URL(r.url()).pathname}`);
-    const res = await h(r.method(), r.url(), await r.allHeaders(), r.postData() ?? undefined);
-    await route.fulfill({ status: res.status, headers: res.headers, body: res.body });
-  });
-  return seen;
-}
 
 function watch(page: Page, allow: RegExp | null = null): string[] {
   const errors: string[] = [];

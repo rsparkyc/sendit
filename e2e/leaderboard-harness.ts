@@ -119,10 +119,11 @@ export interface Reply {
   body: string;
 }
 
-export function makeLeaderboard(checkpoints: Uint8Array, o: { variant?: Variant; config?: Partial<Config>; now?: () => number } = {}) {
+/** `missions`: more missions than the campaign's, for the server's catalog and the verifier's data. */
+export function makeLeaderboard(checkpoints: Uint8Array, o: { variant?: Variant; missions?: MissionDef[]; config?: Partial<Config>; now?: () => number } = {}) {
   const variant = o.variant ?? 'normal';
-  const defs = catalog(variant);
-  const verifier = wasmVerifier(checkpoints, variant === 'normal' ? null : JSON.stringify({ ...missionData, campaign: defs }));
+  const defs = [...catalog(variant), ...((o.missions ?? []) as Def[])];
+  const verifier = wasmVerifier(checkpoints, variant === 'normal' && !o.missions ? null : JSON.stringify({ ...missionData, campaign: defs }));
   const engine = createEngine({ catalog: defs, invoke: async (req) => (await verifier)(req) });
   const config: Config = { ...CONFIG, ...o.config };
   const service = new Service({ engine, store: new Store(new FakeDynamo(LEADERBOARD_INDEXES), config.table), config, now: o.now });

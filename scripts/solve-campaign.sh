@@ -8,6 +8,8 @@
 # Heavy: the builds and the solve run under leases (scripts/lease.sh), several missions at a time.
 #
 #   scripts/solve-campaign.sh [mission,...]     solve and rewrite the tables
+#                                               (a variant is named <mission>.<variant>, e.g. geo-from-leo.comsat;
+#                                               the mission's own id means its default variant alone)
 #   CHECK=1 scripts/solve-campaign.sh [...]      solve, then only compare with the committed tables
 #   REFLY=1 CHECK=1 scripts/solve-campaign.sh    re-fly the committed solutions and compare (fast)
 #   SITES=kourou,equator ...                     only these sites (the others keep their rows)

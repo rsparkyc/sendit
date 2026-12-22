@@ -44,7 +44,7 @@ describe('the generated files match the mission files', () => {
 
   it('nothing about the solver reaches the missions or the core data', () => {
     const fields = new Set([...CAMPAIGN, ...missionData.campaign].flatMap((m) => [...Object.keys(m), ...Object.keys(m.rules)]));
-    for (const f of ['solver', 'limits', 'order', 'notOffered', 'notes']) expect(fields).not.toContain(f);
+    for (const f of ['solver', 'limits', 'order', 'chapter', 'view', 'variants', 'notOffered', 'notes']) expect(fields).not.toContain(f);
   });
 });
 
@@ -94,7 +94,7 @@ describe('values', () => {
 
 describe('errors name the file and the field', () => {
   const cases: [string, (m: Json) => void, string | RegExp][] = [
-    ['unknown key', (m) => { m.lancher = 'x'; }, /^lunar-flyby\.json: lancher: unknown field \(known here: id, order, title/],
+    ['unknown key', (m) => { m.lancher = 'x'; }, /^lunar-flyby\.json: lancher: unknown field \(known here: id, order, chapter, title/],
     ['unknown nested key', (m) => { m.launch.launchPad = 'x'; }, /^lunar-flyby\.json: launch\.launchPad: unknown field/],
     ['unknown key of a goal', (m) => { m.objectives[0].altitude = '1 km'; }, /^lunar-flyby\.json: objectives\[0\]\.altitude: unknown field/],
     ['missing field', (m) => { delete m.title; }, 'lunar-flyby.json: title: missing'],

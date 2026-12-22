@@ -1,6 +1,7 @@
 {
   "id": "lunar-flyby",
   "order": 40,
+  "chapter": "The Moon",
   "title": "Lunar flyby",
   "version": 5,
   "notes": "Fly past the Moon between 100 km and 10,000 km altitude, then keep flying (no impact).",

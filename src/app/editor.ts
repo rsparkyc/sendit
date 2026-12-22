@@ -30,12 +30,6 @@ export interface PlanSnapshot {
 }
 import { bodyIndex } from './physics';
 
-/** Missions that read best in a particular frame start in it (the player can change it in View). */
-const SUGGESTED_FRAME: Readonly<Record<string, () => FrameSpec>> = {
-  // A geostationary satellite is a fixed point over one longitude in Earth's surface frame.
-  'geo-from-leo': () => ({ kind: 'surface', center: bodyIndex('earth') }),
-};
-
 /** Said when a node over the ground cannot be edited yet: its axes come from the flight up to it. */
 export const GROUND_UNKNOWN = 'The speed over the ground at this burn is not known yet: wait for the flight to it (or fix the plan\'s errors).';
 const NODE_IN_PAST = 'A burn can only be planned ahead of now. Move the time cursor past the Now mark, or rewind.';
@@ -226,7 +220,8 @@ export class Editor {
     const m = missionById(id) ?? MISSIONS[0];
     // A flight not begun; a historical one is a finished flight (nothing of it is the player's to fly).
     const { plan, now } = openPlan(initialPlan(m, this.fingerprint), this.fingerprint);
-    const frame = SUGGESTED_FRAME[m.id]?.();
+    // Missions that read best in a particular frame start in it (the player can change it in View).
+    const frame: FrameSpec | null = m.surfaceView === null ? null : { kind: 'surface', center: bodyIndex(m.surfaceView) };
     // The cursor starts with the clock; in a historical flight (all flown) at its start, to be looked through.
     const t = plan.epoch + simulationStartOffset(plan.start);
     this.resetHistory();

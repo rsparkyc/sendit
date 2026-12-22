@@ -7,6 +7,7 @@
  *  Δv of a single burn (requested, flown): 0.1 m/s, the editor's finest step.
  *  Speed (state at an instant): 0.1 m/s; km/s with 0.001 above 10 km/s.
  *  Mass: whole kg; tonnes with 0.1 at and above 100 t.
+ *  Thrust: whole N below 1 kN, else kN to 0.1.
  *  Angle: inclination / azimuth 0.01°, other orbital angles 0.1° (fmtAngle's `places`).
  *  Distances: units.ts (the distance convention); times: timefmt.ts.
  *  Durations in days: 0.1 d (limits and references); 0.01 d for a score's time.
@@ -42,6 +43,12 @@ export function fmtSpeed(v: number): string {
 export function fmtMass(kg: number): string {
   if (!Number.isFinite(kg)) return '—';
   return Math.abs(kg) >= 1e5 ? `${nf(kg / 1000, 1)} t` : `${n0(kg)} kg`;
+}
+
+/** Thrust: "440 N", "10 kN", "4,152 kN". */
+export function fmtForce(n: number): string {
+  if (!Number.isFinite(n)) return '—';
+  return Math.abs(n) < 1000 ? `${n0(n)} N` : `${(n / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 })} kN`;
 }
 
 /** Angle in degrees: `places` 2 for inclinations and azimuths (default), 1 for coarse angles. */
