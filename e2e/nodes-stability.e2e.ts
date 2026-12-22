@@ -125,13 +125,13 @@ for (const width of [360, 460]) {
       const readout = page.locator('.nodes .node-readout').first();
       await page.evaluate(() => {
         const st = (window as any).sendit.store;
-        const replay = st.get().replay;
-        (window as any).__replay0 = replay;
-        st.set({ replay: { ...replay, preview: 1 } });
+        const { replay, ahead } = st.get();
+        (window as any).__replay0 = { replay, ahead };
+        st.set({ replay: { ...replay, preview: 1 }, ahead: ahead && { ...ahead, flight: { ...ahead.flight, preview: 1 } } });
       });
       await expect(readout).toContainText('flown …');
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-      await page.evaluate(() => (window as any).sendit.store.set({ replay: (window as any).__replay0 }));
+      await page.evaluate(() => (window as any).sendit.store.set((window as any).__replay0));
       await expect(readout).not.toContainText('flown …');
       await settled(page);
       // Clicks at a fixed screen point, as a user does: if the button moved, the click lands elsewhere.

@@ -13,6 +13,7 @@
  *
  * Each panel builds its DOM once and updates it from the store.
  */
+import { drawnFlight } from './ahead';
 import { el, esc, fillBodySelect, formatMet, parseDuration, section, setSummary, setText, setValue } from './dom';
 import { setTimeEl, timeEl, timeHtml, hydrateTimes } from './time-el';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
@@ -799,7 +800,7 @@ export class NodesPanel {
     syncHistory();
     this.root = section('Maneuver nodes', 'nodes', this.planErr, el('div', { className: 'row wrap' }, addCursor, this.addSepBtn, el('span', { className: 'hint', textContent: 'or pick a point on the trajectory' }), planner, el('span', { className: 'hist-group' }, this.undoBtn, this.redoBtn)), this.list, this.detail, this.sepDetail, this.parked);
     ctx.store.subscribe((s, p) => {
-      if (s.plan !== p.plan || s.nodeNames !== p.nodeNames || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.fmt !== p.fmt || s.parked !== p.parked) this.render();
+      if (s.plan !== p.plan || s.nodeNames !== p.nodeNames || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.parked !== p.parked) this.render();
     });
     this.render();
   }
@@ -928,7 +929,9 @@ export class NodesPanel {
     const plan = s.plan;
     const infos = nodesOf(plan);
     const errs = planErrors(plan);
-    const reports = s.replay && s.replay.plan === plan && s.replay.preview === null ? s.replay.result.burns : null;
+    // Burns ahead of the cursor as planned, like the map (their errors are not known yet).
+    const flight = drawnFlight(s);
+    const reports = flight && flight.plan === plan && flight.preview === null ? flight.result.burns : null;
     setText(this.planErr, errs.plan.join('\n'));
     // List: burns and separations in flight order, each burn with the stage that fires it. Rows are kept
     // (keyed) and updated in place, so a replay finishing never rebuilds them under the pointer.
@@ -956,7 +959,7 @@ export class NodesPanel {
     // Replay-derived numbers keep their last value (dimmed) while a new replay is pending.
     if (reports && reports.length === infos.length) this.lastReports = reports;
     // A drag preview flies only the trajectory, not the burns' reports: the old ones would read as this edit's (pending: '…').
-    const previewing = !!s.replay && s.replay.preview !== null && s.replay.plan === plan;
+    const previewing = !!flight && flight.preview !== null && flight.plan === plan;
     const shown = reports ?? (!previewing && this.lastReports && this.lastReports.length === infos.length ? this.lastReports : null);
     const stale = !reports;
     let si = 0;
@@ -1037,7 +1040,7 @@ export class NodesPanel {
       this.kv('req', 'Requested Δv', fmtDvFine(req));
       const pr = nodePrecision(plan, x);
       const prec = this.kv('prec', 'Execution error (1σ)', `±${fmtPrecision(pr.total)}`);
-      prec.row.title = `Every burn is flown with a small error, fixed by its exact values: cutoff timing ±${fmtPrecision(pr.along)} along the burn, pointing ±${fmtPrecision(pr.across)} across it (1σ, this engine's class). The map's faint lines after the burn show where other errors of this size would take you; move the time cursor past the burn to see where it actually went.`;
+      prec.row.title = `Every burn is flown with a small error, fixed by its exact values: cutoff timing ±${fmtPrecision(pr.along)} along the burn, pointing ±${fmtPrecision(pr.across)} across it (1σ, this engine's class). The map's band around the blue path shows where the errors of the burns ahead can take you; move the time cursor past the burn to see where it actually went.`;
       const rd = this.kv('rep', 'Replay Δv (expended)', rep ? fmtDvFine(rep.deltaV) : reports ? 'not flown' : '…');
       rd.b.className = rep && Math.abs(rep.deltaV - req) > 0.05 * Math.max(1, req) ? 'warn' : '';
       this.kv('burn', 'Burn', `${x.burn.duration.toFixed(2)} s · flown ${rep ? `${rep.burnTime.toFixed(2)} s` : '…'}`);
@@ -1101,14 +1104,14 @@ export class EventsPanel {
     this.root = section('Events', 'events', this.summary, this.list, this.planeList);
     onDistanceMode(() => this.render());
     ctx.store.subscribe((s, p) => {
-      if (s.replay !== p.replay || s.fmt !== p.fmt || s.selectedEvent !== p.selectedEvent) this.render();
+      if (s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedEvent !== p.selectedEvent) this.render();
     });
     this.render();
   }
 
   private render(): void {
     const s = this.ctx.store.get();
-    const r = s.replay;
+    const r = drawnFlight(s); // the events on the map: the planned path's, past the first burn ahead
     this.list.replaceChildren();
     if (!r) {
       setText(this.summary, 'Waiting for the replay…');

@@ -43,6 +43,17 @@ export interface ReplayView {
   preview: number | null;
 }
 
+/** What is ahead of the time cursor, for `plan` with its first `k` burns flown (ahead.ts). Display only, never scored. */
+export interface AheadView {
+  plan: MissionPlan;
+  missionId: string;
+  k: number;
+  /** The plan with burns from k on exactly as commanded: the flight the map draws. */
+  flight: ReplayView;
+  /** The flight on with no burn from k on (samples as ReplayView's), from just before that burn. */
+  coast: Float64Array | null;
+}
+
 export interface EditorState {
   missionId: string;
   plan: MissionPlan;
@@ -53,9 +64,12 @@ export interface EditorState {
   selectedNode: number | null;
   /** Index into plan.separations (the separation shown in the nodes panel's detail). */
   selectedSeparation: number | null;
-  /** Index into the replay's events. */
+  /** Index into the drawn flight's events (ahead.ts drawnFlight). */
   selectedEvent: number | null;
+  /** The flight as scored: every burn with its execution error. Results, status and the leaderboard read it. */
   replay: ReplayView | null;
+  /** What the map draws ahead of the cursor; null when every burn is behind it (the scored flight is what is drawn). */
+  ahead: AheadView | null;
   /** 'running': a replay of the current plan is in flight; 'chunks': waiting for the ephemeris span. */
   replayStatus: 'idle' | 'running' | 'chunks';
   /** Problem loading a shared link or saved plan (shown until dismissed). */

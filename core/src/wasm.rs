@@ -369,8 +369,12 @@ struct Engine {
     snap_starts: Vec<f64>,
     /// The drag preview in progress (engine_preview_begin / engine_preview_step).
     preview: Option<crate::mission::engine::Preview>,
-    /// engine_set_exact: replays fly the burns without execution errors (reference tooling only).
-    exact: bool,
+    /// engine_hold_snapshots: replays leave snaps, snap_starts and start_snap as they are.
+    hold: bool,
+    /// The state at the start of that flight, for a burn with no snapshot before it (display only).
+    start_snap: Option<crate::mission::engine::Snapshot>,
+    /// engine_set_exact: replays and previews fly the burns from this index on without execution errors.
+    exact_from: Option<usize>,
 }
 
 thread_local! {
@@ -386,7 +390,7 @@ pub extern "C" fn engine_new() -> u32 {
     let asset = file("checkpoints-1950-2100.bin");
     match crate::data::ephemeris(&w, asset.as_deref(), Some(&d.checkpoint_version)) {
         Ok((eph, fm)) => {
-            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d), result: [0.0; 10], snaps: Vec::new(), snap_starts: Vec::new(), preview: None, exact: false }));
+            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d), result: [0.0; 10], snaps: Vec::new(), snap_starts: Vec::new(), preview: None, hold: false, start_snap: None, exact_from: None }));
             0
         }
         Err(m) => {
@@ -436,7 +440,7 @@ pub extern "C" fn engine_replay(ptr: *const u8, len: usize) -> u32 {
             }
         };
         let mut o = crate::mission::engine::replay_options_for(d, mission, &en.state0);
-        o.exact = en.exact;
+        o.exact_from = en.exact_from;
         let (r, s) = crate::mission::engine::replay_with_samples(&p, &mut en.world, &o, per_step);
         en.samples = s;
         let fs: Vec<String> = r.final_state.iter().map(|v| format!("{:016x}", v.to_bits())).collect();
@@ -479,13 +483,24 @@ pub extern "C" fn engine_replay_full(ptr: *const u8, len: usize) -> u32 {
             }
         };
         let mut o = crate::mission::engine::replay_options_for(d, mission, &en.state0);
-        o.exact = en.exact;
+        o.exact_from = en.exact_from;
         let starts: Vec<f64> = p.burns.iter().map(|b| p.epoch + b.start).collect();
         let until = starts.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let (r, s, snaps) = crate::mission::engine::replay_with_snapshots(&p, &mut en.world, &o, per_step, until);
+        let (r, s, snaps) = crate::mission::engine::replay_with_snapshots(&p, &mut en.world, &o, per_step, if en.hold { f64::NEG_INFINITY } else { until });
+        if !en.hold {
+            let (n, first) = (crate::mission::engine::STRIDE, per_step as usize * crate::mission::engine::STRIDE);
+            en.start_snap = (s.len() > first).then(|| {
+                let stages = p.stages();
+                let stage = r.ascent.as_ref().map_or(0, |a| a.upper_stage);
+                let mut y = [0.0; 7];
+                y.copy_from_slice(&s[1..n]);
+                let dry_mass = crate::mission::ascent::mass_above(&stages, stage as isize) + stages[stage].dry_mass;
+                crate::mission::engine::Snapshot { t: s[0], y, h: s[first] - s[0], dry_mass, stage }
+            });
+            en.snaps = snaps;
+            en.snap_starts = starts;
+        }
         en.samples = s;
-        en.snaps = snaps;
-        en.snap_starts = starts;
         let ev = match d.mission(mission) {
             Some(m) => crate::mission::wire::evaluation(&crate::mission::objectives::evaluate(m, &r, &mut en.world, &mut en.poles, p.epoch, Some(&p))),
             None => "null".into(),
@@ -527,7 +542,7 @@ pub extern "C" fn engine_preview_begin(ptr: *const u8, len: usize) -> u32 {
         let Some(&base) = en.snap_starts.get(k) else { return 2 };
         let limit = (p.epoch + b.start).min(base);
         let Some(snap) = en.snaps.iter().rev().find(|s| s.t < limit).copied() else { return 2 };
-        match crate::mission::engine::Preview::start_with(&p, &mut en.world, &snap, per_step, if en.exact { crate::mission::dispersion::Dispersion::None } else { crate::mission::dispersion::Dispersion::Actual }) {
+        match crate::mission::engine::Preview::start_with(&p, &mut en.world, &snap, per_step, crate::mission::dispersion::Dispersion::exact_from(en.exact_from)) {
             Ok(pv) => {
                 en.preview = Some(pv);
                 en.result[0] = snap.t;
@@ -569,27 +584,38 @@ pub extern "C" fn engine_preview_step(max_steps: u32) -> u32 {
     })
 }
 
-/// Reference tooling only (test/helpers/dispersion-repair.ts): 1 makes engine_replay and engine_replay_full
-/// fly every burn exactly as commanded, without its execution error (mission/dispersion.rs); 0 (the default,
-/// and what the app always uses) flies them as the scoring replay and the verifier do.
+/// Display and reference tooling only: engine_replay, engine_replay_full and the drag preview fly the burns from
+/// index `from` on exactly as commanded, without their execution errors (mission/dispersion.rs): the map's planned
+/// path, whose burns behind the time cursor keep their errors; 0 is the whole plan (test/helpers/dispersion-repair.ts).
+/// Negative (the default) flies every burn as the scoring replay and the verifier do.
 #[unsafe(no_mangle)]
-pub extern "C" fn engine_set_exact(on: u32) {
-    ENGINE.with(|e| e.borrow_mut().as_mut().expect("engine_new first").exact = on != 0)
+pub extern "C" fn engine_set_exact(from: i32) {
+    ENGINE.with(|e| e.borrow_mut().as_mut().expect("engine_new first").exact_from = usize::try_from(from).ok())
 }
 
-/// One trajectory of the map's uncertainty cone (display only): input "per step\nburn index\nsample\nt stop
-/// (absolute s)\nmax steps\nencoded plan". Flies the plan from the last snapshot the last engine_replay_full
-/// took before that burn's start (the caller passes the same plan), with every burn's actual execution error
-/// except that burn's, which takes display sample `sample` (mission/dispersion.rs Dispersion::Sample), up to
-/// t stop or max steps. Samples (STRIDE numbers each, t <= t stop) in engine_samples_ptr/len. Returns 0, 1 the
-/// plan did not decode or the flight failed (reason in the report), 2 no snapshot before that burn.
+/// While on, engine_replay_full leaves the snapshots the drag preview and engine_ahead resume from as they are: the
+/// page resumes from the planned path's, and the scoring replay of the same plan follows it.
 #[unsafe(no_mangle)]
-pub extern "C" fn engine_cone(ptr: *const u8, len: usize) -> u32 {
+pub extern "C" fn engine_hold_snapshots(on: u32) {
+    ENGINE.with(|e| e.borrow_mut().as_mut().expect("engine_new first").hold = on != 0)
+}
+
+/// One flight of what is ahead of the time cursor (display only): input "per step\nfirst burn ahead\nrun\nruns\nt stop
+/// (absolute s)\nmax steps\nencoded plan". Flies the plan from the last snapshot the last engine_replay_full took
+/// before that burn's start (the caller passes the same plan), or from the start of the flight when there is none,
+/// with the actual execution errors of the burns before it, up to t stop or max steps. The burns from it on take
+/// their errors from run `run` of the error band's `runs`-run design (mission/dispersion.rs sample_draws; run >= runs:
+/// none, the planned path); with runs 0 they are not flown at all (the path with no further burns). Samples (STRIDE
+/// numbers each, t <= t stop) in engine_samples_ptr/len. Returns 0, 1 the plan did not decode or the flight failed
+/// (reason in the report), 2 no state before that burn.
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_ahead(ptr: *const u8, len: usize) -> u32 {
     let t = text(ptr, len);
-    let mut f = t.splitn(6, '\n');
+    let mut f = t.splitn(7, '\n');
     let per_step: u32 = f.next().unwrap_or("2").parse().unwrap_or(2).max(1);
     let k: usize = f.next().unwrap_or("").parse().unwrap_or(usize::MAX);
-    let sample: u32 = f.next().unwrap_or("0").parse().unwrap_or(0);
+    let run: u32 = f.next().unwrap_or("0").parse().unwrap_or(0);
+    let runs: u32 = f.next().unwrap_or("0").parse().unwrap_or(0);
     let t_stop: f64 = f.next().unwrap_or("").parse().unwrap_or(f64::INFINITY);
     let max_steps: u64 = f.next().unwrap_or("").parse().unwrap_or(20_000);
     let plan = f.next().unwrap_or("");
@@ -597,7 +623,7 @@ pub extern "C" fn engine_cone(ptr: *const u8, len: usize) -> u32 {
         let mut g = e.borrow_mut();
         let en = g.as_mut().expect("engine_new first");
         en.samples.clear();
-        let p = match crate::mission::plan::decode_plan(plan, en.world.d) {
+        let mut p = match crate::mission::plan::decode_plan(plan, en.world.d) {
             Ok(p) => p,
             Err(m) => {
                 REPORT.with(|rep| *rep.borrow_mut() = m);
@@ -609,8 +635,11 @@ pub extern "C" fn engine_cone(ptr: *const u8, len: usize) -> u32 {
             return 1;
         };
         let start = p.epoch + b.start;
-        let Some(snap) = en.snaps.iter().rev().find(|s| s.t < start).copied() else { return 2 };
-        let mode = crate::mission::dispersion::Dispersion::Sample { burn: k, sample };
+        let Some(snap) = en.snaps.iter().rev().find(|s| s.t < start).copied().or(en.start_snap.filter(|s| s.t <= start)) else { return 2 };
+        let mode = crate::mission::dispersion::Dispersion::Sample { from: k, run, runs };
+        if runs == 0 {
+            p.burns.truncate(k);
+        }
         let mut pv = match crate::mission::engine::Preview::start_with(&p, &mut en.world, &snap, per_step, mode) {
             Ok(pv) => pv,
             Err(m) => {
@@ -618,7 +647,8 @@ pub extern "C" fn engine_cone(ptr: *const u8, len: usize) -> u32 {
                 return 1;
             }
         };
-        let mut out = Vec::new();
+        // From the state it resumes at: the coast's first step may already end past the ignition it skips.
+        let mut out: Vec<f64> = std::iter::once(snap.t).chain(snap.y).collect();
         let mut left = max_steps;
         while left > 0 && pv.t() < t_stop {
             let n = left.min(500);

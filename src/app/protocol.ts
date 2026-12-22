@@ -21,12 +21,15 @@ export type FromWorker =
 export type ToReplay =
   /** Chunks the main thread already has (a respawned worker starts with these). */
   | { type: 'chunks'; chunks: { k: number; coeffs: Float64Array }[] }
-  | { type: 'run'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string }
+  /** Fly `plan`; `k`: its burns behind the time cursor (ahead.ts burnsFlown), so what is ahead is drawn from there. */
+  | { type: 'run'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; k: number }
+  /** The cursor passed a burn: what is ahead of it for the plan of run `id` (the latest full one) is now from burn k on. */
+  | { type: 'ahead'; id: number; k: number }
   /**
    * Drag preview (the maneuver gizmo): `plan` is an edit of burn `burn` of the plan the worker last replayed in
    * full; fly it from just before that burn, a time slice at a time, posting each slice. A newer message ends it.
    */
-  | { type: 'preview'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number }
+  | { type: 'preview'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number; k: number }
   /** The Rust core's module, compiled once by the page (core-module.ts), or why it could not be. */
   | { type: 'core-module'; module: WebAssembly.Module | null; error: string | null }
   /**
@@ -59,11 +62,13 @@ export type FromReplay =
    */
   | { type: 'preview'; id: number; from: number; samples: Float64Array; t: number; first: boolean; done: boolean; ms: number }
   /**
-   * The uncertainty cone of burn `burn` of run `id` (display only, issue #165): flights of the run's plan with
-   * that burn's execution error re-drawn (`samples` per trajectory, REPLAY_SAMPLE_STRIDE numbers each), from
-   * before the burn to the next burn's start (or the end of the flight).
+   * What is ahead of the time cursor in run `id`'s plan, with its first k burns flown (display only, issue #203): the
+   * planned flight (burns from k on as commanded) and the coast with none of them. Sent before the run's 'result'
+   * (the scored flight), and again when the cursor passes a burn.
    */
-  | { type: 'cone'; id: number; burn: number; trajectories: Float64Array[]; center: Float64Array | null }
+  | { type: 'planned'; id: number; k: number; result: import('./mission-layer').ReplayResult; samples: Float64Array; coast: Float64Array | null; ms: number }
+  /** The error band around run `id`'s planned path from burn k on: the legs flown so far (a later one replaces it). */
+  | { type: 'band'; id: number; k: number; legs: import('./ahead').BandLeg[]; runs: number; ms: number }
   /** Drag preview `id` cannot resume (no full replay of the same plan before the burn): replay it in full. */
   | { type: 'preview-unavailable'; id: number }
   /** The core failed (load or run): the worker cannot fly anything from now on (each run answers with an error). */

@@ -22,7 +22,7 @@
 //!   2. the burn: its index in plan.burns, start, duration, stage
 //!      (burn_stage), engine, the three direction components as given, and
 //!      the frame (0 inertial; 1 then the body id for orbital);
-//!   (a display sample of the map's cone draws nothing: see sample_draws).
+//!   (a display sample of the map's error band draws nothing: see sample_draws).
 //! Generator: SplitMix64 with state h: next() = mix(state += 0x9e3779b97f4a7c15).
 //! uniform() = (next() >> 11) as f64 * 2^-53, in [0, 1).
 //! gauss() = ((u1 + u2) + (u3 + u4) - 2) * sqrt(3): the Irwin-Hall sum of
@@ -65,8 +65,23 @@ pub enum Dispersion {
     /// The plan's actual errors.
     #[default]
     Actual,
-    /// The actual errors, except burn `burn`, which takes display sample `sample` (the map's cone).
-    Sample { burn: usize, sample: u32 },
+    /// The actual errors of the burns before `from`; the burns from `from` on exactly as commanded (the map's
+    /// planned path: what is ahead of the time cursor, display only).
+    ExactFrom(usize),
+    /// The actual errors of the burns before `from`; every burn from `from` on takes its error from run `run` of
+    /// the `runs`-run design (sample_draws): one sample flight of the map's error band, display only.
+    Sample { from: usize, run: u32, runs: u32 },
+}
+
+impl Dispersion {
+    /// The actual errors, but none from burn `from` on when given (ReplayOptions::exact_from).
+    pub fn exact_from(from: Option<usize>) -> Self {
+        match from {
+            None => Dispersion::Actual,
+            Some(0) => Dispersion::None,
+            Some(k) => Dispersion::ExactFrom(k),
+        }
+    }
 }
 
 pub fn mix(mut z: u64) -> u64 {
@@ -139,11 +154,8 @@ pub fn context_hash(plan: &Plan) -> H {
     h
 }
 
-/// The three unit-variance draws (g_t, g_a, g_b) of burn `i`, or of its display sample.
-pub fn draws(plan: &Plan, ctx: H, i: usize, sample: Option<u32>) -> [f64; 3] {
-    if let Some(s) = sample {
-        return sample_draws(s);
-    }
+/// The three unit-variance draws (g_t, g_a, g_b) of burn `i`.
+pub fn draws(plan: &Plan, ctx: H, i: usize) -> [f64; 3] {
     let b = &plan.burns[i];
     let mut h = ctx;
     h.w(i as u64).f(b.start).f(b.duration).w(plan.burn_stage(b) as u64).w(b.engine as u64);
@@ -165,22 +177,36 @@ pub fn draws(plan: &Plan, ctx: H, i: usize, sample: Option<u32>) -> [f64; 3] {
     [gt, ga, gb]
 }
 
-/// Number of display samples of a burn's cone: the 8 corners of the error box, then its centre.
-pub const CONE_SAMPLES: u32 = 9;
 /// The bound of gauss(), 2 sqrt(3) (Irwin-Hall(4) scaled to unit variance never reaches it).
 pub const DRAW_BOUND: f64 = 2.0 * SQRT3;
 
-/// The draws of display sample `s` of the map's cone (issue #179), deterministic rather than random so the cone
-/// bounds every error the burn can actually take: samples 0..8 are the corners of the box of reachable draws,
-/// ±DRAW_BOUND on each of (g_t, g_a, g_b) (bit 0 of s the sign of g_t, bit 1 of g_a, bit 2 of g_b, set =
-/// negative); any other sample is the box's centre (no error on this burn). In the linear regime every actual
-/// error flies inside the hull of the corner flights. Display only: the scoring replay never takes a sample.
-pub fn sample_draws(s: u32) -> [f64; 3] {
-    if s >= 8 {
+/// The design column (a nonzero bit mask) of each error axis, three per burn (cutoff, two pointing axes), for the
+/// 16- and 32-run designs whose first columns all have an odd number of bits (BAND_ODD) and for the burns after
+/// those (BAND_REST). Each burn's three masks are linearly independent, so its own box corners all appear equally often.
+const BAND_ODD: [u32; 15] = [1, 2, 4, 8, 7, 11, 13, 14, 16, 19, 21, 22, 25, 26, 28];
+const BAND_ALL: [u32; 30] = [1, 2, 4, 3, 5, 8, 6, 7, 16, 9, 10, 12, 11, 13, 17, 14, 15, 18, 19, 20, 24, 21, 22, 25, 23, 26, 28, 27, 29, 30];
+
+/// The draws of burn `j` (0: the first burn sampled) in run `run` of a two-level design of `runs` flights (the map's
+/// error band, issue #203): each of the burn's three axes at +DRAW_BOUND or -DRAW_BOUND, the sign being the parity of
+/// run & mask with one mask per burn and axis. Deterministic, so the band is the same at every replay.
+///
+/// The masks of different axes are distinct, so their sign columns are orthogonal: where errors add linearly, the
+/// spread of the runs in any direction is exactly DRAW_BOUND times the standard deviation of the burns' combined
+/// error (root sum of squares), however many burns. 8 runs carry one burn (the corners of its box of reachable
+/// errors, issue #179), 16 two, 32 five; with their masks all odd, the runs come in opposite pairs (run and its
+/// complement), so the band is symmetric about the planned path and reaches at least DRAW_BOUND standard deviations
+/// on both sides. Six to ten burns still get distinct masks in 32 runs, without the pairing. Later burns reuse masks.
+/// Any run outside the design is the box's centre (no error). Display only: the scoring replay never takes a sample.
+pub fn sample_draws(run: u32, runs: u32, burns: usize, j: usize) -> [f64; 3] {
+    if run >= runs {
         return [0.0, 0.0, 0.0];
     }
-    let c = |bit: u32| if s & bit != 0 { -DRAW_BOUND } else { DRAW_BOUND };
-    [c(1), c(2), c(4)]
+    let c = |axis: usize| {
+        let k = 3 * j + axis;
+        let mask = if burns <= 5 { BAND_ODD[k % 15] } else { BAND_ALL[k % 30] };
+        if (run & mask).count_ones() % 2 == 1 { -DRAW_BOUND } else { DRAW_BOUND }
+    };
+    [c(0), c(1), c(2)]
 }
 
 pub fn class_of(classes: &[DispersionClass], thrust: f64) -> Option<DispersionClass> {
@@ -230,11 +256,11 @@ pub fn disperse(plan: &Plan, d: &MissionData, burns: &mut [Burn], mode: Dispersi
     for (i, pb) in plan.burns.iter().enumerate() {
         let e = &stages[plan.burn_stage(pb)].engines[pb.engine];
         let Some(c) = class_of(&d.burn_dispersion, e.thrust) else { continue };
-        let sample = match mode {
-            Dispersion::Sample { burn, sample } if burn == i => Some(sample),
-            _ => None,
+        let g = match mode {
+            Dispersion::ExactFrom(from) if i >= from => continue,
+            Dispersion::Sample { from, run, runs } if i >= from => sample_draws(run, runs, plan.burns.len() - from, i - from),
+            _ => draws(plan, ctx, i),
         };
-        let g = draws(plan, ctx, i, sample);
         burns[i] = apply(&burns[i], &c, g, e.throttleable != Some(false));
     }
 }
@@ -265,14 +291,44 @@ mod tests {
         assert!(mx <= 2.0 * SQRT3);
     }
     #[test]
-    fn cone_samples_are_the_box_corners_then_its_centre() {
+    fn one_burn_is_sampled_at_its_box_corners_then_its_centre() {
         let mut seen = std::collections::HashSet::new();
-        for s in 0..8 {
-            let g = sample_draws(s);
+        for r in 0..8 {
+            let g = sample_draws(r, 8, 1, 0);
             assert!(g.iter().all(|x| x.abs() == DRAW_BOUND));
             seen.insert(g.map(|x| x > 0.0));
         }
         assert_eq!(seen.len(), 8);
-        assert_eq!(sample_draws(8), [0.0; 3]);
+        assert_eq!(sample_draws(8, 8, 1, 0), [0.0; 3]);
+    }
+    #[test]
+    fn the_band_design_is_orthogonal_and_balanced() {
+        for (runs, burns) in [(8u32, 1usize), (16, 2), (32, 3), (32, 5), (32, 6), (32, 10)] {
+            let col = |c: usize| -> Vec<f64> { (0..runs).map(|r| sample_draws(r, runs, burns, c / 3)[c % 3] / DRAW_BOUND).collect() };
+            let cols: Vec<Vec<f64>> = (0..3 * burns).map(col).collect();
+            for (i, a) in cols.iter().enumerate() {
+                assert_eq!(a.iter().sum::<f64>(), 0.0, "{runs} runs, axis {i}: balanced");
+                for (j, b) in cols.iter().enumerate().skip(i + 1) {
+                    assert_eq!(a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>(), 0.0, "{runs} runs, axes {i} and {j}: orthogonal");
+                }
+            }
+            // Every corner of each burn's own box, equally often.
+            for j in 0..burns {
+                let mut n = std::collections::HashMap::new();
+                for r in 0..runs {
+                    *n.entry(sample_draws(r, runs, burns, j).map(|x| x > 0.0)).or_insert(0) += 1;
+                }
+                assert!(n.len() == 8 && n.values().all(|&x| x == runs / 8), "{runs} runs, burn {j}");
+            }
+            // Up to five burns: opposite pairs.
+            if burns <= 5 {
+                for r in 0..runs {
+                    for j in 0..burns {
+                        let (a, b) = (sample_draws(r, runs, burns, j), sample_draws(runs - 1 - r, runs, burns, j));
+                        assert!((0..3).all(|k| a[k] == -b[k]), "{runs} runs, burn {j}, run {r}: its complement is opposite");
+                    }
+                }
+            }
+        }
     }
 }

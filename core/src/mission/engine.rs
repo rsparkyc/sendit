@@ -138,7 +138,7 @@ impl Preview {
         Self::start_with(plan, world, snap, per_step, crate::mission::dispersion::Dispersion::Actual)
     }
 
-    /// start, flying the plan's burns with the given execution errors (the map's cone samples one burn).
+    /// start, flying the plan's burns with the given execution errors (the map's error band samples the burns ahead).
     pub fn start_with(plan: &Plan, world: &mut MissionWorld<'_>, snap: &Snapshot, per_step: u32, mode: crate::mission::dispersion::Dispersion) -> Result<Preview, String> {
         let burns = crate::mission::replay::plan_burns_with(plan, world.d, mode)?;
         let t1 = plan.epoch + plan.duration;
