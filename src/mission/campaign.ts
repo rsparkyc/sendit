@@ -99,7 +99,7 @@
  *    solar-escape, jupiter-saturn 0 (the upper stage burns out; the kick
  *    stage finishes the departure)
  * Altitudes in objectives are above each body's reference (equatorial)
- * radius (altitudeBand); inclination is measured against the pole the
+ * radius (mission-file.ts); inclination is measured against the pole the
  * physics uses at that time.
  *
  * LAUNCH SITES. The player chooses the site: latitude decides the reachable
