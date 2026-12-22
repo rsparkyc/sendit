@@ -1,0 +1,26 @@
+{
+  "id": "lunar-free-return",
+  "title": "Free return",
+  "version": 5,
+  "notes": "An injection in low Earth orbit, a lunar flyby, then back to Earth's atmosphere. The delta-v budget allows the injection and early corrections of its execution error (#207).",
+  "briefing": "One injection and a correction or two: swing around the Moon and fall back into Earth’s atmosphere below 11.5 km/s, as Apollo’s free-return trajectories did. Aim the pass behind the Moon so it bends you back to Earth. The injection’s error has to be put right within the first day, when that is cheap; the budget leaves little for more. A pass that is only a little off brings you back somewhere else, so correct once more well before the Moon.",
+  "epoch": "2027-01-10T12:00Z",
+  "launch": {
+    "window": ["2027-01-10T12:00Z", "2027-03-11T12:00Z"],
+    "launcher": "falcon-9",
+    "sites": "offered",
+    "azimuth": "90 deg",
+    "altitude": "200 km"
+  },
+  "spacecraft": "lunar-probe",
+  "maxDuration": "12 days",
+  "objectives": [
+    {
+      "kind": "sequence",
+      "steps": [
+        { "kind": "flyby", "body": "moon", "minAltitude": "100 km", "maxAltitude": "20,000 km" },
+        { "kind": "reentry", "body": "earth", "maxSpeed": "11.5 km/s" }
+      ]
+    }
+  ]
+}

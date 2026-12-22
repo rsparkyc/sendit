@@ -1,0 +1,28 @@
+{
+  "id": "plane-change",
+  "title": "Plane change",
+  "version": 4,
+  "briefing": "Reach a circular orbit at {orbit}, inclined 64-66° to the equator, from Cape Canaveral on a Soyuz. Range safety stops the Cape from launching steeper than about 60°, so the last few degrees have to be turned after launch. You can steer some of the inclination in the ascent, and turn the rest in orbit; you can launch straight to {orbit}, or launch lower and climb. Each choice moves the bill between the launcher and the upper stage. Which combination is cheapest?",
+  "briefingDistances": { "orbit": { "body": "earth", "altitude": "400 km" } },
+  "epoch": "2027-01-10T12:00Z",
+  "launch": {
+    "sites": "offered",
+    "launcher": "soyuz-2-1b",
+    "azimuth": "35 deg",
+    "altitude": "400 km",
+    "parSite": "cape-canaveral"
+  },
+  "spacecraft": "plane-change-satellite",
+  "maxDuration": "1 day",
+  "objectives": [
+    {
+      "kind": "orbit",
+      "body": "earth",
+      "periapsis": { "altitude": ["350 km", "450 km"] },
+      "apoapsis": { "altitude": ["350 km", "450 km"] },
+      "inclination": ["64 deg", "66 deg"],
+      "reference": "equator",
+      "revolutions": 3
+    }
+  ]
+}

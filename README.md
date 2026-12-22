@@ -636,7 +636,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   in parallel; `schedule.ts` (pure) picks the view chunk, coverage requests from the
   planner, warp look-ahead, neighbors, the flight span and a small prefetch, and evicts
   the chunks farthest from the view under a memory budget (smaller on small devices).
-- Missions: the campaign from `src/mission/campaign.ts` plus Sandbox; a mission fixes the
+- Missions: the campaign from `src/mission/campaign.ts` (one JSON file per mission, format in
+  `docs/mission-format.md`) plus Sandbox; a mission fixes the
   spacecraft and start rules (`checkPlanConformance`); a loaded plan that does not conform
   opens in Sandbox with a notice.
 - **View settings** (`view-settings.ts`, `view-ui.ts`, persisted): how much is drawn after the last burn

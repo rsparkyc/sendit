@@ -1,7 +1,7 @@
 /**
- * Mission catalog for the picker: sandbox plus the sample missions from
- * src/mission/samples.ts, flown in the real ephemeris world. Each keeps its
- * objectives, limits and scoring; the pre-tuned burns those samples were
+ * Mission catalog for the picker: sandbox plus the campaign from
+ * src/mission/campaign.ts, flown in the real ephemeris world. Each keeps its
+ * objectives, limits and scoring; the pre-tuned burns the samples were
  * tested with (on simplified worlds) are not used: a mission starts with a
  * default launch and spacecraft and no burns, and the player solves it.
  *

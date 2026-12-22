@@ -123,8 +123,8 @@ moves to the core.
 
 ## 5. Mission data: defined in TypeScript, generated into the core
 
-**Rule.** The campaign, vehicles, launch sites and plan limits are defined in TypeScript
-(`src/mission/campaign.ts`, `vehicles.ts`, `launch.ts`, `plan.ts`, `world.ts`, with body data from
+**Rule.** The campaign, vehicles, launch sites and plan limits are defined on the TypeScript side
+(`src/mission/campaign.ts` with one JSON file per mission, `docs/mission-format.md`; `vehicles.ts`, `launch.ts`, `plan.ts`, `world.ts`, with body data from
 `src/physics/solar-system.ts`, `earth-rotation.ts`, `src/mission/ascent.ts`,
 `earth-orientation.ts` and `src/app/body-meta.ts`, and server rules from
 `server/leaderboard/check-engine.ts` and `config.ts`) and generated into

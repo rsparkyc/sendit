@@ -43,7 +43,7 @@ function at(x: Float64Array, t: number, hint: { k: number }): number[] | null {
 const VIEWS = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0.577, 0.577, 0.577], [0.707, -0.707, 0], [0, 0.6, -0.8]];
 
 /** Worst excess of the actual flight outside burn k's cone (share of the cone's width, and metres), and when. */
-function worst(plan: MissionPlan, missionId: string, k: number): { excess: number; metres: number; at: number; fill: number; partial: number } {
+function worst(plan: MissionPlan, missionId: string, k: number): { excess: number; metres: number; at: number; fill: number; partial: number; coherent: number } {
   const def = CAMPAIGN.find((m) => m.id === missionId) ?? null;
   const full = engine!.replayFull(plan, missionId, def, 6);
   const tStop = coneEnd(plan, k, full.result.finalT);
@@ -104,9 +104,11 @@ function worst(plan: MissionPlan, missionId: string, k: number): { excess: numbe
   // the fill (never bridging along the curve) has no cross-section; their lines alone show them there.
   const hf = { k: 0 };
   let partial = 0;
-  for (let i = 0; i < g.rings; i++) {
+  // Only over the coherent stretch (paths.ts CONE_COHERENT): past it the fill stops and the lines alone are drawn.
+  const end = g.coherent;
+  for (let i = 0; i < end; i++) {
     if (g.times[i] <= t0) continue;
-    if (i === 0 || i === g.rings - 1 || g.present.slice(8 * i, 8 * i + 8).some((x) => !x)) { partial++; continue; }
+    if (i === 0 || i === end - 1 || g.present.slice(8 * i, 8 * i + 8).some((x) => !x)) { partial++; continue; }
     const p = at(full.samples, g.times[i], hf);
     if (!p) continue;
     // The cone's width at that time: the largest distance between its flights there.
@@ -118,7 +120,7 @@ function worst(plan: MissionPlan, missionId: string, k: number): { excess: numbe
       fill = Math.max(fill, coneFillExcess(g, p, v.map((x) => x / n), w, [i - 3, i + 3]));
     }
   }
-  return { excess, metres, at: when, fill, partial: partial / g.rings };
+  return { excess, metres, at: when, fill, partial: partial / Math.max(1, end), coherent: end / g.rings };
 }
 
 describe.skipIf(!engine)('the uncertainty cone contains the actual flight (issue #179)', { timeout: 600_000 }, () => {
@@ -147,7 +149,7 @@ describe.skipIf(!engine)('the uncertainty cone contains the actual flight (issue
         max = Math.max(max, w.excess);
         fill = Math.max(fill, w.fill);
         partial = Math.max(partial, w.partial);
-        lines.push(`burn ${k}: ${(100 * w.excess).toFixed(3)}% of the cone's width${w.excess > 0 ? ` (${w.metres.toFixed(1)} m) at T+${(w.at / 3600).toFixed(2)} h` : ''}, fill ${(100 * w.fill).toFixed(3)}% (${(100 * w.partial).toFixed(1)}% end slices)`);
+        lines.push(`burn ${k}: ${(100 * w.excess).toFixed(3)}% of the cone's width${w.excess > 0 ? ` (${w.metres.toFixed(1)} m) at T+${(w.at / 3600).toFixed(2)} h` : ''}, fill ${(100 * w.fill).toFixed(3)}% (${(100 * w.partial).toFixed(1)}% end slices, coherent ${(100 * w.coherent).toFixed(0)}%)`);
       }
       console.log(`CONE ${c.name}: ${lines.join('; ')}`);
       expect(max, c.name).toBeLessThanOrEqual(c.tol);
