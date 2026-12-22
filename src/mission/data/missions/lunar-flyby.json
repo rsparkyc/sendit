@@ -1,0 +1,20 @@
+{
+  "id": "lunar-flyby",
+  "title": "Lunar flyby",
+  "version": 5,
+  "notes": "Fly past the Moon between 100 km and 10,000 km altitude, then keep flying (no impact).",
+  "briefing": "Fly past the Moon at {pass} without hitting it, on a Falcon 9. Launch when your site passes under the Moon’s orbital plane (from a site too far from the equator to reach that plane, into a plane through where the Moon will be), so one prograde burn of the upper stage in the parking orbit does the job; the burn’s timing sets where you meet the Moon. Launch steeply or high and the upper stage runs short: your probe has to finish the burn.",
+  "briefingDistances": { "pass": { "body": "moon", "altitude": ["100 km", "10,000 km"] } },
+  "epoch": "2027-01-10T12:00Z",
+  "launch": {
+    "window": ["2027-01-10T12:00Z", "2027-03-11T12:00Z"],
+    "launcher": "falcon-9",
+    "sites": "offered",
+    "azimuth": "90 deg",
+    "altitude": "200 km"
+  },
+  "spacecraft": "lunar-probe",
+  "maxDuration": "7 days",
+  "objectives": [{ "kind": "flyby", "body": "moon", "minAltitude": "100 km", "maxAltitude": "10,000 km" }],
+  "spheres": [{ "body": "moon", "radius": "66,100 km" }]
+}

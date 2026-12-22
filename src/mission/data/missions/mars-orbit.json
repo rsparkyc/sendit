@@ -1,0 +1,29 @@
+{
+  "id": "mars-orbit",
+  "title": "Mars orbit",
+  "version": 5,
+  "briefing": "Capture into an elliptical orbit around Mars (periapsis {peri}, apoapsis {apo}) and hold it for two revolutions. The Falcon 9 upper stage does the departure; your orbiter must keep its propellant for the capture, so every m/s the upper stage falls short comes out of the capture margin. After ten months of cruise a small midcourse correction a month out puts periapsis where you want it; then brake there.",
+  "briefingDistances": {
+    "peri": { "body": "mars", "altitude": ["200 km", "1000 km"] },
+    "apo": { "body": "mars", "altitude": ["5000 km", "40,000 km"] }
+  },
+  "epoch": "2028-11-20",
+  "launch": {
+    "sites": "offered",
+    "launcher": "falcon-9",
+    "window": ["2028-09-01", "2029-03-01"],
+    "azimuth": "90 deg",
+    "altitude": "200 km"
+  },
+  "spacecraft": "mars-orbiter",
+  "maxDuration": "400 days",
+  "objectives": [
+    {
+      "kind": "orbit",
+      "body": "mars",
+      "periapsis": { "altitude": ["200 km", "1000 km"] },
+      "apoapsis": { "altitude": ["5000 km", "40,000 km"] },
+      "revolutions": 2
+    }
+  ]
+}
