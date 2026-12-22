@@ -128,7 +128,8 @@ export class Editor {
   /** Give node i in another frame: a plan frame, or over a body's turning ground. Its three numbers stay as they are. */
   setFrame(i: number, frame: NodeFrame): void {
     if (frame.kind !== 'ground' && !this.ground[i]) return this.updateNode(i, { frame });
-    const dv = this.shownDv(i);
+    // (Turned from the ground's axes they carry rounding noise, 1e-13 m/s: a 0 stays 0.)
+    const dv = this.shownDv(i)?.map((x) => (this.ground[i] ? Math.round(x * 1e9) / 1e9 + 0 : x)) as Vec3 | undefined;
     const axes = frame.kind === 'ground' ? this.axesOf(i, frame.body) : null;
     if (!dv || (frame.kind === 'ground' && !axes)) return this.store.set({ notice: GROUND_UNKNOWN });
     this.updateNode(i, frame.kind === 'ground' ? { frame: { kind: 'inertial' }, dv: toIcrf(axes!, dv) } : { frame, dv }, null, frame.kind === 'ground' ? frame.body : '');
