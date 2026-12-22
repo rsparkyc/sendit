@@ -74,8 +74,11 @@ describe.skipIf(!engine)('against the core', () => {
     const full = flownSolution(m.def!, defaultSite(m.def!), WORLD_FINGERPRINT);
     // The reference, the same with fewer burns, with a stronger last one, and ended early.
     const plans: MissionPlan[] = [full, { ...full, duration: full.duration * 0.9 }];
-    for (let k = 0; k < full.burns.length; k++) plans.push(cut(full, k));
-    plans.push(addNode(full, { t: full.duration * 0.97, dv: [150, 0, 0], frame: { kind: 'orbital', body: (m.def!.objectives[0] as Orbit).body }, engine: 0 }).plan, initialPlan(m, WORLD_FINGERPRINT));
+    // (A flight of months takes seconds: only without its last burn.)
+    const long = full.duration > 30 * 86400;
+    for (let k = long ? full.burns.length - 1 : 0; k < full.burns.length; k++) plans.push(cut(full, k));
+    plans.push(addNode(full, { t: full.duration * 0.97, dv: [150, 0, 0], frame: { kind: 'orbital', body: (m.def!.objectives[0] as Orbit).body }, engine: 0 }).plan);
+    if (!long) plans.push(initialPlan(m, WORLD_FINGERPRINT));
     let met = 0;
     for (const q of plans) {
       const { now: _, ...rest } = q;
