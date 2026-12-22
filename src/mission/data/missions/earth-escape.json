@@ -1,6 +1,7 @@
 {
   "id": "earth-escape",
   "order": 30,
+  "chapter": "Earth orbit",
   "title": "Escape",
   "version": 5,
   "briefing": "Leave Earth for good with at least 3 km/s to spare (hyperbolic excess speed). The Soyuz upper stage gives you a strong first kick; after it separates, your own stage pushes only 5 kN, and one long burn would spend its thrust far from perigee. Split the rest over several perigee passes, raising apogee each time, so every burn happens deep in Earth’s gravity where it counts most.",

@@ -74,6 +74,8 @@ export function fail(error: ErrorCode, message: string, detail?: unknown, retryA
   return { status: STATUS[error], body, retryAfter };
 }
 
+/** A mission id, or a variant's: <mission>.<variant> (docs/mission-format.md). At most 64 characters. */
+const MISSION_ID = /^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*)?$/;
 const SUBMIT_FIELDS = ['missionId', 'missionVersion', 'plan', 'name', 'secret'] as const;
 const ME_FIELDS = ['missionId', 'missionVersion', 'secret'] as const;
 
@@ -234,7 +236,7 @@ export class Service {
     for (const k of Object.keys(o)) if (!allowed.includes(k)) return fail('unexpected-field', `unexpected field "${k.slice(0, 40)}"`);
     const oneOf = (k: string, vs: readonly string[]) => typeof o[k] === 'string' && vs.includes(o[k] as string);
     if (!oneOf('kind', CORE_KINDS) || !oneOf('mode', CORE_MODES) || !oneOf('surface', CORE_SURFACES) || !oneOf('browser', CORE_BROWSERS)) return fail('bad-request', 'kind, mode, surface or browser is not one of the known values');
-    if (!(o.missionId === null || (typeof o.missionId === 'string' && /^[a-z0-9-]{1,64}$/.test(o.missionId)))) return fail('bad-request', 'missionId must be null or a mission id');
+    if (!(o.missionId === null || (typeof o.missionId === 'string' && o.missionId.length <= 64 && MISSION_ID.test(o.missionId)))) return fail('bad-request', 'missionId must be null or a mission id');
     if (!(o.digest === null || (typeof o.digest === 'string' && /^[0-9a-f]{1,32}$/.test(o.digest)))) return fail('bad-request', 'digest must be null or hex');
     if (!(typeof o.field === 'string' && /^[\x20-\x7e]{1,200}$/.test(o.field))) return fail('bad-request', 'field must be 1-200 printable ASCII characters');
     const now = this.now();

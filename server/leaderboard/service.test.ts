@@ -712,6 +712,12 @@ describe('core-report (Rust core telemetry)', () => {
     expect(h.logs.some((l) => l.msg === 'core-report')).toBe(false);
   });
 
+  it('takes the id of a mission, a variant, the sandbox or a historical mission, and no other text', async () => {
+    const send = async (missionId: unknown) => (await new Harness().call('POST', '/api/leaderboard/core-report', { body: { ...report, missionId } })).status;
+    for (const id of [null, 'sandbox', 'historical-messenger', 'geo-from-leo', 'geo-from-leo.comsat', 'geo-from-leo.comsat-2', `${'x'.repeat(60)}.abc`]) expect(await send(id), String(id)).toBe(202);
+    for (const id of ['', '.', '-', '..', 'geo-from-leo.', '.comsat', 'geo..comsat', 'geo.comsat.b', '../etc', 'geo-.comsat', 'geo.-comsat', 'geo--leo', 'Geo.Comsat', 'geo comsat', 'geo_leo', 'geo.comsat\n', `${'x'.repeat(61)}.abc`, 7, {}]) expect(await send(id), JSON.stringify(id)).toBe(400);
+  });
+
   it('is rate-limited per address', async () => {
     const h = new Harness();
     const statuses: number[] = [];

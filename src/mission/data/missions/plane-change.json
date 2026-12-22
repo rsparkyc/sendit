@@ -1,6 +1,7 @@
 {
   "id": "plane-change",
   "order": 10,
+  "chapter": "Earth orbit",
   "title": "Plane change",
   "version": 4,
   "briefing": "Reach a circular orbit at {orbit}, inclined 64-66° to the equator, from Cape Canaveral on a Soyuz. Range safety stops the Cape from launching steeper than about 60°, so the last few degrees have to be turned after launch. You can steer some of the inclination in the ascent, and turn the rest in orbit; you can launch straight to {orbit}, or launch lower and climb. Each choice moves the bill between the launcher and the upper stage. Which combination is cheapest?",

@@ -1,6 +1,7 @@
 {
   "id": "lunar-free-return",
   "order": 50,
+  "chapter": "The Moon",
   "title": "Free return",
   "version": 5,
   "notes": "An injection in low Earth orbit, a lunar flyby, then back to Earth's atmosphere. The delta-v budget allows the injection and early corrections of its execution error (#207).",

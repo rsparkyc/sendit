@@ -34,7 +34,7 @@ import { createEngine } from '../../server/leaderboard/engine';
 import { CONFIG, Harness } from '../../server/leaderboard/test-kit';
 import { WORLD_FINGERPRINT } from '../../src/mission/world';
 import { nativeLambda } from './native-lambda';
-import { FREEZE, readFrozen, writeFrozen } from './frozen';
+import { ADD, addFrozen, FREEZE, readFrozen, writeFrozen } from './frozen';
 
 const BIN = process.env.LAMBDA_BIN;
 const ASSET = new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url).pathname;
@@ -60,10 +60,11 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
   // with a small chunk cache so evictions and rebuilds happen along the way.
   const prodRt = await nativeLambda(BIN!, { CHECKPOINTS: ASSET, MAX_CHUNKS: '6' });
   const prod = new Harness(config, { engine: createEngine({ invoke: prodRt.verifier }) });
-  let player = 0;
-  const secret = () => `parity${player++}`.padEnd(43, 'x');
+  // The TypeScript leaderboard's response to every submission, frozen (core/fixtures/frozen/lambda-parity.json).
+  type Answer = { name: string; status: number; body: Record<string, unknown> };
+  const frozen = readFrozen<Answer[]>('lambda-parity');
   const subs: { name: string; body?: unknown; raw?: string; method?: string; path?: string }[] = [];
-  const sub = (name: string, plan: string, id: string, version: string | number) => subs.push({ name, body: { missionId: id, missionVersion: version, plan, name: 'Parity', secret: secret() } });
+  const sub = (name: string, plan: string, id: string, version: string | number) => subs.push({ name, body: { missionId: id, missionVersion: version, plan, name: 'Parity' } });
   const enc = (name: string, p: MissionPlan, id: string, version: string) => {
     let s: string;
     try {
@@ -91,13 +92,15 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
       const lastB = base.burns[base.burns.length - 1];
       const extra = { ...lastB, start: lastB.start + lastB.duration + 600, duration: 30, direction: [0, 0, 1] as [number, number, number] };
       if (extra.start + 30 < base.duration) enc(`${m.id}: extra burn`, { ...base, burns: [...base.burns, extra] }, m.id, ver);
-      const o = CAMPAIGN[(CAMPAIGN.indexOf(m) + 1) % CAMPAIGN.length];
+      // The next mission, or the one that was next when this was frozen: a new mission between two others changes neither's answers.
+      const was = frozen.find((f) => f.name.startsWith(`${m.id}: plan for `))?.name.slice(`${m.id}: plan for `.length);
+      const o = CAMPAIGN.find((x) => x.id === was) ?? CAMPAIGN[(CAMPAIGN.indexOf(m) + 1) % CAMPAIGN.length];
       sub(`${m.id}: plan for ${o.id}`, s, o.id, String(o.version));
       enc(`${m.id}: fresh plan`, initialMissionPlan(m, fp), m.id, ver);
     }
   }
   const m0 = CAMPAIGN[0];
-  const ok0 = { missionId: m0.id, missionVersion: String(m0.version), plan: 'x', name: 'Parity', secret: secret() };
+  const ok0 = { missionId: m0.id, missionVersion: String(m0.version), plan: 'x', name: 'Parity', secret: 'parity'.padEnd(43, 'x') };
   subs.push(
     { name: 'not json', raw: '{nope' },
     { name: 'array body', body: [1] },
@@ -108,6 +111,12 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
     { name: 'GET submit', method: 'GET', body: ok0 },
     { name: 'unknown route', path: '/api/leaderboard/nope', body: ok0 },
   );
+  // In the frozen order, new missions last. The answers show each player, so the players are numbered in that order too.
+  const place = new Map(frozen.map((f, i) => [f.name, i]));
+  subs.sort((a, b) => (place.get(a.name) ?? Infinity) - (place.get(b.name) ?? Infinity) || 0); // (two new ones: Infinity - Infinity)
+  subs.forEach((s, i) => {
+    if (s.body && 'plan' in (s.body as object) && !('secret' in (s.body as object))) s.body = { ...(s.body as object), secret: `parity${i}`.padEnd(43, 'x') };
+  });
 
   // The frozen answers are from the release of physics model 3. The references are sent as flights of this model with the
   // same errors (carryOver), so every verdict must be the same to the bit; only a version refusal names the model.
@@ -115,11 +124,8 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
     : JSON.parse(JSON.stringify(body).replaceAll(`model ${PHYSICS_MODEL} `, 'model 3 ').replaceAll(`"model":${PHYSICS_MODEL}`, '"model":3')) as T);
   let accepted = 0;
   const mismatches: string[] = [];
-  const refrozen: { name: string; status: number; body: Record<string, unknown> }[] = [];
-  // The TypeScript leaderboard's response to every submission, frozen (core/fixtures/frozen/lambda-parity.json).
-  type Frozen = { name: string; status: number; body: Record<string, unknown> }[];
-  const frozen = readFrozen<Frozen>('lambda-parity');
-  if (!FREEZE) expect(subs.map((s) => s.name)).toEqual(frozen.map((f) => f.name));
+  const made: Answer[] = [];
+  if (!FREEZE && !ADD) expect(subs.map((s) => s.name)).toEqual(frozen.map((f) => f.name));
   try {
     for (const [i, s] of subs.entries()) {
       const method = s.method ?? 'POST';
@@ -131,8 +137,8 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
       const rs = (await rt.invoke(ev)) as Res;
       const pr = await prod.call(method, path, { raw, ip });
       // FREEZE=1 re-records the service's answers (a deliberate mission change); git diff must show only those.
-      if (FREEZE) {
-        refrozen.push({ name: s.name, status: pr.status, body: pr.body as Record<string, unknown> });
+      if (FREEZE || ADD) {
+        made.push({ name: s.name, status: pr.status, body: (FREEZE ? pr.body : as3(pr.body)) as Record<string, unknown> });
         continue;
       }
       try {
@@ -157,7 +163,12 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
     prodRt.close();
   }
   if (FREEZE) {
-    writeFrozen('lambda-parity', refrozen);
+    writeFrozen('lambda-parity', made);
+    return;
+  }
+  if (ADD) {
+    const byName = (xs: readonly Answer[]) => new Map(xs.map((x) => [x.name, x]));
+    console.log('lambda-parity.json: added', addFrozen('lambda-parity', byName(frozen), byName(made), (all) => [...all.values()]));
     return;
   }
   console.log(`lambda parity: ${subs.length} submissions, ${accepted} accepted, ${mismatches.length} mismatches`);

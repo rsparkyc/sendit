@@ -7,8 +7,9 @@
  * Each mission is written in data/missions/<id>.json (format:
  * docs/mission-format.md) and resolved by mission-file.ts, which adds the
  * generated par, limits and sites. The play order is each file's `order`;
- * mission-index.ts, generated, lists them. This file keeps the reasons behind
- * the numbers.
+ * mission-index.ts, generated, lists them. A file may offer variants of its
+ * mission; each is a complete mission here, with its own id, par and limits.
+ * This file keeps the reasons behind the numbers.
  *
  * LAUNCH VEHICLES (version 4; plane-change version 3). Every mission flies a
  * staged vehicle: a catalog launcher (vehicles.ts, unmodified, bit for bit)
@@ -114,14 +115,17 @@
  * better site scores better. plane-change stays at Cape Canaveral: its lesson
  * is the Cape's corridor.
  */
-import { resolveMissions } from './mission-file';
+import { listMissions, resolveMissions, type MissionListing } from './mission-file';
 import { MISSION_FILES } from './mission-index';
 import type { CompleteMission } from './objectives';
 
 export { utcTdb } from './mission-file';
 
-/** The campaign in play order (rising difficulty). */
+/** The campaign in play order (rising difficulty), every variant included. */
 export const CAMPAIGN: readonly CompleteMission[] = resolveMissions(MISSION_FILES);
+
+/** The missions as the game lists them, in play order: one entry per mission file, with its chapter and its variants. */
+export const CAMPAIGN_LISTING: readonly MissionListing[] = listMissions(MISSION_FILES);
 
 /** A campaign mission by id. */
 export function campaignMission(id: string): CompleteMission | undefined {

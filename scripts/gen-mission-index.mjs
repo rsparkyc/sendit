@@ -5,16 +5,19 @@
 //
 //   node scripts/gen-mission-index.mjs          write it
 //   node scripts/gen-mission-index.mjs --check  exit 1 if it is out of date
-//   node scripts/gen-mission-index.mjs --ids    print the mission ids in play order; write nothing
+//   node scripts/gen-mission-index.mjs --ids    print the mission ids in play order, every variant's too; write nothing
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const DIR = new URL('../src/mission/data/missions/', import.meta.url);
 const OUT = new URL('../src/mission/mission-index.ts', import.meta.url);
 const files = readdirSync(DIR).filter((f) => f.endsWith('.json')).map((file) => {
-  const { order } = JSON.parse(readFileSync(new URL(file, DIR), 'utf8'));
+  const { order, variants } = JSON.parse(readFileSync(new URL(file, DIR), 'utf8'));
   // The loader checks the rest of the file; without this the sort would be meaningless.
   if (typeof order !== 'number') throw new Error(`${file}: order: expected a number, got ${JSON.stringify(order)}`);
-  return { file, id: file.slice(0, -'.json'.length), order };
+  const id = file.slice(0, -'.json'.length);
+  // As src/mission/mission-variants.ts: the default variant has the mission's id, the others <mission>.<variant>.
+  const ids = Array.isArray(variants) ? variants.map((v) => (v?.default === true ? id : `${id}.${v?.id}`)) : [id];
+  return { file, id, ids, order };
 }).sort((a, b) => a.order - b.order || (a.file < b.file ? -1 : 1));
 
 const name = (id) => `m_${id.replace(/[^a-z0-9]/gi, '_')}`;
@@ -29,7 +32,7 @@ ${files.map((f) => `  ['${f.file}', ${name(f.id)}],`).join('\n')}
 ];
 `;
 
-if (process.argv.includes('--ids')) console.log(files.map((f) => f.id).join('\n'));
+if (process.argv.includes('--ids')) console.log(files.flatMap((f) => f.ids).join('\n'));
 else {
   let current = '';
   try { current = readFileSync(OUT, 'utf8'); } catch { /* not written yet */ }

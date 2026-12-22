@@ -1,6 +1,8 @@
 {
   "id": "geo-from-leo",
   "order": 20,
+  "chapter": "Earth orbit",
+  "view": { "frame": "surface", "body": "earth" },
   "title": "Geostationary",
   "version": 5,
   "notes": "From a low Earth orbit to geostationary orbit (radius 42,164 km): near-circular, near-equatorial, held for 3 revolutions.",

@@ -54,7 +54,7 @@ export function siteSummary(def: MissionDefinition, site: string): string | null
   // Limits are whole m/s (rounded up to 10 m/s): no false decimal.
   return `Reference ${fmtDv(o.deltaV)}, ${d(o.time)} · limits ${fmtDv(o.maxDeltaV)}, ${d(o.maxTime)}`;
 }
-import { conformance, craftPerformance, launchOf, missionById, MISSIONS, SPACECRAFT_PRESETS } from './missions';
+import { conformance, craftPerformance, launchOf, LISTED, missionById, MISSIONS, SPACECRAFT_PRESETS, type MissionEntry } from './missions';
 import { budget, dvMagnitude, elementsFromState, nodesOf, nodePrecision, separationOffer, separationRefusal, separationsOf, stageAt, stateFromElements, type OrbitElements, type Vec3 } from './nodes';
 import { stageRows } from './vehicle';
 import { burnLabel, NAME_MAX } from './node-names';
@@ -134,6 +134,7 @@ function row(label: string, ...children: (Node | string)[]): HTMLElement {
 export class MissionPanel {
   readonly root: HTMLElement;
   private readonly sel = el('select', { title: 'Mission', className: 'mission-select' });
+  private readonly variant = el('select', { title: 'Variant of this mission: each has its own limits, par and leaderboard', className: 'variant-select', ariaLabel: 'Variant' });
   private readonly blurb = el('div', { className: 'blurb' });
   private readonly objectives = el('ul', { className: 'objectives' });
   private readonly score = el('div', { className: 'score' });
@@ -142,27 +143,32 @@ export class MissionPanel {
   private readonly par = el('div', { className: 'hint' });
 
   constructor(private readonly ctx: UiContext) {
-    // Grouped by chapter, in campaign order (a progression).
-    let group: HTMLElement | null = null;
-    for (const m of MISSIONS) {
-      if (!group || group.getAttribute('label') !== m.chapter) {
+    // Grouped by chapter, in campaign order (a progression). One entry per mission, whatever its variants.
+    const groups = new Map<string, HTMLElement>();
+    for (const m of LISTED) {
+      let group = groups.get(m.chapter);
+      if (!group) {
         group = el('optgroup', { label: m.chapter });
+        groups.set(m.chapter, group);
         this.sel.append(group);
       }
       group.append(el('option', { value: m.id, textContent: m.title }));
     }
-    this.sel.onchange = () => {
-      if (ctx.store.get().plan.burns.length > 0 && !missionById(ctx.store.get().missionId)?.historical && !confirm('Start this mission with a fresh plan? The current plan stays in its share link only.')) {
-        this.sel.value = ctx.store.get().missionId;
+    const choose = (sel: HTMLSelectElement, current: (m: MissionEntry) => string) => {
+      const now = missionById(ctx.store.get().missionId) ?? MISSIONS[0];
+      if (ctx.store.get().plan.burns.length > 0 && !now.historical && !confirm('Start this mission with a fresh plan? The current plan stays in its share link only.')) {
+        sel.value = current(now);
         return;
       }
-      ctx.editor.selectMission(this.sel.value);
+      ctx.editor.selectMission(sel.value);
     };
+    this.sel.onchange = () => choose(this.sel, (m) => m.mission);
+    this.variant.onchange = () => choose(this.variant, (m) => m.id);
     const reset = el('button', { className: 'btn small', textContent: 'Reset plan', title: 'Default launch and spacecraft, no burns, not yet flown' });
     reset.onclick = () => {
       if (confirm('Discard the current plan?')) ctx.editor.selectMission(ctx.store.get().missionId);
     };
-    this.root = section('Mission', 'mission', this.notice, el('div', { className: 'row' }, this.sel, reset), this.blurb, this.objectives, this.rules, this.score, this.par);
+    this.root = section('Mission', 'mission', this.notice, el('div', { className: 'row' }, this.sel, reset), this.variant, this.blurb, this.objectives, this.rules, this.score, this.par);
     ctx.store.subscribe((s, p) => this.render(s, p));
     onDistanceMode(() => this.render(ctx.store.get(), null));
     this.render(ctx.store.get(), null);
@@ -188,7 +194,11 @@ export class MissionPanel {
     }
     if (!p || s.missionId !== p.missionId) {
       const m = missionById(s.missionId);
-      setValue(this.sel, s.missionId);
+      setValue(this.sel, m?.mission ?? s.missionId);
+      const variants = m?.variants ?? [];
+      this.variant.style.display = variants.length ? '' : 'none';
+      this.variant.replaceChildren(...variants.map((v) => el('option', { value: v.id, textContent: [v.title, ...v.facts].join(' · ') })));
+      this.variant.value = s.missionId;
       setText(this.blurb, m?.def ? briefingText(m.def, briefingDistance) : (m?.blurb ?? ''));
       setSummary(this.root, m?.title ?? '');
     }

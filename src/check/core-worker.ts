@@ -12,12 +12,11 @@
  * model-4 flights of src/fixtures/seeded-replay.ts (mission options:
  * their spheres, stopOnAtmosphere, vehicle ascents).
  */
-import { CAMPAIGN, initialMissionPlan, makePlan, WORLD_FINGERPRINT, type MissionPlan } from '../app/mission-layer';
+import { CAMPAIGN, makePlan, WORLD_FINGERPRINT } from '../app/mission-layer';
 import { canonicalDigest } from '../fixtures/canonical';
+import { checkCases, type CheckCase } from '../fixtures/check-cases';
 import frozen from '../fixtures/core-check.json';
-import * as M2 from '../fixtures/model2-replay';
 import * as SEEDED from '../fixtures/seeded-replay';
-import * as STAGED from '../fixtures/staged-replay';
 import { onCore } from './load-core';
 
 export type { CoreCheckInput } from './load-core';
@@ -41,14 +40,10 @@ export interface CoreCheckResult {
   moduleBytes: number;
 }
 
-/** The check page's cases, in the order of src/fixtures/core-check.json. */
-function cases(fp: string): { name: string; plan: MissionPlan; missionId: string; pin?: { digest: string; full: string } }[] {
-  // Frozen with physics model 3 (burn errors from a hash of each burn).
-  const of3 = (plan: MissionPlan): MissionPlan => ({ ...plan, model: 3 });
+/** The check page's cases: those of src/fixtures/core-check.json, then the seeded flights with their own pins. */
+function cases(fp: string): (CheckCase & { pin?: { digest: string; full: string } })[] {
   return [
-    { name: 'model2 (sandbox)', plan: of3(makePlan({ ...M2.PLAN, data: fp })), missionId: 'sandbox' },
-    { name: 'staged (sandbox)', plan: of3(makePlan({ ...STAGED.PLAN, data: fp })), missionId: 'sandbox' },
-    ...CAMPAIGN.filter((m) => m.maxDuration <= 12 * 86400).map((m) => ({ name: `${m.id} initial plan`, plan: of3(initialMissionPlan(m, fp)), missionId: m.id })),
+    ...checkCases(fp),
     // Physics model 4: errors from the seeds in the plan (src/fixtures/seeded-replay.ts).
     { name: 'seeded, flown to the end', plan: { ...makePlan({ ...SEEDED.PLAN, data: fp }), model: SEEDED.MODEL }, missionId: 'sandbox', pin: { digest: SEEDED.DIGEST, full: SEEDED.FULL } },
     { name: 'seeded, burn 2 not fired', plan: { ...makePlan({ ...SEEDED.HALF_PLAN, data: fp }), model: SEEDED.MODEL }, missionId: 'sandbox', pin: { digest: SEEDED.HALF_DIGEST, full: SEEDED.HALF_FULL } },

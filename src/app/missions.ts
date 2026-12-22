@@ -7,7 +7,8 @@
  *
  * Also: spacecraft presets and plan factories. Pure.
  */
-import { CAMPAIGN, checkPlanConformance, DEFAULT_ASCENT_TIME_S, initialMissionPlan, launchToParams, makePlan, type CompleteMission, type ConformanceIssue, type MissionPlan, type Spacecraft } from './mission-layer';
+import { CAMPAIGN, CAMPAIGN_LISTING, checkPlanConformance, DEFAULT_ASCENT_TIME_S, initialMissionPlan, launchToParams, makePlan, type CompleteMission, type ConformanceIssue, type MissionPlan, type Spacecraft, vehicleSpec } from './mission-layer';
+import { fmtForce, fmtMass } from './numfmt';
 import { calendarToTdb, DAY } from './time';
 import { carryOver, encodePlan, HISTORICAL, type HistoricalMission } from './mission-layer';
 
@@ -33,6 +34,14 @@ export interface LaunchDefaults {
   altitudeM: number;
 }
 
+/** One variant of a mission, as the picker shows it. */
+export interface MissionVariant {
+  id: string;
+  title: string;
+  /** What sets it apart from the mission's other variants: launcher, spacecraft mass and thrust, those that differ. */
+  facts: readonly string[];
+}
+
 export interface MissionEntry {
   id: string;
   title: string;
@@ -47,18 +56,28 @@ export interface MissionEntry {
   craft: Spacecraft;
   /** A historical mission: a pre-built plan to watch, view-only, never scored. */
   historical?: HistoricalMission;
+  /** The mission this is a variant of, by the id of its default variant (that one is what the mission list shows); own id for anything else. */
+  mission: string;
+  /** Every variant of that mission, this one included; empty for a mission without a choice. */
+  variants: readonly MissionVariant[];
+  /** The body whose surface frame the map opens in; null: the frame is left as it is. */
+  surfaceView: string | null;
 }
 
 const JAN_2027 = calendarToTdb({ year: 2027, month: 1, day: 10, hour: 12, minute: 0, second: 0 });
 
-/** Chapter of a campaign mission, from where it goes. */
-function chapterOf(m: CompleteMission, index: number): string {
-  if (index < 3) return 'Earth orbit';
-  if (/lunar|moon/.test(m.id)) return 'The Moon';
-  return 'Interplanetary';
+/** A mission's variants with the facts that tell them apart; [] when there is only one. */
+export function variantChoices(listing: (typeof CAMPAIGN_LISTING)[number], defs: readonly CompleteMission[]): MissionVariant[] {
+  if (listing.variants.length < 2) return [];
+  const rows = listing.variants.map((v) => {
+    const { wetMass, engines } = defs.find((m) => m.id === v.id)!.spacecraft;
+    // "Ariane 5 ECA (approximate)": the note is for the vehicle's own panel.
+    return [vehicleSpec(v.launcher).name.replace(/ \([^)]*\)$/, ''), fmtMass(wetMass), engines.map((e) => fmtForce(e.thrust)).join(' + ')];
+  });
+  return listing.variants.map((v, i) => ({ id: v.id, title: v.title!, facts: rows[i].filter((fact, k) => rows.some((r) => r[k] !== fact)) }));
 }
 
-/** Sandbox, then the campaign in its authored order (a progression). */
+/** Sandbox, then the campaign in its authored order (a progression), a mission's variants together. The mission list shows LISTED. */
 export const MISSIONS: readonly MissionEntry[] = [
   {
     id: 'sandbox',
@@ -69,20 +88,27 @@ export const MISSIONS: readonly MissionEntry[] = [
     launch: { site: 'cape-canaveral', time: JAN_2027, azimuthDeg: 90, altitudeM: 200e3 },
     duration: 10 * DAY,
     craft: SPACECRAFT_PRESETS[0].craft,
+    mission: 'sandbox',
+    variants: [],
+    surfaceView: null,
   },
-  ...CAMPAIGN.map((m, i): MissionEntry => {
+  ...CAMPAIGN_LISTING.flatMap((l, i) => l.variants.map((v): MissionEntry => {
+    const m = CAMPAIGN.find((x) => x.id === v.id)!;
     const st = m.start;
     return {
       id: m.id,
       title: `${i + 1}. ${m.title}`,
       def: m,
       blurb: m.briefing,
-      chapter: chapterOf(m, i),
+      chapter: l.chapter,
       launch: st.kind === 'launch' ? { site: st.site, time: m.epoch, azimuthDeg: st.azimuthDeg, altitudeM: st.altitudeM } : { site: 'cape-canaveral', time: m.epoch, azimuthDeg: 90, altitudeM: 200e3 },
       duration: m.maxDuration,
       craft: m.spacecraft,
+      mission: l.id,
+      variants: variantChoices(l, CAMPAIGN),
+      surfaceView: l.surfaceView,
     };
-  }),
+  })),
   ...HISTORICAL.map((h): MissionEntry => {
     const st = h.plan.start;
     return {
@@ -95,9 +121,15 @@ export const MISSIONS: readonly MissionEntry[] = [
       duration: h.plan.duration,
       craft: h.plan.spacecraft,
       historical: h,
+      mission: `historical-${h.id}`,
+      variants: [],
+      surfaceView: null,
     };
   }),
 ];
+
+/** What the mission list shows: one entry per mission, its default variant. */
+export const LISTED: readonly MissionEntry[] = MISSIONS.filter((m) => m.id === m.mission);
 
 /** True for a historical mission (view-only). */
 export function isHistorical(id: string): boolean {

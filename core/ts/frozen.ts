@@ -11,12 +11,15 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { canonical } from '../../src/fixtures/canonical';
+import { addOnly } from '../../src/fixtures/frozen-add';
 
 export { canonical };
 
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 /** FREEZE=1: (re)write the frozen files instead of checking against them. Only meaningful from a trusted engine. */
 export const FREEZE = ENV.FREEZE === '1';
+/** FREEZE=add (scripts/add-frozen.sh): write the answers of new missions after the frozen ones, which must all come out as they are. */
+export const ADD = ENV.FREEZE === 'add';
 
 export function digest(v: unknown): string {
   return createHash('sha256').update(canonical(v)).digest('hex');
@@ -33,4 +36,11 @@ export function readFrozen<T>(name: string): T {
 
 export function writeFrozen(name: string, value: unknown): void {
   writeFileSync(new URL(`${name}.json`, DIR), `${JSON.stringify(value, null, 1)}\n`);
+}
+
+/** Add the answers of `made` that belong to new missions to the frozen file, or throw and write nothing (src/fixtures/frozen-add.ts). Returns the names added. */
+export function addFrozen<T>(name: string, frozen: ReadonlyMap<string, T>, made: ReadonlyMap<string, T>, toFile: (all: ReadonlyMap<string, T>) => unknown): string[] {
+  const all = addOnly(`${name}.json`, frozen, made);
+  if (all.size > frozen.size) writeFrozen(name, toFile(all));
+  return [...all.keys()].slice(frozen.size);
 }

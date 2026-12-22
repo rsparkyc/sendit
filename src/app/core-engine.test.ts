@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { CAMPAIGN, carryOver, initialMissionPlan, makePlan, WORLD_FINGERPRINT, type MissionPlan } from './mission-layer';
+import { CAMPAIGN, carryOver, makePlan, WORLD_FINGERPRINT, type MissionPlan } from './mission-layer';
 import { loadTestCore } from './core-test-module';
 import { canonicalDigest } from '../fixtures/canonical';
+import { checkCases } from '../fixtures/check-cases';
 import frozen from '../fixtures/core-check.json';
 import { solutionPlan } from '../../test/helpers/campaign-solutions';
 import { bandRuns, positionAt } from './ahead';
@@ -14,22 +15,12 @@ import { SOLUTIONS } from '../../test/helpers/campaign-solutions';
 // core/scripts/test.sh runs it with CORE_WASM for the scalar and the SIMD module.
 const engine = await loadTestCore();
 
-/** The check page's cases (src/check/core-worker.ts), pinned in src/fixtures/core-check.json. */
-export function checkCases(fp: string): { name: string; plan: MissionPlan; missionId: string }[] {
-  // Frozen with physics model 3 (burn errors from a hash of each burn).
-  const of3 = (plan: MissionPlan): MissionPlan => ({ ...plan, model: 3 });
-  return [
-    { name: 'model2 (sandbox)', plan: of3(makePlan({ ...M2.PLAN, data: fp })), missionId: 'sandbox' },
-    { name: 'staged (sandbox)', plan: of3(makePlan({ ...STAGED.PLAN, data: fp })), missionId: 'sandbox' },
-    ...CAMPAIGN.filter((m) => m.maxDuration <= 12 * 86400).map((m) => ({ name: `${m.id} initial plan`, plan: of3(initialMissionPlan(m, fp)), missionId: m.id })),
-  ];
-}
-
 describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () => {
   it('flies the pinned fixtures and short campaign plans to the frozen V8 results, bit for bit', async () => {
     expect(frozen.data).toBe(WORLD_FINGERPRINT);
     const cases = checkCases(WORLD_FINGERPRINT);
-    expect(cases.map((c) => c.name)).toEqual(Object.keys(frozen.cases));
+    // A new mission: scripts/add-frozen.sh adds its case.
+    expect(cases.map((c) => c.name).sort()).toEqual(Object.keys(frozen.cases).sort());
     for (const c of cases) {
       const def = CAMPAIGN.find((m) => m.id === c.missionId) ?? null;
       const want = frozen.cases[c.name as keyof typeof frozen.cases];

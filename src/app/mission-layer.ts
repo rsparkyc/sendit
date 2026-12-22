@@ -14,11 +14,11 @@ import { ascentCore } from './core-ascent';
 import { launchGeometry } from '../mission/launch';
 import type { BurnReport, LaunchInsertion, Outcome, ReplayOptions, ReplayResult } from '../mission/replay';
 import { SAMPLE_MISSIONS } from '../mission/samples';
-import { PARKING_BAND, VEHICLES, catalogStages, type VehicleSpec } from '../mission/vehicles';
+import { PARKING_BAND, VEHICLES, catalogStages, vehicleSpec, type VehicleSpec } from '../mission/vehicles';
 import { OLD_VERSION_MESSAGE } from '../mission/objectives';
 import { snapSeparationTime, stagingIssues } from '../mission/plan';
 import { BODY_DATA } from './physics';
-import { CAMPAIGN } from '../mission/campaign';
+import { CAMPAIGN, CAMPAIGN_LISTING } from '../mission/campaign';
 import { HISTORICAL, type HistoricalMission, type HistoricalEvent } from '../mission/historical';
 import type { EventKind, TrajectoryEvent } from '../mission/events';
 import { PHYSICS_MODEL, WORLD_FINGERPRINT } from '../mission/world';
@@ -34,10 +34,10 @@ export function earthOrientation(t: number, out: Float64Array): number {
 
 export {
   allowedSites, briefingText, missionForSite, siteOption,
-  CAMPAIGN, DEFAULT_ASCENT_TIME_S, LAUNCH_SITES, LIMITS, PAR_SCORE, initialMissionPlan, missionReplayOptions, validatePlanIssues, PHYSICS_MODEL, PLAN_FORMAT, PlanError, SAMPLE_MISSIONS,
+  CAMPAIGN, CAMPAIGN_LISTING, DEFAULT_ASCENT_TIME_S, LAUNCH_SITES, LIMITS, PAR_SCORE, initialMissionPlan, missionReplayOptions, validatePlanIssues, PHYSICS_MODEL, PLAN_FORMAT, PlanError, SAMPLE_MISSIONS,
   asymptotePlaneNormals, azimuthAllowed, azimuthForInclination, checkPlanConformance, stellarDay, decodePlan, encodePlan, geocentricLatitudeDeg, groundRelativeAzimuthDeg,
   launchFromParams, launchPlane, launchSite, launchToParams, makePlan, orbitNormalOf, planeCrossings, simulationStartOffset, validatePlan, isVehicleLaunch, vehicleStages,
-  HISTORICAL, VEHICLES, PARKING_BAND, catalogStages, OLD_VERSION_MESSAGE, snapSeparationTime, WORLD_FINGERPRINT, carryOver, randomSeed,
+  HISTORICAL, VEHICLES, PARKING_BAND, catalogStages, vehicleSpec, OLD_VERSION_MESSAGE, snapSeparationTime, WORLD_FINGERPRINT, carryOver, randomSeed,
 };
 export type { SeedSource };
 export type { VehicleSpec, HistoricalMission, HistoricalEvent };

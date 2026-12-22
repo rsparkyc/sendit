@@ -92,7 +92,8 @@ under `core/fixtures/frozen/`, so the vectors no longer need the TypeScript to e
   engine's evaluation, conformance and verifier against those tables, so a later mission
   change (a new version, new limits) does not invalidate it; the current tables are pinned
   by `engine-full.json` and `lambda-parity.json`, which a mission change re-records
-  (`FREEZE=1`).
+  (`FREEZE=1`) and a new mission or variant is added to (`scripts/add-frozen.sh`, which
+  refuses to change what is there).
 - `engine-full.json`, `planner.json`, `lambda-parity.json`: the end-to-end references
   the TypeScript gave (`core/ts/frozen.ts`: a SHA-256 of a bit-exact canonical form of
   every replay result, evaluation and sample of the engine-full corpus; of every planner
