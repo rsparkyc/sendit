@@ -14,6 +14,8 @@ import { coreModule } from './core-module';
 import { installAscentCore, sandboxSpheres } from './core-ascent';
 import { ATMOSPHERE_HEIGHT } from '../mission/world';
 import { LiveEvents, previewEvents } from './live-events';
+import { afterEdit, clearOf, follow, identify, loadLocks, sameLock, saveLocks, whichOne, type Lock, type LockPoint, type Rect, type Span } from './locks';
+import { LockLabels } from './lock-labels';
 import type { TrajectoryEvent } from './mission-layer';
 import './style.css';
 import { deriveMeta } from './body-meta';
@@ -265,7 +267,7 @@ const labels = new Labels(overlay, (key, x, y) => {
     return [{ key: it.key, x: p.x, y: p.y }];
   });
   return dotUnderTap(dots, x - rect.left, y - rect.top, touch ? DOT_TAP_RADIUS.touch : DOT_TAP_RADIUS.mouse);
-});
+}, (key) => menuAt(key));
 /** What a single click on a label (or the map near one) does. */
 function labelPick(key: string): void {
   const lay = lastLayout.find((p) => p.key === key);
@@ -280,7 +282,7 @@ function labelPick(key: string): void {
     if (!c) return;
     const t = c.t;
     store.set({ t, paused: true, loadingTarget: t });
-    showTapPop(t - store.get().plan.epoch, at.x, at.y, `${c.ascending ? 'Ascending' : 'Descending'} node: the orbit crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination. A plane change is cheapest here.`);
+    showTapPop(t - store.get().plan.epoch, at.x, at.y, `${c.ascending ? 'Ascending' : 'Descending'} node: the orbit crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination. A plane change is cheapest here.`, lockButtons(key));
     return;
   }
   if (key.startsWith('site:') || key.startsWith('ax') || key.startsWith('lp:')) {
@@ -302,7 +304,7 @@ function labelPick(key: string): void {
     const ev = bestEstimate(store.get())?.result.events[i];
     if (ev) store.set({ selectedEvent: i, t: ev.t, paused: true, loadingTarget: ev.t });
     const x = listed.find((y) => y.index === i);
-    if (x && document.documentElement.classList.contains('touch')) showTapPop(null, at.x, at.y, eventExplain(x, bodyName));
+    if (x) showTapPop(null, at.x, at.y, eventExplain(x, bodyName), lockButtons(key));
   } else store.set({ focus: Number(key) });
 }
 /** Screen position of a label's anchor point (for popovers). */
@@ -979,13 +981,15 @@ tapPop.hidden = true;
 hudRoot.append(tapPop);
 let tapPick: { t: number; x: number; y: number } | null = null;
 function hideTapPop(): void {
+  popKey = null;
   tapPop.hidden = true;
   tapPick = null;
   hoverHide();
 }
 /** Popover at a screen point: a sentence (optional) and, for a trajectory time t (mission time), its readout and "Add node here". */
-function showTapPop(t: number | null, x: number, y: number, text?: string): void {
+function showTapPop(t: number | null, x: number, y: number, text?: string, extra: HTMLElement[] = []): void {
   tapPick = t === null ? null : { t, x, y };
+  if (!extra.length) popKey = null;
   const kids: HTMLElement[] = [];
   const head = el('div', { className: 'tp-head' });
   const close = el('button', { className: 'tp-close', type: 'button', textContent: '✕', ariaLabel: 'Dismiss' });
@@ -1025,6 +1029,7 @@ function showTapPop(t: number | null, x: number, y: number, text?: string): void
     };
     if (!past) kids.push(add);
   }
+  kids.push(...extra);
   tapPop.replaceChildren(...kids);
   tapPop.hidden = false;
   placeTapPop(x, y);
@@ -1051,10 +1056,17 @@ const mapInput = new MapInput(canvas, {
   },
   // A click never adds a node: on the trajectory it picks that point (select, then "Add node here" or N / Enter);
   // near a marker it goes to the marker, by the same precedence as a double click (pick.ts). Bodies have no single-click action.
+  menu: (x, y, type) => mapMenu(x, y, type !== 'mouse'),
   tap: (x, y, type) => mapTap(x, y, type),
   doubleTap: (x, y, type) => focusAt(x, y, type !== 'mouse'),
 });
 
+/** Right click on the map: the event marker there, else a cluster that may hold one. */
+function mapMenu(x: number, y: number, touch: boolean): void {
+  const near = candidatesAt(x, y, touch, false);
+  const c = pickTarget(near.filter((q) => /^(ev|pn):/.test(q.key))) ?? pickTarget(near.filter((q) => q.kind !== 'trajectory'));
+  if (c) menuAt(c.key);
+}
 function mapTap(x: number, y: number, type: string): void {
     const c = pickTarget(candidatesAt(x, y, type !== 'mouse', false));
     if (!c || c.kind === 'trajectory') labels.expanded = null; // a tap away from an expanded cluster folds it
@@ -1315,7 +1327,8 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 // In-map maneuver gizmo on the selected node (gizmo.ts): axis handles change delta-v, the center grip the burn time.
-const gizmo = new ManeuverGizmo({
+const gizmo: ManeuverGizmo = new ManeuverGizmo({
+  menu: (x, y) => mapMenu(x, y, false),
   node(i) {
     const plan = store.get().plan;
     const info = nodesOf(plan)[i];
@@ -1512,6 +1525,13 @@ window.addEventListener('keydown', (e) => {
       return;
     case 'deleteNode': e.preventDefault(); if (i !== null) editor.removeNode(i); return;
     case 'help': hud.showKeys(); return;
+    case 'lockLabel': {
+      const row = (e.target as HTMLElement).closest?.<HTMLElement>('[data-marker]')?.dataset.marker;
+      const key = row ?? popKey ?? (s.selectedEvent !== null ? `ev:${s.selectedEvent}` : null);
+      if (key) toggleLock(key);
+      return;
+    }
+    case 'unlockAll': unlockAll(); return;
     case 'fullscreen': if (fullscreenBtn) { e.preventDefault(); void toggleFullscreen(); } return;
     case 'clearSelection':
       hideTapPop();
@@ -2005,6 +2025,7 @@ function nodeCenter(): number {
 }
 function computeCrossings(): void {
   crossingsDirty = false;
+  locksDirty = true;
   crossings = [];
   crossingPos = [];
   const r = bestEstimate(store.get());
@@ -2014,7 +2035,7 @@ function computeCrossings(): void {
   const target = plane === 'equator' || plane === 'ecliptic' ? -1 : bodyIndex(plane);
   crossingLabel = plane === 'ecliptic' ? 'the ecliptic' : plane === 'equator' || target === center ? `${BODIES[center].name}'s equator` : `${BODIES[target]?.name ?? plane}'s orbital plane`;
   const usePlane = target === center ? 'equator' : plane;
-  if (!r || !trajectory || !viewSettings.showNodes) return;
+  if (!r || !trajectory || !(viewSettings.showNodes || locks.some((l) => l.lock.kind === 'asc' || l.lock.kind === 'desc'))) return;
   const R = soi.get(BODIES[center].id) ?? Infinity;
   const bp = new Float64Array(3 * n);
   const bv = new Float64Array(3 * n);
@@ -2050,7 +2071,7 @@ function computeCrossings(): void {
     toFrame(f, st, 0, q, 0);
     return q;
   });
-  eventsPanel.setCrossings(crossings, r.plan.epoch, crossingLabel);
+  if (viewSettings.showNodes) eventsPanel.setCrossings(crossings, r.plan.epoch, crossingLabel);
   nodeSummaryCenter = BODIES[center].name;
   nodeSummary();
 }
@@ -2113,6 +2134,197 @@ function projectedAxes(i: number): ScreenAxis[] | null {
   return gzAxes;
 }
 
+// Locked labels (locks.ts, lock-labels.ts).
+interface LockRun { id: number; lock: Lock; text: string; title: string; color: string; pos: Float64Array | null; key: string | null; none: boolean; old: boolean }
+interface MapPoint extends LockPoint { key: string; text: string; title: string; color: string }
+let lockIds = 0;
+const lockRun = (lock: Lock): LockRun => ({ id: ++lockIds, lock, text: '', title: '', color: MAP.event, pos: null, key: null, none: false, old: false });
+let locks: LockRun[] = loadLocks(store.get().missionId).map(lockRun);
+let locksDirty = true;
+/** The points and burns they were last found among; null: not yet for this plan (a mission was opened, or the page). */
+let lockSeen: { points: readonly MapPoint[]; burns: readonly Span[] } | null = null;
+/** The marker the popup is about. */
+let popKey: string | null = null;
+const lockLabels = new LockLabels(overlay, canvas, {
+  pick: (id) => {
+    const l = locks.find((x) => x.id === id);
+    if (!l || !l.key) return;
+    const t = store.get().plan.epoch + l.lock.t;
+    store.set({ t, paused: true, loadingTarget: t, ...(l.key.startsWith('ev:') ? { selectedEvent: Number(l.key.slice(3)) } : {}) });
+    showTapPop(null, l.lock.x + 40, l.lock.y, l.title, lockButtons(l.key));
+  },
+  unlock: (id) => setLocks(locks.filter((x) => x.id !== id)),
+  moved: (id, x, y) => {
+    const l = locks.find((q) => q.id === id);
+    if (!l) return;
+    const a = lockArea();
+    // (Not beyond the edge, or it would have to be dragged back by as much before it moves again.)
+    l.lock = { ...l.lock, x: Math.max(a.x, Math.min(a.x + a.w - 20, x)), y: Math.max(a.y, Math.min(a.y + a.h - 10, y)) };
+    setLocks(locks);
+  },
+});
+let lockAreaNow: Rect | null = null;
+layout.onChange(() => { lockAreaNow = null; viewDirty = true; });
+window.addEventListener('resize', () => { lockAreaNow = null; viewDirty = true; });
+/** The part of the map no panel covers. */
+function lockArea(): Rect {
+  if (!lockAreaNow) {
+    const f = layout.freeRect();
+    lockAreaNow = { x: f.left + 6, y: f.top + 6, w: window.innerWidth - f.left - f.right - 12, h: window.innerHeight - f.top - f.bottom - 12 };
+  }
+  return lockAreaNow;
+}
+function setLocks(next: LockRun[]): void {
+  const nodes = (l: LockRun[]) => l.some((x) => x.lock.kind === 'asc' || x.lock.kind === 'desc');
+  if (!viewSettings.showNodes && nodes(next) !== nodes(locks)) crossingsDirty = true;
+  locks = next;
+  locksDirty = viewDirty = true;
+  saveLocks(store.get().missionId, locks.map((x) => x.lock));
+}
+const unlockAll = () => { hideTapPop(); setLocks([]); };
+store.subscribe((s, p) => {
+  if (s.missionId === p.missionId) return;
+  locks = loadLocks(s.missionId).map(lockRun);
+  lockSeen = null;
+  locksDirty = viewDirty = true;
+});
+
+/** Every point a label can be locked to on the flight shown, by time, and the flight's burns. */
+function lockPoints(r: NonNullable<AppState['replay']>): { points: MapPoint[]; burns: Span[] } {
+  const e = r.plan.epoch;
+  const evs = listed.length < 400 ? listed : listEvents(r.result.events, soi, { failureKinds: failureKinds(), targets: eventTargets(), max: Infinity, dominant: (t) => dominantBody(t - e) });
+  const spread = store.get().spread;
+  const points: MapPoint[] = evs.map((x) => ({
+    kind: x.role === 'closest' ? 'closest' : x.ev.kind, body: x.ev.body, t: x.ev.t - e, key: `ev:${x.index}`,
+    text: `${eventMarker(x, bodyName)}${r.preview === null && (x.role === 'closest' || x.ev.kind === 'periapsis') ? spreadText(spreadOf(spread, x.ev), x.ev.altitude) : ''}`,
+    title: eventExplain(x, bodyName), color: x.failure ? MAP.failure : x.role === 'closest' ? MAP.closest : MAP.event,
+  }));
+  crossings.forEach((c, k) => points.push({
+    kind: c.ascending ? 'asc' : 'desc', body: '', t: c.t - e, key: `pn:${k}`, text: `${c.ascending ? 'AN' : 'DN'} ${c.inclinationDeg.toFixed(2)}°`,
+    title: `${c.ascending ? 'Ascending' : 'Descending'} node: crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination.`, color: MAP.planeNode,
+  }));
+  return { points: points.sort((a, b) => a.t - b.t), burns: r.plan.burns.map((b) => ({ start: b.start, end: b.start + b.duration })) };
+}
+const NO_POINT: Record<Lock['kind'], string> = { periapsis: 'Periapsis', apoapsis: 'Apoapsis', closest: 'Closest approach', asc: 'AN', desc: 'DN', impact: 'Impact', 'atmosphere-entry': 'Atmosphere entry', 'atmosphere-exit': 'Atmosphere exit', enter: 'Enters SOI', exit: 'Leaves SOI' };
+
+/** Find each lock's point on the flight now shown. */
+function resolveLocks(frame: FrameSpec): void {
+  const s = store.get();
+  const r = bestEstimate(s);
+  if (!r || !trajectory) return;
+  if (!lockSeen && r.plan !== s.plan) return; // still the flight of the mission before
+  locksDirty = false;
+  if (!locks.length) {
+    lockSeen = null;
+    return;
+  }
+  const now = lockPoints(r);
+  const seen = lockSeen;
+  if (seen && seen.burns.length !== now.burns.length) for (const l of locks) l.lock = afterEdit(l.lock, seen.points, seen.burns, now.burns);
+  lockSeen = now;
+  // A preview that has flown the whole flight is current to its end.
+  const fresh = r.preview === null || dragPreview.done ? Infinity : r.preview;
+  const place = placer(frame);
+  for (const l of locks) {
+    const f = follow(l.lock, now.points, now.burns, fresh);
+    l.old = f === 'pending';
+    if (f === 'pending' && l.text) {
+      // Not flown that far yet: where it last was, on the line still drawn there.
+      l.pos = place(r.plan.epoch + l.lock.t) ?? l.pos;
+      continue;
+    }
+    const which = whichOne(l.lock, now.points, now.burns, (i) => burnLabel(s.nodeNames, i));
+    l.none = typeof f === 'string';
+    if (typeof f === 'string') {
+      l.text = `${NO_POINT[l.lock.kind]}${l.lock.body ? ` ${bodyName(l.lock.body)}` : ''}${which ? ` ${which}` : ''}: none on this path`;
+      l.title = 'The orbit has no such point now. The label comes back to it when it has one again.';
+      l.pos = l.key = null;
+      continue;
+    }
+    l.text = `${f.at.text}${which ? ` · ${which}` : ''}`;
+    l.title = f.at.title;
+    l.color = f.at.color;
+    l.key = f.at.key;
+    l.lock = { ...l.lock, t: f.at.t };
+    l.pos = place(r.plan.epoch + f.at.t);
+  }
+  if (r.preview === null) saveLocks(s.missionId, locks.map((x) => x.lock));
+}
+
+const lockP = { x: 0, y: 0 };
+const lockDir = { x: 0, y: 0, z: 0 };
+/** Draw the locked labels, every rendered frame. */
+function drawLocks(frame: FrameSpec): void {
+  if (locksDirty) resolveLocks(frame);
+  const c = camera.position;
+  lockLabels.update(locks.filter((l) => l.text).map((l) => {
+    const v = { id: l.id, text: l.text, title: l.title, color: l.color, x: l.lock.x, y: l.lock.y, none: l.none || !l.pos, old: l.old, hidden: false, point: null as { x: number; y: number } | null };
+    if (!l.pos) return v;
+    if (scene.project(l.pos, 0, c, lockP)) return { ...v, point: { ...lockP }, hidden: behindBody(l.pos, 0) };
+    scene.viewDir([l.pos[0] - c[0], l.pos[1] - c[1], l.pos[2] - c[2]], 0, lockDir);
+    return { ...v, dir: { x: lockDir.x, y: lockDir.y }, hidden: behindBody(l.pos, 0) };
+  }), lockArea());
+}
+
+/** What a marker is, for a lock; null for the kinds that have none (burns, sites, bodies). */
+function lockable(key: string): Pick<Lock, 'kind' | 'body' | 'leg' | 'order' | 't'> | null {
+  const r = bestEstimate(store.get());
+  if (!r || !/^(ev|pn):/.test(key)) return null;
+  const now = lockPoints(r);
+  const p = now.points.find((x) => x.key === key);
+  return p ? identify(now.points, now.burns, p) : null;
+}
+const lockedAs = (key: string) => locks.find((l) => l.key === key && !l.none);
+/** Right click on a marker: lock its label, or unlock it. On a cluster led by something else: fan it out, as a click does. */
+function menuAt(key: string): void {
+  if (/^(ev|pn):/.test(key)) toggleLock(key);
+  else if ((lastLayout.find((p) => p.key === key)?.clusterSize ?? 0) > 0) {
+    labels.expanded = key;
+    viewDirty = true;
+  }
+}
+function toggleLock(key: string): void {
+  hideTapPop();
+  const on = lockedAs(key);
+  if (on) return setLocks(locks.filter((l) => l !== on));
+  const what = lockable(key);
+  if (!what || locks.some((l) => sameLock(l.lock, what))) return;
+  // Where its name is now, or beside its marker; clear of the other locked ones.
+  const rc = canvas.getBoundingClientRect();
+  const t = overlay.querySelector(`.label[data-key="${CSS.escape(key)}"] .text`)?.getBoundingClientRect();
+  const it = lastItems.find((x) => x.key === key);
+  const at = t && t.width > 0 ? { x: t.left - 20, y: t.top - 3 } : it ? { x: it.x + rc.left + 14, y: it.y + rc.top - 28 } : { x: lockArea().x + 20, y: lockArea().y + 20 };
+  // (Room for the text it will have; not over its own marker, so the arrow shows.)
+  const own: Rect[] = it ? [{ x: it.x + rc.left - 12, y: it.y + rc.top - 12, w: 24, h: 24 }] : [];
+  // Nor under the gizmo's handles, which stay on top.
+  const handles = [...gizmo.root.querySelectorAll('.gz-handle, .gz-grip')].map((e) => e.getBoundingClientRect()).filter((b) => b.width > 0).map((b) => ({ x: b.left + 6, y: b.top + 6, w: b.width - 12, h: b.height - 12 }));
+  const box = clearOf({ ...at, w: Math.max(230, (t?.width ?? 0) + 120), h: 24 }, [...lockLabels.boxes(), ...own, ...handles], lockArea());
+  setLocks([...locks, lockRun({ ...what, x: box.x, y: box.y })]);
+}
+/** The popup's lock buttons for a marker. */
+function lockButtons(key: string): HTMLElement[] {
+  popKey = key;
+  const b = el('button', { className: 'btn tp-lock', type: 'button', textContent: lockedAs(key) ? 'Unlock label' : 'Lock label', title: 'A locked label stays where it is on the screen and points at the spot (right-click a marker, or L)' });
+  b.onclick = () => toggleLock(key);
+  const all = el('button', { className: 'btn tp-unlock-all', type: 'button', textContent: 'Unlock all' });
+  all.onclick = unlockAll;
+  return [el('div', { className: 'tp-locks' }, b, ...(locks.length ? [all] : []))];
+}
+
+/** Where the path as drawn in a frame is at a time (each point in the frame at its own time). */
+function placer(frame: FrameSpec): (t: number) => Float64Array | null {
+  const scratch = { pos: new Float64Array(3 * n), vel: new Float64Array(3 * n), fs: newFrameState() };
+  const st = new Float64Array(6);
+  return (t) => {
+    if (!trajectory || !stateAt(trajectory, t, st)) return null;
+    const f = frameAt(ctx, frame, t, scratch);
+    if (!f) return null;
+    const q = new Float64Array(3);
+    toFrame(f, st, 0, q, 0);
+    return q;
+  };
+}
+
 /** During a drag the line beyond the preview's end is an edit old, and so is what lies on it. */
 function old(t: number): boolean {
   const r = store.get().replay;
@@ -2120,6 +2332,7 @@ function old(t: number): boolean {
 }
 function rebuildMarkers(frame: FrameSpec): void {
   markersDirty = false;
+  locksDirty = true;
   markers = [];
   const s = store.get();
   const r = bestEstimate(s);
@@ -2613,7 +2826,10 @@ function tick(now: number): void {
       items.push({ key: be.start.key, text: be.start.text, color: be.start.color, priority: be.start.priority, x: projA.x, y: projA.y, marker: true, offset: 0, onScreen: true, className: be.start.cls, title: `Burn ${be.node.slice(5)} ignition: the engine starts here.`, occluded: beOcc(be.start.pos), t: be.start.t });
       items.push({ key: be.end.key, text: be.end.text, color: be.end.color, priority: be.end.priority, x: projB.x, y: projB.y, marker: true, offset: 0, onScreen: true, className: be.end.cls, title: `Burn ${be.node.slice(5)} cutoff: the engine stops here.`, occluded: beOcc(be.end.pos), t: be.end.t });
     }
-    lastLayout = labels.update(items, { cursor: t, fadeScale: Math.max(1800, s.plan.duration * 0.08), discs, touch: document.documentElement.classList.contains('touch') });
+    drawLocks(frame);
+    // A locked label stands for its marker's name: the marker keeps its dot.
+    if (locks.length) for (const it of items) if (lockedAs(it.key)) { it.text = ''; it.priority = -1e6; }
+    lastLayout = labels.update(items, { blocked: lockLabels.boxes(), cursor: t, fadeScale: Math.max(1800, s.plan.duration * 0.08), discs, touch: document.documentElement.classList.contains('touch') });
     lastFramePos.set(framePos);
     lastItems = items;
     // The maneuver gizmo sits on the selected node's marker (kept in place while a replay of an edit is in flight).
@@ -2677,6 +2893,8 @@ Object.assign(window, {
     },
     viewSettings,
     crossings: () => crossings,
+    /** The locked labels: what each follows, its text, and where its point is on the screen. */
+    locks: () => locks.map((l) => ({ ...l.lock, text: l.text, none: l.none, old: l.old, key: l.key, at: l.pos && scene.project(l.pos, 0, camera.position, lockP) ? { ...lockP } : null })),
     /** What the map draws (ahead.ts): the burns flown, the ignition where blue starts (absolute s), the coast's points, the flight. */
     ahead: () => {
       const s = store.get();

@@ -18,6 +18,8 @@ export const MOUSE: Rows = [
   ['Wheel / trackpad pinch', 'Zoom'],
   ['Click the trajectory', 'Pick that point: the time cursor moves there and its time, altitude and speed show; then “Add node here” (or N / Enter). A click never adds a node by itself, and a click that ends a drag does nothing'],
   ['Click a marker', 'Says what it is; a node marker selects it, an AN / DN marker moves the time cursor there. A cluster (“+2”) fans out on the first click'],
+  ['Right-click a marker', 'Lock its label (apoapsis, periapsis, AN / DN and other events): it stays where it is on the screen, always visible, with an arrow to the point, and its number keeps up while you drag a node. Drag the label to put it elsewhere; right-click it again, or click its lock, to unlock. On a Mac also a two-finger click or Ctrl+click'],
+  ['Right-drag', 'Orbit the camera, as a drag does'],
   ['Double-click', 'Focus what is under the pointer: the spacecraft; a node or burn marker; an event or AN / DN marker; a launch site; a body (the one nearest the camera); else a point on the trajectory'],
   ['Hover a timeline mark', 'Says what it is and when; click it to move the time cursor there'],
   ['Drag a value’s ◂ ⠿ ▸ strip', 'Tune it by medium steps; ‹‹‹ ‹‹ ‹ and › ›› ››› either side step large / medium / small; 0 zeroes it, ± flips its sign'],
@@ -47,6 +49,7 @@ export const LEGEND: Rows = [
   ['Faded marker, no name', 'Behind a planet as seen from the camera (not tappable); only the selected item and a failure keep their name'],
   ['Pale marker', 'Far in time from the time cursor; names near the cursor and the selected item win the space'],
   ['Name with a thin line', 'No room beside the marker (or it is over a planet): the name sits off to the side, the line points to the marker'],
+  ['Label with a lock and an arrow', 'A locked label. It follows the same revolution of the same leg while you edit. Dashed: the point is behind a body; an arrow to the edge of the map: it is out of view'],
   ['Burn 1 +2 (ringed dot)', 'Several markers at one spot: tap to fan them out, then tap the one you want'],
 ];
 

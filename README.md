@@ -695,6 +695,18 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   ones, within a few hundred meters. Only bodies whose events could be listed are looked at. An escape has no apoapsis, a nearly
   circular orbit has as many as the core finds. The line past the preview's end is still the last edit's, and the markers on it
   are faded until the preview gets there. The ± on a marker is left out until release.
+- **Locked labels** (`locks.ts` pure, `lock-labels.ts` DOM; #224): a right click on an event or AN / DN marker (on a Mac also a
+  two-finger click or Ctrl+click), "Lock label" in its popup, or L on the selected event or a focused row in Events pins its label
+  to the screen. It never hides, stays put whatever the camera, the clock or the orbit does, and an arrow points at the
+  spot, also during a drag, with its number live. Drag it (or use the arrow keys) to move it; right-click it or its marker, or click its
+  lock, to unlock; Shift+L or "Unlock all" for all of them. A right-drag moves the camera, like a left one.
+  - *Which one it follows:* the point it was locked on, by leg (the burns that have ended before it) and order within that leg. So it
+    stays on the same revolution while a burn is dragged and never jumps to a nearer one. When burns are added or removed it stays
+    with its point; if a node is put before or on that point, it goes over to the new leg. A closest approach is followed by body.
+    The label says which one it is when there are several ("after Burn 2", "3rd before Burn 1").
+  - *Out of sight:* dashed behind a body; to the edge of the map when the point is out of view. If the orbit has no such point
+    (no apoapsis on an escape) the label says so, without an arrow, and picks it up again when there is one.
+  - Kept per mission in the browser (`sendit.locks.v1`), never in the plan, a link or a submission. Up to 20 are kept.
 - Maneuver gizmo (`gizmo.ts`): on the selected node, six 44 px handles in three color pairs (palette.ts `GIZMO`;
   filled = plus, ring = minus, each labeled: PRO/RET, NRM/ANT, OUT/IN, or ±X/±Y/±Z for an inertial node). Dragging a
   handle changes that delta-v component at a rate set by how far it is pulled (fine near rest, coarse further out);

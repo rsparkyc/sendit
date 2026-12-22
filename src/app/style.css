@@ -991,3 +991,20 @@ html:not(.touch) .planner .pl-chain .pl-btn, html:not(.touch) .planner .pl-chain
 /* A marker on the part of a dragged line that is still an edit old (main.ts rebuildMarkers). The delay keeps it steady while previews restart. */
 :is(.label.marker.ev, .label.marker.pnode) :is(.dot, .text) { transition: opacity 0.15s; }
 .label.marker.old :is(.dot, .text) { opacity: 0.35; transition: opacity 0.3s 0.25s; }
+
+/* Locked labels (lock-labels.ts): fixed on the screen, an arrow to the point. Under the gizmo and the panels. */
+.lock-lines { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.lock-lines path:nth-child(odd) { fill: none; stroke-width: 1.5; opacity: 0.85; }
+.lock-lines path.behind:nth-child(odd) { stroke-dasharray: 5 4; }
+.lock-lines path.behind:nth-child(even) { opacity: 0.55; }
+.lock-label { position: absolute; z-index: 2; left: 0; top: 0; display: flex; align-items: center; gap: 3px; box-sizing: border-box; height: 24px; padding: 0 7px 0 1px; border: 1px solid var(--mc); border-radius: 5px; background: var(--panel-solid); color: var(--fg); font-size: 11.5px; white-space: nowrap; pointer-events: auto; cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
+.lock-label.moving { cursor: grabbing; }
+.lock-label:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lock-label .lk-lock { display: flex; align-items: center; justify-content: center; width: 20px; height: 22px; padding: 0; border: 0; background: none; color: var(--mc); cursor: pointer; }
+.lock-label .lk-lock svg { width: 12px; height: 12px; }
+.lock-label .lk-lock:hover { color: #fff; }
+.lock-label.none { border-style: dashed; color: var(--muted); }
+.lock-label .lk-text { transition: opacity 0.15s; }
+.lock-label.old .lk-text { opacity: 0.5; transition: opacity 0.3s 0.25s; }
+.tp-locks { display: flex; gap: 8px; }
+.tp-locks .btn { flex: 1; min-height: 36px; }

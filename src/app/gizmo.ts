@@ -32,6 +32,8 @@ import { el } from './dom';
 import { GIZMO } from './palette';
 
 export interface GizmoHost {
+  /** A right click on it: for the marker underneath. */
+  menu(x: number, y: number): void;
   /**
    * Delta-v of node i (m/s, in its frame) and whether its frame is inertial; `ground`: it is given relative to a turning
    * surface (ground.ts). Null if there is no such node.
@@ -285,6 +287,10 @@ export class ManeuverGizmo {
   constructor(private readonly host: GizmoHost) {
     this.root = el('div', { className: 'gizmo', dataset: { testid: 'gizmo' } });
     this.root.hidden = true;
+    this.root.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      if (!this.drag) host.menu(e.clientX, e.clientY);
+    });
     for (let a = 0; a < 3; a++) {
       const line = el('div', { className: 'gz-axis' });
       line.style.setProperty('--gz', GIZMO[AXIS_KEY[a]]);
