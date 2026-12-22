@@ -10,6 +10,7 @@
  *    both and is only not held long enough.
  * When it is met they describe the stretch that met it, even if the craft went elsewhere afterwards.
  */
+import type { Line } from './goal-text';
 import type { Objective, ReplayResult } from './mission-layer';
 import { osculating, planeBasis } from './orbit-elements';
 import { BODIES, bodyIndex } from './physics';
@@ -23,7 +24,7 @@ export interface OrbitPart {
   target: string;
   /** Undefined while it is computed. */
   ok?: boolean;
-  value?: string;
+  value?: Line;
 }
 
 export interface OrbitContext {
@@ -32,8 +33,8 @@ export interface OrbitContext {
   bodyName(id: string): string;
   /** Cutoff of the flight's last burn, absolute s (-Infinity: none). */
   lastCutoff: number;
-  /** Revolutions of the stretch that meets it flown by now (`stretchOf`); null: none yet, or all of them. */
-  soFar: number | null;
+  /** The revolutions held, in words (goal-text.ts heldLine). */
+  held(r: { ok: boolean; at?: number; detail: string }): Line;
 }
 
 /** How far outside a band, in words; '' inside it. */
@@ -59,6 +60,28 @@ export function stretchOf(o: OrbitObjective, at: number, flight: Flown, ctx: Pic
   const pe = held.find((e) => e.kind === 'periapsis'), ap = held.find((e) => e.kind === 'apoapsis');
   if (!pe || !ap) return null;
   return { start: held[0].t, period: 2 * Math.PI * Math.sqrt(((pe.distance + ap.distance) / 2) ** 3 / (BODIES[bodyIndex(o.body)]?.gm ?? NaN)) };
+}
+
+/**
+ * From when on (absolute s) the craft's own orbit has the height, and the inclination, and keeps it to the end of the hold (or of the
+ * flight, when it is not held long enough); Infinity: never. For a flight whose last burn ends at `lastCutoff`: before it, never.
+ */
+export function settledFrom(o: OrbitObjective, r: { ok: boolean; at?: number }, flight: Flown, ctx: Pick<OrbitContext, 'inclinationAt' | 'lastCutoff'>): { height: number; inclination: number } {
+  const until = r.ok && r.at !== undefined ? r.at + 1e-6 : Infinity;
+  const ext = apsidesOf(o, flight).filter((e) => e.t > ctx.lastCutoff && e.t <= until);
+  // Met at the hold's last point, before the last burn: the goal was over by then.
+  if (r.ok && !ext.length) return { height: ctx.lastCutoff, inclination: ctx.lastCutoff };
+  const from = (ok: (e: (typeof ext)[number]) => boolean): number => {
+    let i = ext.length;
+    while (i > 0 && ok(ext[i - 1])) i--;
+    const first = ext[i];
+    if (!first) return Infinity;
+    if (i > 0) return first.t;
+    // In it from the start: since the cutoff, if that is the orbit the craft was in then (not one it only gets to later).
+    const x = osculating(BODIES[bodyIndex(o.body)]?.gm ?? NaN, first.rel, planeBasis([0, 0, 1]));
+    return x.bound ? Math.max(ctx.lastCutoff, first.t - 2 * Math.PI * Math.sqrt(((x.rp + x.ra) / 2) ** 3 / BODIES[bodyIndex(o.body)].gm)) : Infinity;
+  };
+  return { height: from((e) => inBand(e.distance, e.kind === 'periapsis' ? o.periapsis : o.apoapsis)), inclination: from((e) => incOk(o, incAt(o, e, ctx))) };
 }
 
 export function orbitParts(o: OrbitObjective, r: { ok: boolean; at?: number; detail: string } | undefined, flight: Flown | null, ctx: OrbitContext): OrbitPart[] {
@@ -102,13 +125,6 @@ export function orbitParts(o: OrbitObjective, r: { ok: boolean; at?: number; det
   }
 
   held.ok = r.ok;
-  if (r.ok) {
-    held.value = `${o.revolutions} of ${o.revolutions}`;
-    if (ctx.soFar !== null) held.value += ` once flown; ${ctx.soFar.toFixed(1)} so far`;
-  } else {
-    // (Rounded, a stretch a moment too short would read as enough.)
-    const best = Number(/at most ([\d.]+) of/.exec(r.detail)?.[1] ?? 0);
-    held.value = `${Math.min(best, o.revolutions - 0.01).toFixed(best > 0 ? 2 : 0)} of ${o.revolutions}`;
-  }
+  held.value = ctx.held(r);
   return parts;
 }
