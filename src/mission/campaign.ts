@@ -42,8 +42,8 @@
  *    850-1 290 kg left after the transfer burn, so every site but Vandenberg
  *    (63°: ~2.8 km/s at apogee, over the satellite's 2.5) is offered. The upper
  *    stage's cutoff error (~7 m/s, 1 sigma) moves apogee by ~400 km; a small
- *    burn at the next perigee mends it. One long burn is possible too: some
- *    1 % dearer and about a day faster.
+ *    burn at the next perigee mends it. One long burn is possible too: 1 to
+ *    3 % more from the satellite, and about a day faster.
  *  - earth-escape, Soyuz-2.1b + 5 t (5 kN): a strong first kick, then a weak
  *    stage that must split the rest over perigee passes.
  *  - lunar-flyby / free-return, Falcon 9 + 6.5 t: the upper stage flies the
