@@ -249,6 +249,25 @@ test('solve the geostationary mission by numeric entry; objectives turn complete
   await expect(page.locator('.evidence-list li.ok')).toHaveCount(3);
   for (const panel of ['.objectives', '.evidence-list']) await expect(page.locator(`${panel} .opart.ok > .mark`)).toHaveText(['✓', '✓', '✓']);
   await expect(page.locator('.objectives .opart').last()).toContainText('3 of 3');
+  await expect(page.locator('.objectives .obj').last()).toContainText(/took [\d.]+ of [\d.]+ days/);
+  // Back to two revolutions before the end, all burns flown: what is done is checked already, the hold and the time are still ahead. Looking ahead changes nothing.
+  await page.evaluate(() => { const w = (window as any).sendit, x = w.store.get(); w.rewindTo(x.replay.evaluation.missionTime - 2 * 86164); });
+  await settled(page);
+  for (const look of [false, true]) {
+    if (look) await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ t: w.store.get().replay.result.finalT }); });
+    for (const panel of ['.objectives .obj', '.evidence-list li']) {
+      await expect(page.locator(`${panel} > .mark`)).toHaveText(['●', '✓', '●']);
+      await expect(page.locator(`${panel} .opart > .mark`)).toHaveText(['✓', '✓', '●']);
+      // Both rows give the same moment, still to come.
+      await expect(page.locator(`${panel} .opart`).last()).toContainText(/1\.\d of 3 so far; the third completes at T\+/);
+      await expect(page.locator(panel).last()).toContainText(/on track to finish at T\+.* before the limit/);
+      expect(await page.locator(`${panel} .opart .time-toggle`).textContent()).toBe(await page.locator(panel).last().locator('.time-toggle').textContent());
+    }
+  }
+  await expect(page.getByText('MISSION COMPLETE')).toHaveCount(0);
+  await page.evaluate(() => (window as any).sendit.flyTo(Infinity));
+  await settled(page);
+  await expect(page.locator('.score.success')).toContainText('MISSION COMPLETE');
   await page.evaluate(() => (window as any).sendit.camera.setDistance(1.6e8, true));
   await page.waitForTimeout(600);
   await page.screenshot({ path: `${SHOTS}/4-geo-solved.png` });

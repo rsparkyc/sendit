@@ -21,7 +21,7 @@ function apsis(kind: 'periapsis' | 'apoapsis', t: number, rp: number, ra: number
   return { kind, t, body: 'earth', distance: r, altitude: r - R, speed: v, rel: [r, 0, 0, 0, v * Math.cos(i), v * Math.sin(i)], mass: 1 } as const;
 }
 const orbit = (t: number, rp: number, ra: number, inc: number, n = 4) => Array.from({ length: n }, (_, i) => apsis(i % 2 ? 'apoapsis' : 'periapsis', t + i * 2700, rp, ra, inc));
-const ctx = { inclinationAt: (_b: string, _t: number, s: readonly number[]) => (Math.atan2(s[5], s[4]) * 180) / Math.PI, bodyName: () => 'Earth', lastCutoff: -Infinity, soFar: null };
+const ctx = { inclinationAt: (_b: string, _t: number, s: readonly number[]) => (Math.atan2(s[5], s[4]) * 180) / Math.PI, bodyName: () => 'Earth', lastCutoff: -Infinity, held: (r: { ok: boolean }) => (r.ok ? 'yes' : 'no') };
 const flown = (events: unknown[]) => ({ events, burns: [], finalT: 1e6 }) as never;
 const no = (best: string) => ({ ok: false, detail: `orbit held for at most ${best} of 3 revolutions; first extrema periapsis 6578 km` });
 const show = (p: OrbitPart[]) => p.map((x) => `${x.ok ? '+' : '-'} ${x.name}: ${x.value}`);
@@ -29,7 +29,7 @@ const show = (p: OrbitPart[]) => p.map((x) => `${x.ok ? '+' : '-'} ${x.name}: ${
 describe('the requirements of an orbit objective', () => {
   it('says which height is out and by how much, and the inclination', () => {
     expect(show(orbitParts(o, no('0.00'), flown(orbit(0, 400, 470, 60)), ctx))).toEqual([
-      '- Height: periapsis 400 km alt, apoapsis 470 km alt (20 km too high)', '- Inclination: 60.00° (4.00° too low)', '- Held: 0 of 3',
+      '- Height: periapsis 400 km alt, apoapsis 470 km alt (20 km too high)', '- Inclination: 60.00° (4.00° too low)', '- Held: no',
     ]);
     expect(orbitParts(o, undefined, null, ctx).map((p) => [p.name, p.target, p.ok, p.value])).toEqual([
       ['Height', '350–450 km alt', undefined, undefined], ['Inclination', '64–66°', undefined, undefined], ['Held', '3 revolutions', undefined, undefined],
@@ -41,11 +41,11 @@ describe('the requirements of an orbit objective', () => {
 
   it('each part met at some time but never together: they describe the orbit the flight ends in', () => {
     const p = orbitParts(o, no('0.00'), flown([...orbit(0, 400, 400, 60), ...orbit(20_000, 200, 400, 65)]), { ...ctx, lastCutoff: 15_000 });
-    expect(show(p)).toEqual(['- Height: periapsis 200 km alt (150 km too low), apoapsis 400 km alt', '+ Inclination: 65.00°', '- Held: 0 of 3']);
+    expect(show(p)).toEqual(['- Height: periapsis 200 km alt (150 km too low), apoapsis 400 km alt', '+ Inclination: 65.00°', '- Held: no']);
   });
 
-  it('a good orbit not held long enough lacks only the revolutions, and never reads as all of them', () => {
-    expect(show(orbitParts(o, no('3.00'), flown(orbit(0, 400, 410, 65)), ctx))).toEqual(['+ Height: periapsis 400 km alt, apoapsis 410 km alt', '+ Inclination: 65.00°', '- Held: 2.99 of 3']);
+  it('a good orbit not held long enough lacks only the revolutions', () => {
+    expect(show(orbitParts(o, no('3.00'), flown(orbit(0, 400, 410, 65)), ctx))).toEqual(['+ Height: periapsis 400 km alt, apoapsis 410 km alt', '+ Inclination: 65.00°', '- Held: no']);
   });
 
   it('only the orbit after the last burn counts; without one of its points, from the other', () => {
@@ -61,8 +61,8 @@ describe('the requirements of an orbit objective', () => {
   it('met: every part is, from the stretch that met it, whatever comes after', () => {
     const good = orbit(0, 400, 410, 65, 8);
     const at = good[7].t;
-    const p = orbitParts(o, { ok: true, at, detail: 'held 3 revolutions' }, flown([...good, ...orbit(40_000, 100, 900, 10)]), { ...ctx, lastCutoff: 39_000, soFar: 1.2 });
-    expect(show(p)).toEqual(['+ Height: periapsis 400 km alt, apoapsis 410 km alt', '+ Inclination: 65.00°', '+ Held: 3 of 3 once flown; 1.2 so far']);
+    const p = orbitParts(o, { ok: true, at, detail: 'held 3 revolutions' }, flown([...good, ...orbit(40_000, 100, 900, 10)]), { ...ctx, lastCutoff: 39_000 });
+    expect(show(p)).toEqual(['+ Height: periapsis 400 km alt, apoapsis 410 km alt', '+ Inclination: 65.00°', '+ Held: yes']);
     expect(stretchOf(o, at, flown([...orbit(-20_000, 200, 900, 65), ...good]), ctx)).toMatchObject({ start: 0 });
   });
 });
@@ -90,7 +90,7 @@ describe.skipIf(!engine)('against the core', () => {
       for (const r of f.evaluation?.objectives ?? []) {
         if (r.objective.kind !== 'orbit') continue;
         const last = Math.max(-Infinity, ...p.burns.map((b) => p.epoch + b.start + b.duration).filter((t) => t <= f.result.finalT));
-        const parts = orbitParts(r.objective, r, f.result, { inclinationAt, bodyName: (x) => x, lastCutoff: last, soFar: null });
+        const parts = orbitParts(r.objective, r, f.result, { inclinationAt, bodyName: (x) => x, lastCutoff: last, held: () => '' });
         expect(parts.every((x) => x.ok), JSON.stringify([r.detail, parts])).toBe(r.ok);
         if (r.ok) {
           met++;

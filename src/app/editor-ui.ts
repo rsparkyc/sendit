@@ -25,7 +25,9 @@ import { canStandOn, type NodeFrame, type OverGround, type Stop } from './ground
 import { Tuner } from './tuner';
 import { parseDecimal } from './decimal';
 import { tooShort, objectiveBodies, finalOrbit, heldSoFar, inclinationAt } from './status';
-import { markElement, objectiveMark, partRows } from './objective-mark';
+import { doneKey, doneNow } from './objective-done';
+import { deltaVText, heldLine, standOf, timeLine } from './goal-text';
+import { lineNodes, markElement, marksNote, objectiveMark, partRows } from './objective-mark';
 import { orbitParts, type OrbitPart } from './orbit-parts';
 import { stageChip, stageStyle } from './palette';
 import { bandFromCenter, bodyRadius, convertText, distanceMode, fromCenter, fromSurface, onDistanceMode } from './units';
@@ -35,7 +37,7 @@ import { formatDistance, formatSpeed } from './format';
 import { fmtAngle, fmtDv, fmtDvFine, fmtMass, tidyDetail, siteName } from './numfmt';
 import {
   LAUNCH_SITES, PAR_SCORE, allowedSites, briefingText, missionForSite, siteOption, azimuthAllowed, azimuthForInclination, groundRelativeAzimuthDeg, launchPlane, launchSite, planErrors, errorCount, simulationStartOffset, snapSeparationTime,
-  type BriefingDistance, type HistoricalMission, type MissionDefinition, type MissionPlan, type Objective, type PlanFrame,
+  type BriefingDistance, type Evaluation, type HistoricalMission, type MissionDefinition, type MissionPlan, type Objective, type ObjectiveResult, type PlanFrame,
 } from './mission-layer';
 
 /** The mission as flown from the plan's launch site (that site's limits); unchanged for a free start. */
@@ -190,7 +192,7 @@ export class MissionPanel {
       setText(this.blurb, m?.def ? briefingText(m.def, briefingDistance) : (m?.blurb ?? ''));
       setSummary(this.root, m?.title ?? '');
     }
-    if (!p || s.replay !== p.replay || s.fmt !== p.fmt || s.missionId !== p.missionId || s.plan !== p.plan || progressKey(s) !== progressKey(p) || heldSoFar(s) !== heldSoFar(p)) {
+    if (!p || s.replay !== p.replay || s.fmt !== p.fmt || s.missionId !== p.missionId || s.plan !== p.plan || progressKey(s) !== progressKey(p) || heldSoFar(s) !== heldSoFar(p) || doneKey(s) !== doneKey(p)) {
       const m = missionById(s.missionId);
       const flight = bestEstimate(s);
       const ev = flight?.evaluation;
@@ -199,11 +201,13 @@ export class MissionPanel {
       this.objectives.replaceChildren();
       if (m?.def) {
         const results = ev?.objectives ?? [];
+        const done = doneNow(s, flight);
         // Limits as for the plan's launch site: the same ones `evaluate` applies.
         const def = defForPlan(m.def, s.plan);
         for (const o of def.objectives) {
           const r = results.find((x) => x.objective === o) ?? results.find((x) => JSON.stringify(x.objective) === JSON.stringify(o));
-          const mark = objectiveMark(r?.ok, v);
+          const d = r && done[results.indexOf(r)];
+          const mark = objectiveMark(r?.ok, v, d?.all);
           const parts = partsOf(o, r, flight, s);
           const short = !!r && !!flight && tooShort(r, flight.result.outcome);
           const max = m.def.maxDuration;
@@ -220,10 +224,10 @@ export class MissionPanel {
           this.objectives.append(
             el('li', { className: `obj ${mark.cls}${current ? '' : ' stale'}` },
               markElement(mark),
-              el('span', { className: 'otext' }, el('b', { textContent: objectiveHeading(o) }), parts ? partRows(parts, v) : el('br'), parts ? '' : r ? el('small', { textContent: tidyDetail(convertText(r.detail ?? '', objectiveBodies([o])[0] ?? null)) }) : el('small', { className: 'placeholder', textContent: 'computing…' }), extend)));
+              el('span', { className: 'otext' }, el('b', { textContent: objectiveHeading(o) }), parts ? partRows(parts, v, d) : el('br'), parts ? '' : r ? el('small', {}, ...detailOf(r, ev!, s, !!d?.all)) : el('small', { className: 'placeholder', textContent: 'computing…' }), extend)));
         }
-        if (v?.confirming) this.objectives.prepend(el('li', { className: 'obj-projected', textContent: '● Met by the best estimate. It counts once tracking has found out how the last burns went, or at the end of the flight: play on.' }));
-        else if (v?.projected) this.objectives.prepend(el('li', { className: 'obj-projected', textContent: 'Projected: a blue dot ● is a goal the flight meets if every burn ahead goes exactly as planned. Nothing is done until it has been flown.' }));
+        const note = marksNote(v);
+        if (note) this.objectives.prepend(note);
         if (ev?.success) {
           const k = ev.keys;
           setText(this.score, `${v?.complete ? 'MISSION COMPLETE · score' : 'Projected, if flown as planned: score'} ${(k?.score ?? ev.score).toLocaleString('en-US')} · Δv total ${k ? fmtDvFine(k.deltaV / 10) : fmtDvFine(ev.deltaV)}${ev.ascentDeltaV > 0 ? ` (ascent ${fmtDv(ev.ascentDeltaV)} + flown ${fmtDv(ev.flightDeltaV)})` : ''} · time ${((k?.time ?? ev.missionTime) / DAY).toFixed(2)} d`);
@@ -290,8 +294,17 @@ function partsOf(o: Objective, r: { ok: boolean; at?: number; detail: string } |
   if (o.kind !== 'orbit') return null;
   const cutoffs = (flight?.plan.burns ?? []).map((b) => flight!.plan.epoch + b.start + b.duration).filter((t) => t <= flight!.result.finalT);
   return orbitParts(o, r, flight?.result ?? null, {
-    inclinationAt, bodyName, lastCutoff: Math.max(-Infinity, ...cutoffs), soFar: heldSoFar(s),
+    inclinationAt, bodyName, lastCutoff: Math.max(-Infinity, ...cutoffs), held: (x) => heldLine(o.revolutions, x, heldSoFar(s), s.plan.epoch, standOf(s)),
   });
+}
+
+/** What is said under any other objective. */
+function detailOf(r: ObjectiveResult, ev: Evaluation, s: AppState, done: boolean): (string | HTMLElement)[] {
+  const o = r.objective, stand = standOf(s);
+  const line = o.kind === 'max-time' ? timeLine(o.max, r.ok, ev, stand, done) : null;
+  if (line) return lineNodes(line);
+  const text = tidyDetail(convertText(r.detail ?? '', objectiveBodies([o])[0] ?? null));
+  return [o.kind === 'max-delta-v' ? deltaVText(text, stand) : text];
 }
 
 function objectiveText(o: Objective): string {
@@ -1443,7 +1456,7 @@ export class ResultsPanel {
     this.share.append(copy);
     this.root = section('Flight', 'results', this.status, this.outcome, this.evidence, this.table, this.burns, this.share, this.digest);
     ctx.store.subscribe((s, p) => {
-      if (s.replay !== p.replay || s.fmt !== p.fmt || s.plan !== p.plan || s.replayStatus !== p.replayStatus || progressKey(s) !== progressKey(p) || heldSoFar(s) !== heldSoFar(p)) this.render();
+      if (s.replay !== p.replay || s.fmt !== p.fmt || s.plan !== p.plan || s.replayStatus !== p.replayStatus || progressKey(s) !== progressKey(p) || heldSoFar(s) !== heldSoFar(p) || doneKey(s) !== doneKey(p)) this.render();
     });
     this.render();
   }
@@ -1477,13 +1490,14 @@ export class ResultsPanel {
     const fin = finalOrbit(s, bodyName);
     const evObjs = r.evaluation?.objectives ?? [];
     const v = verdict(s, r);
-    const marks = evObjs.map((o) => objectiveMark(o.ok, v));
-    const evidence = (o: (typeof evObjs)[number]) => {
+    const met = doneNow(s, r);
+    const marks = evObjs.map((o, i) => objectiveMark(o.ok, v, met[i].all));
+    const evidence = (o: (typeof evObjs)[number], i: number) => {
       const parts = partsOf(o.objective, o, r, s);
-      return parts ? partRows(parts, v).outerHTML : `<small>${esc(tidyDetail(convertText(o.detail ?? '', objectiveBodies([o.objective])[0] ?? null)))}</small>`;
+      return (parts ? partRows(parts, v, met[i]) : el('small', {}, ...detailOf(o, r.evaluation!, s, met[i].all))).outerHTML;
     };
     this.evidence.innerHTML = (fin ? `<div class="kv final-orbit"><span>Final orbit (${projected ? 'projected' : 'end of flight'})</span><b>${esc(fin)}</b></div>` : '') +
-      (evObjs.length ? `<ul class="evidence-list">${evObjs.map((o, i) => `<li class="${marks[i].cls}">${markElement(marks[i]).outerHTML} <b>${esc(objectiveHeading(o.objective))}</b> ${evidence(o)}</li>`).join('')}</ul>` : '');
+      (evObjs.length ? `<ul class="evidence-list">${evObjs.map((o, i) => `<li class="${marks[i].cls}">${markElement(marks[i]).outerHTML} <b>${esc(objectiveHeading(o.objective))}</b> ${evidence(o, i)}</li>`).join('')}</ul>` : '');
     const b = budget(r.plan);
     const rows = stageRows(r.plan);
     const staged = rows.length > 1;

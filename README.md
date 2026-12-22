@@ -568,7 +568,13 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - **Nothing shown uses an error that has not happened.** Status, objectives and Results judge the flight as flown and
   label the rest "Projected". "Mission complete", and submitting, need every burn flown and known, the goals met, and now at the mission time
   (`flight.ts` `verdict`). An objective's mark (`objective-mark.ts`, one rule for the Mission panel and Results) is a blue dot ●
-  while the plan or the estimate meets it, a green ✓ only once it is met and known, and a red ✗ when it is not (dimmed while projected).
+  while the plan or the estimate meets it, a green ✓ once it is done and known, and a red ✗ when it is not met (dimmed while projected).
+  Goals turn green one by one (`objective-done.ts`), as `now` passes and never by looking ahead: a flyby once it is behind now and the burns before it are
+  known; the Δv limit once no burn is left and all are known; an orbit's height and inclination then too, if every high and low point from the craft's present orbit to
+  the end of the hold is within the limits; the revolutions once flown; the time limit with the last goal. Planning another burn takes back all of these but a flyby
+  that has happened, and a rewind takes back whatever it undoes. The mission itself is complete by `verdict` alone.
+  The words follow (`goal-text.ts`, for both panels; the core's detail strings are unchanged): a projected finish is a time still to come with the room left
+  before the limit, revolutions are "1.5 of 3 so far; the third completes at …", Δv "will use"; "took" and "used" only once that is so.
   An orbit objective has a row for each requirement, height, inclination and revolutions held (`orbit-parts.ts`). "Held" is the core's
   own answer, so all rows are met exactly when the objective is. When it is not met, height and inclination describe one orbit: the one the
   flight ends in, after its last burn. When it is, they describe the stretch that met it.
