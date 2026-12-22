@@ -10,7 +10,7 @@
 //      (default 240): CloudFront may cache the reply for up to 60 s.
 //   2. The game page (/) loads with no console errors and no uncaught page errors.
 //   3. /check.html reports PASS overall, and its model-2 replay and staged (launch-vehicle) replay each
-//      report PASS with this commit's physics model and data fingerprint.
+//      report PASS, from a build with this commit's physics model and data fingerprint (the replayed plans may be of an older model).
 // Writes a Markdown report to $GITHUB_STEP_SUMMARY when set. Exit code 0 only if every check passed.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
@@ -89,9 +89,9 @@ try {
     if (r.result === 'PASS') ok('/check.html determinism scenario: PASS');
     else bad(`/check.html determinism scenario: ${r.result} ${r.error ?? ''}`);
     for (const [name, x] of [['model-2 replay', m2], ['staged replay', st]]) {
-      const match = String(x.model) === model && x.data === data;
-      if (x.verdict === 'PASS' && match) ok(`/check.html ${name}: PASS (model ${x.model}, data ${x.data}, digest ${x.digest})`);
-      else bad(`/check.html ${name}: ${x.verdict}${x.error ? ` (${x.error})` : ''}, model ${x.model} data ${x.data}; expected PASS with model ${model} data ${data}`);
+      const match = String(x.build) === model && x.data === data;
+      if (x.verdict === 'PASS' && match) ok(`/check.html ${name}: PASS (build's model ${x.build}, plan's model ${x.model}, data ${x.data}, digest ${x.digest})`);
+      else bad(`/check.html ${name}: ${x.verdict}${x.error ? ` (${x.error})` : ''}, build's model ${x.build} data ${x.data}; expected PASS with model ${model} data ${data}`);
     }
     if (r.verdict?.trim() !== 'PASS') bad(`/check.html headline shows "${r.verdict}"`);
     if (errors.length) bad(`/check.html logged errors:\n${errors.map((e) => `  - \`${e}\``).join('\n')}`);

@@ -1295,7 +1295,7 @@ On a push to main, once every CI job has passed, the `deploy` job
 7. Smoke check (`scripts/smoke-check.mjs`, Chromium against the live site): the missions endpoint
    serves exactly this commit's physics and mission versions (polled for up to 4 minutes: the
    reply may be cached for 60 s), `/` loads with no console errors, and `/check.html` reports
-   PASS overall and for its model-2 and staged replays, with this commit's model and data
+   PASS overall and for its model-2 and staged replays, from a build with this commit's model and data
    fingerprint. Any failure fails the job, and the run summary says what was deployed and what
    to do. The same check runs by hand: `pnpm build:leaderboard && SITE_URL=https://<site> node scripts/smoke-check.mjs`.
 8. Verifier check (`scripts/leaderboard-check.mjs`): the deployed `verify` function accepts the
