@@ -21,7 +21,7 @@ import { el, esc, fillBodySelect, formatMet, parseDuration, section, setSummary,
 import { setTimeEl, timeEl, timeHtml, hydrateTimes } from './time-el';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { GROUND_UNKNOWN, type Editor } from './editor';
-import { canStandOn, type OverGround, type Stop } from './ground';
+import { canStandOn, type NodeFrame, type OverGround, type Stop } from './ground';
 import { Tuner } from './tuner';
 import { parseDecimal } from './decimal';
 import { tooShort, objectiveBodies, finalOrbit } from './status';
@@ -76,6 +76,8 @@ export interface UiContext {
   soi: ReadonlyMap<string, number>;
   /** Body whose sphere of influence holds the craft at mission time t (s after epoch), by id. */
   dominantBody(t: number): string;
+  /** The frame a node added by hand at mission time t starts in: the one in view. */
+  frameForNewNode(t: number): NodeFrame;
   focusBody(id: string): void;
   /** Share URL for the current plan, or null if the plan is invalid. */
   shareUrl(): string | null;
@@ -928,8 +930,7 @@ export class NodesPanel {
         t = last ? last.node.t + 600 : lo + 600;
       }
     }
-    const body = this.ctx.dominantBody(t);
-    this.ctx.editor.addNode(Math.round(t), { kind: 'orbital', body });
+    this.ctx.editor.addNode(Math.round(t), this.ctx.frameForNewNode(t));
   }
 
   addSepAtCursor(): void {

@@ -18,9 +18,9 @@
  * numbers change, so what is shown is what flies.
  */
 import type { CoreBurn, CoreEngine } from './core-engine';
-import type { Orientation } from './frames';
+import type { FrameSpec, Orientation } from './frames';
 import { earliestIgnition } from './flight';
-import { REPLAY_SAMPLE_STRIDE, simulationStartOffset, vehicleStages, type MissionPlan } from './mission-layer';
+import { REPLAY_SAMPLE_STRIDE, simulationStartOffset, vehicleStages, type MissionPlan, type PlanFrame } from './mission-layer';
 import { newton3, norm3 } from './newton';
 import { remapNames } from './node-names';
 import { G0, dvMagnitude, nodesOf, stageCutoffMass, updateNode, type Vec3 } from './nodes';
@@ -59,6 +59,24 @@ export const HOVER = 1e-3;
 
 /** Whether a node can be given relative to body `id`'s ground. */
 export const canStandOn = (id: string): boolean => { const i = bodyIndex(id); return i >= 0 && hasSurfaceFrame(i); };
+
+/** The frame a node is given in, as the Frame select offers it: a plan frame, or over a body's turning ground. */
+export type NodeFrame = PlanFrame | { kind: 'ground'; body: string };
+
+/**
+ * The frame a node added by hand starts in: the one the player is looking in. A view with no node frame of its own (the
+ * barycenter's, a two-body line's) gives the orbit about `dominant`, the body whose sphere of influence holds the craft
+ * then. So does a turning surface seen from outside the body's sphere (`inside` false; also where it has none, as the
+ * Sun): the speed over the ground means nothing there.
+ */
+export function newNodeFrame(view: FrameSpec, dominant: string, inside: (body: string) => boolean): NodeFrame {
+  if (view.kind === 'inertial') return { kind: 'orbital', body: BODIES[view.center].id };
+  if (view.kind === 'surface') {
+    const body = BODIES[view.center].id;
+    if (canStandOn(body) && inside(body)) return { kind: 'ground', body };
+  }
+  return { kind: 'orbital', body: dominant };
+}
 
 /** Velocity over the ground of a body turning at `omega` (rad/s, ICRF), for a state relative to its center. */
 export function groundVelocity(r: readonly number[], v: readonly number[], omega: readonly number[]): Vec3 {
