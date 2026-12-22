@@ -235,7 +235,7 @@ test('solve the geostationary mission by numeric entry; objectives turn complete
   await expect(page.locator('.evidence-list li > .mark')).toHaveText(planned);
   // The orbit's requirements, each with its own mark, the same in both panels (#219): not held as planned, since its trims
   // correct errors it has not had.
-  const parts = async (panel: string) => ({ marks: await page.locator(`${panel} .opart > .mark`).allTextContents(), rows: await page.locator(`${panel} .opart > span`).allTextContents() });
+  const parts = async (panel: string) => ({ marks: await page.locator(`${panel} .opart > .mark`).allTextContents(), rows: await page.locator(`${panel} .opart > span:not(.mark)`).allTextContents() });
   const before = await parts('.objectives');
   expect(before.rows.map((x) => x.split(' ')[0])).toEqual(['Height', 'Inclination', 'Held']);
   expect(before.marks[2]).toBe(planned[0]);
