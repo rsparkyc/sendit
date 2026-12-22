@@ -26,9 +26,10 @@ pub struct ReplayOptions {
     /// Set to (dry-mass cutoff, flying stage) at the start of each propagation segment (the drag preview
     /// reads it when it snapshots a step; nothing in the replay reads it back).
     pub segment_probe: Option<std::rc::Rc<std::cell::Cell<(f64, usize)>>>,
-    /// Fly the burns without their execution errors (mission/dispersion.rs). Only the reference tooling
-    /// sets it (the browser engine's engine_set_exact); the scoring replay and the verifier never do.
-    pub exact: bool,
+    /// Fly the burns from this index on without their execution errors (mission/dispersion.rs): Some(0) is the
+    /// whole plan as commanded. Only the browser engine sets it (engine_set_exact, for reference tooling and the
+    /// map's planned path); the scoring replay and the verifier never do.
+    pub exact_from: Option<usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -224,7 +225,7 @@ pub fn plan_burns(plan: &Plan, d: &MissionData) -> Result<Vec<Burn>, String> {
     plan_burns_with(plan, d, crate::mission::dispersion::Dispersion::Actual)
 }
 
-/// plan_burns with the given execution errors (a display sample for the map's cone, or none).
+/// plan_burns with the given execution errors (a display sample for the map's error band, or none).
 pub fn plan_burns_with(plan: &Plan, d: &MissionData, mode: crate::mission::dispersion::Dispersion) -> Result<Vec<Burn>, String> {
     let body_index = |id: &str| d.bodies.iter().position(|b| b.id == id);
     let stages = plan.stages();
@@ -387,7 +388,7 @@ pub fn replay(plan: &Plan, world: &mut MissionWorld<'_>, opts: &ReplayOptions, m
     };
     let cutoff = |k: usize| mass_above(&stages, k as isize) + stages[k].dry_mass;
 
-    let mode = if opts.exact { crate::mission::dispersion::Dispersion::None } else { crate::mission::dispersion::Dispersion::Actual };
+    let mode = crate::mission::dispersion::Dispersion::exact_from(opts.exact_from);
     let burns = match plan_burns_with(plan, d, mode) {
         Ok(b) => b,
         Err(m) => return fail("invalid-plan", m),

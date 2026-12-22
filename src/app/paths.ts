@@ -475,13 +475,13 @@ const MATCH_LOOKAHEAD = 32;
  * Drawn max-blended (scene.ts), a pixel takes its smallest t: the strip reaching farthest out that way, so the fade
  * runs smoothly from the centre flight to the outermost sample.
  */
-export function coneFillGeometry(paths: readonly FramePath[], opts: { center?: FramePath | null; rings?: number } = {}): ConeFillGeometry | null {
+export function coneFillGeometry(paths: readonly FramePath[], opts: { center?: FramePath | null; rings?: number; box?: boolean } = {}): ConeFillGeometry | null {
   const r = coneRings(paths, opts);
   if (!r) return null;
   const { points: P, perRing: k, times } = r, n = times.length;
   const m = k - 1;
   const edges: [number, number][] = [];
-  for (let a = 0; a < m; a++) for (let b = a + 1; b < m; b++) if (m !== 8 || [1, 2, 4].includes(a ^ b)) edges.push([a, b]);
+  for (let a = 0; a < m; a++) for (let b = a + 1; b < m; b++) if (m !== 8 || opts.box === false || [1, 2, 4].includes(a ^ b)) edges.push([a, b]);
   const C = (i: number, c: number) => P[3 * (k * i + m) + c];
   // Nearest point of centre segment g (slices g, g + 1) to the point at `o`: its parameter, squared distance, and
   // the parameter before clamping to the segment.
@@ -625,7 +625,7 @@ export function coneFillGeometry(paths: readonly FramePath[], opts: { center?: F
 }
 
 /** The cone fill (coneFillGeometry) in pieces of at most `ringsPerPiece` slices, anchored at their first centre. */
-export function coneFill(paths: readonly FramePath[], unit: number, opts: { center?: FramePath | null; rings?: number; ringsPerPiece?: number } = {}): ConeMesh[] {
+export function coneFill(paths: readonly FramePath[], unit: number, opts: { center?: FramePath | null; rings?: number; ringsPerPiece?: number; box?: boolean } = {}): ConeMesh[] {
   const g = coneFillGeometry(paths, opts);
   if (!g) return [];
   const { points, perRing: k, rings: n } = g;

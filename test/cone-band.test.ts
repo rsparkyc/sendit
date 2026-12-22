@@ -50,6 +50,10 @@ describe('cone envelope (issues #174, #179)', () => {
     expect(mesh.length).toBe(1);
     expect(mesh[0].index.length).toBe(g.index.length);
   });
+  it('joins every pair of flights when the 8 are not the corners of one burn’s error box (#203)', () => {
+    const g = coneFillGeometry(corners(20), { center: line(0, 0, 20), box: false })!;
+    expect(g.index.length / 3).toBe(2 * (19 * 8 * 2 + 20 * 28));
+  });
   it('never bridges across a spiral: every triangle stays beside the centre flight', () => {
     // A centre flight spiralling out, its samples spread far along the track (turns ahead or behind) and a
     // little across it: a fill built from same-time cross-sections would sweep across the spiral's inside.

@@ -23,6 +23,7 @@
  */
 import type { Evaluation, MissionPlan, ReplayResult } from './mission-layer';
 import type { Ephemeris } from './physics';
+import type { BandLeg } from './ahead';
 import type { FromReplay, ToReplay } from './protocol';
 import { coreModule } from './core-module';
 import { reportCore } from './core-report';
@@ -60,11 +61,30 @@ export interface PreviewDelivery {
   latencyMs: number;
 }
 
+export interface PlannedDelivery {
+  plan: MissionPlan;
+  missionId: string;
+  k: number;
+  result: ReplayResult;
+  samples: Float64Array;
+  coast: Float64Array | null;
+  replayMs: number;
+  latencyMs: number;
+  scored: boolean;
+}
+
 export interface ReplayClientHooks {
   onResult(d: ReplayDelivery): void;
   onPreview?(d: PreviewDelivery): void;
-  /** A burn's uncertainty cone for the plan of the latest full result (display only). */
-  onCone?(d: { plan: MissionPlan; burn: number; trajectories: Float64Array[]; center: Float64Array | null }): void;
+  /** Burns of `plan` behind the time cursor (ahead.ts burnsFlown), asked when a plan is sent to be flown. */
+  flown(plan: MissionPlan): number;
+  /**
+   * What is ahead of the cursor: the flight with burns from k on as commanded, and the coast with none of them.
+   * `scored`: the plan's scored result is in already (the cursor passed a burn); else it follows.
+   */
+  onPlanned(d: PlannedDelivery): void;
+  /** The error band around the latest planned flight, from burn k on (display only). */
+  onBand?(d: { plan: MissionPlan; k: number; legs: BandLeg[]; ms: number }): void;
   onChunk(k: number, coeffs: Float64Array): void;
   onStatus(s: 'idle' | 'running' | 'chunks'): void;
   onError(message: string): void;
@@ -81,7 +101,7 @@ export class ReplayClient {
   private worker: Worker;
   private spare: Worker | null = null;
   private nextId = 1;
-  private inFlight: (Job & { replayingSince: number | null }) | null = null;
+  private inFlight: (Job & { replayingSince: number | null; k: number }) | null = null;
   private queued: Job | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private failures = 0;
@@ -91,11 +111,11 @@ export class ReplayClient {
    * flight always finishes and is shown; only the newest edit waiting behind it flies next (the ones between are dropped).
    */
   private live = false;
-  readonly stats = { runs: 0, cancels: 0, lastLatencyMs: 0, lastReplayMs: 0, latencies: [] as number[], previews: 0, previewSlices: 0, previewFallbacks: 0, previewLatencies: [] as number[], previewSliceMs: [] as number[] };
+  readonly stats = { runs: 0, cancels: 0, lastLatencyMs: 0, lastReplayMs: 0, lastPlannedMs: 0, lastBandMs: 0, latencies: [] as number[], previews: 0, previewSlices: 0, previewFallbacks: 0, previewLatencies: [] as number[], previewSliceMs: [] as number[] };
   /** The drag preview the page waits for (only the newest one's slices are delivered). */
   private preview: (Job & { burn: number }) | null = null;
-  /** The run of the latest full result delivered (its cones are delivered too). */
-  private lastResult: { id: number; plan: MissionPlan } | null = null;
+  /** The run of the latest full result delivered (what is ahead of the cursor in it can be asked for again), and the burns flown last asked for. */
+  private lastResult: { id: number; plan: MissionPlan; missionId: string; k: number; askedAt: number } | null = null;
   /** Rust core: full results it computed, errors (the worker cannot fly after one), the last error, the last replay time. */
   readonly core = { errors: 0, coreRuns: 0, last: null as string | null, lastCoreMs: 0 };
 
@@ -174,7 +194,19 @@ export class ReplayClient {
     const requestedAt = prev !== undefined && Number.isFinite(prev) ? prev : performance.now();
     this.preview = { id: this.nextId++, plan, missionId, burn, requestedAt };
     this.stats.previews++;
-    this.post({ type: 'preview', id: this.preview.id, plan, missionId, burn });
+    this.post({ type: 'preview', id: this.preview.id, plan, missionId, burn, k: this.hooks.flown(plan) });
+  }
+
+  /**
+   * The cursor has k burns of the latest scored plan behind it: fly what is ahead from there ('planned', then its band).
+   * Nothing while a run is in flight or that is what was asked for last.
+   */
+  requestAhead(k: number): void {
+    const r = this.lastResult;
+    if (!r || r.k === k || this.inFlight || this.queued || this.failures > MAX_WORKER_FAILURES) return;
+    r.k = k;
+    r.askedAt = performance.now();
+    this.post({ type: 'ahead', id: r.id, k });
   }
 
   /** Stop delivering preview slices (the drag ended: the full replay follows). */
@@ -218,9 +250,10 @@ export class ReplayClient {
       }
     }
     this.queued = null;
-    this.inFlight = { ...job, replayingSince: null };
+    const k = this.hooks.flown(job.plan);
+    this.inFlight = { ...job, replayingSince: null, k };
     this.hooks.onStatus('chunks');
-    this.post({ type: 'run', id: job.id, plan: job.plan, missionId: job.missionId });
+    this.post({ type: 'run', id: job.id, plan: job.plan, missionId: job.missionId, k });
   }
 
   /** Run dispatch again after `ms` (no-op if a dispatch is already scheduled). */
@@ -298,8 +331,21 @@ export class ReplayClient {
       this.hooks.onPreview?.({ plan: pv.plan, from: m.from, samples: m.samples, t: m.t, first: m.first, done: m.done, latencyMs });
       return;
     }
-    if (m.type === 'cone') {
-      if (this.lastResult && m.id === this.lastResult.id) this.hooks.onCone?.({ plan: this.lastResult.plan, burn: m.burn, trajectories: m.trajectories, center: m.center });
+    if (m.type === 'band') {
+      const r = this.lastResult;
+      if (r && m.id === r.id && m.k === r.k) {
+        this.stats.lastBandMs = m.ms;
+        this.hooks.onBand?.({ plan: r.plan, k: m.k, legs: m.legs, ms: m.ms });
+      }
+      return;
+    }
+    if (m.type === 'planned') {
+      const f = this.inFlight, r = this.lastResult;
+      const job = f && m.id === f.id ? f : r && m.id === r.id && m.k === r.k ? r : null;
+      if (!job) return;
+      const latencyMs = performance.now() - (job === f ? f.requestedAt : r!.askedAt);
+      this.stats.lastPlannedMs = m.ms;
+      this.hooks.onPlanned({ plan: job.plan, missionId: job.missionId, k: m.k, result: m.result, samples: m.samples, coast: m.coast, replayMs: m.ms, latencyMs, scored: job !== f });
       return;
     }
     const f = this.inFlight;
@@ -329,7 +375,7 @@ export class ReplayClient {
       this.core.lastCoreMs = m.ms;
       this.stats.latencies.push(latencyMs);
       if (this.stats.latencies.length > 200) this.stats.latencies.shift();
-      this.lastResult = { id: f.id, plan: f.plan };
+      this.lastResult = { id: f.id, plan: f.plan, missionId: f.missionId, k: f.k, askedAt: f.requestedAt };
       this.hooks.onResult({ plan: f.plan, result: m.result, evaluation: m.evaluation, samples: m.samples, replayMs: m.ms, latencyMs, stale: this.queued !== null, preview: null });
     }
     if (this.queued) this.dispatch();

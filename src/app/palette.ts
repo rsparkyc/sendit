@@ -4,21 +4,23 @@
  * background; every kind differs by shape or text as well as color, so a
  * color-blind player (or a gray-scale screenshot) can still tell them apart.
  *
- *  Trajectory   after Principia's scheme (history green, prediction magenta):
- *               ahead of the cursor a magenta thin line; behind the cursor
- *               (already flown) green; far revolutions faint magenta. Neither
- *               hue is used by a stage or a body orbit, so the trajectory never
- *               reads as a burn or a body's path (launch sites are green too but
- *               drawn as squares, never lines).
+ *  Trajectory   thin lines (ahead.ts; after Principia, history green and
+ *               prediction magenta): green behind the time cursor, as flown;
+ *               purple (a pinkish one: a bluer purple is the planned blue to a
+ *               color-blind eye) on from there with no further burns; blue from
+ *               the first burn ahead on, as planned, inside its error band in a
+ *               lighter blue. Far revolutions are faint in the same color. No
+ *               hue is used by a stage, so the trajectory never reads as a burn
+ *               (launch sites are green too but drawn as squares, never lines).
  *  Burns        thick line (4.5 px, three times the coast) in the color of the
  *               stage that flies it; its node, ignition and cutoff markers carry
  *               the stage tag in text ("B1 · S2"); timeline spans are striped in
  *               the stage color with the tag written on them.
  *  Stages       S1 cyan, S2 yellow, S3 periwinkle, S4 white; the spacecraft
- *               (SC) orange. No stage is magenta or green, the trajectory's hues
- *               (checked for protan / deutan / tritan simulation: every pair of
- *               trajectory, stage and body-orbit colors stays apart, CIE76
- *               ΔE ≥ 19). The tag is always written.
+ *               (SC) orange. No stage is green, purple or the plan's blue
+ *               (protan / deutan / tritan simulation: the three trajectory
+ *               colors stay apart from each other, CIE76 ΔE ≥ 17, and from the
+ *               stages', ΔE ≥ 13). The tag is always written.
  *  Bodies       their orbit paths in each body's own color, thin and at 45 %
  *               opacity: always fainter and thinner than the trajectory.
  *  Markers      events: blue diamonds, plain text; closest approach: amber
@@ -40,11 +42,12 @@ const STAGE_COLORS = ['#4fd6ff', '#ffe14d', '#8fa2ff', '#f4f7fb'];
 export const SPACECRAFT_COLOR = '#ff8a3d';
 
 export const MAP = {
-  /** Trajectory ahead of the cursor (Principia's "prediction"). */
+  /** Trajectory ahead of the cursor with no further burns. */
   coast: 0xff4fd8,
   /** Trajectory already flown (Principia's "history"). */
   coastPast: 0x5fe08a,
-  coastFar: 0xff4fd8,
+  /** Trajectory from the first burn ahead on, as planned. */
+  planned: 0x2f7dff,
   site: '#7dffb0',
   event: '#9fc6ff',
   closest: '#ffd36b',
@@ -53,8 +56,8 @@ export const MAP = {
   planeNode: '#c9a2ff',
   /** Lagrange points L1–L5. */
   lagrange: '#ffb070',
-  /** Uncertainty cones (lines and fills), whichever stage flies the burn. */
-  cone: 0x4fd6ff,
+  /** The error band around the planned trajectory (lines and fill). */
+  band: 0x6aaeff,
 } as const;
 
 export interface StageStyle {

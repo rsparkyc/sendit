@@ -83,11 +83,7 @@ class AnchoredLine {
  * Depth-tested like the trajectory, so the far side hides behind a planet.
  */
 /**
- * Translucent triangle strips (the uncertainty cones' band, issue #174), each stored relative to its own anchor
- * like AnchoredLine: `verts` holds two rails interleaved (left, right, left, right, ...), drawn as a strip.
- */
-/**
- * The cones' filled envelopes (issue #179): strips from the centre flight out to each sample flight and each
+ * The error band's filled envelope (issue #179): strips from the centre flight out to each sample flight and each
  * slice's cross-section (paths.ts coneFill), carrying a gradient coordinate t per vertex (0 on the centre flight,
  * 1 on the samples). The fragment shader turns the interpolated t into a brightness,
  * CONE_FILL_PEAK * exp(-CONE_FILL_FALLOFF * t^2), so the fade is computed per pixel; the fills are max-blended,
@@ -297,13 +293,17 @@ export class SceneView {
   private readonly trajectoryFarBefore: AnchoredLine;
   private readonly trajectoryFarAfter: AnchoredLine;
   private readonly burnArcs: ThickAnchoredLine;
-  /** Uncertainty cones (issue #165): thin translucent lines, one per sampled flight. */
-  private readonly cones: ThickAnchoredLine;
-  /** The cones' envelopes: nested translucent tubes (issue #179). */
-  private readonly coneBands = new ConeFills();
+  /** From the first burn ahead on: the flight with the burns ahead (blue), and the one with none of them (as `trajectory`). */
+  private readonly planned: AnchoredLine;
+  private readonly plannedFaint: AnchoredLine;
+  private readonly coast: AnchoredLine;
+  private readonly coastFaint: AnchoredLine;
+  /** The error band's outermost sample flights: 1 px lines (cheaper than the fat Line2 they were; #195). */
+  private readonly bandLines: AnchoredLine;
+  /** The band's fill (issue #179). */
+  private readonly bandFills = new ConeFills();
   /** The traveling glow (orbit-glow.ts): one uniform per body line, then the trajectory's. */
   readonly glow: GlowUniform[];
-  private readonly farMaterial: THREE.LineBasicMaterial;
   private readonly equatorDisc: PlaneDisc;
   private readonly targetDisc: PlaneDisc;
   private readonly axis = new AxisLine();
@@ -338,17 +338,21 @@ export class SceneView {
     this.trajectory = new AnchoredLine(this.trajectoryMaterial);
     this.trajectoryPast = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.coastPast, transparent: true, opacity: 0.8, depthWrite: false }));
     this.burnArcs = new ThickAnchoredLine((color) => new LineMaterial({ color, linewidth: BURN_ARC_PX, worldUnits: false, transparent: true, opacity: 0.95, depthWrite: false }));
-    this.cones = new ThickAnchoredLine((color) => new LineMaterial({ color, linewidth: 1, worldUnits: false, transparent: true, opacity: 0.3, depthWrite: false }));
+    this.planned = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.planned, transparent: true, opacity: 0.95, depthWrite: false }));
+    // Its own material: the coast carries no glow (the craft is planned to fly the blue line).
+    this.coast = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.coast, transparent: true, opacity: 0.75, depthWrite: false }));
+    this.bandLines = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.band, transparent: true, opacity: 0.3, depthWrite: false }));
     this.equatorDisc = new PlaneDisc(0x9fc6ff);
     this.targetDisc = new PlaneDisc(0xffd36b);
     this.scene.add(this.equatorDisc.mesh, this.targetDisc.mesh, this.axis.group);
     // Faint revolutions: each pixel is drawn at most once per frame (stencil), so 160 overlapping revolutions of a
     // parking orbit stay one faint trace instead of saturating into an opaque band over the planet.
-    const far = new THREE.LineBasicMaterial({ color: MAP.coastFar, transparent: true, opacity: 0.1, depthWrite: false, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
-    this.farMaterial = far;
-    this.trajectoryFarBefore = new AnchoredLine(far);
-    this.trajectoryFarAfter = new AnchoredLine(far);
-    this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarAfter.group, this.burnArcs.group, this.coneBands.group, this.cones.group);
+    const far = (color: number) => new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.1, depthWrite: false, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
+    this.trajectoryFarBefore = new AnchoredLine(far(MAP.coastPast));
+    this.trajectoryFarAfter = new AnchoredLine(far(MAP.coast));
+    this.plannedFaint = new AnchoredLine(far(MAP.planned));
+    this.coastFaint = new AnchoredLine(far(MAP.coast));
+    this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarAfter.group, this.coastFaint.group, this.plannedFaint.group, this.bandFills.group, this.bandLines.group, this.coast.group, this.planned.group, this.burnArcs.group);
     this.glow = [...this.paths.map(glowUniform), glowUniform()];
     this.light = new THREE.PointLight(0xffffff, 3, 0, 0);
     this.scene.add(this.light, new THREE.AmbientLight(0xffffff, 0.06));
@@ -367,7 +371,6 @@ export class SceneView {
   resize(w: number, h: number): void {
     this.renderer.setSize(w, h, false);
     this.burnArcs.setResolution(w, h);
-    this.cones.setResolution(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -375,7 +378,7 @@ export class SceneView {
   /** Switch the line materials between three.js's own shader and the one with the traveling glow. */
   setGlow(on: boolean): void {
     this.paths.forEach((l, i) => patchGlow(l.material, on ? this.glow[i] : null));
-    for (const m of [this.trajectoryMaterial, this.trajectoryPast.material, this.farMaterial]) patchGlow(m, on ? this.glow[this.paths.length] : null);
+    for (const l of [this.trajectory, this.trajectoryPast, this.trajectoryFarBefore, this.trajectoryFarAfter, this.planned, this.plannedFaint]) patchGlow(l.material, on ? this.glow[this.paths.length] : null);
   }
 
   setBodyPath(i: number, segs: AnchoredSegment[] | null): void {
@@ -383,7 +386,7 @@ export class SceneView {
     else this.paths[i].clear();
   }
 
-  /** The spacecraft trajectory (drawn dim before `split`, bright after; see setTrajectorySplit). */
+  /** The spacecraft trajectory up to the first burn ahead (all of it when there is none): green before the split, purple after (setTrajectorySplit). */
   setTrajectory(segs: AnchoredSegment[] | null): void {
     for (const l of [this.trajectory, this.trajectoryPast, this.trajectoryFarBefore, this.trajectoryFarAfter]) {
       if (segs) l.set(segs);
@@ -400,18 +403,26 @@ export class SceneView {
     else this.burnArcs.clear();
   }
 
-  /** The uncertainty cones of the burns not yet scrubbed past (null or empty: none). */
-  setCones(segs: (AnchoredSegment & { hex: number })[] | null, bands: (ConeMesh & { hex: number })[] | null = null): void {
-    if (segs && segs.length) this.cones.set(segs);
-    else this.cones.clear();
-    if (bands && bands.length) this.coneBands.set(bands);
-    else this.coneBands.clear();
+  /** From the first burn ahead on: the planned flight and the coast without it, each in a bright and a faint part (empty: none). */
+  setAhead(planned: AnchoredSegment[], plannedFaint: AnchoredSegment[], coast: AnchoredSegment[], coastFaint: AnchoredSegment[]): void {
+    this.planned.set(planned);
+    this.plannedFaint.set(plannedFaint);
+    this.coast.set(coast);
+    this.coastFaint.set(coastFaint);
+  }
+
+  /** The error band around the planned flight (null: none). */
+  setBand(lines: AnchoredSegment[] | null, fills: ConeMesh[] | null = null): void {
+    this.bandLines.set(lines ?? []);
+    this.bandFills.set((fills ?? []).map((m) => ({ ...m, hex: MAP.band })));
   }
 
   /** Dim the trajectory (e.g. it belongs to a plan that is no longer current). */
   setTrajectoryDim(dim: boolean): void {
     for (const l of [this.trajectory, this.trajectoryPast]) l.group.visible = true;
-    (this.trajectoryMaterial.opacity) = dim ? 0.35 : 0.9;
+    this.trajectoryMaterial.opacity = dim ? 0.35 : 0.9;
+    this.planned.material.opacity = dim ? 0.35 : 0.95;
+    this.coast.material.opacity = dim ? 0.3 : 0.75;
   }
 
   /**
@@ -433,9 +444,11 @@ export class SceneView {
 
   /** Tests and before / after screenshots: the faint revolutions without the draw-once stencil (and at the old opacity). */
   setFaintAccumulate(on: boolean): void {
-    this.farMaterial.stencilWrite = !on;
-    this.farMaterial.opacity = on ? 0.12 : 0.1;
-    this.farMaterial.needsUpdate = true;
+    for (const { material: m } of [this.trajectoryFarBefore, this.trajectoryFarAfter, this.plannedFaint, this.coastFaint]) {
+      m.stencilWrite = !on;
+      m.opacity = on ? 0.12 : 0.1;
+      m.needsUpdate = true;
+    }
   }
 
   /** Reference geometry overlays (null hides): equatorial disc, a target's orbital-plane disc, the rotation axis. */
@@ -482,8 +495,7 @@ export class SceneView {
     this.trajectoryFarAfter.place(cam);
     this.burnArcs.place(cam);
     this.burnArcs.hideShort(cam, this.pixelRadius(1, 1), BURN_ARC_PX);
-    this.cones.place(cam);
-    this.coneBands.place(cam);
+    for (const l of [this.planned, this.plannedFaint, this.coast, this.coastFaint, this.bandLines, this.bandFills]) l.place(cam);
     for (const [o, k] of [[this.equatorDisc.mesh, this.overlayPos.equator], [this.targetDisc.mesh, this.overlayPos.target], [this.axis.group, this.overlayPos.axis]] as const) {
       if (o.visible) o.position.set((k[0] - cam[0]) / UNIT, (k[1] - cam[1]) / UNIT, (k[2] - cam[2]) / UNIT);
     }

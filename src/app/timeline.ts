@@ -19,6 +19,7 @@
  * drawn in 3D (that is the "drawn after the last burn" setting) nor the plan.
  * The window is remembered per flight (mission + plan epoch).
  */
+import { drawnFlight } from './ahead';
 import { el, formatMet, setText } from './dom';
 import { axisTime, fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { nodesOf } from './nodes';
@@ -171,7 +172,7 @@ export class Timeline {
     this.wireZoom();
     this.wireTicks();
     store.subscribe((s, p) => {
-      if (s.t !== p.t || s.replay !== p.replay || s.fmt !== p.fmt || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.plan !== p.plan || s.selectedEvent !== p.selectedEvent) this.render(s);
+      if (s.t !== p.t || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.plan !== p.plan || s.selectedEvent !== p.selectedEvent) this.render(s);
     });
     // First render after the app has finished setting up (the mark getters read state created later).
     requestAnimationFrame(() => {
@@ -188,7 +189,7 @@ export class Timeline {
 
   private span(): [number, number] {
     const s = this.store.get();
-    const r = s.replay;
+    const r = drawnFlight(s);
     const a = s.plan.epoch;
     const end = r && Number.isFinite(r.result.finalT) ? r.result.finalT : a + s.plan.duration;
     return [a, Math.max(end, a + 1)];
@@ -224,13 +225,14 @@ export class Timeline {
       const nodes = nodesOf(s.plan);
       const n = nodes[s.selectedNode ?? 0];
       if (!n) return;
-      const flown = s.replay?.plan === s.plan ? s.replay.result.burns[s.selectedNode ?? 0]?.burnTime : undefined;
+      const r = drawnFlight(s);
+      const flown = r?.plan === s.plan ? r.result.burns[s.selectedNode ?? 0]?.burnTime : undefined;
       const t0 = ep + n.burn.start, t1 = t0 + (flown ?? n.burn.duration);
       const m = Math.max(30, 0.25 * (t1 - t0));
       return this.setWindow([t0 - m, t1 + m]);
     }
     if (kind === 'event') {
-      const ev = s.selectedEvent !== null ? s.replay?.result.events[s.selectedEvent] : undefined;
+      const ev = s.selectedEvent !== null ? drawnFlight(s)?.result.events[s.selectedEvent] : undefined;
       const t = ev?.t ?? s.t;
       const P = this.marks.period(t);
       const half = Number.isFinite(P) ? P / 8 : 3600;
@@ -500,7 +502,7 @@ export class Timeline {
     this.axis.replaceChildren(...labels);
     // Ticks: burn spans, nodes, events, crossings; clustered.
     const out: HTMLElement[] = [];
-    const r = s.replay;
+    const r = drawnFlight(s);
     const flown = r && r.plan === s.plan && r.preview === null ? r.result.burns : null;
     const rows = stageRows(s.plan);
     const staged = rows.length > 1;
