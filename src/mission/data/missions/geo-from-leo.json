@@ -1,0 +1,23 @@
+{
+  "id": "geo-from-leo",
+  "title": "Geostationary",
+  "version": 5,
+  "notes": "From a low Earth orbit to geostationary orbit (radius 42,164 km): near-circular, near-equatorial, held for 3 revolutions.",
+  "briefing": "Climb from a low parking orbit to geostationary orbit: {geo}, circular, within 1° of the equator, held for three revolutions, on an Ariane 5. Its hydrogen upper stage burns at the equator crossing to raise apogee; separate it there, and your satellite circularises and removes the launch-site inclination together at apogee, where the plane change is cheapest. A site near the equator pays twice: more of Earth’s rotation in the ascent, less plane to remove.",
+  "briefingDistances": { "geo": { "body": "earth", "radius": "42,164 km" } },
+  "epoch": "2027-01-10T12:00Z",
+  "launch": { "sites": "offered", "launcher": "ariane-5-eca", "azimuth": "90 deg", "altitude": "200 km" },
+  "spacecraft": "heavy-comsat",
+  "maxDuration": "6 days",
+  "objectives": [
+    {
+      "kind": "orbit",
+      "body": "earth",
+      "periapsis": { "radius": ["42,064 km", "42,264 km"] },
+      "apoapsis": { "radius": ["42,064 km", "42,264 km"] },
+      "inclination": ["0 deg", "1 deg"],
+      "reference": "equator",
+      "revolutions": 3
+    }
+  ]
+}

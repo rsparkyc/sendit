@@ -1,0 +1,26 @@
+{
+  "id": "lunar-free-return",
+  "title": "Free return",
+  "version": 5,
+  "notes": "One burn in low Earth orbit, a lunar flyby, then back to Earth's atmosphere with no further burns (the delta-v budget allows only the injection).",
+  "briefing": "One injection and small trims: swing around the Moon and fall back into Earth’s atmosphere below 11.5 km/s, as Apollo’s free-return trajectories did. The budget covers the ascent, the injection and a few metres per second of trims for its execution error; a minute’s change in the injection’s timing misses the return corridor.",
+  "epoch": "2027-01-10T12:00Z",
+  "launch": {
+    "window": ["2027-01-10T12:00Z", "2027-03-11T12:00Z"],
+    "launcher": "falcon-9",
+    "sites": "offered",
+    "azimuth": "90 deg",
+    "altitude": "200 km"
+  },
+  "spacecraft": "lunar-probe",
+  "maxDuration": "12 days",
+  "objectives": [
+    {
+      "kind": "sequence",
+      "steps": [
+        { "kind": "flyby", "body": "moon", "minAltitude": "100 km", "maxAltitude": "20,000 km" },
+        { "kind": "reentry", "body": "earth", "maxSpeed": "11.5 km/s" }
+      ]
+    }
+  ]
+}

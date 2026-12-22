@@ -1,0 +1,29 @@
+{
+  "id": "lunar-orbit",
+  "title": "Lunar orbit",
+  "version": 5,
+  "briefing": "Enter orbit around the Moon (periselene {peri}, aposelene below {apo}) and stay for three revolutions. Ariane’s hydrogen upper stage is efficient but weak: the injection takes about ten minutes, so center it on the right point and aim for a low pass. Then separate it; your spacecraft brakes at periselene.",
+  "briefingDistances": {
+    "peri": { "body": "moon", "altitude": ["50 km", "500 km"] },
+    "apo": { "body": "moon", "altitude": "5000 km" }
+  },
+  "epoch": "2027-01-10T12:00Z",
+  "launch": {
+    "sites": "offered",
+    "launcher": "ariane-5-eca",
+    "window": ["2027-01-10T12:00Z", "2027-03-11T12:00Z"],
+    "azimuth": "90 deg",
+    "altitude": "200 km"
+  },
+  "spacecraft": "lunar-orbiter",
+  "maxDuration": "6 days",
+  "objectives": [
+    {
+      "kind": "orbit",
+      "body": "moon",
+      "periapsis": { "altitude": ["50 km", "500 km"] },
+      "apoapsis": { "altitude": ["50 km", "5000 km"] },
+      "revolutions": 3
+    }
+  ]
+}

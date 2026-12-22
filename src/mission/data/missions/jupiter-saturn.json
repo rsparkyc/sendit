@@ -1,0 +1,36 @@
+{
+  "id": "jupiter-saturn",
+  "title": "Jupiter to Saturn",
+  "version": 5,
+  "briefing": "Fly past Jupiter and on to Saturn (below {pass}) in under 7.4 years. The planets line up for this only about every 20 years; launch in 2034. The departure is split across a separation: the Ariane upper stage burns out, your kick stage finishes it. Aim the Jupiter flyby so it bends you toward where Saturn will be, and trim the path after the flyby with what the kick stage has left.",
+  "briefingDistances": { "pass": { "body": "saturn", "altitude": "2,000,000 km" } },
+  "epoch": "2034-06-10",
+  "launch": {
+    "sites": "offered",
+    "launcher": "ariane-5-eca",
+    "window": ["2034-01-01", "2035-01-01"],
+    "azimuth": "90 deg",
+    "altitude": "200 km"
+  },
+  "spacecraft": "kick-stage",
+  "maxDuration": "8 years",
+  "objectives": [
+    {
+      "kind": "sequence",
+      "steps": [
+        {
+          "kind": "flyby",
+          "body": "jupiter",
+          "minAltitude": "100 km",
+          "maxAltitude": "1,000,000 km"
+        },
+        {
+          "kind": "flyby",
+          "body": "saturn",
+          "minAltitude": "1000 km",
+          "maxAltitude": "2,000,000 km"
+        }
+      ]
+    }
+  ]
+}

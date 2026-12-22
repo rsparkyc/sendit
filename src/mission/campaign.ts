@@ -4,6 +4,11 @@
  * vehicle, spacecraft, limits, scoring), so the editor and a leaderboard
  * need nothing else; a leaderboard keys on `id` + `version`.
  *
+ * Each mission is written in data/missions/<id>.json (format:
+ * docs/mission-format.md) and resolved by mission-file.ts, which adds the
+ * generated par, limits and sites. This file sets the play order and keeps
+ * the reasons behind the numbers.
+ *
  * LAUNCH VEHICLES (version 4; plane-change version 3). Every mission flies a
  * staged vehicle: a catalog launcher (vehicles.ts, unmodified, bit for bit)
  * below the mission's spacecraft (rules.vehicle). The ascent is computed by
@@ -108,232 +113,38 @@
  * better site scores better. plane-change stays at Cape Canaveral: its lesson
  * is the Cape's corridor.
  */
-import { CAMPAIGN_SITES, loosestLimits, offeredSites, parSite, sitePar } from './campaign-sites';
-import { vehicleLaunch, type Band, type CompleteMission } from './objectives';
-import { J2000_BODIES } from '../physics/solar-system';
-import { GEO_FROM_LEO, JAN_2027, LUNAR_FLYBY, LUNAR_FREE_RETURN } from './samples';
-import { catalogStages, PARKING_BAND } from './vehicles';
+import earthEscape from './data/missions/earth-escape.json' with { type: 'json' };
+import geoFromLeo from './data/missions/geo-from-leo.json' with { type: 'json' };
+import jupiterSaturn from './data/missions/jupiter-saturn.json' with { type: 'json' };
+import lunarFlyby from './data/missions/lunar-flyby.json' with { type: 'json' };
+import lunarFreeReturn from './data/missions/lunar-free-return.json' with { type: 'json' };
+import lunarOrbit from './data/missions/lunar-orbit.json' with { type: 'json' };
+import marsFlyby from './data/missions/mars-flyby.json' with { type: 'json' };
+import marsOrbit from './data/missions/mars-orbit.json' with { type: 'json' };
+import planeChange from './data/missions/plane-change.json' with { type: 'json' };
+import solarEscape from './data/missions/solar-escape.json' with { type: 'json' };
+import venusFlyby from './data/missions/venus-flyby.json' with { type: 'json' };
+import venusToMercury from './data/missions/venus-to-mercury.json' with { type: 'json' };
+import { resolveMissions } from './mission-file';
+import type { CompleteMission } from './objectives';
 
-const DAY = 86400;
-const HOUR = 3600;
-const YEAR = 365.25 * DAY;
+export { utcTdb } from './mission-file';
 
-/** TDB seconds from J2000 for a UTC calendar time (TT - UTC = 69.184 s from 2017; TDB - TT < 2 ms ignored). */
-export function utcTdb(year: number, month: number, day: number, hour = 0): number {
-  return (Date.UTC(year, month - 1, day, hour) - Date.UTC(2000, 0, 1, 12)) / 1000 + 69.184;
-}
-
-/**
- * A band of altitudes [lo, hi] (m) above a body's reference radius
- * (BodyData.referenceRadius, the radius every altitude in the game is
- * measured from), as the distances from its center that orbit objectives use.
- */
-export function altitudeBand(body: string, lo: number, hi: number): Band {
-  const b = J2000_BODIES.find((x) => x.id === body);
-  if (!b) throw new Error(`unknown body ${body}`);
-  return [b.referenceRadius + lo, b.referenceRadius + hi];
-}
-const launchStart = (site: string, azimuthDeg = 90, altitudeM = 200e3) => ({ kind: 'launch' as const, site, azimuthDeg, altitudeM });
-/** Launch rules: site list, launch only, and the mission's launch vehicle with the allowed parking-orbit band. */
-const launchRules = (id: string, vehicle: string) => ({ launchOnly: true, sites: offeredSites(id), vehicle: vehicleLaunch(catalogStages(vehicle), PARKING_BAND) });
-
-export const PLANE_CHANGE: CompleteMission = {
-  id: 'plane-change', title: 'Plane change', version: 4,
-  briefing: 'Reach a circular orbit at {orbit}, inclined 64-66° to the equator, from Cape Canaveral on a Soyuz. Range safety stops the Cape from launching steeper than about 60°, so the last few degrees have to be turned after launch. You can steer some of the inclination in the ascent, and turn the rest in orbit; you can launch straight to {orbit}, or launch lower and climb. Each choice moves the bill between the launcher and the upper stage. Which combination is cheapest?',
-  briefingDistances: { orbit: { kind: 'altitude', body: 'earth', value: 400e3 } },
-  epoch: JAN_2027,
-  start: launchStart('cape-canaveral', 35, 400e3),
-  rules: launchRules('plane-change', 'soyuz-2-1b'),
-  spacecraft: { wetMass: 7500, dryMass: 3750, engines: [{ thrust: 25e3, isp: 320 }] },
-  maxDuration: 1 * DAY,
-  atmosphereIsFailure: true,
-  launchSites: CAMPAIGN_SITES['plane-change'],
-  objectives: [
-    { kind: 'orbit', body: 'earth', periapsis: altitudeBand('earth', 350e3, 450e3), apoapsis: altitudeBand('earth', 350e3, 450e3), inclination: [64, 66], reference: 'equator', revolutions: 3 },
-    { kind: 'max-delta-v', max: loosestLimits('plane-change').maxDeltaV },
-    { kind: 'max-time', max: loosestLimits('plane-change').maxTime },
-  ],
-  scoring: sitePar('plane-change', 'cape-canaveral'),
-};
-
-export const EARTH_ESCAPE: CompleteMission = {
-  id: 'earth-escape', title: 'Escape', version: 5,
-  briefing: 'Leave Earth for good with at least 3 km/s to spare (hyperbolic excess speed). The Soyuz upper stage gives you a strong first kick; after it separates, your own stage pushes only 5 kN, and one long burn would spend its thrust far from perigee. Split the rest over several perigee passes, raising apogee each time, so every burn happens deep in Earth’s gravity where it counts most.',
-  epoch: JAN_2027,
-  start: launchStart(parSite('earth-escape')),
-  rules: launchRules('earth-escape', 'soyuz-2-1b'),
-  spacecraft: { wetMass: 5000, dryMass: 2000, engines: [{ thrust: 5e3, isp: 320 }] },
-  maxDuration: 4 * DAY,
-  atmosphereIsFailure: true,
-  launchSites: CAMPAIGN_SITES['earth-escape'],
-  objectives: [
-    { kind: 'escape', body: 'earth', minSpeed: 3000 },
-    { kind: 'max-delta-v', max: loosestLimits('earth-escape').maxDeltaV },
-    { kind: 'max-time', max: loosestLimits('earth-escape').maxTime },
-  ],
-  scoring: sitePar('earth-escape', parSite('earth-escape')),
-};
-
-export const LUNAR_ORBIT: CompleteMission = {
-  id: 'lunar-orbit', title: 'Lunar orbit', version: 5,
-  briefing: 'Enter orbit around the Moon (periselene {peri}, aposelene below {apo}) and stay for three revolutions. Ariane’s hydrogen upper stage is efficient but weak: the injection takes about ten minutes, so center it on the right point and aim for a low pass. Then separate it; your spacecraft brakes at periselene.',
-  briefingDistances: { peri: { kind: 'altitude-band', body: 'moon', lo: 50e3, hi: 500e3 }, apo: { kind: 'altitude', body: 'moon', value: 5000e3 } },
-  epoch: JAN_2027,
-  start: launchStart(parSite('lunar-orbit')),
-  rules: { ...launchRules('lunar-orbit', 'ariane-5-eca'), window: [JAN_2027, JAN_2027 + 60 * DAY] },
-  spacecraft: { wetMass: 7400, dryMass: 4400, engines: [{ thrust: 20e3, isp: 320 }] },
-  maxDuration: 6 * DAY,
-  atmosphereIsFailure: true,
-  launchSites: CAMPAIGN_SITES['lunar-orbit'],
-  objectives: [
-    { kind: 'orbit', body: 'moon', periapsis: altitudeBand('moon', 50e3, 500e3), apoapsis: altitudeBand('moon', 50e3, 5000e3), revolutions: 3 },
-    { kind: 'max-delta-v', max: loosestLimits('lunar-orbit').maxDeltaV },
-    { kind: 'max-time', max: loosestLimits('lunar-orbit').maxTime },
-  ],
-  scoring: sitePar('lunar-orbit', parSite('lunar-orbit')),
-};
-
-export const VENUS_FLYBY: CompleteMission = {
-  id: 'venus-flyby', title: 'Venus flyby', version: 5,
-  briefing: 'Fly past Venus ({pass}) in the spring 2028 window on an Atlas V. Pick a departure date from the porkchop plot, then a launch site, time and azimuth whose parking orbit contains the departure direction: it lies 35° north of the equator, so the parking orbit must be inclined at least that much, which costs the ascent some of Earth’s rotation. The Centaur has just enough for the departure if you launch well; your probe’s small engine can make up only a little.',
-  briefingDistances: { pass: { kind: 'altitude-band', body: 'venus', lo: 300e3, hi: 30000e3 } },
-  epoch: utcTdb(2028, 3, 20),
-  start: launchStart(parSite('venus-flyby')),
-  rules: { ...launchRules('venus-flyby', 'atlas-v-401'), window: [utcTdb(2027, 10, 1), utcTdb(2028, 6, 1)] },
-  spacecraft: { wetMass: 2750, dryMass: 2000, engines: [{ thrust: 4e3, isp: 320 }] },
-  maxDuration: 260 * DAY,
-  atmosphereIsFailure: true,
-  launchSites: CAMPAIGN_SITES['venus-flyby'],
-  objectives: [
-    { kind: 'flyby', body: 'venus', minAltitude: 300e3, maxAltitude: 30000e3 },
-    { kind: 'max-delta-v', max: loosestLimits('venus-flyby').maxDeltaV },
-    { kind: 'max-time', max: loosestLimits('venus-flyby').maxTime },
-  ],
-  scoring: sitePar('venus-flyby', parSite('venus-flyby')),
-};
-
-export const MARS_FLYBY: CompleteMission = {
-  id: 'mars-flyby', title: 'Mars flyby', version: 5,
-  briefing: 'Fly past Mars ({pass}) in the 2028-29 window on a Falcon 9. Its upper stage can just make the departure from a low parking orbit launched close to due east; a higher orbit or a steeper launch leaves it short, and your probe carries only about 800 m/s for the difference and the corrections.',
-  briefingDistances: { pass: { kind: 'altitude-band', body: 'mars', lo: 200e3, hi: 20000e3 } },
-  epoch: utcTdb(2028, 11, 20),
-  start: launchStart(parSite('mars-flyby')),
-  rules: { ...launchRules('mars-flyby', 'falcon-9'), window: [utcTdb(2028, 9, 1), utcTdb(2029, 3, 1)] },
-  spacecraft: { wetMass: 4850, dryMass: 3750, engines: [{ thrust: 4e3, isp: 320 }] },
-  maxDuration: 400 * DAY,
-  atmosphereIsFailure: true,
-  launchSites: CAMPAIGN_SITES['mars-flyby'],
-  objectives: [
-    { kind: 'flyby', body: 'mars', minAltitude: 200e3, maxAltitude: 20000e3 },
-    { kind: 'max-delta-v', max: loosestLimits('mars-flyby').maxDeltaV },
-    { kind: 'max-time', max: loosestLimits('mars-flyby').maxTime },
-  ],
-  scoring: sitePar('mars-flyby', parSite('mars-flyby')),
-};
-
-export const MARS_ORBIT: CompleteMission = {
-  id: 'mars-orbit', title: 'Mars orbit', version: 5,
-  briefing: 'Capture into an elliptical orbit around Mars (periapsis {peri}, apoapsis {apo}) and hold it for two revolutions. The Falcon 9 upper stage does the departure; your orbiter must keep its propellant for the capture, so every m/s the upper stage falls short comes out of the capture margin. After ten months of cruise a small midcourse correction a month out puts periapsis where you want it; then brake there.',
-  briefingDistances: { peri: { kind: 'altitude-band', body: 'mars', lo: 200e3, hi: 1000e3 }, apo: { kind: 'altitude-band', body: 'mars', lo: 5000e3, hi: 40000e3 } },
-  epoch: utcTdb(2028, 11, 20),
-  start: launchStart(parSite('mars-orbit')),
-  rules: { ...launchRules('mars-orbit', 'falcon-9'), window: [utcTdb(2028, 9, 1), utcTdb(2029, 3, 1)] },
-  spacecraft: { wetMass: 5100, dryMass: 2950, engines: [{ thrust: 10e3, isp: 320 }] },
-  maxDuration: 400 * DAY,
-  atmosphereIsFailure: true,
-  launchSites: CAMPAIGN_SITES['mars-orbit'],
-  objectives: [
-    { kind: 'orbit', body: 'mars', periapsis: altitudeBand('mars', 200e3, 1000e3), apoapsis: altitudeBand('mars', 5000e3, 40000e3), revolutions: 2 },
-    { kind: 'max-delta-v', max: loosestLimits('mars-orbit').maxDeltaV },
-    { kind: 'max-time', max: loosestLimits('mars-orbit').maxTime },
-  ],
-  scoring: sitePar('mars-orbit', parSite('mars-orbit')),
-};
-
-export const VENUS_TO_MERCURY: CompleteMission = {
-  id: 'venus-to-mercury', title: 'Venus to Mercury', version: 6,
-  briefing: 'Fly as Mariner 10 did in 1974: past Venus ({venus}) and on to Mercury, passing it below {pass} at under 12.5 km/s. Going straight to Mercury arrives near 16 km/s. Instead, leave Earth gently around the end of December 2029 (the Atlas V’s Centaur has that departure with room to spare) and aim the Venus pass close, a few thousand km, on the side that lets Venus’s gravity bend your path in toward Mercury. Your light probe carries only about 500 m/s, enough for a small trim after Venus to fix the aim at Mercury.',
-  briefingDistances: { venus: { kind: 'altitude-band', body: 'venus', lo: 300e3, hi: 30_000e3 }, pass: { kind: 'altitude', body: 'mercury', value: 50_000e3 } },
-  epoch: utcTdb(2029, 12, 27),
-  start: launchStart(parSite('venus-to-mercury')),
-  rules: { ...launchRules('venus-to-mercury', 'atlas-v-401'), window: [utcTdb(2029, 11, 1), utcTdb(2030, 2, 1)] },
-  spacecraft: { wetMass: 1400, dryMass: 1200, engines: [{ thrust: 2e3, isp: 320 }] },
-  maxDuration: 450 * DAY,
-  atmosphereIsFailure: true,
-  launchSites: CAMPAIGN_SITES['venus-to-mercury'],
-  objectives: [
-    { kind: 'sequence', steps: [
-      { kind: 'flyby', body: 'venus', minAltitude: 300e3, maxAltitude: 30_000e3 },
-      { kind: 'flyby', body: 'mercury', minAltitude: 200e3, maxAltitude: 50_000e3, maxSpeed: 12_500 },
-    ] },
-    { kind: 'max-delta-v', max: loosestLimits('venus-to-mercury').maxDeltaV },
-    { kind: 'max-time', max: loosestLimits('venus-to-mercury').maxTime },
-  ],
-  scoring: sitePar('venus-to-mercury', parSite('venus-to-mercury')),
-};
-
-/**
- * Kick stage for the outer planets: on an Ariane 5 ECA it finishes a departure the ESC-A upper stage starts.
- * Our own example stage, not a real one: its dry mass was lowered from 3450 kg to 3100 kg while the
- * references were derived (version 4), so the split departures to solar escape and Jupiter close with a margin.
- */
-const HEAVY = { wetMass: 8000, dryMass: 3100, engines: [{ thrust: 30e3, isp: 450 }] };
-
-export const SOLAR_ESCAPE: CompleteMission = {
-  id: 'solar-escape', title: 'Leave the Sun', version: 5,
-  briefing: 'Leave the solar system with at least 7.5 km/s of excess speed over the Sun. Even an Ariane 5 cannot do it alone: its upper stage gives about half the departure, then separates and your kick stage burns the rest in the same pass. Then fly behind Jupiter, so its gravity turns your path toward the direction Jupiter is moving and hands you some of its orbital speed. Launch in 2031 or 2032.',
-  epoch: utcTdb(2031, 1, 1),
-  start: launchStart(parSite('solar-escape')),
-  rules: { ...launchRules('solar-escape', 'ariane-5-eca'), window: [utcTdb(2031, 1, 1), utcTdb(2033, 1, 1)] },
-  spacecraft: HEAVY,
-  maxDuration: 4 * YEAR,
-  atmosphereIsFailure: true,
-  launchSites: CAMPAIGN_SITES['solar-escape'],
-  objectives: [
-    { kind: 'escape', body: 'sun', minSpeed: 7500 },
-    { kind: 'max-delta-v', max: loosestLimits('solar-escape').maxDeltaV },
-    { kind: 'max-time', max: loosestLimits('solar-escape').maxTime },
-  ],
-  scoring: sitePar('solar-escape', parSite('solar-escape')),
-};
-
-export const JUPITER_SATURN: CompleteMission = {
-  id: 'jupiter-saturn', title: 'Jupiter to Saturn', version: 5,
-  briefing: 'Fly past Jupiter and on to Saturn (below {pass}) in under 7.4 years. The planets line up for this only about every 20 years; launch in 2034. The departure is split across a separation: the Ariane upper stage burns out, your kick stage finishes it. Aim the Jupiter flyby so it bends you toward where Saturn will be, and trim the path after the flyby with what the kick stage has left.',
-  briefingDistances: { pass: { kind: 'altitude', body: 'saturn', value: 2_000_000e3 } },
-  epoch: utcTdb(2034, 6, 10),
-  start: launchStart(parSite('jupiter-saturn')),
-  rules: { ...launchRules('jupiter-saturn', 'ariane-5-eca'), window: [utcTdb(2034, 1, 1), utcTdb(2035, 1, 1)] },
-  spacecraft: HEAVY,
-  maxDuration: 8 * YEAR,
-  atmosphereIsFailure: true,
-  launchSites: CAMPAIGN_SITES['jupiter-saturn'],
-  objectives: [
-    { kind: 'sequence', steps: [
-      { kind: 'flyby', body: 'jupiter', minAltitude: 100e3, maxAltitude: 1_000_000e3 },
-      { kind: 'flyby', body: 'saturn', minAltitude: 1000e3, maxAltitude: 2_000_000e3 },
-    ] },
-    { kind: 'max-delta-v', max: loosestLimits('jupiter-saturn').maxDeltaV },
-    { kind: 'max-time', max: loosestLimits('jupiter-saturn').maxTime },
-  ],
-  scoring: sitePar('jupiter-saturn', parSite('jupiter-saturn')),
-};
-
-/** The campaign in play order (rising difficulty). */
-export const CAMPAIGN: readonly CompleteMission[] = [
-  PLANE_CHANGE,
-  GEO_FROM_LEO,
-  EARTH_ESCAPE,
-  LUNAR_FLYBY,
-  LUNAR_FREE_RETURN,
-  LUNAR_ORBIT,
-  VENUS_FLYBY,
-  MARS_FLYBY,
-  MARS_ORBIT,
-  VENUS_TO_MERCURY,
-  SOLAR_ESCAPE,
-  JUPITER_SATURN,
-];
+/** The campaign in play order (rising difficulty). A new mission file is added here. */
+export const CAMPAIGN: readonly CompleteMission[] = resolveMissions([
+  ['plane-change.json', planeChange],
+  ['geo-from-leo.json', geoFromLeo],
+  ['earth-escape.json', earthEscape],
+  ['lunar-flyby.json', lunarFlyby],
+  ['lunar-free-return.json', lunarFreeReturn],
+  ['lunar-orbit.json', lunarOrbit],
+  ['venus-flyby.json', venusFlyby],
+  ['mars-flyby.json', marsFlyby],
+  ['mars-orbit.json', marsOrbit],
+  ['venus-to-mercury.json', venusToMercury],
+  ['solar-escape.json', solarEscape],
+  ['jupiter-saturn.json', jupiterSaturn],
+]);
 
 /** A campaign mission by id. */
 export function campaignMission(id: string): CompleteMission | undefined {

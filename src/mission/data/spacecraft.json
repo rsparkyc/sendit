@@ -1,0 +1,66 @@
+{
+  "spacecraft": [
+    {
+      "id": "plane-change-satellite",
+      "wetMass": "7.5 t",
+      "dryMass": "3.75 t",
+      "engines": [{ "thrust": "25 kN", "isp": "320 s" }]
+    },
+    {
+      "id": "heavy-comsat",
+      "wetMass": "10 t",
+      "dryMass": "4.5 t",
+      "engines": [{ "thrust": "10 kN", "isp": "320 s" }]
+    },
+    {
+      "id": "low-thrust-stage",
+      "wetMass": "5 t",
+      "dryMass": "2 t",
+      "engines": [{ "thrust": "5 kN", "isp": "320 s" }]
+    },
+    {
+      "id": "lunar-probe",
+      "notes": "Flown on a Falcon 9, whose upper stage flies the injection.",
+      "wetMass": "6.5 t",
+      "dryMass": "3.25 t",
+      "engines": [{ "thrust": "10 kN", "isp": "320 s" }]
+    },
+    {
+      "id": "lunar-orbiter",
+      "wetMass": "7.4 t",
+      "dryMass": "4.4 t",
+      "engines": [{ "thrust": "20 kN", "isp": "320 s" }]
+    },
+    {
+      "id": "venus-probe",
+      "wetMass": "2.75 t",
+      "dryMass": "2 t",
+      "engines": [{ "thrust": "4 kN", "isp": "320 s" }]
+    },
+    {
+      "id": "mars-probe",
+      "wetMass": "4.85 t",
+      "dryMass": "3.75 t",
+      "engines": [{ "thrust": "4 kN", "isp": "320 s" }]
+    },
+    {
+      "id": "mars-orbiter",
+      "wetMass": "5.1 t",
+      "dryMass": "2.95 t",
+      "engines": [{ "thrust": "10 kN", "isp": "320 s" }]
+    },
+    {
+      "id": "mercury-probe",
+      "wetMass": "1.4 t",
+      "dryMass": "1.2 t",
+      "engines": [{ "thrust": "2 kN", "isp": "320 s" }]
+    },
+    {
+      "id": "kick-stage",
+      "notes": "Kick stage for the outer planets: on an Ariane 5 ECA it finishes a departure the ESC-A upper stage starts. Our own example stage, not a real one: its dry mass was lowered from 3450 kg to 3100 kg while the references were derived (version 4), so the split departures to solar escape and Jupiter close with a margin.",
+      "wetMass": "8 t",
+      "dryMass": "3.1 t",
+      "engines": [{ "thrust": "30 kN", "isp": "450 s" }]
+    }
+  ]
+}

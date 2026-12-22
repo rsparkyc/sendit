@@ -1,0 +1,11 @@
+{
+  "id": "earth-escape",
+  "title": "Escape",
+  "version": 5,
+  "briefing": "Leave Earth for good with at least 3 km/s to spare (hyperbolic excess speed). The Soyuz upper stage gives you a strong first kick; after it separates, your own stage pushes only 5 kN, and one long burn would spend its thrust far from perigee. Split the rest over several perigee passes, raising apogee each time, so every burn happens deep in Earth’s gravity where it counts most.",
+  "epoch": "2027-01-10T12:00Z",
+  "launch": { "sites": "offered", "launcher": "soyuz-2-1b", "azimuth": "90 deg", "altitude": "200 km" },
+  "spacecraft": "low-thrust-stage",
+  "maxDuration": "4 days",
+  "objectives": [{ "kind": "escape", "body": "earth", "minSpeed": "3 km/s" }]
+}
