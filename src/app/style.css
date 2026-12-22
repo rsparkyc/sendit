@@ -987,3 +987,7 @@ html:not(.touch) .planner .pl-chain .pl-btn, html:not(.touch) .planner .pl-chain
 .obj .mark.dim, .evidence-list .mark.dim { opacity: 0.55; }
 .node-row.flown .nidx { color: #7dff9a; }
 .burns tr.ahead td { color: var(--muted); }
+
+/* A marker on the part of a dragged line that is still an edit old (main.ts rebuildMarkers). The delay keeps it steady while previews restart. */
+:is(.label.marker.ev, .label.marker.pnode) :is(.dot, .text) { transition: opacity 0.15s; }
+.label.marker.old :is(.dot, .text) { opacity: 0.35; transition: opacity 0.3s 0.25s; }

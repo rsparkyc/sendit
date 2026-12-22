@@ -12,6 +12,9 @@
 import { timeEl } from './time-el';
 import { coreModule } from './core-module';
 import { installAscentCore, sandboxSpheres } from './core-ascent';
+import { ATMOSPHERE_HEIGHT } from '../mission/world';
+import { LiveEvents, previewEvents } from './live-events';
+import type { TrajectoryEvent } from './mission-layer';
 import './style.css';
 import { deriveMeta } from './body-meta';
 import { OrbitCamera } from './camera';
@@ -678,6 +681,11 @@ const dragPreview = {
   burn: null as number | null, used: false, slices: [] as Float64Array[], from: NaN, plan: null as MissionPlan | null, t: NaN, raf: 0,
   /** The samples last drawn: their part past the newest preview's end is kept (the far revolutions do not blink away). */
   drawn: null as Float64Array | null,
+  /** The preview has flown to the end of the flight: nothing of an older line is left. */
+  done: false,
+  /** The events found on its slices (live-events.ts), and the ones last shown. */
+  live: new LiveEvents(BODIES.map((b) => ({ id: b.id, refRadius: b.refRadius, atmosphere: ATMOSPHERE_HEIGHT[b.id] ?? 0 })), (t, which, p, v) => eph.evaluateBodies(t, which, p, v)),
+  events: [] as readonly TrajectoryEvent[],
   /** When the preview in flight was posted (performance.now), whether it is still flying, and a newer edit waits. */
   sent: 0, flying: false, pending: false, timer: 0 as ReturnType<typeof setTimeout> | 0,
 };
@@ -697,6 +705,22 @@ function sendPreview(): void {
   dragPreview.flying = true;
   replayClient.requestPreview(s.plan, s.missionId, dragPreview.burn);
 }
+
+/** The flight's last sample at or before t: where a preview from there goes on. */
+function sampleBefore(r: AppState['replay'], t: number): Float64Array | null {
+  if (!r) return null;
+  const S = REPLAY_SAMPLE_STRIDE;
+  let lo = 0, hi = r.samples.length / S;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (r.samples[m * S] <= t) lo = m + 1; else hi = m; }
+  return lo > 0 ? r.samples.subarray((lo - 1) * S, lo * S) : null;
+}
+/** How near the craft must be to each body for its events to be listed (events-view.ts listEvents). */
+const eventReach = () => {
+  const always = [...eventTargets(), BODIES[nodeCenter()].id];
+  return BODIES.map((b) => (always.includes(b.id) ? Infinity : 10 * (soi.get(b.id) ?? Infinity)));
+};
+/** The spheres whose crossings the replay reports: the mission's, else the sandbox's. */
+const eventSpheres = () => { const def = missionById(store.get().missionId)?.def; return def ? def.spheres ?? [] : sandboxSpheres() ?? []; };
 
 /** The edited burns flown for their planned durations (the base replay's own times are for the old plan). */
 function previewBurns(base: NonNullable<AppState['replay']>, plan: MissionPlan, burn: number): NonNullable<AppState['replay']>['result'] {
@@ -725,7 +749,7 @@ function flushPreview(): void {
   // Past the newest preview's end, the last drawn line (one edit older) until this preview gets there.
   const prev = dragPreview.drawn;
   let out = samples;
-  if (prev && len >= S) {
+  if (prev && len >= S && !dragPreview.done) {
     const end = samples[len - S];
     let k = prev.length;
     while (k >= S && prev[k - S] > end) k -= S;
@@ -736,7 +760,8 @@ function flushPreview(): void {
     }
   }
   dragPreview.drawn = out;
-  const view = { ...base, plan, result: previewBurns(base, plan, dragPreview.burn), samples: out, evaluation: null, preview: dragPreview.t - plan.epoch };
+  dragPreview.events = previewEvents(base.result.events, dragPreview.from, dragPreview.live.events, dragPreview.done ? Infinity : dragPreview.t, dragPreview.events);
+  const view = { ...base, plan, result: { ...previewBurns(base, plan, dragPreview.burn), events: dragPreview.events }, samples: out, evaluation: null, preview: dragPreview.t - plan.epoch };
   // The coast with no burns ahead does not depend on them (a flown burn cannot be dragged).
   const { ahead: a, cut } = store.get();
   store.set({ replay: view, ahead: a && { ...a, plan }, cut: cut && { ...cut, plan }, replayStatus: 'running' });
@@ -752,7 +777,12 @@ let cutFailed: MissionPlan | null = null;
 const replayClient = new ReplayClient(eph, {
   onPreview(d) {
     if (dragPreview.burn === null) return;
-    if (d.first) dragPreview.slices = [];
+    if (d.first) {
+      dragPreview.slices = [];
+      dragPreview.live.begin(sampleBefore(lastFullReplay, d.from), eventReach());
+    }
+    dragPreview.live.add(d.samples, eventSpheres(), d.done && d.t < d.plan.epoch + d.plan.duration - 1e-3);
+    dragPreview.done = d.done;
     dragPreview.slices.push(d.samples);
     dragPreview.from = d.from;
     dragPreview.plan = d.plan;
@@ -1307,6 +1337,7 @@ const gizmo = new ManeuverGizmo({
       dragPreview.used = false;
       dragPreview.slices = [];
       dragPreview.drawn = null;
+      dragPreview.events = [];
       dragPreview.flying = false;
       dragPreview.pending = false;
       if (dragPreview.timer) clearTimeout(dragPreview.timer);
@@ -1987,6 +2018,9 @@ function computeCrossings(): void {
   const R = soi.get(BODIES[center].id) ?? Infinity;
   const bp = new Float64Array(3 * n);
   const bv = new Float64Array(3 * n);
+  // Only the bodies the plane needs, put where evaluate would.
+  const need = target >= 0 && target !== center ? [center, target] : [center];
+  const np = new Float64Array(6), nv = new Float64Array(6);
   const d = trajectory.data;
   let run: RelSample[] = [];
   const flush = () => {
@@ -1996,7 +2030,8 @@ function computeCrossings(): void {
   for (let i = 0; i < trajectory.n; i++) {
     const o = i * SAMPLE_STRIDE;
     const t = d[o];
-    if (!eph.evaluate(t, bp, bv)) { flush(); continue; }
+    if (!eph.evaluateBodies(t, need, np, nv)) { flush(); continue; }
+    for (let j = 0; j < need.length; j++) for (let k = 0; k < 3; k++) { bp[3 * need[j] + k] = np[3 * j + k]; bv[3 * need[j] + k] = nv[3 * j + k]; }
     const rel = [d[o + 1] - bp[3 * center], d[o + 2] - bp[3 * center + 1], d[o + 3] - bp[3 * center + 2], d[o + 4] - bv[3 * center], d[o + 5] - bv[3 * center + 1], d[o + 6] - bv[3 * center + 2]];
     const nrm = [0, 0, 0];
     if (Math.hypot(rel[0], rel[1], rel[2]) > R || !planeNormalAt(center, usePlane, t, bp, bv, nrm)) { flush(); continue; }
@@ -2078,6 +2113,11 @@ function projectedAxes(i: number): ScreenAxis[] | null {
   return gzAxes;
 }
 
+/** During a drag the line beyond the preview's end is an edit old, and so is what lies on it. */
+function old(t: number): boolean {
+  const r = store.get().replay;
+  return !!r && r.preview !== null && t > r.plan.epoch + r.preview;
+}
 function rebuildMarkers(frame: FrameSpec): void {
   markersDirty = false;
   markers = [];
@@ -2105,8 +2145,8 @@ function rebuildMarkers(frame: FrameSpec): void {
     if (!pos) continue;
     markers.push({
       key: `ev:${x.index}`,
-      text: `${eventMarker(x, bodyName)}${x.role === 'closest' || x.ev.kind === 'periapsis' ? spreadText(spreadOf(s.spread, x.ev), x.ev.altitude) : ''}`,
-      cls: `marker ev ${x.failure ? 'failure' : ''} ${x.role} ${s.selectedEvent === x.index ? 'selected' : ''}`,
+      text: `${eventMarker(x, bodyName)}${r.preview === null && (x.role === 'closest' || x.ev.kind === 'periapsis') ? spreadText(spreadOf(s.spread, x.ev), x.ev.altitude) : ''}`,
+      cls: `marker ev ${x.failure ? 'failure' : ''} ${x.role} ${s.selectedEvent === x.index ? 'selected' : ''}${old(x.ev.t) ? ' old' : ''}`,
       pos,
       priority: x.failure ? 900 : s.selectedEvent === x.index ? 800 : x.role === 'closest' ? 20 : 12,
       color: x.failure ? MAP.failure : x.role === 'closest' ? MAP.closest : MAP.event,
@@ -2518,7 +2558,7 @@ function tick(now: number): void {
         const on = scene.project(p, 0, camera.position, proj);
         const next = k === nextA || k === nextD;
         const text = `${c.ascending ? 'AN' : 'DN'} ${c.inclinationDeg.toFixed(2)}°${next ? ` · in ${fmtIn(c.t - t)}` : ''}`;
-        items.push({ key: `pn:${k}`, text, color: MAP.planeNode, priority: next ? 600 : 300, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: `marker pnode ${c.ascending ? 'asc' : 'desc'}`, title: `${c.ascending ? 'Ascending' : 'Descending'} node: crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination. Tap to move the time cursor here.`, occluded: on && behindBody(p, 0), t: c.t });
+        items.push({ key: `pn:${k}`, text, color: MAP.planeNode, priority: next ? 600 : 300, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: `marker pnode ${c.ascending ? 'asc' : 'desc'}${old(c.t) ? ' old' : ''}`, title: `${c.ascending ? 'Ascending' : 'Descending'} node: crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination. Tap to move the time cursor here.`, occluded: on && behindBody(p, 0), t: c.t });
       }
     }
     // Launch sites on Earth: in Earth's surface frame, or when Earth is large on screen.

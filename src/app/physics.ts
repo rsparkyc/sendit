@@ -121,6 +121,13 @@ export class Ephemeris {
     return true;
   }
 
+  /** The same (same bits) for some bodies only: bodies[j] at 3j. Costs only them, and the rest of a moon's or planet's own system. */
+  evaluateBodies(t: number, bodies: ArrayLike<number>, pos: Float64Array, vel: Float64Array | null): boolean {
+    if (!this.covers(t)) return false;
+    this.eph.evaluateBodies(t, bodies, pos, vel);
+    return true;
+  }
+
   /** The underlying Chebyshev ephemeris (evaluation only). */
   get physics(): ChebyshevEphemeris {
     return this.eph;

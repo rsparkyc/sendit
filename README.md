@@ -689,6 +689,12 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   pixels (more on touch) collapse into one cluster ("Burn 1 +2") that fans out on a tap; items far in
   time from the cursor fade; markers behind a body are drawn faded, without a name (the selected item and failures keep
   theirs), and are not tappable. A marker whose name is hidden is still tappable (the map picks within 28 px on touch).
+- **Markers during a drag** (`live-events.ts`, #223): while a node is dragged, apoapsis, periapsis, closest approaches, sphere
+  crossings and an impact or atmosphere entry after its burn are found on the page, on the preview's samples as they land, by
+  the core's own rule (a sign change of r · v), so they move with the line. The core's events replace them on release: the same
+  ones, within a few hundred meters. Only bodies whose events could be listed are looked at. An escape has no apoapsis, a nearly
+  circular orbit has as many as the core finds. The line past the preview's end is still the last edit's, and the markers on it
+  are faded until the preview gets there. The ± on a marker is left out until release.
 - Maneuver gizmo (`gizmo.ts`): on the selected node, six 44 px handles in three color pairs (palette.ts `GIZMO`;
   filled = plus, ring = minus, each labeled: PRO/RET, NRM/ANT, OUT/IN, or ±X/±Y/±Z for an inertial node). Dragging a
   handle changes that delta-v component at a rate set by how far it is pulled (fine near rest, coarse further out);
