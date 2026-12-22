@@ -227,12 +227,19 @@ test('solve the geostationary mission by numeric entry; objectives turn complete
   await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'SC', 'SC', 'SC']);
   // Not flown yet: nothing is complete. Flown, with the errors its trims were solved against, it is.
   await expect(page.getByText('MISSION COMPLETE')).toHaveCount(0);
+  await expect(page.locator('.obj.ok')).toHaveCount(0);
+  // A blue dot for each goal the plan meets, a cross for the others, the same in both panels.
+  const planned = await page.evaluate(() => (window as any).sendit.store.get().replay.evaluation.objectives.map((o: any) => (o.ok ? '●' : '✗')));
+  expect(planned).toHaveLength(3);
+  await expect(page.locator('.obj .mark')).toHaveText(planned);
+  await expect(page.locator('.evidence-list .mark')).toHaveText(planned);
   await flyReference(page);
   const s = await settled(page);
   expect(s.success).toBe(true);
   expect(s.objectives!.every(Boolean)).toBe(true);
   await expect(page.locator('.score.success')).toContainText('MISSION COMPLETE');
   await expect(page.locator('.obj.ok')).toHaveCount(3);
+  await expect(page.locator('.evidence-list li.ok')).toHaveCount(3);
   await page.evaluate(() => (window as any).sendit.camera.setDistance(1.6e8, true));
   await page.waitForTimeout(600);
   await page.screenshot({ path: `${SHOTS}/4-geo-solved.png` });

@@ -974,6 +974,6 @@ html:not(.touch) .planner .pl-chain .pl-btn, html:not(.touch) .planner .pl-chain
 .flown-lock { opacity: 0.55; }
 .lock-note:empty { display: none; }
 .obj-projected { list-style: none; color: var(--muted); font-size: 12px; }
-.obj.projected .mark { opacity: 0.55; }
+.obj .mark.dim, .evidence-list .mark.dim { opacity: 0.55; }
 .node-row.flown .nidx { color: #7dff9a; }
 .burns tr.ahead td { color: var(--muted); }

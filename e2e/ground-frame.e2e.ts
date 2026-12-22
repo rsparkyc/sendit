@@ -99,6 +99,12 @@ test('in the ground view the handles follow the drawn path, retrograde slows it,
   await expect(page.locator('.ground-note')).toContainText('Stops over the ground at cutoff');
   expect(await page.evaluate(() => (window as any).sendit.store.get().replay.evaluation.success)).toBe(true);
 
+  // Projected, not flown: blue dots, no check yet, in the Mission panel and in Results.
+  await expect(page.locator('.obj.ahead .mark')).toHaveText(['●', '●', '●']);
+  await expect(page.locator('.obj.ahead .mark').first()).toHaveAttribute('title', 'Projected to be met');
+  await expect(page.locator('.evidence-list li.ahead')).toHaveCount(3);
+  await expect(page.locator('.obj.ok')).toHaveCount(0);
+
   // The choice is still there after a reload.
   await expect.poll(() => page.evaluate(() => location.hash)).toContain('&g=');
   await page.reload();

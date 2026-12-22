@@ -555,7 +555,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   worker flies the coast ('coast'), the flight ('result'), then the band ('band').
 - **Nothing shown uses an error that has not happened.** Status, objectives and Results judge the flight as flown and
   label the rest "Projected". "Mission complete", and submitting, need every burn flown and known, the goals met, and now at the mission time
-  (`flight.ts` `verdict`).
+  (`flight.ts` `verdict`). An objective's mark (`objective-mark.ts`, one rule for the Mission panel and Results) is a blue dot ●
+  while the plan or the estimate meets it, a green ✓ only once it is met and known, and a red ✗ when it is not (dimmed while projected).
 - **Number formats** (`numfmt.ts`): one precision per quantity. Budgets, limits and totals in
   whole m/s; a single burn's Δv to 0.1 m/s; masses in kg (t from 100 t); site names shortened
   without their parenthetical, the full name in the title and under the site selector. The

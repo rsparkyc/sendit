@@ -25,6 +25,7 @@ import { canStandOn, type OverGround, type Stop } from './ground';
 import { Tuner } from './tuner';
 import { parseDecimal } from './decimal';
 import { tooShort, objectiveBodies, finalOrbit } from './status';
+import { markElement, objectiveMark } from './objective-mark';
 import { stageChip, stageStyle } from './palette';
 import { bandFromCenter, bodyRadius, convertText, distanceMode, fromCenter, fromSurface, onDistanceMode } from './units';
 import { eventLabel, listEvents, type ListedEvent } from './events-view';
@@ -199,7 +200,7 @@ export class MissionPanel {
         const def = defForPlan(m.def, s.plan);
         for (const o of def.objectives) {
           const r = results.find((x) => x.objective === o) ?? results.find((x) => JSON.stringify(x.objective) === JSON.stringify(o));
-          const state = !r ? 'pending' : r.ok ? 'ok' : 'no';
+          const mark = objectiveMark(r?.ok, v);
           const short = !!r && !!flight && tooShort(r, flight.result.outcome);
           const max = m.def.maxDuration;
           let extend: HTMLElement | null = null;
@@ -213,12 +214,12 @@ export class MissionPanel {
             }
           }
           this.objectives.append(
-            el('li', { className: `obj ${state}${current ? '' : ' stale'}${v?.projected ? ' projected' : ''}` },
-              el('span', { className: 'mark', textContent: state === 'ok' ? '✓' : state === 'no' ? '✗' : '…' }),
+            el('li', { className: `obj ${mark.cls}${current ? '' : ' stale'}` },
+              markElement(mark),
               el('span', { className: 'otext' }, el('b', { textContent: objectiveText(o) }), el('br'), r ? el('small', { textContent: tidyDetail(convertText(r.detail ?? '', objectiveBodies([o])[0] ?? null)) }) : el('small', { className: 'placeholder', textContent: 'computing…' }), extend)));
         }
-        if (v?.confirming) this.objectives.prepend(el('li', { className: 'obj-projected', textContent: 'Met by the best estimate. It counts once tracking has found out how the last burns went, or at the end of the flight: play on.' }));
-        else if (v?.projected) this.objectives.prepend(el('li', { className: 'obj-projected', textContent: 'Projected: what the flight reaches if every burn ahead goes exactly as planned. Nothing is done until it has been flown.' }));
+        if (v?.confirming) this.objectives.prepend(el('li', { className: 'obj-projected', textContent: '● Met by the best estimate. It counts once tracking has found out how the last burns went, or at the end of the flight: play on.' }));
+        else if (v?.projected) this.objectives.prepend(el('li', { className: 'obj-projected', textContent: 'Projected: a blue dot ● is a goal the flight meets if every burn ahead goes exactly as planned. Nothing is done until it has been flown.' }));
         if (ev?.success) {
           const k = ev.keys;
           setText(this.score, `${v?.complete ? 'MISSION COMPLETE · score' : 'Projected, if flown as planned: score'} ${(k?.score ?? ev.score).toLocaleString('en-US')} · Δv total ${k ? fmtDvFine(k.deltaV / 10) : fmtDvFine(ev.deltaV)}${ev.ascentDeltaV > 0 ? ` (ascent ${fmtDv(ev.ascentDeltaV)} + flown ${fmtDv(ev.flightDeltaV)})` : ''} · time ${((k?.time ?? ev.missionTime) / DAY).toFixed(2)} d`);
@@ -1459,8 +1460,10 @@ export class ResultsPanel {
     this.outcome.innerHTML = `<b>${projected ? 'Projected: ' : ''}${esc(OUTCOME_TEXT[res.outcome] ?? res.outcome)}</b> ${res.reason ? `<span>${esc(res.reason)}</span>` : ''}`;
     const fin = finalOrbit(s, bodyName);
     const evObjs = r.evaluation?.objectives ?? [];
+    const v = verdict(s, r);
+    const marks = evObjs.map((o) => objectiveMark(o.ok, v));
     this.evidence.innerHTML = (fin ? `<div class="kv final-orbit"><span>Final orbit (${projected ? 'projected' : 'end of flight'})</span><b>${esc(fin)}</b></div>` : '') +
-      (evObjs.length ? `<ul class="evidence-list">${evObjs.map((o) => `<li class="${o.ok ? 'ok' : 'no'}"><span class="mark">${o.ok ? '✓' : '✗'}</span> <b>${esc(objectiveText(o.objective))}</b> <small>${esc(tidyDetail(convertText(o.detail ?? '', objectiveBodies([o.objective])[0] ?? null)))}</small></li>`).join('')}</ul>` : '');
+      (evObjs.length ? `<ul class="evidence-list">${evObjs.map((o, i) => `<li class="${marks[i].cls}">${markElement(marks[i]).outerHTML} <b>${esc(objectiveText(o.objective))}</b> <small>${esc(tidyDetail(convertText(o.detail ?? '', objectiveBodies([o.objective])[0] ?? null)))}</small></li>`).join('')}</ul>` : '');
     const b = budget(r.plan);
     const rows = stageRows(r.plan);
     const staged = rows.length > 1;
