@@ -42,6 +42,16 @@ export function exact<T>(f: () => T): T {
   }
 }
 
+/** exact() for work that may be asynchronous. */
+export async function exactly<T>(f: () => T | Promise<T>): Promise<T> {
+  engine.setExact(true);
+  try {
+    return await f();
+  } finally {
+    engine.setExact(false);
+  }
+}
+
 /** Position (barycentric) at absolute time t: the plan flown up to t, actual errors unless inside exact(). */
 export function posAt(p: MissionPlan, t: number): number[] | null {
   const q: MissionPlan = { ...p, duration: t - p.epoch, burns: p.burns.filter((b) => b.start < t - p.epoch), separations: (p.separations ?? []).filter((x) => x.time < t - p.epoch) };
