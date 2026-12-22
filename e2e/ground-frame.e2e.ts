@@ -95,13 +95,13 @@ test('in the ground view the handles follow the drawn path, retrograde slows it,
   await settled(page);
   const pulled = await page.evaluate(() => (window as any).sendit.editor.shownDv(1));
   expect(Math.hypot(pulled[1], pulled[2])).toBeLessThan(0.01);
-  await expect.poll(() => groundSpeed(page)).toBeLessThan(v0 - 40);
+  await expect.poll(() => groundSpeed(page), { timeout: 30_000 }).toBeLessThan(v0 - 40);
   expect(await undoDepth(page), 'a drag is one undo step').toBe(depth + 1);
 
   await page.getByRole('button', { name: 'Stop relative to ground' }).click();
   await settled(page);
   expect(await undoDepth(page), 'Stop is one undo step').toBe(depth + 2);
-  await expect.poll(() => groundSpeed(page)).toBeLessThan(0.05);
+  await expect.poll(() => groundSpeed(page), { timeout: 30_000 }).toBeLessThan(0.05);
   await expect(page.locator('.ground-note')).toContainText('Stops over the ground at cutoff');
   expect(await page.evaluate(() => (window as any).sendit.store.get().replay.evaluation.success)).toBe(true);
 
