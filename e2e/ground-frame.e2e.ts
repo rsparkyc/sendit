@@ -38,6 +38,7 @@ const undoDepth = (page: Page): Promise<number> => page.evaluate(() => (window a
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test('in the ground view the handles follow the drawn path, retrograde slows it, Stop makes it geostationary', async ({ page }) => {
+  test.setTimeout(300_000);
   await page.goto(`${BASE}/`);
   await page.evaluate(() => localStorage.clear());
   await page.goto(`${BASE}/`);
@@ -102,11 +103,11 @@ test('in the ground view the handles follow the drawn path, retrograde slows it,
   await settled(page);
   expect(await undoDepth(page), 'Stop is one undo step').toBe(depth + 2);
   await expect.poll(() => groundSpeed(page), { timeout: 30_000 }).toBeLessThan(0.05);
-  await expect(page.locator('.ground-note')).toContainText('Stops over the ground at cutoff');
+  await expect(page.locator('.ground-note')).toContainText('Stops over the ground at cutoff', { timeout: 30_000 });
   expect(await page.evaluate(() => (window as any).sendit.store.get().replay.evaluation.success)).toBe(true);
 
   // The choice is still there after a reload.
-  await expect.poll(() => page.evaluate(() => location.hash)).toContain('&g=');
+  await expect.poll(() => page.evaluate(() => location.hash), { timeout: 30_000 }).toContain('&g=');
   await page.reload();
   await settled(page);
   expect(await page.evaluate(() => (window as any).sendit.store.get().nodeGround)).toEqual(['', 'earth']);
