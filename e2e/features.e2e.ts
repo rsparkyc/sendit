@@ -260,10 +260,11 @@ test.describe('desktop', () => {
     await step('+1 m/s').click();
     await step('+0.1 m/s').click();
     await step('−1 m/s').click();
-    const dv = () => page.evaluate(() => (window as any).sendit.nodesOf()[0].node.dv[0]);
+    // (As shown: the mission opens in the view that turns with the surface, so the node is relative to the ground.)
+    const dv = () => page.evaluate(() => (window as any).sendit.editor.shownDv(0)[0]);
     expect(await dv()).toBeCloseTo(20.1, 9);
     await pro.getByRole('button', { name: 'Prograde: set to zero' }).click();
-    expect(await dv()).toBe(0);
+    expect(await dv()).toBeCloseTo(0, 9);
     const t0 = await page.evaluate(() => (window as any).sendit.nodesOf()[0].node.t);
     const time = page.locator('.tuner', { has: page.locator('input.met-input') });
     await time.getByRole('button', { name: 'Time: +1 min', exact: true }).click();
