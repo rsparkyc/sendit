@@ -16,7 +16,7 @@ import type { FrameSpec } from './frames';
 import type { Aim } from './aims';
 import { History } from './history';
 import { earliestIgnition, ignite, nextIgnition, nowMet, nowT, openPlan, pastChange, rewound } from './flight';
-import { fromIcrf, remapGround, toIcrf, type Axes } from './ground';
+import { fromIcrf, remapGround, toIcrf, type Axes, type NodeFrame } from './ground';
 import { insertName, moveName, remapNames, removeName, sanitizeName, setName } from './node-names';
 
 /** What undo restores: the plan with what is kept beside it, the disabled nodes and the selection. */
@@ -86,10 +86,10 @@ export class Editor {
   }
 
   /**
-   * The axes of node i over `body`'s ground (ground.ts nodeGroundAxes, for the flight as it is known now), or null while
+   * The axes of the plan's node i over `body`'s ground (ground.ts nodeGroundAxes, for the flight as it is known now), or null while
    * they are not known. The page provides it; without one no node can be edited relative to the ground.
    */
-  groundAxes: (i: number, body: string) => Axes | null = () => null;
+  groundAxes: (plan: MissionPlan, i: number, body: string) => Axes | null = () => null;
   private gestureOpen = false;
   /** The axes in use, held while a gesture (a drag, a step button) is open and the node stays where it is. */
   private held: { i: number; body: string; t: number; axes: Axes } | null = null;
@@ -100,7 +100,7 @@ export class Editor {
     if (!body || t === undefined) return null;
     const h = this.held;
     if (h && h.i === i && h.body === body && Math.abs(h.t - t) < 1e-3) return h.axes;
-    const axes = this.groundAxes(i, body);
+    const axes = this.groundAxes(this.plan, i, body);
     if (axes && this.gestureOpen) this.held = { i, body, t, axes };
     return axes;
   }
@@ -126,7 +126,7 @@ export class Editor {
   }
 
   /** Give node i in another frame: a plan frame, or over a body's turning ground. Its three numbers stay as they are. */
-  setFrame(i: number, frame: PlanFrame | { kind: 'ground'; body: string }): void {
+  setFrame(i: number, frame: NodeFrame): void {
     if (frame.kind !== 'ground' && !this.ground[i]) return this.updateNode(i, { frame });
     const dv = this.shownDv(i);
     const axes = frame.kind === 'ground' ? this.axesOf(i, frame.body) : null;
@@ -297,16 +297,28 @@ export class Editor {
     this.commit(setSpacecraft(this.plan, sc));
   }
 
-  /** Add a node at mission time t, ahead of now; returns its index, or -1 with a notice when t is in the past. */
-  addNode(t: number, frame: PlanFrame, dv: Vec3 = [1, 0, 0]): number {
+  /**
+   * Add a node at mission time t, ahead of now; returns its index, or -1 with a notice when t is in the past. Over a
+   * body's ground `dv` is along its axes there; while those are not known the node is given in that body's orbital frame.
+   */
+  addNode(t: number, frame: NodeFrame, dv: Vec3 = [1, 0, 0]): number {
     const s = this.store.get();
     // (The map's picked times are rounded to a tenth of a second.)
     if (s.now !== null && t < s.now - 0.06) {
       this.store.set({ notice: NODE_IN_PAST });
       return -1;
     }
-    const r = this.aheadOfNow(this.plan, t, (x) => addNode(this.plan, { t: x, dv, frame, engine: 0 }));
-    this.commit(r.plan, { selectedNode: r.index, nodeNames: insertName(this.names, r.index), nodeGround: insertName(this.ground, r.index) });
+    const put = (f: PlanFrame, v: Vec3) => this.aheadOfNow(this.plan, t, (x) => addNode(this.plan, { t: x, dv: v, frame: f, engine: 0 }));
+    const orbital: PlanFrame = frame.kind === 'ground' ? { kind: 'orbital', body: frame.body } : frame;
+    let r = put(orbital, dv);
+    let ground = '';
+    // Where it lands (and so its axes) does not depend on its direction.
+    const axes = frame.kind === 'ground' ? this.groundAxes(r.plan, r.index, frame.body) : null;
+    if (axes && frame.kind === 'ground') {
+      r = put({ kind: 'inertial' }, toIcrf(axes, dv));
+      ground = frame.body;
+    }
+    this.commit(r.plan, { selectedNode: r.index, nodeNames: insertName(this.names, r.index), nodeGround: insertName(this.ground, r.index, ground) });
     return r.index;
   }
 

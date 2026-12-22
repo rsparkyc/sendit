@@ -456,6 +456,10 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   with a rotation model, "Earth surface (rotating)": prograde is then along the velocity over the turning surface
   (v − v_body − ω × r), as the path is drawn in the view "Rotating with a body's surface"; normal is r × prograde and radial
   out is prograde × normal.
+  - *New nodes* added by hand start in the frame in view: over the ground in the view rotating with a body's surface, the
+    body's orbit in its inertial view. The barycenter and two-body views have no node frame, and a surface seen from outside the
+    body's sphere of influence means nothing there: the node then starts in the orbit about the body whose sphere holds the
+    craft. Changing the view later changes no node. Nodes from the planner, links and saves keep their own frames.
   - *What it is in the plan:* an ordinary ICRF burn. The choice of the body is kept beside the plan like burn names
     (`ground` in storage, `&g=` in a link), never in its encoding, its replay or a submission. A link without it opens as
     an inertial node and flies the same.

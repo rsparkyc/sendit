@@ -38,7 +38,7 @@ import { installTapLayer } from './tap';
 import { LeaderboardPanel } from './leaderboard-ui';
 import { MapInput } from './map-input';
 import { CoreEngine } from './core-engine';
-import { nodeGroundAxes, overGround, stopOverGround, type Axes, type GroundWorld } from './ground';
+import { newNodeFrame, nodeGroundAxes, overGround, stopOverGround, type Axes, type GroundWorld, type NodeFrame } from './ground';
 import { burnAxes, ManeuverGizmo, type ScreenAxis } from './gizmo';
 import { dragReach, dragSampleIndex, sampleIndexAt, type ScreenPt } from './path-drag';
 import { DOT_TAP_RADIUS, dotUnderTap, isDoubleTap, kindOfLabel, pickTarget, type PickCandidate } from './pick';
@@ -386,6 +386,18 @@ function dominantBody(tMission: number): string {
   return best ?? BODIES[sunIndex].id;
 }
 
+/** The frame a node added by hand at mission time t starts in: the one in view (ground.ts newNodeFrame). */
+function frameForNewNode(tMission: number): NodeFrame {
+  const s = store.get();
+  const t = s.plan.epoch + tMission;
+  return newNodeFrame(s.frame, dominantBody(tMission), (body) => {
+    const i = bodyIndex(body);
+    const r = soi.get(body);
+    if (r === undefined || !Number.isFinite(r) || !trajectory || !stateAt(trajectory, t, tmpState) || !eph.evaluate(t, tmpPos, null)) return false;
+    return Math.hypot(tmpState[0] - tmpPos[3 * i], tmpState[1] - tmpPos[3 * i + 1], tmpState[2] - tmpPos[3 * i + 2]) < r;
+  });
+}
+
 function shareUrl(): string | null {
   const s = store.get();
   const h = planHash(s.missionId, flightRecord(s), s.nodeNames, s.aims, s.nodeGround);
@@ -447,13 +459,13 @@ coreModule().then((m) => CoreEngine.create(m, null)).then((engine) => {
 const knownFlight = () => { const r = bestEstimate(store.get()); return r && { plan: r.plan, samples: r.samples }; };
 /** Axes already worked out for this flight and plan (they are read every frame). */
 let groundMemo: { replay: unknown; plan: unknown; world: unknown; axes: Map<string, Axes | null> } | null = null;
-editor.groundAxes = (i, body) => {
+editor.groundAxes = (plan, i, body) => {
   const s = store.get();
   if (!ground) return null;
-  if (!groundMemo || groundMemo.replay !== s.replay || groundMemo.plan !== s.plan || groundMemo.world !== ground) groundMemo = { replay: s.replay, plan: s.plan, world: ground, axes: new Map() };
+  if (!groundMemo || groundMemo.replay !== s.replay || groundMemo.plan !== plan || groundMemo.world !== ground) groundMemo = { replay: s.replay, plan, world: ground, axes: new Map() };
   const key = `${i}:${body}`;
   let a = groundMemo.axes.get(key);
-  if (a === undefined) groundMemo.axes.set(key, (a = nodeGroundAxes(ground, knownFlight(), s.plan, i, body)));
+  if (a === undefined) groundMemo.axes.set(key, (a = nodeGroundAxes(ground, knownFlight(), plan, i, body)));
   return a;
 };
 
@@ -462,6 +474,7 @@ const ui: UiContext = {
   editor,
   soi,
   dominantBody,
+  frameForNewNode,
   focusBody(id) {
     const i = bodyIndex(id);
     if (i >= 0) store.set({ focus: i });
@@ -1379,7 +1392,7 @@ function rewindTo(t: number): void {
 }
 
 function addNodeAt(t: number): void {
-  editor.addNode(Math.round(t * 10) / 10, { kind: 'orbital', body: dominantBody(t) });
+  editor.addNode(Math.round(t * 10) / 10, frameForNewNode(t));
 }
 
 const timeKeys = new TimeKeys(store, () => timeline.flightSpan());

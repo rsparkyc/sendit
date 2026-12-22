@@ -58,18 +58,24 @@ test('in the ground view the handles follow the drawn path, retrograde slows it,
     const w = (window as any).sendit, s = w.store.get();
     const ap = s.replay.result.events.find((e: any) => e.body === 'earth' && e.kind === 'apoapsis' && e.altitude > 3e7);
     const t = Math.round(ap.t - s.plan.epoch);
-    w.editor.addNode(t, { kind: 'orbital', body: 'earth' });
     w.store.set({ frame: { kind: 'surface', center: w.bodies.indexOf('earth') }, focus: -1, t: s.plan.epoch + t, paused: true, loadingTarget: s.plan.epoch + t });
     w.camera.setDistance(6e6);
   });
   await settled(page);
+  // Added by hand, it starts in the frame in view: its handles lie along the drawn path.
+  await page.getByRole('tab', { name: 'Nodes' }).click();
+  await page.getByRole('button', { name: '+ Node at cursor' }).click();
+  await settled(page);
   await expect(page.getByTestId('gizmo-prograde-plus')).toBeVisible();
+  const frame = page.locator('select[title^="Reference body of the orbital frame"]');
+  await expect(frame.locator('option:checked')).toHaveText('Earth surface (rotating)');
+  expect(await offPath(page)).toBeLessThan(3);
 
   // Along the orbit, prograde points against the path over the ground here: the craft falls behind the turning surface.
+  await frame.selectOption({ label: 'Earth orbit (non-rotating)' });
+  await settled(page);
   expect(await offPath(page)).toBeGreaterThan(170);
   await expect(page.getByRole('button', { name: 'Stop relative to ground' })).toBeHidden();
-  const frame = page.locator('select[title^="Reference body of the orbital frame"]');
-  await expect(frame.locator('option:checked')).toHaveText('Earth orbit (non-rotating)');
   await frame.selectOption({ label: 'Earth surface (rotating)' });
   await settled(page);
   expect(await offPath(page)).toBeLessThan(3);

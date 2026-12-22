@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import solutions from '../../test/fixtures/campaign-solutions.json';
 import { loadTestCore } from './core-test-module';
 import { Editor } from './editor';
-import { canStandOn, coastTo, decodeGround, encodeGround, fitGround, fromIcrf, groundAxes, groundVelocity, nodeGroundAxes, overGround, stopOverGround, toIcrf, type Axes, type GroundWorld } from './ground';
+import { canStandOn, coastTo, decodeGround, encodeGround, fitGround, fromIcrf, groundAxes, groundVelocity, newNodeFrame, nodeGroundAxes, overGround, stopOverGround, toIcrf, type Axes, type GroundWorld } from './ground';
 import { encodePlan, missionForSite, REPLAY_SAMPLE_STRIDE, WORLD_FINGERPRINT, type MissionPlan } from './mission-layer';
 import { initialPlan, missionById, MISSIONS } from './missions';
 import { addNode, nodesOf, updateNode, type Vec3 } from './nodes';
@@ -157,6 +157,53 @@ describe('editing a node over the ground', () => {
     expect(store.get().nodeGround).toEqual([]);
     editor.undo();
     expect(store.get().nodeGround).toEqual(['', '', 'earth']);
+  });
+});
+
+describe('the frame a new node starts in', () => {
+  const at = (id: string) => bodyIndex(id);
+  const always = () => true, never = () => false;
+
+  it('is the one in view', () => {
+    expect(newNodeFrame({ kind: 'surface', center: at('earth') }, 'earth', always)).toEqual({ kind: 'ground', body: 'earth' });
+    expect(newNodeFrame({ kind: 'inertial', center: at('earth') }, 'earth', always)).toEqual({ kind: 'orbital', body: 'earth' });
+    // An inertial view is followed also from outside the body's sphere.
+    expect(newNodeFrame({ kind: 'inertial', center: at('mars') }, 'sun', never)).toEqual({ kind: 'orbital', body: 'mars' });
+  });
+
+  it('is the orbit about the body whose sphere holds the craft where the view has no node frame, or means nothing', () => {
+    expect(newNodeFrame({ kind: 'barycentric' }, 'sun', always)).toEqual({ kind: 'orbital', body: 'sun' });
+    expect(newNodeFrame({ kind: 'rotating', center: at('earth'), secondary: at('moon') }, 'moon', always)).toEqual({ kind: 'orbital', body: 'moon' });
+    expect(newNodeFrame({ kind: 'surface', center: at('earth') }, 'sun', never)).toEqual({ kind: 'orbital', body: 'sun' });
+  });
+
+  it('over the ground: 1 m/s along its prograde, reloaded with it, undone in one step, other nodes untouched', () => {
+    const { store, editor } = makeEditor();
+    const before = store.get().plan;
+    const i = editor.addNode(3000, GROUND);
+    expect(i).toBe(1);
+    expect(store.get().nodeGround).toEqual(['', 'earth']);
+    near(editor.shownDv(i)!, [1, 0, 0], 6);
+    near(nodesOf(store.get().plan)[i].node.dv, [0, 1, 0], 6);
+    // Zeroed, it is still a node over the ground.
+    editor.setDv(i, [0, 0, 0]);
+    const s = store.get();
+    const back = parseSavedEditor(serializeEditor('sandbox', s.plan, [], [], [], s.nodeGround))!;
+    expect(back.ground).toEqual(['', 'earth']);
+    expect(back.plan).toEqual(s.plan);
+    if (planHash('sandbox', s.plan)) expect(parsePlanHash(planHash('sandbox', s.plan, [], [], s.nodeGround)!, WORLD_FINGERPRINT).ground).toEqual(['', 'earth']);
+    editor.undo();
+    editor.undo();
+    expect(store.get().plan).toBe(before);
+    expect(store.get().nodeGround).toEqual([]);
+  });
+
+  it('while the ground axes are not known it is the body\'s orbital frame', () => {
+    const { store, editor } = makeEditor();
+    editor.groundAxes = () => null;
+    editor.addNode(3000, GROUND);
+    expect(store.get().nodeGround).toEqual([]);
+    expect(store.get().plan.burns[1].frame).toEqual({ kind: 'orbital', body: 'earth' });
   });
 });
 
