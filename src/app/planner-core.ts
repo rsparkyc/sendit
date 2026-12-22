@@ -45,7 +45,8 @@ const B_MISS_OK = 5e3;
 export interface PlannerOptions {
   /**
    * Seed small burns by their delta-v vector before the corrector (#172; default on). Off only for the frozen
-   * parity check (core/ts/planner.vec.ts), which compares with the TypeScript planner from before the seed.
+   * parity check (core/ts/planner.vec.ts), which compares with the TypeScript planner from before the seed, and
+   * for the campaign solver (test/helpers/chain-flight.ts), whose committed references were made before it.
    */
   seedSmallBurns?: boolean;
 }

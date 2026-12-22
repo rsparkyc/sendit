@@ -48,8 +48,11 @@ args=("$LOGS_DIR")
 python3 scripts/gen-campaign-sites.py "${args[@]}" || status=1
 cp "$saved" "$data"
 if [[ -z "${CHECK:-}" ]]; then
-  gen_data
-  cp "$data" "$saved"
+  # Refused while a mission in the campaign is still unsolved (its error names it).
+  if gen_data; then cp "$data" "$saved"; else
+    echo "solve-campaign: $data left as committed" >&2
+    status=1
+  fi
 fi
 # Leave a core built from the data that is there now.
 [[ "$(shasum "$data")" == "$built" ]] || build_core

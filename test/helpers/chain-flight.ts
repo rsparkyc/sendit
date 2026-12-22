@@ -55,9 +55,14 @@ export interface SiteFlight {
 
 type Planner = ReturnType<typeof plannerCore>;
 
+/**
+ * The game's planner core, with its results collected. The small-burn seed (#172) is off: venus-to-mercury's
+ * committed references were solved just before it, and with it the trim after Venus comes out different (up to
+ * 140 m/s cheaper). Turning it on changes that mission's par and limits, so it belongs in a release.
+ */
 export function makePlanner(engine: CoreEngine) {
   const out: FromPlanner[] = [];
-  const core = plannerCore(engine, (m) => out.push(m));
+  const core = plannerCore(engine, (m) => out.push(m), { core: 0 }, { seedSmallBurns: false });
   const take = <T extends FromPlanner['type']>(type: T) => {
     const m = out.filter((x) => x.type === type || x.type === 'error').at(-1);
     if (!m || m.type === 'error') throw new Error(m ? (m as { message: string }).message : `no ${type}`);
