@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dragReach, dragSampleIndex, sampleIndexAt, type ScreenPt } from './path-drag';
+import { dragReach, dragSampleIndex, sampleIndexAt, type ScreenPt, slideFromSample } from './path-drag';
 
 // A precessing orbit seen edge-on: each revolution draws as a thin ellipse, shifted 6 px per revolution,
 // so successive revolutions lie a few px apart on screen.
@@ -91,5 +91,25 @@ describe('dragSampleIndex', () => {
       prev = { x, y: 60 };
     }
     expect(cur).toBe(99);
+  });
+});
+
+describe('slideFromSample', () => {
+  /** A straight line of 5 samples `gap` px apart. */
+  const line = (gap: number) => (f: number): ScreenPt => ({ x: f * gap, y: 0 });
+
+  it('picks whole samples where they are drawn close together', () => {
+    expect(slideFromSample(line(20), 5, 2, 47, 5)).toBe(2);
+  });
+
+  it('slides between samples drawn far apart, as far as the next one (#227)', () => {
+    expect(slideFromSample(line(500), 5, 2, 1010, 40)).toBeCloseTo(2.02, 6);
+    expect(slideFromSample(line(500), 5, 2, 900, 0)).toBeCloseTo(1.8, 6);
+    expect(slideFromSample(line(500), 5, 2, 9999, 0)).toBeCloseTo(3, 5);
+  });
+
+  it('stays on the sample at the end of the path, and by a hidden neighbor', () => {
+    expect(slideFromSample(line(500), 5, 4, 2300, 0)).toBe(4);
+    expect(slideFromSample((f) => (f > 2 ? null : { x: f * 500, y: 0 }), 5, 2, 1100, 0)).toBe(2);
   });
 });

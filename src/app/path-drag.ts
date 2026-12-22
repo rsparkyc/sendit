@@ -72,3 +72,41 @@ export function dragSampleIndex(pts: (i: number) => ScreenPt, count: number, fro
 export function dragReach(prevX: number, prevY: number, px: number, py: number, min = 48): number {
   return min + 2 * Math.hypot(px - prevX, py - prevY);
 }
+
+/** Successive drawn samples farther apart than this (px) are slid between; closer ones are picked whole. */
+export const LONG_SEGMENT = 48;
+
+/**
+ * Where a drag stands around sample `i`, as a fractional sample index: `i` itself, or a point between it and a
+ * neighbor when the line between them is drawn longer than LONG_SEGMENT. Zoomed in, the samples lie farther apart
+ * than a drag step reaches (dragReach), and a node that could only sit on samples would not move at all.
+ * `pts` takes fractional indices, on the straight line drawn between two samples.
+ */
+export function slideFromSample(pts: (f: number) => ScreenPt, count: number, i: number, px: number, py: number): number {
+  const p = pts(i);
+  if (!p) return i;
+  const d2 = (f: number): number => {
+    const q = pts(f);
+    return q ? (q.x - px) ** 2 + (q.y - py) ** 2 : Infinity;
+  };
+  let best = i;
+  let bestD = d2(i);
+  for (const j of [i - 1, i + 1]) {
+    const q = j >= 0 && j < count ? pts(j) : null;
+    if (!q || Math.hypot(q.x - p.x, q.y - p.y) <= LONG_SEGMENT) continue;
+    // Along a straight line the distance to the pointer falls, then rises, whatever the perspective.
+    let lo = Math.min(i, j), hi = Math.max(i, j);
+    for (let k = 0; k < 40; k++) {
+      const a = lo + (hi - lo) / 3, b = hi - (hi - lo) / 3;
+      if (d2(a) <= d2(b)) hi = b;
+      else lo = a;
+    }
+    const f = (lo + hi) / 2;
+    const d = d2(f);
+    if (d < bestD) {
+      bestD = d;
+      best = f;
+    }
+  }
+  return best;
+}

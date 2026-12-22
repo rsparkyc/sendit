@@ -41,21 +41,26 @@ export interface GizmoHost {
    * Mission time of the trajectory point nearest a client point, or null. With `drag` (the node's current time and
    * the previous pointer position), only the stretch of path near that time is searched, so a drag slides the node
    * continuously and never jumps to another revolution drawn nearby. `at` is that point's client position (null when
-   * it is not drawn): during a drag the gizmo is drawn there, on the line, wherever the pointer wanders.
+   * it is not drawn): during a drag the gizmo is drawn there, on the line, wherever the pointer wanders. `zoomed`: the
+   * view was zoomed during this drag, which can put the node behind a body; it then slides on along the hidden line.
    */
-  timeAt(x: number, y: number, drag?: { t: number; px: number; py: number }): { t: number; at: { x: number; y: number } | null } | null;
+  timeAt(x: number, y: number, drag?: { t: number; px: number; py: number; zoomed: boolean }): { t: number; at: { x: number; y: number } | null } | null;
   /**
    * Client position of the drawn trajectory at mission time t (the sample timeAt would pick), or null when it is not
    * drawn there. During a time drag the grip is redrawn there every frame: a replay that lands mid-drag redraws the
-   * line, and the grip moves with it instead of staying where the old line was.
+   * line, and the grip moves with it instead of staying where the old line was. `zoomed`: as in timeAt.
    */
-  pathAt?(t: number): { x: number; y: number } | null;
+  pathAt?(t: number, zoomed: boolean): { x: number; y: number } | null;
   /** Set node i's time; returns the node's index afterwards (nodes stay sorted by time). */
   setTime(i: number, t: number): number;
   /** An axis drag of node i starts (null: it ends). The node's place on the trajectory does not change while only its delta-v does. */
   pin?(i: number | null): void;
   /** A tap on the grip that did not move: the map handles it (select, double-tap focus) as a tap at that point. `at`: its pointerup's Event.timeStamp. */
   tap(x: number, y: number, pointerType: string, at: number): void;
+  /** Camera distance now (m): a time drag notices a zoom by it. */
+  distance?(): number;
+  /** The wheel turned during a drag, over anything but the map: zoom as the map does. */
+  wheel?(e: WheelEvent): void;
 }
 
 type Axis = 0 | 1 | 2;
@@ -274,7 +279,7 @@ export class ManeuverGizmo {
   /** The drag in progress. */
   private drag:
     | { kind: 'axis'; h: number; id: number; x0: number; y0: number; pull: number; dv: number[]; last: number; raf: number }
-    | { kind: 'time'; id: number; x: number; y: number; px: number; py: number; x0: number; y0: number; moved: boolean; type: string }
+    | { kind: 'time'; id: number; x: number; y: number; px: number; py: number; x0: number; y0: number; moved: boolean; type: string; ox: number; oy: number; dist: number; zoomed: boolean }
     | null = null;
 
   constructor(private readonly host: GizmoHost) {
@@ -310,6 +315,7 @@ export class ManeuverGizmo {
       t.addEventListener('pointermove', (e) => this.move(e));
       t.addEventListener('pointerup', (e) => this.up(e));
       t.addEventListener('pointercancel', (e) => this.up(e));
+      t.addEventListener('lostpointercapture', (e) => this.up(e)); // after a pointerup the drag is already over
       t.addEventListener('contextmenu', (e) => e.preventDefault());
     }
     this.layout();
@@ -338,7 +344,8 @@ export class ManeuverGizmo {
     }
     if (this.drag?.kind === 'time') {
       const d = this.drag;
-      const p = d.moved ? this.host.pathAt?.(n.t) : null;
+      if (this.zoomedFrom(d.dist)) d.zoomed = true;
+      const p = d.moved || d.zoomed ? this.host.pathAt?.(n.t, d.zoomed) : null;
       if (p) {
         d.x = p.x;
         d.y = p.y;
@@ -423,6 +430,23 @@ export class ManeuverGizmo {
     }
   }
 
+  /** The wheel during a drag: the pointer is mostly over the held handle, which would swallow the zoom. */
+  private readonly wheel = (e: WheelEvent): void => {
+    if (e.target instanceof HTMLCanvasElement) return; // the map's own
+    e.stopPropagation();
+    this.host.wheel?.(e);
+  };
+
+  /** Whether the view was zoomed since the camera distance was `dist` (the last bit of its smoothing does not count). */
+  private zoomedFrom(dist: number): boolean {
+    return Math.abs((this.host.distance?.() ?? dist) - dist) > 2e-3 * dist;
+  }
+
+  private listenWheel(on: boolean): void {
+    if (on) window.addEventListener('wheel', this.wheel, { capture: true, passive: false });
+    else window.removeEventListener('wheel', this.wheel, { capture: true });
+  }
+
   private axisDown(e: PointerEvent, h: number): void {
     if (this.drag || this.node === null || (e.pointerType === 'mouse' && e.button !== 0)) return;
     const n = this.host.node(this.node);
@@ -433,6 +457,7 @@ export class ManeuverGizmo {
     this.host.pin?.(this.node);
     this.host.gesture(true);
     this.drag = { kind: 'axis', h, id: e.pointerId, x0: e.clientX, y0: e.clientY, pull: 0, dv: [...n.dv], last: performance.now(), raf: 0 };
+    this.listenWheel(true);
     this.handles[h].el.classList.add('dragging');
     this.root.classList.add('editing');
     const step = (): void => {
@@ -460,12 +485,18 @@ export class ManeuverGizmo {
     this.capture(e);
     // The edit (and its undo step) starts once the press moves past the tap slop: a tap or double tap on the grip
     // goes to the map as if the grip were not there (it covers the node marker).
-    this.drag = { kind: 'time', id: e.pointerId, x: this.anchor.x, y: this.anchor.y, px: e.clientX, py: e.clientY, x0: e.clientX, y0: e.clientY, moved: false, type: e.pointerType };
+    this.drag = { kind: 'time', id: e.pointerId, x: this.anchor.x, y: this.anchor.y, px: e.clientX, py: e.clientY, x0: e.clientX, y0: e.clientY, moved: false, type: e.pointerType, ox: 0, oy: 0, dist: this.host.distance?.() ?? 0, zoomed: false };
+    this.listenWheel(true);
   }
 
   private move(e: PointerEvent): void {
     const d = this.drag;
     if (!d || e.pointerId !== d.id) return;
+    // Let go while another button is held (a pressed scroll wheel): that comes as a move, not as a pointerup.
+    if (e.pointerType === 'mouse' && !(e.buttons & 1)) {
+      this.up(e);
+      return;
+    }
     e.preventDefault();
     if (d.kind === 'axis') {
       // The pull is measured along the handle's outward direction on screen (from the node through the handle).
@@ -494,11 +525,18 @@ export class ManeuverGizmo {
       this.grip.classList.add('dragging');
       this.root.classList.add('editing');
     }
-    const prev = { x: d.px, y: d.py };
+    // A zoom moved the line away from the pointer: carry on from where the grip is now, as if it were pressed again there.
+    if (this.zoomedFrom(d.dist)) {
+      d.dist = this.host.distance?.() ?? d.dist;
+      d.zoomed = true;
+      d.ox = d.x - d.px;
+      d.oy = d.y - d.py;
+    }
+    const prev = { x: d.px + d.ox, y: d.py + d.oy };
     d.px = e.clientX;
     d.py = e.clientY;
     const n = this.host.node(this.node);
-    const hit = this.host.timeAt(e.clientX, e.clientY, n ? { t: n.t, px: prev.x, py: prev.y } : undefined);
+    const hit = this.host.timeAt(e.clientX + d.ox, e.clientY + d.oy, n ? { t: n.t, px: prev.x, py: prev.y, zoomed: d.zoomed } : undefined);
     // The gizmo is drawn at the chosen point on the trajectory, not under the pointer: it slides along the line at
     // once, before the edited plan's replay lands.
     if (hit?.at) {
@@ -522,6 +560,7 @@ export class ManeuverGizmo {
     if (!d) return;
     if (d.kind === 'axis') cancelAnimationFrame(d.raf);
     this.drag = null;
+    this.listenWheel(false);
     for (const h of this.handles) h.el.classList.remove('dragging');
     this.grip.classList.remove('dragging');
     this.root.classList.remove('editing');
