@@ -352,6 +352,7 @@ those of physics model 3, a hash of each burn's values, so solving draws no rand
 Each plan is then scored as a player's finished flight, with the hashes as its burns' seeds
 (`seeds.ts` `carryOver`). The mission's file names the strategy and its parameters, the limit rules
 and the sites not offered (`docs/mission-format.md`), so a new mission of a known type needs no code.
+A mission can also offer variants (another launcher, spacecraft and so on), each solved and scored on its own.
 One command solves and rewrites only the solved missions' rows and fixture entries, plus
 `core/data/mission-data.json` (every other mission keeps what is committed):
 
@@ -359,6 +360,7 @@ One command solves and rewrites only the solved missions' rows and fixture entri
 scripts/solve-campaign.sh lunar-orbit,mars-flyby   # or pnpm solve:campaign; no argument: every mission
 CHECK=1 scripts/solve-campaign.sh mars-flyby       # solve, then only diff against the committed tables
 REFLY=1 CHECK=1 scripts/solve-campaign.sh          # re-fly the committed solutions and diff
+scripts/add-frozen.sh                              # after solving a new mission or variant: add its frozen CI answers (never changes one)
 ```
 
 `SITES=` narrows the sites (the others keep their rows); logs go to `campaign-solve-logs/` (not

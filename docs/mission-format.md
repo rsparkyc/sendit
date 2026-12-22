@@ -11,6 +11,7 @@ A new mission of a type the solver knows needs only this file and one command, s
 {
   "id": "lunar-flyby",
   "order": 40,
+  "chapter": "The Moon",
   "title": "Lunar flyby",
   "version": 5,
   "briefing": "Fly past the Moon at {pass} without hitting it, on a Falcon 9. ...",
@@ -46,6 +47,8 @@ A new mission of a type the solver knows needs only this file and one command, s
 | --- | --- |
 | `id` | Same as the file name: lower-case letters, digits and single hyphens, at most 64. A leaderboard keys on `id` + `version`, so it never changes. |
 | `order` | Place in the campaign: missions are played lowest first. The numbers go up in tens, so a new mission fits between two others. |
+| `chapter` | The heading the mission is listed under: `"Earth orbit"`, `"The Moon"` or `"Interplanetary"`. |
+| `view` | Optional. The frame the map opens in: `{ "frame": "surface", "body": "earth" }`. Without it, the player's frame stays. |
 | `version` | Raise it with any change that affects results, par or limits (a release, see the README). |
 | `notes` | Optional. A comment for whoever edits the file; not used. |
 | `briefing`, `briefingDistances` | Text for the player. Each `{key}` in it needs a distance: a `body` with an `altitude` (one, or a `[low, high]` band) or a `radius`. |
@@ -62,6 +65,7 @@ A new mission of a type the solver knows needs only this file and one command, s
 | `atmosphereIsFailure` | Optional, default `true`. |
 | `spheres` | Optional. Spheres whose crossings the replay reports. |
 | `limits`, `solver` | How the references and limits are made, see below. |
+| `variants` | Optional. Other versions of the mission to choose from, see [Variants](#variants). |
 
 The order of the fields in `launch` carries through to `core/data/mission-data.json`; it has no other
 effect.
@@ -109,21 +113,76 @@ in the first day or so after `epoch`, and `geostationary` expects one apogee bur
 cannot be solved, the solver names it and writes nothing for that mission. A type of flight not listed here
 needs a new strategy: its parameters in `mission-solver.ts` and the flight in `campaign-solvers.ts`.
 
+## Variants
+
+A mission can offer variants: the same mission with another launcher, spacecraft, briefing, limits and so on.
+The player picks one on the mission's panel. Each is a complete mission, with its own par, limits, launch
+sites, solved references and leaderboard; the mission list, its numbering, the chapter and the opening view
+are the mission's.
+
+```json
+{
+  "id": "geo-from-leo",
+  "title": "Geostationary",
+  ...
+  "variants": [
+    { "default": true, "title": "Heavy satellite" },
+    {
+      "id": "light",
+      "title": "Light satellite",
+      "version": 1,
+      "briefing": "Take a light satellite to {geo} on a Falcon 9.",
+      "launch": { "launcher": "falcon-9" },
+      "spacecraft": { "wetMass": "5 t", "dryMass": "2.2 t", "engines": [{ "thrust": "8 kN", "isp": "320 s" }] }
+    }
+  ]
+}
+```
+
+- **The default** is the mission exactly as the rest of the file gives it, under its own `id` and `version`, so
+  giving a mission variants changes none of its scores, links or saved plans. Exactly one entry has
+  `"default": true`, with a `title` (and `notes`) and nothing else.
+- **Every other entry** has an `id` (letters, digits and hyphens, like a mission's), a `title` and a `version`
+  of its own. Its full id is `<mission>.<variant>`, `geo-from-leo.light`, at most 64 characters; like a
+  mission's, it never changes. Its full title is `Geostationary: Light satellite`.
+- Any other field replaces the mission's, and what is not given is the mission's. The result is then checked
+  like a mission file.
+
+| Field of a variant | How it combines with the mission's |
+| --- | --- |
+| `launch`, `limits`, `briefingDistances` | Field by field: `"launch": { "launcher": "falcon-9" }` keeps the window, azimuth and altitude. Each field given is replaced whole (`window`, `notOffered`, `flightDeltaV`). |
+| `solver` | Parameter by parameter; with a `strategy`, the whole section is replaced (parameters belong to a strategy). |
+| `spacecraft`, `objectives`, `spheres` and all others | Replaced whole. To change one objective, give all of them. |
+| Any field, or field of a section above, set to `null` | Left out, for an optional field the variant should not have: `"launch": { "notOffered": null }`. |
+| `order`, `chapter`, `view` | Not allowed: they belong to the mission. |
+
+A variant's `briefing` that drops a `{key}` must drop its distance too: `"briefingDistances": { "geo": null }`.
+A launch site ruled out by `launch.notOffered` or chosen by `launch.parSite` stays so for the variant unless it
+says otherwise; check both when the launcher changes.
+
+Errors name the variant: `geo-from-leo.json, variant light: launch.launcher: unknown launcher "falcon-10"`.
+Commands take the full id: `scripts/solve-campaign.sh geo-from-leo.light` solves that variant only. The merging
+is in `src/mission/mission-variants.ts`.
+
 ## Changing or adding a mission
 
 An error names the file and the field, for example
 `lunar-flyby.json: launch.launcher: unknown launcher "falcon-10" (known: falcon-9, ...)`.
 
-1. Edit the file, or add one. The spacecraft can be written in it; a launcher has to be in `vehicles.ts`.
-2. Run `scripts/solve-campaign.sh <id>`. It lists the file in `src/mission/mission-index.ts`, solves the
+1. Edit the file, or add one, or add a [variant](#variants) to one. The spacecraft can be written in it; a launcher has to be in `vehicles.ts`.
+2. Run `scripts/solve-campaign.sh <id>` (a variant's id is `<mission>.<variant>`). It lists the file in `src/mission/mission-index.ts`, solves the
    mission from every offered site, and writes `campaign-sites.ts`, `test/fixtures/campaign-solutions.json`
    and the core's copy, `core/data/mission-data.json`. Commit them all.
-3. The frozen engine and verifier answers cover every mission, so CI fails until a new or deliberately changed
-   mission has its entries. Record them with `FREEZE=1` (`core/ts/engine-full.vec.ts` and
-   `core/ts/lambda-parity.vec.ts`, run as in `core/scripts/test.sh`). A mission of at most 12 days also needs a
-   case in `src/fixtures/core-check.json`, which has no command: add it by hand from the values
-   `src/app/core-engine.test.ts` computes. Check that only that mission's entries changed; any other
-   difference is a bug, not something to re-record.
+3. For a new mission or variant, run `scripts/add-frozen.sh` and commit what it adds. The frozen engine and
+   verifier answers (`core/fixtures/frozen/engine-full.json`, `lambda-parity.json`) and the check page's
+   (`src/fixtures/core-check.json`, missions of at most 12 days) cover every mission, so CI fails until the new
+   one has its entries. The command only adds: if an answer already there would change or go, or a mission that
+   has some would get more, it says which and writes nothing. That is a bug to find, not something to re-record.
+
+A deliberate change to a mission that has frozen answers is a release (README) and does replace its entries:
+`FREEZE=1` with `core/ts/engine-full.vec.ts` and `core/ts/lambda-parity.vec.ts`, run as in
+`core/scripts/test.sh`, and its case in `src/fixtures/core-check.json` by hand from the values
+`src/app/core-engine.test.ts` computes. Check that only that mission's entries changed.
 
 Until step 2 the game does not load: `new.json: id: "new" is not solved: ...; run scripts/solve-campaign.sh
 new`. Only the solver may load such a mission. A change to text alone needs no solving; regenerate the core's

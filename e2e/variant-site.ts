@@ -51,7 +51,8 @@ export async function variantSite(name: string): Promise<{ url: string; close():
     worker: { plugins: () => [withVariants()] },
     build: { outDir, emptyOutDir: true },
   });
-  const server = await preview({ root: ROOT, configFile: false, logLevel: 'warn', build: { outDir }, preview: { port: 4190 } });
+  // 4273, or the next free port. (4190, for one, is on the list of ports browsers refuse.)
+  const server = await preview({ root: ROOT, configFile: false, logLevel: 'warn', build: { outDir }, preview: { port: 4273 } });
   const url = server.resolvedUrls!.local[0].replace(/\/$/, '');
   return { url, close: () => server.close() };
 }
