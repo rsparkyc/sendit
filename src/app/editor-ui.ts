@@ -1190,6 +1190,7 @@ export class NodesPanel {
       other.row.dataset.timeOther = '1';
       other.b.className = 'node-time-other';
       const ign = this.kv('ign', 'Ignition → cutoff');
+      ign.row.classList.add('span-time');
       ign.b.replaceChildren(timeEl(x.burn.start, 1), ' → ', timeEl(x.burn.start + x.burn.duration, 1));
       ign.b.title = '';
       this.kv('mass', 'Mass', `${fmtKg(x.m0)} → ${fmtKg(x.m1)}`);

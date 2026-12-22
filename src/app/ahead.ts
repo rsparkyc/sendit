@@ -112,6 +112,37 @@ export function bandRuns(burns: number): number {
 
 /** Sample flights drawn per leg: the outermost of the band's runs there (outerRails). */
 export const BAND_RAILS = 8;
+/**
+ * How the drawn path (vertices 0 to total - 1) is split (issue #218). `now`: the vertex the clock is at; `window`: the
+ * stretch around the time cursor; `drawEnd`: the last vertex drawn (never before now), past it faint when `faintRest`, else
+ * not at all. Green up to now, bright in the window and dimmer before and after it (flownOpacity); purple from there on,
+ * bright in the window, else a trace.
+ */
+export interface PathSplit { flownBefore: [number, number]; flown: [number, number]; flownAfter: [number, number]; coast: [number, number]; coastFaint: [number, number] }
+export function splitPath(now: number, total: number, window: readonly [number, number] = [0, total - 1], drawEnd = total - 1, faintRest = false): PathSplit {
+  const v = Math.round(now);
+  const E = Math.min(total - 1, Math.max(v, Math.round(drawEnd)));
+  const w0 = Math.max(0, Math.min(v, Math.round(window[0])));
+  const w1 = Math.max(w0, Math.min(E, Math.round(window[1])));
+  const g = Math.min(v, w1), p = Math.max(v, w1);
+  return { flownBefore: [0, w0], flown: [w0, g], flownAfter: [g, v], coast: [v, p], coastFaint: [p, faintRest ? total - 1 : E] };
+}
+
+/**
+ * Opacity of the flown path away from the cursor. It shows how the craft got here, so it stays readable; each pixel is
+ * drawn once (scene.ts), so many revolutions of a low orbit make an even wash, dimmer the more there are.
+ */
+export function flownOpacity(revolutions: number): number {
+  return 0.55 - 0.27 * Math.min(1, Math.max(0, revolutions - 5) / 45);
+}
+
+/** When each revolution of the flight ends (absolute s, in order): the periapses about the body that has the most. */
+export function revolutionTimes(events: readonly { kind: string; body: string; t: number }[]): number[] {
+  const of = new Map<string, number[]>();
+  for (const e of events) if (e.kind === 'periapsis') (of.get(e.body) ?? of.set(e.body, []).get(e.body)!).push(e.t);
+  return [...of.values()].reduce((a, b) => (b.length > a.length ? b : a), []);
+}
+
 /** Points sent to the page per leg and rail, and for all of a band's legs together per rail. */
 const LEG_POINTS = 2200;
 const RAIL_POINTS = 8800;

@@ -804,6 +804,10 @@ html.touch .fctl input.date-input { font-size: 16px; }
 .node-row, .node-readout, .tuner input { font-variant-numeric: tabular-nums; }
 .nact.stale, .node-readout .kv.stale b, .ground-box .kv.stale b { opacity: 0.55; transition: opacity 0.15s; }
 .node-readout .kv b, .ground-box .kv b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* Two calendar times don't fit beside their label: the second goes under the first. */
+.node-readout .kv.span-time b { white-space: normal; overflow: visible; }
+.node-readout .kv.span-time b > span { white-space: nowrap; }
+.node-readout .kv.span-time > span { flex: none; }
 .node-readout .kv > span, .ground-box .kv > span { flex: none; }
 .node-readout .kv[hidden] { display: none; }
 /* Desktop status line: its width no longer follows its text (which changes while a replay runs), so the

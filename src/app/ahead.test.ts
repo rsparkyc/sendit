@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bandRuns, bestEstimate, brightEnd, closestDistance, cutSamples, encountersAhead, spreadOf, historyKey, LEG_REVS, legPoints, legRings, legsFrom, outerRails, positionAt, positionSpread, prefixKey, splitFlight, vertexAt } from './ahead';
+import { bandRuns, bestEstimate, brightEnd, closestDistance, cutSamples, encountersAhead, spreadOf, historyKey, LEG_REVS, legPoints, legRings, legsFrom, outerRails, positionAt, positionSpread, prefixKey, splitFlight, vertexAt, flownOpacity, revolutionTimes, splitPath } from './ahead';
 import type { MissionPlan, TrajectoryEvent } from './mission-layer';
 import type { ReplayView } from './store';
 
@@ -115,5 +115,36 @@ describe('how far off a closest approach can be (#206)', () => {
     expect(positionSpread({ coast: { ...coast, share: 0.5 }, encounters: [] }, 2)).toBeCloseTo((1 / Math.sqrt(12)) * Math.sqrt((100 + 4) / 2), 6);
     expect(positionSpread({ coast, encounters: [] }, 11)).toBeNull();
     expect(positionSpread({ coast: null, encounters: [] }, 2)).toBeNull();
+  });
+});
+
+describe('the flown path stays readable (#218)', () => {
+  it('green all the way to now, bright around the cursor, wherever that is', () => {
+    // The cursor ahead of now: bright for the last revolution flown, dimmer before it.
+    expect(splitPath(600, 1000, [500, 900])).toEqual({ flownBefore: [0, 500], flown: [500, 600], flownAfter: [600, 600], coast: [600, 900], coastFaint: [900, 999] });
+    // Well before now: dimmer on both sides, and nothing ahead is bright.
+    expect(splitPath(600, 1000, [100, 300])).toEqual({ flownBefore: [0, 100], flown: [100, 300], flownAfter: [300, 600], coast: [600, 600], coastFaint: [600, 999] });
+    // Everything bright; and a limited span, never ending before now.
+    expect(splitPath(600, 1000)).toEqual({ flownBefore: [0, 0], flown: [0, 600], flownAfter: [600, 600], coast: [600, 999], coastFaint: [999, 999] });
+    expect(splitPath(600, 1000, [500, 900], 300)).toEqual({ flownBefore: [0, 500], flown: [500, 600], flownAfter: [600, 600], coast: [600, 600], coastFaint: [600, 600] });
+    expect(splitPath(600, 1000, [500, 900], 700, true).coastFaint).toEqual([700, 999]);
+  });
+  it('the parts always join from start to end', () => {
+    for (const now of [0, 1, 40, 99]) for (const a of [0, 30, 99]) for (const b of [0, 30, 99]) if (b >= a) {
+      const x = splitPath(now, 100, [a, b]);
+      const parts = [x.flownBefore, x.flown, x.flownAfter, x.coast, x.coastFaint];
+      expect(parts[0][0]).toBe(0);
+      expect(parts[4][1]).toBe(99);
+      parts.forEach((p, i) => { expect(p[1]).toBeGreaterThanOrEqual(p[0]); if (i) expect(p[0]).toBe(parts[i - 1][1]); });
+      expect(x.flownAfter[1]).toBe(now);
+    }
+  });
+  it('is dimmer the more revolutions there are, never a mere trace', () => {
+    expect(flownOpacity(1)).toBe(0.55);
+    expect(flownOpacity(30)).toBeLessThan(flownOpacity(10));
+    expect(flownOpacity(500)).toBeCloseTo(0.28);
+    const e = (kind: string, body: string, t: number) => ({ kind, body, t });
+    expect(revolutionTimes([e('periapsis', 'moon', 1), e('periapsis', 'earth', 2), e('apoapsis', 'earth', 3), e('periapsis', 'earth', 4)])).toEqual([2, 4]);
+    expect(revolutionTimes([])).toEqual([]);
   });
 });

@@ -65,7 +65,7 @@ import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
 import { PlannerOverlay } from './planner-ui';
 import { ReplayClient } from './replay-client';
-import { COAST_LEG, LEG_REVS, bestEstimate, brightEnd, cutSamples, positionSpread, spreadOf, legRings, legsFrom, splitFlight, vertexAt, type BandLeg } from './ahead';
+import { COAST_LEG, LEG_REVS, bestEstimate, brightEnd, cutSamples, flownOpacity, positionSpread, revolutionTimes, spreadOf, legRings, legsFrom, splitFlight, splitPath, vertexAt, type BandLeg, type PathSplit } from './ahead';
 import { coreReports } from './core-report';
 import { SceneView, UNIT } from './scene';
 import { burnLabel } from './node-names';
@@ -1612,6 +1612,13 @@ function brightAndFaint(path: FramePath, a: number, b: number, end: number, brig
   faint.push(...cut(m, end));
 }
 
+/** Ignition and cutoff (absolute s) of each burn arc drawn, in order. */
+let arcTimes: [number, number][] = [];
+/** When each revolution of the flight ends (absolute s). */
+let flownRevs: number[] = [];
+/** Tests: how the path is split, and how bright its flown part away from the cursor and each burn arc are. */
+let pathShown: { split: PathSplit; flown: number; arcs: number[] } | null = null;
+
 /** Rebuild the trajectory, burn arcs and markers in the current frame. */
 function rebuildTrajectory(frame: FrameSpec): void {
   const s = store.get();
@@ -1674,7 +1681,9 @@ function rebuildTrajectory(frame: FrameSpec): void {
   // Dimmed while a newer edit is waiting, except during a gizmo drag: there every edit is newer than the line, which keeps up.
   scene.setTrajectoryDim(r.plan !== s.plan && dragPreview.burn === null);
   // Burn arcs: the drawn path from each burn's ignition to its actual cutoff, and nothing of the coast around it.
-  const arcs: (AnchoredSegment & { hex: number; bound: Bound })[] = [];
+  const arcs: (AnchoredSegment & { hex: number; bound: Bound; arc: number })[] = [];
+  arcTimes = [];
+  flownRevs = revolutionTimes(r.result.events);
   const burnNodes = nodesOf(r.plan);
   r.result.burns.forEach((b, i) => {
     if (!(b.burnTime > 0)) return;
@@ -1683,7 +1692,8 @@ function rebuildTrajectory(frame: FrameSpec): void {
     if (!arc) return;
     const hex = burnStyle(r.plan, burnNodes[i]?.stage).hex;
     const bound = boundOf(arc);
-    arcs.push(...anchorSegments(arc, UNIT).map((x) => ({ ...x, hex, bound })));
+    arcs.push(...anchorSegments(arc, UNIT).map((x) => ({ ...x, hex, bound, arc: arcTimes.length })));
+    arcTimes.push([ta, ta + b.burnTime]);
   });
   scene.setBurnArcs(arcs);
   crossingsDirty = true;
@@ -2293,7 +2303,14 @@ function tick(now: number): void {
         const times = trajectoryPathCache.times;
         // Green up to now, purple on to the first burn ahead (the rest is drawn on its own, see rebuildTrajectory); no drawn-span limit before it.
         const some = burnVertex < times.length - 1;
-        scene.setTrajectorySplit(Math.min(burnVertex, vertexAt(times, nowT(s))), burnVertex + 1, revolutionWindow(t, times, scVisible), some ? burnVertex : vertexAt(times, drawn.t) + 1, !some && drawn.faintRest);
+        const split = splitPath(Math.min(burnVertex, vertexAt(times, nowT(s))), burnVertex + 1, revolutionWindow(t, times, scVisible), some ? burnVertex : vertexAt(times, drawn.t) + 1, !some && drawn.faintRest);
+        const flown = flownOpacity(flownRevs.filter((x) => x <= nowT(s)).length);
+        scene.setTrajectorySplit(split, flown);
+        // A burn's arc is as bright as the path it lies on: one flown away from the cursor's stretch recedes with it.
+        const from = times[split.flown[0]], to = times[split.flown[1]];
+        const arcs = arcTimes.map((a) => (a[0] < nowT(s) && (a[1] < from || a[0] > to) ? flown : 1));
+        scene.setBurnArcOpacity((i) => arcs[i]);
+        pathShown = { split, flown, arcs };
       }
     }
 
@@ -2492,6 +2509,7 @@ Object.assign(window, {
       return { k: s.ahead?.k ?? r?.plan.burns.length ?? null, tBurn: s.ahead ? s.ahead.plan.epoch + s.ahead.plan.burns[s.ahead.k].start : null, coast: s.ahead?.coast ? s.ahead.coast.length / REPLAY_SAMPLE_STRIDE : 0, flight: r };
     },
     band: () => bandShown,
+    pathShown: () => pathShown,
     /** Whether the flight drawn is the current plan's (after a burn fires or a rewind, it is flown again). */
     aheadSettled: () => flightSettled() && replayClient.idle && !trackingBehind(),
     /** Whether the band of the flight drawn is there too, whole. */

@@ -554,6 +554,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - Looking ahead with the cursor tells nothing more; rewinding goes back to what was known then.
 - **What is ahead of now** (`ahead.ts`, #203). One flight serves the map, the panels and the verdict: burns that fired fly
   with their errors as far as tracking has found them out, the ones ahead, with no seed yet, exactly as commanded. Three lines: *green*, flown, up to now;
+  the last revolutions up to the cursor are bright, the rest dimmer, the more revolutions the dimmer, and a burn's thick arc as bright as the path it lies on (`splitPath`, `flownOpacity`);
   *purple*, from there with no further burns, always shown; *blue*, from the first burn ahead on. With no burn
   ahead there is only purple. The purple coast past an ignition is a reference line and cannot be picked. The replay
   worker flies the coast ('coast'), the flight ('result'), then the band ('band').
