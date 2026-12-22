@@ -45,7 +45,7 @@ import { MapInput } from './map-input';
 import { CoreEngine } from './core-engine';
 import { newNodeFrame, nodeGroundAxes, overGround, stopOverGround, type Axes, type GroundWorld, type NodeFrame } from './ground';
 import { burnAxes, ManeuverGizmo, type ScreenAxis } from './gizmo';
-import { dragReach, dragSampleIndex, sampleIndexAt, type ScreenPt } from './path-drag';
+import { dragReach, dragSampleIndex, LONG_SEGMENT, sampleIndexAt, type ScreenPt, slideFromSample } from './path-drag';
 import { DOT_TAP_RADIUS, dotUnderTap, isDoubleTap, kindOfLabel, pickTarget, type PickCandidate } from './pick';
 import { poolSizing } from './schedule';
 import { objectiveBodies, statusOf } from './status';
@@ -1220,36 +1220,57 @@ function pickTrajectory(x: number, y: number, radius = 14): number | null {
 }
 const pickScreen = { x: 0, y: 0 };
 
-/** Client position of the drawn trajectory's sample nearest mission time `tMission`, or null (off screen, or hidden behind a body with `visibleOnly`). */
-function trajectoryScreenAt(tMission: number, visibleOnly = false): { x: number; y: number } | null {
+/** Client position of the drawn line at sample `f` (fractional: on the straight line between two samples), or null (off camera, or hidden behind a body with `visibleOnly`). */
+function pathPointOnScreen(path: FramePath, f: number, visibleOnly: boolean): ScreenPt {
+  const i = Math.floor(f), u = f - i;
+  for (let k = 0; k < 3; k++) pathP[k] = u > 0 ? path.points[3 * i + k] + u * (path.points[3 * i + 3 + k] - path.points[3 * i + k]) : path.points[3 * i + k];
+  if (!scene.project(pathP, 0, camera.position, pathScreen) || (visibleOnly && behindBody(pathP, 0))) return null;
+  const rect = canvas.getBoundingClientRect();
+  return { x: pathScreen.x + rect.left, y: pathScreen.y + rect.top };
+}
+const pathP = new Float64Array(3);
+const pathScreen = { x: 0, y: 0 };
+
+/**
+ * Client position of the drawn trajectory's sample nearest mission time `tMission` (with `between`, the point between two
+ * samples that are drawn far apart), or null (off camera, or hidden behind a body with `visibleOnly`).
+ */
+function trajectoryScreenAt(tMission: number, visibleOnly = false, between = false): { x: number; y: number } | null {
   const path = trajectoryPathCache;
   if (!path || path.times.length === 0) return null;
   const t = store.get().plan.epoch + tMission;
-  let best = 0;
-  for (let i = 0; i < path.times.length; i++) if (Math.abs(path.times[i] - t) < Math.abs(path.times[best] - t)) best = i;
-  const pr = { x: 0, y: 0 };
-  if (!scene.project(path.points, 3 * best, camera.position, pr)) return null;
-  if (visibleOnly && behindBody(path.points, 3 * best)) return null;
-  const rect = canvas.getBoundingClientRect();
-  return { x: pr.x + rect.left, y: pr.y + rect.top };
+  const i = sampleIndexAt(path.times, t);
+  const p = pathPointOnScreen(path, i, visibleOnly);
+  const j = t > path.times[i] ? i + 1 : i - 1;
+  if (between && p && j >= 0 && j < path.times.length && t !== path.times[i]) {
+    const q = pathPointOnScreen(path, j, visibleOnly);
+    const u = (t - path.times[i]) / (path.times[j] - path.times[i]);
+    if (q && u > 0 && u < 1 && Math.hypot(q.x - p.x, q.y - p.y) > LONG_SEGMENT) return pathPointOnScreen(path, i + u * (j - i), visibleOnly);
+  }
+  return p;
 }
 
 /**
  * Mission time a node drag moves to: the nearest point within a short stretch of drawn path around mission time
  * `fromT` (path-drag.ts), so the node slides along its revolution instead of jumping to another one drawn nearby.
+ * After a zoom during the drag (`zoomed`) the node also slides between samples the zoom drew far apart, and on behind a
+ * body the zoom put it behind; off camera it stays where it is.
  */
-function dragTrajectory(x: number, y: number, fromT: number, prevX: number, prevY: number): { t: number; at: { x: number; y: number } | null } | null {
+function dragTrajectory(x: number, y: number, fromT: number, prevX: number, prevY: number, zoomed: boolean): { t: number; at: { x: number; y: number } | null } | null {
   const path = trajectoryPathCache;
   if (!path || path.times.length === 0) return null;
-  const rect = canvas.getBoundingClientRect();
-  const pr = { x: 0, y: 0 };
-  const at = (i: number): ScreenPt => {
-    if (!scene.project(path.points, 3 * i, camera.position, pr) || behindBody(path.points, 3 * i)) return null;
-    return { x: pr.x + rect.left, y: pr.y + rect.top };
-  };
   const epoch = store.get().plan.epoch;
-  const i = dragSampleIndex(at, path.times.length, sampleIndexAt(path.times, fromT + epoch), x, y, dragReach(prevX, prevY, x, y));
-  return i < 0 ? null : { t: path.times[i] - epoch, at: at(i) };
+  const count = path.times.length;
+  const from = sampleIndexAt(path.times, fromT + epoch);
+  const hidden = zoomed && !pathPointOnScreen(path, from, true);
+  if (hidden && !pathPointOnScreen(path, from, false)) return null;
+  const at = (f: number): ScreenPt => pathPointOnScreen(path, f, !hidden);
+  const i = dragSampleIndex(at, count, from, x, y, dragReach(prevX, prevY, x, y));
+  if (i < 0) return null;
+  const f = zoomed ? slideFromSample(at, count, i, x, y) : i;
+  const k = Math.floor(f);
+  const t = f > k ? path.times[k] + (f - k) * (path.times[k + 1] - path.times[k]) : path.times[k];
+  return { t: t - epoch, at: at(f) };
 }
 
 /** The point's mission time, distance from its reference body, speed relative to it ("12,345 m/s") and that body's name. */
@@ -1376,16 +1397,18 @@ const gizmo: ManeuverGizmo = new ManeuverGizmo({
     editor.setDv(i, [dv[0], dv[1], dv[2]], 'gizmo');
   },
   timeAt(x, y, drag) {
-    const hit = drag ? dragTrajectory(x, y, drag.t, drag.px, drag.py) : (() => { const t = pickTrajectory(x, y, 80); return t === null ? null : { t, at: null }; })();
+    const hit = drag ? dragTrajectory(x, y, drag.t, drag.px, drag.py, drag.zoomed) : (() => { const t = pickTrajectory(x, y, 80); return t === null ? null : { t, at: null }; })();
     return hit === null || hit.t < nowMet(store.get()) ? null : hit;
   },
-  pathAt: (t) => trajectoryScreenAt(t, true),
+  pathAt: (t, zoomed) => trajectoryScreenAt(t, !zoomed, zoomed),
   setTime(i, t) {
     editor.updateNode(i, { t }, 'gizmo');
     return store.get().selectedNode ?? i;
   },
   // The grip covers the node marker: its taps go to the map, sharing its double-tap tracking.
   tap: (x, y, type, at) => mapInput.tapAt(x, y, type, at),
+  distance: () => camera.distance,
+  wheel: (e) => mapInput.wheel(e),
 });
 hudRoot.append(gizmo.root);
 
