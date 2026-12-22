@@ -31,6 +31,9 @@ export interface ListedEvent {
 
 export const FAILURE_KINDS: readonly EventKind[] = ['impact', 'atmosphere-entry'];
 
+/** Most events listed (a drag's or a long flight's rest are thinned evenly). */
+export const LIST_MAX = 400;
+
 export function listEvents(
   events: readonly TrajectoryEvent[],
   soi: ReadonlyMap<string, number>,
@@ -39,7 +42,7 @@ export function listEvents(
   const near = opts.nearFactor ?? 10;
   const enc = opts.encounterFactor ?? 1.5;
   const targets = opts.targets ?? [];
-  const max = opts.max ?? 400;
+  const max = opts.max ?? LIST_MAX;
   const failures = opts.failureKinds ?? FAILURE_KINDS;
   const out: ListedEvent[] = [];
   const closest = new Map<string, number>();
@@ -63,17 +66,22 @@ export function listEvents(
     const r = soi.get(body)!;
     out.push({ index, ev: events[index], role: 'closest', failure: false, distant: !(events[index].distance < enc * r) && !targets.includes(body) });
   }
-  out.sort((a, b) => a.ev.t - b.ev.t || a.index - b.index);
-  if (out.length > max) {
-    // Keep failures, crossings and closest approaches; thin the rest evenly.
-    const keep = out.filter((x) => x.role === 'closest' || x.failure || (x.ev.kind !== 'periapsis' && x.ev.kind !== 'apoapsis'));
-    const rest = out.filter((x) => !keep.includes(x));
-    const room = Math.max(0, max - keep.length);
-    const stride = rest.length / Math.max(1, room);
-    const thinned = rest.filter((_, i) => Math.floor(i / stride) !== Math.floor((i - 1) / stride));
-    return [...keep, ...thinned.slice(0, room)].sort((a, b) => a.ev.t - b.ev.t || a.index - b.index);
-  }
-  return out;
+  return thinEvents(out.sort((a, b) => a.ev.t - b.ev.t || a.index - b.index), max);
+}
+
+/** Periapsis or apoapsis of the body whose sphere the craft is in. */
+export const isApsis = (x: ListedEvent): boolean => x.role === 'event' && (x.ev.kind === 'periapsis' || x.ev.kind === 'apoapsis');
+
+/** At most `max` of the events (by time): failures, crossings and closest approaches stay, the rest are thinned evenly. */
+export function thinEvents(all: ListedEvent[], max = LIST_MAX): ListedEvent[] {
+  if (all.length <= max) return all;
+  const kept = (x: ListedEvent) => x.failure || !isApsis(x);
+  const keep = all.filter(kept);
+  const rest = all.filter((x) => !kept(x));
+  const room = Math.max(0, max - keep.length);
+  const stride = rest.length / Math.max(1, room);
+  const thinned = rest.filter((_, i) => Math.floor(i / stride) !== Math.floor((i - 1) / stride));
+  return [...keep, ...thinned.slice(0, room)].sort((a, b) => a.ev.t - b.ev.t || a.index - b.index);
 }
 
 const LABEL: Record<EventKind, string> = {

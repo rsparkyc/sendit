@@ -404,6 +404,18 @@ export class ManeuverGizmo {
     return this.spots;
   }
 
+  /** What the gizmo covers, as boxes (client px): each handle, and the text under the grip. */
+  boxes(): { x: number; y: number; w: number; h: number }[] {
+    if (this.root.hidden || !this.anchor) return [];
+    const { x, y } = this.anchor;
+    const out = this.spots.map((q) => ({ x: x + q.x - 17, y: y + q.y - 17, w: 34, h: 34 }));
+    if (!this.prec.hidden) {
+      const lines = (this.prec.textContent ?? '').split('\n'), w = 6.7 * Math.max(...lines.map((l) => l.length));
+      out.push({ x: x - w / 2, y: y + 24, w, h: 14.3 * lines.length });
+    }
+    return out;
+  }
+
   private layout(): void {
     const key = this.spots.map((q) => `${q.x.toFixed(1)},${q.y.toFixed(1)},${q.facing.toFixed(2)}`).join(' ');
     if (key === this.spotsKey && !this.drag) {

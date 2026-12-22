@@ -30,6 +30,18 @@ describe('label layout', () => {
     expect(out[0].clusterSize).toBe(0);
   });
 
+  it('a prominent item on top of a selected one is named itself, clear of the gizmo when there is room, far in time or behind a body', () => {
+    const avoid = [-60, 0, 60].map((dx) => ({ x: 400 + dx - 17, y: 283, w: 34, h: 34 }));
+    const [burn, pe] = layoutLabels([mk('burn', 400, 300, 950, { selected: true }), mk('periapsis', 401, 300, 620, { prominent: true, occluded: true, t: 1e7 })], { ...base, avoid });
+    expect(pe.clusteredInto).toBeNull();
+    expect(pe.opacity).toBe(1);
+    const b = box(pe)!;
+    for (const a of avoid) expect(overlap(b, { x0: a.x, y0: a.y, x1: a.x + a.w, y1: a.y + a.h })).toBe(false);
+    expect(burn.label && overlap(b, box(burn)!)).toBeFalsy();
+    const tight = layoutLabels([mk('periapsis', 400, 300, 620, { prominent: true })], { ...base, avoid: [{ x: 0, y: 0, w: 800, h: 600 }] });
+    expect(tight[0].label).not.toBeNull();
+  });
+
   it('never absorbs the selected item or a body', () => {
     const out = layoutLabels([mk('a', 400, 300, 900), mk('b', 402, 300, 10, { selected: true }), mk('0', 401, 300, 5, { body: true })], base);
     expect(out[1].clusteredInto).toBeNull();

@@ -10,12 +10,14 @@
  *    marker collapse into it; the strongest one is drawn with a "+N" badge
  *    and is one tap target (key `cluster:<leader>`). Expanding it fans its
  *    members out on a ring, each joined to its true point by a leader line.
- *    The selected item and bodies are never absorbed.
+ *    The selected item, the prominent ones and bodies are never absorbed.
  *  - PLACEMENT: each label tries positions around its point (right, left,
  *    below, above, the diagonals), then the same further out with a leader
  *    line; a position is refused if it overlaps a placed label or the disc
  *    of a body drawn larger than a few pixels (labels never sit on a globe).
  *    No room: the dot stays (tappable), the text is hidden.
+ *  - PROMINENT items (the apsides of the orbit a burn being edited leads to) are placed before all others, look for room further out,
+ *    keep clear of `avoid` (the maneuver gizmo) when they can, and keep their name when far in time or behind a body.
  *  - FADING: items with a time far from the cursor fade (opacity down to
  *    0.35; their text is dropped first when space is short).
  *  - OVER A GLOBE: a point drawn over a body's disc (a launch site, a marker
@@ -49,6 +51,8 @@ export interface LayoutItem {
   body?: boolean;
   /** Always named when there is room, however far in time (a failure: impact, atmosphere). */
   keep?: boolean;
+  /** Named before anything else (see above). */
+  prominent?: boolean;
 }
 
 export interface Disc { x: number; y: number; r: number }
@@ -64,6 +68,8 @@ export interface LayoutOptions {
   discs: readonly Disc[];
   /** Boxes that names stay clear of (the locked labels). */
   blocked?: readonly { x: number; y: number; w: number; h: number }[];
+  /** Boxes the names of prominent items stay clear of when they can. */
+  avoid?: readonly { x: number; y: number; w: number; h: number }[];
   /** Cluster radius, px (larger on touch). */
   clusterRadius: number;
   /** Leader of an expanded cluster, if any. */
@@ -97,8 +103,9 @@ export function effectivePriority(it: LayoutItem, cursor: number, fadeScale: num
   let p = it.priority;
   if (it.selected) p += 5000;
   if (it.keep) p += 3000;
+  if (it.prominent) p += 8000;
   if (it.t !== undefined && fadeScale > 0) p += 400 * Math.exp(-Math.abs(it.t - cursor) / fadeScale);
-  if (it.occluded && !it.selected) p -= 2000;
+  if (it.occluded && !it.selected && !it.prominent) p -= 2000;
   return p;
 }
 
@@ -131,7 +138,7 @@ export function layoutLabels(items: readonly LayoutItem[], o: LayoutOptions): Pl
   const memberOf = new Map<string, string>();
   for (const { it } of order) {
     if (!inView(it)) continue;
-    const canJoin = it.marker && !it.body && !it.selected && !it.occluded;
+    const canJoin = it.marker && !it.body && !it.selected && !it.prominent && !it.occluded;
     const lead = canJoin ? leaders.find((l) => l.it.marker && !l.it.body && !l.it.occluded && Math.hypot(l.it.x - it.x, l.it.y - it.y) < o.clusterRadius) : undefined;
     if (lead) {
       lead.members.push(it);
@@ -140,15 +147,23 @@ export function layoutLabels(items: readonly LayoutItem[], o: LayoutOptions): Pl
   }
 
   // 2. Placement.
-  const placed: Box[] = (o.blocked ?? []).map((b) => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h }));
+  const box = (b: { x: number; y: number; w: number; h: number }): Box => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h });
+  const placed: Box[] = (o.blocked ?? []).map(box);
+  const avoid = (o.avoid ?? []).map(box);
   const discs = o.discs.filter((d) => d.r > 4);
   const free = (b: Box, own: LayoutItem) => !placed.some((p) => hits(b, p)) && !discs.some((d) => !(own.body && Math.hypot(d.x - own.x, d.y - own.y) < 1) && hitsDisc(b, d));
-  const place = (it: LayoutItem, x: number, y: number, text: string): { label: Placed['label']; leader: Placed['leader'] } => {
+  type Put = { label: Placed['label']; leader: Placed['leader'] };
+  const place = (it: LayoutItem, x: number, y: number, text: string): Put => {
     if (!text) return { label: null, leader: null };
+    if (!it.prominent || !avoid.length) return put(it, x, y, text, []);
+    const clear = put(it, x, y, text, avoid);
+    return clear.label ? clear : put(it, x, y, text, []);
+  };
+  const put = (it: LayoutItem, x: number, y: number, text: string, off: readonly Box[]): Put => {
     const tw = cw * text.length + 4;
     const tryBox = (dx: number, dy: number): boolean => {
       const b = { x0: x + dx, y0: y + dy, x1: x + dx + tw, y1: y + dy + H };
-      if (b.x0 < 0 || b.x1 > o.width || b.y0 < 0 || b.y1 > o.height || !free(b, it)) return false;
+      if (b.x0 < 0 || b.x1 > o.width || b.y0 < 0 || b.y1 > o.height || !free(b, it) || off.some((q) => hits(b, q))) return false;
       placed.push(b);
       return true;
     };
@@ -158,16 +173,18 @@ export function layoutLabels(items: readonly LayoutItem[], o: LayoutOptions): Pl
     const over = it.body ? undefined : discs.filter((d) => Math.hypot(x - d.x, y - d.y) < d.r).sort((a, b) => b.r - a.r)[0];
     if (over) {
       const a0 = Math.atan2(y - over.y, x - over.x);
-      for (const k of [0, 1, -1, 2, -2, 3, -3, 4, -4, 6, -6, 8, -8, 12]) {
-        const a = a0 + k * 0.18;
-        const ex = over.x + (over.r + 8) * Math.cos(a), ey = over.y + (over.r + 8) * Math.sin(a);
-        const dx = (Math.cos(a) >= 0 ? ex : ex - tw) - x;
-        const dy = ey - H / 2 + (Math.sin(a) * H) / 2 - y;
-        if (tryBox(dx, dy)) return { label: { dx, dy }, leader: lead(dx, dy) };
+      for (const out of it.prominent ? [8, 30, 52, 74, 96] : [8]) {
+        for (const k of [0, 1, -1, 2, -2, 3, -3, 4, -4, 6, -6, 8, -8, 12]) {
+          const a = a0 + k * 0.18;
+          const ex = over.x + (over.r + out) * Math.cos(a), ey = over.y + (over.r + out) * Math.sin(a);
+          const dx = (Math.cos(a) >= 0 ? ex : ex - tw) - x;
+          const dy = ey - H / 2 + (Math.sin(a) * H) / 2 - y;
+          if (tryBox(dx, dy)) return { label: { dx, dy }, leader: lead(dx, dy) };
+        }
       }
       return { label: null, leader: null };
     }
-    for (const ring of [0, 1, 2]) {
+    for (const ring of it.prominent ? [0, 1, 2, 3, 4, 5] : [0, 1, 2]) {
       const gap = it.offset + 6 + ring * 22;
       const cands = [
         { dx: gap, dy: -H / 2 }, { dx: -gap - tw, dy: -H / 2 }, { dx: -tw / 2, dy: gap }, { dx: -tw / 2, dy: -gap - H },
@@ -185,9 +202,9 @@ export function layoutLabels(items: readonly LayoutItem[], o: LayoutOptions): Pl
   for (const l of leaders) {
     const it = l.it;
     const expanded = o.expanded === it.key && l.members.length > 0;
-    const op = fadeOpacity(it.t === undefined ? undefined : it.t - o.cursor, o.fadeScale);
+    const op = it.prominent ? 1 : fadeOpacity(it.t === undefined ? undefined : it.t - o.cursor, o.fadeScale);
     const n = l.members.length;
-    const text = it.occluded && !it.selected && !it.keep ? '' : n > 0 && !expanded ? `${it.text || 'Markers'} +${n}` : it.text;
+    const text = it.occluded && !it.selected && !it.keep && !it.prominent ? '' : n > 0 && !expanded ? `${it.text || 'Markers'} +${n}` : it.text;
     // Far in time and faded: text only if it fits in the first ring (never pushes others out with a leader).
     const pl = place(it, it.x, it.y, op < 0.6 && !it.selected && !it.keep ? '' : text);
     out.set(it.key, { key: it.key, x: it.x, y: it.y, label: pl.label, leader: pl.leader, opacity: it.occluded ? 1 : op, clusteredInto: null, clusterSize: expanded ? 0 : n, text, hidden: false });
