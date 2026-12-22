@@ -26,6 +26,8 @@ export interface LabelItem {
   occluded?: boolean;
   /** Absolute time of the marked point (fading and time relevance). */
   t?: number;
+  /** Named before anything else (label-layout.ts). */
+  prominent?: boolean;
 }
 
 interface Entry {
@@ -149,7 +151,7 @@ export class Labels {
   /** Cluster radius of the last layout, px (larger in touch mode). */
   clusterRadius = 7;
 
-  update(items: LabelItem[], ctx: { cursor: number; fadeScale: number; discs: readonly Disc[]; touch: boolean; blocked?: readonly { x: number; y: number; w: number; h: number }[] } = { cursor: 0, fadeScale: 0, discs: [], touch: false }): Placed[] {
+  update(items: LabelItem[], ctx: { cursor: number; fadeScale: number; discs: readonly Disc[]; touch: boolean; blocked?: readonly { x: number; y: number; w: number; h: number }[]; avoid?: readonly { x: number; y: number; w: number; h: number }[] } = { cursor: 0, fadeScale: 0, discs: [], touch: false }): Placed[] {
     // Remove entries no longer present (event and node markers come and go).
     const keys = new Set(items.map((i) => i.key));
     for (const [k, e] of this.entries) {
@@ -165,8 +167,8 @@ export class Labels {
     this.clusterRadius = ctx.touch ? 22 : 7;
     const layout = layoutLabels(shown.map((i) => ({
       key: i.key, text: i.text, priority: i.priority, x: i.x, y: i.y, marker: i.marker, offset: i.offset, t: i.t,
-      selected: /\bselected\b/.test(i.className ?? ''), keep: /\bfailure\b/.test(i.className ?? ''), occluded: i.occluded, body: /^\d+$/.test(i.key),
-    })), { width: w, height: h, cursor: ctx.cursor, fadeScale: ctx.fadeScale, discs: ctx.discs, blocked: ctx.blocked, clusterRadius: this.clusterRadius, expanded: this.expanded });
+      selected: /\bselected\b/.test(i.className ?? ''), keep: /\bfailure\b/.test(i.className ?? ''), occluded: i.occluded, prominent: i.prominent, body: /^\d+$/.test(i.key),
+    })), { width: w, height: h, cursor: ctx.cursor, fadeScale: ctx.fadeScale, discs: ctx.discs, blocked: ctx.blocked, avoid: ctx.avoid, clusterRadius: this.clusterRadius, expanded: this.expanded });
     const byKey = new Map(layout.map((p) => [p.key, p]));
     for (const item of items) {
       const e = this.entry(item);

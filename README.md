@@ -690,6 +690,12 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   pixels (more on touch) collapse into one cluster ("Burn 1 +2") that fans out on a tap; items far in
   time from the cursor fade; markers behind a body are drawn faded, without a name (the selected item and failures keep
   theirs), and are not tappable. A marker whose name is hidden is still tappable (the map picks within 28 px on touch).
+- **Which apsides are marked** (`apsides.ts`, #234): always the next apoapsis and periapsis after the time cursor (with the cursor inside a
+  burn, the first ones after that burn), the first ones after each burn still to be flown and after the selected burn, and the
+  selected and locked ones; of the body whose sphere the craft is in. The others are all marked while the flight lists up to 40
+  events; above that, two fewer for each further event, the last of the flight first, down to none at 60. So a drag from a
+  low orbit to a high one never makes them all appear or vanish at once. The choice is made again only when the cursor passes
+  an apsis or the start or end of a burn. The two after the selected burn are named before anything else, clear of the gizmo (`label-layout.ts`, prominent).
 - **Markers during a drag** (`live-events.ts`, #223): while a node is dragged, apoapsis, periapsis, closest approaches, sphere
   crossings and an impact or atmosphere entry after its burn are found on the page, on the preview's samples as they land, by
   the core's own rule (a sign change of r · v), so they move with the line. The core's events replace them on release: the same
