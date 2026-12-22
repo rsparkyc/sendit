@@ -14,12 +14,15 @@
  * after the departure, and the spacecraft flies everything after that.
  *
  * Strategies design burns for a flight without execution errors (`solveMission` flies them exactly) and then
- * get the trims that make the plan succeed as really flown (dispersion-repair.ts).
+ * get the trims that make the plan succeed with its burns' errors (dispersion-repair.ts). Those are the errors
+ * of physics model 3, a hash of each burn's values, so that solving again gives the same plan: no seed is drawn.
+ * The plan is scored as a finished flight of the current model with the hashes as its seeds.
  */
 import { asymptotePlaneNormals, azimuthForInclination, launchSite, orbitNormalOf, planeCrossings } from '../../src/mission/launch';
 import type { CompleteMission } from '../../src/mission/objectives';
 import type { SolverSpec, StrategyName, StrategyParameters } from '../../src/mission/mission-solver';
 import type { MissionPlan } from '../../src/mission/plan';
+import { carryOver } from '../../src/mission/seeds';
 import { J2000_BODIES } from '../../src/physics/solar-system';
 import { optimizeChain } from '../../src/planning/flyby';
 import type { PorkchopPoint, PorkchopSpec } from '../../src/planning/porkchop';
@@ -28,6 +31,7 @@ import {
   launchForAsymptote, launchPlan, matchVelocity, nelderMead, norm, poleAt, porkchopBest, refRadius, REPLAY_SAMPLE_STRIDE, coreReplay, replay, replayMission, separateAfter, solveDeparture, solveTcm,
   stageDvLeft, unitv, type LaunchChoice,
 } from './campaign-solver';
+import { SOLUTION_MODEL } from './campaign-solutions';
 import { chainNearDates } from './chain-flight';
 import { exactly, repairUntilOk } from './dispersion-repair';
 import { coreEngine } from './real-world';
@@ -434,12 +438,12 @@ function launchAzimuth(m: CompleteMission): number {
 export async function solveMission(m: CompleteMission, spec: SolverSpec, site: string, log: string[] = []): Promise<MissionPlan> {
   const strategy = STRATEGIES[spec.strategy] as (m: CompleteMission, p: SolverSpec['parameters'], site: string) => MissionPlan | Promise<MissionPlan>;
   const plan = await exactly(() => strategy(m, spec.parameters, site));
-  return repairUntilOk(m, plan, log).plan;
+  return repairUntilOk(m, { ...plan, model: SOLUTION_MODEL }, log).plan;
 }
 
-/** A solved plan as the literal the campaign tests keep. */
+/** A solved plan (model 3) as the literal the campaign tests keep, scored as the finished flight it is submitted as (carryOver). */
 export function solutionLiteral(m: CompleteMission, plan: MissionPlan) {
-  const x = fly(m, plan);
+  const x = fly(m, carryOver(plan));
   const s = plan.start;
   const goalsOk = x.ev.objectives.filter((o) => o.objective.kind !== 'max-delta-v' && o.objective.kind !== 'max-time').every((o) => o.ok);
   return {
