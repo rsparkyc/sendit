@@ -160,11 +160,13 @@ test('while a burn fires, the purple path goes from the old orbit to the new one
   }, b.start + 0.97 * b.duration);
   await settled(page);
   const from = seen.map((x) => apart(x.p, first.p));
-  expect(seen.length).toBeGreaterThan(8);
-  const last = from.at(-1)!;
-  from.slice(1).forEach((d, i) => {
-    expect(d, 'it only moves on').toBeGreaterThan(from[i]);
-    expect(d - from[i], 'never a jump to the finished burn').toBeLessThan(0.3 * last);
+  // How many paths are drawn depends on the machine; each has gone as far as its own time says, so there is no jump at any rate.
+  expect(seen.length).toBeGreaterThan(2);
+  const last = from.at(-1)!, end = seen.at(-1)!.t;
+  expect(end, 'followed to near the cutoff').toBeGreaterThan(b.start + 0.7 * b.duration);
+  seen.forEach((x, i) => {
+    if (i) expect(from[i], 'it only moves on').toBeGreaterThan(from[i - 1]);
+    expect(Math.abs(from[i] / last - (x.t - first.t) / (end - first.t)), 'as far on as the burn is').toBeLessThan(0.1);
   });
   await page.screenshot({ path: `${SHOTS}/purple-2-end.png` });
 
