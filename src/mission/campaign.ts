@@ -65,12 +65,12 @@
  * costs, and is the same for every player, so it does not favor one plan.
  *
  * HOW THE NUMBERS WERE SET. Every (mission, site) pair was solved through the
- * plan -> replay path with the shared solvers (on the TypeScript physics, before
- * its retirement in #26; the solvers went with it:
- * the parking altitude chosen with the ascent model, the departure flown by
- * the upper stage and split across a separation when it runs dry, the upper
- * stage dropped after the departure); the plans are kept only in
- * test/fixtures/campaign-solutions.json. From each solution:
+ * plan -> replay path with the campaign solver's strategies (the parking
+ * altitude chosen with the ascent model, the departure flown by the upper
+ * stage and split across a separation when it runs dry, the upper stage
+ * dropped after the departure); the plans are kept only in
+ * test/fixtures/campaign-solutions.json. From each solution, by
+ * the rules in each file's `limits`:
  *  - max delta-v = ascent + flight x 1.08, rounded up to 10 m/s: the 8 % is
  *    room for finite-burn losses and a player's less precise timing on the
  *    FLIGHT (as before); on the ascent the site's own reference already

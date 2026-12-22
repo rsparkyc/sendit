@@ -342,29 +342,29 @@ and `loosestLimits` are derived from the table. Changing the references changes 
 limits, so it needs new mission versions (see the release notes).
 
 **Regenerating the campaign references** (issue #51). The solver
-(`test/campaign-solve.test.ts`, per-mission solvers in `test/helpers/campaign-solvers.ts`,
-tools in `test/helpers/campaign-solver.ts`) re-flies a mission from every offered launch site
-on its vehicle: porkchop or flyby-chain search, departure planner and burn corrector
+(`test/campaign-solve.test.ts`, strategies in `test/helpers/campaign-solvers.ts`,
+tools in `test/helpers/campaign-solver.ts`) finds a flight for a mission from every offered
+launch site on its vehicle: porkchop or flyby-chain search, departure planner and burn corrector
 (`src/planning` on the core's propagator), the ascent model's parking-altitude choice, tuning
-on the core's replay; each plan is then scored as a player's would be. One command builds the
-core, solves, and rewrites only the solved missions' rows and fixture entries (every other
-mission keeps what is committed):
+on the core's replay. The burns are designed for a flight without execution errors, then get the
+trims that make the plan succeed as flown (`dispersion-repair.ts`); each plan is then scored as a
+player's would be. The mission's file names the strategy and its parameters, the limit rules
+and the sites not offered (`docs/mission-format.md`), so a new mission of a known type needs no code.
+One command solves and rewrites only the solved missions' rows and fixture entries, plus
+`core/data/mission-data.json` (every other mission keeps what is committed):
 
 ```sh
-scripts/solve-campaign.sh lunar-orbit,mars-flyby   # or pnpm solve:campaign; no argument: every registered solver
+scripts/solve-campaign.sh lunar-orbit,mars-flyby   # or pnpm solve:campaign; no argument: every mission
 CHECK=1 scripts/solve-campaign.sh mars-flyby       # solve, then only diff against the committed tables
 REFLY=1 CHECK=1 scripts/solve-campaign.sh          # re-fly the committed solutions and diff
 ```
 
-`SITES=` narrows the sites; logs go to `campaign-solve-logs/` (not committed). Sites that are
-not offered are listed in `NOT_OFFERED` in the generator. A new or changed mission needs a
-solver registered in `SOLVERS`; venus-to-mercury's (version 5, Mariner 10 style) is the
-flyby-chain flight in `test/helpers/chain-flight.ts`. The solver runs the same algorithms as the TypeScript
-solvers that made the committed tables (deleted with the TypeScript physics), with every
-propagation, replay and pole in the core's bits, so re-solving an unchanged mission reproduces
-its committed plans and table rows exactly; a diff means the mission, vehicle or physics
-changed. The whole campaign solves in a few minutes. The solutions are evidence of
-achievability, not optima.
+`SITES=` narrows the sites (the others keep their rows); logs go to `campaign-solve-logs/` (not
+committed). The core is built twice when missions changed: first with the missions as their files
+are, solved or not, to fly them, then with the result. A mission that has not been solved loads
+only in the solver (`test/helpers/solver-campaign.ts`); the game and the data generation refuse it.
+Re-solving an unchanged mission reproduces its committed plans and table rows exactly; a diff means
+the mission, vehicle, physics or solver changed. The solutions are evidence of achievability, not optima.
 
 **Leaderboard server**
 
