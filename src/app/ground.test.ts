@@ -8,7 +8,7 @@ import solutions from '../../test/fixtures/campaign-solutions.json';
 import { loadTestCore } from './core-test-module';
 import { Editor } from './editor';
 import { canStandOn, coastTo, decodeGround, encodeGround, fitGround, fromIcrf, groundAxes, groundVelocity, nodeGroundAxes, overGround, stopOverGround, toIcrf, type Axes, type GroundWorld } from './ground';
-import { encodePlan, REPLAY_SAMPLE_STRIDE, WORLD_FINGERPRINT, type MissionPlan } from './mission-layer';
+import { encodePlan, missionForSite, REPLAY_SAMPLE_STRIDE, WORLD_FINGERPRINT, type MissionPlan } from './mission-layer';
 import { initialPlan, missionById, MISSIONS } from './missions';
 import { addNode, nodesOf, updateNode, type Vec3 } from './nodes';
 import { bodyOrientation } from './orientation';
@@ -16,6 +16,8 @@ import { BODIES, bodyIndex, sourcedEphemeris } from './physics';
 import { parsePlanHash, parseSavedEditor, planHash, serializeEditor } from './share';
 import { Store, type AppState } from './store';
 
+/** Liftoff of the reference solutions, TDB s. */
+const CAPE_LIFTOFF = 852854469.184;
 const SANDBOX = MISSIONS.find((m) => m.id === 'sandbox')!;
 const near = (a: readonly number[], b: readonly number[], digits = 12) => a.forEach((x, k) => expect(x).toBeCloseTo(b[k], digits));
 
@@ -267,6 +269,59 @@ describe.skipIf(!engine)('flown in the Rust core', () => {
     p = updateNode(a.plan, a.index, { dv: trim.dv }).plan;
     const g = fly(p);
     expect(g.evaluation!.success).toBe(true);
+  });
+
+  describe('from Cape Canaveral, 28.4 degrees to take out', () => {
+    const CAPE = missionForSite(GEO.def!, 'cape-canaveral');
+    const flyCape = (p: MissionPlan): Flight => engine!.replayFull(p, GEO.id, CAPE, 12);
+    const alt = (r: number) => r - 6_378_137;
+
+    /** Due east to a 200 km parking orbit, burn 1 at the first equator crossing, a separation, and node 2 at apogee, which is over the equator again. */
+    function transfer(dv: number): { plan: MissionPlan; i: number; f: Flight; apogee: number } {
+      const base = initialPlan(GEO, WORLD_FINGERPRINT);
+      const start = base.start as unknown as { params: number[] };
+      let plan = { ...base, epoch: CAPE_LIFTOFF, start: { ...start, site: 'cape-canaveral', params: [CAPE_LIFTOFF, 90, 200e3, ...start.params.slice(3)] } } as unknown as MissionPlan;
+      plan = addNode(plan, { t: 1666.6, dv: [dv, 0, 0], frame: { kind: 'orbital', body: 'earth' }, engine: 0 }).plan;
+      plan = { ...plan, separations: [{ time: plan.burns[0].start + plan.burns[0].duration + 60 }] };
+      const ap = flyCape(plan).result.events.find((e) => e.kind === 'apoapsis' && e.body === 'earth' && e.altitude > 3e7)!;
+      const a = addNode(plan, { t: ap.t - plan.epoch, dv: [1, 0, 0], frame: { kind: 'inertial' }, engine: 0 });
+      return { plan: a.plan, i: a.index, f: flyCape(a.plan), apogee: ap.altitude };
+    }
+    const stopAndFly = (x: ReturnType<typeof transfer>) => {
+      const s = stopOverGround(w, known(x.plan, x.f), clock(x.plan), x.i, 'earth');
+      if (!s.ok) throw new Error(JSON.stringify(s));
+      const plan = updateNode(x.plan, x.i, { dv: s.dv }).plan;
+      const g = flyCape(plan);
+      return { s, plan, g, c: atCutoff(g, plan, x.i, 'earth') };
+    };
+
+    it('an apogee 57 km too high: Stop stops, but the orbit is outside the limits until it is rounded', () => {
+      const x = transfer(2491);
+      expect(Math.abs(x.apogee - 35_843e3)).toBeLessThan(5e3);
+      const { s, plan, g, c } = stopAndFly(x);
+      const n = nodesOf(plan)[x.i];
+      expect(Math.hypot(...s.dv)).toBeCloseTo(1832, -1);
+      expect(n.burn.duration / 60).toBeCloseTo(23.1, 0);
+      expect(c.speed).toBeLessThan(0.01);
+      expect(n.short).toBe(false);
+      expect(c.orbit.incDeg).toBeLessThan(1);
+      expect(alt(c.orbit.ra)).toBeGreaterThan(35_886e3);
+      expect(g.evaluation!.success).toBe(false);
+      // A few m/s less of the same burn (pull prograde over the ground): slower than the ground there is what keeps that height.
+      const axes = nodeGroundAxes(w, known(x.plan, x.f), x.plan, x.i, 'earth')!;
+      const [p, nn, r] = fromIcrf(axes, s.dv);
+      const q = updateNode(plan, x.i, { dv: toIcrf(axes, [p + 7, nn, r]) }).plan;
+      const h = flyCape(q), e = atCutoff(h, q, x.i, 'earth');
+      for (const a of [e.orbit.rp, e.orbit.ra]) expect(Math.abs(alt(a) - 35_786e3)).toBeLessThan(100e3);
+      expect(h.evaluation!.success, JSON.stringify(h.evaluation!.objectives)).toBe(true);
+    });
+
+    it('1 m/s less in the transfer burn puts apogee at the right height, and Stop alone wins', () => {
+      const { c, g } = stopAndFly(transfer(2490));
+      expect(c.speed).toBeLessThan(0.01);
+      for (const a of [c.orbit.rp, c.orbit.ra]) expect(Math.abs(alt(a) - 35_786e3)).toBeLessThan(30e3);
+      expect(g.evaluation!.success, JSON.stringify(g.evaluation!.objectives)).toBe(true);
+    });
   });
 
   it('the axes do not depend on the burn itself, and retrograde over the ground slows it down', () => {
