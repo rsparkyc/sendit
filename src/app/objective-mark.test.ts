@@ -14,6 +14,10 @@ describe('the mark of an objective', () => {
     expect(show(true, v(false, true, false))).toBe('● Projected to be met');
     expect(show(false, v(false, true, false))).toBe('✗ Not met as planned (dim)');
   });
+  it('is a check for a goal that is done already, whatever is still ahead; a miss is not', () => {
+    expect(objectiveMark(true, v(false, true, false), true)).toMatchObject({ cls: 'ok', text: '✓', title: 'Met' });
+    expect(objectiveMark(false, v(false, true, false), true)).toMatchObject({ cls: 'no', dim: true });
+  });
   it('stays a dot while tracking has yet to confirm it, and claims nothing without a verdict', () => {
     expect(show(true, v(false, true, true))).toBe('● Projected to be met');
     expect(show(true, null)).toBe('● Projected to be met');

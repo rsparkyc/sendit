@@ -63,7 +63,7 @@ export function inclinationAt(body: string, t: number, rel: readonly number[]): 
 }
 
 const stretches = new WeakMap<ReplayView, ReturnType<typeof stretchOf>>();
-/** Revolutions (to 0.1, rounded down) held by now of the orbit that will meet the mission's orbit goal; null: not begun, all of them, or it is not met. */
+/** Revolutions (to 0.1, rounded down, at most all of them) held by now of the orbit that will meet the mission's orbit goal; null: not begun, or it is not met. */
 export function heldSoFar(s: AppState): number | null {
   const r = bestEstimate(s);
   const x = r?.evaluation?.objectives.find((y) => y.objective.kind === 'orbit');
@@ -71,7 +71,7 @@ export function heldSoFar(s: AppState): number | null {
   let h = stretches.get(r);
   if (h === undefined) stretches.set(r, (h = stretchOf(x.objective, x.at, r.result, { inclinationAt })));
   const n = h && Math.floor((10 * (nowT(s) - h.start)) / h.period) / 10;
-  return n === null || !(n >= 0) || n >= x.objective.revolutions ? null : n;
+  return n === null || !(n >= 0) ? null : Math.min(n, x.objective.revolutions);
 }
 
 /**

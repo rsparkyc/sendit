@@ -978,6 +978,7 @@ html:not(.touch) .planner .pl-chain .pl-btn, html:not(.touch) .planner .pl-chain
 .label.marker.now .dot { width: 9px; height: 9px; left: -4.5px; top: -4.5px; border-radius: 50%; background: none !important; border: 2px solid #7dff9a; box-sizing: border-box; }
 .flown-lock { opacity: 0.55; }
 .lock-note:empty { display: none; }
+.obj-projected .done { color: var(--accent); }
 .obj-projected { list-style: none; color: var(--muted); font-size: 12px; }
 .obj .mark.dim, .evidence-list .mark.dim { opacity: 0.55; }
 .node-row.flown .nidx { color: #7dff9a; }
