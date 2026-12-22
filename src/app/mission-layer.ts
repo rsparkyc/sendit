@@ -22,6 +22,7 @@ import { CAMPAIGN } from '../mission/campaign';
 import { HISTORICAL, type HistoricalMission, type HistoricalEvent } from '../mission/historical';
 import type { EventKind, TrajectoryEvent } from '../mission/events';
 import { PHYSICS_MODEL, WORLD_FINGERPRINT } from '../mission/world';
+import { carryOver, randomSeed, type SeedSource } from '../mission/seeds';
 import type { BodyData } from './physics';
 import { EARTH_ROTATION, bodyToIcrf as earthModelToIcrf, spinRate as earthSpinRate } from '../mission/earth-orientation';
 
@@ -36,8 +37,9 @@ export {
   CAMPAIGN, DEFAULT_ASCENT_TIME_S, LAUNCH_SITES, LIMITS, PAR_SCORE, initialMissionPlan, missionReplayOptions, validatePlanIssues, PHYSICS_MODEL, PLAN_FORMAT, PlanError, SAMPLE_MISSIONS,
   asymptotePlaneNormals, azimuthAllowed, azimuthForInclination, checkPlanConformance, stellarDay, decodePlan, encodePlan, geocentricLatitudeDeg, groundRelativeAzimuthDeg,
   launchFromParams, launchPlane, launchSite, launchToParams, makePlan, orbitNormalOf, planeCrossings, simulationStartOffset, validatePlan, isVehicleLaunch, vehicleStages,
-  HISTORICAL, VEHICLES, PARKING_BAND, catalogStages, OLD_VERSION_MESSAGE, snapSeparationTime, WORLD_FINGERPRINT,
+  HISTORICAL, VEHICLES, PARKING_BAND, catalogStages, OLD_VERSION_MESSAGE, snapSeparationTime, WORLD_FINGERPRINT, carryOver, randomSeed,
 };
+export type { SeedSource };
 export type { VehicleSpec, HistoricalMission, HistoricalEvent };
 export type {
   BriefingDistance, BurnReport, CompleteMission, ConformanceIssue, LaunchInsertion, LeaderboardKeys, Engine, Evaluation, EventKind, MissionDefinition, MissionPlan, Objective, ObjectiveResult, Outcome,

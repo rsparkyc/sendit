@@ -2,8 +2,8 @@
   "id": "lunar-free-return",
   "title": "Free return",
   "version": 5,
-  "notes": "One burn in low Earth orbit, a lunar flyby, then back to Earth's atmosphere with no further burns (the delta-v budget allows only the injection).",
-  "briefing": "One injection and small trims: swing around the Moon and fall back into Earth’s atmosphere below 11.5 km/s, as Apollo’s free-return trajectories did. The budget covers the ascent, the injection and a few metres per second of trims for its execution error; a minute’s change in the injection’s timing misses the return corridor.",
+  "notes": "An injection in low Earth orbit, a lunar flyby, then back to Earth's atmosphere. The delta-v budget allows the injection and early corrections of its execution error (#207).",
+  "briefing": "One injection and a correction or two: swing around the Moon and fall back into Earth’s atmosphere below 11.5 km/s, as Apollo’s free-return trajectories did. Aim the pass behind the Moon so it bends you back to Earth. The injection’s error has to be put right within the first day, when that is cheap; the budget leaves little for more. A pass that is only a little off brings you back somewhere else, so correct once more well before the Moon.",
   "epoch": "2027-01-10T12:00Z",
   "launch": {
     "window": ["2027-01-10T12:00Z", "2027-03-11T12:00Z"],

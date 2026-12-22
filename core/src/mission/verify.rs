@@ -206,6 +206,12 @@ impl<'d> Verifier<'d> {
                 format!("this plan was made for {rel} version of the game (physics model {} / data {}); the leaderboard runs model {} / data {}. Reload the game and fly it again.", plan.model, plan.data, d.physics_model, d.fingerprint),
             ));
         }
+        // Only a flight that has been flown can be judged: an unfired burn has no error yet (model 4).
+        if plan.model >= crate::mission::dispersion::SEED_MODEL {
+            if let Some(i) = plan.burns.iter().position(|b| b.seed.is_none()) {
+                return Err(reject("not-flown", format!("burn {} has not been flown yet; fly the whole plan before submitting it", i + 1)));
+            }
+        }
         let issues = check_rules(&plan, m, d);
         if !issues.is_empty() {
             return Err(reject("rule-violation", issues.iter().map(|i| i.message.as_str()).collect::<Vec<_>>().join("; ")));

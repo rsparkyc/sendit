@@ -252,7 +252,7 @@ test.describe('desktop', () => {
     expect(before.indexOf('time')).toBeGreaterThan(before.indexOf('info'));
     expect(before.slice(before.indexOf('view'), before.indexOf('view') + 3)).toEqual(['view', 'traj-view', 'info']);
     // Each panel has its own pop-out button (the readouts too, in a corner bar).
-    for (const name of ['View', 'Trajectory & overlays', 'Readouts', 'Time', 'Flight', 'Spacecraft']) {
+    for (const name of ['View', 'Trajectory & overlays', 'Readouts', 'Time cursor', 'Flight', 'Spacecraft']) {
       await expect(page.getByRole('button', { name: `Pop out ${name} into a floating window` })).toBeVisible();
     }
     await page.getByRole('button', { name: 'Pop out Trajectory & overlays into a floating window' }).click();

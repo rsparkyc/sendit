@@ -45,6 +45,17 @@
  * requiredFormat gives 3 only to plans with a false flag or a direct launch,
  * so no earlier plan changes format or string.
  *
+ * FORMAT 4 (flight record), on the wire only: a plan of format 1, 2 or 3 and
+ * how far its flight has got (physics model 4, issue #205):
+ *   'S' u8 4, then the plan's own layout from its format byte on, unchanged, then
+ *   f64 now (the game clock, s after the epoch)
+ *   u16 nFlown, per flown burn (the first nFlown burns, in order):
+ *       u8 kind (1 = u64 seed; other kinds are refused and free for a later
+ *       version, such as a seed with a server's signature)
+ * In memory the plan keeps its format (1-3) with `now` and the burns' `seed`
+ * set. A plan whose flight has not begun has neither and keeps the string it
+ * always had.
+ *
  * WHICH FORMAT IS WRITTEN. A plan is written in the format it carries
  * (`plan.format`), and makePlan gives the lowest format that can hold the
  * plan (requiredFormat): a one-stage plan with no staged fields is format 1,
@@ -73,6 +84,12 @@ export const PLAN_FORMAT = 1;
 export const PLAN_FORMAT_STAGED = 2;
 /** Propulsion flags per engine (restartable, throttleable) and the direct-injection launch. */
 export const PLAN_FORMAT_DIRECT = 3;
+/** Wire format of a flight record: a plan of one of PLAN_FORMATS with its clock and seeds. Never a plan's `format`. */
+export const PLAN_FORMAT_FLIGHT = 4;
+/** Seed kinds of a flight record. */
+const SEED_PLAIN = 1;
+/** First physics model whose plans store seeds (src/mission/seeds.ts). */
+const SEED_MODEL = 4;
 /** Formats this build reads and writes. */
 export const PLAN_FORMATS: readonly number[] = [PLAN_FORMAT, PLAN_FORMAT_STAGED, PLAN_FORMAT_DIRECT];
 
@@ -162,6 +179,8 @@ export interface PlanBurn {
   readonly stage?: number;
   readonly direction: readonly [number, number, number];
   readonly frame: PlanFrame;
+  /** The burn has been flown: the random seed its execution error is drawn from, 16 hex digits (src/mission/seeds.ts). */
+  readonly seed?: string;
 }
 
 export type PlanStart =
@@ -246,6 +265,11 @@ export interface MissionPlan {
   readonly lowerStages?: readonly Stage[];
   /** Format 2: separations, sorted by time. */
   readonly separations?: readonly PlanSeparation[];
+  /**
+   * The game clock, s after the epoch: everything before it has been flown and
+   * can't change. Absent: the flight has not begun (the clock is at its start).
+   */
+  readonly now?: number;
 }
 
 /** Every stage of the plan's vehicle in firing order; the last is the spacecraft. */
@@ -352,6 +376,11 @@ export type PlanIssueCode =
   | 'action-order'
   /** The vehicle cannot reach the parking orbit (vehicle launch, ascent.ts). */
   | 'ascent'
+  // Flight in progress (physics model 4):
+  /** The clock is outside the flight. */
+  | 'now'
+  /** A burn's seed is missing, early or malformed, or the plan's model has none. */
+  | 'seed'
   // Format 3 (propulsion flags, direct injection):
   /** An engine's restartable / throttleable is not a boolean. */
   | 'engine-flags'
@@ -505,6 +534,7 @@ export function validatePlanIssues(plan: MissionPlan, opts: ValidateOptions = {}
     });
   }
 
+  flightIssues(plan, add);
   const seps = plan.separations;
   if (seps !== undefined) {
     if (!Array.isArray(seps) || seps.length > L.maxSeparations) add('action-order', 'separations', `at most ${L.maxSeparations} separations`);
@@ -520,6 +550,34 @@ export function validatePlanIssues(plan: MissionPlan, opts: ValidateOptions = {}
   else if (errs.length === 0 && (opts.launch ?? 'full') === 'full' && opts.ascentFirstStage !== undefined) errs.push(...stagingIssues(plan, opts.ascentFirstStage), ...ascentRestartIssues(plan, opts.ascentFirstStage));
   if (errs.length === 0) errs.push(...propulsionIssues(plan));
   return errs;
+}
+
+/**
+ * The game clock and the seeds: a burn has a seed exactly when the clock has
+ * reached its ignition (at the ignition itself, either: the clock waits there
+ * for the player to fire). The core checks the same (plan.rs flight_issues).
+ */
+function flightIssues(plan: MissionPlan, add: (code: PlanIssueCode, path: string, message: string, burn?: number) => void): void {
+  const burns = Array.isArray(plan.burns) ? plan.burns : [];
+  const now = plan.now;
+  if (now === undefined) {
+    if (burns.some((b) => b?.seed !== undefined)) add('seed', 'now', 'a plan with flown burns needs its current time (now)');
+    return;
+  }
+  if (plan.model < SEED_MODEL) add('seed', 'now', `a plan of physics model ${plan.model} cannot record a flight in progress (needs model ${SEED_MODEL})`);
+  const st = plan.start;
+  const t0 = st?.kind === 'launch' && !Array.isArray(st.params) ? 0 : st ? simulationStartOffset(st) : 0;
+  if (!(now >= t0 && now <= plan.duration)) {
+    add('now', 'now', `now must be within the flight, from ${t0} to ${plan.duration} s, got ${String(now)}`);
+    return;
+  }
+  if (burns.length > LIMITS.maxBurns) return;
+  burns.forEach((b, i) => {
+    const seed = b?.seed;
+    if (seed !== undefined && !/^[0-9a-f]{16}$/.test(seed)) add('seed', `burns[${i}].seed`, `burns[${i}].seed must be 16 hex digits`, i);
+    else if (seed === undefined && b?.start < now) add('seed', `burns[${i}].seed`, `burns[${i}] has ignited (at ${b.start} s, now ${now} s) but has no seed`, i);
+    else if (seed !== undefined && b.start > now) add('seed', `burns[${i}].seed`, `burns[${i}] has a seed before its ignition (at ${b.start} s, now ${now} s)`, i);
+  });
 }
 
 /**
@@ -662,11 +720,11 @@ function directLaunchIssues(siteId: string, params: readonly number[], add: (cod
 }
 
 /**
- * BURN EXECUTION ERRORS (issue #165; physics model 3). Every flight-plan burn
- * is flown with a small error that the core (core/src/mission/dispersion.rs)
- * derives deterministically from a hash of the burn's exact commanded values,
- * its index and the plan's mission context; the commanded values are kept as
- * typed. Each engine falls in the first class whose maxThrust it is below:
+ * BURN EXECUTION ERRORS (issues #165, #205). Every flown burn has a small
+ * error that the core (core/src/mission/dispersion.rs) draws from the seed the
+ * burn got at its ignition (model 4; model-3 plans: from a hash of the burn);
+ * the commanded values are kept as typed. A burn not flown yet flies as
+ * commanded: nobody knows its error. Each engine falls in the first class whose maxThrust it is below:
  *  - cutoffSigmaS: 1σ cutoff-timing error, s. It changes the impulse by
  *    thrust × dt, so the speed error is about thrust × dt ÷ mass: a 4 kN probe
  *    engine on 2.7 t about 0.1 m/s, a 100 kN upper stage on 25 t about
@@ -817,6 +875,7 @@ export function encodePlan(plan: MissionPlan): string {
   assertValidPlan(plan, { launch: 'structural' });
   const w = new Writer();
   w.u8(0x53);
+  if (plan.now !== undefined) w.u8(PLAN_FORMAT_FLIGHT);
   w.u8(plan.format);
   w.u16(plan.model);
   w.u32(parseInt(plan.data, 16));
@@ -868,6 +927,14 @@ export function encodePlan(plan: MissionPlan): string {
       else { w.u8(1); w.f64(a.t); }
     }
   }
+  if (plan.now !== undefined) {
+    w.f64(plan.now);
+    const seeds: string[] = [];
+    for (const b of plan.burns) { if (b.seed === undefined) break; seeds.push(b.seed); }
+    w.u16(seeds.length);
+    // u64, little-endian: the low half first.
+    for (const s of seeds) { w.u8(SEED_PLAIN); w.u32(parseInt(s.slice(8), 16)); w.u32(parseInt(s.slice(0, 8), 16)); }
+  }
   return toBase64Url(w.bytes());
 }
 
@@ -877,7 +944,8 @@ export function decodePlan(s: string): MissionPlan {
   if (s.length > LIMITS.maxEncodedLength) throw new PlanError(`plan string is too long (${s.length} > ${LIMITS.maxEncodedLength})`);
   const r = new Reader(fromBase64Url(s));
   if (r.u8('magic') !== 0x53) throw new PlanError('not a mission plan (bad magic byte)');
-  const format = r.u8('format');
+  const outer = r.u8('format');
+  const format = outer === PLAN_FORMAT_FLIGHT ? r.u8('format') : outer;
   if (!PLAN_FORMATS.includes(format)) throw new PlanError(`unsupported plan format ${format} (this build reads ${PLAN_FORMATS.join(', ')})`);
   const model = r.u16('model');
   const data = r.u32('data').toString(16).padStart(8, '0');
@@ -936,7 +1004,6 @@ export function decodePlan(s: string): MissionPlan {
     if (nb > LIMITS.maxBurns) throw new PlanError(`too many burns (${nb} > ${LIMITS.maxBurns})`);
     const burns: PlanBurn[] = [];
     for (let i = 0; i < nb; i++) burns.push(readBurn(i, false));
-    r.done();
     plan = { format, model, data, epoch, duration, rtol, start, spacecraft, burns };
   } else {
     const ns = r.u8('stage count');
@@ -967,9 +1034,22 @@ export function decodePlan(s: string): MissionPlan {
       prevT = t;
       prevKind = kind;
     }
-    r.done();
     plan = { format, model, data, epoch, duration, rtol, start, spacecraft: stages[ns - 1], burns, lowerStages: stages.slice(0, ns - 1), separations };
   }
+  if (outer === PLAN_FORMAT_FLIGHT) {
+    const now = r.f64('now');
+    const n = r.u16('seed count');
+    if (n > plan.burns.length) throw new PlanError(`${n} seeds for ${plan.burns.length} burns`);
+    const seeds: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const kind = r.u8(`burns[${i}].seed kind`);
+      if (kind !== SEED_PLAIN) throw new PlanError(`burns[${i}]: unknown seed kind ${kind}`);
+      const lo = r.u32(`burns[${i}].seed`);
+      seeds.push(r.u32(`burns[${i}].seed`).toString(16).padStart(8, '0') + lo.toString(16).padStart(8, '0'));
+    }
+    plan = { ...plan, now, burns: plan.burns.map((b, i) => (i < n ? { ...b, seed: seeds[i] } : b)) };
+  }
+  r.done();
   assertValidPlan(plan, { launch: 'structural' });
   return plan;
 }

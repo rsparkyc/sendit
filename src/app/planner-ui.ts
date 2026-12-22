@@ -8,7 +8,8 @@
  *    inserted departure node, and refinement by the corrector.
  *  - Target flyby: the corrector on any burn toward a closest-approach
  *    altitude at a chosen body (mid-course corrections, next leg).
- *  - Flyby chain: plausibility check of a body sequence.
+ *  - Flyby chain: plausibility check of a body sequence, flown by "Use this chain".
+ *  - Correct course: the next correction, from what is known of the flight now (course-ui.ts).
  * Everything it changes in the plan is an ordinary node (editor.replacePlan);
  * every closest approach it reports is measured in the scoring replay.
  * Layout: one column below ~860 px, chart beside the controls above it; no
@@ -25,12 +26,18 @@ import { geocentricLatitudeDeg, launchSite, type MissionPlan } from './mission-l
 import { launchOf, missionById, withLaunch, withLaunchRule } from './missions';
 import { chainLegSteps, correctionTime, CORRECTION_GUESS_DV, declinationDeg, type ChainLegStep } from './chain-apply';
 import type { ChainResult } from './planning-layer';
-import { dvMagnitude, nodesOf } from './nodes';
+import { dvMagnitude, nodePrecision, nodesOf, removeNode } from './nodes';
 import { BODIES, type Ephemeris } from './physics';
 import { bodyRadius, convertText, distanceMode, fromCenter, fromSurface, onDistanceMode } from './units';
 import { Canceled, PlannerClient } from './planner-client';
+import { button, dateInput, field2, FlybyDistance, numIn, PassSidePicker, Progress, type ChainSide } from './planner-widgets';
+import { CoursePane } from './course-ui';
+import { withAim, type Aim } from './aims';
 import { argMin, cellAt, colorRange, contour, contourLevels, field, monthTicks, porkchopRequest, QUANTITIES, transferType, viridis, vInfVector, type Grid, type Quantity } from './porkchop-view';
 import type { FromPlanner, StageReport } from './protocol';
+import { bestEstimate } from './ahead';
+import { planningLevels } from './tracking';
+import { burnsIgnited, flightRecord, nowT, pastChange } from './flight';
 import type { AppState, Store } from './store';
 import { calendarToTdb, DAY, formatCalendar, tdbToCalendar } from './time';
 import { earliestDeparture, missionDeadline, suggestDates, transferBodies } from './porkchop-dates';
@@ -54,130 +61,6 @@ const parseDay = (s: string): number | null => {
   return m ? calendarToTdb({ year: +m[1], month: +m[2], day: +m[3], hour: 0, minute: 0, second: 0 }) : null;
 };
 
-function button(text: string, onClick: () => void, cls = ''): HTMLButtonElement {
-  const b = el('button', { className: `btn pl-btn ${cls}`, textContent: text, type: 'button' });
-  b.onclick = onClick;
-  return b;
-}
-
-function field2(label: string, ctl: HTMLElement): HTMLElement {
-  return el('label', { className: 'pl-field' }, el('span', { textContent: label }), ctl);
-}
-
-function dateInput(title: string, v: string): HTMLInputElement {
-  return el('input', { type: 'date', className: 'pl-input', title, value: v });
-}
-
-/**
- * A closest-approach distance field that follows the View setting (units.ts): altitude above the
- * surface, or radius from the center. The value shown is converted when the setting changes; `metersAlt`
- * always returns the altitude the planner works with.
- */
-class FlybyDistance {
-  readonly input: HTMLInputElement;
-  readonly label = el('span');
-  readonly root: HTMLElement;
-  private mode = distanceMode();
-  constructor(defaultAltKm: string, private readonly body: () => string) {
-    this.input = numIn('Closest-approach altitude, km', defaultAltKm, '10');
-    this.root = el('label', { className: 'pl-field' }, this.label, this.input);
-    this.sync();
-    onDistanceMode(() => {
-      const v = Number(this.input.value);
-      const R = bodyRadius(this.body()) / 1e3;
-      const next = distanceMode();
-      if (next !== this.mode && this.input.value.trim() !== '' && Number.isFinite(v)) this.input.value = String(Math.round(next === 'radius' ? v + R : v - R));
-      this.mode = next;
-      this.sync();
-    });
-  }
-  private sync(): void {
-    const radius = this.mode === 'radius';
-    this.input.title = radius ? 'Closest-approach radius, km' : 'Closest-approach altitude, km';
-    this.input.setAttribute('aria-label', this.input.title);
-    this.label.textContent = radius ? 'Radius, km' : 'Altitude, km';
-  }
-  /** The requested closest approach as an altitude above the surface, m. */
-  metersAlt(): number {
-    const v = Number(this.input.value) * 1e3;
-    return this.mode === 'radius' ? v - bodyRadius(this.body()) : v;
-  }
-}
-
-/** A flyby chain's pass sides: per flyby, the side that turns toward the next body. */
-export interface ChainSide { body: string; next: string; theta: number }
-
-/**
- * Pass-side choice for the corrector: the presets (transfer.ts PASS_SIDES), "toward <next body>"
- * for each flyby of the last Flyby chain result (its required turn, planning/flyby.ts turnSide),
- * or any angle typed in. Picking a preset or a chain side fills the angle field, so Angle starts
- * from it.
- */
-class PassSidePicker {
-  readonly select = el('select', { className: 'pl-input', title: 'Pass side' });
-  readonly angle = numIn('Pass side angle, deg (0 prograde, 90 south, 180 retrograde, 270 north)', '0', '0.1');
-  readonly angleField = field2('Side angle, deg', this.angle);
-  private chain: ChainSide[] = [];
-  constructor() {
-    this.fill();
-    this.select.addEventListener('change', () => this.sync());
-    this.sync();
-  }
-  setChain(sides: ChainSide[]): void {
-    const keep = this.select.value;
-    this.chain = sides;
-    this.fill();
-    this.select.value = [...this.select.options].some((o) => o.value === keep) ? keep : 'keep';
-    this.sync();
-  }
-  private fill(): void {
-    const name = (id: string) => BODIES.find((b) => b.id === id)?.name ?? id;
-    this.select.replaceChildren(
-      ...PASS_SIDES.map((s) => el('option', { value: s.value, textContent: s.label })),
-      ...this.chain.map((c, i) => el('option', { value: `chain:${i}`, textContent: `${name(c.body)} pass toward ${name(c.next)} (chain, ${c.theta.toFixed(1)}°)` })),
-      el('option', { value: 'angle', textContent: 'Angle…' }));
-  }
-  private sync(): void {
-    const v = this.select.value;
-    this.angleField.style.display = v === 'angle' ? '' : 'none';
-    const t = this.preset(v);
-    if (t !== null) this.angle.value = String(Math.round(t * 10) / 10);
-  }
-  private preset(v: string): number | null {
-    if (v.startsWith('chain:')) return this.chain[Number(v.slice(6))]?.theta ?? null;
-    return PASS_SIDES.find((s) => s.value === v)?.theta ?? null;
-  }
-  /** Side angle in degrees, null to keep the current side, NaN for an invalid angle. */
-  theta(): number | null {
-    if (this.select.value !== 'angle') return this.preset(this.select.value);
-    const a = this.angle.value.trim() === '' ? NaN : Number(this.angle.value);
-    return Number.isFinite(a) ? ((a % 360) + 360) % 360 : NaN;
-  }
-}
-
-function numIn(title: string, v: string, step = 'any'): HTMLInputElement {
-  return el('input', { type: 'number', className: 'pl-input', title, value: v, step, inputMode: 'decimal' });
-}
-
-class Progress {
-  readonly root = el('div', { className: 'pl-progress' });
-  private readonly bar = el('div', { className: 'pl-bar' });
-  private readonly text = el('div', { className: 'pl-ptext' });
-  constructor(onCancel: () => void) {
-    const cancel = button('Cancel', onCancel, 'bad');
-    this.root.append(el('div', { className: 'pl-track' }, this.bar), this.text, cancel);
-    this.hide();
-  }
-  show(label: string, done: number, total: number): void {
-    this.root.style.display = '';
-    this.bar.style.width = `${total > 0 ? Math.round((100 * done) / total) : 0}%`;
-    this.text.textContent = label;
-  }
-  hide(): void {
-    this.root.style.display = 'none';
-  }
-}
-
 function stageTable(stages: StageReport[]): string {
   if (!stages.length) return '';
   return `<table class="pl-table"><tr><th>Stage</th><th>Result</th><th>B-plane miss</th><th>Time</th></tr>${stages
@@ -198,11 +81,11 @@ function correctionSummary(r: Extract<FromPlanner, { type: 'correct' }>, body: s
 /** The verdict on the flight as flown (with every burn's execution error), from the scoring replay. */
 function asFlown(m: Extract<FromPlanner, { type: 'correct' }>['measured'], hit: boolean, body: string, want: number): string {
   const name = BODIES.find((b) => b.id === body)?.name ?? body;
-  if (!m) return `<div class="pl-fail pl-flown" data-on-target="false">As flown (with the burns' execution errors), the replay shows no approach to ${esc(name)}.</div>`;
+  if (!m) return `<div class="pl-fail pl-flown" data-on-target="false">With the burns flown so far as they went and the rest as planned, the replay shows no approach to ${esc(name)}.</div>`;
   const where = `<b>${esc(fromSurface(m.altitude, body))}</b> at ${esc(fmtDate(m.t))}, ${(m.speed / 1e3).toFixed(2)} km/s${m.impact ? ' — enters the atmosphere or impacts' : ''}`;
   return hit
-    ? `<div class="pl-ok pl-flown" data-on-target="true">As flown (with the burns' execution errors): closest approach ${where}. On target (within ${(flownTolerance(want) / 1e3).toFixed(0)} km). Replay outcome: ${esc(m.outcome)}.</div>`
-    : `<div class="pl-fail pl-flown" data-on-target="false">As flown (with the burns' execution errors), the closest approach is ${where}: not on target. Every burn is flown with a small error; add correction trims to fly this pass.</div>`;
+    ? `<div class="pl-ok pl-flown" data-on-target="true">With the burns flown so far as they went and the rest as planned: closest approach ${where}. On target (within ${(flownTolerance(want) / 1e3).toFixed(0)} km). Each burn's small random error comes when it fires; correct the miss after that. Replay outcome: ${esc(m.outcome)}.</div>`
+    : `<div class="pl-fail pl-flown" data-on-target="false">With the burns flown so far as they went and the rest as planned, the closest approach is ${where}: not on target. Once the burns flown are well known, correct the course.</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -591,10 +474,18 @@ export class PlannerOverlay {
   private readonly tResult = el('div', { className: 'pl-result' });
   // Chain tab.
   private readonly chainUi: ChainEditor;
+  // Correct course tab.
+  readonly course: CoursePane;
 
   constructor(private readonly store: Store<AppState>, private readonly editor: Editor, eph: Ephemeris, private readonly pool: ChunkPool) {
-    this.client = new PlannerClient(eph, pool);
+    this.client = new PlannerClient(eph, pool, (plan) => planningLevels(plan, bestEstimate(store.get())));
     this.chainUi = new ChainEditor(this, eph);
+    this.course = new CoursePane(store, editor, {
+      run: (job, ta, tb) => this.job(() => this.client.run(job, ta, tb, this.onProgress)),
+      within: (p) => this.withinMission(p),
+      refusal: (p) => this.refusal(p),
+      close: () => this.close(),
+    });
     this.progress = new Progress(() => this.client.cancel());
     this.chart = new PorkchopChart(() => this.showReadout(), () => this.selectCell(), (a, b, c, d) => void this.zoomTo(a, b, c, d));
     fillBodySelect(this.depSel, (i) => BODIES[i].id);
@@ -624,6 +515,7 @@ export class PlannerOverlay {
     addTab('transfer', 'Transfer', this.transferPane());
     addTab('target', 'Target flyby', this.targetPane());
     addTab('chain', 'Flyby chain', this.chainPane());
+    addTab('course', 'Correct course', this.course.root);
     this.root.addEventListener('keydown', (e) => {
       e.stopPropagation();
       if (e.key === 'Escape') this.close();
@@ -632,6 +524,7 @@ export class PlannerOverlay {
     document.body.append(this.root);
     store.subscribe((s, p) => {
       if (s.plan !== p.plan && this.isOpen) this.refreshTarget();
+      if (this.isOpen) this.course.changed(s, p);
     });
     this.zoomBoxBtn.setAttribute('aria-pressed', 'false');
     this.syncZoomUi();
@@ -662,6 +555,7 @@ export class PlannerOverlay {
       this.suggestDates(true);
     }
     if (node !== null) this.tBurn.value = String(node);
+    if (tab === 'course') this.course.reset(node);
     this.tab(tab);
     this.chart.draw();
   }
@@ -678,6 +572,7 @@ export class PlannerOverlay {
       t.btn.setAttribute('aria-selected', String(k === id));
     }
     if (id === 'transfer') this.chart.draw();
+    if (id === 'course') this.course.show();
     if (id === 'chain' && this.isOpen) this.chainUi.show();
     else this.chainUi.hide();
   }
@@ -759,7 +654,7 @@ export class PlannerOverlay {
       if (tb.arrival) this.arrSel.value = tb.arrival;
     }
     const deadline = missionDeadline(def, s.plan.epoch);
-    const { t: earliest, fromView: fromNow } = earliestDeparture(s.plan.epoch, s.t, deadline);
+    const { t: earliest, fromView: fromNow } = earliestDeparture(s.plan.epoch, Math.max(s.t, nowT(s)), deadline);
     const sug = suggestDates(BODIES, this.depSel.value, this.arrSel.value, earliest, deadline);
     if (!sug) {
       this.status.textContent = 'No suggested dates: the porkchop is Sun-centered, so choose two different planets (or their moons).';
@@ -920,6 +815,10 @@ export class PlannerOverlay {
       this.opsBox.append(el('div', { className: 'hint', textContent: `The plan starts from a free orbit at ${fmtDate(plan.epoch)}; the departure burn will be placed on that orbit near ${fmtDate(sel.tDep)}. For a parking orbit that contains the asymptote, switch the start to a launch.` }));
       return;
     }
+    if (this.store.get().now !== null) {
+      this.opsBox.append(el('div', { className: 'hint', textContent: 'The flight has begun, so its launch cannot change: the departure burn will be placed on the current orbit.' }));
+      return;
+    }
     if (sel.dep !== 'earth') {
       this.opsBox.append(el('div', { className: 'hint', textContent: 'Launches are from Earth; this transfer departs elsewhere, so the burn will be placed on the plan\'s current orbit.' }));
       return;
@@ -959,7 +858,7 @@ export class PlannerOverlay {
     const sel = this.selection();
     if (!sel) return;
     const l = launchOf(this.store.get().plan);
-    if (l && sel.dep === 'earth') {
+    if (l && sel.dep === 'earth' && this.store.get().now === null) {
       if (!this.chosenOp) {
         this.result.innerHTML = '<div class="pl-fail">Choose a launch opportunity first.</div>';
         return;
@@ -987,7 +886,7 @@ export class PlannerOverlay {
   /** The first validation problem of a plan (plan layer, with the ascent's staging), or null. */
   private refusal(plan: MissionPlan): string | null {
     const e = planErrors(plan);
-    if (errorCount(e) === 0) return null;
+    if (errorCount(e) === 0) return pastChange(this.store.get(), { ...plan, now: this.store.get().plan.now });
     return [...e.plan, ...[...e.burns.values()].flat(), ...[...e.separations.values()].flat()][0] ?? 'invalid plan';
   }
 
@@ -1023,6 +922,13 @@ export class PlannerOverlay {
       out.innerHTML = '<div class="pl-fail">No such burn.</div>';
       return;
     }
+    if (burn < burnsIgnited(before)) {
+      // A flown burn cannot be changed; what it missed by can be corrected.
+      out.innerHTML = `<div class="hint">Burn #${burn + 1} has been flown. A new burn can still correct what it missed by.</div>`;
+      const go = button('Correct course…', () => { this.course.aimAt({ body, altitude, theta: Number.isFinite(theta) ? theta : null, t: tArr ?? NaN }); this.tab('course'); });
+      out.append(el('div', { className: 'pl-row' }, go));
+      return;
+    }
     if (!(altitude >= 0)) {
       out.innerHTML = '<div class="pl-fail">Give a closest-approach altitude of 0 km or more.</div>';
       return;
@@ -1048,14 +954,14 @@ export class PlannerOverlay {
       const p = this.withinMission(r.plan);
       const why = this.refusal(p);
       if (why) { r.ok = false; r.message = `The corrected burn was not applied: the plan would not be valid (${why}).`; }
-      else { this.editor.replacePlan(p, burn); applied = p; }
+      else { this.editor.replacePlan(p, burn, r.measured ? withAim(this.store.get().aims, { body, altitude, theta: r.side, t: r.measured.t }) : undefined); applied = p; }
     } else if (r.ok) r.message += ' (not applied: the plan changed while the corrector ran)';
     out.innerHTML = correctionSummary(r, body, altitude) + `<div class="hint">Total ${((performance.now() - t0) / 1000).toFixed(2)} s including ephemeris.</div>`;
+    if (applied) out.append(el('div', { className: 'hint', textContent: 'The pass is remembered: after the burn has fired, Correct course aims for it again.' }));
     out.dataset.measured = r.measured ? String(r.measured.altitude) : '';
     // ok: on target as flown (#171). A burn designed for the exact flight that misses as flown is applied, not ok.
     out.dataset.ok = String(r.ok && !!applied && r.onTarget);
     out.dataset.applied = String(!!applied);
-    if (applied && !r.onTarget) this.offerTrims(out, burn, { body, altitude, theta, tArr: null });
     // The stage that fires it cannot complete the corrected burn: say so and offer the split.
     const info = applied ? nodesOf(applied)[burn] : undefined;
     if (applied && info?.short) {
@@ -1064,73 +970,6 @@ export class PlannerOverlay {
       out.append(el('div', { className: 'pl-fail', textContent: `${rows[info.stage]?.name ?? 'This stage'} runs dry before completing this burn${sp ? `: it has about ${sp.available.toFixed(0)} m/s of the ${(sp.available + sp.rest).toFixed(0)} m/s` : ''}.` }));
       if (sp) this.offerSplit(out, this.withinMission(sp.plan), () => undefined);
     }
-  }
-
-  /**
-   * "Add correction trims" (#171): a button under a result that misses as flown. Runs the trims job on the
-   * current plan (the coast after burn `after`) and reports into a box below it.
-   */
-  private offerTrims(out: HTMLElement, after: number, target: FlybyTarget): void {
-    const box = el('div', { className: 'pl-trims' });
-    const b = el('button', { className: 'btn primary trims-btn', type: 'button', textContent: 'Add correction trims' });
-    b.title = 'Add midcourse correction trims (early, midcourse and a late one before the encounter), each solved against the flight as flown';
-    b.onclick = async () => {
-      b.disabled = true;
-      await this.addTrims(after, target, box);
-      out.dataset.ok = box.dataset.ok ?? 'false';
-      b.disabled = box.dataset.applied === 'true';
-    };
-    out.append(el('div', { className: 'pl-row' }, b), box);
-  }
-
-  /** Run the trims job toward `target` after burn `after` and apply the result; reports into `out` (data-ok: on target as flown). */
-  async addTrims(after: number, target: FlybyTarget, out: HTMLElement): Promise<Extract<FromPlanner, { type: 'trims' }> | null> {
-    const before = this.store.get().plan;
-    const missionId = this.store.get().missionId;
-    out.innerHTML = '<div class="hint">Solving correction trims against the flight as flown…</div>';
-    delete out.dataset.ok;
-    const r = await this.job(() => this.client.run({ type: 'trims', plan: before, missionId, after, target }, before.epoch, before.epoch + before.duration + 60 * DAY, this.onProgress)).catch((e: Error) => {
-      out.innerHTML = `<div class="pl-fail">${esc(e.message)}</div>`;
-      return null;
-    });
-    if (!r) {
-      if (!out.querySelector('.pl-fail')) out.innerHTML = '<div class="hint">Canceled; the plan is unchanged.</div>';
-      out.dataset.ok = 'false';
-      return null;
-    }
-    out.innerHTML = this.trimsHtml(r, target);
-    out.dataset.ok = 'false';
-    out.dataset.applied = 'false';
-    if (!r.ok || !r.plan) return r;
-    if (this.store.get().plan !== before) {
-      out.append(el('div', { className: 'pl-fail', textContent: 'Not applied: the plan changed while the trims were solved.' }));
-      return r;
-    }
-    const p = this.withinMission(r.plan);
-    const why = this.refusal(p);
-    if (why) {
-      out.append(el('div', { className: 'pl-fail', textContent: `The trims were not applied: the plan would not be valid (${why}).` }));
-      return r;
-    }
-    this.editor.replacePlan(p, r.trims.at(-1)?.index ?? null);
-    out.dataset.applied = 'true';
-    out.dataset.ok = String(r.onTarget);
-    return r;
-  }
-
-  private trimsHtml(r: Extract<FromPlanner, { type: 'trims' }>, target: FlybyTarget): string {
-    const log = r.log.length ? `<details class="pl-log"><summary>Solver log</summary><pre>${esc(r.log.join('\n'))}</pre></details>` : '';
-    if (!r.ok) return `<div class="pl-fail">${esc(convertText(r.message, target.body))}</div>${log}`;
-    const rows = r.trims.map((x) => `<tr><td>#${x.index + 1}</td><td>${esc(fmtDate(x.t))}</td><td>${x.dv.toFixed(2)} m/s</td></tr>`).join('');
-    const total = r.trims.reduce((s, x) => s + x.dv, 0);
-    return (
-      `<div class="hint">Added ${r.trims.length} correction trims (${total.toFixed(1)} m/s in all)${r.separation !== null ? `, after a separation at ${esc(fmtTime(r.separation, 0))} so the spacecraft fires them` : ''}. Each is an ordinary node, solved from the flight as flown before it; the last one was iterated with its own execution error included. Changing a trim re-rolls its error.</div>` +
-      `<table class="pl-table pl-trims-table"><tr><th>Node</th><th>Time</th><th>Δv</th></tr>${rows}</table>` +
-      asFlown(r.measured, r.onTarget, target.body, target.altitude) +
-      (r.onTarget ? '' : `<div class="hint">The stage firing the trims is too coarse for this pass, or the last trim is too close to the encounter. A smaller engine, or another trim later by hand, may close it.</div>`) +
-      `<div class="hint">${(r.ms / 1000).toFixed(2)} s in the worker.</div>` +
-      log
-    );
   }
 
   /** A mission caps the plan duration; the planner may have extended it to reach the encounter. */
@@ -1144,7 +983,7 @@ export class PlannerOverlay {
   private targetPane(): HTMLElement {
     return el('div', { className: 'pl-target' },
       el('div', { className: 'pl-form' },
-        el('p', { className: 'blurb', textContent: 'Adjust one burn (direction, duration, start time) so the real N-body trajectory passes a body at the altitude you ask for. Earlier burns are not touched; later burns are ignored while correcting, so target an encounter before the next burn. The result is measured in the scoring replay, as flown: every burn has a small execution error, and when the pass misses because of it, Add correction trims adds midcourse trims solved against the flight as flown.' }),
+        el('p', { className: 'blurb', textContent: 'Adjust one burn (direction, duration, start time) so the real N-body trajectory passes a body at the altitude you ask for. Earlier burns are not touched; later burns are ignored while correcting, so target an encounter before the next burn. No burn goes exactly as planned: once it has fired, use Correct course for what it missed by.' }),
         field2('Burn', this.tBurn),
         field2('Body', this.tBody),
         el('div', { className: 'pl-pair' }, this.tAlt.root, field2('Pass', this.tSide.select)), this.tSide.angleField,
@@ -1202,7 +1041,7 @@ export class PlannerOverlay {
    * an error, or a plan edited while it ran: nothing is applied and the plan is unchanged.
    * Reports into `out` (data-state: running, done, failed, canceled).
    */
-  async useChain(chain: { seq: string[]; times: number[]; result: ChainResult; sides: number[] }, out: HTMLElement, opts: { trims: boolean } = { trims: true }): Promise<void> {
+  async useChain(chain: { seq: string[]; times: number[]; result: ChainResult; sides: number[] }, out: HTMLElement): Promise<void> {
     const name = (id: string) => BODIES.find((b) => b.id === id)?.name ?? id;
     const steps = chainLegSteps(chain.seq, chain.times, chain.result, chain.sides);
     const rows: string[] = [];
@@ -1220,6 +1059,7 @@ export class PlannerOverlay {
     let work = start;
     let applied = 0;
     let lastIndex: number | null = null;
+    let aims: readonly Aim[] = [];
     /** Stop: apply what succeeded (unless canceled or the plan changed), then report. */
     const finish = (state: 'done' | 'failed' | 'canceled', note: string) => {
       let tail = note;
@@ -1227,8 +1067,8 @@ export class PlannerOverlay {
       else if (applied === 0) tail += '<div class="hint">Nothing was applied; the plan is unchanged.</div>';
       else if (this.store.get().plan !== start) tail += '<div class="pl-fail">Not applied: the plan changed while the chain was being flown.</div>';
       else {
-        this.editor.replacePlan(work, lastIndex);
-        tail += `<div class="pl-ok">Applied ${applied === steps.length ? 'every leg' : `legs 1 to ${applied}`}: ordinary nodes, edit them freely.</div>`;
+        this.editor.replacePlan(work, lastIndex, aims);
+        tail += `<div class="pl-ok">Applied ${applied === steps.length ? 'every leg' : `legs 1 to ${applied}`}: ordinary nodes, edit them freely. Now fly it: play to the departure burn and fire it. No burn goes exactly as planned, so when tracking has found out how it went, use Correct course. The passes of this chain are remembered there.</div>`;
       }
       show(state, tail);
     };
@@ -1238,7 +1078,7 @@ export class PlannerOverlay {
     // Leg 1: launch (proposed opportunity) and departure burn.
     const vInf = chain.result.departureVInf;
     const l = launchOf(work);
-    if (l && chain.seq[0] === 'earth') {
+    if (l && chain.seq[0] === 'earth' && this.store.get().now === null) {
       const lat = geocentricLatitudeDeg(launchSite(l.site));
       const inc = defaultInclination(lat, declinationDeg(vInf));
       const ops = launchOpportunities(l.site, vInf, tDep, inc, tDep - 2 * DAY, tDep + DAY).filter((o) => o.allowed && o.t < tDep - 3 * 3600);
@@ -1265,6 +1105,7 @@ export class PlannerOverlay {
     let burn = dep.index;
     let prev: number | null = null;
     for (const s of steps) {
+      const legBase = work;
       if (s.leg > 1) {
         // A correction burn shortly after the previous flyby (in the stage then active), sized by the corrector.
         const t = correctionTime(prev!, s.tArr) - work.epoch;
@@ -1277,10 +1118,13 @@ export class PlannerOverlay {
       const before = work;
       const b = burn;
       const end = Math.max(before.epoch + before.duration, s.tArr + 30 * DAY);
+      // (A leg that fails leaves the plan as it was before it, without the burn it began with.)
+      const dropLeg = () => { work = legBase; };
       const r = await run(() => this.client.run({ type: 'correct', plan: before, missionId, burn: b, target: { body: s.body, altitude: s.altitude, theta: s.theta, tArr: s.tArr } }, before.epoch, end, this.onProgress));
       if (r === null) return finish('canceled', '');
       if (r instanceof Error) {
         legRow(s, false, esc(r.message));
+        dropLeg();
         return finish('failed', '');
       }
       const next = r.ok && r.plan ? this.withinMission(r.plan) : null;
@@ -1289,52 +1133,32 @@ export class PlannerOverlay {
       if (!r.ok || !next || !r.measured || why || info?.short) {
         const text = !r.ok ? convertText(r.message, s.body) : why ? `the plan would not be valid (${why})` : info?.short ? 'the stage runs dry before completing the burn' : `the replay shows no approach to ${name(s.body)}`;
         legRow(s, false, esc(text));
+        dropLeg();
         return finish('failed', '');
       }
-      const legBase = work;
-      const lastBase = lastIndex;
+      const lastBase: number | null = lastIndex;
       work = next;
       lastIndex = b;
-      let meas: typeof r.measured | null = r.measured;
-      let hit = r.onTarget;
-      let trimNote = '';
+      const meas = r.measured;
       if (s.leg === 1) {
-        // Drop a lower stage a day after the departure so the spacecraft fires the trims and corrections (as the campaign does).
+        // Drop a lower stage a day after the departure, so the spacecraft's own small engine fires what follows.
         const db = work.burns[dep.index];
         if (db && nodesOf(work)[dep.index].stage < (work.lowerStages?.length ?? 0)) {
           const sep = addSeparation(work, db.start + db.duration + Math.min(DAY, 0.1 * (s.tArr - work.epoch - db.start)));
           if (!('error' in sep) && !this.refusal(sep.plan)) work = sep.plan;
         }
       }
-      if (!hit && opts.trims) {
-        // Correction trims toward this encounter, solved against the flight as flown (#171).
-        show('running', `<div class="hint">Flying the chain: leg ${s.leg} of ${steps.length}, correction trims toward ${esc(name(s.body))}…</div>`);
-        const w0 = work;
-        const tr = await run(() => this.client.run({ type: 'trims', plan: w0, missionId, after: b, target: { body: s.body, altitude: s.altitude, theta: s.theta, tArr: null } }, w0.epoch, s.tArr + 60 * DAY, this.onProgress));
-        if (tr === null) return finish('canceled', '');
-        const tp = !(tr instanceof Error) && tr.ok && tr.plan ? this.withinMission(tr.plan) : null;
-        const twhy = tp ? this.refusal(tp) : null;
-        if (tr instanceof Error || !tp || twhy) {
-          legRow(s, false, `correction trims: ${esc(tr instanceof Error ? tr.message : twhy ? `the plan would not be valid (${twhy})` : convertText(tr.message, s.body))}`);
-          work = legBase;
-          lastIndex = lastBase;
-          return finish('failed', '');
-        }
-        work = tp;
-        meas = tr.measured;
-        hit = tr.onTarget;
-        lastIndex = tr.trims.at(-1)?.index ?? lastIndex;
-        trimNote = `; ${tr.trims.length} correction trims, ${tr.trims.reduce((q, x) => q + x.dv, 0).toFixed(1)} m/s`;
-      }
-      const text = meas
-        ? `as flown, closest approach <b>${esc(fromSurface(meas.altitude, s.body))}</b> (asked ${esc(fromSurface(s.altitude, s.body))}) at ${esc(fmtDate(meas.t))}; burn #${b + 1} ${dvMagnitude(info!.node.dv).toFixed(1)} m/s${trimNote}${meas.impact ? '; <b class="bad">enters the atmosphere or impacts</b>' : ''}`
-        : `as flown, the replay shows no approach to ${esc(name(s.body))}`;
-      if (!hit || !meas) {
-        legRow(s, false, `${text}: not on target${opts.trims ? '' : ' (correction trims were off)'}`);
-        work = legBase;
+      // Less than the engine can do accurately is no burn: the player's corrections cover it.
+      const tiny = s.leg > 1 && dvMagnitude(info!.node.dv) < 2 * nodePrecision(next, info!).along;
+      if (tiny) { work = removeNode(work, b); lastIndex = lastBase; }
+      const text = `closest approach <b>${esc(fromSurface(meas.altitude, s.body))}</b> (asked ${esc(fromSurface(s.altitude, s.body))}) at ${esc(fmtDate(meas.t))}; ${tiny ? 'no burn needed' : `burn #${b + 1} ${dvMagnitude(info!.node.dv).toFixed(1)} m/s`}${meas.impact ? '; <b class="bad">enters the atmosphere or impacts</b>' : ''}`;
+      if (!r.onTarget) {
+        legRow(s, false, `${text}: not on target`);
+        dropLeg();
         lastIndex = lastBase;
         return finish('failed', '');
       }
+      aims = withAim(aims, { body: s.body, altitude: s.altitude, theta: r.side, t: meas.t });
       prev = meas.t;
       legRow(s, true, text);
       applied = s.leg;

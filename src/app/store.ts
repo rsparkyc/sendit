@@ -4,12 +4,16 @@
  * replay). Panels and the renderer read it and call `set`. Per-frame values
  * (camera, positions) are deliberately not in it.
  */
+import type { Cut } from './cut';
+import type { Aim } from './aims';
+import type { Spread } from './ahead';
+import type { Tracked } from './tracking';
 import type { FrameSpec } from './frames';
 import type { Evaluation, MissionPlan, ReplayResult } from './mission-layer';
 import type { ManeuverNode } from './nodes';
 
 export interface ViewState {
-  /** Simulation time, TDB seconds from J2000. */
+  /** The time cursor, where the player looks: TDB seconds from J2000. It can be anywhere in the flight and changes nothing (flight.ts). */
   t: number;
   paused: boolean;
   /** Index into WARP_RATES. */
@@ -28,9 +32,13 @@ export interface ViewState {
   fmt?: number;
 }
 
-/** A finished replay of the current (or a recent) plan, as drawn and scored. */
+/**
+ * A finished replay of the current (or a recent) plan: up to now as flown, with
+ * what tracking makes of the burns' errors, then with the burns ahead exactly as
+ * commanded (a burn has no error until it fires, so nothing here can give one away).
+ */
 export interface ReplayView {
-  /** Plan the result belongs to (identity: compare with EditorState.plan). */
+  /** Plan the result belongs to (identity: compare with EditorState.plan; its `now` and seeds say what of it has been flown). */
   plan: MissionPlan;
   result: ReplayResult;
   evaluation: Evaluation | null;
@@ -41,35 +49,51 @@ export interface ReplayView {
   latencyMs: number;
   /** Non-null for a preview: only the first `preview` seconds were flown; the full replay is coming. Not scored. */
   preview: number | null;
+  /** What tracking knew of the flown burns' errors when this was flown (tracking.ts). Null: none is open, and this is the true flight. */
+  tracking: Tracked | null;
 }
 
-/** What is ahead of the time cursor, for `plan` with its first `k` burns flown (ahead.ts). Display only, never scored. */
+/** What the map draws beside the flight while burns are left to fire, for `plan` with its first `k` burns flown. Display only. */
 export interface AheadView {
   plan: MissionPlan;
-  missionId: string;
   k: number;
-  /** The plan with burns from k on exactly as commanded: the flight the map draws. */
-  flight: ReplayView;
   /** The flight on with no burn from k on (samples as ReplayView's), from just before that burn. */
   coast: Float64Array | null;
 }
 
 export interface EditorState {
   missionId: string;
+  /** The plan; its flown burns carry their seeds. */
   plan: MissionPlan;
+  /** The game clock, mission time (s after the epoch); null: the flight has not begun (flight.ts). */
+  now: number | null;
   /** Disabled nodes, kept outside the plan (editor-only). */
   parked: readonly ManeuverNode[];
   /** Burn names, by plan burn index ('' unnamed). Cosmetic: never part of the plan (node-names.ts). */
   nodeNames: readonly string[];
+  /**
+   * By plan burn index, the body whose turning ground the player gives that burn relative to ('' none): the burn itself
+   * is an ordinary ICRF one (ground.ts). Beside the plan, never part of it.
+   */
+  nodeGround: readonly string[];
+  /** The passes the planning aids aimed for (aims.ts): beside the plan, never part of it. */
+  aims: readonly Aim[];
   selectedNode: number | null;
   /** Index into plan.separations (the separation shown in the nodes panel's detail). */
   selectedSeparation: number | null;
-  /** Index into the drawn flight's events (ahead.ts drawnFlight). */
+  /** Index into the drawn flight's events (ahead.ts bestEstimate). */
   selectedEvent: number | null;
-  /** The flight as scored: every burn with its execution error. Results, status and the leaderboard read it. */
+  /**
+   * The best estimate of the flight (ahead.ts bestEstimate, through which it is read): the true path as far as
+   * tracking has found it out (issue #206), and the true path itself once nothing is open.
+   */
   replay: ReplayView | null;
-  /** What the map draws ahead of the cursor; null when every burn is behind it (the scored flight is what is drawn). */
+  /** The coast with no further burns; null when every burn is flown (the flight itself is that coast). */
   ahead: AheadView | null;
+  /** While a burn fires: the coast if the engine shut down now (cut.ts), as last flown for `plan`. */
+  cut: (Cut & { plan: MissionPlan; /** Asked for on its own, not with a run; with its band, if it has one. */ asked: boolean; banded: boolean }) | null;
+  /** How far off the estimate can be, from the band's flights (the last one drawn for this plan; null: not known yet). */
+  spread: Spread | null;
   /** 'running': a replay of the current plan is in flight; 'chunks': waiting for the ephemeris span. */
   replayStatus: 'idle' | 'running' | 'chunks';
   /** Problem loading a shared link or saved plan (shown until dismissed). */

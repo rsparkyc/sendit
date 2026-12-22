@@ -21,21 +21,23 @@ export type FromWorker =
 export type ToReplay =
   /** Chunks the main thread already has (a respawned worker starts with these). */
   | { type: 'chunks'; chunks: { k: number; coeffs: Float64Array }[] }
-  /** Fly `plan`; `k`: its burns behind the time cursor (ahead.ts burnsFlown), so what is ahead is drawn from there. */
-  | { type: 'run'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; k: number }
-  /** The cursor passed a burn: what is ahead of it for the plan of run `id` (the latest full one) is now from burn k on. */
-  | { type: 'ahead'; id: number; k: number }
+  /**
+   * Fly `plan` as known at the game clock `now` (mission time; null: not begun): its flown burns with what tracking
+   * makes of their errors by then, the rest as commanded. `update`: only the clock has moved since the last run.
+   */
+  | { type: 'run'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; now: number | null; update: boolean }
   /**
    * Drag preview (the maneuver gizmo): `plan` is an edit of burn `burn` of the plan the worker last replayed in
    * full; fly it from just before that burn, a time slice at a time, posting each slice. A newer message ends it.
    */
-  | { type: 'preview'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number; k: number }
+  | { type: 'preview'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number }
   /** The Rust core's module, compiled once by the page (core-module.ts), or why it could not be. */
   | { type: 'core-module'; module: WebAssembly.Module | null; error: string | null }
+  /** A burn is firing: fly the coast if the engine shut down at `t` (mission time) from run `id`, with its band up to `until` (absolute s; null: none; cut.ts). Always answered. */
+  | { type: 'cut'; id: number; t: number; until: number | null }
   /**
    * Tests only (window.sendit.setExact): fly later runs and previews without burn execution errors (CoreEngine.setExact,
-   * #165), for browser specs about something other than the errors. The game never sends it; the leaderboard's
-   * verifier always flies with the errors, so an exact flight does not verify.
+   * #165), flown burns included. The game never sends it, and the leaderboard's verifier always flies with the errors.
    */
   | { type: 'exact'; on: boolean };
 
@@ -54,6 +56,8 @@ export type FromReplay =
       ms: number;
       /** Non-null for a preview: the plan was flown only to this mission time (s), not scored. */
       preview: number | null;
+      /** What tracking knew when this was flown; null when no flown burn's error is open. */
+      tracking: import('./tracking').Tracked | null;
     }
   | { type: 'error'; id: number; message: string }
   /**
@@ -61,14 +65,12 @@ export type FromReplay =
    * there, the trajectory before it is the last full replay's), up to `t`; `done` at the end of the flight.
    */
   | { type: 'preview'; id: number; from: number; samples: Float64Array; t: number; first: boolean; done: boolean; ms: number }
-  /**
-   * What is ahead of the time cursor in run `id`'s plan, with its first k burns flown (display only, issue #203): the
-   * planned flight (burns from k on as commanded) and the coast with none of them. Sent before the run's 'result'
-   * (the scored flight), and again when the cursor passes a burn.
-   */
-  | { type: 'planned'; id: number; k: number; result: import('./mission-layer').ReplayResult; samples: Float64Array; coast: Float64Array | null; ms: number }
-  /** The error band around run `id`'s planned path from burn k on: the legs flown so far (a later one replaces it). */
-  | { type: 'band'; id: number; k: number; legs: import('./ahead').BandLeg[]; runs: number; ms: number }
+  /** The coast from run `id`'s next burn (k) with no further burns (display only, issue #203). Sent just before its 'result'. */
+  | { type: 'coast'; id: number; k: number; coast: Float64Array | null }
+  /** The coast if the firing burn shut down now: just before run `id`'s results (`first`, no band yet), or the answer to 'cut' (null: it could not be flown). */
+  | { type: 'cut'; id: number; first: boolean; cut: import('./cut').Cut | null; ms: number }
+  /** The error band of run `id` (next burn: k): the legs flown so far (a later one replaces it; `done`: the last one). */
+  | { type: 'band'; id: number; k: number; legs: import('./ahead').BandLeg[]; runs: number; ms: number; spread: import('./ahead').Spread; done: boolean }
   /** Drag preview `id` cannot resume (no full replay of the same plan before the burn): replay it in full. */
   | { type: 'preview-unavailable'; id: number }
   /** The core failed (load or run): the worker cannot fly anything from now on (each run answers with an error). */
@@ -100,6 +102,15 @@ export interface FlybyTarget {
   tArr: number | null;
 }
 
+/** A correction at another time (mission time of its middle): the delta-v it would likely take and the miss it would leave (95 %). */
+export interface CorrectionOption {
+  at: number;
+  dv: number;
+  within: number;
+  /** With a stop after this one: what the miss left would typically cost to make up after the pass, m/s. */
+  later: number | null;
+}
+
 export interface StageReport {
   label: string;
   converged: boolean;
@@ -116,15 +127,19 @@ export type ToPlanner =
   | { type: 'chunks'; chunks: { k: number; coeffs: Float64Array }[] }
   | { type: 'porkchop'; id: number; req: PorkchopRequest }
   | { type: 'cancel'; id: number }
+  /** Before every job: what is known of the errors of its plan's flown burns (tracking.ts planningLevels): it plans from the best estimate. */
+  | { type: 'tracking'; levels: number[] | null }
   /** Tests only (window.sendit.setExact): plan with flights without burn execution errors (see ToReplay 'exact'). */
   | { type: 'exact'; on: boolean }
   | { type: 'departure'; id: number; plan: import('./mission-layer').MissionPlan; departure: string; vInf: number[]; tDep: number; tArr: number }
   | { type: 'correct'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number; target: FlybyTarget }
   /**
-   * Correction trims (#171): midcourse trims of the spacecraft in the coast after burn `after`, toward the encounter
-   * with target.body, each solved against the flight actually flown (burn execution errors included). See planner-core.ts.
+   * The next correction (#207): one burn toward the encounter with target.body, from the best estimate of the flight.
+   * `now`: the game clock. `at`: when (the burn's middle; null: as soon as possible). `replace`: a burn ahead that it
+   * takes the place of. `nextStop`: the planned time (s TDB) at the stop after this one, if there is one: arriving on time
+   * (target.tArr) is then worth something. See planner-core.ts.
    */
-  | { type: 'trims'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; after: number; target: FlybyTarget }
+  | { type: 'correction'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; now: number; target: FlybyTarget; at: number | null; replace: number | null; nextStop: number | null }
   /**
    * legs: per leg way round, revolutions and branch, or a resonant return (planning/flyby.ts LegSpec). tofWindows: a
    * date search (windowDays) bounds each leg's flight time by tofWindows instead of a date window.
@@ -156,26 +171,38 @@ export type FromPlanner =
       measured: { t: number; altitude: number; speed: number; impact: boolean; outcome: string } | null;
       /** Corrector's own prediction (for comparison), m altitude. */
       predicted: number | null;
+      /** The side it passes on, deg (transfer.ts PassSide). */
+      side: number | null;
       /** The flight as flown (with burn execution errors) passes within flownTolerance of the requested altitude. */
       onTarget: boolean;
       ms: number;
     }
   | {
-      type: 'trims';
+      type: 'correction';
       id: number;
-      /** Every trim was solved (the plan is in `plan`); onTarget says whether the flight as flown meets the request. */
       ok: boolean;
       message: string;
+      /**
+       * fine: the pass is on target already, as far as anyone can tell. small: less than the engine can do accurately.
+       * wait: it would hardly improve the pass, since tracking does not know enough yet. worth: it would.
+       */
+      verdict: 'fine' | 'small' | 'wait' | 'worth' | null;
+      /** The plan with the correction (burn `index`); null when there is none worth a burn. */
       plan: import('./mission-layer').MissionPlan | null;
-      /** The trims added: burn index in `plan`, center time (s TDB), delta-v (m/s). */
-      trims: { index: number; t: number; dv: number }[];
-      /** Separation added so the spacecraft fires the trims (mission time, s), or null. */
+      index: number;
+      /** Mission time of its middle, delta-v, and the 1-sigma cutoff error of the engine that fires it, m/s. */
+      at: number;
+      dv: number;
+      precision: number;
+      /** Separation added so the spacecraft fires it (mission time, s), or null. */
       separation: number | null;
-      /** Closest approach in the scoring replay of `plan` (as flown). */
-      measured: { t: number; altitude: number; speed: number; impact: boolean; outcome: string } | null;
-      /** Closest approach the solver predicts for the exact flight, m altitude. */
-      predicted: number | null;
-      onTarget: boolean;
+      /** Closest approach with the correction, s TDB. */
+      tEnc: number;
+      /** The pass with no correction, by the estimate: 95 % of flights are within `within` of it and within `off` of the altitude asked. */
+      before: { altitude: number; t: number; within: number; off: number; hit: number; later: number | null } | null;
+      /** With it: 95 % of flights are within `within` of the altitude asked; what tracking and its own error each make of that; and `again`, should it be worked out again just before it fires. */
+      after: { altitude: number; t: number; within: number; hit: number; tracking: number; own: number; again: number; later: number | null } | null;
+      options: CorrectionOption[];
       log: string[];
       ms: number;
     }

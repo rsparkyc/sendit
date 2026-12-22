@@ -16,6 +16,7 @@
  * Screenshots go to test-results/distances/.
  */
 import { expect, test, type Page } from './test';
+import { flyReference } from './flight';
 import { solveGeo } from './geo';
 
 const BASE = 'http://localhost:4173';
@@ -130,8 +131,8 @@ async function collect(page: Page): Promise<string[]> {
  */
 const AFTER_OK = /^(?:\s?(?:alt|altitude|radius)(?![a-z])|\s?from (?:the |\w+(?:’|')s )?center|\s?from the Sun|\s?from barycenter|–|\s?to [\d,]+ km (?:alt|radius))/;
 const BEFORE_OK = /(?:Altitude above \w+|Radius from \w+(?:’|')s center|Distance from barycenter|Distance from Sun(?:’|')s center|alt(?:itude)?,? km|Radius, km|radius, km)\s*$/;
-/** Not distances to a body (removed before checking): the corrector's B-plane miss and its Lambert-guess caveat. */
-const NOT_TO_BODY = [/misses by millions of km/g];
+/** Not distances to a body (removed before checking): the corrector's B-plane miss and its Lambert-guess caveat; how far off a distance can be (#206). */
+const NOT_TO_BODY = [/±[\d.,]+ (?:million )?k?m\b/g, /misses by millions of km/g];
 
 function unlabeled(texts: string[]): string[] {
   const bad = new Set<string>();
@@ -182,6 +183,7 @@ const SCENARIOS: { name: string; setup: (page: Page) => Promise<number | null> }
     setup: async (page) => {
       await fresh(page, 'geo-from-leo');
       await solveGeo(page);
+      await flyReference(page); // its trims correct the errors it was solved with
       expect(await page.evaluate(() => (window as any).sendit.store.get().replay.evaluation.success)).toBe(true);
       await setTime(page, 3 * 86400);
       return 3 * 86400;

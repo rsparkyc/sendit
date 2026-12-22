@@ -53,6 +53,8 @@ async function typeNode(page: Page, t: number, dv: readonly number[], frame?: Fr
   await add.click();
   await enter(page, 'input.met-input', String(t));
   if (frame) {
+    // (The mission's view turns with the surface, so the node starts over the ground: its frame can change once the flight to it is known.)
+    await settled(page);
     const sel = page.locator('select[title^="Reference body of the orbital frame"]').first();
     const want = frame.kind === 'inertial' ? '@inertial' : frame.body;
     if ((await sel.inputValue()) !== want) { await sel.selectOption(want); await settled(page); }

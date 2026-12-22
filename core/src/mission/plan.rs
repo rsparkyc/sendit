@@ -9,6 +9,10 @@ use crate::mission::mdata::{LaunchSite, Limits, MissionData};
 pub const PLAN_FORMAT: u8 = 1;
 pub const PLAN_FORMAT_STAGED: u8 = 2;
 pub const PLAN_FORMAT_DIRECT: u8 = 3;
+/// On the wire only: a flight record, a plan of one of the formats above with the game clock and the flown burns' seeds.
+pub const PLAN_FORMAT_FLIGHT: u8 = 4;
+/// Seed kinds of a flight record: 1 = eight bytes, the seed. Others are free (a server signature with each seed).
+const SEED_PLAIN: u8 = 1;
 const PLAN_FORMATS: [u8; 3] = [1, 2, 3];
 const G0_PLAN: f64 = 9.80665;
 const ENGINE_NO_RESTART: u8 = 1;
@@ -44,6 +48,8 @@ pub struct PlanBurn {
     pub stage: Option<usize>,
     pub direction: [f64; 3],
     pub frame: Frame,
+    /// The burn has been flown: the random seed its execution error is drawn from (dispersion.rs).
+    pub seed: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,6 +80,8 @@ pub struct Plan {
     pub lower_stages: Option<Vec<Stage>>,
     /// Separation times, s after the epoch.
     pub separations: Option<Vec<f64>>,
+    /// The game clock, s after the epoch: what is before it has been flown. None: nothing yet (the clock is at the flight's start).
+    pub now: Option<f64>,
 }
 
 impl Start {
@@ -386,6 +394,7 @@ pub fn validate_plan_issues(plan: &Plan, d: &MissionData, launch: LaunchCheck, a
         }
     }
 
+    flight_issues(&mut v, plan, d);
     if let Some(seps) = &plan.separations {
         if seps.len() > l.max_separations {
             v.add("action-order", "separations", format!("at most {} separations", l.max_separations), None);
@@ -413,6 +422,36 @@ pub fn validate_plan_issues(plan: &Plan, d: &MissionData, launch: LaunchCheck, a
         errs.extend(propulsion_issues(plan));
     }
     errs
+}
+
+/// flightIssues(): the game clock and the seeds. A burn has a seed exactly when the clock has reached its ignition
+/// (at the ignition itself, either: the clock waits there for the player to fire).
+fn flight_issues(v: &mut V, plan: &Plan, d: &MissionData) {
+    let seeded = plan.burns.iter().any(|b| b.seed.is_some());
+    let Some(now) = plan.now else {
+        if seeded {
+            v.add("seed", "now", "a plan with flown burns needs its current time (now)".into(), None);
+        }
+        return;
+    };
+    if plan.model < crate::mission::dispersion::SEED_MODEL {
+        v.add("seed", "now", format!("a plan of physics model {} cannot record a flight in progress (needs model {})", plan.model, crate::mission::dispersion::SEED_MODEL), None);
+    }
+    let t0 = simulation_start_offset(&plan.start, d.default_ascent_time_s);
+    if !(now >= t0 && now <= plan.duration) {
+        v.add("now", "now", format!("now must be within the flight, from {} to {} s, got {}", num(t0), num(plan.duration), num(now)), None);
+        return;
+    }
+    if plan.burns.len() > v.l.max_burns {
+        return;
+    }
+    for (i, b) in plan.burns.iter().enumerate() {
+        if b.seed.is_none() && b.start < now {
+            v.add("seed", &format!("burns[{i}].seed"), format!("burns[{i}] has ignited (at {} s, now {} s) but has no seed", num(b.start), num(now)), Some(i));
+        } else if b.seed.is_some() && b.start > now {
+            v.add("seed", &format!("burns[{i}].seed"), format!("burns[{i}] has a seed before its ignition (at {} s, now {} s)", num(b.start), num(now)), Some(i));
+        }
+    }
 }
 
 pub fn validate_plan(plan: &Plan, d: &MissionData, launch: LaunchCheck) -> Vec<String> {
@@ -626,6 +665,9 @@ impl W {
     fn u32(&mut self, v: u32) {
         self.0.extend_from_slice(&v.to_le_bytes());
     }
+    fn u64(&mut self, v: u64) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
     fn f64(&mut self, v: f64) {
         self.0.extend_from_slice(&v.to_le_bytes());
     }
@@ -643,6 +685,9 @@ pub fn encode_plan(plan: &Plan, d: &MissionData) -> Result<String, String> {
     }
     let mut w = W(Vec::new());
     w.u8(0x53);
+    if plan.now.is_some() {
+        w.u8(PLAN_FORMAT_FLIGHT);
+    }
     w.u8(plan.format);
     w.u16(plan.model as u16);
     w.u32(u32::from_str_radix(&plan.data, 16).unwrap());
@@ -727,6 +772,15 @@ pub fn encode_plan(plan: &Plan, d: &MissionData) -> Result<String, String> {
             }
         }
     }
+    if let Some(now) = plan.now {
+        w.f64(now);
+        let seeds: Vec<u64> = plan.burns.iter().map_while(|b| b.seed).collect();
+        w.u16(seeds.len() as u16);
+        for s in seeds {
+            w.u8(SEED_PLAIN);
+            w.u64(s);
+        }
+    }
     Ok(to_base64url(&w.0))
 }
 
@@ -757,6 +811,12 @@ impl R<'_> {
         self.need(4, what)?;
         let v = u32::from_le_bytes(self.buf[self.pos..self.pos + 4].try_into().unwrap());
         self.pos += 4;
+        Ok(v)
+    }
+    fn u64(&mut self, what: &str) -> Result<u64, String> {
+        self.need(8, what)?;
+        let v = u64::from_le_bytes(self.buf[self.pos..self.pos + 8].try_into().unwrap());
+        self.pos += 8;
         Ok(v)
     }
     fn f64(&mut self, what: &str) -> Result<f64, String> {
@@ -811,7 +871,11 @@ pub fn parse_plan(s: &str, d: &MissionData, strict: bool) -> Result<Plan, String
     if r.u8("magic")? != 0x53 {
         return Err("not a mission plan (bad magic byte)".into());
     }
-    let format = r.u8("format")?;
+    let mut format = r.u8("format")?;
+    let flight = format == PLAN_FORMAT_FLIGHT;
+    if flight {
+        format = r.u8("format")?;
+    }
     if !PLAN_FORMATS.contains(&format) {
         return Err(format!("unsupported plan format {format} (this build reads 1, 2, 3)"));
     }
@@ -877,9 +941,9 @@ pub fn parse_plan(s: &str, d: &MissionData, strict: bool) -> Result<Plan, String
             1 => Frame::Orbital(r.str(&format!("burns[{i}].frame.body"))?),
             _ => return Err(format!("burns[{i}]: unknown frame kind {fk}")),
         };
-        Ok(PlanBurn { start: bs, duration: bd, engine, stage, direction, frame })
+        Ok(PlanBurn { start: bs, duration: bd, engine, stage, direction, frame, seed: None })
     };
-    let plan = if format == PLAN_FORMAT {
+    let mut plan = if format == PLAN_FORMAT {
         let spacecraft = read_stage(&mut r, "spacecraft")?;
         let nb = r.u16("burn count")? as usize;
         if strict && nb > l.max_burns {
@@ -889,8 +953,7 @@ pub fn parse_plan(s: &str, d: &MissionData, strict: bool) -> Result<Plan, String
         for i in 0..nb {
             burns.push(read_burn(&mut r, i, false)?);
         }
-        r.done()?;
-        Plan { format, model, data, epoch, duration, rtol, start, spacecraft, burns, lower_stages: None, separations: None }
+        Plan { format, model, data, epoch, duration, rtol, start, spacecraft, burns, lower_stages: None, separations: None, now: None }
     } else {
         let ns = r.u8("stage count")? as usize;
         if ns < 1 || (strict && ns > l.max_stages) {
@@ -933,9 +996,23 @@ pub fn parse_plan(s: &str, d: &MissionData, strict: bool) -> Result<Plan, String
             prev_t = t;
             prev_kind = kind as i32;
         }
-        r.done()?;
         let spacecraft = stages.pop().unwrap();
-        Plan { format, model, data, epoch, duration, rtol, start, spacecraft, burns, lower_stages: Some(stages), separations: Some(seps) }
+        Plan { format, model, data, epoch, duration, rtol, start, spacecraft, burns, lower_stages: Some(stages), separations: Some(seps), now: None }
     };
+    if flight {
+        plan.now = Some(r.f64("now")?);
+        let n = r.u16("seed count")? as usize;
+        if n > plan.burns.len() {
+            return Err(format!("{n} seeds for {} burns", plan.burns.len()));
+        }
+        for (i, b) in plan.burns.iter_mut().take(n).enumerate() {
+            let kind = r.u8(&format!("burns[{i}].seed kind"))?;
+            if kind != SEED_PLAIN {
+                return Err(format!("burns[{i}]: unknown seed kind {kind}"));
+            }
+            b.seed = Some(r.u64(&format!("burns[{i}].seed"))?);
+        }
+    }
+    r.done()?;
     Ok(plan)
 }

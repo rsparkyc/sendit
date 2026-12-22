@@ -7,8 +7,8 @@
  *    closest-approach altitude at a body, with the staging that is known to
  *    work, then the corrected plan flown with the scoring replay to measure
  *    the closest approach actually achieved. Cancel: the client terminates.
- *  - trims: correction trims (TCMs) of the spacecraft in the coast before an
- *    encounter, each solved against the flight actually flown (#171).
+ *  - correction: the next trajectory correction toward an encounter, from the
+ *    best estimate of the flight, with what it and what waiting would do (#207).
  *  - chain: flyby-chain plausibility (fixed dates or a date search).
  *
  * Everything physical runs in the Rust core (`engine`): the propagations of the
@@ -19,7 +19,7 @@
  */
 import { simulationStartOffset, type MissionPlan } from './mission-layer';
 import { missionById } from './missions';
-import { addNode, addSeparation, burnToNode, nodesOf, splitAcrossSeparation, stageAt, stageCutoffMass, updateNode } from './nodes';
+import { addNode, addSeparation, burnToNode, nodesOf, removeNode, splitAcrossSeparation, stageAt, stageCutoffMass, updateNode } from './nodes';
 import { vehicleStages } from './mission-layer';
 import { burnPrecision } from '../mission/plan';
 import { stageRows } from './vehicle';
@@ -27,9 +27,13 @@ import { BODY_DATA, sourcedEphemeris, type Burn } from './physics';
 import type { CoreEngine } from './core-engine';
 import { corePropagator, type CorePropagateStats } from './core-propagate';
 import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyToTarget, optimizeChain, planDeparture, setPropagator, turnSide, type BPlaneTarget, type ChainResult, type PositionTarget } from './planning-layer';
-import type { FlybyTarget, FromPlanner, StageReport, ToPlanner } from './protocol';
+import { bandRuns } from './ahead';
+import { BAND_SIGMAS, aimDistance, aimPoint, cross3, passOdds, passState, periapsisRadius, makeUp } from './pass';
+import { jacobian, minNormStep, newton3, norm3, tryF } from './newton';
+import { KNOWN, openVariance } from './tracking';
+import type { CorrectionOption, FromPlanner, StageReport, ToPlanner } from './protocol';
 import { sandboxSpheres } from './core-ascent';
-import { bPlaneAim, beforeBurn, flownTolerance, measuredClosest, nodeFromAbsBurn, onTarget, prefixPlan, sideOf, stagingOffsets, toAbsBurn, trimTimes } from './transfer';
+import { bPlaneAim, beforeBurn, flownTolerance, measuredClosest, nodeFromAbsBurn, onTarget, prefixPlan, sideOf, stagingOffsets, toAbsBurn } from './transfer';
 
 const DAY = 86400;
 /** Standard gravity (Isp), m/s^2. */
@@ -65,6 +69,12 @@ setPropagator(corePropagator(engine, stats));
 /** The scoring replay in the core: `missionId` '-' flies without events beyond impacts (no spheres, no mission options). */
 const replay = (plan: MissionPlan, missionId: string) => engine.replayFull(plan, missionId, missionById(missionId)?.def ?? null, 1).result;
 const aborts = new Map<number, AbortController>();
+/** What is known of the errors of the plan's flown burns (tracking.ts planningLevels): the next job plans from that. */
+let known: number[] | null = null;
+function setTracking(levels: number[] | null): void {
+  known = levels;
+  engine.setTracking(levels);
+}
 
 function progress(id: number, done: number, total: number, label: string): void {
   post({ type: 'progress', id, done, total, label });
@@ -140,7 +150,7 @@ async function correct(m: Extract<ToPlanner, { type: 'correct' }>): Promise<void
     await correctInner(m);
   } catch (e) {
     if (!(e instanceof StageFailed)) throw e;
-    post({ type: 'correct', id: m.id, ok: false, message: `The corrector failed (${e.message}); the plan was left as it was.`, plan: null, stages: [], measured: null, predicted: null, onTarget: false, ms: 0 });
+    post({ type: 'correct', id: m.id, ok: false, message: `The corrector failed (${e.message}); the plan was left as it was.`, plan: null, stages: [], measured: null, predicted: null, side: null, onTarget: false, ms: 0 });
   }
 }
 
@@ -149,7 +159,7 @@ async function correctInner(m: Extract<ToPlanner, { type: 'correct' }>): Promise
   const { plan, target } = m;
   const i = m.burn;
   const stages: StageReport[] = [];
-  const fail = (message: string) => post({ type: 'correct', id: m.id, ok: false, message, plan: null, stages, measured: null, predicted: null, onTarget: false, ms: performance.now() - t0w });
+  const fail = (message: string) => post({ type: 'correct', id: m.id, ok: false, message, plan: null, stages, measured: null, predicted: null, side: null, onTarget: false, ms: performance.now() - t0w });
   if (!plan.burns[i]) return fail('no such burn');
   const until = beforeBurn(plan, i);
   if (until === null) return fail('this burn starts right at orbit insertion or at the end of the previous burn; move it later to leave room');
@@ -323,107 +333,22 @@ async function correctInner(m: Extract<ToPlanner, { type: 'correct' }>): Promise
   post({
     type: 'correct', id: m.id, ok: true,
     message: meas ? `Closest approach in the replay: ${(meas.altitude / 1e3).toFixed(1)} km altitude${meas.impact ? ' (enters the atmosphere / impacts)' : ''}` : `The replay shows no approach to ${target.body}`,
-    plan: next2, stages, measured: meas ? { ...meas, outcome: rr.outcome } : null, predicted: e2.closest - R, onTarget: onTarget(meas, target.altitude), ms: performance.now() - t0w,
+    plan: next2, stages, measured: meas ? { ...meas, outcome: rr.outcome } : null, predicted: e2.closest - R, side, onTarget: onTarget(meas, target.altitude), ms: performance.now() - t0w,
   });
 }
 
-// -- Correction trims (#171) -------------------------------------------------
-//
-// The corrector designs a burn for the exact flight, but the game flies every burn with its execution error:
-// a departure's ~1 m/s error misses Mars by ~10^5 km. Flight projects plan trajectory correction maneuvers
-// (TCMs) for that; `trims` adds them to the coast after one burn (transfer.ts trimTimes: early, 75 %, late),
-// in time order, each designed from the state actually flown before it (the errors of every earlier burn,
-// earlier trims included). Each trim is an inertial node of the spacecraft whose delta-v vector is solved by
-// Newton steps on the encounter's B-plane (B.T, B.R and the periapsis time), with an altitude secant, as the
-// corrector stages do. The last trim is then iterated against the flight as flown: its own execution error
-// re-rolls with every change of its values, so the residual comes from the scoring replay and the Jacobian
-// from the exact flights (smooth), as in test/helpers/dispersion-repair.ts; the best try is kept.
-
 type V3 = [number, number, number];
-type TrimsResult = Extract<FromPlanner, { type: 'trims' }>;
-type TrimsOut = { ok: boolean; message: string } & Partial<Pick<TrimsResult, 'plan' | 'trims' | 'separation' | 'measured' | 'predicted' | 'onTarget'>>;
-const norm3 = (a: readonly number[]) => Math.hypot(...a);
+type Cov2 = [[number, number], [number, number]];
+type CorrectionResult = Extract<FromPlanner, { type: 'correction' }>;
+type CorrectionOut = { ok: boolean; message: string } & Partial<Pick<CorrectionResult, 'verdict' | 'plan' | 'index' | 'at' | 'dv' | 'precision' | 'separation' | 'tEnc' | 'before' | 'after' | 'options'>>;
+const dot3 = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
-function solve3(J: number[][], e: number[]): V3 | null {
-  const det = (m: number[][]) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
-  const d = det(J);
-  if (!(Math.abs(d) > 0)) return null;
-  return [0, 1, 2].map((c) => det(J.map((row, i) => row.map((v, j) => (j === c ? e[i] : v)))) / d) as V3;
+/** Covariance of B-plane points over the band's flights, whose errors are at BAND_SIGMAS (as pass.ts passCovariance). */
+function cov2(bs: readonly (readonly [number, number])[]): Cov2 {
+  const m = [0, 1].map((k) => bs.reduce((s, b) => s + b[k], 0) / Math.max(1, bs.length));
+  const el = (i: number, j: number) => bs.reduce((s, b) => s + (b[i] - m[i]) * (b[j] - m[j]), 0) / Math.max(1, bs.length) / (BAND_SIGMAS * BAND_SIGMAS);
+  return [[el(0, 0), el(0, 1)], [el(1, 0), el(1, 1)]];
 }
-
-/** f, or null when it throws (a trial through the body) or is not finite. */
-function tryF(f: (x: V3) => number[], x: V3): number[] | null {
-  try {
-    const r = f(x);
-    return r.every(Number.isFinite) ? r : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Forward-difference Jacobian of f at x (fx = f(x)), step h m/s; null if a trial fails. */
-function jacobian(f: (x: V3) => number[], x: V3, fx: number[], h: number): number[][] | null {
-  const J = fx.map(() => [0, 0, 0]);
-  for (let i = 0; i < 3; i++) {
-    const xi = x.slice() as V3;
-    xi[i] += h;
-    const fi = tryF(f, xi);
-    if (!fi) return null;
-    for (let k = 0; k < fx.length; k++) J[k][i] = (fi[k] - fx[k]) / h;
-  }
-  return J;
-}
-
-/**
- * Minimum-norm Gauss-Newton on f(x) = 0 (3 unknowns, 2 or 3 equations), slightly damped (Levenberg) and with
- * each step capped at `cap` m/s, backtracking while |f| does not drop; stops below tol. The damping keeps a
- * nearly singular case (a transfer near 180 degrees, where an out-of-plane miss is expensive to fix early)
- * from taking absurd steps: such a trim fixes what it cheaply can and leaves the rest to the next one.
- */
-function newton3(f: (x: V3) => number[], x0: V3, tol: number, maxIt = 15, h = 0.01, cap = 100): { x: V3; f: number[]; miss: number; iterations: number } | null {
-  let x = x0;
-  let fx = tryF(f, x);
-  if (!fx) return null;
-  let it = 0;
-  for (; it < maxIt && norm3(fx) > tol; it++) {
-    const J = jacobian(f, x, fx, h);
-    const dx = J && minNormStep(J, fx);
-    if (!dx) break;
-    const n = norm3(dx);
-    if (n > cap) for (let i = 0; i < 3; i++) dx[i] *= cap / n;
-    let a = 1;
-    let accepted = false;
-    for (let ls = 0; ls < 10; ls++, a /= 2) {
-      const xn = [x[0] + a * dx[0], x[1] + a * dx[1], x[2] + a * dx[2]] as V3;
-      const fn = tryF(f, xn);
-      if (fn && norm3(fn) < norm3(fx)) {
-        x = xn;
-        fx = fn;
-        accepted = true;
-        break;
-      }
-    }
-    if (!accepted) break;
-  }
-  return { x, f: fx, miss: norm3(fx), iterations: it };
-}
-
-/** dx = -J^T (J J^T + mu I)^-1 f, mu = 1e-9 of the largest diagonal of J J^T; null if singular. */
-function minNormStep(J: number[][], f: number[]): V3 | null {
-  const m = f.length;
-  const A = J.map((ri) => J.map((rj) => ri[0] * rj[0] + ri[1] * rj[1] + ri[2] * rj[2]));
-  const mu = 1e-9 * Math.max(...A.map((r, i) => r[i]));
-  for (let i = 0; i < m; i++) A[i][i] += mu;
-  let lam: number[] | null;
-  if (m === 3) lam = solve3(A, f.map((v) => -v));
-  else {
-    const d = A[0][0] * A[1][1] - A[0][1] * A[1][0];
-    lam = Math.abs(d) > 0 ? [(-f[0] * A[1][1] + f[1] * A[0][1]) / d, (-f[1] * A[0][0] + f[0] * A[1][0]) / d] : null;
-  }
-  if (!lam) return null;
-  return [0, 1, 2].map((k) => J.reduce((s, row, q) => s + row[k] * lam![q], 0)) as V3;
-}
-
 /**
  * Engine of the stage active at mission time t that fires a trim: the one with the smallest cutoff error
  * (thrust x sigma / mass, as plan.ts burnPrecision), among those that give at least 0.01 m/s^2 (a 30 m/s trim
@@ -441,242 +366,321 @@ function trimEngine(plan: MissionPlan, t: number, mass: number): number {
   return best;
 }
 
-async function trims(m: Extract<ToPlanner, { type: 'trims' }>): Promise<void> {
+// -- The next correction (#207) ----------------------------------------------
+//
+// One trajectory correction toward the next encounter, from the best estimate of the flight (tracking.ts: never the true
+// path, never an error still to come), at the time the player picks. Its delta-v vector is solved by Newton steps on the
+// encounter's B-plane (B.T, B.R), with an altitude secant, as the corrector's stages do. With it come the numbers to
+// decide by: how far off the pass can be without it and with it (pass.ts: 95 %, from what tracking has left open and the
+// correction's own execution error), and the same for later times, since waiting makes the picture sharper and the
+// correction dearer.
+
+async function correction(m: Extract<ToPlanner, { type: 'correction' }>): Promise<void> {
   const t0w = performance.now();
   const log: string[] = [];
-  const done = (o: TrimsOut) =>
-    post({ type: 'trims', id: m.id, ok: o.ok, message: o.message, plan: o.plan ?? null, trims: o.trims ?? [], separation: o.separation ?? null, measured: o.measured ?? null, predicted: o.predicted ?? null, onTarget: o.onTarget ?? false, log, ms: performance.now() - t0w });
+  const done = (o: CorrectionOut) =>
+    post({ type: 'correction', id: m.id, ok: o.ok, message: o.message, verdict: o.verdict ?? null, plan: o.plan ?? null, index: o.index ?? -1, at: o.at ?? NaN, dv: o.dv ?? NaN, precision: o.precision ?? NaN, separation: o.separation ?? null, tEnc: o.tEnc ?? NaN, before: o.before ?? null, after: o.after ?? null, options: o.options ?? [], log, ms: performance.now() - t0w });
   try {
-    await trimsInner(m, log, done);
+    await correctionInner(m, log, done);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     if (!(e instanceof StageFailed) && !/underflow/.test(msg)) throw e;
-    done({ ok: false, message: `The trims could not be solved (${/underflow/.test(msg) ? 'a trial trajectory ran into the body' : msg}); the plan was left as it was.` });
+    done({ ok: false, message: `The correction could not be solved (${/underflow/.test(msg) ? 'a trial trajectory ran into the body' : msg}); the plan was left as it was.` });
   }
 }
 
-async function trimsInner(m: Extract<ToPlanner, { type: 'trims' }>, log: string[], done: (o: TrimsOut) => void): Promise<void> {
-  const { target } = m;
-  let plan = m.plan;
-  const a = plan.burns[m.after];
-  if (!a) return done({ ok: false, message: 'no such burn' });
+async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, log: string[], done: (o: CorrectionOut) => void): Promise<void> {
+  const { target, now } = m;
   const bi = bodyIdx(target.body);
+  const name = BODY_DATA[bi].name;
   const R = BODY_DATA[bi].referenceRadius;
   const mu = ephem.gm[bi];
   const spheres = sandboxSpheres();
   if (!spheres) throw new Error('the sandbox spheres need the core (installAscentCore)');
   const soi = spheres.find((s) => s.body === target.body)?.radius ?? 1e9;
-  const rtol = Math.min(plan.rtol, 1e-11);
-  const epoch = plan.epoch;
-  const aEnd = epoch + a.start + a.duration;
-  const nextB = plan.burns[m.after + 1];
-  const tEnd0 = nextB ? epoch + nextB.start : Math.max(epoch + plan.duration, (target.tArr ?? 0) + 30 * DAY);
-  progress(m.id, 0, 5, 'the encounter as flown (replay)');
-  await yieldNow();
-  // The encounter as the plan flies now (errors included).
-  const s0 = stateBefore(plan, m.after + 1, aEnd - epoch + 600);
-  const enc0 = flyToTarget(ephem, bi, s0.y, s0.t, tEnd0, target.tArr ?? tEnd0, [], { searchFrom: s0.t, rtol });
-  if (!Number.isFinite(enc0.tClosest)) return done({ ok: false, message: `no approach to ${target.body} found after burn #${m.after + 1}` });
-  let T = enc0.tClosest;
-  if (nextB && epoch + nextB.start < T) return done({ ok: false, message: `burn #${m.after + 2} comes before the encounter with ${target.body}: trims go in the coast that ends at the encounter, so add them before adding later burns` });
-  log.push(`as flown before the trims: closest ${((enc0.closest - R) / 1e3).toFixed(0)} km altitude at ${new Date(Date.UTC(2000, 0, 1, 12) + T * 1000).toISOString().slice(0, 16)}`);
-  // The spacecraft fires the trims: drop a lower stage a day after the burn (a tenth of the coast if shorter).
-  let separation: number | null = null;
-  const stages = vehicleStages(plan);
-  const sc = stages.length - 1;
-  let from = aEnd + 600;
-  if (stageAt(plan, from + 3600 - epoch) < sc) {
-    const tSep = aEnd - epoch + Math.min(DAY, 0.1 * (T - aEnd));
-    const sp = addSeparation(plan, tSep);
-    if ('error' in sp) log.push(`no separation before the trims (${sp.error}); the active stage fires them`);
-    else {
-      plan = sp.plan;
-      separation = tSep;
-      from = epoch + tSep + 600;
-      log.push(`separation at +${(tSep / DAY).toFixed(2)} d: the spacecraft fires the trims`);
-    }
-  }
-  const planned = trimTimes(from, T);
-  if (!planned.length) return done({ ok: false, message: `the coast to ${target.body} is too short for correction trims` });
-  // A trim misses by about its cutoff error times the time left (sigma x lead). When the late trim's share of
-  // that is above 40 % of the tolerance (a big engine, or a tight request), add final trims closer in, each
-  // an eighth of the lead before (not under two hours), until it is not.
-  const sFrom = stateBefore(plan, m.after + 1, from - epoch);
-  const kFrom = stageAt(plan, from - epoch + 60);
-  const sigma = burnPrecision(vehicleStages(plan)[kFrom].engines[trimEngine(plan, from - epoch + 60, sFrom.y[6])], sFrom.y[6], 0).along;
-  const tol = flownTolerance(target.altitude);
-  const pre = planned.slice(0, -1);
-  const leads = [T - planned[planned.length - 1]];
-  for (let L = leads[0]; sigma * L > 0.4 * tol && L > 7200 && leads.length < 4; leads.push(L)) L = Math.max(7200, (0.4 * tol) / sigma, L / 8);
-  const n = pre.length + leads.length;
-  log.push(`${n} trims planned (1-sigma cutoff error of the trims about ${sigma.toFixed(2)} m/s; last ${(leads[leads.length - 1] / 3600).toFixed(1)} h before the encounter)`);
   const want = R + target.altitude;
-  const tEnd = (t: number) => (nextB ? Math.min(epoch + nextB.start, t + 60 * DAY) : t + 60 * DAY);
-  const added: { index: number; t: number; dv: number }[] = [];
-  let side = target.theta;
-  let predicted: number | null = null;
-  let prevT = from;
-  for (let j = 0; j < n; j++) {
-    const last = j === n - 1;
-    // The arrival time is free in the trims' solves, so the encounter moves a little: the late trims keep their
-    // lead on the encounter as now designed, not on the one first found.
-    const tt = Math.max(j < pre.length ? pre[j] : T - leads[j - pre.length], prevT + 600);
-    prevT = tt;
-    if (!(tt < T - 600)) throw new StageFailed(`trim ${j + 1} would come after the encounter`);
-    progress(m.id, 1 + j, n + 2, `trim ${j + 1} of ${n}`);
-    await yieldNow();
-    const base = plan;
-    const nBefore = base.burns.filter((b) => epoch + b.start < tt).length;
-    const prevEnd = nBefore > 0 ? base.burns[nBefore - 1].start + base.burns[nBefore - 1].duration : simulationStartOffset(base.start);
-    const until = tt - epoch - Math.min(600, (tt - epoch - prevEnd) / 2);
-    const { y: y0, t: t0 } = stateBefore(base, nBefore, until);
-    const eng = trimEngine(base, tt - epoch, y0[6]);
-    const withX = (x: V3) => addNode(base, { t: tt - epoch, dv: [x[0], x[1], x[2]], frame: { kind: 'inertial' }, engine: eng });
-    const k = withX([0.01, 0, 0]).index;
-    const dry = stageCutoffMass(withX([0.01, 0, 0]).plan, k);
-    const burnsOf = (x: V3): Burn[] => (norm3(x) < 1e-9 ? [] : [toAbsBurn(withX(x).plan, k, bodyIdx) as Burn]);
-    // A trial that runs into the body cannot be flown (the propagator stops): it counts as no encounter.
-    const fly = (x: V3, tq: number) => {
-      try {
-        return flyToTarget(ephem, bi, y0, t0, tEnd(T), tq, burnsOf(x), { searchFrom: tt + 600, rtol, dryMass: dry });
-      } catch {
-        return { closest: NaN, tClosest: NaN };
-      }
-    };
+  const old = m.replace !== null ? m.plan.burns[m.replace] : undefined;
+  if (old && old.seed !== undefined) return done({ ok: false, message: 'That burn has already been flown.' });
+  const oldAt = old ? nodesOf(m.plan)[m.replace!].node.t : null;
+  const { now: _now, ...unclocked } = old ? removeNode(m.plan, m.replace!) : m.plan;
+  void _now;
+  const whole: MissionPlan = unclocked;
+  const epoch = whole.epoch;
+  const flown = whole.burns.filter((b) => b.seed !== undefined);
+  const lastFlown = flown[flown.length - 1];
+  const earliest = Math.max(now, lastFlown ? lastFlown.start + lastFlown.duration : simulationStartOffset(whole.start));
+  const sc = vehicleStages(whole).length - 1;
+  const soonest = earliest + (stageAt(whole, earliest + 600) < sc ? 1200 : 600);
+  let at = Math.max(m.at ?? oldAt ?? soonest, soonest);
+  const rtol = Math.min(whole.rtol, 1e-11);
+  const ahead = whole.burns.slice(flown.length);
+  const sooner = ahead.find((b) => b.start < at);
+  if (sooner) return done({ ok: false, message: `${old ? 'Another burn' : `Burn #${whole.burns.indexOf(sooner) + 1}`} fires before then. A correction starts from a known flight: choose an earlier time, or fly that burn first.` });
+
+  progress(m.id, 0, 4, 'the flight as it is known now');
+  await yieldNow();
+  // The encounter with no further burns, by the estimate. The flight has to reach it: the plan may end before.
+  const tFar = Math.max(epoch + whole.duration, (target.tArr ?? 0) + 30 * DAY);
+  const coast: MissionPlan = { ...whole, burns: flown, separations: (whole.separations ?? []).filter((s) => s.time <= earliest), duration: tFar - epoch, ...(flown.length ? { now: Math.min(now, tFar - epoch) } : {}) };
+  if (whole.separations === undefined) delete (coast as { separations?: unknown }).separations;
+  const est = engine.replayFull(coast, m.missionId, missionById(m.missionId)?.def ?? null, 2);
+  const tA = epoch + earliest;
+  // The pass to aim at: the one nearest the planned date, else the first one ahead.
+  const passes = est.result.events.filter((e) => e.body === target.body && e.t > tA + 600 && (e.kind === 'periapsis' || e.kind === 'impact' || e.kind === 'atmosphere-entry'));
+  const tWant = target.tArr;
+  const pass = tWant !== null ? [...passes].sort((a, b) => Math.abs(a.t - tWant) - Math.abs(b.t - tWant))[0] : passes[0];
+  let T0 = pass?.t ?? NaN;
+  if (!pass) {
+    const s = stateBefore(coast, flown.length, earliest + 60);
+    T0 = flyToTarget(ephem, bi, s.y, s.t, tWant !== null ? tWant + 30 * DAY : tFar, tWant ?? tFar, [], { searchFrom: s.t + 600, rtol }).tClosest;
+  }
+  if (!Number.isFinite(T0) || T0 < tA + 1800) return done({ ok: false, message: `No approach to ${name} found ahead: a correction needs a flight that gets near it. Plan a burn toward it first.` });
+  if (!(epoch + at < T0 - 900)) return done({ ok: false, message: `That is too late: the closest approach to ${name} comes first.` });
+  const between = ahead.find((b) => epoch + b.start < T0 - 1.5 * stagingOffsets(soi, 3000).first && epoch + b.start < T0 - 6 * 3600);
+  if (between) return done({ ok: false, message: `Burn #${m.plan.burns.indexOf(between) + 1} is planned before the encounter with ${name}. Re-aim that burn instead, or remove it first.` });
+
+  // What tracking has left open: the pass over the band's flights, and how much of it later times still leave.
+  const levels = known ?? [];
+  const from = levels.findIndex((l) => l !== KNOWN);
+  const open = levels.filter((l) => l !== KNOWN).length;
+  const earth = bodyIdx('earth');
+  const relEarth = engine.relative(earth, tA - 3600, T0, 20_000);
+  const left = (ts: readonly number[]) => (open ? openVariance(relEarth, epoch + now, ts.map((t) => epoch + t)) : ts.map(() => 0));
+  const relEst = engine.relative(bi, Math.max(tA, T0 - 10 * DAY), T0 + 10 * DAY, 4000);
+  const p0 = passState(relEst, T0);
+  const b0 = p0 && aimPoint(p0.r, p0.v, mu);
+  if (!p0 || !b0 || !Number.isFinite(b0.w)) return done({ ok: false, message: `The flight is in orbit around ${name}, not on its way to a pass. Plan the burn by hand.` });
+  /** Speed of the approach far out (about the body), m/s. */
+  const speed = Math.sqrt(Math.max(2 * b0.e, 100 ** 2));
+  const far = tWant !== null && Math.hypot(...p0.r) > 3 * soi;
+  const alt0 = pass ? (pass.kind !== 'periapsis' ? periapsisRadius(cross3(p0.r, p0.v), b0.e, mu) - R : pass.altitude) : Math.hypot(...p0.r) - R;
+  let cov0: Cov2 = [[0, 0], [0, 0]];
+  if (open) {
+    const runs = bandRuns(open);
+    const bs: [number, number][] = [];
+    for (let r = 0; r < runs; r++) {
+      if (!engine.cone(coast, from, r, T0 + 10 * DAY, 400_000, 2, runs)) continue;
+      const q = passState(engine.relative(bi, Math.max(tA, T0 - 20 * DAY), T0 + 10 * DAY, 4000), T0);
+      const b = q && aimPoint(q.r, q.v, mu);
+      // (In the estimate's scale, should one flight be just bound and another not.)
+      if (b && Number.isFinite(b.bt)) bs.push([(b.bt * b.w) / b0.w, (b.br * b.w) / b0.w]);
+      if (r % 4 === 3) await yieldNow();
+    }
+    cov0 = cov2(bs);
+  }
+  const w2 = b0.w * b0.w;
+  const oddsAt = (b: readonly [number, number], altitude: number, c: Cov2, asked: number) =>
+    passOdds({ h: [b0.w * b[0], b0.w * b[1], 0], e: b0.e, altitude }, [[w2 * c[0][0], w2 * c[0][1], 0], [w2 * c[1][0], w2 * c[1][1], 0], [0, 0, 0]], mu, R, asked);
+  const seen = oddsAt([b0.bt, b0.br], alt0, cov0, alt0);
+  const side = target.theta ?? sideOf(b0.bt, b0.br);
+  const aim0 = bPlaneAim(aimDistance(want, b0, mu), side);
+  /** What the miss is about to cost after the pass, toward the next stop. */
+  const later = (b: readonly [number, number], c: Cov2) => (m.nextStop === null ? null : makeUp({ bt: b[0], br: b[1], w: b0.w, e: b0.e }, aim0, c, mu));
+  const before = { later: later([b0.bt, b0.br], cov0), altitude: alt0, t: T0, within: seen.within, off: oddsAt([b0.bt, b0.br], alt0, cov0, target.altitude).within, hit: seen.hit };
+  log.push(`estimate: ${(alt0 / 1e3).toFixed(0)} km altitude ±${(before.within / 1e3).toFixed(0)} km at +${((T0 - epoch) / DAY).toFixed(2)} d`);
+
+  /** The flight with a burn of delta-v x (ICRF) at mission time tt. */
+  const setup = (tt: number) => {
+    let base: MissionPlan = { ...whole, burns: flown, duration: tFar - epoch };
+    let separation: number | null = null;
+    if (stageAt(base, tt) < sc) {
+      const tSep = Math.max(earliest + 60, tt - 600);
+      const sp = addSeparation(base, tSep);
+      if (!('error' in sp)) { base = sp.plan; separation = tSep; }
+    }
+    const until = tt - Math.min(300, (tt - earliest) / 2);
+    const { y: y0, t: t0 } = stateBefore({ ...base, ...(flown.length ? { now: Math.min(now, until) } : {}) }, flown.length, until);
+    const eng = trimEngine(base, tt, y0[6]);
+    const withX = (x: V3) => addNode(base, { t: tt, dv: [x[0], x[1], x[2]], frame: { kind: 'inertial' }, engine: eng });
+    const one = withX([0.01, 0, 0]);
+    const dry = stageCutoffMass(one.plan, one.index);
+    const burnsOf = (x: V3): Burn[] => (norm3(x) < 1e-9 ? [] : [toAbsBurn(withX(x).plan, one.index, bodyIdx) as Burn]);
     const rel = (x: V3, tq: number) => {
       const yq = flyToTarget(ephem, bi, y0, t0, tq, tq, burnsOf(x), { rtol, dryMass: dry }).y;
       const b = new Float64Array(6);
       ephem.bodyState(bi, tq, b);
-      return { r: [yq[0] - b[0], yq[1] - b[1], yq[2] - b[2]] as V3, v: [yq[3] - b[3], yq[4] - b[4], yq[5] - b[5]] as V3 };
+      return aimPoint([yq[0] - b[0], yq[1] - b[1], yq[2] - b[2]], [yq[3] - b[3], yq[4] - b[4], yq[5] - b[5]], mu);
     };
-    const bRes = (Tb: number, Tp: number, aim: { bt: number; br: number }, slack = 3 * DAY) => (x: V3) => {
-      const s = rel(x, Tb);
-      const p = bPlane(s.r, s.v, mu);
-      // The arrival time is left free (2 equations, minimum-norm step): near a 180-degree transfer, holding it
-      // makes the out-of-plane correction nearly singular. Receding solutions are ruled out by Tp: the pass
-      // must stay within a few days of it.
-      if (!(Math.abs(Tb + p.dtPeri - Tp) < slack)) return [NaN, NaN];
-      return [p.bt - aim.bt, p.br - aim.br];
+    const offset = (x: V3, tq: number): number[] => {
+      const yq = flyToTarget(ephem, bi, y0, t0, tq, tq, burnsOf(x), { rtol, dryMass: dry }).y;
+      const b = new Float64Array(6);
+      ephem.bodyState(bi, tq, b);
+      // (Aimed beside the body, as the corrector does: a trial must not fly through it.)
+      return [yq[0] - b[0], yq[1] - b[1] + 10 * R * Math.sin(OBLIQUITY), yq[2] - b[2] - 10 * R * Math.cos(OBLIQUITY)];
     };
+    const fly = (x: V3, T: number) => {
+      const span = T - epoch - tt;
+      for (const past of [Math.min(10 * DAY, 0.5 * span), 0.05 * span]) {
+        try {
+          return flyToTarget(ephem, bi, y0, t0, T + past, T, burnsOf(x), { searchFrom: epoch + tt + 600, rtol, dryMass: dry });
+        } catch { /* it ends in a body: less far */ }
+      }
+      // Into this one: the pass it would make, from a little before.
+      const p = rel(x, T - Math.min(stagingOffsets(soi, speed).second, 0.25 * span));
+      const b = p.w * Math.hypot(p.bt, p.br);
+      return { closest: periapsisRadius([b, 0, 0], p.e, mu), tClosest: T - Math.min(stagingOffsets(soi, speed).second, 0.25 * span) + p.dtPeri };
+    };
+    /** B-plane miss at Tb; the arrival time is free unless `hold` (near a 180-degree transfer holding it is nearly singular). */
+    const res = (Tb: number, Tp: number, aim: { bt: number; br: number }, hold: boolean) => (x: V3) => {
+      const p = rel(x, Tb);
+      if (!(Math.abs(Tb + p.dtPeri - Tp) < Math.max(3 * DAY, 0.2 * (Tp - epoch - tt)))) return [NaN, NaN];
+      return hold ? [p.bt - aim.bt, p.br - aim.br, speed * (Tb + p.dtPeri - Tp)] : [p.bt - aim.bt, p.br - aim.br];
+    };
+    const precision = burnPrecision(vehicleStages(base)[stageAt(base, tt)].engines[eng], y0[6], 0).along;
+    return { base, separation, withX, rel, offset, fly, res, eng, mass: y0[6], stage: stageAt(base, tt), precision };
+  };
+  type Setup = ReturnType<typeof setup>;
+  /** First stage: the B-plane well before the encounter. Enough for the numbers of a later correction. */
+  const coarse = (s: Setup, tt: number, hold: boolean, aimAt: (Tb: number) => { bt: number; br: number } = () => aim0) => {
+    const off = stagingOffsets(soi, speed).first;
+    let T = hold ? tWant! : T0;
     let x: V3 = [0, 0, 0];
-    let e = fly(x, T);
-    // On a collision course the flight cannot be flown through the pass: keep the encounter time as designed
-    // (the B-plane stages fly only to a few hours before it).
-    if (Number.isFinite(e.tClosest)) T = e.tClosest;
-    else if (j === 0) throw new StageFailed(`trim ${j + 1}: no approach to ${target.body}`);
-    const sv = (() => {
-      for (const lead of [Math.min(2 * 3600, 0.5 * (T - tt)), Math.min(12 * 3600, 0.75 * (T - tt)), 0.9 * (T - tt)]) {
-        try {
-          return rel(x, T - lead);
-        } catch { /* into the body: further out */ }
-      }
-      return null;
-    })();
-    if (!sv) throw new StageFailed(`trim ${j + 1}: the approach to ${target.body} cannot be flown`);
-    const vinf = bPlane(sv.r, sv.v, mu);
-    if (!Number.isFinite(vinf.vinf)) throw new StageFailed(`trim ${j + 1}: the approach to ${target.body} is not hyperbolic`);
-    if (side === null) side = sideOf(vinf.bt, vinf.br);
-    const offs = stagingOffsets(soi, vinf.vinf);
-    const aim1 = bPlaneAim(bForPeriapsis(want, vinf.vinf, mu), side);
-    // B-plane stages at least halfway from the trim to the encounter (a late trim comes after T - offs.first).
-    const bTime = (off: number) => Math.max(T - off, tt + 0.5 * (T - tt));
-    const r1 = newton3(bRes(bTime(offs.first), T, aim1, Math.max(3 * DAY, 0.2 * (T - tt))), x, 1e3);
-    if (!r1) throw new StageFailed(`trim ${j + 1}: B-plane stage failed`);
-    log.push(`trim ${j + 1} B-plane ${((T - bTime(offs.first)) / 3600).toFixed(0)} h out: miss ${(r1.miss / 1e3).toFixed(1)} km after ${r1.iterations} iterations, ${norm3(r1.x).toFixed(2)} m/s`);
-    x = r1.x;
-    e = fly(x, T);
-    if (!Number.isFinite(e.tClosest)) throw new StageFailed(`trim ${j + 1}: lost the encounter`);
-    T = e.tClosest;
-    log.push(`trim ${j + 1}: encounter ${(e.closest / 1e3).toFixed(0)} km at +${((T - epoch) / DAY).toFixed(2)} d`);
-    // Close in: B-plane a few hours out, then an altitude secant on |B| against the flown periapsis.
-    const Tb = bTime(offs.second);
-    const s2 = rel(x, Tb);
-    const vinf2 = bPlane(s2.r, s2.v, mu).vinf;
-    let bMag = bForPeriapsis(want, Number.isFinite(vinf2) ? vinf2 : vinf.vinf, mu);
-    const tried: { b: number; rp: number; x: V3; miss: number }[] = [];
-    for (let q = 0; q < 7; q++) {
-      const rq = newton3(bRes(Tb, T, bPlaneAim(bMag, side)), x, 200);
-      if (!rq) break;
-      const eq = fly(rq.x, T);
-      if (!Number.isFinite(eq.closest)) break;
-      tried.push({ b: bMag, rp: eq.closest, x: rq.x, miss: rq.miss });
-      const byErr = [...tried].sort((u, w) => Math.abs(u.rp - want) - Math.abs(w.rp - want));
-      const [p0, p1] = byErr;
-      if (Math.abs(p0.rp - want) < Math.max(500, 0.002 * target.altitude)) break;
-      const slope = p1 && p1.rp !== p0.rp ? (p1.b - p0.b) / (p1.rp - p0.rp) : p0.b / p0.rp;
-      bMag = Math.max(0.2 * p0.b, Math.min(5 * p0.b, p0.b - slope * (p0.rp - want)));
-      x = p0.x;
+    if (far) {
+      // Nowhere near: first to the body at the planned date, then the aim point.
+      const r = newton3((u) => s.offset(u, tWant!), x, Math.min(20000e3, soi / 10), 25, 0.01, 300);
+      log.push(`far stage: ${r ? `${(r.miss / 1e3).toFixed(0)} km after ${r.iterations}, ${norm3(r.x).toFixed(1)} m/s` : 'failed'}`);
+      if (!r || r.miss > soi) return null;
+      x = r.x;
+      T = tWant!;
     }
-    const best = [...tried].sort((u, w) => Math.abs(u.rp - want) - Math.abs(w.rp - want))[0];
-    if (!best) throw new StageFailed(`trim ${j + 1}: the close-in stage failed`);
-    x = best.x;
-    predicted = best.rp - R;
-    // Earlier trims may leave a miss for the next one; the last one is judged as flown (onTarget).
-    if (last && Math.abs(best.rp - want) > tol) log.push(`trim ${j + 1}: the exact flight reaches only ${(predicted / 1e3).toFixed(1)} km altitude`);
-    log.push(`trim ${j + 1} at +${((tt - epoch) / DAY).toFixed(2)} d: ${norm3(x).toFixed(3)} m/s, exact flight ${(predicted / 1e3).toFixed(1)} km`);
-    if (last) {
-      // Against the flight as flown: residual from the scoring replay (the trim's own error included), Jacobian from exact flights.
-      progress(m.id, n + 1, n + 2, 'last trim against the flight as flown');
-      await yieldNow();
-      const aim = bPlaneAim(best.b, side);
-      const fEx = bRes(Tb, T, aim);
-      const fx = tryF(fEx, x);
-      const J = fx && jacobian(fEx, x, fx, 0.01);
-      const actual = (u: V3) => {
-        try {
-          return actualOnce(u);
-        } catch {
-          return { f: [NaN, NaN], err: Infinity, rp: NaN };
-        }
-      };
-      const actualOnce = (u: V3) => {
-        const p = withX(u).plan;
-        const st = stateBefore(p, k + 1, Tb - epoch);
-        const b = new Float64Array(6);
-        ephem.bodyState(bi, st.t, b);
-        const r: V3 = [st.y[0] - b[0], st.y[1] - b[1], st.y[2] - b[2]];
-        const v: V3 = [st.y[3] - b[3], st.y[4] - b[4], st.y[5] - b[5]];
-        const pb = bPlane(r, v, mu);
-        const rp = flyToTarget(ephem, bi, st.y, st.t, st.t + 2 * offs.second + DAY, T, [], { rtol }).closest;
-        return { f: [pb.bt - aim.bt, pb.br - aim.br], err: Math.abs(rp - want), rp };
-      };
-      let top = { x, ...actual(x) };
-      if (!J) log.push('  no Jacobian for the as-flown iteration');
-      // Newton steps from the best try so far; a step that does no better is shortened for the next try (each
-      // try flies different values, so a different error: the iteration ends at that noise floor).
-      let step = 1;
-      for (let it = 0; it < 12 && J && top.err > 0.5 * tol; it++) {
-        if (!top.f.every(Number.isFinite)) break;
-        const dx = minNormStep(J, top.f);
-        if (!dx) break;
-        const xn = [top.x[0] + step * dx[0], top.x[1] + step * dx[1], top.x[2] + step * dx[2]] as V3;
-        const cur = { x: xn, ...actual(xn) };
-        log.push(`  as flown try ${it + 1}: ${norm3(xn).toFixed(3)} m/s, passes at ${((cur.rp - R) / 1e3).toFixed(1)} km`);
-        if (cur.err < top.err) {
-          top = cur;
-          step = 1;
-        } else step *= 0.6;
-      }
-      x = top.x;
-      log.push(`last trim as flown: ${norm3(x).toFixed(3)} m/s, passes at ${((top.rp - R) / 1e3).toFixed(1)} km`);
+    for (let k = 0; ; k++) {
+      const Tb = Math.max(Math.min(hold ? T0 : T, T) - off, epoch + tt + 0.5 * (T - epoch - tt));
+      const f = s.res(Tb, T, aimAt(Tb), hold);
+      const r = newton3(f, x, 1e3);
+      if (!r) return null;
+      x = r.x;
+      // Bringing in a far miss moves the encounter by hours or days: aim again across the approach as it is now.
+      const T1 = Tb + s.rel(x, Tb).dtPeri;
+      if (!hold && k < 4 && Math.abs(T1 - T) > 0.1 * off) { T = T1; continue; }
+      // (Progress stalls on the noise floor below a kilometer or so; far above it there is no solution.)
+      if (r.miss > 0.05 * want) { log.push(`B-plane ${((T - Tb) / 3600).toFixed(0)} h out: ${(r.miss / 1e3).toFixed(0)} km off, ${norm3(x).toFixed(1)} m/s`); return null; }
+      const J = jacobian((u) => f(u).slice(0, 2), x, r.f.slice(0, 2), 0.01);
+      return J && { x, J, T: hold ? T : T1, Tb };
     }
-    const w = withX(x);
-    plan = w.plan;
-    added.push({ index: w.index, t: tt, dv: norm3(x) });
-    // Later trims (and the next burn) shift index: keep the earlier trims' indices right.
-    for (const q of added.slice(0, -1)) if (q.index >= w.index) q.index++;
-  }
-  if (plan.epoch + plan.duration < T + DAY) plan = { ...plan, duration: T + 2 * DAY - plan.epoch };
-  progress(m.id, n + 2, n + 2, 'replaying the trimmed plan');
+  };
+  /** Covariance of the pass left by the correction's own execution error. */
+  const ownError = (s: Setup, J: number[][], x: V3): Cov2 => {
+    const n = norm3(x);
+    const u = n > 0 ? x.map((v) => v / n) : [1, 0, 0];
+    const p = burnPrecision(vehicleStages(s.base)[s.stage].engines[s.eng], s.mass, n);
+    const a2 = p.along * p.along, c2 = p.across * p.across;
+    const S = [0, 1, 2].map((i) => [0, 1, 2].map((j) => c2 * (i === j ? 1 : 0) + (a2 - c2) * u[i] * u[j]));
+    const el = (i: number, j: number) => [0, 1, 2].reduce((q, a) => q + [0, 1, 2].reduce((w, b) => w + J[i][a] * S[a][b] * J[j][b], 0), 0);
+    return [[el(0, 0), el(0, 1)], [el(1, 0), el(1, 1)]];
+  };
+  const aimB: [number, number] = [aim0.bt, aim0.br];
+  const oddsAfter = (altitude: number, c: Cov2) => oddsAt(aimB, altitude, c, target.altitude);
+  const plus = (a: Cov2, b: Cov2, k: number): Cov2 => [[a[0][0] + k * b[0][0], a[0][1] + k * b[0][1]], [a[1][0] + k * b[1][0], a[1][1] + k * b[1][1]]];
+
+  progress(m.id, 1, 4, 'the correction');
   await yieldNow();
-  const rr = replay(plan, m.missionId);
-  const meas = measuredClosest(rr.events, target.body, aEnd);
-  const hit = onTarget(meas, target.altitude);
-  done({
-    ok: true,
-    message: meas ? `With ${added.length} trims, the closest approach as flown is ${(meas.altitude / 1e3).toFixed(1)} km altitude${meas.impact ? ' (enters the atmosphere / impacts)' : ''}` : `The replay shows no approach to ${target.body}`,
-    plan, trims: added, separation, measured: meas ? { ...meas, outcome: rr.outcome } : null, predicted, onTarget: hit,
-  });
+  let s = setup(at);
+  let c = coarse(s, at, false);
+  if (!c) throw new StageFailed(Math.hypot(...p0.r) > 3 * soi ? `the flight goes nowhere near ${name}, and no small burn changes that: plan a transfer first` : `no burn at that time brings the pass to ${(target.altitude / 1e3).toFixed(0)} km; try another time or another pass side`);
+  // With another stop after this one, arriving at the planned time is worth what being late there would cost to make up.
+  let hold = false;
+  if (m.nextStop !== null && tWant !== null && m.nextStop > tWant + DAY) {
+    const free = s.fly(c.x, T0);
+    const late = Math.abs((Number.isFinite(free.tClosest) ? free.tClosest : T0) - tWant);
+    const onTime = late > 60 ? coarse(s, at, true) : null;
+    const makeUp = (speed * late) / (m.nextStop - tWant);
+    log.push(`arrival ${(late / 3600).toFixed(2)} h off the plan, about ${makeUp.toFixed(2)} m/s to make up later; on time ${onTime ? norm3(onTime.x).toFixed(2) : '-'} against ${norm3(c.x).toFixed(2)} m/s`);
+    if (onTime && norm3(onTime.x) < norm3(c.x) + makeUp) { c = onTime; hold = true; }
+  }
+  // It must not ignite before the clock (a long burn centered soon after now).
+  const node = () => nodesOf(s.withX(c!.x).plan)[s.withX(c!.x).index];
+  for (let k = 0; k < 4; k++) {
+    const lag = earliest + (s.separation !== null ? 120 : 30) - node().burn.start;
+    if (norm3(c.x) < 0.01 || lag <= 0) break;
+    at += lag + 60;
+    s = setup(at);
+    c = coarse(s, at, hold);
+    if (!c) throw new StageFailed('no burn this soon reaches it; choose a later time');
+  }
+  // Close in: the B-plane a few hours out, then an altitude secant on |B| against the flown periapsis.
+  progress(m.id, 2, 4, 'the pass');
+  await yieldNow();
+  let x = c.x;
+  let T = s.fly(x, c.T).tClosest;
+  if (!Number.isFinite(T)) throw new StageFailed(`the flight would not pass ${name}`);
+  const Tb = Math.max(T - stagingOffsets(soi, speed).second, epoch + at + 0.5 * (T - epoch - at));
+  const near = s.rel(x, Tb);
+  let bMag = aimDistance(want, Number.isFinite(near.w) ? near : b0, mu);
+  const tried: { b: number; rp: number; x: V3; t: number }[] = [];
+  const byErr = () => [...tried].sort((u, w) => Math.abs(u.rp - want) - Math.abs(w.rp - want));
+  for (let q = 0; q < 7; q++) {
+    const rq = newton3(s.res(Tb, hold ? c.T : T, bPlaneAim(bMag, side), hold), x, 200);
+    const eq = rq && s.fly(rq.x, T);
+    if (!rq || !Number.isFinite(eq!.closest)) break;
+    tried.push({ b: bMag, rp: eq!.closest, x: rq.x, t: eq!.tClosest });
+    const [a0, a1] = byErr();
+    if (Math.abs(a0.rp - want) < Math.max(500, 0.002 * target.altitude)) break;
+    const slope = a1 && a1.rp !== a0.rp ? (a1.b - a0.b) / (a1.rp - a0.rp) : a0.b / a0.rp;
+    bMag = Math.max(0.2 * a0.b, Math.min(5 * a0.b, a0.b - slope * (a0.rp - want)));
+    x = a0.x;
+  }
+  const best = byErr()[0];
+  if (!best) throw new StageFailed('the close-in stage failed');
+  x = best.x;
+  T = best.t;
+  const dv = norm3(x);
+  const [share] = left([at]);
+  const own = ownError(s, c.J, x);
+  // The burn is worked out from what is known now and keeps all of today's doubt, also when it fires later: what
+  // tracking finds out until then only helps if it is worked out again (`again`).
+  const left0 = plus(own, cov0, 1);
+  const odds = oddsAfter(best.rp - R, left0);
+  const after = { later: later(aimB, left0), altitude: best.rp - R, t: T, within: odds.within, hit: odds.hit, tracking: oddsAfter(target.altitude, cov0).within, own: oddsAfter(target.altitude, own).within, again: oddsAfter(target.altitude, plus(own, cov0, share)).within };
+
+  // The same for other times. Each aims where the flight with the burn above crosses that plane: so far out, other
+  // bodies still bend it (the Earth near the Moon), and a two-body aim point there would be another pass.
+  const crossing = (Tb: number) => s.rel(x, Tb);
+  const span = T0 - epoch - soonest;
+  const all = [0, ...[1, 3, 6, 12, 24, 48, 72, 120, 240, 480, 720, 1440, 2400, 4800, 9600, 19200].map((h) => h * 3600).filter((d) => d < 0.9 * span)].map((d) => soonest + d);
+  const times = all.length <= 6 ? all : [0, 1, 2, 3, 4, 5].map((i) => all[Math.round((i * (all.length - 1)) / 5)]);
+  const options: CorrectionOption[] = [];
+  const shares = left(times);
+  for (let i = 0; i < times.length; i++) {
+    progress(m.id, 3, 4, `what waiting would do (${i + 1} of ${times.length})`);
+    await yieldNow();
+    if (ahead.some((b) => b.start < times[i])) break;
+    try {
+      const si = setup(times[i]);
+      const ci = coarse(si, times[i], hold, crossing);
+      if (!ci) continue;
+      // What tracking finds out until then changes the correction: by as much as it is still unsure of now.
+      const [g, h] = [minNormStep(ci.J, [1, 0]), minNormStep(ci.J, [0, 1])];
+      const k = 1 - shares[i];
+      const extra = g && h ? k * (cov0[0][0] * dot3(g, g) + 2 * cov0[0][1] * dot3(g, h) + cov0[1][1] * dot3(h, h)) : 0;
+      const n = norm3(ci.x);
+      const left1 = plus(ownError(si, ci.J, ci.x), cov0, shares[i]);
+      options.push({ at: times[i], dv: Math.sqrt(n * n + Math.max(0, extra)), within: oddsAfter(target.altitude, left1).within, later: later(aimB, left1) });
+    } catch (e) {
+      if (!/underflow/.test(String(e))) throw e;
+    }
+  }
+
+  const tol = flownTolerance(target.altitude);
+  // (Closer is still worth it when it saves more than it takes after the pass.)
+  const saves = (before.later ?? 0) - (after.later ?? 0) - dv;
+  const verdict = before.off <= tol && saves < 1 ? 'fine' : dv < 2 * s.precision ? 'small' : after.within > 0.7 * before.off && saves < 1 ? 'wait' : 'worth';
+  log.push(`${dv.toFixed(3)} m/s at +${(at / DAY).toFixed(2)} d (${verdict}${hold ? ', on time' : ''}): off by up to ${(before.off / 1e3).toFixed(0)} km before, ${(after.within / 1e3).toFixed(0)} km after (tracking ${(after.tracking / 1e3).toFixed(0)}, its own error ${(after.own / 1e3).toFixed(0)}); estimate ${((best.rp - R) / 1e3).toFixed(1)} km`);
+  const out = { verdict, at, dv, precision: s.precision, separation: s.separation, tEnc: T, before, after, options } as const;
+  // Nothing the engine cannot do, and no burn for nothing.
+  if (verdict === 'fine' || dv < 2 * s.precision || dv < 0.01) return done({ ok: true, message: '', ...out });
+  // The burns ahead keep their nodes; one at the closest approach (a capture) moves with it.
+  const moved = T - (tWant ?? T0);
+  let plan: MissionPlan = s.withX(x).plan;
+  const infos = nodesOf(old ? removeNode(m.plan, m.replace!) : m.plan).slice(flown.length);
+  if (epoch + plan.duration !== epoch + whole.duration) plan = { ...plan, duration: whole.duration };
+  for (const n of infos) {
+    const near = Math.abs(epoch + n.node.t - T) < Math.max(12 * 3600, 2 * Math.abs(moved));
+    plan = addNode(plan, near ? { ...n.node, t: n.node.t + moved } : n.node).plan;
+  }
+  if (epoch + plan.duration < T + DAY) plan = { ...plan, duration: T + 2 * DAY - epoch };
+  if (m.plan.now !== undefined) plan = { ...plan, now: m.plan.now };
+  const index = nodesOf(plan).findIndex((n) => n.burn.seed === undefined);
+  done({ ok: true, message: '', ...out, plan, index });
 }
 
 /** Largest burn (m/s) seedSmallBurn seeds. */
@@ -765,5 +769,5 @@ function addChunks(chunks: readonly { k: number; coeffs: Float64Array }[]): void
   }
 }
 
-return { addChunks, porkchop, departure, correct, trims, chain, aborts };
+return { addChunks, porkchop, departure, correct, correction, chain, setTracking, aborts };
 }

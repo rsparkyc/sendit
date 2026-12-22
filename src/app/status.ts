@@ -8,7 +8,12 @@ import { bodyOrientation } from './orientation';
 import { BODIES, bodyIndex } from './physics';
 import { osculating, planeBasis, type OrbitState } from './orbit-elements';
 import { fromCenter, fromSurface } from './units';
-import type { AppState } from './store';
+import { bestEstimate, spreadOf } from './ahead';
+import { spreadText } from './tracking-view';
+import { flightOver, nowT, verdict } from './flight';
+import { stretchOf } from './orbit-parts';
+import { allKnown } from './tracking';
+import type { AppState, ReplayView } from './store';
 
 export type Tone = 'ok' | 'fail' | 'busy' | 'info';
 
@@ -51,10 +56,22 @@ export function objectiveBodies(objs: readonly Objective[]): string[] {
 
 const ROT = new Float64Array(9);
 /** Inclination (deg) of the osculating orbit through a relative state (orbit-elements.ts), to the body's equator; NaN without a rotation model. */
-function inclinationAt(body: string, t: number, rel: readonly number[]): number {
+export function inclinationAt(body: string, t: number, rel: readonly number[]): number {
   const i = bodyIndex(body);
   if (i < 0 || !Number.isFinite(bodyOrientation(i, t, ROT))) return NaN;
   return osculating(BODIES[i].gm, rel, planeBasis([ROT[2], ROT[5], ROT[8]])).incDeg;
+}
+
+const stretches = new WeakMap<ReplayView, ReturnType<typeof stretchOf>>();
+/** Revolutions (to 0.1, rounded down, at most all of them) held by now of the orbit that will meet the mission's orbit goal; null: not begun, or it is not met. */
+export function heldSoFar(s: AppState): number | null {
+  const r = bestEstimate(s);
+  const x = r?.evaluation?.objectives.find((y) => y.objective.kind === 'orbit');
+  if (!r || !x?.ok || x.at === undefined || x.objective.kind !== 'orbit' || s.now === null) return null;
+  let h = stretches.get(r);
+  if (h === undefined) stretches.set(r, (h = stretchOf(x.objective, x.at, r.result, { inclinationAt })));
+  const n = h && Math.floor((10 * (nowT(s) - h.start)) / h.period) / 10;
+  return n === null || !(n >= 0) ? null : Math.min(n, x.objective.revolutions);
 }
 
 /**
@@ -81,7 +98,7 @@ export type OrbitNow = (body: string) => { o: Pick<OrbitState, 'rp' | 'ra' | 'in
  * shows this (the final orbit); the status line shows the orbit at the time cursor.
  */
 export function finalOrbit(s: AppState, bodyName: (id: string) => string): string | null {
-  const r = s.replay;
+  const r = bestEstimate(s);
   const m = missionById(s.missionId);
   const tob = m?.def ? targetObjective(m.def.objectives) : null;
   if (!r || tob?.kind !== 'orbit') return null;
@@ -94,8 +111,12 @@ export function finalOrbit(s: AppState, bodyName: (id: string) => string): strin
   return `${bodyName(body)} orbit Pe ${fromCenter(pe.distance, body)} · Ap ${fromCenter(ap.distance, body)}${Number.isFinite(inc) ? ` · i ${inc.toFixed(2)}°` : ''}`;
 }
 
+/**
+ * Only what has been flown is stated as done (flight.ts verdict); what the burns ahead would make of it, flown as
+ * planned, is marked as projected.
+ */
 export function statusOf(s: AppState, bodyName: (id: string) => string, orbitNow?: OrbitNow): Status {
-  const r = s.replay;
+  const r = bestEstimate(s);
   const m = missionById(s.missionId);
   const errs = planErrors(s.plan);
   const current = !!r && r.plan === s.plan;
@@ -113,7 +134,7 @@ export function statusOf(s: AppState, bodyName: (id: string) => string, orbitNow
       key = finalOrbit(s, bodyName) ?? `${bodyName(body)}: no closed orbit`;
     } else if (body) {
       const alts = r.result.events.filter((e) => e.body === body && (e.kind === 'periapsis' || e.kind === 'impact' || e.kind === 'atmosphere-entry')).map((e) => e.altitude);
-      key = alts.length ? `Closest to ${bodyName(body)} ${fromSurface(Math.min(...alts), body)}` : `${bodyName(body)}: no approach`;
+      key = alts.length ? `Closest to ${bodyName(body)} ${fromSurface(Math.min(...alts), body)}${spreadText(spreadOf(s.spread, r.result.events.find((e) => e.body === body && e.altitude === Math.min(...alts))!), Math.min(...alts))}` : `${bodyName(body)}: no approach`;
     } else key = `Δv ${Math.round(r.result.totalDeltaV).toLocaleString('en-US')} m/s${r.result.ascent ? ' total' : ''}`;
   }
   if (errorCount(errs) > 0) return { tone: 'fail', icon: '⚠', text: 'Plan has errors', key };
@@ -121,12 +142,20 @@ export function statusOf(s: AppState, bodyName: (id: string) => string, orbitNow
   const ev = r.evaluation;
   const out = r.result.outcome;
   const bad = out !== 'completed' && !(out === 'atmosphere' && ev?.success);
-  if (bad) return { tone: 'fail', icon: '✗', text: out === 'impact' ? 'Impact' : out === 'atmosphere' ? 'Atmospheric entry' : out.replace(/-/g, ' '), key };
+  const over = flightOver(s, r);
+  // The clock is at the end and the flight as it really went is on its way from the worker.
+  if (over && !allKnown(r.tracking)) return { tone: 'busy', icon: '…', text: 'Replaying', key };
+  const end = out === 'impact' ? 'Impact' : out === 'atmosphere' ? 'Atmospheric entry' : out.replace(/-/g, ' ');
+  // (An invalid or refused plan is not a projection.)
+  if (bad) return { tone: 'fail', icon: '✗', text: over || out === 'invalid-plan' || out === 'version-mismatch' ? end : `Projected: ${end.toLowerCase()}`, key };
   if (m?.def && ev) {
-    if (ev.success) return { tone: 'ok', icon: '✓', text: 'Mission complete', key };
+    const v = verdict(s, r);
+    if (v.complete) return { tone: 'ok', icon: '✓', text: 'Mission complete', key };
+    if (v.confirming) return { tone: 'info', icon: '○', text: 'Goals met by the estimate: tracking to confirm', key };
+    if (ev.success) return { tone: 'info', icon: '○', text: 'Projected: goals met', key };
     const n = ev.objectives.filter((o) => o.ok).length;
     const short = ev.objectives.some((o) => tooShort(o, out));
-    return { tone: 'info', icon: '○', text: `Objectives ${n}/${ev.objectives.length}${short ? ' · flight too short' : ''}`, key };
+    return { tone: 'info', icon: '○', text: `${v.projected ? 'Projected: objectives' : 'Objectives'} ${n}/${ev.objectives.length}${short ? ' · flight too short' : ''}`, key };
   }
-  return { tone: 'info', icon: '✓', text: 'Flight completed', key };
+  return over ? { tone: 'info', icon: '✓', text: 'Flight completed', key } : { tone: 'info', icon: '○', text: s.now === null ? 'Ready to fly' : 'In flight', key };
 }

@@ -75,14 +75,17 @@ export function plan(engine: Engine, s: PlanSpec = {}): MissionPlan {
     burns.push({ start: at, duration: d, engine: 0, direction: [1, 0, 0], frame: { kind: 'orbital', body: 'earth' } });
     at += d + 1000;
   }
+  const duration = s.duration ?? 5 * DAY;
   return makePlan({
     data: s.data ?? engine.fingerprint,
     epoch: t,
-    duration: s.duration ?? 5 * DAY,
+    duration,
     rtol: s.rtol ?? 1e-10,
     start: { kind: 'launch', site, params: launchToParams({ mode: 'parking-orbit', siteId: site, launchTime: t, azimuthDeg: 90, altitudeM: 200e3 }) },
     spacecraft: s.craft ?? CRAFT,
-    burns,
+    // Flown to the end: every burn with its seed (fixed here).
+    now: duration,
+    burns: burns.map((b, i) => ({ ...b, seed: (i + 1).toString(16).padStart(16, '0') })),
   });
 }
 

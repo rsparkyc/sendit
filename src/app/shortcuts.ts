@@ -1,7 +1,7 @@
 /**
  * The keyboard binding table: one list that drives both the key handling
  * (main.ts asks `matchBinding` which action a keydown means) and the
- * "Shortcuts and gestures" dialog (keys-dialog.ts renders `BINDINGS`), so the
+ * "Help and shortcuts" dialog (keys-dialog.ts renders `BINDINGS`), so the
  * reference cannot drift from what the keys do. Pure: no DOM.
  *
  * Letter keys that act by position (J / K, W A S D Q E, brackets, Z / Y) match
@@ -11,10 +11,11 @@
  */
 
 export type ActionId =
-  | 'togglePlay' | 'timeBack' | 'timeForward' | 'warpSlower' | 'warpFaster'
+  | 'togglePlay' | 'lookAtNow' | 'timeBack' | 'timeForward' | 'warpSlower' | 'warpFaster'
   | 'help' | 'clearSelection' | 'fullscreen'
   | 'addNode' | 'undo' | 'redo'
   | 'progradePlus' | 'progradeMinus' | 'normalPlus' | 'normalMinus' | 'radialPlus' | 'radialMinus'
+  | 'lockLabel' | 'unlockAll'
   | 'nodeEarlier' | 'nodeLater' | 'deleteNode';
 
 export type BindingGroup = 'time' | 'map' | 'edit';
@@ -75,13 +76,16 @@ export const BINDINGS: readonly Binding[] = [
   { id: 'nodeEarlier', group: 'edit', caps: ['['], desc: 'Move the selected node earlier', combos: [c('BracketLeft', 'level')], needsNode: true },
   { id: 'nodeLater', group: 'edit', caps: [']'], desc: 'Move the selected node later', combos: [c('BracketRight', 'level')], needsNode: true },
   { id: 'deleteNode', group: 'edit', caps: ['Delete', 'Backspace'], desc: 'Delete the selected node (Undo brings it back)', combos: [k('Delete', 'anyShift'), k('Backspace', 'anyShift')], needsNode: true },
-  { id: 'togglePlay', group: 'time', caps: ['Space'], desc: 'Pause / resume', combos: [c('Space', 'anyShift')] },
-  { id: 'timeBack', group: 'time', caps: ['J'], desc: 'Hold: move the time cursor back at the current warp rate; tap: a short step (pauses playback)', combos: [c('KeyJ')], hold: false },
-  { id: 'timeForward', group: 'time', caps: ['K'], desc: 'Hold: move the time cursor forward at the current warp rate; tap: a short step (pauses playback)', combos: [c('KeyK')], hold: false },
+  { id: 'togglePlay', group: 'time', caps: ['Space'], desc: 'Fly on from now, or pause (at an ignition: fire the burn)', combos: [c('Space', 'anyShift')] },
+  { id: 'lookAtNow', group: 'time', caps: ['T'], desc: 'Bring the time cursor back to now', combos: [c('KeyT')], hold: false },
+  { id: 'timeBack', group: 'time', caps: ['J'], desc: 'Hold: look back: move the time cursor at the current warp rate; tap: a short step (pauses; nothing is flown)', combos: [c('KeyJ')], hold: false },
+  { id: 'timeForward', group: 'time', caps: ['K'], desc: 'Hold: look ahead: move the time cursor at the current warp rate; tap: a short step (pauses; nothing is flown)', combos: [c('KeyK')], hold: false },
   { id: 'warpSlower', group: 'time', caps: ['Shift', 'J', 'or', ','], desc: 'Slower time warp (one step, as «)', combos: [c('KeyJ', 'shift'), k(',')] },
   { id: 'warpFaster', group: 'time', caps: ['Shift', 'K', 'or', '.'], desc: 'Faster time warp (one step, as »)', combos: [c('KeyK', 'shift'), k('.')] },
   { id: 'addNode', group: 'edit', caps: ['N', 'Enter'], desc: 'Add a node at the picked trajectory point (else N: at the time cursor)', combos: [k('n', 'anyShift'), { key: 'Enter', mod: 'none', whenPicked: true }] },
   { id: 'clearSelection', group: 'map', caps: ['Esc'], desc: 'Clear the selection; closes a dialog', combos: [k('Escape', 'anyShift')] },
+  { id: 'lockLabel', group: 'map', caps: ['L'], desc: 'Lock or unlock the label of the selected event marker, or of the focused row in Events', combos: [c('KeyL')], hold: false },
+  { id: 'unlockAll', group: 'map', caps: ['Shift', 'L'], desc: 'Unlock all labels', combos: [c('KeyL', 'shift')], hold: false },
   { id: 'fullscreen', group: 'map', caps: ['F'], desc: 'Full screen on / off (Esc also leaves)', combos: [c('KeyF')], hold: false },
   { id: 'help', group: 'map',caps: ['?'], desc: 'This reference', combos: [k('?', 'anyShift')] },
 ];

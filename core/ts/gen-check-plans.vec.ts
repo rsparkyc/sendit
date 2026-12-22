@@ -2,7 +2,7 @@
  * Writes scripts/leaderboard-check-plans.json: the plans the post-deploy
  * verifier check (scripts/leaderboard-check.mjs) sends to the deployed
  * functions, with the verdicts the Rust verifier gives them as flown (burn
- * execution errors included, physics model 3, exactly as production flies them):
+ * execution errors included, from the seeds in the plan, exactly as production flies them):
  *   accepted  the lunar free return's reference solution from Kourou
  *   tampered  the same plan with every burn a minute early (misses the return)
  * The verdicts come from the native Lambda binary (core/src/bin/lambda.rs,
@@ -20,7 +20,7 @@ import { it } from 'vitest';
 import { CAMPAIGN } from '../../src/mission/campaign';
 import { encodePlan, type MissionPlan } from '../../src/mission/plan';
 import { WORLD_FINGERPRINT } from '../../src/mission/world';
-import { solutionPlan } from '../../test/helpers/campaign-solutions';
+import { flownSolution } from '../../test/helpers/campaign-solutions';
 import { nativeLambda } from './native-lambda';
 import { CHECKPOINTS, wasmVerifier } from './wasm-verifier';
 
@@ -32,7 +32,7 @@ const OUT = new URL('../../scripts/leaderboard-check-plans.json', import.meta.ur
 it.skipIf(!BIN)('writes the post-deploy check plans', async () => {
   const m = CAMPAIGN.find((x) => x.id === 'lunar-free-return')!;
   const missionVersion = String(m.version);
-  const base = solutionPlan(m, 'kourou', WORLD_FINGERPRINT);
+  const base = flownSolution(m, 'kourou', WORLD_FINGERPRINT);
   const tampered: MissionPlan = { ...base, burns: base.burns.map((b) => ({ ...b, start: b.start - 60 })) };
   const lambda = await nativeLambda(BIN, { CHECKPOINTS, MAX_CHUNKS: '6' });
   const wasm = WASM ? await wasmVerifier(WASM) : null;

@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { CAMPAIGN, initialMissionPlan, makePlan, WORLD_FINGERPRINT, type MissionPlan } from './mission-layer';
+import { CAMPAIGN, carryOver, initialMissionPlan, makePlan, WORLD_FINGERPRINT, type MissionPlan } from './mission-layer';
 import { loadTestCore } from './core-test-module';
 import { canonicalDigest } from '../fixtures/canonical';
 import frozen from '../fixtures/core-check.json';
 import { solutionPlan } from '../../test/helpers/campaign-solutions';
 import { bandRuns, positionAt } from './ahead';
 import * as M2 from '../fixtures/model2-replay';
+import * as SEEDED from '../fixtures/seeded-replay';
 import * as STAGED from '../fixtures/staged-replay';
+import { SOLUTIONS } from '../../test/helpers/campaign-solutions';
 
 // The Rust core as the replay engine (Node, wasm). Skipped without a module (core-test-module.ts);
 // core/scripts/test.sh runs it with CORE_WASM for the scalar and the SIMD module.
@@ -14,10 +16,12 @@ const engine = await loadTestCore();
 
 /** The check page's cases (src/check/core-worker.ts), pinned in src/fixtures/core-check.json. */
 export function checkCases(fp: string): { name: string; plan: MissionPlan; missionId: string }[] {
+  // Frozen with physics model 3 (burn errors from a hash of each burn).
+  const of3 = (plan: MissionPlan): MissionPlan => ({ ...plan, model: 3 });
   return [
-    { name: 'model2 (sandbox)', plan: makePlan({ ...M2.PLAN, data: fp }), missionId: 'sandbox' },
-    { name: 'staged (sandbox)', plan: makePlan({ ...STAGED.PLAN, data: fp }), missionId: 'sandbox' },
-    ...CAMPAIGN.filter((m) => m.maxDuration <= 12 * 86400).map((m) => ({ name: `${m.id} initial plan`, plan: initialMissionPlan(m, fp), missionId: m.id })),
+    { name: 'model2 (sandbox)', plan: of3(makePlan({ ...M2.PLAN, data: fp })), missionId: 'sandbox' },
+    { name: 'staged (sandbox)', plan: of3(makePlan({ ...STAGED.PLAN, data: fp })), missionId: 'sandbox' },
+    ...CAMPAIGN.filter((m) => m.maxDuration <= 12 * 86400).map((m) => ({ name: `${m.id} initial plan`, plan: of3(initialMissionPlan(m, fp)), missionId: m.id })),
   ];
 }
 
@@ -40,6 +44,32 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
     }
     expect(frozen.cases['model2 (sandbox)'].digest).toBe(M2.DIGEST);
     expect(frozen.cases['staged (sandbox)'].digest).toBe(STAGED.DIGEST);
+  }, 120_000);
+
+  it('model 4: errors come from the seeds in the plan, and a burn with none flies exactly (src/fixtures/seeded-replay.ts)', async () => {
+    const fly = async (p: typeof SEEDED.PLAN | typeof SEEDED.HALF_PLAN) => {
+      const plan = { ...makePlan({ ...p, data: WORLD_FINGERPRINT }), model: SEEDED.MODEL };
+      const r = engine!.replayFull(plan, 'sandbox', null, 6);
+      return { digest: r.result.digest, full: await canonicalDigest({ result: r.result, evaluation: r.evaluation, samples: r.samples }) };
+    };
+    expect(await fly(SEEDED.PLAN)).toEqual({ digest: SEEDED.DIGEST, full: SEEDED.FULL });
+    expect(await fly(SEEDED.HALF_PLAN)).toEqual({ digest: SEEDED.HALF_DIGEST, full: SEEDED.HALF_FULL });
+  }, 60_000);
+
+  it('a model-3 plan carried over to model 4 is the same flight, bit for bit', () => {
+    let n = 0;
+    for (const [id, sites] of Object.entries(SOLUTIONS)) {
+      const m = CAMPAIGN.find((x) => x.id === id);
+      if (!m || m.maxDuration > 12 * 86400) continue;
+      const old = solutionPlan(m, Object.keys(sites)[0], WORLD_FINGERPRINT);
+      const now = carryOver(old);
+      expect(now.model).toBe(4);
+      const a = engine!.replayFull(old, id, m, 12), b = engine!.replayFull(now, id, m, 12);
+      expect(b.result.digest, id).toBe(a.result.digest);
+      expect(b.evaluation, id).toEqual(a.evaluation);
+      n++;
+    }
+    expect(n).toBeGreaterThan(3);
   }, 120_000);
 
   it('drag previews: resumed before an edited burn, in slices or at once, they fly the full replay of the edited plan bit for bit', () => {
@@ -69,7 +99,7 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
         // The gizmo's edit: the node (the burn's middle) stays, the burn grows 10% and so starts earlier.
         const grow = b.duration * 0.1;
         const burns = c.plan.burns.map((x, j) => (j === k ? { ...x, start: x.start - grow / 2, duration: x.duration + grow } : x));
-        const edited = makePlan({ ...c.plan, burns });
+        const edited = { ...c.plan, burns };
         engine!.replayFull(c.plan, c.missionId, def, 6);
         const sliced = fly(edited, k, 3);
         engine!.replayFull(c.plan, c.missionId, def, 6);
@@ -89,19 +119,24 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
     expect(checked).toBeGreaterThanOrEqual(2);
   }, 120_000);
 
-  describe('what is ahead of the time cursor (#203)', () => {
+  describe('what is ahead of now (#203, #205)', () => {
     const S = 8;
     const def = CAMPAIGN.find((m) => m.id === 'lunar-flyby')!;
     const plan = solutionPlan(def, 'cape-canaveral', WORLD_FINGERPRINT);
     const start = (k: number) => plan.epoch + plan.burns[k].start;
     const cutoff = (k: number) => start(k) + plan.burns[k].duration;
     const upTo = (x: Float64Array, t: number) => { let n = 0; while (n < x.length && x[n] < t) n += S; return Array.from(x.subarray(0, n)); };
-    const full = (from: number | null) => {
-      engine!.setExactFrom(from);
+    const all = carryOver(plan);
+    /** The flight with its first k burns flown (null: all), the rest ahead of now. */
+    const at = (k: number | null): MissionPlan => k === null || k >= all.burns.length ? all
+      : { ...all, now: all.burns[k].start, burns: all.burns.map((b, i) => { const { seed, ...rest } = b; return i < k ? { ...rest, seed } : rest; }) };
+    const full = (k: number | null) => engine!.replayFull(at(k), def.id, def, 6);
+    const OLD_FROM = (k: number) => {
+      engine!.setExactFrom(k);
       try { return engine!.replayFull(plan, def.id, def, 6); } finally { engine!.setExactFrom(null); }
     };
 
-    it('the planned flight is the scored one up to the first burn ahead, bit for bit, and the scored one is untouched', () => {
+    it('a flight part way is the whole one up to the next burn, bit for bit, then the burns ahead exactly as commanded', () => {
       expect(plan.burns.length).toBeGreaterThanOrEqual(2);
       const actual = full(null);
       for (let k = 0; k <= plan.burns.length; k++) {
@@ -110,6 +145,8 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
         const a = upTo(actual.samples, same);
         expect(a.length, `k ${k}`).toBeGreaterThan(0);
         expect(upTo(planned.samples, same), `k ${k}`).toEqual(a);
+        // As model 3 flew it with the errors off from burn k on.
+        expect(planned.result.digest).toBe(OLD_FROM(k).result.digest);
         if (k < plan.burns.length) expect(planned.result.digest).not.toBe(actual.result.digest);
         else expect(planned.result.digest).toBe(actual.result.digest);
       }
@@ -119,23 +156,23 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
     it('the coast leaves out the burns ahead; the band’s center run is the planned flight', () => {
       const planned = full(1);
       const end = cutoff(1) + 3600;
-      const coast = engine!.coast(plan, 1, end + 5 * 86400, 1e5, 8)!;
+      const coast = engine!.coast(at(1), 1, end + 5 * 86400, 1e5, 8)!;
       expect(coast[coast.length - 1], 'mass: burn 2 not flown').toBeGreaterThan(planned.samples[planned.samples.length - 1]);
       const p = [0, 0, 0], q = [0, 0, 0];
       const apart = (x: Float64Array, t: number) => { positionAt(x, t, p); positionAt(planned.samples, t, q); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
       expect(apart(coast, start(1)), 'at ignition').toBeLessThan(1);
       expect(apart(coast, end)).toBeGreaterThan(1000);
-      expect(apart(engine!.cone(plan, 1, 8, end + 5 * 86400, 1e5, 8, 8)!, end)).toBeLessThan(1);
+      expect(apart(engine!.cone(at(1), 1, 8, end + 5 * 86400, 1e5, 8, 8)!, end)).toBeLessThan(1);
     }, 120_000);
 
-    it('the band compounds: past burn 2 it holds burn 1’s error carried on plus burn 2’s own; a burn behind the cursor adds none', () => {
+    it('the band compounds: past burn 2 it holds burn 1’s error carried on plus burn 2’s own; a burn already flown adds none', () => {
       const t = start(2) - 60;
       /** Root mean square distance (m) of the runs from their center at t. */
       const spread = (k: number, runs: number) => {
         full(k);
         const p = [0, 0, 0], q = [0, 0, 0];
         // Flown past t: the samples stop at the last step before the end asked for.
-        const fly = (r: number) => engine!.cone(plan, k, r, start(2), 1e5, 8, runs)!;
+        const fly = (r: number) => engine!.cone(at(k), k, r, start(2), 1e5, 8, runs)!;
         positionAt(fly(runs), t, q);
         let sum = 0;
         for (let r = 0; r < runs; r++) {
@@ -147,15 +184,6 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
       const both = spread(0, bandRuns(2)), second = spread(1, bandRuns(1));
       expect(second).toBeGreaterThan(0);
       expect(both).toBeGreaterThan(1.2 * second);
-    }, 120_000);
-
-    it('resumes from the planned flight’s states after the scored replay that follows it', () => {
-      full(1);
-      const want = Array.from(engine!.cone(plan, 1, 3, cutoff(1) + 600, 1e5)!);
-      engine!.holdSnapshots(true);
-      full(null);
-      engine!.holdSnapshots(false);
-      expect(Array.from(engine!.cone(plan, 1, 3, cutoff(1) + 600, 1e5)!)).toEqual(want);
     }, 120_000);
   });
 });
