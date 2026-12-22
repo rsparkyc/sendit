@@ -12,6 +12,7 @@
  *               lighter blue. Far revolutions are faint in the same color, flown ones less so. No
  *               hue is used by a stage, so the trajectory never reads as a burn
  *               (launch sites are green too but drawn as squares, never lines).
+ *               While a gizmo handle is held, a faint gray line: the orbit after the burn as it was at the grab.
  *  Burns        thick line (4.5 px, three times the coast) in the color of the
  *               stage that flies it; its node, ignition and cutoff markers carry
  *               the stage tag in text ("B1 · S2"); timeline spans are striped in
@@ -56,6 +57,8 @@ export const MAP = {
   planeNode: '#c9a2ff',
   /** Lagrange points L1–L5. */
   lagrange: '#ffb070',
+  /** The orbit as it was when a gizmo handle was grabbed, during the drag. */
+  ghost: 0xc4cedf,
   /** The error band around the planned trajectory (lines and fill). */
   band: 0x6aaeff,
 } as const;

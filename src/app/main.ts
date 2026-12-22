@@ -16,6 +16,7 @@ import { ATMOSPHERE_HEIGHT } from '../mission/world';
 import { LiveEvents, previewEvents } from './live-events';
 import { afterEdit, clearOf, follow, identify, loadLocks, sameLock, saveLocks, whichOne, type Lock, type LockPoint, type Rect, type Span } from './locks';
 import { LockLabels } from './lock-labels';
+import { lostPeriapsis, periapsisRadius, withChange, type ApsisHeight } from './drag-change';
 import type { TrajectoryEvent } from './mission-layer';
 import './style.css';
 import { deriveMeta } from './body-meta';
@@ -1364,6 +1365,8 @@ const gizmo: ManeuverGizmo = new ManeuverGizmo({
     editor.gesture(open);
     // While dragging, every replay runs to the end and is drawn (none is canceled for a newer edit), so the line follows the drag.
     replayClient.setLive(open);
+    if (open) startGrab();
+    else endGrab();
     if (!open && dragPreview.burn !== null) {
       // The drag ended: no more preview slices; the full replay of the final plan (scored) replaces the preview.
       const used = dragPreview.used;
@@ -2162,11 +2165,79 @@ function projectedAxes(i: number): ScreenAxis[] | null {
   return gzAxes;
 }
 
+// What a gizmo drag changes (drag-change.ts): the heights of the orbit after the burn as they were at the grab, and a faint line of that orbit.
+/** How long both stay after the release, ms. */
+const GRAB_LINGER_MS = 1000;
+interface Grab {
+  plan: MissionPlan;
+  held: boolean;
+  timer: ReturnType<typeof setTimeout> | 0;
+  /** The flight it was read from (null: at the next frame), and its line; `span`: the stretch the faint line shows (absolute s). */
+  of: ReplayView | null;
+  trajectory: Trajectory | null;
+  span: [number, number] | null;
+  /** The frame the faint line is drawn in; null: not yet. */
+  frame: FrameSpec | null;
+  /** Of the first apoapsis and periapsis after the burn, by kind, and of the locked ones, by lock. */
+  heights: Map<string, ApsisHeight>;
+  locks: Map<number, ApsisHeight>;
+}
+let grab: Grab | null = null;
+/** The orbit after the edited burn now goes below the surface, or into the atmosphere: where the flight ends, and how low it was heading. */
+let lostPe: { x: ListedEvent; height: ApsisHeight; text: string } | null = null;
+function startGrab(): void {
+  clearGrab();
+  grab = { plan: store.get().plan, held: true, timer: 0, of: null, trajectory: null, span: null, frame: null, heights: new Map(), locks: new Map() };
+}
+function endGrab(): void {
+  if (!grab?.held) return;
+  if (grab.plan === store.get().plan) return clearGrab();
+  grab.held = false;
+  grab.timer = setTimeout(clearGrab, GRAB_LINGER_MS);
+}
+function clearGrab(): void {
+  if (grab?.timer) clearTimeout(grab.timer);
+  grab = lostPe = null;
+  choice = null;
+  scene.setGhost([]);
+  locksDirty = viewDirty = true;
+}
+store.subscribe((s, p) => { if (grab && !grab.held && (s.plan !== p.plan || s.selectedNode !== p.selectedNode)) clearGrab(); });
+/** Whether to read the values at the grab from flight r: the one shown then, and again once the grabbed plan's own is there (an edit just before the grab). */
+const takesGrab = (r: ReplayView): boolean => !!grab && r !== grab.of && (!grab.of || r.plan === grab.plan);
+/** From the selected burn's ignition: one revolution of the orbit after it, or all there is up to the next burn. */
+function burnOrbit(r: ReplayView): [number, number] | null {
+  const i = store.get().selectedNode, b = i === null ? undefined : r.plan.burns[i];
+  if (i === null || !b) return null;
+  const cutoff = r.plan.epoch + b.start + (r.result.burns[i]?.burnTime || b.duration), next = r.plan.burns[i + 1];
+  const period = periodAt(cutoff);
+  return [r.plan.epoch + b.start, Math.min(next ? r.plan.epoch + next.start : Infinity, cutoff + (period > 0 ? period : Infinity))];
+}
+/** Draw the faint line, once per grab and frame of reference. */
+function drawGhost(frame: FrameSpec): void {
+  if (!grab?.trajectory || !grab.span || grab.frame === frame) return;
+  grab.frame = frame;
+  const path = grab.trajectory === trajectory && trajectoryPathCache ? trajectoryPathCache : trajectoryPath(ctx, frame, grab.trajectory);
+  const a = vertexAt(path.times, grab.span[0] + 1e-6), z = Math.min(path.times.length - 1, vertexAt(path.times, grab.span[1]) + 1);
+  scene.setGhost(z > a ? anchorSegments(path.points.subarray(3 * a, 3 * z + 3), UNIT) : []);
+}
+/** The end of the flight on the orbit after the selected burn (before the next one), when that is an impact or an atmosphere entry. */
+function lostAfterBurn(r: ReplayView): typeof lostPe {
+  const i = store.get().selectedNode, b = i === null ? undefined : r.plan.burns[i];
+  if (i === null || !b) return null;
+  const from = b.start + b.duration, to = r.plan.burns[i + 1]?.start ?? Infinity;
+  const x = allListed.find((e) => e.failure && e.ev.t - r.plan.epoch >= from && e.ev.t - r.plan.epoch < to);
+  if (!x) return null;
+  const at = BODIES[bodyIndex(x.ev.body)];
+  return { x, height: { body: x.ev.body, altitude: periapsisRadius(x.ev.rel, at.gm) - at.refRadius }, text: '' };
+}
+
 // Locked labels (locks.ts, lock-labels.ts).
-interface LockRun { id: number; lock: Lock; text: string; title: string; color: string; pos: Float64Array | null; key: string | null; none: boolean; old: boolean }
-interface MapPoint extends LockPoint { key: string; text: string; title: string; color: string }
+/** `text` is `bare`, what a drag has changed, and `which`. `height`: an apsis's; `lost`: it stands for the periapsis the flight no longer gets to. */
+interface LockRun { id: number; lock: Lock; bare: string; which: string; height: ApsisHeight | null; lost: boolean; text: string; title: string; color: string; pos: Float64Array | null; key: string | null; none: boolean; old: boolean }
+interface MapPoint extends LockPoint { key: string; text: string; altitude?: number; title: string; color: string }
 let lockIds = 0;
-const lockRun = (lock: Lock): LockRun => ({ id: ++lockIds, lock, text: '', title: '', color: MAP.event, pos: null, key: null, none: false, old: false });
+const lockRun = (lock: Lock): LockRun => ({ id: ++lockIds, lock, bare: '', which: '', height: null, lost: false, text: '', title: '', color: MAP.event, pos: null, key: null, none: false, old: false });
 let locks: LockRun[] = loadLocks(store.get().missionId).map(lockRun);
 let locksDirty = true;
 /** The points and burns they were last found among; null: not yet for this plan (a mission was opened, or the page). */
@@ -2222,8 +2293,8 @@ function lockPoints(r: NonNullable<AppState['replay']>): { points: MapPoint[]; b
   const e = r.plan.epoch;
   const spread = store.get().spread;
   const points: MapPoint[] = allListed.map((x) => ({
-    kind: x.role === 'closest' ? 'closest' : x.ev.kind, body: x.ev.body, t: x.ev.t - e, key: `ev:${x.index}`,
-    text: `${eventMarker(x, bodyName)}${r.preview === null && (x.role === 'closest' || x.ev.kind === 'periapsis') ? spreadText(spreadOf(spread, x.ev), x.ev.altitude) : ''}`,
+    kind: x.role === 'closest' ? 'closest' : x.ev.kind, body: x.ev.body, t: x.ev.t - e, key: `ev:${x.index}`, altitude: isApsis(x) ? x.ev.altitude : undefined,
+    text: `${eventMarker(x, bodyName)}${r.preview === null && !(grab && isApsis(x)) && (x.role === 'closest' || x.ev.kind === 'periapsis') ? spreadText(spreadOf(spread, x.ev), x.ev.altitude) : ''}`,
     title: eventExplain(x, bodyName), color: x.failure ? MAP.failure : x.role === 'closest' ? MAP.closest : MAP.event,
   }));
   crossings.forEach((c, k) => points.push({
@@ -2233,6 +2304,13 @@ function lockPoints(r: NonNullable<AppState['replay']>): { points: MapPoint[]; b
   return { points: points.sort((a, b) => a.t - b.t), burns: r.plan.burns.map((b) => ({ start: b.start, end: b.start + b.duration })) };
 }
 const NO_POINT: Record<Lock['kind'], string> = { periapsis: 'Periapsis', apoapsis: 'Apoapsis', closest: 'Closest approach', asc: 'AN', desc: 'DN', impact: 'Impact', 'atmosphere-entry': 'Atmosphere entry', 'atmosphere-exit': 'Atmosphere exit', enter: 'Enters SOI', exit: 'Leaves SOI' };
+
+/** Put a locked label's text together: during a drag an apsis after the edited burn says what has changed. */
+function lockChange(l: LockRun, r: ReplayView): void {
+  const on = grab && l.height && l.lock.leg > (store.get().selectedNode ?? Infinity);
+  if (on && takesGrab(r)) grab!.locks.set(l.id, l.height!);
+  l.text = `${on ? withChange(l.bare, l.height!, grab!.locks.get(l.id)) : l.bare}${l.which}`;
+}
 
 /** Find each lock's point on the flight now shown. */
 function resolveLocks(frame: FrameSpec): void {
@@ -2258,17 +2336,36 @@ function resolveLocks(frame: FrameSpec): void {
     if (f === 'pending' && l.text) {
       // Not flown that far yet: where it last was, on the line still drawn there.
       l.pos = place(r.plan.epoch + l.lock.t) ?? l.pos;
+      lockChange(l, r);
       continue;
     }
     const which = whichOne(l.lock, now.points, now.burns, (i) => burnLabel(s.nodeNames, i));
     l.none = typeof f === 'string';
+    l.height = null;
+    l.which = which && ` · ${which}`;
+    // A drag has put the periapsis below the surface: the flight ends before it, but the label goes on saying how low it is.
+    const gone = l.none && grab && l.lock.kind === 'periapsis' && l.lock.order === 0 && l.lock.leg === (s.selectedNode ?? NaN) + 1 ? lostAfterBurn(r) : null;
+    l.lost = !!gone && gone.x.ev.body === l.lock.body;
+    if (gone && l.lost) {
+      l.none = false;
+      l.bare = lostPeriapsis(gone.height);
+      l.height = gone.height;
+      l.title = eventExplain(gone.x, bodyName);
+      l.color = MAP.failure;
+      l.key = null;
+      l.pos = place(gone.x.ev.t);
+      lockChange(l, r);
+      continue;
+    }
     if (typeof f === 'string') {
       l.text = `${NO_POINT[l.lock.kind]}${l.lock.body ? ` ${bodyName(l.lock.body)}` : ''}${which ? ` ${which}` : ''}: none on this path`;
       l.title = 'The orbit has no such point now. The label comes back to it when it has one again.';
       l.pos = l.key = null;
       continue;
     }
-    l.text = `${f.at.text}${which ? ` · ${which}` : ''}`;
+    l.bare = f.at.text;
+    if (f.at.altitude !== undefined) l.height = { body: f.at.body, altitude: f.at.altitude };
+    lockChange(l, r);
     l.title = f.at.title;
     l.color = f.at.color;
     l.key = f.at.key;
@@ -2397,7 +2494,7 @@ const APSIS_PRIORITY: Record<ApsisWhy, number> = { edited: 620, next: 620, after
 function updateApsides(t: number): void {
   const s = store.get();
   const r = bestEstimate(s);
-  if (!r || !apsides.length) return;
+  if (!r || (!apsides.length && !grab)) return;
   const e = r.plan.epoch, now = nowT(s);
   const burns = r.plan.burns.map((b, i) => {
     const start = e + b.start, end = start + (r.result.burns[i]?.burnTime || b.duration);
@@ -2413,12 +2510,25 @@ function updateApsides(t: number): void {
     main: (a) => by.get(a.index)!.ev.body === dominantBody(a.t - e),
   });
   apsisMarkers = [];
+  const edited = grab ? [...choice.why].filter(([, why]) => why === 'edited').map(([i]) => by.get(i)!) : [];
+  lostPe = grab && !edited.some((x) => x.ev.kind === 'periapsis') ? lostAfterBurn(r) : null;
+  if (grab && takesGrab(r)) {
+    grab.heights.clear();
+    for (const x of edited) grab.heights.set(x.ev.kind, { body: x.ev.body, altitude: x.ev.altitude });
+    if (lostPe) grab.heights.set('periapsis', lostPe.height);
+    grab.of = r;
+    grab.trajectory = trajectory;
+    grab.span = burnOrbit(r);
+    grab.frame = null;
+  }
+  if (lostPe) lostPe.text = `${lostPe.x.ev.kind === 'impact' ? 'IMPACT' : 'ENTRY'} ${bodyName(lostPe.x.ev.body)} · ${withChange(lostPeriapsis(lostPe.height), lostPe.height, grab?.heights.get('periapsis'))}`;
   for (const [i, why] of choice.why) {
     const x = by.get(i)!;
     const m = apsisMade.get(i) ?? eventAt(x);
     if (!m) continue;
     apsisMade.set(i, m);
-    apsisMarkers.push({ ...m, priority: Math.max(m.priority, APSIS_PRIORITY[why]), why, body: bodyIndex(x.ev.body) });
+    const text = grab && why === 'edited' ? withChange(eventMarker(x, bodyName), x.ev, grab.heights.get(x.ev.kind)) : m.text;
+    apsisMarkers.push({ ...m, text, cls: grab && why === 'edited' ? `${m.cls} changing` : m.cls, priority: Math.max(m.priority, APSIS_PRIORITY[why]), why, body: bodyIndex(x.ev.body) });
   }
 }
 function rebuildMarkers(frame: FrameSpec): void {
@@ -2836,6 +2946,7 @@ function tick(now: number): void {
     if (crossingsDirty) computeCrossings();
     if (locksDirty) resolveLocks(frame); // which points are locked
     updateApsides(t);
+    drawGhost(frame);
     for (const m of apsisMarkers) {
       const on = scene.project(m.pos, 0, camera.position, proj);
       // The orbit the burn being edited leads to: named first, unless it is all but a point on the screen.
@@ -2843,9 +2954,11 @@ function tick(now: number): void {
       items.push({ key: m.key, text: m.text, color: m.color, priority: m.priority, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: m.cls, title: m.title, occluded: on && behindBody(m.pos, 0), t: m.t, prominent });
     }
     // Markers are drawn in the frame at their own time; in a moving frame they sit on the drawn path, as the path does.
+    // A periapsis below the surface: the mark where the flight ends says how low (unless its locked label does).
+    const lostKey = lostPe && !locks.some((l) => l.lost) ? `ev:${lostPe.x.index}` : null;
     for (const m of markers) {
       const on = scene.project(m.pos, 0, camera.position, proj);
-      items.push({ key: m.key, text: m.text, color: m.color, priority: m.priority, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: m.cls, title: m.title, occluded: on && behindBody(m.pos, 0), t: m.t });
+      items.push({ key: m.key, text: m.key === lostKey ? lostPe!.text : m.text, color: m.color, priority: m.priority, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: m.key === lostKey ? `${m.cls} changing` : m.cls, title: m.title, occluded: on && behindBody(m.pos, 0), t: m.t });
     }
     // Ascending / descending nodes: the ones around the cursor (all of them when few).
     if (viewSettings.showNodes && crossings.length) {
@@ -3118,6 +3231,8 @@ Object.assign(window, {
     listedEvents: () => listed,
     /** The apsides marked on the map and why (apsides.ts). */
     apsides: () => apsisMarkers.map((m) => ({ key: m.key, t: m.t, why: m.why, text: m.text })),
+    /** Segments of the faint line of the orbit as it was when the gizmo was grabbed (0: not drawn). */
+    ghost: () => scene.ghostSegments,
     /** Sim seconds per real second at the current warp (the rate playback and J / K use), for tests. */
     warpRate: () => WARP_RATES[store.get().warpIndex],
     /** What a tap on a map label or marker does (labelPick), for tests. */

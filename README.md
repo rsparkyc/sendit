@@ -706,6 +706,11 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   ones, within a few hundred meters. Only bodies whose events could be listed are looked at. An escape has no apoapsis, a nearly
   circular orbit has as many as the core finds. The line past the preview's end is still the last edit's, and the markers on it
   are faded until the preview gets there. The ± on a marker is left out until release.
+- **What a drag changes** (`drag-change.ts`): while a gizmo handle is held, the apoapsis and periapsis after the burn (and locked ones from there
+  on) also say how much they have changed since the grab, "Apoapsis 6,197 km alt +485 km", and one revolution of the orbit as it was then
+  stays as a faint gray line. When the periapsis goes below the surface or into an atmosphere that ends the flight, the red mark
+  where it ends gives the periapsis it was heading for (two-body, from the state there), and so does its locked label. An escape has no
+  apoapsis, so nothing is said of one. It all goes a second after the release, or at once with the next grab or edit.
 - **Locked labels** (`locks.ts` pure, `lock-labels.ts` DOM; #224): a right click on an event or AN / DN marker (on a Mac also a
   two-finger click or Ctrl+click), "Lock label" in its popup, or L on the selected event or a focused row in Events pins its label
   to the screen. It never hides, stays put whatever the camera, the clock or the orbit does, and an arrow points at the

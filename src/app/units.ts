@@ -67,6 +67,16 @@ export function fromSurface(alt: number, body: string): string {
   return fromCenter(alt + bodyRadius(body), body);
 }
 
+/** The change from one altitude above a body's surface to another (m), with its sign: the difference of the two numbers fromSurface shows. */
+export function changeFrom(was: number, now: number, body: string): string {
+  const r = bodyRadius(body);
+  const au = body === 'sun' && now + r > 0.05 * AU;
+  const off = body === 'sun' || mode === 'radius' ? r : 0;
+  const shown = (alt: number) => (au ? Math.round(((alt + r) / AU) * 1000) : Math.round((alt + off) / 1000));
+  const d = shown(now) - shown(was), a = Math.abs(d);
+  return `${d < 0 ? '−' : '+'}${au ? `${(a / 1000).toFixed(3)} AU` : `${a.toLocaleString('en-US')} km`}`;
+}
+
 /** Same, for a band [lo, hi] given as radii, e.g. "35,686–35,886 km alt". */
 export function bandFromCenter(lo: number, hi: number, body: string): string {
   if (body === 'sun') return `${fromCenter(lo, body)} to ${fromCenter(hi, body)}`;
