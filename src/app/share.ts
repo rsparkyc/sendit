@@ -11,10 +11,11 @@
  * in a link and `names` in storage. `p=` is the plan encoding alone, so a
  * plan's bytes (and its replay, digest and leaderboard check) are the same
  * with or without names. The passes the player aimed for (aims.ts) travel the same
- * way: `&a=` and `aims`.
+ * way: `&a=` and `aims`; and so does the body whose ground a burn is given relative to (ground.ts): `&g=` and `ground`.
  */
 import { PHYSICS_MODEL, PlanError, decodePlan, encodePlan, validatePlan, type MissionPlan } from './mission-layer';
 import type { ManeuverNode } from './nodes';
+import { canStandOn, decodeGround, encodeGround, fitGround } from './ground';
 import { cleanAims, decodeAims, encodeAims, type Aim } from './aims';
 import { decodeNames, encodeNames, fitNames, sanitizeName } from './node-names';
 
@@ -25,6 +26,8 @@ export interface HashLoad {
   names: string[];
   /** Passes aimed for, from `a=` ([] without). */
   aims: Aim[];
+  /** Bodies whose ground burns are given relative to, from `g=` ([] without). */
+  ground: readonly string[];
   /** Why the link could not be used, or a warning about it. */
   error: string | null;
   /** The plan decodes but was made for another physics model or data set: replay will refuse it. */
@@ -32,11 +35,12 @@ export interface HashLoad {
 }
 
 /** Build the hash for a plan (null if the plan is invalid and cannot be encoded). */
-export function planHash(missionId: string, plan: MissionPlan, names: readonly string[] = [], aims: readonly Aim[] = []): string | null {
+export function planHash(missionId: string, plan: MissionPlan, names: readonly string[] = [], aims: readonly Aim[] = [], ground: readonly string[] = []): string | null {
   const a = encodeAims(aims);
   if (validatePlan(plan).length > 0) return null;
   const n = encodeNames(fitNames(names, plan.burns.length));
-  return `#m=${encodeURIComponent(missionId)}&p=${encodePlan(plan)}${n ? `&n=${encodeURIComponent(n)}` : ''}${a ? `&a=${encodeURIComponent(a)}` : ''}`;
+  const g = encodeGround(ground, plan.burns);
+  return `#m=${encodeURIComponent(missionId)}&p=${encodePlan(plan)}${n ? `&n=${encodeURIComponent(n)}` : ''}${a ? `&a=${encodeURIComponent(a)}` : ''}${g ? `&g=${encodeURIComponent(g)}` : ''}`;
 }
 
 /** Parse a location hash. A hash without `p=` (e.g. view parameters) gives plan null and no error. */
@@ -44,13 +48,13 @@ export function parsePlanHash(hash: string, fingerprint: string): HashLoad {
   const params = new URLSearchParams(hash.replace(/^#/, ''));
   const missionId = params.get('m');
   const p = params.get('p');
-  if (p === null) return { missionId, plan: null, names: [], aims: [], error: null, mismatch: null };
+  if (p === null) return { missionId, plan: null, names: [], aims: [], ground: [], error: null, mismatch: null };
   try {
     const plan = decodePlan(p);
-    return { missionId, plan, names: [...fitNames(decodeNames(params.get('n')), plan.burns.length)], aims: decodeAims(params.get('a')), error: null, mismatch: versionNotice(plan, fingerprint, 'link') };
+    return { missionId, plan, names: [...fitNames(decodeNames(params.get('n')), plan.burns.length)], aims: decodeAims(params.get('a')), ground: decodeGround(params.get('g'), plan.burns), error: null, mismatch: versionNotice(plan, fingerprint, 'link') };
   } catch (e) {
     const msg = e instanceof PlanError ? e.message : String(e);
-    return { missionId, plan: null, names: [], aims: [], error: `Could not load the shared plan: ${msg}`, mismatch: null };
+    return { missionId, plan: null, names: [], aims: [], ground: [], error: `Could not load the shared plan: ${msg}`, mismatch: null };
   }
 }
 
@@ -83,11 +87,14 @@ export interface SavedEditor {
   names?: string[];
   /** Passes aimed for (optional, as names). */
   aims?: Aim[];
+  /** Bodies whose ground burns are given relative to (optional, as names). */
+  ground?: string[];
 }
 
-export function serializeEditor(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[], names: readonly string[] = [], aims: readonly Aim[] = []): string {
+export function serializeEditor(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[], names: readonly string[] = [], aims: readonly Aim[] = [], ground: readonly string[] = []): string {
   const n = fitNames(names, plan.burns.length);
-  return JSON.stringify({ v: 1, missionId, plan, parked: [...parked], ...(n.length ? { names: [...n] } : {}), ...(aims.length ? { aims: [...aims] } : {}) } satisfies SavedEditor);
+  const g = fitGround(ground, plan.burns);
+  return JSON.stringify({ v: 1, missionId, plan, parked: [...parked], ...(n.length ? { names: [...n] } : {}), ...(aims.length ? { aims: [...aims] } : {}), ...(g.length ? { ground: [...g] } : {}) } satisfies SavedEditor);
 }
 
 /** Parse a saved editor state; null if absent or unusable. Structural problems are left to validatePlan (shown in the UI). */
@@ -98,12 +105,13 @@ export function parseSavedEditor(text: string | null): SavedEditor | null {
     if (s?.v !== 1 || typeof s.missionId !== 'string' || typeof s.plan !== 'object' || s.plan === null || !Array.isArray(s.plan.burns)) return null;
     if (!s.plan.start || !s.plan.spacecraft || !Array.isArray(s.plan.spacecraft.engines)) return null;
     const parked = (Array.isArray(s.parked) ? s.parked : []).map((n) => {
-      if (!n || typeof n !== 'object' || !('name' in n)) return n;
-      const name = sanitizeName(n.name);
-      const { name: _drop, ...rest } = n;
-      return name ? { ...rest, name } : rest;
+      if (!n || typeof n !== 'object' || !('name' in n || 'ground' in n)) return n;
+      const { name: raw, ground, ...rest } = n;
+      const name = sanitizeName(raw);
+      const on = rest.frame?.kind === 'inertial' && typeof ground === 'string' && canStandOn(ground);
+      return { ...rest, ...(name ? { name } : {}), ...(on ? { ground } : {}) };
     });
-    return { ...s, parked, names: [...fitNames(s.names, s.plan.burns.length)], aims: cleanAims(s.aims) };
+    return { ...s, parked, names: [...fitNames(s.names, s.plan.burns.length)], aims: cleanAims(s.aims), ground: [...fitGround(s.ground, s.plan.burns)] };
   } catch {
     return null;
   }
@@ -117,9 +125,9 @@ export function loadSaved(): SavedEditor | null {
   }
 }
 
-export function save(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[], names: readonly string[] = [], aims: readonly Aim[] = []): void {
+export function save(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[], names: readonly string[] = [], aims: readonly Aim[] = [], ground: readonly string[] = []): void {
   try {
-    localStorage.setItem(STORAGE_KEY, serializeEditor(missionId, plan, parked, names, aims));
+    localStorage.setItem(STORAGE_KEY, serializeEditor(missionId, plan, parked, names, aims, ground));
   } catch {
     // Storage full or blocked: the share link still works.
   }

@@ -19,7 +19,7 @@ const replayOf = (p: MissionPlan, over: Partial<ReplayView['result']> = {}, eval
   ({ plan: p, result: { finalT: p.epoch + p.duration, outcome: 'completed', events: [], burns: [], totalDeltaV: 0, ...over }, evaluation, preview: null, samples: new Float64Array() }) as unknown as ReplayView;
 
 function editorOn(p: MissionPlan) {
-  const store = new Store({ missionId: 'sandbox', plan: p, now: null, t: EPOCH, paused: true, parked: [], nodeNames: [], selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ahead: null, replayStatus: 'idle', notice: null } as unknown as AppState);
+  const store = new Store({ missionId: 'sandbox', plan: p, now: null, t: EPOCH, paused: true, parked: [], nodeNames: [], nodeGround: [], selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ahead: null, replayStatus: 'idle', notice: null } as unknown as AppState);
   const editor = new Editor(store, FP, counter());
   /** Play on to mission time `to`, as the app does: stop at each ignition, then fire it. */
   const fly = (to: number) => {

@@ -48,11 +48,12 @@ export function groupParent(i: number): number {
 /**
  * Fill a select with every body, moons grouped under their planet
  * (optgroup labeled with the planet, planet first). Values are body indices
- * unless `value` maps them (e.g. to ids).
+ * unless `value` maps them (e.g. to ids); `options` gives a body other labels, or more than one option.
  */
-export function fillBodySelect(sel: HTMLSelectElement, value: (i: number) => string = String, extra: { value: string; label: string }[] = []): void {
+export function fillBodySelect(sel: HTMLSelectElement, value: (i: number) => string = String, extra: { value: string; label: string }[] = [], options: (i: number) => { value: string; label: string }[] = (i) => [{ value: value(i), label: BODIES[i].name }]): void {
   sel.replaceChildren();
   for (const x of extra) sel.append(el('option', { value: x.value, textContent: x.label }));
+  const opts = (i: number, indent = '') => options(i).map((o) => el('option', { value: o.value, textContent: indent + o.label }));
   const moons = new Map<number, number[]>();
   BODIES.forEach((_, i) => {
     const p = groupParent(i);
@@ -62,12 +63,12 @@ export function fillBodySelect(sel: HTMLSelectElement, value: (i: number) => str
     if (groupParent(i) >= 0) return;
     const ms = moons.get(i);
     if (!ms) {
-      sel.append(el('option', { value: value(i), textContent: b.name }));
+      sel.append(...opts(i));
       return;
     }
     const g = el('optgroup', { label: `${b.name} system` });
-    g.append(el('option', { value: value(i), textContent: b.name }));
-    for (const m of ms) g.append(el('option', { value: value(m), textContent: `  ${BODIES[m].name}` }));
+    g.append(...opts(i));
+    for (const m of ms) g.append(...opts(m, '  '));
     sel.append(g);
   });
 }

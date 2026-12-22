@@ -266,8 +266,11 @@ html.touch .node-row, html.touch .event-row { min-height: 44px; padding: 8px; al
 .ndv { color: var(--fg); }
 .nframe, .nact, .emet { color: var(--muted); }
 .nerr { flex-basis: 100%; color: var(--bad); font: 11px system-ui, sans-serif; white-space: pre-wrap; }
+/* What “Stop relative to ground” did (or why it did nothing). */
+.ground-note { font-size: 12px; }
+.ground-note:not(.error) { color: var(--muted); }
 .node-detail { border-top: 1px solid var(--line); padding-top: 6px; display: grid; gap: 6px; }
-.node-readout { display: grid; gap: 1px; }
+.node-readout, .ground-box { display: grid; gap: 1px; }
 .sub { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 4px; }
 .event-row { display: grid; grid-template-columns: 82px 1fr auto; }
 .event-row .eval { grid-column: 2; color: var(--muted); font-size: 11px; }
@@ -584,7 +587,7 @@ html.touch .fctl .btn.small { min-width: 44px; flex: 1 0 44px; }
 .gizmo.orbital .gz-handle::before { background: rgba(0,0,0,0.6); inset: 6px; }
 .gizmo.orbital .gz-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .gizmo .gz-grip { left: 0; top: 0; }
-.gizmo .gz-prec { position: absolute; left: 0; top: 24px; transform: translateX(-50%); white-space: nowrap; pointer-events: none; font: 600 11px/1 var(--mono); color: var(--gz, #ddd); text-shadow: 0 0 2px #000, 0 0 2px #000; opacity: 0.85; }
+.gizmo .gz-prec { position: absolute; left: 0; top: 24px; transform: translateX(-50%); white-space: pre; text-align: center; pointer-events: none; font: 600 11px/1.3 var(--mono); color: var(--gz, #ddd); text-shadow: 0 0 2px #000, 0 0 2px #000; opacity: 0.85; }
 .gizmo .gz-grip::before { content: ''; position: absolute; inset: 12px; border-radius: 50%; border: 2px dashed var(--gz); box-shadow: 0 0 0 1px #000; }
 .gizmo .dragging { cursor: grabbing; }
 .gizmo .dragging::before { box-shadow: 0 0 0 1px #000, 0 0 0 5px rgba(255,255,255,0.25); }
@@ -794,9 +797,9 @@ html.touch .fctl input.date-input { font-size: 16px; }
 .node-list .node-row > .ndrops { min-width: 24ch; }
 .node-list .node-row > .nchip:empty, .node-list .nerr[hidden] { display: none; }
 .node-row, .node-readout, .tuner input { font-variant-numeric: tabular-nums; }
-.nact.stale, .node-readout .kv.stale b { opacity: 0.55; transition: opacity 0.15s; }
-.node-readout .kv b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.node-readout .kv > span { flex: none; }
+.nact.stale, .node-readout .kv.stale b, .ground-box .kv.stale b { opacity: 0.55; transition: opacity 0.15s; }
+.node-readout .kv b, .ground-box .kv b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.node-readout .kv > span, .ground-box .kv > span { flex: none; }
 .node-readout .kv[hidden] { display: none; }
 /* Desktop status line: its width no longer follows its text (which changes while a replay runs), so the
    Credits link and "?" never wrap or move; the key number ellipsizes (full text in its tooltip). */

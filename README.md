@@ -447,11 +447,29 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   Lambert porkchop and flyby math stay TypeScript planning aids, their propagations run in
   the core through `core-propagate.ts`). A core that fails to load or run shows
   `core-failure.ts`'s notice and is reported (`core-report.ts`). The main thread also makes
-  its own small instance of the module for the ascent preview (`core-ascent.ts`).
+  its own small instances of the module for the ascent preview (`core-ascent.ts`) and for nodes relative to the ground (`ground.ts`).
 - **Nodes** (`nodes.ts`, pure): a maneuver node (time, prograde/normal/radial delta-v
   relative to a reference body, engine) is a view of a real finite `PlanBurn`: duration
   from the rocket equation with the mass at that point, centered on the node time.
   Edits keep earlier burns bit-identical and later nodes' requested delta-v.
+- **Nodes relative to the ground** (`ground.ts`, #214). The Frame select has "Earth orbit (non-rotating)" and, for bodies
+  with a rotation model, "Earth surface (rotating)": prograde is then along the velocity over the turning surface
+  (v − v_body − ω × r), as the path is drawn in the view "Rotating with a body's surface"; normal is r × prograde and radial
+  out is prograde × normal.
+  - *What it is in the plan:* an ordinary ICRF burn. The choice of the body is kept beside the plan like burn names
+    (`ground` in storage, `&g=` in a link), never in its encoding, its replay or a submission. A link without it opens as
+    an inertial node and flies the same.
+  - *The axes* are taken where the craft would be at the node's time if this burn were not made, on the flight as known now.
+    They do not move while the burn's own delta-v is edited, and are held during a drag.
+  - *What is held* when the node's time or an earlier burn changes is the burn's direction in space, which is what flies; the
+    prograde, normal and radial numbers are read again with the new axes. Changing the frame keeps the numbers instead, as
+    between the other frames.
+  - *"Ground speed after burn"* and the orbit after it are read at the burn's cutoff in the flight shown.
+  - *"Stop relative to ground"* solves the whole finite burn that leaves the craft standing still over the ground at cutoff
+    (Newton's method on the burn flown in the core, `newton.ts`), from the best estimate and the burn as commanded. It is one
+    undo step, and is not solved again when something earlier changes: press it again. It says what orbit results, and how far
+    that is from the height where an orbit keeps pace with the ground; a burn the tanks cannot supply, or that does not fit
+    between its neighbors, is refused with the reason.
 - **Missions** (`missions.ts`): sandbox plus the sample missions, flown in the real
   ephemeris world with their objectives and limits, starting with no burns.
   `missions.test.ts` holds the author's solutions (the UI never shows them).
@@ -656,7 +674,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   handles are DOM elements over the canvas: a touch that starts on one edits, any other touch moves the camera.
   Each handle pair lies along its burn axis as the camera sees it (the node's frame at the node: prograde, normal,
   radial out from the spacecraft state relative to the reference body, built as the physics builds the thrust
-  direction; ICRF axes for an inertial node), re-projected every frame. An axis seen end-on keeps a 50 px minimum
+  direction; ICRF axes for an inertial node; for a node relative to the ground, along its path over the turning surface,
+  with the ground speed after the burn under the grip), re-projected every frame. An axis seen end-on keeps a 50 px minimum
   length and blends toward a fixed screen angle; the end toward the camera is bright and on top, the far end dim and
   smaller; crowded pairs are pushed apart so no two round 44 px hit areas overlap. A pull is measured outward along
   the handle's on-screen direction. A tap on the grip without a drag acts as a tap on the node's marker beneath it.

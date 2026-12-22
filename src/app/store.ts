@@ -70,6 +70,11 @@ export interface EditorState {
   parked: readonly ManeuverNode[];
   /** Burn names, by plan burn index ('' unnamed). Cosmetic: never part of the plan (node-names.ts). */
   nodeNames: readonly string[];
+  /**
+   * By plan burn index, the body whose turning ground the player gives that burn relative to ('' none): the burn itself
+   * is an ordinary ICRF one (ground.ts). Beside the plan, never part of it.
+   */
+  nodeGround: readonly string[];
   /** The passes the planning aids aimed for (aims.ts): beside the plan, never part of it. */
   aims: readonly Aim[];
   selectedNode: number | null;

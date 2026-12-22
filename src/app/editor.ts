@@ -16,13 +16,15 @@ import type { FrameSpec } from './frames';
 import type { Aim } from './aims';
 import { History } from './history';
 import { earliestIgnition, ignite, nextIgnition, nowMet, nowT, openPlan, pastChange, rewound } from './flight';
+import { fromIcrf, remapGround, toIcrf, type Axes } from './ground';
 import { insertName, moveName, remapNames, removeName, sanitizeName, setName } from './node-names';
 
-/** What undo restores: the plan, the disabled nodes and the selection. */
+/** What undo restores: the plan with what is kept beside it, the disabled nodes and the selection. */
 export interface PlanSnapshot {
   plan: MissionPlan;
   parked: readonly ManeuverNode[];
   nodeNames: readonly string[];
+  nodeGround: readonly string[];
   aims: readonly Aim[];
   selectedNode: number | null;
 }
@@ -34,6 +36,8 @@ const SUGGESTED_FRAME: Readonly<Record<string, () => FrameSpec>> = {
   'geo-from-leo': () => ({ kind: 'surface', center: bodyIndex('earth') }),
 };
 
+/** Said when a node over the ground cannot be edited yet: its axes come from the flight up to it. */
+export const GROUND_UNKNOWN = 'The speed over the ground at this burn is not known yet: wait for the flight to it (or fix the plan\'s errors).';
 const NODE_IN_PAST = 'A burn can only be planned ahead of now. Move the time cursor past the Now mark, or rewind.';
 
 export class Editor {
@@ -55,7 +59,7 @@ export class Editor {
 
   private snapshot(): PlanSnapshot {
     const s = this.store.get();
-    return { plan: s.plan, parked: s.parked, nodeNames: s.nodeNames, aims: s.aims, selectedNode: s.selectedNode };
+    return { plan: s.plan, parked: s.parked, nodeNames: s.nodeNames, nodeGround: s.nodeGround, aims: s.aims, selectedNode: s.selectedNode };
   }
 
   private historyChanged(): void {
@@ -77,6 +81,57 @@ export class Editor {
   gesture(open: boolean): void {
     if (open) this.history.beginGesture();
     else this.history.endGesture();
+    this.gestureOpen = open;
+    this.held = null;
+  }
+
+  /**
+   * The axes of node i over `body`'s ground (ground.ts nodeGroundAxes, for the flight as it is known now), or null while
+   * they are not known. The page provides it; without one no node can be edited relative to the ground.
+   */
+  groundAxes: (i: number, body: string) => Axes | null = () => null;
+  private gestureOpen = false;
+  /** The axes in use, held while a gesture (a drag, a step button) is open and the node stays where it is. */
+  private held: { i: number; body: string; t: number; axes: Axes } | null = null;
+
+  /** Node i's axes over the ground it is given relative to; null when it is not, or while they are not known. */
+  axesOf(i: number, body = this.ground[i]): Axes | null {
+    const t = nodesOf(this.plan)[i]?.node.t;
+    if (!body || t === undefined) return null;
+    const h = this.held;
+    if (h && h.i === i && h.body === body && Math.abs(h.t - t) < 1e-3) return h.axes;
+    const axes = this.groundAxes(i, body);
+    if (axes && this.gestureOpen) this.held = { i, body, t, axes };
+    return axes;
+  }
+
+  /**
+   * Node i's delta-v as the player sees it, m/s: along prograde, normal and radial out of its frame (over the ground
+   * for a node given relative to it), or ICRF x, y, z. Null while the ground axes are not known.
+   */
+  shownDv(i: number): Vec3 | null {
+    const n = nodesOf(this.plan)[i]?.node;
+    if (!n) return null;
+    if (!this.ground[i]) return n.dv;
+    const axes = this.axesOf(i);
+    return axes && fromIcrf(axes, n.dv);
+  }
+
+  /** Set node i's delta-v, as shownDv gives it. */
+  setDv(i: number, dv: Vec3, key: string | null = null): void {
+    if (!this.ground[i]) return this.updateNode(i, { dv }, key);
+    const axes = this.axesOf(i);
+    if (!axes) return this.store.set({ notice: GROUND_UNKNOWN });
+    this.updateNode(i, { dv: toIcrf(axes, dv) }, key);
+  }
+
+  /** Give node i in another frame: a plan frame, or over a body's turning ground. Its three numbers stay as they are. */
+  setFrame(i: number, frame: PlanFrame | { kind: 'ground'; body: string }): void {
+    if (frame.kind !== 'ground' && !this.ground[i]) return this.updateNode(i, { frame });
+    const dv = this.shownDv(i);
+    const axes = frame.kind === 'ground' ? this.axesOf(i, frame.body) : null;
+    if (!dv || (frame.kind === 'ground' && !axes)) return this.store.set({ notice: GROUND_UNKNOWN });
+    this.updateNode(i, frame.kind === 'ground' ? { frame: { kind: 'inertial' }, dv: toIcrf(axes!, dv) } : { frame, dv }, null, frame.kind === 'ground' ? frame.body : '');
   }
 
   undo(): boolean {
@@ -96,7 +151,7 @@ export class Editor {
       this.store.set({ notice: `Cannot undo further: it would change what has already been flown. ${why}` });
       return false;
     }
-    if (s) this.store.set({ plan: s.plan, parked: s.parked, nodeNames: s.nodeNames, aims: s.aims, selectedNode: s.selectedNode });
+    if (s) this.store.set({ plan: s.plan, parked: s.parked, nodeNames: s.nodeNames, nodeGround: s.nodeGround, aims: s.aims, selectedNode: s.selectedNode });
     this.historyChanged();
     return !!s;
   }
@@ -137,6 +192,10 @@ export class Editor {
     return this.store.get().nodeNames;
   }
 
+  private get ground(): readonly string[] {
+    return this.store.get().nodeGround;
+  }
+
   private commit(plan: MissionPlan, extra: Partial<AppState> = {}, key: string | null = null): void {
     if (plan !== this.plan && isHistorical(this.store.get().missionId)) {
       // Historical missions are view-only: their plan is the pre-built reconstruction.
@@ -170,22 +229,22 @@ export class Editor {
     // The cursor starts with the clock; in a historical flight (all flown) at its start, to be looked through.
     const t = plan.epoch + simulationStartOffset(plan.start);
     this.resetHistory();
-    this.store.set({ missionId: m.id, plan, now, parked: [], nodeNames: [], aims: [], selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ahead: null, paused: true, t, loadingTarget: t, ...(frame ? { frame } : {}) });
+    this.store.set({ missionId: m.id, plan, now, parked: [], nodeNames: [], nodeGround: [], aims: [], selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ahead: null, paused: true, t, loadingTarget: t, ...(frame ? { frame } : {}) });
   }
 
   /** Replace the whole plan (shared link, saved state, a leaderboard flight): the clock is the plan's own. */
-  load(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[] = [], nodeNames: readonly string[] = [], aims: readonly Aim[] = []): void {
+  load(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[] = [], nodeNames: readonly string[] = [], aims: readonly Aim[] = [], nodeGround: readonly string[] = []): void {
     const open = openPlan(plan, this.fingerprint);
     const m = missionForLoadedPlan(missionId, open.plan);
     const notice = [isHistorical(m.missionId) ? null : open.notice, m.notice].filter(Boolean).join('\n');
     const t = nowT(open);
     this.resetHistory();
-    this.store.set({ missionId: m.missionId, plan: open.plan, now: open.now, paused: true, t, loadingTarget: t, parked, nodeNames, aims, selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ahead: null, ...(notice ? { notice } : {}) });
+    this.store.set({ missionId: m.missionId, plan: open.plan, now: open.now, paused: true, t, loadingTarget: t, parked, nodeNames, nodeGround, aims, selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ahead: null, ...(notice ? { notice } : {}) });
   }
 
   /** Replace the plan with one made by a planning aid (same mission; ordinary nodes), which may note the passes it aims for. */
   replacePlan(plan: MissionPlan, selectedNode: number | null = null, aims: readonly Aim[] = this.store.get().aims): void {
-    this.commit(plan, { selectedNode, aims, nodeNames: remapNames(this.names, this.plan.burns, plan.burns) });
+    this.commit(plan, { selectedNode, aims, nodeNames: remapNames(this.names, this.plan.burns, plan.burns), nodeGround: remapGround(this.ground, this.plan.burns, plan.burns) });
   }
 
   /**
@@ -247,7 +306,7 @@ export class Editor {
       return -1;
     }
     const r = this.aheadOfNow(this.plan, t, (x) => addNode(this.plan, { t: x, dv, frame, engine: 0 }));
-    this.commit(r.plan, { selectedNode: r.index, nodeNames: insertName(this.names, r.index) });
+    this.commit(r.plan, { selectedNode: r.index, nodeNames: insertName(this.names, r.index), nodeGround: insertName(this.ground, r.index) });
     return r.index;
   }
 
@@ -265,23 +324,34 @@ export class Editor {
     return edit(from + b.duration / 2 + 1e-3);
   }
 
-  /** `key` coalesces repeated edits of one value into one undo step (see History). */
-  updateNode(i: number, patch: Partial<ManeuverNode>, key: string | null = null): void {
-    const { name: _ignored, ...burnPatch } = patch;
+  /**
+   * `key` coalesces repeated edits of one value into one undo step (see History). A delta-v here is the plan's own (ICRF for a node over
+   * the ground: setDv takes what the player sees); `ground`: the body it is given relative to from now on ('' none).
+   */
+  updateNode(i: number, patch: Partial<ManeuverNode>, key: string | null = null, ground: string = this.ground[i] ?? ''): void {
+    const { name: _ignored, ground: _too, ...burnPatch } = patch;
     const t = burnPatch.t ?? nodesOf(this.plan)[i]?.node.t;
     if (t === undefined) return;
     // A burn already flown stays as it was flown (commit refuses the change and says so).
     const r = this.aheadOfNow(this.plan, t, (x) => updateNode(this.plan, i, x === t ? burnPatch : { ...burnPatch, t: x }));
-    this.commit(r.plan, { selectedNode: r.index, ...(r.index !== i ? { nodeNames: moveName(this.names, i, r.index) } : {}) }, key);
+    const moved = moveName(this.ground, i, r.index);
+    this.commit(r.plan, {
+      selectedNode: r.index,
+      ...(r.index !== i ? { nodeNames: moveName(this.names, i, r.index) } : {}),
+      nodeGround: (moved[r.index] ?? '') === ground ? moved : setName(moved, r.index, ground),
+    }, key);
   }
 
   /** Add `delta` to delta-v component `axis` (0 prograde, 1 normal, 2 radial) of node i. */
   nudgeDv(i: number, axis: 0 | 1 | 2, delta: number): void {
-    const n = nodesOf(this.plan)[i]?.node;
-    if (!n) return;
-    const dv: Vec3 = [...n.dv];
+    const shown = this.shownDv(i);
+    if (!shown) {
+      if (this.ground[i]) this.store.set({ notice: GROUND_UNKNOWN });
+      return;
+    }
+    const dv: Vec3 = [...shown];
     dv[axis] = roundTo(dv[axis] + delta, Math.abs(delta));
-    this.updateNode(i, { dv }, `dv:${i}:${axis}`);
+    this.setDv(i, dv, `dv:${i}:${axis}`);
   }
 
   nudgeTime(i: number, delta: number): void {
@@ -291,23 +361,24 @@ export class Editor {
   }
 
   removeNode(i: number): void {
-    this.commit(removeNode(this.plan, i), { selectedNode: null, nodeNames: removeName(this.names, i) });
+    this.commit(removeNode(this.plan, i), { selectedNode: null, nodeNames: removeName(this.names, i), nodeGround: removeName(this.ground, i) });
   }
 
   disableNode(i: number): void {
     const r = disableNode(this.plan, i);
     const name = this.names[i];
-    const parked: ManeuverNode = name ? { ...r.parked, name } : r.parked;
-    this.commit(r.plan, { parked: [...this.store.get().parked, parked], nodeNames: removeName(this.names, i), selectedNode: null });
+    const ground = this.ground[i];
+    const parked: ManeuverNode = { ...r.parked, ...(name ? { name } : {}), ...(ground ? { ground } : {}) };
+    this.commit(r.plan, { parked: [...this.store.get().parked, parked], nodeNames: removeName(this.names, i), nodeGround: removeName(this.ground, i), selectedNode: null });
   }
 
   enableParked(k: number): void {
     const parked = [...this.store.get().parked];
     const [node] = parked.splice(k, 1);
     if (!node) return;
-    const { name, ...burnNode } = node;
+    const { name, ground, ...burnNode } = node;
     const r = enableNode(this.plan, burnNode);
-    this.commit(r.plan, { parked, selectedNode: r.index, nodeNames: insertName(this.names, r.index, name ?? '') });
+    this.commit(r.plan, { parked, selectedNode: r.index, nodeNames: insertName(this.names, r.index, name ?? ''), nodeGround: insertName(this.ground, r.index, ground ?? '') });
   }
 
   /** Add a separation at mission time t (s after the epoch); returns its index, or null with a notice saying why not. */

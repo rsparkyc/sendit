@@ -16,7 +16,7 @@ import './style.css';
 import { deriveMeta } from './body-meta';
 import { OrbitCamera } from './camera';
 import { Editor } from './editor';
-import { bodyName, CraftPanel, DV_LEVELS, T_LEVELS, EventsPanel, MissionPanel, NodesPanel, ResultsPanel, StartPanel, type UiContext } from './editor-ui';
+import { bodyName, groundSpeedText, CraftPanel, DV_LEVELS, T_LEVELS, EventsPanel, MissionPanel, NodesPanel, ResultsPanel, StartPanel, type UiContext } from './editor-ui';
 import { listEvents, eventMarker, eventExplain, eventWords, type ListedEvent } from './events-view';
 import { crossingsNear, planeCrossings, type PlaneCrossing, type RelSample } from './plane-nodes';
 import { drawnEnd, defaultDiscRadius, loadViewSettings, orbitsAnimated } from './view-settings';
@@ -37,6 +37,8 @@ import { Layout } from './layout';
 import { installTapLayer } from './tap';
 import { LeaderboardPanel } from './leaderboard-ui';
 import { MapInput } from './map-input';
+import { CoreEngine } from './core-engine';
+import { nodeGroundAxes, overGround, stopOverGround, type Axes, type GroundWorld } from './ground';
 import { burnAxes, ManeuverGizmo, type ScreenAxis } from './gizmo';
 import { dragReach, dragSampleIndex, sampleIndexAt, type ScreenPt } from './path-drag';
 import { DOT_TAP_RADIUS, dotUnderTap, isDoubleTap, kindOfLabel, pickTarget, type PickCandidate } from './pick';
@@ -134,15 +136,15 @@ const urlView = decodeView(params.get('v'));
 const earth = bodyIndex('earth');
 const home = earth >= 0 ? earth : 0;
 
-function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'now' | 'parked' | 'nodeNames' | 'aims' | 'notice'> {
+function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'now' | 'parked' | 'nodeNames' | 'nodeGround' | 'aims' | 'notice'> {
   const link = parsePlanHash(location.hash, fingerprint);
   const saved = loadSaved();
-  const from = link.plan ? { missionId: link.missionId ?? undefined, plan: link.plan, parked: [], names: link.names, aims: link.aims, source: 'link' as const } : saved ? { ...saved, names: saved.names ?? [], source: 'saved' as const } : null;
-  if (!from) return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), now: null, parked: [], nodeNames: [], aims: [], notice: link.error };
+  const from = link.plan ? { missionId: link.missionId ?? undefined, plan: link.plan, parked: [], names: link.names, aims: link.aims, ground: link.ground, source: 'link' as const } : saved ? { ...saved, names: saved.names ?? [], source: 'saved' as const } : null;
+  if (!from) return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), now: null, parked: [], nodeNames: [], nodeGround: [], aims: [], notice: link.error };
   const open = openPlan(from.plan, fingerprint);
   const m = missionForLoadedPlan(from.missionId, open.plan);
   const notes = [link.error, versionNotice(open.plan, fingerprint, from.source), isHistorical(m.missionId) ? null : open.notice, m.notice];
-  return { missionId: m.missionId, plan: open.plan, now: open.now, parked: from.parked, nodeNames: from.names, aims: from.aims ?? [], notice: notes.filter(Boolean).join('\n') || null };
+  return { missionId: m.missionId, plan: open.plan, now: open.now, parked: from.parked, nodeNames: from.names, nodeGround: from.ground ?? [], aims: from.aims ?? [], notice: notes.filter(Boolean).join('\n') || null };
 }
 
 function defaultSecondary(c: number): number {
@@ -386,7 +388,7 @@ function dominantBody(tMission: number): string {
 
 function shareUrl(): string | null {
   const s = store.get();
-  const h = planHash(s.missionId, flightRecord(s), s.nodeNames, s.aims);
+  const h = planHash(s.missionId, flightRecord(s), s.nodeNames, s.aims, s.nodeGround);
   return h ? `${location.origin}${location.pathname}${h}&v=${viewParam()}` : null;
 }
 
@@ -407,6 +409,54 @@ function viewParam(): string {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Burns relative to a turning surface (ground.ts): a core engine on this thread flies the short coasts and trial burns
+// behind their axes and "Stop relative to ground", with the ephemeris chunks the page holds. Null until it is made.
+
+let ground: GroundWorld | null = null;
+coreModule().then((m) => CoreEngine.create(m, null)).then((engine) => {
+  const pos = new Float64Array(3 * n), vel = new Float64Array(3 * n);
+  const held = new Set<number>();
+  ground = {
+    engine,
+    cover(ta, tb) {
+      const a = eph.chunkIndex(ta), b = eph.chunkIndex(tb);
+      for (let k = a; k <= b; k++) {
+        if (engine.has(k)) continue;
+        const c = eph.chunk(k);
+        if (!c) return false;
+        engine.addChunk(k, c);
+        held.add(k);
+      }
+      // A few are enough: the ones around the nodes edited lately.
+      for (const k of held) if (held.size > 8 && (k < a || k > b)) { engine.evict(k); held.delete(k); }
+      return true;
+    },
+    body(i, t, out) {
+      if (!eph.evaluate(t, pos, vel)) return false;
+      for (let k = 0; k < 3; k++) { out[k] = pos[3 * i + k]; out[3 + k] = vel[3 * i + k]; }
+      return true;
+    },
+    orient: bodyOrientation,
+  };
+  markersDirty = true;
+  store.set({ fmt: (store.get().fmt ?? 0) + 1 });
+}, (e: unknown) => console.warn('burns relative to the ground: the core did not load:', e instanceof Error ? e.message : e));
+
+/** The flight the axes over the ground come from: the best estimate, as drawn. */
+const knownFlight = () => { const r = bestEstimate(store.get()); return r && { plan: r.plan, samples: r.samples }; };
+/** Axes already worked out for this flight and plan (they are read every frame). */
+let groundMemo: { replay: unknown; plan: unknown; world: unknown; axes: Map<string, Axes | null> } | null = null;
+editor.groundAxes = (i, body) => {
+  const s = store.get();
+  if (!ground) return null;
+  if (!groundMemo || groundMemo.replay !== s.replay || groundMemo.plan !== s.plan || groundMemo.world !== ground) groundMemo = { replay: s.replay, plan: s.plan, world: ground, axes: new Map() };
+  const key = `${i}:${body}`;
+  let a = groundMemo.axes.get(key);
+  if (a === undefined) groundMemo.axes.set(key, (a = nodeGroundAxes(ground, knownFlight(), s.plan, i, body)));
+  return a;
+};
+
 const ui: UiContext = {
   store,
   editor,
@@ -417,6 +467,22 @@ const ui: UiContext = {
     if (i >= 0) store.set({ focus: i });
   },
   shareUrl,
+  overGroundAfter(i) {
+    const s = store.get();
+    const r = bestEstimate(s);
+    const body = s.nodeGround[i];
+    // While an edit's replay is on its way, the flight before it (the panel dims it): a drag's readout follows a moment behind.
+    if (!ground || !body || !r || !trajectory || !sameNodeTimes(r.plan, s.plan)) return null;
+    const flown = r.result.burns[i];
+    const t = r.plan.epoch + r.plan.burns[i].start + (flown?.burnTime ?? 0);
+    // (A burn the flight never reached has a time of zero.)
+    return flown?.burnTime > 0 && stateAt(trajectory, t, tmpState) ? overGround(ground, body, tmpState, t) : null;
+  },
+  stopOverGround(i) {
+    const s = store.get();
+    const body = s.nodeGround[i];
+    return ground && body ? stopOverGround(ground, knownFlight(), s, i, body) : { ok: false, reason: 'unknown' };
+  },
   openPlanner(tab, node) {
     planner.open(tab, node ?? null);
   },
@@ -734,7 +800,7 @@ function saveSoon(): void {
   saveTimer = setTimeout(() => {
     saveTimer = null;
     const st = store.get();
-    save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims);
+    save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround);
     // The address bar moved to a hash the app has not handled yet (a link pasted or navigated to, whose hashchange
     // event is still queued): writing now would overwrite the link before the listener below sees it (#27).
     if (location.hash !== knownHash) return;
@@ -747,7 +813,7 @@ function saveNow(): void {
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = null;
   const st = store.get();
-  save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims);
+  save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround);
   writeHash();
 }
 addEventListener('pagehide', saveNow);
@@ -757,7 +823,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveN
 function writeHash(): void {
   if (location.hash !== knownHash) return;
   const st = store.get();
-  const h = planHash(st.missionId, flightRecord(st), st.nodeNames, st.aims);
+  const h = planHash(st.missionId, flightRecord(st), st.nodeNames, st.aims, st.nodeGround);
   if (!h) return;
   const full = `${h}&v=${viewParam()}`;
   if (location.hash !== full) {
@@ -778,7 +844,7 @@ setInterval(() => {
     viewTicks = 0;
     if (saveTimer === null) {
       const st = store.get();
-      if (st.now !== savedNow) save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims);
+      if (st.now !== savedNow) save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround);
       savedNow = st.now;
       writeHash();
     }
@@ -792,7 +858,7 @@ setInterval(() => {
 // even a manual reload lost it. Load the link the way a fresh page does: drop the pending save and reload.
 addEventListener('hashchange', () => {
   const s = store.get();
-  const h = planHash(s.missionId, flightRecord(s), s.nodeNames, s.aims);
+  const h = planHash(s.missionId, flightRecord(s), s.nodeNames, s.aims, s.nodeGround);
   if (new URLSearchParams(location.hash.slice(1)).get('p') === null || location.hash === h || (h !== null && location.hash.startsWith(`${h}&v=`) && location.hash.slice(h.length + 3) === viewParam())) {
     knownHash = location.hash;
     return;
@@ -809,8 +875,8 @@ store.subscribe((s, p) => {
     store.set({ t: s.plan.epoch + met, loadingTarget: s.plan.epoch + met });
   }
   if (s.plan !== p.plan || s.missionId !== p.missionId) planChanged();
-  else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames || s.aims !== p.aims) saveSoon();
-  if (s.nodeNames !== p.nodeNames) markersDirty = true;
+  else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.aims !== p.aims) saveSoon();
+  if (s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround) markersDirty = true;
   if (s.selectedEvent !== p.selectedEvent || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation) markersDirty = true;
 });
 store.subscribe((s, p) => {
@@ -1189,7 +1255,8 @@ const gizmo = new ManeuverGizmo({
     const plan = store.get().plan;
     const info = nodesOf(plan)[i];
     const x = info?.node;
-    return x ? { dv: x.dv, t: x.t, inertial: x.frame.kind === 'inertial', precision: nodePrecision(plan, info).total } : null;
+    const over = !!store.get().nodeGround[i];
+    return x ? { dv: editor.shownDv(i) ?? x.dv, t: x.t, inertial: !over && x.frame.kind === 'inertial', ground: over, groundSpeed: over ? groundSpeedText(ui.overGroundAfter(i)) : undefined, precision: nodePrecision(plan, info).total } : null;
   },
   gesture(open) {
     // One drag, one undo step: seal before (never merge with an earlier edit) and after (nor with a later one).
@@ -1227,7 +1294,7 @@ const gizmo = new ManeuverGizmo({
     // Node i flies burn i (nodesOf): its edits are previewed from that burn on.
     dragPreview.burn = i;
     bandDirty = true; // hidden while dragging: it is the old plan's
-    editor.updateNode(i, { dv: [dv[0], dv[1], dv[2]] }, 'gizmo');
+    editor.setDv(i, [dv[0], dv[1], dv[2]], 'gizmo');
   },
   timeAt(x, y, drag) {
     const hit = drag ? dragTrajectory(x, y, drag.t, drag.px, drag.py) : (() => { const t = pickTrajectory(x, y, 80); return t === null ? null : { t, at: null }; })();
@@ -1905,9 +1972,11 @@ function rebuildMarkers(frame: FrameSpec): void {
       // The burn's axes at the node (place() left the spacecraft state, the bodies and the frame at its time in st and scratch), in frame coordinates.
       {
         const fr = x.node.frame;
+        const over = s.nodeGround[i];
         const bi = fr.kind === 'orbital' ? bodyIndex(fr.body) : -1;
         const body = bi >= 0 ? [scratch.pos[3 * bi], scratch.pos[3 * bi + 1], scratch.pos[3 * bi + 2], scratch.vel[3 * bi], scratch.vel[3 * bi + 1], scratch.vel[3 * bi + 2]] : undefined;
-        const ax = burnAxes(fr.kind === 'inertial', st, body);
+        // Relative to the ground: where the craft would be here without this burn (ground.ts), not inside it.
+        const ax = over ? editor.axesOf(i) : burnAxes(fr.kind === 'inertial', st, body);
         if (ax) {
           const a = scratch.fs.axes;
           const out = new Float64Array(9);
