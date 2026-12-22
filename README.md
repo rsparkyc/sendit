@@ -554,6 +554,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - Looking ahead with the cursor tells nothing more; rewinding goes back to what was known then.
 - **What is ahead of now** (`ahead.ts`, #203). One flight serves the map, the panels and the verdict: burns that fired fly
   with their errors as far as tracking has found them out, the ones ahead, with no seed yet, exactly as commanded. Three lines: *green*, flown, up to now;
+  the last revolutions up to the cursor are bright, the rest dimmer, the more revolutions the dimmer, and a burn's thick arc as bright as the path it lies on (`splitPath`, `flownOpacity`);
   *purple*, from there with no further burns, always shown; *blue*, from the first burn ahead on. With no burn
   ahead there is only purple. The purple coast past an ignition is a reference line and cannot be picked. The replay
   worker flies the coast ('coast'), the flight ('result'), then the band ('band').
@@ -561,6 +562,9 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   label the rest "Projected". "Mission complete", and submitting, need every burn flown and known, the goals met, and now at the mission time
   (`flight.ts` `verdict`). An objective's mark (`objective-mark.ts`, one rule for the Mission panel and Results) is a blue dot ●
   while the plan or the estimate meets it, a green ✓ only once it is met and known, and a red ✗ when it is not (dimmed while projected).
+  An orbit objective has a row for each requirement, height, inclination and revolutions held (`orbit-parts.ts`). "Held" is the core's
+  own answer, so all rows are met exactly when the objective is. When it is not met, height and inclination describe one orbit: the one the
+  flight ends in, after its last burn. When it is, they describe the stretch that met it.
 - **Number formats** (`numfmt.ts`): one precision per quantity. Budgets, limits and totals in
   whole m/s; a single burn's Δv to 0.1 m/s; masses in kg (t from 100 t); site names shortened
   without their parenthetical, the full name in the title and under the site selector. The

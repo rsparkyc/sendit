@@ -231,8 +231,15 @@ test('solve the geostationary mission by numeric entry; objectives turn complete
   // A blue dot for each goal the plan meets, a cross for the others, the same in both panels.
   const planned = await page.evaluate(() => (window as any).sendit.store.get().replay.evaluation.objectives.map((o: any) => (o.ok ? '●' : '✗')));
   expect(planned).toHaveLength(3);
-  await expect(page.locator('.obj .mark')).toHaveText(planned);
-  await expect(page.locator('.evidence-list .mark')).toHaveText(planned);
+  await expect(page.locator('.obj > .mark')).toHaveText(planned);
+  await expect(page.locator('.evidence-list li > .mark')).toHaveText(planned);
+  // The orbit's requirements, each with its own mark, the same in both panels (#219): not held as planned, since its trims
+  // correct errors it has not had.
+  const parts = async (panel: string) => ({ marks: await page.locator(`${panel} .opart > .mark`).allTextContents(), rows: await page.locator(`${panel} .opart > span:not(.mark)`).allTextContents() });
+  const before = await parts('.objectives');
+  expect(before.rows.map((x) => x.split(' ')[0])).toEqual(['Height', 'Inclination', 'Held']);
+  expect(before.marks[2]).toBe(planned[0]);
+  expect(await parts('.evidence-list')).toEqual(before);
   await flyReference(page);
   const s = await settled(page);
   expect(s.success).toBe(true);
@@ -240,6 +247,8 @@ test('solve the geostationary mission by numeric entry; objectives turn complete
   await expect(page.locator('.score.success')).toContainText('MISSION COMPLETE');
   await expect(page.locator('.obj.ok')).toHaveCount(3);
   await expect(page.locator('.evidence-list li.ok')).toHaveCount(3);
+  for (const panel of ['.objectives', '.evidence-list']) await expect(page.locator(`${panel} .opart.ok > .mark`)).toHaveText(['✓', '✓', '✓']);
+  await expect(page.locator('.objectives .opart').last()).toContainText('3 of 3');
   await page.evaluate(() => (window as any).sendit.camera.setDistance(1.6e8, true));
   await page.waitForTimeout(600);
   await page.screenshot({ path: `${SHOTS}/4-geo-solved.png` });

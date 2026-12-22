@@ -154,6 +154,12 @@ test.describe('desktop', () => {
     const spread = Math.max(...pts.map((p: any) => Math.hypot(p.x - pts[0].x, p.y - pts[0].y)));
     expect(spread).toBeLessThan(6);
     await page.screenshot({ path: `${SHOTS}/2-geo-surface.png` });
+    // The way there stays readable with the cursor days later, and its burns are as bright as the path they lie on (#218).
+    const drawn = await page.evaluate(() => (window as any).sendit.pathShown());
+    expect(drawn.split.flownBefore[1]).toBeGreaterThan(0);
+    expect(drawn.flown).toBeGreaterThan(0.25);
+    expect(drawn.flown).toBeLessThan(1);
+    expect(drawn.arcs[0]).toBe(drawn.flown);
     // Drawn span: four settings, four pictures, one digest (seen in Earth's inertial frame, cursor after the burns).
     await page.selectOption('select.frame-kind', 'inertial');
     await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ t: w.store.get().plan.epoch + 6 * 3600, paused: true }); w.camera.elevation = 0.9; w.camera.setDistance(1.4e8, true); });
@@ -260,10 +266,11 @@ test.describe('desktop', () => {
     await step('+1 m/s').click();
     await step('+0.1 m/s').click();
     await step('−1 m/s').click();
-    const dv = () => page.evaluate(() => (window as any).sendit.nodesOf()[0].node.dv[0]);
+    // (As shown: the mission opens in the view that turns with the surface, so the node is relative to the ground.)
+    const dv = () => page.evaluate(() => (window as any).sendit.editor.shownDv(0)[0]);
     expect(await dv()).toBeCloseTo(20.1, 9);
     await pro.getByRole('button', { name: 'Prograde: set to zero' }).click();
-    expect(await dv()).toBe(0);
+    expect(await dv()).toBeCloseTo(0, 9);
     const t0 = await page.evaluate(() => (window as any).sendit.nodesOf()[0].node.t);
     const time = page.locator('.tuner', { has: page.locator('input.met-input') });
     await time.getByRole('button', { name: 'Time: +1 min', exact: true }).click();

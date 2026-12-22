@@ -228,8 +228,13 @@ html.touch .row.steps .btn { flex: 1 0 22%; }
 .obj { display: grid; grid-template-columns: 18px 1fr; gap: 4px; font-size: 12px; }
 .obj small { color: var(--muted); }
 .obj .mark { font-weight: 700; }
-.obj.ok .mark { color: var(--accent); }
-.obj.no .mark { color: var(--bad); }
+.obj.ok > .mark, .opart.ok > .mark { color: var(--accent); }
+.obj.no > .mark, .opart.no > .mark { color: var(--bad); }
+/* An orbit objective's requirements, under its heading in both panels (orbit-parts.ts). */
+.oparts { display: grid; gap: 3px; margin-top: 3px; }
+.opart { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 4px; }
+.opart b { font-weight: 600; }
+.opart small { display: block; font-variant-numeric: tabular-nums; }
 .obj.stale, .score.stale { opacity: 0.6; }
 .obj.hist-info { grid-template-columns: 1fr; }
 .obj.hist-event { grid-template-columns: auto 1fr; align-items: center; gap: 8px; }
@@ -762,8 +767,8 @@ html.touch .fctl input.date-input { font-size: 16px; }
 .evidence-list { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 4px; }
 .evidence-list li { font-size: 12px; overflow-wrap: anywhere; }
 .evidence-list li .mark { font-weight: 700; }
-.evidence-list li.ok .mark { color: var(--accent); }
-.evidence-list li.no .mark { color: var(--bad); }
+.evidence-list li.ok > .mark { color: var(--accent); }
+.evidence-list li.no > .mark { color: var(--bad); }
 .evidence-list small { display: block; color: var(--muted); }
 
 /* Long names wrap instead of being cut; a select shows a short name with the full one in its title and below. */
@@ -799,6 +804,10 @@ html.touch .fctl input.date-input { font-size: 16px; }
 .node-row, .node-readout, .tuner input { font-variant-numeric: tabular-nums; }
 .nact.stale, .node-readout .kv.stale b, .ground-box .kv.stale b { opacity: 0.55; transition: opacity 0.15s; }
 .node-readout .kv b, .ground-box .kv b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* Two calendar times don't fit beside their label: the second goes under the first. */
+.node-readout .kv.span-time b { white-space: normal; overflow: visible; }
+.node-readout .kv.span-time b > span { white-space: nowrap; }
+.node-readout .kv.span-time > span { flex: none; }
 .node-readout .kv > span, .ground-box .kv > span { flex: none; }
 .node-readout .kv[hidden] { display: none; }
 /* Desktop status line: its width no longer follows its text (which changes while a replay runs), so the

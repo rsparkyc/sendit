@@ -14,6 +14,7 @@
  *
  * Labels and markers are DOM elements positioned each frame (see labels.ts).
  */
+import type { PathSplit } from './ahead';
 import * as THREE from 'three';
 import { Sky, SKY_BG } from './sky';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
@@ -147,17 +148,20 @@ void main() {
 
 class ThickAnchoredLine {
   readonly group = new THREE.Group();
-  private segs: { anchor: Float64Array; line: Line2; bound?: Bound }[] = [];
-  /** One material per color (each stage flies in its own color, palette.ts). */
-  private readonly materials = new Map<number, LineMaterial>();
+  private segs: { anchor: Float64Array; line: Line2; bound?: Bound; hex: number; arc: number }[] = [];
+  /** One material per color (each stage flies in its own color, palette.ts) and opacity (percent). */
+  private readonly materials = new Map<string, LineMaterial>();
   private readonly res = new THREE.Vector2(1, 1);
   constructor(private readonly make: (hex: number) => LineMaterial) {}
-  private material(hex: number): LineMaterial {
-    let m = this.materials.get(hex);
+  private material(hex: number, opacity = 1): LineMaterial {
+    const pct = Math.round(opacity * 100);
+    const key = `${hex} ${pct}`;
+    let m = this.materials.get(key);
     if (!m) {
       m = this.make(hex);
+      m.opacity *= pct / 100;
       m.resolution.copy(this.res);
-      this.materials.set(hex, m);
+      this.materials.set(key, m);
     }
     return m;
   }
@@ -166,7 +170,7 @@ class ThickAnchoredLine {
     for (const m of this.materials.values()) m.resolution.set(w, h);
   }
   /** `bound`: the extent of the whole line a segment belongs to (see hideShort). */
-  set(segments: (AnchoredSegment & { hex: number; bound?: Bound })[]): void {
+  set(segments: (AnchoredSegment & { hex: number; bound?: Bound; arc: number })[]): void {
     this.clear();
     for (const s of segments) {
       const g = new LineGeometry();
@@ -174,7 +178,7 @@ class ThickAnchoredLine {
       const line = new Line2(g, this.material(s.hex));
       line.frustumCulled = false;
       this.group.add(line);
-      this.segs.push({ anchor: s.anchor, line, bound: s.bound });
+      this.segs.push({ anchor: s.anchor, line, bound: s.bound, hex: s.hex, arc: s.arc });
     }
   }
   clear(): void {
@@ -186,6 +190,9 @@ class ThickAnchoredLine {
   }
   place(cam: Float64Array): void {
     for (const s of this.segs) s.line.position.set((s.anchor[0] - cam[0]) / UNIT, (s.anchor[1] - cam[1]) / UNIT, (s.anchor[2] - cam[2]) / UNIT);
+  }
+  setOpacity(of: (arc: number) => number): void {
+    for (const s of this.segs) s.line.material = this.material(s.hex, of(s.arc));
   }
   /** Hide the lines shorter than `minPx` on screen: round caps would make each a dot (paths.ts longEnough). */
   hideShort(cam: Float64Array, pxPerRadian: number, minPx: number): void {
@@ -292,6 +299,8 @@ export class SceneView {
   /** Revolutions far from the time cursor, drawn faint so a body wrapped many times stays visible. */
   private readonly trajectoryFarBefore: AnchoredLine;
   private readonly trajectoryFarAfter: AnchoredLine;
+  /** The flown path after the bright stretch, when the cursor is well before now. */
+  private readonly trajectoryFarPast: AnchoredLine;
   private readonly burnArcs: ThickAnchoredLine;
   /** From the first burn ahead on: the flight with the burns ahead (blue), and the one with none of them (as `trajectory`). */
   private readonly planned: AnchoredLine;
@@ -352,11 +361,16 @@ export class SceneView {
     // Faint revolutions: each pixel is drawn at most once per frame (stencil), so 160 overlapping revolutions of a
     // parking orbit stay one faint trace instead of saturating into an opaque band over the planet.
     const far = (color: number) => new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.1, depthWrite: false, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
-    this.trajectoryFarBefore = new AnchoredLine(far(MAP.coastPast));
+    // (One material: what has been flown, before and after the cursor's stretch.)
+    const flown = far(MAP.coastPast);
+    this.trajectoryFarBefore = new AnchoredLine(flown);
+    this.trajectoryFarPast = new AnchoredLine(flown);
+    // First, so that where it shares a pixel with a faint line ahead, what has been flown is seen.
+    this.trajectoryFarBefore.group.renderOrder = this.trajectoryFarPast.group.renderOrder = -1;
     this.trajectoryFarAfter = new AnchoredLine(far(MAP.coast));
     this.plannedFaint = new AnchoredLine(far(MAP.planned));
     this.coastFaint = new AnchoredLine(far(MAP.coast));
-    this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarAfter.group, this.coastFaint.group, this.plannedFaint.group, this.bandFills.group, this.bandLines.group, this.cutFills.group, this.cutLines.group, this.coast.group, this.planned.group, this.burnArcs.group);
+    this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarPast.group, this.trajectoryFarAfter.group, this.coastFaint.group, this.plannedFaint.group, this.bandFills.group, this.bandLines.group, this.cutFills.group, this.cutLines.group, this.coast.group, this.planned.group, this.burnArcs.group);
     // What was flown stays on top of what is ahead: on a closed orbit the coast runs over the same ellipse and would hide it.
     this.trajectoryPast.group.renderOrder = 1;
     this.burnArcs.group.renderOrder = 2;
@@ -385,7 +399,7 @@ export class SceneView {
   /** Switch the line materials between three.js's own shader and the one with the traveling glow. */
   setGlow(on: boolean): void {
     this.paths.forEach((l, i) => patchGlow(l.material, on ? this.glow[i] : null));
-    for (const l of [this.trajectory, this.trajectoryPast, this.trajectoryFarBefore, this.trajectoryFarAfter, this.planned, this.plannedFaint]) patchGlow(l.material, on ? this.glow[this.paths.length] : null);
+    for (const l of [this.trajectory, this.trajectoryPast, this.trajectoryFarBefore, this.trajectoryFarPast, this.trajectoryFarAfter, this.planned, this.plannedFaint]) patchGlow(l.material, on ? this.glow[this.paths.length] : null);
   }
 
   setBodyPath(i: number, segs: AnchoredSegment[] | null): void {
@@ -395,7 +409,7 @@ export class SceneView {
 
   /** The spacecraft trajectory up to the first burn ahead (all of it when there is none): green before the split, purple after (setTrajectorySplit). */
   setTrajectory(segs: AnchoredSegment[] | null): void {
-    for (const l of [this.trajectory, this.trajectoryPast, this.trajectoryFarBefore, this.trajectoryFarAfter]) {
+    for (const l of [this.trajectory, this.trajectoryPast, this.trajectoryFarBefore, this.trajectoryFarPast, this.trajectoryFarAfter]) {
       if (segs) l.set(segs);
       else l.clear();
     }
@@ -405,9 +419,14 @@ export class SceneView {
    * Powered arcs, drawn thick over the trajectory, each in its stage's color (palette.ts). One shorter on screen
    * than the line is wide is not drawn: its node marker shows it.
    */
-  setBurnArcs(segs: (AnchoredSegment & { hex: number; bound: Bound })[] | null): void {
+  setBurnArcs(segs: (AnchoredSegment & { hex: number; bound: Bound; arc: number })[] | null): void {
     if (segs && segs.length) this.burnArcs.set(segs);
     else this.burnArcs.clear();
+  }
+
+  /** How bright each burn's arc is (0 to 1; by its `arc`): as the path it lies on. */
+  setBurnArcOpacity(of: (arc: number) => number): void {
+    this.burnArcs.setOpacity(of);
   }
 
   /** From the first burn ahead (or the one firing) on: the planned flight, in a bright and a faint part (empty: none). */
@@ -447,26 +466,19 @@ export class SceneView {
     this.coast.material.opacity = dim ? 0.3 : 0.75;
   }
 
-  /**
-   * Vertex index of the current time along the trajectory polyline (fractional allowed: rounded).
-   * `window`: the bright vertex range around the cursor (the rest faint). `drawEnd`: last vertex
-   * drawn (the drawn span after the last burn; never before the cursor); past it the line is faint
-   * when `faintRest`, else hidden.
-   */
-  setTrajectorySplit(vertex: number, total: number, window: [number, number] = [0, total - 1], drawEnd = total - 1, faintRest = false): void {
-    const v = Math.round(vertex);
-    const E = Math.min(total - 1, Math.max(v, Math.round(drawEnd)));
-    const w0 = Math.max(0, Math.min(v, Math.round(window[0])));
-    const w1 = Math.min(E, Math.max(v, Math.round(window[1])));
-    this.trajectoryFarBefore.setRange(0, w0);
-    this.trajectoryPast.setRange(w0, v);
-    this.trajectory.setRange(v, w1);
-    this.trajectoryFarAfter.setRange(w1, faintRest ? total - 1 : E);
+  /** Split the trajectory's line as `x` (ahead.ts splitPath) has it, the flown path away from the cursor at `flown` opacity. */
+  setTrajectorySplit(x: PathSplit, flown: number): void {
+    this.trajectoryFarBefore.setRange(...x.flownBefore);
+    this.trajectoryPast.setRange(...x.flown);
+    this.trajectoryFarPast.setRange(...x.flownAfter);
+    this.trajectory.setRange(...x.coast);
+    this.trajectoryFarAfter.setRange(...x.coastFaint);
+    this.trajectoryFarBefore.material.opacity = flown;
   }
 
   /** Tests and before / after screenshots: the faint revolutions without the draw-once stencil (and at the old opacity). */
   setFaintAccumulate(on: boolean): void {
-    for (const { material: m } of [this.trajectoryFarBefore, this.trajectoryFarAfter, this.plannedFaint, this.coastFaint]) {
+    for (const { material: m } of [this.trajectoryFarAfter, this.plannedFaint, this.coastFaint]) {
       m.stencilWrite = !on;
       m.opacity = on ? 0.12 : 0.1;
       m.needsUpdate = true;
@@ -514,6 +526,7 @@ export class SceneView {
     this.trajectory.place(cam);
     this.trajectoryPast.place(cam);
     this.trajectoryFarBefore.place(cam);
+    this.trajectoryFarPast.place(cam);
     this.trajectoryFarAfter.place(cam);
     this.burnArcs.place(cam);
     this.burnArcs.hideShort(cam, this.pixelRadius(1, 1), BURN_ARC_PX);

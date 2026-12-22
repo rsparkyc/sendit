@@ -106,8 +106,8 @@ test('in the ground view the handles follow the drawn path, retrograde slows it,
   expect(await page.evaluate(() => (window as any).sendit.store.get().replay.evaluation.success)).toBe(true);
 
   // Projected, not flown: blue dots, no check yet, in the Mission panel and in Results.
-  await expect(page.locator('.obj.ahead .mark')).toHaveText(['●', '●', '●']);
-  await expect(page.locator('.obj.ahead .mark').first()).toHaveAttribute('title', 'Projected to be met');
+  await expect(page.locator('.obj.ahead > .mark')).toHaveText(['●', '●', '●']);
+  await expect(page.locator('.obj.ahead > .mark').first()).toHaveAttribute('title', 'Projected to be met');
   await expect(page.locator('.evidence-list li.ahead')).toHaveCount(3);
   await expect(page.locator('.obj.ok')).toHaveCount(0);
 

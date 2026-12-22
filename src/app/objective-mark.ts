@@ -5,6 +5,7 @@
  */
 import { el } from './dom';
 import type { Verdict } from './flight';
+import type { OrbitPart } from './orbit-parts';
 import { MAP } from './palette';
 
 export interface ObjectiveMark {
@@ -22,6 +23,15 @@ export function objectiveMark(ok: boolean | undefined, v: Verdict | null): Objec
   const settled = !!v && (v.complete || !v.projected);
   if (ok) return settled ? { cls: 'ok', dim: false, text: '✓', title: 'Met' } : { cls: 'ahead', dim: false, text: '●', title: 'Projected to be met' };
   return settled ? { cls: 'no', dim: false, text: '✗', title: 'Not met' } : { cls: 'no', dim: true, text: '✗', title: 'Not met as planned' };
+}
+
+/** The requirements of an objective under its heading (orbit-parts.ts), each with a mark of the same rule. */
+export function partRows(parts: readonly OrbitPart[], v: Verdict | null): HTMLElement {
+  return el('div', { className: 'oparts' }, ...parts.map((p) => {
+    const m = objectiveMark(p.ok, v);
+    return el('div', { className: `opart ${m.cls}` }, markElement(m),
+      el('span', {}, el('b', { textContent: p.name }), ` ${p.target}`, el('small', { className: p.value === undefined ? 'placeholder' : '', textContent: p.value ?? 'computing…' })));
+  }));
 }
 
 export function markElement(m: ObjectiveMark): HTMLElement {

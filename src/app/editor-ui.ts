@@ -24,8 +24,9 @@ import { GROUND_UNKNOWN, type Editor } from './editor';
 import { canStandOn, type NodeFrame, type OverGround, type Stop } from './ground';
 import { Tuner } from './tuner';
 import { parseDecimal } from './decimal';
-import { tooShort, objectiveBodies, finalOrbit } from './status';
-import { markElement, objectiveMark } from './objective-mark';
+import { tooShort, objectiveBodies, finalOrbit, heldSoFar, inclinationAt } from './status';
+import { markElement, objectiveMark, partRows } from './objective-mark';
+import { orbitParts, type OrbitPart } from './orbit-parts';
 import { stageChip, stageStyle } from './palette';
 import { bandFromCenter, bodyRadius, convertText, distanceMode, fromCenter, fromSurface, onDistanceMode } from './units';
 import { eventLabel, listEvents, type ListedEvent } from './events-view';
@@ -58,7 +59,7 @@ import { burnLabel, NAME_MAX } from './node-names';
 import { LaunchFeedback } from './vehicle-ui';
 import { clampAzimuth, corridorLabel } from './launch-limits';
 import { BODIES, bodyIndex } from './physics';
-import type { AppState, Store } from './store';
+import type { AppState, ReplayView, Store } from './store';
 import { calendarToTdb, DAY, formatCalendar, parseCalendar, tdbToCalendar, tdbToUtc, utcMsToTdb } from './time';
 
 /** Controls for what is in the past: shown, but out of reach. */
@@ -189,7 +190,7 @@ export class MissionPanel {
       setText(this.blurb, m?.def ? briefingText(m.def, briefingDistance) : (m?.blurb ?? ''));
       setSummary(this.root, m?.title ?? '');
     }
-    if (!p || s.replay !== p.replay || s.fmt !== p.fmt || s.missionId !== p.missionId || s.plan !== p.plan || progressKey(s) !== progressKey(p)) {
+    if (!p || s.replay !== p.replay || s.fmt !== p.fmt || s.missionId !== p.missionId || s.plan !== p.plan || progressKey(s) !== progressKey(p) || heldSoFar(s) !== heldSoFar(p)) {
       const m = missionById(s.missionId);
       const flight = bestEstimate(s);
       const ev = flight?.evaluation;
@@ -203,6 +204,7 @@ export class MissionPanel {
         for (const o of def.objectives) {
           const r = results.find((x) => x.objective === o) ?? results.find((x) => JSON.stringify(x.objective) === JSON.stringify(o));
           const mark = objectiveMark(r?.ok, v);
+          const parts = partsOf(o, r, flight, s);
           const short = !!r && !!flight && tooShort(r, flight.result.outcome);
           const max = m.def.maxDuration;
           let extend: HTMLElement | null = null;
@@ -218,7 +220,7 @@ export class MissionPanel {
           this.objectives.append(
             el('li', { className: `obj ${mark.cls}${current ? '' : ' stale'}` },
               markElement(mark),
-              el('span', { className: 'otext' }, el('b', { textContent: objectiveText(o) }), el('br'), r ? el('small', { textContent: tidyDetail(convertText(r.detail ?? '', objectiveBodies([o])[0] ?? null)) }) : el('small', { className: 'placeholder', textContent: 'computing…' }), extend)));
+              el('span', { className: 'otext' }, el('b', { textContent: objectiveHeading(o) }), parts ? partRows(parts, v) : el('br'), parts ? '' : r ? el('small', { textContent: tidyDetail(convertText(r.detail ?? '', objectiveBodies([o])[0] ?? null)) }) : el('small', { className: 'placeholder', textContent: 'computing…' }), extend)));
         }
         if (v?.confirming) this.objectives.prepend(el('li', { className: 'obj-projected', textContent: '● Met by the best estimate. It counts once tracking has found out how the last burns went, or at the end of the flight: play on.' }));
         else if (v?.projected) this.objectives.prepend(el('li', { className: 'obj-projected', textContent: 'Projected: a blue dot ● is a goal the flight meets if every burn ahead goes exactly as planned. Nothing is done until it has been flown.' }));
@@ -279,6 +281,18 @@ function briefingDistance(d: BriefingDistance): string {
 }
 
 const bodyRadiusOf = (id: string) => { const i = bodyIndex(id); return i >= 0 ? BODIES[i].refRadius : 0; };
+
+/** An objective's own line: an orbit's requirements have theirs under it. */
+const objectiveHeading = (o: Objective): string => (o.kind === 'orbit' ? `Orbit ${bodyName(o.body)}` : objectiveText(o));
+
+/** The requirements of an orbit objective as `flight` meets them (orbit-parts.ts); null for any other. */
+function partsOf(o: Objective, r: { ok: boolean; at?: number; detail: string } | undefined, flight: ReplayView | null, s: AppState): OrbitPart[] | null {
+  if (o.kind !== 'orbit') return null;
+  const cutoffs = (flight?.plan.burns ?? []).map((b) => flight!.plan.epoch + b.start + b.duration).filter((t) => t <= flight!.result.finalT);
+  return orbitParts(o, r, flight?.result ?? null, {
+    inclinationAt, bodyName, lastCutoff: Math.max(-Infinity, ...cutoffs), soFar: heldSoFar(s),
+  });
+}
 
 function objectiveText(o: Objective): string {
   switch (o.kind) {
@@ -1176,6 +1190,7 @@ export class NodesPanel {
       other.row.dataset.timeOther = '1';
       other.b.className = 'node-time-other';
       const ign = this.kv('ign', 'Ignition → cutoff');
+      ign.row.classList.add('span-time');
       ign.b.replaceChildren(timeEl(x.burn.start, 1), ' → ', timeEl(x.burn.start + x.burn.duration, 1));
       ign.b.title = '';
       this.kv('mass', 'Mass', `${fmtKg(x.m0)} → ${fmtKg(x.m1)}`);
@@ -1428,7 +1443,7 @@ export class ResultsPanel {
     this.share.append(copy);
     this.root = section('Flight', 'results', this.status, this.outcome, this.evidence, this.table, this.burns, this.share, this.digest);
     ctx.store.subscribe((s, p) => {
-      if (s.replay !== p.replay || s.fmt !== p.fmt || s.plan !== p.plan || s.replayStatus !== p.replayStatus || progressKey(s) !== progressKey(p)) this.render();
+      if (s.replay !== p.replay || s.fmt !== p.fmt || s.plan !== p.plan || s.replayStatus !== p.replayStatus || progressKey(s) !== progressKey(p) || heldSoFar(s) !== heldSoFar(p)) this.render();
     });
     this.render();
   }
@@ -1463,8 +1478,12 @@ export class ResultsPanel {
     const evObjs = r.evaluation?.objectives ?? [];
     const v = verdict(s, r);
     const marks = evObjs.map((o) => objectiveMark(o.ok, v));
+    const evidence = (o: (typeof evObjs)[number]) => {
+      const parts = partsOf(o.objective, o, r, s);
+      return parts ? partRows(parts, v).outerHTML : `<small>${esc(tidyDetail(convertText(o.detail ?? '', objectiveBodies([o.objective])[0] ?? null)))}</small>`;
+    };
     this.evidence.innerHTML = (fin ? `<div class="kv final-orbit"><span>Final orbit (${projected ? 'projected' : 'end of flight'})</span><b>${esc(fin)}</b></div>` : '') +
-      (evObjs.length ? `<ul class="evidence-list">${evObjs.map((o, i) => `<li class="${marks[i].cls}">${markElement(marks[i]).outerHTML} <b>${esc(objectiveText(o.objective))}</b> <small>${esc(tidyDetail(convertText(o.detail ?? '', objectiveBodies([o.objective])[0] ?? null)))}</small></li>`).join('')}</ul>` : '');
+      (evObjs.length ? `<ul class="evidence-list">${evObjs.map((o, i) => `<li class="${marks[i].cls}">${markElement(marks[i]).outerHTML} <b>${esc(objectiveHeading(o.objective))}</b> ${evidence(o)}</li>`).join('')}</ul>` : '');
     const b = budget(r.plan);
     const rows = stageRows(r.plan);
     const staged = rows.length > 1;
