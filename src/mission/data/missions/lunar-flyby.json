@@ -1,5 +1,6 @@
 {
   "id": "lunar-flyby",
+  "order": 40,
   "title": "Lunar flyby",
   "version": 5,
   "notes": "Fly past the Moon between 100 km and 10,000 km altitude, then keep flying (no impact).",
@@ -16,5 +17,7 @@
   "spacecraft": "lunar-probe",
   "maxDuration": "7 days",
   "objectives": [{ "kind": "flyby", "body": "moon", "minAltitude": "100 km", "maxAltitude": "10,000 km" }],
-  "spheres": [{ "body": "moon", "radius": "66,100 km" }]
+  "spheres": [{ "body": "moon", "radius": "66,100 km" }],
+  "limits": { "flightDeltaV": { "limit": "3500 m/s", "reference": "3167.2 m/s" }, "time": "max-duration" },
+  "solver": { "strategy": "lunar-flyby", "injectionDeltaV": "3130 m/s", "passAltitude": "3000 km" }
 }

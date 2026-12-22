@@ -1,5 +1,6 @@
 {
   "id": "mars-flyby",
+  "order": 80,
   "title": "Mars flyby",
   "version": 5,
   "briefing": "Fly past Mars ({pass}) in the 2028-29 window on a Falcon 9. Its upper stage can just make the departure from a low parking orbit launched close to due east; a higher orbit or a steeper launch leaves it short, and your probe carries only about 800 m/s for the difference and the corrections.",
@@ -14,5 +15,17 @@
   },
   "spacecraft": "mars-probe",
   "maxDuration": "400 days",
-  "objectives": [{ "kind": "flyby", "body": "mars", "minAltitude": "200 km", "maxAltitude": "20,000 km" }]
+  "objectives": [{ "kind": "flyby", "body": "mars", "minAltitude": "200 km", "maxAltitude": "20,000 km" }],
+  "limits": { "time": "interplanetary" },
+  "solver": {
+    "strategy": "planetary-flyby",
+    "body": "mars",
+    "porkchop": {
+      "departures": ["2028-10-01", "2029-01-31"],
+      "departureSteps": 62,
+      "flightTimes": ["150 days", "360 days"],
+      "flightTimeSteps": 106
+    },
+    "passAltitude": "3000 km"
+  }
 }

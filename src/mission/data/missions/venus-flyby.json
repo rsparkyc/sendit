@@ -1,5 +1,6 @@
 {
   "id": "venus-flyby",
+  "order": 70,
   "title": "Venus flyby",
   "version": 5,
   "briefing": "Fly past Venus ({pass}) in the spring 2028 window on an Atlas V. Pick a departure date from the porkchop plot, then a launch site, time and azimuth whose parking orbit contains the departure direction: it lies 35° north of the equator, so the parking orbit must be inclined at least that much, which costs the ascent some of Earth’s rotation. The Centaur has just enough for the departure if you launch well; your probe’s small engine can make up only a little.",
@@ -14,5 +15,17 @@
   },
   "spacecraft": "venus-probe",
   "maxDuration": "260 days",
-  "objectives": [{ "kind": "flyby", "body": "venus", "minAltitude": "300 km", "maxAltitude": "30,000 km" }]
+  "objectives": [{ "kind": "flyby", "body": "venus", "minAltitude": "300 km", "maxAltitude": "30,000 km" }],
+  "limits": { "time": "interplanetary" },
+  "solver": {
+    "strategy": "planetary-flyby",
+    "body": "venus",
+    "porkchop": {
+      "departures": ["2028-02-01", "2028-05-01"],
+      "departureSteps": 90,
+      "flightTimes": ["80 days", "250 days"],
+      "flightTimeSteps": 86
+    },
+    "passAltitude": "5000 km"
+  }
 }

@@ -1,9 +1,14 @@
-/** The mission JSON loader (src/mission/mission-file.ts): exact units, and errors that name the file and the field. */
+/** The mission JSON loader (src/mission/mission-file.ts, mission-solver.ts): exact units, and errors that name the file and the field. */
 import { describe, expect, it } from 'vitest';
+import missionData from '../core/data/mission-data.json' with { type: 'json' };
 import { CAMPAIGN } from '../src/mission/campaign';
+import { CAMPAIGN_SITES } from '../src/mission/campaign-sites';
+import chain from '../src/mission/data/missions/jupiter-saturn.json' with { type: 'json' };
 import flyby from '../src/mission/data/missions/lunar-flyby.json' with { type: 'json' };
+import marsOrbit from '../src/mission/data/missions/mars-orbit.json' with { type: 'json' };
 import orbit from '../src/mission/data/missions/plane-change.json' with { type: 'json' };
-import { MissionFileError, resolveMission, resolveMissions, resolveSpacecraftCatalog } from '../src/mission/mission-file';
+import { MissionFileError, resolveMission, resolveMissions, resolveSpacecraftCatalog, solverSettings } from '../src/mission/mission-file';
+import { MISSION_FILES } from '../src/mission/mission-index';
 
 type Json = Record<string, any>;
 const FLYBY = 'lunar-flyby.json';
@@ -24,11 +29,23 @@ const problem = (run: () => unknown): string => {
   throw new Error('accepted');
 };
 
-it('every file in data/missions is in the campaign', async () => {
-  const FS = 'node:fs'; // not a literal: the tsconfig has no Node types
-  const { readdirSync } = (await import(/* @vite-ignore */ FS)) as { readdirSync(p: URL): string[] };
-  const files = readdirSync(new URL('../src/mission/data/missions/', import.meta.url));
-  expect(files.sort()).toEqual(CAMPAIGN.map((m) => `${m.id}.json`).sort());
+describe('the generated files match the mission files', () => {
+  it('mission-index.ts has every file, in play order (else run node scripts/gen-mission-index.mjs)', async () => {
+    const FS = 'node:fs'; // not a literal: the tsconfig has no Node types
+    const { readdirSync, readFileSync } = (await import(/* @vite-ignore */ FS)) as { readdirSync(p: URL): string[]; readFileSync(p: URL, e: 'utf8'): string };
+    const dir = new URL('../src/mission/data/missions/', import.meta.url);
+    const files = readdirSync(dir).map((f) => [f, JSON.parse(readFileSync(new URL(f, dir), 'utf8')) as Json] as const);
+    expect(MISSION_FILES).toEqual(files.sort((a, b) => a[1].order - b[1].order));
+  });
+
+  it('campaign-sites.ts has every mission and no others', () => {
+    expect(Object.keys(CAMPAIGN_SITES)).toEqual(CAMPAIGN.map((m) => m.id));
+  });
+
+  it('nothing about the solver reaches the missions or the core data', () => {
+    const fields = new Set([...CAMPAIGN, ...missionData.campaign].flatMap((m) => [...Object.keys(m), ...Object.keys(m.rules)]));
+    for (const f of ['solver', 'limits', 'order', 'notOffered', 'notes']) expect(fields).not.toContain(f);
+  });
 });
 
 describe('values', () => {
@@ -77,7 +94,7 @@ describe('values', () => {
 
 describe('errors name the file and the field', () => {
   const cases: [string, (m: Json) => void, string | RegExp][] = [
-    ['unknown key', (m) => { m.lancher = 'x'; }, /^lunar-flyby\.json: lancher: unknown field \(known here: id, title/],
+    ['unknown key', (m) => { m.lancher = 'x'; }, /^lunar-flyby\.json: lancher: unknown field \(known here: id, order, title/],
     ['unknown nested key', (m) => { m.launch.launchPad = 'x'; }, /^lunar-flyby\.json: launch\.launchPad: unknown field/],
     ['unknown key of a goal', (m) => { m.objectives[0].altitude = '1 km'; }, /^lunar-flyby\.json: objectives\[0\]\.altitude: unknown field/],
     ['missing field', (m) => { delete m.title; }, 'lunar-flyby.json: title: missing'],
@@ -112,6 +129,21 @@ describe('errors name the file and the field', () => {
     ['placeholder without a distance', (m) => { m.briefing += ' {other}'; }, 'lunar-flyby.json: briefingDistances.other: missing'],
     ['distance without a placeholder', (m) => { m.briefing = 'Go.'; }, /^lunar-flyby\.json: briefingDistances\.pass: unknown field/],
     ['id and file name', (m) => { m.id = 'lunar-fly'; }, 'lunar-flyby.json: id: "lunar-fly" does not match the file name'],
+    ['order', (m) => { m.order = 'first'; }, /^lunar-flyby\.json: order: expected a whole number of at least 1, got "first"/],
+    ['no order', (m) => { delete m.order; }, 'lunar-flyby.json: order: missing'],
+    ['no solver', (m) => { delete m.solver; }, 'lunar-flyby.json: solver: missing'],
+    ['solver that is not an object', (m) => { m.solver = 'lunar-flyby'; }, 'lunar-flyby.json: solver: expected an object, got "lunar-flyby"'],
+    ['no strategy', (m) => { delete m.solver.strategy; }, 'lunar-flyby.json: solver.strategy: missing'],
+    ['unknown strategy', (m) => { m.solver.strategy = 'lunar'; }, /^lunar-flyby\.json: solver\.strategy: unknown solver strategy "lunar" \(known: plane-change, geostationary, /],
+    ['missing solver parameter', (m) => { delete m.solver.passAltitude; }, 'lunar-flyby.json: solver.passAltitude: missing'],
+    ['parameter of another strategy', (m) => { m.solver.kicks = 2; }, /^lunar-flyby\.json: solver\.kicks: unknown field \(known here: strategy, injectionDeltaV, passAltitude\)/],
+    ['solver parameter with the wrong unit', (m) => { m.solver.passAltitude = '3000 m/s'; }, /^lunar-flyby\.json: solver\.passAltitude: unknown unit "m\/s"/],
+    ['no limits', (m) => { delete m.limits; }, 'lunar-flyby.json: limits: missing'],
+    ['unknown time limit rule', (m) => { m.limits.time = '7 days'; }, 'lunar-flyby.json: limits.time: unknown time limit rule "7 days" (known: near-earth, interplanetary, max-duration)'],
+    ['delta-v limit below its reference', (m) => { m.limits.flightDeltaV.limit = '3000 m/s'; }, 'lunar-flyby.json: limits.flightDeltaV.limit: must not be below reference'],
+    ['unknown site not offered', (m) => { m.launch.notOffered = [{ sites: ['cape'], reason: 'x' }]; }, /^lunar-flyby\.json: launch\.notOffered\[0\]\.sites\[0\]: unknown launch site "cape"/],
+    ['site not offered without a reason', (m) => { m.launch.notOffered = [{ sites: ['kourou'] }]; }, 'lunar-flyby.json: launch.notOffered[0].reason: missing'],
+    ['site not offered twice', (m) => { m.launch.notOffered = [{ sites: ['kourou', 'kourou'], reason: 'x' }]; }, 'lunar-flyby.json: launch.notOffered[0].sites[1]: "kourou" is listed twice'],
   ];
   it.each(cases)('%s', (_name, edit, expected) => {
     const message = problem(() => load(edit));
@@ -127,8 +159,23 @@ describe('errors name the file and the field', () => {
     expect(problem(() => resolveMission(ORBIT, edited(orbit, (m) => { m.launch.parSite = 'kourou'; })))).toBe('plane-change.json: launch.parSite: "kourou" is not offered for this mission');
   });
 
-  it('a mission without generated sites', () => {
-    expect(problem(() => resolveMission('new.json', edited(flyby, (m) => { m.id = 'new'; })))).toBe('new.json: id: no generated launch sites for "new" in campaign-sites.ts');
+  it.each(['new_mission', 'New', 'new.comsat', 'sandbox', 'historical-x', 'x'.repeat(65)])('an id that would not work everywhere: %s', (id) => {
+    expect(problem(() => resolveMission(`${id}.json`, edited(flyby, (m) => { m.id = id; })))).toMatch(/: id: expected at most 64 lower-case letters, digits and single hyphens/);
+  });
+
+  it('parameters of the other strategies', () => {
+    const load = (raw: { id: string }, edit: (solver: Json) => void) => problem(() => resolveMission(`${raw.id}.json`, edited(raw, (m) => edit(m.solver))));
+    expect(load(marsOrbit, (s) => { s.captureOrbit.eccentricity = 1; })).toBe('mars-orbit.json: solver.captureOrbit.eccentricity: must be below 1');
+    expect(load(marsOrbit, (s) => { s.porkchop.departures.reverse(); })).toMatch(/^mars-orbit\.json: solver\.porkchop\.departures: the first value must be below the second/);
+    expect(load(marsOrbit, (s) => { s.porkchop.departureSteps = 0; })).toMatch(/^mars-orbit\.json: solver\.porkchop\.departureSteps: expected a whole number/);
+    expect(load(chain, (s) => { s.bodies = ['earth', 'saturn']; })).toMatch(/^jupiter-saturn\.json: solver\.bodies: expected \["earth", <flyby body>, <target>\]/);
+    expect(load(chain, (s) => { s.windows.pop(); })).toBe('jupiter-saturn.json: solver.windows: expected one [earliest, latest] for each of the 3 bodies, got 2');
+  });
+
+  it('two missions with one order, or out of order', () => {
+    const at = (order: number) => edited(orbit, (m) => { m.order = order; });
+    expect(problem(() => resolveMissions([[FLYBY, flyby], [ORBIT, at(flyby.order)]]))).toBe(`plane-change.json: order: ${flyby.order} is also the order of lunar-flyby.json`);
+    expect(problem(() => resolveMissions([[FLYBY, flyby], [ORBIT, orbit]]))).toBe(`plane-change.json: order: ${orbit.order} comes before lunar-flyby.json (${flyby.order}): run node scripts/gen-mission-index.mjs`);
   });
 
   it('something other than an object', () => {
@@ -139,5 +186,48 @@ describe('errors name the file and the field', () => {
     expect(problem(() => resolveMissions([[FLYBY, flyby], ['copy.json', flyby]]))).toBe('copy.json: id: duplicate mission id "lunar-flyby", also in lunar-flyby.json');
     const craft = { id: 'a', wetMass: '2 t', dryMass: '1 t', engines: [{ thrust: '1 kN', isp: '300 s' }] };
     expect(problem(() => resolveSpacecraftCatalog('spacecraft.json', { spacecraft: [craft, craft] }))).toBe('spacecraft.json: spacecraft[1].id: duplicate spacecraft id "a"');
+  });
+});
+
+describe('a mission the solver has not solved', () => {
+  const unsolved = edited(flyby, (m) => {
+    m.id = 'new';
+    m.launch.notOffered = [{ sites: ['cape-canaveral', 'mahia'], reason: 'too far' }];
+  });
+
+  it('is refused, with the command that solves it', () => {
+    expect(problem(() => resolveMission('new.json', unsolved))).toBe('new.json: id: "new" is not solved: it has no launch sites in campaign-sites.ts; run scripts/solve-campaign.sh new');
+    expect(problem(() => resolveMissions([['new.json', unsolved]]))).toMatch(/is not solved/);
+  });
+
+  it('is refused when its sites are no longer those it was solved for', () => {
+    expect(problem(() => load((m) => { m.launch.notOffered = [{ sites: ['mahia'], reason: 'too far' }]; }))).toBe('lunar-flyby.json: launch.notOffered: the launch sites in campaign-sites.ts are not the ones this file offers; run scripts/solve-campaign.sh lunar-flyby');
+    expect(problem(() => resolveMission(ORBIT, edited(orbit, (m) => { m.launch.notOffered[0].reason = 'changed'; })))).toMatch(/^plane-change\.json: launch\.notOffered: .*; run scripts\/solve-campaign\.sh plane-change$/);
+  });
+
+  it('loads for the solver, from the sites it is to be offered from and with limits that refuse nothing', () => {
+    const [m] = resolveMissions([['new.json', unsolved]], { unsolved: 'provisional' });
+    expect(m.rules.sites).toEqual(['vandenberg', 'kourou', 'baikonur', 'tanegashima', 'equator']);
+    expect(m.start).toMatchObject({ kind: 'launch', site: 'vandenberg' });
+    expect(m.launchSites).toContainEqual({ site: 'mahia', offered: false, reason: 'too far' });
+    expect(m.objectives.slice(-2)).toEqual([{ kind: 'max-delta-v', max: 99999 }, { kind: 'max-time', max: m.maxDuration }]);
+  });
+
+  it('does not change a solved mission', () => {
+    expect(resolveMissions(MISSION_FILES, { unsolved: 'provisional' })).toEqual(CAMPAIGN);
+  });
+});
+
+describe('solver settings', () => {
+  it('are read in SI units', () => {
+    expect(solverSettings(FLYBY, flyby)).toEqual({
+      order: 40,
+      solver: { strategy: 'lunar-flyby', parameters: { injectionDeltaV: 3130, passAltitude: 3e6 } },
+      limits: { flightDeltaVRatio: 3500 / 3167.2, time: 'max-duration' },
+      notOffered: new Map(),
+    });
+    const s = solverSettings(ORBIT, orbit);
+    expect(s.limits).toEqual({ flightDeltaVRatio: 1.08, time: 'near-earth' });
+    expect([...s.notOffered.keys()]).toEqual(['vandenberg', 'kourou', 'baikonur', 'tanegashima', 'mahia', 'equator']);
   });
 });

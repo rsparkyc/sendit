@@ -6,8 +6,9 @@
  *
  * Each mission is written in data/missions/<id>.json (format:
  * docs/mission-format.md) and resolved by mission-file.ts, which adds the
- * generated par, limits and sites. This file sets the play order and keeps
- * the reasons behind the numbers.
+ * generated par, limits and sites. The play order is each file's `order`;
+ * mission-index.ts, generated, lists them. This file keeps the reasons behind
+ * the numbers.
  *
  * LAUNCH VEHICLES (version 4; plane-change version 3). Every mission flies a
  * staged vehicle: a catalog launcher (vehicles.ts, unmodified, bit for bit)
@@ -64,12 +65,12 @@
  * costs, and is the same for every player, so it does not favor one plan.
  *
  * HOW THE NUMBERS WERE SET. Every (mission, site) pair was solved through the
- * plan -> replay path with the shared solvers (on the TypeScript physics, before
- * its retirement in #26; the solvers went with it:
- * the parking altitude chosen with the ascent model, the departure flown by
- * the upper stage and split across a separation when it runs dry, the upper
- * stage dropped after the departure); the plans are kept only in
- * test/fixtures/campaign-solutions.json. From each solution:
+ * plan -> replay path with the campaign solver's strategies (the parking
+ * altitude chosen with the ascent model, the departure flown by the upper
+ * stage and split across a separation when it runs dry, the upper stage
+ * dropped after the departure); the plans are kept only in
+ * test/fixtures/campaign-solutions.json. From each solution, by
+ * the rules in each file's `limits`:
  *  - max delta-v = ascent + flight x 1.08, rounded up to 10 m/s: the 8 % is
  *    room for finite-burn losses and a player's less precise timing on the
  *    FLIGHT (as before); on the ascent the site's own reference already
@@ -113,38 +114,14 @@
  * better site scores better. plane-change stays at Cape Canaveral: its lesson
  * is the Cape's corridor.
  */
-import earthEscape from './data/missions/earth-escape.json' with { type: 'json' };
-import geoFromLeo from './data/missions/geo-from-leo.json' with { type: 'json' };
-import jupiterSaturn from './data/missions/jupiter-saturn.json' with { type: 'json' };
-import lunarFlyby from './data/missions/lunar-flyby.json' with { type: 'json' };
-import lunarFreeReturn from './data/missions/lunar-free-return.json' with { type: 'json' };
-import lunarOrbit from './data/missions/lunar-orbit.json' with { type: 'json' };
-import marsFlyby from './data/missions/mars-flyby.json' with { type: 'json' };
-import marsOrbit from './data/missions/mars-orbit.json' with { type: 'json' };
-import planeChange from './data/missions/plane-change.json' with { type: 'json' };
-import solarEscape from './data/missions/solar-escape.json' with { type: 'json' };
-import venusFlyby from './data/missions/venus-flyby.json' with { type: 'json' };
-import venusToMercury from './data/missions/venus-to-mercury.json' with { type: 'json' };
 import { resolveMissions } from './mission-file';
+import { MISSION_FILES } from './mission-index';
 import type { CompleteMission } from './objectives';
 
 export { utcTdb } from './mission-file';
 
-/** The campaign in play order (rising difficulty). A new mission file is added here. */
-export const CAMPAIGN: readonly CompleteMission[] = resolveMissions([
-  ['plane-change.json', planeChange],
-  ['geo-from-leo.json', geoFromLeo],
-  ['earth-escape.json', earthEscape],
-  ['lunar-flyby.json', lunarFlyby],
-  ['lunar-free-return.json', lunarFreeReturn],
-  ['lunar-orbit.json', lunarOrbit],
-  ['venus-flyby.json', venusFlyby],
-  ['mars-flyby.json', marsFlyby],
-  ['mars-orbit.json', marsOrbit],
-  ['venus-to-mercury.json', venusToMercury],
-  ['solar-escape.json', solarEscape],
-  ['jupiter-saturn.json', jupiterSaturn],
-]);
+/** The campaign in play order (rising difficulty). */
+export const CAMPAIGN: readonly CompleteMission[] = resolveMissions(MISSION_FILES);
 
 /** A campaign mission by id. */
 export function campaignMission(id: string): CompleteMission | undefined {

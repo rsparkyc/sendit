@@ -1,11 +1,10 @@
 /**
- * The campaign's solvers: one per mission, for any launch site, building the
- * plan a player could fly on the mission's launch vehicle (vehicle launch,
- * staged burns, separations). Used by test/mission-campaign-sites-solve.test.ts
- * (every site; its output is the literals of the per-site tests) and
- * test/mission-campaign-solve.test.ts (the default site: par). Advisory code:
- * ordinary Math, results depend on it, so the solutions are kept as literals
- * and only those are checked on every run.
+ * The campaign solver's strategies: each builds, for any launch site, the plan a player could fly for one
+ * type of mission on its launch vehicle (vehicle launch, staged burns, separations). A mission file names its
+ * strategy and the parameters (`solver`, checked by src/mission/mission-solver.ts, described in
+ * docs/mission-format.md), so a new mission of a known type needs no code here. Used by
+ * test/campaign-solve.test.ts. Advisory code: ordinary Math, results depend on it, so the solutions are kept
+ * as literals (test/fixtures/campaign-solutions.json) and only those are checked on every run.
  *
  * Every solution: the parking altitude is chosen by `bestParkingAltitude`
  * (ascent delta-v plus an analytic estimate of the flight's cost; the band's
@@ -13,24 +12,31 @@
  * stage flies the departure (if it runs dry the spacecraft finishes the same
  * burn after a separation, `appendLeg`), the upper stage is dropped 600 s
  * after the departure, and the spacecraft flies everything after that.
+ *
+ * Strategies design burns for a flight without execution errors (`solveMission` flies them exactly) and then
+ * get the trims that make the plan succeed with its burns' errors (dispersion-repair.ts). Those are the errors
+ * of physics model 3, a hash of each burn's values, so that solving again gives the same plan: no seed is drawn.
+ * The plan is scored as a finished flight of the current model with the hashes as its seeds.
  */
-import { CAMPAIGN, utcTdb } from '../../src/mission/campaign';
 import { asymptotePlaneNormals, azimuthForInclination, launchSite, orbitNormalOf, planeCrossings } from '../../src/mission/launch';
 import type { CompleteMission } from '../../src/mission/objectives';
+import type { SolverSpec, StrategyName, StrategyParameters } from '../../src/mission/mission-solver';
 import type { MissionPlan } from '../../src/mission/plan';
+import { carryOver } from '../../src/mission/seeds';
 import { J2000_BODIES } from '../../src/physics/solar-system';
 import { optimizeChain } from '../../src/planning/flyby';
-import type { PorkchopPoint } from '../../src/planning/porkchop';
+import type { PorkchopPoint, PorkchopSpec } from '../../src/planning/porkchop';
 import {
   DAY, MU_EARTH, appendLeg, bAngleFor, bestParkingAltitude, bodyIdx, chainPoint, closest, cross, departureDv, dot, eph, fly, insertion,
   launchForAsymptote, launchPlan, matchVelocity, nelderMead, norm, poleAt, porkchopBest, refRadius, REPLAY_SAMPLE_STRIDE, coreReplay, replay, replayMission, separateAfter, solveDeparture, solveTcm,
   stageDvLeft, unitv, type LaunchChoice,
 } from './campaign-solver';
-import { venusToMercury } from './chain-flight';
+import { SOLUTION_MODEL } from './campaign-solutions';
+import { chainNearDates } from './chain-flight';
+import { exactly, repairUntilOk } from './dispersion-repair';
 import { coreEngine } from './real-world';
 import { missionById } from '../../src/app/missions';
 
-export const mission = (id: string): CompleteMission => CAMPAIGN.find((m) => m.id === id)!;
 const PRO: [number, number, number] = [1, 0, 0];
 const RE = refRadius('earth');
 const C3_LUNAR = -1.9e6;
@@ -128,14 +134,29 @@ function tuneInjection(m: CompleteMission, l: LaunchChoice, dv0: number, cost: (
   return x;
 }
 
-const porkCache = new Map<string, PorkchopPoint>();
-function pork(key: string, f: () => PorkchopPoint): PorkchopPoint {
-  if (!porkCache.has(key)) porkCache.set(key, f());
-  return porkCache.get(key)!;
+/** The injection whose pass of the Moon is nearest `altitude`, and that pass. */
+function injectionToPass(m: CompleteMission, l: LaunchChoice, dv0: number, altitude: number) {
+  const pass = (x: number[]) => closest(replay(injectionPlan(m, l, x, 5 * DAY)), 'moon');
+  const x = tuneInjection(m, l, dv0, (x) => { const p = pass(x); return p ? Math.abs(p.altitude - altitude) : 1e12; });
+  return { x, pass: () => pass(x)! };
 }
-let js: ReturnType<typeof optimizeChain> | null = null;
-function chainJS() {
-  return (js ??= optimizeChain(eph, J2000_BODIES, ['earth', 'jupiter', 'saturn'], { windows: [[2034, 1, 2034, 12], [2035, 6, 2038, 1], [2037, 1, 2043, 1]].map(([a, am, b, bm]) => ({ start: utcTdb(a, am, 1), end: utcTdb(b, bm, 1) })), samples: 2000 }));
+
+/** Searches that do not depend on the launch site, kept between a mission's sites. */
+const searches = new Map<string, unknown>();
+function once<T>(key: unknown, search: () => T): T {
+  const k = JSON.stringify(key);
+  if (!searches.has(k)) searches.set(k, search());
+  return searches.get(k) as T;
+}
+
+/** The cheapest transfer from Earth on a porkchop grid: by departure C3 for a flyby, by total delta-v for a capture. */
+function transfer(body: string, p: StrategyParameters<'planetary-flyby'>['porkchop'], arrivalOrbit: PorkchopSpec['arrivalOrbit'] = { kind: 'flyby' }): PorkchopPoint {
+  return once(['porkchop', body, p, arrivalOrbit], () => porkchopBest({
+    departure: 'earth', arrival: body,
+    departureTimes: { start: p.departures[0], end: p.departures[1], count: p.departureSteps },
+    flightTimes: { start: p.flightTimes[0], end: p.flightTimes[1], count: p.flightTimeSteps },
+    arrivalOrbit,
+  }, arrivalOrbit?.kind === 'capture' ? 'dvTotal' : 'c3'));
 }
 
 /** Launch into the departure asymptote's plane at the parking altitude the departure favors. */
@@ -151,52 +172,49 @@ function departurePlan(m: CompleteMission, l: LaunchChoice, s: ReturnType<typeof
   return { ...launchPlan(m, l, s.burns, duration, s.separations), rtol: 1e-11 };
 }
 
-/** Plane change: corridor edge at the given parking altitude; the plane turn at the ascending node (combined with the climb from a lower orbit). */
-export function planeChange(site: string, alt: number): MissionPlan {
-  const m = mission('plane-change');
-  if (site !== 'cape-canaveral') throw new Error('not offered: the mission is about the Cape corridor (see the sites test)');
-  const l = { site, t: m.epoch, az: 35, alt };
-  const mu = MU_EARTH;
-  const inc = (65 * Math.PI) / 180;
-  const R = RE + 400e3;
-  const base = launchPlan(m, l, [], 3 * 3600);
-  const target = (pole: number[]) => (rel: number[]) => {
-    const r = rel.slice(0, 3);
-    const e = unitv(cross(pole, r));
-    const n = cross(unitv(r), e);
-    // Circular at 400 km from wherever the burn is (j2-mean radius differs by a few km).
-    const vc = Math.sqrt(mu / norm(r));
-    return e.map((x, k) => vc * (Math.cos(inc) * x + Math.sin(inc) * n[k]));
-  };
-  if (alt >= 350e3) {
-    const tNode = nodeTime(base, insertion(base).t, true);
-    return separateAfter(m, matchVelocity(m, { ...base, duration: 0.4 * DAY }, 'earth', tNode, target(poleAt('earth', tNode))));
-  }
-  // From a lower orbit: a prograde burn at the descending node puts apogee (400 km) at the ascending node, where the plane turn and circularisation are one burn.
-  const tDn = nodeTime(base, insertion(base).t, false);
-  const apo = (dv: number) => replay(appendLeg(m, { ...base, duration: 0.3 * DAY }, tDn, dv, PRO)).events.find((e) => e.body === 'earth' && e.kind === 'apoapsis' && e.t > tDn + 600);
-  let lo = 0;
-  let hi = 300;
-  for (let k = 0; k < 40; k++) {
-    const mid = (lo + hi) / 2;
-    const a = apo(mid);
-    if (!a || a.distance > R) hi = mid;
-    else lo = mid;
-  }
-  const raised = appendLeg(m, { ...base, duration: 0.4 * DAY }, tDn, lo, PRO);
-  const a = apo(lo)!;
-  return separateAfter(m, matchVelocity(m, raised, 'earth', a.t, target(poleAt('earth', a.t))));
-}
+type Strategies = { [K in StrategyName]: (m: CompleteMission, p: StrategyParameters<K>, site: string) => MissionPlan | Promise<MissionPlan> };
 
-/** A mission's solver for one site; the planner-core ones (chain-flight.ts) are async. */
-export const SOLVERS: Record<string, (site: string) => MissionPlan | Promise<MissionPlan>> = {
-  // Launching low and turning the plane in the circularisation at 400 km beats launching straight to 400 km (mission-campaign-solve.test.ts).
-  'plane-change': (site) => planeChange(site, 180e3),
+const STRATEGIES: Strategies = {
+  // Launch along the mission's azimuth (the corridor's edge) and turn the plane at the ascending node, in the same burn as the climb from a lower orbit.
+  // Launching low and turning in the circularization beats launching straight to the target altitude (campaign.ts).
+  'plane-change': (m, p, site) => {
+    const l = { site, t: m.epoch, az: launchAzimuth(m), alt: p.parkingAltitude };
+    const mu = MU_EARTH;
+    const inc = (p.inclinationDeg * Math.PI) / 180;
+    const R = RE + p.altitude;
+    const base = launchPlan(m, l, [], 3 * 3600);
+    const target = (pole: number[]) => (rel: number[]) => {
+      const r = rel.slice(0, 3);
+      const e = unitv(cross(pole, r));
+      const n = cross(unitv(r), e);
+      // Circular at the target altitude from wherever the burn is (j2-mean radius differs by a few km).
+      const vc = Math.sqrt(mu / norm(r));
+      return e.map((x, k) => vc * (Math.cos(inc) * x + Math.sin(inc) * n[k]));
+    };
+    if (p.parkingAltitude >= p.altitude - 50e3) {
+      const tNode = nodeTime(base, insertion(base).t, true);
+      return separateAfter(m, matchVelocity(m, { ...base, duration: 0.4 * DAY }, 'earth', tNode, target(poleAt('earth', tNode))));
+    }
+    // From a lower orbit: a prograde burn at the descending node puts apogee (the target altitude) at the ascending node, where the plane turn and circularization are one burn.
+    const tDn = nodeTime(base, insertion(base).t, false);
+    const apo = (dv: number) => replay(appendLeg(m, { ...base, duration: 0.3 * DAY }, tDn, dv, PRO)).events.find((e) => e.body === 'earth' && e.kind === 'apoapsis' && e.t > tDn + 600);
+    let lo = 0;
+    let hi = 300;
+    for (let k = 0; k < 40; k++) {
+      const mid = (lo + hi) / 2;
+      const a = apo(mid);
+      if (!a || a.distance > R) hi = mid;
+      else lo = mid;
+    }
+    const raised = appendLeg(m, { ...base, duration: 0.4 * DAY }, tDn, lo, PRO);
+    const a = apo(lo)!;
+    return separateAfter(m, matchVelocity(m, raised, 'earth', a.t, target(poleAt('earth', a.t))));
+  },
 
-  'geo-from-leo': (site) => {
-    const m = mission('geo-from-leo');
+  // Transfer at the equator crossing; at apogee one burn circularizes and removes the inclination.
+  geostationary: (m, p, site) => {
     const low = lowestInclination(site);
-    const RG = 42164e3;
+    const RG = p.radius;
     // Flight cost from a circular orbit at h: Hohmann to GEO, the launch inclination removed at apogee.
     const flight = (h: number) => {
       const r1 = RE + h;
@@ -223,7 +241,7 @@ export const SOLVERS: Record<string, (site: string) => MissionPlan | Promise<Mis
     }
     const a = apo(lo)!;
     const pole = poleAt('earth', a.t);
-    const raised = separateAfter(m, { ...raise(lo), duration: 6 * DAY });
+    const raised = separateAfter(m, { ...raise(lo), duration: m.maxDuration });
     const plan = matchVelocity(m, raised, 'earth', a.t, (rel) => {
       const e = unitv(cross(pole, rel.slice(0, 3)));
       const vc = Math.sqrt(MU_EARTH / norm(rel.slice(0, 3)));
@@ -247,25 +265,28 @@ export const SOLVERS: Record<string, (site: string) => MissionPlan | Promise<Mis
     };
     let x = [0, 1, 0, 0, 0];
     if (cost(x) > 30e3) for (let k = 0; k < 4; k++) x = nelderMead(cost, x, [10, 0.01, 0.01, 0.01, 0.01], 300, 1e-10).x;
-    return { ...mk(x), duration: a.t - plan.epoch + 4.5 * DAY };
+    return { ...mk(x), duration: a.t - plan.epoch + p.stay };
   },
 
-  'earth-escape': (site) => {
-    const m = mission('earth-escape');
-    const l = withAltitude(m, { site, t: m.epoch, az: lowestInclination(site).az, alt: 200e3 }, (h) => departureDv(h, 9e6));
+  // Escape from Earth with a weak stage: the upper stage's kick, fixed kicks at perigee, and a last one that escapes.
+  'perigee-kicks': (m, p, site) => {
+    const goalIndex = m.objectives.findIndex((o) => o.kind === 'escape' && o.body === 'earth');
+    const goal = m.objectives[goalIndex];
+    if (goal?.kind !== 'escape') throw new Error(`${m.id}: perigee-kicks needs an objective to escape Earth`);
+    const l = withAltitude(m, { site, t: m.epoch, az: lowestInclination(site).az, alt: 200e3 }, (h) => departureDv(h, goal.minSpeed ** 2));
     // The upper stage's whole reserve as the first perigee kick, then drop it.
     const base = launchPlan(m, l, [], DAY);
     let plan = appendLeg(m, base, l.t + 1000, stageDvLeft(m, base, l.t + 1000), PRO, 'earth', { center: false });
     plan = separateAfter(m, plan, 60);
-    // Then the 5 kN stage: a fixed kick at the next perigee and a final one sized to escape.
-    const kick = 650;
+    // Then the spacecraft: fixed kicks at the next perigees and a final one sized to escape.
+    const kick = p.kickDuration;
     const pro = (start: number, duration: number) => ({ start, duration, stage: plan.lowerStages!.length, engine: 0, direction: PRO, frame: { kind: 'orbital' as const, body: 'earth' } });
     let burns = plan.burns.slice();
-    for (let k = 0; k < 1; k++) {
+    for (let k = 0; k < p.kicks; k++) {
       const last = burns[burns.length - 1];
       const r = replay({ ...plan, burns, duration: last.start + last.duration + 2 * DAY });
-      const p = r.events.find((e) => e.body === 'earth' && e.kind === 'periapsis' && e.t > l.t + last.start + last.duration + 600)!;
-      burns = [...burns, pro(p.t - l.t - kick / 2, kick)];
+      const pe = r.events.find((e) => e.body === 'earth' && e.kind === 'periapsis' && e.t > l.t + last.start + last.duration + 600)!;
+      burns = [...burns, pro(pe.t - l.t - kick / 2, kick)];
     }
     const last = burns[burns.length - 1];
     const r = replay({ ...plan, burns, duration: last.start + last.duration + 2 * DAY });
@@ -278,38 +299,33 @@ export const SOLVERS: Record<string, (site: string) => MissionPlan | Promise<Mis
     let hi = 1500;
     for (let k = 0; k < 30; k++) {
       const mid = (lo + hi) / 2;
-      if (fly(m, fin(mid)).ev.objectives[0].ok) hi = mid;
+      if (fly(m, fin(mid)).ev.objectives[goalIndex].ok) hi = mid;
       else lo = mid;
     }
     return fin(hi);
   },
 
-  'lunar-flyby': (site) => {
-    const m = mission('lunar-flyby');
+  'lunar-flyby': (m, p, site) => {
     const l = lunarLaunch(m, site, m.epoch);
-    const x = tuneInjection(m, l, 3130, (x) => {
-      const p = closest(replay(injectionPlan(m, l, x, 5 * DAY)), 'moon');
-      return p ? Math.abs(p.altitude - 3000e3) : 1e12;
-    });
-    const p = closest(replay(injectionPlan(m, l, x, 5 * DAY)), 'moon')!;
-    return separateAfter(m, injectionPlan(m, l, x, Math.ceil(p.t - l.t + DAY)));
+    const { x, pass } = injectionToPass(m, l, p.injectionDeltaV, p.passAltitude);
+    return separateAfter(m, injectionPlan(m, l, x, Math.ceil(pass().t - l.t + DAY)));
   },
 
-  'lunar-free-return': (site) => {
-    const m = mission('lunar-free-return');
+  'lunar-free-return': (m, p, site) => {
     const l = lunarLaunch(m, site, m.epoch);
+    const [lo, hi] = p.passBand;
     const f = (x: number[]) => {
-      const r = replayMission(injectionPlan(m, l, x, 11 * DAY), m);
+      const r = replayMission(injectionPlan(m, l, x, m.maxDuration - DAY), m);
       const pm = closest(r, 'moon');
       if (!pm) return 1e12;
-      const moonPen = pm.altitude < 300e3 ? 300e3 - pm.altitude : pm.altitude > 15000e3 ? pm.altitude - 15000e3 : 0;
+      const moonPen = pm.altitude < lo ? lo - pm.altitude : pm.altitude > hi ? pm.altitude - hi : 0;
       const last = r.events[r.events.length - 1];
-      if (r.outcome === 'atmosphere' && last && last.body === 'earth' && last.t > pm.t) return 10 * moonPen + 100 * Math.max(0, last.speed - 11300);
+      if (r.outcome === 'atmosphere' && last && last.body === 'earth' && last.t > pm.t) return 10 * moonPen + 100 * Math.max(0, last.speed - p.maxReentrySpeed);
       const pe = closest(r, 'earth', pm.t);
-      return (pe ? Math.abs(pe.altitude - 40e3) : 1e9) + 10 * moonPen;
+      return (pe ? Math.abs(pe.altitude - p.returnAltitude) : 1e9) + 10 * moonPen;
     };
     // The return corridor is narrow: start from the flyby solution, grid over start and delta-v, then tune.
-    const x0 = tuneInjection(m, l, 3130, (x) => { const p = closest(replay(injectionPlan(m, l, x, 5 * DAY)), 'moon'); return p ? Math.abs(p.altitude - 3000e3) : 1e12; });
+    const { x: x0 } = injectionToPass(m, l, p.injectionDeltaV, p.passAltitude);
     let best = { x: x0, f: f(x0) };
     for (let ds = -300; ds <= 300; ds += 20) for (let dd = -40; dd <= 40; dd += 5) for (const dn of [-0.03, -0.02, -0.01, 0, 0.01, 0.02, 0.03]) {
       const x = [x0[0] + ds, x0[1] + dd, x0[2] + dn];
@@ -328,15 +344,13 @@ export const SOLVERS: Record<string, (site: string) => MissionPlan | Promise<Mis
       x = best.x;
       for (let k = 0; k < 4; k++) x = nelderMead(f, x, [5, 3, 0.002], 200, 1e-12).x;
     }
-    return separateAfter(m, injectionPlan(m, l, x, 12 * DAY));
+    return separateAfter(m, injectionPlan(m, l, x, m.maxDuration));
   },
 
-  'lunar-orbit': (site) => {
-    const m = mission('lunar-orbit');
+  'lunar-orbit': (m, p, site) => {
     const l = lunarLaunch(m, site, m.epoch);
-    const peri = (x: number[]) => closest(replay(injectionPlan(m, l, x, 5 * DAY)), 'moon');
-    const x = tuneInjection(m, l, 3150, (x) => { const p = peri(x); return p ? Math.abs(p.altitude - 150e3) : 1e12; });
-    const p0 = peri(x)!;
+    const { x, pass } = injectionToPass(m, l, p.injectionDeltaV, p.passAltitude);
+    const p0 = pass();
     const tli = separateAfter(m, injectionPlan(m, l, x, 5 * DAY));
     const tp = p0.t;
     const mk = (dv: number) => ({ ...appendLeg(m, tli, tp, dv, [-1, 0, 0], 'moon'), duration: tp - l.t + 1.5 * DAY });
@@ -345,84 +359,91 @@ export const SOLVERS: Record<string, (site: string) => MissionPlan | Promise<Mis
     let hi = 1500;
     for (let k = 0; k < 30; k++) {
       const mid = (lo + hi) / 2;
-      if (apo(mid) > 3000e3) lo = mid;
+      if (apo(mid) > p.apoapsis) lo = mid;
       else hi = mid;
     }
     return mk(hi);
   },
 
-  'venus-flyby': (site) => {
-    const v = mission('venus-flyby');
-    const pv = pork('venus', () => porkchopBest({ departure: 'earth', arrival: 'venus', departureTimes: { start: utcTdb(2028, 2, 1), end: utcTdb(2028, 5, 1), count: 90 }, flightTimes: { start: 80 * DAY, end: 250 * DAY, count: 86 }, arrivalOrbit: { kind: 'flyby' } }));
-    const lv = asymptoteLaunch(v, site, pv);
-    const sv = solveDeparture(v, lv, pv, 'venus', 5000e3);
-    return departurePlan(v, lv, sv, sv.tClosest - lv.t + DAY);
+  'planetary-flyby': (m, p, site) => {
+    const t = transfer(p.body, p.porkchop);
+    const l = asymptoteLaunch(m, site, t);
+    const s = solveDeparture(m, l, t, p.body, p.passAltitude);
+    return departurePlan(m, l, s, s.tClosest - l.t + DAY);
   },
 
-  'mars-flyby': (site) => {
-    const m = mission('mars-flyby');
-    const pm = pork('mars', () => porkchopBest({ departure: 'earth', arrival: 'mars', departureTimes: { start: utcTdb(2028, 10, 1), end: utcTdb(2029, 1, 31), count: 62 }, flightTimes: { start: 150 * DAY, end: 360 * DAY, count: 106 }, arrivalOrbit: { kind: 'flyby' } }));
-    const lm = asymptoteLaunch(m, site, pm);
-    const sm = solveDeparture(m, lm, pm, 'mars', 3000e3);
-    return departurePlan(m, lm, sm, sm.tClosest - lm.t + DAY);
-  },
-
-  'mars-orbit': (site) => {
-    const m = mission('mars-orbit');
-    const p = pork('mars-capture', () => porkchopBest({ departure: 'earth', arrival: 'mars', departureTimes: { start: utcTdb(2028, 10, 1), end: utcTdb(2029, 1, 31), count: 62 }, flightTimes: { start: 150 * DAY, end: 360 * DAY, count: 106 }, arrivalOrbit: { kind: 'capture', altitude: 400e3, eccentricity: 0.7 } }, 'dvTotal'));
-    const l = asymptoteLaunch(m, site, p);
-    const s = solveDeparture(m, l, p, 'mars', 600e3);
-    const tc = solveTcm(m, departurePlan(m, l, s, s.tClosest - l.t + 3 * DAY), 'mars', s.tClosest - 30 * DAY, 500e3, s.tClosest);
-    const mu = eph.gm[bodyIdx('mars')];
-    const ra = refRadius('mars') + 20000e3;
-    return matchVelocity(m, { ...tc.plan, duration: tc.tClosest - l.t + 3 * DAY }, 'mars', tc.tClosest, (rel) => {
+  // Departure, a midcourse correction, and capture into an ellipse at periapsis.
+  'planetary-orbit': (m, p, site) => {
+    const t = transfer(p.body, p.porkchop, { kind: 'capture', ...p.captureOrbit });
+    const l = asymptoteLaunch(m, site, t);
+    const s = solveDeparture(m, l, t, p.body, p.departureAim);
+    const tc = solveTcm(m, departurePlan(m, l, s, s.tClosest - l.t + p.stay), p.body, s.tClosest - p.correction.before, p.correction.altitude, s.tClosest);
+    const mu = eph.gm[bodyIdx(p.body)];
+    const ra = refRadius(p.body) + p.apoapsis;
+    return matchVelocity(m, { ...tc.plan, duration: tc.tClosest - l.t + p.stay }, p.body, tc.tClosest, (rel) => {
       const r = norm(rel.slice(0, 3));
       return unitv(rel.slice(3)).map((x) => x * Math.sqrt(mu * (2 / r - 2 / (r + ra))));
     });
   },
 
-  // Version 5, Mariner 10 style: the Dec 2029 Earth-Venus-Mercury chain on the planner core (chain-flight.ts):
-  // the Centaur departs, corrected to the chain's Venus pass; the probe trims after Venus to Mercury.
-  'venus-to-mercury': (site) => venusToMercury(coreEngine!, missionById('venus-to-mercury')!, site, utcTdb(2029, 12, 27)),
-
-  'solar-escape': (site) => {
-    const m = mission('solar-escape');
-    const p = pork('jupiter', () => porkchopBest({ departure: 'earth', arrival: 'jupiter', departureTimes: { start: utcTdb(2031, 1, 1), end: utcTdb(2032, 1, 1), count: 73 }, flightTimes: { start: 400 * DAY, end: 1100 * DAY, count: 71 }, arrivalOrbit: { kind: 'flyby' } }));
-    const vIn = p.vInfArrVec as number[];
+  // One flyby turned as far toward the planet's motion as its lowest pass allows, then coast out of the solar system.
+  'flyby-to-escape': (m, p, site) => {
+    const t = transfer(p.body, p.porkchop);
+    const vIn = t.vInfArrVec as number[];
     const J = new Float64Array(6);
     const S = new Float64Array(6);
-    eph.bodyState(bodyIdx('jupiter'), p.tArr, J);
-    eph.bodyState(bodyIdx('sun'), p.tArr, S);
+    eph.bodyState(bodyIdx(p.body), t.tArr, J);
+    eph.bodyState(bodyIdx('sun'), t.tArr, S);
     const vJ = [J[3] - S[3], J[4] - S[4], J[5] - S[5]];
-    const mu = eph.gm[bodyIdx('jupiter')];
-    const RJ = refRadius('jupiter');
+    const mu = eph.gm[bodyIdx(p.body)];
+    const RJ = refRadius(p.body);
     const v = norm(vIn);
-    const dmax = 2 * Math.asin(1 / (1 + ((RJ + 100000e3) * v * v) / mu));
+    const dmax = 2 * Math.asin(1 / (1 + ((RJ + p.minPassAltitude) * v * v) / mu));
     const turn = Math.min(dmax, Math.acos(dot(unitv(vIn), unitv(vJ))));
     const u = unitv(vIn);
     const w = cross(unitv(cross(vIn, vJ)), u);
     const vOut = u.map((x, k) => v * (Math.cos(turn) * x + Math.sin(turn) * w[k]));
     const rp = (mu / (v * v)) * (1 / Math.sin(turn / 2) - 1);
-    const l = asymptoteLaunch(m, site, p);
-    const s = solveDeparture(m, l, p, 'jupiter', rp - RJ, 1e-11, bAngleFor(vIn, vOut));
-    return departurePlan(m, l, s, s.tClosest - l.t + 60 * DAY);
+    const l = asymptoteLaunch(m, site, t);
+    const s = solveDeparture(m, l, t, p.body, rp - RJ, 1e-11, bAngleFor(vIn, vOut));
+    return departurePlan(m, l, s, s.tClosest - l.t + p.coast);
   },
 
-  'jupiter-saturn': (site) => {
-    const m = mission('jupiter-saturn');
-    const ch = chainJS();
+  // Earth, a flyby, a target: the best chain in the given windows, then a correction after the flyby.
+  'flyby-chain': (m, p, site) => {
+    const ch = once(['chain', p.bodies, p.windows, p.samples], () => optimizeChain(eph, J2000_BODIES, [...p.bodies], { windows: p.windows.map(([start, end]) => ({ start, end })), samples: p.samples }));
     const f = ch.result.flybys[0];
-    const p = chainPoint(ch.result);
-    const l = asymptoteLaunch(m, site, p);
-    const s = solveDeparture(m, l, p, 'jupiter', f.rpBallistic - f.radius, 1e-11, bAngleFor(f.vInfIn, f.vInfOut));
-    const tc = solveTcm(m, departurePlan(m, l, s, ch.times[2] - l.t + 30 * DAY), 'saturn', s.tClosest + 30 * DAY, 50000e3, ch.times[2]);
+    const t = chainPoint(ch.result);
+    const l = asymptoteLaunch(m, site, t);
+    const s = solveDeparture(m, l, t, p.bodies[1], f.rpBallistic - f.radius, 1e-11, bAngleFor(f.vInfIn, f.vInfOut));
+    const tc = solveTcm(m, departurePlan(m, l, s, ch.times[2] - l.t + 30 * DAY), p.bodies[2], s.tClosest + p.correction.after, p.correction.altitude, ch.times[2]);
     return { ...tc.plan, duration: tc.tClosest - l.t + 2 * DAY };
   },
+
+  // The same kind of chain near known dates, on the planner core as the game's planner makes it (chain-flight.ts): the
+  // upper stage's departure is corrected to the chain's flyby, the spacecraft trims after it.
+  'flyby-chain-near-dates': (m, p, site) => chainNearDates(coreEngine!, missionById(m.id)!, p, site),
 };
 
-/** A solved plan as the literal the campaign tests keep. */
+/** The azimuth a mission opens with. */
+function launchAzimuth(m: CompleteMission): number {
+  if (m.start.kind !== 'launch') throw new Error(`${m.id}: not a launch mission`);
+  return m.start.azimuthDeg;
+}
+
+/**
+ * A mission solved from one site: its strategy's plan, designed and flown without execution errors, then with
+ * the trims that make it succeed under the errors every flight has. `log` gets what the trims did.
+ */
+export async function solveMission(m: CompleteMission, spec: SolverSpec, site: string, log: string[] = []): Promise<MissionPlan> {
+  const strategy = STRATEGIES[spec.strategy] as (m: CompleteMission, p: SolverSpec['parameters'], site: string) => MissionPlan | Promise<MissionPlan>;
+  const plan = await exactly(() => strategy(m, spec.parameters, site));
+  return repairUntilOk(m, { ...plan, model: SOLUTION_MODEL }, log).plan;
+}
+
+/** A solved plan (model 3) as the literal the campaign tests keep, scored as the finished flight it is submitted as (carryOver). */
 export function solutionLiteral(m: CompleteMission, plan: MissionPlan) {
-  const x = fly(m, plan);
+  const x = fly(m, carryOver(plan));
   const s = plan.start;
   const goalsOk = x.ev.objectives.filter((o) => o.objective.kind !== 'max-delta-v' && o.objective.kind !== 'max-time').every((o) => o.ok);
   return {

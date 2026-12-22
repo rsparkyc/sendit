@@ -11,12 +11,16 @@
  * them is a physics release. Checked in (the Rust embeds both with
  * include_str!); core/scripts/test.sh fails if regenerating changes them.
  *
+ * DRAFT=1 (scripts/solve-campaign.sh only) also accepts missions the campaign
+ * solver has not solved yet, with provisional sites, par and limits: the core
+ * the solver flies them on has to know them. Never commit its output.
+ *
  * JSON numbers are JavaScript's shortest round-trip form, which Rust parses
  * back to the same bits; -0 is written as "-0", and a non-finite number is
  * refused (none occurs in the data).
  */
 import { readFileSync, writeFileSync } from 'node:fs';
-import { it } from 'vitest';
+import { it, vi } from 'vitest';
 import { exactJson } from './exact-json';
 import { EARTH_ROTATION } from '../../src/physics/earth-rotation';
 import { J2000_BODIES } from '../../src/physics/solar-system';
@@ -30,6 +34,9 @@ import { LIMITS, MAX_PARKING_ALTITUDE, DIRECT_C3_RANGE, DIRECT_ALTITUDE_RANGE, D
 import { SERVER_RULES } from '../../server/leaderboard/check-engine';
 import { configFromEnv } from '../../server/leaderboard/config';
 import { deriveMeta } from '../../src/app/body-meta';
+
+vi.mock('../../src/mission/campaign', async (original) =>
+  (process.env.DRAFT === '1' ? (await import('../../test/helpers/solver-campaign')).solverCampaign : original()));
 
 const FILE = new URL('../data/mission-data.json', import.meta.url).pathname;
 

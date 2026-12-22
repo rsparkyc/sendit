@@ -23,11 +23,12 @@
  * Earth, x 1.15 rounded up to the day for interplanetary missions (the samples
  * keep their flat time limits); never above the mission's maxDuration.
  *
- * NOT OFFERED. plane-change from every site but the Cape: its lesson is the
- * Cape corridor's 60° ceiling, and every other site reaches 64-66° directly.
- * geo-from-leo from Vandenberg: its corridor's lowest inclination (~56°) costs
- * more to remove at apogee than the vehicle and satellite carry. Every other
- * mission is offered from all seven sites.
+ * NOT OFFERED. A mission's file names the sites it is not offered from, and why
+ * (launch.notOffered). The rule used for each mission's limits is there too
+ * (limits). The loader refuses a file that no longer agrees with this table.
+ *
+ * GENERATED: CAMPAIGN_SITES is written by scripts/gen-campaign-sites.py. Its
+ * helpers below take a mission's rows.
  */
 import type { SiteOption } from './objectives';
 
@@ -151,10 +152,10 @@ export const CAMPAIGN_SITES: Readonly<Record<string, readonly SiteOption[]>> = {
  * Missions open there and score against its reference, so PAR_SCORE means
  * matching the best known launch from any site.
  */
-export function parSite(id: string): string {
+export function parSite(rows: readonly SiteOption[]): string {
   let best: { site: string; deltaV: number } | undefined;
-  for (const o of CAMPAIGN_SITES[id]) if (o.offered && (!best || o.deltaV < best.deltaV)) best = o;
-  if (!best) throw new Error(`${id}: no offered site`);
+  for (const o of rows) if (o.offered && (!best || o.deltaV < best.deltaV)) best = o;
+  if (!best) throw new Error('no offered site');
   return best.site;
 }
 
@@ -166,22 +167,22 @@ export function parSite(id: string): string {
  * rounded up to 0.1 m/s, time up to the second), so the reference scores
  * exactly PAR_SCORE.
  */
-export function sitePar(id: string, site: string): { deltaVRef: number; deltaVWeight: number; timeRef: number; timeWeight: number } {
-  const o = CAMPAIGN_SITES[id].find((s) => s.site === site);
-  if (!o || !o.offered) throw new Error(`${id}: default site ${site} is not offered`);
+export function sitePar(rows: readonly SiteOption[], site: string): { deltaVRef: number; deltaVWeight: number; timeRef: number; timeWeight: number } {
+  const o = rows.find((s) => s.site === site);
+  if (!o || !o.offered) throw new Error(`default site ${site} is not offered`);
   return { deltaVRef: o.deltaV, deltaVWeight: 1, timeRef: o.time, timeWeight: 1 };
 }
 
-/** Offered site ids of a campaign mission, in table order. */
-export function offeredSites(id: string): string[] {
-  return CAMPAIGN_SITES[id].filter((s) => s.offered).map((s) => s.site);
+/** Offered site ids, in table order. */
+export function offeredSites(rows: readonly SiteOption[]): string[] {
+  return rows.filter((s) => s.offered).map((s) => s.site);
 }
 
 /** Loosest offered limits of a campaign mission (its max-delta-v / max-time objectives). */
-export function loosestLimits(id: string): { maxDeltaV: number; maxTime: number } {
+export function loosestLimits(rows: readonly SiteOption[]): { maxDeltaV: number; maxTime: number } {
   let maxDeltaV = 0;
   let maxTime = 0;
-  for (const s of CAMPAIGN_SITES[id]) {
+  for (const s of rows) {
     if (!s.offered) continue;
     maxDeltaV = Math.max(maxDeltaV, s.maxDeltaV);
     maxTime = Math.max(maxTime, s.maxTime);

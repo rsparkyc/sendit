@@ -2,7 +2,7 @@
  * Reference solver for a flyby-chain flight (Earth -> flyby body -> target
  * flyby) on the Rust core, through exactly what the planner worker runs
  * (src/app/planner-core.ts). A tool for deriving campaign references, not
- * gameplay code; registered as the venus-to-mercury solver in campaign-solvers.ts (#51).
+ * gameplay code; the 'flyby-chain-near-dates' strategy of campaign-solvers.ts (#51).
  *
  *  1. `chainGeometry`: the patched-conic chain (`chain` job) near given dates
  *     gives the departure asymptote, the intermediate pass (altitude from the
@@ -20,6 +20,7 @@ import { initialPlan, withLaunch, type MissionEntry } from '../../src/app/missio
 import { addNode, nodesOf } from '../../src/app/nodes';
 import type { CoreEngine } from '../../src/app/core-engine';
 import { plannerCore } from '../../src/app/planner-core';
+import type { StrategyParameters } from '../../src/mission/mission-solver';
 import type { FromPlanner } from '../../src/app/protocol';
 import { defaultInclination, launchOpportunities, measuredClosest } from '../../src/app/transfer';
 
@@ -54,9 +55,14 @@ export interface SiteFlight {
 
 type Planner = ReturnType<typeof plannerCore>;
 
+/**
+ * The game's planner core, with its results collected. The small-burn seed (#172) is off: venus-to-mercury's
+ * committed references were solved just before it, and with it the trim after Venus comes out different (up to
+ * 140 m/s cheaper). Turning it on changes that mission's par and limits, so it belongs in a release.
+ */
 export function makePlanner(engine: CoreEngine) {
   const out: FromPlanner[] = [];
-  const core = plannerCore(engine, (m) => out.push(m));
+  const core = plannerCore(engine, (m) => out.push(m), { core: 0 }, { seedSmallBurns: false });
   const take = <T extends FromPlanner['type']>(type: T) => {
     const m = out.filter((x) => x.type === type || x.type === 'error').at(-1);
     if (!m || m.type === 'error') throw new Error(m ? (m as { message: string }).message : `no ${type}`);
@@ -122,15 +128,18 @@ export async function solveChainFlight(p: ReturnType<typeof makePlanner>, engine
 }
 
 /**
- * Venus to Mercury (version 5, Mariner 10 style): the December 2029 Earth-Venus-Mercury chain
- * (the feasibility screen's dates, optimised within 4 days), flown from `site` with the Venus pass
- * the chain asks for and a probe trim 5 days after Venus to a 1,000 km Mercury pass.
+ * The 'flyby-chain-near-dates' strategy (mission-solver.ts): the chain optimized within `dateRange` of the given
+ * dates, flown from `site` with the flyby the chain asks for and a spacecraft trim `trimAfter` it to a pass of the
+ * target at `passAltitude`. The chain is the same for every site, so it is kept.
  */
-let v2m: { p: ReturnType<typeof makePlanner>; g: ChainGeometry } | null = null;
-export async function venusToMercury(engine: CoreEngine, m: MissionEntry, site: string, t0: number): Promise<MissionPlan> {
-  if (!v2m) {
+const chains = new Map<string, { p: ReturnType<typeof makePlanner>; g: ChainGeometry }>();
+export async function chainNearDates(engine: CoreEngine, m: MissionEntry, o: StrategyParameters<'flyby-chain-near-dates'>, site: string): Promise<MissionPlan> {
+  const key = JSON.stringify([o.bodies, o.dates, o.dateRange]);
+  let c = chains.get(key);
+  if (!c) {
     const p = makePlanner(engine);
-    v2m = { p, g: chainGeometry(p, ['earth', 'venus', 'mercury'], [t0, t0 + 169 * DAY, t0 + 301 * DAY], 4) };
+    c = { p, g: chainGeometry(p, [...o.bodies], [...o.dates], o.dateRange / DAY) };
+    chains.set(key, c);
   }
-  return (await solveChainFlight(v2m.p, engine, m, v2m.g, site, { parkingAltitude: 200e3, arrivalAltitude: 1000e3, trimAfterDays: 5 })).plan;
+  return (await solveChainFlight(c.p, engine, m, c.g, site, { parkingAltitude: o.parkingAltitude, arrivalAltitude: o.passAltitude, trimAfterDays: o.trimAfter / DAY })).plan;
 }

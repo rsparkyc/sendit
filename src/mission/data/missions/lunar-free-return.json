@@ -1,5 +1,6 @@
 {
   "id": "lunar-free-return",
+  "order": 50,
   "title": "Free return",
   "version": 5,
   "notes": "An injection in low Earth orbit, a lunar flyby, then back to Earth's atmosphere. The delta-v budget allows the injection and early corrections of its execution error (#207).",
@@ -22,5 +23,14 @@
         { "kind": "reentry", "body": "earth", "maxSpeed": "11.5 km/s" }
       ]
     }
-  ]
+  ],
+  "limits": { "flightDeltaV": { "limit": "3300 m/s", "reference": "3167.2 m/s" }, "time": "max-duration" },
+  "solver": {
+    "strategy": "lunar-free-return",
+    "injectionDeltaV": "3130 m/s",
+    "passAltitude": "3000 km",
+    "passBand": ["300 km", "15,000 km"],
+    "returnAltitude": "40 km",
+    "maxReentrySpeed": "11.3 km/s"
+  }
 }
