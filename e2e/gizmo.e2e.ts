@@ -697,6 +697,28 @@ test.describe('maneuver gizmo, scrolling during a drag', () => {
       expect(await undoDepth(page), 'one undo step').toBe(depth + 1);
     });
 
+    // Chromium drops the handle's capture after a right click beside it (on a trackpad: a second finger).
+    test(`${part}: a right click away from the held handle does not leave it stuck`, async ({ page }) => {
+      await setupEarth(page);
+      const depth = await undoDepth(page);
+      const before = await node0(page);
+      const c = await center(page, part);
+      // An axis handle follows the pointer for 140 px.
+      const [dx, dy] = part === 'gizmo-time' ? [120, -120] : await outwardOf(page, part, 190);
+      await page.mouse.move(c.x, c.y);
+      await page.mouse.down();
+      await page.mouse.move(c.x + dx, c.y + dy, { steps: 8 });
+      await expect.poll(async () => JSON.stringify(await node0(page))).not.toBe(JSON.stringify(before));
+      await page.mouse.click(c.x + dx, c.y + dy, { button: 'right' });
+      await page.mouse.move(c.x + dx + 10, c.y + dy, { steps: 2 });
+      await page.mouse.up();
+      await expect.poll(() => editing(page)).toBe(false);
+      const ended = await node0(page);
+      await frames(page, 10);
+      expect(await node0(page), 'nothing changes the node any more').toEqual(ended);
+      expect(await undoDepth(page), 'one undo step').toBe(depth + 1);
+    });
+
     for (const how of ['its capture is lost', 'it is let go with the scroll wheel pressed']) {
       test(`${part}: the drag ends when ${how}`, async ({ page }) => {
         await setupEarth(page);
