@@ -10,9 +10,10 @@ import { osculating, planeBasis, type OrbitState } from './orbit-elements';
 import { fromCenter, fromSurface } from './units';
 import { bestEstimate, spreadOf } from './ahead';
 import { spreadText } from './tracking-view';
-import { flightOver, verdict } from './flight';
+import { flightOver, nowT, verdict } from './flight';
+import { stretchOf } from './orbit-parts';
 import { allKnown } from './tracking';
-import type { AppState } from './store';
+import type { AppState, ReplayView } from './store';
 
 export type Tone = 'ok' | 'fail' | 'busy' | 'info';
 
@@ -55,10 +56,22 @@ export function objectiveBodies(objs: readonly Objective[]): string[] {
 
 const ROT = new Float64Array(9);
 /** Inclination (deg) of the osculating orbit through a relative state (orbit-elements.ts), to the body's equator; NaN without a rotation model. */
-function inclinationAt(body: string, t: number, rel: readonly number[]): number {
+export function inclinationAt(body: string, t: number, rel: readonly number[]): number {
   const i = bodyIndex(body);
   if (i < 0 || !Number.isFinite(bodyOrientation(i, t, ROT))) return NaN;
   return osculating(BODIES[i].gm, rel, planeBasis([ROT[2], ROT[5], ROT[8]])).incDeg;
+}
+
+const stretches = new WeakMap<ReplayView, ReturnType<typeof stretchOf>>();
+/** Revolutions (to 0.1, rounded down) held by now of the orbit that will meet the mission's orbit goal; null: not begun, all of them, or it is not met. */
+export function heldSoFar(s: AppState): number | null {
+  const r = bestEstimate(s);
+  const x = r?.evaluation?.objectives.find((y) => y.objective.kind === 'orbit');
+  if (!r || !x?.ok || x.at === undefined || x.objective.kind !== 'orbit' || s.now === null) return null;
+  let h = stretches.get(r);
+  if (h === undefined) stretches.set(r, (h = stretchOf(x.objective, x.at, r.result, { inclinationAt })));
+  const n = h && Math.floor((10 * (nowT(s) - h.start)) / h.period) / 10;
+  return n === null || !(n >= 0) || n >= x.objective.revolutions ? null : n;
 }
 
 /**

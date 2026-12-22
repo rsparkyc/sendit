@@ -561,6 +561,9 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   label the rest "Projected". "Mission complete", and submitting, need every burn flown and known, the goals met, and now at the mission time
   (`flight.ts` `verdict`). An objective's mark (`objective-mark.ts`, one rule for the Mission panel and Results) is a blue dot ●
   while the plan or the estimate meets it, a green ✓ only once it is met and known, and a red ✗ when it is not (dimmed while projected).
+  An orbit objective has a row for each requirement, height, inclination and revolutions held (`orbit-parts.ts`). "Held" is the core's
+  own answer, so all rows are met exactly when the objective is. When it is not met, height and inclination describe one orbit: the one the
+  flight ends in, after its last burn. When it is, they describe the stretch that met it.
 - **Number formats** (`numfmt.ts`): one precision per quantity. Budgets, limits and totals in
   whole m/s; a single burn's Δv to 0.1 m/s; masses in kg (t from 100 t); site names shortened
   without their parenthetical, the full name in the title and under the site selector. The
