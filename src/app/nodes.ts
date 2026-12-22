@@ -46,6 +46,8 @@ export interface ManeuverNode {
   engine: number;
   /** Player's name for a DISABLED (parked) node only; never read when building burns (node-names.ts). */
   name?: string;
+  /** Body whose ground a DISABLED (parked) node is given relative to (ground.ts); never read when building burns. */
+  ground?: string;
 }
 
 export interface NodeInfo {

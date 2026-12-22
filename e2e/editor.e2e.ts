@@ -7,6 +7,7 @@
  * interplanetary coast and printed.
  */
 import { expect, test, type Page } from './test';
+import { flyReference } from './flight';
 import { clickableTrajectoryPoint } from './view';
 import { solveGeo } from './geo';
 
@@ -192,10 +193,8 @@ test('trans-lunar burn tuned into a flyby, then a lunar impact flagged as failur
   }
   console.log(`10-day lunar flight: replay ${median(rep).toFixed(0)} ms median, edit->redraw ${median(lat).toFixed(0)} ms median (max ${Math.max(...lat).toFixed(0)} ms)`);
 
-  // Impact: ignite about 30 s later. Every burn is flown with an execution error fixed by its exact values (physics
-  // model 3, #165): ~1 m/s (1σ) on this upper-stage injection moves the lunar arrival by hundreds of km, so the
-  // ignition time that hits the Moon is not known in advance. Try a few around 30 s later; one of them impacts
-  // (the search is deterministic: the same times give the same errors on every run).
+  // Impact: ignite about 30 s later. Try a few times around that; one of them impacts (the burn has not been flown,
+  // so it flies exactly as planned and the search is deterministic).
   await page.selectOption('select.frame-kind', 'inertial');
   const tried: string[] = [];
   for (const ign of ['3049.5', '3044.5', '3054.5', '3039.5', '3059.5', '3034.5', '3064.5']) {
@@ -226,11 +225,49 @@ test('solve the geostationary mission by numeric entry; objectives turn complete
   const L = await page.evaluate(() => (window as any).sendit.store.get().plan.lowerStages.length);
   expect(stages).toEqual([L - 1, L, L, L]);
   await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'SC', 'SC', 'SC']);
+  // Not flown yet: nothing is complete. Flown, with the errors its trims were solved against, it is.
+  await expect(page.getByText('MISSION COMPLETE')).toHaveCount(0);
+  await expect(page.locator('.obj.ok')).toHaveCount(0);
+  // A blue dot for each goal the plan meets, a cross for the others, the same in both panels.
+  const planned = await page.evaluate(() => (window as any).sendit.store.get().replay.evaluation.objectives.map((o: any) => (o.ok ? '●' : '✗')));
+  expect(planned).toHaveLength(3);
+  await expect(page.locator('.obj > .mark')).toHaveText(planned);
+  await expect(page.locator('.evidence-list li > .mark')).toHaveText(planned);
+  // The orbit's requirements, each with its own mark, the same in both panels (#219): not held as planned, since its trims
+  // correct errors it has not had.
+  const parts = async (panel: string) => ({ marks: await page.locator(`${panel} .opart > .mark`).allTextContents(), rows: await page.locator(`${panel} .opart > span:not(.mark)`).allTextContents() });
+  const before = await parts('.objectives');
+  expect(before.rows.map((x) => x.split(' ')[0])).toEqual(['Height', 'Inclination', 'Held']);
+  expect(before.marks[2]).toBe(planned[0]);
+  expect(await parts('.evidence-list')).toEqual(before);
+  await flyReference(page);
   const s = await settled(page);
   expect(s.success).toBe(true);
   expect(s.objectives!.every(Boolean)).toBe(true);
   await expect(page.locator('.score.success')).toContainText('MISSION COMPLETE');
   await expect(page.locator('.obj.ok')).toHaveCount(3);
+  await expect(page.locator('.evidence-list li.ok')).toHaveCount(3);
+  for (const panel of ['.objectives', '.evidence-list']) await expect(page.locator(`${panel} .opart.ok > .mark`)).toHaveText(['✓', '✓', '✓']);
+  await expect(page.locator('.objectives .opart').last()).toContainText('3 of 3');
+  await expect(page.locator('.objectives .obj').last()).toContainText(/took [\d.]+ of [\d.]+ days/);
+  // Back to two revolutions before the end, all burns flown: what is done is checked already, the hold and the time are still ahead. Looking ahead changes nothing.
+  await page.evaluate(() => { const w = (window as any).sendit, x = w.store.get(); w.rewindTo(x.replay.evaluation.missionTime - 2 * 86164); });
+  await settled(page);
+  for (const look of [false, true]) {
+    if (look) await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ t: w.store.get().replay.result.finalT }); });
+    for (const panel of ['.objectives .obj', '.evidence-list li']) {
+      await expect(page.locator(`${panel} > .mark`)).toHaveText(['●', '✓', '●']);
+      await expect(page.locator(`${panel} .opart > .mark`)).toHaveText(['✓', '✓', '●']);
+      // Both rows give the same moment, still to come.
+      await expect(page.locator(`${panel} .opart`).last()).toContainText(/1\.\d of 3 so far; the third completes at T\+/);
+      await expect(page.locator(panel).last()).toContainText(/on track to finish at T\+.* before the limit/);
+      expect(await page.locator(`${panel} .opart .time-toggle`).textContent()).toBe(await page.locator(panel).last().locator('.time-toggle').textContent());
+    }
+  }
+  await expect(page.getByText('MISSION COMPLETE')).toHaveCount(0);
+  await page.evaluate(() => (window as any).sendit.flyTo(Infinity));
+  await settled(page);
+  await expect(page.locator('.score.success')).toContainText('MISSION COMPLETE');
   await page.evaluate(() => (window as any).sendit.camera.setDistance(1.6e8, true));
   await page.waitForTimeout(600);
   await page.screenshot({ path: `${SHOTS}/4-geo-solved.png` });

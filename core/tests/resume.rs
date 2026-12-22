@@ -20,8 +20,8 @@ fn plans(d: &MissionData) -> Vec<(String, Plan)> {
     for name in ["model2-nospheres", "staged", "lunar-free-return/cape-canaveral", "venus-flyby/cape-canaveral", "geo-from-leo/cape-canaveral", "plane-change/cape-canaveral"] {
         let line = text.lines().find(|l| l.starts_with(&format!("replay {name} "))).unwrap_or_else(|| panic!("no replay {name}"));
         let mut p = decode_plan(line.split(' ').nth(2).unwrap(), d).unwrap();
-        // The corpus was recorded by the model-2 build; fly it as this build's plan (burn execution errors on).
-        p.model = d.physics_model;
+        // The corpus was recorded by the model-2 build; fly it as a model-3 plan (every burn with an execution error).
+        p.model = sendit_core::mission::dispersion::DISPERSION_MODEL;
         out.push((name.to_string(), p));
     }
     out

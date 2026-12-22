@@ -69,7 +69,9 @@ function rawEncode(p: any): Uint8Array {
   const u32 = (v: number) => { dv.setUint32(0, v, true); for (let i = 0; i < 4; i++) out.push(dv.getUint8(i)); };
   const f64 = (v: number) => { dv.setFloat64(0, v, true); for (let i = 0; i < 8; i++) out.push(dv.getUint8(i)); };
   const str = (s: string) => { u8(s.length); for (let i = 0; i < s.length; i++) u8(s.charCodeAt(i)); };
-  u8(0x53); u8(p.format); u16(p.model); u32(parseInt(p.data, 16)); f64(p.epoch); f64(p.duration); f64(p.rtol);
+  u8(0x53);
+  if (p.now !== undefined) u8(4); // a flight record: the plan's own format, then its clock and seeds after the plan
+  u8(p.format); u16(p.model); u32(parseInt(p.data, 16)); f64(p.epoch); f64(p.duration); f64(p.rtol);
   const st = p.start;
   if (st.kind === 'state') { u8(p.startTagRaw ?? 0); str(st.center); for (let i = 0; i < 6; i++) f64(st.state[i]); }
   else { u8(p.startTagRaw ?? (st.ascent === 'direct' ? 3 : st.ascent === 'vehicle' ? 2 : 1)); str(st.site); u8(st.params.length); for (const x of st.params) f64(x); }
@@ -95,6 +97,11 @@ function rawEncode(p: any): Uint8Array {
     u16(acts.length);
     acts.forEach(([k, a], i) => { u8(i === 0 && p.actionKindRaw !== undefined ? p.actionKindRaw : k); if (k === 0) burn(a, true); else f64(a.time); });
   }
+  if (p.now !== undefined) {
+    const n = p.seedCountRaw ?? p.burns.findLastIndex((b: any) => b.seed !== undefined) + 1;
+    f64(p.now); u16(n);
+    for (let i = 0; i < n; i++) { const s = p.burns[i]?.seed ?? '0'.repeat(16); u8(p.seedKindRaw ?? 1); u32(parseInt(s.slice(8), 16)); u32(parseInt(s.slice(0, 8), 16)); }
+  }
   return Uint8Array.from(out);
 }
 
@@ -111,6 +118,7 @@ function canon(p: any): MissionPlan {
   });
   const base: any = { format: p.format, model: p.model, data: p.data, epoch: p.epoch, duration: p.duration, rtol: p.rtol, start: st, spacecraft: stg(p.spacecraft), burns };
   if (p.format !== 1) { base.lowerStages = lower.map(stg); base.separations = (p.separations ?? []).map((s: any) => ({ time: s.time })); }
+  if (p.now !== undefined) { base.now = p.now; base.burns = base.burns.map((o: any, i: number) => (p.burns[i].seed === undefined ? o : { ...o, seed: p.burns[i].seed })); }
   return base;
 }
 
@@ -183,7 +191,16 @@ function cases(): Case[] {
     lowerStages: [{ wetMass: 4e5, dryMass: 2.4e4, engines: [{ thrust: 8e6, isp: 311, restartable: false, throttleable: false }] }, { wetMass: 1e5, dryMass: 4e3, engines: [{ thrust: 9.8e5, isp: 348, throttleable: false }] }],
     spacecraft: { wetMass: 3000, dryMass: 1200, engines: [{ thrust: 400, isp: 320, restartable: false }, { thrust: 20, isp: 220 }] }, separations: [{ time: 1000 }],
     burns: [burn(2000, 30, { stage: 2, frame: { kind: 'orbital', body: 'earth' } }), burn(5000, 30, { stage: 2, engine: 1, frame: { kind: 'orbital', body: 'earth' } })] };
-  const bases = { S1, L1, S2, V2, D3 } as Record<string, any>;
+  // Flights in progress (model 4): format 4 around each plan format, part way, at an ignition (fired or not) and at the end.
+  const s1 = '0123456789abcdef', s2 = 'ffffffff00000001';
+  const F1 = { ...S1, model: 4, now: 500, burns: [{ ...S1.burns[0], seed: s1 }, S1.burns[1]] };
+  const F1end = { ...F1, now: 86400, burns: [F1.burns[0], { ...S1.burns[1], seed: s2 }] };
+  const F1due = { ...F1, now: 1000 };
+  const F1lit = { ...F1end, now: 1000 };
+  const FL = { ...L1, model: 4, now: 700 };
+  const F2 = { ...S2, model: 4, now: 600, burns: [{ ...S2.burns[0], seed: s2 }, S2.burns[1]] };
+  const F3 = { ...D3, model: 4, now: 2010, burns: [{ ...D3.burns[0], seed: s1 }, D3.burns[1]] };
+  const bases = { S1, L1, S2, V2, D3, F1, F1end, F1due, F1lit, FL, F2, F3 } as Record<string, any>;
   for (const [k, b] of Object.entries(bases)) add(`base/${k}`, b);
 
   /** A copy of base b with fn applied. */
@@ -249,6 +266,15 @@ function cases(): Case[] {
   bad('engine-restart-ascent', D3, ['engine-restart'], (c) => { c.lowerStages[1].engines[0].restartable = false; c.separations = []; c.burns = [burn(2000, 30, { stage: 1 })]; });
   bad('engine-throttle', D3, ['engine-throttle'], (c) => { c.spacecraft.engines[1].throttleable = false; });
 
+  // The clock and the seeds of a flight in progress.
+  bad('now-past-the-end', F1end, ['now'], (c) => { c.now = 86401; });
+  bad('now-before-the-start', F1, ['now'], (c) => { c.now = -1; delete c.burns[0].seed; });
+  bad('now-before-the-start-direct', F3, ['now'], (c) => { c.now = 0; delete c.burns[0].seed; });
+  bad('now-nan', F1, ['now'], (c) => { c.now = NaN; });
+  bad('seed-missing', F1, ['seed'], (c) => { delete c.burns[0].seed; });
+  bad('seed-too-early', F1, ['seed'], (c) => { c.burns[1].seed = s2; });
+  bad('seed-in-model-3', F1, ['seed'], (c) => { c.model = 3; });
+
   // One or more per decoder rejection (core plan.rs from_base64url / parse_plan / decode_plan, plan.ts decodePlan).
   const good = toBase64Url(rawEncode(S1));
   const bytes = rawEncode(S1);
@@ -269,6 +295,8 @@ function cases(): Case[] {
   bad('decode/stage-count-zero', S2, ['a vehicle needs 1-'], (c) => { c.stageCountRaw = 0; }, false);
   bad('decode/burns-staged-too-many', S2, ['too many burns', 'burns'], (c) => { c.separations = []; c.lowerStages = []; c.burns = Array.from({ length: LIMITS.maxBurns + 1 }, (_, i) => burn(10 * i, 1, { stage: 0 })); });
   bad('decode/actions-too-many', S2, ['too many actions', 'burns'], (c) => { c.separations = []; c.lowerStages = []; c.burns = Array.from({ length: LIMITS.maxBurns + LIMITS.maxSeparations + 1 }, (_, i) => burn(10 * i, 1, { stage: 0 })); });
+  bad('decode/seed-kind', F1, ['unknown seed kind'], (c) => { c.seedKindRaw = 2; }, false);
+  bad('decode/seed-count', F1, ['seeds for 2 burns'], (c) => { c.seedCountRaw = 3; }, false);
   // Non-canonical base64url: stray low bits in the last character.
   const tail = good.length % 4;
   if (tail !== 0) {
@@ -285,12 +313,12 @@ const NOT_ON_THE_WIRE = new Set(['model', 'data', 'start-kind', 'start-state', '
 const ALL_CODES = ['format', 'model', 'data', 'range', 'id', 'start-kind', 'start-state', 'launch-params', 'launch-epoch', 'launch-ascent', 'launch-duration', 'launch-site',
   'launch-azimuth', 'launch-altitude', 'launch-mode', 'burn-before-insertion', 'mass-order', 'engines', 'burns', 'burn-engine', 'burn-direction', 'burn-frame', 'burn-overlap',
   'stages', 'burn-stage', 'burn-spans-separation', 'separation-last', 'separation-before-insertion', 'action-order', 'ascent', 'engine-flags', 'engine-restart', 'engine-throttle',
-  'launch-c3'];
+  'launch-c3', 'seed', 'now'];
 /** Every error the core's decoder (core/src/mission/plan.rs from_base64url, parse_plan, decode_plan) can return, as a message prefix. */
 const CORE_DECODE_ERRORS = ['plan string is too long', 'plan string has an impossible length', 'plan string has an invalid character', 'plan string is not canonical',
   'not a mission plan', 'unsupported plan format', 'plan is truncated', 'bad id length', 'id has invalid characters', 'unexpected trailing bytes', 'too many launch parameters',
   'unknown start kind', 'too many engines', 'unknown engine flag bits', 'unknown frame kind', 'too many burns', 'a vehicle needs 1-', 'too many actions', 'too many separations',
-  'unknown action kind', 'actions are not in time order', 'invalid plan: '];
+  'unknown action kind', 'unknown seed kind', 'seeds for', 'actions are not in time order', 'invalid plan: '];
 
 it.skipIf(!WASM || !existsSync(WASM))('the core plan checks agree with the TypeScript plan validation', async () => {
   const { instance } = await WebAssembly.instantiate(readFileSync(WASM), { env: { on_step: () => 1 } });

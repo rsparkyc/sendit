@@ -19,7 +19,8 @@
  * drawn in 3D (that is the "drawn after the last burn" setting) nor the plan.
  * The window is remembered per flight (mission + plan epoch).
  */
-import { drawnFlight } from './ahead';
+import { bestEstimate } from './ahead';
+import { burnsIgnited, nowT } from './flight';
 import { el, formatMet, setText } from './dom';
 import { axisTime, fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { nodesOf } from './nodes';
@@ -129,7 +130,7 @@ export function tipText(marks: readonly { words: string; t: number }[], when: (t
 
 export class Timeline {
   readonly root: HTMLElement;
-  private readonly range = el('input', { type: 'range', min: '0', max: '100000', step: '1', className: 'scrub', title: 'Time along the flight (drag to scrub)' });
+  private readonly range = el('input', { type: 'range', min: '0', max: '100000', step: '1', className: 'scrub', title: 'Time cursor: drag to look anywhere along the flight. Nothing is flown or changed.', ariaLabel: 'Time cursor' });
   private readonly met = el('button', { className: 'scrub-met', type: 'button', onclick: () => setTimeMode(nextTimeMode(timeMode())) });
   private readonly track = el('div', { className: 'scrub-track' });
   private readonly ticks = el('div', { className: 'scrub-ticks' });
@@ -137,6 +138,10 @@ export class Timeline {
   private readonly overview = el('div', { className: 'scrub-overview', title: 'Whole flight: drag to pan the zoomed timeline' });
   private readonly ovWin = el('div', { className: 'ov-win' });
   private readonly ovCursor = el('div', { className: 'ov-cursor' });
+  private readonly ovNow = el('div', { className: 'ov-now' });
+  /** The flown part of the track, and its end: now. */
+  private readonly flown = el('div', { className: 'tl-flown', ariaHidden: 'true' });
+  private readonly nowMark = el('div', { className: 'tl-now', title: 'Now: the flight has been flown up to here' }, el('span', { textContent: 'Now' }));
   /** Visible window, absolute s; null = the whole flight. */
   private win: [number, number] | null = null;
   private winKey = '';
@@ -153,7 +158,7 @@ export class Timeline {
       x.onclick = f;
       return x;
     };
-    const start = b('⏮', 'Flight start', () => {
+    const start = b('⏮', 'Look at the flight’s start (moves the time cursor only)', () => {
       const [a] = this.span();
       store.set({ t: a, paused: true, loadingTarget: a });
     });
@@ -166,13 +171,13 @@ export class Timeline {
       this.preset(presets.value);
       presets.value = '';
     };
-    this.overview.append(this.ovWin, this.ovCursor);
-    this.track.append(this.overview, this.range, this.ticks, this.axis);
+    this.overview.append(this.ovWin, this.ovNow, this.ovCursor);
+    this.track.append(this.overview, this.flown, this.nowMark, this.range, this.ticks, this.axis);
     this.root = el('div', { className: 'panel scrubber' }, start, this.track, el('div', { className: 'tl-zoom' }, zout, zin, fit, presets), this.met);
     this.wireZoom();
     this.wireTicks();
     store.subscribe((s, p) => {
-      if (s.t !== p.t || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.plan !== p.plan || s.selectedEvent !== p.selectedEvent) this.render(s);
+      if (s.t !== p.t || s.now !== p.now || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.plan !== p.plan || s.selectedEvent !== p.selectedEvent) this.render(s);
     });
     // First render after the app has finished setting up (the mark getters read state created later).
     requestAnimationFrame(() => {
@@ -189,7 +194,7 @@ export class Timeline {
 
   private span(): [number, number] {
     const s = this.store.get();
-    const r = drawnFlight(s);
+    const r = bestEstimate(s);
     const a = s.plan.epoch;
     const end = r && Number.isFinite(r.result.finalT) ? r.result.finalT : a + s.plan.duration;
     return [a, Math.max(end, a + 1)];
@@ -225,14 +230,14 @@ export class Timeline {
       const nodes = nodesOf(s.plan);
       const n = nodes[s.selectedNode ?? 0];
       if (!n) return;
-      const r = drawnFlight(s);
+      const r = bestEstimate(s);
       const flown = r?.plan === s.plan ? r.result.burns[s.selectedNode ?? 0]?.burnTime : undefined;
       const t0 = ep + n.burn.start, t1 = t0 + (flown ?? n.burn.duration);
       const m = Math.max(30, 0.25 * (t1 - t0));
       return this.setWindow([t0 - m, t1 + m]);
     }
     if (kind === 'event') {
-      const ev = s.selectedEvent !== null ? drawnFlight(s)?.result.events[s.selectedEvent] : undefined;
+      const ev = s.selectedEvent !== null ? bestEstimate(s)?.result.events[s.selectedEvent] : undefined;
       const t = ev?.t ?? s.t;
       const P = this.marks.period(t);
       const half = Number.isFinite(P) ? P / 8 : 3600;
@@ -486,6 +491,13 @@ export class Timeline {
     this.ovWin.style.left = `${((w0 - a) / (b - a)) * 100}%`;
     this.ovWin.style.width = `${Math.max(0.5, ((w1 - w0) / (b - a)) * 100)}%`;
     this.ovCursor.style.left = `${((s.t - a) / (b - a)) * 100}%`;
+    // Now, and what has been flown.
+    const now = nowT(s);
+    const nx = ((now - w0) / (w1 - w0)) * 100;
+    this.ovNow.style.left = `${((now - a) / (b - a)) * 100}%`;
+    this.flown.style.width = `${Math.max(0, Math.min(100, nx))}%`;
+    this.nowMark.hidden = nx < 0 || nx > 100;
+    this.nowMark.style.left = `${nx}%`;
     // Axis.
     const W = this.range.getBoundingClientRect().width || 300;
     const step = axisStep(w0, w1, s.plan.epoch, W);
@@ -502,10 +514,11 @@ export class Timeline {
     this.axis.replaceChildren(...labels);
     // Ticks: burn spans, nodes, events, crossings; clustered.
     const out: HTMLElement[] = [];
-    const r = drawnFlight(s);
+    const r = bestEstimate(s);
     const flown = r && r.plan === s.plan && r.preview === null ? r.result.burns : null;
     const rows = stageRows(s.plan);
     const staged = rows.length > 1;
+    const fired = burnsIgnited(s.plan);
     nodesOf(s.plan).forEach((n, i) => {
       const row = rows[n.stage];
       const ss = stageStyle(n.stage, !row || row.isSpacecraft, row?.tag);
@@ -515,7 +528,7 @@ export class Timeline {
       const x0 = ((t0 - w0) / (w1 - w0)) * 100;
       const w = (dur / (w1 - w0)) * 100;
       if (x0 > 100 || x0 + w < 0) return;
-      const burnTip = `Burn ${i + 1}${staged ? ` · fired by ${row?.name ?? ss.tag} (${ss.tag})` : ''} · ${fmtTime(n.burn.start, 0)} to ${fmtTime(n.burn.start + dur, 0)}${short ? ' (cut short: out of propellant)' : ''}`;
+      const burnTip = `Burn ${i + 1}${i < fired ? ' (flown)' : ''}${staged ? ` · fired by ${row?.name ?? ss.tag} (${ss.tag})` : ''} · ${fmtTime(n.burn.start, 0)} to ${fmtTime(n.burn.start + dur, 0)}${short ? ' (cut short: out of propellant)' : ''}`;
       const sp = el('span', { className: `span burn${short ? ' short' : ''}${s.selectedNode === i ? ' selected' : ''}`, ...(touchUi() ? {} : { role: 'button', tabIndex: -1 }) });
       sp.setAttribute('aria-label', burnTip);
       sp.dataset.tip = burnTip;
@@ -554,7 +567,12 @@ export class Timeline {
       tk.setAttribute('aria-label', `${sp.label} at ${fmtTime(sp.t - ep, 0)}`);
       tk.append(el('span', { className: 'sep-glyph', textContent: '✂' }));
       tk.style.left = `${(x / W) * 100}%`;
-      this.wireSeparation(tk, j, sp.t);
+      if (sp.t <= now && s.now !== null) {
+        // Already dropped: it can be looked at, not moved.
+        tk.title = `${sp.label} ${fmtTime(sp.t - ep, 0)}: done`;
+        tk.classList.add('done');
+        tk.addEventListener('click', () => this.marks.selectSeparation?.(j));
+      } else this.wireSeparation(tk, j, sp.t);
       out.push(tk);
     });
     if (r && r.result.outcome !== 'completed' && Number.isFinite(r.result.finalT) && r.result.finalT <= w1) {

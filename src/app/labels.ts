@@ -46,6 +46,8 @@ export class Labels {
     private readonly gestureTarget?: HTMLElement,
     /** The key of a marker dot within its tap radius of a client point, or null (a tap on text goes to the dot then). */
     private readonly dotAt?: (x: number, y: number) => string | null,
+    /** A right click on a label that did not move (or a Mac's Ctrl+click, two-finger click). */
+    private readonly onMenu?: (key: string, x: number, y: number) => void,
   ) {
     if (gestureTarget) this.wireForwarding();
   }
@@ -58,7 +60,7 @@ export class Labels {
    */
   private wireForwarding(): void {
     const target = this.gestureTarget!;
-    const held = new Map<number, { down: PointerEvent; forwarded: boolean }>();
+    const held = new Map<number, { down: PointerEvent; forwarded: boolean; menu: boolean }>();
     let suppressClick = false;
     const clone = (type: string, e: PointerEvent) =>
       new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: e.isPrimary, clientX: e.clientX, clientY: e.clientY, button: e.button, buttons: e.buttons, pressure: e.pressure });
@@ -72,8 +74,13 @@ export class Labels {
     };
     this.root.addEventListener('pointerdown', (e) => {
       if (!(e.target as HTMLElement).closest('.label')) return;
-      held.set(e.pointerId, { down: e, forwarded: false });
+      held.set(e.pointerId, { down: e, forwarded: false, menu: e.button === 2 });
       if (held.size > 1) forwardAll();
+    });
+    this.root.addEventListener('contextmenu', (e) => {
+      if (!(e.target as HTMLElement).closest('.label')) return;
+      e.preventDefault();
+      for (const h of held.values()) h.menu = true;
     });
     // A second finger that lands on the map while one is held on a label: forward the held one too.
     target.addEventListener('pointerdown', (e) => {
@@ -90,6 +97,12 @@ export class Labels {
       if (!h) return;
       held.delete(e.pointerId);
       if (h.forwarded) target.dispatchEvent(clone(type, e));
+      else if (h.menu && type === 'pointerup') {
+        const key = (h.down.target as HTMLElement).closest<HTMLElement>('.label')?.dataset.key;
+        suppressClick = h.down.button === 0; // Ctrl+click: not a click as well
+        if (suppressClick) setTimeout(() => { suppressClick = false; });
+        if (key) this.onMenu?.(this.dotAt?.(e.clientX, e.clientY) ?? key, e.clientX, e.clientY);
+      }
     };
     // Pointers whose events were captured elsewhere (the map took them over): forget them.
     for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, (e) => held.delete((e as PointerEvent).pointerId));
@@ -136,7 +149,7 @@ export class Labels {
   /** Cluster radius of the last layout, px (larger in touch mode). */
   clusterRadius = 7;
 
-  update(items: LabelItem[], ctx: { cursor: number; fadeScale: number; discs: readonly Disc[]; touch: boolean } = { cursor: 0, fadeScale: 0, discs: [], touch: false }): Placed[] {
+  update(items: LabelItem[], ctx: { cursor: number; fadeScale: number; discs: readonly Disc[]; touch: boolean; blocked?: readonly { x: number; y: number; w: number; h: number }[] } = { cursor: 0, fadeScale: 0, discs: [], touch: false }): Placed[] {
     // Remove entries no longer present (event and node markers come and go).
     const keys = new Set(items.map((i) => i.key));
     for (const [k, e] of this.entries) {
@@ -153,7 +166,7 @@ export class Labels {
     const layout = layoutLabels(shown.map((i) => ({
       key: i.key, text: i.text, priority: i.priority, x: i.x, y: i.y, marker: i.marker, offset: i.offset, t: i.t,
       selected: /\bselected\b/.test(i.className ?? ''), keep: /\bfailure\b/.test(i.className ?? ''), occluded: i.occluded, body: /^\d+$/.test(i.key),
-    })), { width: w, height: h, cursor: ctx.cursor, fadeScale: ctx.fadeScale, discs: ctx.discs, clusterRadius: this.clusterRadius, expanded: this.expanded });
+    })), { width: w, height: h, cursor: ctx.cursor, fadeScale: ctx.fadeScale, discs: ctx.discs, blocked: ctx.blocked, clusterRadius: this.clusterRadius, expanded: this.expanded });
     const byKey = new Map(layout.map((p) => [p.key, p]));
     for (const item of items) {
       const e = this.entry(item);

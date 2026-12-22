@@ -25,7 +25,7 @@ function basePlan(): MissionPlan {
 }
 
 function makeEditor(plan: MissionPlan) {
-  const store = new Store({ missionId: SANDBOX.id, plan, parked: [], nodeNames: [], selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, replayStatus: 'idle', notice: null } as unknown as AppState);
+  const store = new Store({ missionId: SANDBOX.id, plan, parked: [], nodeNames: [], nodeGround: [], selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, replayStatus: 'idle', notice: null } as unknown as AppState);
   return { store, editor: new Editor(store, WORLD_FINGERPRINT) };
 }
 

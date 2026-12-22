@@ -228,8 +228,13 @@ html.touch .row.steps .btn { flex: 1 0 22%; }
 .obj { display: grid; grid-template-columns: 18px 1fr; gap: 4px; font-size: 12px; }
 .obj small { color: var(--muted); }
 .obj .mark { font-weight: 700; }
-.obj.ok .mark { color: var(--accent); }
-.obj.no .mark { color: var(--bad); }
+.obj.ok > .mark, .opart.ok > .mark { color: var(--accent); }
+.obj.no > .mark, .opart.no > .mark { color: var(--bad); }
+/* An orbit objective's requirements, under its heading in both panels (orbit-parts.ts). */
+.oparts { display: grid; gap: 3px; margin-top: 3px; }
+.opart { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 4px; }
+.opart b { font-weight: 600; }
+.opart small { display: block; font-variant-numeric: tabular-nums; }
 .obj.stale, .score.stale { opacity: 0.6; }
 .obj.hist-info { grid-template-columns: 1fr; }
 .obj.hist-event { grid-template-columns: auto 1fr; align-items: center; gap: 8px; }
@@ -266,8 +271,11 @@ html.touch .node-row, html.touch .event-row { min-height: 44px; padding: 8px; al
 .ndv { color: var(--fg); }
 .nframe, .nact, .emet { color: var(--muted); }
 .nerr { flex-basis: 100%; color: var(--bad); font: 11px system-ui, sans-serif; white-space: pre-wrap; }
+/* What “Stop relative to ground” did (or why it did nothing). */
+.ground-note { font-size: 12px; }
+.ground-note:not(.error) { color: var(--muted); }
 .node-detail { border-top: 1px solid var(--line); padding-top: 6px; display: grid; gap: 6px; }
-.node-readout { display: grid; gap: 1px; }
+.node-readout, .ground-box { display: grid; gap: 1px; }
 .sub { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 4px; }
 .event-row { display: grid; grid-template-columns: 82px 1fr auto; }
 .event-row .eval { grid-column: 2; color: var(--muted); font-size: 11px; }
@@ -322,7 +330,7 @@ html.touch .tn-pad { min-height: 44px; }
 /* Timeline. */
 .scrubber { display: flex; align-items: center; gap: 8px; padding: 4px 10px; }
 .scrub-track { position: relative; flex: 1; min-width: 0; }
-.scrub { width: 100%; accent-color: var(--accent); min-height: 26px; }
+.scrub { width: calc(100% + 16px); margin: 0 -8px; accent-color: #d5deeb; min-height: 26px; } /* 8 px past each end: the thumb (16 px) is then centered on its time, as the ticks are */
 html.touch .scrub { min-height: 44px; }
 .scrub-ticks { position: absolute; left: 0; right: 0; top: -3px; height: 8px; pointer-events: none; }
 .tick { position: absolute; width: 3px; height: 8px; margin-left: -1px; border-radius: 1px; }
@@ -500,9 +508,11 @@ html.touch .lb-close { min-width: 44px; }
 .planner .pl-chart { width: 100%; aspect-ratio: 4 / 3; max-height: 78vh; min-height: 240px; }
 .planner .pl-canvas { display: block; touch-action: none; cursor: crosshair; }
 .planner .pl-side, .planner .pl-form, .planner .pl-use, .planner .pl-target, .planner .pl-chain { display: grid; gap: 8px; align-content: start; }
-.planner .pl-target { max-width: 60rem; }
+.planner .pl-target, .planner .pl-course { max-width: 60rem; }
 .planner .pl-field { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
 .planner .pl-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 8px; }
+.planner .pl-waiting td { vertical-align: middle; }
+.planner .pl-waiting .btn { min-height: 28px; padding: 3px 10px; font-size: 12px; }
 .planner .pl-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .planner .pl-input { font: 14px var(--mono); color: var(--fg); background: rgba(0,0,0,0.35); border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; min-height: 44px; width: 100%; color-scheme: dark; }
 /* iOS Safari zooms the whole page when a focused field's text is smaller than 16px. */
@@ -523,7 +533,6 @@ html.touch .planner .pl-input { font-size: 16px; }
 .planner .pl-fail { font-size: 13px; padding: 6px 8px; border-radius: 4px; background: rgba(255, 60, 60, 0.12); border: 1px solid rgba(255, 110, 110, 0.5); color: #ffb0b0; }
 .planner .pl-flown { margin-top: 4px; }
 .planner .pl-check { display: flex; align-items: center; gap: 6px; font-size: 13px; margin: 4px 0; }
-.planner .pl-trims:not(:empty) { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
 .planner .pl-log pre { font-size: 11px; white-space: pre-wrap; margin: 4px 0 0; }
 .planner .pl-warn { font-size: 12px; padding: 6px 8px; border-radius: 4px; background: rgba(255, 207, 107, 0.1); border: 1px solid rgba(255, 207, 107, 0.45); color: var(--warn); margin: 0; }
 .planner .pl-result { display: grid; gap: 6px; overflow-x: auto; }
@@ -583,7 +592,7 @@ html.touch .fctl .btn.small { min-width: 44px; flex: 1 0 44px; }
 .gizmo.orbital .gz-handle::before { background: rgba(0,0,0,0.6); inset: 6px; }
 .gizmo.orbital .gz-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .gizmo .gz-grip { left: 0; top: 0; }
-.gizmo .gz-prec { position: absolute; left: 0; top: 24px; transform: translateX(-50%); white-space: nowrap; pointer-events: none; font: 600 11px/1 var(--mono); color: var(--gz, #ddd); text-shadow: 0 0 2px #000, 0 0 2px #000; opacity: 0.85; }
+.gizmo .gz-prec { position: absolute; left: 0; top: 24px; transform: translateX(-50%); white-space: pre; text-align: center; pointer-events: none; font: 600 11px/1.3 var(--mono); color: var(--gz, #ddd); text-shadow: 0 0 2px #000, 0 0 2px #000; opacity: 0.85; }
 .gizmo .gz-grip::before { content: ''; position: absolute; inset: 12px; border-radius: 50%; border: 2px dashed var(--gz); box-shadow: 0 0 0 1px #000; }
 .gizmo .dragging { cursor: grabbing; }
 .gizmo .dragging::before { box-shadow: 0 0 0 1px #000, 0 0 0 5px rgba(255,255,255,0.25); }
@@ -758,8 +767,8 @@ html.touch .fctl input.date-input { font-size: 16px; }
 .evidence-list { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 4px; }
 .evidence-list li { font-size: 12px; overflow-wrap: anywhere; }
 .evidence-list li .mark { font-weight: 700; }
-.evidence-list li.ok .mark { color: var(--accent); }
-.evidence-list li.no .mark { color: var(--bad); }
+.evidence-list li.ok > .mark { color: var(--accent); }
+.evidence-list li.no > .mark { color: var(--bad); }
 .evidence-list small { display: block; color: var(--muted); }
 
 /* Long names wrap instead of being cut; a select shows a short name with the full one in its title and below. */
@@ -793,9 +802,13 @@ html.touch .fctl input.date-input { font-size: 16px; }
 .node-list .node-row > .ndrops { min-width: 24ch; }
 .node-list .node-row > .nchip:empty, .node-list .nerr[hidden] { display: none; }
 .node-row, .node-readout, .tuner input { font-variant-numeric: tabular-nums; }
-.nact.stale, .node-readout .kv.stale b { opacity: 0.55; transition: opacity 0.15s; }
-.node-readout .kv b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.node-readout .kv > span { flex: none; }
+.nact.stale, .node-readout .kv.stale b, .ground-box .kv.stale b { opacity: 0.55; transition: opacity 0.15s; }
+.node-readout .kv b, .ground-box .kv b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* Two calendar times don't fit beside their label: the second goes under the first. */
+.node-readout .kv.span-time b { white-space: normal; overflow: visible; }
+.node-readout .kv.span-time b > span { white-space: nowrap; }
+.node-readout .kv.span-time > span { flex: none; }
+.node-readout .kv > span, .ground-box .kv > span { flex: none; }
 .node-readout .kv[hidden] { display: none; }
 /* Desktop status line: its width no longer follows its text (which changes while a replay runs), so the
    Credits link and "?" never wrap or move; the key number ellipsizes (full text in its tooltip). */
@@ -949,3 +962,49 @@ html:not(.touch) .planner .pl-chain .pl-btn, html:not(.touch) .planner .pl-chain
 .planner svg .lbl.leg { fill: #fff; }
 .time-toggle { cursor: pointer; border-bottom: 1px dotted var(--line); white-space: nowrap; }
 .time-toggle:hover { color: var(--fg, inherit); border-bottom-style: solid; }
+
+/* The two times (issue #205): now (green, the flight's clock) and the time cursor (white, where the player looks). */
+.tb-now { color: #7dff9a; font: 700 11px/1.2 var(--mono); text-transform: uppercase; letter-spacing: 0.06em; }
+.clock-bar { display: flex; align-items: center; gap: 8px; padding: 3px 10px; min-height: 30px; font: 12px var(--mono); }
+.cb-where { min-width: 24ch; color: var(--muted); }
+.clock-bar.looking .cb-where { color: #fff; }
+.cb-track { color: #d9a8ff; cursor: help; }
+.cb-track[hidden] { display: none; }
+.cb-due { margin-left: auto; color: var(--muted); }
+.cb-fire:not([hidden]) { display: inline-block; }
+.tl-now { position: absolute; top: -4px; bottom: 11px; width: 2px; margin-left: -1px; background: #7dff9a; pointer-events: none; z-index: 1; }
+.tl-now > span { position: absolute; top: -11px; left: 4px; font: 700 11px var(--mono); color: #7dff9a; }
+.tl-flown { position: absolute; left: 0; top: 11px; height: 5px; border-radius: 3px; background: rgba(125, 255, 154, 0.35); pointer-events: none; }
+.scrubber.zoomed .tl-flown { top: 24px; }
+.ov-now { position: absolute; top: -1px; bottom: -1px; width: 2px; margin-left: -1px; background: #7dff9a; }
+.tick.sep.done { opacity: 0.6; cursor: pointer; }
+.label.marker.now .text { color: #7dff9a; font-weight: 700; }
+.label.marker.now .dot { width: 9px; height: 9px; left: -4.5px; top: -4.5px; border-radius: 50%; background: none !important; border: 2px solid #7dff9a; box-sizing: border-box; }
+.flown-lock { opacity: 0.55; }
+.lock-note:empty { display: none; }
+.obj-projected .done { color: var(--accent); }
+.obj-projected { list-style: none; color: var(--muted); font-size: 12px; }
+.obj .mark.dim, .evidence-list .mark.dim { opacity: 0.55; }
+.node-row.flown .nidx { color: #7dff9a; }
+.burns tr.ahead td { color: var(--muted); }
+
+/* A marker on the part of a dragged line that is still an edit old (main.ts rebuildMarkers). The delay keeps it steady while previews restart. */
+:is(.label.marker.ev, .label.marker.pnode) :is(.dot, .text) { transition: opacity 0.15s; }
+.label.marker.old :is(.dot, .text) { opacity: 0.35; transition: opacity 0.3s 0.25s; }
+
+/* Locked labels (lock-labels.ts): fixed on the screen, an arrow to the point. Under the gizmo and the panels. */
+.lock-lines { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.lock-lines path:nth-child(odd) { fill: none; stroke-width: 1.5; opacity: 0.85; }
+.lock-lines path.behind:nth-child(odd) { stroke-dasharray: 5 4; }
+.lock-lines path.behind:nth-child(even) { opacity: 0.55; }
+.lock-label { position: absolute; z-index: 2; left: 0; top: 0; display: flex; align-items: center; gap: 3px; box-sizing: border-box; height: 24px; padding: 0 7px 0 1px; border: 1px solid var(--mc); border-radius: 5px; background: var(--panel-solid); color: var(--fg); font-size: 11.5px; white-space: nowrap; pointer-events: auto; cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
+.lock-label.moving { cursor: grabbing; }
+.lock-label:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lock-label .lk-lock { display: flex; align-items: center; justify-content: center; width: 20px; height: 22px; padding: 0; border: 0; background: none; color: var(--mc); cursor: pointer; }
+.lock-label .lk-lock svg { width: 12px; height: 12px; }
+.lock-label .lk-lock:hover { color: #fff; }
+.lock-label.none { border-style: dashed; color: var(--muted); }
+.lock-label .lk-text { transition: opacity 0.15s; }
+.lock-label.old .lk-text { opacity: 0.5; transition: opacity 0.3s 0.25s; }
+.tp-locks { display: flex; gap: 8px; }
+.tp-locks .btn { flex: 1; min-height: 36px; }

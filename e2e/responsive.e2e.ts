@@ -157,7 +157,7 @@ for (const [name, opts] of Object.entries(SIZES)) {
         }
       }
       // Shortcut / gesture reference.
-      await page.getByRole('button', { name: 'Shortcuts and gestures' }).click();
+      await page.getByRole('button', { name: 'Help and shortcuts' }).click();
       await expect(page.locator('dialog.keys')).toBeVisible();
       await page.screenshot({ path: `${SHOTS}/${name}-4-keys.png` });
       await page.locator('dialog.keys').getByRole('button', { name: 'Close' }).click();

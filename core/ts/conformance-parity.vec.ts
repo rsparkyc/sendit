@@ -45,7 +45,7 @@ import { allowedSites, checkPlanConformance, fixedLaunch, initialMissionPlan, ve
 import { encodePlan, makePlan, validatePlanIssues, type MissionPlan } from '../../src/mission/plan';
 import { WORLD_FINGERPRINT } from '../../src/mission/world';
 import { checkRules } from '../../server/leaderboard/check-engine';
-import { solutionPlan, SOLUTIONS } from '../../test/helpers/campaign-solutions';
+import { flownSolution, SOLUTIONS } from '../../test/helpers/campaign-solutions';
 import { wasmVerifier } from './wasm-verifier';
 
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
@@ -125,7 +125,7 @@ function cases(fp: string): Case[] {
     const V = m.rules.vehicle!;
     const c = (name: string, plan: MissionPlan, expects: string[]) => add(`${id}/${name}`, m, plan, expects);
     c('initial', base, []);
-    for (const site of Object.keys(SOLUTIONS[id] ?? {})) c(`solution/${site}`, solutionPlan(m, site, fp), []);
+    for (const site of Object.keys(SOLUTIONS[id] ?? {})) c(`solution/${site}`, flownSolution(m, site, fp), []);
     // The spacecraft, bit for bit.
     c('spacecraft-wet-mass', mut(base, (p) => { p.spacecraft.wetMass += 1; }), ['spacecraft']);
     c('spacecraft-dry-mass', mut(base, (p) => { p.spacecraft.dryMass *= 0.99; }), ['spacecraft']);

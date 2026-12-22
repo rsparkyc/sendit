@@ -9,6 +9,7 @@
 import { launchToParams } from '../../src/mission/launch';
 import type { CompleteMission } from '../../src/mission/objectives';
 import { makePlan, type MissionPlan, type PlanBurn, type PlanSeparation } from '../../src/mission/plan';
+import { carryOver } from '../../src/mission/seeds';
 import data from '../fixtures/campaign-solutions.json' with { type: 'json' };
 import model2 from '../fixtures/campaign-solutions-model2.json' with { type: 'json' };
 
@@ -29,16 +30,22 @@ export const SOLUTIONS = data as unknown as Record<string, Record<string, Soluti
  */
 export const SOLUTIONS_MODEL2 = model2 as unknown as Record<string, Record<string, Solution>>;
 
-/** The solution's plan: a vehicle launch on the mission's vehicle. */
+/** The physics model the references were solved for: each burn's error fixed by a hash of its values. */
+export const SOLUTION_MODEL = 3;
+
+/** The solution's plan, as solved (model 3): a vehicle launch on the mission's vehicle. */
 export function solutionPlan(m: CompleteMission, site: string, fingerprint: string, table = SOLUTIONS): MissionPlan {
   const s = table[m.id]?.[site];
   if (!s) throw new Error(`no solution for ${m.id} from ${site}`);
-  return makePlan({
+  return { ...makePlan({
     data: fingerprint, epoch: s.params[0], duration: s.duration, rtol: s.rtol,
     start: { kind: 'launch', site, params: launchToParams({ mode: 'parking-orbit', siteId: site, launchTime: s.params[0], azimuthDeg: s.params[1], altitudeM: s.params[2] }), ascent: 'vehicle' },
     spacecraft: m.spacecraft, lowerStages: m.rules.vehicle!.lowerStages, burns: s.burns, separations: s.separations,
-  });
+  }), model: SOLUTION_MODEL };
 }
+
+/** The solution as a flight of the current model, flown to its end: the same errors, kept as the burns' seeds (src/mission/seeds.ts carryOver). */
+export const flownSolution = (m: CompleteMission, site: string, fingerprint: string): MissionPlan => carryOver(solutionPlan(m, site, fingerprint));
 
 /** Default (par) site of a mission. */
 export const defaultSite = (m: CompleteMission): string => (m.start.kind === 'launch' ? m.start.site : '');

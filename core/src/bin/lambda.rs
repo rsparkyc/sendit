@@ -124,7 +124,7 @@ fn status_of(code: &str) -> u16 {
         "not-found" | "unknown-mission" => 404,
         "method-not-allowed" => 405,
         "mission-version" | "version-mismatch" => 409,
-        "invalid-plan" | "rule-violation" | "objectives-not-met" | "replay-limit" | "site-mismatch" => 422,
+        "invalid-plan" | "rule-violation" | "not-flown" | "objectives-not-met" | "replay-limit" | "site-mismatch" => 422,
         _ => 500,
     }
 }

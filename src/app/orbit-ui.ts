@@ -9,7 +9,7 @@
  * The numbers come from orbit-elements.ts (pure). Where the replay knows a
  * real upcoming apsis about the body, it is shown next to the osculating one.
  */
-import { drawnFlight } from './ahead';
+import { bestEstimate } from './ahead';
 import { timeEl } from './time-el';
 import { el, formatMet, section, setText } from './dom';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
@@ -111,7 +111,7 @@ export class OrbitPanel {
 
   private render(): void {
     const s = this.store.get();
-    const r = drawnFlight(s);
+    const r = bestEstimate(s);
     const t = s.t;
     if (!r || !this.src.craft(t, this.sc) || !this.src.bodies(t, this.pos, this.vel)) {
       setText(this.titleEl, 'Orbit: no flight at the cursor');
@@ -137,7 +137,7 @@ export class OrbitPanel {
         `Ap ${o.bound ? fromCenter(o.ra, id) : 'escape'}`,
         `i ${o.incDeg.toFixed(2)}°`,
         o.bound ? `T ${dur(o.period)}` : `v∞ ${ms(o.vInf)}`,
-        /^Altitude/.test(dl) ? `now ${dv} alt` : /^Radius/.test(dl) ? `now ${dv} radius` : `now ${dv} from the center`,
+        /^Altitude/.test(dl) ? `at ${dv} alt` : /^Radius/.test(dl) ? `at ${dv} radius` : `at ${dv} from the center`,
         `${ms(o.speed)}`,
         st0 ? `${st0.tag} ${Math.round(this.sc[6]).toLocaleString('en-US')} kg` : '',
       ].filter(Boolean).join(' · '));

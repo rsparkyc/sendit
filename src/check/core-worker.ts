@@ -8,13 +8,15 @@
  * anywhere fails the case.
  *
  * Cases: the pinned model-2 and staged fixtures (sandbox spheres) and the
- * initial plan of every campaign mission of 12 days or less (mission options:
+ * initial plan of every campaign mission of 12 days or less, and the seeded
+ * model-4 flights of src/fixtures/seeded-replay.ts (mission options:
  * their spheres, stopOnAtmosphere, vehicle ascents).
  */
 import { CAMPAIGN, initialMissionPlan, makePlan, WORLD_FINGERPRINT, type MissionPlan } from '../app/mission-layer';
 import { canonicalDigest } from '../fixtures/canonical';
 import frozen from '../fixtures/core-check.json';
 import * as M2 from '../fixtures/model2-replay';
+import * as SEEDED from '../fixtures/seeded-replay';
 import * as STAGED from '../fixtures/staged-replay';
 import { onCore } from './load-core';
 
@@ -40,11 +42,16 @@ export interface CoreCheckResult {
 }
 
 /** The check page's cases, in the order of src/fixtures/core-check.json. */
-function cases(fp: string): { name: string; plan: MissionPlan; missionId: string }[] {
+function cases(fp: string): { name: string; plan: MissionPlan; missionId: string; pin?: { digest: string; full: string } }[] {
+  // Frozen with physics model 3 (burn errors from a hash of each burn).
+  const of3 = (plan: MissionPlan): MissionPlan => ({ ...plan, model: 3 });
   return [
-    { name: 'model2 (sandbox)', plan: makePlan({ ...M2.PLAN, data: fp }), missionId: 'sandbox' },
-    { name: 'staged (sandbox)', plan: makePlan({ ...STAGED.PLAN, data: fp }), missionId: 'sandbox' },
-    ...CAMPAIGN.filter((m) => m.maxDuration <= 12 * 86400).map((m) => ({ name: `${m.id} initial plan`, plan: initialMissionPlan(m, fp), missionId: m.id })),
+    { name: 'model2 (sandbox)', plan: of3(makePlan({ ...M2.PLAN, data: fp })), missionId: 'sandbox' },
+    { name: 'staged (sandbox)', plan: of3(makePlan({ ...STAGED.PLAN, data: fp })), missionId: 'sandbox' },
+    ...CAMPAIGN.filter((m) => m.maxDuration <= 12 * 86400).map((m) => ({ name: `${m.id} initial plan`, plan: of3(initialMissionPlan(m, fp)), missionId: m.id })),
+    // Physics model 4: errors from the seeds in the plan (src/fixtures/seeded-replay.ts).
+    { name: 'seeded, flown to the end', plan: { ...makePlan({ ...SEEDED.PLAN, data: fp }), model: SEEDED.MODEL }, missionId: 'sandbox', pin: { digest: SEEDED.DIGEST, full: SEEDED.FULL } },
+    { name: 'seeded, burn 2 not fired', plan: { ...makePlan({ ...SEEDED.HALF_PLAN, data: fp }), model: SEEDED.MODEL }, missionId: 'sandbox', pin: { digest: SEEDED.HALF_DIGEST, full: SEEDED.HALF_FULL } },
   ];
 }
 
@@ -54,7 +61,7 @@ onCore(async (engine, { moduleBytes, compileMs, t0 }): Promise<CoreCheckResult> 
   const out: CoreCase[] = [];
   if (frozen.data !== WORLD_FINGERPRINT) throw new Error(`core-check.json was frozen for data ${frozen.data}, the app's is ${WORLD_FINGERPRINT}`);
   for (const c of cases(WORLD_FINGERPRINT)) {
-    const want = pinned[c.name];
+    const want = c.pin ?? pinned[c.name];
     if (!want) throw new Error(`core-check.json has no case "${c.name}"`);
     const def = CAMPAIGN.find((m) => m.id === c.missionId) ?? null;
     const a = performance.now();

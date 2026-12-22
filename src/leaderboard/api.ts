@@ -178,7 +178,7 @@ export interface PlanResponse {
  *  bad-request 400, unexpected-field 400 (e.g. a client-supplied score), bad-secret 400, bad-name 400,
  *  name-rejected 422, body-too-large 413, not-found 404, method-not-allowed 405,
  *  unknown-mission 404, mission-version 409 (detail.current), version-mismatch 409 (detail.expected / detail.got),
- *  invalid-plan 422, rule-violation 422 (detail.issues), objectives-not-met 422 (detail.objectives),
+ *  invalid-plan 422, rule-violation 422 (detail.issues), not-flown 422 (a burn with no seed yet), objectives-not-met 422 (detail.objectives),
  *  replay-limit 422 (the flight needs more integrator steps or events than allowed),
  *  rate-limited 429 (retryAfter), replay-timeout 503 (retryAfter), plans-not-public 403, server-error 500.
  */
@@ -196,6 +196,7 @@ export type ErrorCode =
   | 'version-mismatch'
   | 'invalid-plan'
   | 'rule-violation'
+  | 'not-flown'
   | 'objectives-not-met'
   | 'replay-limit'
   | 'rate-limited'

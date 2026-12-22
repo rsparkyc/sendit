@@ -62,6 +62,8 @@ export interface LayoutOptions {
   fadeScale: number;
   /** Screen discs of bodies (labels must not overlap them). */
   discs: readonly Disc[];
+  /** Boxes that names stay clear of (the locked labels). */
+  blocked?: readonly { x: number; y: number; w: number; h: number }[];
   /** Cluster radius, px (larger on touch). */
   clusterRadius: number;
   /** Leader of an expanded cluster, if any. */
@@ -138,7 +140,7 @@ export function layoutLabels(items: readonly LayoutItem[], o: LayoutOptions): Pl
   }
 
   // 2. Placement.
-  const placed: Box[] = [];
+  const placed: Box[] = (o.blocked ?? []).map((b) => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h }));
   const discs = o.discs.filter((d) => d.r > 4);
   const free = (b: Box, own: LayoutItem) => !placed.some((p) => hits(b, p)) && !discs.some((d) => !(own.body && Math.hypot(d.x - own.x, d.y - own.y) < 1) && hitsDisc(b, d));
   const place = (it: LayoutItem, x: number, y: number, text: string): { label: Placed['label']; leader: Placed['leader'] } => {

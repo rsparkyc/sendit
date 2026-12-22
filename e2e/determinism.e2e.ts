@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from './test';
 
 const BASE = 'http://localhost:4173';
@@ -72,7 +73,9 @@ test('a model-2 mission replay (real ephemeris, Earth and Moon fields) gives the
   console.log(summary);
   await info.attach('model2-replay', { body: summary, contentType: 'text/plain' });
   expect(ok, summary).toBe(true);
-  expect({ model: got.model, data: got.data, digest: got.digest, outcome: got.outcome }, summary).toEqual({ model: MODEL, data: DATA, digest: DIGEST, outcome: 'completed' });
+  // The build's own model, which the post-deploy smoke check compares with the commit's (scripts/smoke-check.mjs).
+  const build = (JSON.parse(readFileSync(new URL('../core/data/mission-data.json', import.meta.url), 'utf8')) as { physicsModel: number }).physicsModel;
+  expect({ model: got.model, build: got.build, data: got.data, digest: got.digest, outcome: got.outcome }, summary).toEqual({ model: MODEL, build, data: DATA, digest: DIGEST, outcome: 'completed' });
 });
 
 test('a staged replay with a launch-vehicle ascent gives the V8 digest and ascent bits', async ({ page, browser }, info) => {

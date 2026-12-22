@@ -13,14 +13,22 @@
  *
  * Each panel builds its DOM once and updates it from the store.
  */
-import { drawnFlight } from './ahead';
+import { bestEstimate, spreadOf } from './ahead';
+import { KNOWN, allKnown, openShare } from './tracking';
+import { SPREAD_HINT, TRACKING_HINT, spreadText } from './tracking-view';
+import { CARRIED_OVER, burnsDone, burnsIgnited, earliestIgnition, flightOver, nowMet, progressKey, verdict } from './flight';
 import { el, esc, fillBodySelect, formatMet, parseDuration, section, setSummary, setText, setValue } from './dom';
 import { setTimeEl, timeEl, timeHtml, hydrateTimes } from './time-el';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
-import type { Editor } from './editor';
+import { GROUND_UNKNOWN, type Editor } from './editor';
+import { canStandOn, type NodeFrame, type OverGround, type Stop } from './ground';
 import { Tuner } from './tuner';
 import { parseDecimal } from './decimal';
-import { tooShort, objectiveBodies, finalOrbit } from './status';
+import { tooShort, objectiveBodies, finalOrbit, heldSoFar, inclinationAt } from './status';
+import { doneKey, doneNow } from './objective-done';
+import { deltaVText, heldLine, standOf, timeLine } from './goal-text';
+import { lineNodes, markElement, marksNote, objectiveMark, partRows } from './objective-mark';
+import { orbitParts, type OrbitPart } from './orbit-parts';
 import { stageChip, stageStyle } from './palette';
 import { bandFromCenter, bodyRadius, convertText, distanceMode, fromCenter, fromSurface, onDistanceMode } from './units';
 import { eventLabel, listEvents, type ListedEvent } from './events-view';
@@ -29,7 +37,7 @@ import { formatDistance, formatSpeed } from './format';
 import { fmtAngle, fmtDv, fmtDvFine, fmtMass, tidyDetail, siteName } from './numfmt';
 import {
   LAUNCH_SITES, PAR_SCORE, allowedSites, briefingText, missionForSite, siteOption, azimuthAllowed, azimuthForInclination, groundRelativeAzimuthDeg, launchPlane, launchSite, planErrors, errorCount, simulationStartOffset, snapSeparationTime,
-  type BriefingDistance, type HistoricalMission, type MissionDefinition, type MissionPlan, type Objective, type PlanFrame,
+  type BriefingDistance, type Evaluation, type HistoricalMission, type MissionDefinition, type MissionPlan, type Objective, type ObjectiveResult, type PlanFrame,
 } from './mission-layer';
 
 /** The mission as flown from the plan's launch site (that site's limits); unchanged for a free start. */
@@ -47,14 +55,23 @@ export function siteSummary(def: MissionDefinition, site: string): string | null
   return `Reference ${fmtDv(o.deltaV)}, ${d(o.time)} · limits ${fmtDv(o.maxDeltaV)}, ${d(o.maxTime)}`;
 }
 import { conformance, craftPerformance, launchOf, missionById, MISSIONS, SPACECRAFT_PRESETS } from './missions';
-import { budget, dvMagnitude, elementsFromState, nodesOf, nodePrecision, separationOffer, separationRefusal, separationsOf, stageAt, stateFromElements, type OrbitElements } from './nodes';
+import { budget, dvMagnitude, elementsFromState, nodesOf, nodePrecision, separationOffer, separationRefusal, separationsOf, stageAt, stateFromElements, type OrbitElements, type Vec3 } from './nodes';
 import { stageRows } from './vehicle';
 import { burnLabel, NAME_MAX } from './node-names';
 import { LaunchFeedback } from './vehicle-ui';
 import { clampAzimuth, corridorLabel } from './launch-limits';
 import { BODIES, bodyIndex } from './physics';
-import type { AppState, Store } from './store';
+import type { AppState, ReplayView, Store } from './store';
 import { calendarToTdb, DAY, formatCalendar, parseCalendar, tdbToCalendar, tdbToUtc, utcMsToTdb } from './time';
+
+/** Controls for what is in the past: shown, but out of reach. */
+function lock(on: boolean, ...els: HTMLElement[]): void {
+  for (const x of els) {
+    x.inert = on;
+    x.classList.toggle('flown-lock', on);
+  }
+}
+const BEGUN_LOCK = 'Locked: the flight has begun. Rewind to its start to change this.';
 
 export interface UiContext {
   store: Store<AppState>;
@@ -62,11 +79,17 @@ export interface UiContext {
   soi: ReadonlyMap<string, number>;
   /** Body whose sphere of influence holds the craft at mission time t (s after epoch), by id. */
   dominantBody(t: number): string;
+  /** The frame a node added by hand at mission time t starts in: the one in view. */
+  frameForNewNode(t: number): NodeFrame;
   focusBody(id: string): void;
   /** Share URL for the current plan, or null if the plan is invalid. */
   shareUrl(): string | null;
+  /** How the craft moves over the ground node i is given relative to, at the burn's cutoff in the flight shown; null when not known. */
+  overGroundAfter(i: number): OverGround | null;
+  /** The burn that would stop it there (ground.ts). */
+  stopOverGround(i: number): Stop;
   /** Open the planner overlay on a tab (optionally with a burn preselected). */
-  openPlanner?(tab: 'transfer' | 'target' | 'chain', node?: number): void;
+  openPlanner?(tab: 'transfer' | 'target' | 'chain' | 'course', node?: number): void;
 }
 
 export function bodyName(id: string): string {
@@ -135,7 +158,7 @@ export class MissionPanel {
       }
       ctx.editor.selectMission(this.sel.value);
     };
-    const reset = el('button', { className: 'btn small', textContent: 'Reset plan', title: 'Default launch and spacecraft, no burns' });
+    const reset = el('button', { className: 'btn small', textContent: 'Reset plan', title: 'Default launch and spacecraft, no burns, not yet flown' });
     reset.onclick = () => {
       if (confirm('Discard the current plan?')) ctx.editor.selectMission(ctx.store.get().missionId);
     };
@@ -151,10 +174,15 @@ export class MissionPanel {
       if (s.notice) {
         const adopt = el('button', { className: 'btn small', textContent: 'Adopt for this build' });
         adopt.onclick = () => this.ctx.editor.adoptForThisBuild();
+        const rewind = el('button', { className: 'btn small', textContent: 'Rewind to the start' });
+        rewind.onclick = () => {
+          this.ctx.editor.rewind(-Infinity);
+          this.ctx.store.set({ notice: null });
+        };
         const dismiss = el('button', { className: 'btn small', textContent: 'Dismiss' });
         dismiss.onclick = () => this.ctx.store.set({ notice: null });
         const mismatch = /physics model/.test(s.notice);
-        this.notice.append(el('div', { textContent: s.notice }), el('div', { className: 'row' }, mismatch ? adopt : '', dismiss));
+        this.notice.append(el('div', { textContent: s.notice }), el('div', { className: 'row' }, mismatch ? adopt : '', s.notice.includes(CARRIED_OVER) ? rewind : '', dismiss));
       }
       this.notice.style.display = s.notice ? '' : 'none';
     }
@@ -164,19 +192,24 @@ export class MissionPanel {
       setText(this.blurb, m?.def ? briefingText(m.def, briefingDistance) : (m?.blurb ?? ''));
       setSummary(this.root, m?.title ?? '');
     }
-    if (!p || s.replay !== p.replay || s.fmt !== p.fmt || s.missionId !== p.missionId || s.plan !== p.plan) {
+    if (!p || s.replay !== p.replay || s.fmt !== p.fmt || s.missionId !== p.missionId || s.plan !== p.plan || progressKey(s) !== progressKey(p) || heldSoFar(s) !== heldSoFar(p) || doneKey(s) !== doneKey(p)) {
       const m = missionById(s.missionId);
-      const ev = s.replay?.evaluation;
-      const current = s.replay?.plan === s.plan;
+      const flight = bestEstimate(s);
+      const ev = flight?.evaluation;
+      const current = flight?.plan === s.plan;
+      const v = flight && verdict(s, flight);
       this.objectives.replaceChildren();
       if (m?.def) {
         const results = ev?.objectives ?? [];
+        const done = doneNow(s, flight);
         // Limits as for the plan's launch site: the same ones `evaluate` applies.
         const def = defForPlan(m.def, s.plan);
         for (const o of def.objectives) {
           const r = results.find((x) => x.objective === o) ?? results.find((x) => JSON.stringify(x.objective) === JSON.stringify(o));
-          const state = !r ? 'pending' : r.ok ? 'ok' : 'no';
-          const short = !!r && !!s.replay && tooShort(r, s.replay.result.outcome);
+          const d = r && done[results.indexOf(r)];
+          const mark = objectiveMark(r?.ok, v, d?.all);
+          const parts = partsOf(o, r, flight, s);
+          const short = !!r && !!flight && tooShort(r, flight.result.outcome);
           const max = m.def.maxDuration;
           let extend: HTMLElement | null = null;
           if (short) {
@@ -189,18 +222,20 @@ export class MissionPanel {
             }
           }
           this.objectives.append(
-            el('li', { className: `obj ${state}${current ? '' : ' stale'}` },
-              el('span', { className: 'mark', textContent: state === 'ok' ? '✓' : state === 'no' ? '✗' : '…' }),
-              el('span', { className: 'otext' }, el('b', { textContent: objectiveText(o) }), el('br'), r ? el('small', { textContent: tidyDetail(convertText(r.detail ?? '', objectiveBodies([o])[0] ?? null)) }) : el('small', { className: 'placeholder', textContent: 'computing…' }), extend)));
+            el('li', { className: `obj ${mark.cls}${current ? '' : ' stale'}` },
+              markElement(mark),
+              el('span', { className: 'otext' }, el('b', { textContent: objectiveHeading(o) }), parts ? partRows(parts, v, d) : el('br'), parts ? '' : r ? el('small', {}, ...detailOf(r, ev!, s, !!d?.all)) : el('small', { className: 'placeholder', textContent: 'computing…' }), extend)));
         }
+        const note = marksNote(v);
+        if (note) this.objectives.prepend(note);
         if (ev?.success) {
           const k = ev.keys;
-          setText(this.score, `MISSION COMPLETE · score ${(k?.score ?? ev.score).toLocaleString('en-US')} · Δv total ${k ? fmtDvFine(k.deltaV / 10) : fmtDvFine(ev.deltaV)}${ev.ascentDeltaV > 0 ? ` (ascent ${fmtDv(ev.ascentDeltaV)} + flown ${fmtDv(ev.flightDeltaV)})` : ''} · time ${((k?.time ?? ev.missionTime) / DAY).toFixed(2)} d`);
-        } else setText(this.score, ev ? (ev.ruleViolations?.length ? 'Not scored: the plan breaks the mission rules' : 'Objectives not met yet') : 'Computing…');
+          setText(this.score, `${v?.complete ? 'MISSION COMPLETE · score' : 'Projected, if flown as planned: score'} ${(k?.score ?? ev.score).toLocaleString('en-US')} · Δv total ${k ? fmtDvFine(k.deltaV / 10) : fmtDvFine(ev.deltaV)}${ev.ascentDeltaV > 0 ? ` (ascent ${fmtDv(ev.ascentDeltaV)} + flown ${fmtDv(ev.flightDeltaV)})` : ''} · time ${((k?.time ?? ev.missionTime) / DAY).toFixed(2)} d`);
+        } else setText(this.score, ev ? (ev.ruleViolations?.length ? 'Not scored: the plan breaks the mission rules' : v?.projected ? 'Projected: objectives not met as planned' : 'Objectives not met') : 'Computing…');
         // A grade for an earlier plan stays up, dimmed, until the new one lands; with none
         // yet (first load, mission switch, reset) a placeholder holds the line's height.
         if (ev && !current) this.score.textContent += ' · updating…';
-        this.score.className = `score${ev?.success ? ' success' : ''}${!ev ? ' placeholder' : current ? '' : ' stale'}`;
+        this.score.className = `score${v?.complete ? ' success' : ''}${!ev ? ' placeholder' : current ? '' : ' stale'}`;
         const sc = m.def.scoring;
         const siteNote = m.def.launchSites?.length ? ` Par is the same for every site; the Δv and time limits above are for the chosen site${s.plan.start.kind === 'launch' ? ` (${siteName(LAUNCH_SITES.find((x) => x.id === (s.plan.start as { site: string }).site)?.name ?? '')})` : ''}.` : '';
         const vehicleNote = m.def.rules.vehicle ? ' Δv is the TOTAL: the ascent (what the vehicle spends reaching your parking orbit) plus everything flown after insertion, by any stage. The reference drops the upper stage with propellant still in it, so par can be beaten: a better site, azimuth or parking orbit, or using more of the upper stage, all lower the total.' : '';
@@ -251,6 +286,27 @@ function briefingDistance(d: BriefingDistance): string {
 
 const bodyRadiusOf = (id: string) => { const i = bodyIndex(id); return i >= 0 ? BODIES[i].refRadius : 0; };
 
+/** An objective's own line: an orbit's requirements have theirs under it. */
+const objectiveHeading = (o: Objective): string => (o.kind === 'orbit' ? `Orbit ${bodyName(o.body)}` : objectiveText(o));
+
+/** The requirements of an orbit objective as `flight` meets them (orbit-parts.ts); null for any other. */
+function partsOf(o: Objective, r: { ok: boolean; at?: number; detail: string } | undefined, flight: ReplayView | null, s: AppState): OrbitPart[] | null {
+  if (o.kind !== 'orbit') return null;
+  const cutoffs = (flight?.plan.burns ?? []).map((b) => flight!.plan.epoch + b.start + b.duration).filter((t) => t <= flight!.result.finalT);
+  return orbitParts(o, r, flight?.result ?? null, {
+    inclinationAt, bodyName, lastCutoff: Math.max(-Infinity, ...cutoffs), held: (x) => heldLine(o.revolutions, x, heldSoFar(s), s.plan.epoch, standOf(s)),
+  });
+}
+
+/** What is said under any other objective. */
+function detailOf(r: ObjectiveResult, ev: Evaluation, s: AppState, done: boolean): (string | HTMLElement)[] {
+  const o = r.objective, stand = standOf(s);
+  const line = o.kind === 'max-time' ? timeLine(o.max, r.ok, ev, stand, done) : null;
+  if (line) return lineNodes(line);
+  const text = tidyDetail(convertText(r.detail ?? '', objectiveBodies([o])[0] ?? null));
+  return [o.kind === 'max-delta-v' ? deltaVText(text, stand) : text];
+}
+
 function objectiveText(o: Objective): string {
   switch (o.kind) {
     case 'flyby': return `Fly by ${bodyName(o.body)}${o.minAltitude !== undefined || o.maxAltitude !== undefined ? ` at ${bandFromCenter((o.minAltitude ?? 0) + bodyRadiusOf(o.body), (o.maxAltitude ?? Infinity) + bodyRadiusOf(o.body), o.body)}` : ''}`;
@@ -270,6 +326,7 @@ function objectiveText(o: Objective): string {
 export class StartPanel {
   readonly root: HTMLElement;
   private readonly kind = el('select', { title: 'How the flight starts' });
+  private readonly lockNote = el('div', { className: 'hint lock-note' });
   private readonly launchBox = el('div', { className: 'launch-box' });
   private readonly orbitBox = el('div', { className: 'orbit-box' });
   // Launch.
@@ -419,10 +476,17 @@ export class StartPanel {
     this.duration = numInput('Flight duration, days (simulation stops here)', '0.5', (v) => {
       if (v > 0) ctx.editor.setDuration(v * DAY);
     });
-    this.root = section('Start', 'start', row('Start', this.kind), this.launchBox, this.orbitBox, row('Duration d', this.duration), this.err);
+    this.root = section('Start', 'start', this.lockNote, row('Start', this.kind), this.launchBox, this.orbitBox, row('Duration d', this.duration), this.err);
+    const syncLock = (s: AppState) => {
+      const on = s.now !== null && !missionById(s.missionId)?.historical;
+      setText(this.lockNote, on ? BEGUN_LOCK : '');
+      lock(on, this.kind, this.launchBox, this.orbitBox);
+    };
     ctx.store.subscribe((s, p) => {
       if (s.plan !== p.plan) this.render(s.plan);
+      if (s.now !== p.now || s.missionId !== p.missionId) syncLock(s);
     });
+    syncLock(ctx.store.get());
     onDistanceMode(() => this.render(ctx.store.get().plan));
     this.render(ctx.store.get().plan);
   }
@@ -572,7 +636,7 @@ export class CraftPanel {
     this.editBox.append(this.preset, row('Wet kg', this.wet), row('Dry kg', this.dry), this.engines, add);
     this.root = section('Spacecraft', 'craft', this.fixed, this.editBox, this.perf, this.errs);
     ctx.store.subscribe((s, p) => {
-      if (s.plan !== p.plan || s.missionId !== p.missionId) this.render();
+      if (s.plan !== p.plan || s.missionId !== p.missionId || (s.now === null) !== (p.now === null)) this.render();
     });
     this.render();
   }
@@ -582,6 +646,8 @@ export class CraftPanel {
     const sc = st.plan.spacecraft;
     const entry = missionById(st.missionId);
     const locked = !!entry?.def;
+    lock(st.now !== null, this.editBox);
+    this.editBox.title = st.now !== null ? BEGUN_LOCK : '';
     this.editBox.style.display = locked ? 'none' : '';
     this.fixed.style.display = locked ? '' : 'none';
     if (locked) {
@@ -639,6 +705,34 @@ const dvText = (v: number) => `${v} m/s`;
 const tText = (v: number) => (v < 60 ? `${v} s` : `${v / 60} min`);
 const AXES = ['Prograde', 'Normal', 'Radial out'] as const;
 
+/** Prefix of the frame select's values for a frame that turns with a body's surface (ground.ts). */
+const GROUND = 'ground:';
+
+export const groundSpeedText = (g: OverGround | null) => (g ? `${g.speed.toLocaleString('en-US', { minimumFractionDigits: g.speed < 100 ? 2 : 1, maximumFractionDigits: g.speed < 100 ? 2 : 1 })} m/s` : '…');
+const apsesText = (g: OverGround, body: string) => `Pe ${fromCenter(g.orbit.rp, body)} · Ap ${fromCenter(g.orbit.ra, body)}`;
+const incText = (g: OverGround) => `${g.orbit.incDeg.toFixed(2)}°`;
+
+/** What "Stop relative to ground" did, or why it did nothing. */
+function stopText(r: Stop, body: string): string {
+  if (r.ok) {
+    const g = r.after;
+    const off = g.r - g.synchronous;
+    const km = `${Math.abs(off / 1000).toLocaleString('en-US', { maximumFractionDigits: Math.abs(off) < 10e3 ? 1 : 0 })} km ${off > 0 ? 'above' : 'below'}`;
+    const pace = `the height where an orbit keeps pace with the ground (${fromCenter(g.synchronous, body)})`;
+    const then = g.orbit.rp < bodyRadius(body) ? ` It cannot stay: it is ${km} ${pace}, and falls.` : Math.abs(off) >= 500 ? ` It is ${km} ${pace}, so it will drift; trim the burn to round the orbit.` : '';
+    return `Stops over the ground at cutoff, at ${fromCenter(g.r, body)}. Orbit: ${apsesText(g, body)} · inclination ${incText(g)}.${then}`;
+  }
+  const left = 'The burn was left as it was.';
+  switch (r.reason) {
+    case 'propellant': return `Not enough propellant: stopping over the ground takes ${fmtDvFine(r.needed)} and the stage that fires this burn has ${fmtDvFine(r.available)} left. ${left}`;
+    case 'early': return `Stopping over the ground takes a burn of ${(r.duration / 60).toFixed(1)} min, centered on the node, but it cannot start before ${fmtTime(r.from, 0)}. Move the node later. ${left}`;
+    case 'late': return `Stopping over the ground takes a burn of ${(r.duration / 60).toFixed(1)} min, centered on the node, but it has to end by ${fmtTime(r.to, 0)} (the next burn or separation, or the end of the flight). ${left}`;
+    case 'stopped': return 'The craft already stands still over the ground here.';
+    case 'unknown': return GROUND_UNKNOWN;
+    case 'failed': return `Found no burn here that stops over the ground. ${left}`;
+  }
+}
+
 export class NodesPanel {
   readonly root: HTMLElement;
   private readonly list = el('div', { className: 'node-list' });
@@ -648,13 +742,24 @@ export class NodesPanel {
   // Detail controls.
   private readonly timeTuner: Tuner;
   private readonly dvTuners: Tuner[] = [];
-  private readonly frameSel = el('select', { title: 'Reference body of the orbital frame (prograde, normal, radial are relative to it)' });
+  /** Offered on a flown burn instead: a correction for what it missed by. */
+  private readonly missAct: HTMLButtonElement;
+  /** Actions on the selected node that change it (not offered on a flown burn). */
+  private readonly editActs: HTMLElement[];
+  private readonly frameSel = el('select', { title: 'Reference body of the orbital frame (prograde, normal, radial are relative to it). “Orbit” does not turn with the body; “surface” does: prograde is then along the path over the ground' });
+  private readonly stopAct: HTMLButtonElement;
+  /** What "Stop relative to ground" said, for the plan it left. */
+  private readonly groundNote = el('div', { className: 'ground-note', role: 'status' });
+  private groundSaid: { plan: MissionPlan; node: number } | null = null;
   private readonly engineSel = el('select', { title: 'Engine' });
   private readonly nameInput = el('input', { type: 'text', className: 'node-name', maxLength: NAME_MAX, autocomplete: 'off', spellcheck: false, enterKeyHint: 'done' });
   private readonly readout = el('div', { className: 'node-readout' });
+  /** The ground speed and orbit after a burn over the ground: above its delta-v controls, so they stay in view while it is tuned. */
+  private readonly groundBox = el('div', { className: 'ground-box' });
   private readonly nodeErr = el('div', { className: 'error' });
   private readonly sepDetail = el('div', { className: 'sep-detail' });
   private readonly sepTuner: Tuner;
+  private readonly sepDelete: HTMLElement;
   private readonly sepReadout = el('div', { className: 'node-readout' });
   private readonly sepErr = el('div', { className: 'error' });
   private readonly addSepBtn: HTMLButtonElement;
@@ -662,12 +767,20 @@ export class NodesPanel {
   private readonly redoBtn = el('button', { className: 'btn small hist', type: 'button', textContent: '↷ Redo' });
 
   constructor(private readonly ctx: UiContext) {
-    fillBodySelect(this.frameSel, (i) => BODIES[i].id, [{ value: '@inertial', label: 'Inertial (ICRF x y z)' }]);
+    fillBodySelect(this.frameSel, (i) => BODIES[i].id, [{ value: '@inertial', label: 'Inertial (ICRF x y z)' }], (i) => [
+      { value: BODIES[i].id, label: `${BODIES[i].name} orbit (non-rotating)` },
+      ...(canStandOn(BODIES[i].id) ? [{ value: `${GROUND}${BODIES[i].id}`, label: `${BODIES[i].name} surface (rotating)` }] : []),
+    ]);
     this.frameSel.onchange = () => {
       const i = ctx.store.get().selectedNode;
       if (i === null) return;
-      const frame: PlanFrame = this.frameSel.value === '@inertial' ? { kind: 'inertial' } : { kind: 'orbital', body: this.frameSel.value };
-      ctx.editor.updateNode(i, { frame });
+      const v = this.frameSel.value;
+      const before = ctx.store.get().plan;
+      ctx.editor.setFrame(i, v === '@inertial' ? { kind: 'inertial' } : v.startsWith(GROUND) ? { kind: 'ground', body: v.slice(GROUND.length) } : { kind: 'orbital', body: v });
+      if (ctx.store.get().plan !== before) return;
+      // Refused: show the frame it still has (a focused select is not rewritten).
+      this.frameSel.blur();
+      this.render();
     };
     // Rename: every keystroke updates the name; one visit to the field (focus .. blur) is one undo step, however
     // slowly it is typed or however long the page stalls between keys (a history gesture, like a drag). The field is
@@ -721,39 +834,36 @@ export class NodesPanel {
       gesture: (open) => ctx.editor.gesture(open),
       zero: () => {
         const i = sel();
-        const n = i !== null ? nodesOf(ctx.store.get().plan)[i]?.node : undefined;
-        if (!n || i === null) return;
-        const dv: [number, number, number] = [...n.dv];
-        dv[axis] = 0;
-        ctx.editor.updateNode(i, { dv });
+        const dv = i !== null ? ctx.editor.shownDv(i) : null;
+        if (dv) ctx.editor.setDv(i!, dv.map((v, k) => (k === axis ? 0 : v)) as Vec3);
       },
       nudge: (d) => { const i = sel(); if (i !== null) ctx.editor.nudgeDv(i, axis as 0 | 1 | 2, d); },
       commit: (text) => {
         const v = parseDecimal(text);
         const i = sel();
         if (text.trim() === '' || !Number.isFinite(v) || i === null) return 'Enter a number in m/s';
-        const n = nodesOf(ctx.store.get().plan)[i]?.node;
-        if (!n) return null;
-        const dv: [number, number, number] = [...n.dv];
-        dv[axis] = v;
-        ctx.editor.updateNode(i, { dv });
+        const dv = ctx.editor.shownDv(i);
+        if (dv) ctx.editor.setDv(i, dv.map((x, k) => (k === axis ? v : x)) as Vec3);
         return null;
       },
       negate: () => {
         const i = sel();
-        const n = i !== null ? nodesOf(ctx.store.get().plan)[i]?.node : undefined;
-        if (!n || i === null) return;
-        const dv: [number, number, number] = [...n.dv];
-        dv[axis] = -dv[axis];
-        ctx.editor.updateNode(i, { dv });
+        const dv = i !== null ? ctx.editor.shownDv(i) : null;
+        if (dv) ctx.editor.setDv(i!, dv.map((v, k) => (k === axis ? -v : v)) as Vec3);
       },
     }));
-    const actions = el('div', { className: 'row wrap' },
-      btn('Go to node', () => { const i = sel(); if (i !== null) this.goTo(i); }),
+    this.editActs = [
       nodeAction('Disable', 'toggle', 'Disable this node (kept below, Enable brings it back)', () => { const i = sel(); if (i !== null) ctx.editor.disableNode(i); }),
       nodeAction('Delete node', 'danger', 'Delete this node (Delete key; Undo brings it back)', () => { const i = sel(); if (i !== null) ctx.editor.removeNode(i); }),
-      btn('Target flyby…', () => { const i = sel(); if (i !== null) ctx.openPlanner?.('target', i); }, 'Correct this burn toward a closest-approach altitude at a body'));
-    this.detail.append(row('Name', this.nameInput), this.timeTuner.root, ...this.dvTuners.map((t) => t.root), row('Frame', this.frameSel), row('Engine', this.engineSel), actions, this.nodeErr, this.readout);
+      btn('Target flyby…', () => { const i = sel(); if (i !== null) ctx.openPlanner?.('target', i); }, 'Correct this burn toward a closest-approach altitude at a body'),
+    ];
+    this.missAct = btn('Correct course…', () => { const i = sel(); if (i !== null) ctx.openPlanner?.('course', i); }, 'Plan a correction for what this burn missed by');
+    this.stopAct = btn('Stop relative to ground', () => { const i = sel(); if (i !== null) this.stopOverGround(i); }, 'Fill in the whole burn that leaves the craft standing still over the ground at its cutoff');
+    const actions = el('div', { className: 'row wrap' },
+      this.stopAct,
+      btn('Go to node', () => { const i = sel(); if (i !== null) this.goTo(i); }),
+      ...this.editActs, this.missAct);
+    this.detail.append(row('Name', this.nameInput), this.timeTuner.root, this.groundBox, ...this.dvTuners.map((t) => t.root), row('Frame', this.frameSel), row('Engine', this.engineSel), actions, this.groundNote, this.nodeErr, this.readout);
     const addCursor = btn('+ Node at cursor', () => this.addAtCursor(), 'Add a burn at the time cursor (or click the trajectory)');
     this.addSepBtn = btn('✂ Separation at cursor', () => this.addSepAtCursor(), 'Drop the active stage at the time cursor (with whatever propellant it still holds)');
     this.addSepBtn.classList.add('sep-add');
@@ -784,9 +894,10 @@ export class NodesPanel {
         return null;
       },
     });
+    this.sepDelete = nodeAction('Delete separation', 'danger', 'Delete this separation (Undo brings it back)', () => { const j = selSep(); if (j !== null) ctx.editor.removeSeparation(j); });
     this.sepDetail.append(this.sepTuner.root, this.sepReadout, this.sepErr, el('div', { className: 'row wrap' },
       btn('Go to separation', () => { const j = selSep(); const sp = j !== null ? ctx.store.get().plan.separations?.[j] : undefined; if (sp) { const ep = ctx.store.get().plan.epoch; ctx.store.set({ t: ep + sp.time, paused: true, loadingTarget: ep + sp.time }); } }),
-      nodeAction('Delete separation', 'danger', 'Delete this separation (Undo brings it back)', () => { const j = selSep(); if (j !== null) ctx.editor.removeSeparation(j); })));
+      this.sepDelete));
     const planner = btn('Transfer planner…', () => ctx.openPlanner?.('transfer'), 'Porkchop plots, departure burns, flyby targeting and chains');
     this.undoBtn.setAttribute('aria-label', 'Undo the last plan edit (Ctrl or ⌘ Z)');
     this.redoBtn.setAttribute('aria-label', 'Redo (Shift Ctrl or ⌘ Z)');
@@ -800,11 +911,24 @@ export class NodesPanel {
     syncHistory();
     this.root = section('Maneuver nodes', 'nodes', this.planErr, el('div', { className: 'row wrap' }, addCursor, this.addSepBtn, el('span', { className: 'hint', textContent: 'or pick a point on the trajectory' }), planner, el('span', { className: 'hist-group' }, this.undoBtn, this.redoBtn)), this.list, this.detail, this.sepDetail, this.parked);
     ctx.store.subscribe((s, p) => {
-      if (s.plan !== p.plan || s.nodeNames !== p.nodeNames || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.parked !== p.parked) this.render();
+      if (s.plan !== p.plan || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.parked !== p.parked || progressKey(s) !== progressKey(p)) this.render();
     });
     this.render();
   }
 
+
+  /** Fill in the burn that stops the craft over the ground (one undo step), or say why there is none. */
+  private stopOverGround(i: number): void {
+    const { store, editor } = this.ctx;
+    const body = store.get().nodeGround[i];
+    if (!body) return;
+    const r = this.ctx.stopOverGround(i);
+    if (r.ok) editor.updateNode(i, { dv: r.dv });
+    this.groundSaid = { plan: store.get().plan, node: i };
+    this.groundNote.classList.toggle('error', !r.ok && r.reason !== 'stopped');
+    setText(this.groundNote, stopText(r, body));
+    this.render();
+  }
 
   private commitTime(text: string): string | null {
     const i = this.ctx.store.get().selectedNode;
@@ -823,19 +947,23 @@ export class NodesPanel {
     const s = this.ctx.store.get();
     const plan = s.plan;
     let t = s.t - plan.epoch;
-    const lo = simulationStartOffset(plan.start) + 60;
-    if (!(t >= lo && t <= plan.duration)) {
-      const last = nodesOf(plan).at(-1);
-      t = last ? last.node.t + 600 : lo + 600;
+    if (s.now !== null) {
+      // In flight: at the cursor, or a minute from now when it is there (the editor refuses a cursor in the past).
+      if (t >= s.now - 0.06) t = Math.min(plan.duration, Math.max(t, earliestIgnition(s) + 60));
+    } else {
+      const lo = simulationStartOffset(plan.start) + 60;
+      if (!(t >= lo && t <= plan.duration)) {
+        const last = nodesOf(plan).at(-1);
+        t = last ? last.node.t + 600 : lo + 600;
+      }
     }
-    const body = this.ctx.dominantBody(t);
-    this.ctx.editor.addNode(Math.round(t), { kind: 'orbital', body });
+    this.ctx.editor.addNode(Math.round(t), this.ctx.frameForNewNode(t));
   }
 
   addSepAtCursor(): void {
     const s = this.ctx.store.get();
     const t = Math.round((s.t - s.plan.epoch) * 10) / 10;
-    const why = separationRefusal(s.plan, t);
+    const why = s.now !== null && t <= s.now ? 'that time is in the past' : separationRefusal(s.plan, t);
     if (why) {
       this.ctx.store.set({ notice: `Cannot separate at ${fmtTime(t, 0)}: ${why}` });
       return;
@@ -852,22 +980,22 @@ export class NodesPanel {
   // Kept list rows (by burn index, separation index, offer after burn i): built once, updated in place.
   private readonly emptyHint = el('div', { className: 'hint' });
   private lastReports: readonly { deltaV: number; burnTime: number; propellant: number }[] | null = null;
-  private readonly burnRows = new Map<number, { el: HTMLElement; chip: HTMLElement; chipKey: string; name: HTMLElement; met: HTMLElement; dv: HTMLElement; frame: HTMLElement; act: HTMLElement; err: HTMLElement }>();
-  private readonly sepRows = new Map<number, { el: HTMLElement; met: HTMLElement; what: HTMLElement; drops: HTMLElement; err: HTMLElement }>();
+  private readonly burnRows = new Map<number, { el: HTMLElement; acts: HTMLElement; chip: HTMLElement; chipKey: string; name: HTMLElement; met: HTMLElement; dv: HTMLElement; frame: HTMLElement; act: HTMLElement; err: HTMLElement }>();
+  private readonly sepRows = new Map<number, { el: HTMLElement; acts: HTMLElement; met: HTMLElement; what: HTMLElement; drops: HTMLElement; err: HTMLElement }>();
   private readonly offers = new Map<number, { el: HTMLElement; btn: HTMLButtonElement }>();
 
   private parkedShown: unknown = null;
   private readonly kvs = new Map<string, { row: HTMLElement; label: HTMLElement; b: HTMLElement }>();
 
   /** A kept readout line (created on first use, in call order), its label and value set in place. */
-  private kv(key: string, label?: string, value?: string): { row: HTMLElement; label: HTMLElement; b: HTMLElement } {
+  private kv(key: string, label?: string, value?: string, box: HTMLElement = this.readout): { row: HTMLElement; label: HTMLElement; b: HTMLElement } {
     let r = this.kvs.get(key);
     if (!r) {
       const l = el('span');
       const b = el('b');
       r = { row: el('div', { className: 'kv' }, l, b), label: l, b };
       this.kvs.set(key, r);
-      this.readout.append(r.row);
+      box.append(r.row);
     }
     if (label !== undefined) setText(r.label, label);
     if (value !== undefined) {
@@ -890,10 +1018,11 @@ export class NodesPanel {
     const row = el('div', { className: 'node-row', dataset: { index: String(i) } }, el('span', { className: 'nidx', textContent: `#${i + 1}` }), name, chip, met, dv, frame, act);
     row.onclick = () => this.ctx.store.set({ selectedNode: i, selectedSeparation: null });
     activatable(row, `Burn ${i + 1}`);
-    row.append(el('span', { className: 'nrow-acts' },
+    const acts = el('span', { className: 'nrow-acts' },
       nodeAction('Disable', 'toggle', `Disable burn ${i + 1}`, () => this.ctx.editor.disableNode(i)),
-      nodeAction('Delete', 'danger', `Delete burn ${i + 1}`, () => this.ctx.editor.removeNode(i))), err);
-    r = { el: row, chip, chipKey: '?', name, met, dv, frame, act, err };
+      nodeAction('Delete', 'danger', `Delete burn ${i + 1}`, () => this.ctx.editor.removeNode(i)));
+    row.append(acts, err);
+    r = { el: row, acts, chip, chipKey: '?', name, met, dv, frame, act, err };
     this.burnRows.set(i, r);
     return r;
   }
@@ -908,8 +1037,9 @@ export class NodesPanel {
     const row = el('div', { className: 'node-row sep-row', dataset: { sep: String(j) } }, el('span', { className: 'nidx sep-icon', textContent: '✂' }), met, what, drops);
     row.onclick = () => this.ctx.store.set({ selectedSeparation: j, selectedNode: null });
     activatable(row);
-    row.append(el('span', { className: 'nrow-acts' }, nodeAction('Delete', 'danger', `Delete separation ${j + 1}`, () => this.ctx.editor.removeSeparation(j))), err);
-    r = { el: row, met, what, drops, err };
+    const acts = el('span', { className: 'nrow-acts' }, nodeAction('Delete', 'danger', `Delete separation ${j + 1}`, () => this.ctx.editor.removeSeparation(j)));
+    row.append(acts, err);
+    r = { el: row, acts, met, what, drops, err };
     this.sepRows.set(j, r);
     return r;
   }
@@ -929,8 +1059,7 @@ export class NodesPanel {
     const plan = s.plan;
     const infos = nodesOf(plan);
     const errs = planErrors(plan);
-    // Burns ahead of the cursor as planned, like the map (their errors are not known yet).
-    const flight = drawnFlight(s);
+    const flight = bestEstimate(s);
     const reports = flight && flight.plan === plan && flight.preview === null ? flight.result.burns : null;
     setText(this.planErr, errs.plan.join('\n'));
     // List: burns and separations in flight order, each burn with the stage that fires it. Rows are kept
@@ -941,13 +1070,14 @@ export class NodesPanel {
     this.addSepBtn.style.display = staged ? '' : 'none';
     const want: HTMLElement[] = [];
     if (infos.length === 0 && seps.length === 0) {
-      setText(this.emptyHint, staged ? 'No burns yet. The first burn is fired by the stage that reached orbit.' : 'No burns yet.');
+      setText(this.emptyHint, staged ? 'No burns yet. The first burn is fired by the stage that reached orbit. New here? ? at the top says how a flight goes.' : 'No burns yet. New here? ? at the top says how a flight goes.');
       want.push(this.emptyHint);
     }
     const sepRow = (sp: (typeof seps)[number]) => {
       const e = errs.separations.get(sp.index);
       const r = this.sepRowFor(sp.index);
       r.el.className = `node-row sep-row${s.selectedSeparation === sp.index && s.selectedNode === null ? ' selected' : ''}${e ? ' invalid' : ''}`;
+      r.acts.hidden = s.now !== null && sp.time <= s.now;
       setTimeEl(r.met, sp.time);
       setText(r.what, `Separate ${rows[sp.dropped]?.tag ?? '?'} → ${rows[sp.next]?.tag ?? '?'}`);
       setText(r.drops, sp.empty ? 'stage empty' : `drops ${fmtKg(sp.propellantLeft)} propellant`);
@@ -962,15 +1092,17 @@ export class NodesPanel {
     const previewing = !!flight && flight.preview !== null && flight.plan === plan;
     const shown = reports ?? (!previewing && this.lastReports && this.lastReports.length === infos.length ? this.lastReports : null);
     const stale = !reports;
+    const fired = burnsIgnited(plan);
+    const done = burnsDone(s);
     let si = 0;
     infos.forEach((x, i) => {
       while (si < seps.length && seps[si].time <= x.burn.start) want.push(sepRow(seps[si++]));
       const e = errs.burns.get(i);
-      const frame = x.node.frame.kind === 'orbital' ? bodyName(x.node.frame.body) : 'inertial';
+      const frame = s.nodeGround[i] ? `${bodyName(s.nodeGround[i])} surface` : x.node.frame.kind === 'orbital' ? bodyName(x.node.frame.body) : 'inertial';
       const actual = shown?.[i];
       const st = rows[x.stage];
       const r = this.burnRowFor(i);
-      r.el.className = `node-row${s.selectedNode === i ? ' selected' : ''}${e ? ' invalid' : ''}`;
+      r.el.className = `node-row${s.selectedNode === i ? ' selected' : ''}${e ? ' invalid' : ''}${i < fired ? ' flown' : ''}`;
       const chipKey = staged && st ? `${x.stage}/${st.tag}/${st.name}/${st.isSpacecraft}` : '';
       if (r.chipKey !== chipKey) {
         r.chipKey = chipKey;
@@ -986,8 +1118,13 @@ export class NodesPanel {
       setTimeEl(r.met, x.node.t);
       setText(r.dv, `${fmtDvFine(dvMagnitude(x.node.dv))} ±${fmtPrecision(nodePrecision(plan, x).total)}`);
       setText(r.frame, frame);
-      setText(r.act, actual ? `actual ${fmtDvFine(actual.deltaV)}` : 'actual …');
-      r.act.classList.toggle('stale', stale);
+      // Only a burn that has been flown has an actual result.
+      // Until tracking has settled it, that is an estimate, with the part of the burn's 1σ still open.
+      const level = flight?.tracking ? flight.tracking.levels[i] ?? 0 : KNOWN;
+      r.act.title = i < done && level !== KNOWN ? TRACKING_HINT : '';
+      setText(r.act, i < done ? (actual ? (level === KNOWN ? `actual ${fmtDvFine(actual.deltaV)}` : `estimated ${fmtDvFine(actual.deltaV)} ±${fmtPrecision(nodePrecision(plan, x).total * openShare(level))}`) : 'actual …') : i < fired ? 'firing…' : 'planned');
+      r.act.classList.toggle('stale', stale && i < done);
+      r.acts.hidden = i < fired;
       // The selected row's problems are spelled out in the editor (below its buttons); the row keeps
       // its ⚠ and border, so editing a burn never grows the list above the controls.
       const msgs = [...(e ?? []), x.short ? (staged ? `Not enough propellant in ${st?.name ?? 'this stage'}: this burn will be cut short. Separate before it, or split it across a separation.` : 'Not enough propellant: this burn will be cut short') : ''].filter(Boolean);
@@ -997,7 +1134,7 @@ export class NodesPanel {
       want.push(r.el);
       // "Separate now": after the last burn of a lower stage (prominent when it left the stage dry).
       const offer = separationOffer(plan, i);
-      if (offer) {
+      if (offer && offer.time > nowMet(s)) {
         const o = this.offerFor(i);
         o.btn.className = `btn small sep-offer${offer.empty ? ' empty' : ''}`;
         setText(o.btn, offer.empty ? `✂ ${rows[offer.stage].tag} is empty: separate now` : `✂ Separate ${rows[offer.stage].tag} after burn ${i + 1}`);
@@ -1013,47 +1150,66 @@ export class NodesPanel {
     const x = i !== null ? infos[i] : undefined;
     this.detail.style.display = x ? '' : 'none';
     if (x && i !== null) {
+      const flownBurn = i < fired;
+      const over = s.nodeGround[i] ?? '';
+      // Over the ground, the numbers are read off the burn's ICRF vector with the axes there, once those are known.
+      const dv = this.ctx.editor.shownDv(i);
+      lock(flownBurn, this.timeTuner.root, this.frameSel, this.engineSel);
+      lock(flownBurn || !dv, ...this.dvTuners.map((t) => t.root));
+      this.stopAct.hidden = flownBurn || !over;
+      this.groundNote.hidden = !this.groundSaid || this.groundSaid.plan !== plan || this.groundSaid.node !== i;
+      for (const a of this.editActs) a.hidden = flownBurn;
+      this.missAct.hidden = !flownBurn;
       const stage = rows[x.stage];
       const engines = (x.stage === rows.length - 1 ? plan.spacecraft : plan.lowerStages?.[x.stage] ?? plan.spacecraft).engines;
       this.nameInput.placeholder = `Burn ${i + 1}`;
       if (document.activeElement !== this.nameInput) this.nameInput.value = s.nodeNames[i] ?? '';
       this.timeTuner.setValue(fmtTime(x.node.t, 1));
       this.timeTuner.input.title = `Burn center (${otherTime(x.node.t)}): type a MET "T+1d 02:03:04", "3h 20m", seconds, or a date (UTC or TDB)`;
-      setValue(this.frameSel, x.node.frame.kind === 'orbital' ? x.node.frame.body : '@inertial');
+      setValue(this.frameSel, over ? `${GROUND}${over}` : x.node.frame.kind === 'orbital' ? x.node.frame.body : '@inertial');
       const engKey = engines.map((e) => `${e.thrust}/${e.isp}`).join();
       if (this.engineSel.dataset.key !== engKey) {
         this.engineSel.dataset.key = engKey;
         this.engineSel.replaceChildren(...engines.map((e, k) => el('option', { value: String(k), textContent: `E${k + 1}: ${(e.thrust / 1000).toLocaleString('en-US')} kN, ${e.isp} s` })));
       }
       setValue(this.engineSel, String(x.node.engine));
-      x.node.dv.forEach((v, k) => this.dvTuners[k].setValue(String(+v.toFixed(4))));
-      const axisNames = x.node.frame.kind === 'inertial' ? ['ICRF x', 'ICRF y', 'ICRF z'] : AXES;
+      this.dvTuners.forEach((t, k) => t.setValue(dv ? String(+dv[k].toFixed(4) + 0) : '…'));
+      const axisNames = x.node.frame.kind === 'inertial' && !over ? ['ICRF x', 'ICRF y', 'ICRF z'] : AXES;
       this.dvTuners.forEach((t, k) => t.setLabel(axisNames[k]));
       const rep = shown?.[i];
       const mdot = engines[x.burn.engine]?.thrust / ((engines[x.burn.engine]?.isp ?? 1) * 9.80665);
       // Kept lines, updated in place; replay values keep their last value (dimmed) while pending.
       const req = dvMagnitude(x.node.dv);
-      const fired = this.kv('fired', 'Fired by', staged && stage ? `${stage.tag} · ${stage.name}` : '');
-      fired.row.hidden = !(staged && stage);
-      fired.b.className = 'nstage-name';
-      if (staged && stage) fired.b.style.setProperty('--stage', stageStyle(x.stage, stage.isSpacecraft, stage.tag).color);
+      const firedBy = this.kv('fired', 'Fired by', staged && stage ? `${stage.tag} · ${stage.name}` : '');
+      firedBy.row.hidden = !(staged && stage);
+      firedBy.b.className = 'nstage-name';
+      if (staged && stage) firedBy.b.style.setProperty('--stage', stageStyle(x.stage, stage.isSpacecraft, stage.tag).color);
       this.kv('req', 'Requested Δv', fmtDvFine(req));
       const pr = nodePrecision(plan, x);
       const prec = this.kv('prec', 'Execution error (1σ)', `±${fmtPrecision(pr.total)}`);
-      prec.row.title = `Every burn is flown with a small error, fixed by its exact values: cutoff timing ±${fmtPrecision(pr.along)} along the burn, pointing ±${fmtPrecision(pr.across)} across it (1σ, this engine's class). The map's band around the blue path shows where the errors of the burns ahead can take you; move the time cursor past the burn to see where it actually went.`;
-      const rd = this.kv('rep', 'Replay Δv (expended)', rep ? fmtDvFine(rep.deltaV) : reports ? 'not flown' : '…');
+      prec.row.title = `Every burn is flown with a small random error, drawn when it fires: cutoff timing ±${fmtPrecision(pr.along)} along the burn, pointing ±${fmtPrecision(pr.across)} across it (1σ, this engine's class). The map's band around the blue path shows where the errors of the burns ahead can take you; fly past a burn to see where it actually went.`;
+      const rd = this.kv('rep', i < done ? 'Actual Δv (expended)' : 'Projected Δv (as planned)', rep ? fmtDvFine(rep.deltaV) : reports ? 'not reached' : '…');
       rd.b.className = rep && Math.abs(rep.deltaV - req) > 0.05 * Math.max(1, req) ? 'warn' : '';
-      this.kv('burn', 'Burn', `${x.burn.duration.toFixed(2)} s · flown ${rep ? `${rep.burnTime.toFixed(2)} s` : '…'}`);
+      this.kv('burn', 'Burn', `${x.burn.duration.toFixed(2)} s · ${i < done ? 'flown' : 'projected'} ${rep ? `${rep.burnTime.toFixed(2)} s` : '…'}`);
+      const after = over ? this.ctx.overGroundAfter(i) : null;
+      const name = bodyName(over);
+      const gs = this.kv('gspeed', 'Ground speed after burn', groundSpeedText(after), this.groundBox);
+      gs.row.title = `Speed relative to ${name}'s turning surface at the burn's cutoff, in the flight ${i < done ? 'as known now' : 'as planned'}. Zero at the right height over the equator is a stationary orbit.`;
+      const go = this.kv('gorbit', 'Orbit after burn', after ? apsesText(after, over) : '…', this.groundBox);
+      const gi = this.kv('ginc', 'Inclination after burn', after ? incText(after) : '…', this.groundBox);
+      this.groundBox.hidden = !over;
+      for (const x of [gs, go, gi]) x.row.classList.toggle('stale', flight?.plan !== plan);
       const other = this.kv('other', timeMode() === 'met' ? 'Absolute' : 'Mission elapsed', otherTime(x.node.t));
       other.row.dataset.timeOther = '1';
       other.b.className = 'node-time-other';
       const ign = this.kv('ign', 'Ignition → cutoff');
+      ign.row.classList.add('span-time');
       ign.b.replaceChildren(timeEl(x.burn.start, 1), ' → ', timeEl(x.burn.start + x.burn.duration, 1));
       ign.b.title = '';
       this.kv('mass', 'Mass', `${fmtKg(x.m0)} → ${fmtKg(x.m1)}`);
-      this.kv('prop', 'Propellant', `${fmtKg(x.m0 - x.m1)} · flown ${rep ? fmtKg(rep.propellant) : '…'} · ${Number.isFinite(mdot) ? mdot.toFixed(2) : '—'} kg/s`);
+      this.kv('prop', 'Propellant', `${fmtKg(x.m0 - x.m1)} · ${i < done ? 'flown' : 'projected'} ${rep ? fmtKg(rep.propellant) : '…'} · ${Number.isFinite(mdot) ? mdot.toFixed(2) : '—'} kg/s`);
       for (const k of ['rep', 'burn', 'prop']) this.kv(k).row.classList.toggle('stale', stale);
-      const nodeMsgs = [...(errs.burns.get(i) ?? []), x.short ? 'Not enough propellant left for the requested Δv: the burn will run the tanks dry.' : ''].filter(Boolean).join('\n');
+      const nodeMsgs = [...(errs.burns.get(i) ?? []), dv ? '' : GROUND_UNKNOWN, x.short ? 'Not enough propellant left for the requested Δv: the burn will run the tanks dry.' : ''].filter(Boolean).join('\n');
       setText(this.nodeErr, nodeMsgs);
     }
     // Separation detail.
@@ -1061,6 +1217,9 @@ export class NodesPanel {
     const sp = j !== null ? seps[j] : undefined;
     this.sepDetail.style.display = sp ? '' : 'none';
     if (sp) {
+      const past = s.now !== null && sp.time <= s.now;
+      lock(past, this.sepTuner.root);
+      this.sepDelete.hidden = past;
       this.sepTuner.setValue(fmtTime(sp.time, 1));
       this.sepTuner.input.title = `Separation time (${otherTime(sp.time)})`;
       const from = rows[sp.dropped];
@@ -1104,14 +1263,14 @@ export class EventsPanel {
     this.root = section('Events', 'events', this.summary, this.list, this.planeList);
     onDistanceMode(() => this.render());
     ctx.store.subscribe((s, p) => {
-      if (s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedEvent !== p.selectedEvent) this.render();
+      if (s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedEvent !== p.selectedEvent || s.spread !== p.spread) this.render();
     });
     this.render();
   }
 
   private render(): void {
     const s = this.ctx.store.get();
-    const r = drawnFlight(s); // the events on the map: the planned path's, past the first burn ahead
+    const r = bestEstimate(s);
     this.list.replaceChildren();
     if (!r) {
       setText(this.summary, 'Waiting for the replay…');
@@ -1128,10 +1287,10 @@ export class EventsPanel {
         e.stopPropagation();
         this.ctx.focusBody(ev.body);
       };
-      const rowEl = el('div', { className: `event-row ${x.failure ? 'failure' : ''} ${x.role} k-${ev.kind}${s.selectedEvent === x.index ? ' selected' : ''}`, dataset: { index: String(x.index) } },
+      const rowEl = el('div', { className: `event-row ${x.failure ? 'failure' : ''} ${x.role} k-${ev.kind}${s.selectedEvent === x.index ? ' selected' : ''}`, dataset: { index: String(x.index), marker: `ev:${x.index}` } },
         timeEl(ev.t - epoch, 0, 'emet'),
         el('span', { className: 'ename', textContent: eventLabel(x, bodyName) }),
-        el('span', { className: 'eval', textContent: `${fromSurface(ev.altitude, ev.body)} · ${formatSpeed(ev.speed)}` }),
+        el('span', { className: 'eval', title: spreadText(spreadOf(s.spread, ev), ev.altitude) ? SPREAD_HINT : '', textContent: `${fromSurface(ev.altitude, ev.body)}${spreadText(spreadOf(s.spread, ev), ev.altitude)} · ${formatSpeed(ev.speed)}` }),
         focus);
       rowEl.onclick = () => this.ctx.store.set({ selectedEvent: x.index, t: ev.t, paused: true, loadingTarget: ev.t });
       activatable(rowEl);
@@ -1188,7 +1347,7 @@ export class EventsPanel {
     if (!list.length) return;
     this.planeList.append(el('div', { className: 'sub', textContent: `Nodes on ${label}` }));
     const row = (c: PlaneCrossing) => {
-      const r = el('div', { className: `event-row pnode ${c.ascending ? 'asc' : 'desc'}` },
+      const r = el('div', { className: `event-row pnode ${c.ascending ? 'asc' : 'desc'}`, dataset: { marker: `pn:${list.indexOf(c)}` } },
         timeEl(c.t - epoch, 0, 'emet'),
         el('span', { className: 'ename', textContent: c.ascending ? '▲ Ascending node' : '▼ Descending node' }),
         el('span', { className: 'eval', textContent: `${c.inclinationDeg.toFixed(2)}° relative inclination` }));
@@ -1297,14 +1456,14 @@ export class ResultsPanel {
     this.share.append(copy);
     this.root = section('Flight', 'results', this.status, this.outcome, this.evidence, this.table, this.burns, this.share, this.digest);
     ctx.store.subscribe((s, p) => {
-      if (s.replay !== p.replay || s.fmt !== p.fmt || s.plan !== p.plan || s.replayStatus !== p.replayStatus) this.render();
+      if (s.replay !== p.replay || s.fmt !== p.fmt || s.plan !== p.plan || s.replayStatus !== p.replayStatus || progressKey(s) !== progressKey(p) || heldSoFar(s) !== heldSoFar(p) || doneKey(s) !== doneKey(p)) this.render();
     });
     this.render();
   }
 
   private render(): void {
     const s = this.ctx.store.get();
-    const r = s.replay;
+    const r = bestEstimate(s);
     const current = r?.plan === s.plan;
     const errs = planErrors(s.plan);
     const invalid = errorCount(errs) > 0;
@@ -1321,13 +1480,24 @@ export class ResultsPanel {
       return;
     }
     const res = r.result;
+    // Up to now as flown; the rest as planned: said so until the whole flight has been flown.
+    const known = allKnown(r.tracking);
+    const projected = !(flightOver(s, r) && known) && !['invalid-plan', 'version-mismatch', 'unsupported-start'].includes(res.outcome);
+    const done = burnsDone(s);
     const bad = res.outcome !== 'completed' && !(res.outcome === 'atmosphere' && r.evaluation?.success);
     this.outcome.className = `outcome o-${res.outcome}${bad ? ' fail' : ''}${current ? '' : ' stale'}`;
-    this.outcome.innerHTML = `<b>${esc(OUTCOME_TEXT[res.outcome] ?? res.outcome)}</b> ${res.reason ? `<span>${esc(res.reason)}</span>` : ''}`;
+    this.outcome.innerHTML = `<b>${projected ? 'Projected: ' : ''}${esc(OUTCOME_TEXT[res.outcome] ?? res.outcome)}</b> ${res.reason ? `<span>${esc(res.reason)}</span>` : ''}`;
     const fin = finalOrbit(s, bodyName);
     const evObjs = r.evaluation?.objectives ?? [];
-    this.evidence.innerHTML = (fin ? `<div class="kv final-orbit"><span>Final orbit (end of flight)</span><b>${esc(fin)}</b></div>` : '') +
-      (evObjs.length ? `<ul class="evidence-list">${evObjs.map((o) => `<li class="${o.ok ? 'ok' : 'no'}"><span class="mark">${o.ok ? '✓' : '✗'}</span> <b>${esc(objectiveText(o.objective))}</b> <small>${esc(tidyDetail(convertText(o.detail ?? '', objectiveBodies([o.objective])[0] ?? null)))}</small></li>`).join('')}</ul>` : '');
+    const v = verdict(s, r);
+    const met = doneNow(s, r);
+    const marks = evObjs.map((o, i) => objectiveMark(o.ok, v, met[i].all));
+    const evidence = (o: (typeof evObjs)[number], i: number) => {
+      const parts = partsOf(o.objective, o, r, s);
+      return (parts ? partRows(parts, v, met[i]) : el('small', {}, ...detailOf(o, r.evaluation!, s, met[i].all))).outerHTML;
+    };
+    this.evidence.innerHTML = (fin ? `<div class="kv final-orbit"><span>Final orbit (${projected ? 'projected' : 'end of flight'})</span><b>${esc(fin)}</b></div>` : '') +
+      (evObjs.length ? `<ul class="evidence-list">${evObjs.map((o, i) => `<li class="${marks[i].cls}">${markElement(marks[i]).outerHTML} <b>${esc(objectiveHeading(o.objective))}</b> ${evidence(o, i)}</li>`).join('')}</ul>` : '');
     const b = budget(r.plan);
     const rows = stageRows(r.plan);
     const staged = rows.length > 1;
@@ -1347,9 +1517,9 @@ export class ResultsPanel {
     this.table.innerHTML =
       (res.launch ? `<div class="kv"><span>Orbit insertion (replay)</span><b>${timeHtml(res.launch.t - r.plan.epoch)}${res.launch.inclinationDeg !== undefined ? ` · inclination ${res.launch.inclinationDeg.toFixed(2)}°` : ''}</b></div>` : '') +
       (res.ascent
-        ? `<div class="kv dv-total"><span>Δv total (ranked)</span><b>${fmtDvFine(res.totalDeltaV)}</b></div>` +
+        ? `<div class="kv dv-total"><span>Δv total (${projected ? 'projected' : 'ranked'})</span><b>${fmtDvFine(res.totalDeltaV)}</b></div>` +
           `<div class="kv"><span>= ascent + flown</span><b>${fmtDv(res.ascent.deltaV)} + ${fmtDv(res.deltaV)}</b></div>`
-        : `<div class="kv dv-total"><span>Δv used (replay)</span><b>${fmtDv(res.totalDeltaV)}</b></div>`) +
+        : `<div class="kv dv-total"><span>Δv ${projected ? 'used (projected)' : 'used (replay)'}</span><b>${fmtDv(res.totalDeltaV)}</b></div>`) +
       `<div class="kv"><span>Δv requested (spacecraft nodes)</span><b>${fmtDv(b.requested)}</b></div>` +
       `<div class="kv"><span>Spacecraft Δv remaining (E1)</span><b>${fmtDv(remaining)}</b></div>` +
       `<div class="kv"><span>Spacecraft propellant</span><b>${fmtKg(sc.wetMass - sc.dryMass - scLeft)} used · ${fmtKg(scLeft)} left</b></div>` +
@@ -1360,9 +1530,10 @@ export class ResultsPanel {
     hydrateTimes(this.table);
     this.burns.innerHTML = res.burns.length
       ? `<tr><th>#</th><th>planned</th><th>flown</th><th>time</th><th>prop.</th></tr>` +
-        res.burns.map((x, i) => `<tr><td>${i + 1}</td><td>${fmtDvFine(dvMagnitude(nodes[i]?.node.dv ?? [0, 0, 0]))}</td><td>${fmtDvFine(x.deltaV)}</td><td>${x.burnTime.toFixed(1)} s</td><td>${fmtKg(x.propellant)}</td></tr>`).join('')
+        res.burns.map((x, i) => `<tr class="${i < done ? 'flown' : 'ahead'}"><td>${i + 1}</td><td>${fmtDvFine(dvMagnitude(nodes[i]?.node.dv ?? [0, 0, 0]))}</td><td>${i < done ? fmtDvFine(x.deltaV) : '—'}</td><td>${x.burnTime.toFixed(1)} s</td><td>${fmtKg(x.propellant)}</td></tr>`).join('')
       : '';
-    setText(this.digest, `digest ${res.digest} · ${res.steps} steps · replay ${r.replayMs.toFixed(0)} ms · edit→redraw ${r.latencyMs.toFixed(0)} ms`);
+    // The digest of an estimate is no flight's: the true one is shown once tracking has settled every burn.
+    setText(this.digest, `${known ? `digest ${res.digest}` : 'estimate (digest once tracking has settled)'} · ${res.steps} steps · replay ${r.replayMs.toFixed(0)} ms · edit→redraw ${r.latencyMs.toFixed(0)} ms`);
   }
 }
 

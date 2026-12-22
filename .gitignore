@@ -11,3 +11,4 @@ public/core/
 solve-*.log
 .texture-sources/
 public/textures/
+pilot-flights.jsonl

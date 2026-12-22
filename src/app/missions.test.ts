@@ -8,7 +8,7 @@
  * These are the author's solutions; the UI never shows them.
  */
 import { describe, expect, it } from 'vitest';
-import { decodePlan, encodePlan, planErrors, REPLAY_SAMPLE_STRIDE, WORLD_FINGERPRINT, type MissionPlan, type ReplayResult } from './mission-layer';
+import { carryOver, decodePlan, encodePlan, planErrors, REPLAY_SAMPLE_STRIDE, WORLD_FINGERPRINT, type MissionPlan, type ReplayResult } from './mission-layer';
 import { conformance, initialPlan, isHistorical, launchOf, missionById, missionForLoadedPlan, withLaunch, withLaunchRule, type MissionEntry } from './missions';
 // The references as flown before burn execution errors (physics model 3, #165): re-entered as nodes, a burn's
 // commanded values change in the last bits and its errors re-roll, so they are flown exactly (setExact below).
@@ -238,7 +238,10 @@ describe('historical missions in the picker', () => {
       expect(m.def).toBeNull();
       expect(isHistorical(id)).toBe(true);
       const plan = initial(m, 'x');
-      expect(plan).toBe(m.historical!.plan);
+      // A finished flight with the errors it was solved with (model 3), kept as seeds.
+      expect(m.historical!.plan.model).toBe(3);
+      expect(plan).toEqual(carryOver(m.historical!.plan));
+      expect(plan.now).toBe(plan.duration);
       expect(forLoaded(id, plan)).toEqual({ missionId: id, notice: null });
       const edited = { ...plan, duration: plan.duration + 1 };
       expect(encodePlan(edited)).not.toBe(encodePlan(plan));

@@ -75,7 +75,7 @@ export interface ReverifySummary {
 export const REVERIFY_MAX_STEPS = 100_000;
 
 /** Rejections that are a verdict on the plan itself; any other refusal (bad-request, unknown-mission, mission-version, ...) is not. */
-const PLAN_REJECTIONS: ReadonlySet<string> = new Set(['invalid-plan', 'rule-violation', 'site-mismatch']);
+const PLAN_REJECTIONS: ReadonlySet<string> = new Set(['invalid-plan', 'rule-violation', 'not-flown', 'site-mismatch']);
 
 class Skip {
   constructor(readonly reason: string) {}

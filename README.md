@@ -23,7 +23,7 @@ The site has two pages:
   fixture replays and the short campaign missions' initial plans, and reports PASS only if
   every result matches the Float64 bits recorded on V8.
 
-## Force model (`core/src/`, `PHYSICS_MODEL` 3)
+## Force model (`core/src/`, `PHYSICS_MODEL` 4)
 
 Massive bodies (`nbody.rs`, Kahan-Li 8th-order symmetric composition, step 1/32 d):
 the Sun, Mercury, Venus, Earth, the Moon, the Mars system barycenter, Jupiter, Saturn,
@@ -447,16 +447,41 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   Lambert porkchop and flyby math stay TypeScript planning aids, their propagations run in
   the core through `core-propagate.ts`). A core that fails to load or run shows
   `core-failure.ts`'s notice and is reported (`core-report.ts`). The main thread also makes
-  its own small instance of the module for the ascent preview (`core-ascent.ts`).
+  its own small instances of the module for the ascent preview (`core-ascent.ts`) and for nodes relative to the ground (`ground.ts`).
 - **Nodes** (`nodes.ts`, pure): a maneuver node (time, prograde/normal/radial delta-v
   relative to a reference body, engine) is a view of a real finite `PlanBurn`: duration
   from the rocket equation with the mass at that point, centered on the node time.
   Edits keep earlier burns bit-identical and later nodes' requested delta-v.
+- **Nodes relative to the ground** (`ground.ts`, #214). The Frame select has "Earth orbit (non-rotating)" and, for bodies
+  with a rotation model, "Earth surface (rotating)": prograde is then along the velocity over the turning surface
+  (v − v_body − ω × r), as the path is drawn in the view "Rotating with a body's surface"; normal is r × prograde and radial
+  out is prograde × normal.
+  - *New nodes* added by hand start in the frame in view: over the ground in the view rotating with a body's surface, the
+    body's orbit in its inertial view. The barycenter and two-body views have no node frame, and a surface seen from outside the
+    body's sphere of influence means nothing there: the node then starts in the orbit about the body whose sphere holds the
+    craft. Changing the view later changes no node. Nodes from the planner, links and saves keep their own frames.
+  - *What it is in the plan:* an ordinary ICRF burn. The choice of the body is kept beside the plan like burn names
+    (`ground` in storage, `&g=` in a link), never in its encoding, its replay or a submission. A link without it opens as
+    an inertial node and flies the same.
+  - *The axes* are taken where the craft would be at the node's time if this burn were not made, on the flight as known now.
+    They do not move while the burn's own delta-v is edited, and are held during a drag.
+  - *What is held* when the node's time or an earlier burn changes is the burn's direction in space, which is what flies; the
+    prograde, normal and radial numbers are read again with the new axes. Changing the frame keeps the numbers instead, as
+    between the other frames.
+  - *"Ground speed after burn"* and the orbit after it are read at the burn's cutoff in the flight shown.
+  - *"Stop relative to ground"* solves the whole finite burn that leaves the craft standing still over the ground at cutoff
+    (Newton's method on the burn flown in the core, `newton.ts`), from the best estimate and the burn as commanded. It is one
+    undo step, and is not solved again when something earlier changes: press it again. It says what orbit results, and how far
+    that is from the height where an orbit keeps pace with the ground; a burn the tanks cannot supply, or that does not fit
+    between its neighbors, is refused with the reason.
 - **Missions** (`missions.ts`): sandbox plus the sample missions, flown in the real
   ephemeris world with their objectives and limits, starting with no burns.
   `missions.test.ts` holds the author's solutions (the UI never shows them).
 - **Sharing** (`share.ts`): `#m=<mission>&p=<plan>` with the plan encoder; the working
-  plan is also kept in local storage. The replay digest is shown under the flight panel.
+  plan is also kept in local storage. Both carry the flight's clock and the seeds of the burns flown, so a reload or
+  a link in mid-flight is the same flight, with no new draw (the save is written at each ignition and rewind, while
+  playing, and when the page is hidden). The replay digest is shown under the flight panel
+  once every burn flown is known.
 - Panels: `editor-ui.ts` (plain DOM, built once and updated in place from the store;
   helpers in `dom.ts`), events filtering in `events-view.ts`, editing actions in `editor.ts`.
 - **Layout** (`layout.ts`): one instance of every panel, the same tabs in every mode. On a
@@ -468,41 +493,118 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   objective's evidence. Map share with a node selected (grid sample, Chromium): 1280 x 720
   59 %, 1440 x 900 62 %, 1920 x 1080 67 % (two docks before: 51 / 54 / 64 %).
 - **Map colors and shapes** (`palette.ts`, with a legend next to the timeline): trajectory
-  green behind the time cursor, purple ahead with no further burns, blue as planned from the
-  first burn ahead on, inside a lighter blue error band (see "Ahead of the cursor"); burns drawn thick in the color of the
+  green up to now, purple ahead with no further burns, blue as planned from the
+  first burn ahead on, inside a lighter blue error band, and a purple one around the coast while a burn is being tracked (see "What is ahead of now"); burns drawn thick in the color of the
   stage that flies them (S1 cyan, S2 yellow, S3 periwinkle, S4 white, spacecraft orange) with
   the stage tag written on node and ignition / cutoff markers ("B1 · S2 end") and on timeline
   spans; events blue diamonds, closest approach amber, failures red and bold, separations
   teal ✂ "S1 → S2", plane AN / DN violet triangles, launch sites green squares (the only
   green on the map). Every kind differs by shape or text as well as color.
-- **Ahead of the cursor** (`ahead.ts`, #203). The time cursor stands in for "now". A burn is
-  history once its cutoff is behind the cursor; a burn the cursor is inside is still ahead, so
-  a node just added at the cursor shows its plan. Three lines: *green*, the flight as flown,
-  errors included, up to the cursor (or the ignition of a burn around it); *purple*, from
-  there with no further burns, always shown, with no band; *blue*, from the first burn ahead
-  on, every burn exactly as commanded from the state actually flown to. With no burn ahead
-  there is only purple. Nodes, burn arcs, events, closest approaches, plane crossings, hover,
-  picking and the glow belong to the flight drawn green, purple, then blue; the purple coast
-  past an ignition is a reference line and cannot be picked. The Nodes, Events and Orbit panels and the
-  timeline read the same flight. Status, mission objectives, Results and the leaderboard keep
-  judging the scored flight, every burn with its error, so before a burn they can disagree
-  with the blue line: a plan whose later trims correct the errors of its own earlier burns
-  arrives as scored, while the blue line, without those errors, misses.
-  The replay worker flies the planned flight and the coast first ('planned'), then the scored
-  one ('result'), then the band ('band'). Crossing a burn re-flies only the first two and the band.
-  Everything ahead depends only on which burn is the first ahead, so moving the cursor between
-  burns costs nothing, and the page keeps the last few for scrubbing back.
+- **The flight's clock** (`flight.ts`, pure; `clock-ui.ts`, #202, #205). Two times, never mixed:
+  - *Now* (`AppState.now`, mission time, null before the flight begins) is how far the flight has been flown. Only
+    playing moves it: Space or the play button in the status bar, at the chosen warp, with the time cursor going
+    along. It stops exactly at every ignition, where the burn can still be changed; playing on, or "Fire burn N",
+    fires it. It also stops where the flight ends, an impact included, and waits while a flight is being computed.
+  - The *time cursor* (`AppState.t`; the timeline, J, K, presets) looks anywhere along the flight and changes nothing.
+    The bar above the timeline says how far it is from now and has "Back to now" (T) and "Rewind to here". New nodes
+    go at the cursor, only ahead of now.
+  - *The past is locked* (`pastChange`, checked on every edit in `editor.ts`): burns that have ignited, separations
+    behind now, the launch, start and vehicle once the flight has begun, and an end of flight before now. Names
+    can always be changed.
+  - *Rewind* takes now back. Burns from the target on lose their seeds and get new errors when they fire again; burns
+    cut off by then keep theirs. A target inside a burn goes to its ignition, not fired; one at or before the
+    start gives a flight not begun. Rewinding is not counted or recorded anywhere.
+  - *Undo* never crosses an ignition or a rewind: both clear the history, so no step can bring back, discard or reroll a
+    seed. Planning steps between burns undo as before.
+  - Reset plan and choosing a mission give a flight not begun; a link or save opens at its own now, paused; the
+    transfer planner's changes keep now. Historical missions are finished flights, for viewing only.
+- **Tracking: the best estimate** (`tracking.ts`, `estimate.ts`, `tracking-view.ts`, #206). When a burn cuts off, nobody
+  knows its error. What the player sees is a best estimate (`ahead.ts` `bestEstimate(s)`, `AppState.replay`): the burn as
+  commanded at first, closing in on the true path as the clock runs, inside a band that narrows.
+  - *How fast.* The variance still open falls by d(ln f)/dt = −1/τ, with τ = 45 min × √(1 + d / 40,000 km) and d the
+    distance from Earth. No ground stations. σ left, as a share of what it was at cutoff:
+
+    | distance | τ | after | σ left | after | σ left |
+    | --- | --- | --- | --- | --- | --- |
+    | low orbit | 49 min | 1.5 h | 40 % | 4 h | 9 % |
+    | the Moon | 2.4 h | 6 h | 29 % | 12 h | 9 % |
+    | 1 AU | 1.9 d | 2 d | 59 % | 8 d | 12 % |
+
+    So an error is known after about 8 h in low orbit, a day at the Moon and 18 days at 1 AU.
+
+    The constants are in one place, `TRACKING` in `tracking.ts`. f falls in steps ("levels") of 15 %, and the flight is
+    flown again only at a step; at 1 % of σ (level 57) the error counts as known and the flight shown is the true one.
+  - *What it makes of an error* is the core's (`dispersion.rs` `estimate`): a Bayesian filter. The measurements so far add up to a
+    noisy sum whose noise is a random walk from the burn's seed, and the estimate is the mean of the error given
+    that sum. So the truth lies in the band as often as its width says, and neither the estimate nor the way it has moved
+    tells which way the truth lies. It depends on the plan, its seeds and now alone: a reload or a link shows the same.
+  - *No leaks.* The replay worker flies the true flight of the burns flown and keeps it (`Tracker`). The page gets the
+    estimate, and of the truth two things: when each level is reached, and where the flight ends, read only by the clock so that it stops
+    there (`flight.ts` `endMet`). The planner worker starts from the estimate too. The scored replay, the share link,
+    the save and the server know nothing of tracking.
+  - *What has happened.* The clock stops where the true flight ends, whatever the estimate said; a flight that is over is known
+    in full. If the estimate ends (an impact) before now while the craft flies on, its levels go up until it does
+    not. "Mission complete", submitting and the digest wait until every flown burn is known, or the flight is over; until
+    then goals met are "met by the estimate".
+  - *Shown:* the line in the clock bar, "estimated" instead of "actual" Δv in the Nodes panel, a purple band around the coast, and
+    ± on closest approaches and on the craft's position. The band is drawn at the errors' bound, 3.46σ: everything that can
+    happen. The ± is the 95 % range (19 of 20 flights end up within it, about 2σ), computed from the same flights
+    (`pass.ts`: the covariance of the pass's angular momentum, put through the exact relation to the closest distance, so a pass
+    near the body is not given an altitude below the ground). "(may hit)" appears from a 1 % chance on.
+  - Looking ahead with the cursor tells nothing more; rewinding goes back to what was known then.
+- **What is ahead of now** (`ahead.ts`, #203). One flight serves the map, the panels and the verdict: burns that fired fly
+  with their errors as far as tracking has found them out, the ones ahead, with no seed yet, exactly as commanded. Three lines: *green*, flown, up to now;
+  the last revolutions up to the cursor are bright, the rest dimmer, the more revolutions the dimmer, and a burn's thick arc as bright as the path it lies on (`splitPath`, `flownOpacity`);
+  *purple*, from there with no further burns, always shown; *blue*, from the first burn ahead on. With no burn
+  ahead there is only purple. The purple coast past an ignition is a reference line and cannot be picked. The replay
+  worker flies the coast ('coast'), the flight ('result'), then the band ('band').
+- **While a burn fires** (`cut.ts`, #216) purple is where the craft goes if the engine stops *now*: at ignition the orbit before the burn, at
+  cutoff what the whole burn makes of it, and steadily from one to the other. Blue is the plan: the rest of this burn, then the flight after it, inside the band of
+  the whole burn. The burn is flown as commanded, as nothing is known of its error before it ends. The purple band is every flight that stopping now
+  could lead to (pointing error on the Δv given so far, the cutoff-timing error of a stop now, and what tracking has left open of earlier burns), so it
+  grows into the whole burn's. Closest approaches, the verdict and Results stay about the plan, the burn completed.
+  A run's result comes with the path at its own now; the page then asks the worker for later ones, one at a time ('cut', answered between two flights of a band), at most every
+  50 ms and per 0.1 % of the burn, for the time the clock will show when it is drawn. It is built over several frames; a burn that passes in under 4 s goes without its band. Paused, it is exactly now's.
+- **Nothing shown uses an error that has not happened.** Status, objectives and Results judge the flight as flown and
+  label the rest "Projected". "Mission complete", and submitting, need every burn flown and known, the goals met, and now at the mission time
+  (`flight.ts` `verdict`). An objective's mark (`objective-mark.ts`, one rule for the Mission panel and Results) is a blue dot ●
+  while the plan or the estimate meets it, a green ✓ once it is done and known, and a red ✗ when it is not met (dimmed while projected).
+  Goals turn green one by one (`objective-done.ts`), as `now` passes and never by looking ahead: a flyby once it is behind now and the burns before it are
+  known; the Δv limit once no burn is left and all are known; an orbit's height and inclination then too, if every high and low point from the craft's present orbit to
+  the end of the hold is within the limits; the revolutions once flown; the time limit with the last goal. Planning another burn takes back all of these but a flyby
+  that has happened, and a rewind takes back whatever it undoes. The mission itself is complete by `verdict` alone.
+  The words follow (`goal-text.ts`, for both panels; the core's detail strings are unchanged): a projected finish is a time still to come with the room left
+  before the limit, revolutions are "1.5 of 3 so far; the third completes at …", Δv "will use"; "took" and "used" only once that is so.
+  An orbit objective has a row for each requirement, height, inclination and revolutions held (`orbit-parts.ts`). "Held" is the core's
+  own answer, so all rows are met exactly when the objective is. When it is not met, height and inclination describe one orbit: the one the
+  flight ends in, after its last burn. When it is, they describe the stretch that met it.
 - **Number formats** (`numfmt.ts`): one precision per quantity. Budgets, limits and totals in
   whole m/s; a single burn's Δv to 0.1 m/s; masses in kg (t from 100 t); site names shortened
   without their parenthetical, the full name in the title and under the site selector. The
   Start panel's first line says what the launch leaves for the flight and what it costs or
   saves in ascent Δv against the mission's reference launch.
+- **Correcting the course** (the planner's "Correct course" tab: `course-ui.ts`, `planner-core.ts` `correction`, #207; also
+  opened from the clock bar and from a flown burn). It works out *one* correction, from the best estimate, at the time
+  the player picks; never several, and never from the true flight or an error still to come. Nothing is added before
+  "Add this correction".
+  - *What it aims for:* the passes the planning aids noted when they planned them (`aims.ts`: body, altitude, side, date), so
+    nothing is entered again. They live beside the plan like burn names (`aims` in storage, `&a=` in a link) and are never
+    part of its encoding, its replay or a submission; older links simply have none. With another stop after
+    the pass, arriving on time is worth what being late would cost to make up, and the cost after the flyby is shown.
+  - *What it shows:* the pass without and with the burn, each with its 95 % range; how much of the latter is tracking and how much the
+    burn's own error; Δv, what is left in the tanks and under the mission's limit; and a table of later times with the Δv
+    they would likely take (including what tracking will have found out by then) and the miss they would leave.
+  - *When it says no:* the pass is on target already (no burn is offered), the burn would be smaller than the engine does
+    accurately (under 2σ of its cutoff error), or it would hardly help yet because tracking does not know enough. Only the last can
+    be added anyway.
+  - A planned burn between now and the pass (a chain's burn after a flyby) is aimed again instead of adding another.
 - **Planner** (`planner-ui.ts`, a full-window mode opened from the nodes panel):
   porkchop heatmap (viridis, contours, Type I/II boundary, real-date axes; tap, drag or
   hover to read, release to select), launch opportunities into a plane containing the
   departure asymptote, an inserted departure node, refinement by the differential
-  corrector, "Target flyby" on any burn, and a flyby-chain plausibility check (the Flyby chain tab,
-  below). Work runs in `planner-worker.ts` (logic in `planner-core.ts`, pure helpers in `transfer.ts` and
+  corrector, "Target flyby" on any burn ahead, and flyby chains (the Flyby chain tab, below). "Use this chain" adds
+  the burns the design needs, the departure and one after each flyby, and no corrections: there is nothing to correct
+  before a burn has been flown. Work runs in `planner-worker.ts` (logic in `planner-core.ts`, pure helpers in `transfer.ts` and
   `porkchop-view.ts`); `planning-layer.ts` is the only module that imports `src/planning`.
   Everything it changes is an ordinary node; reported closest approaches come from the
   scoring replay.
@@ -588,6 +690,24 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   pixels (more on touch) collapse into one cluster ("Burn 1 +2") that fans out on a tap; items far in
   time from the cursor fade; markers behind a body are drawn faded, without a name (the selected item and failures keep
   theirs), and are not tappable. A marker whose name is hidden is still tappable (the map picks within 28 px on touch).
+- **Markers during a drag** (`live-events.ts`, #223): while a node is dragged, apoapsis, periapsis, closest approaches, sphere
+  crossings and an impact or atmosphere entry after its burn are found on the page, on the preview's samples as they land, by
+  the core's own rule (a sign change of r · v), so they move with the line. The core's events replace them on release: the same
+  ones, within a few hundred meters. Only bodies whose events could be listed are looked at. An escape has no apoapsis, a nearly
+  circular orbit has as many as the core finds. The line past the preview's end is still the last edit's, and the markers on it
+  are faded until the preview gets there. The ± on a marker is left out until release.
+- **Locked labels** (`locks.ts` pure, `lock-labels.ts` DOM; #224): a right click on an event or AN / DN marker (on a Mac also a
+  two-finger click or Ctrl+click), "Lock label" in its popup, or L on the selected event or a focused row in Events pins its label
+  to the screen. It never hides, stays put whatever the camera, the clock or the orbit does, and an arrow points at the
+  spot, also during a drag, with its number live. Drag it (or use the arrow keys) to move it; right-click it or its marker, or click its
+  lock, to unlock; Shift+L or "Unlock all" for all of them. A right-drag moves the camera, like a left one.
+  - *Which one it follows:* the point it was locked on, by leg (the burns that have ended before it) and order within that leg. So it
+    stays on the same revolution while a burn is dragged and never jumps to a nearer one. When burns are added or removed it stays
+    with its point; if a node is put before or on that point, it goes over to the new leg. A closest approach is followed by body.
+    The label says which one it is when there are several ("after Burn 2", "3rd before Burn 1").
+  - *Out of sight:* dashed behind a body; to the edge of the map when the point is out of view. If the orbit has no such point
+    (no apoapsis on an escape) the label says so, without an arrow, and picks it up again when there is one.
+  - Kept per mission in the browser (`sendit.locks.v1`), never in the plan, a link or a submission. Up to 20 are kept.
 - Maneuver gizmo (`gizmo.ts`): on the selected node, six 44 px handles in three color pairs (palette.ts `GIZMO`;
   filled = plus, ring = minus, each labeled: PRO/RET, NRM/ANT, OUT/IN, or ±X/±Y/±Z for an inertial node). Dragging a
   handle changes that delta-v component at a rate set by how far it is pulled (fine near rest, coarse further out);
@@ -595,14 +715,15 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   handles are DOM elements over the canvas: a touch that starts on one edits, any other touch moves the camera.
   Each handle pair lies along its burn axis as the camera sees it (the node's frame at the node: prograde, normal,
   radial out from the spacecraft state relative to the reference body, built as the physics builds the thrust
-  direction; ICRF axes for an inertial node), re-projected every frame. An axis seen end-on keeps a 50 px minimum
+  direction; ICRF axes for an inertial node; for a node relative to the ground, along its path over the turning surface,
+  with the ground speed after the burn under the grip), re-projected every frame. An axis seen end-on keeps a 50 px minimum
   length and blends toward a fixed screen angle; the end toward the camera is bright and on top, the far end dim and
   smaller; crowded pairs are pushed apart so no two round 44 px hit areas overlap. A pull is measured outward along
   the handle's on-screen direction. A tap on the grip without a drag acts as a tap on the node's marker beneath it.
 - Viewer pieces: `frames.ts`, `paths.ts`, `scene.ts`, `labels.ts`, `hud.ts`, `camera.ts`, `time.ts`.
 
-Keys (the in-app "Shortcuts and gestures" dialog, `?`, lists the same, with the map legend and the
-panels): Space pauses, `,` and `.` change warp. With a node selected: W/S prograde, D/A
+Keys (the in-app "Help and shortcuts" dialog, `?`, lists the same, with the map legend and the
+panels): Space plays and pauses the flight, `,` and `.` change warp, J and K move the time cursor, T brings it back to now. With a node selected: W/S prograde, D/A
 normal, E/Q radial (Alt, none, Shift: the small, medium, large step, 0.1, 1, 10 m/s and 1 s, 1 min, 10 min for time), `[` `]` move it in time, Delete
 removes it, Esc clears the selection, N (or Enter) adds a node at the picked trajectory point or else at the time cursor. Ctrl/Cmd Z undoes any plan edit and Shift Ctrl/Cmd Z (or Ctrl Y) redoes it
 (`history.ts`: a drag or a burst of step clicks on one value is one step); the nodes panel has Undo / Redo buttons.
@@ -1051,7 +1172,7 @@ is a pure function of them, so replay stays deterministic and the server checks 
   uniforms) unit normal, bounded at ±3.46σ. Integer operations and + − × ÷ √ only, in the
   order written in the module's header, which is the specification.
 - **The map** draws one error band around the planned (blue) path: display-only flights that
-  draw an error for *every* burn ahead of the time cursor, so past the second burn it holds the
+  draw an error for *every* burn not yet flown, so past the second burn it holds the
   first one's error carried on plus the second's own (#203). Each of a burn's three error
   axes (timing, two pointing) is set to plus or minus its bound (3.46σ), with sign patterns from a
   two-level orthogonal design (`dispersion.rs` `sample_draws`): 8 flights for one burn ahead (all the
@@ -1059,13 +1180,14 @@ is a pure function of them, so replay stays deterministic and the server checks 
   independent of every other, so while errors stay small the flights' mean square spread in any direction is
   that of all the errors combined, without the 8ⁿ flights of every combination. Past ten burns
   sign patterns are reused. Of a leg's 16 or 32 flights the 8 outermost are drawn. The band
-  covers each leg's first three revolutions. Burns behind the cursor add nothing.
+  covers each leg's first three revolutions. Burns already flown add what tracking has left open of their errors, around
+  their estimate (#206).
   It is flat rather than round: cutoff timing (along the thrust) outweighs pointing by 1.4 to 1
   at a 4 km/s injection, 3 to 1 at 600 m/s and 19 to 1 at a 6 m/s probe trim, and
   the flight stretches that: an hour after the injection the spread's longest axis is 5 times the
   next one, a day after it 12 times.
   The editor and the gizmo show each burn's 1σ precision in m/s.
-- **The planner reports the flight as flown** (#171). Refine and Target flyby design the
+- **The planner reports the flight as flown** (#171; model 3 only, see the next release for what model 4 changes). Refine and Target flyby design the
   burn for the exact flight, then judge it by the scoring replay with every burn's error:
   the result is on target (`data-ok`) only when the flown closest approach is within 5 % of
   the requested altitude (at least 10 km). A burn that misses as flown is still applied
@@ -1107,6 +1229,42 @@ done
 # then the same without --dry-run, repeated until it reports written: 0 and skipped: 0.
 ```
 
+#### Release: the running clock (physics model 4; mission versions unchanged)
+
+Issues #202, #205. A burn's error no longer follows from its commanded values. It comes from a random seed, drawn
+(`crypto.getRandomValues`, `src/mission/seeds.ts`) when the game clock reaches the burn's ignition and stored in the
+plan. The engine classes, sigmas and the draw itself (`dispersion.rs`) are those of model 3.
+
+- **Plan format.** A flight that has begun is written as format 4: the plan in its own format (1 to 3), then its clock and one
+  entry per burn flown, each a kind byte and the 64-bit seed. Kind 1 is a plain seed; other kinds are reserved,
+  so an entry can later carry a server signature. A flight not begun is written as before, with model 4. The rules
+  (`plan.ts` `flightIssues`, `plan.rs`): a burn has a seed exactly when now has reached its ignition.
+- **Replay.** A burn with a seed flies with that seed's error, one without flies exactly as commanded. Seeds are taken on trust:
+  a player could choose them (agreed in #202).
+- **Older plans.** The core still flies model-3 plans bit for bit (the hash). Their hashes, stored as seeds, give the same
+  flight in model 4, so the page opens a model-3 plan with burns as a finished flight with the errors it had
+  (`seeds.ts` `carryOver`), to view, submit, or rewind and fly on. A model-3 plan with no burns is simply a flight not
+  begun. Plans of models 1 and 2 stay "made for an older version" and can be adopted as a new, unflown plan.
+- **References.** Every frozen fixture and golden digest is unchanged; the ones made with model 3 replay as model 3. New for
+  model 4: `src/fixtures/seeded-replay.ts`, checked on V8 and, through check.html, in every browser engine.
+- **Leaderboard.** A submission is a finished flight: the plan with a seed for every burn, judged by flying it
+  again. A burn not yet flown (`not-flown`), and a seed record that is cut short, of an unknown kind, missing for a burn behind the clock or
+  there for one ahead of it (`invalid-plan`), are refused. Nothing records rewinds, and nothing proves a seed was drawn by chance.
+- **Planner.** Corrections are planned one at a time as the flight goes ("Correcting the course" above); the automatic correction trims of
+  model 3 are gone.
+
+To release: the automatic deploy's gate stops on the version change, so deploy with a manual run acknowledging it
+(leaderboard first, then the site). Boards are empty from then until re-verified. Mission versions do not change and
+model-3 plans keep their flights, so re-verification (no `--from`) is expected to keep every entry that was valid:
+
+```sh
+for m in plane-change geo-from-leo earth-escape lunar-flyby lunar-free-return lunar-orbit \
+         venus-flyby mars-flyby mars-orbit venus-to-mercury solar-escape jupiter-saturn; do
+  node dist-server/leaderboard/admin.mjs reverify --mission "$m" --dry-run
+done
+# then the same without --dry-run, repeated until it reports written: 0 and skipped: 0.
+```
+
 ## Deploy pipeline
 
 On a push to main, once every CI job has passed, the `deploy` job
@@ -1137,7 +1295,7 @@ On a push to main, once every CI job has passed, the `deploy` job
 7. Smoke check (`scripts/smoke-check.mjs`, Chromium against the live site): the missions endpoint
    serves exactly this commit's physics and mission versions (polled for up to 4 minutes: the
    reply may be cached for 60 s), `/` loads with no console errors, and `/check.html` reports
-   PASS overall and for its model-2 and staged replays, with this commit's model and data
+   PASS overall and for its model-2 and staged replays, from a build with this commit's model and data
    fingerprint. Any failure fails the job, and the run summary says what was deployed and what
    to do. The same check runs by hand: `pnpm build:leaderboard && SITE_URL=https://<site> node scripts/smoke-check.mjs`.
 8. Verifier check (`scripts/leaderboard-check.mjs`): the deployed `verify` function accepts the
