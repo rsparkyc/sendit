@@ -30,6 +30,10 @@ pub struct ReplayOptions {
     /// whole plan as commanded. Only the browser engine sets it (engine_set_exact, for reference tooling and the
     /// map's planned path); the scoring replay and the verifier never do.
     pub exact_from: Option<usize>,
+    /// Fly the flown burns with the errors tracking makes out so far instead of their actual ones: the best estimate
+    /// shown to the player (issue #206). Only the browser engine sets it (engine_set_tracking); the scoring replay
+    /// and the verifier never do.
+    pub tracking: Option<crate::mission::dispersion::Tracking>,
 }
 
 #[derive(Clone, Debug)]
@@ -220,7 +224,8 @@ struct Stop {
 }
 
 /// The plan's burns as the propagator flies them (absolute start times, the engines' thrust and isp), with
-/// their execution errors (mission/dispersion.rs) in builds of physics model 3 and later.
+/// their execution errors (mission/dispersion.rs) in builds of physics model 3 and later; a model-4 burn that has
+/// not been flown yet (no seed) as commanded.
 pub fn plan_burns(plan: &Plan, d: &MissionData) -> Result<Vec<Burn>, String> {
     plan_burns_with(plan, d, crate::mission::dispersion::Dispersion::Actual)
 }
@@ -246,6 +251,14 @@ pub fn plan_burns_with(plan: &Plan, d: &MissionData, mode: crate::mission::dispe
     Ok(burns)
 }
 
+/// Plans this build replays as they always flew: its own model's, and model 3's (same force model, integrator and
+/// events; only the source of the burns' errors changed, which dispersion.rs picks by the plan's model). The
+/// leaderboard still takes only the current model (verify.rs).
+pub fn replays(model: u32, d: &MissionData) -> bool {
+    use crate::mission::dispersion::{DISPERSION_MODEL, SEED_MODEL};
+    model == d.physics_model || (model == DISPERSION_MODEL && d.physics_model == SEED_MODEL)
+}
+
 /// Replay `plan`. `on_step(t, t_prev, view)` observes every accepted step
 /// before its events are searched (it must not change anything).
 pub fn replay(plan: &Plan, world: &mut MissionWorld<'_>, opts: &ReplayOptions, mut on_start: Option<&mut dyn FnMut(f64, &[f64])>, mut on_step: Option<&mut dyn FnMut(f64, f64, &mut dyn StepEnv)>) -> ReplayResult {
@@ -254,7 +267,7 @@ pub fn replay(plan: &Plan, world: &mut MissionWorld<'_>, opts: &ReplayOptions, m
     if !errs.is_empty() {
         return fail("invalid-plan", errs.join("; "));
     }
-    if !opts.allow_version_mismatch && (plan.model != d.physics_model || plan.data != d.fingerprint) {
+    if !opts.allow_version_mismatch && (!replays(plan.model, d) || plan.data != d.fingerprint) {
         return fail("version-mismatch", format!("plan made for model {} / data {}; this build is model {} / data {}", plan.model, plan.data, d.physics_model, d.fingerprint));
     }
     let body_index = |id: &str| d.bodies.iter().position(|b| b.id == id);
@@ -388,7 +401,7 @@ pub fn replay(plan: &Plan, world: &mut MissionWorld<'_>, opts: &ReplayOptions, m
     };
     let cutoff = |k: usize| mass_above(&stages, k as isize) + stages[k].dry_mass;
 
-    let mode = crate::mission::dispersion::Dispersion::exact_from(opts.exact_from);
+    let mode = crate::mission::dispersion::Dispersion::of(opts.exact_from, opts.tracking.as_ref());
     let burns = match plan_burns_with(plan, d, mode) {
         Ok(b) => b,
         Err(m) => return fail("invalid-plan", m),

@@ -16,7 +16,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { compileCore, CoreEngine } from '../../src/app/core-engine';
 import { CAMPAIGN, encodePlan, initialMissionPlan, WORLD_FINGERPRINT, type MissionDefinition } from '../../src/app/mission-layer';
-import { replayCorpus } from './replay-corpus';
+import { PHYSICS_MODEL } from '../../src/mission/world';
+import { CORPUS_MODEL, replayCorpus } from './replay-corpus';
 import { digest, FREEZE, readFrozen, writeFrozen } from './frozen';
 
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
@@ -54,10 +55,13 @@ it.skipIf(!WASM || !existsSync(WASM))('engine_replay_full equals the frozen Type
     }
   };
   for (const c of replayCorpus(fp)) add(c.name, c.mission?.id ?? 'sandbox', c.plan);
-  for (const m of CAMPAIGN) add(`${m.id}/initial`, m.id, initialMissionPlan(m, fp));
+  for (const m of CAMPAIGN) add(`${m.id}/initial`, m.id, { ...initialMissionPlan(m, fp), model: CORPUS_MODEL }); // as frozen
   // A campaign reference flown as the sandbox (no evaluation, sandbox spheres).
   for (const c of replayCorpus(fp).filter((x) => x.reference).slice(0, 8)) add(`${c.name}/as-sandbox`, 'sandbox', c.plan);
 
+  // Recorded by the build of physics model 3: a version refusal names the build's own model, nothing else differs.
+  const frozenNames = <T extends { outcome: string; reason: string }>(r: T): T =>
+    (r.outcome === 'version-mismatch' ? { ...r, reason: r.reason.replaceAll(`model ${PHYSICS_MODEL}`, `model ${CORPUS_MODEL}`) } : r);
   const frozen: Record<string, string> = readFrozen('engine-full');
   const got: Record<string, string> = {};
   let values = 0;
@@ -67,7 +71,7 @@ it.skipIf(!WASM || !existsSync(WASM))('engine_replay_full equals the frozen Type
     const def = byId(c.id);
     for (const perStep of [2, 12]) {
       const core = engine.replayFull(c.plan, c.id, def, perStep);
-      got[`${c.name} perStep ${perStep}`] = digest({ result: core.result, evaluation: core.evaluation, samples: core.samples });
+      got[`${c.name} perStep ${perStep}`] = digest({ result: frozenNames(core.result), evaluation: core.evaluation, samples: core.samples });
       values += core.samples.length + leaves(core.result) + leaves(core.evaluation);
       if (perStep === 12) {
         outcomes.set(core.result.outcome, (outcomes.get(core.result.outcome) ?? 0) + 1);

@@ -18,6 +18,9 @@ import { SOLUTIONS, solutionPlan } from '../../test/helpers/campaign-solutions';
 import * as STAGED from '../../src/fixtures/staged-replay';
 import * as M2 from '../../src/fixtures/model2-replay';
 
+/** The model these plans were recorded with (burn errors from a hash of each burn): the frozen results are for it. Model 4's are in src/fixtures/seeded-replay.ts. */
+export const CORPUS_MODEL = 3;
+
 export interface CorpusCase {
   readonly name: string;
   readonly plan: MissionPlan;
@@ -28,7 +31,7 @@ export interface CorpusCase {
 
 export function replayCorpus(fp: string): CorpusCase[] {
   const out: CorpusCase[] = [];
-  const run = (name: string, plan: MissionPlan, mission?: CompleteMission, reference?: boolean) => out.push({ name, plan, mission, reference });
+  const run = (name: string, plan: MissionPlan, mission?: CompleteMission, reference?: boolean) => out.push({ name, plan: { ...plan, model: CORPUS_MODEL }, mission, reference });
 
   // The pinned fixtures (model2-nospheres was the same plan without the sandbox's spheres).
   run('model2', makePlan({ ...M2.PLAN, data: fp }));

@@ -7,7 +7,8 @@
  *    frame each handle shows a navball-style marker (drawn here, original
  *    SVG): prograde a circle with three ticks, retrograde a circle with an X
  *    (yellow-green), normal / anti-normal triangles (magenta), radial out /
- *    in a circle with outward / inward ticks (cyan). In the inertial frame the
+ *    in a circle with outward / inward ticks (cyan). A node relative to the ground (ground.ts) has the same six, along its
+ *    velocity over the turning surface. In the inertial frame the
  *    handles carry text labels (+X .. -Z): a filled disc for plus, a ring for minus.
  *  - Dragging a handle changes delta-v along its axis at a rate set by how far
  *    the handle is pulled from its rest point (outward adds along the handle's
@@ -31,8 +32,13 @@ import { el } from './dom';
 import { GIZMO } from './palette';
 
 export interface GizmoHost {
-  /** Delta-v of node i (m/s, in its frame) and whether its frame is inertial; null if there is no such node. */
-  node(i: number): { dv: readonly number[]; t: number; inertial: boolean; precision?: number } | null;
+  /** A right click on it: for the marker underneath. */
+  menu(x: number, y: number): void;
+  /**
+   * Delta-v of node i (m/s, in its frame) and whether its frame is inertial; `ground`: it is given relative to a turning
+   * surface (ground.ts). Null if there is no such node.
+   */
+  node(i: number): { dv: readonly number[]; t: number; inertial: boolean; ground?: boolean; precision?: number; /** Speed over the ground after the burn, for a node relative to it. */ groundSpeed?: string } | null;
   /** A drag starts (open an undo step) or ends (close it). */
   gesture(open: boolean): void;
   /** Set node i's delta-v (one coalesced undo step per drag). */
@@ -275,7 +281,8 @@ export class ManeuverGizmo {
   private spotsKey = '';
   private node: number | null = null;
   private anchor: { x: number; y: number } | null = null;
-  private inertial: boolean | null = null;
+  /** The frame the handles are labeled for. */
+  private labeled: string | null = null;
   /** The drag in progress. */
   private drag:
     | { kind: 'axis'; h: number; id: number; x0: number; y0: number; pull: number; dv: number[]; last: number; raf: number }
@@ -285,6 +292,10 @@ export class ManeuverGizmo {
   constructor(private readonly host: GizmoHost) {
     this.root = el('div', { className: 'gizmo', dataset: { testid: 'gizmo' } });
     this.root.hidden = true;
+    this.root.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      if (!this.drag) host.menu(e.clientX, e.clientY);
+    });
     for (let a = 0; a < 3; a++) {
       const line = el('div', { className: 'gz-axis' });
       line.style.setProperty('--gz', GIZMO[AXIS_KEY[a]]);
@@ -308,7 +319,7 @@ export class ManeuverGizmo {
     this.grip.style.setProperty('--gz', GIZMO.time);
     this.grip.addEventListener('pointerdown', (e) => this.timeDown(e));
     this.root.append(this.grip);
-    // The burn's 1σ execution error (issue #165), under the grip.
+    // The burn's 1σ execution error (issue #165), and the ground speed it leaves (#214), under the grip.
     this.prec = el('div', { className: 'gz-prec', dataset: { testid: 'gizmo-precision' } });
     this.root.append(this.prec);
     for (const t of [...this.handles.map((h) => h.el), this.grip]) {
@@ -361,21 +372,23 @@ export class ManeuverGizmo {
       this.hide();
       return;
     }
-    if (this.inertial !== n.inertial) {
-      this.inertial = n.inertial;
+    const kind = n.inertial ? 'inertial' : n.ground ? 'ground' : 'orbital';
+    if (this.labeled !== kind) {
+      this.labeled = kind;
       this.root.classList.toggle('orbital', !n.inertial);
       for (const h of this.handles) {
         const [short, long] = n.inertial ? h.def.inertial : h.def.orbital;
         h.label.textContent = short;
-        h.el.setAttribute('aria-label', `${long}: drag to change delta-v`);
-        h.el.title = `${long}: drag away from the node to add delta-v, faster the further you pull`;
+        const name = n.ground ? `${long} over the ground` : long;
+        h.el.setAttribute('aria-label', `${name}: drag to change delta-v`);
+        h.el.title = `${name}: drag away from the node to add delta-v, faster the further you pull`;
       }
     }
     if (axes && !this.drag) {
       this.spots = layoutHandles(axes);
       this.layout();
     }
-    const pt = n.precision === undefined ? '' : `±${n.precision < 10 ? n.precision.toPrecision(2) : n.precision.toFixed(0)} m/s 1σ`;
+    const pt = [n.precision === undefined ? '' : `±${n.precision < 10 ? n.precision.toPrecision(2) : n.precision.toFixed(0)} m/s 1σ`, n.groundSpeed ? `ground ${n.groundSpeed}` : ''].filter(Boolean).join('\n');
     if (this.prec.textContent !== pt) this.prec.textContent = pt;
     this.prec.hidden = !pt;
     this.root.hidden = false;

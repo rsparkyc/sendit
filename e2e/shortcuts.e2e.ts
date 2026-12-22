@@ -1,5 +1,5 @@
 /**
- * Keyboard shortcuts and the "Shortcuts and gestures" dialog, plus the
+ * Keyboard shortcuts and the "Help and shortcuts" dialog, plus the
  * timeline marks' tooltips:
  *  - J / K hold and tap move the time cursor at the warp rate; Shift+J / K
  *    step the warp like « / »; keys do nothing while typing; blur releases.
@@ -240,10 +240,11 @@ for (const [name, opts] of Object.entries(SIZES)) {
         const caps = (await row.locator('kbd').allTextContents()).map((s) => s.toUpperCase());
         for (const cb of b.combos) expect(caps, `${b.id} ${comboCap(cb)}`).toContain(comboCap(cb).toUpperCase());
       }
-      // Touch devices list touch gestures first.
+      // How a flight goes comes first (#207), then, on touch devices, touch gestures.
       const order = await dlg.locator('.kblock h3').allTextContents();
-      if (opts.hasTouch === true) expect(order[0]).toMatch(/touch/i);
-      else expect(order[0]).toMatch(/keys/i);
+      if (opts.hasTouch === true) expect(order[1]).toMatch(/touch/i);
+      else expect(order[1]).toMatch(/keys/i);
+      expect(order[0]).toBe('How a flight goes');
       await page.keyboard.press('Escape');
       await expect(dlg).toBeHidden();
       if (viaButton) await expect(help).toBeFocused();

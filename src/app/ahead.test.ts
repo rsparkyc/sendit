@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bandRuns, brightEnd, burnsFlown, cutSamples, drawnFlight, historyKey, LEG_REVS, legPoints, legRings, legsFrom, outerRails, positionAt, prefixKey, splitFlight, vertexAt } from './ahead';
-import type { MissionPlan } from './mission-layer';
+import { bandRuns, bestEstimate, brightEnd, closestDistance, cutSamples, encountersAhead, spreadOf, historyKey, LEG_REVS, legPoints, legRings, legsFrom, outerRails, positionAt, positionSpread, prefixKey, splitFlight, vertexAt, flownOpacity, revolutionTimes, splitPath } from './ahead';
+import type { MissionPlan, TrajectoryEvent } from './mission-layer';
 import type { ReplayView } from './store';
 
 const burn = (start: number, duration: number) => ({ start, duration, engine: 0, frame: { kind: 'inertial' } });
@@ -14,21 +14,16 @@ const fly = (n: number, t0 = 0, y = 0, z = 0) => {
   return out;
 };
 
-describe('what is ahead of the time cursor (#203)', () => {
-  it('a burn is history once its cutoff is behind the cursor; one around the cursor is still ahead', () => {
-    expect([0, 1099, 1105, 1110, 1110.1, 1505, 1521, 5000].map((t) => burnsFlown(P, t))).toEqual([0, 0, 0, 0, 1, 1, 2, 3]);
-    expect(burnsFlown(plan(), 5000)).toBe(0);
+describe('what is ahead of now (#203, #205)', () => {
+  it('shows the player the best estimate, as the replay worker flew it (#206: test/tracking.test.ts)', () => {
+    const a = {} as ReplayView;
+    expect(bestEstimate({ replay: a })).toBe(a);
+    expect(bestEstimate({ replay: null })).toBeNull();
   });
-  it('draws the planned flight when there is one, else the scored one', () => {
-    const a = {} as ReplayView, b = {} as ReplayView;
-    expect(drawnFlight({ replay: a, ahead: null })).toBe(a);
-    expect(drawnFlight({ replay: a, ahead: { plan: P, missionId: '', k: 0, flight: b, coast: null } })).toBe(b);
-    expect(drawnFlight({ replay: null, ahead: null })).toBeNull();
-  });
-  it('green to the cursor, purple to the ignition of the first burn ahead, blue from there', () => {
+  it('green to now, purple to the ignition of the first burn ahead, blue from there', () => {
     const times = [1000, 1050, 1100, 1105, 1110, 1200, 1300];
     expect(splitFlight(times, 1060, 1100)).toEqual({ flown: 1, burn: 2 });
-    // The cursor inside the burn: green stops at its ignition.
+    // Now inside the burn: green stops at its ignition.
     expect(splitFlight(times, 1106, 1100)).toEqual({ flown: 2, burn: 2 });
     // No burn ahead: no blue.
     expect(splitFlight(times, 1200, Infinity)).toEqual({ flown: 5, burn: 6 });
@@ -82,5 +77,74 @@ describe('the error band’s sampling (#203)', () => {
     const all = [...inner.slice(0, 12), ...ring, ...inner.slice(12)];
     expect(outerRails(all, fly(20))).toEqual([12, 13, 14, 15, 16, 17, 18, 19]);
     expect(outerRails(ring.slice(0, 5), fly(20))).toEqual([0, 1, 2, 3, 4]);
+  });
+});
+
+describe('how far off a closest approach can be (#206)', () => {
+  const ev = (body: string, t: number, distance = 1e7, kind = 'periapsis') => ({ body, t, distance, altitude: distance - 6e6, kind }) as TrajectoryEvent;
+  it('follows the encounters ahead, not orbits, the past or far bodies', () => {
+    const es = [ev('moon', 50), ev('moon', 5000), ev('sun', 6000), ev('jupiter', 6000, 5e11), ev('mars', 9000, 1e7, 'atmosphere-entry'), ev('mars', 9100, 6e6, 'impact'), ...[1, 2, 3, 4].map((i) => ev('earth', 1000 * i))];
+    expect(encountersAhead(es, 100, 20_000)).toEqual([{ body: 'moon', t: 5000, altitude: 4e6, a: 100, b: 20_000 }, { body: 'mars', t: 9000, altitude: 4e6, a: 100, b: 20_000 }]);
+  });
+  it('finds the closest distance between samples', () => {
+    const x = new Float64Array(14); // a straight pass at 3 past the body, sampled only at its ends
+    x.set([0, -100, 3, 0, 20, 0, 0], 0);
+    x.set([10, 100, 3, 0, 20, 0, 0], 7);
+    expect(closestDistance(x, 5)).toBeCloseTo(3, 6);
+    // Two passes, at 3 and at 1: the one near the time asked for. Leaving for good, or hitting at the end.
+    const two = new Float64Array(28);
+    two.set([0, -100, 3, 0, 20, 0, 0], 0);
+    two.set([10, 100, 3, 0, 20, 0, 0], 7);
+    two.set([20, 100, 1, 0, -20, 0, 0], 14);
+    two.set([30, -100, 1, 0, -20, 0, 0], 21);
+    expect([closestDistance(two, 4), closestDistance(two, 26)].map((v) => +v.toFixed(6))).toEqual([3, 1]);
+    expect(closestDistance(two.subarray(7, 14), 10)).toBeCloseTo(Math.hypot(100, 3), 9);
+    expect(closestDistance(two.subarray(0, 7), 0)).toBeCloseTo(Math.hypot(100, 3), 9);
+  });
+  it('gives an event the odds of its own encounter', () => {
+    const s = { coast: null, encounters: [{ body: 'moon', t: 5000, within: 2e6, hit: 0.1 }] };
+    expect(spreadOf(s, ev('moon', 5600, 8e6))).toEqual({ within: 2e6, hit: 0.1 });
+    expect(spreadOf(s, ev('moon', 5000, 1e7, 'apoapsis'))).toBeNull();
+    expect(spreadOf(s, ev('mars', 5000))).toBeNull();
+    expect(spreadOf(null, ev('moon', 5000))).toBeNull();
+  });
+  it('says how far from the estimate the craft can be at a time', () => {
+    const coast = { burn: -1, t0: 0, t1: 10, center: fly(11), rails: [fly(11, 0, 3, 4), fly(11, 0, -1)], box: false };
+    // Two flights 10 m and 2 m off at their 3.46-sigma bounds: 2 sigma of the two together.
+    expect(positionSpread({ coast, encounters: [] }, 2)).toBeCloseTo((2 / Math.sqrt(12)) * Math.sqrt((100 + 4) / 2), 6);
+    expect(positionSpread({ coast: { ...coast, share: 0.5 }, encounters: [] }, 2)).toBeCloseTo((1 / Math.sqrt(12)) * Math.sqrt((100 + 4) / 2), 6);
+    expect(positionSpread({ coast, encounters: [] }, 11)).toBeNull();
+    expect(positionSpread({ coast: null, encounters: [] }, 2)).toBeNull();
+  });
+});
+
+describe('the flown path stays readable (#218)', () => {
+  it('green all the way to now, bright around the cursor, wherever that is', () => {
+    // The cursor ahead of now: bright for the last revolution flown, dimmer before it.
+    expect(splitPath(600, 1000, [500, 900])).toEqual({ flownBefore: [0, 500], flown: [500, 600], flownAfter: [600, 600], coast: [600, 900], coastFaint: [900, 999] });
+    // Well before now: dimmer on both sides, and nothing ahead is bright.
+    expect(splitPath(600, 1000, [100, 300])).toEqual({ flownBefore: [0, 100], flown: [100, 300], flownAfter: [300, 600], coast: [600, 600], coastFaint: [600, 999] });
+    // Everything bright; and a limited span, never ending before now.
+    expect(splitPath(600, 1000)).toEqual({ flownBefore: [0, 0], flown: [0, 600], flownAfter: [600, 600], coast: [600, 999], coastFaint: [999, 999] });
+    expect(splitPath(600, 1000, [500, 900], 300)).toEqual({ flownBefore: [0, 500], flown: [500, 600], flownAfter: [600, 600], coast: [600, 600], coastFaint: [600, 600] });
+    expect(splitPath(600, 1000, [500, 900], 700, true).coastFaint).toEqual([700, 999]);
+  });
+  it('the parts always join from start to end', () => {
+    for (const now of [0, 1, 40, 99]) for (const a of [0, 30, 99]) for (const b of [0, 30, 99]) if (b >= a) {
+      const x = splitPath(now, 100, [a, b]);
+      const parts = [x.flownBefore, x.flown, x.flownAfter, x.coast, x.coastFaint];
+      expect(parts[0][0]).toBe(0);
+      expect(parts[4][1]).toBe(99);
+      parts.forEach((p, i) => { expect(p[1]).toBeGreaterThanOrEqual(p[0]); if (i) expect(p[0]).toBe(parts[i - 1][1]); });
+      expect(x.flownAfter[1]).toBe(now);
+    }
+  });
+  it('is dimmer the more revolutions there are, never a mere trace', () => {
+    expect(flownOpacity(1)).toBe(0.55);
+    expect(flownOpacity(30)).toBeLessThan(flownOpacity(10));
+    expect(flownOpacity(500)).toBeCloseTo(0.28);
+    const e = (kind: string, body: string, t: number) => ({ kind, body, t });
+    expect(revolutionTimes([e('periapsis', 'moon', 1), e('periapsis', 'earth', 2), e('apoapsis', 'earth', 3), e('periapsis', 'earth', 4)])).toEqual([2, 4]);
+    expect(revolutionTimes([])).toEqual([]);
   });
 });

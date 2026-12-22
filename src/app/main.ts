@@ -5,24 +5,33 @@
  *
  * Data flow: an edit changes `plan` in the store -> the replay client replays
  * it in the worker with the mission layer's `replay` (the scoring path) ->
- * the planned flight lands in `ahead` and the scored one in `replay` in the store -> the
+ * the flight lands in `replay` in the store (the coast beside it in `ahead`) -> the
  * trajectory, burn arcs, event markers and panels are redrawn from it. No
  * trajectory is ever computed any other way.
  */
 import { timeEl } from './time-el';
 import { coreModule } from './core-module';
 import { installAscentCore, sandboxSpheres } from './core-ascent';
+import { ATMOSPHERE_HEIGHT } from '../mission/world';
+import { LiveEvents, previewEvents } from './live-events';
+import { afterEdit, clearOf, follow, identify, loadLocks, sameLock, saveLocks, whichOne, type Lock, type LockPoint, type Rect, type Span } from './locks';
+import { LockLabels } from './lock-labels';
+import type { TrajectoryEvent } from './mission-layer';
 import './style.css';
 import { deriveMeta } from './body-meta';
 import { OrbitCamera } from './camera';
 import { Editor } from './editor';
-import { bodyName, CraftPanel, DV_LEVELS, T_LEVELS, EventsPanel, MissionPanel, NodesPanel, ResultsPanel, StartPanel, type UiContext } from './editor-ui';
+import { bodyName, groundSpeedText, CraftPanel, DV_LEVELS, T_LEVELS, EventsPanel, MissionPanel, NodesPanel, ResultsPanel, StartPanel, type UiContext } from './editor-ui';
 import { listEvents, eventMarker, eventExplain, eventWords, type ListedEvent } from './events-view';
 import { crossingsNear, planeCrossings, type PlaneCrossing, type RelSample } from './plane-nodes';
 import { drawnEnd, defaultDiscRadius, loadViewSettings, orbitsAnimated } from './view-settings';
 import { bodyGlow, GLOW_QUICK, glowParts, OrbitGlow, trajectoryGlow, type LineGlow } from './orbit-glow';
 import { ViewOptions } from './view-ui';
 import { Timeline } from './timeline';
+import { ClockBar, REWIND_HINT } from './clock-ui';
+import { advance, atIgnition, burnsIgnited, firingBurn, flightOver, flightRecord, nextIgnition, nowMet, nowT, openPlan } from './flight';
+import { levelsAt } from './tracking';
+import { spreadText } from './tracking-view';
 import { fromSurface, onDistanceMode, setDistanceMode } from './units';
 import { mul3 } from './body-rotation';
 import { computeFrame, frameCenter, frameKey, newFrameState, parseFrameKey, toFrame, type FrameSpec } from './frames';
@@ -33,6 +42,8 @@ import { Layout } from './layout';
 import { installTapLayer } from './tap';
 import { LeaderboardPanel } from './leaderboard-ui';
 import { MapInput } from './map-input';
+import { CoreEngine } from './core-engine';
+import { newNodeFrame, nodeGroundAxes, overGround, stopOverGround, type Axes, type GroundWorld, type NodeFrame } from './ground';
 import { burnAxes, ManeuverGizmo, type ScreenAxis } from './gizmo';
 import { dragReach, dragSampleIndex, LONG_SEGMENT, sampleIndexAt, type ScreenPt, slideFromSample } from './path-drag';
 import { DOT_TAP_RADIUS, dotUnderTap, isDoubleTap, kindOfLabel, pickTarget, type PickCandidate } from './pick';
@@ -43,8 +54,8 @@ import { formatMet, el } from './dom';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { Labels, type LabelItem } from './labels';
 import type { Placed } from './label-layout';
-import { geocentricLatitudeDeg, LAUNCH_SITES, REPLAY_SAMPLE_STRIDE, WORLD_FINGERPRINT, simulationStartOffset, snapSeparationTime, planErrors, errorCount, type EventKind, type MissionPlan } from './mission-layer';
-import { initialPlan, launchOf, missionById, missionForLoadedPlan, MISSIONS } from './missions';
+import { geocentricLatitudeDeg, LAUNCH_SITES, REPLAY_SAMPLE_STRIDE, WORLD_FINGERPRINT, PHYSICS_MODEL, randomSeed, simulationStartOffset, snapSeparationTime, planErrors, errorCount, type EventKind, type MissionPlan } from './mission-layer';
+import { initialPlan, isHistorical, launchOf, missionById, missionForLoadedPlan, MISSIONS } from './missions';
 import { nodePrecision, nodesOf, separationsOf, stageAt } from './nodes';
 import { orbitAbout, OrbitPanel, type OrbitSource } from './orbit-ui';
 import { ECLIPTIC_POLE } from './orbit-elements';
@@ -59,13 +70,13 @@ import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
 import { PlannerOverlay } from './planner-ui';
 import { ReplayClient } from './replay-client';
-import { brightEnd, burnsFlown, cutSamples, drawnFlight, legRings, legsFrom, splitFlight, vertexAt, type BandLeg } from './ahead';
+import { COAST_LEG, LEG_REVS, bestEstimate, brightEnd, cutSamples, flownOpacity, positionSpread, revolutionTimes, spreadOf, legRings, legsFrom, splitFlight, splitPath, vertexAt, type BandLeg, type PathSplit } from './ahead';
 import { coreReports } from './core-report';
 import { SceneView, UNIT } from './scene';
 import { burnLabel } from './node-names';
 import { loadSaved, parsePlanHash, planHash, save, versionNotice } from './share';
 import { decodeView, encodeView } from './view-hash';
-import { Store, WARP_RATES, type AheadView, type AppState, type ReplayView } from './store';
+import { Store, WARP_RATES, type AppState, type ReplayView } from './store';
 import { isTypingTarget, matchBinding, stepLevel } from './shortcuts';
 import { TimeKeys } from './time-keys';
 import { createFullscreenButton, maybeShowInstallHint, toggleFullscreen } from './fullscreen';
@@ -130,18 +141,15 @@ const urlView = decodeView(params.get('v'));
 const earth = bodyIndex('earth');
 const home = earth >= 0 ? earth : 0;
 
-function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'parked' | 'nodeNames' | 'notice'> {
+function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'now' | 'parked' | 'nodeNames' | 'nodeGround' | 'aims' | 'notice'> {
   const link = parsePlanHash(location.hash, fingerprint);
   const saved = loadSaved();
-  if (link.plan) {
-    const m = missionForLoadedPlan(link.missionId ?? undefined, link.plan);
-    return { missionId: m.missionId, plan: link.plan, parked: [], nodeNames: link.names, notice: [link.mismatch, m.notice].filter(Boolean).join('\n') || null };
-  }
-  if (saved) {
-    const m = missionForLoadedPlan(saved.missionId, saved.plan);
-    return { missionId: m.missionId, plan: saved.plan, parked: saved.parked, nodeNames: saved.names ?? [], notice: [link.error, versionNotice(saved.plan, fingerprint, 'saved'), m.notice].filter(Boolean).join('\n') || null };
-  }
-  return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), parked: [], nodeNames: [], notice: link.error };
+  const from = link.plan ? { missionId: link.missionId ?? undefined, plan: link.plan, parked: [], names: link.names, aims: link.aims, ground: link.ground, source: 'link' as const } : saved ? { ...saved, names: saved.names ?? [], source: 'saved' as const } : null;
+  if (!from) return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), now: null, parked: [], nodeNames: [], nodeGround: [], aims: [], notice: link.error };
+  const open = openPlan(from.plan, fingerprint);
+  const m = missionForLoadedPlan(from.missionId, open.plan);
+  const notes = [link.error, versionNotice(open.plan, fingerprint, from.source), isHistorical(m.missionId) ? null : open.notice, m.notice];
+  return { missionId: m.missionId, plan: open.plan, now: open.now, parked: from.parked, nodeNames: from.names, nodeGround: from.ground ?? [], aims: from.aims ?? [], notice: notes.filter(Boolean).join('\n') || null };
 }
 
 function defaultSecondary(c: number): number {
@@ -162,7 +170,8 @@ function initialTime(): number {
     const c = parseCalendar(p);
     if (c) return calendarToTdb(c);
   }
-  return ed0.plan.epoch + simulationStartOffset(ed0.plan.start) + 60;
+  // Where the flight is; a historical flight (all flown) opens at its start, to be looked through.
+  return isHistorical(ed0.missionId) ? ed0.plan.epoch + simulationStartOffset(ed0.plan.start) : nowT(ed0);
 }
 const focusParam = urlView?.focus ?? params.get('focus');
 const initialFocus = focusParam === 'sc' ? SPACECRAFT : focusParam && bodyIndex(focusParam) >= 0 ? bodyIndex(focusParam) : home;
@@ -171,7 +180,8 @@ const t0 = initialTime();
 
 const store = new Store<AppState>({
   t: t0,
-  paused: urlView ? urlView.paused : params.get('paused') !== '0',
+  // A flight that can still advance opens paused: opening a page must never fire a burn.
+  paused: !flightOver(ed0, null) || (urlView ? urlView.paused : params.get('paused') !== '0'),
   warpIndex: Math.max(0, Math.min(WARP_RATES.length - 1, urlView?.warp ?? Number(params.get('warp') ?? 3))),
   focus: initialFocus,
   frame: initialFrame,
@@ -183,6 +193,8 @@ const store = new Store<AppState>({
   selectedEvent: null,
   replay: null,
   ahead: null,
+  cut: null,
+  spread: null,
   replayStatus: 'idle',
 });
 const editor = new Editor(store, fingerprint);
@@ -255,7 +267,7 @@ const labels = new Labels(overlay, (key, x, y) => {
     return [{ key: it.key, x: p.x, y: p.y }];
   });
   return dotUnderTap(dots, x - rect.left, y - rect.top, touch ? DOT_TAP_RADIUS.touch : DOT_TAP_RADIUS.mouse);
-});
+}, (key) => menuAt(key));
 /** What a single click on a label (or the map near one) does. */
 function labelPick(key: string): void {
   const lay = lastLayout.find((p) => p.key === key);
@@ -270,7 +282,7 @@ function labelPick(key: string): void {
     if (!c) return;
     const t = c.t;
     store.set({ t, paused: true, loadingTarget: t });
-    showTapPop(t - store.get().plan.epoch, at.x, at.y, `${c.ascending ? 'Ascending' : 'Descending'} node: the orbit crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination. A plane change is cheapest here.`);
+    showTapPop(t - store.get().plan.epoch, at.x, at.y, `${c.ascending ? 'Ascending' : 'Descending'} node: the orbit crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination. A plane change is cheapest here.`, lockButtons(key));
     return;
   }
   if (key.startsWith('site:') || key.startsWith('ax') || key.startsWith('lp:')) {
@@ -279,6 +291,7 @@ function labelPick(key: string): void {
     return;
   }
   if (key === 'sc') store.set({ focus: SPACECRAFT });
+  else if (key === 'now') lookAt(nowT(store.get()));
   else if (key.startsWith('node:')) store.set({ selectedNode: Number(key.slice(5)) });
   else if (key.startsWith('burn:')) store.set({ selectedNode: Number(key.split(':')[1]) });
   else if (key.startsWith('sep:')) {
@@ -288,10 +301,10 @@ function labelPick(key: string): void {
     if (m && m.title && document.documentElement.classList.contains('touch')) showTapPop(null, at.x, at.y, m.title);
   } else if (key.startsWith('ev:')) {
     const i = Number(key.slice(3));
-    const ev = drawnFlight(store.get())?.result.events[i];
+    const ev = bestEstimate(store.get())?.result.events[i];
     if (ev) store.set({ selectedEvent: i, t: ev.t, paused: true, loadingTarget: ev.t });
     const x = listed.find((y) => y.index === i);
-    if (x && document.documentElement.classList.contains('touch')) showTapPop(null, at.x, at.y, eventExplain(x, bodyName));
+    if (x) showTapPop(null, at.x, at.y, eventExplain(x, bodyName), lockButtons(key));
   } else store.set({ focus: Number(key) });
 }
 /** Screen position of a label's anchor point (for popovers). */
@@ -304,15 +317,28 @@ function labelPoint(key: string): { x: number; y: number } {
 const siteAndAxisTitles = new Map<string, string>();
 
 function jumpTo(t: number): void {
-  store.set({ loadingTarget: t });
+  store.set({ paused: true, loadingTarget: t });
+}
+/** Move the time cursor (only the cursor: the clock stops, and nothing else changes). */
+function lookAt(t: number): void {
+  store.set({ t, paused: true, loadingTarget: t });
 }
 
-// The drawn flight's trajectory (ahead.ts drawnFlight). Subscribed before the top bar and the panels so they see it updated.
+/** The coast to draw while a burn fires (cut.ts); null when none does. */
+function cutShown(s: AppState): AppState['cut'] {
+  const k = firingBurn(s);
+  return k !== null && s.cut?.k === k && s.cut.plan === bestEstimate(s)?.plan ? s.cut : null;
+}
+
+// The drawn flight's trajectory (ahead.ts bestEstimate). Subscribed before the top bar and the panels so they see it updated.
 let trajectory: Trajectory | null = null;
 store.subscribe((s, p) => {
-  const r = drawnFlight(s);
-  if (r !== drawnFlight(p)) trajectory = r ? trajectoryFrom(toStride7(r.samples)) : null;
-  if (r !== drawnFlight(p) || s.ahead !== p.ahead) trajectoryDirty = true;
+  const r = bestEstimate(s);
+  if (r !== bestEstimate(p)) trajectory = r ? trajectoryFrom(toStride7(r.samples)) : null;
+  if (r !== bestEstimate(p) || s.ahead !== p.ahead) trajectoryDirty = true;
+  // While a burn fires, only the purple line moves (drawCut); when it starts or ends, all of what is ahead is drawn anew.
+  if (cutShown(s)?.k !== cutShown(p)?.k) trajectoryDirty = true;
+  else if (s.cut !== p.cut) viewDirty = true;
 });
 
 /** The Orbit panel's state source; the status line's orbit reads it too (one orbit computation: orbit-ui.ts orbitAbout). */
@@ -338,10 +364,11 @@ const hud = new Hud(
           return pl.epoch + simulationStartOffset(pl.start);
         },
       },
-      { label: 'Now', t: utcMsToTdb(Date.now()) },
+      { label: 'Today', t: utcMsToTdb(Date.now()) },
       { label: 'J2000', t: 0 },
     ],
     spacecraftName: 'Spacecraft',
+    togglePlay: () => togglePlay(),
     status: (s) => statusOf(s, bodyName, (id) => (orbitSrc ? orbitAbout(orbitSrc, s.t, id, 'equator') : null)),
   },
 );
@@ -374,9 +401,21 @@ function dominantBody(tMission: number): string {
   return best ?? BODIES[sunIndex].id;
 }
 
+/** The frame a node added by hand at mission time t starts in: the one in view (ground.ts newNodeFrame). */
+function frameForNewNode(tMission: number): NodeFrame {
+  const s = store.get();
+  const t = s.plan.epoch + tMission;
+  return newNodeFrame(s.frame, dominantBody(tMission), (body) => {
+    const i = bodyIndex(body);
+    const r = soi.get(body);
+    if (r === undefined || !Number.isFinite(r) || !trajectory || !stateAt(trajectory, t, tmpState) || !eph.evaluate(t, tmpPos, null)) return false;
+    return Math.hypot(tmpState[0] - tmpPos[3 * i], tmpState[1] - tmpPos[3 * i + 1], tmpState[2] - tmpPos[3 * i + 2]) < r;
+  });
+}
+
 function shareUrl(): string | null {
   const s = store.get();
-  const h = planHash(s.missionId, s.plan, s.nodeNames);
+  const h = planHash(s.missionId, flightRecord(s), s.nodeNames, s.aims, s.nodeGround);
   return h ? `${location.origin}${location.pathname}${h}&v=${viewParam()}` : null;
 }
 
@@ -397,16 +436,81 @@ function viewParam(): string {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Burns relative to a turning surface (ground.ts): a core engine on this thread flies the short coasts and trial burns
+// behind their axes and "Stop relative to ground", with the ephemeris chunks the page holds. Null until it is made.
+
+let ground: GroundWorld | null = null;
+coreModule().then((m) => CoreEngine.create(m, null)).then((engine) => {
+  const pos = new Float64Array(3 * n), vel = new Float64Array(3 * n);
+  const held = new Set<number>();
+  ground = {
+    engine,
+    cover(ta, tb) {
+      const a = eph.chunkIndex(ta), b = eph.chunkIndex(tb);
+      for (let k = a; k <= b; k++) {
+        if (engine.has(k)) continue;
+        const c = eph.chunk(k);
+        if (!c) return false;
+        engine.addChunk(k, c);
+        held.add(k);
+      }
+      // A few are enough: the ones around the nodes edited lately.
+      for (const k of held) if (held.size > 8 && (k < a || k > b)) { engine.evict(k); held.delete(k); }
+      return true;
+    },
+    body(i, t, out) {
+      if (!eph.evaluate(t, pos, vel)) return false;
+      for (let k = 0; k < 3; k++) { out[k] = pos[3 * i + k]; out[3 + k] = vel[3 * i + k]; }
+      return true;
+    },
+    orient: bodyOrientation,
+  };
+  markersDirty = true;
+  store.set({ fmt: (store.get().fmt ?? 0) + 1 });
+}, (e: unknown) => console.warn('burns relative to the ground: the core did not load:', e instanceof Error ? e.message : e));
+
+/** The flight the axes over the ground come from: the best estimate, as drawn. */
+const knownFlight = () => { const r = bestEstimate(store.get()); return r && { plan: r.plan, samples: r.samples }; };
+/** Axes already worked out for this flight and plan (they are read every frame). */
+let groundMemo: { replay: unknown; plan: unknown; world: unknown; axes: Map<string, Axes | null> } | null = null;
+editor.groundAxes = (plan, i, body) => {
+  const s = store.get();
+  if (!ground) return null;
+  if (!groundMemo || groundMemo.replay !== s.replay || groundMemo.plan !== plan || groundMemo.world !== ground) groundMemo = { replay: s.replay, plan, world: ground, axes: new Map() };
+  const key = `${i}:${body}`;
+  let a = groundMemo.axes.get(key);
+  if (a === undefined) groundMemo.axes.set(key, (a = nodeGroundAxes(ground, knownFlight(), plan, i, body)));
+  return a;
+};
+
 const ui: UiContext = {
   store,
   editor,
   soi,
   dominantBody,
+  frameForNewNode,
   focusBody(id) {
     const i = bodyIndex(id);
     if (i >= 0) store.set({ focus: i });
   },
   shareUrl,
+  overGroundAfter(i) {
+    const s = store.get();
+    const r = bestEstimate(s);
+    const body = s.nodeGround[i];
+    // While an edit's replay is on its way, the flight before it (the panel dims it): a drag's readout follows a moment behind.
+    if (!ground || !body || !r || !trajectory || !sameNodeTimes(r.plan, s.plan)) return null;
+    const flown = r.result.burns[i];
+    const t = r.plan.epoch + r.plan.burns[i].start + (flown?.burnTime ?? 0);
+    // (A burn the flight never reached has a time of zero.)
+    return flown?.burnTime > 0 && stateAt(trajectory, t, tmpState) ? overGround(ground, body, tmpState, t) : null;
+  },
+  stopOverGround(i) {
+    const s = store.get();
+    const body = s.nodeGround[i];
+    return ground && body ? stopOverGround(ground, knownFlight(), s, i, body) : { ok: false, reason: 'unknown' };
+  },
   openPlanner(tab, node) {
     planner.open(tab, node ?? null);
   },
@@ -469,7 +573,7 @@ layout.add(viewOptions.root, 'view', 'right');
 layout.add(nodesPanel.root, 'nodes', 'right');
 layout.add(eventsPanel.root, 'events', 'right');
 const orbitMass = (t: number): number => {
-  const r = drawnFlight(store.get());
+  const r = bestEstimate(store.get());
   if (!r) return NaN;
   const sm = r.samples;
   const N = sm.length / REPLAY_SAMPLE_STRIDE;
@@ -511,6 +615,13 @@ const timeline = new Timeline(store, {
 });
 layout.bottom.prepend(timeline.root);
 // Above the timeline: the orbit at the cursor as one line (wide mode; CSS hides it elsewhere) and the map legend.
+const clockBar = new ClockBar(store, {
+  lookAtNow: () => lookAt(nowT(store.get())),
+  rewind: () => rewindTo(store.get().t - store.get().plan.epoch),
+  fire: () => togglePlay(),
+  correct: () => planner.open('course'),
+});
+layout.bottom.prepend(clockBar.root);
 const legend = new MapLegend(store);
 const mapStrip = el('div', { className: 'map-strip' }, orbitPanel.strip, legend.root);
 layout.bottom.prepend(mapStrip);
@@ -556,37 +667,13 @@ document.addEventListener('visibilitychange', () => {
 
 /** The latest full (not preview) replay delivered: a drag preview draws its trajectory up to the edited burn. */
 let lastFullReplay: AppState['replay'] = null;
-/** What is ahead of the cursor in the latest plan flown, by the number of burns behind it (ahead.ts), kept so scrubbing back needs no new flights. */
-interface AheadSet {
-  view: AheadView;
-  band: readonly BandLeg[];
-  /** The band as last drawn, and what it was drawn for. */
-  drawn: { key: string; legs: readonly BandLeg[]; lines: AnchoredSegment[]; fills: ConeMesh[] } | null;
-}
-const aheadSets = new Map<number, AheadSet>();
-let aheadPlan: MissionPlan | null = null;
-const AHEAD_SETS_MAX = 6;
-/** The band on the map: the burn it starts at and its legs, or null. */
-let bandShown: { k: number; legs: readonly BandLeg[] } | null = null;
+/** The error band around the latest flight's planned path, from its burn k on (ahead.ts), and as last drawn (and what it was drawn for). */
+let band: { of: ReplayView; plan: MissionPlan; k: number; legs: readonly BandLeg[]; done: boolean; drawn: { key: string; legs: readonly BandLeg[] } & BandMeshes | null } | null = null;
+/** The band on the map: the burn it starts at, its legs, and the plan and frame it was drawn for; or null. */
+let bandShown: { k: number; legs: readonly BandLeg[]; plan: MissionPlan; view: string } | null = null;
 let bandDirty = true;
 /** Per leg's burn, the end of its bright stretch (absolute s; rebuildTrajectory). */
 const legBright = new Map<number, number>();
-
-/** Make `ahead` follow the time cursor: past a burn (or back before one) its flights start from there. */
-function syncAhead(): void {
-  const s = store.get();
-  const r = lastFullReplay;
-  if (!r || s.replay?.plan !== r.plan || s.replay.preview !== null || dragPreview.burn !== null) return;
-  const k = burnsFlown(r.plan, s.t);
-  if (k === (s.ahead?.k ?? r.plan.burns.length)) return;
-  if (k >= r.plan.burns.length) store.set({ ahead: null });
-  else {
-    const have = aheadPlan === r.plan ? aheadSets.get(k) : undefined;
-    if (have) store.set({ ahead: have.view });
-  }
-  // Also when it is known: drag previews resume from the worker's latest flights.
-  replayClient.requestAhead(k);
-}
 
 /**
  * Drag preview (gizmo axis drag on burn `burn`; replay-client.ts requestPreview): the slices of the newest edit
@@ -596,6 +683,11 @@ const dragPreview = {
   burn: null as number | null, used: false, slices: [] as Float64Array[], from: NaN, plan: null as MissionPlan | null, t: NaN, raf: 0,
   /** The samples last drawn: their part past the newest preview's end is kept (the far revolutions do not blink away). */
   drawn: null as Float64Array | null,
+  /** The preview has flown to the end of the flight: nothing of an older line is left. */
+  done: false,
+  /** The events found on its slices (live-events.ts), and the ones last shown. */
+  live: new LiveEvents(BODIES.map((b) => ({ id: b.id, refRadius: b.refRadius, atmosphere: ATMOSPHERE_HEIGHT[b.id] ?? 0 })), (t, which, p, v) => eph.evaluateBodies(t, which, p, v)),
+  events: [] as readonly TrajectoryEvent[],
   /** When the preview in flight was posted (performance.now), whether it is still flying, and a newer edit waits. */
   sent: 0, flying: false, pending: false, timer: 0 as ReturnType<typeof setTimeout> | 0,
 };
@@ -616,6 +708,22 @@ function sendPreview(): void {
   replayClient.requestPreview(s.plan, s.missionId, dragPreview.burn);
 }
 
+/** The flight's last sample at or before t: where a preview from there goes on. */
+function sampleBefore(r: AppState['replay'], t: number): Float64Array | null {
+  if (!r) return null;
+  const S = REPLAY_SAMPLE_STRIDE;
+  let lo = 0, hi = r.samples.length / S;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (r.samples[m * S] <= t) lo = m + 1; else hi = m; }
+  return lo > 0 ? r.samples.subarray((lo - 1) * S, lo * S) : null;
+}
+/** How near the craft must be to each body for its events to be listed (events-view.ts listEvents). */
+const eventReach = () => {
+  const always = [...eventTargets(), BODIES[nodeCenter()].id];
+  return BODIES.map((b) => (always.includes(b.id) ? Infinity : 10 * (soi.get(b.id) ?? Infinity)));
+};
+/** The spheres whose crossings the replay reports: the mission's, else the sandbox's. */
+const eventSpheres = () => { const def = missionById(store.get().missionId)?.def; return def ? def.spheres ?? [] : sandboxSpheres() ?? []; };
+
 /** The edited burns flown for their planned durations (the base replay's own times are for the old plan). */
 function previewBurns(base: NonNullable<AppState['replay']>, plan: MissionPlan, burn: number): NonNullable<AppState['replay']>['result'] {
   const burns = base.result.burns.map((b, k) => (k < burn || !plan.burns[k] ? b : { ...b, burnTime: plan.burns[k].duration }));
@@ -624,12 +732,9 @@ function previewBurns(base: NonNullable<AppState['replay']>, plan: MissionPlan, 
 
 function flushPreview(): void {
   dragPreview.raf = 0;
-  const scored = lastFullReplay;
+  const base = lastFullReplay; // the flight the preview continues
   const plan = dragPreview.plan;
-  if (dragPreview.burn === null || !scored || !plan) return;
-  // The flight the preview continues: the planned one (its burns ahead fly as commanded, and so do the preview's).
-  const set = aheadPlan === null ? undefined : aheadSets.get(store.get().ahead?.k ?? -1);
-  const base = set?.view.flight ?? scored;
+  if (dragPreview.burn === null || !base || !plan) return;
   const S = REPLAY_SAMPLE_STRIDE;
   const bs = base.samples;
   let n = 0;
@@ -646,7 +751,7 @@ function flushPreview(): void {
   // Past the newest preview's end, the last drawn line (one edit older) until this preview gets there.
   const prev = dragPreview.drawn;
   let out = samples;
-  if (prev && len >= S) {
+  if (prev && len >= S && !dragPreview.done) {
     const end = samples[len - S];
     let k = prev.length;
     while (k >= S && prev[k - S] > end) k -= S;
@@ -657,16 +762,29 @@ function flushPreview(): void {
     }
   }
   dragPreview.drawn = out;
-  const view = { ...base, plan, result: previewBurns(base, plan, dragPreview.burn), samples: out, evaluation: null, preview: dragPreview.t - plan.epoch };
-  // The coast with no burns ahead does not depend on them; an edit of a burn behind the cursor moves it (hidden till the drag ends).
-  const ahead = set ? { ...set.view, plan, flight: view, coast: dragPreview.burn >= set.view.k ? set.view.coast : null } : null;
-  store.set({ replay: view, ahead, replayStatus: 'running' });
+  dragPreview.events = previewEvents(base.result.events, dragPreview.from, dragPreview.live.events, dragPreview.done ? Infinity : dragPreview.t, dragPreview.events);
+  const view = { ...base, plan, result: { ...previewBurns(base, plan, dragPreview.burn), events: dragPreview.events }, samples: out, evaluation: null, preview: dragPreview.t - plan.epoch };
+  // The coast with no burns ahead does not depend on them (a flown burn cannot be dragged).
+  const { ahead: a, cut } = store.get();
+  store.set({ replay: view, ahead: a && { ...a, plan }, cut: cut && { ...cut, plan }, replayStatus: 'running' });
 }
+
+/** A run's own cut is as old as its request: one the page has asked for since, of the same burn, is further on. */
+function newerCut(old: AppState['cut'], cut: AppState['cut']): AppState['cut'] {
+  return old && cut && old.plan === cut.plan && old.k === cut.k && old.t >= cut.t && old.t <= nowMet(store.get()) + 1 ? old : cut;
+}
+/** A plan whose cut could not be flown: not asked for again. */
+let cutFailed: MissionPlan | null = null;
 
 const replayClient = new ReplayClient(eph, {
   onPreview(d) {
     if (dragPreview.burn === null) return;
-    if (d.first) dragPreview.slices = [];
+    if (d.first) {
+      dragPreview.slices = [];
+      dragPreview.live.begin(sampleBefore(lastFullReplay, d.from), eventReach());
+    }
+    dragPreview.live.add(d.samples, eventSpheres(), d.done && d.t < d.plan.epoch + d.plan.duration - 1e-3);
+    dragPreview.done = d.done;
     dragPreview.slices.push(d.samples);
     dragPreview.from = d.from;
     dragPreview.plan = d.plan;
@@ -676,39 +794,32 @@ const replayClient = new ReplayClient(eph, {
     if (d.done) dragPreview.flying = false;
     if (dragPreview.pending && (d.done || performance.now() - dragPreview.sent >= PREVIEW_RUN_MS)) sendPreview();
   },
-  flown: (plan) => burnsFlown(plan, store.get().t),
-  onPlanned(d) {
-    if (aheadPlan !== d.plan) {
-      aheadSets.clear();
-      aheadPlan = d.plan;
-    }
-    // Flown before (asked again for the worker's sake, or an undo): the same flights, with their band.
-    let set = aheadSets.get(d.k);
-    if (!set) {
-      const flight: ReplayView = { plan: d.plan, result: d.result, evaluation: null, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: null };
-      set = { view: { plan: d.plan, missionId: d.missionId, k: d.k, flight, coast: d.coast }, band: [], drawn: null };
-      if (aheadSets.size >= AHEAD_SETS_MAX) aheadSets.delete(aheadSets.keys().next().value!);
-      aheadSets.set(d.k, set);
-    }
-    if (!d.scored || burnsFlown(d.plan, store.get().t) === d.k) store.set({ ahead: set.view });
-  },
   onBand(d) {
-    const set = aheadPlan === d.plan ? aheadSets.get(d.k) : undefined;
-    if (!set || d.legs.length <= set.band.length) return;
-    set.band = d.legs;
+    if (lastFullReplay?.plan !== d.plan) return;
+    // Until it is whole, the band of the flight before stays (tracking refines the same plan's: no blinking).
+    if (!d.done && band?.plan === d.plan && (band.of !== lastFullReplay || d.legs.length <= band.legs.length)) return;
+    band = { of: lastFullReplay, plan: d.plan, k: d.k, legs: d.legs, done: d.done, drawn: null };
+    if (d.done) {
+      store.set({ spread: d.spread });
+      markersDirty = true;
+    }
     bandDirty = true;
     viewDirty = true;
   },
   onResult(d) {
-    const view: ReplayView = { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: d.preview };
+    const view: ReplayView = { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: d.preview, tracking: d.tracking };
     if (d.preview === null) lastFullReplay = view;
-    const ahead = store.get().ahead;
     store.set({
       replay: view,
-      // No planned flight came before it: nothing is ahead (or it is a cut preview of a long flight, drawn as it is).
-      ahead: ahead?.plan === d.plan && d.preview === null ? ahead : null,
+      ...(store.get().replay?.plan === d.plan ? {} : { spread: null }),
+      ahead: d.ahead && { plan: d.plan, ...d.ahead },
+      cut: newerCut(store.get().cut, d.cut && { plan: d.plan, asked: false, banded: false, ...d.cut }),
       replayStatus: d.stale || d.preview !== null ? 'running' : store.get().replayStatus,
     });
+  },
+  onCut(plan, cut) {
+    if (!cut) cutFailed = plan;
+    else if (bestEstimate(store.get())?.plan === plan) store.set({ cut: { plan, asked: true, banded: cutBanded, ...cut } });
   },
   onChunk(k, coeffs) {
     if (eph.install(k, coeffs)) {
@@ -744,7 +855,7 @@ function planChanged(): void {
         dragPreview.pending = true;
         if (!dragPreview.timer) dragPreview.timer = setTimeout(sendPreview, PREVIEW_RUN_MS - age);
       }
-    } else replayClient.request(s.plan, s.missionId);
+    } else replayClient.request(s.plan, s.missionId, nowMet(s));
   }
   else store.set({ replayStatus: 'idle' });
   saveSoon();
@@ -756,7 +867,7 @@ function saveSoon(): void {
   saveTimer = setTimeout(() => {
     saveTimer = null;
     const st = store.get();
-    save(st.missionId, st.plan, st.parked, st.nodeNames);
+    save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround);
     // The address bar moved to a hash the app has not handled yet (a link pasted or navigated to, whose hashchange
     // event is still queued): writing now would overwrite the link before the listener below sees it (#27).
     if (location.hash !== knownHash) return;
@@ -764,11 +875,22 @@ function saveSoon(): void {
   }, 250);
 }
 
+/** Save and update the address at once: after a burn fires or a rewind (a reload must not draw another error), and on leaving. */
+function saveNow(): void {
+  if (saveTimer !== null) clearTimeout(saveTimer);
+  saveTimer = null;
+  const st = store.get();
+  save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround);
+  writeHash();
+}
+addEventListener('pagehide', saveNow);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
+
 /** Put the plan and the current view in the address bar (no history entry); nothing while the plan is invalid. */
 function writeHash(): void {
   if (location.hash !== knownHash) return;
   const st = store.get();
-  const h = planHash(st.missionId, st.plan, st.nodeNames);
+  const h = planHash(st.missionId, flightRecord(st), st.nodeNames, st.aims, st.nodeGround);
   if (!h) return;
   const full = `${h}&v=${viewParam()}`;
   if (location.hash !== full) {
@@ -780,13 +902,19 @@ function writeHash(): void {
 // The view (camera, time cursor, focus, frame, selection) follows the address bar once it holds still for a
 // moment (~300 ms); while playing, the moving time cursor is written about once a second.
 let lastView = '';
+let savedNow: number | null = store.get().now;
 let viewTicks = 0;
 setInterval(() => {
   const v = viewParam();
   const playing = !store.get().paused;
   if (v === lastView || (playing && ++viewTicks >= 3)) {
     viewTicks = 0;
-    if (saveTimer === null) writeHash();
+    if (saveTimer === null) {
+      const st = store.get();
+      if (st.now !== savedNow) save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround);
+      savedNow = st.now;
+      writeHash();
+    }
   }
   lastView = v;
 }, 300);
@@ -797,7 +925,7 @@ setInterval(() => {
 // even a manual reload lost it. Load the link the way a fresh page does: drop the pending save and reload.
 addEventListener('hashchange', () => {
   const s = store.get();
-  const h = planHash(s.missionId, s.plan, s.nodeNames);
+  const h = planHash(s.missionId, flightRecord(s), s.nodeNames, s.aims, s.nodeGround);
   if (new URLSearchParams(location.hash.slice(1)).get('p') === null || location.hash === h || (h !== null && location.hash.startsWith(`${h}&v=`) && location.hash.slice(h.length + 3) === viewParam())) {
     knownHash = location.hash;
     return;
@@ -814,11 +942,14 @@ store.subscribe((s, p) => {
     store.set({ t: s.plan.epoch + met, loadingTarget: s.plan.epoch + met });
   }
   if (s.plan !== p.plan || s.missionId !== p.missionId) planChanged();
-  else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames) saveSoon();
-  if (s.nodeNames !== p.nodeNames) markersDirty = true;
+  else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.aims !== p.aims) saveSoon();
+  if (s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround) markersDirty = true;
   if (s.selectedEvent !== p.selectedEvent || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation) markersDirty = true;
 });
-store.subscribe((s, p) => { if (s.t !== p.t || s.replay !== p.replay || s.ahead !== p.ahead) syncAhead(); });
+store.subscribe((s, p) => {
+  // A burn fired, or seeds were discarded: keep that before anything else happens.
+  if (s.plan !== p.plan && burnsIgnited(s.plan) !== burnsIgnited(p.plan)) saveNow();
+});
 planChanged();
 // The ascent preview (planAscent: the vehicle panel, stage figures, the staging check) runs in the
 // Rust core on this thread (core-ascent.ts), from the module the page compiles once. Until the
@@ -850,13 +981,15 @@ tapPop.hidden = true;
 hudRoot.append(tapPop);
 let tapPick: { t: number; x: number; y: number } | null = null;
 function hideTapPop(): void {
+  popKey = null;
   tapPop.hidden = true;
   tapPick = null;
   hoverHide();
 }
 /** Popover at a screen point: a sentence (optional) and, for a trajectory time t (mission time), its readout and "Add node here". */
-function showTapPop(t: number | null, x: number, y: number, text?: string): void {
+function showTapPop(t: number | null, x: number, y: number, text?: string, extra: HTMLElement[] = []): void {
   tapPick = t === null ? null : { t, x, y };
+  if (!extra.length) popKey = null;
   const kids: HTMLElement[] = [];
   const head = el('div', { className: 'tp-head' });
   const close = el('button', { className: 'tp-close', type: 'button', textContent: '✕', ariaLabel: 'Dismiss' });
@@ -874,6 +1007,16 @@ function showTapPop(t: number | null, x: number, y: number, text?: string): void
       );
       kids.push(dl);
     }
+    const past = t < nowMet(store.get()) - 0.06;
+    if (past) {
+      kids.push(el('div', { className: 'tp-text', textContent: 'Already flown: a burn can only be planned ahead of now.' }));
+      const rw = el('button', { className: 'btn tp-rewind', type: 'button', textContent: 'Rewind to here', title: REWIND_HINT });
+      rw.onclick = () => {
+        hideTapPop();
+        rewindTo(t);
+      };
+      if (!isHistorical(store.get().missionId)) kids.push(rw);
+    }
     const add = el('button', { className: 'btn primary tp-add', type: 'button', ariaLabel: 'Add node here' });
     add.append(el('span', { textContent: 'Add node here' }));
     const kbd = el('kbd', { className: 'tp-kbd', textContent: 'N' });
@@ -884,8 +1027,9 @@ function showTapPop(t: number | null, x: number, y: number, text?: string): void
       hideTapPop();
       if (p) addNodeAt(p.t);
     };
-    kids.push(add);
+    if (!past) kids.push(add);
   }
+  kids.push(...extra);
   tapPop.replaceChildren(...kids);
   tapPop.hidden = false;
   placeTapPop(x, y);
@@ -912,10 +1056,17 @@ const mapInput = new MapInput(canvas, {
   },
   // A click never adds a node: on the trajectory it picks that point (select, then "Add node here" or N / Enter);
   // near a marker it goes to the marker, by the same precedence as a double click (pick.ts). Bodies have no single-click action.
+  menu: (x, y, type) => mapMenu(x, y, type !== 'mouse'),
   tap: (x, y, type) => mapTap(x, y, type),
   doubleTap: (x, y, type) => focusAt(x, y, type !== 'mouse'),
 });
 
+/** Right click on the map: the event marker there, else a cluster that may hold one. */
+function mapMenu(x: number, y: number, touch: boolean): void {
+  const near = candidatesAt(x, y, touch, false);
+  const c = pickTarget(near.filter((q) => /^(ev|pn):/.test(q.key))) ?? pickTarget(near.filter((q) => q.kind !== 'trajectory'));
+  if (c) menuAt(c.key);
+}
 function mapTap(x: number, y: number, type: string): void {
     const c = pickTarget(candidatesAt(x, y, type !== 'mouse', false));
     if (!c || c.kind === 'trajectory') labels.expanded = null; // a tap away from an expanded cluster folds it
@@ -1124,7 +1275,7 @@ function dragTrajectory(x: number, y: number, fromT: number, prevX: number, prev
 
 /** The point's mission time, distance from its reference body, speed relative to it ("12,345 m/s") and that body's name. */
 function pointParts(tm: number): { time: string; dist: string | null; speed: string; body: string } {
-  const r = drawnFlight(store.get());
+  const r = bestEstimate(store.get());
   const t = (r?.plan.epoch ?? store.get().plan.epoch) + tm;
   const st = new Float64Array(6);
   const bp = new Float64Array(3 * n);
@@ -1197,12 +1348,14 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 // In-map maneuver gizmo on the selected node (gizmo.ts): axis handles change delta-v, the center grip the burn time.
-const gizmo = new ManeuverGizmo({
+const gizmo: ManeuverGizmo = new ManeuverGizmo({
+  menu: (x, y) => mapMenu(x, y, false),
   node(i) {
     const plan = store.get().plan;
     const info = nodesOf(plan)[i];
     const x = info?.node;
-    return x ? { dv: x.dv, t: x.t, inertial: x.frame.kind === 'inertial', precision: nodePrecision(plan, info).total } : null;
+    const over = !!store.get().nodeGround[i];
+    return x ? { dv: editor.shownDv(i) ?? x.dv, t: x.t, inertial: !over && x.frame.kind === 'inertial', ground: over, groundSpeed: over ? groundSpeedText(ui.overGroundAfter(i)) : undefined, precision: nodePrecision(plan, info).total } : null;
   },
   gesture(open) {
     // One drag, one undo step: seal before (never merge with an earlier edit) and after (nor with a later one).
@@ -1218,6 +1371,7 @@ const gizmo = new ManeuverGizmo({
       dragPreview.used = false;
       dragPreview.slices = [];
       dragPreview.drawn = null;
+      dragPreview.events = [];
       dragPreview.flying = false;
       dragPreview.pending = false;
       if (dragPreview.timer) clearTimeout(dragPreview.timer);
@@ -1226,7 +1380,7 @@ const gizmo = new ManeuverGizmo({
       dragPreview.raf = 0;
       replayClient.endPreview();
       const s = store.get();
-      if (used && errorCount(planErrors(s.plan)) === 0) replayClient.request(s.plan, s.missionId);
+      if (used && errorCount(planErrors(s.plan)) === 0) replayClient.request(s.plan, s.missionId, nowMet(s));
     }
     hideTapPop();
   },
@@ -1240,11 +1394,11 @@ const gizmo = new ManeuverGizmo({
     // Node i flies burn i (nodesOf): its edits are previewed from that burn on.
     dragPreview.burn = i;
     bandDirty = true; // hidden while dragging: it is the old plan's
-    editor.updateNode(i, { dv: [dv[0], dv[1], dv[2]] }, 'gizmo');
+    editor.setDv(i, [dv[0], dv[1], dv[2]], 'gizmo');
   },
   timeAt(x, y, drag) {
     const hit = drag ? dragTrajectory(x, y, drag.t, drag.px, drag.py, drag.zoomed) : (() => { const t = pickTrajectory(x, y, 80); return t === null ? null : { t, at: null }; })();
-    return hit === null || hit.t < simulationStartOffset(store.get().plan.start) ? null : hit;
+    return hit === null || hit.t < nowMet(store.get()) ? null : hit;
   },
   pathAt: (t, zoomed) => trajectoryScreenAt(t, !zoomed, zoomed),
   setTime(i, t) {
@@ -1258,8 +1412,111 @@ const gizmo = new ManeuverGizmo({
 });
 hudRoot.append(gizmo.root);
 
+/** Play or pause. Playing first brings the cursor back to now, and at an ignition it fires the burn. A finished flight is only looked through again, from the cursor on. */
+function togglePlay(): void {
+  const s = store.get();
+  fireNext = false;
+  if (!s.paused) return store.set({ paused: true });
+  if (flightOver(s, bestEstimate(s))) return store.set({ paused: false });
+  if (errorCount(planErrors(s.plan)) > 0) return store.set({ notice: 'Fix the plan\'s errors (see the nodes / start panels) before flying on.' });
+  if (s.plan.model !== PHYSICS_MODEL || s.plan.data !== fingerprint) return store.set({ notice: versionNotice(s.plan, fingerprint, 'saved') });
+  hideTapPop();
+  const t = nowT(s);
+  fireNext = atIgnition(s);
+  store.set({ t, paused: false, loadingTarget: eph.covers(t) ? null : t });
+}
+
+/** The player played on from an ignition: the burn fires as soon as the flight to it is known (flightSettled). */
+let fireNext = false;
+
+/** Whether the flight shown is the current plan's, whole: the clock waits for it (it may end early, or have a new error). */
+function flightSettled(): boolean {
+  const s = store.get();
+  const r = bestEstimate(s);
+  return !!r && r.plan === s.plan && r.preview === null && s.replayStatus === 'idle';
+}
+
+/** Tracking has found out more than the flight shown has in it (tracking.ts), or sees the craft fly on past where that one ends. */
+function trackingBehind(): boolean {
+  const s = store.get();
+  const r = bestEstimate(s);
+  if (!r?.tracking || r.plan !== s.plan || r.preview !== null) return false;
+  const now = nowMet(s);
+  return now > r.result.finalT - r.plan.epoch + 1e-3 || levelsAt(r.tracking, now).some((l, i) => l !== r.tracking!.base[i]);
+}
+
+/** The estimate is flown again at most this often (ms), and, up to the second time, not before the last one's band is drawn. */
+const TRACK_EVERY_MS = 500;
+const TRACK_BAND_MS = 1000;
+let trackedAt = -Infinity;
+/** Fly the flight shown again once tracking has found out more. The clock does not wait for it. */
+function updateTracking(now: number): void {
+  if (dragPreview.burn !== null || !replayClient.idle || !trackingBehind()) return;
+  const age = now - trackedAt;
+  if (age < TRACK_EVERY_MS || (age < TRACK_BAND_MS && !(band?.of === lastFullReplay && band?.done))) return;
+  trackedAt = now;
+  const s = store.get();
+  replayClient.requestUpdate(s.plan, s.missionId, nowMet(s));
+}
+
+/** While a burn fires, its purple line is flown again at most this often (ms), and not for less than this share of the burn while playing. */
+const CUT_EVERY_MS = 50;
+const CUT_SHARE = 1e-3;
+/** A burn that passes in less than this (s, at the warp it plays at) is drawn without the band. */
+const CUT_BAND_S = 4;
+let cutBanded = false;
+let cutAt = -Infinity;
+/** Keep the coast "if the engine shut down now" (cut.ts) with the clock: one request at a time, the last one drawn before the next. */
+function updateCut(now: number): void {
+  const s = store.get();
+  const k = firingBurn(s);
+  const r = bestEstimate(s);
+  if (k === null || !flightSettled() || !r || cutFailed === s.plan || !cutDrawn()) return;
+  const b = s.plan.burns[k];
+  const met = nowMet(s);
+  let t = met;
+  if (s.cut?.plan === s.plan && s.cut.k === k) {
+    const off = Math.abs(met - s.cut.t);
+    // Paused: exactly now, with its band.
+    if (s.paused ? off < 1e-3 && s.cut.banded : now - cutAt < CUT_EVERY_MS || off < CUT_SHARE * b.duration) return;
+  }
+  // By the time it is drawn, the clock is further on.
+  if (!s.paused) t = Math.min(b.start + b.duration, met + WARP_RATES[s.warpIndex] * (cutLag / 1000));
+  const T = s.plan.epoch + met;
+  const period = periodAt(T);
+  const end = drawnEnd(viewSettings, T, period, s.plan.epoch + s.plan.duration).t;
+  // Its band takes several flights more: a burn that is over in a moment does without, for a line that moves smoothly.
+  const banded = s.paused || b.duration / WARP_RATES[s.warpIndex] > CUT_BAND_S;
+  if (!replayClient.requestCut(t, banded ? Math.max(end, T + LEG_REVS * (period || 0)) : null)) return;
+  cutBanded = banded;
+  cutAt = now;
+}
+/** Request to drawn, ms (running mean). */
+let cutLag = 40;
+
+/** Advance the clock by `dt` s of flight; the cursor goes with it. It stops at every ignition and at the flight's end. */
+function advanceClock(dt: number): void {
+  const s = store.get();
+  if (!flightSettled()) return;
+  if (fireNext) {
+    fireNext = false;
+    if (atIgnition(s)) return editor.ignite();
+  }
+  const a = advance(s, dt, bestEstimate(s));
+  const t = s.plan.epoch + a.now;
+  const ready = eph.covers(t);
+  store.set({ now: a.now, ...(ready ? { t } : { loadingTarget: t }), ...(a.stop ? { paused: true } : {}) });
+  if (a.stop) saveSoon();
+}
+
+/** Rewind the clock to mission time t; the cursor goes with it. */
+function rewindTo(t: number): void {
+  editor.rewind(t);
+  saveNow();
+}
+
 function addNodeAt(t: number): void {
-  editor.addNode(Math.round(t * 10) / 10, { kind: 'orbital', body: dominantBody(t) });
+  editor.addNode(Math.round(t * 10) / 10, frameForNewNode(t));
 }
 
 const timeKeys = new TimeKeys(store, () => timeline.flightSpan());
@@ -1291,12 +1548,20 @@ window.addEventListener('keydown', (e) => {
       return;
     case 'deleteNode': e.preventDefault(); if (i !== null) editor.removeNode(i); return;
     case 'help': hud.showKeys(); return;
+    case 'lockLabel': {
+      const row = (e.target as HTMLElement).closest?.<HTMLElement>('[data-marker]')?.dataset.marker;
+      const key = row ?? popKey ?? (s.selectedEvent !== null ? `ev:${s.selectedEvent}` : null);
+      if (key) toggleLock(key);
+      return;
+    }
+    case 'unlockAll': unlockAll(); return;
     case 'fullscreen': if (fullscreenBtn) { e.preventDefault(); void toggleFullscreen(); } return;
     case 'clearSelection':
       hideTapPop();
       store.set({ selectedNode: null, selectedSeparation: null, selectedEvent: null });
       return;
-    case 'togglePlay': e.preventDefault(); store.set({ paused: !s.paused }); return;
+    case 'togglePlay': e.preventDefault(); togglePlay(); return;
+    case 'lookAtNow': e.preventDefault(); lookAt(nowT(s)); return;
     case 'warpSlower': hud.stepWarp(-1); return;
     case 'warpFaster': hud.stepWarp(1); return;
     case 'timeBack': e.preventDefault(); timeKeys.press(-1); return;
@@ -1448,7 +1713,7 @@ function glowPeriod(i: number, c: number | null): number {
 const GLOW_ORBIT_SAMPLES = 600;
 /** The glow of the trajectory as drawn, from the craft's osculating period about its dominant body along it. */
 function craftGlow(path: FramePath): LineGlow | null {
-  const r = drawnFlight(store.get());
+  const r = bestEstimate(store.get());
   const times = path.times;
   const end = drawn.faintRest ? Infinity : drawn.t;
   const last = Math.min(times.length - 1, vertexAt(times, end) + 1);
@@ -1478,16 +1743,24 @@ function brightAndFaint(path: FramePath, a: number, b: number, end: number, brig
   faint.push(...cut(m, end));
 }
 
+/** Ignition and cutoff (absolute s) of each burn arc drawn, in order. */
+let arcTimes: [number, number][] = [];
+/** When each revolution of the flight ends (absolute s). */
+let flownRevs: number[] = [];
+/** Tests: how the path is split, and how bright its flown part away from the cursor and each burn arc are. */
+let pathShown: { split: PathSplit; flown: number; arcs: number[] } | null = null;
+
 /** Rebuild the trajectory, burn arcs and markers in the current frame. */
 function rebuildTrajectory(frame: FrameSpec): void {
   const s = store.get();
-  const r = drawnFlight(s);
+  const r = bestEstimate(s);
   trajectoryCoverage = coverageVersion;
   bandDirty = true;
   legBright.clear();
   if (!r || !trajectory || trajectory.n < 2) {
     scene.setTrajectory(null);
-    scene.setAhead([], [], [], []);
+    scene.setPlanned([], []);
+    scene.setCoast([], []);
     orbitGlow.set(n, null);
     scene.setBurnArcs(null);
     trajectoryPathCache = null;
@@ -1501,40 +1774,56 @@ function rebuildTrajectory(frame: FrameSpec): void {
   const glow = glowOn ? craftGlow(path) : null;
   orbitGlow.set(n, glow);
   // Green and purple up to the first burn ahead (split at the cursor each frame); blue from its ignition on.
-  const k = s.ahead?.k ?? Infinity;
-  const tBurn = k < r.plan.burns.length ? r.plan.epoch + r.plan.burns[k].start : Infinity;
+  // While a burn fires, what is ahead starts with the rest of it: blue from now (setTrajectoryFiring up to its cutoff), and
+  // purple is the coast if it shut down now, drawn on its own as the clock runs (drawCut).
+  const firing = cutShown(s);
+  const k = firing?.k ?? s.ahead?.k ?? Infinity;
+  const cutoffOf = (i: number) => r.plan.epoch + r.plan.burns[i].start + (r.result.burns[i]?.burnTime ?? r.plan.burns[i].duration);
+  const tBurn = firing ? cutoffOf(firing.k) : k < r.plan.burns.length ? r.plan.epoch + r.plan.burns[k].start : Infinity;
   burnVertex = splitFlight(path.times, -Infinity, tBurn).burn;
   scene.setTrajectory(anchorSegments(path.points.subarray(0, 3 * burnVertex + 3), UNIT, 256, glow?.data.subarray(0, 3 * burnVertex + 3)));
   const planned: AnchoredSegment[] = [], plannedFaint: AnchoredSegment[] = [], coast: AnchoredSegment[] = [], coastFaint: AnchoredSegment[] = [];
+  let coastBright = -Infinity;
   if (Number.isFinite(tBurn)) {
     const legs = legsFrom(r.plan, k, r.result.finalT);
     legs.forEach((leg, i) => {
       const lastLeg = i === legs.length - 1;
-      const cutoff = leg.t0 + (r.result.burns[leg.burn]?.burnTime ?? r.plan.burns[leg.burn].duration);
+      const cutoff = cutoffOf(leg.burn);
       const end = viewSettings.brightAll && !lastLeg ? leg.t1 : lastLeg ? Math.min(leg.t1, drawn.t) : brightEnd(leg, cutoff, periodAt(Math.min(cutoff, leg.t1)));
       legBright.set(leg.burn, end);
-      const a = vertexAt(path.times, leg.t0 + 1e-6);
+      const a = vertexAt(path.times, (leg.burn === firing?.k ? cutoff : leg.t0) + 1e-6);
       const z = lastLeg ? path.times.length - 1 : vertexAt(path.times, leg.t1 + 1e-6);
       const b = end >= leg.t1 ? z : vertexAt(path.times, end) + 1;
       brightAndFaint(path, a, b, lastLeg && !drawn.faintRest ? Math.min(z, b) : z, planned, plannedFaint, glow?.data);
     });
-    const c = s.ahead?.coast;
+    const c = firing ? null : s.ahead?.coast;
     const tr = c && trajectory.data[(trajectory.n - 1) * SAMPLE_STRIDE] > tBurn ? trajectoryFrom(toStride7(c)) : null;
     if (tr && tr.n >= 2) {
       const p = trajectoryPath(ctx, frame, tr);
       const z = p.times.length - 1;
       if (z > 0) {
         const span = drawnEnd(viewSettings, tBurn, periodAt(tBurn), p.times[z]);
+        coastBright = span.t;
         const b = span.t >= p.times[z] ? z : vertexAt(p.times, span.t) + 1;
         brightAndFaint(p, vertexAt(p.times, tBurn + 1e-6), b, span.faintRest ? z : b, coast, coastFaint);
       }
     }
   }
-  scene.setAhead(planned, plannedFaint, coast, coastFaint);
+  // The band around the purple line: as far as that is drawn bright, and at least the next revolutions from now.
+  const tNow = nowT(s);
+  const reach = Number.isFinite(tBurn) ? Math.max(tBurn, coastBright) : drawn.t;
+  if (firing) legBright.delete(COAST_LEG); // drawn by drawCut, over its whole stretch
+  else legBright.set(COAST_LEG, Math.max(reach, tNow + LEG_REVS * (periodAt(tNow) || 0)));
+  scene.setPlanned(planned, plannedFaint);
+  scene.setTrajectoryFiring(!!firing);
+  if (!firing) scene.setCoast(coast, coastFaint);
+  else cutDraw = null; // in this frame, at once
   // Dimmed while a newer edit is waiting, except during a gizmo drag: there every edit is newer than the line, which keeps up.
   scene.setTrajectoryDim(r.plan !== s.plan && dragPreview.burn === null);
   // Burn arcs: the drawn path from each burn's ignition to its actual cutoff, and nothing of the coast around it.
-  const arcs: (AnchoredSegment & { hex: number; bound: Bound })[] = [];
+  const arcs: (AnchoredSegment & { hex: number; bound: Bound; arc: number })[] = [];
+  arcTimes = [];
+  flownRevs = revolutionTimes(r.result.events);
   const burnNodes = nodesOf(r.plan);
   r.result.burns.forEach((b, i) => {
     if (!(b.burnTime > 0)) return;
@@ -1543,43 +1832,140 @@ function rebuildTrajectory(frame: FrameSpec): void {
     if (!arc) return;
     const hex = burnStyle(r.plan, burnNodes[i]?.stage).hex;
     const bound = boundOf(arc);
-    arcs.push(...anchorSegments(arc, UNIT).map((x) => ({ ...x, hex, bound })));
+    arcs.push(...anchorSegments(arc, UNIT).map((x) => ({ ...x, hex, bound, arc: arcTimes.length })));
+    arcTimes.push([ta, ta + b.burnTime]);
   });
   scene.setBurnArcs(arcs);
   crossingsDirty = true;
   rebuildMarkers(frame);
 }
 
+/** Longest a frame spends on a band being refined, ms. */
+const BAND_FRAME_MS = 4;
+/** `coast`: the lines of the band around the purple coast, in its color; `lines`: the planned path's. */
+type BandMeshes = { lines: AnchoredSegment[]; coastLines: AnchoredSegment[]; fills: (ConeMesh & { hex: number })[] };
+let bandWork: { key: string; legs: readonly BandLeg[]; steps: Generator<void, BandMeshes> } | null = null;
+/** The band's lines and fills in this frame, a path at a time. */
+function* bandMeshes(legs: readonly BandLeg[], center: Float64Array, frame: FrameSpec, rings = legRings(legs.length, CONE_FILL_RINGS)): Generator<void, BandMeshes> {
+  const lines: AnchoredSegment[] = [], coastLines: AnchoredSegment[] = [];
+  const fills: BandMeshes['fills'] = [];
+  const pathOf = (x: Float64Array, leg: BandLeg) => {
+    const tr = trajectoryFrom(toStride7(cutSamples(x, leg.t0, legBright.get(leg.burn) ?? leg.t1, Infinity, 1)));
+    const p = tr.n >= 2 ? trajectoryPath(ctx, frame, tr) : null;
+    return p && p.times.length >= 2 ? p : null;
+  };
+  for (const leg of legs) {
+    const rails: FramePath[] = [];
+    for (const x of leg.rails) {
+      const p = pathOf(x, leg);
+      if (p) rails.push(p);
+      yield;
+    }
+    if (rails.length < 2) continue;
+    for (const p of rails) (leg.burn === COAST_LEG ? coastLines : lines).push(...anchorSegments(p.points, UNIT));
+    const hex = leg.burn === COAST_LEG ? MAP.coast : MAP.band;
+    const mid = pathOf(leg.center ?? center, leg);
+    yield;
+    fills.push(...coneFill(rails, UNIT, { center: mid, rings, box: leg.box && rails.length === 8 }).map((m) => ({ ...m, hex })));
+    yield;
+  }
+  return { lines, coastLines, fills };
+}
+
 /** Draw the error band around the planned path over each leg's bright stretch (rebuildTrajectory), when it or the path changed. */
 function updateBand(frame: FrameSpec): void {
   if (!bandDirty) return;
   bandDirty = false;
-  const ahead = store.get().ahead;
-  const set = ahead && aheadPlan === ahead.plan ? aheadSets.get(ahead.k) : undefined;
-  if (!ahead || !set || set.view !== ahead || !set.band.length || dragPreview.burn !== null) {
+  const r = bestEstimate(store.get());
+  const set = band;
+  if (!r || !set || set.plan !== r.plan || r.preview !== null || !set.legs.length || dragPreview.burn !== null) {
     scene.setBand(null);
     bandShown = null;
     return;
   }
-  const key = JSON.stringify([frame, set.band.map((l) => legBright.get(l.burn) ?? null), trajectoryClipped ? coverageVersion : 0]);
-  if (set.drawn?.key !== key || set.drawn.legs !== set.band) {
-    const lines: AnchoredSegment[] = [];
-    const fills: ConeMesh[] = [];
-    const pathOf = (x: Float64Array, leg: BandLeg) => {
-      const tr = trajectoryFrom(toStride7(cutSamples(x, leg.t0, legBright.get(leg.burn) ?? leg.t1, Infinity, 1)));
-      const p = tr.n >= 2 ? trajectoryPath(ctx, frame, tr) : null;
-      return p && p.times.length >= 2 ? p : null;
-    };
-    for (const leg of set.band) {
-      const rails = leg.rails.map((x) => pathOf(x, leg)).filter((p) => p !== null);
-      if (rails.length < 2) continue;
-      for (const p of rails) lines.push(...anchorSegments(p.points, UNIT));
-      fills.push(...coneFill(rails, UNIT, { center: pathOf(ahead.flight.samples, leg), rings: legRings(set.band.length, CONE_FILL_RINGS), box: leg.box && rails.length === 8 }));
+  // While a burn fires, the band around where the whole of it leads is the planned path's, up to the next burn (purple has its own, drawCut).
+  const firing = cutShown(store.get());
+  const next = firing ? r.plan.burns[firing.k + 1]?.start : undefined;
+  const legs = firing ? set.legs.map((l) => (l.burn === COAST_LEG ? { ...l, burn: firing.k, t1: Math.min(l.t1, next === undefined ? Infinity : r.plan.epoch + next) } : l)) : set.legs;
+  const key = JSON.stringify([frame, legs.map((l) => [l.burn, legBright.get(l.burn) ?? null]), trajectoryClipped ? coverageVersion : 0]);
+  if (set.drawn?.key !== key || set.drawn.legs !== set.legs) {
+    if (bandWork?.key !== key || bandWork.legs !== set.legs) bandWork = { key, legs: set.legs, steps: bandMeshes(legs, r.samples, frame) };
+    // A band that tracking refines is worked out over a few frames, the one before staying up meanwhile: at once it
+    // would cost a frame or two each time. Any other (a new plan or view) is drawn right away.
+    const until = bandShown?.plan === set.plan && bandShown.view === JSON.stringify(frame) && !store.get().paused ? performance.now() + BAND_FRAME_MS : Infinity;
+    let step = bandWork.steps.next();
+    while (!step.done && performance.now() < until) step = bandWork.steps.next();
+    if (!step.done) {
+      bandDirty = viewDirty = true;
+      return;
     }
-    set.drawn = { key, legs: set.band, lines, fills };
+    bandWork = null;
+    set.drawn = { key, legs: set.legs, ...step.value };
   }
-  scene.setBand(set.drawn.lines, set.drawn.fills);
-  bandShown = { k: ahead.k, legs: set.band };
+  scene.setBand(set.drawn.lines, set.drawn.coastLines, set.drawn.fills);
+  bandShown = { k: set.k, legs: set.legs, plan: set.plan, view: JSON.stringify(frame) };
+}
+
+/**
+ * Slices of its band's fill: fewer than the standing band's, as it is made again many times a second, but enough per
+ * revolution that coneFill's match (32 slices ahead) can't reach the next loop and fill the orbit's inside.
+ */
+const cutFillRings = (leg: BandLeg): number => {
+  const revs = (leg.t1 - leg.t0) / periodAt(leg.t0);
+  return Math.max(60, Math.min(CONE_FILL_RINGS, Number.isFinite(revs) ? Math.ceil(60 * revs) : CONE_FILL_RINGS));
+};
+type CutMeshes = BandMeshes & { coast: AnchoredSegment[]; faint: AnchoredSegment[] };
+/** The purple line while a burn fires, as drawn: the cut it is of and the view it was drawn for. */
+let cutDraw: { cut: AppState['cut']; view: string } | null = null;
+let cutWork: { cut: AppState['cut']; view: string; steps: Generator<void, CutMeshes> } | null = null;
+/** The newest one is on the map (or none is wanted). */
+const cutDrawn = (): boolean => { const c = cutShown(store.get()); return !c || cutDraw?.cut === c; };
+
+function* cutMeshes(cut: NonNullable<AppState['cut']>, frame: FrameSpec): Generator<void, CutMeshes> {
+  const coast: AnchoredSegment[] = [], faint: AnchoredSegment[] = [];
+  const tr = trajectoryFrom(toStride7(cut.coast));
+  const p = tr.n >= 2 ? trajectoryPath(ctx, frame, tr) : null;
+  yield;
+  const z = p ? p.times.length - 1 : 0;
+  if (p && z > 0) {
+    // The orbit it is on: the best estimate's, then.
+    const T = cut.plan.epoch + cut.t;
+    const span = drawnEnd(viewSettings, T, periodAt(T), p.times[z]);
+    const b = span.t >= p.times[z] ? z : vertexAt(p.times, span.t) + 1;
+    brightAndFaint(p, 0, b, span.faintRest ? z : b, coast, faint);
+  }
+  yield;
+  const band = cut.band ? yield* bandMeshes([cut.band], cut.band.center!, frame, cutFillRings(cut.band)) : { lines: [], coastLines: [], fills: [] };
+  return { coast, faint, ...band };
+}
+
+/**
+ * Draw the coast "if the engine shut down now" (cut.ts) and its band, together, when a new one has come: over a few frames while
+ * it plays, the one before staying up meanwhile; at once when there is none yet or the view changed.
+ */
+function drawCut(frame: FrameSpec): void {
+  const s = store.get();
+  const cut = cutShown(s);
+  if (!cut) {
+    if (cutDraw) scene.setCutBand([], []);
+    cutDraw = cutWork = null;
+    return;
+  }
+  const view = JSON.stringify([frame, viewSettings.span, viewSettings.spanDays]);
+  if (cutDraw?.cut === cut && cutDraw.view === view) return;
+  if (cutWork?.cut !== cut || cutWork.view !== view) cutWork = { cut, view, steps: cutMeshes(cut, frame) };
+  const until = cutDraw?.view === view && !s.paused ? performance.now() + BAND_FRAME_MS : Infinity;
+  let step = cutWork.steps.next();
+  while (!step.done && performance.now() < until) step = cutWork.steps.next();
+  if (!step.done) {
+    viewDirty = true;
+    return;
+  }
+  cutWork = null;
+  cutDraw = { cut, view };
+  scene.setCoast(step.value.coast, step.value.faint);
+  scene.setCutBand(step.value.coastLines, step.value.fills);
+  if (cut.asked) cutLag += 0.2 * (Math.min(500, performance.now() - cutAt) - cutLag);
 }
 
 /** Stage style of the stage that flies a burn (`stage`: its index from nodesOf; the spacecraft if unknown). */
@@ -1594,7 +1980,7 @@ function burnStyle(plan: MissionPlan, stage: number | undefined) {
 let drawn = { t: Infinity, faintRest: false };
 function updateDrawn(): void {
   viewDirty = true;
-  const r = drawnFlight(store.get());
+  const r = bestEstimate(store.get());
   if (!r || !trajectory || trajectory.n < 2) {
     drawn = { t: Infinity, faintRest: false };
     return;
@@ -1611,7 +1997,7 @@ function updateDrawn(): void {
 }
 /** Orbital period about the dominant body at absolute time t; NaN if unbound. */
 function periodAt(t: number): number {
-  const r = drawnFlight(store.get());
+  const r = bestEstimate(store.get());
   const st = new Float64Array(6);
   const bp = new Float64Array(3 * n);
   const bv = new Float64Array(3 * n);
@@ -1662,19 +2048,23 @@ function nodeCenter(): number {
 }
 function computeCrossings(): void {
   crossingsDirty = false;
+  locksDirty = true;
   crossings = [];
   crossingPos = [];
-  const r = drawnFlight(store.get());
+  const r = bestEstimate(store.get());
   const center = nodeCenter();
   crossingCenter = center;
   const plane = viewSettings.nodePlane;
   const target = plane === 'equator' || plane === 'ecliptic' ? -1 : bodyIndex(plane);
   crossingLabel = plane === 'ecliptic' ? 'the ecliptic' : plane === 'equator' || target === center ? `${BODIES[center].name}'s equator` : `${BODIES[target]?.name ?? plane}'s orbital plane`;
   const usePlane = target === center ? 'equator' : plane;
-  if (!r || !trajectory || !viewSettings.showNodes) return;
+  if (!r || !trajectory || !(viewSettings.showNodes || locks.some((l) => l.lock.kind === 'asc' || l.lock.kind === 'desc'))) return;
   const R = soi.get(BODIES[center].id) ?? Infinity;
   const bp = new Float64Array(3 * n);
   const bv = new Float64Array(3 * n);
+  // Only the bodies the plane needs, put where evaluate would.
+  const need = target >= 0 && target !== center ? [center, target] : [center];
+  const np = new Float64Array(6), nv = new Float64Array(6);
   const d = trajectory.data;
   let run: RelSample[] = [];
   const flush = () => {
@@ -1684,7 +2074,8 @@ function computeCrossings(): void {
   for (let i = 0; i < trajectory.n; i++) {
     const o = i * SAMPLE_STRIDE;
     const t = d[o];
-    if (!eph.evaluate(t, bp, bv)) { flush(); continue; }
+    if (!eph.evaluateBodies(t, need, np, nv)) { flush(); continue; }
+    for (let j = 0; j < need.length; j++) for (let k = 0; k < 3; k++) { bp[3 * need[j] + k] = np[3 * j + k]; bv[3 * need[j] + k] = nv[3 * j + k]; }
     const rel = [d[o + 1] - bp[3 * center], d[o + 2] - bp[3 * center + 1], d[o + 3] - bp[3 * center + 2], d[o + 4] - bv[3 * center], d[o + 5] - bv[3 * center + 1], d[o + 6] - bv[3 * center + 2]];
     const nrm = [0, 0, 0];
     if (Math.hypot(rel[0], rel[1], rel[2]) > R || !planeNormalAt(center, usePlane, t, bp, bv, nrm)) { flush(); continue; }
@@ -1703,7 +2094,7 @@ function computeCrossings(): void {
     toFrame(f, st, 0, q, 0);
     return q;
   });
-  eventsPanel.setCrossings(crossings, r.plan.epoch, crossingLabel);
+  if (viewSettings.showNodes) eventsPanel.setCrossings(crossings, r.plan.epoch, crossingLabel);
   nodeSummaryCenter = BODIES[center].name;
   nodeSummary();
 }
@@ -1766,11 +2157,208 @@ function projectedAxes(i: number): ScreenAxis[] | null {
   return gzAxes;
 }
 
+// Locked labels (locks.ts, lock-labels.ts).
+interface LockRun { id: number; lock: Lock; text: string; title: string; color: string; pos: Float64Array | null; key: string | null; none: boolean; old: boolean }
+interface MapPoint extends LockPoint { key: string; text: string; title: string; color: string }
+let lockIds = 0;
+const lockRun = (lock: Lock): LockRun => ({ id: ++lockIds, lock, text: '', title: '', color: MAP.event, pos: null, key: null, none: false, old: false });
+let locks: LockRun[] = loadLocks(store.get().missionId).map(lockRun);
+let locksDirty = true;
+/** The points and burns they were last found among; null: not yet for this plan (a mission was opened, or the page). */
+let lockSeen: { points: readonly MapPoint[]; burns: readonly Span[] } | null = null;
+/** The marker the popup is about. */
+let popKey: string | null = null;
+const lockLabels = new LockLabels(overlay, canvas, {
+  pick: (id) => {
+    const l = locks.find((x) => x.id === id);
+    if (!l || !l.key) return;
+    const t = store.get().plan.epoch + l.lock.t;
+    store.set({ t, paused: true, loadingTarget: t, ...(l.key.startsWith('ev:') ? { selectedEvent: Number(l.key.slice(3)) } : {}) });
+    showTapPop(null, l.lock.x + 40, l.lock.y, l.title, lockButtons(l.key));
+  },
+  unlock: (id) => setLocks(locks.filter((x) => x.id !== id)),
+  moved: (id, x, y) => {
+    const l = locks.find((q) => q.id === id);
+    if (!l) return;
+    const a = lockArea();
+    // (Not beyond the edge, or it would have to be dragged back by as much before it moves again.)
+    l.lock = { ...l.lock, x: Math.max(a.x, Math.min(a.x + a.w - 20, x)), y: Math.max(a.y, Math.min(a.y + a.h - 10, y)) };
+    setLocks(locks);
+  },
+});
+let lockAreaNow: Rect | null = null;
+layout.onChange(() => { lockAreaNow = null; viewDirty = true; });
+window.addEventListener('resize', () => { lockAreaNow = null; viewDirty = true; });
+/** The part of the map no panel covers. */
+function lockArea(): Rect {
+  if (!lockAreaNow) {
+    const f = layout.freeRect();
+    lockAreaNow = { x: f.left + 6, y: f.top + 6, w: window.innerWidth - f.left - f.right - 12, h: window.innerHeight - f.top - f.bottom - 12 };
+  }
+  return lockAreaNow;
+}
+function setLocks(next: LockRun[]): void {
+  const nodes = (l: LockRun[]) => l.some((x) => x.lock.kind === 'asc' || x.lock.kind === 'desc');
+  if (!viewSettings.showNodes && nodes(next) !== nodes(locks)) crossingsDirty = true;
+  locks = next;
+  locksDirty = viewDirty = true;
+  saveLocks(store.get().missionId, locks.map((x) => x.lock));
+}
+const unlockAll = () => { hideTapPop(); setLocks([]); };
+store.subscribe((s, p) => {
+  if (s.missionId === p.missionId) return;
+  locks = loadLocks(s.missionId).map(lockRun);
+  lockSeen = null;
+  locksDirty = viewDirty = true;
+});
+
+/** Every point a label can be locked to on the flight shown, by time, and the flight's burns. */
+function lockPoints(r: NonNullable<AppState['replay']>): { points: MapPoint[]; burns: Span[] } {
+  const e = r.plan.epoch;
+  const evs = listed.length < 400 ? listed : listEvents(r.result.events, soi, { failureKinds: failureKinds(), targets: eventTargets(), max: Infinity, dominant: (t) => dominantBody(t - e) });
+  const spread = store.get().spread;
+  const points: MapPoint[] = evs.map((x) => ({
+    kind: x.role === 'closest' ? 'closest' : x.ev.kind, body: x.ev.body, t: x.ev.t - e, key: `ev:${x.index}`,
+    text: `${eventMarker(x, bodyName)}${r.preview === null && (x.role === 'closest' || x.ev.kind === 'periapsis') ? spreadText(spreadOf(spread, x.ev), x.ev.altitude) : ''}`,
+    title: eventExplain(x, bodyName), color: x.failure ? MAP.failure : x.role === 'closest' ? MAP.closest : MAP.event,
+  }));
+  crossings.forEach((c, k) => points.push({
+    kind: c.ascending ? 'asc' : 'desc', body: '', t: c.t - e, key: `pn:${k}`, text: `${c.ascending ? 'AN' : 'DN'} ${c.inclinationDeg.toFixed(2)}°`,
+    title: `${c.ascending ? 'Ascending' : 'Descending'} node: crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination.`, color: MAP.planeNode,
+  }));
+  return { points: points.sort((a, b) => a.t - b.t), burns: r.plan.burns.map((b) => ({ start: b.start, end: b.start + b.duration })) };
+}
+const NO_POINT: Record<Lock['kind'], string> = { periapsis: 'Periapsis', apoapsis: 'Apoapsis', closest: 'Closest approach', asc: 'AN', desc: 'DN', impact: 'Impact', 'atmosphere-entry': 'Atmosphere entry', 'atmosphere-exit': 'Atmosphere exit', enter: 'Enters SOI', exit: 'Leaves SOI' };
+
+/** Find each lock's point on the flight now shown. */
+function resolveLocks(frame: FrameSpec): void {
+  const s = store.get();
+  const r = bestEstimate(s);
+  if (!r || !trajectory) return;
+  if (!lockSeen && r.plan !== s.plan) return; // still the flight of the mission before
+  locksDirty = false;
+  if (!locks.length) {
+    lockSeen = null;
+    return;
+  }
+  const now = lockPoints(r);
+  const seen = lockSeen;
+  if (seen && seen.burns.length !== now.burns.length) for (const l of locks) l.lock = afterEdit(l.lock, seen.points, seen.burns, now.burns);
+  lockSeen = now;
+  // A preview that has flown the whole flight is current to its end.
+  const fresh = r.preview === null || dragPreview.done ? Infinity : r.preview;
+  const place = placer(frame);
+  for (const l of locks) {
+    const f = follow(l.lock, now.points, now.burns, fresh);
+    l.old = f === 'pending';
+    if (f === 'pending' && l.text) {
+      // Not flown that far yet: where it last was, on the line still drawn there.
+      l.pos = place(r.plan.epoch + l.lock.t) ?? l.pos;
+      continue;
+    }
+    const which = whichOne(l.lock, now.points, now.burns, (i) => burnLabel(s.nodeNames, i));
+    l.none = typeof f === 'string';
+    if (typeof f === 'string') {
+      l.text = `${NO_POINT[l.lock.kind]}${l.lock.body ? ` ${bodyName(l.lock.body)}` : ''}${which ? ` ${which}` : ''}: none on this path`;
+      l.title = 'The orbit has no such point now. The label comes back to it when it has one again.';
+      l.pos = l.key = null;
+      continue;
+    }
+    l.text = `${f.at.text}${which ? ` · ${which}` : ''}`;
+    l.title = f.at.title;
+    l.color = f.at.color;
+    l.key = f.at.key;
+    l.lock = { ...l.lock, t: f.at.t };
+    l.pos = place(r.plan.epoch + f.at.t);
+  }
+  if (r.preview === null) saveLocks(s.missionId, locks.map((x) => x.lock));
+}
+
+const lockP = { x: 0, y: 0 };
+const lockDir = { x: 0, y: 0, z: 0 };
+/** Draw the locked labels, every rendered frame. */
+function drawLocks(frame: FrameSpec): void {
+  if (locksDirty) resolveLocks(frame);
+  const c = camera.position;
+  lockLabels.update(locks.filter((l) => l.text).map((l) => {
+    const v = { id: l.id, text: l.text, title: l.title, color: l.color, x: l.lock.x, y: l.lock.y, none: l.none || !l.pos, old: l.old, hidden: false, point: null as { x: number; y: number } | null };
+    if (!l.pos) return v;
+    if (scene.project(l.pos, 0, c, lockP)) return { ...v, point: { ...lockP }, hidden: behindBody(l.pos, 0) };
+    scene.viewDir([l.pos[0] - c[0], l.pos[1] - c[1], l.pos[2] - c[2]], 0, lockDir);
+    return { ...v, dir: { x: lockDir.x, y: lockDir.y }, hidden: behindBody(l.pos, 0) };
+  }), lockArea());
+}
+
+/** What a marker is, for a lock; null for the kinds that have none (burns, sites, bodies). */
+function lockable(key: string): Pick<Lock, 'kind' | 'body' | 'leg' | 'order' | 't'> | null {
+  const r = bestEstimate(store.get());
+  if (!r || !/^(ev|pn):/.test(key)) return null;
+  const now = lockPoints(r);
+  const p = now.points.find((x) => x.key === key);
+  return p ? identify(now.points, now.burns, p) : null;
+}
+const lockedAs = (key: string) => locks.find((l) => l.key === key && !l.none);
+/** Right click on a marker: lock its label, or unlock it. On a cluster led by something else: fan it out, as a click does. */
+function menuAt(key: string): void {
+  if (/^(ev|pn):/.test(key)) toggleLock(key);
+  else if ((lastLayout.find((p) => p.key === key)?.clusterSize ?? 0) > 0) {
+    labels.expanded = key;
+    viewDirty = true;
+  }
+}
+function toggleLock(key: string): void {
+  hideTapPop();
+  const on = lockedAs(key);
+  if (on) return setLocks(locks.filter((l) => l !== on));
+  const what = lockable(key);
+  if (!what || locks.some((l) => sameLock(l.lock, what))) return;
+  // Where its name is now, or beside its marker; clear of the other locked ones.
+  const rc = canvas.getBoundingClientRect();
+  const t = overlay.querySelector(`.label[data-key="${CSS.escape(key)}"] .text`)?.getBoundingClientRect();
+  const it = lastItems.find((x) => x.key === key);
+  const at = t && t.width > 0 ? { x: t.left - 20, y: t.top - 3 } : it ? { x: it.x + rc.left + 14, y: it.y + rc.top - 28 } : { x: lockArea().x + 20, y: lockArea().y + 20 };
+  // (Room for the text it will have; not over its own marker, so the arrow shows.)
+  const own: Rect[] = it ? [{ x: it.x + rc.left - 12, y: it.y + rc.top - 12, w: 24, h: 24 }] : [];
+  // Nor under the gizmo's handles, which stay on top.
+  const handles = [...gizmo.root.querySelectorAll('.gz-handle, .gz-grip')].map((e) => e.getBoundingClientRect()).filter((b) => b.width > 0).map((b) => ({ x: b.left + 6, y: b.top + 6, w: b.width - 12, h: b.height - 12 }));
+  const box = clearOf({ ...at, w: Math.max(230, (t?.width ?? 0) + 120), h: 24 }, [...lockLabels.boxes(), ...own, ...handles], lockArea());
+  setLocks([...locks, lockRun({ ...what, x: box.x, y: box.y })]);
+}
+/** The popup's lock buttons for a marker. */
+function lockButtons(key: string): HTMLElement[] {
+  popKey = key;
+  const b = el('button', { className: 'btn tp-lock', type: 'button', textContent: lockedAs(key) ? 'Unlock label' : 'Lock label', title: 'A locked label stays where it is on the screen and points at the spot (right-click a marker, or L)' });
+  b.onclick = () => toggleLock(key);
+  const all = el('button', { className: 'btn tp-unlock-all', type: 'button', textContent: 'Unlock all' });
+  all.onclick = unlockAll;
+  return [el('div', { className: 'tp-locks' }, b, ...(locks.length ? [all] : []))];
+}
+
+/** Where the path as drawn in a frame is at a time (each point in the frame at its own time). */
+function placer(frame: FrameSpec): (t: number) => Float64Array | null {
+  const scratch = { pos: new Float64Array(3 * n), vel: new Float64Array(3 * n), fs: newFrameState() };
+  const st = new Float64Array(6);
+  return (t) => {
+    if (!trajectory || !stateAt(trajectory, t, st)) return null;
+    const f = frameAt(ctx, frame, t, scratch);
+    if (!f) return null;
+    const q = new Float64Array(3);
+    toFrame(f, st, 0, q, 0);
+    return q;
+  };
+}
+
+/** During a drag the line beyond the preview's end is an edit old, and so is what lies on it. */
+function old(t: number): boolean {
+  const r = store.get().replay;
+  return !!r && r.preview !== null && t > r.plan.epoch + r.preview;
+}
 function rebuildMarkers(frame: FrameSpec): void {
   markersDirty = false;
+  locksDirty = true;
   markers = [];
   const s = store.get();
-  const r = drawnFlight(s);
+  const r = bestEstimate(s);
   if (!r || !trajectory) return;
   listed = listEvents(r.result.events, soi, { failureKinds: failureKinds(), targets: eventTargets(), dominant: (t) => dominantBody(t - r.plan.epoch) });
   pathsPending = true; // the approached bodies feed the orbit-line auto rule
@@ -1793,8 +2381,8 @@ function rebuildMarkers(frame: FrameSpec): void {
     if (!pos) continue;
     markers.push({
       key: `ev:${x.index}`,
-      text: eventMarker(x, bodyName),
-      cls: `marker ev ${x.failure ? 'failure' : ''} ${x.role} ${s.selectedEvent === x.index ? 'selected' : ''}`,
+      text: `${eventMarker(x, bodyName)}${r.preview === null && (x.role === 'closest' || x.ev.kind === 'periapsis') ? spreadText(spreadOf(s.spread, x.ev), x.ev.altitude) : ''}`,
+      cls: `marker ev ${x.failure ? 'failure' : ''} ${x.role} ${s.selectedEvent === x.index ? 'selected' : ''}${old(x.ev.t) ? ' old' : ''}`,
       pos,
       priority: x.failure ? 900 : s.selectedEvent === x.index ? 800 : x.role === 'closest' ? 20 : 12,
       color: x.failure ? MAP.failure : x.role === 'closest' ? MAP.closest : MAP.event,
@@ -1816,9 +2404,11 @@ function rebuildMarkers(frame: FrameSpec): void {
       // The burn's axes at the node (place() left the spacecraft state, the bodies and the frame at its time in st and scratch), in frame coordinates.
       {
         const fr = x.node.frame;
+        const over = s.nodeGround[i];
         const bi = fr.kind === 'orbital' ? bodyIndex(fr.body) : -1;
         const body = bi >= 0 ? [scratch.pos[3 * bi], scratch.pos[3 * bi + 1], scratch.pos[3 * bi + 2], scratch.vel[3 * bi], scratch.vel[3 * bi + 1], scratch.vel[3 * bi + 2]] : undefined;
-        const ax = burnAxes(fr.kind === 'inertial', st, body);
+        // Relative to the ground: where the craft would be here without this burn (ground.ts), not inside it.
+        const ax = over ? editor.axesOf(i) : burnAxes(fr.kind === 'inertial', st, body);
         if (ax) {
           const a = scratch.fs.axes;
           const out = new Float64Array(9);
@@ -1830,7 +2420,7 @@ function rebuildMarkers(frame: FrameSpec): void {
       const ss = burnStyle(r.plan, x.stage);
       const staged = (r.plan.lowerStages?.length ?? 0) > 0;
       const tag = staged ? ` · ${ss.tag}` : '';
-      markers.push({ key: `node:${i}`, text: `${burnLabel(s.nodeNames, i)}${tag}`, cls: `marker node ${sel ? 'selected' : ''}`, pos, priority: sel ? 950 : 700, color: ss.color, title: `Maneuver node ${i + 1}${staged ? `, flown by ${ss.tag}` : ''}: the center of a planned burn. Tap to edit it, double-tap to focus it.`, t: r.plan.epoch + x.node.t });
+      markers.push({ key: `node:${i}`, text: `${burnLabel(s.nodeNames, i)}${tag}`, cls: `marker node ${sel ? 'selected' : ''}`, pos, priority: sel ? 950 : 700, color: ss.color, title: `Maneuver node ${i + 1}${staged ? `, flown by ${ss.tag}` : ''}: the center of a ${i < burnsIgnited(r.plan) ? 'flown burn. Tap to see it' : 'planned burn. Tap to edit it'}, double-tap to focus it.`, t: r.plan.epoch + x.node.t });
       const flown = r.result.burns[i];
       if (!flown || !(flown.burnTime > 0)) return;
       const t0 = r.plan.epoch + r.plan.burns[i].start;
@@ -1961,6 +2551,8 @@ const framePos = new Float64Array(3 * n);
 const fs = newFrameState();
 const scState = new Float64Array(6);
 const scFrame = new Float64Array(3);
+const nowFrame = new Float64Array(3);
+const nowScratch = { pos: new Float64Array(3 * n), vel: new Float64Array(3 * n), fs: newFrameState() };
 const focusPos = new Float64Array(3);
 const proj = { x: 0, y: 0 };
 let last = performance.now();
@@ -1981,7 +2573,7 @@ function readout(title: string, p: ArrayLike<number>, po: number, v: ArrayLike<n
 }
 
 function phaseAt(t: number): string {
-  const r = drawnFlight(store.get());
+  const r = bestEstimate(store.get());
   if (!r) return '';
   const tm = t - r.plan.epoch;
   for (let i = 0; i < r.plan.burns.length; i++) {
@@ -1995,14 +2587,14 @@ function phaseAt(t: number): string {
 /**
  * Vertex window drawn bright around the time cursor: when the craft is on a
  * bound orbit whose period is short against the drawn path (a parking orbit
- * wrapped dozens of times), the quarter revolution before the cursor and one
- * revolution after it; the rest is drawn faint. "Show all revolutions" in
+ * wrapped dozens of times), the revolution last flown (or before the cursor,
+ * when it is in the past) and one revolution after it; the rest is drawn faint. "Show all revolutions" in
  * the View panel turns this off.
  */
 function revolutionWindow(t: number, times: Float64Array | number[], scVisible: boolean): [number, number] {
   const all: [number, number] = [0, times.length - 1];
   if (viewSettings.brightAll || !scVisible || times.length < 2) return all;
-  const r = drawnFlight(store.get());
+  const r = bestEstimate(store.get());
   if (!r) return all;
   const di = bodyIndex(dominantBody(t - r.plan.epoch));
   if (di < 0) return all;
@@ -2022,7 +2614,7 @@ function revolutionWindow(t: number, times: Float64Array | number[], scVisible: 
     }
     return Math.max(0, lo - 1);
   };
-  return [idx(t - 0.25 * P), idx(t + 1.05 * P) + 1];
+  return [idx(Math.min(t, nowT(store.get())) - P), idx(t + 1.05 * P) + 1];
 }
 let lastRender = 0;
 /** Frames that only moved the glow (not counted in renderCount), when the last one was drawn, and whether it showed any. */
@@ -2054,12 +2646,16 @@ function tick(now: number): void {
   last = now;
   if (now - lastRender < 200) metrics.frameIntervalMs = metrics.frameIntervalMs * 0.95 + (now - lastRender) * 0.05;
   const cpu0 = performance.now();
+  updateTracking(now);
+  updateCut(now);
   let s = store.get();
 
   // Time.
   if (s.loadingTarget !== null) {
     if (eph.covers(s.loadingTarget)) store.set({ t: s.loadingTarget, loadingTarget: null, loadingChunks: 0 });
-  } else if (!s.paused) {
+  } else if (!s.paused && !flightOver(s, bestEstimate(s))) advanceClock(dtReal * WARP_RATES[s.warpIndex]);
+  else if (!s.paused) {
+    // Nothing left to fly: playing looks through the flight again (the cursor alone moves).
     const tn = s.t + dtReal * WARP_RATES[s.warpIndex];
     if (eph.covers(tn)) store.set({ t: tn });
     else store.set({ loadingTarget: tn });
@@ -2105,19 +2701,27 @@ function tick(now: number): void {
     if (trajectoryDirty || (trajectoryClipped && trajectoryCoverage !== coverageVersion)) {
       trajectoryDirty = false;
       rebuildTrajectory(frame);
-      const r = drawnFlight(store.get());
+      const r = bestEstimate(store.get());
       if (r) metrics.redrawLatencyMs = r.latencyMs + (performance.now() - cpu0);
     } else if (markersDirty) rebuildMarkers(frame);
     updateBand(frame);
+    drawCut(frame);
     let scVisible = false;
     if (trajectory) {
       scVisible = stateAt(trajectory, t, scState);
       if (scVisible) toFrame(fs, scState, 0, scFrame, 0);
       if (trajectoryPathCache) {
         const times = trajectoryPathCache.times;
-        // Up to the first burn ahead (the rest is drawn on its own, see rebuildTrajectory); no drawn-span limit before it.
+        // Green up to now, purple on to the first burn ahead (the rest is drawn on its own, see rebuildTrajectory); no drawn-span limit before it.
         const some = burnVertex < times.length - 1;
-        scene.setTrajectorySplit(Math.min(burnVertex, vertexAt(times, t)), burnVertex + 1, revolutionWindow(t, times, scVisible), some ? burnVertex : vertexAt(times, drawn.t) + 1, !some && drawn.faintRest);
+        const split = splitPath(Math.min(burnVertex, vertexAt(times, nowT(s))), burnVertex + 1, revolutionWindow(t, times, scVisible), some ? burnVertex : vertexAt(times, drawn.t) + 1, !some && drawn.faintRest);
+        const flown = flownOpacity(flownRevs.filter((x) => x <= nowT(s)).length);
+        scene.setTrajectorySplit(split, flown);
+        // A burn's arc is as bright as the path it lies on: one flown away from the cursor's stretch recedes with it.
+        const from = times[split.flown[0]], to = times[split.flown[1]];
+        const arcs = arcTimes.map((a) => (a[0] < nowT(s) && (a[1] < from || a[0] > to) ? flown : 1));
+        scene.setBurnArcOpacity((i) => arcs[i]);
+        pathShown = { split, flown, arcs };
       }
     }
 
@@ -2158,6 +2762,15 @@ function tick(now: number): void {
       const on = scene.project(scFrame, 0, camera.position, proj);
       items.push({ key: 'sc', text: 'Spacecraft', color: '#ffffff', priority: s.focus === SPACECRAFT ? 1000 : 13.5, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, occluded: on && behindBody(scFrame, 0) });
     }
+    // Where the flight is now, while the cursor looks elsewhere.
+    if (trajectory && Math.abs(t - nowT(s)) > 1 && stateAt(trajectory, nowT(s), tmpState)) {
+      const f = frameAt(ctx, frame, nowT(s), nowScratch);
+      if (f) {
+        toFrame(f, tmpState, 0, nowFrame, 0);
+        const on = scene.project(nowFrame, 0, camera.position, proj);
+        items.push({ key: 'now', text: 'Now', color: '#7dff9a', priority: 960, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: 'marker now', title: 'Where the flight is now: everything before it has been flown. Tap to bring the time cursor back here.', occluded: on && behindBody(nowFrame, 0), t: nowT(s) });
+      }
+    }
     // Markers are drawn in the frame at their own time; in a moving frame they sit on the drawn path, as the path does.
     for (const m of markers) {
       const on = scene.project(m.pos, 0, camera.position, proj);
@@ -2181,7 +2794,7 @@ function tick(now: number): void {
         const on = scene.project(p, 0, camera.position, proj);
         const next = k === nextA || k === nextD;
         const text = `${c.ascending ? 'AN' : 'DN'} ${c.inclinationDeg.toFixed(2)}°${next ? ` · in ${fmtIn(c.t - t)}` : ''}`;
-        items.push({ key: `pn:${k}`, text, color: MAP.planeNode, priority: next ? 600 : 300, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: `marker pnode ${c.ascending ? 'asc' : 'desc'}`, title: `${c.ascending ? 'Ascending' : 'Descending'} node: crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination. Tap to move the time cursor here.`, occluded: on && behindBody(p, 0), t: c.t });
+        items.push({ key: `pn:${k}`, text, color: MAP.planeNode, priority: next ? 600 : 300, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: `marker pnode ${c.ascending ? 'asc' : 'desc'}${old(c.t) ? ' old' : ''}`, title: `${c.ascending ? 'Ascending' : 'Descending'} node: crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination. Tap to move the time cursor here.`, occluded: on && behindBody(p, 0), t: c.t });
       }
     }
     // Launch sites on Earth: in Earth's surface frame, or when Earth is large on screen.
@@ -2236,15 +2849,18 @@ function tick(now: number): void {
       items.push({ key: be.start.key, text: be.start.text, color: be.start.color, priority: be.start.priority, x: projA.x, y: projA.y, marker: true, offset: 0, onScreen: true, className: be.start.cls, title: `Burn ${be.node.slice(5)} ignition: the engine starts here.`, occluded: beOcc(be.start.pos), t: be.start.t });
       items.push({ key: be.end.key, text: be.end.text, color: be.end.color, priority: be.end.priority, x: projB.x, y: projB.y, marker: true, offset: 0, onScreen: true, className: be.end.cls, title: `Burn ${be.node.slice(5)} cutoff: the engine stops here.`, occluded: beOcc(be.end.pos), t: be.end.t });
     }
-    lastLayout = labels.update(items, { cursor: t, fadeScale: Math.max(1800, s.plan.duration * 0.08), discs, touch: document.documentElement.classList.contains('touch') });
+    drawLocks(frame);
+    // A locked label stands for its marker's name: the marker keeps its dot.
+    if (locks.length) for (const it of items) if (lockedAs(it.key)) { it.text = ''; it.priority = -1e6; }
+    lastLayout = labels.update(items, { blocked: lockLabels.boxes(), cursor: t, fadeScale: Math.max(1800, s.plan.duration * 0.08), discs, touch: document.documentElement.classList.contains('touch') });
     lastFramePos.set(framePos);
     lastItems = items;
     // The maneuver gizmo sits on the selected node's marker (kept in place while a replay of an edit is in flight).
     {
       const sel = s.selectedNode;
-      const it = sel === null ? undefined : items.find((x) => x.key === `node:${sel}` && x.onScreen && !x.occluded);
+      const it = sel === null || sel < burnsIgnited(s.plan) ? undefined : items.find((x) => x.key === `node:${sel}` && x.onScreen && !x.occluded);
       const rc = canvas.getBoundingClientRect();
-      gizmo.update(sel, it ? { x: it.x + rc.left, y: it.y + rc.top } : null, drawnFlight(s)?.plan !== s.plan, sel === null || !it ? null : projectedAxes(sel));
+      gizmo.update(sel, it ? { x: it.x + rc.left, y: it.y + rc.top } : null, bestEstimate(s)?.plan !== s.plan, sel === null || !it || sel < burnsIgnited(s.plan) ? null : projectedAxes(sel));
     }
     // A picked trajectory point: the popover follows the spacecraft (which is at that point); it closes when time moves on.
     if (tapPick && !tapPop.hidden) {
@@ -2260,7 +2876,7 @@ function tick(now: number): void {
     const ro: Readout[] = [];
     // The focused body: its distance from the frame's center (none when it is the center: an "altitude" of minus its radius says nothing).
     if (s.focus !== SPACECRAFT) ro.push(frameCenter(frame) === s.focus ? { title: BODIES[s.focus].name, relativeTo: '—', distance: NaN, speed: NaN, extra: 'Center of the current frame.' } : readout(BODIES[s.focus].name, pos, 3 * s.focus, vel, 3 * s.focus, frame));
-    const r = drawnFlight(s);
+    const r = bestEstimate(s);
     if (r && trajectory) {
       if (scVisible) {
         const dom = dominantBody(t - r.plan.epoch);
@@ -2300,18 +2916,47 @@ Object.assign(window, {
     },
     viewSettings,
     crossings: () => crossings,
-    /** What the map draws ahead of the time cursor (ahead.ts): the burns behind it, the ignition where blue starts (absolute s), the error band shown. */
+    /** The locked labels: what each follows, its text, and where its point is on the screen. */
+    locks: () => locks.map((l) => ({ ...l.lock, text: l.text, none: l.none, old: l.old, key: l.key, at: l.pos && scene.project(l.pos, 0, camera.position, lockP) ? { ...lockP } : null })),
+    /** What the map draws (ahead.ts): the burns flown, the ignition where blue starts (absolute s), the coast's points, the flight. */
     ahead: () => {
       const s = store.get();
-      const r = drawnFlight(s);
+      const r = bestEstimate(s);
       return { k: s.ahead?.k ?? r?.plan.burns.length ?? null, tBurn: s.ahead ? s.ahead.plan.epoch + s.ahead.plan.burns[s.ahead.k].start : null, coast: s.ahead?.coast ? s.ahead.coast.length / REPLAY_SAMPLE_STRIDE : 0, flight: r };
     },
     band: () => bandShown,
-    /** Whether what is ahead is drawn for the cursor where it is now (after it passes a burn, the worker flies it again). */
-    aheadSettled: (): boolean => {
-      const s = store.get();
-      return !!s.replay && (s.ahead?.k ?? s.replay.plan.burns.length) === burnsFlown(s.replay.plan, s.t);
+    /** While a burn fires, the coast drawn if it shut down now (cut.ts): the burn, when (mission time), its samples and whether it has a band. */
+    cut: () => { const c = cutShown(store.get()); return c && cutDraw ? { k: c.k, t: cutDraw.cut!.t, coast: cutDraw.cut!.coast, band: cutDraw.cut!.band } : null; },
+    /** Paused: the coast drawn while a burn fires is exactly now's. */
+    cutSettled: () => { const s = store.get(), c = cutShown(s); return firingBurn(s) === null || (!!c?.banded && cutDrawn() && Math.abs(c.t - nowMet(s)) < 1e-3); },
+    pathShown: () => pathShown,
+    /** Whether the flight drawn is the current plan's (after a burn fires or a rewind, it is flown again). */
+    aheadSettled: () => flightSettled() && replayClient.idle && !trackingBehind(),
+    /** Whether the band of the flight drawn is there too, whole. */
+    bandSettled: () => band?.of === lastFullReplay && !!band?.done && !bandDirty,
+    /** How far from the estimate the craft can be at mission time `met`, m (null: known), and how far off the encounters can be (ahead.ts Spread). */
+    positionSpread: (met: number) => positionSpread(store.get().spread, store.get().plan.epoch + met),
+    encounters: () => store.get().spread?.encounters ?? null,
+    /** The game clock, mission time (s). */
+    now: (): number => nowMet(store.get()),
+    togglePlay,
+    /** Tests only: use these seeds (16 hex digits each) for the next burns that fire, then random ones again. */
+    setSeeds(seeds: readonly string[]): void {
+      const left = [...seeds];
+      editor.seeds = () => left.shift() ?? randomSeed();
     },
+    /**
+     * Tests only: advance the clock to mission time `to` at once, firing the burns on the way exactly as playing
+     * does, without waiting for the flight in between (so it does not see an early end). Every burn before `to` fires.
+     */
+    flyTo(to: number): void {
+      for (let b = nextIgnition(store.get().plan); b !== null && b < to; b = nextIgnition(store.get().plan)) editor.ignite();
+      const met = Math.max(nowMet(store.get()), Math.min(to, store.get().plan.duration));
+      store.set({ now: met });
+      lookAt(store.get().plan.epoch + met);
+      saveSoon();
+    },
+    rewindTo,
     crossingLabel: () => crossingLabel,
     drawn: () => drawn,
     editor,
@@ -2350,17 +2995,16 @@ Object.assign(window, {
     plannerCoreStats: planner.coreStats,
     nodesOf: () => nodesOf(store.get().plan),
     /**
-     * Tests only: replay without burn execution errors (#165) from now on, and replay the current plan again. For
+     * Tests only: replay without burn execution errors (#165), also for flown burns, from now on, and replay the current plan again. For
      * browser specs about something other than the errors (e.g. the planner's targeting); the leaderboard's verifier
      * always flies with the errors.
      */
     setExact(on: boolean): void {
       replayClient.setExact(on);
       planner.setExact(on);
-      aheadSets.clear();
-      aheadPlan = null;
+      band = null;
       const s = store.get();
-      if (errorCount(planErrors(s.plan)) === 0) replayClient.request(s.plan, s.missionId);
+      if (errorCount(planErrors(s.plan)) === 0) replayClient.request(s.plan, s.missionId, nowMet(s));
     },
     /** The current plan's problems as messages (empty: replayable). A plan with errors is never replayed, so tests waiting for a settled replay check this first. */
     planErrors: (): string[] => { const e = planErrors(store.get().plan); return [...e.plan, ...[...e.burns].flatMap(([i, m]) => m.map((x) => `burns[${i}]: ${x}`)), ...[...e.separations].flatMap(([j, m]) => m.map((x) => `separations[${j}]: ${x}`))]; },

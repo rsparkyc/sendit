@@ -5,11 +5,11 @@
  * color-blind player (or a gray-scale screenshot) can still tell them apart.
  *
  *  Trajectory   thin lines (ahead.ts; after Principia, history green and
- *               prediction magenta): green behind the time cursor, as flown;
+ *               prediction magenta): green up to now, as flown;
  *               purple (a pinkish one: a bluer purple is the planned blue to a
  *               color-blind eye) on from there with no further burns; blue from
  *               the first burn ahead on, as planned, inside its error band in a
- *               lighter blue. Far revolutions are faint in the same color. No
+ *               lighter blue. Far revolutions are faint in the same color, flown ones less so. No
  *               hue is used by a stage, so the trajectory never reads as a burn
  *               (launch sites are green too but drawn as squares, never lines).
  *  Burns        thick line (4.5 px, three times the coast) in the color of the

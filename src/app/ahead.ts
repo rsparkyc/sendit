@@ -1,33 +1,32 @@
 /**
- * What is ahead of the time cursor (issue #203, step 1 of #202): which burns are history, which stretch of which
- * flight the map draws in which color, and the sampling of the error band around the planned path. Pure; shared by
- * the replay worker (which flies it), the page (which draws it) and the tests.
+ * What is ahead of now (issues #203, #205; steps 1 and 2 of #202): which stretch of the flight the map draws in which
+ * color, and the sampling of the error band around the planned path. Pure; shared by the replay worker (which flies
+ * it), the page (which draws it) and the tests. The clock itself is in flight.ts.
  *
- * The cursor stands in for "now". A burn is history once its cutoff is behind the cursor; a burn the cursor is
- * inside is still ahead (it is being planned, not yet settled), so a node added at the cursor shows its plan.
- *  - Green: the flight as flown, with its burns' errors, up to the cursor (or the ignition of a burn around it).
- *  - Purple: on from there with no further burns: the flown path to the first burn ahead, then a coast past it.
- *  - Blue: from that burn's ignition on, every burn ahead exactly as commanded, from the state actually flown to.
- *  - Band around blue: flights that draw an error for every burn ahead (bandRuns), so it compounds from burn to burn.
+ * All of it is the best estimate (issue #206, tracking.ts): the burns already flown have the errors tracking makes out
+ * so far, not their actual ones.
+ *
+ *  - Green: the flight as flown, up to now.
+ *  - Purple: on from there with no further burns: to the next burn, then a coast past it.
+ *  - Blue: from the next ignition on, every burn ahead exactly as commanded, from the state actually flown to.
+ *  - While a burn fires, purple is the coast if the engine shut down now, and blue starts at now with the rest of the burn (cut.ts).
+ *  - Band around blue: flights that draw an error for every burn ahead (bandRuns), so it compounds from burn to burn,
+ *    and what tracking has left open of the burns flown.
+ *  - Band around purple: the latter alone, from now on, while any of it is open.
  */
-import { REPLAY_SAMPLE_STRIDE, type MissionPlan } from './mission-layer';
+import { REPLAY_SAMPLE_STRIDE, type MissionPlan, type TrajectoryEvent } from './mission-layer';
+import { BAND_SIGMAS } from './pass';
 import type { AppState, ReplayView } from './store';
 
 const S = REPLAY_SAMPLE_STRIDE;
 
-/** Burns whose cutoff is behind time `t` (absolute, s): history. Burn number `burnsFlown` is the first one ahead. */
-export function burnsFlown(plan: MissionPlan, t: number): number {
-  let k = 0;
-  while (k < plan.burns.length && plan.epoch + plan.burns[k].start + plan.burns[k].duration < t) k++;
-  return k;
-}
-
 /**
- * The flight the map draws: burns ahead of the cursor as commanded; the scored flight itself when none is (`ahead` is
- * then null). `ahead` can be a moment newer than `replay`: an edit's planned flight arrives before its scored one.
+ * The player's best estimate of the flight: what the map, the readouts, the status and the planner's starting points
+ * show. It starts off after each burn as commanded and closes in on the true path (tracking.ts). The replay worker flies
+ * it; the true path itself never reaches the page while any flown burn's error is open.
  */
-export function drawnFlight(s: Pick<AppState, 'replay' | 'ahead'>): ReplayView | null {
-  return s.ahead?.flight ?? s.replay;
+export function bestEstimate(s: Pick<AppState, 'replay'>): ReplayView | null {
+  return s.replay;
 }
 
 /**
@@ -61,7 +60,7 @@ export function vertexAt(times: ArrayLike<number>, t: number): number {
 }
 
 /**
- * The drawn flight's vertices by color: green [0, flown], purple [flown, burn], blue from `burn` on. `tBurn`:
+ * The drawn flight's vertices by color: green [0, flown] (`t`: now), purple [flown, burn], blue from `burn` on. `tBurn`:
  * ignition of the first burn ahead (Infinity: none). A shared end vertex joins two colors.
  */
 export function splitFlight(times: ArrayLike<number>, t: number, tBurn: number): { flown: number; burn: number } {
@@ -114,6 +113,44 @@ export function bandRuns(burns: number): number {
 
 /** Sample flights drawn per leg: the outermost of the band's runs there (outerRails). */
 export const BAND_RAILS = 8;
+/**
+ * Display points per integrator step of a coast or a band sample, taken from the step's dense output: far out the
+ * adaptive steps are long, and one point per step drew the samples as a few straight chords (issue #174). Thinned to
+ * no fewer than AHEAD_PER_STEP / AHEAD_MAX_SKIP per step to fit their point budgets (CLAUDE.md, cap display data).
+ */
+export const AHEAD_PER_STEP = 16;
+export const AHEAD_MAX_SKIP = 8;
+/**
+ * How the drawn path (vertices 0 to total - 1) is split (issue #218). `now`: the vertex the clock is at; `window`: the
+ * stretch around the time cursor; `drawEnd`: the last vertex drawn (never before now), past it faint when `faintRest`, else
+ * not at all. Green up to now, bright in the window and dimmer before and after it (flownOpacity); purple from there on,
+ * bright in the window, else a trace.
+ */
+export interface PathSplit { flownBefore: [number, number]; flown: [number, number]; flownAfter: [number, number]; coast: [number, number]; coastFaint: [number, number] }
+export function splitPath(now: number, total: number, window: readonly [number, number] = [0, total - 1], drawEnd = total - 1, faintRest = false): PathSplit {
+  const v = Math.round(now);
+  const E = Math.min(total - 1, Math.max(v, Math.round(drawEnd)));
+  const w0 = Math.max(0, Math.min(v, Math.round(window[0])));
+  const w1 = Math.max(w0, Math.min(E, Math.round(window[1])));
+  const g = Math.min(v, w1), p = Math.max(v, w1);
+  return { flownBefore: [0, w0], flown: [w0, g], flownAfter: [g, v], coast: [v, p], coastFaint: [p, faintRest ? total - 1 : E] };
+}
+
+/**
+ * Opacity of the flown path away from the cursor. It shows how the craft got here, so it stays readable; each pixel is
+ * drawn once (scene.ts), so many revolutions of a low orbit make an even wash, dimmer the more there are.
+ */
+export function flownOpacity(revolutions: number): number {
+  return 0.55 - 0.27 * Math.min(1, Math.max(0, revolutions - 5) / 45);
+}
+
+/** When each revolution of the flight ends (absolute s, in order): the periapses about the body that has the most. */
+export function revolutionTimes(events: readonly { kind: string; body: string; t: number }[]): number[] {
+  const of = new Map<string, number[]>();
+  for (const e of events) if (e.kind === 'periapsis') (of.get(e.body) ?? of.set(e.body, []).get(e.body)!).push(e.t);
+  return [...of.values()].reduce((a, b) => (b.length > a.length ? b : a), []);
+}
+
 /** Points sent to the page per leg and rail, and for all of a band's legs together per rail. */
 const LEG_POINTS = 2200;
 const RAIL_POINTS = 8800;
@@ -194,14 +231,120 @@ export function outerRails(flights: readonly Float64Array[], center: Float64Arra
   return out.sort((a, b) => a - b).map((j) => ok[j]);
 }
 
+/** BandLeg.share: how the spread of all the band's flights compares to that of the outermost, where they end. */
+export function railShare(flights: readonly Float64Array[], rails: readonly Float64Array[], center: Float64Array): number {
+  const t = Math.min(center[center.length - S], ...flights.map((f) => f[f.length - S] ?? Infinity));
+  const p = [0, 0, 0], q = [0, 0, 0];
+  positionAt(center, t, p);
+  const ms = (xs: readonly Float64Array[]) => xs.reduce((s, x) => { positionAt(x, t, q); return s + (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2; }, 0) / Math.max(1, xs.length);
+  const b = ms(rails);
+  return b > 0 ? Math.sqrt(ms(flights.filter((f) => f.length)) / b) : 1;
+}
+
 /** Slices of the band's fill per leg: 300 for one leg, shared out (at least 24 each) beyond two. */
 export function legRings(legs: number, one: number): number {
   return Math.max(24, Math.min(one, Math.floor((2 * one) / Math.max(1, legs))));
 }
 
+/** BandLeg.burn of the band around the purple line: what tracking has left open of the burns flown, with no further ones. */
+export const COAST_LEG = -1;
+
 /** A leg of the band as the worker sends it: its sample flights (REPLAY_SAMPLE_STRIDE numbers per sample). */
 export interface BandLeg extends Leg {
+  /** The path the band is around, when it is not the planned flight (COAST_LEG). */
+  center?: Float64Array;
   rails: Float64Array[];
   /** The rails are the 8 corners of burn `burn`'s own error box, in order (the first leg); else the outermost runs. */
   box: boolean;
+  /** Root mean square distance of all its flights from the path, over that of the rails sent (1 when absent). */
+  share?: number;
+}
+
+// ---------------------------------------------------------------------------
+// How far off the estimate's numbers can be, from the band's flights
+
+/** Closest approaches and positions over the band's flights. Their errors are at the bound, 3.46 sigma, per axis; the ± given are 95 % ranges (pass.ts). */
+export interface Spread {
+  /** The band around the coast (COAST_LEG): where the craft can be; null when no flown burn's error is open. */
+  coast: BandLeg | null;
+  /** Per encounter ahead: the body, the estimate's time, the distance from its altitude that 95 % of flights keep to (m), and the share that hit. */
+  encounters: { body: string; t: number; within: number; hit: number }[];
+}
+
+/** A closest approach ahead to follow through the band's flights, in [a, b] (absolute s). */
+export interface Encounter { body: string; t: number; altitude: number; a: number; b: number }
+
+/** At most this many bodies' passes, this many passes of one body (more is an orbit, not an encounter). */
+const MAX_ENCOUNTERS = 8;
+const MAX_PASSES = 3;
+/** Farther than this at closest (m) is not an encounter. */
+const ENCOUNTER_DISTANCE = 2e9;
+const CLOSEST_KINDS: readonly string[] = ['periapsis', 'impact', 'atmosphere-entry'];
+
+/** The estimate's closest approaches worth a range: after `t0`, the first time its errors are not known (a burn's cutoff, or now). */
+export function encountersAhead(events: readonly TrajectoryEvent[], t0: number, end: number): Encounter[] {
+  const by = new Map<string, { t: number; altitude: number }[]>();
+  for (const e of events) {
+    if (e.t <= t0 || e.body === 'sun' || e.distance > ENCOUNTER_DISTANCE || !CLOSEST_KINDS.includes(e.kind)) continue;
+    const ts = by.get(e.body) ?? [];
+    // (An entry and the impact after it are one pass.)
+    if (!ts.length || e.t - ts[ts.length - 1].t > 3600 || e.kind === 'periapsis') ts.push({ t: e.t, altitude: e.altitude });
+    by.set(e.body, ts);
+  }
+  const out: Encounter[] = [];
+  for (const [body, ts] of by) {
+    if (ts.length > MAX_PASSES) continue;
+    ts.forEach(({ t, altitude }, i) => out.push({ body, t, altitude, a: i ? (ts[i - 1].t + t) / 2 : Math.max(t0, t - 10 * 86400), b: i + 1 < ts.length ? (t + ts[i + 1].t) / 2 : Math.min(end, t + 10 * 86400) }));
+  }
+  return out.sort((x, y) => x.t - y.t).slice(0, MAX_ENCOUNTERS);
+}
+
+/**
+ * Closest distance of the pass nearest in time to `t` in a flight relative to a body (7 numbers per sample: t, position,
+ * velocity), by cubic Hermite between samples. A flight still coming closer at its end (an impact) is closest there; one
+ * without a pass, wherever it is closest. A periapsis of the orbit it left long before is not the pass.
+ */
+export function closestDistance(x: Float64Array, t: number): number {
+  const p = [0, 0, 0];
+  const n = x.length / 7;
+  const r = (i: number) => Math.hypot(x[7 * i + 1], x[7 * i + 2], x[7 * i + 3]);
+  const rv = (i: number) => x[7 * i + 1] * x[7 * i + 4] + x[7 * i + 2] * x[7 * i + 5] + x[7 * i + 3] * x[7 * i + 6];
+  let best = Infinity, off = Infinity, least = Infinity;
+  for (let i = 0; i < n; i++) {
+    least = Math.min(least, r(i));
+    const pass = i + 1 < n ? rv(i) < 0 && rv(i + 1) >= 0 : rv(i) < 0;
+    if (!pass || Math.abs(x[7 * i] - t) >= off) continue;
+    off = Math.abs(x[7 * i] - t);
+    best = r(i);
+    if (i + 1 >= n) continue;
+    const h = x[7 * i + 7] - x[7 * i];
+    for (let q = 1; q <= 32; q++) {
+      const s = q / 32, s2 = s * s, s3 = s2 * s;
+      for (let c = 0; c < 3; c++) p[c] = (2 * s3 - 3 * s2 + 1) * x[7 * i + 1 + c] + (s3 - 2 * s2 + s) * h * x[7 * i + 4 + c] + (3 * s2 - 2 * s3) * x[7 * i + 8 + c] + (s3 - s2) * h * x[7 * i + 11 + c];
+      best = Math.min(best, Math.hypot(p[0], p[1], p[2]));
+    }
+  }
+  return Number.isFinite(best) ? best : least;
+}
+
+/** How far from the estimate the craft can be at t (absolute s), m (2 sigma, all directions together); null when its position is known or not covered. */
+export function positionSpread(spread: Spread | null, t: number): number | null {
+  const c = spread?.coast;
+  if (!c?.center || t < c.center[0] || t > c.center[c.center.length - S]) return null;
+  const p = [0, 0, 0], q = [0, 0, 0];
+  positionAt(c.center, t, p);
+  let sum = 0;
+  for (const x of c.rails) {
+    positionAt(x, t, q);
+    sum += (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2;
+  }
+  return ((2 / BAND_SIGMAS) * (c.share ?? 1) * Math.sqrt(sum / c.rails.length));
+}
+
+/** How far off an event's closest altitude can be, if it is one of the encounters followed. */
+export function spreadOf(spread: Spread | null, ev: TrajectoryEvent): { within: number; hit: number } | null {
+  if (!spread || !CLOSEST_KINDS.includes(ev.kind)) return null;
+  let best: Spread['encounters'][number] | null = null;
+  for (const e of spread.encounters) if (e.body === ev.body && Math.abs(e.t - ev.t) < 2 * 86400 && (!best || Math.abs(e.t - ev.t) < Math.abs(best.t - ev.t))) best = e;
+  return best && { within: best.within, hit: best.hit };
 }

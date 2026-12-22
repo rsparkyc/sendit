@@ -66,6 +66,10 @@ pinned by `src/app/sandbox-spheres.test.ts`. The TypeScript copy (`src/app/repla
 unused `src/mission/direct-planning.ts` with its comparison test, and the TypeScript
 `exactLn`/`exactExp` were deleted with it.
 
+What tracking makes of a flown burn's error (#206) is the core's too (`dispersion.rs` `estimate`, flown after
+`engine_set_tracking`); the page decides only how fast it works (`src/app/tracking.ts`), which is display and
+planning knowledge that no score depends on.
+
 **Enforced by** review and this document; there is no mechanical check. When you find a duplicate,
 remove it or file an issue.
 
@@ -105,7 +109,8 @@ the fix.
 ## 4. Planner math stays in TypeScript
 
 **Rule.** The mission planner's math, `src/planning/` (`lambert.ts`, `kepler.ts`, `porkchop.ts`,
-`flyby.ts`, `chain-grid.ts`, `corrector.ts`, `departure.ts`), stays in TypeScript.
+`flyby.ts`, `chain-grid.ts`, `corrector.ts`, `departure.ts`), stays in TypeScript. So does the search behind
+"Stop relative to ground" (`src/app/ground.ts`): Newton's method in TypeScript, every trial burn flown by the core.
 
 **Why.** It produces guesses, not scores. Every propagation it relies on goes through the core
 (`src/app/planner-core.ts`, `planner-worker.ts`), and a corrected plan is re-flown by the core before
@@ -118,8 +123,8 @@ moves to the core.
 
 ## 5. Mission data: defined in TypeScript, generated into the core
 
-**Rule.** The campaign, vehicles, launch sites and plan limits are defined in TypeScript
-(`src/mission/campaign.ts`, `vehicles.ts`, `launch.ts`, `plan.ts`, `world.ts`, with body data from
+**Rule.** The campaign, vehicles, launch sites and plan limits are defined on the TypeScript side
+(`src/mission/campaign.ts` with one JSON file per mission, `docs/mission-format.md`; `vehicles.ts`, `launch.ts`, `plan.ts`, `world.ts`, with body data from
 `src/physics/solar-system.ts`, `earth-rotation.ts`, `src/mission/ascent.ts`,
 `earth-orientation.ts` and `src/app/body-meta.ts`, and server rules from
 `server/leaderboard/check-engine.ts` and `config.ts`) and generated into

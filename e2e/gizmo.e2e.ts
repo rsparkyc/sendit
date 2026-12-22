@@ -272,6 +272,7 @@ async function run(page: Page, touch: boolean): Promise<void> {
 test.describe('maneuver gizmo, desktop', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
   test('select a node, drag each axis and the burn time; one undo step per drag', async ({ page }) => {
+    test.setTimeout(300_000); // two minutes on a usual CI runner, over three on a slow one
     await run(page, false);
   });
 });

@@ -17,6 +17,8 @@
  *    range-safety corridor), computed in ascent-worker.ts point by point.
  *    Tap or drag a chart to set the value (committed on release).
  */
+import { bestEstimate } from './ahead';
+import { flightOver, progressKey } from './flight';
 import { el, esc, section, setSummary, setText } from './dom';
 import { parseDecimal } from './decimal';
 import type { UiContext } from './editor-ui';
@@ -81,7 +83,7 @@ export class VehiclePanel {
     this.editBar.append(this.preset, add);
     this.root = section('Vehicle', 'vehicle', this.note, this.editBar, this.totals, this.stack, this.errs);
     ctx.store.subscribe((s, p) => {
-      if (s.plan !== p.plan || s.missionId !== p.missionId || s.replay !== p.replay || s.fmt !== p.fmt) this.render(s);
+      if (s.plan !== p.plan || s.missionId !== p.missionId || s.replay !== p.replay || s.fmt !== p.fmt || progressKey(s) !== progressKey(p)) this.render(s);
     });
     this.render(ctx.store.get());
   }
@@ -103,12 +105,19 @@ export class VehiclePanel {
     const rows = stageRows(plan);
     const a = planAscent(plan, BODY_DATA);
     const sp = stagePlan(plan, a);
-    const fresh = s.replay && s.replay.plan === plan && s.replay.preview === null ? s.replay.result : null;
+    const flight = bestEstimate(s);
+    const fresh = flight && flight.plan === plan && flight.preview === null ? flight.result : null;
+    const projected = !flight || !flightOver(s, flight);
     if (fresh) this.lastResult = { stages: rows.length, result: fresh };
     const r = fresh ?? (this.lastResult && this.lastResult.stages === rows.length ? this.lastResult.result : null);
     this.root.classList.toggle('replay-pending', !fresh);
     const cat = catalogMatch(plan.lowerStages);
     this.editBar.style.display = locked ? 'none' : '';
+    // The flight has begun: its vehicle is what it is.
+    for (const x of [this.editBar, this.stack]) {
+      x.inert = s.now !== null;
+      x.classList.toggle('flown-lock', s.now !== null);
+    }
     setText(this.note, locked
       ? `This mission fixes the vehicle${cat ? `: ${cat.name}` : ''} with its spacecraft on top. You choose the site, azimuth and parking altitude (Start); the ascent is paid for in upper-stage propellant (and the spacecraft's, if the lower stages fall short).`
       : rows.length === 1 ? 'Spacecraft only: it is delivered free to the parking orbit (no ascent is charged). Pick a vehicle preset or add a stage to fly a launch vehicle.' : `${cat ? cat.name : 'Custom vehicle'}: the lower stages fly the ascent (computed, not flown), and the spacecraft finishes it on its own propellant if they fall short; burns after insertion use the lowest remaining stage.`);
@@ -118,7 +127,7 @@ export class VehiclePanel {
     this.totals.innerHTML =
       `<div class="kv"><span>Total budget (ideal, from the pad)</span><b class="budget-total">${fmtDv(budget)}</b></div>` +
       (ok ? `<div class="kv"><span>Ascent needs</span><b>${fmtDv(ok.deltaV)} · reaches orbit on ${esc(rows[ok.upperStage]?.tag ?? '')}</b></div>` : a && !a.ok ? `<div class="kv bad"><span>Ascent</span><b>cannot reach orbit</b></div>` : '') +
-      (r ? `<div class="kv"><span>Flown (replay)</span><b>ascent ${fmtDv(r.ascent?.deltaV ?? 0)} + flight ${fmtDv(r.deltaV)} = ${fmtDv(r.totalDeltaV)}</b></div>` : '');
+      (r ? `<div class="kv"><span>${projected ? 'Projected' : 'Flown (replay)'}</span><b>ascent ${fmtDv(r.ascent?.deltaV ?? 0)} + flight ${fmtDv(r.deltaV)} = ${fmtDv(r.totalDeltaV)}</b></div>` : '');
     setSummary(this.root, `${cat ? cat.name : rows.length === 1 ? 'Spacecraft only' : 'Custom vehicle'} · budget ${fmtDv(budget)}${ok ? ` · ascent ${fmtDv(ok.deltaV)}` : ''}`);
     // Stack, top (spacecraft) first in the DOM, so it reads as a rocket: stage 1 at the bottom.
     const k = JSON.stringify([locked, plan.lowerStages, plan.spacecraft, distanceMode()]);

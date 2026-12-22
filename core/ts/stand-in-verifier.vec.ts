@@ -48,7 +48,7 @@ import { encodePlan, makePlan, type MissionPlan } from '../../src/mission/plan';
 import { WORLD_FINGERPRINT } from '../../src/mission/world';
 import { createEngine, tsInvoke, type Verdict } from '../../server/leaderboard/check-engine';
 import type { VerifierRequest } from '../../server/leaderboard/engine';
-import { solutionPlan, SOLUTIONS } from '../../test/helpers/campaign-solutions';
+import { flownSolution, solutionPlan as model3Solution, SOLUTIONS } from '../../test/helpers/campaign-solutions';
 import { wasmVerifier } from './wasm-verifier';
 
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
@@ -93,6 +93,8 @@ function cases(fp: string): Case[] {
   const req = (op: 'check' | 'verify', m: { id: string; version?: number }, plan: string, extra: Record<string, unknown> = {}) => ({ op, missionId: m.id, missionVersion: String(m.version), plan, ...extra });
   const add = (name: string, expects: string, r: any, catalog: Case['catalog'] = 'campaign') => out.push({ name, catalog, req: r, expects });
   const enc = (p: MissionPlan) => encodePlan(p);
+  // The references (model 3) as flights of the current model: every burn flown, with the same errors.
+  const solutionPlan = flownSolution;
   const mut = (p: MissionPlan, fn: (c: any) => void): MissionPlan => { const c = structuredClone(p) as any; fn(c); const { format: _f, model, ...rest } = c; return { ...makePlan(rest), model }; };
 
   // Accepted by check: every mission's reference solutions and its initial plan.
@@ -132,7 +134,18 @@ function cases(fp: string): Case[] {
   // Physics / data version.
   add('data mismatch', 'version-mismatch', req('check', pc, enc({ ...sol, data: '00000000' })));
   add('data mismatch, allowed', 'ok', req('check', pc, enc({ ...sol, data: '00000000' }), { allowVersionMismatch: true }));
-  add('older model', 'version-mismatch', req('check', pc, enc({ ...sol, model: sol.model - 1 })));
+  add('older model', 'version-mismatch', req('check', pc, enc(model3Solution(pc, site, fp))));
+  add('older model, allowed', 'ok', req('check', pc, enc(model3Solution(pc, site, fp)), { allowVersionMismatch: true }));
+  // A burn that has not been flown has no error yet, and nothing to judge (model 4).
+  add('not flown', 'not-flown', req('check', pc, enc(mut(sol, (p) => { delete p.now; for (const b of p.burns) delete b.seed; }))));
+  add('last burn not flown', 'not-flown', req('verify', pc, enc(mut(sol, (p) => { const b = p.burns[p.burns.length - 1]; p.now = b.start; delete b.seed; }))));
+  // Seed records that are not what the game writes (the last burns.length x 9 bytes: kind, seed).
+  const bytes = (f: (b: Buffer) => Buffer) => f(Buffer.from(s, 'base64url')).toString('base64url');
+  const n = sol.burns.length;
+  add('seed of an unknown kind', 'invalid-plan', req('verify', pc, bytes((b) => { b[b.length - 9] = 9; return b; })));
+  add('seeds cut short', 'invalid-plan', req('verify', pc, bytes((b) => b.subarray(0, b.length - 7))));
+  add('a seed missing for a burn behind the clock', 'invalid-plan', req('verify', pc, bytes((b) => { b.writeUInt16LE(n - 1, b.length - 9 * n - 2); return b.subarray(0, b.length - 9); })));
+  add('more seeds than burns', 'invalid-plan', req('verify', pc, bytes((b) => { b.writeUInt16LE(n + 1, b.length - 9 * n - 2); return Buffer.concat([b, b.subarray(b.length - 9)]); })));
   add('newer model', 'version-mismatch', req('verify', pc, enc({ ...sol, model: sol.model + 1 })));
 
   // Rule violations: the mission's (conformance) and the server's own.
@@ -141,7 +154,7 @@ function cases(fp: string): Case[] {
   add('rtol too loose', 'rule-violation', req('check', pc, enc({ ...sol, rtol: 1e-9 })));
   add('rtol too tight', 'rule-violation', req('check', pc, enc({ ...sol, rtol: 1e-13 })));
   add('flight past the checkpoint asset', 'rule-violation', req('check', pc, enc(mut(sol, (p) => { p.duration = 39 * 365.25 * DAY; }))));
-  add('state start', 'rule-violation', req('check', pc, enc(mut(sol, (p) => { p.start = { kind: 'state', center: 'earth', state: [7e6, 0, 0, 0, 7546.05, 0] }; p.burns = []; p.separations = []; }))));
+  add('state start', 'rule-violation', req('check', pc, enc(mut(sol, (p) => { p.start = { kind: 'state', center: 'earth', state: [7e6, 0, 0, 0, 7546.05, 0] }; p.burns = []; p.separations = []; delete p.now; }))));
   add('several rules at once', 'rule-violation', req('check', pc, enc(mut(sol, (p) => { p.rtol = 1e-9; p.spacecraft.dryMass -= 1; p.start.params[3] += 1; }))));
   const other = byId('earth-escape');
   add('another mission\'s plan', 'rule-violation', req('check', other, s));
@@ -198,7 +211,7 @@ it.skipIf(!WASM || !existsSync(WASM))('the server tests\' stand-in verifier answ
 
   expect(problems).toEqual([]);
   // Every reply kind of the protocol is covered.
-  expect([...kinds].sort()).toEqual(['bad-request', 'flight:limit/false', 'flight:ok/false', 'flight:ok/true', 'invalid-plan', 'mission-version', 'ok', 'rule-violation', 'unknown-mission', 'version-mismatch']);
+  expect([...kinds].sort()).toEqual(['bad-request', 'flight:limit/false', 'flight:ok/false', 'flight:ok/true', 'invalid-plan', 'mission-version', 'not-flown', 'ok', 'rule-violation', 'unknown-mission', 'version-mismatch']);
   // Agreement, apart from the documented known differences (each must still differ).
   expect(Object.keys(differ).sort()).toEqual(Object.keys(KNOWN_DIFFERENCES).sort());
 });

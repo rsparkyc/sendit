@@ -1,5 +1,5 @@
 /**
- * The "Shortcuts and gestures" dialog. The keyboard part is generated from the
+ * The help dialog ("Help and shortcuts"): how a flight goes, then the controls. The keyboard part is generated from the
  * binding table (shortcuts.ts) that also drives the key handling. A fixed
  * header with the Close button, a body that scrolls on its own, sized to fit
  * the viewport; key / action in two columns on wide screens, stacked on
@@ -18,6 +18,8 @@ export const MOUSE: Rows = [
   ['Wheel / trackpad pinch', 'Zoom'],
   ['Click the trajectory', 'Pick that point: the time cursor moves there and its time, altitude and speed show; then “Add node here” (or N / Enter). A click never adds a node by itself, and a click that ends a drag does nothing'],
   ['Click a marker', 'Says what it is; a node marker selects it, an AN / DN marker moves the time cursor there. A cluster (“+2”) fans out on the first click'],
+  ['Right-click a marker', 'Lock its label (apoapsis, periapsis, AN / DN and other events): it stays where it is on the screen, always visible, with an arrow to the point, and its number keeps up while you drag a node. Drag the label to put it elsewhere; right-click it again, or click its lock, to unlock. On a Mac also a two-finger click or Ctrl+click'],
+  ['Right-drag', 'Orbit the camera, as a drag does'],
   ['Double-click', 'Focus what is under the pointer: the spacecraft; a node or burn marker; an event or AN / DN marker; a launch site; a body (the one nearest the camera); else a point on the trajectory'],
   ['Hover a timeline mark', 'Says what it is and when; click it to move the time cursor there'],
   ['Drag a value’s ◂ ⠿ ▸ strip', 'Tune it by medium steps; ‹‹‹ ‹‹ ‹ and › ›› ››› either side step large / medium / small; 0 zeroes it, ± flips its sign'],
@@ -47,13 +49,24 @@ export const LEGEND: Rows = [
   ['Faded marker, no name', 'Behind a planet as seen from the camera (not tappable); only the selected item and a failure keep their name'],
   ['Pale marker', 'Far in time from the time cursor; names near the cursor and the selected item win the space'],
   ['Name with a thin line', 'No room beside the marker (or it is over a planet): the name sits off to the side, the line points to the marker'],
+  ['Label with a lock and an arrow', 'A locked label. It follows the same revolution of the same leg while you edit. Dashed: the point is behind a body; an arrow to the edge of the map: it is out of view'],
   ['Burn 1 +2 (ringed dot)', 'Several markers at one spot: tap to fan them out, then tap the one you want'],
+];
+
+/** How a flight goes, for someone who has just arrived. */
+export const FLYING: Rows = [
+  ['1. Plan', 'Add the burns your mission needs: by hand (pick a point on the path, “Add node here”, pull its handles) or with the Transfer planner, which also does chains of flybys. The blue line is where they take you if they go exactly as planned; the band around it is where you may end up'],
+  ['2. Fly', 'Press play. Now moves on, the path behind it turns green and can no longer be changed. The clock stops at every burn: look at it once more, then fire it'],
+  ['3. Wait for tracking', 'A burn never goes exactly as planned, and nobody knows at once how it went. As time passes, tracking finds out and the band narrows: hours near Earth, days far out. Moving the time cursor only looks ahead; it tells you nothing new'],
+  ['4. Correct', '“Correct course…” works out one correction from what is known now: what it costs, how far off the pass can still be after it, and what waiting would change. Early is cheap but inaccurate, late is accurate but dear. Often one early and one late is right'],
+  ['5. Again', 'After a flyby the next leg is yours to correct too. A flight that went wrong can be rewound: burns fired again get new errors'],
 ];
 
 /** The panels, briefly (README "Flight-plan editor" says the same). */
 export const PANELS: Rows = [
   ['Vehicle', 'The stack, stage by stage: masses, engines, thrust-to-weight, delta-v with everything above it. A mission\'s vehicle is read-only; in Sandbox it is an editor (presets, add / remove / reorder stages)'],
   ['Start → launch feedback', 'What the ascent costs (total Δv includes it), which stage reaches orbit and what the upper stage (or the spacecraft, if it finishes the ascent) has left; two charts of that against parking altitude and azimuth: tap or drag one to set the value'],
+  ['Nodes → Frame', 'A new node starts in the frame you are looking in; change it here. “Earth orbit (non-rotating)”: prograde is along the orbit, however the map is drawn. “Earth surface (rotating)”: along the path over the ground, as the view “Rotating with a body\'s surface” draws it. “Stop relative to ground” then fills in the burn that ends standing still over it: at 35,786 km above the equator, that is geostationary orbit'],
   ['Separations', 'Flight actions like burns: “Separation at cursor”, or “separate after” a burn. Burns after a separation are fired by the next stage'],
   ['Orbit', 'The orbit at the time cursor about the dominant (or a pinned) body: osculating elements, i.e. the two-body orbit matching this instant, which drift in an N-body flight; the replay\'s real next apsis alongside. The status bar shows the same orbit'],
   ['Time display', 'Mission elapsed time (T+), UTC or TDB, in View or by tapping the time under the timeline / in the status bar; every point in time follows it. The transfer planner keeps calendar dates, with T+ alongside'],
@@ -106,11 +119,11 @@ export class KeysDialog {
   private opener: HTMLElement | null = null;
 
   constructor(private readonly fallbackFocus: () => HTMLElement | null) {
-    const title = el('h2', { id: 'keys-title', textContent: 'Shortcuts and gestures' });
+    const title = el('h2', { id: 'keys-title', textContent: 'Help and shortcuts' });
     const close = el('button', { className: 'btn keys-close', type: 'button', textContent: 'Close' });
     close.onclick = () => this.root.close();
     this.root.setAttribute('aria-labelledby', 'keys-title');
-    this.body.setAttribute('aria-label', 'Shortcuts and gestures list');
+    this.body.setAttribute('aria-label', 'Help text');
     this.root.append(el('header', { className: 'keys-head' }, title, close), this.body, el('footer', { className: 'keys-foot' }, buildStamp()));
     // Backdrop click: the dialog box itself is the target only outside its content (the ::backdrop area).
     this.root.addEventListener('click', (e) => {
@@ -141,7 +154,7 @@ export class KeysDialog {
     if (!touch) gestures.reverse();
     const keyboard = keyboardSections();
     const ordered = touch ? [...gestures, ...keyboard] : [...keyboard, ...gestures];
-    this.body.replaceChildren(...ordered, block('Panels', 'k-panels', textRows(PANELS)), block('Map markers', 'k-legend', textRows(LEGEND)));
+    this.body.replaceChildren(block('How a flight goes', 'k-flying', textRows(FLYING)), ...ordered, block('Panels', 'k-panels', textRows(PANELS)), block('Map markers', 'k-legend', textRows(LEGEND)));
   }
 
   show(opener?: HTMLElement | null): void {

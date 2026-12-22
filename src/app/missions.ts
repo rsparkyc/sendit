@@ -1,7 +1,7 @@
 /**
- * Mission catalog for the picker: sandbox plus the sample missions from
- * src/mission/samples.ts, flown in the real ephemeris world. Each keeps its
- * objectives, limits and scoring; the pre-tuned burns those samples were
+ * Mission catalog for the picker: sandbox plus the campaign from
+ * src/mission/campaign.ts, flown in the real ephemeris world. Each keeps its
+ * objectives, limits and scoring; the pre-tuned burns the samples were
  * tested with (on simplified worlds) are not used: a mission starts with a
  * default launch and spacecraft and no burns, and the player solves it.
  *
@@ -9,7 +9,7 @@
  */
 import { CAMPAIGN, checkPlanConformance, DEFAULT_ASCENT_TIME_S, initialMissionPlan, launchToParams, makePlan, type CompleteMission, type ConformanceIssue, type MissionPlan, type Spacecraft } from './mission-layer';
 import { calendarToTdb, DAY } from './time';
-import { encodePlan, HISTORICAL, type HistoricalMission } from './mission-layer';
+import { carryOver, encodePlan, HISTORICAL, type HistoricalMission } from './mission-layer';
 
 export interface SpacecraftPreset {
   id: string;
@@ -115,9 +115,15 @@ export function launchParams(l: LaunchDefaults): number[] {
   return launchToParams({ mode: 'parking-orbit', siteId: l.site, launchTime: l.time, azimuthDeg: l.azimuthDeg, altitudeM: l.altitudeM, ascentTimeS: DEFAULT_ASCENT_TIME_S });
 }
 
+/** The pre-built flight of a historical mission: solved with model 3's fixed errors, and flown with exactly those. */
+function historicalFlight(h: HistoricalMission): MissionPlan {
+  return h.plan.model === 3 ? carryOver(h.plan) : h.plan;
+}
+
 /** A fresh plan for a mission: its default start, spacecraft and duration, no burns. */
 export function initialPlan(m: MissionEntry, fingerprint: string): MissionPlan {
-  if (m.historical) return m.historical.plan;
+  // A historical mission has been flown: its plan is a finished flight.
+  if (m.historical) return historicalFlight(m.historical);
   if (m.def) return initialMissionPlan(m.def, fingerprint);
   return makePlan({
     data: fingerprint,
@@ -214,7 +220,7 @@ export function missionForLoadedPlan(missionId: string | undefined, plan: Missio
   const entry = missionById(missionId ?? '') ?? MISSIONS[0];
   if (entry.historical) {
     // Only the exact pre-built plan is the historical mission; anything else is the player's own flight.
-    if (encodePlan(plan) === encodePlan(entry.historical.plan)) return { missionId: entry.id, notice: null };
+    if (encodePlan(plan) === encodePlan(historicalFlight(entry.historical))) return { missionId: entry.id, notice: null };
     return { missionId: 'sandbox', notice: `This plan is not the pre-built "${entry.title}" flight, so it opened in Sandbox.` };
   }
   const issues = conformance(entry, plan);

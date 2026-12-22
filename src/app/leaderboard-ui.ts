@@ -12,6 +12,8 @@ import type { Editor } from './editor';
 import { explainError, loadClient, type BoardEntry, type BoardId, type ErrorLike, type MeResponse, type MissionsResponse, type RankInfo, type SubmitResponse } from './leaderboard-layer';
 import { LAUNCH_SITES, allowedSites, decodePlan, encodePlan, validatePlan } from './mission-layer';
 import { missionById } from './missions';
+import { bestEstimate } from './ahead';
+import { flightRecord, progressKey, verdict } from './flight';
 import type { AppState, Store } from './store';
 
 const NAME_KEY = 'sendit.leaderboard.name';
@@ -65,15 +67,20 @@ export class LeaderboardPanel {
       if (e.target === this.dialog) this.dialog.close();
     });
     store.subscribe((s, p) => {
-      if (s.replay !== p.replay || s.fmt !== p.fmt || s.plan !== p.plan || s.missionId !== p.missionId || s.replayStatus !== p.replayStatus) this.render();
+      if (s.replay !== p.replay || s.fmt !== p.fmt || s.plan !== p.plan || s.missionId !== p.missionId || s.replayStatus !== p.replayStatus || progressKey(s) !== progressKey(p)) this.render();
     });
     this.render();
   }
 
+  /** The mission is complete: flown, not just planned, with every burn's seed in the plan (the server replays them). */
   private successNow(): boolean {
     const s = this.store.get();
-    const r = s.replay;
-    return !!r && r.plan === s.plan && r.preview === null && s.replayStatus === 'idle' && !!r.evaluation?.success;
+    const r = bestEstimate(s);
+    return !!r && r.plan === s.plan && r.preview === null && s.replayStatus === 'idle' && verdict(s, r).complete;
+  }
+
+  private goalsProjected(): boolean {
+    return !!bestEstimate(this.store.get())?.evaluation?.success;
   }
 
   private render(): void {
@@ -86,10 +93,12 @@ export class LeaderboardPanel {
     // While a replay of the current plan is pending, keep the last note (its length changes the panel's height).
     const pending = !s.replay || s.replay.plan !== s.plan || s.replay.preview !== null || s.replayStatus !== 'idle';
     if (pending && this.available !== false && this.note.textContent) return;
+    const r0 = bestEstimate(s);
     this.note.textContent =
       this.available === false ? 'The leaderboard is not online yet. Your plan is kept here and in its share link.'
       : ok ? VERIFY_LINE
-      : 'Complete the mission to submit your flight.';
+      : r0 && verdict(s, r0).confirming ? 'The goals are met by the estimate. Play on until tracking confirms it, then submit the flight.'
+      : this.goalsProjected() ? 'The plan reaches the goals. Fly it to submit the flight.' : 'Complete the mission to submit your flight.';
   }
 
   /** Probe the API once; quietly mark it unavailable. */
@@ -185,7 +194,7 @@ export class LeaderboardPanel {
           out.replaceChildren(this.errorBox({ code: /mission/.test(why) ? 'mission-version' : 'version-mismatch', message: why }));
           return;
         }
-        const r = await c.submitFlight({ missionId: st.missionId, missionVersion: version, plan: encodePlan(st.plan), name: n });
+        const r = await c.submitFlight({ missionId: st.missionId, missionVersion: version, plan: encodePlan(flightRecord(st)), name: n });
         out.replaceChildren(this.resultView(r, st.replay?.result.digest ?? ''));
       } catch (err) {
         out.replaceChildren(this.errorBox(toErr(err)));

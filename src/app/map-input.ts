@@ -5,6 +5,8 @@
  *    after a fling (none under prefers-reduced-motion);
  *  - two-finger pinch zooms; two-finger drag tilts (vertical) and turns
  *    (horizontal) — the camera orbits a focus, so there is nothing to pan;
+ *  - a right-button drag orbits too; a right click that did not move (or a Mac's Ctrl+click or two-finger click) reports
+ *    `menu`, and the browser's own menu never opens on the map;
  *  - wheel and trackpad pinch (wheel + ctrlKey) zoom;
  *  - a tap or click that did not move reports `tap`; the second of two quick
  *    taps at the same spot reports `doubleTap` instead (never a second `tap`).
@@ -28,6 +30,8 @@ export interface MapInputHandlers {
   stop(): void;
   tap(x: number, y: number, pointerType: string): void;
   doubleTap(x: number, y: number, pointerType: string): void;
+  /** A right click that did not move. */
+  menu(x: number, y: number, pointerType: string): void;
   /** Any interaction (redraw needed). */
   changed(): void;
 }
@@ -43,7 +47,7 @@ interface Pt {
 
 export class MapInput {
   private readonly pts = new Map<number, Pt>();
-  private drag: { x0: number; y0: number; t0: number; moved: boolean; type: string } | null = null;
+  private drag: { x0: number; y0: number; t0: number; moved: boolean; type: string; menu: boolean } | null = null;
   private pinch: { dist: number; mx: number; my: number } | null = null;
   private samples: { t: number; dAz: number; dEl: number }[] = [];
   private lastTap: { t: number; x: number; y: number } | null = null;
@@ -58,12 +62,13 @@ export class MapInput {
     // Safari's own pinch gesture events: keep them off the map.
     for (const t of ['gesturestart', 'gesturechange', 'gestureend']) el.addEventListener(t, (e) => e.preventDefault());
     el.addEventListener('contextmenu', (e) => {
-      if (this.pts.size > 0 || this.drag) e.preventDefault();
+      e.preventDefault();
+      if (this.drag) this.drag.menu = true; // on a Mac it comes with the press: Ctrl+click, two-finger click
     });
   }
 
   private down(e: PointerEvent): void {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
     try {
       this.el.setPointerCapture(e.pointerId);
     } catch {
@@ -73,7 +78,7 @@ export class MapInput {
     this.h.stop();
     this.samples = [];
     if (this.pts.size === 1) {
-      this.drag = { x0: e.clientX, y0: e.clientY, t0: e.timeStamp, moved: false, type: e.pointerType };
+      this.drag = { x0: e.clientX, y0: e.clientY, t0: e.timeStamp, moved: false, type: e.pointerType, menu: e.button === 2 };
       this.pinch = null;
     } else if (this.pts.size === 2) {
       if (this.drag) this.drag.moved = true; // a second finger is never a tap
@@ -119,7 +124,7 @@ export class MapInput {
     if (this.pts.size === 1) {
       // Pinch ended with one finger still down: continue as a drag from here, never a tap.
       const [rest] = [...this.pts.values()];
-      this.drag = { x0: rest.x, y0: rest.y, t0: e.timeStamp, moved: true, type: rest.type };
+      this.drag = { x0: rest.x, y0: rest.y, t0: e.timeStamp, moved: true, type: rest.type, menu: false };
       this.pinch = null;
       return;
     }
@@ -129,7 +134,8 @@ export class MapInput {
     this.pinch = null;
     if (!d) return;
     if (!d.moved) {
-      if (e.timeStamp - d.t0 < 600) this.tapAt(e.clientX, e.clientY, e.pointerType, e.timeStamp);
+      if (d.menu) this.h.menu(e.clientX, e.clientY, e.pointerType);
+      else if (e.timeStamp - d.t0 < 600) this.tapAt(e.clientX, e.clientY, e.pointerType, e.timeStamp);
       return;
     }
     this.lastTap = null; // a drag between two taps breaks a double tap
