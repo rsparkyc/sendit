@@ -199,10 +199,10 @@ export class ReplayClient {
 
   private cutSince: number | null = null;
   /**
-   * While a burn fires: fly the coast if it shut down at mission time `t`, with its band up to `until` (absolute s), from the
+   * While a burn fires: fly the coast if it shut down at mission time `t`, with its band up to `until` (absolute s; null: without), from the
    * latest full result. One at a time: false when one is on its way or there is no result to fly it from.
    */
-  requestCut(t: number, until: number): boolean {
+  requestCut(t: number, until: number | null): boolean {
     if (this.cutSince !== null || !this.lastResult || this.failures > MAX_WORKER_FAILURES) return false;
     this.cutSince = performance.now();
     this.post({ type: 'cut', id: this.lastResult.id, t, until });

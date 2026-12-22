@@ -33,8 +33,8 @@ export type ToReplay =
   | { type: 'preview'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number }
   /** The Rust core's module, compiled once by the page (core-module.ts), or why it could not be. */
   | { type: 'core-module'; module: WebAssembly.Module | null; error: string | null }
-  /** A burn is firing: fly the coast if the engine shut down at `t` (mission time) from run `id`, with its band up to `until` (absolute s; cut.ts). Always answered. */
-  | { type: 'cut'; id: number; t: number; until: number }
+  /** A burn is firing: fly the coast if the engine shut down at `t` (mission time) from run `id`, with its band up to `until` (absolute s; null: none; cut.ts). Always answered. */
+  | { type: 'cut'; id: number; t: number; until: number | null }
   /**
    * Tests only (window.sendit.setExact): fly later runs and previews without burn execution errors (CoreEngine.setExact,
    * #165), flown burns included. The game never sends it, and the leaderboard's verifier always flies with the errors.

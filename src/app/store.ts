@@ -91,7 +91,7 @@ export interface EditorState {
   /** The coast with no further burns; null when every burn is flown (the flight itself is that coast). */
   ahead: AheadView | null;
   /** While a burn fires: the coast if the engine shut down now (cut.ts), as last flown for `plan`. */
-  cut: (Cut & { plan: MissionPlan }) | null;
+  cut: (Cut & { plan: MissionPlan; /** Asked for on its own, not with a run; with its band, if it has one. */ asked: boolean; banded: boolean }) | null;
   /** How far off the estimate can be, from the band's flights (the last one drawn for this plan; null: not known yet). */
   spread: Spread | null;
   /** 'running': a replay of the current plan is in flight; 'chunks': waiting for the ephemeris span. */

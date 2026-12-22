@@ -558,6 +558,13 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   *purple*, from there with no further burns, always shown; *blue*, from the first burn ahead on. With no burn
   ahead there is only purple. The purple coast past an ignition is a reference line and cannot be picked. The replay
   worker flies the coast ('coast'), the flight ('result'), then the band ('band').
+- **While a burn fires** (`cut.ts`, #216) purple is where the craft goes if the engine stops *now*: at ignition the orbit before the burn, at
+  cutoff what the whole burn makes of it, and steadily from one to the other. Blue is the plan: the rest of this burn, then the flight after it, inside the band of
+  the whole burn. The burn is flown as commanded, as nothing is known of its error before it ends. The purple band is every flight that stopping now
+  could lead to (pointing error on the Δv given so far, the cutoff-timing error of a stop now, and what tracking has left open of earlier burns), so it
+  grows into the whole burn's. Closest approaches, the verdict and Results stay about the plan, the burn completed.
+  A run's result comes with the path at its own now; the page then asks the worker for later ones, one at a time ('cut', answered between two flights of a band), at most every
+  50 ms and per 0.1 % of the burn, for the time the clock will show when it is drawn. It is built over several frames; a burn that passes in under 4 s goes without its band. Paused, it is exactly now's.
 - **Nothing shown uses an error that has not happened.** Status, objectives and Results judge the flight as flown and
   label the rest "Projected". "Mission complete", and submitting, need every burn flown and known, the goals met, and now at the mission time
   (`flight.ts` `verdict`). An objective's mark (`objective-mark.ts`, one rule for the Mission panel and Results) is a blue dot ●

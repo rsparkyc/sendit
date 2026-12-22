@@ -7,7 +7,8 @@
  * flown as commanded, since nothing is known of its error before it ends, and earlier ones as far as tracking has them.
  *
  * Its band is every flight such a shutdown can lead to: the pointing error acts on the delta-v given so far, and the
- * cutoff-timing error is the one this shutdown would have. It grows from (almost) nothing to the whole burn's band.
+ * cutoff-timing error is the one this shutdown would have. It grows from (almost) nothing to the whole burn's band. (Earlier
+ * burns still being tracked are in it too.)
  */
 import { AHEAD_MAX_SKIP, AHEAD_PER_STEP, BAND_RAILS, COAST_LEG, bandRuns, cutSamples, outerRails, railShare, type BandLeg } from './ahead';
 import type { CoreEngine } from './core-engine';
@@ -39,11 +40,14 @@ export interface Cut {
   band: BandLeg | null;
 }
 
+/** Which of the band's flights are its outermost, and railShare: chosen once per run of the replay, so the next cuts fly only those. */
+export interface CutRails { from: number; runs: number; pick: number[]; share: number }
+
 /**
  * Fly it, resuming from the engine's latest replayFull of `plan` (with its setTracking `levels`, one per flown burn; none: all
- * known). `until` (absolute s): where the band ends; null: no band.
+ * known). `until` (absolute s): where the band ends; null: no band. `rails`: kept from an earlier cut of the same burn and levels.
  */
-export function flyCut(engine: CoreEngine, plan: MissionPlan, k: number, t: number, levels: readonly number[], until: number | null): Cut | null {
+export function flyCut(engine: CoreEngine, plan: MissionPlan, k: number, t: number, levels: readonly number[], until: number | null, rails: { of: CutRails | null } = { of: null }): Cut | null {
   const cut = shutDown(plan, k, t);
   const at = plan.epoch + Math.max(plan.burns[k].start, Math.min(t, plan.burns[k].start + plan.burns[k].duration));
   const end = plan.epoch + plan.duration;
@@ -60,14 +64,26 @@ export function flyCut(engine: CoreEngine, plan: MissionPlan, k: number, t: numb
   if (until === null || !opened) return out;
   const p = cut ?? { ...plan, burns: plan.burns.slice(0, k) };
   const stop = Math.min(until, end);
-  const flights: Float64Array[] = [];
-  for (let r = 0; r < runs; r++) {
-    const f = engine.cone(p, from, r, stop, steps, AHEAD_PER_STEP, runs);
-    if (f) flights.push(cutSamples(f, at, stop, CUT_RAIL_POINTS, Infinity));
-  }
   const center = cutSamples(x!, at, stop, CUT_RAIL_POINTS, Infinity);
-  const box = runs === 8 && flights.length === 8 && flights.every((f) => f.length >= 2 * S);
-  const rails = box ? flights : outerRails(flights, center, BAND_RAILS).map((j) => flights[j]);
-  if (rails.length > 1 && center.length >= 2 * S) out.band = { burn: COAST_LEG, t0: at, t1: stop, center, rails, box, share: box ? 1 : railShare(flights, rails, center) };
+  const known = rails.of?.from === from && rails.of.runs === runs ? rails.of : null;
+  const flights: Float64Array[] = [];
+  for (const r of known?.pick ?? Array.from({ length: runs }, (_, i) => i)) {
+    const f = engine.cone(p, from, r, stop, steps, AHEAD_PER_STEP, runs);
+    flights.push(f ? cutSamples(f, at, stop, CUT_RAIL_POINTS, Infinity) : new Float64Array(0));
+  }
+  const long = (f: Float64Array) => f.length >= 2 * S;
+  if (!long(center)) return out;
+  let pick = known;
+  let drawn = flights;
+  if (!known) {
+    const all = runs === 8 && flights.every(long);
+    const outer = all ? flights.map((_, i) => i) : outerRails(flights, center, BAND_RAILS);
+    drawn = outer.map((j) => flights[j]);
+    pick = { from, runs, pick: outer, share: all || drawn.length < 2 ? 1 : railShare(flights, drawn, center) };
+    // (Just after ignition the errors are too small to choose by.)
+    if (cut && t - plan.burns[k].start > 0.02 * plan.burns[k].duration) rails.of = pick;
+  }
+  drawn = drawn.filter(long);
+  if (drawn.length > 1) out.band = { burn: COAST_LEG, t0: at, t1: stop, center, rails: drawn, box: runs === 8 && drawn.length === 8, share: pick!.share };
   return out;
 }

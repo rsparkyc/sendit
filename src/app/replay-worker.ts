@@ -63,7 +63,7 @@ import { BODIES, CHECKPOINT_ASSET_URL, Ephemeris } from './physics';
 import type { FromReplay, ToReplay } from './protocol';
 import { CoreEngine } from './core-engine';
 import { burnsIgnited, firingBurn } from './flight';
-import { flyCut } from './cut';
+import { flyCut, type CutRails } from './cut';
 import { KNOWN } from './tracking';
 import { Tracker, flyEstimate } from './estimate';
 import { bandOdds, passAt, type BandPass } from './pass';
@@ -97,7 +97,7 @@ const PREVIEW_SLICE_MS = 12;
 /** Steps per preview slice, adapted to PREVIEW_SLICE_MS from the last slice's pace. */
 let sliceSteps = 40;
 /** The latest full replay in the core (its snapshots are what a preview resumes from): its plan and final time. */
-let lastFull: { id: number; plan: MissionPlan; missionId: string; finalT: number; levels: number[] } | null = null;
+let lastFull: { id: number; plan: MissionPlan; missionId: string; finalT: number; levels: number[]; rails: { of: CutRails | null } } | null = null;
 /** What tracking makes of the flown burns (estimate.ts). */
 let tracker: Tracker | null = null;
 let busy = false;
@@ -391,7 +391,7 @@ async function runCore(job: RunJob, def: MissionDefinition | null, engine: CoreE
   const a = performance.now();
   const { flight: r, tracking } = flyEstimate(engine, plan, job.missionId, def, job.now, known, fullPerStep(plan));
   const ms = performance.now() - a;
-  lastFull = { id: job.id, plan, missionId: job.missionId, finalT: r.result.finalT, levels: tracking?.levels ?? [] };
+  lastFull = { id: job.id, plan, missionId: job.missionId, finalT: r.result.finalT, levels: tracking?.levels ?? [], rails: { of: null } };
   postCut(engine, job, tracking?.levels ?? []);
   last = { ms, steps: r.result.steps, duration: plan.duration };
   const k = burnsIgnited(plan);
@@ -419,7 +419,7 @@ function postCut(engine: CoreEngine, job: RunJob, levels: readonly number[]): vo
 }
 
 /** Answer the page's request for it at a later time. Between two flights of a band: the engine's snapshots are the latest full replay's. */
-async function answerCut(id: number, t: number, until: number): Promise<void> {
+async function answerCut(id: number, t: number, until: number | null): Promise<void> {
   const engine = await core;
   const a = performance.now();
   let cut: ReturnType<typeof flyCut> = null;
@@ -427,7 +427,7 @@ async function answerCut(id: number, t: number, until: number): Promise<void> {
     const f = lastFull;
     // (Asked for up to the cutoff itself, where the burn no longer counts as firing.)
     const k = f ? burnsIgnited(f.plan) - 1 : -1;
-    if (!(engine instanceof Error) && f?.id === id && k >= 0) cut = flyCut(engine, f.plan, k, t, f.levels, until);
+    if (!(engine instanceof Error) && f?.id === id && k >= 0) cut = flyCut(engine, f.plan, k, t, f.levels, until, f.rails);
   } catch (e) {
     console.warn('sendit cut:', e instanceof Error ? e.message : e);
   }

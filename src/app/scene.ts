@@ -309,6 +309,7 @@ export class SceneView {
   private readonly coastFaint: AnchoredLine;
   /** The error band's outermost sample flights: 1 px lines (cheaper than the fat Line2 they were; #195). */
   private readonly bandLines: AnchoredLine;
+  private readonly coastBandLines: AnchoredLine;
   /** The same around the coast while a burn fires: replaced many times a second, the rest of the band is not. */
   private readonly cutLines: AnchoredLine;
   private readonly cutFills = new ConeFills();
@@ -354,7 +355,8 @@ export class SceneView {
     // Its own material: the coast carries no glow (the craft is planned to fly the blue line).
     this.coast = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.coast, transparent: true, opacity: 0.75, depthWrite: false }));
     this.bandLines = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.band, transparent: true, opacity: 0.3, depthWrite: false }));
-    this.cutLines = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.band, transparent: true, opacity: 0.3, depthWrite: false }));
+    this.coastBandLines = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.coast, transparent: true, opacity: 0.3, depthWrite: false }));
+    this.cutLines = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.coast, transparent: true, opacity: 0.3, depthWrite: false }));
     this.equatorDisc = new PlaneDisc(0x9fc6ff);
     this.targetDisc = new PlaneDisc(0xffd36b);
     this.scene.add(this.equatorDisc.mesh, this.targetDisc.mesh, this.axis.group);
@@ -370,7 +372,7 @@ export class SceneView {
     this.trajectoryFarAfter = new AnchoredLine(far(MAP.coast));
     this.plannedFaint = new AnchoredLine(far(MAP.planned));
     this.coastFaint = new AnchoredLine(far(MAP.coast));
-    this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarPast.group, this.trajectoryFarAfter.group, this.coastFaint.group, this.plannedFaint.group, this.bandFills.group, this.bandLines.group, this.cutFills.group, this.cutLines.group, this.coast.group, this.planned.group, this.burnArcs.group);
+    this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarPast.group, this.trajectoryFarAfter.group, this.coastFaint.group, this.plannedFaint.group, this.bandFills.group, this.bandLines.group, this.coastBandLines.group, this.cutFills.group, this.cutLines.group, this.coast.group, this.planned.group, this.burnArcs.group);
     // What was flown stays on top of what is ahead: on a closed orbit the coast runs over the same ellipse and would hide it.
     this.trajectoryPast.group.renderOrder = 1;
     this.burnArcs.group.renderOrder = 2;
@@ -442,8 +444,9 @@ export class SceneView {
   }
 
   /** The error band around what is ahead, each fill in the color of its line (null: none). */
-  setBand(lines: AnchoredSegment[] | null, fills: (ConeMesh & { hex: number })[] | null = null): void {
+  setBand(lines: AnchoredSegment[] | null, coastLines: AnchoredSegment[] = [], fills: (ConeMesh & { hex: number })[] | null = null): void {
     this.bandLines.set(lines ?? []);
+    this.coastBandLines.set(coastLines);
     this.bandFills.set(fills ?? []);
   }
 
@@ -530,7 +533,7 @@ export class SceneView {
     this.trajectoryFarAfter.place(cam);
     this.burnArcs.place(cam);
     this.burnArcs.hideShort(cam, this.pixelRadius(1, 1), BURN_ARC_PX);
-    for (const l of [this.planned, this.plannedFaint, this.coast, this.coastFaint, this.bandLines, this.bandFills, this.cutLines, this.cutFills]) l.place(cam);
+    for (const l of [this.planned, this.plannedFaint, this.coast, this.coastFaint, this.bandLines, this.coastBandLines, this.bandFills, this.cutLines, this.cutFills]) l.place(cam);
     for (const [o, k] of [[this.equatorDisc.mesh, this.overlayPos.equator], [this.targetDisc.mesh, this.overlayPos.target], [this.axis.group, this.overlayPos.axis]] as const) {
       if (o.visible) o.position.set((k[0] - cam[0]) / UNIT, (k[1] - cam[1]) / UNIT, (k[2] - cam[2]) / UNIT);
     }

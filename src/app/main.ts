@@ -663,7 +663,7 @@ document.addEventListener('visibilitychange', () => {
 /** The latest full (not preview) replay delivered: a drag preview draws its trajectory up to the edited burn. */
 let lastFullReplay: AppState['replay'] = null;
 /** The error band around the latest flight's planned path, from its burn k on (ahead.ts), and as last drawn (and what it was drawn for). */
-let band: { of: ReplayView; plan: MissionPlan; k: number; legs: readonly BandLeg[]; done: boolean; drawn: { key: string; legs: readonly BandLeg[]; lines: AnchoredSegment[]; fills: (ConeMesh & { hex: number })[] } | null } | null = null;
+let band: { of: ReplayView; plan: MissionPlan; k: number; legs: readonly BandLeg[]; done: boolean; drawn: { key: string; legs: readonly BandLeg[] } & BandMeshes | null } | null = null;
 /** The band on the map: the burn it starts at, its legs, and the plan and frame it was drawn for; or null. */
 let bandShown: { k: number; legs: readonly BandLeg[]; plan: MissionPlan; view: string } | null = null;
 let bandDirty = true;
@@ -781,13 +781,13 @@ const replayClient = new ReplayClient(eph, {
       replay: view,
       ...(store.get().replay?.plan === d.plan ? {} : { spread: null }),
       ahead: d.ahead && { plan: d.plan, ...d.ahead },
-      cut: newerCut(store.get().cut, d.cut && { plan: d.plan, ...d.cut }),
+      cut: newerCut(store.get().cut, d.cut && { plan: d.plan, asked: false, banded: false, ...d.cut }),
       replayStatus: d.stale || d.preview !== null ? 'running' : store.get().replayStatus,
     });
   },
   onCut(plan, cut) {
     if (!cut) cutFailed = plan;
-    else if (bestEstimate(store.get())?.plan === plan) store.set({ cut: { plan, ...cut } });
+    else if (bestEstimate(store.get())?.plan === plan) store.set({ cut: { plan, asked: true, banded: cutBanded, ...cut } });
   },
   onChunk(k, coeffs) {
     if (eph.install(k, coeffs)) {
@@ -1395,6 +1395,9 @@ function updateTracking(now: number): void {
 /** While a burn fires, its purple line is flown again at most this often (ms), and not for less than this share of the burn while playing. */
 const CUT_EVERY_MS = 50;
 const CUT_SHARE = 1e-3;
+/** A burn that passes in less than this (s, at the warp it plays at) is drawn without the band. */
+const CUT_BAND_S = 4;
+let cutBanded = false;
 let cutAt = -Infinity;
 /** Keep the coast "if the engine shut down now" (cut.ts) with the clock: one request at a time, the last one drawn before the next. */
 function updateCut(now: number): void {
@@ -1408,19 +1411,19 @@ function updateCut(now: number): void {
   if (s.cut?.plan === s.plan && s.cut.k === k) {
     const off = Math.abs(met - s.cut.t);
     // Paused: exactly now, with its band.
-    if (s.paused ? off < 1e-3 && cutAsked === s.cut.plan : now - cutAt < CUT_EVERY_MS || off < CUT_SHARE * b.duration) return;
+    if (s.paused ? off < 1e-3 && s.cut.banded : now - cutAt < CUT_EVERY_MS || off < CUT_SHARE * b.duration) return;
   }
   // By the time it is drawn, the clock is further on.
   if (!s.paused) t = Math.min(b.start + b.duration, met + WARP_RATES[s.warpIndex] * (cutLag / 1000));
   const T = s.plan.epoch + met;
   const period = periodAt(T);
   const end = drawnEnd(viewSettings, T, period, s.plan.epoch + s.plan.duration).t;
-  if (!replayClient.requestCut(t, Math.max(end, T + LEG_REVS * (period || 0)))) return;
+  // Its band takes several flights more: a burn that is over in a moment does without, for a line that moves smoothly.
+  const banded = s.paused || b.duration / WARP_RATES[s.warpIndex] > CUT_BAND_S;
+  if (!replayClient.requestCut(t, banded ? Math.max(end, T + LEG_REVS * (period || 0)) : null)) return;
+  cutBanded = banded;
   cutAt = now;
-  cutAsked = s.plan;
 }
-/** The plan it was last asked for (the one that comes with a run has no band). */
-let cutAsked: MissionPlan | null = null;
 /** Request to drawn, ms (running mean). */
 let cutLag = 40;
 
@@ -1765,11 +1768,12 @@ function rebuildTrajectory(frame: FrameSpec): void {
 
 /** Longest a frame spends on a band being refined, ms. */
 const BAND_FRAME_MS = 4;
-type BandMeshes = { lines: AnchoredSegment[]; fills: (ConeMesh & { hex: number })[] };
+/** `coast`: the lines of the band around the purple coast, in its color; `lines`: the planned path's. */
+type BandMeshes = { lines: AnchoredSegment[]; coastLines: AnchoredSegment[]; fills: (ConeMesh & { hex: number })[] };
 let bandWork: { key: string; legs: readonly BandLeg[]; steps: Generator<void, BandMeshes> } | null = null;
 /** The band's lines and fills in this frame, a path at a time. */
-function* bandMeshes(legs: readonly BandLeg[], center: Float64Array, frame: FrameSpec): Generator<void, BandMeshes> {
-  const lines: AnchoredSegment[] = [];
+function* bandMeshes(legs: readonly BandLeg[], center: Float64Array, frame: FrameSpec, rings = legRings(legs.length, CONE_FILL_RINGS)): Generator<void, BandMeshes> {
+  const lines: AnchoredSegment[] = [], coastLines: AnchoredSegment[] = [];
   const fills: BandMeshes['fills'] = [];
   const pathOf = (x: Float64Array, leg: BandLeg) => {
     const tr = trajectoryFrom(toStride7(cutSamples(x, leg.t0, legBright.get(leg.burn) ?? leg.t1, Infinity, 1)));
@@ -1784,14 +1788,14 @@ function* bandMeshes(legs: readonly BandLeg[], center: Float64Array, frame: Fram
       yield;
     }
     if (rails.length < 2) continue;
-    for (const p of rails) lines.push(...anchorSegments(p.points, UNIT));
+    for (const p of rails) (leg.burn === COAST_LEG ? coastLines : lines).push(...anchorSegments(p.points, UNIT));
     const hex = leg.burn === COAST_LEG ? MAP.coast : MAP.band;
     const mid = pathOf(leg.center ?? center, leg);
     yield;
-    fills.push(...coneFill(rails, UNIT, { center: mid, rings: legRings(legs.length, CONE_FILL_RINGS), box: leg.box && rails.length === 8 }).map((m) => ({ ...m, hex })));
+    fills.push(...coneFill(rails, UNIT, { center: mid, rings, box: leg.box && rails.length === 8 }).map((m) => ({ ...m, hex })));
     yield;
   }
-  return { lines, fills };
+  return { lines, coastLines, fills };
 }
 
 /** Draw the error band around the planned path over each leg's bright stretch (rebuildTrajectory), when it or the path changed. */
@@ -1824,10 +1828,18 @@ function updateBand(frame: FrameSpec): void {
     bandWork = null;
     set.drawn = { key, legs: set.legs, ...step.value };
   }
-  scene.setBand(set.drawn.lines, set.drawn.fills);
+  scene.setBand(set.drawn.lines, set.drawn.coastLines, set.drawn.fills);
   bandShown = { k: set.k, legs: set.legs, plan: set.plan, view: JSON.stringify(frame) };
 }
 
+/**
+ * Slices of its band's fill: fewer than the standing band's, as it is made again many times a second, but enough per
+ * revolution that coneFill's match (32 slices ahead) can't reach the next loop and fill the orbit's inside.
+ */
+const cutFillRings = (leg: BandLeg): number => {
+  const revs = (leg.t1 - leg.t0) / periodAt(leg.t0);
+  return Math.max(60, Math.min(CONE_FILL_RINGS, Number.isFinite(revs) ? Math.ceil(60 * revs) : CONE_FILL_RINGS));
+};
 type CutMeshes = BandMeshes & { coast: AnchoredSegment[]; faint: AnchoredSegment[] };
 /** The purple line while a burn fires, as drawn: the cut it is of and the view it was drawn for. */
 let cutDraw: { cut: AppState['cut']; view: string } | null = null;
@@ -1849,7 +1861,7 @@ function* cutMeshes(cut: NonNullable<AppState['cut']>, frame: FrameSpec): Genera
     brightAndFaint(p, 0, b, span.faintRest ? z : b, coast, faint);
   }
   yield;
-  const band = cut.band ? yield* bandMeshes([cut.band], cut.band.center!, frame) : { lines: [], fills: [] };
+  const band = cut.band ? yield* bandMeshes([cut.band], cut.band.center!, frame, cutFillRings(cut.band)) : { lines: [], coastLines: [], fills: [] };
   return { coast, faint, ...band };
 }
 
@@ -1878,8 +1890,8 @@ function drawCut(frame: FrameSpec): void {
   cutWork = null;
   cutDraw = { cut, view };
   scene.setCoast(step.value.coast, step.value.faint);
-  scene.setCutBand(step.value.lines, step.value.fills);
-  if (cut.band) cutLag += 0.2 * (Math.min(500, performance.now() - cutAt) - cutLag);
+  scene.setCutBand(step.value.coastLines, step.value.fills);
+  if (cut.asked) cutLag += 0.2 * (Math.min(500, performance.now() - cutAt) - cutLag);
 }
 
 /** Stage style of the stage that flies a burn (`stage`: its index from nodesOf; the spacecraft if unknown). */
@@ -2635,7 +2647,7 @@ Object.assign(window, {
     /** While a burn fires, the coast drawn if it shut down now (cut.ts): the burn, when (mission time), its samples and whether it has a band. */
     cut: () => { const c = cutShown(store.get()); return c && cutDraw ? { k: c.k, t: cutDraw.cut!.t, coast: cutDraw.cut!.coast, band: cutDraw.cut!.band } : null; },
     /** Paused: the coast drawn while a burn fires is exactly now's. */
-    cutSettled: () => { const s = store.get(), c = cutShown(s); return firingBurn(s) === null || (!!c && cutAsked === c.plan && cutDrawn() && Math.abs(c.t - nowMet(s)) < 1e-3); },
+    cutSettled: () => { const s = store.get(), c = cutShown(s); return firingBurn(s) === null || (!!c?.banded && cutDrawn() && Math.abs(c.t - nowMet(s)) < 1e-3); },
     pathShown: () => pathShown,
     /** Whether the flight drawn is the current plan's (after a burn fires or a rewind, it is flown again). */
     aheadSettled: () => flightSettled() && replayClient.idle && !trackingBehind(),

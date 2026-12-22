@@ -111,6 +111,83 @@ test('play stops at each ignition and firing draws the seed; scrubbing changes n
   expect((await flight(page)).seeds).toEqual([B, D]);
 });
 
+test('while a burn fires, the purple path goes from the old orbit to the new one as it burns (#216)', async ({ page }) => {
+  test.setTimeout(240_000);
+  const [b] = await twoBurns(page);
+  await page.evaluate((s) => (window as any).sendit.setSeeds(s), [A]);
+  const cutSettled = () => page.waitForFunction(() => (window as any).sendit.cutSettled(), null, { timeout: 60_000 });
+  // The path drawn, and where it is at one fixed time after the cutoff.
+  await page.evaluate((T) => {
+    const w = window as any;
+    w.purpleAt = () => {
+      const c = w.sendit.cut();
+      if (!c) return null;
+      const x = c.coast, t = w.sendit.store.get().plan.epoch + T;
+      let i = 0;
+      while (i + 16 < x.length && x[i + 8] < t) i += 8;
+      const u = (t - x[i]) / (x[i + 8] - x[i]);
+      return { t: c.t as number, p: [1, 2, 3].map((k) => x[i + k] + (x[i + 8 + k] - x[i + k]) * u) };
+    };
+  }, b.start + b.duration + 1500);
+  const at = async (met: number) => {
+    await page.evaluate((t) => (window as any).sendit.flyTo(t), met);
+    await settled(page);
+    await cutSettled();
+    return page.evaluate(() => (window as any).purpleAt() as { t: number; p: number[] } | null);
+  };
+  const apart = (x: number[], y: number[]) => Math.hypot(...x.map((v, i) => v - y[i]));
+  // No burn is firing: there is no such path. Just after ignition it is there, exactly now's.
+  expect(await at(b.start)).toBeNull();
+  const first = (await at(b.start + 0.01 * b.duration))!;
+  expect(first.t).toBeCloseTo(b.start + 0.01 * b.duration, 2);
+  await page.screenshot({ path: `${SHOTS}/purple-1-start.png` });
+
+  // Play on: it moves with the clock, a little at a time.
+  await warp(page, 1);
+  const seen = await page.evaluate(async (end) => {
+    const w = window as any, out: { t: number; p: number[] }[] = [];
+    w.sendit.togglePlay();
+    await new Promise<void>((done) => {
+      const step = () => {
+        const x = w.purpleAt();
+        if (x && x.t !== out.at(-1)?.t) out.push(x);
+        if (w.sendit.now() < end) requestAnimationFrame(step); else done();
+      };
+      step();
+    });
+    w.sendit.togglePlay();
+    return out;
+  }, b.start + 0.97 * b.duration);
+  await settled(page);
+  const from = seen.map((x) => apart(x.p, first.p));
+  expect(seen.length).toBeGreaterThan(8);
+  const last = from.at(-1)!;
+  from.slice(1).forEach((d, i) => {
+    expect(d, 'it only moves on').toBeGreaterThan(from[i]);
+    expect(d - from[i], 'never a jump to the finished burn').toBeLessThan(0.3 * last);
+  });
+  await page.screenshot({ path: `${SHOTS}/purple-2-end.png` });
+
+  // Half way: a cursor ahead changes nothing, and a reload shows the same path.
+  await page.evaluate(() => (window as any).sendit.rewindTo(5000));
+  await settled(page);
+  await page.evaluate((s) => (window as any).sendit.setSeeds(s), [B]);
+  const mid = (await at(b.start + 0.5 * b.duration))!;
+  expect(apart(mid.p, first.p)).toBeGreaterThan(0.2 * last);
+  expect(apart(mid.p, first.p)).toBeLessThan(0.8 * last);
+  await scrub(page, b.start + 9000);
+  await cutSettled();
+  expect(await page.evaluate(() => (window as any).purpleAt())).toEqual(mid);
+  const coast = () => page.evaluate(() => Array.from((window as any).sendit.cut().coast.slice(0, 800) as Float64Array));
+  const was = await coast();
+  await page.reload();
+  await settled(page);
+  await cutSettled();
+  expect(await coast()).toEqual(was);
+  // Done: the usual lines, with the next burn ahead.
+  expect(await page.evaluate((t) => { const w = (window as any).sendit; w.flyTo(t); return w.cut(); }, b.start + b.duration + 1)).toBeNull();
+});
+
 test('a reload in mid-flight, from the save or the share link, is the same flight', async ({ page }) => {
   test.setTimeout(240_000);
   const burns = await twoBurns(page);
