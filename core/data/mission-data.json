@@ -1040,6 +1040,178 @@
    }
   },
   {
+   "id": "geo-from-leo.comsat",
+   "title": "Geostationary: Realistic comsat",
+   "version": 1,
+   "briefing": "Take a communications satellite of real proportions to {geo}, circular, within 1° of the equator, held for three revolutions. A Soyuz sends it up to geostationary height; the rest is up to its own 500 N engine, with a twentieth of the heavy satellite’s thrust, which has to burn for more than two hours in all. A burn does the most good near apogee, and the satellite is there only once an orbit. So satellites like this one climb in steps, with a burn at each of several apogees: every one leaves perigee higher and the orbit less tilted, and the coast after it is time to measure the orbit and plan the next.",
+   "briefingDistances": {
+    "geo": {
+     "kind": "radius",
+     "body": "earth",
+     "value": 42164000
+    }
+   },
+   "epoch": 852854469.184,
+   "start": {
+    "kind": "launch",
+    "site": "equator",
+    "azimuthDeg": 90,
+    "altitudeM": 200000
+   },
+   "rules": {
+    "launchOnly": true,
+    "sites": [
+     "cape-canaveral",
+     "kourou",
+     "baikonur",
+     "tanegashima",
+     "mahia",
+     "equator"
+    ],
+    "vehicle": {
+     "kind": "vehicle",
+     "lowerStages": [
+      {
+       "wetMass": 209126.25495382692,
+       "dryMass": 15136,
+       "engines": [
+        {
+         "thrust": 4085200,
+         "isp": 319
+        },
+        {
+         "thrust": 990200,
+         "isp": 319
+        }
+       ]
+      },
+      {
+       "wetMass": 59294.74504617308,
+       "dryMass": 6545,
+       "engines": [
+        {
+         "thrust": 990200,
+         "isp": 319
+        }
+       ]
+      },
+      {
+       "wetMass": 27755,
+       "dryMass": 2355,
+       "engines": [
+        {
+         "thrust": 294300,
+         "isp": 359
+        }
+       ]
+      }
+     ],
+     "altitude": [180000, 1000000],
+     "ascentTimeS": 540,
+     "downrangeDeg": 13.5,
+     "circularization": "j2-mean"
+    }
+   },
+   "spacecraft": {
+    "wetMass": 3100,
+    "dryMass": 1400,
+    "engines": [
+     {
+      "thrust": 500,
+      "isp": 320
+     }
+    ]
+   },
+   "maxDuration": 691200,
+   "atmosphereIsFailure": true,
+   "launchSites": [
+    {
+     "site": "cape-canaveral",
+     "offered": true,
+     "deltaV": 13247.6,
+     "ascentDeltaV": 8967.8,
+     "time": 460324,
+     "maxDeltaV": 13590,
+     "maxTime": 576000
+    },
+    {
+     "site": "vandenberg",
+     "offered": false,
+     "reason": "its corridor’s lowest inclination is about 63°: removing that and circularizing takes about 2.8 km/s, more than the satellite carries"
+    },
+    {
+     "site": "kourou",
+     "offered": true,
+     "deltaV": 12872.1,
+     "ascentDeltaV": 8908.1,
+     "time": 434460,
+     "maxDeltaV": 13190,
+     "maxTime": 543600
+    },
+    {
+     "site": "baikonur",
+     "offered": true,
+     "deltaV": 13955.3,
+     "ascentDeltaV": 9099.4,
+     "time": 431305,
+     "maxDeltaV": 14350,
+     "maxTime": 539400
+    },
+    {
+     "site": "tanegashima",
+     "offered": true,
+     "deltaV": 13317.1,
+     "ascentDeltaV": 8977.1,
+     "time": 463467,
+     "maxDeltaV": 13670,
+     "maxTime": 579600
+    },
+    {
+     "site": "mahia",
+     "offered": true,
+     "deltaV": 13573.2,
+     "ascentDeltaV": 9023,
+     "time": 452134,
+     "maxDeltaV": 13940,
+     "maxTime": 565200
+    },
+    {
+     "site": "equator",
+     "offered": true,
+     "deltaV": 12865.7,
+     "ascentDeltaV": 8905.9,
+     "time": 390828,
+     "maxDeltaV": 13190,
+     "maxTime": 489000
+    }
+   ],
+   "objectives": [
+    {
+     "kind": "orbit",
+     "body": "earth",
+     "periapsis": [42064000, 42264000],
+     "apoapsis": [42064000, 42264000],
+     "inclination": [0, 1],
+     "reference": "equator",
+     "revolutions": 3
+    },
+    {
+     "kind": "max-delta-v",
+     "max": 14350
+    },
+    {
+     "kind": "max-time",
+     "max": 579600
+    }
+   ],
+   "scoring": {
+    "deltaVRef": 12865.7,
+    "deltaVWeight": 1,
+    "timeRef": 390828,
+    "timeWeight": 1
+   }
+  },
+  {
    "id": "earth-escape",
    "title": "Escape",
    "version": 5,

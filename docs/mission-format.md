@@ -95,6 +95,7 @@ spacecraft, and then adds the trims that make it succeed under burn execution er
 | --- | --- | --- |
 | `plane-change` | Launch along `launch.azimuth` to `parkingAltitude`, climb and turn the plane at the ascending node. | `parkingAltitude`, `altitude` and `inclination` of the final orbit |
 | `geostationary` | Transfer at the equator crossing; one burn at apogee circularizes and removes the inclination. | `radius`, `stay` (flight time after apogee) |
+| `geostationary-passes` | The same for a small engine: the transfer burn also removes the little inclination that is cheapest there, and the insertion is split into equal burns, one at each apogee, with a small burn at perigee where apogee has drifted. | `radius`, `longestBurn` (sets how many burns: as few as keep each within it), `stay` |
 | `perigee-kicks` | Escape from Earth in several burns at perigee. The speed comes from the `escape` objective. | `kicks` (between the upper stage's burn and the final one), `kickDuration` |
 | `lunar-flyby` | One injection to a pass of the Moon. | `injectionDeltaV` (first guess), `passAltitude` |
 | `lunar-free-return` | One injection, around the Moon and back into the atmosphere. | as `lunar-flyby` (the first guess), `passBand` (altitudes allowed at the Moon), `returnAltitude`, `maxReentrySpeed` |
@@ -109,7 +110,9 @@ spacecraft, and then adds the trims that make it succeed under burn execution er
 "flightTimes": [shortest, longest], "flightTimeSteps": 86 }`.
 
 A strategy may assume things about the mission: the lunar ones search five days for the Moon and leave Earth
-in the first day or so after `epoch`, and `geostationary` expects one apogee burn to do the job. If a site
+in the first day or so after `epoch`, and `geostationary` expects one apogee burn to do the job. The strategies
+design for a flight without execution errors and the trims are added after; `geostationary-passes` instead designs
+each burn on the flight as it went so far, errors included, and gets no trims. If a site
 cannot be solved, the solver names it and writes nothing for that mission. A type of flight not listed here
 needs a new strategy: its parameters in `mission-solver.ts` and the flight in `campaign-solvers.ts`.
 

@@ -13,6 +13,13 @@
       "engines": [{ "thrust": "10 kN", "isp": "320 s" }]
     },
     {
+      "id": "comsat",
+      "notes": "A real communications satellite's proportions and engine class: modeled on ISRO's GSAT-19 (3,136 kg at launch, 1,394 kg dry, one 440 N apogee engine), rounded, with 500 N.",
+      "wetMass": "3.1 t",
+      "dryMass": "1.4 t",
+      "engines": [{ "thrust": "500 N", "isp": "320 s" }]
+    },
+    {
       "id": "low-thrust-stage",
       "wetMass": "5 t",
       "dryMass": "2 t",

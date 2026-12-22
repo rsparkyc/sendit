@@ -493,6 +493,704 @@
    ]
   }
  },
+ "geo-from-leo.comsat": {
+  "cape-canaveral": {
+   "params": [
+    852854469.184,
+    88.24949008066518,
+    180000
+   ],
+   "duration": 553943.8017385006,
+   "rtol": 1e-10,
+   "burns": [
+    {
+     "start": 1668.3326516151428,
+     "duration": 80.99113708733702,
+     "stage": 2,
+     "engine": 0,
+     "direction": [
+      2453.218851751507,
+      384.5305667661143,
+      0
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 19524.000285925405,
+     "duration": 2109.751917000736,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      1166.9514440062728,
+      -1350.2685601901837,
+      -1.0949312168051506e-07
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 40938.2884093523,
+     "duration": 8.426674827933311,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      1,
+      0,
+      0
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 60293.12491208508,
+     "duration": 2109.751917000736,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      1110.8602318497365,
+      -895.0292336130519,
+      -2.9135215484643595e-07
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 106648.36582154228,
+     "duration": 2109.751917000736,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      884.575849640176,
+      -510.77657070122234,
+      -1.529122175236708e-05
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 136437.8519114256,
+     "duration": 2.1333642303943634,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      -1,
+      0,
+      0
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 164080.03882443905,
+     "duration": 2127.5258280373773,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      522.7436465250124,
+      -187.57239181211241,
+      -0.3702224464975311
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    }
+   ],
+   "separations": [
+    {
+     "time": 2349.3237887024798
+    }
+   ]
+  },
+  "kourou": {
+   "params": [
+    852854469.184,
+    89.3064986106911,
+    180000
+   ],
+   "duration": 509405.4210586548,
+   "rtol": 1e-10,
+   "burns": [
+    {
+     "start": 1730.8172928094864,
+     "duration": 81.7061668038273,
+     "stage": 2,
+     "engine": 0,
+     "direction": [
+      2460.080884408836,
+      84.58155217879742,
+      0
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 19700.306509746148,
+     "duration": 2450.6328997353057,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      1467.9064211189636,
+      -251.8335822670652,
+      -1.5563189043055203e-07
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 43086.88834667206,
+     "duration": 41.905671916902065,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      -1,
+      0,
+      0
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 63741.97536398275,
+     "duration": 2450.6328997353057,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      1057.9218230964775,
+      -129.80653908957976,
+      -6.770161170566169e-07
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 92809.18599700928,
+     "duration": 2.297261729836464,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      -1,
+      0,
+      0
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 119388.7540590006,
+     "duration": 2440.09716720859,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      580.8732124226068,
+      -45.97786988782932,
+      -0.44494207577732375
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    }
+   ],
+   "separations": [
+    {
+     "time": 2412.5234596133137
+    }
+   ]
+  },
+  "baikonur": {
+   "params": [
+    852854469.184,
+    64.87662563341813,
+    180000
+   ],
+   "duration": 542592.41583848,
+   "rtol": 1e-10,
+   "burns": [
+    {
+     "start": 1952.983029127121,
+     "duration": 78.50149363278356,
+     "stage": 2,
+     "engine": 0,
+     "direction": [
+      2448.1191174750247,
+      502.36996767507594,
+      0
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 19654.648553531806,
+     "duration": 2541.530606664339,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      477.9782404341738,
+      -2269.9517261818314,
+      -1.4774435719289158e-07
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 40382.43906545639,
+     "duration": 1.9124172627925873,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      -1,
+      0,
+      0
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 58556.7245585138,
+     "duration": 2541.530606664339,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      905.2111739609346,
+      -1655.9314174166575,
+      3.532083105994843e-07
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 100908.08867530171,
+     "duration": 2541.530606664339,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      988.5710648759868,
+      -968.3380963143247,
+      -9.216150305135784e-07
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 128010.91147971153,
+     "duration": 2.9365455731749535,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      -1,
+      0,
+      0
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 151561.16713263927,
+     "duration": 2608.4696665407987,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      596.1296437732852,
+      -267.402272168909,
+      -82.94871928445195
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    }
+   ],
+   "separations": [
+    {
+     "time": 2631.4845227599044
+    }
+   ]
+  },
+  "tanegashima": {
+   "params": [
+    852854469.184,
+    91.05933318744303,
+    180000
+   ],
+   "duration": 554579.3518418074,
+   "rtol": 1e-10,
+   "burns": [
+    {
+     "start": 1594.4983199834824,
+     "duration": 80.83476626871517,
+     "stage": 2,
+     "engine": 0,
+     "direction": [
+      2452.6305256107835,
+      399.9041404505485,
+      0
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 20009.29375176334,
+     "duration": 2131.975767042164,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      1128.7922115105252,
+      -1414.9977211917103,
+      -4.959372867929801e-08
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 41989.54606938362,
+     "duration": 85.87050195783377,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      -1,
+      0,
+      0
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 61299.87346093559,
+     "duration": 2131.975767042164,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      1098.5392831673446,
+      -949.1925473935316,
+      -2.8341416280497356e-07
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 107491.4222070446,
+     "duration": 2131.975767042164,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      887.511938609478,
+      -541.7547916762627,
+      -3.9238025628662854e-07
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 137188.84665322304,
+     "duration": 2.406044863164425,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      -1,
+      0,
+      0
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 164300.63474427286,
+     "duration": 2128.6293982864695,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      415.0479308082933,
+      -148.2249492134299,
+      -25.560104278817715
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    }
+   ],
+   "separations": [
+    {
+     "time": 2275.3330862521975
+    }
+   ]
+  },
+  "mahia": {
+   "params": [
+    852854469.184,
+    88.41627088596617,
+    180000
+   ],
+   "duration": 549765.8020695448,
+   "rtol": 1e-10,
+   "burns": [
+    {
+     "start": 1593.339651942253,
+     "duration": 80.03503984212813,
+     "stage": 2,
+     "engine": 0,
+     "direction": [
+      2450.046638163348,
+      -461.3890914723037,
+      0
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 19786.52717883713,
+     "duration": 2299.3801055883023,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      890.508681160391,
+      1800.301398936491,
+      8.009154157662124e-07
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 41327.6487531662,
+     "duration": 62.00525499880314,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      -1,
+      0,
+      0
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 60179.82244570381,
+     "duration": 2299.3801055883023,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      1037.7937379310356,
+      1248.150606091808,
+      -1.6096614707805657e-06
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 104829.62198658116,
+     "duration": 2299.3801055883023,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      928.1874636084793,
+      718.8663302819319,
+      -2.170141907065215e-06
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 133485.25363647938,
+     "duration": 2.8581881895661354,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      -1,
+      0,
+      0
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 158982.66466765248,
+     "duration": 2326.762499983486,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      546.287573668439,
+      225.4214381124685,
+      -66.46103695794197
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    }
+   ],
+   "separations": [
+    {
+     "time": 2273.374691784381
+    }
+   ]
+  },
+  "equator": {
+   "params": [
+    852854469.184,
+    90,
+    180000
+   ],
+   "duration": 510413.02789080143,
+   "rtol": 1e-10,
+   "burns": [
+    {
+     "start": 1999.1381615400314,
+     "duration": 81.7236769795373,
+     "stage": 2,
+     "engine": 0,
+     "direction": [
+      2460.4296449130006,
+      0,
+      0
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 20173.487627873637,
+     "duration": 2435.8309118552634,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      1477.8606815513615,
+      0.1804731124947745,
+      -1.358424829078081e-06
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 43812.80072271824,
+     "duration": 75.36618523299694,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      -1,
+      0,
+      0
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 64528.11367202781,
+     "duration": 2435.8309118552634,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      1054.7264944181252,
+      -0.24792924157152196,
+      2.3228167734161767e-06
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 93700.0214240551,
+     "duration": 2.286810055375099,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      -1,
+      0,
+      0
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    },
+    {
+     "start": 120416.9653956069,
+     "duration": 2404.88080538101,
+     "stage": 3,
+     "engine": 0,
+     "direction": [
+      574.0668047246467,
+      2.900565951210244,
+      -0.2359727642265782
+     ],
+     "frame": {
+      "kind": "orbital",
+      "body": "earth"
+     }
+    }
+   ],
+   "separations": [
+    {
+     "time": 2680.8618385195687
+    }
+   ]
+  }
+ },
  "earth-escape": {
   "cape-canaveral": {
    "params": [

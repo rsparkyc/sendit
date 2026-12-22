@@ -36,6 +36,14 @@
  *  - geo-from-leo, Ariane 5 ECA + 10 t: the hydrogen upper stage flies the
  *    transfer burn (GTO) with ~10 % to spare from Kourou; the satellite
  *    circularises and removes the inclination. An equatorial site pays twice.
+ *  - geo-from-leo.comsat, Soyuz-2.1b + 3.1 t (500 N): a real comsat's thrust
+ *    to weight, about a sixth of the heavy one's. The insertion takes two to
+ *    three hours of burning, split over three or four apogees. The Soyuz has
+ *    850-1 290 kg left after the transfer burn, so every site but Vandenberg
+ *    (63°: ~2.8 km/s at apogee, over the satellite's 2.5) is offered. The upper
+ *    stage's cutoff error (~7 m/s, 1 sigma) moves apogee by ~400 km; a small
+ *    burn at the next perigee mends it. One long burn is possible too: some
+ *    1 % dearer and about a day faster.
  *  - earth-escape, Soyuz-2.1b + 5 t (5 kN): a strong first kick, then a weak
  *    stage that must split the rest over perigee passes.
  *  - lunar-flyby / free-return, Falcon 9 + 6.5 t: the upper stage flies the

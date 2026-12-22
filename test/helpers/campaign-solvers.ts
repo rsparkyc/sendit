@@ -16,24 +16,25 @@
  * Strategies design burns for a flight without execution errors (`solveMission` flies them exactly) and then
  * get the trims that make the plan succeed with its burns' errors (dispersion-repair.ts). Those are the errors
  * of physics model 3, a hash of each burn's values, so that solving again gives the same plan: no seed is drawn.
+ * (`geostationary-passes` designs each burn on the flight as it went so far instead, under the same errors.)
  * The plan is scored as a finished flight of the current model with the hashes as its seeds.
  */
 import { asymptotePlaneNormals, azimuthForInclination, launchSite, orbitNormalOf, planeCrossings } from '../../src/mission/launch';
 import type { CompleteMission } from '../../src/mission/objectives';
 import type { SolverSpec, StrategyName, StrategyParameters } from '../../src/mission/mission-solver';
-import type { MissionPlan } from '../../src/mission/plan';
+import type { MissionPlan, PlanBurn } from '../../src/mission/plan';
 import { carryOver } from '../../src/mission/seeds';
 import { J2000_BODIES } from '../../src/physics/solar-system';
 import { optimizeChain } from '../../src/planning/flyby';
 import type { PorkchopPoint, PorkchopSpec } from '../../src/planning/porkchop';
 import {
-  DAY, MU_EARTH, appendLeg, bAngleFor, bestParkingAltitude, bodyIdx, chainPoint, closest, cross, departureDv, dot, eph, fly, insertion,
-  launchForAsymptote, launchPlan, matchVelocity, nelderMead, norm, poleAt, porkchopBest, refRadius, REPLAY_SAMPLE_STRIDE, coreReplay, replay, replayMission, separateAfter, solveDeparture, solveTcm,
-  stageDvLeft, unitv, type LaunchChoice,
+  DAY, MU_EARTH, appendLeg, bAngleFor, bestParkingAltitude, bodyIdx, burnTime, chainPoint, closest, cross, departureDv, dot, eph, fly, insertion,
+  launchForAsymptote, launchPlan, matchVelocity, nelderMead, norm, poleAt, porkchopBest, refRadius, relState, REPLAY_SAMPLE_STRIDE, coreReplay, replay, replayMission, scIndex, separateAfter, solveDeparture, solveTcm,
+  stageDvLeft, toOrbital, unitv, type LaunchChoice,
 } from './campaign-solver';
 import { SOLUTION_MODEL } from './campaign-solutions';
 import { chainNearDates } from './chain-flight';
-import { exactly, repairUntilOk } from './dispersion-repair';
+import { asFlown, exactly, repairUntilOk } from './dispersion-repair';
 import { coreEngine } from './real-world';
 import { missionById } from '../../src/app/missions';
 
@@ -172,7 +173,104 @@ function departurePlan(m: CompleteMission, l: LaunchChoice, s: ReturnType<typeof
   return { ...launchPlan(m, l, s.burns, duration, s.separations), rtol: 1e-11 };
 }
 
-type Strategies = { [K in StrategyName]: (m: CompleteMission, p: StrategyParameters<K>, site: string) => MissionPlan | Promise<MissionPlan> };
+/**
+ * Direction (orbital frame) of the burn at a node that raises apogee from a circular orbit of radius r1 to RG and turns the
+ * plane by the angle that makes it and the burn at apogee, which removes the rest of `incDeg`, cheapest together.
+ */
+function turningTransfer(r1: number, RG: number, incDeg: number, ascending: boolean): [number, number, number] {
+  const at = (r1 + RG) / 2;
+  const v1 = Math.sqrt(MU_EARTH / r1), vp = Math.sqrt(MU_EARTH * (2 / r1 - 1 / at)), va = Math.sqrt(MU_EARTH * (2 / RG - 1 / at)), vg = Math.sqrt(MU_EARTH / RG);
+  const change = (a: number, b: number, angle: number) => Math.sqrt(a * a + b * b - 2 * a * b * Math.cos(angle));
+  const inc = (incDeg * Math.PI) / 180;
+  let best = 0;
+  let least = Infinity;
+  for (let k = 0; k <= 200; k++) {
+    const x = Math.min(inc, 0.1) * (k / 200);
+    const dv = change(v1, vp, x) + change(va, vg, inc - x);
+    if (dv < least) { least = dv; best = x; }
+  }
+  return [vp * Math.cos(best) - v1, (ascending ? -1 : 1) * vp * Math.sin(best), 0];
+}
+
+/** Launch into the lowest inclination and raise apogee to `RG` at the equator crossing with the upper stage, then drop it. `a`: the first apogee, over the equator.
+ * `turn`: the same burn also removes the few degrees of inclination that are cheaper to remove there than at apogee. */
+function geoTransfer(m: CompleteMission, RG: number, site: string, turn = false) {
+  const low = lowestInclination(site);
+  // Flight cost from a circular orbit at h: Hohmann to GEO, the launch inclination removed at apogee.
+  const flight = (h: number) => {
+    const r1 = RE + h;
+    const at = (r1 + RG) / 2;
+    const vp = Math.sqrt(MU_EARTH * (2 / r1 - 1 / at));
+    const va = Math.sqrt(MU_EARTH * (2 / RG - 1 / at));
+    const vg = Math.sqrt(MU_EARTH / RG);
+    const di = (low.inc * Math.PI) / 180;
+    return vp - Math.sqrt(MU_EARTH / r1) + Math.sqrt(va * va + vg * vg - 2 * va * vg * Math.cos(di));
+  };
+  const l = withAltitude(m, { site, t: m.epoch, az: low.az, alt: 200e3 }, flight);
+  const base = launchPlan(m, l, [], 3 * 3600);
+  let tNode = low.inc < 0.5 ? NaN : nodeTime(base, insertion(base).t + 600, false);
+  if (Number.isNaN(tNode)) tNode = insertion(base).t + 1500;
+  const dir = turn ? turningTransfer(RE + l.alt, RG, low.inc, dot(relState({ ...base, duration: DAY }, 'earth', tNode).slice(3), poleAt('earth', tNode)) > 0) : PRO;
+  const raise = (dv: number) => appendLeg(m, { ...base, duration: DAY }, tNode, dv, dir);
+  const apo = (dv: number) => replay(raise(dv)).events.find((e) => e.body === 'earth' && e.kind === 'apoapsis' && e.t > tNode + 600);
+  let lo = 2000;
+  let hi = 2800;
+  for (let k = 0; k < 40; k++) {
+    const mid = (lo + hi) / 2;
+    const a = apo(mid);
+    if (!a || a.distance > RG) hi = mid;
+    else lo = mid;
+  }
+  const a = apo(lo)!;
+  const pole = poleAt('earth', a.t);
+  const raised = separateAfter(m, { ...raise(lo), duration: m.maxDuration });
+  return { plan: raised, a, pole };
+}
+
+/** Circular and equatorial at the apogee `a` of `raised`: the last burn, and `stay` after it. */
+function geoInsertion(m: CompleteMission, raised: MissionPlan, a: { t: number }, pole: number[], RG: number, stay: number): MissionPlan {
+  const plan = matchVelocity(m, raised, 'earth', a.t, circularEquatorial(pole));
+  // The combined circularisation and plane change is a long finite burn: tune it on the replay.
+  const ib = plan.burns.length - 1;
+  const b0 = plan.burns[ib];
+  const mk = (x: number[]): MissionPlan => ({ ...plan, duration: a.t - plan.epoch + 1.2 * DAY, burns: plan.burns.map((b, i) => (i !== ib ? b : { ...b0, start: b0.start + x[0], duration: b0.duration * x[1], direction: [b0.direction[0] * (1 + x[2]), b0.direction[1] + x[3] * norm(b0.direction), b0.direction[2] + x[4] * norm(b0.direction)] })) });
+  const cost = (x: number[]): number => {
+    const r = replay(mk(x));
+    const ex = r.events.filter((e) => e.body === 'earth' && (e.kind === 'periapsis' || e.kind === 'apoapsis') && e.t > a.t + 2 * 3600).slice(0, 3);
+    if (ex.length < 2) return 1e12;
+    let c = 0;
+    for (const e of ex) {
+      const h = cross(e.rel.slice(0, 3), e.rel.slice(3, 6));
+      const inc = Math.acos(dot(h, pole) / norm(h)) / (Math.PI / 180);
+      c += Math.abs(e.distance - RG) + 1e5 * Math.max(0, inc - 0.3);
+    }
+    return c;
+  };
+  let x = [0, 1, 0, 0, 0];
+  if (cost(x) > 30e3) for (let k = 0; k < 4; k++) x = nelderMead(cost, x, [10, 0.01, 0.01, 0.01, 0.01], 300, 1e-10).x;
+  return { ...mk(x), duration: a.t - plan.epoch + stay };
+}
+
+/** Velocity of the circular equatorial orbit through a state. */
+const circularEquatorial = (pole: number[]) => (rel: number[]): number[] => {
+  const e = unitv(cross(pole, rel.slice(0, 3)));
+  const vc = Math.sqrt(MU_EARTH / norm(rel.slice(0, 3)));
+  return e.map((x) => x * vc);
+};
+
+/** A miss of apogee worth a burn, m. */
+const APOGEE_MISS = 20e3;
+
+/** A plan flown up to the end of its last burn: burns so far with the errors they have in the reference (`carryOver`'s), later ones as commanded. */
+function flown(plan: MissionPlan): MissionPlan {
+  const last = plan.burns[plan.burns.length - 1];
+  return { ...carryOver(plan), now: last.start + last.duration };
+}
+
+/** A strategy's plan that already makes up for its burns' errors: it gets no trims. */
+interface Corrected { corrected: MissionPlan }
+
+type Strategies = { [K in StrategyName]: (m: CompleteMission, p: StrategyParameters<K>, site: string) => MissionPlan | Corrected | Promise<MissionPlan> };
 
 const STRATEGIES: Strategies = {
   // Launch along the mission's azimuth (the corridor's edge) and turn the plane at the ascending node, in the same burn as the climb from a lower orbit.
@@ -213,59 +311,47 @@ const STRATEGIES: Strategies = {
 
   // Transfer at the equator crossing; at apogee one burn circularizes and removes the inclination.
   geostationary: (m, p, site) => {
-    const low = lowestInclination(site);
-    const RG = p.radius;
-    // Flight cost from a circular orbit at h: Hohmann to GEO, the launch inclination removed at apogee.
-    const flight = (h: number) => {
-      const r1 = RE + h;
-      const at = (r1 + RG) / 2;
-      const vp = Math.sqrt(MU_EARTH * (2 / r1 - 1 / at));
-      const va = Math.sqrt(MU_EARTH * (2 / RG - 1 / at));
-      const vg = Math.sqrt(MU_EARTH / RG);
-      const di = (low.inc * Math.PI) / 180;
-      return vp - Math.sqrt(MU_EARTH / r1) + Math.sqrt(va * va + vg * vg - 2 * va * vg * Math.cos(di));
+    const { plan, a, pole } = geoTransfer(m, p.radius, site);
+    return geoInsertion(m, plan, a, pole, p.radius, p.stay);
+  },
+
+  // The same for a small engine: the upper stage's burn also turns the plane a little, and the insertion is split into equal
+  // burns, one at each apogee, none longer than `longestBurn`. Each points along the whole velocity change still to make,
+  // so every pass raises perigee and removes inclination, and together they cost what one short burn would. Each burn is designed on the flight as it went so far, errors included, as a
+  // player does with a day or more between burns; so what the upper stage's burn missed by is made up on the way (apogee
+  // with a small burn at the next perigee, where that is cheapest) and no trims are added afterwards.
+  'geostationary-passes': (m, p, site) => {
+    const t = geoTransfer(m, p.radius, site, true);
+    const target = circularEquatorial(t.pole);
+    const e = m.spacecraft.engines[0];
+    const burn = (start: number, duration: number, direction: readonly [number, number, number]): PlanBurn => ({ start, duration, stage: scIndex(m), engine: 0, direction, frame: { kind: 'orbital', body: 'earth' } });
+    const add = (q: MissionPlan, b: PlanBurn): MissionPlan => ({ ...q, burns: [...q.burns, b] });
+    const apsis = (q: MissionPlan, kind: 'apoapsis' | 'periapsis', after: number) => {
+      const x = replay(q).events.find((v) => v.body === 'earth' && v.kind === kind && v.t > q.epoch + after);
+      if (!x) throw new Error(`no ${kind} after +${(after / DAY).toFixed(2)} d`);
+      return x;
     };
-    const l = withAltitude(m, { site, t: m.epoch, az: low.az, alt: 200e3 }, flight);
-    const base = launchPlan(m, l, [], 3 * 3600);
-    let tNode = low.inc < 0.5 ? NaN : nodeTime(base, insertion(base).t + 600, false);
-    if (Number.isNaN(tNode)) tNode = insertion(base).t + 1500;
-    const raise = (dv: number) => appendLeg(m, { ...base, duration: DAY }, tNode, dv, PRO);
-    const apo = (dv: number) => replay(raise(dv)).events.find((e) => e.body === 'earth' && e.kind === 'apoapsis' && e.t > tNode + 600);
-    let lo = 2000;
-    let hi = 2800;
-    for (let k = 0; k < 40; k++) {
-      const mid = (lo + hi) / 2;
-      const a = apo(mid);
-      if (!a || a.distance > RG) hi = mid;
-      else lo = mid;
-    }
-    const a = apo(lo)!;
-    const pole = poleAt('earth', a.t);
-    const raised = separateAfter(m, { ...raise(lo), duration: m.maxDuration });
-    const plan = matchVelocity(m, raised, 'earth', a.t, (rel) => {
-      const e = unitv(cross(pole, rel.slice(0, 3)));
-      const vc = Math.sqrt(MU_EARTH / norm(rel.slice(0, 3)));
-      return e.map((x) => x * vc);
-    });
-    // The combined circularisation and plane change is a long finite burn: tune it on the replay.
-    const ib = plan.burns.length - 1;
-    const b0 = plan.burns[ib];
-    const mk = (x: number[]): MissionPlan => ({ ...plan, duration: a.t - plan.epoch + 1.2 * DAY, burns: plan.burns.map((b, i) => (i !== ib ? b : { ...b0, start: b0.start + x[0], duration: b0.duration * x[1], direction: [b0.direction[0] * (1 + x[2]), b0.direction[1] + x[3] * norm(b0.direction), b0.direction[2] + x[4] * norm(b0.direction)] })) });
-    const cost = (x: number[]): number => {
-      const r = replay(mk(x));
-      const ex = r.events.filter((e) => e.body === 'earth' && (e.kind === 'periapsis' || e.kind === 'apoapsis') && e.t > a.t + 2 * 3600).slice(0, 3);
-      if (ex.length < 2) return 1e12;
-      let c = 0;
-      for (const e of ex) {
-        const h = cross(e.rel.slice(0, 3), e.rel.slice(3, 6));
-        const inc = Math.acos(dot(h, pole) / norm(h)) / (Math.PI / 180);
-        c += Math.abs(e.distance - RG) + 1e5 * Math.max(0, inc - 0.3);
+    return { corrected: asFlown(() => {
+      let plan = flown(t.plan);
+      let a = apsis(plan, 'apoapsis', plan.now!);
+      const toGo = () => { const rel = relState(plan, 'earth', a.t); return { rel, dv: target(rel).map((x, k) => x - rel[3 + k]) }; };
+      const whole = burnTime(m.spacecraft.wetMass, norm(toGo().dv), e.thrust, e.isp);
+      const n = Math.ceil(whole / p.longestBurn);
+      for (let k = 1; k < n; k++) {
+        const { rel, dv } = toGo();
+        plan = flown(add(plan, burn(a.t - plan.epoch - whole / n / 2, whole / n, toOrbital(rel, dv))));
+        const tp = apsis(plan, 'periapsis', plan.now!).t - plan.epoch;
+        const trim = (x: number) => (x === 0 ? plan : add(plan, burn(tp, Math.abs(x), [Math.sign(x), 0, 0])));
+        const miss = (x: number) => apsis(trim(x), 'apoapsis', tp + Math.abs(x) + 600).distance - p.radius;
+        if (Math.abs(miss(0)) > APOGEE_MISS) {
+          let [lo, hi] = miss(0) > 0 ? [-600, 0] : [0, 600];
+          for (let j = 0; j < 30; j++) { const mid = (lo + hi) / 2; if (miss(mid) > 0) hi = mid; else lo = mid; }
+          plan = flown(trim(lo));
+        }
+        a = apsis(plan, 'apoapsis', plan.now!);
       }
-      return c;
-    };
-    let x = [0, 1, 0, 0, 0];
-    if (cost(x) > 30e3) for (let k = 0; k < 4; k++) x = nelderMead(cost, x, [10, 0.01, 0.01, 0.01, 0.01], 300, 1e-10).x;
-    return { ...mk(x), duration: a.t - plan.epoch + p.stay };
+      return geoInsertion(m, plan, a, t.pole, p.radius, p.stay);
+    }) };
   },
 
   // Escape from Earth with a weak stage: the upper stage's kick, fixed kicks at perigee, and a last one that escapes.
@@ -436,8 +522,13 @@ function launchAzimuth(m: CompleteMission): number {
  * the trims that make it succeed under the errors every flight has. `log` gets what the trims did.
  */
 export async function solveMission(m: CompleteMission, spec: SolverSpec, site: string, log: string[] = []): Promise<MissionPlan> {
-  const strategy = STRATEGIES[spec.strategy] as (m: CompleteMission, p: SolverSpec['parameters'], site: string) => MissionPlan | Promise<MissionPlan>;
-  const plan = await exactly(() => strategy(m, spec.parameters, site));
+  const strategy = STRATEGIES[spec.strategy] as (m: CompleteMission, p: SolverSpec['parameters'], site: string) => MissionPlan | Corrected | Promise<MissionPlan>;
+  const plan = await exactly<MissionPlan | Corrected>(() => strategy(m, spec.parameters, site));
+  if ('corrected' in plan) {
+    const { now: _now, ...p } = plan.corrected;
+    void _now;
+    return { ...p, model: SOLUTION_MODEL, burns: p.burns.map(({ seed: _seed, ...b }) => { void _seed; return b; }) };
+  }
   return repairUntilOk(m, { ...plan, model: SOLUTION_MODEL }, log).plan;
 }
 

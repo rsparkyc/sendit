@@ -54,6 +54,15 @@ export const CAMPAIGN_SITES: Readonly<Record<string, readonly SiteOption[]>> = {
     { site: 'mahia', offered: true, deltaV: 14089.5, ascentDeltaV: 9423.4, time: 283468, maxDeltaV: 14770, maxTime: 6 * DAY },
     { site: 'equator', offered: true, deltaV: 13281.3, ascentDeltaV: 9295.7, time: 280561, maxDeltaV: 13860, maxTime: 6 * DAY },
   ],
+  'geo-from-leo.comsat': [
+    { site: 'cape-canaveral', offered: true, deltaV: 13247.6, ascentDeltaV: 8967.8, time: 460324, maxDeltaV: 13590, maxTime: 576000 },
+    { site: 'vandenberg', offered: false, reason: 'its corridor’s lowest inclination is about 63°: removing that and circularizing takes about 2.8 km/s, more than the satellite carries' },
+    { site: 'kourou', offered: true, deltaV: 12872.1, ascentDeltaV: 8908.1, time: 434460, maxDeltaV: 13190, maxTime: 543600 },
+    { site: 'baikonur', offered: true, deltaV: 13955.3, ascentDeltaV: 9099.4, time: 431305, maxDeltaV: 14350, maxTime: 539400 },
+    { site: 'tanegashima', offered: true, deltaV: 13317.1, ascentDeltaV: 8977.1, time: 463467, maxDeltaV: 13670, maxTime: 579600 },
+    { site: 'mahia', offered: true, deltaV: 13573.2, ascentDeltaV: 9023.0, time: 452134, maxDeltaV: 13940, maxTime: 565200 },
+    { site: 'equator', offered: true, deltaV: 12865.7, ascentDeltaV: 8905.9, time: 390828, maxDeltaV: 13190, maxTime: 489000 },
+  ],
   'earth-escape': [
     { site: 'cape-canaveral', offered: true, deltaV: 12957.2, ascentDeltaV: 9010.2, time: 223565, maxDeltaV: 13280, maxTime: 279600 },
     { site: 'vandenberg', offered: true, deltaV: 12908.2, ascentDeltaV: 9250.9, time: 158551, maxDeltaV: 13210, maxTime: 198600 },

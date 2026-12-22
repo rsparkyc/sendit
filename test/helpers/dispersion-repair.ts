@@ -52,6 +52,16 @@ export async function exactly<T>(f: () => T | Promise<T>): Promise<T> {
   }
 }
 
+/** The opposite, inside exactly(): burns fly with their errors. */
+export function asFlown<T>(f: () => T): T {
+  engine.setExact(false);
+  try {
+    return f();
+  } finally {
+    engine.setExact(true);
+  }
+}
+
 /** Position (barycentric) at absolute time t: the plan flown up to t, actual errors unless inside exact(). */
 export function posAt(p: MissionPlan, t: number): number[] | null {
   const q: MissionPlan = { ...p, duration: t - p.epoch, burns: p.burns.filter((b) => b.start < t - p.epoch), separations: (p.separations ?? []).filter((x) => x.time < t - p.epoch) };

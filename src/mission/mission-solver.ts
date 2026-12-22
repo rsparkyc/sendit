@@ -40,6 +40,10 @@ const STRATEGIES = {
     f.object(['strategy', 'radius', 'stay']);
     return { radius: f.get('radius').positive('distance'), stay: f.get('stay').positive('duration') };
   },
+  'geostationary-passes': (f: Field) => {
+    f.object(['strategy', 'radius', 'longestBurn', 'stay']);
+    return { radius: f.get('radius').positive('distance'), longestBurn: f.get('longestBurn').positive('duration'), stay: f.get('stay').positive('duration') };
+  },
   'perigee-kicks': (f: Field) => {
     f.object(['strategy', 'kicks', 'kickDuration']);
     return { kicks: f.get('kicks').count(), kickDuration: f.get('kickDuration').positive('duration') };
