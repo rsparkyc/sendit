@@ -13,7 +13,7 @@ import { fmtDv } from './numfmt';
 import type { MissionPlan, MissionDefinition } from './mission-layer';
 import { isHistorical, missionById } from './missions';
 import { BODIES } from './physics';
-import { button, field2, FlybyDistance, PassSidePicker } from './planner-widgets';
+import { button, field2, fold, FlybyDistance, pane, PassSidePicker, Stale } from './planner-widgets';
 import type { CorrectionOption, FromPlanner, ToPlanner } from './protocol';
 import type { AppState, Store } from './store';
 import { fmtTime, plannerDate } from './timefmt';
@@ -30,6 +30,8 @@ export interface CourseHost {
   within(plan: MissionPlan): MissionPlan;
   refusal(plan: MissionPlan): string | null;
   close(): void;
+  /** Have the map show a burn just put in the plan. */
+  showBurn(i: number): void;
 }
 
 const bodyName = (id: string) => BODIES.find((b) => b.id === id)?.name ?? id;
@@ -62,19 +64,22 @@ export function verdictText(r: Pick<CorrectionResult, 'verdict' | 'dv' | 'precis
 }
 
 export class CoursePane {
-  readonly root = el('div', { className: 'pl-course' });
-  private readonly state = el('div', { className: 'pl-ok pl-coursestate' });
+  readonly root: HTMLElement;
+  private readonly state = el('div', { className: 'pl-note pl-coursestate' });
   /** What came of adding the correction, under its button. */
   private readonly added = el('div');
-  private readonly aimSel = el('select', { className: 'pl-input', title: 'The pass to aim for' });
-  private readonly body = el('select', { className: 'pl-input', title: 'Body to pass' });
+  private readonly aimSel = el('select', { className: 'ui-input', title: 'The pass to aim for' });
+  private readonly body = el('select', { className: 'ui-input', title: 'Body to pass' });
   private readonly alt = new FlybyDistance('500', () => this.body.value);
   private readonly side = new PassSidePicker();
   private readonly other = el('div', { className: 'pl-pair' });
-  private readonly when = el('select', { className: 'pl-input', title: 'When to burn' });
-  private readonly burnSel = el('select', { className: 'pl-input', title: 'New burn, or a planned one to aim again' });
+  private readonly when = el('select', { className: 'ui-input', title: 'When to burn' });
+  private readonly burnSel = el('select', { className: 'ui-input', title: 'New burn, or a planned one to aim again' });
   private readonly go: HTMLButtonElement;
   private readonly out = el('div', { className: 'pl-result pl-courseresult' });
+  private readonly stale = new Stale(this.out);
+  /** When the result was worked out (mission time, s), and whether it says that time has passed since. */
+  private workedOut: number | null = null;
   private aims: Aim[] = [];
   /** An aim handed over by another tab, not remembered yet. */
   private extra: Aim | null = null;
@@ -88,11 +93,13 @@ export class CoursePane {
     fillBodySelect(this.body, (i) => BODIES[i].id);
     this.other.append(field2('Body', this.body), this.alt.root, field2('Pass side', this.side.select), this.side.angleField);
     this.go = button('Work out a correction', () => void this.solve(), 'primary pl-coursego');
-    this.root.append(
-      el('p', { className: 'blurb', textContent: 'No burn goes exactly as planned, and how it went is only found out by tracking the craft as time passes. Here you plan one correction at a time, from what is known now. Early is cheap but inaccurate; late is accurate but dear.' }),
+    this.root = pane('pl-course', [
       this.state,
-      el('div', { className: 'pl-form' }, field2('Aim for', this.aimSel), this.other, el('div', { className: 'pl-pair' }, field2('When', this.when), field2('Burn', this.burnSel)), el('div', { className: 'pl-row' }, this.go)),
-      this.out);
+      field2('Aim for', this.aimSel), this.other,
+      el('div', { className: 'pl-pair' }, field2('When', this.when), field2('Burn', this.burnSel)),
+      this.out,
+      fold('How this works', el('div', { className: 'hint', textContent: 'No burn goes exactly as planned, and how it went is only found out by tracking the craft as time passes. Here you plan one correction at a time, from what is known now. Early is cheap but inaccurate; late is accurate but dear.' })),
+    ], [this.go]);
     this.aimSel.onchange = () => { this.aimTouched = true; this.syncAim(); };
     this.burnSel.onchange = () => { this.burnSel.dataset.touched = '1'; };
     this.when.onchange = () => { if (this.when.value !== 'picked') this.picked = null; };
@@ -108,7 +115,7 @@ export class CoursePane {
     this.extra = a;
     this.picked = null;
     this.aimTouched = false;
-    this.out.replaceChildren();
+    this.stale.clear();
     this.refresh();
   }
 
@@ -119,13 +126,18 @@ export class CoursePane {
     this.picked = null;
     this.aimTouched = false;
     delete this.burnSel.dataset.touched;
-    if (!this.busy) this.out.replaceChildren();
+    if (!this.busy) this.stale.clear();
     this.refresh();
   }
 
   show(): void { this.refresh(); }
 
-  changed(s: AppState, p: AppState): void {
+  /** `shown`: the pane is on screen, so its choices must be current too. */
+  changed(s: AppState, p: AppState, shown: boolean): void {
+    this.stale.check(s.plan, this.workedOut !== null && nowMet(s) - this.workedOut > 600 ? 'Time has passed since: tracking may know more now.' : '');
+    if (!shown) return;
+    // "At the time cursor" follows it; while playing it is left alone (the list would be rebuilt every frame).
+    if (s.paused && (s.t !== p.t || !p.paused)) return this.refresh();
     if (s.plan !== p.plan || s.aims !== p.aims || s.missionId !== p.missionId || s.replay !== p.replay || s.spread !== p.spread) this.refresh();
   }
 
@@ -208,6 +220,8 @@ export class CoursePane {
     const replace = this.burnSel.value === 'new' ? null : Number(this.burnSel.value);
     this.busy = true;
     this.go.disabled = true;
+    this.workedOut = null;
+    this.stale.clear();
     this.out.innerHTML = '<div class="hint">Working it out…</div>';
     delete this.out.dataset.verdict;
     delete this.out.dataset.dv;
@@ -226,6 +240,8 @@ export class CoursePane {
     out.dataset.verdict = r.verdict ?? '';
     out.dataset.dv = String(r.dv);
     out.dataset.within = String(r.after?.within ?? NaN);
+    this.workedOut = now;
+    this.stale.of(from, -1, () => void this.solve());
     if (!r.ok || !r.before || !r.after) {
       out.innerHTML = `<div class="pl-fail">${esc(r.message)}</div>`;
       return;
@@ -251,8 +267,9 @@ export class CoursePane {
       this.added.replaceChildren();
     }
     if (r.options.length > 1 && r.verdict !== 'fine') out.append(this.waiting(r.options, now));
-    const log = el('details', { className: 'pl-log' }, el('summary', { textContent: `Details (${(r.ms / 1000).toFixed(1)} s)` }), el('pre', { textContent: r.log.join('\n') }));
-    out.append(log);
+    out.append(fold(`Details (${(r.ms / 1000).toFixed(1)} s)`, el('pre', { textContent: r.log.join('\n') })));
+    this.changed(this.store.get(), this.store.get(), false);
+    out.scrollIntoView({ block: 'nearest' });
   }
 
   /** What the correction leaves in the tanks, and of the mission's limit. */
@@ -283,7 +300,7 @@ export class CoursePane {
     }
     table.append(body);
     return el('div', {}, el('h4', { textContent: 'What waiting would do' }), table,
-      el('div', { className: 'hint', textContent: 'Estimates, for a correction worked out at that time. To wait, close the planner, play on, and work it out again then: tracking will know more.' }));
+      el('div', { className: 'hint', textContent: 'Estimates, for a correction worked out at that time. To wait, play on and work it out again then: tracking will know more.' }));
   }
 
   private add(r: CorrectionResult, target: { body: string; altitude: number; theta: number | null }, from: MissionPlan): void {
@@ -296,9 +313,12 @@ export class CoursePane {
     if (why) { say('pl-fail', `It was not added: the plan would not be valid (${why}).`); return; }
     this.extra = null;
     this.editor.replacePlan(plan, r.index, withAim(s.aims, { body: target.body, altitude: target.altitude, theta: target.theta, t: r.tEnc }));
+    this.workedOut = null;
+    this.stale.of(this.store.get().plan);
+    this.host.showBurn(r.index);
     for (const b of this.out.querySelectorAll<HTMLButtonElement>('.pl-courseadd, .pl-waiting button')) b.disabled = true;
-    say('pl-ok', `Added as burn #${r.index + 1}${r.separation !== null ? ', with a separation before it so the spacecraft’s own engine fires it' : ''}. Close the planner and play on to fly it. If you planned it well ahead, work it out again shortly before it fires.`);
-    const fly = button('Back to the flight', () => this.host.close());
+    say('pl-ok', `Added as burn #${r.index + 1}${r.separation !== null ? ', with a separation before it so the spacecraft’s own engine fires it' : ''}. Play on to fly it. If you planned it well ahead, work it out again shortly before it fires.`);
+    const fly = button('Close the planner', () => this.host.close());
     this.added.append(el('div', { className: 'pl-row' }, fly));
   }
 }

@@ -83,7 +83,7 @@ export const BINDINGS: readonly Binding[] = [
   { id: 'warpSlower', group: 'time', caps: ['Shift', 'J', 'or', ','], desc: 'Slower time warp (one step, as «)', combos: [c('KeyJ', 'shift'), k(',')] },
   { id: 'warpFaster', group: 'time', caps: ['Shift', 'K', 'or', '.'], desc: 'Faster time warp (one step, as »)', combos: [c('KeyK', 'shift'), k('.')] },
   { id: 'addNode', group: 'edit', caps: ['N', 'Enter'], desc: 'Add a node at the picked trajectory point (else N: at the time cursor)', combos: [k('n', 'anyShift'), { key: 'Enter', mod: 'none', whenPicked: true }] },
-  { id: 'clearSelection', group: 'map', caps: ['Esc'], desc: 'Clear the selection; closes a dialog', combos: [k('Escape', 'anyShift')] },
+  { id: 'clearSelection', group: 'map', caps: ['Esc'], desc: 'Clear the selection; then close the planner. Closes a dialog', combos: [k('Escape', 'anyShift')] },
   { id: 'lockLabel', group: 'map', caps: ['L'], desc: 'Lock or unlock the label of the selected event marker, or of the focused row in Events', combos: [c('KeyL')], hold: false },
   { id: 'unlockAll', group: 'map', caps: ['Shift', 'L'], desc: 'Unlock all labels', combos: [c('KeyL', 'shift')], hold: false },
   { id: 'fullscreen', group: 'map', caps: ['F'], desc: 'Full screen on / off (Esc also leaves)', combos: [c('KeyF')], hold: false },

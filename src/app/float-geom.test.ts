@@ -1,6 +1,6 @@
 /** Panel order (one list for tabs and column) and the floating windows' pure geometry and persistence. */
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_OPACITY, EDGE, FLOAT_MIN_H, FLOAT_MIN_W, OPACITY_MIN, clampRect, defaultRect, floatAllowed, parseFloats } from './float-geom';
+import { DEFAULT_OPACITY, EDGE, FLOAT_MIN_H, FLOAT_MIN_W, OPACITY_MIN, besideFocusRect, clampRect, defaultRect, floatAllowed, parseFloats, parseWindows } from './float-geom';
 import { TABS, orderEntries, type TabId } from './layout';
 
 describe('panel order', () => {
@@ -54,6 +54,24 @@ describe('floating window geometry', () => {
       expect(c.y + c.h).toBeLessThanOrEqual(free.bottom);
     }
   });
+  it('a window with a minimum of its own keeps to it', () => {
+    const r = clampRect({ x: 10, y: 10, w: 20, h: 20 }, 1280, 720, undefined, { w: 340, h: 300 });
+    expect([r.w, r.h]).toEqual([340, 300]);
+  });
+  it('a feature opens beside the body in focus, inside the free map area', () => {
+    const size = { w: 460, h: 740 }, min = { w: 340, h: 300 };
+    // The free map at 1600x1000 and 1280x720, and the radius Earth is drawn with there.
+    for (const [free, radius] of [[{ left: 0, top: 62, right: 1156, bottom: 860 }, 115], [{ left: 0, top: 62, right: 905, bottom: 578 }, 83]] as const) {
+      const r = besideFocusRect(free, size, min);
+      expect(r.x).toBeGreaterThanOrEqual(free.left);
+      expect(r.y).toBeGreaterThanOrEqual(free.top);
+      expect(r.y + r.h).toBeLessThanOrEqual(free.bottom);
+      expect(r.x + r.w).toBeLessThanOrEqual((free.left + free.right) / 2 - radius);
+      expect(r.w).toBeGreaterThanOrEqual(min.w);
+    }
+    // More room makes it no larger than asked.
+    expect(besideFocusRect({ left: 0, top: 0, right: 4000, bottom: 3000 }, size, min)).toMatchObject(size);
+  });
   it('offered on desktops and landscape tablets, not on phones', () => {
     expect(floatAllowed('wide', 1440, 900)).toBe(true);
     expect(floatAllowed('side', 1024, 768)).toBe(true);
@@ -93,6 +111,11 @@ describe('floating window persistence', () => {
     const ok = { x: 0, y: 0, w: 300, h: 300 };
     const p = parseFloats({ wide: { 'traj-view': ok, someday: ok, 'Bad Key': ok, '__proto__x': ok, '': ok, ['x'.repeat(60)]: ok } });
     expect(Object.keys(p.wide)).toEqual(['traj-view', 'someday']);
+  });
+  it('reads features\' windows, dropping what is malformed', () => {
+    const planner = { x: 40, y: 80, w: 500, h: 600, collapsed: false, opacity: 0.95, z: 4 };
+    expect(parseWindows({ planner, 'Bad Key': planner, other: { x: 1 } })).toEqual({ planner });
+    expect(parseWindows(undefined)).toEqual({});
   });
   it('a layout saved by the whole-tab version is not read as panels (it lived under another field)', () => {
     // Layout reads `panelFloats`; the old `floats` field (keyed by tab) is ignored, so nothing throws and nothing floats.
