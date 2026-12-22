@@ -131,8 +131,9 @@ test('a periapsis below the surface is a warning that says how low; the burn tim
   const before = await shown(page);
   const pull = await grab(page, 'gizmo-prograde-minus');
   await pull(90);
-  // In a 200 km orbit about 60 m/s back puts the periapsis into the atmosphere: the flight then ends there.
-  await expect.poll(async () => { const { end } = await shown(page); return end ? parts(end).value : 0; }, { timeout: 60_000, intervals: [50] }).toBeLessThan(-100);
+  // On the way the periapsis is just above the atmosphere and the flight enters it days later: then the periapsis has its own label still,
+  // and the mark at the end none of this.
+  await expect.poll(async () => { const { end } = await shown(page); return end?.includes('\u2002') ? parts(end).value : 0; }, { timeout: 60_000, intervals: [50] }).toBeLessThan(-100);
   const low = await shown(page), pe = parts(low.end);
   expect(low.end).toMatch(/^(ENTRY|IMPACT) Earth · Periapsis −/);
   expect(low.pe).toBeNull();
