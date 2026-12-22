@@ -118,9 +118,12 @@ An error names the file and the field, for example
 2. Run `scripts/solve-campaign.sh <id>`. It lists the file in `src/mission/mission-index.ts`, solves the
    mission from every offered site, and writes `campaign-sites.ts`, `test/fixtures/campaign-solutions.json`
    and the core's copy, `core/data/mission-data.json`. Commit them all.
-3. A new or changed mission also changes the frozen engine and verifier answers. Re-record them with
-   `FREEZE=1` (`core/ts/engine-full.vec.ts`, `core/ts/lambda-parity.vec.ts`, run as in
-   `core/scripts/test.sh`), and check that only that mission's entries changed.
+3. The frozen engine and verifier answers cover every mission, so CI fails until a new or deliberately changed
+   mission has its entries. Record them with `FREEZE=1` (`core/ts/engine-full.vec.ts` and
+   `core/ts/lambda-parity.vec.ts`, run as in `core/scripts/test.sh`). A mission of at most 12 days also needs a
+   case in `src/fixtures/core-check.json`, which has no command: add it by hand from the values
+   `src/app/core-engine.test.ts` computes. Check that only that mission's entries changed; any other
+   difference is a bug, not something to re-record.
 
 Until step 2 the game does not load: `new.json: id: "new" is not solved: ...; run scripts/solve-campaign.sh
 new`. Only the solver may load such a mission. A change to text alone needs no solving; regenerate the core's
