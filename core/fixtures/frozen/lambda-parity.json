@@ -9661,5 +9661,763 @@
    "error": "not-found",
    "message": "no such route"
   }
+ },
+ {
+  "name": "geo-from-leo.comsat/cape-canaveral",
+  "status": 200,
+  "body": {
+   "mission": "geo-from-leo.comsat",
+   "version": "1",
+   "site": "cape-canaveral",
+   "result": {
+    "score": 9712,
+    "deltaV": 13232.6,
+    "missionTime": 471645,
+    "digest": "8b95d7bdcad8b5b2"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "qepsh",
+    "pid": "337615840da46d21"
+   },
+   "ranks": {
+    "combined": {
+     "score": 9712,
+     "deltaV": 13232.6,
+     "missionTime": 471645,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "cape-canaveral",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 9712,
+     "deltaV": 13232.6,
+     "missionTime": 471645,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "cape-canaveral",
+     "rank": 1
+    },
+    "time": {
+     "score": 9712,
+     "deltaV": 13232.6,
+     "missionTime": 471645,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "cape-canaveral",
+     "rank": 1
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 9712,
+     "deltaV": 13232.6,
+     "missionTime": 471645,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "cape-canaveral",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 9712,
+     "deltaV": 13232.6,
+     "missionTime": 471645,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "cape-canaveral",
+     "rank": 1
+    },
+    "time": {
+     "score": 9712,
+     "deltaV": 13232.6,
+     "missionTime": 471645,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "cape-canaveral",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "geo-from-leo.comsat/kourou",
+  "status": 200,
+  "body": {
+   "mission": "geo-from-leo.comsat",
+   "version": "1",
+   "site": "kourou",
+   "result": {
+    "score": 9986,
+    "deltaV": 12868.9,
+    "missionTime": 426542,
+    "digest": "8ae83c061ab5e486"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "dzfn8",
+    "pid": "2f3b1639fdc4cd42"
+   },
+   "ranks": {
+    "combined": {
+     "score": 9986,
+     "deltaV": 12868.9,
+     "missionTime": 426542,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "kourou",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 9986,
+     "deltaV": 12868.9,
+     "missionTime": 426542,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "kourou",
+     "rank": 1
+    },
+    "time": {
+     "score": 9986,
+     "deltaV": 12868.9,
+     "missionTime": 426542,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "kourou",
+     "rank": 1
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 9986,
+     "deltaV": 12868.9,
+     "missionTime": 426542,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "kourou",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 9986,
+     "deltaV": 12868.9,
+     "missionTime": 426542,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "kourou",
+     "rank": 1
+    },
+    "time": {
+     "score": 9986,
+     "deltaV": 12868.9,
+     "missionTime": 426542,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "kourou",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "geo-from-leo.comsat/baikonur",
+  "status": 200,
+  "body": {
+   "mission": "geo-from-leo.comsat",
+   "version": "1",
+   "site": "baikonur",
+   "result": {
+    "score": 9229,
+    "deltaV": 13925,
+    "missionTime": 419813,
+    "digest": "e926cfca479fe602"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "zr2at",
+    "pid": "20bf69ab8a6a5ffe"
+   },
+   "ranks": {
+    "combined": {
+     "score": 9229,
+     "deltaV": 13925,
+     "missionTime": 419813,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 3
+    },
+    "deltaV": {
+     "score": 9229,
+     "deltaV": 13925,
+     "missionTime": 419813,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 3
+    },
+    "time": {
+     "score": 9229,
+     "deltaV": 13925,
+     "missionTime": 419813,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 9229,
+     "deltaV": 13925,
+     "missionTime": 419813,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 9229,
+     "deltaV": 13925,
+     "missionTime": 419813,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    },
+    "time": {
+     "score": 9229,
+     "deltaV": 13925,
+     "missionTime": 419813,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "geo-from-leo.comsat/tanegashima",
+  "status": 200,
+  "body": {
+   "mission": "geo-from-leo.comsat",
+   "version": "1",
+   "site": "tanegashima",
+   "result": {
+    "score": 9663,
+    "deltaV": 13299.3,
+    "missionTime": 469048,
+    "digest": "44e82477db2c6aa0"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "sxacn",
+    "pid": "0efc232b24d1e1a0"
+   },
+   "ranks": {
+    "combined": {
+     "score": 9663,
+     "deltaV": 13299.3,
+     "missionTime": 469048,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 3
+    },
+    "deltaV": {
+     "score": 9663,
+     "deltaV": 13299.3,
+     "missionTime": 469048,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 3
+    },
+    "time": {
+     "score": 9663,
+     "deltaV": 13299.3,
+     "missionTime": 469048,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 3
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 9663,
+     "deltaV": 13299.3,
+     "missionTime": 469048,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 9663,
+     "deltaV": 13299.3,
+     "missionTime": 469048,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    },
+    "time": {
+     "score": 9663,
+     "deltaV": 13299.3,
+     "missionTime": 469048,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "geo-from-leo.comsat/mahia",
+  "status": 200,
+  "body": {
+   "mission": "geo-from-leo.comsat",
+   "version": "1",
+   "site": "mahia",
+   "result": {
+    "score": 9495,
+    "deltaV": 13534.3,
+    "missionTime": 462515,
+    "digest": "4ec48103c068a9f5"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "2a6cs",
+    "pid": "94add543126358af"
+   },
+   "ranks": {
+    "combined": {
+     "score": 9495,
+     "deltaV": 13534.3,
+     "missionTime": 462515,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 4
+    },
+    "deltaV": {
+     "score": 9495,
+     "deltaV": 13534.3,
+     "missionTime": 462515,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 4
+    },
+    "time": {
+     "score": 9495,
+     "deltaV": 13534.3,
+     "missionTime": 462515,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 3
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 9495,
+     "deltaV": 13534.3,
+     "missionTime": 462515,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 9495,
+     "deltaV": 13534.3,
+     "missionTime": 462515,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    },
+    "time": {
+     "score": 9495,
+     "deltaV": 13534.3,
+     "missionTime": 462515,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "geo-from-leo.comsat/equator",
+  "status": 200,
+  "body": {
+   "mission": "geo-from-leo.comsat",
+   "version": "1",
+   "site": "equator",
+   "result": {
+    "score": 10000,
+    "deltaV": 12851.9,
+    "missionTime": 428284,
+    "digest": "ed50fd0720972ae9"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "2b6dx",
+    "pid": "484102728b4a3ef2"
+   },
+   "ranks": {
+    "combined": {
+     "score": 10000,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "equator",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 10000,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "equator",
+     "rank": 1
+    },
+    "time": {
+     "score": 10000,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "equator",
+     "rank": 3
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 10000,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "equator",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 10000,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "equator",
+     "rank": 1
+    },
+    "time": {
+     "score": 10000,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "equator",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "geo-from-leo.comsat: numeric version",
+  "status": 200,
+  "body": {
+   "mission": "geo-from-leo.comsat",
+   "version": "1",
+   "site": "equator",
+   "result": {
+    "score": 10000,
+    "deltaV": 12851.9,
+    "missionTime": 428284,
+    "digest": "ed50fd0720972ae9"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "s41zx",
+    "pid": "1676e56c39df3e77"
+   },
+   "ranks": {
+    "combined": {
+     "score": 10000,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "equator",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 10000,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "equator",
+     "rank": 1
+    },
+    "time": {
+     "score": 10000,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "equator",
+     "rank": 3
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 10000,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "equator",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 10000,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "equator",
+     "rank": 1
+    },
+    "time": {
+     "score": 10000,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "equator",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "geo-from-leo.comsat: old version",
+  "status": 409,
+  "body": {
+   "error": "mission-version",
+   "message": "mission \"geo-from-leo.comsat\" is now version 1; your plan was made for version 0. Reload to get the current mission.",
+   "detail": {
+    "current": "1"
+   }
+  }
+ },
+ {
+  "name": "geo-from-leo.comsat: unknown mission",
+  "status": 404,
+  "body": {
+   "error": "unknown-mission",
+   "message": "no mission \"geo-from-leo.comsatx\""
+  }
+ },
+ {
+  "name": "geo-from-leo.comsat: truncated plan",
+  "status": 422,
+  "body": {
+   "error": "invalid-plan",
+   "message": "plan is truncated (reading burns[4].frame.body at byte 495)"
+  }
+ },
+ {
+  "name": "geo-from-leo.comsat: not a plan",
+  "status": 422,
+  "body": {
+   "error": "invalid-plan",
+   "message": "plan string has an invalid character at position 3"
+  }
+ },
+ {
+  "name": "geo-from-leo.comsat: data mismatch",
+  "status": 409,
+  "body": {
+   "error": "version-mismatch",
+   "message": "this plan was made for a different version of the game (physics model 3 / data 00000000); the leaderboard runs model 3 / data 76a862ea. Reload the game and fly it again.",
+   "detail": {
+    "expected": {
+     "model": 3,
+     "data": "76a862ea"
+    },
+    "got": {
+     "model": 3,
+     "data": "00000000"
+    }
+   }
+  }
+ },
+ {
+  "name": "geo-from-leo.comsat: rtol",
+  "status": 422,
+  "body": {
+   "error": "rule-violation",
+   "message": "integrator tolerance must be in [1e-12, 1e-10]",
+   "detail": {
+    "issues": [
+     {
+      "code": "rtol",
+      "path": "rtol",
+      "message": "integrator tolerance must be in [1e-12, 1e-10]"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "geo-from-leo.comsat: heavier",
+  "status": 422,
+  "body": {
+   "error": "rule-violation",
+   "message": "wet mass must be 3100 kg (mission spacecraft), got 3101",
+   "detail": {
+    "issues": [
+     {
+      "code": "spacecraft",
+      "path": "spacecraft.wetMass",
+      "message": "wet mass must be 3100 kg (mission spacecraft), got 3101"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "geo-from-leo.comsat: extra burn",
+  "status": 422,
+  "body": {
+   "error": "objectives-not-met",
+   "message": "the flight does not complete the mission",
+   "detail": {
+    "outcome": "completed",
+    "reason": "",
+    "objectives": [
+     {
+      "kind": "orbit",
+      "ok": false,
+      "detail": "orbit held for at most 0.00 of 3 revolutions; first extrema apoapsis 6558 km, periapsis 6558 km"
+     },
+     {
+      "kind": "max-delta-v",
+      "ok": true,
+      "detail": "used 12858.4 of 13170 m/s (ascent 8905.9 + flight 3952.5)"
+     },
+     {
+      "kind": "max-time",
+      "ok": false,
+      "detail": "took 508814 of 535800 s"
+     }
+    ],
+    "digest": "95de91550a624070"
+   }
+  }
+ },
+ {
+  "name": "geo-from-leo.comsat: plan for earth-escape",
+  "status": 422,
+  "body": {
+   "error": "rule-violation",
+   "message": "wet mass must be 5000 kg (mission spacecraft), got 3100; dry mass must be 2000 kg (mission spacecraft), got 1400; engine 0 thrust must be 5000 N, got 425; engine 0 Isp must be 320 s, got 321; duration 508814.2713658206 s exceeds the mission limit 345600 s",
+   "detail": {
+    "issues": [
+     {
+      "code": "spacecraft",
+      "path": "spacecraft.wetMass",
+      "message": "wet mass must be 5000 kg (mission spacecraft), got 3100"
+     },
+     {
+      "code": "spacecraft",
+      "path": "spacecraft.dryMass",
+      "message": "dry mass must be 2000 kg (mission spacecraft), got 1400"
+     },
+     {
+      "code": "spacecraft",
+      "path": "spacecraft.engines[0].thrust",
+      "message": "engine 0 thrust must be 5000 N, got 425"
+     },
+     {
+      "code": "spacecraft",
+      "path": "spacecraft.engines[0].isp",
+      "message": "engine 0 Isp must be 320 s, got 321"
+     },
+     {
+      "code": "duration",
+      "path": "duration",
+      "message": "duration 508814.2713658206 s exceeds the mission limit 345600 s"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "geo-from-leo.comsat: fresh plan",
+  "status": 422,
+  "body": {
+   "error": "objectives-not-met",
+   "message": "the flight does not complete the mission",
+   "detail": {
+    "outcome": "completed",
+    "reason": "",
+    "objectives": [
+     {
+      "kind": "orbit",
+      "ok": false,
+      "detail": "orbit held for at most 0.00 of 3 revolutions; first extrema apoapsis 6578 km, periapsis 6578 km"
+     },
+     {
+      "kind": "max-delta-v",
+      "ok": true,
+      "detail": "used 8921.5 of 13170 m/s (ascent 8921.5 + flight 0.0)"
+     },
+     {
+      "kind": "max-time",
+      "ok": false,
+      "detail": "took 691200 of 535800 s"
+     }
+    ],
+    "digest": "3a05fa5df71c93e8"
+   }
+  }
  }
 ]

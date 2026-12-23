@@ -152,6 +152,15 @@ function resolveBriefingDistance(f: Field): BriefingDistance {
   return { kind: 'altitude-band', body, lo, hi };
 }
 
+/** How much delta-v and time count in the score; equally if the file does not say. */
+function resolveWeights(root: Field): { deltaVWeight: number; timeWeight: number } | undefined {
+  if (!root.has('scoring')) return undefined;
+  const f = root.get('scoring').object(['deltaVWeight', 'timeWeight']);
+  const weights = { deltaVWeight: f.get('deltaVWeight').weight(), timeWeight: f.get('timeWeight').weight() };
+  if (weights.deltaVWeight + weights.timeWeight === 0) f.fail('one of the weights must be above zero');
+  return weights;
+}
+
 /** Placeholders in the briefing and the distances given for them must match. */
 function resolveBriefing(root: Field): Pick<CompleteMission, 'briefing' | 'briefingDistances'> {
   const briefing = root.get('briefing').text();
@@ -181,7 +190,7 @@ export type Chapter = (typeof CHAPTERS)[number];
 function openMission(file: string, v: RawVariant): { root: Field; id: string } {
   const root = new Field(v.source, '', v.raw).object(
     ['id', 'order', 'chapter', 'title', 'version', 'briefing', 'epoch', 'launch', 'spacecraft', 'maxDuration', 'objectives', 'limits', 'solver'],
-    ['notes', 'view', 'briefingDistances', 'atmosphereIsFailure', 'spheres', 'variants'],
+    ['notes', 'view', 'briefingDistances', 'atmosphereIsFailure', 'spheres', 'scoring', 'variants'],
   );
   const id = root.get('id').text();
   if (`${id}.json` !== file) root.get('id').fail(`"${id}" does not match the file name`);
@@ -259,7 +268,7 @@ function resolveVariant(file: string, v: RawVariant, options: LoadOptions): Comp
       { kind: 'max-delta-v', max: limits.maxDeltaV },
       { kind: 'max-time', max: limits.maxTime },
     ],
-    scoring: sitePar(rows, site),
+    scoring: sitePar(rows, site, resolveWeights(root)),
     ...(root.has('spheres')
       ? { spheres: root.get('spheres').list().map((s) => ({ body: s.object(['body', 'radius']).get('body').body(), radius: s.get('radius').positive('distance') })) }
       : {}),

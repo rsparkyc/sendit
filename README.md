@@ -347,12 +347,15 @@ tools in `test/helpers/campaign-solver.ts`) finds a flight for a mission from ev
 launch site on its vehicle: porkchop or flyby-chain search, departure planner and burn corrector
 (`src/planning` on the core's propagator), the ascent model's parking-altitude choice, tuning
 on the core's replay. The burns are designed for a flight without execution errors, then get the
-trims that make the plan succeed with its burns' errors (`dispersion-repair.ts`). The errors are
+trims that make the plan succeed with its burns' errors (`dispersion-repair.ts`); a flight of many burns
+hours apart (`geostationary-passes`) has each burn designed on the flight so far instead. The errors are
 those of physics model 3, a hash of each burn's values, so solving draws no random seed and can be repeated.
 Each plan is then scored as a player's finished flight, with the hashes as its burns' seeds
 (`seeds.ts` `carryOver`). The mission's file names the strategy and its parameters, the limit rules
 and the sites not offered (`docs/mission-format.md`), so a new mission of a known type needs no code.
-A mission can also offer variants (another launcher, spacecraft and so on), each solved and scored on its own.
+A mission can also offer variants (another launcher, spacecraft and so on), each solved and scored on its own;
+the first is `geo-from-leo.comsat`, with a real comsat's mass and 425 N apogee engine, and a score that
+counts only delta-v (`scoring`).
 One command solves and rewrites only the solved missions' rows and fixture entries, plus
 `core/data/mission-data.json` (every other mission keeps what is committed):
 

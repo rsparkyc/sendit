@@ -52,9 +52,12 @@ export function seedStream(n: number): () => string {
   };
 }
 
+/** A mission newer than model 2 has only its reference, whose small burns made up for errors the pilot will not have. */
+const withoutTrims = (p: MissionPlan): MissionPlan => ({ ...p, burns: p.burns.filter((b) => b.duration > 600 || (b.stage ?? 0) < (p.lowerStages?.length ?? 0)) });
+
 /** The design plan of a mission from its default site: no corrections, burns as commanded. */
 export function designPlan(m: CompleteMission, site = defaultSite(m)): MissionPlan {
-  const p = { ...solutionPlan(m, site, WORLD_FINGERPRINT, SOLUTIONS_MODEL2), model: 4 };
+  const p = SOLUTIONS_MODEL2[m.id] ? { ...solutionPlan(m, site, WORLD_FINGERPRINT, SOLUTIONS_MODEL2), model: 4 } : withoutTrims({ ...solutionPlan(m, site, WORLD_FINGERPRINT), model: 4 });
   // (The time of an escape is the flight's length.)
   if (m.objectives[0].kind === 'escape') return p;
   return { ...p, duration: m.maxDuration > 0 ? Math.min(m.maxDuration, p.duration * 1.1 + 2 * DAY) : p.duration };
@@ -282,11 +285,18 @@ async function flyWith(p: Pilot, m: CompleteMission, design: MissionPlan, exact:
     p.advance(coasting());
     trimOrbit(p, goal);
   } else if (goal.kind === 'orbit') {
-    for (let k = 0; k < design.burns.length; k++) {
-      const left = design.burns.length - 1 - k;
-      if (k > 0 && left === 0) { p.advance(p.plan.burns[k].start - 900); tuneOrbit(p, k, goal, [300, 10, 10, 10]); }
+    for (let j = 0; j < design.burns.length; j++) {
+      const k = burnsIgnited(p.plan);
+      const left = design.burns.length - 1 - j;
+      if (k > 0 && left > 0) raiseAtApogee(p, k);
+      if (k > 0 && left === 0) {
+        if (design.burns.length > 2) raiseAtApogee(p, k);
+        p.advance(p.plan.burns[k].start - 900);
+        tuneOrbit(p, k, goal, [300, 10, 10, 10]);
+      }
       p.advance(p.plan.burns[k].start);
       p.advance(coasting());
+      if (j > 0 && left > 0) mendApogee(p, (goal.apoapsis[0] + goal.apoapsis[1]) / 2);
     }
     trimOrbit(p, goal);
   } else if (goal.kind === 'escape') {
@@ -358,6 +368,48 @@ async function flyWith(p: Pilot, m: CompleteMission, design: MissionPlan, exact:
 
 function coastingAfter(p: Pilot, k: number): number {
   return p.plan.burns[k].start + p.plan.burns[k].duration + 1;
+}
+
+/** The first `kind` of the Earth orbit after mission time t, on the estimate, with no burns after those flown. */
+function apsisAfter(p: Pilot, kind: 'apoapsis' | 'periapsis', t: number, plan: MissionPlan = p.plan): { t: number; distance: number } {
+  const bare = { ...plan, burns: plan.burns.filter((b) => b.start <= t) };
+  const e = p.look(bare).flight.result.events.find((x) => x.body === 'earth' && x.kind === kind && x.t - plan.epoch > t);
+  if (!e) throw new Error(`no ${kind} after +${(t / DAY).toFixed(2)} d`);
+  return { t: e.t - plan.epoch, distance: e.distance };
+}
+
+/** One of several burns at apogee: an hour before, centered on apogee as tracking has it by then. */
+function raiseAtApogee(p: Pilot, k: number): void {
+  const b = p.plan.burns[k];
+  p.advance(Math.max(p.met, Math.min(b.start, apsisAfter(p, 'apoapsis', p.met).t - b.duration / 2) - HOUR));
+  const at = apsisAfter(p, 'apoapsis', p.met).t;
+  const start = Math.max(earliestIgnition(p) + 5, at - b.duration / 2);
+  p.plan = { ...p.plan, burns: p.plan.burns.map((x, i) => (i === k ? { ...x, start } : x)) };
+  p.say(`burn ${k + 1} centered on apogee: moved ${((start - b.start) / 60).toFixed(1)} min`);
+}
+
+/** After a burn at apogee: if apogee itself is off, a small burn at the next perigee puts it back, planned an hour before. */
+function mendApogee(p: Pilot, radius: number): void {
+  p.advance(apsisAfter(p, 'periapsis', p.met).t - HOUR);
+  const tp = apsisAfter(p, 'periapsis', p.met).t;
+  const miss = (plan: MissionPlan, t: number) => apsisAfter(p, 'apoapsis', t, plan).distance - radius;
+  const m0 = miss(p.plan, p.met);
+  if (Math.abs(m0) < 30e3) return;
+  const later = p.plan.burns.slice(burnsIgnited(p.plan));
+  const cut = { ...p.plan, burns: p.plan.burns.slice(0, burnsIgnited(p.plan)) };
+  const at = (dv: number) => addNode(cut, { t: tp, dv: [dv, 0, 0], frame: { kind: 'orbital', body: 'earth' }, engine: 0 }).plan;
+  // Secant on the apogee the estimate shows.
+  let [x0, f0, x1] = [0, m0, -Math.sign(m0) * 2];
+  for (let i = 0; i < 8; i++) {
+    const f1 = miss(at(x1), tp + 900);
+    if (Math.abs(f1) < 1e3) break;
+    [x0, f0, x1] = [x1, f1, x1 - (f1 * (x1 - x0)) / (f1 - f0)];
+  }
+  p.plan = { ...at(x1), burns: [...at(x1).burns, ...later] };
+  p.say(`apogee off by ${(m0 / 1e3).toFixed(0)} km: ${x1.toFixed(1)} m/s at perigee`);
+  p.corrections.push({ t: tp, dv: Math.abs(x1), what: 'mend apogee at perigee' });
+  const b = p.plan.burns[cut.burns.length];
+  p.advance(b.start + b.duration + 1);
 }
 
 /** Re-tune burn k so the orbit after it is well inside the mission's, for little delta-v. */
