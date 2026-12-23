@@ -617,3 +617,136 @@ for (const touch of [false, true]) {
     });
   });
 }
+
+// #227: scrolling during a drag left the handle stuck. Zooming in could put the node behind the planet, where the drag
+// found no path to follow; over the handle itself the wheel did nothing; and a drag whose pointer was lost never ended.
+test.describe('maneuver gizmo, scrolling during a drag', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  const frames = (page: Page, n: number) => page.evaluate((n) => new Promise<void>((r) => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); }), n);
+  const editing = (page: Page) => page.evaluate(() => document.querySelector('.gizmo')!.classList.contains('editing'));
+  const distance = (page: Page) => page.evaluate(() => (window as any).sendit.camera.distance as number);
+  const zoomSettled = (page: Page) => page.waitForFunction(() => { const c = (window as any).sendit.camera; return Math.abs(Math.log(c.distance / c.targetDistance)) < 1e-4; }, null, { timeout: 30_000 });
+
+  /** The whole of Earth in view, centered on it; the node drawn in front of it. */
+  async function setupEarth(page: Page): Promise<void> {
+    await setup(page, false);
+    await page.evaluate(() => {
+      const w = (window as any).sendit;
+      w.store.set({ focus: 3 });
+      w.camera.setDistance(2.5e7, true);
+    });
+    await page.waitForFunction(() => (window as any).sendit.camera.settled(), null, { timeout: 30_000 });
+  }
+
+  test('burn time: the drag carries on after a zoom that puts the node behind the planet', async ({ page }) => {
+    await setupEarth(page);
+    const before = await node0(page);
+    const depth = await undoDepth(page);
+    const g = await center(page, 'gizmo-time');
+    await page.mouse.move(g.x, g.y);
+    await page.mouse.down();
+    // Along the line, then off it, so the wheel turns over the bare map.
+    await page.mouse.move(g.x + 30, g.y + 20, { steps: 10 });
+    await page.mouse.move(g.x + 30, g.y - 20, { steps: 10 });
+    await frames(page, 2);
+    const far = await distance(page);
+    for (let k = 0; k < 3; k++) await page.mouse.wheel(0, -400);
+    await expect.poll(() => distance(page)).toBeLessThan(far * 0.5);
+    await zoomSettled(page);
+    await frames(page, 2);
+    const t0 = (await node0(page)).t;
+    expect(await page.evaluate((t) => (window as any).sendit.screenAt(t, true), t0), 'the zoom hid the node behind the planet').toBeNull();
+    for (let k = 1; k <= 40; k++) {
+      await page.mouse.move(g.x + 30 + 2 * k, g.y - 20 + 2 * k);
+      await frames(page, 1);
+    }
+    const t1 = (await node0(page)).t;
+    expect(Math.abs(t1 - t0), 'the node follows the pointer').toBeGreaterThan(5);
+    expect(Math.abs(t1 - t0), 'and does not leap').toBeLessThan(600);
+    expect(await editing(page)).toBe(true);
+    await page.mouse.up();
+    expect(await editing(page)).toBe(false);
+    expect(await undoDepth(page), 'one undo step').toBe(depth + 1);
+    await page.evaluate(() => (window as any).sendit.editor.undo());
+    expect(await node0(page)).toEqual(before);
+  });
+
+  for (const part of ['gizmo-prograde-plus', 'gizmo-time']) {
+    test(`${part}: the wheel over the held handle zooms and the drag carries on`, async ({ page }) => {
+      await setupEarth(page);
+      const depth = await undoDepth(page);
+      const c = await center(page, part);
+      const [dx, dy] = part === 'gizmo-time' ? [20, 16] : await outwardOf(page, part, 40);
+      await page.mouse.move(c.x, c.y);
+      await page.mouse.down();
+      await page.mouse.move(c.x + dx, c.y + dy, { steps: 8 });
+      await frames(page, 2);
+      const over = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.gizmo') !== null, { x: c.x + dx, y: c.y + dy });
+      expect(over, 'the pointer is over the gizmo').toBe(true);
+      const far = await distance(page);
+      await page.mouse.wheel(0, -120);
+      await expect.poll(() => distance(page)).toBeLessThan(far * 0.95);
+      await zoomSettled(page);
+      expect(await editing(page)).toBe(true);
+      const held = await node0(page);
+      await page.mouse.move(c.x + 2 * dx, c.y + 2 * dy, { steps: 10 });
+      await expect.poll(async () => JSON.stringify(await node0(page))).not.toBe(JSON.stringify(held));
+      await page.mouse.up();
+      expect(await editing(page)).toBe(false);
+      expect(await undoDepth(page), 'one undo step').toBe(depth + 1);
+    });
+
+    // Chromium drops the handle's capture after a right click beside it (on a trackpad: a second finger).
+    test(`${part}: a right click away from the held handle does not leave it stuck`, async ({ page }) => {
+      await setupEarth(page);
+      const depth = await undoDepth(page);
+      const before = await node0(page);
+      const c = await center(page, part);
+      // An axis handle follows the pointer for 140 px.
+      const [dx, dy] = part === 'gizmo-time' ? [120, -120] : await outwardOf(page, part, 190);
+      await page.mouse.move(c.x, c.y);
+      await page.mouse.down();
+      await page.mouse.move(c.x + dx, c.y + dy, { steps: 8 });
+      await expect.poll(async () => JSON.stringify(await node0(page))).not.toBe(JSON.stringify(before));
+      await page.mouse.click(c.x + dx, c.y + dy, { button: 'right' });
+      await page.mouse.move(c.x + dx + 10, c.y + dy, { steps: 2 });
+      await page.mouse.up();
+      await expect.poll(() => editing(page)).toBe(false);
+      const ended = await node0(page);
+      await frames(page, 10);
+      expect(await node0(page), 'nothing changes the node any more').toEqual(ended);
+      expect(await undoDepth(page), 'one undo step').toBe(depth + 1);
+    });
+
+    for (const how of ['its capture is lost', 'it is let go with the scroll wheel pressed']) {
+      test(`${part}: the drag ends when ${how}`, async ({ page }) => {
+        await setupEarth(page);
+        const depth = await undoDepth(page);
+        const before = await node0(page);
+        const c = await center(page, part);
+        const [dx, dy] = part === 'gizmo-time' ? [20, 16] : await outwardOf(page, part, 40);
+        await page.mouse.move(c.x, c.y);
+        await page.mouse.down();
+        await page.mouse.move(c.x + dx, c.y + dy, { steps: 8 });
+        await expect.poll(async () => JSON.stringify(await node0(page))).not.toBe(JSON.stringify(before));
+        if (how.startsWith('its')) {
+          await page.evaluate((id) => {
+            const e = document.querySelector(`[data-testid="${id}"]`)!;
+            for (let i = 0; i < 100; i++) if (e.hasPointerCapture(i)) e.releasePointerCapture(i);
+          }, part);
+          await page.mouse.move(c.x + dx, c.y + dy - 200, { steps: 3 });
+        } else {
+          await page.mouse.down({ button: 'middle' });
+          await page.mouse.up();
+        }
+        await expect.poll(() => editing(page)).toBe(false);
+        const ended = await node0(page);
+        await frames(page, 10);
+        expect(await node0(page), 'nothing changes the node any more').toEqual(ended);
+        expect(await undoDepth(page), 'one undo step').toBe(depth + 1);
+        await page.mouse.up(how.startsWith('its') ? {} : { button: 'middle' });
+      });
+    }
+  }
+});

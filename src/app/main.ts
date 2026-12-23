@@ -22,7 +22,8 @@ import { deriveMeta } from './body-meta';
 import { OrbitCamera } from './camera';
 import { Editor } from './editor';
 import { bodyName, groundSpeedText, CraftPanel, DV_LEVELS, T_LEVELS, EventsPanel, MissionPanel, NodesPanel, ResultsPanel, StartPanel, type UiContext } from './editor-ui';
-import { listEvents, eventMarker, eventExplain, eventWords, type ListedEvent } from './events-view';
+import { listEvents, thinEvents, isApsis, eventMarker, eventExplain, eventWords, type ListedEvent } from './events-view';
+import { chooseApsides, type ApsisChoice, type ApsisWhy } from './apsides';
 import { crossingsNear, planeCrossings, type PlaneCrossing, type RelSample } from './plane-nodes';
 import { drawnEnd, defaultDiscRadius, loadViewSettings, orbitsAnimated } from './view-settings';
 import { bodyGlow, GLOW_QUICK, glowParts, OrbitGlow, trajectoryGlow, type LineGlow } from './orbit-glow';
@@ -45,7 +46,7 @@ import { MapInput } from './map-input';
 import { CoreEngine } from './core-engine';
 import { newNodeFrame, nodeGroundAxes, overGround, stopOverGround, type Axes, type GroundWorld, type NodeFrame } from './ground';
 import { burnAxes, ManeuverGizmo, type ScreenAxis } from './gizmo';
-import { dragReach, dragSampleIndex, sampleIndexAt, type ScreenPt } from './path-drag';
+import { dragReach, dragSampleIndex, LONG_SEGMENT, sampleIndexAt, type ScreenPt, slideFromSample } from './path-drag';
 import { DOT_TAP_RADIUS, dotUnderTap, isDoubleTap, kindOfLabel, pickTarget, type PickCandidate } from './pick';
 import { poolSizing } from './schedule';
 import { objectiveBodies, statusOf } from './status';
@@ -303,7 +304,7 @@ function labelPick(key: string): void {
     const i = Number(key.slice(3));
     const ev = bestEstimate(store.get())?.result.events[i];
     if (ev) store.set({ selectedEvent: i, t: ev.t, paused: true, loadingTarget: ev.t });
-    const x = listed.find((y) => y.index === i);
+    const x = allListed.find((y) => y.index === i);
     if (x) showTapPop(null, at.x, at.y, eventExplain(x, bodyName), lockButtons(key));
   } else store.set({ focus: Number(key) });
 }
@@ -1150,7 +1151,7 @@ let lastFocusPick: PickCandidate | null = null;
 /** Absolute time of a node, burn-end, event or AN / DN marker. */
 function markerTime(key: string): number | null {
   if (key.startsWith('pn:')) return crossings[Number(key.slice(3))]?.t ?? null;
-  const m = markers.find((x) => x.key === key) ?? burnEnds.flatMap((b) => [b.start, b.end]).find((x) => x.key === key);
+  const m = [...markers, ...apsisMarkers].find((x) => x.key === key) ?? burnEnds.flatMap((b) => [b.start, b.end]).find((x) => x.key === key);
   return m ? m.t : null;
 }
 
@@ -1220,36 +1221,57 @@ function pickTrajectory(x: number, y: number, radius = 14): number | null {
 }
 const pickScreen = { x: 0, y: 0 };
 
-/** Client position of the drawn trajectory's sample nearest mission time `tMission`, or null (off screen, or hidden behind a body with `visibleOnly`). */
-function trajectoryScreenAt(tMission: number, visibleOnly = false): { x: number; y: number } | null {
+/** Client position of the drawn line at sample `f` (fractional: on the straight line between two samples), or null (off camera, or hidden behind a body with `visibleOnly`). */
+function pathPointOnScreen(path: FramePath, f: number, visibleOnly: boolean): ScreenPt {
+  const i = Math.floor(f), u = f - i;
+  for (let k = 0; k < 3; k++) pathP[k] = u > 0 ? path.points[3 * i + k] + u * (path.points[3 * i + 3 + k] - path.points[3 * i + k]) : path.points[3 * i + k];
+  if (!scene.project(pathP, 0, camera.position, pathScreen) || (visibleOnly && behindBody(pathP, 0))) return null;
+  const rect = canvas.getBoundingClientRect();
+  return { x: pathScreen.x + rect.left, y: pathScreen.y + rect.top };
+}
+const pathP = new Float64Array(3);
+const pathScreen = { x: 0, y: 0 };
+
+/**
+ * Client position of the drawn trajectory's sample nearest mission time `tMission` (with `between`, the point between two
+ * samples that are drawn far apart), or null (off camera, or hidden behind a body with `visibleOnly`).
+ */
+function trajectoryScreenAt(tMission: number, visibleOnly = false, between = false): { x: number; y: number } | null {
   const path = trajectoryPathCache;
   if (!path || path.times.length === 0) return null;
   const t = store.get().plan.epoch + tMission;
-  let best = 0;
-  for (let i = 0; i < path.times.length; i++) if (Math.abs(path.times[i] - t) < Math.abs(path.times[best] - t)) best = i;
-  const pr = { x: 0, y: 0 };
-  if (!scene.project(path.points, 3 * best, camera.position, pr)) return null;
-  if (visibleOnly && behindBody(path.points, 3 * best)) return null;
-  const rect = canvas.getBoundingClientRect();
-  return { x: pr.x + rect.left, y: pr.y + rect.top };
+  const i = sampleIndexAt(path.times, t);
+  const p = pathPointOnScreen(path, i, visibleOnly);
+  const j = t > path.times[i] ? i + 1 : i - 1;
+  if (between && p && j >= 0 && j < path.times.length && t !== path.times[i]) {
+    const q = pathPointOnScreen(path, j, visibleOnly);
+    const u = (t - path.times[i]) / (path.times[j] - path.times[i]);
+    if (q && u > 0 && u < 1 && Math.hypot(q.x - p.x, q.y - p.y) > LONG_SEGMENT) return pathPointOnScreen(path, i + u * (j - i), visibleOnly);
+  }
+  return p;
 }
 
 /**
  * Mission time a node drag moves to: the nearest point within a short stretch of drawn path around mission time
  * `fromT` (path-drag.ts), so the node slides along its revolution instead of jumping to another one drawn nearby.
+ * After a zoom during the drag (`zoomed`) the node also slides between samples the zoom drew far apart, and on behind a
+ * body the zoom put it behind; off camera it stays where it is.
  */
-function dragTrajectory(x: number, y: number, fromT: number, prevX: number, prevY: number): { t: number; at: { x: number; y: number } | null } | null {
+function dragTrajectory(x: number, y: number, fromT: number, prevX: number, prevY: number, zoomed: boolean): { t: number; at: { x: number; y: number } | null } | null {
   const path = trajectoryPathCache;
   if (!path || path.times.length === 0) return null;
-  const rect = canvas.getBoundingClientRect();
-  const pr = { x: 0, y: 0 };
-  const at = (i: number): ScreenPt => {
-    if (!scene.project(path.points, 3 * i, camera.position, pr) || behindBody(path.points, 3 * i)) return null;
-    return { x: pr.x + rect.left, y: pr.y + rect.top };
-  };
   const epoch = store.get().plan.epoch;
-  const i = dragSampleIndex(at, path.times.length, sampleIndexAt(path.times, fromT + epoch), x, y, dragReach(prevX, prevY, x, y));
-  return i < 0 ? null : { t: path.times[i] - epoch, at: at(i) };
+  const count = path.times.length;
+  const from = sampleIndexAt(path.times, fromT + epoch);
+  const hidden = zoomed && !pathPointOnScreen(path, from, true);
+  if (hidden && !pathPointOnScreen(path, from, false)) return null;
+  const at = (f: number): ScreenPt => pathPointOnScreen(path, f, !hidden);
+  const i = dragSampleIndex(at, count, from, x, y, dragReach(prevX, prevY, x, y));
+  if (i < 0) return null;
+  const f = zoomed ? slideFromSample(at, count, i, x, y) : i;
+  const k = Math.floor(f);
+  const t = f > k ? path.times[k] + (f - k) * (path.times[k + 1] - path.times[k]) : path.times[k];
+  return { t: t - epoch, at: at(f) };
 }
 
 /** The point's mission time, distance from its reference body, speed relative to it ("12,345 m/s") and that body's name. */
@@ -1376,16 +1398,18 @@ const gizmo: ManeuverGizmo = new ManeuverGizmo({
     editor.setDv(i, [dv[0], dv[1], dv[2]], 'gizmo');
   },
   timeAt(x, y, drag) {
-    const hit = drag ? dragTrajectory(x, y, drag.t, drag.px, drag.py) : (() => { const t = pickTrajectory(x, y, 80); return t === null ? null : { t, at: null }; })();
+    const hit = drag ? dragTrajectory(x, y, drag.t, drag.px, drag.py, drag.zoomed) : (() => { const t = pickTrajectory(x, y, 80); return t === null ? null : { t, at: null }; })();
     return hit === null || hit.t < nowMet(store.get()) ? null : hit;
   },
-  pathAt: (t) => trajectoryScreenAt(t, true),
+  pathAt: (t, zoomed) => trajectoryScreenAt(t, !zoomed, zoomed),
   setTime(i, t) {
     editor.updateNode(i, { t }, 'gizmo');
     return store.get().selectedNode ?? i;
   },
   // The grip covers the node marker: its taps go to the map, sharing its double-tap tracking.
   tap: (x, y, type, at) => mapInput.tapAt(x, y, type, at),
+  distance: () => camera.distance,
+  wheel: (e) => mapInput.wheel(e),
 });
 hudRoot.append(gizmo.root);
 
@@ -1591,6 +1615,8 @@ let burnEnds: { node: string; start: Marker; end: Marker }[] = [];
 const projA = { x: 0, y: 0 };
 const projB = { x: 0, y: 0 };
 let listed: ListedEvent[] = [];
+/** The same, not thinned (events-view.ts LIST_MAX). */
+let allListed: ListedEvent[] = [];
 
 /** Time span drawn for body i's path in this frame (one orbit, or the period of the frame's own motion). */
 const ROT_TMP = new Float64Array(9);
@@ -1742,6 +1768,8 @@ function rebuildTrajectory(frame: FrameSpec): void {
     scene.setBurnArcs(null);
     trajectoryPathCache = null;
     markers = [];
+    apsides = [];
+    apsisMarkers = [];
     return;
   }
   const path = trajectoryPath(ctx, frame, trajectory);
@@ -2192,9 +2220,8 @@ store.subscribe((s, p) => {
 /** Every point a label can be locked to on the flight shown, by time, and the flight's burns. */
 function lockPoints(r: NonNullable<AppState['replay']>): { points: MapPoint[]; burns: Span[] } {
   const e = r.plan.epoch;
-  const evs = listed.length < 400 ? listed : listEvents(r.result.events, soi, { failureKinds: failureKinds(), targets: eventTargets(), max: Infinity, dominant: (t) => dominantBody(t - e) });
   const spread = store.get().spread;
-  const points: MapPoint[] = evs.map((x) => ({
+  const points: MapPoint[] = allListed.map((x) => ({
     kind: x.role === 'closest' ? 'closest' : x.ev.kind, body: x.ev.body, t: x.ev.t - e, key: `ev:${x.index}`,
     text: `${eventMarker(x, bodyName)}${r.preview === null && (x.role === 'closest' || x.ev.kind === 'periapsis') ? spreadText(spreadOf(spread, x.ev), x.ev.altitude) : ''}`,
     title: eventExplain(x, bodyName), color: x.failure ? MAP.failure : x.role === 'closest' ? MAP.closest : MAP.event,
@@ -2274,6 +2301,13 @@ function lockable(key: string): Pick<Lock, 'kind' | 'body' | 'leg' | 'order' | '
   const p = now.points.find((x) => x.key === key);
   return p ? identify(now.points, now.burns, p) : null;
 }
+/** The gizmo's boxes on the map (canvas px). */
+function gizmoBoxes(): Rect[] {
+  const bs = gizmo.boxes();
+  if (!bs.length) return bs;
+  const rc = canvas.getBoundingClientRect();
+  return bs.map((b) => ({ ...b, x: b.x - rc.left, y: b.y - rc.top }));
+}
 const lockedAs = (key: string) => locks.find((l) => l.key === key && !l.none);
 /** Right click on a marker: lock its label, or unlock it. On a cluster led by something else: fan it out, as a click does. */
 function menuAt(key: string): void {
@@ -2330,15 +2364,79 @@ function old(t: number): boolean {
   const r = store.get().replay;
   return !!r && r.preview !== null && t > r.plan.epoch + r.preview;
 }
+/** The marker of an event of the flight drawn, in a frame. */
+function eventPlacer(frame: FrameSpec): (x: ListedEvent) => Marker | null {
+  const place = placer(frame);
+  return (x) => {
+    const s = store.get();
+    const pos = place(x.ev.t);
+    if (!pos) return null;
+    const sel = s.selectedEvent === x.index;
+    return {
+      key: `ev:${x.index}`,
+      text: `${eventMarker(x, bodyName)}${bestEstimate(s)?.preview === null && (x.role === 'closest' || x.ev.kind === 'periapsis') ? spreadText(spreadOf(s.spread, x.ev), x.ev.altitude) : ''}`,
+      cls: `marker ev ${x.failure ? 'failure' : ''} ${x.role} ${sel ? 'selected' : ''}${old(x.ev.t) ? ' old' : ''}`,
+      pos,
+      priority: x.failure ? 900 : sel ? 800 : x.role === 'closest' ? 20 : 12,
+      color: x.failure ? MAP.failure : x.role === 'closest' ? MAP.closest : MAP.event,
+      title: eventExplain(x, bodyName),
+      t: x.ev.t,
+    };
+  };
+}
+
+// Periapses and apoapses: which are marked follows the time cursor (apsides.ts). Each marker is made once per flight drawn, so moving the
+// cursor past one makes at most a new one or two.
+let eventAt: (x: ListedEvent) => Marker | null = () => null;
+let apsides: ListedEvent[] = [];
+const apsisMade = new Map<number, Marker>();
+let apsisMarkers: (Marker & { why: ApsisWhy; body: number })[] = [];
+let choice: ApsisChoice | null = null;
+let choiceKey = '';
+const APSIS_PRIORITY: Record<ApsisWhy, number> = { edited: 620, next: 620, after: 310, pinned: 310, rest: 12 };
+function updateApsides(t: number): void {
+  const s = store.get();
+  const r = bestEstimate(s);
+  if (!r || !apsides.length) return;
+  const e = r.plan.epoch, now = nowT(s);
+  const burns = r.plan.burns.map((b, i) => {
+    const start = e + b.start, end = start + (r.result.burns[i]?.burnTime || b.duration);
+    return { start, end, planned: end > now };
+  });
+  const pinned = [s.selectedEvent, ...locks.map((l) => (l.key?.startsWith('ev:') ? Number(l.key.slice(3)) : null))].filter((i) => i !== null);
+  const key = `${pinned}|${burns.filter((b) => b.planned).length}`;
+  if (choice && key === choiceKey && t >= choice.from && t < choice.to) return;
+  choiceKey = key;
+  const by = new Map(apsides.map((x) => [x.index, x]));
+  choice = chooseApsides({
+    apsides: apsides.map((x) => ({ index: x.index, t: x.ev.t, kind: x.ev.kind as 'periapsis' | 'apoapsis' })), burns, cursor: t, selected: s.selectedNode, count: allListed.length, pinned,
+    main: (a) => by.get(a.index)!.ev.body === dominantBody(a.t - e),
+  });
+  apsisMarkers = [];
+  for (const [i, why] of choice.why) {
+    const x = by.get(i)!;
+    const m = apsisMade.get(i) ?? eventAt(x);
+    if (!m) continue;
+    apsisMade.set(i, m);
+    apsisMarkers.push({ ...m, priority: Math.max(m.priority, APSIS_PRIORITY[why]), why, body: bodyIndex(x.ev.body) });
+  }
+}
 function rebuildMarkers(frame: FrameSpec): void {
   markersDirty = false;
   locksDirty = true;
   markers = [];
+  apsisMarkers = [];
+  apsisMade.clear();
+  apsides = [];
+  choice = null;
   const s = store.get();
   const r = bestEstimate(s);
   if (!r || !trajectory) return;
-  listed = listEvents(r.result.events, soi, { failureKinds: failureKinds(), targets: eventTargets(), dominant: (t) => dominantBody(t - r.plan.epoch) });
+  allListed = listEvents(r.result.events, soi, { failureKinds: failureKinds(), targets: eventTargets(), max: Infinity, dominant: (t) => dominantBody(t - r.plan.epoch) });
+  listed = thinEvents(allListed);
   pathsPending = true; // the approached bodies feed the orbit-line auto rule
+  apsides = allListed.filter(isApsis);
+  eventAt = eventPlacer(frame);
   const scratch = { pos: new Float64Array(3 * n), vel: new Float64Array(3 * n), fs: newFrameState() };
   const st = new Float64Array(6);
   const place = (t: number): Float64Array | null => {
@@ -2350,22 +2448,9 @@ function rebuildMarkers(frame: FrameSpec): void {
     return q;
   };
   for (const x of listed) {
-    // Periapsis / apoapsis markers only for the selected event or bodies other than the many-orbit primary.
-    const isExt = x.role === 'event' && (x.ev.kind === 'periapsis' || x.ev.kind === 'apoapsis');
-    if (isExt && listed.length > 40 && s.selectedEvent !== x.index) continue;
-    if (x.distant && s.selectedEvent !== x.index) continue; // not an encounter: listed (collapsed), never drawn
-    const pos = place(x.ev.t);
-    if (!pos) continue;
-    markers.push({
-      key: `ev:${x.index}`,
-      text: `${eventMarker(x, bodyName)}${r.preview === null && (x.role === 'closest' || x.ev.kind === 'periapsis') ? spreadText(spreadOf(s.spread, x.ev), x.ev.altitude) : ''}`,
-      cls: `marker ev ${x.failure ? 'failure' : ''} ${x.role} ${s.selectedEvent === x.index ? 'selected' : ''}${old(x.ev.t) ? ' old' : ''}`,
-      pos,
-      priority: x.failure ? 900 : s.selectedEvent === x.index ? 800 : x.role === 'closest' ? 20 : 12,
-      color: x.failure ? MAP.failure : x.role === 'closest' ? MAP.closest : MAP.event,
-      title: eventExplain(x, bodyName),
-      t: x.ev.t,
-    });
+    if (isApsis(x) || (x.distant && s.selectedEvent !== x.index)) continue; // apsides: updateApsides; no encounter: listed (collapsed), never drawn
+    const m = eventAt(x);
+    if (m) markers.push(m);
   }
   // Nodes of the replayed plan, at the node (burn center), and each burn's flown ignition and cutoff.
   burnEnds = [];
@@ -2748,13 +2833,21 @@ function tick(now: number): void {
         items.push({ key: 'now', text: 'Now', color: '#7dff9a', priority: 960, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: 'marker now', title: 'Where the flight is now: everything before it has been flown. Tap to bring the time cursor back here.', occluded: on && behindBody(nowFrame, 0), t: nowT(s) });
       }
     }
+    if (crossingsDirty) computeCrossings();
+    if (locksDirty) resolveLocks(frame); // which points are locked
+    updateApsides(t);
+    for (const m of apsisMarkers) {
+      const on = scene.project(m.pos, 0, camera.position, proj);
+      // The orbit the burn being edited leads to: named first, unless it is all but a point on the screen.
+      const prominent = m.why === 'edited' && on && scene.project(framePos, 3 * m.body, camera.position, projA) && Math.hypot(projA.x - proj.x, projA.y - proj.y) > 20;
+      items.push({ key: m.key, text: m.text, color: m.color, priority: m.priority, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: m.cls, title: m.title, occluded: on && behindBody(m.pos, 0), t: m.t, prominent });
+    }
     // Markers are drawn in the frame at their own time; in a moving frame they sit on the drawn path, as the path does.
     for (const m of markers) {
       const on = scene.project(m.pos, 0, camera.position, proj);
       items.push({ key: m.key, text: m.text, color: m.color, priority: m.priority, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: m.cls, title: m.title, occluded: on && behindBody(m.pos, 0), t: m.t });
     }
     // Ascending / descending nodes: the ones around the cursor (all of them when few).
-    if (crossingsDirty) computeCrossings();
     if (viewSettings.showNodes && crossings.length) {
       const near = crossingsNear(crossings, t);
       let nextA = -1, nextD = -1;
@@ -2828,17 +2921,17 @@ function tick(now: number): void {
     }
     drawLocks(frame);
     // A locked label stands for its marker's name: the marker keeps its dot.
-    if (locks.length) for (const it of items) if (lockedAs(it.key)) { it.text = ''; it.priority = -1e6; }
-    lastLayout = labels.update(items, { blocked: lockLabels.boxes(), cursor: t, fadeScale: Math.max(1800, s.plan.duration * 0.08), discs, touch: document.documentElement.classList.contains('touch') });
-    lastFramePos.set(framePos);
-    lastItems = items;
-    // The maneuver gizmo sits on the selected node's marker (kept in place while a replay of an edit is in flight).
+    if (locks.length) for (const it of items) if (lockedAs(it.key)) { it.text = ''; it.priority = -1e6; it.prominent = false; }
+    // The maneuver gizmo sits on the selected node's marker (before the labels, which keep clear of it; kept in place while a replay of an edit is in flight).
     {
       const sel = s.selectedNode;
       const it = sel === null || sel < burnsIgnited(s.plan) ? undefined : items.find((x) => x.key === `node:${sel}` && x.onScreen && !x.occluded);
       const rc = canvas.getBoundingClientRect();
       gizmo.update(sel, it ? { x: it.x + rc.left, y: it.y + rc.top } : null, bestEstimate(s)?.plan !== s.plan, sel === null || !it || sel < burnsIgnited(s.plan) ? null : projectedAxes(sel));
     }
+    lastLayout = labels.update(items, { blocked: lockLabels.boxes(), avoid: gizmoBoxes(), cursor: t, fadeScale: Math.max(1800, s.plan.duration * 0.08), discs, touch: document.documentElement.classList.contains('touch') });
+    lastFramePos.set(framePos);
+    lastItems = items;
     // A picked trajectory point: the popover follows the spacecraft (which is at that point); it closes when time moves on.
     if (tapPick && !tapPop.hidden) {
       const tp = s.plan.epoch + tapPick.t;
@@ -3023,6 +3116,8 @@ Object.assign(window, {
       return behindBody(path.points, 3 * best);
     },
     listedEvents: () => listed,
+    /** The apsides marked on the map and why (apsides.ts). */
+    apsides: () => apsisMarkers.map((m) => ({ key: m.key, t: m.t, why: m.why, text: m.text })),
     /** Sim seconds per real second at the current warp (the rate playback and J / K use), for tests. */
     warpRate: () => WARP_RATES[store.get().warpIndex],
     /** What a tap on a map label or marker does (labelPick), for tests. */

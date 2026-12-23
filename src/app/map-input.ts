@@ -58,12 +58,7 @@ export class MapInput {
     el.addEventListener('pointerup', (e) => this.up(e));
     el.addEventListener('pointercancel', (e) => this.cancel(e));
     el.addEventListener('lostpointercapture', (e) => this.cancel(e));
-    el.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
-      h.zoom(Math.exp(dy * (e.ctrlKey ? 0.01 : 0.0015)));
-      h.changed();
-    }, { passive: false });
+    el.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
     // Safari's own pinch gesture events: keep them off the map.
     for (const t of ['gesturestart', 'gesturechange', 'gestureend']) el.addEventListener(t, (e) => e.preventDefault());
     el.addEventListener('contextmenu', (e) => {
@@ -180,6 +175,14 @@ export class MapInput {
       this.drag = null;
       this.pinch = null;
     }
+  }
+
+  /** Wheel or trackpad pinch: zoom. Also for a wheel turned over a gizmo handle while it is dragged. */
+  wheel(e: WheelEvent): void {
+    e.preventDefault();
+    const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+    this.h.zoom(Math.exp(dy * (e.ctrlKey ? 0.01 : 0.0015)));
+    this.h.changed();
   }
 }
 
