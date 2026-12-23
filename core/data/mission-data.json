@@ -1043,7 +1043,7 @@
    "id": "geo-from-leo.comsat",
    "title": "Geostationary: Realistic comsat",
    "version": 1,
-   "briefing": "Take a communications satellite of real proportions to {geo}, circular, within 1° of the equator, held for three revolutions. A Soyuz sends it up to geostationary height; the rest is up to its own 500 N engine, with a twentieth of the heavy satellite’s thrust, which has to burn for more than two hours in all. A burn does the most good near apogee, and the satellite is there only once an orbit. So satellites like this one climb in steps, with a burn at each of several apogees: every one leaves perigee higher and the orbit less tilted, and the coast after it is time to measure the orbit and plan the next.",
+   "briefing": "Take a communications satellite of real proportions to {geo}, circular, within 1° of the equator, held for three revolutions. A Soyuz sends it up to geostationary height; the rest is up to its own 425 N engine, which has to burn for more than two hours in all. One long burn can do it. But thrust far from apogee wastes propellant, so satellites often climb in steps, with a burn at each of several apogees; the coast between them is also time to measure the orbit and correct it. Only Δv counts in this score, because the propellant left over is the satellite’s working life: holding its orbit against the north-south drift takes about 50 m/s a year.",
    "briefingDistances": {
     "geo": {
      "kind": "radius",
@@ -1117,8 +1117,8 @@
     "dryMass": 1400,
     "engines": [
      {
-      "thrust": 500,
-      "isp": 320
+      "thrust": 425,
+      "isp": 321
      }
     ]
    },
@@ -1128,11 +1128,11 @@
     {
      "site": "cape-canaveral",
      "offered": true,
-     "deltaV": 13247.6,
+     "deltaV": 13232.6,
      "ascentDeltaV": 8967.8,
-     "time": 460324,
-     "maxDeltaV": 13590,
-     "maxTime": 576000
+     "time": 471645,
+     "maxDeltaV": 13580,
+     "maxTime": 589800
     },
     {
      "site": "vandenberg",
@@ -1142,47 +1142,47 @@
     {
      "site": "kourou",
      "offered": true,
-     "deltaV": 12872.1,
+     "deltaV": 12868.9,
      "ascentDeltaV": 8908.1,
-     "time": 434460,
+     "time": 426542,
      "maxDeltaV": 13190,
-     "maxTime": 543600
+     "maxTime": 533400
     },
     {
      "site": "baikonur",
      "offered": true,
-     "deltaV": 13955.3,
+     "deltaV": 13925,
      "ascentDeltaV": 9099.4,
-     "time": 431305,
-     "maxDeltaV": 14350,
-     "maxTime": 539400
+     "time": 419813,
+     "maxDeltaV": 14320,
+     "maxTime": 525000
     },
     {
      "site": "tanegashima",
      "offered": true,
-     "deltaV": 13317.1,
+     "deltaV": 13299.3,
      "ascentDeltaV": 8977.1,
-     "time": 463467,
-     "maxDeltaV": 13670,
-     "maxTime": 579600
+     "time": 469048,
+     "maxDeltaV": 13650,
+     "maxTime": 586800
     },
     {
      "site": "mahia",
      "offered": true,
-     "deltaV": 13573.2,
+     "deltaV": 13534.3,
      "ascentDeltaV": 9023,
-     "time": 452134,
-     "maxDeltaV": 13940,
-     "maxTime": 565200
+     "time": 462515,
+     "maxDeltaV": 13900,
+     "maxTime": 578400
     },
     {
      "site": "equator",
      "offered": true,
-     "deltaV": 12865.7,
+     "deltaV": 12851.9,
      "ascentDeltaV": 8905.9,
-     "time": 390828,
-     "maxDeltaV": 13190,
-     "maxTime": 489000
+     "time": 428284,
+     "maxDeltaV": 13170,
+     "maxTime": 535800
     }
    ],
    "objectives": [
@@ -1197,18 +1197,18 @@
     },
     {
      "kind": "max-delta-v",
-     "max": 14350
+     "max": 14320
     },
     {
      "kind": "max-time",
-     "max": 579600
+     "max": 589800
     }
    ],
    "scoring": {
-    "deltaVRef": 12865.7,
+    "deltaVRef": 12851.9,
     "deltaVWeight": 1,
-    "timeRef": 390828,
-    "timeWeight": 1
+    "timeRef": 428284,
+    "timeWeight": 0
    }
   },
   {

@@ -249,7 +249,9 @@ export class MissionPanel {
         const sc = m.def.scoring;
         const siteNote = m.def.launchSites?.length ? ` Par is the same for every site; the Δv and time limits above are for the chosen site${s.plan.start.kind === 'launch' ? ` (${siteName(LAUNCH_SITES.find((x) => x.id === (s.plan.start as { site: string }).site)?.name ?? '')})` : ''}.` : '';
         const vehicleNote = m.def.rules.vehicle ? ' Δv is the TOTAL: the ascent (what the vehicle spends reaching your parking orbit) plus everything flown after insertion, by any stage. The reference drops the upper stage with propellant still in it, so par can be beaten: a better site, azimuth or parking orbit, or using more of the upper stage, all lower the total.' : '';
-        setText(this.par, `Par (the best site's reference solution): Δv ${fmtDv(sc.deltaVRef)}, ${(sc.timeRef / DAY).toFixed(1)} d.${vehicleNote}${siteNote} Matching par scores ${PAR_SCORE.toLocaleString('en-US')}; less Δv and less time score higher. Leaderboards also rank by total Δv alone and by time alone.`);
+        const parText = sc.timeWeight === 0 ? `Δv ${fmtDv(sc.deltaVRef)} (its flight took ${(sc.timeRef / DAY).toFixed(1)} d).` : `Δv ${fmtDv(sc.deltaVRef)}, ${(sc.timeRef / DAY).toFixed(1)} d.`;
+        const better = sc.timeWeight === 0 ? 'less Δv scores higher. Time does not count in this score, only against its limit.' : 'less Δv and less time score higher.';
+        setText(this.par, `Par (the best site's reference solution): ${parText}${vehicleNote}${siteNote} Matching par scores ${PAR_SCORE.toLocaleString('en-US')}; ${better} Leaderboards also rank by total Δv alone and by time alone.`);
         const issues = conformance(m, s.plan);
         setText(this.rules, issues.length ? `Mission rules: ${issues.map((i) => i.message).join('; ')}` : '');
       } else if (m?.historical) {

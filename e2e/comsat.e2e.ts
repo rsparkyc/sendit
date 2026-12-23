@@ -1,6 +1,6 @@
 /**
  * The first variant the game ships, geo-from-leo.comsat (#228): picked on the mission's panel, its reference (burns of
- * half an hour and more at several apogees) flown to completion, kept through a reload and a link, and accepted by the
+ * most of an hour at several apogees, scored on delta-v alone) flown to completion, kept through a reload and a link, and accepted by the
  * leaderboard on its own board.
  */
 import { readFileSync } from 'node:fs';
@@ -30,10 +30,12 @@ test('the comsat variant: picked, flown on its reference, reloaded, shared and s
   await page.locator('select.mission-select').selectOption('geo-from-leo');
   await settled(page);
   const picker = page.getByRole('combobox', { name: 'Variant' });
-  await expect(picker.locator('option')).toHaveText(['Heavy satellite · Ariane 5 ECA · 10,000 kg · 10 kN', 'Realistic comsat · Soyuz-2.1b · 3,100 kg · 500 N']);
+  await expect(picker.locator('option')).toHaveText(['Heavy satellite · Ariane 5 ECA · 10,000 kg · 10 kN', 'Realistic comsat · Soyuz-2.1b · 3,100 kg · 425 N']);
   await picker.selectOption(ID);
   await settled(page);
-  await expect(page.locator('.panel.mission .blurb')).toContainText('500 N engine');
+  await expect(page.locator('.panel.mission .blurb')).toContainText('425 N engine');
+  // The score is delta-v alone, and the panel says so.
+  await expect(page.locator('.panel.mission')).toContainText('Time does not count in this score, only against its limit.');
   await page.screenshot({ path: `${SHOTS}/1-picked.png` });
 
   const m = CAMPAIGN.find((x) => x.id === ID)!;

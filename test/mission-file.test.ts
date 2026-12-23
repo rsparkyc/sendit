@@ -72,6 +72,12 @@ describe('values', () => {
     expect(load(() => {}).spacecraft).not.toBe(load(() => {}).spacecraft);
   });
 
+  it('weighs delta-v and time as the file says, equally if it does not', () => {
+    const { deltaVRef, timeRef } = load(() => {}).scoring;
+    expect(load(() => {}).scoring).toEqual({ deltaVRef, deltaVWeight: 1, timeRef, timeWeight: 1 });
+    expect(load((m) => { m.scoring = { deltaVWeight: 1, timeWeight: 0 }; }).scoring).toEqual({ deltaVRef, deltaVWeight: 1, timeRef, timeWeight: 0 });
+  });
+
   it('reads every kind of goal, and puts the generated limits after them', () => {
     const goals = [
       { kind: 'visit', body: 'moon', within: '5,000 km' },
@@ -124,6 +130,9 @@ describe('errors name the file and the field', () => {
     ['parking orbit too high', (m) => { m.launch.altitude = '2,000 km'; }, 'lunar-flyby.json: launch.altitude: outside the parking band, 180-1000 km'],
     ['no propellant', (m) => { m.spacecraft = { wetMass: '1 t', dryMass: '1 t', engines: [{ thrust: '1 N', isp: '300 s' }] }; }, 'lunar-flyby.json: spacecraft.dryMass: must be below wetMass'],
     ['bad engine', (m) => { m.spacecraft = { wetMass: '2 t', dryMass: '1 t', engines: [{ thrust: '1 lbf', isp: '300 s' }] }; }, /^lunar-flyby\.json: spacecraft\.engines\[0\]\.thrust: unknown unit "lbf"/],
+    ['one weight', (m) => { m.scoring = { deltaVWeight: 1 }; }, 'lunar-flyby.json: scoring.timeWeight: missing'],
+    ['negative weight', (m) => { m.scoring = { deltaVWeight: 1, timeWeight: -1 }; }, 'lunar-flyby.json: scoring.timeWeight: expected a number of at least 0, got -1'],
+    ['nothing scored', (m) => { m.scoring = { deltaVWeight: 0, timeWeight: 0 }; }, 'lunar-flyby.json: scoring: one of the weights must be above zero'],
     ['version', (m) => { m.version = 1.5; }, /^lunar-flyby\.json: version: expected a whole number/],
     ['no goals', (m) => { m.objectives = []; }, /^lunar-flyby\.json: objectives: expected a non-empty list/],
     ['placeholder without a distance', (m) => { m.briefing += ' {other}'; }, 'lunar-flyby.json: briefingDistances.other: missing'],

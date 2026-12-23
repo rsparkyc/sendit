@@ -86,6 +86,12 @@ export class Field {
     return this.value;
   }
 
+  /** A plain number, zero or more. */
+  weight(): number {
+    if (typeof this.value !== 'number' || !Number.isFinite(this.value) || this.value < 0) this.fail(`expected a number of at least 0, got ${show(this.value)}`);
+    return this.value;
+  }
+
   flag(): boolean {
     if (typeof this.value !== 'boolean') this.fail(`expected true or false, got ${show(this.value)}`);
     return this.value;

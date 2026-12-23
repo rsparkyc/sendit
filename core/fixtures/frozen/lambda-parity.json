@@ -9670,10 +9670,10 @@
    "version": "1",
    "site": "cape-canaveral",
    "result": {
-    "score": 9060,
-    "deltaV": 13247.6,
-    "missionTime": 460324,
-    "digest": "e6c109cf84d669fd"
+    "score": 9712,
+    "deltaV": 13232.6,
+    "missionTime": 471645,
+    "digest": "8b95d7bdcad8b5b2"
    },
    "improved": {
     "combined": true,
@@ -9687,25 +9687,25 @@
    },
    "ranks": {
     "combined": {
-     "score": 9060,
-     "deltaV": 13247.6,
-     "missionTime": 460324,
+     "score": 9712,
+     "deltaV": 13232.6,
+     "missionTime": 471645,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "cape-canaveral",
      "rank": 1
     },
     "deltaV": {
-     "score": 9060,
-     "deltaV": 13247.6,
-     "missionTime": 460324,
+     "score": 9712,
+     "deltaV": 13232.6,
+     "missionTime": 471645,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "cape-canaveral",
      "rank": 1
     },
     "time": {
-     "score": 9060,
-     "deltaV": 13247.6,
-     "missionTime": 460324,
+     "score": 9712,
+     "deltaV": 13232.6,
+     "missionTime": 471645,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "cape-canaveral",
      "rank": 1
@@ -9718,25 +9718,25 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9060,
-     "deltaV": 13247.6,
-     "missionTime": 460324,
+     "score": 9712,
+     "deltaV": 13232.6,
+     "missionTime": 471645,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "cape-canaveral",
      "rank": 1
     },
     "deltaV": {
-     "score": 9060,
-     "deltaV": 13247.6,
-     "missionTime": 460324,
+     "score": 9712,
+     "deltaV": 13232.6,
+     "missionTime": 471645,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "cape-canaveral",
      "rank": 1
     },
     "time": {
-     "score": 9060,
-     "deltaV": 13247.6,
-     "missionTime": 460324,
+     "score": 9712,
+     "deltaV": 13232.6,
+     "missionTime": 471645,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "cape-canaveral",
      "rank": 1
@@ -9752,10 +9752,10 @@
    "version": "1",
    "site": "kourou",
    "result": {
-    "score": 9469,
-    "deltaV": 12872.1,
-    "missionTime": 434460,
-    "digest": "5c4bc9746af99ee8"
+    "score": 9986,
+    "deltaV": 12868.9,
+    "missionTime": 426542,
+    "digest": "8ae83c061ab5e486"
    },
    "improved": {
     "combined": true,
@@ -9769,25 +9769,25 @@
    },
    "ranks": {
     "combined": {
-     "score": 9469,
-     "deltaV": 12872.1,
-     "missionTime": 434460,
+     "score": 9986,
+     "deltaV": 12868.9,
+     "missionTime": 426542,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "kourou",
      "rank": 1
     },
     "deltaV": {
-     "score": 9469,
-     "deltaV": 12872.1,
-     "missionTime": 434460,
+     "score": 9986,
+     "deltaV": 12868.9,
+     "missionTime": 426542,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "kourou",
      "rank": 1
     },
     "time": {
-     "score": 9469,
-     "deltaV": 12872.1,
-     "missionTime": 434460,
+     "score": 9986,
+     "deltaV": 12868.9,
+     "missionTime": 426542,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "kourou",
      "rank": 1
@@ -9800,25 +9800,25 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9469,
-     "deltaV": 12872.1,
-     "missionTime": 434460,
+     "score": 9986,
+     "deltaV": 12868.9,
+     "missionTime": 426542,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "kourou",
      "rank": 1
     },
     "deltaV": {
-     "score": 9469,
-     "deltaV": 12872.1,
-     "missionTime": 434460,
+     "score": 9986,
+     "deltaV": 12868.9,
+     "missionTime": 426542,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "kourou",
      "rank": 1
     },
     "time": {
-     "score": 9469,
-     "deltaV": 12872.1,
-     "missionTime": 434460,
+     "score": 9986,
+     "deltaV": 12868.9,
+     "missionTime": 426542,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "kourou",
      "rank": 1
@@ -9834,10 +9834,10 @@
    "version": "1",
    "site": "baikonur",
    "result": {
-    "score": 9139,
-    "deltaV": 13955.3,
-    "missionTime": 431305,
-    "digest": "3b066c06ec1f3048"
+    "score": 9229,
+    "deltaV": 13925,
+    "missionTime": 419813,
+    "digest": "e926cfca479fe602"
    },
    "improved": {
     "combined": true,
@@ -9851,25 +9851,25 @@
    },
    "ranks": {
     "combined": {
-     "score": 9139,
-     "deltaV": 13955.3,
-     "missionTime": 431305,
+     "score": 9229,
+     "deltaV": 13925,
+     "missionTime": 419813,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "baikonur",
-     "rank": 2
+     "rank": 3
     },
     "deltaV": {
-     "score": 9139,
-     "deltaV": 13955.3,
-     "missionTime": 431305,
+     "score": 9229,
+     "deltaV": 13925,
+     "missionTime": 419813,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "baikonur",
      "rank": 3
     },
     "time": {
-     "score": 9139,
-     "deltaV": 13955.3,
-     "missionTime": 431305,
+     "score": 9229,
+     "deltaV": 13925,
+     "missionTime": 419813,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "baikonur",
      "rank": 1
@@ -9882,25 +9882,25 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9139,
-     "deltaV": 13955.3,
-     "missionTime": 431305,
+     "score": 9229,
+     "deltaV": 13925,
+     "missionTime": 419813,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "baikonur",
      "rank": 1
     },
     "deltaV": {
-     "score": 9139,
-     "deltaV": 13955.3,
-     "missionTime": 431305,
+     "score": 9229,
+     "deltaV": 13925,
+     "missionTime": 419813,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "baikonur",
      "rank": 1
     },
     "time": {
-     "score": 9139,
-     "deltaV": 13955.3,
-     "missionTime": 431305,
+     "score": 9229,
+     "deltaV": 13925,
+     "missionTime": 419813,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "baikonur",
      "rank": 1
@@ -9916,10 +9916,10 @@
    "version": "1",
    "site": "tanegashima",
    "result": {
-    "score": 9005,
-    "deltaV": 13317.1,
-    "missionTime": 463467,
-    "digest": "cab2e19dc8f73458"
+    "score": 9663,
+    "deltaV": 13299.3,
+    "missionTime": 469048,
+    "digest": "44e82477db2c6aa0"
    },
    "improved": {
     "combined": true,
@@ -9933,28 +9933,28 @@
    },
    "ranks": {
     "combined": {
-     "score": 9005,
-     "deltaV": 13317.1,
-     "missionTime": 463467,
+     "score": 9663,
+     "deltaV": 13299.3,
+     "missionTime": 469048,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 4
+     "rank": 3
     },
     "deltaV": {
-     "score": 9005,
-     "deltaV": 13317.1,
-     "missionTime": 463467,
+     "score": 9663,
+     "deltaV": 13299.3,
+     "missionTime": 469048,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
      "rank": 3
     },
     "time": {
-     "score": 9005,
-     "deltaV": 13317.1,
-     "missionTime": 463467,
+     "score": 9663,
+     "deltaV": 13299.3,
+     "missionTime": 469048,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 4
+     "rank": 3
     }
    },
    "siteImproved": {
@@ -9964,25 +9964,25 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9005,
-     "deltaV": 13317.1,
-     "missionTime": 463467,
+     "score": 9663,
+     "deltaV": 13299.3,
+     "missionTime": 469048,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
      "rank": 1
     },
     "deltaV": {
-     "score": 9005,
-     "deltaV": 13317.1,
-     "missionTime": 463467,
+     "score": 9663,
+     "deltaV": 13299.3,
+     "missionTime": 469048,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
      "rank": 1
     },
     "time": {
-     "score": 9005,
-     "deltaV": 13317.1,
-     "missionTime": 463467,
+     "score": 9663,
+     "deltaV": 13299.3,
+     "missionTime": 469048,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
      "rank": 1
@@ -9998,10 +9998,10 @@
    "version": "1",
    "site": "mahia",
    "result": {
-    "score": 9042,
-    "deltaV": 13573.2,
-    "missionTime": 452134,
-    "digest": "e9622b5aeaa5a093"
+    "score": 9495,
+    "deltaV": 13534.3,
+    "missionTime": 462515,
+    "digest": "4ec48103c068a9f5"
    },
    "improved": {
     "combined": true,
@@ -10015,25 +10015,25 @@
    },
    "ranks": {
     "combined": {
-     "score": 9042,
-     "deltaV": 13573.2,
-     "missionTime": 452134,
+     "score": 9495,
+     "deltaV": 13534.3,
+     "missionTime": 462515,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "mahia",
      "rank": 4
     },
     "deltaV": {
-     "score": 9042,
-     "deltaV": 13573.2,
-     "missionTime": 452134,
+     "score": 9495,
+     "deltaV": 13534.3,
+     "missionTime": 462515,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "mahia",
      "rank": 4
     },
     "time": {
-     "score": 9042,
-     "deltaV": 13573.2,
-     "missionTime": 452134,
+     "score": 9495,
+     "deltaV": 13534.3,
+     "missionTime": 462515,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "mahia",
      "rank": 3
@@ -10046,25 +10046,25 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9042,
-     "deltaV": 13573.2,
-     "missionTime": 452134,
+     "score": 9495,
+     "deltaV": 13534.3,
+     "missionTime": 462515,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "mahia",
      "rank": 1
     },
     "deltaV": {
-     "score": 9042,
-     "deltaV": 13573.2,
-     "missionTime": 452134,
+     "score": 9495,
+     "deltaV": 13534.3,
+     "missionTime": 462515,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "mahia",
      "rank": 1
     },
     "time": {
-     "score": 9042,
-     "deltaV": 13573.2,
-     "missionTime": 452134,
+     "score": 9495,
+     "deltaV": 13534.3,
+     "missionTime": 462515,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "mahia",
      "rank": 1
@@ -10081,9 +10081,9 @@
    "site": "equator",
    "result": {
     "score": 10000,
-    "deltaV": 12865.7,
-    "missionTime": 390828,
-    "digest": "8f102236914dfa15"
+    "deltaV": 12851.9,
+    "missionTime": 428284,
+    "digest": "ed50fd0720972ae9"
    },
    "improved": {
     "combined": true,
@@ -10098,27 +10098,27 @@
    "ranks": {
     "combined": {
      "score": 10000,
-     "deltaV": 12865.7,
-     "missionTime": 390828,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
      "rank": 1
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 12865.7,
-     "missionTime": 390828,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
      "rank": 1
     },
     "time": {
      "score": 10000,
-     "deltaV": 12865.7,
-     "missionTime": 390828,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
-     "rank": 1
+     "rank": 3
     }
    },
    "siteImproved": {
@@ -10129,24 +10129,24 @@
    "siteRanks": {
     "combined": {
      "score": 10000,
-     "deltaV": 12865.7,
-     "missionTime": 390828,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
      "rank": 1
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 12865.7,
-     "missionTime": 390828,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
      "rank": 1
     },
     "time": {
      "score": 10000,
-     "deltaV": 12865.7,
-     "missionTime": 390828,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
      "rank": 1
@@ -10163,9 +10163,9 @@
    "site": "equator",
    "result": {
     "score": 10000,
-    "deltaV": 12865.7,
-    "missionTime": 390828,
-    "digest": "8f102236914dfa15"
+    "deltaV": 12851.9,
+    "missionTime": 428284,
+    "digest": "ed50fd0720972ae9"
    },
    "improved": {
     "combined": true,
@@ -10180,27 +10180,27 @@
    "ranks": {
     "combined": {
      "score": 10000,
-     "deltaV": 12865.7,
-     "missionTime": 390828,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
      "rank": 1
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 12865.7,
-     "missionTime": 390828,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
      "rank": 1
     },
     "time": {
      "score": 10000,
-     "deltaV": 12865.7,
-     "missionTime": 390828,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
-     "rank": 1
+     "rank": 3
     }
    },
    "siteImproved": {
@@ -10211,24 +10211,24 @@
    "siteRanks": {
     "combined": {
      "score": 10000,
-     "deltaV": 12865.7,
-     "missionTime": 390828,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
      "rank": 1
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 12865.7,
-     "missionTime": 390828,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
      "rank": 1
     },
     "time": {
      "score": 10000,
-     "deltaV": 12865.7,
-     "missionTime": 390828,
+     "deltaV": 12851.9,
+     "missionTime": 428284,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "equator",
      "rank": 1
@@ -10260,7 +10260,7 @@
   "status": 422,
   "body": {
    "error": "invalid-plan",
-   "message": "plan string is not canonical base64url"
+   "message": "plan is truncated (reading burns[4].frame.body at byte 495)"
   }
  },
  {
@@ -10341,15 +10341,15 @@
      {
       "kind": "max-delta-v",
       "ok": true,
-      "detail": "used 12873.4 of 13190 m/s (ascent 8905.9 + flight 3967.5)"
+      "detail": "used 12858.4 of 13170 m/s (ascent 8905.9 + flight 3952.5)"
      },
      {
       "kind": "max-time",
       "ok": false,
-      "detail": "took 510413 of 489000 s"
+      "detail": "took 508814 of 535800 s"
      }
     ],
-    "digest": "b83826a8597bd5ed"
+    "digest": "95de91550a624070"
    }
   }
  },
@@ -10358,7 +10358,7 @@
   "status": 422,
   "body": {
    "error": "rule-violation",
-   "message": "wet mass must be 5000 kg (mission spacecraft), got 3100; dry mass must be 2000 kg (mission spacecraft), got 1400; engine 0 thrust must be 5000 N, got 500; duration 510413.02789080143 s exceeds the mission limit 345600 s",
+   "message": "wet mass must be 5000 kg (mission spacecraft), got 3100; dry mass must be 2000 kg (mission spacecraft), got 1400; engine 0 thrust must be 5000 N, got 425; engine 0 Isp must be 320 s, got 321; duration 508814.2713658206 s exceeds the mission limit 345600 s",
    "detail": {
     "issues": [
      {
@@ -10374,12 +10374,17 @@
      {
       "code": "spacecraft",
       "path": "spacecraft.engines[0].thrust",
-      "message": "engine 0 thrust must be 5000 N, got 500"
+      "message": "engine 0 thrust must be 5000 N, got 425"
+     },
+     {
+      "code": "spacecraft",
+      "path": "spacecraft.engines[0].isp",
+      "message": "engine 0 Isp must be 320 s, got 321"
      },
      {
       "code": "duration",
       "path": "duration",
-      "message": "duration 510413.02789080143 s exceeds the mission limit 345600 s"
+      "message": "duration 508814.2713658206 s exceeds the mission limit 345600 s"
      }
     ]
    }
@@ -10403,12 +10408,12 @@
      {
       "kind": "max-delta-v",
       "ok": true,
-      "detail": "used 8921.5 of 13190 m/s (ascent 8921.5 + flight 0.0)"
+      "detail": "used 8921.5 of 13170 m/s (ascent 8921.5 + flight 0.0)"
      },
      {
       "kind": "max-time",
       "ok": false,
-      "detail": "took 691200 of 489000 s"
+      "detail": "took 691200 of 535800 s"
      }
     ],
     "digest": "3a05fa5df71c93e8"

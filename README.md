@@ -354,7 +354,8 @@ Each plan is then scored as a player's finished flight, with the hashes as its b
 (`seeds.ts` `carryOver`). The mission's file names the strategy and its parameters, the limit rules
 and the sites not offered (`docs/mission-format.md`), so a new mission of a known type needs no code.
 A mission can also offer variants (another launcher, spacecraft and so on), each solved and scored on its own;
-the first is `geo-from-leo.comsat`, a real comsat's mass and thrust.
+the first is `geo-from-leo.comsat`, with a real comsat's mass and 425 N apogee engine, and a score that
+counts only delta-v (`scoring`).
 One command solves and rewrites only the solved missions' rows and fixture entries, plus
 `core/data/mission-data.json` (every other mission keeps what is committed):
 
