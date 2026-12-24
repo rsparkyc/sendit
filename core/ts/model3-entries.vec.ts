@@ -1,5 +1,5 @@
 /**
- * Entries already on the leaderboard (physics model 3) when the running clock is released (issue #207): re-verification
+ * Entries already on the leaderboard from physics models 3 and 4: a release re-verifies them (issues #207, #243), which
  * sends their stored plans as they are, with allowVersionMismatch (server/leaderboard/reverify.ts). The verifier must give
  * every one the values and digest it was accepted with: the frozen answers of core/fixtures/frozen/lambda-parity.json, and
  * the check plans of the model-3 release (test/fixtures/check-plans-model3.json, as deployed). The page opens the same plans as
@@ -51,5 +51,14 @@ it.skipIf(!WASM || !existsSync(WASM))('model-3 entries re-verify to what they we
     expect({ success: f.success, digest: f.digest }).toEqual({ success: c.success, digest: c.digest });
     if (c.success) expect(values(f)).toEqual(values(c));
   }
-  console.log(`${n} model-3 references and the model-3 check plans re-verified to the same values and digests`);
+  // Model 4: the check plans of its release, by re-verification and as a flight begun before this one and submitted after it.
+  const check4 = json('../../test/fixtures/check-plans-model4.json');
+  for (const c of [check4.accepted, check4.tampered]) {
+    expect(decodePlan(c.plan).model).toBe(4);
+    for (const allow of [true, false]) {
+      const f = fly(check4.missionId, version, c.plan, allow).flight;
+      expect({ success: f.success, digest: f.digest, ...values(f) }).toEqual({ success: c.success, ...values(c) });
+    }
+  }
+  console.log(`${n} model-3 references and the check plans of models 3 and 4 re-verified to the same values and digests`);
 });

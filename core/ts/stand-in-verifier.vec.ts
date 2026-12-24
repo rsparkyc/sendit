@@ -45,7 +45,7 @@ import { CAMPAIGN } from '../../src/mission/campaign';
 import { launchToParams } from '../../src/mission/launch';
 import { initialMissionPlan, type CompleteMission, type MissionDefinition } from '../../src/mission/objectives';
 import { encodePlan, makePlan, type MissionPlan } from '../../src/mission/plan';
-import { WORLD_FINGERPRINT } from '../../src/mission/world';
+import { PHYSICS_MODEL, WORLD_FINGERPRINT } from '../../src/mission/world';
 import { createEngine, tsInvoke, type Verdict } from '../../server/leaderboard/check-engine';
 import type { VerifierRequest } from '../../server/leaderboard/engine';
 import { flownSolution, solutionPlan as model3Solution, SOLUTIONS } from '../../test/helpers/campaign-solutions';

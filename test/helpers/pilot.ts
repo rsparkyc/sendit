@@ -319,6 +319,9 @@ async function flyWith(p: Pilot, m: CompleteMission, design: MissionPlan, exact:
       p.advance(p.plan.burns[k].start);
       p.advance(coasting());
     }
+    // An escape by way of a planet: what decides it is the pass, so steer for the design's.
+    const by = goal.body === 'sun' ? exact.events.filter((e) => e.kind === 'periapsis' && e.body === 'jupiter').sort((a, b) => a.altitude - b.altitude)[0] : undefined;
+    if (by) await p.steer({ body: by.body, theta: side(by.t), altitude: by.altitude, min: 0.75 * by.altitude, max: 1.25 * by.altitude, tArr: by.t }, null);
     // Short of the speed once tracking has a good picture: a little more, until the estimate says it is enough.
     const enough = () => { const o = p.look().flight.evaluation!.objectives[0]; return o.ok; };
     for (let q = 0; q < 2; q++) {
