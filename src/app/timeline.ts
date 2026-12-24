@@ -116,6 +116,8 @@ export interface TimelineMarks {
   snapSeparation?(j: number, t: number, last: number): number;
   /** A separation marker was tapped. */
   selectSeparation?(j: number): void;
+  /** A burn or separation was double-clicked. */
+  openBurn?(): void;
 }
 
 interface Mark { x: number; t: number; label: string; kind: string; /** Plain words for the tooltip (no time). */ words: string }
@@ -426,6 +428,10 @@ export class Timeline {
       const lines = p.tip;
       this.showTip(fresh.isConnected ? fresh : this.range, lines, e.pointerType === 'mouse' ? 0 : 3500);
     };
+    // The first click draws the marks anew, so the double click's own target says nothing: go by what was pressed.
+    let burn = false;
+    this.ticks.addEventListener('pointerdown', (e) => { burn = !!(e.target as Element).closest('.span.burn, .tick.node, .tick.sep'); }, { capture: true });
+    this.ticks.addEventListener('dblclick', () => { if (burn) this.marks.openBurn?.(); });
     this.ticks.addEventListener('pointerup', (e) => end(e, true));
     this.ticks.addEventListener('pointercancel', (e) => end(e, false));
     this.track.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !press) this.hideTip(); });
@@ -569,7 +575,7 @@ export class Timeline {
     (this.marks.separations?.() ?? []).forEach((sp, j) => {
       const x = px(sp.t);
       if (x < -2 || x > W + 2) return;
-      const tk = el('span', { className: `tick sep${s.selectedSeparation === j && s.selectedNode === null ? ' selected' : ''}`, title: `${sp.label} ${fmtTime(sp.t - ep, 0)}: drag to move, tap to edit` });
+      const tk = el('span', { className: `tick sep${s.selectedSeparation === j && s.selectedNode === null ? ' selected' : ''}`, title: `${sp.label} ${fmtTime(sp.t - ep, 0)}: drag to move, double-click to edit` });
       tk.dataset.sep = String(j);
       tk.setAttribute('aria-label', `${sp.label} at ${fmtTime(sp.t - ep, 0)}`);
       tk.append(el('span', { className: 'sep-glyph', textContent: '✂' }));

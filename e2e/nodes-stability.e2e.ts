@@ -4,8 +4,8 @@
  * edit → replay pending → replay done cycles, sampled every animation frame.
  * No control (step buttons, strips, value fields, Disable / Delete, the row's
  * buttons) may move by more than 0.5 px, the clicked button stays the same
- * element and keeps focus, and the dock's scroll position does not change.
- * Run at the dock's narrowest and widest (360 and 460 px).
+ * element and keeps focus, and the window's scroll position does not change.
+ * Run at two widths (360 and 460 px).
  *
  * Two checks do not depend on the machine's speed or fonts (issue #117):
  * the panel's rows fit its width (a row wider than the panel made every row
@@ -30,7 +30,7 @@ async function settled(page: Page): Promise<void> {
 }
 
 /** Watched elements: what the user can click, and the rows / readouts around them (reported, not asserted). */
-const CONTROLS = ['.nodes .tn-step', '.nodes .tn-pad', '.nodes .tuner input', '.nodes .tn-zero', '.nodes .tn-neg', '.nodes .node-detail .btn', '.nodes .node-detail select', '.nodes .nact-btn', '.nodes .sep-offer', '.nodes .hist', '.topbar button', '.topbar a'];
+const CONTROLS = ['.nodes .tn-step', '.nodes .tn-pad', '.nodes .tuner input', '.nodes .tn-zero', '.nodes .tn-neg', '.nodes .node-detail .btn', '.nodes .node-detail select', '.nodes .nact-btn', '.nodes .sep-offer', '.nodes .hist', '.topbar button:not(.chip)', '.topbar a'];
 const CONTEXT = ['.nodes .node-row', '.nodes .node-readout .kv', '.nodes .tuner', '.nodes', '#hud section', '#hud section > *', '.nodes > *', '.nodes .node-detail > *', '.nodes .node-list > *', '#hud section:not(.nodes) button', '#hud section:not(.nodes) select', '#hud section:not(.nodes) input', '#hud section:not(.nodes) .kv', '#hud .event-row', '#hud .scrubber'];
 
 interface Report {
@@ -89,13 +89,13 @@ async function stopRecorder(page: Page): Promise<Report> {
 }
 
 for (const width of [360, 460]) {
-  test.describe(`nodes panel holds still, dock ${width} px`, () => {
+  test.describe(`nodes panel holds still, window ${width} px`, () => {
     test.use({ viewport: { width: 1440, height: 900 } });
     test('step clicks and a drag move no control', async ({ page }) => {
       test.setTimeout(400_000);
       page.on('dialog', (d) => void d.accept());
       await page.goto(`${BASE}/`);
-      await page.evaluate((w) => { localStorage.clear(); localStorage.setItem('sendit.layout.v1', JSON.stringify({ widths: { left: w, right: w } })); }, width);
+      await page.evaluate((w) => { localStorage.clear(); localStorage.setItem('sendit.windows.v1', JSON.stringify({ burn: { open: true, z: 1, place: { x: 8, y: 70, w, h: 700, collapsed: false, opacity: 0.85, z: 1, fit: false } } })); }, width);
       await page.goto(`${BASE}/`);
       await settled(page);
       await page.evaluate(() => (window as any).sendit.editor.selectMission('geo-from-leo'));
@@ -108,7 +108,7 @@ for (const width of [360, 460]) {
       await page.waitForTimeout(300);
       const b = (await step.boundingBox())!;
       const handle = await step.elementHandle();
-      // The panel's rows fit inside it: none is wider than the panel's content box (clipped by the dock).
+      // The panel's rows fit inside it: none is wider than the panel's content box (clipped by the window).
       const fit = await page.evaluate(() => {
         const body = document.querySelector('.nodes .sec-body') as HTMLElement;
         const cs = getComputedStyle(body);
@@ -161,7 +161,7 @@ for (const width of [360, 460]) {
       await settled(page);
       await page.waitForTimeout(200);
       const rep = await stopRecorder(page);
-      console.log(`dock ${width}: ${rep.frames} frames, layout shift ${rep.shifts.toFixed(4)}, scroll ${JSON.stringify(rep.scroll)}`);
+      console.log(`window ${width}: ${rep.frames} frames, layout shift ${rep.shifts.toFixed(4)}, scroll ${JSON.stringify(rep.scroll)}`);
       for (const m of rep.moved) console.log(`  moved ${m.sel}[${m.i}] dx ${m.dx.toFixed(1)} dy ${m.dy.toFixed(1)} dw ${m.dw.toFixed(1)} dh ${m.dh.toFixed(1)} "${m.text}"`);
       for (const r of rep.sources) console.log(`  shift source ${r}`);
       for (const r of rep.replaced) console.log(`  replaced ${r}`);

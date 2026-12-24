@@ -12,6 +12,7 @@ import { planHash } from '../src/app/share';
 import { CAMPAIGN } from '../src/mission/campaign';
 import { WORLD_FINGERPRINT } from '../src/mission/world';
 import { solutionPlan } from '../test/helpers/campaign-solutions';
+test.use({ windows: ['burn'] });
 
 const BASE = 'http://localhost:4173';
 

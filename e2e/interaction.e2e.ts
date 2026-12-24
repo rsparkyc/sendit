@@ -8,11 +8,13 @@
  * Screenshots go to test-results/interaction/ for a human to look at.
  */
 import { expect, test, type Page } from './test';
+import { allWindows, reveal, windowOf } from './windows';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/interaction';
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: these flows run in Chromium and WebKit; Firefox has the smaller smoke.e2e.ts (and CI Linux Firefox has no WebGL)');
+test.use({ windows: ['mission', 'burn'] });
 
 const errors: string[] = [];
 function watch(page: Page): void {
@@ -122,11 +124,11 @@ test.describe('desktop', () => {
       await pro.getByRole('button', { name: 'Prograde: +10 m/s', exact: true }).click();
     }
     expect(await dv()).toBeCloseTo(-550, 9);
-    await page.getByRole('button', { name: /^Undo\b/ }).click();
+    await page.locator('.topbar').getByRole('button', { name: /^Undo\b/ }).click();
     expect(await dv()).toBeCloseTo(-600, 6);
-    await page.getByRole('button', { name: /^Undo\b/ }).click();
+    await page.locator('.topbar').getByRole('button', { name: /^Undo\b/ }).click();
     expect(await dv()).toBeCloseTo(600, 6);
-    await page.getByRole('button', { name: /^Redo\b/ }).click();
+    await page.locator('.topbar').getByRole('button', { name: /^Redo\b/ }).click();
     expect(await dv()).toBeCloseTo(-600, 6);
 
     // Delete from the list row, then undo with Ctrl+Z (the canvas has focus, not a text field).
@@ -150,12 +152,12 @@ test.describe('desktop', () => {
     await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
     await page.getByRole('button', { name: /^Delete this node/ }).click();
     expect(await nodeCount(page)).toBe(0);
-    await page.getByRole('button', { name: /^Undo\b/ }).click();
+    await page.locator('.topbar').getByRole('button', { name: /^Undo\b/ }).click();
     await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press('Delete');
     expect(await nodeCount(page)).toBe(0);
-    await page.getByRole('button', { name: /^Undo\b/ }).click();
+    await page.locator('.topbar').getByRole('button', { name: /^Undo\b/ }).click();
     expect(await nodeCount(page)).toBe(1);
 
     // Disable and Enable look alike and sit in the same place on the row.
@@ -168,9 +170,9 @@ test.describe('desktop', () => {
     await page.locator('.panel.nodes').screenshot({ path: `${SHOTS}/4-disabled-1280.png` });
     await en.click();
     expect(await nodeCount(page)).toBe(1);
-    await page.getByRole('button', { name: /^Undo\b/ }).click(); // undo enable
+    await page.locator('.topbar').getByRole('button', { name: /^Undo\b/ }).click(); // undo enable
     expect(await nodeCount(page)).toBe(0);
-    await page.getByRole('button', { name: /^Undo\b/ }).click(); // undo disable
+    await page.locator('.topbar').getByRole('button', { name: /^Undo\b/ }).click(); // undo disable
     expect(await nodeCount(page)).toBe(1);
     expect(await page.evaluate(() => (window as any).sendit.store.get().parked.length)).toBe(0);
     expect(errors).toEqual([]);
@@ -203,7 +205,7 @@ test.describe('desktop', () => {
     // N adds there.
     await page.keyboard.press('n');
     expect(await nodeCount(page)).toBe(2);
-    await page.getByRole('button', { name: /^Undo\b/ }).click();
+    await page.locator('.topbar').getByRole('button', { name: /^Undo\b/ }).click();
     expect(await nodeCount(page)).toBe(1);
 
     // Double click on another trajectory point: the spacecraft is focused at that time, still no new node.
@@ -245,6 +247,7 @@ test.describe('desktop', () => {
   test('double click: a body, a node marker, an ambiguous spot (node over the planet) focus the right thing', async ({ page }) => {
     await fresh(page);
     await oneNode(page);
+    await allWindows(page, false); // the Moon may be drawn behind one
     const moon = await page.evaluate(() => (window as any).sendit.bodies.indexOf('moon'));
     const earth = await page.evaluate(() => (window as any).sendit.bodies.indexOf('earth'));
     // Time cursor past the burn, where its error band is not drawn: with it, a frame takes longer in
@@ -289,7 +292,9 @@ test.describe('desktop', () => {
     await page.evaluate(() => {
       window.addEventListener('pointerup', () => { const t0 = performance.now(); while (performance.now() - t0 < 450); }, { once: true });
     });
+    await expect(windowOf(page, 'burn')).toHaveCount(0);
     await doubleClick(page, amb!.x, amb!.y);
+    await expect(windowOf(page, 'burn')).toBeVisible();
     await frames(page);
     // Read everything in one go: the error band is drawn again and the camera glides, so each call to the page waits for a slow frame.
     const s = await page.evaluate(() => {
@@ -349,7 +354,8 @@ test.describe('desktop', () => {
       w.camera.elevation = 0.35;
       w.camera.setDistance(6e7, true);
     });
-    await page.locator('#show-equator').check({ force: true }).catch(() => undefined);
+    await (await reveal(page, '#show-equator')).check();
+    await allWindows(page, false);
     await frames(page, 3);
     await page.screenshot({ path: `${SHOTS}/10-disc-far-1280.png` });
     // Close to the limb, grazing the plane.
@@ -391,7 +397,7 @@ test.describe.skip('phone', () => { // mobile support dropped
     await del.tap();
     expect(await nodeCount(page)).toBe(0);
     await page.screenshot({ path: `${SHOTS}/p2-deleted-390.png` });
-    const undo = page.getByRole('button', { name: /^Undo\b/ });
+    const undo = page.locator('.topbar').getByRole('button', { name: /^Undo\b/ });
     await undo.scrollIntoViewIfNeeded();
     await undo.tap();
     expect(await nodeCount(page)).toBe(1);

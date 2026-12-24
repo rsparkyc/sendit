@@ -1,0 +1,14 @@
+/** The toolbar's buttons, in order: what a flight is, how the burn is tuned, what comes of it, what the map shows. */
+import type { Tool } from './toolbar';
+
+export const TOOLS: readonly Tool[] = [
+  { id: 'mission', group: 'flight', label: 'Mission', icon: 'M6 21V4M6 5h11l-3 4 3 4H6', title: 'Pick a mission; its objectives and score' },
+  { id: 'launch', group: 'flight', label: 'Launch', icon: 'M12 3v13M7 8l5-5 5 5M5 21h14', title: 'Where, when and how the flight starts, and how long it is' },
+  { id: 'vehicle', group: 'flight', label: 'Vehicle', icon: 'M9 21V9c0-3 1.5-5 3-6 1.5 1 3 3 3 6v12zM9 14h6', title: 'The stages and the spacecraft' },
+  { id: 'burn', group: 'burn', label: 'Burn', icon: 'M12 3l8 9-8 9-8-9z', title: 'The burns and separations of the plan, and the selected one in numbers (or double-click it on the map)' },
+  { id: 'planner', group: 'burn', label: 'Transfer', icon: 'M4 18C6 8 14 4 20 6M16 3l4 3-3 4M4 18h.01', title: 'Transfer planner: porkchop plots, flybys and course corrections' },
+  { id: 'readouts', group: 'numbers', label: 'My readouts', icon: 'M4 6h16M4 12h10M4 18h13', title: 'The numbers you choose to keep in view' },
+  { id: 'orbit', group: 'numbers', label: 'Orbit', icon: 'M3 12a9 5 0 1 0 18 0 9 5 0 1 0-18 0M12 12h.01', title: 'Everything about the orbit at the time cursor' },
+  { id: 'results', group: 'numbers', label: 'Results', icon: 'M5 13l4 4L19 7', title: 'How the flight ends, its events, Δv, share link and leaderboard' },
+  { id: 'map', group: 'map', label: 'Map', icon: 'M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2zM9 4v14M15 6v14', title: 'What the map is centered on and what it draws; the date' },
+];

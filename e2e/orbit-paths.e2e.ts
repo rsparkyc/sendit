@@ -4,6 +4,7 @@
  * and phone widths (Chromium).
  */
 import { expect, test, type Page } from './test';
+import { openWindow } from './windows';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = process.env.ORBIT_PATH_SHOTS ?? 'test-results/orbit-paths';
@@ -14,8 +15,7 @@ async function openJupiterSaturn(page: Page): Promise<void> {
   await page.goto(`${BASE}/#frame=in:sun&focus=sun&dist=2.2e12`);
   await page.waitForFunction(() => (window as any).sendit?.metrics.frameIntervalMs > 0, null, { timeout: 120_000 });
   const select = page.locator('select.mission-select');
-  // On phones the mission picker sits in the Mission tab.
-  if (!(await select.isVisible())) await page.getByRole('tab', { name: 'Mission' }).click();
+  await openWindow(page, 'mission');
   await select.selectOption('jupiter-saturn');
   await page.evaluate(() => {
     const s = (window as any).sendit;

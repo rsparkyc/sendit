@@ -9,7 +9,6 @@
  *  - NodesPanel: maneuver nodes, the selected node's editor, disabled nodes.
  *  - EventsPanel: events from the replay; selecting one moves the time cursor.
  *  - ResultsPanel: outcome, delta-v budget, per-burn breakdown, share link, digest.
- *  - Scrubber: time slider along the flight.
  *
  * Each panel builds its DOM once and updates it from the store.
  */
@@ -22,6 +21,8 @@ import { setTimeEl, timeEl, timeHtml, hydrateTimes } from './time-el';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { GROUND_UNKNOWN, type Editor } from './editor';
 import { canStandOn, type NodeFrame, type OverGround, type Stop } from './ground';
+import { keptFold } from './folds';
+import { foldNote } from './planner-widgets';
 import { Tuner } from './tuner';
 import { parseDecimal } from './decimal';
 import { tooShort, objectiveBodies, finalOrbit, heldSoFar, inclinationAt } from './status';
@@ -57,6 +58,7 @@ export function siteSummary(def: MissionDefinition, site: string): string | null
 import { conformance, craftPerformance, launchOf, LISTED, missionById, MISSIONS, SPACECRAFT_PRESETS, type MissionEntry } from './missions';
 import { budget, dvMagnitude, elementsFromState, nodesOf, nodePrecision, separationOffer, separationRefusal, separationsOf, stageAt, stateFromElements, type OrbitElements, type Vec3 } from './nodes';
 import { stageRows } from './vehicle';
+import { spacecraftLeft } from './readouts';
 import { burnLabel, NAME_MAX } from './node-names';
 import { LaunchFeedback } from './vehicle-ui';
 import { clampAzimuth, corridorLabel } from './launch-limits';
@@ -132,6 +134,8 @@ function row(label: string, ...children: (Node | string)[]): HTMLElement {
 // ---------------------------------------------------------------------------
 
 export class MissionPanel {
+  /** For the window's title bar. */
+  readonly resetBtn = el('button', { className: 'ui-btn small', type: 'button', textContent: 'Reset plan', title: 'Default launch and spacecraft, no burns, not yet flown' });
   readonly root: HTMLElement;
   private readonly sel = el('select', { title: 'Mission', className: 'mission-select' });
   private readonly variant = el('select', { title: 'Variant of this mission: each has its own limits, par and leaderboard', className: 'variant-select', ariaLabel: 'Variant' });
@@ -141,6 +145,7 @@ export class MissionPanel {
   private readonly notice = el('div', { className: 'notice' });
   private readonly rules = el('div', { className: 'error' });
   private readonly par = el('div', { className: 'hint' });
+  private readonly scoring = keptFold('mission-scoring', 'Scoring', false, this.par);
 
   /** `submit`: the leaderboard's submit button, shown under the score when the flight can be submitted (leaderboard-ui.ts). */
   constructor(private readonly ctx: UiContext, submit: HTMLElement) {
@@ -165,11 +170,10 @@ export class MissionPanel {
     };
     this.sel.onchange = () => choose(this.sel, (m) => m.mission);
     this.variant.onchange = () => choose(this.variant, (m) => m.id);
-    const reset = el('button', { className: 'btn small', textContent: 'Reset plan', title: 'Default launch and spacecraft, no burns, not yet flown' });
-    reset.onclick = () => {
+    this.resetBtn.onclick = () => {
       if (confirm('Discard the current plan?')) ctx.editor.selectMission(ctx.store.get().missionId);
     };
-    this.root = section('Mission', 'mission', this.notice, el('div', { className: 'row' }, this.sel, reset), this.variant, this.blurb, this.objectives, this.rules, this.score, submit, this.par);
+    this.root = section('Mission', 'mission', this.notice, this.sel, this.variant, this.objectives, this.rules, this.score, submit, keptFold('mission-briefing', 'Briefing', true, this.blurb), this.scoring);
     ctx.store.subscribe((s, p) => this.render(s, p));
     onDistanceMode(() => this.render(ctx.store.get(), null));
     this.render(ctx.store.get(), null);
@@ -201,7 +205,8 @@ export class MissionPanel {
       this.variant.replaceChildren(...variants.map((v) => el('option', { value: v.id, textContent: [v.title, ...v.facts].join(' · ') })));
       this.variant.value = s.missionId;
       setText(this.blurb, m?.def ? briefingText(m.def, briefingDistance) : (m?.blurb ?? ''));
-      setSummary(this.root, m?.title ?? '');
+      this.scoring.hidden = !m?.def && !m?.historical;
+      foldNote(this.scoring, m?.def ? `Par: Δv ${fmtDv(m.def.scoring.deltaVRef)}` : 'Not scored');
     }
     if (!p || s.replay !== p.replay || s.fmt !== p.fmt || s.missionId !== p.missionId || s.plan !== p.plan || progressKey(s) !== progressKey(p) || heldSoFar(s) !== heldSoFar(p) || doneKey(s) !== doneKey(p)) {
       const m = missionById(s.missionId);
@@ -364,6 +369,8 @@ export class StartPanel {
   private readonly orbitIn: Record<keyof OrbitElements, HTMLInputElement>;
   private readonly orbitOut = el('div', { className: 'hint' });
   private readonly duration: HTMLInputElement;
+  /** The flight's length in steps (view-ui.ts), under the field for it. */
+  readonly lengthSlot = el('div');
   private readonly err = el('div', { className: 'error' });
   private orbitEls: OrbitElements = { periAlt: 300e3, apoAlt: 300e3, incDeg: 0, raanDeg: 0, argPeDeg: 0, trueAnomalyDeg: 0 };
   private orbitCenter = 'earth';
@@ -489,7 +496,7 @@ export class StartPanel {
     this.duration = numInput('Flight duration, days (simulation stops here)', '0.5', (v) => {
       if (v > 0) ctx.editor.setDuration(v * DAY);
     });
-    this.root = section('Start', 'start', this.lockNote, row('Start', this.kind), this.launchBox, this.orbitBox, row('Duration d', this.duration), this.err);
+    this.root = section('Start', 'start', this.lockNote, row('Start', this.kind), this.launchBox, this.orbitBox, row('Duration d', this.duration), this.lengthSlot, this.err);
     const syncLock = (s: AppState) => {
       const on = s.now !== null && !missionById(s.missionId)?.historical;
       setText(this.lockNote, on ? BEGUN_LOCK : '');
@@ -600,7 +607,6 @@ export class StartPanel {
       const inc = (Math.acos(Math.max(-1, Math.min(1, c))) * 180) / Math.PI;
       this.incOut.innerHTML = `<span>Inclination</span><b class="inc-value">${inc.toFixed(2)}°</b><span>steer ${groundRelativeAzimuthDeg(site, l.azimuthDeg).toFixed(1)}° ground-rel. · insertion T+${simulationStartOffset(st)} s</span>`;
       this.renderAzChoices(plan);
-      setSummary(this.root, `${siteName(site.name)} · az ${fmtAngle(l.azimuthDeg, 1)} · ${fromSurface(l.altitudeM, 'earth')} · i ${fmtAngle(inc)}`);
     } else {
       const i = bodyIndex(st.center);
       if (i >= 0) {
@@ -700,6 +706,7 @@ export class CraftPanel {
       `<div class="kv"><span>Propellant</span><b>${fmtKg(sc.wetMass - sc.dryMass)}</b></div>` +
       perf.map((p) => `<div class="kv"><span>E${p.engine + 1} thrust/weight (full, Earth g)</span><b>${Number.isFinite(p.twr) ? p.twr.toFixed(3) : '—'}</b></div>` +
         `<div class="kv"><span>E${p.engine + 1} total Δv (rocket equation)</span><b>${fmtDv(p.dv)}</b></div>`).join('');
+    setSummary(this.root, `${fmtKg(sc.wetMass)} · Δv ${fmtDv(perf[0]?.dv ?? NaN)}`);
     // Validation from the plan layer (spacecraft fields only).
     const errs = planErrors(st.plan).plan.filter((e) => /spacecraft|mass|engine|thrust|isp/i.test(e));
     setText(this.errs, errs.join('\n'));
@@ -1291,6 +1298,7 @@ export class EventsPanel {
       return;
     }
     this.listed = listEvents(r.result.events, this.ctx.soi, this.listOptions());
+    setSummary(this.root, `${this.listed.filter((x) => !x.distant).length} along the flight`);
     setText(this.summary, `${this.listed.length} of ${r.result.events.length} events (extrema of bodies whose sphere of influence the craft is in, crossings, and closest approaches)`);
     const epoch = r.plan.epoch;
     const row = (x: ListedEvent) => {
@@ -1447,6 +1455,8 @@ export class ResultsPanel {
   private readonly share = el('div', { className: 'share' });
   private readonly digest = el('div', { className: 'digest', title: 'Replay digest: two players with the same digest flew bit-identical flights' });
   private readonly status = el('div', { className: 'status results-status' });
+  private readonly budget = keptFold('results-budget', 'Δv and propellant', false, this.table, this.burns);
+  private readonly record = keptFold('results-record', 'Replay', false, this.digest);
   /** At the end of the flight: the final orbit and each objective's evidence (the status line shows the cursor). */
   private readonly evidence = el('div', { className: 'evidence' });
 
@@ -1467,7 +1477,7 @@ export class ResultsPanel {
       setTimeout(() => (copy.textContent = 'Copy share link'), 1500);
     };
     this.share.append(copy);
-    this.root = section('Flight', 'results', this.status, this.outcome, this.evidence, this.table, this.burns, this.share, this.digest);
+    this.root = section('Flight', 'results', this.status, this.outcome, this.evidence, this.budget, this.share, this.record);
     ctx.store.subscribe((s, p) => {
       if (s.replay !== p.replay || s.fmt !== p.fmt || s.plan !== p.plan || s.replayStatus !== p.replayStatus || progressKey(s) !== progressKey(p) || heldSoFar(s) !== heldSoFar(p) || doneKey(s) !== doneKey(p)) this.render();
     });
@@ -1482,7 +1492,7 @@ export class ResultsPanel {
     const invalid = errorCount(errs) > 0;
     const preview = r?.preview ?? null;
     setText(this.status, invalid
-      ? 'Plan has errors (see the nodes / start panels): showing the last valid flight.'
+      ? 'Plan has errors (see Burn and Launch): showing the last valid flight.'
       : s.replayStatus === 'chunks' ? 'Preparing the ephemeris for this flight…'
       : preview !== null && current ? `Preview: first ${(preview / DAY).toFixed(1)} of ${(s.plan.duration / DAY).toFixed(1)} days flown; refining…`
       : s.replayStatus === 'running' || !current ? 'Replaying…' : '');
@@ -1514,12 +1524,8 @@ export class ResultsPanel {
     const b = budget(r.plan);
     const rows = stageRows(r.plan);
     const staged = rows.length > 1;
-    const top = res.stages[rows.length - 1];
     const sc = r.plan.spacecraft;
-    // The spacecraft's own propellant (never the upper stage's mixed in).
-    const scLeft = top ? top.propellantLeft : sc.wetMass - sc.dryMass - res.propellantUsed;
-    const ve0 = sc.engines[0].isp * 9.80665;
-    const remaining = ve0 * Math.log((sc.dryMass + Math.max(0, scLeft)) / sc.dryMass);
+    const { propellant: scLeft, deltaV: remaining } = spacecraftLeft(r);
     const stageLines = staged ? res.stages.map((x) => {
       const row = rows[x.stage];
       const fate = x.droppedInAscent ? 'dropped in the ascent' : x.separatedAt !== null ? `separated ${timeHtml(x.separatedAt)}` : 'to the end';
@@ -1539,6 +1545,8 @@ export class ResultsPanel {
       stageLines +
       `<div class="kv"><span>Flight duration</span><b>${esc(formatMet(res.elapsed, 0).replace(/^T[+−]/, ''))}</b></div>` +
       `<div class="kv"><span>Ended</span><b>${Number.isFinite(res.finalT) ? timeHtml(res.finalT - r.plan.epoch) : '—'}</b></div>`;
+    foldNote(this.budget, `${fmtDv(res.totalDeltaV)} ${projected ? 'projected' : 'used'}`);
+    foldNote(this.record, known ? `digest ${res.digest.slice(0, 8)}…` : 'estimate');
     const nodes = nodesOf(r.plan);
     hydrateTimes(this.table);
     this.burns.innerHTML = res.burns.length

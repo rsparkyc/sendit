@@ -105,12 +105,12 @@ export function inside(b: Rect, area: Rect): Rect {
   return { ...b, x: Math.max(area.x, Math.min(area.x + area.w - b.w, b.x)), y: Math.max(area.y, Math.min(area.y + area.h - b.h, b.y)) };
 }
 
-/** Near where the box is, inside the area and clear of the others by `gap` px (as asked for if there is no such place). */
-export function clearOf(b: Rect, others: readonly Rect[], area: Rect, gap = 4): Rect {
+/** Near where the box is, inside the area and clear of the others by `gap` px (as asked for if there is no such place within `reach` px). */
+export function clearOf(b: Rect, others: readonly Rect[], area: Rect, gap = 4, reach = 192): Rect {
   const hits = (q: Rect) => others.some((o) => q.x < o.x + o.w + gap && o.x < q.x + q.w + gap && q.y < o.y + o.h + gap && o.y < q.y + q.h + gap);
   const start = inside(b, area);
   if (!hits(start)) return start;
-  for (let r = 1; r <= 16; r++) for (const [dx, dy] of [[0, -1], [0, 1], [1, 0], [-1, 0], [1, -1], [1, 1], [-1, -1], [-1, 1]]) {
+  for (let r = 1; r <= reach / 12; r++) for (const [dx, dy] of [[0, -1], [0, 1], [1, 0], [-1, 0], [1, -1], [1, 1], [-1, -1], [-1, 1]]) {
     const q = inside({ ...b, x: b.x + dx * r * 12, y: b.y + dy * r * 12 }, area);
     if (!hits(q)) return q;
   }

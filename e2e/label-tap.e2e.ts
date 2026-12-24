@@ -42,11 +42,10 @@ async function setUp(page: Page): Promise<Cluster> {
   await settled(page);
   await page.evaluate(() => (window as any).sendit.editor.addNode(3019.5, { kind: 'orbital', body: 'earth' }, [3155.2, 0, 0]));
   await settled(page);
-  // Close the phone's sheet so the map is open; then look from above the orbit plane.
+  // Look from above the orbit plane.
   await page.evaluate(() => {
     const w = (window as any).sendit;
     w.store.set({ selectedNode: null, focus: w.bodies.indexOf('earth') });
-    if (w.layout.mode === 'sheet') w.layout.setSheet('peek');
     w.camera.elevation = 1.2;
   });
   // Search camera directions and distances (body frames are pole-up, so no one fixed direction suits every

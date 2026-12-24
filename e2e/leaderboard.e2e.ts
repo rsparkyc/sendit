@@ -25,6 +25,7 @@ const SHOTS = 'test-results/leaderboard';
 const ROOT = resolve(import.meta.dirname, '..');
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: these flows run in Chromium and WebKit; Firefox has the smaller smoke.e2e.ts (and CI Linux Firefox has no WebGL)');
+test.use({ windows: ['mission', 'results'] });
 test.describe.configure({ mode: 'serial' });
 
 let harness: Harness;

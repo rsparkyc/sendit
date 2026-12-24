@@ -10,7 +10,7 @@ import { frames } from './view';
 const BASE = 'http://localhost:4173';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'UI checks run in Chromium');
-test.use({ viewport: { width: 1440, height: 900 } });
+test.use({ viewport: { width: 1440, height: 900 }, windows: ['burn'] });
 
 /** The burns are prograde ones from the sandbox's low orbit, at these mission times. */
 async function open(page: Page, burns: readonly (readonly [number, number])[]): Promise<void> {

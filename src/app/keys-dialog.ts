@@ -20,7 +20,7 @@ export const MOUSE: Rows = [
   ['Click a marker', 'Says what it is; a node marker selects it, an AN / DN marker moves the time cursor there. A cluster (“+2”) fans out on the first click'],
   ['Right-click a marker', 'Lock its label (apoapsis, periapsis, AN / DN and other events): it stays where it is on the screen, always visible, with an arrow to the point, and its number keeps up while you drag a node. Drag the label to put it elsewhere; right-click it again, or click its lock, to unlock. On a Mac also a two-finger click or Ctrl+click'],
   ['Right-drag', 'Orbit the camera, as a drag does'],
-  ['Double-click', 'Focus what is under the pointer: the spacecraft; a node or burn marker; an event or AN / DN marker; a launch site; a body (the one nearest the camera); else a point on the trajectory'],
+  ['Double-click', 'Focus what is under the pointer: the spacecraft; a node or burn marker; an event or AN / DN marker; a launch site; a body (the one nearest the camera); else a point on the trajectory. On a burn or a separation it also opens the Burn window'],
   ['Hover a timeline mark', 'Says what it is and when; click it to move the time cursor there'],
   ['Drag a value’s ◂ ⠿ ▸ strip', 'Tune it by medium steps; ‹‹‹ ‹‹ ‹ and › ›› ››› either side step large / medium / small; 0 zeroes it, ± flips its sign'],
 ];
@@ -39,7 +39,7 @@ export const TOUCH: Rows = [
 /** Map marker legend. */
 export const LEGEND: Rows = [
   ['◉ Burn 1 (orange, boxed)', 'A maneuver node you placed; ▶ / ■ mark where the burn starts and ends. The thick orange stretch of the path is the burn itself.'],
-  ['✂ S2 → SC (teal)', 'A separation: the lower stage is dropped there with whatever propellant it holds, and the next stage fires the burns after it. On the timeline it is a teal scissors mark: drag it to move it, tap it to edit.'],
+  ['✂ S2 → SC (teal)', 'A separation: the lower stage is dropped there with whatever propellant it holds, and the next stage fires the burns after it. On the timeline it is a teal scissors mark: drag it to move it, double-click it to edit.'],
   ['S2 / SC chip on a burn', 'The stage that fires the burn: S1, S2… are the launch vehicle\'s stages, SC the spacecraft'],
   ['◆ Periapsis, Apoapsis (blue)', 'Event from the replay: lowest / highest point of the orbit'],
   ['◆ Closest to Moon (yellow)', 'Event: closest approach to a body you actually pass near (or a mission target)'],
@@ -62,14 +62,16 @@ export const FLYING: Rows = [
   ['5. Again', 'After a flyby the next leg is yours to correct too. A flight that went wrong can be rewound: burns fired again get new errors'],
 ];
 
-/** The panels, briefly (README "Flight-plan editor" says the same). */
+/** The windows, briefly (README "Flight-plan editor" says the same). */
 export const PANELS: Rows = [
+  ['The toolbar', 'Each button opens a window over the map, and closes it again. Drag a window by its title bar, resize it at its edges; what is open, and where, is remembered. “Tidy up” puts everything back in order'],
+  ['My readouts', 'Only the numbers you pick: press Choose, and tick any of the list'],
   ['Vehicle', 'The stack, stage by stage: masses, engines, thrust-to-weight, delta-v with everything above it. A mission\'s vehicle is read-only; in Sandbox it is an editor (presets, add / remove / reorder stages)'],
-  ['Start → launch feedback', 'What the ascent costs (total Δv includes it), which stage reaches orbit and what the upper stage (or the spacecraft, if it finishes the ascent) has left; two charts of that against parking altitude and azimuth: tap or drag one to set the value'],
-  ['Nodes → Frame', 'A new node starts in the frame you are looking in; change it here. “Earth orbit (non-rotating)”: prograde is along the orbit, however the map is drawn. “Earth surface (rotating)”: along the path over the ground, as the view “Rotating with a body\'s surface” draws it. “Stop relative to ground” then fills in the burn that ends standing still over it: at 35,786 km above the equator, that is geostationary orbit'],
+  ['Launch', 'What the ascent costs (total Δv includes it), which stage reaches orbit and what the upper stage (or the spacecraft, if it finishes the ascent) has left; two charts of that against parking altitude and azimuth: tap or drag one to set the value'],
+  ['Burn → Frame', 'A new node starts in the frame you are looking in; change it here. “Earth orbit (non-rotating)”: prograde is along the orbit, however the map is drawn. “Earth surface (rotating)”: along the path over the ground, as the view “Rotating with a body\'s surface” draws it. “Stop relative to ground” then fills in the burn that ends standing still over it: at 35,786 km above the equator, that is geostationary orbit'],
   ['Separations', 'Flight actions like burns: “Separation at cursor”, or “separate after” a burn. Burns after a separation are fired by the next stage'],
   ['Orbit', 'The orbit at the time cursor about the dominant (or a pinned) body: osculating elements, i.e. the two-body orbit matching this instant, which drift in an N-body flight; the replay\'s real next apsis alongside. The status bar shows the same orbit'],
-  ['Time display', 'Mission elapsed time (T+), UTC or TDB, in View or by tapping the time under the timeline / in the status bar; every point in time follows it. The transfer planner keeps calendar dates, with T+ alongside'],
+  ['Time display', 'Mission elapsed time (T+), UTC or TDB, in Map or by tapping the time under the timeline / in the status bar; every point in time follows it. The transfer planner keeps calendar dates, with T+ alongside'],
 ];
 
 const SEP = new Set(['or', '·', 'none']);
@@ -154,7 +156,7 @@ export class KeysDialog {
     if (!touch) gestures.reverse();
     const keyboard = keyboardSections();
     const ordered = touch ? [...gestures, ...keyboard] : [...keyboard, ...gestures];
-    this.body.replaceChildren(block('How a flight goes', 'k-flying', textRows(FLYING)), ...ordered, block('Panels', 'k-panels', textRows(PANELS)), block('Map markers', 'k-legend', textRows(LEGEND)));
+    this.body.replaceChildren(block('How a flight goes', 'k-flying', textRows(FLYING)), ...ordered, block('Windows', 'k-panels', textRows(PANELS)), block('Map markers', 'k-legend', textRows(LEGEND)));
   }
 
   show(opener?: HTMLElement | null): void {

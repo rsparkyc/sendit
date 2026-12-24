@@ -43,6 +43,9 @@ import { LAGRANGE_NAMES, lagrangeDescription, lagrangePair, lagrangePoints } fro
 import { Hud, type Readout } from './hud';
 import { bodyOrientation, displayPole } from './orientation';
 import { Layout } from './layout';
+import { panelFold } from './folds';
+import { ReadoutsPanel } from './readouts-ui';
+import { TOOLS } from './tools';
 import { installTapLayer } from './tap';
 import { LeaderboardPanel } from './leaderboard-ui';
 import { MapInput } from './map-input';
@@ -211,7 +214,8 @@ const canvas = document.getElementById('view') as HTMLCanvasElement;
 const overlay = document.getElementById('labels') as HTMLElement;
 const hudRoot = document.getElementById('hud') as HTMLElement;
 installTapLayer(); // every button-like control acts once per clean touch tap, even when the browser drops its click
-const layout = new Layout(hudRoot);
+// A first visit shows the readouts and, under them, the mission; whatever opens keeps clear of the body in focus and the selected burn.
+const layout = new Layout(hudRoot, ['readouts', 'mission'], () => mapKeepsClear());
 document.documentElement.classList.toggle('touch', matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -373,14 +377,15 @@ const hud = new Hud(
       { label: 'J2000', t: 0 },
     ],
     spacecraftName: 'Spacecraft',
+    edits: editor,
+    openResults: () => layout.openWindow('results'),
     togglePlay: () => togglePlay(),
     status: (s) => statusOf(s, bodyName, (id) => (orbitSrc ? orbitAbout(orbitSrc, s.t, id, 'equator') : null)),
   },
 );
 // Full screen (#79): a topbar button where the Fullscreen API exists, else (iOS Safari) an Add to Home Screen hint.
 const fullscreenBtn = createFullscreenButton();
-// In the clock row, which has room on a phone: at the topbar's end it wrapped onto a row of its own there.
-if (fullscreenBtn) (layout.topbar.querySelector('.tb-clock') ?? layout.topbar).append(fullscreenBtn);
+if (fullscreenBtn) layout.topbar.append(fullscreenBtn);
 maybeShowInstallHint(hudRoot, layout.topbar);
 
 const tmpState = new Float64Array(6);
@@ -540,14 +545,6 @@ function eventTargets(): string[] {
 const leaderboard = new LeaderboardPanel(store, editor);
 hudRoot.append(leaderboard.dialog);
 hud.addStatusAction(leaderboard.barSubmit);
-// One instance of each panel; the layout puts it in a dock (wide) or a tab (side / sheet).
-layout.add(hud.timePanel, 'time', 'left');
-layout.add(new MissionPanel(ui, leaderboard.missionSubmit).root, 'mission', 'left');
-layout.add(new ResultsPanel(ui).root, 'results', 'left');
-layout.add(leaderboard.root, 'results', 'left');
-layout.add(new StartPanel(ui).root, 'start', 'left');
-layout.add(new VehiclePanel(ui).root, 'vehicle', 'left');
-layout.add(new CraftPanel(ui).root, 'vehicle', 'left');
 const viewSettings = loadViewSettings();
 setDistanceMode(viewSettings.distances);
 setTimeMode(viewSettings.timeMode);
@@ -574,10 +571,6 @@ const viewOptions = new ViewOptions(store, editor, viewSettings, () => {
   trajectoryDirty = true; // the drawn span splits the lines ahead and sets the glow's pulses
   orbitPanel?.schedule();
 });
-layout.add(hud.viewPanel, 'view', 'right');
-layout.add(viewOptions.root, 'view', 'right');
-layout.add(nodesPanel.root, 'nodes', 'right');
-layout.add(eventsPanel.root, 'events', 'right');
 const orbitMass = (t: number): number => {
   const r = bestEstimate(store.get());
   if (!r) return NaN;
@@ -603,9 +596,31 @@ const orbitPanel: OrbitPanel = new OrbitPanel(store, orbitSrc = {
   orientation: (center, t, out) => bodyOrientation(center, t, out),
   stage: (tm) => { const p = store.get().plan; if (!(p.lowerStages?.length)) return null; const k = stageAt(p, tm); const row = stageRows(p)[k]; return row ? { tag: row.tag, name: row.name } : null; },
 });
-layout.add(orbitPanel.root, 'orbit', 'right');
-orbitPanel.onDetails = () => layout.showTab('orbit');
-layout.add(hud.infoPanel, 'view', 'right');
+orbitPanel.onDetails = () => layout.openWindow('orbit');
+
+// The windows and their buttons in the toolbar. Each panel is in one window, named after what it is about.
+const readouts = new ReadoutsPanel(() => ({ s: store.get(), orbit: orbitPanel.last, frame: hud.shown, shownDv: (i) => editor.shownDv(i) }));
+orbitPanel.onOrbit = () => readouts.update();
+store.subscribe(() => readouts.update());
+const startPanel = new StartPanel(ui);
+startPanel.lengthSlot.append(viewOptions.flightLength);
+const page = (...parts: HTMLElement[]) => el('div', { className: 'win-page' }, ...parts);
+const missionPanel = new MissionPanel(ui, leaderboard.missionSubmit);
+layout.addWindow('mission', 'Mission', missionPanel.root, {
+  // As wide as the readouts above it; wider for a mission with variants, whose picker says what each one flies.
+  size: { get w() { return missionById(store.get().missionId)?.variants?.length ? 356 : 280; }, h: 700 },
+  fit: true, side: 'right', tools: [missionPanel.resetBtn],
+});
+store.subscribe((s, p) => { if (s.missionId !== p.missionId) layout.arrange(); });
+layout.addWindow('launch', 'Launch', startPanel.root, { size: { w: 340, h: 760 }, fit: true });
+layout.addWindow('vehicle', 'Vehicle', page(new VehiclePanel(ui).root, panelFold('vehicle-craft', new CraftPanel(ui).root, true)), { size: { w: 360, h: 760 }, fit: true });
+layout.addWindow('burn', 'Burn', nodesPanel.root, { size: { w: 360, h: 2000 }, min: { w: 300, h: 140 }, fit: true });
+layout.addWindow('readouts', 'My readouts', readouts.root, { size: { w: 280, h: 560 }, fit: true, side: 'right', tools: [readouts.chooseBtn], opened: () => readouts.opened() });
+readouts.onResize = () => layout.arrange(); // (the windows below make room)
+layout.addWindow('orbit', 'Orbit', orbitPanel.root, { size: { w: 360, h: 640 }, fit: true, side: 'right' });
+layout.addWindow('results', 'Results', page(new ResultsPanel(ui).root, panelFold('results-events', eventsPanel.root, true), leaderboard.root), { size: { w: 360, h: 760 }, fit: true, side: 'right' });
+layout.addWindow('map', 'Map', page(hud.viewPanel, viewOptions.root, panelFold('map-frame', hud.infoPanel), panelFold('map-time', hud.timePanel), panelFold('map-perf', hud.perfPanel)), { size: { w: 340, h: 760 }, fit: true, side: 'right' });
+for (const t of TOOLS) layout.addTool(t.id === 'planner' ? { ...t, open: () => planner.open() } : t);
 const timeline = new Timeline(store, {
   events: () => listed.filter((x) => !x.distant).map((x) => ({ t: x.ev.t, label: eventMarker(x, bodyName), words: eventWords(x, bodyName), kind: x.failure ? 'failure' : x.role === 'closest' ? 'closest' : 'event' })),
   crossings: () => (viewSettings.showNodes ? crossings.map((c) => ({ t: c.t, ascending: c.ascending, words: `${c.ascending ? 'Ascending' : 'Descending'} node (crosses ${crossingLabel})` })) : []),
@@ -617,10 +632,11 @@ const timeline = new Timeline(store, {
     const p = store.get().plan;
     return p.epoch + snapSeparationTime(p.burns, Math.round(t - p.epoch), Math.round(last - p.epoch), simulationStartOffset(p.start), p.duration);
   },
-  selectSeparation: (j) => { const p = store.get().plan; const sp = p.separations?.[j]; store.set({ selectedSeparation: j, selectedNode: null, ...(sp ? { t: p.epoch + sp.time, paused: true, loadingTarget: p.epoch + sp.time } : {}) }); layout.showTab('nodes'); },
+  selectSeparation: (j) => { const p = store.get().plan; const sp = p.separations?.[j]; store.set({ selectedSeparation: j, selectedNode: null, ...(sp ? { t: p.epoch + sp.time, paused: true, loadingTarget: p.epoch + sp.time } : {}) }); },
+  openBurn: () => layout.openWindow('burn'),
 });
 layout.bottom.prepend(timeline.root);
-// Above the timeline: the orbit at the cursor as one line (wide mode; CSS hides it elsewhere) and the map legend.
+// Above the timeline: the orbit at the cursor as one line, and the map legend.
 const clockBar = new ClockBar(store, {
   lookAtNow: () => lookAt(nowT(store.get())),
   rewind: () => rewindTo(store.get().t - store.get().plan.epoch),
@@ -629,23 +645,11 @@ const clockBar = new ClockBar(store, {
 });
 layout.bottom.prepend(clockBar.root);
 const legend = new MapLegend(store);
-const mapStrip = el('div', { className: 'map-strip' }, orbitPanel.strip, legend.root);
-layout.bottom.prepend(mapStrip);
-// Phones and tablets: the legend lives in the View tab (no map area spent on it); on a desktop, beside the timeline.
-const placeLegend = () => {
-  const target = layout.mode === 'wide' ? mapStrip : viewOptions.root;
-  if (legend.root.parentElement !== target) target.append(legend.root);
-};
-layout.onChange(placeLegend);
-placeLegend();
-// Selecting a node on a phone brings its editor up.
-store.subscribe((s, p) => {
-  if (s.selectedNode !== null && s.selectedNode !== p.selectedNode) layout.showTab('nodes');
-});
+layout.bottom.prepend(el('div', { className: 'map-strip' }, orbitPanel.strip, legend.root));
 
 let viewDirty = true;
 scene.sky.onLoad = () => { viewDirty = true; };
-/** Size the canvas and center the camera's focus in the part of the map no panel covers. */
+/** Size the canvas and center the camera's focus in the part of the map between the bars. */
 function resize(): void {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
@@ -1060,12 +1064,17 @@ function placeTapPop(x: number, y: number): void {
   const W = window.innerWidth;
   const H = window.innerHeight;
   const pw = tapPop.offsetWidth || Math.min(300, W - 16);
-  tapPop.style.left = `${Math.max(8, Math.min(W - pw - 8, x - pw / 2))}px`;
   // Never over the picked point (a second click there must reach the map): above it, or below if no room.
   const h = tapPop.offsetHeight || 80;
   const above = y - h - 20;
   const top = above >= 60 ? above : y + 20;
-  tapPop.style.top = `${Math.max(8, Math.min(H - h - 8, top))}px`;
+  // Clear of the open windows too; with no room for that, of as many as there is, those in front first.
+  const point = { x: x - 8, y: y - 8, w: 16, h: 16 }, wins = layout.windowRects();
+  let at: Rect;
+  do at = clearOf({ x: x - pw / 2, y: top, w: pw, h }, [point, ...wins], { x: 8, y: 8, w: W - 16, h: H - 16 }, 4, 600);
+  while (wins.some((o) => at.x < o.x + o.w && o.x < at.x + at.w && at.y < o.y + o.h && o.y < at.y + at.h) && wins.pop());
+  tapPop.style.left = `${at.x}px`;
+  tapPop.style.top = `${at.y}px`;
 }
 
 const mapInput = new MapInput(canvas, {
@@ -1140,7 +1149,7 @@ function candidatesAt(x: number, y: number, touch: boolean, withBodies: boolean,
   return out;
 }
 
-/** Double click / double tap: focus what is under the pointer (precedence in pick.ts). Never adds or removes anything. */
+/** Double click / double tap: focus what is under the pointer (precedence in pick.ts); a burn or separation also opens the Burn window. Never adds or removes anything. */
 function focusAt(x: number, y: number, touch: boolean, preferKey?: string): void {
   hideTapPop();
   const c = pickTarget(candidatesAt(x, y, touch, true, preferKey));
@@ -1151,6 +1160,7 @@ function focusAt(x: number, y: number, touch: boolean, preferKey?: string): void
     const t = markerTime(c.key);
     if (c.key.startsWith('node:') || c.key.startsWith('burn:')) store.set({ selectedNode: Number(c.key.split(':')[1]) });
     if (c.key.startsWith('sep:')) store.set({ selectedSeparation: Number(c.key.slice(4)), selectedNode: null });
+    if (/^(node|burn|sep):/.test(c.key)) layout.openWindow('burn');
     if (c.key.startsWith('ev:')) store.set({ selectedEvent: Number(c.key.slice(3)) });
     if (t !== null) focusCraftAt(t);
   } else if (c.kind === 'site') {
@@ -1204,7 +1214,27 @@ function focusSite(key: string): void {
   viewDirty = true;
 }
 
-/** The part of the map no dock covers, client px. (`freeRect` gives margins.) */
+/** Screen disc (client px) of body i this frame, or null. */
+function bodyDisc(i: number): { x: number; y: number; r: number } | null {
+  const pr = { x: 0, y: 0 };
+  if (i < 0 || !scene.project(lastFramePos, 3 * i, camera.position, pr)) return null;
+  const d = Math.hypot(lastFramePos[3 * i] - camera.position[0], lastFramePos[3 * i + 1] - camera.position[1], lastFramePos[3 * i + 2] - camera.position[2]);
+  const rc = canvas.getBoundingClientRect();
+  return { x: pr.x + rc.left, y: pr.y + rc.top, r: scene.pixelRadius(BODIES[i].radius, d) };
+}
+/**
+ * What a window that opens by itself should leave in view: the middle of the map with the body in focus (as large as it is
+ * drawn, up to a third of the free width and height: zoomed in, it is everywhere), and the selected burn with its handles.
+ */
+function mapKeepsClear(): Rect[] {
+  const f = freeMap(), i = store.get().selectedNode;
+  const r = Math.max(60, Math.min(f.w / 6, f.h / 3, (store.get().focus >= 0 && bodyDisc(store.get().focus)?.r) || 0) + 12);
+  const out: Rect[] = [{ x: f.x + f.w / 2 - r, y: f.y + f.h / 2 - r, w: 2 * r, h: 2 * r }];
+  const g = i === null ? undefined : nodeGeom.get(i), at = { x: 0, y: 0 };
+  if (g && scene.project(g.pos, 0, camera.position, at)) out.push({ x: at.x - 90, y: at.y - 90, w: 180, h: 180 });
+  return out;
+}
+/** The part of the map between the bars, client px. (`freeRect` gives margins.) */
 function freeMap(): Rect {
   const f = layout.freeRect();
   return { x: f.left, y: f.top, w: window.innerWidth - f.left - f.right, h: window.innerHeight - f.top - f.bottom };
@@ -1473,7 +1503,7 @@ function togglePlay(): void {
   fireNext = false;
   if (!s.paused) return store.set({ paused: true });
   if (flightOver(s, bestEstimate(s))) return store.set({ paused: false });
-  if (errorCount(planErrors(s.plan)) > 0) return store.set({ notice: 'Fix the plan\'s errors (see the nodes / start panels) before flying on.' });
+  if (errorCount(planErrors(s.plan)) > 0) return store.set({ notice: 'Fix the plan\'s errors (see Burn and Launch) before flying on.' });
   if (s.plan.model !== PHYSICS_MODEL || s.plan.data !== fingerprint) return store.set({ notice: versionNotice(s.plan, fingerprint, 'saved') });
   hideTapPop();
   const t = nowT(s);
@@ -1685,7 +1715,7 @@ function pathSpan(i: number, frame: FrameSpec): number {
   return JULIAN_YEAR;
 }
 
-/** Orbit-line visibility per body: the View tab's overrides over the auto rule (orbit-lines.ts). */
+/** Orbit-line visibility per body: the Map window's overrides over the auto rule (orbit-lines.ts). */
 const PARENTS = meta.map((m) => m.parent);
 function pathVisibility(frame: FrameSpec): boolean[] {
   const s = store.get();
@@ -1744,7 +1774,7 @@ function invalidatePaths(): void {
   trajectoryDirty = true;
 }
 
-// The glow traveling along the orbit lines (orbit-glow.ts): "Animate orbits" in the View tab.
+// The glow traveling along the orbit lines (orbit-glow.ts): "Animate orbits" in the Map window.
 const orbitGlow = new OrbitGlow(scene.glow);
 let glowOn = false;
 function applyGlow(): void {
@@ -2318,7 +2348,7 @@ const lockLabels = new LockLabels(overlay, canvas, {
 let lockAreaNow: Rect | null = null;
 layout.onChange(() => { lockAreaNow = null; viewDirty = true; });
 window.addEventListener('resize', () => { lockAreaNow = null; viewDirty = true; });
-/** The part of the map no panel covers. */
+/** The part of the map between the bars. */
 function lockArea(): Rect {
   if (!lockAreaNow) {
     const f = layout.freeRect();
@@ -2814,7 +2844,7 @@ function phaseAt(t: number): string {
  * bound orbit whose period is short against the drawn path (a parking orbit
  * wrapped dozens of times), the revolution last flown (or before the cursor,
  * when it is in the past) and one revolution after it; the rest is drawn faint. "Show all revolutions" in
- * the View panel turns this off.
+ * the Map window turns this off.
  */
 function revolutionWindow(t: number, times: Float64Array | number[], scVisible: boolean): [number, number] {
   const all: [number, number] = [0, times.length - 1];
@@ -3143,6 +3173,11 @@ function tick(now: number): void {
   requestAnimationFrame(tick);
 }
 applyGlow();
+layout.start();
+// A notice stands in the Mission window: it must not go unseen because that is closed.
+const showNotice = () => { if (store.get().notice && !layout.isOpen('mission')) layout.openWindow('mission', false); };
+store.subscribe((s, p) => { if (s.notice !== p.notice) showNotice(); });
+showNotice();
 requestAnimationFrame(tick);
 
 // For automated checks and debugging from the console.
@@ -3301,14 +3336,7 @@ Object.assign(window, {
     /** The label layout's cluster radius in the last frame (px; 22 in touch mode, 7 with a mouse), and its clusters. */
     labelState: () => ({ clusterRadius: labels.clusterRadius, expanded: labels.expanded, clusters: lastLayout.filter((p) => p.clusterSize > 0).map((p) => ({ key: p.key, x: p.x, y: p.y, size: p.clusterSize })) }),
     /** Screen disc (client px) of a body this frame, or null. */
-    bodyDisc(id: string): { x: number; y: number; r: number } | null {
-      const i = BODIES.findIndex((b) => b.id === id);
-      const pr = { x: 0, y: 0 };
-      if (i < 0 || !scene.project(lastFramePos, 3 * i, camera.position, pr)) return null;
-      const d = Math.hypot(lastFramePos[3 * i] - camera.position[0], lastFramePos[3 * i + 1] - camera.position[1], lastFramePos[3 * i + 2] - camera.position[2]);
-      const rc = canvas.getBoundingClientRect();
-      return { x: pr.x + rc.left, y: pr.y + rc.top, r: scene.pixelRadius(BODIES[i].radius, d) };
-    },
+    bodyDisc: (id: string) => bodyDisc(BODIES.findIndex((b) => b.id === id)),
     bodies: BODIES.map((b) => b.id),
     frameKey: () => frameKey(store.get().frame, (i) => BODIES[i].id),
     /** Screen position of the drawn trajectory at mission time t (for tests clicking on it). */

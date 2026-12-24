@@ -3,11 +3,12 @@
  * ascending / descending nodes (equator and the Moon's plane), reference
  * overlays, launch-site markers in the surface frame, the drawn span (picture
  * changes, digest does not), burn arcs, far-side occlusion, the three-level
- * node step buttons, dock resize / collapse / persistence with re-centering,
+ * node step buttons, the focus centered between the bars,
  * the zoomable timeline, and the faint low-orbit trace. Screenshots go to
  * test-results/features/ for a human to look at.
  */
 import { expect, test, type Page } from './test';
+import { openWindow, reveal, windowOf } from './windows';
 import { flyReference } from './flight';
 import { solveGeo } from './geo';
 
@@ -42,13 +43,13 @@ async function fresh(page: Page, mission?: string): Promise<void> {
   await page.goto(`${BASE}/`);
   await settled(page);
   if (mission) {
-    await page.locator('select.mission-select').selectOption(mission, { force: true });
+    await (await reveal(page, 'select.mission-select')).selectOption(mission);
     await settled(page);
   }
 }
 
 async function enter(page: Page, selector: string, value: string): Promise<void> {
-  const i = page.locator(selector);
+  const i = await reveal(page, selector);
   await i.fill(value);
   await i.press('Enter');
 }
@@ -87,7 +88,7 @@ test.describe('desktop', () => {
   test('AN / DN on an inclined parking orbit: equator and the Moon\'s plane; overlays', async ({ page }) => {
     await fresh(page, 'geo-from-leo');
     // The mission now opens at its par site (the equator, no inclination to show): launch from Kourou, as before.
-    await page.selectOption('select[title="Launch site"]', 'kourou');
+    await (await reveal(page, 'select[title="Launch site"]')).selectOption('kourou');
     await settled(page);
     const launchInc = await page.evaluate(() => (window as any).sendit.store.get().replay.result.launch.inclinationDeg);
     const eq = await page.evaluate(() => (window as any).sendit.crossings().map((c: any) => ({ t: c.t, a: c.ascending, i: c.inclinationDeg })));
@@ -105,11 +106,12 @@ test.describe('desktop', () => {
     expect(await pn.count()).toBeGreaterThan(0);
     expect(await pn.count()).toBeLessThanOrEqual(3);
     await expect(page.locator('.label.pnode .text').filter({ hasText: /in \d/ }).first()).toBeAttached();
-    // Events tab lists them, collapsed.
+    // The events list has them, collapsed.
+    await openWindow(page, 'results');
     await expect(page.locator('.plane-list')).toContainText("Nodes on Earth's equator");
     // Overlays on: equator disc and axis; the nodes lie on the disc.
-    await page.locator('#show-equator').check();
-    await page.locator('#show-axis').check();
+    await (await reveal(page, '#show-equator')).check();
+    await (await reveal(page, '#show-axis')).check();
     await page.evaluate(() => {
       const w = (window as any).sendit;
       w.store.set({ focus: w.bodies.indexOf('earth') });
@@ -124,8 +126,11 @@ test.describe('desktop', () => {
     await expect(page.locator('.tap-pop').getByRole('button', { name: 'Add node here' })).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/1b-node-selected.png` });
     // Relative to the Moon's orbital plane.
-    await page.selectOption('.plane-sel', 'moon');
-    await page.locator('#show-target-plane').check();
+    await (await reveal(page, '.plane-sel')).selectOption('moon');
+    await (await reveal(page, '#show-target-plane')).check();
+    // The popover makes way for the window opened next to it.
+    const [pop, map] = [(await page.locator('.tap-pop').boundingBox())!, (await windowOf(page, 'map').boundingBox())!];
+    expect(pop.x >= map.x + map.width || map.x >= pop.x + pop.width || pop.y >= map.y + map.height || map.y >= pop.y + pop.height).toBe(true);
     await page.waitForFunction(() => (window as any).sendit.crossingLabel().includes('Moon'));
     await page.waitForTimeout(300);
     const mo = await page.evaluate(() => (window as any).sendit.crossings().map((c: any) => ({ t: c.t, i: c.inclinationDeg })));
@@ -161,12 +166,12 @@ test.describe('desktop', () => {
     expect(drawn.flown).toBeLessThan(1);
     expect(drawn.arcs[0]).toBe(drawn.flown);
     // Drawn span: four settings, four pictures, one digest (seen in Earth's inertial frame, cursor after the burns).
-    await page.selectOption('select.frame-kind', 'inertial');
+    await (await reveal(page, 'select.frame-kind')).selectOption('inertial');
     await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ t: w.store.get().plan.epoch + 6 * 3600, paused: true }); w.camera.elevation = 0.9; w.camera.setDistance(1.4e8, true); });
     await page.waitForTimeout(800);
     const ends: number[] = [];
     for (const v of ['rev1', 'time', 'all', 'auto']) {
-      await page.selectOption('.span-sel', v);
+      await (await reveal(page, '.span-sel')).selectOption(v);
       if (v === 'time') await enter(page, 'input[title="Days drawn after the last burn"]', '0.25');
       await page.waitForTimeout(400);
       ends.push(await page.evaluate(() => (window as any).sendit.drawn().t));
@@ -176,7 +181,7 @@ test.describe('desktop', () => {
     }
     expect(new Set(ends.map((t) => Math.round(t))).size).toBeGreaterThan(1);
     // Launch sites on the texture: Cape Canaveral (Florida's east coast) and Kourou (north coast of South America).
-    await page.selectOption('select.frame-kind', 'surface');
+    await (await reveal(page, 'select.frame-kind')).selectOption('surface');
     await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ focus: w.bodies.indexOf('earth') }); });
     for (const [id, lat, lon] of [['cape-canaveral', 28.5619, -80.5772], ['kourou', 5.239, -52.7686]] as const) {
       await page.evaluate(([la, lo]) => { const c = (window as any).sendit.camera; c.azimuth = (lo * Math.PI) / 180; c.elevation = (la * Math.PI) / 180; c.setDistance(9.5e6, true); }, [lat, lon]);
@@ -187,7 +192,7 @@ test.describe('desktop', () => {
     }
     await expect(page.locator('.label.site.selected')).toHaveCount(1);
     // Burn arcs and far-side occlusion: the transfer orbit seen past the Earth.
-    await page.selectOption('select.frame-kind', 'inertial');
+    await (await reveal(page, 'select.frame-kind')).selectOption('inertial');
     await page.evaluate(() => { const c = (window as any).sendit.camera; c.elevation = 0.05; c.setDistance(4.5e7, true); const w = (window as any).sendit; w.store.set({ t: w.store.get().plan.epoch + 1700, paused: true }); });
     await page.waitForTimeout(1200);
     await page.screenshot({ path: `${SHOTS}/5-burn-arcs.png` });
@@ -207,10 +212,13 @@ test.describe('desktop', () => {
     await fresh(page, 'geo-from-leo');
     await solveGeo(page);
     await settled(page);
+    await openWindow(page, 'results');
+    await openWindow(page, 'mission');
     const obj = page.locator('.obj').first();
     await expect(obj).toContainText('35,686–35,886 km alt'); // 42,064–42,264 km radius less Earth's reference radius 6,378.1366 km (was the mean radius 6,371 km)
     const status = async () => (await page.locator('.tb-status').textContent()) ?? '';
     const lastPe = async () => (await page.locator('.event-row.k-periapsis').filter({ hasText: 'Periapsis Earth' }).last().locator('.eval').textContent()) ?? '';
+    await openWindow(page, 'results');
     // The groups may be collapsed: open them so the last periapsis row is listed.
     for (let k = 0; k < 10 && (await page.locator('.apsis-group[aria-expanded="false"]').count()) > 0; k++) await page.locator('.apsis-group[aria-expanded="false"]').first().click();
     const num = (t: string, word: string) => new RegExp(`([\\d,]+) km ${word}`).exec(t)?.[1];
@@ -229,8 +237,11 @@ test.describe('desktop', () => {
     console.log(`status: ${st} | last periapsis row: ${pe}`);
     expect(num(st, 'alt')).toBe(num(pe, 'alt'));
     await page.screenshot({ path: `${SHOTS}/12a-distances-alt.png` });
-    await page.selectOption('.dist-sel', 'radius');
+    await (await reveal(page, '.dist-sel')).selectOption('radius');
+    await openWindow(page, 'results');
+    await openWindow(page, 'mission');
     await expect(obj).toContainText('42,064–42,264 km radius');
+    await openWindow(page, 'results');
     await expect(page.locator('.tb-status')).toContainText('km radius');
     for (let k = 0; k < 10 && (await page.locator('.apsis-group[aria-expanded="false"]').count()) > 0; k++) await page.locator('.apsis-group[aria-expanded="false"]').first().click();
     const st2 = await status();
@@ -243,8 +254,8 @@ test.describe('desktop', () => {
   test('Saturn overlays: axis and ring-plane disc', async ({ page }) => {
     await fresh(page);
     await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ focus: w.bodies.indexOf('saturn'), frame: { kind: 'inertial', center: w.bodies.indexOf('saturn') } }); });
-    await page.locator('#show-equator').check();
-    await page.locator('#show-axis').check();
+    await (await reveal(page, '#show-equator')).check();
+    await (await reveal(page, '#show-axis')).check();
     await page.evaluate(() => { const c = (window as any).sendit.camera; c.elevation = 0.35; c.setDistance(4e8, true); });
     await page.waitForTimeout(3000);
     await page.screenshot({ path: `${SHOTS}/7-saturn-overlays.png` });
@@ -256,6 +267,7 @@ test.describe('desktop', () => {
 
   test('node step buttons: three levels each way and zero', async ({ page }) => {
     await fresh(page, 'geo-from-leo');
+    await openWindow(page, 'burn');
     await page.getByRole('button', { name: '+ Node at cursor' }).click();
     await settled(page);
     await enter(page, 'input[title="Prograde delta-v, m/s"]', '0');
@@ -280,7 +292,7 @@ test.describe('desktop', () => {
     await page.locator('.panel.nodes').screenshot({ path: `${SHOTS}/8-node-buttons-desktop.png` });
   });
 
-  test('docks: resize, collapse, persist, reset; the focus re-centers in the free area', async ({ page }) => {
+  test('the focus is centered in the part of the map between the bars', async ({ page }) => {
     await fresh(page);
     const focusX = () => page.evaluate(() => {
       const w = (window as any).sendit;
@@ -290,42 +302,10 @@ test.describe('desktop', () => {
     const freeCx = () => page.evaluate(() => { const f = (window as any).sendit.layout.freeRect(); return (f.left + innerWidth - f.right) / 2; });
     await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ focus: w.bodies.indexOf('earth') }); });
     await page.waitForTimeout(800);
-    const before = await page.locator('.dock.right').boundingBox();
     expect(Math.abs((await focusX()) - (await freeCx()))).toBeLessThan(4);
-    const h = page.locator('.dock.right .dock-resize');
-    const hb = (await h.boundingBox())!;
-    await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(hb.x + hb.width / 2 - 100, hb.y + hb.height / 2, { steps: 5 });
-    await page.mouse.up();
+    await page.setViewportSize({ width: 1500, height: 720 });
     await page.waitForTimeout(800);
-    const after = await page.locator('.dock.right').boundingBox();
-    expect(after!.width).toBeGreaterThan(before!.width + 80);
     expect(Math.abs((await focusX()) - (await freeCx()))).toBeLessThan(4);
-    // Keyboard.
-    await h.focus();
-    await page.keyboard.press('ArrowRight');
-    expect((await page.locator('.dock.right').boundingBox())!.width).toBeLessThan(after!.width);
-    // Collapse a panel by its header; reload keeps the width and the collapse. (Wide mode has one dock, on the right.)
-    await page.locator('.panel.events .sec-title').click();
-    const w1 = (await page.locator('.dock.right').boundingBox())!.width;
-    await page.reload();
-    await settled(page);
-    expect((await page.locator('.dock.right').boundingBox())!.width).toBeCloseTo(w1, 0);
-    await expect(page.locator('.panel.events')).toHaveClass(/collapsed/);
-    await page.screenshot({ path: `${SHOTS}/9-docks-resized.png` });
-    // Collapse the dock to its rail by its toggle; reload keeps it; expand it again.
-    await page.locator('.dock.right .side-toggle').click();
-    await expect(page.locator('#hud')).toHaveAttribute('data-right-collapsed', 'true');
-    expect((await page.locator('.dock.right').boundingBox())!.width).toBeLessThan(80);
-    await page.reload();
-    await settled(page);
-    await expect(page.locator('#hud')).toHaveAttribute('data-right-collapsed', 'true');
-    await page.locator('.dock.right .side-toggle').click();
-    await expect(page.locator('#hud')).toHaveAttribute('data-right-collapsed', 'false');
-    await page.locator('.dock.right .dock-resize').dblclick();
-    expect(Math.abs((await page.locator('.dock.right').boundingBox())!.width - before!.width)).toBeLessThan(2);
-    await page.screenshot({ path: `${SHOTS}/9b-docks-default.png` });
   });
 
   test('timeline: zoom into a burn inside a 10-day flight, scrub to a second, fit all', async ({ page }) => {
@@ -334,7 +314,7 @@ test.describe('desktop', () => {
     await enter(page, 'input[title^="Flight duration"]', '10');
     await settled(page);
     await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
-    await page.selectOption('.tl-presets', 'burn');
+    await (await reveal(page, '.tl-presets')).selectOption('burn');
     const fitBurn = await page.evaluate(() => (window as any).sendit.timeline.window());
     const burn = await page.evaluate(() => { const s = (window as any).sendit.store.get(); return s.replay.result.burns[0].burnTime; });
     console.log(`burn 1 (the upper stage's transfer burn) lasts ${burn.toFixed(0)} s; window ${(fitBurn[1] - fitBurn[0]).toFixed(0)} s`);

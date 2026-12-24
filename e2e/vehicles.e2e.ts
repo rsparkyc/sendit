@@ -15,6 +15,7 @@
  */
 import { flyReference } from './flight';
 import { expect, test, type Page, type Route } from './test';
+import { openWindow, reveal, unfold } from './windows';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -67,18 +68,13 @@ async function fresh(page: Page, mission?: string): Promise<void> {
 }
 
 async function enter(page: Page, selector: string, value: string): Promise<void> {
-  const i = page.locator(selector).first();
+  const i = await reveal(page, selector);
   await i.fill(value);
   await i.press('Enter');
 }
 
 const reserve = async (page: Page) => Number((await page.locator('.upper-reserve').first().textContent())!.split(' m/s')[0].replace(/[^\d.-]/g, ''));
 const chartsDone = (page: Page) => page.waitForFunction(() => [...document.querySelectorAll('.chart')].every((c) => (c as HTMLElement).dataset.complete === 'true'), null, { timeout: 30_000 });
-
-async function openTab(page: Page, name: string): Promise<void> {
-  const tab = page.getByRole('tab', { name });
-  if (await tab.count()) await tab.first().click();
-}
 
 for (const [size, opts] of [['desktop', { viewport: { width: 1440, height: 900 } }], ['phone', PHONE]] as const) {
   test.describe(size, () => {
@@ -88,7 +84,7 @@ for (const [size, opts] of [['desktop', { viewport: { width: 1440, height: 900 }
     test('launch feedback: altitude and azimuth move the upper-stage reserve and the charts; charts set the value', async ({ page }) => {
       const errors = watch(page);
       await fresh(page, 'plane-change'); // Cape Canaveral: its range-safety corridor is the mission's lesson
-      await openTab(page, 'Start');
+      await unfold(await openWindow(page, 'launch'), 'Altitude and azimuth charts');
       await chartsDone(page);
       const lat = await page.evaluate(() => { const m = (window as any).sendit.ascentMetrics; return { alt: m.altChartMs, az: m.azChartMs, first: m.firstPointMs, point: m.pointMs.slice().sort((a: number, b: number) => a - b)[m.pointMs.length >> 1], feedback: m.feedbackMs }; });
       console.log(`${size}: charts alt ${lat.alt.toFixed(0)} ms / az ${lat.az.toFixed(0)} ms (25 + 37 evaluations, first point ${lat.first.toFixed(0)} ms, median evaluation ${lat.point.toFixed(1)} ms in the worker), current ascent ${lat.feedback.toFixed(1)} ms`);
@@ -141,7 +137,7 @@ test.describe.skip('phone, 360 px', () => { // mobile support dropped
     // The vehicle panel is folded on a phone: pick the preset through the select's change event.
     await page.evaluate(() => { const el = document.querySelector('select.vehicle-preset') as HTMLSelectElement; el.value = 'falcon-9'; el.dispatchEvent(new Event('change', { bubbles: true })); });
     await page.evaluate(() => (window as any).sendit.editor.setSpacecraft({ wetMass: 30000, dryMass: 12000, engines: [{ thrust: 200e3, isp: 450 }] }));
-    await openTab(page, 'Start');
+    await openWindow(page, 'launch');
     await expect(page.locator('.ascent-fail')).toHaveCount(0);
     await expect(page.locator('.sc-finishes').first()).toBeAttached();
     await page.locator('.sc-finishes').first().scrollIntoViewIfNeeded();
@@ -161,9 +157,11 @@ test.describe('desktop flows', () => {
   test('a vehicle that cannot reach the chosen orbit says why', async ({ page }) => {
     const errors = watch(page);
     await fresh(page);
-    await page.locator('select.vehicle-preset').selectOption('electron');
+    await openWindow(page, 'launch');
+    await (await reveal(page, 'select.vehicle-preset')).selectOption('electron');
     await expect(page.locator('.ascent-fail')).toContainText('cannot reach the chosen orbit');
     await expect(page.locator('.stack-totals')).toContainText('cannot reach orbit');
+    await openWindow(page, 'launch');
     await page.locator('.launch-box').screenshot({ path: `${SHOTS}/3-cannot-reach-orbit.png` });
     // A light spacecraft makes it: the failure goes away.
     await page.evaluate(() => (window as any).sendit.editor.setSpacecraft({ wetMass: 150, dryMass: 100, engines: [{ thrust: 400, isp: 300 }] }));
@@ -175,6 +173,8 @@ test.describe('desktop flows', () => {
   test('sandbox vehicle editor: build a two-stage vehicle and fly it; undo the edits', async ({ page }) => {
     const errors = watch(page);
     await fresh(page);
+    await openWindow(page, 'launch');
+    await openWindow(page, 'vehicle');
     await expect(page.locator('.stage-card')).toHaveCount(1);
     await page.locator('select[title="Start from a preset spacecraft"]').selectOption('probe');
     await page.getByRole('button', { name: '+ Stage under the spacecraft' }).click();
@@ -193,6 +193,7 @@ test.describe('desktop flows', () => {
     await page.locator('.vehicle').screenshot({ path: `${SHOTS}/4-sandbox-two-stage.png` });
     // Fly: a node on the upper stage.
     await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ t: w.store.get().plan.epoch + 3000 }); });
+    await openWindow(page, 'burn');
     await page.getByRole('button', { name: '+ Node at cursor' }).click();
     await enter(page, 'input[title="Prograde delta-v, m/s"]', '500');
     await settled(page);
@@ -201,10 +202,11 @@ test.describe('desktop flows', () => {
     expect(r.stage).toBe(1);
     expect(r.total).toBeGreaterThan(r.asc + 490);
     await expect(page.locator('.node-row .nstage').first()).toHaveText('S2');
+    await openWindow(page, 'results');
     await expect(page.locator('.dv-total')).toContainText('Δv total');
     await page.screenshot({ path: `${SHOTS}/5-sandbox-flown.png` });
     // Undo back to the spacecraft alone (format 1).
-    for (let k = 0; k < 40; k++) if (await page.getByRole('button', { name: /Undo the last plan edit/ }).isEnabled()) await page.getByRole('button', { name: /Undo the last plan edit/ }).click();
+    for (let k = 0; k < 40; k++) if (await page.locator('.topbar').getByRole('button', { name: /Undo the last plan edit/ }).isEnabled()) await page.locator('.topbar').getByRole('button', { name: /Undo the last plan edit/ }).click();
     expect(await page.evaluate(() => (window as any).sendit.store.get().plan.format)).toBe(1);
     expect(errors).toEqual([]);
   });
@@ -269,13 +271,16 @@ test.describe('geostationary on the vehicle, to the leaderboard', () => {
     await expect(page.locator('.tick.sep')).toHaveCount(1);
     await expect(page.locator('.score')).toContainText('Projected'); // its trims correct errors it has not had yet
     await page.locator('.nodes').screenshot({ path: `${SHOTS}/7-geo-nodes-with-separation.png` });
+    await openWindow(page, 'vehicle');
     await page.locator('.vehicle').screenshot({ path: `${SHOTS}/7b-geo-stack-after-replay.png` });
+    await openWindow(page, 'results');
     await page.locator('.results').screenshot({ path: `${SHOTS}/7c-geo-results.png` });
     const planned = await page.evaluate(() => (window as any).sendit.store.get().replay.result);
     // Delete the separation: the satellite's burn goes back to the upper stage. Undo restores it.
+    await openWindow(page, 'burn');
     await page.locator('.sep-row').getByRole('button', { name: /Delete separation/ }).click();
     await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'S3', 'S3', 'S3']);
-    await page.getByRole('button', { name: /Undo the last plan edit/ }).click();
+    await page.locator('.topbar').getByRole('button', { name: /Undo the last plan edit/ }).click();
     await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'SC', 'SC', 'SC']);
     await settled(page);
     expect(await page.evaluate(() => (window as any).sendit.store.get().replay.result.digest)).toBe(planned.digest);
@@ -284,7 +289,7 @@ test.describe('geostationary on the vehicle, to the leaderboard', () => {
     await settled(page); // the moved separation is a valid plan: it is replayed and settles
     const moved = await page.evaluate(() => (window as any).sendit.store.get().plan.separations[0].time);
     expect(moved).toBeGreaterThan(planned.stages.find((s: any) => s.separatedAt !== null && !s.droppedInAscent).separatedAt);
-    await page.getByRole('button', { name: /Undo the last plan edit/ }).click();
+    await page.locator('.topbar').getByRole('button', { name: /Undo the last plan edit/ }).click();
     await settled(page);
     expect(await page.evaluate(() => (window as any).sendit.store.get().replay.result.digest)).toBe(planned.digest);
     // Drag the separation into the satellite's burn: it snaps to just before or after the burn, a plan with no errors.
@@ -294,7 +299,7 @@ test.describe('geostationary on the vehicle, to the leaderboard', () => {
     expect(snapped <= burn.start || snapped >= burn.end, `snapped to ${snapped}, burn ${burn.start}..${burn.end}`).toBe(true);
     expect(await page.evaluate(() => (window as any).sendit.planErrors())).toEqual([]);
     await settled(page);
-    await page.getByRole('button', { name: /Undo the last plan edit/ }).click();
+    await page.locator('.topbar').getByRole('button', { name: /Undo the last plan edit/ }).click();
     await settled(page);
     expect(await page.evaluate(() => (window as any).sendit.store.get().replay.result.digest)).toBe(planned.digest);
     // Fly it, with the errors its trims were solved against; only then can it be submitted.
@@ -302,6 +307,7 @@ test.describe('geostationary on the vehicle, to the leaderboard', () => {
     await expect(page.locator('.score.success')).toContainText('Δv total');
     const flown = await page.evaluate(() => (window as any).sendit.store.get().replay.result);
     // Submit.
+    await openWindow(page, 'results');
     await page.getByRole('button', { name: 'Submit to leaderboard' }).click();
     const dlg = page.locator('dialog.lb');
     await dlg.locator('#lb-name').fill('Ada');

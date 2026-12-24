@@ -7,6 +7,7 @@
  * Timings are printed; screenshots go to test-results/planner/.
  */
 import { expect, test, type Locator, type Page } from './test';
+import { closeWindow, openWindow, reveal } from './windows';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/planner';
@@ -14,6 +15,7 @@ const SHOTS = 'test-results/planner';
 const MOBILE = false as boolean;
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: these flows run in Chromium and WebKit; Firefox has the smaller smoke.e2e.ts (and CI Linux Firefox has no WebGL)');
+test.use({ windows: ['burn', 'mission'] });
 test.describe.configure({ mode: 'serial' });
 
 const errors: string[] = [];
@@ -254,7 +256,7 @@ test('target this flyby: a lunar transfer burn retargeted to 300 km', async ({ p
 test('campaign: Mars flyby solved through the planner UI as flown, with corrections', async ({ page }) => {
   test.setTimeout(300_000);
   await fresh(page, false);
-  await page.selectOption('select.mission-select', 'mars-flyby');
+  await (await reveal(page, 'select.mission-select')).selectOption('mars-flyby');
   await settled(page);
   const r = await transferFlow(page, 'mars', ['2028-09-01', '2029-03-01', '2029-05-01', '2030-03-01'], 2000, '6-campaign-mars', true);
   const ev = await page.evaluate(() => {
@@ -523,7 +525,8 @@ test('flyby chain: drag a stop or use the arrow keys to reorder; Escape cancels;
 test('flyby chain: square plots at every width, and no body name cut off', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1000 });
   await fresh(page);
-  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  await closeWindow(page, 'burn'); // the planner opens at the left edge, with room for the widest
+  await openWindow(page, 'planner');
   const pl = page.locator('.planner');
   await pl.getByRole('tab', { name: 'Flyby chain' }).click();
   // Enough stops to wrap, inner planets only: an outer one has the page load decades of planet positions.
@@ -657,7 +660,7 @@ test('flyby chain: Earth → Venus → Earth → Earth with a resonant return an
 test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns', async ({ page }) => {
   test.setTimeout(600_000);
   await fresh(page);
-  await page.selectOption('select.mission-select', 'venus-to-mercury');
+  await (await reveal(page, 'select.mission-select')).selectOption('venus-to-mercury');
   await settled(page);
   await page.getByRole('button', { name: 'Transfer planner…' }).click();
   const pl = page.locator('.planner');
@@ -752,7 +755,7 @@ test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns'
 test('flyby chain: Use this chain flies Earth → Venus → Mercury into nodes, on target as planned', async ({ page }) => {
   test.setTimeout(600_000);
   await fresh(page, false);
-  await page.selectOption('select.mission-select', 'venus-to-mercury');
+  await (await reveal(page, 'select.mission-select')).selectOption('venus-to-mercury');
   await settled(page);
   await page.getByRole('button', { name: 'Transfer planner…' }).click();
   const pl = page.locator('.planner');
@@ -808,7 +811,7 @@ test('flyby chain: Use this chain flies Earth → Venus → Mercury into nodes, 
 
 test('porkchop dates follow the mission and its liftoff', async ({ page }) => {
   await fresh(page);
-  await page.selectOption('select.mission-select', 'mars-flyby');
+  await (await reveal(page, 'select.mission-select')).selectOption('mars-flyby');
   await settled(page);
   await page.getByRole('button', { name: 'Transfer planner…' }).click();
   const pl = page.locator('.planner');
@@ -833,7 +836,7 @@ test('check.html still reports PASS', async ({ page }) => {
 test('split across a separation: a departure the upper stage cannot complete, split so the kick stage finishes it', async ({ page }) => {
   test.setTimeout(300_000);
   await fresh(page);
-  await page.selectOption('select.mission-select', 'jupiter-saturn');
+  await (await reveal(page, 'select.mission-select')).selectOption('jupiter-saturn');
   // Not settled(page) here: the mission's own plan (years in the parking orbit, the 200,000-event cap) is the
   // slowest replay in the game, and this test replaces it with the departure below before using any replay.
   // Waiting for it took 20-70 s locally and past 120 s on CI WebKit (#72); the next edit cancels it instead.

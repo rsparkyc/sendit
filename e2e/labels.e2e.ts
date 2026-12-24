@@ -15,6 +15,7 @@ const SHOTS = process.env.LABELS_SHOTS ?? 'test-results/labels';
 const ASSERT = !process.env.LABELS_NO_ASSERT;
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'screenshots in Chromium');
+test.use({ windows: ['burn'] });
 
 async function settled(page: Page): Promise<void> {
   await page.waitForFunction(() => {

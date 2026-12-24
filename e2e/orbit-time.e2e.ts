@@ -10,11 +10,13 @@
  * Screenshots go to test-results/orbit/.
  */
 import { expect, test, type Page } from './test';
+import { openWindow } from './windows';
 import { referenceOf, solveGeo } from './geo';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/orbit';
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: these flows run in Chromium and WebKit; Firefox has the smaller smoke.e2e.ts (and CI Linux Firefox has no WebGL)');
+test.use({ windows: ['burn', 'orbit'] });
 
 function watch(page: Page): string[] {
   const errors: string[] = [];
@@ -45,10 +47,6 @@ const setT = async (page: Page, tm: number) => {
   await page.waitForTimeout(150);
 };
 const orbit = (page: Page) => page.evaluate(() => (window as any).sendit.orbit());
-async function openTab(page: Page, name: string): Promise<void> {
-  const tab = page.getByRole('tab', { name });
-  if (await tab.count()) await tab.first().click();
-}
 
 for (const [size, opts] of [['desktop', { viewport: { width: 1440, height: 900 } }]] as const) {
   test.describe(size, () => {
@@ -58,7 +56,7 @@ for (const [size, opts] of [['desktop', { viewport: { width: 1440, height: 900 }
       test.setTimeout(300_000);
       await fresh(page, 'geo-from-leo');
       await solveGeo(page);
-      await openTab(page, 'Orbit');
+      await openWindow(page, 'orbit');
       const p = await page.evaluate(() => { const s = (window as any).sendit.store.get(); return { burns: s.plan.burns, duration: s.plan.duration }; });
       const times = [p.burns[0].start - 300, p.burns[0].start + p.burns[0].duration + 900, p.burns[1].start - 600, p.duration - 3600];
       const n = (x: string) => Number(x.replace(/,/g, ''));
@@ -84,7 +82,7 @@ for (const [size, opts] of [['desktop', { viewport: { width: 1440, height: 900 }
       await fresh(page, 'geo-from-leo');
       await solveGeo(page);
       const b0 = await page.evaluate(() => (window as any).sendit.store.get().plan.burns[0]);
-      await openTab(page, 'Orbit');
+      for (const id of ['burn', 'results', 'orbit'] as const) await openWindow(page, id);
       await setT(page, b0.start - 300);
       const before = await orbit(page);
       expect(before.body).toBe('earth');
@@ -119,7 +117,7 @@ for (const [size, opts] of [['desktop', { viewport: { width: 1440, height: 900 }
       await page.screenshot({ path: `${SHOTS}/${size}-2-utc.png` });
       // Type a node time in UTC: one minute later than shown.
       await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 1, selectedSeparation: null }));
-      await openTab(page, 'Nodes');
+      await openWindow(page, 'burn');
       const t1 = await page.evaluate(() => (window as any).sendit.nodesOf()[1].node.t);
       const typed = await page.evaluate((x) => (window as any).sendit.fmtTime(x + 60, 1), t1);
       expect(typed).toMatch(/UTC/);
@@ -150,7 +148,7 @@ for (const [size, opts] of [['desktop', { viewport: { width: 1440, height: 900 }
       await settled(page);
       const ca = await page.evaluate(() => { const s = (window as any).sendit.store.get(); return s.replay.result.events.find((e: any) => e.body === 'moon' && e.kind === 'periapsis'); });
       expect(ca).toBeTruthy();
-      await openTab(page, 'Orbit');
+      await openWindow(page, 'orbit');
       const ep = await page.evaluate(() => (window as any).sendit.store.get().plan.epoch);
       await setT(page, ca.t - ep - 1800);
       const o = await orbit(page);

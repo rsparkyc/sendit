@@ -1,12 +1,12 @@
 /**
- * HUD in plain DOM: the status bar (time, play / warp, outcome, key number,
- * shortcut reference), the Time and View panels, the readouts and the loading
+ * HUD in plain DOM: the status bar (time, play / warp, undo, outcome, key number,
+ * shortcut reference), the Time cursor and View panels, the readouts and the loading
  * banner. Controls write to the store; the HUD re-renders from store changes.
  * Per-frame numbers (readouts, perf) come through `frame()`. Where each piece
  * sits on screen is the layout's business (layout.ts).
  */
 import { KeysDialog } from './keys-dialog';
-import { el, fillBodySelect, formatMet, section } from './dom';
+import { el, fillBodySelect, section, setSummary, summaryOf } from './dom';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { frameLabel, frameExplain, type FrameSpec } from './frames';
 import { hasSurfaceFrame } from './orientation';
@@ -15,6 +15,7 @@ import { distanceRow } from './units';
 import type { Status } from './status';
 import { atIgnition, burnsIgnited, flightOver, nowMet } from './flight';
 import { bestEstimate } from './ahead';
+import type { Editor } from './editor';
 import type { AppState, Store } from './store';
 import { WARP_RATES } from './store';
 import { formatCalendar, formatRate, tdbToCalendar, tdbToUtc, utcIsPredicted } from './time';
@@ -40,6 +41,10 @@ export interface HudActions {
   jump(text: string): string | null; // returns an error message or null
   jumpTo(t: number): void;
   presets: { label: string; t: number }[];
+  /** The outcome chip was pressed. */
+  openResults(): void;
+  /** The plan's undo history. */
+  edits: Pick<Editor, 'undo' | 'redo' | 'history' | 'onHistory'>;
   spacecraftName: string | null;
   status(s: AppState): Status;
   /** Fly on from now, or pause. */
@@ -50,6 +55,9 @@ export class Hud {
   readonly timePanel: HTMLElement;
   readonly viewPanel: HTMLElement;
   readonly infoPanel: HTMLElement;
+  readonly perfPanel: HTMLElement;
+  /** Where the focused body and the spacecraft are in the frame in view, as of the last frame drawn. */
+  shown: readonly Readout[] = [];
   readonly keys: HTMLDialogElement;
   private readonly keysDialog: KeysDialog;
   // The Time panel's calendar lines and the status bar's second line are the "other mode" reference (data-time-other):
@@ -58,10 +66,12 @@ export class Hud {
   private readonly utc = el('div', { className: 'utc', dataset: { timeOther: '1' } });
   private readonly tbDate = el('span', { className: 'tb-date', dataset: { timeOther: '1' } });
   private readonly tbMet = el('button', { className: 'tb-met', type: 'button' });
-  private readonly chip = el('span', { className: 'chip' });
+  private readonly chip = el('button', { className: 'chip', type: 'button', title: 'How the flight ends: open Results' });
   private readonly key = el('span', { className: 'tb-key' });
   private readonly warp = el('span', { className: 'warp' });
   private readonly pauseBtn = el('button', { className: 'btn tb-btn', type: 'button' });
+  private readonly undoBtn = el('button', { className: 'btn tb-btn', type: 'button', textContent: '↶', title: 'Undo the last plan edit (Ctrl or ⌘ Z)', ariaLabel: 'Undo the last plan edit' });
+  private readonly redoBtn = el('button', { className: 'btn tb-btn', type: 'button', textContent: '↷', title: 'Redo (Shift Ctrl or ⌘ Z)', ariaLabel: 'Redo the edit' });
   private readonly focusSel = el('select', { title: 'Focus' });
   private readonly kindSel = el('select', { title: 'Frame type', className: 'frame-kind' });
   private readonly centerSel = el('select', { title: 'Frame center' });
@@ -87,10 +97,21 @@ export class Hud {
     this.pauseBtn.onclick = () => actions.togglePlay();
     const help = el('button', { className: 'btn tb-btn tb-help', type: 'button', textContent: '?', title: 'Help: how to fly, shortcuts, gestures (?)', ariaLabel: 'Help and shortcuts' });
     help.onclick = () => this.showKeys(help);
+    const { edits } = actions;
+    this.undoBtn.onclick = () => edits.undo();
+    this.redoBtn.onclick = () => edits.redo();
+    const syncHistory = () => {
+      this.undoBtn.disabled = !edits.history.canUndo;
+      this.redoBtn.disabled = !edits.history.canRedo;
+    };
+    edits.onHistory(syncHistory);
+    syncHistory();
+    this.chip.onclick = () => actions.openResults();
     const status = el('div', { className: 'tb-status', role: 'status' }, this.chip, this.key);
     status.setAttribute('aria-live', 'polite');
     topbar.append(
       el('div', { className: 'tb-clock' }, this.pauseBtn, slower, this.warp, faster),
+      el('div', { className: 'tb-history' }, this.undoBtn, this.redoBtn),
       el('div', { className: 'tb-time' }, el('span', { className: 'tb-now', textContent: 'Now', title: 'The flight’s clock: everything before it has happened. Play and time warp move it; the timeline below only moves the time cursor.' }), this.tbDate, this.tbMet),
       status,
       el('a', { className: 'tb-credits', id: 'image-credits', href: 'credits.html', textContent: 'Credits', title: 'Image credits: sources and licenses of the planet and moon maps and the sky' }),
@@ -110,9 +131,6 @@ export class Hud {
       b.onclick = () => actions.jumpTo(p.t);
       presets.append(b);
     }
-    const help2 = el('button', { className: 'btn small keys-open', type: 'button', textContent: 'Help and shortcuts' });
-    help2.onclick = () => this.showKeys(help2);
-    presets.append(help2);
     this.timePanel = section('Time cursor', 'time', this.date, this.utc, el('label', { className: 'sr-only', htmlFor: 'jump-date', textContent: 'Jump to a TDB date' }), jumpForm, this.jumpError, presets);
     this.jumpInput.id = 'jump-date';
 
@@ -133,11 +151,11 @@ export class Hud {
     const lab = (t: string, s: HTMLSelectElement, cls = '') => el('label', { className: `frow ${cls}` }, el('span', { textContent: t }), s);
     this.viewPanel = section('View', 'view', lab('Focus', this.focusSel), lab('Frame', this.kindSel), lab('Center', this.centerSel, 'center'), lab('Toward', this.secondarySel, 'secondary'), this.frameNote);
 
-    const perfD = el('details', { className: 'perf-d' }, el('summary', { textContent: 'Performance' }), this.perf);
-    this.infoPanel = el('section', { className: 'panel info' }, this.readouts, perfD);
-    this.infoPanel.setAttribute('aria-label', 'Readouts');
+    summaryOf(this.timePanel).dataset.timeOther = '1';
+    this.infoPanel = section('In this frame', 'info', this.readouts);
+    this.perfPanel = section('Performance', 'perf-d', this.perf);
 
-    this.keysDialog = new KeysDialog(() => (help.offsetParent !== null ? help : help2.offsetParent !== null ? help2 : null));
+    this.keysDialog = new KeysDialog(() => help);
     this.keys = this.keysDialog.root;
     overlay.append(this.loading, this.keys);
 
@@ -211,6 +229,7 @@ export class Hud {
     if (!p || s.t !== p.t || s.plan !== p.plan) {
       const cal = formatCalendar(tdbToCalendar(s.t));
       this.date.textContent = `${cal} TDB`;
+      setSummary(this.timePanel, cal.slice(0, 16));
       const u = tdbToUtc(s.t);
       this.utc.textContent = !u ? 'UTC not shown before 1972' : `${formatCalendar(u)} UTC${utcIsPredicted(s.t) ? ' (predicted: no new leap seconds)' : ''}`;
     }
@@ -231,6 +250,7 @@ export class Hud {
 
   /** Per-frame readouts. */
   frame(readouts: Readout[], perf: string): void {
+    this.shown = readouts;
     const html = readouts
       .map(
         (r) =>
@@ -249,6 +269,7 @@ export class Hud {
     }
     if (perf !== this.lastPerf) {
       this.perf.textContent = perf;
+      setSummary(this.perfPanel, perf.split(' · ')[0]);
       this.lastPerf = perf;
     }
   }

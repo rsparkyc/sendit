@@ -7,6 +7,7 @@
  * Mission "plane-change" launches from Cape Canaveral, corridor 35°–120°; the chart spans 18°–137°.
  */
 import { expect, test, type Page } from './test';
+import { openWindow, unfold } from './windows';
 
 const BASE = 'http://localhost:4173';
 test.skip(({ browserName }) => browserName !== 'chromium', 'Chromium only');
@@ -28,8 +29,7 @@ async function setup(page: Page): Promise<void> {
   await settled(page);
   await page.evaluate(() => (window as any).sendit.editor.selectMission('plane-change'));
   await settled(page);
-  const tab = page.getByRole('tab', { name: 'Start' });
-  if (await tab.count()) await tab.first().click();
+  await unfold(await openWindow(page, 'launch'), 'Altitude and azimuth charts');
   await page.waitForFunction(() => [...document.querySelectorAll('.chart')].every((c) => (c as HTMLElement).dataset.complete === 'true'), null, { timeout: 30_000 });
   await page.locator('.az-chart svg').scrollIntoViewIfNeeded();
 }

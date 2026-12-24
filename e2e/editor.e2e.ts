@@ -7,6 +7,7 @@
  * interplanetary coast and printed.
  */
 import { expect, test, type Page } from './test';
+import { openWindow, reveal } from './windows';
 import { flyReference } from './flight';
 import { clickableTrajectoryPoint } from './view';
 import { solveGeo } from './geo';
@@ -69,7 +70,7 @@ async function fresh(page: Page): Promise<void> {
 }
 
 async function enter(page: Page, selector: string, value: string): Promise<void> {
-  const i = page.locator(selector);
+  const i = await reveal(page, selector);
   await i.fill(value);
   await i.press('Enter');
 }
@@ -81,7 +82,7 @@ function moonCa(s: Snapshot): number {
 
 async function lunarSetup(page: Page): Promise<void> {
   // Launch from Kourou into the Moon's plane (liftoff and azimuth from the launch-window helpers, entered by hand).
-  await page.selectOption('select[title="Launch site"]', 'kourou');
+  await (await reveal(page, 'select[title="Launch site"]')).selectOption('kourou');
   await settled(page);
   await enter(page, 'input[title^="Liftoff"]', '2027-01-10 20:23:04');
   await settled(page);
@@ -112,6 +113,7 @@ async function addNodeByClick(page: Page, tMission: number): Promise<void> {
 test('launch from a site: inclination follows azimuth, range safety is enforced', async ({ page }) => {
   await fresh(page);
   const inc = page.locator('.inc-value');
+  await openWindow(page, 'launch');
   await enter(page, 'input[title^="Inertial launch azimuth"]', '90');
   const at90 = await inc.textContent();
   await enter(page, 'input[title^="Inertial launch azimuth"]', '45');
@@ -175,8 +177,9 @@ test('trans-lunar burn tuned into a flyby, then a lunar impact flagged as failur
   console.log('closest lunar approach altitude while tuning (km):', ca.map((x) => (Number.isFinite(x) ? Math.round(x / 1000) : 'none')).join(' -> '));
   expect(moonCa(s)).toBeGreaterThan(100e3);
   expect(moonCa(s)).toBeLessThan(10_000e3);
+  await openWindow(page, 'results');
   await expect(page.locator('.event-row.closest, .event-row.k-periapsis').filter({ hasText: 'Moon' }).first()).toBeVisible();
-  await page.selectOption('select.frame-kind', 'rotating');
+  await (await reveal(page, 'select.frame-kind')).selectOption('rotating');
   await page.evaluate(() => (window as any).sendit.camera.setDistance(1.2e9, true));
   await page.waitForTimeout(600);
   await page.screenshot({ path: `${SHOTS}/2-lunar-flyby.png` });
@@ -195,7 +198,7 @@ test('trans-lunar burn tuned into a flyby, then a lunar impact flagged as failur
 
   // Impact: ignite about 30 s later. Try a few times around that; one of them impacts (the burn has not been flown,
   // so it flies exactly as planned and the search is deterministic).
-  await page.selectOption('select.frame-kind', 'inertial');
+  await (await reveal(page, 'select.frame-kind')).selectOption('inertial');
   const tried: string[] = [];
   for (const ign of ['3049.5', '3044.5', '3054.5', '3039.5', '3059.5', '3034.5', '3064.5']) {
     await enter(page, 'input.met-input', ign);
@@ -205,6 +208,7 @@ test('trans-lunar burn tuned into a flyby, then a lunar impact flagged as failur
   }
   console.log('impact search:', tried.join('; '));
   expect(s.outcome, tried.join('; ')).toBe('impact');
+  await openWindow(page, 'results');
   await expect(page.locator('.outcome.fail')).toContainText('IMPACT');
   await expect(page.locator('.event-row.failure').first()).toContainText('IMPACT');
   await page.locator('.event-row.failure').first().click();
@@ -217,7 +221,7 @@ test('trans-lunar burn tuned into a flyby, then a lunar impact flagged as failur
 
 test('solve the geostationary mission by numeric entry; objectives turn complete', async ({ page }) => {
   await fresh(page);
-  await page.selectOption('select.mission-select', 'geo-from-leo');
+  await (await reveal(page, 'select.mission-select')).selectOption('geo-from-leo');
   await settled(page);
   // The reference approach: the upper stage flies the transfer, a separation drops it, the satellite circularises
   // and trims out the execution errors.
@@ -225,6 +229,8 @@ test('solve the geostationary mission by numeric entry; objectives turn complete
   const L = await page.evaluate(() => (window as any).sendit.store.get().plan.lowerStages.length);
   expect(stages).toEqual([L - 1, L, L, L]);
   await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'SC', 'SC', 'SC']);
+  await openWindow(page, 'results');
+  await openWindow(page, 'mission');
   // Not flown yet: nothing is complete. Flown, with the errors its trims were solved against, it is.
   await expect(page.getByText('MISSION COMPLETE')).toHaveCount(0);
   await expect(page.locator('.obj.ok')).toHaveCount(0);
@@ -273,6 +279,7 @@ test('solve the geostationary mission by numeric entry; objectives turn complete
   await page.screenshot({ path: `${SHOTS}/4-geo-solved.png` });
   // The mission opens in Earth's surface frame: on geostationary orbit the craft holds still over one longitude.
   expect(await page.evaluate(() => (window as any).sendit.store.get().frame.kind)).toBe('surface');
+  await openWindow(page, 'map');
   await expect(page.locator('.frame-note')).toContainText("Rotating with Earth's surface");
   await page.evaluate(() => (window as any).sendit.camera.setDistance(2.2e8, true));
   await page.waitForTimeout(600);
@@ -288,6 +295,7 @@ test('solve the geostationary mission by numeric entry; objectives turn complete
 test('share link reproduces the flight; bad and mismatched links are reported', async ({ page, browser }) => {
   await fresh(page);
   await lunarSetup(page);
+  await openWindow(page, 'burn');
   await page.getByRole('button', { name: '+ Node at cursor' }).click();
   await enter(page, 'input.met-input', '3069.5');
   await enter(page, 'input[title="Prograde delta-v, m/s"]', '3170.25');
@@ -300,6 +308,7 @@ test('share link reproduces the flight; bad and mismatched links are reported', 
   await p2.goto(url);
   const b = await settled(p2);
   expect(b.digest).toBe(a.digest);
+  await openWindow(p2, 'results');
   await expect(p2.locator('.digest')).toContainText(a.digest);
   await p2.screenshot({ path: `${SHOTS}/5-shared-link.png` });
   // Reload keeps work (local storage).
@@ -338,13 +347,14 @@ test('share link reproduces the flight; bad and mismatched links are reported', 
 
 test('2-year interplanetary coast: edit-to-redraw latency', async ({ page }) => {
   await fresh(page);
-  await page.selectOption('select[title="How the flight starts"]', 'state');
+  await (await reveal(page, 'select[title="How the flight starts"]')).selectOption('state');
   await settled(page);
-  await page.selectOption('select[title="Body the orbit is about"]', 'sun');
+  await (await reveal(page, 'select[title="Body the orbit is about"]')).selectOption('sun');
   await enter(page, 'input[title="Periapsis altitude, km"]', '148900000');
   await enter(page, 'input[title="Apoapsis altitude, km"]', '228000000');
   await enter(page, 'input[title^="Flight duration"]', '730');
   let s = await settled(page);
+  await openWindow(page, 'burn');
   await page.getByRole('button', { name: '+ Node at cursor' }).click();
   await enter(page, 'input.met-input', '20d');
   s = await settled(page);
@@ -359,7 +369,7 @@ test('2-year interplanetary coast: edit-to-redraw latency', async ({ page }) => 
     rep.push(s.replayMs);
   }
   console.log(`2-year coast: replay ${median(rep).toFixed(0)} ms median, edit->redraw ${median(lat).toFixed(0)} ms median (max ${Math.max(...lat).toFixed(0)} ms), outcome ${s.outcome}`);
-  await page.selectOption('select.frame-kind', 'barycentric');
+  await (await reveal(page, 'select.frame-kind')).selectOption('barycentric');
   await page.evaluate(() => (window as any).sendit.camera.setDistance(8e11, true));
   await page.waitForTimeout(800);
   await page.screenshot({ path: `${SHOTS}/7-two-year-coast.png` });

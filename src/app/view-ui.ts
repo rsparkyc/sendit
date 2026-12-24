@@ -1,24 +1,28 @@
 /**
- * The "Trajectory and overlays" controls of the View tab: the drawn span
- * after the last burn (with the bright current-revolution option, one
- * control), the flight length (the plan's duration, which is replayed and
- * scored), the ascending / descending node reference plane, and the
- * reference-geometry overlays. Display settings persist (view-settings.ts);
- * the duration is an ordinary plan edit.
+ * What the map draws and how it labels it, for the Map window: distances and
+ * times, how much of the flight path is drawn, the bodies' orbit lines, the
+ * ascending / descending nodes and Lagrange points, and the reference
+ * geometry; each group a fold that says on its line what is set. Display
+ * settings persist (view-settings.ts). `flightLength` (the plan's duration,
+ * replayed and scored: an ordinary plan edit) goes to the Launch window.
  */
-import { el, section, setText, setValue } from './dom';
+import { el, groupParent, section, setText, setValue } from './dom';
+import { keptFold } from './folds';
+import { foldNote } from './planner-widgets';
 import { missionById } from './missions';
 import { BODIES } from './physics';
 import type { AppState, Store } from './store';
 import type { Editor } from './editor';
 import { DAY } from './time';
-import { setDistanceMode } from './units';
+import { onDistanceMode, setDistanceMode } from './units';
 import { onTimeMode, setTimeMode, timeMode } from './timefmt';
 import type { PathMode } from './orbit-lines';
 import { saveViewSettings, type DrawSpan, type ViewSettings } from './view-settings';
 
 export class ViewOptions {
   readonly root: HTMLElement;
+  /** The flight's length: steps, and the mission's maximum. */
+  readonly flightLength: HTMLElement;
   private readonly durText = el('span', { className: 'dur-text' });
   private readonly durNote = el('div', { className: 'hint dur-note' });
   private readonly daysRow: HTMLElement;
@@ -159,27 +163,23 @@ export class ViewOptions {
       s.animateOrbits = this.animate.checked ? 'on' : 'off';
       commit();
     };
-    this.root = section('Trajectory & overlays', 'traj-view',
-      el('label', { className: 'frow' }, el('span', { textContent: 'Distances' }), dist),
-      el('label', { className: 'frow' }, el('span', { textContent: 'Times' }), tm),
-      el('div', { className: 'sub', textContent: 'Drawn after the last burn' }),
-      span, this.daysRow, this.spanNote,
-      el('label', { className: 'check' }, bright, ' Bright: every revolution drawn (else only the one at the cursor)'),
-      el('div', { className: 'sub', textContent: 'Flight length (replayed and scored)' }),
-      durRow, this.durNote,
-      el('div', { className: 'sub', textContent: 'Ascending / descending nodes' }),
-      el('label', { className: 'check' }, nodes, ' Mark AN / DN'), plane, this.nodeSummary,
-      el('div', { className: 'sub', textContent: 'Lagrange points' }),
-      el('label', { className: 'frow' }, el('span', { textContent: 'Show' }), lag),
-      el('label', { className: 'check', title: 'A soft glow travels along each orbit in the direction of motion, slower on longer orbits (display only)' }, this.animate, ' Animate orbits'),
-      this.buildPathList(commit),
-      el('div', { className: 'sub', textContent: 'Reference geometry' }),
-      el('label', { className: 'frow' }, el('span', { textContent: 'Body' }), ob),
-      chk('show-axis', 'showAxis', 'Rotation axis (red north, blue south)'),
-      chk('show-equator', 'showEquator', 'Equatorial plane'),
-      chk('show-target-plane', 'showTargetPlane', 'Node plane disc (when it is an orbital plane)'),
-      el('label', { className: 'frow' }, el('span', { textContent: 'Radius' }), radius), radiusText,
-      el('label', { className: 'frow' }, el('span', { textContent: 'Opacity' }), opacity));
+    const check = (c: HTMLElement, text: string, title = '') => el('label', { className: 'check', title }, c, ` ${text}`);
+    const row = (text: string, c: HTMLElement) => el('label', { className: 'frow' }, el('span', { textContent: text }), c);
+    this.flightLength = el('div', { className: 'flight-length' }, durRow, this.durNote);
+    this.folds = {
+      units: keptFold('map-units', 'Distances and times', true, row('Distances', dist), row('Times', tm)),
+      path: keptFold('map-path', 'Flight path', false, row('After last burn', span), this.daysRow, this.spanNote, check(bright, 'Every revolution bright (else only the one at the cursor)')),
+      points: keptFold('map-points', 'Nodes and Lagrange points', false, check(nodes, 'Mark ascending and descending nodes'), row('Relative to', plane), this.nodeSummary, row('Lagrange', lag)),
+      geometry: keptFold('map-geometry', 'Axes and planes', false, row('Body', ob),
+        chk('show-axis', 'showAxis', 'Rotation axis (red north, blue south)'),
+        chk('show-equator', 'showEquator', 'Equatorial plane'),
+        chk('show-target-plane', 'showTargetPlane', 'Node plane disc (when it is an orbital plane)'),
+        row('Radius', radius), radiusText, row('Opacity', opacity)),
+    };
+    const { units, path, points, geometry } = this.folds;
+    this.root = section('Map display', 'traj-view', units, path, this.buildPathList(commit, check(this.animate, 'Animate orbits', 'A soft glow travels along each orbit in the direction of motion, slower on longer orbits (display only)')), points, geometry);
+    onDistanceMode(() => this.sync());
+    onTimeMode(() => this.sync());
     store.subscribe((st, p) => {
       if (st.plan !== p.plan || st.missionId !== p.missionId || st.replay !== p.replay || st.fmt !== p.fmt) this.sync();
     });
@@ -192,16 +192,19 @@ export class ViewOptions {
     this.animate.checked = on;
   }
 
+  private readonly folds: Record<'units' | 'path' | 'points' | 'geometry', HTMLDetailsElement>;
   private readonly radiusText: HTMLElement;
   private readonly pathRows: { id: string; state: HTMLElement; buttons: HTMLButtonElement[] }[] = [];
-  private readonly pathSummary = el('span', { className: 'path-summary' });
+  private pathFold!: HTMLDetailsElement;
+  /** The list in parts: the Sun's own, then each planet's moons. */
+  private readonly pathGroups: { fold: HTMLDetailsElement; rows: number[] }[] = [];
   private pathAuto: readonly boolean[] = [];
 
-  /** "Orbit lines": per body, Auto / Show / Hide (orbit-lines.ts), in a collapsed list. */
-  private buildPathList(commit: () => void): HTMLElement {
+  /** "Orbit lines": per body, Auto / Show / Hide (orbit-lines.ts): the planets, then each one's moons folded away. */
+  private buildPathList(commit: () => void, animate: HTMLElement): HTMLElement {
     const modes = this.settings.pathModes;
-    const list = el('div', { className: 'path-list' });
-    for (const bd of BODIES) {
+    const parts = new Map<number, { list: HTMLElement; rows: number[] }>();
+    BODIES.forEach((bd, i) => {
       const state = el('span', { className: 'path-state hint' });
       const buttons = (['auto', 'show', 'hide'] as const).map((m) => {
         const b = el('button', { type: 'button', className: 'btn small path-mode', textContent: m === 'auto' ? 'Auto' : m === 'show' ? 'Show' : 'Hide', title: `${bd.name}'s orbit line: ${m === 'auto' ? 'drawn when relevant to the mission and view' : m === 'show' ? 'always drawn' : 'never drawn'}` });
@@ -215,17 +218,27 @@ export class ViewOptions {
         return b;
       });
       this.pathRows.push({ id: bd.id, state, buttons });
-      list.append(el('div', { className: 'path-row', dataset: { body: bd.id } }, el('span', { className: 'path-name' }, bd.name, ' ', state), el('div', { className: 'path-seg', role: 'group' }, ...buttons)));
-    }
+      const of = groupParent(i);
+      let part = parts.get(of);
+      if (!part) parts.set(of, (part = { list: el('div', { className: 'path-list' }), rows: [] }));
+      part.rows.push(i);
+      part.list.append(el('div', { className: 'path-row', dataset: { body: bd.id } }, el('span', { className: 'path-name' }, bd.name, ' ', state), el('div', { className: 'path-seg', role: 'group' }, ...buttons)));
+    });
+    const groups = [...parts].sort(([a], [b]) => a - b).map(([of, { list, rows }]) => {
+      const f = of < 0 ? keptFold('orbits-sun', 'Around the Sun', false, list) : keptFold(`orbits-${BODIES[of].id}`, `Around ${BODIES[of].name}`, false, list);
+      this.pathGroups.push({ fold: f, rows });
+      return f;
+    });
     const reset = el('button', { type: 'button', className: 'btn small path-reset', textContent: 'All to Auto', title: 'Clear every orbit-line override' });
     reset.onclick = () => {
       for (const k of Object.keys(modes)) delete modes[k];
       commit();
       this.syncPaths();
     };
-    const det = el('details', { className: 'path-lines' }, el('summary', {}, 'Orbit lines ', this.pathSummary), list, reset);
+    this.pathFold = keptFold('map-orbits', 'Orbit lines', false, animate, ...groups, reset);
+    this.pathFold.classList.add('path-lines');
     this.syncPaths();
-    return det;
+    return this.pathFold;
   }
 
   /** The auto rule's current result per body (BODIES order), for the list's labels. */
@@ -238,15 +251,18 @@ export class ViewOptions {
   private syncPaths(): void {
     const modes = this.settings.pathModes;
     let drawn = 0, overrides = 0;
+    const isOn: boolean[] = [];
     this.pathRows.forEach((r, i) => {
       const m: PathMode = modes[r.id] ?? 'auto';
       if (m !== 'auto') overrides++;
       const on = m === 'show' || (m === 'auto' && !!this.pathAuto[i]);
       if (on) drawn++;
+      isOn.push(on);
       for (const b of r.buttons) b.setAttribute('aria-pressed', String(b.dataset.mode === m));
       setText(r.state, m === 'auto' ? (on ? '· shown' : '· hidden') : '');
     });
-    setText(this.pathSummary, `(${drawn} drawn${overrides ? `, ${overrides} set by hand` : ''})`);
+    for (const g of this.pathGroups) foldNote(g.fold, `${g.rows.filter((i) => isOn[i]).length} of ${g.rows.length} drawn`);
+    foldNote(this.pathFold, `${drawn} drawn${overrides ? `, ${overrides} set by hand` : ''}`);
   }
   private readonly radiusInput: HTMLInputElement;
 
@@ -288,6 +304,11 @@ export class ViewOptions {
   private sync(): void {
     const st = this.store.get();
     this.daysRow.hidden = this.settings.span !== 'time';
+    const v = this.settings;
+    foldNote(this.folds.units, `${v.distances === 'alt' ? 'Altitude' : 'Radius'}, ${{ met: 'T+', utc: 'UTC', tdb: 'TDB' }[v.timeMode]}`);
+    foldNote(this.folds.path, { auto: 'Auto', rev1: '1 revolution', rev3: '3 revolutions', time: `${v.spanDays} d`, all: 'Everything' }[v.span] + (v.brightAll ? ', all bright' : ''));
+    foldNote(this.folds.points, [v.showNodes ? 'AN / DN' : 'No AN / DN', v.lagrange === 'off' ? '' : 'L1–L5'].filter(Boolean).join(', '));
+    foldNote(this.folds.geometry, [v.showAxis && 'axis', v.showEquator && 'equator', v.showTargetPlane && 'node plane'].filter(Boolean).join(', ') || 'None drawn');
     const max = this.maxDuration();
     setText(this.durText, `${(st.plan.duration / DAY).toFixed(2)} d${max ? ` / ${(max / DAY).toFixed(1)} max` : ''}`);
     setText(this.durNote, max ? 'Capped by the mission maximum. An objective that needs time in orbit needs the flight to run long enough.' : 'Sandbox: no limit (long flights take longer to replay).');

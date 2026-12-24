@@ -2,21 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { groupApsides } from './editor-ui';
 import type { ListedEvent } from './events-view';
-import { modeFor } from './layout';
 import { explainError } from './leaderboard-layer';
-
-describe('layout modes', () => {
-  it('picks wide, side or sheet from the viewport', () => {
-    expect(modeFor(1280, 720)).toBe('wide');
-    expect(modeFor(1920, 1080)).toBe('wide');
-    expect(modeFor(1024, 768)).toBe('side');
-    expect(modeFor(1180, 820)).toBe('side');
-    expect(modeFor(844, 390)).toBe('side');
-    expect(modeFor(390, 844)).toBe('sheet');
-    expect(modeFor(360, 640)).toBe('sheet');
-    expect(modeFor(820, 1180)).toBe('sheet');
-  });
-});
 
 const ev = (index: number, kind: string, body: string, altitude: number, failure = false): ListedEvent =>
   ({ index, role: 'event', failure, ev: { t: index * 100, kind, body, altitude, speed: 7800 } }) as unknown as ListedEvent;

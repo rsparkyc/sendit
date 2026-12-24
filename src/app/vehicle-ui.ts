@@ -17,9 +17,11 @@
  *    range-safety corridor), computed in ascent-worker.ts point by point.
  *    Tap or drag a chart to set the value (committed on release).
  */
+import { keptFold } from './folds';
+import { foldNote } from './planner-widgets';
 import { bestEstimate } from './ahead';
 import { flightOver, progressKey } from './flight';
-import { el, esc, section, setSummary, setText } from './dom';
+import { el, esc, section, setText } from './dom';
 import { parseDecimal } from './decimal';
 import type { UiContext } from './editor-ui';
 import { stageChip } from './palette';
@@ -119,7 +121,7 @@ export class VehiclePanel {
       x.classList.toggle('flown-lock', s.now !== null);
     }
     setText(this.note, locked
-      ? `This mission fixes the vehicle${cat ? `: ${cat.name}` : ''} with its spacecraft on top. You choose the site, azimuth and parking altitude (Start); the ascent is paid for in upper-stage propellant (and the spacecraft's, if the lower stages fall short).`
+      ? `This mission fixes the vehicle${cat ? `: ${cat.name}` : ''} with its spacecraft on top. You choose the site, azimuth and parking altitude (Launch); the ascent is paid for in upper-stage propellant (and the spacecraft's, if the lower stages fall short).`
       : rows.length === 1 ? 'Spacecraft only: it is delivered free to the parking orbit (no ascent is charged). Pick a vehicle preset or add a stage to fly a launch vehicle.' : `${cat ? cat.name : 'Custom vehicle'}: the lower stages fly the ascent (computed, not flown), and the spacecraft finishes it on its own propellant if they fall short; burns after insertion use the lowest remaining stage.`);
     // Totals.
     const budget = rows.reduce((x, y) => x + y.deltaV, 0);
@@ -128,7 +130,6 @@ export class VehiclePanel {
       `<div class="kv"><span>Total budget (ideal, from the pad)</span><b class="budget-total">${fmtDv(budget)}</b></div>` +
       (ok ? `<div class="kv"><span>Ascent needs</span><b>${fmtDv(ok.deltaV)} · reaches orbit on ${esc(rows[ok.upperStage]?.tag ?? '')}</b></div>` : a && !a.ok ? `<div class="kv bad"><span>Ascent</span><b>cannot reach orbit</b></div>` : '') +
       (r ? `<div class="kv"><span>${projected ? 'Projected' : 'Flown (replay)'}</span><b>ascent ${fmtDv(r.ascent?.deltaV ?? 0)} + flight ${fmtDv(r.deltaV)} = ${fmtDv(r.totalDeltaV)}</b></div>` : '');
-    setSummary(this.root, `${cat ? cat.name : rows.length === 1 ? 'Spacecraft only' : 'Custom vehicle'} · budget ${fmtDv(budget)}${ok ? ` · ascent ${fmtDv(ok.deltaV)}` : ''}`);
     // Stack, top (spacecraft) first in the DOM, so it reads as a rocket: stage 1 at the bottom.
     const k = JSON.stringify([locked, plan.lowerStages, plan.spacecraft, distanceMode()]);
     const focused = this.stack.contains(document.activeElement);
@@ -168,7 +169,7 @@ export class VehiclePanel {
       `<span title="Ideal delta-v of the full stage with everything above it as payload">Δv ${fmtDv(row.deltaV)}</span>`;
     const card = el('div', { className: `stage-card${row.isSpacecraft ? ' sc' : ''}`, dataset: { stage: String(k) } }, head, figs, el('div', { className: 'stage-live' }));
     if (locked || row.isSpacecraft) {
-      if (row.isSpacecraft && !locked) card.append(el('div', { className: 'hint', textContent: 'Edit the spacecraft in the Spacecraft panel.' }));
+      if (row.isSpacecraft && !locked) card.append(el('div', { className: 'hint', textContent: 'Edit the spacecraft under Spacecraft, below.' }));
       return card;
     }
     // Sandbox editor for a lower stage.
@@ -216,6 +217,7 @@ export class LaunchFeedback {
   private readonly breakdown = el('div', { className: 'ascent-breakdown' });
   private readonly altChart = el('div', { className: 'chart alt-chart' });
   private readonly azChart = el('div', { className: 'chart az-chart' });
+  private readonly charts = keptFold('launch-charts', 'Altitude and azimuth charts', false, this.altChart, this.azChart);
   private worker: Worker | null = null;
   private nextId = 1;
   private readonly series: Record<'alt' | 'az', Series> = { alt: { xs: [], pts: [], id: 0, t0: 0 }, az: { xs: [], pts: [], id: 0, t0: 0 } };
@@ -224,7 +226,8 @@ export class LaunchFeedback {
   private dragging: { kind: 'alt' | 'az'; x: number } | null = null;
 
   constructor(private readonly ctx: UiContext) {
-    this.root.append(this.breakdown, this.altChart, this.azChart);
+    this.root.append(this.breakdown, this.charts);
+    foldNote(this.charts, 'What other launches would leave');
     this.wireChart(this.altChart, 'alt');
     this.wireChart(this.azChart, 'az');
     // Start the worker now: its first job then does not pay for loading the module.

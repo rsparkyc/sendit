@@ -491,14 +491,30 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   once every burn flown is known.
 - Panels: `editor-ui.ts` (plain DOM, built once and updated in place from the store;
   helpers in `dom.ts`), events filtering in `events-view.ts`, editing actions in `editor.ts`.
-- **Layout** (`layout.ts`): one instance of every panel, the same tabs in every mode. On a
-  desktop (>= 1200 x 600) a single dock on the right (27 % of the width, 360-460 px,
-  resizable, collapsible to a rail of tabs, all persisted) holds the tabs: Nodes (node list,
-  selected node's editor, events and the full Orbit readout, next to the map), Mission and
-  Start (set once), Results and View. The orbit at the time cursor is also a one-line strip
-  marked "At cursor" above the timeline; the Results panel shows the final orbit and each
-  objective's evidence. Map share with a node selected (grid sample, Chromium): 1280 x 720
-  59 %, 1440 x 900 62 %, 1920 x 1080 67 % (two docks before: 51 / 54 / 64 %).
+- **Layout** (`layout.ts`): the map, between four bars: status (time, play, undo / redo, outcome) on top, the
+  toolbar at the right, and the orbit at the time cursor as one line, the clock bar and the timeline below. Everything
+  else is in a window over the map that a toolbar button (`tools.ts`, `toolbar.ts`) opens and closes:
+
+  | Window | In it |
+  | --- | --- |
+  | Mission | picker, briefing, rules, objectives, score, submit |
+  | Launch | start kind, site, liftoff, azimuth, parking orbit, what the launch costs; the flight's length |
+  | Vehicle | the stack, stage by stage; the spacecraft |
+  | Burn | burns and separations, the selected burn's editor |
+  | Transfer | the planner |
+  | My readouts | only the numbers the player picked |
+  | Orbit | every number about the orbit at the time cursor |
+  | Results | how the flight ends, evidence, Δv, share link; events; leaderboard |
+  | Map | focus and frame, then folds: distances and times, flight path, orbit lines, nodes and Lagrange points, axes and planes, positions in the frame, date, performance |
+
+  A window opens where it covers neither the body in focus nor another window while there is room (`float-geom.ts`
+  `placeRect`), until the player moves it. What is open, where, and the folds (`folds.ts`) are remembered; "Tidy up"
+  goes back to a first visit's arrangement (My readouts and Mission). Selecting a burn opens nothing; double-clicking
+  one opens Burn.
+- **Readouts** (`readouts.ts`, `readouts-ui.ts`): one list of every number about the flight, with its name, group and
+  how it is read from the state. My readouts shows the ones picked with Choose; the Orbit window takes its rows
+  from the same list. They read what the Orbit panel and the replay have already worked out. Add a feature's
+  numbers here, not as a panel.
 - **Map colors and shapes** (`palette.ts`, with a legend next to the timeline): trajectory
   green up to now, purple ahead with no further burns, blue as planned from the
   first burn ahead on, inside a lighter blue error band, and a purple one around the coast while a burn is being tracked (see "What is ahead of now"); burns drawn thick in the color of the
@@ -589,7 +605,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - **Number formats** (`numfmt.ts`): one precision per quantity. Budgets, limits and totals in
   whole m/s; a single burn's Δv to 0.1 m/s; masses in kg (t from 100 t); site names shortened
   without their parenthetical, the full name in the title and under the site selector. The
-  Start panel's first line says what the launch leaves for the flight and what it costs or
+  Launch window's first line says what the launch leaves for the flight and what it costs or
   saves in ascent Δv against the mission's reference launch.
 - **Correcting the course** (the planner's "Correct course" tab: `course-ui.ts`, `planner-core.ts` `correction`, #207; also
   opened from the clock bar and from a flown burn). It works out *one* correction, from the best estimate, at the time
@@ -606,7 +622,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     accurately (under 2σ of its cutoff error), or it would hardly help yet because tracking does not know enough. Only the last can
     be added anyway.
   - A planned burn between now and the pass (a chain's burn after a flyby) is aimed again instead of adding another.
-- **Planner** (`planner-ui.ts`, a window over the map opened from the nodes panel; the map, its gizmo, the clock and
+- **Planner** (`planner-ui.ts`, a window over the map; the map, its gizmo, the clock and
   the keyboard shortcuts keep working around it, and Escape in it closes it):
   porkchop heatmap (viridis, contours, Type I/II boundary, real-date axes; tap, drag or
   hover to read, release to select), launch opportunities into a plane containing the
@@ -619,7 +635,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   scoring replay. A burn put in the plan is brought into view on the map; a result for an earlier version of the plan
   says so and offers to work it out again.
 - **Windows** (`float-window.ts`, geometry in `float-geom.ts`, look and controls in `window.css`): one kind of window
-  over the map, used by undocked panels and by features (`layout.addWindow`; the planner is the first). It is dragged
+  over the map, for every panel (`layout.addWindow`). It is dragged
   by its title bar, resized, collapsed, made more or less see-through, kept on screen, and remembered. Windows are gray;
   color is for the flight. New windows use `window.css`'s variables (spacing, type sizes, surfaces, edges) and its
   `ui-` controls.
@@ -682,7 +698,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   before a replay what the ascent leaves each stage and what the nodes ask of it, after it what each used
   and has left. Read-only in a mission; in Sandbox a full editor (presets, a spacecraft alone delivered
   free to orbit, add / remove / reorder stages, masses and engines), every change undoable.
-- **Launch feedback** (in the Start panel): the ascent's required delta-v and its breakdown, which stage
+- **Launch feedback** (in the Launch window): the ascent's required delta-v and its breakdown, which stage
   reaches orbit and what the upper stage has left at insertion (or why the vehicle cannot reach the
   orbit), and two charts of upper-stage delta-v left against parking altitude and against azimuth (with
   each azimuth's inclination and the site's range-safety corridor), computed in `ascent-worker.ts`. Tap
@@ -694,9 +710,9 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   and the free-orbit start preview come from the same code (`orbitAbout`, `osculating`).
 - **Time display** (`timefmt.ts`, persisted with the view settings): every point in time is shown as
   mission elapsed time (T+ from liftoff or the plan start), UTC (marked * where leap seconds are
-  predicted) or TDB, chosen in View or by tapping the time under the timeline or in the status bar
-  (MET → UTC → TDB). Durations are never converted. Exceptions: the status bar's second line, the Time
-  panel and the node editor's "Absolute / Mission elapsed" row show the other form on purpose, and the
+  predicted) or TDB, chosen in the Map window or by tapping the time under the timeline or in the status bar
+  (MET → UTC → TDB). Durations are never converted. Exceptions: the status bar's second line, the Map window's
+  date and the node editor's "Absolute / Mission elapsed" row show the other form on purpose, and the
   transfer planner keeps calendar dates (UTC, or TDB in TDB mode) with T+ alongside.
   `e2e/times.e2e.ts` audits the rendered text in every mode.
 - **Map labels** (`label-layout.ts`, pure; `labels.ts` applies it): priority by kind, raised for the
@@ -749,10 +765,10 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - Viewer pieces: `frames.ts`, `paths.ts`, `scene.ts`, `labels.ts`, `hud.ts`, `camera.ts`, `time.ts`.
 
 Keys (the in-app "Help and shortcuts" dialog, `?`, lists the same, with the map legend and the
-panels): Space plays and pauses the flight, `,` and `.` change warp, J and K move the time cursor, T brings it back to now. With a node selected: W/S prograde, D/A
+windows): Space plays and pauses the flight, `,` and `.` change warp, J and K move the time cursor, T brings it back to now. With a node selected: W/S prograde, D/A
 normal, E/Q radial (Alt, none, Shift: the small, medium, large step, 0.1, 1, 10 m/s and 1 s, 1 min, 10 min for time), `[` `]` move it in time, Delete
 removes it, Esc clears the selection, N (or Enter) adds a node at the picked trajectory point or else at the time cursor. Ctrl/Cmd Z undoes any plan edit and Shift Ctrl/Cmd Z (or Ctrl Y) redoes it
-(`history.ts`: a drag or a burst of step clicks on one value is one step); the nodes panel has Undo / Redo buttons.
+(`history.ts`: a drag or a burst of step clicks on one value is one step); the status bar has Undo / Redo buttons.
 
 Adding a node is select-then-confirm, the same on desktop and touch: a click or tap on the trajectory picks that point
 (the time cursor moves there, its readout pops up) and "Add node here", N or Enter adds it. A click never adds a node by

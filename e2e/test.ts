@@ -4,6 +4,7 @@
  * by the replay client) (a test that breaks the core on purpose adds the annotation 'core-errors-expected').
  * Specs import from here instead of '@playwright/test'.
  */
+import type { WindowId } from './windows';
 import { test as base, expect, type BrowserContext, type ConsoleMessage } from '@playwright/test';
 
 export * from '@playwright/test';
@@ -84,11 +85,23 @@ async function stillOrbits(ctx: BrowserContext): Promise<void> {
   });
 }
 
-export const test = base.extend<{ coreHealthy: void; orbitGlow: boolean }, { webkitUnloadFilter: void }>({
+/** Have these windows open on every load that finds no saved arrangement (specs clear the storage), each where it opens by itself. */
+export async function startWithWindows(ctx: Pick<BrowserContext, 'addInitScript'>, open: readonly WindowId[]): Promise<void> {
+  await ctx.addInitScript((ids) => {
+    try {
+      if (localStorage.getItem('sendit.windows.v1') === null) localStorage.setItem('sendit.windows.v1', JSON.stringify(Object.fromEntries(ids.map((id, i) => [id, { open: true, z: i + 1 }]))));
+    } catch { /* no storage on this page */ }
+  }, open);
+}
+
+export const test = base.extend<{ coreHealthy: void; orbitGlow: boolean; windows: readonly WindowId[] | null }, { webkitUnloadFilter: void }>({
   /** The app's default for "Animate orbits" instead of off (the spec about it). */
   orbitGlow: [false, { option: true }],
-  context: async ({ context, orbitGlow }, use) => {
+  /** The windows open at the start, for specs about what is in them; null: a first visit's. */
+  windows: [null, { option: true }],
+  context: async ({ context, orbitGlow, windows }, use) => {
     if (!orbitGlow) await stillOrbits(context);
+    if (windows) await startWithWindows(context, windows);
     await use(context);
   },
   webkitUnloadFilter: [
