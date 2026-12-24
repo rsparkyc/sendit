@@ -1,7 +1,8 @@
 /**
  * Historical missions: pre-built, view-only reconstructions of real
  * gravity-assist tours, flown by the game's own (unchanged) physics. The
- * plans were solved offline (test/historical-solve.test.ts) and ship as
+ * plans were solved offline (test/historical-solve.test.ts the designs,
+ * test/historical-repair.test.ts the flights with burn errors) and ship as
  * encoded plan strings in data/historical-plans.json; nothing is solved at
  * runtime. They are not missions with objectives and are never scored.
  *

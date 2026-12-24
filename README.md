@@ -398,10 +398,10 @@ historical mission only if it carries the exact pre-built plan; anything else op
 `hypothetical: true` in `HISTORICAL_FACTS` lists them under "Hypothetical missions" and labels
 them "(hypothetical)" and "never flown". So far one: the Earth–Moon L1 station. Falcon 9 from
 Cape Canaveral, the upper stage's translunar injection timed so the coast passes through L1
-(3.3 days), a 762 m/s insertion by the 6.5 t probe matching L1's velocity, then 60 days held
-there with daily trims on a 220 N thruster (about 3.1 m/s in all, almost all of it in the first
-week, while the 300 km arrival error is trimmed out; then millimetres per second a day, within
-about 2.5 km of the point). L1 is an equilibrium of the elliptic three-body problem, so the
+(3.3 days), a course correction of about 9.5 m/s for the injection's error, a 762 m/s insertion by the
+6.5 t probe matching L1's velocity, then 60 days held there with daily trims on a 220 N thruster
+(about 4.4 m/s in all, almost all of it in the first ten days, while the 300 km arrival error is
+trimmed out; then millimetres per second a day, within about 3 km of the point). L1 is an equilibrium of the elliptic three-body problem, so the
 Moon's eccentric orbit costs nothing; the trims fight the Sun and the point's instability.
 `SOLVE_L1=1 pnpm vitest run test/l1-solve.test.ts` solves it (`test/helpers/l1-solve-run.ts`);
 `test/historical.test.ts` checks the digest, the distance from L1 (`test/helpers/l1-point.ts`,
@@ -423,11 +423,19 @@ the map markers' L1) and the trim budget.
      B-plane point at the historical periapsis time. MESSENGER ends with a retrograde insertion
      burn into a 200 × 15 193 km polar-ish orbit at Mercury.
   3. `SOLVE_HISTORICAL=1 ONLY=messenger|parker pnpm vitest run test/historical-solve.test.ts`
-     writes `src/mission/data/historical-plans.json` (encoded plan, replay digest, achieved
-     encounters). `test/historical.test.ts` replays each plan and checks the digest and that every
-     flyby is within a day of the historical date.
-- **A physics or ephemeris change** changes these replays like any other: re-run the solver (the
-  plan strings carry the physics model and data fingerprint).
+     writes the design, whose burns are exact, to `test/fixtures/historical-designs.json` (encoded plan,
+     achieved encounters).
+  4. `REPAIR_HISTORICAL=1 ONLY=messenger|parker|l1-station pnpm vitest run test/historical-repair.test.ts`
+     flies the design with the model's burn errors and navigates it leg by leg as the real missions
+     were: before each trim or deep-space manoeuvre, what is left of the leg is solved again for the least
+     Δv that brings position and velocity back to the design before the next encounter
+     (`test/helpers/historical-repair-run.ts`). It writes the finished flight, seeds included, to
+     `src/mission/data/historical-plans.json`. This costs about 75 m/s for MESSENGER and 33 m/s for Parker, most
+     of it for the solid kick stage's error. `test/historical.test.ts` replays each plan and checks the
+     digest, that every flyby is within a day of the historical date, that propellant is left, and
+     MESSENGER's final orbit.
+- **A physics or ephemeris change** changes these replays like any other: run step 4 again, and the solver first when
+  more than the burn errors changed (the plan strings carry the physics model and data fingerprint).
 
 ## Flight-plan editor (`src/app/`)
 

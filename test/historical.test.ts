@@ -22,7 +22,7 @@ describe('historical missions', () => {
     it.skipIf(!coreEngine)(`${h.id} replays as solved and keeps its flyby dates`, () => {
       expect(h.plan.model).toBe(PHYSICS_MODEL);
       expect(h.plan.burns.every((b) => b.seed !== undefined)).toBe(true); // flown, with this model's errors
-      const { result: r, samples } = coreEngine!.replayFull(h.plan, '-', null, 1);
+      const r = coreEngine!.replayFull(h.plan, '-', null, 1).result;
       expect(r.outcome).toBe('completed');
       expect(r.stages.at(-1)!.propellantLeft).toBeGreaterThan(1); // no burn was cut short
       expect(r.digest).toBe(data[h.id].digest);
@@ -36,9 +36,11 @@ describe('historical missions', () => {
         expect(Math.abs(ev!.altitude / 1e3 - e.altitudeKm)).toBeLessThan(0.1);
       }
       if (h.id === 'messenger') {
-        // Really in orbit, near the flown 200 x 15 193 km: the last pass of Mercury and how far out it ends.
-        const last = r.events.filter((x: (typeof r.events)[number]) => x.body === 'mercury').map((x: (typeof r.events)[number]) => `${x.kind} ${(x.altitude / 1e3).toFixed(0)}`);
-        console.log(`messenger at Mercury: ${last.slice(-6).join(', ')}; ${samples.length} samples`);
+        // Captured: its orbit at the end is near the 200 x 15 193 km of the real insertion.
+        const last = (kind: string) => r.events.filter((x: (typeof r.events)[number]) => x.body === 'mercury' && x.kind === kind).at(-1)!.altitude / 1e3;
+        console.log(`messenger's last orbit: ${last('periapsis').toFixed(0)} x ${last('apoapsis').toFixed(0)} km`);
+        expect(Math.abs(last('periapsis') - 200)).toBeLessThan(100);
+        expect(Math.abs(last('apoapsis') - 15_193)).toBeLessThan(1_500);
       }
     }, 600_000);
   }
