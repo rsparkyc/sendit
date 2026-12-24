@@ -80,6 +80,8 @@ const COVER_MARGIN = 200 * DAY;
 const NARROWEST = 21;
 const WIDEST = 24 * (NX - 1);
 const SETTLE_MS = 150;
+/** Zooms a plot when held with the wheel (either key does, on every platform; this is the one to name). */
+const ZOOM_KEY = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl';
 const MAX_UNDO = 100;
 /** A flyby farther out than this hardly turns: its distance is not worth a line, m. */
 const FAR = 1e9;
@@ -225,10 +227,11 @@ export class ChainEditor {
       chips,
       this.settings,
       this.key,
+      el('div', { className: 'hint pl-zoomhint', textContent: `Scroll with ${ZOOM_KEY} to zoom a plot.` }),
       this.legsBox,
       el('div', { className: 'pl-chain-out' }, this.visual, this.result),
       fold('How this works',
-        el('div', { className: 'hint', textContent: 'Pick the bodies in order (departure, flybys, arrival); drag a stop by its ⠿ handle to move it. Then drag the dot in a leg\'s plot, or select it and use the arrow keys (Shift for bigger steps). Up and down changes that leg\'s flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby\'s date by making the leg before it longer or shorter. The dashed line marks the same arrival date. Scroll over a plot to zoom it in or out around the pointer; it may leave the dot behind, and comes back to it when the dot moves. A press puts the dot there. The Zoom buttons set all plots again.' }),
+        el('div', { className: 'hint', textContent: `Pick the bodies in order (departure, flybys, arrival); drag a stop by its ⠿ handle to move it. Then drag the dot in a leg's plot, or select it and use the arrow keys (Shift for bigger steps). Up and down changes that leg's flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby's date by making the leg before it longer or shorter. The dashed line marks the same arrival date. Scroll over a plot with ${ZOOM_KEY} held, or pinch, to zoom it in or out around the pointer; it may leave the dot behind, and comes back to it when the dot moves. A press puts the dot there. The Zoom buttons set all plots again.` }),
         el('div', { className: 'hint', textContent: '“Use this chain” inserts the burns the design needs and nothing else: the departure burn, refined to the first flyby at the chain\'s closest-approach altitude and pass side, then a burn two days after each flyby toward the next stop. No burn goes exactly as planned, so you will need corrections on the way: plan them one at a time as you fly, with Correct course. A leg that fails stops there; the legs before it are kept.' }),
         el('div', { className: 'hint', textContent: 'Plausibility check only: planet-center to planet-center Lambert legs (zero or more complete revolutions), and resonant returns to the same body modeled on the v∞ sphere (two-body arcs; the return date follows from the body). Deep-space maneuvers are not considered; refine any chain in the Transfer and Target flyby tabs.' })),
     ], [this.useOut, this.status, this.sum,
@@ -678,6 +681,11 @@ export class ChainEditor {
     this.dropJobs();
   }
 
+  /** The leg's plot an event is on, if it is on one. */
+  plotOf(target: EventTarget | null): LegPlot | null {
+    return this.panels.find((p) => p.plot?.view.canvas === target)?.plot?.view ?? null;
+  }
+
   /** Redraw on the next frame. */
   private draw(): void {
     if (this.timing.since === 0) this.timing.since = performance.now();
@@ -774,7 +782,7 @@ export class ChainEditor {
   }
 
   private setNote(text: string): void {
-    for (const p of this.panels) if (p.plot) p.plot.read.textContent = text || 'Drag the dot, scroll to zoom, or point anywhere to read values.';
+    for (const p of this.panels) if (p.plot) p.plot.read.textContent = text || 'Drag the dot, or point anywhere to read values.';
   }
 
   /** What leg k's grid depends on: everything but its own dot, so dragging in a plot leaves its picture alone. */
@@ -937,7 +945,7 @@ export class ChainEditor {
     const g = p.view.grid;
     const c = p.view.hovered();
     if (!g || c < 0) {
-      if (g) p.read.textContent = 'Drag the dot, scroll to zoom, or point anywhere to read values.';
+      if (g) p.read.textContent = 'Drag the dot, or point anywhere to read values.';
       return;
     }
     const i = c % g.win.nx;

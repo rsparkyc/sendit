@@ -1,5 +1,5 @@
 /**
- * Zooming a date plot with the wheel, pure (no DOM): how far a wheel event zooms, and an axis's range zoomed about
+ * Zooming a date plot with the wheel, pure (no DOM): whether a wheel event zooms or scrolls, how far it zooms, and an axis's range zoomed about
  * the pointer, moved, kept within its limits, and eased toward where it is going. Shared by the Transfer porkchop
  * (planner-ui.ts) and the Flyby chain's plots (chain-plot.ts); any unit (seconds, days).
  */
@@ -21,16 +21,59 @@ const LINE_PX = 33;
 const PAGE_PX = 400;
 /** Zoom per px of travel (a notch of 100 to 120 px: about 1.2 times), as on the map. */
 const PER_PX = 0.0015;
-/** The same for a trackpad pinch, whose deltas (sent with ctrlKey) are a few px. */
+/** The same for a trackpad pinch, whose deltas (sent with ctrlKey) are a few px, up to this much an event: past it, it is Ctrl with a real wheel. */
 const PER_PINCH_PX = 0.01;
-/** Most one event zooms: Ctrl with a notched wheel looks like a huge pinch. */
+const MAX_PINCH = 0.15;
+/** Most one event zooms. */
 const MAX_STEP = 0.3;
 
 /** Factor the range on screen grows by for a wheel event: above 1 zooms out, below 1 zooms in, 1 for a sideways scroll. */
 export function wheelFactor(e: Pick<WheelEvent, 'deltaY' | 'deltaMode' | 'ctrlKey'>): number {
   const px = e.deltaY * (e.deltaMode === 1 ? LINE_PX : e.deltaMode === 2 ? PAGE_PX : 1);
-  const x = px * (e.ctrlKey ? PER_PINCH_PX : PER_PX);
-  return Math.exp(Math.max(-MAX_STEP, Math.min(MAX_STEP, x)));
+  const plain = Math.abs(px) * PER_PX;
+  const x = e.ctrlKey ? Math.max(plain, Math.min(MAX_PINCH, Math.abs(px) * PER_PINCH_PX)) : plain;
+  return Math.exp(Math.sign(px) * Math.min(MAX_STEP, x));
+}
+
+/** A wheel that has not turned for this long has come to rest: the next turn is a new one, ms. */
+export const REST_MS = 200;
+/** A pointer that has moved this far since the wheel began to turn was moved on purpose, px. */
+const MOVED_PX = 16;
+
+/** The plot under the pointer: where it is, and whether it takes the wheel alone or only with Ctrl or ⌘ (or a pinch). */
+export interface WheelPlot {
+  rect: { left: number; right: number; top: number; bottom: number };
+  needsKey: boolean;
+}
+
+/**
+ * Whether the wheel zooms a plot or scrolls the window. What it does when it begins to turn it does until it rests: a
+ * plot that slides under the pointer does not stop a scroll, and a zoom does not run on into scrolling. Only Ctrl or
+ * ⌘, or a pointer moved onto a plot from outside it, turns a scroll into a zoom under way.
+ */
+export class WheelTurn {
+  private last = -Infinity;
+  private from = { x: 0, y: 0 };
+  private zooming = false;
+
+  /** What to do with a wheel event: 'hold' is neither (the end of a zoom, no longer on a plot or without its key). */
+  use(e: Pick<WheelEvent, 'timeStamp' | 'clientX' | 'clientY' | 'ctrlKey' | 'metaKey' | 'cancelable'>, plot: WheelPlot | null): 'zoom' | 'scroll' | 'hold' {
+    const key = e.ctrlKey || e.metaKey;
+    const zooms = plot !== null && (key || !plot.needsKey);
+    if (e.timeStamp - this.last >= REST_MS) {
+      this.zooming = zooms;
+      this.from = { x: e.clientX, y: e.clientY };
+    } else if (!this.zooming && zooms) {
+      const { x, y } = this.from;
+      const r = plot.rect;
+      const outside = x < r.left || x > r.right || y < r.top || y > r.bottom;
+      this.zooming = key || (outside && Math.hypot(e.clientX - x, e.clientY - y) > MOVED_PX);
+    }
+    this.last = e.timeStamp;
+    // (A browser already scrolling on its own does not let go: zooming as well would do both.)
+    if (!e.cancelable) this.zooming = false;
+    return !this.zooming ? 'scroll' : zooms ? 'zoom' : 'hold';
+  }
 }
 
 /** The range moved, not resized, to lie within the limits (from the low end, if it is longer than they are). */

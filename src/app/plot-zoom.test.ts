@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { glide, panSpan, wheelFactor, zoomSpan, type AxisLimits, type Span } from './plot-zoom';
+import { glide, panSpan, REST_MS, wheelFactor, WheelTurn, zoomSpan, type AxisLimits, type Span } from './plot-zoom';
 
 const L: AxisLimits = { lo: 0, hi: 1000, min: 10, max: 600 };
 const turn = (deltaY: number, deltaMode = 0, ctrlKey = false) => wheelFactor({ deltaY, deltaMode, ctrlKey });
@@ -97,5 +97,54 @@ describe('the glide to a new range', () => {
     expect(r).toBe(to);
     // Under a third of a second at 60 frames a second.
     expect(n).toBeLessThan(20);
+  });
+});
+
+describe('scroll or zoom', () => {
+  const rect = { left: 100, right: 400, top: 200, bottom: 500 };
+  const alone = { rect, needsKey: false };
+  const keyed = { rect, needsKey: true };
+  const wheel = (timeStamp: number, clientX: number, clientY: number, more = {}) => ({ timeStamp, clientX, clientY, ctrlKey: false, metaKey: false, cancelable: true, ...more });
+
+  it('a scroll goes on when a plot slides under the still pointer, until the wheel rests', () => {
+    const w = new WheelTurn();
+    expect(w.use(wheel(0, 200, 300), null)).toBe('scroll');
+    for (let t = 100; t <= 1000; t += 100) expect(w.use(wheel(t, 203, 302), alone)).toBe('scroll');
+    expect(w.use(wheel(1000 + REST_MS, 203, 302), alone)).toBe('zoom');
+  });
+
+  it('a pointer moved onto the plot from outside it zooms at once', () => {
+    const w = new WheelTurn();
+    expect(w.use(wheel(0, 200, 100), null)).toBe('scroll');
+    expect(w.use(wheel(50, 200, 260), alone)).toBe('zoom');
+    // Not one that only trembled across its edge.
+    const v = new WheelTurn();
+    expect(v.use(wheel(0, 200, 195), null)).toBe('scroll');
+    expect(v.use(wheel(50, 200, 202), alone)).toBe('scroll');
+  });
+
+  it('a zoom does not turn into scrolling when the pointer leaves the plot or the key is let go', () => {
+    const w = new WheelTurn();
+    expect(w.use(wheel(0, 200, 300), alone)).toBe('zoom');
+    expect(w.use(wheel(100, 200, 600), null)).toBe('hold');
+    expect(w.use(wheel(100 + REST_MS, 200, 600), null)).toBe('scroll');
+    const v = new WheelTurn();
+    expect(v.use(wheel(0, 200, 300, { metaKey: true }), keyed)).toBe('zoom');
+    expect(v.use(wheel(100, 200, 300), keyed)).toBe('hold');
+    expect(v.use(wheel(100 + REST_MS, 200, 300), keyed)).toBe('scroll');
+  });
+
+  it('a plot that needs a key: Ctrl, Cmd and a pinch zoom, also in the middle of a scroll', () => {
+    for (const key of [{ ctrlKey: true }, { metaKey: true }]) {
+      const w = new WheelTurn();
+      expect(w.use(wheel(0, 200, 300), keyed)).toBe('scroll');
+      expect(w.use(wheel(50, 200, 300, key), keyed)).toBe('zoom');
+    }
+  });
+
+  it('a scroll the browser does not let go of stays a scroll', () => {
+    const w = new WheelTurn();
+    expect(w.use(wheel(0, 200, 300, { cancelable: false }), alone)).toBe('scroll');
+    expect(w.use(wheel(50, 200, 300, { cancelable: false, ctrlKey: true }), alone)).toBe('scroll');
   });
 });

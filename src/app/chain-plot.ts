@@ -1,6 +1,6 @@
 /**
  * One leg's porkchop in the Flyby chain tab: the plot window (pure), and the
- * canvas with its dot (dragged, or moved with the arrow keys). The wheel zooms its axes (`view`) freely about the pointer; the grid under
+ * canvas with its dot (dragged, or moved with the arrow keys). The wheel with Ctrl or ⌘ zooms its axes (`view`) freely about the pointer; the grid under
  * them (`win`) keeps whole-day steps and covers what they show. The numbers come from planning/chain-grid.ts;
  * chain-editor.ts decides what a drag moves.
  */
@@ -217,6 +217,9 @@ export class LegPlot {
   private readonly veil = el('canvas');
   private dot: Dot = { dep: 0, tof: 0, total: NaN, flyable: false };
 
+  /** Zoom by a turn of the wheel over the plot (planner-ui.ts onWheel). */
+  readonly wheel: (e: WheelEvent) => void;
+
   constructor(leg: number, win: GridWindow, on: PlotEvents) {
     this.win = win;
     this.view = this.goal = windowView(win);
@@ -282,11 +285,9 @@ export class LegPlot {
       this.pointer = null;
       on.hover();
     });
-    this.canvas.addEventListener('wheel', (e) => {
-      if (!this.grid) return; // no plot yet: the window scrolls
-      e.preventDefault();
+    this.wheel = (e) => {
       const k = wheelFactor(e);
-      if (grab || k === 1) return;
+      if (!this.grid || grab || k === 1) return;
       const p = (this.pointer = at(e));
       // What is under the pointer on screen stays there (from the axes' ends, when it is beside the plot).
       const g = this.geom();
@@ -300,7 +301,7 @@ export class LegPlot {
       this.goal = { x, y };
       this.scrolled = true;
       on.zoom();
-    }, { passive: false });
+    };
   }
 
   /** One of the preset zooms' windows: the axes are exactly its grid's. */

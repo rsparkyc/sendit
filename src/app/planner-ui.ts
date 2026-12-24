@@ -42,7 +42,7 @@ import { button, dateInput, field2, fold, foldNote, FlybyDistance, numIn, pane, 
 import { CoursePane } from './course-ui';
 import { withAim, type Aim } from './aims';
 import { argMin, colorRange, contour, contourLevels, dateTicks, field, nearestSample, porkchopRequest, QUANTITIES, ticksThatFit, transferAt, transferType, viridis, vInfVector, type Grid, type Quantity, type Transfer } from './porkchop-view';
-import { glide, panSpan, wheelFactor, zoomSpan, type AxisLimits, type Span } from './plot-zoom';
+import { glide, panSpan, wheelFactor, WheelTurn, zoomSpan, type AxisLimits, type Span } from './plot-zoom';
 import type { FromPlanner, StageReport } from './protocol';
 import { bestEstimate } from './ahead';
 import { planningLevels } from './tracking';
@@ -119,7 +119,7 @@ function asFlown(m: Extract<FromPlanner, { type: 'correct' }>['measured'], hit: 
  */
 class PorkchopChart {
   readonly root = el('div', { className: 'pl-chart' });
-  private readonly canvas = el('canvas', { className: 'pl-canvas' });
+  readonly canvas = el('canvas', { className: 'pl-canvas' });
   private readonly loading = el('div', { className: 'pl-loading', role: 'status' });
   private grid: Grid | null = null;
   private q: Quantity = 'c3';
@@ -148,6 +148,9 @@ class PorkchopChart {
   private dropped = false;
   /** Zoom box being drawn, CSS px relative to the canvas. */
   private box: { x0: number; y0: number; x1: number; y1: number } | null = null;
+
+  /** Zoom by a turn of the wheel over the plot (PlannerWindow.onWheel). */
+  readonly wheel: (e: WheelEvent) => void;
 
   constructor(private readonly on: {
     probe(): void;
@@ -237,11 +240,9 @@ class PorkchopChart {
         this.draw();
       }
     });
-    this.canvas.addEventListener('wheel', (e) => {
-      if (!this.goal) return; // no plot yet: the window scrolls
-      e.preventDefault();
+    this.wheel = (e) => {
       const k = wheelFactor(e);
-      if (down || k === 1) return;
+      if (!this.goal || down || k === 1) return;
       this.pointer = local(e);
       // What is under the pointer on screen stays there (from the axes' ends, when it is beside the plot).
       const G = this.geom();
@@ -252,7 +253,7 @@ class PorkchopChart {
       const dep = zoomSpan([d0, d1], G.t0x + u * (G.t1x - G.t0x), k, L.dep, u);
       const arr = zoomSpan([a0, a1], G.t0y + v * (G.t1y - G.t0y), k, L.arr, v);
       this.ask([...dep, ...arr], false);
-    }, { passive: false });
+    };
   }
 
   /** Ask for other dates, unless they are the ones there are (at a limit). */
@@ -704,6 +705,7 @@ export class PlannerWindow {
     root.addEventListener('keydown', (e) => {
       if ((e.key === ' ' || e.key === 'Enter') && (e.target as HTMLElement).closest('button, summary')) e.stopPropagation();
     });
+    root.addEventListener('wheel', (e) => this.onWheel(e), { capture: true, passive: false });
     this.win = layout.addWindow('planner', 'Planner', root, {
       size: { w: 460, h: 740 },
       min: { w: 340, h: 300 },
@@ -719,6 +721,20 @@ export class PlannerWindow {
     this.syncUse();
     this.refreshTarget();
     this.tab('transfer');
+  }
+
+  /**
+   * The wheel anywhere in the window: scrolls it, or zooms the plot under the pointer. The porkchop takes it alone; a
+   * chain has a plot per leg to scroll past, so those take it only with Ctrl or ⌘ (or a pinch).
+   */
+  private readonly wheelTurn = new WheelTurn();
+  private onWheel(e: WheelEvent): void {
+    const chart = e.target === this.chart.canvas ? this.chart : null;
+    const plot = chart ?? this.chainUi.plotOf(e.target);
+    const use = this.wheelTurn.use(e, plot && { rect: plot.canvas.getBoundingClientRect(), needsKey: !chart?.data });
+    if (use === 'scroll') return;
+    e.preventDefault();
+    if (use === 'zoom') plot!.wheel(e);
   }
 
   /** The planner worker's Rust core counts (PlannerClient.core). */

@@ -618,11 +618,13 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   Everything it changes is an ordinary node; reported closest approaches come from the
   scoring replay. A burn put in the plan is brought into view on the map; a result for an earlier version of the plan
   says so and offers to work it out again.
-  - *Zooming the porkchop:* the wheel (or a pinch) zooms about the pointer, a box drawn on the plot zooms to it, Shift+drag or a
+  - *Zooming the porkchop:* the wheel (alone, with Ctrl or ⌘, or a pinch) zooms about the pointer, a box drawn on the plot zooms to it, Shift+drag or a
     drag with the wheel pressed moves along (`plot-zoom.ts`, pure). The picture there is moves at once, at its own dates; the
     range on screen is computed again as the wheel turns, or once it rests (150 ms) if planet positions have to load. The wheel
     stays between liftoff (or the clock, once the flight has begun) and the mission's time limit, 1950 to 2100, 4 days to 6 years
     an axis (or twice the range set). The chosen transfer keeps its own dates and values at any zoom.
+  - *Scroll or zoom:* what the wheel does when it begins to turn it does until it rests for 200 ms (`WheelTurn` in `plot-zoom.ts`),
+    so a plot that slides under the pointer does not stop a scroll, and a zoom does not run on into scrolling.
 - **Windows** (`float-window.ts`, geometry in `float-geom.ts`, look and controls in `window.css`): one kind of window
   over the map, used by undocked panels and by features (`layout.addWindow`; the planner is the first). It is dragged
   by its title bar, resized, collapsed, made more or less see-through, kept on screen, and remembered. Windows are gray;
@@ -647,7 +649,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     the total Δv budget with every flyby high enough, hatching a flyby that is too low, and a cross the
     cheapest cell. Each cell agrees with `evaluateChain` at its dates, including the branch chosen for legs
     with revolutions (`test/planning-chain-grid.test.ts`).
-  - The wheel zooms one plot about the pointer, from 21 days to about 4 years across, on whole-day grids. Its dot may be left
+  - The wheel scrolls the window, over the plots too: a chain has one per leg. With Ctrl or ⌘ held, or a pinch, it zooms the
+    plot under the pointer, from 21 days to about 4 years across, on whole-day grids. Its dot may be left
     out of view, to look for other dates; when the dot moves (also because another leg changed), the plot goes to it. The Zoom
     buttons set all plots.
   - The grids run on the page, at most about 10 ms per frame, from the ephemeris chunks it holds; solved

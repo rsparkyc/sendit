@@ -71,9 +71,13 @@ const drawn = (page: Page) => page.waitForFunction(() => {
 const inputs = (pl: Locator) => pl.locator('.pl-transfer input[type="date"]').evaluateAll((es) => es.map((e) => (e as HTMLInputElement).value));
 const iso = (t: number) => new Date((t + 946728000) * 1000).toISOString().slice(0, 10);
 
-async function turn(page: Page, notches: number): Promise<void> {
+async function turn(page: Page, notches: number, key?: 'Control' | 'Meta'): Promise<void> {
+  if (key) await page.keyboard.down(key);
   for (let i = 0; i < Math.abs(notches); i++) await page.mouse.wheel(0, 100 * Math.sign(notches));
+  if (key) await page.keyboard.up(key);
 }
+/** Longer than the wheel needs to come to rest (plot-zoom.ts REST_MS), and than Chromium keeps one scroll going. */
+const rest = (page: Page) => page.waitForTimeout(700);
 
 test('the wheel zooms the porkchop about the pointer, in and out past the first range; the choice, the window and the map stay', async ({ page }) => {
   const pl = await open(page);
@@ -234,7 +238,7 @@ test('beside the plot, or before there is one, the wheel scrolls the planner; Sh
   expect(await top()).toBe(0);
 });
 
-test('the wheel zooms a Flyby chain plot by itself; its dot stays put, and the plot comes back to it when it moves', async ({ page }) => {
+test('the wheel with Ctrl zooms a Flyby chain plot by itself; its dot stays put, and the plot comes back to it when it moves', async ({ page }) => {
   const pl = await open(page);
   await pl.getByRole('tab', { name: 'Flyby chain' }).click();
   const ready = () => expect(pl.locator('.pl-legplots')).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
@@ -253,7 +257,7 @@ test('the wheel zooms a Flyby chain plot by itself; its dot stays put, and the p
   const scroll = () => pl.locator('.pl-chain .pl-scroll').evaluate((e) => e.scrollTop);
   const [s0, other, d0, y0] = [await leg(0), await leg(1), await dates(), await scroll()];
   await page.mouse.move(at.x, at.y);
-  await turn(page, -9);
+  await turn(page, -9, 'Control');
   await page.waitForFunction((n) => (window as any).sendit.planner.chainUi.panels[0].plot.view.grid.win.sx < n, s0.sx);
   await ready();
   const s1 = await leg(0);
@@ -281,7 +285,7 @@ test('the wheel zooms a Flyby chain plot by itself; its dot stays put, and the p
   await expect(dot).toHaveCSS('opacity', '1');
   // Out past the widest preset, then all plots back at one.
   await cv.hover({ position: { x: 200, y: 100 } });
-  await turn(page, 25);
+  await turn(page, 25, 'Control');
   await page.waitForFunction(() => { const v = (window as any).sendit.planner.chainUi.panels[0].plot.view; return v.view === v.goal && v.view.x[1] - v.view.x[0] > 400; });
   await ready();
   await page.screenshot({ path: `${SHOTS}/chain-out.png` });
@@ -293,4 +297,115 @@ test('the wheel zooms a Flyby chain plot by itself; its dot stays put, and the p
   await ready();
   const s2 = await leg(0);
   expect(s2.x[1] - s2.x[0]).toBe(s0.x[1] - s0.x[0]);
+});
+
+test('a long chain scrolls from the first plot to the last with the pointer on the plots; Cmd, Ctrl and a pinch zoom one', async ({ page }) => {
+  const pl = await open(page);
+  await settleCamera(page);
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  for (const b of ['Mars', 'Jupiter']) await pl.getByRole('button', { name: `Add ${b} to the end of the chain` }).click();
+  await expect(pl.locator('canvas.pl-legplot')).toHaveCount(4);
+  const ready = () => expect(pl.locator('.pl-legplots')).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
+  await ready();
+  await expect(pl.locator('.pl-zoomhint')).toHaveText(/^Scroll with (⌘|Ctrl) to zoom a plot\.$/);
+  const state = () => page.evaluate(() => {
+    const w = (window as any).sendit;
+    const s = document.querySelector('.pl-chain .pl-scroll')!;
+    return {
+      top: s.scrollTop, end: s.scrollHeight - s.clientHeight,
+      views: w.planner.chainUi.panels.map((p: any) => [...p.plot.view.goal.x, ...p.plot.view.goal.y]) as number[][],
+      page: [visualViewport!.scale, devicePixelRatio, scrollX, scrollY], map: w.camera.targetDistance as number,
+    };
+  });
+  const first = pl.locator('canvas.pl-legplot').first();
+  const last = pl.locator('canvas.pl-legplot').last();
+  await first.scrollIntoViewIfNeeded();
+  await rest(page);
+  const s0 = await state();
+  const b = (await first.boundingBox())!;
+  const at = { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) };
+  await page.mouse.move(at.x, at.y);
+  // Notch by notch, with rests on the way: always on a plot when one is there, and never stuck on it.
+  let on = 0;
+  for (let i = 0; i < 80 && (await state()).top < s0.end - 1; i++) {
+    const was = (await state()).top;
+    if (await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.matches('canvas.pl-legplot'), at)) on++;
+    await page.mouse.wheel(0, 100);
+    await expect.poll(async () => (await state()).top).toBeGreaterThan(was);
+    if (i % 5 === 4) await rest(page);
+  }
+  expect(on).toBeGreaterThan(4);
+  // At the end, more of it does nothing: not to the plots, the page or the map behind.
+  await expect.poll(async () => { const s = await state(); return s.end - s.top; }).toBeLessThan(2);
+  await turn(page, 5);
+  await rest(page);
+  await turn(page, 3);
+  await frames(page, 5);
+  const s1 = await state();
+  expect(s1.views).toEqual(s0.views);
+  expect([s1.page, s1.map]).toEqual([s0.page, s0.map]);
+
+  await rest(page);
+  await last.scrollIntoViewIfNeeded();
+  await last.hover({ position: { x: 200, y: 120 } });
+  await rest(page);
+  let was = await state();
+  const zoom = async (what: string, go: () => Promise<void>) => {
+    await go();
+    await frames(page, 5);
+    const now = await state();
+    const width = (s: typeof now) => s.views[3][1] - s.views[3][0];
+    expect(width(now), `${what} zooms the plot`).toBeLessThan(0.97 * width(was));
+    expect(now.views.slice(0, 3), `${what} leaves the others`).toEqual(was.views.slice(0, 3));
+    expect([now.top, now.page, now.map], `${what} scrolls and zooms nothing else`).toEqual([was.top, was.page, was.map]);
+    was = now;
+    await rest(page);
+  };
+  await zoom('Ctrl', () => turn(page, -2, 'Control'));
+  await zoom('Cmd', () => turn(page, -2, 'Meta'));
+  await zoom('a pinch', async () => {
+    await page.keyboard.down('Control');
+    for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -3);
+    await page.keyboard.up('Control');
+  });
+});
+
+test('a scroll that began beside the porkchop goes on when the plot slides under the pointer; a zoom does not turn into a scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 620 });
+  const pl = await open(page);
+  await compute(pl);
+  const pane = pl.locator('.pl-transfer .pl-scroll');
+  const top = () => pane.evaluate((e) => e.scrollTop);
+  const range = () => page.evaluate(() => [...(window as any).sendit.planner.chart.goal] as number[]);
+  const r0 = await range();
+  // From the bottom, scrolling up with the pointer just under the top of the pane: the plot comes down onto it.
+  await pane.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+  const p = (await pane.boundingBox())!;
+  const plotNow = async () => (await pl.locator('.pl-canvas').boundingBox())!;
+  const c = await plotNow();
+  const y = Math.round(Math.max(p.y + 5, c.y + c.height + 5));
+  expect(y).toBeLessThan(p.y + p.height);
+  await page.mouse.move(Math.round(c.x + c.width / 2), y);
+  const from = await top();
+  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, -20);
+  await expect.poll(top).toBeLessThan(from - 60);
+  const d = await plotNow();
+  expect(y).toBeLessThan(d.y + d.height); // the pointer is on the plot now
+  expect(await range()).toEqual(r0);
+  // At rest there, the wheel zooms it; carried on beside the plot, that zoom does not scroll the window.
+  await rest(page);
+  const still = await top();
+  await page.mouse.wheel(0, -100);
+  await expect.poll(range).not.toEqual(r0);
+  expect(await page.evaluate(() => ['.pl-canvas', '.pl-transfer .pl-row'].map((q) =>
+    !document.querySelector(q)!.dispatchEvent(new WheelEvent('wheel', { deltaY: -10, bubbles: true, cancelable: true }))))).toEqual([true, true]);
+  expect(await top()).toBe(still);
+  // With Ctrl or Cmd it zooms as well.
+  for (const key of ['Control', 'Meta'] as const) {
+    await rest(page);
+    const was = await range();
+    await turn(page, -1, key);
+    await expect.poll(range).not.toEqual(was);
+    expect(await top()).toBe(still);
+  }
 });
