@@ -104,3 +104,73 @@ describe('ReplayClient while the page is being left (#104)', () => {
   });
 });
 
+describe('ReplayClient invalidate: a burn deleted (#134)', () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); FakeWorker.all = []; });
+
+  const plan = (n: number) => ({ epoch: 0, duration: n } as any);
+  const result = (id: number, preview: number | null = null) => ({ type: 'result', id, preview, result: {}, evaluation: null, samples: new Float64Array(), ms: 1, tracking: null });
+  async function client() {
+    vi.useFakeTimers();
+    vi.stubGlobal('Worker', FakeWorker);
+    const { ReplayClient, DEBOUNCE_MS } = await import('./replay-client');
+    const eph = { chunkIndex: () => 0, chunk: () => null } as any;
+    const got: string[] = [];
+    const c = new ReplayClient(eph, {
+      onResult: (d) => got.push(`${d.plan.duration}${d.preview === null ? '' : ' preview'}`), onBand: () => got.push('band'), onCut: () => got.push('cut'),
+      onChunk: () => {}, onStatus: () => {}, onError: (m) => got.push(m),
+    });
+    const fly = () => vi.advanceTimersByTime(DEBOUNCE_MS);
+    const run = (w: FakeWorker) => w.sent.filter((m) => m.type === 'run').at(-1);
+    return { c, got, fly, run };
+  }
+
+  it('cancels the run in flight at the next request, without waiting for CANCEL_AFTER_MS', async () => {
+    const { c, got, fly, run } = await client();
+    c.request(plan(1), 'm');
+    fly();
+    const old = FakeWorker.all[0], { id } = run(old);
+    old.say({ type: 'replaying', id, chunkMs: 0 });
+    old.say(result(id, 10));
+    c.invalidate();
+    c.request(plan(2), 'm');
+    fly();
+    expect(c.stats.cancels).toBe(1);
+    expect(old.terminated).toBe(true);
+    old.say(result(id));
+    const next = FakeWorker.all[1];
+    next.say(result(run(next).id));
+    expect(got).toEqual(['1 preview', '2']);
+  });
+
+  it('drops what the old run still answers before the new one is sent', async () => {
+    const { c, got, fly, run } = await client();
+    c.request(plan(1), 'm');
+    fly();
+    const w = FakeWorker.all[0], { id } = run(w);
+    c.invalidate();
+    c.request(plan(2), 'm');
+    w.say(result(id, 10));
+    w.say({ type: 'error', id, message: 'failed' });
+    expect(got).toEqual([]);
+    fly();
+    expect(run(w).plan.duration).toBe(2);
+    w.say(result(run(w).id));
+    expect(got).toEqual(['2']);
+  });
+
+  it('drops the band and the cut of the flight that was shown, and a request not sent yet', async () => {
+    const { c, got, fly, run } = await client();
+    c.request(plan(1), 'm');
+    fly();
+    const w = FakeWorker.all[0], { id } = run(w);
+    w.say(result(id));
+    c.request(plan(3), 'm');
+    c.invalidate();
+    w.say({ type: 'band', id, k: 0, legs: [], ms: 1, spread: {}, done: true });
+    w.say({ type: 'cut', id, first: false, cut: null, ms: 1 });
+    fly();
+    expect(got).toEqual(['1']);
+    expect(run(w).id).toBe(id);
+    expect(c.idle).toBe(true);
+  });
+});

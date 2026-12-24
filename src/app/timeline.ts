@@ -196,7 +196,9 @@ export class Timeline {
     const s = this.store.get();
     const r = bestEstimate(s);
     const a = s.plan.epoch;
-    const end = r && Number.isFinite(r.result.finalT) ? r.result.finalT : a + s.plan.duration;
+    // (A preview of a flight that goes on ends where it was cut: the scale does not follow it there and back.)
+    const cut = r?.preview !== null && r?.result.outcome === 'completed';
+    const end = r && !cut && Number.isFinite(r.result.finalT) ? r.result.finalT : a + s.plan.duration;
     return [a, Math.max(end, a + 1)];
   }
 
@@ -466,6 +468,11 @@ export class Timeline {
     };
     tk.addEventListener('pointerup', () => end(true));
     tk.addEventListener('pointercancel', () => end(false));
+  }
+
+  /** Draw again: the marks have changed. */
+  refresh(): void {
+    this.render(this.store.get());
   }
 
   private render(s: AppState): void {
