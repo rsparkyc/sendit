@@ -307,6 +307,8 @@ export class SceneView {
   private readonly plannedFaint: AnchoredLine;
   private readonly coast: AnchoredLine;
   private readonly coastFaint: AnchoredLine;
+  /** The orbit after a burn as it was when the gizmo was grabbed. */
+  private readonly ghost: AnchoredLine;
   /** The error band's outermost sample flights: 1 px lines (cheaper than the fat Line2 they were; #195). */
   private readonly bandLines: AnchoredLine;
   private readonly coastBandLines: AnchoredLine;
@@ -354,6 +356,9 @@ export class SceneView {
     this.planned = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.planned, transparent: true, opacity: 0.95, depthWrite: false }));
     // Its own material: the coast carries no glow (the craft is planned to fly the blue line).
     this.coast = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.coast, transparent: true, opacity: 0.75, depthWrite: false }));
+    this.ghost = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.ghost, transparent: true, opacity: 0.4, depthWrite: false }));
+    this.ghost.group.renderOrder = -2; // under every line of the flight
+    this.scene.add(this.ghost.group);
     this.bandLines = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.band, transparent: true, opacity: 0.3, depthWrite: false }));
     this.coastBandLines = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.coast, transparent: true, opacity: 0.3, depthWrite: false }));
     this.cutLines = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.coast, transparent: true, opacity: 0.3, depthWrite: false }));
@@ -441,6 +446,15 @@ export class SceneView {
   setCoast(coast: AnchoredSegment[], coastFaint: AnchoredSegment[]): void {
     this.coast.set(coast);
     this.coastFaint.set(coastFaint);
+  }
+
+  get ghostSegments(): number {
+    return this.ghost.group.children.length;
+  }
+
+  /** The orbit as it was at the grab, during a gizmo drag (empty: none). */
+  setGhost(segs: AnchoredSegment[]): void {
+    this.ghost.set(segs);
   }
 
   /** The error band around what is ahead, each fill in the color of its line (null: none). */
@@ -533,7 +547,7 @@ export class SceneView {
     this.trajectoryFarAfter.place(cam);
     this.burnArcs.place(cam);
     this.burnArcs.hideShort(cam, this.pixelRadius(1, 1), BURN_ARC_PX);
-    for (const l of [this.planned, this.plannedFaint, this.coast, this.coastFaint, this.bandLines, this.coastBandLines, this.bandFills, this.cutLines, this.cutFills]) l.place(cam);
+    for (const l of [this.ghost, this.planned, this.plannedFaint, this.coast, this.coastFaint, this.bandLines, this.coastBandLines, this.bandFills, this.cutLines, this.cutFills]) l.place(cam);
     for (const [o, k] of [[this.equatorDisc.mesh, this.overlayPos.equator], [this.targetDisc.mesh, this.overlayPos.target], [this.axis.group, this.overlayPos.axis]] as const) {
       if (o.visible) o.position.set((k[0] - cam[0]) / UNIT, (k[1] - cam[1]) / UNIT, (k[2] - cam[2]) / UNIT);
     }
