@@ -353,7 +353,7 @@ test('node editor rows: screenshots at the window\'s own width; nothing is clipp
     // In every row the cells follow one another, inside the row, and each shows its whole text.
     const rows = await p.locator('.ui-step').evaluateAll((all) => all.filter((s) => s.getBoundingClientRect().width > 0).map((s) => {
       const box = s.getBoundingClientRect();
-      return [...s.querySelectorAll<HTMLElement>('.ui-step-label, button, input, .ui-step-amount')].map((e) => {
+      return [...s.querySelectorAll<HTMLElement>('.ui-step-label, button, input, .ui-step-amount')].filter((e) => e.checkVisibility()).map((e) => {
         const r = e.getBoundingClientRect();
         return { l: r.left - box.left, r: r.right - box.left, w: box.width, h: r.height, over: e.scrollWidth - e.clientWidth };
       });
@@ -372,4 +372,7 @@ test('node editor rows: screenshots at the window\'s own width; nothing is clipp
   await node(page, 1678.98, 2449.48);
   await page.setViewportSize(SIZES.desktop);
   await check(page, 'desktop');
+  // The longest a time gets: a date to the tenth of a second, its clock, and the calendar.
+  await page.evaluate(() => (window as any).sendit.setTimeMode('utc'));
+  await check(page, 'desktop-utc');
 });
