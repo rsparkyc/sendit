@@ -191,3 +191,47 @@ test('Mars from low Earth orbit, Earth itself and the Sun: the reason instead of
   await expect(row(page, 'tinc').locator('b')).toHaveText('— (no flight at the cursor)');
   await expect(row(page, 'tstart').locator('b')).toHaveText(/°$/);
 });
+
+test('the window and the AN / DN markers say the same angle: at first, after a new liftoff, another target and back, a reload, an undo', async ({ page }) => {
+  test.setTimeout(300_000);
+  await fresh(page);
+  await allWindows(page, false);
+  await openWindow(page, 'target');
+  const pick = async (id: string) => { await page.locator('.target-sel').selectOption(id); await settled(page); };
+  const seek = async () => {
+    await page.evaluate(() => { const w = (window as any).sendit, t = w.store.get().plan.epoch + 4000; w.store.set({ t, paused: true, loadingTarget: t }); });
+    await settled(page);
+  };
+  /** The window's angle, once the marker on the map and it are of one orbit and one plane. The Moon's plane and the orbit's own turn by about 0.05° a revolution. */
+  const agreed = async (what: string): Promise<number> => {
+    let launch = NaN;
+    await expect(async () => {
+      const [l, c] = await Promise.all(['tstart', 'tinc'].map(async (id) => Number.parseFloat((await row(page, id).locator('b').textContent())!)));
+      const marks = (await page.locator('.label.pnode .text').allTextContents()).filter(Boolean);
+      expect(marks.length, what).toBeGreaterThan(0);
+      for (const m of marks) expect(Math.abs(Number(/^(?:AN|DN) ([\d.]+)°/.exec(m)![1]) - c), `${what}: ${m}, window ${c}°`).toBeLessThan(0.1);
+      expect(Math.abs(l - c), `${what}: at launch ${l}°, at the cursor ${c}°`).toBeLessThan(0.15);
+      launch = l;
+    }).toPass({ timeout: 20_000 });
+    return launch;
+  };
+  await pick('moon');
+  await seek();
+  const first = await agreed('first');
+  await shiftLaunch(page, 6 * 3600);
+  await settled(page);
+  const later = await agreed('liftoff 6 h later');
+  expect(Math.abs(later - first)).toBeGreaterThan(1);
+  await pick('mars');
+  await expect(page.locator('.label.pnode .text').filter({ hasText: /°/ })).toHaveCount(0);
+  await pick('moon');
+  expect(await agreed('back to the Moon')).toBe(later);
+  await page.evaluate(() => (window as any).sendit.editor.undo());
+  await settled(page);
+  expect(await agreed('undone')).toBe(first);
+  await shiftLaunch(page, 6 * 3600);
+  await settled(page);
+  await page.reload();
+  await settled(page);
+  expect(await agreed('reloaded')).toBe(later);
+});
