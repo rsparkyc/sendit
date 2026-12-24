@@ -1,0 +1,72 @@
+/**
+ * A burn deleted or disabled (issue #134): the flight on the map goes through a burn that is gone. Until the edited
+ * plan's replay arrives, the page shows only what still holds of it, as a preview of the edited plan: the flight up to
+ * where the two plans part and, when the coast without that burn has been flown (AheadView), on along it to the next one.
+ */
+import { REPLAY_SAMPLE_STRIDE as S, type MissionPlan } from './mission-layer';
+import type { AheadView, ReplayView } from './store';
+
+const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Where the flights of two plans part: at mission time `t` (Infinity: nowhere), with their first `burns` burns the same.
+ * Null when they differ from the start (the launch, the spacecraft).
+ */
+export function plansPart(a: MissionPlan, b: MissionPlan): { t: number; burns: number } | null {
+  const { duration: _da, now: _na, burns: ba, separations: sa = [], ...restA } = a;
+  const { duration: _db, now: _nb, burns: bb, separations: sb = [], ...restB } = b;
+  if (!same(restA, restB)) return null;
+  let burns = 0;
+  while (burns < ba.length && burns < bb.length && same(ba[burns], bb[burns])) burns++;
+  let j = 0;
+  while (j < sa.length && j < sb.length && same(sa[j], sb[j])) j++;
+  const t = Math.min(ba[burns]?.start ?? Infinity, bb[burns]?.start ?? Infinity, sa[j]?.time ?? Infinity, sb[j]?.time ?? Infinity);
+  return { t, burns };
+}
+
+/** What of flight `r` (and of the coast drawn beside it) is also `next`'s flight, as a preview of `next`; null: nothing. */
+export function validPart(r: ReplayView, ahead: AheadView | null, next: MissionPlan): { replay: ReplayView; ahead: AheadView | null } | null {
+  const part = plansPart(r.plan, next);
+  if (!part) return null;
+  const cut = next.epoch + part.t;
+  const x = r.samples;
+  let n = 0;
+  while (n * S < x.length && x[n * S] <= cut) n++;
+  if (n === 0) return null;
+  let samples = x.slice(0, n * S);
+  const coastOf = ahead?.plan === r.plan ? ahead : null;
+  const whole = n * S === x.length;
+  if (!whole && coastOf?.coast && coastOf.k === part.burns && coastOf.coast[0] <= x[(n - 1) * S]) {
+    // The deleted burn was the next to fire: the coast without it is the edited plan's flight up to its next burn.
+    const c = coastOf.coast;
+    const end = next.epoch + Math.min(next.duration, next.burns[part.burns]?.start ?? Infinity);
+    let a = 0;
+    while (a * S < c.length && c[a * S] <= x[(n - 1) * S]) a++;
+    let b = a;
+    while (b * S < c.length && c[b * S] <= end) b++;
+    samples = new Float64Array((n + b - a) * S);
+    samples.set(x.subarray(0, n * S));
+    samples.set(c.subarray(a * S, b * S), n * S);
+  }
+  const res = r.result;
+  const finalT = samples[samples.length - S];
+  const burns = res.burns.filter((_, i) => i < part.burns && r.plan.burns[i].start < part.t);
+  const dropped = res.burns.slice(burns.length).reduce((sum, b) => sum + b.deltaV, 0);
+  return {
+    replay: {
+      ...r,
+      plan: next,
+      // (A flight that ended before the plans part, in an impact, ends there still.)
+      result: whole ? res : {
+        ...res, ok: true, outcome: 'completed', reason: '', finalT, elapsed: finalT - next.epoch, burns, events: res.events.filter((e) => e.t <= cut),
+        deltaV: res.deltaV - dropped, totalDeltaV: res.totalDeltaV - dropped,
+      },
+      evaluation: null,
+      samples,
+      preview: finalT - next.epoch,
+      tracking: r.tracking && !whole ? { ...r.tracking, end: Infinity } : r.tracking,
+    },
+    // The coast from an earlier burn on has no later one in it.
+    ahead: coastOf && coastOf.k < part.burns ? { ...coastOf, plan: next } : null,
+  };
+}

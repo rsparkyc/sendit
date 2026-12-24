@@ -75,6 +75,7 @@ import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
 import { PlannerWindow } from './planner-ui';
 import { ReplayClient } from './replay-client';
+import { validPart } from './replay-trim';
 import { COAST_LEG, LEG_REVS, bestEstimate, brightEnd, cutSamples, flownOpacity, positionSpread, revolutionTimes, spreadOf, legRings, legsFrom, splitFlight, splitPath, vertexAt, type BandLeg, type PathSplit } from './ahead';
 import { coreReports } from './core-report';
 import { SceneView, UNIT } from './scene';
@@ -848,6 +849,19 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
 /** The hash the app last read or wrote; anything else in the address bar is a navigation still to be handled. */
 let knownHash = location.hash;
 
+/** The events and crossings the timeline last drew its marks from. */
+let timelineMarks: [unknown, unknown] = [null, null];
+
+/** A burn is gone from the plan: of the flight shown, only what holds without it stays until the edited plan's replay is here (#134). */
+function burnDropped(): void {
+  replayClient.invalidate();
+  lastFullReplay = null;
+  const s = store.get();
+  const v = s.replay && validPart(s.replay, s.ahead, s.plan);
+  // (The coast "if the engine shut down now" of a burn that is firing has none of the later burns in it.)
+  store.set({ replay: v?.replay ?? null, ahead: v?.ahead ?? null, cut: v && s.cut && { ...s.cut, plan: s.plan }, spread: null, replayStatus: 'running' });
+}
+
 function planChanged(): void {
   const s = store.get();
   if (errorCount(planErrors(s.plan)) === 0) {
@@ -947,7 +961,10 @@ store.subscribe((s, p) => {
     const met = Math.max(simulationStartOffset(s.plan.start), Math.min(s.plan.duration, s.t - p.plan.epoch));
     store.set({ t: s.plan.epoch + met, loadingTarget: s.plan.epoch + met });
   }
-  if (s.plan !== p.plan || s.missionId !== p.missionId) planChanged();
+  if (s.plan !== p.plan || s.missionId !== p.missionId) {
+    if (s.missionId === p.missionId && s.plan.burns.length < p.plan.burns.length) burnDropped();
+    planChanged();
+  }
   else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.aims !== p.aims) saveSoon();
   if (s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround) markersDirty = true;
   if (s.selectedEvent !== p.selectedEvent || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation) markersDirty = true;
@@ -2982,6 +2999,11 @@ function tick(now: number): void {
       }
     }
     if (crossingsDirty) computeCrossings();
+    // The timeline drew itself when the flight arrived, before its events and crossings were worked out (#134: it kept a deleted burn's).
+    if ((timelineMarks[0] !== listed || timelineMarks[1] !== crossings) && dragPreview.burn === null) {
+      timelineMarks = [listed, crossings];
+      timeline.refresh();
+    }
     if (locksDirty) resolveLocks(frame); // which points are locked
     updateApsides(t);
     drawGhost(frame);
