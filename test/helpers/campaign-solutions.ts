@@ -9,8 +9,10 @@
 import { launchToParams } from '../../src/mission/launch';
 import type { CompleteMission } from '../../src/mission/objectives';
 import { makePlan, type MissionPlan, type PlanBurn, type PlanSeparation } from '../../src/mission/plan';
-import { carryOver } from '../../src/mission/seeds';
+import { PHYSICS_MODEL } from '../../src/mission/world';
+import { flownToEnd } from './hash-seeds';
 import data from '../fixtures/campaign-solutions.json' with { type: 'json' };
+import model3 from '../fixtures/campaign-solutions-model3.json' with { type: 'json' };
 import model2 from '../fixtures/campaign-solutions-model2.json' with { type: 'json' };
 
 export interface Solution {
@@ -23,6 +25,8 @@ export interface Solution {
 }
 
 export const SOLUTIONS = data as unknown as Record<string, Record<string, Solution>>;
+/** The references of physics model 3, with trims for its errors: frozen inputs of the answers recorded with them (core/ts/release3.ts). */
+export const SOLUTIONS_MODEL3 = model3 as unknown as Record<string, Record<string, Solution>>;
 /**
  * The references as physics model 2 had them (before the trims for burn execution errors, issue #165): frozen
  * inputs of the parity vectors recorded against the retired TypeScript (core/ts/planner.vec.ts), which fly
@@ -30,10 +34,7 @@ export const SOLUTIONS = data as unknown as Record<string, Record<string, Soluti
  */
 export const SOLUTIONS_MODEL2 = model2 as unknown as Record<string, Record<string, Solution>>;
 
-/** The physics model the references were solved for: each burn's error fixed by a hash of its values. */
-export const SOLUTION_MODEL = 3;
-
-/** The solution's plan, as solved (model 3): a vehicle launch on the mission's vehicle. */
+/** The solution's plan, not begun: a vehicle launch on the mission's vehicle. The older tables' plans are of model 3, as their answers were recorded. */
 export function solutionPlan(m: CompleteMission, site: string, fingerprint: string, table = SOLUTIONS): MissionPlan {
   const s = table[m.id]?.[site];
   if (!s) throw new Error(`no solution for ${m.id} from ${site}`);
@@ -41,11 +42,11 @@ export function solutionPlan(m: CompleteMission, site: string, fingerprint: stri
     data: fingerprint, epoch: s.params[0], duration: s.duration, rtol: s.rtol,
     start: { kind: 'launch', site, params: launchToParams({ mode: 'parking-orbit', siteId: site, launchTime: s.params[0], azimuthDeg: s.params[1], altitudeM: s.params[2] }), ascent: 'vehicle' },
     spacecraft: m.spacecraft, lowerStages: m.rules.vehicle!.lowerStages, burns: s.burns, separations: s.separations,
-  }), model: SOLUTION_MODEL };
+  }), model: table === SOLUTIONS ? PHYSICS_MODEL : 3 };
 }
 
-/** The solution as a flight of the current model, flown to its end: the same errors, kept as the burns' seeds (src/mission/seeds.ts carryOver). */
-export const flownSolution = (m: CompleteMission, site: string, fingerprint: string): MissionPlan => carryOver(solutionPlan(m, site, fingerprint));
+/** The solution flown to its end, with the errors it was solved with (hash-seeds.ts): what is scored as par. */
+export const flownSolution = (m: CompleteMission, site: string, fingerprint: string): MissionPlan => flownToEnd(solutionPlan(m, site, fingerprint));
 
 /** Default (par) site of a mission. */
 export const defaultSite = (m: CompleteMission): string => (m.start.kind === 'launch' ? m.start.site : '');

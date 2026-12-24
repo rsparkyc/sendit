@@ -199,7 +199,7 @@ impl<'d> Verifier<'d> {
         if !issues.is_empty() {
             return Err(reject("invalid-plan", format!("invalid plan: {}", issues.iter().map(|i| i.message.as_str()).collect::<Vec<_>>().join("; "))));
         }
-        if !allow_version_mismatch && (!crate::mission::replay::submittable(plan.model, d) || plan.data != d.fingerprint) {
+        if !allow_version_mismatch && (plan.model != d.physics_model || plan.data != d.fingerprint) {
             let rel = if plan.model < d.physics_model { "an older" } else if plan.model > d.physics_model { "a newer" } else { "a different" };
             return Err(reject(
                 "version-mismatch",

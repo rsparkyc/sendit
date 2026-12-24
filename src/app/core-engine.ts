@@ -143,13 +143,15 @@ export class CoreEngine {
   /**
    * An engine instance over the core's built-in world. `checkpoints`: the
    * checkpoint asset's bytes (chunks are then built from the nearest
-   * checkpoint); chunks can also be handed in.
+   * checkpoint); chunks can also be handed in. `missionData`: another release's
+   * core/data/mission-data.json, for the checks against its frozen answers.
    */
-  static async create(module: WebAssembly.Module, checkpoints: Uint8Array | null): Promise<CoreEngine> {
+  static async create(module: WebAssembly.Module, checkpoints: Uint8Array | null, missionData: string | null = null): Promise<CoreEngine> {
     // env.on_step is only used by the core's benchmark; the engine never calls it.
     const instance = await WebAssembly.instantiate(module, { env: { on_step: () => 1 } });
     const e = new CoreEngine(instance.exports as unknown as Exports);
     if (checkpoints) e.addFile('checkpoints-1950-2100.bin', checkpoints);
+    if (missionData !== null) e.addFile('mission-data.json', new TextEncoder().encode(missionData));
     if (e.x.engine_new() !== 0) throw new Error(`core engine: ${e.report()}`);
     return e;
   }
