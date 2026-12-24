@@ -574,7 +574,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   50 ms and per 0.1 % of the burn, for the time the clock will show when it is drawn. It is built over several frames; a burn that passes in under 4 s goes without its band. Paused, it is exactly now's.
 - **Nothing shown uses an error that has not happened.** Status, objectives and Results judge the flight as flown and
   label the rest "Projected". "Mission complete", and submitting, need every burn flown and known, the goals met, and now at the mission time
-  (`flight.ts` `verdict`). An objective's mark (`objective-mark.ts`, one rule for the Mission panel and Results) is a blue dot ●
+  (`flight.ts` `verdict`). Then "Submit score" appears under the Mission panel's score and beside the status bar's chip (`leaderboard-ui.ts`
+  decides for these and the Results panel's button). An objective's mark (`objective-mark.ts`, one rule for the Mission panel and Results) is a blue dot ●
   while the plan or the estimate meets it, a green ✓ once it is done and known, and a red ✗ when it is not met (dimmed while projected).
   Goals turn green one by one (`objective-done.ts`), as `now` passes and never by looking ahead: a flyby once it is behind now and the burns before it are
   known; the Δv limit once no burn is left and all are known; an orbit's height and inclination then too, if every high and low point from the craft's present orbit to
