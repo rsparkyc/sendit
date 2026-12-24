@@ -67,10 +67,10 @@ describe('nearestSample', () => {
     }
     expect(hits).toBeGreaterThan(100);
     expect(hits).toBeLessThan(400);
-    expect(looked).toBeLessThan(0.35 * tries);
+    expect(looked).toBeLessThan(0.2 * tries);
   });
 
   it('has no blocks for an empty path', () => {
-    expect(pathBlocks(new Float64Array(0)).length).toBe(0);
+    expect(pathBlocks(new Float64Array(0)).blocks.length).toBe(0);
   });
 });

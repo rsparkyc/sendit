@@ -2,18 +2,25 @@
  * Finding the drawn path's sample nearest the pointer without projecting every sample: a parking orbit flown for
  * years has millions, and the map looks on every pointer move. Pure.
  *
- * The samples are taken in blocks of BLOCK, each inside a sphere. A block whose sphere cannot reach within the
- * search radius of the pointer is skipped; the samples of the others are looked at one by one, in order, so the
+ * The samples are taken in blocks, each inside a sphere, and the blocks in groups. One whose sphere cannot reach
+ * within the search radius of the pointer is skipped; the samples left are looked at one by one, in order, so the
  * answer is the one a search of every sample gives.
  */
-const BLOCK = 16;
+const BLOCK = 4;
+const GROUP = 8 * BLOCK;
 
-/** Spheres around each BLOCK samples: center x, y, z and radius, m. */
-export function pathBlocks(points: Float64Array): Float64Array {
+/** Spheres (center x, y, z and radius, m) around each GROUP and each BLOCK samples. */
+export interface PathBlocks {
+  readonly groups: Float64Array;
+  readonly blocks: Float64Array;
+}
+export const pathBlocks = (points: Float64Array): PathBlocks => ({ groups: spheres(points, GROUP), blocks: spheres(points, BLOCK) });
+
+function spheres(points: Float64Array, size: number): Float64Array {
   const n = points.length / 3;
-  const out = new Float64Array(4 * Math.ceil(n / BLOCK));
-  for (let b = 0, i = 0; i < n; b += 4, i += BLOCK) {
-    const end = 3 * Math.min(n, i + BLOCK);
+  const out = new Float64Array(4 * Math.ceil(n / size));
+  for (let b = 0, i = 0; i < n; b += 4, i += size) {
+    const end = 3 * Math.min(n, i + size);
     let r2 = 0;
     for (let k = 0; k < 3; k++) {
       let lo = Infinity, hi = -Infinity;
@@ -60,12 +67,17 @@ export function mayReach(v: PickView, c: ArrayLike<number>, o: number, r: number
  * The sample drawn nearest (px, py) within `radius` px, or -1. `project` gives a sample's place on the screen (false:
  * off camera) in `at`; `hidden` says whether a sample is behind a body, which is not a hit.
  */
-export function nearestSample(blocks: Float64Array, count: number, view: PickView, px: number, py: number, radius: number, at: { x: number; y: number }, project: (i: number) => boolean, hidden: (i: number) => boolean): number {
+export function nearestSample({ groups, blocks }: PathBlocks, count: number, view: PickView, px: number, py: number, radius: number, at: { x: number; y: number }, project: (i: number) => boolean, hidden: (i: number) => boolean): number {
   let best = radius * radius;
   let found = -1;
-  for (let b = 0, i = 0; i < count; b += 4) {
+  const skip = (s: Float64Array, o: number) => !mayReach(view, s, o, s[o + 3], px, py, Math.sqrt(best));
+  for (let i = 0; i < count;) {
+    if (i % GROUP === 0 && skip(groups, (4 * i) / GROUP)) {
+      i += GROUP;
+      continue;
+    }
     const end = Math.min(count, i + BLOCK);
-    if (!mayReach(view, blocks, b, blocks[b + 3], px, py, Math.sqrt(best))) {
+    if (skip(blocks, (4 * i) / BLOCK)) {
       i = end;
       continue;
     }

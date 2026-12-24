@@ -68,7 +68,7 @@ import { MAP, stageStyle } from './palette';
 import { siteShort } from './numfmt';
 import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
-import { nearestSample, pathBlocks } from './path-pick';
+import { nearestSample, pathBlocks, type PathBlocks } from './path-pick';
 import { anchorRuns, anchorSegments, bodyPath, boundOf, coneFill, CONE_FILL_RINGS, frameAt, pathArc, refineRuns, trajectoryPath, trajectoryPathJob, type AnchoredSegment, type Bound, type ConeMesh, type FrameContext, type FramePath, type SlicedJob } from './paths';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
@@ -1251,7 +1251,7 @@ function pickTrajectory(x: number, y: number, radius = 14): number | null {
   return path.times[i] - store.get().plan.epoch;
 }
 /** The drawn path in blocks (path-pick.ts), made at the first look for a point on it. */
-let pickBlocks: { path: FramePath; blocks: Float64Array } | null = null;
+let pickBlocks: { path: FramePath; blocks: PathBlocks } | null = null;
 const pickScreen = { x: 0, y: 0 };
 
 /** Client position of the drawn line at sample `f` (fractional: on the straight line between two samples), or null (off camera, or hidden behind a body with `visibleOnly`). */
@@ -1643,7 +1643,7 @@ let pathSource: PathSource | null = null;
  */
 let pathJob: { job: SlicedJob<FramePath>; source: PathSource; t0: number } | null = null;
 /**
- * Longest a frame spends on the path and the plane crossings, ms: the frame a new one is started in (most flights are
+ * Longest a frame spends on the path, and on the plane crossings after it, ms: the frame a new one is started in (most flights are
  * done in it, at once), and each one after.
  */
 const FIRST_SLICE_MS = 40;
@@ -2997,9 +2997,8 @@ function tick(now: number): void {
     updatePaths(t, frame, 2);
 
     // Spacecraft. A map drag's line follows it: each flight of it is drawn whole, at once.
-    const lineStart = performance.now();
     const started = trajectoryDirty || (!pathJob && trajectoryClipped && trajectoryCoverage !== coverageVersion);
-    const sliceEnd = (ms: number) => (grab || dragPreview.burn !== null ? Infinity : lineStart + ms);
+    const sliceEnd = (ms: number) => (grab || dragPreview.burn !== null ? Infinity : performance.now() + ms);
     if (started) {
       trajectoryDirty = false;
       rebuildTrajectory(frame, sliceEnd(FIRST_SLICE_MS));
@@ -3082,7 +3081,7 @@ function tick(now: number): void {
     if (pathJob) {
       // The new flight's nodes come after its line; until then the old ones stay, unless they were placed in another frame.
       if (crossings.length && crossingFrame !== frame) clearCrossings();
-    } else if (crossingsDirty) computeCrossings(sliceEnd(FIRST_SLICE_MS));
+    } else if (crossingsDirty) computeCrossings(sliceEnd(started ? FIRST_SLICE_MS : SLICE_MS));
     else if (crossingWork) stepCrossings(sliceEnd(SLICE_MS));
     if (locksDirty) resolveLocks(frame); // which points are locked
     updateApsides(t);
