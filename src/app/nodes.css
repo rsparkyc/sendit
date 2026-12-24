@@ -70,5 +70,6 @@
   .node-list { column-gap: 4px; }
   /* A calendar time needs all the room there is. */
   .ui-step-label { flex-basis: 66px; }
+  .ui-step-label:has(~ :is(.met-input, .sep-met-input)) { flex-basis: 48px; }
   .met-input + .dec + .ui-step-amount, .sep-met-input + .dec + .ui-step-amount { display: none; }
 }

@@ -107,11 +107,10 @@ test('− and + take the chosen step; Shift and Alt go over it; a burst on one b
   await minus.click();
   expect((await dv(page))[0]).toBeCloseTo(602, 9);
   // Held down, it repeats, as one step.
-  await idle(page);
-  const n1 = await undos(page), v1 = (await dv(page))[0];
-  await plus.hover();
+  const n1 = await undos(page);
+  await row(page, 'Normal').locator('.ui-step-btn.inc').hover();
   await page.mouse.down();
-  await page.waitForFunction((v) => (window as any).sendit.nodesOf()[0].node.dv[0] > v + 0.25, v1);
+  await page.waitForFunction(() => (window as any).sendit.nodesOf()[0].node.dv[1] > 0.25);
   await page.mouse.up();
   expect(await undos(page)).toBe(n1 + 1);
   // The keys on the map keep their own steps: 1 m/s, and 10 with Shift, whatever is chosen here.
