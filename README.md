@@ -1291,7 +1291,7 @@ tracking does. The evidence, vehicle by vehicle, with what is an estimate: `docs
   (`test/burn-errors.test.ts` compares it with 400 flown burns, long and short).
 - **Tracking** (display only): 45 minutes instead of 8 hours in low orbit, 4.5 hours instead of a day at the Moon, 4 days instead of 18 at 1 AU.
 - **Older flights.** The core flies plans of models 3 and 4 bit for bit with the errors they had. A flight begun in model 4 stays a model-4
-  flight to its end, and can be submitted; not begun, or rewound to its start, it becomes model 5 (`flight.ts` `openPlan`, `rewound`; `seeds.ts` `flies`). Model-3
+  flight to its end, and can be submitted (its errors are mostly larger, but smaller for upper-stage pointing and for long burns of small engines); not begun, or rewound to its start, it becomes model 5 (`flight.ts` `openPlan`, `rewound`; `seeds.ts` `flies`). Model-3
   plans still open as finished model-4 flights.
 - **References, par and limits are unchanged**, and so are the mission versions. The references are flights of model 3, with trims for its larger errors: 3 to 47 m/s of
   Δv, 162 in the Mars orbit. So par is that much easier to beat than one solved again would be. Solving again would change every

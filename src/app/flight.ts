@@ -157,7 +157,7 @@ export const CARRIED_OVER = 'This plan was made before flights ran on a clock, w
  * A plan from a link, a save or the leaderboard, ready for the editor. Plans of
  * physics model 3 flew with errors fixed by a hash of each burn: they become
  * finished flights that keep exactly those errors (src/mission/seeds.ts
- * carryOver), or, with no burns, simply flights not begun. A flight begun in model 4 keeps that model and its larger
+ * carryOver), or, with no burns, simply flights not begun. A flight begun in model 4 keeps that model and its
  * errors to its end (seeds.ts flies); one not begun gets this model's. Others are returned as they are
  * (share.ts versionNotice covers older models).
  */

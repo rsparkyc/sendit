@@ -259,7 +259,7 @@ pub fn replays(model: u32, d: &MissionData) -> bool {
 }
 
 /// Plans a player may submit: this build's model's, and flights begun in model 4, which keep that model's burn errors to
-/// their end (src/mission/seeds.ts flies). Those errors are larger than model 5's, so nothing is gained by it.
+/// their end (src/mission/seeds.ts flies).
 pub fn submittable(model: u32, d: &MissionData) -> bool {
     model == d.physics_model || (model == crate::mission::dispersion::SEED_MODEL && model < d.physics_model)
 }
