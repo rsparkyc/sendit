@@ -36,7 +36,7 @@ import { groupCrossings, type PlaneCrossing } from './plane-nodes';
 import { formatDistance, formatSpeed } from './format';
 import { fmtAngle, fmtDv, fmtDvFine, fmtMass, tidyDetail, siteName } from './numfmt';
 import {
-  LAUNCH_SITES, PAR_SCORE, allowedSites, briefingText, missionForSite, siteOption, azimuthAllowed, azimuthForInclination, groundRelativeAzimuthDeg, launchPlane, launchSite, planErrors, errorCount, simulationStartOffset, snapSeparationTime,
+  LAUNCH_SITES, PHYSICS_MODEL, PAR_SCORE, allowedSites, briefingText, missionForSite, siteOption, azimuthAllowed, azimuthForInclination, groundRelativeAzimuthDeg, launchPlane, launchSite, planErrors, errorCount, simulationStartOffset, snapSeparationTime,
   type BriefingDistance, type Evaluation, type HistoricalMission, type MissionDefinition, type MissionPlan, type Objective, type ObjectiveResult, type PlanFrame,
 } from './mission-layer';
 
@@ -1199,7 +1199,7 @@ export class NodesPanel {
       this.kv('req', 'Requested Δv', fmtDvFine(req));
       const pr = nodePrecision(plan, x);
       const prec = this.kv('prec', 'Execution error (1σ)', `±${fmtPrecision(pr.total)}`);
-      prec.row.title = `Every burn is flown with a small random error, drawn when it fires: cutoff timing ±${fmtPrecision(pr.along)} along the burn, pointing ±${fmtPrecision(pr.across)} across it (1σ, this engine's class). The map's band around the blue path shows where the errors of the burns ahead can take you; fly past a burn to see where it actually went.`;
+      prec.row.title = `Every burn is flown with a small random error, drawn when it fires: ±${fmtPrecision(pr.along)} along the burn and, from pointing, ±${fmtPrecision(pr.across)} on each axis across it (1σ).${plan.model < PHYSICS_MODEL ? ' This flight was begun when burn errors were larger, and keeps them to its end; rewind to its start for the errors of now.' : ''} The map's band around the blue path shows where the errors of the burns ahead can take you; fly past a burn to see where it actually went.`;
       const rd = this.kv('rep', i < done ? 'Actual Δv (expended)' : 'Projected Δv (as planned)', rep ? fmtDvFine(rep.deltaV) : reports ? 'not reached' : '…');
       rd.b.className = rep && Math.abs(rep.deltaV - req) > 0.05 * Math.max(1, req) ? 'warn' : '';
       this.kv('burn', 'Burn', `${x.burn.duration.toFixed(2)} s · ${i < done ? 'flown' : 'projected'} ${rep ? `${rep.burnTime.toFixed(2)} s` : '…'}`);

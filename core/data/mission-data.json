@@ -1,5 +1,5 @@
 {
- "physicsModel": 4,
+ "physicsModel": 5,
  "fingerprint": "76a862ea",
  "checkpointVersion": "87364e3630c0060b",
  "bodies": [
@@ -480,6 +480,18 @@
  "events": {
   "nodes": 4,
   "bisectMax": 80
+ },
+ "burnErrors": {
+  "liquid": {
+   "cutoffS": 0.02,
+   "deltaV": 0.00035,
+   "pointingRad": 0.0008726646259971648
+  },
+  "solid": {
+   "cutoffS": 0,
+   "deltaV": 0.0011333333333333332,
+   "pointingRad": 0.008726646259971648
+  }
  },
  "burnDispersion": [
   {

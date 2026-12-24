@@ -92,8 +92,8 @@ describe.skipIf(!engine)('one correction at a time, from the best estimate (the 
     const cutoff = fired.burns[0].start + fired.burns[0].duration;
     const on = (t: number) => ({ plan: { ...fired, now: t }, now: t });
 
-    // An hour after it: nobody knows yet how it went, and the tool says so instead of knowing.
-    const early = on(cutoff + 3600);
+    // Five minutes after it: nobody knows yet how it went, and the tool says so instead of knowing.
+    const early = on(cutoff + 300);
     const r0 = await ask(early.plan, early.now);
     expect(r0.ok).toBe(true);
     expect(r0.before!.off).toBeGreaterThan(10 * TOL);

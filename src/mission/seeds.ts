@@ -11,6 +11,12 @@ import { burnStage, type MissionPlan } from './plan';
 /** First physics model whose plans store a seed per flown burn. */
 export const SEED_MODEL = 4;
 
+/**
+ * Whether a build of physics model `build` flies a plan of `model` on: its own, or a flight begun in model 4, which keeps
+ * that model's burn errors to its end (plan.ts BURN_DISPERSION). The leaderboard takes the same (replay.rs submittable).
+ */
+export const flies = (model: number, build: number): boolean => model === build || (model === SEED_MODEL && build > SEED_MODEL);
+
 /** Where seeds come from: 16 hex digits, uniformly random. Tests pass their own. */
 export type SeedSource = () => string;
 
@@ -58,10 +64,11 @@ export function model3Seeds(plan: MissionPlan): string[] {
 }
 
 /**
- * A model-3 plan as this model's finished flight with the same errors: every burn flown, the clock at the end.
+ * A model-3 plan as a finished flight of model 4 with the same errors: every burn flown, the clock at the end. A later
+ * model's plan stays of its model, its burns' errors drawn from the same hash (the campaign's references: test/helpers/campaign-solutions.ts).
  * (A burn after the flight's end never fired, then or now: no seed.)
  */
 export function carryOver(plan: MissionPlan): MissionPlan {
   const seeds = model3Seeds(plan);
-  return { ...plan, model: SEED_MODEL, now: plan.duration, burns: plan.burns.map((b, i) => (b.start <= plan.duration ? { ...b, seed: seeds[i] } : b)) };
+  return { ...plan, model: Math.max(plan.model, SEED_MODEL), now: plan.duration, burns: plan.burns.map((b, i) => (b.start <= plan.duration ? { ...b, seed: seeds[i] } : b)) };
 }

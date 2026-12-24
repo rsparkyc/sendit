@@ -50,6 +50,7 @@ import type {
   SubmitRequest,
   SubmitResponse,
 } from './api';
+import { flies } from '../mission/seeds';
 
 export type { BoardEntry, BoardId, BoardResponse, MeResponse, MissionSite, MissionsResponse, RankInfo, SiteFilter, SubmitResponse, Values } from './api';
 export { ALL_SITES } from './api';
@@ -267,7 +268,7 @@ export function getMissions(o: { signal?: AbortSignal; fresh?: boolean } = {}): 
  */
 export async function checkCompatible(missionId: string, missionVersion: string | number, plan: { model: number; data: string }, o: { signal?: AbortSignal } = {}): Promise<string | null> {
   const m = await getMissions(o);
-  if (plan.model !== m.physics.model || plan.data !== m.physics.data) return 'This game version is out of date with the leaderboard. Reload the page and fly the plan again.';
+  if (!flies(plan.model, m.physics.model) || plan.data !== m.physics.data) return 'This game version is out of date with the leaderboard. Reload the page and fly the plan again.';
   const cur = m.missions.find((x) => x.id === missionId);
   if (!cur) return 'This mission has no leaderboard.';
   if (cur.version !== String(missionVersion)) return 'This mission has been updated. Reload the page to get the new version.';

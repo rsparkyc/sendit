@@ -21,7 +21,7 @@
  * save, leaderboard) the clock is MissionPlan.now; while the app runs it is
  * AppState.now, and the plan's own `now` is only as late as its last ignition.
  */
-import { PHYSICS_MODEL, carryOver, simulationStartOffset, validatePlan, type MissionPlan, type PlanBurn, type SeedSource } from './mission-layer';
+import { PHYSICS_MODEL, carryOver, flies, simulationStartOffset, validatePlan, type MissionPlan, type PlanBurn, type SeedSource } from './mission-layer';
 import { bestEstimate } from './ahead';
 import { allKnown } from './tracking';
 import type { AppState, ReplayView } from './store';
@@ -110,7 +110,7 @@ export function ignite(plan: MissionPlan, seed: SeedSource): MissionPlan {
  * Rewind to mission time `to`: every burn that ignites at or after it loses its
  * seed and will get a new one when it fires again; the burns before keep theirs.
  * A time inside a burn goes back to that burn's ignition, not yet fired (half a
- * burn cannot be flown again with a new error).
+ * burn cannot be flown again with a new error). At the start it is a new flight, with this model's burn errors.
  */
 export function rewound(s: Clock, to: number): { plan: MissionPlan; now: number | null } {
   const start = startMet(s.plan);
@@ -130,6 +130,7 @@ export function rewound(s: Clock, to: number): { plan: MissionPlan; now: number 
   void _now;
   const now = t > start ? t : null;
   const last = burns.reduce((m, b) => (b.seed !== undefined ? b.start : m), -Infinity);
+  if (now === null && flies(rest.model, PHYSICS_MODEL)) return { plan: { ...rest, model: PHYSICS_MODEL, burns }, now };
   return { plan: now === null || last === -Infinity ? { ...rest, burns } : { ...rest, burns, now: last }, now };
 }
 
@@ -156,17 +157,19 @@ export const CARRIED_OVER = 'This plan was made before flights ran on a clock, w
  * A plan from a link, a save or the leaderboard, ready for the editor. Plans of
  * physics model 3 flew with errors fixed by a hash of each burn: they become
  * finished flights that keep exactly those errors (src/mission/seeds.ts
- * carryOver), or, with no burns, simply flights not begun. Others are returned as they are
+ * carryOver), or, with no burns, simply flights not begun. A flight begun in model 4 keeps that model and its larger
+ * errors to its end (seeds.ts flies); one not begun gets this model's. Others are returned as they are
  * (share.ts versionNotice covers older models).
  */
 export function openPlan(plan: MissionPlan, fingerprint: string): { plan: MissionPlan; now: number | null; notice: string | null } {
-  if (plan.model === 3 && PHYSICS_MODEL === 4 && plan.data === fingerprint) {
+  if (plan.model === 3 && plan.data === fingerprint) {
     // (A plan saved half edited, with errors, was never a flight.)
     if (!plan.burns.length || validatePlan(plan).length) return { plan: { ...plan, model: PHYSICS_MODEL }, now: null, notice: null };
     const p = carryOver(plan);
     return { plan: p, now: p.now!, notice: CARRIED_OVER };
   }
-  return { plan, now: plan.now ?? null, notice: null };
+  const begun = plan.now !== undefined || burnsIgnited(plan) > 0;
+  return { plan: !begun && plan.data === fingerprint && flies(plan.model, PHYSICS_MODEL) ? { ...plan, model: PHYSICS_MODEL } : plan, now: plan.now ?? null, notice: null };
 }
 
 /** How far a replay's verdict on the mission holds. */

@@ -720,42 +720,58 @@ function directLaunchIssues(siteId: string, params: readonly number[], add: (cod
 }
 
 /**
- * BURN EXECUTION ERRORS (issues #165, #205). Every flown burn has a small
+ * BURN EXECUTION ERRORS (issues #165, #205, #243). Every flown burn has a small
  * error that the core (core/src/mission/dispersion.rs) draws from the seed the
- * burn got at its ignition (model 4; model-3 plans: from a hash of the burn);
- * the commanded values are kept as typed. A burn not flown yet flies as
- * commanded: nobody knows its error. Each engine falls in the first class whose maxThrust it is below:
- *  - cutoffSigmaS: 1σ cutoff-timing error, s. It changes the impulse by
- *    thrust × dt, so the speed error is about thrust × dt ÷ mass: a 4 kN probe
- *    engine on 2.7 t about 0.1 m/s, a 100 kN upper stage on 25 t about
- *    1 m/s, a 4 MN booster on 300 t about 10 m/s. Engines that cannot be shut
- *    down (non-throttleable: they burn to depletion) have no cutoff error.
- *  - pointingSigmaRad: 1σ pointing error per axis across the thrust direction.
- * Defined here and generated into core/data/mission-data.json
- * ("burnDispersion"), which the core reads: the editor's precision readout
- * and the core use the same numbers. The ascent is not dispersed.
+ * burn got at its ignition; the commanded values are kept as typed. A burn not
+ * flown yet flies as commanded: nobody knows its error. The ascent is not dispersed.
+ *
+ * All 1 sigma, for two kinds of engine:
+ *  - liquid: shuts down on command, when the measured speed gained is right.
+ *    What is left is the thrust's tail (cutoffS, seconds of full thrust: a
+ *    light stage with a big engine is coarser) and the navigation's own error,
+ *    in proportion to the burn (deltaV);
+ *  - solid (throttleable false): burns all it has, so its error is that of its
+ *    total impulse (deltaV);
+ *  - pointingRad: per axis across the thrust.
+ * Where the numbers come from, vehicle by vehicle: docs/burn-errors.md. Defined here and
+ * generated into core/data/mission-data.json ("burnErrors"), which the core
+ * reads: the editor's precision readout and the core use the same numbers.
  */
-export const BURN_DISPERSION: readonly { readonly maxThrust: number; readonly label: string; readonly cutoffSigmaS: number; readonly pointingSigmaRad: number }[] = [
-  { maxThrust: 50e3, label: 'probe', cutoffSigmaS: 0.07, pointingSigmaRad: (0.05 * Math.PI) / 180 },
-  { maxThrust: 1e6, label: 'upper stage', cutoffSigmaS: 0.25, pointingSigmaRad: (0.02 * Math.PI) / 180 },
-  { maxThrust: Infinity, label: 'booster', cutoffSigmaS: 0.8, pointingSigmaRad: (0.5 * Math.PI) / 180 },
-];
-
-/** The dispersion class of an engine. */
-export function dispersionClass(thrust: number): (typeof BURN_DISPERSION)[number] {
-  return BURN_DISPERSION.find((c) => thrust < c.maxThrust) ?? BURN_DISPERSION[BURN_DISPERSION.length - 1];
-}
+export interface BurnErrors { readonly cutoffS: number; readonly deltaV: number; readonly pointingRad: number }
+export const BURN_ERRORS: { readonly liquid: BurnErrors; readonly solid: BurnErrors } = {
+  liquid: { cutoffS: 0.02, deltaV: 0.00035, pointingRad: (0.05 * Math.PI) / 180 },
+  solid: { cutoffS: 0, deltaV: 0.0034 / 3, pointingRad: (0.5 * Math.PI) / 180 },
+};
+/** First physics model that flies BURN_ERRORS. */
+const REAL_ERRORS_MODEL = 5;
 
 /**
- * 1σ execution precision of a burn, m/s (display only): the cutoff error's
- * speed (thrust × σt ÷ mass, none for engines that burn to depletion) and the
- * pointing error across the burn (Δv × σθ per axis), combined as
- * sqrt(along² + 2 across²).
+ * The errors of physics models 3 and 4, by engine thrust (the first class whose maxThrust it is below): a cutoff-timing
+ * error, none for solids, and a pointing error per axis, 1 sigma. Plans of those models fly with them for good: never change
+ * them. Generated into core/data/mission-data.json ("burnDispersion").
  */
-export function burnPrecision(engine: Pick<Engine, 'thrust' | 'throttleable'>, massAtStart: number, deltaV: number): { along: number; across: number; total: number } {
-  const c = dispersionClass(engine.thrust);
-  const along = engine.throttleable === false ? 0 : (engine.thrust * c.cutoffSigmaS) / massAtStart;
-  const across = Math.abs(deltaV) * c.pointingSigmaRad;
+export const BURN_DISPERSION: readonly { readonly maxThrust: number; readonly cutoffSigmaS: number; readonly pointingSigmaRad: number }[] = [
+  { maxThrust: 50e3, cutoffSigmaS: 0.07, pointingSigmaRad: (0.05 * Math.PI) / 180 },
+  { maxThrust: 1e6, cutoffSigmaS: 0.25, pointingSigmaRad: (0.02 * Math.PI) / 180 },
+  { maxThrust: Infinity, cutoffSigmaS: 0.8, pointingSigmaRad: (0.5 * Math.PI) / 180 },
+];
+
+/**
+ * 1 sigma execution precision of a burn, m/s (display and planning only): along the thrust, across it per axis, and combined
+ * as sqrt(along² + 2 across²). A cutoff error acts at the end of the burn, on the mass left then (`massAtCutoff`), which
+ * after a long burn is much less than at ignition (#243). `model`: the plan's physics model, whose errors it flies with.
+ */
+export function burnPrecision(engine: Pick<Engine, 'thrust' | 'throttleable'>, massAtCutoff: number, deltaV: number, model: number = PHYSICS_MODEL): { along: number; across: number; total: number } {
+  const dv = Math.abs(deltaV);
+  const solid = engine.throttleable === false;
+  let e: BurnErrors;
+  if (model >= REAL_ERRORS_MODEL) e = solid ? BURN_ERRORS.solid : BURN_ERRORS.liquid;
+  else {
+    const c = BURN_DISPERSION.find((x) => engine.thrust < x.maxThrust) ?? BURN_DISPERSION[BURN_DISPERSION.length - 1];
+    e = { cutoffS: solid ? 0 : c.cutoffSigmaS, deltaV: 0, pointingRad: c.pointingSigmaRad };
+  }
+  const along = (engine.thrust * e.cutoffS) / massAtCutoff + e.deltaV * dv;
+  const across = dv * e.pointingRad;
   return { along, across, total: Math.sqrt(along * along + 2 * across * across) };
 }
 

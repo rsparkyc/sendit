@@ -55,7 +55,7 @@ import { formatMet, el } from './dom';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { Labels, type LabelItem } from './labels';
 import type { Placed } from './label-layout';
-import { geocentricLatitudeDeg, LAUNCH_SITES, REPLAY_SAMPLE_STRIDE, WORLD_FINGERPRINT, PHYSICS_MODEL, randomSeed, simulationStartOffset, snapSeparationTime, planErrors, errorCount, type EventKind, type MissionPlan } from './mission-layer';
+import { geocentricLatitudeDeg, LAUNCH_SITES, REPLAY_SAMPLE_STRIDE, WORLD_FINGERPRINT, PHYSICS_MODEL, flies, randomSeed, simulationStartOffset, snapSeparationTime, planErrors, errorCount, type EventKind, type MissionPlan } from './mission-layer';
 import { initialPlan, isHistorical, launchOf, missionById, missionForLoadedPlan, MISSIONS } from './missions';
 import { nodePrecision, nodesOf, separationsOf, stageAt } from './nodes';
 import { orbitAbout, OrbitPanel, type OrbitSource } from './orbit-ui';
@@ -1420,7 +1420,7 @@ function togglePlay(): void {
   if (!s.paused) return store.set({ paused: true });
   if (flightOver(s, bestEstimate(s))) return store.set({ paused: false });
   if (errorCount(planErrors(s.plan)) > 0) return store.set({ notice: 'Fix the plan\'s errors (see the nodes / start panels) before flying on.' });
-  if (s.plan.model !== PHYSICS_MODEL || s.plan.data !== fingerprint) return store.set({ notice: versionNotice(s.plan, fingerprint, 'saved') });
+  if (!flies(s.plan.model, PHYSICS_MODEL) || s.plan.data !== fingerprint) return store.set({ notice: versionNotice(s.plan, fingerprint, 'saved') });
   hideTapPop();
   const t = nowT(s);
   fireNext = atIgnition(s);

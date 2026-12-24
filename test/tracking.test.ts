@@ -19,12 +19,15 @@ const engine = await loadTestCore();
 describe('the tracking rule', () => {
   it('is fast near Earth and slow far out, smoothly', () => {
     const sigmaAfter = (d: number, t: number) => Math.exp(-t / trackingTau(d) / 2);
-    expect(sigmaAfter(7e6, 1.5 * HOUR)).toBeLessThan(0.45); // an orbit
-    expect(sigmaAfter(7e6, 4 * HOUR)).toBeLessThan(0.1);
-    expect(sigmaAfter(3.84e8, 12 * HOUR)).toBeGreaterThan(0.05); // the Moon: about a day
-    expect(sigmaAfter(3.84e8, 24 * HOUR)).toBeLessThan(0.05);
-    expect(sigmaAfter(AU, 2 * 24 * HOUR)).toBeGreaterThan(0.4); // deep space: days
-    expect(sigmaAfter(AU, 8 * 24 * HOUR)).toBeLessThan(0.2);
+    const known = (d: number) => 2 * Math.log(100) * trackingTau(d); // 1 % of sigma left
+    expect(known(6.8e6)).toBeLessThan(HOUR); // low orbit: what launch providers promise
+    expect(known(4.2e7)).toBeGreaterThan(HOUR); // geostationary height
+    expect(known(4.2e7)).toBeLessThan(2 * HOUR);
+    expect(known(3.84e8)).toBeGreaterThan(3 * HOUR); // the Moon: hours
+    expect(known(3.84e8)).toBeLessThan(6 * HOUR);
+    expect(known(AU)).toBeGreaterThan(2 * 24 * HOUR); // deep space: days
+    expect(known(AU)).toBeLessThan(6 * 24 * HOUR);
+    expect(sigmaAfter(AU, 6 * HOUR)).toBeGreaterThan(0.5); // a first look, within hours
     for (let d = 1e6; d < 1e13; d *= 1.1) expect(trackingTau(d * 1.1) / trackingTau(d)).toBeLessThan(1.05);
   });
   it('turns a path into the times of its levels, and those into levels at any time', () => {
@@ -34,8 +37,9 @@ describe('the tracking rule', () => {
     const [a, b] = levelTimes(rel, 5000, [5000 + 1000, 5000 + 50_000]);
     const per = -Math.log(TRACKING.step) * trackingTau(4e7);
     expect(a).toHaveLength(KNOWN_LEVEL);
-    expect(a[0]).toBeCloseTo(1000 + per, 3);
-    expect(b[9]).toBeCloseTo(50_000 + 10 * per, 3);
+    const light = 4e7 / 299_792_458; // nothing is known before the first signal after cutoff is here
+    expect(a[0]).toBeCloseTo(1000 + light + per, 3);
+    expect(b[9]).toBeCloseTo(50_000 + light + 10 * per, 3);
     const t = { times: [a, b], end: 1e9 };
     expect(levelsAt(t, 999)).toEqual([0, 0]);
     expect(levelsAt(t, 1000 + 3.5 * per)).toEqual([3, 0]);
@@ -67,13 +71,13 @@ const minus = (a: number[], b: number[]) => a.map((v, i) => v - b[i]);
 
 /** A 100 m/s burn in a low orbit, flown with seed i, on a flight of a day. */
 const START = 852_076_800, CUT = 3000 + 290;
-const raise = (i: number, dir: [number, number, number] = [1, 0, 0], duration = 290): MissionPlan => {
+const raise = (i: number, dir: [number, number, number] = [1, 0, 0], duration = 290, start = 3000, v = 7668): MissionPlan => {
   const p = makePlan({
-    data: WORLD_FINGERPRINT, epoch: START, duration: 86_400, rtol: 1e-9, start: { kind: 'state', center: 'earth', state: [6.778e6, 0, 0, 0, 7668, 0] },
+    data: WORLD_FINGERPRINT, epoch: START, duration: 86_400, rtol: 1e-9, start: { kind: 'state', center: 'earth', state: [6.778e6, 0, 0, 0, v, 0] },
     spacecraft: { wetMass: 30000, dryMass: 12000, engines: [{ thrust: 10e3, isp: 450 }] },
-    burns: [{ start: 3000, duration, engine: 0, direction: dir, frame: { kind: 'orbital', body: 'earth' } }],
+    burns: [{ start, duration, engine: 0, direction: dir, frame: { kind: 'orbital', body: 'earth' } }],
   });
-  return { ...p, model: PHYSICS_MODEL, now: 3000, burns: [{ ...p.burns[0], seed: seed(i) }] };
+  return { ...p, model: PHYSICS_MODEL, now: start, burns: [{ ...p.burns[0], seed: seed(i) }] };
 };
 
 describe.skipIf(!engine)('the estimate after a burn', { timeout: 600_000 }, () => {
@@ -81,18 +85,18 @@ describe.skipIf(!engine)('the estimate after a burn', { timeout: 600_000 }, () =
     const known = tracker.at(p, 'sandbox', null, now);
     return flyEstimate(engine!, p, 'sandbox', null, now, known, 4);
   };
-  /** The shortest retrograde burn (to 0.1 s) that, as commanded, comes down within the first orbits. */
-  const deorbitEdge = () => {
-    const down = (d: number) => { const { seed: _s, ...b } = raise(0, [-1, 0, 0], d).burns[0]; void _s; return truth({ ...raise(0), burns: [b] }).result.finalT < START + CUT + 1.5 * HOUR; };
+  /** The shortest retrograde burn (to 2 ms) that, as commanded, comes down `within` this time (one orbit). */
+  const deorbitEdge = (start = 3000, v = 7668, within = 1.5 * HOUR) => {
+    const down = (d: number) => { const { seed: _s, ...b } = raise(0, [-1, 0, 0], d, start, v).burns[0]; void _s; return truth({ ...raise(0, [-1, 0, 0], d, start, v), burns: [b] }).result.finalT < START + start + 290 + within; };
     let [lo, hi] = [50, 290];
     expect([down(lo), down(hi)]).toEqual([false, true]);
-    while (hi - lo > 0.1) { const m = (lo + hi) / 2; if (down(m)) hi = m; else lo = m; }
+    while (hi - lo > 0.002) { const m = (lo + hi) / 2; if (down(m)) hi = m; else lo = m; }
     return hi;
   };
   const truth = (p: MissionPlan) => { engine!.setTracking(null); return engine!.replayFull(p, 'sandbox', null, 4); };
 
   it('has the truth in its band as often as it should, narrows, and arrives at the truth', () => {
-    const after = [0, 0.75, 1.5, 3, 5].map((h) => h * HOUR);
+    const after = [0, 5, 10, 20, 30].map((m) => m * 60);
     const N = 100;
     const inside = after.map(() => [0, 0, 0]); // within 1 and 2 sigma of what is left, and the band itself
     const width = after.map(() => 0), miss = after.map(() => 0);
@@ -118,7 +122,7 @@ describe.skipIf(!engine)('the estimate after a burn', { timeout: 600_000 }, () =
       });
       expect(tracker.flights).toBe(1);
     }
-    console.log(`TRACKING hours after cutoff ${after.map((h) => h / HOUR)}: band ${width.map((w) => (w / 1e3).toFixed(1))} km, mean miss ${miss.map((w) => (w / 1e3).toFixed(2))} km, within 1, 2, 3.46 sigma ${inside.map((x) => x.map((v) => (v / (3 * N)).toFixed(3)).join('/'))}`);
+    console.log(`TRACKING minutes after cutoff ${after.map((h) => h / 60)}: band ${width.map((w) => (w / 1e3).toFixed(1))} km, mean miss ${miss.map((w) => (w / 1e3).toFixed(2))} km, within 1, 2, 3.46 sigma ${inside.map((x) => x.map((v) => (v / (3 * N)).toFixed(3)).join('/'))}`);
     after.forEach((_, j) => {
       const [one, two, band] = inside[j].map((v) => v / (3 * N));
       // 300 draws each: the standard error of the first is 0.027.
@@ -157,8 +161,8 @@ describe.skipIf(!engine)('the estimate after a burn', { timeout: 600_000 }, () =
   it('is the same after a reload, and is the true flight once everything is known or the flight is over', () => {
     const p = raise(7);
     const tracker = new Tracker(engine!);
-    fly(p, CUT + 100, tracker);
-    const a = fly(p, CUT + 2 * HOUR, tracker), b = fly(p, CUT + 2 * HOUR);
+    fly(p, CUT + 10, tracker);
+    const a = fly(p, CUT + 0.25 * HOUR, tracker), b = fly(p, CUT + 0.25 * HOUR);
     expect(a.tracking).toEqual(b.tracking);
     expect(a.flight.samples).toEqual(b.flight.samples);
     const real = truth(p);
@@ -170,7 +174,7 @@ describe.skipIf(!engine)('the estimate after a burn', { timeout: 600_000 }, () =
       expect(c.flight.samples).toEqual(real.samples);
     }
     // Rewound to a moment earlier in the same flight: what was known then.
-    expect(fly(p, CUT + 100, tracker).tracking!.levels).toEqual([0]);
+    expect(fly(p, CUT + 10, tracker).tracking!.levels).toEqual([0]);
   });
 
   it('says when the error will be known from the estimate: an impact ahead does not show', () => {
@@ -179,7 +183,7 @@ describe.skipIf(!engine)('the estimate after a burn', { timeout: 600_000 }, () =
     const seen = new Set<string>(), truths = new Set<boolean>();
     for (let i = 0; i < 40; i++) {
       const p = raise(i, [-1, 0, 0], edge);
-      const t = fly(p, CUT + 1).tracking!;
+      const t = fly(p, 3000 + edge + 1).tracking!;
       truths.add(allKnownAt(t.times) === null);
       seen.add(String(t.knownAt));
     }
@@ -189,13 +193,15 @@ describe.skipIf(!engine)('the estimate after a burn', { timeout: 600_000 }, () =
 
   it('never ends before now while the craft flies on', () => {
     // A deorbit burn that only just does it, or not: the estimate (as commanded at first) comes down, some true flights do not.
+    // Late in an orbit that is already low, so that it is decided before tracking has found the error out.
     let saw = 0;
-    const edge = deorbitEdge();
+    const late = [2000, 7600] as const; // ignition, speed at the start
+    const edge = deorbitEdge(...late, 0.5 * HOUR), cut = late[0] + edge;
     for (let i = 0; i < 40; i++) {
-      const p = raise(i, [-1, 0, 0], edge);
+      const p = raise(i, [-1, 0, 0], edge, ...late);
       const real = truth(p);
       const end = real.result.finalT - START;
-      for (let now = CUT + 600; now < Math.min(end, CUT + 5 * HOUR); now += 600) {
+      for (let now = cut + 60; now < Math.min(end, cut + HOUR); now += 60) {
         const { flight, tracking } = fly(p, now);
         expect(flight.result.finalT - START).toBeGreaterThanOrEqual(now - 1e-3);
         if (tracking && tracking.levels[0] !== tracking.base[0]) saw++;

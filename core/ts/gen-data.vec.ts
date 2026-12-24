@@ -30,7 +30,7 @@ import { ASCENT_BODIES } from '../../src/mission/ascent';
 import { WGS84 } from '../../src/mission/earth-orientation';
 import { CAMPAIGN } from '../../src/mission/campaign';
 import { VEHICLES, SOLID_VEHICLES, PARKING_BAND } from '../../src/mission/vehicles';
-import { LIMITS, MAX_PARKING_ALTITUDE, DIRECT_C3_RANGE, DIRECT_ALTITUDE_RANGE, DIRECT_PARAMS, BURN_DISPERSION } from '../../src/mission/plan';
+import { LIMITS, MAX_PARKING_ALTITUDE, DIRECT_C3_RANGE, DIRECT_ALTITUDE_RANGE, DIRECT_PARAMS, BURN_DISPERSION, BURN_ERRORS } from '../../src/mission/plan';
 import { SERVER_RULES } from '../../server/leaderboard/check-engine';
 import { configFromEnv } from '../../server/leaderboard/config';
 import { deriveMeta } from '../../src/app/body-meta';
@@ -62,7 +62,8 @@ it('generate core/data', () => {
     ascentBodies: ASCENT_BODIES,
     planLimits: { ...LIMITS, directC3Range: DIRECT_C3_RANGE, directAltitudeRange: DIRECT_ALTITUDE_RANGE, directParams: DIRECT_PARAMS },
     events: { nodes: NODES, bisectMax: BISECT_MAX },
-    // Burn execution errors (plan.ts BURN_DISPERSION); the last class has no upper bound (null).
+    // Burn execution errors (plan.ts): of model 5, and of models 3 and 4, whose last class has no upper bound (null).
+    burnErrors: BURN_ERRORS,
     burnDispersion: BURN_DISPERSION.map((c) => ({ maxThrust: Number.isFinite(c.maxThrust) ? c.maxThrust : null, cutoffSigmaS: c.cutoffSigmaS, pointingSigmaRad: c.pointingSigmaRad })),
     parkingBand: PARKING_BAND,
     vehicles: [...VEHICLES, ...SOLID_VEHICLES].map((v) => ({ id: v.id, stages: v.stages })),
