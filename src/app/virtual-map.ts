@@ -103,7 +103,8 @@ export class VirtualOrbitMap {
   private lineMotion: Motion | null = null;
   readonly root = el('div', { className: 'vo', hidden: true });
   readonly bar = el('div', { className: 'vo-bar', hidden: true, role: 'status' });
-  private readonly value = el('div', { className: 'vo-value', hidden: true });
+  /** On top of the windows: what is being dragged is what matters. */
+  readonly value = el('div', { className: 'vo-value', hidden: true });
   private readonly parts: Record<HandleId, { at: HTMLElement; lead: HTMLElement; icon: HTMLElement; role: Role | null }>;
   private shown = new Map<HandleId, { own: Pt; at: Pt }>();
   private craftAt: { x: number; y: number; behind: boolean } | null = null;
@@ -125,7 +126,6 @@ export class VirtualOrbitMap {
       return { at, lead, icon, role: null };
     };
     this.parts = { tilt: part('tilt'), node: part('node'), turn: part('turn'), craft: part('craft'), b: part('b'), a: part('a') };
-    this.root.append(this.value);
     const done = el('button', { className: 'ui-btn primary', type: 'button', textContent: 'Done' });
     done.onclick = () => this.edit(false);
     this.bar.append(el('span', {}, el('b', { textContent: 'Shaping the virtual orbit' }), el('small', { textContent: 'Drag its handles · Shift for fine control' })), done);
@@ -137,6 +137,8 @@ export class VirtualOrbitMap {
   get orbit(): VirtualOrbit | null { return this.motion?.orbit ?? null; }
   /** Its craft's true anomaly at t, degrees 0..360. */
   nuDeg(t: number): number { const m = this.motion; return m ? atTime(m, t).nuDeg : NaN; }
+  /** A handle is held and has moved. */
+  get dragging(): boolean { return !!this.held?.grab; }
   get period(): number { return this.motion?.period ?? NaN; }
 
   private put(o: VirtualOrbit | null): void {
@@ -209,7 +211,7 @@ export class VirtualOrbitMap {
     const at = [0, 1, 2, 3].map((k) => project(v, m.pointE((k * Math.PI) / 2)));
     if (at.some((p) => !p || p.x + left < f.x || p.x + left > f.x + f.w || p.y + top < f.y || p.y + top > f.y + f.h)) return false;
     const [a, b, c, d] = at as Pt[];
-    return Math.max(Math.hypot(a.x - c.x, a.y - c.y), Math.hypot(b.x - d.x, b.y - d.y)) > 140;
+    return Math.max(Math.hypot(a.x - c.x, a.y - c.y), Math.hypot(b.x - d.x, b.y - d.y)) > 240;
   }
 
   // ---- dragging
@@ -305,7 +307,7 @@ export class VirtualOrbitMap {
     this.bar.hidden = !this.editing;
     if (!show || !was) {
       this.line.hide();
-      this.root.hidden = true;
+      this.root.hidden = this.value.hidden = true;
       return;
     }
     const i = bodyIndex(was.orbit.body), body = f.bodies.subarray(3 * i, 3 * i + 3);
@@ -317,7 +319,13 @@ export class VirtualOrbitMap {
     const craft = m.at(f.t).slice(0, 3) as V3, at = project(v, craft);
     if (at) this.craftAt = { ...at, behind: this.host.behind(Float64Array.from(inFrame(craft))) };
     this.root.hidden = !this.editing;
-    if (this.editing) this.drawHandles(m, v, f, inFrame);
+    if (!this.editing) {
+      this.value.hidden = true;
+      return;
+    }
+    const free = this.host.free();
+    this.bar.style.transform = `translate(${(free.x + free.w / 2).toFixed(0)}px, ${(free.y + 8).toFixed(0)}px) translateX(-50%)`;
+    this.drawHandles(m, v, f, inFrame);
   }
 
   private drawLine(m: Motion, v: View, body: ArrayLike<number>, A: ArrayLike<number>, inFrame: (p: V3) => V3): void {

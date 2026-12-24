@@ -511,7 +511,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   | Transfer | the planner |
   | My readouts | only the numbers the player picked |
   | Orbit | every number about the orbit at the time cursor |
-  | Target | a planet or moon to compare the orbit with: at launch and at the cursor |
+  | Target | a planet, a moon or a virtual orbit of your own to compare the orbit with: at launch and at the cursor |
   | Results | how the flight ends, evidence, Δv, share link; events; leaderboard |
   | Map | focus and frame, then folds: distances and times, flight path, orbit lines, nodes and Lagrange points, axes and planes, positions in the frame, date, performance |
 
@@ -758,7 +758,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   stays as a faint gray line. When the periapsis goes below the surface or into an atmosphere that ends the flight, the red mark
   where it ends gives the periapsis it was heading for (two-body, from the state there), and so does its locked label. An escape has no
   apoapsis, so nothing is said of one. It all goes a second after the release, or at once with the next grab or edit.
-- **Target** (`target.ts` pure, `target-now.ts`, `target-ui.ts`; #256): one planet or moon, or none, set in the Target
+- **Target** (`target.ts` pure, `target-now.ts`, `target-ui.ts`; #256): one planet or moon, the virtual craft (below), or none, set in the Target
   window or by right-clicking it on the map. Display only, kept with the view settings, not in the plan or in links. A
   target is read through one small interface (`Target`: what it is, what it orbits), so a vessel can be one later.
   - Orbits are compared about the body the target orbits, and only while the craft is around that same body. Elsewhere
@@ -768,6 +768,19 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     plane at orbit insertion. It comes from the plan, so it follows liftoff and azimuth before the new flight is there.
   - The passes are the replay's own events; the AN / DN times are the crossings marked on the map. With a target the
     markers are against its plane; the plane chosen in the Map window is then the Orbit window's alone.
+- **Virtual orbit** (#265): one orbit of the player's own as the target, made and shaped on the map. Display only.
+  - *What it is* (`virtual-orbit.ts`, pure): a body, that body's pole when it was made (kept with it), periapsis and
+    apoapsis radius, inclination, ascending node, argument of periapsis, and the true anomaly of its craft at an epoch.
+    Angles are the Orbit window's. Over time it is plain two-body motion about the body, so a flight matched to it, which
+    feels everything, drifts away from it.
+  - *Handles* (`virtual-drag.ts` pure, `virtual-map.ts`): each moves along one curve in space and goes to the point of it
+    drawn nearest the pointer; every drag is worked out from the orbit at the grab, once per frame drawn. Seen end-on a
+    curve has no length on the screen, so there the handle is pulled at a steady rate. The angles are kept also where they
+    mean nothing (a circle, the equator), so nothing jumps. An end pulled past the other becomes the other.
+  - *As a target*: `TrackedTarget` (`target.ts`) says where a target is at any time; `target-now.ts` has one for a body and
+    one for the virtual craft, and a vessel would be a third. A body's passes come from the replay's events; a craft's are
+    looked for on the flown path in slices of about 4 ms (`target-passes.ts`), once per flight and orbit, not while dragging.
+  - Kept in local storage (`sendit.virtual-orbit.v1`), checked when read; anything odd is no orbit.
 - **Locked labels** (`locks.ts` pure, `lock-labels.ts` DOM; #224): a right click on an event or AN / DN marker (on a Mac also a
   two-finger click or Ctrl+click), "Lock label" in its popup, or L on the selected event or a focused row in Events pins its label
   to the screen. It never hides, stays put whatever the camera, the clock or the orbit does, and an arrow points at the

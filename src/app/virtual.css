@@ -11,13 +11,13 @@
 .vo-handle.held { cursor: grabbing; z-index: 1; opacity: 1; }
 .vo.dragging .vo-handle:not(.held) { opacity: 0.4; }
 .vo-lead { position: absolute; left: 0; top: 0; height: 0; border-top: 1px solid var(--vo); opacity: 0.6; transform-origin: 0 0; }
-.vo-value { position: absolute; left: 0; top: 0; z-index: 2; width: max-content; padding: 4px 8px; font: 12px/1.35 var(--mono); color: #cfc4e2; background: rgba(14, 9, 24, 0.82); border-radius: 4px; pointer-events: none; }
+.vo-value { position: absolute; left: 0; top: 0; z-index: 8; width: max-content; padding: 4px 8px; font: 12px/1.35 var(--mono); color: #cfc4e2; background: rgba(14, 9, 24, 0.9); border-radius: 4px; pointer-events: none; }
 .vo-value > * { display: block; white-space: nowrap; }
 .vo-value > b { font-weight: 600; color: #f1e8ff; }
 .vo-value.low > :last-child, .vo-panel .vo-low { color: var(--bad); }
-.vo-bar { position: absolute; z-index: 6; top: 8px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--sp-3); padding: 6px 6px 6px 12px; font: var(--fs-text)/1.3 system-ui, sans-serif; color: var(--text); background: rgb(var(--win-rgb) / 0.95); border: 1px solid var(--edge); border-radius: 8px; }
+.vo-bar { position: absolute; z-index: 6; top: 0; left: 0; width: max-content; display: flex; align-items: center; gap: var(--sp-3); padding: 6px 6px 6px 12px; font: var(--fs-text)/1.3 system-ui, sans-serif; color: var(--text); background: rgb(var(--win-rgb) / 0.95); border: 1px solid var(--edge); border-radius: 8px; }
 .vo-bar small { display: block; font-size: var(--fs-small); color: var(--text-2); }
-.vo [hidden], .vo[hidden], .vo-bar[hidden], .vo-panel [hidden] { display: none; }
+.vo [hidden], .vo[hidden], .vo-bar[hidden], .vo-value[hidden], .vo-panel [hidden] { display: none; }
 
 .vo-panel, .vo-body { display: grid; gap: var(--sp-2); }
 .vo-buttons { display: flex; gap: var(--sp-2); }

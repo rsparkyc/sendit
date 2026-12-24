@@ -630,7 +630,7 @@ const virtual = new VirtualOrbitMap({
   says: (id) => { const x = readoutSource(); return readoutOf(id).value(x) ?? ''; },
   show(i, r) {
     if (store.get().focus !== i) store.set({ focus: i });
-    camera.setDistance(3 * Math.max(r, BODIES[i].radius));
+    camera.setDistance(4.5 * Math.max(r, BODIES[i].radius));
   },
   free: () => freeMap(),
   wheel: (e) => mapInput.wheel(e),
@@ -672,7 +672,7 @@ const targetReader = new TargetReader({
   bodies: (t, which, p, v) => eph.evaluateBodies(t, which, p, v),
   dominant: (tm) => dominantBody(tm),
   crossings: () => ({ list: crossings, of: crossingTarget, gaps: crossingGaps }),
-  passes: (target) => passFinder.read(target),
+  passes: (target) => (virtual.dragging ? null : passFinder.read(target)), // (looked for once it is let go)
 });
 function setTarget(id: string): void {
   // The virtual orbit is made when it is first asked for, ready to be shaped.
@@ -1605,7 +1605,7 @@ const gizmo: ManeuverGizmo = new ManeuverGizmo({
   distance: () => camera.distance,
   wheel: (e) => mapInput.wheel(e),
 });
-hudRoot.append(virtual.root, virtual.bar, gizmo.root);
+hudRoot.append(virtual.root, virtual.bar, virtual.value, gizmo.root);
 
 /** Play or pause. Playing first brings the cursor back to now, and at an ignition it fires the burn. A finished flight is only looked through again, from the cursor on. */
 function togglePlay(): void {

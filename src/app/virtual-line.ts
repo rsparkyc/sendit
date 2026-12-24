@@ -1,7 +1,7 @@
 /**
  * The virtual orbit on the map (#265): a thick dashed ellipse, so that it is taken neither for the flight (solid lines)
- * nor for a body's orbit (thin ones), and while it is being shaped thin lines through its apsides and its nodes.
- * Hidden behind bodies as every line is.
+ * nor for a body's orbit (thin ones). Hidden behind bodies as every line is; while it is being shaped, what is behind or
+ * inside one shows faintly, and so do lines through its apsides and its nodes.
  */
 import * as THREE from 'three';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
@@ -62,24 +62,29 @@ class Pieces {
 export class VirtualLine {
   readonly group = new THREE.Group();
   private readonly orbit: Pieces;
+  /** The same through everything. */
+  private readonly ghost: Pieces;
   private readonly guides: Pieces;
   constructor(color: string, private readonly unit: number) {
-    const mat = (linewidth: number, opacity: number) => new LineMaterial({ color: new THREE.Color(color), linewidth, opacity, worldUnits: false, transparent: true, depthWrite: false });
+    const mat = (linewidth: number, opacity: number, depthTest = true) => new LineMaterial({ depthTest, color: new THREE.Color(color), linewidth, opacity, worldUnits: false, transparent: true, depthWrite: false });
     this.orbit = new Pieces(mat(2.2, 0.9));
-    this.guides = new Pieces(mat(1, 0.4));
-    this.group.add(this.guides.line, this.orbit.line);
+    this.ghost = new Pieces(mat(1.5, 0.35, false));
+    this.guides = new Pieces(mat(1, 0.3, false));
+    this.ghost.line.renderOrder = this.guides.line.renderOrder = 5; // (after the bodies)
+    this.group.add(this.guides.line, this.ghost.line, this.orbit.line);
     this.group.visible = false;
   }
   setResolution(w: number, h: number): void {
-    for (const p of [this.orbit, this.guides]) p.material.resolution.set(w, h);
+    for (const p of [this.orbit, this.ghost, this.guides]) p.material.resolution.set(w, h);
   }
   set(orbit: readonly V3[], guides: readonly V3[], anchor: V3): void {
     this.group.visible = true;
     this.orbit.set(orbit, anchor, this.unit);
+    this.ghost.set(guides.length ? orbit : [], anchor, this.unit);
     this.guides.set(guides, anchor, this.unit);
   }
   hide(): void { this.group.visible = false; }
   place(cam: ArrayLike<number>): void {
-    for (const p of [this.orbit, this.guides]) p.place(cam, this.unit);
+    for (const p of [this.orbit, this.ghost, this.guides]) p.place(cam, this.unit);
   }
 }
