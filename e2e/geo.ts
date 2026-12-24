@@ -81,6 +81,9 @@ export async function solveGeo(page: Page, durationDays?: number): Promise<numbe
   // The reference's parking altitude (the field follows the altitude convention by default).
   await enter(page, 'input.parking-alt', String(ref.params[2] / 1000));
   await settled(page);
+  // Its azimuth too: from a site off the equator it is not quite due east.
+  await enter(page, 'input.az-input', String(ref.params[1]));
+  await settled(page);
   const nodes = await referenceNodes(page, 'geo-from-leo');
   expect(nodes.length).toBe(GEO_BURNS);
   // 1. The upper stage flies the transfer burn.
