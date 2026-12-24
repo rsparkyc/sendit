@@ -13,7 +13,7 @@ const SHOTS = process.env.SHOTS_206 ?? 'test-results/tracking';
 test.skip(({ browserName }) => browserName !== 'chromium', 'runs in Chromium');
 test.use({ viewport: { width: 1440, height: 900 } });
 
-const HOUR = 3600;
+const HOUR = 3600, MIN = 60;
 const settled = async (page: Page) => { await flightSettled(page); await page.waitForFunction(() => (window as any).sendit.bandSettled(), null, { timeout: 60_000 }); };
 /** What is on the map and in the panels about the flight: a hash of the line, the levels, the band's width at mission time `met`. */
 const picture = (page: Page, met: number) => page.evaluate((m) => {
@@ -44,7 +44,7 @@ test('a burn’s result is found out by playing on, not by looking ahead or relo
   // Just cut off: the estimate is the burn as planned, whatever its seed.
   const T = b.end + 5 * HOUR;
   await seeds('1111111111111111');
-  await flyTo(page, b.end + 60);
+  await flyTo(page, b.end + 10);
   await expect(track).toContainText(/^Tracking Burn 1: ±[\d.,]+ k?m now, 100% of the error left, known in about \d+ (min|h)$/);
   await expect(row).toContainText('estimated');
   const cut = await picture(page, T);
@@ -53,7 +53,7 @@ test('a burn’s result is found out by playing on, not by looking ahead or relo
   await page.evaluate((t) => (window as any).sendit.rewindTo(t), b.start - 100);
   await settled(page);
   await seeds('2222222222222222');
-  await flyTo(page, b.end + 60);
+  await flyTo(page, b.end + 10);
   expect(await picture(page, T)).toEqual(cut);
 
   // Looking ahead changes nothing.
@@ -64,16 +64,16 @@ test('a burn’s result is found out by playing on, not by looking ahead or relo
   await page.screenshot({ path: `${SHOTS}/2-scrubbed.png` });
 
   // Time passing does: the band narrows.
-  await flyTo(page, b.end + 1.5 * HOUR);
+  await flyTo(page, b.end + 10 * MIN);
   const orbit = await picture(page, T);
   expect(orbit.levels![0]).toBeGreaterThan(5);
   expect(orbit.width).toBeLessThan(0.7 * cut.width);
   await expect(track).toContainText(/±[\d.,]+ k?m now, \d\d% of the error left/);
-  await page.screenshot({ path: `${SHOTS}/3-ninety-minutes.png` });
-  await flyTo(page, b.end + 4 * HOUR);
+  await page.screenshot({ path: `${SHOTS}/3-ten-minutes.png` });
+  await flyTo(page, b.end + 25 * MIN);
   const later = await picture(page, T);
   expect(later.width).toBeLessThan(0.6 * orbit.width);
-  await page.screenshot({ path: `${SHOTS}/4-four-hours.png` });
+  await page.screenshot({ path: `${SHOTS}/4-twenty-five-minutes.png` });
 
   // The same after a reload.
   await page.waitForTimeout(400);
@@ -91,7 +91,7 @@ test('a burn’s result is found out by playing on, not by looking ahead or relo
   expect((await picture(page, T)).legs).toEqual([]);
   await page.screenshot({ path: `${SHOTS}/5-known.png` });
   // Rewound into the tracking: what was known then, not more.
-  await page.evaluate((t) => (window as any).sendit.rewindTo(t), b.end + 4 * HOUR);
+  await page.evaluate((t) => (window as any).sendit.rewindTo(t), b.end + 25 * MIN);
   await settled(page);
   expect(await picture(page, T)).toEqual(later);
 });
@@ -108,13 +108,13 @@ test('a closest approach is given with its ±, which narrows', async ({ page }) 
   await settled(page);
   const end = plan.burns[0].start + plan.burns[0].duration;
   const range = () => page.evaluate(() => { const e = (window as any).sendit.encounters().find((x: any) => x.body === 'moon'); return e.within; });
-  await flyTo(page, end + 60);
+  await flyTo(page, end + 10);
   const at0 = await range();
   const pm = async () => page.evaluate(() => /Closest to (?:the )?Moon [^±]*(±[\d.,]+ (?:million )?k?m)/.exec(document.body.innerText)?.[1] ?? null);
   const a = await pm();
   expect(a).not.toBeNull();
   await page.screenshot({ path: `${SHOTS}/6-moon-cutoff.png` });
-  await flyTo(page, Math.min(end + 10 * HOUR, plan.burns[1].start - 60));
+  await flyTo(page, Math.min(end + 2 * HOUR, plan.burns[1].start - 60));
   expect(await range()).toBeLessThan(at0);
   expect(await pm()).not.toBe(a);
 });

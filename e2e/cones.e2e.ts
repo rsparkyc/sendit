@@ -32,8 +32,8 @@ test('the plan and its band start at the first burn ahead, and a burn that is fl
   const digest = await done();
   expect(await ahead(page)).toEqual({ k: n, coast: 0, tBurn: null });
   expect(await band(page)).toBeNull();
-  // Rewound to the start: every burn is ahead.
-  await page.evaluate(() => (window as any).sendit.rewindTo(-Infinity));
+  // Rewound to the start: every burn is ahead. (A new flight has this model's errors; the reference's are model 4's.)
+  await page.evaluate(() => { const w = (window as any).sendit; w.rewindTo(-Infinity); w.store.set({ plan: { ...w.store.get().plan, model: 4 } }); });
   await settled(page);
   await expect.poll(() => band(page), { timeout: 60_000 }).toEqual({ k: 0, burns: from(0) });
   const a0 = await ahead(page);

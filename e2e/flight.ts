@@ -14,11 +14,12 @@ export async function settled(page: Page): Promise<void> {
 
 /**
  * Fly the plan to its end. Its burns get the errors physics model 3 gave them (the hash of each burn as it is in the
- * plan), so a reference solution, whose trims were solved against exactly those, completes its mission as it did.
+ * plan, and that model's larger errors: a flight of model 4), so a reference solution, whose trims were solved against
+ * exactly those, completes its mission as it did.
  */
 export async function flyReference(page: Page): Promise<void> {
   const plan = (await page.evaluate(() => (window as any).sendit.store.get().plan)) as MissionPlan;
-  await page.evaluate((s) => { const w = (window as any).sendit; w.setSeeds(s); w.flyTo(Infinity); }, model3Seeds(plan));
+  await page.evaluate((s) => { const w = (window as any).sendit; w.store.set({ plan: { ...w.store.get().plan, model: 4 } }); w.setSeeds(s); w.flyTo(Infinity); }, model3Seeds(plan));
   await settled(page);
 }
 
