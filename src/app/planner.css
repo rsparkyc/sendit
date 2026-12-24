@@ -87,7 +87,7 @@ html:not(.touch) .pl-zoombox { display: none; }
 }
 
 /* Flyby chain (chain-editor.ts). */
-.pl-stops { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(312px, 100%), 1fr)); gap: var(--sp-1) var(--sp-3); }
+.pl-stops { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(430px, 100%), 1fr)); gap: var(--sp-1) var(--sp-3); }
 /* The body picker is never narrower than its longest name (an <option> cut off looks like another word). */
 .pl-stop { position: relative; display: grid; grid-template-columns: 5rem minmax(max-content, 1fr) auto 24px; gap: var(--sp-1); align-items: center; border-radius: var(--radius); }
 .pl-stop .ui-time > .ui-step-label { flex: none; }
@@ -100,7 +100,7 @@ html:not(.touch) .pl-zoombox { display: none; }
 @container (max-width: 425px) {
   .pl-stop { grid-template-columns: 5rem minmax(0, 1fr) 24px; }
   .pl-stop .pl-rm { order: 0; }
-  .pl-stop-date { grid-column: 2 / -1; }
+  .pl-stop-date { grid-column: 1 / -1; justify-self: end; }
 }
 .pl-stop.dragging { z-index: 2; background: rgb(var(--win-rgb)); box-shadow: 0 0 0 1px var(--edge-strong); opacity: 0.85; }
 .pl-stop.dragging .pl-grip { cursor: grabbing; }

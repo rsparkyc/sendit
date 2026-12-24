@@ -569,7 +569,8 @@ test('flyby chain: square plots at every width, and no body name cut off', async
       expect(w).toBeLessThan(430);
     }
     expect(Math.min(...m.pickers)).toBeGreaterThanOrEqual(0);
-    expect(m.spill).toBe(0);
+    expect(m.spill, `${width} px wide`).toBe(0);
+    if ([340, 460, 1000].includes(width)) await page.screenshot({ path: `${SHOTS}/4-chain-${width}.png` });
   }
   expect(errors).toEqual([]);
 });
