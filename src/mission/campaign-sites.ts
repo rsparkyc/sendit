@@ -46,15 +46,15 @@ export const CAMPAIGN_SITES: Readonly<Record<string, readonly SiteOption[]>> = {
   ],
   'geo-from-leo': [
     { site: 'cape-canaveral', offered: true, deltaV: 13744.6, ascentDeltaV: 9362.3, time: 302490, maxDeltaV: 14380, maxTime: 6 * DAY },
-    { site: 'vandenberg', offered: false, reason: 'its corridor’s lowest inclination is about 56°: removing that at apogee costs more than the Ariane’s upper stage and the satellite carry together' },
+    { site: 'vandenberg', offered: false, reason: 'its corridor’s lowest inclination is about 63°: removing that takes all that the Ariane’s upper stage and the satellite carry together, or more' },
     { site: 'kourou', offered: true, deltaV: 13302.1, ascentDeltaV: 9297.6, time: 322646, maxDeltaV: 13890, maxTime: 6 * DAY },
-    { site: 'baikonur', offered: true, deltaV: 14504.1, ascentDeltaV: 9504.5, time: 302348, maxDeltaV: 15230, maxTime: 6 * DAY },
+    { site: 'baikonur', offered: true, deltaV: 14287.3, ascentDeltaV: 9504.5, time: 426461, maxDeltaV: 14980, maxTime: 6 * DAY },
     { site: 'tanegashima', offered: true, deltaV: 13783.1, ascentDeltaV: 9370.8, time: 323749, maxDeltaV: 14430, maxTime: 6 * DAY },
     { site: 'mahia', offered: true, deltaV: 14086.9, ascentDeltaV: 9423.4, time: 282049, maxDeltaV: 14770, maxTime: 6 * DAY },
   ],
   'geo-from-leo.comsat': [
     { site: 'cape-canaveral', offered: true, deltaV: 13230.9, ascentDeltaV: 8967.8, time: 470480, maxDeltaV: 13580, maxTime: 588600 },
-    { site: 'vandenberg', offered: false, reason: 'its corridor’s lowest inclination is about 63°: removing that and circularizing takes about 2.8 km/s, more than the satellite carries' },
+    { site: 'vandenberg', offered: false, reason: 'its corridor’s lowest inclination is about 63°: removing that at geostationary height takes about 2.8 km/s, more than the satellite carries' },
     { site: 'kourou', offered: true, deltaV: 12857.9, ascentDeltaV: 8908.1, time: 408805, maxDeltaV: 13180, maxTime: 511200 },
     { site: 'baikonur', offered: true, deltaV: 13920.3, ascentDeltaV: 9099.4, time: 419327, maxDeltaV: 14310, maxTime: 524400 },
     { site: 'tanegashima', offered: true, deltaV: 13276.0, ascentDeltaV: 8977.1, time: 468778, maxDeltaV: 13620, maxTime: 586200 },

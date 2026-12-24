@@ -357,10 +357,10 @@
   "status": 200,
   "body": {
    "mission": "geo-from-leo",
-   "version": "7",
+   "version": "8",
    "site": "cape-canaveral",
    "result": {
-    "score": 10148,
+    "score": 9678,
     "deltaV": 13744.6,
     "missionTime": 302490,
     "digest": "942ecddb39daffb0"
@@ -377,7 +377,7 @@
    },
    "ranks": {
     "combined": {
-     "score": 10148,
+     "score": 9678,
      "deltaV": 13744.6,
      "missionTime": 302490,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -385,7 +385,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 10148,
+     "score": 9678,
      "deltaV": 13744.6,
      "missionTime": 302490,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -393,7 +393,7 @@
      "rank": 1
     },
     "time": {
-     "score": 10148,
+     "score": 9678,
      "deltaV": 13744.6,
      "missionTime": 302490,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -408,7 +408,7 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 10148,
+     "score": 9678,
      "deltaV": 13744.6,
      "missionTime": 302490,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -416,7 +416,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 10148,
+     "score": 9678,
      "deltaV": 13744.6,
      "missionTime": 302490,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -424,7 +424,7 @@
      "rank": 1
     },
     "time": {
-     "score": 10148,
+     "score": 9678,
      "deltaV": 13744.6,
      "missionTime": 302490,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -439,7 +439,7 @@
   "status": 200,
   "body": {
    "mission": "geo-from-leo",
-   "version": "7",
+   "version": "8",
    "site": "kourou",
    "result": {
     "score": 10000,
@@ -464,7 +464,7 @@
      "missionTime": 322646,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "kourou",
-     "rank": 2
+     "rank": 1
     },
     "deltaV": {
      "score": 10000,
@@ -521,7 +521,7 @@
   "status": 200,
   "body": {
    "mission": "geo-from-leo",
-   "version": "7",
+   "version": "8",
    "site": "kourou",
    "result": {
     "score": 10000,
@@ -546,7 +546,7 @@
      "missionTime": 322646,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "kourou",
-     "rank": 2
+     "rank": 1
     },
     "deltaV": {
      "score": 10000,
@@ -603,9 +603,9 @@
   "status": 409,
   "body": {
    "error": "mission-version",
-   "message": "mission \"geo-from-leo\" is now version 7; your plan was made for version 6. Reload to get the current mission.",
+   "message": "mission \"geo-from-leo\" is now version 8; your plan was made for version 7. Reload to get the current mission.",
    "detail": {
-    "current": "7"
+    "current": "8"
    }
   }
  },
@@ -690,10 +690,10 @@
   "status": 200,
   "body": {
    "mission": "geo-from-leo",
-   "version": "7",
+   "version": "8",
    "site": "kourou",
    "result": {
-    "score": 10083,
+    "score": 9963,
     "deltaV": 13351,
     "missionTime": 316090,
     "digest": "3f9d48e367e31d9b"
@@ -710,15 +710,15 @@
    },
    "ranks": {
     "combined": {
-     "score": 10083,
+     "score": 9963,
      "deltaV": 13351,
      "missionTime": 316090,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "kourou",
-     "rank": 2
+     "rank": 3
     },
     "deltaV": {
-     "score": 10083,
+     "score": 9963,
      "deltaV": 13351,
      "missionTime": 316090,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -726,7 +726,7 @@
      "rank": 3
     },
     "time": {
-     "score": 10083,
+     "score": 9963,
      "deltaV": 13351,
      "missionTime": 316090,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -741,15 +741,15 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 10083,
+     "score": 9963,
      "deltaV": 13351,
      "missionTime": 316090,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "kourou",
-     "rank": 1
+     "rank": 3
     },
     "deltaV": {
-     "score": 10083,
+     "score": 9963,
      "deltaV": 13351,
      "missionTime": 316090,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -757,7 +757,7 @@
      "rank": 3
     },
     "time": {
-     "score": 10083,
+     "score": 9963,
      "deltaV": 13351,
      "missionTime": 316090,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -849,13 +849,13 @@
   "status": 200,
   "body": {
    "mission": "geo-from-leo",
-   "version": "7",
+   "version": "8",
    "site": "baikonur",
    "result": {
-    "score": 9864,
-    "deltaV": 14504.1,
-    "missionTime": 302348,
-    "digest": "5b4e4a4a89c1959f"
+    "score": 9310,
+    "deltaV": 14287.3,
+    "missionTime": 426461,
+    "digest": "b79803df85229160"
    },
    "improved": {
     "combined": true,
@@ -869,28 +869,28 @@
    },
    "ranks": {
     "combined": {
-     "score": 9864,
-     "deltaV": 14504.1,
-     "missionTime": 302348,
+     "score": 9310,
+     "deltaV": 14287.3,
+     "missionTime": 426461,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "baikonur",
      "rank": 5
     },
     "deltaV": {
-     "score": 9864,
-     "deltaV": 14504.1,
-     "missionTime": 302348,
+     "score": 9310,
+     "deltaV": 14287.3,
+     "missionTime": 426461,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "baikonur",
      "rank": 5
     },
     "time": {
-     "score": 9864,
-     "deltaV": 14504.1,
-     "missionTime": 302348,
+     "score": 9310,
+     "deltaV": 14287.3,
+     "missionTime": 426461,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "baikonur",
-     "rank": 1
+     "rank": 5
     }
    },
    "siteImproved": {
@@ -900,25 +900,25 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9864,
-     "deltaV": 14504.1,
-     "missionTime": 302348,
+     "score": 9310,
+     "deltaV": 14287.3,
+     "missionTime": 426461,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "baikonur",
      "rank": 1
     },
     "deltaV": {
-     "score": 9864,
-     "deltaV": 14504.1,
-     "missionTime": 302348,
+     "score": 9310,
+     "deltaV": 14287.3,
+     "missionTime": 426461,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "baikonur",
      "rank": 1
     },
     "time": {
-     "score": 9864,
-     "deltaV": 14504.1,
-     "missionTime": 302348,
+     "score": 9310,
+     "deltaV": 14287.3,
+     "missionTime": 426461,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "baikonur",
      "rank": 1
@@ -931,10 +931,10 @@
   "status": 200,
   "body": {
    "mission": "geo-from-leo",
-   "version": "7",
+   "version": "8",
    "site": "tanegashima",
    "result": {
-    "score": 9805,
+    "score": 9651,
     "deltaV": 13783.1,
     "missionTime": 323749,
     "digest": "ef2388052cb4ac86"
@@ -951,15 +951,15 @@
    },
    "ranks": {
     "combined": {
-     "score": 9805,
+     "score": 9651,
      "deltaV": 13783.1,
      "missionTime": 323749,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 6
+     "rank": 5
     },
     "deltaV": {
-     "score": 9805,
+     "score": 9651,
      "deltaV": 13783.1,
      "missionTime": 323749,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -967,12 +967,12 @@
      "rank": 5
     },
     "time": {
-     "score": 9805,
+     "score": 9651,
      "deltaV": 13783.1,
      "missionTime": 323749,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 6
+     "rank": 5
     }
    },
    "siteImproved": {
@@ -982,7 +982,7 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9805,
+     "score": 9651,
      "deltaV": 13783.1,
      "missionTime": 323749,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -990,7 +990,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 9805,
+     "score": 9651,
      "deltaV": 13783.1,
      "missionTime": 323749,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -998,7 +998,7 @@
      "rank": 1
     },
     "time": {
-     "score": 9805,
+     "score": 9651,
      "deltaV": 13783.1,
      "missionTime": 323749,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -1013,10 +1013,10 @@
   "status": 200,
   "body": {
    "mission": "geo-from-leo",
-   "version": "7",
+   "version": "8",
    "site": "mahia",
    "result": {
-    "score": 10345,
+    "score": 9442,
     "deltaV": 14086.9,
     "missionTime": 282049,
     "digest": "3651d3076c1a6fb7"
@@ -1033,15 +1033,15 @@
    },
    "ranks": {
     "combined": {
-     "score": 10345,
+     "score": 9442,
      "deltaV": 14086.9,
      "missionTime": 282049,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "mahia",
-     "rank": 1
+     "rank": 6
     },
     "deltaV": {
-     "score": 10345,
+     "score": 9442,
      "deltaV": 14086.9,
      "missionTime": 282049,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -1049,7 +1049,7 @@
      "rank": 6
     },
     "time": {
-     "score": 10345,
+     "score": 9442,
      "deltaV": 14086.9,
      "missionTime": 282049,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -1064,7 +1064,7 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 10345,
+     "score": 9442,
      "deltaV": 14086.9,
      "missionTime": 282049,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -1072,7 +1072,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 10345,
+     "score": 9442,
      "deltaV": 14086.9,
      "missionTime": 282049,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -1080,7 +1080,7 @@
      "rank": 1
     },
     "time": {
-     "score": 10345,
+     "score": 9442,
      "deltaV": 14086.9,
      "missionTime": 282049,
      "submittedAt": "2026-11-26T12:00:00.000Z",

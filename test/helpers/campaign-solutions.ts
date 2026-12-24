@@ -12,6 +12,7 @@ import { makePlan, type MissionPlan, type PlanBurn, type PlanSeparation } from '
 import { PHYSICS_MODEL } from '../../src/mission/world';
 import { flownToEnd } from './hash-seeds';
 import data from '../fixtures/campaign-solutions.json' with { type: 'json' };
+import highApogee from '../fixtures/campaign-solutions-high-apogee.json' with { type: 'json' };
 import model5 from '../fixtures/campaign-solutions-model5.json' with { type: 'json' };
 import model3 from '../fixtures/campaign-solutions-model3.json' with { type: 'json' };
 import model2 from '../fixtures/campaign-solutions-model2.json' with { type: 'json' };
@@ -26,7 +27,9 @@ export interface Solution {
 }
 
 export const SOLUTIONS = data as unknown as Record<string, Record<string, Solution>>;
-/** The references as physics model 5 was released with them, the equatorial reference site's included: frozen inputs of that release's answers (core/ts/replay-corpus.ts). */
+/** The references of the release after model 5's (src/fixtures/release-high-apogee.ts), the last with the equatorial reference launch site: frozen inputs of its answers. */
+export const SOLUTIONS_HIGH_APOGEE = highApogee as unknown as Record<string, Record<string, Solution>>;
+/** The references as physics model 5 was released with them: frozen inputs of that release's answers (core/ts/replay-corpus.ts). */
 export const SOLUTIONS_MODEL5 = model5 as unknown as Record<string, Record<string, Solution>>;
 /** The references of physics model 3, with trims for its errors: frozen inputs of the answers recorded with them (core/ts/release3.ts). */
 export const SOLUTIONS_MODEL3 = model3 as unknown as Record<string, Record<string, Solution>>;
@@ -45,7 +48,7 @@ export function solutionPlan(m: CompleteMission, site: string, fingerprint: stri
     data: fingerprint, epoch: s.params[0], duration: s.duration, rtol: s.rtol,
     start: { kind: 'launch', site, params: launchToParams({ mode: 'parking-orbit', siteId: site, launchTime: s.params[0], azimuthDeg: s.params[1], altitudeM: s.params[2] }), ascent: 'vehicle' },
     spacecraft: m.spacecraft, lowerStages: m.rules.vehicle!.lowerStages, burns: s.burns, separations: s.separations,
-  }), model: table === SOLUTIONS ? PHYSICS_MODEL : table === SOLUTIONS_MODEL5 ? 5 : 3 };
+  }), model: table === SOLUTIONS ? PHYSICS_MODEL : table === SOLUTIONS_MODEL5 || table === SOLUTIONS_HIGH_APOGEE ? 5 : 3 };
 }
 
 /** The solution flown to its end, with the errors it was solved with (hash-seeds.ts): what is scored as par. */
