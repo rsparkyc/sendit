@@ -510,7 +510,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   A window opens where it covers neither the body in focus nor another window while there is room (`float-geom.ts`
   `placeRect`), until the player moves it. What is open, where, and the folds (`folds.ts`) are remembered; "Tidy up"
   goes back to a first visit's arrangement (My readouts and Mission). Selecting a burn opens nothing; double-clicking
-  one opens Burn. A window is 95% opaque unless its slider says otherwise, and no name on the map is drawn under one
+  one opens Burn. A window is 95% opaque unless its slider says otherwise, and no name on the map is drawn under one or under a bar
   (`coveredBoxes` in `main.ts`).
 - **Readouts** (`readouts.ts`, `readouts-ui.ts`): one list of every number about the flight, with its name, group and
   how it is read from the state. My readouts shows the ones picked with Choose; the Orbit window takes its rows

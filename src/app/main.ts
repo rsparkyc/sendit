@@ -615,7 +615,7 @@ layout.addWindow('mission', 'Mission', missionPanel.root, {
 store.subscribe((s, p) => { if (s.missionId !== p.missionId) layout.arrange(); });
 layout.addWindow('launch', 'Launch', startPanel.root, { size: { w: 340, h: 760 }, fit: true });
 layout.addWindow('vehicle', 'Vehicle', page(new VehiclePanel(ui).root, panelFold('vehicle-craft', new CraftPanel(ui).root, true)), { size: { w: 360, h: 760 }, fit: true });
-layout.addWindow('burn', 'Burn', nodesPanel.root, { size: { w: 360, h: 2000 }, min: { w: 300, h: 140 }, fit: true });
+layout.addWindow('burn', 'Burn', nodesPanel.root, { size: { w: 380, h: 2000 }, min: { w: 300, h: 140 }, fit: true });
 layout.addWindow('readouts', 'My readouts', readouts.root, { size: { w: 280, h: 560 }, fit: true, side: 'right', tools: [readouts.chooseBtn], opened: () => readouts.opened() });
 readouts.onResize = () => layout.arrange(); // (the windows below make room)
 layout.addWindow('orbit', 'Orbit', orbitPanel.root, { size: { w: 360, h: 640 }, fit: true, side: 'right' });
@@ -2490,10 +2490,10 @@ function gizmoBoxes(): Rect[] {
   const rc = canvas.getBoundingClientRect();
   return bs.map((b) => ({ ...b, x: b.x - rc.left, y: b.y - rc.top }));
 }
-/** What the open windows cover, in the canvas's coordinates. */
+/** What the windows and bars cover, in the canvas's coordinates. */
 function coveredBoxes(): Rect[] {
   const rc = canvas.getBoundingClientRect();
-  return layout.windowRects().map((b) => ({ ...b, x: b.x - rc.left, y: b.y - rc.top }));
+  return layout.covered().map((b) => ({ ...b, x: b.x - rc.left, y: b.y - rc.top }));
 }
 const lockedAs = (key: string) => locks.find((l) => l.key === key && !l.none);
 /** Right click on a marker: lock its label, or unlock it. On a cluster led by something else: fan it out, as a click does. */
@@ -3138,7 +3138,7 @@ function tick(now: number): void {
       const rc = canvas.getBoundingClientRect();
       gizmo.update(sel, it ? { x: it.x + rc.left, y: it.y + rc.top } : null, bestEstimate(s)?.plan !== s.plan, sel === null || !it || sel < burnsIgnited(s.plan) ? null : projectedAxes(sel));
     }
-    // No names under the windows: they would show through the text there.
+    // No names under the windows and bars: they would show through the text there.
     const under = coveredBoxes();
     for (const it of items) if (under.some((r) => within(r, it.x, it.y))) it.onScreen = false;
     lastLayout = labels.update(items, { blocked: [...lockLabels.boxes(), ...under], avoid: gizmoBoxes(), cursor: t, fadeScale: Math.max(1800, s.plan.duration * 0.08), discs, touch: document.documentElement.classList.contains('touch') });

@@ -121,6 +121,17 @@ export class Layout {
     return [...this.windows.values()].filter((w) => this.isOpen(w.key)).sort((a, b) => b.state.z - a.state.z).map((w) => w.win.rect());
   }
 
+  /** What covers the map: the open windows and the bars. */
+  covered(): Rect[] {
+    return [...this.windowRects(), ...[this.topbar, this.bottom, this.toolbar.root].map((b) => b.getBoundingClientRect()).map((r) => ({ x: r.x, y: r.y, w: r.width, h: r.height }))];
+  }
+
+  /** A window over another one lets nothing through, unless the player set how much: text on text cannot be read. */
+  private shade(): void {
+    const open = [...this.windows.values()].filter((w) => this.isOpen(w.key)).map((w) => ({ w, rect: w.win.rect(), z: w.state.z }));
+    for (const { w, rect, z } of open) w.win.root.classList.toggle('over', w.state.opacity === DEFAULT_OPACITY && open.some((o) => o.z < z && isBuried(o.rect, o.z, [{ rect, z }])));
+  }
+
   /** Called when the free area of the map changes, or what is over it. */
   onChange(f: () => void): () => void {
     this.listeners.add(f);
@@ -179,7 +190,10 @@ export class Layout {
         this.changed();
       },
       front, close,
-      moved: () => { for (const l of this.overListeners) l(); },
+      moved: () => {
+        this.shade();
+        for (const l of this.overListeners) l();
+      },
       floor: () => (w.placed ? window.innerHeight - EDGE : this.freeBounds().bottom - GAP),
       escape: opts.escape ?? escape,
     }, opts.min ?? FLOAT_MIN, opts.tools);
@@ -297,6 +311,7 @@ export class Layout {
 
   /** A window opened, closed, moved or came to front. */
   private changed(): void {
+    this.shade();
     if (!this.started) return;
     this.emit();
     this.toolbar.sync();

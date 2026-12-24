@@ -31,6 +31,7 @@
 .float-win { position: absolute; pointer-events: auto; display: flex; flex-direction: column; min-width: 0; color: var(--text);
   background: rgb(var(--win-rgb) / var(--fw-alpha, 0.95)); border: 1px solid var(--edge); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); overflow: hidden; }
+.float-win.over { background: rgb(var(--win-rgb)); }
 .float-win:focus { outline: none; }
 .float-win:focus-visible { border-color: var(--edge-strong); }
 .float-win.flash { animation: fw-flash 0.7s ease-out; }
