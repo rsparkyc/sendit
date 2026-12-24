@@ -31,6 +31,7 @@ async function open(page: Page, burns: [number, number][], mission = 'geo-from-l
   await settled(page);
   await page.evaluate(([list, frame]) => { for (const [t, dv] of list as [number, number][]) (window as any).sendit.editor.addNode(t, frame, [dv, 0, 0]); }, [burns, EARTH] as const);
   await settled(page);
+  await idleWindow(page, 1e9);
   await page.getByRole('tab', { name: 'Nodes' }).first().click();
 }
 
@@ -39,8 +40,12 @@ const time = (page: Page): Promise<number> => page.evaluate(() => (window as any
 const undos = (page: Page): Promise<number> => page.evaluate(() => (window as any).sendit.editor.history.past.length);
 const row = (page: Page, title: RegExp | string): Locator => page.locator('.node-detail .ui-step', { has: page.locator(`input[title^="${title}"]`) });
 const size = (page: Page, name: string) => page.locator('.node-detail').getByRole('button', { name, exact: true }).click();
-/** The idle time after which the same value's next edit is an undo step of its own (history.ts). */
-const idle = (page: Page) => page.waitForTimeout(1700);
+/**
+ * An edit of the same value within history.ts's idle window joins the undo step before it. How long the browser takes
+ * between two events must not decide a test: the window is endless here, and `idle` ends a run as its passing would.
+ */
+const idle = (page: Page) => page.evaluate(() => (window as any).sendit.editor.sealHistory());
+const idleWindow = (page: Page, ms: number) => page.evaluate((v) => { (window as any).sendit.editor.history.windowMs = v; }, ms);
 
 test('typing: Enter and leaving the field commit once, Escape takes the text back, junk is refused', async ({ page }) => {
   await open(page, [[4000, 600]]);
@@ -131,7 +136,7 @@ test('dragging a label steps by the distance, as one undo step however long it t
   await page.mouse.down();
   for (let k = 1; k <= 10; k++) await page.mouse.move(x + k * 12, y);
   await expect.poll(async () => (await dv(page))[1]).toBeCloseTo(10, 9);
-  await page.waitForTimeout(2000); // longer than the idle time that ends a burst without a gesture
+  await idleWindow(page, -1); // as if longer than the idle time that ends a burst without a gesture
   await page.keyboard.down('Shift');
   await page.mouse.move(x + 120 - 48, y, { steps: 4 });
   await page.mouse.up();
