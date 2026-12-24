@@ -1,6 +1,6 @@
 /**
  * Solves the hypothetical Earth–Moon L1 station (src/mission/historical.ts, id l1-station) and writes
- * its entry in src/mission/data/historical-plans.json. Run on demand (needs the Rust core module):
+ * its entry in test/fixtures/historical-designs.json (flown without burn errors; historical-repair-run.ts makes the shipped flight). Run on demand (needs the Rust core module):
  *
  *   SOLVE_L1=1 pnpm vitest run test/l1-solve.test.ts --silent=false
  *
@@ -29,7 +29,7 @@ import { fromL1, l1State } from './l1-point';
 
 const FS = 'node:fs';
 const fs = (await import(/* @vite-ignore */ FS)) as { readFileSync: (u: URL, e: string) => string; writeFileSync: (u: URL, s: string) => void; existsSync: (u: URL) => boolean };
-const OUT = new URL('../../src/mission/data/historical-plans.json', import.meta.url);
+const DESIGNS = new URL('../fixtures/historical-designs.json', import.meta.url);
 
 const G0 = 9.80665;
 const SC = HISTORICAL_SPACECRAFT['l1-station'];
@@ -92,15 +92,15 @@ export function solveL1(log: (s: string) => void): void {
   const arr = pass(o.x);
   log(`transfer ${o.x.map((v) => v.toFixed(5))}: passes ${(arr.d / 1e3).toFixed(2)} km from L1 at +${((arr.t - base.epoch) / DAY).toFixed(3)} d, ${arr.v.toFixed(1)} m/s relative`);
 
-  insertAndHold(transfer(o.x), arr.t, log);
+  insertAndHold(transfer(o.x), arr.t, log, DESIGNS, encodePlan);
 }
 
 /**
  * Steps 2 and 3 on a transfer plan that passes L1 at time `pass`: the insertion, then the daily trims,
- * each solved from the replayed (actual) state; stores the result. Also used by the model-3 repair
+ * each solved from the replayed state; stores the result in `out`, as `encode` makes it. Also used by the repair
  * (test/helpers/historical-repair-run.ts), which keeps the transfer and adds trims on the way.
  */
-export function insertAndHold(transferPlan: MissionPlan, pass: number, log: (s: string) => void): void {
+export function insertAndHold(transferPlan: MissionPlan, pass: number, log: (s: string) => void, out: URL, encode: (p: MissionPlan) => string): void {
   const arr = { t: pass };
   let plan: MissionPlan = { ...transferPlan, duration: 10 * DAY };
   // Insertion: start 250 s before the pass (the burn is about 500 s), velocity matched to L1's 60 s after it ends.
@@ -155,10 +155,10 @@ export function insertAndHold(transferPlan: MissionPlan, pass: number, log: (s: 
   if (r.outcome !== 'completed') throw new Error(`l1: final replay ${r.outcome} ${r.reason}`);
   const scDv = r.stages[r.stages.length - 1].deltaV;
   log(`l1-station: ${r.burns.length} burns, spacecraft dv ${scDv.toFixed(2)} m/s (insertion ${Math.hypot(...dv).toFixed(2)}, station keeping ${sk.toFixed(3)}), total ${r.totalDeltaV.toFixed(1)}, digest ${r.digest}`);
-  const all = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, 'utf8')) : {};
+  const all = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, 'utf8')) : {};
   all['l1-station'] = {
-    plan: encodePlan(plan), digest: r.digest, deltaV: Math.round(scDv * 10) / 10, totalDeltaV: Math.round(r.totalDeltaV), achieved: [],
+    plan: encode(plan), digest: r.digest, deltaV: Math.round(scDv * 10) / 10, totalDeltaV: Math.round(r.totalDeltaV), achieved: [],
     l1: { arrival: arr.t, insertionDeltaV: Math.round(Math.hypot(...dv) * 100) / 100, stationKeepingDeltaV: Math.round(sk * 1000) / 1000, holdDays: L1_HOLD_DAYS },
   };
-  fs.writeFileSync(OUT, JSON.stringify(all, null, 1) + '\n');
+  fs.writeFileSync(out, JSON.stringify(all, null, 1) + '\n');
 }

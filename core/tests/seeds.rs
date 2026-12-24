@@ -113,3 +113,37 @@ fn the_flight_record_round_trips_and_is_checked() {
     lost.now = None;
     assert_eq!(codes(&lost), vec!["seed"]);
 }
+
+/// Model 5 (issue #243): the errors of real engines. A burn keeps its propellant and its time; along the thrust its delta-v
+/// changes by the share the draw gives, plus the cutoff error; a solid has no cutoff error. Plans of model 4 keep theirs.
+#[test]
+fn model_5_flies_the_errors_of_real_engines() {
+    use sendit_core::mission::dispersion::{draws, Dispersion, REAL_ERRORS_MODEL};
+    let d = MissionData::parse(sendit_core::data::MISSION_JSON);
+    let [liquid, solid] = d.burn_errors.unwrap();
+    let mut p = carried(&plan(&d, "staged"));
+    let of_model_4 = plan_burns(&p, &d).unwrap();
+    p.model = REAL_ERRORS_MODEL;
+    p.spacecraft.engines[0].throttleable = Some(false);
+    let (got, exact) = (plan_burns(&p, &d).unwrap(), plan_burns_with(&p, &d, Dispersion::None).unwrap());
+    for (i, x) in [liquid, solid].iter().enumerate() {
+        let (b, e, g) = (&got[i], &exact[i], draws(p.burns[i].seed.unwrap()));
+        assert_eq!(b.duration, e.duration);
+        let k = 1.0 + x.delta_v * g[0];
+        assert!((b.isp / e.isp - k).abs() < 1e-15);
+        let cutoff = 1.0 + x.cutoff_s * g[0] / e.duration;
+        assert!((b.thrust / e.thrust - k * cutoff).abs() < 1e-14, "burn {i}");
+        let n = e.direction.iter().map(|x| x * x).sum::<f64>().sqrt();
+        let across = (0..3).map(|a| b.direction[a] - e.direction[a] / n).map(|v| v * v).sum::<f64>().sqrt();
+        assert!((across - x.pointing_rad * (g[1] * g[1] + g[2] * g[2]).sqrt()).abs() < 1e-12);
+    }
+    assert_eq!(solid.cutoff_s, 0.0);
+    // Data recorded before model 5 has no such errors, and what model 4 flies does not depend on them.
+    p.model = SEED_MODEL;
+    p.spacecraft.engines[0].throttleable = None;
+    let mut old = MissionData::parse(sendit_core::data::MISSION_JSON);
+    old.burn_errors = None;
+    for (a, b) in plan_burns(&p, &old).unwrap().iter().zip(&of_model_4) {
+        assert_eq!((a.thrust.to_bits(), a.isp.to_bits(), a.direction), (b.thrust.to_bits(), b.isp.to_bits(), b.direction));
+    }
+}

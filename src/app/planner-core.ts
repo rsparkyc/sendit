@@ -352,7 +352,7 @@ function cov2(bs: readonly (readonly [number, number])[]): Cov2 {
 }
 /**
  * Engine of the stage active at mission time t that fires a trim: the one with the smallest cutoff error
- * (thrust x sigma / mass, as plan.ts burnPrecision), among those that give at least 0.01 m/s^2 (a 30 m/s trim
+ * (plan.ts burnPrecision), among those that give at least 0.01 m/s^2 (a 30 m/s trim
  * in under an hour); engine 0 when none does.
  */
 function trimEngine(plan: MissionPlan, t: number, mass: number): number {
@@ -563,7 +563,8 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
   const ownError = (s: Setup, J: number[][], x: V3): Cov2 => {
     const n = norm3(x);
     const u = n > 0 ? x.map((v) => v / n) : [1, 0, 0];
-    const p = burnPrecision(vehicleStages(s.base)[s.stage].engines[s.eng], s.mass, n);
+    const e = vehicleStages(s.base)[s.stage].engines[s.eng];
+    const p = burnPrecision(e, s.mass * Math.exp(-n / (e.isp * G0_SEED)), n);
     const a2 = p.along * p.along, c2 = p.across * p.across;
     const S = [0, 1, 2].map((i) => [0, 1, 2].map((j) => c2 * (i === j ? 1 : 0) + (a2 - c2) * u[i] * u[j]));
     const el = (i: number, j: number) => [0, 1, 2].reduce((q, a) => q + [0, 1, 2].reduce((w, b) => w + J[i][a] * S[a][b] * J[j][b], 0), 0);
@@ -601,29 +602,43 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
   // Close in: the B-plane a few hours out, then an altitude secant on |B| against the flown periapsis.
   progress(m.id, 2, 4, 'the pass');
   await yieldNow();
-  let x = c.x;
-  let T = s.fly(x, c.T).tClosest;
-  if (!Number.isFinite(T)) throw new StageFailed(`the flight would not pass ${name}`);
-  const Tb = Math.max(T - stagingOffsets(soi, speed).second, epoch + at + 0.5 * (T - epoch - at));
-  const near = s.rel(x, Tb);
-  let bMag = aimDistance(want, Number.isFinite(near.w) ? near : b0, mu);
-  const tried: { b: number; rp: number; x: V3; t: number }[] = [];
-  const byErr = () => [...tried].sort((u, w) => Math.abs(u.rp - want) - Math.abs(w.rp - want));
-  for (let q = 0; q < 7; q++) {
-    const rq = newton3(s.res(Tb, hold ? c.T : T, bPlaneAim(bMag, side), hold), x, 200);
-    const eq = rq && s.fly(rq.x, T);
-    if (!rq || !Number.isFinite(eq!.closest)) break;
-    tried.push({ b: bMag, rp: eq!.closest, x: rq.x, t: eq!.tClosest });
-    const [a0, a1] = byErr();
-    if (Math.abs(a0.rp - want) < Math.max(500, 0.002 * target.altitude)) break;
-    const slope = a1 && a1.rp !== a0.rp ? (a1.b - a0.b) / (a1.rp - a0.rp) : a0.b / a0.rp;
-    bMag = Math.max(0.2 * a0.b, Math.min(5 * a0.b, a0.b - slope * (a0.rp - want)));
-    x = a0.x;
+  const closeIn = (from: { x: V3; T: number }): { rp: number; x: V3; t: number } | null => {
+    let x = from.x;
+    const T = s.fly(x, from.T).tClosest;
+    if (!Number.isFinite(T)) return null;
+    const Tb = Math.max(T - stagingOffsets(soi, speed).second, epoch + at + 0.5 * (T - epoch - at));
+    const near = s.rel(x, Tb);
+    let bMag = aimDistance(want, Number.isFinite(near.w) ? near : b0, mu);
+    const tried: { b: number; rp: number; x: V3; t: number }[] = [];
+    const byErr = () => [...tried].sort((u, w) => Math.abs(u.rp - want) - Math.abs(w.rp - want));
+    for (let q = 0; q < 7; q++) {
+      const rq = newton3(s.res(Tb, hold ? from.T : T, bPlaneAim(bMag, side), hold), x, 200);
+      const eq = rq && s.fly(rq.x, T);
+      if (!rq || !Number.isFinite(eq!.closest)) break;
+      tried.push({ b: bMag, rp: eq!.closest, x: rq.x, t: eq!.tClosest });
+      const [a0, a1] = byErr();
+      if (Math.abs(a0.rp - want) < Math.max(500, 0.002 * target.altitude)) break;
+      const slope = a1 && a1.rp !== a0.rp ? (a1.b - a0.b) / (a1.rp - a0.rp) : a0.b / a0.rp;
+      bMag = Math.max(0.2 * a0.b, Math.min(5 * a0.b, a0.b - slope * (a0.rp - want)));
+      x = a0.x;
+    }
+    return byErr()[0] ?? null;
+  };
+  let best = closeIn(c);
+  if (!best) throw new StageFailed(`the flight would not pass ${name}, or the close-in stage failed`);
+  // The first aim was a two-body one, and where another body bends the approach (the Earth, near the Moon) it asked for more
+  // than the pass needs; closing in from there keeps the detour. So once more from no burn at all, aimed where this one
+  // crosses the plane, as long as that is cheaper and as close.
+  for (let q = 0; q < 3; q++) {
+    const found = best;
+    const again = coarse(s, at, hold, (Tb) => s.rel(found.x, Tb));
+    if (!again || norm3(again.x) > 0.98 * norm3(found.x)) break;
+    const b = closeIn(again);
+    if (!b || norm3(b.x) > 0.98 * norm3(found.x) || Math.abs(b.rp - want) > Math.max(500, 0.002 * target.altitude, Math.abs(found.rp - want))) break;
+    c = again;
+    best = b;
   }
-  const best = byErr()[0];
-  if (!best) throw new StageFailed('the close-in stage failed');
-  x = best.x;
-  T = best.t;
+  const { x, t: T } = best;
   const dv = norm3(x);
   const [share] = left([at]);
   const own = ownError(s, c.J, x);

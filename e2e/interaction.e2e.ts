@@ -8,6 +8,7 @@
  * Screenshots go to test-results/interaction/ for a human to look at.
  */
 import { expect, test, type Locator, type Page } from './test';
+import { settled as flightSettled } from './flight';
 import { allWindows, reveal, windowOf } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -205,6 +206,7 @@ test.describe('desktop', () => {
     // (The first click of the pair already moves the time cursor there, so the spacecraft itself is under the
     // pointer for the second: by the precedence that is a spacecraft pick; either way the same point.)
     await expect(page.locator('.tap-pop')).toBeHidden(); // N added the node and closed it
+    await flightSettled(page); // until the replay after the undo is drawn, the map has only what still holds of the last one
     await settle(page);
     const q = await page.evaluate((t0) => {
       const w = (window as any).sendit;

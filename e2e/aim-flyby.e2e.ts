@@ -108,11 +108,13 @@ test('another burn selected while one is being worked out: the result lands on t
   const tool = page.locator('.aim-tool');
   const was = await nodes(page);
   await toggle(page).click();
-  await go(page).click();
-  // (In the same task as a state check: it is still running when the selection moves.)
+  // Pressed and the selection moved in one task: a slow runner can take longer to get from one to the other than the work does.
+  await expect(go(page)).toBeEnabled();
   await page.evaluate(() => {
     const w = (window as any).sendit;
-    if (!document.querySelector<HTMLButtonElement>('.aim-tool .aim-form > button')!.disabled) throw new Error('finished before the selection moved');
+    const press = document.querySelector<HTMLButtonElement>('.aim-tool .aim-form > button')!;
+    press.click();
+    if (!press.disabled) throw new Error('not running when the selection moved');
     w.store.set({ selectedNode: 1 });
   });
   await expect(tool.locator('.aim-elsewhere')).toContainText('Burn 1');

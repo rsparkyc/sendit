@@ -1,6 +1,6 @@
 /**
- * Solves the historical missions' plans (src/mission/historical.ts) and writes
- * src/mission/data/historical-plans.json. Slow (minutes); run on demand:
+ * Solves the historical missions' designs (src/mission/historical.ts), flown without burn errors, and writes
+ * test/fixtures/historical-designs.json. historical-repair-run.ts makes the shipped flights from them. Slow (minutes); run on demand:
  *
  *   SOLVE_HISTORICAL=1 ONLY=messenger pnpm vitest run test/historical-solve.test.ts --silent=false
  *
@@ -22,7 +22,7 @@ const FS = 'node:fs';
 const fs = (await import(/* @vite-ignore */ FS)) as { readFileSync: (u: URL, e: string) => string; writeFileSync: (u: URL, s: string) => void; appendFileSync: (u: URL, s: string) => void; existsSync: (u: URL) => boolean };
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 const ONLY = ENV.ONLY;
-const OUT = new URL('../../src/mission/data/historical-plans.json', import.meta.url);
+const OUT = new URL('../fixtures/historical-designs.json', import.meta.url);
 const U = (y: number, m: number, d: number, h = 0, mi = 0) => utcToTdb(y, m, d + (h + mi / 60) / 24);
 const log = (s: string) => fs.appendFileSync(new URL(`../../solve-${ONLY ?? 'all'}.log`, import.meta.url), s + '\n');
 

@@ -6,7 +6,7 @@ import type { AppState } from './store';
 import { KNOWN, allKnown, openShare } from './tracking';
 
 export const TRACKING_HINT =
-  'How a burn really went is not known at once. The craft is tracked from Earth, and as game time passes the estimate closes in on where it really is: within hours near Earth, days far out. ' +
+  'How a burn really went is not known at once. The craft is tracked from Earth, and as game time passes the estimate closes in on where it really is: within an hour or two near Earth, hours at the Moon, days between the planets. ' +
   'Looking ahead tells you nothing more; only playing on does. Correct early for little fuel but with a rough picture, or wait until you know.';
 
 /** A distance to two figures: "850 m", "4.2 km", "1.3 million km". */
@@ -19,7 +19,8 @@ export function roughDistance(m: number): string {
 
 /** Game time to go, rounded: "40 min", "7 h", "12 d". */
 function about(s: number): string {
-  if (s < 5400) return `${Math.max(5, Math.round(s / 300) * 5)} min`;
+  if (s < 600) return `${Math.max(1, Math.ceil(s / 60))} min`;
+  if (s < 5400) return `${Math.round(s / 300) * 5} min`;
   return s < 2 * 86400 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} d`;
 }
 

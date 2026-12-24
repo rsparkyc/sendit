@@ -281,6 +281,16 @@ fn mission_data() -> &'static crate::mission::mdata::MissionData {
     D.get_or_init(|| crate::mission::mdata::MissionData::parse(crate::data::MISSION_JSON))
 }
 
+/// The mission data of a new verifier or engine: a "mission-data.json" file (add_file) replaces the built-in one. The
+/// browser tests' in-process leaderboard serves variant catalogs (a mission updated, stricter rules) with it, and the
+/// checks against frozen answers fly the missions of the release that gave them (core/ts/release3.ts).
+fn given_mission_data() -> &'static crate::mission::mdata::MissionData {
+    match file("mission-data.json") {
+        Some(b) => Box::leak(Box::new(crate::mission::mdata::MissionData::parse(std::str::from_utf8(&b).expect("utf-8")))),
+        None => mission_data(),
+    }
+}
+
 thread_local! {
     static VERIFIER: RefCell<Option<crate::mission::verify::Verifier<'static>>> = const { RefCell::new(None) };
 }
@@ -289,12 +299,7 @@ thread_local! {
 #[unsafe(no_mangle)]
 pub extern "C" fn verifier_new() {
     let asset = file("checkpoints-1950-2100.bin").expect("add_file the checkpoint asset first");
-    // A "mission-data.json" file (add_file) replaces the built-in mission data: the browser tests'
-    // in-process leaderboard serves variant catalogs (a mission updated, stricter rules) with it.
-    let d: &'static crate::mission::mdata::MissionData = match file("mission-data.json") {
-        Some(b) => Box::leak(Box::new(crate::mission::mdata::MissionData::parse(std::str::from_utf8(&b).expect("utf-8")))),
-        None => mission_data(),
-    };
+    let d = given_mission_data();
     let v = crate::mission::verify::Verifier::new(d, Some(&asset)).expect("verifier");
     VERIFIER.with(|x| *x.borrow_mut() = Some(v));
 }
@@ -387,7 +392,7 @@ thread_local! {
 /// gave one. Returns 0, or 1 with the reason in report_ptr/report_len.
 #[unsafe(no_mangle)]
 pub extern "C" fn engine_new() -> u32 {
-    let d = mission_data();
+    let d = given_mission_data();
     let w = crate::data::world();
     let asset = file("checkpoints-1950-2100.bin");
     match crate::data::ephemeris(&w, asset.as_deref(), Some(&d.checkpoint_version)) {

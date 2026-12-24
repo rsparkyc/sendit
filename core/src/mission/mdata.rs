@@ -98,7 +98,20 @@ pub struct MissionData {
     pub campaign: Vec<Mission>,
     pub leaderboard: ServerRules,
     /// Burn execution error classes (src/mission/plan.ts BURN_DISPERSION; core/src/mission/dispersion.rs), by rising thrust.
+    /// Flown by plans of models 3 and 4 only.
     pub burn_dispersion: Vec<DispersionClass>,
+    /// Burn execution errors of model 5 and later (src/mission/plan.ts BURN_ERRORS; docs/burn-errors.md): engines that shut
+    /// down on command, and those that burn to depletion. None in data recorded before model 5.
+    pub burn_errors: Option<[BurnErrors; 2]>,
+}
+
+/// One kind of engine's execution errors, 1 sigma: a cutoff error (s of full thrust), an error in proportion to the
+/// burn's delta-v, and a pointing error per axis.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BurnErrors {
+    pub cutoff_s: f64,
+    pub delta_v: f64,
+    pub pointing_rad: f64,
 }
 
 /// One engine class of the burn execution errors: engines below max_thrust (N; the last class: any).
@@ -338,6 +351,12 @@ impl MissionData {
                         .collect()
                 })
                 .unwrap_or_default(),
+            burn_errors: d.get("burnErrors").map(|e| {
+                ["liquid", "solid"].map(|k| {
+                    let x = e.get(k).unwrap();
+                    BurnErrors { cutoff_s: x.num("cutoffS"), delta_v: x.num("deltaV"), pointing_rad: x.num("pointingRad") }
+                })
+            }),
         }
     }
 

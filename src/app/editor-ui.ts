@@ -15,7 +15,7 @@
 import { bestEstimate, spreadOf } from './ahead';
 import { KNOWN, allKnown, openShare } from './tracking';
 import { SPREAD_HINT, TRACKING_HINT, spreadText } from './tracking-view';
-import { CARRIED_OVER, burnsDone, burnsIgnited, earliestIgnition, flightOver, nowMet, progressKey, verdict } from './flight';
+import { burnsDone, burnsIgnited, earliestIgnition, flightOver, nowMet, progressKey, verdict } from './flight';
 import { el, esc, fillBodySelect, formatMet, parseDuration, section, setSummary, setText, setValue } from './dom';
 import { setTimeEl, timeEl, timeHtml, hydrateTimes } from './time-el';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
@@ -38,7 +38,7 @@ import { groupCrossings, type PlaneCrossing } from './plane-nodes';
 import { formatDistance, formatSpeed } from './format';
 import { fmtAngle, fmtDv, fmtDvFine, fmtMass, tidyDetail, siteName } from './numfmt';
 import {
-  LAUNCH_SITES, PAR_SCORE, allowedSites, briefingText, missionForSite, siteOption, azimuthAllowed, azimuthForInclination, groundRelativeAzimuthDeg, launchPlane, launchSite, planErrors, errorCount, simulationStartOffset, snapSeparationTime,
+  LAUNCH_SITES, PHYSICS_MODEL, PAR_SCORE, allowedSites, briefingText, missionForSite, siteOption, azimuthAllowed, azimuthForInclination, groundRelativeAzimuthDeg, launchPlane, launchSite, planErrors, errorCount, simulationStartOffset, snapSeparationTime,
   type BriefingDistance, type Evaluation, type HistoricalMission, type MissionDefinition, type MissionPlan, type Objective, type ObjectiveResult, type PlanFrame,
 } from './mission-layer';
 
@@ -187,15 +187,10 @@ export class MissionPanel {
       if (s.notice) {
         const adopt = el('button', { className: 'btn small', textContent: 'Adopt for this build' });
         adopt.onclick = () => this.ctx.editor.adoptForThisBuild();
-        const rewind = el('button', { className: 'btn small', textContent: 'Rewind to the start' });
-        rewind.onclick = () => {
-          this.ctx.editor.rewind(-Infinity);
-          this.ctx.store.set({ notice: null });
-        };
         const dismiss = el('button', { className: 'btn small', textContent: 'Dismiss' });
         dismiss.onclick = () => this.ctx.store.set({ notice: null });
         const mismatch = /physics model/.test(s.notice);
-        this.notice.append(el('div', { textContent: s.notice }), el('div', { className: 'row' }, mismatch ? adopt : '', s.notice.includes(CARRIED_OVER) ? rewind : '', dismiss));
+        this.notice.append(el('div', { textContent: s.notice }), el('div', { className: 'row' }, mismatch ? adopt : '', dismiss));
       }
       this.notice.style.display = s.notice ? '' : 'none';
     }
@@ -1179,7 +1174,7 @@ export class NodesPanel {
       leftFact.root.classList.toggle('warn', x.short);
       setText(this.moreNote, [engines.length > 1 ? `Engine ${x.node.engine + 1}` : '', `±${fmtPrecision(pr.total)}`, `${fmtKg(x.m1)} after`].filter(Boolean).join(' · '));
       const prec = this.kv('prec', 'Execution error (1σ)', `±${fmtPrecision(pr.total)}`);
-      prec.row.title = `Every burn is flown with a small random error, drawn when it fires: cutoff timing ±${fmtPrecision(pr.along)} along the burn, pointing ±${fmtPrecision(pr.across)} across it (1σ, this engine's class). The map's band around the blue path shows where the errors of the burns ahead can take you; fly past a burn to see where it actually went.`;
+      prec.row.title = `Every burn is flown with a small random error, drawn when it fires: ±${fmtPrecision(pr.along)} along the burn and, from pointing, ±${fmtPrecision(pr.across)} on each axis across it (1σ). The map's band around the blue path shows where the errors of the burns ahead can take you; fly past a burn to see where it actually went.`;
       const rd = this.kv('rep', i < done ? (flight?.tracking && (flight.tracking.levels[i] ?? 0) !== KNOWN ? 'Estimated Δv (expended)' : 'Actual Δv (expended)') : 'Projected Δv (as planned)', rep ? fmtDvFine(rep.deltaV) : reports ? 'not reached' : '…');
       rd.b.className = rep && Math.abs(rep.deltaV - req) > 0.05 * Math.max(1, req) ? 'warn' : '';
       this.kv('burn', 'Burn', `${x.burn.duration.toFixed(2)} s · ${i < done ? 'flown' : 'projected'} ${rep ? `${rep.burnTime.toFixed(2)} s` : '…'}`);

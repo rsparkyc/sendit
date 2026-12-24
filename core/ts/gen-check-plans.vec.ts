@@ -3,7 +3,8 @@
  * verifier check (scripts/leaderboard-check.mjs) sends to the deployed
  * functions, with the verdicts the Rust verifier gives them as flown (burn
  * execution errors included, from the seeds in the plan, exactly as production flies them):
- *   accepted  the lunar free return's reference solution from Kourou
+ *   accepted  the lunar free return from Kourou as the test pilot flies it (test/helpers/pilot.ts, fixed seeds): the
+ *             references are flights of an older model
  *   tampered  the same plan with every burn a minute early (misses the return)
  * The verdicts come from the native Lambda binary (core/src/bin/lambda.rs,
  * through its Runtime API loop, the production code) and must equal the
@@ -12,15 +13,16 @@
  * stale plans by their physics version; README, "Deploy pipeline"):
  *   (cd core && cargo build --release --bin lambda)
  *   LAMBDA_BIN=core/target/release/lambda pnpm vitest run --config core/ts/vitest.config.ts core/ts/gen-check-plans.vec.ts
- * Skipped without LAMBDA_BIN.
+ * The pilot needs the web core too (sh core/scripts/build-web.sh). Skipped without LAMBDA_BIN.
  */
 import { writeFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { it } from 'vitest';
 import { CAMPAIGN } from '../../src/mission/campaign';
 import { encodePlan, type MissionPlan } from '../../src/mission/plan';
-import { WORLD_FINGERPRINT } from '../../src/mission/world';
-import { flownSolution } from '../../test/helpers/campaign-solutions';
+import { PHYSICS_MODEL } from '../../src/mission/world';
+import { loadTestCore } from '../../src/app/core-test-module';
+import { designPlan, flyMission } from '../../test/helpers/pilot';
 import { nativeLambda } from './native-lambda';
 import { CHECKPOINTS, wasmVerifier } from './wasm-verifier';
 
@@ -32,7 +34,10 @@ const OUT = new URL('../../scripts/leaderboard-check-plans.json', import.meta.ur
 it.skipIf(!BIN)('writes the post-deploy check plans', async () => {
   const m = CAMPAIGN.find((x) => x.id === 'lunar-free-return')!;
   const missionVersion = String(m.version);
-  const base = flownSolution(m, 'kourou', WORLD_FINGERPRINT);
+  const pilot = await loadTestCore();
+  if (!pilot) throw new Error('no web core: sh core/scripts/build-web.sh');
+  const base = (await flyMission(pilot, m, 1, designPlan(m, 'kourou'))).plan;
+  if (base.model !== PHYSICS_MODEL) throw new Error(`the pilot flew model ${base.model}`);
   const tampered: MissionPlan = { ...base, burns: base.burns.map((b) => ({ ...b, start: b.start - 60 })) };
   const lambda = await nativeLambda(BIN, { CHECKPOINTS, MAX_CHUNKS: '6' });
   const wasm = WASM ? await wasmVerifier(WASM) : null;

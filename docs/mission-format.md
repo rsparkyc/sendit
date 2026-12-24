@@ -178,15 +178,16 @@ An error names the file and the field, for example
    mission from every offered site, and writes `campaign-sites.ts`, `test/fixtures/campaign-solutions.json`
    and the core's copy, `core/data/mission-data.json`. Commit them all.
 3. For a new mission or variant, run `scripts/add-frozen.sh` and commit what it adds. The frozen engine and
-   verifier answers (`core/fixtures/frozen/engine-full.json`, `lambda-parity.json`) and the check page's
-   (`src/fixtures/core-check.json`, missions of at most 12 days) cover every mission, so CI fails until the new
+   verifier answers (`core/fixtures/frozen/engine-full-model5.json`, `lambda-parity-model5.json`) and the check page's
+   (`src/fixtures/core-check-model5.json`, missions of at most 12 days) cover every mission, so CI fails until the new
    one has its entries. The command only adds: if an answer already there would change or go, or a mission that
    has some would get more, it says which and writes nothing. That is a bug to find, not something to re-record.
 
-A deliberate change to a mission that has frozen answers is a release (README) and does replace its entries:
-`FREEZE=1` with `core/ts/engine-full.vec.ts` and `core/ts/lambda-parity.vec.ts`, run as in
-`core/scripts/test.sh`, and its case in `src/fixtures/core-check.json` by hand from the values
-`src/app/core-engine.test.ts` computes. Check that only that mission's entries changed.
+A deliberate change to a mission that has frozen answers is a release (README). It does not replace them: they stay, checked on the
+mission data of their own release, and the new answers go in files beside them. Model 5's release is the example: the answers up to
+model 3 (`engine-full.json`, `lambda-parity.json`, `core-check.json`) are flown on `mission-data-model3.json`
+(`src/fixtures/release3.ts`), the current ones are in the `-model5` files, first recorded with `FREEZE=1` and
+`core/ts/engine-full.vec.ts`, `lambda-parity.vec.ts` and `add-core-check.vec.ts`, run as in `core/scripts/test.sh`.
 
 Until step 2 the game does not load: `new.json: id: "new" is not solved: ...; run scripts/solve-campaign.sh
 new`. Only the solver may load such a mission. A change to text alone needs no solving; regenerate the core's

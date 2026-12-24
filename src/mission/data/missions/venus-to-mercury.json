@@ -3,7 +3,7 @@
   "order": 100,
   "chapter": "Interplanetary",
   "title": "Venus to Mercury",
-  "version": 6,
+  "version": 7,
   "briefing": "Fly as Mariner 10 did in 1974: past Venus ({venus}) and on to Mercury, passing it below {pass} at under 12.5 km/s. Going straight to Mercury arrives near 16 km/s. Instead, leave Earth gently around the end of December 2029 (the Atlas V’s Centaur has that departure with room to spare) and aim the Venus pass close, a few thousand km, on the side that lets Venus’s gravity bend your path in toward Mercury. Your light probe carries only about 500 m/s, so correct while it is cheap: once tracking knows how the departure went, again before Venus (a kilometer off there is many at Mercury), and again after it toward Mercury.",
   "briefingDistances": {
     "venus": { "body": "venus", "altitude": ["300 km", "30,000 km"] },

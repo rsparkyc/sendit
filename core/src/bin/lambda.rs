@@ -89,7 +89,7 @@ fn init() -> Result<Verifier<'static>, String> {
         Err(_) => std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("checkpoints.bin"),
     };
     let asset = std::fs::read(&path).map_err(|e| format!("checkpoint asset {}: {e}", path.display()))?;
-    let d: &'static MissionData = Box::leak(Box::new(MissionData::parse(sendit_core::data::MISSION_JSON)));
+    let d = data()?;
     let mut v = Verifier::new(d, Some(&asset))?;
     let env = |k: &str| std::env::var(k).ok().and_then(|s| s.parse::<u64>().ok()).filter(|n| *n > 0);
     if let Some(n) = env("MAX_STEPS") {
@@ -218,7 +218,7 @@ fn submit(v: &mut Verifier<'static>, body: &Value) -> Reply {
     if !secret_ok {
         return fail("bad-secret", "secret must be 43-64 base64url characters", None);
     }
-    let d = v_data(v);
+    let d = data().expect("read at init");
     match v.verify(plan_str, id, version, None) {
         Verdict::Accepted { score, delta_v, mission_time, digest, site, .. } => Reply {
             status: 200,
@@ -255,11 +255,16 @@ fn direct(v: &mut Verifier<'static>, e: &Value, t0: Instant) -> String {
     format!("{},\"ms\":{}}}", &body[..body.len() - 1], ms(t0))
 }
 
-fn v_data(_v: &Verifier<'static>) -> &'static MissionData {
-    // The verifier was built over the one leaked MissionData; parse-once copy for the detail fields.
-    use std::sync::OnceLock;
-    static D: OnceLock<&'static MissionData> = OnceLock::new();
-    D.get_or_init(|| Box::leak(Box::new(MissionData::parse(sendit_core::data::MISSION_JSON))))
+/// The mission data the verifier runs on, parsed once: the built-in one. MISSION_DATA (a path; set only by
+/// core/ts/lambda-parity.vec.ts) replaces it, to hold the verifier to the answers of an earlier release's missions.
+fn data() -> Result<&'static MissionData, String> {
+    static D: std::sync::OnceLock<Result<MissionData, String>> = std::sync::OnceLock::new();
+    D.get_or_init(|| match std::env::var("MISSION_DATA") {
+        Ok(p) => std::fs::read_to_string(&p).map(|t| MissionData::parse(&t)).map_err(|e| format!("mission data {p}: {e}")),
+        Err(_) => Ok(MissionData::parse(sendit_core::data::MISSION_JSON)),
+    })
+    .as_ref()
+    .map_err(|e| e.clone())
 }
 
 

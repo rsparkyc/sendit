@@ -82,7 +82,7 @@ function solve3(J: number[][], e: number[]): number[] | null {
 }
 
 /** The plan with a spacecraft trim of delta-v vector x (m/s, inertial) starting at absolute t. */
-function withTrim(m: CompleteMission, p: MissionPlan, t: number, x: number[], eng = 0): MissionPlan {
+export function withTrim(m: CompleteMission, p: MissionPlan, t: number, x: number[], eng = 0): MissionPlan {
   const sc = scIndex(m);
   const st = stagesOf(m)[sc];
   const e = st.engines[eng];

@@ -3,7 +3,7 @@
   "order": 80,
   "chapter": "Interplanetary",
   "title": "Mars flyby",
-  "version": 5,
+  "version": 6,
   "briefing": "Fly past Mars ({pass}) in the 2028-29 window on a Falcon 9. Its upper stage can just make the departure from a low parking orbit launched close to due east; a higher orbit or a steeper launch leaves it short, and your probe carries only about 800 m/s for the difference and the corrections.",
   "briefingDistances": { "pass": { "body": "mars", "altitude": ["200 km", "20,000 km"] } },
   "epoch": "2028-11-20",

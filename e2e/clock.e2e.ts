@@ -9,9 +9,9 @@ import { openWindow } from './windows';
 import { flight, flyReference, settled } from './flight';
 import { planHash } from '../src/app/share';
 import { CAMPAIGN } from '../src/mission/campaign';
-import { carryOver } from '../src/mission/seeds';
-import { WORLD_FINGERPRINT } from '../src/mission/world';
-import { solutionPlan } from '../test/helpers/campaign-solutions';
+import { PHYSICS_MODEL, WORLD_FINGERPRINT } from '../src/mission/world';
+import { solutionPlan, SOLUTIONS_MODEL3 } from '../test/helpers/campaign-solutions';
+import { flownToEnd } from '../test/helpers/hash-seeds';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/clock';
@@ -243,8 +243,7 @@ test('the past is locked: a flown burn has no controls, the launch and vehicle a
 test('"Mission complete" only once it has been flown; before that it is a projection, and cannot be submitted', async ({ page }) => {
   test.setTimeout(240_000);
   const m = CAMPAIGN.find((x) => x.id === 'plane-change')!;
-  const { now: _now, ...flown } = carryOver(solutionPlan(m, 'cape-canaveral', WORLD_FINGERPRINT));
-  await page.goto(`${BASE}/${planHash(m.id, { ...flown, burns: flown.burns.map(({ seed: _s, ...b }) => b) }, [])}`);
+  await page.goto(`${BASE}/${planHash(m.id, solutionPlan(m, 'cape-canaveral', WORLD_FINGERPRINT), [])}`);
   await settled(page);
   const chip = page.locator('.chip').first();
   await expect(chip).toContainText('Projected');
@@ -261,19 +260,23 @@ test('"Mission complete" only once it has been flown; before that it is a projec
   await expect(submit).toHaveCount(0);
 });
 
-test('a link of the version before opens as a finished flight, with its errors kept', async ({ page }) => {
+test('a flight of an earlier model opens at its start, its nodes kept, and says why', async ({ page }) => {
   test.setTimeout(240_000);
   const m = CAMPAIGN.find((x) => x.id === 'plane-change')!;
-  const old = solutionPlan(m, 'cape-canaveral', WORLD_FINGERPRINT);
+  const old = solutionPlan(m, 'cape-canaveral', WORLD_FINGERPRINT, SOLUTIONS_MODEL3);
   expect(old.model).toBe(3);
-  await page.goto(`${BASE}/${planHash(m.id, old, [])}`);
-  await settled(page);
-  const f = await flight(page);
-  expect(f.now).toBe(old.duration);
-  expect(f.seeds).toEqual(carryOver(old).burns.map((b) => b.seed));
-  await expect(page.locator('.chip').first()).toContainText('Mission complete');
-  await expect(page.getByText(/before flights ran on a clock/).first()).toBeVisible();
-  await page.getByRole('button', { name: 'Rewind to the start' }).click();
-  await settled(page);
-  expect(await flight(page)).toMatchObject({ now: null, seeds: old.burns.map(() => null) });
+  for (const plan of [old, flownToEnd(old)]) { // models 3 and 4
+    await page.goto('about:blank');
+    await page.goto(`${BASE}/${planHash(m.id, plan, [])}`);
+    await settled(page);
+    expect(await flight(page)).toMatchObject({ now: null, seeds: old.burns.map(() => null) });
+    const kept = await page.evaluate(() => { const p = (window as any).sendit.store.get().plan; return { model: p.model, burns: p.burns, separations: p.separations }; });
+    expect(kept).toEqual({ model: PHYSICS_MODEL, burns: old.burns, separations: old.separations });
+    await expect(page.locator('.chip').first()).not.toContainText('Mission complete');
+    const notice = page.getByText(/is back at its start/);
+    await expect(notice.first()).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/4-restarted.png` });
+    await page.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(notice).toHaveCount(0);
+  }
 });

@@ -175,14 +175,12 @@ export function nodesOf(plan: MissionPlan): NodeInfo[] {
 }
 
 /**
- * 1σ execution precision of node i's burn, m/s (issue #165; plan.ts burnPrecision): its engine's cutoff-timing
- * error at the mass at ignition, and its pointing error on the requested delta-v. Display only: the burn is
- * flown with a deterministic error of about this size (core/src/mission/dispersion.rs).
+ * 1σ execution precision of node i's burn, m/s (plan.ts burnPrecision), at the mass it has left at cutoff and for the
+ * delta-v its propellant gives. Display only: the core draws the burn's error, of this size (core/src/mission/dispersion.rs).
  */
 export function nodePrecision(plan: MissionPlan, info: NodeInfo): { along: number; across: number; total: number } {
   const e = vehicleStages(plan)[info.stage]?.engines[info.burn.engine] ?? plan.spacecraft.engines[0];
-  const dv = Math.hypot(info.node.dv[0], info.node.dv[1], info.node.dv[2]);
-  return burnPrecision(e, info.m0, dv);
+  return burnPrecision(e, info.m1, e.isp * G0 * Math.log(info.m0 / info.m1));
 }
 
 /** Propellant the stage that fires node i's burn still holds after it, kg. */

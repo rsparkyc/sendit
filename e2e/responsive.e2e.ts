@@ -186,11 +186,13 @@ test.describe('burn markers', () => {
     await settled(page);
     expect(await page.evaluate(() => (window as any).sendit.nodesOf()[0].stage)).toBe(await page.evaluate(() => (window as any).sendit.store.get().plan.lowerStages.length));
     expect(await page.evaluate(() => (window as any).sendit.store.get().replay.result.burns[0].burnTime)).toBeGreaterThan(500);
-    // Look from the side the burn is on (markers behind the planet are dimmed and not tappable).
+    // Look from the side the burn is on (markers behind the planet are dimmed and not tappable), where both its ends have
+    // room for their names: a name with no free place beside the gizmo is left off, and only its dot is drawn.
     await page.evaluate(() => (window as any).sendit.camera.setDistance(3.5e7, true));
     for (let k = 0; k < 8; k++) {
       await page.waitForTimeout(800);
-      if (await page.locator('.label.marker.burn-end.end:not(.occluded) .text').count()) break;
+      const named = (end: string) => page.locator(`.label.marker.burn-end.${end}:not(.occluded) .text`).first().isVisible();
+      if (await named('end') && await named('start')) break;
       await page.evaluate(() => { const c = (window as any).sendit.camera; c.azimuth += Math.PI / 4; c.setDistance(3.5e7 * 1.0001, true); });
     }
     await expect(page.locator('.label.marker.burn-end.end:not(.occluded) .text').first()).toBeVisible();
