@@ -25,7 +25,7 @@ import type { ChunkPool } from './chunk-pool';
 import { el, esc, fillBodySelect, formatMet } from './dom';
 import { addNode, addSeparation, followBurn } from './nodes';
 import type { FeatureWindow, Layout } from './layout';
-import { fmtTime, otherTime, parseTime, plannerDate, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
+import { DAY_SLACK, dayAt, dayStart, fmtDay, fmtTime, otherTime, parseTime, plannerDate, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import type { Editor } from './editor';
 import { geocentricLatitudeDeg, launchSite, type MissionPlan } from './mission-layer';
 import { launchOf, missionById, withLaunch, withLaunchRule } from './missions';
@@ -35,7 +35,7 @@ import { dvMagnitude, nodePrecision, nodesOf, removeNode } from './nodes';
 import { assetChunkRange, BODIES, type Ephemeris } from './physics';
 import { bodyRadius, convertText, distanceMode, fromCenter, fromSurface, onDistanceMode } from './units';
 import { Canceled, PlannerClient } from './planner-client';
-import { button, dateInput, field2, fold, foldNote, FlybyDistance, numIn, pane, PassSidePicker, Progress, Stale, type ChainSide } from './planner-widgets';
+import { button, dayField, field2, fold, foldNote, FlybyDistance, numIn, pane, PassSidePicker, Progress, Stale, type ChainSide } from './planner-widgets';
 import { CoursePane } from './course-ui';
 import { Corrector } from './corrector';
 import { AimTool } from './aim-tool';
@@ -47,7 +47,7 @@ import { bestEstimate } from './ahead';
 import { planningLevels } from './tracking';
 import { nowT } from './flight';
 import type { AppState, Store } from './store';
-import { calendarToTdb, DAY, formatCalendar, JULIAN_YEAR, tdbToCalendar } from './time';
+import { DAY, JULIAN_YEAR } from './time';
 import { earliestDeparture, missionDeadline, suggestDates, transferBodies } from './porkchop-dates';
 import { ChainEditor } from './chain-editor';
 import type { LegSpec } from './planning-layer';
@@ -67,15 +67,6 @@ const ZOOM_WIDEST_TIMES = 2;
 const SETTLE_MS = 150;
 /** Transfers computed along each axis. */
 const CELLS = 160;
-const dayStr = (t: number) => {
-  const c = tdbToCalendar(t);
-  return `${c.year}-${String(c.month).padStart(2, '0')}-${String(c.day).padStart(2, '0')}`;
-};
-const parseDay = (s: string): number | null => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s.trim());
-  return m ? calendarToTdb({ year: +m[1], month: +m[2], day: +m[3], hour: 0, minute: 0, second: 0 }) : null;
-};
-
 /** All dates of a range, departures and arrivals. */
 const rangeSpan = (r: Range4): Span => [Math.min(r[0], r[2]), Math.max(r[1], r[3])];
 const flightDays = (t: Transfer) => `${((t.arr - t.dep) / DAY).toFixed(0)} d`;
@@ -567,10 +558,10 @@ export class PlannerWindow {
   private readonly depSel = el('select', { className: 'ui-input', title: 'Departure body' });
   private readonly arrSel = el('select', { className: 'ui-input', title: 'Arrival body' });
   // Filled from the mission when the planner opens (suggestDates).
-  private readonly depFrom = dateInput('Earliest departure', '2026-09-01');
-  private readonly depTo = dateInput('Latest departure', '2026-12-31');
-  private readonly arrFrom = dateInput('Earliest arrival', '2027-06-01');
-  private readonly arrTo = dateInput('Latest arrival', '2027-11-01');
+  private readonly depFrom = dayField('Depart from', 'Earliest departure', dayAt(2026, 9, 1), () => this.syncDates());
+  private readonly depTo = dayField('to', 'Latest departure', dayAt(2026, 12, 31), () => this.syncDates());
+  private readonly arrFrom = dayField('Arrive from', 'Earliest arrival', dayAt(2027, 6, 1), () => this.syncDates());
+  private readonly arrTo = dayField('to', 'Latest arrival', dayAt(2027, 11, 1), () => this.syncDates());
   private readonly qSel = el('select', { className: 'ui-input', title: 'Quantity shown' });
   private readonly chart: PorkchopChart;
   /** The values under the pointer: one line under the chart. */
@@ -821,10 +812,8 @@ export class PlannerWindow {
       el('div', { className: 'pl-row pl-zoom' }, this.qSel, this.minBtn, this.zoomBoxBtn, this.zoomOutBtn, this.zoomResetBtn),
       this.status, this.zoomNote);
     this.datesFold.append(
-      el('div', { className: 'pl-pair' }, field2('Depart from', this.depFrom), field2('to', this.depTo)),
-      el('div', { className: 'pl-pair' }, field2('Arrive from', this.arrFrom), field2('to', this.arrTo)),
+      el('div', { className: 'pl-days' }, ...[this.depFrom, this.depTo, this.arrFrom, this.arrTo].map((f) => f.root)),
       el('div', { className: 'pl-row' }, button('Suggest dates', () => this.suggestDates(true))));
-    for (const i of [this.depFrom, this.depTo, this.arrFrom, this.arrTo]) i.addEventListener('change', () => this.syncDates());
     this.launchFold.append(field2('Parking inclination, deg', this.incIn), this.opsBox);
     this.incIn.addEventListener('change', () => this.proposeLaunch());
     const legend = fold('Reading the plot', el('div', { className: 'hint' }, 'Each point is a transfer: leave on the date across, arrive on the date up. Dark is low (better); white lines join equal values of the quantity shown; faded cells are above the color range. The orange dashed line is a 180° transfer: Type I below it, Type II above. Point to read values, click to choose a transfer. Scroll to zoom in or out around the pointer, drag a box to zoom in to it, and Shift+drag (or drag with the wheel pressed) to move along: the new dates are computed as you go.'));
@@ -862,8 +851,8 @@ export class PlannerWindow {
   /** The dates in one line, for when they are folded away. */
   private syncDates(): void {
     const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const my = (v: string) => (v ? `${M[Number(v.slice(5, 7)) - 1]} ${v.slice(0, 4)}` : '?');
-    const range = (a: string, b: string) => (my(a) === my(b) ? my(a) : `${my(a)} – ${my(b)}`);
+    const my = (t: number) => fmtDay(t).replace(/^(\d+)-(\d+).*/, (_, y, m) => `${M[Number(m) - 1]} ${y}`);
+    const range = (a: number, b: number) => (my(a) === my(b) ? my(a) : `${my(a)} – ${my(b)}`);
     foldNote(this.datesFold, `${range(this.depFrom.value, this.depTo.value)}, arrive ${range(this.arrFrom.value, this.arrTo.value)}`);
   }
 
@@ -878,11 +867,9 @@ export class PlannerWindow {
     this.zoomNote.textContent = note;
   }
 
+  /** The range as whole days in the fields: Compute takes what they show. */
   private setInputs(r: Range4): void {
-    this.depFrom.value = dayStr(r[0]);
-    this.depTo.value = dayStr(r[1]);
-    this.arrFrom.value = dayStr(r[2]);
-    this.arrTo.value = dayStr(r[3]);
+    [this.depFrom, this.depTo, this.arrFrom, this.arrTo].forEach((f, i) => f.setValue(dayStart(r[i])));
     this.syncDates();
   }
 
@@ -909,16 +896,13 @@ export class PlannerWindow {
       return;
     }
     const [a, b, c, d] = sug.range;
-    const end = (t: number) => dayStr(t + DAY - 1);
-    this.depFrom.value = dayStr(a);
-    this.depTo.value = end(b);
-    this.arrFrom.value = dayStr(c);
-    this.arrTo.value = end(d);
-    this.syncDates();
+    // (Until the midnight after it, unless it is one.)
+    const end = (t: number) => t + DAY - DAY_SLACK - 1;
+    this.setInputs([a, end(b), c, end(d)]);
     const name = (id: string) => BODIES.find((x) => x.id === id)?.name ?? id;
     const from = fromNow ? 'the current time' : 'liftoff';
     this.status.textContent = sug.window !== null
-      ? `Dates suggested from ${from}${Number.isFinite(deadline) ? ' and the mission time limit' : ''}: the best ${name(this.depSel.value)} → ${name(this.arrSel.value)} window departs around ${dayStr(sug.window)} (about ${Math.round(sug.tof / DAY)} d flight, two-body estimate). Compute to see it.`
+      ? `Dates suggested from ${from}${Number.isFinite(deadline) ? ' and the mission time limit' : ''}: the best ${name(this.depSel.value)} → ${name(this.arrSel.value)} window departs around ${fmtDay(sug.window)} (about ${Math.round(sug.tof / DAY)} d flight, two-body estimate). Compute to see it.`
       : `No ${name(this.depSel.value)} → ${name(this.arrSel.value)} transfer arrives within the mission time limit; dates start at ${from}.`;
   }
 
@@ -932,11 +916,10 @@ export class PlannerWindow {
     return i;
   }
 
-  /** Zoom to a box: whole days (like the date inputs), never below the floor. */
+  /** Zoom to a box: whole days (like the date fields), never below the floor. */
   private zoomTo([d0, d1, a0, a1]: Range4): void {
     if (!this.current || this.computing) return;
-    const lo = (t: number) => parseDay(dayStr(t))!;
-    const r: Range4 = [lo(d0), lo(d1) + DAY, lo(a0), lo(a1) + DAY];
+    const r: Range4 = [dayStart(d0), dayStart(d1 + DAY), dayStart(a0), dayStart(a1 + DAY)];
     const span = (x: number, y: number) => (y - x) / DAY;
     if (span(this.current[0], this.current[1]) <= ZOOM_FLOOR_DAYS && span(this.current[2], this.current[3]) <= ZOOM_FLOOR_DAYS) {
       this.syncZoomUi(`Zoom limit reached: ${ZOOM_FLOOR_DAYS}-day ranges (cells about ${((ZOOM_FLOOR_DAYS * 24 * 60) / (CELLS - 1)).toFixed(0)} minutes apart).`);
@@ -996,7 +979,7 @@ export class PlannerWindow {
     const asset = assetChunkRange(this.eph.chunkSpan);
     const from = this.eph.chunkStart(asset.lo), to = this.eph.chunkStart(asset.hi + 1) - 1;
     const start = nowT(s);
-    return [s.now === null && set[0] < parseDay(dayStr(start))! ? from : Math.max(from, start), Math.min(to, missionDeadline(missionById(s.missionId)?.def ?? null, s.plan.epoch))];
+    return [s.now === null && set[0] < dayStart(start) - DAY_SLACK ? from : Math.max(from, start), Math.min(to, missionDeadline(missionById(s.missionId)?.def ?? null, s.plan.epoch))];
   }
 
   private zoomLimits(): { dep: AxisLimits; arr: AxisLimits } {
@@ -1069,13 +1052,13 @@ export class PlannerWindow {
     const g = r.grid;
     const k = argMin(g.c3);
     const cellH = (g.depTimes[1] - g.depTimes[0]) / 3600;
-    this.status.textContent = `${g.nDep} × ${g.nArr} transfers in ${r.ms.toFixed(0)} ms (${ms.toFixed(0)} ms including ephemeris).` + (k >= 0 ? ` Minimum C3 ${(g.c3[k] / 1e6).toFixed(2)} km²/s², departing ${dayStr(g.depTimes[k % g.nDep])}.` : ' No solutions.') + (zoomed ? ` Cells ${cellH < 24 ? `${cellH.toFixed(1)} h` : `${(cellH / 24).toFixed(2)} d`} apart.` : '');
+    this.status.textContent = `${g.nDep} × ${g.nArr} transfers in ${r.ms.toFixed(0)} ms (${ms.toFixed(0)} ms including ephemeris).` + (k >= 0 ? ` Minimum C3 ${(g.c3[k] / 1e6).toFixed(2)} km²/s², departing ${fmtDay(g.depTimes[k % g.nDep])}.` : ' No solutions.') + (zoomed ? ` Cells ${cellH < 24 ? `${cellH.toFixed(1)} h` : `${(cellH / 24).toFixed(2)} d`} apart.` : '');
   }
 
   /** Compute the porkchop over the inputs' dates: a new chart, with nothing chosen and no zoom to go back from. */
   private async compute(): Promise<void> {
-    const a = parseDay(this.depFrom.value), b = parseDay(this.depTo.value), c = parseDay(this.arrFrom.value), d = parseDay(this.arrTo.value);
-    if (a === null || b === null || c === null || d === null || !(b > a) || !(d > c)) {
+    const a = this.depFrom.value, b = this.depTo.value, c = this.arrFrom.value, d = this.arrTo.value;
+    if (!(b > a) || !(d > c)) {
       this.status.textContent = 'Give both date ranges, each ending after it starts.';
       return;
     }
@@ -1118,7 +1101,7 @@ export class PlannerWindow {
     const g = this.chart.data;
     const k = this.chart.probe;
     const t = g && k !== null ? transferAt(g, k) : null;
-    const text = !g ? '' : !t ? 'Click to choose a transfer. Scroll or drag a box to zoom.' : `${dayStr(t.dep)} → ${dayStr(t.arr)}` +
+    const text = !g ? '' : !t ? 'Click to choose a transfer. Scroll or drag a box to zoom.' : `${fmtDay(t.dep)} → ${fmtDay(t.arr)}` +
       (Number.isFinite(t.c3) ? `, ${flightDays(t)}: C3 ${(t.c3 / 1e6).toFixed(1)} km²/s², Δv ${(t.dvTotal / 1e3).toFixed(2)} km/s` : ': no transfer');
     if (this.probe.textContent !== text) this.probe.textContent = text;
   }
@@ -1132,7 +1115,7 @@ export class PlannerWindow {
     }
     const stat = (name: string, v: string, unit: string, tip = '') => `<div class="pl-stat"${tip ? ` title="${tip}"` : ''}><span>${name}</span><b>${v}</b> <small>${unit}</small></div>`;
     this.readout.innerHTML =
-      `<div class="pl-chosen"><span class="sr-only">Selected transfer </span><b>${dayStr(t.dep)} → ${dayStr(t.arr)}</b> <span>${flightDays(t)}, Type ${transferType(t.theta)}</span></div><div class="pl-stats">` +
+      `<div class="pl-chosen"><span class="sr-only">Selected transfer </span><b>${fmtDay(t.dep)} → ${fmtDay(t.arr)}</b> <span>${flightDays(t)}, Type ${transferType(t.theta)}</span></div><div class="pl-stats">` +
       stat('C3', (t.c3 / 1e6).toFixed(2), 'km²/s²', 'Departure energy') +
       stat('Total Δv', (t.dvTotal / 1e3).toFixed(2), 'km/s', 'From a parking orbit at 200 km altitude') +
       stat('Arrival v∞', (t.vInfArr / 1e3).toFixed(2), 'km/s') +

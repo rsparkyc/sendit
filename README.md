@@ -723,10 +723,18 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - **Time display** (`timefmt.ts`, persisted with the view settings): every point in time is shown as
   mission elapsed time (T+ from liftoff or the plan start), UTC (marked * where leap seconds are
   predicted) or TDB, chosen in the Map window or by tapping the time under the timeline or in the status bar
-  (MET → UTC → TDB). Durations are never converted. Exceptions: the status bar's second line, the Map window's
-  date and the node editor's "Absolute / Mission elapsed" row show the other form on purpose, and the
-  transfer planner keeps calendar dates (UTC, or TDB in TDB mode) with T+ alongside.
+  (MET → UTC → TDB). Durations are never converted. Exceptions: the status bar's second line and the node editor's
+  "Absolute / Mission elapsed" row show the other form on purpose, and the transfer planner and the liftoff keep
+  calendar dates (UTC, or TDB in TDB mode; before 1972 TDB), the planner with T+ alongside.
   `e2e/times.e2e.ts` audits the rendered text in every mode.
+- **Setting a time** (`time-field.ts` TimeField; `time-parts.ts`, pure: what is shown, which part is where, steps;
+  `calendar-popover.ts`): one control wherever a point in time is set: liftoff, the start of a free flight, burns and
+  separations (to 0.1 s), the time cursor, and as days the planner's and the chain's dates. The part picked in the
+  value (day, hour, minute …; Left / Right for the next) is the step of −, +, Arrow Up / Down, the wheel and a drag of
+  the label, ten of it with Shift; months and years are the calendar's. Or type any form `parseTime` reads; without a
+  suffix a date is on the clock shown. Showing a time, switching the clock and focusing a field never change it, and a
+  step keeps what is too fine to be shown. A planner day begins at midnight of the clock shown, so in UTC about 69 s
+  after the TDB one; a stored midnight of either clock reads as the same day on both (`timefmt.ts` DAY_SLACK).
 - **Map labels** (`label-layout.ts`, pure; `labels.ts` applies it): priority by kind, raised for the
   selected item and for items near the time cursor in time; labels never overlap each other or sit on a
   globe (a marker over a planet gets its name outside the disc with a leader line); markers within a few
@@ -782,7 +790,7 @@ normal, E/Q radial (Alt, none, Shift: the small, medium, large step, 0.1, 1, 10 
 removes it, Esc clears the selection, N (or Enter) adds a node at the picked trajectory point or else at the time cursor. Ctrl/Cmd Z undoes any plan edit and Shift Ctrl/Cmd Z (or Ctrl Y) redoes it
 (`history.ts`: a drag or a burst of step clicks on one value is one step); the status bar has Undo / Redo buttons.
 The Burn window is for exact values (`editor-ui.ts` NodesPanel, `nodes.css`): a line per burn, and for the selected one a stepper row (`tuner.ts`, `step.ts`)
-each for the time and the three components. Type a value; press − or + by the step size chosen for all rows (Shift coarse, Alt fine for one click); drag a
+each for the time and the three components. Type a value; press − or + by the step size chosen for the Δv rows (Shift coarse, Alt fine for one click), or for the time by the part picked in it ("Setting a time" above); drag a
 row's label sideways; or use Arrow Up / Down or the mouse wheel in the field that has the focus. The name, engine and the remaining numbers are under Details.
 "Aim for a flyby…" there (`aim-tool.ts`) adjusts the selected burn, one that has not fired yet, so the flight passes a body at the height and on the side asked for. It
 opens under the burn, needs no planner window, and runs the same corrector as the planner's Refine (`corrector.ts`). A result stays with the burn it is for, also when

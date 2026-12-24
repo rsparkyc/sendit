@@ -69,7 +69,7 @@ const drawn = (page: Page) => page.waitForFunction(() => {
   return p.chart.view === p.chart.goal && p.computed === p.current && p.zoomJob === null;
 }, null, { timeout: 60_000 });
 
-const inputs = (pl: Locator) => pl.locator('.pl-transfer input[type="date"]').evaluateAll((es) => es.map((e) => (e as HTMLInputElement).value));
+const inputs = (pl: Locator) => pl.locator('.pl-transfer .ui-time input').evaluateAll((es) => es.map((e) => (e as HTMLInputElement).value));
 const iso = (t: number) => new Date((t + 946728000) * 1000).toISOString().slice(0, 10);
 
 async function turn(page: Page, notches: number, key?: 'Control' | 'Meta'): Promise<void> {
@@ -254,7 +254,7 @@ test('the wheel with Ctrl zooms a Flyby chain plot by itself; its dot stays put,
     const g = v.geom();
     return { dep: g.dx(x - r.left), tof: g.ty(y - r.top), px: [g.X / g.pw, g.Y / g.ph], x: [...v.view.x], y: [...v.view.y], sx: v.grid.win.sx, top: r.top };
   }, [k, at.x, at.y] as const);
-  const dates = () => pl.locator('.pl-stop input[type="date"]').evaluateAll((es) => es.map((e) => (e as HTMLInputElement).value));
+  const dates = () => pl.locator('.pl-stop .ui-time input').evaluateAll((es) => es.map((e) => (e as HTMLInputElement).value));
   const scroll = () => pl.locator('.pl-chain .pl-scroll').evaluate((e) => e.scrollTop);
   const [s0, other, d0, y0] = [await leg(0), await leg(1), await dates(), await scroll()];
   await page.mouse.move(at.x, at.y);

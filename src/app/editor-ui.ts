@@ -19,11 +19,12 @@ import { CARRIED_OVER, burnsDone, burnsIgnited, earliestIgnition, flightOver, no
 import { el, esc, fillBodySelect, formatMet, parseDuration, section, setSummary, setText, setValue } from './dom';
 import { setTimeEl, timeEl, timeHtml, hydrateTimes } from './time-el';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
-import { GROUND_UNKNOWN, type Editor } from './editor';
+import { GROUND_UNKNOWN, tidy, type Editor } from './editor';
 import { canStandOn, type NodeFrame, type OverGround, type Stop } from './ground';
 import { keptFold } from './folds';
 import { foldNote } from './planner-widgets';
 import { StepChoice, Tuner } from './tuner';
+import { TimeField } from './time-field';
 import { parseDecimal } from './decimal';
 import { tooShort, objectiveBodies, finalOrbit, heldSoFar, inclinationAt } from './status';
 import { doneKey, doneNow } from './objective-done';
@@ -65,7 +66,7 @@ import { LaunchFeedback } from './vehicle-ui';
 import { clampAzimuth, corridorLabel } from './launch-limits';
 import { BODIES, bodyIndex } from './physics';
 import type { AppState, ReplayView, Store } from './store';
-import { calendarToTdb, DAY, formatCalendar, parseCalendar, tdbToCalendar, tdbToUtc, utcMsToTdb } from './time';
+import { DAY, formatCalendar, tdbToUtc, utcMsToTdb } from './time';
 
 /** Controls for what is in the past: shown, but out of reach. */
 function lock(on: boolean, ...els: HTMLElement[]): void {
@@ -353,7 +354,7 @@ export class StartPanel {
   /** What the chosen site costs or buys in this mission: its reference solution and its limits. */
   private readonly siteInfo = el('div');
   private siteKey = '';
-  private readonly liftoff = el('input', { type: 'text', spellcheck: false, title: 'Liftoff, TDB: YYYY-MM-DD HH:MM[:SS]', className: 'date-input' });
+  private readonly liftoff: TimeField;
   private readonly az: HTMLInputElement;
   private readonly alt: HTMLInputElement;
   /** Label of the parking-orbit field: "Parking alt km" or "Parking radius km" (the distance convention). */
@@ -366,7 +367,7 @@ export class StartPanel {
   private readonly azChoices = el('div', { className: 'row wrap' });
   // Orbit.
   private readonly center = el('select', { title: 'Body the orbit is about' });
-  private readonly epoch = el('input', { type: 'text', spellcheck: false, title: 'Start time, TDB', className: 'date-input' });
+  private readonly epoch: TimeField;
   private readonly orbitIn: Record<keyof OrbitElements, HTMLInputElement>;
   private readonly orbitOut = el('div', { className: 'hint' });
   private readonly duration: HTMLInputElement;
@@ -397,16 +398,18 @@ export class StartPanel {
       if (!azimuthAllowed(s, l.azimuthDeg)) l.azimuthDeg = (s.azimuthMinDeg + ((s.azimuthMaxDeg - s.azimuthMinDeg + 360) % 360) / 2) % 360;
       ctx.editor.setLaunch({ ...l, site: s.id });
     };
-    this.liftoff.onchange = () => {
-      const c = parseCalendar(this.liftoff.value);
-      const l = launch();
-      if (!c || !l) {
-        this.err.textContent = 'Liftoff: use YYYY-MM-DD HH:MM[:SS] (TDB)';
-        return;
-      }
-      this.err.textContent = '';
-      ctx.editor.setLaunch({ ...l, time: calendarToTdb(c) });
-    };
+    const gesture = (open: boolean) => ctx.editor.gesture(open);
+    this.liftoff = new TimeField({
+      label: 'Liftoff', name: 'Liftoff', precision: 'second', part: 'minute', gesture,
+      set: (t, dir) => {
+        const l = launch();
+        if (l) ctx.editor.setLaunch({ ...l, time: t }, dir ? 'liftoff' : null);
+      },
+    });
+    this.epoch = new TimeField({
+      label: 'Start', name: 'Start of the flight', precision: 'second', part: 'minute', gesture,
+      set: (t, dir) => this.commitOrbit(t, dir ? 'start' : null),
+    });
     this.az = numInput('Inertial launch azimuth, degrees clockwise from north', '0.1', (v) => {
       const l = launch();
       if (!l) return;
@@ -436,10 +439,6 @@ export class StartPanel {
       // A step that would leave the corridor stops at the limit on its side (from outside: nearest limit).
       if (l) ctx.editor.setLaunch({ ...l, azimuthDeg: clampAzimuth(launchSite(l.site), Math.round((((l.azimuthDeg + d) % 360) + 360) % 360 * 100) / 100, l.azimuthDeg) });
     };
-    const stepTime = (d: number) => {
-      const l = launch();
-      if (l) ctx.editor.setLaunch({ ...l, time: l.time + d });
-    };
     const b = (t: string, f: () => void, title = '') => {
       const x = el('button', { className: 'btn small', textContent: t, title, type: 'button' });
       x.onclick = f;
@@ -450,8 +449,7 @@ export class StartPanel {
       row('Site', this.site),
       this.siteInfo,
       this.corridor,
-      row('Liftoff', this.liftoff),
-      el('div', { className: 'row steps' }, b('−1h', () => stepTime(-3600)), b('−10m', () => stepTime(-600)), b('−1m', () => stepTime(-60)), b('+1m', () => stepTime(60)), b('+10m', () => stepTime(600)), b('+1h', () => stepTime(3600)), b('+1d', () => stepTime(DAY))),
+      this.liftoff.root,
       row('Azimuth °', b('−1', () => stepAz(-1)), b('−.1', () => stepAz(-0.1)), this.az, b('+.1', () => stepAz(0.1)), b('+1', () => stepAz(1))),
       this.azWarn,
       this.incOut,
@@ -467,7 +465,6 @@ export class StartPanel {
       this.orbitCenter = this.center.value;
       this.commitOrbit();
     };
-    this.epoch.onchange = () => this.commitOrbit();
     const o = (k: keyof OrbitElements, label: string, step: string, scale: number) => {
       const i = numInput(label, step, (v) => {
         this.orbitEls = { ...this.orbitEls, [k]: v * scale };
@@ -485,7 +482,7 @@ export class StartPanel {
     };
     this.orbitBox.append(
       row('Body', this.center),
-      row('Start', this.epoch),
+      this.epoch.root,
       row('Pe alt km', this.orbitIn.periAlt),
       row('Ap alt km', this.orbitIn.apoAlt),
       row('Inc °', this.orbitIn.incDeg),
@@ -516,15 +513,12 @@ export class StartPanel {
     return launchOf(this.ctx.store.get().plan);
   }
 
-  private commitOrbit(): void {
-    const c = parseCalendar(this.epoch.value);
-    const plan = this.ctx.store.get().plan;
-    const epoch = c ? calendarToTdb(c) : plan.epoch;
+  private commitOrbit(epoch = this.ctx.store.get().plan.epoch, key: string | null = null): void {
     const i = bodyIndex(this.orbitCenter);
     if (i < 0) return;
     const b = BODIES[i];
     const state = stateFromElements(b.gm, b.refRadius, b.pole, this.orbitEls);
-    this.ctx.editor.setStateStart(b.id, epoch, state);
+    this.ctx.editor.setStateStart(b.id, epoch, state, key);
   }
 
   private renderAzChoices(plan: MissionPlan): void {
@@ -588,7 +582,7 @@ export class StartPanel {
       }
       this.syncSites(l.site);
       setValue(this.site, l.site);
-      setValue(this.liftoff, formatCalendar(tdbToCalendar(l.time)));
+      this.liftoff.setValue(l.time);
       setValue(this.az, String(+l.azimuthDeg.toFixed(4)));
       const radiusMode = distanceMode() === 'radius';
       setValue(this.alt, String(+((l.altitudeM + (radiusMode ? bodyRadius('earth') : 0)) / 1000).toFixed(3)));
@@ -613,7 +607,7 @@ export class StartPanel {
       if (i >= 0) {
         this.orbitCenter = st.center;
         setValue(this.center, st.center);
-        setValue(this.epoch, formatCalendar(tdbToCalendar(plan.epoch)));
+        this.epoch.setValue(plan.epoch);
         const b = BODIES[i];
         const e = elementsFromState(b.gm, b.refRadius, b.pole, st.state);
         setText(this.orbitOut, `Two-body osculating: Pe ${fromSurface(e.periAlt, b.id)}, Ap ${Number.isFinite(e.apoAlt) ? fromSurface(e.apoAlt, b.id) : 'unbound'}, inc ${e.incDeg.toFixed(2)}° to ${b.name}'s equator`);
@@ -719,11 +713,10 @@ export class CraftPanel {
 /** A 1σ execution precision, m/s, with two significant digits. */
 const fmtPrecision = (v: number) => `${v < 10 ? v.toPrecision(2) : v.toFixed(0)} m/s`;
 
-/** Small, medium, large steps (Fine, Medium, Coarse; keys with Alt, plain, Shift). Δv: trim to shape. Time: 1 s to 10 min. */
+/** Small, medium, large steps. Δv, trim to shape: Fine, Medium, Coarse, and the map's keys with Alt, plain, Shift. Time, 1 s to 10 min: the map's [ and ] only (a time field steps the part picked in it). */
 export const DV_LEVELS = [0.1, 1, 10] as const;
 export const T_LEVELS = [1, 60, 600] as const;
 const dvText = (v: number) => `${v} m/s`;
-const tText = (v: number) => (v < 60 ? `${v} s` : `${v / 60} min`);
 const AXES = ['Prograde', 'Normal', 'Radial out'] as const;
 /** The axes' colors on the map's gizmo. */
 const AXIS_COLORS = [GIZMO.prograde, GIZMO.normal, GIZMO.radial] as const;
@@ -764,9 +757,9 @@ export class NodesPanel {
   private readonly detail = el('div', { className: 'node-detail' });
   private readonly planErr = el('div', { className: 'error' });
   // Detail controls.
-  private readonly steps = new StepChoice([0, 1, 2].map((k) => `${dvText(DV_LEVELS[k])} or ${tText(T_LEVELS[k])}`) as [string, string, string]);
+  private readonly steps = new StepChoice(DV_LEVELS.map(dvText) as [string, string, string]);
   private readonly stepView = this.steps.view();
-  private readonly timeTuner: Tuner;
+  private readonly timeField: TimeField;
   private readonly dvTuners: Tuner[] = [];
   /** Offered on a flown burn instead: a correction for what it missed by. */
   private readonly missAct: HTMLButtonElement;
@@ -788,7 +781,7 @@ export class NodesPanel {
   private readonly groundBox = el('div', { className: 'ground-box' });
   private readonly nodeErr = el('div', { className: 'error' });
   private readonly sepDetail = el('div', { className: 'sep-detail' });
-  private readonly sepTuner: Tuner;
+  private readonly sepField: TimeField;
   private readonly sepErr = el('div', { className: 'error' });
   private readonly addSepBtn: HTMLButtonElement;
 
@@ -840,21 +833,14 @@ export class NodesPanel {
       b.onclick = f;
       return b;
     };
-    this.timeTuner = new Tuner({
-      label: 'Time',
-      mark: GIZMO.time,
-      choice: this.steps,
-      title: 'Burn center, mission elapsed time: "T+1d 02:03:04", "3h 20m", or seconds',
-      inputClass: 'met-input',
-      inputMode: 'text',
-      levels: T_LEVELS,
-      levelText: tText,
-      gesture: (open) => ctx.editor.gesture(open),
-      nudge: (d) => { const i = sel(); if (i !== null) ctx.editor.nudgeTime(i, d); },
-      commit: (text) => this.commitTime(text),
+    const gesture = (open: boolean) => ctx.editor.gesture(open);
+    this.timeField = new TimeField({
+      label: 'Time', name: 'Burn center', buttons: 'Time', mark: GIZMO.time, inputClass: 'met-input', precision: 'tenth', part: 'minute', met: true, gesture,
+      set: (t, dir) => {
+        const i = sel();
+        if (i !== null) ctx.editor.updateNode(i, { t: dir ? tidy(t) : t }, dir ? `t:${i}` : null);
+      },
     });
-    // (What it said about a time it could not read goes once the text is changed.)
-    this.timeTuner.input.addEventListener('input', () => this.render());
     this.dvTuners = AXES.map((name, axis) => new Tuner({
       label: name,
       mark: AXIS_COLORS[axis],
@@ -864,7 +850,7 @@ export class NodesPanel {
       inputMode: 'decimal',
       levels: DV_LEVELS,
       levelText: dvText,
-      gesture: (open) => ctx.editor.gesture(open),
+      gesture,
       zero: () => {
         const i = sel();
         const dv = i !== null ? ctx.editor.shownDv(i) : null;
@@ -892,7 +878,7 @@ export class NodesPanel {
     // Nothing above the actions comes or goes while a burn is edited, and errors come below them: the controls hold still.
     this.detail.append(
       el('div', { className: 'burn-head' }, this.frameSel, this.stepView),
-      this.timeTuner.root, ...this.dvTuners.map((t) => t.root),
+      this.timeField.root, ...this.dvTuners.map((t) => t.root),
       el('div', { className: 'ui-facts' }, ...this.facts.map((f) => f.root)), this.groundBox,
       el('div', { className: 'burn-acts' }, btn('Go to node', () => { const i = sel(); if (i !== null) this.goTo(i); }, 'Move the time cursor to its ignition'), aim.button, this.stopAct, this.missAct), aim.root,
       this.groundNote, this.nodeErr, this.more);
@@ -906,38 +892,21 @@ export class NodesPanel {
     this.addSepBtn = btn('✂ Separate', () => this.addSepAtCursor(), 'Drop the active stage at the time cursor (with whatever propellant it still holds)');
     this.addSepBtn.setAttribute('aria-label', '✂ Separation at cursor');
     const selSep = () => ctx.store.get().selectedSeparation;
-    this.sepTuner = new Tuner({
-      label: 'Time',
-      name: 'Separation',
-      mark: GIZMO.time,
-      choice: this.steps,
-      title: 'Separation time, mission elapsed time: "T+1d 02:03:04", "3h 20m", or seconds',
-      inputClass: 'sep-met-input',
-      inputMode: 'text',
-      levels: T_LEVELS,
-      levelText: tText,
-      gesture: (open) => ctx.editor.gesture(open),
-      nudge: (d) => {
+    this.sepField = new TimeField({
+      label: 'Time', name: 'Separation time', buttons: 'Separation', mark: GIZMO.time, inputClass: 'sep-met-input', precision: 'tenth', part: 'minute', met: true, gesture,
+      set: (t, dir) => {
         const j = selSep();
-        const sp = j !== null ? ctx.store.get().plan.separations?.[j] : undefined;
+        const p = ctx.store.get().plan;
+        const sp = j !== null ? p.separations?.[j] : undefined;
         if (j === null || !sp) return;
         // A step into a burn skips over it (a separation while a burn fires is a plan error); no room: stay put.
-        const p = ctx.store.get().plan;
-        const t = snapSeparationTime(p.burns, Math.round((sp.time + d) * 100) / 100, sp.time, simulationStartOffset(p.start), p.duration, d > 0 ? 1 : -1);
-        if (t !== sp.time) ctx.editor.moveSeparation(j, t, `sep:${j}`);
-      },
-      commit: (text) => {
-        const j = selSep();
-        const v = parseTime(text);
-        if (j === null) return null;
-        if (v === null) return 'Time: use "T+1d 02:03:04.5", "2h 30m" or seconds after liftoff / start';
-        ctx.editor.moveSeparation(j, v);
-        return null;
+        const to = dir ? snapSeparationTime(p.burns, tidy(t), sp.time, simulationStartOffset(p.start), p.duration, dir) : t;
+        if (to !== sp.time) ctx.editor.moveSeparation(j, to, dir ? `sep:${j}` : null);
       },
     });
     this.sepDetail.append(
-      el('div', { className: 'burn-head' }, el('span', { className: 'burn-head-title', textContent: 'Separation' }), this.steps.view()),
-      this.sepTuner.root, el('div', { className: 'ui-facts' }, ...this.sepFacts.map((f) => f.root)),
+      el('div', { className: 'burn-head' }, el('span', { className: 'burn-head-title', textContent: 'Separation' })),
+      this.sepField.root, el('div', { className: 'ui-facts' }, ...this.sepFacts.map((f) => f.root)),
       el('div', { className: 'burn-acts' }, btn('Go to separation', () => { const j = selSep(); const sp = j !== null ? ctx.store.get().plan.separations?.[j] : undefined; if (sp) { const ep = ctx.store.get().plan.epoch; ctx.store.set({ t: ep + sp.time, paused: true, loadingTarget: ep + sp.time }); } })),
       this.sepErr);
     this.root = section('Maneuver nodes', 'nodes', this.planErr, el('div', { className: 'burn-bar' }, addCursor, this.addSepBtn), this.list, this.detail, this.sepDetail);
@@ -959,19 +928,6 @@ export class NodesPanel {
     this.groundNote.classList.toggle('error', !r.ok && r.reason !== 'stopped');
     setText(this.groundNote, stopText(r, body));
     this.render();
-  }
-
-  private commitTime(text: string): string | null {
-    const i = this.ctx.store.get().selectedNode;
-    const v = parseTime(text);
-    if (i === null) return null;
-    if (v === null) {
-      const m = 'Time: "T+1d 02:03:04.5", "2h 30m", seconds after liftoff / start, or a date "2027-01-10 12:30:00" (UTC or TDB)';
-      this.nodeErr.textContent = m;
-      return m;
-    }
-    this.ctx.editor.updateNode(i, { t: v });
-    return null;
   }
 
   addAtCursor(): void {
@@ -1186,7 +1142,7 @@ export class NodesPanel {
       const over = s.nodeGround[i] ?? '';
       // Over the ground, the numbers are read off the burn's ICRF vector with the axes there, once those are known.
       const dv = this.ctx.editor.shownDv(i);
-      lock(flownBurn, this.timeTuner.root, this.frameSel, this.engineSel);
+      lock(flownBurn, this.timeField.root, this.frameSel, this.engineSel);
       this.stepView.hidden = flownBurn;
       lock(flownBurn || !dv, ...this.dvTuners.map((t) => t.root));
       this.stopAct.hidden = flownBurn || !over;
@@ -1196,8 +1152,7 @@ export class NodesPanel {
       const engines = (x.stage === rows.length - 1 ? plan.spacecraft : plan.lowerStages?.[x.stage] ?? plan.spacecraft).engines;
       this.nameInput.placeholder = `Burn ${i + 1}`;
       if (document.activeElement !== this.nameInput) this.nameInput.value = s.nodeNames[i] ?? '';
-      this.timeTuner.setValue(fmtTime(x.node.t, 1));
-      this.timeTuner.input.title = `Burn center (${otherTime(x.node.t)}): type a MET "T+1d 02:03:04", "3h 20m", seconds, or a date (UTC or TDB)`;
+      this.timeField.setValue(x.node.t, plan.epoch);
       setValue(this.frameSel, over ? `${GROUND}${over}` : x.node.frame.kind === 'orbital' ? x.node.frame.body : '@inertial');
       const engKey = engines.map((e) => `${e.thrust}/${e.isp}`).join();
       if (this.engineSel.dataset.key !== engKey) {
@@ -1254,9 +1209,8 @@ export class NodesPanel {
     const sp = j !== null ? seps[j] : undefined;
     this.sepDetail.style.display = sp ? '' : 'none';
     if (sp) {
-      lock(s.now !== null && sp.time <= s.now, this.sepTuner.root);
-      this.sepTuner.setValue(fmtTime(sp.time, 1));
-      this.sepTuner.input.title = `Separation time (${otherTime(sp.time)})`;
+      lock(s.now !== null && sp.time <= s.now, this.sepField.root);
+      this.sepField.setValue(sp.time, plan.epoch);
       const [drops, left, next] = this.sepFacts;
       drops.set(rows[sp.dropped]?.name ?? '?');
       left.set(sp.empty ? 'none' : fmtKg(sp.propellantLeft));

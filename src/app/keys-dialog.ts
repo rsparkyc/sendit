@@ -22,7 +22,8 @@ export const MOUSE: Rows = [
   ['Right-drag', 'Orbit the camera, as a drag does'],
   ['Double-click', 'Focus what is under the pointer: the spacecraft; a node or burn marker; an event or AN / DN marker; a launch site; a body (the one nearest the camera); else a point on the trajectory. On a burn or a separation it also opens the Burn window'],
   ['Hover a timeline mark', 'Says what it is and when; click it to move the time cursor there'],
-  ['In the Burn window', 'Drag a value’s name sideways to tune it. − and + go by the step you choose (Fine, Medium, Coarse), with Shift by the largest and with Alt by the smallest. The arrow keys and the wheel do the same in the field you are typing in'],
+  ['A Δv in the Burn window', 'Drag its name sideways to tune it. − and + go by the step you choose (Fine, Medium, Coarse), with Shift by the largest and with Alt by the smallest. The arrow keys and the wheel do the same in the field you are typing in'],
+  ['A time or a date, anywhere', 'Click the part to change (day, hour, minute…): − and +, Arrow Up / Down, the wheel and dragging its name sideways step that part, with Shift by ten. Arrow Left / Right go to the next part. Or type: over that part, or select all for a whole time. The calendar button picks a day and keeps the time of day; a click on MET, UTC or TDB switches every time in the app'],
   ['Wheel over a planner plot', 'Transfer: zooms the dates about the pointer. Flyby chain: scrolls on to the next plot; with Ctrl or ⌘, or a pinch, it zooms'],
 ];
 

@@ -136,9 +136,16 @@ async function chartState(page: Page, padDays = 0) {
       depStep: (g.depTimes[g.nDep - 1] - g.depTimes[0]) / (g.nDep - 1) / 86400,
       at: { x: r.left + G.xOf(dep), y: r.top + G.yOf(arr) },
       box: { x0: r.left + G.xOf(Math.max(G.t0x, dep - d)), y0: r.top + G.yOf(Math.min(G.t1y, arr + d)), x1: r.left + G.xOf(Math.min(G.t1x, dep + d)), y1: r.top + G.yOf(Math.max(G.t0y, arr - d)) },
-      inputs: [...document.querySelectorAll('.planner .pl-pane:not(.pl-chain) input[type="date"]')].map((e) => (e as HTMLInputElement).value),
+      inputs: [...document.querySelectorAll('.planner .pl-pane:not(.pl-chain) .ui-time input')].map((e) => (e as HTMLInputElement).value),
     };
   }, padDays);
+}
+
+/** Type a day into one of the planner's date fields. */
+async function setDay(pl: Locator, name: string, day: string): Promise<void> {
+  const i = pl.locator(`input[aria-label="${name}"]`);
+  await i.fill(day);
+  await i.press('Enter');
 }
 
 /** Open one of the planner's folded parts. */
@@ -165,10 +172,10 @@ async function transferFlow(page: Page, arrival: string, dates: [string, string,
   await pl.locator('select[title="Arrival body"]').selectOption(arrival);
   const [a, b, c, d] = dates;
   await unfold(pl, 'Dates');
-  await pl.locator('input[title="Earliest departure"]').fill(a);
-  await pl.locator('input[title="Latest departure"]').fill(b);
-  await pl.locator('input[title="Earliest arrival"]').fill(c);
-  await pl.locator('input[title="Latest arrival"]').fill(d);
+  await setDay(pl, 'Earliest departure', a);
+  await setDay(pl, 'Latest departure', b);
+  await setDay(pl, 'Earliest arrival', c);
+  await setDay(pl, 'Latest arrival', d);
   await timed('porkchop (click to drawn)', log, async () => {
     await pl.getByRole('button', { name: 'Compute porkchop' }).click();
     await expect(pl.locator('.pl-status')).toContainText('transfers in', { timeout: 60_000 });
@@ -275,7 +282,7 @@ test('porkchop zoom: two box zooms into the Earth to Mars 2026 minimum, back and
   const pl = page.locator('.planner');
   await unfold(pl, 'Dates');
   // Sandbox suggests the next window after its 2027 liftoff; this test is about the 2026 one.
-  for (const [title, v] of [['Earliest departure', '2026-09-01'], ['Latest departure', '2026-12-31'], ['Earliest arrival', '2027-06-01'], ['Latest arrival', '2027-11-01']]) await pl.locator(`input[title="${title}"]`).fill(v);
+  for (const [title, v] of [['Earliest departure', '2026-09-01'], ['Latest departure', '2026-12-31'], ['Earliest arrival', '2027-06-01'], ['Latest arrival', '2027-11-01']]) await setDay(pl, title, v);
   await pl.getByRole('button', { name: 'Compute porkchop' }).click();
   await expect(pl.locator('.pl-status')).toContainText('transfers in', { timeout: 60_000 });
   await pl.getByRole('button', { name: 'Select minimum' }).click();
@@ -365,7 +372,7 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   await page.screenshot({ path: `${SHOTS}/4-chain.png` });
   // Legs start at their Hohmann time.
   await expect(pl.locator('.pl-leg-info').first()).toContainText(/(\d+) days \(Hohmann \1 d\)/);
-  const dates = () => Promise.all([1, 2, 3, 4].map(async (i) => Date.parse(await pl.locator(`input[title="Stop ${i} date"]`).inputValue()) / 86400e3));
+  const dates = () => Promise.all([1, 2, 3, 4].map(async (i) => Date.parse(await pl.locator(`input[aria-label="Stop ${i} date"]`).inputValue()) / 86400e3));
   const tofs = (d: number[]) => d.slice(1).map((x, i) => x - d[i]);
   const drawn = () => pl.locator('svg.pl-chain-map path.pl-leg').first().getAttribute('d');
   let was = await dates();
@@ -435,8 +442,7 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   await pl.getByRole('button', { name: 'Whole chain Δv' }).click();
   // Typing a date sets that leg's flight time; later stops keep theirs.
   was = await dates();
-  await pl.locator('input[title="Stop 2 date"]').fill('2026-12-01');
-  await pl.locator('input[title="Stop 2 date"]').dispatchEvent('change');
+  await setDay(pl, 'Stop 2 date', '2026-12-01');
   now = await dates();
   expect(now[0]).toBe(was[0]);
   expect(tofs(now).slice(1)).toEqual(tofs(was).slice(1));
@@ -581,7 +587,7 @@ test('flyby chain: Earth → Venus → Earth → Earth with a resonant return an
   await pl.locator('select[title="Leg 3 way round"]').selectOption('resonant');
   await pl.locator('select[title="Leg 3 resonance"]').selectOption('1:1');
   // The return date is set by the resonance: no plot or date for that leg, only its own panel.
-  await expect(pl.locator('input[title="Stop 4 date"]')).toBeDisabled();
+  await expect(pl.locator('input[aria-label="Stop 4 date"]')).toBeDisabled();
   await expect(pl.locator('canvas.pl-legplot')).toHaveCount(2);
   await expect(pl.locator('.pl-legplot-card[data-kind="resonant"][data-leg="3"]')).toContainText('No plot');
   await unfold(pl, 'Budget, colors and search');
@@ -612,8 +618,8 @@ test('flyby chain: Earth → Venus → Earth → Earth with a resonant return an
   await page.screenshot({ path: `${SHOTS}/4d-chain-half.png` });
   // A generic return with one full revolution: Earth → Earth over about 2.4 years as a 1-rev Lambert leg.
   await pl.locator('select[title="Leg 3 way round"]').selectOption('auto');
-  await expect(pl.locator('input[title="Stop 4 date"]')).toBeEnabled();
-  await pl.locator('input[title="Stop 4 date"]').fill('2029-06-01');
+  await expect(pl.locator('input[aria-label="Stop 4 date"]')).toBeEnabled();
+  await setDay(pl, 'Stop 4 date', '2029-06-01');
   await pl.locator('select[title="Leg 3 revolutions"]').selectOption('1');
   await expect(pl.locator('select[title="Leg 3 branch"]')).toHaveValue('best');
   await expect(pl.locator('.pl-legs tr[data-leg="3"]')).toContainText(/1 rev \+ \d+° .*(left|right) branch/, { timeout: 60_000 });
@@ -626,7 +632,7 @@ test('flyby chain: Earth → Venus → Earth → Earth with a resonant return an
   await pl.getByRole('button', { name: 'Add Mars to the end of the chain' }).click();
   await expect(pl.locator('canvas.pl-legplot')).toHaveCount(3);
   await plotsReady(pl);
-  const dates = () => Promise.all([1, 2, 3, 4, 5].map(async (i) => Date.parse(await pl.locator(`input[title="Stop ${i} date"]`).inputValue()) / 86400e3));
+  const dates = () => Promise.all([1, 2, 3, 4, 5].map(async (i) => Date.parse(await pl.locator(`input[aria-label="Stop ${i} date"]`).inputValue()) / 86400e3));
   const was = await dates();
   await dragDot(page, 4, 40, 0);
   const now = await dates();
@@ -667,23 +673,22 @@ test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns'
   await pl.locator('select[title="Stop 2 body"]').selectOption('venus');
   await pl.locator('select[title="Stop 3 body"]').selectOption('mercury');
   for (const [i, d] of ['2029-12-28', '2030-06-10', '2030-10-24'].entries()) {
-    await pl.locator(`input[title="Stop ${i + 1} date"]`).fill(d);
-    await pl.locator(`input[title="Stop ${i + 1} date"]`).dispatchEvent('change');
+    await setDay(pl, `Stop ${i + 1} date`, d);
   }
   await pl.getByRole('button', { name: 'Search dates' }).click();
   await expect(pl.locator('.pl-chain-status')).toContainText('evaluations', { timeout: 120_000 });
   await expect(pl.locator('.pl-chain .pl-result')).toContainText('Pass sides toward the next body', { timeout: 120_000 });
-  const dates = await Promise.all([1, 2, 3].map((i) => pl.locator(`input[title="Stop ${i} date"]`).inputValue()));
+  const dates = await Promise.all([1, 2, 3].map((i) => pl.locator(`input[aria-label="Stop ${i} date"]`).inputValue()));
   console.log(`chain dates ${dates.join(' ')}; ${await pl.locator('.pl-chain .pl-result .hint').last().textContent()}`);
   // 2. Transfer to Venus on the chain's dates.
   await pl.getByRole('tab', { name: 'Transfer' }).click();
   await expect(pl.locator('select[title="Arrival body"]')).toHaveValue('venus');
   const next = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86400e3).toISOString().slice(0, 10);
   await unfold(pl, 'Dates');
-  await pl.locator('input[title="Earliest departure"]').fill(dates[0]);
-  await pl.locator('input[title="Latest departure"]').fill(next(dates[0]));
-  await pl.locator('input[title="Earliest arrival"]').fill(dates[1]);
-  await pl.locator('input[title="Latest arrival"]').fill(next(dates[1]));
+  await setDay(pl, 'Earliest departure', dates[0]);
+  await setDay(pl, 'Latest departure', next(dates[0]));
+  await setDay(pl, 'Earliest arrival', dates[1]);
+  await setDay(pl, 'Latest arrival', next(dates[1]));
   await pl.getByRole('button', { name: 'Compute porkchop' }).click();
   await expect(pl.locator('.pl-status')).toContainText('transfers in', { timeout: 60_000 });
   await pl.getByRole('button', { name: 'Select minimum' }).click();
@@ -763,8 +768,7 @@ test('flyby chain: Use this chain flies Earth → Venus → Mercury into nodes, 
   await pl.locator('select[title="Stop 2 body"]').selectOption('venus');
   await pl.locator('select[title="Stop 3 body"]').selectOption('mercury');
   for (const [i, d] of ['2029-12-25', '2030-06-15', '2030-10-26'].entries()) {
-    await pl.locator(`input[title="Stop ${i + 1} date"]`).fill(d);
-    await pl.locator(`input[title="Stop ${i + 1} date"]`).dispatchEvent('change');
+    await setDay(pl, `Stop ${i + 1} date`, d);
   }
   await unfold(pl, 'Budget, colors and search');
   await pl.getByRole('button', { name: 'Check these dates' }).click();
@@ -817,7 +821,7 @@ test('porkchop dates follow the mission and its liftoff', async ({ page }) => {
   const pl = page.locator('.planner');
   await expect(pl.locator('select[title="Departure body"]')).toHaveValue('earth');
   await expect(pl.locator('select[title="Arrival body"]')).toHaveValue('mars');
-  const v = async (t: string) => pl.locator(`input[title="${t}"]`).inputValue();
+  const v = async (t: string) => pl.locator(`input[aria-label="${t}"]`).inputValue();
   // Liftoff 2028-11-20, 400-day limit: departures from liftoff around the late-2028 window, arrivals by the limit.
   expect(await v('Earliest departure')).toBe('2028-11-20');
   expect(await v('Latest departure') > '2028-12-31').toBe(true);
@@ -845,10 +849,10 @@ test('split across a separation: a departure the upper stage cannot complete, sp
   const pl = page.locator('.planner');
   await pl.locator('select[title="Arrival body"]').selectOption('jupiter');
   await unfold(pl, 'Dates');
-  await pl.locator('input[title="Earliest departure"]').fill('2034-05-15');
-  await pl.locator('input[title="Latest departure"]').fill('2034-08-15');
-  await pl.locator('input[title="Earliest arrival"]').fill('2035-09-01');
-  await pl.locator('input[title="Latest arrival"]').fill('2037-03-01');
+  await setDay(pl, 'Earliest departure', '2034-05-15');
+  await setDay(pl, 'Latest departure', '2034-08-15');
+  await setDay(pl, 'Earliest arrival', '2035-09-01');
+  await setDay(pl, 'Latest arrival', '2037-03-01');
   await pl.getByRole('button', { name: 'Compute porkchop' }).click();
   await expect(pl.locator('.pl-status')).toContainText('transfers in', { timeout: 60_000 });
   await pl.getByRole('button', { name: 'Select minimum' }).click();

@@ -138,7 +138,7 @@
 .ui-step:hover, .ui-step:focus-within, .ui-step.dragging { background: var(--surface-1); }
 .ui-step-label { flex: 0 0 76px; align-self: stretch; display: flex; align-items: center; gap: 6px; padding-left: 4px; font-size: var(--fs-text); color: var(--text-2); white-space: nowrap; cursor: ew-resize; touch-action: none; -webkit-user-select: none; user-select: none; border-radius: var(--radius); }
 .ui-step-label:hover, .ui-step.dragging > .ui-step-label { color: var(--text); background: var(--surface-2); }
-.ui-step-mark { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mark, var(--text-2)); }
+.ui-step-mark { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mark); }
 .ui-step-quiet { flex: none; display: inline-flex; opacity: 0; }
 .ui-step:hover > .ui-step-quiet, .ui-step:focus-within > .ui-step-quiet { opacity: 1; }
 .ui-step .ui-btn.icon { min-width: 22px; min-height: 22px; font-size: var(--fs-text); }
@@ -149,6 +149,45 @@
 /* Out of reach (its time has passed): just the value. */
 .ui-step[inert] > :is(.ui-step-quiet, .ui-step-btn, .ui-step-amount) { display: none; }
 .ui-step[inert] > .ui-input { background: none; border-color: transparent; }
+/* A point in time (time-field.ts): a stepper row whose value has its clock's name after it, and a calendar at the end. */
+.ui-time { position: relative; }
+.ui-time > .ui-step-label { flex-basis: 48px; }
+.ui-time > .ui-step-amount { width: 42px; }
+/* Made narrow, the value goes before the size of its step (which the buttons still say). */
+:is(.start, .time) > .sec-body { container-type: inline-size; }
+@container (max-width: 325px) { .ui-time:not([data-precision="day"]) > .ui-step-amount { display: none; } }
+.ui-time-box { flex: 1; min-width: 0; min-height: 22px; display: flex; align-items: center; background: var(--field); border: 1px solid var(--edge); border-radius: var(--radius); }
+.ui-time-box:focus-within { border-color: var(--edge-strong); }
+.ui-time-box:has([aria-invalid="true"]) { border-color: var(--bad); }
+.ui-time-box > .ui-input, .ui-time-box > .ui-input:focus { min-height: 20px; padding-inline: 4px 2px; background: none; border: 0; outline: 0; }
+.ui-time-box > .ui-input::selection { color: #14161a; background: #d5d8de; }
+.ui-time-clock { flex: none; align-self: stretch; display: flex; align-items: center; padding: 0 4px 0 2px; font: var(--fs-small) system-ui, sans-serif; color: var(--text-2); background: none; border: 0; border-radius: var(--radius); }
+button.ui-time-clock { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
+button.ui-time-clock:hover { color: var(--text); background: var(--surface-2); }
+button.ui-time-clock:focus-visible { outline: 2px solid var(--text); }
+.ui-time-cal { display: inline-flex; align-items: center; justify-content: center; }
+.ui-time-cal[hidden] { display: none; }
+.ui-step[inert] > .ui-time-cal { display: none; }
+[inert] button.ui-time-clock { text-decoration: none; }
+.ui-step[inert] > .ui-time-box { background: none; border-color: transparent; }
+/* Why a time was not taken: over what is below it, so that nothing moves. */
+.ui-time-said { position: absolute; z-index: 4; top: calc(100% + 2px); left: 0; right: 0; padding: 4px var(--sp-2); font-size: var(--fs-small); line-height: 1.4; color: var(--text); background: rgb(var(--win-rgb)); border: 1px solid var(--bad); border-radius: var(--radius); }
+.ui-time-said:empty { display: none; }
+/* The calendar (calendar-popover.ts), in the page's top layer. */
+.ui-cal { position: fixed; inset: auto; margin: 0; padding: var(--sp-2); width: 252px; box-sizing: border-box; color: var(--text); background: rgb(var(--win-rgb)); border: 1px solid var(--edge-strong); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45); font: var(--fs-text) system-ui, sans-serif; }
+.ui-cal-head { display: flex; align-items: center; gap: 2px; margin-bottom: var(--sp-1); }
+.ui-cal-head > .ui-btn.icon { min-width: 22px; font-size: 15px; }
+.ui-cal-head > .ui-input { min-height: 24px; padding: 1px 4px; }
+.ui-cal-head > select { flex: 1 1 0; }
+.ui-cal-head > input { flex: 0 0 44px; text-align: center; }
+.ui-cal-week { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; }
+.ui-cal-week > [role="columnheader"] { padding: 3px 0; font-size: var(--fs-small); color: var(--text-2); }
+.ui-cal-week > [role="gridcell"] { min-height: 26px; }
+.ui-cal-day { width: 100%; height: 26px; padding: 0; font: inherit; font-variant-numeric: tabular-nums; color: var(--text); background: none; border: 0; border-radius: var(--radius); cursor: pointer; }
+.ui-cal-day:hover { background: var(--surface-2); }
+[aria-selected="true"] > .ui-cal-day { font-weight: 600; color: #14161a; background: #d5d8de; }
+.ui-cal-day:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.ui-cal-note { font-size: var(--fs-small); color: var(--text-2); text-align: center; }
 /* The numbers that always show: a small label over each. */
 .ui-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
 .ui-fact { min-width: 0; }

@@ -11,18 +11,21 @@
  *
  * How much a step is comes from the StepChoice the rows share; Alt (fine) and Shift (coarse) go over it for one
  * click, key, wheel turn or drag.
+ *
+ * `Stepper` is what such a row does whatever its value is; `Tuner` is the row for a number, `TimeField` (time-field.ts)
+ * the one for a point in time.
  */
 import { el } from './dom';
 import { DragSteps, levelOf, WheelSteps, type StepLevel } from './step';
 
-type Mods = { shiftKey: boolean; altKey: boolean };
+export type Mods = { shiftKey: boolean; altKey: boolean };
 
 /** The step size chosen for a set of rows; each view is a fine / medium / coarse switch showing it. */
 export class StepChoice {
   private chosen: StepLevel = 1;
   private readonly listeners: (() => void)[] = [];
 
-  /** `hints`: what fine, medium and coarse are, e.g. "0.1 m/s or 1 s". */
+  /** `hints`: what fine, medium and coarse are, e.g. "0.1 m/s". */
   constructor(private readonly hints: readonly [string, string, string]) {}
 
   get level(): StepLevel {
@@ -54,20 +57,29 @@ export class StepChoice {
   }
 }
 
-export interface TunerOptions {
+export interface StepperOptions {
   label: string;
   /** What the buttons' accessible names call it, when the label alone is not enough. */
   name?: string;
-  /** Color of the mark before the label: the value's own on the map. */
+  /** Color of the mark before the label: the value's own on the map, if it has one there. */
   mark?: string;
   /** Accessible name / tooltip of the input (also what tests select by). */
   title: string;
   inputClass: string;
   inputMode: 'decimal' | 'text';
+  /**
+   * A pointer interaction starts (true) or ends (false): pressing − or + until the pointer leaves it (so a hold, or a
+   * burst of clicks on it, is one interaction however slow), or a drag of the label. The editor groups the undo
+   * history by it.
+   */
+  gesture?(open: boolean): void;
+}
+
+export interface TunerOptions extends StepperOptions {
   /** Fine, medium and coarse step. */
   levels: readonly [number, number, number];
   choice: StepChoice;
-  /** Text of a step, e.g. "1 m/s" or "10 min". */
+  /** Text of a step, e.g. "1 m/s". */
   levelText(v: number): string;
   /** Change by delta (one nudge or a drag increment). */
   nudge(delta: number): void;
@@ -77,83 +89,80 @@ export interface TunerOptions {
   negate?(): void;
   /** Reset to zero (signed values only). */
   zero?(): void;
-  /**
-   * A pointer interaction starts (true) or ends (false): pressing − or + until the pointer leaves it (so a hold, or a
-   * burst of clicks on it, is one interaction however slow), or a drag of the label. The editor groups the undo
-   * history by it.
-   */
-  gesture?(open: boolean): void;
 }
 
-export class Tuner {
+export abstract class Stepper {
   readonly root: HTMLElement;
   readonly input: HTMLInputElement;
+  protected readonly dec: HTMLButtonElement;
+  protected readonly inc: HTMLButtonElement;
+  private readonly name: string;
+  private readonly amount = el('span', { className: 'ui-step-amount' });
   private readonly labelText: HTMLElement;
   /** The value as last set. */
-  private shown = '';
+  protected shown = '';
   /** Something was typed since it was shown. It counts even when it reads the same: the field shows a rounded value, and a typed 0 is 0. */
-  private typed = false;
+  protected typed = false;
   private pending = 0;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(private readonly o: TunerOptions) {
-    const name = o.name ?? o.label;
+  constructor(private readonly opts: StepperOptions) {
+    const o = opts;
+    this.name = o.name ?? o.label;
     this.input = el('input', { type: 'text', title: o.title, className: `ui-input ${o.inputClass}`, inputMode: o.inputMode, enterKeyHint: 'done', spellcheck: false, autocomplete: 'off' });
     this.input.setAttribute('aria-label', o.title);
     this.wireInput();
     this.labelText = el('span', { textContent: o.label });
-    const label = el('span', { className: 'ui-step-label', title: 'Drag sideways to change it' }, el('i', { className: 'ui-step-mark' }), this.labelText);
-    if (o.mark) label.style.setProperty('--mark', o.mark);
+    const label = el('span', { className: 'ui-step-label', title: 'Drag sideways to change it' }, this.labelText);
+    if (o.mark) {
+      label.style.setProperty('--mark', o.mark);
+      label.prepend(el('i', { className: 'ui-step-mark' }));
+    }
     this.wireScrub(label);
-    const quiet = (text: string, title: string, f: () => void) => {
-      const b = el('button', { className: 'ui-btn icon', type: 'button', textContent: text, title });
-      b.setAttribute('aria-label', `${name}: ${title.toLowerCase()}`);
-      b.onclick = f;
-      return b;
-    };
-    const signed = o.zero && o.negate ? el('span', { className: 'ui-step-quiet' }, quiet('0', 'Set to zero', () => o.zero!()), quiet('±', 'Flip sign', () => o.negate!())) : null;
-    const dec = this.repeatButton(-1);
-    const inc = this.repeatButton(1);
-    const amount = el('span', { className: 'ui-step-amount' });
-    const sync = () => {
-      const t = o.levelText(o.levels[o.choice.level]);
-      amount.textContent = t;
-      dec.setAttribute('aria-label', `${name}: −${t}`);
-      inc.setAttribute('aria-label', `${name}: +${t}`);
-    };
-    o.choice.onChange(sync);
-    sync();
-    this.root = el('div', { className: 'ui-step' }, label, signed, this.input, dec, amount, inc);
+    this.dec = this.repeatButton(-1);
+    this.inc = this.repeatButton(1);
+    this.root = el('div', { className: 'ui-step' }, label, this.input, this.dec, this.amount, this.inc);
+  }
+
+  /** One step with these keys held. */
+  protected abstract size(e: Mods): number;
+  /** Change by this much: a step, or the steps of a drag or a wheel together. */
+  protected abstract step(total: number): void;
+  /** Take what was typed; false when it is not a value. */
+  protected abstract take(text: string): boolean;
+
+  /** Say how much a step is. */
+  protected sayStep(text: string): void {
+    if (this.amount.textContent === text) return;
+    this.amount.textContent = text;
+    this.dec.setAttribute('aria-label', `${this.name}: −${text}`);
+    this.inc.setAttribute('aria-label', `${this.name}: +${text}`);
   }
 
   setLabel(t: string): void {
     if (this.labelText.textContent !== t) this.labelText.textContent = t;
   }
 
-  /** Show a value; text being typed is left alone. */
-  setValue(text: string): void {
+  /** Show a text; one being typed is left alone. */
+  protected show(text: string): void {
     this.shown = text;
     if (!this.typed || document.activeElement !== this.input) this.write();
   }
 
-  private write(): void {
+  protected write(): void {
     if (this.input.value !== this.shown) this.input.value = this.shown;
     this.input.removeAttribute('aria-invalid');
     this.typed = false;
   }
 
   /** Take what was typed, if anything was; false when it is not a value. */
-  private commit(): boolean {
-    if (this.typed && this.o.commit(this.input.value)) {
+  protected commit(): boolean {
+    if (this.typed && !this.take(this.input.value)) {
       this.input.setAttribute('aria-invalid', 'true');
       return false;
     }
     this.write();
     return true;
-  }
-
-  private delta(sign: number, e: Mods): number {
-    return sign * this.o.levels[levelOf(e, this.o.choice.level)];
   }
 
   /** Steps of a drag or a wheel, gathered so the flight is not worked out anew for each. */
@@ -162,12 +171,12 @@ export class Tuner {
     this.flushTimer ??= setTimeout(() => this.flush(), 70);
   }
 
-  private flush(): void {
+  protected flush(): void {
     if (this.flushTimer) clearTimeout(this.flushTimer);
     this.flushTimer = null;
     const d = this.pending;
     this.pending = 0;
-    if (d !== 0) this.o.nudge(d);
+    if (d !== 0) this.step(d);
   }
 
   private wireInput(): void {
@@ -177,18 +186,15 @@ export class Tuner {
     i.addEventListener('blur', () => this.flush());
     i.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
-        this.commit();
-        i.blur();
+        if (this.commit()) i.blur(); // (else it stays, to be put right or taken back)
       } else if (e.key === 'Escape' && this.typed) {
         // (The first Escape only takes back the typing; the next one is the window's or the map's.)
         e.stopPropagation();
-        i.value = this.shown;
-        i.dispatchEvent(new Event('input')); // (what the panel said about the text goes with it)
         this.write();
       } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         e.stopPropagation();
-        if (this.commit()) this.o.nudge(this.delta(e.key === 'ArrowUp' ? 1 : -1, e));
+        if (this.commit()) this.step((e.key === 'ArrowUp' ? 1 : -1) * this.size(e));
       }
     });
     let wheel = new WheelSteps();
@@ -197,7 +203,7 @@ export class Tuner {
       if (document.activeElement !== i || e.ctrlKey || e.metaKey) return;
       e.preventDefault();
       const steps = wheel.turn(e);
-      if (steps !== 0 && this.commit()) this.queue(this.delta(steps, e));
+      if (steps !== 0 && this.commit()) this.queue(steps * this.size(e));
     }, { passive: false });
   }
 
@@ -212,7 +218,7 @@ export class Tuner {
     };
     const close = () => {
       stop();
-      if (open) this.o.gesture?.(false);
+      if (open) this.opts.gesture?.(false);
       open = false;
       document.removeEventListener('pointerdown', elsewhere, true);
     };
@@ -221,12 +227,15 @@ export class Tuner {
       if (e.target instanceof Node && b.contains(e.target)) return;
       close();
     };
-    const fire = (e: Mods) => this.o.nudge(this.delta(sign, e));
+    // (What is typed in this field counts first; it still has the focus if the button does not take it.)
+    const fire = (e: Mods) => {
+      if (document.activeElement !== this.input || this.commit()) this.step(sign * this.size(e));
+    };
     b.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       fired = false;
       if (!open) {
-        this.o.gesture?.(true);
+        this.opts.gesture?.(true);
         document.addEventListener('pointerdown', elsewhere, true);
       }
       open = true;
@@ -258,7 +267,7 @@ export class Tuner {
       if (drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
       // What is being typed somewhere is an edit of its own, before this one.
       if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
-      this.o.gesture?.(true);
+      this.opts.gesture?.(true);
       drag = { x: e.clientX, steps: new DragSteps(), id: e.pointerId, moved: false };
       try {
         label.setPointerCapture(e.pointerId);
@@ -273,7 +282,7 @@ export class Tuner {
       if (e.clientX !== drag.x) drag.moved = true;
       const steps = drag.steps.move(e.clientX - drag.x);
       drag.x = e.clientX;
-      if (steps !== 0) this.queue(this.delta(steps, e));
+      if (steps !== 0) this.queue(steps * this.size(e));
     });
     const end = (e: PointerEvent) => {
       if (!drag || e.pointerId !== drag.id) return;
@@ -281,10 +290,42 @@ export class Tuner {
       drag = null;
       this.root.classList.remove('dragging');
       this.flush();
-      this.o.gesture?.(false);
+      this.opts.gesture?.(false);
       if (!moved && e.type === 'pointerup') this.input.focus();
     };
     label.addEventListener('pointerup', end);
     label.addEventListener('pointercancel', end);
+  }
+}
+
+export class Tuner extends Stepper {
+  constructor(private readonly o: TunerOptions) {
+    super(o);
+    const quiet = (text: string, title: string, f: () => void) => {
+      const b = el('button', { className: 'ui-btn icon', type: 'button', textContent: text, title });
+      b.setAttribute('aria-label', `${o.name ?? o.label}: ${title.toLowerCase()}`);
+      b.onclick = f;
+      return b;
+    };
+    if (o.zero && o.negate) this.input.before(el('span', { className: 'ui-step-quiet' }, quiet('0', 'Set to zero', () => o.zero!()), quiet('±', 'Flip sign', () => o.negate!())));
+    const sync = () => this.sayStep(o.levelText(o.levels[o.choice.level]));
+    o.choice.onChange(sync);
+    sync();
+  }
+
+  setValue(text: string): void {
+    this.show(text);
+  }
+
+  protected size(e: Mods): number {
+    return this.o.levels[levelOf(e, this.o.choice.level)];
+  }
+
+  protected step(total: number): void {
+    this.o.nudge(total);
+  }
+
+  protected take(text: string): boolean {
+    return this.o.commit(text) === null;
   }
 }

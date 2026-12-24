@@ -12,7 +12,7 @@
  * current plan's, registered by main.ts.
  */
 import { formatMet, parseDuration } from './dom';
-import { calendarToTdb, formatCalendar, parseCalendar, tdbToCalendar, tdbToUtc, utcIsPredicted, utcMsToTdb } from './time';
+import { calendarToTdb, clockLabel, DAY, formatCalendar, labelTime, parseCalendar, splitLabel, tdbToCalendar, utcIsPredicted, type DateScale } from './time';
 
 export type TimeMode = 'met' | 'utc' | 'tdb';
 let mode: TimeMode = 'met';
@@ -40,17 +40,36 @@ export const nextTimeMode = (m: TimeMode): TimeMode => (m === 'met' ? 'utc' : 'm
 export const TIME_MODE_LABEL: Record<TimeMode, string> = { met: 'MET', utc: 'UTC', tdb: 'TDB' };
 
 function absolute(tMission: number, m: 'utc' | 'tdb', seconds: boolean, ep: number, decimals = 0): string {
-  // Round to the shown precision first (so 59.96 s does not show as :59 of the previous minute).
-  const q = 10 ** decimals;
-  const t = Math.round((ep + tMission) * q) / q;
-  const frac = (c: { second: number }) => (decimals > 0 ? (c.second - Math.floor(c.second)).toFixed(decimals).slice(1) : '');
-  if (m === 'utc') {
-    const u = tdbToUtc(t);
-    if (u) return `${formatCalendar(u, seconds)}${frac(u)} UTC${utcIsPredicted(t) ? '*' : ''}`;
-  }
-  const c = tdbToCalendar(t);
-  return `${formatCalendar(c, seconds)}${frac(c)} TDB`;
+  // Rounded to the shown precision (so 59.96 s does not show as :59 of the previous minute), on the clock shown.
+  const t = ep + tMission;
+  const { label, scale } = clockLabel(t, m);
+  const { calendar, fraction } = splitLabel(label, decimals);
+  return `${formatCalendar(calendar, seconds)}${fraction ? `.${fraction}` : ''} ${scale === 'tdb' ? 'TDB' : `UTC${utcIsPredicted(t) ? '*' : ''}`}`;
 }
+
+/** The clock for what is always a calendar date (liftoff, planner dates): UTC, or TDB in TDB mode. */
+export const dateScale = (m: TimeMode = mode): DateScale => (m === 'tdb' ? 'tdb' : 'utc');
+
+/**
+ * Days. A day of the planner is its midnight on the clock dates are shown in (dateScale), and midnight UTC and
+ * midnight TDB are 69 s apart (42 s in 1972; it grows by the leap seconds to come). So a time this close to the next
+ * midnight, s, counts as that day: a stored midnight reads as the same day on either clock.
+ */
+export const DAY_SLACK = 120;
+
+/** The first second of the day t falls on, as label seconds on the clock of mode m. */
+export function dayLabel(t: number, m: TimeMode = mode): number {
+  return Math.floor((clockLabel(t, dateScale(m)).label + DAY_SLACK - DAY / 2) / DAY) * DAY + DAY / 2;
+}
+
+/** The day t falls on: "2027-01-10". */
+export const fmtDay = (t: number, m: TimeMode = mode): string => (Number.isFinite(t) ? formatCalendar(tdbToCalendar(dayLabel(t, m)), false).replace(/ .*/, '') : '—');
+
+/** The midnight that begins the day t falls on. */
+export const dayStart = (t: number, m: TimeMode = mode): number => labelTime(dayLabel(t, m), dateScale(m));
+
+/** The midnight that begins a calendar day (a month past 12 or a day past the month's end run on). */
+export const dayAt = (year: number, month: number, day: number, m: TimeMode = mode): number => labelTime(calendarToTdb({ year, month, day, hour: 0, minute: 0, second: 0 }), dateScale(m));
 
 /** A point in time (mission seconds) in the current mode. `decimals` applies to MET. */
 export function fmtTime(tMission: number, decimals = 0, m: TimeMode = mode, ep = epoch): string {
@@ -87,17 +106,12 @@ export function bothTimes(tMission: number, ep = epoch): string {
   return `${formatMet(tMission, 0)} · ${absolute(tMission, 'utc', true, ep)}`;
 }
 
-/** A time typed by the player, in either form: a calendar date (UTC or TDB as the mode, or as suffixed) or a MET / duration. Returns mission seconds or null. */
+/** A time typed by the player, in either form: a calendar date (as suffixed, else on the clock dates are shown in: dateScale) or a MET / duration. Returns mission seconds or null. */
 export function parseTime(text: string, m: TimeMode = mode, ep = epoch): number | null {
   const s = text.trim().replace(/\*$/, '');
-  const utc = /\bUTC\s*$/i.test(s);
-  const tdb = /\bTDB\s*$/i.test(s);
+  const suffix = /\b(UTC|TDB)\s*$/i.exec(s)?.[1].toLowerCase() as DateScale | undefined;
   const c = parseCalendar(s.replace(/\s*(UTC|TDB)\s*$/i, ''));
-  if (c) {
-    if (tdb || (!utc && m !== 'utc')) return calendarToTdb(c) - ep;
-    const ms = Date.UTC(c.year, c.month - 1, c.day, c.hour, c.minute, 0) + c.second * 1000;
-    return utcMsToTdb(ms) - ep;
-  }
+  if (c) return labelTime(calendarToTdb(c), suffix ?? dateScale(m)) - ep;
   return parseDuration(s);
 }
 

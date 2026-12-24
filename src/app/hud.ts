@@ -6,8 +6,8 @@
  * sits on screen is the layout's business (layout.ts).
  */
 import { KeysDialog } from './keys-dialog';
-import { el, fillBodySelect, section, setSummary, summaryOf } from './dom';
-import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
+import { el, fillBodySelect, section, setSummary } from './dom';
+import { fmtTime, otherTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL } from './timefmt';
 import { frameLabel, frameExplain, type FrameSpec } from './frames';
 import { hasSurfaceFrame } from './orientation';
 import { formatSpeed } from './format';
@@ -18,7 +18,8 @@ import { bestEstimate } from './ahead';
 import type { Editor } from './editor';
 import type { AppState, Store } from './store';
 import { WARP_RATES } from './store';
-import { formatCalendar, formatRate, tdbToCalendar, tdbToUtc, utcIsPredicted } from './time';
+import { formatRate } from './time';
+import { TimeField } from './time-field';
 
 export interface HudBody {
   name: string;
@@ -38,7 +39,6 @@ export interface Readout {
 }
 
 export interface HudActions {
-  jump(text: string): string | null; // returns an error message or null
   jumpTo(t: number): void;
   presets: { label: string; t: number }[];
   /** The outcome chip was pressed. */
@@ -60,10 +60,8 @@ export class Hud {
   shown: readonly Readout[] = [];
   readonly keys: HTMLDialogElement;
   private readonly keysDialog: KeysDialog;
-  // The Time panel's calendar lines and the status bar's second line are the "other mode" reference (data-time-other):
-  // they show the instant in the other forms whatever the time-display setting is.
-  private readonly date = el('div', { className: 'date', dataset: { timeOther: '1' } });
-  private readonly utc = el('div', { className: 'utc', dataset: { timeOther: '1' } });
+  // The status bar's second line is the "other mode" reference (data-time-other): it shows the instant in the other
+  // form whatever the time-display setting is.
   private readonly tbDate = el('span', { className: 'tb-date', dataset: { timeOther: '1' } });
   private readonly tbMet = el('button', { className: 'tb-met', type: 'button' });
   private readonly chip = el('button', { className: 'chip', type: 'button', title: 'How the flight ends: open Results' });
@@ -80,8 +78,7 @@ export class Hud {
   private readonly readouts = el('div', { className: 'readouts' });
   private readonly perf = el('div', { className: 'perf' });
   private readonly loading = el('div', { className: 'loading', role: 'status' });
-  private readonly jumpInput = el('input', { type: 'text', placeholder: 'YYYY-MM-DD [HH:MM]', spellcheck: false, title: 'Jump to a TDB date', inputMode: 'text', enterKeyHint: 'go' }); // not 'numeric': iOS Safari's numeric pad has no '-' or ':', so a date could not be typed
-  private readonly jumpError = el('div', { className: 'error' });
+  private readonly cursor: TimeField;
 
   constructor(
     topbar: HTMLElement,
@@ -118,21 +115,17 @@ export class Hud {
       help,
     );
 
-    const jumpForm = el('form', { className: 'jump' }, this.jumpInput, el('button', { className: 'btn', type: 'submit', textContent: 'Go' }));
-    jumpForm.onsubmit = (e) => {
-      e.preventDefault();
-      const err = actions.jump(this.jumpInput.value);
-      this.jumpError.textContent = err ?? '';
-      if (!err) this.jumpInput.blur();
-    };
+    this.cursor = new TimeField({
+      label: 'Time', name: 'Time at the cursor', precision: 'second', part: 'minute', met: true,
+      set: (t) => actions.jumpTo(store.get().plan.epoch + t),
+    });
     const presets = el('div', { className: 'presets' });
     for (const p of actions.presets) {
       const b = el('button', { className: 'btn small', type: 'button', textContent: p.label });
       b.onclick = () => actions.jumpTo(p.t);
       presets.append(b);
     }
-    this.timePanel = section('Time cursor', 'time', this.date, this.utc, el('label', { className: 'sr-only', htmlFor: 'jump-date', textContent: 'Jump to a TDB date' }), jumpForm, this.jumpError, presets);
-    this.jumpInput.id = 'jump-date';
+    this.timePanel = section('Time cursor', 'time', this.cursor.root, presets);
 
     fillBodySelect(this.focusSel, String, actions.spacecraftName ? [{ value: '-1', label: actions.spacecraftName }] : []);
     this.focusSel.onchange = () => store.set({ focus: Number(this.focusSel.value) });
@@ -151,7 +144,6 @@ export class Hud {
     const lab = (t: string, s: HTMLSelectElement, cls = '') => el('label', { className: `frow ${cls}` }, el('span', { textContent: t }), s);
     this.viewPanel = section('View', 'view', lab('Focus', this.focusSel), lab('Frame', this.kindSel), lab('Center', this.centerSel, 'center'), lab('Toward', this.secondarySel, 'secondary'), this.frameNote);
 
-    summaryOf(this.timePanel).dataset.timeOther = '1';
     this.infoPanel = section('In this frame', 'info', this.readouts);
     this.perfPanel = section('Performance', 'perf-d', this.perf);
 
@@ -226,12 +218,12 @@ export class Hud {
       this.tbMet.title = `Now: ${otherTime(now)} · tap to show times as ${TIME_MODE_LABEL[nextTimeMode(timeMode())]}`;
       this.tbMet.setAttribute('aria-label', `Now ${fmtTime(now, 0)}; tap to show times as ${TIME_MODE_LABEL[nextTimeMode(timeMode())]}`);
     }
-    if (!p || s.t !== p.t || s.plan !== p.plan) {
-      const cal = formatCalendar(tdbToCalendar(s.t));
-      this.date.textContent = `${cal} TDB`;
-      setSummary(this.timePanel, cal.slice(0, 16));
-      const u = tdbToUtc(s.t);
-      this.utc.textContent = !u ? 'UTC not shown before 1972' : `${formatCalendar(u)} UTC${utcIsPredicted(s.t) ? ' (predicted: no new leap seconds)' : ''}`;
+    if (!p || s.t !== p.t || s.loadingTarget !== p.loadingTarget || s.plan !== p.plan) {
+      // Where the cursor is going counts, not where it still is while planet positions load: steps add up from there.
+      const { epoch } = s.plan;
+      const t = (s.loadingTarget ?? s.t) - epoch;
+      this.cursor.setValue(t, epoch);
+      setSummary(this.timePanel, fmtTime(t, 0, timeMode(), epoch));
     }
     if (!p || s.t !== p.t || s.now !== p.now || s.replay !== p.replay || s.spread !== p.spread || s.ahead !== p.ahead || s.fmt !== p.fmt || s.plan !== p.plan || s.replayStatus !== p.replayStatus || s.missionId !== p.missionId) {
       const st = this.actions.status(s);
