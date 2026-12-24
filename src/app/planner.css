@@ -83,7 +83,7 @@ html:not(.touch) .pl-zoombox { display: none; }
 @container (min-width: 760px) {
   .pl-transfer .pl-scroll { flex-direction: row; gap: var(--sp-3); overflow: hidden; }
   .pl-transfer .pl-main { flex: 1 1 0; overflow: hidden auto; }
-  .pl-transfer .pl-side { flex: 0 0 21rem; overflow: hidden auto; scrollbar-width: thin; }
+  .pl-transfer .pl-side { flex: 0 0 328px; overflow: hidden auto; scrollbar-width: thin; }
 }
 
 /* Flyby chain (chain-editor.ts). */

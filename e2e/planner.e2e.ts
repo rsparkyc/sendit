@@ -129,6 +129,7 @@ async function chartState(page: Page, padDays = 0) {
     const g = ch.data;
     const { dep, arr, c3 } = ch.chosen;
     const G = ch.geom();
+    ch.canvas.scrollIntoView({ block: 'nearest' }); // (the date fields above or below may have been scrolled to)
     const r = ch.canvas.getBoundingClientRect();
     const d = padDays * 86400;
     return {

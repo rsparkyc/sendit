@@ -138,6 +138,7 @@
 .ui-step:hover, .ui-step:focus-within, .ui-step.dragging { background: var(--surface-1); }
 .ui-step-label { flex: 0 0 76px; align-self: stretch; display: flex; align-items: center; gap: 6px; padding-left: 4px; font-size: var(--fs-text); color: var(--text-2); white-space: nowrap; cursor: ew-resize; touch-action: none; -webkit-user-select: none; user-select: none; border-radius: var(--radius); }
 .ui-step-label:hover, .ui-step.dragging > .ui-step-label { color: var(--text); background: var(--surface-2); }
+.ui-step-label:not(:has(> .ui-step-mark)) { padding-left: 0; }
 .ui-step-mark { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mark); }
 .ui-step-quiet { flex: none; display: inline-flex; opacity: 0; }
 .ui-step:hover > .ui-step-quiet, .ui-step:focus-within > .ui-step-quiet { opacity: 1; }
