@@ -4,6 +4,7 @@
  * The glow's clock is held at given times (sendit.glow.hold), so nothing here depends on wall time passing.
  */
 import { expect, test, type Page } from './test';
+import { openWindow, unfold } from './windows';
 
 const BASE = 'http://localhost:4173';
 
@@ -20,6 +21,11 @@ async function open(page: Page): Promise<void> {
   await page.waitForFunction(() => (window as any).sendit.camera.settled(), null, { timeout: 30_000 });
 }
 const glowOn = (page: Page): Promise<boolean> => page.evaluate(() => (window as any).sendit.glow.on());
+async function showMapFolds(page: Page): Promise<void> {
+  const win = await openWindow(page, 'map');
+  await unfold(win, 'Orbit lines');
+  await unfold(win, 'Axes and planes');
+}
 const toggle = (page: Page) => page.locator('#animate-orbits');
 
 /** Hold the glow at wall time `s`, let the loop draw it, and read the canvas (r + g + b per pixel). */
@@ -62,7 +68,7 @@ test('the glow moves along the lines, pauses, and stops with the toggle', async 
   expect(changed(a.data, b.data), 'the glow has moved').toBeGreaterThan(5);
   // Toggle off: same picture as in the pause, and no glow frames on the real clock.
   await page.evaluate(() => (window as any).sendit.glow.hold(null));
-  await page.getByRole('tab', { name: 'View' }).click();
+  await showMapFolds(page);
   await toggle(page).uncheck();
   expect(await glowOn(page)).toBe(false);
   await page.waitForTimeout(500);
@@ -81,7 +87,7 @@ test('off by default under reduced motion, and an explicit choice wins', async (
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
   expect(await glowOn(page)).toBe(false);
-  await page.getByRole('tab', { name: 'View' }).click();
+  await showMapFolds(page);
   await expect(toggle(page)).not.toBeChecked();
   // Saving another setting is not a choice about this one.
   await page.locator('#show-axis').check();

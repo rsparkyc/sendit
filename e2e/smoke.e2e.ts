@@ -12,6 +12,7 @@
  * REQUIRE_WEBGL=1 (CI's Firefox job) turns a missing WebGL into a failure instead, so a broken Xvfb cannot go green.
  */
 import { expect, test, type Page } from './test';
+import { openWindow } from './windows';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/smoke';
@@ -78,8 +79,7 @@ test('mission, launch typed, replay, share link in a fresh context', async ({ pa
   const errors = await open(page);
   await page.locator('select.mission-select').selectOption('lunar-flyby', { force: true });
   await settled(page);
-  const start = page.getByRole('tab', { name: 'Start' });
-  if (await start.isVisible()) await start.click();
+  await openWindow(page, 'launch');
   const az = page.locator('input[title^="Inertial launch azimuth"]');
   await az.fill('62,7669'); // decimal comma accepted
   await az.press('Enter');

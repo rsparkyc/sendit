@@ -106,30 +106,77 @@ export function contour(f: ArrayLike<number>, nx: number, ny: number, level: num
   return out;
 }
 
-/** Month ticks between t0 and t1 (s TDB): time and label ("Nov 2026" in January, else "Nov"). */
-export function monthTicks(t0: number, t1: number): { t: number; label: string; major: boolean }[] {
-  const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export interface DateTick {
+  t: number;
+  label: string;
+  major: boolean;
+}
+/** Ranges shorter than this many days get ticks at days, longer than this many at whole years. */
+const DAY_TICKS = 75;
+const YEAR_TICKS = 1500;
+
+/**
+ * Date ticks between t0 and t1 (s TDB): days ("Nov 12"), months ("Nov") or years ("2031") by the length of the range.
+ * The first tick and each January say the year.
+ */
+export function dateTicks(t0: number, t1: number): DateTick[] {
+  const span = (t1 - t0) / 86400;
+  const at = (y: number, m: number, d = 1) => (Date.UTC(y, m - 1, d) - Date.UTC(2000, 0, 1, 12)) / 1000;
   const c = tdbToCalendar(t0);
+  const out: DateTick[] = [];
+  if (span < DAY_TICKS) {
+    const every = [1, 2, 5, 10].find((s) => span / s <= 7) ?? 15;
+    for (let y = c.year, m = c.month; at(y, m) <= t1; m === 12 ? (y++, m = 1) : m++) {
+      // (No tick on a 29th to 31st that would crowd the 1st.)
+      for (let d = 1; d <= (every === 1 ? 31 : 31 - every) && at(y, m, d) < at(y, m + 1); d += every) {
+        const t = at(y, m, d);
+        if (t < t0 || t > t1) continue;
+        const first = out.length === 0 || (m === 1 && d === 1);
+        out.push({ t, label: `${MONTHS[m - 1]} ${d}${first ? `, ${y}` : ''}`, major: first });
+      }
+    }
+    return out;
+  }
+  if (span > YEAR_TICKS) {
+    const every = [1, 2, 5, 10, 20].find((s) => span / 365.25 / s <= 8) ?? 50;
+    for (let y = Math.ceil(c.year / every) * every; at(y, 1) <= t1; y += every) if (at(y, 1) >= t0) out.push({ t: at(y, 1), label: String(y), major: true });
+    return out;
+  }
   let y = c.year;
   let m = c.month;
-  const out: { t: number; label: string; major: boolean }[] = [];
-  const span = (t1 - t0) / 86400;
-  const every = span > 1500 ? 6 : span > 700 ? 3 : span > 300 ? 2 : 1;
-  for (let guard = 0; guard < 400; guard++) {
+  const every = span > 700 ? 6 : span > 450 ? 3 : span > 240 ? 2 : 1;
+  for (;;) {
     m++;
     if (m > 12) { m = 1; y++; }
-    const t = (Date.UTC(y, m - 1, 1) - Date.UTC(2000, 0, 1, 12)) / 1000;
+    const t = at(y, m);
     if (t > t1) break;
     if ((m - 1) % every !== 0) continue;
-    out.push({ t, label: m === 1 || out.length === 0 ? `${M[m - 1]} ${y}` : M[m - 1], major: m === 1 });
+    const major = m === 1 || out.length === 0;
+    out.push({ t, label: major ? `${MONTHS[m - 1]} ${y}` : MONTHS[m - 1], major });
   }
   return out;
 }
 
-/** Grid cell under a point given as fractions (0..1) of the plot area (y up), or null outside. */
-export function cellAt(g: Pick<Grid, 'nDep' | 'nArr'>, fx: number, fy: number): { i: number; j: number } | null {
-  if (!(fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1)) return null;
-  return { i: Math.min(g.nDep - 1, Math.round(fx * (g.nDep - 1))), j: Math.min(g.nArr - 1, Math.round(fy * (g.nArr - 1))) };
+/** The ticks whose labels fit side by side, `at` px and `width` px wide: those with a year first, then the rest between them. */
+export function ticksThatFit(ticks: readonly DateTick[], at: (t: number) => number, width: (label: string) => number, lo: number, hi: number, gap = 8): DateTick[] {
+  const taken: [number, number][] = [];
+  const fits = (k: DateTick) => {
+    const x = at(k.t), h = width(k.label) / 2;
+    if (x - h < lo || x + h > hi || taken.some(([a, b]) => x + h + gap > a && x - h - gap < b)) return false;
+    taken.push([x - h, x + h]);
+    return true;
+  };
+  const kept = new Set([...ticks.filter((k) => k.major), ...ticks.filter((k) => !k.major)].filter(fits));
+  return ticks.filter((k) => kept.has(k));
+}
+
+/** Index of the sample of `ts` (evenly spaced, rising) nearest to t, or -1 when t is more than half a step outside it. */
+export function nearestSample(ts: Float64Array, t: number): number {
+  const n = ts.length;
+  const i = Math.round(((t - ts[0]) / (ts[n - 1] - ts[0] || 1)) * (n - 1));
+  // (The far edge of the last cell belongs to it.)
+  return i >= 0 && i < n ? i : i === n && t <= ts[n - 1] + (ts[n - 1] - ts[0]) / (n - 1) / 2 ? n - 1 : -1;
 }
 
 /** Transfer type of a cell from its transfer angle: I (< 180 deg) or II (> 180 deg). */
@@ -145,8 +192,25 @@ export function argMin(f: ArrayLike<number>): number {
   return k;
 }
 
-/** Departure v-infinity vector (ICRF, m/s) of a cell from its magnitude, declination and right ascension. */
-export function vInfVector(g: Grid, k: number): [number, number, number] {
-  const v = g.vInfDep[k], d = g.dla[k], r = g.rla[k];
+/** One transfer of a grid: its dates (s TDB) and values, which stay as they are when the plot is computed again. */
+export interface Transfer {
+  dep: number;
+  arr: number;
+  c3: number;
+  vInfArr: number;
+  dvTotal: number;
+  dla: number;
+  rla: number;
+  theta: number;
+  vInfDep: number;
+}
+
+export function transferAt(g: Grid, k: number): Transfer {
+  const i = k % g.nDep;
+  return { dep: g.depTimes[i], arr: g.arrTimes[(k - i) / g.nDep], c3: g.c3[k], vInfArr: g.vInfArr[k], dvTotal: g.dvTotal[k], dla: g.dla[k], rla: g.rla[k], theta: g.theta[k], vInfDep: g.vInfDep[k] };
+}
+
+/** Departure v-infinity vector (ICRF, m/s) of a transfer from its magnitude, declination and right ascension. */
+export function vInfVector({ vInfDep: v, dla: d, rla: r }: Transfer): [number, number, number] {
   return [v * Math.cos(d) * Math.cos(r), v * Math.cos(d) * Math.sin(r), v * Math.sin(d)];
 }

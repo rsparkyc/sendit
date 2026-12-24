@@ -3,6 +3,7 @@
  * then: not by scrubbing, not by reloading. The statistics are in test/tracking.test.ts. Seeds are injected.
  */
 import { expect, test, type Page } from './test';
+import { openWindow } from './windows';
 import { settled as flightSettled } from './flight';
 import { planHash } from '../src/app/share';
 import { CAMPAIGN } from '../src/mission/campaign';
@@ -35,7 +36,7 @@ test('a burn’s result is found out by playing on, not by looking ahead or relo
   await settled(page);
   await page.evaluate(() => { const w = (window as any).sendit; w.editor.addNode(6000, { kind: 'orbital', body: 'earth' }, [2400, 0, 0]); w.store.set({ selectedNode: null }); });
   await settled(page);
-  await page.getByRole('tab', { name: 'Nodes' }).first().click();
+  await openWindow(page, 'burn');
   const b = await page.evaluate(() => { const x = (window as any).sendit.store.get().plan.burns[0]; return { start: x.start, end: x.start + x.duration }; });
   const seeds = (s: string) => page.evaluate((x) => (window as any).sendit.setSeeds([x]), s);
   const track = page.locator('.cb-track'), row = page.locator('.node-row').first();
@@ -86,7 +87,7 @@ test('a burn’s result is found out by playing on, not by looking ahead or relo
   await page.evaluate(() => (window as any).sendit.togglePlay());
   await settled(page);
   await expect(track).toBeHidden();
-  await page.getByRole('tab', { name: 'Nodes' }).first().click();
+  await openWindow(page, 'burn');
   await expect(row).toContainText('actual');
   expect((await picture(page, T)).legs).toEqual([]);
   await page.screenshot({ path: `${SHOTS}/5-known.png` });

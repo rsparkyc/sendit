@@ -14,7 +14,7 @@
 .pl-pane { flex: 1; display: flex; flex-direction: column; }
 .pl-scroll { flex: 1 1 0; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; padding: var(--sp-2) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
 .pl-scroll > * { flex: none; }
-.pl-foot { flex: none; max-height: 65%; overflow: hidden auto; scrollbar-width: thin; padding: var(--sp-2) var(--sp-3); display: flex; flex-direction: column; gap: 6px; background: var(--surface-1); border-top: 1px solid var(--edge); }
+.pl-foot { flex: none; max-height: 65%; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; padding: var(--sp-2) var(--sp-3); display: flex; flex-direction: column; gap: 6px; background: var(--surface-1); border-top: 1px solid var(--edge); }
 .pl-foot > .ui-btn { align-self: flex-start; }
 
 .pl-root .hint, .pl-status, .pl-zoomnote { font-size: var(--fs-small); line-height: 1.4; color: var(--text-2); }
@@ -55,6 +55,10 @@
 .pl-route label { flex: 1; display: flex; align-items: center; gap: 6px; color: var(--text-2); }
 .pl-chart { position: relative; flex: 1 0 min(62cqw, 340px); overflow: hidden; }
 .pl-canvas { position: absolute; inset: 0; display: block; touch-action: none; cursor: crosshair; }
+.pl-canvas.panning { cursor: grabbing; }
+/* Quiet progress over the plot, in its corner (the plot's padding is planner-ui.ts's). */
+.pl-loading { position: absolute; top: 12px; right: 14px; padding: 2px var(--sp-2); font-size: var(--fs-small); font-variant-numeric: tabular-nums; color: var(--text); background: rgb(var(--win-rgb)); border-radius: var(--radius); pointer-events: none; }
+.pl-loading:empty { display: none; }
 .pl-probe { min-height: 1.4em; font-size: var(--fs-small); font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-zoom .ui-input { flex: 1 1 8rem; width: auto; }
 /* The mouse always draws a zoom box; a finger reads values unless told to. */
@@ -154,5 +158,5 @@ html:not(.touch) .pl-zoombox { display: none; }
   .pl-chain-visual { grid-template-columns: minmax(0, 34rem) minmax(0, 1fr); }
 }
 
-/* Correct course (course-ui.ts), and Target flyby: short forms, not stretched across a wide window. */
-.pl-target .pl-scroll > *, .pl-course .pl-scroll > * { max-width: 40rem; }
+/* Correct course (course-ui.ts): a short form, not stretched across a wide window. */
+.pl-course .pl-scroll > * { max-width: 40rem; }

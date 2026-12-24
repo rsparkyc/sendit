@@ -14,6 +14,7 @@ const SHOTS = 'test-results/variants';
 const HEAVY = 'geo-from-leo', LIGHT = 'geo-from-leo.light';
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox has the smaller smoke.e2e.ts');
+test.use({ windows: ['results', 'mission'] });
 test.describe.configure({ mode: 'serial' });
 
 let site: Awaited<ReturnType<typeof variantSite>>;

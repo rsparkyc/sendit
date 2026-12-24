@@ -29,25 +29,37 @@
 
 #hud > .floats { position: absolute; inset: 0; pointer-events: none; z-index: 7; isolation: isolate; }
 .float-win { position: absolute; pointer-events: auto; display: flex; flex-direction: column; min-width: 0; color: var(--text);
-  background: rgb(var(--win-rgb) / var(--fw-alpha, 0.85)); border: 1px solid var(--edge); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  background: rgb(var(--win-rgb) / var(--fw-alpha, 0.95)); border: 1px solid var(--edge); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); overflow: hidden; }
+.float-win.over { background: rgb(var(--win-rgb)); }
 .float-win:focus { outline: none; }
 .float-win:focus-visible { border-color: var(--edge-strong); }
 .float-win.flash { animation: fw-flash 0.7s ease-out; }
 @keyframes fw-flash { 0%, 40% { border-color: var(--text); box-shadow: 0 0 0 2px var(--text), 0 6px 24px rgba(0, 0, 0, 0.45); } }
 @media (prefers-reduced-motion: reduce) { .float-win.flash { animation: none; border-color: var(--text); } }
-.fw-bar { flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: 3px var(--sp-1); cursor: move; touch-action: none; -webkit-user-select: none; user-select: none; background: var(--surface-1); border-bottom: 1px solid var(--edge); }
+.fw-bar { flex: none; display: flex; align-items: center; gap: 2px; padding: 3px var(--sp-1); cursor: move; touch-action: none; -webkit-user-select: none; user-select: none; background: var(--surface-1); border-bottom: 1px solid var(--edge); }
 .float-win.collapsed .fw-bar { border-bottom: 0; }
 .fw-move { cursor: move; }
-.fw-title { flex: 1 1 auto; min-width: 0; margin: 0; font: 600 var(--fs-text)/1 system-ui, sans-serif; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fw-opacity { width: 64px; min-height: 0; padding: 0; background: none; border: 0; accent-color: var(--text-2); cursor: pointer; }
+.fw-title { flex: 1 1 auto; min-width: 0; margin: 0; padding-left: var(--sp-2); font: 600 13px/1.4 system-ui, sans-serif; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fw-opacity { width: 28px; min-height: 0; padding: 0; background: none; border: 0; accent-color: var(--text-2); cursor: pointer; }
 .fw-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; display: flex; flex-direction: column; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; text-shadow: 0 0 2px rgba(0, 0, 0, 0.85); }
-.fw-body > .panel { flex: none; background: transparent; border: 0; border-radius: 0; backdrop-filter: none; -webkit-backdrop-filter: none; }
-.fw-body > .panel + .panel { border-top: 1px solid var(--edge); }
+/* A window as tall as what is in it. */
+.float-win.fit .fw-body { flex: 0 1 auto; }
+/* The panels in it are parts of the window, not boxes of their own. */
+.fw-body .panel { flex: none; background: transparent; border: 0; border-radius: 0; padding: 0; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.fw-body .sec-body { padding: 0; gap: var(--sp-2); grid-template-columns: minmax(0, 1fr); }
+.fw-body > .panel, .fw-body > .win-page { padding: var(--sp-2) var(--sp-3) var(--sp-3); }
+.win-page { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); }
+/* Folds stand line on line; what comes before them keeps its distance. */
+.fw-body .traj-view > .sec-body { gap: 0; }
+.win-page > .panel:has(+ .ui-fold, + .traj-view) { margin-bottom: var(--sp-2); }
+/* What is only for the window itself shows while it is in hand; its place in the bar is kept. */
+.fw-opacity, .fw-bar .fw-move, .fw-collapse, .fw-rz.se { opacity: 0; transition: opacity 0.12s; }
+.float-win:is(:hover, :focus-within, .collapsed) :is(.fw-opacity, .fw-move, .fw-collapse, .fw-rz.se) { opacity: 1; }
 .fw-rz { position: absolute; touch-action: none; z-index: 1; }
 .fw-rz.e { top: 34px; right: 0; bottom: 16px; width: 6px; cursor: ew-resize; }
 .fw-rz.s { left: 0; right: 16px; bottom: 0; height: 6px; cursor: ns-resize; }
-.fw-rz.se { right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; background: linear-gradient(135deg, transparent 0 55%, var(--text-2) 55% 62%, transparent 62% 74%, var(--text-2) 74% 81%, transparent 81%); opacity: 0.7; }
+.fw-rz.se { right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; background: linear-gradient(135deg, transparent 0 55%, var(--text-2) 55% 62%, transparent 62% 74%, var(--text-2) 74% 81%, transparent 81%); }
 .fw-rz.se:focus-visible { outline: 2px solid var(--text); opacity: 1; }
 .float-win.collapsed .fw-rz { display: none; }
 .float-win.dragging, .float-win.resizing { -webkit-user-select: none; user-select: none; }
@@ -60,9 +72,10 @@
 .ui-btn:disabled { opacity: 0.4; cursor: default; background: var(--surface-2); color: var(--text); }
 .ui-btn[aria-pressed="true"], .ui-btn[aria-pressed="true"]:hover { background: var(--surface-3); border-color: var(--edge-strong); }
 .ui-btn.small { min-height: 22px; padding: 1px 8px; font-size: var(--fs-small); }
+.fw-bar .ui-btn.small { flex: none; padding: 1px 6px; }
 .ui-btn.icon { flex: none; min-width: 26px; min-height: 26px; padding: 0; color: var(--text-2); background: none; border-color: transparent; }
 .ui-btn.icon:hover { color: var(--text); background: var(--surface-2); }
-.ui-btn:focus-visible, .ui-input:focus-visible, .ui-fold > summary:focus-visible { outline: 2px solid var(--text); outline-offset: 0; }
+.ui-btn:focus-visible, .ui-input:focus-visible, .ui-seg > button:focus-visible, .ui-fold > summary:focus-visible { outline: 2px solid var(--text); outline-offset: 0; }
 .ui-input { width: 100%; min-width: 0; min-height: var(--ctl-h); padding: 3px 6px; font: var(--fs-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: var(--field); border: 1px solid var(--edge); border-radius: var(--radius); color-scheme: dark; }
 /* A part folded away: its title, and in a few words what is in it. */
 .ui-fold { border-top: 1px solid var(--edge); }
@@ -72,3 +85,74 @@
 .ui-fold[open] > summary::before { content: '▾'; }
 .ui-fold-note { flex: 1; min-width: 0; text-align: right; font-size: var(--fs-small); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-fold[open] > summary > .ui-fold-note { visibility: hidden; }
+.ui-fold > :not(summary) { margin-bottom: var(--sp-2); }
+.ui-fold .ui-fold { margin-left: var(--sp-3); margin-bottom: 0; }
+
+/* The toolbar (toolbar.ts): a button per window; open ones are lit. */
+.toolbar { position: absolute; z-index: 6; top: 6px; right: 6px; width: var(--tools-w); display: flex; flex-direction: column; gap: 2px; padding: var(--sp-1); background: rgb(var(--win-rgb) / 0.92); border: 1px solid var(--edge); border-radius: 8px; }
+.tool { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 10px; font: 500 13px/1 system-ui, sans-serif; text-align: left; white-space: nowrap; color: var(--text-2); background: none; border: 0; border-radius: var(--radius); cursor: pointer; touch-action: manipulation; }
+.tool:hover { color: var(--text); background: var(--surface-1); }
+.tool[aria-pressed="true"] { color: #fff; background: var(--surface-3); }
+.tool:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.tool.apart { margin-top: 9px; }
+.tool.apart::before { content: ''; position: absolute; left: 10px; right: 10px; margin-top: -43px; border-top: 1px solid var(--edge); }
+.tool-icon { display: flex; }
+.tool-tidy { font-size: var(--fs-text); }
+@media (max-width: 1000px) {
+  :root { --tools-w: 48px; }
+  .tool { justify-content: center; padding: 0; }
+  .tool-label { display: none; }
+}
+
+/* My readouts (readouts-ui.ts). */
+.mr-list, .mr-group { display: grid; gap: 2px; }
+.mr-row { display: flex; align-items: baseline; gap: var(--sp-2); min-height: 22px; font-size: 13px; color: var(--text-2); }
+.mr-row > span { flex: 1 1 auto; min-width: 0; }
+.mr-row > b { flex: 0 1 auto; text-align: right; font: 500 13px var(--mono); color: var(--text); overflow-wrap: anywhere; }
+.mr-row > b.bad { color: var(--bad); }
+.mr-row > b.none { color: var(--text-2); }
+.mr-chooser { display: grid; gap: var(--sp-2); }
+.mr-search { position: sticky; top: 0; z-index: 1; background: #101216; }
+.mr-choices { display: grid; gap: var(--sp-3); }
+.mr-group { margin: 0; padding: 0; border: 0; min-width: 0; }
+.mr-group > legend { padding: 0 0 2px; font: 600 var(--fs-small) system-ui, sans-serif; color: var(--text-2); }
+.mr-choices .mr-row { align-items: center; font-size: var(--fs-text); color: var(--text); cursor: pointer; border-radius: var(--radius); }
+.mr-choices .mr-row:hover { background: var(--surface-1); }
+.mr-choices .mr-row > b { font-size: var(--fs-small); color: var(--text-2); }
+.mr-row input { flex: none; align-self: center; min-height: 0; margin: 0; accent-color: #d5d8de; }
+/* A field that reads as text until the pointer or the focus is on it. */
+.ui-input.quiet { padding-left: 2px; background: none; border-color: transparent; text-overflow: ellipsis; }
+.ui-input.quiet:hover, .ui-input.quiet:focus { background: var(--field); border-color: var(--edge); }
+/* A few choices side by side, one of them on. */
+.ui-seg { flex: none; display: inline-flex; border: 1px solid var(--edge); border-radius: var(--radius); overflow: hidden; }
+.ui-seg > button { min-height: 20px; padding: 0 8px; font: var(--fs-small)/1 system-ui, sans-serif; color: var(--text-2); background: none; border: 0; cursor: pointer; }
+.ui-seg > button + button { border-left: 1px solid var(--edge); }
+.ui-seg > button:hover { color: var(--text); background: var(--surface-1); }
+.ui-seg > button[aria-pressed="true"] { color: var(--text); background: var(--surface-3); }
+.ui-seg > button:focus-visible { outline-offset: -2px; }
+/* A tick box drawn inside a button. */
+.ui-check { display: inline-flex; align-items: center; justify-content: center; width: 13px; height: 13px; font: 700 10px/1 system-ui, sans-serif; border: 1px solid var(--edge-strong); border-radius: 3px; }
+.ui-check.on::before { content: '✓'; }
+/* A stepper row (tuner.ts): label, value, − step +. The label is dragged sideways; 0 and ± show on hover and focus, in a place of their own. */
+.ui-step { display: flex; align-items: center; gap: 2px; min-height: 24px; border-radius: var(--radius); }
+.ui-step:hover, .ui-step:focus-within, .ui-step.dragging { background: var(--surface-1); }
+.ui-step-label { flex: 0 0 76px; align-self: stretch; display: flex; align-items: center; gap: 6px; padding-left: 4px; font-size: var(--fs-text); color: var(--text-2); white-space: nowrap; cursor: ew-resize; touch-action: none; -webkit-user-select: none; user-select: none; border-radius: var(--radius); }
+.ui-step-label:hover, .ui-step.dragging > .ui-step-label { color: var(--text); background: var(--surface-2); }
+.ui-step-mark { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mark, var(--text-2)); }
+.ui-step-quiet { flex: none; display: inline-flex; opacity: 0; }
+.ui-step:hover > .ui-step-quiet, .ui-step:focus-within > .ui-step-quiet { opacity: 1; }
+.ui-step .ui-btn.icon { min-width: 22px; min-height: 22px; font-size: var(--fs-text); }
+.ui-step .ui-input { flex: 1; min-height: 22px; padding-block: 1px; text-align: right; }
+.ui-step-amount { flex: none; width: 46px; text-align: center; font-size: var(--fs-small); color: var(--text-2); white-space: nowrap; }
+.ui-step .ui-step-btn { font-size: 15px; line-height: 1; color: var(--text); background: var(--surface-2); border-color: var(--edge); }
+.ui-step .ui-step-btn:hover { background: var(--surface-3); }
+/* Out of reach (its time has passed): just the value. */
+.ui-step[inert] > :is(.ui-step-quiet, .ui-step-btn, .ui-step-amount) { display: none; }
+.ui-step[inert] > .ui-input { background: none; border-color: transparent; }
+/* The numbers that always show: a small label over each. */
+.ui-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
+.ui-fact { min-width: 0; }
+.ui-fact > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-fact > span { font-size: var(--fs-small); line-height: 14px; color: var(--text-2); }
+.ui-fact > b { font: 600 var(--fs-text)/17px system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); }
+.ui-fact.warn > b { color: var(--warn); }

@@ -10,7 +10,7 @@ import { frames } from './view';
 const BASE = 'http://localhost:4173';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'UI checks run in Chromium');
-test.use({ viewport: { width: 1440, height: 900 } });
+test.use({ viewport: { width: 1440, height: 900 }, windows: ['burn'] });
 
 /** The burns are prograde ones from the sandbox's low orbit, at these mission times. */
 async function open(page: Page, burns: readonly (readonly [number, number])[]): Promise<void> {
@@ -52,7 +52,7 @@ const samplesOf = (page: Page): Promise<number[][]> => page.evaluate(() => {
   return out;
 });
 
-/** Click a button of burn i's editor with the mouse; what the page shows as soon as the click has been handled. */
+/** Select burn i and click a button of its line with the mouse; what the page shows as soon as the click has been handled. */
 async function click(page: Page, i: number, name: RegExp): Promise<{ current: boolean; burns: number; status: string; samples: number[][] }> {
   await page.evaluate((k) => (window as any).sendit.store.set({ selectedNode: k }), i);
   const button = page.getByRole('button', { name });
@@ -100,7 +100,7 @@ test('a deleted departure burn takes its flight with it at once; undo brings it 
   const before = await samplesOf(page);
   await page.waitForFunction(() => (window as any).sendit.band() !== null, null, { timeout: 60_000 });
   await page.evaluate(() => { (window as any).__hold.on = true; });
-  const now = await click(page, 0, /^Delete this node/);
+  const now = await click(page, 0, /^Delete burn 1$/);
   expect(now).toMatchObject({ current: true, burns: 0, status: 'running' });
   await frames(page);
   // Drawn without the burn's error band, and still so while the new replay is out.
@@ -133,7 +133,7 @@ test('a replay of the old plan still out when the burn is deleted is never drawn
     w.sendit.editor.updateNode(0, { dv: [3200, 0, 0] });
   });
   await page.waitForFunction(() => (window as any).__hold.waiting.length > 0);
-  const now = await click(page, 0, /^Delete this node/);
+  const now = await click(page, 0, /^Delete burn 1$/);
   expect(now).toMatchObject({ current: true, burns: 0 });
   await release(page);
   await settled(page);
@@ -144,7 +144,7 @@ test('a replay of the old plan still out when the burn is deleted is never drawn
 test('a disabled second burn leaves the flight through the first one', async ({ page }) => {
   await open(page, [[4000, 1500], [40_000, 1500]]);
   await page.evaluate(() => { (window as any).__hold.on = true; });
-  const now = await click(page, 1, /^Disable this node/);
+  const now = await click(page, 1, /^Disable burn 2$/);
   expect(now).toMatchObject({ current: true, burns: 1, status: 'running' });
   const [first, second] = [4000, 40_000].map((t) => t + now.samples[0][0]);
   expect(now.samples.at(-1)![0]).toBeGreaterThan(first + 1000);

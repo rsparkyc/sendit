@@ -5,10 +5,12 @@
  */
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from './test';
+import { openWindow } from './windows';
 
 const BASE = 'http://localhost:4173';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'UI checks run in Chromium');
+test.use({ windows: ['results', 'mission', 'burn'] });
 
 const REF = JSON.parse(readFileSync(new URL('../test/fixtures/campaign-solutions.json', import.meta.url), 'utf8'))['geo-from-leo'];
 
@@ -64,7 +66,7 @@ test('in the ground view the handles follow the drawn path, retrograde slows it,
   });
   await settled(page);
   // Added by hand, it starts in the frame in view: its handles lie along the drawn path.
-  await page.getByRole('tab', { name: 'Nodes' }).click();
+  await openWindow(page, 'burn');
   await page.getByRole('button', { name: '+ Node at cursor' }).click();
   await settled(page);
   await expect(page.getByTestId('gizmo-prograde-plus')).toBeVisible();

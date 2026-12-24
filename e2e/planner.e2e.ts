@@ -2,11 +2,12 @@
  * Planner flows in the built site (Chromium): Earth->Mars and Earth->Venus
  * porkchops for the 2026 windows, pick the minimum, insert the departure burn
  * (with the proposed launch), refine to a flyby and confirm the closest
- * approach in the real replay; "target this flyby" on a lunar transfer; the
+ * approach in the real replay; "Aim for a flyby" in the nodes panel on a lunar transfer; the
  * flyby-chain check; check.html.
  * Timings are printed; screenshots go to test-results/planner/.
  */
 import { expect, test, type Locator, type Page } from './test';
+import { closeWindow, openWindow, reveal, toolButton } from './windows';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/planner';
@@ -14,6 +15,7 @@ const SHOTS = 'test-results/planner';
 const MOBILE = false as boolean;
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: these flows run in Chromium and WebKit; Firefox has the smaller smoke.e2e.ts (and CI Linux Firefox has no WebGL)');
+test.use({ windows: ['burn', 'mission'] });
 test.describe.configure({ mode: 'serial' });
 
 const errors: string[] = [];
@@ -125,16 +127,12 @@ async function chartState(page: Page, padDays = 0) {
   return page.evaluate((padDays) => {
     const ch = (window as any).sendit.planner.chart;
     const g = ch.data;
-    const k = ch.selected;
-    const i = k % g.nDep;
-    const j = (k - i) / g.nDep;
+    const { dep, arr, c3 } = ch.chosen;
     const G = ch.geom();
     const r = ch.canvas.getBoundingClientRect();
-    const dep = g.depTimes[i];
-    const arr = g.arrTimes[j];
     const d = padDays * 86400;
     return {
-      dep, arr, c3: g.c3[k] / 1e6,
+      dep, arr, c3: c3 / 1e6,
       depStep: (g.depTimes[g.nDep - 1] - g.depTimes[0]) / (g.nDep - 1) / 86400,
       at: { x: r.left + G.xOf(dep), y: r.top + G.yOf(arr) },
       box: { x0: r.left + G.xOf(Math.max(G.t0x, dep - d)), y0: r.top + G.yOf(Math.min(G.t1y, arr + d)), x1: r.left + G.xOf(Math.min(G.t1x, dep + d)), y1: r.top + G.yOf(Math.max(G.t0y, arr - d)) },
@@ -162,7 +160,7 @@ async function timed<T>(label: string, log: string[], f: () => Promise<T>): Prom
 
 async function transferFlow(page: Page, arrival: string, dates: [string, string, string, string], altKm: number, shot: string, asFlown = false): Promise<{ log: string[]; status: string; ca: number }> {
   const log: string[] = [];
-  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
   await pl.locator('select[title="Arrival body"]').selectOption(arrival);
   const [a, b, c, d] = dates;
@@ -222,7 +220,7 @@ test('Earth to Venus 2026: refine to 1000 km, confirmed by the replay', async ({
   expect(errors).toEqual([]);
 });
 
-test('target this flyby: a lunar transfer burn retargeted to 300 km', async ({ page }) => {
+test('aim for a flyby from the nodes panel, the planner closed: a lunar transfer burn retargeted to 300 km', async ({ page }) => {
   await fresh(page);
   await page.evaluate(() => {
     const w = (window as any).sendit;
@@ -232,19 +230,20 @@ test('target this flyby: a lunar transfer burn retargeted to 300 km', async ({ p
   });
   const before = await replayClosest(page, 'moon');
   await page.locator('.node-row').first().click();
-  await page.getByRole('button', { name: 'Target flyby…' }).click();
-  const pl = page.locator('.planner');
-  await pl.locator('select[title="Flyby body"]').selectOption('moon');
-  await pl.locator('.pl-target input[title="Closest-approach altitude, km"]').fill('300');
+  const tool = page.locator('.aim-tool');
+  await expect(tool).toBeHidden();
+  await page.getByRole('button', { name: 'Aim for a flyby…' }).click();
+  await tool.locator('select[title="Flyby body"]').selectOption('moon');
+  await tool.locator('input[title="Closest-approach altitude, km"]').fill('300');
   const t0 = Date.now();
-  await pl.getByRole('button', { name: 'Target this flyby' }).click();
-  await page.waitForFunction(() => document.querySelector('.pl-target .pl-result')?.getAttribute('data-ok') !== null, null, { timeout: 120_000 });
+  await tool.getByRole('button', { name: 'Aim this burn' }).click();
+  await page.waitForFunction(() => document.querySelector('.aim-tool .pl-result')?.getAttribute('data-ok') !== null, null, { timeout: 120_000 });
   const ms = Date.now() - t0;
-  expect(await pl.locator('.pl-target .pl-result').getAttribute('data-ok')).toBe('true');
+  expect(await tool.locator('.pl-result').getAttribute('data-ok')).toBe('true');
+  await expect(page.locator('.planner')).toHaveCount(0);
   await page.screenshot({ path: `${SHOTS}/3-moon-target.png` });
   const ca = await replayClosest(page, 'moon');
   console.log(`Moon: before ${(before / 1e3).toFixed(0)} km, after ${(ca / 1e3).toFixed(1)} km (requested 300), ${ms} ms click to result`);
-  await pl.getByRole('button', { name: 'Close planner' }).click();
   await page.evaluate(() => (window as any).sendit.store.set({ frame: { kind: 'inertial', center: 3 } }));
   await page.screenshot({ path: `${SHOTS}/3-moon-map.png` });
   expect(Math.abs(ca - 300e3)).toBeLessThan(30e3);
@@ -254,7 +253,7 @@ test('target this flyby: a lunar transfer burn retargeted to 300 km', async ({ p
 test('campaign: Mars flyby solved through the planner UI as flown, with corrections', async ({ page }) => {
   test.setTimeout(300_000);
   await fresh(page, false);
-  await page.selectOption('select.mission-select', 'mars-flyby');
+  await (await reveal(page, 'select.mission-select')).selectOption('mars-flyby');
   await settled(page);
   const r = await transferFlow(page, 'mars', ['2028-09-01', '2029-03-01', '2029-05-01', '2030-03-01'], 2000, '6-campaign-mars', true);
   const ev = await page.evaluate(() => {
@@ -272,7 +271,7 @@ test('campaign: Mars flyby solved through the planner UI as flown, with correcti
 
 test('porkchop zoom: two box zooms into the Earth to Mars 2026 minimum, back and reset', async ({ page }) => {
   await fresh(page);
-  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
   await unfold(pl, 'Dates');
   // Sandbox suggests the next window after its 2027 liftoff; this test is about the 2026 one.
@@ -335,7 +334,7 @@ async function dragDot(page: Page, k: number, dx: number, dy: number): Promise<v
 test('flyby chain: a porkchop per leg, drag each axis and see what moves, search dates', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await fresh(page);
-  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
   await pl.getByRole('tab', { name: 'Flyby chain' }).click();
   // Default Earth → Venus → Earth: two legs, two plots. Build Earth → Venus → Mars → Jupiter from chips, no typing.
@@ -417,6 +416,7 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   await expect(dot).toHaveAttribute('aria-valuetext', `Flyby date ${iso(now[1] + 10)}, flight time ${now[2] - now[1] - 10} days`);
   await expect(pl.locator('.pl-leg-dates').nth(1)).toContainText(iso(now[1] + 10));
   // The knob sits on the dot the canvas draws; pressing the dot gives it the focus.
+  await dot.evaluate((e) => e.scrollIntoView({ block: 'center' })); // (not half under the window's footer)
   const knob = (await dot.boundingBox())!;
   await dot.blur();
   await page.mouse.click(knob.x + knob.width / 2, knob.y + knob.height / 2);
@@ -460,7 +460,7 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
 test('flyby chain: drag a stop or use the arrow keys to reorder; Escape cancels; one Undo step', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await fresh(page);
-  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
   await pl.getByRole('tab', { name: 'Flyby chain' }).click();
   await pl.getByRole('button', { name: 'Add Jupiter to the end of the chain' }).click();
@@ -523,7 +523,8 @@ test('flyby chain: drag a stop or use the arrow keys to reorder; Escape cancels;
 test('flyby chain: square plots at every width, and no body name cut off', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1000 });
   await fresh(page);
-  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  await closeWindow(page, 'burn'); // the planner opens at the left edge, with room for the widest
+  await openWindow(page, 'planner');
   const pl = page.locator('.planner');
   await pl.getByRole('tab', { name: 'Flyby chain' }).click();
   // Enough stops to wrap, inner planets only: an outer one has the page load decades of planet positions.
@@ -569,7 +570,7 @@ test('flyby chain: square plots at every width, and no body name cut off', async
 test('flyby chain: Earth → Venus → Earth → Earth with a resonant return and a multi-revolution leg', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await fresh(page);
-  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
   await pl.getByRole('tab', { name: 'Flyby chain' }).click();
   // Default Earth → Venus → Earth, then Earth again: leg 3 goes from Earth back to Earth.
@@ -652,14 +653,14 @@ test('flyby chain: Earth → Venus → Earth → Earth with a resonant return an
 /**
  * Venus to Mercury (mission version 5, #64) with planner choices only, as the wiki tutorial flies it: the
  * Flyby chain's Venus pass side "toward Mercury" (about 155°, between the presets) in Refine, then a
- * separation, a probe node 5 days after Venus and Target flyby to Mercury. No burn value is typed.
+ * separation, a probe node 5 days after Venus and "Aim for a flyby" to Mercury. No burn value is typed.
  */
 test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns', async ({ page }) => {
   test.setTimeout(600_000);
   await fresh(page);
-  await page.selectOption('select.mission-select', 'venus-to-mercury');
+  await (await reveal(page, 'select.mission-select')).selectOption('venus-to-mercury');
   await settled(page);
-  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
   // 1. Flyby chain: dates and the Venus pass side toward Mercury.
   await pl.getByRole('tab', { name: 'Flyby chain' }).click();
@@ -721,17 +722,19 @@ test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns'
   const n = await page.evaluate(() => (window as any).sendit.store.get().plan.burns.length);
   expect(n).toBe(2);
   // The new node is selected already (a tap on its row would deselect it).
-  const tf = page.getByRole('button', { name: 'Target flyby…' });
+  const tf = page.getByRole('button', { name: 'Aim for a flyby…' });
   if (!(await tf.isVisible())) await page.locator('.node-row').nth(1).click();
   await tf.click();
-  await pl.locator('select[title="Flyby body"]').selectOption('mercury');
-  await pl.locator('.pl-target input[title="Closest-approach altitude, km"]').fill('1000');
-  await pl.locator('.pl-target select[title="Pass side"]').selectOption('keep');
-  await pl.getByRole('button', { name: 'Target this flyby' }).click();
-  await page.waitForFunction(() => document.querySelector('.pl-target .pl-result')?.getAttribute('data-ok') !== null, null, { timeout: 300_000 });
-  console.log(`target Mercury: ${(await pl.locator('.pl-target .pl-result').innerText()).replace(/\s*\n\s*/g, ' | ')}`);
-  expect(await pl.locator('.pl-target .pl-result').getAttribute('data-ok')).toBe('true');
-  await pl.getByRole('button', { name: 'Close planner' }).click();
+  const tool = page.locator('.aim-tool');
+  await tool.locator('select[title="Flyby body"]').selectOption('mercury');
+  await tool.locator('input[title="Closest-approach altitude, km"]').fill('1000');
+  // The chain's pass sides are offered here too.
+  await expect(tool.locator('select[title="Pass side"] option', { hasText: 'toward Mercury' })).toHaveText(label);
+  await tool.locator('select[title="Pass side"]').selectOption('keep');
+  await tool.getByRole('button', { name: 'Aim this burn' }).click();
+  await page.waitForFunction(() => document.querySelector('.aim-tool .pl-result')?.getAttribute('data-ok') !== null, null, { timeout: 300_000 });
+  console.log(`aim at Mercury: ${(await tool.locator('.pl-result').innerText()).replace(/\s*\n\s*/g, ' | ')}`);
+  expect(await tool.locator('.pl-result').getAttribute('data-ok')).toBe('true');
   // 5. The mission succeeds as planned.
   await settled(page);
   const ev = await page.evaluate(() => {
@@ -752,9 +755,9 @@ test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns'
 test('flyby chain: Use this chain flies Earth → Venus → Mercury into nodes, on target as planned', async ({ page }) => {
   test.setTimeout(600_000);
   await fresh(page, false);
-  await page.selectOption('select.mission-select', 'venus-to-mercury');
+  await (await reveal(page, 'select.mission-select')).selectOption('venus-to-mercury');
   await settled(page);
-  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
   await pl.getByRole('tab', { name: 'Flyby chain' }).click();
   await pl.locator('select[title="Stop 2 body"]').selectOption('venus');
@@ -808,9 +811,9 @@ test('flyby chain: Use this chain flies Earth → Venus → Mercury into nodes, 
 
 test('porkchop dates follow the mission and its liftoff', async ({ page }) => {
   await fresh(page);
-  await page.selectOption('select.mission-select', 'mars-flyby');
+  await (await reveal(page, 'select.mission-select')).selectOption('mars-flyby');
   await settled(page);
-  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
   await expect(pl.locator('select[title="Departure body"]')).toHaveValue('earth');
   await expect(pl.locator('select[title="Arrival body"]')).toHaveValue('mars');
@@ -833,12 +836,12 @@ test('check.html still reports PASS', async ({ page }) => {
 test('split across a separation: a departure the upper stage cannot complete, split so the kick stage finishes it', async ({ page }) => {
   test.setTimeout(300_000);
   await fresh(page);
-  await page.selectOption('select.mission-select', 'jupiter-saturn');
+  await (await reveal(page, 'select.mission-select')).selectOption('jupiter-saturn');
   // Not settled(page) here: the mission's own plan (years in the parking orbit, the 200,000-event cap) is the
   // slowest replay in the game, and this test replaces it with the departure below before using any replay.
   // Waiting for it took 20-70 s locally and past 120 s on CI WebKit (#72); the next edit cancels it instead.
   await page.waitForFunction(() => (window as any).sendit.store.get().missionId === 'jupiter-saturn');
-  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
   await pl.locator('select[title="Arrival body"]').selectOption('jupiter');
   await unfold(pl, 'Dates');

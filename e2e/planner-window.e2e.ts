@@ -5,6 +5,7 @@
  * Screenshots go to test-results/planner-window/.
  */
 import { expect, test, type Page } from './test';
+import { toolButton } from './windows';
 import { frames, settleCamera } from './view';
 
 const BASE = 'http://localhost:4173';
@@ -33,7 +34,7 @@ async function open(page: Page) {
   await page.evaluate(() => localStorage.clear());
   await page.goto(`${BASE}/`);
   await settled(page);
-  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
   await expect(pl).toBeVisible();
   return pl;
@@ -104,15 +105,16 @@ test('the map stays live: orbit, zoom, a gizmo drag, play and shortcuts with the
   await expect(pl).toBeVisible();
   await settled(page);
   // Space plays, also right after a click on a planner button; typed in a field it is only text.
-  await pl.getByRole('tab', { name: 'Target flyby' }).click();
+  await pl.getByRole('tab', { name: 'Correct course' }).click();
   const paused = () => page.evaluate(() => (window as any).sendit.store.get().paused);
   expect(await paused()).toBe(true);
   await page.keyboard.press('Space');
   await expect.poll(paused).toBe(false);
-  await expect(pl.getByRole('tab', { name: 'Target flyby' })).toHaveAttribute('aria-selected', 'true');
+  await expect(pl.getByRole('tab', { name: 'Correct course' })).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Space');
   await expect.poll(paused).toBe(true);
-  const alt = pl.locator('.pl-target input[title="Closest-approach altitude, km"]');
+  await pl.locator('select[title="The pass to aim for"]').selectOption('other');
+  const alt = pl.locator('.pl-course input[title="Closest-approach altitude, km"]');
   await alt.click();
   await page.keyboard.press('Space');
   await page.keyboard.press('Delete');
@@ -139,13 +141,16 @@ test('moves, resizes and is remembered; stays on screen when the browser window 
   expect(Math.abs(b1.height - b0.height + 100)).toBeLessThan(3);
   await page.reload();
   await settled(page);
-  // Only its place is remembered: it does not open by itself.
-  await expect(pl).toHaveCount(0);
-  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  // It is open again, where it was.
+  await expect(pl).toBeVisible();
   expect(await pl.boundingBox()).toEqual(b1);
   await page.setViewportSize({ width: 1210, height: 640 });
   await expect.poll(async () => { const b = (await pl.boundingBox())!; return b.x >= 0 && b.y >= 0 && b.x + b.width <= 1210 && b.y + b.height <= 640; }).toBe(true);
   await pl.getByRole('button', { name: 'Close planner' }).click();
+  await expect(pl).toHaveCount(0);
+  // Closed, it keeps its place and stays closed.
+  await page.reload();
+  await settled(page);
   await expect(pl).toHaveCount(0);
 });
 
@@ -165,15 +170,16 @@ test('Escape: gives up a zoom box, leaves a field, clears a selection on the map
   await expect(pl.getByRole('button', { name: 'Zoom out' })).toBeHidden();
   expect(await pl.locator('.pl-status').textContent()).toBe(status);
   // In a field: the field first, then the window.
-  await pl.getByRole('tab', { name: 'Target flyby' }).click();
-  await pl.locator('.pl-target input[title="Closest-approach altitude, km"]').click();
+  await pl.getByRole('tab', { name: 'Correct course' }).click();
+  await pl.locator('select[title="The pass to aim for"]').selectOption('other');
+  await pl.locator('.pl-course input[title="Closest-approach altitude, km"]').click();
   await page.keyboard.press('Escape');
   await expect(pl).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(pl).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Transfer planner…' })).toBeFocused();
+  await expect(toolButton(page, 'planner')).toBeFocused();
   // From the map: the selected burn first.
-  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  await toolButton(page, 'planner').click();
   await page.evaluate(() => { (window as any).sendit.editor.addNode(3000, { kind: 'orbital', body: 'earth' }, [5, 0, 0]); (document.activeElement as HTMLElement).blur(); });
   const selected = () => page.evaluate(() => (window as any).sendit.store.get().selectedNode);
   expect(await selected()).toBe(0);

@@ -8,6 +8,7 @@
  * reference, render-on-demand, and frame time on a throttled phone profile.
  */
 import { devices, expect, test, type Page } from './test';
+import { allWindows, closeWindow, openWindow } from './windows';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/responsive';
@@ -66,8 +67,8 @@ async function audit(page: Page) {
     }
     const fonts = [...document.querySelectorAll('#hud *')].filter((e) => vis(e) && e.childNodes.length && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())).map((e) => ({ px: parseFloat(getComputedStyle(e).fontSize), what: `${e.tagName.toLowerCase()}.${(e as HTMLElement).className}` }));
     const smallest = fonts.reduce((a, b) => (b.px < a.px ? b : a), { px: 99, what: '' });
-    // Overlap check between the status bar, sheet/docks and timeline.
-    const boxes = ['.topbar', '.bottom', '.sheet', '.dock.left', '.dock.right'].map((s) => document.querySelector(s) as HTMLElement).filter((e) => e && vis(e)).map((e) => ({ s: e.className, r: e.getBoundingClientRect() }));
+    // Overlap check between the bars and the windows.
+    const boxes = ['.topbar', '.bottom', '.toolbar', ...[...document.querySelectorAll<HTMLElement>('.float-win')].map((w) => `[data-panel="${w.dataset.panel}"]`)].map((s) => document.querySelector(s) as HTMLElement).filter((e) => e && vis(e)).map((e) => ({ s: e.className, r: e.getBoundingClientRect() }));
     const overlaps: string[] = [];
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i].r, b = boxes[j].r;
@@ -82,7 +83,6 @@ async function audit(page: Page) {
       if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) overlaps.push(`${items[i].s} [${Math.round(a.left)},${Math.round(a.top)} ${Math.round(a.width)}x${Math.round(a.height)}] / ${items[j].s} [${Math.round(b.left)},${Math.round(b.top)} ${Math.round(b.width)}x${Math.round(b.height)}]`);
     }
     return {
-      mode: document.documentElement.dataset.mode,
       docW: document.documentElement.scrollWidth,
       bodyW: document.body.scrollWidth,
       W,
@@ -127,8 +127,7 @@ for (const [name, opts] of Object.entries(SIZES)) {
       console.log(`${name}: ${JSON.stringify(a0)}`);
       expect(a0.docW).toBeLessThanOrEqual(a0.W);
       expect(a0.bodyW).toBeLessThanOrEqual(a0.W);
-      // Wide: one dock at 1280 x 720 leaves ~59% uncovered (two docks left ~51%); elsewhere the map has the majority.
-      expect(a0.freeMap, 'map keeps most of the screen').toBeGreaterThan(a0.mode === 'wide' ? 0.55 : 0.5);
+      expect(a0.freeMap, 'map keeps most of the screen').toBeGreaterThan(0.55);
       expect(a0.minFont).toBeGreaterThanOrEqual(10.5);
       expect(a0.overlaps).toEqual([]);
       expect(a0.small).toEqual([]);
@@ -136,25 +135,28 @@ for (const [name, opts] of Object.entries(SIZES)) {
       // Node editor open.
       await page.evaluate(() => (window as any).sendit.editor.addNode(3019.5, { kind: 'orbital', body: 'earth' }, [3167.2, 0, 0]));
       await settled(page);
+      // Working on a burn: its window and the readouts.
+      await closeWindow(page, 'mission');
+      await openWindow(page, 'burn');
       await page.waitForTimeout(400);
       const a1 = await audit(page);
       await page.screenshot({ path: `${SHOTS}/${name}-2-node.png` });
       console.log(`${name} node: ${JSON.stringify(a1)}`);
       expect(a1.docW).toBeLessThanOrEqual(a1.W);
       expect(a1.small).toEqual([]);
-      // With the node editor open: half sheet on portrait, open side column on landscape.
-      expect(a1.freeMap).toBeGreaterThan(a1.mode === 'sheet' ? 0.3 : 0.45);
+      expect(a1.freeMap).toBeGreaterThan(0.45);
+      expect(a1.overlaps).toEqual([]);
 
-      // Each tab (tabbed modes) or the docks (wide): no overflow, no small targets.
-      if (a1.mode !== 'wide') {
-        for (const tab of ['Mission', 'Start', 'Events', 'Results', 'View', 'Time']) {
-          await page.getByRole('tab', { name: tab }).click();
-          await page.waitForTimeout(150);
-          const a = await audit(page);
-          expect(a.docW, tab).toBeLessThanOrEqual(a.W);
-          expect(a.small, tab).toEqual([]);
-          await page.screenshot({ path: `${SHOTS}/${name}-3-${tab.toLowerCase()}.png` });
-        }
+      // Each window by itself: no overflow.
+      for (const id of ['mission', 'launch', 'vehicle', 'orbit', 'results', 'map'] as const) {
+        await allWindows(page, false);
+        const win = await openWindow(page, id);
+        await page.waitForTimeout(150);
+        const a = await audit(page);
+        expect(a.docW, id).toBeLessThanOrEqual(a.W);
+        expect(a.overlaps, id).toEqual([]);
+        expect(await win.locator('.fw-body').evaluate((e) => e.scrollWidth - e.clientWidth), id).toBeLessThanOrEqual(0);
+        await page.screenshot({ path: `${SHOTS}/${name}-3-${id}.png` });
       }
       // Shortcut / gesture reference.
       await page.getByRole('button', { name: 'Help and shortcuts' }).click();
