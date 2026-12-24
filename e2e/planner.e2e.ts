@@ -416,6 +416,7 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   await expect(dot).toHaveAttribute('aria-valuetext', `Flyby date ${iso(now[1] + 10)}, flight time ${now[2] - now[1] - 10} days`);
   await expect(pl.locator('.pl-leg-dates').nth(1)).toContainText(iso(now[1] + 10));
   // The knob sits on the dot the canvas draws; pressing the dot gives it the focus.
+  await dot.evaluate((e) => e.scrollIntoView({ block: 'center' })); // (not half under the window's footer)
   const knob = (await dot.boundingBox())!;
   await dot.blur();
   await page.mouse.click(knob.x + knob.width / 2, knob.y + knob.height / 2);
