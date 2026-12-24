@@ -468,10 +468,15 @@ test('the wheel scrolls on when the plot slides under the pointer; a zoom does n
   // At rest there, with Ctrl the wheel zooms it; carried on without the key, or beside the plot, that zoom scrolls nothing.
   await rest(page);
   const still = await top();
-  await turn(page, -1);
+  // (All in one task of the page: however slow the machine, the wheel does not come to rest in between.)
+  expect(await page.evaluate(() => {
+    const canvas = document.querySelector('.pl-transfer .pl-canvas')!, row = document.querySelector('.pl-transfer .pl-row')!;
+    const { left, top, width, height } = canvas.getBoundingClientRect();
+    const at = { clientX: left + width / 2, clientY: top + height / 2, bubbles: true, cancelable: true };
+    const taken = (el: Element, init: WheelEventInit) => !el.dispatchEvent(new WheelEvent('wheel', { ...at, ...init }));
+    return [taken(canvas, { deltaY: -100, ctrlKey: true }), taken(canvas, { deltaY: -10 }), taken(row, { deltaY: -10 })];
+  })).toEqual([true, true, true]);
   await expect.poll(range).not.toEqual(r0);
-  expect(await page.evaluate(() => ['.pl-transfer .pl-canvas', '.pl-transfer .pl-row'].map((q) =>
-    !document.querySelector(q)!.dispatchEvent(new WheelEvent('wheel', { deltaY: -10, bubbles: true, cancelable: true }))))).toEqual([true, true]);
   expect(await top()).toBe(still);
   // Cmd does the same.
   for (const key of ['Control', 'Meta'] as const) {
