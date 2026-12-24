@@ -5,6 +5,7 @@
  * Seeds are injected (window.sendit.setSeeds), never random.
  */
 import { expect, test, type Page } from './test';
+import { openWindow } from './windows';
 import { flight, flyReference, settled } from './flight';
 import { planHash } from '../src/app/share';
 import { CAMPAIGN } from '../src/mission/campaign';
@@ -15,6 +16,7 @@ import { flownToEnd } from '../test/helpers/hash-seeds';
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/clock';
 test.skip(({ browserName }) => browserName !== 'chromium', 'runs in Chromium');
+test.use({ windows: ['mission'] });
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const [A, B, C, D] = ['1111111111111111', '2222222222222222', '3333333333333333', '4444444444444444'];
@@ -217,7 +219,7 @@ test('a reload in mid-flight, from the save or the share link, is the same fligh
 test('the past is locked: a flown burn has no controls, the launch and vehicle are fixed, and new burns go ahead of now', async ({ page }) => {
   test.setTimeout(240_000);
   const burns = await twoBurns(page);
-  await page.getByRole('tab', { name: 'Nodes' }).first().click();
+  await openWindow(page, 'burn');
   await expect(page.locator('.node-row')).toHaveCount(2);
   await expect(page.locator('.node-row').filter({ hasText: 'actual' })).toHaveCount(0);
   await page.evaluate((s) => (window as any).sendit.setSeeds(s), [A]);

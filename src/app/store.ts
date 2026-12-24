@@ -79,7 +79,7 @@ export interface EditorState {
   /** The passes the planning aids aimed for (aims.ts): beside the plan, never part of it. */
   aims: readonly Aim[];
   selectedNode: number | null;
-  /** Index into plan.separations (the separation shown in the nodes panel's detail). */
+  /** Index into plan.separations (the separation shown in the Burn window's detail). */
   selectedSeparation: number | null;
   /** Index into the drawn flight's events (ahead.ts bestEstimate). */
   selectedEvent: number | null;

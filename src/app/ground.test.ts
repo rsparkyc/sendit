@@ -105,6 +105,16 @@ describe('editing a node over the ground', () => {
     near(nodesOf(store.get().plan)[0].node.dv, [60, 0, 0], 6);
   });
 
+  it('a large step changes no other digit of a time or a delta-v', () => {
+    const { store, editor } = makeEditor();
+    const node = () => nodesOf(store.get().plan)[0].node;
+    editor.updateNode(0, { t: 4000.37, dv: [55.1234, 0, 0] });
+    editor.nudgeTime(0, 600);
+    editor.nudgeDv(0, 0, 10);
+    expect(node().t).toBeCloseTo(4600.37, 6);
+    expect(node().dv[0]).toBeCloseTo(65.1234, 6);
+  });
+
   it('holds the direction in space when the time changes, and the axes while a drag is open', () => {
     const { store, editor } = makeEditor();
     editor.setFrame(1, GROUND);

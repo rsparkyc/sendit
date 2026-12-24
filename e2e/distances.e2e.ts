@@ -16,6 +16,7 @@
  * Screenshots go to test-results/distances/.
  */
 import { expect, test, type Page } from './test';
+import { allWindows, closeWindow, openWindow, reveal, unfold } from './windows';
 import { flyReference } from './flight';
 import { solveGeo } from './geo';
 
@@ -48,7 +49,7 @@ async function fresh(page: Page, mission?: string): Promise<void> {
 }
 
 async function enter(page: Page, selector: string, value: string): Promise<void> {
-  const i = page.locator(selector).first();
+  const i = await reveal(page, selector);
   await i.fill(value);
   await i.press('Enter');
 }
@@ -56,6 +57,7 @@ async function enter(page: Page, selector: string, value: string): Promise<void>
 /** Add a node at mission time t with a prograde (and optional normal) delta-v, through the editor's own fields. */
 async function node(page: Page, t: number, pro: number, nrm = 0): Promise<void> {
   await page.evaluate((tt) => { const w = (window as any).sendit; w.store.set({ t: w.store.get().plan.epoch + tt, paused: true }); }, t);
+  await openWindow(page, 'burn');
   await page.getByRole('button', { name: '+ Node at cursor' }).click();
   await enter(page, 'input.met-input', String(t));
   await enter(page, 'input[title="Prograde delta-v, m/s"]', String(pro));
@@ -80,7 +82,7 @@ async function trajectoryReadouts(page: Page, tm: number): Promise<string[]> {
     const w = (window as any).sendit;
     for (let k = 0; k < 40; k++) for (const t of [t0 + 120 * k, t0 - 120 * k]) {
       const q = w.screenAt(t, true);
-      if (q && q.x > 40 && q.y > 40 && q.x < innerWidth - 40 && q.y < innerHeight - 40 && !document.elementFromPoint(q.x, q.y)?.closest('.panel, .dock, .sheet, .label')) return q;
+      if (q && q.x > 40 && q.y > 40 && q.x < innerWidth - 40 && q.y < innerHeight - 40 && !document.elementFromPoint(q.x, q.y)?.closest('.panel, .float-win, .toolbar, .label')) return q;
     }
     return null;
   }, tm);
@@ -157,16 +159,32 @@ async function audit(page: Page, name: string, tm: number | null): Promise<strin
     if (size === 'phone') continue; // mobile support dropped: desktop only
     await page.setViewportSize(vp);
     await page.waitForTimeout(500);
+    await allWindows(page, true);
+    await page.waitForTimeout(200);
     all.push(...(await collect(page)));
+    await allWindows(page, false);
     if (tm !== null) all.push(...(await trajectoryReadouts(page, tm)));
     await page.screenshot({ path: `${SHOTS}/${name}-${size}.png` });
     // Planner tabs (the overlay is built at start; open it so its live text is current).
     await page.evaluate(() => (window as any).sendit.planner.open?.());
-    for (const tab of ['Transfer', 'Target flyby', 'Flyby chain']) {
+    for (const tab of ['Transfer', 'Flyby chain']) {
       const b = page.locator('.pl-tab', { hasText: tab });
       if (await b.isVisible()) { await b.click(); all.push(...(await collect(page))); }
     }
     await page.evaluate(() => (window as any).sendit.planner.close?.());
+    // The nodes panel's flyby tool, on the first burn ahead (closed again after).
+    const before = await page.evaluate(() => (window as any).sendit.store.get().selectedNode);
+    if (await page.evaluate(() => (window as any).sendit.nodesOf().length > 0 && !(window as any).sendit.store.get().replay?.plan.now)) {
+      await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
+      const aim = page.getByRole('button', { name: 'Aim for a flyby…' });
+      if (await aim.isVisible()) {
+        await aim.click();
+        await expect(page.locator('.aim-tool')).toBeVisible();
+        all.push(...(await collect(page)));
+        await aim.click();
+      }
+      await page.evaluate((i) => (window as any).sendit.store.set({ selectedNode: i }), before);
+    }
   }
   const bad = unlabeled(all);
   console.log(`${name}: ${all.length} texts with km, unlabeled: ${JSON.stringify(bad, null, 1)}`);
@@ -245,7 +263,7 @@ test.describe('distance convention audit', () => {
       const tm = await sc.setup(page);
       const badAlt = await audit(page, `${sc.name}-alt`, tm);
       await page.setViewportSize(SIZES.desktop);
-      await page.selectOption('.dist-sel', 'radius');
+      await (await reveal(page, '.dist-sel')).selectOption('radius');
       await page.waitForTimeout(400);
       const badRad = await audit(page, `${sc.name}-radius`, tm);
       expect(badAlt).toEqual([]);
@@ -256,6 +274,7 @@ test.describe('distance convention audit', () => {
   test('heliocentric and barycentric readouts are from the center', async ({ page }) => {
     await fresh(page);
     const ro = page.locator('.readouts');
+    await unfold(await openWindow(page, 'map'), 'In this frame');
     await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ frame: { kind: 'inertial', center: w.bodies.indexOf('sun') }, focus: w.bodies.indexOf('mars') }); });
     await expect(ro).toContainText(/Distance from Sun’s center\s*1\.\d{4} AU/);
     await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ frame: { kind: 'barycentric' } }); });
@@ -268,6 +287,8 @@ test.describe('distance convention audit', () => {
     await page.setViewportSize(SIZES.desktop);
     const read = async (word: 'alt' | 'radius') => {
       await setTime(page, 3000); // the status line follows the cursor, and the pinned readout below moves it
+      await unfold(await openWindow(page, 'map'), 'In this frame');
+      await openWindow(page, 'results');
       for (let k = 0; k < 10 && (await page.locator('.apsis-group[aria-expanded="false"]').count()) > 0; k++) await page.locator('.apsis-group[aria-expanded="false"]').first().click();
       const n = (s: string) => Number(s.replace(/,/g, ''));
       const status = (await page.locator('.tb-status').textContent()) ?? '';
@@ -280,6 +301,7 @@ test.describe('distance convention audit', () => {
       const ro = n(new RegExp(`${label}\\s*([\\d,]+) km`).exec(roText)![1]);
       const extra = new RegExp(`Earth ([\\d,]+) km ${word}`).exec(roText);
       let hover = '';
+      await closeWindow(page, 'map');
       for (let k = 0; k < 3 && !hover; k++) hover = (await trajectoryReadouts(page, 3000 + 600 * k)).join(' '); // retry: a point can be under a marker
       const hv = new RegExp(`([\\d,]+) km ${word}`).exec(hover);
       return { st, pe, ap, ro, extra: extra ? n(extra[1]) : NaN, hover: hv ? n(hv[1]) : NaN, roText };
@@ -287,7 +309,6 @@ test.describe('distance convention audit', () => {
     const a = await read('alt');
     console.log(`plane change, alt: ${JSON.stringify(a)}`);
     await page.screenshot({ path: `${SHOTS}/readout-alt.png` });
-    await page.locator('.readouts').screenshot({ path: `${SHOTS}/readout-panel-alt.png` });
     const lo = Math.min(...a.pe) - 1;
     const hi = Math.max(...a.ap) + 1;
     // The status line shows the osculating orbit at the cursor (the Orbit panel's numbers, orbit-time.e2e.ts):
@@ -301,11 +322,10 @@ test.describe('distance convention audit', () => {
     expect(a.ro).toBeLessThan(500);
     expect(a.hover, 'hover readout on the parking orbit').toBeGreaterThanOrEqual(lo);
     expect(a.hover).toBeLessThanOrEqual(hi);
-    await page.selectOption('.dist-sel', 'radius');
+    await (await reveal(page, '.dist-sel')).selectOption('radius');
     await page.waitForTimeout(300);
     const r = await read('radius');
     console.log(`plane change, radius: ${JSON.stringify(r)}`);
-    await page.locator('.readouts').screenshot({ path: `${SHOTS}/readout-panel-radius.png` });
     await page.screenshot({ path: `${SHOTS}/readout-radius.png` });
     // Altitude and radius differ by Earth's reference (equatorial) radius, 6378.1366 km: the one altitude radius of every layer.
     const shift = (x: number, y: number) => expect(Math.abs(y - x - 6378.1366)).toBeLessThanOrEqual(1);
@@ -323,27 +343,28 @@ test.describe('distance convention audit', () => {
   });
 });
 
-test('node editor step captions: screenshots at the default dock width and at 390 px; captions do not touch', async ({ page, browser }) => {
+test('node editor rows: screenshots at the window\'s own width; nothing is clipped and nothing touches', async ({ page }) => {
   const check = async (p: Page, name: string) => {
-    const tuner = p.locator('.tuner', { has: p.locator('input[title="Prograde delta-v, m/s"]') });
-    await tuner.scrollIntoViewIfNeeded();
+    const row = p.locator('.ui-step', { has: p.locator('input[title="Prograde delta-v, m/s"]') });
+    await row.scrollIntoViewIfNeeded();
     await p.waitForTimeout(300);
-    await tuner.screenshot({ path: `${SHOTS}/tuner-${name}.png` });
-    await tuner.locator('xpath=..').screenshot({ path: `${SHOTS}/node-editor-${name}.png` });
-    // In every row of steps, each caption fits inside its button with clear space to the next caption.
-    const rows = await p.locator('.tuner .tn-steps').evaluateAll((all) => all.map((steps) => [...steps.children].map((b) => {
-      const r = b.getBoundingClientRect();
-      const s = (b.querySelector('.tn-sub') as HTMLElement).getBoundingClientRect();
-      return { bl: r.left, br: r.right, sl: s.left, sr: s.right, h: r.height, w: r.width };
-    })));
-    console.log(`${name}: ${JSON.stringify(rows[0].map((b) => [Math.round(b.w), Math.round(b.sr - b.sl), Math.round(b.h)]))}`);
-    for (const boxes of rows) {
-      if (boxes.every((b) => b.w === 0)) continue; // a hidden tuner (the separation time, with no separation selected)
-      for (const b of boxes) {
-        expect(b.sl).toBeGreaterThanOrEqual(b.bl);
-        expect(b.sr).toBeLessThanOrEqual(b.br);
-      }
-      for (let i = 1; i < boxes.length; i++) expect(boxes[i].sl - boxes[i - 1].sr).toBeGreaterThanOrEqual(8);
+    await row.screenshot({ path: `${SHOTS}/tuner-${name}.png` });
+    await row.locator('xpath=..').screenshot({ path: `${SHOTS}/node-editor-${name}.png` });
+    // In every row the cells follow one another, inside the row, and each shows its whole text.
+    const rows = await p.locator('.ui-step').evaluateAll((all) => all.filter((s) => s.getBoundingClientRect().width > 0).map((s) => {
+      const box = s.getBoundingClientRect();
+      return [...s.querySelectorAll<HTMLElement>('.ui-step-label, button, input, .ui-step-amount')].map((e) => {
+        const r = e.getBoundingClientRect();
+        return { l: r.left - box.left, r: r.right - box.left, w: box.width, h: r.height, over: e.scrollWidth - e.clientWidth };
+      });
+    }));
+    expect(rows.length).toBe(4);
+    for (const cells of rows) {
+      cells.forEach((c, i) => {
+        expect(c.over).toBeLessThanOrEqual(0);
+        expect(c.l).toBeGreaterThanOrEqual(i ? cells[i - 1].r : 0);
+        expect(c.r).toBeLessThanOrEqual(c.w + 0.5);
+      });
     }
     return rows.flat();
   };
@@ -351,14 +372,4 @@ test('node editor step captions: screenshots at the default dock width and at 39
   await node(page, 1678.98, 2449.48);
   await page.setViewportSize(SIZES.desktop);
   await check(page, 'desktop');
-  if (MOBILE) {
-  const ctx = await browser.newContext({ viewport: SIZES.phone, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
-  const phone = await ctx.newPage();
-  await fresh(phone, 'geo-from-leo');
-  await phone.locator('#tab-nodes').click();
-  await node(phone, 1678.98, 2449.48);
-  const pb = await check(phone, 'phone');
-  for (const b of pb) if (b.w > 0) expect(b.h).toBeGreaterThanOrEqual(44); // hidden tuners measure 0
-  await ctx.close();
-  }
 });

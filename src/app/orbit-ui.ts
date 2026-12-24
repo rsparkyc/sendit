@@ -10,8 +10,9 @@
  * real upcoming apsis about the body, it is shown next to the osculating one.
  */
 import { bestEstimate } from './ahead';
+import { metersPerSecond, readout, span, type ReadoutSource } from './readouts';
 import { timeEl } from './time-el';
-import { el, formatMet, section, setText } from './dom';
+import { el, section, setText } from './dom';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { latLon, osculating, planeBasis, type OrbitState } from './orbit-elements';
 import { BODIES, bodyIndex } from './physics';
@@ -34,14 +35,20 @@ export interface OrbitSource {
   stage(tMission: number): { tag: string; name: string } | null;
 }
 
-const kmv = (m: number) => `${(m / 1000).toLocaleString('en-US', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} km`;
-const ms = (v: number) => `${v.toLocaleString('en-US', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} m/s`;
-const deg = (d: number | null, why = 'undefined') => (d === null || !Number.isFinite(d) ? why : `${d.toFixed(3)}°`);
-const dur = (s: number) => {
-  if (!Number.isFinite(s)) return '—';
-  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), x = Math.floor(s % 60);
-  return d > 0 ? `${d}d ${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m` : `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}`;
-};
+/** The spacecraft's orbit at the time cursor, as the Orbit panel and the readouts (readouts.ts) show it. */
+export interface OrbitAtCursor {
+  /** The reference body's id and name. */
+  body: string;
+  name: string;
+  o: OrbitState;
+  /** Altitude above the body's reference radius, m. */
+  alt: number;
+  /** The plane the angles are in. */
+  plane: string;
+  mass: number;
+  latLon: { latDeg: number; lonDeg: number } | null;
+  stage: { tag: string; name: string } | null;
+}
 
 /**
  * The osculating orbit of the spacecraft about body `id` at absolute time t,
@@ -75,8 +82,8 @@ export class OrbitPanel {
   private readonly grid = el('div', { className: 'orbit-grid' });
   private readonly note = el('div', { className: 'hint orbit-note', textContent: 'Osculating elements: the two-body orbit that matches the position and velocity at this instant. This is an N-body flight, so they drift as other bodies and the planet’s oblateness pull; the replay’s real next apsis is shown alongside when known.' });
   /**
-   * The same readout as one line, for the strip above the timeline (wide mode): the orbit at the time cursor,
-   * labeled so, next to the map and visible from every tab. "Details" opens the full panel.
+   * The same readout as one line, for the strip above the timeline: the orbit at the time cursor,
+   * labeled so, next to the map. "Details" opens the Orbit window.
    */
   readonly strip = el('div', { className: 'orbit-strip', role: 'status' });
   private readonly stripText = el('span', { className: 'os-text' });
@@ -84,7 +91,9 @@ export class OrbitPanel {
   private pinned = '';
   private raf = 0;
   /** Last computed state (tests and the status line read it). */
-  last: { body: string; o: OrbitState; alt: number; plane: string } | null = null;
+  last: OrbitAtCursor | null = null;
+  /** Called when `last` has been worked out anew. */
+  onOrbit: () => void = () => {};
   private readonly pos = new Float64Array(3 * BODIES.length);
   private readonly vel = new Float64Array(3 * BODIES.length);
   private readonly sc = new Float64Array(7);
@@ -106,7 +115,7 @@ export class OrbitPanel {
   /** Re-render on the next frame (the plane setting changed, etc.). */
   schedule(): void {
     if (this.raf) return;
-    this.raf = requestAnimationFrame(() => { this.raf = 0; this.render(); });
+    this.raf = requestAnimationFrame(() => { this.raf = 0; this.render(); this.onOrbit(); });
   }
 
   private render(): void {
@@ -126,62 +135,62 @@ export class OrbitPanel {
     if (!cur) return;
     const B = BODIES[c];
     const { o, rel, plane } = cur;
-    this.last = { body: id, o, alt: o.r - B.refRadius, plane };
+    const ll = Number.isFinite(this.src.orientation(c, t, this.rot)) ? latLon(rel, this.rot) : null;
+    const stage = this.src.stage(t - s.plan.epoch);
+    const now: OrbitAtCursor = (this.last = { body: id, name: B.name, o, alt: o.r - B.refRadius, plane, mass: this.sc[6], latLon: ll, stage });
     setText(this.titleEl, `Orbit about ${B.name}${this.pinned ? ' (pinned)' : ''} · at cursor`);
-    {
-      const [dl, dv] = distanceRow(o.r, id, B.name);
-      const st0 = this.src.stage(t - s.plan.epoch);
-      setText(this.stripText, [
-        `${B.name}${this.pinned ? ' (pinned)' : ''}`,
-        `Pe ${fromCenter(o.rp, id)}`,
-        `Ap ${o.bound ? fromCenter(o.ra, id) : 'escape'}`,
-        `i ${o.incDeg.toFixed(2)}°`,
-        o.bound ? `T ${dur(o.period)}` : `v∞ ${ms(o.vInf)}`,
-        /^Altitude/.test(dl) ? `at ${dv} alt` : /^Radius/.test(dl) ? `at ${dv} radius` : `at ${dv} from the center`,
-        `${ms(o.speed)}`,
-        st0 ? `${st0.tag} ${Math.round(this.sc[6]).toLocaleString('en-US')} kg` : '',
-      ].filter(Boolean).join(' · '));
-    }
+    const kg = `${Math.round(now.mass).toLocaleString('en-US')} kg`;
+    const [dl, dv] = distanceRow(o.r, id, B.name);
+    setText(this.stripText, [
+      `${B.name}${this.pinned ? ' (pinned)' : ''}`,
+      `Pe ${fromCenter(o.rp, id)}`,
+      `Ap ${o.bound ? fromCenter(o.ra, id) : 'escape'}`,
+      `i ${o.incDeg.toFixed(2)}°`,
+      o.bound ? `T ${span(o.period)}` : `v∞ ${metersPerSecond(o.vInf)}`,
+      /^Altitude/.test(dl) ? `at ${dv} alt` : /^Radius/.test(dl) ? `at ${dv} radius` : `at ${dv} from the center`,
+      metersPerSecond(o.speed),
+      stage ? `${stage.tag} ${kg}` : '',
+    ].filter(Boolean).join(' · '));
     // Now.
     const rows: [string, string | (string | Node)[], string?][] = [];
     const head = (x: string) => rows.push([x, '', 'h']);
+    const x: ReadoutSource = { s, orbit: now, frame: [], shownDv: () => null };
+    /** A row that is a readout of its own (readouts.ts). */
+    const take = (key: string, name?: string, cls?: string) => rows.push([name ?? readout(key).name, readout(key).value(x) ?? '—', cls]);
     head('Now');
-    const [dl, dv] = distanceRow(o.r, id, B.name);
     rows.push([dl, dv]);
-    rows.push([`Speed relative to ${B.name}`, ms(o.speed)]);
-    rows.push(['Vertical speed · flight-path angle', `${ms(o.vr)} · ${o.fpaDeg.toFixed(2)}°`]);
-    if (Number.isFinite(this.src.orientation(c, t, this.rot))) {
-      const ll = latLon(rel, this.rot);
-      const z = (x: number) => x.toFixed(3).replace(/^-(0\.0+)$/, '$1'); // no "-0.000°"
+    take('speed', `Speed relative to ${B.name}`);
+    rows.push(['Vertical speed · flight-path angle', `${readout('vspeed').value(x)} · ${readout('fpa').value(x)}`]);
+    if (ll) {
+      const z = (v: number) => v.toFixed(3).replace(/^-(0\.0+)$/, '$1'); // no "-0.000°"
       rows.push(['Latitude · longitude (surface)', `${z(ll.latDeg)}° · ${z(ll.lonDeg)}°`]);
     }
-    const st = this.src.stage(t - s.plan.epoch);
-    if (st) rows.push(['Active stage · mass', `${st.tag} ${st.name} · ${Math.round(this.sc[6]).toLocaleString('en-US')} kg`]);
-    else rows.push(['Mass', `${Math.round(this.sc[6]).toLocaleString('en-US')} kg`]);
+    if (stage) rows.push(['Active stage · mass', `${stage.tag} ${stage.name} · ${kg}`]);
+    else rows.push(['Mass', kg]);
     // Orbit.
     head(`Orbit (osculating, ${plane})`);
-    rows.push(['Periapsis', fromCenter(o.rp, id)]);
-    rows.push(['Apoapsis', o.bound ? fromCenter(o.ra, id) : 'none (escape)', o.bound ? undefined : 'na']);
-    rows.push(['Semi-major axis', o.bound ? `${kmv(o.a)} radius` : `${kmv(o.a)} radius (hyperbolic)`]);
-    rows.push(['Eccentricity', o.e.toFixed(6)]);
-    rows.push(['Inclination', `${o.incDeg.toFixed(3)}°`]);
-    rows.push(['Longitude of ascending node', deg(o.raanDeg, 'undefined (equatorial)'), o.raanDeg === null ? 'na' : undefined]);
-    rows.push(['Argument of periapsis', deg(o.argPeDeg, 'undefined (circular)'), o.argPeDeg === null ? 'na' : undefined]);
-    rows.push([o.anomalyKind[0].toUpperCase() + o.anomalyKind.slice(1), `${o.trueAnomalyDeg.toFixed(3)}°`]);
-    rows.push(['Period', o.bound ? dur(o.period) : '— (not bound)', o.bound ? undefined : 'na']);
+    take('pe');
+    take('ap', undefined, o.bound ? undefined : 'na');
+    take('sma');
+    take('ecc');
+    take('inc');
+    take('lan', undefined, o.raanDeg === null ? 'na' : undefined);
+    take('argpe', undefined, o.argPeDeg === null ? 'na' : undefined);
+    take('anomaly', o.anomalyKind[0].toUpperCase() + o.anomalyKind.slice(1));
+    take('period', undefined, o.bound ? undefined : 'na');
     if (!o.bound) {
-      rows.push(['Hyperbolic excess speed', ms(o.vInf)]);
-      rows.push(['C3', `${o.c3.toFixed(3)} km²/s²`]);
+      take('vinf');
+      take('c3');
       if (o.asymptote) rows.push(['Outgoing asymptote (lon · lat in the plane)', `${o.asymptote.lonDeg.toFixed(2)}° · ${o.asymptote.latDeg.toFixed(2)}°`]);
     }
     // Next.
     head('Next');
     const ev = this.nextEvent(r.result.events, id, t);
-    const at = (dt: number): string | (string | Node)[] => (Number.isFinite(dt) ? [`in ${dur(dt)} · `, timeEl(t + dt - s.plan.epoch)] : '—');
+    const at = (dt: number): string | (string | Node)[] => (Number.isFinite(dt) ? [`in ${span(dt)} · `, timeEl(t + dt - s.plan.epoch)] : '—');
     rows.push(['Periapsis (osculating)', at(o.toPeriapsis)]);
-    if (ev.peri) rows.push(['Periapsis (replay)', `in ${dur(ev.peri.t - t)} · ${fromCenter(ev.peri.distance, id)}`, 'real']);
+    if (ev.peri) rows.push(['Periapsis (replay)', `in ${span(ev.peri.t - t)} · ${fromCenter(ev.peri.distance, id)}`, 'real']);
     rows.push(['Apoapsis (osculating)', o.bound ? at(o.toApoapsis) : '— (not bound)', o.bound ? undefined : 'na']);
-    if (ev.apo) rows.push(['Apoapsis (replay)', `in ${dur(ev.apo.t - t)} · ${fromCenter(ev.apo.distance, id)}`, 'real']);
+    if (ev.apo) rows.push(['Apoapsis (replay)', `in ${span(ev.apo.t - t)} · ${fromCenter(ev.apo.distance, id)}`, 'real']);
     rows.push(['Ascending node', o.raanDeg === null ? 'undefined (equatorial)' : at(o.toAscending)]);
     rows.push(['Descending node', o.raanDeg === null ? 'undefined (equatorial)' : at(o.toDescending)]);
     this.grid.replaceChildren(...rows.map(([k, v, cls]) => cls === 'h'

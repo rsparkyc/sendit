@@ -17,6 +17,7 @@
  * Screenshots go to test-results/times/.
  */
 import { expect, test, type Page } from './test';
+import { allWindows, openWindow } from './windows';
 import { solveGeo } from './geo';
 
 const BASE = 'http://localhost:4173';
@@ -59,7 +60,7 @@ async function trajectoryReadouts(page: Page, tm: number): Promise<string[]> {
     const w = (window as any).sendit;
     for (let k = 0; k < 40; k++) for (const t of [t0 + 120 * k, t0 - 120 * k]) {
       const q = w.screenAt(t, true);
-      if (q && q.x > 40 && q.y > 40 && q.x < innerWidth - 40 && q.y < innerHeight - 40 && !document.elementFromPoint(q.x, q.y)?.closest('.panel, .dock, .sheet, .label, .tb, .timeline')) return q;
+      if (q && q.x > 40 && q.y > 40 && q.x < innerWidth - 40 && q.y < innerHeight - 40 && !document.elementFromPoint(q.x, q.y)?.closest('.panel, .float-win, .toolbar, .label, .tb, .timeline')) return q;
     }
     return null;
   }, tm);
@@ -90,7 +91,9 @@ async function collect(page: Page): Promise<Text[]> {
       if (!p.checkVisibility({ opacityProperty: false, visibilityProperty: true })) continue;
       if (p.closest('.leaderboard, .lb')) continue; // submission dates of leaderboard entries: not mission times
       const where = p.closest('[data-time-other]') ? 'other' : p.closest('.planner') ? 'planner' : 'ui';
-      rows.set(p.closest('.kv, tr, li, .event-row, .obj, label, .label, .row, .hint, .node-row, .sep-row') ?? p, where);
+      const row = p.closest('.kv, tr, li, .event-row, .obj, label, .label, .row, .hint, .node-row, .sep-row') ?? p;
+      if (row.matches('summary') && row.querySelector('[data-time-other]')) continue; // a fold's title; its note is read by itself
+      rows.set(row, where);
     }
     const join = (e: Element) => {
       const parts: string[] = [];
@@ -150,7 +153,10 @@ async function audit(page: Page, name: string, tm: number): Promise<void> {
       await page.evaluate((st) => (window as any).sendit.store.set(st), state);
       await setMode(page, m);
       await page.waitForTimeout(300);
+      await allWindows(page, true);
+      await page.waitForTimeout(200);
       const texts = await collect(page);
+      await allWindows(page, false);
       const uiCount = violations(texts, m).count;
       for (const r of await trajectoryReadouts(page, tm)) texts.push({ s: r, where: 'ui' });
       // The planner (open over the map), its transfer tab.
@@ -186,6 +192,8 @@ test('geostationary mission, solved: every point in time follows the time-displa
   await page.setViewportSize(SIZES.desktop);
   await solveGeo(page);
   await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ t: w.store.get().plan.epoch + 2400, paused: true }); w.camera.setDistance(4e7, true); });
+  // The rest of the burn's numbers, its times among them, are under Details.
+  await page.evaluate(() => { (document.querySelector('.node-detail details') as HTMLDetailsElement).open = true; });
   await page.waitForTimeout(400);
   await audit(page, 'geo', 2400);
 });
@@ -206,16 +214,11 @@ test('lunar flyby: every point in time follows the time-display setting', async 
   await audit(page, 'lunar', 3 * 86400);
 });
 
-async function openTab(page: Page, name: string): Promise<void> {
-  const tab = page.getByRole('tab', { name });
-  if (await tab.count()) await tab.first().click();
-}
-
 test('a time in a list toggles MET/UTC on click; its tooltip shows the other form', async ({ page }) => {
   test.setTimeout(240_000);
   await fresh(page, 'lunar-flyby');
   await setMode(page, 'met');
-  await openTab(page, 'Events');
+  await openWindow(page, 'results');
   const t = page.locator('.event-row .emet.time-toggle').first();
   await expect(t).toHaveText(/^T[+−]/);
   await expect(t).toHaveAttribute('title', /UTC.*click to show times as UTC/);

@@ -21,11 +21,12 @@
  * the chain's Δv is one sum, and a total trades naturally between burns. The
  * plots outline the dates within it, and "Snap to budget" moves to the nearest.
  */
-import { CHAIN_SPAN, chainFloor, LEG_SPAN, LegPlot, plotWindow, slideWindow, type ColorMode, type Zoom } from './chain-plot';
+import { CHAIN_SPAN, chainFloor, LEG_SPAN, LegPlot, NX, plotWindow, slideView, slideWindow, windowFor, type ColorMode, type Zoom } from './chain-plot';
+import type { AxisLimits } from './plot-zoom';
 import { el, esc } from './dom';
 import { chainSvg, flybySvg, legReference, MIN_TOF_DAYS, nextDate, semiMajorAxis, tofRange, verdict, VERDICT_COLOR, VERDICT_TEXT, type PickBody } from './flyby-view';
 import { assetChunkRange, BODIES, BODY_DATA, type Ephemeris } from './physics';
-import { ChainSolver, dayTime, dropBadResonances, GridJob, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ChainResult, type ChainSpec, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes } from './planning-layer';
+import { ChainSolver, dayTime, dropBadResonances, GridJob, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ChainResult, type ChainSpec, type GridWindow, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes } from './planning-layer';
 import type { FromPlanner } from './protocol';
 import { stopDrag } from './stop-drag';
 import { calendarToTdb, DAY, tdbToCalendar } from './time';
@@ -75,6 +76,12 @@ const MIN_TOF = MIN_TOF_DAYS * DAY;
 const FRAME_MS = 10;
 /** Ephemeris kept around the dates the plots need, s, so that a drag seldom waits for more. */
 const COVER_MARGIN = 200 * DAY;
+/** The wheel over a plot: narrowest range (cells are whole days) and widest, days, and how long it rests before planet positions are loaded for it, ms. */
+const NARROWEST = 21;
+const WIDEST = 24 * (NX - 1);
+const SETTLE_MS = 150;
+/** Zooms a plot when held with the wheel (either key does, on every platform; this is the one to name). */
+const ZOOM_KEY = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl';
 const MAX_UNDO = 100;
 /** A flyby farther out than this hardly turns: its distance is not worth a line, m. */
 const FAR = 1e9;
@@ -89,12 +96,14 @@ function btn(text: string, onClick: () => void, cls = '', title = ''): HTMLButto
   return b;
 }
 
+interface Cover { ta: number; tb: number; release: () => void }
+
 /** One leg's panel: its plot and the dot's dates as text, or a resonant leg's lines (no plot). */
 interface Panel {
   root: HTMLElement;
   at: HTMLElement;
   info: HTMLElement;
-  plot: { view: LegPlot; read: HTMLElement; dep: HTMLElement; tof: HTMLElement; cheapest: HTMLButtonElement; hover: number | null; key: string; job: { key: string; run: GridJob } | null } | null;
+  plot: { view: LegPlot; read: HTMLElement; dep: HTMLElement; tof: HTMLElement; cheapest: HTMLButtonElement; /** The dot the axes were last moved for. */ seen: string; key: string; job: { key: string; run: GridJob } | null } | null;
 }
 
 export class ChainEditor {
@@ -128,8 +137,14 @@ export class ChainEditor {
   private readonly solver: ChainSolver;
   /** Dates the plots cover (1950 to 2100): the ephemeris builds quickly only where the shipped checkpoints are. */
   private readonly range: { from: number; to: number };
-  /** Ephemeris held for the plots. */
-  private cover: { ta: number; tb: number; ready: boolean; release: () => void } | null = null;
+  /** Ephemeris held for the plots, and more of it on its way: what is held stays until that is there. */
+  private cover: Cover | null = null;
+  private coming: Cover | null = null;
+  /** When the wheel over a plot will have come to rest. */
+  private restAt = 0;
+  private restTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Show which preset zoom the plots are at. */
+  private syncZoom: () => void = () => {};
   private visible = false;
   private queued = false;
   /** Plot to continue with: a drag keeps changing every plot, and each must get its turn. */
@@ -183,18 +198,19 @@ export class ChainEditor {
       });
       const sync = () => bs.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === get())));
       sync();
-      return { box: el('div', { className: 'pl-field pl-choice' }, el('span', { textContent: label }), el('div', { className: 'pl-row' }, ...bs)) };
+      return { sync, box: el('div', { className: 'pl-field pl-choice' }, el('span', { textContent: label }), el('div', { className: 'pl-row' }, ...bs)) };
     };
     const mode = choice<ColorMode>('Color shows', [['chain', 'Whole chain Δv'], ['leg', 'This leg only']], () => this.mode, (v) => {
       this.mode = v;
       this.renderKey();
       this.draw();
     });
-    const zoom = choice<Zoom>('Zoom', [['wide', 'Wide'], ['closer', 'Closer'], ['close', 'Close']], () => this.zoom, (v) => {
+    const zoom = choice<Zoom>('Zoom', [['wide', 'Wide'], ['closer', 'Closer'], ['close', 'Close']], () => (this.panels.some((p) => p.plot?.view.scrolled) ? '' as Zoom : this.zoom), (v) => {
       this.zoom = v;
       this.resetWindows();
       this.draw();
     });
+    this.syncZoom = zoom.sync;
     this.undoBtn.disabled = true;
     this.syncBudget();
     this.renderStops();
@@ -211,12 +227,13 @@ export class ChainEditor {
       chips,
       this.settings,
       this.key,
+      el('div', { className: 'hint pl-zoomhint', textContent: `Scroll with ${ZOOM_KEY} to zoom a plot.` }),
       this.legsBox,
       el('div', { className: 'pl-chain-out' }, this.visual, this.result),
       fold('How this works',
-        el('div', { className: 'hint', textContent: 'Pick the bodies in order (departure, flybys, arrival); drag a stop by its ⠿ handle to move it. Then drag the dot in a leg\'s plot, or select it and use the arrow keys (Shift for bigger steps). Up and down changes that leg\'s flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby\'s date by making the leg before it longer or shorter. The dashed line marks the same arrival date.' }),
+        el('div', { className: 'hint', textContent: `Pick the bodies in order (departure, flybys, arrival); drag a stop by its ⠿ handle to move it. Then drag the dot in a leg's plot, or select it and use the arrow keys (Shift for bigger steps). Up and down changes that leg's flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby's date by making the leg before it longer or shorter. The dashed line marks the same arrival date. Scroll over a plot with ${ZOOM_KEY} held, or pinch, to zoom it in or out around the pointer; it may leave the dot behind, and comes back to it when the dot moves. A press puts the dot there. The Zoom buttons set all plots again.` }),
         el('div', { className: 'hint', textContent: '“Use this chain” inserts the burns the design needs and nothing else: the departure burn, refined to the first flyby at the chain\'s closest-approach altitude and pass side, then a burn two days after each flyby toward the next stop. No burn goes exactly as planned, so you will need corrections on the way: plan them one at a time as you fly, with Correct course. A leg that fails stops there; the legs before it are kept.' }),
-        el('div', { className: 'hint', textContent: 'Plausibility check only: planet-center to planet-center Lambert legs (zero or more complete revolutions), and resonant returns to the same body modeled on the v∞ sphere (two-body arcs; the return date follows from the body). Deep-space maneuvers are not considered; refine any chain in the Transfer and Target flyby tabs.' })),
+        el('div', { className: 'hint', textContent: 'Plausibility check only: planet-center to planet-center Lambert legs (zero or more complete revolutions), and resonant returns to the same body modeled on the v∞ sphere (two-body arcs; the return date follows from the body). Deep-space maneuvers are not considered; refine any chain with Refine in the Transfer tab, and with “Aim for a flyby…” on a burn in the Burn window.' })),
     ], [this.useOut, this.status, this.sum,
       el('div', { className: 'pl-row' }, this.useBtn,
         btn('Search dates', () => void this.search(), '', 'Search dates: find the cheapest dates within the search range'),
@@ -433,8 +450,9 @@ export class ChainEditor {
   /** Center every plot on its dot at the current zoom. */
   private resetWindows(): void {
     this.panels.forEach((p, k) => {
-      if (p.plot) p.plot.view.win = plotWindow(timeDay(this.time(k)), (this.time(k + 1) - this.time(k)) / DAY, this.legRef(k + 1) / DAY, this.zoom, MIN_TOF_DAYS);
+      p.plot?.view.setWindow(plotWindow(timeDay(this.time(k)), (this.time(k + 1) - this.time(k)) / DAY, this.legRef(k + 1) / DAY, this.zoom, MIN_TOF_DAYS));
     });
+    this.syncZoom();
   }
 
   /** Leg i's panel (1-based): what happens where it starts, its settings, and its plot with the dot's dates under it. */
@@ -470,16 +488,34 @@ export class ChainEditor {
         if (!repeat) this.remember();
         this.place(k, dep ? this.time(k) + dep * DAY : null, tof ? this.time(k + 1) - this.time(k) + tof * DAY : null);
       },
-      hover: (c) => {
-        this.panels[k].plot!.hover = c;
-        this.readout(k);
+      hover: () => this.readout(k),
+      zoom: () => {
+        this.restAt = performance.now() + SETTLE_MS;
+        this.syncZoom();
+        this.draw();
       },
+      limits: () => this.zoomLimits(k),
     });
     const dep = el('b');
     const tof = el('b');
     root.append(view.root, el('div', { className: 'pl-leg-dates' },
       el('span', {}, i === 1 ? 'Departure ' : 'Flyby date ', dep), el('span', {}, 'Flight time ', tof)), read, at, this.legControls(i), info);
-    return { root, at, info, plot: { view, read, dep, tof, cheapest, hover: null, key: '', job: null } };
+    return { root, at, info, plot: { view, read, dep, tof, cheapest, seen: '', key: '', job: null } };
+  }
+
+  /**
+   * How far the wheel zooms leg k's plot (0-based): departures where the plots reach, flight times from the shortest
+   * to three times the leg's reference (or as wide as departures go). The plots have no other date rule: a leg's
+   * departure is the arrival before it, wherever that is.
+   */
+  private zoomLimits(k: number): { x: AxisLimits; y: AxisLimits } {
+    const tof = (this.time(k + 1) - this.time(k)) / DAY;
+    const { x, y } = this.panels[k].plot!.view.goal;
+    const longest = Math.max(WIDEST, (3 * this.legRef(k + 1)) / DAY, 1.5 * tof);
+    return {
+      x: { lo: Math.min(timeDay(this.range.from), x[0]), hi: Math.max(timeDay(this.range.to), x[1]), min: NARROWEST, max: WIDEST },
+      y: { lo: Math.min(MIN_TOF_DAYS, y[0]), hi: Math.max(longest, y[1]), min: NARROWEST, max: longest },
+    };
   }
 
   /** Move leg k's (0-based) dot; null leaves that axis alone. */
@@ -638,9 +674,16 @@ export class ChainEditor {
 
   hide(): void {
     this.visible = false;
+    clearTimeout(this.restTimer);
     this.cover?.release();
-    this.cover = null;
+    this.coming?.release();
+    this.cover = this.coming = null;
     this.dropJobs();
+  }
+
+  /** The leg's plot an event is on, if it is on one. */
+  plotOf(target: EventTarget | null): LegPlot | null {
+    return this.panels.find((p) => p.plot?.view.canvas === target)?.plot?.view ?? null;
   }
 
   /** Redraw on the next frame. */
@@ -657,7 +700,10 @@ export class ChainEditor {
   /** The chain at its dates, from the page's ephemeris; null while that is loading or past its range. */
   private local(): ChainResult | null {
     const t = this.times;
-    return this.cover?.ready && t[0] >= this.range.from && t[t.length - 1] <= this.range.to ? this.solver.chain(this.spec, t) : null;
+    const end = t[t.length - 1];
+    const slack = this.returnSlack();
+    const held = !!this.cover && this.cover.ta <= Math.max(this.range.from, t[0] - slack) && this.cover.tb >= Math.min(this.range.to, end + slack);
+    return held && t[0] >= this.range.from && end <= this.range.to ? this.solver.chain(this.spec, t) : null;
   }
 
   private dotCost(r = this.local()): { total: number; flyable: boolean } | null {
@@ -672,50 +718,62 @@ export class ChainEditor {
     if (this.sum.dataset.html !== html) this.sum.innerHTML = this.sum.dataset.html = html;
   }
 
-  /** Dates any plot can ask for: its own axes, then every later leg after its latest arrival. */
-  private span(): { ta: number; tb: number } {
+  /** Solving a return date looks past it, and the half period of an elliptical orbit varies. */
+  private returnSlack(): number {
+    const t = this.times;
+    return this.legs.reduce((a, l, k) => (l.resonance ? a + 0.3 * (t[k + 1] - t[k]) : a), 0);
+  }
+
+  /** Dates any plot can ask for: its own grid (`of`: plots' windows), then every later leg after its latest arrival. */
+  private span(of: (k: number) => GridWindow = (k) => this.panels[k].plot!.view.win): { ta: number; tb: number } {
     const t = this.times;
     let ta = t[0];
     let tb = t[t.length - 1];
     this.panels.forEach((p, k) => {
       if (!p.plot) return;
-      const w = p.plot.view.win;
+      const w = of(k);
       const x1 = dayTime(w.x0 + (w.nx - 1) * w.sx);
       // Resonant legs before a plot start as much earlier than its axis as they take.
       const before = t[k] - t[stretchedLeg(resonantFlags(this.legs), k) + 1];
       ta = Math.min(ta, dayTime(w.x0) - before);
       tb = Math.max(tb, x1 + (w.y0 + (w.ny - 1) * w.sy) * DAY + (t[t.length - 1] - t[k + 1]));
     });
-    // Solving a return date looks past it, and the half period of an elliptical orbit varies.
-    const slack = this.legs.reduce((a, l, k) => (l.resonance ? a + 0.3 * (t[k + 1] - t[k]) : a), 0);
+    const slack = this.returnSlack();
     return { ta: Math.max(this.range.from, ta - slack), tb: Math.min(this.range.to, tb + slack) };
   }
 
   /** True when the page holds the ephemeris for [ta, tb]; otherwise asks for it and draws again once it is there. */
   private covered(ta: number, tb: number): boolean {
-    const c = this.cover;
-    if (c && c.ta <= ta && c.tb >= tb) return c.ready;
+    const holds = (c: Cover | null) => !!c && c.ta <= ta && c.tb >= tb;
+    if (holds(this.cover)) return true;
+    if (holds(this.coming)) return false;
     const within = (t: number) => Math.max(this.range.from, Math.min(this.range.to, t));
-    const next = { ta: within(ta - COVER_MARGIN), tb: within(tb + COVER_MARGIN), ready: false, release: () => {} };
+    const next: Cover = { ta: within(ta - COVER_MARGIN), tb: within(tb + COVER_MARGIN), release: () => {} };
+    this.coming?.release();
+    this.coming = next;
     const req = this.host.requireEphemeris(next.ta, next.tb, (missing, total) => {
-      if (this.cover === next && missing > 0) this.setNote(`Loading planet positions: ${total - missing} of ${total}`);
+      if (this.coming === next && missing > 0) this.setNote(`Loading planet positions: ${total - missing} of ${total}`);
     });
     next.release = req.release;
-    c?.release();
-    this.cover = next;
-    this.dropJobs();
-    if (this.eph.coversRange(next.ta, next.tb)) next.ready = true;
-    else {
-      void req.ready.then(() => {
-        if (this.cover !== next) return;
-        next.ready = true;
-        this.setNote('');
-        // Returns placed by their period alone get their exact dates now.
-        if (this.settleReturns()) this.moved();
-        this.draw();
-      });
+    const take = () => {
+      this.cover?.release();
+      this.cover = next;
+      this.coming = null;
+      this.dropJobs();
+    };
+    if (this.eph.coversRange(next.ta, next.tb)) {
+      take();
+      return true;
     }
-    return next.ready;
+    void req.ready.then(() => {
+      if (this.coming !== next) return;
+      take();
+      this.setNote('');
+      // Returns placed by their period alone get their exact dates now.
+      if (this.settleReturns()) this.moved();
+      this.draw();
+    });
+    return false;
   }
 
   /** Grids half computed may need dates no longer held: start them over. */
@@ -736,11 +794,49 @@ export class ChainEditor {
     return JSON.stringify([this.spec, w, fixed, tofs]);
   }
 
+  /**
+   * Plots follow their dots, and the wheel. At a preset zoom the dot is always in the plot. A plot zoomed with the
+   * wheel may leave its dot behind (to look for other dates); once the dot moves, here or by another leg's change, the
+   * plot goes to it. True while a plot is still on its way, or its grid waits for the wheel to come to rest.
+   */
+  private follow(now: number): boolean {
+    let busy = false;
+    this.panels.forEach((p, k) => {
+      const v = p.plot?.view;
+      if (!v) return;
+      const dep = timeDay(this.time(k));
+      const tof = (this.time(k + 1) - this.time(k)) / DAY;
+      const seen = `${dep},${tof}`;
+      if (!v.scrolled) {
+        if (k !== this.active) v.setWindow(slideWindow(v.win, dep, tof, MIN_TOF_DAYS));
+        p.plot!.seen = seen;
+        return;
+      }
+      if (k !== this.active && p.plot!.seen !== seen) {
+        p.plot!.seen = seen;
+        const to = slideView(v.goal, dep, tof, MIN_TOF_DAYS);
+        if (to !== v.goal) v.view = v.goal = to;
+      }
+      if (v.advance(now)) {
+        busy = true;
+        this.draw();
+      }
+      const win = windowFor(v.goal, v.win, MIN_TOF_DAYS);
+      if (win === v.win) return;
+      const { ta, tb } = this.span((q) => (q === k ? win : this.panels[q].plot!.view.win));
+      if (now >= this.restAt || (this.cover && this.cover.ta <= ta && this.cover.tb >= tb)) v.win = win;
+      else {
+        busy = true;
+        clearTimeout(this.restTimer);
+        this.restTimer = setTimeout(() => this.draw(), this.restAt - now);
+      }
+    });
+    return busy;
+  }
+
   private frame(): void {
     const t0 = performance.now();
-    this.panels.forEach((p, k) => {
-      if (p.plot && k !== this.active) p.plot.view.win = slideWindow(p.plot.view.win, timeDay(this.time(k)), (this.time(k + 1) - this.time(k)) / DAY, MIN_TOF_DAYS);
-    });
+    const zooming = this.follow(t0);
     const { ta, tb } = this.span();
     const ready = this.covered(ta, tb);
     let left = false;
@@ -769,11 +865,11 @@ export class ChainEditor {
       this.syncDot(k);
       if (ready) this.readout(k);
     });
-    this.legsBox.dataset.state = ready && !left ? 'ready' : 'busy';
+    this.legsBox.dataset.state = ready && !left && !zooming ? 'ready' : 'busy';
     const t1 = performance.now();
     keep(this.timing.frames, t1 - t0);
     if (left) this.draw();
-    else if (ready) {
+    else if (ready && !zooming) {
       if (this.timing.since > 0) keep(this.timing.settled, t1 - this.timing.since);
       this.timing.since = 0;
     }
@@ -847,7 +943,7 @@ export class ChainEditor {
   private readout(k: number): void {
     const p = this.panels[k].plot!;
     const g = p.view.grid;
-    const c = p.hover === null ? -1 : p.view.gridCell(p.hover);
+    const c = p.view.hovered();
     if (!g || c < 0) {
       if (g) p.read.textContent = 'Drag the dot, or point anywhere to read values.';
       return;
@@ -1007,7 +1103,7 @@ export class ChainEditor {
     const sides: ChainSide[] = res.flybys.map((f, i) => ({ body: f.body, next: res.flybys[i + 1]?.body ?? seq[seq.length - 1], theta: r.sides[i] }));
     this.host.setChainSides(sides);
     this.useBtn.disabled = this.using || !res.ok;
-    if (sides.length) this.result.append(el('div', { className: 'hint', textContent: `Pass sides toward the next body (Refine and Target flyby offer them under Pass): ${sides.map((s) => `${nameOf(s.body)} ${s.theta.toFixed(1)}°`).join(', ')}.` }));
+    if (sides.length) this.result.append(el('div', { className: 'hint', textContent: `Pass sides toward the next body (Refine, and “Aim for a flyby…” in the Burn window, offer them under Pass): ${sides.map((s) => `${nameOf(s.body)} ${s.theta.toFixed(1)}°`).join(', ')}.` }));
   }
 }
 

@@ -1,0 +1,86 @@
+/*
+ * What the Burn window holds (editor-ui.ts NodesPanel), from about 320 px wide. Its controls are window.css's.
+ *
+ * It holds still while a flight is worked out again: rows are kept and updated in place, lines never wrap, whatever comes and goes is
+ * below the controls, and values of the flight before stay, dimmed, until the new ones are there. Every grid column is the panel's
+ * width, not its content's (minmax(0, 1fr)): a long line would widen all of them (#117).
+ */
+.nodes .sec-body { container-type: inline-size; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); color: var(--text); font-size: var(--fs-text); }
+.nodes .error { font-size: var(--fs-text); }
+.nodes .error:empty { display: none; }
+.burn-bar { display: flex; align-items: center; gap: var(--sp-1); }
+
+/* The list: one line per burn or separation, its cells in shared columns. */
+.node-list { display: grid; grid-template-columns: 20px auto auto minmax(0, 1fr) auto auto auto 20px; column-gap: 6px; row-gap: 1px; max-height: 175px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+.node-list > * { grid-column: 1 / -1; }
+.node-row { display: grid; grid-template-columns: subgrid; align-items: center; min-height: 24px; border: 1px solid transparent; border-radius: var(--radius); font-size: var(--fs-text); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+.node-row:hover { background: var(--surface-1); }
+.node-row.selected { background: var(--surface-2); border-color: var(--edge-strong); }
+.node-row:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.node-row.invalid { border-color: var(--bad); }
+.node-row.invalid .nidx { color: var(--bad); }
+.node-row.invalid .nidx::before { content: '⚠ '; }
+.non { grid-column: 1; }
+.nidx { grid-column: 2; text-align: center; }
+.nchip { grid-column: 3; }
+.nname { grid-column: 4; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.nmet { grid-column: 5; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ndv { grid-column: 6; text-align: right; }
+.nstate { grid-column: 7; font-size: var(--fs-small); }
+.ndel { grid-column: 8; }
+.nidx, .nmet, .nstate { color: var(--text-2); }
+.ndv.stale, .node-readout .kv.stale b, .ground-box .kv.stale b { opacity: 0.55; transition: opacity 0.15s; }
+.nerr { grid-column: 2 / -1; padding-bottom: 3px; font-size: var(--fs-small); color: var(--bad); white-space: pre-wrap; }
+.nact-btn.ui-btn.icon { min-width: 20px; min-height: 20px; font-size: var(--fs-small); }
+.nact-btn.delete { opacity: 0.6; }
+.nact-btn.delete:is(:hover, :focus-visible) { opacity: 1; }
+.node-row.flown .nidx { color: #7dff9a; }
+.parked-row { cursor: default; }
+.parked-row :is(.nname, .nmet, .ndv) { opacity: 0.6; }
+.sep-row .nidx { color: var(--sep); }
+.sep-offer-row { padding: 1px 0 3px 26px; }
+.sep-offer.empty { color: var(--sep); border-color: var(--sep); }
+
+/* The selected burn or separation. */
+.node-detail, .sep-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding-top: var(--sp-1); border-top: 1px solid var(--edge); }
+.burn-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 24px; }
+.burn-head > .ui-input { flex: 1; min-height: 22px; padding-block: 1px; }
+.burn-head-title { flex: 1; padding-left: 4px; color: var(--text-2); }
+:is(.node-detail, .sep-detail) > :is(.ui-facts, .ground-box) { padding: 2px 4px; }
+/* A burn already flown: its numbers, without the means to change them. */
+.nodes .flown-lock { opacity: 0.8; }
+.burn-head > .ui-input[inert] { appearance: none; -webkit-appearance: none; }
+.burn-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.burn-acts > .ui-btn[aria-expanded="true"] { background: var(--surface-3); border-color: var(--edge-strong); }
+
+/* "Aim for a flyby…" (aim-tool.ts), opened under the actions. Its result boxes and progress bar are planner.css's. */
+.aim-tool { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); margin: 2px 0; padding: var(--sp-1) var(--sp-2) 0; background: var(--surface-1); border-radius: var(--radius); }
+.aim-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: var(--sp-1) var(--sp-2); }
+.aim-form :is(.ui-input, .ui-btn) { min-height: 24px; padding-block: 1px; }
+.aim-tool .pl-progress { padding: 0; background: none; border: 0; }
+.aim-tool .hint { font-size: var(--fs-small); line-height: 1.4; color: var(--text-2); }
+.aim-tool .bad { color: var(--bad); }
+.aim-tool .ui-fold { border-top: 0; }
+.aim-tool .ui-fold > summary { min-height: 22px; font-size: var(--fs-small); color: var(--text-2); }
+.aim-tool .ui-fold > :not(summary) { margin-bottom: var(--sp-1); }
+.aim-elsewhere { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); color: var(--text-2); }
+.ground-note { font-size: var(--fs-small); color: var(--text-2); }
+.nodes .ui-fold { margin-top: 2px; }
+.nodes .ui-fold > .frow { margin-bottom: 2px; }
+.nodes .ui-fold .ui-input { min-height: 24px; padding-block: 1px; }
+.node-readout, .ground-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+.nodes .kv > span { flex: none; }
+.nodes .kv b { min-width: 0; font: 500 var(--fs-text)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Two calendar times don't fit beside their label: the second goes under the first. */
+.node-readout .kv.span-time b { white-space: normal; overflow: visible; }
+.node-readout .kv.span-time b > span { white-space: nowrap; }
+
+@container (max-width: 350px) {
+  .if-room { display: none; }
+  .nstate { display: none; }
+  .node-list { column-gap: 4px; }
+  /* A calendar time needs all the room there is. */
+  .ui-step-label { flex-basis: 72px; }
+  .ui-step-label:has(~ :is(.met-input, .sep-met-input)) { flex-basis: 48px; }
+  .met-input + .dec + .ui-step-amount, .sep-met-input + .dec + .ui-step-amount { display: none; }
+}

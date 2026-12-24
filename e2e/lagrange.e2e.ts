@@ -4,6 +4,7 @@
  * explains it, at desktop and phone sizes. Screenshots go to test-results/lagrange/.
  */
 import { expect, test, type Page } from './test';
+import { openWindow } from './windows';
 
 const BASE = 'http://localhost:4173';
 
@@ -89,6 +90,7 @@ test('the View setting turns them off, and on for the focused body in other fram
   await settled(page);
   await frames(page);
   expect(await page.locator('#labels .label.lagrange').count()).toBe(0);
+  await openWindow(page, 'map');
   await page.evaluate(() => {
     const sel = document.querySelector<HTMLSelectElement>('.lagrange-sel')!;
     sel.value = 'focus';

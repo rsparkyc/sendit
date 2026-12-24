@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { deriveMeta } from './body-meta';
-import { anchorRuns, anchorSegments, bodyPath, boundOf, keplerPosition, longEnough, pathArc, PATH_MAX_TURN, refinePath, trajectoryPath, type FrameContext, type FramePath } from './paths';
+import { anchorRuns, anchorSegments, bodyPath, boundOf, frameAt, keplerPosition, longEnough, pathArc, PATH_MAX_TURN, refinePath, trajectoryPath, trajectoryPathJob, type FrameContext, type FramePath } from './paths';
+import { toFrame } from './frames';
 import { BODIES, Ephemeris } from './physics';
 import { stateAt, trajectoryFrom } from './trajectory';
 
@@ -29,6 +30,36 @@ describe('paths', () => {
       expect(r.points[3 * i]).toBeCloseTo(1e8, 1);
       expect(Math.abs(r.points[3 * i + 1])).toBeLessThan(1e-2);
     }
+  });
+
+  it('gives the same trajectory path in slices as in one go, bit for bit, gaps included', () => {
+    const data: number[] = [];
+    for (let i = 0; i <= 3000; i++) {
+      const t = 80 + i * 0.01; // past the end of the coverage at t = 100
+      const r = 1e8 + 1000 + i;
+      data.push(t, OFFSET + r * Math.cos(t), r * Math.sin(t), i, -r * Math.sin(t), r * Math.cos(t), 0);
+    }
+    const tr = trajectoryFrom(Float64Array.from(data));
+    const gappy: FrameContext = { ...ctx, evaluate: (t, pos, vel) => !(t > 85 && t < 86) && ctx.evaluate(t, pos, vel) };
+    const spec = { kind: 'rotating', center: 0, secondary: 1 } as const;
+    // As it was written before it could be sliced.
+    const points: number[] = [], times: number[] = [], q = [0, 0, 0];
+    for (let i = 0; i < tr.n; i++) {
+      const f = frameAt(gappy, spec, tr.data[7 * i]);
+      if (!f) continue;
+      toFrame(f, tr.data, 7 * i + 1, q, 0);
+      points.push(...q);
+      times.push(tr.data[7 * i]);
+    }
+    const whole = trajectoryPath(gappy, spec, tr);
+    expect(whole.times).toEqual(Float64Array.from(times));
+    expect(whole.points).toEqual(Float64Array.from(points));
+    const job = trajectoryPathJob(gappy, spec, tr);
+    let sliced: FramePath | null = null;
+    let slices = 1;
+    while (!(sliced = job.step(-1))) slices++; // a deadline already past: the least work per step
+    expect(slices).toBeGreaterThan(10);
+    expect(sliced).toEqual(whole);
   });
 
   it('drops samples outside ephemeris coverage', () => {

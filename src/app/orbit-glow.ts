@@ -1,5 +1,5 @@
 /**
- * The optional glow that travels along the drawn orbit lines ("Animate orbits", View tab). Display only.
+ * The optional glow that travels along the drawn orbit lines ("Animate orbits", Map window). Display only.
  *
  * Each line gets one sweep of a soft comet in the direction of motion, then a pause, then the next sweep. The
  * sweep lasts the real orbital period, compressed: LEO 1.5 s, the Moon 3.7 s, Earth 5.5 s, Neptune 12 s, so

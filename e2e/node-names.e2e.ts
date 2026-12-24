@@ -5,6 +5,7 @@
  * unchanged by a name. Desktop and a 360 px phone (touch).
  */
 import { devices, expect, test, type Page } from './test';
+import { openWindow } from './windows';
 
 const BASE = process.env.SENDIT_BASE ?? 'http://localhost:4173';
 
@@ -28,6 +29,7 @@ async function withBurn(page: Page): Promise<void> {
     w.editor.addNode(Math.round(p.duration / 4), { kind: 'orbital', body: 'earth' }, [20, 0, 0]);
   });
   await settled(page);
+  await openWindow(page, 'burn');
   expect(errors).toEqual([]);
 }
 
@@ -39,6 +41,7 @@ async function renameFlow(page: Page, typeName: (text: string) => Promise<void>)
   const d0 = await digest(page);
   const p0 = await page.waitForFunction(() => new URLSearchParams(location.hash.slice(1)).get('p')).then((h) => h.jsonValue());
   const input = page.locator('input.node-name');
+  await page.locator('.node-detail > .ui-fold > summary').click(); // the name is under Details
   await expect(input).toBeVisible();
   await expect(input).toHaveAttribute('placeholder', 'Burn 1');
   await typeName('<b>TLI</b>');
@@ -53,10 +56,10 @@ async function renameFlow(page: Page, typeName: (text: string) => Promise<void>)
   expect(await hashP(page)).toBe(p0);
   // One undo step for the whole typing burst.
   await page.locator('input.node-name').blur();
-  await page.getByRole('button', { name: /^Undo/ }).click();
+  await page.locator('.topbar').getByRole('button', { name: /^Undo/ }).click();
   await expect.poll(() => page.evaluate(() => (window as any).sendit.store.get().nodeNames)).toEqual([]);
   await expect(input).toHaveValue('');
-  await page.getByRole('button', { name: /^Redo/ }).click();
+  await page.locator('.topbar').getByRole('button', { name: /^Redo/ }).click();
   await expect(input).toHaveValue('<b>TLI</b>');
   // Reload: kept (local storage and the link).
   await expect.poll(() => page.evaluate(() => localStorage.getItem('sendit.editor.v1') ?? '')).toContain('TLI');

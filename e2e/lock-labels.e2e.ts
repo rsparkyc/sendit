@@ -3,6 +3,7 @@
  * leave it there; right-click again unlocks it.
  */
 import { expect, test, type Page } from './test';
+import { allWindows, openWindow } from './windows';
 
 const BASE = 'http://localhost:4173';
 
@@ -45,6 +46,7 @@ async function open(page: Page, view: string): Promise<void> {
     w.editor.addNode(ap.t - s.plan.epoch, { kind: 'orbital', body: 'earth' }, [900, 0, 0]);
   });
   await settled(page);
+  await allWindows(page, false); // the label is clicked: it must not lie under one
   await look(page, view);
 }
 async function look(page: Page, view: string): Promise<void> {
@@ -136,7 +138,7 @@ test('lock and unlock without a right button; drag a label; no point, no arrow',
   test.setTimeout(300_000);
   await open(page, 'inertial');
   // From the Events list, by keyboard.
-  await page.getByRole('tab', { name: 'Events' }).click();
+  await openWindow(page, 'results');
   const ap = await marker(page, 'apoapsis');
   const key = await page.evaluate((t) => { const s = (window as any).sendit.store.get(); return `ev:${s.replay.result.events.findIndex((e: any) => e.kind === 'apoapsis' && e.body === 'earth' && Math.abs(e.t - s.plan.epoch - t) < 1)}`; }, ap.t);
   await page.evaluate((k) => { const w = (window as any).sendit; w.store.set({ selectedEvent: Number(k.slice(3)) }); }, key);

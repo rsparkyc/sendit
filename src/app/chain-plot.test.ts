@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chainFloor, dayStep, NX, NY, outlineField, plotWindow, slideWindow } from './chain-plot';
+import { chainFloor, dayStep, NX, NY, outlineField, plotWindow, slideView, slideWindow, windowFor, windowView } from './chain-plot';
 
 describe('chain plot windows', () => {
   it('opens around the dot with whole-day steps; closer zooms show finer steps', () => {
@@ -28,6 +28,34 @@ describe('chain plot windows', () => {
     const low = slideWindow(w, 9650, 5, 5);
     expect(low.y0).toBeGreaterThanOrEqual(5);
     expect(low.y0).toBeLessThan(5 + low.sy);
+  });
+
+  it('zoomed axes get the finest whole-day grid that covers them, kept while it still does', () => {
+    const w = plotWindow(9650, 400, 300, 'closer', 5);
+    expect(windowFor(windowView(w), w, 5)).toBe(w);
+    for (const len of [21, 40.5, 63, 90.2, 200, 777, 1512]) {
+      for (const at of [9000.3, 9011.9, 9500]) {
+        const v = { x: [at, at + len], y: [30.4, 30.4 + len] } as const;
+        const n = windowFor(v, w, 5);
+        const [nx, ny] = [windowView(n).x, windowView(n).y];
+        expect(Number.isInteger(n.x0) && Number.isInteger(n.y0) && Number.isInteger(n.sx) && Number.isInteger(n.sy)).toBe(true);
+        expect([nx[0] <= v.x[0], nx[1] >= v.x[1], ny[1] >= v.y[1]]).toEqual([true, true, true]);
+        expect(n.y0).toBeGreaterThanOrEqual(5);
+        expect(n.y0).toBeLessThanOrEqual(Math.max(30.4, 5 + n.sy));
+        expect((NX - 1) * n.sx).toBeLessThan(Math.max(64, 2 * len + 2 * n.sx));
+        expect(windowFor({ x: [v.x[0] + 0.01, v.x[1]], y: v.y }, n, 5)).toBe(n);
+      }
+    }
+  });
+
+  it('zoomed axes go to a dot that moved out of them, no farther than needed', () => {
+    const v = { x: [9000, 9063], y: [100, 163] } as const;
+    expect(slideView(v, 9030, 130, 5)).toBe(v);
+    const s = slideView(v, 9100, 50, 5);
+    expect(s.x[1] - s.x[0]).toBeCloseTo(63, 9);
+    expect(s.x[1]).toBeCloseTo(9105, 9);
+    expect(s.y[0]).toBeCloseTo(45, 9);
+    expect(slideView(v, 9030, 6, 5).y[0]).toBe(5);
   });
 
   it('shared scale starts at the cheapest flyable cell; the outline leaves out flybys that are too low', () => {

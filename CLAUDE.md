@@ -65,6 +65,16 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
   none of it scored. Whether new code belongs in Rust or TypeScript is decided in
   `docs/rust-and-typescript.md`: follow it, and update it (with reasons) before moving code across the boundary.
 
+## Interface rules
+
+- **Map first.** If a change can be shown on the map, show it there before adding a control or a number.
+- **Color belongs to the flight** (orbits, burns, warnings, plot data, how it ends). Menus, windows and buttons are gray.
+- **One kind of window:** `layout.addWindow`, with `window.css`'s variables and `ui-` controls, and a button in
+  `tools.ts`. Long tails go in a fold (`keptFold`, `panelFold`) that says on its line what is in it. Selecting
+  something on the map opens no window.
+- **One list of numbers:** what the app shows about the flight comes from the readouts registry (`readouts.ts`).
+  A new feature adds readouts there rather than a new panel.
+
 ## Running things locally
 
 - Dev server: `pnpm dev`. Checks: `pnpm typecheck`, `pnpm test`.

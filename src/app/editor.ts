@@ -358,14 +358,14 @@ export class Editor {
       return;
     }
     const dv: Vec3 = [...shown];
-    dv[axis] = roundTo(dv[axis] + delta, Math.abs(delta));
+    dv[axis] = tidy(dv[axis] + delta);
     this.setDv(i, dv, `dv:${i}:${axis}`);
   }
 
   nudgeTime(i: number, delta: number): void {
     const n = nodesOf(this.plan)[i]?.node;
     if (!n) return;
-    this.updateNode(i, { t: roundTo(n.t + delta, Math.abs(delta)) }, `t:${i}`);
+    this.updateNode(i, { t: tidy(n.t + delta) }, `t:${i}`);
   }
 
   removeNode(i: number): void {
@@ -434,9 +434,7 @@ export class Editor {
   }
 }
 
-/** Round x to a multiple of step / 100 so repeated nudges do not accumulate float noise in the display. */
-function roundTo(x: number, step: number): number {
-  if (!(step > 0)) return x;
-  const q = step / 100;
-  return Math.round(x / q) * q;
+/** Without the float noise that repeated steps leave (a millionth of a m/s or a second); a step changes no other digit of the value. */
+function tidy(x: number): number {
+  return Math.round(x * 1e6) / 1e6;
 }

@@ -14,20 +14,21 @@ import { coreModule } from './core-module';
 import { installAscentCore, sandboxSpheres } from './core-ascent';
 import { ATMOSPHERE_HEIGHT } from '../mission/world';
 import { LiveEvents, previewEvents } from './live-events';
-import { afterEdit, clearOf, follow, identify, loadLocks, sameLock, saveLocks, whichOne, type Lock, type LockPoint, type Rect, type Span } from './locks';
+import { afterEdit, clearOf, follow, identify, loadLocks, sameLock, saveLocks, whichOne, within, type Lock, type LockPoint, type Rect, type Span } from './locks';
 import { LockLabels } from './lock-labels';
 import { lostPeriapsis, periapsisRadius, withChange, type ApsisHeight } from './drag-change';
 import type { TrajectoryEvent } from './mission-layer';
 import './style.css';
 import './window.css';
 import './planner.css';
+import './nodes.css';
 import { deriveMeta } from './body-meta';
 import { OrbitCamera } from './camera';
 import { Editor } from './editor';
 import { bodyName, groundSpeedText, CraftPanel, DV_LEVELS, T_LEVELS, EventsPanel, MissionPanel, NodesPanel, ResultsPanel, StartPanel, type UiContext } from './editor-ui';
 import { listEvents, thinEvents, isApsis, eventMarker, eventExplain, eventWords, type ListedEvent } from './events-view';
 import { chooseApsides, type ApsisChoice, type ApsisWhy } from './apsides';
-import { crossingsNear, planeCrossings, type PlaneCrossing, type RelSample } from './plane-nodes';
+import { crossingsJob, crossingsNear, type PlacedCrossings, type PlaneCrossing } from './plane-nodes';
 import { drawnEnd, defaultDiscRadius, loadViewSettings, orbitsAnimated } from './view-settings';
 import { bodyGlow, GLOW_QUICK, glowParts, OrbitGlow, trajectoryGlow, type LineGlow } from './orbit-glow';
 import { ViewOptions } from './view-ui';
@@ -43,6 +44,9 @@ import { LAGRANGE_NAMES, lagrangeDescription, lagrangePair, lagrangePoints } fro
 import { Hud, type Readout } from './hud';
 import { bodyOrientation, displayPole } from './orientation';
 import { Layout } from './layout';
+import { panelFold } from './folds';
+import { ReadoutsPanel } from './readouts-ui';
+import { TOOLS } from './tools';
 import { installTapLayer } from './tap';
 import { LeaderboardPanel } from './leaderboard-ui';
 import { MapInput } from './map-input';
@@ -68,12 +72,14 @@ import { MAP, stageStyle } from './palette';
 import { siteShort } from './numfmt';
 import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
-import { anchorRuns, anchorSegments, bodyPath, boundOf, coneFill, CONE_FILL_RINGS, frameAt, pathArc, refineRuns, trajectoryPath, type AnchoredSegment, type Bound, type ConeMesh, type FrameContext, type FramePath } from './paths';
+import { nearestSample, pathBlocks, type PathBlocks } from './path-pick';
+import { anchorRuns, anchorSegments, bodyPath, boundOf, coneFill, CONE_FILL_RINGS, frameAt, pathArc, refineRuns, trajectoryPath, trajectoryPathJob, type AnchoredSegment, type Bound, type ConeMesh, type FrameContext, type FramePath, type SlicedJob } from './paths';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
 import { PlannerWindow } from './planner-ui';
 import { ReplayClient } from './replay-client';
+import { plansPart, validPart } from './replay-trim';
 import { COAST_LEG, LEG_REVS, bestEstimate, brightEnd, cutSamples, flownOpacity, positionSpread, revolutionTimes, spreadOf, legRings, legsFrom, splitFlight, splitPath, vertexAt, type BandLeg, type PathSplit } from './ahead';
 import { coreReports } from './core-report';
 import { SceneView, UNIT } from './scene';
@@ -210,7 +216,8 @@ const canvas = document.getElementById('view') as HTMLCanvasElement;
 const overlay = document.getElementById('labels') as HTMLElement;
 const hudRoot = document.getElementById('hud') as HTMLElement;
 installTapLayer(); // every button-like control acts once per clean touch tap, even when the browser drops its click
-const layout = new Layout(hudRoot);
+// A first visit shows the readouts and, under them, the mission; whatever opens keeps clear of the body in focus and the selected burn.
+const layout = new Layout(hudRoot, ['readouts', 'mission'], () => mapKeepsClear());
 document.documentElement.classList.toggle('touch', matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -372,14 +379,15 @@ const hud = new Hud(
       { label: 'J2000', t: 0 },
     ],
     spacecraftName: 'Spacecraft',
+    edits: editor,
+    openResults: () => layout.openWindow('results'),
     togglePlay: () => togglePlay(),
     status: (s) => statusOf(s, bodyName, (id) => (orbitSrc ? orbitAbout(orbitSrc, s.t, id, 'equator') : null)),
   },
 );
 // Full screen (#79): a topbar button where the Fullscreen API exists, else (iOS Safari) an Add to Home Screen hint.
 const fullscreenBtn = createFullscreenButton();
-// In the clock row, which has room on a phone: at the topbar's end it wrapped onto a row of its own there.
-if (fullscreenBtn) (layout.topbar.querySelector('.tb-clock') ?? layout.topbar).append(fullscreenBtn);
+if (fullscreenBtn) layout.topbar.append(fullscreenBtn);
 maybeShowInstallHint(hudRoot, layout.topbar);
 
 const tmpState = new Float64Array(6);
@@ -527,7 +535,7 @@ function failureKinds(): readonly EventKind[] {
 }
 
 const planner = new PlannerWindow(store, editor, eph, pool, layout, (i) => { burnToShow = i; viewDirty = true; });
-const nodesPanel = new NodesPanel(ui);
+const nodesPanel = new NodesPanel(ui, planner.aim);
 const eventsPanel = new EventsPanel(ui, () => ({ failureKinds: failureKinds(), targets: eventTargets(), dominant: (t: number) => dominantBody(t - store.get().plan.epoch) }));
 /** Bodies whose closest approach counts as an encounter: the mission's objective bodies, the node-plane target. */
 function eventTargets(): string[] {
@@ -539,14 +547,6 @@ function eventTargets(): string[] {
 const leaderboard = new LeaderboardPanel(store, editor);
 hudRoot.append(leaderboard.dialog);
 hud.addStatusAction(leaderboard.barSubmit);
-// One instance of each panel; the layout puts it in a dock (wide) or a tab (side / sheet).
-layout.add(hud.timePanel, 'time', 'left');
-layout.add(new MissionPanel(ui, leaderboard.missionSubmit).root, 'mission', 'left');
-layout.add(new ResultsPanel(ui).root, 'results', 'left');
-layout.add(leaderboard.root, 'results', 'left');
-layout.add(new StartPanel(ui).root, 'start', 'left');
-layout.add(new VehiclePanel(ui).root, 'vehicle', 'left');
-layout.add(new CraftPanel(ui).root, 'vehicle', 'left');
 const viewSettings = loadViewSettings();
 setDistanceMode(viewSettings.distances);
 setTimeMode(viewSettings.timeMode);
@@ -573,10 +573,6 @@ const viewOptions = new ViewOptions(store, editor, viewSettings, () => {
   trajectoryDirty = true; // the drawn span splits the lines ahead and sets the glow's pulses
   orbitPanel?.schedule();
 });
-layout.add(hud.viewPanel, 'view', 'right');
-layout.add(viewOptions.root, 'view', 'right');
-layout.add(nodesPanel.root, 'nodes', 'right');
-layout.add(eventsPanel.root, 'events', 'right');
 const orbitMass = (t: number): number => {
   const r = bestEstimate(store.get());
   if (!r) return NaN;
@@ -602,9 +598,31 @@ const orbitPanel: OrbitPanel = new OrbitPanel(store, orbitSrc = {
   orientation: (center, t, out) => bodyOrientation(center, t, out),
   stage: (tm) => { const p = store.get().plan; if (!(p.lowerStages?.length)) return null; const k = stageAt(p, tm); const row = stageRows(p)[k]; return row ? { tag: row.tag, name: row.name } : null; },
 });
-layout.add(orbitPanel.root, 'orbit', 'right');
-orbitPanel.onDetails = () => layout.showTab('orbit');
-layout.add(hud.infoPanel, 'view', 'right');
+orbitPanel.onDetails = () => layout.openWindow('orbit');
+
+// The windows and their buttons in the toolbar. Each panel is in one window, named after what it is about.
+const readouts = new ReadoutsPanel(() => ({ s: store.get(), orbit: orbitPanel.last, frame: hud.shown, shownDv: (i) => editor.shownDv(i) }));
+orbitPanel.onOrbit = () => readouts.update();
+store.subscribe(() => readouts.update());
+const startPanel = new StartPanel(ui);
+startPanel.lengthSlot.append(viewOptions.flightLength);
+const page = (...parts: HTMLElement[]) => el('div', { className: 'win-page' }, ...parts);
+const missionPanel = new MissionPanel(ui, leaderboard.missionSubmit);
+layout.addWindow('mission', 'Mission', missionPanel.root, {
+  // As wide as the readouts above it; wider for a mission with variants, whose picker says what each one flies.
+  size: { get w() { return missionById(store.get().missionId)?.variants?.length ? 356 : 280; }, h: 700 },
+  fit: true, side: 'right', tools: [missionPanel.resetBtn],
+});
+store.subscribe((s, p) => { if (s.missionId !== p.missionId) layout.arrange(); });
+layout.addWindow('launch', 'Launch', startPanel.root, { size: { w: 340, h: 760 }, fit: true });
+layout.addWindow('vehicle', 'Vehicle', page(new VehiclePanel(ui).root, panelFold('vehicle-craft', new CraftPanel(ui).root, true)), { size: { w: 360, h: 760 }, fit: true });
+layout.addWindow('burn', 'Burn', nodesPanel.root, { size: { w: 380, h: 2000 }, min: { w: 300, h: 140 }, fit: true });
+layout.addWindow('readouts', 'My readouts', readouts.root, { size: { w: 280, h: 560 }, fit: true, side: 'right', tools: [readouts.chooseBtn], opened: () => readouts.opened() });
+readouts.onResize = () => layout.arrange(); // (the windows below make room)
+layout.addWindow('orbit', 'Orbit', orbitPanel.root, { size: { w: 360, h: 640 }, fit: true, side: 'right' });
+layout.addWindow('results', 'Results', page(new ResultsPanel(ui).root, panelFold('results-events', eventsPanel.root, true), leaderboard.root), { size: { w: 360, h: 760 }, fit: true, side: 'right' });
+layout.addWindow('map', 'Map', page(hud.viewPanel, viewOptions.root, panelFold('map-frame', hud.infoPanel), panelFold('map-time', hud.timePanel), panelFold('map-perf', hud.perfPanel)), { size: { w: 340, h: 760 }, fit: true, side: 'right' });
+for (const t of TOOLS) layout.addTool(t.id === 'planner' ? { ...t, open: () => planner.open() } : t);
 const timeline = new Timeline(store, {
   events: () => listed.filter((x) => !x.distant).map((x) => ({ t: x.ev.t, label: eventMarker(x, bodyName), words: eventWords(x, bodyName), kind: x.failure ? 'failure' : x.role === 'closest' ? 'closest' : 'event' })),
   crossings: () => (viewSettings.showNodes ? crossings.map((c) => ({ t: c.t, ascending: c.ascending, words: `${c.ascending ? 'Ascending' : 'Descending'} node (crosses ${crossingLabel})` })) : []),
@@ -616,10 +634,11 @@ const timeline = new Timeline(store, {
     const p = store.get().plan;
     return p.epoch + snapSeparationTime(p.burns, Math.round(t - p.epoch), Math.round(last - p.epoch), simulationStartOffset(p.start), p.duration);
   },
-  selectSeparation: (j) => { const p = store.get().plan; const sp = p.separations?.[j]; store.set({ selectedSeparation: j, selectedNode: null, ...(sp ? { t: p.epoch + sp.time, paused: true, loadingTarget: p.epoch + sp.time } : {}) }); layout.showTab('nodes'); },
+  selectSeparation: (j) => { const p = store.get().plan; const sp = p.separations?.[j]; store.set({ selectedSeparation: j, selectedNode: null, ...(sp ? { t: p.epoch + sp.time, paused: true, loadingTarget: p.epoch + sp.time } : {}) }); },
+  openBurn: () => layout.openWindow('burn'),
 });
 layout.bottom.prepend(timeline.root);
-// Above the timeline: the orbit at the cursor as one line (wide mode; CSS hides it elsewhere) and the map legend.
+// Above the timeline: the orbit at the cursor as one line, and the map legend.
 const clockBar = new ClockBar(store, {
   lookAtNow: () => lookAt(nowT(store.get())),
   rewind: () => rewindTo(store.get().t - store.get().plan.epoch),
@@ -628,23 +647,11 @@ const clockBar = new ClockBar(store, {
 });
 layout.bottom.prepend(clockBar.root);
 const legend = new MapLegend(store);
-const mapStrip = el('div', { className: 'map-strip' }, orbitPanel.strip, legend.root);
-layout.bottom.prepend(mapStrip);
-// Phones and tablets: the legend lives in the View tab (no map area spent on it); on a desktop, beside the timeline.
-const placeLegend = () => {
-  const target = layout.mode === 'wide' ? mapStrip : viewOptions.root;
-  if (legend.root.parentElement !== target) target.append(legend.root);
-};
-layout.onChange(placeLegend);
-placeLegend();
-// Selecting a node on a phone brings its editor up.
-store.subscribe((s, p) => {
-  if (s.selectedNode !== null && s.selectedNode !== p.selectedNode) layout.showTab('nodes');
-});
+layout.bottom.prepend(el('div', { className: 'map-strip' }, orbitPanel.strip, legend.root));
 
 let viewDirty = true;
 scene.sky.onLoad = () => { viewDirty = true; };
-/** Size the canvas and center the camera's focus in the part of the map no panel covers. */
+/** Size the canvas and center the camera's focus in the part of the map between the bars. */
 function resize(): void {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
@@ -847,6 +854,20 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
 /** The hash the app last read or wrote; anything else in the address bar is a navigation still to be handled. */
 let knownHash = location.hash;
 
+/** The events and crossings the timeline last drew its marks from. */
+let timelineMarks: [unknown, unknown] = [null, null];
+
+/** A burn is gone from the plan: of the flight shown, only what holds without it stays until the edited plan's replay is here (#134). */
+function burnDropped(): void {
+  replayClient.invalidate();
+  lastFullReplay = null;
+  const s = store.get();
+  const v = s.replay && validPart(s.replay, s.ahead, s.plan);
+  // (The coast "if the engine shut down now" of a burn that is firing has none of the later burns in it.)
+  store.set({ replay: v?.replay ?? null, ahead: v?.ahead ?? null, cut: v && s.cut && { ...s.cut, plan: s.plan }, spread: null, replayStatus: 'running' });
+  burnGone = true;
+}
+
 function planChanged(): void {
   const s = store.get();
   if (errorCount(planErrors(s.plan)) === 0) {
@@ -946,7 +967,10 @@ store.subscribe((s, p) => {
     const met = Math.max(simulationStartOffset(s.plan.start), Math.min(s.plan.duration, s.t - p.plan.epoch));
     store.set({ t: s.plan.epoch + met, loadingTarget: s.plan.epoch + met });
   }
-  if (s.plan !== p.plan || s.missionId !== p.missionId) planChanged();
+  if (s.plan !== p.plan || s.missionId !== p.missionId) {
+    if (s.missionId === p.missionId && s.plan.burns.length < p.plan.burns.length) burnDropped();
+    planChanged();
+  }
   else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.aims !== p.aims) saveSoon();
   if (s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround) markersDirty = true;
   if (s.selectedEvent !== p.selectedEvent || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation) markersDirty = true;
@@ -1043,12 +1067,17 @@ function placeTapPop(x: number, y: number): void {
   const W = window.innerWidth;
   const H = window.innerHeight;
   const pw = tapPop.offsetWidth || Math.min(300, W - 16);
-  tapPop.style.left = `${Math.max(8, Math.min(W - pw - 8, x - pw / 2))}px`;
   // Never over the picked point (a second click there must reach the map): above it, or below if no room.
   const h = tapPop.offsetHeight || 80;
   const above = y - h - 20;
   const top = above >= 60 ? above : y + 20;
-  tapPop.style.top = `${Math.max(8, Math.min(H - h - 8, top))}px`;
+  // Clear of the open windows too; with no room for that, of as many as there is, those in front first.
+  const point = { x: x - 8, y: y - 8, w: 16, h: 16 }, wins = layout.windowRects();
+  let at: Rect;
+  do at = clearOf({ x: x - pw / 2, y: top, w: pw, h }, [point, ...wins], { x: 8, y: 8, w: W - 16, h: H - 16 }, 4, 600);
+  while (wins.some((o) => at.x < o.x + o.w && o.x < at.x + at.w && at.y < o.y + o.h && o.y < at.y + at.h) && wins.pop());
+  tapPop.style.left = `${at.x}px`;
+  tapPop.style.top = `${at.y}px`;
 }
 
 const mapInput = new MapInput(canvas, {
@@ -1123,7 +1152,7 @@ function candidatesAt(x: number, y: number, touch: boolean, withBodies: boolean,
   return out;
 }
 
-/** Double click / double tap: focus what is under the pointer (precedence in pick.ts). Never adds or removes anything. */
+/** Double click / double tap: focus what is under the pointer (precedence in pick.ts); a burn or separation also opens the Burn window. Never adds or removes anything. */
 function focusAt(x: number, y: number, touch: boolean, preferKey?: string): void {
   hideTapPop();
   const c = pickTarget(candidatesAt(x, y, touch, true, preferKey));
@@ -1134,6 +1163,7 @@ function focusAt(x: number, y: number, touch: boolean, preferKey?: string): void
     const t = markerTime(c.key);
     if (c.key.startsWith('node:') || c.key.startsWith('burn:')) store.set({ selectedNode: Number(c.key.split(':')[1]) });
     if (c.key.startsWith('sep:')) store.set({ selectedSeparation: Number(c.key.slice(4)), selectedNode: null });
+    if (/^(node|burn|sep):/.test(c.key)) layout.openWindow('burn');
     if (c.key.startsWith('ev:')) store.set({ selectedEvent: Number(c.key.slice(3)) });
     if (t !== null) focusCraftAt(t);
   } else if (c.kind === 'site') {
@@ -1187,7 +1217,27 @@ function focusSite(key: string): void {
   viewDirty = true;
 }
 
-/** The part of the map no dock covers, client px. (`freeRect` gives margins.) */
+/** Screen disc (client px) of body i this frame, or null. */
+function bodyDisc(i: number): { x: number; y: number; r: number } | null {
+  const pr = { x: 0, y: 0 };
+  if (i < 0 || !scene.project(lastFramePos, 3 * i, camera.position, pr)) return null;
+  const d = Math.hypot(lastFramePos[3 * i] - camera.position[0], lastFramePos[3 * i + 1] - camera.position[1], lastFramePos[3 * i + 2] - camera.position[2]);
+  const rc = canvas.getBoundingClientRect();
+  return { x: pr.x + rc.left, y: pr.y + rc.top, r: scene.pixelRadius(BODIES[i].radius, d) };
+}
+/**
+ * What a window that opens by itself should leave in view: the middle of the map with the body in focus (as large as it is
+ * drawn, up to a third of the free width and height: zoomed in, it is everywhere), and the selected burn with its handles.
+ */
+function mapKeepsClear(): Rect[] {
+  const f = freeMap(), i = store.get().selectedNode;
+  const r = Math.max(60, Math.min(f.w / 6, f.h / 3, (store.get().focus >= 0 && bodyDisc(store.get().focus)?.r) || 0) + 12);
+  const out: Rect[] = [{ x: f.x + f.w / 2 - r, y: f.y + f.h / 2 - r, w: 2 * r, h: 2 * r }];
+  const g = i === null ? undefined : nodeGeom.get(i), at = { x: 0, y: 0 };
+  if (g && scene.project(g.pos, 0, camera.position, at)) out.push({ x: at.x - 90, y: at.y - 90, w: 180, h: 180 });
+  return out;
+}
+/** The part of the map between the bars, client px. (`freeRect` gives margins.) */
 function freeMap(): Rect {
   const f = layout.freeRect();
   return { x: f.left, y: f.top, w: window.innerWidth - f.left - f.right, h: window.innerHeight - f.top - f.bottom };
@@ -1238,22 +1288,19 @@ function pickTrajectory(x: number, y: number, radius = 14): number | null {
   const rect = canvas.getBoundingClientRect();
   const px = x - rect.left;
   const py = y - rect.top;
-  let best = radius * radius;
-  let bestT: number | null = null;
+  if (pickBlocks?.path !== path) pickBlocks = { path, blocks: pathBlocks(path.points) };
   const pr = { x: 0, y: 0 };
-  for (let i = 0; i < path.times.length; i++) {
-    if (!scene.project(path.points, 3 * i, camera.position, pr)) continue;
-    const d2 = (pr.x - px) ** 2 + (pr.y - py) ** 2;
-    // Far-side points hidden behind a body are not hit-testable.
-    if (d2 < best && !behindBody(path.points, 3 * i)) {
-      best = d2;
-      bestT = path.times[i];
-      pickScreen.x = pr.x + rect.left;
-      pickScreen.y = pr.y + rect.top;
-    }
-  }
-  return bestT === null ? null : bestT - store.get().plan.epoch;
+  // Far-side points hidden behind a body are not hit-testable.
+  const i = nearestSample(pickBlocks.blocks, path.times.length, scene.pickView(camera.position), px, py, radius, pr,
+    (k) => scene.project(path.points, 3 * k, camera.position, pr), (k) => behindBody(path.points, 3 * k));
+  if (i < 0) return null;
+  scene.project(path.points, 3 * i, camera.position, pr);
+  pickScreen.x = pr.x + rect.left;
+  pickScreen.y = pr.y + rect.top;
+  return path.times[i] - store.get().plan.epoch;
 }
+/** The drawn path in blocks (path-pick.ts), made at the first look for a point on it. */
+let pickBlocks: { path: FramePath; blocks: PathBlocks } | null = null;
 const pickScreen = { x: 0, y: 0 };
 
 /** Client position of the drawn line at sample `f` (fractional: on the straight line between two samples), or null (off camera, or hidden behind a body with `visibleOnly`). */
@@ -1456,7 +1503,7 @@ function togglePlay(): void {
   fireNext = false;
   if (!s.paused) return store.set({ paused: true });
   if (flightOver(s, bestEstimate(s))) return store.set({ paused: false });
-  if (errorCount(planErrors(s.plan)) > 0) return store.set({ notice: 'Fix the plan\'s errors (see the nodes / start panels) before flying on.' });
+  if (errorCount(planErrors(s.plan)) > 0) return store.set({ notice: 'Fix the plan\'s errors (see Burn and Launch) before flying on.' });
   if (s.plan.model !== PHYSICS_MODEL || s.plan.data !== fingerprint) return store.set({ notice: versionNotice(s.plan, fingerprint, 'saved') });
   hideTapPop();
   const t = nowT(s);
@@ -1635,6 +1682,27 @@ let trajectoryDirty = false;
 let trajectoryCoverage = -1;
 let trajectoryClipped = false;
 let trajectoryPathCache: FramePath | null = null;
+/** What a path was made from: the flight (null: only part of one is left, see cutTrajectory) and its plan, the frame, the plan's epoch (the frames' poles) and the ephemeris there was. */
+interface PathSource { trajectory: Trajectory | null; plan: MissionPlan; frame: FrameSpec; epoch: number; coverage: number }
+/** What trajectoryPathCache was made from. */
+let pathSource: PathSource | null = null;
+/**
+ * The trajectory's path being made over several frames: a parking orbit flown for years has millions of samples, and
+ * all of them in one frame froze the page for seconds. The line before it stays drawn meanwhile.
+ */
+let pathJob: { job: SlicedJob<FramePath>; source: PathSource; t0: number } | null = null;
+/**
+ * Longest a frame spends on the path, and on the plane crossings after it, ms: the frame a new one is started in (most flights are
+ * done in it, at once), and each one after.
+ */
+const FIRST_SLICE_MS = 40;
+const SLICE_MS = 10;
+/** The path or the crossings of the flight shown are not all on the map yet. */
+/** A burn has been deleted: what the map still shows of a flight through it goes in the next frame, though the new line and nodes may take longer (#134). */
+let burnGone = false;
+/** Tests: keep the path, or the crossings, from being worked out, as if they took forever. */
+let linesHeld: 'path' | 'nodes' | null = null;
+const linesPending = (): boolean => trajectoryDirty || pathJob !== null || crossingsDirty || crossingWork !== null;
 let markersDirty = true;
 
 interface Marker {
@@ -1668,7 +1736,7 @@ function pathSpan(i: number, frame: FrameSpec): number {
   return JULIAN_YEAR;
 }
 
-/** Orbit-line visibility per body: the View tab's overrides over the auto rule (orbit-lines.ts). */
+/** Orbit-line visibility per body: the Map window's overrides over the auto rule (orbit-lines.ts). */
 const PARENTS = meta.map((m) => m.parent);
 function pathVisibility(frame: FrameSpec): boolean[] {
   const s = store.get();
@@ -1727,7 +1795,7 @@ function invalidatePaths(): void {
   trajectoryDirty = true;
 }
 
-// The glow traveling along the orbit lines (orbit-glow.ts): "Animate orbits" in the View tab.
+// The glow traveling along the orbit lines (orbit-glow.ts): "Animate orbits" in the Map window.
 const orbitGlow = new OrbitGlow(scene.glow);
 let glowOn = false;
 function applyGlow(): void {
@@ -1792,27 +1860,100 @@ let flownRevs: number[] = [];
 /** Tests: how the path is split, and how bright its flown part away from the cursor and each burn arc are. */
 let pathShown: { split: PathSplit; flown: number; arcs: number[] } | null = null;
 
-/** Rebuild the trajectory, burn arcs and markers in the current frame. */
-function rebuildTrajectory(frame: FrameSpec): void {
-  const s = store.get();
-  const r = bestEstimate(s);
-  trajectoryCoverage = coverageVersion;
-  bandDirty = true;
-  legBright.clear();
+/** Take the trajectory off the map. */
+function clearTrajectory(): void {
+  scene.setTrajectory(null);
+  scene.setPlanned([], []);
+  scene.setCoast([], []);
+  orbitGlow.set(n, null);
+  scene.setBurnArcs(null);
+  trajectoryPathCache = null;
+  pathSource = null;
+  markers = [];
+  apsides = [];
+  apsisMarkers = [];
+}
+
+/** Rebuild the trajectory, burn arcs and markers in the current frame: at once, or (pathJob) over the next frames if that takes past `deadline`. */
+function rebuildTrajectory(frame: FrameSpec, deadline: number): void {
+  const r = bestEstimate(store.get());
   if (!r || !trajectory || trajectory.n < 2) {
-    scene.setTrajectory(null);
-    scene.setPlanned([], []);
-    scene.setCoast([], []);
-    orbitGlow.set(n, null);
-    scene.setBurnArcs(null);
-    trajectoryPathCache = null;
-    markers = [];
-    apsides = [];
-    apsisMarkers = [];
+    pathJob = null;
+    trajectoryCoverage = coverageVersion;
+    bandDirty = true;
+    legBright.clear();
+    clearTrajectory();
+    crossingsDirty = true; // no flight, no nodes
     return;
   }
-  const path = trajectoryPath(ctx, frame, trajectory);
-  trajectoryClipped = path.times.length < trajectory.n;
+  const source: PathSource = { trajectory, plan: r.plan, frame, epoch: store.get().plan.epoch, coverage: coverageVersion };
+  const same = (x: PathSource) => x.trajectory === source.trajectory && x.frame === frame && x.epoch === source.epoch;
+  // Only how the line is drawn has changed: the path itself is there already, or on its way.
+  if (trajectoryPathCache && pathSource && same(pathSource) && (!trajectoryClipped || pathSource.coverage === coverageVersion)) {
+    pathJob = null;
+    drawTrajectory(frame, trajectoryPathCache);
+    rebuildMarkers(frame);
+    return;
+  }
+  if (!pathJob || !same(pathJob.source)) {
+    const pole = (b: number, out: Float64Array) => displayPole(b, source.epoch, out);
+    pathJob = { job: trajectoryPathJob({ ...ctx, pole }, frame, trajectory), source, t0: performance.now() };
+  }
+  if (stepTrajectory(deadline)) {
+    rebuildMarkers(frame);
+    return;
+  }
+  // A line drawn in another frame must not stay in this one (as in invalidatePaths), nor what a deleted burn led to.
+  if (pathSource && pathSource.frame !== frame) clearShown();
+  else if (burnGone) {
+    cutTrajectory(frame, r.plan);
+    rebuildMarkers(frame);
+    return;
+  }
+  markersDirty = true; // next frame
+}
+/** Take the line and its band off the map while the new ones are being made. */
+function clearShown(): void {
+  clearTrajectory();
+  scene.setBand(null);
+  bandShown = null;
+  if (cutShown(store.get())) cutDraw = null; // the purple line went too: drawCut draws it again
+}
+/** Of the line on the map, keep only the stretch that plan `next` flies too. */
+function cutTrajectory(frame: FrameSpec, next: MissionPlan): void {
+  const path = trajectoryPathCache;
+  const source = pathSource;
+  clearShown();
+  const part = source && plansPart(source.plan, next);
+  if (!path || !source || !part) return;
+  const last = vertexAt(path.times, next.epoch + part.t);
+  if (last < 1) return;
+  pathSource = { ...source, trajectory: null, plan: next };
+  drawTrajectory(frame, { points: path.points.subarray(0, 3 * last + 3), times: path.times.subarray(0, last + 1) });
+}
+
+/** Work on the path until `deadline`, and draw it once it is done (true). */
+function stepTrajectory(deadline: number): boolean {
+  if (linesHeld === 'path') return false;
+  const work = pathJob!;
+  const path = work.job.step(deadline);
+  if (!path) return false;
+  pathJob = null;
+  pathSource = work.source;
+  trajectoryCoverage = work.source.coverage;
+  trajectoryClipped = path.times.length < work.source.trajectory!.n;
+  if (work.source.coverage !== coverageVersion) markersDirty = true;
+  drawTrajectory(work.source.frame, path);
+  return true;
+}
+
+/** Draw the trajectory along its path, with its burn arcs. */
+function drawTrajectory(frame: FrameSpec, path: FramePath): void {
+  const s = store.get();
+  const r = bestEstimate(s);
+  if (!r || !trajectory) return;
+  bandDirty = true;
+  legBright.clear();
   trajectoryPathCache = path;
   updateDrawn();
   const glow = glowOn ? craftGlow(path) : null;
@@ -1881,7 +2022,6 @@ function rebuildTrajectory(frame: FrameSpec): void {
   });
   scene.setBurnArcs(arcs);
   crossingsDirty = true;
-  rebuildMarkers(frame);
 }
 
 /** Longest a frame spends on a band being refined, ms. */
@@ -2090,59 +2230,103 @@ function nodeCenter(): number {
   const c = frameCenter(store.get().frame);
   return c ?? home;
 }
-function computeCrossings(): void {
-  crossingsDirty = false;
-  locksDirty = true;
+/** The crossings being worked out over several frames (as pathJob); the ones before stay up meanwhile. */
+let crossingWork: { job: SlicedJob<PlacedCrossings>; done: (x: PlacedCrossings) => void } | null = null;
+/** The frame crossingPos is in. */
+let crossingFrame: FrameSpec | null = null;
+/** The plan whose flight's they are. */
+let crossingPlan: MissionPlan | null = null;
+function clearCrossings(): void {
   crossings = [];
   crossingPos = [];
+  locksDirty = true;
+}
+/** Of the crossings on the map, keep only those that the plan now shown flies through too (a burn was deleted). */
+function cutCrossings(): void {
+  const next = bestEstimate(store.get())?.plan;
+  const part = next && crossingPlan && plansPart(crossingPlan, next);
+  if (!next || !part) return clearCrossings();
+  const n = crossings.filter((c) => c.t <= next.epoch + part.t).length;
+  crossings = crossings.slice(0, n);
+  crossingPos = crossingPos.slice(0, n);
+  crossingPlan = next;
+  locksDirty = true;
+}
+/** Work on the crossings until `deadline`; the new ones replace the old once all are there. */
+function stepCrossings(deadline: number): void {
+  if (linesHeld === 'nodes') return;
+  const x = crossingWork!.job.step(deadline);
+  if (!x) return;
+  const { done } = crossingWork!;
+  crossingWork = null;
+  done(x);
+}
+function computeCrossings(deadline: number): void {
+  crossingsDirty = false;
+  crossingWork = null;
   const r = bestEstimate(store.get());
   const center = nodeCenter();
   crossingCenter = center;
   const plane = viewSettings.nodePlane;
   const target = plane === 'equator' || plane === 'ecliptic' ? -1 : bodyIndex(plane);
-  crossingLabel = plane === 'ecliptic' ? 'the ecliptic' : plane === 'equator' || target === center ? `${BODIES[center].name}'s equator` : `${BODIES[target]?.name ?? plane}'s orbital plane`;
+  const label = plane === 'ecliptic' ? 'the ecliptic' : plane === 'equator' || target === center ? `${BODIES[center].name}'s equator` : `${BODIES[target]?.name ?? plane}'s orbital plane`;
   const usePlane = target === center ? 'equator' : plane;
-  if (!r || !trajectory || !(viewSettings.showNodes || locks.some((l) => l.lock.kind === 'asc' || l.lock.kind === 'desc'))) return;
+  if (!r || !trajectory || !(viewSettings.showNodes || locks.some((l) => l.lock.kind === 'asc' || l.lock.kind === 'desc'))) {
+    crossingLabel = label;
+    clearCrossings();
+    return;
+  }
+  const tr = trajectory;
   const R = soi.get(BODIES[center].id) ?? Infinity;
   const bp = new Float64Array(3 * n);
   const bv = new Float64Array(3 * n);
   // Only the bodies the plane needs, put where evaluate would.
   const need = target >= 0 && target !== center ? [center, target] : [center];
   const np = new Float64Array(6), nv = new Float64Array(6);
-  const d = trajectory.data;
-  let run: RelSample[] = [];
-  const flush = () => {
-    if (run.length > 1) crossings.push(...planeCrossings(run));
-    run = [];
-  };
-  for (let i = 0; i < trajectory.n; i++) {
+  const d = tr.data;
+  const sampleAt = (i: number) => {
     const o = i * SAMPLE_STRIDE;
     const t = d[o];
-    if (!eph.evaluateBodies(t, need, np, nv)) { flush(); continue; }
+    if (!eph.evaluateBodies(t, need, np, nv)) return null;
     for (let j = 0; j < need.length; j++) for (let k = 0; k < 3; k++) { bp[3 * need[j] + k] = np[3 * j + k]; bv[3 * need[j] + k] = nv[3 * j + k]; }
     const rel = [d[o + 1] - bp[3 * center], d[o + 2] - bp[3 * center + 1], d[o + 3] - bp[3 * center + 2], d[o + 4] - bv[3 * center], d[o + 5] - bv[3 * center + 1], d[o + 6] - bv[3 * center + 2]];
     const nrm = [0, 0, 0];
-    if (Math.hypot(rel[0], rel[1], rel[2]) > R || !planeNormalAt(center, usePlane, t, bp, bv, nrm)) { flush(); continue; }
-    run.push({ t, s: rel, n: nrm });
-  }
-  flush();
+    if (Math.hypot(rel[0], rel[1], rel[2]) > R || !planeNormalAt(center, usePlane, t, bp, bv, nrm)) return null;
+    return { t, s: rel, n: nrm };
+  };
   // Positions in the current frame (on the drawn path).
   const frame = store.get().frame;
   const scratch = { pos: new Float64Array(3 * n), vel: new Float64Array(3 * n), fs: newFrameState() };
   const st = new Float64Array(6);
-  crossingPos = crossings.map((c) => {
-    if (!stateAt(trajectory!, c.t, st)) return null;
+  const place = (c: PlaneCrossing) => {
+    if (!stateAt(tr, c.t, st)) return null;
     const f = frameAt(ctx, frame, c.t, scratch);
     if (!f) return null;
     const q = new Float64Array(3);
     toFrame(f, st, 0, q, 0);
     return q;
-  });
-  if (viewSettings.showNodes) eventsPanel.setCrossings(crossings, r.plan.epoch, crossingLabel);
-  nodeSummaryCenter = BODIES[center].name;
-  nodeSummary();
+  };
+  const done = (x: PlacedCrossings) => {
+    crossings = x.crossings;
+    crossingPos = x.pos;
+    crossingFrame = frame;
+    crossingPlan = r.plan;
+    crossingLabel = label;
+    locksDirty = true;
+    nodeSummaryCenter = BODIES[center].name;
+    listCrossings();
+  };
+  crossingWork = { job: crossingsJob(tr.n, sampleAt, place), done };
+  stepCrossings(deadline);
+  // The ones before are of another plane, or placed in another frame: not to be left up.
+  if (crossingWork && (crossingFrame !== frame || crossingLabel !== label)) clearCrossings();
 }
 let nodeSummaryCenter = '';
+/** The crossings in the Events tab and View. */
+function listCrossings(): void {
+  if (viewSettings.showNodes) eventsPanel.setCrossings(crossings, store.get().plan.epoch, crossingLabel);
+  nodeSummary();
+}
 /** The node-crossing summary in View: its "next" crossing follows the time cursor. */
 function nodeSummary(): void {
   const s = store.get();
@@ -2300,8 +2484,9 @@ const lockLabels = new LockLabels(overlay, canvas, {
 });
 let lockAreaNow: Rect | null = null;
 layout.onChange(() => { lockAreaNow = null; viewDirty = true; });
+layout.onCover(() => { viewDirty = true; });
 window.addEventListener('resize', () => { lockAreaNow = null; viewDirty = true; });
-/** The part of the map no panel covers. */
+/** The part of the map between the bars. */
 function lockArea(): Rect {
   if (!lockAreaNow) {
     const f = layout.freeRect();
@@ -2353,6 +2538,8 @@ function resolveLocks(frame: FrameSpec): void {
   const s = store.get();
   const r = bestEstimate(s);
   if (!r || !trajectory) return;
+  // A lock on a node waits for the new flight's nodes.
+  if (linesPending() && locks.some((l) => l.lock.kind === 'asc' || l.lock.kind === 'desc')) return;
   if (!lockSeen && r.plan !== s.plan) return; // still the flight of the mission before
   locksDirty = false;
   if (!locks.length) {
@@ -2423,7 +2610,7 @@ function drawLocks(frame: FrameSpec): void {
     if (scene.project(l.pos, 0, c, lockP)) return { ...v, point: { ...lockP }, hidden: behindBody(l.pos, 0) };
     scene.viewDir([l.pos[0] - c[0], l.pos[1] - c[1], l.pos[2] - c[2]], 0, lockDir);
     return { ...v, dir: { x: lockDir.x, y: lockDir.y }, hidden: behindBody(l.pos, 0) };
-  }), lockArea());
+  }), lockArea(), coveredBoxes());
 }
 
 /** What a marker is, for a lock; null for the kinds that have none (burns, sites, bodies). */
@@ -2440,6 +2627,11 @@ function gizmoBoxes(): Rect[] {
   if (!bs.length) return bs;
   const rc = canvas.getBoundingClientRect();
   return bs.map((b) => ({ ...b, x: b.x - rc.left, y: b.y - rc.top }));
+}
+/** What the windows and bars cover, in the canvas's coordinates. */
+function coveredBoxes(): Rect[] {
+  const rc = canvas.getBoundingClientRect();
+  return layout.covered().map((b) => ({ ...b, x: b.x - rc.left, y: b.y - rc.top }));
 }
 const lockedAs = (key: string) => locks.find((l) => l.key === key && !l.none);
 /** Right click on a marker: lock its label, or unlock it. On a cluster led by something else: fan it out, as a click does. */
@@ -2797,7 +2989,7 @@ function phaseAt(t: number): string {
  * bound orbit whose period is short against the drawn path (a parking orbit
  * wrapped dozens of times), the revolution last flown (or before the cursor,
  * when it is in the past) and one revolution after it; the rest is drawn faint. "Show all revolutions" in
- * the View panel turns this off.
+ * the Map window turns this off.
  */
 function revolutionWindow(t: number, times: Float64Array | number[], scVisible: boolean): [number, number] {
   const all: [number, number] = [0, times.length - 1];
@@ -2889,7 +3081,7 @@ function tick(now: number): void {
   // Render only when something can have changed: time running, the view or store touched,
   // camera moving, new ephemeris coverage, paths or trajectory pending. A slow heartbeat
   // picks up anything else (textures arriving). requestAnimationFrame already stops in hidden tabs.
-  const busy = !s.paused || s.loadingTarget !== null || viewDirty || !camera.settled() || coverageVersion !== renderedCoverage || trajectoryDirty || markersDirty || pathsPending;
+  const busy = !s.paused || s.loadingTarget !== null || viewDirty || !camera.settled() || coverageVersion !== renderedCoverage || trajectoryDirty || markersDirty || pathsPending || pathJob !== null || crossingWork !== null;
   if (!busy && now - lastRender < 1000) {
     if (glowOn) glowTick(now, t);
     requestAnimationFrame(tick);
@@ -2905,15 +3097,22 @@ function tick(now: number): void {
     for (let i = 0; i < n; i++) toFrame(fs, pos, 3 * i, framePos, 3 * i);
     updatePaths(t, frame, 2);
 
-    // Spacecraft.
-    if (trajectoryDirty || (trajectoryClipped && trajectoryCoverage !== coverageVersion)) {
+    // Spacecraft. A map drag's line follows it: each flight of it is drawn whole, at once.
+    const started = trajectoryDirty || (!pathJob && trajectoryClipped && trajectoryCoverage !== coverageVersion);
+    const sliceEnd = (ms: number) => (grab || dragPreview.burn !== null ? Infinity : performance.now() + ms);
+    if (started) {
       trajectoryDirty = false;
-      rebuildTrajectory(frame);
+      rebuildTrajectory(frame, sliceEnd(FIRST_SLICE_MS));
       const r = bestEstimate(store.get());
-      if (r) metrics.redrawLatencyMs = r.latencyMs + (performance.now() - cpu0);
+      if (r && !pathJob) metrics.redrawLatencyMs = r.latencyMs + (performance.now() - cpu0);
     } else if (markersDirty) rebuildMarkers(frame);
+    else if (pathJob) {
+      const { t0 } = pathJob;
+      const r = bestEstimate(store.get());
+      if (stepTrajectory(sliceEnd(SLICE_MS)) && r) metrics.redrawLatencyMs = r.latencyMs + (performance.now() - t0);
+    }
     if (burnToShow !== null) showPlannedBurn();
-    updateBand(frame);
+    if (!pathJob) updateBand(frame); // around the line drawn, not the one on its way
     drawCut(frame);
     let scVisible = false;
     if (trajectory) {
@@ -2980,7 +3179,19 @@ function tick(now: number): void {
         items.push({ key: 'now', text: 'Now', color: '#7dff9a', priority: 960, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: 'marker now', title: 'Where the flight is now: everything before it has been flown. Tap to bring the time cursor back here.', occluded: on && behindBody(nowFrame, 0), t: nowT(s) });
       }
     }
-    if (crossingsDirty) computeCrossings();
+if (burnGone) cutCrossings();
+    if (pathJob) {
+      // The new flight's nodes come after its line; until then the old ones stay, unless they were placed in another frame.
+      if (crossings.length && crossingFrame !== frame) clearCrossings();
+    } else if (crossingsDirty) computeCrossings(sliceEnd(started ? FIRST_SLICE_MS : SLICE_MS));
+    else if (crossingWork) stepCrossings(sliceEnd(SLICE_MS));
+    if (burnGone && (pathJob || crossingWork)) listCrossings();
+    burnGone = false;
+    // The timeline drew itself when the flight arrived, before its events and crossings were worked out (#134: it kept a deleted burn's).
+    if ((timelineMarks[0] !== listed || timelineMarks[1] !== crossings) && dragPreview.burn === null) {
+      timelineMarks = [listed, crossings];
+      timeline.refresh();
+    }
     if (locksDirty) resolveLocks(frame); // which points are locked
     updateApsides(t);
     drawGhost(frame);
@@ -3079,7 +3290,10 @@ function tick(now: number): void {
       const rc = canvas.getBoundingClientRect();
       gizmo.update(sel, it ? { x: it.x + rc.left, y: it.y + rc.top } : null, bestEstimate(s)?.plan !== s.plan, sel === null || !it || sel < burnsIgnited(s.plan) ? null : projectedAxes(sel));
     }
-    lastLayout = labels.update(items, { blocked: lockLabels.boxes(), avoid: gizmoBoxes(), cursor: t, fadeScale: Math.max(1800, s.plan.duration * 0.08), discs, touch: document.documentElement.classList.contains('touch') });
+    // No names under the windows and bars: they would show through the text there.
+    const under = coveredBoxes();
+    for (const it of items) if (under.some((r) => within(r, it.x, it.y))) it.onScreen = false;
+    lastLayout = labels.update(items, { blocked: [...lockLabels.boxes(), ...under], avoid: gizmoBoxes(), cursor: t, fadeScale: Math.max(1800, s.plan.duration * 0.08), discs, touch: document.documentElement.classList.contains('touch') });
     lastFramePos.set(framePos);
     lastItems = items;
     // A picked trajectory point: the popover follows the spacecraft (which is at that point); it closes when time moves on.
@@ -3121,6 +3335,11 @@ function tick(now: number): void {
   requestAnimationFrame(tick);
 }
 applyGlow();
+layout.start();
+// A notice stands in the Mission window: it must not go unseen because that is closed.
+const showNotice = () => { if (store.get().notice && !layout.isOpen('mission')) layout.openWindow('mission', false); };
+store.subscribe((s, p) => { if (s.notice !== p.notice) showNotice(); });
+showNotice();
 requestAnimationFrame(tick);
 
 // For automated checks and debugging from the console.
@@ -3150,8 +3369,15 @@ Object.assign(window, {
     /** Paused: the coast drawn while a burn fires is exactly now's. */
     cutSettled: () => { const s = store.get(), c = cutShown(s); return firingBurn(s) === null || (!!c?.banded && cutDrawn() && Math.abs(c.t - nowMet(s)) < 1e-3); },
     pathShown: () => pathShown,
-    /** Whether the flight drawn is the current plan's (after a burn fires or a rewind, it is flown again). */
-    aheadSettled: () => flightSettled() && replayClient.idle && !trackingBehind(),
+    /** The flight's line on the map (absolute s, points in the frame, burn arcs), and whether it or the nodes are still being worked out; `hold` keeps them so. */
+    lines: {
+      hold: (what: 'path' | 'nodes' | null): void => { linesHeld = what; viewDirty = true; },
+      pending: () => linesPending(),
+      path: () => trajectoryPathCache,
+      arcs: () => (trajectoryPathCache ? arcTimes : []),
+    },
+    /** Whether the flight drawn is the current plan's (after a burn fires or a rewind, it is flown again), its line and nodes all there. */
+    aheadSettled: () => flightSettled() && replayClient.idle && !trackingBehind() && !linesPending(),
     /** Whether the band of the flight drawn is there too, whole. */
     bandSettled: () => band?.of === lastFullReplay && !!band?.done && !bandDirty,
     /** How far from the estimate the craft can be at mission time `met`, m (null: known), and how far off the encounters can be (ahead.ts Spread). */
@@ -3279,14 +3505,7 @@ Object.assign(window, {
     /** The label layout's cluster radius in the last frame (px; 22 in touch mode, 7 with a mouse), and its clusters. */
     labelState: () => ({ clusterRadius: labels.clusterRadius, expanded: labels.expanded, clusters: lastLayout.filter((p) => p.clusterSize > 0).map((p) => ({ key: p.key, x: p.x, y: p.y, size: p.clusterSize })) }),
     /** Screen disc (client px) of a body this frame, or null. */
-    bodyDisc(id: string): { x: number; y: number; r: number } | null {
-      const i = BODIES.findIndex((b) => b.id === id);
-      const pr = { x: 0, y: 0 };
-      if (i < 0 || !scene.project(lastFramePos, 3 * i, camera.position, pr)) return null;
-      const d = Math.hypot(lastFramePos[3 * i] - camera.position[0], lastFramePos[3 * i + 1] - camera.position[1], lastFramePos[3 * i + 2] - camera.position[2]);
-      const rc = canvas.getBoundingClientRect();
-      return { x: pr.x + rc.left, y: pr.y + rc.top, r: scene.pixelRadius(BODIES[i].radius, d) };
-    },
+    bodyDisc: (id: string) => bodyDisc(BODIES.findIndex((b) => b.id === id)),
     bodies: BODIES.map((b) => b.id),
     frameKey: () => frameKey(store.get().frame, (i) => BODIES[i].id),
     /** Screen position of the drawn trajectory at mission time t (for tests clicking on it). */

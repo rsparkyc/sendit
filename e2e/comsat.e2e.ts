@@ -18,6 +18,7 @@ const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/comsat';
 const ID = 'geo-from-leo.comsat';
 test.skip(({ browserName }) => browserName !== 'chromium', 'runs in Chromium');
+test.use({ windows: ['results', 'mission'] });
 test.use({ viewport: { width: 1440, height: 900 } });
 
 test('the comsat variant: picked, flown on its reference, reloaded, shared and submitted', async ({ page, browser }) => {

@@ -9,18 +9,14 @@
  * on the current plan, typed in like any other node.
  */
 import { expect, type Page } from '@playwright/test';
+import { openWindow } from './windows';
 import solutions from '../test/fixtures/campaign-solutions.json' with { type: 'json' };
 
 type Sol = { params: number[]; duration: number; burns: unknown[]; separations: { time: number }[] };
 
 async function enter(page: Page, selector: string, value: string): Promise<void> {
   const i = page.locator(selector).first();
-  // Phone layout: the input lives in a tab; open the one that holds it.
-  for (const name of ['Start', 'Nodes']) {
-    if (await i.isVisible()) break;
-    const tab = page.getByRole('tab', { name });
-    if (await tab.count()) await tab.first().click();
-  }
+  if (!(await i.isVisible())) await openWindow(page, /delta-v|met-input/.test(selector) ? 'burn' : 'launch');
   await i.fill(value);
   await i.press('Enter');
 }
@@ -49,7 +45,7 @@ export function referenceOf(mission: string, site: string): Sol {
 /** Type one node in through the node editor (in its frame: the reference's trims are inertial). */
 async function typeNode(page: Page, t: number, dv: readonly number[], frame?: Frame): Promise<void> {
   const add = page.getByRole('button', { name: '+ Node at cursor' });
-  if (!(await add.isVisible())) { const tab = page.getByRole('tab', { name: 'Nodes' }); if (await tab.count()) await tab.first().click(); }
+  await openWindow(page, 'burn');
   await add.click();
   await enter(page, 'input.met-input', String(t));
   if (frame) {

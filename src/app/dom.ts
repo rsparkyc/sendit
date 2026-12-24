@@ -118,22 +118,22 @@ export function parseDuration(text: string): number | null {
   return sign * total;
 }
 
-/** A collapsible panel section: a heading button (aria-expanded) and a body. */
+/** A panel: a labeled section, put into a window as it is or behind a fold of its own (folds.ts). */
 export function section(title: string, cls: string, ...children: (Node | string | null)[]): HTMLElement {
-  const head = el('button', { className: 'sec-title', textContent: title, type: 'button' });
-  head.setAttribute('aria-expanded', 'true');
-  const body = el('div', { className: 'sec-body' }, ...children);
-  const s = el('section', { className: `panel ed ${cls}` }, el('h2', { className: 'sec-h' }, head), body);
+  const s = el('section', { className: `panel ed ${cls}` }, el('div', { className: 'sec-body' }, ...children));
   s.setAttribute('aria-label', title);
-  head.onclick = () => {
-    s.classList.toggle('collapsed');
-    head.setAttribute('aria-expanded', String(!s.classList.contains('collapsed')));
-  };
   return s;
 }
 
-/** One-line summary of a section, shown after its title while it is collapsed (style.css). */
+const summaries = new WeakMap<HTMLElement, HTMLElement>();
+/** The element that holds a panel's one-line summary (shown on its fold line). */
+export function summaryOf(panel: HTMLElement): HTMLElement {
+  let e = summaries.get(panel);
+  if (!e) summaries.set(panel, (e = el('span', { className: 'ui-fold-note' })));
+  return e;
+}
+
+/** What is in a panel, in one line, for when it is folded away. */
 export function setSummary(panel: HTMLElement, text: string): void {
-  const head = panel.querySelector(':scope > .sec-h > .sec-title') as HTMLElement | null;
-  if (head && head.dataset.summary !== text) head.dataset.summary = text;
+  setText(summaryOf(panel), text);
 }
