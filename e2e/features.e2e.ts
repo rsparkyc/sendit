@@ -8,7 +8,7 @@
  * test-results/features/ for a human to look at.
  */
 import { expect, test, type Page } from './test';
-import { openWindow, reveal, windowOf } from './windows';
+import { allWindows, openWindow, reveal, windowOf } from './windows';
 import { flyReference } from './flight';
 import { solveGeo } from './geo';
 
@@ -119,8 +119,10 @@ test.describe('desktop', () => {
     await page.evaluate(() => { const c = (window as any).sendit.camera; c.elevation = 0.25; c.setDistance(6.5e7, true); });
     await page.waitForTimeout(800);
     await page.screenshot({ path: `${SHOTS}/1-nodes-equator-overlays.png` });
+    await allWindows(page, false); // (no marker is drawn under one)
     // Selecting a node marker moves the cursor there and offers "add node here".
-    const first = page.locator('.label.pnode:not(.occluded) .text').first();
+    await page.waitForTimeout(400); // drawn without them
+    const first = page.locator('.label.pnode:not(.occluded) .text:visible').first();
     await first.click({ force: true });
     await expect(page.locator('.tap-pop')).toBeVisible();
     await expect(page.locator('.tap-pop').getByRole('button', { name: 'Add node here' })).toBeVisible();
@@ -183,6 +185,7 @@ test.describe('desktop', () => {
     // Launch sites on the texture: Cape Canaveral (Florida's east coast) and Kourou (north coast of South America).
     await (await reveal(page, 'select.frame-kind')).selectOption('surface');
     await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ focus: w.bodies.indexOf('earth') }); });
+    await allWindows(page, false);
     for (const [id, lat, lon] of [['cape-canaveral', 28.5619, -80.5772], ['kourou', 5.239, -52.7686]] as const) {
       await page.evaluate(([la, lo]) => { const c = (window as any).sendit.camera; c.azimuth = (lo * Math.PI) / 180; c.elevation = (la * Math.PI) / 180; c.setDistance(9.5e6, true); }, [lat, lon]);
       await page.waitForTimeout(2500); // high-tier texture

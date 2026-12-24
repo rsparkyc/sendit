@@ -281,8 +281,8 @@ test('the wheel with Ctrl zooms a Flyby chain plot by itself; its dot stays put,
   await expect(dot).toHaveCSS('opacity', '0');
   await dot.focus();
   await page.keyboard.press('ArrowRight');
+  await expect.poll(inPlot).toBe(true);
   await ready();
-  expect(await inPlot()).toBe(true);
   await expect(dot).toHaveCSS('opacity', '1');
   // Out past the widest preset, then all plots back at one.
   await cv.hover({ position: { x: 200, y: 100 } });

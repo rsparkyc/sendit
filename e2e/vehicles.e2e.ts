@@ -15,7 +15,7 @@
  */
 import { flyReference } from './flight';
 import { expect, test, type Page, type Route } from './test';
-import { openWindow, reveal, unfold } from './windows';
+import { allWindows, openWindow, reveal, unfold } from './windows';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -267,8 +267,11 @@ test.describe('geostationary on the vehicle, to the leaderboard', () => {
     await solveGeo(page);
     // Transfer by the upper stage; circularisation and two trims by the satellite.
     await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'SC', 'SC', 'SC']);
+    await allWindows(page, false); // (no marker is drawn under one)
     await expect(page.locator('.label.marker.sep')).toHaveCount(1);
     await expect(page.locator('.tick.sep')).toHaveCount(1);
+    await openWindow(page, 'mission');
+    await openWindow(page, 'burn');
     await expect(page.locator('.score')).toContainText('Projected'); // its trims correct errors it has not had yet
     await page.locator('.nodes').screenshot({ path: `${SHOTS}/7-geo-nodes-with-separation.png` });
     await openWindow(page, 'vehicle');
