@@ -30,7 +30,7 @@ async function settled(page: Page): Promise<void> {
 }
 
 /** Watched elements: what the user can click, and the rows / readouts around them (reported, not asserted). */
-const CONTROLS = ['.nodes .ui-step button', '.nodes .ui-step-label', '.nodes .ui-step input', '.nodes .node-detail .ui-btn', '.nodes .ui-seg button', '.nodes .node-detail select', '.nodes .node-detail summary', '.nodes .nact-btn', '.nodes .sep-offer', '.nodes .hist', '.topbar button', '.topbar a'];
+const CONTROLS = ['.nodes .ui-step button', '.nodes .ui-step-label', '.nodes .ui-step input', '.nodes .node-detail .ui-btn', '.nodes .ui-seg button', '.nodes .node-detail select', '.nodes .node-detail > .ui-fold > summary', '.nodes .nact-btn', '.nodes .sep-offer', '.nodes .hist', '.topbar button', '.topbar a'];
 const CONTEXT = ['.nodes .node-row', '.nodes .node-readout .kv', '.nodes .ui-step', '.nodes .ui-fact', '.nodes', '#hud section', '#hud section > *', '.nodes > *', '.nodes .node-detail > *', '.nodes .node-list > *', '#hud section:not(.nodes) button', '#hud section:not(.nodes) select', '#hud section:not(.nodes) input', '#hud section:not(.nodes) .kv', '#hud .event-row', '#hud .scrubber'];
 
 interface Report {
@@ -105,7 +105,7 @@ for (const width of [360, 460]) {
       await settled(page);
       const step = page.locator('.nodes .ui-step').nth(1).locator('.ui-step-btn.inc'); // Prograde, small step
       await page.locator('.nodes .node-detail').getByRole('button', { name: 'Fine' }).click();
-      await page.locator('.nodes .node-detail summary').click(); // the readout, open
+      await page.locator('.nodes .node-detail > .ui-fold > summary').click(); // the readout, open
       await step.scrollIntoViewIfNeeded();
       await page.waitForTimeout(300);
       const b = (await step.boundingBox())!;

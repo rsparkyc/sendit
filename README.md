@@ -611,7 +611,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   porkchop heatmap (viridis, contours, Type I/II boundary, real-date axes; tap, drag or
   hover to read, release to select), launch opportunities into a plane containing the
   departure asymptote, an inserted departure node, refinement by the differential
-  corrector, "Target flyby" on any burn ahead, and flyby chains (the Flyby chain tab, below). "Use this chain" adds
+  corrector, and flyby chains (the Flyby chain tab, below). "Use this chain" adds
   the burns the design needs, the departure and one after each flyby, and no corrections: there is nothing to correct
   before a burn has been flown. Work runs in `planner-worker.ts` (logic in `planner-core.ts`, pure helpers in `transfer.ts` and
   `porkchop-view.ts`); `planning-layer.ts` is the only module that imports `src/planning`.
@@ -756,6 +756,9 @@ removes it, Esc clears the selection, N (or Enter) adds a node at the picked tra
 The nodes panel is for exact values (`editor-ui.ts` NodesPanel, `nodes.css`): a line per burn, and for the selected one a stepper row (`tuner.ts`, `step.ts`)
 each for the time and the three components. Type a value; press − or + by the step size chosen for all rows (Shift coarse, Alt fine for one click); drag a
 row's label sideways; or use Arrow Up / Down or the mouse wheel in the field that has the focus. The name, engine and the remaining numbers are under Details.
+"Aim for a flyby…" there (`aim-tool.ts`) adjusts the selected burn, one that has not fired yet, so the flight passes a body at the height and on the side asked for. It
+opens under the burn, needs no planner window, and runs the same corrector as the planner's Refine (`corrector.ts`). A result stays with the burn it is for, also when
+another is selected while it is worked out. For a burn that has fired the panel offers "Correct course…" instead: a new burn for what the fired one missed by.
 
 Adding a node is select-then-confirm, the same on desktop and touch: a click or tap on the trajectory picks that point
 (the time cursor moves there, its readout pops up) and "Add node here", N or Enter adds it. A click never adds a node by

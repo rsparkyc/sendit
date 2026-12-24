@@ -223,14 +223,17 @@ test.describe('desktop', () => {
     await page.mouse.down();
     await page.mouse.move(body.x + 200, body.y + 100, { steps: 8 });
     await page.mouse.up();
-    // Wheel over the window: the window scrolls, the camera does not zoom.
+    expect(await page.evaluate(() => (window as any).sendit.nodesOf().length)).toBe(nodes0);
+    // Wheel over the window: the window scrolls, the camera does not zoom. (With a burn in it: the empty panel fits and has nothing to scroll.)
+    await page.evaluate(() => (window as any).sendit.editor.addNode(3000, { kind: 'orbital', body: 'earth' }, [5, 0, 0]));
+    await page.waitForTimeout(300);
     const sc0 = await win(page, 'nodes').locator('.fw-body').evaluate((e) => e.scrollTop);
     await page.mouse.move(body.x + 100, body.y + 80);
     await page.mouse.wheel(0, 200);
     await page.waitForTimeout(400);
     const sc1 = await win(page, 'nodes').locator('.fw-body').evaluate((e) => e.scrollTop);
     expect(sc1).toBeGreaterThan(sc0);
-    expect(await page.evaluate(() => (window as any).sendit.nodesOf().length)).toBe(nodes0);
+    expect(await page.evaluate(() => (window as any).sendit.nodesOf().length)).toBe(nodes0 + 1);
     const cam1 = await cam();
     expect(cam1.az).toBeCloseTo(cam0.az, 6);
     expect(cam1.el).toBeCloseTo(cam0.el, 6);

@@ -528,7 +528,7 @@ function failureKinds(): readonly EventKind[] {
 }
 
 const planner = new PlannerWindow(store, editor, eph, pool, layout, (i) => { burnToShow = i; viewDirty = true; });
-const nodesPanel = new NodesPanel(ui);
+const nodesPanel = new NodesPanel(ui, planner.aim);
 const eventsPanel = new EventsPanel(ui, () => ({ failureKinds: failureKinds(), targets: eventTargets(), dominant: (t: number) => dominantBody(t - store.get().plan.epoch) }));
 /** Bodies whose closest approach counts as an encounter: the mission's objective bodies, the node-plane target. */
 function eventTargets(): string[] {

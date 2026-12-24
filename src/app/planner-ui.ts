@@ -1,14 +1,13 @@
 /**
  * The planner: a window over the map (layout.ts addWindow), which stays live
- * around it, with four tabs:
+ * around it, with three tabs:
  *  - Transfer: porkchop heatmap with contours, readout by hover or drag, a
  *    selected cell that stays selected; from the selection, launch timing and
  *    azimuth into a plane containing the departure asymptote, an inserted
  *    departure node, and refinement by the corrector.
- *  - Target flyby: the corrector on any burn toward a closest-approach
- *    altitude at a chosen body (mid-course corrections, next leg).
  *  - Flyby chain: plausibility check of a body sequence, flown by "Use this chain".
  *  - Correct course: the next correction, from what is known of the flight now (course-ui.ts).
+ * The corrector (corrector.ts) also serves the nodes panel's "Aim for a flyby…" (aim-tool.ts), planner open or not.
  * Everything it changes in the plan is an ordinary node (editor.replacePlan);
  * every closest approach it reports is measured in the scoring replay.
  *
@@ -24,10 +23,8 @@
  */
 import type { ChunkPool } from './chunk-pool';
 import { el, esc, fillBodySelect, formatMet } from './dom';
-import { errorCount, planErrors } from './mission-layer';
-import { addNode, addSeparation, followBurn, splitAcrossSeparation } from './nodes';
+import { addNode, addSeparation, followBurn } from './nodes';
 import type { FeatureWindow, Layout } from './layout';
-import { stageRows } from './vehicle';
 import { fmtTime, otherTime, parseTime, plannerDate, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import type { Editor } from './editor';
 import { geocentricLatitudeDeg, launchSite, type MissionPlan } from './mission-layer';
@@ -40,19 +37,20 @@ import { bodyRadius, convertText, distanceMode, fromCenter, fromSurface, onDista
 import { Canceled, PlannerClient } from './planner-client';
 import { button, dateInput, field2, fold, foldNote, FlybyDistance, numIn, pane, PassSidePicker, Progress, Stale, type ChainSide } from './planner-widgets';
 import { CoursePane } from './course-ui';
+import { Corrector } from './corrector';
+import { AimTool } from './aim-tool';
 import { withAim, type Aim } from './aims';
 import { argMin, cellAt, colorRange, contour, contourLevels, field, monthTicks, porkchopRequest, QUANTITIES, transferType, viridis, vInfVector, type Grid, type Quantity } from './porkchop-view';
 import type { FromPlanner, StageReport } from './protocol';
 import { bestEstimate } from './ahead';
 import { planningLevels } from './tracking';
-import { burnsIgnited, flightRecord, nowT, pastChange } from './flight';
+import { nowT } from './flight';
 import type { AppState, Store } from './store';
 import { calendarToTdb, DAY, formatCalendar, tdbToCalendar } from './time';
 import { earliestDeparture, missionDeadline, suggestDates, transferBodies } from './porkchop-dates';
 import { ChainEditor } from './chain-editor';
 import type { LegSpec } from './planning-layer';
-import { defaultInclination, flownTolerance, launchOpportunities, PASS_SIDES, type LaunchOpportunity } from './transfer';
-import type { FlybyTarget } from './protocol';
+import { defaultInclination, launchOpportunities, type LaunchOpportunity } from './transfer';
 
 const DEG = 180 / Math.PI;
 /** Planner dates stay absolute, with MET alongside (timefmt.ts plannerDate). */
@@ -74,28 +72,6 @@ function stageTable(stages: StageReport[]): string {
   return `<table class="pl-table"><tr><th>Stage</th><th>Result</th><th>B-plane miss</th><th>Time</th></tr>${stages
     .map((s) => `<tr><td>${esc(s.label)}</td><td>${s.converged ? 'converged' : '<b class="bad">not converged</b>'}</td><td>${Number.isFinite(s.miss) ? `${(s.miss / 1e3).toFixed(2)} km` : '—'}</td><td>${s.ms.toFixed(0)} ms</td></tr>`)
     .join('')}</table>`;
-}
-
-/** The outcome in a line or two; what bears it out is folded away, unless something is wrong. `ms`: the whole wait. */
-function correctionSummary(r: Extract<FromPlanner, { type: 'correct' }>, body: string, want: number, applied: boolean, ms: number): string {
-  const name = BODIES.find((b) => b.id === body)?.name ?? body;
-  const more = (html: string) => `<details class="ui-fold"><summary>Details</summary>${html}${stageTable(r.stages)}<div class="hint">${(r.ms / 1000).toFixed(2)} s in the worker, ${(ms / 1000).toFixed(2)} s including ephemeris.${applied ? ' The pass is remembered: after the burn has fired, Correct course aims for it again.' : ''}</div></details>`;
-  if (!r.ok) return `<div class="pl-fail">${esc(convertText(r.message, body))}</div>${more('')}`;
-  const flown = asFlown(r.measured, r.onTarget, body, want);
-  return (
-    `<div class="pl-ok">Burn designed: the exact flight passes ${esc(name)} at ${r.predicted !== null ? `<b>${esc(fromSurface(r.predicted, body))}</b>` : '—'} (requested ${esc(fromSurface(want, body))}).${r.message.includes('not applied') ? ` ${esc(r.message)}` : ''}</div>` +
-    (r.onTarget ? more(flown) : flown + more(''))
-  );
-}
-
-/** The verdict on the flight as flown (with every burn's execution error), from the scoring replay. */
-function asFlown(m: Extract<FromPlanner, { type: 'correct' }>['measured'], hit: boolean, body: string, want: number): string {
-  const name = BODIES.find((b) => b.id === body)?.name ?? body;
-  if (!m) return `<div class="pl-fail pl-flown" data-on-target="false">With the burns flown so far as they went and the rest as planned, the replay shows no approach to ${esc(name)}.</div>`;
-  const where = `<b>${esc(fromSurface(m.altitude, body))}</b> at ${esc(fmtDate(m.t))}, ${(m.speed / 1e3).toFixed(2)} km/s${m.impact ? ' — enters the atmosphere or impacts' : ''}`;
-  return hit
-    ? `<div class="pl-ok pl-flown" data-on-target="true">With the burns flown so far as they went and the rest as planned: closest approach ${where}. On target (within ${(flownTolerance(want) / 1e3).toFixed(0)} km). Each burn's small random error comes when it fires; correct the miss after that. Replay outcome: ${esc(m.outcome)}.</div>`
-    : `<div class="pl-fail pl-flown" data-on-target="false">With the burns flown so far as they went and the rest as planned, the closest approach is ${where}: not on target. Once the burns flown are well known, correct the course.</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -517,14 +493,9 @@ export class PlannerWindow {
   private departure: { index: number; tArr: number; body: string } | null = null;
   /** Mission, liftoff and start the transfer dates were last suggested for (re-suggested on open when it changes). */
   private suggestedFor = '';
-  // Target tab.
-  private readonly tBurn = el('select', { className: 'ui-input', title: 'Burn to correct' });
-  private readonly tBody = el('select', { className: 'ui-input', title: 'Flyby body' });
-  private readonly tAlt = new FlybyDistance('300', () => this.tBody.value);
-  private readonly tSide = new PassSidePicker();
-  private readonly targetBtn = button('Target this flyby', () => void this.correct(Number(this.tBurn.value), this.tBody.value, this.tAlt.metersAlt(), this.tSide.theta(), null, this.tStale), 'primary');
-  private readonly tResult = el('div', { className: 'pl-result' });
-  private readonly tStale = new Stale(this.tResult);
+  /** Refine's corrector, and the nodes panel's tool that uses it on a burn still ahead. */
+  private readonly corrector: Corrector;
+  readonly aim: AimTool;
   // Chain tab.
   private readonly chainUi: ChainEditor;
   // Correct course tab.
@@ -533,10 +504,20 @@ export class PlannerWindow {
   constructor(private readonly store: Store<AppState>, private readonly editor: Editor, eph: Ephemeris, private readonly pool: ChunkPool, layout: Layout, /** Have the map show a burn just put in the plan. */ readonly showBurn: (i: number) => void) {
     this.client = new PlannerClient(eph, pool, (plan) => planningLevels(plan, bestEstimate(store.get())));
     this.chainUi = new ChainEditor(this, eph);
+    this.corrector = new Corrector(store, editor, {
+      showBurn: (i) => this.showBurn(i),
+      stageTable,
+      correctCourse: (a) => {
+        if (!this.isOpen) this.open('course');
+        this.course.aimAt(a);
+        this.tab('course');
+      },
+    });
+    this.aim = new AimTool(store, this.corrector, this.client);
     this.course = new CoursePane(store, editor, {
       run: (job, ta, tb) => this.job(() => this.client.run(job, ta, tb, this.onProgress)),
-      within: (p) => this.withinMission(p),
-      refusal: (p) => this.refusal(p),
+      within: (p) => this.corrector.within(p),
+      refusal: (p) => this.corrector.refusal(p),
       showBurn: (i) => this.showBurn(i),
       close: () => this.close(),
     });
@@ -544,10 +525,8 @@ export class PlannerWindow {
     this.chart = new PorkchopChart(() => this.showReadout(), () => this.selectCell(), (a, b, c, d) => void this.zoomTo(a, b, c, d));
     fillBodySelect(this.depSel, (i) => BODIES[i].id);
     fillBodySelect(this.arrSel, (i) => BODIES[i].id);
-    fillBodySelect(this.tBody, (i) => BODIES[i].id);
     this.depSel.value = 'earth';
     this.arrSel.value = 'mars';
-    this.tBody.value = 'moon';
     for (const q of QUANTITIES) this.qSel.append(el('option', { value: q.id, textContent: `${q.label} (${q.unit})` }));
     this.qSel.onchange = () => this.chart.quantity(this.qSel.value as Quantity);
     // Other bodies, other timescales: new dates for the pair.
@@ -566,7 +545,6 @@ export class PlannerWindow {
       this.tabs.set(id, { btn, pane });
     };
     addTab('transfer', 'Transfer', this.transferPane());
-    addTab('target', 'Target flyby', this.targetPane());
     addTab('chain', 'Flyby chain', this.chainPane());
     addTab('course', 'Correct course', this.course.root);
     // A button pressed with the mouse gives the focus back to the window, so Space still means play; one reached with
@@ -591,7 +569,6 @@ export class PlannerWindow {
     this.syncZoomUi();
     this.showReadout();
     this.syncUse();
-    this.refreshTarget();
     this.tab('transfer');
   }
 
@@ -612,10 +589,8 @@ export class PlannerWindow {
   open(tab = 'transfer', node: number | null = null): void {
     const was = this.isOpen;
     this.win.open();
-    this.refreshTarget();
     if (this.datesKey() !== this.suggestedFor) this.suggestDates(true);
     if (!was) this.proposeLaunch(); // (Asked for again while open, e.g. on another tab: the launch chosen stays.)
-    if (node !== null) this.tBurn.value = String(node);
     if (tab === 'course') this.course.reset(node);
     this.tab(tab);
     this.chart.draw();
@@ -648,19 +623,13 @@ export class PlannerWindow {
   private changed(s: AppState, p: AppState): void {
     if (s.missionId !== p.missionId) {
       this.resetChart();
-      this.tStale.clear();
       if (this.isOpen) this.suggestDates(true);
     } else if (s.plan !== p.plan) {
       const at = this.departure && followBurn(p.plan.burns, s.plan.burns, this.departure.index);
       if (this.departure) this.departure = at === null ? null : { ...this.departure, index: at };
-      const burn = this.tBurn.value === '' ? null : followBurn(p.plan.burns, s.plan.burns, Number(this.tBurn.value));
       this.stale.check(s.plan);
-      this.tStale.check(s.plan);
       this.chainUi.planChanged(s.plan);
-      if (this.isOpen) {
-        this.refreshTarget(burn);
-        this.syncUse();
-      }
+      if (this.isOpen) this.syncUse();
     }
     this.course.changed(s, p, this.isOpen && this.shown === 'course');
     if (!this.isOpen) return;
@@ -1017,8 +986,8 @@ export class PlannerWindow {
     if (!r) return;
     // (The map is live while this runs.)
     if (this.store.get().plan !== plan) return this.stale.show('<div class="pl-fail">Not inserted: the plan changed while the burn was being worked out. Insert it again.</div>');
-    const planned = this.withinMission(r.plan);
-    const refused = this.refusal(planned);
+    const planned = this.corrector.within(r.plan);
+    const refused = this.corrector.refusal(planned);
     if (refused) {
       this.result.innerHTML = `<div class="pl-fail">The departure burn was not inserted: the plan would not be valid (${esc(refused)}).</div>`;
       return;
@@ -1029,38 +998,8 @@ export class PlannerWindow {
     this.syncUse();
     this.showBurn(r.index);
     this.result.innerHTML = `<div class="pl-ok">Inserted burn #${r.index + 1}: ${r.dv.toFixed(0)} m/s at ${esc(fmtDate(r.tImpulse))}${l ? `, after liftoff ${esc(fmtDate(this.store.get().plan.epoch))}` : ''}. Flown as it is, it misses by millions of km: Refine aims it.</div>` + (r.warning ? `<div class="pl-fail">${esc(r.warning)}</div>` : '');
-    if (r.split) this.offerSplit(this.stale, this.withinMission(r.split.plan), () => { this.departure = { index: r.split!.first, tArr: sel.tArr, body: sel.arr }; this.syncUse(); });
+    if (r.split) this.corrector.offerSplit(this.stale, this.corrector.within(r.split.plan), () => { this.departure = { index: r.split!.first, tArr: sel.tArr, body: sel.arr }; this.syncUse(); });
     this.stale.of(this.store.get().plan);
-  }
-
-  /** The first validation problem of a plan (plan layer, with the ascent's staging), or null. */
-  private refusal(plan: MissionPlan): string | null {
-    const e = planErrors(plan);
-    if (errorCount(e) === 0) return pastChange(this.store.get(), { ...plan, now: this.store.get().plan.now });
-    return [...e.plan, ...[...e.burns.values()].flat(), ...[...e.separations.values()].flat()][0] ?? 'invalid plan';
-  }
-
-  /** "Split across a separation": a button that applies the split plan (validated first). */
-  private offerSplit(stale: Stale, plan: MissionPlan, after: () => void): void {
-    const out = stale.out;
-    const from = this.store.get().plan;
-    const why = this.refusal(plan);
-    if (why) {
-      out.append(el('div', { className: 'pl-fail', textContent: `A split across a separation would not be valid either (${why}).` }));
-      return;
-    }
-    const b = button('✂ Split across a separation (the next stage finishes)', () => {
-      if (this.store.get().plan !== from) {
-        out.append(el('div', { className: 'pl-fail', textContent: 'Not split: the plan has changed since.' }));
-        return;
-      }
-      this.editor.replacePlan(plan, null);
-      after();
-      stale.of(this.store.get().plan);
-      b.disabled = true;
-      out.append(el('div', { className: 'pl-ok', textContent: 'Split: the stage burns what it has, separates one second after cutoff, and the next stage flies the rest in the same direction. Refine the first burn to aim it again.' }));
-    }, 'split-btn');
-    out.append(b);
   }
 
   private async refine(): Promise<void> {
@@ -1069,95 +1008,7 @@ export class PlannerWindow {
       this.stale.show('<div class="pl-fail">Insert the departure burn first.</div>');
       return;
     }
-    await this.correct(d.index, d.body, this.altIn.metersAlt(), this.side.theta(), d.tArr, this.stale);
-  }
-
-  private async correct(burn: number, body: string, altitude: number, theta: number | null, tArr: number | null, stale: Stale): Promise<void> {
-    const out = stale.out;
-    stale.clear();
-    const before = this.store.get().plan;
-    delete out.dataset.ok;
-    if (!before.burns[burn]) {
-      out.innerHTML = '<div class="pl-fail">No such burn.</div>';
-      return;
-    }
-    if (burn < burnsIgnited(before)) {
-      // A flown burn cannot be changed; what it missed by can be corrected.
-      out.innerHTML = `<div class="hint">Burn #${burn + 1} has been flown. A new burn can still correct what it missed by.</div>`;
-      const go = button('Correct course…', () => { this.course.aimAt({ body, altitude, theta: Number.isFinite(theta) ? theta : null, t: tArr ?? NaN }); this.tab('course'); });
-      out.append(el('div', { className: 'pl-row' }, go));
-      return;
-    }
-    if (!(altitude >= 0)) {
-      out.innerHTML = '<div class="pl-fail">Give a closest-approach altitude of 0 km or more.</div>';
-      return;
-    }
-    if (theta !== null && !Number.isFinite(theta)) {
-      out.innerHTML = '<div class="pl-fail">Give a pass side angle in degrees (0 prograde, 90 south, 180 retrograde, 270 north).</div>';
-      return;
-    }
-    const end = Math.max(before.epoch + before.duration, (tArr ?? 0) + 30 * DAY);
-    const t0 = performance.now();
-    out.innerHTML = '<div class="hint">Correcting…</div>';
-    const r = await this.job(() => this.client.run({ type: 'correct', plan: before, missionId: this.store.get().missionId, burn, target: { body, altitude, theta, tArr } }, before.epoch, end, this.onProgress)).catch((e: Error) => {
-      out.innerHTML = `<div class="pl-fail">${esc(e.message)}</div>`;
-      return null;
-    });
-    if (!r) {
-      if (!out.querySelector('.pl-fail')) out.innerHTML = '<div class="hint">Canceled; the plan is unchanged.</div>';
-      return;
-    }
-    // Only apply if the plan has not been edited meanwhile.
-    let applied: MissionPlan | null = null;
-    if (r.ok && r.plan && this.store.get().plan === before) {
-      const p = this.withinMission(r.plan);
-      const why = this.refusal(p);
-      if (why) { r.ok = false; r.message = `The corrected burn was not applied: the plan would not be valid (${why}).`; }
-      else { this.editor.replacePlan(p, burn, r.measured ? withAim(this.store.get().aims, { body, altitude, theta: r.side, t: r.measured.t }) : undefined); applied = p; }
-    } else if (r.ok) r.message += ' (not applied: the plan changed while the corrector ran)';
-    out.innerHTML = correctionSummary(r, body, altitude, !!applied, performance.now() - t0);
-    if (applied) this.showBurn(burn);
-    out.dataset.measured = r.measured ? String(r.measured.altitude) : '';
-    // ok: on target as flown (#171). A burn designed for the exact flight that misses as flown is applied, not ok.
-    out.dataset.ok = String(r.ok && !!applied && r.onTarget);
-    out.dataset.applied = String(!!applied);
-    stale.of(this.store.get().plan, burn, (b) => void this.correct(b, body, altitude, theta, tArr, stale));
-    // The stage that fires it cannot complete the corrected burn: say so and offer the split.
-    const info = applied ? nodesOf(applied)[burn] : undefined;
-    if (applied && info?.short) {
-      const rows = stageRows(applied);
-      const sp = splitAcrossSeparation(applied, burn);
-      out.append(el('div', { className: 'pl-fail', textContent: `${rows[info.stage]?.name ?? 'This stage'} runs dry before completing this burn${sp ? `: it has about ${sp.available.toFixed(0)} m/s of the ${(sp.available + sp.rest).toFixed(0)} m/s` : ''}.` }));
-      if (sp) this.offerSplit(stale, this.withinMission(sp.plan), () => undefined);
-    }
-  }
-
-  /** A mission caps the plan duration; the planner may have extended it to reach the encounter. */
-  private withinMission(plan: MissionPlan): MissionPlan {
-    const def = missionById(this.store.get().missionId)?.def;
-    return def && plan.duration > def.maxDuration ? { ...plan, duration: def.maxDuration } : plan;
-  }
-
-  // -- Target flyby ---------------------------------------------------------
-
-  private targetPane(): HTMLElement {
-    return pane('pl-target', [
-      field2('Burn', this.tBurn),
-      field2('Body', this.tBody),
-      el('div', { className: 'pl-pair' }, this.tAlt.root, field2('Pass', this.tSide.select)), this.tSide.angleField,
-      this.tResult,
-      fold('How this works', el('div', { className: 'hint', textContent: 'Adjusts one burn (direction, duration, start time) so the real N-body trajectory passes a body at the altitude you ask for. Earlier burns are not touched; later burns are ignored while correcting, so target an encounter before the next burn. No burn goes exactly as planned: once it has fired, use Correct course for what it missed by.' })),
-    ], [this.targetBtn]);
-  }
-
-  /** The burns to choose from; `keep`: the one chosen, where it is now. */
-  private refreshTarget(burn: number | null = this.tBurn.value === '' ? null : Number(this.tBurn.value)): void {
-    const plan: MissionPlan = this.store.get().plan;
-    const keep = burn === null ? '' : String(burn);
-    this.targetBtn.disabled = plan.burns.length === 0;
-    this.tBurn.replaceChildren(...nodesOf(plan).map((x, i) => el('option', { value: String(i), textContent: `#${i + 1} ${fmtTime(x.node.t, 0)} · ${dvMagnitude(x.node.dv).toFixed(1)} m/s` })));
-    if (plan.burns.length === 0) this.tBurn.append(el('option', { value: '', textContent: 'No burns in the plan', disabled: true }));
-    if (keep && plan.burns[Number(keep)]) this.tBurn.value = keep;
+    await this.corrector.correct(d.index, { body: d.body, altitude: this.altIn.metersAlt(), theta: this.side.theta(), tArr: d.tArr }, this.stale, (job, ta, tb) => this.job(() => this.client.run(job, ta, tb, this.onProgress)));
   }
 
   // -- Chain ----------------------------------------------------------------
@@ -1194,10 +1045,10 @@ export class PlannerWindow {
     return this.job(() => this.client.run({ type: 'chain', ...job }, ta, tb, this.onProgress));
   }
 
-  /** For ChainEditor: offer each flyby's turn toward the next body as a pass side in Refine and Target flyby. */
+  /** For ChainEditor: offer each flyby's turn toward the next body as a pass side in Refine and in the nodes panel's Aim for a flyby. */
   setChainSides(sides: ChainSide[]): void {
     this.side.setChain(sides);
-    this.tSide.setChain(sides);
+    this.aim.setChain(sides);
   }
 
   /**
@@ -1264,8 +1115,8 @@ export class PlannerWindow {
       legRow(steps[0], false, `departure burn: ${esc(dep.message)}`);
       return finish('failed', '');
     }
-    work = this.withinMission(dep.plan);
-    const why0 = this.refusal(work);
+    work = this.corrector.within(dep.plan);
+    const why0 = this.corrector.refusal(work);
     if (why0 || nodesOf(work)[dep.index]?.short) {
       legRow(steps[0], false, `departure burn: ${esc(why0 ? `the plan would not be valid (${why0})` : dep.warning ?? 'the stage runs dry')}.`);
       return finish('failed', '');
@@ -1296,8 +1147,8 @@ export class PlannerWindow {
         dropLeg();
         return finish('failed', '');
       }
-      const next = r.ok && r.plan ? this.withinMission(r.plan) : null;
-      const why = next ? this.refusal(next) : null;
+      const next = r.ok && r.plan ? this.corrector.within(r.plan) : null;
+      const why = next ? this.corrector.refusal(next) : null;
       const info = next ? nodesOf(next)[b] : undefined;
       if (!r.ok || !next || !r.measured || why || info?.short) {
         const text = !r.ok ? convertText(r.message, s.body) : why ? `the plan would not be valid (${why})` : info?.short ? 'the stage runs dry before completing the burn' : `the replay shows no approach to ${name(s.body)}`;
@@ -1312,7 +1163,7 @@ export class PlannerWindow {
         const db = work.burns[dep.index];
         if (db && nodesOf(work)[dep.index].stage < (work.lowerStages?.length ?? 0)) {
           const sep = addSeparation(work, db.start + db.duration + Math.min(DAY, 0.1 * (s.tArr - work.epoch - db.start)));
-          if (!('error' in sep) && !this.refusal(sep.plan)) work = sep.plan;
+          if (!('error' in sep) && !this.corrector.refusal(sep.plan)) work = sep.plan;
         }
       }
       // Less than the engine can do accurately is no burn: the player's corrections cover it.

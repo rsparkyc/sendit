@@ -104,15 +104,16 @@ test('the map stays live: orbit, zoom, a gizmo drag, play and shortcuts with the
   await expect(pl).toBeVisible();
   await settled(page);
   // Space plays, also right after a click on a planner button; typed in a field it is only text.
-  await pl.getByRole('tab', { name: 'Target flyby' }).click();
+  await pl.getByRole('tab', { name: 'Correct course' }).click();
   const paused = () => page.evaluate(() => (window as any).sendit.store.get().paused);
   expect(await paused()).toBe(true);
   await page.keyboard.press('Space');
   await expect.poll(paused).toBe(false);
-  await expect(pl.getByRole('tab', { name: 'Target flyby' })).toHaveAttribute('aria-selected', 'true');
+  await expect(pl.getByRole('tab', { name: 'Correct course' })).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Space');
   await expect.poll(paused).toBe(true);
-  const alt = pl.locator('.pl-target input[title="Closest-approach altitude, km"]');
+  await pl.locator('select[title="The pass to aim for"]').selectOption('other');
+  const alt = pl.locator('.pl-course input[title="Closest-approach altitude, km"]');
   await alt.click();
   await page.keyboard.press('Space');
   await page.keyboard.press('Delete');
@@ -165,8 +166,9 @@ test('Escape: gives up a zoom box, leaves a field, clears a selection on the map
   await expect(pl.getByRole('button', { name: 'Zoom out' })).toBeHidden();
   expect(await pl.locator('.pl-status').textContent()).toBe(status);
   // In a field: the field first, then the window.
-  await pl.getByRole('tab', { name: 'Target flyby' }).click();
-  await pl.locator('.pl-target input[title="Closest-approach altitude, km"]').click();
+  await pl.getByRole('tab', { name: 'Correct course' }).click();
+  await pl.locator('select[title="The pass to aim for"]').selectOption('other');
+  await pl.locator('.pl-course input[title="Closest-approach altitude, km"]').click();
   await page.keyboard.press('Escape');
   await expect(pl).toBeVisible();
   await page.keyboard.press('Escape');

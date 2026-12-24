@@ -57,6 +57,7 @@ export function siteSummary(def: MissionDefinition, site: string): string | null
 import { conformance, craftPerformance, launchOf, LISTED, missionById, MISSIONS, SPACECRAFT_PRESETS, type MissionEntry } from './missions';
 import { budget, dvMagnitude, elementsFromState, nodesOf, nodePrecision, propellantLeft, separationOffer, separationRefusal, separationsOf, stageAt, stateFromElements, type OrbitElements, type Vec3 } from './nodes';
 import { stageRows } from './vehicle';
+import type { AimTool } from './aim-tool';
 import { burnLabel, NAME_MAX } from './node-names';
 import { LaunchFeedback } from './vehicle-ui';
 import { clampAzimuth, corridorLabel } from './launch-limits';
@@ -89,7 +90,7 @@ export interface UiContext {
   /** The burn that would stop it there (ground.ts). */
   stopOverGround(i: number): Stop;
   /** Open the planner overlay on a tab (optionally with a burn preselected). */
-  openPlanner?(tab: 'transfer' | 'target' | 'chain' | 'course', node?: number): void;
+  openPlanner?(tab: 'transfer' | 'chain' | 'course', node?: number): void;
 }
 
 export function bodyName(id: string): string {
@@ -762,8 +763,6 @@ export class NodesPanel {
   private readonly dvTuners: Tuner[] = [];
   /** Offered on a flown burn instead: a correction for what it missed by. */
   private readonly missAct: HTMLButtonElement;
-  /** Offered until it is flown. */
-  private readonly flybyAct: HTMLButtonElement;
   private readonly frameSel = el('select', { className: 'ui-input quiet', title: 'Reference body of the orbital frame (prograde, normal, radial are relative to it). “Orbit” does not turn with the body; “surface” does: prograde is then along the path over the ground' });
   private readonly stopAct: HTMLButtonElement;
   /** What "Stop relative to ground" said, for the plan it left. */
@@ -788,7 +787,8 @@ export class NodesPanel {
   private readonly undoBtn = el('button', { className: 'ui-btn icon hist', type: 'button', textContent: '↶', title: 'Undo (Ctrl or ⌘ Z)' });
   private readonly redoBtn = el('button', { className: 'ui-btn icon hist', type: 'button', textContent: '↷', title: 'Redo (Shift Ctrl or ⌘ Z)' });
 
-  constructor(private readonly ctx: UiContext) {
+  /** `aim`: the tool that adjusts the selected burn for a flyby; it knows itself when it applies. */
+  constructor(private readonly ctx: UiContext, aim: AimTool) {
     fillBodySelect(this.frameSel, (i) => BODIES[i].id, [{ value: '@inertial', label: 'Inertial (ICRF x y z)' }], (i) => [
       { value: BODIES[i].id, label: `${BODIES[i].name} orbit (non-rotating)` },
       ...(canStandOn(BODIES[i].id) ? [{ value: `${GROUND}${BODIES[i].id}`, label: `${BODIES[i].name} surface (rotating)` }] : []),
@@ -880,8 +880,7 @@ export class NodesPanel {
         if (dv) ctx.editor.setDv(i!, dv.map((v, k) => (k === axis ? -v : v)) as Vec3);
       },
     }));
-    this.flybyAct = btn('Target flyby…', () => { const i = sel(); if (i !== null) ctx.openPlanner?.('target', i); }, 'Correct this burn toward a closest-approach altitude at a body');
-    this.missAct = btn('Correct course…', () => { const i = sel(); if (i !== null) ctx.openPlanner?.('course', i); }, 'Plan a correction for what this burn missed by');
+    this.missAct = btn('Correct course…', () => { const i = sel(); if (i !== null) ctx.openPlanner?.('course', i); }, 'Plan a new burn for what this one, already fired, missed by');
     this.stopAct = btn('Stop relative to ground', () => { const i = sel(); if (i !== null) this.stopOverGround(i); }, 'Fill in the whole burn that leaves the craft standing still over the ground at its cutoff');
     this.frameSel.setAttribute('aria-label', 'Frame');
     this.more = el('details', { className: 'ui-fold' }, el('summary', {}, 'Details', this.moreNote), row('Name', this.nameInput), row('Engine', this.engineSel), this.readout);
@@ -890,7 +889,7 @@ export class NodesPanel {
       el('div', { className: 'burn-head' }, this.frameSel, this.stepView),
       this.timeTuner.root, ...this.dvTuners.map((t) => t.root),
       el('div', { className: 'ui-facts' }, ...this.facts.map((f) => f.root)), this.groundBox,
-      el('div', { className: 'burn-acts' }, btn('Go to node', () => { const i = sel(); if (i !== null) this.goTo(i); }, 'Move the time cursor to its ignition'), this.flybyAct, this.stopAct, this.missAct),
+      el('div', { className: 'burn-acts' }, btn('Go to node', () => { const i = sel(); if (i !== null) this.goTo(i); }, 'Move the time cursor to its ignition'), aim.button, this.stopAct, this.missAct), aim.root,
       this.groundNote, this.nodeErr, this.more);
     const add = (text: string, rest: string, f: () => void, title: string) => {
       const b = btn('', f, title);
@@ -936,7 +935,7 @@ export class NodesPanel {
       this.sepTuner.root, el('div', { className: 'ui-facts' }, ...this.sepFacts.map((f) => f.root)),
       el('div', { className: 'burn-acts' }, btn('Go to separation', () => { const j = selSep(); const sp = j !== null ? ctx.store.get().plan.separations?.[j] : undefined; if (sp) { const ep = ctx.store.get().plan.epoch; ctx.store.set({ t: ep + sp.time, paused: true, loadingTarget: ep + sp.time }); } })),
       this.sepErr);
-    const planner = btn('Planner…', () => ctx.openPlanner?.('transfer'), 'Transfer planner: porkchop plots, departure burns, flyby targeting and chains');
+    const planner = btn('Planner…', () => ctx.openPlanner?.('transfer'), 'Transfer planner: porkchop plots, departure burns and flyby chains');
     planner.setAttribute('aria-label', 'Transfer planner…');
     this.undoBtn.setAttribute('aria-label', 'Undo the last plan edit (Ctrl or ⌘ Z)');
     this.redoBtn.setAttribute('aria-label', 'Redo (Shift Ctrl or ⌘ Z)');
@@ -1199,7 +1198,6 @@ export class NodesPanel {
       lock(flownBurn || !dv, ...this.dvTuners.map((t) => t.root));
       this.stopAct.hidden = flownBurn || !over;
       this.groundNote.hidden = !this.groundSaid || this.groundSaid.plan !== plan || this.groundSaid.node !== i;
-      this.flybyAct.hidden = flownBurn;
       this.missAct.hidden = !flownBurn;
       const stage = rows[x.stage];
       const engines = (x.stage === rows.length - 1 ? plan.spacecraft : plan.lowerStages?.[x.stage] ?? plan.spacecraft).engines;

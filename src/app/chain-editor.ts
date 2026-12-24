@@ -216,7 +216,7 @@ export class ChainEditor {
       fold('How this works',
         el('div', { className: 'hint', textContent: 'Pick the bodies in order (departure, flybys, arrival); drag a stop by its ⠿ handle to move it. Then drag the dot in a leg\'s plot, or select it and use the arrow keys (Shift for bigger steps). Up and down changes that leg\'s flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby\'s date by making the leg before it longer or shorter. The dashed line marks the same arrival date.' }),
         el('div', { className: 'hint', textContent: '“Use this chain” inserts the burns the design needs and nothing else: the departure burn, refined to the first flyby at the chain\'s closest-approach altitude and pass side, then a burn two days after each flyby toward the next stop. No burn goes exactly as planned, so you will need corrections on the way: plan them one at a time as you fly, with Correct course. A leg that fails stops there; the legs before it are kept.' }),
-        el('div', { className: 'hint', textContent: 'Plausibility check only: planet-center to planet-center Lambert legs (zero or more complete revolutions), and resonant returns to the same body modeled on the v∞ sphere (two-body arcs; the return date follows from the body). Deep-space maneuvers are not considered; refine any chain in the Transfer and Target flyby tabs.' })),
+        el('div', { className: 'hint', textContent: 'Plausibility check only: planet-center to planet-center Lambert legs (zero or more complete revolutions), and resonant returns to the same body modeled on the v∞ sphere (two-body arcs; the return date follows from the body). Deep-space maneuvers are not considered; refine any chain with Refine in the Transfer tab, and with “Aim for a flyby…” on a burn in the nodes panel.' })),
     ], [this.useOut, this.status, this.sum,
       el('div', { className: 'pl-row' }, this.useBtn,
         btn('Search dates', () => void this.search(), '', 'Search dates: find the cheapest dates within the search range'),
@@ -1007,7 +1007,7 @@ export class ChainEditor {
     const sides: ChainSide[] = res.flybys.map((f, i) => ({ body: f.body, next: res.flybys[i + 1]?.body ?? seq[seq.length - 1], theta: r.sides[i] }));
     this.host.setChainSides(sides);
     this.useBtn.disabled = this.using || !res.ok;
-    if (sides.length) this.result.append(el('div', { className: 'hint', textContent: `Pass sides toward the next body (Refine and Target flyby offer them under Pass): ${sides.map((s) => `${nameOf(s.body)} ${s.theta.toFixed(1)}°`).join(', ')}.` }));
+    if (sides.length) this.result.append(el('div', { className: 'hint', textContent: `Pass sides toward the next body (Refine, and “Aim for a flyby…” in the nodes panel, offer them under Pass): ${sides.map((s) => `${nameOf(s.body)} ${s.theta.toFixed(1)}°`).join(', ')}.` }));
   }
 }
 

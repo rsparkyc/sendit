@@ -39,7 +39,7 @@ async function renameFlow(page: Page, typeName: (text: string) => Promise<void>)
   const d0 = await digest(page);
   const p0 = await page.waitForFunction(() => new URLSearchParams(location.hash.slice(1)).get('p')).then((h) => h.jsonValue());
   const input = page.locator('input.node-name');
-  await page.locator('.node-detail summary').click(); // the name is under Details
+  await page.locator('.node-detail > .ui-fold > summary').click(); // the name is under Details
   await expect(input).toBeVisible();
   await expect(input).toHaveAttribute('placeholder', 'Burn 1');
   await typeName('<b>TLI</b>');

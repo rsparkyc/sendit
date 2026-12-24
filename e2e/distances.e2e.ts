@@ -162,11 +162,24 @@ async function audit(page: Page, name: string, tm: number | null): Promise<strin
     await page.screenshot({ path: `${SHOTS}/${name}-${size}.png` });
     // Planner tabs (the overlay is built at start; open it so its live text is current).
     await page.evaluate(() => (window as any).sendit.planner.open?.());
-    for (const tab of ['Transfer', 'Target flyby', 'Flyby chain']) {
+    for (const tab of ['Transfer', 'Flyby chain']) {
       const b = page.locator('.pl-tab', { hasText: tab });
       if (await b.isVisible()) { await b.click(); all.push(...(await collect(page))); }
     }
     await page.evaluate(() => (window as any).sendit.planner.close?.());
+    // The nodes panel's flyby tool, on the first burn ahead (closed again after).
+    const before = await page.evaluate(() => (window as any).sendit.store.get().selectedNode);
+    if (await page.evaluate(() => (window as any).sendit.nodesOf().length > 0 && !(window as any).sendit.store.get().replay?.plan.now)) {
+      await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
+      const aim = page.getByRole('button', { name: 'Aim for a flyby…' });
+      if (await aim.isVisible()) {
+        await aim.click();
+        await expect(page.locator('.aim-tool')).toBeVisible();
+        all.push(...(await collect(page)));
+        await aim.click();
+      }
+      await page.evaluate((i) => (window as any).sendit.store.set({ selectedNode: i }), before);
+    }
   }
   const bad = unlabeled(all);
   console.log(`${name}: ${all.length} texts with km, unlabeled: ${JSON.stringify(bad, null, 1)}`);

@@ -2,7 +2,7 @@
  * Planner flows in the built site (Chromium): Earth->Mars and Earth->Venus
  * porkchops for the 2026 windows, pick the minimum, insert the departure burn
  * (with the proposed launch), refine to a flyby and confirm the closest
- * approach in the real replay; "target this flyby" on a lunar transfer; the
+ * approach in the real replay; "Aim for a flyby" in the nodes panel on a lunar transfer; the
  * flyby-chain check; check.html.
  * Timings are printed; screenshots go to test-results/planner/.
  */
@@ -222,7 +222,7 @@ test('Earth to Venus 2026: refine to 1000 km, confirmed by the replay', async ({
   expect(errors).toEqual([]);
 });
 
-test('target this flyby: a lunar transfer burn retargeted to 300 km', async ({ page }) => {
+test('aim for a flyby from the nodes panel, the planner closed: a lunar transfer burn retargeted to 300 km', async ({ page }) => {
   await fresh(page);
   await page.evaluate(() => {
     const w = (window as any).sendit;
@@ -232,19 +232,20 @@ test('target this flyby: a lunar transfer burn retargeted to 300 km', async ({ p
   });
   const before = await replayClosest(page, 'moon');
   await page.locator('.node-row').first().click();
-  await page.getByRole('button', { name: 'Target flyby…' }).click();
-  const pl = page.locator('.planner');
-  await pl.locator('select[title="Flyby body"]').selectOption('moon');
-  await pl.locator('.pl-target input[title="Closest-approach altitude, km"]').fill('300');
+  const tool = page.locator('.aim-tool');
+  await expect(tool).toBeHidden();
+  await page.getByRole('button', { name: 'Aim for a flyby…' }).click();
+  await tool.locator('select[title="Flyby body"]').selectOption('moon');
+  await tool.locator('input[title="Closest-approach altitude, km"]').fill('300');
   const t0 = Date.now();
-  await pl.getByRole('button', { name: 'Target this flyby' }).click();
-  await page.waitForFunction(() => document.querySelector('.pl-target .pl-result')?.getAttribute('data-ok') !== null, null, { timeout: 120_000 });
+  await tool.getByRole('button', { name: 'Aim this burn' }).click();
+  await page.waitForFunction(() => document.querySelector('.aim-tool .pl-result')?.getAttribute('data-ok') !== null, null, { timeout: 120_000 });
   const ms = Date.now() - t0;
-  expect(await pl.locator('.pl-target .pl-result').getAttribute('data-ok')).toBe('true');
+  expect(await tool.locator('.pl-result').getAttribute('data-ok')).toBe('true');
+  await expect(page.locator('.planner')).toHaveCount(0);
   await page.screenshot({ path: `${SHOTS}/3-moon-target.png` });
   const ca = await replayClosest(page, 'moon');
   console.log(`Moon: before ${(before / 1e3).toFixed(0)} km, after ${(ca / 1e3).toFixed(1)} km (requested 300), ${ms} ms click to result`);
-  await pl.getByRole('button', { name: 'Close planner' }).click();
   await page.evaluate(() => (window as any).sendit.store.set({ frame: { kind: 'inertial', center: 3 } }));
   await page.screenshot({ path: `${SHOTS}/3-moon-map.png` });
   expect(Math.abs(ca - 300e3)).toBeLessThan(30e3);
@@ -652,7 +653,7 @@ test('flyby chain: Earth → Venus → Earth → Earth with a resonant return an
 /**
  * Venus to Mercury (mission version 5, #64) with planner choices only, as the wiki tutorial flies it: the
  * Flyby chain's Venus pass side "toward Mercury" (about 155°, between the presets) in Refine, then a
- * separation, a probe node 5 days after Venus and Target flyby to Mercury. No burn value is typed.
+ * separation, a probe node 5 days after Venus and "Aim for a flyby" to Mercury. No burn value is typed.
  */
 test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns', async ({ page }) => {
   test.setTimeout(600_000);
@@ -721,17 +722,19 @@ test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns'
   const n = await page.evaluate(() => (window as any).sendit.store.get().plan.burns.length);
   expect(n).toBe(2);
   // The new node is selected already (a tap on its row would deselect it).
-  const tf = page.getByRole('button', { name: 'Target flyby…' });
+  const tf = page.getByRole('button', { name: 'Aim for a flyby…' });
   if (!(await tf.isVisible())) await page.locator('.node-row').nth(1).click();
   await tf.click();
-  await pl.locator('select[title="Flyby body"]').selectOption('mercury');
-  await pl.locator('.pl-target input[title="Closest-approach altitude, km"]').fill('1000');
-  await pl.locator('.pl-target select[title="Pass side"]').selectOption('keep');
-  await pl.getByRole('button', { name: 'Target this flyby' }).click();
-  await page.waitForFunction(() => document.querySelector('.pl-target .pl-result')?.getAttribute('data-ok') !== null, null, { timeout: 300_000 });
-  console.log(`target Mercury: ${(await pl.locator('.pl-target .pl-result').innerText()).replace(/\s*\n\s*/g, ' | ')}`);
-  expect(await pl.locator('.pl-target .pl-result').getAttribute('data-ok')).toBe('true');
-  await pl.getByRole('button', { name: 'Close planner' }).click();
+  const tool = page.locator('.aim-tool');
+  await tool.locator('select[title="Flyby body"]').selectOption('mercury');
+  await tool.locator('input[title="Closest-approach altitude, km"]').fill('1000');
+  // The chain's pass sides are offered here too.
+  await expect(tool.locator('select[title="Pass side"] option', { hasText: 'toward Mercury' })).toHaveText(label);
+  await tool.locator('select[title="Pass side"]').selectOption('keep');
+  await tool.getByRole('button', { name: 'Aim this burn' }).click();
+  await page.waitForFunction(() => document.querySelector('.aim-tool .pl-result')?.getAttribute('data-ok') !== null, null, { timeout: 300_000 });
+  console.log(`aim at Mercury: ${(await tool.locator('.pl-result').innerText()).replace(/\s*\n\s*/g, ' | ')}`);
+  expect(await tool.locator('.pl-result').getAttribute('data-ok')).toBe('true');
   // 5. The mission succeeds as planned.
   await settled(page);
   const ev = await page.evaluate(() => {

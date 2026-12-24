@@ -13,7 +13,7 @@
 .hist-group > .ui-btn { font-size: 15px; }
 
 /* The list: one line per burn or separation, its cells in shared columns. */
-.node-list { display: grid; grid-template-columns: 20px auto auto minmax(0, 1fr) auto auto auto 20px; column-gap: 6px; row-gap: 1px; max-height: 175px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+.node-list { display: grid; grid-template-columns: 20px auto auto minmax(0, 1fr) auto auto auto 20px; column-gap: 6px; row-gap: 1px; max-height: 175px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
 .node-list > * { grid-column: 1 / -1; }
 .node-row { display: grid; grid-template-columns: subgrid; align-items: center; min-height: 24px; border: 1px solid transparent; border-radius: var(--radius); font-size: var(--fs-text); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
 .node-row:hover { background: var(--surface-1); }
@@ -53,6 +53,19 @@
 .nodes .flown-lock { opacity: 0.8; }
 .burn-head > .ui-input[inert] { appearance: none; -webkit-appearance: none; }
 .burn-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.burn-acts > .ui-btn[aria-expanded="true"] { background: var(--surface-3); border-color: var(--edge-strong); }
+
+/* "Aim for a flyby…" (aim-tool.ts), opened under the actions. Its result boxes and progress bar are planner.css's. */
+.aim-tool { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); margin: 2px 0; padding: var(--sp-1) var(--sp-2) 0; background: var(--surface-1); border-radius: var(--radius); }
+.aim-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: var(--sp-1) var(--sp-2); }
+.aim-form :is(.ui-input, .ui-btn) { min-height: 24px; padding-block: 1px; }
+.aim-tool .pl-progress { padding: 0; background: none; border: 0; }
+.aim-tool .hint { font-size: var(--fs-small); line-height: 1.4; color: var(--text-2); }
+.aim-tool .bad { color: var(--bad); }
+.aim-tool .ui-fold { border-top: 0; }
+.aim-tool .ui-fold > summary { min-height: 22px; font-size: var(--fs-small); color: var(--text-2); }
+.aim-tool .ui-fold > :not(summary) { margin-bottom: var(--sp-1); }
+.aim-elsewhere { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); color: var(--text-2); }
 .ground-note { font-size: var(--fs-small); color: var(--text-2); }
 .nodes .ui-fold { margin-top: 2px; }
 .nodes .ui-fold > .frow { margin-bottom: 2px; }
