@@ -72,6 +72,7 @@ html.touch .label .text { padding: 8px 6px; margin: -8px -6px; line-height: 16px
 .chip.tone-fail { color: #fff; background: #b02525; border-color: #ff6b6b; }
 .chip.tone-busy { color: var(--warn); border-color: rgba(255, 207, 107, 0.5); }
 .chip.tone-info { color: var(--fg); }
+.tb-submit { flex: none; white-space: nowrap; }
 .tb-key { font: 12px var(--mono); color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .tb-help { font-weight: 700; }
 .tb-fullscreen { display: inline-flex; align-items: center; justify-content: center; padding: 2px 6px; }

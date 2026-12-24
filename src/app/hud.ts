@@ -147,6 +147,11 @@ export class Hud {
     this.render(store.get(), null);
   }
 
+  /** Put a control right after the outcome chip. */
+  addStatusAction(control: HTMLElement): void {
+    this.chip.after(control);
+  }
+
   showKeys(opener?: HTMLElement): void {
     this.keysDialog.show(opener);
   }

@@ -244,6 +244,8 @@ test.describe('desktop', () => {
       if (r.url().includes('/api/')) api.push(r.url());
     });
     await solvedLunarFlyby(page);
+    const shortcuts = page.getByRole('button', { name: 'Submit score' });
+    await expect(shortcuts).toHaveCount(2); // offered, without asking the server
     expect(api).toEqual([]);
     expect(await page.evaluate(() => performance.getEntriesByType('resource').some((r) => /\/client-[\w-]+\.js$/.test(r.name)))).toBe(false); // lazy chunk not loaded
     await page.getByRole('button', { name: 'Submit to leaderboard' }).click();
@@ -252,6 +254,7 @@ test.describe('desktop', () => {
     await page.screenshot({ path: `${SHOTS}/desktop-1-absent.png` });
     await dlg.getByRole('button', { name: 'Close leaderboard' }).click();
     await expect(page.getByRole('button', { name: 'Submit to leaderboard' })).toBeDisabled();
+    await expect(shortcuts).toHaveCount(0);
     await expect(page.locator('.lb-note')).toContainText('not online yet');
     expect(errors).toEqual([]);
   });
