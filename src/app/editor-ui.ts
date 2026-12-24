@@ -142,7 +142,8 @@ export class MissionPanel {
   private readonly rules = el('div', { className: 'error' });
   private readonly par = el('div', { className: 'hint' });
 
-  constructor(private readonly ctx: UiContext) {
+  /** `submit`: the leaderboard's submit button, shown under the score when the flight can be submitted (leaderboard-ui.ts). */
+  constructor(private readonly ctx: UiContext, submit: HTMLElement) {
     // Grouped by chapter, in campaign order (a progression). One entry per mission, whatever its variants.
     const groups = new Map<string, HTMLElement>();
     for (const m of LISTED) {
@@ -168,7 +169,7 @@ export class MissionPanel {
     reset.onclick = () => {
       if (confirm('Discard the current plan?')) ctx.editor.selectMission(ctx.store.get().missionId);
     };
-    this.root = section('Mission', 'mission', this.notice, el('div', { className: 'row' }, this.sel, reset), this.variant, this.blurb, this.objectives, this.rules, this.score, this.par);
+    this.root = section('Mission', 'mission', this.notice, el('div', { className: 'row' }, this.sel, reset), this.variant, this.blurb, this.objectives, this.rules, this.score, submit, this.par);
     ctx.store.subscribe((s, p) => this.render(s, p));
     onDistanceMode(() => this.render(ctx.store.get(), null));
     this.render(ctx.store.get(), null);

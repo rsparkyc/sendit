@@ -45,6 +45,11 @@ export class LeaderboardPanel {
   readonly root: HTMLElement;
   readonly dialog = el('dialog', { className: 'lb' });
   private readonly submitBtn = el('button', { className: 'btn primary', type: 'button', textContent: 'Submit to leaderboard' });
+  /** The same action where completion is announced: by the Mission panel's banner and by the status bar's chip. Shown only when it can be used. */
+  readonly missionSubmit = this.shortcut('btn primary mission-submit');
+  readonly barSubmit = this.shortcut('btn primary small tb-submit');
+  /** The mission the shortcuts are shown for; null: hidden. */
+  private offered: string | null = null;
   private readonly viewBtn = el('button', { className: 'btn', type: 'button', textContent: 'Leaderboard' });
   private readonly note = el('div', { className: 'hint lb-note' });
   private readonly body = el('div', { className: 'lb-body' });
@@ -79,6 +84,12 @@ export class LeaderboardPanel {
     return !!r && r.plan === s.plan && r.preview === null && s.replayStatus === 'idle' && verdict(s, r).complete;
   }
 
+  private shortcut(className: string): HTMLButtonElement {
+    const b = el('button', { className, type: 'button', textContent: 'Submit score', title: 'Submit this flight to the leaderboard', hidden: true });
+    b.onclick = () => void this.openSubmit();
+    return b;
+  }
+
   private goalsProjected(): boolean {
     return !!bestEstimate(this.store.get())?.evaluation?.success;
   }
@@ -88,12 +99,20 @@ export class LeaderboardPanel {
     const v = missionVersion(s.missionId);
     this.root.style.display = v ? '' : 'none';
     const ok = this.successNow();
-    this.submitBtn.disabled = !ok || this.available === false;
+    const r0 = bestEstimate(s);
+    const canSubmit = ok && !!v && this.available !== false;
+    this.submitBtn.disabled = !canSubmit;
     this.viewBtn.disabled = this.available === false;
     // While a replay of the current plan is pending, keep the last note (its length changes the panel's height).
     const pending = !s.replay || s.replay.plan !== s.plan || s.replay.preview !== null || s.replayStatus !== 'idle';
+    // Likewise a shortcut already shown stays in place, disabled, unless the flight is known not to be complete any more.
+    const keep = pending && this.available !== false && this.offered === s.missionId && !!r0 && verdict(s, r0).complete;
+    this.offered = canSubmit || keep ? s.missionId : null;
+    for (const b of [this.missionSubmit, this.barSubmit]) {
+      b.hidden = this.offered === null;
+      b.disabled = !canSubmit;
+    }
     if (pending && this.available !== false && this.note.textContent) return;
-    const r0 = bestEstimate(s);
     this.note.textContent =
       this.available === false ? 'The leaderboard is not online yet. Your plan is kept here and in its share link.'
       : ok ? VERIFY_LINE

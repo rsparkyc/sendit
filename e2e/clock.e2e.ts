@@ -247,12 +247,16 @@ test('"Mission complete" only once it has been flown; before that it is a projec
   const chip = page.locator('.chip').first();
   await expect(chip).toContainText('Projected');
   await expect(page.getByText('Mission complete')).toHaveCount(0);
+  const submit = page.getByRole('button', { name: 'Submit score' });
+  await expect(submit).toHaveCount(0);
   await flyReference(page);
   await expect(chip).toContainText('Mission complete');
+  await expect(submit).toHaveCount(2); // the Mission panel's and the status bar's
   // Back before the last burn: not complete again.
   await page.evaluate(() => { const w = (window as any).sendit; const b = w.store.get().plan.burns; w.rewindTo(b[b.length - 1].start); });
   await settled(page);
   await expect(chip).not.toContainText('Mission complete');
+  await expect(submit).toHaveCount(0);
 });
 
 test('a link of the version before opens as a finished flight, with its errors kept', async ({ page }) => {
