@@ -166,13 +166,19 @@ export function openCalendar(o: CalendarOptions): void {
   const inside = (n: EventTarget | null) => n instanceof Node && (root.contains(n) || o.opener.contains(n));
   const elsewhere = (e: Event) => { if (!inside(e.target)) shut(false); };
   const left = (e: FocusEvent) => { if (e.relatedTarget && !inside(e.relatedTarget)) shut(false); };
-  const away = () => shut(false);
+  // What it stands by was scrolled, or the page has another size: it goes along. (Bringing the button into view to press
+  // it is a scroll that is told of only after the press.)
+  const follow = (e: Event) => {
+    if (e.target instanceof Node && root.contains(e.target)) return;
+    if (o.anchor.checkVisibility()) place();
+    else shut(false);
+  };
   const shut = (refocus: boolean) => {
     if (close !== shut) return;
     close = openedBy = null;
     document.removeEventListener('pointerdown', elsewhere, true);
-    document.removeEventListener('scroll', elsewhere, true);
-    window.removeEventListener('resize', away);
+    document.removeEventListener('scroll', follow, true);
+    window.removeEventListener('resize', follow);
     root.removeEventListener('focusout', left);
     o.opener.setAttribute('aria-expanded', 'false');
     root.remove();
@@ -187,8 +193,8 @@ export function openCalendar(o: CalendarOptions): void {
   root.showPopover?.();
   place();
   document.addEventListener('pointerdown', elsewhere, true);
-  document.addEventListener('scroll', elsewhere, true);
-  window.addEventListener('resize', away);
+  document.addEventListener('scroll', follow, true);
+  window.addEventListener('resize', follow);
   root.addEventListener('focusout', left);
   grid.querySelector<HTMLElement>('[tabindex="0"]')?.focus({ preventScroll: true });
 }

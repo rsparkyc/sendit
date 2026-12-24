@@ -232,6 +232,9 @@ test('the calendar: by keyboard and by mouse, on the screen, the time of day kep
   await openWindow(page, 'planner');
   await unfold(windowOf(page, 'planner'), 'Dates');
   await row(page, 'Latest arrival').getByRole('button', { name: /calendar/ }).click();
+  // A scroll told of only now (as when the button was scrolled to) moves it along and does not close it.
+  await windowOf(page, 'planner').locator('.pl-scroll:visible').evaluate((e) => { e.scrollTop -= 30; });
+  await page.waitForTimeout(200);
   const box = (await page.getByRole('dialog', { name: 'Latest arrival: calendar' }).boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.y).toBeGreaterThanOrEqual(0);
