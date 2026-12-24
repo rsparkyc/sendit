@@ -27,7 +27,7 @@ import { Editor } from './editor';
 import { bodyName, groundSpeedText, CraftPanel, DV_LEVELS, T_LEVELS, EventsPanel, MissionPanel, NodesPanel, ResultsPanel, StartPanel, type UiContext } from './editor-ui';
 import { listEvents, thinEvents, isApsis, eventMarker, eventExplain, eventWords, type ListedEvent } from './events-view';
 import { chooseApsides, type ApsisChoice, type ApsisWhy } from './apsides';
-import { crossingsNear, planeCrossings, type PlaneCrossing, type RelSample } from './plane-nodes';
+import { crossingsJob, crossingsNear, type PlacedCrossings, type PlaneCrossing } from './plane-nodes';
 import { drawnEnd, defaultDiscRadius, loadViewSettings, orbitsAnimated } from './view-settings';
 import { bodyGlow, GLOW_QUICK, glowParts, OrbitGlow, trajectoryGlow, type LineGlow } from './orbit-glow';
 import { ViewOptions } from './view-ui';
@@ -68,7 +68,8 @@ import { MAP, stageStyle } from './palette';
 import { siteShort } from './numfmt';
 import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
-import { anchorRuns, anchorSegments, bodyPath, boundOf, coneFill, CONE_FILL_RINGS, frameAt, pathArc, refineRuns, trajectoryPath, type AnchoredSegment, type Bound, type ConeMesh, type FrameContext, type FramePath } from './paths';
+import { nearestSample, pathBlocks } from './path-pick';
+import { anchorRuns, anchorSegments, bodyPath, boundOf, coneFill, CONE_FILL_RINGS, frameAt, pathArc, refineRuns, trajectoryPath, trajectoryPathJob, type AnchoredSegment, type Bound, type ConeMesh, type FrameContext, type FramePath, type SlicedJob } from './paths';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
@@ -1238,22 +1239,19 @@ function pickTrajectory(x: number, y: number, radius = 14): number | null {
   const rect = canvas.getBoundingClientRect();
   const px = x - rect.left;
   const py = y - rect.top;
-  let best = radius * radius;
-  let bestT: number | null = null;
+  if (pickBlocks?.path !== path) pickBlocks = { path, blocks: pathBlocks(path.points) };
   const pr = { x: 0, y: 0 };
-  for (let i = 0; i < path.times.length; i++) {
-    if (!scene.project(path.points, 3 * i, camera.position, pr)) continue;
-    const d2 = (pr.x - px) ** 2 + (pr.y - py) ** 2;
-    // Far-side points hidden behind a body are not hit-testable.
-    if (d2 < best && !behindBody(path.points, 3 * i)) {
-      best = d2;
-      bestT = path.times[i];
-      pickScreen.x = pr.x + rect.left;
-      pickScreen.y = pr.y + rect.top;
-    }
-  }
-  return bestT === null ? null : bestT - store.get().plan.epoch;
+  // Far-side points hidden behind a body are not hit-testable.
+  const i = nearestSample(pickBlocks.blocks, path.times.length, scene.pickView(camera.position), px, py, radius, pr,
+    (k) => scene.project(path.points, 3 * k, camera.position, pr), (k) => behindBody(path.points, 3 * k));
+  if (i < 0) return null;
+  scene.project(path.points, 3 * i, camera.position, pr);
+  pickScreen.x = pr.x + rect.left;
+  pickScreen.y = pr.y + rect.top;
+  return path.times[i] - store.get().plan.epoch;
 }
+/** The drawn path in blocks (path-pick.ts), made at the first look for a point on it. */
+let pickBlocks: { path: FramePath; blocks: Float64Array } | null = null;
 const pickScreen = { x: 0, y: 0 };
 
 /** Client position of the drawn line at sample `f` (fractional: on the straight line between two samples), or null (off camera, or hidden behind a body with `visibleOnly`). */
@@ -1635,6 +1633,23 @@ let trajectoryDirty = false;
 let trajectoryCoverage = -1;
 let trajectoryClipped = false;
 let trajectoryPathCache: FramePath | null = null;
+/** What a path was made from: the flight, the frame, the plan's epoch (the frames' poles) and the ephemeris there was. */
+interface PathSource { trajectory: Trajectory; frame: FrameSpec; epoch: number; coverage: number }
+/** What trajectoryPathCache was made from. */
+let pathSource: PathSource | null = null;
+/**
+ * The trajectory's path being made over several frames: a parking orbit flown for years has millions of samples, and
+ * all of them in one frame froze the page for seconds. The line before it stays drawn meanwhile.
+ */
+let pathJob: { job: SlicedJob<FramePath>; source: PathSource; t0: number } | null = null;
+/**
+ * Longest a frame spends on the path and the plane crossings, ms: the frame a new one is started in (most flights are
+ * done in it, at once), and each one after.
+ */
+const FIRST_SLICE_MS = 40;
+const SLICE_MS = 10;
+/** The path or the crossings of the flight shown are not all on the map yet. */
+const linesPending = (): boolean => trajectoryDirty || pathJob !== null || crossingsDirty || crossingWork !== null;
 let markersDirty = true;
 
 interface Marker {
@@ -1792,27 +1807,77 @@ let flownRevs: number[] = [];
 /** Tests: how the path is split, and how bright its flown part away from the cursor and each burn arc are. */
 let pathShown: { split: PathSplit; flown: number; arcs: number[] } | null = null;
 
-/** Rebuild the trajectory, burn arcs and markers in the current frame. */
-function rebuildTrajectory(frame: FrameSpec): void {
-  const s = store.get();
-  const r = bestEstimate(s);
-  trajectoryCoverage = coverageVersion;
-  bandDirty = true;
-  legBright.clear();
-  if (!r || !trajectory || trajectory.n < 2) {
-    scene.setTrajectory(null);
-    scene.setPlanned([], []);
-    scene.setCoast([], []);
-    orbitGlow.set(n, null);
-    scene.setBurnArcs(null);
-    trajectoryPathCache = null;
-    markers = [];
-    apsides = [];
-    apsisMarkers = [];
+/** Take the trajectory off the map. */
+function clearTrajectory(): void {
+  scene.setTrajectory(null);
+  scene.setPlanned([], []);
+  scene.setCoast([], []);
+  orbitGlow.set(n, null);
+  scene.setBurnArcs(null);
+  trajectoryPathCache = null;
+  pathSource = null;
+  markers = [];
+  apsides = [];
+  apsisMarkers = [];
+}
+
+/** Rebuild the trajectory, burn arcs and markers in the current frame: at once, or (pathJob) over the next frames if that takes past `deadline`. */
+function rebuildTrajectory(frame: FrameSpec, deadline: number): void {
+  if (!bestEstimate(store.get()) || !trajectory || trajectory.n < 2) {
+    pathJob = null;
+    trajectoryCoverage = coverageVersion;
+    bandDirty = true;
+    legBright.clear();
+    clearTrajectory();
     return;
   }
-  const path = trajectoryPath(ctx, frame, trajectory);
-  trajectoryClipped = path.times.length < trajectory.n;
+  const source: PathSource = { trajectory, frame, epoch: store.get().plan.epoch, coverage: coverageVersion };
+  const same = (x: PathSource) => x.trajectory === source.trajectory && x.frame === frame && x.epoch === source.epoch;
+  // Only how the line is drawn has changed: the path itself is there already, or on its way.
+  if (trajectoryPathCache && pathSource && same(pathSource) && (!trajectoryClipped || pathSource.coverage === coverageVersion)) {
+    pathJob = null;
+    drawTrajectory(frame, trajectoryPathCache);
+    rebuildMarkers(frame);
+    return;
+  }
+  if (!pathJob || !same(pathJob.source)) {
+    const pole = (b: number, out: Float64Array) => displayPole(b, source.epoch, out);
+    pathJob = { job: trajectoryPathJob({ ...ctx, pole }, frame, trajectory), source, t0: performance.now() };
+  }
+  if (stepTrajectory(deadline)) {
+    rebuildMarkers(frame);
+    return;
+  }
+  // A line drawn in another frame must not stay in this one (as in invalidatePaths).
+  if (pathSource && pathSource.frame !== frame) {
+    clearTrajectory();
+    scene.setBand(null);
+    bandShown = null;
+  }
+  markersDirty = true; // next frame
+}
+
+/** Work on the path until `deadline`, and draw it once it is done (true). */
+function stepTrajectory(deadline: number): boolean {
+  const work = pathJob!;
+  const path = work.job.step(deadline);
+  if (!path) return false;
+  pathJob = null;
+  pathSource = work.source;
+  trajectoryCoverage = work.source.coverage;
+  trajectoryClipped = path.times.length < work.source.trajectory.n;
+  if (work.source.coverage !== coverageVersion) markersDirty = true;
+  drawTrajectory(work.source.frame, path);
+  return true;
+}
+
+/** Draw the trajectory along its path, with its burn arcs. */
+function drawTrajectory(frame: FrameSpec, path: FramePath): void {
+  const s = store.get();
+  const r = bestEstimate(s);
+  if (!r || !trajectory) return;
+  bandDirty = true;
+  legBright.clear();
   trajectoryPathCache = path;
   updateDrawn();
   const glow = glowOn ? craftGlow(path) : null;
@@ -1881,7 +1946,6 @@ function rebuildTrajectory(frame: FrameSpec): void {
   });
   scene.setBurnArcs(arcs);
   crossingsDirty = true;
-  rebuildMarkers(frame);
 }
 
 /** Longest a frame spends on a band being refined, ms. */
@@ -2090,57 +2154,82 @@ function nodeCenter(): number {
   const c = frameCenter(store.get().frame);
   return c ?? home;
 }
-function computeCrossings(): void {
-  crossingsDirty = false;
-  locksDirty = true;
+/** The crossings being worked out over several frames (as pathJob); the ones before stay up meanwhile. */
+let crossingWork: { job: SlicedJob<PlacedCrossings>; done: (x: PlacedCrossings) => void } | null = null;
+/** The frame crossingPos is in. */
+let crossingFrame: FrameSpec | null = null;
+function clearCrossings(): void {
   crossings = [];
   crossingPos = [];
+  locksDirty = true;
+}
+/** Work on the crossings until `deadline`; the new ones replace the old once all are there. */
+function stepCrossings(deadline: number): void {
+  const x = crossingWork!.job.step(deadline);
+  if (!x) return;
+  const { done } = crossingWork!;
+  crossingWork = null;
+  done(x);
+}
+function computeCrossings(deadline: number): void {
+  crossingsDirty = false;
+  crossingWork = null;
   const r = bestEstimate(store.get());
   const center = nodeCenter();
   crossingCenter = center;
   const plane = viewSettings.nodePlane;
   const target = plane === 'equator' || plane === 'ecliptic' ? -1 : bodyIndex(plane);
-  crossingLabel = plane === 'ecliptic' ? 'the ecliptic' : plane === 'equator' || target === center ? `${BODIES[center].name}'s equator` : `${BODIES[target]?.name ?? plane}'s orbital plane`;
+  const label = plane === 'ecliptic' ? 'the ecliptic' : plane === 'equator' || target === center ? `${BODIES[center].name}'s equator` : `${BODIES[target]?.name ?? plane}'s orbital plane`;
   const usePlane = target === center ? 'equator' : plane;
-  if (!r || !trajectory || !(viewSettings.showNodes || locks.some((l) => l.lock.kind === 'asc' || l.lock.kind === 'desc'))) return;
+  if (!r || !trajectory || !(viewSettings.showNodes || locks.some((l) => l.lock.kind === 'asc' || l.lock.kind === 'desc'))) {
+    crossingLabel = label;
+    clearCrossings();
+    return;
+  }
+  const tr = trajectory;
   const R = soi.get(BODIES[center].id) ?? Infinity;
   const bp = new Float64Array(3 * n);
   const bv = new Float64Array(3 * n);
   // Only the bodies the plane needs, put where evaluate would.
   const need = target >= 0 && target !== center ? [center, target] : [center];
   const np = new Float64Array(6), nv = new Float64Array(6);
-  const d = trajectory.data;
-  let run: RelSample[] = [];
-  const flush = () => {
-    if (run.length > 1) crossings.push(...planeCrossings(run));
-    run = [];
-  };
-  for (let i = 0; i < trajectory.n; i++) {
+  const d = tr.data;
+  const sampleAt = (i: number) => {
     const o = i * SAMPLE_STRIDE;
     const t = d[o];
-    if (!eph.evaluateBodies(t, need, np, nv)) { flush(); continue; }
+    if (!eph.evaluateBodies(t, need, np, nv)) return null;
     for (let j = 0; j < need.length; j++) for (let k = 0; k < 3; k++) { bp[3 * need[j] + k] = np[3 * j + k]; bv[3 * need[j] + k] = nv[3 * j + k]; }
     const rel = [d[o + 1] - bp[3 * center], d[o + 2] - bp[3 * center + 1], d[o + 3] - bp[3 * center + 2], d[o + 4] - bv[3 * center], d[o + 5] - bv[3 * center + 1], d[o + 6] - bv[3 * center + 2]];
     const nrm = [0, 0, 0];
-    if (Math.hypot(rel[0], rel[1], rel[2]) > R || !planeNormalAt(center, usePlane, t, bp, bv, nrm)) { flush(); continue; }
-    run.push({ t, s: rel, n: nrm });
-  }
-  flush();
+    if (Math.hypot(rel[0], rel[1], rel[2]) > R || !planeNormalAt(center, usePlane, t, bp, bv, nrm)) return null;
+    return { t, s: rel, n: nrm };
+  };
   // Positions in the current frame (on the drawn path).
   const frame = store.get().frame;
   const scratch = { pos: new Float64Array(3 * n), vel: new Float64Array(3 * n), fs: newFrameState() };
   const st = new Float64Array(6);
-  crossingPos = crossings.map((c) => {
-    if (!stateAt(trajectory!, c.t, st)) return null;
+  const place = (c: PlaneCrossing) => {
+    if (!stateAt(tr, c.t, st)) return null;
     const f = frameAt(ctx, frame, c.t, scratch);
     if (!f) return null;
     const q = new Float64Array(3);
     toFrame(f, st, 0, q, 0);
     return q;
-  });
-  if (viewSettings.showNodes) eventsPanel.setCrossings(crossings, r.plan.epoch, crossingLabel);
-  nodeSummaryCenter = BODIES[center].name;
-  nodeSummary();
+  };
+  const done = (x: PlacedCrossings) => {
+    crossings = x.crossings;
+    crossingPos = x.pos;
+    crossingFrame = frame;
+    crossingLabel = label;
+    locksDirty = true;
+    if (viewSettings.showNodes) eventsPanel.setCrossings(crossings, r.plan.epoch, crossingLabel);
+    nodeSummaryCenter = BODIES[center].name;
+    nodeSummary();
+  };
+  crossingWork = { job: crossingsJob(tr.n, sampleAt, place), done };
+  stepCrossings(deadline);
+  // The ones before are of another plane, or placed in another frame: not to be left up.
+  if (crossingWork && (crossingFrame !== frame || crossingLabel !== label)) clearCrossings();
 }
 let nodeSummaryCenter = '';
 /** The node-crossing summary in View: its "next" crossing follows the time cursor. */
@@ -2353,6 +2442,8 @@ function resolveLocks(frame: FrameSpec): void {
   const s = store.get();
   const r = bestEstimate(s);
   if (!r || !trajectory) return;
+  // A lock on a node waits for the new flight's nodes.
+  if (linesPending() && locks.some((l) => l.lock.kind === 'asc' || l.lock.kind === 'desc')) return;
   if (!lockSeen && r.plan !== s.plan) return; // still the flight of the mission before
   locksDirty = false;
   if (!locks.length) {
@@ -2889,7 +2980,7 @@ function tick(now: number): void {
   // Render only when something can have changed: time running, the view or store touched,
   // camera moving, new ephemeris coverage, paths or trajectory pending. A slow heartbeat
   // picks up anything else (textures arriving). requestAnimationFrame already stops in hidden tabs.
-  const busy = !s.paused || s.loadingTarget !== null || viewDirty || !camera.settled() || coverageVersion !== renderedCoverage || trajectoryDirty || markersDirty || pathsPending;
+  const busy = !s.paused || s.loadingTarget !== null || viewDirty || !camera.settled() || coverageVersion !== renderedCoverage || trajectoryDirty || markersDirty || pathsPending || pathJob !== null || crossingWork !== null;
   if (!busy && now - lastRender < 1000) {
     if (glowOn) glowTick(now, t);
     requestAnimationFrame(tick);
@@ -2905,15 +2996,23 @@ function tick(now: number): void {
     for (let i = 0; i < n; i++) toFrame(fs, pos, 3 * i, framePos, 3 * i);
     updatePaths(t, frame, 2);
 
-    // Spacecraft.
-    if (trajectoryDirty || (trajectoryClipped && trajectoryCoverage !== coverageVersion)) {
+    // Spacecraft. A map drag's line follows it: each flight of it is drawn whole, at once.
+    const lineStart = performance.now();
+    const started = trajectoryDirty || (!pathJob && trajectoryClipped && trajectoryCoverage !== coverageVersion);
+    const sliceEnd = (ms: number) => (grab || dragPreview.burn !== null ? Infinity : lineStart + ms);
+    if (started) {
       trajectoryDirty = false;
-      rebuildTrajectory(frame);
+      rebuildTrajectory(frame, sliceEnd(FIRST_SLICE_MS));
       const r = bestEstimate(store.get());
-      if (r) metrics.redrawLatencyMs = r.latencyMs + (performance.now() - cpu0);
+      if (r && !pathJob) metrics.redrawLatencyMs = r.latencyMs + (performance.now() - cpu0);
     } else if (markersDirty) rebuildMarkers(frame);
+    else if (pathJob) {
+      const { t0 } = pathJob;
+      const r = bestEstimate(store.get());
+      if (stepTrajectory(sliceEnd(SLICE_MS)) && r) metrics.redrawLatencyMs = r.latencyMs + (performance.now() - t0);
+    }
     if (burnToShow !== null) showPlannedBurn();
-    updateBand(frame);
+    if (!pathJob) updateBand(frame); // around the line drawn, not the one on its way
     drawCut(frame);
     let scVisible = false;
     if (trajectory) {
@@ -2980,7 +3079,11 @@ function tick(now: number): void {
         items.push({ key: 'now', text: 'Now', color: '#7dff9a', priority: 960, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: 'marker now', title: 'Where the flight is now: everything before it has been flown. Tap to bring the time cursor back here.', occluded: on && behindBody(nowFrame, 0), t: nowT(s) });
       }
     }
-    if (crossingsDirty) computeCrossings();
+    if (pathJob) {
+      // The new flight's nodes come after its line; until then the old ones stay, unless they were placed in another frame.
+      if (crossings.length && crossingFrame !== frame) clearCrossings();
+    } else if (crossingsDirty) computeCrossings(sliceEnd(FIRST_SLICE_MS));
+    else if (crossingWork) stepCrossings(sliceEnd(SLICE_MS));
     if (locksDirty) resolveLocks(frame); // which points are locked
     updateApsides(t);
     drawGhost(frame);
@@ -3150,8 +3253,8 @@ Object.assign(window, {
     /** Paused: the coast drawn while a burn fires is exactly now's. */
     cutSettled: () => { const s = store.get(), c = cutShown(s); return firingBurn(s) === null || (!!c?.banded && cutDrawn() && Math.abs(c.t - nowMet(s)) < 1e-3); },
     pathShown: () => pathShown,
-    /** Whether the flight drawn is the current plan's (after a burn fires or a rewind, it is flown again). */
-    aheadSettled: () => flightSettled() && replayClient.idle && !trackingBehind(),
+    /** Whether the flight drawn is the current plan's (after a burn fires or a rewind, it is flown again), its line and nodes all there. */
+    aheadSettled: () => flightSettled() && replayClient.idle && !trackingBehind() && !linesPending(),
     /** Whether the band of the flight drawn is there too, whole. */
     bandSettled: () => band?.of === lastFullReplay && !!band?.done && !bandDirty,
     /** How far from the estimate the craft can be at mission time `met`, m (null: known), and how far off the encounters can be (ahead.ts Spread). */
