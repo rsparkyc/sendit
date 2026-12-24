@@ -205,7 +205,7 @@ describe('links and saves carry the flight', () => {
     expect(openPlan(decodePlan(encodePlan(p)), FP)).toEqual({ plan: p, now: null, notice: null });
   });
   it('a flight of an earlier model opens as this one\'s, back at its start: every node kept, nothing flown, and it says why', () => {
-    const p = { ...plan(1000, 5000), separations: [{ time: 3000 }], model: 4 };
+    const p = { ...plan(1000, 5000), model: 4 };
     const now = { ...p, model: PHYSICS_MODEL };
     const begun = { ...ignite(p, counter()), now: 2000 };
     const old3 = { ...p, model: 3 };

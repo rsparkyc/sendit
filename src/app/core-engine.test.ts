@@ -84,7 +84,7 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
       const old = solutionPlan(m, Object.keys(sites)[0], WORLD_FINGERPRINT, SOLUTIONS_MODEL3);
       const now = flownToEnd(old);
       expect(now.model).toBe(4);
-      const a = engine3!.replayFull(old, id, m, 12), b = engine3!.replayFull(now, id, m, 12);
+      const a = engine!.replayFull(old, id, m, 12), b = engine!.replayFull(now, id, m, 12);
       expect(b.result.digest, id).toBe(a.result.digest);
       expect(b.evaluation, id).toEqual(a.evaluation);
       n++;
