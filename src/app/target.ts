@@ -1,9 +1,9 @@
 /**
- * The target (#256): one body the player compares the orbit with, as in KSP.
+ * The target (#256): one body, or the virtual craft (#265), the player compares the orbit with, as in KSP.
  * Pure, display only: it is no part of the plan, the replay or a score.
  *
- * A target is described by `Target` alone (what it is, what it orbits) and its
- * states are handed in, so that another vessel can be one later.
+ * A target is described by `Target` (what it is, what it orbits) and, over
+ * time, by `TrackedTarget`, so that another vessel can be one later.
  *
  * Orbits are compared about the body the target orbits: the Moon's about
  * Earth, Mars's about the Sun. That says something only while the craft
@@ -20,8 +20,26 @@ export interface Target {
   readonly name: string;
   /** The body it orbits; null: it orbits nothing (the Sun). */
   readonly center: { readonly id: string; readonly name: string; readonly gm: number } | null;
-  /** Its own GM, m³/s² (a vessel's: 0). */
+  /** Its own GM, m³/s² (a craft's: 0). */
   readonly gm: number;
+}
+
+/** Position and velocity of bodies (by index) at t: bodies[j] at 3j, ICRF barycentric; false: not covered yet. */
+export type BodyStates = (t: number, which: readonly number[], pos: Float64Array, vel: Float64Array) => boolean;
+
+/**
+ * A target that is somewhere at every time: all the app needs of one, whatever it is. A body is where the ephemeris has
+ * it, the virtual craft where its orbit takes it (target-now.ts); a real vessel would be where its own flight does.
+ */
+export interface TrackedTarget extends Target {
+  /** Its index among the bodies; null: a craft. That has no surface and no sphere, and the replay's events know nothing of it. */
+  readonly body: number | null;
+  /** Another one whenever it goes another way: what has been worked out for a target holds for its key. */
+  readonly key: string;
+  /** How long it takes to go round once, s; Infinity: it does not. */
+  readonly period: number;
+  /** Its state and its center's at t, ICRF about one origin; null: not known yet. */
+  states(t: number, bodies: BodyStates): { it: number[]; center: number[] | null } | null;
 }
 
 /** Why there is no value, in a few words. */
@@ -31,8 +49,12 @@ export const none = (why: string): None => ({ none: why });
 export const isNone = (v: unknown): v is None => typeof v === 'object' && v !== null && 'none' in v;
 export const LOADING = none('loading');
 
+/** The virtual craft's id as a target, and its name (virtual-orbit.ts). */
+export const VIRTUAL = 'virtual';
+export const VIRTUAL_NAME = 'virtual craft';
+
 /** "the Moon", "Mars". */
-export const withThe = (name: string): string => (name === 'Moon' || name === 'Sun' ? `the ${name}` : name);
+export const withThe = (name: string): string => (name === 'Moon' || name === 'Sun' || name === VIRTUAL_NAME ? `the ${name}` : name);
 
 /** The craft and the target at one instant. */
 export interface Comparison {

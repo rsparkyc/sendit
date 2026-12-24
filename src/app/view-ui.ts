@@ -17,7 +17,7 @@ import { DAY } from './time';
 import { onDistanceMode, setDistanceMode } from './units';
 import { onTimeMode, setTimeMode, timeMode } from './timefmt';
 import type { PathMode } from './orbit-lines';
-import { withThe } from './target';
+import { VIRTUAL, VIRTUAL_NAME, withThe } from './target';
 import { saveViewSettings, type DrawSpan, type ViewSettings } from './view-settings';
 
 export class ViewOptions {
@@ -193,10 +193,10 @@ export class ViewOptions {
 
   /** A target has been set or cleared. */
   targetChanged(): void {
-    const t = BODIES.find((b) => b.id === this.settings.target);
-    setText(this.planeName, t ? 'Orbit window' : 'Relative to');
-    setText(this.planeNote, t ? `AN / DN are against the orbital plane of the target, ${withThe(t.name)}. The Orbit window’s angles are against the plane chosen here.` : '');
-    this.planeNote.hidden = !t;
+    const name = this.settings.target === VIRTUAL ? VIRTUAL_NAME : BODIES.find((b) => b.id === this.settings.target)?.name;
+    setText(this.planeName, name ? 'Orbit window' : 'Relative to');
+    setText(this.planeNote, name ? `AN / DN are against the orbital plane of the target, ${withThe(name)}. The Orbit window’s angles are against the plane chosen here.` : '');
+    this.planeNote.hidden = !name;
   }
 
   private readonly animate = el('input', { type: 'checkbox', id: 'animate-orbits' });

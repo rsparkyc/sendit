@@ -29,6 +29,14 @@ import { SunFx } from './sun-fx';
 
 export const UNIT = 1000; // meters per render unit
 
+export interface SceneLayer {
+  readonly group: THREE.Object3D;
+  /** Before every render, with the camera's place. */
+  place(cam: Float64Array): void;
+  /** The canvas, CSS px. */
+  setResolution(w: number, h: number): void;
+}
+
 export interface BodyVisual {
   readonly radius: number; // m
   readonly color: string;
@@ -394,12 +402,21 @@ export class SceneView {
   /** Sun glow and lens flare (sun-fx.ts). */
   readonly sunFx: SunFx;
 
+  /** Lines something else keeps, in frame coordinates. */
+  private readonly layers: SceneLayer[] = [];
+  addLayer(l: SceneLayer): void {
+    this.layers.push(l);
+    this.scene.add(l.group);
+    l.setResolution(this.renderer.domElement.clientWidth, this.renderer.domElement.clientHeight);
+  }
+
   /** Surface textures and orientation (body-visuals.ts). */
   readonly visuals: BodyVisuals;
 
   resize(w: number, h: number): void {
     this.renderer.setSize(w, h, false);
     this.burnArcs.setResolution(w, h);
+    for (const l of this.layers) l.setResolution(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -415,8 +432,8 @@ export class SceneView {
     else this.paths[i].clear();
   }
 
-  /** Draw the target's orbit line stronger than the others; null: no target. */
-  setTargetPath(i: number | null): void {
+  /** Draw the target's orbit line stronger than the others; -1: no body is the target. */
+  setTargetPath(i: number): void {
     this.paths.forEach((l, k) => { l.material.opacity = k === i ? 0.9 : 0.45; });
   }
 
@@ -552,6 +569,7 @@ export class SceneView {
     this.trajectoryFarPast.place(cam);
     this.trajectoryFarAfter.place(cam);
     this.burnArcs.place(cam);
+    for (const l of this.layers) l.place(cam);
     this.burnArcs.hideShort(cam, this.pixelRadius(1, 1), BURN_ARC_PX);
     for (const l of [this.ghost, this.planned, this.plannedFaint, this.coast, this.coastFaint, this.bandLines, this.coastBandLines, this.bandFills, this.cutLines, this.cutFills]) l.place(cam);
     for (const [o, k] of [[this.equatorDisc.mesh, this.overlayPos.equator], [this.targetDisc.mesh, this.overlayPos.target], [this.axis.group, this.overlayPos.axis]] as const) {
@@ -569,6 +587,12 @@ export class SceneView {
   redraw(): void {
     this.renderer.render(this.scene, this.camera);
     this.sunFx.renderOverlay(this.renderer);
+  }
+
+  /** The camera's lens in CSS px: px per unit of slope off its axis, and where that axis goes through the canvas (setViewOffset). */
+  lens(): { f: number; cx: number; cy: number } {
+    const el = this.renderer.domElement, p = this.camera.projectionMatrix.elements;
+    return { f: (p[5] * el.clientHeight) / 2, cx: ((1 - p[8]) * el.clientWidth) / 2, cy: ((1 + p[9]) * el.clientHeight) / 2 };
   }
 
   /** Pixel radius of a sphere of radius r (m) at distance d (m). */

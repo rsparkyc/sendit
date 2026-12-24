@@ -8,7 +8,7 @@ import { keptFold } from './folds';
 import { foldNote } from './planner-widgets';
 import { BODIES } from './physics';
 import { readout, type ReadoutSource } from './readouts';
-import { isNone, withThe, type TargetNow } from './target';
+import { VIRTUAL, isNone, withThe, type TargetNow } from './target';
 
 /** In a sentence, why the orbits are not compared at the cursor; '' where they are. */
 function whyNot(x: TargetNow): string {
@@ -23,8 +23,8 @@ function whyNot(x: TargetNow): string {
 
 export class TargetPanel {
   readonly root = el('section', { className: 'panel target-panel', ariaLabel: 'Target' });
-  private readonly pick = el('select', { className: 'ui-input target-sel', title: 'The planet or moon to compare your orbit with' });
-  private readonly hint = el('p', { className: 'hint', textContent: 'Pick a planet or moon to compare your orbit with, here or by right-clicking it on the map.' });
+  private readonly pick = el('select', { className: 'ui-input target-sel', title: 'What to compare your orbit with' });
+  private readonly hint = el('p', { className: 'hint', textContent: 'Pick a planet or moon to compare your orbit with, here or by right-clicking it on the map. Or shape an orbit of your own and compare with that.' });
   private readonly why = el('p', { className: 'hint target-why' });
   private readonly startHead = el('div', { className: 'orbit-h' });
   private readonly startRow: HTMLElement;
@@ -32,12 +32,14 @@ export class TargetPanel {
   private readonly fold: HTMLDetailsElement;
   private readonly rows: { id: string; row: HTMLElement; value: HTMLElement }[] = [];
   private raf = 0;
+  /** Which of its parts show. */
+  private parts = 'none';
   /** What shows has changed so much that the window's height did. */
   onResize: () => void = () => {};
 
-  constructor(private readonly source: () => ReadoutSource, choose: (id: string) => void) {
+  constructor(private readonly source: () => ReadoutSource, choose: (id: string) => void, private readonly virtual: { readonly root: HTMLElement; show(): void }) {
     this.pick.setAttribute('aria-label', 'Target');
-    fillBodySelect(this.pick, (i) => BODIES[i].id, [{ value: '', label: 'No target' }]);
+    fillBodySelect(this.pick, (i) => BODIES[i].id, [{ value: '', label: 'No target' }, { value: VIRTUAL, label: 'Virtual orbit' }]);
     this.pick.onchange = () => choose(this.pick.value);
     const row = (id: string, name: string) => {
       const value = el('b', { className: 'sel' });
@@ -54,7 +56,7 @@ export class TargetPanel {
       this.why,
       row('tinc', 'Relative inclination'), row('tperiod', 'Period'), row('tdist', 'Distance'), row('tspeed', 'Relative speed'), row('tclosest', 'Closest pass'),
       this.fold);
-    this.root.append(this.pick, this.hint, this.body);
+    this.root.append(this.pick, this.hint, virtual.root, this.body);
   }
 
   update(): void {
@@ -68,10 +70,10 @@ export class TargetPanel {
   show(): void {
     if (!this.root.isConnected) return;
     const x = this.source(), t = x.target;
-    const was = this.body.hidden;
     setValue(this.pick, t?.target.id ?? '');
     this.hint.hidden = !!t;
     this.body.hidden = !t;
+    this.virtual.show();
     if (t) {
       const why = whyNot(t);
       setText(this.why, why);
@@ -87,7 +89,9 @@ export class TargetPanel {
       }
       foldNote(this.fold, why ? 'Closing speed' : 'AN, DN, phase angle');
     }
-    if (was !== this.body.hidden) this.onResize();
+    const parts = !t ? 'none' : t.target.id === VIRTUAL ? 'virtual' : 'body';
+    if (parts !== this.parts) this.onResize();
+    this.parts = parts;
   }
 }
 
