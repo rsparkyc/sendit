@@ -61,12 +61,12 @@ export function fmtDays(s: number, places = 1): string {
   return Number.isFinite(s) ? `${(s / 86400).toFixed(places)} d` : '—';
 }
 
-/** A launch site's name without its parenthetical or region: "Cape Canaveral SFS SLC-40", "Equatorial reference site". */
+/** A launch site's name without its parenthetical or region: "Cape Canaveral SFS SLC-40". */
 export function siteName(full: string): string {
   return full.replace(/\s*\([^)]*\)\s*$/, '').split(',')[0].trim();
 }
 
-/** The shortest form for a map label: "Cape Canaveral", "Equatorial reference site". */
+/** The shortest form for a map label: "Cape Canaveral". */
 export function siteShort(full: string): string {
   return siteName(full).replace(/ (SFS|SFB|Space|Cosmodrome|Launch|LC|SLC|Site)\b.*$/, '');
 }

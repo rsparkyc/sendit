@@ -11,6 +11,10 @@ import { openWindow, reveal } from './windows';
 import { flyReference } from './flight';
 import { clickableTrajectoryPoint } from './view';
 import { solveGeo } from './geo';
+import { CAMPAIGN } from '../src/mission/campaign';
+import { initialMissionPlan } from '../src/mission/objectives';
+import { encodePlan, type MissionPlan } from '../src/mission/plan';
+import { WORLD_FINGERPRINT } from '../src/mission/world';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/editor';
@@ -343,6 +347,28 @@ test('share link reproduces the flight; bad and mismatched links are reported', 
   expect(c.outcome).toBe('version-mismatch');
   await p4.screenshot({ path: `${SHOTS}/6-version-mismatch.png` });
   await other.close();
+});
+
+test('a link from a launch site that was removed opens with a notice, and flies once another is picked', async ({ page }) => {
+  watch(page);
+  // As shared by the release before (physics model 4), when the equatorial reference site was one of the sites.
+  const m = CAMPAIGN.find((x) => x.id === 'lunar-flyby')!;
+  const plan = initialMissionPlan(m, WORLD_FINGERPRINT);
+  const burn = { start: 3000, duration: 60, stage: 2, engine: 0, direction: [1, 0, 0], frame: { kind: 'orbital', body: 'earth' } } as const;
+  const old = { ...plan, model: 4, start: { ...plan.start, site: 'equator' }, burns: [burn] } as unknown as MissionPlan;
+  await page.goto(`${BASE}/#m=lunar-flyby&p=${encodePlan(old)}`);
+  await expect(page.locator('.notice').filter({ hasText: 'launch site that was removed from the game' })).toBeVisible();
+  const site = await reveal(page, 'select[title="Launch site"]');
+  await expect(site).toHaveValue(''); // none stands in for it
+  await expect(site.locator('option[value="equator"]')).toHaveCount(0);
+  await expect(page.locator('.float-win[data-panel="launch"]')).toContainText('was removed from the game: pick another site');
+  const state = () => page.evaluate(() => { const s = (window as any).sendit.store.get(); return { mission: s.missionId, site: s.plan.start.site, burns: s.plan.burns.length, flown: !!s.replay }; });
+  expect(await state()).toEqual({ mission: 'lunar-flyby', site: 'equator', burns: 1, flown: false });
+  for (const w of ['vehicle', 'burn', 'planner', 'results', 'orbit'] as const) await openWindow(page, w); // each has to cope with no flight
+  await page.screenshot({ path: `${SHOTS}/8-removed-site.png` });
+  await (await reveal(page, 'select[title="Launch site"]')).selectOption('kourou');
+  await settled(page);
+  expect(await state()).toEqual({ mission: 'lunar-flyby', site: 'kourou', burns: 1, flown: true });
 });
 
 test('2-year interplanetary coast: edit-to-redraw latency', async ({ page }) => {

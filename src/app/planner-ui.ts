@@ -27,8 +27,8 @@ import { addNode, addSeparation, followBurn } from './nodes';
 import type { FeatureWindow, Layout } from './layout';
 import { fmtTime, otherTime, parseTime, plannerDate, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import type { Editor } from './editor';
-import { geocentricLatitudeDeg, launchSite, type MissionPlan } from './mission-layer';
-import { launchOf, missionById, withLaunch, withLaunchRule } from './missions';
+import { findSite, geocentricLatitudeDeg, launchSite, type MissionPlan } from './mission-layer';
+import { launchOf, missionById, siteRemoved, withLaunch, withLaunchRule } from './missions';
 import { chainLegSteps, correctionTime, CORRECTION_GUESS_DV, declinationDeg, type ChainLegStep } from './chain-apply';
 import type { ChainResult } from './planning-layer';
 import { dvMagnitude, nodePrecision, nodesOf, removeNode } from './nodes';
@@ -1147,8 +1147,9 @@ export class PlannerWindow {
     this.stale.clear();
     const plan = this.store.get().plan;
     const l = launchOf(plan);
-    if (l) {
-      const lat = geocentricLatitudeDeg(launchSite(l.site));
+    const site = l && findSite(l.site);
+    if (site) {
+      const lat = geocentricLatitudeDeg(site);
       this.incIn.value = defaultInclination(lat, t.dla * DEG).toFixed(1);
     }
     this.proposeLaunch();
@@ -1182,6 +1183,7 @@ export class PlannerWindow {
     if (!l) return say(`The burn goes on the plan's orbit near ${fmtDate(sel.tDep)}.`, `The plan starts from a free orbit at ${fmtDate(s.plan.epoch)}. For a parking orbit that contains the departure asymptote, switch the start to a launch.`);
     if (s.now !== null) return say('The burn goes on the current orbit.', 'The flight has begun, so its launch cannot change.');
     if (sel.dep !== 'earth') return say('The burn goes on the plan\'s current orbit.', 'Launches are from Earth, and this transfer departs elsewhere.');
+    if (!findSite(l.site)) return say(siteRemoved(l.site), '', true);
     const inc = Number(this.incIn.value);
     const ops = launchOpportunities(l.site, sel.vInf, sel.tDep, inc, sel.tDep - 2 * DAY, sel.tDep + DAY);
     if (ops.length === 0) {
@@ -1351,12 +1353,17 @@ export class PlannerWindow {
     const vInf = chain.result.departureVInf;
     const l = launchOf(work);
     if (l && chain.seq[0] === 'earth' && this.store.get().now === null) {
-      const lat = geocentricLatitudeDeg(launchSite(l.site));
+      const site = findSite(l.site);
+      if (!site) {
+        legRow(steps[0], false, esc(siteRemoved(l.site)));
+        return finish('failed', '');
+      }
+      const lat = geocentricLatitudeDeg(site);
       const inc = defaultInclination(lat, declinationDeg(vInf));
       const ops = launchOpportunities(l.site, vInf, tDep, inc, tDep - 2 * DAY, tDep + DAY).filter((o) => o.allowed && o.t < tDep - 3 * 3600);
       const op = ops.at(-1);
       if (!op) {
-        legRow(steps[0], false, `no allowed launch from ${esc(launchSite(l.site).name)} reaches a ${inc.toFixed(1)}° plane containing this departure.`);
+        legRow(steps[0], false, `no allowed launch from ${esc(site.name)} reaches a ${inc.toFixed(1)}° plane containing this departure.`);
         return finish('failed', '');
       }
       work = withLaunchRule(missionById(missionId), withLaunch(work, { ...l, time: op.t, azimuthDeg: op.azimuthDeg }));

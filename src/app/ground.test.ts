@@ -275,7 +275,7 @@ describe.skipIf(!engine)('flown in the Rust core', () => {
     return overGround(w, body, f.samples.slice(k * S + 1, k * S + 8), f.samples[k * S])!;
   };
 
-  /** The geostationary mission from the equator site: the reference's launch and transfer burn, and a node at apogee. */
+  /** The geostationary mission from its par site: the reference's launch and transfer burn, and a node at apogee. */
   function atApogee(extra = 0): { plan: MissionPlan; i: number; f: Flight } {
     const base = initialPlan(GEO, WORLD_FINGERPRINT);
     const start = base.start as unknown as { site: string; params: number[] };
@@ -300,7 +300,8 @@ describe.skipIf(!engine)('flown in the Rust core', () => {
     expect(s.after.orbit.rp).toBeCloseTo(c.orbit.rp, -1);
     const R = BODIES[bodyIndex('earth')].refRadius;
     for (const h of [c.orbit.rp - R, c.orbit.ra - R]) expect(Math.abs(h - 35_786e3)).toBeLessThan(5e3);
-    expect(c.orbit.incDeg).toBeLessThan(0.01);
+    // The transfer from Kourou, 5° inclined, reaches apogee a little off the equator: stopped there, the orbit keeps that tilt.
+    expect(c.orbit.incDeg).toBeLessThan(0.15);
     expect(g.evaluation!.success, JSON.stringify(g.evaluation!.objectives)).toBe(true);
     // Pressed again on the flight it made: nothing changes.
     const again = stopOverGround(w, known(next, g), clock(next), i, 'earth');

@@ -216,7 +216,7 @@ describe('a mission the solver has not solved', () => {
 
   it('loads for the solver, from the sites it is to be offered from and with limits that refuse nothing', () => {
     const [m] = resolveMissions([['new.json', unsolved]], { unsolved: 'provisional' });
-    expect(m.rules.sites).toEqual(['vandenberg', 'kourou', 'baikonur', 'tanegashima', 'equator']);
+    expect(m.rules.sites).toEqual(['vandenberg', 'kourou', 'baikonur', 'tanegashima']);
     expect(m.start).toMatchObject({ kind: 'launch', site: 'vandenberg' });
     expect(m.launchSites).toContainEqual({ site: 'mahia', offered: false, reason: 'too far' });
     expect(m.objectives.slice(-2)).toEqual([{ kind: 'max-delta-v', max: 99999 }, { kind: 'max-time', max: m.maxDuration }]);
@@ -237,6 +237,6 @@ describe('solver settings', () => {
     });
     const s = solverSettings(ORBIT, orbit);
     expect(s.limits).toEqual({ flightDeltaVRatio: 1.08, time: 'near-earth' });
-    expect([...s.notOffered.keys()]).toEqual(['vandenberg', 'kourou', 'baikonur', 'tanegashima', 'mahia', 'equator']);
+    expect([...s.notOffered.keys()]).toEqual(['vandenberg', 'kourou', 'baikonur', 'tanegashima', 'mahia']);
   });
 });
