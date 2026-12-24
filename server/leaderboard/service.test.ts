@@ -710,10 +710,25 @@ describe('launch sites: per-site and all-sites boards', () => {
     // A new flight from it is refused.
     const p = fly('kourou', 700)(h);
     expect((await h.submit(3, encodePlan({ ...p, start: { ...p.start, site: 'equator' } as typeof p.start }))).status).toBe(422);
-    expect(await reverify({ engine: h.engine, store: h.store, mission: h.engine.mission(SITES_MISSION.id)!, force: true })).toMatchObject({ entries: 2, skipped: 0 });
+    // The physics and mission versions are the entries' own, so a plain re-verification has nothing to do; --force flies them.
+    const mission = h.engine.mission(SITES_MISSION.id)!;
+    expect(await reverify({ engine: h.engine, store: h.store, mission })).toMatchObject({ entries: 2, unchanged: 2, plansFlown: 0, written: 0 });
+    expect(rows(await h.board('deltaV', 20, undefined, 'all'))[0]).toBe('1.Player 1@equator:800');
+    const forced = { engine: h.engine, store: h.store, mission, force: true };
+    expect(await reverify({ ...forced, dryRun: true })).toMatchObject({ entries: 2, written: 0, skipped: 0 });
+    expect(rows(await h.board('deltaV', 20, undefined, 'all'))[0]).toBe('1.Player 1@equator:800');
+    expect(await reverify(forced)).toMatchObject({ entries: 2, plansFlown: 3, written: 2, skipped: 0 });
     expect(rows(await h.board('deltaV', 20, undefined, 'all'))).toEqual(['1.Player 2@cape-canaveral:900', '2.Player 1@kourou:1000']);
     const g = (await h.store.findByPid(SITES_MISSION.id, SV, (await h.me(1)).body.player.pid))!;
     expect(g.sites.get('equator')!.slots.deltaV).toMatchObject({ status: 'invalid', reason: expect.stringMatching(/unknown launch site equator/) });
+    // Carried into a new mission version, only the flights of the sites there are arrive; the old version's entries stay as they are.
+    const before = JSON.stringify([...h.db.items].filter(([k]) => k.includes('equator')));
+    const next = testEngine({ catalog: [{ ...SITES_MISSION, version: 2 }], physics: { model: h.engine.model, fingerprint: h.engine.fingerprint } });
+    h.setEngine(next);
+    expect(await reverify({ engine: next, store: h.store, mission: next.mission(SITES_MISSION.id)!, from: SV })).toMatchObject({ entries: 2, written: 2, skipped: 0 });
+    const board2 = await h.call('GET', '/api/leaderboard/board', { query: { mission: SITES_MISSION.id, version: '2', board: 'deltaV', site: 'all' } });
+    expect(rows(board2)).toEqual(['1.Player 2@cape-canaveral:900', '2.Player 1@kourou:1000']);
+    expect(JSON.stringify([...h.db.items].filter(([k]) => k.includes('equator')))).toBe(before);
   });
 
   it('re-verification migrates entries stored before launch sites existed', async () => {

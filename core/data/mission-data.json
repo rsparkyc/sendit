@@ -868,7 +868,7 @@
   {
    "id": "geo-from-leo",
    "title": "Geostationary",
-   "version": 6,
+   "version": 7,
    "briefing": "Climb from a low parking orbit to geostationary orbit: {geo}, circular, within 1° of the equator, held for three revolutions, on an Ariane 5. Its hydrogen upper stage burns at the equator crossing to raise apogee; separate it there, and your satellite circularises and removes the launch-site inclination together at apogee, where the plane change is cheapest. A site near the equator pays twice: more of Earth’s rotation in the ascent, less plane to remove.",
    "briefingDistances": {
     "geo": {
@@ -1030,7 +1030,7 @@
   {
    "id": "geo-from-leo.comsat",
    "title": "Geostationary: Realistic comsat",
-   "version": 2,
+   "version": 3,
    "briefing": "Take a communications satellite of real proportions to {geo}, circular, within 1° of the equator, held for three revolutions. A Soyuz sends it up to geostationary height; the rest is up to its own 425 N engine, which has to burn for more than two hours in all. One long burn can do it. But thrust far from apogee wastes propellant, so satellites often climb in steps, with a burn at each of several apogees; the coast between them is also time to measure the orbit and correct it. Only Δv counts in this score, because the propellant left over is the satellite’s working life: holding its orbit against the north-south drift takes about 50 m/s a year.",
    "briefingDistances": {
     "geo": {
@@ -1192,7 +1192,7 @@
   {
    "id": "earth-escape",
    "title": "Escape",
-   "version": 6,
+   "version": 7,
    "briefing": "Leave Earth for good with at least 3 km/s to spare (hyperbolic excess speed). The Soyuz upper stage gives you a strong first kick; after it separates, your own stage pushes only 5 kN, and one long burn would spend its thrust far from perigee. Split the rest over several perigee passes, raising apogee each time, so every burn happens deep in Earth’s gravity where it counts most.",
    "epoch": 852854469.184,
    "start": {
@@ -1348,7 +1348,7 @@
   {
    "id": "lunar-flyby",
    "title": "Lunar flyby",
-   "version": 6,
+   "version": 7,
    "briefing": "Fly past the Moon at {pass} without hitting it, on a Falcon 9. Launch when your site passes under the Moon’s orbital plane (from a site too far from the equator to reach that plane, into a plane through where the Moon will be), so one prograde burn of the upper stage in the parking orbit does the job; the burn’s timing sets where you meet the Moon. Launch steeply or high and the upper stage runs short: your probe has to finish the burn. No injection goes exactly as planned: wait some hours while tracking finds out how yours went, then correct the course with the probe’s own engine.",
    "briefingDistances": {
     "pass": {
@@ -2464,7 +2464,7 @@
   {
    "id": "solar-escape",
    "title": "Leave the Sun",
-   "version": 6,
+   "version": 7,
    "briefing": "Leave the solar system with at least 7.5 km/s of excess speed over the Sun. Even an Ariane 5 cannot do it alone: its upper stage gives about half the departure, then separates and your kick stage burns the rest in the same pass. Then fly behind Jupiter, so its gravity turns your path toward the direction Jupiter is moving and hands you some of its orbital speed. Launch in 2031 or 2032.",
    "epoch": 978264069.184,
    "start": {
@@ -2621,7 +2621,7 @@
   {
    "id": "jupiter-saturn",
    "title": "Jupiter to Saturn",
-   "version": 6,
+   "version": 7,
    "briefing": "Fly past Jupiter and on to Saturn (below {pass}) in under 7.4 years. The planets line up for this only about every 20 years; launch in 2034. The departure is split across a separation: the Ariane upper stage burns out, your kick stage finishes it. Aim the Jupiter flyby so it bends you toward where Saturn will be, and correct the path on the way and after the flyby with what the kick stage has left.",
    "briefingDistances": {
     "pass": {

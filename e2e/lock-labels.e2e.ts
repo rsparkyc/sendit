@@ -158,12 +158,13 @@ test('lock and unlock without a right button; drag a label; no point, no arrow',
   expect(Math.hypot(b2.x - (300 - 60), b2.y - (200 - 12))).toBeLessThan(3);
 
   // An escape has no apoapsis: the label says so, without an arrow, and comes back with it.
-  await page.evaluate(() => (window as any).sendit.editor.setDv(1, [4000, 0, 0]));
+  // (All the satellite's propellant, from a higher transfer than the mission's: from its default site the mission's own is just short of an escape.)
+  await page.evaluate(() => { const e = (window as any).sendit.editor; e.setDv(0, [2650, 0, 0]); e.setDv(1, [4000, 0, 0]); });
   await settled(page);
   await frames(page);
   await expect(page.locator('.lock-label')).toContainText('none on this path');
   expect(await page.locator('.lock-lines path:visible').count()).toBe(0);
-  await page.evaluate(() => (window as any).sendit.editor.undo());
+  await page.evaluate(() => { const e = (window as any).sendit.editor; e.undo(); e.undo(); });
   await settled(page);
   await frames(page);
   await expect(page.locator('.lock-label')).toContainText('km');

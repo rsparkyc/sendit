@@ -1347,21 +1347,6 @@ references, par, limits, historical flights and boards start again.
 - **Tracking** (display only): 45 minutes instead of 8 hours in low orbit, 4.5 hours instead of a day at the Moon, 4 days instead of 18 at 1 AU.
 - **Campaign.** Every mission, variant and launch site solved again with these errors, so every par, reference and most limits changed, and
   every mission version went up by one.
-- **Launch sites.** The equatorial reference site (0° N, 0° E, `equator`) is gone: no such place launches rockets. The other sites' references and
-  limits are the same without it. It had set par for six missions, which now open at, and score against, the best real site:
-
-  | Mission | Par site | Par Δv, m/s | Par time, days |
-  | --- | --- | --- | --- |
-  | geo-from-leo | equator → kourou | 13,277.9 → 13,302.1 | 3.66 → 3.73 |
-  | geo-from-leo.comsat | equator → kourou | 12,848.4 → 12,857.9 | 4.55 → 4.73 |
-  | earth-escape | equator → kourou | 12,610.4 → 12,614.2 | 3.03 → 3.01 |
-  | lunar-flyby | equator → cape-canaveral | 12,157.3 → 12,165.3 | 4.43 → 4.38 |
-  | solar-escape | equator → tanegashima | 16,467.1 → 16,468.4 | 830.34 → 830.39 |
-  | jupiter-saturn | equator → kourou | 16,413.5 → 16,438.2 | 2,334.29 → 2,334.59 |
-
-  A save or link that launches from it opens in its mission with everything else kept and a notice that the site was removed; it flies once the
-  player picks another (`missions.ts` `missionForLoadedPlan`). Stored entries from it stay in the table; the server answers a request for its
-  board with `bad-request` and the sites there are. The frozen answers up to model 3 keep it, in their own release's mission data.
 - **Historical flights** are flights of model 5: the designs of `test/fixtures/historical-designs.json` with new trims.
 - **Players' plans.** A save or link of model 3 or 4 opens as a model-5 plan that has not begun: its nodes, separations, vehicle and launch are
   kept, its flown state is not, and a notice says so if it had begun (`flight.ts` `openPlan`). Plans of models 1 and 2, or of other
@@ -1386,6 +1371,54 @@ To release. **Boards start empty and nothing is re-verified**: the old entries w
 
 Old entries stay in the table under their old physics and mission versions, where no board reads them. Deleting them is optional and a
 separate decision; nothing in the release does it.
+
+#### Release: six real launch sites (six mission versions +1; physics model unchanged)
+
+The equatorial reference site (0° N, 0° E, `equator`) is gone: no such place launches rockets. The physics model stays 5, and every flight from the six
+real sites is the same as before, bit for bit. The site had set par for six missions, which now open at, and score against, the best real site.
+Their versions go up by one, since a flight's score depends on par:
+
+| Mission | Version | Par site | Par Δv, m/s | Par time, days |
+| --- | --- | --- | --- | --- |
+| geo-from-leo | 6 → 7 | equator → kourou | 13,277.9 → 13,302.1 | 3.66 → 3.73 |
+| geo-from-leo.comsat | 2 → 3 | equator → kourou | 12,848.4 → 12,857.9 | 4.55 → 4.73 |
+| earth-escape | 6 → 7 | equator → kourou | 12,610.4 → 12,614.2 | 3.03 → 3.01 |
+| lunar-flyby | 6 → 7 | equator → cape-canaveral | 12,157.3 → 12,165.3 | 4.43 → 4.38 |
+| solar-escape | 6 → 7 | equator → tanegashima | 16,467.1 → 16,468.4 | 830.34 → 830.39 |
+| jupiter-saturn | 6 → 7 | equator → kourou | 16,413.5 → 16,438.2 | 2,334.29 → 2,334.59 |
+
+- **The other seven missions keep their versions and boards.** Their par and every remaining site's limits are what they were. Lunar orbit's mission-wide
+  Δv limit, the loosest of its sites', goes from 13,910 to 13,830 m/s, but a flight is judged by the limits of the site it launches from (`missionForSite`).
+- **Saves and links** that launch from the site, Sandbox included, open with their burns kept and a notice that the site was removed. They fly once the
+  player picks another (`missions.ts` `missionForLoadedPlan`).
+- **Entries.** The six missions' boards start empty until re-verified. On the others that offered it (every one but plane-change), an entry flown from `equator` stays valid and on the all-sites
+  board after the deploy, since neither version in its key changed; the site's own board is gone (`bad-request`, with the sites there are).
+  A plain `reverify` calls such entries up to date and leaves them; `--force` flies them and marks them invalid ("unknown launch site equator"), and the player's
+  best flight from another site takes their place. Nothing is deleted.
+- **Frozen fixtures** of model 5's release are unchanged and checked on its own missions (`core/fixtures/frozen/mission-data-model5.json`,
+  `src/fixtures/release5.ts`). New beside them: `engine-full-six-sites.json`, `lambda-parity-six-sites.json`, `src/fixtures/core-check-six-sites.json`.
+
+To release:
+
+1. Merge the PR. The automatic deploy stops at the release gate, because six versions changed; nothing is deployed yet.
+2. Actions > Deploy > Run workflow, from main, with `version_change_acknowledged` checked.
+3. With the same build and the operator's settings (Operations, above), carry the six missions' entries over. Plans from real sites keep their flights
+   and submission times and get new scores; those from `equator` are refused and not carried:
+
+   ```sh
+   for m in geo-from-leo:6 geo-from-leo.comsat:2 earth-escape:6 lunar-flyby:6 solar-escape:6 jupiter-saturn:6; do
+     node dist-server/leaderboard/admin.mjs reverify --mission "${m%%:*}" --from "${m##*:}" --dry-run
+   done
+   # then the same without --dry-run, repeated until it reports skipped: 0 and exits with status 0.
+   ```
+4. Take the site's entries off the boards that go on:
+
+   ```sh
+   for m in lunar-free-return lunar-orbit venus-flyby mars-flyby mars-orbit venus-to-mercury; do
+     node dist-server/leaderboard/admin.mjs reverify --mission "$m" --force --dry-run
+   done
+   # then once without --dry-run; again only for a mission that reports skipped entries or one that changed meanwhile.
+   ```
 
 ## Deploy pipeline
 
