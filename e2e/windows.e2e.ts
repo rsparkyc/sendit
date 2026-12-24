@@ -207,7 +207,7 @@ test('My readouts: five to start with; choose, search, remember; the numbers fol
   await find.fill('burn Δv');
   await w.getByRole('checkbox', { name: /^Burn Δv/ }).check();
   await find.fill('period');
-  await w.getByRole('checkbox', { name: /^Period/ }).uncheck();
+  await w.locator('input[data-readout="period"]').uncheck();
   await w.getByRole('button', { name: 'Done' }).click();
   expect(await names()).toEqual(['Apoapsis', 'Periapsis', 'Inclination', 'Δv left', 'Burn Δv']);
   await expect(value('bdv')).toHaveText('—');
