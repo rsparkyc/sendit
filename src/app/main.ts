@@ -19,6 +19,8 @@ import { LockLabels } from './lock-labels';
 import { lostPeriapsis, periapsisRadius, withChange, type ApsisHeight } from './drag-change';
 import type { TrajectoryEvent } from './mission-layer';
 import './style.css';
+import './window.css';
+import './planner.css';
 import { deriveMeta } from './body-meta';
 import { OrbitCamera } from './camera';
 import { Editor } from './editor';
@@ -70,7 +72,7 @@ import { anchorRuns, anchorSegments, bodyPath, boundOf, coneFill, CONE_FILL_RING
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
-import { PlannerOverlay } from './planner-ui';
+import { PlannerWindow } from './planner-ui';
 import { ReplayClient } from './replay-client';
 import { COAST_LEG, LEG_REVS, bestEstimate, brightEnd, cutSamples, flownOpacity, positionSpread, revolutionTimes, spreadOf, legRings, legsFrom, splitFlight, splitPath, vertexAt, type BandLeg, type PathSplit } from './ahead';
 import { coreReports } from './core-report';
@@ -524,7 +526,7 @@ function failureKinds(): readonly EventKind[] {
   return reentry ? ['impact'] : ['impact', 'atmosphere-entry'];
 }
 
-const planner = new PlannerOverlay(store, editor, eph, pool);
+const planner = new PlannerWindow(store, editor, eph, pool, layout, (i) => { burnToShow = i; viewDirty = true; });
 const nodesPanel = new NodesPanel(ui);
 const eventsPanel = new EventsPanel(ui, () => ({ failureKinds: failureKinds(), targets: eventTargets(), dominant: (t: number) => dominantBody(t - store.get().plan.epoch) }));
 /** Bodies whose closest approach counts as an encounter: the mission's objective bodies, the node-plane target. */
@@ -1185,6 +1187,37 @@ function focusSite(key: string): void {
   viewDirty = true;
 }
 
+/** The part of the map no dock covers, client px. (`freeRect` gives margins.) */
+function freeMap(): Rect {
+  const f = layout.freeRect();
+  return { x: f.left, y: f.top, w: window.innerWidth - f.left - f.right, h: window.innerHeight - f.top - f.bottom };
+}
+/** A burn the planner just put in the plan, until the map has it to show. */
+let burnToShow: number | null = null;
+/**
+ * Bring that burn to where it and its handles can be seen, unless they can be already: turn the view about the body
+ * in focus so the burn is on the near side, a little right of center (the planner opens on the left); a burn far
+ * from that body is gone to instead.
+ */
+function showPlannedBurn(): void {
+  const s = store.get();
+  const g = burnToShow === null || s.replay?.plan !== s.plan ? undefined : nodeGeom.get(burnToShow);
+  if (!g || burnToShow === null) return;
+  const t = s.plan.epoch + nodesOf(s.plan)[burnToShow].node.t;
+  burnToShow = null;
+  const room = 90, f = freeMap(), w = planner.rect(), at = { x: 0, y: 0 };
+  const seen = scene.project(g.pos, 0, camera.position, at) && !behindBody(g.pos, 0)
+    && at.x > f.x + room && at.x < f.x + f.w - room && at.y > f.y + room && at.y < f.y + f.h - room
+    && !(w && at.x > w.left - room && at.x < w.right + room && at.y > w.top - room && at.y < w.bottom + room);
+  if (seen) return;
+  const d = s.focus >= 0 ? [0, 1, 2].map((k) => g.pos[k] - lastFramePos[3 * s.focus + k]) : [Infinity, 0, 0];
+  const r = Math.hypot(...d);
+  if (!(s.focus >= 0 && r < 20 * BODIES[s.focus].radius)) return focusCraftAt(t);
+  camera.azimuth = Math.atan2(d[1], d[0]) - 0.6;
+  camera.elevation = Math.max(-1.2, Math.min(1.2, Math.asin(d[2] / r)));
+  viewDirty = true;
+}
+
 /** Single click on the trajectory: the time cursor moves to that point and a popover offers "Add node here". */
 function selectPoint(tm: number, x: number, y: number): void {
   const t = store.get().plan.epoch + tm;
@@ -1527,7 +1560,7 @@ function addNodeAt(t: number): void {
 const timeKeys = new TimeKeys(store, () => timeline.flightSpan());
 window.addEventListener('keydown', (e) => {
   if (isTypingTarget(e.target)) return;
-  if (planner.isOpen || (e.target as HTMLElement).closest?.('dialog')) return;
+  if ((e.target as HTMLElement).closest?.('dialog')) return;
   const s = store.get();
   const i = s.selectedNode;
   const b = matchBinding(e, { node: i !== null, picked: !!tapPick });
@@ -1562,6 +1595,8 @@ window.addEventListener('keydown', (e) => {
     case 'unlockAll': unlockAll(); return;
     case 'fullscreen': if (fullscreenBtn) { e.preventDefault(); void toggleFullscreen(); } return;
     case 'clearSelection':
+      // One thing at a time: with nothing selected or popped up on the map, Escape closes the planner.
+      if (tapPop.hidden && i === null && s.selectedSeparation === null && s.selectedEvent === null) planner.close();
       hideTapPop();
       store.set({ selectedNode: null, selectedSeparation: null, selectedEvent: null });
       return;
@@ -2877,6 +2912,7 @@ function tick(now: number): void {
       const r = bestEstimate(store.get());
       if (r) metrics.redrawLatencyMs = r.latencyMs + (performance.now() - cpu0);
     } else if (markersDirty) rebuildMarkers(frame);
+    if (burnToShow !== null) showPlannedBurn();
     updateBand(frame);
     drawCut(frame);
     let scVisible = false;

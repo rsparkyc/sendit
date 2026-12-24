@@ -35,6 +35,10 @@
  * versions, keyed by tab, are dropped); phones dock everything without
  * forgetting them.
  *
+ * A feature can have a window of its own of the same kind (addWindow: the planner): it opens and closes instead of
+ * docking, stacks with the floating panels, and its place and size are remembered once the player has set them. Until
+ * then it opens beside the body in focus.
+ *
  * In every mode a compact status bar (time, play / warp, outcome, the one
  * number that matters now) and the timeline stay visible. The 3D view always
  * covers the whole window; `freeRect` is the part no panel covers, and the
@@ -42,7 +46,7 @@
  */
 import { el } from './dom';
 import { armClickBlock, onTap, ownTap } from './tap';
-import { DEFAULT_OPACITY, defaultRect, emptyFloats, floatAllowed, parseFloats, type FloatModes } from './float-geom';
+import { besideFocusRect, DEFAULT_OPACITY, defaultRect, emptyFloats, floatAllowed, parseFloats, parseWindows, type Bounds, type FloatModes, type FloatState, type MinSize } from './float-geom';
 import { FloatWindow } from './float-window';
 
 export type TabId = 'nodes' | 'mission' | 'start' | 'vehicle' | 'events' | 'results' | 'orbit' | 'view' | 'time';
@@ -98,6 +102,26 @@ export interface FreeRect {
   bottom: number;
 }
 
+/** A feature's own window (Layout.addWindow). */
+export interface FeatureWindow {
+  readonly root: HTMLElement;
+  readonly isOpen: boolean;
+  /** Open it, or bring it to front, expanded; it takes the keyboard focus. */
+  open(): void;
+  close(): void;
+}
+
+/** A feature's window is read, not glanced at: less of the map's names shows through it than through a panel. */
+const FEATURE_OPACITY = 0.95;
+export interface FeatureWindowOptions {
+  /** Largest size it opens at by itself, and the smallest it may be given, px. */
+  size: MinSize;
+  min: MinSize;
+  /** Escape pressed in it (default: close it). */
+  escape?(e: KeyboardEvent): void;
+  closed?(): void;
+}
+
 const STORE_KEY = 'sendit.layout.v1';
 export const DOCK_MIN = 220;
 export const DOCK_MAX = 520;
@@ -121,6 +145,9 @@ export class Layout {
   private readonly floatLayer = el('div', { className: 'floats' });
   private readonly windows = new Map<string, FloatWindow>();
   private floats: FloatModes = emptyFloats();
+  /** Features' windows: open or not, and the places the player gave them. */
+  private readonly features: { key: string; win: FloatWindow; opts: FeatureWindowOptions }[] = [];
+  private featurePlaces: Record<string, FloatState> = {};
   private zTop = 0;
   private floatShown: 'wide' | 'side' | null = null;
   private readonly entries: Entry[] = [];
@@ -148,7 +175,8 @@ export class Layout {
         if (Array.isArray(saved.panels)) this.panelCollapsed = new Set(saved.panels.filter((x: unknown) => typeof x === 'string'));
         // Per-panel windows. (`floats`, from versions that floated whole tabs, is dropped.)
         this.floats = parseFloats(saved.panelFloats);
-        for (const m of Object.values(this.floats)) for (const f of Object.values(m)) this.zTop = Math.max(this.zTop, f.z);
+        this.featurePlaces = parseWindows(saved.windows);
+        for (const m of [...Object.values(this.floats), this.featurePlaces]) for (const f of Object.values(m)) this.zTop = Math.max(this.zTop, f.z);
       }
       else if (window.innerHeight < 520 && window.innerWidth > window.innerHeight) this.collapsed.side = true; // landscape phone: map first
     } catch {
@@ -327,7 +355,7 @@ export class Layout {
 
   private persist(): void {
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify({ tab: this.tab, collapsed: this.collapsed, widths: this.widths, panels: [...this.panelCollapsed], panelFloats: this.floats }));
+      localStorage.setItem(STORE_KEY, JSON.stringify({ tab: this.tab, collapsed: this.collapsed, widths: this.widths, panels: [...this.panelCollapsed], panelFloats: this.floats, windows: this.featurePlaces }));
     } catch {
       /* not persistent */
     }
@@ -339,8 +367,9 @@ export class Layout {
       this.mode = m;
       this.place();
     } else if (this.floatMode() !== this.floatShown) this.place();
-    for (const w of this.windows.values()) w.clamp();
     this.apply();
+    for (const w of this.windows.values()) w.clamp();
+    for (const f of this.features) if (f.win.root.isConnected) this.placeFeature(f);
   }
 
   /** The mode whose floating windows are shown, or null (phones: everything docked). */
@@ -379,11 +408,8 @@ export class Layout {
     if (!fm) return note(`no floating in mode ${this.mode} at ${window.innerWidth}x${window.innerHeight}`);
     if (this.floats[fm][key] && this.windowOf(key)) return note('already floating');
     if (!this.floats[fm][key]) {
-      const W = window.innerWidth;
-      const H = window.innerHeight;
-      const f = this.freeRect();
       const k = Object.keys(this.floats[fm]).length;
-      this.floats[fm][key] = { ...defaultRect(key, k, { left: f.left, top: f.top, right: W - f.right, bottom: H - f.bottom }), collapsed: false, opacity: DEFAULT_OPACITY, z: ++this.zTop };
+      this.floats[fm][key] = { ...defaultRect(key, k, this.freeBounds()), collapsed: false, opacity: DEFAULT_OPACITY, z: ++this.zTop };
     }
     try {
       this.place();
@@ -419,6 +445,56 @@ export class Layout {
     w.state.z = ++this.zTop;
     w.render();
     this.persist();
+  }
+
+  /** Give a feature a window of its own around `body`; closed until open() (see the top of this file). */
+  addWindow(key: string, label: string, body: HTMLElement, opts: FeatureWindowOptions): FeatureWindow {
+    const state: FloatState = this.featurePlaces[key] ?? { x: 0, y: 0, w: 0, h: 0, collapsed: false, opacity: FEATURE_OPACITY, z: 0 };
+    let from: HTMLElement | null = null;
+    const isOpen = () => win.root.isConnected;
+    const front = () => {
+      if (state.z === this.zTop) return;
+      state.z = ++this.zTop;
+      win.render();
+      this.persist();
+    };
+    const close = () => {
+      if (!isOpen()) return;
+      const had = win.root.contains(document.activeElement);
+      win.root.remove();
+      if (had && from?.isConnected) from.focus({ preventScroll: true });
+      from = null;
+      opts.closed?.();
+    };
+    const win: FloatWindow = new FloatWindow(key, label, state, {
+      changed: () => {
+        this.featurePlaces[key] = state;
+        this.persist();
+      },
+      front, close,
+      escape: (e) => (opts.escape ? opts.escape(e) : close()),
+    }, opts.min);
+    win.body.append(body);
+    const f = { key, win, opts };
+    this.features.push(f);
+    const open = () => {
+      if (!isOpen()) {
+        from = document.activeElement as HTMLElement | null;
+        this.floatLayer.append(win.root);
+      }
+      state.collapsed = false;
+      front();
+      win.render();
+      this.placeFeature(f);
+      win.root.focus({ preventScroll: true });
+    };
+    return { root: win.root, get isOpen() { return isOpen(); }, open, close };
+  }
+
+  /** A feature's window where the player put it, kept on screen; before that, beside the body in focus. */
+  private placeFeature(f: { key: string; win: FloatWindow; opts: FeatureWindowOptions }): void {
+    if (!this.featurePlaces[f.key]) Object.assign(f.win.state, besideFocusRect(this.freeBounds(), f.opts.size, f.opts.min));
+    f.win.clamp();
   }
 
   /** Create / remove windows to match the floating panels of the current mode. */
@@ -554,6 +630,12 @@ export class Layout {
     if (W - out.left - out.right < W * 0.35) out.left = out.right = 0;
     if (H - out.top - out.bottom < H * 0.3) out.bottom = Math.max(0, H * 0.7 - out.top);
     return out;
+  }
+
+  /** The same, as edges in window coordinates. */
+  private freeBounds(): Bounds {
+    const f = this.freeRect();
+    return { left: f.left, top: f.top, right: window.innerWidth - f.right, bottom: window.innerHeight - f.bottom };
   }
 
   private panelKey(panel: HTMLElement): string | null {

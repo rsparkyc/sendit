@@ -143,33 +143,8 @@ async function chartState(page: Page, padDays = 0) {
   }, padDays);
 }
 
-/**
- * Scroll the planner so the chart sits just below its sticky header, then return the client point of a
- * chart cell ('min': the minimum-C3 cell) and check nothing covers it there.
- */
-async function chartPoint(page: Page, which: 'min'): Promise<{ x: number; y: number; k: number }> {
-  await page.locator('.planner').evaluate((e) => {
-    const head = (e.querySelector('.pl-head') as HTMLElement).getBoundingClientRect().bottom;
-    e.scrollBy(0, (e.querySelector('.pl-canvas') as HTMLElement).getBoundingClientRect().top - head - 8);
-  });
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  const p = await page.evaluate((w) => {
-    const ch = (window as any).sendit.planner.chart;
-    const g = ch.data;
-    let k = -1;
-    for (let q = 0; q < g.c3.length; q++) if (Number.isFinite(g.c3[q]) && (k < 0 || g.c3[q] < g.c3[k])) k = q;
-    void w;
-    const i = k % g.nDep;
-    const j = (k - i) / g.nDep;
-    const G = ch.geom();
-    const r = ch.canvas.getBoundingClientRect();
-    const x = r.left + G.xOf(g.depTimes[i]);
-    const y = r.top + G.yOf(g.arrTimes[j]);
-    return { x, y, k, onCanvas: document.elementFromPoint(x, y) === ch.canvas, inView: y > 0 && y < innerHeight };
-  }, which);
-  expect(p.onCanvas && p.inView, `chart cell ${p.k} reachable at ${p.x.toFixed(0)}, ${p.y.toFixed(0)}`).toBe(true);
-  return p;
-}
+/** Open one of the planner's folded parts. */
+const unfold = (pl: Locator, title: string) => pl.locator('summary:visible', { hasText: title }).click();
 
 async function computed(page: Page, before: string): Promise<void> {
   await page.waitForFunction((b) => {
@@ -191,6 +166,7 @@ async function transferFlow(page: Page, arrival: string, dates: [string, string,
   const pl = page.locator('.planner');
   await pl.locator('select[title="Arrival body"]').selectOption(arrival);
   const [a, b, c, d] = dates;
+  await unfold(pl, 'Dates');
   await pl.locator('input[title="Earliest departure"]').fill(a);
   await pl.locator('input[title="Latest departure"]').fill(b);
   await pl.locator('input[title="Earliest arrival"]').fill(c);
@@ -298,6 +274,7 @@ test('porkchop zoom: two box zooms into the Earth to Mars 2026 minimum, back and
   await fresh(page);
   await page.getByRole('button', { name: 'Transfer planner…' }).click();
   const pl = page.locator('.planner');
+  await unfold(pl, 'Dates');
   // Sandbox suggests the next window after its 2027 liftoff; this test is about the 2026 one.
   for (const [title, v] of [['Earliest departure', '2026-09-01'], ['Latest departure', '2026-12-31'], ['Earliest arrival', '2027-06-01'], ['Latest arrival', '2027-11-01']]) await pl.locator(`input[title="${title}"]`).fill(v);
   await pl.getByRole('button', { name: 'Compute porkchop' }).click();
@@ -377,6 +354,7 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   await expect(pl.locator('.pl-legplot-card input[type="range"]')).toHaveCount(0);
   await plotsReady(pl);
   await expect(pl.locator('.pl-leg-dates').first()).toHaveText(/^Departure 2026-03-20\s*Flight time \d+ days$/);
+  await unfold(pl, 'Budget, colors and search');
   await pl.getByRole('button', { name: 'Check these dates' }).click();
   await expect(pl.locator('.pl-chain .pl-table').first()).toBeVisible({ timeout: 60_000 });
   // The visual: top-down map with the legs and encounters, a flyby close-up with a verdict.
@@ -502,7 +480,7 @@ test('flyby chain: drag a stop or use the arrow keys to reorder; Escape cancels;
   expect(first.map((x) => x.slice(0, -11))).toEqual(['1. Depart earth', '2. Flyby venus', '3. Flyby earth', '4. Arrive jupiter']);
   // Escape in mid-drag puts it back, and does not close the planner.
   await carry(3, 1);
-  await expect(pl.locator('.pl-stop').nth(1)).toHaveAttribute('data-drop', 'before');
+  await expect(pl.locator('.pl-stop').nth(1)).toHaveAttribute('data-drop', 'above');
   await page.screenshot({ path: `${SHOTS}/4g-chain-reorder.png` });
   await page.keyboard.press('Escape');
   await expect(pl.locator('.pl-stop[data-drop], .pl-stop.dragging')).toHaveCount(0);
@@ -513,7 +491,7 @@ test('flyby chain: drag a stop or use the arrow keys to reorder; Escape cancels;
   await carry(2, 2);
   await page.mouse.up();
   await carry(2, 1);
-  await page.mouse.move(700, 800, { steps: 3 });
+  await page.mouse.move(1000, 700, { steps: 3 });
   await expect(pl.locator('.pl-stop[data-drop]')).toHaveCount(0);
   await page.mouse.up();
   expect(await state()).toEqual(first);
@@ -543,7 +521,7 @@ test('flyby chain: drag a stop or use the arrow keys to reorder; Escape cancels;
 });
 
 test('flyby chain: square plots at every width, and no body name cut off', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1000 });
   await fresh(page);
   await page.getByRole('button', { name: 'Transfer planner…' }).click();
   const pl = page.locator('.planner');
@@ -551,10 +529,16 @@ test('flyby chain: square plots at every width, and no body name cut off', async
   // Enough stops to wrap, inner planets only: an outer one has the page load decades of planet positions.
   for (const b of ['Mercury', 'Venus', 'Earth', 'Mars', 'Earth']) await pl.getByRole('button', { name: `Add ${b} to the end of the chain` }).click();
   await expect(pl.locator('canvas.pl-legplot')).toHaveCount(7);
-  for (const width of [1024, 1280, 1440, 1920, 2560]) {
+  // The planner is a window: its own width is what the layout goes by, down to its smallest.
+  for (const width of [340, 460, 700, 1000, 1500]) {
     // Sizes are layout alone: no need to wait for the plots to be drawn.
-    await page.setViewportSize({ width, height: 1000 });
-    expect(await page.evaluate(() => innerWidth)).toBe(width);
+    const e = (await pl.locator('.fw-rz.e').boundingBox())!;
+    const left = (await pl.boundingBox())!.x;
+    await page.mouse.move(e.x + 3, e.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(e.x + 3 + left + width - (e.x + e.width), e.y + 100, { steps: 3 });
+    await page.mouse.up();
+    expect(Math.abs((await pl.boundingBox())!.width - width)).toBeLessThan(4);
     const m = await pl.evaluate((root) => ({
       // The plotting area is the box inside the axis labels' padding.
       plots: [...root.querySelectorAll('.pl-plot-box')].map((b) => { const s = getComputedStyle(b); return [parseFloat(s.width), parseFloat(s.height)]; }),
@@ -573,7 +557,7 @@ test('flyby chain: square plots at every width, and no body name cut off', async
     expect([m.plots.length, m.pickers.length]).toEqual([7, 8]);
     for (const [w, h] of m.plots) {
       expect(Math.abs(w - h)).toBeLessThan(0.1);
-      expect(w).toBeGreaterThan(300);
+      expect(w).toBeGreaterThan(width < 460 ? 235 : 300);
       expect(w).toBeLessThan(430);
     }
     expect(Math.min(...m.pickers)).toBeGreaterThanOrEqual(0);
@@ -599,6 +583,7 @@ test('flyby chain: Earth → Venus → Earth → Earth with a resonant return an
   await expect(pl.locator('input[title="Stop 4 date"]')).toBeDisabled();
   await expect(pl.locator('canvas.pl-legplot')).toHaveCount(2);
   await expect(pl.locator('.pl-legplot-card[data-kind="resonant"][data-leg="3"]')).toContainText('No plot');
+  await unfold(pl, 'Budget, colors and search');
   await pl.getByRole('button', { name: 'Check these dates' }).click();
   await expect(pl.locator('.pl-legs tr[data-leg="3"]')).toContainText('1:1 resonant return', { timeout: 60_000 });
   await expect(pl.locator('svg.pl-chain-map path.pl-leg[data-kind="resonant"]')).toHaveCount(1);
@@ -693,6 +678,7 @@ test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns'
   await pl.getByRole('tab', { name: 'Transfer' }).click();
   await expect(pl.locator('select[title="Arrival body"]')).toHaveValue('venus');
   const next = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86400e3).toISOString().slice(0, 10);
+  await unfold(pl, 'Dates');
   await pl.locator('input[title="Earliest departure"]').fill(dates[0]);
   await pl.locator('input[title="Latest departure"]').fill(next(dates[0]));
   await pl.locator('input[title="Earliest arrival"]').fill(dates[1]);
@@ -777,6 +763,7 @@ test('flyby chain: Use this chain flies Earth → Venus → Mercury into nodes, 
     await pl.locator(`input[title="Stop ${i + 1} date"]`).fill(d);
     await pl.locator(`input[title="Stop ${i + 1} date"]`).dispatchEvent('change');
   }
+  await unfold(pl, 'Budget, colors and search');
   await pl.getByRole('button', { name: 'Check these dates' }).click();
   await expect(pl.locator('.pl-chain .pl-result')).toContainText('Dates: 2029-12-25, 2030-06-15, 2030-10-26', { timeout: 120_000 });
   // Off and back with the arrow keys on the plot's dot: the same dates give the same chain.
@@ -854,6 +841,7 @@ test('split across a separation: a departure the upper stage cannot complete, sp
   await page.getByRole('button', { name: 'Transfer planner…' }).click();
   const pl = page.locator('.planner');
   await pl.locator('select[title="Arrival body"]').selectOption('jupiter');
+  await unfold(pl, 'Dates');
   await pl.locator('input[title="Earliest departure"]').fill('2034-05-15');
   await pl.locator('input[title="Latest departure"]').fill('2034-08-15');
   await pl.locator('input[title="Earliest arrival"]').fill('2035-09-01');

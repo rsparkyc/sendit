@@ -1,27 +1,30 @@
 /**
- * A floating panel window over the map (desktop and landscape tablets): the
- * same panel nodes the dock holds, moved here by layout.ts (never rebuilt, so
- * inputs keep their state). Not modal: the map stays live around it, and
- * pointer and wheel events over the window stay in it (they never reach the
- * canvas, which only listens on itself).
+ * The app's one window over the map. layout.ts makes them: a dock panel popped
+ * out (the same nodes, moved here and never rebuilt, so inputs keep their
+ * state) or a feature with a window of its own (the planner). Not modal: the
+ * map stays live around it, and pointer and wheel events over the window stay
+ * in it (they never reach the canvas, which only listens on itself).
  *
  * Title bar: drag to move (pointer events: mouse, pen and touch); a move grip
  * (arrow keys move it, Shift for larger steps), an opacity slider, collapse to
- * the title bar, dock back. Resize by the right and bottom edges and the
- * corner (corner: arrow keys too). Only the background is translucent; the
- * text keeps full opacity, with a blur behind it so it stays readable.
+ * the title bar, and dock back or close. Resize by the right and bottom edges
+ * and the corner (corner: arrow keys too). Only the background is translucent;
+ * the text keeps full opacity, with a blur behind it so it stays readable.
  */
 import { el } from './dom';
 import { onTap } from './tap';
-import { DEFAULT_OPACITY, FLOAT_MIN_H, FLOAT_MIN_W, OPACITY_MIN, clampRect, type FloatState } from './float-geom';
+import { DEFAULT_OPACITY, FLOAT_MIN, OPACITY_MIN, clampRect, type FloatState, type MinSize } from './float-geom';
 
 export interface FloatHooks {
   /** State changed by the user (drag end, resize end, opacity, collapse): persist it. */
   changed(): void;
-  dock(): void;
   front(): void;
-  /** Escape in the window: focus its tab. */
-  escape(): void;
+  /** Escape in the window. */
+  escape(e: KeyboardEvent): void;
+  /** Put it back in the dock: a dock button (a popped-out panel). */
+  dock?(): void;
+  /** Close it: a close button (a feature's window). */
+  close?(): void;
 }
 
 export class FloatWindow {
@@ -31,19 +34,26 @@ export class FloatWindow {
   private readonly collapseBtn: HTMLButtonElement;
   private readonly opacityIn: HTMLInputElement;
 
-  constructor(readonly key: string, label: string, readonly state: FloatState, private readonly hooks: FloatHooks) {
+  constructor(readonly key: string, label: string, readonly state: FloatState, private readonly hooks: FloatHooks, private readonly min: MinSize = FLOAT_MIN) {
     const titleId = `fw-title-${key}`;
-    const grip = el('button', { className: 'btn small fw-move', type: 'button', textContent: '⠿', title: 'Drag the title bar to move; arrow keys move (Shift: faster)' });
+    const grip = el('button', { className: 'ui-btn icon fw-move', type: 'button', textContent: '⠿', title: 'Drag the title bar to move; arrow keys move (Shift: faster)' });
     grip.setAttribute('aria-label', `Move the ${label} window (arrow keys)`);
     this.opacityIn = el('input', { className: 'fw-opacity', type: 'range', min: String(OPACITY_MIN * 100), max: '100', step: '5', title: 'Background opacity' });
     this.opacityIn.setAttribute('aria-label', `${label} window background opacity`);
-    this.collapseBtn = el('button', { className: 'btn small fw-collapse', type: 'button' });
-    const dock = el('button', { className: 'btn small fw-dock', type: 'button', textContent: '⇥', title: 'Dock back' });
-    dock.setAttribute('aria-label', `Dock the ${label} window back`);
+    this.collapseBtn = el('button', { className: 'ui-btn icon fw-collapse', type: 'button' });
+    const { dock, close } = this.hooks;
+    const end = (cls: string, text: string, title: string, name: string, act: () => void) => {
+      const b = el('button', { className: `ui-btn icon ${cls}`, type: 'button', textContent: text, title });
+      b.setAttribute('aria-label', name);
+      onTap(b, act);
+      return b;
+    };
     this.bar = el('div', { className: 'fw-bar' },
       grip,
       el('h2', { className: 'fw-title', id: titleId, textContent: label }),
-      this.opacityIn, this.collapseBtn, dock);
+      this.opacityIn, this.collapseBtn,
+      dock ? end('fw-dock', '⇥', 'Dock back', `Dock the ${label} window back`, dock) : null,
+      close ? end('fw-close', '✕', 'Close (Esc)', `Close ${label.toLowerCase()}`, close) : null);
     this.body = el('div', { className: 'fw-body' });
     const handles = (['e', 's', 'se'] as const).map((d) => this.resizer(d, label));
     this.root = el('section', { className: 'float-win', tabIndex: -1 }, this.bar, this.body, ...handles);
@@ -54,7 +64,7 @@ export class FloatWindow {
     this.root.addEventListener('pointerdown', () => this.hooks.front(), true);
     this.root.addEventListener('focusin', () => this.hooks.front());
     this.root.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') this.hooks.escape();
+      if (e.key === 'Escape') this.hooks.escape(e);
     });
     // Belt and braces: nothing inside a window counts as a map gesture.
     for (const t of ['pointerdown', 'wheel', 'contextmenu'] as const) this.root.addEventListener(t, (e) => e.stopPropagation());
@@ -70,7 +80,6 @@ export class FloatWindow {
       this.clamp();
       this.hooks.changed();
     });
-    onTap(dock, () => this.hooks.dock());
     this.wireDrag();
     grip.addEventListener('keydown', (e) => {
       const d = this.arrow(e);
@@ -147,8 +156,8 @@ export class FloatWindow {
       // Grow toward the pointer, but never past the viewport edge (the position stays put).
       const maxW = window.innerWidth - 4 - this.state.x;
       const maxH = window.innerHeight - 4 - this.state.y;
-      if (dir !== 's') this.state.w = Math.max(FLOAT_MIN_W, Math.min(maxW, drag.w + e.clientX - drag.px));
-      if (dir !== 'e') this.state.h = Math.max(FLOAT_MIN_H, Math.min(maxH, drag.h + e.clientY - drag.py));
+      if (dir !== 's') this.state.w = Math.max(this.min.w, Math.min(maxW, drag.w + e.clientX - drag.px));
+      if (dir !== 'e') this.state.h = Math.max(this.min.h, Math.min(maxH, drag.h + e.clientY - drag.py));
       this.clamp();
     });
     const end = (e: PointerEvent) => {
@@ -165,7 +174,7 @@ export class FloatWindow {
   /** Keep the window in the viewport (also after the browser window changes size). */
   clamp(): void {
     const barH = this.bar.getBoundingClientRect().height || 34;
-    Object.assign(this.state, clampRect(this.state, window.innerWidth, window.innerHeight, this.state.collapsed ? barH + 2 : undefined));
+    Object.assign(this.state, clampRect(this.state, window.innerWidth, window.innerHeight, this.state.collapsed ? barH + 2 : undefined, this.min));
     this.place();
   }
 

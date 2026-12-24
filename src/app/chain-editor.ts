@@ -30,7 +30,8 @@ import type { FromPlanner } from './protocol';
 import { stopDrag } from './stop-drag';
 import { calendarToTdb, DAY, tdbToCalendar } from './time';
 import { fromCenter, fromSurface } from './units';
-import type { ChainSide } from './planner-widgets';
+import { fold, foldNote, pane, Stale, type ChainSide } from './planner-widgets';
+import type { MissionPlan } from './mission-layer';
 
 const DEG = 180 / Math.PI;
 type ChainMsg = Extract<FromPlanner, { type: 'chain' }>;
@@ -41,6 +42,7 @@ interface Host {
   /** Build and keep the ephemeris over [ta, tb] until released. */
   requireEphemeris(ta: number, tb: number, onProgress: (missing: number, total: number) => void): { ready: Promise<void>; release: () => void };
   runChain(job: { seq: string[]; times: number[]; windowDays: number | null; legs: LegSpec[]; tofWindows?: [number, number][] }, span: number, quiet: boolean): Promise<ChainMsg | null>;
+  plan(): MissionPlan;
   setChainSides(sides: ChainSide[]): void;
   useChain(chain: { seq: string[]; times: number[]; result: ChainResult; sides: number[] }, out: HTMLElement): Promise<void>;
 }
@@ -82,7 +84,7 @@ const kms = (v: number) => (Number.isFinite(v) ? `${(v / 1e3).toFixed(2)} km/s` 
 interface Stop { id: string; t: number }
 
 function btn(text: string, onClick: () => void, cls = '', title = ''): HTMLButtonElement {
-  const b = el('button', { className: `btn pl-btn ${cls}`, textContent: text, type: 'button', title: title || text, ariaLabel: title || text });
+  const b = el('button', { className: `ui-btn ${cls}`, textContent: text, type: 'button', title: title || text, ariaLabel: title || text });
   b.onclick = onClick;
   return b;
 }
@@ -138,11 +140,10 @@ export class ChainEditor {
   /** "Use this chain" (#161): shown once a check succeeds; its per-leg report below. */
   private readonly useOut = el('div', { className: 'pl-apply-out', role: 'status' });
   private readonly useBtn = btn('Use this chain', () => void this.useChain(), 'primary', 'Use this chain: insert the departure burn and a corrected burn per leg');
-  private readonly useBox = el('div', { className: 'pl-apply' },
-    el('div', { className: 'sub', textContent: 'Use this chain' }),
-    el('p', { className: 'hint', textContent: 'Inserts the burns the design needs and nothing else: the departure burn, refined to the first flyby at the chain\'s closest-approach altitude and pass side, then a burn two days after each flyby toward the next stop. No burn goes exactly as planned, so you will need corrections on the way: plan them one at a time as you fly, with Correct course. A leg that fails stops the run, and the legs before it are applied.' }),
-    el('div', { className: 'pl-row' }, this.useBtn),
-    this.useOut);
+  private readonly useStale = new Stale(this.useOut);
+  /** The chain's cost and whether its flybys can be flown, in the footer. */
+  private readonly sum = el('div', { className: 'pl-chain-sum' });
+  private readonly settings = fold('Budget, colors and search');
   private using = false;
   /** Last HTML written to the drawing. */
   private visualHtml = '';
@@ -168,6 +169,7 @@ export class ChainEditor {
     };
     this.win.oninput = () => {
       this.winOut.textContent = `± ${this.win.value} days`;
+      this.settingsNote();
     };
     this.winOut.textContent = `± ${this.win.value} days`;
     const choice = <T extends string>(label: string, all: readonly (readonly [T, string])[], get: () => T, set: (v: T) => void) => {
@@ -197,26 +199,30 @@ export class ChainEditor {
     this.syncBudget();
     this.renderStops();
     this.renderKey();
-    this.root = el('div', { className: 'pl-chain' },
-      el('p', { className: 'blurb', textContent: 'Pick the bodies in order (departure, flybys, arrival); drag a stop by its ⠿ handle to move it. Then drag the dot in a leg\'s plot, or select it and use the arrow keys (Shift for bigger steps). Up and down changes that leg\'s flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby\'s date by making the leg before it longer or shorter. The dashed line marks the same arrival date.' }),
+    this.settings.append(
+      el('label', { className: 'pl-field' }, el('span', { textContent: 'Δv budget (total of all burns)' }), el('div', { className: 'pl-slider-row' }, this.budget, this.budgetOut)),
+      el('div', { className: 'pl-row' }, mode.box, zoom.box),
+      el('label', { className: 'pl-field' }, el('span', { textContent: 'Search range (departure date, flight time around Hohmann)' }), el('div', { className: 'pl-slider-row' }, this.win, this.winOut)),
+      el('div', { className: 'pl-row' },
+        btn('Check these dates', () => this.request(true)),
+        btn('Snap to budget', () => this.snap(), '', 'Snap to budget: move to the nearest dates within the Δv budget in any of the plots')));
+    this.root = pane('pl-chain', [
       this.list,
       chips,
-      el('div', { className: 'pl-chain-bar' },
-        el('label', { className: 'pl-field' }, el('span', { textContent: 'Δv budget (total of all burns)' }), el('div', { className: 'pl-slider-row' }, this.budget, this.budgetOut)),
-        mode.box, zoom.box,
-        el('label', { className: 'pl-field' }, el('span', { textContent: 'Search range (departure date, flight time around Hohmann)' }), el('div', { className: 'pl-slider-row' }, this.win, this.winOut)),
-        el('div', { className: 'pl-row' },
-          btn('Check these dates', () => this.request(true), 'primary'),
-          btn('Search dates', () => void this.search(), '', 'Search dates: find the cheapest dates within the search range'),
-          btn('Snap to budget', () => this.snap(), '', 'Snap to budget: move to the nearest dates within the Δv budget in any of the plots'),
-          this.undoBtn)),
-      this.status,
+      this.settings,
       this.key,
       this.legsBox,
-      el('div', { className: 'pl-chain-out' }, this.visual, this.result, this.useBox),
-      el('p', { className: 'pl-warn', textContent: 'Plausibility check only: planet-center to planet-center Lambert legs (zero or more complete revolutions), and resonant returns to the same body modeled on the v∞ sphere (two-body arcs; the return date follows from the body). Deep-space maneuvers are not considered; refine any chain in the Transfer and Target flyby tabs.' }));
+      el('div', { className: 'pl-chain-out' }, this.visual, this.result),
+      fold('How this works',
+        el('div', { className: 'hint', textContent: 'Pick the bodies in order (departure, flybys, arrival); drag a stop by its ⠿ handle to move it. Then drag the dot in a leg\'s plot, or select it and use the arrow keys (Shift for bigger steps). Up and down changes that leg\'s flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby\'s date by making the leg before it longer or shorter. The dashed line marks the same arrival date.' }),
+        el('div', { className: 'hint', textContent: '“Use this chain” inserts the burns the design needs and nothing else: the departure burn, refined to the first flyby at the chain\'s closest-approach altitude and pass side, then a burn two days after each flyby toward the next stop. No burn goes exactly as planned, so you will need corrections on the way: plan them one at a time as you fly, with Correct course. A leg that fails stops there; the legs before it are kept.' }),
+        el('div', { className: 'hint', textContent: 'Plausibility check only: planet-center to planet-center Lambert legs (zero or more complete revolutions), and resonant returns to the same body modeled on the v∞ sphere (two-body arcs; the return date follows from the body). Deep-space maneuvers are not considered; refine any chain in the Transfer and Target flyby tabs.' })),
+    ], [this.useOut, this.status, this.sum,
+      el('div', { className: 'pl-row' }, this.useBtn,
+        btn('Search dates', () => void this.search(), '', 'Search dates: find the cheapest dates within the search range'),
+        this.undoBtn)]);
     new ResizeObserver(() => this.draw()).observe(this.legsBox);
-    this.useBox.style.display = 'none';
+    this.useBtn.disabled = true;
   }
 
   // -- Sequence -------------------------------------------------------------------
@@ -357,7 +363,7 @@ export class ChainEditor {
     this.settleReturns();
     // The last result is for another chain: "Use this chain" waits for the next one.
     this.last = null;
-    this.useBox.style.display = 'none';
+    this.useBtn.disabled = true;
     this.renderStops();
     this.request();
     this.draw();
@@ -376,7 +382,7 @@ export class ChainEditor {
     this.grips = [];
     const rows: HTMLElement[] = [];
     this.stops.forEach((s, i) => {
-      const sel = el('select', { className: 'pl-input', title: `Stop ${i + 1} body` });
+      const sel = el('select', { className: 'ui-input', title: `Stop ${i + 1} body` });
       for (const b of PICKABLE) sel.append(el('option', { value: b.id, textContent: b.name }));
       sel.value = s.id;
       sel.onchange = () => {
@@ -389,7 +395,7 @@ export class ChainEditor {
         this.changed();
       };
       const derived = i > 0 && !!this.legs[i - 1].resonance;
-      const date = el('input', { type: 'date', className: 'pl-input', title: `Stop ${i + 1} date`, value: dayStr(this.time(i)) });
+      const date = el('input', { type: 'date', className: 'ui-input', title: `Stop ${i + 1} date`, value: dayStr(this.time(i)) });
       date.disabled = derived;
       date.onchange = () => {
         const t = parseDay(date.value);
@@ -436,9 +442,9 @@ export class ChainEditor {
     const at = el('div', { className: 'pl-leg-at' });
     const info = el('div', { className: 'pl-leg-info' });
     const head = el('div', { className: 'pl-leg-head' }, el('div', { className: 'pl-card-title', textContent: `Leg ${i}: ${nameOf(this.stops[i - 1].id)} to ${nameOf(this.stops[i].id)}` }));
-    const root = el('div', { className: 'pl-legplot-card', dataset: { leg: String(i), kind: this.legs[i - 1].resonance ? 'resonant' : 'plot' } }, head, at, this.legControls(i));
+    const root = el('div', { className: 'pl-legplot-card', dataset: { leg: String(i), kind: this.legs[i - 1].resonance ? 'resonant' : 'plot' } }, head);
     if (this.legs[i - 1].resonance) {
-      root.append(info, el('div', { className: 'hint', textContent: 'No plot: the resonance sets this leg\'s flight time, so it cannot be made longer or shorter. Move its flyby date with the leg before it. Moving the flyby after it moves this whole leg, and the leg before it changes length.' }));
+      root.append(at, this.legControls(i), info, el('div', { className: 'hint', textContent: 'No plot: the resonance sets this leg\'s flight time, so it cannot be made longer or shorter. Move its flyby date with the leg before it. Moving the flyby after it moves this whole leg, and the leg before it changes length.' }));
       return { root, at, info, plot: null };
     }
     const k = i - 1;
@@ -472,8 +478,7 @@ export class ChainEditor {
     const dep = el('b');
     const tof = el('b');
     root.append(view.root, el('div', { className: 'pl-leg-dates' },
-      el('span', {}, i === 1 ? 'Departure ' : 'Flyby date ', dep), el('span', {}, 'Flight time ', tof)), read);
-    root.append(info);
+      el('span', {}, i === 1 ? 'Departure ' : 'Flyby date ', dep), el('span', {}, 'Flight time ', tof)), read, at, this.legControls(i), info);
     return { root, at, info, plot: { view, read, dep, tof, cheapest, hover: null, key: '', job: null } };
   }
 
@@ -504,7 +509,7 @@ export class ChainEditor {
   private legControls(i: number): HTMLElement {
     const leg = this.legs[i - 1];
     const refresh = () => this.changed();
-    const way = el('select', { className: 'pl-input', title: `Leg ${i} way round` });
+    const way = el('select', { className: 'ui-input', title: `Leg ${i} way round` });
     const ways: [string, string][] = [['auto', 'Prograde (auto)'], ['short', 'Short way, Type I (< 180°)'], ['long', 'Long way, Type II (> 180°)']];
     if (resonantAllowed(this.stops.map((s) => s.id), i - 1)) ways.push(['resonant', 'Resonant return (same body)']);
     for (const [v, l] of ways) way.append(el('option', { value: v, textContent: l }));
@@ -520,7 +525,7 @@ export class ChainEditor {
     };
     const controls: HTMLElement[] = [way];
     if (leg.resonance) {
-      const ratio = el('select', { className: 'pl-input', title: `Leg ${i} resonance` });
+      const ratio = el('select', { className: 'ui-input', title: `Leg ${i} resonance` });
       for (const r of RATIOS) ratio.append(el('option', { value: r, textContent: r === 'half' ? 'Half a period (far side)' : `${r} (${r.split(':')[0]} body periods, ${r.split(':')[1]} spacecraft rev${r.split(':')[1] === '1' ? '' : 's'})` }));
       ratio.value = ratioOf(leg.resonance);
       ratio.onchange = () => {
@@ -530,7 +535,7 @@ export class ChainEditor {
       };
       controls.push(ratio);
       if (leg.resonance === 'half') {
-        const side = el('select', { className: 'pl-input', title: `Leg ${i} out of plane side` });
+        const side = el('select', { className: 'ui-input', title: `Leg ${i} out of plane side` });
         side.append(el('option', { value: '1', textContent: 'Tilt north (crank set by v∞)' }), el('option', { value: '-1', textContent: 'Tilt south (crank set by v∞)' }));
         side.value = (leg.crank ?? 0) >= 0 ? '1' : '-1';
         side.onchange = () => {
@@ -556,7 +561,7 @@ export class ChainEditor {
         controls.push(el('div', { className: 'pl-slider-row pl-crank-row' }, crank, out));
       }
     } else {
-      const revs = el('select', { className: 'pl-input', title: `Leg ${i} revolutions` });
+      const revs = el('select', { className: 'ui-input', title: `Leg ${i} revolutions` });
       for (let k = 0; k <= MAX_REVS; k++) revs.append(el('option', { value: String(k), textContent: k === 0 ? '0 revolutions' : `${k} full revolution${k > 1 ? 's' : ''}` }));
       revs.value = String(leg.revs ?? 0);
       revs.onchange = () => {
@@ -566,7 +571,7 @@ export class ChainEditor {
       };
       controls.push(revs);
       if ((leg.revs ?? 0) > 0) {
-        const br = el('select', { className: 'pl-input', title: `Leg ${i} branch` });
+        const br = el('select', { className: 'ui-input', title: `Leg ${i} branch` });
         for (const [v, l] of [['best', 'Cheaper branch'], ['left', 'Left branch (longer period)'], ['right', 'Right branch (shorter period)']] as const) br.append(el('option', { value: v, textContent: l }));
         br.value = leg.branch ?? 'best';
         br.onchange = () => {
@@ -587,6 +592,11 @@ export class ChainEditor {
 
   private syncBudget(): void {
     this.budgetOut.textContent = `${Number(this.budget.value).toFixed(1)} km/s`;
+    this.settingsNote();
+  }
+
+  private settingsNote(): void {
+    foldNote(this.settings, `${Number(this.budget.value).toFixed(1)} km/s, search ± ${this.win.value} days`);
   }
 
   /** Move to the dates nearest to a plot's dot that are within the budget and flyable. */
@@ -612,6 +622,11 @@ export class ChainEditor {
   }
 
   // -- Plots ------------------------------------------------------------------------
+
+  /** The plan was edited: the report of what was applied is about an earlier one. */
+  planChanged(plan: MissionPlan): void {
+    this.useStale.check(plan);
+  }
 
   /** The tab is shown: hold the ephemeris the plots need and draw them. */
   show(): void {
@@ -647,6 +662,14 @@ export class ChainEditor {
 
   private dotCost(r = this.local()): { total: number; flyable: boolean } | null {
     return r && { total: r.ok ? r.totalDv : NaN, flyable: r.ok && !r.flybys.some((f) => f.poweredBelowMin) };
+  }
+
+  /** The chain in a line: what it costs, against the budget, and whether every flyby can be flown. */
+  private summary(r: ChainResult | null, dot: { total: number; flyable: boolean }): void {
+    const cap = Number(this.budget.value);
+    const html = !r ? '<span>Loading planet positions…</span>' : !Number.isFinite(dot.total) ? '<b class="bad">No transfer for these dates</b>'
+      : `<span>Whole chain</span> <b>${kms(dot.total)}</b> <span>${dot.total <= cap * 1e3 ? 'within' : 'over'} the ${cap.toFixed(1)} km/s budget${this.stops.length > 2 ? dot.flyable ? '' : ', <span class="warnc">a flyby is too low</span>' : ''}</span>`;
+    if (this.sum.dataset.html !== html) this.sum.innerHTML = this.sum.dataset.html = html;
   }
 
   /** Dates any plot can ask for: its own axes, then every later leg after its latest arrival. */
@@ -736,6 +759,7 @@ export class ChainEditor {
         this.renderKey();
       }
     }
+    this.summary(res, dot);
     const style = { mode: this.mode, budget: Number(this.budget.value) * 1e3, floor: this.floor };
     this.panels.forEach((p, k) => {
       this.panelText(k, res);
@@ -870,7 +894,7 @@ export class ChainEditor {
   private request(loud = false): void {
     if (this.searching) return;
     // New settings: the last "Use this chain" report is about the old ones.
-    if (!this.using) this.useOut.replaceChildren();
+    if (!this.using) this.useStale.clear();
     // While a chain is being flown a chain job would cancel its planner job: hold the request until it ends.
     if (this.busy || this.using) {
       this.pending = { loud: loud || !!this.pending?.loud };
@@ -929,14 +953,16 @@ export class ChainEditor {
     if (!r || this.using) return;
     this.using = true;
     this.useBtn.disabled = true;
+    this.useStale.clear();
     try {
       await this.host.useChain({ seq: this.stops.map((s) => s.id), times: r.times, result: r.result, sides: r.sides }, this.useOut);
+      this.useStale.of(this.host.plan());
     } catch (e) {
       this.useOut.dataset.state = 'failed';
       this.useOut.innerHTML = `<div class="pl-fail">${esc((e as Error).message)}</div>`;
     } finally {
       this.using = false;
-      this.useBtn.disabled = false;
+      this.useBtn.disabled = !this.last?.result.ok;
       const p = this.pending;
       this.pending = null;
       if (p && !this.busy && !this.searching) void this.runNow(p.loud);
@@ -980,7 +1006,7 @@ export class ChainEditor {
     this.result.innerHTML = chainTable(seq, r.times, res, r.ms, r.evaluations, cap);
     const sides: ChainSide[] = res.flybys.map((f, i) => ({ body: f.body, next: res.flybys[i + 1]?.body ?? seq[seq.length - 1], theta: r.sides[i] }));
     this.host.setChainSides(sides);
-    this.useBox.style.display = res.ok ? '' : 'none';
+    this.useBtn.disabled = this.using || !res.ok;
     if (sides.length) this.result.append(el('div', { className: 'hint', textContent: `Pass sides toward the next body (Refine and Target flyby offer them under Pass): ${sides.map((s) => `${nameOf(s.body)} ${s.theta.toFixed(1)}°`).join(', ')}.` }));
   }
 }
