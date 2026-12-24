@@ -3,7 +3,7 @@
   "order": 60,
   "chapter": "The Moon",
   "title": "Lunar orbit",
-  "version": 5,
+  "version": 6,
   "briefing": "Enter orbit around the Moon (periselene {peri}, aposelene below {apo}) and stay for three revolutions. Ariane’s hydrogen upper stage is efficient but weak: the injection takes about ten minutes, so center it on the right point and aim for a low pass. Then separate it; your spacecraft brakes at periselene.",
   "briefingDistances": {
     "peri": { "body": "moon", "altitude": ["50 km", "500 km"] },

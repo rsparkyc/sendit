@@ -14,8 +14,8 @@
  * after the departure, and the spacecraft flies everything after that.
  *
  * Strategies design burns for a flight without execution errors (`solveMission` flies them exactly) and then
- * get the trims that make the plan succeed with its burns' errors (dispersion-repair.ts). Those are the errors
- * of physics model 3, a hash of each burn's values, so that solving again gives the same plan: no seed is drawn.
+ * get the trims that make the plan succeed with its burns' errors (dispersion-repair.ts). Those are this physics
+ * model's errors, their seeds a hash of each burn's values (hash-seeds.ts), so that solving again gives the same plan.
  * (`geostationary-passes` designs each burn on the flight as it went so far instead, under the same errors.)
  * The plan is scored as a finished flight of the current model with the hashes as its seeds.
  */
@@ -23,7 +23,6 @@ import { asymptotePlaneNormals, azimuthForInclination, launchSite, orbitNormalOf
 import type { CompleteMission } from '../../src/mission/objectives';
 import type { SolverSpec, StrategyName, StrategyParameters } from '../../src/mission/mission-solver';
 import type { MissionPlan, PlanBurn } from '../../src/mission/plan';
-import { carryOver } from '../../src/mission/seeds';
 import { J2000_BODIES } from '../../src/physics/solar-system';
 import { optimizeChain } from '../../src/planning/flyby';
 import { keplerPropagate } from '../../src/planning/kepler';
@@ -33,7 +32,7 @@ import {
   launchForAsymptote, launchPlan, matchVelocity, nelderMead, norm, poleAt, porkchopBest, refRadius, relState, REPLAY_SAMPLE_STRIDE, coreReplay, replay, replayMission, scIndex, separateAfter, solveDeparture, solveTcm,
   stageDvLeft, toOrbital, unitv, type LaunchChoice,
 } from './campaign-solver';
-import { SOLUTION_MODEL } from './campaign-solutions';
+import { flownToEnd } from './hash-seeds';
 import { chainNearDates } from './chain-flight';
 import { asFlown, exactly, repairUntilOk } from './dispersion-repair';
 import { coreEngine } from './real-world';
@@ -272,10 +271,10 @@ const circularEquatorial = (pole: number[]) => (rel: number[]): number[] => {
   return e.map((x) => x * vc);
 };
 
-/** A plan flown up to the end of its last burn: burns so far with the errors they have in the reference (`carryOver`'s), later ones as commanded. */
+/** A plan flown up to the end of its last burn: burns so far with the errors they have in the reference (`flownToEnd`'s), later ones as commanded. */
 function flown(plan: MissionPlan): MissionPlan {
   const last = plan.burns[plan.burns.length - 1];
-  return { ...carryOver(plan), now: last.start + last.duration };
+  return { ...flownToEnd(plan), now: last.start + last.duration };
 }
 
 /** A strategy's plan that already makes up for its burns' errors: it gets no trims. */
@@ -630,14 +629,14 @@ export async function solveMission(m: CompleteMission, spec: SolverSpec, site: s
   if ('corrected' in plan) {
     const { now: _now, ...p } = plan.corrected;
     void _now;
-    return { ...p, model: SOLUTION_MODEL, burns: p.burns.map(({ seed: _seed, ...b }) => { void _seed; return b; }) };
+    return { ...p, burns: p.burns.map(({ seed: _seed, ...b }) => { void _seed; return b; }) };
   }
-  return repairUntilOk(m, { ...plan, model: SOLUTION_MODEL }, log).plan;
+  return repairUntilOk(m, plan, log).plan;
 }
 
-/** A solved plan (model 3) as the literal the campaign tests keep, scored as the finished flight it is submitted as (carryOver). */
+/** A solved plan as the literal the campaign tests keep, scored as the finished flight it is submitted as (flownToEnd). */
 export function solutionLiteral(m: CompleteMission, plan: MissionPlan) {
-  const x = fly(m, carryOver(plan));
+  const x = fly(m, flownToEnd(plan));
   const s = plan.start;
   const goalsOk = x.ev.objectives.filter((o) => o.objective.kind !== 'max-delta-v' && o.objective.kind !== 'max-time').every((o) => o.ok);
   return {

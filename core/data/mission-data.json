@@ -1,5 +1,5 @@
 {
- "physicsModel": 4,
+ "physicsModel": 5,
  "fingerprint": "76a862ea",
  "checkpointVersion": "87364e3630c0060b",
  "bodies": [
@@ -481,6 +481,18 @@
   "nodes": 4,
   "bisectMax": 80
  },
+ "burnErrors": {
+  "liquid": {
+   "cutoffS": 0.02,
+   "deltaV": 0.00035,
+   "pointingRad": 0.0008726646259971648
+  },
+  "solid": {
+   "cutoffS": 0,
+   "deltaV": 0.0011333333333333332,
+   "pointingRad": 0.008726646259971648
+  }
+ },
  "burnDispersion": [
   {
    "maxThrust": 50000,
@@ -723,7 +735,7 @@
   {
    "id": "plane-change",
    "title": "Plane change",
-   "version": 4,
+   "version": 5,
    "briefing": "Reach a circular orbit at {orbit}, inclined 64-66° to the equator, from Cape Canaveral on a Soyuz. Range safety stops the Cape from launching steeper than about 60°, so the last few degrees have to be turned after launch. You can steer some of the inclination in the ascent, and turn the rest in orbit; you can launch straight to {orbit}, or launch lower and climb. Each choice moves the bill between the launcher and the upper stage. Which combination is cheapest?",
    "briefingDistances": {
     "orbit": {
@@ -804,10 +816,10 @@
     {
      "site": "cape-canaveral",
      "offered": true,
-     "deltaV": 10094.6,
+     "deltaV": 10076.1,
      "ascentDeltaV": 9295,
-     "time": 25215,
-     "maxDeltaV": 10160,
+     "time": 25221,
+     "maxDeltaV": 10140,
      "maxTime": 31800
     },
     {
@@ -853,7 +865,7 @@
     },
     {
      "kind": "max-delta-v",
-     "max": 10160
+     "max": 10140
     },
     {
      "kind": "max-time",
@@ -861,16 +873,16 @@
     }
    ],
    "scoring": {
-    "deltaVRef": 10094.6,
+    "deltaVRef": 10076.1,
     "deltaVWeight": 1,
-    "timeRef": 25215,
+    "timeRef": 25221,
     "timeWeight": 1
    }
   },
   {
    "id": "geo-from-leo",
    "title": "Geostationary",
-   "version": 5,
+   "version": 6,
    "briefing": "Climb from a low parking orbit to geostationary orbit: {geo}, circular, within 1° of the equator, held for three revolutions, on an Ariane 5. Its hydrogen upper stage burns at the equator crossing to raise apogee; separate it there, and your satellite circularises and removes the launch-site inclination together at apogee, where the plane change is cheapest. A site near the equator pays twice: more of Earth’s rotation in the ascent, less plane to remove.",
    "briefingDistances": {
     "geo": {
@@ -956,10 +968,10 @@
     {
      "site": "cape-canaveral",
      "offered": true,
-     "deltaV": 13747,
+     "deltaV": 13744.6,
      "ascentDeltaV": 9362.3,
-     "time": 301725,
-     "maxDeltaV": 14390,
+     "time": 302490,
+     "maxDeltaV": 14380,
      "maxTime": 518400
     },
     {
@@ -970,45 +982,45 @@
     {
      "site": "kourou",
      "offered": true,
-     "deltaV": 13305.3,
+     "deltaV": 13302.1,
      "ascentDeltaV": 9297.6,
-     "time": 319197,
+     "time": 322646,
      "maxDeltaV": 13890,
      "maxTime": 518400
     },
     {
      "site": "baikonur",
      "offered": true,
-     "deltaV": 14505.6,
+     "deltaV": 14504.1,
      "ascentDeltaV": 9504.5,
-     "time": 297863,
+     "time": 302348,
      "maxDeltaV": 15230,
      "maxTime": 518400
     },
     {
      "site": "tanegashima",
      "offered": true,
-     "deltaV": 13786,
+     "deltaV": 13783.1,
      "ascentDeltaV": 9370.8,
-     "time": 324094,
+     "time": 323749,
      "maxDeltaV": 14430,
      "maxTime": 518400
     },
     {
      "site": "mahia",
      "offered": true,
-     "deltaV": 14089.5,
+     "deltaV": 14086.9,
      "ascentDeltaV": 9423.4,
-     "time": 283468,
+     "time": 282049,
      "maxDeltaV": 14770,
      "maxTime": 518400
     },
     {
      "site": "equator",
      "offered": true,
-     "deltaV": 13281.3,
+     "deltaV": 13277.9,
      "ascentDeltaV": 9295.7,
-     "time": 280561,
+     "time": 316521,
      "maxDeltaV": 13860,
      "maxTime": 518400
     }
@@ -1033,16 +1045,16 @@
     }
    ],
    "scoring": {
-    "deltaVRef": 13281.3,
+    "deltaVRef": 13277.9,
     "deltaVWeight": 1,
-    "timeRef": 280561,
+    "timeRef": 316521,
     "timeWeight": 1
    }
   },
   {
    "id": "geo-from-leo.comsat",
    "title": "Geostationary: Realistic comsat",
-   "version": 1,
+   "version": 2,
    "briefing": "Take a communications satellite of real proportions to {geo}, circular, within 1° of the equator, held for three revolutions. A Soyuz sends it up to geostationary height; the rest is up to its own 425 N engine, which has to burn for more than two hours in all. One long burn can do it. But thrust far from apogee wastes propellant, so satellites often climb in steps, with a burn at each of several apogees; the coast between them is also time to measure the orbit and correct it. Only Δv counts in this score, because the propellant left over is the satellite’s working life: holding its orbit against the north-south drift takes about 50 m/s a year.",
    "briefingDistances": {
     "geo": {
@@ -1128,11 +1140,11 @@
     {
      "site": "cape-canaveral",
      "offered": true,
-     "deltaV": 13232.6,
+     "deltaV": 13230.9,
      "ascentDeltaV": 8967.8,
-     "time": 471645,
+     "time": 470480,
      "maxDeltaV": 13580,
-     "maxTime": 589800
+     "maxTime": 588600
     },
     {
      "site": "vandenberg",
@@ -1142,47 +1154,47 @@
     {
      "site": "kourou",
      "offered": true,
-     "deltaV": 12868.9,
+     "deltaV": 12857.9,
      "ascentDeltaV": 8908.1,
-     "time": 426542,
-     "maxDeltaV": 13190,
-     "maxTime": 533400
+     "time": 408805,
+     "maxDeltaV": 13180,
+     "maxTime": 511200
     },
     {
      "site": "baikonur",
      "offered": true,
-     "deltaV": 13925,
+     "deltaV": 13920.3,
      "ascentDeltaV": 9099.4,
-     "time": 419813,
-     "maxDeltaV": 14320,
-     "maxTime": 525000
+     "time": 419327,
+     "maxDeltaV": 14310,
+     "maxTime": 524400
     },
     {
      "site": "tanegashima",
      "offered": true,
-     "deltaV": 13299.3,
+     "deltaV": 13276,
      "ascentDeltaV": 8977.1,
-     "time": 469048,
-     "maxDeltaV": 13650,
-     "maxTime": 586800
+     "time": 468778,
+     "maxDeltaV": 13620,
+     "maxTime": 586200
     },
     {
      "site": "mahia",
      "offered": true,
-     "deltaV": 13534.3,
+     "deltaV": 13534,
      "ascentDeltaV": 9023,
-     "time": 462515,
+     "time": 424603,
      "maxDeltaV": 13900,
-     "maxTime": 578400
+     "maxTime": 531000
     },
     {
      "site": "equator",
      "offered": true,
-     "deltaV": 12851.9,
+     "deltaV": 12848.4,
      "ascentDeltaV": 8905.9,
-     "time": 428284,
+     "time": 392930,
      "maxDeltaV": 13170,
-     "maxTime": 535800
+     "maxTime": 491400
     }
    ],
    "objectives": [
@@ -1197,29 +1209,29 @@
     },
     {
      "kind": "max-delta-v",
-     "max": 14320
+     "max": 14310
     },
     {
      "kind": "max-time",
-     "max": 589800
+     "max": 588600
     }
    ],
    "scoring": {
-    "deltaVRef": 12851.9,
+    "deltaVRef": 12848.4,
     "deltaVWeight": 1,
-    "timeRef": 428284,
+    "timeRef": 392930,
     "timeWeight": 0
    }
   },
   {
    "id": "earth-escape",
    "title": "Escape",
-   "version": 5,
+   "version": 6,
    "briefing": "Leave Earth for good with at least 3 km/s to spare (hyperbolic excess speed). The Soyuz upper stage gives you a strong first kick; after it separates, your own stage pushes only 5 kN, and one long burn would spend its thrust far from perigee. Split the rest over several perigee passes, raising apogee each time, so every burn happens deep in Earth’s gravity where it counts most.",
    "epoch": 852854469.184,
    "start": {
     "kind": "launch",
-    "site": "kourou",
+    "site": "equator",
     "azimuthDeg": 90,
     "altitudeM": 200000
    },
@@ -1294,16 +1306,16 @@
     {
      "site": "cape-canaveral",
      "offered": true,
-     "deltaV": 12957.2,
+     "deltaV": 12665.2,
      "ascentDeltaV": 9010.2,
      "time": 223565,
-     "maxDeltaV": 13280,
+     "maxDeltaV": 12960,
      "maxTime": 279600
     },
     {
      "site": "vandenberg",
      "offered": true,
-     "deltaV": 12908.2,
+     "deltaV": 12915.2,
      "ascentDeltaV": 9250.9,
      "time": 158551,
      "maxDeltaV": 13210,
@@ -1312,46 +1324,46 @@
     {
      "site": "kourou",
      "offered": true,
-     "deltaV": 12602.3,
+     "deltaV": 12614.2,
      "ascentDeltaV": 8951.1,
      "time": 259811,
-     "maxDeltaV": 12900,
+     "maxDeltaV": 12910,
      "maxTime": 325200
     },
     {
      "site": "baikonur",
      "offered": true,
-     "deltaV": 12801.1,
+     "deltaV": 12814.6,
      "ascentDeltaV": 9147.2,
      "time": 177385,
-     "maxDeltaV": 13100,
+     "maxDeltaV": 13110,
      "maxTime": 222000
     },
     {
      "site": "tanegashima",
      "offered": true,
-     "deltaV": 12795.4,
+     "deltaV": 12683.8,
      "ascentDeltaV": 9020.9,
      "time": 218525,
-     "maxDeltaV": 13100,
+     "maxDeltaV": 12980,
      "maxTime": 273600
     },
     {
      "site": "mahia",
      "offered": true,
-     "deltaV": 13001.2,
+     "deltaV": 12780.6,
      "ascentDeltaV": 9063.5,
      "time": 201285,
-     "maxDeltaV": 13320,
+     "maxDeltaV": 13080,
      "maxTime": 252000
     },
     {
      "site": "equator",
      "offered": true,
-     "deltaV": 12683.3,
+     "deltaV": 12610.4,
      "ascentDeltaV": 8948.7,
      "time": 261698,
-     "maxDeltaV": 12990,
+     "maxDeltaV": 12910,
      "maxTime": 327600
     }
    ],
@@ -1363,7 +1375,7 @@
     },
     {
      "kind": "max-delta-v",
-     "max": 13320
+     "max": 13210
     },
     {
      "kind": "max-time",
@@ -1371,16 +1383,16 @@
     }
    ],
    "scoring": {
-    "deltaVRef": 12602.3,
+    "deltaVRef": 12610.4,
     "deltaVWeight": 1,
-    "timeRef": 259811,
+    "timeRef": 261698,
     "timeWeight": 1
    }
   },
   {
    "id": "lunar-flyby",
    "title": "Lunar flyby",
-   "version": 5,
+   "version": 6,
    "briefing": "Fly past the Moon at {pass} without hitting it, on a Falcon 9. Launch when your site passes under the Moon’s orbital plane (from a site too far from the equator to reach that plane, into a plane through where the Moon will be), so one prograde burn of the upper stage in the parking orbit does the job; the burn’s timing sets where you meet the Moon. Launch steeply or high and the upper stage runs short: your probe has to finish the burn. No injection goes exactly as planned: wait some hours while tracking finds out how yours went, then correct the course with the probe’s own engine.",
    "briefingDistances": {
     "pass": {
@@ -1455,64 +1467,64 @@
     {
      "site": "cape-canaveral",
      "offered": true,
-     "deltaV": 12189.7,
+     "deltaV": 12165.3,
      "ascentDeltaV": 9023.9,
-     "time": 378383,
-     "maxDeltaV": 12530,
+     "time": 378384,
+     "maxDeltaV": 12500,
      "maxTime": 604800
     },
     {
      "site": "vandenberg",
      "offered": true,
-     "deltaV": 12438.2,
+     "deltaV": 12399.2,
      "ascentDeltaV": 9244.7,
      "time": 319447,
-     "maxDeltaV": 12780,
+     "maxDeltaV": 12740,
      "maxTime": 604800
     },
     {
      "site": "kourou",
      "offered": true,
-     "deltaV": 12252.5,
+     "deltaV": 12167.6,
      "ascentDeltaV": 9018.9,
      "time": 392478,
-     "maxDeltaV": 12600,
+     "maxDeltaV": 12500,
      "maxTime": 604800
     },
     {
      "site": "baikonur",
      "offered": true,
-     "deltaV": 12292.7,
+     "deltaV": 12290.7,
      "ascentDeltaV": 9143.7,
-     "time": 315287,
+     "time": 315288,
      "maxDeltaV": 12630,
      "maxTime": 604800
     },
     {
      "site": "tanegashima",
      "offered": true,
-     "deltaV": 12292,
+     "deltaV": 12192.9,
      "ascentDeltaV": 9032.6,
      "time": 312476,
-     "maxDeltaV": 12640,
+     "maxDeltaV": 12530,
      "maxTime": 604800
     },
     {
      "site": "mahia",
      "offered": true,
-     "deltaV": 12294,
+     "deltaV": 12232.4,
      "ascentDeltaV": 9079.6,
-     "time": 319545,
-     "maxDeltaV": 12640,
+     "time": 319546,
+     "maxDeltaV": 12570,
      "maxTime": 604800
     },
     {
      "site": "equator",
      "offered": true,
-     "deltaV": 12171.7,
+     "deltaV": 12157.3,
      "ascentDeltaV": 9017.3,
      "time": 383120,
-     "maxDeltaV": 12510,
+     "maxDeltaV": 12490,
      "maxTime": 604800
     }
    ],
@@ -1525,7 +1537,7 @@
     },
     {
      "kind": "max-delta-v",
-     "max": 12780
+     "max": 12740
     },
     {
      "kind": "max-time",
@@ -1533,7 +1545,7 @@
     }
    ],
    "scoring": {
-    "deltaVRef": 12171.7,
+    "deltaVRef": 12157.3,
     "deltaVWeight": 1,
     "timeRef": 383120,
     "timeWeight": 1
@@ -1548,7 +1560,7 @@
   {
    "id": "lunar-free-return",
    "title": "Free return",
-   "version": 5,
+   "version": 6,
    "briefing": "One injection and a correction or two: swing around the Moon and fall back into Earth’s atmosphere below 11.5 km/s, as Apollo’s free-return trajectories did. Aim the pass behind the Moon so it bends you back to Earth. The injection’s error has to be put right within the first day, when that is cheap; the budget leaves little for more. A pass that is only a little off brings you back somewhere else, so correct once more well before the Moon.",
    "epoch": 852854469.184,
    "start": {
@@ -1615,64 +1627,64 @@
     {
      "site": "cape-canaveral",
      "offered": true,
-     "deltaV": 12206.7,
+     "deltaV": 12188.4,
      "ascentDeltaV": 9023.9,
-     "time": 622146,
-     "maxDeltaV": 12350,
+     "time": 622094,
+     "maxDeltaV": 12330,
      "maxTime": 1036800
     },
     {
      "site": "vandenberg",
      "offered": true,
-     "deltaV": 12423.1,
+     "deltaV": 12397.9,
      "ascentDeltaV": 9244.7,
-     "time": 747620,
-     "maxDeltaV": 12560,
+     "time": 747572,
+     "maxDeltaV": 12540,
      "maxTime": 1036800
     },
     {
      "site": "kourou",
      "offered": true,
-     "deltaV": 12295.8,
+     "deltaV": 12196.7,
      "ascentDeltaV": 9018.9,
-     "time": 599616,
-     "maxDeltaV": 12440,
+     "time": 599594,
+     "maxDeltaV": 12330,
      "maxTime": 1036800
     },
     {
      "site": "baikonur",
      "offered": true,
-     "deltaV": 12346.7,
+     "deltaV": 12303.1,
      "ascentDeltaV": 9143.7,
-     "time": 680263,
-     "maxDeltaV": 12490,
+     "time": 680255,
+     "maxDeltaV": 12440,
      "maxTime": 1036800
     },
     {
      "site": "tanegashima",
      "offered": true,
-     "deltaV": 12196,
+     "deltaV": 12183.6,
      "ascentDeltaV": 9032.6,
-     "time": 751590,
-     "maxDeltaV": 12330,
+     "time": 751580,
+     "maxDeltaV": 12320,
      "maxTime": 1036800
     },
     {
      "site": "mahia",
      "offered": true,
-     "deltaV": 12286.3,
+     "deltaV": 12236.9,
      "ascentDeltaV": 9079.6,
-     "time": 594194,
-     "maxDeltaV": 12430,
+     "time": 594164,
+     "maxDeltaV": 12370,
      "maxTime": 1036800
     },
     {
      "site": "equator",
      "offered": true,
-     "deltaV": 12233,
+     "deltaV": 12191.8,
      "ascentDeltaV": 9017.3,
-     "time": 531873,
-     "maxDeltaV": 12370,
+     "time": 531856,
+     "maxDeltaV": 12330,
      "maxTime": 1036800
     }
    ],
@@ -1695,7 +1707,7 @@
     },
     {
      "kind": "max-delta-v",
-     "max": 12560
+     "max": 12540
     },
     {
      "kind": "max-time",
@@ -1703,16 +1715,16 @@
     }
    ],
    "scoring": {
-    "deltaVRef": 12196,
+    "deltaVRef": 12183.6,
     "deltaVWeight": 1,
-    "timeRef": 751590,
+    "timeRef": 751580,
     "timeWeight": 1
    }
   },
   {
    "id": "lunar-orbit",
    "title": "Lunar orbit",
-   "version": 5,
+   "version": 6,
    "briefing": "Enter orbit around the Moon (periselene {peri}, aposelene below {apo}) and stay for three revolutions. Ariane’s hydrogen upper stage is efficient but weak: the injection takes about ten minutes, so center it on the right point and aim for a low pass. Then separate it; your spacecraft brakes at periselene.",
    "briefingDistances": {
     "peri": {
@@ -1806,64 +1818,64 @@
     {
      "site": "cape-canaveral",
      "offered": true,
-     "deltaV": 13252.4,
+     "deltaV": 13252.7,
      "ascentDeltaV": 9329,
-     "time": 293841,
+     "time": 293840,
      "maxDeltaV": 13570,
      "maxTime": 367800
     },
     {
      "site": "vandenberg",
      "offered": true,
-     "deltaV": 13374.5,
+     "deltaV": 13374.7,
      "ascentDeltaV": 9563.7,
-     "time": 378451,
+     "time": 378389,
      "maxDeltaV": 13680,
      "maxTime": 473400
     },
     {
      "site": "kourou",
      "offered": true,
-     "deltaV": 13491.4,
+     "deltaV": 13492.7,
      "ascentDeltaV": 9323.6,
-     "time": 255321,
+     "time": 255244,
      "maxDeltaV": 13830,
      "maxTime": 319200
     },
     {
      "site": "baikonur",
      "offered": true,
-     "deltaV": 13268.4,
+     "deltaV": 13265,
      "ascentDeltaV": 9457.5,
-     "time": 367029,
-     "maxDeltaV": 13580,
+     "time": 367011,
+     "maxDeltaV": 13570,
      "maxTime": 459000
     },
     {
      "site": "tanegashima",
      "offered": true,
-     "deltaV": 13147.7,
+     "deltaV": 13137.3,
      "ascentDeltaV": 9338.3,
-     "time": 376527,
-     "maxDeltaV": 13460,
-     "maxTime": 471000
+     "time": 368640,
+     "maxDeltaV": 13450,
+     "maxTime": 460800
     },
     {
      "site": "mahia",
      "offered": true,
-     "deltaV": 13153.3,
+     "deltaV": 13159.5,
      "ascentDeltaV": 9384.4,
-     "time": 354570,
-     "maxDeltaV": 13460,
+     "time": 354569,
+     "maxDeltaV": 13470,
      "maxTime": 443400
     },
     {
      "site": "equator",
      "offered": true,
-     "deltaV": 13574.9,
+     "deltaV": 13567.9,
      "ascentDeltaV": 9323.7,
-     "time": 245981,
-     "maxDeltaV": 13920,
+     "time": 245978,
+     "maxDeltaV": 13910,
      "maxTime": 307800
     }
    ],
@@ -1877,7 +1889,7 @@
     },
     {
      "kind": "max-delta-v",
-     "max": 13920
+     "max": 13910
     },
     {
      "kind": "max-time",
@@ -1885,16 +1897,16 @@
     }
    ],
    "scoring": {
-    "deltaVRef": 13147.7,
+    "deltaVRef": 13137.3,
     "deltaVWeight": 1,
-    "timeRef": 376527,
+    "timeRef": 368640,
     "timeWeight": 1
    }
   },
   {
    "id": "venus-flyby",
    "title": "Venus flyby",
-   "version": 5,
+   "version": 6,
    "briefing": "Fly past Venus ({pass}) in the spring 2028 window on an Atlas V. Pick a departure date from the porkchop plot, then a launch site, time and azimuth whose parking orbit contains the departure direction: it lies 35° north of the equator, so the parking orbit must be inclined at least that much, which costs the ascent some of Earth’s rotation. The Centaur has just enough for the departure if you launch well; your probe’s small engine can make up only a little.",
    "briefingDistances": {
     "pass": {
@@ -1969,25 +1981,25 @@
     {
      "site": "cape-canaveral",
      "offered": true,
-     "deltaV": 13347.5,
+     "deltaV": 13337.6,
      "ascentDeltaV": 9679.2,
-     "time": 14901506,
-     "maxDeltaV": 13650,
+     "time": 14901508,
+     "maxDeltaV": 13640,
      "maxTime": 17193600
     },
     {
      "site": "vandenberg",
      "offered": true,
-     "deltaV": 13914.5,
+     "deltaV": 13920,
      "ascentDeltaV": 10095.7,
-     "time": 14873065,
-     "maxDeltaV": 14220,
+     "time": 14873105,
+     "maxDeltaV": 14230,
      "maxTime": 17107200
     },
     {
      "site": "kourou",
      "offered": true,
-     "deltaV": 13355.8,
+     "deltaV": 13348,
      "ascentDeltaV": 9681.9,
      "time": 14938836,
      "maxDeltaV": 13650,
@@ -1996,7 +2008,7 @@
     {
      "site": "baikonur",
      "offered": true,
-     "deltaV": 13727.8,
+     "deltaV": 13728.6,
      "ascentDeltaV": 9855.3,
      "time": 14945793,
      "maxDeltaV": 14040,
@@ -2005,27 +2017,27 @@
     {
      "site": "tanegashima",
      "offered": true,
-     "deltaV": 13290.1,
+     "deltaV": 13287.9,
      "ascentDeltaV": 9637.8,
-     "time": 14873937,
-     "maxDeltaV": 13590,
+     "time": 14873940,
+     "maxDeltaV": 13580,
      "maxTime": 17107200
     },
     {
      "site": "mahia",
      "offered": true,
-     "deltaV": 13382,
+     "deltaV": 13383,
      "ascentDeltaV": 9696.7,
-     "time": 14921911,
+     "time": 14921908,
      "maxDeltaV": 13680,
      "maxTime": 17193600
     },
     {
      "site": "equator",
      "offered": true,
-     "deltaV": 13344.2,
+     "deltaV": 13340.3,
      "ascentDeltaV": 9682,
-     "time": 14910031,
+     "time": 14910035,
      "maxDeltaV": 13640,
      "maxTime": 17193600
     }
@@ -2039,7 +2051,7 @@
     },
     {
      "kind": "max-delta-v",
-     "max": 14220
+     "max": 14230
     },
     {
      "kind": "max-time",
@@ -2047,16 +2059,16 @@
     }
    ],
    "scoring": {
-    "deltaVRef": 13290.1,
+    "deltaVRef": 13287.9,
     "deltaVWeight": 1,
-    "timeRef": 14873937,
+    "timeRef": 14873940,
     "timeWeight": 1
    }
   },
   {
    "id": "mars-flyby",
    "title": "Mars flyby",
-   "version": 5,
+   "version": 6,
    "briefing": "Fly past Mars ({pass}) in the 2028-29 window on a Falcon 9. Its upper stage can just make the departure from a low parking orbit launched close to due east; a higher orbit or a steeper launch leaves it short, and your probe carries only about 800 m/s for the difference and the corrections.",
    "briefingDistances": {
     "pass": {
@@ -2131,64 +2143,64 @@
     {
      "site": "cape-canaveral",
      "offered": true,
-     "deltaV": 12699,
+     "deltaV": 12658.6,
      "ascentDeltaV": 9009,
-     "time": 27331348,
-     "maxDeltaV": 13000,
+     "time": 27331347,
+     "maxDeltaV": 12960,
      "maxTime": 31449600
     },
     {
      "site": "vandenberg",
      "offered": true,
-     "deltaV": 13150.6,
+     "deltaV": 13155.4,
      "ascentDeltaV": 9229,
-     "time": 27383474,
+     "time": 27383479,
      "maxDeltaV": 13470,
      "maxTime": 31536000
     },
     {
      "site": "kourou",
      "offered": true,
-     "deltaV": 12727.6,
+     "deltaV": 12670.7,
      "ascentDeltaV": 9011.8,
-     "time": 27358593,
-     "maxDeltaV": 13030,
+     "time": 27358598,
+     "maxDeltaV": 12970,
      "maxTime": 31536000
     },
     {
      "site": "baikonur",
      "offered": true,
-     "deltaV": 13056.5,
+     "deltaV": 12950.3,
      "ascentDeltaV": 9131.8,
-     "time": 27363643,
-     "maxDeltaV": 13380,
+     "time": 27363644,
+     "maxDeltaV": 13260,
      "maxTime": 31536000
     },
     {
      "site": "tanegashima",
      "offered": true,
-     "deltaV": 12739.7,
+     "deltaV": 12708.8,
      "ascentDeltaV": 9017.6,
-     "time": 27375875,
-     "maxDeltaV": 13040,
+     "time": 27375869,
+     "maxDeltaV": 13010,
      "maxTime": 31536000
     },
     {
      "site": "mahia",
      "offered": true,
-     "deltaV": 12812.4,
+     "deltaV": 12773,
      "ascentDeltaV": 9064.4,
-     "time": 27340877,
-     "maxDeltaV": 13120,
+     "time": 27340869,
+     "maxDeltaV": 13070,
      "maxTime": 31449600
     },
     {
      "site": "equator",
      "offered": true,
-     "deltaV": 12767,
+     "deltaV": 12669.1,
      "ascentDeltaV": 9011.9,
      "time": 27332809,
-     "maxDeltaV": 13070,
+     "maxDeltaV": 12970,
      "maxTime": 31449600
     }
    ],
@@ -2209,16 +2221,16 @@
     }
    ],
    "scoring": {
-    "deltaVRef": 12699,
+    "deltaVRef": 12658.6,
     "deltaVWeight": 1,
-    "timeRef": 27331348,
+    "timeRef": 27331347,
     "timeWeight": 1
    }
   },
   {
    "id": "mars-orbit",
    "title": "Mars orbit",
-   "version": 5,
+   "version": 6,
    "briefing": "Capture into an elliptical orbit around Mars (periapsis {peri}, apoapsis {apo}) and hold it for two revolutions. The Falcon 9 upper stage does the departure; your orbiter must keep its propellant for the capture, so every m/s the upper stage falls short comes out of the capture margin. After ten months of cruise your corrections on the way (one soon after the departure, one nearer Mars) put periapsis where you want it; then brake there.",
    "briefingDistances": {
     "peri": {
@@ -2237,7 +2249,7 @@
    "epoch": 911563269.184,
    "start": {
     "kind": "launch",
-    "site": "mahia",
+    "site": "kourou",
     "azimuthDeg": 90,
     "altitudeM": 200000
    },
@@ -2299,65 +2311,65 @@
     {
      "site": "cape-canaveral",
      "offered": true,
-     "deltaV": 14369.5,
+     "deltaV": 13940.1,
      "ascentDeltaV": 9010.1,
-     "time": 26047283,
-     "maxDeltaV": 14800,
+     "time": 26068159,
+     "maxDeltaV": 14340,
      "maxTime": 29980800
     },
     {
      "site": "vandenberg",
      "offered": true,
-     "deltaV": 14360.2,
+     "deltaV": 14373.7,
      "ascentDeltaV": 9231.4,
-     "time": 26120591,
-     "maxDeltaV": 14780,
+     "time": 26120683,
+     "maxDeltaV": 14790,
      "maxTime": 30067200
     },
     {
      "site": "kourou",
      "offered": true,
-     "deltaV": 14208.5,
+     "deltaV": 13909.3,
      "ascentDeltaV": 9013,
-     "time": 26078285,
-     "maxDeltaV": 14630,
+     "time": 26099120,
+     "maxDeltaV": 14310,
      "maxTime": 30067200
     },
     {
      "site": "baikonur",
      "offered": true,
-     "deltaV": 14216.8,
+     "deltaV": 14213.2,
      "ascentDeltaV": 9135.5,
-     "time": 26106807,
-     "maxDeltaV": 14630,
+     "time": 26106375,
+     "maxDeltaV": 14620,
      "maxTime": 30067200
     },
     {
      "site": "tanegashima",
      "offered": true,
-     "deltaV": 14395.8,
+     "deltaV": 13992.5,
      "ascentDeltaV": 9019.6,
-     "time": 26087641,
-     "maxDeltaV": 14830,
+     "time": 26110312,
+     "maxDeltaV": 14400,
      "maxTime": 30067200
     },
     {
      "site": "mahia",
      "offered": true,
-     "deltaV": 14139.6,
+     "deltaV": 14048.7,
      "ascentDeltaV": 9065.2,
-     "time": 26051483,
-     "maxDeltaV": 14550,
-     "maxTime": 29980800
+     "time": 26077894,
+     "maxDeltaV": 14450,
+     "maxTime": 30067200
     },
     {
      "site": "equator",
      "offered": true,
-     "deltaV": 14336.4,
+     "deltaV": 13926,
      "ascentDeltaV": 9013.8,
-     "time": 26027621,
-     "maxDeltaV": 14770,
-     "maxTime": 29980800
+     "time": 26070447,
+     "maxDeltaV": 14320,
+     "maxTime": 30067200
     }
    ],
    "objectives": [
@@ -2370,7 +2382,7 @@
     },
     {
      "kind": "max-delta-v",
-     "max": 14830
+     "max": 14790
     },
     {
      "kind": "max-time",
@@ -2378,16 +2390,16 @@
     }
    ],
    "scoring": {
-    "deltaVRef": 14139.6,
+    "deltaVRef": 13909.3,
     "deltaVWeight": 1,
-    "timeRef": 26051483,
+    "timeRef": 26099120,
     "timeWeight": 1
    }
   },
   {
    "id": "venus-to-mercury",
    "title": "Venus to Mercury",
-   "version": 6,
+   "version": 7,
    "briefing": "Fly as Mariner 10 did in 1974: past Venus ({venus}) and on to Mercury, passing it below {pass} at under 12.5 km/s. Going straight to Mercury arrives near 16 km/s. Instead, leave Earth gently around the end of December 2029 (the Atlas V’s Centaur has that departure with room to spare) and aim the Venus pass close, a few thousand km, on the side that lets Venus’s gravity bend your path in toward Mercury. Your light probe carries only about 500 m/s, so correct while it is cheap: once tracking knows how the departure went, again before Venus (a kilometer off there is many at Mercury), and again after it toward Mercury.",
    "briefingDistances": {
     "venus": {
@@ -2467,64 +2479,64 @@
     {
      "site": "cape-canaveral",
      "offered": true,
-     "deltaV": 13690.7,
+     "deltaV": 13649.3,
      "ascentDeltaV": 9436.4,
-     "time": 25983769,
-     "maxDeltaV": 14040,
+     "time": 25983775,
+     "maxDeltaV": 13990,
      "maxTime": 29894400
     },
     {
      "site": "vandenberg",
      "offered": true,
-     "deltaV": 13958,
+     "deltaV": 13918.1,
      "ascentDeltaV": 9755.1,
-     "time": 25991720,
-     "maxDeltaV": 14300,
+     "time": 25991714,
+     "maxDeltaV": 14260,
      "maxTime": 29894400
     },
     {
      "site": "kourou",
      "offered": true,
-     "deltaV": 13716.7,
+     "deltaV": 13609,
      "ascentDeltaV": 9400.2,
-     "time": 26020274,
-     "maxDeltaV": 14070,
+     "time": 26020273,
+     "maxDeltaV": 13950,
      "maxTime": 29980800
     },
     {
      "site": "baikonur",
      "offered": true,
-     "deltaV": 13822.2,
+     "deltaV": 13809.4,
      "ascentDeltaV": 9641.9,
-     "time": 25974429,
-     "maxDeltaV": 14160,
+     "time": 25974426,
+     "maxDeltaV": 14150,
      "maxTime": 29894400
     },
     {
      "site": "tanegashima",
      "offered": true,
-     "deltaV": 13610.9,
+     "deltaV": 13607.3,
      "ascentDeltaV": 9452.1,
      "time": 25971872,
-     "maxDeltaV": 13950,
+     "maxDeltaV": 13940,
      "maxTime": 29894400
     },
     {
      "site": "mahia",
      "offered": true,
-     "deltaV": 13721.4,
+     "deltaV": 13741,
      "ascentDeltaV": 9522.8,
      "time": 25998944,
-     "maxDeltaV": 14060,
+     "maxDeltaV": 14080,
      "maxTime": 29980800
     },
     {
      "site": "equator",
      "offered": true,
-     "deltaV": 13636.9,
+     "deltaV": 13707,
      "ascentDeltaV": 9399.1,
-     "time": 25994089,
-     "maxDeltaV": 13980,
+     "time": 25994093,
+     "maxDeltaV": 14060,
      "maxTime": 29894400
     }
    ],
@@ -2549,7 +2561,7 @@
     },
     {
      "kind": "max-delta-v",
-     "max": 14300
+     "max": 14260
     },
     {
      "kind": "max-time",
@@ -2557,7 +2569,7 @@
     }
    ],
    "scoring": {
-    "deltaVRef": 13610.9,
+    "deltaVRef": 13607.3,
     "deltaVWeight": 1,
     "timeRef": 25971872,
     "timeWeight": 1
@@ -2566,12 +2578,12 @@
   {
    "id": "solar-escape",
    "title": "Leave the Sun",
-   "version": 5,
+   "version": 6,
    "briefing": "Leave the solar system with at least 7.5 km/s of excess speed over the Sun. Even an Ariane 5 cannot do it alone: its upper stage gives about half the departure, then separates and your kick stage burns the rest in the same pass. Then fly behind Jupiter, so its gravity turns your path toward the direction Jupiter is moving and hands you some of its orbital speed. Launch in 2031 or 2032.",
    "epoch": 978264069.184,
    "start": {
     "kind": "launch",
-    "site": "tanegashima",
+    "site": "equator",
     "azimuthDeg": 90,
     "altitudeM": 200000
    },
@@ -2647,7 +2659,7 @@
     {
      "site": "cape-canaveral",
      "offered": true,
-     "deltaV": 16473.9,
+     "deltaV": 16473.1,
      "ascentDeltaV": 9351.1,
      "time": 71779226,
      "maxDeltaV": 17050,
@@ -2656,7 +2668,7 @@
     {
      "site": "vandenberg",
      "offered": true,
-     "deltaV": 16666.6,
+     "deltaV": 16670.5,
      "ascentDeltaV": 9576.8,
      "time": 71774032,
      "maxDeltaV": 17240,
@@ -2665,16 +2677,16 @@
     {
      "site": "kourou",
      "offered": true,
-     "deltaV": 16468.5,
+     "deltaV": 16471.5,
      "ascentDeltaV": 9352.7,
      "time": 71726933,
-     "maxDeltaV": 17040,
+     "maxDeltaV": 17050,
      "maxTime": 82512000
     },
     {
      "site": "baikonur",
      "offered": true,
-     "deltaV": 16573.7,
+     "deltaV": 16573,
      "ascentDeltaV": 9472.6,
      "time": 71754379,
      "maxDeltaV": 17150,
@@ -2683,7 +2695,7 @@
     {
      "site": "tanegashima",
      "offered": true,
-     "deltaV": 16464.9,
+     "deltaV": 16468.4,
      "ascentDeltaV": 9348.7,
      "time": 71745635,
      "maxDeltaV": 17040,
@@ -2692,16 +2704,16 @@
     {
      "site": "mahia",
      "offered": true,
-     "deltaV": 16490.3,
+     "deltaV": 16495.4,
      "ascentDeltaV": 9390.1,
      "time": 71721931,
-     "maxDeltaV": 17060,
+     "maxDeltaV": 17070,
      "maxTime": 82512000
     },
     {
      "site": "equator",
      "offered": true,
-     "deltaV": 16465.3,
+     "deltaV": 16467.1,
      "ascentDeltaV": 9350.8,
      "time": 71741530,
      "maxDeltaV": 17040,
@@ -2724,16 +2736,16 @@
     }
    ],
    "scoring": {
-    "deltaVRef": 16464.9,
+    "deltaVRef": 16467.1,
     "deltaVWeight": 1,
-    "timeRef": 71745635,
+    "timeRef": 71741530,
     "timeWeight": 1
    }
   },
   {
    "id": "jupiter-saturn",
    "title": "Jupiter to Saturn",
-   "version": 5,
+   "version": 6,
    "briefing": "Fly past Jupiter and on to Saturn (below {pass}) in under 7.4 years. The planets line up for this only about every 20 years; launch in 2034. The departure is split across a separation: the Ariane upper stage burns out, your kick stage finishes it. Aim the Jupiter flyby so it bends you toward where Saturn will be, and correct the path on the way and after the flyby with what the kick stage has left.",
    "briefingDistances": {
     "pass": {
@@ -2821,64 +2833,64 @@
     {
      "site": "cape-canaveral",
      "offered": true,
-     "deltaV": 16551.5,
+     "deltaV": 16545.4,
      "ascentDeltaV": 9335.8,
-     "time": 201772652,
+     "time": 201772636,
      "maxDeltaV": 17130,
      "maxTime": 232070400
     },
     {
      "site": "vandenberg",
      "offered": true,
-     "deltaV": 16731.4,
+     "deltaV": 16730.3,
      "ascentDeltaV": 9577.1,
-     "time": 201767197,
+     "time": 201767198,
      "maxDeltaV": 17310,
      "maxTime": 232070400
     },
     {
      "site": "kourou",
      "offered": true,
-     "deltaV": 16435.9,
+     "deltaV": 16438.2,
      "ascentDeltaV": 9269.2,
-     "time": 201707861,
-     "maxDeltaV": 17010,
+     "time": 201708872,
+     "maxDeltaV": 17020,
      "maxTime": 231984000
     },
     {
      "site": "baikonur",
      "offered": true,
-     "deltaV": 16649.4,
+     "deltaV": 16650.2,
      "ascentDeltaV": 9469.3,
-     "time": 201728784,
+     "time": 201728770,
      "maxDeltaV": 17230,
      "maxTime": 232070400
     },
     {
      "site": "tanegashima",
      "offered": true,
-     "deltaV": 16531.7,
+     "deltaV": 16538.9,
      "ascentDeltaV": 9345.7,
-     "time": 201709493,
-     "maxDeltaV": 17110,
+     "time": 201704937,
+     "maxDeltaV": 17120,
      "maxTime": 231984000
     },
     {
      "site": "mahia",
      "offered": true,
-     "deltaV": 16571.5,
+     "deltaV": 16572.9,
      "ascentDeltaV": 9393,
-     "time": 201713127,
+     "time": 201713138,
      "maxDeltaV": 17150,
      "maxTime": 231984000
     },
     {
      "site": "equator",
      "offered": true,
-     "deltaV": 16433.6,
+     "deltaV": 16413.5,
      "ascentDeltaV": 9265.8,
-     "time": 201682515,
-     "maxDeltaV": 17010,
+     "time": 201682521,
+     "maxDeltaV": 16990,
      "maxTime": 231984000
     }
    ],
@@ -2910,9 +2922,9 @@
     }
    ],
    "scoring": {
-    "deltaVRef": 16433.6,
+    "deltaVRef": 16413.5,
     "deltaVWeight": 1,
-    "timeRef": 201682515,
+    "timeRef": 201682521,
     "timeWeight": 1
    }
   }

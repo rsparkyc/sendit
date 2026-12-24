@@ -10,7 +10,7 @@
 import { CAMPAIGN, CAMPAIGN_LISTING, checkPlanConformance, DEFAULT_ASCENT_TIME_S, initialMissionPlan, launchToParams, makePlan, type CompleteMission, type ConformanceIssue, type MissionPlan, type Spacecraft, vehicleSpec } from './mission-layer';
 import { fmtForce, fmtMass } from './numfmt';
 import { calendarToTdb, DAY } from './time';
-import { carryOver, encodePlan, HISTORICAL, type HistoricalMission } from './mission-layer';
+import { encodePlan, HISTORICAL, PHYSICS_MODEL, type HistoricalMission } from './mission-layer';
 
 export interface SpacecraftPreset {
   id: string;
@@ -147,15 +147,10 @@ export function launchParams(l: LaunchDefaults): number[] {
   return launchToParams({ mode: 'parking-orbit', siteId: l.site, launchTime: l.time, azimuthDeg: l.azimuthDeg, altitudeM: l.altitudeM, ascentTimeS: DEFAULT_ASCENT_TIME_S });
 }
 
-/** The pre-built flight of a historical mission: solved with model 3's fixed errors, and flown with exactly those. */
-function historicalFlight(h: HistoricalMission): MissionPlan {
-  return h.plan.model === 3 ? carryOver(h.plan) : h.plan;
-}
-
 /** A fresh plan for a mission: its default start, spacecraft and duration, no burns. */
 export function initialPlan(m: MissionEntry, fingerprint: string): MissionPlan {
   // A historical mission has been flown: its plan is a finished flight.
-  if (m.historical) return historicalFlight(m.historical);
+  if (m.historical) return m.historical.plan;
   if (m.def) return initialMissionPlan(m.def, fingerprint);
   return makePlan({
     data: fingerprint,
@@ -243,6 +238,15 @@ export function spacecraftIssues(entry: MissionEntry, plan: MissionPlan): string
 }
 
 /**
+ * The plan to open for a link or a save: as it came, except that a historical mission kept from an earlier physics model
+ * is the flight as it is pre-built now. (It is view-only, so it was never the player's own.)
+ */
+export function loadedPlan(missionId: string | undefined, plan: MissionPlan): MissionPlan {
+  const h = missionById(missionId ?? '')?.historical;
+  return h && plan.model < PHYSICS_MODEL ? h.plan : plan;
+}
+
+/**
  * Which mission a loaded plan (shared link, saved work) is played as. A plan
  * that does not conform to the mission (spacecraft, start rules, duration;
  * checkPlanConformance) is never scored as that mission: it opens in Sandbox
@@ -252,7 +256,7 @@ export function missionForLoadedPlan(missionId: string | undefined, plan: Missio
   const entry = missionById(missionId ?? '') ?? MISSIONS[0];
   if (entry.historical) {
     // Only the exact pre-built plan is the historical mission; anything else is the player's own flight.
-    if (encodePlan(plan) === encodePlan(historicalFlight(entry.historical))) return { missionId: entry.id, notice: null };
+    if (encodePlan(plan) === encodePlan(entry.historical.plan)) return { missionId: entry.id, notice: null };
     return { missionId: 'sandbox', notice: `This plan is not the pre-built "${entry.title}" flight, so it opened in Sandbox.` };
   }
   const issues = conformance(entry, plan);

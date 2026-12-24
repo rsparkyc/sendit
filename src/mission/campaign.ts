@@ -30,7 +30,7 @@
  *    degree): use the corridor's edge, then let the upper stage turn the last
  *    ~5°. Launching to 180 km and turning in the circularisation at 400 km
  *    (10 066 m/s) beats launching straight to 400 km and turning there
- *    (10 135 m/s), which the limit (10 130 m/s) refuses; a pure in-orbit
+ *    (10 135 m/s), which only just fits the limit (10 140 m/s); a pure in-orbit
  *    plane change fails by kilometers per second (mission-campaign-solve.test.ts).
  *    The briefing asks the question and does not answer it.
  *  - geo-from-leo, Ariane 5 ECA + 10 t: the hydrogen upper stage flies the
@@ -41,7 +41,7 @@
  *    three and a half hours of burning, split over three or four apogees. The
  *    Soyuz has propellant to spare, so every site but Vandenberg (63°: ~2.8 km/s
  *    at apogee, over the satellite's 2.5) is offered. The upper stage's cutoff
- *    error moves apogee by hundreds of km; a small burn at the next perigee
+ *    error moves apogee by about 100 km (1 sigma); a small burn at the next perigee
  *    mends it. Only delta-v is scored, as propellant is what a satellite's life
  *    is made of. One long burn is allowed, as in real flights (the maker reports
  *    over 140 minutes, https://www.ecosimpro.com/wp-content/uploads/2015/02/SP2014_2968951_Wolf.pdf):
@@ -61,7 +61,7 @@
  *    capture).
  *  - venus-to-mercury, Atlas V 401 + 1.4 t: a C3 ~20 departure (version 5,
  *    Mariner 10 style) leaves the Centaur ~6 % of its propellant; a probe
- *    with ~480 m/s trims after Venus (18-72 m/s in the references).
+ *    with ~480 m/s trims after Venus (20-173 m/s in the references).
  *  - solar-escape / jupiter-saturn, Ariane 5 ECA + 8 t kick stage (30 kN):
  *    no launcher does these departures alone: the upper stage burns out,
  *    separates, and the kick stage finishes the same burn.
@@ -104,10 +104,10 @@
  * Left in the upper stage in the par reference, and its delta-v with the
  * spacecraft still attached:
  *    plane-change 461 kg (~160 m/s)       geo-from-leo 920 kg (~270 m/s)
- *    earth-escape 0 (burnt out)           lunar-flyby 783 kg (~245 m/s)
+ *    earth-escape 0 (burnt out)           lunar-flyby 782 kg (~245 m/s)
  *    lunar-free-return 697 kg (~220 m/s)  lunar-orbit 496 kg (~180 m/s)
- *    venus-flyby 319 kg (~270 m/s)        mars-flyby 843 kg (~310 m/s)
- *    mars-orbit 587 kg (~215 m/s)         venus-to-mercury 1205 kg (~1240 m/s)
+ *    venus-flyby 319 kg (~270 m/s)        mars-flyby 840 kg (~310 m/s)
+ *    mars-orbit 569 kg (~210 m/s)         venus-to-mercury 1144 kg (~1190 m/s)
  *    solar-escape, jupiter-saturn 0 (the upper stage burns out; the kick
  *    stage finishes the departure)
  * Altitudes in objectives are above each body's reference (equatorial)

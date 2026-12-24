@@ -2,7 +2,10 @@
  * The replay corpus shared by core/ts/engine-full.vec.ts and
  * core/ts/plan-validation.vec.ts: every campaign reference plan (mission x
  * offered site), the pinned model-2 and staged fixtures, state starts, and
- * perturbed variants of the Earth-Moon references. `mission` is set for the
+ * perturbed variants of the Earth-Moon references. All of it is as the release of
+ * physics model 3 had it (src/fixtures/release3.ts, campaign-solutions-model3.json),
+ * which the frozen results are for; the campaign as it is now is
+ * currentCorpus. `mission` is set for the
  * plans flown for a campaign mission (references and their perturbations).
  *
  * Plans only: the replay options each case was once recorded with (sphere
@@ -12,14 +15,16 @@
  * are kept as they were, since vectors are keyed by them.
  */
 import { CAMPAIGN } from '../../src/mission/campaign';
+import { initialMissionPlan } from '../../src/mission/objectives';
 import { makePlan, type MissionPlan } from '../../src/mission/plan';
 import type { CompleteMission } from '../../src/mission/objectives';
-import { SOLUTIONS, solutionPlan } from '../../test/helpers/campaign-solutions';
+import { flownSolution, SOLUTIONS, SOLUTIONS_MODEL3, solutionPlan } from '../../test/helpers/campaign-solutions';
+import { RELEASE3_CAMPAIGN, RELEASE3_MODEL } from '../../src/fixtures/release3';
 import * as STAGED from '../../src/fixtures/staged-replay';
 import * as M2 from '../../src/fixtures/model2-replay';
 
 /** The model these plans were recorded with (burn errors from a hash of each burn): the frozen results are for it. Model 4's are in src/fixtures/seeded-replay.ts. */
-export const CORPUS_MODEL = 3;
+export const CORPUS_MODEL = RELEASE3_MODEL;
 
 export interface CorpusCase {
   readonly name: string;
@@ -50,10 +55,10 @@ export function replayCorpus(fp: string): CorpusCase[] {
   run('state-inside', makePlan({ data: fp, epoch: 3e8, duration: 1000, rtol: 1e-10, start: { ...leo, state: [6e6, 0, 0, 0, 7000, 0] }, spacecraft: sc, burns: [] }));
   run('state-atm', makePlan({ data: fp, epoch: 3e8, duration: 1000, rtol: 1e-10, start: { ...leo, state: [6.45e6, 0, 0, 0, 7800, 0] }, spacecraft: sc, burns: [] }));
 
-  for (const m of CAMPAIGN as readonly CompleteMission[]) {
-    const sols = SOLUTIONS[m.id] ?? {};
+  for (const m of RELEASE3_CAMPAIGN) {
+    const sols = SOLUTIONS_MODEL3[m.id] ?? {};
     for (const site of Object.keys(sols)) {
-      const base = solutionPlan(m, site, fp);
+      const base = solutionPlan(m, site, fp, SOLUTIONS_MODEL3);
       run(`${m.id}/${site}`, base, m, true);
       // Perturbations only for the Earth-Moon references (short flights).
       if (base.duration > 20 * 86400) continue;
@@ -77,4 +82,12 @@ export function replayCorpus(fp: string): CorpusCase[] {
     }
   }
   return out;
+}
+
+/** The campaign as it is now: every reference, flown to its end with its errors, and every mission's initial plan. */
+export function currentCorpus(fp: string): CorpusCase[] {
+  return (CAMPAIGN as readonly CompleteMission[]).flatMap((mission): CorpusCase[] => [
+    ...Object.keys(SOLUTIONS[mission.id] ?? {}).map((site) => ({ name: `${mission.id}/${site}`, plan: flownSolution(mission, site, fp), mission, reference: true })),
+    { name: `${mission.id}/initial`, plan: initialMissionPlan(mission, fp), mission },
+  ]);
 }

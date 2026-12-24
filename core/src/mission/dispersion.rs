@@ -14,6 +14,9 @@
 //!     (scheme 1, below). Kept forever, so every plan of those models replays
 //!     bit for bit. (The model-2 builds flew no errors: MissionData::as_recorded.)
 //!
+//!   model 5 and later: the seed, as in model 4; only the sizes of the errors and
+//!     how they act on the burn differ (below).
+//!
 //! The two meet: the generator of both starts from one u64, so a model-3 plan
 //! with each burn's hash stored as its seed (model3_seeds) is a model-4 flight
 //! with the very same errors.
@@ -47,7 +50,17 @@
 //!   multiplication, and because a bounded error cannot produce an absurd burn.
 //! Draws in order: g_t (cutoff), g_a, g_b (pointing about two axes).
 //!
-//! Applying it to a burn of engine thrust T, duration D, direction d:
+//! MODEL 5 (BURN_ERRORS; the sizes and their sources: docs/burn-errors.md). Two kinds of engine: solid (cannot be shut
+//! down: throttleable false) and liquid (all others), each with σc (s), σv (a share of the delta-v) and σθ. Applied to a
+//! burn of thrust T, specific impulse I, duration D:
+//!   k = 1 + σv g_t; T' = T k, I' = I k: the same mass flow, so the same propellant and burn time, and by the rocket
+//!   equation a delta-v of exactly k times the burn's. A solid flies this alone (σc = 0): its total impulse varies, and
+//!   it always burns all it has.
+//!   If σc > 0: dt = max(σc × g_t, -D / 2), then T' = T' × ((D + dt) / D) as in models 3 and 4.
+//!   One draw moves both, so along the thrust the 1 sigma error is their sum, T σc / (mass at cutoff) + σv Δv.
+//!   Pointing as below, with this σθ.
+//!
+//! MODELS 3 AND 4, applying it to a burn of engine thrust T, duration D, direction d:
 //!   class = the first BURN_DISPERSION class with T < max_thrust (the last
 //!   class otherwise); σt, σθ its sigmas.
 //!   Cutoff: dt = max(σt × g_t, -D / 2) (a cutoff is never earlier than half
@@ -62,7 +75,7 @@
 //!   d' = ((e + (σθ g_a) u) + (σθ g_b) v), componentwise in that order (the
 //!   propagator normalises it). In the burn's own frame.
 
-use crate::mission::mdata::{DispersionClass, MissionData};
+use crate::mission::mdata::{BurnErrors, DispersionClass, MissionData};
 use crate::mission::plan::{AscentKind, Frame, Plan, Start};
 use crate::spacecraft::Burn;
 
@@ -70,6 +83,8 @@ use crate::spacecraft::Burn;
 pub const DISPERSION_MODEL: u32 = 3;
 /// First physics model whose plans store a seed per flown burn (scheme 2).
 pub const SEED_MODEL: u32 = 4;
+/// First physics model with the errors of real engines (MissionData::burn_errors); plans of models 3 and 4 keep theirs.
+pub const REAL_ERRORS_MODEL: u32 = 5;
 pub const SEED: u64 = 0x7365_6e64_6974_0001;
 const GOLDEN: u64 = 0x9e37_79b9_7f4a_7c15;
 const SQRT3: f64 = 1.7320508075688772;
@@ -299,7 +314,30 @@ pub fn apply(b: &Burn, c: &DispersionClass, g: [f64; 3], cutoff: bool) -> Burn {
         }
         out.thrust = b.thrust * ((b.duration + dt) / b.duration);
     }
-    let d = b.direction;
+    out.direction = pointed(b.direction, c.pointing_sigma_rad, g);
+    out
+}
+
+/// The burn as flown in model 5, with draws g.
+pub fn apply_real(b: &Burn, e: &BurnErrors, g: [f64; 3]) -> Burn {
+    let mut out = b.clone();
+    let k = 1.0 + e.delta_v * g[0];
+    out.thrust = b.thrust * k;
+    out.isp = b.isp * k;
+    if e.cutoff_s > 0.0 {
+        let mut dt = e.cutoff_s * g[0];
+        let floor = -b.duration / 2.0;
+        if dt < floor {
+            dt = floor;
+        }
+        out.thrust *= (b.duration + dt) / b.duration;
+    }
+    out.direction = pointed(b.direction, e.pointing_rad, g);
+    out
+}
+
+/// Direction d turned by the pointing draws g[1], g[2] of size `sigma` about two axes across it.
+fn pointed(d: [f64; 3], sigma: f64, g: [f64; 3]) -> [f64; 3] {
     let n = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
     if n > 0.0 {
         let e = [d[0] / n, d[1] / n, d[2] / n];
@@ -314,11 +352,11 @@ pub fn apply(b: &Burn, c: &DispersionClass, g: [f64; 3], cutoff: bool) -> Burn {
         let wn = (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt();
         let u = [w[0] / wn, w[1] / wn, w[2] / wn];
         let v = [e[1] * u[2] - e[2] * u[1], e[2] * u[0] - e[0] * u[2], e[0] * u[1] - e[1] * u[0]];
-        let sa = c.pointing_sigma_rad * g[1];
-        let sb = c.pointing_sigma_rad * g[2];
-        out.direction = [(e[0] + sa * u[0]) + sb * v[0], (e[1] + sa * u[1]) + sb * v[1], (e[2] + sa * u[2]) + sb * v[2]];
+        let sa = sigma * g[1];
+        let sb = sigma * g[2];
+        return [(e[0] + sa * u[0]) + sb * v[0], (e[1] + sa * u[1]) + sb * v[1], (e[2] + sa * u[2]) + sb * v[2]];
     }
-    out
+    d
 }
 
 /// Apply the plan's errors to its burns as the propagator flies them (plan_burns' output, same order).
@@ -337,7 +375,6 @@ pub fn disperse(plan: &Plan, d: &MissionData, burns: &mut [Burn], mode: Dispersi
     let open = |i: usize, from: usize| i >= from && tracked(i).is_none_or(|(_, l, _)| l >= 0);
     for (i, pb) in plan.burns.iter().enumerate() {
         let e = &stages[plan.burn_stage(pb)].engines[pb.engine];
-        let Some(c) = class_of(&d.burn_dispersion, e.thrust) else { continue };
         let g = match &mode {
             Dispersion::ExactFrom(from) if i >= *from => continue,
             Dispersion::Sample { from, run, runs, .. } if open(i, *from) => {
@@ -359,7 +396,14 @@ pub fn disperse(plan: &Plan, d: &MissionData, burns: &mut [Burn], mode: Dispersi
             },
             _ => draws(burn_hash(plan, ctx, i)),
         };
-        burns[i] = apply(&burns[i], &c, g, e.throttleable != Some(false));
+        let shuts_down = e.throttleable != Some(false);
+        burns[i] = match &d.burn_errors {
+            Some([liquid, solid]) if plan.model >= REAL_ERRORS_MODEL => apply_real(&burns[i], if shuts_down { liquid } else { solid }, g),
+            _ => match class_of(&d.burn_dispersion, e.thrust) {
+                Some(c) => apply(&burns[i], &c, g, shuts_down),
+                None => continue,
+            },
+        };
     }
 }
 

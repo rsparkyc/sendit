@@ -63,7 +63,7 @@ import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextT
 import { Labels, type LabelItem } from './labels';
 import type { Placed } from './label-layout';
 import { geocentricLatitudeDeg, LAUNCH_SITES, REPLAY_SAMPLE_STRIDE, WORLD_FINGERPRINT, PHYSICS_MODEL, randomSeed, simulationStartOffset, snapSeparationTime, planErrors, errorCount, type EventKind, type MissionPlan } from './mission-layer';
-import { initialPlan, isHistorical, launchOf, missionById, missionForLoadedPlan, MISSIONS } from './missions';
+import { initialPlan, isHistorical, launchOf, loadedPlan, missionById, missionForLoadedPlan, MISSIONS } from './missions';
 import { nodePrecision, nodesOf, separationsOf, stageAt } from './nodes';
 import { orbitAbout, OrbitPanel, type OrbitSource } from './orbit-ui';
 import { ECLIPTIC_POLE } from './orbit-elements';
@@ -158,7 +158,7 @@ function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'now' | 'parked'
   const saved = loadSaved();
   const from = link.plan ? { missionId: link.missionId ?? undefined, plan: link.plan, parked: [], names: link.names, aims: link.aims, ground: link.ground, source: 'link' as const } : saved ? { ...saved, names: saved.names ?? [], source: 'saved' as const } : null;
   if (!from) return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), now: null, parked: [], nodeNames: [], nodeGround: [], aims: [], notice: link.error };
-  const open = openPlan(from.plan, fingerprint);
+  const open = openPlan(loadedPlan(from.missionId, from.plan), fingerprint);
   const m = missionForLoadedPlan(from.missionId, open.plan);
   const notes = [link.error, versionNotice(open.plan, fingerprint, from.source), isHistorical(m.missionId) ? null : open.notice, m.notice];
   return { missionId: m.missionId, plan: open.plan, now: open.now, parked: from.parked, nodeNames: from.names, nodeGround: from.ground ?? [], aims: from.aims ?? [], notice: notes.filter(Boolean).join('\n') || null };

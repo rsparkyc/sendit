@@ -60,7 +60,7 @@ describe.skipIf(!engine || !!WIDE)('the pilot wins by waiting for tracking and c
   }
   it('the same seeds fly the same flight; without corrections a lunar flyby misses', async () => {
     const m = CAMPAIGN.find((x) => x.id === 'lunar-flyby')!;
-    const [a, b] = [await flyMission(engine!, m, 1), await flyMission(engine!, m, 1)];
+    const [a, b] = [await flyMission(engine!, m, 2), await flyMission(engine!, m, 2)];
     expect(a.plan).toEqual(b.plan);
     expect(a.corrections.length).toBeGreaterThan(0);
     const kept = a.plan.burns.filter((_, i) => i === 0);

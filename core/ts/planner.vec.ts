@@ -31,7 +31,7 @@ import type { FromPlanner } from '../../src/app/protocol';
 import { calendarToTdb } from '../../src/app/time';
 import { defaultInclination, launchOpportunities } from '../../src/app/transfer';
 import { CAMPAIGN } from '../../src/mission/campaign';
-import { defaultSite, SOLUTION_MODEL, solutionPlan, SOLUTIONS_MODEL2 } from '../../test/helpers/campaign-solutions';
+import { defaultSite, solutionPlan, SOLUTIONS_MODEL2 } from '../../test/helpers/campaign-solutions';
 import { digest, readFrozen } from './frozen';
 import { PHYSICS_MODEL } from '../../src/mission/world';
 
@@ -45,11 +45,10 @@ const date = (y: number, mo: number, d: number) => calendarToTdb({ year: y, mont
 /** Messages without timings (ms, and each stage's ms). */
 function strip(m: FromPlanner): unknown {
   // Plans carry the physics model they were made with: the TypeScript's were model 2; this build's are
-  // PHYSICS_MODEL or, for the campaign references, SOLUTION_MODEL (burn execution errors, #165, #205), flown here without errors (CoreEngine.setExact), so
-  // they are compared as model 2. onTarget (the as-flown verdict, #171) and the
+  // PHYSICS_MODEL or, for the older references (solutionPlan), 3 (burn execution errors, #165, #205), flown here without errors (CoreEngine.setExact), so they are compared as model 2. onTarget (the as-flown verdict, #171) and the
   // correct result's side (the pass side it flew, remembered for Correct course, #207) are newer than the frozen planner.
   return JSON.parse(JSON.stringify(m, function (this: unknown, k: string, v: unknown) {
-    return (k === 'ms' || k === 'onTarget' || (k === 'side' && 'onTarget' in (this as object)) ? undefined : k === 'model' && (v === PHYSICS_MODEL || v === SOLUTION_MODEL) ? 2 : v instanceof Float64Array ? Array.from(v, (x) => (Object.is(x, -0) ? '-0' : Number.isNaN(x) ? 'NaN' : x)) : typeof v === 'number' && !Number.isFinite(v) ? String(v) : Object.is(v, -0) ? '-0' : v);
+    return (k === 'ms' || k === 'onTarget' || (k === 'side' && 'onTarget' in (this as object)) ? undefined : k === 'model' && (v === PHYSICS_MODEL || v === 3) ? 2 : v instanceof Float64Array ? Array.from(v, (x) => (Object.is(x, -0) ? '-0' : Number.isNaN(x) ? 'NaN' : x)) : typeof v === 'number' && !Number.isFinite(v) ? String(v) : Object.is(v, -0) ? '-0' : v);
   }));
 }
 

@@ -1,40 +1,60 @@
 import { describe, expect, it } from 'vitest';
-import { CAMPAIGN, carryOver, makePlan, WORLD_FINGERPRINT, type MissionPlan } from './mission-layer';
+import { CAMPAIGN, decodePlan, encodePlan, makePlan, WORLD_FINGERPRINT, type MissionPlan } from './mission-layer';
 import { loadTestCore } from './core-test-module';
 import { canonicalDigest } from '../fixtures/canonical';
 import { checkCases } from '../fixtures/check-cases';
 import frozen from '../fixtures/core-check.json';
-import { solutionPlan } from '../../test/helpers/campaign-solutions';
+import frozen5 from '../fixtures/core-check-model5.json';
+import { RELEASE3_CAMPAIGN, RELEASE3_DATA } from '../fixtures/release3';
+import { defaultSite, flownSolution, solutionPlan, SOLUTIONS_MODEL3 } from '../../test/helpers/campaign-solutions';
+import { flownToEnd } from '../../test/helpers/hash-seeds';
 import { bandRuns, positionAt } from './ahead';
 import * as M2 from '../fixtures/model2-replay';
+import * as REAL from '../fixtures/model5-replay';
 import * as SEEDED from '../fixtures/seeded-replay';
 import * as STAGED from '../fixtures/staged-replay';
-import { SOLUTIONS } from '../../test/helpers/campaign-solutions';
 
 // The Rust core as the replay engine (Node, wasm). Skipped without a module (core-test-module.ts);
 // core/scripts/test.sh runs it with CORE_WASM for the scalar and the SIMD module.
 const engine = await loadTestCore();
+/** With the missions the frozen results are for. */
+const engine3 = await loadTestCore(RELEASE3_DATA);
 
 describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () => {
   it('flies the pinned fixtures and short campaign plans to the frozen V8 results, bit for bit', async () => {
     expect(frozen.data).toBe(WORLD_FINGERPRINT);
     const cases = checkCases(WORLD_FINGERPRINT);
-    // A new mission: scripts/add-frozen.sh adds its case.
     expect(cases.map((c) => c.name).sort()).toEqual(Object.keys(frozen.cases).sort());
     for (const c of cases) {
-      const def = CAMPAIGN.find((m) => m.id === c.missionId) ?? null;
+      const def = RELEASE3_CAMPAIGN.find((m) => m.id === c.missionId) ?? null;
       const want = frozen.cases[c.name as keyof typeof frozen.cases];
-      const full = engine!.replayFull(c.plan, c.missionId, def, 6);
+      const full = engine3!.replayFull(c.plan, c.missionId, def, 6);
       expect(full.result.digest, c.name).toBe(want.digest);
       // The whole ReplayResult, Evaluation and every sample (src/fixtures/canonical.ts).
       expect(await canonicalDigest({ result: full.result, evaluation: full.evaluation, samples: full.samples }), c.name).toBe(want.full);
       // The plain replay call agrees with the full one.
-      const plain = engine!.replay(c.plan, c.missionId, 6);
+      const plain = engine3!.replay(c.plan, c.missionId, 6);
       expect(plain.digest).toBe(want.digest);
       expect(Array.from(plain.samples)).toEqual(Array.from(full.samples));
     }
     expect(frozen.cases['model2 (sandbox)'].digest).toBe(M2.DIGEST);
     expect(frozen.cases['staged (sandbox)'].digest).toBe(STAGED.DIGEST);
+  }, 120_000);
+
+  it('flies the campaign\'s short references to their pinned results, bit for bit (src/fixtures/core-check-model5.json)', async () => {
+    expect(frozen5.data).toBe(WORLD_FINGERPRINT);
+    const pins = frozen5.cases as Record<string, { missionId: string; plan: string; digest: string; full: string }>;
+    // A new mission: scripts/add-frozen.sh adds its case.
+    const short = CAMPAIGN.filter((m) => m.maxDuration <= 12 * 86400);
+    expect(Object.keys(pins).sort()).toEqual(short.map((m) => `${m.id} reference`).sort());
+    for (const m of short) {
+      const pin = pins[`${m.id} reference`];
+      const plan = decodePlan(pin.plan);
+      expect(plan, m.id).toEqual(decodePlan(encodePlan(flownSolution(m, defaultSite(m), WORLD_FINGERPRINT))));
+      const r = engine!.replayFull(plan, m.id, m, 6);
+      expect(r.evaluation!.success, m.id).toBe(true);
+      expect({ digest: r.result.digest, full: await canonicalDigest({ result: r.result, evaluation: r.evaluation, samples: r.samples }) }, m.id).toEqual({ digest: pin.digest, full: pin.full });
+    }
   }, 120_000);
 
   it('model 4: errors come from the seeds in the plan, and a burn with none flies exactly (src/fixtures/seeded-replay.ts)', async () => {
@@ -47,13 +67,22 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
     expect(await fly(SEEDED.HALF_PLAN)).toEqual({ digest: SEEDED.HALF_DIGEST, full: SEEDED.HALF_FULL });
   }, 60_000);
 
-  it('a model-3 plan carried over to model 4 is the same flight, bit for bit', () => {
+  it('model 5: the errors of real engines, solids included (src/fixtures/model5-replay.ts)', async () => {
+    const fly = async (p: typeof REAL.PLAN | typeof REAL.SOLID_PLAN) => {
+      const r = engine!.replayFull({ ...makePlan({ ...p, data: WORLD_FINGERPRINT }), model: REAL.MODEL }, 'sandbox', null, 6);
+      return { digest: r.result.digest, full: await canonicalDigest({ result: r.result, evaluation: r.evaluation, samples: r.samples }) };
+    };
+    expect(await fly(REAL.PLAN)).toEqual({ digest: REAL.DIGEST, full: REAL.FULL });
+    expect(await fly(REAL.SOLID_PLAN)).toEqual({ digest: REAL.SOLID_DIGEST, full: REAL.SOLID_FULL });
+  }, 60_000);
+
+  it('a model-3 plan with its hashes as seeds is the same flight in model 4, bit for bit (test/helpers/hash-seeds.ts)', () => {
     let n = 0;
-    for (const [id, sites] of Object.entries(SOLUTIONS)) {
-      const m = CAMPAIGN.find((x) => x.id === id);
+    for (const [id, sites] of Object.entries(SOLUTIONS_MODEL3)) {
+      const m = RELEASE3_CAMPAIGN.find((x) => x.id === id);
       if (!m || m.maxDuration > 12 * 86400) continue;
-      const old = solutionPlan(m, Object.keys(sites)[0], WORLD_FINGERPRINT);
-      const now = carryOver(old);
+      const old = solutionPlan(m, Object.keys(sites)[0], WORLD_FINGERPRINT, SOLUTIONS_MODEL3);
+      const now = flownToEnd(old);
       expect(now.model).toBe(4);
       const a = engine!.replayFull(old, id, m, 12), b = engine!.replayFull(now, id, m, 12);
       expect(b.result.digest, id).toBe(a.result.digest);
@@ -117,14 +146,14 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
     const start = (k: number) => plan.epoch + plan.burns[k].start;
     const cutoff = (k: number) => start(k) + plan.burns[k].duration;
     const upTo = (x: Float64Array, t: number) => { let n = 0; while (n < x.length && x[n] < t) n += S; return Array.from(x.subarray(0, n)); };
-    const all = carryOver(plan);
+    const all = flownToEnd(plan);
     /** The flight with its first k burns flown (null: all), the rest ahead of now. */
     const at = (k: number | null): MissionPlan => k === null || k >= all.burns.length ? all
       : { ...all, now: all.burns[k].start, burns: all.burns.map((b, i) => { const { seed, ...rest } = b; return i < k ? { ...rest, seed } : rest; }) };
     const full = (k: number | null) => engine!.replayFull(at(k), def.id, def, 6);
     const OLD_FROM = (k: number) => {
       engine!.setExactFrom(k);
-      try { return engine!.replayFull(plan, def.id, def, 6); } finally { engine!.setExactFrom(null); }
+      try { return engine!.replayFull(all, def.id, def, 6); } finally { engine!.setExactFrom(null); }
     };
 
     it('a flight part way is the whole one up to the next burn, bit for bit, then the burns ahead exactly as commanded', () => {
@@ -136,7 +165,7 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
         const a = upTo(actual.samples, same);
         expect(a.length, `k ${k}`).toBeGreaterThan(0);
         expect(upTo(planned.samples, same), `k ${k}`).toEqual(a);
-        // As model 3 flew it with the errors off from burn k on.
+        // As the finished flight goes with the errors off from burn k on.
         expect(planned.result.digest).toBe(OLD_FROM(k).result.digest);
         if (k < plan.burns.length) expect(planned.result.digest).not.toBe(actual.result.digest);
         else expect(planned.result.digest).toBe(actual.result.digest);

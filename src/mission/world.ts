@@ -12,7 +12,7 @@ import missionData from '../../core/data/mission-data.json' with { type: 'json' 
  * plan is replayed with. Bump by hand whenever code changes could change replay
  * results; data changes are caught by the fingerprint automatically.
  */
-export const PHYSICS_MODEL = 4;
+export const PHYSICS_MODEL = 5;
 /**
  * Event-finder constants of the Rust core (core/src/mission/events.rs), recorded
  * in core/data/mission-data.json ("events") so the core can check them: nodes
@@ -37,6 +37,10 @@ export const BISECT_MAX = 80;
 //     random seed stored with it when it was flown, not from a hash; a burn not
 //     flown yet flies as commanded. Nothing else changed, and the core still
 //     replays model-3 plans bit for bit, with their hashes (replay.rs replays).
+//  5: the sizes of the burn errors follow published injection accuracies and
+//     flown maneuvers (plan.ts BURN_ERRORS, docs/burn-errors.md), and solids get
+//     one of their own (issue #243). Nothing else changed: plans of models 3
+//     and 4 replay bit for bit with the errors they had.
 
 /**
  * Atmosphere-top altitudes above the body's reference radius
