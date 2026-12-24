@@ -401,7 +401,7 @@ Cape Canaveral, the upper stage's translunar injection timed so the coast passes
 (3.3 days), a course correction of about 9.5 m/s for the injection's error, a 762 m/s insertion by the
 6.5 t probe matching L1's velocity, then 60 days held there with daily trims on a 220 N thruster
 (about 4.4 m/s in all, almost all of it in the first ten days, while the 300 km arrival error is
-trimmed out; then millimetres per second a day, within about 3 km of the point). L1 is an equilibrium of the elliptic three-body problem, so the
+trimmed out; then millimeters per second a day, within about 3 km of the point). L1 is an equilibrium of the elliptic three-body problem, so the
 Moon's eccentric orbit costs nothing; the trims fight the Sun and the point's instability.
 `SOLVE_L1=1 pnpm vitest run test/l1-solve.test.ts` solves it (`test/helpers/l1-solve-run.ts`);
 `test/historical.test.ts` checks the digest, the distance from L1 (`test/helpers/l1-point.ts`,
@@ -427,7 +427,7 @@ the map markers' L1) and the trim budget.
      achieved encounters).
   4. `REPAIR_HISTORICAL=1 ONLY=messenger|parker|l1-station pnpm vitest run test/historical-repair.test.ts`
      flies the design with the model's burn errors and navigates it leg by leg as the real missions
-     were: before each trim or deep-space manoeuvre, what is left of the leg is solved again for the least
+     were: before each trim or deep-space maneuver, what is left of the leg is solved again for the least
      Δv that brings position and velocity back to the design before the next encounter
      (`test/helpers/historical-repair-run.ts`). It writes the finished flight, seeds included, to
      `src/mission/data/historical-plans.json`. This costs about 75 m/s for MESSENGER and 33 m/s for Parker, most
@@ -1275,8 +1275,8 @@ plan. The engine classes, sigmas and the draw itself (`dispersion.rs`) are those
 - **Replay.** A burn with a seed flies with that seed's error, one without flies exactly as commanded. Seeds are taken on trust:
   a player could choose them (agreed in #202).
 - **Older plans.** The core still flies model-3 plans bit for bit (the hash). Their hashes, stored as seeds, give the same
-  flight in model 4, so the page opens a model-3 plan with burns as a finished flight with the errors it had
-  (`seeds.ts` `carryOver`), to view, submit, or rewind and fly on. A model-3 plan with no burns is simply a flight not
+  flight in model 4, so the page opens a model-3 plan with burns as a finished flight with the errors it had,
+  to view, submit, or rewind and fly on. A model-3 plan with no burns is simply a flight not
   begun. Plans of models 1 and 2 stay "made for an older version" and can be adopted as a new, unflown plan.
 - **References.** Every frozen fixture and golden digest is unchanged; the ones made with model 3 replay as model 3. New for
   model 4: `src/fixtures/seeded-replay.ts`, checked on V8 and, through check.html, in every browser engine.

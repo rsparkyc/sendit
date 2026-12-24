@@ -5,7 +5,7 @@
  *
  *   REPAIR_HISTORICAL=1 ONLY=messenger pnpm vitest run test/historical-repair.test.ts --silent=false
  *
- * MESSENGER and Parker keep the design's launch, departure and insertion; each deep-space manoeuvre is solved again from
+ * MESSENGER and Parker keep the design's launch, departure and insertion; each deep-space maneuver is solved again from
  * where the flight then is, and small trajectory-correction trims are added, as the real missions flew (repairTour).
  *
  * The L1 station keeps its translunar injection and gains two trims on the 220 N thruster aimed at the
@@ -110,7 +110,7 @@ const burnAt = (plan: MissionPlan, start: number): number => plan.burns.findInde
 
 /**
  * Trims for a tour, leg by leg (from an encounter to the next), as a navigation team flies one: before each trim or
- * deep-space manoeuvre, what is left of the leg is solved again from where the flight really is, for the least delta-v
+ * deep-space maneuver, what is left of the leg is solved again from where the flight really is, for the least delta-v
  * that brings it back to the design's position AND velocity just before the encounter; the first of them is flown, with
  * its error; and so on. (Meeting the position alone leaves the wrong speed, which the flyby turns into a far larger miss
  * later.) Then a few late trims at the encounter itself.
