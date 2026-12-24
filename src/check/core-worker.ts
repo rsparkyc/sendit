@@ -9,13 +9,14 @@
  *
  * Cases: the pinned model-2 and staged fixtures (sandbox spheres) and the
  * initial plan of every campaign mission of 12 days or less, and the seeded
- * model-4 flights of src/fixtures/seeded-replay.ts (mission options:
+ * flights of models 4 and 5 (src/fixtures/seeded-replay.ts, model5-replay.ts; mission options:
  * their spheres, stopOnAtmosphere, vehicle ascents).
  */
 import { CAMPAIGN, makePlan, WORLD_FINGERPRINT } from '../app/mission-layer';
 import { canonicalDigest } from '../fixtures/canonical';
 import { checkCases, type CheckCase } from '../fixtures/check-cases';
 import frozen from '../fixtures/core-check.json';
+import * as REAL from '../fixtures/model5-replay';
 import * as SEEDED from '../fixtures/seeded-replay';
 import { onCore } from './load-core';
 
@@ -47,6 +48,9 @@ function cases(fp: string): (CheckCase & { pin?: { digest: string; full: string 
     // Physics model 4: errors from the seeds in the plan (src/fixtures/seeded-replay.ts).
     { name: 'seeded, flown to the end', plan: { ...makePlan({ ...SEEDED.PLAN, data: fp }), model: SEEDED.MODEL }, missionId: 'sandbox', pin: { digest: SEEDED.DIGEST, full: SEEDED.FULL } },
     { name: 'seeded, burn 2 not fired', plan: { ...makePlan({ ...SEEDED.HALF_PLAN, data: fp }), model: SEEDED.MODEL }, missionId: 'sandbox', pin: { digest: SEEDED.HALF_DIGEST, full: SEEDED.HALF_FULL } },
+    // Physics model 5: the errors of real engines (src/fixtures/model5-replay.ts).
+    { name: 'model 5', plan: { ...makePlan({ ...REAL.PLAN, data: fp }), model: REAL.MODEL }, missionId: 'sandbox', pin: { digest: REAL.DIGEST, full: REAL.FULL } },
+    { name: 'model 5, a solid last stage', plan: { ...makePlan({ ...REAL.SOLID_PLAN, data: fp }), model: REAL.MODEL }, missionId: 'sandbox', pin: { digest: REAL.SOLID_DIGEST, full: REAL.SOLID_FULL } },
   ];
 }
 

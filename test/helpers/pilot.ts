@@ -18,7 +18,7 @@ import { sideOf } from '../../src/app/transfer';
 import { planningLevels, type Tracked } from '../../src/app/tracking';
 import type { Band, CompleteMission, Evaluation } from '../../src/mission/objectives';
 import type { MissionPlan } from '../../src/mission/plan';
-import { WORLD_FINGERPRINT } from '../../src/mission/world';
+import { PHYSICS_MODEL, WORLD_FINGERPRINT } from '../../src/mission/world';
 import { J2000_BODIES } from '../../src/physics/solar-system';
 import { defaultSite, solutionPlan, SOLUTIONS_MODEL2 } from './campaign-solutions';
 
@@ -57,7 +57,7 @@ const withoutTrims = (p: MissionPlan): MissionPlan => ({ ...p, burns: p.burns.fi
 
 /** The design plan of a mission from its default site: no corrections, burns as commanded. */
 export function designPlan(m: CompleteMission, site = defaultSite(m)): MissionPlan {
-  const p = SOLUTIONS_MODEL2[m.id] ? { ...solutionPlan(m, site, WORLD_FINGERPRINT, SOLUTIONS_MODEL2), model: 4 } : withoutTrims({ ...solutionPlan(m, site, WORLD_FINGERPRINT), model: 4 });
+  const p = SOLUTIONS_MODEL2[m.id] ? { ...solutionPlan(m, site, WORLD_FINGERPRINT, SOLUTIONS_MODEL2), model: PHYSICS_MODEL } : withoutTrims({ ...solutionPlan(m, site, WORLD_FINGERPRINT), model: PHYSICS_MODEL });
   // (The time of an escape is the flight's length.)
   if (m.objectives[0].kind === 'escape') return p;
   return { ...p, duration: m.maxDuration > 0 ? Math.min(m.maxDuration, p.duration * 1.1 + 2 * DAY) : p.duration };

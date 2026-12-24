@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { advance, atIgnition, burnsDone, burnsIgnited, CARRIED_OVER, flightOver, flightRecord, ignite, nextIgnition, nowMet, openPlan, pastChange, rewound, verdict } from './flight';
 import { Editor } from './editor';
-import { decodePlan, encodePlan, makePlan, validatePlan, type MissionPlan } from './mission-layer';
-import { parsePlanHash, parseSavedEditor, planHash, serializeEditor } from './share';
+import { PHYSICS_MODEL, decodePlan, encodePlan, makePlan, validatePlan, type MissionPlan } from './mission-layer';
+import { parsePlanHash, parseSavedEditor, planHash, serializeEditor, versionNotice } from './share';
 import { statusOf } from './status';
 import { Store, type AppState, type ReplayView } from './store';
 
@@ -203,6 +203,19 @@ describe('links and saves carry the flight', () => {
     const p = plan(1000);
     expect(flightRecord({ plan: p, now: null })).toEqual(p);
     expect(openPlan(decodePlan(encodePlan(p)), FP)).toEqual({ plan: p, now: null, notice: null });
+  });
+  it('a flight begun in model 4 keeps that model until it is rewound to its start; one not begun gets this one (#243)', () => {
+    const p = { ...plan(1000, 5000), model: 4 };
+    const begun = { ...ignite(p, counter()), now: 2000 };
+    expect(openPlan(begun, FP)).toEqual({ plan: begun, now: 2000, notice: null });
+    expect(versionNotice(begun, FP, 'saved')).toBeNull();
+    expect(openPlan(p, FP)).toEqual({ plan: plan(1000, 5000), now: null, notice: null });
+    expect(openPlan({ ...p, data: '2cb83544' }, FP).plan.model).toBe(4); // versionNotice's
+    expect(rewound({ plan: begun, now: 2000 }, 1500).plan.model).toBe(4);
+    const back = rewound({ plan: begun, now: 2000 }, -1);
+    expect(back.now).toBeNull();
+    expect(back.plan.model).toBe(PHYSICS_MODEL);
+    expect(validatePlan(back.plan)).toEqual([]);
   });
   it('a plan of the version before opens as a finished flight with its errors kept; with no burns, as one not begun', () => {
     const old = { ...plan(1000, 5000), model: 3 };

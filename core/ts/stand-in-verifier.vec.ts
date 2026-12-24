@@ -146,7 +146,7 @@ function cases(fp: string): Case[] {
   add('seeds cut short', 'invalid-plan', req('verify', pc, bytes((b) => b.subarray(0, b.length - 7))));
   add('a seed missing for a burn behind the clock', 'invalid-plan', req('verify', pc, bytes((b) => { b.writeUInt16LE(n - 1, b.length - 9 * n - 2); return b.subarray(0, b.length - 9); })));
   add('more seeds than burns', 'invalid-plan', req('verify', pc, bytes((b) => { b.writeUInt16LE(n + 1, b.length - 9 * n - 2); return Buffer.concat([b, b.subarray(b.length - 9)]); })));
-  add('newer model', 'version-mismatch', req('verify', pc, enc({ ...sol, model: sol.model + 1 })));
+  add('newer model', 'version-mismatch', req('verify', pc, enc({ ...sol, model: PHYSICS_MODEL + 1 })));
 
   // Rule violations: the mission's (conformance) and the server's own.
   add('heavier spacecraft', 'rule-violation', req('check', pc, enc(mut(sol, (p) => { p.spacecraft.wetMass += 1; }))));

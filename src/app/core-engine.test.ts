@@ -7,6 +7,7 @@ import frozen from '../fixtures/core-check.json';
 import { solutionPlan } from '../../test/helpers/campaign-solutions';
 import { bandRuns, positionAt } from './ahead';
 import * as M2 from '../fixtures/model2-replay';
+import * as REAL from '../fixtures/model5-replay';
 import * as SEEDED from '../fixtures/seeded-replay';
 import * as STAGED from '../fixtures/staged-replay';
 import { SOLUTIONS } from '../../test/helpers/campaign-solutions';
@@ -45,6 +46,15 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
     };
     expect(await fly(SEEDED.PLAN)).toEqual({ digest: SEEDED.DIGEST, full: SEEDED.FULL });
     expect(await fly(SEEDED.HALF_PLAN)).toEqual({ digest: SEEDED.HALF_DIGEST, full: SEEDED.HALF_FULL });
+  }, 60_000);
+
+  it('model 5: the errors of real engines, solids included (src/fixtures/model5-replay.ts)', async () => {
+    const fly = async (p: typeof REAL.PLAN | typeof REAL.SOLID_PLAN) => {
+      const r = engine!.replayFull({ ...makePlan({ ...p, data: WORLD_FINGERPRINT }), model: REAL.MODEL }, 'sandbox', null, 6);
+      return { digest: r.result.digest, full: await canonicalDigest({ result: r.result, evaluation: r.evaluation, samples: r.samples }) };
+    };
+    expect(await fly(REAL.PLAN)).toEqual({ digest: REAL.DIGEST, full: REAL.FULL });
+    expect(await fly(REAL.SOLID_PLAN)).toEqual({ digest: REAL.SOLID_DIGEST, full: REAL.SOLID_FULL });
   }, 60_000);
 
   it('a model-3 plan carried over to model 4 is the same flight, bit for bit', () => {
