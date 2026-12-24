@@ -333,7 +333,7 @@ export class PorkchopPlot {
     if (e.pointerId !== g.id) return;
     if (e.pointerType !== 'touch') this.pointer = p;
     g.to = p;
-    if (g.kind === 'press' && !this.frozen && Math.hypot(p.x - g.from.x, p.y - g.from.y) > DRAG) g.kind = 'box';
+    if (g.kind === 'press' && Math.hypot(p.x - g.from.x, p.y - g.from.y) > DRAG) g.kind = 'box';
     if (g.kind === 'pan') this.pan(g);
     else if (g.kind === 'dot') this.dragDot(g);
     this.schedule();

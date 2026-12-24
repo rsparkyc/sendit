@@ -47,7 +47,7 @@ async function open(page: Page, name: string): Promise<Locator> {
 const rested = (page: Page, name: string) => page.waitForFunction((name) => {
   const p = (window as any).sendit.planner;
   if (name === 'transfer') return !p.chart.gliding && p.computed === p.chart.goal && p.zoomJob === null;
-  return (document.querySelector('.pl-legplots') as HTMLElement).dataset.state === 'ready';
+  return !p.chainUi.queued && !p.chainUi.plots.some((q: any) => q.gliding) && (document.querySelector('.pl-legplots') as HTMLElement).dataset.state === 'ready';
 }, name, { timeout: 60_000 });
 
 for (const name of ['transfer', 'leg-1']) {
@@ -69,7 +69,7 @@ for (const name of ['transfer', 'leg-1']) {
   test(`${name}: a click puts the dot where the label said, on release; the label stays in the plot, off the pointer`, async ({ page }) => {
     const pl = await open(page, name);
     const s = await plotState(page, name);
-    for (const [u, v] of [[0.35, 0.4], [0.97, 0.05], [0.7, 0.3]]) {
+    for (const [u, v] of [[0.35, 0.4], [0.7, 0.3], [0.97, 0.05]]) {
       const at = spot(s, u, v);
       await page.mouse.move(at.x, at.y);
       const t = await told(page);
@@ -86,13 +86,14 @@ for (const name of ['transfer', 'leg-1']) {
       expect(await said(page)).toContain(`flight time ${t.days} days`);
       await expect(pl.locator(`${tab} .pl-foot`)).toContainText(t.dv);
       await expect(dot(page)).toBeFocused();
-      // (Choosing may have changed the footer, and with it the plot's size.)
-      const now = await plotState(page, name);
-      expect(Math.abs(now.dot!.x - at.x)).toBeLessThan(5);
-      Object.assign(s, now);
       await rested(page, name);
+      // (A chain's plot moves along with a dot put at its edge.)
+      if (u < 0.9) {
+        const now = await plotState(page, name);
+        expect(Math.hypot(now.dot!.x - at.x, now.dot!.y - at.y)).toBeLessThan(5);
+        expect(now.goal).toEqual(s.goal);
+      }
     }
-    expect(await plotState(page, name)).toMatchObject({ goal: s.goal });
     await page.mouse.move(s.area.x + s.area.w + 200, s.area.y);
     await expect(tip(page)).toBeHidden();
   });

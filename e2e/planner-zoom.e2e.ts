@@ -185,7 +185,7 @@ test('zooming out to dates still loading keeps the picture and says so; a new tu
   const s0 = await plot(page, at);
   await page.mouse.move(at.x, at.y);
   await turn(page, 8);
-  await expect(pl.locator('.pl-loading')).toContainText('Loading planet positions');
+  await expect(pl.locator('.pl-transfer .pl-loading')).toContainText('Loading planet positions');
   const mid = await plot(page, at);
   expect(mid.range[1]).toBeGreaterThan(s0.range[1]);
   expect(mid.grid).toEqual(s0.grid);
@@ -204,7 +204,7 @@ test('zooming out to dates still loading keeps the picture and says so; a new tu
   const end = await plot(page, at);
   expect(end.grid).toEqual(end.range);
   expect(end.range[1]).toBeGreaterThan(mid.range[1]);
-  await expect(pl.locator('.pl-loading')).toBeHidden();
+  await expect(pl.locator('.pl-transfer .pl-loading')).toBeHidden();
 });
 
 test('the wheel alone scrolls the planner, before there is a plot, over it and beside it; Shift+drag moves the plot along', async ({ page }) => {
@@ -223,7 +223,9 @@ test('the wheel alone scrolls the planner, before there is a plot, over it and b
   await compute(pl);
   await wheelAt(pl.locator('.pl-route'), 60);
   await expect.poll(top).toBeGreaterThan(20);
-  await wheelAt(pl.locator('.pl-quantity'), -200);
+  const pane = (await pl.locator('.pl-transfer .pl-scroll').boundingBox())!;
+  await page.mouse.move(pane.x + 4, pane.y + pane.height / 2);
+  await page.mouse.wheel(0, -200);
   await expect.poll(top).toBe(0);
   await wheelAt(canvasOf(page, 'transfer'), 60);
   await expect.poll(top).toBeGreaterThan(20);

@@ -124,6 +124,8 @@ async function replayClosest(page: Page, body: string): Promise<number> {
 
 /** Chart facts from the page: selection (dates, C3), cell spacing, and a screen box around a date pair. */
 async function chartState(page: Page, padDays = 0) {
+  // (With the Dates open the plot can be scrolled out of view.)
+  await page.locator('.pl-transfer .pl-canvas').evaluate((e) => e.scrollIntoView({ block: 'center' }));
   return page.evaluate((padDays) => {
     const { chart: ch, grid: g, chosen } = (window as any).sendit.planner;
     const { dep, arr, c3 } = chosen;
