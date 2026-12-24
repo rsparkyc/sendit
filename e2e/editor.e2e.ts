@@ -8,9 +8,8 @@
  */
 import { expect, test, type Page } from './test';
 import { openWindow, reveal } from './windows';
-import { flyReference } from './flight';
 import { clickableTrajectoryPoint } from './view';
-import { solveGeo } from './geo';
+import { flyGeo, solveGeo } from './geo';
 import { CAMPAIGN } from '../src/mission/campaign';
 import { initialMissionPlan } from '../src/mission/objectives';
 import { encodePlan, type MissionPlan } from '../src/mission/plan';
@@ -250,7 +249,7 @@ test('solve the geostationary mission by numeric entry; objectives turn complete
   expect(before.rows.map((x) => x.split(' ')[0])).toEqual(['Height', 'Inclination', 'Held']);
   expect(before.marks[2]).toBe(planned[0]);
   expect(await parts('.evidence-list')).toEqual(before);
-  await flyReference(page);
+  await flyGeo(page);
   const s = await settled(page);
   expect(s.success).toBe(true);
   expect(s.objectives!.every(Boolean)).toBe(true);

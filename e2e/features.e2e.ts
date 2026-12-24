@@ -9,8 +9,7 @@
  */
 import { expect, test, type Page } from './test';
 import { allWindows, openWindow, reveal, windowOf } from './windows';
-import { flyReference } from './flight';
-import { solveGeo } from './geo';
+import { flyGeo, solveGeo } from './geo';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/features';
@@ -149,7 +148,7 @@ test.describe('desktop', () => {
   test('geostationary solved in the surface frame: still craft, sites on the right coast, drawn span vs digest, burn arcs, occlusion', async ({ page }) => {
     await fresh(page, 'geo-from-leo');
     await solveGeo(page);
-    await flyReference(page); // its trims correct the errors it was solved with
+    await flyGeo(page); // its trims correct the errors it was solved with
     const digest = await settled(page);
     expect(await page.evaluate(() => (window as any).sendit.store.get().replay.evaluation.success)).toBe(true);
     expect(await page.evaluate(() => (window as any).sendit.store.get().frame.kind)).toBe('surface');
