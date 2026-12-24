@@ -53,11 +53,15 @@ export function seedStream(n: number): () => string {
 }
 
 /** A mission newer than model 2 has only its reference, whose small burns made up for errors the pilot will not have. */
-const withoutTrims = (p: MissionPlan): MissionPlan => ({ ...p, burns: p.burns.filter((b) => b.duration > 600 || (b.stage ?? 0) < (p.lowerStages?.length ?? 0)) });
+const withoutTrims = (p: MissionPlan): MissionPlan => ({ ...p, burns: p.burns.filter((b) => b.duration > 60 || (b.stage ?? 0) < (p.lowerStages?.length ?? 0)) });
+
+/** A plan by way of a higher apogee, which its last burn brings down at perigee (#252). */
+const lowersApogee = (p: MissionPlan): boolean => { const b = p.burns[p.burns.length - 1]; return p.burns.length > 2 && b.frame.kind === 'orbital' && b.direction[0] < -0.5 * Math.hypot(...b.direction); };
 
 /** The design plan of a mission from its default site: no corrections, burns as commanded. */
 export function designPlan(m: CompleteMission, site = defaultSite(m)): MissionPlan {
-  const p = SOLUTIONS_MODEL2[m.id] ? { ...solutionPlan(m, site, WORLD_FINGERPRINT, SOLUTIONS_MODEL2), model: PHYSICS_MODEL } : withoutTrims({ ...solutionPlan(m, site, WORLD_FINGERPRINT), model: PHYSICS_MODEL });
+  const now = withoutTrims({ ...solutionPlan(m, site, WORLD_FINGERPRINT), model: PHYSICS_MODEL });
+  const p = SOLUTIONS_MODEL2[m.id] && !lowersApogee(now) ? { ...solutionPlan(m, site, WORLD_FINGERPRINT, SOLUTIONS_MODEL2), model: PHYSICS_MODEL } : now;
   // (The time of an escape is the flight's length.)
   if (m.objectives[0].kind === 'escape') return p;
   return { ...p, duration: m.maxDuration > 0 ? Math.min(m.maxDuration, p.duration * 1.1 + 2 * DAY) : p.duration };
@@ -236,7 +240,7 @@ function simplex(f: (x: number[]) => number, x0: number[], size: number, evals: 
 }
 
 type Orbit = { body: string; periapsis: Band; apoapsis: Band; inclination?: Band };
-export const off = (x: number, b: Band) => Math.max(0, Math.abs(x - (b[0] + b[1]) / 2) / ((b[1] - b[0]) / 2) - 0.4);
+const off = (x: number, b: Band) => Math.max(0, Math.abs(x - (b[0] + b[1]) / 2) / ((b[1] - b[0]) / 2) - 0.4);
 
 /** Fly `m` from its design with seeds from stream `n`. `idle`: a slow player, who looks at the first correction only this long (s) after the burn. */
 export async function flyMission(engine: CoreEngine, m: CompleteMission, n: number, design = designPlan(m), idle = 0): Promise<Flown> {
@@ -282,6 +286,26 @@ async function flyWith(p: Pilot, m: CompleteMission, design: MissionPlan, exact:
     p.advance(p.plan.burns[k].start - (goal.body === 'moon' ? 0.5 : 3) * HOUR);
     tuneOrbit(p, k, goal, [600, 30, 0, 30]);
     p.advance(p.plan.burns[k].start);
+    p.advance(coasting());
+    trimOrbit(p, goal);
+  } else if (goal.kind === 'orbit' && lowersApogee(design)) {
+    // The plane turned and perigee raised at a high apogee, then apogee brought down at perigee: each of the two re-tuned on the estimate before it fires.
+    const last = design.burns.length - 1, turn = last - 1, radius = (goal.periapsis[0] + goal.periapsis[1]) / 2;
+    for (let k = 0; k < turn; k++) { p.advance(p.plan.burns[k].start); p.advance(coasting()); }
+    p.advance(p.plan.burns[turn].start - HOUR);
+    p.tune(turn, [600, 10, 10, 10], ({ flight, plan }) => {
+      if (flight.result.outcome !== 'completed') return 1e6;
+      const o = p.orbitAtEnd(goal.body, flight.result.finalT);
+      return Math.abs(o.rp - radius) / 2e3 + 10 * (goal.inclination ? off(o.inc, goal.inclination) : 0) + Math.hypot(...nodesOf(plan)[turn].node.dv) / 20;
+    }, 10);
+    p.advance(p.plan.burns[turn].start);
+    p.advance(coasting());
+    p.advance(p.plan.burns[last].start - 2 * HOUR);
+    const at = apsisAfter(p, 'periapsis', p.met).t;
+    p.plan = { ...p.plan, burns: p.plan.burns.map((b, i) => (i === last ? { ...b, start: at - b.duration / 2 } : b)) };
+    p.advance(p.plan.burns[last].start - 900);
+    tuneOrbit(p, last, goal, [300, 10, 10, 10]);
+    p.advance(p.plan.burns[last].start);
     p.advance(coasting());
     trimOrbit(p, goal);
   } else if (goal.kind === 'orbit') {
@@ -369,12 +393,12 @@ async function flyWith(p: Pilot, m: CompleteMission, design: MissionPlan, exact:
   return fin;
 }
 
-export function coastingAfter(p: Pilot, k: number): number {
+function coastingAfter(p: Pilot, k: number): number {
   return p.plan.burns[k].start + p.plan.burns[k].duration + 1;
 }
 
 /** The first `kind` of the Earth orbit after mission time t, on the estimate, with no burns after those flown. */
-export function apsisAfter(p: Pilot, kind: 'apoapsis' | 'periapsis', t: number, plan: MissionPlan = p.plan): { t: number; distance: number } {
+function apsisAfter(p: Pilot, kind: 'apoapsis' | 'periapsis', t: number, plan: MissionPlan = p.plan): { t: number; distance: number } {
   const bare = { ...plan, burns: plan.burns.filter((b) => b.start <= t) };
   const e = p.look(bare).flight.result.events.find((x) => x.body === 'earth' && x.kind === kind && x.t - plan.epoch > t);
   if (!e) throw new Error(`no ${kind} after +${(t / DAY).toFixed(2)} d`);
@@ -416,7 +440,7 @@ function mendApogee(p: Pilot, radius: number): void {
 }
 
 /** Re-tune burn k so the orbit after it is well inside the mission's, for little delta-v. */
-export function tuneOrbit(p: Pilot, k: number, goal: Orbit, step: [number, number, number, number]): void {
+function tuneOrbit(p: Pilot, k: number, goal: Orbit, step: [number, number, number, number]): void {
   const dv = () => Math.hypot(...nodesOf(p.plan)[k].node.dv);
   const was = dv();
   p.tune(k, step, ({ flight, plan }) => {
@@ -430,7 +454,7 @@ export function tuneOrbit(p: Pilot, k: number, goal: Orbit, step: [number, numbe
 }
 
 /** The orbit missed: wait for tracking, then a small burn at the next apsis that mends it (twice at most). */
-export function trimOrbit(p: Pilot, goal: Orbit): void {
+function trimOrbit(p: Pilot, goal: Orbit): void {
   const held = () => p.look().flight.evaluation!.objectives[0].ok;
   for (let q = 0; q < 3; q++) {
     p.look();

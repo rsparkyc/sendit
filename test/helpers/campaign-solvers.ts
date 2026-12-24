@@ -33,6 +33,7 @@ import {
   stageDvLeft, toOrbital, unitv, type LaunchChoice,
 } from './campaign-solver';
 import { flownToEnd } from './hash-seeds';
+import { highApogeeTransfer } from './high-apogee';
 import { chainNearDates } from './chain-flight';
 import { asFlown, exactly, repairUntilOk } from './dispersion-repair';
 import { coreEngine } from './real-world';
@@ -319,9 +320,15 @@ const STRATEGIES: Strategies = {
     return separateAfter(m, matchVelocity(m, raised, 'earth', a.t, target(poleAt('earth', a.t))));
   },
 
-  // Transfer at the equator crossing; at apogee one burn circularizes and removes the inclination.
+  // Transfer at the equator crossing; at apogee one burn circularizes and removes the inclination. From the sites of
+  // `highApogee`, by way of a higher apogee instead (high-apogee.ts).
   geostationary: (m, p, site) => {
-    const { plan, a, pole } = geoTransfer(m, p.radius, site);
+    const { plan, a, pole, base, tNode } = geoTransfer(m, p.radius, site);
+    if (p.highApogee?.sites.includes(site)) {
+      const goal = m.objectives.find((o) => o.kind === 'orbit')!;
+      const high = highApogeeTransfer(m, base, tNode, p.highApogee.radius, p.radius, 0.85 * goal.inclination![1]);
+      return { ...high, duration: high.duration + p.stay };
+    }
     return geoInsertion(m, plan, a, pole, p.radius, p.stay);
   },
 

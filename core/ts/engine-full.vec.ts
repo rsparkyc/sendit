@@ -12,9 +12,9 @@
  * pass). Those are for the missions of the release of physics model 3
  * (src/fixtures/release3.ts), so the engine flies them on that release's data.
  *
- * The campaign as it is now (its references, solved for model 5, and the
- * initial plans, 2 samples per step) has its results in engine-full-model5.json,
- * recorded from the core: they pin it across architectures and later changes. Run by core/scripts/test.sh for the scalar and the SIMD module
+ * The campaign as model 5 was released with it (src/fixtures/release5.ts) has its results in engine-full-model5.json, and the
+ * campaign as it is now in engine-full-high-apogee.json: references and initial plans, 2
+ * samples per step, recorded from the core. They pin it across architectures and later changes. Run by core/scripts/test.sh for the scalar and the SIMD module
  * (CORE_WASM=path; skipped without it).
  */
 import { existsSync, readFileSync } from 'node:fs';
@@ -22,7 +22,8 @@ import { expect, it } from 'vitest';
 import { compileCore, CoreEngine } from '../../src/app/core-engine';
 import { encodePlan, initialMissionPlan, WORLD_FINGERPRINT, type MissionDefinition } from '../../src/app/mission-layer';
 import { RELEASE3_CAMPAIGN, RELEASE3_DATA } from '../../src/fixtures/release3';
-import { CORPUS_MODEL, currentCorpus, replayCorpus } from './replay-corpus';
+import { RELEASE5_DATA } from '../../src/fixtures/release5';
+import { CORPUS_MODEL, currentCorpus, release5Corpus, replayCorpus, type CorpusCase } from './replay-corpus';
 import { ADD, addFrozen, digest, FREEZE, readFrozen, writeFrozen } from './frozen';
 
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
@@ -85,18 +86,30 @@ it.skipIf(!WASM || !existsSync(WASM))('engine_replay_full equals the frozen Type
   console.log(`engine-full (${WASM.split('/').slice(-4).join('/')}): ${cases.length} plans x 2 sample densities, ${evaluated} evaluations, outcomes ${JSON.stringify(Object.fromEntries(outcomes))}, ${values} values, all equal to the frozen TypeScript results`);
 });
 
-it.skipIf(!WASM || !existsSync(WASM))('the campaign as it is now flies to its frozen results bit for bit', async () => {
-  const asset = new Uint8Array(readFileSync(new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url)));
-  const engine = await CoreEngine.create(await compileCore(new Uint8Array(readFileSync(WASM))), asset);
+/** The digest of every plan of a corpus on `engine`; its references complete their missions. */
+function flyAll(engine: CoreEngine, corpus: readonly CorpusCase[]): Record<string, string> {
   const got: Record<string, string> = {};
-  for (const c of currentCorpus(WORLD_FINGERPRINT)) {
+  for (const c of corpus) {
     const r = engine.replayFull(c.plan, c.mission!.id, c.mission!, 2);
     if (c.reference) expect(r.evaluation?.success, c.name).toBe(true);
     got[c.name] = digest({ result: r.result, evaluation: r.evaluation, samples: r.samples });
   }
-  // FREEZE=1 re-records from the core (a deliberate mission change); git diff must show only the changed missions' entries.
-  if (FREEZE) return writeFrozen('engine-full-model5', got);
-  const frozen: Record<string, string> = readFrozen('engine-full-model5');
-  if (ADD) console.log('engine-full-model5.json: added', addFrozen('engine-full-model5', new Map(Object.entries(frozen)), new Map(Object.entries(got)), Object.fromEntries));
+  return got;
+}
+
+it.skipIf(!WASM || !existsSync(WASM))('the campaign physics model 5 was released with flies to its frozen results bit for bit', async () => {
+  const asset = new Uint8Array(readFileSync(new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url)));
+  const engine = await CoreEngine.create(await compileCore(new Uint8Array(readFileSync(WASM))), asset, RELEASE5_DATA);
+  expect(flyAll(engine, release5Corpus(WORLD_FINGERPRINT))).toStrictEqual(readFrozen('engine-full-model5'));
+});
+
+it.skipIf(!WASM || !existsSync(WASM))('the campaign as it is now flies to its frozen results bit for bit', async () => {
+  const asset = new Uint8Array(readFileSync(new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url)));
+  const engine = await CoreEngine.create(await compileCore(new Uint8Array(readFileSync(WASM))), asset);
+  const got = flyAll(engine, currentCorpus(WORLD_FINGERPRINT));
+  // FREEZE=1 records from the core (a new release's file, before it is released); FREEZE=add adds new missions.
+  if (FREEZE) return writeFrozen('engine-full-high-apogee', got);
+  const frozen: Record<string, string> = readFrozen('engine-full-high-apogee');
+  if (ADD) console.log('engine-full-high-apogee.json: added', addFrozen('engine-full-high-apogee', new Map(Object.entries(frozen)), new Map(Object.entries(got)), Object.fromEntries));
   else expect(got).toStrictEqual(frozen);
 });

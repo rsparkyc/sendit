@@ -336,8 +336,8 @@ Assumptions beyond the parking model's:
 of the campaign reference solver. Each reference's total delta-v and time are stored in the
 leaderboard's quantised units (delta-v rounded up to 0.1 m/s, time up to the whole second,
 exactly as `keys` quantises them), so flying a reference scores exactly 10,000; the frozen
-engine results (`core/ts/engine-full.vec.ts`, `engine-full-model5.json`) and the verifier's frozen answers
-(`core/ts/lambda-parity.vec.ts`, `lambda-parity-model5.json`) pin every reference's flight and score. `parSite`, `sitePar`
+engine results (`core/ts/engine-full.vec.ts`, `engine-full-high-apogee.json`) and the verifier's frozen answers
+(`core/ts/lambda-parity.vec.ts`, `lambda-parity-high-apogee.json`) pin every reference's flight and score. `parSite`, `sitePar`
 and `loosestLimits` are derived from the table. Changing the references changes par and the
 limits, so it needs new mission versions (see the release notes).
 
@@ -1371,6 +1371,37 @@ To release. **Boards start empty and nothing is re-verified**: the old entries w
 
 Old entries stay in the table under their old physics and mission versions, where no board reads them. Deleting them is optional and a
 separate decision; nothing in the release does it.
+
+#### Release: geostationary by way of a higher apogee (`geo-from-leo` 7)
+
+Issue #252. From a launch site far from the equator, most of the work of reaching geostationary orbit is turning the plane, and that takes less
+delta-v at a higher apogee, where the satellite is slower, even with the third burn that brings apogee down again. Physics stays at model 5.
+
+| `geo-from-leo` | version 6 | version 7 |
+| --- | --- | --- |
+| Baikonur reference | 14,504.1 m/s, 302,348 s, one burn at geostationary height | 14,287.3 m/s, 426,461 s, first apogee 80,000 km |
+| Baikonur delta-v limit | 15,230 m/s | 14,980 m/s |
+| Time limit | 6 days | 6 days |
+| Score | delta-v and time, equally | delta-v only (`scoring`), as the comsat |
+| Par (reference site) | 13,277.9 m/s, 316,521 s | the same; the time no longer counts |
+
+- **Other sites** keep their references and limits; scores change, as time no longer counts.
+- **Solver.** `geostationary` takes `highApogee` (`docs/mission-format.md`; `test/helpers/high-apogee.ts`). It decides the reference only: players fly as they like.
+- **Room for errors.** The test pilot, which now corrects such a flight too, won 60 of 60 flights from Baikonur with burn errors (14,301 to 14,322 m/s, 4.4 to 5.9 days).
+- **Briefings** of the mission and of `geo-from-leo.comsat` ask where the plane is best turned. The comsat's version stays 2: its references, limits,
+  par and scores are the same, only text changed.
+- **Saves and links** carry the plan, not its score: an old one opens as before and is judged by version 7. A plan over the new Baikonur limit no longer succeeds.
+- **Frozen fixtures** are unchanged; the `-model5` ones are checked on the mission data of their release (`mission-data-model5.json`,
+  `src/fixtures/release5.ts`). New beside them: `engine-full-high-apogee.json`, `lambda-parity-high-apogee.json`, `src/fixtures/core-check-high-apogee.json`.
+
+To release: the automatic deploy stops at the release gate, because a mission version changed. Deploy with a manual run with
+`version_change_acknowledged` checked (Actions > Deploy). The `geo-from-leo` boards are empty from then until its entries are flown again and scored
+by the new weights:
+
+```sh
+node dist-server/leaderboard/admin.mjs reverify --mission geo-from-leo --from 6 --dry-run
+# then the same without --dry-run, repeated until it reports written: 0 and skipped: 0.
+```
 
 ## Deploy pipeline
 
