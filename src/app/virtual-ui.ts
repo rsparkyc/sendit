@@ -82,7 +82,7 @@ export class VirtualPanel {
     const name = withThe(BODIES[bodyIndex(o.body)].name);
     setText(this.low, `Its periapsis is below ${name === 'Earth' ? "Earth's" : `${name}'s`} surface.`);
     this.low.hidden = o.rp >= bodyRadius(o.body);
-    setText(this.note, `A plain two-body orbit around ${name}. Your flight also feels other bodies and ${name}'s bulge, so a craft matched to it drifts away over time.`);
+    setText(this.note, `A plain two-body orbit around ${name}. Your flight feels other bodies and uneven gravity too, so a craft matched to it drifts away over time.`);
     foldNote(this.fold, `${fromCenter(o.rp, o.body)} × ${fromCenter(o.ra, o.body)}, ${o.incDeg.toFixed(1)}°`);
   }
 
