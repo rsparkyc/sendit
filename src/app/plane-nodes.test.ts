@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crossingsNear, groupCrossings, planeCrossings, type RelSample } from './plane-nodes';
+import { crossingsJob, crossingsNear, groupCrossings, planeCrossings, type PlacedCrossings, type RelSample } from './plane-nodes';
 
 const MU = 3.986004418e14;
 const DEG = Math.PI / 180;
@@ -43,6 +43,34 @@ function sample(state: (t: number) => number[], t1: number, dt: number, normal: 
   for (let t = t0; t <= t1; t += dt) out.push({ t, s: state(t), n: normal });
   return out;
 }
+
+describe('crossingsJob', () => {
+  it('finds in slices what planeCrossings finds on each stretch between gaps, and places each', () => {
+    const o = kepler(12_000e3, 0.3, 28.5 * DEG, 40 * DEG, 70 * DEG);
+    const xs: (RelSample | null)[] = sample(o.state, 40 * o.period, 60, [0, 0, 1]);
+    // Gaps: single samples, a long one, two in a row beside a lone sample, and both ends.
+    const gone = [0, 300, 302, 303, 305, xs.length - 1, ...Array.from({ length: 700 }, (_, i) => 1000 + i)];
+    for (const i of gone) xs[i] = null;
+    const want = [];
+    let run: RelSample[] = [];
+    for (const x of [...xs, null]) {
+      if (x) { run.push(x); continue; }
+      if (run.length > 1) want.push(...planeCrossings(run));
+      run = [];
+    }
+    expect(want.length).toBeGreaterThan(50);
+    const make = () => crossingsJob(xs.length, (i) => xs[i], (c) => (c.ascending ? Float64Array.from(c.r) : null));
+    const whole = make().step(Infinity)!;
+    expect(whole.crossings).toEqual(want);
+    expect(whole.pos).toEqual(want.map((c) => (c.ascending ? Float64Array.from(c.r) : null)));
+    const job = make();
+    let sliced: PlacedCrossings | null = null;
+    let slices = 1;
+    while (!(sliced = job.step(-1))) slices++;
+    expect(slices).toBeGreaterThan(10);
+    expect(sliced).toEqual(whole);
+  });
+});
 
 describe('planeCrossings', () => {
   it('finds the nodes of an inclined eccentric orbit at their analytic times and positions', () => {

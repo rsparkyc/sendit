@@ -233,23 +233,46 @@ export function refineRuns(ctx: FrameContext, spec: FrameSpec, body: number, pat
   return { points: Float64Array.from(pts), times: Float64Array.from(ts), runs: out, filled: path.filled };
 }
 
+/** Work done in slices: `step` works until `performance.now()` passes the deadline and gives the result once all is done (null until then). */
+export interface SlicedJob<T> {
+  step(deadline: number): T | null;
+}
+
 /** Every trajectory sample in the frame (samples outside ephemeris coverage are dropped). */
 export function trajectoryPath(ctx: FrameContext, spec: FrameSpec, tr: Trajectory): FramePath {
+  return trajectoryPathJob(ctx, spec, tr).step(Infinity)!;
+}
+
+/**
+ * trajectoryPath in slices: a parking orbit flown for years has millions of samples, each needing the ephemeris, which
+ * in one go block the page for seconds. The same operations on the samples in the same order, so the same path.
+ */
+export function trajectoryPathJob(ctx: FrameContext, spec: FrameSpec, tr: Trajectory): SlicedJob<FramePath> {
   const s = scratch(ctx);
   const pts = new Float64Array(3 * tr.n);
   const ts = new Float64Array(tr.n);
   let m = 0;
-  for (let i = 0; i < tr.n; i++) {
-    const o = i * SAMPLE_STRIDE;
-    const t = tr.data[o];
-    if (!ctx.evaluate(t, s.pos, s.vel)) continue;
-    computeFrame(spec, { count: ctx.count, pos: s.pos, vel: s.vel, gm: ctx.gm, t, orient: ctx.orient, pole: ctx.pole }, s.fs);
-    toFrame(s.fs, tr.data, o + 1, pts, 3 * m);
-    ts[m] = t;
-    m++;
-  }
-  return { points: pts.slice(0, 3 * m), times: ts.slice(0, m) };
+  let i = 0;
+  return {
+    step(deadline) {
+      while (i < tr.n) {
+        for (const end = Math.min(tr.n, i + SLICE_SAMPLES); i < end; i++) {
+          const o = i * SAMPLE_STRIDE;
+          const t = tr.data[o];
+          if (!ctx.evaluate(t, s.pos, s.vel)) continue;
+          computeFrame(spec, { count: ctx.count, pos: s.pos, vel: s.vel, gm: ctx.gm, t, orient: ctx.orient, pole: ctx.pole }, s.fs);
+          toFrame(s.fs, tr.data, o + 1, pts, 3 * m);
+          ts[m] = t;
+          m++;
+        }
+        if (i < tr.n && performance.now() >= deadline) return null;
+      }
+      return { points: pts.slice(0, 3 * m), times: ts.slice(0, m) };
+    },
+  };
 }
+/** Samples between looks at the clock in a sliced job. */
+export const SLICE_SAMPLES = 256;
 
 /**
  * The stretch of a drawn path between two times (a burn's ignition and cutoff): its ends interpolated along the

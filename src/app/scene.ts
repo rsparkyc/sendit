@@ -24,6 +24,7 @@ import { CONE_FILL_FALLOFF, CONE_FILL_PEAK, longEnough, type AnchoredSegment, ty
 import { BodyVisuals } from './body-visuals';
 import { glowUniform, patchGlow, type GlowUniform } from './orbit-glow';
 import { MAP } from './palette';
+import type { PickView } from './path-pick';
 import { SunFx } from './sun-fx';
 
 export const UNIT = 1000; // meters per render unit
@@ -584,6 +585,11 @@ export class SceneView {
     out.x = (v.x * 0.5 + 0.5) * el.clientWidth;
     out.y = (-v.y * 0.5 + 0.5) * el.clientHeight;
     return true;
+  }
+  /** What project() uses, for searches over many points (path-pick.ts). After render(). */
+  pickView(cam: Float64Array): PickView {
+    const el = this.renderer.domElement;
+    return { cam, view: this.camera.matrixWorldInverse.elements, proj: this.camera.projectionMatrix.elements, width: el.clientWidth, height: el.clientHeight };
   }
   /**
    * A frame-coordinate direction in camera view space: x right, y down on

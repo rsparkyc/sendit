@@ -9,6 +9,7 @@
  * negative to positive. The relative inclination at a crossing is the angle
  * between the orbit normal r x v and the plane normal.
  */
+import { SLICE_SAMPLES, type SlicedJob } from './paths';
 
 /** Relative position and velocity of the craft about the plane's center body at one sample. */
 export interface RelSample {
@@ -36,41 +37,82 @@ function hermite(f0: number, d0: number, f1: number, d1: number, h: number, u: n
   return (2 * u3 - 3 * u2 + 1) * f0 + (u3 - 2 * u2 + u) * h * d0 + (-2 * u3 + 3 * u2) * f1 + (u3 - u2) * h * d1;
 }
 
+/** Where the craft crosses the plane between two consecutive samples, or null. */
+function crossingBetween(a: RelSample, b: RelSample): PlaneCrossing | null {
+  // Use the plane at the later sample for both ends (it turns very slowly against a step).
+  const n = b.n;
+  const za = dot(a.s, n), zb = dot(b.s, n);
+  if (!(za < 0 && zb >= 0) && !(za > 0 && zb <= 0)) return null;
+  if (za === 0) return null; // counted at the previous step
+  const h = b.t - a.t;
+  if (!(h > 0)) return null;
+  const da = dot(a.s, n, 3), db = dot(b.s, n, 3);
+  // Bisection on the Hermite cubic (which matches z and dz/dt at both ends); a linear guess bounds nothing better.
+  let lo = 0, hi = 1;
+  const flo = za;
+  for (let k = 0; k < 50; k++) {
+    const m = 0.5 * (lo + hi);
+    const fm = hermite(za, da, zb, db, h, m);
+    if (fm === 0) { lo = hi = m; break; }
+    if ((fm < 0) === (flo < 0)) lo = m;
+    else hi = m;
+  }
+  const u = 0.5 * (lo + hi);
+  const r: [number, number, number] = [0, 0, 0];
+  const v: [number, number, number] = [0, 0, 0];
+  for (let k = 0; k < 3; k++) {
+    r[k] = hermite(a.s[k], a.s[k + 3], b.s[k], b.s[k + 3], h, u);
+    v[k] = a.s[k + 3] + (b.s[k + 3] - a.s[k + 3]) * u;
+  }
+  const hx = r[1] * v[2] - r[2] * v[1], hy = r[2] * v[0] - r[0] * v[2], hz = r[0] * v[1] - r[1] * v[0];
+  const hm = Math.hypot(hx, hy, hz);
+  const c = hm > 0 ? (hx * n[0] + hy * n[1] + hz * n[2]) / hm : 1;
+  return { t: a.t + u * h, ascending: za < 0, inclinationDeg: (Math.acos(Math.max(-1, Math.min(1, c))) * 180) / Math.PI, r };
+}
+
 export function planeCrossings(samples: readonly RelSample[]): PlaneCrossing[] {
   const out: PlaneCrossing[] = [];
   for (let i = 1; i < samples.length; i++) {
-    const a = samples[i - 1], b = samples[i];
-    // Use the plane at the later sample for both ends (it turns very slowly against a step).
-    const n = b.n;
-    const za = dot(a.s, n), zb = dot(b.s, n);
-    if (!(za < 0 && zb >= 0) && !(za > 0 && zb <= 0)) continue;
-    if (za === 0) continue; // counted at the previous step
-    const h = b.t - a.t;
-    if (!(h > 0)) continue;
-    const da = dot(a.s, n, 3), db = dot(b.s, n, 3);
-    // Bisection on the Hermite cubic (which matches z and dz/dt at both ends); a linear guess bounds nothing better.
-    let lo = 0, hi = 1;
-    const flo = za;
-    for (let k = 0; k < 50; k++) {
-      const m = 0.5 * (lo + hi);
-      const fm = hermite(za, da, zb, db, h, m);
-      if (fm === 0) { lo = hi = m; break; }
-      if ((fm < 0) === (flo < 0)) lo = m;
-      else hi = m;
-    }
-    const u = 0.5 * (lo + hi);
-    const r: [number, number, number] = [0, 0, 0];
-    const v: [number, number, number] = [0, 0, 0];
-    for (let k = 0; k < 3; k++) {
-      r[k] = hermite(a.s[k], a.s[k + 3], b.s[k], b.s[k + 3], h, u);
-      v[k] = a.s[k + 3] + (b.s[k + 3] - a.s[k + 3]) * u;
-    }
-    const hx = r[1] * v[2] - r[2] * v[1], hy = r[2] * v[0] - r[0] * v[2], hz = r[0] * v[1] - r[1] * v[0];
-    const hm = Math.hypot(hx, hy, hz);
-    const c = hm > 0 ? (hx * n[0] + hy * n[1] + hz * n[2]) / hm : 1;
-    out.push({ t: a.t + u * h, ascending: za < 0, inclinationDeg: (Math.acos(Math.max(-1, Math.min(1, c))) * 180) / Math.PI, r });
+    const c = crossingBetween(samples[i - 1], samples[i]);
+    if (c) out.push(c);
   }
   return out;
+}
+
+/** A flight's crossings, and where each is drawn (null: nowhere). */
+export interface PlacedCrossings {
+  crossings: PlaneCrossing[];
+  pos: (Float64Array | null)[];
+}
+
+/**
+ * The crossings along `n` samples (`sampleAt`: null where the plane or the craft's place about its center is not
+ * known, or out of reach; no crossing is looked for across such a gap), then the place of each, in slices
+ * (paths.ts SlicedJob): the same as planeCrossings on each stretch between gaps.
+ */
+export function crossingsJob(n: number, sampleAt: (i: number) => RelSample | null, place: (c: PlaneCrossing) => Float64Array | null): SlicedJob<PlacedCrossings> {
+  const crossings: PlaneCrossing[] = [];
+  const pos: (Float64Array | null)[] = [];
+  let i = 0;
+  let before: RelSample | null = null;
+  return {
+    step(deadline) {
+      while (i < n) {
+        for (const end = Math.min(n, i + SLICE_SAMPLES); i < end; i++) {
+          const x = sampleAt(i);
+          const c = before && x && crossingBetween(before, x);
+          if (c) crossings.push(c);
+          before = x;
+        }
+        if (performance.now() >= deadline) return null;
+      }
+      while (pos.length < crossings.length) {
+        for (const end = Math.min(crossings.length, pos.length + SLICE_SAMPLES); pos.length < end;) pos.push(place(crossings[pos.length]));
+        if (pos.length < crossings.length && performance.now() >= deadline) return null;
+      }
+      return { crossings, pos };
+    },
+  };
 }
 
 /**
