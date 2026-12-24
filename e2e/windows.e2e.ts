@@ -342,6 +342,22 @@ test('the Burn window fits what it holds; its list and its fields leave the whee
   expect(await view()).toEqual(was);
 });
 
+test('a window that reaches down to the bottom bar moves up when the bar grows, not when it is pressed', async ({ page }) => {
+  await visit(page);
+  await openWindow(page, 'map');
+  await unfold(windowOf(page, 'map'), 'Orbit lines');
+  await openWindow(page, 'mission');
+  const foot = () => page.locator('.bottom').evaluate((e) => e.getBoundingClientRect().y);
+  const was = await foot();
+  await page.locator('.bottom').evaluate((e) => { e.style.minHeight = `${e.clientHeight + 40}px`; });
+  expect(await foot()).toBeLessThan(was - 20);
+  const map = () => box(page, 'map');
+  await expect.poll(async () => { const b = await map(); return b.y + b.height; }).toBeLessThanOrEqual(await foot());
+  const at = await map();
+  await windowOf(page, 'map').locator('.fw-title').click();
+  expect(await map()).toEqual(at);
+});
+
 test('the Mission window stays in its corner whatever the mission says', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await visit(page);

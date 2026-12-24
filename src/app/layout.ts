@@ -113,7 +113,12 @@ export class Layout {
       this.arrange();
       this.emit();
     });
-    for (const bar of [this.topbar, this.bottom, this.toolbar.root]) new ResizeObserver(() => this.emit()).observe(bar);
+    // Windows keep off a bar that has grown at once, not when they are next pressed: moving then, they would lose the click.
+    const bars = new ResizeObserver(() => {
+      for (const w of this.windows.values()) if (this.isOpen(w.key)) w.win.render();
+      this.emit();
+    });
+    for (const bar of [this.topbar, this.bottom, this.toolbar.root]) bars.observe(bar);
   }
 
   /** Where the open windows are, client px, the one in front first. */
