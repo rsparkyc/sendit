@@ -1,7 +1,7 @@
 /**
- * Zooming a date plot with the wheel, pure (no DOM): whether a wheel event zooms or scrolls, how far it zooms, and an axis's range zoomed about
- * the pointer, moved, kept within its limits, and eased toward where it is going. Shared by the Transfer porkchop
- * (planner-ui.ts) and the Flyby chain's plots (chain-plot.ts); any unit (seconds, days).
+ * What a porkchop plot (porkchop-plot.ts) shows and how that changes, pure (no DOM): whether a wheel event zooms or
+ * scrolls, an axis's range zoomed about the pointer, moved, kept within its limits and eased toward where it is
+ * going, a box or a point turned into axes, the steps back, and where the label by the pointer goes. Any unit.
  */
 
 /** What an axis shows: its first and last value. */
@@ -37,38 +37,23 @@ export function wheelFactor(e: Pick<WheelEvent, 'deltaY' | 'deltaMode' | 'ctrlKe
 
 /** A wheel that has not turned for this long has come to rest: the next turn is a new one, ms. */
 export const REST_MS = 200;
-/** A pointer that has moved this far since the wheel began to turn was moved on purpose, px. */
-const MOVED_PX = 16;
-
-/** The plot under the pointer: where it is, and whether it takes the wheel alone or only with Ctrl or ⌘ (or a pinch). */
-export interface WheelPlot {
-  rect: { left: number; right: number; top: number; bottom: number };
-  needsKey: boolean;
-}
 
 /**
- * Whether the wheel zooms a plot or scrolls the window. What it does when it begins to turn it does until it rests: a
- * plot that slides under the pointer does not stop a scroll, and a zoom does not run on into scrolling. Only Ctrl or
- * ⌘, or a pointer moved onto a plot from outside it, turns a scroll into a zoom under way.
+ * Whether the wheel zooms a plot or scrolls the window: over a plot with Ctrl or ⌘ (or a pinch) it zooms. What it does
+ * when it begins to turn it does until it rests, so a zoom does not run on into scrolling when the key is let go or the
+ * pointer leaves the plot. Only the key, pressed over a plot, turns a scroll into a zoom under way.
  */
 export class WheelTurn {
   private last = -Infinity;
-  private from = { x: 0, y: 0 };
   private zooming = false;
+  /** The last event began a turn. */
+  began = false;
 
   /** What to do with a wheel event: 'hold' is neither (the end of a zoom, no longer on a plot or without its key). */
-  use(e: Pick<WheelEvent, 'timeStamp' | 'clientX' | 'clientY' | 'ctrlKey' | 'metaKey' | 'cancelable'>, plot: WheelPlot | null): 'zoom' | 'scroll' | 'hold' {
-    const key = e.ctrlKey || e.metaKey;
-    const zooms = plot !== null && (key || !plot.needsKey);
-    if (e.timeStamp - this.last >= REST_MS) {
-      this.zooming = zooms;
-      this.from = { x: e.clientX, y: e.clientY };
-    } else if (!this.zooming && zooms) {
-      const { x, y } = this.from;
-      const r = plot.rect;
-      const outside = x < r.left || x > r.right || y < r.top || y > r.bottom;
-      this.zooming = key || (outside && Math.hypot(e.clientX - x, e.clientY - y) > MOVED_PX);
-    }
+  use(e: Pick<WheelEvent, 'timeStamp' | 'ctrlKey' | 'metaKey' | 'cancelable'>, onPlot: boolean): 'zoom' | 'scroll' | 'hold' {
+    const zooms = onPlot && (e.ctrlKey || e.metaKey);
+    this.began = e.timeStamp - this.last >= REST_MS;
+    this.zooming = zooms || (this.zooming && !this.began);
     this.last = e.timeStamp;
     // (A browser already scrolling on its own does not let go: zooming as well would do both.)
     if (!e.cancelable) this.zooming = false;
@@ -114,4 +99,132 @@ export function glide(from: Span, to: Span, dt: number, eps = 1e-3): Span {
   const b = from[1] + (to[1] - from[1]) * u;
   const near = eps * (to[1] - to[0]);
   return Math.abs(to[0] - a) < near && Math.abs(to[1] - b) < near ? to : [a, b];
+}
+
+/** A place on a plot, in the units of its axes. */
+export interface PlotPoint {
+  x: number;
+  y: number;
+}
+/** What a plot's axes show. */
+export interface PlotView {
+  x: Span;
+  y: Span;
+}
+export interface PlotLimits {
+  x: AxisLimits;
+  y: AxisLimits;
+}
+
+export const inView = (v: PlotView, p: PlotPoint): boolean => p.x >= v.x[0] && p.x <= v.x[1] && p.y >= v.y[0] && p.y <= v.y[1];
+export const sameView = (a: PlotView, b: PlotView): boolean => a === b || [0, 1].every((i) => a.x[i] === b.x[i] && a.y[i] === b.y[i]);
+
+/** The axes for a box drawn on the plot: no narrower than the limits allow. Null when `now` is as close as it goes already. */
+export function boxView(box: PlotView, now: PlotView, L: PlotLimits): PlotView | null {
+  const closest = (r: Span, l: AxisLimits) => r[1] - r[0] <= l.min * (1 + 1e-9);
+  if (closest(now.x, L.x) && closest(now.y, L.y)) return null;
+  const axis = ([a, b]: Span, l: AxisLimits): Span => {
+    const pad = Math.max(0, l.min - (b - a)) / 2;
+    return within([a - pad, b + pad], l);
+  };
+  return { x: axis(box.x, L.x), y: axis(box.y, L.y) };
+}
+
+/** Part of an axis kept between a revealed point and the axis's ends. */
+const MARGIN = 5 / 63;
+
+/** Axes moved, no farther than needed, so that a point is clear of their ends; the same object when it already is. */
+export function revealView(v: PlotView, p: PlotPoint, L: PlotLimits): PlotView {
+  const axis = (r: Span, at: number, l: AxisLimits): Span => {
+    const m = (r[1] - r[0]) * MARGIN;
+    const d = at < r[0] + m ? at - m - r[0] : at > r[1] - m ? at + m - r[1] : 0;
+    if (d === 0) return r;
+    const to = panSpan(r, d, l);
+    return to[0] === r[0] ? r : to;
+  };
+  const x = axis(v.x, p.x, L.x);
+  const y = axis(v.y, p.y, L.y);
+  return x === v.x && y === v.y ? v : { x, y };
+}
+
+/** The value nearest to `v` among v0, v0 + step, v0 - step, ... that lies in [lo, hi]; NaN when none does. */
+export function snapStep(v: number, v0: number, step: number, lo: number, hi: number): number {
+  const eps = 1e-9;
+  const k = Math.max(Math.ceil((lo - v0) / step - eps), Math.min(Math.floor((hi - v0) / step + eps), Math.round((v - v0) / step)));
+  const out = v0 + k * step;
+  return out > hi + eps * step ? NaN : out;
+}
+
+/**
+ * The axes shown before the ones now, to go back to; the first are the plot's own ("home"). A box or a drag is a step
+ * each; the wheel is one step however often it turns, until something else is done.
+ */
+export class ZoomHistory {
+  private past: PlotView[] = [];
+  private last: 'wheel' | 'pan' | 'box' | null = null;
+
+  /** The axes to reset to, or null when they are the ones there are. */
+  get home(): PlotView | null {
+    return this.past[0] ?? null;
+  }
+
+  /** `now` is about to be zoomed or moved. */
+  leave(now: PlotView, how: 'wheel' | 'pan' | 'box'): void {
+    if (how !== 'wheel' || this.last !== 'wheel') this.past.push(now);
+    this.last = how;
+  }
+
+  /** The step just made was given up. */
+  forget(): void {
+    this.past.pop();
+    this.last = null;
+  }
+
+  /** The step "Zoom out" goes back to: the latest with more in it than `now`, or as much elsewhere. -1: none. */
+  private before(now: PlotView): number {
+    const more = (a: Span, b: Span) => (a[1] - a[0]) / (b[1] - b[0]) - 1;
+    for (let i = this.past.length - 1; i >= 0; i--) {
+      const x = more(this.past[i].x, now.x), y = more(this.past[i].y, now.y);
+      if (x > 1e-9 || y > 1e-9 || (x > -1e-9 && y > -1e-9 && !sameView(this.past[i], now))) return i;
+    }
+    return -1;
+  }
+
+  canGoBack(now: PlotView): boolean {
+    return this.before(now) >= 0;
+  }
+
+  /** Go back one step, or `home`; the axes to show, or null when there are none to go back to. */
+  back(now: PlotView, home = false): PlotView | null {
+    const i = home ? 0 : this.before(now);
+    const to = this.past[i];
+    if (!to) return null;
+    this.past.length = i;
+    this.last = null;
+    return to;
+  }
+
+  clear(): void {
+    this.past = [];
+    this.last = null;
+  }
+}
+
+/** Free space between the pointer and its label, and around what the label must not cover, px. */
+const GAP = 14;
+const CLEAR = 10;
+
+/** Top left corner of the label by the pointer: inside `area`, off the pointer, and off as many of `avoid` (what matters most first) as it can. */
+export function labelSpot(at: PlotPoint, avoid: readonly PlotPoint[], size: { w: number; h: number }, area: { l: number; t: number; r: number; b: number }): PlotPoint {
+  const { w, h } = size;
+  const left = at.x - GAP - w, right = at.x + GAP, above = at.y - GAP - h, below = at.y + GAP;
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  const spots = [[right, below], [left, below], [right, above], [left, above], [at.x - w / 2, below], [at.x - w / 2, above], [right, at.y - h / 2], [left, at.y - h / 2]]
+    .map(([x, y]) => ({ x: clamp(x, area.l, area.r - w), y: clamp(y, area.t, area.b - h) }));
+  const covers = (s: PlotPoint, p: PlotPoint) => p.x > s.x - CLEAR && p.x < s.x + w + CLEAR && p.y > s.y - CLEAR && p.y < s.y + h + CLEAR;
+  for (let n = avoid.length; n >= 0; n--) {
+    const s = spots.find((s) => !covers(s, at) && !avoid.slice(0, n).some((p) => covers(s, p)));
+    if (s) return s;
+  }
+  return spots[0];
 }

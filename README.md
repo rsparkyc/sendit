@@ -632,8 +632,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - A planned burn between now and the pass (a chain's burn after a flyby) is aimed again instead of adding another.
 - **Planner** (`planner-ui.ts`, a window over the map; the map, its gizmo, the clock and
   the keyboard shortcuts keep working around it, and Escape in it closes it):
-  porkchop heatmap (viridis, contours, Type I/II boundary, real-date axes; tap, drag or
-  hover to read, release to select), launch opportunities into a plane containing the
+  porkchop heatmap (viridis, contours, Type I/II boundary, real-date axes), launch opportunities into a plane containing the
   departure asymptote, an inserted departure node, refinement by the differential
   corrector, and flyby chains (the Flyby chain tab, below). "Use this chain" adds
   the burns the design needs, the departure and one after each flyby, and no corrections: there is nothing to correct
@@ -642,22 +641,31 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   Everything it changes is an ordinary node; reported closest approaches come from the
   scoring replay. A burn put in the plan is brought into view on the map; a result for an earlier version of the plan
   says so and offers to work it out again.
-  - *Zooming the porkchop:* the wheel (alone, with Ctrl or ⌘, or a pinch) zooms about the pointer, a box drawn on the plot zooms to it, Shift+drag or a
-    drag with the wheel pressed moves along (`plot-zoom.ts`, pure). The picture there is moves at once, at its own dates; the
-    range on screen is computed again as the wheel turns, or once it rests (150 ms) if planet positions have to load. The wheel
+  - *The plots* (`porkchop-plot.ts`; pure parts in `plot-zoom.ts`): the Transfer porkchop and a chain's plot per leg are one
+    component, so they work alike. It owns the canvas, axes, dot, gestures and the steps back; the tab supplies what is drawn
+    (`PlotPicture`), what the dot can be on, what the label says and how far the axes go (`PlotHost`).
+    - Click: put the dot there, on release. Pointing shows beforehand where it would land (a ring) and, in a label, the dates
+      and values there. Drag the dot, or use the arrow keys on it (a cell of the Transfer plot, a day of a chain's; 10 with Shift), to move it.
+    - Drag anywhere else: zoom to a box. Escape gives up any drag.
+    - Wheel: scrolls the window, over the plots too. With ⌘ or Ctrl held, or a pinch, it zooms about the pointer. What it does when it
+      begins to turn it does until it rests for 200 ms (`WheelTurn`), so a zoom does not run on into scrolling.
+    - Drag with ⌘ (Ctrl on other platforms) or Shift held, or with the wheel pressed: move along.
+    - "Zoom out" goes one step back (a box, a move, or the wheel however often it turned), "Reset zoom" to where the plot began. They
+      show in the plot's corner when there is something to go back to.
+  - *Zooming the porkchop:* the picture there is moves at once, at its own dates; the
+    range on screen is computed again as the wheel turns, or once it rests (150 ms) if planet positions have to load. Zooming
     stays between liftoff (or the clock, once the flight has begun) and the mission's time limit, 1950 to 2100, 4 days to 6 years
     an axis (or twice the range set). The chosen transfer keeps its own dates and values at any zoom.
-  - *Scroll or zoom:* what the wheel does when it begins to turn it does until it rests for 200 ms (`WheelTurn` in `plot-zoom.ts`),
-    so a plot that slides under the pointer does not stop a scroll, and a zoom does not run on into scrolling.
 - **Windows** (`float-window.ts`, geometry in `float-geom.ts`, look and controls in `window.css`): one kind of window
   over the map, for every panel (`layout.addWindow`). It is dragged
   by its title bar, resized, collapsed, made more or less see-through, kept on screen, and remembered. Windows are gray;
   color is for the flight. New windows use `window.css`'s variables (spacing, type sizes, surfaces, edges) and its
   `ui-` controls.
-- **Flyby chain tab** (`chain-editor.ts`; each plot's canvas in `chain-plot.ts`; grids and the rules
+- **Flyby chain tab** (`chain-editor.ts`; what each plot covers and shows in `chain-plot.ts`; grids and the rules
   below in `src/planning/chain-grid.ts`): bodies picked from chips, then one porkchop per leg,
-  departure date across and flight time up, with a dot to drag or, once it has the focus, move with the
-  arrow keys (a day, or 10 with Shift). The plotting area is square at every window width.
+  departure date across and flight time up (gestures: "The plots", above). The dot moves by whole days. The label by the
+  pointer is worked out for just the dates a click would choose, not read from the grid, whose cells can be days apart. The
+  plotting area is square at every window width.
   - Stops are reordered by dragging a card's grip (`stop-drag.ts`), or with the arrow keys on it. The launch
     keeps its date, legs whose two bodies are still neighbors in the same order keep their flight time and
     settings, and other legs start over at their Hohmann time (`moveStop` in `chain-grid.ts`).
@@ -673,8 +681,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     the total Δv budget with every flyby high enough, hatching a flyby that is too low, and a cross the
     cheapest cell. Each cell agrees with `evaluateChain` at its dates, including the branch chosen for legs
     with revolutions (`test/planning-chain-grid.test.ts`).
-  - The wheel scrolls the window, over the plots too: a chain has one per leg. With Ctrl or ⌘ held, or a pinch, it zooms the
-    plot under the pointer, from 21 days to about 4 years across, on whole-day grids. Its dot may be left
+  - A plot zooms by itself, from 21 days to about 4 years across, on whole-day grids. Its dot may be left
     out of view, to look for other dates; when the dot moves (also because another leg changed), the plot goes to it. The Zoom
     buttons set all plots.
   - The grids run on the page, at most about 10 ms per frame, from the ephemeris chunks it holds; solved
