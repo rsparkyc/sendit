@@ -251,12 +251,11 @@ pub fn plan_burns_with(plan: &Plan, d: &MissionData, mode: crate::mission::dispe
     Ok(burns)
 }
 
-/// Plans this build replays as they always flew: its own model's, and model 3's (same force model, integrator and
-/// events; only the source of the burns' errors changed, which dispersion.rs picks by the plan's model). The
-/// leaderboard still takes only the current model (verify.rs).
+/// Plans this build replays as they always flew: its own model's, and those of model 3 on (same force model, integrator
+/// and events; only the burns' errors changed, which dispersion.rs picks by the plan's model). What the leaderboard
+/// takes from players is narrower: only its own model's (verify.rs).
 pub fn replays(model: u32, d: &MissionData) -> bool {
-    use crate::mission::dispersion::{DISPERSION_MODEL, SEED_MODEL};
-    model == d.physics_model || (model == DISPERSION_MODEL && d.physics_model == SEED_MODEL)
+    model == d.physics_model || (model >= crate::mission::dispersion::DISPERSION_MODEL && model < d.physics_model)
 }
 
 /// Replay `plan`. `on_step(t, t_prev, view)` observes every accepted step

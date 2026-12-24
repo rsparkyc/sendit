@@ -2,15 +2,14 @@
 import { describe, expect, it } from 'vitest';
 import { loadTestCore } from '../src/app/core-test-module';
 import { CAMPAIGN } from '../src/mission/campaign';
-import { carryOver } from '../src/mission/seeds';
 import { WORLD_FINGERPRINT } from '../src/mission/world';
-import { defaultSite, solutionPlan } from './helpers/campaign-solutions';
+import { defaultSite, flownSolution } from './helpers/campaign-solutions';
 
 const engine = await loadTestCore();
 const m = CAMPAIGN.find((x) => x.id === 'geo-from-leo.comsat')!;
 
 describe.skipIf(!engine)('score weights', () => {
-  const evaluate = (site: string) => engine!.replayFull({ ...carryOver(solutionPlan(m, site, WORLD_FINGERPRINT)), model: 4 }, m.id, m, 1).evaluation!;
+  const evaluate = (site: string) => engine!.replayFull(flownSolution(m, site, WORLD_FINGERPRINT), m.id, m, 1).evaluation!;
 
   it('the comsat counts delta-v alone, and its reference is par', () => {
     expect(m.scoring).toMatchObject({ deltaVWeight: 1, timeWeight: 0 });

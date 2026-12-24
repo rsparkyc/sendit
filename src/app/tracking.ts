@@ -6,8 +6,9 @@
  *
  *     d(ln variance)/dt = -1/tau(d),   tau(d) = nearTau * sqrt(1 + d / nearDistance)
  *
- * with d the craft's distance from Earth: minutes to hours in low orbit, days between the planets, and no ground
- * stations. The share of the error's variance still open, f, goes down in steps ("levels": level j leaves step^j), so
+ * with d the craft's distance from Earth, starting when the first signal after cutoff gets here (d / c later): under an
+ * hour in low orbit, days between the planets, and no ground stations. The constants are an estimate, fitted to how soon
+ * launch providers and flight teams say they know (docs/burn-errors.md). The share of the error's variance still open, f, goes down in steps ("levels": level j leaves step^j), so
  * the flight is flown again only when a level is reached; past the last level the error is known and the estimate is the
  * true path. What a level makes of the burn's error is the core's (core/src/mission/dispersion.rs estimate).
  *
@@ -21,14 +22,17 @@ import type { MissionPlan } from './mission-layer';
 /** The constants to tune. */
 export const TRACKING = {
   /** Time for the variance to fall to 1/e close to Earth, s (sigma falls to 1/e in twice that). */
-  nearTau: 45 * 60,
+  nearTau: 3 * 60,
   /** Distance from Earth beyond which tracking slows down, m. */
-  nearDistance: 4e7,
+  nearDistance: 4e6,
   /** Each level leaves this share of the variance of the one before. */
   step: 0.85,
   /** Below this share of the variance (sigma: 1% of what it was) the error counts as known. */
   known: 1e-4,
 } as const;
+
+/** Speed of light, m/s. */
+const C = 299_792_458;
 
 /** The level at which a burn's error is known. */
 export const KNOWN_LEVEL = Math.ceil(Math.log(TRACKING.known) / Math.log(TRACKING.step));
@@ -65,13 +69,17 @@ export interface Tracked {
  */
 export function levelTimes(rel: Float64Array, epoch: number, cutoffs: readonly number[]): number[][] {
   const n = rel.length / 7;
-  const rate = (i: number) => 1 / trackingTau(Math.hypot(rel[7 * i + 1], rel[7 * i + 2], rel[7 * i + 3]));
+  const distance = (i: number) => Math.hypot(rel[7 * i + 1], rel[7 * i + 2], rel[7 * i + 3]);
+  const rate = (i: number) => 1 / trackingTau(distance(i));
   const x = new Float64Array(n);
   for (let i = 1; i < n; i++) x[i] = x[i - 1] + 0.5 * (rate(i) + rate(i - 1)) * (rel[7 * i] - rel[7 * (i - 1)]);
   const per = -Math.log(TRACKING.step);
-  return cutoffs.map((c) => {
+  return cutoffs.map((cutoff) => {
     const out: number[] = [];
     let i = 1;
+    while (i < n && rel[7 * i] < cutoff) i++;
+    if (i >= n) return out;
+    const c = cutoff + distance(i) / C;
     while (i < n && rel[7 * i] < c) i++;
     if (i >= n) return out;
     const at = (t: number) => x[i - 1] + ((x[i] - x[i - 1]) * (t - rel[7 * (i - 1)])) / (rel[7 * i] - rel[7 * (i - 1)]);

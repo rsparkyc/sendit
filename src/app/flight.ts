@@ -21,7 +21,7 @@
  * save, leaderboard) the clock is MissionPlan.now; while the app runs it is
  * AppState.now, and the plan's own `now` is only as late as its last ignition.
  */
-import { PHYSICS_MODEL, carryOver, simulationStartOffset, validatePlan, type MissionPlan, type PlanBurn, type SeedSource } from './mission-layer';
+import { PHYSICS_MODEL, SEED_MODEL, simulationStartOffset, validatePlan, type MissionPlan, type PlanBurn, type SeedSource } from './mission-layer';
 import { bestEstimate } from './ahead';
 import { allKnown } from './tracking';
 import type { AppState, ReplayView } from './store';
@@ -110,7 +110,7 @@ export function ignite(plan: MissionPlan, seed: SeedSource): MissionPlan {
  * Rewind to mission time `to`: every burn that ignites at or after it loses its
  * seed and will get a new one when it fires again; the burns before keep theirs.
  * A time inside a burn goes back to that burn's ignition, not yet fired (half a
- * burn cannot be flown again with a new error).
+ * burn cannot be flown again with a new error). At the start it is a new flight.
  */
 export function rewound(s: Clock, to: number): { plan: MissionPlan; now: number | null } {
   const start = startMet(s.plan);
@@ -149,24 +149,26 @@ export function pastChange(s: Clock, next: MissionPlan): string | null {
   return null;
 }
 
-/** Text shown when a flight saved or shared by the version before the running clock is opened. */
-export const CARRIED_OVER = 'This plan was made before flights ran on a clock, when each burn’s error was fixed by its values. It opens as a finished flight with those same errors. Rewind to change or re-fly it.';
+/** Text shown when a flight begun in an earlier physics model is opened. */
+export const FLIGHT_RESTARTED = 'The errors of burns now follow what real rockets achieve, so this flight, begun in an earlier version, is back at its start. The plan is as it was, every node kept; each burn gets a new error when it fires. Corrections made for the old errors may no longer fit.';
+
+/** The first physics model whose plans can be flown on in this one: only the burns' errors have changed since. */
+const SAME_FORCES_SINCE = 3;
 
 /**
- * A plan from a link, a save or the leaderboard, ready for the editor. Plans of
- * physics model 3 flew with errors fixed by a hash of each burn: they become
- * finished flights that keep exactly those errors (src/mission/seeds.ts
- * carryOver), or, with no burns, simply flights not begun. Others are returned as they are
- * (share.ts versionNotice covers older models).
+ * A plan from a link, a save or the leaderboard, ready for the editor. A plan of an earlier physics model that differs
+ * from this one only in the burns' errors becomes this model's, not begun: its nodes are kept, what was flown of it is
+ * not (model 3 fixed every burn's error by a hash of it, so its plans with burns were flown flights too). Others are
+ * returned as they are (share.ts versionNotice covers older models).
  */
 export function openPlan(plan: MissionPlan, fingerprint: string): { plan: MissionPlan; now: number | null; notice: string | null } {
-  if (plan.model === 3 && PHYSICS_MODEL === 4 && plan.data === fingerprint) {
-    // (A plan saved half edited, with errors, was never a flight.)
-    if (!plan.burns.length || validatePlan(plan).length) return { plan: { ...plan, model: PHYSICS_MODEL }, now: null, notice: null };
-    const p = carryOver(plan);
-    return { plan: p, now: p.now!, notice: CARRIED_OVER };
-  }
-  return { plan, now: plan.now ?? null, notice: null };
+  if (plan.data !== fingerprint || plan.model >= PHYSICS_MODEL || plan.model < SAME_FORCES_SINCE) return { plan, now: plan.now ?? null, notice: null };
+  // (A model-3 plan saved half edited, with errors, was never a flight.)
+  const begun = plan.model < SEED_MODEL ? plan.burns.length > 0 && !validatePlan(plan).length : plan.now !== undefined || burnsIgnited(plan) > 0;
+  const { now: _now, ...rest } = plan;
+  void _now;
+  const burns = plan.burns.map(({ seed: _seed, ...b }): PlanBurn => { void _seed; return b; });
+  return { plan: { ...rest, model: PHYSICS_MODEL, burns }, now: null, notice: begun ? FLIGHT_RESTARTED : null };
 }
 
 /** How far a replay's verdict on the mission holds. */

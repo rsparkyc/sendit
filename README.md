@@ -23,7 +23,7 @@ The site has two pages:
   fixture replays and the short campaign missions' initial plans, and reports PASS only if
   every result matches the Float64 bits recorded on V8.
 
-## Force model (`core/src/`, `PHYSICS_MODEL` 4)
+## Force model (`core/src/`, `PHYSICS_MODEL` 5)
 
 Massive bodies (`nbody.rs`, Kahan-Li 8th-order symmetric composition, step 1/32 d):
 the Sun, Mercury, Venus, Earth, the Moon, the Mars system barycenter, Jupiter, Saturn,
@@ -336,8 +336,8 @@ Assumptions beyond the parking model's:
 of the campaign reference solver. Each reference's total delta-v and time are stored in the
 leaderboard's quantised units (delta-v rounded up to 0.1 m/s, time up to the whole second,
 exactly as `keys` quantises them), so flying a reference scores exactly 10,000; the frozen
-engine results (`core/ts/engine-full.vec.ts`) and the verifier's frozen answers
-(`core/ts/lambda-parity.vec.ts`) pin every reference's flight and score. `parSite`, `sitePar`
+engine results (`core/ts/engine-full.vec.ts`, `engine-full-model5.json`) and the verifier's frozen answers
+(`core/ts/lambda-parity.vec.ts`, `lambda-parity-model5.json`) pin every reference's flight and score. `parSite`, `sitePar`
 and `loosestLimits` are derived from the table. Changing the references changes par and the
 limits, so it needs new mission versions (see the release notes).
 
@@ -348,10 +348,9 @@ launch site on its vehicle: porkchop or flyby-chain search, departure planner an
 (`src/planning` on the core's propagator), the ascent model's parking-altitude choice, tuning
 on the core's replay. The burns are designed for a flight without execution errors, then get the
 trims that make the plan succeed with its burns' errors (`dispersion-repair.ts`); a flight of many burns
-hours apart (`geostationary-passes`) has each burn designed on the flight so far instead. The errors are
-those of physics model 3, a hash of each burn's values, so solving draws no random seed and can be repeated.
-Each plan is then scored as a player's finished flight, with the hashes as its burns' seeds
-(`seeds.ts` `carryOver`). The mission's file names the strategy and its parameters, the limit rules
+hours apart (`geostationary-passes`) has each burn designed on the flight so far instead. The errors have
+the current model's sizes, and the hash of each burn's values stands in for its random seed, so solving can be repeated
+(`test/helpers/hash-seeds.ts`). Each plan is scored as a player's finished flight with those seeds. The mission's file names the strategy and its parameters, the limit rules
 and the sites not offered (`docs/mission-format.md`), so a new mission of a known type needs no code.
 A mission can also offer variants (another launcher, spacecraft and so on), each solved and scored on its own;
 the first is `geo-from-leo.comsat`, with a real comsat's mass and 425 N apogee engine, and a score that
@@ -399,10 +398,10 @@ historical mission only if it carries the exact pre-built plan; anything else op
 `hypothetical: true` in `HISTORICAL_FACTS` lists them under "Hypothetical missions" and labels
 them "(hypothetical)" and "never flown". So far one: the Earth–Moon L1 station. Falcon 9 from
 Cape Canaveral, the upper stage's translunar injection timed so the coast passes through L1
-(3.3 days), a 762 m/s insertion by the 6.5 t probe matching L1's velocity, then 60 days held
-there with daily trims on a 220 N thruster (about 3.1 m/s in all, almost all of it in the first
-week, while the 300 km arrival error is trimmed out; then millimetres per second a day, within
-about 2.5 km of the point). L1 is an equilibrium of the elliptic three-body problem, so the
+(3.3 days), a course correction of about 9.5 m/s for the injection's error, a 762 m/s insertion by the
+6.5 t probe matching L1's velocity, then 60 days held there with daily trims on a 220 N thruster
+(about 4.4 m/s in all, almost all of it in the first ten days, while the 300 km arrival error is
+trimmed out; then millimeters per second a day, within about 3 km of the point). L1 is an equilibrium of the elliptic three-body problem, so the
 Moon's eccentric orbit costs nothing; the trims fight the Sun and the point's instability.
 `SOLVE_L1=1 pnpm vitest run test/l1-solve.test.ts` solves it (`test/helpers/l1-solve-run.ts`);
 `test/historical.test.ts` checks the digest, the distance from L1 (`test/helpers/l1-point.ts`,
@@ -424,11 +423,19 @@ the map markers' L1) and the trim budget.
      B-plane point at the historical periapsis time. MESSENGER ends with a retrograde insertion
      burn into a 200 × 15 193 km polar-ish orbit at Mercury.
   3. `SOLVE_HISTORICAL=1 ONLY=messenger|parker pnpm vitest run test/historical-solve.test.ts`
-     writes `src/mission/data/historical-plans.json` (encoded plan, replay digest, achieved
-     encounters). `test/historical.test.ts` replays each plan and checks the digest and that every
-     flyby is within a day of the historical date.
-- **A physics or ephemeris change** changes these replays like any other: re-run the solver (the
-  plan strings carry the physics model and data fingerprint).
+     writes the design, whose burns are exact, to `test/fixtures/historical-designs.json` (encoded plan,
+     achieved encounters).
+  4. `REPAIR_HISTORICAL=1 ONLY=messenger|parker|l1-station pnpm vitest run test/historical-repair.test.ts`
+     flies the design with the model's burn errors and navigates it leg by leg as the real missions
+     were: before each trim or deep-space maneuver, what is left of the leg is solved again for the least
+     Δv that brings position and velocity back to the design before the next encounter
+     (`test/helpers/historical-repair-run.ts`). It writes the finished flight, seeds included, to
+     `src/mission/data/historical-plans.json`. This costs about 75 m/s for MESSENGER and 33 m/s for Parker, most
+     of it for the solid kick stage's error. `test/historical.test.ts` replays each plan and checks the
+     digest, that every flyby is within a day of the historical date, that propellant is left, and
+     MESSENGER's final orbit.
+- **A physics or ephemeris change** changes these replays like any other: run step 4 again, and the solver first when
+  more than the burn errors changed (the plan strings carry the physics model and data fingerprint).
 
 ## Flight-plan editor (`src/app/`)
 
@@ -545,17 +552,17 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - **Tracking: the best estimate** (`tracking.ts`, `estimate.ts`, `tracking-view.ts`, #206). When a burn cuts off, nobody
   knows its error. What the player sees is a best estimate (`ahead.ts` `bestEstimate(s)`, `AppState.replay`): the burn as
   commanded at first, closing in on the true path as the clock runs, inside a band that narrows.
-  - *How fast.* The variance still open falls by d(ln f)/dt = −1/τ, with τ = 45 min × √(1 + d / 40,000 km) and d the
-    distance from Earth. No ground stations. σ left, as a share of what it was at cutoff:
+  - *How fast.* The variance still open falls by d(ln f)/dt = −1/τ, with τ = 3 min × √(1 + d / 4,000 km) and d the
+    distance from Earth, from when the first signal after cutoff has reached Earth. No ground stations. σ left, as a share of what it was at cutoff:
 
-    | distance | τ | after | σ left | after | σ left |
-    | --- | --- | --- | --- | --- | --- |
-    | low orbit | 49 min | 1.5 h | 40 % | 4 h | 9 % |
-    | the Moon | 2.4 h | 6 h | 29 % | 12 h | 9 % |
-    | 1 AU | 1.9 d | 2 d | 59 % | 8 d | 12 % |
+    | distance | τ | after | σ left | known after |
+    | --- | --- | --- | --- | --- |
+    | low orbit | 5 min | 10 min | 36 % | 45 min |
+    | geostationary height | 10 min | 30 min | 23 % | 1.6 h |
+    | the Moon | 30 min | 1 h | 36 % | 4.5 h |
+    | 1 AU | 9.7 h | 1 d | 29 % | 3.7 d |
 
-    So an error is known after about 8 h in low orbit, a day at the Moon and 18 days at 1 AU.
-
+    Fitted to how soon launch providers and flight teams know (`docs/burn-errors.md`).
     The constants are in one place, `TRACKING` in `tracking.ts`. f falls in steps ("levels") of 15 %, and the flight is
     flown again only at a step; at 1 % of σ (level 57) the error counts as known and the flight shown is the true one.
   - *What it makes of an error* is the core's (`dispersion.rs` `estimate`): a Bayesian filter. The measurements so far add up to a
@@ -1302,8 +1309,8 @@ plan. The engine classes, sigmas and the draw itself (`dispersion.rs`) are those
 - **Replay.** A burn with a seed flies with that seed's error, one without flies exactly as commanded. Seeds are taken on trust:
   a player could choose them (agreed in #202).
 - **Older plans.** The core still flies model-3 plans bit for bit (the hash). Their hashes, stored as seeds, give the same
-  flight in model 4, so the page opens a model-3 plan with burns as a finished flight with the errors it had
-  (`seeds.ts` `carryOver`), to view, submit, or rewind and fly on. A model-3 plan with no burns is simply a flight not
+  flight in model 4, so the page opens a model-3 plan with burns as a finished flight with the errors it had,
+  to view, submit, or rewind and fly on. A model-3 plan with no burns is simply a flight not
   begun. Plans of models 1 and 2 stay "made for an older version" and can be adopted as a new, unflown plan.
 - **References.** Every frozen fixture and golden digest is unchanged; the ones made with model 3 replay as model 3. New for
   model 4: `src/fixtures/seeded-replay.ts`, checked on V8 and, through check.html, in every browser engine.
@@ -1324,6 +1331,46 @@ for m in plane-change geo-from-leo earth-escape lunar-flyby lunar-free-return lu
 done
 # then the same without --dry-run, repeated until it reports written: 0 and skipped: 0.
 ```
+
+#### Release: realistic burn errors (physics model 5; every mission version +1)
+
+Issue #243. The sizes of the burn errors now follow what launchers and spacecraft really achieve, and tracking finds them out as fast as real
+tracking does. The evidence, vehicle by vehicle, with what is an estimate: `docs/burn-errors.md`. Everything moves to model 5: the
+references, par, limits, historical flights and boards start again.
+
+- **Error model** (`src/mission/plan.ts` `BURN_ERRORS`, generated into `core/data/mission-data.json` `burnErrors`; `dispersion.rs`
+  `apply_real`). 1σ. Engines that shut down: 0.02 s of thrust at the mass left at cutoff, plus 0.035 % of the burn's Δv; 0.05° per axis. Solids: 0.113 % of the Δv,
+  0.5° per axis. The three classes by thrust are gone. The draws and seeds are model 4's. The Δv share is applied to thrust and specific
+  impulse alike, so propellant and burn time stay as planned.
+- **What the editor shows** is what is flown: the 1σ of a burn uses the mass at cutoff, as the core does, in the readout and in the correction tool
+  (`test/burn-errors.test.ts` compares it with 400 flown burns, long and short).
+- **Tracking** (display only): 45 minutes instead of 8 hours in low orbit, 4.5 hours instead of a day at the Moon, 4 days instead of 18 at 1 AU.
+- **Campaign.** Every mission, variant and launch site solved again with these errors, so every par, reference and most limits changed, and
+  every mission version went up by one.
+- **Historical flights** are flights of model 5: the designs of `test/fixtures/historical-designs.json` with new trims.
+- **Players' plans.** A save or link of model 3 or 4 opens as a model-5 plan that has not begun: its nodes, separations, vehicle and launch are
+  kept, its flown state is not, and a notice says so if it had begun (`flight.ts` `openPlan`). Plans of models 1 and 2, or of other
+  ephemeris data, are "made for an older version" as before.
+- **Leaderboard.** Only model 5 is accepted.
+- **Frozen fixtures** are unchanged. The core still flies plans of models 3 and 4 bit for bit, which is what they check, on the mission data of
+  their release (`core/fixtures/frozen/mission-data-model3.json`). New beside them: `engine-full-model5.json`, `lambda-parity-model5.json`,
+  `src/fixtures/core-check-model5.json` and `model5-replay.ts`.
+
+To release. **Boards start empty and nothing is re-verified**: the old entries were flown with the old errors against the old par.
+
+1. Merge the PR. The automatic deploy stops at the release gate, because the versions changed; nothing is deployed yet.
+2. Actions > Deploy > Run workflow, from main, with `version_change_acknowledged` checked. It deploys the leaderboard first, then the site, and runs
+   the smoke check. By hand instead, from the same commit:
+
+   ```sh
+   AWS_PROFILE=<profile> SITE_STACK=<site-stack> ARTIFACT_BUCKET=<artifact-bucket> \
+     scripts/deploy-leaderboard.sh <leaderboard-stack>
+   AWS_PROFILE=<profile> scripts/deploy.sh <site-stack>
+   ```
+3. The gate prints `reverify` commands and calls them pending. Do **not** run them for this release.
+
+Old entries stay in the table under their old physics and mission versions, where no board reads them. Deleting them is optional and a
+separate decision; nothing in the release does it.
 
 ## Deploy pipeline
 

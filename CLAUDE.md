@@ -59,8 +59,8 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
   natively for the leaderboard Lambda; the TypeScript physics is retired. Gameplay physics stays in the
   browser; the cloud is only for leaderboard validation. Physics changes go in `core/src/` only. With no
   second implementation left, bit-identity is held by frozen references (`core/fixtures/frozen/`,
-  `test/fixtures/golden.json`, `src/fixtures/core-check.json`): never re-record one to make a test pass;
-  re-recording is part of a deliberate physics release. The TypeScript left in `src/physics/` and
+  `test/fixtures/golden.json`, `src/fixtures/core-check*.json`): never re-record one, not even in a release: a physics
+  release adds new files beside them and keeps the old ones checked on their own mission data (docs/mission-format.md). The TypeScript left in `src/physics/` and
   `src/planning/` is evaluation of the core's chunks, body data and planning aids (Lambert, porkchop),
   none of it scored. Whether new code belongs in Rust or TypeScript is decided in
   `docs/rust-and-typescript.md`: follow it, and update it (with reasons) before moving code across the boundary.

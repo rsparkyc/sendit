@@ -4,7 +4,7 @@
   "chapter": "Earth orbit",
   "view": { "frame": "surface", "body": "earth" },
   "title": "Geostationary",
-  "version": 5,
+  "version": 6,
   "notes": "From a low Earth orbit to geostationary orbit (radius 42,164 km): near-circular, near-equatorial, held for 3 revolutions.",
   "briefing": "Climb from a low parking orbit to geostationary orbit: {geo}, circular, within 1° of the equator, held for three revolutions, on an Ariane 5. Its hydrogen upper stage burns at the equator crossing to raise apogee; separate it there, and your satellite circularises and removes the launch-site inclination together at apogee, where the plane change is cheapest. A site near the equator pays twice: more of Earth’s rotation in the ascent, less plane to remove.",
   "briefingDistances": { "geo": { "body": "earth", "radius": "42,164 km" } },
@@ -41,7 +41,7 @@
     {
       "id": "comsat",
       "title": "Realistic comsat",
-      "version": 1,
+      "version": 2,
       "briefing": "Take a communications satellite of real proportions to {geo}, circular, within 1° of the equator, held for three revolutions. A Soyuz sends it up to geostationary height; the rest is up to its own 425 N engine, which has to burn for more than two hours in all. One long burn can do it. But thrust far from apogee wastes propellant, so satellites often climb in steps, with a burn at each of several apogees; the coast between them is also time to measure the orbit and correct it. Only Δv counts in this score, because the propellant left over is the satellite’s working life: holding its orbit against the north-south drift takes about 50 m/s a year.",
       "launch": {
         "launcher": "soyuz-2-1b",

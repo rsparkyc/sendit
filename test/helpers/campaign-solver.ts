@@ -27,6 +27,7 @@
  * mission's band that minimises the ascent's delta-v plus an analytic
  * estimate of what the flight needs from there.
  */
+import { withHashSeeds } from './hash-seeds';
 import { missionById } from '../../src/app/missions';
 import { REPLAY_SAMPLE_STRIDE } from '../../src/app/mission-layer';
 import { ASCENT_BODIES, massAbove, type AscentResult } from '../../src/mission/ascent';
@@ -95,7 +96,9 @@ const defOf = (id: string): MissionDefinition | null => (missionById(id)?.def as
  * `replay(plan, world)`). perStep dense samples per step (REPLAY_SAMPLE_STRIDE
  * numbers each: t, position, velocity, mass).
  */
-export function coreReplay(p: MissionPlan, m?: CompleteMission, perStep = 1): { r: ReplayResult; ev: Evaluation | null; samples: Float64Array } {
+export function coreReplay(plan: MissionPlan, m?: CompleteMission, perStep = 1): { r: ReplayResult; ev: Evaluation | null; samples: Float64Array } {
+  // Burns fly with the errors a hash of them draws (hash-seeds.ts), or exactly inside dispersion-repair.ts exact().
+  const p = withHashSeeds(plan);
   const out = m ? engine.replayFull(p, m.id, defOf(m.id), perStep) : engine.replayFull(p, '-', null, perStep);
   return { r: out.result, ev: out.evaluation, samples: out.samples };
 }

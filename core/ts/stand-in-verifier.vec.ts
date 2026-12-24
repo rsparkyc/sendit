@@ -45,10 +45,10 @@ import { CAMPAIGN } from '../../src/mission/campaign';
 import { launchToParams } from '../../src/mission/launch';
 import { initialMissionPlan, type CompleteMission, type MissionDefinition } from '../../src/mission/objectives';
 import { encodePlan, makePlan, type MissionPlan } from '../../src/mission/plan';
-import { WORLD_FINGERPRINT } from '../../src/mission/world';
+import { PHYSICS_MODEL, WORLD_FINGERPRINT } from '../../src/mission/world';
 import { createEngine, tsInvoke, type Verdict } from '../../server/leaderboard/check-engine';
 import type { VerifierRequest } from '../../server/leaderboard/engine';
-import { flownSolution, solutionPlan as model3Solution, SOLUTIONS } from '../../test/helpers/campaign-solutions';
+import { flownSolution, solutionPlan as unflownSolution, SOLUTIONS, SOLUTIONS_MODEL3 } from '../../test/helpers/campaign-solutions';
 import { wasmVerifier } from './wasm-verifier';
 
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
@@ -93,7 +93,7 @@ function cases(fp: string): Case[] {
   const req = (op: 'check' | 'verify', m: { id: string; version?: number }, plan: string, extra: Record<string, unknown> = {}) => ({ op, missionId: m.id, missionVersion: String(m.version), plan, ...extra });
   const add = (name: string, expects: string, r: any, catalog: Case['catalog'] = 'campaign') => out.push({ name, catalog, req: r, expects });
   const enc = (p: MissionPlan) => encodePlan(p);
-  // The references (model 3) as flights of the current model: every burn flown, with the same errors.
+  // The references as finished flights: every burn flown, with the same errors.
   const solutionPlan = flownSolution;
   const mut = (p: MissionPlan, fn: (c: any) => void): MissionPlan => { const c = structuredClone(p) as any; fn(c); const { format: _f, model, ...rest } = c; return { ...makePlan(rest), model }; };
 
@@ -134,8 +134,8 @@ function cases(fp: string): Case[] {
   // Physics / data version.
   add('data mismatch', 'version-mismatch', req('check', pc, enc({ ...sol, data: '00000000' })));
   add('data mismatch, allowed', 'ok', req('check', pc, enc({ ...sol, data: '00000000' }), { allowVersionMismatch: true }));
-  add('older model', 'version-mismatch', req('check', pc, enc(model3Solution(pc, site, fp))));
-  add('older model, allowed', 'ok', req('check', pc, enc(model3Solution(pc, site, fp)), { allowVersionMismatch: true }));
+  add('older model', 'version-mismatch', req('check', pc, enc(unflownSolution(pc, site, fp, SOLUTIONS_MODEL3))));
+  add('older model, allowed', 'ok', req('check', pc, enc(unflownSolution(pc, site, fp, SOLUTIONS_MODEL3)), { allowVersionMismatch: true }));
   // A burn that has not been flown has no error yet, and nothing to judge (model 4).
   add('not flown', 'not-flown', req('check', pc, enc(mut(sol, (p) => { delete p.now; for (const b of p.burns) delete b.seed; }))));
   add('last burn not flown', 'not-flown', req('verify', pc, enc(mut(sol, (p) => { const b = p.burns[p.burns.length - 1]; p.now = b.start; delete b.seed; }))));
@@ -146,7 +146,7 @@ function cases(fp: string): Case[] {
   add('seeds cut short', 'invalid-plan', req('verify', pc, bytes((b) => b.subarray(0, b.length - 7))));
   add('a seed missing for a burn behind the clock', 'invalid-plan', req('verify', pc, bytes((b) => { b.writeUInt16LE(n - 1, b.length - 9 * n - 2); return b.subarray(0, b.length - 9); })));
   add('more seeds than burns', 'invalid-plan', req('verify', pc, bytes((b) => { b.writeUInt16LE(n + 1, b.length - 9 * n - 2); return Buffer.concat([b, b.subarray(b.length - 9)]); })));
-  add('newer model', 'version-mismatch', req('verify', pc, enc({ ...sol, model: sol.model + 1 })));
+  add('newer model', 'version-mismatch', req('verify', pc, enc({ ...sol, model: PHYSICS_MODEL + 1 })));
 
   // Rule violations: the mission's (conformance) and the server's own.
   add('heavier spacecraft', 'rule-violation', req('check', pc, enc(mut(sol, (p) => { p.spacecraft.wetMass += 1; }))));

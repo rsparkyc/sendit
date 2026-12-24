@@ -92,8 +92,8 @@ describe.skipIf(!engine)('one correction at a time, from the best estimate (the 
     const cutoff = fired.burns[0].start + fired.burns[0].duration;
     const on = (t: number) => ({ plan: { ...fired, now: t }, now: t });
 
-    // An hour after it: nobody knows yet how it went, and the tool says so instead of knowing.
-    const early = on(cutoff + 3600);
+    // Five minutes after it: nobody knows yet how it went, and the tool says so instead of knowing.
+    const early = on(cutoff + 300);
     const r0 = await ask(early.plan, early.now);
     expect(r0.ok).toBe(true);
     expect(r0.before!.off).toBeGreaterThan(10 * TOL);
@@ -144,14 +144,18 @@ describe.skipIf(!engine)('one correction at a time, from the best estimate (the 
 
   it('lunar flyby: the table of times agrees with the burn, where the Earth bends the approach', async () => {
     const m = missionById('lunar-flyby')!.def as CompleteMission;
-    const fired = ignite(designPlan(m), () => '0123456789abcdef');
-    const now = fired.burns[0].start + fired.burns[0].duration + 12 * 3600;
-    const plan = { ...fired, now };
-    core.setTracking(planningLevels(plan, { plan, tracking: new Tracker(engine!).at(plan, m.id, m, now) }));
-    await core.correction({ type: 'correction', id: 21, plan, missionId: m.id, now, target: { body: 'moon', altitude: 2000e3, theta: null, tArr: null }, at: null, replace: null, nextStop: null });
-    const r = take('correction');
-    expect(r.dv).toBeGreaterThan(1);
-    expect(Math.abs(r.options[0].dv / r.dv - 1)).toBeLessThan(0.1);
+    // The second is only 100 km off: it takes a fraction of a m/s, not the few m/s of a two-body first aim (#243).
+    for (const [seed, least, most] of [['0123456789abcdef', 1, 6], ['2222222222222222', 0.05, 0.5]] as const) {
+      const fired = ignite(designPlan(m), () => seed);
+      const now = fired.burns[0].start + fired.burns[0].duration + 12 * 3600;
+      const plan = { ...fired, now };
+      core.setTracking(planningLevels(plan, { plan, tracking: new Tracker(engine!).at(plan, m.id, m, now) }));
+      await core.correction({ type: 'correction', id: 21, plan, missionId: m.id, now, target: { body: 'moon', altitude: 2000e3, theta: null, tArr: null }, at: null, replace: null, nextStop: null });
+      const r = take('correction');
+      expect(r.dv).toBeGreaterThan(least);
+      expect(r.dv).toBeLessThan(most);
+      expect(Math.abs(r.options[0].dv / r.dv - 1)).toBeLessThan(0.1);
+    }
   }, 120_000);
 
   it('says no instead of planning a burn for nothing', async () => {

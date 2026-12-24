@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Record the frozen answers of new missions and variants, once they are solved (scripts/solve-campaign.sh):
-# their entries in core/fixtures/frozen/engine-full.json and lambda-parity.json, and, for missions of at most
-# 12 days, in src/fixtures/core-check.json. CI fails until they are there.
+# their entries in core/fixtures/frozen/engine-full-model5.json and lambda-parity-model5.json, and, for missions of at most
+# 12 days, in src/fixtures/core-check-model5.json. CI fails until they are there.
 #
 #   scripts/add-frozen.sh
 #
@@ -12,7 +12,7 @@
 # Heavy (builds the core, natively and as WebAssembly, and flies the whole campaign): takes leases (scripts/lease.sh).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-files=(core/fixtures/frozen/engine-full.json core/fixtures/frozen/lambda-parity.json src/fixtures/core-check.json)
+files=(core/fixtures/frozen/engine-full-model5.json core/fixtures/frozen/lambda-parity-model5.json src/fixtures/core-check-model5.json)
 kept="$(mktemp -d)"
 for f in "${files[@]}"; do cp "$f" "$kept/$(basename "$f")"; done
 finish() {
