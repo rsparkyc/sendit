@@ -162,13 +162,15 @@ test('zooming out to dates still loading keeps the picture and says so; a new tu
   // Planet positions that arrive only when told to.
   await page.evaluate(() => {
     const w = window as any;
-    const pool = w.sendit.planner.pool;
+    const { pool, eph } = w.sendit.planner;
+    const covers = eph.coversRange.bind(eph);
+    eph.coversRange = (a: number, b: number) => !!w.letGo && covers(a, b);
     const require = pool.require.bind(pool);
     w.asked = 0;
     pool.require = (a: number, b: number, on: unknown) => {
       const r = require(a, b, on);
-      const n = ++w.asked;
-      return { ...r, ready: r.ready.then(() => new Promise<void>((ok) => { const t = setInterval(() => { if (w.letGo >= n) { clearInterval(t); ok(); } }, 10); })) };
+      w.asked++;
+      return { ...r, ready: r.ready.then(() => new Promise<void>((ok) => { const t = setInterval(() => { if (w.letGo) { clearInterval(t); ok(); } }, 10); })) };
     };
   });
   const at = await spot(pl.locator('.pl-canvas'), 0.5, 0.5);
@@ -188,8 +190,8 @@ test('zooming out to dates still loading keeps the picture and says so; a new tu
   }, at)).toBeGreaterThan(30);
   await page.screenshot({ path: `${SHOTS}/loading.png` });
   await turn(page, 2);
-  await page.waitForFunction(() => (window as any).asked === 2);
-  await page.evaluate(() => { (window as any).letGo = Infinity; });
+  await page.waitForFunction(() => (window as any).asked >= 2);
+  await page.evaluate(() => { (window as any).letGo = true; });
   await drawn(page);
   const end = await plot(page, at);
   expect(end.grid).toEqual(end.range);
@@ -271,12 +273,14 @@ test('the wheel zooms a Flyby chain plot by itself; its dot stays put, and the p
     return x >= 58 && x <= b.width - 10 && y >= 10 && y <= b.height - 30;
   };
   expect(await inPlot()).toBe(false);
+  await expect(dot).toHaveCSS('opacity', '0');
   await dot.focus();
   await page.keyboard.press('ArrowRight');
   await ready();
   expect(await inPlot()).toBe(true);
+  await expect(dot).toHaveCSS('opacity', '1');
   // Out past the widest preset, then all plots back at one.
-  await page.mouse.move(at.x, at.y);
+  await cv.hover({ position: { x: 200, y: 100 } });
   await turn(page, 25);
   await page.waitForFunction(() => { const v = (window as any).sendit.planner.chainUi.panels[0].plot.view; return v.view === v.goal && v.view.x[1] - v.view.x[0] > 400; });
   await ready();

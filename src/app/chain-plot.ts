@@ -392,9 +392,11 @@ export class LegPlot {
     const y = g.py(tof);
     // Where the dot is, CSS px: browser tests take hold of it there.
     this.canvas.dataset.dot = `${x.toFixed(1)},${y.toFixed(1)}`;
-    // (Zoomed away from: nothing to put a focus ring around.)
-    this.knob.style.opacity = x < PAD.l || x > PAD.l + g.pw || y < PAD.t || y > PAD.t + g.ph ? '0' : '';
-    this.knob.style.translate = `${x.toFixed(1)}px ${y.toFixed(1)}px`;
+    // Zoomed away from, the knob waits unseen at the plot's edge: farther out it would give the window more to scroll.
+    const kx = Math.max(PAD.l, Math.min(PAD.l + g.pw, x));
+    const ky = Math.max(PAD.t, Math.min(PAD.t + g.ph, y));
+    this.knob.style.opacity = kx === x && ky === y ? '' : '0';
+    this.knob.style.translate = `${kx.toFixed(1)}px ${ky.toFixed(1)}px`;
     // Same arrival date: departure + flight time is constant along this diagonal.
     c.setLineDash([5, 5]);
     c.lineWidth = 1.5;
