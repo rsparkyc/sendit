@@ -72,7 +72,7 @@ describe('what a variant’s fields do', () => {
   });
 
   it('solver: parameter by parameter, or whole when it names a strategy', () => {
-    expect(settings((l) => { l.solver = { stay: '5 days' }; }).solver).toEqual({ strategy: 'geostationary', parameters: { radius: 42164e3, stay: 5 * 86400 } });
+    expect(settings((l) => { l.solver = { stay: '5 days' }; }).solver).toEqual({ strategy: 'geostationary', parameters: { radius: 42164e3, stay: 5 * 86400, highApogee: { radius: 80_000_000, sites: ['baikonur'] } } });
     expect(settings((l) => { l.solver = { strategy: 'perigee-kicks', kicks: 2, kickDuration: '10 min' }; }).solver).toEqual({ strategy: 'perigee-kicks', parameters: { kicks: 2, kickDuration: 600 } });
     expect(problem(() => load((l) => { l.solver = { strategy: 'geostationary', stay: '5 days' }; }))).toBe('geo-from-leo.json, variant light: solver.radius: missing');
   });

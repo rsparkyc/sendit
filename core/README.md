@@ -94,7 +94,10 @@ under `core/fixtures/frozen/`, so the vectors no longer need the TypeScript to e
 - `mission-data-model3.json`: the mission data `engine-full.json`, `lambda-parity.json` and
   `core-check.json` were recorded with (physics model 3's campaign). They are checked on it: the wasm
   modules take it as a file, the native lambda from `MISSION_DATA`.
-- `engine-full-model5.json`, `lambda-parity-model5.json`: the same checks for the campaign as it
+- `mission-data-model5.json`: the mission data physics model 5 was released with.
+  `engine-full-model5.json`, `lambda-parity-model5.json` and `core-check-model5.json` are checked on it
+  (`src/fixtures/release5.ts`).
+- `engine-full-high-apogee.json`, `lambda-parity-high-apogee.json`: the same checks for the campaign as it
   is now. A new mission or variant is added to them (`scripts/add-frozen.sh`, which refuses to
   change what is there).
 - `engine-full.json`, `planner.json`, `lambda-parity.json`: the end-to-end references

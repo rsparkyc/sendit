@@ -40,15 +40,16 @@ describe.skipIf(!engine || !WIDE)('the pilot flies the campaign many times', { t
   }
 });
 
-/** Flights of each mission flown here: fixed seeds, the quick missions. */
-const QUICK: Record<string, number[]> = { 'lunar-flyby': [1, 2], 'geo-from-leo': [1], 'earth-escape': [1], 'mars-flyby': [1], 'venus-to-mercury': [1] };
+/** Flights of each mission flown here, from its own launch site or the one after the @: fixed seeds, the quick missions. */
+const QUICK: Record<string, number[]> = { 'lunar-flyby': [1, 2], 'geo-from-leo': [1], 'geo-from-leo@baikonur': [1, 2], 'earth-escape': [1], 'mars-flyby': [1], 'venus-to-mercury': [1] };
 
 describe.skipIf(!engine || !!WIDE)('the pilot wins by waiting for tracking and correcting', { timeout: 300_000 }, () => {
-  for (const [id, seeds] of Object.entries(QUICK)) {
-    it(id, async () => {
+  for (const [name, seeds] of Object.entries(QUICK)) {
+    const [id, site] = name.split('@');
+    it(name, async () => {
       const m = CAMPAIGN.find((x) => x.id === id)!;
       for (const n of seeds) {
-        const f = await flyMission(engine!, m, n);
+        const f = await flyMission(engine!, m, n, designPlan(m, site));
         expect(f.ev.objectives.filter((o) => !o.ok).map((o) => o.detail), `flight ${n}:\n${f.log.join('\n')}`).toEqual([]);
         // What the leaderboard takes: every burn flown, with its seed, to the end.
         expect(f.plan.burns.every((b) => /^[0-9a-f]{16}$/.test(b.seed ?? ''))).toBe(true);

@@ -882,8 +882,8 @@
   {
    "id": "geo-from-leo",
    "title": "Geostationary",
-   "version": 6,
-   "briefing": "Climb from a low parking orbit to geostationary orbit: {geo}, circular, within 1° of the equator, held for three revolutions, on an Ariane 5. Its hydrogen upper stage burns at the equator crossing to raise apogee; separate it there, and your satellite circularises and removes the launch-site inclination together at apogee, where the plane change is cheapest. A site near the equator pays twice: more of Earth’s rotation in the ascent, less plane to remove.",
+   "version": 7,
+   "briefing": "Climb from a low parking orbit to geostationary orbit: {geo}, circular, within 1° of the equator, held for three revolutions, on an Ariane 5. Its hydrogen upper stage burns at the equator crossing to raise apogee; separate it, and your satellite does the rest: it has to circularize and remove the launch-site inclination with the propellant it carries. A site near the equator pays twice: more of Earth’s rotation in the ascent, less plane to remove. From a site far from it, turning the plane is a large part of the satellite’s work, and a turn costs less the slower you are moving: is geostationary height the best place for it? Only Δv counts in this score; time counts only against its limit.",
    "briefingDistances": {
     "geo": {
      "kind": "radius",
@@ -977,7 +977,7 @@
     {
      "site": "vandenberg",
      "offered": false,
-     "reason": "its corridor’s lowest inclination is about 56°: removing that at apogee costs more than the Ariane’s upper stage and the satellite carry together"
+     "reason": "its corridor’s lowest inclination is about 63°: removing that takes all that the Ariane’s upper stage and the satellite carry together, or more"
     },
     {
      "site": "kourou",
@@ -991,10 +991,10 @@
     {
      "site": "baikonur",
      "offered": true,
-     "deltaV": 14504.1,
+     "deltaV": 14287.3,
      "ascentDeltaV": 9504.5,
-     "time": 302348,
-     "maxDeltaV": 15230,
+     "time": 426461,
+     "maxDeltaV": 14980,
      "maxTime": 518400
     },
     {
@@ -1037,7 +1037,7 @@
     },
     {
      "kind": "max-delta-v",
-     "max": 15230
+     "max": 14980
     },
     {
      "kind": "max-time",
@@ -1048,14 +1048,14 @@
     "deltaVRef": 13277.9,
     "deltaVWeight": 1,
     "timeRef": 316521,
-    "timeWeight": 1
+    "timeWeight": 0
    }
   },
   {
    "id": "geo-from-leo.comsat",
    "title": "Geostationary: Realistic comsat",
    "version": 2,
-   "briefing": "Take a communications satellite of real proportions to {geo}, circular, within 1° of the equator, held for three revolutions. A Soyuz sends it up to geostationary height; the rest is up to its own 425 N engine, which has to burn for more than two hours in all. One long burn can do it. But thrust far from apogee wastes propellant, so satellites often climb in steps, with a burn at each of several apogees; the coast between them is also time to measure the orbit and correct it. Only Δv counts in this score, because the propellant left over is the satellite’s working life: holding its orbit against the north-south drift takes about 50 m/s a year.",
+   "briefing": "Take a communications satellite of real proportions to {geo}, circular, within 1° of the equator, held for three revolutions. A Soyuz sends it on its way; the rest is up to its own 425 N engine, which has to burn for more than two hours in all. One long burn can do it. But thrust far from apogee wastes propellant, so satellites often climb in steps, with a burn at each of several apogees; the coast between them is also time to measure the orbit and correct it. Turning the orbit’s plane costs less the slower you are moving, so from a site far from the equator, ask whether geostationary height is the best place to turn. Only Δv counts in this score, because the propellant left over is the satellite’s working life: holding its orbit against the north-south drift takes about 50 m/s a year.",
    "briefingDistances": {
     "geo": {
      "kind": "radius",
@@ -1149,7 +1149,7 @@
     {
      "site": "vandenberg",
      "offered": false,
-     "reason": "its corridor’s lowest inclination is about 63°: removing that and circularizing takes about 2.8 km/s, more than the satellite carries"
+     "reason": "its corridor’s lowest inclination is about 63°: removing that at geostationary height takes about 2.8 km/s, more than the satellite carries"
     },
     {
      "site": "kourou",
