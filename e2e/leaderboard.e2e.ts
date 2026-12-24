@@ -166,8 +166,8 @@ test.describe.skip('phone', () => { // mobile support dropped
     await settled(page);
     await typeInto('input[title="Prograde delta-v, m/s"]', '3088');
     await settled(page);
-    const prograde = page.locator('.tuner', { has: page.locator('input[title="Prograde delta-v, m/s"]') });
-    const pad = prograde.locator('.tn-pad');
+    const prograde = page.locator('.ui-step', { has: page.locator('input[title="Prograde delta-v, m/s"]') });
+    const pad = prograde.locator('.ui-step-label');
     await pad.scrollIntoViewIfNeeded();
     const b = (await pad.boundingBox())!;
     const y = b.y + b.height / 2;
@@ -177,9 +177,13 @@ test.describe.skip('phone', () => { // mobile support dropped
     await settled(page);
     const dv = () => page.evaluate(() => (window as any).sendit.nodesOf()[0].node.dv[0]);
     expect(await dv()).toBeCloseTo(3094, 6); // 75 px = 6 medium steps of 1 m/s
+    const size = (n: string) => page.locator('.node-detail').getByRole('button', { name: n, exact: true }).tap();
     const bump = (n: string) => prograde.getByRole('button', { name: `Prograde: +${n} m/s`, exact: true });
+    await size('Coarse');
     for (let k = 0; k < 6; k++) await bump('10').tap();
+    await size('Medium');
     await bump('1').tap();
+    await size('Fine');
     await bump('0.1').tap();
     await bump('0.1').tap();
     await settled(page);

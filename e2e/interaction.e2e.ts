@@ -7,7 +7,7 @@
  * an ambiguous spot, a trajectory point), and the far-side hit test.
  * Screenshots go to test-results/interaction/ for a human to look at.
  */
-import { expect, test, type Page } from './test';
+import { expect, test, type Locator, type Page } from './test';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/interaction';
@@ -94,21 +94,16 @@ async function oneNode(page: Page): Promise<void> {
 test.describe('desktop', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test('node controls: ‹‹‹ ‹‹ ‹ [drag] › ›› ››› with 0 and ± by the value; delete, disable, enable, undo, redo', async ({ page }) => {
+  test('node controls: one line per value; delete, disable, enable, undo, redo', async ({ page }) => {
     await fresh(page);
     await oneNode(page);
-    const pro = page.locator('.tuner', { has: page.locator('input[title="Prograde delta-v, m/s"]') });
-    // Order of the step row: three decrease buttons, the drag strip, three increase buttons.
-    const order = await pro.locator('.tn-steps > *').evaluateAll((es) => es.map((e) => (e.classList.contains('tn-pad') ? 'drag' : (e.querySelector('.tn-arrows')?.textContent ?? '?'))));
-    expect(order).toEqual(['‹‹‹', '‹‹', '‹', 'drag', '›', '››', '›››']);
-    const ctl = await pro.locator('.tn-ctl > *').evaluateAll((es) => es.map((e) => e.tagName === 'INPUT' ? 'input' : e.textContent));
-    expect(ctl).toEqual(['input', '0', '±']);
-    const time = page.locator('.tuner', { has: page.locator('input.met-input') });
-    expect(await time.locator('.tn-ctl > *').count()).toBe(1);
-    expect(await time.locator('.tn-steps > .tn-pad').count()).toBe(1);
-    await expect(pro.locator('.tn-pad')).toContainText('drag');
-    // No native tooltips on the step buttons and strip (they covered the neighbors).
-    expect(await pro.locator('.tn-steps [title]').count()).toBe(0);
+    const pro = page.locator('.ui-step', { has: page.locator('input[title="Prograde delta-v, m/s"]') });
+    // One line: label, 0 and ±, the value, −, how much, +. A time has no 0 or ±.
+    const cells = (row: Locator) => row.locator('.ui-step-label, button, input, .ui-step-amount').evaluateAll((es) => es.map((e) => (e.tagName === 'INPUT' ? 'input' : e.textContent)));
+    expect(await cells(pro)).toEqual(['Prograde', '0', '±', 'input', '−', '1 m/s', '+']);
+    const time = page.locator('.ui-step', { has: page.locator('input.met-input') });
+    expect(await cells(time)).toEqual(['Time', 'input', '−', '1 min', '+']);
+    expect((await pro.boundingBox())!.height).toBeLessThanOrEqual(26);
     await page.locator('.panel.nodes').screenshot({ path: `${SHOTS}/1-node-controls-1280.png` });
 
     // ± flips the sign; a burst of step clicks is one undo step.
@@ -117,6 +112,7 @@ test.describe('desktop', () => {
     expect(await dv()).toBeCloseTo(-600, 6);
     // The burst is grouped by interaction (the pointer stays on the button), not by wall-clock time: a pause
     // longer than the 1.5 s idle window in the middle (what a loaded machine produces) still gives one step.
+    await page.locator('.node-detail').getByRole('button', { name: 'Coarse' }).click();
     for (let k = 0; k < 5; k++) {
       if (k === 2) await page.waitForTimeout(2000);
       await pro.getByRole('button', { name: 'Prograde: +10 m/s', exact: true }).click();
@@ -131,6 +127,7 @@ test.describe('desktop', () => {
 
     // Delete from the list row, then undo with Ctrl+Z (the canvas has focus, not a text field).
     const plan0 = await page.evaluate(() => JSON.stringify((window as any).sendit.store.get().plan));
+    await expect(page.getByRole('button', { name: /^(Delete|Disable) (burn|this)/ })).toHaveCount(2);
     await expect(page.getByRole('button', { name: 'Delete burn 1' })).toBeVisible();
     await page.getByRole('button', { name: 'Delete burn 1' }).click();
     expect(await nodeCount(page)).toBe(0);
@@ -146,11 +143,7 @@ test.describe('desktop', () => {
     await settled(page);
     await page.screenshot({ path: `${SHOTS}/3-undo-delete-1280.png` });
 
-    // Delete from the selected node's editor; Delete key; both undoable.
-    await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
-    await page.getByRole('button', { name: /^Delete this node/ }).click();
-    expect(await nodeCount(page)).toBe(0);
-    await page.getByRole('button', { name: /^Undo\b/ }).click();
+    // The Delete key does the same; there is one Delete button per burn, and one Disable.
     await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press('Delete');
@@ -373,14 +366,13 @@ test.describe.skip('phone', () => { // mobile support dropped
     await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
     await page.getByRole('tab', { name: 'Nodes' }).tap();
     await page.locator('.sheet-grip').tap();
-    const pro = page.locator('.tuner', { has: page.locator('input[title="Prograde delta-v, m/s"]') });
+    const pro = page.locator('.ui-step', { has: page.locator('input[title="Prograde delta-v, m/s"]') });
     await pro.scrollIntoViewIfNeeded();
-    for (const b of await pro.locator('.tn-steps > *, .tn-ctl button').all()) {
+    for (const b of await pro.locator('button').all()) {
       const r = (await b.boundingBox())!;
       expect(r.height).toBeGreaterThanOrEqual(43);
       expect(r.width).toBeGreaterThanOrEqual(40);
     }
-    await expect(pro.locator('.tn-pad')).toContainText('drag');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: `${SHOTS}/p1-node-controls-390.png` });
     // Delete from the row, Undo by tap.

@@ -186,6 +186,8 @@ test('geostationary mission, solved: every point in time follows the time-displa
   await page.setViewportSize(SIZES.desktop);
   await solveGeo(page);
   await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ t: w.store.get().plan.epoch + 2400, paused: true }); w.camera.setDistance(4e7, true); });
+  // The rest of the burn's numbers, its times among them, are under Details.
+  await page.evaluate(() => { (document.querySelector('.node-detail details') as HTMLDetailsElement).open = true; });
   await page.waitForTimeout(400);
   await audit(page, 'geo', 2400);
 });

@@ -248,35 +248,14 @@ html.touch .row.steps .btn { flex: 1 0 22%; }
 .engine span { color: var(--muted); font-size: 12px; width: 22px; }
 .engine input { width: 5.5em; }
 .engine small { color: var(--muted); }
-.node-list, .event-list { display: grid; gap: 2px; max-height: 170px; overflow-y: auto; overscroll-behavior: contain; }
-.event-list { max-height: 220px; }
-.sheet-body .node-list, .sheet-body .event-list { max-height: none; }
-.node-row, .event-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; font: 12px var(--mono); padding: 3px 5px; border-radius: 3px; cursor: pointer; border: 1px solid transparent; }
-html.touch .node-row, html.touch .event-row { min-height: 44px; padding: 8px; align-items: center; }
-.node-row:hover, .event-row:hover { background: rgba(255,255,255,0.06); }
-.node-row.selected, .event-row.selected { border-color: rgba(255, 138, 61, 0.8); background: rgba(255, 138, 61, 0.12); }
-.node-row.selected .nidx::after { content: ' ◀'; }
-.nrow-acts { margin-left: auto; display: inline-flex; gap: 4px; align-self: center; }
-.nact-btn { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
-.nact-btn.toggle { border-color: rgba(159, 198, 255, 0.6); color: #cfe0ff; }
-.nact-btn.danger { border-color: rgba(255, 110, 110, 0.7); color: #ffb3b3; background: rgba(255, 77, 77, 0.1); }
-.nact-btn.danger:hover { background: rgba(255, 77, 77, 0.25); }
-.parked-row { opacity: 0.85; border-style: dashed; border-color: var(--line); }
-.hist-group { display: inline-flex; gap: 4px; margin-left: auto; }
+.event-list { display: grid; gap: 2px; max-height: 220px; overflow-y: auto; overscroll-behavior: contain; }
+.sheet-body .event-list { max-height: none; }
+.event-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; font: 12px var(--mono); padding: 3px 5px; border-radius: 3px; cursor: pointer; border: 1px solid transparent; }
+html.touch .event-row { min-height: 44px; padding: 8px; align-items: center; }
+.event-row:hover { background: rgba(255,255,255,0.06); }
+.event-row.selected { border-color: rgba(255, 138, 61, 0.8); background: rgba(255, 138, 61, 0.12); }
 .btn:disabled { opacity: 0.4; cursor: default; }
-.node-row.invalid { border-color: rgba(255, 110, 110, 0.7); }
-.node-row.invalid .nidx::before { content: '⚠ '; }
-.nidx { color: var(--burn); font-weight: 700; }
-.nname { color: var(--fg); font-weight: 600; max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.node-name { min-width: 0; }
-.ndv { color: var(--fg); }
-.nframe, .nact, .emet { color: var(--muted); }
-.nerr { flex-basis: 100%; color: var(--bad); font: 11px system-ui, sans-serif; white-space: pre-wrap; }
-/* What “Stop relative to ground” did (or why it did nothing). */
-.ground-note { font-size: 12px; }
-.ground-note:not(.error) { color: var(--muted); }
-.node-detail { border-top: 1px solid var(--line); padding-top: 6px; display: grid; gap: 6px; }
-.node-readout, .ground-box { display: grid; gap: 1px; }
+.emet { color: var(--muted); }
 .sub { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 4px; }
 .event-row { display: grid; grid-template-columns: 82px 1fr auto; }
 .event-row .eval { grid-column: 2; color: var(--muted); font-size: 11px; }
@@ -301,32 +280,6 @@ table.burns { width: 100%; border-collapse: collapse; font: 11px var(--mono); }
 table.burns th { color: var(--muted); font-weight: 400; text-align: right; }
 table.burns td { text-align: right; padding: 1px 3px; }
 .digest { font: 11px var(--mono); color: var(--muted); word-break: break-all; }
-
-/* Tuner (tuner.ts). */
-.tuner { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 4px 6px; }
-.tn-label { color: var(--muted); font-size: 12px; }
-.tn-ctl { display: flex; align-items: center; gap: 3px; min-width: 0; }
-.tn-ctl input { flex: 1 1 5em; width: 100%; text-align: right; }
-.tn-ctl input.met-input { text-align: left; flex-basis: 9.5em; }
-.tn-steps { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(48px, 1.25fr) repeat(3, minmax(0, 1fr)); gap: 3px; }
-.tn-step { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 1px 2px; min-width: 0; line-height: 1.05; }
-.tn-arrows { font-size: 13px; letter-spacing: -1px; }
-.tn-sub { font-size: 11px; color: var(--muted); white-space: nowrap; }
-.tn-step .tn-sub > span { display: block; text-align: center; line-height: 1.1; }
-.tn-step { padding-block: 2px; }
-.tn-zero, .tn-neg { flex: none; min-width: 28px; padding: 0 6px; }
-/* Drag strip between the decrease and increase buttons: a grip with a visible "drag" label. */
-.tn-pad { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 30px; line-height: 1.05; border: 1px solid var(--accent); border-radius: 6px; color: var(--accent); cursor: ew-resize; touch-action: none; user-select: none; -webkit-user-select: none; background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.tn-pad .tn-sub { color: var(--accent); }
-.tn-grip { font-size: 13px; letter-spacing: 1px; white-space: nowrap; }
-.tn-pad:hover, .tn-pad:focus-visible { background: color-mix(in srgb, var(--accent) 22%, transparent); }
-.tn-pad.dragging { background: var(--accent); color: var(--bg, #000); }
-.tn-pad.dragging .tn-sub { color: inherit; }
-html.touch .tuner { grid-template-columns: 1fr; }
-html.touch .tn-steps { grid-column: 1; }
-html.touch .tn-step { min-height: 44px; }
-html.touch .tn-zero, html.touch .tn-neg { display: block; min-width: 44px; min-height: 44px; }
-html.touch .tn-pad { min-height: 44px; }
 
 /* Timeline. */
 .scrubber { display: flex; align-items: center; gap: 8px; padding: 4px 10px; }
@@ -572,16 +525,6 @@ html.touch .lb-site-row select { min-height: 44px; }
 .nstage { font: 700 11px var(--mono); color: #160f2a; background: var(--stage); border-radius: 3px; padding: 0 4px; align-self: center; }
 .nstage.sc { background: var(--accent); color: #062014; }
 .nstage-name { color: var(--stage); }
-.sep-row { border-style: dashed; border-color: rgba(63, 208, 192, 0.45); }
-.sep-row .sep-icon, .sep-row .nsep { color: var(--sep); font-weight: 700; }
-.sep-row.selected { border-color: var(--sep); background: rgba(63, 208, 192, 0.12); }
-.sep-row.selected .nidx::after { content: ' ◀'; }
-.sep-offer-row { display: flex; padding: 1px 0 3px 22px; }
-.sep-offer { border-color: rgba(63, 208, 192, 0.6); color: var(--sep); }
-.sep-offer.empty { background: rgba(63, 208, 192, 0.16); font-weight: 700; }
-.sep-add { border-color: rgba(63, 208, 192, 0.6); color: var(--sep); }
-html.touch .sep-offer, html.touch .sep-add { min-height: 44px; }
-.sep-detail { border-left: 3px solid var(--sep); padding-left: 6px; margin-top: 6px; }
 .tick.sep { background: var(--sep); width: 3px; height: 14px; top: -3px; margin-left: -1px; cursor: ew-resize; touch-action: none; pointer-events: auto; z-index: 2; }
 .tick.sep::before { content: ''; position: absolute; left: -12px; right: -12px; top: -10px; bottom: -10px; }
 html.touch .tick.sep::before { left: -20px; right: -20px; top: -16px; bottom: -16px; }
@@ -650,7 +593,6 @@ html.touch .orbit-body { min-height: 44px; }
 .orbit-note { margin-top: 6px; }
 .tb-met { background: none; border: 0; border-bottom: 1px dashed var(--line); font: inherit; cursor: pointer; padding: 0 2px; }
 html.touch .tb-met { min-height: 44px; min-width: 44px; }
-.node-time-other { color: var(--muted); font: 11px var(--mono); }
 .scrub-met { background: none; border: 0; border-bottom: 1px dashed var(--line); color: inherit; font: inherit; cursor: pointer; }
 html.touch .scrub-met { min-height: 44px; }
 
@@ -740,27 +682,6 @@ html.touch .fctl input.date-input { font-size: 16px; }
 /* Outside wide mode the cost line stays one line (it is sticky over the charts); its detail is in the title and the wide column. */
 #hud:not([data-mode="wide"]) .launch-cost .lc-ref { display: none; }
 
-/* Nodes panel holds still while a replay recomputes (editor-ui.ts NodesPanel): rows are kept and
-   updated in place; each field has a fixed width so changing digits never re-wraps a row; replay
-   values keep their last value, dimmed, while a new replay is pending; readout lines stay one line. */
-/* The panel's grids get a column that is the panel's width, not their content's: with the default (auto) column a
-   readout line wider than the panel (white-space: nowrap) widened every row to its own width, clipped by the dock,
-   and the tuners' buttons then resized whenever that line's text changed ("flown …" while a replay is pending, #117). */
-.nodes .sec-body, .nodes .node-detail, .nodes .node-readout { grid-template-columns: minmax(0, 1fr); }
-.node-list .node-row > .nmet { min-width: 14ch; }
-.node-list .node-row > .ndv { min-width: 12ch; text-align: right; }
-.node-list .node-row > .nact { min-width: 17ch; }
-.node-list .node-row > .ndrops { min-width: 24ch; }
-.node-list .node-row > .nchip:empty, .node-list .nerr[hidden] { display: none; }
-.node-row, .node-readout, .tuner input { font-variant-numeric: tabular-nums; }
-.nact.stale, .node-readout .kv.stale b, .ground-box .kv.stale b { opacity: 0.55; transition: opacity 0.15s; }
-.node-readout .kv b, .ground-box .kv b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-/* Two calendar times don't fit beside their label: the second goes under the first. */
-.node-readout .kv.span-time b { white-space: normal; overflow: visible; }
-.node-readout .kv.span-time b > span { white-space: nowrap; }
-.node-readout .kv.span-time > span { flex: none; }
-.node-readout .kv > span, .ground-box .kv > span { flex: none; }
-.node-readout .kv[hidden] { display: none; }
 /* Desktop status line: its width no longer follows its text (which changes while a replay runs), so the
    Credits link and "?" never wrap or move; the key number ellipsizes (full text in its tooltip). */
 #hud[data-mode="wide"] .topbar { flex-wrap: nowrap; }
@@ -835,7 +756,6 @@ html.touch .fctl input.date-input { font-size: 16px; }
 .obj-projected .done { color: var(--accent); }
 .obj-projected { list-style: none; color: var(--muted); font-size: 12px; }
 .obj .mark.dim, .evidence-list .mark.dim { opacity: 0.55; }
-.node-row.flown .nidx { color: #7dff9a; }
 .burns tr.ahead td { color: var(--muted); }
 
 /* A marker on the part of a dragged line that is still an edit old (main.ts rebuildMarkers). The delay keeps it steady while previews restart. */

@@ -21,6 +21,7 @@ import type { TrajectoryEvent } from './mission-layer';
 import './style.css';
 import './window.css';
 import './planner.css';
+import './nodes.css';
 import { deriveMeta } from './body-meta';
 import { OrbitCamera } from './camera';
 import { Editor } from './editor';
