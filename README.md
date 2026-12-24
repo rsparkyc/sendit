@@ -1374,7 +1374,7 @@ separate decision; nothing in the release does it.
 
 #### Release: geostationary by way of a higher apogee (`geo-from-leo` 7)
 
-Issue #252. From a launch site far from the equator, most of the work of reaching geostationary orbit is turning the plane, and that takes less
+Issue #252. From a launch site far from the equator, turning the plane is a large part of the satellite's work, and it takes less
 delta-v at a higher apogee, where the satellite is slower, even with the third burn that brings apogee down again. Physics stays at model 5.
 
 | `geo-from-leo` | version 6 | version 7 |
