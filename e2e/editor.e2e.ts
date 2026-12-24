@@ -353,7 +353,7 @@ test('a link from a launch site that was removed opens with a notice, and flies 
   // As shared by the release before (physics model 4), when the equatorial reference site was one of the sites.
   const m = CAMPAIGN.find((x) => x.id === 'lunar-flyby')!;
   const plan = initialMissionPlan(m, WORLD_FINGERPRINT);
-  const burn = { start: 3000, duration: 60, stage: 2, engine: 0, direction: [1, 0, 0], frame: { kind: 'orbital', body: 'earth' } } as const;
+  const burn = { start: 3000, duration: 60, stage: 1, engine: 0, direction: [1, 0, 0], frame: { kind: 'orbital', body: 'earth' } } as const;
   const old = { ...plan, model: 4, start: { ...plan.start, site: 'equator' }, burns: [burn] } as unknown as MissionPlan;
   await page.goto(`${BASE}/#m=lunar-flyby&p=${encodePlan(old)}`);
   await expect(page.locator('.notice').filter({ hasText: 'launch site that was removed from the game' })).toBeVisible();
