@@ -75,6 +75,7 @@ import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
 import { PlannerWindow } from './planner-ui';
 import { ReplayClient } from './replay-client';
+import { plansPart, validPart } from './replay-trim';
 import { COAST_LEG, LEG_REVS, bestEstimate, brightEnd, cutSamples, flownOpacity, positionSpread, revolutionTimes, spreadOf, legRings, legsFrom, splitFlight, splitPath, vertexAt, type BandLeg, type PathSplit } from './ahead';
 import { coreReports } from './core-report';
 import { SceneView, UNIT } from './scene';
@@ -848,6 +849,20 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
 /** The hash the app last read or wrote; anything else in the address bar is a navigation still to be handled. */
 let knownHash = location.hash;
 
+/** The events and crossings the timeline last drew its marks from. */
+let timelineMarks: [unknown, unknown] = [null, null];
+
+/** A burn is gone from the plan: of the flight shown, only what holds without it stays until the edited plan's replay is here (#134). */
+function burnDropped(): void {
+  replayClient.invalidate();
+  lastFullReplay = null;
+  const s = store.get();
+  const v = s.replay && validPart(s.replay, s.ahead, s.plan);
+  // (The coast "if the engine shut down now" of a burn that is firing has none of the later burns in it.)
+  store.set({ replay: v?.replay ?? null, ahead: v?.ahead ?? null, cut: v && s.cut && { ...s.cut, plan: s.plan }, spread: null, replayStatus: 'running' });
+  burnGone = true;
+}
+
 function planChanged(): void {
   const s = store.get();
   if (errorCount(planErrors(s.plan)) === 0) {
@@ -947,7 +962,10 @@ store.subscribe((s, p) => {
     const met = Math.max(simulationStartOffset(s.plan.start), Math.min(s.plan.duration, s.t - p.plan.epoch));
     store.set({ t: s.plan.epoch + met, loadingTarget: s.plan.epoch + met });
   }
-  if (s.plan !== p.plan || s.missionId !== p.missionId) planChanged();
+  if (s.plan !== p.plan || s.missionId !== p.missionId) {
+    if (s.missionId === p.missionId && s.plan.burns.length < p.plan.burns.length) burnDropped();
+    planChanged();
+  }
   else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.aims !== p.aims) saveSoon();
   if (s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround) markersDirty = true;
   if (s.selectedEvent !== p.selectedEvent || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation) markersDirty = true;
@@ -1633,8 +1651,8 @@ let trajectoryDirty = false;
 let trajectoryCoverage = -1;
 let trajectoryClipped = false;
 let trajectoryPathCache: FramePath | null = null;
-/** What a path was made from: the flight, the frame, the plan's epoch (the frames' poles) and the ephemeris there was. */
-interface PathSource { trajectory: Trajectory; frame: FrameSpec; epoch: number; coverage: number }
+/** What a path was made from: the flight (null: only part of one is left, see cutTrajectory) and its plan, the frame, the plan's epoch (the frames' poles) and the ephemeris there was. */
+interface PathSource { trajectory: Trajectory | null; plan: MissionPlan; frame: FrameSpec; epoch: number; coverage: number }
 /** What trajectoryPathCache was made from. */
 let pathSource: PathSource | null = null;
 /**
@@ -1649,6 +1667,10 @@ let pathJob: { job: SlicedJob<FramePath>; source: PathSource; t0: number } | nul
 const FIRST_SLICE_MS = 40;
 const SLICE_MS = 10;
 /** The path or the crossings of the flight shown are not all on the map yet. */
+/** A burn has been deleted: what the map still shows of a flight through it goes in the next frame, though the new line and nodes may take longer (#134). */
+let burnGone = false;
+/** Tests: keep the path, or the crossings, from being worked out, as if they took forever. */
+let linesHeld: 'path' | 'nodes' | null = null;
 const linesPending = (): boolean => trajectoryDirty || pathJob !== null || crossingsDirty || crossingWork !== null;
 let markersDirty = true;
 
@@ -1823,15 +1845,17 @@ function clearTrajectory(): void {
 
 /** Rebuild the trajectory, burn arcs and markers in the current frame: at once, or (pathJob) over the next frames if that takes past `deadline`. */
 function rebuildTrajectory(frame: FrameSpec, deadline: number): void {
-  if (!bestEstimate(store.get()) || !trajectory || trajectory.n < 2) {
+  const r = bestEstimate(store.get());
+  if (!r || !trajectory || trajectory.n < 2) {
     pathJob = null;
     trajectoryCoverage = coverageVersion;
     bandDirty = true;
     legBright.clear();
     clearTrajectory();
+    crossingsDirty = true; // no flight, no nodes
     return;
   }
-  const source: PathSource = { trajectory, frame, epoch: store.get().plan.epoch, coverage: coverageVersion };
+  const source: PathSource = { trajectory, plan: r.plan, frame, epoch: store.get().plan.epoch, coverage: coverageVersion };
   const same = (x: PathSource) => x.trajectory === source.trajectory && x.frame === frame && x.epoch === source.epoch;
   // Only how the line is drawn has changed: the path itself is there already, or on its way.
   if (trajectoryPathCache && pathSource && same(pathSource) && (!trajectoryClipped || pathSource.coverage === coverageVersion)) {
@@ -1848,24 +1872,45 @@ function rebuildTrajectory(frame: FrameSpec, deadline: number): void {
     rebuildMarkers(frame);
     return;
   }
-  // A line drawn in another frame must not stay in this one (as in invalidatePaths).
-  if (pathSource && pathSource.frame !== frame) {
-    clearTrajectory();
-    scene.setBand(null);
-    bandShown = null;
+  // A line drawn in another frame must not stay in this one (as in invalidatePaths), nor what a deleted burn led to.
+  if (pathSource && pathSource.frame !== frame) clearShown();
+  else if (burnGone) {
+    cutTrajectory(frame, r.plan);
+    rebuildMarkers(frame);
+    return;
   }
   markersDirty = true; // next frame
+}
+/** Take the line and its band off the map while the new ones are being made. */
+function clearShown(): void {
+  clearTrajectory();
+  scene.setBand(null);
+  bandShown = null;
+  if (cutShown(store.get())) cutDraw = null; // the purple line went too: drawCut draws it again
+}
+/** Of the line on the map, keep only the stretch that plan `next` flies too. */
+function cutTrajectory(frame: FrameSpec, next: MissionPlan): void {
+  const path = trajectoryPathCache;
+  const source = pathSource;
+  clearShown();
+  const part = source && plansPart(source.plan, next);
+  if (!path || !source || !part) return;
+  const last = vertexAt(path.times, next.epoch + part.t);
+  if (last < 1) return;
+  pathSource = { ...source, trajectory: null, plan: next };
+  drawTrajectory(frame, { points: path.points.subarray(0, 3 * last + 3), times: path.times.subarray(0, last + 1) });
 }
 
 /** Work on the path until `deadline`, and draw it once it is done (true). */
 function stepTrajectory(deadline: number): boolean {
+  if (linesHeld === 'path') return false;
   const work = pathJob!;
   const path = work.job.step(deadline);
   if (!path) return false;
   pathJob = null;
   pathSource = work.source;
   trajectoryCoverage = work.source.coverage;
-  trajectoryClipped = path.times.length < work.source.trajectory.n;
+  trajectoryClipped = path.times.length < work.source.trajectory!.n;
   if (work.source.coverage !== coverageVersion) markersDirty = true;
   drawTrajectory(work.source.frame, path);
   return true;
@@ -2158,13 +2203,27 @@ function nodeCenter(): number {
 let crossingWork: { job: SlicedJob<PlacedCrossings>; done: (x: PlacedCrossings) => void } | null = null;
 /** The frame crossingPos is in. */
 let crossingFrame: FrameSpec | null = null;
+/** The plan whose flight's they are. */
+let crossingPlan: MissionPlan | null = null;
 function clearCrossings(): void {
   crossings = [];
   crossingPos = [];
   locksDirty = true;
 }
+/** Of the crossings on the map, keep only those that the plan now shown flies through too (a burn was deleted). */
+function cutCrossings(): void {
+  const next = bestEstimate(store.get())?.plan;
+  const part = next && crossingPlan && plansPart(crossingPlan, next);
+  if (!next || !part) return clearCrossings();
+  const n = crossings.filter((c) => c.t <= next.epoch + part.t).length;
+  crossings = crossings.slice(0, n);
+  crossingPos = crossingPos.slice(0, n);
+  crossingPlan = next;
+  locksDirty = true;
+}
 /** Work on the crossings until `deadline`; the new ones replace the old once all are there. */
 function stepCrossings(deadline: number): void {
+  if (linesHeld === 'nodes') return;
   const x = crossingWork!.job.step(deadline);
   if (!x) return;
   const { done } = crossingWork!;
@@ -2220,11 +2279,11 @@ function computeCrossings(deadline: number): void {
     crossings = x.crossings;
     crossingPos = x.pos;
     crossingFrame = frame;
+    crossingPlan = r.plan;
     crossingLabel = label;
     locksDirty = true;
-    if (viewSettings.showNodes) eventsPanel.setCrossings(crossings, r.plan.epoch, crossingLabel);
     nodeSummaryCenter = BODIES[center].name;
-    nodeSummary();
+    listCrossings();
   };
   crossingWork = { job: crossingsJob(tr.n, sampleAt, place), done };
   stepCrossings(deadline);
@@ -2232,6 +2291,11 @@ function computeCrossings(deadline: number): void {
   if (crossingWork && (crossingFrame !== frame || crossingLabel !== label)) clearCrossings();
 }
 let nodeSummaryCenter = '';
+/** The crossings in the Events tab and View. */
+function listCrossings(): void {
+  if (viewSettings.showNodes) eventsPanel.setCrossings(crossings, store.get().plan.epoch, crossingLabel);
+  nodeSummary();
+}
 /** The node-crossing summary in View: its "next" crossing follows the time cursor. */
 function nodeSummary(): void {
   const s = store.get();
@@ -3078,11 +3142,19 @@ function tick(now: number): void {
         items.push({ key: 'now', text: 'Now', color: '#7dff9a', priority: 960, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: 'marker now', title: 'Where the flight is now: everything before it has been flown. Tap to bring the time cursor back here.', occluded: on && behindBody(nowFrame, 0), t: nowT(s) });
       }
     }
+if (burnGone) cutCrossings();
     if (pathJob) {
       // The new flight's nodes come after its line; until then the old ones stay, unless they were placed in another frame.
       if (crossings.length && crossingFrame !== frame) clearCrossings();
     } else if (crossingsDirty) computeCrossings(sliceEnd(started ? FIRST_SLICE_MS : SLICE_MS));
     else if (crossingWork) stepCrossings(sliceEnd(SLICE_MS));
+    if (burnGone && (pathJob || crossingWork)) listCrossings();
+    burnGone = false;
+    // The timeline drew itself when the flight arrived, before its events and crossings were worked out (#134: it kept a deleted burn's).
+    if ((timelineMarks[0] !== listed || timelineMarks[1] !== crossings) && dragPreview.burn === null) {
+      timelineMarks = [listed, crossings];
+      timeline.refresh();
+    }
     if (locksDirty) resolveLocks(frame); // which points are locked
     updateApsides(t);
     drawGhost(frame);
@@ -3252,6 +3324,13 @@ Object.assign(window, {
     /** Paused: the coast drawn while a burn fires is exactly now's. */
     cutSettled: () => { const s = store.get(), c = cutShown(s); return firingBurn(s) === null || (!!c?.banded && cutDrawn() && Math.abs(c.t - nowMet(s)) < 1e-3); },
     pathShown: () => pathShown,
+    /** The flight's line on the map (absolute s, points in the frame, burn arcs), and whether it or the nodes are still being worked out; `hold` keeps them so. */
+    lines: {
+      hold: (what: 'path' | 'nodes' | null): void => { linesHeld = what; viewDirty = true; },
+      pending: () => linesPending(),
+      path: () => trajectoryPathCache,
+      arcs: () => (trajectoryPathCache ? arcTimes : []),
+    },
     /** Whether the flight drawn is the current plan's (after a burn fires or a rewind, it is flown again), its line and nodes all there. */
     aheadSettled: () => flightSettled() && replayClient.idle && !trackingBehind() && !linesPending(),
     /** Whether the band of the flight drawn is there too, whole. */
