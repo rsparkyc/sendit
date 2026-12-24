@@ -125,17 +125,17 @@ async function replayClosest(page: Page, body: string): Promise<number> {
 /** Chart facts from the page: selection (dates, C3), cell spacing, and a screen box around a date pair. */
 async function chartState(page: Page, padDays = 0) {
   return page.evaluate((padDays) => {
-    const ch = (window as any).sendit.planner.chart;
-    const g = ch.data;
-    const { dep, arr, c3 } = ch.chosen;
+    const { chart: ch, grid: g, chosen } = (window as any).sendit.planner;
+    const { dep, arr, c3 } = chosen;
     const G = ch.geom();
     const r = ch.canvas.getBoundingClientRect();
     const d = padDays * 86400;
+    const { x, y } = ch.view;
     return {
       dep, arr, c3: c3 / 1e6,
       depStep: (g.depTimes[g.nDep - 1] - g.depTimes[0]) / (g.nDep - 1) / 86400,
-      at: { x: r.left + G.xOf(dep), y: r.top + G.yOf(arr) },
-      box: { x0: r.left + G.xOf(Math.max(G.t0x, dep - d)), y0: r.top + G.yOf(Math.min(G.t1y, arr + d)), x1: r.left + G.xOf(Math.min(G.t1x, dep + d)), y1: r.top + G.yOf(Math.max(G.t0y, arr - d)) },
+      at: { x: r.left + G.px(dep), y: r.top + G.py(arr) },
+      box: { x0: r.left + G.px(Math.max(x[0], dep - d)), y0: r.top + G.py(Math.min(y[1], arr + d)), x1: r.left + G.px(Math.min(x[1], dep + d)), y1: r.top + G.py(Math.max(y[0], arr - d)) },
       inputs: [...document.querySelectorAll('.planner .pl-pane:not(.pl-chain) input[type="date"]')].map((e) => (e as HTMLInputElement).value),
     };
   }, padDays);
@@ -321,7 +321,7 @@ const plotsReady = (pl: Locator) => expect(pl.locator('.pl-legplots')).toHaveAtt
 
 /** Take the dot of leg `k`'s plot and drag it by (dx, dy) CSS px. */
 async function dragDot(page: Page, k: number, dx: number, dy: number): Promise<void> {
-  const cv = page.locator(`canvas[title="Leg ${k} porkchop plot"]`);
+  const cv = page.locator(`.pl-plot[data-plot="leg-${k}"] .pl-canvas`);
   await cv.scrollIntoViewIfNeeded();
   const b = (await cv.boundingBox())!;
   const [x, y] = (await cv.getAttribute('data-dot'))!.split(',').map(Number);
@@ -338,7 +338,7 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   const pl = page.locator('.planner');
   await pl.getByRole('tab', { name: 'Flyby chain' }).click();
   // Default Earth → Venus → Earth: two legs, two plots. Build Earth → Venus → Mars → Jupiter from chips, no typing.
-  const plots = pl.locator('canvas.pl-legplot');
+  const plots = pl.locator('.pl-legplots .pl-canvas');
   await expect(pl.locator('.pl-stop')).toHaveCount(3);
   await expect(plots).toHaveCount(2);
   await plotsReady(pl);
@@ -426,7 +426,7 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   await plotsReady(pl);
   await plots.first().scrollIntoViewIfNeeded();
   await plots.first().hover({ position: { x: 200, y: 100 } });
-  await expect(pl.locator('.pl-leg-read').first()).toContainText(/Leave \d{4}-\d\d-\d\d, \d+ days, arrive \d{4}-\d\d-\d\d: (chain [\d.]+ km\/s|no chain)/);
+  await expect(pl.locator('.pl-legplots .pl-tip').first()).toHaveText(/^\d{4}-\d\d-\d\d → \d{4}-\d\d-\d\d\d+ days(Whole chain [\d.]+ km\/s|No chain)/);
   // Color: the whole chain on one scale, or each leg alone with the free-flyby line.
   await expect(pl.locator('.pl-plot-key')).toContainText('Whole chain');
   await pl.getByRole('button', { name: 'This leg only' }).click();
@@ -529,7 +529,7 @@ test('flyby chain: square plots at every width, and no body name cut off', async
   await pl.getByRole('tab', { name: 'Flyby chain' }).click();
   // Enough stops to wrap, inner planets only: an outer one has the page load decades of planet positions.
   for (const b of ['Mercury', 'Venus', 'Earth', 'Mars', 'Earth']) await pl.getByRole('button', { name: `Add ${b} to the end of the chain` }).click();
-  await expect(pl.locator('canvas.pl-legplot')).toHaveCount(7);
+  await expect(pl.locator('.pl-legplots .pl-canvas')).toHaveCount(7);
   // The planner is a window: its own width is what the layout goes by, down to its smallest.
   for (const width of [340, 460, 700, 1000, 1500]) {
     // Sizes are layout alone: no need to wait for the plots to be drawn.
@@ -542,7 +542,7 @@ test('flyby chain: square plots at every width, and no body name cut off', async
     expect(Math.abs((await pl.boundingBox())!.width - width)).toBeLessThan(4);
     const m = await pl.evaluate((root) => ({
       // The plotting area is the box inside the axis labels' padding.
-      plots: [...root.querySelectorAll('.pl-plot-box')].map((b) => { const s = getComputedStyle(b); return [parseFloat(s.width), parseFloat(s.height)]; }),
+      plots: [...root.querySelectorAll('.pl-legplots .pl-plot')].map((b) => { const s = getComputedStyle(b); return [parseFloat(s.width), parseFloat(s.height)]; }),
       // A picker's own best width fits its longest name.
       pickers: [...root.querySelectorAll<HTMLSelectElement>('.pl-stop select')].map((e) => {
         const c = e.cloneNode(true) as HTMLSelectElement;
@@ -582,7 +582,7 @@ test('flyby chain: Earth → Venus → Earth → Earth with a resonant return an
   await pl.locator('select[title="Leg 3 resonance"]').selectOption('1:1');
   // The return date is set by the resonance: no plot or date for that leg, only its own panel.
   await expect(pl.locator('input[title="Stop 4 date"]')).toBeDisabled();
-  await expect(pl.locator('canvas.pl-legplot')).toHaveCount(2);
+  await expect(pl.locator('.pl-legplots .pl-canvas')).toHaveCount(2);
   await expect(pl.locator('.pl-legplot-card[data-kind="resonant"][data-leg="3"]')).toContainText('No plot');
   await unfold(pl, 'Budget, colors and search');
   await pl.getByRole('button', { name: 'Check these dates' }).click();
@@ -619,12 +619,12 @@ test('flyby chain: Earth → Venus → Earth → Earth with a resonant return an
   await expect(pl.locator('.pl-legs tr[data-leg="3"]')).toContainText(/1 rev \+ \d+° .*(left|right) branch/, { timeout: 60_000 });
   await expect(pl.locator('svg.pl-chain-map path.pl-leg[data-kind="multirev"]')).toHaveCount(1);
   // A leg with revolutions has a plot again.
-  await expect(pl.locator('canvas.pl-legplot')).toHaveCount(3);
+  await expect(pl.locator('.pl-legplots .pl-canvas')).toHaveCount(3);
   await plotsReady(pl);
   // Resonant again, with Mars after it: moving the flyby after the return moves the return as a block and stretches leg 2.
   await pl.locator('select[title="Leg 3 way round"]').selectOption('resonant');
   await pl.getByRole('button', { name: 'Add Mars to the end of the chain' }).click();
-  await expect(pl.locator('canvas.pl-legplot')).toHaveCount(3);
+  await expect(pl.locator('.pl-legplots .pl-canvas')).toHaveCount(3);
   await plotsReady(pl);
   const dates = () => Promise.all([1, 2, 3, 4, 5].map(async (i) => Date.parse(await pl.locator(`input[title="Stop ${i} date"]`).inputValue()) / 86400e3));
   const was = await dates();

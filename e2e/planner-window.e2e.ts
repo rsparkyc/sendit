@@ -53,7 +53,7 @@ for (const [w, h] of [[1600, 1000], [1280, 720]]) {
     expect(b.width * b.height).toBeLessThan(0.35 * w * h);
     // No backdrop: the map itself is what is under the pointer beside the window.
     expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, [center + 150, h / 2 + 100])).toBe('view');
-    const plot = (await pl.locator('.pl-canvas').boundingBox())!;
+    const plot = (await pl.locator('.pl-transfer .pl-canvas').boundingBox())!;
     const insert = (await pl.getByRole('button', { name: 'Insert departure burn' }).boundingBox())!;
     expect(plot.y + plot.height).toBeLessThanOrEqual(insert.y);
     expect(insert.y + insert.height).toBeLessThanOrEqual(b.y + b.height);
@@ -159,7 +159,7 @@ test('Escape: gives up a zoom box, leaves a field, clears a selection on the map
   await pl.getByRole('button', { name: 'Compute porkchop' }).click();
   await expect(pl.locator('.pl-status')).toContainText('transfers in', { timeout: 60_000 });
   const status = await pl.locator('.pl-status').textContent();
-  const c = (await pl.locator('.pl-canvas').boundingBox())!;
+  const c = (await pl.locator('.pl-transfer .pl-canvas').boundingBox())!;
   await page.mouse.move(c.x + 120, c.y + 60);
   await page.mouse.down();
   await page.mouse.move(c.x + 220, c.y + 140, { steps: 5 });
