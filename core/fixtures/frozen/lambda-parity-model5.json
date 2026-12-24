@@ -360,7 +360,7 @@
    "version": "6",
    "site": "cape-canaveral",
    "result": {
-    "score": 10046,
+    "score": 10148,
     "deltaV": 13744.6,
     "missionTime": 302490,
     "digest": "942ecddb39daffb0"
@@ -377,7 +377,7 @@
    },
    "ranks": {
     "combined": {
-     "score": 10046,
+     "score": 10148,
      "deltaV": 13744.6,
      "missionTime": 302490,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -385,7 +385,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 10046,
+     "score": 10148,
      "deltaV": 13744.6,
      "missionTime": 302490,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -393,7 +393,7 @@
      "rank": 1
     },
     "time": {
-     "score": 10046,
+     "score": 10148,
      "deltaV": 13744.6,
      "missionTime": 302490,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -408,7 +408,7 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 10046,
+     "score": 10148,
      "deltaV": 13744.6,
      "missionTime": 302490,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -416,7 +416,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 10046,
+     "score": 10148,
      "deltaV": 13744.6,
      "missionTime": 302490,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -424,7 +424,7 @@
      "rank": 1
     },
     "time": {
-     "score": 10046,
+     "score": 10148,
      "deltaV": 13744.6,
      "missionTime": 302490,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -442,7 +442,7 @@
    "version": "6",
    "site": "kourou",
    "result": {
-    "score": 9895,
+    "score": 10000,
     "deltaV": 13302.1,
     "missionTime": 322646,
     "digest": "8307ec11f1774ad1"
@@ -459,7 +459,7 @@
    },
    "ranks": {
     "combined": {
-     "score": 9895,
+     "score": 10000,
      "deltaV": 13302.1,
      "missionTime": 322646,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -467,7 +467,7 @@
      "rank": 2
     },
     "deltaV": {
-     "score": 9895,
+     "score": 10000,
      "deltaV": 13302.1,
      "missionTime": 322646,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -475,7 +475,7 @@
      "rank": 1
     },
     "time": {
-     "score": 9895,
+     "score": 10000,
      "deltaV": 13302.1,
      "missionTime": 322646,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -490,7 +490,7 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9895,
+     "score": 10000,
      "deltaV": 13302.1,
      "missionTime": 322646,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -498,7 +498,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 9895,
+     "score": 10000,
      "deltaV": 13302.1,
      "missionTime": 322646,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -506,7 +506,7 @@
      "rank": 1
     },
     "time": {
-     "score": 9895,
+     "score": 10000,
      "deltaV": 13302.1,
      "missionTime": 322646,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -517,17 +517,17 @@
   }
  },
  {
-  "name": "geo-from-leo/baikonur",
+  "name": "geo-from-leo: numeric version",
   "status": 200,
   "body": {
    "mission": "geo-from-leo",
    "version": "6",
-   "site": "baikonur",
+   "site": "kourou",
    "result": {
-    "score": 9767,
-    "deltaV": 14504.1,
-    "missionTime": 302348,
-    "digest": "5b4e4a4a89c1959f"
+    "score": 10000,
+    "deltaV": 13302.1,
+    "missionTime": 322646,
+    "digest": "8307ec11f1774ad1"
    },
    "improved": {
     "combined": true,
@@ -541,274 +541,28 @@
    },
    "ranks": {
     "combined": {
-     "score": 9767,
-     "deltaV": 14504.1,
-     "missionTime": 302348,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 3
-    },
-    "deltaV": {
-     "score": 9767,
-     "deltaV": 14504.1,
-     "missionTime": 302348,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 3
-    },
-    "time": {
-     "score": 9767,
-     "deltaV": 14504.1,
-     "missionTime": 302348,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 1
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 9767,
-     "deltaV": 14504.1,
-     "missionTime": 302348,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 9767,
-     "deltaV": 14504.1,
-     "missionTime": 302348,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 1
-    },
-    "time": {
-     "score": 9767,
-     "deltaV": 14504.1,
-     "missionTime": 302348,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "geo-from-leo/tanegashima",
-  "status": 200,
-  "body": {
-   "mission": "geo-from-leo",
-   "version": "6",
-   "site": "tanegashima",
-   "result": {
-    "score": 9704,
-    "deltaV": 13783.1,
-    "missionTime": 323749,
-    "digest": "ef2388052cb4ac86"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "b4ecs",
-    "pid": "63529ba8e0cb4e45"
-   },
-   "ranks": {
-    "combined": {
-     "score": 9704,
-     "deltaV": 13783.1,
-     "missionTime": 323749,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 4
-    },
-    "deltaV": {
-     "score": 9704,
-     "deltaV": 13783.1,
-     "missionTime": 323749,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 3
-    },
-    "time": {
-     "score": 9704,
-     "deltaV": 13783.1,
-     "missionTime": 323749,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 4
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 9704,
-     "deltaV": 13783.1,
-     "missionTime": 323749,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 9704,
-     "deltaV": 13783.1,
-     "missionTime": 323749,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 1
-    },
-    "time": {
-     "score": 9704,
-     "deltaV": 13783.1,
-     "missionTime": 323749,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "geo-from-leo/mahia",
-  "status": 200,
-  "body": {
-   "mission": "geo-from-leo",
-   "version": "6",
-   "site": "mahia",
-   "result": {
-    "score": 10245,
-    "deltaV": 14086.9,
-    "missionTime": 282049,
-    "digest": "3651d3076c1a6fb7"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "waf7g",
-    "pid": "7383e6435987909c"
-   },
-   "ranks": {
-    "combined": {
-     "score": 10245,
-     "deltaV": 14086.9,
-     "missionTime": 282049,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 10245,
-     "deltaV": 14086.9,
-     "missionTime": 282049,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 4
-    },
-    "time": {
-     "score": 10245,
-     "deltaV": 14086.9,
-     "missionTime": 282049,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 10245,
-     "deltaV": 14086.9,
-     "missionTime": 282049,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 10245,
-     "deltaV": 14086.9,
-     "missionTime": 282049,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    },
-    "time": {
-     "score": 10245,
-     "deltaV": 14086.9,
-     "missionTime": 282049,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "geo-from-leo/equator",
-  "status": 200,
-  "body": {
-   "mission": "geo-from-leo",
-   "version": "6",
-   "site": "equator",
-   "result": {
-    "score": 10000,
-    "deltaV": 13277.9,
-    "missionTime": 316521,
-    "digest": "c55f5c717088535f"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "3pzkf",
-    "pid": "f01232d07ec8a651"
-   },
-   "ranks": {
-    "combined": {
      "score": 10000,
-     "deltaV": 13277.9,
-     "missionTime": 316521,
+     "deltaV": 13302.1,
+     "missionTime": 322646,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 3
+     "site": "kourou",
+     "rank": 2
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 13277.9,
-     "missionTime": 316521,
+     "deltaV": 13302.1,
+     "missionTime": 322646,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "kourou",
      "rank": 1
     },
     "time": {
      "score": 10000,
-     "deltaV": 13277.9,
-     "missionTime": 316521,
+     "deltaV": 13302.1,
+     "missionTime": 322646,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 4
+     "site": "kourou",
+     "rank": 2
     }
    },
    "siteImproved": {
@@ -819,108 +573,26 @@
    "siteRanks": {
     "combined": {
      "score": 10000,
-     "deltaV": 13277.9,
-     "missionTime": 316521,
+     "deltaV": 13302.1,
+     "missionTime": 322646,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "kourou",
      "rank": 1
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 13277.9,
-     "missionTime": 316521,
+     "deltaV": 13302.1,
+     "missionTime": 322646,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "kourou",
      "rank": 1
     },
     "time": {
      "score": 10000,
-     "deltaV": 13277.9,
-     "missionTime": 316521,
+     "deltaV": 13302.1,
+     "missionTime": 322646,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "geo-from-leo: numeric version",
-  "status": 200,
-  "body": {
-   "mission": "geo-from-leo",
-   "version": "6",
-   "site": "equator",
-   "result": {
-    "score": 10000,
-    "deltaV": 13277.9,
-    "missionTime": 316521,
-    "digest": "c55f5c717088535f"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "4gpvw",
-    "pid": "eddd27fe33a19117"
-   },
-   "ranks": {
-    "combined": {
-     "score": 10000,
-     "deltaV": 13277.9,
-     "missionTime": 316521,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 3
-    },
-    "deltaV": {
-     "score": 10000,
-     "deltaV": 13277.9,
-     "missionTime": 316521,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "time": {
-     "score": 10000,
-     "deltaV": 13277.9,
-     "missionTime": 316521,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 4
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 10000,
-     "deltaV": 13277.9,
-     "missionTime": 316521,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 10000,
-     "deltaV": 13277.9,
-     "missionTime": 316521,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "time": {
-     "score": 10000,
-     "deltaV": 13277.9,
-     "missionTime": 316521,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "kourou",
      "rank": 1
     }
    }
@@ -950,7 +622,7 @@
   "status": 422,
   "body": {
    "error": "invalid-plan",
-   "message": "plan string has an impossible length"
+   "message": "plan is truncated (reading direction at byte 428)"
   }
  },
  {
@@ -1019,12 +691,12 @@
   "body": {
    "mission": "geo-from-leo",
    "version": "6",
-   "site": "equator",
+   "site": "kourou",
    "result": {
-    "score": 10054,
-    "deltaV": 13326.5,
-    "missionTime": 311937,
-    "digest": "c99106533aab07f7"
+    "score": 10083,
+    "deltaV": 13351,
+    "missionTime": 316090,
+    "digest": "3f9d48e367e31d9b"
    },
    "improved": {
     "combined": true,
@@ -1033,33 +705,33 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "64ej1",
-    "pid": "bb3b726e929146d4"
+    "tag": "6x3cm",
+    "pid": "aa6b375d99651f76"
    },
    "ranks": {
     "combined": {
-     "score": 10054,
-     "deltaV": 13326.5,
-     "missionTime": 311937,
+     "score": 10083,
+     "deltaV": 13351,
+     "missionTime": 316090,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "kourou",
      "rank": 2
     },
     "deltaV": {
-     "score": 10054,
-     "deltaV": 13326.5,
-     "missionTime": 311937,
+     "score": 10083,
+     "deltaV": 13351,
+     "missionTime": 316090,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 4
+     "site": "kourou",
+     "rank": 3
     },
     "time": {
-     "score": 10054,
-     "deltaV": 13326.5,
-     "missionTime": 311937,
+     "score": 10083,
+     "deltaV": 13351,
+     "missionTime": 316090,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 4
+     "site": "kourou",
+     "rank": 2
     }
    },
    "siteImproved": {
@@ -1069,27 +741,27 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 10054,
-     "deltaV": 13326.5,
-     "missionTime": 311937,
+     "score": 10083,
+     "deltaV": 13351,
+     "missionTime": 316090,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "kourou",
      "rank": 1
     },
     "deltaV": {
-     "score": 10054,
-     "deltaV": 13326.5,
-     "missionTime": 311937,
+     "score": 10083,
+     "deltaV": 13351,
+     "missionTime": 316090,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "kourou",
      "rank": 3
     },
     "time": {
-     "score": 10054,
-     "deltaV": 13326.5,
-     "missionTime": 311937,
+     "score": 10083,
+     "deltaV": 13351,
+     "missionTime": 316090,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "kourou",
      "rank": 1
     }
    }
@@ -1160,7 +832,7 @@
      {
       "kind": "max-delta-v",
       "ok": true,
-      "detail": "used 9312.2 of 13860 m/s (ascent 9312.2 + flight 0.0)"
+      "detail": "used 9314.4 of 13890 m/s (ascent 9314.4 + flight 0.0)"
      },
      {
       "kind": "max-time",
@@ -1168,7 +840,253 @@
       "detail": "took 518400 of 518400 s"
      }
     ],
-    "digest": "3d224d7a5b933634"
+    "digest": "8ed4664dc3198659"
+   }
+  }
+ },
+ {
+  "name": "geo-from-leo/baikonur",
+  "status": 200,
+  "body": {
+   "mission": "geo-from-leo",
+   "version": "6",
+   "site": "baikonur",
+   "result": {
+    "score": 9864,
+    "deltaV": 14504.1,
+    "missionTime": 302348,
+    "digest": "5b4e4a4a89c1959f"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "w2rkx",
+    "pid": "20387f958f18b1e5"
+   },
+   "ranks": {
+    "combined": {
+     "score": 9864,
+     "deltaV": 14504.1,
+     "missionTime": 302348,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 5
+    },
+    "deltaV": {
+     "score": 9864,
+     "deltaV": 14504.1,
+     "missionTime": 302348,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 5
+    },
+    "time": {
+     "score": 9864,
+     "deltaV": 14504.1,
+     "missionTime": 302348,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 9864,
+     "deltaV": 14504.1,
+     "missionTime": 302348,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 9864,
+     "deltaV": 14504.1,
+     "missionTime": 302348,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    },
+    "time": {
+     "score": 9864,
+     "deltaV": 14504.1,
+     "missionTime": 302348,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "geo-from-leo/tanegashima",
+  "status": 200,
+  "body": {
+   "mission": "geo-from-leo",
+   "version": "6",
+   "site": "tanegashima",
+   "result": {
+    "score": 9805,
+    "deltaV": 13783.1,
+    "missionTime": 323749,
+    "digest": "ef2388052cb4ac86"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "64ej1",
+    "pid": "bb3b726e929146d4"
+   },
+   "ranks": {
+    "combined": {
+     "score": 9805,
+     "deltaV": 13783.1,
+     "missionTime": 323749,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 6
+    },
+    "deltaV": {
+     "score": 9805,
+     "deltaV": 13783.1,
+     "missionTime": 323749,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 5
+    },
+    "time": {
+     "score": 9805,
+     "deltaV": 13783.1,
+     "missionTime": 323749,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 6
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 9805,
+     "deltaV": 13783.1,
+     "missionTime": 323749,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 9805,
+     "deltaV": 13783.1,
+     "missionTime": 323749,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    },
+    "time": {
+     "score": 9805,
+     "deltaV": 13783.1,
+     "missionTime": 323749,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "geo-from-leo/mahia",
+  "status": 200,
+  "body": {
+   "mission": "geo-from-leo",
+   "version": "6",
+   "site": "mahia",
+   "result": {
+    "score": 10345,
+    "deltaV": 14086.9,
+    "missionTime": 282049,
+    "digest": "3651d3076c1a6fb7"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "t04sy",
+    "pid": "654a5d5fac95ef58"
+   },
+   "ranks": {
+    "combined": {
+     "score": 10345,
+     "deltaV": 14086.9,
+     "missionTime": 282049,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 10345,
+     "deltaV": 14086.9,
+     "missionTime": 282049,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 6
+    },
+    "time": {
+     "score": 10345,
+     "deltaV": 14086.9,
+     "missionTime": 282049,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 10345,
+     "deltaV": 14086.9,
+     "missionTime": 282049,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 10345,
+     "deltaV": 14086.9,
+     "missionTime": 282049,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    },
+    "time": {
+     "score": 10345,
+     "deltaV": 14086.9,
+     "missionTime": 282049,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    }
    }
   }
  },
@@ -1180,7 +1098,7 @@
    "version": "2",
    "site": "cape-canaveral",
    "result": {
-    "score": 9710,
+    "score": 9718,
     "deltaV": 13230.9,
     "missionTime": 470480,
     "digest": "2d438696b6d49ca5"
@@ -1192,12 +1110,12 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "ypnpw",
-    "pid": "ae123437d027a827"
+    "tag": "a2yhw",
+    "pid": "e691d07417b7c0f7"
    },
    "ranks": {
     "combined": {
-     "score": 9710,
+     "score": 9718,
      "deltaV": 13230.9,
      "missionTime": 470480,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -1205,7 +1123,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 9710,
+     "score": 9718,
      "deltaV": 13230.9,
      "missionTime": 470480,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -1213,7 +1131,7 @@
      "rank": 1
     },
     "time": {
-     "score": 9710,
+     "score": 9718,
      "deltaV": 13230.9,
      "missionTime": 470480,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -1228,7 +1146,7 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9710,
+     "score": 9718,
      "deltaV": 13230.9,
      "missionTime": 470480,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -1236,7 +1154,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 9710,
+     "score": 9718,
      "deltaV": 13230.9,
      "missionTime": 470480,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -1244,7 +1162,7 @@
      "rank": 1
     },
     "time": {
-     "score": 9710,
+     "score": 9718,
      "deltaV": 13230.9,
      "missionTime": 470480,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -1262,7 +1180,89 @@
    "version": "2",
    "site": "kourou",
    "result": {
-    "score": 9992,
+    "score": 10000,
+    "deltaV": 12857.9,
+    "missionTime": 408805,
+    "digest": "3d28f2eea0ff9166"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "ypnpw",
+    "pid": "ae123437d027a827"
+   },
+   "ranks": {
+    "combined": {
+     "score": 10000,
+     "deltaV": 12857.9,
+     "missionTime": 408805,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "kourou",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 10000,
+     "deltaV": 12857.9,
+     "missionTime": 408805,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "kourou",
+     "rank": 1
+    },
+    "time": {
+     "score": 10000,
+     "deltaV": 12857.9,
+     "missionTime": 408805,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "kourou",
+     "rank": 1
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 10000,
+     "deltaV": 12857.9,
+     "missionTime": 408805,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "kourou",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 10000,
+     "deltaV": 12857.9,
+     "missionTime": 408805,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "kourou",
+     "rank": 1
+    },
+    "time": {
+     "score": 10000,
+     "deltaV": 12857.9,
+     "missionTime": 408805,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "kourou",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "geo-from-leo.comsat: numeric version",
+  "status": 200,
+  "body": {
+   "mission": "geo-from-leo.comsat",
+   "version": "2",
+   "site": "kourou",
+   "result": {
+    "score": 10000,
     "deltaV": 12857.9,
     "missionTime": 408805,
     "digest": "3d28f2eea0ff9166"
@@ -1279,437 +1279,27 @@
    },
    "ranks": {
     "combined": {
-     "score": 9992,
+     "score": 10000,
      "deltaV": 12857.9,
      "missionTime": 408805,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "kourou",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 9992,
-     "deltaV": 12857.9,
-     "missionTime": 408805,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "kourou",
-     "rank": 1
-    },
-    "time": {
-     "score": 9992,
-     "deltaV": 12857.9,
-     "missionTime": 408805,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "kourou",
-     "rank": 1
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 9992,
-     "deltaV": 12857.9,
-     "missionTime": 408805,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "kourou",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 9992,
-     "deltaV": 12857.9,
-     "missionTime": 408805,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "kourou",
-     "rank": 1
-    },
-    "time": {
-     "score": 9992,
-     "deltaV": 12857.9,
-     "missionTime": 408805,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "kourou",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "geo-from-leo.comsat/baikonur",
-  "status": 200,
-  "body": {
-   "mission": "geo-from-leo.comsat",
-   "version": "2",
-   "site": "baikonur",
-   "result": {
-    "score": 9229,
-    "deltaV": 13920.3,
-    "missionTime": 419327,
-    "digest": "250d718cbb1e0d20"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "80c39",
-    "pid": "b241857faaf3597c"
-   },
-   "ranks": {
-    "combined": {
-     "score": 9229,
-     "deltaV": 13920.3,
-     "missionTime": 419327,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 3
-    },
-    "deltaV": {
-     "score": 9229,
-     "deltaV": 13920.3,
-     "missionTime": 419327,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 3
-    },
-    "time": {
-     "score": 9229,
-     "deltaV": 13920.3,
-     "missionTime": 419327,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 2
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 9229,
-     "deltaV": 13920.3,
-     "missionTime": 419327,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 9229,
-     "deltaV": 13920.3,
-     "missionTime": 419327,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 1
-    },
-    "time": {
-     "score": 9229,
-     "deltaV": 13920.3,
-     "missionTime": 419327,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "geo-from-leo.comsat/tanegashima",
-  "status": 200,
-  "body": {
-   "mission": "geo-from-leo.comsat",
-   "version": "2",
-   "site": "tanegashima",
-   "result": {
-    "score": 9677,
-    "deltaV": 13276,
-    "missionTime": 468778,
-    "digest": "a8f94970c0556047"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "eps5p",
-    "pid": "b3692f290f23b06d"
-   },
-   "ranks": {
-    "combined": {
-     "score": 9677,
-     "deltaV": 13276,
-     "missionTime": 468778,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 3
-    },
-    "deltaV": {
-     "score": 9677,
-     "deltaV": 13276,
-     "missionTime": 468778,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 3
-    },
-    "time": {
-     "score": 9677,
-     "deltaV": 13276,
-     "missionTime": 468778,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 3
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 9677,
-     "deltaV": 13276,
-     "missionTime": 468778,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 9677,
-     "deltaV": 13276,
-     "missionTime": 468778,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 1
-    },
-    "time": {
-     "score": 9677,
-     "deltaV": 13276,
-     "missionTime": 468778,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "geo-from-leo.comsat/mahia",
-  "status": 200,
-  "body": {
-   "mission": "geo-from-leo.comsat",
-   "version": "2",
-   "site": "mahia",
-   "result": {
-    "score": 9493,
-    "deltaV": 13534,
-    "missionTime": 424603,
-    "digest": "d0a1b12d9f541e41"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "qe0ry",
-    "pid": "e0c22fb055c63857"
-   },
-   "ranks": {
-    "combined": {
-     "score": 9493,
-     "deltaV": 13534,
-     "missionTime": 424603,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 4
-    },
-    "deltaV": {
-     "score": 9493,
-     "deltaV": 13534,
-     "missionTime": 424603,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 4
-    },
-    "time": {
-     "score": 9493,
-     "deltaV": 13534,
-     "missionTime": 424603,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 3
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 9493,
-     "deltaV": 13534,
-     "missionTime": 424603,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 9493,
-     "deltaV": 13534,
-     "missionTime": 424603,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    },
-    "time": {
-     "score": 9493,
-     "deltaV": 13534,
-     "missionTime": 424603,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "geo-from-leo.comsat/equator",
-  "status": 200,
-  "body": {
-   "mission": "geo-from-leo.comsat",
-   "version": "2",
-   "site": "equator",
-   "result": {
-    "score": 10000,
-    "deltaV": 12848.4,
-    "missionTime": 392930,
-    "digest": "73d3348973913a36"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "sh36d",
-    "pid": "2752a7fbebde1808"
-   },
-   "ranks": {
-    "combined": {
-     "score": 10000,
-     "deltaV": 12848.4,
-     "missionTime": 392930,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 10000,
-     "deltaV": 12848.4,
-     "missionTime": 392930,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "time": {
-     "score": 10000,
-     "deltaV": 12848.4,
-     "missionTime": 392930,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 10000,
-     "deltaV": 12848.4,
-     "missionTime": 392930,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 10000,
-     "deltaV": 12848.4,
-     "missionTime": 392930,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "time": {
-     "score": 10000,
-     "deltaV": 12848.4,
-     "missionTime": 392930,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "geo-from-leo.comsat: numeric version",
-  "status": 200,
-  "body": {
-   "mission": "geo-from-leo.comsat",
-   "version": "2",
-   "site": "equator",
-   "result": {
-    "score": 10000,
-    "deltaV": 12848.4,
-    "missionTime": 392930,
-    "digest": "73d3348973913a36"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "an4qx",
-    "pid": "5ffa92c0018dcbdc"
-   },
-   "ranks": {
-    "combined": {
-     "score": 10000,
-     "deltaV": 12848.4,
-     "missionTime": 392930,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
      "rank": 2
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 12848.4,
-     "missionTime": 392930,
+     "deltaV": 12857.9,
+     "missionTime": 408805,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "kourou",
      "rank": 2
     },
     "time": {
      "score": 10000,
-     "deltaV": 12848.4,
-     "missionTime": 392930,
+     "deltaV": 12857.9,
+     "missionTime": 408805,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "kourou",
      "rank": 2
     }
    },
@@ -1721,26 +1311,26 @@
    "siteRanks": {
     "combined": {
      "score": 10000,
-     "deltaV": 12848.4,
-     "missionTime": 392930,
+     "deltaV": 12857.9,
+     "missionTime": 408805,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "kourou",
      "rank": 2
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 12848.4,
-     "missionTime": 392930,
+     "deltaV": 12857.9,
+     "missionTime": 408805,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "kourou",
      "rank": 2
     },
     "time": {
      "score": 10000,
-     "deltaV": 12848.4,
-     "missionTime": 392930,
+     "deltaV": 12857.9,
+     "missionTime": 408805,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "kourou",
      "rank": 2
     }
    }
@@ -1770,7 +1360,7 @@
   "status": 422,
   "body": {
    "error": "invalid-plan",
-   "message": "plan is truncated (reading burns[4].frame.body at byte 495)"
+   "message": "plan string is not canonical base64url"
   }
  },
  {
@@ -1846,20 +1436,20 @@
      {
       "kind": "orbit",
       "ok": false,
-      "detail": "orbit held for at most 0.00 of 3 revolutions; first extrema apoapsis 6558 km, periapsis 6558 km"
+      "detail": "orbit held for at most 0.25 of 3 revolutions; first extrema apoapsis 41797 km, periapsis 11471 km"
      },
      {
       "kind": "max-delta-v",
       "ok": true,
-      "detail": "used 12855.0 of 13170 m/s (ascent 8905.9 + flight 3949.1)"
+      "detail": "used 12864.5 of 13180 m/s (ascent 8908.1 + flight 3956.4)"
      },
      {
       "kind": "max-time",
       "ok": false,
-      "detail": "took 508982 of 491400 s"
+      "detail": "took 509405 of 511200 s"
      }
     ],
-    "digest": "b90588412abacdf4"
+    "digest": "e93eae4525e6af75"
    }
   }
  },
@@ -1868,7 +1458,7 @@
   "status": 422,
   "body": {
    "error": "rule-violation",
-   "message": "wet mass must be 5000 kg (mission spacecraft), got 3100; dry mass must be 2000 kg (mission spacecraft), got 1400; engine 0 thrust must be 5000 N, got 425; engine 0 Isp must be 320 s, got 321; duration 508982.1016676839 s exceeds the mission limit 345600 s",
+   "message": "wet mass must be 5000 kg (mission spacecraft), got 3100; dry mass must be 2000 kg (mission spacecraft), got 1400; engine 0 thrust must be 5000 N, got 425; engine 0 Isp must be 320 s, got 321; duration 509405.478898184 s exceeds the mission limit 345600 s",
    "detail": {
     "issues": [
      {
@@ -1894,7 +1484,7 @@
      {
       "code": "duration",
       "path": "duration",
-      "message": "duration 508982.1016676839 s exceeds the mission limit 345600 s"
+      "message": "duration 509405.478898184 s exceeds the mission limit 345600 s"
      }
     ]
    }
@@ -1918,15 +1508,261 @@
      {
       "kind": "max-delta-v",
       "ok": true,
-      "detail": "used 8921.5 of 13170 m/s (ascent 8921.5 + flight 0.0)"
+      "detail": "used 8923.8 of 13180 m/s (ascent 8923.8 + flight 0.0)"
      },
      {
       "kind": "max-time",
       "ok": false,
-      "detail": "took 691200 of 491400 s"
+      "detail": "took 691200 of 511200 s"
      }
     ],
-    "digest": "3a05fa5df71c93e8"
+    "digest": "e6b224aaa5db2b28"
+   }
+  }
+ },
+ {
+  "name": "geo-from-leo.comsat/baikonur",
+  "status": 200,
+  "body": {
+   "mission": "geo-from-leo.comsat",
+   "version": "2",
+   "site": "baikonur",
+   "result": {
+    "score": 9236,
+    "deltaV": 13920.3,
+    "missionTime": 419327,
+    "digest": "250d718cbb1e0d20"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "5tj87",
+    "pid": "bb7ee795b2aa7687"
+   },
+   "ranks": {
+    "combined": {
+     "score": 9236,
+     "deltaV": 13920.3,
+     "missionTime": 419327,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 4
+    },
+    "deltaV": {
+     "score": 9236,
+     "deltaV": 13920.3,
+     "missionTime": 419327,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 4
+    },
+    "time": {
+     "score": 9236,
+     "deltaV": 13920.3,
+     "missionTime": 419327,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 3
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 9236,
+     "deltaV": 13920.3,
+     "missionTime": 419327,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 9236,
+     "deltaV": 13920.3,
+     "missionTime": 419327,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    },
+    "time": {
+     "score": 9236,
+     "deltaV": 13920.3,
+     "missionTime": 419327,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "geo-from-leo.comsat/tanegashima",
+  "status": 200,
+  "body": {
+   "mission": "geo-from-leo.comsat",
+   "version": "2",
+   "site": "tanegashima",
+   "result": {
+    "score": 9685,
+    "deltaV": 13276,
+    "missionTime": 468778,
+    "digest": "a8f94970c0556047"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "1p3xz",
+    "pid": "c67d4331a44919d5"
+   },
+   "ranks": {
+    "combined": {
+     "score": 9685,
+     "deltaV": 13276,
+     "missionTime": 468778,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 4
+    },
+    "deltaV": {
+     "score": 9685,
+     "deltaV": 13276,
+     "missionTime": 468778,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 4
+    },
+    "time": {
+     "score": 9685,
+     "deltaV": 13276,
+     "missionTime": 468778,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 4
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 9685,
+     "deltaV": 13276,
+     "missionTime": 468778,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 9685,
+     "deltaV": 13276,
+     "missionTime": 468778,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    },
+    "time": {
+     "score": 9685,
+     "deltaV": 13276,
+     "missionTime": 468778,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "geo-from-leo.comsat/mahia",
+  "status": 200,
+  "body": {
+   "mission": "geo-from-leo.comsat",
+   "version": "2",
+   "site": "mahia",
+   "result": {
+    "score": 9500,
+    "deltaV": 13534,
+    "missionTime": 424603,
+    "digest": "d0a1b12d9f541e41"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "4mv0t",
+    "pid": "88a28376ebdbf2bc"
+   },
+   "ranks": {
+    "combined": {
+     "score": 9500,
+     "deltaV": 13534,
+     "missionTime": 424603,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 5
+    },
+    "deltaV": {
+     "score": 9500,
+     "deltaV": 13534,
+     "missionTime": 424603,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 5
+    },
+    "time": {
+     "score": 9500,
+     "deltaV": 13534,
+     "missionTime": 424603,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 4
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 9500,
+     "deltaV": 13534,
+     "missionTime": 424603,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 9500,
+     "deltaV": 13534,
+     "missionTime": 424603,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    },
+    "time": {
+     "score": 9500,
+     "deltaV": 13534,
+     "missionTime": 424603,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    }
    }
   }
  },
@@ -1938,7 +1774,7 @@
    "version": "6",
    "site": "cape-canaveral",
    "result": {
-    "score": 10760,
+    "score": 10726,
     "deltaV": 12665.2,
     "missionTime": 223565,
     "digest": "62cbea66111d63ae"
@@ -1950,12 +1786,12 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "d5g4x",
-    "pid": "79e7e5a0bf9b2fb0"
+    "tag": "55fwr",
+    "pid": "7ff784bc83717386"
    },
    "ranks": {
     "combined": {
-     "score": 10760,
+     "score": 10726,
      "deltaV": 12665.2,
      "missionTime": 223565,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -1963,7 +1799,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 10760,
+     "score": 10726,
      "deltaV": 12665.2,
      "missionTime": 223565,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -1971,7 +1807,7 @@
      "rank": 1
     },
     "time": {
-     "score": 10760,
+     "score": 10726,
      "deltaV": 12665.2,
      "missionTime": 223565,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -1986,7 +1822,7 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 10760,
+     "score": 10726,
      "deltaV": 12665.2,
      "missionTime": 223565,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -1994,7 +1830,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 10760,
+     "score": 10726,
      "deltaV": 12665.2,
      "missionTime": 223565,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -2002,7 +1838,7 @@
      "rank": 1
     },
     "time": {
-     "score": 10760,
+     "score": 10726,
      "deltaV": 12665.2,
      "missionTime": 223565,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -2020,7 +1856,7 @@
    "version": "6",
    "site": "vandenberg",
    "result": {
-    "score": 12269,
+    "score": 12239,
     "deltaV": 12915.2,
     "missionTime": 158551,
     "digest": "a705fd8225f8b24e"
@@ -2032,12 +1868,12 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "eav6h",
-    "pid": "78c7ad61e71899c8"
+    "tag": "kh87m",
+    "pid": "aba72c2535bf4a9a"
    },
    "ranks": {
     "combined": {
-     "score": 12269,
+     "score": 12239,
      "deltaV": 12915.2,
      "missionTime": 158551,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -2045,7 +1881,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 12269,
+     "score": 12239,
      "deltaV": 12915.2,
      "missionTime": 158551,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -2053,7 +1889,7 @@
      "rank": 2
     },
     "time": {
-     "score": 12269,
+     "score": 12239,
      "deltaV": 12915.2,
      "missionTime": 158551,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -2068,7 +1904,7 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 12269,
+     "score": 12239,
      "deltaV": 12915.2,
      "missionTime": 158551,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -2076,7 +1912,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 12269,
+     "score": 12239,
      "deltaV": 12915.2,
      "missionTime": 158551,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -2084,7 +1920,7 @@
      "rank": 1
     },
     "time": {
-     "score": 12269,
+     "score": 12239,
      "deltaV": 12915.2,
      "missionTime": 158551,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -2102,7 +1938,7 @@
    "version": "6",
    "site": "kourou",
    "result": {
-    "score": 10034,
+    "score": 10000,
     "deltaV": 12614.2,
     "missionTime": 259811,
     "digest": "5aa1742e30db3eb5"
@@ -2114,12 +1950,12 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "9k2jk",
-    "pid": "bce0ff9df305e8cb"
+    "tag": "d5g4x",
+    "pid": "79e7e5a0bf9b2fb0"
    },
    "ranks": {
     "combined": {
-     "score": 10034,
+     "score": 10000,
      "deltaV": 12614.2,
      "missionTime": 259811,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -2127,7 +1963,7 @@
      "rank": 3
     },
     "deltaV": {
-     "score": 10034,
+     "score": 10000,
      "deltaV": 12614.2,
      "missionTime": 259811,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -2135,7 +1971,7 @@
      "rank": 1
     },
     "time": {
-     "score": 10034,
+     "score": 10000,
      "deltaV": 12614.2,
      "missionTime": 259811,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -2150,7 +1986,7 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 10034,
+     "score": 10000,
      "deltaV": 12614.2,
      "missionTime": 259811,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -2158,7 +1994,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 10034,
+     "score": 10000,
      "deltaV": 12614.2,
      "missionTime": 259811,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -2166,339 +2002,11 @@
      "rank": 1
     },
     "time": {
-     "score": 10034,
+     "score": 10000,
      "deltaV": 12614.2,
      "missionTime": 259811,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "kourou",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "earth-escape/baikonur",
-  "status": 200,
-  "body": {
-   "mission": "earth-escape",
-   "version": "6",
-   "site": "baikonur",
-   "result": {
-    "score": 11806,
-    "deltaV": 12814.6,
-    "missionTime": 177385,
-    "digest": "0fc0df40085228c2"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "r5hhw",
-    "pid": "cf8141a1565d6741"
-   },
-   "ranks": {
-    "combined": {
-     "score": 11806,
-     "deltaV": 12814.6,
-     "missionTime": 177385,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 2
-    },
-    "deltaV": {
-     "score": 11806,
-     "deltaV": 12814.6,
-     "missionTime": 177385,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 3
-    },
-    "time": {
-     "score": 11806,
-     "deltaV": 12814.6,
-     "missionTime": 177385,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 2
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 11806,
-     "deltaV": 12814.6,
-     "missionTime": 177385,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 11806,
-     "deltaV": 12814.6,
-     "missionTime": 177385,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 1
-    },
-    "time": {
-     "score": 11806,
-     "deltaV": 12814.6,
-     "missionTime": 177385,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "earth-escape/tanegashima",
-  "status": 200,
-  "body": {
-   "mission": "earth-escape",
-   "version": "6",
-   "site": "tanegashima",
-   "result": {
-    "score": 10864,
-    "deltaV": 12683.8,
-    "missionTime": 218525,
-    "digest": "0c3b808d48b3bd24"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "mjzef",
-    "pid": "a682fd6fc51df3b0"
-   },
-   "ranks": {
-    "combined": {
-     "score": 10864,
-     "deltaV": 12683.8,
-     "missionTime": 218525,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 3
-    },
-    "deltaV": {
-     "score": 10864,
-     "deltaV": 12683.8,
-     "missionTime": 218525,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 3
-    },
-    "time": {
-     "score": 10864,
-     "deltaV": 12683.8,
-     "missionTime": 218525,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 3
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 10864,
-     "deltaV": 12683.8,
-     "missionTime": 218525,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 10864,
-     "deltaV": 12683.8,
-     "missionTime": 218525,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 1
-    },
-    "time": {
-     "score": 10864,
-     "deltaV": 12683.8,
-     "missionTime": 218525,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "earth-escape/mahia",
-  "status": 200,
-  "body": {
-   "mission": "earth-escape",
-   "version": "6",
-   "site": "mahia",
-   "result": {
-    "score": 11219,
-    "deltaV": 12780.6,
-    "missionTime": 201285,
-    "digest": "6efb09fd8c0f8268"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "skhk1",
-    "pid": "9fcd33ef2d31bb05"
-   },
-   "ranks": {
-    "combined": {
-     "score": 11219,
-     "deltaV": 12780.6,
-     "missionTime": 201285,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 3
-    },
-    "deltaV": {
-     "score": 11219,
-     "deltaV": 12780.6,
-     "missionTime": 201285,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 4
-    },
-    "time": {
-     "score": 11219,
-     "deltaV": 12780.6,
-     "missionTime": 201285,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 3
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 11219,
-     "deltaV": 12780.6,
-     "missionTime": 201285,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 11219,
-     "deltaV": 12780.6,
-     "missionTime": 201285,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    },
-    "time": {
-     "score": 11219,
-     "deltaV": 12780.6,
-     "missionTime": 201285,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "earth-escape/equator",
-  "status": 200,
-  "body": {
-   "mission": "earth-escape",
-   "version": "6",
-   "site": "equator",
-   "result": {
-    "score": 10000,
-    "deltaV": 12610.4,
-    "missionTime": 261698,
-    "digest": "5a3e977201de3730"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "jymk5",
-    "pid": "42e352bd486cae05"
-   },
-   "ranks": {
-    "combined": {
-     "score": 10000,
-     "deltaV": 12610.4,
-     "missionTime": 261698,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 7
-    },
-    "deltaV": {
-     "score": 10000,
-     "deltaV": 12610.4,
-     "missionTime": 261698,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "time": {
-     "score": 10000,
-     "deltaV": 12610.4,
-     "missionTime": 261698,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 7
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 10000,
-     "deltaV": 12610.4,
-     "missionTime": 261698,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 10000,
-     "deltaV": 12610.4,
-     "missionTime": 261698,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "time": {
-     "score": 10000,
-     "deltaV": 12610.4,
-     "missionTime": 261698,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
      "rank": 1
     }
    }
@@ -2510,12 +2018,12 @@
   "body": {
    "mission": "earth-escape",
    "version": "6",
-   "site": "equator",
+   "site": "kourou",
    "result": {
     "score": 10000,
-    "deltaV": 12610.4,
-    "missionTime": 261698,
-    "digest": "5a3e977201de3730"
+    "deltaV": 12614.2,
+    "missionTime": 259811,
+    "digest": "5aa1742e30db3eb5"
    },
    "improved": {
     "combined": true,
@@ -2524,33 +2032,33 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "c0s70",
-    "pid": "0615c7ec0ae9fddb"
+    "tag": "eav6h",
+    "pid": "78c7ad61e71899c8"
    },
    "ranks": {
     "combined": {
      "score": 10000,
-     "deltaV": 12610.4,
-     "missionTime": 261698,
+     "deltaV": 12614.2,
+     "missionTime": 259811,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 7
+     "site": "kourou",
+     "rank": 3
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 12610.4,
-     "missionTime": 261698,
+     "deltaV": 12614.2,
+     "missionTime": 259811,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "kourou",
      "rank": 1
     },
     "time": {
      "score": 10000,
-     "deltaV": 12610.4,
-     "missionTime": 261698,
+     "deltaV": 12614.2,
+     "missionTime": 259811,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 7
+     "site": "kourou",
+     "rank": 3
     }
    },
    "siteImproved": {
@@ -2561,26 +2069,26 @@
    "siteRanks": {
     "combined": {
      "score": 10000,
-     "deltaV": 12610.4,
-     "missionTime": 261698,
+     "deltaV": 12614.2,
+     "missionTime": 259811,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "kourou",
      "rank": 1
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 12610.4,
-     "missionTime": 261698,
+     "deltaV": 12614.2,
+     "missionTime": 259811,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "kourou",
      "rank": 1
     },
     "time": {
      "score": 10000,
-     "deltaV": 12610.4,
-     "missionTime": 261698,
+     "deltaV": 12614.2,
+     "missionTime": 259811,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "kourou",
      "rank": 1
     }
    }
@@ -2610,7 +2118,7 @@
   "status": 422,
   "body": {
    "error": "invalid-plan",
-   "message": "plan is truncated (reading direction at byte 743)"
+   "message": "plan string is not canonical base64url"
   }
  },
  {
@@ -2675,83 +2183,31 @@
  },
  {
   "name": "earth-escape: extra burn",
-  "status": 200,
+  "status": 422,
   "body": {
-   "mission": "earth-escape",
-   "version": "6",
-   "site": "equator",
-   "result": {
-    "score": 9980,
-    "deltaV": 12658.5,
-    "missionTime": 261698,
-    "digest": "49e69132d96e1a0c"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "h1fk4",
-    "pid": "daa1161af85c2a3e"
-   },
-   "ranks": {
-    "combined": {
-     "score": 9980,
-     "deltaV": 12658.5,
-     "missionTime": 261698,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 9
-    },
-    "deltaV": {
-     "score": 9980,
-     "deltaV": 12658.5,
-     "missionTime": 261698,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 4
-    },
-    "time": {
-     "score": 9980,
-     "deltaV": 12658.5,
-     "missionTime": 261698,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 9
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 9980,
-     "deltaV": 12658.5,
-     "missionTime": 261698,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 3
-    },
-    "deltaV": {
-     "score": 9980,
-     "deltaV": 12658.5,
-     "missionTime": 261698,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 3
-    },
-    "time": {
-     "score": 9980,
-     "deltaV": 12658.5,
-     "missionTime": 261698,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 3
-    }
+   "error": "objectives-not-met",
+   "message": "the flight does not complete the mission",
+   "detail": {
+    "outcome": "completed",
+    "reason": "",
+    "objectives": [
+     {
+      "kind": "escape",
+      "ok": false,
+      "detail": "excess speed 2993 m/s"
+     },
+     {
+      "kind": "max-delta-v",
+      "ok": true,
+      "detail": "used 12662.3 of 12910 m/s (ascent 8951.1 + flight 3711.2)"
+     },
+     {
+      "kind": "max-time",
+      "ok": false,
+      "detail": "took 259811 of 325200 s"
+     }
+    ],
+    "digest": "1a2fc2cf0bd5aa35"
    }
   }
  },
@@ -2805,15 +2261,261 @@
      {
       "kind": "max-delta-v",
       "ok": true,
-      "detail": "used 8964.3 of 12910 m/s (ascent 8964.3 + flight 0.0)"
+      "detail": "used 8966.5 of 12910 m/s (ascent 8966.5 + flight 0.0)"
      },
      {
       "kind": "max-time",
       "ok": false,
-      "detail": "took 345600 of 327600 s"
+      "detail": "took 345600 of 325200 s"
      }
     ],
-    "digest": "3ef89a17db122f99"
+    "digest": "f89c771ec71444c8"
+   }
+  }
+ },
+ {
+  "name": "earth-escape/baikonur",
+  "status": 200,
+  "body": {
+   "mission": "earth-escape",
+   "version": "6",
+   "site": "baikonur",
+   "result": {
+    "score": 11774,
+    "deltaV": 12814.6,
+    "missionTime": 177385,
+    "digest": "0fc0df40085228c2"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "zbxkt",
+    "pid": "4fd07fdd553b1643"
+   },
+   "ranks": {
+    "combined": {
+     "score": 11774,
+     "deltaV": 12814.6,
+     "missionTime": 177385,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 2
+    },
+    "deltaV": {
+     "score": 11774,
+     "deltaV": 12814.6,
+     "missionTime": 177385,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 4
+    },
+    "time": {
+     "score": 11774,
+     "deltaV": 12814.6,
+     "missionTime": 177385,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 2
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 11774,
+     "deltaV": 12814.6,
+     "missionTime": 177385,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 11774,
+     "deltaV": 12814.6,
+     "missionTime": 177385,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    },
+    "time": {
+     "score": 11774,
+     "deltaV": 12814.6,
+     "missionTime": 177385,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "earth-escape/tanegashima",
+  "status": 200,
+  "body": {
+   "mission": "earth-escape",
+   "version": "6",
+   "site": "tanegashima",
+   "result": {
+    "score": 10830,
+    "deltaV": 12683.8,
+    "missionTime": 218525,
+    "digest": "0c3b808d48b3bd24"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "5db1a",
+    "pid": "1470e2b29f559326"
+   },
+   "ranks": {
+    "combined": {
+     "score": 10830,
+     "deltaV": 12683.8,
+     "missionTime": 218525,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 3
+    },
+    "deltaV": {
+     "score": 10830,
+     "deltaV": 12683.8,
+     "missionTime": 218525,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 4
+    },
+    "time": {
+     "score": 10830,
+     "deltaV": 12683.8,
+     "missionTime": 218525,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 3
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 10830,
+     "deltaV": 12683.8,
+     "missionTime": 218525,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 10830,
+     "deltaV": 12683.8,
+     "missionTime": 218525,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    },
+    "time": {
+     "score": 10830,
+     "deltaV": 12683.8,
+     "missionTime": 218525,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "earth-escape/mahia",
+  "status": 200,
+  "body": {
+   "mission": "earth-escape",
+   "version": "6",
+   "site": "mahia",
+   "result": {
+    "score": 11186,
+    "deltaV": 12780.6,
+    "missionTime": 201285,
+    "digest": "6efb09fd8c0f8268"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "4agyk",
+    "pid": "1260ac5324b1ef8f"
+   },
+   "ranks": {
+    "combined": {
+     "score": 11186,
+     "deltaV": 12780.6,
+     "missionTime": 201285,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 3
+    },
+    "deltaV": {
+     "score": 11186,
+     "deltaV": 12780.6,
+     "missionTime": 201285,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 5
+    },
+    "time": {
+     "score": 11186,
+     "deltaV": 12780.6,
+     "missionTime": 201285,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 3
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 11186,
+     "deltaV": 12780.6,
+     "missionTime": 201285,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 11186,
+     "deltaV": 12780.6,
+     "missionTime": 201285,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    },
+    "time": {
+     "score": 11186,
+     "deltaV": 12780.6,
+     "missionTime": 201285,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    }
    }
   }
  },
@@ -2825,7 +2527,7 @@
    "version": "6",
    "site": "cape-canaveral",
    "result": {
-    "score": 10058,
+    "score": 10000,
     "deltaV": 12165.3,
     "missionTime": 378384,
     "digest": "321a29591f803f43"
@@ -2837,525 +2539,33 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "vtqzm",
-    "pid": "bbfec77e710dfc47"
-   },
-   "ranks": {
-    "combined": {
-     "score": 10058,
-     "deltaV": 12165.3,
-     "missionTime": 378384,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "cape-canaveral",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 10058,
-     "deltaV": 12165.3,
-     "missionTime": 378384,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "cape-canaveral",
-     "rank": 1
-    },
-    "time": {
-     "score": 10058,
-     "deltaV": 12165.3,
-     "missionTime": 378384,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "cape-canaveral",
-     "rank": 1
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 10058,
-     "deltaV": 12165.3,
-     "missionTime": 378384,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "cape-canaveral",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 10058,
-     "deltaV": 12165.3,
-     "missionTime": 378384,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "cape-canaveral",
-     "rank": 1
-    },
-    "time": {
-     "score": 10058,
-     "deltaV": 12165.3,
-     "missionTime": 378384,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "cape-canaveral",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "lunar-flyby/vandenberg",
-  "status": 200,
-  "body": {
-   "mission": "lunar-flyby",
-   "version": "6",
-   "site": "vandenberg",
-   "result": {
-    "score": 10789,
-    "deltaV": 12399.2,
-    "missionTime": 319447,
-    "digest": "6cb58718983f9f42"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "cww67",
-    "pid": "4376909ebc2f5ba0"
-   },
-   "ranks": {
-    "combined": {
-     "score": 10789,
-     "deltaV": 12399.2,
-     "missionTime": 319447,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "vandenberg",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 10789,
-     "deltaV": 12399.2,
-     "missionTime": 319447,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "vandenberg",
-     "rank": 2
-    },
-    "time": {
-     "score": 10789,
-     "deltaV": 12399.2,
-     "missionTime": 319447,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "vandenberg",
-     "rank": 1
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 10789,
-     "deltaV": 12399.2,
-     "missionTime": 319447,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "vandenberg",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 10789,
-     "deltaV": 12399.2,
-     "missionTime": 319447,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "vandenberg",
-     "rank": 1
-    },
-    "time": {
-     "score": 10789,
-     "deltaV": 12399.2,
-     "missionTime": 319447,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "vandenberg",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "lunar-flyby/kourou",
-  "status": 200,
-  "body": {
-   "mission": "lunar-flyby",
-   "version": "6",
-   "site": "kourou",
-   "result": {
-    "score": 9875,
-    "deltaV": 12167.6,
-    "missionTime": 392478,
-    "digest": "76bacda94271f8a4"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "thcn0",
-    "pid": "09ba73c7872ccf75"
-   },
-   "ranks": {
-    "combined": {
-     "score": 9875,
-     "deltaV": 12167.6,
-     "missionTime": 392478,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "kourou",
-     "rank": 3
-    },
-    "deltaV": {
-     "score": 9875,
-     "deltaV": 12167.6,
-     "missionTime": 392478,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "kourou",
-     "rank": 2
-    },
-    "time": {
-     "score": 9875,
-     "deltaV": 12167.6,
-     "missionTime": 392478,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "kourou",
-     "rank": 3
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 9875,
-     "deltaV": 12167.6,
-     "missionTime": 392478,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "kourou",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 9875,
-     "deltaV": 12167.6,
-     "missionTime": 392478,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "kourou",
-     "rank": 1
-    },
-    "time": {
-     "score": 9875,
-     "deltaV": 12167.6,
-     "missionTime": 392478,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "kourou",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "lunar-flyby/baikonur",
-  "status": 200,
-  "body": {
-   "mission": "lunar-flyby",
-   "version": "6",
-   "site": "baikonur",
-   "result": {
-    "score": 10905,
-    "deltaV": 12290.7,
-    "missionTime": 315288,
-    "digest": "7cc2e1bb7db2e11a"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "7g27c",
-    "pid": "47b8c6980a83d99d"
-   },
-   "ranks": {
-    "combined": {
-     "score": 10905,
-     "deltaV": 12290.7,
-     "missionTime": 315288,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 10905,
-     "deltaV": 12290.7,
-     "missionTime": 315288,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 3
-    },
-    "time": {
-     "score": 10905,
-     "deltaV": 12290.7,
-     "missionTime": 315288,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 1
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 10905,
-     "deltaV": 12290.7,
-     "missionTime": 315288,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 10905,
-     "deltaV": 12290.7,
-     "missionTime": 315288,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 1
-    },
-    "time": {
-     "score": 10905,
-     "deltaV": 12290.7,
-     "missionTime": 315288,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "lunar-flyby/tanegashima",
-  "status": 200,
-  "body": {
-   "mission": "lunar-flyby",
-   "version": "6",
-   "site": "tanegashima",
-   "result": {
-    "score": 10997,
-    "deltaV": 12192.9,
-    "missionTime": 312476,
-    "digest": "e4cb1d89621062be"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "6mha6",
-    "pid": "8fffd44dd29fe143"
-   },
-   "ranks": {
-    "combined": {
-     "score": 10997,
-     "deltaV": 12192.9,
-     "missionTime": 312476,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 10997,
-     "deltaV": 12192.9,
-     "missionTime": 312476,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 3
-    },
-    "time": {
-     "score": 10997,
-     "deltaV": 12192.9,
-     "missionTime": 312476,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 1
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 10997,
-     "deltaV": 12192.9,
-     "missionTime": 312476,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 10997,
-     "deltaV": 12192.9,
-     "missionTime": 312476,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 1
-    },
-    "time": {
-     "score": 10997,
-     "deltaV": 12192.9,
-     "missionTime": 312476,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "lunar-flyby/mahia",
-  "status": 200,
-  "body": {
-   "mission": "lunar-flyby",
-   "version": "6",
-   "site": "mahia",
-   "result": {
-    "score": 10868,
-    "deltaV": 12232.4,
-    "missionTime": 319546,
-    "digest": "d070dc943b9ac7c5"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "t8phn",
-    "pid": "bfe422e039f99d54"
-   },
-   "ranks": {
-    "combined": {
-     "score": 10868,
-     "deltaV": 12232.4,
-     "missionTime": 319546,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 3
-    },
-    "deltaV": {
-     "score": 10868,
-     "deltaV": 12232.4,
-     "missionTime": 319546,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 4
-    },
-    "time": {
-     "score": 10868,
-     "deltaV": 12232.4,
-     "missionTime": 319546,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 4
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 10868,
-     "deltaV": 12232.4,
-     "missionTime": 319546,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 10868,
-     "deltaV": 12232.4,
-     "missionTime": 319546,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    },
-    "time": {
-     "score": 10868,
-     "deltaV": 12232.4,
-     "missionTime": 319546,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "lunar-flyby/equator",
-  "status": 200,
-  "body": {
-   "mission": "lunar-flyby",
-   "version": "6",
-   "site": "equator",
-   "result": {
-    "score": 10000,
-    "deltaV": 12157.3,
-    "missionTime": 383120,
-    "digest": "6d5bb4e617ce0cf3"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "6tcgd",
-    "pid": "3c999f79af4379ae"
+    "tag": "h1fk4",
+    "pid": "daa1161af85c2a3e"
    },
    "ranks": {
     "combined": {
      "score": 10000,
-     "deltaV": 12157.3,
-     "missionTime": 383120,
+     "deltaV": 12165.3,
+     "missionTime": 378384,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 6
+     "site": "cape-canaveral",
+     "rank": 1
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 12157.3,
-     "missionTime": 383120,
+     "deltaV": 12165.3,
+     "missionTime": 378384,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "cape-canaveral",
      "rank": 1
     },
     "time": {
      "score": 10000,
-     "deltaV": 12157.3,
-     "missionTime": 383120,
+     "deltaV": 12165.3,
+     "missionTime": 378384,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 6
+     "site": "cape-canaveral",
+     "rank": 1
     }
    },
    "siteImproved": {
@@ -3366,26 +2576,26 @@
    "siteRanks": {
     "combined": {
      "score": 10000,
-     "deltaV": 12157.3,
-     "missionTime": 383120,
+     "deltaV": 12165.3,
+     "missionTime": 378384,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "cape-canaveral",
      "rank": 1
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 12157.3,
-     "missionTime": 383120,
+     "deltaV": 12165.3,
+     "missionTime": 378384,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "cape-canaveral",
      "rank": 1
     },
     "time": {
      "score": 10000,
-     "deltaV": 12157.3,
-     "missionTime": 383120,
+     "deltaV": 12165.3,
+     "missionTime": 378384,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "cape-canaveral",
      "rank": 1
     }
    }
@@ -3397,12 +2607,12 @@
   "body": {
    "mission": "lunar-flyby",
    "version": "6",
-   "site": "equator",
+   "site": "cape-canaveral",
    "result": {
     "score": 10000,
-    "deltaV": 12157.3,
-    "missionTime": 383120,
-    "digest": "6d5bb4e617ce0cf3"
+    "deltaV": 12165.3,
+    "missionTime": 378384,
+    "digest": "321a29591f803f43"
    },
    "improved": {
     "combined": true,
@@ -3411,33 +2621,33 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "hpq10",
-    "pid": "e006f270cee8353e"
+    "tag": "hk1k2",
+    "pid": "639a2ece8ad8fe28"
    },
    "ranks": {
     "combined": {
      "score": 10000,
-     "deltaV": 12157.3,
-     "missionTime": 383120,
+     "deltaV": 12165.3,
+     "missionTime": 378384,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 7
+     "site": "cape-canaveral",
+     "rank": 1
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 12157.3,
-     "missionTime": 383120,
+     "deltaV": 12165.3,
+     "missionTime": 378384,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 2
+     "site": "cape-canaveral",
+     "rank": 1
     },
     "time": {
      "score": 10000,
-     "deltaV": 12157.3,
-     "missionTime": 383120,
+     "deltaV": 12165.3,
+     "missionTime": 378384,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 7
+     "site": "cape-canaveral",
+     "rank": 1
     }
    },
    "siteImproved": {
@@ -3448,27 +2658,27 @@
    "siteRanks": {
     "combined": {
      "score": 10000,
-     "deltaV": 12157.3,
-     "missionTime": 383120,
+     "deltaV": 12165.3,
+     "missionTime": 378384,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 2
+     "site": "cape-canaveral",
+     "rank": 1
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 12157.3,
-     "missionTime": 383120,
+     "deltaV": 12165.3,
+     "missionTime": 378384,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 2
+     "site": "cape-canaveral",
+     "rank": 1
     },
     "time": {
      "score": 10000,
-     "deltaV": 12157.3,
-     "missionTime": 383120,
+     "deltaV": 12165.3,
+     "missionTime": 378384,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 2
+     "site": "cape-canaveral",
+     "rank": 1
     }
    }
   }
@@ -3497,7 +2707,7 @@
   "status": 422,
   "body": {
    "error": "invalid-plan",
-   "message": "plan is truncated (reading direction at byte 374)"
+   "message": "plan string has an impossible length"
   }
  },
  {
@@ -3566,12 +2776,12 @@
   "body": {
    "mission": "lunar-flyby",
    "version": "6",
-   "site": "equator",
+   "site": "cape-canaveral",
    "result": {
-    "score": 9969,
-    "deltaV": 12203.8,
-    "missionTime": 383966,
-    "digest": "211d1bb76ebc8a93"
+    "score": 9968,
+    "deltaV": 12211.8,
+    "missionTime": 379300,
+    "digest": "49d9160e4a39ca39"
    },
    "improved": {
     "combined": true,
@@ -3580,33 +2790,33 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "xxsm4",
-    "pid": "f95c8c1d9a27f7f8"
+    "tag": "6tcgd",
+    "pid": "3c999f79af4379ae"
    },
    "ranks": {
     "combined": {
-     "score": 9969,
-     "deltaV": 12203.8,
-     "missionTime": 383966,
+     "score": 9968,
+     "deltaV": 12211.8,
+     "missionTime": 379300,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 8
+     "site": "cape-canaveral",
+     "rank": 3
     },
     "deltaV": {
-     "score": 9969,
-     "deltaV": 12203.8,
-     "missionTime": 383966,
+     "score": 9968,
+     "deltaV": 12211.8,
+     "missionTime": 379300,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 6
+     "site": "cape-canaveral",
+     "rank": 3
     },
     "time": {
-     "score": 9969,
-     "deltaV": 12203.8,
-     "missionTime": 383966,
+     "score": 9968,
+     "deltaV": 12211.8,
+     "missionTime": 379300,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 8
+     "site": "cape-canaveral",
+     "rank": 3
     }
    },
    "siteImproved": {
@@ -3616,27 +2826,27 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9969,
-     "deltaV": 12203.8,
-     "missionTime": 383966,
+     "score": 9968,
+     "deltaV": 12211.8,
+     "missionTime": 379300,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "cape-canaveral",
      "rank": 3
     },
     "deltaV": {
-     "score": 9969,
-     "deltaV": 12203.8,
-     "missionTime": 383966,
+     "score": 9968,
+     "deltaV": 12211.8,
+     "missionTime": 379300,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "cape-canaveral",
      "rank": 3
     },
     "time": {
-     "score": 9969,
-     "deltaV": 12203.8,
-     "missionTime": 383966,
+     "score": 9968,
+     "deltaV": 12211.8,
+     "missionTime": 379300,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "cape-canaveral",
      "rank": 3
     }
    }
@@ -3660,15 +2870,15 @@
      {
       "kind": "max-delta-v",
       "ok": true,
-      "detail": "used 12157.2 of 12330 m/s (ascent 9017.3 + flight 3139.9)"
+      "detail": "used 12165.2 of 12330 m/s (ascent 9023.9 + flight 3141.3)"
      },
      {
       "kind": "max-time",
       "ok": false,
-      "detail": "took 469520 of 1036800 s"
+      "detail": "took 464784 of 1036800 s"
      }
     ],
-    "digest": "f0a20996a9a496df"
+    "digest": "bd4acc430c2262d2"
    }
   }
  },
@@ -3685,12 +2895,12 @@
      {
       "kind": "flyby",
       "ok": false,
-      "detail": "closest approach 365111.2 km altitude, outside the band"
+      "detail": "closest approach 365361.9 km altitude, outside the band"
      },
      {
       "kind": "max-delta-v",
       "ok": true,
-      "detail": "used 8975.8 of 12490 m/s (ascent 8975.8 + flight 0.0)"
+      "detail": "used 9036.4 of 12500 m/s (ascent 9036.4 + flight 0.0)"
      },
      {
       "kind": "max-time",
@@ -3698,7 +2908,417 @@
       "detail": "took 604800 of 604800 s"
      }
     ],
-    "digest": "b636267b09c5986b"
+    "digest": "a9c4c35c02cd9978"
+   }
+  }
+ },
+ {
+  "name": "lunar-flyby/vandenberg",
+  "status": 200,
+  "body": {
+   "mission": "lunar-flyby",
+   "version": "6",
+   "site": "vandenberg",
+   "result": {
+    "score": 10732,
+    "deltaV": 12399.2,
+    "missionTime": 319447,
+    "digest": "6cb58718983f9f42"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "4416k",
+    "pid": "bc39389afab00c3e"
+   },
+   "ranks": {
+    "combined": {
+     "score": 10732,
+     "deltaV": 12399.2,
+     "missionTime": 319447,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "vandenberg",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 10732,
+     "deltaV": 12399.2,
+     "missionTime": 319447,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "vandenberg",
+     "rank": 4
+    },
+    "time": {
+     "score": 10732,
+     "deltaV": 12399.2,
+     "missionTime": 319447,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "vandenberg",
+     "rank": 1
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 10732,
+     "deltaV": 12399.2,
+     "missionTime": 319447,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "vandenberg",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 10732,
+     "deltaV": 12399.2,
+     "missionTime": 319447,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "vandenberg",
+     "rank": 1
+    },
+    "time": {
+     "score": 10732,
+     "deltaV": 12399.2,
+     "missionTime": 319447,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "vandenberg",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "lunar-flyby/kourou",
+  "status": 200,
+  "body": {
+   "mission": "lunar-flyby",
+   "version": "6",
+   "site": "kourou",
+   "result": {
+    "score": 9816,
+    "deltaV": 12167.6,
+    "missionTime": 392478,
+    "digest": "76bacda94271f8a4"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "465x7",
+    "pid": "f78ef695de91939b"
+   },
+   "ranks": {
+    "combined": {
+     "score": 9816,
+     "deltaV": 12167.6,
+     "missionTime": 392478,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "kourou",
+     "rank": 5
+    },
+    "deltaV": {
+     "score": 9816,
+     "deltaV": 12167.6,
+     "missionTime": 392478,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "kourou",
+     "rank": 3
+    },
+    "time": {
+     "score": 9816,
+     "deltaV": 12167.6,
+     "missionTime": 392478,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "kourou",
+     "rank": 5
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 9816,
+     "deltaV": 12167.6,
+     "missionTime": 392478,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "kourou",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 9816,
+     "deltaV": 12167.6,
+     "missionTime": 392478,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "kourou",
+     "rank": 1
+    },
+    "time": {
+     "score": 9816,
+     "deltaV": 12167.6,
+     "missionTime": 392478,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "kourou",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "lunar-flyby/baikonur",
+  "status": 200,
+  "body": {
+   "mission": "lunar-flyby",
+   "version": "6",
+   "site": "baikonur",
+   "result": {
+    "score": 10848,
+    "deltaV": 12290.7,
+    "missionTime": 315288,
+    "digest": "7cc2e1bb7db2e11a"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "62xt4",
+    "pid": "8defaa2f5c8286b0"
+   },
+   "ranks": {
+    "combined": {
+     "score": 10848,
+     "deltaV": 12290.7,
+     "missionTime": 315288,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 10848,
+     "deltaV": 12290.7,
+     "missionTime": 315288,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 5
+    },
+    "time": {
+     "score": 10848,
+     "deltaV": 12290.7,
+     "missionTime": 315288,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 10848,
+     "deltaV": 12290.7,
+     "missionTime": 315288,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 10848,
+     "deltaV": 12290.7,
+     "missionTime": 315288,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    },
+    "time": {
+     "score": 10848,
+     "deltaV": 12290.7,
+     "missionTime": 315288,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "lunar-flyby/tanegashima",
+  "status": 200,
+  "body": {
+   "mission": "lunar-flyby",
+   "version": "6",
+   "site": "tanegashima",
+   "result": {
+    "score": 10940,
+    "deltaV": 12192.9,
+    "missionTime": 312476,
+    "digest": "e4cb1d89621062be"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "zqdwe",
+    "pid": "f3d8d81b93f3319d"
+   },
+   "ranks": {
+    "combined": {
+     "score": 10940,
+     "deltaV": 12192.9,
+     "missionTime": 312476,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 10940,
+     "deltaV": 12192.9,
+     "missionTime": 312476,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 4
+    },
+    "time": {
+     "score": 10940,
+     "deltaV": 12192.9,
+     "missionTime": 312476,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 10940,
+     "deltaV": 12192.9,
+     "missionTime": 312476,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 10940,
+     "deltaV": 12192.9,
+     "missionTime": 312476,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    },
+    "time": {
+     "score": 10940,
+     "deltaV": 12192.9,
+     "missionTime": 312476,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "lunar-flyby/mahia",
+  "status": 200,
+  "body": {
+   "mission": "lunar-flyby",
+   "version": "6",
+   "site": "mahia",
+   "result": {
+    "score": 10810,
+    "deltaV": 12232.4,
+    "missionTime": 319546,
+    "digest": "d070dc943b9ac7c5"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "yj3nt",
+    "pid": "0435c9967a2d47ec"
+   },
+   "ranks": {
+    "combined": {
+     "score": 10810,
+     "deltaV": 12232.4,
+     "missionTime": 319546,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 3
+    },
+    "deltaV": {
+     "score": 10810,
+     "deltaV": 12232.4,
+     "missionTime": 319546,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 6
+    },
+    "time": {
+     "score": 10810,
+     "deltaV": 12232.4,
+     "missionTime": 319546,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 4
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 10810,
+     "deltaV": 12232.4,
+     "missionTime": 319546,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 10810,
+     "deltaV": 12232.4,
+     "missionTime": 319546,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    },
+    "time": {
+     "score": 10810,
+     "deltaV": 12232.4,
+     "missionTime": 319546,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    }
    }
   }
  },
@@ -3722,8 +3342,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "dj6y6",
-    "pid": "d7ea9c13688f021a"
+    "tag": "qx88q",
+    "pid": "2cebd7f7a70d8b88"
    },
    "ranks": {
     "combined": {
@@ -3804,8 +3424,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "dq5nj",
-    "pid": "b571baaacaf83867"
+    "tag": "xxsm4",
+    "pid": "f95c8c1d9a27f7f8"
    },
    "ranks": {
     "combined": {
@@ -3886,8 +3506,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "x7hy5",
-    "pid": "80a9ac02f057a84a"
+    "tag": "aedhg",
+    "pid": "5c82854139fa7096"
    },
    "ranks": {
     "combined": {
@@ -3968,8 +3588,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "310dg",
-    "pid": "9519ad17cf6490f0"
+    "tag": "sz913",
+    "pid": "f11bfa1c38594d10"
    },
    "ranks": {
     "combined": {
@@ -4050,8 +3670,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "3vgd6",
-    "pid": "4ad2403cf82e7874"
+    "tag": "dj6y6",
+    "pid": "d7ea9c13688f021a"
    },
    "ranks": {
     "combined": {
@@ -4132,8 +3752,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "prn96",
-    "pid": "6230dfe98b39c165"
+    "tag": "dq5nj",
+    "pid": "b571baaacaf83867"
    },
    "ranks": {
     "combined": {
@@ -4142,7 +3762,7 @@
      "missionTime": 751580,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 5
+     "rank": 4
     },
     "deltaV": {
      "score": 10000,
@@ -4150,7 +3770,7 @@
      "missionTime": 751580,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 2
+     "rank": 1
     },
     "time": {
      "score": 10000,
@@ -4158,7 +3778,7 @@
      "missionTime": 751580,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 6
+     "rank": 5
     }
    },
    "siteImproved": {
@@ -4173,7 +3793,7 @@
      "missionTime": 751580,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 2
+     "rank": 1
     },
     "deltaV": {
      "score": 10000,
@@ -4181,7 +3801,7 @@
      "missionTime": 751580,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 2
+     "rank": 1
     },
     "time": {
      "score": 10000,
@@ -4189,7 +3809,7 @@
      "missionTime": 751580,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 2
+     "rank": 1
     }
    }
   }
@@ -4301,8 +3921,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "8ek9n",
-    "pid": "a5fdb641c6100298"
+    "tag": "76vzq",
+    "pid": "2aed344848ac1deb"
    },
    "ranks": {
     "combined": {
@@ -4450,8 +4070,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "amdwn",
-    "pid": "b932051304852d38"
+    "tag": "xwjz9",
+    "pid": "4968f438b6dc8dc5"
    },
    "ranks": {
     "combined": {
@@ -4513,88 +4133,6 @@
   }
  },
  {
-  "name": "lunar-free-return/equator",
-  "status": 200,
-  "body": {
-   "mission": "lunar-free-return",
-   "version": "6",
-   "site": "equator",
-   "result": {
-    "score": 11707,
-    "deltaV": 12191.8,
-    "missionTime": 531856,
-    "digest": "177ac7b8bfca481c"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "d9h1d",
-    "pid": "27992f3dc1aa5a52"
-   },
-   "ranks": {
-    "combined": {
-     "score": 11707,
-     "deltaV": 12191.8,
-     "missionTime": 531856,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 11707,
-     "deltaV": 12191.8,
-     "missionTime": 531856,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 4
-    },
-    "time": {
-     "score": 11707,
-     "deltaV": 12191.8,
-     "missionTime": 531856,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 11707,
-     "deltaV": 12191.8,
-     "missionTime": 531856,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 11707,
-     "deltaV": 12191.8,
-     "missionTime": 531856,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "time": {
-     "score": 11707,
-     "deltaV": 12191.8,
-     "missionTime": 531856,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    }
-   }
-  }
- },
- {
   "name": "lunar-orbit/cape-canaveral",
   "status": 200,
   "body": {
@@ -4614,8 +4152,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "w0q6k",
-    "pid": "9ca3708ee92e6cfb"
+    "tag": "8ek9n",
+    "pid": "a5fdb641c6100298"
    },
    "ranks": {
     "combined": {
@@ -4696,8 +4234,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "04nkm",
-    "pid": "27a790722cacaf0b"
+    "tag": "fxegf",
+    "pid": "bbafe4406ea905d9"
    },
    "ranks": {
     "combined": {
@@ -4778,8 +4316,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "vbgs9",
-    "pid": "3db74eb2adf14037"
+    "tag": "kgp3d",
+    "pid": "284e4fc7f8d0af67"
    },
    "ranks": {
     "combined": {
@@ -4860,8 +4398,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "pgghk",
-    "pid": "5100c56e6c2cdbae"
+    "tag": "amdwn",
+    "pid": "b932051304852d38"
    },
    "ranks": {
     "combined": {
@@ -4942,8 +4480,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "9w7xe",
-    "pid": "45ecf82f406aeec9"
+    "tag": "d9h1d",
+    "pid": "27992f3dc1aa5a52"
    },
    "ranks": {
     "combined": {
@@ -5024,8 +4562,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "n5xws",
-    "pid": "0649d734ce30f813"
+    "tag": "w0q6k",
+    "pid": "9ca3708ee92e6cfb"
    },
    "ranks": {
     "combined": {
@@ -5034,7 +4572,7 @@
      "missionTime": 368640,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 3
+     "rank": 4
     },
     "deltaV": {
      "score": 10000,
@@ -5042,7 +4580,7 @@
      "missionTime": 368640,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 1
+     "rank": 2
     },
     "time": {
      "score": 10000,
@@ -5050,7 +4588,7 @@
      "missionTime": 368640,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 4
+     "rank": 5
     }
    },
    "siteImproved": {
@@ -5065,7 +4603,7 @@
      "missionTime": 368640,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 1
+     "rank": 2
     },
     "deltaV": {
      "score": 10000,
@@ -5073,7 +4611,7 @@
      "missionTime": 368640,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 1
+     "rank": 2
     },
     "time": {
      "score": 10000,
@@ -5081,7 +4619,7 @@
      "missionTime": 368640,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 1
+     "rank": 2
     }
    }
   }
@@ -5193,8 +4731,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "m9p87",
-    "pid": "ba6a99e0bbc8321d"
+    "tag": "xmg5h",
+    "pid": "7866676d55687372"
    },
    "ranks": {
     "combined": {
@@ -5342,8 +4880,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "zrms9",
-    "pid": "a279c773cb865710"
+    "tag": "91g67",
+    "pid": "148451464a08e877"
    },
    "ranks": {
     "combined": {
@@ -5399,88 +4937,6 @@
      "missionTime": 354569,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "mahia",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "lunar-orbit/equator",
-  "status": 200,
-  "body": {
-   "mission": "lunar-orbit",
-   "version": "6",
-   "site": "equator",
-   "result": {
-    "score": 11764,
-    "deltaV": 13567.9,
-    "missionTime": 245978,
-    "digest": "108f2fc92dab6ff0"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "vne27",
-    "pid": "c917927c660e469a"
-   },
-   "ranks": {
-    "combined": {
-     "score": 11764,
-     "deltaV": 13567.9,
-     "missionTime": 245978,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 11764,
-     "deltaV": 13567.9,
-     "missionTime": 245978,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 9
-    },
-    "time": {
-     "score": 11764,
-     "deltaV": 13567.9,
-     "missionTime": 245978,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 11764,
-     "deltaV": 13567.9,
-     "missionTime": 245978,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 11764,
-     "deltaV": 13567.9,
-     "missionTime": 245978,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "time": {
-     "score": 11764,
-     "deltaV": 13567.9,
-     "missionTime": 245978,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
      "rank": 1
     }
    }
@@ -5506,8 +4962,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "1a93p",
-    "pid": "6dc070d22ed0cd67"
+    "tag": "3b5ra",
+    "pid": "4e5c118ee5189a8c"
    },
    "ranks": {
     "combined": {
@@ -5588,8 +5044,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "60gjb",
-    "pid": "9116530c8ee3e3c1"
+    "tag": "m9p87",
+    "pid": "ba6a99e0bbc8321d"
    },
    "ranks": {
     "combined": {
@@ -5670,8 +5126,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "2y1yw",
-    "pid": "015a1322287333d3"
+    "tag": "dtgdq",
+    "pid": "6ec6468bf4d31660"
    },
    "ranks": {
     "combined": {
@@ -5752,8 +5208,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "mz2x0",
-    "pid": "d8982d930e8afc23"
+    "tag": "jv2qn",
+    "pid": "39e8d6fb9244d7a6"
    },
    "ranks": {
     "combined": {
@@ -5834,8 +5290,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "4rh67",
-    "pid": "4d7c8b8a281eba9f"
+    "tag": "zrms9",
+    "pid": "a279c773cb865710"
    },
    "ranks": {
     "combined": {
@@ -5916,8 +5372,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "nneyp",
-    "pid": "8bcbb7a12f1b6b54"
+    "tag": "vne27",
+    "pid": "c917927c660e469a"
    },
    "ranks": {
     "combined": {
@@ -6182,8 +5638,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "x5qg5",
-    "pid": "9f2ddfa1d7aa44cc"
+    "tag": "1xab1",
+    "pid": "81a74d12d3340ddf"
    },
    "ranks": {
     "combined": {
@@ -6239,88 +5695,6 @@
      "missionTime": 14921908,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "mahia",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "venus-flyby/equator",
-  "status": 200,
-  "body": {
-   "mission": "venus-flyby",
-   "version": "6",
-   "site": "equator",
-   "result": {
-    "score": 9968,
-    "deltaV": 13340.3,
-    "missionTime": 14910035,
-    "digest": "20715e9a7161fb33"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "6tnn6",
-    "pid": "6f21e9a1e000d11f"
-   },
-   "ranks": {
-    "combined": {
-     "score": 9968,
-     "deltaV": 13340.3,
-     "missionTime": 14910035,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 4
-    },
-    "deltaV": {
-     "score": 9968,
-     "deltaV": 13340.3,
-     "missionTime": 14910035,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 4
-    },
-    "time": {
-     "score": 9968,
-     "deltaV": 13340.3,
-     "missionTime": 14910035,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 5
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 9968,
-     "deltaV": 13340.3,
-     "missionTime": 14910035,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 9968,
-     "deltaV": 13340.3,
-     "missionTime": 14910035,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "time": {
-     "score": 9968,
-     "deltaV": 13340.3,
-     "missionTime": 14910035,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
      "rank": 1
     }
    }
@@ -6346,8 +5720,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "mp88y",
-    "pid": "96cfd87aa47f1faf"
+    "tag": "f58aa",
+    "pid": "3ba14a05b422a16a"
    },
    "ranks": {
     "combined": {
@@ -6428,8 +5802,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "jc6wa",
-    "pid": "296ca1b0d1772c48"
+    "tag": "k1aey",
+    "pid": "2282954ce51d1eea"
    },
    "ranks": {
     "combined": {
@@ -6684,8 +6058,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "ksea8",
-    "pid": "2440b3fbf2905dcb"
+    "tag": "mrkqw",
+    "pid": "df8b4908a7b9ba28"
    },
    "ranks": {
     "combined": {
@@ -6766,8 +6140,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "hpvsz",
-    "pid": "965d8d2991632685"
+    "tag": "7r6kf",
+    "pid": "95e1be16e8e55a92"
    },
    "ranks": {
     "combined": {
@@ -6848,8 +6222,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "c7a15",
-    "pid": "776163527eea6836"
+    "tag": "622t8",
+    "pid": "963e300a2d5a9a13"
    },
    "ranks": {
     "combined": {
@@ -6930,8 +6304,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "bng3a",
-    "pid": "00bbebd93abbefac"
+    "tag": "fvp0r",
+    "pid": "e2b988c18ada8347"
    },
    "ranks": {
     "combined": {
@@ -7012,8 +6386,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "ctjd3",
-    "pid": "d33ea36d342d8337"
+    "tag": "dqv6x",
+    "pid": "c2ebfb27c0435ce6"
    },
    "ranks": {
     "combined": {
@@ -7069,88 +6443,6 @@
      "missionTime": 27340869,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "mahia",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "mars-flyby/equator",
-  "status": 200,
-  "body": {
-   "mission": "mars-flyby",
-   "version": "6",
-   "site": "equator",
-   "result": {
-    "score": 9995,
-    "deltaV": 12669.1,
-    "missionTime": 27332809,
-    "digest": "bbae5dd2e388f711"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "9t2ja",
-    "pid": "5b3a38b9030117f3"
-   },
-   "ranks": {
-    "combined": {
-     "score": 9995,
-     "deltaV": 12669.1,
-     "missionTime": 27332809,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 3
-    },
-    "deltaV": {
-     "score": 9995,
-     "deltaV": 12669.1,
-     "missionTime": 27332809,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 3
-    },
-    "time": {
-     "score": 9995,
-     "deltaV": 12669.1,
-     "missionTime": 27332809,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 3
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 9995,
-     "deltaV": 12669.1,
-     "missionTime": 27332809,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 9995,
-     "deltaV": 12669.1,
-     "missionTime": 27332809,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "time": {
-     "score": 9995,
-     "deltaV": 12669.1,
-     "missionTime": 27332809,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
      "rank": 1
     }
    }
@@ -7176,8 +6468,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "zkzat",
-    "pid": "0f9fa8e84e1a7d49"
+    "tag": "h3g2k",
+    "pid": "811b57292287a83c"
    },
    "ranks": {
     "combined": {
@@ -7258,8 +6550,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "ay8v4",
-    "pid": "1e6b06ffed24d8ea"
+    "tag": "rct1r",
+    "pid": "a109785a48bdefc5"
    },
    "ranks": {
     "combined": {
@@ -7340,8 +6632,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "de0k5",
-    "pid": "b6279f6731476d5d"
+    "tag": "ksea8",
+    "pid": "2440b3fbf2905dcb"
    },
    "ranks": {
     "combined": {
@@ -7422,8 +6714,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "v5bkr",
-    "pid": "f2222411def8bfb8"
+    "tag": "hpvsz",
+    "pid": "965d8d2991632685"
    },
    "ranks": {
     "combined": {
@@ -7591,8 +6883,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "d80z5",
-    "pid": "4042d6df2ec3727c"
+    "tag": "v5bkr",
+    "pid": "f2222411def8bfb8"
    },
    "ranks": {
     "combined": {
@@ -7745,8 +7037,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "g8vxt",
-    "pid": "8e8233f15fcca022"
+    "tag": "5echv",
+    "pid": "08698eb3f20df618"
    },
    "ranks": {
     "combined": {
@@ -7827,8 +7119,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "919bz",
-    "pid": "9495284ce9f4b324"
+    "tag": "c5dr1",
+    "pid": "7cae722cfff5aee6"
    },
    "ranks": {
     "combined": {
@@ -7909,8 +7201,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "1434h",
-    "pid": "bd291a68db316364"
+    "tag": "3wvg1",
+    "pid": "07bdee3b05b2fb2a"
    },
    "ranks": {
     "combined": {
@@ -7966,88 +7258,6 @@
      "missionTime": 26077894,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "mahia",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "mars-orbit/equator",
-  "status": 200,
-  "body": {
-   "mission": "mars-orbit",
-   "version": "6",
-   "site": "equator",
-   "result": {
-    "score": 9999,
-    "deltaV": 13926,
-    "missionTime": 26070447,
-    "digest": "c8aefd6786bc4346"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "7xdrz",
-    "pid": "8e1a723b8807feef"
-   },
-   "ranks": {
-    "combined": {
-     "score": 9999,
-     "deltaV": 13926,
-     "missionTime": 26070447,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 3
-    },
-    "deltaV": {
-     "score": 9999,
-     "deltaV": 13926,
-     "missionTime": 26070447,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 3
-    },
-    "time": {
-     "score": 9999,
-     "deltaV": 13926,
-     "missionTime": 26070447,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 2
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 9999,
-     "deltaV": 13926,
-     "missionTime": 26070447,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 9999,
-     "deltaV": 13926,
-     "missionTime": 26070447,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "time": {
-     "score": 9999,
-     "deltaV": 13926,
-     "missionTime": 26070447,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
      "rank": 1
     }
    }
@@ -8073,8 +7283,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "a9g6t",
-    "pid": "8ad23c0b074348fc"
+    "tag": "37s2a",
+    "pid": "d44c2f51457159a9"
    },
    "ranks": {
     "combined": {
@@ -8155,8 +7365,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "1s8ts",
-    "pid": "f853843a325e74f0"
+    "tag": "jp26y",
+    "pid": "abfe796c19ffe263"
    },
    "ranks": {
     "combined": {
@@ -8237,8 +7447,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "qrms9",
-    "pid": "272901c8b4a98b4b"
+    "tag": "d80z5",
+    "pid": "4042d6df2ec3727c"
    },
    "ranks": {
     "combined": {
@@ -8319,8 +7529,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "m891z",
-    "pid": "a80eeb8338de8b1e"
+    "tag": "46ysp",
+    "pid": "e40832af576a5104"
    },
    "ranks": {
     "combined": {
@@ -8401,8 +7611,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "nnwn4",
-    "pid": "6210a433d282da34"
+    "tag": "mxxxa",
+    "pid": "f5fd9c3c7d1a4ffc"
    },
    "ranks": {
     "combined": {
@@ -8483,8 +7693,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "pays1",
-    "pid": "eb30d6ecfc151c1c"
+    "tag": "g8vxt",
+    "pid": "8e8233f15fcca022"
    },
    "ranks": {
     "combined": {
@@ -8493,7 +7703,7 @@
      "missionTime": 25971872,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 2
+     "rank": 1
     },
     "deltaV": {
      "score": 10000,
@@ -8501,7 +7711,7 @@
      "missionTime": 25971872,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 2
+     "rank": 1
     },
     "time": {
      "score": 10000,
@@ -8509,7 +7719,7 @@
      "missionTime": 25971872,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 2
+     "rank": 1
     }
    },
    "siteImproved": {
@@ -8524,7 +7734,7 @@
      "missionTime": 25971872,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 2
+     "rank": 1
     },
     "deltaV": {
      "score": 10000,
@@ -8532,7 +7742,7 @@
      "missionTime": 25971872,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 2
+     "rank": 1
     },
     "time": {
      "score": 10000,
@@ -8540,7 +7750,7 @@
      "missionTime": 25971872,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 2
+     "rank": 1
     }
    }
   }
@@ -8732,8 +7942,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "qn1dx",
-    "pid": "bedbb0f3b8547027"
+    "tag": "m3d84",
+    "pid": "d3a0f5eae862f9a3"
    },
    "ranks": {
     "combined": {
@@ -8789,88 +7999,6 @@
      "missionTime": 25998944,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "mahia",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "venus-to-mercury/equator",
-  "status": 200,
-  "body": {
-   "mission": "venus-to-mercury",
-   "version": "7",
-   "site": "equator",
-   "result": {
-    "score": 9959,
-    "deltaV": 13707,
-    "missionTime": 25994093,
-    "digest": "e6b7e05a00ee5905"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "r4ev7",
-    "pid": "a5d4fa443a76d09c"
-   },
-   "ranks": {
-    "combined": {
-     "score": 9959,
-     "deltaV": 13707,
-     "missionTime": 25994093,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 5
-    },
-    "deltaV": {
-     "score": 9959,
-     "deltaV": 13707,
-     "missionTime": 25994093,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 5
-    },
-    "time": {
-     "score": 9959,
-     "deltaV": 13707,
-     "missionTime": 25994093,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 6
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 9959,
-     "deltaV": 13707,
-     "missionTime": 25994093,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 9959,
-     "deltaV": 13707,
-     "missionTime": 25994093,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "time": {
-     "score": 9959,
-     "deltaV": 13707,
-     "missionTime": 25994093,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
      "rank": 1
     }
    }
@@ -8884,7 +8012,7 @@
    "version": "6",
    "site": "cape-canaveral",
    "result": {
-    "score": 9995,
+    "score": 9996,
     "deltaV": 16473.1,
     "missionTime": 71779226,
     "digest": "1395985c9f444238"
@@ -8896,12 +8024,12 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "f0vkp",
-    "pid": "40e2bb38edbf6171"
+    "tag": "9ptaf",
+    "pid": "32d68e8009514898"
    },
    "ranks": {
     "combined": {
-     "score": 9995,
+     "score": 9996,
      "deltaV": 16473.1,
      "missionTime": 71779226,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -8909,7 +8037,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 9995,
+     "score": 9996,
      "deltaV": 16473.1,
      "missionTime": 71779226,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -8917,7 +8045,7 @@
      "rank": 1
     },
     "time": {
-     "score": 9995,
+     "score": 9996,
      "deltaV": 16473.1,
      "missionTime": 71779226,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -8932,7 +8060,7 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9995,
+     "score": 9996,
      "deltaV": 16473.1,
      "missionTime": 71779226,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -8940,7 +8068,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 9995,
+     "score": 9996,
      "deltaV": 16473.1,
      "missionTime": 71779226,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -8948,7 +8076,7 @@
      "rank": 1
     },
     "time": {
-     "score": 9995,
+     "score": 9996,
      "deltaV": 16473.1,
      "missionTime": 71779226,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -8966,7 +8094,7 @@
    "version": "6",
    "site": "vandenberg",
    "result": {
-    "score": 9936,
+    "score": 9937,
     "deltaV": 16670.5,
     "missionTime": 71774032,
     "digest": "ce0959ee8924a3e6"
@@ -8978,12 +8106,12 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "c2jxs",
-    "pid": "0815555c84d809f3"
+    "tag": "bhtq4",
+    "pid": "a4c4401d6ed8f415"
    },
    "ranks": {
     "combined": {
-     "score": 9936,
+     "score": 9937,
      "deltaV": 16670.5,
      "missionTime": 71774032,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -8991,7 +8119,7 @@
      "rank": 2
     },
     "deltaV": {
-     "score": 9936,
+     "score": 9937,
      "deltaV": 16670.5,
      "missionTime": 71774032,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -8999,7 +8127,7 @@
      "rank": 2
     },
     "time": {
-     "score": 9936,
+     "score": 9937,
      "deltaV": 16670.5,
      "missionTime": 71774032,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9014,7 +8142,7 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9936,
+     "score": 9937,
      "deltaV": 16670.5,
      "missionTime": 71774032,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9022,7 +8150,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 9936,
+     "score": 9937,
      "deltaV": 16670.5,
      "missionTime": 71774032,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9030,7 +8158,7 @@
      "rank": 1
     },
     "time": {
-     "score": 9936,
+     "score": 9937,
      "deltaV": 16670.5,
      "missionTime": 71774032,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9048,7 +8176,7 @@
    "version": "6",
    "site": "kourou",
    "result": {
-    "score": 9999,
+    "score": 10000,
     "deltaV": 16471.5,
     "missionTime": 71726933,
     "digest": "b7b3b662b655d009"
@@ -9060,12 +8188,12 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "10jj5",
-    "pid": "0996e544540d8b3e"
+    "tag": "w55rs",
+    "pid": "10f452c153ef2833"
    },
    "ranks": {
     "combined": {
-     "score": 9999,
+     "score": 10000,
      "deltaV": 16471.5,
      "missionTime": 71726933,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9073,7 +8201,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 9999,
+     "score": 10000,
      "deltaV": 16471.5,
      "missionTime": 71726933,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9081,7 +8209,7 @@
      "rank": 1
     },
     "time": {
-     "score": 9999,
+     "score": 10000,
      "deltaV": 16471.5,
      "missionTime": 71726933,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9096,7 +8224,7 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9999,
+     "score": 10000,
      "deltaV": 16471.5,
      "missionTime": 71726933,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9104,7 +8232,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 9999,
+     "score": 10000,
      "deltaV": 16471.5,
      "missionTime": 71726933,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9112,7 +8240,7 @@
      "rank": 1
     },
     "time": {
-     "score": 9999,
+     "score": 10000,
      "deltaV": 16471.5,
      "missionTime": 71726933,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9142,8 +8270,8 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "cvjmg",
-    "pid": "14b5808a2c558c51"
+    "tag": "c1fpw",
+    "pid": "2959b9292639e792"
    },
    "ranks": {
     "combined": {
@@ -9212,7 +8340,7 @@
    "version": "6",
    "site": "tanegashima",
    "result": {
-    "score": 9999,
+    "score": 10000,
     "deltaV": 16468.4,
     "missionTime": 71745635,
     "digest": "b26b65bc0bd6c96c"
@@ -9224,12 +8352,12 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "taw2m",
-    "pid": "238dbd7c59908331"
+    "tag": "zjxrt",
+    "pid": "2cf51f060558d983"
    },
    "ranks": {
     "combined": {
-     "score": 9999,
+     "score": 10000,
      "deltaV": 16468.4,
      "missionTime": 71745635,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9237,7 +8365,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 9999,
+     "score": 10000,
      "deltaV": 16468.4,
      "missionTime": 71745635,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9245,7 +8373,7 @@
      "rank": 1
     },
     "time": {
-     "score": 9999,
+     "score": 10000,
      "deltaV": 16468.4,
      "missionTime": 71745635,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9260,7 +8388,7 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9999,
+     "score": 10000,
      "deltaV": 16468.4,
      "missionTime": 71745635,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9268,7 +8396,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 9999,
+     "score": 10000,
      "deltaV": 16468.4,
      "missionTime": 71745635,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9276,175 +8404,11 @@
      "rank": 1
     },
     "time": {
-     "score": 9999,
+     "score": 10000,
      "deltaV": 16468.4,
      "missionTime": 71745635,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "tanegashima",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "solar-escape/mahia",
-  "status": 200,
-  "body": {
-   "mission": "solar-escape",
-   "version": "6",
-   "site": "mahia",
-   "result": {
-    "score": 9992,
-    "deltaV": 16495.4,
-    "missionTime": 71721931,
-    "digest": "60b8d022aaf064d1"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "h67mp",
-    "pid": "f21a33274ca4f6d1"
-   },
-   "ranks": {
-    "combined": {
-     "score": 9992,
-     "deltaV": 16495.4,
-     "missionTime": 71721931,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 4
-    },
-    "deltaV": {
-     "score": 9992,
-     "deltaV": 16495.4,
-     "missionTime": 71721931,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 4
-    },
-    "time": {
-     "score": 9992,
-     "deltaV": 16495.4,
-     "missionTime": 71721931,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 9992,
-     "deltaV": 16495.4,
-     "missionTime": 71721931,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 9992,
-     "deltaV": 16495.4,
-     "missionTime": 71721931,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    },
-    "time": {
-     "score": 9992,
-     "deltaV": 16495.4,
-     "missionTime": 71721931,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "solar-escape/equator",
-  "status": 200,
-  "body": {
-   "mission": "solar-escape",
-   "version": "6",
-   "site": "equator",
-   "result": {
-    "score": 10000,
-    "deltaV": 16467.1,
-    "missionTime": 71741530,
-    "digest": "c411c7bd227f1c81"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "st6ad",
-    "pid": "db56df019d2be9a9"
-   },
-   "ranks": {
-    "combined": {
-     "score": 10000,
-     "deltaV": 16467.1,
-     "missionTime": 71741530,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 10000,
-     "deltaV": 16467.1,
-     "missionTime": 71741530,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "time": {
-     "score": 10000,
-     "deltaV": 16467.1,
-     "missionTime": 71741530,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 3
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 10000,
-     "deltaV": 16467.1,
-     "missionTime": 71741530,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 10000,
-     "deltaV": 16467.1,
-     "missionTime": 71741530,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "time": {
-     "score": 10000,
-     "deltaV": 16467.1,
-     "missionTime": 71741530,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
      "rank": 1
     }
    }
@@ -9456,12 +8420,12 @@
   "body": {
    "mission": "solar-escape",
    "version": "6",
-   "site": "equator",
+   "site": "tanegashima",
    "result": {
     "score": 10000,
-    "deltaV": 16467.1,
-    "missionTime": 71741530,
-    "digest": "c411c7bd227f1c81"
+    "deltaV": 16468.4,
+    "missionTime": 71745635,
+    "digest": "b26b65bc0bd6c96c"
    },
    "improved": {
     "combined": true,
@@ -9470,32 +8434,32 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "7a0f5",
-    "pid": "7af2aa1547d72934"
+    "tag": "f8nxe",
+    "pid": "bb2044a3896dce45"
    },
    "ranks": {
     "combined": {
      "score": 10000,
-     "deltaV": 16467.1,
-     "missionTime": 71741530,
+     "deltaV": 16468.4,
+     "missionTime": 71745635,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
+     "site": "tanegashima",
+     "rank": 2
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 16467.1,
-     "missionTime": 71741530,
+     "deltaV": 16468.4,
+     "missionTime": 71745635,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
+     "site": "tanegashima",
+     "rank": 2
     },
     "time": {
      "score": 10000,
-     "deltaV": 16467.1,
-     "missionTime": 71741530,
+     "deltaV": 16468.4,
+     "missionTime": 71745635,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
+     "site": "tanegashima",
      "rank": 3
     }
    },
@@ -9507,27 +8471,27 @@
    "siteRanks": {
     "combined": {
      "score": 10000,
-     "deltaV": 16467.1,
-     "missionTime": 71741530,
+     "deltaV": 16468.4,
+     "missionTime": 71745635,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
+     "site": "tanegashima",
+     "rank": 2
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 16467.1,
-     "missionTime": 71741530,
+     "deltaV": 16468.4,
+     "missionTime": 71745635,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
+     "site": "tanegashima",
+     "rank": 2
     },
     "time": {
      "score": 10000,
-     "deltaV": 16467.1,
-     "missionTime": 71741530,
+     "deltaV": 16468.4,
+     "missionTime": 71745635,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
+     "site": "tanegashima",
+     "rank": 2
     }
    }
   }
@@ -9556,7 +8520,7 @@
   "status": 422,
   "body": {
    "error": "invalid-plan",
-   "message": "plan string has an impossible length"
+   "message": "plan is truncated (reading direction at byte 433)"
   }
  },
  {
@@ -9637,15 +8601,15 @@
      {
       "kind": "max-delta-v",
       "ok": true,
-      "detail": "used 16746.7 of 17040 m/s (ascent 9350.8 + flight 7395.9)"
+      "detail": "used 16746.6 of 17040 m/s (ascent 9348.7 + flight 7397.9)"
      },
      {
       "kind": "max-time",
       "ok": false,
-      "detail": "took 71741529 of 82512000 s"
+      "detail": "took 71745635 of 82512000 s"
      }
     ],
-    "digest": "6f80800a93589452"
+    "digest": "772334b1d2ca4d41"
    }
   }
  },
@@ -9654,13 +8618,13 @@
   "status": 422,
   "body": {
    "error": "rule-violation",
-   "message": "start time 983052524.0546336 outside the window 1072958469.184..1104494469.184",
+   "message": "start time 983048418.8551605 outside the window 1072958469.184..1104494469.184",
    "detail": {
     "issues": [
      {
       "code": "launch-window",
       "path": "epoch",
-      "message": "start time 983052524.0546336 outside the window 1072958469.184..1104494469.184"
+      "message": "start time 983048418.8551605 outside the window 1072958469.184..1104494469.184"
      }
     ]
    }
@@ -9675,6 +8639,88 @@
   }
  },
  {
+  "name": "solar-escape/mahia",
+  "status": 200,
+  "body": {
+   "mission": "solar-escape",
+   "version": "6",
+   "site": "mahia",
+   "result": {
+    "score": 9993,
+    "deltaV": 16495.4,
+    "missionTime": 71721931,
+    "digest": "60b8d022aaf064d1"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "st6ad",
+    "pid": "db56df019d2be9a9"
+   },
+   "ranks": {
+    "combined": {
+     "score": 9993,
+     "deltaV": 16495.4,
+     "missionTime": 71721931,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 5
+    },
+    "deltaV": {
+     "score": 9993,
+     "deltaV": 16495.4,
+     "missionTime": 71721931,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 5
+    },
+    "time": {
+     "score": 9993,
+     "deltaV": 16495.4,
+     "missionTime": 71721931,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 9993,
+     "deltaV": 16495.4,
+     "missionTime": 71721931,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 9993,
+     "deltaV": 16495.4,
+     "missionTime": 71721931,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    },
+    "time": {
+     "score": 9993,
+     "deltaV": 16495.4,
+     "missionTime": 71721931,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
   "name": "jupiter-saturn/cape-canaveral",
   "status": 200,
   "body": {
@@ -9682,7 +8728,7 @@
    "version": "6",
    "site": "cape-canaveral",
    "result": {
-    "score": 9957,
+    "score": 9965,
     "deltaV": 16545.4,
     "missionTime": 201772636,
     "digest": "5ee2c8966e251f96"
@@ -9694,12 +8740,12 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "dtpag",
-    "pid": "c38ae2b83dbcf82e"
+    "tag": "7a0f5",
+    "pid": "7af2aa1547d72934"
    },
    "ranks": {
     "combined": {
-     "score": 9957,
+     "score": 9965,
      "deltaV": 16545.4,
      "missionTime": 201772636,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9707,7 +8753,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 9957,
+     "score": 9965,
      "deltaV": 16545.4,
      "missionTime": 201772636,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9715,7 +8761,7 @@
      "rank": 1
     },
     "time": {
-     "score": 9957,
+     "score": 9965,
      "deltaV": 16545.4,
      "missionTime": 201772636,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9730,7 +8776,7 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9957,
+     "score": 9965,
      "deltaV": 16545.4,
      "missionTime": 201772636,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9738,7 +8784,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 9957,
+     "score": 9965,
      "deltaV": 16545.4,
      "missionTime": 201772636,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9746,7 +8792,7 @@
      "rank": 1
     },
     "time": {
-     "score": 9957,
+     "score": 9965,
      "deltaV": 16545.4,
      "missionTime": 201772636,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9764,7 +8810,7 @@
    "version": "6",
    "site": "vandenberg",
    "result": {
-    "score": 9902,
+    "score": 9910,
     "deltaV": 16730.3,
     "missionTime": 201767198,
     "digest": "b33968f439581618"
@@ -9776,12 +8822,12 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "8vckm",
-    "pid": "db541e42e867b103"
+    "tag": "fgnyz",
+    "pid": "ff63489c43e466a1"
    },
    "ranks": {
     "combined": {
-     "score": 9902,
+     "score": 9910,
      "deltaV": 16730.3,
      "missionTime": 201767198,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9789,7 +8835,7 @@
      "rank": 2
     },
     "deltaV": {
-     "score": 9902,
+     "score": 9910,
      "deltaV": 16730.3,
      "missionTime": 201767198,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9797,7 +8843,7 @@
      "rank": 2
     },
     "time": {
-     "score": 9902,
+     "score": 9910,
      "deltaV": 16730.3,
      "missionTime": 201767198,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9812,7 +8858,7 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9902,
+     "score": 9910,
      "deltaV": 16730.3,
      "missionTime": 201767198,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9820,7 +8866,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 9902,
+     "score": 9910,
      "deltaV": 16730.3,
      "missionTime": 201767198,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9828,7 +8874,7 @@
      "rank": 1
     },
     "time": {
-     "score": 9902,
+     "score": 9910,
      "deltaV": 16730.3,
      "missionTime": 201767198,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9846,7 +8892,7 @@
    "version": "6",
    "site": "kourou",
    "result": {
-    "score": 9991,
+    "score": 10000,
     "deltaV": 16438.2,
     "missionTime": 201708872,
     "digest": "c1cf3dd4ef490476"
@@ -9858,12 +8904,12 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "9h5gv",
-    "pid": "7701cb44f570fef3"
+    "tag": "mcmw0",
+    "pid": "5017c73941c65e99"
    },
    "ranks": {
     "combined": {
-     "score": 9991,
+     "score": 10000,
      "deltaV": 16438.2,
      "missionTime": 201708872,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9871,7 +8917,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 9991,
+     "score": 10000,
      "deltaV": 16438.2,
      "missionTime": 201708872,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9879,7 +8925,7 @@
      "rank": 1
     },
     "time": {
-     "score": 9991,
+     "score": 10000,
      "deltaV": 16438.2,
      "missionTime": 201708872,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9894,7 +8940,7 @@
    },
    "siteRanks": {
     "combined": {
-     "score": 9991,
+     "score": 10000,
      "deltaV": 16438.2,
      "missionTime": 201708872,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9902,7 +8948,7 @@
      "rank": 1
     },
     "deltaV": {
-     "score": 9991,
+     "score": 10000,
      "deltaV": 16438.2,
      "missionTime": 201708872,
      "submittedAt": "2026-11-26T12:00:00.000Z",
@@ -9910,339 +8956,11 @@
      "rank": 1
     },
     "time": {
-     "score": 9991,
+     "score": 10000,
      "deltaV": 16438.2,
      "missionTime": 201708872,
      "submittedAt": "2026-11-26T12:00:00.000Z",
      "site": "kourou",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "jupiter-saturn/baikonur",
-  "status": 200,
-  "body": {
-   "mission": "jupiter-saturn",
-   "version": "6",
-   "site": "baikonur",
-   "result": {
-    "score": 9927,
-    "deltaV": 16650.2,
-    "missionTime": 201728770,
-    "digest": "ba92b60022ec2854"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "44t8x",
-    "pid": "435ca74f62b53d2f"
-   },
-   "ranks": {
-    "combined": {
-     "score": 9927,
-     "deltaV": 16650.2,
-     "missionTime": 201728770,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 3
-    },
-    "deltaV": {
-     "score": 9927,
-     "deltaV": 16650.2,
-     "missionTime": 201728770,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 3
-    },
-    "time": {
-     "score": 9927,
-     "deltaV": 16650.2,
-     "missionTime": 201728770,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 2
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 9927,
-     "deltaV": 16650.2,
-     "missionTime": 201728770,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 9927,
-     "deltaV": 16650.2,
-     "missionTime": 201728770,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 1
-    },
-    "time": {
-     "score": 9927,
-     "deltaV": 16650.2,
-     "missionTime": 201728770,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "baikonur",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "jupiter-saturn/tanegashima",
-  "status": 200,
-  "body": {
-   "mission": "jupiter-saturn",
-   "version": "6",
-   "site": "tanegashima",
-   "result": {
-    "score": 9961,
-    "deltaV": 16538.9,
-    "missionTime": 201704937,
-    "digest": "ccc3574db557fb85"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "01jwt",
-    "pid": "db5fa5c370b07f8e"
-   },
-   "ranks": {
-    "combined": {
-     "score": 9961,
-     "deltaV": 16538.9,
-     "missionTime": 201704937,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 2
-    },
-    "deltaV": {
-     "score": 9961,
-     "deltaV": 16538.9,
-     "missionTime": 201704937,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 2
-    },
-    "time": {
-     "score": 9961,
-     "deltaV": 16538.9,
-     "missionTime": 201704937,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 1
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 9961,
-     "deltaV": 16538.9,
-     "missionTime": 201704937,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 9961,
-     "deltaV": 16538.9,
-     "missionTime": 201704937,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 1
-    },
-    "time": {
-     "score": 9961,
-     "deltaV": 16538.9,
-     "missionTime": 201704937,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "tanegashima",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "jupiter-saturn/mahia",
-  "status": 200,
-  "body": {
-   "mission": "jupiter-saturn",
-   "version": "6",
-   "site": "mahia",
-   "result": {
-    "score": 9950,
-    "deltaV": 16572.9,
-    "missionTime": 201713138,
-    "digest": "990cd8452f374171"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "wc9kh",
-    "pid": "8d0b277d2e1edc30"
-   },
-   "ranks": {
-    "combined": {
-     "score": 9950,
-     "deltaV": 16572.9,
-     "missionTime": 201713138,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 4
-    },
-    "deltaV": {
-     "score": 9950,
-     "deltaV": 16572.9,
-     "missionTime": 201713138,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 4
-    },
-    "time": {
-     "score": 9950,
-     "deltaV": 16572.9,
-     "missionTime": 201713138,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 3
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 9950,
-     "deltaV": 16572.9,
-     "missionTime": 201713138,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 9950,
-     "deltaV": 16572.9,
-     "missionTime": 201713138,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    },
-    "time": {
-     "score": 9950,
-     "deltaV": 16572.9,
-     "missionTime": 201713138,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "mahia",
-     "rank": 1
-    }
-   }
-  }
- },
- {
-  "name": "jupiter-saturn/equator",
-  "status": 200,
-  "body": {
-   "mission": "jupiter-saturn",
-   "version": "6",
-   "site": "equator",
-   "result": {
-    "score": 10000,
-    "deltaV": 16413.5,
-    "missionTime": 201682521,
-    "digest": "fc0c680998f0cf0c"
-   },
-   "improved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "player": {
-    "name": "Parity",
-    "tag": "dxskp",
-    "pid": "d0b744c4aaa8379e"
-   },
-   "ranks": {
-    "combined": {
-     "score": 10000,
-     "deltaV": 16413.5,
-     "missionTime": 201682521,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 10000,
-     "deltaV": 16413.5,
-     "missionTime": 201682521,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "time": {
-     "score": 10000,
-     "deltaV": 16413.5,
-     "missionTime": 201682521,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    }
-   },
-   "siteImproved": {
-    "combined": true,
-    "deltaV": true,
-    "time": true
-   },
-   "siteRanks": {
-    "combined": {
-     "score": 10000,
-     "deltaV": 16413.5,
-     "missionTime": 201682521,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "deltaV": {
-     "score": 10000,
-     "deltaV": 16413.5,
-     "missionTime": 201682521,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
-    },
-    "time": {
-     "score": 10000,
-     "deltaV": 16413.5,
-     "missionTime": 201682521,
-     "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
      "rank": 1
     }
    }
@@ -10254,12 +8972,12 @@
   "body": {
    "mission": "jupiter-saturn",
    "version": "6",
-   "site": "equator",
+   "site": "kourou",
    "result": {
     "score": 10000,
-    "deltaV": 16413.5,
-    "missionTime": 201682521,
-    "digest": "fc0c680998f0cf0c"
+    "deltaV": 16438.2,
+    "missionTime": 201708872,
+    "digest": "c1cf3dd4ef490476"
    },
    "improved": {
     "combined": true,
@@ -10268,33 +8986,33 @@
    },
    "player": {
     "name": "Parity",
-    "tag": "21gyt",
-    "pid": "1fcbeb52bbac74b0"
+    "tag": "5m0bw",
+    "pid": "ab6de2d7c49e8ded"
    },
    "ranks": {
     "combined": {
      "score": 10000,
-     "deltaV": 16413.5,
-     "missionTime": 201682521,
+     "deltaV": 16438.2,
+     "missionTime": 201708872,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
+     "site": "kourou",
+     "rank": 2
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 16413.5,
-     "missionTime": 201682521,
+     "deltaV": 16438.2,
+     "missionTime": 201708872,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
+     "site": "kourou",
+     "rank": 2
     },
     "time": {
      "score": 10000,
-     "deltaV": 16413.5,
-     "missionTime": 201682521,
+     "deltaV": 16438.2,
+     "missionTime": 201708872,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
+     "site": "kourou",
+     "rank": 2
     }
    },
    "siteImproved": {
@@ -10305,27 +9023,27 @@
    "siteRanks": {
     "combined": {
      "score": 10000,
-     "deltaV": 16413.5,
-     "missionTime": 201682521,
+     "deltaV": 16438.2,
+     "missionTime": 201708872,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
+     "site": "kourou",
+     "rank": 2
     },
     "deltaV": {
      "score": 10000,
-     "deltaV": 16413.5,
-     "missionTime": 201682521,
+     "deltaV": 16438.2,
+     "missionTime": 201708872,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
+     "site": "kourou",
+     "rank": 2
     },
     "time": {
      "score": 10000,
-     "deltaV": 16413.5,
-     "missionTime": 201682521,
+     "deltaV": 16438.2,
+     "missionTime": 201708872,
      "submittedAt": "2026-11-26T12:00:00.000Z",
-     "site": "equator",
-     "rank": 1
+     "site": "kourou",
+     "rank": 2
     }
    }
   }
@@ -10354,7 +9072,7 @@
   "status": 422,
   "body": {
    "error": "invalid-plan",
-   "message": "plan is truncated (reading direction at byte 605)"
+   "message": "plan string has an impossible length"
   }
  },
  {
@@ -10430,20 +9148,20 @@
      {
       "kind": "sequence",
       "ok": false,
-      "detail": "step 2 (flyby) not met after step 1: closest approach 2491685.1 km altitude, outside the band"
+      "detail": "step 2 (flyby) not met after step 1: closest approach 21183237.1 km altitude, outside the band"
      },
      {
       "kind": "max-delta-v",
       "ok": true,
-      "detail": "used 16690.8 of 16990 m/s (ascent 9265.8 + flight 7425.1)"
+      "detail": "used 16717.2 of 17020 m/s (ascent 9269.2 + flight 7447.9)"
      },
      {
       "kind": "max-time",
       "ok": false,
-      "detail": "took 201855321 of 231984000 s"
+      "detail": "took 201880665 of 231984000 s"
      }
     ],
-    "digest": "d992c2f3524d492f"
+    "digest": "e3504246af17517c"
    }
   }
  },
@@ -10452,7 +9170,7 @@
   "status": 422,
   "body": {
    "error": "rule-violation",
-   "message": "wet mass must be 7500 kg (mission spacecraft), got 8000; dry mass must be 3750 kg (mission spacecraft), got 3100; engine 0 thrust must be 25000 N, got 30000; engine 0 Isp must be 320 s, got 450; stage 0 must be the mission vehicle's (wet 209126.25495382692 kg, dry 15136 kg, 2 engine(s)), bit for bit; stage 1 must be the mission vehicle's (wet 59294.74504617308 kg, dry 6545 kg, 1 engine(s)), bit for bit; stage 2 must be the mission vehicle's (wet 27755 kg, dry 2355 kg, 1 engine(s)), bit for bit; duration 201855320.75626254 s exceeds the mission limit 86400 s; launch site equator not offered for this mission: its corridor reaches 64-66° directly, so there is no plane change to make; the mission is about the Cape corridor’s 60° limit (allowed: cape-canaveral)",
+   "message": "wet mass must be 7500 kg (mission spacecraft), got 8000; dry mass must be 3750 kg (mission spacecraft), got 3100; engine 0 thrust must be 25000 N, got 30000; engine 0 Isp must be 320 s, got 450; stage 0 must be the mission vehicle's (wet 209126.25495382692 kg, dry 15136 kg, 2 engine(s)), bit for bit; stage 1 must be the mission vehicle's (wet 59294.74504617308 kg, dry 6545 kg, 1 engine(s)), bit for bit; stage 2 must be the mission vehicle's (wet 27755 kg, dry 2355 kg, 1 engine(s)), bit for bit; duration 201880664.59550524 s exceeds the mission limit 86400 s; launch site kourou not offered for this mission: its corridor reaches 64-66° directly, so there is no plane change to make; the mission is about the Cape corridor’s 60° limit (allowed: cape-canaveral)",
    "detail": {
     "issues": [
      {
@@ -10493,12 +9211,12 @@
      {
       "code": "duration",
       "path": "duration",
-      "message": "duration 201855320.75626254 s exceeds the mission limit 86400 s"
+      "message": "duration 201880664.59550524 s exceeds the mission limit 86400 s"
      },
      {
       "code": "launch-site",
       "path": "start.site",
-      "message": "launch site equator not offered for this mission: its corridor reaches 64-66° directly, so there is no plane change to make; the mission is about the Cape corridor’s 60° limit (allowed: cape-canaveral)"
+      "message": "launch site kourou not offered for this mission: its corridor reaches 64-66° directly, so there is no plane change to make; the mission is about the Cape corridor’s 60° limit (allowed: cape-canaveral)"
      }
     ]
    }
@@ -10510,6 +9228,252 @@
   "body": {
    "error": "replay-limit",
    "message": "the flight is too expensive to verify: more than 100000 integrator steps"
+  }
+ },
+ {
+  "name": "jupiter-saturn/baikonur",
+  "status": 200,
+  "body": {
+   "mission": "jupiter-saturn",
+   "version": "6",
+   "site": "baikonur",
+   "result": {
+    "score": 9935,
+    "deltaV": 16650.2,
+    "missionTime": 201728770,
+    "digest": "ba92b60022ec2854"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "44t8x",
+    "pid": "435ca74f62b53d2f"
+   },
+   "ranks": {
+    "combined": {
+     "score": 9935,
+     "deltaV": 16650.2,
+     "missionTime": 201728770,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 4
+    },
+    "deltaV": {
+     "score": 9935,
+     "deltaV": 16650.2,
+     "missionTime": 201728770,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 4
+    },
+    "time": {
+     "score": 9935,
+     "deltaV": 16650.2,
+     "missionTime": 201728770,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 3
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 9935,
+     "deltaV": 16650.2,
+     "missionTime": 201728770,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 9935,
+     "deltaV": 16650.2,
+     "missionTime": 201728770,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    },
+    "time": {
+     "score": 9935,
+     "deltaV": 16650.2,
+     "missionTime": 201728770,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "baikonur",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "jupiter-saturn/tanegashima",
+  "status": 200,
+  "body": {
+   "mission": "jupiter-saturn",
+   "version": "6",
+   "site": "tanegashima",
+   "result": {
+    "score": 9969,
+    "deltaV": 16538.9,
+    "missionTime": 201704937,
+    "digest": "ccc3574db557fb85"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "01jwt",
+    "pid": "db5fa5c370b07f8e"
+   },
+   "ranks": {
+    "combined": {
+     "score": 9969,
+     "deltaV": 16538.9,
+     "missionTime": 201704937,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 3
+    },
+    "deltaV": {
+     "score": 9969,
+     "deltaV": 16538.9,
+     "missionTime": 201704937,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 3
+    },
+    "time": {
+     "score": 9969,
+     "deltaV": 16538.9,
+     "missionTime": 201704937,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 9969,
+     "deltaV": 16538.9,
+     "missionTime": 201704937,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 9969,
+     "deltaV": 16538.9,
+     "missionTime": 201704937,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    },
+    "time": {
+     "score": 9969,
+     "deltaV": 16538.9,
+     "missionTime": 201704937,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "tanegashima",
+     "rank": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "jupiter-saturn/mahia",
+  "status": 200,
+  "body": {
+   "mission": "jupiter-saturn",
+   "version": "6",
+   "site": "mahia",
+   "result": {
+    "score": 9959,
+    "deltaV": 16572.9,
+    "missionTime": 201713138,
+    "digest": "990cd8452f374171"
+   },
+   "improved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "player": {
+    "name": "Parity",
+    "tag": "wc9kh",
+    "pid": "8d0b277d2e1edc30"
+   },
+   "ranks": {
+    "combined": {
+     "score": 9959,
+     "deltaV": 16572.9,
+     "missionTime": 201713138,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 5
+    },
+    "deltaV": {
+     "score": 9959,
+     "deltaV": 16572.9,
+     "missionTime": 201713138,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 5
+    },
+    "time": {
+     "score": 9959,
+     "deltaV": 16572.9,
+     "missionTime": 201713138,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 4
+    }
+   },
+   "siteImproved": {
+    "combined": true,
+    "deltaV": true,
+    "time": true
+   },
+   "siteRanks": {
+    "combined": {
+     "score": 9959,
+     "deltaV": 16572.9,
+     "missionTime": 201713138,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    },
+    "deltaV": {
+     "score": 9959,
+     "deltaV": 16572.9,
+     "missionTime": 201713138,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    },
+    "time": {
+     "score": 9959,
+     "deltaV": 16572.9,
+     "missionTime": 201713138,
+     "submittedAt": "2026-11-26T12:00:00.000Z",
+     "site": "mahia",
+     "rank": 1
+    }
+   }
   }
  },
  {
