@@ -55,7 +55,7 @@ export interface PlotHost {
   /** What the dot would land on for a point of the plot, or null for nothing; `from`: where a drag took it from. */
   snap(p: PlotPoint, from: PlotPoint | null): Landing | null;
   /** What is at a point `snap` gave. */
-  preview(p: Landing): Preview;
+  preview(p: Landing): Preview | null;
   /** A click, or a drag of the dot, begins; then `place` for every place it goes to; then it ends, or is given up. */
   begin(): void;
   place(p: PlotPoint): void;
@@ -85,6 +85,8 @@ const FONT = '11px system-ui, sans-serif';
 const GRAB = 11;
 /** The pointer has to move this far for a press to become a drag, px. */
 const DRAG = 5;
+/** A press on the dot moves it only past this, px: a click leaves it, also where no cell of the plot is at its place. */
+const LIFT = 2;
 const HINT_MS = 1100;
 const ARROWS: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 
@@ -351,6 +353,7 @@ export class PorkchopPlot {
   }
 
   private dragDot(g: Gesture): void {
+    if (!g.live && Math.hypot(g.to.x - g.from.x, g.to.y - g.from.y) <= LIFT) return;
     // From where the dot was taken, not from the pointer: a straight drag leaves the other axis exactly as it was.
     const { vx, vy } = this.geom();
     const { x, y } = this.view!;
@@ -461,8 +464,13 @@ export class PorkchopPlot {
     this.tip.hidden = !to;
     if (!p || !to) return;
     if (!this.told || this.told.x !== to.x || this.told.y !== to.y || this.told.ok !== to.ok) {
-      this.told = to;
       const t = this.host.preview(to);
+      this.told = t && to;
+      if (!t) {
+        this.landing = null;
+        this.tip.hidden = true;
+        return;
+      }
       this.tip.replaceChildren(el('b', { textContent: t.title }), ...t.rows.map((r) => el('div', { textContent: r })), t.warn ? el('div', { className: 'warnc', textContent: t.warn }) : '');
     }
     const g = this.geom();

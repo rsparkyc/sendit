@@ -182,7 +182,9 @@ export class PlannerWindow {
       preview: (p) => this.preview(p),
       begin: () => { this.before = this.chosen; },
       place: (p) => {
-        this.chosen = transferAt(this.grid!, this.cellAt(p));
+        const t = this.transferOn(p);
+        if (!t) return;
+        this.chosen = t;
         this.showChosen();
       },
       end: (canceled) => {
@@ -595,10 +597,16 @@ export class PlannerWindow {
     this.chart.update({ picture: this.grid && transferPicture(this.grid, this.qSel.value as Quantity) });
   }
 
-  /** The cell of the grid at the dates of one. */
-  private cellAt(p: PlotPoint): number {
-    const g = this.grid!;
-    return nearestSample(g.arrTimes, p.y) * g.nDep + nearestSample(g.depTimes, p.x);
+  /**
+   * The transfer at a place on the plot. The chosen one is itself there, whatever cells the grid has by now: they can
+   * be other dates than when it was chosen, or not reach it. Null where nothing is computed.
+   */
+  private transferOn(p: PlotPoint): Transfer | null {
+    const c = this.chosen, g = this.grid;
+    if (c && p.x === c.dep && p.y === c.arr) return c;
+    if (!g) return null;
+    const i = nearestSample(g.depTimes, p.x), j = nearestSample(g.arrTimes, p.y);
+    return i < 0 || j < 0 ? null : transferAt(g, j * g.nDep + i);
   }
 
   /** The transfer nearest to a point of the plot, of those computed that are on it. */
@@ -615,8 +623,9 @@ export class PlannerWindow {
     return i < 0 || j < 0 ? null : { x: g.depTimes[i], y: g.arrTimes[j], ok: Number.isFinite(g.c3[j * g.nDep + i]) };
   }
 
-  private preview(p: Landing): Preview {
-    const t = transferAt(this.grid!, this.cellAt(p));
+  private preview(p: Landing): Preview | null {
+    const t = this.transferOn(p);
+    if (!t) return null;
     const title = `${dayStr(t.dep)} → ${dayStr(t.arr)}`;
     if (!p.ok) return { title, rows: ['No transfer'] };
     return {

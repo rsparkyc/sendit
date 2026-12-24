@@ -5,7 +5,7 @@
  * Screenshots go to test-results/planner-zoom/.
  */
 import { expect, test, type Locator, type Page } from './test';
-import { canvasOf } from './plots';
+import { canvasOf, plotState } from './plots';
 import { frames, settleCamera } from './view';
 import { toolButton } from './windows';
 
@@ -164,23 +164,25 @@ test('the wheel with Ctrl zooms the porkchop about the pointer, in and out past 
   expect(await pl.locator('.pl-readout').textContent()).toBe(chosen);
 });
 
+/** From now on planet positions arrive only once `letGo` is set on the page. */
+const holdPositions = (page: Page) => page.evaluate(() => {
+  const w = window as any;
+  const { pool, eph } = w.sendit.planner;
+  const covers = eph.coversRange.bind(eph);
+  eph.coversRange = (a: number, b: number) => !!w.letGo && covers(a, b);
+  const require = pool.require.bind(pool);
+  w.asked = 0;
+  pool.require = (a: number, b: number, on: unknown) => {
+    const r = require(a, b, on);
+    w.asked++;
+    return { ...r, ready: r.ready.then(() => new Promise<void>((ok) => { const t = setInterval(() => { if (w.letGo) { clearInterval(t); ok(); } }, 10); })) };
+  };
+});
+
 test('zooming out to dates still loading keeps the picture and says so; a new turn replaces what was asked for', async ({ page }) => {
   const pl = await open(page);
   await compute(pl);
-  // Planet positions that arrive only when told to.
-  await page.evaluate(() => {
-    const w = window as any;
-    const { pool, eph } = w.sendit.planner;
-    const covers = eph.coversRange.bind(eph);
-    eph.coversRange = (a: number, b: number) => !!w.letGo && covers(a, b);
-    const require = pool.require.bind(pool);
-    w.asked = 0;
-    pool.require = (a: number, b: number, on: unknown) => {
-      const r = require(a, b, on);
-      w.asked++;
-      return { ...r, ready: r.ready.then(() => new Promise<void>((ok) => { const t = setInterval(() => { if (w.letGo) { clearInterval(t); ok(); } }, 10); })) };
-    };
-  });
+  await holdPositions(page);
   const at = await spot(canvasOf(page, 'transfer'), 0.5, 0.5);
   const s0 = await plot(page, at);
   await page.mouse.move(at.x, at.y);
@@ -205,6 +207,68 @@ test('zooming out to dates still loading keeps the picture and says so; a new tu
   expect(end.grid).toEqual(end.range);
   expect(end.range[1]).toBeGreaterThan(mid.range[1]);
   await expect(pl.locator('.pl-transfer .pl-loading')).toBeHidden();
+});
+
+/** The chosen transfer: its dates (s TDB), as the footer says them, and where its dot is on the page. */
+async function chosenOf(page: Page) {
+  const s = await plotState(page, 'transfer');
+  const t = await page.evaluate(() => { const { dep, arr, c3 } = (window as any).sendit.planner.chosen; return { dep, arr, c3 } as Record<'dep' | 'arr' | 'c3', number>; });
+  return { t, dates: (await page.locator('.pl-chosen b').textContent())!, dot: s.dot! };
+}
+
+test('pointing at the chosen transfer says what was chosen, also where the plot has no cells yet', async ({ page }) => {
+  const pl = await open(page);
+  await compute(pl);
+  await pl.getByRole('button', { name: 'Select minimum' }).click();
+  const was = await chosenOf(page);
+  // Move along until its cells are no longer among those computed, then back while the positions for that are awaited.
+  const from = await spot(canvasOf(page, 'transfer'), 0.1, 0.5);
+  await page.keyboard.down('Shift');
+  for (let i = 0; i < 2; i++) {
+    await page.mouse.move(from.x + 280, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x, from.y, { steps: 4 });
+    await page.mouse.up();
+  }
+  await page.keyboard.up('Shift');
+  await drawn(page);
+  const covers = () => page.evaluate(() => { const p = (window as any).sendit.planner; return p.grid.depTimes[0] <= p.chosen.dep; });
+  expect(await covers()).toBe(false);
+  await holdPositions(page);
+  await pl.getByRole('button', { name: 'Reset zoom' }).click();
+  await expect.poll(async () => (await plotState(page, 'transfer')).resting).toBe(true);
+  expect(await covers()).toBe(false);
+  const tip = pl.locator('.pl-transfer .pl-tip');
+  const back = await chosenOf(page);
+  await page.mouse.move(back.dot.x, back.dot.y);
+  await expect(tip.locator('b')).toHaveText(was.dates);
+  // Nor can it be dragged to where nothing is computed.
+  await page.mouse.down();
+  await page.mouse.move(back.dot.x + 20, back.dot.y - 20, { steps: 3 });
+  await page.mouse.up();
+  expect((await chosenOf(page)).t).toEqual(was.t);
+  await page.evaluate(() => { (window as any).letGo = true; });
+  await drawn(page);
+  expect(await covers()).toBe(true);
+});
+
+test('on a plot with other cells the dot still stands for the transfer chosen, pointed at or clicked', async ({ page }) => {
+  const pl = await open(page);
+  await compute(pl);
+  await pl.getByRole('button', { name: 'Select minimum' }).click();
+  const at = await spot(canvasOf(page, 'transfer'), 0.5, 0.5);
+  await page.mouse.move(at.x, at.y);
+  await turn(page, 7);
+  await drawn(page);
+  const { t, dates, dot } = await chosenOf(page);
+  // Its cells are days apart, and none is at the chosen dates.
+  expect(await page.evaluate(({ dep, arr }) => { const g = (window as any).sendit.planner.grid; return Math.min(...g.depTimes.map((x: number) => Math.abs(x - dep))) + Math.min(...g.arrTimes.map((x: number) => Math.abs(x - arr))); }, t)).toBeGreaterThan(3600);
+  await page.mouse.move(dot.x, dot.y);
+  const tip = pl.locator('.pl-transfer .pl-tip');
+  await expect(tip.locator('b')).toHaveText(dates);
+  await expect(tip).toContainText(`C3 ${(t.c3 / 1e6).toFixed(1)} `);
+  await page.mouse.click(dot.x, dot.y);
+  expect((await chosenOf(page)).t).toEqual(t);
 });
 
 test('the wheel alone scrolls the planner, before there is a plot, over it and beside it; Shift+drag moves the plot along', async ({ page }) => {
