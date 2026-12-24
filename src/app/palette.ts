@@ -28,7 +28,7 @@
  *               diamond; failure: red, bold; maneuver nodes: round dot in the
  *               stage color, boxed bold text; burn ignition ▶ / cutoff ■;
  *               separations: teal ✂ with "S1 → S2"; plane AN / DN: violet
- *               triangles up / down.
+ *               triangles up / down; the target: four violet corners around it.
  *  Launch sites mint squares (the selected one larger, ringed, white text on
  *               green).
  *  Overlays     equator disc pale blue, target plane amber, spin axis red (N)

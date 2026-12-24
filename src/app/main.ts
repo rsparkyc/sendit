@@ -29,7 +29,7 @@ import { bodyName, groundSpeedText, CraftPanel, DV_LEVELS, T_LEVELS, EventsPanel
 import { listEvents, thinEvents, isApsis, eventMarker, eventExplain, eventWords, type ListedEvent } from './events-view';
 import { chooseApsides, type ApsisChoice, type ApsisWhy } from './apsides';
 import { crossingsJob, crossingsNear, type PlacedCrossings, type PlaneCrossing } from './plane-nodes';
-import { drawnEnd, defaultDiscRadius, loadViewSettings, orbitsAnimated } from './view-settings';
+import { drawnEnd, defaultDiscRadius, loadViewSettings, orbitsAnimated, saveViewSettings } from './view-settings';
 import { bodyGlow, GLOW_QUICK, glowParts, OrbitGlow, trajectoryGlow, type LineGlow } from './orbit-glow';
 import { ViewOptions } from './view-ui';
 import { Timeline } from './timeline';
@@ -67,6 +67,8 @@ import { initialPlan, isHistorical, launchOf, missionById, missionForLoadedPlan,
 import { nodePrecision, nodesOf, separationsOf, stageAt } from './nodes';
 import { orbitAbout, OrbitPanel, type OrbitSource } from './orbit-ui';
 import { ECLIPTIC_POLE } from './orbit-elements';
+import { TargetReader, bodyTarget } from './target-now';
+import { TargetMark, TargetPanel } from './target-ui';
 import { separationTag, stageRows } from './vehicle';
 import { MAP, stageStyle } from './palette';
 import { siteShort } from './numfmt';
@@ -537,11 +539,12 @@ function failureKinds(): readonly EventKind[] {
 const planner = new PlannerWindow(store, editor, eph, pool, layout, (i) => { burnToShow = i; viewDirty = true; });
 const nodesPanel = new NodesPanel(ui, planner.aim);
 const eventsPanel = new EventsPanel(ui, () => ({ failureKinds: failureKinds(), targets: eventTargets(), dominant: (t: number) => dominantBody(t - store.get().plan.epoch) }));
-/** Bodies whose closest approach counts as an encounter: the mission's objective bodies, the node-plane target. */
+/** Bodies whose closest approach counts as an encounter: the mission's objective bodies, the target, the node-plane body. */
 function eventTargets(): string[] {
   const def = missionById(store.get().missionId)?.def;
   const out = def ? objectiveBodies(def.objectives) : [];
   if (viewSettings.nodePlane !== 'equator') out.push(viewSettings.nodePlane);
+  if (viewSettings.target) out.push(viewSettings.target);
   return out;
 }
 const leaderboard = new LeaderboardPanel(store, editor);
@@ -600,10 +603,39 @@ const orbitPanel: OrbitPanel = new OrbitPanel(store, orbitSrc = {
 });
 orbitPanel.onDetails = () => layout.openWindow('orbit');
 
+// The target (target.ts): one body or none, remembered with the view settings, never part of the plan.
+if (!bodyTarget(viewSettings.target)) viewSettings.target = '';
+const targetReader = new TargetReader({
+  craft: (t, out) => !!trajectory && stateAt(trajectory, t, out),
+  bodies: (t, which, p, v) => eph.evaluateBodies(t, which, p, v),
+  dominant: (tm) => dominantBody(tm),
+  crossings: () => ({ list: crossings, of: crossingTarget, gaps: crossingGaps }),
+});
+function setTarget(id: string): void {
+  viewSettings.target = id;
+  saveViewSettings(viewSettings);
+  scene.setTargetPath(id ? bodyIndex(id) : null);
+  viewOptions.targetChanged();
+  crossingsDirty = markersDirty = viewDirty = true;
+  store.set({ fmt: (store.get().fmt ?? 0) + 1 }); // display only, as for the time mode
+}
+/** What the readouts read. */
+const readoutSource = () => {
+  const s = store.get(), target = bodyTarget(viewSettings.target);
+  return { s, orbit: orbitPanel.last, target: target && targetReader.read(s, target), frame: hud.shown, shownDv: (i: number) => editor.shownDv(i) };
+};
+const targetPanel = new TargetPanel(readoutSource, setTarget);
+/** More is known about the target than when it was last shown: ephemeris has arrived, or its plane's crossings have been worked out. */
+const targetKnown = () => {
+  if (!viewSettings.target) return;
+  readouts.update();
+  targetPanel.update();
+};
+
 // The windows and their buttons in the toolbar. Each panel is in one window, named after what it is about.
-const readouts = new ReadoutsPanel(() => ({ s: store.get(), orbit: orbitPanel.last, frame: hud.shown, shownDv: (i) => editor.shownDv(i) }));
+const readouts = new ReadoutsPanel(readoutSource);
 orbitPanel.onOrbit = () => readouts.update();
-store.subscribe(() => readouts.update());
+store.subscribe(() => { readouts.update(); targetPanel.update(); });
 const startPanel = new StartPanel(ui);
 startPanel.lengthSlot.append(viewOptions.flightLength);
 const page = (...parts: HTMLElement[]) => el('div', { className: 'win-page' }, ...parts);
@@ -620,6 +652,8 @@ layout.addWindow('burn', 'Burn', nodesPanel.root, { size: { w: 380, h: 2000 }, m
 layout.addWindow('readouts', 'My readouts', readouts.root, { size: { w: 280, h: 560 }, fit: true, side: 'right', tools: [readouts.chooseBtn], opened: () => readouts.opened() });
 readouts.onResize = () => layout.arrange(); // (the windows below make room)
 layout.addWindow('orbit', 'Orbit', orbitPanel.root, { size: { w: 360, h: 640 }, fit: true, side: 'right' });
+layout.addWindow('target', 'Target', targetPanel.root, { size: { w: 340, h: 560 }, fit: true, side: 'right', opened: () => targetPanel.show() });
+targetPanel.onResize = () => layout.arrange();
 layout.addWindow('results', 'Results', page(new ResultsPanel(ui).root, panelFold('results-events', eventsPanel.root, true), leaderboard.root), { size: { w: 360, h: 760 }, fit: true, side: 'right' });
 layout.addWindow('map', 'Map', page(hud.viewPanel, viewOptions.root, panelFold('map-frame', hud.infoPanel), panelFold('map-time', hud.timePanel), panelFold('map-perf', hud.perfPanel)), { size: { w: 340, h: 760 }, fit: true, side: 'right' });
 for (const t of TOOLS) layout.addTool(t.id === 'planner' ? { ...t, open: () => planner.open() } : t);
@@ -1016,7 +1050,7 @@ function hideTapPop(): void {
   hoverHide();
 }
 /** Popover at a screen point: a sentence (optional) and, for a trajectory time t (mission time), its readout and "Add node here". */
-function showTapPop(t: number | null, x: number, y: number, text?: string, extra: HTMLElement[] = []): void {
+function showTapPop(t: number | null, x: number, y: number, text?: string, extra: HTMLElement[] = [], title = 'Point'): void {
   tapPick = t === null ? null : { t, x, y };
   if (!extra.length) popKey = null;
   const kids: HTMLElement[] = [];
@@ -1024,7 +1058,7 @@ function showTapPop(t: number | null, x: number, y: number, text?: string, extra
   const close = el('button', { className: 'tp-close', type: 'button', textContent: '✕', ariaLabel: 'Dismiss' });
   close.onclick = hideTapPop;
   const parts = t === null ? null : pointParts(t);
-  head.append((parts && t !== null ? timeEl(t, 0, 'tp-time') : el('span', { className: 'tp-time', textContent: 'Point' })), close);
+  head.append((parts && t !== null ? timeEl(t, 0, 'tp-time') : el('span', { className: 'tp-time', textContent: title })), close);
   kids.push(head);
   if (text) kids.push(el('div', { className: 'tp-text', textContent: text }));
   if (t !== null && parts) {
@@ -1095,11 +1129,13 @@ const mapInput = new MapInput(canvas, {
   doubleTap: (x, y, type) => focusAt(x, y, type !== 'mouse'),
 });
 
-/** Right click on the map: the event marker there, else a cluster that may hold one. */
+/** Right click on the map: the event marker there, else a cluster that may hold one, else the body. */
 function mapMenu(x: number, y: number, touch: boolean): void {
   const near = candidatesAt(x, y, touch, false);
-  const c = pickTarget(near.filter((q) => /^(ev|pn):/.test(q.key))) ?? pickTarget(near.filter((q) => q.kind !== 'trajectory'));
+  const c = pickTarget(near.filter((q) => /^(ev|pn):/.test(q.key))) ?? pickTarget(near.filter((q) => (lastLayout.find((p) => p.key === q.key)?.clusterSize ?? 0) > 0))
+    ?? pickTarget(candidatesAt(x, y, touch, true).filter((q) => q.kind === 'body'));
   if (c) menuAt(c.key);
+  else hideTapPop();
 }
 function mapTap(x: number, y: number, type: string): void {
     const c = pickTarget(candidatesAt(x, y, type !== 'mouse', false));
@@ -1745,7 +1781,7 @@ function pathVisibility(frame: FrameSpec): boolean[] {
   const named = def ? objectiveBodies(def.objectives).map(idx) : [];
   const approached = listed.filter((x) => !x.distant).map((x) => idx(x.ev.body));
   approached.push(idx(s.plan.start.kind === 'state' ? s.plan.start.center : 'earth'));
-  const auto = autoPaths({ parents: PARENTS, center: frameCenter(frame), named, approached, focus: s.focus === SPACECRAFT ? null : s.focus });
+  const auto = autoPaths({ parents: PARENTS, center: frameCenter(frame), named, approached, focus: s.focus === SPACECRAFT ? null : s.focus, target: viewSettings.target ? idx(viewSettings.target) : null });
   viewOptions.setPathAuto(auto);
   return resolvePaths(BODIES.map((b) => b.id), viewSettings.pathModes, auto);
 }
@@ -2202,6 +2238,11 @@ let crossings: PlaneCrossing[] = [];
 let crossingPos: (Float64Array | null)[] = [];
 let crossingCenter = -1;
 let crossingLabel = '';
+/** The target whose plane they are against (null: the Map window's plane), and whether ephemeris was missing for a part of the flight. */
+let crossingTarget: string | null = null;
+let crossingGaps = false;
+/** coverageVersion when they were begun. */
+let crossingCoverage = -1;
 /** Plane normal (ICRF) for the target-plane option at t, or null. */
 let crossingsDirty = true;
 const ROT_N = new Float64Array(9);
@@ -2230,6 +2271,11 @@ function nodeCenter(): number {
   const c = frameCenter(store.get().frame);
   return c ?? home;
 }
+/** The target's orbital plane and the body it goes round; null: no target, or one that orbits nothing. */
+function targetPlane(): { id: string; center: number } | null {
+  const c = bodyTarget(viewSettings.target)?.center;
+  return c ? { id: viewSettings.target, center: bodyIndex(c.id) } : null;
+}
 /** The crossings being worked out over several frames (as pathJob); the ones before stay up meanwhile. */
 let crossingWork: { job: SlicedJob<PlacedCrossings>; done: (x: PlacedCrossings) => void } | null = null;
 /** The frame crossingPos is in. */
@@ -2239,6 +2285,7 @@ let crossingPlan: MissionPlan | null = null;
 function clearCrossings(): void {
   crossings = [];
   crossingPos = [];
+  crossingTarget = null;
   locksDirty = true;
 }
 /** Of the crossings on the map, keep only those that the plan now shown flies through too (a burn was deleted). */
@@ -2265,13 +2312,15 @@ function computeCrossings(deadline: number): void {
   crossingsDirty = false;
   crossingWork = null;
   const r = bestEstimate(store.get());
-  const center = nodeCenter();
+  // Against the target's plane, about the body it orbits; without a target (or for the Sun, which has no plane) as the Map window says.
+  const aim = targetPlane();
+  const center = aim ? aim.center : nodeCenter();
   crossingCenter = center;
-  const plane = viewSettings.nodePlane;
+  const plane = aim ? aim.id : viewSettings.nodePlane;
   const target = plane === 'equator' || plane === 'ecliptic' ? -1 : bodyIndex(plane);
   const label = plane === 'ecliptic' ? 'the ecliptic' : plane === 'equator' || target === center ? `${BODIES[center].name}'s equator` : `${BODIES[target]?.name ?? plane}'s orbital plane`;
   const usePlane = target === center ? 'equator' : plane;
-  if (!r || !trajectory || !(viewSettings.showNodes || locks.some((l) => l.lock.kind === 'asc' || l.lock.kind === 'desc'))) {
+  if (!r || !trajectory || !(aim || viewSettings.showNodes || locks.some((l) => l.lock.kind === 'asc' || l.lock.kind === 'desc'))) {
     crossingLabel = label;
     clearCrossings();
     return;
@@ -2282,14 +2331,20 @@ function computeCrossings(deadline: number): void {
   const bv = new Float64Array(3 * n);
   // Only the bodies the plane needs, put where evaluate would.
   const need = target >= 0 && target !== center ? [center, target] : [center];
-  const np = new Float64Array(6), nv = new Float64Array(6);
+  // The target's plane says something only of an orbit about its center: not within the sphere of another body going round that.
+  const others = aim ? BODIES.flatMap((b, i) => { const r = soi.get(b.id); return PARENTS[i] === center && r !== undefined ? [{ i, r }] : []; }) : [];
+  for (const x of others) if (!need.includes(x.i)) need.push(x.i);
+  let gaps = false;
+  const coverage = coverageVersion;
+  const np = new Float64Array(3 * need.length), nv = new Float64Array(3 * need.length);
   const d = tr.data;
   const sampleAt = (i: number) => {
     const o = i * SAMPLE_STRIDE;
     const t = d[o];
-    if (!eph.evaluateBodies(t, need, np, nv)) return null;
+    if (!eph.evaluateBodies(t, need, np, nv)) { gaps = true; return null; }
     for (let j = 0; j < need.length; j++) for (let k = 0; k < 3; k++) { bp[3 * need[j] + k] = np[3 * j + k]; bv[3 * need[j] + k] = nv[3 * j + k]; }
     const rel = [d[o + 1] - bp[3 * center], d[o + 2] - bp[3 * center + 1], d[o + 3] - bp[3 * center + 2], d[o + 4] - bv[3 * center], d[o + 5] - bv[3 * center + 1], d[o + 6] - bv[3 * center + 2]];
+    if (others.some((x) => Math.hypot(d[o + 1] - bp[3 * x.i], d[o + 2] - bp[3 * x.i + 1], d[o + 3] - bp[3 * x.i + 2]) < x.r)) return null;
     const nrm = [0, 0, 0];
     if (Math.hypot(rel[0], rel[1], rel[2]) > R || !planeNormalAt(center, usePlane, t, bp, bv, nrm)) return null;
     return { t, s: rel, n: nrm };
@@ -2312,9 +2367,13 @@ function computeCrossings(deadline: number): void {
     crossingFrame = frame;
     crossingPlan = r.plan;
     crossingLabel = label;
+    crossingTarget = aim && aim.id;
+    crossingGaps = gaps;
+    crossingCoverage = coverage;
     locksDirty = true;
     nodeSummaryCenter = BODIES[center].name;
     listCrossings();
+    targetKnown();
   };
   crossingWork = { job: crossingsJob(tr.n, sampleAt, place), done };
   stepCrossings(deadline);
@@ -2634,13 +2693,27 @@ function coveredBoxes(): Rect[] {
   return layout.covered().map((b) => ({ ...b, x: b.x - rc.left, y: b.y - rc.top }));
 }
 const lockedAs = (key: string) => locks.find((l) => l.key === key && !l.none);
-/** Right click on a marker: lock its label, or unlock it. On a cluster led by something else: fan it out, as a click does. */
+/** Right click on a marker: lock its label, or unlock it. On a cluster led by something else: fan it out, as a click does. On a body: make it the target, or clear it. */
 function menuAt(key: string): void {
   if (/^(ev|pn):/.test(key)) toggleLock(key);
+  else if (kindOfLabel(key) === 'body') bodyMenu(Number(key));
   else if ((lastLayout.find((p) => p.key === key)?.clusterSize ?? 0) > 0) {
     labels.expanded = key;
     viewDirty = true;
   }
+}
+/** A body's popup: set it as the target, or clear it. */
+function bodyMenu(i: number): void {
+  const d = bodyDisc(i);
+  if (!d) return;
+  const { id, name } = BODIES[i], on = viewSettings.target === id;
+  const b = el('button', { className: 'btn tp-target', type: 'button', textContent: on ? 'Clear target' : 'Set as target', title: on ? '' : `Compare your orbit with ${name}'s: the Target window has the numbers` });
+  b.onclick = () => {
+    hideTapPop();
+    setTarget(on ? '' : id);
+  };
+  popKey = null;
+  showTapPop(null, d.x, d.y - (d.r < 200 ? d.r : 0), undefined, [b], name); // (above its disc, unless that fills the map)
 }
 function toggleLock(key: string): void {
   hideTapPop();
@@ -2922,9 +2995,10 @@ function overlays(t: number, focus: number): LabelItem[] {
     }
   }
   let tg = null;
-  if (st.showTargetPlane && st.nodePlane !== 'equator' && crossingCenter >= 0 && bodyIndex(st.nodePlane) !== crossingCenter && eph.evaluate(t, ovP, ovV)) {
+  const discPlane = targetPlane()?.id ?? st.nodePlane; // (the plane the node markers are against)
+  if (st.showTargetPlane && discPlane !== 'equator' && crossingCenter >= 0 && bodyIndex(discPlane) !== crossingCenter && eph.evaluate(t, ovP, ovV)) {
     const nrm = [0, 0, 0];
-    if (planeNormalAt(crossingCenter, st.nodePlane, t, ovP, ovV, nrm)) {
+    if (planeNormalAt(crossingCenter, discPlane, t, ovP, ovV, nrm)) {
       // Frame-space basis with the normal as third column.
       const a = fs.axes;
       const z = [a[0] * nrm[0] + a[1] * nrm[1] + a[2] * nrm[2], a[3] * nrm[0] + a[4] * nrm[1] + a[5] * nrm[2], a[6] * nrm[0] + a[7] * nrm[1] + a[8] * nrm[2]];
@@ -2955,6 +3029,8 @@ const nowFrame = new Float64Array(3);
 const nowScratch = { pos: new Float64Array(3 * n), vel: new Float64Array(3 * n), fs: newFrameState() };
 const focusPos = new Float64Array(3);
 const proj = { x: 0, y: 0 };
+const targetMark = new TargetMark(overlay);
+if (viewSettings.target) scene.setTargetPath(bodyIndex(viewSettings.target));
 let last = performance.now();
 let lastCoverageForWant = -1;
 
@@ -3088,6 +3164,9 @@ function tick(now: number): void {
     return;
   }
   viewDirty = false;
+  if (coverageVersion !== renderedCoverage) targetKnown();
+  // The target's nodes are looked for again with the ephemeris that has come since, also while they were being worked out.
+  if (crossingTarget && crossingGaps && crossingCoverage !== coverageVersion && !crossingWork) crossingsDirty = true;
   renderedCoverage = coverageVersion;
   lastRender = now;
   renderCount++;
@@ -3159,12 +3238,15 @@ function tick(now: number): void {
     // Labels and markers.
     const items: LabelItem[] = [];
     const discs: { x: number; y: number; r: number }[] = [];
+    const aimed = viewSettings.target ? bodyIndex(viewSettings.target) : -1;
+    targetMark.update(null);
     for (let i = 0; i < n; i++) {
       const on = scene.project(framePos, 3 * i, camera.position, proj);
       const d = Math.hypot(framePos[3 * i] - camera.position[0], framePos[3 * i + 1] - camera.position[1], framePos[3 * i + 2] - camera.position[2]);
       const px = scene.pixelRadius(BODIES[i].radius, d);
       if (on && px > 4) discs.push({ x: proj.x, y: proj.y, r: px });
-      items.push({ key: String(i), text: BODIES[i].name, color: meta[i].color, priority: (i === s.focus ? 1000 : 0) + Math.log10(BODIES[i].gm), x: proj.x, y: proj.y, marker: px < 3, offset: px < 3 ? 0 : px, onScreen: on });
+      if (on && i === aimed) targetMark.update({ x: proj.x, y: proj.y, r: px, behind: behindBody(framePos, 3 * i, i) });
+      items.push({ key: String(i), text: BODIES[i].name, color: meta[i].color, title: i === aimed ? 'The target. Click to focus, right-click to clear it.' : 'Click to focus, right-click to set it as the target.', priority: (i === s.focus ? 1000 : i === aimed ? 900 : 0) + Math.log10(BODIES[i].gm), x: proj.x, y: proj.y, marker: px < 3, offset: px < 3 ? (i === aimed ? 7 : 0) : px, onScreen: on });
     }
     if (scVisible) {
       const on = scene.project(scFrame, 0, camera.position, proj);
@@ -3354,6 +3436,8 @@ Object.assign(window, {
       return [m[2], m[5], m[8]];
     },
     viewSettings,
+    /** What the readouts say about the target (target.ts TargetNow); null: none is set. */
+    target: () => readoutSource().target,
     crossings: () => crossings,
     /** The locked labels: what each follows, its text, and where its point is on the screen. */
     locks: () => locks.map((l) => ({ ...l.lock, text: l.text, none: l.none, old: l.old, key: l.key, at: l.pos && scene.project(l.pos, 0, camera.position, lockP) ? { ...lockP } : null })),

@@ -643,3 +643,20 @@ html.touch .fctl input.date-input { font-size: 16px; }
 .tp-locks { display: flex; gap: 8px; }
 .tp-locks .btn { flex: 1; min-height: 36px; }
 .results-status:not(.error) { order: 9; } /* (its line is kept free: at the end, not above the outcome) */
+
+/* The target (target-ui.ts): a reticle's four corners around it, in the color of the nodes against its plane. */
+.target-mark { position: absolute; left: 0; top: 0; pointer-events: none; }
+.target-mark.behind { opacity: 0.35; }
+.target-mark > i { position: absolute; width: 6px; height: 6px; border: 0 solid #c9a2ff; filter: drop-shadow(0 0 1px #000); }
+.target-mark > .tl { left: 0; top: 0; border-width: 2px 0 0 2px; }
+.target-mark > .tr { right: 0; top: 0; border-width: 2px 2px 0 0; }
+.target-mark > .bl { left: 0; bottom: 0; border-width: 0 0 2px 2px; }
+.target-mark > .br { right: 0; bottom: 0; border-width: 0 2px 2px 0; }
+.target-panel { display: grid; gap: var(--sp-2); }
+.target-panel .hint { margin: 0; font-family: system-ui, sans-serif; }
+.target-panel .orbit-grid { display: grid; gap: 3px; }
+.target-panel .ui-fold > summary { font-family: system-ui, sans-serif; }
+.target-panel .ui-fold > div { display: grid; gap: 3px; }
+.target-panel .orbit-grid > .orbit-h:first-child { margin-top: 0; }
+.target-panel .ui-fold { margin-top: var(--sp-2); }
+.tp-target { min-height: 32px; }
