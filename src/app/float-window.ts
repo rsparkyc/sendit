@@ -23,6 +23,8 @@ export interface FloatHooks {
   /** State changed by the user (drag end, resize end, opacity, collapse): persist it. */
   changed(): void;
   front(): void;
+  /** It is somewhere else, or of another size (also in the middle of a drag). */
+  moved(): void;
   /** Escape in the window. */
   escape(e: KeyboardEvent): void;
   close(): void;
@@ -228,6 +230,7 @@ export class FloatWindow {
     // Content that grew past the bottom moves the window up, without forgetting where it was put.
     s.top = `${fit && this.root.isConnected ? Math.max(EDGE, Math.min(st.y, this.hooks.floor() - this.height())) : st.y}px`;
     s.zIndex = String(st.z);
+    this.hooks.moved();
   }
 
   render(): void {

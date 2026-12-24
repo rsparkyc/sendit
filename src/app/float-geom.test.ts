@@ -1,6 +1,6 @@
 /** The windows' pure geometry, placement and persistence. */
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_OPACITY, EDGE, FLOAT_MIN_H, FLOAT_MIN_W, GAP, OPACITY_MIN, clampRect, isBuried, parseArrangement, placeRect, placesFromTabs, roomySize, type Rect } from './float-geom';
+import { DEFAULT_OPACITY, EDGE, FLOAT_MIN_H, FLOAT_MIN_W, GAP, OPACITY_MIN, PLACE_VERSION, clampRect, isBuried, parseArrangement, placeRect, placesFromTabs, roomySize, type Rect } from './float-geom';
 
 describe('floating window geometry', () => {
   it('keeps a window wholly inside the viewport', () => {
@@ -99,6 +99,13 @@ describe('saved windows', () => {
   it('an opacity out of range or missing is put right', () => {
     const o = (opacity: unknown) => parseArrangement({ burn: { open: true, z: 1, place: { ...place, opacity } } })!.burn.place!.opacity;
     expect([o(0), o(5), o(undefined)]).toEqual([OPACITY_MIN, 1, DEFAULT_OPACITY]);
+  });
+
+  it('the opacity windows used to have by themselves becomes the one they have now, unless it was chosen since', () => {
+    const o = (more: object) => parseArrangement({ burn: { open: true, z: 1, place: { ...place, ...more } } })!.burn.place!.opacity;
+    expect(o({ opacity: 0.85 })).toBe(DEFAULT_OPACITY);
+    expect(o({ opacity: 0.85, v: PLACE_VERSION })).toBe(0.85);
+    expect(o({ opacity: 0.8 })).toBe(0.8);
   });
   it('of the layout with tabs only the planner keeps its place, closed', () => {
     const old = { v: 1, tab: 'orbit', dockR: 460, floats: { wide: { nodes: place } }, windows: { planner: { ...place, open: true } } };

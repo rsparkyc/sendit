@@ -265,18 +265,23 @@ test.describe('desktop', () => {
     expect(await page.locator('#show-equator').isChecked()).toBe(true);
   });
 
-  test('node step buttons: three levels each way and zero', async ({ page }) => {
+  test('node step buttons: three step sizes each way and zero', async ({ page }) => {
     await fresh(page, 'geo-from-leo');
     await openWindow(page, 'burn');
     await page.getByRole('button', { name: '+ Node at cursor' }).click();
     await settled(page);
     await enter(page, 'input[title="Prograde delta-v, m/s"]', '0');
-    const pro = page.locator('.tuner', { has: page.locator('input[title="Prograde delta-v, m/s"]') });
+    const pro = page.locator('.ui-step', { has: page.locator('input[title="Prograde delta-v, m/s"]') });
+    const size = (n: string) => page.locator('.node-detail').getByRole('button', { name: n, exact: true }).click();
     const step = (n: string) => pro.getByRole('button', { name: `Prograde: ${n}`, exact: true });
+    await size('Coarse');
     await step('+10 m/s').click();
     await step('+10 m/s').click();
+    await size('Medium');
     await step('+1 m/s').click();
+    await size('Fine');
     await step('+0.1 m/s').click();
+    await size('Medium');
     await step('−1 m/s').click();
     // (As shown: the mission opens in the view that turns with the surface, so the node is relative to the ground.)
     const dv = () => page.evaluate(() => (window as any).sendit.editor.shownDv(0)[0]);
@@ -284,11 +289,12 @@ test.describe('desktop', () => {
     await pro.getByRole('button', { name: 'Prograde: set to zero' }).click();
     expect(await dv()).toBeCloseTo(0, 9);
     const t0 = await page.evaluate(() => (window as any).sendit.nodesOf()[0].node.t);
-    const time = page.locator('.tuner', { has: page.locator('input.met-input') });
+    const time = page.locator('.ui-step', { has: page.locator('input.met-input') });
     await time.getByRole('button', { name: 'Time: +1 min', exact: true }).click();
+    await size('Fine');
     await time.getByRole('button', { name: 'Time: −1 s', exact: true }).click();
     expect(await page.evaluate(() => (window as any).sendit.nodesOf()[0].node.t)).toBeCloseTo(t0 + 59, 6);
-    await expect(pro.locator('.tn-sub').first()).toBeVisible();
+    await expect(pro.locator('.ui-step-amount')).toHaveText('0.1 m/s');
     await page.locator('.panel.nodes').screenshot({ path: `${SHOTS}/8-node-buttons-desktop.png` });
   });
 

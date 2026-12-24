@@ -14,13 +14,14 @@ import { coreModule } from './core-module';
 import { installAscentCore, sandboxSpheres } from './core-ascent';
 import { ATMOSPHERE_HEIGHT } from '../mission/world';
 import { LiveEvents, previewEvents } from './live-events';
-import { afterEdit, clearOf, follow, identify, loadLocks, sameLock, saveLocks, whichOne, type Lock, type LockPoint, type Rect, type Span } from './locks';
+import { afterEdit, clearOf, follow, identify, loadLocks, sameLock, saveLocks, whichOne, within, type Lock, type LockPoint, type Rect, type Span } from './locks';
 import { LockLabels } from './lock-labels';
 import { lostPeriapsis, periapsisRadius, withChange, type ApsisHeight } from './drag-change';
 import type { TrajectoryEvent } from './mission-layer';
 import './style.css';
 import './window.css';
 import './planner.css';
+import './nodes.css';
 import { deriveMeta } from './body-meta';
 import { OrbitCamera } from './camera';
 import { Editor } from './editor';
@@ -533,7 +534,7 @@ function failureKinds(): readonly EventKind[] {
 }
 
 const planner = new PlannerWindow(store, editor, eph, pool, layout, (i) => { burnToShow = i; viewDirty = true; });
-const nodesPanel = new NodesPanel(ui);
+const nodesPanel = new NodesPanel(ui, planner.aim);
 const eventsPanel = new EventsPanel(ui, () => ({ failureKinds: failureKinds(), targets: eventTargets(), dominant: (t: number) => dominantBody(t - store.get().plan.epoch) }));
 /** Bodies whose closest approach counts as an encounter: the mission's objective bodies, the node-plane target. */
 function eventTargets(): string[] {
@@ -2347,6 +2348,7 @@ const lockLabels = new LockLabels(overlay, canvas, {
 });
 let lockAreaNow: Rect | null = null;
 layout.onChange(() => { lockAreaNow = null; viewDirty = true; });
+layout.onCover(() => { viewDirty = true; });
 window.addEventListener('resize', () => { lockAreaNow = null; viewDirty = true; });
 /** The part of the map between the bars. */
 function lockArea(): Rect {
@@ -2470,7 +2472,7 @@ function drawLocks(frame: FrameSpec): void {
     if (scene.project(l.pos, 0, c, lockP)) return { ...v, point: { ...lockP }, hidden: behindBody(l.pos, 0) };
     scene.viewDir([l.pos[0] - c[0], l.pos[1] - c[1], l.pos[2] - c[2]], 0, lockDir);
     return { ...v, dir: { x: lockDir.x, y: lockDir.y }, hidden: behindBody(l.pos, 0) };
-  }), lockArea());
+  }), lockArea(), coveredBoxes());
 }
 
 /** What a marker is, for a lock; null for the kinds that have none (burns, sites, bodies). */
@@ -2487,6 +2489,11 @@ function gizmoBoxes(): Rect[] {
   if (!bs.length) return bs;
   const rc = canvas.getBoundingClientRect();
   return bs.map((b) => ({ ...b, x: b.x - rc.left, y: b.y - rc.top }));
+}
+/** What the open windows cover, in the canvas's coordinates. */
+function coveredBoxes(): Rect[] {
+  const rc = canvas.getBoundingClientRect();
+  return layout.windowRects().map((b) => ({ ...b, x: b.x - rc.left, y: b.y - rc.top }));
 }
 const lockedAs = (key: string) => locks.find((l) => l.key === key && !l.none);
 /** Right click on a marker: lock its label, or unlock it. On a cluster led by something else: fan it out, as a click does. */
@@ -3131,7 +3138,10 @@ function tick(now: number): void {
       const rc = canvas.getBoundingClientRect();
       gizmo.update(sel, it ? { x: it.x + rc.left, y: it.y + rc.top } : null, bestEstimate(s)?.plan !== s.plan, sel === null || !it || sel < burnsIgnited(s.plan) ? null : projectedAxes(sel));
     }
-    lastLayout = labels.update(items, { blocked: lockLabels.boxes(), avoid: gizmoBoxes(), cursor: t, fadeScale: Math.max(1800, s.plan.duration * 0.08), discs, touch: document.documentElement.classList.contains('touch') });
+    // No names under the windows: they would show through the text there.
+    const under = coveredBoxes();
+    for (const it of items) if (under.some((r) => within(r, it.x, it.y))) it.onScreen = false;
+    lastLayout = labels.update(items, { blocked: [...lockLabels.boxes(), ...under], avoid: gizmoBoxes(), cursor: t, fadeScale: Math.max(1800, s.plan.duration * 0.08), discs, touch: document.documentElement.classList.contains('touch') });
     lastFramePos.set(framePos);
     lastItems = items;
     // A picked trajectory point: the popover follows the spacecraft (which is at that point); it closes when time moves on.

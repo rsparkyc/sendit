@@ -6,6 +6,7 @@
  */
 import { expect, test, type Locator, type Page } from './test';
 import { frames, settleCamera } from './view';
+import { toolButton } from './windows';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/planner-zoom';
@@ -30,7 +31,7 @@ async function open(page: Page): Promise<Locator> {
     const s = (window as any).sendit?.store.get();
     return s && s.replay && s.replay.plan === s.plan && s.replayStatus === 'idle' && s.replay.preview === null && s.loadingTarget === null;
   }, null, { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Transfer planner…' }).click();
+  await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
   await expect(pl).toBeVisible();
   return pl;

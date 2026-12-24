@@ -500,7 +500,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   | Mission | picker, briefing, rules, objectives, score, submit |
   | Launch | start kind, site, liftoff, azimuth, parking orbit, what the launch costs; the flight's length |
   | Vehicle | the stack, stage by stage; the spacecraft |
-  | Burn | burns and separations, the selected burn's editor |
+  | Burn | burns and separations, the selected burn's values, "Aim for a flyby…" |
   | Transfer | the planner |
   | My readouts | only the numbers the player picked |
   | Orbit | every number about the orbit at the time cursor |
@@ -510,7 +510,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   A window opens where it covers neither the body in focus nor another window while there is room (`float-geom.ts`
   `placeRect`), until the player moves it. What is open, where, and the folds (`folds.ts`) are remembered; "Tidy up"
   goes back to a first visit's arrangement (My readouts and Mission). Selecting a burn opens nothing; double-clicking
-  one opens Burn.
+  one opens Burn. A window is 95% opaque unless its slider says otherwise, and no name on the map is drawn under one
+  (`coveredBoxes` in `main.ts`).
 - **Readouts** (`readouts.ts`, `readouts-ui.ts`): one list of every number about the flight, with its name, group and
   how it is read from the state. My readouts shows the ones picked with Choose; the Orbit window takes its rows
   from the same list. They read what the Orbit panel and the replay have already worked out. Add a feature's
@@ -569,7 +570,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     in full. If the estimate ends (an impact) before now while the craft flies on, its levels go up until it does
     not. "Mission complete", submitting and the digest wait until every flown burn is known, or the flight is over; until
     then goals met are "met by the estimate".
-  - *Shown:* the line in the clock bar, "estimated" instead of "actual" Δv in the Nodes panel, a purple band around the coast, and
+  - *Shown:* the line in the clock bar, "estimated" instead of "actual" Δv in the Burn window, a purple band around the coast, and
     ± on closest approaches and on the craft's position. The band is drawn at the errors' bound, 3.46σ: everything that can
     happen. The ± is the 95 % range (19 of 20 flights end up within it, about 2σ), computed from the same flights
     (`pass.ts`: the covariance of the pass's angular momentum, put through the exact relation to the closest distance, so a pass
@@ -627,7 +628,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   porkchop heatmap (viridis, contours, Type I/II boundary, real-date axes; tap, drag or
   hover to read, release to select), launch opportunities into a plane containing the
   departure asymptote, an inserted departure node, refinement by the differential
-  corrector, "Target flyby" on any burn ahead, and flyby chains (the Flyby chain tab, below). "Use this chain" adds
+  corrector, and flyby chains (the Flyby chain tab, below). "Use this chain" adds
   the burns the design needs, the departure and one after each flyby, and no corrections: there is nothing to correct
   before a burn has been flown. Work runs in `planner-worker.ts` (logic in `planner-core.ts`, pure helpers in `transfer.ts` and
   `porkchop-view.ts`); `planning-layer.ts` is the only module that imports `src/planning`.
@@ -780,6 +781,12 @@ windows): Space plays and pauses the flight, `,` and `.` change warp, J and K mo
 normal, E/Q radial (Alt, none, Shift: the small, medium, large step, 0.1, 1, 10 m/s and 1 s, 1 min, 10 min for time), `[` `]` move it in time, Delete
 removes it, Esc clears the selection, N (or Enter) adds a node at the picked trajectory point or else at the time cursor. Ctrl/Cmd Z undoes any plan edit and Shift Ctrl/Cmd Z (or Ctrl Y) redoes it
 (`history.ts`: a drag or a burst of step clicks on one value is one step); the status bar has Undo / Redo buttons.
+The Burn window is for exact values (`editor-ui.ts` NodesPanel, `nodes.css`): a line per burn, and for the selected one a stepper row (`tuner.ts`, `step.ts`)
+each for the time and the three components. Type a value; press − or + by the step size chosen for all rows (Shift coarse, Alt fine for one click); drag a
+row's label sideways; or use Arrow Up / Down or the mouse wheel in the field that has the focus. The name, engine and the remaining numbers are under Details.
+"Aim for a flyby…" there (`aim-tool.ts`) adjusts the selected burn, one that has not fired yet, so the flight passes a body at the height and on the side asked for. It
+opens under the burn, needs no planner window, and runs the same corrector as the planner's Refine (`corrector.ts`). A result stays with the burn it is for, also when
+another is selected while it is worked out. For a burn that has fired the window offers "Correct course…" instead: a new burn for what the fired one missed by.
 
 Adding a node is select-then-confirm, the same on desktop and touch: a click or tap on the trajectory picks that point
 (the time cursor moves there, its readout pops up) and "Add node here", N or Enter adds it. A click never adds a node by

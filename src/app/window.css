@@ -29,7 +29,7 @@
 
 #hud > .floats { position: absolute; inset: 0; pointer-events: none; z-index: 7; isolation: isolate; }
 .float-win { position: absolute; pointer-events: auto; display: flex; flex-direction: column; min-width: 0; color: var(--text);
-  background: rgb(var(--win-rgb) / var(--fw-alpha, 0.85)); border: 1px solid var(--edge); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  background: rgb(var(--win-rgb) / var(--fw-alpha, 0.95)); border: 1px solid var(--edge); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); overflow: hidden; }
 .float-win:focus { outline: none; }
 .float-win:focus-visible { border-color: var(--edge-strong); }
@@ -74,7 +74,7 @@
 .fw-bar .ui-btn.small { flex: none; padding: 1px 6px; }
 .ui-btn.icon { flex: none; min-width: 26px; min-height: 26px; padding: 0; color: var(--text-2); background: none; border-color: transparent; }
 .ui-btn.icon:hover { color: var(--text); background: var(--surface-2); }
-.ui-btn:focus-visible, .ui-input:focus-visible, .ui-fold > summary:focus-visible { outline: 2px solid var(--text); outline-offset: 0; }
+.ui-btn:focus-visible, .ui-input:focus-visible, .ui-seg > button:focus-visible, .ui-fold > summary:focus-visible { outline: 2px solid var(--text); outline-offset: 0; }
 .ui-input { width: 100%; min-width: 0; min-height: var(--ctl-h); padding: 3px 6px; font: var(--fs-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: var(--field); border: 1px solid var(--edge); border-radius: var(--radius); color-scheme: dark; }
 /* A part folded away: its title, and in a few words what is in it. */
 .ui-fold { border-top: 1px solid var(--edge); }
@@ -119,3 +119,39 @@
 .mr-choices .mr-row:hover { background: var(--surface-1); }
 .mr-choices .mr-row > b { font-size: var(--fs-small); color: var(--text-2); }
 .mr-row input { flex: none; align-self: center; min-height: 0; margin: 0; accent-color: #d5d8de; }
+/* A field that reads as text until the pointer or the focus is on it. */
+.ui-input.quiet { padding-left: 2px; background: none; border-color: transparent; text-overflow: ellipsis; }
+.ui-input.quiet:hover, .ui-input.quiet:focus { background: var(--field); border-color: var(--edge); }
+/* A few choices side by side, one of them on. */
+.ui-seg { flex: none; display: inline-flex; border: 1px solid var(--edge); border-radius: var(--radius); overflow: hidden; }
+.ui-seg > button { min-height: 20px; padding: 0 8px; font: var(--fs-small)/1 system-ui, sans-serif; color: var(--text-2); background: none; border: 0; cursor: pointer; }
+.ui-seg > button + button { border-left: 1px solid var(--edge); }
+.ui-seg > button:hover { color: var(--text); background: var(--surface-1); }
+.ui-seg > button[aria-pressed="true"] { color: var(--text); background: var(--surface-3); }
+.ui-seg > button:focus-visible { outline-offset: -2px; }
+/* A tick box drawn inside a button. */
+.ui-check { display: inline-flex; align-items: center; justify-content: center; width: 13px; height: 13px; font: 700 10px/1 system-ui, sans-serif; border: 1px solid var(--edge-strong); border-radius: 3px; }
+.ui-check.on::before { content: '✓'; }
+/* A stepper row (tuner.ts): label, value, − step +. The label is dragged sideways; 0 and ± show on hover and focus, in a place of their own. */
+.ui-step { display: flex; align-items: center; gap: 2px; min-height: 24px; border-radius: var(--radius); }
+.ui-step:hover, .ui-step:focus-within, .ui-step.dragging { background: var(--surface-1); }
+.ui-step-label { flex: 0 0 76px; align-self: stretch; display: flex; align-items: center; gap: 6px; padding-left: 4px; font-size: var(--fs-text); color: var(--text-2); white-space: nowrap; cursor: ew-resize; touch-action: none; -webkit-user-select: none; user-select: none; border-radius: var(--radius); }
+.ui-step-label:hover, .ui-step.dragging > .ui-step-label { color: var(--text); background: var(--surface-2); }
+.ui-step-mark { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mark, var(--text-2)); }
+.ui-step-quiet { flex: none; display: inline-flex; opacity: 0; }
+.ui-step:hover > .ui-step-quiet, .ui-step:focus-within > .ui-step-quiet { opacity: 1; }
+.ui-step .ui-btn.icon { min-width: 22px; min-height: 22px; font-size: var(--fs-text); }
+.ui-step .ui-input { flex: 1; min-height: 22px; padding-block: 1px; text-align: right; }
+.ui-step-amount { flex: none; width: 46px; text-align: center; font-size: var(--fs-small); color: var(--text-2); white-space: nowrap; }
+.ui-step .ui-step-btn { font-size: 15px; line-height: 1; color: var(--text); background: var(--surface-2); border-color: var(--edge); }
+.ui-step .ui-step-btn:hover { background: var(--surface-3); }
+/* Out of reach (its time has passed): just the value. */
+.ui-step[inert] > :is(.ui-step-quiet, .ui-step-btn, .ui-step-amount) { display: none; }
+.ui-step[inert] > .ui-input { background: none; border-color: transparent; }
+/* The numbers that always show: a small label over each. */
+.ui-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
+.ui-fact { min-width: 0; }
+.ui-fact > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-fact > span { font-size: var(--fs-small); line-height: 14px; color: var(--text-2); }
+.ui-fact > b { font: 600 var(--fs-text)/17px system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); }
+.ui-fact.warn > b { color: var(--warn); }

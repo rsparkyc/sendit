@@ -100,6 +100,8 @@ export function whichOne(lock: Pick<Lock, 'kind' | 'body' | 'leg' | 'order'>, po
 
 export interface Rect { x: number; y: number; w: number; h: number }
 
+export const within = (r: Rect, x: number, y: number): boolean => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+
 /** A w x h box at (x, y), moved to lie inside `area`. */
 export function inside(b: Rect, area: Rect): Rect {
   return { ...b, x: Math.max(area.x, Math.min(area.x + area.w - b.w, b.x)), y: Math.max(area.y, Math.min(area.y + area.h - b.h, b.y)) };

@@ -167,11 +167,24 @@ async function audit(page: Page, name: string, tm: number | null): Promise<strin
     await page.screenshot({ path: `${SHOTS}/${name}-${size}.png` });
     // Planner tabs (the overlay is built at start; open it so its live text is current).
     await page.evaluate(() => (window as any).sendit.planner.open?.());
-    for (const tab of ['Transfer', 'Target flyby', 'Flyby chain']) {
+    for (const tab of ['Transfer', 'Flyby chain']) {
       const b = page.locator('.pl-tab', { hasText: tab });
       if (await b.isVisible()) { await b.click(); all.push(...(await collect(page))); }
     }
     await page.evaluate(() => (window as any).sendit.planner.close?.());
+    // The nodes panel's flyby tool, on the first burn ahead (closed again after).
+    const before = await page.evaluate(() => (window as any).sendit.store.get().selectedNode);
+    if (await page.evaluate(() => (window as any).sendit.nodesOf().length > 0 && !(window as any).sendit.store.get().replay?.plan.now)) {
+      await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
+      const aim = page.getByRole('button', { name: 'Aim for a flyby…' });
+      if (await aim.isVisible()) {
+        await aim.click();
+        await expect(page.locator('.aim-tool')).toBeVisible();
+        all.push(...(await collect(page)));
+        await aim.click();
+      }
+      await page.evaluate((i) => (window as any).sendit.store.set({ selectedNode: i }), before);
+    }
   }
   const bad = unlabeled(all);
   console.log(`${name}: ${all.length} texts with km, unlabeled: ${JSON.stringify(bad, null, 1)}`);
@@ -330,27 +343,28 @@ test.describe('distance convention audit', () => {
   });
 });
 
-test('node editor step captions: screenshots at the window\'s own width; captions do not touch', async ({ page }) => {
+test('node editor rows: screenshots at the window\'s own width; nothing is clipped and nothing touches', async ({ page }) => {
   const check = async (p: Page, name: string) => {
-    const tuner = p.locator('.tuner', { has: p.locator('input[title="Prograde delta-v, m/s"]') });
-    await tuner.scrollIntoViewIfNeeded();
+    const row = p.locator('.ui-step', { has: p.locator('input[title="Prograde delta-v, m/s"]') });
+    await row.scrollIntoViewIfNeeded();
     await p.waitForTimeout(300);
-    await tuner.screenshot({ path: `${SHOTS}/tuner-${name}.png` });
-    await tuner.locator('xpath=..').screenshot({ path: `${SHOTS}/node-editor-${name}.png` });
-    // In every row of steps, each caption fits inside its button with clear space to the next caption.
-    const rows = await p.locator('.tuner .tn-steps').evaluateAll((all) => all.map((steps) => [...steps.children].map((b) => {
-      const r = b.getBoundingClientRect();
-      const s = (b.querySelector('.tn-sub') as HTMLElement).getBoundingClientRect();
-      return { bl: r.left, br: r.right, sl: s.left, sr: s.right, h: r.height, w: r.width };
-    })));
-    console.log(`${name}: ${JSON.stringify(rows[0].map((b) => [Math.round(b.w), Math.round(b.sr - b.sl), Math.round(b.h)]))}`);
-    for (const boxes of rows) {
-      if (boxes.every((b) => b.w === 0)) continue; // a hidden tuner (the separation time, with no separation selected)
-      for (const b of boxes) {
-        expect(b.sl).toBeGreaterThanOrEqual(b.bl);
-        expect(b.sr).toBeLessThanOrEqual(b.br);
-      }
-      for (let i = 1; i < boxes.length; i++) expect(boxes[i].sl - boxes[i - 1].sr).toBeGreaterThanOrEqual(8);
+    await row.screenshot({ path: `${SHOTS}/tuner-${name}.png` });
+    await row.locator('xpath=..').screenshot({ path: `${SHOTS}/node-editor-${name}.png` });
+    // In every row the cells follow one another, inside the row, and each shows its whole text.
+    const rows = await p.locator('.ui-step').evaluateAll((all) => all.filter((s) => s.getBoundingClientRect().width > 0).map((s) => {
+      const box = s.getBoundingClientRect();
+      return [...s.querySelectorAll<HTMLElement>('.ui-step-label, button, input, .ui-step-amount')].map((e) => {
+        const r = e.getBoundingClientRect();
+        return { l: r.left - box.left, r: r.right - box.left, w: box.width, h: r.height, over: e.scrollWidth - e.clientWidth };
+      });
+    }));
+    expect(rows.length).toBe(4);
+    for (const cells of rows) {
+      cells.forEach((c, i) => {
+        expect(c.over).toBeLessThanOrEqual(0);
+        expect(c.l).toBeGreaterThanOrEqual(i ? cells[i - 1].r : 0);
+        expect(c.r).toBeLessThanOrEqual(c.w + 0.5);
+      });
     }
     return rows.flat();
   };

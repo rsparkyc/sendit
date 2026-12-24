@@ -75,6 +75,8 @@ test('the plan and its band start at the first burn ahead, and a burn that is fl
   }, n);
   expect(shown, 'a burn marker in view').toBeGreaterThanOrEqual(0);
   await page.evaluate((i) => (window as any).sendit.store.set({ selectedNode: i }), shown);
+  await expect(page.locator('.node-detail > .ui-fold > summary')).toContainText(/±[0-9.]+ m\/s/);
+  await page.locator('.node-detail > .ui-fold > summary').click();
   await expect(page.getByText('Execution error (1σ)')).toBeVisible();
   await expect(page.getByTestId('gizmo-precision')).toBeVisible();
   await expect(page.getByTestId('gizmo-precision')).toHaveText(/^±[0-9.]+ m\/s 1σ$/);

@@ -158,5 +158,5 @@ html:not(.touch) .pl-zoombox { display: none; }
   .pl-chain-visual { grid-template-columns: minmax(0, 34rem) minmax(0, 1fr); }
 }
 
-/* Correct course (course-ui.ts), and Target flyby: short forms, not stretched across a wide window. */
-.pl-target .pl-scroll > *, .pl-course .pl-scroll > * { max-width: 40rem; }
+/* Correct course (course-ui.ts): a short form, not stretched across a wide window. */
+.pl-course .pl-scroll > * { max-width: 40rem; }

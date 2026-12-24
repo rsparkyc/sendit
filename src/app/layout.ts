@@ -16,7 +16,7 @@
  * `tidy` forgets them and goes back to what a first visit shows.
  */
 import { el } from './dom';
-import { DEFAULT_OPACITY, FLOAT_MIN, GAP, isBuried, parseArrangement, placeRect, placesFromTabs, roomySize, EDGE, type Arrangement, type Bounds, type FloatState, type MinSize, type Rect } from './float-geom';
+import { DEFAULT_OPACITY, FLOAT_MIN, GAP, PLACE_VERSION, isBuried, parseArrangement, placeRect, placesFromTabs, roomySize, EDGE, type Arrangement, type Bounds, type FloatState, type MinSize, type Rect } from './float-geom';
 import { FloatWindow } from './float-window';
 import { Toolbar, type Tool } from './toolbar';
 
@@ -37,7 +37,6 @@ export interface FeatureWindow {
 
 /** A large window is read, not glanced at: less of the map's names shows through it. */
 const ROOMY_SQUEEZE = 0.75; // (a window with a height of its own, the planner, is of little use cut to a strip)
-const ROOMY_OPACITY = 0.95;
 export interface FeatureWindowOptions {
   /** Its width, and the most height it takes by itself, px. */
   size: MinSize;
@@ -87,6 +86,7 @@ export class Layout {
   private readonly floatLayer = el('div', { className: 'floats' });
   private readonly windows = new Map<string, Win>();
   private readonly listeners = new Set<() => void>();
+  private readonly overListeners = new Set<() => void>();
   /** What the player left; null: a first visit. */
   private readonly saved: Arrangement | null = parseArrangement(read(STORE_KEY));
   private readonly places: Arrangement = this.saved ?? placesFromTabs(read(OLD_KEY));
@@ -127,6 +127,11 @@ export class Layout {
     return () => this.listeners.delete(f);
   }
 
+  /** Called whenever what the windows cover changes, also while one is dragged or grows with its content. */
+  onCover(f: () => void): void {
+    this.overListeners.add(f);
+  }
+
   private emit(): void {
     for (const l of this.listeners) l();
   }
@@ -140,7 +145,7 @@ export class Layout {
   /** Make a window around `body`; closed until open(), or until start() opens what was open last time. */
   addWindow(key: string, label: string, body: HTMLElement, opts: FeatureWindowOptions): FeatureWindow {
     const was = this.places[key];
-    const state: FloatState = was?.place ?? { ...opts.size, x: 0, y: 0, collapsed: false, opacity: opts.fit ? DEFAULT_OPACITY : ROOMY_OPACITY, z: was?.z ?? 0, fit: !!opts.fit };
+    const state: FloatState = was?.place ?? { ...opts.size, x: 0, y: 0, collapsed: false, opacity: DEFAULT_OPACITY, z: was?.z ?? 0, fit: !!opts.fit };
     // (Complete below: the window asks for its place while it is being made.)
     const w = { key, state, opts, placed: !!was?.place, since: 0 } as Win;
     let from: HTMLElement | null = null;
@@ -174,6 +179,7 @@ export class Layout {
         this.changed();
       },
       front, close,
+      moved: () => { for (const l of this.overListeners) l(); },
       floor: () => (w.placed ? window.innerHeight - EDGE : this.freeBounds().bottom - GAP),
       escape: opts.escape ?? escape,
     }, opts.min ?? FLOAT_MIN, opts.tools);
@@ -279,7 +285,7 @@ export class Layout {
   tidy(): void {
     for (const w of this.windows.values()) {
       w.placed = false;
-      w.state.opacity = w.opts.fit ? DEFAULT_OPACITY : ROOMY_OPACITY;
+      w.state.opacity = DEFAULT_OPACITY;
       w.state.collapsed = false;
       if (!this.initial.includes(w.key)) w.close();
       w.win.render();
@@ -295,7 +301,7 @@ export class Layout {
     this.emit();
     this.toolbar.sync();
     const out: Arrangement = {};
-    for (const w of this.windows.values()) out[w.key] = { open: this.isOpen(w.key), z: w.state.z, ...(w.placed ? { place: w.state } : {}) };
+    for (const w of this.windows.values()) out[w.key] = { open: this.isOpen(w.key), z: w.state.z, ...(w.placed ? { place: { ...w.state, v: PLACE_VERSION } } : {}) };
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify(out));
     } catch {

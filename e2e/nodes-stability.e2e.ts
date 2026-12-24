@@ -1,8 +1,8 @@
 /**
  * The Maneuver nodes panel holds still while a burn is edited: with a node of
- * a staged plan selected, step-button clicks and a drag of the strip run
+ * a staged plan selected, step-button clicks and a drag of a label run
  * edit → replay pending → replay done cycles, sampled every animation frame.
- * No control (step buttons, strips, value fields, Disable / Delete, the row's
+ * No control (step buttons, labels, value fields, the step size, the row's
  * buttons) may move by more than 0.5 px, the clicked button stays the same
  * element and keeps focus, and the window's scroll position does not change.
  * Run at two widths (360 and 460 px).
@@ -30,8 +30,8 @@ async function settled(page: Page): Promise<void> {
 }
 
 /** Watched elements: what the user can click, and the rows / readouts around them (reported, not asserted). */
-const CONTROLS = ['.nodes .tn-step', '.nodes .tn-pad', '.nodes .tuner input', '.nodes .tn-zero', '.nodes .tn-neg', '.nodes .node-detail .btn', '.nodes .node-detail select', '.nodes .nact-btn', '.nodes .sep-offer', '.nodes .hist', '.topbar button:not(.chip)', '.topbar a'];
-const CONTEXT = ['.nodes .node-row', '.nodes .node-readout .kv', '.nodes .tuner', '.nodes', '#hud section', '#hud section > *', '.nodes > *', '.nodes .node-detail > *', '.nodes .node-list > *', '#hud section:not(.nodes) button', '#hud section:not(.nodes) select', '#hud section:not(.nodes) input', '#hud section:not(.nodes) .kv', '#hud .event-row', '#hud .scrubber'];
+const CONTROLS = ['.nodes .ui-step button', '.nodes .ui-step-label', '.nodes .ui-step input', '.nodes .node-detail .ui-btn', '.nodes .ui-seg button', '.nodes .node-detail select', '.nodes .node-detail > .ui-fold > summary', '.nodes .nact-btn', '.nodes .sep-offer', '.topbar button:not(.chip)', '.topbar a'];
+const CONTEXT = ['.nodes .node-row', '.nodes .node-readout .kv', '.nodes .ui-step', '.nodes .ui-fact', '.nodes', '#hud section', '#hud section > *', '.nodes > *', '.nodes .node-detail > *', '.nodes .node-list > *', '#hud section:not(.nodes) button', '#hud section:not(.nodes) select', '#hud section:not(.nodes) input', '#hud section:not(.nodes) .kv', '#hud .event-row', '#hud .scrubber'];
 
 interface Report {
   moved: { sel: string; i: number; dx: number; dy: number; dw: number; dh: number; text: string }[];
@@ -103,7 +103,9 @@ for (const width of [360, 460]) {
       await solveGeo(page);
       await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0, selectedSeparation: null }));
       await settled(page);
-      const step = page.locator('.nodes .tuner').nth(1).locator('.tn-step.inc').first(); // Prograde, small step
+      const step = page.locator('.nodes .ui-step').nth(1).locator('.ui-step-btn.inc'); // Prograde, small step
+      await page.locator('.nodes .node-detail').getByRole('button', { name: 'Fine' }).click();
+      await page.locator('.nodes .node-detail > .ui-fold > summary').click(); // the readout, open
       await step.scrollIntoViewIfNeeded();
       await page.waitForTimeout(300);
       const b = (await step.boundingBox())!;
@@ -114,7 +116,7 @@ for (const width of [360, 460]) {
         const cs = getComputedStyle(body);
         const box = body.getBoundingClientRect();
         const right = box.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth);
-        return [...body.querySelectorAll('.node-list, .node-detail, .node-row, .tuner, .node-readout .kv')]
+        return [...body.querySelectorAll('.node-list, .node-detail, .node-row, .node-row > *, .ui-step, .ui-step > *, .ui-facts, .burn-head > *, .burn-bar > *, .node-readout .kv')]
           .map((e) => ({ el: e.className, over: Math.round((e.getBoundingClientRect().right - right) * 10) / 10 }))
           .filter((o) => o.over > 0.5);
       });
@@ -150,8 +152,8 @@ for (const width of [360, 460]) {
       // The button under the pointer is still the one first clicked.
       const sameEl = await handle!.evaluate((e, p) => e.isConnected && document.elementFromPoint(p.x, p.y)?.closest('button') === e, { x: b.x + b.width / 2, y: b.y + b.height / 2 });
       const focused = await handle!.evaluate((e) => document.activeElement === e);
-      // Drag the strip (Normal axis) 60 px right and back, slowly.
-      const pad = page.locator('.nodes .tuner').nth(2).locator('.tn-pad');
+      // Drag the label (Normal axis) 60 px right and back, slowly.
+      const pad = page.locator('.nodes .ui-step').nth(2).locator('.ui-step-label');
       const pb = (await pad.boundingBox())!;
       await page.mouse.move(pb.x + pb.width / 2, pb.y + pb.height / 2);
       await page.mouse.down();
@@ -169,7 +171,7 @@ for (const width of [360, 460]) {
       console.log(`  prograde now ${dv}`);
       const controlsMoved = rep.moved.filter((m) => CONTROLS.includes(m.sel));
       expect(controlsMoved).toEqual([]);
-      expect(rep.replaced.filter((r) => /tn-step|tn-pad|tuner input|nact-btn/.test(r))).toEqual([]);
+      expect(rep.replaced.filter((r) => /ui-step|nact-btn/.test(r))).toEqual([]);
       expect(sameEl).toBe(true);
       expect(focused).toBe(true);
       expect(rep.scroll.length).toBe(1);

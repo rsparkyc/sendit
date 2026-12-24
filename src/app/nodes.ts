@@ -185,6 +185,11 @@ export function nodePrecision(plan: MissionPlan, info: NodeInfo): { along: numbe
   return burnPrecision(e, info.m0, dv);
 }
 
+/** Propellant the stage that fires node i's burn still holds after it, kg. */
+export function propellantLeft(plan: MissionPlan, info: NodeInfo): number {
+  return Math.max(0, info.m1 - emptyMass(stackOf(plan), info.stage));
+}
+
 function sortNodes(nodes: ManeuverNode[]): ManeuverNode[] {
   return nodes.map((n, i) => ({ n, i })).sort((a, b) => a.n.t - b.n.t || a.i - b.i).map((x) => x.n);
 }

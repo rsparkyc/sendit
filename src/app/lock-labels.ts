@@ -3,7 +3,7 @@
  * canvas, under the maneuver gizmo and the panels. What they follow is in locks.ts; main.ts gives them their text and points.
  */
 import { el } from './dom';
-import { arrow, inside, type Rect } from './locks';
+import { arrow, inside, within, type Rect } from './locks';
 
 export interface LockView {
   /** Stays the same while this lock exists. */
@@ -62,7 +62,8 @@ export class LockLabels {
     return [...this.entries.values()].map((e) => e.at);
   }
 
-  update(views: readonly LockView[], area: Rect): void {
+  /** `under`: what the windows cover; a label there is not drawn, or it would show through their text. */
+  update(views: readonly LockView[], area: Rect, under: readonly Rect[]): void {
     for (const [id, e] of this.entries) if (!views.some((v) => v.id === id)) {
       for (const x of [e.box, e.line, e.head]) x.remove();
       this.entries.delete(id);
@@ -82,7 +83,9 @@ export class LockLabels {
       e.at = inside({ x: v.x, y: v.y, w: e.w, h: e.h }, area);
       const tf = `translate(${Math.round(e.at.x)}px, ${Math.round(e.at.y)}px)`;
       if (e.box.style.transform !== tf) e.box.style.transform = tf;
-      const a = v.none ? null : arrow(e.at, v.point, area, v.dir);
+      const covered = under.some((r) => within(r, e.at.x + e.at.w / 2, e.at.y + e.at.h / 2));
+      e.box.style.visibility = covered ? 'hidden' : '';
+      const a = v.none || covered ? null : arrow(e.at, v.point, area, v.dir);
       e.line.style.display = e.head.style.display = a ? '' : 'none';
       if (!a) continue;
       const l = Math.hypot(a.x1 - a.x0, a.y1 - a.y0), ux = (a.x1 - a.x0) / l, uy = (a.y1 - a.y0) / l;

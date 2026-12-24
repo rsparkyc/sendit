@@ -40,7 +40,11 @@ export const FLOAT_MIN_H = 140;
 export interface MinSize { w: number; h: number }
 export const FLOAT_MIN: MinSize = { w: FLOAT_MIN_W, h: FLOAT_MIN_H };
 export const OPACITY_MIN = 0.3;
-export const DEFAULT_OPACITY = 0.85;
+export const DEFAULT_OPACITY = 0.95;
+/** The default until the map's lines were found to disturb the text: as saved then, it is nobody's choice. */
+const OLD_DEFAULT_OPACITY = 0.85;
+/** Goes with every place saved since, so that an opacity that happens to be the old default stays a choice. */
+export const PLACE_VERSION = 2;
 /** Gap kept between a window and the viewport edge, px. */
 export const EDGE = 4;
 /** Gap between windows, and between a window and the edge of the free map, px. */
@@ -119,17 +123,18 @@ const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinit
 const KEY_RE = /^[a-z][a-z0-9-]{0,39}$/;
 
 /** A window as saved: open or not, and where the player put it (absent: never moved, so it is placed anew). */
-export interface SavedWindow { open: boolean; z: number; place?: FloatState }
+export interface SavedWindow { open: boolean; z: number; place?: FloatState & { v?: number } }
 export type Arrangement = Record<string, SavedWindow>;
 
 function parsePlace(v: unknown): FloatState | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
   if (!num(o.x) || !num(o.y) || !num(o.w) || !num(o.h)) return null;
+  const chosen = num(o.opacity) && !(o.opacity === OLD_DEFAULT_OPACITY && o.v !== PLACE_VERSION);
   return {
     x: o.x, y: o.y, w: o.w, h: o.h,
     collapsed: o.collapsed === true,
-    opacity: num(o.opacity) ? clamp(o.opacity, OPACITY_MIN, 1) : DEFAULT_OPACITY,
+    opacity: chosen ? clamp(o.opacity as number, OPACITY_MIN, 1) : DEFAULT_OPACITY,
     z: num(o.z) ? Math.round(o.z) : 0,
     fit: o.fit === true,
   };

@@ -8,7 +8,7 @@
  * by the version with tabs are ignored. Screenshots go to test-results/windows/.
  */
 import { expect, test, type Page } from './test';
-import { clickableTrajectoryPoint, settleCamera } from './view';
+import { clickableTrajectoryPoint, frames, settleCamera } from './view';
 import { openWindow, toolButton, unfold, windowOf, type WindowId } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -267,6 +267,79 @@ test('a click, drag or wheel on a window never reaches the map', async ({ page }
   await page.mouse.wheel(0, 200);
   await page.waitForTimeout(400);
   expect((await cam()).d / cam0.d).not.toBeCloseTo(1, 3);
+});
+
+/** Names on the map whose dot or text is under a window. */
+const showThrough = (page: Page) => page.evaluate(() => {
+  const wins = [...document.querySelectorAll('.float-win')].map((w) => w.getBoundingClientRect());
+  return [...document.querySelectorAll<HTMLElement>('.label > .dot, .label > .text')].filter((e) => e.checkVisibility()).filter((e) => {
+    const r = e.getBoundingClientRect();
+    // (A dot may reach over a window's edge.)
+    const x = r.x + r.width / 2, y = r.y + r.height / 2;
+    return r.width > 0 && wins.some((w) => (e.className === 'dot' ? x > w.x && x < w.right && y > w.y && y < w.bottom : r.right > w.x + 1 && r.x < w.right - 1 && r.bottom > w.y + 1 && r.y < w.bottom - 1));
+  }).map((e) => e.parentElement!.textContent);
+});
+
+test('no name on the map shows through a window, also while one is dragged over it; it is back when the window is gone', async ({ page }) => {
+  await visit(page);
+  await page.evaluate(() => { const w = (window as any).sendit; w.camera.setDistance(1.5e12, true); w.store.set({ paused: true }); });
+  await settleCamera(page);
+  const names = () => page.locator('.label > .text:visible').allTextContents();
+  const w = await openWindow(page, 'orbit');
+  await frames(page);
+  expect(await showThrough(page)).toEqual([]);
+  // Over the Sun's name, or whichever is nearest the middle.
+  const at = await page.evaluate(() => {
+    const all = [...document.querySelectorAll('.label > .text')].filter((e) => e.checkVisibility()).map((e) => ({ name: e.textContent!, r: e.getBoundingClientRect() }));
+    const mid = (r: DOMRect) => Math.hypot(r.x - innerWidth / 2, r.y - innerHeight / 2);
+    const n = all.sort((a, b) => mid(a.r) - mid(b.r))[0];
+    return { name: n.name, x: n.r.x, y: n.r.y };
+  });
+  const tb = (await w.locator('.fw-title').boundingBox())!;
+  await page.mouse.move(tb.x + 20, tb.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(at.x, at.y - 60, { steps: 6 });
+  await frames(page);
+  expect(await names()).not.toContain(at.name);
+  expect(await showThrough(page)).toEqual([]);
+  await page.mouse.up();
+  await w.locator('.fw-close').click();
+  await expect.poll(names).toContain(at.name);
+});
+
+test('the Burn window fits what it holds; its list and its fields leave the wheel to the window', async ({ page }) => {
+  await visit(page);
+  const w = await openWindow(page, 'burn');
+  const empty = (await box(page, 'burn')).height;
+  expect(empty).toBeLessThan(160);
+  await page.evaluate(() => { for (let i = 0; i < 12; i++) (window as any).sendit.editor.addNode(3000 + 3000 * i, { kind: 'orbital', body: 'earth' }, [5, 0, 0]); });
+  await settled(page);
+  const fits = await w.locator('.fw-body').evaluate((e) => e.scrollHeight - e.clientHeight);
+  expect(fits).toBeLessThanOrEqual(1);
+  expect((await box(page, 'burn')).height).toBeLessThan(520);
+  await page.evaluate(() => {
+    const l = (window as any).sendit.layout.windows.get('burn');
+    Object.assign(l.state, { h: 260, fit: false });
+    l.placed = true;
+    l.win.clamp();
+  });
+  const view = () => page.evaluate(() => { const s = (window as any).sendit; return { d: s.camera.targetDistance, dv: s.nodesOf().map((n: any) => n.node.dv[0]) }; });
+  const was = await view();
+  const list = (await w.locator('.node-list').boundingBox())!;
+  const scrolled = (sel: string) => w.locator(sel).evaluate((e) => e.scrollTop);
+  await w.locator('.node-list').evaluate((e) => { e.scrollTop = 0; });
+  await page.mouse.move(list.x + 100, list.y + 60);
+  await page.mouse.wheel(0, 80);
+  await expect.poll(() => scrolled('.node-list')).toBeGreaterThan(0);
+  // Over a field without the focus the window scrolls, and at either end nothing else does.
+  await w.locator('.fw-body').evaluate((e) => { e.scrollTop = 0; });
+  await w.locator('.node-list').evaluate((e) => { e.scrollTop = 1e6; });
+  for (let i = 0; i < 6; i++) {
+    await page.mouse.wheel(0, 300);
+    await page.waitForTimeout(120);
+  }
+  expect(await scrolled('.fw-body')).toBeGreaterThan(0);
+  expect(await view()).toEqual(was);
 });
 
 test('the Mission window stays in its corner whatever the mission says', async ({ page }) => {
