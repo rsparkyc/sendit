@@ -28,6 +28,8 @@ export class Canceled extends Error {
 
 export class PlannerClient {
   private worker: Worker;
+  /** Ephemeris chunks this worker has (it keeps them all): each about a megabyte to copy, so sent once. */
+  private readonly sent = new Set<number>();
   private nextId = 1;
   private current: { id: number; type: Job['type']; reject: (e: Error) => void; release: () => void } | null = null;
   private listeners = new Map<number, (m: FromPlanner) => void>();
@@ -43,6 +45,7 @@ export class PlannerClient {
   }
 
   private spawn(): Worker {
+    this.sent.clear();
     const w = new Worker(new URL('./planner-worker.ts', import.meta.url), { type: 'module' });
     w.onmessage = (ev: MessageEvent<FromPlanner>) => {
       const m = ev.data;
@@ -110,11 +113,13 @@ export class PlannerClient {
     const early = new Promise<never>((_, rej) => (rejectEarly = rej));
     this.current = { id, type: job.type, reject: rejectEarly, release: cov.release };
     await Promise.race([cov.ready, early]);
-    // Hand the worker the chunks for the span (copies: the main thread keeps its own).
+    // Hand the worker the chunks for the span that it does not have (copies: the main thread keeps its own).
     const chunks: { k: number; coeffs: Float64Array }[] = [];
     for (let k = this.eph.chunkIndex(Math.min(ta, tb)); k <= this.eph.chunkIndex(Math.max(ta, tb)); k++) {
-      const c = this.eph.chunk(k);
-      if (c) chunks.push({ k, coeffs: c.slice() });
+      const c = this.sent.has(k) ? null : this.eph.chunk(k);
+      if (!c) continue;
+      chunks.push({ k, coeffs: c.slice() });
+      this.sent.add(k);
     }
     this.worker.postMessage({ type: 'tracking', levels: 'plan' in job ? this.levels(job.plan as MissionPlan) : null } satisfies ToPlanner);
     this.worker.postMessage({ type: 'chunks', chunks } satisfies ToPlanner, chunks.map((c) => c.coeffs.buffer));
