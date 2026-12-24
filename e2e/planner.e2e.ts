@@ -125,16 +125,12 @@ async function chartState(page: Page, padDays = 0) {
   return page.evaluate((padDays) => {
     const ch = (window as any).sendit.planner.chart;
     const g = ch.data;
-    const k = ch.selected;
-    const i = k % g.nDep;
-    const j = (k - i) / g.nDep;
+    const { dep, arr, c3 } = ch.chosen;
     const G = ch.geom();
     const r = ch.canvas.getBoundingClientRect();
-    const dep = g.depTimes[i];
-    const arr = g.arrTimes[j];
     const d = padDays * 86400;
     return {
-      dep, arr, c3: g.c3[k] / 1e6,
+      dep, arr, c3: c3 / 1e6,
       depStep: (g.depTimes[g.nDep - 1] - g.depTimes[0]) / (g.nDep - 1) / 86400,
       at: { x: r.left + G.xOf(dep), y: r.top + G.yOf(arr) },
       box: { x0: r.left + G.xOf(Math.max(G.t0x, dep - d)), y0: r.top + G.yOf(Math.min(G.t1y, arr + d)), x1: r.left + G.xOf(Math.min(G.t1x, dep + d)), y1: r.top + G.yOf(Math.max(G.t0y, arr - d)) },

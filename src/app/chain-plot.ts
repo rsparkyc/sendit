@@ -1,11 +1,13 @@
 /**
  * One leg's porkchop in the Flyby chain tab: the plot window (pure), and the
- * canvas with its dot (dragged, or moved with the arrow keys). The numbers come from planning/chain-grid.ts;
+ * canvas with its dot (dragged, or moved with the arrow keys). The wheel zooms its axes (`view`) freely about the pointer; the grid under
+ * them (`win`) keeps whole-day steps and covers what they show. The numbers come from planning/chain-grid.ts;
  * chain-editor.ts decides what a drag moves.
  */
 import { el } from './dom';
 import { cheapestCell, dayTime, timeDay, type GridWindow, type LegGrid } from './planning-layer';
-import { contour, contourLevels, monthTicks, viridis } from './porkchop-view';
+import { glide, wheelFactor, zoomSpan, type AxisLimits, type Span } from './plot-zoom';
+import { contour, contourLevels, dateTicks, ticksThatFit, viridis } from './porkchop-view';
 import { DAY } from './time';
 
 // -- Window (pure) --------------------------------------------------------------------
@@ -50,6 +52,46 @@ export function slideWindow(w: GridWindow, dep: number, tof: number, minTof: num
   return x0 === w.x0 && y0 === w.y0 ? w : { ...w, x0, y0 };
 }
 
+/** What a plot's axes show: departure (day numbers) and flight time (days). */
+export interface PlotView {
+  x: Span;
+  y: Span;
+}
+export const windowView = (w: GridWindow): PlotView => ({ x: [w.x0, w.x0 + (w.nx - 1) * w.sx], y: [w.y0, w.y0 + (w.ny - 1) * w.sy] });
+
+/** Steps of a grid under a zoomed plot, days: the finest one that covers the axis is used. */
+const STEPS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024];
+
+/** The grid window to compute for axes zoomed to `v`: `now` while it still fits, so that small moves cost nothing. */
+export function windowFor(v: PlotView, now: GridWindow, minTof: number): GridWindow {
+  const axis = ([a, b]: Span, v0: number, step: number, n: number, min: number): { v0: number; step: number } => {
+    for (const s of STEPS) {
+      const first = Number.isFinite(min) ? Math.ceil(min / s) * s : -Infinity;
+      // Lowest and highest start that cover the axis (what is under the shortest flight time is left out).
+      const lo = Math.max(first, Math.ceil((b - (n - 1) * s) / s) * s);
+      const hi = Math.max(first, Math.floor(a / s) * s);
+      if (lo > hi) continue;
+      return { v0: s === step && v0 >= lo && v0 <= hi ? v0 : Math.min(hi, Math.max(lo, Math.round((lo + hi) / 2 / s) * s)), step: s };
+    }
+    return { v0: a, step: Math.ceil((b - a) / (n - 1)) };
+  };
+  const x = axis(v.x, now.x0, now.sx, now.nx, -Infinity);
+  const y = axis(v.y, now.y0, now.sy, now.ny, minTof);
+  return x.v0 === now.x0 && x.step === now.sx && y.v0 === now.y0 && y.step === now.sy ? now : { ...now, x0: x.v0, sx: x.step, y0: y.v0, sy: y.step };
+}
+
+/** Zoomed axes moved so that the dot is clear of their ends, as slideWindow does for the preset zooms; the same object when it already is. */
+export function slideView(v: PlotView, dep: number, tof: number, minTof: number): PlotView {
+  const axis = (r: Span, at: number, cells: number, margin: number, min: number): Span => {
+    const m = ((r[1] - r[0]) * margin) / (cells - 1);
+    const d = Math.max(min - r[0], at < r[0] + m ? at - m - r[0] : at > r[1] - m ? at + m - r[1] : 0);
+    return d === 0 || (d < 0 && r[0] <= min) ? r : [r[0] + d, r[1] + d];
+  };
+  const x = axis(v.x, dep, NX, MARGIN[0], -Infinity);
+  const y = axis(v.y, tof, NY, MARGIN[1], minTof);
+  return x === v.x && y === v.y ? v : { x, y };
+}
+
 /** Width of the shared Δv scale, m/s. */
 export const CHAIN_SPAN = 8000;
 /** Width of a plot's own v∞ scale in "This leg only", m/s. */
@@ -75,7 +117,7 @@ export function outlineField(g: Pick<LegGrid, 'total' | 'low'>, budget: number):
 
 /** Nice step for the flight-time axis, days: at most 7 labels. */
 export function dayStep(span: number): number {
-  return [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find((s) => span / s <= 7) ?? 10000;
+  return [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find((s) => span / s <= 7) ?? 10000;
 }
 
 // -- Canvas -----------------------------------------------------------------------------
@@ -111,7 +153,12 @@ export interface PlotEvents {
   end(): void;
   /** An arrow key moved the dot by whole days on one axis; `repeat` while the key is held. */
   nudge(dep: number, tof: number, repeat: boolean): void;
-  hover(cell: number | null): void;
+  /** The pointer moved over the plot, or off it (LegPlot.hovered). */
+  hover(): void;
+  /** The wheel zoomed the axes: `goal` has changed. */
+  zoom(): void;
+  /** How far the wheel may go: day numbers and days. */
+  limits(): { x: AxisLimits; y: AxisLimits };
 }
 
 let hatchTile: HTMLCanvasElement | null = null;
@@ -150,12 +197,19 @@ export class LegPlot {
   readonly root: HTMLElement;
   readonly canvas: HTMLCanvasElement;
   private readonly knob: HTMLElement;
-  /** Axes shown now; the grid drawn may still be an older window's, shifted into place. */
+  /** The grid to have; the one drawn may still be an older window's, at its own dates. */
   win: GridWindow;
+  /** The axes now, on their way to `goal`. */
+  view: PlotView;
+  goal: PlotView;
+  /** Zoomed with the wheel, so not at one of the preset zooms. */
+  scrolled = false;
+  private glideAt = 0;
+  private pointer: { x: number; y: number } | null = null;
   grid: LegGrid | null = null;
   dragging = false;
   private style: PlotStyle | null = null;
-  /** The grid's picture (heat, hatching, outlines) over its own window, redrawn only when it or the style changes. */
+  /** The grid's picture (heat, hatching, outlines) on the axes, redrawn only when they, it or the style change. */
   private readonly base = el('canvas');
   private baseKey: unknown[] = [];
   private readonly heat = el('canvas');
@@ -165,6 +219,7 @@ export class LegPlot {
 
   constructor(leg: number, win: GridWindow, on: PlotEvents) {
     this.win = win;
+    this.view = this.goal = windowView(win);
     this.canvas = el('canvas', { className: 'pl-legplot', title: `Leg ${leg} porkchop plot`, ariaLabel: `Porkchop plot of leg ${leg}: departure date across, flight time up.` });
     this.canvas.setAttribute('role', 'img');
     this.knob = el('div', { className: 'pl-dot', tabIndex: 0, role: 'slider', ariaLabel: `Leg ${leg} dot: left and right arrows change the ${leg === 1 ? 'departure' : 'flyby'} date, up and down the flight time, a day at a time, ${KEY_DAYS[1]} days with Shift` });
@@ -178,26 +233,25 @@ export class LegPlot {
       if (!this.dragging) on.nudge(a[0] * days, a[1] * days, e.repeat);
     });
     let grab: { x: number; y: number; dep: number; tof: number } | null = null;
-    const at = (e: PointerEvent) => {
+    const at = (e: MouseEvent) => {
       const r = this.canvas.getBoundingClientRect();
       return { x: e.clientX - r.left, y: e.clientY - r.top };
     };
     const move = (e: PointerEvent) => {
       const p = at(e);
       const g = this.geom();
-      const w = this.win;
+      const { x: [x0, x1], y: [y0, y1] } = this.view;
       const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+      this.pointer = p;
       if (grab) {
         // Whole days from where the dot was taken: a straight drag leaves the other axis exactly as it was.
         const dx = Math.round(g.dx(p.x) - g.dx(grab.x));
         const dy = Math.round(g.ty(p.y) - g.ty(grab.y));
         const d0 = timeDay(grab.dep);
         const t0 = grab.tof / DAY;
-        on.move(grab.dep + Math.round(clamp(dx, w.x0 - d0, w.x0 + g.X - d0)) * DAY, grab.tof + Math.round(clamp(dy, w.y0 - t0, w.y0 + g.Y - t0)) * DAY);
+        on.move(grab.dep + Math.round(clamp(dx, x0 - d0, x1 - d0)) * DAY, grab.tof + Math.round(clamp(dy, y0 - t0, y1 - t0)) * DAY);
       }
-      const i = Math.round((clamp(g.dx(p.x), w.x0, w.x0 + g.X) - w.x0) / w.sx);
-      const j = Math.round((clamp(g.ty(p.y), w.y0, w.y0 + g.Y) - w.y0) / w.sy);
-      on.hover(j * w.nx + i);
+      on.hover();
     };
     this.canvas.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
@@ -224,42 +278,92 @@ export class LegPlot {
     this.canvas.addEventListener('pointerup', end);
     this.canvas.addEventListener('pointercancel', end);
     this.canvas.addEventListener('pointerleave', () => {
-      if (!grab) on.hover(null);
+      if (grab) return;
+      this.pointer = null;
+      on.hover();
     });
+    this.canvas.addEventListener('wheel', (e) => {
+      if (!this.grid) return; // no plot yet: the window scrolls
+      e.preventDefault();
+      const k = wheelFactor(e);
+      if (grab || k === 1) return;
+      const p = (this.pointer = at(e));
+      // What is under the pointer on screen stays there (from the axes' ends, when it is beside the plot).
+      const g = this.geom();
+      const u = Math.max(0, Math.min(1, (p.x - PAD.l) / g.pw));
+      const v = Math.max(0, Math.min(1, (PAD.t + g.ph - p.y) / g.ph));
+      const L = on.limits();
+      const x = zoomSpan(this.goal.x, this.view.x[0] + u * g.X, k, L.x, u);
+      const y = zoomSpan(this.goal.y, this.view.y[0] + v * g.Y, k, L.y, v);
+      if ([0, 1].every((i) => x[i] === this.goal.x[i] && y[i] === this.goal.y[i])) return;
+      if (this.view === this.goal) this.glideAt = performance.now();
+      this.goal = { x, y };
+      this.scrolled = true;
+      on.zoom();
+    }, { passive: false });
+  }
+
+  /** One of the preset zooms' windows: the axes are exactly its grid's. */
+  setWindow(win: GridWindow): void {
+    this.scrolled = false;
+    if (win === this.win && this.view === this.goal) return;
+    this.win = win;
+    this.view = this.goal = windowView(win);
+  }
+
+  /** Move the axes on toward where the wheel sent them. True while they are not there yet. */
+  advance(now: number): boolean {
+    if (this.view === this.goal) return false;
+    const dt = Math.max(8, Math.min(50, now - this.glideAt));
+    this.glideAt = now;
+    const x = glide(this.view.x, this.goal.x, dt);
+    const y = glide(this.view.y, this.goal.y, dt);
+    this.view = x === this.goal.x && y === this.goal.y ? this.goal : { x, y };
+    return this.view !== this.goal;
   }
 
   /** CSS px <-> day number and flight time in days. */
-  private geom(w = this.win) {
+  private geom() {
     const W = this.canvas.clientWidth;
     const H = this.canvas.clientHeight;
     const pw = Math.max(1, W - PAD.l - PAD.r);
     const ph = Math.max(1, H - PAD.t - PAD.b);
-    const X = (w.nx - 1) * w.sx;
-    const Y = (w.ny - 1) * w.sy;
+    const { x: [x0, x1], y: [y0, y1] } = this.view;
+    const X = x1 - x0;
+    const Y = y1 - y0;
     return {
       W, H, pw, ph, X, Y,
-      px: (d: number) => PAD.l + ((d - w.x0) / X) * pw,
-      py: (t: number) => PAD.t + ph - ((t - w.y0) / Y) * ph,
-      dx: (x: number) => w.x0 + ((x - PAD.l) / pw) * X,
-      ty: (y: number) => w.y0 + ((PAD.t + ph - y) / ph) * Y,
+      px: (d: number) => PAD.l + ((d - x0) / X) * pw,
+      py: (t: number) => PAD.t + ph - ((t - y0) / Y) * ph,
+      dx: (x: number) => x0 + ((x - PAD.l) / pw) * X,
+      ty: (y: number) => y0 + ((PAD.t + ph - y) / ph) * Y,
     };
   }
 
-  /** The grid cell that shows the window's cell `c`, or -1 while the grid is still another window's. */
-  gridCell(c: number): number {
-    const a = this.win;
-    const b = this.grid?.win;
-    if (!b || a.sx !== b.sx || a.sy !== b.sy) return -1;
-    const i = (c % a.nx) + (a.x0 - b.x0) / a.sx;
-    const j = Math.floor(c / a.nx) + (a.y0 - b.y0) / a.sy;
-    return i >= 0 && i < b.nx && j >= 0 && j < b.ny ? j * b.nx + i : -1;
+  /** The grid cell under the pointer (at the edge of the plot, beside it), or -1: no pointer, or nothing computed there yet. */
+  hovered(): number {
+    const w = this.grid?.win;
+    if (!w || !this.pointer) return -1;
+    const g = this.geom();
+    const { x, y } = this.view;
+    const i = Math.round((Math.max(x[0], Math.min(x[1], g.dx(this.pointer.x))) - w.x0) / w.sx);
+    const j = Math.round((Math.max(y[0], Math.min(y[1], g.ty(this.pointer.y))) - w.y0) / w.sy);
+    return i >= 0 && i < w.nx && j >= 0 && j < w.ny ? j * w.nx + i : -1;
   }
 
-  /** The cheapest flyable cell of the grid, or -1 when there is none or the dot is already cheaper. */
+  /** The cheapest flyable cell on the axes, or -1 when there is none or the dot is already cheaper. */
   cheapest(): number {
     const g = this.grid;
     if (!g) return -1;
-    const c = cheapestCell(g);
+    const { x, y } = this.goal;
+    const w = g.win;
+    let c = -1;
+    for (let q = 0; q < g.total.length; q++) {
+      if (g.low[q] || !(g.total[q] < (c < 0 ? Infinity : g.total[c]))) continue;
+      const i = q % w.nx;
+      const d = w.x0 + i * w.sx, t = w.y0 + ((q - i) / w.nx) * w.sy;
+      if (d >= x[0] && d <= x[1] && t >= y[0] && t <= y[1]) c = q;
+    }
     return c >= 0 && !(this.dot.flyable && this.dot.total <= g.total[c]) ? c : -1;
   }
 
@@ -277,17 +381,19 @@ export class LegPlot {
     c.beginPath();
     c.rect(PAD.l, PAD.t, g.pw, g.ph);
     c.clip();
-    if (grid && grid.win.sx === this.win.sx && grid.win.sy === this.win.sy) {
-      this.drawBase(grid, g.W, g.H, dpr);
-      c.drawImage(this.base, g.px(grid.win.x0) - PAD.l, g.py(grid.win.y0) - PAD.t - g.ph, g.W, g.H);
+    if (grid) {
+      this.drawBase(grid, g, dpr);
+      c.drawImage(this.base, 0, 0, g.W, g.H);
     }
-    const x0 = this.win.x0;
+    const x0 = this.view.x[0];
     const dep = timeDay(dot.dep);
     const tof = dot.tof / DAY;
     const x = g.px(dep);
     const y = g.py(tof);
     // Where the dot is, CSS px: browser tests take hold of it there.
     this.canvas.dataset.dot = `${x.toFixed(1)},${y.toFixed(1)}`;
+    // (Zoomed away from: nothing to put a focus ring around.)
+    this.knob.style.opacity = x < PAD.l || x > PAD.l + g.pw || y < PAD.t || y > PAD.t + g.ph ? '0' : '';
     this.knob.style.translate = `${x.toFixed(1)}px ${y.toFixed(1)}px`;
     // Same arrival date: departure + flight time is constant along this diagonal.
     c.setLineDash([5, 5]);
@@ -338,33 +444,28 @@ export class LegPlot {
 
   /** What a screen reader says the dot is at: flight time in whole days within the plot's axis, and both dates as text. */
   setValue(days: number, text: string): void {
-    const w = this.win;
-    for (const [k, v] of [['valuemin', w.y0], ['valuemax', w.y0 + (w.ny - 1) * w.sy], ['valuenow', days], ['valuetext', text]] as const) {
+    const [lo, hi] = this.goal.y;
+    for (const [k, v] of [['valuemin', Math.min(days, Math.floor(lo))], ['valuemax', Math.max(days, Math.ceil(hi))], ['valuenow', days], ['valuetext', text]] as const) {
       if (this.knob.getAttribute(`aria-${k}`) !== String(v)) this.knob.setAttribute(`aria-${k}`, String(v));
     }
   }
 
   private axes(c: CanvasRenderingContext2D, g: ReturnType<LegPlot['geom']>): void {
-    const w = this.win;
+    const { x: [x0], y: [y0] } = this.view;
     c.fillStyle = '#98a4b4';
     c.font = '12px ui-monospace, SFMono-Regular, Menlo, monospace';
     c.textAlign = 'center';
-    let last = -Infinity;
-    for (const t of monthTicks(dayTime(w.x0), dayTime(w.x0 + g.X))) {
-      const x = g.px(timeDay(t.t));
-      const half = c.measureText(t.label).width / 2;
-      if (x - half < Math.max(last + 8, 0) || x + half > g.W) continue;
-      c.fillText(t.label, x, g.H - 10);
-      last = x + half;
-    }
+    const px = (t: number) => g.px(timeDay(t));
+    for (const t of ticksThatFit(dateTicks(dayTime(x0), dayTime(x0 + g.X)), px, (l) => c.measureText(l).width, 0, g.W)) c.fillText(t.label, px(t.t), g.H - 10);
     c.textAlign = 'right';
     const step = dayStep(g.Y);
-    for (let t = Math.ceil(w.y0 / step) * step; t <= w.y0 + g.Y; t += step) c.fillText(`${t} d`, PAD.l - 5, Math.min(g.H - PAD.b, Math.max(PAD.t + 8, g.py(t) + 4)));
+    for (let t = Math.ceil(y0 / step) * step; t <= y0 + g.Y; t += step) c.fillText(`${t} d`, PAD.l - 5, Math.min(g.H - PAD.b, Math.max(PAD.t + 8, g.py(t) + 4)));
   }
 
-  private drawBase(g: LegGrid, W: number, H: number, dpr: number): void {
+  private drawBase(g: LegGrid, on: ReturnType<LegPlot['geom']>, dpr: number): void {
+    const { W, H } = on;
     const s = this.style!;
-    const key = [g, s.mode, s.budget, s.floor, W, H, dpr];
+    const key = [g, this.view, s.mode, s.budget, s.floor, W, H, dpr];
     if (key.every((v, i) => v === this.baseKey[i])) return;
     this.baseKey = key;
     const c = sized(this.base, W, H, dpr);
@@ -396,12 +497,13 @@ export class LegPlot {
     }
     hc.putImageData(im, 0, 0);
     mc.putImageData(mm, 0, 0);
-    const pw = W - PAD.l - PAD.r;
-    const ph = H - PAD.t - PAD.b;
-    const cw = pw / (nx - 1);
-    const ch = ph / (ny - 1);
-    // Cell centers on the axes' values: the picture reaches half a cell past the plot (clipped when drawn).
-    const box = [PAD.l - cw / 2, PAD.t - ch / 2, pw + cw, ph + ch] as const;
+    /** Where the first cell's center is, and the size of a cell. */
+    const x0 = on.px(g.win.x0);
+    const y0 = on.py(g.win.y0);
+    const cw = (g.win.sx / on.X) * on.pw;
+    const ch = (g.win.sy / on.Y) * on.ph;
+    // The picture reaches half a cell past the outermost cells' centers (clipped to the plot when drawn).
+    const box = [x0 - cw / 2, y0 - (ny - 0.5) * ch, nx * cw, ny * ch] as const;
     c.imageSmoothingQuality = 'high';
     c.drawImage(this.heat, ...box);
     const h = sized(this.veil, W, H, 1);
@@ -415,8 +517,8 @@ export class LegPlot {
       const seg = contour(field, nx, ny, level);
       c.beginPath();
       for (let q = 0; q < seg.length; q += 4) {
-        c.moveTo(PAD.l + seg[q] * cw, PAD.t + ph - seg[q + 1] * ch);
-        c.lineTo(PAD.l + seg[q + 2] * cw, PAD.t + ph - seg[q + 3] * ch);
+        c.moveTo(x0 + seg[q] * cw, y0 - seg[q + 1] * ch);
+        c.lineTo(x0 + seg[q + 2] * cw, y0 - seg[q + 3] * ch);
       }
       for (const [col, lw] of strokes) {
         c.strokeStyle = col;
