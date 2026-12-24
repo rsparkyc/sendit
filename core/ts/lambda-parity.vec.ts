@@ -27,7 +27,7 @@ import { expect, it } from 'vitest';
 import { CAMPAIGN } from '../../src/mission/campaign';
 import { encodePlan, type MissionPlan } from '../../src/mission/plan';
 import { PHYSICS_MODEL } from '../../src/mission/world';
-import { carryOver } from '../../src/mission/seeds';
+import { carryOver, SEED_MODEL } from '../../src/mission/seeds';
 import { initialMissionPlan } from '../../src/mission/objectives';
 import { solutionPlan, SOLUTIONS } from '../../test/helpers/campaign-solutions';
 import { createEngine } from '../../server/leaderboard/engine';
@@ -119,9 +119,10 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
   });
 
   // The frozen answers are from the release of physics model 3. The references are sent as flights of this model with the
-  // same errors (carryOver), so every verdict must be the same to the bit; only a version refusal names the model.
+  // same errors (carryOver: model 4), so every verdict must be the same to the bit; only a version refusal
+  // names the models, the plan's (older now) and the server's.
   const as3 = <T>(body: T): T => ((body as { error?: string }).error !== 'version-mismatch' ? body
-    : JSON.parse(JSON.stringify(body).replaceAll(`model ${PHYSICS_MODEL} `, 'model 3 ').replaceAll(`"model":${PHYSICS_MODEL}`, '"model":3')) as T);
+    : JSON.parse([SEED_MODEL, PHYSICS_MODEL].reduce((s, n) => s.replaceAll(`model ${n} `, 'model 3 ').replaceAll(`"model":${n}`, '"model":3'), JSON.stringify(body)).replace('made for an older version', 'made for a different version')) as T);
   let accepted = 0;
   const mismatches: string[] = [];
   const made: Answer[] = [];

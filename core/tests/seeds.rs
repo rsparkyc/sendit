@@ -133,7 +133,8 @@ fn model_5_flies_the_errors_of_real_engines() {
         assert!((b.isp / e.isp - k).abs() < 1e-15);
         let cutoff = 1.0 + x.cutoff_s * g[0] / e.duration;
         assert!((b.thrust / e.thrust - k * cutoff).abs() < 1e-14, "burn {i}");
-        let across = (0..3).map(|a| (b.direction[a] - e.direction[a] / (e.direction.iter().map(|x| x * x).sum::<f64>()).sqrt()).powi(2)).sum::<f64>().sqrt();
+        let n = e.direction.iter().map(|x| x * x).sum::<f64>().sqrt();
+        let across = (0..3).map(|a| b.direction[a] - e.direction[a] / n).map(|v| v * v).sum::<f64>().sqrt();
         assert!((across - x.pointing_rad * (g[1] * g[1] + g[2] * g[2]).sqrt()).abs() < 1e-12);
     }
     assert_eq!(solid.cutoff_s, 0.0);
