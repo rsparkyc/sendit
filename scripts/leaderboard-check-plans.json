@@ -1,12 +1,12 @@
 {
  "physics": "5.76a862ea",
  "missionId": "lunar-free-return",
- "missionVersion": "5",
+ "missionVersion": "6",
  "accepted": {
   "plan": "UwQCBQDqYqh2Cu04NP5qyUEAAAAAAKQvQbu919nffNs9AgZrb3Vyb3UGCu04NP5qyUHPsD1m9WFPQAAAAAAA-QVBAAAAAADggEAAAAAAAAArQAAAAAAAAAAAAwAAAADgjBpBAAAAAACJ10ABAAAAADRhX0EAAAAAAHBzQAAAAADAOPtAAAAAAABAr0ABAAAAABDwLUEAAAAAAMB1QAAAAAAAZLlAAAAAAABkqUABAAAAAACIw0AAAAAAAAB0QAMAAAAAtNElnqdAWebvare4TUABAAAAAAAAAPA_4A9bBGgfmL8AAAAAAAAAAAEFZWFydGgBmb9frwjFrEAAjolRbUs9-kB9RmrOp2QDQAIAEA_9-Fc07b9C3YywCsjWvwauFQjMuMm_AAAAAAAApC9BAgABWpvmF1zvNrgB7MDcBHLd4cs",
   "success": true,
   "status": "ok",
-  "score": 11112,
+  "score": 11106,
   "deltaV": 12186.1,
   "missionTime": 601666,
   "digest": "de1709d6bd319c21"

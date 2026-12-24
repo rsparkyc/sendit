@@ -72,7 +72,7 @@ export class Pilot {
   readonly corrections: Flown['corrections'] = [];
   idle = 0;
 
-  constructor(readonly engine: CoreEngine, readonly m: CompleteMission, public plan: MissionPlan, private readonly seed: () => string) {
+  constructor(private readonly engine: CoreEngine, readonly m: CompleteMission, public plan: MissionPlan, private readonly seed: () => string) {
     this.tracker = new Tracker(engine);
     this.planner = plannerCore(engine, (x) => this.out.push(x));
   }
@@ -440,22 +440,10 @@ function trimOrbit(p: Pilot, goal: Orbit): void {
     if (held()) return;
     const o = p.orbitAtEnd(goal.body, p.met + p.plan.epoch);
     const period = Number.isFinite(o.period) ? o.period : DAY;
-    let t = p.met + (Number.isFinite(o.period) ? Math.max(1200, 0.25 * period) : 600);
-    // Tilted too far: only a burn where the orbit crosses the equator can turn it, and by how much is known.
-    let turn = 0;
-    if (goal.inclination && o.inc > goal.inclination[1] && Number.isFinite(o.period)) {
-      const x = p.engine.relative(body(goal.body), p.met + p.plan.epoch + 1200, p.met + p.plan.epoch + 1200 + 0.6 * period, 2000);
-      for (let i = 7; i + 6 < x.length; i += 7) {
-        const z0 = x[i - 7 + 3], z1 = x[i + 3];
-        if (z0 * z1 >= 0) continue;
-        t = x[i] - p.plan.epoch;
-        turn = Math.sign(z0) * Math.hypot(x[i + 4], x[i + 5], x[i + 6]) * ((o.inc - 0.6 * goal.inclination[1]) * Math.PI) / 180;
-        break;
-      }
-    }
-    const a = addNode(p.plan, { t, dv: turn ? [0, turn, 0] : [1, 0, 0], frame: { kind: 'orbital', body: goal.body }, engine: 0 });
+    const t = p.met + (Number.isFinite(o.period) ? Math.max(1200, 0.25 * period) : 600);
+    const a = addNode(p.plan, { t, dv: [1, 0, 0], frame: { kind: 'orbital', body: goal.body }, engine: 0 });
     p.plan = a.plan;
-    tuneOrbit(p, a.index, goal, [Number.isFinite(o.period) && !turn ? 0.15 * period : 0, turn ? 1 : 10, goal.inclination ? 10 : 0, turn ? 1 : 10]);
+    tuneOrbit(p, a.index, goal, [Number.isFinite(o.period) ? 0.15 * period : 0, 10, goal.inclination ? 10 : 0, 10]);
     p.corrections.push({ t, dv: Math.hypot(...nodesOf(p.plan)[a.index].node.dv), what: 'trim the orbit' });
     p.advance(coastingAfter(p, a.index));
   }
