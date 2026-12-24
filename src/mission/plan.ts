@@ -742,13 +742,11 @@ export const BURN_ERRORS: { readonly liquid: BurnErrors; readonly solid: BurnErr
   liquid: { cutoffS: 0.02, deltaV: 0.00035, pointingRad: (0.05 * Math.PI) / 180 },
   solid: { cutoffS: 0, deltaV: 0.0034 / 3, pointingRad: (0.5 * Math.PI) / 180 },
 };
-/** First physics model that flies BURN_ERRORS. */
-const REAL_ERRORS_MODEL = 5;
 
 /**
  * The errors of physics models 3 and 4, by engine thrust (the first class whose maxThrust it is below): a cutoff-timing
- * error, none for solids, and a pointing error per axis, 1 sigma. Plans of those models fly with them for good: never change
- * them. Generated into core/data/mission-data.json ("burnDispersion").
+ * error, none for solids, and a pointing error per axis, 1 sigma. The core still replays
+ * such plans, for the frozen answers: never change them. Generated into core/data/mission-data.json ("burnDispersion").
  */
 export const BURN_DISPERSION: readonly { readonly maxThrust: number; readonly cutoffSigmaS: number; readonly pointingSigmaRad: number }[] = [
   { maxThrust: 50e3, cutoffSigmaS: 0.07, pointingSigmaRad: (0.05 * Math.PI) / 180 },
@@ -759,17 +757,11 @@ export const BURN_DISPERSION: readonly { readonly maxThrust: number; readonly cu
 /**
  * 1 sigma execution precision of a burn, m/s (display and planning only): along the thrust, across it per axis, and combined
  * as sqrt(along² + 2 across²). A cutoff error acts at the end of the burn, on the mass left then (`massAtCutoff`), which
- * after a long burn is much less than at ignition (#243). `model`: the plan's physics model, whose errors it flies with.
+ * after a long burn is much less than at ignition (#243).
  */
-export function burnPrecision(engine: Pick<Engine, 'thrust' | 'throttleable'>, massAtCutoff: number, deltaV: number, model: number = PHYSICS_MODEL): { along: number; across: number; total: number } {
+export function burnPrecision(engine: Pick<Engine, 'thrust' | 'throttleable'>, massAtCutoff: number, deltaV: number): { along: number; across: number; total: number } {
   const dv = Math.abs(deltaV);
-  const solid = engine.throttleable === false;
-  let e: BurnErrors;
-  if (model >= REAL_ERRORS_MODEL) e = solid ? BURN_ERRORS.solid : BURN_ERRORS.liquid;
-  else {
-    const c = BURN_DISPERSION.find((x) => engine.thrust < x.maxThrust) ?? BURN_DISPERSION[BURN_DISPERSION.length - 1];
-    e = { cutoffS: solid ? 0 : c.cutoffSigmaS, deltaV: 0, pointingRad: c.pointingSigmaRad };
-  }
+  const e = engine.throttleable === false ? BURN_ERRORS.solid : BURN_ERRORS.liquid;
   const along = (engine.thrust * e.cutoffS) / massAtCutoff + e.deltaV * dv;
   const across = dv * e.pointingRad;
   return { along, across, total: Math.sqrt(along * along + 2 * across * across) };

@@ -13,7 +13,7 @@
  * with or without names. The passes the player aimed for (aims.ts) travel the same
  * way: `&a=` and `aims`; and so does the body whose ground a burn is given relative to (ground.ts): `&g=` and `ground`.
  */
-import { PHYSICS_MODEL, PlanError, decodePlan, encodePlan, flies, validatePlan, type MissionPlan } from './mission-layer';
+import { PHYSICS_MODEL, PlanError, decodePlan, encodePlan, validatePlan, type MissionPlan } from './mission-layer';
 import type { ManeuverNode } from './nodes';
 import { canStandOn, decodeGround, encodeGround, fitGround } from './ground';
 import { cleanAims, decodeAims, encodeAims, type Aim } from './aims';
@@ -66,7 +66,7 @@ export function parsePlanHash(hash: string, fingerprint: string): HashLoad {
  * re-flies them under the current physics.
  */
 export function versionNotice(plan: Pick<MissionPlan, 'model' | 'data'>, fingerprint: string, source: 'link' | 'saved'): string | null {
-  if (flies(plan.model, PHYSICS_MODEL) && plan.data === fingerprint) return null;
+  if (plan.model === PHYSICS_MODEL && plan.data === fingerprint) return null;
   const what = source === 'link' ? 'This link was made' : 'Your saved plan was made';
   const age = plan.model < PHYSICS_MODEL ? 'an older version of the game' : plan.model > PHYSICS_MODEL ? 'a newer version of the game' : 'a different data version of the game';
   return `${what} for ${age} (physics model ${plan.model}, data ${plan.data}); this build is physics model ${PHYSICS_MODEL}, data ${fingerprint}. ` +

@@ -15,6 +15,10 @@
  * accepted: mission, version, site and result (score, deltaV, missionTime,
  * digest) — the verified part of the TypeScript SubmitResponse (ranks and
  * the store stay in TypeScript).
+ * Those answers are for the missions and references of the release of physics
+ * model 3 (src/fixtures/release3.ts), so both sides run on that release's data.
+ * The same submissions for the campaign as it is now have their answers in
+ * lambda-parity-model5.json, recorded from the binary.
  * Also the production path: the leaderboard service (engine.ts) over the
  * binary's direct invocations (ops check / verify, with a 6-chunk cache so
  * chunks are evicted and rebuilt): whole responses (status and body, ranks
@@ -27,16 +31,18 @@ import { expect, it } from 'vitest';
 import { CAMPAIGN } from '../../src/mission/campaign';
 import { encodePlan, type MissionPlan } from '../../src/mission/plan';
 import { PHYSICS_MODEL } from '../../src/mission/world';
-import { carryOver, SEED_MODEL } from '../../src/mission/seeds';
-import { initialMissionPlan } from '../../src/mission/objectives';
-import { solutionPlan, SOLUTIONS } from '../../test/helpers/campaign-solutions';
-import { createEngine } from '../../server/leaderboard/engine';
+import { initialMissionPlan, type CompleteMission } from '../../src/mission/objectives';
+import { RELEASE3_CAMPAIGN, RELEASE3_MODEL } from '../../src/fixtures/release3';
+import { solutionPlan, SOLUTIONS, SOLUTIONS_MODEL3, type Solution } from '../../test/helpers/campaign-solutions';
+import { flownToEnd } from '../../test/helpers/hash-seeds';
+import { createEngine, type EngineOptions } from '../../server/leaderboard/engine';
 import { CONFIG, Harness } from '../../server/leaderboard/test-kit';
 import { WORLD_FINGERPRINT } from '../../src/mission/world';
 import { nativeLambda } from './native-lambda';
 import { ADD, addFrozen, FREEZE, readFrozen, writeFrozen } from './frozen';
 
 const BIN = process.env.LAMBDA_BIN;
+const DATA3 = new URL('../fixtures/frozen/mission-data-model3.json', import.meta.url).pathname;
 const ASSET = new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url).pathname;
 
 interface Ev {
@@ -51,34 +57,59 @@ interface Res {
   body: string;
 }
 
-it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leaderboard', async () => {
+interface Release {
+  /** The frozen file, and whether it may be recorded again (FREEZE=1, for a deliberate mission change) or added to (scripts/add-frozen.sh). */
+  readonly file: string;
+  readonly open: boolean;
+  readonly campaign: readonly CompleteMission[];
+  readonly references: Record<string, Record<string, Solution>>;
+  /** Physics model of its plans, and what makes one a flight that can be submitted. */
+  readonly model: number;
+  readonly flown: (p: MissionPlan) => MissionPlan;
+  /** The verifier's environment, and the service's catalog and physics (none: what the core embeds). */
+  readonly env: Record<string, string>;
+  readonly service: Pick<EngineOptions, 'catalog' | 'physics'>;
+}
+
+it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leaderboard', () => parity({
+  file: 'lambda-parity', open: false, campaign: RELEASE3_CAMPAIGN, references: SOLUTIONS_MODEL3, model: RELEASE3_MODEL, flown: (p) => p,
+  env: { MISSION_DATA: DATA3 }, service: { catalog: RELEASE3_CAMPAIGN, physics: { model: RELEASE3_MODEL, fingerprint: WORLD_FINGERPRINT } },
+}), 3_600_000);
+
+it.skipIf(!BIN)('native Lambda verifier gives the frozen answers for the campaign as it is now', () => parity({
+  file: 'lambda-parity-model5', open: true, campaign: CAMPAIGN, references: SOLUTIONS, model: PHYSICS_MODEL, flown: flownToEnd, env: {}, service: {},
+}), 3_600_000);
+
+async function parity(release: Release): Promise<void> {
+  const { file, campaign, references } = release;
+  const freeze = FREEZE && release.open, add = ADD && release.open;
   const fp = WORLD_FINGERPRINT;
   const config = { ...CONFIG, maxSteps: 100_000, replayBudgetMs: 1e9, playerLimits: [[1e9, 60]] as const, ipLimits: [[1e9, 60]] as const, nameBlocklist: [] };
   // The binary's function URL route (the verdict part of the submit response).
-  const rt = await nativeLambda(BIN!, { CHECKPOINTS: ASSET });
+  const rt = await nativeLambda(BIN!, { CHECKPOINTS: ASSET, ...release.env });
   // The production path: the leaderboard service over the binary's direct invocations (check, verify),
   // with a small chunk cache so evictions and rebuilds happen along the way.
-  const prodRt = await nativeLambda(BIN!, { CHECKPOINTS: ASSET, MAX_CHUNKS: '6' });
-  const prod = new Harness(config, { engine: createEngine({ invoke: prodRt.verifier }) });
-  // The TypeScript leaderboard's response to every submission, frozen (core/fixtures/frozen/lambda-parity.json).
+  const prodRt = await nativeLambda(BIN!, { CHECKPOINTS: ASSET, MAX_CHUNKS: '6', ...release.env });
+  const prod = new Harness(config, { engine: createEngine({ invoke: prodRt.verifier, ...release.service }) });
+  // The leaderboard's response to every submission, frozen (core/fixtures/frozen).
   type Answer = { name: string; status: number; body: Record<string, unknown> };
-  const frozen = readFrozen<Answer[]>('lambda-parity');
+  const frozen = freeze ? [] : readFrozen<Answer[]>(file);
   const subs: { name: string; body?: unknown; raw?: string; method?: string; path?: string }[] = [];
   const sub = (name: string, plan: string, id: string, version: string | number) => subs.push({ name, body: { missionId: id, missionVersion: version, plan, name: 'Parity' } });
   const enc = (name: string, p: MissionPlan, id: string, version: string) => {
     let s: string;
     try {
-      s = encodePlan(carryOver(p));
+      s = encodePlan(release.flown(p));
     } catch {
       return; // the encoder refuses it: cannot be submitted
     }
     sub(name, s, id, version);
   };
-  for (const m of CAMPAIGN) {
+  for (const m of campaign) {
     const ver = String(m.version);
-    for (const site of Object.keys(SOLUTIONS[m.id] ?? {})) {
-      const base = solutionPlan(m, site, fp);
-      const s = encodePlan(carryOver(base));
+    for (const site of Object.keys(references[m.id] ?? {})) {
+      const base = solutionPlan(m, site, fp, references);
+      const s = encodePlan(release.flown(base));
       sub(`${m.id}/${site}`, s, m.id, ver);
       if (site !== (m.start.kind === 'launch' ? m.start.site : '')) continue;
       sub(`${m.id}: numeric version`, s, m.id, m.version);
@@ -94,12 +125,12 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
       if (extra.start + 30 < base.duration) enc(`${m.id}: extra burn`, { ...base, burns: [...base.burns, extra] }, m.id, ver);
       // The next mission, or the one that was next when this was frozen: a new mission between two others changes neither's answers.
       const was = frozen.find((f) => f.name.startsWith(`${m.id}: plan for `))?.name.slice(`${m.id}: plan for `.length);
-      const o = CAMPAIGN.find((x) => x.id === was) ?? CAMPAIGN[(CAMPAIGN.indexOf(m) + 1) % CAMPAIGN.length];
+      const o = campaign.find((x) => x.id === was) ?? campaign[(campaign.indexOf(m) + 1) % campaign.length];
       sub(`${m.id}: plan for ${o.id}`, s, o.id, String(o.version));
-      enc(`${m.id}: fresh plan`, initialMissionPlan(m, fp), m.id, ver);
+      enc(`${m.id}: fresh plan`, { ...initialMissionPlan(m, fp), model: release.model }, m.id, ver);
     }
   }
-  const m0 = CAMPAIGN[0];
+  const m0 = campaign[0];
   const ok0 = { missionId: m0.id, missionVersion: String(m0.version), plan: 'x', name: 'Parity', secret: 'parity'.padEnd(43, 'x') };
   subs.push(
     { name: 'not json', raw: '{nope' },
@@ -118,15 +149,10 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
     if (s.body && 'plan' in (s.body as object) && !('secret' in (s.body as object))) s.body = { ...(s.body as object), secret: `parity${i}`.padEnd(43, 'x') };
   });
 
-  // The frozen answers are from the release of physics model 3. The references are sent as flights of this model with the
-  // same errors (carryOver: model 4), so every verdict must be the same to the bit; only a version refusal
-  // names the models, the plan's (older now) and the server's.
-  const as3 = <T>(body: T): T => ((body as { error?: string }).error !== 'version-mismatch' ? body
-    : JSON.parse([SEED_MODEL, PHYSICS_MODEL].reduce((s, n) => s.replaceAll(`model ${n} `, 'model 3 ').replaceAll(`"model":${n}`, '"model":3'), JSON.stringify(body)).replace('made for an older version', 'made for a different version')) as T);
   let accepted = 0;
   const mismatches: string[] = [];
   const made: Answer[] = [];
-  if (!FREEZE && !ADD) expect(subs.map((s) => s.name)).toEqual(frozen.map((f) => f.name));
+  if (!freeze && !add) expect(subs.map((s) => s.name)).toEqual(frozen.map((f) => f.name));
   try {
     for (const [i, s] of subs.entries()) {
       const method = s.method ?? 'POST';
@@ -138,16 +164,16 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
       const rs = (await rt.invoke(ev)) as Res;
       const pr = await prod.call(method, path, { raw, ip });
       // FREEZE=1 re-records the service's answers (a deliberate mission change); git diff must show only those.
-      if (FREEZE || ADD) {
-        made.push({ name: s.name, status: pr.status, body: (FREEZE ? pr.body : as3(pr.body)) as Record<string, unknown> });
+      if (freeze || add) {
+        made.push({ name: s.name, status: pr.status, body: pr.body as Record<string, unknown> });
         continue;
       }
       try {
-        expect({ status: pr.status, body: as3(pr.body) }).toStrictEqual({ status: ts.status, body: ts.body });
+        expect({ status: pr.status, body: pr.body }).toStrictEqual({ status: ts.status, body: ts.body });
       } catch (e) {
         mismatches.push(`${s.name} (service over the verifier): ${(e as Error).message.slice(0, 2000)}`);
       }
-      const rb = as3(JSON.parse(rs.body));
+      const rb = JSON.parse(rs.body);
       const want = ts.status === 200 ? { mission: ts.body.mission, version: ts.body.version, site: ts.body.site, result: ts.body.result } : ts.body;
       if (ts.status === 200) accepted++;
       try {
@@ -163,16 +189,16 @@ it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leader
     rt.close();
     prodRt.close();
   }
-  if (FREEZE) {
-    writeFrozen('lambda-parity', made);
+  if (freeze) {
+    writeFrozen(file, made);
     return;
   }
-  if (ADD) {
+  if (add) {
     const byName = (xs: readonly Answer[]) => new Map(xs.map((x) => [x.name, x]));
-    console.log('lambda-parity.json: added', addFrozen('lambda-parity', byName(frozen), byName(made), (all) => [...all.values()]));
+    console.log(`${file}.json: added`, addFrozen(file, byName(frozen), byName(made), (all) => [...all.values()]));
     return;
   }
-  console.log(`lambda parity: ${subs.length} submissions, ${accepted} accepted, ${mismatches.length} mismatches`);
+  console.log(`${file}: ${subs.length} submissions, ${accepted} accepted, ${mismatches.length} mismatches`);
   expect(mismatches).toEqual([]);
   expect(accepted).toBeGreaterThan(50);
-}, 3_600_000);
+}

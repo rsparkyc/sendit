@@ -8,15 +8,20 @@
  * anywhere fails the case.
  *
  * Cases: the pinned model-2 and staged fixtures (sandbox spheres) and the
- * initial plan of every campaign mission of 12 days or less, and the seeded
- * flights of models 4 and 5 (src/fixtures/seeded-replay.ts, model5-replay.ts; mission options:
- * their spheres, stopOnAtmosphere, vehicle ascents).
+ * initial plan of every campaign mission of 12 days or less, as the release of
+ * model 3 had them (release3.ts; mission options: their spheres, stopOnAtmosphere,
+ * vehicle ascents); the seeded flights of models 4 and 5 (seeded-replay.ts,
+ * model5-replay.ts); and the campaign's references of 12 days or less
+ * (core-check-model5.json), judged as the missions are now.
  */
-import { CAMPAIGN, makePlan, WORLD_FINGERPRINT } from '../app/mission-layer';
+import { CoreEngine } from '../app/core-engine';
+import { CAMPAIGN, decodePlan, makePlan, WORLD_FINGERPRINT } from '../app/mission-layer';
 import { canonicalDigest } from '../fixtures/canonical';
 import { checkCases, type CheckCase } from '../fixtures/check-cases';
 import frozen from '../fixtures/core-check.json';
+import frozen5 from '../fixtures/core-check-model5.json';
 import * as REAL from '../fixtures/model5-replay';
+import { RELEASE3_CAMPAIGN, RELEASE3_DATA } from '../fixtures/release3';
 import * as SEEDED from '../fixtures/seeded-replay';
 import { onCore } from './load-core';
 
@@ -51,20 +56,23 @@ function cases(fp: string): (CheckCase & { pin?: { digest: string; full: string 
     // Physics model 5: the errors of real engines (src/fixtures/model5-replay.ts).
     { name: 'model 5', plan: { ...makePlan({ ...REAL.PLAN, data: fp }), model: REAL.MODEL }, missionId: 'sandbox', pin: { digest: REAL.DIGEST, full: REAL.FULL } },
     { name: 'model 5, a solid last stage', plan: { ...makePlan({ ...REAL.SOLID_PLAN, data: fp }), model: REAL.MODEL }, missionId: 'sandbox', pin: { digest: REAL.SOLID_DIGEST, full: REAL.SOLID_FULL } },
+    ...Object.entries(frozen5.cases as Record<string, { missionId: string; plan: string; digest: string; full: string }>).map(([name, c]) => ({ name, plan: decodePlan(c.plan), missionId: c.missionId, pin: { digest: c.digest, full: c.full } })),
   ];
 }
 
-onCore(async (engine, { moduleBytes, compileMs, t0 }): Promise<CoreCheckResult> => {
+onCore(async (engine, { moduleBytes, compileMs, t0, module, asset }): Promise<CoreCheckResult> => {
   const loadMs = compileMs + performance.now() - t0;
   const pinned = frozen.cases as Record<string, { digest: string; full: string }>;
+  const engine3 = await CoreEngine.create(module, asset, RELEASE3_DATA);
   const out: CoreCase[] = [];
   if (frozen.data !== WORLD_FINGERPRINT) throw new Error(`core-check.json was frozen for data ${frozen.data}, the app's is ${WORLD_FINGERPRINT}`);
   for (const c of cases(WORLD_FINGERPRINT)) {
     const want = c.pin ?? pinned[c.name];
     if (!want) throw new Error(`core-check.json has no case "${c.name}"`);
-    const def = CAMPAIGN.find((m) => m.id === c.missionId) ?? null;
+    const missions = c.pin ? CAMPAIGN : RELEASE3_CAMPAIGN;
+    const def = missions.find((m) => m.id === c.missionId) ?? null;
     const a = performance.now();
-    const r = engine.replayFull(c.plan, c.missionId, def, 6);
+    const r = (c.pin ? engine : engine3).replayFull(c.plan, c.missionId, def, 6);
     const coreMs = performance.now() - a;
     const full = await canonicalDigest({ result: r.result, evaluation: r.evaluation, samples: r.samples });
     const mismatch = r.result.digest !== want.digest ? `digest ${r.result.digest}, V8 ${want.digest}` : full !== want.full ? `result, evaluation or samples differ (sha256 ${full.slice(0, 16)}, V8 ${want.full.slice(0, 16)})` : null;

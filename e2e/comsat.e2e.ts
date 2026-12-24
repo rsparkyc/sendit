@@ -40,7 +40,7 @@ test('the comsat variant: picked, flown on its reference, reloaded, shared and s
   await page.screenshot({ path: `${SHOTS}/1-picked.png` });
 
   const m = CAMPAIGN.find((x) => x.id === ID)!;
-  const reference = { ...solutionPlan(m, defaultSite(m), WORLD_FINGERPRINT), model: 4 };
+  const reference = solutionPlan(m, defaultSite(m), WORLD_FINGERPRINT);
   await page.goto('about:blank'); // so that the link is a new load, not a change of the hash
   await page.goto(`${BASE}/${planHash(ID, reference, [])}`);
   await settled(page);

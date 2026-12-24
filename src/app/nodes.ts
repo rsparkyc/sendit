@@ -180,7 +180,7 @@ export function nodesOf(plan: MissionPlan): NodeInfo[] {
  */
 export function nodePrecision(plan: MissionPlan, info: NodeInfo): { along: number; across: number; total: number } {
   const e = vehicleStages(plan)[info.stage]?.engines[info.burn.engine] ?? plan.spacecraft.engines[0];
-  return burnPrecision(e, info.m1, e.isp * G0 * Math.log(info.m0 / info.m1), plan.model);
+  return burnPrecision(e, info.m1, e.isp * G0 * Math.log(info.m0 / info.m1));
 }
 
 function sortNodes(nodes: ManeuverNode[]): ManeuverNode[] {

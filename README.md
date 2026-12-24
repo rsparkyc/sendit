@@ -336,8 +336,8 @@ Assumptions beyond the parking model's:
 of the campaign reference solver. Each reference's total delta-v and time are stored in the
 leaderboard's quantised units (delta-v rounded up to 0.1 m/s, time up to the whole second,
 exactly as `keys` quantises them), so flying a reference scores exactly 10,000; the frozen
-engine results (`core/ts/engine-full.vec.ts`) and the verifier's frozen answers
-(`core/ts/lambda-parity.vec.ts`) pin every reference's flight and score. `parSite`, `sitePar`
+engine results (`core/ts/engine-full.vec.ts`, `engine-full-model5.json`) and the verifier's frozen answers
+(`core/ts/lambda-parity.vec.ts`, `lambda-parity-model5.json`) pin every reference's flight and score. `parSite`, `sitePar`
 and `loosestLimits` are derived from the table. Changing the references changes par and the
 limits, so it needs new mission versions (see the release notes).
 
@@ -348,10 +348,9 @@ launch site on its vehicle: porkchop or flyby-chain search, departure planner an
 (`src/planning` on the core's propagator), the ascent model's parking-altitude choice, tuning
 on the core's replay. The burns are designed for a flight without execution errors, then get the
 trims that make the plan succeed with its burns' errors (`dispersion-repair.ts`); a flight of many burns
-hours apart (`geostationary-passes`) has each burn designed on the flight so far instead. The errors are
-those of physics model 3, a hash of each burn's values, so solving draws no random seed and can be repeated.
-Each plan is then scored as a player's finished flight, with the hashes as its burns' seeds
-(`seeds.ts` `carryOver`). The mission's file names the strategy and its parameters, the limit rules
+hours apart (`geostationary-passes`) has each burn designed on the flight so far instead. The errors have
+the current model's sizes, and the hash of each burn's values stands in for its random seed, so solving can be repeated
+(`test/helpers/hash-seeds.ts`). Each plan is scored as a player's finished flight with those seeds. The mission's file names the strategy and its parameters, the limit rules
 and the sites not offered (`docs/mission-format.md`), so a new mission of a known type needs no code.
 A mission can also offer variants (another launcher, spacecraft and so on), each solved and scored on its own;
 the first is `geo-from-leo.comsat`, with a real comsat's mass and 425 N apogee engine, and a score that
@@ -1279,10 +1278,11 @@ done
 # then the same without --dry-run, repeated until it reports written: 0 and skipped: 0.
 ```
 
-#### Release: realistic burn errors (physics model 5; mission versions unchanged)
+#### Release: realistic burn errors (physics model 5; every mission version +1)
 
 Issue #243. The sizes of the burn errors now follow what launchers and spacecraft really achieve, and tracking finds them out as fast as real
-tracking does. The evidence, vehicle by vehicle, with what is an estimate: `docs/burn-errors.md`.
+tracking does. The evidence, vehicle by vehicle, with what is an estimate: `docs/burn-errors.md`. Everything moves to model 5: the
+references, par, limits, historical flights and boards start again.
 
 - **Error model** (`src/mission/plan.ts` `BURN_ERRORS`, generated into `core/data/mission-data.json` `burnErrors`; `dispersion.rs`
   `apply_real`). 1σ. Engines that shut down: 0.02 s of thrust at the mass left at cutoff, plus 0.035 % of the burn's Δv; 0.05° per axis. Solids: 0.113 % of the Δv,
@@ -1291,25 +1291,32 @@ tracking does. The evidence, vehicle by vehicle, with what is an estimate: `docs
 - **What the editor shows** is what is flown: the 1σ of a burn uses the mass at cutoff, as the core does, in the readout and in the correction tool
   (`test/burn-errors.test.ts` compares it with 400 flown burns, long and short).
 - **Tracking** (display only): 45 minutes instead of 8 hours in low orbit, 4.5 hours instead of a day at the Moon, 4 days instead of 18 at 1 AU.
-- **Older flights.** The core flies plans of models 3 and 4 bit for bit with the errors they had. A flight begun in model 4 stays a model-4
-  flight to its end, and can be submitted (its errors are mostly larger, but smaller for upper-stage pointing and for long burns of small engines); not begun, or rewound to its start, it becomes model 5 (`flight.ts` `openPlan`, `rewound`; `seeds.ts` `flies`). Model-3
-  plans still open as finished model-4 flights.
-- **References, par and limits are unchanged**, and so are the mission versions. The references are flights of model 3, with trims for its larger errors: 3 to 47 m/s of
-  Δv, 162 in the Mars orbit. So par is that much easier to beat than one solved again would be. Solving again would change every
-  mission's version and empty its boards.
-- **Frozen fixtures** are unchanged. New for model 5: `src/fixtures/model5-replay.ts`, checked on V8 and, through check.html, in every browser engine. The post-deploy check
-  plans are a model-5 flight by the test pilot; model 4's are kept in `test/fixtures/check-plans-model4.json`, for re-verification.
+- **Campaign.** Every mission, variant and launch site solved again with these errors, so every par, reference and most limits changed, and
+  every mission version went up by one.
+- **Historical flights** are flights of model 5: the designs of `test/fixtures/historical-designs.json` with new trims.
+- **Players' plans.** A save or link of model 3 or 4 opens as a model-5 plan that has not begun: its nodes, separations, vehicle and launch are
+  kept, its flown state is not, and a notice says so if it had begun (`flight.ts` `openPlan`). Plans of models 1 and 2, or of other
+  ephemeris data, are "made for an older version" as before.
+- **Leaderboard.** Only model 5 is accepted.
+- **Frozen fixtures** are unchanged. The core still flies plans of models 3 and 4 bit for bit, which is what they check, on the mission data of
+  their release (`core/fixtures/frozen/mission-data-model3.json`). New beside them: `engine-full-model5.json`, `lambda-parity-model5.json`,
+  `src/fixtures/core-check-model5.json` and `model5-replay.ts`.
 
-To release: the automatic deploy's gate stops on the version change, so deploy with a manual run acknowledging it (leaderboard first,
-then the site). Boards are empty from then until re-verified. Entries keep their flights, so re-verification (no `--from`) is expected to keep every valid one:
+To release. **Boards start empty and nothing is re-verified**: the old entries were flown with the old errors against the old par.
 
-```sh
-for m in plane-change geo-from-leo geo-from-leo.comsat earth-escape lunar-flyby lunar-free-return lunar-orbit \
-         venus-flyby mars-flyby mars-orbit venus-to-mercury solar-escape jupiter-saturn; do
-  node dist-server/leaderboard/admin.mjs reverify --mission "$m" --dry-run
-done
-# then the same without --dry-run, repeated until it reports written: 0 and skipped: 0.
-```
+1. Merge the PR. The automatic deploy stops at the release gate, because the versions changed; nothing is deployed yet.
+2. Actions > Deploy > Run workflow, from main, with `version_change_acknowledged` checked. It deploys the leaderboard first, then the site, and runs
+   the smoke check. By hand instead, from the same commit:
+
+   ```sh
+   AWS_PROFILE=<profile> SITE_STACK=<site-stack> ARTIFACT_BUCKET=<artifact-bucket> \
+     scripts/deploy-leaderboard.sh <leaderboard-stack>
+   AWS_PROFILE=<profile> scripts/deploy.sh <site-stack>
+   ```
+3. The gate prints `reverify` commands and calls them pending. Do **not** run them for this release.
+
+Old entries stay in the table under their old physics and mission versions, where no board reads them. Deleting them is optional and a
+separate decision; nothing in the release does it.
 
 ## Deploy pipeline
 

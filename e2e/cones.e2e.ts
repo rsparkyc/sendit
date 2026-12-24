@@ -7,11 +7,11 @@
  */
 import { expect, test, type Page } from './test';
 import { settled } from './flight';
-import { model3Seeds } from '../src/mission/seeds';
 import { planHash } from '../src/app/share';
 import { CAMPAIGN } from '../src/mission/campaign';
 import { WORLD_FINGERPRINT } from '../src/mission/world';
-import { solutionPlan } from '../test/helpers/campaign-solutions';
+import { flownSolution, solutionPlan } from '../test/helpers/campaign-solutions';
+import { model3Seeds } from '../test/helpers/hash-seeds';
 
 const BASE = 'http://localhost:4173';
 
@@ -22,18 +22,18 @@ test('the plan and its band start at the first burn ahead, and a burn that is fl
   test.setTimeout(180_000);
   const m = CAMPAIGN.find((x) => x.id === 'lunar-flyby')!;
   const plan = solutionPlan(m, 'cape-canaveral', WORLD_FINGERPRINT);
-  await page.goto(`${BASE}/${planHash(m.id, plan, [])}`);
+  await page.goto(`${BASE}/${planHash(m.id, flownSolution(m, 'cape-canaveral', WORLD_FINGERPRINT), [])}`);
   await settled(page);
   const n = plan.burns.length;
   const from = (k: number) => Array.from({ length: n - k }, (_, i) => i + k);
   const start = (k: number) => plan.epoch + plan.burns[k].start;
-  // The link is a plan of model 3: it opens as a finished flight. All flown: nothing planned, and no band.
+  // Flown to its end: nothing planned, and no band.
   const done = () => page.evaluate(() => (window as any).sendit.store.get().replay.result.digest);
   const digest = await done();
   expect(await ahead(page)).toEqual({ k: n, coast: 0, tBurn: null });
   expect(await band(page)).toBeNull();
-  // Rewound to the start: every burn is ahead. (A new flight has this model's errors; the reference's are model 4's.)
-  await page.evaluate(() => { const w = (window as any).sendit; w.rewindTo(-Infinity); w.store.set({ plan: { ...w.store.get().plan, model: 4 } }); });
+  // Rewound to the start: every burn is ahead.
+  await page.evaluate(() => (window as any).sendit.rewindTo(-Infinity));
   await settled(page);
   await expect.poll(() => band(page), { timeout: 60_000 }).toEqual({ k: 0, burns: from(0) });
   const a0 = await ahead(page);
@@ -54,7 +54,7 @@ test('the plan and its band start at the first burn ahead, and a burn that is fl
   await expect.poll(() => band(page), { timeout: 60_000 }).toEqual({ k: 1, burns: [-1, ...from(1)] });
   expect((await ahead(page)).tBurn).toBeCloseTo(start(1), 3);
   await page.screenshot({ path: 'test-results/cones/after-first.png' });
-  // Every burn flown, with the errors the reference was solved with: the finished flight the link opened as.
+  // Every burn flown, with the errors the reference was solved with: the same finished flight.
   await page.evaluate(() => (window as any).sendit.flyTo(Infinity));
   await settled(page);
   await expect.poll(() => ahead(page)).toEqual({ k: n, coast: 0, tBurn: null });
@@ -90,8 +90,6 @@ test('a lunar flyby’s error band is drawn as an envelope, Moon-centered', asyn
   const plan = { ...ref, burns: ref.burns.slice(0, 1) };
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto(`${BASE}/${planHash('sandbox', plan, [])}`);
-  await settled(page);
-  await page.evaluate(() => (window as any).sendit.rewindTo(-Infinity)); // an old link opens as a finished flight
   await settled(page);
   await page.evaluate(() => {
     const w = (window as any).sendit;

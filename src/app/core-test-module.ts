@@ -25,8 +25,8 @@ function coreAvailable(exists: (u: URL) => boolean, url: URL): boolean {
   return false;
 }
 
-/** A core engine with the checkpoint asset (and the ascent model installed, as loadTestAscent), or null without a module. */
-export async function loadTestCore(): Promise<CoreEngine | null> {
+/** A core engine with the checkpoint asset (and the ascent model installed, as loadTestAscent), or null without a module. `missionData`: another release's (src/fixtures/release3.ts). */
+export async function loadTestCore(missionData: string | null = null): Promise<CoreEngine | null> {
   const FS = 'node:fs';
   const { existsSync, readFileSync } = (await import(/* @vite-ignore */ FS)) as NodeFs;
   const url = testCoreUrl();
@@ -34,7 +34,7 @@ export async function loadTestCore(): Promise<CoreEngine | null> {
   const asset = readFileSync(new URL('../data/checkpoints-1950-2100.bin', import.meta.url));
   const module = await compileCore(readFileSync(url));
   await installAscentCore(module);
-  return CoreEngine.create(module, asset);
+  return CoreEngine.create(module, asset, missionData);
 }
 
 /**

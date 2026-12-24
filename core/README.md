@@ -90,10 +90,13 @@ under `core/fixtures/frozen/`, so the vectors no longer need the TypeScript to e
 - `objectives-mission-data.json`: the mission tables `objectives.txt` was recorded with
   (mission data as of venus-to-mercury version 4). The objectives section tests the
   engine's evaluation, conformance and verifier against those tables, so a later mission
-  change (a new version, new limits) does not invalidate it; the current tables are pinned
-  by `engine-full.json` and `lambda-parity.json`, which a mission change re-records
-  (`FREEZE=1`) and a new mission or variant is added to (`scripts/add-frozen.sh`, which
-  refuses to change what is there).
+  change (a new version, new limits) does not invalidate it.
+- `mission-data-model3.json`: the mission data `engine-full.json`, `lambda-parity.json` and
+  `core-check.json` were recorded with (physics model 3's campaign). They are checked on it: the wasm
+  modules take it as a file, the native lambda from `MISSION_DATA`.
+- `engine-full-model5.json`, `lambda-parity-model5.json`: the same checks for the campaign as it
+  is now. A new mission or variant is added to them (`scripts/add-frozen.sh`, which refuses to
+  change what is there).
 - `engine-full.json`, `planner.json`, `lambda-parity.json`: the end-to-end references
   the TypeScript gave (`core/ts/frozen.ts`: a SHA-256 of a bit-exact canonical form of
   every replay result, evaluation and sample of the engine-full corpus; of every planner

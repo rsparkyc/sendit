@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advance, atIgnition, burnsDone, burnsIgnited, CARRIED_OVER, flightOver, flightRecord, ignite, nextIgnition, nowMet, openPlan, pastChange, rewound, verdict } from './flight';
+import { advance, atIgnition, burnsDone, burnsIgnited, FLIGHT_RESTARTED, flightOver, flightRecord, ignite, nextIgnition, nowMet, openPlan, pastChange, rewound, verdict } from './flight';
 import { Editor } from './editor';
 import { PHYSICS_MODEL, decodePlan, encodePlan, makePlan, validatePlan, type MissionPlan } from './mission-layer';
 import { parsePlanHash, parseSavedEditor, planHash, serializeEditor, versionNotice } from './share';
@@ -204,34 +204,25 @@ describe('links and saves carry the flight', () => {
     expect(flightRecord({ plan: p, now: null })).toEqual(p);
     expect(openPlan(decodePlan(encodePlan(p)), FP)).toEqual({ plan: p, now: null, notice: null });
   });
-  it('a flight begun in model 4 keeps that model until it is rewound to its start; one not begun gets this one (#243)', () => {
-    const p = { ...plan(1000, 5000), model: 4 };
+  it('a flight of an earlier model opens as this one\'s, back at its start: every node kept, nothing flown, and it says why', () => {
+    const p = { ...plan(1000, 5000), separations: [{ time: 3000 }], model: 4 };
+    const now = { ...p, model: PHYSICS_MODEL };
     const begun = { ...ignite(p, counter()), now: 2000 };
-    expect(openPlan(begun, FP)).toEqual({ plan: begun, now: 2000, notice: null });
-    expect(versionNotice(begun, FP, 'saved')).toBeNull();
-    expect(openPlan(p, FP)).toEqual({ plan: plan(1000, 5000), now: null, notice: null });
-    expect(openPlan({ ...p, data: '2cb83544' }, FP).plan.model).toBe(4); // versionNotice's
-    expect(rewound({ plan: begun, now: 2000 }, 1500).plan.model).toBe(4);
-    const back = rewound({ plan: begun, now: 2000 }, -1);
-    expect(back.now).toBeNull();
-    expect(back.plan.model).toBe(PHYSICS_MODEL);
-    expect(validatePlan(back.plan)).toEqual([]);
-  });
-  it('a plan of the version before opens as a finished flight with its errors kept; with no burns, as one not begun', () => {
-    const old = { ...plan(1000, 5000), model: 3 };
-    const o = openPlan(old, FP);
-    expect(o.notice).toBe(CARRIED_OVER);
-    expect(o.now).toBe(100_000);
-    expect(o.plan.burns.every((b) => /^[0-9a-f]{16}$/.test(b.seed!))).toBe(true);
-    expect(openPlan(old, FP)).toEqual(o); // the same errors every time
-    expect(validatePlan(o.plan)).toEqual([]);
+    const old3 = { ...p, model: 3 };
+    for (const old of [begun, { ...p, now: 500 }, old3]) {
+      expect(openPlan(old, FP)).toEqual({ plan: now, now: null, notice: FLIGHT_RESTARTED });
+      expect(validatePlan(openPlan(old, FP).plan)).toEqual([]);
+      // As a link and a save carry it too, and nothing more to adopt.
+      expect(openPlan(parsePlanHash(planHash('sandbox', old)!, FP).plan!, FP).plan).toEqual(now);
+      expect(openPlan(parseSavedEditor(serializeEditor('sandbox', old, []))!.plan, FP).plan).toEqual(now);
+      expect(versionNotice(openPlan(old, FP).plan, FP, 'saved')).toBeNull();
+    }
+    // Not begun: nothing went back, so nothing is said.
+    expect(openPlan(p, FP)).toEqual({ plan: now, now: null, notice: null });
     expect(openPlan({ ...plan(), model: 3 }, FP)).toEqual({ plan: plan(), now: null, notice: null });
-    // A burn past the end of the flight never fired: it has no seed, and the plan is valid.
-    const cut = openPlan({ ...old, duration: 2000 }, FP);
-    expect(cut.plan.burns.map((b) => b.seed !== undefined)).toEqual([true, false]);
-    expect(validatePlan(cut.plan)).toEqual([]);
-    expect(openPlan({ ...old, duration: -5 }, FP).now).toBeNull(); // saved half edited: never a flight
-    expect(openPlan({ ...old, model: 2 }, FP).plan.model).toBe(2); // versionNotice's
+    expect(openPlan({ ...old3, duration: -5 }, FP).notice).toBeNull(); // saved half edited: never a flight
+    // Other data or other forces: versionNotice's.
+    for (const other of [{ ...begun, data: '2cb83544' }, { ...old3, model: 2 }]) expect(openPlan(other, FP).plan).toBe(other);
   });
 });
 

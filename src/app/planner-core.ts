@@ -361,7 +361,7 @@ function trimEngine(plan: MissionPlan, t: number, mass: number): number {
   let bestErr = Infinity;
   st.engines.forEach((e, k) => {
     if (e.thrust / mass < 0.01) return;
-    const err = burnPrecision(e, mass, 0, plan.model).along;
+    const err = burnPrecision(e, mass, 0).along;
     if (err < bestErr) { best = k; bestErr = err; }
   });
   return best;
@@ -527,7 +527,7 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
       if (!(Math.abs(Tb + p.dtPeri - Tp) < Math.max(3 * DAY, 0.2 * (Tp - epoch - tt)))) return [NaN, NaN];
       return hold ? [p.bt - aim.bt, p.br - aim.br, speed * (Tb + p.dtPeri - Tp)] : [p.bt - aim.bt, p.br - aim.br];
     };
-    const precision = burnPrecision(vehicleStages(base)[stageAt(base, tt)].engines[eng], y0[6], 0, base.model).along;
+    const precision = burnPrecision(vehicleStages(base)[stageAt(base, tt)].engines[eng], y0[6], 0).along;
     return { base, separation, withX, rel, offset, fly, res, eng, mass: y0[6], stage: stageAt(base, tt), precision };
   };
   type Setup = ReturnType<typeof setup>;
@@ -564,7 +564,7 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
     const n = norm3(x);
     const u = n > 0 ? x.map((v) => v / n) : [1, 0, 0];
     const e = vehicleStages(s.base)[s.stage].engines[s.eng];
-    const p = burnPrecision(e, s.mass * Math.exp(-n / (e.isp * G0_SEED)), n, s.base.model);
+    const p = burnPrecision(e, s.mass * Math.exp(-n / (e.isp * G0_SEED)), n);
     const a2 = p.along * p.along, c2 = p.across * p.across;
     const S = [0, 1, 2].map((i) => [0, 1, 2].map((j) => c2 * (i === j ? 1 : 0) + (a2 - c2) * u[i] * u[j]));
     const el = (i: number, j: number) => [0, 1, 2].reduce((q, a) => q + [0, 1, 2].reduce((w, b) => w + J[i][a] * S[a][b] * J[j][b], 0), 0);

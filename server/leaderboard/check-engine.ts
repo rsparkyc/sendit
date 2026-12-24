@@ -22,7 +22,7 @@ import * as campaign from '../../src/mission/campaign';
 import { LAUNCH_SITES } from '../../src/mission/launch';
 import { allowedSites, checkPlanConformance, type MissionDefinition } from '../../src/mission/objectives';
 import { decodePlan, encodePlan, LIMITS, PlanError, validatePlanIssues, type MissionPlan } from '../../src/mission/plan';
-import { flies, SEED_MODEL } from '../../src/mission/seeds';
+import { SEED_MODEL } from '../../src/mission/seeds';
 import { SAMPLE_MISSIONS } from '../../src/mission/samples';
 import { PHYSICS_MODEL, WORLD_FINGERPRINT } from '../../src/mission/world';
 import type { Invoke, VerifierReply } from './engine';
@@ -277,7 +277,7 @@ export function tsInvoke(e: Engine): Invoke {
       if (x instanceof PlanError) return rej('invalid-plan', x.message);
       throw x;
     }
-    if (!req.allowVersionMismatch && (!flies(plan.model, e.model) || plan.data !== e.fingerprint)) {
+    if (!req.allowVersionMismatch && (plan.model !== e.model || plan.data !== e.fingerprint)) {
       return rej(
         'version-mismatch',
         `this plan was made for ${plan.model < e.model ? 'an older' : plan.model > e.model ? 'a newer' : 'a different'} version of the game (physics model ${plan.model} / data ${plan.data}); the leaderboard runs model ${e.model} / data ${e.fingerprint}. Reload the game and fly it again.`,

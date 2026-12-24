@@ -1,11 +1,11 @@
 /**
- * Repairs the historical plans for physics model 3 (burn execution errors; issue #167):
+ * Makes the shipped historical flights from their designs, with trims for the burns' errors:
  * test/helpers/historical-repair-run.ts. Opt-in, needs the Rust core module:
  *
  *   REPAIR_HISTORICAL=1 ONLY=messenger pnpm vitest run test/historical-repair.test.ts --silent=false
  *
  * ONLY is messenger, parker or l1-station. Each run rewrites that entry of
- * src/mission/data/historical-plans.json from the stored plan: run each once.
+ * src/mission/data/historical-plans.json from test/fixtures/historical-designs.json.
  */
 import { it } from 'vitest';
 import { testCoreUrl } from '../src/app/core-test-module';

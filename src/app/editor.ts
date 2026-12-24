@@ -8,7 +8,7 @@
  * changes (a burn fires, a rewind) are made here too and are not undoable: they
  * clear the undo history, so no snapshot with another seed, or none, survives them.
  */
-import { HISTORICAL_VIEW_ONLY, initialPlan, isHistorical, missionById, missionForLoadedPlan, MISSIONS, withLaunch, withLaunchRule, withStateStart, type LaunchDefaults } from './missions';
+import { HISTORICAL_VIEW_ONLY, initialPlan, isHistorical, loadedPlan, missionById, missionForLoadedPlan, MISSIONS, withLaunch, withLaunchRule, withStateStart, type LaunchDefaults } from './missions';
 import { PHYSICS_MODEL, randomSeed, type SeedSource, simulationStartOffset, type MissionPlan, type PlanFrame, type Spacecraft } from './mission-layer';
 import { addNode, addSeparation, disableNode, enableNode, moveSeparation, nodesOf, removeNode, removeSeparation, separationOffer, setSpacecraft, setStages, updateNode, type ManeuverNode, type Vec3 } from './nodes';
 import type { AppState, Store } from './store';
@@ -230,7 +230,7 @@ export class Editor {
 
   /** Replace the whole plan (shared link, saved state, a leaderboard flight): the clock is the plan's own. */
   load(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[] = [], nodeNames: readonly string[] = [], aims: readonly Aim[] = [], nodeGround: readonly string[] = []): void {
-    const open = openPlan(plan, this.fingerprint);
+    const open = openPlan(loadedPlan(missionId, plan), this.fingerprint);
     const m = missionForLoadedPlan(missionId, open.plan);
     const notice = [isHistorical(m.missionId) ? null : open.notice, m.notice].filter(Boolean).join('\n');
     const t = nowT(open);

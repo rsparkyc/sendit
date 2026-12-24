@@ -1,32 +1,34 @@
 /**
- * Adds a new mission's case to src/fixtures/core-check.json, the results the check page (check.html) and
- * src/app/core-engine.test.ts hold every engine to. Only with FREEZE=add, which scripts/add-frozen.sh sets; the
- * cases already there must come out as they are (src/fixtures/frozen-add.ts).
+ * The check page's cases of the campaign as it is now, src/fixtures/core-check-model5.json: the default site's reference
+ * of every mission of 12 days or less, flown to its end. The check page (check.html) and src/app/core-engine.test.ts hold
+ * every engine to them. FREEZE=add (scripts/add-frozen.sh) adds the cases of new missions; those already there must come
+ * out as they are (src/fixtures/frozen-add.ts). FREEZE=1 records all of them again (a deliberate mission change).
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { compileCore, CoreEngine } from '../../src/app/core-engine';
-import { CAMPAIGN, WORLD_FINGERPRINT } from '../../src/app/mission-layer';
+import { CAMPAIGN, encodePlan, WORLD_FINGERPRINT } from '../../src/app/mission-layer';
 import { canonicalDigest } from '../../src/fixtures/canonical';
-import { checkCases } from '../../src/fixtures/check-cases';
 import { addOnly } from '../../src/fixtures/frozen-add';
-import { ADD } from './frozen';
+import { defaultSite, flownSolution } from '../../test/helpers/campaign-solutions';
+import { ADD, FREEZE } from './frozen';
 
-const FILE = new URL('../../src/fixtures/core-check.json', import.meta.url);
-type Pin = { digest: string; full: string };
+const FILE = new URL('../../src/fixtures/core-check-model5.json', import.meta.url);
+interface Pin { missionId: string; plan: string; digest: string; full: string }
 
-it.skipIf(!ADD)('adds the check page\'s cases of new missions', async () => {
+it.skipIf(!ADD && !FREEZE)('adds the check page\'s cases of new missions', async () => {
   const asset = new Uint8Array(readFileSync(new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url)));
   const engine = await CoreEngine.create(await compileCore(new Uint8Array(readFileSync(process.env.CORE_WASM!))), asset);
   const file = JSON.parse(readFileSync(FILE, 'utf8')) as { data: string; cases: Record<string, Pin> };
   expect(file.data).toBe(WORLD_FINGERPRINT);
   const made = new Map<string, Pin>();
-  for (const c of checkCases(WORLD_FINGERPRINT)) {
-    const r = engine.replayFull(c.plan, c.missionId, CAMPAIGN.find((m) => m.id === c.missionId) ?? null, 6);
-    made.set(c.name, { digest: r.result.digest, full: await canonicalDigest({ result: r.result, evaluation: r.evaluation, samples: r.samples }) });
+  for (const m of CAMPAIGN.filter((x) => x.maxDuration <= 12 * 86400)) {
+    const plan = flownSolution(m, defaultSite(m), WORLD_FINGERPRINT);
+    const r = engine.replayFull(plan, m.id, m, 6);
+    made.set(`${m.id} reference`, { missionId: m.id, plan: encodePlan(plan), digest: r.result.digest, full: await canonicalDigest({ result: r.result, evaluation: r.evaluation, samples: r.samples }) });
   }
   const before = Object.keys(file.cases);
-  const all = addOnly('core-check.json', new Map(Object.entries(file.cases)), made);
-  if (all.size > before.length) writeFileSync(FILE, `${JSON.stringify({ ...file, cases: Object.fromEntries(all) }, null, 1)}\n`);
-  console.log('core-check.json: added', [...all.keys()].slice(before.length));
+  const all = FREEZE ? made : addOnly('core-check-model5.json', new Map(Object.entries(file.cases)), made);
+  if (FREEZE || all.size > before.length) writeFileSync(FILE, `${JSON.stringify({ ...file, cases: Object.fromEntries(all) }, null, 1)}\n`);
+  console.log('core-check-model5.json: added', [...all.keys()].filter((x) => !before.includes(x)));
 });
