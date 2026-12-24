@@ -236,7 +236,7 @@ function simplex(f: (x: number[]) => number, x0: number[], size: number, evals: 
 }
 
 type Orbit = { body: string; periapsis: Band; apoapsis: Band; inclination?: Band };
-const off = (x: number, b: Band) => Math.max(0, Math.abs(x - (b[0] + b[1]) / 2) / ((b[1] - b[0]) / 2) - 0.4);
+export const off = (x: number, b: Band) => Math.max(0, Math.abs(x - (b[0] + b[1]) / 2) / ((b[1] - b[0]) / 2) - 0.4);
 
 /** Fly `m` from its design with seeds from stream `n`. `idle`: a slow player, who looks at the first correction only this long (s) after the burn. */
 export async function flyMission(engine: CoreEngine, m: CompleteMission, n: number, design = designPlan(m), idle = 0): Promise<Flown> {
@@ -369,12 +369,12 @@ async function flyWith(p: Pilot, m: CompleteMission, design: MissionPlan, exact:
   return fin;
 }
 
-function coastingAfter(p: Pilot, k: number): number {
+export function coastingAfter(p: Pilot, k: number): number {
   return p.plan.burns[k].start + p.plan.burns[k].duration + 1;
 }
 
 /** The first `kind` of the Earth orbit after mission time t, on the estimate, with no burns after those flown. */
-function apsisAfter(p: Pilot, kind: 'apoapsis' | 'periapsis', t: number, plan: MissionPlan = p.plan): { t: number; distance: number } {
+export function apsisAfter(p: Pilot, kind: 'apoapsis' | 'periapsis', t: number, plan: MissionPlan = p.plan): { t: number; distance: number } {
   const bare = { ...plan, burns: plan.burns.filter((b) => b.start <= t) };
   const e = p.look(bare).flight.result.events.find((x) => x.body === 'earth' && x.kind === kind && x.t - plan.epoch > t);
   if (!e) throw new Error(`no ${kind} after +${(t / DAY).toFixed(2)} d`);
@@ -416,7 +416,7 @@ function mendApogee(p: Pilot, radius: number): void {
 }
 
 /** Re-tune burn k so the orbit after it is well inside the mission's, for little delta-v. */
-function tuneOrbit(p: Pilot, k: number, goal: Orbit, step: [number, number, number, number]): void {
+export function tuneOrbit(p: Pilot, k: number, goal: Orbit, step: [number, number, number, number]): void {
   const dv = () => Math.hypot(...nodesOf(p.plan)[k].node.dv);
   const was = dv();
   p.tune(k, step, ({ flight, plan }) => {
@@ -430,7 +430,7 @@ function tuneOrbit(p: Pilot, k: number, goal: Orbit, step: [number, number, numb
 }
 
 /** The orbit missed: wait for tracking, then a small burn at the next apsis that mends it (twice at most). */
-function trimOrbit(p: Pilot, goal: Orbit): void {
+export function trimOrbit(p: Pilot, goal: Orbit): void {
   const held = () => p.look().flight.evaluation!.objectives[0].ok;
   for (let q = 0; q < 3; q++) {
     p.look();
