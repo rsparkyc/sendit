@@ -1,11 +1,13 @@
 /** Small controls the planner's panes share: labeled fields, the closest-approach distance, the pass side, progress. */
 import { el } from './dom';
 import { BODIES } from './physics';
+import type { MissionPlan } from './mission-layer';
+import { followBurn } from './nodes';
 import { PASS_SIDES } from './transfer';
 import { bodyRadius, distanceMode, onDistanceMode } from './units';
 
 export function button(text: string, onClick: () => void, cls = ''): HTMLButtonElement {
-  const b = el('button', { className: `btn pl-btn ${cls}`, textContent: text, type: 'button' });
+  const b = el('button', { className: `ui-btn ${cls}`, textContent: text, type: 'button' });
   b.onclick = onClick;
   return b;
 }
@@ -14,8 +16,77 @@ export function field2(label: string, ctl: HTMLElement): HTMLElement {
   return el('label', { className: 'pl-field' }, el('span', { textContent: label }), ctl);
 }
 
+/** One tab of the planner: a part that scrolls over a footer that always shows. */
+export function pane(cls: string, body: HTMLElement[], foot: HTMLElement[]): HTMLElement {
+  return el('div', { className: cls }, el('div', { className: 'pl-scroll' }, ...body), el('div', { className: 'pl-foot' }, ...foot));
+}
+
+/** A part folded away behind its title; `foldNote` says in a few words what is in it. */
+export function fold(title: string, ...children: HTMLElement[]): HTMLDetailsElement {
+  return el('details', { className: 'ui-fold' }, el('summary', {}, title, el('span', { className: 'ui-fold-note' })), ...children);
+}
+
+export function foldNote(f: HTMLDetailsElement, text: string): void {
+  f.querySelector('.ui-fold-note')!.textContent = text;
+}
+
+/**
+ * A result box that knows which plan its numbers are for. The plan can be edited on the map while the planner is
+ * open: the result then says so and, if it can be worked out again, offers that. Undo back to its plan and it is
+ * current again.
+ */
+export class Stale {
+  private plan: MissionPlan | null = null;
+  private last: MissionPlan | null = null;
+  private burn = -1;
+  private at: number | null = null;
+  private redo: ((burn: number) => void) | null = null;
+  private readonly note = el('div', { className: 'pl-stale', role: 'status' });
+  constructor(readonly out: HTMLElement) {}
+
+  /** What the box shows now is for `plan`; `redo` works it out again for burn `burn`, wherever that is by then. */
+  of(plan: MissionPlan, burn = -1, redo: ((burn: number) => void) | null = null): void {
+    this.plan = this.last = plan;
+    this.burn = this.at = burn;
+    this.redo = redo;
+    this.mark('');
+  }
+
+  /** The plan is `plan` now. `aged`: another reason the numbers are out of date, in a sentence. */
+  check(plan: MissionPlan, aged = ''): void {
+    if (!this.plan || !this.last) return;
+    if (plan === this.plan) this.at = this.burn;
+    else if (this.at !== null && this.burn >= 0 && plan !== this.last) this.at = followBurn(this.last.burns, plan.burns, this.at);
+    this.last = plan;
+    this.mark(plan !== this.plan ? 'The plan has changed since.' : aged);
+  }
+
+  clear(): void {
+    this.plan = null;
+    this.out.classList.remove('stale');
+    this.out.replaceChildren();
+  }
+
+  /** A message about no plan in particular. */
+  show(html: string): void {
+    this.clear();
+    this.out.innerHTML = html;
+  }
+
+  private mark(why: string): void {
+    this.out.classList.toggle('stale', why !== '');
+    if (!why) return this.note.remove();
+    const again = this.redo !== null && this.at !== null;
+    // Called on every step of a drag or of the clock: leave a button being pressed alone.
+    if (this.note.parentElement === this.out && this.note.dataset.shows === why + again) return;
+    this.note.dataset.shows = why + again;
+    this.note.replaceChildren(el('span', { textContent: why }), ...(again ? [button('Recalculate', () => { if (this.at !== null) this.redo?.(this.at); })] : []));
+    this.out.prepend(this.note);
+  }
+}
+
 export function dateInput(title: string, v: string): HTMLInputElement {
-  return el('input', { type: 'date', className: 'pl-input', title, value: v });
+  return el('input', { type: 'date', className: 'ui-input', title, value: v });
 }
 
 /**
@@ -67,7 +138,7 @@ export interface ChainSide { body: string; next: string; theta: number }
  * from it.
  */
 export class PassSidePicker {
-  readonly select = el('select', { className: 'pl-input', title: 'Pass side' });
+  readonly select = el('select', { className: 'ui-input', title: 'Pass side' });
   readonly angle = numIn('Pass side angle, deg (0 prograde, 90 south, 180 retrograde, 270 north)', '0', '0.1');
   readonly angleField = field2('Side angle, deg', this.angle);
   private chain: ChainSide[] = [];
@@ -109,24 +180,28 @@ export class PassSidePicker {
 }
 
 export function numIn(title: string, v: string, step = 'any'): HTMLInputElement {
-  return el('input', { type: 'number', className: 'pl-input', title, value: v, step, inputMode: 'decimal' });
+  return el('input', { type: 'number', className: 'ui-input', title, value: v, step, inputMode: 'decimal' });
 }
 
 export class Progress {
   readonly root = el('div', { className: 'pl-progress' });
   private readonly bar = el('div', { className: 'pl-bar' });
   private readonly text = el('div', { className: 'pl-ptext' });
+  private wait: ReturnType<typeof setTimeout> | null = null;
   constructor(onCancel: () => void) {
-    const cancel = button('Cancel', onCancel, 'bad');
+    const cancel = button('Cancel', onCancel);
     this.root.append(el('div', { className: 'pl-track' }, this.bar), this.text, cancel);
     this.hide();
   }
   show(label: string, done: number, total: number): void {
-    this.root.style.display = '';
+    // Most jobs are over at once: only one that takes a while gets a bar.
+    this.wait ??= setTimeout(() => { this.root.style.display = ''; }, 250);
     this.bar.style.width = `${total > 0 ? Math.round((100 * done) / total) : 0}%`;
     this.text.textContent = label;
   }
   hide(): void {
+    if (this.wait !== null) clearTimeout(this.wait);
+    this.wait = null;
     this.root.style.display = 'none';
   }
 }

@@ -490,58 +490,6 @@ html.touch .lb-close { min-width: 44px; }
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
 
-/* Planner overlay (planner-ui.ts). Scoped to .planner; responsive from ~360 px; 44 px tap targets. */
-.planner { position: fixed; inset: 0; z-index: 20; background: var(--bg); color: var(--fg); display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
-.planner * { min-width: 0; }
-.planner .pl-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 1; }
-.planner .pl-title { font-weight: 700; letter-spacing: 0.04em; margin-right: 4px; }
-.planner .pl-tabs { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 auto; }
-.planner .pl-btn { min-height: 44px; padding: 6px 14px; font-size: 14px; touch-action: manipulation; }
-.planner .pl-btn.primary { border-color: rgba(125, 255, 176, 0.6); color: var(--accent); }
-.planner .pl-tab.active { border-color: var(--accent); color: var(--accent); background: rgba(125, 255, 176, 0.08); }
-.planner .pl-body { padding: 12px; flex: 1 0 auto; }
-.planner .pl-transfer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-@media (min-width: 860px) {
-  .planner .pl-transfer { grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem); align-items: start; }
-  .planner .pl-main { position: sticky; top: 72px; }
-}
-.planner .pl-main { display: grid; gap: 6px; }
-.planner .pl-chart { width: 100%; aspect-ratio: 4 / 3; max-height: 78vh; min-height: 240px; }
-.planner .pl-canvas { display: block; touch-action: none; cursor: crosshair; }
-.planner .pl-side, .planner .pl-form, .planner .pl-use, .planner .pl-target, .planner .pl-chain { display: grid; gap: 8px; align-content: start; }
-.planner .pl-target, .planner .pl-course { max-width: 60rem; }
-.planner .pl-field { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
-.planner .pl-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 8px; }
-.planner .pl-waiting td { vertical-align: middle; }
-.planner .pl-waiting .btn { min-height: 28px; padding: 3px 10px; font-size: 12px; }
-.planner .pl-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.planner .pl-input { font: 14px var(--mono); color: var(--fg); background: rgba(0,0,0,0.35); border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; min-height: 44px; width: 100%; color-scheme: dark; }
-/* iOS Safari zooms the whole page when a focused field's text is smaller than 16px. */
-html.touch .planner .pl-input { font-size: 16px; }
-.planner .pl-readout { display: grid; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
-.planner .pl-readout .kv b { text-align: right; }
-.planner .pl-status, .planner .hint { font-size: 12px; color: var(--muted); }
-.planner .pl-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 12px; background: rgba(255, 207, 107, 0.08); border-bottom: 1px solid rgba(255, 207, 107, 0.35); }
-.planner .pl-track { flex: 1 1 8rem; height: 6px; background: rgba(255,255,255,0.1); border-radius: 3px; overflow: hidden; }
-.planner .pl-bar { height: 100%; background: var(--warn); transition: width 0.1s; }
-.planner .pl-ptext { font: 12px var(--mono); color: var(--warn); flex: 1 1 12rem; }
-.planner .pl-oplist { display: grid; gap: 4px; }
-.planner .pl-op { text-align: left; font: 12px var(--mono); color: var(--fg); background: rgba(255,255,255,0.04); border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; min-height: 44px; display: flex; flex-wrap: wrap; gap: 4px 10px; cursor: pointer; }
-.planner .pl-op span { color: var(--muted); }
-.planner .pl-op.chosen { border-color: var(--accent); background: rgba(125, 255, 176, 0.1); }
-.planner .pl-op.blocked { opacity: 0.5; cursor: not-allowed; }
-.planner .pl-ok { font-size: 13px; padding: 6px 8px; border-radius: 4px; background: rgba(125, 255, 176, 0.08); border: 1px solid rgba(125, 255, 176, 0.35); }
-.planner .pl-fail { font-size: 13px; padding: 6px 8px; border-radius: 4px; background: rgba(255, 60, 60, 0.12); border: 1px solid rgba(255, 110, 110, 0.5); color: #ffb0b0; }
-.planner .pl-flown { margin-top: 4px; }
-.planner .pl-check { display: flex; align-items: center; gap: 6px; font-size: 13px; margin: 4px 0; }
-.planner .pl-log pre { font-size: 11px; white-space: pre-wrap; margin: 4px 0 0; }
-.planner .pl-warn { font-size: 12px; padding: 6px 8px; border-radius: 4px; background: rgba(255, 207, 107, 0.1); border: 1px solid rgba(255, 207, 107, 0.45); color: var(--warn); margin: 0; }
-.planner .pl-result { display: grid; gap: 6px; overflow-x: auto; }
-.planner .pl-table { border-collapse: collapse; font: 12px var(--mono); width: 100%; }
-.planner .pl-table th, .planner .pl-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
-.planner .pl-table th { color: var(--muted); font-weight: 500; }
-.planner .bad { color: #ff8a8a; }
-.planner .warnc { color: var(--warn); }
 html.touch .fctl { flex-wrap: wrap; gap: 4px; }
 html.touch .fctl > input { flex: 1 0 100%; order: -1; }
 html.touch .fctl .btn.small { min-width: 44px; flex: 1 0 44px; }
@@ -570,6 +518,8 @@ html.touch .fctl .btn.small { min-width: 44px; flex: 1 0 44px; }
 .label.axis-end .text { font-weight: 700; }
 .label.occluded { opacity: 0.28; }
 .label.occluded .text { pointer-events: none; }
+/* What a gizmo drag is changing (drag-change.ts) stays readable behind a body. */
+.label.occluded.changing { opacity: 0.8; }
 .hover-mark { position: absolute; left: 0; top: 0; width: 12px; height: 12px; margin: -6px 0 0 -6px; border: 2px solid #7dffb0; border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 1px #000; z-index: 3; }
 .hover-read { position: absolute; left: 0; top: 0; pointer-events: none; font: 11px/1.35 var(--mono); color: var(--fg); background: var(--panel-solid); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; white-space: nowrap; z-index: 3; }
 /* `#hud > *` (id specificity) re-enabled pointer events on these: WebKit then hit-tests the hover ring under a resting cursor and the click misses the map. */
@@ -835,31 +785,6 @@ html.touch .fctl input.date-input { font-size: 16px; }
 #hud[data-all-floating="true"] .side-toggle { display: none !important; }
 #hud[data-mode="side"][data-side-collapsed="true"] .tabs { overflow-y: auto; scrollbar-width: none; }
 
-/* Floating windows (float-window.ts): translucent background, opaque text, never off-screen. */
-#hud > .floats { position: absolute; inset: 0; pointer-events: none; z-index: 7; isolation: isolate; }
-.float-win { position: absolute; pointer-events: auto; display: flex; flex-direction: column; min-width: 0; color: var(--fg);
-  background: rgb(12 16 24 / var(--fw-alpha, 0.85)); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); overflow: hidden; }
-.float-win:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.float-win.flash { animation: fw-flash 0.7s ease-out; }
-@keyframes fw-flash { 0%, 40% { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), 0 6px 24px rgba(0, 0, 0, 0.45); } }
-@media (prefers-reduced-motion: reduce) { .float-win.flash { animation: none; border-color: var(--accent); } }
-.fw-bar { flex: none; display: flex; align-items: center; gap: 4px; padding: 3px 4px; cursor: move; touch-action: none; -webkit-user-select: none; user-select: none; background: rgba(255, 255, 255, 0.05); border-bottom: 1px solid var(--line); }
-.float-win.collapsed .fw-bar { border-bottom: 0; }
-.fw-move { cursor: move; padding: 0 5px; color: var(--muted); }
-.fw-title { flex: 1 1 auto; min-width: 0; margin: 0; font: 600 12px/1 system-ui, sans-serif; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fw-opacity { width: 64px; min-height: 0; padding: 0; background: none; border: 0; accent-color: var(--accent); cursor: pointer; }
-.fw-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; display: flex; flex-direction: column; scrollbar-width: thin; text-shadow: 0 0 2px rgba(0, 0, 0, 0.85); }
-.fw-body > .panel { flex: none; background: transparent; border: 0; border-radius: 0; backdrop-filter: none; -webkit-backdrop-filter: none; }
-.fw-body > .panel + .panel { border-top: 1px solid var(--line); }
-.fw-rz { position: absolute; touch-action: none; z-index: 1; }
-.fw-rz.e { top: 34px; right: 0; bottom: 16px; width: 8px; cursor: ew-resize; }
-.fw-rz.s { left: 0; right: 16px; bottom: 0; height: 8px; cursor: ns-resize; }
-.fw-rz.se { right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; background: linear-gradient(135deg, transparent 0 55%, var(--muted) 55% 62%, transparent 62% 74%, var(--muted) 74% 81%, transparent 81%); opacity: 0.7; }
-html.touch .fw-rz.se { width: 40px; height: 40px; }
-.fw-rz.se:focus-visible { outline: 2px solid var(--accent); opacity: 1; }
-.float-win.collapsed .fw-rz { display: none; }
-.float-win.dragging, .float-win.resizing { -webkit-user-select: none; user-select: none; }
 /* Orbit lines (View tab): one row per body with an Auto / Show / Hide segmented control. */
 .path-lines > summary { cursor: pointer; min-height: var(--tap, 28px); display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
 .path-lines .path-summary { color: var(--muted); }
@@ -885,82 +810,6 @@ html.touch .fw-rz.se { width: 40px; height: 40px; }
 .core-failure .core-failure-detail { font-size: 12px; color: var(--muted); font-family: var(--mono); }
 .core-failure button { min-height: 44px; min-width: 88px; padding: 0 16px; font-size: 14px; }
 
-/* Flyby chain tab (chain-editor.ts). */
-.planner .pl-chain { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-/* Denser than the other tabs, so the plots start high on the page. */
-html:not(.touch) .planner .pl-chain .pl-btn, html:not(.touch) .planner .pl-chain .pl-input { min-height: 34px; padding-top: 3px; padding-bottom: 3px; }
-.planner .pl-chain > .blurb { margin: 0; max-width: 100rem; }
-.planner .pl-chain-out { display: grid; gap: 12px; align-content: start; min-width: 0; }
-.planner .pl-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.planner .pl-chips-label { color: var(--muted); font-size: 12px; }
-.planner .pl-chip { min-height: 44px; padding: 4px 12px; border-radius: 22px; }
-.planner .pl-stops { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 10px; }
-/* The body picker is never narrower than its longest name (an <option> cut off looks like another word). */
-.planner .pl-stop { position: relative; display: grid; grid-template-columns: max-content minmax(max-content, 1fr) 36px; gap: 6px; align-items: center; padding: 6px; border: 1px solid var(--line); border-radius: 6px; }
-/* The date gets its own line: squeezed into the first one it was too narrow to show the year. */
-.planner .pl-stop > input[type="date"] { grid-column: 1 / -1; }
-.planner .pl-stop .pl-rm { min-width: 0; padding-left: 0; padding-right: 0; }
-/* Stop order (stop-drag.ts): the grip, the card being dragged, and a bar where it would land. */
-.planner .pl-grip { display: flex; gap: 6px; align-items: center; min-height: 34px; padding: 0 6px 0 4px; font: inherit; font-size: 12px; color: var(--muted); background: none; border: 0; border-radius: 4px; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
-.planner .pl-grip:hover { color: var(--fg); background: rgba(255, 255, 255, 0.07); }
-.planner .pl-grip-dots { font-size: 16px; line-height: 1; }
-.planner .pl-stop.dragging { z-index: 2; background: var(--panel); border-color: var(--accent); opacity: 0.85; }
-.planner .pl-stop.dragging .pl-grip { cursor: grabbing; }
-.planner .pl-stop[data-drop] { border-color: var(--accent); }
-.planner .pl-stop[data-drop]::after { content: ''; position: absolute; z-index: 3; background: var(--accent); border-radius: 2px; inset: -1px auto -1px auto; width: 4px; }
-.planner .pl-stop[data-drop="before"]::after { left: -8px; }
-.planner .pl-stop[data-drop="after"]::after { right: -8px; }
-.planner .pl-stop[data-drop="above"]::after, .planner .pl-stop[data-drop="below"]::after { inset: auto -1px; width: auto; height: 4px; }
-.planner .pl-stop[data-drop="above"]::after { top: -8px; }
-.planner .pl-stop[data-drop="below"]::after { bottom: -8px; }
-.planner .pl-chain-bar { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: end; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
-.planner .pl-chain-bar > label { flex: 1 1 15rem; max-width: 24rem; }
-.planner .pl-budget-out { min-width: 5.5em; font-family: var(--mono); color: var(--fg); }
-.planner .pl-choice .pl-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: rgba(125, 255, 176, 0.08); }
-/* One porkchop per leg (chain-plot.ts) and what its marks mean. */
-.planner .pl-plot-key { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; font-size: 12px; color: var(--muted); }
-.planner .pl-ramp { display: inline-block; width: 150px; height: 12px; margin: 0 6px; vertical-align: -1px; border-radius: 2px; background: linear-gradient(90deg, #440154, #472c7a, #3b518b, #2c718e, #21908d, #27ad81, #5cc863, #aadc32, #fde725); }
-.planner .pl-sw { display: inline-block; width: 20px; height: 12px; margin-right: 6px; vertical-align: -1px; }
-.planner .pl-sw.in { border: 2px solid var(--accent); }
-.planner .pl-sw.low { background: repeating-linear-gradient(135deg, #8391a8 0 1px, #14303d 1px 5px); }
-.planner .pl-sw.arr { height: 0; border-top: 2px dashed #fff; vertical-align: 4px; }
-.planner .pl-sw.match { height: 0; border-top: 3px solid #fff; vertical-align: 4px; }
-.planner .pl-x { color: var(--accent); }
-.planner .pl-legplots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 12px; align-items: start; }
-.planner .pl-legplot-card { max-width: 500px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; padding: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
-.planner .pl-leg-head { min-height: 34px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.planner .pl-leg-at { min-height: 68px; padding: 8px 10px; font-size: 12px; background: rgba(255, 255, 255, 0.04); border-radius: 4px; }
-.planner .pl-leg-at b { font-size: 13px; font-weight: 600; }
-.planner .pl-leg-at b.bad { font-size: inherit; }
-/* The padding (chain-plot.ts) holds the axis labels; what it leaves is the plotting area, a square. */
-.planner .pl-plot-box { position: relative; box-sizing: content-box; aspect-ratio: 1; }
-.planner .pl-legplot { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
-/* Takes the keyboard focus for the dot the canvas draws. */
-.planner .pl-dot { position: absolute; left: -13px; top: -13px; width: 26px; height: 26px; border-radius: 50%; pointer-events: none; }
-.planner .pl-dot:focus { outline: 3px solid var(--accent); outline-offset: 0; box-shadow: 0 0 0 5px rgba(5, 7, 11, 0.7); }
-.planner .pl-leg-read { min-height: 2.8em; font: 12px/1.4 var(--mono); color: var(--muted); }
-.planner .pl-leg-dates { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; font-size: 13px; color: var(--muted); }
-.planner .pl-leg-dates b { font-family: var(--mono); font-weight: 400; color: var(--fg); }
-.planner .pl-leg-info { font-size: 12px; color: var(--muted); }
-.planner .pl-leg-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.planner .pl-leg-controls select { flex: 1 1 10rem; width: auto; }
-/* A resonant leg's choices are long sentences: one per line. */
-.planner .pl-legplot-card[data-kind="resonant"] .pl-leg-controls select { flex-basis: 100%; }
-.planner .pl-crank-row { min-width: 12rem; flex: 1 1 100%; }
-.planner .pl-crank-out { min-width: 6.5em; font-variant-numeric: tabular-nums; }
-.planner .pl-slider-row { display: flex; gap: 8px; align-items: center; }
-.planner .pl-range { flex: 1; min-height: 32px; touch-action: none; border-radius: 4px; }
-.planner .pl-chain-visual { display: grid; grid-template-columns: minmax(0, 34rem) minmax(0, 1fr); gap: 12px; align-items: start; }
-@media (max-width: 1100px) { .planner .pl-chain-visual { grid-template-columns: 1fr; } }
-.planner .pl-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 10px; }
-.planner .pl-flyby-card { border: 1px solid var(--line); border-radius: 6px; padding: 6px; display: grid; gap: 4px; }
-.planner .pl-card-title { font-weight: 600; font-size: 13px; }
-.planner .pl-verdict { font-weight: 600; font-size: 12px; }
-.planner .pl-kv { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin: 0; font-size: 12px; }
-.planner .pl-kv dt { color: var(--muted); }
-.planner .pl-kv dd { margin: 0; font-family: var(--mono); text-align: right; }
-.planner svg .lbl { fill: #cfd6e4; font: 11px var(--mono, monospace); }
-.planner svg .lbl.leg { fill: #fff; }
 .time-toggle { cursor: pointer; border-bottom: 1px dotted var(--line); white-space: nowrap; }
 .time-toggle:hover { color: var(--fg, inherit); border-bottom-style: solid; }
 

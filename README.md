@@ -613,7 +613,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     accurately (under 2σ of its cutoff error), or it would hardly help yet because tracking does not know enough. Only the last can
     be added anyway.
   - A planned burn between now and the pass (a chain's burn after a flyby) is aimed again instead of adding another.
-- **Planner** (`planner-ui.ts`, a full-window mode opened from the nodes panel):
+- **Planner** (`planner-ui.ts`, a window over the map opened from the nodes panel; the map, its gizmo, the clock and
+  the keyboard shortcuts keep working around it, and Escape in it closes it):
   porkchop heatmap (viridis, contours, Type I/II boundary, real-date axes; tap, drag or
   hover to read, release to select), launch opportunities into a plane containing the
   departure asymptote, an inserted departure node, refinement by the differential
@@ -622,7 +623,13 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   before a burn has been flown. Work runs in `planner-worker.ts` (logic in `planner-core.ts`, pure helpers in `transfer.ts` and
   `porkchop-view.ts`); `planning-layer.ts` is the only module that imports `src/planning`.
   Everything it changes is an ordinary node; reported closest approaches come from the
-  scoring replay.
+  scoring replay. A burn put in the plan is brought into view on the map; a result for an earlier version of the plan
+  says so and offers to work it out again.
+- **Windows** (`float-window.ts`, geometry in `float-geom.ts`, look and controls in `window.css`): one kind of window
+  over the map, used by undocked panels and by features (`layout.addWindow`; the planner is the first). It is dragged
+  by its title bar, resized, collapsed, made more or less see-through, kept on screen, and remembered. Windows are gray;
+  color is for the flight. New windows use `window.css`'s variables (spacing, type sizes, surfaces, edges) and its
+  `ui-` controls.
 - **Flyby chain tab** (`chain-editor.ts`; each plot's canvas in `chain-plot.ts`; grids and the rules
   below in `src/planning/chain-grid.ts`): bodies picked from chips, then one porkchop per leg,
   departure date across and flight time up, with a dot to drag or, once it has the focus, move with the
@@ -717,6 +724,11 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   ones, within a few hundred meters. Only bodies whose events could be listed are looked at. An escape has no apoapsis, a nearly
   circular orbit has as many as the core finds. The line past the preview's end is still the last edit's, and the markers on it
   are faded until the preview gets there. The ± on a marker is left out until release.
+- **What a drag changes** (`drag-change.ts`): while a gizmo handle is held, the apoapsis and periapsis after the burn (and locked ones from there
+  on) also say how much they have changed since the grab, "Apoapsis 6,197 km alt +485 km", and one revolution of the orbit as it was then
+  stays as a faint gray line. When the periapsis goes below the surface or into an atmosphere that ends the flight, the red mark
+  where it ends gives the periapsis it was heading for (two-body, from the state there), and so does its locked label. An escape has no
+  apoapsis, so nothing is said of one. It all goes a second after the release, or at once with the next grab or edit.
 - **Locked labels** (`locks.ts` pure, `lock-labels.ts` DOM; #224): a right click on an event or AN / DN marker (on a Mac also a
   two-finger click or Ctrl+click), "Lock label" in its popup, or L on the selected event or a focused row in Events pins its label
   to the screen. It never hides, stays put whatever the camera, the clock or the orbit does, and an arrow points at the

@@ -1,24 +1,32 @@
 /**
- * Planner mode: a full-window overlay over the 3D view (the side panels
- * already crowd the view, so the porkchop gets its own space), with three
- * tabs:
- *  - Transfer: porkchop heatmap with contours, readout by hover, tap or finger
- *    drag, a selected cell that stays selected; from the selection, launch
- *    timing and azimuth into a plane containing the departure asymptote, an
- *    inserted departure node, and refinement by the corrector.
+ * The planner: a window over the map (layout.ts addWindow), which stays live
+ * around it, with four tabs:
+ *  - Transfer: porkchop heatmap with contours, readout by hover or drag, a
+ *    selected cell that stays selected; from the selection, launch timing and
+ *    azimuth into a plane containing the departure asymptote, an inserted
+ *    departure node, and refinement by the corrector.
  *  - Target flyby: the corrector on any burn toward a closest-approach
  *    altitude at a chosen body (mid-course corrections, next leg).
  *  - Flyby chain: plausibility check of a body sequence, flown by "Use this chain".
  *  - Correct course: the next correction, from what is known of the flight now (course-ui.ts).
  * Everything it changes in the plan is an ordinary node (editor.replacePlan);
  * every closest approach it reports is measured in the scoring replay.
- * Layout: one column below ~860 px, chart beside the controls above it; no
- * fixed pixel widths; buttons at least 44 px tall; pointer events only.
+ *
+ * Each tab is a scrolling part (what to look at first, the rest below or
+ * folded away) over a footer that always shows: the numbers chosen and the
+ * button that puts them in the plan. The plan can change under an open
+ * planner: results say when they are for an earlier version of it (Stale), and
+ * the burn being refined is followed to its new place (nodes.ts followBurn).
+ *
+ * Keys: fields and the window's own buttons keep theirs; every other shortcut
+ * acts on the map, as it does from a docked panel. Escape leaves a field
+ * first, then closes the window.
  */
 import type { ChunkPool } from './chunk-pool';
 import { el, esc, fillBodySelect, formatMet } from './dom';
 import { errorCount, planErrors } from './mission-layer';
-import { addNode, addSeparation, splitAcrossSeparation } from './nodes';
+import { addNode, addSeparation, followBurn, splitAcrossSeparation } from './nodes';
+import type { FeatureWindow, Layout } from './layout';
 import { stageRows } from './vehicle';
 import { fmtTime, otherTime, parseTime, plannerDate, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import type { Editor } from './editor';
@@ -30,7 +38,7 @@ import { dvMagnitude, nodePrecision, nodesOf, removeNode } from './nodes';
 import { BODIES, type Ephemeris } from './physics';
 import { bodyRadius, convertText, distanceMode, fromCenter, fromSurface, onDistanceMode } from './units';
 import { Canceled, PlannerClient } from './planner-client';
-import { button, dateInput, field2, FlybyDistance, numIn, PassSidePicker, Progress, type ChainSide } from './planner-widgets';
+import { button, dateInput, field2, fold, foldNote, FlybyDistance, numIn, pane, PassSidePicker, Progress, Stale, type ChainSide } from './planner-widgets';
 import { CoursePane } from './course-ui';
 import { withAim, type Aim } from './aims';
 import { argMin, cellAt, colorRange, contour, contourLevels, field, monthTicks, porkchopRequest, QUANTITIES, transferType, viridis, vInfVector, type Grid, type Quantity } from './porkchop-view';
@@ -68,13 +76,15 @@ function stageTable(stages: StageReport[]): string {
     .join('')}</table>`;
 }
 
-function correctionSummary(r: Extract<FromPlanner, { type: 'correct' }>, body: string, want: number): string {
+/** The outcome in a line or two; what bears it out is folded away, unless something is wrong. `ms`: the whole wait. */
+function correctionSummary(r: Extract<FromPlanner, { type: 'correct' }>, body: string, want: number, applied: boolean, ms: number): string {
   const name = BODIES.find((b) => b.id === body)?.name ?? body;
-  if (!r.ok) return `<div class="pl-fail">${esc(convertText(r.message, body))}</div>${stageTable(r.stages)}`;
+  const more = (html: string) => `<details class="ui-fold"><summary>Details</summary>${html}${stageTable(r.stages)}<div class="hint">${(r.ms / 1000).toFixed(2)} s in the worker, ${(ms / 1000).toFixed(2)} s including ephemeris.${applied ? ' The pass is remembered: after the burn has fired, Correct course aims for it again.' : ''}</div></details>`;
+  if (!r.ok) return `<div class="pl-fail">${esc(convertText(r.message, body))}</div>${more('')}`;
+  const flown = asFlown(r.measured, r.onTarget, body, want);
   return (
-    `<div class="pl-ok">Burn designed: the exact flight passes ${esc(name)} at ${r.predicted !== null ? `<b>${esc(fromSurface(r.predicted, body))}</b>` : '—'} (requested ${esc(fromSurface(want, body))}); ${(r.ms / 1000).toFixed(2)} s in the worker.</div>` +
-    asFlown(r.measured, r.onTarget, body, want) +
-    stageTable(r.stages)
+    `<div class="pl-ok">Burn designed: the exact flight passes ${esc(name)} at ${r.predicted !== null ? `<b>${esc(fromSurface(r.predicted, body))}</b>` : '—'} (requested ${esc(fromSurface(want, body))}).${r.message.includes('not applied') ? ` ${esc(r.message)}` : ''}</div>` +
+    (r.onTarget ? more(flown) : flown + more(''))
   );
 }
 
@@ -102,10 +112,12 @@ class PorkchopChart {
   selected: number | null = null;
   private dpr = 1;
   private css = { w: 0, h: 0 };
-  private readonly pad = { l: 64, r: 12, t: 12, b: 44 };
+  private readonly pad = { l: 76, r: 8, t: 6, b: 38 };
 
   /** Touch: one-finger drag draws a zoom box instead of reading values (the mouse always can: drag vs click). */
   boxMode = false;
+  /** The box being drawn was given up (Escape), though the pointer is still down. */
+  private dropped = false;
   /** Zoom box being drawn, CSS px relative to the canvas. */
   private box: { x0: number; y0: number; x1: number; y1: number } | null = null;
   /** The selected transfer's exact dates, kept across zoom levels. */
@@ -130,6 +142,7 @@ class PorkchopChart {
     };
     this.canvas.addEventListener('pointerdown', (e) => {
       const p = local(e);
+      this.dropped = false;
       down = { x: p.x, y: p.y, type: e.pointerType, boxing: false };
       this.canvas.setPointerCapture(e.pointerId);
       if (e.pointerType !== 'mouse' && this.boxMode) return;
@@ -144,6 +157,7 @@ class PorkchopChart {
         const canBox = down.type !== 'touch' || this.boxMode;
         if (canBox && !down.boxing && Math.hypot(p.x - down.x, p.y - down.y) > 6) down.boxing = true;
         if (down.boxing) {
+          if (this.dropped) return;
           this.box = { x0: down.x, y0: down.y, x1: p.x, y1: p.y };
           this.draw();
           return;
@@ -161,6 +175,7 @@ class PorkchopChart {
       const d = down;
       down = null;
       if (!d) return;
+      if (d.boxing && !this.box) return;
       if (d.boxing && this.box) {
         const b = this.box;
         this.box = null;
@@ -184,6 +199,15 @@ class PorkchopChart {
         this.onProbe();
       }
     });
+  }
+
+  /** Give up the zoom box being drawn, if there is one. */
+  cancelBox(): boolean {
+    if (!this.box) return false;
+    this.box = null;
+    this.dropped = true;
+    this.draw();
+    return true;
   }
 
   select(k: number): void {
@@ -317,8 +341,10 @@ class PorkchopChart {
     const g = this.grid;
     ctx.font = '11px system-ui, sans-serif';
     if (!g || !this.image || !this.f) {
-      ctx.fillStyle = '#8592a3';
-      ctx.fillText('Choose bodies and dates, then Compute.', P.l + 12, P.t + 24);
+      ctx.fillStyle = '#a2a6ad';
+      ctx.textAlign = 'center';
+      ctx.fillText('Choose the bodies, then Compute.', P.l + pw / 2, P.t + ph / 2);
+      ctx.textAlign = 'left';
       return;
     }
     ctx.imageSmoothingEnabled = false;
@@ -328,7 +354,14 @@ class PorkchopChart {
     ctx.drawImage(this.image, P.l, P.t, pw, ph);
     const X = (ci: number) => P.l + (ci + 0.5) * sx;
     const Y = (cj: number) => P.t + ph - (cj + 0.5) * sy;
-    // Contours of the plotted quantity.
+    // Contours of the plotted quantity. A label that would land on another is left out.
+    const taken: { x: number; y: number }[] = [];
+    const th = contour(g.theta, g.nDep, g.nArr, Math.PI);
+    const mid = Math.floor(th.length / 8) * 4;
+    // (Near the right edge the Type labels go left of the line's middle.)
+    const tx = th.length ? Math.min(X(th[mid]) + 6, P.l + pw - 56) : 0;
+    const ty = th.length ? Y(th[mid + 1]) : 0;
+    if (th.length) for (const dy of [-10, 12]) taken.push({ x: tx + 10, y: ty + dy }, { x: tx + 34, y: ty + dy });
     ctx.lineWidth = 1;
     ctx.strokeStyle = 'rgba(255,255,255,0.55)';
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
@@ -342,11 +375,13 @@ class PorkchopChart {
       ctx.stroke();
       if (seg.length >= 4) {
         const m = Math.floor(seg.length / 8) * 4;
-        ctx.fillText(String(lv), X(seg[m]) + 2, Y(seg[m + 1]) - 2);
+        const x = X(seg[m]) + 2, y = Y(seg[m + 1]) - 2;
+        if (taken.some((q) => Math.abs(q.x - x) < 24 && Math.abs(q.y - y) < 14)) continue;
+        taken.push({ x, y });
+        ctx.fillText(String(lv), x, y);
       }
     }
     // Type I / II boundary (transfer angle 180 deg): dashed, labeled on both sides.
-    const th = contour(g.theta, g.nDep, g.nArr, Math.PI);
     ctx.save();
     ctx.setLineDash([6, 4]);
     ctx.strokeStyle = '#ff8a3d';
@@ -359,11 +394,15 @@ class PorkchopChart {
     ctx.stroke();
     ctx.restore();
     if (th.length) {
-      const m = Math.floor(th.length / 8) * 4;
       ctx.fillStyle = '#ff8a3d';
       ctx.font = '600 12px system-ui, sans-serif';
-      ctx.fillText('Type II ↑', X(th[m]) + 6, Y(th[m + 1]) - 6);
-      ctx.fillText('Type I ↓', X(th[m]) + 6, Y(th[m + 1]) + 16);
+      ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+      ctx.lineWidth = 3;
+      ctx.lineJoin = 'round';
+      ctx.strokeText('Type II ↑', tx, ty - 6);
+      ctx.strokeText('Type I ↓', tx, ty + 16);
+      ctx.fillText('Type II ↑', tx, ty - 6);
+      ctx.fillText('Type I ↓', tx, ty + 16);
     }
     // Axes with real dates.
     ctx.font = '11px system-ui, sans-serif';
@@ -384,7 +423,7 @@ class PorkchopChart {
       ctx.stroke();
       ctx.fillText(tk.label, x, P.t + ph + 17);
     }
-    ctx.fillText('Departure date', P.l + pw / 2, h - 8);
+    ctx.fillText('Departure date', P.l + pw / 2, h - 5);
     ctx.textAlign = 'right';
     for (const tk of monthTicks(t0y, t1y)) {
       const y = yOf(tk.t);
@@ -432,33 +471,45 @@ class PorkchopChart {
 
 // ---------------------------------------------------------------------------
 
-export class PlannerOverlay {
-  readonly root = el('div', { className: 'planner', role: 'dialog', ariaLabel: 'Transfer planner' });
+export class PlannerWindow {
+  private readonly win: FeatureWindow;
+  private shown = 'transfer';
   private readonly client: PlannerClient;
   private readonly tabs = new Map<string, { btn: HTMLButtonElement; pane: HTMLElement }>();
   private readonly progress: Progress;
   // Transfer tab.
-  private readonly depSel = el('select', { className: 'pl-input', title: 'Departure body' });
-  private readonly arrSel = el('select', { className: 'pl-input', title: 'Arrival body' });
+  private readonly depSel = el('select', { className: 'ui-input', title: 'Departure body' });
+  private readonly arrSel = el('select', { className: 'ui-input', title: 'Arrival body' });
   // Filled from the mission when the planner opens (suggestDates).
   private readonly depFrom = dateInput('Earliest departure', '2026-09-01');
   private readonly depTo = dateInput('Latest departure', '2026-12-31');
   private readonly arrFrom = dateInput('Earliest arrival', '2027-06-01');
   private readonly arrTo = dateInput('Latest arrival', '2027-11-01');
-  private readonly qSel = el('select', { className: 'pl-input', title: 'Quantity shown' });
+  private readonly qSel = el('select', { className: 'ui-input', title: 'Quantity shown' });
   private readonly chart: PorkchopChart;
+  /** The values under the pointer: one line under the chart. */
+  private readonly probe = el('div', { className: 'pl-probe' });
   private readonly readout = el('div', { className: 'pl-readout' });
   private readonly status = el('div', { className: 'pl-status' });
-  private readonly useBox = el('div', { className: 'pl-use' });
+  private readonly insertBtn = button('Insert departure burn', () => void this.insertDeparture(), 'primary');
+  /** What inserting does to the launch, or why it cannot. */
+  private readonly launchNote = el('div', { className: 'hint pl-launchnote' });
+  private readonly launchFold = fold('Launch');
+  private readonly datesFold = fold('Dates');
+  private readonly refineBox = el('div', { className: 'pl-refine' });
   private readonly incIn = numIn('Parking orbit inclination, deg', '', '0.1');
   private readonly opsBox = el('div', { className: 'pl-ops' });
   private readonly altIn = new FlybyDistance('500', () => this.departure?.body ?? this.arrSel.value);
   private readonly side = new PassSidePicker();
   private readonly result = el('div', { className: 'pl-result' });
+  private readonly stale = new Stale(this.result);
   private chosenOp: LaunchOpportunity | null = null;
   /** Zoom history: ranges shown before the current one ([0] is the computed original). */
   private zoomStack: Range4[] = [];
   private current: Range4 | null = null;
+  private readonly computeBtn = button('Compute', () => void this.compute(), 'primary');
+  private readonly minBtn = button('Select minimum', () => this.pickMin());
+  private readonly refineBtn = button('Refine', () => void this.refine(), 'primary');
   private readonly zoomBoxBtn = button('Zoom box', () => this.toggleBox(), 'pl-zoombox');
   private readonly zoomOutBtn = button('Zoom out', () => void this.zoomOut());
   private readonly zoomResetBtn = button('Reset zoom', () => void this.zoomReset());
@@ -467,23 +518,26 @@ export class PlannerOverlay {
   /** Mission, liftoff and start the transfer dates were last suggested for (re-suggested on open when it changes). */
   private suggestedFor = '';
   // Target tab.
-  private readonly tBurn = el('select', { className: 'pl-input', title: 'Burn to correct' });
-  private readonly tBody = el('select', { className: 'pl-input', title: 'Flyby body' });
+  private readonly tBurn = el('select', { className: 'ui-input', title: 'Burn to correct' });
+  private readonly tBody = el('select', { className: 'ui-input', title: 'Flyby body' });
   private readonly tAlt = new FlybyDistance('300', () => this.tBody.value);
   private readonly tSide = new PassSidePicker();
+  private readonly targetBtn = button('Target this flyby', () => void this.correct(Number(this.tBurn.value), this.tBody.value, this.tAlt.metersAlt(), this.tSide.theta(), null, this.tStale), 'primary');
   private readonly tResult = el('div', { className: 'pl-result' });
+  private readonly tStale = new Stale(this.tResult);
   // Chain tab.
   private readonly chainUi: ChainEditor;
   // Correct course tab.
   readonly course: CoursePane;
 
-  constructor(private readonly store: Store<AppState>, private readonly editor: Editor, eph: Ephemeris, private readonly pool: ChunkPool) {
+  constructor(private readonly store: Store<AppState>, private readonly editor: Editor, eph: Ephemeris, private readonly pool: ChunkPool, layout: Layout, /** Have the map show a burn just put in the plan. */ readonly showBurn: (i: number) => void) {
     this.client = new PlannerClient(eph, pool, (plan) => planningLevels(plan, bestEstimate(store.get())));
     this.chainUi = new ChainEditor(this, eph);
     this.course = new CoursePane(store, editor, {
       run: (job, ta, tb) => this.job(() => this.client.run(job, ta, tb, this.onProgress)),
       within: (p) => this.withinMission(p),
       refusal: (p) => this.refusal(p),
+      showBurn: (i) => this.showBurn(i),
       close: () => this.close(),
     });
     this.progress = new Progress(() => this.client.cancel());
@@ -497,17 +551,16 @@ export class PlannerOverlay {
     for (const q of QUANTITIES) this.qSel.append(el('option', { value: q.id, textContent: `${q.label} (${q.unit})` }));
     this.qSel.onchange = () => this.chart.quantity(this.qSel.value as Quantity);
     // Other bodies, other timescales: new dates for the pair.
-    this.depSel.addEventListener('change', () => this.suggestDates(false));
-    this.arrSel.addEventListener('change', () => this.suggestDates(false));
+    for (const sel of [this.depSel, this.arrSel]) sel.addEventListener('change', () => { this.resetChart(); this.suggestDates(false); });
 
-    const close = button('Close planner', () => this.close(), 'pl-close');
-    const head = el('div', { className: 'pl-head' }, el('div', { className: 'pl-title', textContent: 'Planner' }), el('div', { className: 'pl-tabs', role: 'tablist' }), close);
+    const tabs = el('div', { className: 'pl-tabs', role: 'tablist' });
     const body = el('div', { className: 'pl-body' });
-    this.root.append(head, this.progress.root, body);
+    const root = el('div', { className: 'pl-root' }, tabs, this.progress.root, body);
     const addTab = (id: string, label: string, pane: HTMLElement) => {
-      const btn = button(label, () => this.tab(id), 'pl-tab');
+      const btn = el('button', { className: 'pl-tab', type: 'button', textContent: label });
+      btn.onclick = () => this.tab(id);
       btn.setAttribute('role', 'tab');
-      head.querySelector('.pl-tabs')!.append(btn);
+      tabs.append(btn);
       pane.classList.add('pl-pane');
       body.append(pane);
       this.tabs.set(id, { btn, pane });
@@ -516,18 +569,29 @@ export class PlannerOverlay {
     addTab('target', 'Target flyby', this.targetPane());
     addTab('chain', 'Flyby chain', this.chainPane());
     addTab('course', 'Correct course', this.course.root);
-    this.root.addEventListener('keydown', (e) => {
-      e.stopPropagation();
-      if (e.key === 'Escape') this.close();
+    // A button pressed with the mouse gives the focus back to the window, so Space still means play; one reached with
+    // the keyboard keeps its own Space and Enter.
+    root.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('button, summary');
+      if (e.detail > 0 && b && !b.matches('.pl-grip') && b.contains(document.activeElement)) this.win.root.focus({ preventScroll: true });
     });
-    this.root.style.display = 'none';
-    document.body.append(this.root);
-    store.subscribe((s, p) => {
-      if (s.plan !== p.plan && this.isOpen) this.refreshTarget();
-      if (this.isOpen) this.course.changed(s, p);
+    root.addEventListener('keydown', (e) => {
+      if ((e.key === ' ' || e.key === 'Enter') && (e.target as HTMLElement).closest('button, summary')) e.stopPropagation();
     });
+    this.win = layout.addWindow('planner', 'Planner', root, {
+      size: { w: 460, h: 740 },
+      min: { w: 340, h: 300 },
+      escape: (e) => this.escape(e),
+      closed: () => this.chainUi.hide(),
+    });
+    this.win.root.classList.add('planner');
+    store.subscribe((s, p) => this.changed(s, p));
+    this.computeBtn.ariaLabel = 'Compute porkchop';
     this.zoomBoxBtn.setAttribute('aria-pressed', 'false');
     this.syncZoomUi();
+    this.showReadout();
+    this.syncUse();
+    this.refreshTarget();
     this.tab('transfer');
   }
 
@@ -537,7 +601,7 @@ export class PlannerOverlay {
   }
 
   get isOpen(): boolean {
-    return this.root.style.display !== 'none';
+    return this.win.isOpen;
   }
 
   /** Tests only (window.sendit.setExact): plan with flights without burn execution errors. */
@@ -546,29 +610,69 @@ export class PlannerOverlay {
   }
 
   open(tab = 'transfer', node: number | null = null): void {
-    this.root.style.display = '';
+    const was = this.isOpen;
+    this.win.open();
     this.refreshTarget();
-    const s = this.store.get();
-    const key = `${s.missionId}|${s.plan.epoch}|${s.plan.start.kind === 'state' ? s.plan.start.center : 'launch'}`;
-    if (key !== this.suggestedFor) {
-      this.suggestedFor = key;
-      this.suggestDates(true);
-    }
+    if (this.datesKey() !== this.suggestedFor) this.suggestDates(true);
+    if (!was) this.proposeLaunch(); // (Asked for again while open, e.g. on another tab: the launch chosen stays.)
     if (node !== null) this.tBurn.value = String(node);
     if (tab === 'course') this.course.reset(node);
     this.tab(tab);
     this.chart.draw();
   }
 
+  /** Where the window is on screen, while open. */
+  rect(): DOMRect | null {
+    return this.isOpen ? this.win.root.getBoundingClientRect() : null;
+  }
+
   close(): void {
-    this.root.style.display = 'none';
-    this.chainUi.hide();
+    this.win.close();
+  }
+
+  /** What the suggested dates depend on. */
+  private datesKey(): string {
+    const { missionId, plan } = this.store.get();
+    return `${missionId}|${plan.epoch}|${plan.start.kind === 'state' ? plan.start.center : 'launch'}`;
+  }
+
+  /** Escape in the window: a zoom box being drawn is given up, a text field is left, else the window closes. */
+  private escape(e: KeyboardEvent): void {
+    e.stopPropagation(); // not also the map's Escape (clear the selection)
+    if (this.chart.cancelBox()) return;
+    if ((e.target as HTMLElement).matches('input:not([type="range"], [type="checkbox"])')) this.win.root.focus({ preventScroll: true });
+    else this.close();
+  }
+
+  /** The plan or the clock changed: keep what is shown true, whoever changed it. */
+  private changed(s: AppState, p: AppState): void {
+    if (s.missionId !== p.missionId) {
+      this.resetChart();
+      this.tStale.clear();
+      if (this.isOpen) this.suggestDates(true);
+    } else if (s.plan !== p.plan) {
+      const at = this.departure && followBurn(p.plan.burns, s.plan.burns, this.departure.index);
+      if (this.departure) this.departure = at === null ? null : { ...this.departure, index: at };
+      const burn = this.tBurn.value === '' ? null : followBurn(p.plan.burns, s.plan.burns, Number(this.tBurn.value));
+      this.stale.check(s.plan);
+      this.tStale.check(s.plan);
+      this.chainUi.planChanged(s.plan);
+      if (this.isOpen) {
+        this.refreshTarget(burn);
+        this.syncUse();
+      }
+    }
+    this.course.changed(s, p, this.isOpen && this.shown === 'course');
+    if (!this.isOpen) return;
+    // The launch proposed follows the site, and whether the flight has begun. (Its own liftoff time does not matter.)
+    const site = (x: AppState) => `${x.missionId}|${launchOf(x.plan)?.site ?? x.plan.start.kind}|${x.now !== null}`;
+    if (site(s) !== site(p)) this.proposeLaunch();
   }
 
   private tab(id: string): void {
+    this.shown = id;
     for (const [k, t] of this.tabs) {
       t.pane.style.display = k === id ? '' : 'none';
-      t.btn.classList.toggle('active', k === id);
       t.btn.setAttribute('aria-selected', String(k === id));
     }
     if (id === 'transfer') this.chart.draw();
@@ -596,40 +700,70 @@ export class PlannerOverlay {
   // -- Transfer -------------------------------------------------------------
 
   private transferPane(): HTMLElement {
-    const form = el('div', { className: 'pl-form' },
-      el('div', { className: 'pl-pair' }, field2('From', this.depSel), field2('To', this.arrSel)),
+    const main = el('div', { className: 'pl-main' },
+      el('div', { className: 'pl-route' },
+        el('label', {}, el('span', { textContent: 'From' }), this.depSel),
+        el('label', {}, el('span', { textContent: 'to' }), this.arrSel),
+        this.computeBtn),
+      this.chart.root,
+      this.probe,
+      el('div', { className: 'pl-row pl-zoom' }, this.qSel, this.minBtn, this.zoomBoxBtn, this.zoomOutBtn, this.zoomResetBtn),
+      this.status, this.zoomNote);
+    this.datesFold.append(
       el('div', { className: 'pl-pair' }, field2('Depart from', this.depFrom), field2('to', this.depTo)),
       el('div', { className: 'pl-pair' }, field2('Arrive from', this.arrFrom), field2('to', this.arrTo)),
-      field2('Show', this.qSel),
-      el('div', { className: 'pl-row' }, button('Compute porkchop', () => void this.compute(), 'primary'), button('Select minimum', () => this.pickMin()), button('Suggest dates', () => this.suggestDates(true))),
-      this.status);
-    const legend = el('div', { className: 'hint' }, 'Color: viridis, dark = low (better). White lines: contours of the shown quantity. Orange dashed: 180° transfer angle, Type I below, Type II above. Faded cells are above the color range. Tap or drag on the chart to read values; release to select. Zoom: drag a box with the mouse, or turn on Zoom box and drag with a finger; each zoom recomputes the grid over the new dates.');
-    this.useBox.append(
-      el('div', { className: 'sub', textContent: 'Use this transfer' }),
-      field2('Parking inclination, deg', this.incIn),
-      this.opsBox,
-      el('div', { className: 'pl-row' }, button('Insert departure burn', () => void this.insertDeparture(), 'primary')),
-      el('div', { className: 'sub', textContent: 'Refine to a flyby (corrector, real N-body)' }),
-      el('div', { className: 'pl-pair' }, this.altIn.root, field2('Pass', this.side.select)), this.side.angleField,
-      el('div', { className: 'pl-row' }, button('Refine', () => void this.refine(), 'primary')),
-      this.result);
+      el('div', { className: 'pl-row' }, button('Suggest dates', () => this.suggestDates(true))));
+    for (const i of [this.depFrom, this.depTo, this.arrFrom, this.arrTo]) i.addEventListener('change', () => this.syncDates());
+    this.launchFold.append(field2('Parking inclination, deg', this.incIn), this.opsBox);
     this.incIn.addEventListener('change', () => this.proposeLaunch());
-    this.useBox.style.display = 'none';
-    return el('div', { className: 'pl-transfer' },
-      el('div', { className: 'pl-main' }, this.chart.root, el('div', { className: 'pl-row pl-zoom' }, this.zoomBoxBtn, this.zoomOutBtn, this.zoomResetBtn), this.zoomNote, legend),
-      el('div', { className: 'pl-side' }, form, this.readout, this.useBox));
+    const legend = fold('Reading the plot', el('div', { className: 'hint' }, 'Each point is a transfer: leave on the date across, arrive on the date up. Dark is low (better); white lines join equal values of the quantity shown; faded cells are above the color range. The orange dashed line is a 180° transfer: Type I below it, Type II above. Point to read values, click to choose a transfer, drag a box to zoom in: each zoom computes the new dates again.'));
+    this.refineBox.append(
+      this.altIn.root, field2('Pass', this.side.select), this.side.angleField, this.refineBtn);
+    return pane('pl-transfer', [main, el('div', { className: 'pl-side' }, this.datesFold, this.launchFold, legend)],
+      [el('div', { className: 'pl-use' }, this.readout, this.launchNote, this.insertBtn, this.refineBox, this.result)]);
+  }
+
+  /** Other bodies or another mission: the chart, and what was chosen on it, no longer apply. */
+  private resetChart(): void {
+    this.zoomStack = [];
+    this.current = null;
+    this.departure = null;
+    this.chart.selectedTimes = null;
+    this.chart.set(null, this.qSel.value as Quantity);
+    this.stale.clear();
+    this.syncZoomUi();
+    this.showReadout();
+    this.syncUse();
+  }
+
+  /** The footer's buttons follow the selection and what of it is in the plan. */
+  private syncUse(): void {
+    const sel = this.chart.selected !== null;
+    const inPlan = this.departure !== null;
+    this.minBtn.disabled = !this.chart.data;
+    this.launchFold.hidden = !sel;
+    this.launchNote.hidden = !sel || inPlan;
+    this.insertBtn.hidden = inPlan;
+    this.insertBtn.disabled = !sel || this.launchNote.classList.contains('pl-fail');
+    this.refineBox.hidden = !inPlan;
+  }
+
+  /** The dates in one line, for when they are folded away. */
+  private syncDates(): void {
+    const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const my = (v: string) => (v ? `${M[Number(v.slice(5, 7)) - 1]} ${v.slice(0, 4)}` : '?');
+    const range = (a: string, b: string) => (my(a) === my(b) ? my(a) : `${my(a)} – ${my(b)}`);
+    foldNote(this.datesFold, `${range(this.depFrom.value, this.depTo.value)}, arrive ${range(this.arrFrom.value, this.arrTo.value)}`);
   }
 
   private toggleBox(): void {
     this.chart.boxMode = !this.chart.boxMode;
     this.zoomBoxBtn.setAttribute('aria-pressed', String(this.chart.boxMode));
-    this.zoomBoxBtn.classList.toggle('active', this.chart.boxMode);
   }
 
   private syncZoomUi(note = ''): void {
-    this.zoomOutBtn.disabled = this.zoomStack.length === 0;
-    this.zoomResetBtn.disabled = this.zoomStack.length === 0;
-    this.zoomNote.textContent = note || (this.zoomStack.length ? `Zoom level ${this.zoomStack.length}.` : '');
+    this.zoomOutBtn.hidden = this.zoomResetBtn.hidden = this.zoomStack.length === 0;
+    this.zoomNote.textContent = note;
   }
 
   private setInputs(r: Range4): void {
@@ -637,6 +771,7 @@ export class PlannerOverlay {
     this.depTo.value = dayStr(r[1]);
     this.arrFrom.value = dayStr(r[2]);
     this.arrTo.value = dayStr(r[3]);
+    this.syncDates();
   }
 
   /**
@@ -647,6 +782,7 @@ export class PlannerOverlay {
    */
   private suggestDates(fromMission: boolean): void {
     const s = this.store.get();
+    this.suggestedFor = this.datesKey();
     const def = missionById(s.missionId)?.def ?? null;
     if (fromMission) {
       const tb = transferBodies(BODIES, def, s.plan);
@@ -666,6 +802,7 @@ export class PlannerOverlay {
     this.depTo.value = end(b);
     this.arrFrom.value = dayStr(c);
     this.arrTo.value = end(d);
+    this.syncDates();
     const name = (id: string) => BODIES.find((x) => x.id === id)?.name ?? id;
     const from = fromNow ? 'the current time' : 'liftoff';
     this.status.textContent = sug.window !== null
@@ -721,24 +858,24 @@ export class PlannerOverlay {
       this.zoomStack = [];
       this.chart.selectedTimes = null;
     }
+    const dep = this.depSel.value, arr = this.arrSel.value;
     const t0 = performance.now();
     this.status.textContent = 'Computing…';
     // The client pins ephemeris coverage for [a, d] and waits for it without blocking the page.
-    const r = await this.job(() => this.client.run({ type: 'porkchop', req: porkchopRequest(this.depSel.value, this.arrSel.value, a, b, c, d, 160, 160) }, a, d, this.onProgress));
-    if (!r) return;
+    const r = await this.job(() => this.client.run({ type: 'porkchop', req: porkchopRequest(dep, arr, a, b, c, d, 160, 160) }, a, d, this.onProgress));
+    if (!r || this.depSel.value !== dep || this.arrSel.value !== arr) return;
     const g: Grid = r.grid;
     this.current = [a, b, c, d];
     this.chart.set(g, this.qSel.value as Quantity);
     this.chart.restoreSelection();
-    if (!zoom || this.chart.selected === null) {
-      this.useBox.style.display = 'none';
-      this.departure = null;
-    }
+    if (!zoom || this.chart.selected === null) this.departure = null;
+    if (!zoom) this.stale.clear();
     const k = argMin(g.c3);
     const cellH = ((b - a) / (g.nDep - 1) / 3600);
     this.status.textContent = `${g.nDep} × ${g.nArr} transfers in ${r.ms.toFixed(0)} ms (${(performance.now() - t0).toFixed(0)} ms including ephemeris).` + (k >= 0 ? ` Minimum C3 ${(g.c3[k] / 1e6).toFixed(2)} km²/s², departing ${dayStr(g.depTimes[k % g.nDep])}.` : ' No solutions.') + (zoom ? ` Cells ${cellH < 24 ? `${cellH.toFixed(1)} h` : `${(cellH / 24).toFixed(2)} d`} apart.` : '');
     this.syncZoomUi();
     this.showReadout();
+    this.syncUse();
   }
 
   private pickMin(): void {
@@ -749,32 +886,31 @@ export class PlannerOverlay {
     this.chart.select(k);
   }
 
-  private cellText(k: number, title: string): string {
-    const g = this.chart.data!;
-    const i = k % g.nDep;
-    const j = (k - i) / g.nDep;
-    const ty = transferType(g.theta[k]);
-    if (!Number.isFinite(g.c3[k])) return `<div class="ro-title">${title}</div><div class="hint">No transfer for ${dayStr(g.depTimes[i])} → ${dayStr(g.arrTimes[j])}.</div>`;
-    const kv = (a: string, b: string) => `<div class="kv"><span>${a}</span><b>${b}</b></div>`;
-    return `<div class="ro-title">${title}</div>` +
-      kv('Depart → arrive', `${dayStr(g.depTimes[i])} → ${dayStr(g.arrTimes[j])}`) +
-      kv('Flight time', `${((g.arrTimes[j] - g.depTimes[i]) / DAY).toFixed(0)} d, Type ${ty}`) +
-      kv('C3', `${(g.c3[k] / 1e6).toFixed(2)} km²/s²`) +
-      kv('Arrival v∞', `${(g.vInfArr[k] / 1e3).toFixed(2)} km/s`) +
-      kv('Total Δv (from 200 km alt)', `${(g.dvTotal[k] / 1e3).toFixed(2)} km/s`) +
-      kv('Asymptote DLA / RLA', `${(g.dla[k] * DEG).toFixed(1)}° / ${(g.rla[k] * DEG).toFixed(1)}°`);
-  }
-
   private showReadout(): void {
     const g = this.chart.data;
-    if (!g) {
-      this.readout.innerHTML = '';
+    const cell = (k: number) => {
+      const i = k % g!.nDep;
+      const dep = g!.depTimes[i], arr = g!.arrTimes[(k - i) / g!.nDep];
+      return { dates: `${dayStr(dep)} → ${dayStr(arr)}`, flight: `${((arr - dep) / DAY).toFixed(0)} d`, ok: Number.isFinite(g!.c3[k]) };
+    };
+    const p = this.chart.probe;
+    if (g && p !== null) {
+      const c = cell(p);
+      this.probe.textContent = c.ok ? `${c.dates}, ${c.flight}: C3 ${(g.c3[p] / 1e6).toFixed(1)} km²/s², Δv ${(g.dvTotal[p] / 1e3).toFixed(2)} km/s` : `${c.dates}: no transfer`;
+    } else this.probe.textContent = g ? 'Click to choose a transfer, drag a box to zoom in.' : '';
+    const k = this.chart.selected;
+    if (!g || k === null) {
+      this.readout.innerHTML = '<div class="hint">No transfer chosen yet.</div>';
       return;
     }
-    const parts: string[] = [];
-    if (this.chart.probe !== null && this.chart.probe !== this.chart.selected) parts.push(this.cellText(this.chart.probe, 'Under pointer'));
-    if (this.chart.selected !== null) parts.push(this.cellText(this.chart.selected, 'Selected transfer'));
-    this.readout.innerHTML = parts.join('') || '<div class="hint">Tap the chart to select a transfer, or use Select minimum.</div>';
+    const c = cell(k);
+    const stat = (name: string, v: string, unit: string, tip = '') => `<div class="pl-stat"${tip ? ` title="${tip}"` : ''}><span>${name}</span><b>${v}</b> <small>${unit}</small></div>`;
+    this.readout.innerHTML =
+      `<div class="pl-chosen"><span class="sr-only">Selected transfer </span><b>${c.dates}</b> <span>${c.flight}, Type ${transferType(g.theta[k])}</span></div><div class="pl-stats">` +
+      stat('C3', (g.c3[k] / 1e6).toFixed(2), 'km²/s²', 'Departure energy') +
+      stat('Total Δv', (g.dvTotal[k] / 1e3).toFixed(2), 'km/s', 'From a parking orbit at 200 km altitude') +
+      stat('Arrival v∞', (g.vInfArr[k] / 1e3).toFixed(2), 'km/s') +
+      stat('DLA / RLA', `${(g.dla[k] * DEG).toFixed(1)} / ${(g.rla[k] * DEG).toFixed(1)}`, '°', 'Declination and right ascension of the departure asymptote') + '</div>';
   }
 
   private selectCell(): void {
@@ -782,9 +918,8 @@ export class PlannerOverlay {
     const g = this.chart.data;
     const k = this.chart.selected;
     if (!g || k === null) return;
-    this.useBox.style.display = '';
     this.departure = null;
-    this.result.innerHTML = '';
+    this.stale.clear();
     const plan = this.store.get().plan;
     const l = launchOf(plan);
     if (l) {
@@ -804,33 +939,39 @@ export class PlannerOverlay {
 
   /** Launch timing and azimuth into a plane containing the departure asymptote, with the alternatives. */
   private proposeLaunch(): void {
-    const sel = this.selection();
-    const plan = this.store.get().plan;
-    const l = launchOf(plan);
     this.opsBox.replaceChildren();
     this.chosenOp = null;
+    const sel = this.selection();
+    if (sel) this.launchChoices(sel);
+    this.syncUse();
+  }
+
+  private launchChoices(sel: { tDep: number; vInf: [number, number, number]; dep: string }): void {
+    const s = this.store.get();
+    const l = launchOf(s.plan);
+    /** `note`: what goes with the insert button; `why`: the longer story, folded away. */
+    const say = (note: string, why: string, bad = false) => {
+      this.launchNote.textContent = note;
+      this.launchNote.className = bad ? 'pl-fail pl-launchnote' : 'hint pl-launchnote';
+      foldNote(this.launchFold, bad ? 'none fits' : this.chosenOp ? fmtDate(this.chosenOp.t) : 'stays as it is');
+      if (why) this.opsBox.append(el('div', { className: 'hint', textContent: why }));
+    };
     this.incIn.parentElement!.style.display = l ? '' : 'none';
-    if (!sel) return;
-    if (!l) {
-      this.opsBox.append(el('div', { className: 'hint', textContent: `The plan starts from a free orbit at ${fmtDate(plan.epoch)}; the departure burn will be placed on that orbit near ${fmtDate(sel.tDep)}. For a parking orbit that contains the asymptote, switch the start to a launch.` }));
-      return;
-    }
-    if (this.store.get().now !== null) {
-      this.opsBox.append(el('div', { className: 'hint', textContent: 'The flight has begun, so its launch cannot change: the departure burn will be placed on the current orbit.' }));
-      return;
-    }
-    if (sel.dep !== 'earth') {
-      this.opsBox.append(el('div', { className: 'hint', textContent: 'Launches are from Earth; this transfer departs elsewhere, so the burn will be placed on the plan\'s current orbit.' }));
-      return;
-    }
+    if (!l) return say(`The burn goes on the plan's orbit near ${fmtDate(sel.tDep)}.`, `The plan starts from a free orbit at ${fmtDate(s.plan.epoch)}. For a parking orbit that contains the departure asymptote, switch the start to a launch.`);
+    if (s.now !== null) return say('The burn goes on the current orbit.', 'The flight has begun, so its launch cannot change.');
+    if (sel.dep !== 'earth') return say('The burn goes on the plan\'s current orbit.', 'Launches are from Earth, and this transfer departs elsewhere.');
     const inc = Number(this.incIn.value);
     const ops = launchOpportunities(l.site, sel.vInf, sel.tDep, inc, sel.tDep - 2 * DAY, sel.tDep + DAY);
     if (ops.length === 0) {
-      this.opsBox.append(el('div', { className: 'pl-fail', textContent: `No launch from ${launchSite(l.site).name} reaches a ${inc.toFixed(1)}° plane containing this asymptote (declination ${(this.chart.data!.dla[this.chart.selected!] * DEG).toFixed(1)}°). Raise the inclination.` }));
-      return;
+      this.launchFold.open = true;
+      return say(`No launch from ${launchSite(l.site).name} reaches a ${inc.toFixed(1)}° plane containing this asymptote (declination ${(this.chart.data!.dla[this.chart.selected!] * DEG).toFixed(1)}°). Raise the inclination.`, '', true);
     }
-    const usable = ops.filter((o) => o.allowed && o.t < sel.tDep - 3 * 3600);
-    this.chosenOp = usable.at(-1) ?? null;
+    const inTime = (o: LaunchOpportunity) => o.t < sel.tDep - 3 * 3600;
+    this.chosenOp = ops.filter((o) => o.allowed && inTime(o)).at(-1) ?? null;
+    const note = () => {
+      if (this.chosenOp) say(`Moves liftoff to ${fmtDate(this.chosenOp.t)}.`, '');
+      else say('No launch fits before this departure: choose one under Launch.', '', true);
+    };
     const list = el('div', { className: 'pl-oplist', role: 'radiogroup', ariaLabel: 'Launch opportunities' });
     for (const o of ops) {
       const chosen = o === this.chosenOp;
@@ -838,7 +979,7 @@ export class PlannerOverlay {
         type: 'button',
         className: `pl-op${chosen ? ' chosen' : ''}${o.allowed ? '' : ' blocked'}`,
         disabled: !o.allowed,
-        innerHTML: `<b>${esc(fmtDate(o.t))}</b> <span>azimuth ${o.azimuthDeg.toFixed(2)}°</span> <span>${o.allowed ? (o.t < sel.tDep - 3 * 3600 ? `${((sel.tDep - o.t) / 3600).toFixed(1)} h before departure` : 'too late for this departure') : 'outside the range-safety corridor'}</span>`,
+        innerHTML: `<b>${esc(fmtDate(o.t))}</b> <span>azimuth ${o.azimuthDeg.toFixed(2)}°</span> <span>${o.allowed ? (inTime(o) ? `${((sel.tDep - o.t) / 3600).toFixed(1)} h before departure` : 'too late for this departure') : 'outside the range-safety corridor'}</span>`,
       });
       b.setAttribute('role', 'radio');
       b.setAttribute('aria-checked', String(chosen));
@@ -848,10 +989,13 @@ export class PlannerOverlay {
           x.classList.toggle('chosen', x === b);
           x.setAttribute('aria-checked', String(x === b));
         }
+        note();
+        this.syncUse();
       };
       list.append(b);
     }
-    this.opsBox.append(el('div', { className: 'hint', textContent: `Liftoffs from ${l.site} into a ${inc.toFixed(1)}° parking orbit whose plane contains the departure asymptote (two planes, each crossed once a day). Proposed: the last allowed one before departure.` }), list);
+    this.opsBox.append(el('div', { className: 'hint', textContent: `Liftoffs from ${launchSite(l.site).name} into a ${inc.toFixed(1)}° parking orbit whose plane contains the departure asymptote (two planes, each crossed once a day). Proposed: the last allowed one before departure.` }), list);
+    note();
   }
 
   private async insertDeparture(): Promise<void> {
@@ -860,7 +1004,7 @@ export class PlannerOverlay {
     const l = launchOf(this.store.get().plan);
     if (l && sel.dep === 'earth' && this.store.get().now === null) {
       if (!this.chosenOp) {
-        this.result.innerHTML = '<div class="pl-fail">Choose a launch opportunity first.</div>';
+        this.stale.show('<div class="pl-fail">Choose a launch opportunity first.</div>');
         return;
       }
       this.editor.setLaunch({ ...l, time: this.chosenOp.t, azimuthDeg: this.chosenOp.azimuthDeg });
@@ -871,6 +1015,8 @@ export class PlannerOverlay {
       return null;
     });
     if (!r) return;
+    // (The map is live while this runs.)
+    if (this.store.get().plan !== plan) return this.stale.show('<div class="pl-fail">Not inserted: the plan changed while the burn was being worked out. Insert it again.</div>');
     const planned = this.withinMission(r.plan);
     const refused = this.refusal(planned);
     if (refused) {
@@ -879,8 +1025,12 @@ export class PlannerOverlay {
     }
     this.editor.replacePlan(planned, r.index);
     this.departure = { index: r.index, tArr: sel.tArr, body: sel.arr };
-    this.result.innerHTML = `<div class="pl-ok">Inserted burn #${r.index + 1}: ${r.dv.toFixed(0)} m/s at ${esc(fmtDate(r.tImpulse))}${l ? `, after liftoff ${esc(fmtDate(this.store.get().plan.epoch))} at azimuth ${launchOf(this.store.get().plan)!.azimuthDeg.toFixed(2)}°` : ''}. It is a normal node: edit it freely. A Lambert guess flown with a real engine misses by millions of km; Refine fixes that.</div>` + (r.warning ? `<div class="pl-fail">${esc(r.warning)}</div>` : '');
-    if (r.split) this.offerSplit(this.result, this.withinMission(r.split.plan), (p) => { this.departure = { index: r.split!.first, tArr: sel.tArr, body: sel.arr }; void p; });
+    this.suggestedFor = this.datesKey(); // moving the liftoff is this transfer's own doing: keep its dates
+    this.syncUse();
+    this.showBurn(r.index);
+    this.result.innerHTML = `<div class="pl-ok">Inserted burn #${r.index + 1}: ${r.dv.toFixed(0)} m/s at ${esc(fmtDate(r.tImpulse))}${l ? `, after liftoff ${esc(fmtDate(this.store.get().plan.epoch))}` : ''}. Flown as it is, it misses by millions of km: Refine aims it.</div>` + (r.warning ? `<div class="pl-fail">${esc(r.warning)}</div>` : '');
+    if (r.split) this.offerSplit(this.stale, this.withinMission(r.split.plan), () => { this.departure = { index: r.split!.first, tArr: sel.tArr, body: sel.arr }; this.syncUse(); });
+    this.stale.of(this.store.get().plan);
   }
 
   /** The first validation problem of a plan (plan layer, with the ascent's staging), or null. */
@@ -891,33 +1041,42 @@ export class PlannerOverlay {
   }
 
   /** "Split across a separation": a button that applies the split plan (validated first). */
-  private offerSplit(out: HTMLElement, plan: MissionPlan, after: (p: MissionPlan) => void): void {
+  private offerSplit(stale: Stale, plan: MissionPlan, after: () => void): void {
+    const out = stale.out;
+    const from = this.store.get().plan;
     const why = this.refusal(plan);
     if (why) {
       out.append(el('div', { className: 'pl-fail', textContent: `A split across a separation would not be valid either (${why}).` }));
       return;
     }
-    const b = el('button', { className: 'btn primary split-btn', type: 'button', textContent: '✂ Split across a separation (the next stage finishes)' });
-    b.onclick = () => {
+    const b = button('✂ Split across a separation (the next stage finishes)', () => {
+      if (this.store.get().plan !== from) {
+        out.append(el('div', { className: 'pl-fail', textContent: 'Not split: the plan has changed since.' }));
+        return;
+      }
       this.editor.replacePlan(plan, null);
-      after(plan);
+      after();
+      stale.of(this.store.get().plan);
       b.disabled = true;
       out.append(el('div', { className: 'pl-ok', textContent: 'Split: the stage burns what it has, separates one second after cutoff, and the next stage flies the rest in the same direction. Refine the first burn to aim it again.' }));
-    };
+    }, 'split-btn');
     out.append(b);
   }
 
   private async refine(): Promise<void> {
     const d = this.departure;
     if (!d) {
-      this.result.innerHTML += '<div class="pl-fail">Insert the departure burn first.</div>';
+      this.stale.show('<div class="pl-fail">Insert the departure burn first.</div>');
       return;
     }
-    await this.correct(d.index, d.body, this.altIn.metersAlt(), this.side.theta(), d.tArr, this.result);
+    await this.correct(d.index, d.body, this.altIn.metersAlt(), this.side.theta(), d.tArr, this.stale);
   }
 
-  private async correct(burn: number, body: string, altitude: number, theta: number | null, tArr: number | null, out: HTMLElement): Promise<void> {
+  private async correct(burn: number, body: string, altitude: number, theta: number | null, tArr: number | null, stale: Stale): Promise<void> {
+    const out = stale.out;
+    stale.clear();
     const before = this.store.get().plan;
+    delete out.dataset.ok;
     if (!before.burns[burn]) {
       out.innerHTML = '<div class="pl-fail">No such burn.</div>';
       return;
@@ -956,19 +1115,20 @@ export class PlannerOverlay {
       if (why) { r.ok = false; r.message = `The corrected burn was not applied: the plan would not be valid (${why}).`; }
       else { this.editor.replacePlan(p, burn, r.measured ? withAim(this.store.get().aims, { body, altitude, theta: r.side, t: r.measured.t }) : undefined); applied = p; }
     } else if (r.ok) r.message += ' (not applied: the plan changed while the corrector ran)';
-    out.innerHTML = correctionSummary(r, body, altitude) + `<div class="hint">Total ${((performance.now() - t0) / 1000).toFixed(2)} s including ephemeris.</div>`;
-    if (applied) out.append(el('div', { className: 'hint', textContent: 'The pass is remembered: after the burn has fired, Correct course aims for it again.' }));
+    out.innerHTML = correctionSummary(r, body, altitude, !!applied, performance.now() - t0);
+    if (applied) this.showBurn(burn);
     out.dataset.measured = r.measured ? String(r.measured.altitude) : '';
     // ok: on target as flown (#171). A burn designed for the exact flight that misses as flown is applied, not ok.
     out.dataset.ok = String(r.ok && !!applied && r.onTarget);
     out.dataset.applied = String(!!applied);
+    stale.of(this.store.get().plan, burn, (b) => void this.correct(b, body, altitude, theta, tArr, stale));
     // The stage that fires it cannot complete the corrected burn: say so and offer the split.
     const info = applied ? nodesOf(applied)[burn] : undefined;
     if (applied && info?.short) {
       const rows = stageRows(applied);
       const sp = splitAcrossSeparation(applied, burn);
       out.append(el('div', { className: 'pl-fail', textContent: `${rows[info.stage]?.name ?? 'This stage'} runs dry before completing this burn${sp ? `: it has about ${sp.available.toFixed(0)} m/s of the ${(sp.available + sp.rest).toFixed(0)} m/s` : ''}.` }));
-      if (sp) this.offerSplit(out, this.withinMission(sp.plan), () => undefined);
+      if (sp) this.offerSplit(stale, this.withinMission(sp.plan), () => undefined);
     }
   }
 
@@ -981,22 +1141,23 @@ export class PlannerOverlay {
   // -- Target flyby ---------------------------------------------------------
 
   private targetPane(): HTMLElement {
-    return el('div', { className: 'pl-target' },
-      el('div', { className: 'pl-form' },
-        el('p', { className: 'blurb', textContent: 'Adjust one burn (direction, duration, start time) so the real N-body trajectory passes a body at the altitude you ask for. Earlier burns are not touched; later burns are ignored while correcting, so target an encounter before the next burn. No burn goes exactly as planned: once it has fired, use Correct course for what it missed by.' }),
-        field2('Burn', this.tBurn),
-        field2('Body', this.tBody),
-        el('div', { className: 'pl-pair' }, this.tAlt.root, field2('Pass', this.tSide.select)), this.tSide.angleField,
-        el('div', { className: 'pl-row' }, button('Target this flyby', () => void this.correct(Number(this.tBurn.value), this.tBody.value, this.tAlt.metersAlt(), this.tSide.theta(), null, this.tResult), 'primary'))),
-      this.tResult);
+    return pane('pl-target', [
+      field2('Burn', this.tBurn),
+      field2('Body', this.tBody),
+      el('div', { className: 'pl-pair' }, this.tAlt.root, field2('Pass', this.tSide.select)), this.tSide.angleField,
+      this.tResult,
+      fold('How this works', el('div', { className: 'hint', textContent: 'Adjusts one burn (direction, duration, start time) so the real N-body trajectory passes a body at the altitude you ask for. Earlier burns are not touched; later burns are ignored while correcting, so target an encounter before the next burn. No burn goes exactly as planned: once it has fired, use Correct course for what it missed by.' })),
+    ], [this.targetBtn]);
   }
 
-  private refreshTarget(): void {
+  /** The burns to choose from; `keep`: the one chosen, where it is now. */
+  private refreshTarget(burn: number | null = this.tBurn.value === '' ? null : Number(this.tBurn.value)): void {
     const plan: MissionPlan = this.store.get().plan;
-    const keep = this.tBurn.value;
+    const keep = burn === null ? '' : String(burn);
+    this.targetBtn.disabled = plan.burns.length === 0;
     this.tBurn.replaceChildren(...nodesOf(plan).map((x, i) => el('option', { value: String(i), textContent: `#${i + 1} ${fmtTime(x.node.t, 0)} · ${dvMagnitude(x.node.dv).toFixed(1)} m/s` })));
     if (plan.burns.length === 0) this.tBurn.append(el('option', { value: '', textContent: 'No burns in the plan', disabled: true }));
-    if (keep) this.tBurn.value = keep;
+    if (keep && plan.burns[Number(keep)]) this.tBurn.value = keep;
   }
 
   // -- Chain ----------------------------------------------------------------
@@ -1008,6 +1169,11 @@ export class PlannerOverlay {
   /** For ChainEditor: whether a planner job is running. */
   plannerBusy(): boolean {
     return this.client.busy;
+  }
+
+  /** For ChainEditor: the plan as it is now. */
+  plan(): MissionPlan {
+    return this.store.get().plan;
   }
 
   /** For ChainEditor: hold the page's ephemeris over a span, for its plots. */
@@ -1058,7 +1224,8 @@ export class PlannerOverlay {
     if (late >= 0) return show('failed', `<div class="pl-fail">The plan already has burn #${late + 1} at or after the departure (${esc(fmtDate(tDep))}); remove it (and any later burns) first.</div>`);
     let work = start;
     let applied = 0;
-    let lastIndex: number | null = null;
+    /** The departure burn: the one to look at, and to fly, first. */
+    let first: number | null = null;
     let aims: readonly Aim[] = [];
     /** Stop: apply what succeeded (unless canceled or the plan changed), then report. */
     const finish = (state: 'done' | 'failed' | 'canceled', note: string) => {
@@ -1067,8 +1234,9 @@ export class PlannerOverlay {
       else if (applied === 0) tail += '<div class="hint">Nothing was applied; the plan is unchanged.</div>';
       else if (this.store.get().plan !== start) tail += '<div class="pl-fail">Not applied: the plan changed while the chain was being flown.</div>';
       else {
-        this.editor.replacePlan(work, lastIndex, aims);
-        tail += `<div class="pl-ok">Applied ${applied === steps.length ? 'every leg' : `legs 1 to ${applied}`}: ordinary nodes, edit them freely. Now fly it: play to the departure burn and fire it. No burn goes exactly as planned, so when tracking has found out how it went, use Correct course. The passes of this chain are remembered there.</div>`;
+        this.editor.replacePlan(work, first, aims);
+        if (first !== null) this.showBurn(first);
+        tail += `<div class="pl-ok">Applied ${applied === steps.length ? 'every leg' : `legs 1 to ${applied}`} as ordinary nodes. Play to the departure burn and fire it. When tracking has found out how it went, use Correct course: it remembers the passes of this chain.</div>`;
       }
       show(state, tail);
     };
@@ -1102,6 +1270,7 @@ export class PlannerOverlay {
       legRow(steps[0], false, `departure burn: ${esc(why0 ? `the plan would not be valid (${why0})` : dep.warning ?? 'the stage runs dry')}.`);
       return finish('failed', '');
     }
+    first = dep.index;
     let burn = dep.index;
     let prev: number | null = null;
     for (const s of steps) {
@@ -1136,9 +1305,7 @@ export class PlannerOverlay {
         dropLeg();
         return finish('failed', '');
       }
-      const lastBase: number | null = lastIndex;
       work = next;
-      lastIndex = b;
       const meas = r.measured;
       if (s.leg === 1) {
         // Drop a lower stage a day after the departure, so the spacecraft's own small engine fires what follows.
@@ -1150,12 +1317,11 @@ export class PlannerOverlay {
       }
       // Less than the engine can do accurately is no burn: the player's corrections cover it.
       const tiny = s.leg > 1 && dvMagnitude(info!.node.dv) < 2 * nodePrecision(next, info!).along;
-      if (tiny) { work = removeNode(work, b); lastIndex = lastBase; }
+      if (tiny) work = removeNode(work, b);
       const text = `closest approach <b>${esc(fromSurface(meas.altitude, s.body))}</b> (asked ${esc(fromSurface(s.altitude, s.body))}) at ${esc(fmtDate(meas.t))}; ${tiny ? 'no burn needed' : `burn #${b + 1} ${dvMagnitude(info!.node.dv).toFixed(1)} m/s`}${meas.impact ? '; <b class="bad">enters the atmosphere or impacts</b>' : ''}`;
       if (!r.onTarget) {
         legRow(s, false, `${text}: not on target`);
         dropLeg();
-        lastIndex = lastBase;
         return finish('failed', '');
       }
       aims = withAim(aims, { body: s.body, altitude: s.altitude, theta: r.side, t: meas.t });

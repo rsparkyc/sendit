@@ -525,6 +525,26 @@ export function elementsFromState(mu: number, radius: number, pole: readonly num
   return { periAlt: o.rp - radius, apoAlt: o.ra - radius, incDeg: o.incDeg };
 }
 
+/**
+ * Where burn `i` of a plan is in an edited version of that plan, or null when it is gone. A burn left alone is
+ * found wherever it moved to; one edited (a drag on the map) is the only one that changed, or still overlaps its
+ * old burn time.
+ */
+export function followBurn(before: readonly PlanBurn[], after: readonly PlanBurn[], i: number): number | null {
+  const was = before[i];
+  if (!was) return null;
+  // (An edit to an earlier burn changes the mass this one starts with, so its length, but not its node: center and direction.)
+  const same = (a: PlanBurn, b: PlanBurn) => Math.abs(a.start + a.duration / 2 - b.start - b.duration / 2) < 1e-3 && a.engine === b.engine && a.direction.every((v, k) => Math.abs(v - b.direction[k]) < 1e-9);
+  const now = after.findIndex((b) => same(b, was));
+  if (now >= 0) return now;
+  if (after.length === before.length) {
+    const changed = after.flatMap((b, j) => (before.some((o) => same(o, b)) ? [] : [j]));
+    return changed.length === 1 ? changed[0] : i;
+  }
+  const j = after.findIndex((b) => b.start < was.start + was.duration && was.start < b.start + b.duration);
+  return j >= 0 ? j : null;
+}
+
 // ---------------------------------------------------------------------------
 // Splitting a burn its stage cannot complete (planner and targeting).
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makePlan, PHYSICS_MODEL, validatePlan, type MissionPlan } from './mission-layer';
-import { addNode, budget, burnToNode, disableNode, elementsFromState, enableNode, G0, nodesOf, nodeToBurn, removeNode, setSpacecraft, stateFromElements, updateNode, type ManeuverNode } from './nodes';
+import { addNode, budget, burnToNode, disableNode, elementsFromState, enableNode, followBurn, G0, nodesOf, nodeToBurn, removeNode, setSpacecraft, stateFromElements, updateNode, type ManeuverNode } from './nodes';
 
 const craft = { wetMass: 30000, dryMass: 12000, engines: [{ thrust: 200e3, isp: 450 }, { thrust: 2000, isp: 300 }] };
 const base: MissionPlan = makePlan({ data: '01234567', epoch: 0, duration: 86400, rtol: 1e-10, start: { kind: 'state', center: 'earth', state: [7e6, 0, 0, 0, 7546, 0] }, spacecraft: craft, burns: [] });
@@ -113,5 +113,25 @@ describe('orbit elements for free starts', () => {
     expect(e.periAlt).toBeCloseTo(300e3, 0);
     expect(e.apoAlt).toBeCloseTo(35786e3, -1);
     expect(e.incDeg).toBeCloseTo(27, 9);
+  });
+});
+
+describe('followBurn', () => {
+  const plan = (ts: number[]) => ts.reduce((p, t) => addNode(p, node(t, [50, 0, 0])).plan, base);
+  const three = plan([1000, 20000, 40000]);
+  it('finds an untouched burn wherever it moved to', () => {
+    expect(followBurn(three.burns, addNode(three, node(500, [5, 0, 0])).plan.burns, 1)).toBe(2);
+    expect(followBurn(three.burns, removeNode(three, 0).burns, 1)).toBe(0);
+  });
+  it('is null when the burn was removed', () => {
+    expect(followBurn(three.burns, removeNode(three, 1).burns, 1)).toBeNull();
+    expect(followBurn(three.burns, [], 0)).toBeNull();
+    expect(followBurn(three.burns, three.burns, 7)).toBeNull();
+  });
+  it('follows the edited burn, also when it moved past another', () => {
+    expect(followBurn(three.burns, updateNode(three, 1, { dv: [80, 1, 0] }).plan.burns, 1)).toBe(1);
+    expect(followBurn(three.burns, updateNode(three, 1, { t: 60000 }).plan.burns, 1)).toBe(2);
+    // The others stay themselves.
+    expect(followBurn(three.burns, updateNode(three, 1, { t: 60000 }).plan.burns, 2)).toBe(1);
   });
 });

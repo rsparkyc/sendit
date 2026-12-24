@@ -270,8 +270,8 @@ export function flybySvg(f: FlybyReport, mu: number, name: string, size = 260): 
   const [ox, oy] = outPts[outPts.length - 1].split(',').map(Number);
   out.push(`<line x1="${fx(ix)}" y1="${fx(iy)}" x2="${fx(ix + dIn[0] * L)}" y2="${fx(iy - dIn[1] * L)}" stroke="#ddd" stroke-width="2" marker-end="url(#ah-${esc(f.body)})"/>`);
   out.push(`<line x1="${fx(ox - dOut[0] * L)}" y1="${fx(oy + dOut[1] * L)}" x2="${fx(ox)}" y2="${fx(oy)}" stroke="#ddd" stroke-width="2" marker-end="url(#ah-${esc(f.body)})"/>`);
-  out.push(`<text x="${fx(ix + 4)}" y="${fx(iy - 6)}" class="lbl">v∞ in ${(f.vInfInMag / 1e3).toFixed(2)} km/s</text>`);
-  out.push(`<text x="${fx(Math.min(ox, size - 120))}" y="${fx(Math.max(oy + 16, 14))}" class="lbl">v∞ out ${(f.vInfOutMag / 1e3).toFixed(2)} km/s</text>`);
+  out.push(`<text x="${fx(Math.max(6, Math.min(ix + 4, size - 120)))}" y="${fx(iy - 6)}" class="lbl">v∞ in ${(f.vInfInMag / 1e3).toFixed(2)} km/s</text>`);
+  out.push(`<text x="${fx(Math.max(6, Math.min(ox, size - 120)))}" y="${fx(Math.max(oy + 16, 14))}" class="lbl">v∞ out ${(f.vInfOutMag / 1e3).toFixed(2)} km/s</text>`);
   out.push(`<text x="8" y="${size - 8}" class="lbl">Turn ${(f.turnAngle * DEG).toFixed(1)}°</text>`);
   out.push('</svg>');
   return out.join('');
