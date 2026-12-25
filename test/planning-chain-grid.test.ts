@@ -5,7 +5,7 @@ import { realEphemeris } from './helpers/real-world';
 import { J2000_BODIES } from '../src/physics/solar-system';
 import { utcToTdb } from '../src/planning/bodies';
 import { evaluateChain, type LegSpec } from '../src/planning/flyby';
-import { ChainSolver, cheapestCell, dayTime, GridJob, moveStop, nearestWithinBudget, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type Chain, type ChainSpec, type GridWindow, type LegGrid, type ReturnTimes } from '../src/planning/chain-grid';
+import { ChainSolver, cheapestCell, dayTime, GridJob, lineFlyby, moveStop, nearestWithinBudget, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type Chain, type ChainSpec, type GridWindow, type LegGrid, type ReturnTimes } from '../src/planning/chain-grid';
 
 const DAY = 86400;
 const MIN = 5 * DAY;
@@ -56,6 +56,14 @@ describe('chain coupling', () => {
     const two = [false, true, true, false];
     const u = retime([0, 100, 200, 300, 400].map((d) => d * DAY), two, year);
     expect(days(setDeparture(u, two, 3, 840 * DAY, MIN, year))).toEqual([0, 110, 475, 840, 940]);
+  });
+
+  it('each plot has the free-flyby line of the flyby its leg leaves, the first leg of the one it reaches', () => {
+    expect([0, 1, 2].map((k) => lineFlyby(plain, k))).toEqual([1, 1, 2]);
+    expect(lineFlyby([false], 0)).toBeNull();
+    // Into a resonant return every flyby is free.
+    expect(lineFlyby([false, true, false], 0)).toBeNull();
+    expect(lineFlyby([false, true, false], 2)).toBe(2);
   });
 
   it('cheapest cell skips flybys that are too low; the nearest cell within budget is measured in days', () => {
@@ -172,7 +180,9 @@ describe.skipIf(!realEphemeris)('chain grids against evaluateChain', () => {
         expect(!!g.low[q]).toBe(low);
         const v = k === 0 ? Math.sqrt(e.c3) : e.flybys[k - 1].vInfOutMag;
         expect(Math.abs(g.vOut[q] - v)).toBeLessThan(res.some(Boolean) ? 0.5 : 0.01);
-        if (k > 0) expect(Math.abs(g.match[q] - e.flybys[k - 1].mismatch)).toBeLessThan(res.some(Boolean) ? 0.5 : 0.01);
+        const stop = lineFlyby(res, k);
+        if (stop === null) expect(g.match[q]).toBeNaN();
+        else expect(Math.abs(g.match[q] - e.flybys[stop - 1].mismatch)).toBeLessThan(res.some(Boolean) ? 0.5 : 0.01);
       }
     }
     console.log(`${seq.join('-')}: ${finite} cells compared, ${lows} with a low flyby`);
@@ -207,6 +217,10 @@ describe.skipIf(!realEphemeris)('chain grids against evaluateChain', () => {
     };
     const all = run(new ChainSolver(realEphemeris!, J2000_BODIES));
     const cut = run(new ChainSolver(realEphemeris!, J2000_BODIES, { from: day(2030, 1, 1), to }));
+    // Between cells too: solved for any dates in the range, nothing past it.
+    const x = cut.win.x0;
+    expect(cut.matchAt!(x, 200)).toBeCloseTo(cut.match[19 * cut.win.nx], 1);
+    expect(cut.matchAt!(x, 2000)).toBeNaN();
     let kept = 0;
     cut.total.forEach((v, q) => {
       if (Number.isNaN(v)) return;

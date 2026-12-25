@@ -228,3 +228,112 @@ for (const name of ['transfer', 'leg-1']) {
     await expect(box(page).getByRole('button', { name: 'Zoom out' })).toBeHidden();
   });
 }
+
+test('free flybys: the line is there in the default colors; the dot snaps to it, slides along it and goes back to whole days off it', async ({ page }) => {
+  const pl = await open(page, 'leg-1');
+  await pl.getByTitle('Stop 3 body').selectOption('mercury');
+  for (const [i, date] of [[1, '2030-01-12'], [2, '2030-06-21'], [3, '2030-11-04']] as const) {
+    await pl.getByTitle(`Stop ${i} date`).fill(date);
+    await pl.getByTitle(`Stop ${i} date`).blur();
+  }
+  await rested(page, 'leg-1');
+  const venus = pl.locator('.pl-legplot-card[data-leg="2"] .pl-leg-at');
+  await expect(venus).toContainText('Feasible with a periapsis burn of 1.1 m/s');
+  await expect(pl.locator('.pl-plot-key')).toContainText('Free flyby (no burn); faint: too low');
+  await pl.locator('.pl-plot-key').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  await frames(page, 3);
+  await page.screenshot({ path: `${SHOTS}/free-key.png` });
+  await canvasOf(page, 'leg-1').evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await frames(page, 3);
+  await page.screenshot({ path: `${SHOTS}/free-line.png` });
+  /** The stops' times, days from midnight TDB, and the places of leg k's line that can be flown, on the page. */
+  const days = () => page.evaluate(() => (window as any).sendit.planner.chainUi.stops.map((s: any) => s.t / 86400 - 0.5) as number[]);
+  const line = (k: number) => page.evaluate((k) => {
+    const { view, grid, picture } = (window as any).sendit.planner.chainUi.panels[k].plot;
+    const g = view.geom(), r = view.canvas.getBoundingClientRect();
+    const { seg } = picture.is.lines.at(-1);
+    const out: { x: number; y: number }[] = [];
+    for (let q = 0; q < seg.length; q += 4) out.push({ x: r.left + g.px(grid.win.x0 + seg[q] * grid.win.sx), y: r.top + g.py(grid.win.y0 + seg[q + 1] * grid.win.sy) });
+    return out;
+  }, k);
+  const part = (v: number) => Math.abs(v - Math.round(v));
+  const isWhole = (d: number[]) => Math.max(...d.map(part)) < 1e-6;
+  expect(isWhole(await days())).toBe(true);
+
+  // A small drag puts the dot on the line.
+  const dotAt = async (k: number) => (await plotState(page, `leg-${k}`)).dot!;
+  const from = await dotAt(1);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 3, from.y, { steps: 3 });
+  await expect(venus).toContainText('a free (ballistic) flyby');
+  // Along the line it stays on it, at other altitudes.
+  const near = (await line(0)).filter((p) => Math.hypot(p.x - from.x, p.y - from.y) < 60).sort((a, b) => a.x - b.x);
+  expect(near.length).toBeGreaterThan(5);
+  const alts = new Set<string>();
+  for (const p of near) {
+    await page.mouse.move(p.x, p.y);
+    await frames(page, 2);
+    const text = await venus.innerText();
+    expect(text).toContain('a free (ballistic) flyby');
+    alts.add(/Passes at ([\d,]+ km)/.exec(text)![1]);
+  }
+  expect(alts.size).toBeGreaterThan(near.length / 2);
+  await page.mouse.up();
+  await rested(page, 'leg-1');
+  const snapped = await days();
+  expect(isWhole(snapped)).toBe(false);
+  await page.mouse.move(near[0].x, near[0].y - 60);
+  await page.screenshot({ path: `${SHOTS}/free-snapped.png` });
+
+  // The worker's chain, which "Use this chain" flies, is at exactly these times; its burn is nil.
+  await page.waitForFunction(() => {
+    const ui = (window as any).sendit.planner.chainUi;
+    return !ui.busy && ui.last?.times.every((t: number, i: number) => t === ui.stops[i].t);
+  });
+  await expect(pl.locator('.pl-flyby-card[data-body="venus"]')).toHaveAttribute('data-verdict', 'ok');
+  expect(await page.evaluate(() => (window as any).sendit.planner.chainUi.last.result.flybys[0].periapsisDv)).toBeLessThan(0.01);
+
+  // An arrow key takes a step to whole days, and Undo comes back to the part of a day.
+  await dotOf(page, 'leg-1').focus();
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(async () => isWhole(await days())).toBe(true);
+  await pl.getByRole('button', { name: 'Undo the last change' }).click();
+  await rested(page, 'leg-1');
+  expect(await days()).toEqual(snapped);
+
+  // Pointing at the line says what a click there does, and the click does it.
+  await canvasOf(page, 'leg-2').evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await frames(page, 3);
+  const s2 = await plotState(page, 'leg-2');
+  const there = (await line(1)).filter((p) => Math.hypot(p.x - s2.dot!.x, p.y - s2.dot!.y) > 30 && p.x > s2.area.x + 40 && p.x < s2.area.x + s2.area.w - 40 && p.y > s2.area.y + 40 && p.y < s2.area.y + s2.area.h - 40)
+    .sort((a, b) => Math.hypot(a.x - s2.dot!.x, a.y - s2.dot!.y) - Math.hypot(b.x - s2.dot!.x, b.y - s2.dot!.y))[0];
+  await page.mouse.move(there.x + 2, there.y + 2);
+  await frames(page, 2);
+  const tip = page.locator('.pl-plot[data-plot="leg-2"] .pl-tip');
+  const alt = /Free flyby of Venus, passes at ([\d,]+ km)/.exec(await tip.innerText())![1];
+  await page.screenshot({ path: `${SHOTS}/free-hover.png` });
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(venus).toContainText('a free (ballistic) flyby');
+  await expect(venus).toContainText(`Passes at ${alt}`);
+
+  // Dragged off the line, every date is a whole day again.
+  await rested(page, 'leg-2');
+  const at = await dotAt(2);
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  const lines = await line(1);
+  const off = [[60, 0], [-60, 0], [0, 60], [0, -60], [45, 45], [-45, -45], [45, -45], [-45, 45]].map(([x, y]) => ({ x: at.x + x, y: at.y + y }))
+    .find((p) => p.x > s2.area.x && p.x < s2.area.x + s2.area.w && p.y > s2.area.y && p.y < s2.area.y + s2.area.h && lines.every((q) => Math.hypot(p.x - q.x, p.y - q.y) > 20))!;
+  await page.mouse.move(off.x, off.y, { steps: 4 });
+  await page.mouse.up();
+  const end = await days();
+  expect([end[1], end[2]].map(part).every((v) => v < 1e-6), String(end)).toBe(true);
+
+  // With more flybys the key says which one each plot's line is about.
+  await pl.getByRole('button', { name: 'Add Earth to the end of the chain' }).click();
+  await expect(pl.locator('.pl-plot-key')).toContainText('Free flyby (no burn) of Venus in legs 1 and 2, Mercury in leg 3; faint: too low');
+});
+
+const dotOf = (page: Page, name: string) => page.locator(`.pl-plot[data-plot="${name}"]`).getByRole('slider');

@@ -49,6 +49,15 @@ export function stretchedLeg(resonant: readonly boolean[], k: number): number {
   return p;
 }
 
+/**
+ * The stop whose flyby the free-flyby line in leg k's (0-based) plot is about: the one the leg leaves, or for the first
+ * leg, which leaves from the launch, the one it reaches. Null without one: a chain with no flyby, or a first leg
+ * into a resonant return, which leaves as fast as the leg came in whatever the dates.
+ */
+export function lineFlyby(resonant: readonly boolean[], k: number): number | null {
+  return k > 0 ? k : resonant.length > 1 && !resonant[1] ? 1 : null;
+}
+
 /** Stop times from the first one and each leg's flight time; resonant legs end when their body is back. */
 function build(t0: number, tofs: readonly number[], resonant: readonly boolean[], r: ReturnTimes): number[] {
   const t = [t0];
@@ -130,6 +139,8 @@ interface Part {
   cost: number;
   total: number;
   low: boolean;
+  /** For the rest of a chain: v-infinity leaving the stop it starts from, m/s. */
+  out?: number;
 }
 interface State extends Part {
   sol: Sol;
@@ -211,9 +222,9 @@ export class ChainSolver {
     }
   }
 
-  /** evaluateChain with the remembered body states. */
-  chain(c: ChainSpec, times: readonly number[]): ChainResult {
-    return evaluateChain(this.cached, this.bodies, c.seq, times, { legs: c.legs });
+  /** evaluateChain with the remembered body states (or without, for dates that will not be asked for again). */
+  chain(c: ChainSpec, times: readonly number[], remember = true): ChainResult {
+    return evaluateChain(remember ? this.cached : this.source, this.bodies, c.seq, times, { legs: c.legs });
   }
 
   /** Roughly when a resonant leg leaving (dir 1) or ending (-1) at t has its other end. NaN when that is out of range. */
@@ -406,8 +417,10 @@ export interface LegGrid {
   low: Uint8Array;
   /** v-infinity leaving this leg's first body, m/s. */
   vOut: Float32Array;
-  /** v-infinity out minus in at that body, m/s; zero is a free flyby if the turn fits. NaN for the first leg. */
+  /** v-infinity out minus in at the plot's flyby (`lineFlyby`), m/s; zero is a free flyby if the turn fits. NaN without one. */
   match: Float32Array;
+  /** `match` solved for any departure and flight time, days, not only a cell's; NaN where there is no chain. */
+  matchAt?(x: number, y: number): number;
 }
 
 /**
@@ -426,10 +439,10 @@ export class GridJob {
   /** Rest of the chain from each option of a later leg, by leg and departure time (filled as cells ask). */
   private readonly tails: Map<number, { sol: Sol; rest: Part | null }[]>[];
 
-  constructor(solver: ChainSolver, c: ChainSpec, readonly times: readonly number[], readonly k: number, win: GridWindow, gm: ArrayLike<number>, opts: { minTof: number; parkingAltitude?: number }) {
+  constructor(private readonly solver: ChainSolver, private readonly c: ChainSpec, readonly times: readonly number[], readonly k: number, win: GridWindow, gm: ArrayLike<number>, private readonly opts: { minTof: number; parkingAltitude?: number }) {
     const n = win.nx * win.ny;
     const nan = () => new Float32Array(n).fill(NaN);
-    this.grid = { leg: k, win, total: nan(), low: new Uint8Array(n), vOut: nan(), match: nan() };
+    this.grid = { leg: k, win, total: nan(), low: new Uint8Array(n), vOut: nan(), match: nan(), matchAt: (x, y) => this.matchAt(x, y) };
     const u = (this.u = new Setup(solver, c, gm, opts.parkingAltitude ?? 200e3));
     if (u.resonant[k]) throw new Error('a resonant leg has a fixed flight time: no grid');
     this.tofs = tofsOf(times);
@@ -439,6 +452,18 @@ export class GridJob {
     for (let i = 0; i < this.p; i++) prefix = u.extend(prefix, i, times[i], times[i + 1]);
     this.prefix = prefix;
     this.earliest = k === 0 ? -Infinity : times[this.p] + opts.minTof;
+  }
+
+  private matchAt(x: number, y: number): number {
+    const { resonant, returns } = this.u;
+    const { minTof } = this.opts;
+    const stop = lineFlyby(resonant, this.k);
+    if (stop === null) return NaN;
+    const t = setFlightTime(setDeparture(this.times, resonant, this.k, dayTime(x), minTof, returns), resonant, this.k, y * DAY, minTof, returns);
+    const { from, to } = this.solver.range;
+    if (!(t[0] >= from && t[t.length - 1] <= to)) return NaN;
+    const r = this.solver.chain(this.c, t, false);
+    return r.ok ? r.flybys[stop - 1].mismatch : NaN;
   }
 
   /** Compute columns until done or `until()` says stop (checked after each). True when the grid is complete. */
@@ -455,6 +480,7 @@ export class GridJob {
     const u = this.u;
     const k = this.k;
     const x = dayTime(win.x0 + i * win.sx);
+    const ahead = k === 0 && lineFlyby(u.resonant, 0) !== null;
     let inc: readonly State[] | null = null;
     if (k > 0) {
       // Resonant legs just before this one move with its departure; the leg before them is stretched to fit.
@@ -477,6 +503,7 @@ export class GridJob {
             best = cost;
             total[c] = v + rest!.total;
             low[c] = rest!.low ? 1 : 0;
+            if (ahead) match[c] = rest!.out! - sol[7];
           }
           continue;
         }
@@ -522,7 +549,7 @@ export class GridJob {
       if (!o.rest) continue;
       const f = u.flyby(n, sol, o.sol);
       const cost = f.cost + o.rest.cost;
-      if (!best || cost < best.cost) best = { cost, total: f.total + o.rest.total, low: f.low || o.rest.low };
+      if (!best || cost < best.cost) best = { cost, total: f.total + o.rest.total, low: f.low || o.rest.low, out: o.sol[6] };
     }
     return best;
   }

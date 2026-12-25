@@ -23,12 +23,13 @@
  */
 import { cellAt, CHAIN_SPAN, chainFloor, chainPicture, cheapestInView, LEG_SPAN, NX, plotWindow, slideWindow, windowFor, windowView, type ColorMode, type PlotStyle, type Zoom } from './chain-plot';
 import { PLOT_HELP, PLOT_KEY, PorkchopPlot, type Landing, type PlotDot, type Preview } from './porkchop-plot';
+import { freeLine, snapToFree } from './free-flyby';
 import { snapStep, type PlotLimits, type PlotPoint, type PlotView } from './plot-zoom';
 import type { PlotPicture } from './porkchop-view';
 import { el, esc } from './dom';
 import { chainSvg, flybySvg, legReference, MIN_TOF_DAYS, nextDate, semiMajorAxis, tofRange, verdict, VERDICT_COLOR, VERDICT_TEXT, type PickBody } from './flyby-view';
 import { assetChunkRange, BODIES, BODY_DATA, type Ephemeris } from './physics';
-import { ChainSolver, dayTime, dropBadResonances, GridJob, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ChainResult, type ChainSpec, type GridWindow, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes } from './planning-layer';
+import { ChainSolver, dayTime, dropBadResonances, GridJob, lineFlyby, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ChainResult, type ChainSpec, type GridWindow, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes } from './planning-layer';
 import type { FromPlanner } from './protocol';
 import { stopDrag } from './stop-drag';
 import { calendarToTdb, DAY, tdbToCalendar } from './time';
@@ -90,7 +91,20 @@ const FAR = 1e9;
 const kms = (v: number) => (Number.isFinite(v) ? `${(v / 1e3).toFixed(2)} km/s` : '—');
 
 /** A stop: body and absolute encounter time (s TDB). */
-interface Stop { id: string; t: number }
+interface Stop {
+  id: string;
+  t: number;
+  /**
+   * The dot was snapped to a free flyby of this stop: `by` s of the flight time to stop `at` (0: of the launch date) are
+   * not whole days because of that. They go again when a dot of this flyby leaves the line.
+   */
+  free?: { at: number; by: number };
+}
+
+/** When something at stop `at` was `by` s earlier: that stop, and all after it with their flight times. */
+const earlier = (t: readonly number[], at: number, by: number) => t.map((x, i) => (i >= at ? x - by : x));
+/** Leg k's (0-based) dot for the stops' times. */
+const dotAt = (t: readonly number[], k: number): PlotPoint => ({ x: timeDay(t[k]), y: (t[k + 1] - t[k]) / DAY });
 
 function btn(text: string, onClick: () => void, cls = '', title = ''): HTMLButtonElement {
   const b = el('button', { className: `ui-btn ${cls}`, textContent: text, type: 'button', title: title || text, ariaLabel: title || text });
@@ -155,6 +169,8 @@ export class ChainEditor {
   private floor: number | null = null;
   /** The leg whose dot is being dragged: its axes stay put until the release. */
   private active = -1;
+  /** `whole` of that leg when the drag began. */
+  private rest: number[] = [];
   private history: { stops: Stop[]; legs: LegSpec[] }[] = [];
   private readonly solver: ChainSolver;
   /** Dates the plots cover (1950 to 2100): the ephemeris builds quickly only where the shipped checkpoints are. */
@@ -249,11 +265,11 @@ export class ChainEditor {
       chips,
       this.settings,
       this.key,
-      el('div', { className: 'hint', textContent: `Click a plot or drag its dot to set the dates. Drag a box, or ${PLOT_KEY} + scroll, to zoom.` }),
+      el('div', { className: 'hint', textContent: `Click a plot or drag its dot to set the dates; it snaps to the pink line, where the flyby needs no burn. Drag a box, or ${PLOT_KEY} + scroll, to zoom.` }),
       this.legsBox,
       el('div', { className: 'pl-chain-out' }, this.visual, this.result),
       fold('How this works',
-        el('div', { className: 'hint', textContent: `Pick the bodies in order (departure, flybys, arrival); drag a stop by its ⠿ handle to move it. Then move the dot in each leg's plot. Up and down changes that leg's flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby's date by making the leg before it longer or shorter. The dashed line marks the same arrival date. ${PLOT_HELP} A plot zoomed away from its dot comes back to it when the dot moves. The Zoom buttons under “Budget, colors and search” set all plots at once.` }),
+        el('div', { className: 'hint', textContent: `Pick the bodies in order (departure, flybys, arrival); drag a stop by its ⠿ handle to move it. Then move the dot in each leg's plot. Up and down changes that leg's flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby's date by making the leg before it longer or shorter. The dashed line marks the same arrival date. The pink line marks free flybys: speed in and out of the flyby are the same, so it needs no burn. Close to the line the dot snaps onto it, to a part of a day, so you can slide along it and choose by altitude or departure cost; the arrow keys go by whole days. The line is about the flyby its leg leaves from (in leg 1, the one it goes to). Where it is faint the flyby would be too low. ${PLOT_HELP} A plot zoomed away from its dot comes back to it when the dot moves. The Zoom buttons under “Budget, colors and search” set all plots at once.` }),
         el('div', { className: 'hint', textContent: '“Use this chain” inserts the burns the design needs and nothing else: the departure burn, refined to the first flyby at the chain\'s closest-approach altitude and pass side, then a burn two days after each flyby toward the next stop. No burn goes exactly as planned, so you will need corrections on the way: plan them one at a time as you fly, with Correct course. A leg that fails stops there; the legs before it are kept.' }),
         el('div', { className: 'hint', textContent: 'Plausibility check only: planet-center to planet-center Lambert legs (zero or more complete revolutions), and resonant returns to the same body modeled on the v∞ sphere (two-body arcs; the return date follows from the body). Deep-space maneuvers are not considered; refine any chain with Refine in the Transfer tab, and with “Aim for a flyby…” on a burn in the Burn window.' })),
     ], [this.useOut, this.status, this.sum,
@@ -278,9 +294,29 @@ export class ChainEditor {
   }
 
   private setTimes(t: readonly number[]): void {
+    const was = this.times;
     t.forEach((x, i) => {
       this.stops[i].t = x;
     });
+    // A flight time set to something else has no fraction from a snap any more; moved by whole days it still has.
+    const own = (a: readonly number[], i: number) => (i > 0 ? a[i] - a[i - 1] : a[0]);
+    for (const s of this.stops) {
+      if (!s.free) continue;
+      const days = (own(t, s.free.at) - own(was, s.free.at)) / DAY;
+      if (Math.abs(days - Math.round(days)) * DAY > 1e-3) delete s.free;
+    }
+  }
+
+  /** The stop whose free flybys leg k's (0-based) plot has a line for, or null. */
+  private lineStop(k: number): number | null {
+    return lineFlyby(resonantFlags(this.legs), k);
+  }
+
+  /** The stops' times without the part of a day that snapping to that line gave them. */
+  private whole(k: number): number[] {
+    const s = this.lineStop(k);
+    const free = s === null ? undefined : this.stops[s].free;
+    return free ? retime(earlier(this.times, free.at, free.by), resonantFlags(this.legs), this.returns()) : this.times;
   }
 
   /** Resonant legs' return dates: solved from the ephemeris, or a whole period (half) while that is still loading. */
@@ -311,11 +347,10 @@ export class ChainEditor {
     this.setTimes(this.timesWith(i - 1, t, null));
   }
 
-  /** The stops' times with leg k's (0-based) dot elsewhere; null leaves that axis alone. */
-  private timesWith(k: number, dep: number | null, tof: number | null): number[] {
+  /** The stops' times (or `t`) with leg k's (0-based) dot elsewhere; null leaves that axis alone. */
+  private timesWith(k: number, dep: number | null, tof: number | null, t: number[] = this.times): number[] {
     const resonant = resonantFlags(this.legs);
     const same = (a: number, b: number) => Math.abs(a - b) < 1e-3;
-    let t = this.times;
     if (dep !== null && !same(dep, t[k])) t = setDeparture(t, resonant, k, dep, MIN_TOF, this.returns());
     if (tof !== null && !same(tof, t[k + 1] - t[k])) t = setFlightTime(t, resonant, k, tof, MIN_TOF, this.returns());
     return t;
@@ -391,6 +426,7 @@ export class ChainEditor {
     const t = this.times;
     const tofs = t.slice(1).map((x, j) => x - t[j]);
     this.stops.splice(i, 1);
+    for (const s of this.stops) delete s.free;
     this.legs.splice(Math.max(0, i - 1), 1);
     if (i > 0 && i < this.stops.length) {
       // The merged leg starts at its Hohmann time; legs after it keep their flight times.
@@ -472,6 +508,7 @@ export class ChainEditor {
     });
     this.list.replaceChildren(...rows);
     this.active = -1;
+    this.renderKey();
     this.panels = this.legs.map((_, k) => this.legPanel(k + 1));
     this.legsBox.replaceChildren(...this.panels.map((p) => p.root));
     this.resetWindows();
@@ -518,8 +555,9 @@ export class ChainEditor {
       begin: () => {
         this.remember();
         this.active = k;
+        this.rest = this.whole(k);
       },
-      place: (p) => this.place(k, dayTime(p.x), p.y * DAY),
+      place: (p) => this.place(k, dayTime(p.x), p.y * DAY, p.off),
       end: (canceled) => {
         this.active = -1;
         if (canceled) this.takeBack();
@@ -529,7 +567,8 @@ export class ChainEditor {
         // Holding a key down is one change to undo.
         if (!repeat) this.remember();
         const step = KEY_DAYS[big ? 1 : 0] * DAY;
-        this.place(k, dx ? this.time(k) + dx * step : null, dy ? this.time(k + 1) - this.time(k) + dy * step : null);
+        const t = this.whole(k);
+        this.place(k, dx ? t[k] + dx * step : null, dy ? t[k + 1] - t[k] + dy * step : null);
       },
       moved: () => {
         this.syncZoom();
@@ -561,28 +600,54 @@ export class ChainEditor {
     };
   }
 
-  /** Move leg k's (0-based) dot; null leaves that axis alone. */
-  private place(k: number, dep: number | null, tof: number | null): void {
-    this.setTimes(this.timesWith(k, dep, tof));
+  /** Move leg k's (0-based) dot; null leaves that axis alone. `off`: the part of a day it is off whole days, on the free-flyby line. */
+  private place(k: number, dep: number | null, tof: number | null, off?: PlotPoint): void {
+    this.setTimes(this.timesWith(k, dep, tof, this.active === k ? this.rest : this.whole(k)));
+    const s = this.lineStop(k);
+    if (off && s !== null) this.stops[s].free = off.x ? { at: stretchedLeg(resonantFlags(this.legs), k) + 1, by: off.x * DAY } : { at: k + 1, by: off.y * DAY };
     this.moved();
   }
 
   /**
-   * Where leg k's dot lands for a point of its plot: on a whole day (whole days from where a drag began), and where
-   * the legs before it let it go.
+   * Where leg k's dot lands for a point of its plot: on the free-flyby line when that is near, else on a whole day (whole
+   * days from where a drag began), and where the legs before it let it go.
    */
   private snapDot(k: number, p: PlotPoint, from: PlotPoint | null): Landing | null {
-    const { x, y } = this.panels[k].plot!.view.view!;
-    const dep = snapStep(p.x, from?.x ?? 0, 1, x[0], x[1]);
-    const tof = snapStep(p.y, from?.y ?? 0, 1, Math.max(y[0], MIN_TOF_DAYS), y[1]);
+    const { view } = this.panels[k].plot!;
+    const { x, y } = view.view!;
+    const box: PlotView = { x, y: [Math.max(y[0], MIN_TOF_DAYS), y[1]] };
+    const rest = this.active === k ? this.rest : this.whole(k);
+    const anchor = from ? dotAt(rest, k) : { x: 0, y: 0 };
+    const free = this.snapFree(k, p, anchor, box, rest);
+    if (free) return { ...free, ok: true };
+    const dep = snapStep(p.x, anchor.x, 1, ...box.x);
+    const tof = snapStep(p.y, anchor.y, 1, ...box.y);
     if (Number.isNaN(dep) || Number.isNaN(tof)) return null;
-    const t = this.timesWith(k, dayTime(dep), tof * DAY);
-    return { x: timeDay(t[k]), y: (t[k + 1] - t[k]) / DAY, ok: true };
+    return { ...dotAt(this.timesWith(k, dayTime(dep), tof * DAY, rest), k), ok: true };
+  }
+
+  /** The free flyby near a point of leg k's plot, or null. */
+  private snapFree(k: number, p: PlotPoint, anchor: PlotPoint, box: PlotView, rest: number[]): PlotPoint & { off: PlotPoint } | null {
+    const { grid, view } = this.panels[k].plot!;
+    const stop = this.lineStop(k);
+    if (!grid || stop === null) return null;
+    const { w, h } = view.geom();
+    return snapToFree(p, {
+      grid, stop, anchor, box,
+      px: { x: w / (box.x[1] - box.x[0]), y: h / (view.view!.y[1] - view.view!.y[0]) },
+      chain: (q) => {
+        const t = this.timesWith(k, dayTime(q.x), q.y * DAY, rest);
+        const d = dotAt(t, k);
+        // (Moved by the shortest flight time of the leg before: the dot cannot be there.)
+        return Math.abs(d.x - q.x) + Math.abs(d.y - q.y) < 1e-6 ? this.local(t, false) : null;
+      },
+    });
   }
 
   /** The chain with leg k's dot at a place, worked out for just those dates (the grid's cells may be days apart). */
   private preview(k: number, p: PlotPoint): Preview {
-    const t = this.timesWith(k, dayTime(p.x), p.y * DAY);
+    const now = dotAt(this.times, k);
+    const t = p.x === now.x && p.y === now.y ? this.times : this.timesWith(k, dayTime(p.x), p.y * DAY, this.whole(k));
     const r = this.local(t);
     const rows = [`${Math.round(p.y)} days`];
     const title = `${dayStr(t[k])} → ${dayStr(t[k + 1])}`;
@@ -591,6 +656,9 @@ export class ChainEditor {
     const vOut = k === 0 ? Math.sqrt(r.c3) : r.flybys[k - 1].vInfOutMag;
     if (this.mode === 'leg' && Number.isFinite(vOut)) rows.push(`Leaves at v∞ ${kms(vOut)}`);
     if (!Number.isFinite(total)) return { title, rows: [...rows, 'No chain for these dates'] };
+    const stop = this.lineStop(k);
+    const f = stop === null ? null : r.flybys[stop - 1];
+    if (f && verdict(f) === 'ok') rows.push(`Free flyby of ${nameOf(f.body)}${f.rpPowered < FAR ? `, passes at ${fromSurface(f.rpPowered - f.radius, f.body)}` : ''}`);
     return { title, rows: [...rows, `Whole chain ${kms(total)}`], warn: flyable ? undefined : 'A flyby is too low' };
   }
 
@@ -598,7 +666,12 @@ export class ChainEditor {
   private takeBack(): void {
     const h = this.history.pop();
     this.undoBtn.disabled = this.history.length === 0;
-    if (h) this.setTimes(h.stops.map((s) => s.t));
+    if (h) {
+      this.setTimes(h.stops.map((s) => s.t));
+      h.stops.forEach((s, i) => {
+        this.stops[i].free = s.free;
+      });
+    }
     this.moved();
   }
 
@@ -780,11 +853,11 @@ export class ChainEditor {
   }
 
   /** The chain at its dates (or others), from the page's ephemeris; null while that is loading or past its range. */
-  private local(t: readonly number[] = this.times): ChainResult | null {
+  private local(t: readonly number[] = this.times, remember = true): ChainResult | null {
     const end = t[t.length - 1];
     const slack = this.returnSlack();
     const held = !!this.cover && this.cover.ta <= Math.max(this.range.from, t[0] - slack) && this.cover.tb >= Math.min(this.range.to, end + slack);
-    return held && t[0] >= this.range.from && end <= this.range.to ? this.solver.chain(this.spec, t) : null;
+    return held && t[0] >= this.range.from && end <= this.range.to ? this.solver.chain(this.spec, t, remember) : null;
   }
 
   private costOf(r: ChainResult): { total: number; flyable: boolean } {
@@ -987,6 +1060,9 @@ export class ChainEditor {
       }
       p.job ??= { key, run: new GridJob(this.solver, { seq: this.stops.map((s) => s.id), legs: this.legs.map((l) => ({ ...l })) }, this.times, k, p.win, this.eph.physics.gm, { minTof: MIN_TOF }) };
       if (!p.job.run.step(() => performance.now() >= deadline)) return true;
+      // Its free-flyby line takes a few ms more: worked out here (and kept), in the next frame when this one is over.
+      if (performance.now() >= deadline) return true;
+      freeLine(p.job.run.grid);
       p.grid = p.job.run.grid;
       p.key = p.job.key;
       p.job = null;
@@ -1045,7 +1121,19 @@ export class ChainEditor {
     const item = (cls: string, text: string) => `<span><i class="pl-sw ${cls}"></i>${text}</span>`;
     this.key.innerHTML = `<span>${chain ? `Whole chain ${lo === null ? '' : lo.toFixed(1)}` : 'v∞ leaving: lowest in the plot'}<i class="pl-ramp"></i>${chain ? (lo === null ? 'km/s' : `${(lo + CHAIN_SPAN / 1e3).toFixed(1)} km/s or more`) : `${LEG_SPAN / 1e3} km/s more`}</span>` +
       item('in', 'Within budget and flyable') + item('low', 'A flyby is too low') + '<span><b class="pl-x">✕</b> Cheapest in this plot</span>' + item('arr', 'Same arrival date') +
-      (chain ? '' : item('match', 'v∞ in equals v∞ out: a free flyby if the turn fits'));
+      this.freeKey().map((text) => item('free', text)).join('');
+  }
+
+  /** What the free-flyby lines are, with several flybys also of which one in each plot. None: no plot has one. */
+  private freeKey(): string[] {
+    const legs = new Map<number, number[]>();
+    this.legs.forEach((l, k) => {
+      const s = l.resonance ? null : this.lineStop(k);
+      if (s !== null) legs.set(s, [...(legs.get(s) ?? []), k + 1]);
+    });
+    if (legs.size === 0) return [];
+    const of = this.stops.length > 3 ? [...legs].map(([s, ks]) => `${nameOf(this.stops[s].id)} in leg${ks.length > 1 ? 's' : ''} ${ks.join(' and ')}`).join(', ') : '';
+    return [`Free flyby (no burn)${of && ` of ${of}`}; faint: too low`];
   }
 
   // -- Worker ---------------------------------------------------------------------
