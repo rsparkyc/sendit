@@ -336,8 +336,8 @@ Assumptions beyond the parking model's:
 of the campaign reference solver. Each reference's total delta-v and time are stored in the
 leaderboard's quantised units (delta-v rounded up to 0.1 m/s, time up to the whole second,
 exactly as `keys` quantises them), so flying a reference scores exactly 10,000; the frozen
-engine results (`core/ts/engine-full.vec.ts`, `engine-full-high-apogee.json`) and the verifier's frozen answers
-(`core/ts/lambda-parity.vec.ts`, `lambda-parity-high-apogee.json`) pin every reference's flight and score. `parSite`, `sitePar`
+engine results (`core/ts/engine-full.vec.ts`, `engine-full-six-sites.json`) and the verifier's frozen answers
+(`core/ts/lambda-parity.vec.ts`, `lambda-parity-six-sites.json`) pin every reference's flight and score. `parSite`, `sitePar`
 and `loosestLimits` are derived from the table. Changing the references changes par and the
 limits, so it needs new mission versions (see the release notes).
 
@@ -1417,6 +1417,56 @@ by the new weights:
 node dist-server/leaderboard/admin.mjs reverify --mission geo-from-leo --from 6 --dry-run
 # then the same without --dry-run, repeated until it reports written: 0 and skipped: 0.
 ```
+
+#### Release: six real launch sites (six mission versions +1; physics model unchanged)
+
+The equatorial reference site (0° N, 0° E, `equator`) is gone: no such place launches rockets. The physics model stays 5, and every flight from the six
+real sites is the same as before, bit for bit. The site had set par for six missions, which now open at, and score against, the best real site.
+Their versions go up by one, since a flight's score depends on par (on its delta-v alone for the two geostationary missions):
+
+| Mission | Version | Par site | Par Δv, m/s | Par time, days |
+| --- | --- | --- | --- | --- |
+| geo-from-leo (Δv only) | 7 → 8 | equator → kourou | 13,277.9 → 13,302.1 | 3.66 → 3.73 |
+| geo-from-leo.comsat (Δv only) | 2 → 3 | equator → kourou | 12,848.4 → 12,857.9 | 4.55 → 4.73 |
+| earth-escape | 6 → 7 | equator → kourou | 12,610.4 → 12,614.2 | 3.03 → 3.01 |
+| lunar-flyby | 6 → 7 | equator → cape-canaveral | 12,157.3 → 12,165.3 | 4.43 → 4.38 |
+| solar-escape | 6 → 7 | equator → tanegashima | 16,467.1 → 16,468.4 | 830.34 → 830.39 |
+| jupiter-saturn | 6 → 7 | equator → kourou | 16,413.5 → 16,438.2 | 2,334.29 → 2,334.59 |
+
+- **The other seven missions keep their versions and boards.** Their par and every remaining site's limits are what they were. Lunar orbit's mission-wide
+  Δv limit, the loosest of its sites', goes from 13,910 to 13,830 m/s, but a flight is judged by the limits of the site it launches from (`missionForSite`).
+- **Saves and links** that launch from the site, Sandbox included, open with their burns kept and a notice that the site was removed. They fly once the
+  player picks another (`missions.ts` `missionForLoadedPlan`).
+- **Entries.** The six missions' boards start empty until re-verified. On the others that offered it (every one but plane-change), an entry flown from `equator` stays valid and on the all-sites
+  board after the deploy, since neither version in its key changed; the site's own board is gone (`bad-request`, with the sites there are).
+  A plain `reverify` calls such entries up to date and leaves them; `--force` flies them and marks them invalid ("unknown launch site equator"), and the player's
+  best flight from another site takes their place. Nothing is deleted.
+- **Frozen fixtures** of earlier releases are unchanged. The `-high-apogee` ones are now checked on their own release's missions, as the `-model5` ones are
+  (`core/fixtures/frozen/mission-data-high-apogee.json`, `src/fixtures/release-high-apogee.ts`). New beside them: `engine-full-six-sites.json`, `lambda-parity-six-sites.json`, `src/fixtures/core-check-six-sites.json`.
+
+To release, after the release above (`geo-from-leo` 7) is deployed and its re-verification has finished:
+
+1. Merge the PR. The automatic deploy stops at the release gate, because six versions changed; nothing is deployed yet.
+2. Actions > Deploy > Run workflow, from main, with `version_change_acknowledged` checked.
+3. With the same build and the operator's settings (Operations, above), carry the six missions' entries over. Plans from real sites keep their flights
+   and submission times and get new scores; those from `equator` are refused and not carried:
+
+   ```sh
+   for m in geo-from-leo:7 geo-from-leo.comsat:2 earth-escape:6 lunar-flyby:6 solar-escape:6 jupiter-saturn:6; do
+     node dist-server/leaderboard/admin.mjs reverify --mission "${m%%:*}" --from "${m##*:}" --dry-run
+   done
+   # then the same without --dry-run, repeated until it reports skipped: 0 and exits with status 0.
+   ```
+
+   If the re-verification of `geo-from-leo` 7 was not run before this deploy, its entries are still under version 6: run `geo-from-leo:6` as well.
+4. Take the site's entries off the boards that go on:
+
+   ```sh
+   for m in lunar-free-return lunar-orbit venus-flyby mars-flyby mars-orbit venus-to-mercury; do
+     node dist-server/leaderboard/admin.mjs reverify --mission "$m" --force --dry-run
+   done
+   # then once without --dry-run; again only for a mission that reports skipped entries or one that changed meanwhile.
+   ```
 
 ## Deploy pipeline
 

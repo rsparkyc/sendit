@@ -26,19 +26,19 @@ const tip = (page: Page, k = 0) => page.evaluate((i) => {
 }, k);
 const box = async (page: Page, k = 0) => (await page.locator('.lock-label').nth(k).boundingBox())!;
 
-/** The geostationary mission with a transfer burn and a burn at apogee, seen whole, burn 2 selected. */
-async function open(page: Page, view: string): Promise<void> {
+/** The geostationary mission with a transfer burn (`transfer` m/s) and a burn at apogee, seen whole, burn 2 selected. */
+async function open(page: Page, view: string, transfer = 2491): Promise<void> {
   await page.goto(`${BASE}/`);
   await page.evaluate(() => localStorage.clear());
   await page.goto(`${BASE}/`);
   await settled(page);
   await page.evaluate(() => (window as any).sendit.editor.selectMission('geo-from-leo'));
   await settled(page);
-  await page.evaluate(() => {
+  await page.evaluate((dv) => {
     const e = (window as any).sendit.editor;
-    e.addNode(1666.6, { kind: 'orbital', body: 'earth' }, [2491, 0, 0]);
+    e.addNode(1666.6, { kind: 'orbital', body: 'earth' }, [dv, 0, 0]);
     e.separateAfter(0);
-  });
+  }, transfer);
   await settled(page);
   await page.evaluate(() => {
     const w = (window as any).sendit, s = w.store.get();
@@ -136,7 +136,8 @@ for (const view of ['surface', 'inertial']) test(`a locked label holds its place
 
 test('lock and unlock without a right button; drag a label; no point, no arrow', async ({ page }) => {
   test.setTimeout(300_000);
-  await open(page, 'inertial');
+  // A higher transfer than the mission's: from geostationary height the satellite's propellant is only about enough to escape.
+  await open(page, 'inertial', 2650);
   // From the Events list, by keyboard.
   await openWindow(page, 'results');
   const ap = await marker(page, 'apoapsis');

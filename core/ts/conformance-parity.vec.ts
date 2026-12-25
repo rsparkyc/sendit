@@ -190,7 +190,7 @@ function cases(fp: string): Case[] {
   s(FIXED_MISSION, 'vehicle-launch', mut(fx, (p) => { p.start.ascent = 'vehicle'; p.lowerStages = structuredClone(BOOSTERS); p.separations = [{ time: 600 }, { time: 700 }]; }), ['start-kind', 'vehicle']);
   s(FIXED_MISSION, 'direct', mut(fx, (p) => { p.start.ascent = 'direct'; p.start.params = [T0, 90, 1.2e7, 300e3, 900]; p.lowerStages = structuredClone(BOOSTERS); p.separations = []; }), ['launch-mode', 'start-kind', 'vehicle']);
   s(FIXED_MISSION, 'site-cape', mut(fx, (p) => { p.start.site = 'cape-canaveral'; }), []);
-  s(FIXED_MISSION, 'site-not-allowed', mut(fx, (p) => { p.start.site = 'equator'; }), ['launch-site']);
+  s(FIXED_MISSION, 'site-not-allowed', mut(fx, (p) => { p.start.site = 'mahia'; }), ['launch-site']);
 
   const dx = makePlan({ data: fp, epoch: T0, duration: 5 * DAY, rtol: 1e-10, start: { kind: 'launch', site: 'kourou', params: [T0, 90, 1.2e7, 300e3, 900], ascent: 'direct' }, lowerStages: structuredClone(BOOSTERS), spacecraft: CRAFT, separations: [], burns: [] });
   s(DIRECT_MISSION, 'conforming', dx, []);

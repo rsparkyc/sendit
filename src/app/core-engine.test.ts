@@ -5,10 +5,12 @@ import { canonicalDigest } from '../fixtures/canonical';
 import { checkCases } from '../fixtures/check-cases';
 import frozen from '../fixtures/core-check.json';
 import frozen5 from '../fixtures/core-check-model5.json';
-import frozenNow from '../fixtures/core-check-high-apogee.json';
+import frozenHigh from '../fixtures/core-check-high-apogee.json';
+import frozenNow from '../fixtures/core-check-six-sites.json';
 import { RELEASE3_CAMPAIGN, RELEASE3_DATA } from '../fixtures/release3';
+import { HIGH_APOGEE_CAMPAIGN, HIGH_APOGEE_DATA } from '../fixtures/release-high-apogee';
 import { RELEASE5_CAMPAIGN, RELEASE5_DATA } from '../fixtures/release5';
-import { defaultSite, flownSolution, solutionPlan, SOLUTIONS, SOLUTIONS_MODEL3, SOLUTIONS_MODEL5 } from '../../test/helpers/campaign-solutions';
+import { defaultSite, flownSolution, solutionPlan, SOLUTIONS, SOLUTIONS_HIGH_APOGEE, SOLUTIONS_MODEL3, SOLUTIONS_MODEL5 } from '../../test/helpers/campaign-solutions';
 import { flownToEnd } from '../../test/helpers/hash-seeds';
 import { bandRuns, positionAt } from './ahead';
 import * as M2 from '../fixtures/model2-replay';
@@ -21,6 +23,7 @@ import * as STAGED from '../fixtures/staged-replay';
 const engine = await loadTestCore();
 /** With the missions the frozen results are for. */
 const engine3 = await loadTestCore(RELEASE3_DATA);
+const engineHigh = await loadTestCore(HIGH_APOGEE_DATA);
 const engine5 = await loadTestCore(RELEASE5_DATA);
 
 describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () => {
@@ -44,10 +47,11 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
     expect(frozen.cases['staged (sandbox)'].digest).toBe(STAGED.DIGEST);
   }, 120_000);
 
-  // The campaign as it is now, and as physics model 5 was released with it, on that release's data.
+  // The campaign as it is now, and as physics model 5 was released with it and as the release after that had it, each on its own release's data.
   it.each([
-    { file: 'core-check-high-apogee.json', pinned: frozenNow, campaign: CAMPAIGN, table: SOLUTIONS, on: () => engine! },
+    { file: 'core-check-six-sites.json', pinned: frozenNow, campaign: CAMPAIGN, table: SOLUTIONS, on: () => engine! },
     { file: 'core-check-model5.json', pinned: frozen5, campaign: RELEASE5_CAMPAIGN, table: SOLUTIONS_MODEL5, on: () => engine5! },
+    { file: 'core-check-high-apogee.json', pinned: frozenHigh, campaign: HIGH_APOGEE_CAMPAIGN, table: SOLUTIONS_HIGH_APOGEE, on: () => engineHigh! },
   ])('flies the campaign\'s short references to their pinned results, bit for bit (src/fixtures/$file)', async ({ pinned, campaign, table, on }) => {
     expect(pinned.data).toBe(WORLD_FINGERPRINT);
     const pins = pinned.cases as Record<string, { missionId: string; plan: string; digest: string; full: string }>;

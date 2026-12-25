@@ -116,31 +116,35 @@ fn chunks() {
 fn derivative_relativistic() {
     check(parity::deriv_rel(&read("deriv-rel.txt")));
 }
+/// The missions and launch sites the vectors were recorded with (fixtures/frozen/objectives-mission-data.json), not the
+/// current ones: missions change versions, and a site may go.
+fn recorded_data() -> sendit_core::mission::mdata::MissionData {
+    sendit_core::mission::mdata::MissionData::parse(&read("objectives-mission-data.json"))
+}
 #[test]
 fn plan_codec() {
-    let d = sendit_core::mission::mdata::MissionData::parse(sendit_core::data::MISSION_JSON);
+    let d = recorded_data();
     check(sendit_core::parity3::plan_codec(&read("plan.txt"), &d));
 }
 #[test]
 fn launch() {
-    let d = sendit_core::mission::mdata::MissionData::parse(sendit_core::data::MISSION_JSON);
+    let d = recorded_data();
     check(sendit_core::parity3::launch(&read("launch.txt"), &d));
 }
 #[test]
 fn ascent() {
-    let d = sendit_core::mission::mdata::MissionData::parse(sendit_core::data::MISSION_JSON);
+    let d = recorded_data();
     check(sendit_core::parity4::ascent(&read("ascent.txt"), &d));
 }
 #[test]
 fn replay() {
     // Recorded by the model-2 build (MissionData::as_recorded): no burn execution errors.
-    let d = sendit_core::mission::mdata::MissionData::parse(sendit_core::data::MISSION_JSON).as_recorded(sendit_core::mission::mdata::MissionData::FROZEN_MODEL);
+    let d = recorded_data().as_recorded(sendit_core::mission::mdata::MissionData::FROZEN_MODEL);
     check(sendit_core::parity4::replay(&read("replay.txt"), &d, &asset()));
 }
 #[test]
 fn objectives() {
-    // The mission tables the vectors were recorded with (fixtures/frozen/objectives-mission-data.json), not the current ones.
-    let d = sendit_core::mission::mdata::MissionData::parse(&read("objectives-mission-data.json"));
+    let d = recorded_data();
     check(sendit_core::parity5::objectives(&read("objectives.txt"), &d, &asset()));
 }
 #[test]

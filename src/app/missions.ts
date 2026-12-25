@@ -7,7 +7,7 @@
  *
  * Also: spacecraft presets and plan factories. Pure.
  */
-import { CAMPAIGN, CAMPAIGN_LISTING, checkPlanConformance, DEFAULT_ASCENT_TIME_S, initialMissionPlan, launchToParams, makePlan, type CompleteMission, type ConformanceIssue, type MissionPlan, type Spacecraft, vehicleSpec } from './mission-layer';
+import { CAMPAIGN, CAMPAIGN_LISTING, checkPlanConformance, DEFAULT_ASCENT_TIME_S, findSite, initialMissionPlan, launchToParams, makePlan, type CompleteMission, type ConformanceIssue, type MissionPlan, type Spacecraft, vehicleSpec } from './mission-layer';
 import { fmtForce, fmtMass } from './numfmt';
 import { calendarToTdb, DAY } from './time';
 import { encodePlan, HISTORICAL, PHYSICS_MODEL, type HistoricalMission } from './mission-layer';
@@ -246,11 +246,15 @@ export function loadedPlan(missionId: string | undefined, plan: MissionPlan): Mi
   return h && plan.model < PHYSICS_MODEL ? h.plan : plan;
 }
 
+/** Text shown when a plan launches from a site the game does not have. */
+export const siteRemoved = (id: string): string => `This plan launches from “${id}”, a launch site that was removed from the game, so it cannot fly as it is. Pick another site in the Launch window. The burns are kept, but check them: they were made for the old site.`;
+
 /**
  * Which mission a loaded plan (shared link, saved work) is played as. A plan
  * that does not conform to the mission (spacecraft, start rules, duration;
  * checkPlanConformance) is never scored as that mission: it opens in Sandbox
- * with a notice saying why.
+ * with a notice saying why. A launch site the game no longer has is no reason to
+ * leave the mission: the plan opens with a notice, and does not fly until the player picks another.
  */
 export function missionForLoadedPlan(missionId: string | undefined, plan: MissionPlan): { missionId: string; notice: string | null } {
   const entry = missionById(missionId ?? '') ?? MISSIONS[0];
@@ -259,9 +263,10 @@ export function missionForLoadedPlan(missionId: string | undefined, plan: Missio
     if (encodePlan(plan) === encodePlan(entry.historical.plan)) return { missionId: entry.id, notice: null };
     return { missionId: 'sandbox', notice: `This plan is not the pre-built "${entry.title}" flight, so it opened in Sandbox.` };
   }
-  const issues = conformance(entry, plan);
-  if (issues.length === 0) return { missionId: entry.id, notice: null };
-  return { missionId: 'sandbox', notice: `This plan does not follow the rules of "${entry.title}" (${issues[0].message}${issues.length > 1 ? `, and ${issues.length - 1} more` : ''}), so it opened in Sandbox and is not scored as that mission.` };
+  const lost = plan.start.kind === 'launch' && !findSite(plan.start.site) ? siteRemoved(plan.start.site) : null;
+  const issues = conformance(entry, plan).filter((i) => !(lost && i.code === 'launch-site'));
+  if (issues.length === 0) return { missionId: entry.id, notice: lost };
+  return { missionId: 'sandbox', notice: `${lost ? `${lost}\n` : ''}This plan does not follow the rules of "${entry.title}" (${issues[0].message}${issues.length > 1 ? `, and ${issues.length - 1} more` : ''}), so it opened in Sandbox and is not scored as that mission.` };
 }
 
 /** Thrust-to-weight at full tanks (Earth g0) and ideal delta-v of each engine on its own. */

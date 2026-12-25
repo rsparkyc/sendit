@@ -15,7 +15,7 @@
     "parSite": "cape-canaveral",
     "notOffered": [
       {
-        "sites": ["vandenberg", "kourou", "baikonur", "tanegashima", "mahia", "equator"],
+        "sites": ["vandenberg", "kourou", "baikonur", "tanegashima", "mahia"],
         "reason": "its corridor reaches 64-66° directly, so there is no plane change to make; the mission is about the Cape corridor’s 60° limit"
       }
     ]
