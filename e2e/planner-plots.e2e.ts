@@ -241,10 +241,10 @@ test('free flybys: the line is there in the default colors; the dot snaps to it,
   await expect(venus).toContainText('Feasible with a periapsis burn of 1.1 m/s');
   await expect(pl.locator('.pl-plot-key')).toContainText('Free flyby (no burn); faint: too low');
   await pl.locator('.pl-plot-key').evaluate((e) => e.scrollIntoView({ block: 'start' }));
-  await frames(page, 3);
+  await drawn(page);
   await page.screenshot({ path: `${SHOTS}/free-key.png` });
   await canvasOf(page, 'leg-1').evaluate((e) => e.scrollIntoView({ block: 'center' }));
-  await frames(page, 3);
+  await drawn(page);
   await page.screenshot({ path: `${SHOTS}/free-line.png` });
   /** The stops' times, days from midnight TDB, and the places of leg k's line that can be flown, on the page. */
   const days = () => page.evaluate(() => (window as any).sendit.planner.chainUi.stops.map((s: any) => s.t / 86400 - 0.5) as number[]);
@@ -273,7 +273,7 @@ test('free flybys: the line is there in the default colors; the dot snaps to it,
   const alts = new Set<string>();
   for (const p of near) {
     await page.mouse.move(p.x, p.y);
-    await frames(page, 2);
+    await drawn(page);
     const text = await venus.innerText();
     expect(text).toContain('a free (ballistic) flyby');
     alts.add(/Passes at ([\d,]+ km)/.exec(text)![1]);
@@ -304,12 +304,12 @@ test('free flybys: the line is there in the default colors; the dot snaps to it,
 
   // Pointing at the line says what a click there does, and the click does it.
   await canvasOf(page, 'leg-2').evaluate((e) => e.scrollIntoView({ block: 'center' }));
-  await frames(page, 3);
+  await drawn(page);
   const s2 = await plotState(page, 'leg-2');
   const there = (await line(1)).filter((p) => Math.hypot(p.x - s2.dot!.x, p.y - s2.dot!.y) > 30 && p.x > s2.area.x + 40 && p.x < s2.area.x + s2.area.w - 40 && p.y > s2.area.y + 40 && p.y < s2.area.y + s2.area.h - 40)
     .sort((a, b) => Math.hypot(a.x - s2.dot!.x, a.y - s2.dot!.y) - Math.hypot(b.x - s2.dot!.x, b.y - s2.dot!.y))[0];
   await page.mouse.move(there.x + 2, there.y + 2);
-  await frames(page, 2);
+  await drawn(page);
   const tip = page.locator('.pl-plot[data-plot="leg-2"] .pl-tip');
   const alt = /Free flyby of Venus, passes at ([\d,]+ km)/.exec(await tip.innerText())![1];
   await page.screenshot({ path: `${SHOTS}/free-hover.png` });
@@ -337,3 +337,9 @@ test('free flybys: the line is there in the default colors; the dot snaps to it,
 });
 
 const dotOf = (page: Page, name: string) => page.locator(`.pl-plot[data-plot="${name}"]`).getByRole('slider');
+/** The plots have drawn what just changed. (`frames` waits for the map, which draws seldom while nothing on it moves.) */
+const drawn = (page: Page) => page.evaluate(() => new Promise<void>((done) => {
+  let n = 4;
+  const next = () => (n-- > 0 ? requestAnimationFrame(next) : done());
+  next();
+}));
