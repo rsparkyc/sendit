@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { glide, panSpan, REST_MS, wheelFactor, WheelTurn, zoomSpan, type AxisLimits, type Span } from './plot-zoom';
+import { boxView, glide, labelSpot, panSpan, REST_MS, revealView, snapStep, wheelFactor, WheelTurn, ZoomHistory, zoomSpan, type AxisLimits, type PlotView, type Span } from './plot-zoom';
 
 const L: AxisLimits = { lo: 0, hi: 1000, min: 10, max: 600 };
 const turn = (deltaY: number, deltaMode = 0, ctrlKey = false) => wheelFactor({ deltaY, deltaMode, ctrlKey });
@@ -101,50 +101,123 @@ describe('the glide to a new range', () => {
 });
 
 describe('scroll or zoom', () => {
-  const rect = { left: 100, right: 400, top: 200, bottom: 500 };
-  const alone = { rect, needsKey: false };
-  const keyed = { rect, needsKey: true };
-  const wheel = (timeStamp: number, clientX: number, clientY: number, more = {}) => ({ timeStamp, clientX, clientY, ctrlKey: false, metaKey: false, cancelable: true, ...more });
+  const wheel = (timeStamp: number, more = {}) => ({ timeStamp, ctrlKey: false, metaKey: false, cancelable: true, ...more });
+  const key = { ctrlKey: true };
 
-  it('a scroll goes on when a plot slides under the still pointer, until the wheel rests', () => {
+  it('without the key it scrolls, on a plot or beside it, however it goes on', () => {
     const w = new WheelTurn();
-    expect(w.use(wheel(0, 200, 300), null)).toBe('scroll');
-    for (let t = 100; t <= 1000; t += 100) expect(w.use(wheel(t, 203, 302), alone)).toBe('scroll');
-    expect(w.use(wheel(1000 + REST_MS, 203, 302), alone)).toBe('zoom');
+    const began: boolean[] = [];
+    for (const [t, on] of [[0, false], [100, true], [200, true], [200 + REST_MS, true]] as const) {
+      expect(w.use(wheel(t), on)).toBe('scroll');
+      began.push(w.began);
+    }
+    expect(began).toEqual([true, false, false, true]);
   });
 
-  it('a pointer moved onto the plot from outside it zooms at once', () => {
-    const w = new WheelTurn();
-    expect(w.use(wheel(0, 200, 100), null)).toBe('scroll');
-    expect(w.use(wheel(50, 200, 260), alone)).toBe('zoom');
-    // Not one that only trembled across its edge.
-    const v = new WheelTurn();
-    expect(v.use(wheel(0, 200, 195), null)).toBe('scroll');
-    expect(v.use(wheel(50, 200, 202), alone)).toBe('scroll');
-  });
-
-  it('a zoom does not turn into scrolling when the pointer leaves the plot or the key is let go', () => {
-    const w = new WheelTurn();
-    expect(w.use(wheel(0, 200, 300), alone)).toBe('zoom');
-    expect(w.use(wheel(100, 200, 600), null)).toBe('hold');
-    expect(w.use(wheel(100 + REST_MS, 200, 600), null)).toBe('scroll');
-    const v = new WheelTurn();
-    expect(v.use(wheel(0, 200, 300, { metaKey: true }), keyed)).toBe('zoom');
-    expect(v.use(wheel(100, 200, 300), keyed)).toBe('hold');
-    expect(v.use(wheel(100 + REST_MS, 200, 300), keyed)).toBe('scroll');
-  });
-
-  it('a plot that needs a key: Ctrl, Cmd and a pinch zoom, also in the middle of a scroll', () => {
-    for (const key of [{ ctrlKey: true }, { metaKey: true }]) {
+  it('Ctrl or Cmd (or a pinch) zooms a plot, also with a scroll under way; beside a plot it does not', () => {
+    for (const k of [key, { metaKey: true }]) {
       const w = new WheelTurn();
-      expect(w.use(wheel(0, 200, 300), keyed)).toBe('scroll');
-      expect(w.use(wheel(50, 200, 300, key), keyed)).toBe('zoom');
+      expect(w.use(wheel(0), true)).toBe('scroll');
+      expect(w.use(wheel(50, k), true)).toBe('zoom');
+      expect(new WheelTurn().use(wheel(0, k), false)).toBe('scroll');
     }
   });
 
-  it('a scroll the browser does not let go of stays a scroll', () => {
+  it('a zoom does not run on into scrolling, off the plot or without its key, until the wheel rests', () => {
     const w = new WheelTurn();
-    expect(w.use(wheel(0, 200, 300, { cancelable: false }), alone)).toBe('scroll');
-    expect(w.use(wheel(50, 200, 300, { cancelable: false, ctrlKey: true }), alone)).toBe('scroll');
+    expect(w.use(wheel(0, key), true)).toBe('zoom');
+    expect(w.use(wheel(100, key), false)).toBe('hold');
+    expect(w.use(wheel(200), true)).toBe('hold');
+    expect(w.use(wheel(200 + REST_MS), true)).toBe('scroll');
+  });
+
+  it('leaves a scroll the browser will not let go of alone', () => {
+    const w = new WheelTurn();
+    expect(w.use(wheel(0, { ...key, cancelable: false }), true)).toBe('scroll');
+  });
+});
+
+describe('axes for a box, a point, a step back', () => {
+  const LL = { x: L, y: L };
+  const view = (x: Span, y: Span): PlotView => ({ x, y });
+
+  it('a box becomes the axes, widened about its middle to the closest zoom and kept within the limits', () => {
+    const now = view([100, 300], [100, 300]);
+    expect(boxView(view([120, 180], [200, 204]), now, LL)).toEqual(view([120, 180], [197, 207]));
+    expect(boxView(view([0, 2], [998, 1000]), now, LL)).toEqual(view([0, 10], [990, 1000]));
+    expect(boxView(view([101, 103], [101, 103]), view([100, 110], [100, 110]), LL)).toBeNull();
+  });
+
+  it('axes go to a point outside them, no farther than needed, and not past the limits', () => {
+    const v = view([900, 963], [100, 163]);
+    expect(revealView(v, { x: 930, y: 130 }, LL)).toBe(v);
+    const s = revealView(v, { x: 970, y: 50 }, LL);
+    expect(s.x[1] - s.x[0]).toBeCloseTo(63, 9);
+    expect(s.x[1]).toBeCloseTo(975, 9);
+    expect(s.y[0]).toBeCloseTo(45, 9);
+    expect(revealView(v, { x: 999, y: 130 }, LL).x[1]).toBe(1000);
+    const end = view([937, 1000], [100, 163]);
+    expect(revealView(end, { x: 999, y: 130 }, LL)).toBe(end);
+  });
+
+  it('snaps to the steps there are on the axis', () => {
+    expect(snapStep(7.4, 0, 1, 0, 10)).toBe(7);
+    expect(snapStep(7.4, 0.25, 1, 0, 10)).toBe(7.25);
+    expect(snapStep(0.3, 0, 1, 0.2, 10)).toBe(1);
+    expect(snapStep(9.8, 0, 1, 0, 9.9)).toBe(9);
+    expect(snapStep(5.2, 0, 10, 4, 6)).toBeNaN();
+  });
+
+  it('a box and a drag are a step each, the wheel one until something else is done', () => {
+    const h = new ZoomHistory();
+    const [a, b, c, d] = [view([0, 100], [0, 100]), view([10, 50], [10, 50]), view([12, 40], [12, 40]), view([20, 48], [12, 40])];
+    expect([h.home, h.canGoBack(a)]).toEqual([null, false]);
+    h.leave(a, 'box');
+    h.leave(b, 'wheel');
+    h.leave(view([11, 45], [11, 45]), 'wheel');
+    h.leave(c, 'pan');
+    expect(h.back(d)).toBe(c);
+    expect(h.back(c)).toBe(b);
+    expect(h.back(b)).toBe(a);
+    expect([h.home, h.back(a)]).toEqual([null, null]);
+  });
+
+  it('zooming out past earlier axes leaves only the way home', () => {
+    const h = new ZoomHistory();
+    const a = view([100, 200], [100, 200]);
+    const wide = view([50, 300], [50, 300]);
+    h.leave(a, 'wheel');
+    expect(h.canGoBack(wide)).toBe(false);
+    expect(h.back(wide)).toBeNull();
+    expect(h.back(wide, true)).toBe(a);
+  });
+
+  it('a step given up is gone', () => {
+    const h = new ZoomHistory();
+    h.leave(view([0, 1], [0, 1]), 'pan');
+    h.forget();
+    expect(h.home).toBeNull();
+  });
+});
+
+describe('the label by the pointer', () => {
+  const area = { l: 60, t: 10, r: 360, b: 310 };
+  const size = { w: 190, h: 60 };
+
+  it('is inside the plot, off the pointer and off the marker, wherever they are', () => {
+    for (let x = area.l; x <= area.r; x += 10) {
+      for (let y = area.t; y <= area.b; y += 10) {
+        for (const [dx, dy] of [[0, 0], [9, 4], [-9, 9], [3, -10]]) {
+          const s = labelSpot({ x, y }, [{ x: x + dx, y: y + dy }, { x: 200, y: 160 }], size, area);
+          expect(s.x >= area.l && s.y >= area.t && s.x + size.w <= area.r && s.y + size.h <= area.b).toBe(true);
+          for (const p of [{ x, y }, { x: x + dx, y: y + dy }]) expect(p.x > s.x && p.x < s.x + size.w && p.y > s.y && p.y < s.y + size.h).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('leaves the dot uncovered where there is room for that', () => {
+    expect(labelSpot({ x: 100, y: 100 }, [{ x: 101, y: 101 }], size, area)).toEqual({ x: 114, y: 114 });
+    expect(labelSpot({ x: 100, y: 100 }, [{ x: 101, y: 101 }, { x: 150, y: 140 }], size, area)).toEqual({ x: 114, y: 26 });
   });
 });

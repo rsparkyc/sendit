@@ -1,7 +1,7 @@
 /**
  * The planner's Flyby chain tab: build a body sequence from chips (no typing)
  * and tune its dates on one porkchop plot per leg (departure date across,
- * flight time up, and a dot to drag or move with the arrow keys). Stops are
+ * flight time up; porkchop-plot.ts). Stops are
  * reordered by dragging their cards (stop-drag.ts).
  * A flyby date is one leg's arrival and the next one's departure, so the plots
  * are coupled; the rules are planning/chain-grid.ts's (a resonant return has a
@@ -21,8 +21,10 @@
  * the chain's Δv is one sum, and a total trades naturally between burns. The
  * plots outline the dates within it, and "Snap to budget" moves to the nearest.
  */
-import { CHAIN_SPAN, chainFloor, LEG_SPAN, LegPlot, NX, plotWindow, slideView, slideWindow, windowFor, type ColorMode, type Zoom } from './chain-plot';
-import type { AxisLimits } from './plot-zoom';
+import { cellAt, CHAIN_SPAN, chainFloor, chainPicture, cheapestInView, LEG_SPAN, NX, plotWindow, slideWindow, windowFor, windowView, type ColorMode, type PlotStyle, type Zoom } from './chain-plot';
+import { PLOT_HELP, PLOT_KEY, PorkchopPlot, type Landing, type PlotDot, type Preview } from './porkchop-plot';
+import { snapStep, type PlotLimits, type PlotPoint, type PlotView } from './plot-zoom';
+import type { PlotPicture } from './porkchop-view';
 import { el, esc } from './dom';
 import { chainSvg, flybySvg, legReference, MIN_TOF_DAYS, nextDate, semiMajorAxis, tofRange, verdict, VERDICT_COLOR, VERDICT_TEXT, type PickBody } from './flyby-view';
 import { assetChunkRange, BODIES, BODY_DATA, type Ephemeris } from './physics';
@@ -76,12 +78,12 @@ const MIN_TOF = MIN_TOF_DAYS * DAY;
 const FRAME_MS = 10;
 /** Ephemeris kept around the dates the plots need, s, so that a drag seldom waits for more. */
 const COVER_MARGIN = 200 * DAY;
-/** The wheel over a plot: narrowest range (cells are whole days) and widest, days, and how long it rests before planet positions are loaded for it, ms. */
+/** Zooming a plot: narrowest range (cells are whole days) and widest, days, and how long the axes rest before planet positions are loaded for them, ms. */
 const NARROWEST = 21;
 const WIDEST = 24 * (NX - 1);
 const SETTLE_MS = 150;
-/** Zooms a plot when held with the wheel (either key does, on every platform; this is the one to name). */
-const ZOOM_KEY = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl';
+/** Days an arrow key moves a dot, alone and with Shift. */
+const KEY_DAYS = [1, 10] as const;
 const MAX_UNDO = 100;
 /** A flyby farther out than this hardly turns: its distance is not worth a line, m. */
 const FAR = 1e9;
@@ -98,12 +100,32 @@ function btn(text: string, onClick: () => void, cls = '', title = ''): HTMLButto
 
 interface Cover { ta: number; tb: number; release: () => void }
 
-/** One leg's panel: its plot and the dot's dates as text, or a resonant leg's lines (no plot). */
+/** One leg's plot, what it is drawn from, and the dot's dates as text. */
+interface LegPlot {
+  view: PorkchopPlot;
+  /** The grid to have; the one drawn may still be an older window's, at its own dates. */
+  win: GridWindow;
+  /** The window at the zoom set for all plots: what Reset zoom goes back to. It moves along with the dot. */
+  home: GridWindow;
+  grid: LegGrid | null;
+  /** The grid's picture, for the settings it was made with. */
+  picture: { of: unknown[]; is: PlotPicture } | null;
+  dep: HTMLElement;
+  tof: HTMLElement;
+  cheapest: HTMLButtonElement;
+  /** The dot, and the axes asked for, when they were last looked at. */
+  seen: string;
+  goal: PlotView | null;
+  key: string;
+  job: { key: string; run: GridJob } | null;
+}
+
+/** One leg's panel: its plot, or a resonant leg's lines (no plot). */
 interface Panel {
   root: HTMLElement;
   at: HTMLElement;
   info: HTMLElement;
-  plot: { view: LegPlot; read: HTMLElement; dep: HTMLElement; tof: HTMLElement; cheapest: HTMLButtonElement; /** The dot the axes were last moved for. */ seen: string; key: string; job: { key: string; run: GridJob } | null } | null;
+  plot: LegPlot | null;
 }
 
 export class ChainEditor {
@@ -205,7 +227,7 @@ export class ChainEditor {
       this.renderKey();
       this.draw();
     });
-    const zoom = choice<Zoom>('Zoom', [['wide', 'Wide'], ['closer', 'Closer'], ['close', 'Close']], () => (this.panels.some((p) => p.plot?.view.scrolled) ? '' as Zoom : this.zoom), (v) => {
+    const zoom = choice<Zoom>('Zoom', [['wide', 'Wide'], ['closer', 'Closer'], ['close', 'Close']], () => (this.panels.some((p) => p.plot?.view.zoomed) ? '' as Zoom : this.zoom), (v) => {
       this.zoom = v;
       this.resetWindows();
       this.draw();
@@ -227,18 +249,17 @@ export class ChainEditor {
       chips,
       this.settings,
       this.key,
-      el('div', { className: 'hint pl-zoomhint', textContent: `Scroll with ${ZOOM_KEY} to zoom a plot.` }),
+      el('div', { className: 'hint', textContent: `Click a plot or drag its dot to set the dates. Drag a box, or ${PLOT_KEY} + scroll, to zoom.` }),
       this.legsBox,
       el('div', { className: 'pl-chain-out' }, this.visual, this.result),
       fold('How this works',
-        el('div', { className: 'hint', textContent: `Pick the bodies in order (departure, flybys, arrival); drag a stop by its ⠿ handle to move it. Then drag the dot in a leg's plot, or select it and use the arrow keys (Shift for bigger steps). Up and down changes that leg's flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby's date by making the leg before it longer or shorter. The dashed line marks the same arrival date. Scroll over a plot with ${ZOOM_KEY} held, or pinch, to zoom it in or out around the pointer; it may leave the dot behind, and comes back to it when the dot moves. A press puts the dot there. The Zoom buttons set all plots again.` }),
+        el('div', { className: 'hint', textContent: `Pick the bodies in order (departure, flybys, arrival); drag a stop by its ⠿ handle to move it. Then move the dot in each leg's plot. Up and down changes that leg's flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby's date by making the leg before it longer or shorter. The dashed line marks the same arrival date. ${PLOT_HELP} A plot zoomed away from its dot comes back to it when the dot moves. The Zoom buttons under “Budget, colors and search” set all plots at once.` }),
         el('div', { className: 'hint', textContent: '“Use this chain” inserts the burns the design needs and nothing else: the departure burn, refined to the first flyby at the chain\'s closest-approach altitude and pass side, then a burn two days after each flyby toward the next stop. No burn goes exactly as planned, so you will need corrections on the way: plan them one at a time as you fly, with Correct course. A leg that fails stops there; the legs before it are kept.' }),
         el('div', { className: 'hint', textContent: 'Plausibility check only: planet-center to planet-center Lambert legs (zero or more complete revolutions), and resonant returns to the same body modeled on the v∞ sphere (two-body arcs; the return date follows from the body). Deep-space maneuvers are not considered; refine any chain with Refine in the Transfer tab, and with “Aim for a flyby…” on a burn in the Burn window.' })),
     ], [this.useOut, this.status, this.sum,
       el('div', { className: 'pl-row' }, this.useBtn,
         btn('Search dates', () => void this.search(), '', 'Search dates: find the cheapest dates within the search range'),
         this.undoBtn)]);
-    new ResizeObserver(() => this.draw()).observe(this.legsBox);
     this.useBtn.disabled = true;
   }
 
@@ -282,12 +303,22 @@ export class ChainEditor {
 
   /** Leg i (1-based) flies for `tof` s; later stops move along and keep their flight times. */
   private setTof(i: number, tof: number): void {
-    this.setTimes(setFlightTime(this.times, resonantFlags(this.legs), i - 1, tof, MIN_TOF, this.returns()));
+    this.setTimes(this.timesWith(i - 1, null, tof));
   }
 
   /** Leg i (1-based) leaves at t: the launch moves, or the leg before it is stretched (planning/chain-grid.ts). */
   private setDep(i: number, t: number): void {
-    this.setTimes(setDeparture(this.times, resonantFlags(this.legs), i - 1, t, MIN_TOF, this.returns()));
+    this.setTimes(this.timesWith(i - 1, t, null));
+  }
+
+  /** The stops' times with leg k's (0-based) dot elsewhere; null leaves that axis alone. */
+  private timesWith(k: number, dep: number | null, tof: number | null): number[] {
+    const resonant = resonantFlags(this.legs);
+    const same = (a: number, b: number) => Math.abs(a - b) < 1e-3;
+    let t = this.times;
+    if (dep !== null && !same(dep, t[k])) t = setDeparture(t, resonant, k, dep, MIN_TOF, this.returns());
+    if (tof !== null && !same(tof, t[k + 1] - t[k])) t = setFlightTime(t, resonant, k, tof, MIN_TOF, this.returns());
+    return t;
   }
 
   /** Put every resonant return on its date (later stops keep their flight times). True if a stop moved. */
@@ -449,8 +480,10 @@ export class ChainEditor {
 
   /** Center every plot on its dot at the current zoom. */
   private resetWindows(): void {
-    this.panels.forEach((p, k) => {
-      p.plot?.view.setWindow(plotWindow(timeDay(this.time(k)), (this.time(k + 1) - this.time(k)) / DAY, this.legRef(k + 1) / DAY, this.zoom, MIN_TOF_DAYS));
+    this.panels.forEach(({ plot: p }, k) => {
+      if (!p) return;
+      p.win = p.home = plotWindow(timeDay(this.time(k)), (this.time(k + 1) - this.time(k)) / DAY, this.legRef(k + 1) / DAY, this.zoom, MIN_TOF_DAYS);
+      p.view.setHome(windowView(p.home));
     });
     this.syncZoom();
   }
@@ -466,51 +499,61 @@ export class ChainEditor {
       return { root, at, info, plot: null };
     }
     const k = i - 1;
-    const read = el('div', { className: 'pl-leg-read' });
     const cheapest = btn('Go to cheapest', () => {
-      const v = this.panels[k].plot!.view;
-      const c = v.cheapest();
-      if (c >= 0) this.goTo(k, v.grid!, c);
+      const p = this.panels[k].plot!;
+      const c = this.cheapest(p);
+      if (c >= 0) this.goTo(k, p.grid!, c);
     }, '', `Go to the cheapest flyable dates in the plot of leg ${i}`);
     head.append(cheapest);
-    const view = new LegPlot(i, plotWindow(0, 100, 100, this.zoom, MIN_TOF_DAYS), {
-      start: () => {
+    const view = new PorkchopPlot({
+      name: `leg-${i}`,
+      label: `Porkchop plot of leg ${i}: departure date across, flight time up.`,
+      dotLabel: `Leg ${i} dot: left and right arrows change the ${i === 1 ? 'departure' : 'flyby'} date, up and down the flight time, a day at a time, ${KEY_DAYS[1]} days with Shift`,
+      x: { title: i === 1 ? 'Departure date' : 'Flyby date', kind: 'date', time: dayTime },
+      y: { title: 'Flight time', kind: 'days' },
+      square: true,
+      limits: () => this.zoomLimits(k),
+      snap: (p, from) => this.snapDot(k, p, from),
+      preview: (p) => this.preview(k, p),
+      begin: () => {
         this.remember();
         this.active = k;
       },
-      move: (dep, tof) => this.place(k, dep, tof),
-      end: () => {
+      place: (p) => this.place(k, dayTime(p.x), p.y * DAY),
+      end: (canceled) => {
         this.active = -1;
-        this.draw();
+        if (canceled) this.takeBack();
+        else this.draw();
       },
-      nudge: (dep, tof, repeat) => {
+      key: (dx, dy, big, repeat) => {
         // Holding a key down is one change to undo.
         if (!repeat) this.remember();
-        this.place(k, dep ? this.time(k) + dep * DAY : null, tof ? this.time(k + 1) - this.time(k) + tof * DAY : null);
+        const step = KEY_DAYS[big ? 1 : 0] * DAY;
+        this.place(k, dx ? this.time(k) + dx * step : null, dy ? this.time(k + 1) - this.time(k) + dy * step : null);
       },
-      hover: () => this.readout(k),
-      zoom: () => {
-        this.restAt = performance.now() + SETTLE_MS;
+      moved: () => {
         this.syncZoom();
         this.draw();
       },
-      limits: () => this.zoomLimits(k),
+      // Same arrival date: departure + flight time is constant along this diagonal.
+      guide: (d, v) => [{ x: v.x[0], y: d.x + d.y - v.x[0] }, { x: v.x[1], y: d.x + d.y - v.x[1] }],
     });
     const dep = el('b');
     const tof = el('b');
     root.append(view.root, el('div', { className: 'pl-leg-dates' },
-      el('span', {}, i === 1 ? 'Departure ' : 'Flyby date ', dep), el('span', {}, 'Flight time ', tof)), read, at, this.legControls(i), info);
-    return { root, at, info, plot: { view, read, dep, tof, cheapest, seen: '', key: '', job: null } };
+      el('span', {}, i === 1 ? 'Departure ' : 'Flyby date ', dep), el('span', {}, 'Flight time ', tof)), at, this.legControls(i), info);
+    const home = plotWindow(0, 100, 100, this.zoom, MIN_TOF_DAYS);
+    return { root, at, info, plot: { view, win: home, home, grid: null, picture: null, dep, tof, cheapest, seen: '', goal: null, key: '', job: null } };
   }
 
   /**
-   * How far the wheel zooms leg k's plot (0-based): departures where the plots reach, flight times from the shortest
+   * How far leg k's plot (0-based) zooms: departures where the plots reach, flight times from the shortest
    * to three times the leg's reference (or as wide as departures go). The plots have no other date rule: a leg's
    * departure is the arrival before it, wherever that is.
    */
-  private zoomLimits(k: number): { x: AxisLimits; y: AxisLimits } {
+  private zoomLimits(k: number): PlotLimits {
     const tof = (this.time(k + 1) - this.time(k)) / DAY;
-    const { x, y } = this.panels[k].plot!.view.goal;
+    const { x, y } = this.panels[k].plot!.view.goal!;
     const longest = Math.max(WIDEST, (3 * this.legRef(k + 1)) / DAY, 1.5 * tof);
     return {
       x: { lo: Math.min(timeDay(this.range.from), x[0]), hi: Math.max(timeDay(this.range.to), x[1]), min: NARROWEST, max: WIDEST },
@@ -520,16 +563,55 @@ export class ChainEditor {
 
   /** Move leg k's (0-based) dot; null leaves that axis alone. */
   private place(k: number, dep: number | null, tof: number | null): void {
-    if (dep !== null && dep !== this.time(k)) this.setDep(k + 1, dep);
-    if (tof !== null && tof !== this.time(k + 1) - this.time(k)) this.setTof(k + 1, tof);
+    this.setTimes(this.timesWith(k, dep, tof));
+    this.moved();
+  }
+
+  /**
+   * Where leg k's dot lands for a point of its plot: on a whole day (whole days from where a drag began), and where
+   * the legs before it let it go.
+   */
+  private snapDot(k: number, p: PlotPoint, from: PlotPoint | null): Landing | null {
+    const { x, y } = this.panels[k].plot!.view.view!;
+    const dep = snapStep(p.x, from?.x ?? 0, 1, x[0], x[1]);
+    const tof = snapStep(p.y, from?.y ?? 0, 1, Math.max(y[0], MIN_TOF_DAYS), y[1]);
+    if (Number.isNaN(dep) || Number.isNaN(tof)) return null;
+    const t = this.timesWith(k, dayTime(dep), tof * DAY);
+    return { x: timeDay(t[k]), y: (t[k + 1] - t[k]) / DAY, ok: true };
+  }
+
+  /** The chain with leg k's dot at a place, worked out for just those dates (the grid's cells may be days apart). */
+  private preview(k: number, p: PlotPoint): Preview {
+    const t = this.timesWith(k, dayTime(p.x), p.y * DAY);
+    const r = this.local(t);
+    const rows = [`${Math.round(p.y)} days`];
+    const title = `${dayStr(t[k])} → ${dayStr(t[k + 1])}`;
+    if (!r) return { title, rows: [...rows, t[0] < this.range.from || t[t.length - 1] > this.range.to ? 'Outside 1950 to 2100' : 'Loading planet positions'] };
+    const { total, flyable } = this.costOf(r);
+    const vOut = k === 0 ? Math.sqrt(r.c3) : r.flybys[k - 1].vInfOutMag;
+    if (this.mode === 'leg' && Number.isFinite(vOut)) rows.push(`Leaves at v∞ ${kms(vOut)}`);
+    if (!Number.isFinite(total)) return { title, rows: [...rows, 'No chain for these dates'] };
+    return { title, rows: [...rows, `Whole chain ${kms(total)}`], warn: flyable ? undefined : 'A flyby is too low' };
+  }
+
+  /** The dates as they were before the drag under way. */
+  private takeBack(): void {
+    const h = this.history.pop();
+    this.undoBtn.disabled = this.history.length === 0;
+    if (h) this.setTimes(h.stops.map((s) => s.t));
     this.moved();
   }
 
   /** Put leg k's dot on a cell of its grid. */
   private goTo(k: number, g: LegGrid, c: number): void {
     this.remember();
-    const i = c % g.win.nx;
-    this.place(k, dayTime(g.win.x0 + i * g.win.sx), (g.win.y0 + ((c - i) / g.win.nx) * g.win.sy) * DAY);
+    const p = cellAt(g.win, c);
+    this.place(k, dayTime(p.x), p.y * DAY);
+  }
+
+  /** The cheapest flyable cell in a plot, or -1 when there is none or its dot is already cheaper. */
+  private cheapest(p: LegPlot, dot = this.dotCost()): number {
+    return p.grid && p.view.goal ? cheapestInView(p.grid, p.view.goal, dot?.flyable ? dot.total : Infinity) : -1;
   }
 
   private syncDates(): void {
@@ -644,16 +726,16 @@ export class ChainEditor {
       return;
     }
     const plots = this.panels.flatMap((p) => (p.plot ? [p.plot] : []));
-    if (!now || plots.some((p) => !p.view.grid || p.job)) {
+    if (!now || plots.some((p) => !p.grid || p.job)) {
       this.status.textContent = 'The plots are still being drawn: try again in a moment.';
       return;
     }
-    const b = nearestWithinBudget(plots.map((p) => p.view.grid!), this.times, cap);
+    const b = nearestWithinBudget(plots.map((p) => p.grid!), this.times, cap);
     if (!b) {
       this.status.textContent = 'No dates in these plots bring the chain within the budget with every flyby high enough. Try a wider zoom, Search dates, a bigger budget or another sequence.';
       return;
     }
-    this.goTo(b.leg, this.panels[b.leg].plot!.view.grid!, b.cell);
+    this.goTo(b.leg, this.panels[b.leg].plot!.grid!, b.cell);
     this.status.textContent = `Moved leg ${b.leg + 1} (${nameOf(this.stops[b.leg].id)} → ${nameOf(this.stops[b.leg + 1].id)}) to leave on ${dayStr(this.time(b.leg))} and fly for ${Math.round((this.time(b.leg + 1) - this.time(b.leg)) / DAY)} days.`;
   }
 
@@ -681,9 +763,9 @@ export class ChainEditor {
     this.dropJobs();
   }
 
-  /** The leg's plot an event is on, if it is on one. */
-  plotOf(target: EventTarget | null): LegPlot | null {
-    return this.panels.find((p) => p.plot?.view.canvas === target)?.plot?.view ?? null;
+  /** The legs' plots. */
+  get plots(): PorkchopPlot[] {
+    return this.panels.flatMap((p) => (p.plot ? [p.plot.view] : []));
   }
 
   /** Redraw on the next frame. */
@@ -697,17 +779,20 @@ export class ChainEditor {
     });
   }
 
-  /** The chain at its dates, from the page's ephemeris; null while that is loading or past its range. */
-  private local(): ChainResult | null {
-    const t = this.times;
+  /** The chain at its dates (or others), from the page's ephemeris; null while that is loading or past its range. */
+  private local(t: readonly number[] = this.times): ChainResult | null {
     const end = t[t.length - 1];
     const slack = this.returnSlack();
     const held = !!this.cover && this.cover.ta <= Math.max(this.range.from, t[0] - slack) && this.cover.tb >= Math.min(this.range.to, end + slack);
     return held && t[0] >= this.range.from && end <= this.range.to ? this.solver.chain(this.spec, t) : null;
   }
 
+  private costOf(r: ChainResult): { total: number; flyable: boolean } {
+    return { total: r.ok ? r.totalDv : NaN, flyable: r.ok && !r.flybys.some((f) => f.poweredBelowMin) };
+  }
+
   private dotCost(r = this.local()): { total: number; flyable: boolean } | null {
-    return r && { total: r.ok ? r.totalDv : NaN, flyable: r.ok && !r.flybys.some((f) => f.poweredBelowMin) };
+    return r && this.costOf(r);
   }
 
   /** The chain in a line: what it costs, against the budget, and whether every flyby can be flown. */
@@ -725,7 +810,7 @@ export class ChainEditor {
   }
 
   /** Dates any plot can ask for: its own grid (`of`: plots' windows), then every later leg after its latest arrival. */
-  private span(of: (k: number) => GridWindow = (k) => this.panels[k].plot!.view.win): { ta: number; tb: number } {
+  private span(of: (k: number) => GridWindow = (k) => this.panels[k].plot!.win): { ta: number; tb: number } {
     const t = this.times;
     let ta = t[0];
     let tb = t[t.length - 1];
@@ -782,49 +867,51 @@ export class ChainEditor {
   }
 
   private setNote(text: string): void {
-    for (const p of this.panels) if (p.plot) p.plot.read.textContent = text || 'Drag the dot, or point anywhere to read values.';
+    for (const p of this.plots) p.note(text);
   }
 
   /** What leg k's grid depends on: everything but its own dot, so dragging in a plot leaves its picture alone. */
   private gridKey(k: number): string {
     const t = this.times;
-    const w = this.panels[k].plot!.view.win;
+    const w = this.panels[k].plot!.win;
     const fixed = k === 0 ? [] : t.slice(0, stretchedLeg(resonantFlags(this.legs), k) + 1);
     const tofs = t.slice(k + 2).map((x, i) => (this.legs[k + 1 + i].resonance ? 0 : x - t[k + 1 + i]));
     return JSON.stringify([this.spec, w, fixed, tofs]);
   }
 
   /**
-   * Plots follow their dots, and the wheel. At a preset zoom the dot is always in the plot. A plot zoomed with the
-   * wheel may leave its dot behind (to look for other dates); once the dot moves, here or by another leg's change, the
-   * plot goes to it. True while a plot is still on its way, or its grid waits for the wheel to come to rest.
+   * Plots follow their dots. At the zoom set for all of them the dot is always in the plot. A plot zoomed by itself
+   * may leave its dot behind (to look for other dates); once the dot moves, here or by another leg's change, the plot
+   * goes to it. True while a plot is still on its way, or its grid waits for the wheel to come to rest.
    */
   private follow(now: number): boolean {
     let busy = false;
-    this.panels.forEach((p, k) => {
-      const v = p.plot?.view;
-      if (!v) return;
+    this.panels.forEach(({ plot: p }, k) => {
+      if (!p) return;
+      const v = p.view;
       const dep = timeDay(this.time(k));
       const tof = (this.time(k + 1) - this.time(k)) / DAY;
       const seen = `${dep},${tof}`;
-      if (!v.scrolled) {
-        if (k !== this.active) v.setWindow(slideWindow(v.win, dep, tof, MIN_TOF_DAYS));
-        p.plot!.seen = seen;
+      const moved = k !== this.active && p.seen !== seen;
+      if (k !== this.active) p.home = slideWindow(p.home, dep, tof, MIN_TOF_DAYS);
+      if (moved) p.seen = seen;
+      if (!v.zoomed) {
+        v.setHome(windowView(p.home));
+        p.win = p.home;
+        p.goal = v.goal;
+        busy ||= v.gliding;
         return;
       }
-      if (k !== this.active && p.plot!.seen !== seen) {
-        p.plot!.seen = seen;
-        const to = slideView(v.goal, dep, tof, MIN_TOF_DAYS);
-        if (to !== v.goal) v.view = v.goal = to;
+      if (moved) v.reveal({ x: dep, y: tof }, true);
+      if (p.goal !== v.goal) {
+        p.goal = v.goal;
+        this.restAt = now + SETTLE_MS;
       }
-      if (v.advance(now)) {
-        busy = true;
-        this.draw();
-      }
-      const win = windowFor(v.goal, v.win, MIN_TOF_DAYS);
-      if (win === v.win) return;
-      const { ta, tb } = this.span((q) => (q === k ? win : this.panels[q].plot!.view.win));
-      if (now >= this.restAt || (this.cover && this.cover.ta <= ta && this.cover.tb >= tb)) v.win = win;
+      busy ||= v.gliding;
+      const win = windowFor(v.goal!, p.win, MIN_TOF_DAYS);
+      if (win === p.win) return;
+      const { ta, tb } = this.span((q) => (q === k ? win : this.panels[q].plot!.win));
+      if (now >= this.restAt || (this.cover && this.cover.ta <= ta && this.cover.tb >= tb)) p.win = win;
       else {
         busy = true;
         clearTimeout(this.restTimer);
@@ -832,6 +919,14 @@ export class ChainEditor {
       }
     });
     return busy;
+  }
+
+  /** Leg k's grid as its plot draws it: made again only for another grid or other colors. */
+  private picture(p: LegPlot, s: PlotStyle): PlotPicture | null {
+    if (!p.grid) return null;
+    const of = [p.grid, s.mode, s.budget, s.floor];
+    if (!p.picture || of.some((v, i) => v !== p.picture!.of[i])) p.picture = { of, is: chainPicture(p.grid, s) };
+    return p.picture.is;
   }
 
   private frame(): void {
@@ -846,7 +941,7 @@ export class ChainEditor {
     }
     const res = this.local();
     const dot = this.dotCost(res) ?? { total: NaN, flyable: false };
-    const grids = this.panels.flatMap((p) => (p.plot?.view.grid ? [p.plot.view.grid] : []));
+    const grids = this.panels.flatMap((p) => (p.plot?.grid ? [p.plot.grid] : []));
     // One scale for all plots, held during a drag and until every plot is up to date.
     if ((this.active < 0 && !left) || this.floor === null) {
       const f = chainFloor(grids);
@@ -860,10 +955,10 @@ export class ChainEditor {
     this.panels.forEach((p, k) => {
       this.panelText(k, res);
       if (!p.plot) return;
-      p.plot.view.draw({ dep: this.time(k), tof: this.time(k + 1) - this.time(k), ...dot }, style);
-      p.plot.cheapest.disabled = p.plot.view.cheapest() < 0;
-      this.syncDot(k);
-      if (ready) this.readout(k);
+      const { grid, view } = p.plot;
+      const c = this.cheapest(p.plot, dot);
+      p.plot.cheapest.disabled = c < 0;
+      view.update({ picture: this.picture(p.plot, style), dot: this.legDot(k), mark: grid && c >= 0 ? cellAt(grid.win, c) : null });
     });
     this.legsBox.dataset.state = ready && !left && !zooming ? 'ready' : 'busy';
     const t1 = performance.now();
@@ -890,9 +985,9 @@ export class ChainEditor {
         done++;
         continue;
       }
-      p.job ??= { key, run: new GridJob(this.solver, { seq: this.stops.map((s) => s.id), legs: this.legs.map((l) => ({ ...l })) }, this.times, k, p.view.win, this.eph.physics.gm, { minTof: MIN_TOF }) };
+      p.job ??= { key, run: new GridJob(this.solver, { seq: this.stops.map((s) => s.id), legs: this.legs.map((l) => ({ ...l })) }, this.times, k, p.win, this.eph.physics.gm, { minTof: MIN_TOF }) };
       if (!p.job.run.step(() => performance.now() >= deadline)) return true;
-      p.view.grid = p.job.run.grid;
+      p.grid = p.job.run.grid;
       p.key = p.job.key;
       p.job = null;
       this.turn++;
@@ -902,14 +997,19 @@ export class ChainEditor {
     return false;
   }
 
-  /** Leg k's dot as text, under the plot and for screen readers. */
-  private syncDot(k: number): void {
+  /** Leg k's dot: its place, and its dates as text under the plot and for screen readers. */
+  private legDot(k: number): PlotDot {
     const p = this.panels[k].plot!;
     const date = dayStr(this.time(k));
-    const days = Math.round((this.time(k + 1) - this.time(k)) / DAY);
+    const tof = (this.time(k + 1) - this.time(k)) / DAY;
+    const days = Math.round(tof);
     p.dep.textContent = date;
     p.tof.textContent = `${days} days`;
-    p.view.setValue(days, `${k === 0 ? 'Departure' : 'Flyby date'} ${date}, flight time ${days} days`);
+    const [lo, hi] = p.view.goal!.y;
+    return {
+      x: timeDay(this.time(k)), y: tof,
+      aria: { min: Math.min(days, Math.floor(lo)), max: Math.max(days, Math.ceil(hi)), now: days, text: `${k === 0 ? 'Departure' : 'Flyby date'} ${date}, flight time ${days} days` },
+    };
   }
 
   /** What happens where leg k starts: the launch, or the flyby and whether it can be flown. */
@@ -937,22 +1037,6 @@ export class ChainEditor {
       at.innerHTML = html;
       at.dataset.html = html;
     }
-  }
-
-  /** The values under the pointer in leg k's plot. */
-  private readout(k: number): void {
-    const p = this.panels[k].plot!;
-    const g = p.view.grid;
-    const c = p.view.hovered();
-    if (!g || c < 0) {
-      if (g) p.read.textContent = 'Drag the dot, or point anywhere to read values.';
-      return;
-    }
-    const i = c % g.win.nx;
-    const x = dayTime(g.win.x0 + i * g.win.sx);
-    const days = g.win.y0 + ((c - i) / g.win.nx) * g.win.sy;
-    const total = Number.isFinite(g.total[c]) ? `chain ${kms(g.total[c])}${g.low[c] ? ', a flyby is too low' : ''}` : 'no chain for these dates';
-    p.read.textContent = `Leave ${dayStr(x)}, ${days} days, arrive ${dayStr(x + days * DAY)}: ${total}${this.mode === 'leg' && Number.isFinite(g.vOut[c]) ? `; leaves at v∞ ${kms(g.vOut[c])}` : ''}`;
   }
 
   private renderKey(): void {
