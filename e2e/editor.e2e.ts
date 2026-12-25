@@ -87,7 +87,7 @@ async function lunarSetup(page: Page): Promise<void> {
   // Launch from Kourou into the Moon's plane (liftoff and azimuth from the launch-window helpers, entered by hand).
   await (await reveal(page, 'select[title="Launch site"]')).selectOption('kourou');
   await settled(page);
-  await enter(page, 'input[title^="Liftoff"]', '2027-01-10 20:23:04');
+  await enter(page, 'input[title^="Liftoff"]', '2027-01-10 20:23:04 TDB');
   await settled(page);
   await enter(page, 'input[title^="Inertial launch azimuth"]', '62.7669');
   await settled(page);

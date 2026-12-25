@@ -31,7 +31,9 @@ import { assetChunkRange, BODIES, BODY_DATA, type Ephemeris } from './physics';
 import { ChainSolver, dayTime, dropBadResonances, GridJob, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ChainResult, type ChainSpec, type GridWindow, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes } from './planning-layer';
 import type { FromPlanner } from './protocol';
 import { stopDrag } from './stop-drag';
-import { calendarToTdb, DAY, tdbToCalendar } from './time';
+import { DAY } from './time';
+import { TimeField } from './time-field';
+import { DAY_SLACK, dayAt, fmtDay } from './timefmt';
 import { fromCenter, fromSurface } from './units';
 import { fold, foldNote, pane, Stale, type ChainSide } from './planner-widgets';
 import type { MissionPlan } from './mission-layer';
@@ -50,14 +52,6 @@ interface Host {
   useChain(chain: { seq: string[]; times: number[]; result: ChainResult; sides: number[] }, out: HTMLElement): Promise<void>;
 }
 
-const dayStr = (t: number) => {
-  const c = tdbToCalendar(t);
-  return `${c.year}-${String(c.month).padStart(2, '0')}-${String(c.day).padStart(2, '0')}`;
-};
-const parseDay = (s: string): number | null => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s.trim());
-  return m ? calendarToTdb({ year: +m[1], month: +m[2], day: +m[3], hour: 0, minute: 0, second: 0 }) : null;
-};
 const SUN = BODIES.find((b) => b.id === 'sun')!;
 /** Bodies that orbit the sun directly (no moons: the chain's legs are heliocentric). */
 const PICKABLE: PickBody[] = BODIES.filter((b) => b.id !== 'sun' && (b.parentId === null || b.parentId === 'sun') && b.id !== 'moon').map((b) => ({
@@ -85,6 +79,8 @@ const SETTLE_MS = 150;
 /** Days an arrow key moves a dot, alone and with Shift. */
 const KEY_DAYS = [1, 10] as const;
 const MAX_UNDO = 100;
+/** Steps of a stop's date closer together than this, ms, are one change to undo (as history.ts has it for the plan). */
+const BURST_MS = 1500;
 /** A flyby farther out than this hardly turns: its distance is not worth a line, m. */
 const FAR = 1e9;
 const kms = (v: number) => (Number.isFinite(v) ? `${(v / 1e3).toFixed(2)} km/s` : '—');
@@ -146,7 +142,10 @@ export class ChainEditor {
   private last: ChainMsg | null = null;
   private busy = false;
   private pending: { loud: boolean } | null = null;
-  private dates: HTMLInputElement[] = [];
+  private dates: TimeField[] = [];
+  /** A stop's date is being held or dragged; the one last stepped, and when. */
+  private holding = false;
+  private stepped: { i: number; at: number } | null = null;
   private grips: HTMLButtonElement[] = [];
   private panels: Panel[] = [];
   private mode: ColorMode = 'chain';
@@ -189,7 +188,7 @@ export class ChainEditor {
     const asset = assetChunkRange(eph.chunkSpan);
     this.range = { from: eph.chunkStart(asset.lo), to: eph.chunkStart(asset.hi + 1) - 1 };
     this.solver = new ChainSolver(eph.physics, BODY_DATA, this.range);
-    const t0 = parseDay('2026-03-20')!;
+    const t0 = dayAt(2026, 3, 20);
     this.stops = [{ id: 'earth', t: t0 }];
     for (const id of ['venus', 'earth']) this.stops.push({ id, t: this.defaultDate(this.stops.length, id) });
     this.legs = [{ type: 'auto' }, { type: 'auto' }];
@@ -405,7 +404,7 @@ export class ChainEditor {
     this.legs = dropBadResonances(this.stops.map((s) => s.id), this.legs);
   }
 
-  /** The sequence, a leg's settings or a typed date changed: rebuild the panels around the new dates. */
+  /** The sequence or a leg's settings changed: rebuild the panels around the new dates. */
   private changed(): void {
     this.dropBadResonances();
     this.settleReturns();
@@ -417,7 +416,7 @@ export class ChainEditor {
     this.draw();
   }
 
-  /** Dates moved (a drag, an arrow key): update in place. */
+  /** Dates moved (a drag, a step, a date set): update in place. */
   private moved(): void {
     this.syncDates();
     this.request();
@@ -443,21 +442,15 @@ export class ChainEditor {
         this.changed();
       };
       const derived = i > 0 && !!this.legs[i - 1].resonance;
-      const date = el('input', { type: 'date', className: 'ui-input', title: `Stop ${i + 1} date`, value: dayStr(this.time(i)) });
-      date.disabled = derived;
-      date.onchange = () => {
-        const t = parseDay(date.value);
-        if (t === null) return;
-        if (i > 0 && !(t - this.time(i - 1) >= MIN_TOF)) {
-          date.value = dayStr(this.time(i));
-          this.status.textContent = `Stop ${i + 1} must come at least ${MIN_TOF_DAYS} days after stop ${i}.`;
-          return;
-        }
-        this.remember();
-        if (i === 0) this.setDep(1, t);
-        else this.setTof(i, t - this.time(i - 1));
-        this.changed();
-      };
+      const date = new TimeField({
+        label: 'on', name: `Stop ${i + 1} date`, precision: 'day', part: 'day',
+        set: (t, dir) => this.setStop(i, t, dir !== 0),
+        gesture: (open) => {
+          this.holding = open;
+          this.stepped = null;
+        },
+      });
+      date.setDisabled(derived);
       this.dates.push(date);
       const role = i === 0 ? 'Depart' : i === n - 1 ? 'Arrive' : 'Flyby';
       const what = `Move stop ${i + 1} (${nameOf(s.id)})`;
@@ -468,7 +461,7 @@ export class ChainEditor {
       const rm = btn('✕', () => this.removeStop(i), 'pl-rm', `Remove stop ${i + 1}`);
       rm.disabled = n <= 2;
       rows.push(el('div', { className: 'pl-stop', dataset: { stop: String(i + 1) } },
-        grip, sel, rm, date));
+        grip, sel, rm, el('div', { className: 'pl-stop-date', title: derived ? 'Set by the resonance of the leg before it' : '' }, date.root)));
     });
     this.list.replaceChildren(...rows);
     this.active = -1;
@@ -476,6 +469,25 @@ export class ChainEditor {
     this.legsBox.replaceChildren(...this.panels.map((p) => p.root));
     this.resetWindows();
     this.syncDates();
+  }
+
+  /**
+   * Stop i's (0-based) date is set to t; later stops move along. Updated in place: the button being held, or the text,
+   * stays. The steps of one burst are one change to undo. Returns why not, if it cannot be.
+   */
+  private setStop(i: number, t: number, step: boolean): string | null {
+    // (Midnights of two clocks are a minute apart: that much short of it is still that many days. setTof sees to the rest.)
+    if (i > 0 && !(t - this.time(i - 1) >= MIN_TOF - DAY_SLACK)) return `Stop ${i + 1} must come at least ${MIN_TOF_DAYS} days after stop ${i}.`;
+    const now = performance.now();
+    if (!(step && this.stepped?.i === i && (this.holding || now - this.stepped.at < BURST_MS))) this.remember();
+    this.stepped = step ? { i, at: now } : null;
+    if (i === 0) this.setDep(1, t);
+    else this.setTof(i, t - this.time(i - 1));
+    this.settleReturns();
+    // (A date from the calendar or the keyboard can be anywhere: the plots start anew around it.)
+    if (!step) this.resetWindows();
+    this.moved();
+    return null;
   }
 
   /** Center every plot on its dot at the current zoom. */
@@ -585,7 +597,7 @@ export class ChainEditor {
     const t = this.timesWith(k, dayTime(p.x), p.y * DAY);
     const r = this.local(t);
     const rows = [`${Math.round(p.y)} days`];
-    const title = `${dayStr(t[k])} → ${dayStr(t[k + 1])}`;
+    const title = `${fmtDay(t[k])} → ${fmtDay(t[k + 1])}`;
     if (!r) return { title, rows: [...rows, t[0] < this.range.from || t[t.length - 1] > this.range.to ? 'Outside 1950 to 2100' : 'Loading planet positions'] };
     const { total, flyable } = this.costOf(r);
     const vOut = k === 0 ? Math.sqrt(r.c3) : r.flybys[k - 1].vInfOutMag;
@@ -616,7 +628,7 @@ export class ChainEditor {
 
   private syncDates(): void {
     this.dates.forEach((d, j) => {
-      d.value = dayStr(this.time(j));
+      d.setValue(this.time(j));
     });
     this.panels.forEach((p, k) => {
       p.info.textContent = this.legText(k + 1);
@@ -736,7 +748,7 @@ export class ChainEditor {
       return;
     }
     this.goTo(b.leg, this.panels[b.leg].plot!.grid!, b.cell);
-    this.status.textContent = `Moved leg ${b.leg + 1} (${nameOf(this.stops[b.leg].id)} → ${nameOf(this.stops[b.leg + 1].id)}) to leave on ${dayStr(this.time(b.leg))} and fly for ${Math.round((this.time(b.leg + 1) - this.time(b.leg)) / DAY)} days.`;
+    this.status.textContent = `Moved leg ${b.leg + 1} (${nameOf(this.stops[b.leg].id)} → ${nameOf(this.stops[b.leg + 1].id)}) to leave on ${fmtDay(this.time(b.leg))} and fly for ${Math.round((this.time(b.leg + 1) - this.time(b.leg)) / DAY)} days.`;
   }
 
   // -- Plots ------------------------------------------------------------------------
@@ -1000,7 +1012,7 @@ export class ChainEditor {
   /** Leg k's dot: its place, and its dates as text under the plot and for screen readers. */
   private legDot(k: number): PlotDot {
     const p = this.panels[k].plot!;
-    const date = dayStr(this.time(k));
+    const date = fmtDay(this.time(k));
     const tof = (this.time(k + 1) - this.time(k)) / DAY;
     const days = Math.round(tof);
     p.dep.textContent = date;
@@ -1015,7 +1027,7 @@ export class ChainEditor {
   /** What happens where leg k starts: the launch, or the flyby and whether it can be flown. */
   private panelText(k: number, r: ChainResult | null): void {
     const name = esc(nameOf(this.stops[k].id));
-    const date = dayStr(this.time(k));
+    const date = fmtDay(this.time(k));
     const note = r?.legs[k]?.note ?? 'No transfer for these dates';
     const past = this.time(this.stops.length - 1) > this.range.to || this.time(0) < this.range.from ? 'The plots cover 1950 to 2100: part of this chain is outside' : '';
     let html: string;
@@ -1160,7 +1172,7 @@ export class ChainEditor {
     const cards = res.flybys.map((f, k) => {
       const v = verdict(f);
       const alt = Number.isFinite(f.rpPowered) ? fromSurface(f.rpPowered - f.radius, f.body) : '—';
-      const title = `<div class="pl-card-title">Flyby ${k + 1}: ${esc(nameOf(f.body))}, ${dayStr(f.t)}</div>`;
+      const title = `<div class="pl-card-title">Flyby ${k + 1}: ${esc(nameOf(f.body))}, ${fmtDay(f.t)}</div>`;
       if (!Number.isFinite(f.vInfInMag) || !Number.isFinite(f.vInfOutMag)) {
         return `<div class="pl-flyby-card" data-body="${esc(f.body)}" data-verdict="none">${title}<div class="pl-fail">No close-up: a leg next to this flyby has no solution (see the leg table).</div></div>`;
       }
@@ -1218,18 +1230,18 @@ function legKind(l: ChainResult['legs'][number]): string {
 
 function chainTable(seq: string[], times: number[], r: ChainResult, ms: number, evals: number, cap: number): string {
   const within = r.totalDv <= cap;
-  const legRows = r.legs.map((l, i) => `<tr data-leg="${i + 1}"><td>Leg ${i + 1}</td><td>${esc(nameOf(l.from))} → ${esc(nameOf(l.to))}</td><td>${dayStr(l.t0)} → ${dayStr(l.t1)}</td><td>${Math.round((l.t1 - l.t0) / DAY)} d</td><td>${legKind(l)}</td></tr>`).join('');
+  const legRows = r.legs.map((l, i) => `<tr data-leg="${i + 1}"><td>Leg ${i + 1}</td><td>${esc(nameOf(l.from))} → ${esc(nameOf(l.to))}</td><td>${fmtDay(l.t0)} → ${fmtDay(l.t1)}</td><td>${Math.round((l.t1 - l.t0) / DAY)} d</td><td>${legKind(l)}</td></tr>`).join('');
   const burns = [`<tr><td>Departure burn from a parking orbit at 200 km altitude around ${esc(nameOf(seq[0]))}</td><td>${kms(r.departureDv)}</td></tr>`,
     ...r.flybys.map((f) => `<tr><td>Periapsis burn at ${esc(nameOf(f.body))}</td><td>${kms(Math.abs(f.mismatch))}</td></tr>`),
     `<tr><td>Arrival at ${esc(nameOf(seq[seq.length - 1]))} (flyby, no capture)</td><td>${kms(r.arrivalDv)}</td></tr>`,
     `<tr class="pl-total"><td><b>Total</b> (budget ${(cap / 1e3).toFixed(1)} km/s)</td><td><b class="${within ? '' : 'bad'}">${kms(r.totalDv)}</b> ${within ? 'within budget' : 'over budget'}</td></tr>`].join('');
   const rows = r.flybys.map((f) => {
     const flag = f.poweredBelowSurface ? '<b class="bad">below the surface</b>' : f.poweredBelowMin ? '<b class="warnc">below the minimum altitude</b>' : 'ok';
-    return `<tr><td>${esc(nameOf(f.body))}<br><small>${dayStr(f.t)}</small></td><td>${(f.vInfInMag / 1e3).toFixed(2)} / ${(f.vInfOutMag / 1e3).toFixed(2)} km/s</td><td>${f.mismatch.toFixed(0)} m/s</td><td>${(f.turnAngle * DEG).toFixed(1)}°</td><td>${Number.isFinite(f.rpPowered) ? esc(fromCenter(f.rpPowered, f.body)) : '—'}<br><small>ballistic ${Number.isFinite(f.rpBallistic) ? esc(fromCenter(f.rpBallistic, f.body)) : '—'}</small></td><td>${flag}</td></tr>`;
+    return `<tr><td>${esc(nameOf(f.body))}<br><small>${fmtDay(f.t)}</small></td><td>${(f.vInfInMag / 1e3).toFixed(2)} / ${(f.vInfOutMag / 1e3).toFixed(2)} km/s</td><td>${f.mismatch.toFixed(0)} m/s</td><td>${(f.turnAngle * DEG).toFixed(1)}°</td><td>${Number.isFinite(f.rpPowered) ? esc(fromCenter(f.rpPowered, f.body)) : '—'}<br><small>ballistic ${Number.isFinite(f.rpBallistic) ? esc(fromCenter(f.rpBallistic, f.body)) : '—'}</small></td><td>${flag}</td></tr>`;
   }).join('');
   return `<div class="${r.ok ? 'pl-ok' : 'pl-fail'}">${seq.map(nameOf).map(esc).join(' → ')}: departure C3 ${(r.c3 / 1e6).toFixed(2)} km²/s², arrival v∞ ${kms(r.arrivalVInf)}, Δv estimate ${kms(r.totalDv)}. ${evals > 1 ? `${evals.toLocaleString('en-US')} evaluations, ` : ''}${ms.toFixed(0)} ms.</div>` +
     `<table class="pl-table pl-legs"><tr><th>Leg</th><th>Route</th><th>Dates</th><th>Flight time</th><th>Transfer</th></tr>${legRows}</table>` +
     `<table class="pl-table pl-burns"><tr><th>Burn</th><th>Δv</th></tr>${burns}</table>` +
     (rows ? `<table class="pl-table"><tr><th>Flyby</th><th>v∞ in / out</th><th>Mismatch</th><th>Turn</th><th>Required periapsis</th><th>Check</th></tr>${rows}</table>` : '<div class="hint">No intermediate flybys (a direct leg).</div>') +
-    `<div class="hint">Dates: ${times.map(dayStr).join(', ')}. Mismatch: |v∞ out| − |v∞ in|, which a ballistic flyby cannot provide (powered-flyby periapsis burn in the Δv estimate). Required periapsis from the powered-flyby model; minimum altitudes are the top of the atmosphere.</div>`;
+    `<div class="hint">Dates: ${times.map((t) => fmtDay(t)).join(', ')}. Mismatch: |v∞ out| − |v∞ in|, which a ballistic flyby cannot provide (powered-flyby periapsis burn in the Δv estimate). Required periapsis from the powered-flyby model; minimum altitudes are the top of the atmosphere.</div>`;
 }

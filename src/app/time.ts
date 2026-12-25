@@ -77,19 +77,59 @@ export function taiMinusUtc(utcMs: number): number | null {
   return v;
 }
 
+/** TDB - UTC (s) at a TDB time, or null where UTC is not defined by our table. */
+function utcOffset(t: number): number | null {
+  const ttMs = J2000_LABEL_MS + t * 1000;
+  const dat = taiMinusUtc(ttMs - (TT_MINUS_TAI + 37) * 1000);
+  if (dat === null) return null;
+  // Re-evaluate once at the corrected instant, for times near a step.
+  return TT_MINUS_TAI + (taiMinusUtc(ttMs - (TT_MINUS_TAI + dat) * 1000) ?? dat);
+}
+
 /**
  * TDB seconds from J2000 -> UTC calendar, or null where UTC is not defined by
  * our table. Within a positive leap second the label repeats 23:59:59 (Date
  * cannot express :60); this affects one second per leap and is display-only.
  */
 export function tdbToUtc(t: number): Calendar | null {
-  const ttMs = J2000_LABEL_MS + t * 1000;
-  const approx = ttMs - (TT_MINUS_TAI + 37) * 1000;
-  let dat = taiMinusUtc(approx);
-  if (dat === null) return null;
-  // Re-evaluate once at the corrected instant, for times near a step.
-  dat = taiMinusUtc(ttMs - (TT_MINUS_TAI + dat) * 1000) ?? dat;
-  return msToCalendar(ttMs - (TT_MINUS_TAI + dat) * 1000);
+  const off = utcOffset(t);
+  return off === null ? null : msToCalendar(J2000_LABEL_MS + t * 1000 - off * 1000);
+}
+
+/** The scale a calendar date is read in. */
+export type DateScale = 'utc' | 'tdb';
+
+/** What a clock on `scale` reads at t, as label seconds from its own 2000-01-01 12:00 (`tdbToCalendar` spells them). UTC is TDB before 1972. */
+export function clockLabel(t: number, scale: DateScale): { label: number; scale: DateScale } {
+  const off = scale === 'utc' ? utcOffset(t) : null;
+  return off === null ? { label: t, scale: 'tdb' } : { label: t - off, scale: 'utc' };
+}
+
+/** The time at which a clock on `scale` reads `label`; the inverse of clockLabel. */
+export function labelTime(label: number, scale: DateScale): number {
+  return label + labelOffset(label, scale);
+}
+
+function labelOffset(label: number, scale: DateScale): number {
+  const dat = scale === 'utc' ? taiMinusUtc(J2000_LABEL_MS + label * 1000) : null;
+  return dat === null ? 0 : TT_MINUS_TAI + dat;
+}
+
+/** t moved so that a clock on `scale` reads `seconds` more: over a leap second (or 1972, for UTC) that is not the time that passes. Digits of t too fine to be shown stay as they are. */
+export function moveLabel(t: number, scale: DateScale, seconds: number): number {
+  const { label, scale: now } = clockLabel(t, scale);
+  const before = now === 'utc' ? t - label : 0;
+  const after = labelOffset(label + seconds, scale);
+  // (Within one offset exactly `seconds`, with no rounding of ours.)
+  return t + seconds + (Math.abs(after - before) < 1e-3 ? 0 : after - before);
+}
+
+/** Label seconds rounded to `decimals`, as the calendar of the whole second and the digits after it. */
+export function splitLabel(label: number, decimals: number): { calendar: Calendar; fraction: string } {
+  const q = 10 ** decimals;
+  const n = Math.round(label * q);
+  const whole = Math.floor(n / q);
+  return { calendar: tdbToCalendar(whole), fraction: decimals > 0 ? String(n - whole * q).padStart(decimals, '0') : '' };
 }
 
 /** True if UTC at this TDB time relies on extrapolating the leap-second table. */
@@ -119,7 +159,7 @@ export function formatCalendar(c: Calendar, withSeconds = true): string {
  * calendar label. Returns null if malformed or out of range.
  */
 export function parseCalendar(text: string): Calendar | null {
-  const m = /^\s*(-?\d{1,6})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?)?\s*(?:TDB)?\s*$/i.exec(text);
+  const m = /^\s*(-?\d{1,6})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2}(?:\.\d*)?))?)?\s*(?:TDB)?\s*$/i.exec(text);
   if (!m) return null;
   const c: Calendar = {
     year: Number(m[1]),

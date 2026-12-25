@@ -7,6 +7,7 @@
  */
 import type { PorkchopRequest } from './protocol';
 import { tdbToCalendar } from './time';
+import { DAY_SLACK, dayAt, dayLabel } from './timefmt';
 
 export type Quantity = 'c3' | 'vInfArr' | 'dvTotal';
 
@@ -119,20 +120,22 @@ const YEAR_TICKS = 1500;
 
 /**
  * Date ticks between t0 and t1 (s TDB): days ("Nov 12"), months ("Nov") or years ("2031") by the length of the range.
- * The first tick and each January say the year.
+ * The first tick and each January say the year. They stand at the midnights of the clock the date fields show; one just
+ * outside the range counts as at its end (a range may begin at the midnight of the other clock).
  */
 export function dateTicks(t0: number, t1: number): DateTick[] {
   const span = (t1 - t0) / 86400;
-  const at = (y: number, m: number, d = 1) => (Date.UTC(y, m - 1, d) - Date.UTC(2000, 0, 1, 12)) / 1000;
-  const c = tdbToCalendar(t0);
+  const at = (y: number, m: number, d = 1) => dayAt(y, m, d);
+  const c = tdbToCalendar(dayLabel(t0));
+  const lo = t0 - DAY_SLACK, hi = t1 + DAY_SLACK;
   const out: DateTick[] = [];
   if (span < DAY_TICKS) {
     const every = [1, 2, 5, 10].find((s) => span / s <= 7) ?? 15;
-    for (let y = c.year, m = c.month; at(y, m) <= t1; m === 12 ? (y++, m = 1) : m++) {
+    for (let y = c.year, m = c.month; at(y, m) <= hi; m === 12 ? (y++, m = 1) : m++) {
       // (No tick on a 29th to 31st that would crowd the 1st.)
       for (let d = 1; d <= (every === 1 ? 31 : 31 - every) && at(y, m, d) < at(y, m + 1); d += every) {
         const t = at(y, m, d);
-        if (t < t0 || t > t1) continue;
+        if (t < lo || t > hi) continue;
         const first = out.length === 0 || (m === 1 && d === 1);
         out.push({ t, label: `${MONTHS[m - 1]} ${d}${first ? `, ${y}` : ''}`, major: first });
       }
@@ -141,7 +144,7 @@ export function dateTicks(t0: number, t1: number): DateTick[] {
   }
   if (span > YEAR_TICKS) {
     const every = [1, 2, 5, 10, 20].find((s) => span / 365.25 / s <= 8) ?? 50;
-    for (let y = Math.ceil(c.year / every) * every; at(y, 1) <= t1; y += every) if (at(y, 1) >= t0) out.push({ t: at(y, 1), label: String(y), major: true });
+    for (let y = Math.ceil(c.year / every) * every; at(y, 1) <= hi; y += every) if (at(y, 1) >= lo) out.push({ t: at(y, 1), label: String(y), major: true });
     return out;
   }
   let y = c.year;
@@ -151,7 +154,7 @@ export function dateTicks(t0: number, t1: number): DateTick[] {
     m++;
     if (m > 12) { m = 1; y++; }
     const t = at(y, m);
-    if (t > t1) break;
+    if (t > hi) break;
     if ((m - 1) % every !== 0) continue;
     const major = m === 1 || out.length === 0;
     out.push({ t, label: major ? `${MONTHS[m - 1]} ${y}` : MONTHS[m - 1], major });

@@ -74,6 +74,8 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
   something on the map opens no window.
 - **One list of numbers:** what the app shows about the flight comes from the readouts registry (`readouts.ts`).
   A new feature adds readouts there rather than a new panel.
+- **One control for a point in time:** `TimeField` (`time-field.ts`), never a text box or a browser date input of its
+  own. It shows the app's clock, and showing a time never changes it. (A length of time is a plain number.)
 
 ## Running things locally
 

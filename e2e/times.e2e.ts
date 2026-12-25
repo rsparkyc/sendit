@@ -10,7 +10,7 @@
  *    elapsed time alongside ("… UTC · T+…"); plain day dates (porkchop axes,
  *    range fields) are allowed;
  *  - the "other mode" reference lines (data-time-other: the status bar's
- *    second line and the Time panel's calendar lines) and tooltips, which
+ *    second line) and tooltips, which
  *    show the same instant in the other form on purpose.
  * It also checks that switching the mode changes them all together: the same
  * number of time-bearing texts in every mode, none left in the old form.

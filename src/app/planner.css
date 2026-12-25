@@ -21,6 +21,8 @@
 .pl-status:empty, .pl-chain-status:empty { display: none; }
 .pl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pl-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: var(--sp-2); }
+.pl-days .ui-step-label { flex-basis: 72px; }
+.pl-days { display: grid; grid-template-columns: minmax(0, 340px); gap: 2px; }
 .pl-field { display: grid; gap: 2px; font-size: var(--fs-small); color: var(--text-2); }
 .pl-root .ui-fold > :not(summary) { margin-bottom: var(--sp-2); }
 
@@ -74,7 +76,7 @@
 @container (min-width: 760px) {
   .pl-transfer .pl-scroll { flex-direction: row; gap: var(--sp-3); overflow: hidden; }
   .pl-transfer .pl-main { flex: 1 1 0; overflow: hidden auto; }
-  .pl-transfer .pl-side { flex: 0 0 18rem; overflow: hidden auto; scrollbar-width: thin; }
+  .pl-transfer .pl-side { flex: 0 0 328px; overflow: hidden auto; scrollbar-width: thin; }
 }
 
 /* A porkchop (porkchop-plot.ts), the same in both tabs. --pad-* is the room for its axis labels. */
@@ -100,14 +102,21 @@
 .pl-tip b { font-weight: 600; }
 
 /* Flyby chain (chain-editor.ts). */
-.pl-stops { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(312px, 100%), 1fr)); gap: var(--sp-1) var(--sp-3); }
+.pl-stops { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(430px, 100%), 1fr)); gap: var(--sp-1) var(--sp-3); }
 /* The body picker is never narrower than its longest name (an <option> cut off looks like another word). */
-.pl-stop { position: relative; display: grid; grid-template-columns: 5rem minmax(max-content, 1fr) minmax(max-content, 1fr) 24px; gap: var(--sp-1); align-items: center; border-radius: var(--radius); }
+.pl-stop { position: relative; display: grid; grid-template-columns: 5rem minmax(max-content, 1fr) auto 24px; gap: var(--sp-1); align-items: center; border-radius: var(--radius); }
+.pl-stop .ui-time > .ui-step-label { flex: none; }
+.pl-stop .ui-time-box { flex: 1 0 118px; }
 .pl-stop .pl-rm { order: 1; min-height: 24px; padding: 0; background: none; border-color: transparent; color: var(--text-2); }
 .pl-stop .ui-input { padding-inline: var(--sp-1); }
 /* Stop order (stop-drag.ts): the grip, the card being dragged, and a bar where it would land. */
 .pl-grip { display: flex; gap: var(--sp-1); align-items: center; min-height: var(--ctl-h); padding: 0 2px; font: inherit; white-space: nowrap; color: var(--text-2); background: none; border: 0; border-radius: var(--radius); cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
 .pl-grip:hover { color: var(--text); background: var(--surface-2); }
+@container (max-width: 425px) {
+  .pl-stop { grid-template-columns: 5rem minmax(0, 1fr) 24px; }
+  .pl-stop .pl-rm { order: 0; }
+  .pl-stop-date { grid-column: 1 / -1; justify-self: end; }
+}
 .pl-stop.dragging { z-index: 2; background: rgb(var(--win-rgb)); box-shadow: 0 0 0 1px var(--edge-strong); opacity: 0.85; }
 .pl-stop.dragging .pl-grip { cursor: grabbing; }
 .pl-stop[data-drop]::after { content: ''; position: absolute; z-index: 3; background: var(--text); border-radius: 2px; inset: 0 auto; width: 3px; }

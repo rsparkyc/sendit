@@ -293,6 +293,7 @@ test.describe('desktop', () => {
     const time = page.locator('.ui-step', { has: page.locator('input.met-input') });
     await time.getByRole('button', { name: 'Time: +1 min', exact: true }).click();
     await size('Fine');
+    await page.locator('input.met-input').press('ArrowRight'); // from the minute to the second
     await time.getByRole('button', { name: 'Time: −1 s', exact: true }).click();
     expect(await page.evaluate(() => (window as any).sendit.nodesOf()[0].node.t)).toBeCloseTo(t0 + 59, 6);
     await expect(pro.locator('.ui-step-amount')).toHaveText('0.1 m/s');
