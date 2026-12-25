@@ -229,14 +229,36 @@ for (const name of ['transfer', 'leg-1']) {
   });
 }
 
-test('free flybys: the line is there in the default colors; the dot snaps to it, slides along it and goes back to whole days off it', async ({ page }) => {
+/** Launch 2030-01-12, Venus, Mercury: close to Venus's free-flyby line. The dates are typed, so midnights of the clock shown. */
+async function openVenus(page: Page, clock?: 'utc' | 'tdb'): Promise<Locator> {
   const pl = await open(page, 'leg-1');
+  if (clock) await page.evaluate((m) => (window as any).sendit.setTimeMode(m), clock);
   await pl.getByTitle('Stop 3 body').selectOption('mercury');
-  for (const [i, date] of [[1, '2030-01-12'], [2, '2030-06-21'], [3, '2030-11-04']] as const) {
-    await pl.getByTitle(`Stop ${i} date`).fill(date);
-    await pl.getByTitle(`Stop ${i} date`).blur();
-  }
+  for (const [i, date] of [[1, '2030-01-12'], [2, '2030-06-21'], [3, '2030-11-04']] as const) await typeDate(pl, i, date);
   await rested(page, 'leg-1');
+  return pl;
+}
+async function typeDate(pl: Locator, stop: number, date: string): Promise<void> {
+  await pl.getByTitle(`Stop ${stop} date`).fill(date);
+  await pl.getByTitle(`Stop ${stop} date`).blur();
+}
+/** The stops' times, days from a midnight of that clock (TDB - UTC is 69.184 s since 2017). */
+const daysOf = (page: Page, clock: 'utc' | 'tdb') => page.evaluate((off) => (window as any).sendit.planner.chainUi.stops.map((s: any) => (s.t - off) / 86400 - 0.5) as number[], clock === 'utc' ? 69.184 : 0);
+const part = (v: number) => Math.abs(v - Math.round(v));
+/** (To 0.09 s: midnights of the two clocks are not the same.) */
+const isWhole = (d: number[]) => Math.max(...d.map(part)) < 1e-6;
+/** The places of leg k's (0-based) line that can be flown, on the page. */
+const lineOf = (page: Page, k: number) => page.evaluate((k) => {
+  const { view, grid, picture } = (window as any).sendit.planner.chainUi.panels[k].plot;
+  const g = view.geom(), r = view.canvas.getBoundingClientRect();
+  const { seg } = picture.is.lines.at(-1);
+  const out: { x: number; y: number }[] = [];
+  for (let q = 0; q < seg.length; q += 4) out.push({ x: r.left + g.px(grid.win.x0 + seg[q] * grid.win.sx), y: r.top + g.py(grid.win.y0 + seg[q + 1] * grid.win.sy) });
+  return out;
+}, k);
+
+test('free flybys: the line is there in the default colors; the dot snaps to it, slides along it and goes back to whole days off it', async ({ page }) => {
+  const pl = await openVenus(page);
   const venus = pl.locator('.pl-legplot-card[data-leg="2"] .pl-leg-at');
   await expect(venus).toContainText('Feasible with a periapsis burn of 1.1 m/s');
   await expect(pl.locator('.pl-plot-key')).toContainText('Free flyby (no burn); faint: too low');
@@ -246,18 +268,8 @@ test('free flybys: the line is there in the default colors; the dot snaps to it,
   await canvasOf(page, 'leg-1').evaluate((e) => e.scrollIntoView({ block: 'center' }));
   await drawn(page);
   await page.screenshot({ path: `${SHOTS}/free-line.png` });
-  /** The stops' times, days from midnight TDB, and the places of leg k's line that can be flown, on the page. */
-  const days = () => page.evaluate(() => (window as any).sendit.planner.chainUi.stops.map((s: any) => s.t / 86400 - 0.5) as number[]);
-  const line = (k: number) => page.evaluate((k) => {
-    const { view, grid, picture } = (window as any).sendit.planner.chainUi.panels[k].plot;
-    const g = view.geom(), r = view.canvas.getBoundingClientRect();
-    const { seg } = picture.is.lines.at(-1);
-    const out: { x: number; y: number }[] = [];
-    for (let q = 0; q < seg.length; q += 4) out.push({ x: r.left + g.px(grid.win.x0 + seg[q] * grid.win.sx), y: r.top + g.py(grid.win.y0 + seg[q + 1] * grid.win.sy) });
-    return out;
-  }, k);
-  const part = (v: number) => Math.abs(v - Math.round(v));
-  const isWhole = (d: number[]) => Math.max(...d.map(part)) < 1e-6;
+  const days = () => daysOf(page, 'utc');
+  const line = (k: number) => lineOf(page, k);
   expect(isWhole(await days())).toBe(true);
 
   // A small drag puts the dot on the line.
@@ -335,6 +347,99 @@ test('free flybys: the line is there in the default colors; the dot snaps to it,
   await pl.getByRole('button', { name: 'Add Earth to the end of the chain' }).click();
   await expect(pl.locator('.pl-plot-key')).toContainText('Free flyby (no burn) of Venus in legs 1 and 2, Mercury in leg 3; faint: too low');
 });
+
+for (const clock of ['utc', 'tdb'] as const) {
+  test(`free flybys: off the line, dates are midnights of the clock shown, as typed ones are (${clock})`, async ({ page }) => {
+    const pl = await openVenus(page, clock);
+    const venus = pl.locator('.pl-legplot-card[data-leg="2"] .pl-leg-at');
+    const days = () => daysOf(page, clock);
+    const free = 'a free (ballistic) flyby';
+    /** (Typing a date scrolls to its field.) */
+    const show = async () => {
+      await canvasOf(page, 'leg-1').evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await drawn(page);
+    };
+    await show();
+    const typed = await days();
+    expect(isWhole(typed), String(typed)).toBe(true);
+    const dot = async () => (await plotState(page, 'leg-1')).dot!;
+    /** A place this far from the dot and off the line. */
+    const away = async () => {
+      const at = await dot(), { area } = await plotState(page, 'leg-1'), lines = await lineOf(page, 0);
+      return [[70, 0], [-70, 0], [0, 70], [0, -70], [50, 50], [-50, -50], [50, -50], [-50, 50]].map(([x, y]) => ({ x: at.x + x, y: at.y + y }))
+        .find((p) => p.x > area.x + 5 && p.x < area.x + area.w - 5 && p.y > area.y + 5 && p.y < area.y + area.h - 5 && lines.every((q) => Math.hypot(p.x - q.x, p.y - q.y) > 20))!;
+    };
+    const drag = async (to: { x: number; y: number }) => {
+      const at = await dot();
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: 4 });
+      await page.mouse.up();
+      await rested(page, 'leg-1');
+    };
+    /** Onto the line by a small drag or a click there. */
+    const snap = async (how: 'drag' | 'click') => {
+      const at = await dot();
+      const near = (await lineOf(page, 0)).sort((a, b) => Math.hypot(a.x - at.x, a.y - at.y) - Math.hypot(b.x - at.x, b.y - at.y));
+      if (how === 'drag') await drag(near.find((p) => Math.hypot(p.x - at.x, p.y - at.y) > 6)!);
+      else {
+        const to = near.find((p) => Math.hypot(p.x - at.x, p.y - at.y) > 25)!;
+        await page.mouse.click(to.x, to.y);
+        await rested(page, 'leg-1');
+      }
+      await expect(venus).toContainText(free);
+      expect(isWhole(await days())).toBe(false);
+    };
+    const whole = async (what: string) => {
+      await expect(venus).not.toContainText(free);
+      const d = await days();
+      expect(isWhole(d), `${what}: ${d}`).toBe(true);
+    };
+
+    await snap('drag');
+    await drag(await away());
+    await whole('dragged on and off');
+
+    const to = await away();
+    await page.mouse.click(to.x, to.y);
+    await rested(page, 'leg-1');
+    await whole('a click off the line');
+
+    await snap('click');
+    await drag(await away());
+    await whole('clicked on, dragged off');
+
+    // A date typed for a later stop while the dot has a part of a day from the line is that midnight, and stays one.
+    await snap('drag');
+    await typeDate(pl, 3, '2030-11-20');
+    await rested(page, 'leg-1');
+    expect(part((await days())[2])).toBeLessThan(1e-6);
+    await show();
+    await dotOf(page, 'leg-1').focus();
+    await page.keyboard.press('ArrowUp');
+    await rested(page, 'leg-1');
+    await whole('typed on the line, then a key');
+
+    // It does too when the launch or the flyby itself gets a new date after it.
+    const undo = async () => {
+      await pl.getByRole('button', { name: 'Undo the last change' }).click();
+      await rested(page, 'leg-1');
+    };
+    for (const [stop, date] of [[1, '2030-01-11'], [2, '2030-06-23']] as const) {
+      await undo(); // (The key; the second time, the date before.)
+      expect(isWhole(await days())).toBe(false);
+      await typeDate(pl, stop, date);
+      await rested(page, 'leg-1');
+      const d = await days();
+      expect(Math.max(part(d[stop - 1]), part(d[2])), `stop ${stop}: ${d}`).toBeLessThan(1e-6);
+      await dotOf(page, 'leg-1').focus();
+      await page.keyboard.press('ArrowUp');
+      await rested(page, 'leg-1');
+      await whole(`stop ${stop} typed, then a key`);
+      await undo();
+    }
+  });
+}
 
 const dotOf = (page: Page, name: string) => page.locator(`.pl-plot[data-plot="${name}"]`).getByRole('slider');
 /** The plots have drawn what just changed. (`frames` waits for the map, which draws seldom while nothing on it moves.) */

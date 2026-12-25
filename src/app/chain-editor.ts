@@ -34,7 +34,7 @@ import type { FromPlanner } from './protocol';
 import { stopDrag } from './stop-drag';
 import { DAY } from './time';
 import { TimeField } from './time-field';
-import { DAY_SLACK, dayAt, fmtDay } from './timefmt';
+import { DAY_SLACK, dayAt, dayStart, fmtDay } from './timefmt';
 import { fromCenter, fromSurface } from './units';
 import { fold, foldNote, pane, Stale, type ChainSide } from './planner-widgets';
 import type { MissionPlan } from './mission-layer';
@@ -97,8 +97,16 @@ interface Stop {
   free?: { at: number; by: number };
 }
 
-/** When something at stop `at` was `by` s earlier: that stop, and all after it with their flight times. */
-const earlier = (t: readonly number[], at: number, by: number) => t.map((x, i) => (i >= at ? x - by : x));
+/** t is a midnight (of either clock: dates may have been set with the other one shown). */
+const isMidnight = (t: number) => (['utc', 'tdb'] as const).some((m) => Math.abs(dayStart(t, m) - t) < 1e-3);
+/**
+ * The times without a snap's part of a day: stop `at` is `by` s earlier, and all after it with their flight times; but
+ * from a stop at midnight on they stay, as that one was given its date after the snap.
+ */
+function unsnapped(t: number[], { at, by }: { at: number; by: number }): number[] {
+  const set = t.findIndex((x, i) => i > at && isMidnight(x));
+  return t.map((x, i) => (i >= at && (set < 0 || i < set) ? x - by : x));
+}
 /** Leg k's (0-based) dot for the stops' times. */
 const dotAt = (t: readonly number[], k: number): PlotPoint => ({ x: timeDay(t[k]), y: (t[k + 1] - t[k]) / DAY });
 
@@ -315,7 +323,7 @@ export class ChainEditor {
   private whole(k: number): number[] {
     const s = this.lineStop(k);
     const free = s === null ? undefined : this.stops[s].free;
-    return free ? retime(earlier(this.times, free.at, free.by), resonantFlags(this.legs), this.returns()) : this.times;
+    return free ? retime(unsnapped(this.times, free), resonantFlags(this.legs), this.returns()) : this.times;
   }
 
   /** Resonant legs' return dates: solved from the ephemeris, or a whole period (half) while that is still loading. */
@@ -339,11 +347,6 @@ export class ChainEditor {
   /** Leg i (1-based) flies for `tof` s; later stops move along and keep their flight times. */
   private setTof(i: number, tof: number): void {
     this.setTimes(this.timesWith(i - 1, null, tof));
-  }
-
-  /** Leg i (1-based) leaves at t: the launch moves, or the leg before it is stretched (planning/chain-grid.ts). */
-  private setDep(i: number, t: number): void {
-    this.setTimes(this.timesWith(i - 1, t, null));
   }
 
   /** The stops' times (or `t`) with leg k's (0-based) dot elsewhere; null leaves that axis alone. */
@@ -513,13 +516,18 @@ export class ChainEditor {
    * stays. The steps of one burst are one change to undo. Returns why not, if it cannot be.
    */
   private setStop(i: number, t: number, step: boolean): string | null {
-    // (Midnights of two clocks are a minute apart: that much short of it is still that many days. setTof sees to the rest.)
+    // (Midnights of two clocks are a minute apart: that much short of it is still that many days. setFlightTime sees to the rest.)
     if (i > 0 && !(t - this.time(i - 1) >= MIN_TOF - DAY_SLACK)) return `Stop ${i + 1} must come at least ${MIN_TOF_DAYS} days after stop ${i}.`;
     const now = performance.now();
     if (!(step && this.stepped?.i === i && (this.holding || now - this.stepped.at < BURST_MS))) this.remember();
     this.stepped = step ? { i, at: now } : null;
-    if (i === 0) this.setDep(1, t);
-    else this.setTof(i, t - this.time(i - 1));
+    let from = this.times;
+    if (!step) {
+      // Later stops keep their flight times, without what a snap before this stop did to them. Earlier stops stay.
+      for (const { free } of this.stops) if (free && free.at <= i) from = unsnapped(from, free);
+      from = from.map((x, j) => (j < i ? this.time(j) : x));
+    }
+    this.setTimes(i === 0 ? this.timesWith(0, t, null, from) : this.timesWith(i - 1, null, t - this.time(i - 1), from));
     this.settleReturns();
     // (A date from the calendar or the keyboard can be anywhere: the plots start anew around it.)
     if (!step) this.resetWindows();
@@ -622,14 +630,15 @@ export class ChainEditor {
 
   /**
    * Where leg k's dot lands for a point of its plot: on the free-flyby line when that is near, else on a whole day (whole
-   * days from where a drag began), and where the legs before it let it go.
+   * days from where a drag began; for a click, midnight of the clock shown, as for a typed date), and where the legs
+   * before it let it go.
    */
   private snapDot(k: number, p: PlotPoint, from: PlotPoint | null): Landing | null {
     const { view } = this.panels[k].plot!;
     const { x, y } = view.view!;
     const box: PlotView = { x, y: [Math.max(y[0], MIN_TOF_DAYS), y[1]] };
     const rest = this.active === k ? this.rest : this.whole(k);
-    const anchor = from ? dotAt(rest, k) : { x: 0, y: 0 };
+    const anchor = from ? dotAt(rest, k) : { x: timeDay(dayStart(dayTime(p.x))), y: 0 };
     const free = this.snapFree(k, p, anchor, box, rest);
     if (free) return { ...free, ok: true };
     const dep = snapStep(p.x, anchor.x, 1, ...box.x);
