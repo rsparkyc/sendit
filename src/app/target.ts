@@ -38,6 +38,8 @@ export interface TrackedTarget extends Target {
   readonly key: string;
   /** How long it takes to go round once, s; Infinity: it does not. */
   readonly period: number;
+  /** The period of a craft with the state `rel` about the target's center at t, as its own is reckoned; without it, the period of the ellipse through that state. */
+  periodOf?(rel: number[], t: number): number;
   /** Its state and its center's at t, ICRF about one origin; null: not known yet. */
   states(t: number, bodies: BodyStates): { it: number[]; center: number[] | null } | null;
 }

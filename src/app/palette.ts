@@ -31,8 +31,9 @@
  *               stage color, boxed bold text; burn ignition ▶ / cutoff ■;
  *               separations: teal ✂ with "S1 → S2"; plane AN / DN: violet
  *               triangles up / down; the target: four violet corners around it.
- *  Virtual      orbit and its craft: a thick dashed violet line (no other line is
- *               dashed), a violet ring.
+ *  Virtual      orbit and its craft: a thick dashed cyan line (no other line is dashed),
+ *               a ring of the same color. Its handles are rounded squares: the
+ *               gizmo's radial ones are nearly the same cyan, but round.
  *  Launch sites mint squares (the selected one larger, ringed, white text on
  *               green).
  *  Overlays     equator disc pale blue, target plane amber, spin axis red (N)
@@ -59,8 +60,8 @@ export const MAP = {
   failure: '#ff4d4d',
   separation: '#3fd0c0',
   planeNode: '#c9a2ff',
-  /** The virtual orbit (virtual-map.ts): the target's violet, thick and dashed. */
-  virtual: '#c9a2ff',
+  /** The virtual orbit (virtual-map.ts), thick and dashed. Only the gizmo's radial handles are near it (CIE76 7; the next is 24). */
+  virtual: '#00e5ff',
   /** Lagrange points L1–L5. */
   lagrange: '#ffb070',
   /** The orbit as it was when a gizmo handle was grabbed, during the drag. */

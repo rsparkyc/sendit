@@ -191,40 +191,81 @@ test('the camera and a burn drag as before while the virtual orbit is being shap
   for (const h of await handles(page)) for (const s of spots) expect(Math.hypot(h.x - s.x, h.y - s.y), `${h.role} and the gizmo`).toBeGreaterThan(15);
 });
 
-test('dragging on a year-long flight keeps up', async ({ page }) => {
+test('a drag does no work on the whole flight: nothing flown, no passes looked for until it is let go', async ({ page }) => {
+  test.setTimeout(300_000);
+  await made(page);
+  await expect(row(page, 'tclosest')).toHaveText(/^in /, { timeout: 60_000 });
+  const work = () => page.evaluate(() => { const w = (window as any).sendit; w.__was ??= w.store.get().replay; return { slices: w.passStats.slices, same: w.store.get().replay === w.__was }; });
+  let during = { slices: -1, same: false };
+  const before = await work();
+  await pull(page, 'ap', -60, 40, async () => {
+    await expect(row(page, 'tclosest')).toHaveText('— (loading)');
+    during = await work();
+  });
+  expect(during).toEqual({ slices: before.slices, same: true });
+  await expect(row(page, 'tclosest')).toHaveText(/^in /, { timeout: 60_000 });
+  const after = await work();
+  expect(after.slices).toBeGreaterThan(before.slices);
+  expect(after.same).toBe(true);
+});
+
+test('presets: loaded with nothing there, their choices, taken back, shaped on, and around another body', async ({ page }) => {
   test.setTimeout(300_000);
   await fresh(page);
-  await page.evaluate(() => { const w = (window as any).sendit; w.editor.setDuration(365 * 86400); });
-  await settled(page);
   await allWindows(page, false);
-  await openWindow(page, 'target');
-  await windowOf(page, 'target').locator('.vo-new').click();
+  const win = await openWindow(page, 'target');
+  const list = win.locator('.vo-presets'), choice = (k: string) => win.locator(`[data-choice="${k}"]`);
+  await expect(list.locator('option')).toHaveText(['Load a preset around Earth…', 'Geostationary', 'Sun-synchronous', 'Low, circular', 'Low, polar', 'Geostationary transfer', 'Semi-synchronous (GPS)', 'Molniya']);
+  await page.screenshot({ path: `${SHOTS}/7-presets-none.png` });
+  await list.selectOption('stationary');
   await settleCamera(page);
-  const h = await handle(page, 'ap');
-  await page.mouse.move(h.x, h.y);
-  await page.mouse.down();
-  const longest = page.evaluate(() => new Promise<{ max: number; n: number; samples: number; days: number }>((done) => {
-    const w = (window as any).sendit, s = w.store.get().replay.samples, gaps: number[] = [];
-    const channel = new MessageChannel();
-    let last = performance.now();
-    const t0 = last;
-    channel.port1.onmessage = () => {
-      const t = performance.now();
-      gaps.push(t - last);
-      last = t;
-      if (t - t0 < 2500) channel.port2.postMessage(0);
-      else done({ max: Math.max(...gaps), n: gaps.length, samples: s.length / 8, days: (s[s.length - 8] - s[0]) / 86400 });
-    };
-    channel.port2.postMessage(0);
-  }));
-  for (let k = 0; k < 60; k++) await page.mouse.move(h.x - k, h.y + k * 0.5);
-  const r = await longest;
-  await page.mouse.up();
-  console.log(JSON.stringify(r));
-  // The main thread is never away for long: no whole-path work in a drag.
-  expect(r.max).toBeLessThan(400);
-  await expect(row(page, 'tclosest')).toHaveText(/^in /, { timeout: 60_000 });
-  const stats = await page.evaluate(() => (window as any).sendit.passStats);
-  console.log(JSON.stringify(stats));
-  expect(stats.longest).toBeLessThan(100);
+  const geo = await orbit(page);
+  expect(Math.abs(geo.rp - 42_164e3)).toBeLessThan(2e3);
+  expect(await handles(page)).toHaveLength(6);
+  await page.screenshot({ path: `${SHOTS}/8-geostationary.png` });
+  await expect(choice('lon')).toHaveValue('-81');
+  await choice('lon').fill('10');
+  await choice('lon').press('Enter');
+  const moved = await orbit(page);
+  expect((moved.nuDeg - geo.nuDeg + 720) % 360).toBeCloseTo(91, 6);
+
+  await list.selectOption('sun-sync');
+  await expect(choice('alt')).toHaveValue('700');
+  await expect(choice('hour')).toHaveValue('10:30');
+  const sync = await orbit(page);
+  expect(sync.incDeg).toBeCloseTo(98.19, 1);
+  await settleCamera(page);
+  await page.screenshot({ path: `${SHOTS}/9-sun-synchronous.png` });
+  await choice('alt').fill('9000');
+  await choice('alt').press('Enter');
+  await expect(win).toContainText('There is no such orbit at 9000 km');
+  await expect(choice('alt')).toHaveValue('700');
+  expect(await orbit(page)).toEqual(sync);
+  await choice('hour').fill('6:00');
+  await choice('hour').press('Enter');
+  expect((sync.raanDeg - (await orbit(page)).raanDeg + 360) % 360).toBeCloseTo(67.5, 6);
+  // Back, one at a time.
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await orbit(page)).toEqual(sync);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await orbit(page)).toEqual(moved);
+  await expect(choice('lon')).toHaveCount(0);
+
+  // From there it is an orbit like any other.
+  await list.selectOption('molniya');
+  await settleCamera(page);
+  await page.screenshot({ path: `${SHOTS}/10-molniya.png` });
+  await pull(page, 'ap', ...(await outward(page, 'ap', -40)));
+  expect((await orbit(page)).ra).toBeLessThan(45e6);
+  await expect(list).toHaveValue('');
+  await unfold(win, 'Exact values');
+  await win.locator('.vo-fields select').selectOption('mars');
+  await expect(list.locator('option')).toHaveText(['Load a preset around Mars…', 'Stationary', 'Sun-synchronous', 'Low, circular', 'Low, polar', 'Stationary transfer']);
+  await list.selectOption('stationary');
+  await settleCamera(page);
+  const mars = await orbit(page);
+  expect([mars.body, Math.round(mars.rp / 1e5)]).toEqual(['mars', 204]);
+  await page.screenshot({ path: `${SHOTS}/11-mars.png` });
+  await win.locator('.vo-fields select').selectOption('sun');
+  await expect(list).toBeDisabled();
 });

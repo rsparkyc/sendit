@@ -16,7 +16,7 @@ import { launchOf } from './missions';
 import { BODIES, bodyIndex } from './physics';
 import type { PlaneCrossing } from './plane-nodes';
 import type { AppState } from './store';
-import type { Motion } from './virtual-orbit';
+import { motionOf, steadyOrbit, type Motion } from './virtual-orbit';
 import { LOADING, VIRTUAL, VIRTUAL_NAME, approachesFrom, approachesOf, compare, firstAfter, isNone, none, orbitNormal, startOffset, whyApart, type Approach, type BodyStates, type StartOrbit, type TargetNow, type TrackedTarget, type Value } from './target';
 
 const meta = deriveMeta(BODIES);
@@ -47,6 +47,11 @@ export function virtualTarget(m: Motion): TrackedTarget {
   const o = m.orbit, i = bodyIndex(o.body), c = BODIES[i];
   return {
     id: VIRTUAL, key: `${VIRTUAL} ${JSON.stringify(o)}`, name: VIRTUAL_NAME, gm: 0, body: null, period: m.period, center: { id: c.id, name: c.name, gm: c.gm },
+    // Against the period its craft has on average, or the difference would swing by many seconds within a revolution.
+    periodOf(rel, t) {
+      const x = steadyOrbit(o.body, m.of, o.pole, rel, t);
+      return x ? motionOf(x, m.of).period : NaN;
+    },
     states(t, bodies) {
       const s = statesOf(t, [i], bodies);
       return s && { it: m.at(t).map((x, k) => x + s[0][k]), center: s[0] };
@@ -105,6 +110,10 @@ export class TargetReader {
     if (!r || isNone(now)) {
       const why = isNone(now) ? now : LOADING;
       return { ...base, toAN: why, toDN: why, next: why, closest: why };
+    }
+    if (target.periodOf && !isNone(now.periodDiff) && at?.center) {
+      const mine = target.periodOf([0, 1, 2, 3, 4, 5].map((k) => this.sc[k] - at.center![k]), s.t);
+      if (Number.isFinite(mine)) now.periodDiff = mine - target.period;
     }
     const passes = this.passes(target, r.result.events);
     const left = passes && approachesFrom(passes.list, s.t);

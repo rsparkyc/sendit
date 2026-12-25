@@ -17,7 +17,7 @@ import { virtualTarget } from './target-now';
 import { bodyRadius, changeFrom, fromCenter } from './units';
 import { HELD, anchor, dragTo, grab, project, spreadOut, viewOf, type Grab, type Pt, type Role, type Spot, type View } from './virtual-drag';
 import { VirtualLine, dashCount, dashes } from './virtual-line';
-import { atTime, firstOrbit, limits, loadOrbit, motionOf, saveOrbit, type Motion, type Place, type VirtualOrbit } from './virtual-orbit';
+import { STILL, atTime, firstOrbit, limits, loadOrbit, motionOf, saveOrbit, type Drift, type Motion, type Place, type VirtualOrbit } from './virtual-orbit';
 import type { V3 } from './orbit-elements';
 
 export interface VirtualHost {
@@ -100,6 +100,7 @@ export class VirtualOrbitMap {
   private planThen: unknown = null;
   readonly line = new VirtualLine(MAP.virtual, 1000);
   private lineOf = '';
+  private lineAt = [NaN, NaN];
   private lineMotion: Motion | null = null;
   readonly root = el('div', { className: 'vo', hidden: true });
   readonly bar = el('div', { className: 'vo-bar', hidden: true, role: 'status' });
@@ -110,7 +111,17 @@ export class VirtualOrbitMap {
   private craftAt: { x: number; y: number; behind: boolean } | null = null;
   private last: VirtualFrame | null = null;
 
+  /** What it is drawn in, with its handles and its craft. */
+  color = '';
+  paint(color: string): void {
+    this.color = color;
+    this.line.paint(color);
+    document.documentElement.style.setProperty('--vo', color);
+    this.host.redraw();
+  }
+
   constructor(private readonly host: VirtualHost) {
+    this.paint(MAP.virtual);
     const part = (id: HandleId) => {
       const icon = el('span', { className: 'vo-icon' });
       const at = el('div', { className: 'vo-handle', dataset: { handle: id } }, icon), lead = el('i', { className: 'vo-lead' });
@@ -135,14 +146,15 @@ export class VirtualOrbitMap {
   }
 
   get orbit(): VirtualOrbit | null { return this.motion?.orbit ?? null; }
-  /** Its craft's true anomaly at t, degrees 0..360. */
-  nuDeg(t: number): number { const m = this.motion; return m ? atTime(m, t).nuDeg : NaN; }
+  /** The orbit as it is at t: its bulge-driven drift since its epoch in it, and its craft where it is then. */
+  now(t: number): VirtualOrbit | null { return this.motion && atTime(this.motion, t); }
+  get drift(): Drift { return this.motion?.drift ?? STILL; }
   /** A handle is held and has moved. */
   get dragging(): boolean { return !!this.held?.grab; }
   get period(): number { return this.motion?.period ?? NaN; }
 
   private put(o: VirtualOrbit | null): void {
-    this.motion = o && motionOf(o, BODIES[bodyIndex(o.body)].gm);
+    this.motion = o && motionOf(o, BODIES[bodyIndex(o.body)]);
     this.target = this.motion && virtualTarget(this.motion);
   }
 
@@ -155,6 +167,17 @@ export class VirtualOrbitMap {
   private step(was: { orbit: VirtualOrbit; swapped: boolean }): void {
     this.steps.push(was);
     this.planThen = this.host.plan();
+  }
+
+  /** Put another orbit in its place, a preset: as any change of it, one to take back while it is being shaped. */
+  load(o: VirtualOrbit): void {
+    this.drop(false);
+    const m = this.motion;
+    if (m) this.step({ orbit: m.orbit, swapped: this.swapped });
+    this.swapped = false;
+    this.put(o);
+    this.finish();
+    if (this.editing && !this.inView()) this.lookAt();
   }
 
   create(p: Place): void {
@@ -268,7 +291,7 @@ export class VirtualOrbitMap {
     if (!h?.moved || !this.motion) return;
     if (!h.grab) {
       const o = this.motion.orbit, b = BODIES[bodyIndex(o.body)];
-      const m = motionOf(atTime(this.motion, t), b.gm);
+      const m = motionOf(atTime(this.motion, t), b);
       h.grab = grab(this.role(h.id), m, t, v, limits(b.refRadius, this.host.reach(b.index)));
       if (!h.grab) return;
       h.at = { ...h.grab.last };
@@ -288,8 +311,9 @@ export class VirtualOrbitMap {
       else this.edit(false);
     } else if (undo && !this.held && this.steps.length && this.host.plan() === this.planThen) {
       // (After an edit of the plan the key is the plan's again.)
-      const was = this.steps.pop()!;
+      const was = this.steps.pop()!, elsewhere = was.orbit.body !== this.orbit?.body;
       this.put(was.orbit);
+      if (elsewhere) this.lookAt();
       this.swapped = was.swapped;
       this.finish();
     } else return;
@@ -313,7 +337,7 @@ export class VirtualOrbitMap {
     const i = bodyIndex(was.orbit.body), body = f.bodies.subarray(3 * i, 3 * i + 3);
     const v = this.view(was, f);
     this.follow(v, f.t);
-    const m = this.motion!, A = f.axes;
+    const m = motionOf(atTime(this.motion!, f.t), was.of), A = f.axes;
     const inFrame = (p: V3): V3 => [0, 1, 2].map((k) => body[k] + A[3 * k] * p[0] + A[3 * k + 1] * p[1] + A[3 * k + 2] * p[2]) as V3;
     this.drawLine(m, v, body, A, inFrame);
     const craft = m.at(f.t).slice(0, 3) as V3, at = project(v, craft);
@@ -336,10 +360,14 @@ export class VirtualOrbitMap {
       if (d < least) { least = d; near = k; }
     }
     const count = dashCount((2 * Math.PI * m.a * v.f) / least);
+    // Its drift: once it shows (a third of a px), or every frame would make the line anew.
+    const px = (Math.PI / 180) * ((m.orbit.ra * v.f) / least), L = this.lineAt, o = m.orbit;
+    const turned = Math.max(...[o.raanDeg - L[0], o.argPeDeg - L[1]].map((d) => Math.abs(((d + 540) % 360) - 180))) * px > 0.33;
     const key = `${near} ${count} ${this.editing} ${body[0]} ${body[1]} ${body[2]} ${Array.from(A).join()}`;
-    if (key !== this.lineOf || m !== this.lineMotion) {
+    if (key !== this.lineOf || this.motion !== this.lineMotion || turned) {
       this.lineOf = key;
-      this.lineMotion = m;
+      this.lineMotion = this.motion;
+      this.lineAt = [o.raanDeg, o.argPeDeg];
       const w = (-m.orbit.argPeDeg * Math.PI) / 180;
       const guides = this.editing ? [m.point(0), m.point(Math.PI), m.point(w), m.point(w + Math.PI)] : [];
       this.line.set(dashes((x) => inFrame(m.pointE(x)), count), guides.map(inFrame), inFrame(m.pointE((near * Math.PI) / 32)));
@@ -418,7 +446,7 @@ export class VirtualOrbitMap {
       case 'turn': return [`${NAME.turn} ${angle(o.argPeDeg, was?.argPeDeg)}`, more(o.ra - o.rp < 1e-6 * o.ra ? 'the orbit is a circle: this is where it can be pulled' : `Periapsis ${fromCenter(o.rp, o.body)}`)];
       case 'node': return [`${NAME.node} ${angle(o.raanDeg, was?.raanDeg)}`, more(o.incDeg < 1e-3 || o.incDeg > 180 - 1e-3 ? 'the orbit is in the equator: this is the line it tilts about' : `Relative inclination ${this.host.says('tinc')}`)];
       case 'tilt': return [`${NAME.tilt} ${angle(o.incDeg, was?.incDeg)}`, more(`Relative inclination ${this.host.says('tinc')}`)];
-      case 'craft': return [`${NAME.craft}, true anomaly ${angle(this.nuDeg(t), was?.nuDeg)}`, more(this.host.says('tphase'))];
+      case 'craft': return [`${NAME.craft}, true anomaly ${angle(o.nuDeg, was?.nuDeg)}`, more(this.host.says('tphase'))];
     }
   }
 

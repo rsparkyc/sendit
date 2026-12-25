@@ -1,19 +1,19 @@
-/* The virtual orbit on the map (virtual-map.ts): its handles, in the target's violet, and the bar while it is being shaped. */
-.vo { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 3; --vo: #c9a2ff; }
-.vo-handle { position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 50%; pointer-events: auto; touch-action: none; -webkit-user-select: none; user-select: none; cursor: grab; }
-.vo-icon { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 22px; height: 22px; font: 700 10px/1 var(--mono); color: var(--vo); background: rgba(14, 9, 24, 0.85); border: 2px solid var(--vo); border-radius: 50%; box-shadow: 0 0 0 1px #000; }
+/* The virtual orbit on the map (virtual-map.ts): its handles, and the bar while it is being shaped. --vo is its color (virtual-map.ts paint). */
+.vo { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 3; }
+.vo-handle { position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 7px; pointer-events: auto; touch-action: none; -webkit-user-select: none; user-select: none; cursor: grab; }
+.vo-icon { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 22px; height: 22px; font: 700 10px/1 var(--mono); color: var(--vo); background: rgba(8, 12, 18, 0.85); border: 2px solid var(--vo); border-radius: 5px; box-shadow: 0 0 0 1px #000; }
 .vo-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-/* The two that move with the orbit's size are discs; the ones that turn it are plain arrows. */
+/* Rounded squares: the maneuver gizmo's handles are round, its radial ones in nearly this color. The craft is a dot, as on the map. */
 .vo-handle:is([data-role="turn"], [data-role="node"], [data-role="tilt"]) .vo-icon { border-width: 1px; }
-.vo-handle[data-role="craft"] .vo-icon { width: 16px; height: 16px; background: var(--vo); border-color: #fff; }
-.vo-handle:hover .vo-icon, .vo-handle.held .vo-icon { color: #fff; border-color: #fff; box-shadow: 0 0 0 1px #000, 0 0 0 5px rgba(201, 162, 255, 0.35); }
+.vo-handle[data-role="craft"] .vo-icon { width: 16px; height: 16px; background: var(--vo); border-color: #fff; border-radius: 50%; }
+.vo-handle:hover .vo-icon, .vo-handle.held .vo-icon { color: #fff; border-color: #fff; box-shadow: 0 0 0 1px #000, 0 0 0 5px color-mix(in srgb, var(--vo) 35%, transparent); }
 .vo-handle.behind { opacity: 0.55; }
 .vo-handle.held { cursor: grabbing; z-index: 1; opacity: 1; }
 .vo.dragging .vo-handle:not(.held) { opacity: 0.4; }
 .vo-lead { position: absolute; left: 0; top: 0; height: 0; border-top: 1px solid var(--vo); opacity: 0.6; transform-origin: 0 0; }
-.vo-value { position: absolute; left: 0; top: 0; z-index: 8; width: max-content; padding: 4px 8px; font: 12px/1.35 var(--mono); color: #cfc4e2; background: rgba(14, 9, 24, 0.9); border-radius: 4px; pointer-events: none; }
+.vo-value { position: absolute; left: 0; top: 0; z-index: 8; width: max-content; padding: 4px 8px; font: 12px/1.35 var(--mono); color: #c6ced8; background: rgba(8, 12, 18, 0.9); border-radius: 4px; pointer-events: none; }
 .vo-value > * { display: block; white-space: nowrap; }
-.vo-value > b { font-weight: 600; color: #f1e8ff; }
+.vo-value > b { font-weight: 600; color: #fff; }
 .vo-value.low > :last-child, .vo-panel .vo-low { color: var(--bad); }
 .vo-bar { position: absolute; z-index: 6; top: 0; left: 0; width: max-content; display: flex; align-items: center; gap: var(--sp-3); padding: 6px 6px 6px 12px; font: var(--fs-text)/1.3 system-ui, sans-serif; color: var(--text); background: rgb(var(--win-rgb) / 0.95); border: 1px solid var(--edge); border-radius: 8px; }
 .vo-bar small { display: block; font-size: var(--fs-small); color: var(--text-2); }
@@ -25,7 +25,8 @@
 .vo-fields { display: grid; gap: var(--sp-1); }
 .vo-row { display: grid; grid-template-columns: 1fr 130px; align-items: center; gap: var(--sp-2); font-size: var(--fs-text); color: var(--text-2); }
 .vo-row > input { text-align: right; }
+.vo-preset, .vo-choices { display: grid; gap: var(--sp-1); }
 
 /* Its craft while it is not being shaped. */
-.label.vcraft .dot { width: 9px; height: 9px; border: 2px solid #c9a2ff; background: #1a1028 !important; }
-.label.vcraft .text { color: #dcc6ff; }
+.label.vcraft .dot { width: 9px; height: 9px; border: 2px solid var(--vo); background: #0b1118 !important; }
+.label.vcraft .text { color: color-mix(in srgb, var(--vo) 60%, #fff); }

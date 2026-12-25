@@ -69,10 +69,11 @@ import { nodePrecision, nodesOf, separationsOf, stageAt } from './nodes';
 import { orbitAbout, OrbitPanel, type OrbitSource } from './orbit-ui';
 import { ECLIPTIC_POLE } from './orbit-elements';
 import { VIRTUAL, orbitNormal, withThe, type TrackedTarget } from './target';
-import { TargetReader, bodyTarget, startOrbit } from './target-now';
+import { TargetReader, bodyTarget } from './target-now';
 import { PassFinder } from './target-passes';
 import { TargetMark, TargetPanel } from './target-ui';
 import { VirtualOrbitMap } from './virtual-map';
+import { firstPlace, placeBody, presetPlace, spinOf, type PlaceWorld } from './virtual-place';
 import { VirtualPanel } from './virtual-ui';
 import { separationTag, stageRows } from './vehicle';
 import { MAP, stageStyle } from './palette';
@@ -639,22 +640,13 @@ const virtual = new VirtualOrbitMap({
 });
 let virtualNodesAt = 0;
 scene.addLayer(virtual.line);
-/** How far from body i an orbit about it can go: its sphere of influence; about the Sun, twice Neptune's distance. */
-function virtualReach(i: number): number {
-  const r = soi.get(BODIES[i].id) ?? Infinity;
-  return Number.isFinite(r) ? r : 9e12;
-}
-const virtualPole = (i: number, t: number): readonly number[] => (Number.isFinite(bodyOrientation(i, t, ROT_N)) ? [ROT_N[2], ROT_N[5], ROT_N[8]] : BODIES[i].pole ?? ECLIPTIC_POLE);
-/** A virtual orbit to start from: the craft's at the cursor; without a flight there, a low one in the plane the flight starts in. */
-function newVirtual(): void {
-  const s = store.get(), start = startOrbit(s.plan), sc = new Float64Array(6), bp = new Float64Array(3), bv = new Float64Array(3);
-  const flying = !!trajectory && stateAt(trajectory, s.t, sc);
-  const i = bodyIndex(flying ? dominantBody(s.t - s.plan.epoch) : start.about.id);
-  const known = flying && eph.evaluateBodies(s.t, [i], bp, bv);
-  virtual.create({
-    body: BODIES[i].id, gm: BODIES[i].gm, radius: BODIES[i].refRadius, reach: virtualReach(i), pole: virtualPole(i, s.t), t: s.t,
-    craft: known ? [0, 1, 2, 3, 4, 5].map((k) => sc[k] - (k < 3 ? bp[k] : bv[k - 3])) : null, normal: start.about.id === BODIES[i].id && start.normal ? Array.from(start.normal) : null,
-  });
+/** How far from body i an orbit about it can go: its sphere of influence; about the Sun, twice Neptune's distance; nowhere about a moon whose sphere is inside it. */
+const virtualReach = (i: number): number => (BODIES[i].id === 'sun' ? 9e12 : soi.get(BODIES[i].id) ?? (soi.size ? 0 : 9e12));
+/** What a virtual orbit is made from: the plan, the flight at the cursor, the bodies. */
+function placeWorld(): PlaceWorld {
+  const s = store.get(), state = new Float64Array(6);
+  const flying = !!trajectory && stateAt(trajectory, s.t, state);
+  return { plan: s.plan, t: s.t, craft: flying ? { state, about: bodyIndex(dominantBody(s.t - s.plan.epoch)) } : null, bodies: (t, which, p, v) => eph.evaluateBodies(t, which, p, v), reach: virtualReach };
 }
 /** The target; null: none is set. */
 const currentTarget = (): TrackedTarget | null => (viewSettings.target === VIRTUAL ? virtual.target : bodyTarget(viewSettings.target));
@@ -677,7 +669,7 @@ const targetReader = new TargetReader({
 function setTarget(id: string): void {
   // The virtual orbit is made when it is first asked for, ready to be shaped.
   const made = id === VIRTUAL && !virtual.target;
-  if (made) newVirtual();
+  if (made) virtual.create(firstPlace(placeWorld()));
   viewSettings.target = id;
   saveViewSettings(viewSettings);
   virtual.edit(made);
@@ -694,7 +686,15 @@ const readoutSource = () => {
 const targetPanel: TargetPanel = new TargetPanel(readoutSource, setTarget, new VirtualPanel(virtual, {
   t: () => store.get().t,
   reach: virtualReach,
-  pole: virtualPole,
+  pole: (i, t) => spinOf(i, t).pole,
+  place: (i) => { const w = placeWorld(); return soi.size ? presetPlace(w, i ?? placeBody(w)) : null; }, // (the spheres come with the core)
+  load(o) {
+    if (!virtual.orbit) virtual.load(o);
+    else o = { ...o }; // (another one than any before it)
+    if (viewSettings.target !== VIRTUAL) setTarget(VIRTUAL);
+    virtual.edit(true);
+    if (virtual.orbit !== o) virtual.load(o);
+  },
   target: () => viewSettings.target,
   create: () => setTarget(VIRTUAL),
   remove: () => { virtual.remove(); setTarget(''); },
@@ -3348,7 +3348,7 @@ function tick(now: number): void {
     const vc = virtual.craft();
     if (vc) {
       targetMark.update({ x: vc.x, y: vc.y, r: 5, behind: vc.behind });
-      items.push({ key: VIRTUAL, text: 'Virtual craft', color: MAP.virtual, priority: 900, x: vc.x, y: vc.y, marker: true, offset: 7, onScreen: true, className: 'marker vcraft', title: 'The target, on the virtual orbit. Click to shape it.', occluded: vc.behind });
+      items.push({ key: VIRTUAL, text: 'Virtual craft', color: virtual.color, priority: 900, x: vc.x, y: vc.y, marker: true, offset: 7, onScreen: true, className: 'marker vcraft', title: 'The target, on the virtual orbit. Click to shape it.', occluded: vc.behind });
     }
     if (scVisible) {
       const on = scene.project(scFrame, 0, camera.position, proj);

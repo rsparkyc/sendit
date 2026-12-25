@@ -7,7 +7,7 @@
  * Every drag starts from the orbit at the grab, never from the last step, so nothing adds up and going back undoes it.
  */
 import type { V3 } from './orbit-elements';
-import { equatorial, setEnd, tilt, turnNode, turnPeriapsis, wrap360, type Motion, type VirtualOrbit } from './virtual-orbit';
+import { atTime, equatorial, setEnd, tilt, turnNode, turnPeriapsis, wrap360, type Motion, type VirtualOrbit } from './virtual-orbit';
 
 export interface Pt { x: number; y: number }
 
@@ -186,7 +186,7 @@ export function dragTo(g: Grab, v: View, to: Pt, t: number, fine = false): Dragg
     case 'turn': return { orbit: turnPeriapsis(o, d), flipped: false };
     case 'node': return { orbit: turnNode(o, d), flipped: false };
     case 'tilt': return { orbit: tilt(o, s === g.s0 ? o.incDeg : s / DEG), flipped: false };
-    case 'craft': return { orbit: { ...o, nuDeg: wrap360(s / DEG), epoch: t }, flipped: false };
+    case 'craft': return { orbit: { ...atTime(g.m, t), nuDeg: wrap360(s / DEG) }, flipped: false };
   }
 }
 

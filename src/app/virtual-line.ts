@@ -74,6 +74,9 @@ export class VirtualLine {
     this.group.add(this.guides.line, this.ghost.line, this.orbit.line);
     this.group.visible = false;
   }
+  paint(color: string): void {
+    for (const p of [this.orbit, this.ghost, this.guides]) p.material.color.set(color);
+  }
   setResolution(w: number, h: number): void {
     for (const p of [this.orbit, this.ghost, this.guides]) p.material.resolution.set(w, h);
   }
