@@ -30,3 +30,9 @@
 /* Its craft while it is not being shaped. */
 .label.vcraft .dot { width: 9px; height: 9px; border: 2px solid var(--vo); background: #0b1118 !important; }
 .label.vcraft .text { color: color-mix(in srgb, var(--vo) 60%, #fff); }
+
+/* Trial only (virtual-swatches.ts). */
+.vo-swatches { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-text); color: var(--text-2); }
+.vo-swatches > span { flex: 1; }
+.vo-swatch { width: 24px; height: 24px; padding: 0; border: 2px solid transparent; border-radius: 5px; background: var(--swatch) content-box; cursor: pointer; }
+.vo-swatch[aria-pressed="true"] { border-color: var(--text); }
