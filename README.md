@@ -527,7 +527,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - **Map colors and shapes** (`palette.ts`, with a legend next to the timeline): trajectory
   green up to now, purple ahead with no further burns, blue as planned from the
   first burn ahead on, inside a lighter blue error band, and a purple one around the coast while a burn is being tracked (see "What is ahead of now"); burns drawn thick in the color of the
-  stage that flies them (S1 cyan, S2 yellow, S3 periwinkle, S4 white, spacecraft orange) with
+  stage that flies them (S1 a muted taupe, as a launch spends it before the flight begins; S2 yellow, S3 periwinkle, S4 white, spacecraft orange) with
   the stage tag written on node and ignition / cutoff markers ("B1 · S2 end") and on timeline
   spans; events blue diamonds, closest approach amber, failures red and bold, separations
   teal ✂ "S1 → S2", plane AN / DN violet triangles, launch sites green squares (the only

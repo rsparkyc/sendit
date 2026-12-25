@@ -17,8 +17,10 @@
  *               stage that flies it; its node, ignition and cutoff markers carry
  *               the stage tag in text ("B1 · S2"); timeline spans are striped in
  *               the stage color with the tag written on them.
- *  Stages       S1 cyan, S2 yellow, S3 periwinkle, S4 white; the spacecraft
- *               (SC) orange. No stage is green, purple or the plan's blue
+ *  Stages       S1 taupe, S2 yellow, S3 periwinkle, S4 white; the spacecraft
+ *               (SC) orange. S1 is muted on purpose: a vehicle launch spends it in
+ *               the computed ascent, so it hardly ever flies a burn (ΔE ≥ 37 from
+ *               S4, ≥ 27 from the gray ghost line). No stage is green, purple or the plan's blue
  *               (protan / deutan / tritan simulation: the three trajectory
  *               colors stay apart from each other, CIE76 ΔE ≥ 17, and from the
  *               stages', ΔE ≥ 13). The tag is always written.
@@ -41,7 +43,7 @@
 import { el } from './dom';
 
 /** Per-stage colors, by stage index from the bottom (S1 = 0). The spacecraft has its own. */
-const STAGE_COLORS = ['#4fd6ff', '#ffe14d', '#8fa2ff', '#f4f7fb'];
+const STAGE_COLORS = ['#a8967f', '#ffe14d', '#8fa2ff', '#f4f7fb'];
 export const SPACECRAFT_COLOR = '#ff8a3d';
 
 export const MAP = {
