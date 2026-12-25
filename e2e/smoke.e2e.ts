@@ -107,7 +107,7 @@ test('planner: porkchop computed in its worker, a click selects a transfer', asy
   const pl = page.locator('.planner');
   await pl.getByRole('button', { name: 'Compute porkchop' }).click();
   await expect(pl.locator('.pl-status')).toContainText('transfers in', { timeout: 60_000 });
-  const c = pl.locator('.pl-canvas');
+  const c = pl.locator('.pl-transfer .pl-canvas');
   await c.scrollIntoViewIfNeeded();
   const b = (await c.boundingBox())!;
   await page.mouse.click(b.x + b.width * 0.5, b.y + b.height * 0.5);

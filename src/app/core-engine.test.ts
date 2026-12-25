@@ -5,8 +5,12 @@ import { canonicalDigest } from '../fixtures/canonical';
 import { checkCases } from '../fixtures/check-cases';
 import frozen from '../fixtures/core-check.json';
 import frozen5 from '../fixtures/core-check-model5.json';
+import frozenHigh from '../fixtures/core-check-high-apogee.json';
+import frozenNow from '../fixtures/core-check-six-sites.json';
 import { RELEASE3_CAMPAIGN, RELEASE3_DATA } from '../fixtures/release3';
-import { defaultSite, flownSolution, solutionPlan, SOLUTIONS_MODEL3 } from '../../test/helpers/campaign-solutions';
+import { HIGH_APOGEE_CAMPAIGN, HIGH_APOGEE_DATA } from '../fixtures/release-high-apogee';
+import { RELEASE5_CAMPAIGN, RELEASE5_DATA } from '../fixtures/release5';
+import { defaultSite, flownSolution, solutionPlan, SOLUTIONS, SOLUTIONS_HIGH_APOGEE, SOLUTIONS_MODEL3, SOLUTIONS_MODEL5 } from '../../test/helpers/campaign-solutions';
 import { flownToEnd } from '../../test/helpers/hash-seeds';
 import { bandRuns, positionAt } from './ahead';
 import * as M2 from '../fixtures/model2-replay';
@@ -19,6 +23,8 @@ import * as STAGED from '../fixtures/staged-replay';
 const engine = await loadTestCore();
 /** With the missions the frozen results are for. */
 const engine3 = await loadTestCore(RELEASE3_DATA);
+const engineHigh = await loadTestCore(HIGH_APOGEE_DATA);
+const engine5 = await loadTestCore(RELEASE5_DATA);
 
 describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () => {
   it('flies the pinned fixtures and short campaign plans to the frozen V8 results, bit for bit', async () => {
@@ -41,17 +47,22 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
     expect(frozen.cases['staged (sandbox)'].digest).toBe(STAGED.DIGEST);
   }, 120_000);
 
-  it('flies the campaign\'s short references to their pinned results, bit for bit (src/fixtures/core-check-model5.json)', async () => {
-    expect(frozen5.data).toBe(WORLD_FINGERPRINT);
-    const pins = frozen5.cases as Record<string, { missionId: string; plan: string; digest: string; full: string }>;
+  // The campaign as it is now, and as physics model 5 was released with it and as the release after that had it, each on its own release's data.
+  it.each([
+    { file: 'core-check-six-sites.json', pinned: frozenNow, campaign: CAMPAIGN, table: SOLUTIONS, on: () => engine! },
+    { file: 'core-check-model5.json', pinned: frozen5, campaign: RELEASE5_CAMPAIGN, table: SOLUTIONS_MODEL5, on: () => engine5! },
+    { file: 'core-check-high-apogee.json', pinned: frozenHigh, campaign: HIGH_APOGEE_CAMPAIGN, table: SOLUTIONS_HIGH_APOGEE, on: () => engineHigh! },
+  ])('flies the campaign\'s short references to their pinned results, bit for bit (src/fixtures/$file)', async ({ pinned, campaign, table, on }) => {
+    expect(pinned.data).toBe(WORLD_FINGERPRINT);
+    const pins = pinned.cases as Record<string, { missionId: string; plan: string; digest: string; full: string }>;
     // A new mission: scripts/add-frozen.sh adds its case.
-    const short = CAMPAIGN.filter((m) => m.maxDuration <= 12 * 86400);
+    const short = campaign.filter((m) => m.maxDuration <= 12 * 86400);
     expect(Object.keys(pins).sort()).toEqual(short.map((m) => `${m.id} reference`).sort());
     for (const m of short) {
       const pin = pins[`${m.id} reference`];
       const plan = decodePlan(pin.plan);
-      expect(plan, m.id).toEqual(decodePlan(encodePlan(flownSolution(m, defaultSite(m), WORLD_FINGERPRINT))));
-      const r = engine!.replayFull(plan, m.id, m, 6);
+      expect(plan, m.id).toEqual(decodePlan(encodePlan(flownSolution(m, defaultSite(m), WORLD_FINGERPRINT, table))));
+      const r = on().replayFull(plan, m.id, m, 6);
       expect(r.evaluation!.success, m.id).toBe(true);
       expect({ digest: r.result.digest, full: await canonicalDigest({ result: r.result, evaluation: r.evaluation, samples: r.samples }) }, m.id).toEqual({ digest: pin.digest, full: pin.full });
     }

@@ -35,12 +35,17 @@
  *    The briefing asks the question and does not answer it.
  *  - geo-from-leo, Ariane 5 ECA + 10 t: the hydrogen upper stage flies the
  *    transfer burn (GTO) with ~10 % to spare from Kourou; the satellite
- *    circularises and removes the inclination. An equatorial site pays twice.
+ *    circularises and removes the inclination. A site near the equator pays twice.
+ *    From Baikonur the reference goes by way of an apogee of 80,000 km (#252):
+ *    turning the plane there takes about 160 m/s less than the best flight that
+ *    turns at geostationary height, which leaves the satellite 57 m/s. The briefing asks the question and does not
+ *    answer it. Only delta-v is scored: the way round takes over a day longer.
  *  - geo-from-leo.comsat, Soyuz-2.1b + 3.1 t (425 N): a real comsat's mass and
  *    apogee engine (ArianeGroup S400-15). The insertion takes two and a half to
  *    three and a half hours of burning, split over three or four apogees. The
  *    Soyuz has propellant to spare, so every site but Vandenberg (63°: ~2.8 km/s
- *    at apogee, over the satellite's 2.5) is offered. The upper stage's cutoff
+ *    at geostationary height, over the satellite's 2.5; by way of a higher
+ *    apogee it could be done) is offered. The upper stage's cutoff
  *    error moves apogee by about 100 km (1 sigma); a small burn at the next perigee
  *    mends it. Only delta-v is scored, as propellant is what a satellite's life
  *    is made of. One long burn is allowed, as in real flights (the maker reports
@@ -93,7 +98,8 @@
  *    keep their flat limits), x 1.15 for interplanetary missions (rounded up
  *    to the day), never above maxDuration;
  *  - par (scoring refs) = the best offered site's reference (lowest total
- *    delta-v; parSite), total delta-v and time, weights 1:1, stored in the
+ *    delta-v; parSite), total delta-v and time, weights 1:1 unless the
+ *    mission's file has its own (`scoring`: geo-from-leo and its comsat, delta-v only), stored in the
  *    leaderboard's quantised units (delta-v rounded up to 0.1 m/s, time up
  *    to the second, as core delta_v_key / time_key), so flying the reference scores
  *    exactly PAR_SCORE (10 000); each mission
@@ -103,8 +109,8 @@
  * the departure with what it has left (a player can spend it and beat par).
  * Left in the upper stage in the par reference, and its delta-v with the
  * spacecraft still attached:
- *    plane-change 461 kg (~160 m/s)       geo-from-leo 920 kg (~270 m/s)
- *    earth-escape 0 (burnt out)           lunar-flyby 782 kg (~245 m/s)
+ *    plane-change 463 kg (~160 m/s)       geo-from-leo 913 kg (~265 m/s)
+ *    earth-escape 0 (burnt out)           lunar-flyby 765 kg (~240 m/s)
  *    lunar-free-return 697 kg (~220 m/s)  lunar-orbit 496 kg (~180 m/s)
  *    venus-flyby 319 kg (~270 m/s)        mars-flyby 840 kg (~310 m/s)
  *    mars-orbit 569 kg (~210 m/s)         venus-to-mercury 1144 kg (~1190 m/s)

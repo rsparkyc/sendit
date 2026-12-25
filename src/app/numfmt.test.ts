@@ -20,8 +20,8 @@ describe('numfmt', () => {
     expect(tidyDetail('at 2027-01-10 12:09')).toBe('at 2027-01-10 12:09');
   });
   it('site names: no cut parenthesis', () => {
-    expect(siteName('Equatorial reference site (0 N, 0 E, no range limits)')).toBe('Equatorial reference site');
-    expect(siteShort('Equatorial reference site (0 N, 0 E, no range limits)')).toBe('Equatorial reference site');
+    expect(siteName('Test site (0 N, 0 E, no range limits)')).toBe('Test site');
+    expect(siteShort('Test site (0 N, 0 E, no range limits)')).toBe('Test site');
     expect(siteShort('Cape Canaveral SFS SLC-40, Florida, USA')).toBe('Cape Canaveral');
     expect(siteName('Guiana Space Centre ELA-3, Kourou, French Guiana')).toBe('Guiana Space Centre ELA-3');
   });

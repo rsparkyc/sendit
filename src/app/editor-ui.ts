@@ -38,7 +38,7 @@ import { groupCrossings, type PlaneCrossing } from './plane-nodes';
 import { formatDistance, formatSpeed } from './format';
 import { fmtAngle, fmtDv, fmtDvFine, fmtMass, tidyDetail, siteName } from './numfmt';
 import {
-  LAUNCH_SITES, PHYSICS_MODEL, PAR_SCORE, allowedSites, briefingText, missionForSite, siteOption, azimuthAllowed, azimuthForInclination, groundRelativeAzimuthDeg, launchPlane, launchSite, planErrors, errorCount, simulationStartOffset, snapSeparationTime,
+  LAUNCH_SITES, PHYSICS_MODEL, PAR_SCORE, allowedSites, briefingText, missionForSite, siteOption, azimuthAllowed, azimuthForInclination, findSite, groundRelativeAzimuthDeg, launchPlane, launchSite, planErrors, errorCount, simulationStartOffset, snapSeparationTime,
   type BriefingDistance, type Evaluation, type HistoricalMission, type MissionDefinition, type MissionPlan, type Objective, type ObjectiveResult, type PlanFrame,
 } from './mission-layer';
 
@@ -250,7 +250,7 @@ export class MissionPanel {
         if (ev && !current) this.score.textContent += ' · updating…';
         this.score.className = `score${v?.complete ? ' success' : ''}${!ev ? ' placeholder' : current ? '' : ' stale'}`;
         const sc = m.def.scoring;
-        const siteNote = m.def.launchSites?.length ? ` Par is the same for every site; the Δv and time limits above are for the chosen site${s.plan.start.kind === 'launch' ? ` (${siteName(LAUNCH_SITES.find((x) => x.id === (s.plan.start as { site: string }).site)?.name ?? '')})` : ''}.` : '';
+        const siteNote = m.def.launchSites?.length ? ` Par is the same for every site; the Δv and time limits above are for the chosen site${s.plan.start.kind === 'launch' ? ` (${siteName(LAUNCH_SITES.find((x) => x.id === (s.plan.start as { site: string }).site)?.name ?? 'removed')})` : ''}.` : '';
         const vehicleNote = m.def.rules.vehicle ? ' Δv is the TOTAL: the ascent (what the vehicle spends reaching your parking orbit) plus everything flown after insertion, by any stage. The reference drops the upper stage with propellant still in it, so par can be beaten: a better site, azimuth or parking orbit, or using more of the upper stage, all lower the total.' : '';
         const parText = sc.timeWeight === 0 ? `Δv ${fmtDv(sc.deltaVRef)} (its flight took ${(sc.timeRef / DAY).toFixed(1)} d).` : `Δv ${fmtDv(sc.deltaVRef)}, ${(sc.timeRef / DAY).toFixed(1)} d.`;
         const better = sc.timeWeight === 0 ? 'less Δv scores higher. Time does not count in this score, only against its limit.' : 'less Δv and less time score higher.';
@@ -386,7 +386,7 @@ export class StartPanel {
     this.siteInfo.className = 'hint site-info';
     const launch = () => this.launch();
     this.site.onchange = () => {
-      const l = launch();
+      const l = launchOf(ctx.store.get().plan);
       if (!l) return;
       const s = launchSite(this.site.value);
       // Keep the azimuth if allowed at the new site, else take the middle of its corridor.
@@ -398,7 +398,9 @@ export class StartPanel {
       label: 'Liftoff', name: 'Liftoff', precision: 'second', part: 'minute', gesture,
       set: (t, dir) => {
         const l = launch();
-        if (l) ctx.editor.setLaunch({ ...l, time: t }, dir ? 'liftoff' : null);
+        if (!l) return 'Pick a launch site first.';
+        ctx.editor.setLaunch({ ...l, time: t }, dir ? 'liftoff' : null);
+        return null;
       },
     });
     this.epoch = new TimeField({
@@ -504,8 +506,10 @@ export class StartPanel {
     this.render(ctx.store.get().plan);
   }
 
+  /** The plan's launch, to change its time, azimuth or altitude: null from a site the game does not have (pick one first). */
   private launch() {
-    return launchOf(this.ctx.store.get().plan);
+    const l = launchOf(this.ctx.store.get().plan);
+    return l && findSite(l.site) ? l : null;
   }
 
   private commitOrbit(epoch = this.ctx.store.get().plan.epoch, key: string | null = null): void {
@@ -520,7 +524,7 @@ export class StartPanel {
     this.azChoices.replaceChildren();
     const l = launchOf(plan);
     const inc = Number(this.targetInc.value);
-    if (!l || this.targetInc.value.trim() === '' || !Number.isFinite(inc)) return;
+    if (!l || !findSite(l.site) || this.targetInc.value.trim() === '' || !Number.isFinite(inc)) return;
     const s = launchSite(l.site);
     const r = azimuthForInclination(s, inc);
     if (!r) {
@@ -568,16 +572,10 @@ export class StartPanel {
     setValue(this.duration, String(+(plan.duration / DAY).toFixed(6)));
     if (st.kind === 'launch') {
       const l = launchOf(plan)!;
-      let site;
-      try {
-        site = launchSite(l.site);
-      } catch {
-        this.azWarn.textContent = `Unknown launch site ${l.site}`;
-        return;
-      }
+      const site = findSite(l.site);
       this.syncSites(l.site);
-      setValue(this.site, l.site);
-      this.liftoff.setValue(l.time);
+      setValue(this.site, l.site); // (a site the game does not have: none is selected, so any can be picked)
+        this.liftoff.setValue(l.time);
       setValue(this.az, String(+l.azimuthDeg.toFixed(4)));
       const radiusMode = distanceMode() === 'radius';
       setValue(this.alt, String(+((l.altitudeM + (radiusMode ? bodyRadius('earth') : 0)) / 1000).toFixed(3)));
@@ -588,6 +586,13 @@ export class StartPanel {
       this.alt.title = fixed ? `Fixed by this mission: parking orbit at ${fromSurface(fixed.altitudeM, 'earth')}` : `Parking orbit ${radiusMode ? 'radius from Earth’s center' : 'altitude above Earth’s reference (equatorial) radius'}, km`;
       const band = missionById(this.ctx.store.get().missionId)?.def?.rules.vehicle?.altitude;
       setText(this.altNote, fixed ? `Parking orbit fixed by this mission (${fromSurface(fixed.altitudeM, 'earth')}); ascent ${fixed.ascentTimeS} s, ${fixed.downrangeDeg}° downrange.` : band ? `This mission allows a parking orbit from ${fromSurface(band[0], 'earth')} to ${fromSurface(band[1], 'earth')}: lower is cheaper to reach.` : '');
+      if (!site) {
+        setText(this.corridor, '');
+        setText(this.azWarn, `Launch site “${l.site}” was removed from the game: pick another site.`);
+        this.incOut.replaceChildren();
+        this.renderAzChoices(plan);
+        return;
+      }
       setText(this.corridor, `Range-safety azimuths ${site.azimuthMinDeg}° → ${site.azimuthMaxDeg}° (clockwise)${site.azimuthApproximate ? ', approximate' : ''}`);
       const ok = azimuthAllowed(site, l.azimuthDeg);
       setText(this.azWarn, ok ? '' : `Azimuth ${l.azimuthDeg.toFixed(2)}° is outside ${site.name}'s range-safety corridor: launch refused`);

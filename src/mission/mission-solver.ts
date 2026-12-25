@@ -37,8 +37,12 @@ const STRATEGIES = {
     return { parkingAltitude: f.get('parkingAltitude').positive('distance'), altitude: f.get('altitude').positive('distance'), inclinationDeg: f.get('inclination').quantity('angle') };
   },
   geostationary: (f: Field) => {
-    f.object(['strategy', 'radius', 'stay']);
-    return { radius: f.get('radius').positive('distance'), stay: f.get('stay').positive('duration') };
+    f.object(['strategy', 'radius', 'stay'], ['highApogee']);
+    const high = f.has('highApogee') ? f.get('highApogee').object(['radius', 'sites']) : null;
+    return {
+      radius: f.get('radius').positive('distance'), stay: f.get('stay').positive('duration'),
+      ...(high && { highApogee: { radius: high.get('radius').positive('distance'), sites: high.get('sites').list().map((x) => x.oneOf('launch site', LAUNCH_SITES.map((s) => s.id))) } }),
+    };
   },
   'geostationary-passes': (f: Field) => {
     f.object(['strategy', 'radius', 'longestBurn', 'stay']);

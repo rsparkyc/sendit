@@ -44,11 +44,11 @@ export const SITES_MISSION: MissionDefinition = {
   id: 'sites-mission',
   title: 'Sites mission',
   version: 1,
-  rules: { launchOnly: true, sites: ['kourou', 'cape-canaveral', 'equator'], window: [T0, T0 + 30 * DAY] },
+  rules: { launchOnly: true, sites: ['kourou', 'cape-canaveral', 'mahia'], window: [T0, T0 + 30 * DAY] },
   launchSites: [
     { site: 'kourou', offered: true, deltaV: 1000, time: 5 * DAY, maxDeltaV: 5000, maxTime: 10 * DAY },
     { site: 'cape-canaveral', offered: true, deltaV: 1100, time: 5 * DAY, maxDeltaV: 5000, maxTime: 10 * DAY },
-    { site: 'equator', offered: true, deltaV: 900, time: 5 * DAY, maxDeltaV: 5000, maxTime: 10 * DAY },
+    { site: 'mahia', offered: true, deltaV: 900, time: 5 * DAY, maxDeltaV: 5000, maxTime: 10 * DAY },
     { site: 'tanegashima', offered: false, reason: 'test reason: no window from this site' },
   ],
 };

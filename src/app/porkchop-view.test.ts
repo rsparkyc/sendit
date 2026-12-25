@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dateTicks, nearestSample, ticksThatFit } from './porkchop-view';
+import { dateTicks, dayStep, nearestSample, ticksThatFit } from './porkchop-view';
 import { calendarToTdb, DAY } from './time';
 
 const at = (year: number, month: number, day: number) => calendarToTdb({ year, month, day, hour: 0, minute: 0, second: 0 });
@@ -24,6 +24,11 @@ describe('date ticks', () => {
         expect(Math.max(...gaps) / Math.min(...gaps)).toBeLessThan(2.3);
       }
     }
+  });
+
+  it('at most seven labels on an axis in days', () => {
+    expect(dayStep(440)).toBe(100);
+    for (const span of [21, 63, 500, 4000]) expect(span / dayStep(span)).toBeLessThanOrEqual(7);
   });
 
   it('whole years when zoomed far out', () => {
