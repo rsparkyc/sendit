@@ -439,7 +439,7 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   // Color: the whole chain on one scale, or each leg alone with the free-flyby line.
   await expect(pl.locator('.pl-plot-key')).toContainText('Whole chain');
   await pl.getByRole('button', { name: 'This leg only' }).click();
-  await expect(pl.locator('.pl-plot-key')).toContainText('v∞ in equals v∞ out');
+  await expect(pl.locator('.pl-plot-key')).toContainText('Free flyby (no burn) of');
   await page.screenshot({ path: `${SHOTS}/4b-chain-leg-only.png` });
   await pl.getByRole('button', { name: 'Whole chain Δv' }).click();
   // Typing a date sets that leg's flight time; later stops keep theirs.

@@ -6,6 +6,7 @@
  */
 import { cheapestCell, type GridWindow, type LegGrid } from './planning-layer';
 import { inView, type PlotPoint, type PlotView, type Span } from './plot-zoom';
+import { freeLine } from './free-flyby';
 import { contour, contourLevels, type PlotLine, type PlotPicture } from './porkchop-view';
 
 // -- Window --------------------------------------------------------------------
@@ -101,6 +102,8 @@ export function outlineField(g: Pick<LegGrid, 'total' | 'low'>, budget: number):
 
 const DARK = '#05070b';
 const GREEN = '#7dffb0';
+/** The free-flyby line: on none of the map's colors, and neither the budget's green nor the white of the dot's lines. */
+const FREE = '#ff7ac8';
 
 export interface PlotStyle {
   mode: ColorMode;
@@ -118,9 +121,11 @@ export function chainPicture(g: LegGrid, s: PlotStyle): PlotPicture {
   const lines: PlotLine[] = [];
   if (!chain) {
     if (Number.isFinite(lo)) for (const v of contourLevels(lo, lo + LEG_SPAN, 7)) lines.push({ seg: contour(value, nx, ny, v), strokes: [['rgba(255,255,255,0.22)', 1]] });
-    if (g.leg > 0) lines.push({ seg: contour(g.match, nx, ny, 0), strokes: [[DARK, 5], ['#fff', 2.5]] });
   }
   lines.push({ seg: contour(outlineField(g, s.budget), nx, ny, s.budget), strokes: [[DARK, 4.5], [GREEN, 2]] });
+  // Too low to be flown, it is only hinted at.
+  const { free, low } = freeLine(g);
+  lines.push({ seg: low, strokes: [['rgba(255,122,200,0.45)', 1.5]] }, { seg: free, strokes: [[DARK, 5.5], [FREE, 3]] });
   return { ...g.win, value, lo, span: chain ? CHAIN_SPAN : LEG_SPAN, smooth: true, veiled: g.low, lines };
 }
 

@@ -663,7 +663,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   `ui-` controls.
 - **Flyby chain tab** (`chain-editor.ts`; what each plot covers and shows in `chain-plot.ts`; grids and the rules
   below in `src/planning/chain-grid.ts`): bodies picked from chips, then one porkchop per leg,
-  departure date across and flight time up (gestures: "The plots", above). The dot moves by whole days. The label by the
+  departure date across and flight time up (gestures: "The plots", above). The dot moves by whole days, except on the
+  free-flyby line (below). The label by the
   pointer is worked out for just the dates a click would choose, not read from the grid, whose cells can be days apart. The
   plotting area is square at every window width.
   - Stops are reordered by dragging a card's grip (`stop-drag.ts`), or with the arrow keys on it. The launch
@@ -677,10 +678,17 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     Moving the flyby after it moves the return as a block, and the nearest earlier leg that is not
     resonant changes length.
   - Color is the whole chain's Δv with the dot there, on one scale for all plots, or that leg's departure
-    v∞ alone ("This leg only", with a line where v∞ in equals v∞ out). A green outline marks dates within
+    v∞ alone ("This leg only"). A green outline marks dates within
     the total Δv budget with every flyby high enough, hatching a flyby that is too low, and a cross the
     cheapest cell. Each cell agrees with `evaluateChain` at its dates, including the branch chosen for legs
     with revolutions (`test/planning-chain-grid.test.ts`).
+  - A pink line marks free flybys (v∞ in equals v∞ out), faint where a flyby of the chain is too low. Each plot's line is
+    about one flyby (`lineFlyby`): the one its leg leaves, or for leg 1 the one it reaches; so every flyby has a line, and
+    with a single flyby both plots show it. There is none in leg 1 before a resonant return, which is free on any date.
+    The burn changes by some 100 m/s a day, so whole days nearly always miss the line: within 7 px of it (`free-flyby.ts`)
+    the dot goes to where the chain itself, not its grid, has no burn, one axis on a whole day and the other part way
+    through one. It does not snap where a flyby is too low. Off the line, and with the arrow keys, that fraction of a day is
+    taken out again (`Stop.free` in `chain-editor.ts`).
   - A plot zooms by itself, from 21 days to about 4 years across, on whole-day grids. Its dot may be left
     out of view, to look for other dates; when the dot moves (also because another leg changed), the plot goes to it. The Zoom
     buttons set all plots.

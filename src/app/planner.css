@@ -143,7 +143,7 @@
 .pl-sw.in { border: 2px solid #7dffb0; }
 .pl-sw.low { background: repeating-linear-gradient(135deg, #8391a8 0 1px, #14303d 1px 5px); }
 .pl-sw.arr { height: 0; border-top: 2px dashed #fff; vertical-align: 4px; }
-.pl-sw.match { height: 0; border-top: 3px solid #fff; vertical-align: 4px; }
+.pl-sw.free { height: 0; border-top: 3px solid #ff7ac8; vertical-align: 4px; }
 .pl-x { color: #7dffb0; }
 .pl-legplots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); gap: var(--sp-3); align-items: start; }
 .pl-legplot-card { max-width: 490px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; padding-top: 6px; border-top: 1px solid var(--edge); }

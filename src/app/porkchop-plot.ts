@@ -31,6 +31,8 @@ export interface PlotAxis {
 /** Where a click or a drag puts the dot; not `ok`: nothing can be chosen there. */
 export interface Landing extends PlotPoint {
   ok: boolean;
+  /** How far it is off the host's steps, on a line of the host's; for `place`. */
+  off?: PlotPoint;
 }
 /** The label by the pointer. */
 export interface Preview {
@@ -58,7 +60,7 @@ export interface PlotHost {
   preview(p: Landing): Preview | null;
   /** A click, or a drag of the dot, begins; then `place` for every place it goes to; then it ends, or is given up. */
   begin(): void;
-  place(p: PlotPoint): void;
+  place(p: Landing): void;
   end(canceled: boolean): void;
   /** An arrow key moves the dot a step along an axis (`big`: Shift; `repeat`: the key is held). */
   key(dx: number, dy: number, big: boolean, repeat: boolean): void;

@@ -70,10 +70,15 @@ describe('chain plot windows', () => {
   it('the picture is on the shared scale for the whole chain, on its own for one leg, with the free-flyby line', () => {
     const chain = chainPicture(grid, { mode: 'chain', budget: 5000, floor: 3500 });
     expect(chain).toMatchObject({ ...win, lo: 3500, value: grid.total, veiled: grid.low });
-    expect(chain.lines).toHaveLength(1);
     const leg = chainPicture(grid, { mode: 'leg', budget: 5000, floor: 3500 });
     expect(leg).toMatchObject({ lo: 2000, value: grid.vOut });
-    expect(leg.lines.some((l) => l.seg.length > 0 && l.strokes.at(-1)![0] === '#fff')).toBe(true);
-    expect(chainPicture({ ...grid, leg: 0 }, { mode: 'leg', budget: 5000, floor: 3500 }).lines).toHaveLength(leg.lines.length - 1);
+    // No line where there is no chain, a strong one where it can be flown and a faint one where it is too low.
+    const all = { ...grid, total: Float32Array.from([3900, 5600, 5000, 4000]) };
+    for (const mode of ['chain', 'leg'] as const) {
+      const segs = (g: typeof grid) => chainPicture(g, { mode, budget: 5000, floor: 3500 }).lines.slice(-2).map((l) => l.seg.length);
+      expect(segs({ ...all, low: new Uint8Array(4) })).toEqual([0, 4]);
+      expect(segs({ ...all, low: new Uint8Array(4).fill(1) })).toEqual([4, 0]);
+      expect(segs({ ...all, total: new Float32Array(4).fill(NaN) })).toEqual([0, 0]);
+    }
   });
 });
