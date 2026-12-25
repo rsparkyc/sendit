@@ -12,7 +12,7 @@
 #                                               the mission's own id means its default variant alone)
 #   CHECK=1 scripts/solve-campaign.sh [...]      solve, then only compare with the committed tables
 #   REFLY=1 CHECK=1 scripts/solve-campaign.sh    re-fly the committed solutions and compare (fast)
-#   SITES=kourou,equator ...                     only these sites (the others keep their rows)
+#   SITES=kourou,mahia ...                     only these sites (the others keep their rows)
 # Logs: campaign-solve-logs/ (LOGS_DIR; not committed). Exit status 1 if a site failed or a check differed.
 set -euo pipefail
 cd "$(dirname "$0")/.."

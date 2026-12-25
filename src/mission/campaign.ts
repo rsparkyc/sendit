@@ -35,7 +35,7 @@
  *    The briefing asks the question and does not answer it.
  *  - geo-from-leo, Ariane 5 ECA + 10 t: the hydrogen upper stage flies the
  *    transfer burn (GTO) with ~10 % to spare from Kourou; the satellite
- *    circularises and removes the inclination. An equatorial site pays twice.
+ *    circularises and removes the inclination. A site near the equator pays twice.
  *    From Baikonur the reference goes by way of an apogee of 80,000 km (#252):
  *    turning the plane there takes about 160 m/s less than the best flight that
  *    turns at geostationary height, which leaves the satellite 57 m/s. The briefing asks the question and does not
@@ -109,8 +109,8 @@
  * the departure with what it has left (a player can spend it and beat par).
  * Left in the upper stage in the par reference, and its delta-v with the
  * spacecraft still attached:
- *    plane-change 461 kg (~160 m/s)       geo-from-leo 920 kg (~270 m/s)
- *    earth-escape 0 (burnt out)           lunar-flyby 782 kg (~245 m/s)
+ *    plane-change 463 kg (~160 m/s)       geo-from-leo 913 kg (~265 m/s)
+ *    earth-escape 0 (burnt out)           lunar-flyby 765 kg (~240 m/s)
  *    lunar-free-return 697 kg (~220 m/s)  lunar-orbit 496 kg (~180 m/s)
  *    venus-flyby 319 kg (~270 m/s)        mars-flyby 840 kg (~310 m/s)
  *    mars-orbit 569 kg (~210 m/s)         venus-to-mercury 1144 kg (~1190 m/s)

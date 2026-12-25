@@ -18,8 +18,9 @@
  * Those answers are for the missions and references of the release of physics
  * model 3 (src/fixtures/release3.ts), so both sides run on that release's data.
  * The same submissions for the campaign physics model 5 was released with
- * (src/fixtures/release5.ts) have their answers in lambda-parity-model5.json, and
- * for the campaign as it is now in lambda-parity-high-apogee.json, both recorded from the binary.
+ * (src/fixtures/release5.ts) have their answers in lambda-parity-model5.json, for that of
+ * the release after it (release-high-apogee.ts) in lambda-parity-high-apogee.json, and
+ * for the campaign as it is now in lambda-parity-six-sites.json, all recorded from the binary.
  * Also the production path: the leaderboard service (engine.ts) over the
  * binary's direct invocations (ops check / verify, with a 6-chunk cache so
  * chunks are evicted and rebuilt): whole responses (status and body, ranks
@@ -35,7 +36,8 @@ import { PHYSICS_MODEL } from '../../src/mission/world';
 import { initialMissionPlan, type CompleteMission } from '../../src/mission/objectives';
 import { RELEASE3_CAMPAIGN, RELEASE3_MODEL } from '../../src/fixtures/release3';
 import { RELEASE5_CAMPAIGN, RELEASE5_MODEL } from '../../src/fixtures/release5';
-import { solutionPlan, SOLUTIONS, SOLUTIONS_MODEL3, SOLUTIONS_MODEL5, type Solution } from '../../test/helpers/campaign-solutions';
+import { HIGH_APOGEE_CAMPAIGN, HIGH_APOGEE_MODEL } from '../../src/fixtures/release-high-apogee';
+import { solutionPlan, SOLUTIONS, SOLUTIONS_HIGH_APOGEE, SOLUTIONS_MODEL3, SOLUTIONS_MODEL5, type Solution } from '../../test/helpers/campaign-solutions';
 import { flownToEnd } from '../../test/helpers/hash-seeds';
 import { createEngine, type EngineOptions } from '../../server/leaderboard/engine';
 import { CONFIG, Harness } from '../../server/leaderboard/test-kit';
@@ -46,6 +48,7 @@ import { ADD, addFrozen, FREEZE, readFrozen, writeFrozen } from './frozen';
 const BIN = process.env.LAMBDA_BIN;
 const DATA3 = new URL('../fixtures/frozen/mission-data-model3.json', import.meta.url).pathname;
 const DATA5 = new URL('../fixtures/frozen/mission-data-model5.json', import.meta.url).pathname;
+const DATA_HIGH_APOGEE = new URL('../fixtures/frozen/mission-data-high-apogee.json', import.meta.url).pathname;
 const ASSET = new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url).pathname;
 
 interface Ev {
@@ -84,8 +87,13 @@ it.skipIf(!BIN)('native Lambda verifier gives the frozen answers for the campaig
   env: { MISSION_DATA: DATA5 }, service: { catalog: RELEASE5_CAMPAIGN, physics: { model: RELEASE5_MODEL, fingerprint: WORLD_FINGERPRINT } },
 }), 3_600_000);
 
+it.skipIf(!BIN)('native Lambda verifier gives the frozen answers for the campaign of the release after it', () => parity({
+  file: 'lambda-parity-high-apogee', open: false, campaign: HIGH_APOGEE_CAMPAIGN, references: SOLUTIONS_HIGH_APOGEE, model: HIGH_APOGEE_MODEL, flown: flownToEnd,
+  env: { MISSION_DATA: DATA_HIGH_APOGEE }, service: { catalog: HIGH_APOGEE_CAMPAIGN, physics: { model: HIGH_APOGEE_MODEL, fingerprint: WORLD_FINGERPRINT } },
+}), 3_600_000);
+
 it.skipIf(!BIN)('native Lambda verifier gives the frozen answers for the campaign as it is now', () => parity({
-  file: 'lambda-parity-high-apogee', open: true, campaign: CAMPAIGN, references: SOLUTIONS, model: PHYSICS_MODEL, flown: flownToEnd, env: {}, service: {},
+  file: 'lambda-parity-six-sites', open: true, campaign: CAMPAIGN, references: SOLUTIONS, model: PHYSICS_MODEL, flown: flownToEnd, env: {}, service: {},
 }), 3_600_000);
 
 async function parity(release: Release): Promise<void> {

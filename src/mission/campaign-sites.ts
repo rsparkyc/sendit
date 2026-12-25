@@ -43,7 +43,6 @@ export const CAMPAIGN_SITES: Readonly<Record<string, readonly SiteOption[]>> = {
     { site: 'baikonur', offered: false, reason: 'its corridor reaches 64-66° directly, so there is no plane change to make; the mission is about the Cape corridor’s 60° limit' },
     { site: 'tanegashima', offered: false, reason: 'its corridor reaches 64-66° directly, so there is no plane change to make; the mission is about the Cape corridor’s 60° limit' },
     { site: 'mahia', offered: false, reason: 'its corridor reaches 64-66° directly, so there is no plane change to make; the mission is about the Cape corridor’s 60° limit' },
-    { site: 'equator', offered: false, reason: 'its corridor reaches 64-66° directly, so there is no plane change to make; the mission is about the Cape corridor’s 60° limit' },
   ],
   'geo-from-leo': [
     { site: 'cape-canaveral', offered: true, deltaV: 13744.6, ascentDeltaV: 9362.3, time: 302490, maxDeltaV: 14380, maxTime: 6 * DAY },
@@ -52,7 +51,6 @@ export const CAMPAIGN_SITES: Readonly<Record<string, readonly SiteOption[]>> = {
     { site: 'baikonur', offered: true, deltaV: 14287.3, ascentDeltaV: 9504.5, time: 426461, maxDeltaV: 14980, maxTime: 6 * DAY },
     { site: 'tanegashima', offered: true, deltaV: 13783.1, ascentDeltaV: 9370.8, time: 323749, maxDeltaV: 14430, maxTime: 6 * DAY },
     { site: 'mahia', offered: true, deltaV: 14086.9, ascentDeltaV: 9423.4, time: 282049, maxDeltaV: 14770, maxTime: 6 * DAY },
-    { site: 'equator', offered: true, deltaV: 13277.9, ascentDeltaV: 9295.7, time: 316521, maxDeltaV: 13860, maxTime: 6 * DAY },
   ],
   'geo-from-leo.comsat': [
     { site: 'cape-canaveral', offered: true, deltaV: 13230.9, ascentDeltaV: 8967.8, time: 470480, maxDeltaV: 13580, maxTime: 588600 },
@@ -61,7 +59,6 @@ export const CAMPAIGN_SITES: Readonly<Record<string, readonly SiteOption[]>> = {
     { site: 'baikonur', offered: true, deltaV: 13920.3, ascentDeltaV: 9099.4, time: 419327, maxDeltaV: 14310, maxTime: 524400 },
     { site: 'tanegashima', offered: true, deltaV: 13276.0, ascentDeltaV: 8977.1, time: 468778, maxDeltaV: 13620, maxTime: 586200 },
     { site: 'mahia', offered: true, deltaV: 13534.0, ascentDeltaV: 9023.0, time: 424603, maxDeltaV: 13900, maxTime: 531000 },
-    { site: 'equator', offered: true, deltaV: 12848.4, ascentDeltaV: 8905.9, time: 392930, maxDeltaV: 13170, maxTime: 491400 },
   ],
   'earth-escape': [
     { site: 'cape-canaveral', offered: true, deltaV: 12665.2, ascentDeltaV: 9010.2, time: 223565, maxDeltaV: 12960, maxTime: 279600 },
@@ -70,7 +67,6 @@ export const CAMPAIGN_SITES: Readonly<Record<string, readonly SiteOption[]>> = {
     { site: 'baikonur', offered: true, deltaV: 12814.6, ascentDeltaV: 9147.2, time: 177385, maxDeltaV: 13110, maxTime: 222000 },
     { site: 'tanegashima', offered: true, deltaV: 12683.8, ascentDeltaV: 9020.9, time: 218525, maxDeltaV: 12980, maxTime: 273600 },
     { site: 'mahia', offered: true, deltaV: 12780.6, ascentDeltaV: 9063.5, time: 201285, maxDeltaV: 13080, maxTime: 252000 },
-    { site: 'equator', offered: true, deltaV: 12610.4, ascentDeltaV: 8948.7, time: 261698, maxDeltaV: 12910, maxTime: 327600 },
   ],
   'lunar-flyby': [
     { site: 'cape-canaveral', offered: true, deltaV: 12165.3, ascentDeltaV: 9023.9, time: 378384, maxDeltaV: 12500, maxTime: 7 * DAY },
@@ -79,7 +75,6 @@ export const CAMPAIGN_SITES: Readonly<Record<string, readonly SiteOption[]>> = {
     { site: 'baikonur', offered: true, deltaV: 12290.7, ascentDeltaV: 9143.7, time: 315288, maxDeltaV: 12630, maxTime: 7 * DAY },
     { site: 'tanegashima', offered: true, deltaV: 12192.9, ascentDeltaV: 9032.6, time: 312476, maxDeltaV: 12530, maxTime: 7 * DAY },
     { site: 'mahia', offered: true, deltaV: 12232.4, ascentDeltaV: 9079.6, time: 319546, maxDeltaV: 12570, maxTime: 7 * DAY },
-    { site: 'equator', offered: true, deltaV: 12157.3, ascentDeltaV: 9017.3, time: 383120, maxDeltaV: 12490, maxTime: 7 * DAY },
   ],
   'lunar-free-return': [
     { site: 'cape-canaveral', offered: true, deltaV: 12188.4, ascentDeltaV: 9023.9, time: 622094, maxDeltaV: 12330, maxTime: 12 * DAY },
@@ -88,7 +83,6 @@ export const CAMPAIGN_SITES: Readonly<Record<string, readonly SiteOption[]>> = {
     { site: 'baikonur', offered: true, deltaV: 12303.1, ascentDeltaV: 9143.7, time: 680255, maxDeltaV: 12440, maxTime: 12 * DAY },
     { site: 'tanegashima', offered: true, deltaV: 12183.6, ascentDeltaV: 9032.6, time: 751580, maxDeltaV: 12320, maxTime: 12 * DAY },
     { site: 'mahia', offered: true, deltaV: 12236.9, ascentDeltaV: 9079.6, time: 594164, maxDeltaV: 12370, maxTime: 12 * DAY },
-    { site: 'equator', offered: true, deltaV: 12191.8, ascentDeltaV: 9017.3, time: 531856, maxDeltaV: 12330, maxTime: 12 * DAY },
   ],
   'lunar-orbit': [
     { site: 'cape-canaveral', offered: true, deltaV: 13252.7, ascentDeltaV: 9329.0, time: 293840, maxDeltaV: 13570, maxTime: 367800 },
@@ -97,7 +91,6 @@ export const CAMPAIGN_SITES: Readonly<Record<string, readonly SiteOption[]>> = {
     { site: 'baikonur', offered: true, deltaV: 13265.0, ascentDeltaV: 9457.5, time: 367011, maxDeltaV: 13570, maxTime: 459000 },
     { site: 'tanegashima', offered: true, deltaV: 13137.3, ascentDeltaV: 9338.3, time: 368640, maxDeltaV: 13450, maxTime: 460800 },
     { site: 'mahia', offered: true, deltaV: 13159.5, ascentDeltaV: 9384.4, time: 354569, maxDeltaV: 13470, maxTime: 443400 },
-    { site: 'equator', offered: true, deltaV: 13567.9, ascentDeltaV: 9323.7, time: 245978, maxDeltaV: 13910, maxTime: 307800 },
   ],
   'venus-flyby': [
     { site: 'cape-canaveral', offered: true, deltaV: 13337.6, ascentDeltaV: 9679.2, time: 14901508, maxDeltaV: 13640, maxTime: 199 * DAY },
@@ -106,7 +99,6 @@ export const CAMPAIGN_SITES: Readonly<Record<string, readonly SiteOption[]>> = {
     { site: 'baikonur', offered: true, deltaV: 13728.6, ascentDeltaV: 9855.3, time: 14945793, maxDeltaV: 14040, maxTime: 199 * DAY },
     { site: 'tanegashima', offered: true, deltaV: 13287.9, ascentDeltaV: 9637.8, time: 14873940, maxDeltaV: 13580, maxTime: 198 * DAY },
     { site: 'mahia', offered: true, deltaV: 13383.0, ascentDeltaV: 9696.7, time: 14921908, maxDeltaV: 13680, maxTime: 199 * DAY },
-    { site: 'equator', offered: true, deltaV: 13340.3, ascentDeltaV: 9682.0, time: 14910035, maxDeltaV: 13640, maxTime: 199 * DAY },
   ],
   'mars-flyby': [
     { site: 'cape-canaveral', offered: true, deltaV: 12658.6, ascentDeltaV: 9009.0, time: 27331347, maxDeltaV: 12960, maxTime: 364 * DAY },
@@ -115,7 +107,6 @@ export const CAMPAIGN_SITES: Readonly<Record<string, readonly SiteOption[]>> = {
     { site: 'baikonur', offered: true, deltaV: 12950.3, ascentDeltaV: 9131.8, time: 27363644, maxDeltaV: 13260, maxTime: 365 * DAY },
     { site: 'tanegashima', offered: true, deltaV: 12708.8, ascentDeltaV: 9017.6, time: 27375869, maxDeltaV: 13010, maxTime: 365 * DAY },
     { site: 'mahia', offered: true, deltaV: 12773.0, ascentDeltaV: 9064.4, time: 27340869, maxDeltaV: 13070, maxTime: 364 * DAY },
-    { site: 'equator', offered: true, deltaV: 12669.1, ascentDeltaV: 9011.9, time: 27332809, maxDeltaV: 12970, maxTime: 364 * DAY },
   ],
   'mars-orbit': [
     { site: 'cape-canaveral', offered: true, deltaV: 13940.1, ascentDeltaV: 9010.1, time: 26068159, maxDeltaV: 14340, maxTime: 347 * DAY },
@@ -124,7 +115,6 @@ export const CAMPAIGN_SITES: Readonly<Record<string, readonly SiteOption[]>> = {
     { site: 'baikonur', offered: true, deltaV: 14213.2, ascentDeltaV: 9135.5, time: 26106375, maxDeltaV: 14620, maxTime: 348 * DAY },
     { site: 'tanegashima', offered: true, deltaV: 13992.5, ascentDeltaV: 9019.6, time: 26110312, maxDeltaV: 14400, maxTime: 348 * DAY },
     { site: 'mahia', offered: true, deltaV: 14048.7, ascentDeltaV: 9065.2, time: 26077894, maxDeltaV: 14450, maxTime: 348 * DAY },
-    { site: 'equator', offered: true, deltaV: 13926.0, ascentDeltaV: 9013.8, time: 26070447, maxDeltaV: 14320, maxTime: 348 * DAY },
   ],
   'venus-to-mercury': [
     { site: 'cape-canaveral', offered: true, deltaV: 13649.3, ascentDeltaV: 9436.4, time: 25983775, maxDeltaV: 13990, maxTime: 346 * DAY },
@@ -133,7 +123,6 @@ export const CAMPAIGN_SITES: Readonly<Record<string, readonly SiteOption[]>> = {
     { site: 'baikonur', offered: true, deltaV: 13809.4, ascentDeltaV: 9641.9, time: 25974426, maxDeltaV: 14150, maxTime: 346 * DAY },
     { site: 'tanegashima', offered: true, deltaV: 13607.3, ascentDeltaV: 9452.1, time: 25971872, maxDeltaV: 13940, maxTime: 346 * DAY },
     { site: 'mahia', offered: true, deltaV: 13741.0, ascentDeltaV: 9522.8, time: 25998944, maxDeltaV: 14080, maxTime: 347 * DAY },
-    { site: 'equator', offered: true, deltaV: 13707.0, ascentDeltaV: 9399.1, time: 25994093, maxDeltaV: 14060, maxTime: 346 * DAY },
   ],
   'solar-escape': [
     { site: 'cape-canaveral', offered: true, deltaV: 16473.1, ascentDeltaV: 9351.1, time: 71779226, maxDeltaV: 17050, maxTime: 956 * DAY },
@@ -142,7 +131,6 @@ export const CAMPAIGN_SITES: Readonly<Record<string, readonly SiteOption[]>> = {
     { site: 'baikonur', offered: true, deltaV: 16573.0, ascentDeltaV: 9472.6, time: 71754379, maxDeltaV: 17150, maxTime: 956 * DAY },
     { site: 'tanegashima', offered: true, deltaV: 16468.4, ascentDeltaV: 9348.7, time: 71745635, maxDeltaV: 17040, maxTime: 955 * DAY },
     { site: 'mahia', offered: true, deltaV: 16495.4, ascentDeltaV: 9390.1, time: 71721931, maxDeltaV: 17070, maxTime: 955 * DAY },
-    { site: 'equator', offered: true, deltaV: 16467.1, ascentDeltaV: 9350.8, time: 71741530, maxDeltaV: 17040, maxTime: 955 * DAY },
   ],
   'jupiter-saturn': [
     { site: 'cape-canaveral', offered: true, deltaV: 16545.4, ascentDeltaV: 9335.8, time: 201772636, maxDeltaV: 17130, maxTime: 2686 * DAY },
@@ -151,7 +139,6 @@ export const CAMPAIGN_SITES: Readonly<Record<string, readonly SiteOption[]>> = {
     { site: 'baikonur', offered: true, deltaV: 16650.2, ascentDeltaV: 9469.3, time: 201728770, maxDeltaV: 17230, maxTime: 2686 * DAY },
     { site: 'tanegashima', offered: true, deltaV: 16538.9, ascentDeltaV: 9345.7, time: 201704937, maxDeltaV: 17120, maxTime: 2685 * DAY },
     { site: 'mahia', offered: true, deltaV: 16572.9, ascentDeltaV: 9393.0, time: 201713138, maxDeltaV: 17150, maxTime: 2685 * DAY },
-    { site: 'equator', offered: true, deltaV: 16413.5, ascentDeltaV: 9265.8, time: 201682521, maxDeltaV: 16990, maxTime: 2685 * DAY },
   ],
 };
 

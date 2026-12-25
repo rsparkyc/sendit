@@ -9,6 +9,11 @@
  * on the current plan, typed in like any other node.
  */
 import { expect, type Page } from '@playwright/test';
+import { CAMPAIGN } from '../src/mission/campaign';
+import { WORLD_FINGERPRINT } from '../src/mission/world';
+import { solutionPlan } from '../test/helpers/campaign-solutions';
+import { model3Seeds } from '../test/helpers/hash-seeds';
+import { flyReference } from './flight';
 import { openWindow } from './windows';
 import solutions from '../test/fixtures/campaign-solutions.json' with { type: 'json' };
 
@@ -81,6 +86,9 @@ export async function solveGeo(page: Page, durationDays?: number): Promise<numbe
   // The reference's parking altitude (the field follows the altitude convention by default).
   await enter(page, 'input.parking-alt', String(ref.params[2] / 1000));
   await settled(page);
+  // Its azimuth too: from a site off the equator it is not quite due east.
+  await enter(page, 'input.az-input', String(ref.params[1]));
+  await settled(page);
   const nodes = await referenceNodes(page, 'geo-from-leo');
   expect(nodes.length).toBe(GEO_BURNS);
   // 1. The upper stage flies the transfer burn.
@@ -92,6 +100,13 @@ export async function solveGeo(page: Page, durationDays?: number): Promise<numbe
   // 3. The satellite circularises and removes the inclination, then trims.
   for (const n of nodes.slice(1)) await typeNode(page, n.t, n.dv, n.frame);
   return page.evaluate(() => (window as any).sendit.nodesOf().map((x: { stage: number }) => x.stage));
+}
+
+/** Fly what solveGeo typed in, with the errors the reference's trims were solved against. */
+export async function flyGeo(page: Page): Promise<void> {
+  const site = await page.evaluate(() => (window as any).sendit.store.get().plan.start.site as string);
+  const m = CAMPAIGN.find((x) => x.id === 'geo-from-leo')!;
+  await flyReference(page, model3Seeds(solutionPlan(m, site, WORLD_FINGERPRINT)));
 }
 
 /**

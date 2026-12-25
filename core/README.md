@@ -97,8 +97,10 @@ under `core/fixtures/frozen/`, so the vectors no longer need the TypeScript to e
 - `mission-data-model5.json`: the mission data physics model 5 was released with.
   `engine-full-model5.json`, `lambda-parity-model5.json` and `core-check-model5.json` are checked on it
   (`src/fixtures/release5.ts`).
-- `engine-full-high-apogee.json`, `lambda-parity-high-apogee.json`: the same checks for the campaign as it
-  is now. A new mission or variant is added to them (`scripts/add-frozen.sh`, which refuses to
+- `mission-data-high-apogee.json`: the same for the release after it (geo-from-leo 7), the last with the equatorial reference
+  launch site, and its `-high-apogee` answers (`src/fixtures/release-high-apogee.ts`).
+- `engine-full-six-sites.json`, `lambda-parity-six-sites.json`: the same checks for the campaign as it
+  is now, on the six real launch sites. A new mission or variant is added to them (`scripts/add-frozen.sh`, which refuses to
   change what is there).
 - `engine-full.json`, `planner.json`, `lambda-parity.json`: the end-to-end references
   the TypeScript gave (`core/ts/frozen.ts`: a SHA-256 of a bit-exact canonical form of

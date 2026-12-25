@@ -15,10 +15,11 @@ export async function settled(page: Page): Promise<void> {
 /**
  * Fly the plan to its end. Its burns get the seeds the solver flew it with (the hash of each burn as it is in the plan), so
  * a reference solution, whose trims were solved against exactly those errors, completes its mission as it did.
+ * A reference typed in node by node is not the same plan to the last bit: pass the reference's own `seeds` (geo.ts flyGeo).
  */
-export async function flyReference(page: Page): Promise<void> {
+export async function flyReference(page: Page, seeds?: string[]): Promise<void> {
   const plan = (await page.evaluate(() => (window as any).sendit.store.get().plan)) as MissionPlan;
-  await page.evaluate((s) => { const w = (window as any).sendit; w.setSeeds(s); w.flyTo(Infinity); }, model3Seeds(plan));
+  await page.evaluate((s) => { const w = (window as any).sendit; w.setSeeds(s); w.flyTo(Infinity); }, seeds ?? model3Seeds(plan));
   await settled(page);
 }
 

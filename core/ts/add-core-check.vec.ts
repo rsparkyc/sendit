@@ -1,5 +1,5 @@
 /**
- * The check page's cases of the campaign as it is now, src/fixtures/core-check-high-apogee.json: the default site's reference
+ * The check page's cases of the campaign as it is now, src/fixtures/core-check-six-sites.json: the default site's reference
  * of every mission of 12 days or less, flown to its end. The check page (check.html) and src/app/core-engine.test.ts hold
  * every engine to them. FREEZE=add (scripts/add-frozen.sh) adds the cases of new missions; those already there must come
  * out as they are (src/fixtures/frozen-add.ts). FREEZE=1 records all of them again (a deliberate mission change).
@@ -13,7 +13,7 @@ import { addOnly } from '../../src/fixtures/frozen-add';
 import { defaultSite, flownSolution } from '../../test/helpers/campaign-solutions';
 import { ADD, FREEZE } from './frozen';
 
-const FILE = new URL('../../src/fixtures/core-check-high-apogee.json', import.meta.url);
+const FILE = new URL('../../src/fixtures/core-check-six-sites.json', import.meta.url);
 interface Pin { missionId: string; plan: string; digest: string; full: string }
 
 it.skipIf(!ADD && !FREEZE)('adds the check page\'s cases of new missions', async () => {
@@ -28,7 +28,7 @@ it.skipIf(!ADD && !FREEZE)('adds the check page\'s cases of new missions', async
     made.set(`${m.id} reference`, { missionId: m.id, plan: encodePlan(plan), digest: r.result.digest, full: await canonicalDigest({ result: r.result, evaluation: r.evaluation, samples: r.samples }) });
   }
   const before = Object.keys(file.cases);
-  const all = FREEZE ? made : addOnly('core-check-high-apogee.json', new Map(Object.entries(file.cases)), made);
+  const all = FREEZE ? made : addOnly('core-check-six-sites.json', new Map(Object.entries(file.cases)), made);
   if (FREEZE || all.size > before.length) writeFileSync(FILE, `${JSON.stringify({ ...file, cases: Object.fromEntries(all) }, null, 1)}\n`);
-  console.log('core-check-high-apogee.json: added', [...all.keys()].filter((x) => !before.includes(x)));
+  console.log('core-check-six-sites.json: added', [...all.keys()].filter((x) => !before.includes(x)));
 });
