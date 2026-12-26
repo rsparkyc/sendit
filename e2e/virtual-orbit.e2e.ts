@@ -275,7 +275,7 @@ const frameKey = (page: Page): Promise<string> => page.evaluate(() => (window as
 const drawnAs = async (page: Page): Promise<string> => { await frames(page, 2); return page.evaluate(() => (window as any).sendit.virtual.shape); };
 
 test('where it holds still: gone to and back from, its place dragged along the equator in one undo, and its handles there', async ({ page }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(120_000);
   await fresh(page);
   await allWindows(page, false);
   const win = await openWindow(page, 'target');
@@ -312,7 +312,6 @@ test('where it holds still: gone to and back from, its place dragged along the e
   const h = await handle(page, 'craft');
   await page.mouse.click(h.x, h.y);
   await expect(page.getByRole('button', { name: 'Shape its orbit' })).toBeVisible();
-  await page.keyboard.press('Escape');
 
   await still.click();
   await settleCamera(page);
@@ -346,7 +345,7 @@ test('where it holds still: gone to and back from, its place dragged along the e
 });
 
 test('the ship all but standing still over the ground says where, and how it drifts', async ({ page }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(120_000);
   await fresh(page);
   await page.evaluate(() => {
     const w = (window as any).sendit;
@@ -356,7 +355,7 @@ test('the ship all but standing still over the ground says where, and how it dri
   await settled(page);
   await settleCamera(page);
   const label = page.locator('.label[data-key="sc"] .text');
-  await expect(label).toHaveText(/^Spacecraft over \d+\.\d° [EW], drifting \d+\.\d° a day west$/);
+  await expect(label).toHaveText(/^Spacecraft over \d+\.\d° [EW], drifting \d+\.\d° a day west( \+\d+)?$/); // (+: its events, in the same place)
   await openWindow(page, 'orbit');
   await expect(windowOf(page, 'orbit').locator('[data-readout="gdrift"]')).toContainText(/° a day west/);
   await page.screenshot({ path: `${SHOTS}/14-ship-slot.png` });

@@ -3400,7 +3400,7 @@ function tick(now: number): void {
     }
     if (scVisible) {
       const on = scene.project(scFrame, 0, camera.position, proj);
-      items.push({ key: 'sc', text: over ? `Spacecraft over ${lonText(over.lonDeg)}, drifting ${driftText(over.dayDeg)}` : 'Spacecraft', color: over ? COAST_CSS : '#ffffff', priority: s.focus === SPACECRAFT ? 1000 : 13.5, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, occluded: on && behindBody(scFrame, 0) });
+      items.push({ key: 'sc', text: over ? `Spacecraft over ${lonText(over.lonDeg)}, drifting ${driftText(over.dayDeg)}` : 'Spacecraft', color: over ? COAST_CSS : '#ffffff', prominent: !!over, className: over ? 'over-ground' : '', priority: s.focus === SPACECRAFT ? 1000 : 13.5, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, occluded: on && behindBody(scFrame, 0) });
     }
     // Where the flight is now, while the cursor looks elsewhere.
     if (trajectory && Math.abs(t - nowT(s)) > 1 && stateAt(trajectory, nowT(s), tmpState)) {
