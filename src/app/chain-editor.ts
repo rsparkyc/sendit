@@ -10,12 +10,13 @@
  * be a resonant return to the same body (resonance ratio and crank angle).
  *
  * Two evaluations run on every change:
- *  - the plots, on the page from the ephemeris chunks it holds, a few
- *    milliseconds per frame (a leg once solved is remembered, so a drag mostly
- *    reuses them);
+ *  - the plots and the drawings (chain-views.ts: the top-down map pinned over
+ *    the tab, and in each leg's row the pass at both its ends), on the page
+ *    from the ephemeris chunks it holds, a few milliseconds per frame (a leg
+ *    once solved is remembered, so a drag mostly reuses them);
  *  - the chain itself in the planner worker, coalesced so only one job runs at
- *    a time and the latest settings win: the drawing (top-down sketch, one
- *    close-up per flyby), the tables and "Use this chain" come from it.
+ *    a time and the latest settings win: the tables and "Use this chain" come
+ *    from it.
  *
  * The budget is a single total (departure + flyby periapsis burns + arrival):
  * the chain's Δv is one sum, and a total trades naturally between burns. The
@@ -27,7 +28,8 @@ import { freeLine, snapToFree } from './free-flyby';
 import { snapStep, type PlotLimits, type PlotPoint, type PlotView } from './plot-zoom';
 import type { PlotPicture } from './porkchop-view';
 import { el, esc } from './dom';
-import { chainSvg, flybySvg, legReference, MIN_TOF_DAYS, nextDate, semiMajorAxis, tofRange, verdict, VERDICT_COLOR, VERDICT_TEXT, type PickBody } from './flyby-view';
+import { ChainMap, PassView } from './chain-views';
+import { legReference, MIN_TOF_DAYS, nextDate, semiMajorAxis, tofRange, verdict, type PickBody } from './flyby-view';
 import { assetChunkRange, BODIES, BODY_DATA, type Ephemeris } from './physics';
 import { ChainSolver, dayTime, dropBadResonances, GridJob, lineFlyby, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ChainResult, type ChainSpec, type GridWindow, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes } from './planning-layer';
 import type { FromPlanner } from './protocol';
@@ -138,10 +140,9 @@ interface LegPlot {
   job: { key: string; run: GridJob } | null;
 }
 
-/** One leg's panel: its plot, or a resonant leg's lines (no plot). */
+/** One leg's panel: its plot, or a resonant leg's lines (no plot), and the passes at its ends. */
 interface Panel {
   root: HTMLElement;
-  at: HTMLElement;
   info: HTMLElement;
   plot: LegPlot | null;
 }
@@ -149,7 +150,10 @@ interface Panel {
 export class ChainEditor {
   readonly root: HTMLElement;
   readonly result = el('div', { className: 'pl-result' });
-  private readonly visual = el('div', { className: 'pl-chain-visual' });
+  private readonly map = new ChainMap();
+  /** The flybys' close-ups, by stop (0-based), and where leg 1 starts: the launch. */
+  private passes = new Map<number, PassView>();
+  private readonly launch = el('div', { className: 'pl-launch-at' });
   private readonly list = el('div', { className: 'pl-stops' });
   private readonly status = el('div', { className: 'hint pl-chain-status', role: 'status' });
   private readonly budget = el('input', { type: 'range', className: 'pl-range', min: '1', max: '30', step: '0.1', value: '10', title: 'Δv budget, km/s' });
@@ -205,8 +209,6 @@ export class ChainEditor {
   private readonly sum = el('div', { className: 'pl-chain-sum' });
   private readonly settings = fold('Budget, colors and search');
   private using = false;
-  /** Last HTML written to the drawing. */
-  private visualHtml = '';
 
   constructor(private readonly host: Host, private readonly eph: Ephemeris) {
     const asset = assetChunkRange(eph.chunkSpan);
@@ -274,7 +276,7 @@ export class ChainEditor {
       this.key,
       el('div', { className: 'hint', textContent: `Click a plot or drag its dot to set the dates; it snaps to the pink line, where the flyby needs no burn. Drag a box, or ${PLOT_KEY} + scroll, to zoom.` }),
       this.legsBox,
-      el('div', { className: 'pl-chain-out' }, this.visual, this.result),
+      this.result,
       fold('How this works',
         el('div', { className: 'hint', textContent: `Pick the bodies in order (departure, flybys, arrival); drag a stop by its ⠿ handle to move it. Then move the dot in each leg's plot. Up and down changes that leg's flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby's date by making the leg before it longer or shorter. The dashed line marks the same arrival date. The pink line marks free flybys: speed in and out of the flyby are the same, so it needs no burn. Close to the line the dot snaps onto it, to a part of a day, so you can slide along it and choose by altitude or departure cost; the arrow keys go by whole days. The line is about the flyby its leg leaves from (in leg 1, the one it goes to). Where it is faint the flyby would be too low. ${PLOT_HELP} A plot zoomed away from its dot comes back to it when the dot moves. The Zoom buttons under “Budget, colors and search” set all plots at once.` }),
         el('div', { className: 'hint', textContent: '“Use this chain” inserts the burns the design needs and nothing else: the departure burn, refined to the first flyby at the chain\'s closest-approach altitude and pass side, then a burn two days after each flyby toward the next stop. No burn goes exactly as planned, so you will need corrections on the way: plan them one at a time as you fly, with Correct course. A leg that fails stops there; the legs before it are kept.' }),
@@ -283,6 +285,11 @@ export class ChainEditor {
       el('div', { className: 'pl-row' }, this.useBtn,
         btn('Search dates', () => void this.search(), '', 'Search dates: find the cheapest dates within the search range'),
         this.undoBtn)]);
+    // The map stays over what scrolls (or, in a very low window, scrolls with it: planner.css).
+    const body = this.root.firstElementChild!;
+    const main = el('div', { className: 'pl-chain-main' });
+    body.replaceWith(main);
+    main.append(this.map.root, body);
     this.useBtn.disabled = true;
   }
 
@@ -505,6 +512,7 @@ export class ChainEditor {
     this.list.replaceChildren(...rows);
     this.active = -1;
     this.renderKey();
+    this.passes = new Map(this.stops.slice(1, -1).map((s, i) => [i + 1, new PassView(i + 2, s.id, nameOf(s.id), muOf(s.id))]));
     this.panels = this.legs.map((_, k) => this.legPanel(k + 1));
     this.legsBox.replaceChildren(...this.panels.map((p) => p.root));
     this.resetWindows();
@@ -545,15 +553,16 @@ export class ChainEditor {
     this.syncZoom();
   }
 
-  /** Leg i's panel (1-based): what happens where it starts, its settings, and its plot with the dot's dates under it. */
+  /** Leg i's panel (1-based): its plot with the dot's dates under it, the passes at its ends (or the launch), and its settings. */
   private legPanel(i: number): Panel {
-    const at = el('div', { className: 'pl-leg-at' });
+    const ends = [this.passes.get(i - 1)?.card('from'), this.passes.get(i)?.card('to')].filter((c) => !!c);
+    const passes = ends.length > 0 && el('div', { className: 'pl-passes' }, ...ends);
     const info = el('div', { className: 'pl-leg-info' });
     const head = el('div', { className: 'pl-leg-head' }, el('div', { className: 'pl-card-title', textContent: `Leg ${i}: ${nameOf(this.stops[i - 1].id)} to ${nameOf(this.stops[i].id)}` }));
     const root = el('div', { className: 'pl-legplot-card', dataset: { leg: String(i), kind: this.legs[i - 1].resonance ? 'resonant' : 'plot' } }, head);
     if (this.legs[i - 1].resonance) {
-      root.append(at, this.legControls(i), info, el('div', { className: 'hint', textContent: 'No plot: the resonance sets this leg\'s flight time, so it cannot be made longer or shorter. Move its flyby date with the leg before it. Moving the flyby after it moves this whole leg, and the leg before it changes length.' }));
-      return { root, at, info, plot: null };
+      root.append(this.legControls(i), ...(passes ? [passes] : []), info, el('div', { className: 'hint', textContent: 'No plot: the resonance sets this leg\'s flight time, so it cannot be made longer or shorter. Move its flyby date with the leg before it. Moving the flyby after it moves this whole leg, and the leg before it changes length.' }));
+      return { root, info, plot: null };
     }
     const k = i - 1;
     const cheapest = btn('Go to cheapest', () => {
@@ -600,9 +609,9 @@ export class ChainEditor {
     const dep = el('b');
     const tof = el('b');
     root.append(view.root, el('div', { className: 'pl-leg-dates' },
-      el('span', {}, i === 1 ? 'Departure ' : 'Flyby date ', dep), el('span', {}, 'Flight time ', tof)), at, this.legControls(i), info);
+      el('span', {}, i === 1 ? 'Departure ' : 'Flyby date ', dep), el('span', {}, 'Flight time ', tof)), ...(passes ? [passes] : []), ...(i === 1 ? [this.launch] : []), this.legControls(i), info);
     const home = plotWindow(0, 100, 100, this.zoom, MIN_TOF_DAYS);
-    return { root, at, info, plot: { view, win: home, home, grid: null, picture: null, dep, tof, cheapest, seen: '', goal: null, key: '', job: null } };
+    return { root, info, plot: { view, win: home, home, grid: null, picture: null, dep, tof, cheapest, seen: '', goal: null, key: '', job: null } };
   }
 
   /**
@@ -1045,9 +1054,9 @@ export class ChainEditor {
       }
     }
     this.summary(res, dot);
+    this.drawings(res);
     const style = { mode: this.mode, budget: Number(this.budget.value) * 1e3, floor: this.floor };
     this.panels.forEach((p, k) => {
-      this.panelText(k, res);
       if (!p.plot) return;
       const { grid, view } = p.plot;
       const c = this.cheapest(p.plot, dot);
@@ -1109,31 +1118,16 @@ export class ChainEditor {
     };
   }
 
-  /** What happens where leg k starts: the launch, or the flyby and whether it can be flown. */
-  private panelText(k: number, r: ChainResult | null): void {
-    const name = esc(nameOf(this.stops[k].id));
-    const date = fmtDay(this.time(k));
-    const note = r?.legs[k]?.note ?? 'No transfer for these dates';
-    const past = this.time(this.stops.length - 1) > this.range.to || this.time(0) < this.range.from ? 'The plots cover 1950 to 2100: part of this chain is outside' : '';
-    let html: string;
-    if (k === 0) {
-      html = `<b>Leave ${name}, ${date}</b><div>${!r ? past : Number.isFinite(r.c3) ? `C3 ${(r.c3 / 1e6).toFixed(1)} km²/s², ${kms(r.departureDv)} from the parking orbit` : `<span class="bad">${esc(note)}</span>`}</div>`;
-    } else {
-      const f = r?.flybys[k - 1];
-      html = `<b>Fly by ${name}, ${date}</b>`;
-      if (f && Number.isFinite(f.vInfInMag) && Number.isFinite(f.vInfOutMag)) {
-        const v = verdict(f);
-        const burn = v === 'powered' ? ` of ${f.periapsisDv < 10 ? f.periapsisDv.toFixed(1) : f.periapsisDv.toFixed(0)} m/s` : '';
-        html += `<div style="color:${VERDICT_COLOR[v]}">${esc(VERDICT_TEXT[v])}${burn}</div>` +
-          `<div>${f.rpPowered >= f.radius && f.rpPowered < FAR ? `Passes at ${esc(fromSurface(f.rpPowered - f.radius, f.body))}. ` : ''}v∞ ${(f.vInfInMag / 1e3).toFixed(2)} in, ${kms(f.vInfOutMag)} out</div>`;
-      } else if (!r) html += `<div>${past}</div>`;
-      else html += `<div class="bad">${esc(note)}</div>`;
-    }
-    const at = this.panels[k].at;
-    if (at.dataset.html !== html) {
-      at.innerHTML = html;
-      at.dataset.html = html;
-    }
+  /** The map, the passes and the launch at the dates shown: from `r`, or where the page has no planet positions for them from the worker's answer. */
+  private drawings(r: ChainResult | null): void {
+    const t = this.times;
+    const known = r ?? (this.last && this.last.times.every((x, i) => Math.abs(x - t[i]) < 1) ? this.last.result : null);
+    const why = t[t.length - 1] > this.range.to || t[0] < this.range.from ? 'The plots cover 1950 to 2100: part of this chain is outside' : 'Loading planet positions…';
+    const seq = this.stops.map((s) => s.id);
+    this.map.update(known && { seq, names: seq.map(nameOf), times: known.times, states: known.states, result: known, muSun: SUN.gm }, this.active, why);
+    for (const [i, p] of this.passes) p.update(known, t[i], why);
+    const html = `<b>Leave ${esc(nameOf(seq[0]))}, ${fmtDay(t[0])}</b><div>${!known ? esc(why) : Number.isFinite(known.c3) ? `C3 ${(known.c3 / 1e6).toFixed(1)} km²/s², ${kms(known.departureDv)} from the parking orbit` : `<span class="bad">${esc(known.legs[0]?.note ?? 'No transfer for these dates')}</span>`}</div>`;
+    if (this.launch.dataset.html !== html) this.launch.innerHTML = this.launch.dataset.html = html;
   }
 
   private renderKey(): void {
@@ -1201,6 +1195,8 @@ export class ChainEditor {
       if (r && JSON.stringify([this.stops.map((s) => s.id), this.legs]) === JSON.stringify([job.seq, job.legs])) {
         this.last = r;
         this.render(r);
+        // (Dates the page has no planet positions for are drawn from this.)
+        if (!this.local()) this.draw();
       }
     } catch (e) {
       this.result.innerHTML = `<div class="pl-fail">${esc((e as Error).message)}</div>`;
@@ -1265,33 +1261,6 @@ export class ChainEditor {
     if (r.result.legs.length !== seq.length - 1) return;
     const cap = Number(this.budget.value) * 1e3;
     const res = r.result;
-    const map = chainSvg({ seq, names: seq.map(nameOf), times: r.times, states: res.states, result: res, muSun: SUN.gm });
-    const cards = res.flybys.map((f, k) => {
-      const v = verdict(f);
-      const alt = Number.isFinite(f.rpPowered) ? fromSurface(f.rpPowered - f.radius, f.body) : '—';
-      const title = `<div class="pl-card-title">Flyby ${k + 1}: ${esc(nameOf(f.body))}, ${fmtDay(f.t)}</div>`;
-      if (!Number.isFinite(f.vInfInMag) || !Number.isFinite(f.vInfOutMag)) {
-        return `<div class="pl-flyby-card" data-body="${esc(f.body)}" data-verdict="none">${title}<div class="pl-fail">No close-up: a leg next to this flyby has no solution (see the leg table).</div></div>`;
-      }
-      return `<div class="pl-flyby-card" data-body="${esc(f.body)}" data-verdict="${v}">` + title + flybySvg(f, muOf(f.body), nameOf(f.body)) +
-        `<div class="pl-verdict" style="color:${VERDICT_COLOR[v]}">${esc(VERDICT_TEXT[v])}</div>` +
-        `<dl class="pl-kv"><dt>Closest approach (altitude)</dt><dd>${esc(alt)}</dd>` +
-        `<dt>Lowest safe altitude</dt><dd>${esc(fromSurface(f.minRadius - f.radius, f.body))}</dd>` +
-        `<dt>Turn needed</dt><dd>${(f.turnAngle * DEG).toFixed(1)}°</dd>` +
-        `<dt>Most turn a free flyby gives at the lowest safe altitude</dt><dd>${(maxTurnAt(f) * DEG).toFixed(1)}°</dd>` +
-        `<dt>Speed mismatch (v∞ out − in)</dt><dd>${f.mismatch.toFixed(0)} m/s</dd>` +
-        `<dt>Periapsis burn (powered flyby)</dt><dd>${f.periapsisDv.toFixed(0)} m/s</dd>` +
-        `</dl>` +
-        (res.legs[k + 1]?.resonant ? `<div class="hint pl-card-res">Sends the spacecraft on ${esc(res.legs[k + 1].resonant!.ratio === 'half' ? 'a half-period return' : `a ${res.legs[k + 1].resonant!.ratio} resonant orbit`)}: v∞ turned to pump ${(res.legs[k + 1].resonant!.pump * DEG).toFixed(1)}°, crank ${(res.legs[k + 1].resonant!.crank * DEG).toFixed(0)}°.</div>` : '') +
-        `</div>`;
-    }).join('');
-    // Unchanged drawing (a scan or budget re-render of the same dates): keep the nodes, so the page does not
-    // swap out what a reader (or a test) is looking at.
-    const html = `<div class="pl-map-wrap">${map}</div>${cards ? `<div class="pl-cards">${cards}</div>` : ''}`;
-    if (html !== this.visualHtml) {
-      this.visual.innerHTML = html;
-      this.visualHtml = html;
-    }
     this.result.innerHTML = chainTable(seq, r.times, res, r.ms, r.evaluations, cap);
     const sides: ChainSide[] = res.flybys.map((f, i) => ({ body: f.body, next: res.flybys[i + 1]?.body ?? seq[seq.length - 1], theta: r.sides[i] }));
     this.host.setChainSides(sides);
@@ -1304,11 +1273,6 @@ export class ChainEditor {
 function keep(a: number[], v: number): void {
   a.push(v);
   if (a.length > 300) a.shift();
-}
-
-function maxTurnAt(f: ChainResult['flybys'][number]): number {
-  const mu = muOf(f.body);
-  return 2 * Math.asin(1 / (1 + (f.minRadius * f.vInfInMag * f.vInfInMag) / mu));
 }
 
 /** The leg table's Transfer cell: angle and type, revolutions and branch, or the resonance's numbers. */
