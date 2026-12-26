@@ -9,6 +9,7 @@ import { openWindow } from './windows';
 import { flight, flyReference, settled } from './flight';
 import { planHash } from '../src/app/share';
 import { CAMPAIGN } from '../src/mission/campaign';
+import { makePlan } from '../src/mission/plan';
 import { PHYSICS_MODEL, WORLD_FINGERPRINT } from '../src/mission/world';
 import { solutionPlan, SOLUTIONS_MODEL3 } from '../test/helpers/campaign-solutions';
 import { flownToEnd } from '../test/helpers/hash-seeds';
@@ -278,4 +279,49 @@ test('a flight of an earlier model opens at its start, its nodes kept, and says 
     await page.getByRole('button', { name: 'Dismiss' }).click();
     await expect(notice).toHaveCount(0);
   }
+});
+
+test('a flight of model 5 goes on: clock, seeds and burns kept, with a notice; one that now ends in an impact behind its clock can be rewound and flown on', async ({ page }) => {
+  test.setTimeout(240_000);
+  const DAY = 86_400;
+  // 30 km over the Moon: 20 days in model 5's gravity, 4.4 in the finer one.
+  const r = 1_768_000, v = Math.sqrt(4.9028e12 / r), burn = (start: number, seed?: string) => ({ start, duration: 0.05, engine: 0, direction: [1, 0, 0] as [number, number, number], frame: { kind: 'orbital' as const, body: 'moon' }, ...(seed ? { seed } : {}) });
+  const low = { ...makePlan({
+    data: WORLD_FINGERPRINT, epoch: 852_000_000, duration: 20 * DAY, rtol: 1e-10, now: 10 * DAY,
+    start: { kind: 'state', center: 'moon', state: [r, 0, 0, 0, v / 2, v * Math.sqrt(0.75)] },
+    spacecraft: { wetMass: 1000, dryMass: 500, engines: [{ thrust: 1000, isp: 300 }] },
+    burns: [burn(DAY, A), burn(8 * DAY, B), burn(12 * DAY)],
+  }), model: 5 };
+  await page.goto('about:blank');
+  await page.goto(`${BASE}/${planHash('sandbox', low, [])}`);
+  await settled(page);
+  expect(await flight(page)).toEqual({ now: 10 * DAY, seeds: [A, B, null], cursor: expect.closeTo(10 * DAY, 2) });
+  const notice = page.getByText(/gravity is finer now/);
+  await expect(notice.first()).toBeVisible();
+  const state = () => page.evaluate(() => { const s = (window as any).sendit.store.get(); return { model: s.plan.model, outcome: s.replay.result.outcome, end: (s.replay.result.finalT - s.plan.epoch) / 86_400 }; });
+  expect(await state()).toEqual({ model: PHYSICS_MODEL, outcome: 'impact', end: expect.closeTo(4.4, 0) });
+  await expect(page.locator('.chip').first()).toContainText(/impact/i);
+  await page.screenshot({ path: `${SHOTS}/5-kept-impact.png` });
+  await page.getByRole('button', { name: 'Dismiss' }).click();
+  // Over: playing fires nothing.
+  await page.evaluate(() => (window as any).sendit.togglePlay());
+  await page.evaluate(() => (window as any).sendit.store.set({ paused: true }));
+  expect(await flight(page)).toMatchObject({ now: 10 * DAY, seeds: [A, B, null] });
+  // Reloaded, it is this model's flight: the same, and nothing more to say.
+  await page.reload();
+  await settled(page);
+  expect(await flight(page)).toMatchObject({ now: 10 * DAY, seeds: [A, B, null] });
+  await expect(notice).toHaveCount(0);
+  // Rewound to before the impact: burn 1 as flown, burn 2 ahead again, and a burn that raises the orbit saves the flight.
+  await page.evaluate((t) => (window as any).sendit.rewindTo(t), 2 * DAY);
+  await settled(page);
+  expect(await flight(page)).toMatchObject({ now: 2 * DAY, seeds: [A, null, null] });
+  await page.evaluate((t) => { const e = (window as any).sendit.editor; e.addNode(t, { kind: 'orbital', body: 'moon' }, [40, 0, 0]); e.addNode(t + 3600, { kind: 'orbital', body: 'moon' }, [40, 0, 0]); }, 2.1 * DAY);
+  await settled(page);
+  expect(await state()).toMatchObject({ outcome: 'completed' });
+  await page.evaluate((s) => (window as any).sendit.setSeeds(s), [C, D, A, B]);
+  await page.evaluate((t) => (window as any).sendit.flyTo(t), 9 * DAY);
+  await settled(page);
+  expect(await flight(page)).toMatchObject({ now: 9 * DAY, seeds: [A, C, D, A, null] });
+  expect(await state()).toMatchObject({ outcome: 'completed' });
 });

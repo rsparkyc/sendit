@@ -180,6 +180,60 @@ export function cutSamples(x: Float64Array, t0: number, t1: number, max: number,
   return out;
 }
 
+/** The farthest the pull on the craft turns between two samples that are drawn, when some are left out (rad): some 30 points a revolution, as in a long flight in low orbit around the Earth. */
+const DRAWN_TURN = 0.2;
+/** Samples `thinSamples` leaves out in a row, at most. */
+const DRAWN_SKIP = 7;
+
+/** The direction of the mean pull between sample i and the next, into d (not numbers when there is none). */
+function pullAt(x: Float64Array, i: number, d: number[]): void {
+  const a = i * S + 4, b = a + S;
+  const u = x[b] - x[a], v = x[b + 1] - x[a + 1], w = x[b + 2] - x[a + 2], l = Math.hypot(u, v, w);
+  d[0] = u / l; d[1] = v / l; d[2] = w / l;
+}
+const dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/** The turn between drawn samples (rad) that brings a flight's samples down to about `cap`; 0 when there are no more than that. */
+export function drawnTurn(x: Float64Array, cap: number): number {
+  const n = x.length / S;
+  if (n <= cap) return 0;
+  let a = [0, 0, 0], b = [0, 0, 0], sum = 0;
+  pullAt(x, 0, a);
+  for (let i = 1; i < n - 1; i++, [a, b] = [b, a]) {
+    pullAt(x, i, b);
+    sum += Math.acos(Math.min(1, dot(a, b))) || 0;
+  }
+  return Math.min(DRAWN_TURN, sum / cap);
+}
+
+/**
+ * A flight's samples for the page, without those that add nothing to the drawing. Low over the Moon the integrator takes some 70
+ * steps a revolution, for the bumps in its gravity (physics model 6), and a month there would send four times the points it
+ * needs. A sample stays where the pull has turned by `turn` since the last one kept (drawnTurn), so a flight with few steps a
+ * revolution keeps them all; so do the first, the last and those next to the times `edges` (ascending: burns' starts and ends).
+ */
+export function thinSamples(x: Float64Array, turn: number, edges: readonly number[] = []): Float64Array {
+  const n = x.length / S;
+  if (!(turn > 0) || n < 3) return x;
+  const least = Math.cos(turn);
+  const out = new Float64Array(x.length);
+  let m = 0, kept = 0, e = 0;
+  const keep = (i: number) => { out.set(x.subarray(i * S, (i + 1) * S), S * m++); kept = i; };
+  const from = [0, 0, 0], to = [0, 0, 0];
+  keep(0);
+  pullAt(x, 0, from);
+  for (let i = 1; i < n - 1; i++) {
+    while (e < edges.length && edges[e] < x[(i - 1) * S] - 1e-6) e++;
+    const edge = e < edges.length && edges[e] <= x[(i + 1) * S] + 1e-6;
+    pullAt(x, i, to);
+    if (!edge && i - kept <= DRAWN_SKIP && dot(from, to) > least) continue;
+    keep(i);
+    from[0] = to[0]; from[1] = to[1]; from[2] = to[2];
+  }
+  keep(n - 1);
+  return out.slice(0, m * S);
+}
+
 /** Position at t from samples (cubic Hermite), clamped to their span. */
 export function positionAt(x: Float64Array, t: number, out: number[]): void {
   const n = x.length / S;
