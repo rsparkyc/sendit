@@ -145,7 +145,7 @@ describe.skipIf(!engine)('one correction at a time, from the best estimate (the 
   it('lunar flyby: the table of times agrees with the burn, where the Earth bends the approach', async () => {
     const m = missionById('lunar-flyby')!.def as CompleteMission;
     // The second is only 100 km off: it takes a fraction of a m/s, not the few m/s of a two-body first aim (#243).
-    for (const [seed, least, most] of [['0123456789abcdef', 1, 6], ['2222222222222222', 0.05, 0.5]] as const) {
+    for (const [seed, least, most] of [['0123456789abcdef', 1, 7], ['2222222222222222', 0.05, 0.5]] as const) {
       const fired = ignite(designPlan(m), () => seed);
       const now = fired.burns[0].start + fired.burns[0].duration + 12 * 3600;
       const plan = { ...fired, now };

@@ -82,8 +82,11 @@ export interface LaunchSite {
 
 export const LAUNCH_SITES: readonly LaunchSite[] = sitesData.sites;
 
+/** A launch site by id, or undefined for one the game does not have (an old plan's, removed since). */
+export const findSite = (id: string): LaunchSite | undefined => LAUNCH_SITES.find((x) => x.id === id);
+
 export function launchSite(id: string): LaunchSite {
-  const s = LAUNCH_SITES.find((x) => x.id === id);
+  const s = findSite(id);
   if (!s) throw new Error(`unknown launch site ${id}`);
   return s;
 }

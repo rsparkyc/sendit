@@ -110,10 +110,6 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .notice { background: rgba(255, 207, 107, 0.12); border: 1px solid rgba(255, 207, 107, 0.45); color: var(--warn); border-radius: 4px; padding: 6px 8px; font-size: 12px; display: grid; gap: 6px; }
 
 /* Time / view panels. */
-.date { font: 600 15px/1.3 var(--mono); }
-.utc { font: 12px/1.3 var(--mono); color: var(--muted); }
-.jump { display: flex; gap: 6px; margin-top: 4px; }
-.jump input { flex: 1; }
 .presets { display: flex; flex-wrap: wrap; gap: 6px; }
 .readouts { display: flex; gap: 6px 18px; flex-wrap: wrap; }
 .ro { min-width: 200px; flex: 1 1 200px; }
@@ -134,9 +130,6 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .fctl > input { flex: 1; width: 100%; }
 .fctl select, .ed select { min-width: 0; max-width: 100%; }
 .frow > select { width: 100%; }
-.row.steps { flex-wrap: wrap; }
-.row.steps .btn { padding: 2px 5px; min-width: 0; }
-html.touch .row.steps .btn { flex: 1 0 22%; }
 .fctl .btn.small { padding: 2px 5px; min-width: 22px; white-space: nowrap; flex: none; }
 .kv b.inc-value { font-size: 14px; }
 .kv b.warn { color: var(--warn); }
@@ -493,13 +486,10 @@ html.touch .tb-met { min-height: 44px; min-width: 44px; }
 .scrub-met { background: none; border: 0; border-bottom: 1px dashed var(--line); color: inherit; font: inherit; cursor: pointer; }
 html.touch .scrub-met { min-height: 44px; }
 
-/* Narrow windows: the azimuth field and the liftoff date keep a readable width
-   between their step buttons; the status bar's orbit readout wraps instead of being cut off on a phone. */
+/* Narrow windows: the azimuth field keeps a readable width
+   between its step buttons; the status bar's orbit readout wraps instead of being cut off on a phone. */
 .fctl input.az-input { min-width: 6.5em; flex: 1 1 6.5em; }
-.fctl input.date-input { min-width: 13.5em; flex: 1 1 13.5em; font-size: 12px; }
-/* Touch: back to 16 px, or iOS Safari zooms the page when the field takes focus. */
-html.touch .fctl input.date-input { font-size: 16px; }
-.fctl:has(> input.az-input), .fctl:has(> input.date-input) { flex-wrap: wrap; }
+.fctl:has(> input.az-input) { flex-wrap: wrap; }
 
 /* Orbit-at-cursor strip and map legend (above the timeline). */
 .map-strip { display: flex; align-items: flex-start; gap: 6px; pointer-events: none; }

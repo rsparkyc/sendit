@@ -105,7 +105,7 @@ test.describe('desktop', () => {
     const cells = (row: Locator) => row.locator('.ui-step-label, button, input, .ui-step-amount').evaluateAll((es) => es.map((e) => (e.tagName === 'INPUT' ? 'input' : e.textContent)));
     expect(await cells(pro)).toEqual(['Prograde', '0', '±', 'input', '−', '1 m/s', '+']);
     const time = page.locator('.ui-step', { has: page.locator('input.met-input') });
-    expect(await cells(time)).toEqual(['Time', 'input', '−', '1 min', '+']);
+    expect(await cells(time)).toEqual(['Time', 'input', 'MET', '−', '1 min', '+', '']);
     expect((await pro.boundingBox())!.height).toBeLessThanOrEqual(26);
     await page.locator('.panel.nodes').screenshot({ path: `${SHOTS}/1-node-controls-1280.png` });
 

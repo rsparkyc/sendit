@@ -1,8 +1,8 @@
 /**
  * The planner: a window over the map (layout.ts addWindow), which stays live
  * around it, with three tabs:
- *  - Transfer: porkchop heatmap with contours, readout by hover or drag, a
- *    selected cell that stays selected; from the selection, launch timing and
+ *  - Transfer: porkchop heatmap with contours (porkchop-plot.ts), and a chosen
+ *    transfer that stays chosen; from it, launch timing and
  *    azimuth into a plane containing the departure asymptote, an inserted
  *    departure node, and refinement by the corrector.
  *  - Flyby chain: plausibility check of a body sequence, flown by "Use this chain".
@@ -25,29 +25,30 @@ import type { ChunkPool } from './chunk-pool';
 import { el, esc, fillBodySelect, formatMet } from './dom';
 import { addNode, addSeparation, followBurn } from './nodes';
 import type { FeatureWindow, Layout } from './layout';
-import { fmtTime, otherTime, parseTime, plannerDate, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
+import { DAY_SLACK, dayAt, dayStart, fmtDay, fmtTime, otherTime, parseTime, plannerDate, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import type { Editor } from './editor';
-import { geocentricLatitudeDeg, launchSite, type MissionPlan } from './mission-layer';
-import { launchOf, missionById, withLaunch, withLaunchRule } from './missions';
+import { findSite, geocentricLatitudeDeg, launchSite, type MissionPlan } from './mission-layer';
+import { launchOf, missionById, siteRemoved, withLaunch, withLaunchRule } from './missions';
 import { chainLegSteps, correctionTime, CORRECTION_GUESS_DV, declinationDeg, type ChainLegStep } from './chain-apply';
 import type { ChainResult } from './planning-layer';
 import { dvMagnitude, nodePrecision, nodesOf, removeNode } from './nodes';
 import { assetChunkRange, BODIES, type Ephemeris } from './physics';
 import { bodyRadius, convertText, distanceMode, fromCenter, fromSurface, onDistanceMode } from './units';
 import { Canceled, PlannerClient } from './planner-client';
-import { button, dateInput, field2, fold, foldNote, FlybyDistance, numIn, pane, PassSidePicker, Progress, Stale, type ChainSide } from './planner-widgets';
+import { button, dayField, field2, fold, foldNote, FlybyDistance, numIn, pane, PassSidePicker, Progress, Stale, type ChainSide } from './planner-widgets';
 import { CoursePane } from './course-ui';
 import { Corrector } from './corrector';
 import { AimTool } from './aim-tool';
 import { withAim, type Aim } from './aims';
-import { argMin, colorRange, contour, contourLevels, dateTicks, field, nearestSample, porkchopRequest, QUANTITIES, ticksThatFit, transferAt, transferType, viridis, vInfVector, type Grid, type Quantity, type Transfer } from './porkchop-view';
-import { glide, panSpan, wheelFactor, WheelTurn, zoomSpan, type AxisLimits, type Span } from './plot-zoom';
+import { argMin, nearestSample, porkchopRequest, QUANTITIES, transferAt, transferPicture, transferType, vInfVector, type Grid, type Quantity, type Transfer } from './porkchop-view';
+import { PLOT_HELP, PLOT_KEY, PorkchopPlot, type Landing, type PlotDot, type Preview } from './porkchop-plot';
+import { inView, snapStep, WheelTurn, type AxisLimits, type PlotLimits, type PlotPoint, type PlotView, type Span } from './plot-zoom';
 import type { FromPlanner, StageReport } from './protocol';
 import { bestEstimate } from './ahead';
 import { planningLevels } from './tracking';
 import { nowT } from './flight';
 import type { AppState, Store } from './store';
-import { calendarToTdb, DAY, formatCalendar, JULIAN_YEAR, tdbToCalendar } from './time';
+import { DAY, JULIAN_YEAR } from './time';
 import { earliestDeparture, missionDeadline, suggestDates, transferBodies } from './porkchop-dates';
 import { ChainEditor } from './chain-editor';
 import type { LegSpec } from './planning-layer';
@@ -56,8 +57,6 @@ import { defaultInclination, launchOpportunities, type LaunchOpportunity } from 
 const DEG = 180 / Math.PI;
 /** Planner dates stay absolute, with MET alongside (timefmt.ts plannerDate). */
 const fmtDate = (t: number) => plannerDate(t);
-/** Dates of a plot's first and last departure and its first and last arrival, s TDB. */
-type Range4 = readonly [number, number, number, number];
 /** Smallest zoom: ranges of this many days on both axes. */
 const ZOOM_FLOOR_DAYS = 4;
 /** Widest range the wheel zooms out to on an axis: this long, or this many times the range the player set if that is more. */
@@ -67,492 +66,18 @@ const ZOOM_WIDEST_TIMES = 2;
 const SETTLE_MS = 150;
 /** Transfers computed along each axis. */
 const CELLS = 160;
-const dayStr = (t: number) => {
-  const c = tdbToCalendar(t);
-  return `${c.year}-${String(c.month).padStart(2, '0')}-${String(c.day).padStart(2, '0')}`;
-};
-const parseDay = (s: string): number | null => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s.trim());
-  return m ? calendarToTdb({ year: +m[1], month: +m[2], day: +m[3], hour: 0, minute: 0, second: 0 }) : null;
-};
+/** Cells an arrow key moves the chosen transfer, alone and with Shift. */
+const KEY_CELLS = [1, 10] as const;
 
-/** All dates of a range, departures and arrivals. */
-const rangeSpan = (r: Range4): Span => [Math.min(r[0], r[2]), Math.max(r[1], r[3])];
-const flightDays = (t: Transfer) => `${((t.arr - t.dep) / DAY).toFixed(0)} d`;
+/** All dates on a plot's axes, departures and arrivals. */
+const rangeSpan = ({ x, y }: PlotView): Span => [Math.min(x[0], y[0]), Math.max(x[1], y[1])];
+const flightDays = (t: { dep: number; arr: number }) => `${((t.arr - t.dep) / DAY).toFixed(0)} d`;
 
 function stageTable(stages: StageReport[]): string {
   if (!stages.length) return '';
   return `<table class="pl-table"><tr><th>Stage</th><th>Result</th><th>B-plane miss</th><th>Time</th></tr>${stages
     .map((s) => `<tr><td>${esc(s.label)}</td><td>${s.converged ? 'converged' : '<b class="bad">not converged</b>'}</td><td>${Number.isFinite(s.miss) ? `${(s.miss / 1e3).toFixed(2)} km` : '—'}</td><td>${s.ms.toFixed(0)} ms</td></tr>`)
     .join('')}</table>`;
-}
-
-// ---------------------------------------------------------------------------
-
-/**
- * The porkchop. What it shows (`view`) and what has been computed (`grid`) are separate: the wheel moves the view at
- * once, drawing the grid there is at its own dates, and a grid computed for the new range takes its place later.
- */
-class PorkchopChart {
-  readonly root = el('div', { className: 'pl-chart' });
-  readonly canvas = el('canvas', { className: 'pl-canvas' });
-  private readonly loading = el('div', { className: 'pl-loading', role: 'status' });
-  private grid: Grid | null = null;
-  private q: Quantity = 'c3';
-  private range: [number, number] = [0, 1];
-  private image: HTMLCanvasElement | null = null;
-  /** Lines of the grid, in cell coordinates: contours of the quantity, and the 180° transfer. */
-  private contours: { level: number; seg: number[] }[] = [];
-  private half: number[] = [];
-  /** Dates on the plot now, on their way to `goal`. */
-  private view: Range4 | null = null;
-  private goal: Range4 | null = null;
-  private frame = 0;
-  private frameAt = 0;
-  /** Where the pointer is, CSS px relative to the canvas, and the cell under it. */
-  private pointer: { x: number; y: number } | null = null;
-  probe: number | null = null;
-  /** The transfer chosen: it stays chosen, with its own dates and values, however the plot is zoomed. */
-  chosen: Transfer | null = null;
-  private dpr = 1;
-  private css = { w: 0, h: 0 };
-  private readonly pad = { l: 76, r: 8, t: 6, b: 38 };
-
-  /** Touch: one-finger drag draws a zoom box instead of reading values (the mouse always can: drag vs click). */
-  boxMode = false;
-  /** The box being drawn was given up (Escape), though the pointer is still down. */
-  private dropped = false;
-  /** Zoom box being drawn, CSS px relative to the canvas. */
-  private box: { x0: number; y0: number; x1: number; y1: number } | null = null;
-
-  /** Zoom by a turn of the wheel over the plot (PlannerWindow.onWheel). */
-  readonly wheel: (e: WheelEvent) => void;
-
-  constructor(private readonly on: {
-    probe(): void;
-    select(): void;
-    /** A box was drawn around these dates. */
-    box(r: Range4): void;
-    /** The wheel or a drag asks for these dates; `direct`: under the hand, so without a glide. */
-    view(r: Range4, direct: boolean): void;
-    /** How far the wheel may go. */
-    limits(): { dep: AxisLimits; arr: AxisLimits };
-  }) {
-    this.root.append(this.canvas, this.loading);
-    new ResizeObserver(() => this.draw()).observe(this.root);
-    let down: { x: number; y: number; type: string; boxing: boolean; pan: Range4 | null } | null = null;
-    const local = (e: MouseEvent) => {
-      const r = this.canvas.getBoundingClientRect();
-      return { x: e.clientX - r.left, y: e.clientY - r.top };
-    };
-    this.canvas.addEventListener('pointerdown', (e) => {
-      const pan = (e.button === 1 || (e.button === 0 && e.shiftKey)) && e.pointerType === 'mouse' ? this.goal : null;
-      if (e.button !== 0 && !pan) return;
-      const p = local(e);
-      this.dropped = false;
-      down = { x: p.x, y: p.y, type: e.pointerType, boxing: false, pan };
-      this.canvas.setPointerCapture(e.pointerId);
-      if (pan) this.canvas.classList.add('panning');
-      if (e.pointerType !== 'mouse' && this.boxMode) return;
-      this.pointer = p;
-      this.readPointer();
-      this.draw();
-    });
-    // (A pressed wheel would start the browser's own scrolling.)
-    this.canvas.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
-    this.canvas.addEventListener('pointermove', (e) => {
-      const p = local(e);
-      if (down?.pan) {
-        const [d0, d1, a0, a1] = down.pan;
-        const G = this.geom();
-        const L = on.limits();
-        this.pointer = p;
-        this.ask([...panSpan([d0, d1], ((down.x - p.x) / G.w) * (d1 - d0), L.dep), ...panSpan([a0, a1], ((p.y - down.y) / G.h) * (a1 - a0), L.arr)], true);
-        return;
-      }
-      if (down) {
-        // A drag beyond the threshold is a zoom box: always with a mouse or pen, on touch only in box mode.
-        const canBox = down.type !== 'touch' || this.boxMode;
-        if (canBox && !down.boxing && Math.hypot(p.x - down.x, p.y - down.y) > 6) down.boxing = true;
-        if (down.boxing) {
-          if (this.dropped) return;
-          this.box = { x0: down.x, y0: down.y, x1: p.x, y1: p.y };
-          this.draw();
-          return;
-        }
-        if (canBox && down.type !== 'touch') return;
-        if (this.boxMode) return;
-      } else if (e.pointerType !== 'mouse') return;
-      this.pointer = p;
-      if (this.readPointer()) this.draw();
-    });
-    this.canvas.addEventListener('pointerup', (e) => {
-      const d = down;
-      down = null;
-      this.canvas.classList.remove('panning');
-      if (!d || d.pan) return;
-      if (d.boxing && !this.box) return;
-      if (d.boxing && this.box) {
-        const b = this.box;
-        this.box = null;
-        this.draw();
-        if (Math.abs(b.x1 - b.x0) > 6 && Math.abs(b.y1 - b.y0) > 6) this.zoomBox(b);
-        return;
-      }
-      if (this.boxMode && d.type === 'touch') return;
-      const k = this.cellAt(local(e));
-      if (k !== null && Number.isFinite(this.grid!.c3[k])) this.select(k);
-    });
-    this.canvas.addEventListener('pointercancel', () => {
-      down = null;
-      this.canvas.classList.remove('panning');
-      this.box = null;
-      this.draw();
-    });
-    this.canvas.addEventListener('pointerleave', (e) => {
-      if (e.pointerType === 'mouse' && !down) {
-        this.pointer = null;
-        this.readPointer();
-        this.draw();
-      }
-    });
-    this.wheel = (e) => {
-      const k = wheelFactor(e);
-      if (!this.goal || down || k === 1) return;
-      this.pointer = local(e);
-      // What is under the pointer on screen stays there (from the axes' ends, when it is beside the plot).
-      const G = this.geom();
-      const u = Math.max(0, Math.min(1, (this.pointer.x - G.x0) / G.w));
-      const v = Math.max(0, Math.min(1, (G.y0 - this.pointer.y) / G.h));
-      const L = on.limits();
-      const [d0, d1, a0, a1] = this.goal;
-      const dep = zoomSpan([d0, d1], G.t0x + u * (G.t1x - G.t0x), k, L.dep, u);
-      const arr = zoomSpan([a0, a1], G.t0y + v * (G.t1y - G.t0y), k, L.arr, v);
-      this.ask([...dep, ...arr], false);
-    };
-  }
-
-  /** Ask for other dates, unless they are the ones there are (at a limit). */
-  private ask(r: Range4, direct: boolean): void {
-    if (r.some((t, i) => t !== this.goal![i])) this.on.view(r, direct);
-  }
-
-  /** Give up the zoom box being drawn, if there is one. */
-  cancelBox(): boolean {
-    if (!this.box) return false;
-    this.box = null;
-    this.dropped = true;
-    this.draw();
-    return true;
-  }
-
-  select(k: number): void {
-    this.chosen = transferAt(this.grid!, k);
-    this.draw();
-    this.on.select();
-  }
-
-  /** Plot geometry: time <-> CSS px (cell centers span the plot less half a cell each side). */
-  private geom() {
-    const g = this.grid!;
-    const [t0x, t1x, t0y, t1y] = this.view!;
-    const P = this.pad;
-    const pw = this.css.w - P.l - P.r;
-    const ph = this.css.h - P.t - P.b;
-    const sx = pw / g.nDep;
-    const sy = ph / g.nArr;
-    /** Where the first departure and arrival are, and how far the last ones are from them. */
-    const x0 = P.l + 0.5 * sx, y0 = P.t + ph - 0.5 * sy, w = pw - sx, h = ph - sy;
-    return {
-      xOf: (t: number) => x0 + ((t - t0x) / (t1x - t0x || 1)) * w,
-      yOf: (t: number) => y0 - ((t - t0y) / (t1y - t0y || 1)) * h,
-      tx: (x: number) => t0x + ((x - x0) / w) * (t1x - t0x),
-      ty: (y: number) => t0y + ((y0 - y) / h) * (t1y - t0y),
-      t0x, t1x, t0y, t1y, x0, y0, w, h,
-    };
-  }
-
-  /** The computed cell shown at a point of the canvas, or null outside the plot (or where nothing is computed yet). */
-  private cellAt(p: { x: number; y: number }): number | null {
-    const g = this.grid;
-    const P = this.pad;
-    if (!g || p.x < P.l || p.x > this.css.w - P.r || p.y < P.t || p.y > this.css.h - P.b) return null;
-    const G = this.geom();
-    const i = nearestSample(g.depTimes, G.tx(p.x));
-    const j = nearestSample(g.arrTimes, G.ty(p.y));
-    return i < 0 || j < 0 ? null : j * g.nDep + i;
-  }
-
-  /** Read the cell under the pointer again. True when it is another one. */
-  private readPointer(): boolean {
-    const k = this.pointer && this.cellAt(this.pointer);
-    if (k === this.probe) return false;
-    this.probe = k;
-    this.on.probe();
-    return true;
-  }
-
-  /** Show other dates: at once, or gliding there. */
-  show(r: Range4, direct = false): void {
-    this.goal = r;
-    if (direct) this.view = r;
-    if (this.frame) return;
-    this.frameAt = performance.now();
-    this.frame = requestAnimationFrame(this.advance);
-  }
-
-  private readonly advance = (now: number): void => {
-    this.frame = 0;
-    const a = this.view, b = this.goal;
-    if (!a || !b) return;
-    if (a !== b) {
-      // (At least half a frame, so that the first one after a turn of the wheel already moves.)
-      const dt = Math.max(8, Math.min(50, now - this.frameAt));
-      this.frameAt = now;
-      const to: [Span, Span] = [[b[0], b[1]], [b[2], b[3]]];
-      const x = glide([a[0], a[1]], to[0], dt), y = glide([a[2], a[3]], to[1], dt);
-      this.view = x === to[0] && y === to[1] ? b : [...x, ...y];
-    }
-    this.readPointer();
-    this.draw();
-    if (this.view !== this.goal) this.frame = requestAnimationFrame(this.advance);
-  };
-
-  /** Quiet progress over the plot, which stays as it is meanwhile ('' for none). */
-  note(text: string): void {
-    if (this.loading.textContent !== text) this.loading.textContent = text;
-  }
-
-  private zoomBox(b: { x0: number; y0: number; x1: number; y1: number }): void {
-    if (!this.grid || !this.view) return;
-    const G = this.geom();
-    const clampX = (t: number) => Math.max(G.t0x, Math.min(G.t1x, t));
-    const clampY = (t: number) => Math.max(G.t0y, Math.min(G.t1y, t));
-    const d0 = clampX(G.tx(Math.min(b.x0, b.x1))), d1 = clampX(G.tx(Math.max(b.x0, b.x1)));
-    const a0 = clampY(G.ty(Math.max(b.y0, b.y1))), a1 = clampY(G.ty(Math.min(b.y0, b.y1)));
-    this.on.box([d0, d1, a0, a1]);
-  }
-
-  get data(): Grid | null {
-    return this.grid;
-  }
-
-  /** A new chart: nothing chosen, showing all of `g`. */
-  set(g: Grid | null, q: Quantity): void {
-    this.q = q;
-    this.chosen = null;
-    this.box = null;
-    this.goal = this.view = g && [g.depTimes[0], g.depTimes[g.nDep - 1], g.arrTimes[0], g.arrTimes[g.nArr - 1]];
-    this.note('');
-    this.update(g);
-  }
-
-  /** The same chart computed for other dates: what is on screen, and what is chosen, stay. */
-  update(g: Grid | null): void {
-    this.grid = g;
-    this.probe = null;
-    this.prepare();
-    this.on.probe();
-  }
-
-  quantity(q: Quantity): void {
-    this.q = q;
-    this.prepare();
-  }
-
-  private prepare(): void {
-    const g = this.grid;
-    this.image = null;
-    this.contours = [];
-    if (g) {
-      const f = field(g, this.q);
-      this.range = colorRange(f);
-      const [lo, hi] = this.range;
-      this.contours = contourLevels(lo, hi, 7).map((level) => ({ level, seg: contour(f, g.nDep, g.nArr, level) }));
-      this.half = contour(g.theta, g.nDep, g.nArr, Math.PI);
-      // Heatmap at grid resolution, scaled when drawn.
-      const im = document.createElement('canvas');
-      im.width = g.nDep;
-      im.height = g.nArr;
-      const ctx = im.getContext('2d')!;
-      const data = ctx.createImageData(g.nDep, g.nArr);
-      for (let j = 0; j < g.nArr; j++) {
-        for (let i = 0; i < g.nDep; i++) {
-          const v = f[j * g.nDep + i];
-          const o = 4 * ((g.nArr - 1 - j) * g.nDep + i);
-          if (!Number.isFinite(v)) {
-            data.data[o + 3] = 0;
-            continue;
-          }
-          const [r, gg, b] = viridis((v - lo) / (hi - lo));
-          data.data[o] = r;
-          data.data[o + 1] = gg;
-          data.data[o + 2] = b;
-          data.data[o + 3] = v > hi ? 150 : 255;
-        }
-      }
-      ctx.putImageData(data, 0, 0);
-      this.image = im;
-      if (this.pointer) this.probe = this.cellAt(this.pointer);
-    }
-    this.draw();
-  }
-
-  draw(): void {
-    const rect = this.root.getBoundingClientRect();
-    const w = Math.max(200, Math.floor(rect.width));
-    const h = Math.max(200, Math.floor(rect.height));
-    const dpr = window.devicePixelRatio || 1;
-    if (w !== this.css.w || h !== this.css.h || dpr !== this.dpr) {
-      this.css = { w, h };
-      this.dpr = dpr;
-      this.canvas.width = Math.round(w * dpr);
-      this.canvas.height = Math.round(h * dpr);
-      this.canvas.style.width = `${w}px`;
-      this.canvas.style.height = `${h}px`;
-    }
-    const ctx = this.canvas.getContext('2d')!;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    const P = this.pad;
-    const pw = w - P.l - P.r;
-    const ph = h - P.t - P.b;
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.fillRect(P.l, P.t, pw, ph);
-    const g = this.grid;
-    ctx.font = '11px system-ui, sans-serif';
-    if (!g || !this.image || !this.view) {
-      ctx.fillStyle = '#a2a6ad';
-      ctx.textAlign = 'center';
-      ctx.fillText('Choose the bodies, then Compute.', P.l + pw / 2, P.t + ph / 2);
-      ctx.textAlign = 'left';
-      return;
-    }
-    ctx.imageSmoothingEnabled = false;
-    // The grid at its own dates, half a cell around the outermost ones; the plot may show more of them, or fewer.
-    const G = this.geom();
-    const X = (ci: number) => G.xOf(g.depTimes[0] + (ci / (g.nDep - 1)) * (g.depTimes[g.nDep - 1] - g.depTimes[0]));
-    const Y = (cj: number) => G.yOf(g.arrTimes[0] + (cj / (g.nArr - 1)) * (g.arrTimes[g.nArr - 1] - g.arrTimes[0]));
-    const inside = (x: number, y: number) => x >= P.l && x <= P.l + pw && y >= P.t && y <= P.t + ph;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(P.l, P.t, pw, ph);
-    ctx.clip();
-    ctx.drawImage(this.image, X(-0.5), Y(g.nArr - 0.5), X(g.nDep - 0.5) - X(-0.5), Y(-0.5) - Y(g.nArr - 0.5));
-    const path = (seg: readonly number[]) => {
-      ctx.beginPath();
-      for (let s = 0; s < seg.length; s += 4) {
-        ctx.moveTo(X(seg[s]), Y(seg[s + 1]));
-        ctx.lineTo(X(seg[s + 2]), Y(seg[s + 3]));
-      }
-      ctx.stroke();
-    };
-    /** Start of the middle one of a line's segments in view, CSS px, for its label. */
-    const middle = (seg: readonly number[]): { x: number; y: number } | null => {
-      const seen: { x: number; y: number }[] = [];
-      for (let s = 0; s < seg.length; s += 4) {
-        const x = X(seg[s]), y = Y(seg[s + 1]);
-        if (inside(x, y)) seen.push({ x, y });
-      }
-      return seen[Math.floor(seen.length / 2)] ?? null;
-    };
-    // Contours of the plotted quantity.
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-    for (const c of this.contours) path(c.seg);
-    // Type I / II boundary (transfer angle 180 deg): dashed, labeled on both sides.
-    ctx.setLineDash([6, 4]);
-    ctx.strokeStyle = '#ff8a3d';
-    ctx.lineWidth = 1.5;
-    path(this.half);
-    ctx.restore();
-    // Labels. One that would land on another is left out. (Near the right edge the Type labels go left of the line's middle.)
-    const taken: { x: number; y: number }[] = [];
-    const mid = middle(this.half);
-    const tx = mid ? Math.min(mid.x + 6, P.l + pw - 56) : 0;
-    const ty = mid ? mid.y : 0;
-    if (mid) for (const dy of [-10, 12]) taken.push({ x: tx + 10, y: ty + dy }, { x: tx + 34, y: ty + dy });
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    for (const { level, seg } of this.contours) {
-      const m = middle(seg);
-      if (!m) continue;
-      const x = m.x + 2, y = m.y - 2;
-      if (taken.some((q) => Math.abs(q.x - x) < 24 && Math.abs(q.y - y) < 14)) continue;
-      taken.push({ x, y });
-      ctx.fillText(String(level), x, y);
-    }
-    if (mid) {
-      ctx.fillStyle = '#ff8a3d';
-      ctx.font = '600 12px system-ui, sans-serif';
-      ctx.strokeStyle = 'rgba(0,0,0,0.75)';
-      ctx.lineWidth = 3;
-      ctx.lineJoin = 'round';
-      ctx.strokeText('Type II ↑', tx, ty - 6);
-      ctx.strokeText('Type I ↓', tx, ty + 16);
-      ctx.fillText('Type II ↑', tx, ty - 6);
-      ctx.fillText('Type I ↓', tx, ty + 16);
-    }
-    // Axes with real dates.
-    ctx.font = '11px system-ui, sans-serif';
-    ctx.fillStyle = '#c3ccd8';
-    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-    ctx.lineWidth = 1;
-    ctx.textAlign = 'center';
-    for (const tk of ticksThatFit(dateTicks(G.t0x, G.t1x), G.xOf, (l) => ctx.measureText(l).width, 0, w)) {
-      const x = G.xOf(tk.t);
-      ctx.beginPath();
-      ctx.moveTo(x, P.t + ph);
-      ctx.lineTo(x, P.t + ph + 5);
-      ctx.stroke();
-      ctx.fillText(tk.label, x, P.t + ph + 17);
-    }
-    ctx.fillText('Departure date', P.l + pw / 2, h - 5);
-    ctx.textAlign = 'right';
-    for (const tk of dateTicks(G.t0y, G.t1y)) {
-      const y = G.yOf(tk.t);
-      ctx.beginPath();
-      ctx.moveTo(P.l - 5, y);
-      ctx.lineTo(P.l, y);
-      ctx.stroke();
-      ctx.fillText(tk.label, P.l - 7, y + 4);
-    }
-    ctx.save();
-    ctx.translate(12, P.t + ph / 2);
-    ctx.rotate(-Math.PI / 2);
-    ctx.textAlign = 'center';
-    ctx.fillText('Arrival date', 0, 0);
-    ctx.restore();
-    ctx.textAlign = 'left';
-    // Probe and selection.
-    const mark = (dep: number, arr: number, color: string, r: number) => {
-      const x = G.xOf(dep), y = G.yOf(arr);
-      if (!inside(x, y)) return;
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, 2 * Math.PI);
-      ctx.stroke();
-    };
-    if (this.probe !== null) {
-      const i = this.probe % g.nDep;
-      mark(g.depTimes[i], g.arrTimes[(this.probe - i) / g.nDep], 'rgba(255,255,255,0.9)', 6);
-    }
-    if (this.chosen) {
-      mark(this.chosen.dep, this.chosen.arr, '#000', 9);
-      mark(this.chosen.dep, this.chosen.arr, '#7dffb0', 8);
-    }
-    if (this.box) {
-      const b = this.box;
-      ctx.save();
-      ctx.fillStyle = 'rgba(125,255,176,0.12)';
-      ctx.strokeStyle = '#7dffb0';
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([5, 3]);
-      ctx.fillRect(Math.min(b.x0, b.x1), Math.min(b.y0, b.y1), Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
-      ctx.strokeRect(Math.min(b.x0, b.x1), Math.min(b.y0, b.y1), Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
-      ctx.restore();
-    }
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -567,14 +92,19 @@ export class PlannerWindow {
   private readonly depSel = el('select', { className: 'ui-input', title: 'Departure body' });
   private readonly arrSel = el('select', { className: 'ui-input', title: 'Arrival body' });
   // Filled from the mission when the planner opens (suggestDates).
-  private readonly depFrom = dateInput('Earliest departure', '2026-09-01');
-  private readonly depTo = dateInput('Latest departure', '2026-12-31');
-  private readonly arrFrom = dateInput('Earliest arrival', '2027-06-01');
-  private readonly arrTo = dateInput('Latest arrival', '2027-11-01');
+  private readonly depFrom = dayField('Depart from', 'Earliest departure', dayAt(2026, 9, 1), () => this.syncDates());
+  private readonly depTo = dayField('to', 'Latest departure', dayAt(2026, 12, 31), () => this.syncDates());
+  private readonly arrFrom = dayField('Arrive from', 'Earliest arrival', dayAt(2027, 6, 1), () => this.syncDates());
+  private readonly arrTo = dayField('to', 'Latest arrival', dayAt(2027, 11, 1), () => this.syncDates());
   private readonly qSel = el('select', { className: 'ui-input', title: 'Quantity shown' });
-  private readonly chart: PorkchopChart;
-  /** The values under the pointer: one line under the chart. */
-  private readonly probe = el('div', { className: 'pl-probe' });
+  private readonly chart: PorkchopPlot;
+  private readonly usage = el('div', { className: 'hint pl-usage' });
+  /** The transfers computed. The plot may be showing other dates already, until those are. */
+  private grid: Grid | null = null;
+  /** The transfer chosen: it stays chosen, with its own dates and values, however the plot is zoomed. */
+  private chosen: Transfer | null = null;
+  /** The one chosen before the drag under way. */
+  private before: Transfer | null = null;
   private readonly readout = el('div', { className: 'pl-readout' });
   private readonly status = el('div', { className: 'pl-status' });
   private readonly insertBtn = button('Insert departure burn', () => void this.insertDeparture(), 'primary');
@@ -590,27 +120,16 @@ export class PlannerWindow {
   private readonly result = el('div', { className: 'pl-result' });
   private readonly stale = new Stale(this.result);
   private chosenOp: LaunchOpportunity | null = null;
-  /** Zoom history: ranges shown before the current one ([0] is the one the player set). */
-  private zoomStack: Range4[] = [];
-  /** The range on screen (or being zoomed to), and the one the plot was last computed for. */
-  private current: Range4 | null = null;
-  private computed: Range4 | null = null;
-  /** The last zoom was by the wheel or a drag: more of it is still the same step back. */
-  private scrolling = false;
-  /** Dates the wheel stays within, set with a new chart (dateLimits). */
+  /** The axes the plot was last computed for. */
+  private computed: PlotView | null = null;
+  /** Dates zooming stays within, set with a new chart (dateLimits). */
   private dates: Span = [-Infinity, Infinity];
   /** The plot being computed for a zoom; `loading`: waiting for planet positions first. */
-  private zoomJob: { range: Range4; loading: boolean } | null = null;
+  private zoomJob: { range: PlotView; loading: boolean } | null = null;
   private settle: ReturnType<typeof setTimeout> | undefined;
-  /** A new chart is being computed: it will replace this one, so it is not zoomed. */
-  private computing = false;
   private readonly computeBtn = button('Compute', () => void this.compute(), 'primary');
   private readonly minBtn = button('Select minimum', () => this.pickMin());
   private readonly refineBtn = button('Refine', () => void this.refine(), 'primary');
-  private readonly zoomBoxBtn = button('Zoom box', () => this.toggleBox(), 'pl-zoombox');
-  private readonly zoomOutBtn = button('Zoom out', () => this.zoomOut());
-  private readonly zoomResetBtn = button('Reset zoom', () => this.zoomReset());
-  private readonly zoomNote = el('div', { className: 'hint pl-zoomnote', role: 'status' });
   private departure: { index: number; tArr: number; body: string } | null = null;
   /** Mission, liftoff and start the transfer dates were last suggested for (re-suggested on open when it changes). */
   private suggestedFor = '';
@@ -643,19 +162,43 @@ export class PlannerWindow {
       close: () => this.close(),
     });
     this.progress = new Progress(() => this.client.cancel());
-    this.chart = new PorkchopChart({
-      probe: () => this.showProbe(),
-      select: () => this.selectCell(),
-      box: (r) => this.zoomTo(r),
-      view: (r, direct) => this.scrollTo(r, direct),
+    this.chart = new PorkchopPlot({
+      name: 'transfer',
+      label: 'Porkchop plot of the transfer: departure date across, arrival date up.',
+      dotLabel: `Chosen transfer: left and right arrows change the departure date, up and down the arrival date, a cell of the plot at a time, ${KEY_CELLS[1]} cells with Shift`,
+      x: { title: 'Departure date', kind: 'date' },
+      y: { title: 'Arrival date', kind: 'date' },
+      empty: 'Choose the bodies, then Compute.',
       limits: () => this.zoomLimits(),
+      snap: (p) => this.snapTransfer(p),
+      preview: (p) => this.preview(p),
+      begin: () => { this.before = this.chosen; },
+      place: (p) => {
+        const t = this.transferOn(p);
+        if (!t) return;
+        this.chosen = t;
+        this.showChosen();
+      },
+      end: (canceled) => {
+        if (canceled) {
+          this.chosen = this.before;
+          this.showChosen();
+        } else this.selected();
+      },
+      key: (dx, dy, big) => this.nudge(dx, dy, KEY_CELLS[big ? 1 : 0]),
+      moved: () => {
+        if (!this.chart.goal) return;
+        this.setInputs(this.chart.goal);
+        this.syncDot();
+        this.refresh();
+      },
     });
     fillBodySelect(this.depSel, (i) => BODIES[i].id);
     fillBodySelect(this.arrSel, (i) => BODIES[i].id);
     this.depSel.value = 'earth';
     this.arrSel.value = 'mars';
     for (const q of QUANTITIES) this.qSel.append(el('option', { value: q.id, textContent: `${q.label} (${q.unit})` }));
-    this.qSel.onchange = () => this.chart.quantity(this.qSel.value as Quantity);
+    this.qSel.onchange = () => this.syncPicture();
     // Other bodies, other timescales: new dates for the pair.
     for (const sel of [this.depSel, this.arrSel]) sel.addEventListener('change', () => { this.resetChart(); this.suggestDates(false); });
 
@@ -693,23 +236,20 @@ export class PlannerWindow {
     this.win.root.classList.add('planner');
     store.subscribe((s, p) => this.changed(s, p));
     this.computeBtn.ariaLabel = 'Compute porkchop';
-    this.zoomBoxBtn.setAttribute('aria-pressed', 'false');
-    this.syncZoomUi();
     this.showReadout();
     this.syncUse();
     this.tab('transfer');
   }
 
-  /**
-   * The wheel anywhere in the window: scrolls it, or zooms the plot under the pointer. The porkchop takes it alone; a
-   * chain has a plot per leg to scroll past, so those take it only with Ctrl or ⌘ (or a pinch).
-   */
+  /** The wheel anywhere in the window: scrolls it, or with Ctrl or ⌘ (or a pinch) zooms the plot under the pointer. */
   private readonly wheelTurn = new WheelTurn();
   private onWheel(e: WheelEvent): void {
-    const chart = e.target === this.chart.canvas ? this.chart : null;
-    const plot = chart ?? this.chainUi.plotOf(e.target);
-    const use = this.wheelTurn.use(e, plot && { rect: plot.canvas.getBoundingClientRect(), needsKey: !chart?.data });
-    if (use === 'scroll') return;
+    const plot = [this.chart, ...this.chainUi.plots].find((p) => p.view && p.root.contains(e.target as Node));
+    const use = this.wheelTurn.use(e, !!plot);
+    if (use === 'scroll') {
+      if (this.wheelTurn.began) plot?.hint();
+      return;
+    }
     e.preventDefault();
     if (use === 'zoom') plot!.wheel(e);
   }
@@ -753,10 +293,10 @@ export class PlannerWindow {
     return `${missionId}|${plan.epoch}|${plan.start.kind === 'state' ? plan.start.center : 'launch'}`;
   }
 
-  /** Escape in the window: a zoom box being drawn is given up, a text field is left, else the window closes. */
+  /** Escape in the window: a drag on a plot is given up, a text field is left, else the window closes. */
   private escape(e: KeyboardEvent): void {
     e.stopPropagation(); // not also the map's Escape (clear the selection)
-    if (this.chart.cancelBox()) return;
+    if ([this.chart, ...this.chainUi.plots].some((p) => p.cancel())) return;
     if ((e.target as HTMLElement).matches('input:not([type="range"], [type="checkbox"])')) this.win.root.focus({ preventScroll: true });
     else this.close();
   }
@@ -817,17 +357,15 @@ export class PlannerWindow {
         el('label', {}, el('span', { textContent: 'to' }), this.arrSel),
         this.computeBtn),
       this.chart.root,
-      this.probe,
-      el('div', { className: 'pl-row pl-zoom' }, this.qSel, this.minBtn, this.zoomBoxBtn, this.zoomOutBtn, this.zoomResetBtn),
-      this.status, this.zoomNote);
+      this.usage,
+      el('div', { className: 'pl-row pl-quantity' }, this.qSel, this.minBtn),
+      this.status);
     this.datesFold.append(
-      el('div', { className: 'pl-pair' }, field2('Depart from', this.depFrom), field2('to', this.depTo)),
-      el('div', { className: 'pl-pair' }, field2('Arrive from', this.arrFrom), field2('to', this.arrTo)),
+      el('div', { className: 'pl-days' }, ...[this.depFrom, this.depTo, this.arrFrom, this.arrTo].map((f) => f.root)),
       el('div', { className: 'pl-row' }, button('Suggest dates', () => this.suggestDates(true))));
-    for (const i of [this.depFrom, this.depTo, this.arrFrom, this.arrTo]) i.addEventListener('change', () => this.syncDates());
     this.launchFold.append(field2('Parking inclination, deg', this.incIn), this.opsBox);
     this.incIn.addEventListener('change', () => this.proposeLaunch());
-    const legend = fold('Reading the plot', el('div', { className: 'hint' }, 'Each point is a transfer: leave on the date across, arrive on the date up. Dark is low (better); white lines join equal values of the quantity shown; faded cells are above the color range. The orange dashed line is a 180° transfer: Type I below it, Type II above. Point to read values, click to choose a transfer. Scroll to zoom in or out around the pointer, drag a box to zoom in to it, and Shift+drag (or drag with the wheel pressed) to move along: the new dates are computed as you go.'));
+    const legend = fold('Reading the plot', el('div', { className: 'hint' }, 'Each point is a transfer: leave on the date across, arrive on the date up. Dark is low (better); white lines join equal values of the quantity shown; faded cells are above the color range. The white dot is the transfer chosen. The orange dashed line is a 180° transfer: Type I below it, Type II above. '), el('div', { className: 'hint' }, `${PLOT_HELP} New dates are computed as you go; the transfer you chose stays chosen.`));
     this.refineBox.append(
       this.altIn.root, field2('Pass', this.side.select), this.side.angleField, this.refineBtn);
     return pane('pl-transfer', [main, el('div', { className: 'pl-side' }, this.datesFold, this.launchFold, legend)],
@@ -837,21 +375,22 @@ export class PlannerWindow {
   /** Other bodies or another mission: the chart, and what was chosen on it, no longer apply. */
   private resetChart(): void {
     if (this.zoomJob) this.client.cancel();
-    this.forgetZoom();
-    this.current = null;
+    this.dropZoomJob();
     this.departure = null;
-    this.chart.set(null, this.qSel.value as Quantity);
+    this.setGrid(null);
+    this.chosen = null;
+    this.chart.setHome(null);
+    this.syncDot();
     this.stale.clear();
-    this.syncZoomUi();
     this.showReadout();
     this.syncUse();
   }
 
   /** The footer's buttons follow the selection and what of it is in the plan. */
   private syncUse(): void {
-    const sel = this.chart.chosen !== null;
+    const sel = this.chosen !== null;
     const inPlan = this.departure !== null;
-    this.minBtn.disabled = !this.chart.data;
+    this.minBtn.disabled = !this.grid;
     this.launchFold.hidden = !sel;
     this.launchNote.hidden = !sel || inPlan;
     this.insertBtn.hidden = inPlan;
@@ -862,27 +401,14 @@ export class PlannerWindow {
   /** The dates in one line, for when they are folded away. */
   private syncDates(): void {
     const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const my = (v: string) => (v ? `${M[Number(v.slice(5, 7)) - 1]} ${v.slice(0, 4)}` : '?');
-    const range = (a: string, b: string) => (my(a) === my(b) ? my(a) : `${my(a)} – ${my(b)}`);
+    const my = (t: number) => fmtDay(t).replace(/^(\d+)-(\d+).*/, (_, y, m) => `${M[Number(m) - 1]} ${y}`);
+    const range = (a: number, b: number) => (my(a) === my(b) ? my(a) : `${my(a)} – ${my(b)}`);
     foldNote(this.datesFold, `${range(this.depFrom.value, this.depTo.value)}, arrive ${range(this.arrFrom.value, this.arrTo.value)}`);
   }
 
-  private toggleBox(): void {
-    this.chart.boxMode = !this.chart.boxMode;
-    this.zoomBoxBtn.setAttribute('aria-pressed', String(this.chart.boxMode));
-  }
-
-  private syncZoomUi(note = ''): void {
-    this.zoomResetBtn.hidden = this.zoomStack.length === 0;
-    this.zoomOutBtn.hidden = this.wider() < 0;
-    this.zoomNote.textContent = note;
-  }
-
-  private setInputs(r: Range4): void {
-    this.depFrom.value = dayStr(r[0]);
-    this.depTo.value = dayStr(r[1]);
-    this.arrFrom.value = dayStr(r[2]);
-    this.arrTo.value = dayStr(r[3]);
+  /** The dates on the axes as whole days in the fields: Compute takes what they show. */
+  private setInputs({ x, y }: PlotView): void {
+    [this.depFrom, this.depTo, this.arrFrom, this.arrTo].forEach((f, i) => f.setValue(dayStart([...x, ...y][i])));
     this.syncDates();
   }
 
@@ -909,117 +435,49 @@ export class PlannerWindow {
       return;
     }
     const [a, b, c, d] = sug.range;
-    const end = (t: number) => dayStr(t + DAY - 1);
-    this.depFrom.value = dayStr(a);
-    this.depTo.value = end(b);
-    this.arrFrom.value = dayStr(c);
-    this.arrTo.value = end(d);
-    this.syncDates();
+    // (Until the midnight after it, unless it is one.)
+    const end = (t: number) => t + DAY - DAY_SLACK - 1;
+    this.setInputs({ x: [a, end(b)], y: [c, end(d)] });
     const name = (id: string) => BODIES.find((x) => x.id === id)?.name ?? id;
     const from = fromNow ? 'the current time' : 'liftoff';
     this.status.textContent = sug.window !== null
-      ? `Dates suggested from ${from}${Number.isFinite(deadline) ? ' and the mission time limit' : ''}: the best ${name(this.depSel.value)} → ${name(this.arrSel.value)} window departs around ${dayStr(sug.window)} (about ${Math.round(sug.tof / DAY)} d flight, two-body estimate). Compute to see it.`
+      ? `Dates suggested from ${from}${Number.isFinite(deadline) ? ' and the mission time limit' : ''}: the best ${name(this.depSel.value)} → ${name(this.arrSel.value)} window departs around ${fmtDay(sug.window)} (about ${Math.round(sug.tof / DAY)} d flight, two-body estimate). Compute to see it.`
       : `No ${name(this.depSel.value)} → ${name(this.arrSel.value)} transfer arrives within the mission time limit; dates start at ${from}.`;
   }
 
-  /** The latest range in the zoom history with more in it than the one on screen (scrolling out goes past them), or -1. */
-  private wider(): number {
-    const c = this.current;
-    if (!c) return -1;
-    const more = (a: number, b: number) => a > b * (1 + 1e-9);
-    let i = this.zoomStack.length - 1;
-    while (i >= 0 && !more(this.zoomStack[i][1] - this.zoomStack[i][0], c[1] - c[0]) && !more(this.zoomStack[i][3] - this.zoomStack[i][2], c[3] - c[2])) i--;
-    return i;
-  }
-
-  /** Zoom to a box: whole days (like the date inputs), never below the floor. */
-  private zoomTo([d0, d1, a0, a1]: Range4): void {
-    if (!this.current || this.computing) return;
-    const lo = (t: number) => parseDay(dayStr(t))!;
-    const r: Range4 = [lo(d0), lo(d1) + DAY, lo(a0), lo(a1) + DAY];
-    const span = (x: number, y: number) => (y - x) / DAY;
-    if (span(this.current[0], this.current[1]) <= ZOOM_FLOOR_DAYS && span(this.current[2], this.current[3]) <= ZOOM_FLOOR_DAYS) {
-      this.syncZoomUi(`Zoom limit reached: ${ZOOM_FLOOR_DAYS}-day ranges (cells about ${((ZOOM_FLOOR_DAYS * 24 * 60) / (CELLS - 1)).toFixed(0)} minutes apart).`);
-      return;
-    }
-    const widen = (x: number, y: number): Span => {
-      const s = span(x, y);
-      if (s >= ZOOM_FLOOR_DAYS) return [x, y];
-      const pad = Math.ceil((ZOOM_FLOOR_DAYS - s) / 2) * DAY;
-      return [x - pad, y + pad];
-    };
-    this.zoomStack.push(this.current);
-    this.scrolling = false;
-    this.showRange([...widen(r[0], r[1]), ...widen(r[2], r[3])]);
-  }
-
-  /** The wheel turned over the plot, or it was dragged along. However long that goes on, it is one step in the history. */
-  private scrollTo(r: Range4, direct: boolean): void {
-    if (!this.current || this.computing) return;
-    if (!this.scrolling) this.zoomStack.push(this.current);
-    this.scrolling = true;
-    this.showRange(r, direct);
-  }
-
-  private zoomOut(): void {
-    this.backTo(this.wider());
-  }
-
-  private zoomReset(): void {
-    this.backTo(0);
-  }
-
-  private backTo(i: number): void {
-    const r = this.zoomStack[i];
-    if (!r || this.computing) return;
-    this.zoomStack.length = i;
-    this.scrolling = false;
-    this.showRange(r);
-  }
-
-  private forgetZoom(): void {
+  private dropZoomJob(): void {
     clearTimeout(this.settle);
-    this.zoomStack = [];
-    this.scrolling = false;
     this.zoomJob = null;
     this.computed = null;
+    this.chart.note('');
   }
 
   /**
-   * How far the wheel goes. Dates: from liftoff, as the suggested dates do (from the clock, once the flight has
+   * How far zooming goes. Dates: from liftoff, as the suggested dates do (from the clock, once the flight has
    * begun), to the mission's time limit, where the shipped ephemeris reaches (1950 to 2100). A player who set
    * departures before liftoff means to move it, so then there is no such start. What is on screen, and the range the
    * player set, are never outside.
    */
-  private dateLimits(set: Range4): Span {
+  private dateLimits(set: PlotView): Span {
     const s = this.store.get();
     const asset = assetChunkRange(this.eph.chunkSpan);
     const from = this.eph.chunkStart(asset.lo), to = this.eph.chunkStart(asset.hi + 1) - 1;
     const start = nowT(s);
-    return [s.now === null && set[0] < parseDay(dayStr(start))! ? from : Math.max(from, start), Math.min(to, missionDeadline(missionById(s.missionId)?.def ?? null, s.plan.epoch))];
+    return [s.now === null && set.x[0] < dayStart(start) - DAY_SLACK ? from : Math.max(from, start), Math.min(to, missionDeadline(missionById(s.missionId)?.def ?? null, s.plan.epoch))];
   }
 
-  private zoomLimits(): { dep: AxisLimits; arr: AxisLimits } {
+  private zoomLimits(): PlotLimits {
     const s = this.store.get();
-    const now = this.current!;
-    const set = this.zoomStack[0] ?? now;
+    const now = this.chart.goal!;
+    const set = this.chart.home!;
     const from = s.now === null ? this.dates[0] : Math.max(this.dates[0], nowT(s));
-    const axis = (i: 0 | 2): AxisLimits => ({
-      lo: Math.min(from, set[i], now[i]),
-      hi: Math.max(this.dates[1], set[i + 1], now[i + 1]),
+    const axis = (i: 'x' | 'y'): AxisLimits => ({
+      lo: Math.min(from, set[i][0], now[i][0]),
+      hi: Math.max(this.dates[1], set[i][1], now[i][1]),
       min: ZOOM_FLOOR_DAYS * DAY,
-      max: Math.max(ZOOM_WIDEST, ZOOM_WIDEST_TIMES * (set[i + 1] - set[i])),
+      max: Math.max(ZOOM_WIDEST, ZOOM_WIDEST_TIMES * (set[i][1] - set[i][0])),
     });
-    return { dep: axis(0), arr: axis(2) };
-  }
-
-  /** Show other dates of the same chart: the picture there is moves at once, and is computed again for them. */
-  private showRange(r: Range4, direct = false): void {
-    this.current = r;
-    this.setInputs(r);
-    this.chart.show(r, direct);
-    this.syncZoomUi();
-    this.refresh();
+    return { x: axis('x'), y: axis('y') };
   }
 
   /**
@@ -1029,19 +487,19 @@ export class PlannerWindow {
    */
   private refresh(settled = false): void {
     clearTimeout(this.settle);
-    const r = this.current;
+    const r = this.chart.goal;
     const own = this.zoomJob;
-    if (!r || this.computing || r === this.computed || r === own?.range || (own && !own.loading)) return;
+    if (!r || this.chart.frozen || r === this.computed || r === own?.range || (own && !own.loading)) return;
     const [ta, tb] = rangeSpan(r);
     if ((own || !this.client.busy) && (settled || this.eph.coversRange(ta, tb))) void this.recompute(r);
     else this.settle = setTimeout(() => this.refresh(true), SETTLE_MS);
   }
 
-  private async recompute(r: Range4): Promise<void> {
+  private async recompute(r: PlotView): Promise<void> {
     const [ta, tb] = rangeSpan(r);
     const job = (this.zoomJob = { range: r, loading: !this.eph.coversRange(ta, tb) });
     const t0 = performance.now();
-    const got = await this.client.run({ type: 'porkchop', req: porkchopRequest(this.depSel.value, this.arrSel.value, ...r, CELLS, CELLS) }, ta, tb, (_label, done, total) => {
+    const got = await this.client.run({ type: 'porkchop', req: porkchopRequest(this.depSel.value, this.arrSel.value, ...r.x, ...r.y, CELLS, CELLS) }, ta, tb, (_label, done, total) => {
       if (this.zoomJob !== job) return;
       job.loading &&= !this.eph.coversRange(ta, tb);
       this.chart.note(job.loading ? `Loading planet positions: ${done} of ${total}` : '');
@@ -1057,9 +515,9 @@ export class PlannerWindow {
     this.zoomJob = null;
     this.chart.note('');
     if (got) {
-      this.chart.update(got.grid);
+      this.setGrid(got.grid);
       this.computed = r;
-      if (r === this.current) this.report(got, performance.now() - t0, true);
+      if (r === this.chart.goal) this.report(got, performance.now() - t0, true);
     }
     this.refresh();
   }
@@ -1069,13 +527,13 @@ export class PlannerWindow {
     const g = r.grid;
     const k = argMin(g.c3);
     const cellH = (g.depTimes[1] - g.depTimes[0]) / 3600;
-    this.status.textContent = `${g.nDep} × ${g.nArr} transfers in ${r.ms.toFixed(0)} ms (${ms.toFixed(0)} ms including ephemeris).` + (k >= 0 ? ` Minimum C3 ${(g.c3[k] / 1e6).toFixed(2)} km²/s², departing ${dayStr(g.depTimes[k % g.nDep])}.` : ' No solutions.') + (zoomed ? ` Cells ${cellH < 24 ? `${cellH.toFixed(1)} h` : `${(cellH / 24).toFixed(2)} d`} apart.` : '');
+    this.status.textContent = `${g.nDep} × ${g.nArr} transfers in ${r.ms.toFixed(0)} ms (${ms.toFixed(0)} ms including ephemeris).` + (k >= 0 ? ` Minimum C3 ${(g.c3[k] / 1e6).toFixed(2)} km²/s², departing ${fmtDay(g.depTimes[k % g.nDep])}.` : ' No solutions.') + (zoomed ? ` Cells ${cellH < 24 ? `${cellH.toFixed(1)} h` : `${(cellH / 24).toFixed(2)} d`} apart.` : '');
   }
 
   /** Compute the porkchop over the inputs' dates: a new chart, with nothing chosen and no zoom to go back from. */
   private async compute(): Promise<void> {
-    const a = parseDay(this.depFrom.value), b = parseDay(this.depTo.value), c = parseDay(this.arrFrom.value), d = parseDay(this.arrTo.value);
-    if (a === null || b === null || c === null || d === null || !(b > a) || !(d > c)) {
+    const a = this.depFrom.value, b = this.depTo.value, c = this.arrFrom.value, d = this.arrTo.value;
+    if (!(b > a) || !(d > c)) {
       this.status.textContent = 'Give both date ranges, each ending after it starts.';
       return;
     }
@@ -1086,76 +544,154 @@ export class PlannerWindow {
     const dep = this.depSel.value, arr = this.arrSel.value;
     const t0 = performance.now();
     this.status.textContent = 'Computing…';
-    const range: Range4 = [a, b, c, d];
-    this.computing = true;
+    const range: PlotView = { x: [a, b], y: [c, d] };
+    this.chart.frozen = true;
     this.zoomJob = null;
     this.chart.note('');
     // The client pins ephemeris coverage for the dates and waits for it without blocking the page.
-    const r = await this.job(() => this.client.run({ type: 'porkchop', req: porkchopRequest(dep, arr, ...range, CELLS, CELLS) }, ...rangeSpan(range), this.onProgress)).finally(() => { this.computing = false; });
+    const r = await this.job(() => this.client.run({ type: 'porkchop', req: porkchopRequest(dep, arr, ...range.x, ...range.y, CELLS, CELLS) }, ...rangeSpan(range), this.onProgress)).finally(() => { this.chart.frozen = false; });
     if (!r || this.depSel.value !== dep || this.arrSel.value !== arr) return this.refresh();
-    this.forgetZoom();
-    this.current = this.computed = range;
+    this.dropZoomJob();
+    this.computed = range;
     this.dates = this.dateLimits(range);
     this.departure = null;
+    this.chosen = null;
     this.stale.clear();
-    this.chart.set(r.grid, this.qSel.value as Quantity);
+    this.setGrid(r.grid);
+    this.chart.setHome(range);
+    this.syncDot();
     this.report(r, performance.now() - t0, false);
-    this.syncZoomUi();
     this.showReadout();
     this.syncUse();
   }
 
   private pickMin(): void {
-    const g = this.chart.data;
+    const g = this.grid;
     if (!g) return;
     const k = argMin(g[this.qSel.value as Quantity]);
-    if (k < 0) return;
-    this.chart.select(k);
+    if (k >= 0) this.choose(k);
   }
 
-  /** The transfer under the pointer, in a line. */
-  private showProbe(): void {
-    const g = this.chart.data;
-    const k = this.chart.probe;
-    const t = g && k !== null ? transferAt(g, k) : null;
-    const text = !g ? '' : !t ? 'Click to choose a transfer. Scroll or drag a box to zoom.' : `${dayStr(t.dep)} → ${dayStr(t.arr)}` +
-      (Number.isFinite(t.c3) ? `, ${flightDays(t)}: C3 ${(t.c3 / 1e6).toFixed(1)} km²/s², Δv ${(t.dvTotal / 1e3).toFixed(2)} km/s` : ': no transfer');
-    if (this.probe.textContent !== text) this.probe.textContent = text;
+  private setGrid(g: Grid | null): void {
+    this.grid = g;
+    this.usage.textContent = g ? `Click the plot to choose a transfer. Drag a box, or ${PLOT_KEY} + scroll, to zoom.` : '';
+    this.syncPicture();
+  }
+
+  private syncPicture(): void {
+    this.chart.update({ picture: this.grid && transferPicture(this.grid, this.qSel.value as Quantity) });
+  }
+
+  /**
+   * The transfer at a place on the plot. The chosen one is itself there, whatever cells the grid has by now: they can
+   * be other dates than when it was chosen, or not reach it. Null where nothing is computed.
+   */
+  private transferOn(p: PlotPoint): Transfer | null {
+    const c = this.chosen, g = this.grid;
+    if (c && p.x === c.dep && p.y === c.arr) return c;
+    if (!g) return null;
+    const i = nearestSample(g.depTimes, p.x), j = nearestSample(g.arrTimes, p.y);
+    return i < 0 || j < 0 ? null : transferAt(g, j * g.nDep + i);
+  }
+
+  /** The transfer nearest to a point of the plot, of those computed that are on it. */
+  private snapTransfer(p: PlotPoint): Landing | null {
+    const g = this.grid;
+    const v = this.chart.view;
+    if (!g || !v) return null;
+    const axis = (ts: Float64Array, at: number, [lo, hi]: Span): number => {
+      const n = ts.length - 1;
+      const t = snapStep(at, ts[0], (ts[n] - ts[0]) / n, lo, hi);
+      return Number.isNaN(t) ? -1 : nearestSample(ts, t);
+    };
+    const i = axis(g.depTimes, p.x, v.x), j = axis(g.arrTimes, p.y, v.y);
+    return i < 0 || j < 0 ? null : { x: g.depTimes[i], y: g.arrTimes[j], ok: Number.isFinite(g.c3[j * g.nDep + i]) };
+  }
+
+  private preview(p: Landing): Preview | null {
+    const t = this.transferOn(p);
+    if (!t) return null;
+    const title = `${fmtDay(t.dep)} → ${fmtDay(t.arr)}`;
+    if (!p.ok) return { title, rows: ['No transfer'] };
+    return {
+      title,
+      rows: [`${flightDays(t)}, Type ${transferType(t.theta)}`, ...(this.qSel.value === 'vInfArr' ? [`Arrival v∞ ${(t.vInfArr / 1e3).toFixed(2)} km/s`] : []),
+        `C3 ${(t.c3 / 1e6).toFixed(1)} km²/s², Δv ${(t.dvTotal / 1e3).toFixed(2)} km/s`],
+    };
+  }
+
+  /** An arrow key: the next cell from the chosen transfer. A zoomed plot comes along. */
+  private nudge(dx: number, dy: number, cells: number): void {
+    const g = this.grid;
+    const t = this.chosen;
+    if (!g || !t || !this.chart.goal) return;
+    const at = { x: t.dep, y: t.arr };
+    // Out of view, or its cells are still being computed: go there first.
+    if (!inView(this.chart.goal, at) || nearestSample(g.depTimes, t.dep) < 0 || nearestSample(g.arrTimes, t.arr) < 0) return this.chart.reveal(at);
+    const next = (ts: Float64Array, v: number, d: number) => Math.max(0, Math.min(ts.length - 1, nearestSample(ts, v) + d * cells));
+    const k = next(g.arrTimes, t.arr, dy) * g.nDep + next(g.depTimes, t.dep, dx);
+    if (Number.isFinite(g.c3[k])) this.choose(k);
+    if (this.chart.zoomed) this.chart.reveal({ x: this.chosen!.dep, y: this.chosen!.arr });
+  }
+
+  /** Choose a cell of the grid. */
+  private choose(k: number): void {
+    this.chosen = transferAt(this.grid!, k);
+    this.selected();
+  }
+
+  private showChosen(): void {
+    this.syncDot();
+    this.showReadout();
+  }
+
+  private syncDot(): void {
+    this.chart.update({ dot: this.dot() });
+  }
+
+  private dot(): PlotDot | null {
+    const t = this.chosen;
+    const v = this.chart.goal;
+    if (!t || !v) return null;
+    const days = Math.round((t.arr - t.dep) / DAY);
+    const range = [Math.floor((v.y[0] - v.x[1]) / DAY), Math.ceil((v.y[1] - v.x[0]) / DAY)];
+    return { x: t.dep, y: t.arr, aria: { min: Math.min(days, Math.max(0, range[0])), max: Math.max(days, range[1]), now: days, text: `Departure ${fmtDay(t.dep)}, arrival ${fmtDay(t.arr)}, flight time ${days} days` } };
   }
 
   private showReadout(): void {
-    this.showProbe();
-    const t = this.chart.chosen;
+    const t = this.chosen;
     if (!t) {
       this.readout.innerHTML = '<div class="hint">No transfer chosen yet.</div>';
       return;
     }
     const stat = (name: string, v: string, unit: string, tip = '') => `<div class="pl-stat"${tip ? ` title="${tip}"` : ''}><span>${name}</span><b>${v}</b> <small>${unit}</small></div>`;
     this.readout.innerHTML =
-      `<div class="pl-chosen"><span class="sr-only">Selected transfer </span><b>${dayStr(t.dep)} → ${dayStr(t.arr)}</b> <span>${flightDays(t)}, Type ${transferType(t.theta)}</span></div><div class="pl-stats">` +
+      `<div class="pl-chosen"><span class="sr-only">Selected transfer </span><b>${fmtDay(t.dep)} → ${fmtDay(t.arr)}</b> <span>${flightDays(t)}, Type ${transferType(t.theta)}</span></div><div class="pl-stats">` +
       stat('C3', (t.c3 / 1e6).toFixed(2), 'km²/s²', 'Departure energy') +
       stat('Total Δv', (t.dvTotal / 1e3).toFixed(2), 'km/s', 'From a parking orbit at 200 km altitude') +
       stat('Arrival v∞', (t.vInfArr / 1e3).toFixed(2), 'km/s') +
       stat('DLA / RLA', `${(t.dla * DEG).toFixed(1)} / ${(t.rla * DEG).toFixed(1)}`, '°', 'Declination and right ascension of the departure asymptote') + '</div>';
   }
 
-  private selectCell(): void {
-    this.showReadout();
-    const t = this.chart.chosen;
+  /** A transfer was chosen: what follows from it. */
+  private selected(): void {
+    this.showChosen();
+    const t = this.chosen;
     if (!t) return;
     this.departure = null;
     this.stale.clear();
     const plan = this.store.get().plan;
     const l = launchOf(plan);
-    if (l) {
-      const lat = geocentricLatitudeDeg(launchSite(l.site));
+    const site = l && findSite(l.site);
+    if (site) {
+      const lat = geocentricLatitudeDeg(site);
       this.incIn.value = defaultInclination(lat, t.dla * DEG).toFixed(1);
     }
     this.proposeLaunch();
   }
 
   private selection(): { tDep: number; tArr: number; vInf: [number, number, number]; dep: string; arr: string } | null {
-    const t = this.chart.chosen;
+    const t = this.chosen;
     return t && { tDep: t.dep, tArr: t.arr, vInf: vInfVector(t), dep: this.depSel.value, arr: this.arrSel.value };
   }
 
@@ -1182,11 +718,12 @@ export class PlannerWindow {
     if (!l) return say(`The burn goes on the plan's orbit near ${fmtDate(sel.tDep)}.`, `The plan starts from a free orbit at ${fmtDate(s.plan.epoch)}. For a parking orbit that contains the departure asymptote, switch the start to a launch.`);
     if (s.now !== null) return say('The burn goes on the current orbit.', 'The flight has begun, so its launch cannot change.');
     if (sel.dep !== 'earth') return say('The burn goes on the plan\'s current orbit.', 'Launches are from Earth, and this transfer departs elsewhere.');
+    if (!findSite(l.site)) return say(siteRemoved(l.site), '', true);
     const inc = Number(this.incIn.value);
     const ops = launchOpportunities(l.site, sel.vInf, sel.tDep, inc, sel.tDep - 2 * DAY, sel.tDep + DAY);
     if (ops.length === 0) {
       this.launchFold.open = true;
-      return say(`No launch from ${launchSite(l.site).name} reaches a ${inc.toFixed(1)}° plane containing this asymptote (declination ${(this.chart.chosen!.dla * DEG).toFixed(1)}°). Raise the inclination.`, '', true);
+      return say(`No launch from ${launchSite(l.site).name} reaches a ${inc.toFixed(1)}° plane containing this asymptote (declination ${(this.chosen!.dla * DEG).toFixed(1)}°). Raise the inclination.`, '', true);
     }
     const inTime = (o: LaunchOpportunity) => o.t < sel.tDep - 3 * 3600;
     this.chosenOp = ops.filter((o) => o.allowed && inTime(o)).at(-1) ?? null;
@@ -1351,12 +888,17 @@ export class PlannerWindow {
     const vInf = chain.result.departureVInf;
     const l = launchOf(work);
     if (l && chain.seq[0] === 'earth' && this.store.get().now === null) {
-      const lat = geocentricLatitudeDeg(launchSite(l.site));
+      const site = findSite(l.site);
+      if (!site) {
+        legRow(steps[0], false, esc(siteRemoved(l.site)));
+        return finish('failed', '');
+      }
+      const lat = geocentricLatitudeDeg(site);
       const inc = defaultInclination(lat, declinationDeg(vInf));
       const ops = launchOpportunities(l.site, vInf, tDep, inc, tDep - 2 * DAY, tDep + DAY).filter((o) => o.allowed && o.t < tDep - 3 * 3600);
       const op = ops.at(-1);
       if (!op) {
-        legRow(steps[0], false, `no allowed launch from ${esc(launchSite(l.site).name)} reaches a ${inc.toFixed(1)}° plane containing this departure.`);
+        legRow(steps[0], false, `no allowed launch from ${esc(site.name)} reaches a ${inc.toFixed(1)}° plane containing this departure.`);
         return finish('failed', '');
       }
       work = withLaunchRule(missionById(missionId), withLaunch(work, { ...l, time: op.t, azimuthDeg: op.azimuthDeg }));

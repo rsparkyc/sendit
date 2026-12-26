@@ -13,13 +13,12 @@
  *    with the plan layer's message and not scored.
  * Screenshots go to test-results/vehicles/.
  */
-import { flyReference } from './flight';
 import { expect, test, type Page, type Route } from './test';
 import { allWindows, openWindow, reveal, unfold } from './windows';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { dragSeparationIntoBurn, dragSeparationLater, solveGeo } from './geo';
+import { dragSeparationIntoBurn, dragSeparationLater, flyGeo, solveGeo } from './geo';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/vehicles';
@@ -306,7 +305,7 @@ test.describe('geostationary on the vehicle, to the leaderboard', () => {
     await settled(page);
     expect(await page.evaluate(() => (window as any).sendit.store.get().replay.result.digest)).toBe(planned.digest);
     // Fly it, with the errors its trims were solved against; only then can it be submitted.
-    await flyReference(page);
+    await flyGeo(page);
     await expect(page.locator('.score.success')).toContainText('Δv total');
     const flown = await page.evaluate(() => (window as any).sendit.store.get().replay.result);
     // Submit.

@@ -39,7 +39,7 @@ async function open(page: Page, burns: [number, number][], mission = 'geo-from-l
 const dv = (page: Page, i = 0): Promise<number[]> => page.evaluate((k) => [...(window as any).sendit.nodesOf()[k].node.dv], i);
 const time = (page: Page): Promise<number> => page.evaluate(() => (window as any).sendit.nodesOf()[0].node.t);
 const undos = (page: Page): Promise<number> => page.evaluate(() => (window as any).sendit.editor.history.past.length);
-const row = (page: Page, title: RegExp | string): Locator => page.locator('.node-detail .ui-step', { has: page.locator(`input[title^="${title}"]`) });
+const row = (page: Page, title: RegExp | string): Locator => page.locator('.node-detail .ui-step', { has: page.locator(`input[aria-label^="${title}"]`) });
 const size = (page: Page, name: string) => page.locator('.node-detail').getByRole('button', { name, exact: true }).click();
 /**
  * An edit of the same value within history.ts's idle window joins the undo step before it. How long the browser takes
@@ -80,9 +80,10 @@ test('typing: Enter and leaving the field commit once, Escape takes the text bac
   const t = page.locator('.node-detail input.met-input');
   await t.fill('soon');
   await t.press('Enter');
-  await expect(page.locator('.node-detail .error')).toContainText('T+1d 02:03:04.5');
+  await expect(page.locator('.node-detail .ui-time-said')).toContainText('T+1d 02:03:04.5');
+  await expect(t, 'Enter leaves the player in the field to put it right').toBeFocused();
   await t.fill('1h 10m');
-  await expect(page.locator('.node-detail .error')).toBeHidden();
+  await expect(page.locator('.node-detail .ui-time-said')).toBeHidden();
   await t.press('Enter');
   expect(await time(page)).toBeCloseTo(4200, 6);
 });
@@ -98,18 +99,18 @@ test('− and + take the chosen step; Shift and Alt go over it; a burst on one b
   await plus.click({ modifiers: ['Alt'] });
   expect((await dv(page))[0]).toBeCloseTo(612.1, 9);
   expect(await undos(page)).toBe(n0 + 1);
-  // One choice for every row, said in each.
+  // One choice for the three delta-vs, said in each; a time's step is the part picked in it.
   await size(page, 'Coarse');
-  await expect(page.locator('.node-detail .ui-step-amount')).toHaveText(['10 min', '10 m/s', '10 m/s', '10 m/s']);
+  await expect(page.locator('.node-detail .ui-step-amount')).toHaveText(['1 min', '10 m/s', '10 m/s', '10 m/s']);
   await expect(page.locator('.node-detail .ui-seg [aria-pressed="true"]')).toHaveText('Coarse');
   await expect(minus).toHaveAccessibleName('Prograde: −10 m/s');
   await minus.click();
   expect((await dv(page))[0]).toBeCloseTo(602.1, 9);
   await t.locator('.ui-step-btn.inc').click();
-  expect(await time(page)).toBeCloseTo(4600, 6);
+  expect(await time(page)).toBeCloseTo(4060, 6);
   await size(page, 'Fine');
   await t.locator('.ui-step-btn.dec').click();
-  expect(await time(page)).toBeCloseTo(4599, 6);
+  expect(await time(page)).toBeCloseTo(4000, 6);
   await minus.click();
   expect((await dv(page))[0]).toBeCloseTo(602, 9);
   // Held down, it repeats, as one step.
@@ -231,7 +232,8 @@ test('the burn list: disable, enable and delete once per burn; a flown burn and 
   await sep.getByRole('button', { name: 'Separation: +1 min', exact: true }).click();
   expect(await at()).toBeCloseTo(t0 + 60, 1);
   await sep.locator('input').focus();
-  await page.keyboard.press('Alt+ArrowUp');
+  await page.keyboard.press('ArrowRight'); // from the minute to the second
+  await page.keyboard.press('ArrowUp');
   expect(await at()).toBeCloseTo(t0 + 61, 1);
   await expect(sep.locator('.ui-facts')).toContainText('Then active');
   await settled(page);
@@ -244,7 +246,7 @@ test('the burn list: disable, enable and delete once per burn; a flown burn and 
   await expect(page.locator('.node-row').first()).toContainText('estimated');
   await expect(page.getByRole('button', { name: 'Disable burn 1' })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Delete burn 1' })).toBeHidden();
-  await expect(page.locator('.node-detail .ui-step button:visible')).toHaveCount(0);
+  await expect(page.locator('.node-detail .ui-step button:visible:not(.ui-time-clock)')).toHaveCount(0); // (the clock's name stays, to be read)
   await expect(page.locator('.node-detail .ui-seg')).toBeHidden();
   await expect(row(page, 'Prograde').locator('input')).toHaveValue('600');
   await expect(page.locator('.node-detail').getByRole('button', { name: 'Correct course…' })).toBeVisible();

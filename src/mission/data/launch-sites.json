@@ -14,8 +14,6 @@
     { "id": "tanegashima", "name": "Tanegashima Space Center Yoshinobu LP-1, Japan", "latDeg": 30.4009, "lonDeg": 130.9749, "heightM": 0,
       "azimuthMinDeg": 90, "azimuthMaxDeg": 160, "azimuthApproximate": true },
     { "id": "mahia", "name": "Rocket Lab Launch Complex 1A, Mahia Peninsula, New Zealand", "latDeg": -39.2615, "lonDeg": 177.8649, "heightM": 0,
-      "azimuthMinDeg": 0, "azimuthMaxDeg": 195, "azimuthApproximate": true },
-    { "id": "equator", "name": "Equatorial reference site (0 N, 0 E, no range limits)", "latDeg": 0, "lonDeg": 0, "heightM": 0,
-      "azimuthMinDeg": 0, "azimuthMaxDeg": 360, "azimuthApproximate": false }
+      "azimuthMinDeg": 0, "azimuthMaxDeg": 195, "azimuthApproximate": true }
   ]
 }

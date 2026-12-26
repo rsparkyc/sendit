@@ -9,8 +9,7 @@
  */
 import { expect, test, type Page } from './test';
 import { allWindows, openWindow, reveal, windowOf } from './windows';
-import { flyReference } from './flight';
-import { solveGeo } from './geo';
+import { flyGeo, solveGeo } from './geo';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/features';
@@ -87,9 +86,8 @@ test.describe('desktop', () => {
 
   test('AN / DN on an inclined parking orbit: equator and the Moon\'s plane; overlays', async ({ page }) => {
     await fresh(page, 'geo-from-leo');
-    // The mission now opens at its par site (the equator, no inclination to show): launch from Kourou, as before.
-    await (await reveal(page, 'select[title="Launch site"]')).selectOption('kourou');
-    await settled(page);
+    // The mission opens at its par site, Kourou: 5° of inclination to show.
+    await expect(await reveal(page, 'select[title="Launch site"]')).toHaveValue('kourou');
     const launchInc = await page.evaluate(() => (window as any).sendit.store.get().replay.result.launch.inclinationDeg);
     const eq = await page.evaluate(() => (window as any).sendit.crossings().map((c: any) => ({ t: c.t, a: c.ascending, i: c.inclinationDeg })));
     expect(eq.length).toBeGreaterThan(4);
@@ -150,7 +148,7 @@ test.describe('desktop', () => {
   test('geostationary solved in the surface frame: still craft, sites on the right coast, drawn span vs digest, burn arcs, occlusion', async ({ page }) => {
     await fresh(page, 'geo-from-leo');
     await solveGeo(page);
-    await flyReference(page); // its trims correct the errors it was solved with
+    await flyGeo(page); // its trims correct the errors it was solved with
     const digest = await settled(page);
     expect(await page.evaluate(() => (window as any).sendit.store.get().replay.evaluation.success)).toBe(true);
     expect(await page.evaluate(() => (window as any).sendit.store.get().frame.kind)).toBe('surface');
@@ -295,6 +293,7 @@ test.describe('desktop', () => {
     const time = page.locator('.ui-step', { has: page.locator('input.met-input') });
     await time.getByRole('button', { name: 'Time: +1 min', exact: true }).click();
     await size('Fine');
+    await page.locator('input.met-input').press('ArrowRight'); // from the minute to the second
     await time.getByRole('button', { name: 'Time: −1 s', exact: true }).click();
     expect(await page.evaluate(() => (window as any).sendit.nodesOf()[0].node.t)).toBeCloseTo(t0 + 59, 6);
     await expect(pro.locator('.ui-step-amount')).toHaveText('0.1 m/s');

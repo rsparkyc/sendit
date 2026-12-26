@@ -3,7 +3,7 @@
   "order": 110,
   "chapter": "Interplanetary",
   "title": "Leave the Sun",
-  "version": 6,
+  "version": 7,
   "briefing": "Leave the solar system with at least 7.5 km/s of excess speed over the Sun. Even an Ariane 5 cannot do it alone: its upper stage gives about half the departure, then separates and your kick stage burns the rest in the same pass. Then fly behind Jupiter, so its gravity turns your path toward the direction Jupiter is moving and hands you some of its orbital speed. Launch in 2031 or 2032.",
   "epoch": "2031-01-01",
   "launch": {

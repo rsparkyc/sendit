@@ -270,7 +270,7 @@ export class Editor {
     this.commit(withLaunchRule(missionById(this.store.get().missionId), withLaunch(this.plan, l)), {}, key);
   }
 
-  setStateStart(center: string, epoch: number, state: number[]): void {
+  setStateStart(center: string, epoch: number, state: number[], key: string | null = null): void {
     if (isHistorical(this.store.get().missionId)) {
       this.store.set({ notice: HISTORICAL_VIEW_ONLY });
       return;
@@ -280,7 +280,7 @@ export class Editor {
       this.store.set({ notice: `“${def.title}” starts with a launch; a free start is available in Sandbox.` });
       return;
     }
-    this.commit(withStateStart(this.plan, center, epoch, state));
+    this.commit(withStateStart(this.plan, center, epoch, state), {}, key);
   }
 
   setDuration(seconds: number): void {
@@ -435,6 +435,6 @@ export class Editor {
 }
 
 /** Without the float noise that repeated steps leave (a millionth of a m/s or a second); a step changes no other digit of the value. */
-function tidy(x: number): number {
+export function tidy(x: number): number {
   return Math.round(x * 1e6) / 1e6;
 }

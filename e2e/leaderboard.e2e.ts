@@ -121,7 +121,7 @@ test.describe.skip('phone', () => { // mobile support dropped
     await page.locator('select[title="Launch site"]').tap();
     await page.locator('select[title="Launch site"]').selectOption('kourou');
     await settled(page);
-    await typeInto('input[title^="Liftoff"]', '2027-01-10 20:23:04');
+    await typeInto('input[title^="Liftoff"]', '2027-01-10 20:23:04 TDB');
     await settled(page);
     await typeInto('input[title^="Inertial launch azimuth"]', '62.7669');
     await settled(page);
