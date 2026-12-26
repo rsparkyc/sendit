@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advance, atIgnition, burnsDone, burnsIgnited, FLIGHT_RESTARTED, flightOver, flightRecord, ignite, nextIgnition, nowMet, openPlan, pastChange, rewound, verdict } from './flight';
+import { advance, atIgnition, burnsDone, burnsIgnited, FLIGHT_KEPT, FLIGHT_RESTARTED, flightOver, flightRecord, ignite, nextIgnition, nowMet, openPlan, pastChange, rewound, verdict } from './flight';
 import { Editor } from './editor';
 import { PHYSICS_MODEL, decodePlan, encodePlan, makePlan, validatePlan, type MissionPlan } from './mission-layer';
 import { parsePlanHash, parseSavedEditor, planHash, serializeEditor, versionNotice } from './share';
@@ -204,7 +204,38 @@ describe('links and saves carry the flight', () => {
     expect(flightRecord({ plan: p, now: null })).toEqual(p);
     expect(openPlan(decodePlan(encodePlan(p)), FP)).toEqual({ plan: p, now: null, notice: null });
   });
-  it('a flight of an earlier model opens as this one\'s, back at its start: every node kept, nothing flown, and it says why', () => {
+  it('a flight of model 5 goes on in this one: its clock, seeds and burns kept, and it says the Moon\'s gravity is finer', () => {
+    const p = { ...plan(1000, 5000), model: 5 };
+    const flown = { ...ignite(p, counter()), now: 2000 };
+    for (const old of [flown, { ...p, now: 500 }]) {
+      const want = { plan: { ...old, model: PHYSICS_MODEL }, now: old.now, notice: FLIGHT_KEPT };
+      expect(openPlan(old, FP)).toEqual(want);
+      expect(validatePlan(openPlan(old, FP).plan)).toEqual([]);
+      expect(openPlan(parsePlanHash(planHash('sandbox', old)!, FP).plan!, FP)).toEqual(want);
+      expect(openPlan(parseSavedEditor(serializeEditor('sandbox', old, []))!.plan, FP)).toEqual(want);
+      expect(versionNotice(openPlan(old, FP).plan, FP, 'saved')).toBeNull();
+      // Saved again it is this model's: said once.
+      expect(openPlan(openPlan(old, FP).plan, FP).notice).toBeNull();
+    }
+    // It can be rewound as any flight.
+    const o = openPlan(flown, FP);
+    expect(rewound(o, -Infinity)).toEqual({ plan: { ...plan(1000, 5000) }, now: null });
+    // Not begun: only an ordinary plan. Other data: versionNotice's.
+    expect(openPlan(p, FP)).toEqual({ plan: { ...p, model: PHYSICS_MODEL }, now: null, notice: null });
+    const other = { ...flown, data: '2cb83544' };
+    expect(openPlan(other, FP).plan).toBe(other);
+  });
+  it('a kept flight that now ends in an impact behind its clock is over, and a rewind to before it flies on', () => {
+    const o = openPlan({ ...ignite({ ...plan(1000, 5000), model: 5 }, counter()), now: 4000 }, FP);
+    const flight = replayOf(o.plan, { finalT: o.plan.epoch + 3000 });
+    expect(flightOver(o, flight)).toBe(true);
+    const back = rewound(o, 2500);
+    expect(back.now).toBe(2500);
+    expect(back.plan.burns[0].seed).toBe(o.plan.burns[0].seed);
+    expect(flightOver(back, replayOf(back.plan, { finalT: o.plan.epoch + 3000 }))).toBe(false);
+    expect(pastChange(back, { ...back.plan, burns: [back.plan.burns[0], { ...back.plan.burns[1], start: 2600 }] })).toBeNull();
+  });
+  it('a flight of model 3 or 4 opens as this one\'s, back at its start: every node kept, nothing flown, and it says why', () => {
     const p = { ...plan(1000, 5000), model: 4 };
     const now = { ...p, model: PHYSICS_MODEL };
     const begun = { ...ignite(p, counter()), now: 2000 };

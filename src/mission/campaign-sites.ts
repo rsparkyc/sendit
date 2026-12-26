@@ -86,10 +86,10 @@ export const CAMPAIGN_SITES: Readonly<Record<string, readonly SiteOption[]>> = {
   ],
   'lunar-orbit': [
     { site: 'cape-canaveral', offered: true, deltaV: 13252.7, ascentDeltaV: 9329.0, time: 293840, maxDeltaV: 13570, maxTime: 367800 },
-    { site: 'vandenberg', offered: true, deltaV: 13374.7, ascentDeltaV: 9563.7, time: 378389, maxDeltaV: 13680, maxTime: 473400 },
+    { site: 'vandenberg', offered: true, deltaV: 13374.7, ascentDeltaV: 9563.7, time: 378390, maxDeltaV: 13680, maxTime: 473400 },
     { site: 'kourou', offered: true, deltaV: 13492.7, ascentDeltaV: 9323.6, time: 255244, maxDeltaV: 13830, maxTime: 319200 },
     { site: 'baikonur', offered: true, deltaV: 13265.0, ascentDeltaV: 9457.5, time: 367011, maxDeltaV: 13570, maxTime: 459000 },
-    { site: 'tanegashima', offered: true, deltaV: 13137.3, ascentDeltaV: 9338.3, time: 368640, maxDeltaV: 13450, maxTime: 460800 },
+    { site: 'tanegashima', offered: true, deltaV: 13137.3, ascentDeltaV: 9338.3, time: 368641, maxDeltaV: 13450, maxTime: 461400 },
     { site: 'mahia', offered: true, deltaV: 13159.5, ascentDeltaV: 9384.4, time: 354569, maxDeltaV: 13470, maxTime: 443400 },
   ],
   'venus-flyby': [

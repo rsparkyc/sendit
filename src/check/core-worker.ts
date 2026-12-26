@@ -11,9 +11,10 @@
  * initial plan of every campaign mission of 12 days or less, as the release of
  * model 3 had them (release3.ts; mission options: their spheres, stopOnAtmosphere,
  * vehicle ascents); the seeded flights of models 4 and 5 (seeded-replay.ts,
- * model5-replay.ts); and the campaign's references of 12 days or less
+ * model5-replay.ts); flights near the Moon in its finer gravity (model 6, model6-replay.ts); and the campaign's references of 12 days or less
  * as model 5 was released with them (core-check-model5.json, release5.ts), as
- * the release after had them (core-check-high-apogee.json, release-high-apogee.ts) and as they are now (core-check-six-sites.json).
+ * the release after had them (core-check-high-apogee.json, release-high-apogee.ts), as the last release of model 5 had them
+ * (core-check-six-sites.json, release-six-sites.ts) and as they are now (core-check-model6.json).
  */
 import { CoreEngine } from '../app/core-engine';
 import { CAMPAIGN, decodePlan, makePlan, WORLD_FINGERPRINT } from '../app/mission-layer';
@@ -22,10 +23,13 @@ import { checkCases, type CheckCase } from '../fixtures/check-cases';
 import frozen from '../fixtures/core-check.json';
 import frozen5 from '../fixtures/core-check-model5.json';
 import frozenHigh from '../fixtures/core-check-high-apogee.json';
-import frozenNow from '../fixtures/core-check-six-sites.json';
+import frozenSix from '../fixtures/core-check-six-sites.json';
+import frozenNow from '../fixtures/core-check-model6.json';
 import * as REAL from '../fixtures/model5-replay';
+import * as FINE from '../fixtures/model6-replay';
 import { RELEASE3_CAMPAIGN, RELEASE3_DATA } from '../fixtures/release3';
 import { HIGH_APOGEE_CAMPAIGN, HIGH_APOGEE_DATA } from '../fixtures/release-high-apogee';
+import { SIX_SITES_CAMPAIGN, SIX_SITES_DATA } from '../fixtures/release-six-sites';
 import { RELEASE5_CAMPAIGN, RELEASE5_DATA } from '../fixtures/release5';
 import * as SEEDED from '../fixtures/seeded-replay';
 import { onCore } from './load-core';
@@ -52,7 +56,7 @@ export interface CoreCheckResult {
 }
 
 /** The check page's cases: those of src/fixtures/core-check.json, then the seeded flights with their own pins. */
-function cases(fp: string): (CheckCase & { pin?: { digest: string; full: string }; release?: 'model5' | 'high-apogee' })[] {
+function cases(fp: string): (CheckCase & { pin?: { digest: string; full: string }; release?: 'model5' | 'high-apogee' | 'six-sites' })[] {
   const pinnedPlans = (cs: Record<string, { missionId: string; plan: string; digest: string; full: string }>) =>
     Object.entries(cs).map(([name, c]) => ({ name, plan: decodePlan(c.plan), missionId: c.missionId, pin: { digest: c.digest, full: c.full } }));
   return [
@@ -63,8 +67,12 @@ function cases(fp: string): (CheckCase & { pin?: { digest: string; full: string 
     // Physics model 5: the errors of real engines (src/fixtures/model5-replay.ts).
     { name: 'model 5', plan: { ...makePlan({ ...REAL.PLAN, data: fp }), model: REAL.MODEL }, missionId: 'sandbox', pin: { digest: REAL.DIGEST, full: REAL.FULL } },
     { name: 'model 5, a solid last stage', plan: { ...makePlan({ ...REAL.SOLID_PLAN, data: fp }), model: REAL.MODEL }, missionId: 'sandbox', pin: { digest: REAL.SOLID_DIGEST, full: REAL.SOLID_FULL } },
+    // Physics model 6: the Moon's gravity to degree 50 (src/fixtures/model6-replay.ts).
+    { name: 'model 6, low lunar orbit', plan: { ...makePlan({ ...FINE.LOW, data: fp }), model: FINE.MODEL }, missionId: 'sandbox', pin: { digest: FINE.LOW_DIGEST, full: FINE.LOW_FULL } },
+    { name: 'model 6, eccentric lunar orbit', plan: { ...makePlan({ ...FINE.ECCENTRIC, data: fp }), model: FINE.MODEL }, missionId: 'sandbox', pin: { digest: FINE.ECCENTRIC_DIGEST, full: FINE.ECCENTRIC_FULL } },
     ...pinnedPlans(frozen5.cases).map((c) => ({ ...c, name: `${c.name}, model 5's release`, release: 'model5' as const })),
     ...pinnedPlans(frozenHigh.cases).map((c) => ({ ...c, name: `${c.name}, high apogee's release`, release: 'high-apogee' as const })),
+    ...pinnedPlans(frozenSix.cases).map((c) => ({ ...c, name: `${c.name}, model 5's last release`, release: 'six-sites' as const })),
     ...pinnedPlans(frozenNow.cases),
   ];
 }
@@ -75,12 +83,13 @@ onCore(async (engine, { moduleBytes, compileMs, t0, module, asset }): Promise<Co
   const engine3 = await CoreEngine.create(module, asset, RELEASE3_DATA);
   const engine5 = await CoreEngine.create(module, asset, RELEASE5_DATA);
   const engineHigh = await CoreEngine.create(module, asset, HIGH_APOGEE_DATA);
+  const engineSix = await CoreEngine.create(module, asset, SIX_SITES_DATA);
   const out: CoreCase[] = [];
   if (frozen.data !== WORLD_FINGERPRINT) throw new Error(`core-check.json was frozen for data ${frozen.data}, the app's is ${WORLD_FINGERPRINT}`);
   for (const c of cases(WORLD_FINGERPRINT)) {
     const want = c.pin ?? pinned[c.name];
     if (!want) throw new Error(`core-check.json has no case "${c.name}"`);
-    const [on, missions] = c.release === 'model5' ? [engine5, RELEASE5_CAMPAIGN] : c.release === 'high-apogee' ? [engineHigh, HIGH_APOGEE_CAMPAIGN] : c.pin ? [engine, CAMPAIGN] : [engine3, RELEASE3_CAMPAIGN];
+    const [on, missions] = c.release === 'model5' ? [engine5, RELEASE5_CAMPAIGN] : c.release === 'high-apogee' ? [engineHigh, HIGH_APOGEE_CAMPAIGN] : c.release === 'six-sites' ? [engineSix, SIX_SITES_CAMPAIGN] : c.pin ? [engine, CAMPAIGN] : [engine3, RELEASE3_CAMPAIGN];
     const def = missions.find((m) => m.id === c.missionId) ?? null;
     const a = performance.now();
     const r = on.replayFull(c.plan, c.missionId, def, 6);

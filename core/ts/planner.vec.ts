@@ -33,6 +33,7 @@ import { defaultInclination, launchOpportunities } from '../../src/app/transfer'
 import { CAMPAIGN } from '../../src/mission/campaign';
 import { defaultSite, solutionPlan, SOLUTIONS_MODEL2 } from '../../test/helpers/campaign-solutions';
 import { digest, readFrozen } from './frozen';
+import { SIX_SITES_DATA } from '../../src/fixtures/release-six-sites';
 import { PHYSICS_MODEL } from '../../src/mission/world';
 
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
@@ -56,7 +57,9 @@ it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the
   const asset = new Uint8Array(readFileSync(new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url)));
   const module = await compileCore(new Uint8Array(readFileSync(WASM!)));
   await installAscentCore(module); // planAscent (nodes, staging) runs in the core (src/app/core-ascent.ts)
-  const engine = await CoreEngine.create(module, asset);
+  const engine = await CoreEngine.create(module, asset, SIX_SITES_DATA);
+  // On the data of physics model 5: propagations take the engine's own model (core/src/wasm.rs engine_propagate), and the
+  // planner was frozen before the Moon's finer gravity (model 6, #281).
   // Frozen against the retired TypeScript, which flew burns exactly: no execution errors (physics model 3, #165).
   engine.setExact(true);
   const fp = WORLD_FINGERPRINT;

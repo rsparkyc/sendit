@@ -6,15 +6,18 @@ import { checkCases } from '../fixtures/check-cases';
 import frozen from '../fixtures/core-check.json';
 import frozen5 from '../fixtures/core-check-model5.json';
 import frozenHigh from '../fixtures/core-check-high-apogee.json';
-import frozenNow from '../fixtures/core-check-six-sites.json';
+import frozenSix from '../fixtures/core-check-six-sites.json';
+import frozenNow from '../fixtures/core-check-model6.json';
 import { RELEASE3_CAMPAIGN, RELEASE3_DATA } from '../fixtures/release3';
 import { HIGH_APOGEE_CAMPAIGN, HIGH_APOGEE_DATA } from '../fixtures/release-high-apogee';
+import { SIX_SITES_CAMPAIGN, SIX_SITES_DATA } from '../fixtures/release-six-sites';
 import { RELEASE5_CAMPAIGN, RELEASE5_DATA } from '../fixtures/release5';
-import { defaultSite, flownSolution, solutionPlan, SOLUTIONS, SOLUTIONS_HIGH_APOGEE, SOLUTIONS_MODEL3, SOLUTIONS_MODEL5 } from '../../test/helpers/campaign-solutions';
+import { defaultSite, flownSolution, solutionPlan, SOLUTIONS, SOLUTIONS_HIGH_APOGEE, SOLUTIONS_MODEL3, SOLUTIONS_MODEL5, SOLUTIONS_SIX_SITES } from '../../test/helpers/campaign-solutions';
 import { flownToEnd } from '../../test/helpers/hash-seeds';
 import { bandRuns, positionAt } from './ahead';
 import * as M2 from '../fixtures/model2-replay';
 import * as REAL from '../fixtures/model5-replay';
+import * as FINE from '../fixtures/model6-replay';
 import * as SEEDED from '../fixtures/seeded-replay';
 import * as STAGED from '../fixtures/staged-replay';
 
@@ -24,6 +27,7 @@ const engine = await loadTestCore();
 /** With the missions the frozen results are for. */
 const engine3 = await loadTestCore(RELEASE3_DATA);
 const engineHigh = await loadTestCore(HIGH_APOGEE_DATA);
+const engineSix = await loadTestCore(SIX_SITES_DATA);
 const engine5 = await loadTestCore(RELEASE5_DATA);
 
 describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () => {
@@ -47,11 +51,12 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
     expect(frozen.cases['staged (sandbox)'].digest).toBe(STAGED.DIGEST);
   }, 120_000);
 
-  // The campaign as it is now, and as physics model 5 was released with it and as the release after that had it, each on its own release's data.
+  // The campaign as it is now, and as physics model 5 was released with it as the release after that had it and as the last release of model 5 had it, each on its own release's data.
   it.each([
-    { file: 'core-check-six-sites.json', pinned: frozenNow, campaign: CAMPAIGN, table: SOLUTIONS, on: () => engine! },
+    { file: 'core-check-model6.json', pinned: frozenNow, campaign: CAMPAIGN, table: SOLUTIONS, on: () => engine! },
     { file: 'core-check-model5.json', pinned: frozen5, campaign: RELEASE5_CAMPAIGN, table: SOLUTIONS_MODEL5, on: () => engine5! },
     { file: 'core-check-high-apogee.json', pinned: frozenHigh, campaign: HIGH_APOGEE_CAMPAIGN, table: SOLUTIONS_HIGH_APOGEE, on: () => engineHigh! },
+    { file: 'core-check-six-sites.json', pinned: frozenSix, campaign: SIX_SITES_CAMPAIGN, table: SOLUTIONS_SIX_SITES, on: () => engineSix! },
   ])('flies the campaign\'s short references to their pinned results, bit for bit (src/fixtures/$file)', async ({ pinned, campaign, table, on }) => {
     expect(pinned.data).toBe(WORLD_FINGERPRINT);
     const pins = pinned.cases as Record<string, { missionId: string; plan: string; digest: string; full: string }>;
@@ -85,6 +90,21 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
     };
     expect(await fly(REAL.PLAN)).toEqual({ digest: REAL.DIGEST, full: REAL.FULL });
     expect(await fly(REAL.SOLID_PLAN)).toEqual({ digest: REAL.SOLID_DIGEST, full: REAL.SOLID_FULL });
+  }, 60_000);
+
+  it('model 6: the Moon\'s finer gravity, low and through its fades (src/fixtures/model6-replay.ts); an older model flies the old field', async () => {
+    const fly = async (p: typeof FINE.LOW, model = FINE.MODEL) => {
+      const r = engine!.replayFull({ ...makePlan({ ...p, data: WORLD_FINGERPRINT }), model }, 'sandbox', null, 6);
+      expect(r.result.outcome).toBe('completed');
+      return { digest: r.result.digest, full: await canonicalDigest({ result: r.result, evaluation: r.evaluation, samples: r.samples }) };
+    };
+    expect(await fly(FINE.LOW)).toEqual({ digest: FINE.LOW_DIGEST, full: FINE.LOW_FULL });
+    expect(await fly(FINE.ECCENTRIC)).toEqual({ digest: FINE.ECCENTRIC_DIGEST, full: FINE.ECCENTRIC_FULL });
+    const old = await fly(FINE.LOW, 5);
+    expect(old.digest).not.toBe(FINE.LOW_DIGEST);
+    // And back: the field follows the plan, whatever flew before it.
+    expect((await fly(FINE.LOW)).digest).toBe(FINE.LOW_DIGEST);
+    expect((await fly(FINE.LOW, 5)).digest).toBe(old.digest);
   }, 60_000);
 
   it('a model-3 plan with its hashes as seeds is the same flight in model 4, bit for bit (test/helpers/hash-seeds.ts)', () => {
