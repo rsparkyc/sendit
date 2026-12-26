@@ -160,7 +160,7 @@ export class ChainEditor {
   /** How far either way Search dates looks, days. */
   private searchDays = 60;
   private readonly win = new DurationField({
-    label: 'Search range', name: 'Range Search dates covers', sign: '± ', precision: 'day', part: 'day',
+    label: 'Search range', name: 'Search range', sign: '± ', precision: 'day', part: 'day',
     limits: () => [SEARCH_DAYS[0] * DAY, SEARCH_DAYS[1] * DAY],
     set: (t) => {
       this.searchDays = Math.round(t / DAY);

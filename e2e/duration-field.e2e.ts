@@ -28,7 +28,7 @@ async function fresh(page: Page, mission = 'sandbox'): Promise<void> {
   await settled(page);
 }
 
-const FLIGHT = 'Flight duration', DRAWN = 'Time drawn after the last burn', SEARCH = 'Range Search dates covers';
+const FLIGHT = 'Flight duration', DRAWN = 'Time drawn after the last burn', SEARCH = 'Search range';
 const field = (page: Page, name: string): Locator => page.locator(`input[aria-label="${name}"]`);
 const row = (page: Page, name: string): Locator => page.locator('.ui-duration', { has: field(page, name) });
 const said = (page: Page, name: string): Locator => row(page, name).locator('.ui-time-said');
