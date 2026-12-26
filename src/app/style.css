@@ -291,6 +291,9 @@ html.touch .build-stamp a { padding: 12px 4px; }
 .keys-body:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .kblock { break-inside: avoid-column; margin-bottom: 6px; }
 .kblock h3 { margin-top: 10px; }
+/* (Long: whole, it leaves one column far longer than the other.) */
+.kblock.k-mouse { break-inside: auto; }
+.k-mouse h3 { break-after: avoid; }
 .krows { margin: 0; }
 .krow { display: grid; grid-template-columns: minmax(7.5em, 13em) minmax(0, 1fr); gap: 2px 12px; padding: 4px 0; border-top: 1px solid rgba(255,255,255,0.06); break-inside: avoid; }
 .krow dt, .krow dd { margin: 0; min-width: 0; }
