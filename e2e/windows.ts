@@ -1,7 +1,7 @@
 /** Opening the app's windows (src/app/tools.ts) the way a player does: by their buttons in the toolbar. */
 import { expect, type Locator, type Page } from '@playwright/test';
 
-export type WindowId = 'mission' | 'launch' | 'vehicle' | 'burn' | 'planner' | 'readouts' | 'orbit' | 'results' | 'map';
+export type WindowId = 'mission' | 'launch' | 'vehicle' | 'burn' | 'planner' | 'readouts' | 'orbit' | 'target' | 'results' | 'map';
 
 export const toolButton = (page: Page, id: WindowId): Locator => page.locator(`.toolbar [data-window="${id}"]`);
 export const windowOf = (page: Page, id: WindowId): Locator => page.locator(`.float-win[data-panel="${id}"]`);

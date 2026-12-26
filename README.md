@@ -511,6 +511,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   | Transfer | the planner |
   | My readouts | only the numbers the player picked |
   | Orbit | every number about the orbit at the time cursor |
+  | Target | a planet or moon to compare the orbit with: at launch and at the cursor |
   | Results | how the flight ends, evidence, Δv, share link; events; leaderboard |
   | Map | focus and frame, then folds: distances and times, flight path, orbit lines, nodes and Lagrange points, axes and planes, positions in the frame, date, performance |
 
@@ -787,6 +788,16 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   stays as a faint gray line. When the periapsis goes below the surface or into an atmosphere that ends the flight, the red mark
   where it ends gives the periapsis it was heading for (two-body, from the state there), and so does its locked label. An escape has no
   apoapsis, so nothing is said of one. It all goes a second after the release, or at once with the next grab or edit.
+- **Target** (`target.ts` pure, `target-now.ts`, `target-ui.ts`; #256): one planet or moon, or none, set in the Target
+  window or by right-clicking it on the map. Display only, kept with the view settings, not in the plan or in links. A
+  target is read through one small interface (`Target`: what it is, what it orbits), so a vessel can be one later.
+  - Orbits are compared about the body the target orbits, and only while the craft is around that same body. Elsewhere
+    (Mars from low Earth orbit, the Moon from an orbit around it, the Sun, an escape's period) the readouts give the
+    reason instead of a number.
+  - "At launch" is the angle between the launch plane (`launchPlane`, as in the Launch window) and the target's orbital
+    plane at orbit insertion. It comes from the plan, so it follows liftoff and azimuth before the new flight is there.
+  - The passes are the replay's own events; the AN / DN times are the crossings marked on the map. With a target the
+    markers are against its plane; the plane chosen in the Map window is then the Orbit window's alone.
 - **Locked labels** (`locks.ts` pure, `lock-labels.ts` DOM; #224): a right click on an event or AN / DN marker (on a Mac also a
   two-finger click or Ctrl+click), "Lock label" in its popup, or L on the selected event or a focused row in Events pins its label
   to the screen. It never hides, stays put whatever the camera, the clock or the orbit does, and an arrow points at the

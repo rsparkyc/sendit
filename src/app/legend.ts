@@ -54,6 +54,7 @@ export class MapLegend {
       line('lg-diamond', MAP.closest, 'Closest approach to a target'),
       line('lg-diamond lg-bold', MAP.failure, 'Failure (impact, atmosphere)'),
       line('lg-tri', MAP.planeNode, 'AN ▲ / DN ▼ plane crossing'),
+      line('lg-glyph', MAP.planeNode, 'Target (brighter orbit line; AN / DN are against its plane)', '⛶'),
       line('lg-square', MAP.site, 'Launch site (selected: ringed)'),
       line('lg-line lg-faint', '#9fc6ff', 'Body orbits: thin, in the body’s color'),
       // The timeline above the scrubber uses the same shapes and colors (hover or tap a mark for what and when).
