@@ -75,7 +75,9 @@ test('Reset plan asks in a modal: Cancel, Escape and the backdrop keep the plan,
 test('the flight stands still while the question is open, and goes on after a no', async ({ page }) => {
   await planned(page);
   const now = async () => (await state(page)).now ?? 0;
-  await page.evaluate(() => (window as any).sendit.store.set({ paused: false }));
+  // In real time (warp 1x) the burn is over half an hour ahead: however slow the runner, the flight cannot reach it
+  // and stop there by itself, so what holds the clock below is the question.
+  await page.evaluate(() => (window as any).sendit.store.set({ paused: false, warpIndex: 0 }));
   const t0 = await now();
   await expect.poll(now).toBeGreaterThan(t0);
   await reset(page).click();
