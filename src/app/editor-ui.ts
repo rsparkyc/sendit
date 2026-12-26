@@ -16,6 +16,7 @@ import { bestEstimate, spreadOf } from './ahead';
 import { KNOWN, allKnown, openShare } from './tracking';
 import { SPREAD_HINT, TRACKING_HINT, spreadText } from './tracking-view';
 import { burnsDone, burnsIgnited, earliestIgnition, flightOver, nowMet, progressKey, verdict } from './flight';
+import { ask, showShareLink } from './ask-dialog';
 import { el, esc, fillBodySelect, formatMet, parseDuration, section, setSummary, setText, setValue } from './dom';
 import { setTimeEl, timeEl, timeHtml, hydrateTimes } from './time-el';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
@@ -162,18 +163,20 @@ export class MissionPanel {
       }
       group.append(el('option', { value: m.id, textContent: m.title }));
     }
-    const choose = (sel: HTMLSelectElement, current: (m: MissionEntry) => string) => {
+    const choose = async (sel: HTMLSelectElement, current: (m: MissionEntry) => string) => {
+      const wanted = sel.value;
       const now = missionById(ctx.store.get().missionId) ?? MISSIONS[0];
-      if (ctx.store.get().plan.burns.length > 0 && !now.historical && !confirm('Start this mission with a fresh plan? The current plan stays in its share link only.')) {
-        sel.value = current(now);
-        return;
+      if (ctx.store.get().plan.burns.length > 0 && !now.historical) {
+        sel.value = current(now); // the mission still flown, while the question is open and after a no
+        if (!(await ask({ title: `Start “${missionById(wanted)?.title ?? wanted}” with a fresh plan?`, text: 'The current plan stays in its share link only.', action: 'Start mission', opener: sel }))) return;
+        sel.value = wanted; // render() leaves a focused control alone
       }
-      ctx.editor.selectMission(sel.value);
+      ctx.editor.selectMission(wanted);
     };
-    this.sel.onchange = () => choose(this.sel, (m) => m.mission);
-    this.variant.onchange = () => choose(this.variant, (m) => m.id);
-    this.resetBtn.onclick = () => {
-      if (confirm('Discard the current plan?')) ctx.editor.selectMission(ctx.store.get().missionId);
+    this.sel.onchange = () => void choose(this.sel, (m) => m.mission);
+    this.variant.onchange = () => void choose(this.variant, (m) => m.id);
+    this.resetBtn.onclick = async () => {
+      if (await ask({ title: 'Discard the current plan?', text: 'The mission starts over. The current plan stays in its share link only.', action: 'Discard plan', opener: this.resetBtn })) ctx.editor.selectMission(ctx.store.get().missionId);
     };
     this.root = section('Mission', 'mission', this.notice, this.sel, this.variant, this.objectives, this.rules, this.score, submit, keptFold('mission-briefing', 'Briefing', true, this.blurb), this.scoring);
     ctx.store.subscribe((s, p) => this.render(s, p));
@@ -1443,7 +1446,7 @@ export class ResultsPanel {
         await navigator.clipboard.writeText(url);
         copy.textContent = 'Copied';
       } catch {
-        prompt('Share link', url);
+        await showShareLink(url, copy);
       }
       setTimeout(() => (copy.textContent = 'Copy share link'), 1500);
     };

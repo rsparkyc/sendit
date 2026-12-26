@@ -23,7 +23,6 @@ function watch(page: Page): void {
     if (m.type() === 'error' && !/GL Driver Message|GPU stall/.test(m.text())) errors.push(m.text());
   });
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('dialog', (d) => void d.accept());
 }
 
 async function settled(page: Page): Promise<string> {

@@ -72,6 +72,7 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
 - **One kind of window:** `layout.addWindow`, with `window.css`'s variables and `ui-` controls, and a button in
   `tools.ts`. Long tails go in a fold (`keptFold`, `panelFold`) that says on its line what is in it. Selecting
   something on the map opens no window.
+- **No native `confirm` / `alert` / `prompt`:** ask in a modal with `ask` (`ask-dialog.ts`); `native-dialogs.test.ts` checks.
 - **One list of numbers:** what the app shows about the flight comes from the readouts registry (`readouts.ts`).
   A new feature adds readouts there rather than a new panel.
 - **One control for a point in time:** `TimeField` (`time-field.ts`), never a text box or a browser date input of its
