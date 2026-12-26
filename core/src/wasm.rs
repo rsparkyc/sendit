@@ -976,6 +976,7 @@ pub extern "C" fn lab_replay(ptr: *const u8, len: usize) -> u32 {
     let k = lab::Case { label: String::new(), hp: f(1) * 1e3, ha: f(1) * 1e3, inc: 60.0, node: 40.0, argp: 0.0, nu: 0.0, days: f(3) };
     let r = lab::time_replay(l, "moon", &k, 852984000.0, f(2), f(4) as u64, &mut || unsafe { lab_now() });
     LAB_SECONDS.with(|s| s.set(r.1));
+    REPORT.with(|p| *p.borrow_mut() = r.5.clone());
     r.0 as u32
 }
 #[cfg(feature = "lab")]

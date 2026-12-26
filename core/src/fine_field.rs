@@ -234,10 +234,16 @@ mod tests {
     use super::*;
     use crate::gravity::HarmonicField;
 
-    /// Against the unnormalized Cunningham recursion, degree 12 with made-up coefficients, poles included.
+    /// Against the unnormalized Cunningham recursion, with made-up coefficients, poles included.
     #[test]
     fn agrees_with_cunningham() {
-        let (n_max, radius) = (12u32, 1738e3);
+        for n_max in [2, 4, 12, 50, 80] {
+            compare(n_max);
+        }
+    }
+
+    fn compare(n_max: u32) {
+        let radius = 1738e3;
         let mut seed = 7u64;
         let mut rnd = || {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
@@ -271,7 +277,7 @@ mod tests {
             old.add(4.9e12, v[0], v[1], v[2], &mut a, 1.0);
             new.add(4.9e12, v[0], v[1], v[2], &mut b);
             for j in 0..3 {
-                assert!((a[j] - b[j]).abs() < 1e-13 * 4.9e12 / (r * r), "{i} {j}: {a:?} {b:?}");
+                assert!((a[j] - b[j]).abs() < 1e-13 * 4.9e12 / (r * r), "degree {n_max}, {i} {j}: {a:?} {b:?}");
             }
         }
     }

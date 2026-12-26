@@ -266,7 +266,7 @@ pub fn coast_plan(d: &crate::mission::mdata::MissionData, center: &str, state: [
 }
 
 /// The replay's steps and time (s) on such a coast, chunks warm, within `max_steps`.
-pub fn time_replay(l: Lab, center: &str, k: &Case, t0: f64, rtol: f64, max_steps: u64, now: &mut dyn FnMut() -> f64) -> (u64, f64, usize, f64, &'static str) {
+pub fn time_replay(l: Lab, center: &str, k: &Case, t0: f64, rtol: f64, max_steps: u64, now: &mut dyn FnMut() -> f64) -> (u64, f64, usize, f64, &'static str, String) {
     use crate::mission::{mdata::MissionData, replay};
     let d = MissionData::parse(crate::data::MISSION_JSON);
     let mut l = l;
@@ -288,5 +288,24 @@ pub fn time_replay(l: Lab, center: &str, k: &Case, t0: f64, rtol: f64, max_steps
     let a = now();
     let r = replay::replay(&p, &mut world, &o, None, None);
     let b = now();
-    (r.steps, b - a, r.events.len(), (r.final_t - t0) / 86400.0, r.outcome)
+    (r.steps, b - a, r.events.len(), (r.final_t - t0) / 86400.0, r.outcome, r.digest)
+}
+
+/// The same coefficients in the unnormalized recursion the core already has (gravity.rs), for comparison.
+pub fn cunningham(c: &Coefficients, n_max: u32) -> crate::gravity::HarmonicField {
+    let mut jn = vec![0.0; n_max as usize - 1];
+    let mut tess = vec![];
+    for t in c.terms.iter().filter(|t| t.n <= n_max && (t.n, t.m) != (2, 0)) {
+        // Square roots factor by factor: 1 / (n + m)! itself underflows from n + m = 171.
+        let mut k = ((2 * t.n + 1) as f64 * if t.m == 0 { 1.0 } else { 2.0 }).sqrt();
+        for j in t.n - t.m + 1..=t.n + t.m {
+            k /= (j as f64).sqrt();
+        }
+        if t.m == 0 {
+            jn[t.n as usize - 2] = -t.c * k;
+        } else {
+            tess.push((t.n, t.m, t.c * k, t.s * k));
+        }
+    }
+    crate::gravity::HarmonicField::new(&jn, &tess, c.radius)
 }
