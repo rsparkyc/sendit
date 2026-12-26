@@ -357,6 +357,6 @@ test('the ship all but standing still over the ground says where, and how it dri
   const label = page.locator('.label[data-key="sc"] .text');
   await expect(label).toHaveText(/^Spacecraft over \d+\.\d° [EW], drifting \d+\.\d° a day west( \+\d+)?$/); // (+: its events, in the same place)
   await openWindow(page, 'orbit');
-  await expect(windowOf(page, 'orbit').locator('[data-readout="gdrift"]')).toContainText(/° a day west/);
+  await expect(windowOf(page, 'orbit')).toContainText(/Drift over the ground\s*\d+\.\d° a day west/);
   await page.screenshot({ path: `${SHOTS}/14-ship-slot.png` });
 });
