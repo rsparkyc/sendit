@@ -24,12 +24,29 @@ function writer(e: HTMLElement): (html: string) => void {
   };
 }
 
+/** Same for an element that holds one drawing: the <svg> itself stays, and only what is in it is replaced. */
+function drawer(e: HTMLElement): (svg: string) => void {
+  let was = '', tag = '';
+  return (svg) => {
+    if (svg === was) return;
+    was = svg;
+    const at = svg.indexOf('>') + 1;
+    const root = e.firstElementChild;
+    if (!root) e.innerHTML = svg;
+    else {
+      if (svg.slice(0, at) !== tag) for (const [, name, value] of svg.slice(0, at).matchAll(/([\w-]+)="([^"]*)"/g)) if (name !== 'xmlns') root.setAttribute(name, value);
+      root.innerHTML = svg.slice(at, svg.lastIndexOf('<'));
+    }
+    tag = svg.slice(0, at);
+  };
+}
+
 /** The top-down map of the whole chain, as big as the page lets it be. */
 export class ChainMap {
   private readonly pic = el('div', { className: 'pl-map-pic' });
   private readonly note = el('div', { className: 'pl-map-note', role: 'status' });
   readonly root = el('div', { className: 'pl-map' }, this.pic, this.note);
-  private readonly write = writer(this.pic);
+  private readonly write = drawer(this.pic);
   private readonly memo: SceneMemo = new Map();
   private last: { p: ChainPicture; active: number } | null = null;
   /** Bodies the scale is for, and the scale: it moves in steps, so a drag does not make the map breathe. */
@@ -86,7 +103,7 @@ export class PassView {
     const fold = keptFold(`chain-pass-${this.stop}-${end}`, 'Numbers', false, numbers);
     const root = el('div', { className: 'pl-flyby-card', dataset: { body: this.body, stop: String(this.stop), end, verdict: 'none' } }, title, pic, text, fold);
     const head = writer(title);
-    this.cards.push({ root, fold, write: [(day) => head(`${end === 'to' ? 'To' : 'From'} ${this.stop}. ${esc(this.name)}${day}`), writer(pic), writer(text), writer(numbers)] });
+    this.cards.push({ root, fold, write: [(day) => head(`${end === 'to' ? 'To' : 'From'} ${this.stop}. ${esc(this.name)}${day}`), drawer(pic), writer(text), writer(numbers)] });
     return root;
   }
 
@@ -97,14 +114,14 @@ export class PassView {
   update(r: ChainResult | null, t: number, why: string): void {
     const i = this.stop - 2;
     const f = r?.flybys[i] ?? null;
-    const day = `, <span>${fmtDay(t)}</span>`;
+    const day = `<span>,</span> <span>${fmtDay(t)}</span>`;
     for (const c of this.cards) c.root.classList.toggle('waiting', !f);
     if (!f) {
       if (this.was === '') this.show('none', day, flybySvg(null, this.mu, this.body, this.name), '', '', '');
       for (const c of this.cards) {
         c.root.dataset.verdict = 'none';
         c.write[0](day);
-        c.write[2](`<div>${esc(why)}</div>`);
+        c.write[2](`${this.named(day)}<div>${esc(why)}</div>`);
       }
       this.was = 'waiting';
       return;
@@ -141,10 +158,15 @@ export class PassView {
     this.show(v, day, svg, text, numbers, `turn ${turn}, max ${most}`);
   }
 
+  /** Whose text it is: shown where that is not right by the picture (planner.css .pl-passes.two). */
+  private named(day: string): string {
+    return `<div class="pl-pass-name">${this.stop}. ${esc(this.name)}${day}</div>`;
+  }
+
   private show(v: string, day: string, svg: string, text: string, numbers: string, note: string): void {
     for (const c of this.cards) {
       c.root.dataset.verdict = v;
-      [day, svg, text, numbers].forEach((html, k) => c.write[k](html));
+      [day, svg, this.named(day) + text, numbers].forEach((html, k) => c.write[k](html));
       foldNote(c.fold, note);
     }
   }

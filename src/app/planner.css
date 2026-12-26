@@ -162,6 +162,7 @@
 .pl-crank-out { min-width: 6.5em; font-variant-numeric: tabular-nums; }
 .pl-flyby-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px var(--sp-2); align-content: start; }
 .pl-flyby-card > .pl-card-title > span { white-space: nowrap; }
+.pl-pass-name { display: none; font-weight: 600; }
 /* Room for the longest verdict: nothing under it moves when it changes. */
 .pl-pass-text { min-height: 84px; line-height: 1.4; font-variant-numeric: tabular-nums; }
 /* A leg's only pass: the picture beside its text. */
@@ -171,11 +172,12 @@
   .pl-pass-text { min-height: 118px; }
   .pl-passes .pl-flyby-card:not(:only-child) > .pl-card-title { min-height: 2.8em; }
 }
+.pl-pass-pic { aspect-ratio: 4 / 3; }
 .pl-flyby-svg { display: block; width: 100%; height: auto; }
-/* The whole chain from above, over the part that scrolls. */
+/* The whole chain from above, over the part that scrolls. It gives way until a whole plot (the smallest: 250 px) fits under it. */
 .pl-chain { container-type: size; }
 .pl-chain-main { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
-.pl-map { position: relative; flex: 0 0 clamp(120px, 35cqh, 340px); background: #0b0f18; border-bottom: 1px solid var(--edge); }
+.pl-map { position: relative; flex: 0 0 clamp(120px, min(35cqh, 100% - 252px), 340px); background: #0b0f18; border-bottom: 1px solid var(--edge); }
 .pl-map-pic { position: absolute; inset: 0; }
 .pl-map-pic > svg { display: block; }
 .pl-map-note { position: absolute; inset: auto 0 var(--sp-2); text-align: center; font-size: var(--fs-small); color: var(--text); }
@@ -198,6 +200,15 @@
   .pl-legplot-card > .pl-passes { grid-area: 1 / 2 / -1; align-self: start; position: sticky; top: 0; grid-template-columns: minmax(0, 220px); }
   .pl-flyby-card:only-child { grid-template-columns: minmax(0, 1fr); }
   .pl-pass-text { min-height: 118px; }
+}
+/* Two passes in that narrow column: both pictures first, so that both are in view with the plot, then the text of each. */
+@container (min-width: 440px) and (max-width: 689.98px) {
+  .pl-passes.two { grid-template-columns: minmax(0, 140px); row-gap: 2px; }
+  .two > .pl-flyby-card { display: contents; }
+  .two .pl-card-title > span { display: none; }
+  .two :is(.pl-pass-text, .ui-fold) { order: 1; }
+  .two .pl-pass-text { min-height: 135px; margin-top: var(--sp-1); }
+  .two .pl-pass-name { display: block; }
 }
 @container (min-width: 690px) {
   .pl-legplot-card { --plot-w: clamp(276px, 65cqh - 62px, 480px); }

@@ -521,6 +521,17 @@ test('flyby chain: the passes and the pinned map follow a drag as it goes, at a 
   await pl.getByRole('slider', { name: /^Leg 3 dot/ }).focus();
   await page.keyboard.press('ArrowUp');
   await expect.poll(async () => (await shown()).passes['3 from'].line).not.toBe(before.passes['3 from'].line);
+  // At this size a leg between two flybys has its plotting area and both its passes in view at once, right under the map.
+  await pl.locator('.pl-legplot-card[data-leg="2"]').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  const seen = await pl.evaluate((root) => {
+    const pane = root.querySelector('.pl-chain .pl-scroll')!.getBoundingClientRect();
+    const part = (top: number, bottom: number) => (Math.min(bottom, pane.bottom) - Math.max(top, pane.top)) / (bottom - top);
+    const leg = root.querySelector('.pl-legplot-card[data-leg="2"]')!;
+    const cv = leg.querySelector('.pl-canvas')!.getBoundingClientRect();
+    return { plot: part(cv.top + 8, cv.bottom - 36), passes: [...leg.querySelectorAll('.pl-pass-pic')].map((e) => { const r = e.getBoundingClientRect(); return part(r.top, r.bottom); }) };
+  });
+  expect(seen.passes.length).toBe(2);
+  for (const v of [seen.plot, ...seen.passes]) expect(v, JSON.stringify(seen)).toBeGreaterThan(0.85);
   // The map is over the part that scrolls, all of it in view, wherever that is scrolled to.
   const map = pl.locator('svg.pl-chain-map');
   const place = (await map.boundingBox())!;
@@ -635,7 +646,7 @@ test('flyby chain: square plots, one stop and one leg per row and no body name c
       stops: [...root.querySelectorAll('.pl-stop')].map((c) => { const { left, right, top, bottom } = c.getBoundingClientRect(); return { left, right, top, bottom }; }),
       legs: [...root.querySelectorAll('.pl-legplot-card')].map((c) => { const { left, top, bottom } = c.getBoundingClientRect(); return { left, top, bottom }; }),
       // Of each leg with two: the plot, and the passes at its start and its end.
-      passes: [...root.querySelectorAll('.pl-legplot-card')].map((c) => [c.querySelector('.pl-plot')!, ...c.querySelectorAll('.pl-flyby-card')].map((e) => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom }; })).filter((r) => r.length === 3),
+      passes: [...root.querySelectorAll('.pl-legplot-card')].map((c) => [c.querySelector('.pl-plot')!, ...c.querySelectorAll('.pl-pass-pic')].map((e) => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom }; })).filter((r) => r.length === 3),
       map: root.querySelector('.pl-map')!.getBoundingClientRect().height / root.querySelector('.pl-chain')!.getBoundingClientRect().height,
       // Where each row's picker and date start.
       columns: ['.pl-stop select', '.pl-stop-date'].map((q) => new Set([...root.querySelectorAll(q)].map((c) => Math.round(c.getBoundingClientRect().left))).size),

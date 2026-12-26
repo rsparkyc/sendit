@@ -556,7 +556,7 @@ export class ChainEditor {
   /** Leg i's panel (1-based): its plot with the dot's dates under it, the passes at its ends (or the launch), and its settings. */
   private legPanel(i: number): Panel {
     const ends = [this.passes.get(i - 1)?.card('from'), this.passes.get(i)?.card('to')].filter((c) => !!c);
-    const passes = ends.length > 0 && el('div', { className: 'pl-passes' }, ...ends);
+    const passes = ends.length > 0 && el('div', { className: `pl-passes${ends.length > 1 ? ' two' : ''}` }, ...ends);
     const info = el('div', { className: 'pl-leg-info' });
     const head = el('div', { className: 'pl-leg-head' }, el('div', { className: 'pl-card-title', textContent: `Leg ${i}: ${nameOf(this.stops[i - 1].id)} to ${nameOf(this.stops[i].id)}` }));
     const root = el('div', { className: 'pl-legplot-card', dataset: { leg: String(i), kind: this.legs[i - 1].resonance ? 'resonant' : 'plot' } }, head);
@@ -876,6 +876,7 @@ export class ChainEditor {
     if (this.timing.since === 0) this.timing.since = performance.now();
     if (this.queued || !this.visible) return;
     this.queued = true;
+    this.legsBox.dataset.state = 'busy';
     requestAnimationFrame(() => {
       this.queued = false;
       if (this.visible) this.frame();
@@ -902,7 +903,7 @@ export class ChainEditor {
   private summary(r: ChainResult | null, dot: { total: number; flyable: boolean }): void {
     const cap = Number(this.budget.value);
     const html = !r ? '<span>Loading planet positions…</span>' : !Number.isFinite(dot.total) ? '<b class="bad">No transfer for these dates</b>'
-      : `<span>Whole chain</span> <b>${kms(dot.total)}</b> <span>${dot.total <= cap * 1e3 ? 'within' : 'over'} the ${cap.toFixed(1)} km/s budget${this.stops.length > 2 ? dot.flyable ? '' : ', <span class="warnc">a flyby is too low</span>' : ''}</span>`;
+      : `<span>Whole chain</span> <b>${kms(dot.total)}</b> <span>${dot.total <= cap * 1e3 ? 'within' : 'over'} the ${cap.toFixed(1)} km/s budget${this.stops.length > 2 ? dot.flyable ? '' : ', <span class="warnc">flyby too low</span>' : ''}</span>`;
     if (this.sum.dataset.html !== html) this.sum.innerHTML = this.sum.dataset.html = html;
   }
 
