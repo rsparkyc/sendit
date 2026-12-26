@@ -24,6 +24,7 @@ export const MOUSE: Rows = [
   ['Hover a timeline mark', 'Says what it is and when; click it to move the time cursor there'],
   ['A Δv in the Burn window', 'Drag its name sideways to tune it. − and + go by the step you choose (Fine, Medium, Coarse), with Shift by the largest and with Alt by the smallest. The arrow keys and the wheel do the same in the field you are typing in'],
   ['A time or a date, anywhere', 'Click the part to change (day, hour, minute…): − and +, Arrow Up / Down, the wheel and dragging its name sideways step that part, with Shift by ten. Arrow Left / Right go to the next part. Or type: over that part, or select all for a whole time. The calendar button picks a day and keeps the time of day; a click on MET, UTC or TDB switches every time in the app'],
+  ['A length of time, as the flight’s duration', 'Works the same, part by part (days, hours, minutes). Typed, a number alone is days; “2d 4h”, “36h” and “01:30:00” work too'],
   ['Wheel over a planner plot', 'Scrolls the planner; with Ctrl or ⌘ held, or a pinch, it zooms the plot about the pointer'],
   ['Drag on a planner plot', 'Zooms to a box; on the dot it moves the dot; with Ctrl (⌘ on a Mac) or Shift held it moves the plot along'],
 ];

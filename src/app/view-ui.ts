@@ -3,16 +3,14 @@
  * times, how much of the flight path is drawn, the bodies' orbit lines, the
  * ascending / descending nodes and Lagrange points, and the reference
  * geometry; each group a fold that says on its line what is set. Display
- * settings persist (view-settings.ts). `flightLength` (the plan's duration,
- * replayed and scored: an ordinary plan edit) goes to the Launch window.
+ * settings persist (view-settings.ts).
  */
 import { el, groupParent, section, setText, setValue } from './dom';
+import { DurationField } from './duration-field';
 import { keptFold } from './folds';
 import { foldNote } from './planner-widgets';
-import { missionById } from './missions';
 import { BODIES } from './physics';
 import type { AppState, Store } from './store';
-import type { Editor } from './editor';
 import { DAY } from './time';
 import { onDistanceMode, setDistanceMode } from './units';
 import { onTimeMode, setTimeMode, timeMode } from './timefmt';
@@ -21,16 +19,11 @@ import { saveViewSettings, type DrawSpan, type ViewSettings } from './view-setti
 
 export class ViewOptions {
   readonly root: HTMLElement;
-  /** The flight's length: steps, and the mission's maximum. */
-  readonly flightLength: HTMLElement;
-  private readonly durText = el('span', { className: 'dur-text' });
-  private readonly durNote = el('div', { className: 'hint dur-note' });
-  private readonly daysRow: HTMLElement;
+  private readonly drawn: DurationField;
   private readonly nodeSummary = el('div', { className: 'hint node-summary' });
 
   constructor(
     private readonly store: Store<AppState>,
-    private readonly editor: Editor,
     readonly settings: ViewSettings,
     private readonly changed: () => void,
   ) {
@@ -49,41 +42,20 @@ export class ViewOptions {
       s.span = span.value as DrawSpan;
       commit();
     };
-    const days = el('input', { type: 'text', inputMode: 'decimal', className: 'num', title: 'Days drawn after the last burn', value: String(s.spanDays) });
-    days.onchange = () => {
-      const v = Number(days.value);
-      if (Number.isFinite(v) && v > 0) {
-        s.spanDays = v;
+    this.drawn = new DurationField({
+      label: 'Drawn for', name: 'Time drawn after the last burn', precision: 'minute', part: 'hour',
+      limits: () => [60, Infinity],
+      set: (t) => {
+        s.spanDays = t / DAY;
         commit();
-      }
-    };
-    this.daysRow = el('label', { className: 'frow' }, el('span', { textContent: 'Days' }), days);
+      },
+    });
     const bright = el('input', { type: 'checkbox', id: 'show-all-revs' });
     bright.checked = s.brightAll;
     bright.onchange = () => {
       s.brightAll = bright.checked;
       commit();
     };
-    // Flight length.
-    const b = (t: string, title: string, f: () => void) => {
-      const x = el('button', { className: 'btn small', type: 'button', textContent: t, title });
-      x.setAttribute('aria-label', title);
-      x.onclick = f;
-      return x;
-    };
-    const setDur = (d: number) => {
-      const max = this.maxDuration();
-      const v = Math.max(3600, Math.min(max ?? Infinity, d));
-      if (Number.isFinite(v)) editor.setDuration(Math.round(v));
-    };
-    const dur = () => store.get().plan.duration;
-    const durRow = el('div', { className: 'dur-row' },
-      b('÷2', 'Halve the flight length', () => setDur(dur() / 2)),
-      b('−1 d', 'Flight length −1 day', () => setDur(dur() - DAY)),
-      this.durText,
-      b('+1 d', 'Flight length +1 day', () => setDur(dur() + DAY)),
-      b('×2', 'Double the flight length', () => setDur(dur() * 2)),
-      b('Max', 'Flight length: the mission maximum', () => { const m = this.maxDuration(); if (m) setDur(m); }));
     // Nodes.
     const nodes = el('input', { type: 'checkbox', id: 'show-plane-nodes' });
     nodes.checked = s.showNodes;
@@ -165,10 +137,9 @@ export class ViewOptions {
     };
     const check = (c: HTMLElement, text: string, title = '') => el('label', { className: 'check', title }, c, ` ${text}`);
     const row = (text: string, c: HTMLElement) => el('label', { className: 'frow' }, el('span', { textContent: text }), c);
-    this.flightLength = el('div', { className: 'flight-length' }, durRow, this.durNote);
     this.folds = {
       units: keptFold('map-units', 'Distances and times', true, row('Distances', dist), row('Times', tm)),
-      path: keptFold('map-path', 'Flight path', false, row('After last burn', span), this.daysRow, this.spanNote, check(bright, 'Every revolution bright (else only the one at the cursor)')),
+      path: keptFold('map-path', 'Flight path', false, row('After last burn', span), this.drawn.root, this.spanNote, check(bright, 'Every revolution bright (else only the one at the cursor)')),
       points: keptFold('map-points', 'Nodes and Lagrange points', false, check(nodes, 'Mark ascending and descending nodes'), row('Relative to', plane), this.nodeSummary, row('Lagrange', lag)),
       geometry: keptFold('map-geometry', 'Axes and planes', false, row('Body', ob),
         chk('show-axis', 'showAxis', 'Rotation axis (red north, blue south)'),
@@ -296,21 +267,13 @@ export class ViewOptions {
     setText(this.nodeSummary, text);
   }
 
-  maxDuration(): number | null {
-    const def = missionById(this.store.get().missionId)?.def;
-    return def?.maxDuration ?? null;
-  }
-
   private sync(): void {
-    const st = this.store.get();
-    this.daysRow.hidden = this.settings.span !== 'time';
     const v = this.settings;
+    this.drawn.root.hidden = v.span !== 'time';
+    this.drawn.setValue(v.spanDays * DAY);
     foldNote(this.folds.units, `${v.distances === 'alt' ? 'Altitude' : 'Radius'}, ${{ met: 'T+', utc: 'UTC', tdb: 'TDB' }[v.timeMode]}`);
-    foldNote(this.folds.path, { auto: 'Auto', rev1: '1 revolution', rev3: '3 revolutions', time: `${v.spanDays} d`, all: 'Everything' }[v.span] + (v.brightAll ? ', all bright' : ''));
+    foldNote(this.folds.path, { auto: 'Auto', rev1: '1 revolution', rev3: '3 revolutions', time: `${+v.spanDays.toFixed(2)} d`, all: 'Everything' }[v.span] + (v.brightAll ? ', all bright' : ''));
     foldNote(this.folds.points, [v.showNodes ? 'AN / DN' : 'No AN / DN', v.lagrange === 'off' ? '' : 'L1–L5'].filter(Boolean).join(', '));
     foldNote(this.folds.geometry, [v.showAxis && 'axis', v.showEquator && 'equator', v.showTargetPlane && 'node plane'].filter(Boolean).join(', ') || 'None drawn');
-    const max = this.maxDuration();
-    setText(this.durText, `${(st.plan.duration / DAY).toFixed(2)} d${max ? ` / ${(max / DAY).toFixed(1)} max` : ''}`);
-    setText(this.durNote, max ? 'Capped by the mission maximum. An objective that needs time in orbit needs the flight to run long enough.' : 'Sandbox: no limit (long flights take longer to replay).');
   }
 }

@@ -32,6 +32,7 @@ import { assetChunkRange, BODIES, BODY_DATA, type Ephemeris } from './physics';
 import { ChainSolver, dayTime, dropBadResonances, GridJob, lineFlyby, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ChainResult, type ChainSpec, type GridWindow, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes } from './planning-layer';
 import type { FromPlanner } from './protocol';
 import { stopDrag } from './stop-drag';
+import { DurationField } from './duration-field';
 import { DAY } from './time';
 import { TimeField } from './time-field';
 import { DAY_SLACK, dayAt, dayStart, fmtDay } from './timefmt';
@@ -73,6 +74,8 @@ const MIN_TOF = MIN_TOF_DAYS * DAY;
 const FRAME_MS = 10;
 /** Ephemeris kept around the dates the plots need, s, so that a drag seldom waits for more. */
 const COVER_MARGIN = 200 * DAY;
+/** The least and the most Search dates can cover either way, days. */
+const SEARCH_DAYS = [10, 365] as const;
 /** Zooming a plot: narrowest range (cells are whole days) and widest, days, and how long the axes rest before planet positions are loaded for them, ms. */
 const NARROWEST = 21;
 const WIDEST = 24 * (NX - 1);
@@ -154,8 +157,17 @@ export class ChainEditor {
   private readonly status = el('div', { className: 'hint pl-chain-status', role: 'status' });
   private readonly budget = el('input', { type: 'range', className: 'pl-range', min: '1', max: '30', step: '0.1', value: '10', title: 'Δv budget, km/s' });
   private readonly budgetOut = el('span', { className: 'pl-budget-out' });
-  private readonly win = el('input', { type: 'range', className: 'pl-range', min: '10', max: '365', step: '5', value: '60', title: 'Range Search dates covers, ± days (around the departure date, and around the Hohmann time for a leg)' });
-  private readonly winOut = el('span', { className: 'pl-budget-out' });
+  /** How far either way Search dates looks, days. */
+  private searchDays = 60;
+  private readonly win = new DurationField({
+    label: 'Search range', name: 'Range Search dates covers', sign: '± ', precision: 'day', part: 'day',
+    limits: () => [SEARCH_DAYS[0] * DAY, SEARCH_DAYS[1] * DAY],
+    set: (t) => {
+      this.searchDays = Math.round(t / DAY);
+      this.win.setValue(this.searchDays * DAY);
+      this.settingsNote();
+    },
+  });
   private readonly key = el('div', { className: 'pl-plot-key' });
   private readonly legsBox = el('div', { className: 'pl-legplots' });
   private readonly undoBtn = btn('Undo', () => this.undo(), '', 'Undo the last change to the chain');
@@ -227,11 +239,7 @@ export class ChainEditor {
       if (this.last) this.render(this.last);
       this.draw();
     };
-    this.win.oninput = () => {
-      this.winOut.textContent = `± ${this.win.value} days`;
-      this.settingsNote();
-    };
-    this.winOut.textContent = `± ${this.win.value} days`;
+    this.win.setValue(this.searchDays * DAY);
     const choice = <T extends string>(label: string, all: readonly (readonly [T, string])[], get: () => T, set: (v: T) => void) => {
       const bs = all.map(([v, text]) => {
         const b = btn(text, () => {
@@ -263,7 +271,7 @@ export class ChainEditor {
     this.settings.append(
       el('label', { className: 'pl-field' }, el('span', { textContent: 'Δv budget (total of all burns)' }), el('div', { className: 'pl-slider-row' }, this.budget, this.budgetOut)),
       el('div', { className: 'pl-row' }, mode.box, zoom.box),
-      el('label', { className: 'pl-field' }, el('span', { textContent: 'Search range (departure date, flight time around Hohmann)' }), el('div', { className: 'pl-slider-row' }, this.win, this.winOut)),
+      el('div', { className: 'pl-days' }, this.win.root, el('div', { className: 'hint', textContent: 'Either way of the departure date, and of the Hohmann flight time of each leg' })),
       el('div', { className: 'pl-row' },
         btn('Check these dates', () => this.request(true)),
         btn('Snap to budget', () => this.snap(), '', 'Snap to budget: move to the nearest dates within the Δv budget in any of the plots')));
@@ -808,7 +816,7 @@ export class ChainEditor {
   }
 
   private settingsNote(): void {
-    foldNote(this.settings, `${Number(this.budget.value).toFixed(1)} km/s, search ± ${this.win.value} days`);
+    foldNote(this.settings, `${Number(this.budget.value).toFixed(1)} km/s, search ± ${this.searchDays} days`);
   }
 
   /** Move to the dates nearest to a plot's dot that are within the budget and flyable. */
@@ -1215,7 +1223,7 @@ export class ChainEditor {
   }
 
   private async search(): Promise<void> {
-    const { job, span } = this.job(Number(this.win.value));
+    const { job, span } = this.job(this.searchDays);
     this.status.textContent = 'Searching dates…';
     this.searching = true;
     this.pending = null;

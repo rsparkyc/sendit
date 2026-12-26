@@ -283,8 +283,9 @@ export class Editor {
     this.commit(withStateStart(this.plan, center, epoch, state), {}, key);
   }
 
-  setDuration(seconds: number): void {
-    this.commit({ ...this.plan, duration: seconds });
+  /** `key` coalesces a drag or a burst of steps into one undo step. */
+  setDuration(seconds: number, key: string | null = null): void {
+    this.commit({ ...this.plan, duration: seconds }, {}, key);
   }
 
   /** Change the spacecraft (sandbox only: a mission's spacecraft is fixed). */

@@ -396,8 +396,6 @@ canvas#view { cursor: grab; }
 canvas#view.grabbing { cursor: grabbing; }
 canvas#view.add-here { cursor: crosshair; }
 .too-short { margin-top: 4px; color: var(--warn); font-size: 12px; }
-.dur-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.dur-text { font-family: var(--mono); font-size: 12px; min-width: 7em; text-align: center; }
 .legend { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; }
 .legend .sw { font-weight: 700; }
 
