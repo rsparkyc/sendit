@@ -166,7 +166,7 @@ export function presetsFor(p: PresetPlace): Preset[] {
       { id: 'tundra', name: 'Tundra', about: 'a day long, lingering over the north of one longitude: at 63.4° its periapsis does not turn', choices: [LON] },
       { id: 'semi-sync', name: 'Semi-synchronous (GPS)', about: 'twice round for every turn of Earth, at 55°', choices: [] },
       { id: 'molniya', name: 'Molniya', about: 'half a day long, lingering over the north: at 63.4° its periapsis does not turn', choices: [] },
-      { id: 'graveyard', name: 'Graveyard', about: 'where geostationary satellites are retired to: 300 km above their orbit', choices: [] },
+      { id: 'graveyard', name: 'Graveyard', about: 'a little above geostationary, where satellites are retired to', choices: [] },
     ] : []),
   ];
   return all.filter((x) => presetOrbit(p, x.id, defaults(x)));
