@@ -22,9 +22,12 @@ pub mod dmath;
 pub mod dop853;
 mod dop853_coefficients;
 pub mod exact_math;
+pub mod fine_field;
 pub mod fixture;
 pub mod gravity;
 pub mod json;
+#[cfg(feature = "lab")]
+pub mod lunar_lab;
 pub mod mission;
 pub mod nbody;
 pub mod orientation;

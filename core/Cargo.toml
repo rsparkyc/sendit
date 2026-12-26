@@ -8,6 +8,13 @@ publish = false
 [lib]
 crate-type = ["rlib"] # the wasm cdylib is built with `cargo rustc --crate-type cdylib` (scripts/build.sh)
 
+[features]
+lab = [] # measurements only (src/lunar_lab.rs, issue #281)
+
+[[bin]]
+name = "lunar"
+required-features = ["lab"]
+
 [dependencies]
 
 [profile.release]

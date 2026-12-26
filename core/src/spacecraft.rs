@@ -7,6 +7,7 @@
 //! integrator stops exactly on every ignition, cutoff and depletion time.
 
 use crate::dop853::{Dop853, DopError, Rhs};
+use crate::fine_field::{FineField, FineSpec};
 use crate::gravity::{HarmonicField, TesseralTerm, ZonalSeries};
 use crate::orientation::{poles_at, BodyFrame, IauRotation, PoleTable, PrimeMeridianKind, POLE_NODE_SPACING};
 
@@ -82,6 +83,8 @@ pub struct BodyField {
     pub tesseral: Vec<TesseralTerm>,
     pub prime_meridian: PrimeMeridianKind,
     pub taper: Option<(f64, f64)>,
+    /// A field whose degree falls with distance, in place of the terms above J2 and `taper` (opt-in, #281).
+    pub fine: Option<FineSpec>,
     pub radius: f64,
     pub pole: [f64; 3],
     pub rotation: Option<IauRotation>,
@@ -112,6 +115,7 @@ pub struct ForceModel {
     z_f2: Vec<f64>,
     z_f4: Vec<f64>,
     z_field: Vec<Option<HarmonicField>>,
+    z_fine: Vec<Option<FineField>>,
     z_frame: Vec<Option<BodyFrame>>,
     z_kind: Vec<u8>,
     z_ti2: Vec<f64>,
@@ -128,7 +132,7 @@ impl ForceModel {
             gm: gm.to_vec(),
             rel_body: relativity,
             z_body: vec![], z_pole: vec![], z_tabs: vec![], z_tab_off: vec![], z_series: vec![], z_f2: vec![], z_f4: vec![],
-            z_field: vec![], z_frame: vec![], z_kind: vec![], z_ti2: vec![], z_to2: vec![], z_ti: vec![], z_tw: vec![],
+            z_field: vec![], z_fine: vec![], z_frame: vec![], z_kind: vec![], z_ti2: vec![], z_to2: vec![], z_ti: vec![], z_tw: vec![],
         };
         for (i, ob) in fields.iter().enumerate() {
             let Some(ob) = ob else { continue };
@@ -158,7 +162,16 @@ impl ForceModel {
             m.z_ti2.push(ti * ti);
             m.z_to2.push(to * to);
             m.z_tw.push(1.0 / (to - ti));
-            if !tess.is_empty() {
+            m.z_fine.push(ob.fine.as_ref().map(FineField::new));
+            if let Some(f) = &m.z_fine[q] {
+                m.z_to2[q] = f.reach2();
+                m.z_ti2[q] = f64::INFINITY; // each degree has its own taper
+                m.z_kind.push(4);
+                m.z_series.push(None);
+                m.z_field.push(None);
+                let rot = ob.rotation.clone().expect("a fine field needs a rotation model");
+                m.z_frame.push(Some(BodyFrame::new(rot, ob.prime_meridian, POLE_NODE_SPACING)));
+            } else if !tess.is_empty() {
                 m.z_kind.push(2);
                 m.z_series.push(None);
                 m.z_field.push(Some(HarmonicField::new(&hi, &tess, ob.radius)));
@@ -310,7 +323,11 @@ impl<E: Ephemeris> Rhs for Deriv<'_, E> {
                     fm.z_frame[q].as_mut().unwrap().matrix_with_pole(t, px, py, pz, &mut self.z_mat[mo..mo + 9]);
                     self.z_mat_t[q] = tb;
                 }
-                fm.z_field[q].as_mut().unwrap().add_icrf(gm[i], rx, ry, rz, &self.z_mat[mo..mo + 9], &mut field_acc, w);
+                if kind == 4 {
+                    fm.z_fine[q].as_mut().unwrap().add_icrf(gm[i], rx, ry, rz, &self.z_mat[mo..mo + 9], &mut field_acc);
+                } else {
+                    fm.z_field[q].as_mut().unwrap().add_icrf(gm[i], rx, ry, rz, &self.z_mat[mo..mo + 9], &mut field_acc, w);
+                }
             }
         }
         ax += field_acc[0];

@@ -173,6 +173,7 @@ impl World {
                             tesseral,
                             prime_meridian: if pmk == "earth-rotation-angle" { PrimeMeridianKind::EarthRotationAngle } else { PrimeMeridianKind::Iau },
                             taper: if has_taper { Some(tp) } else { None },
+                            fine: None,
                             radius,
                             pole,
                             rotation: None,

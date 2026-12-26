@@ -961,3 +961,32 @@ pub extern "C" fn sandbox_spheres() -> u32 {
     REPORT.with(|rep| *rep.borrow_mut() = text);
     0
 }
+
+/// Issue #281's timings (feature `lab`, never in a shipped build; core/scripts/lunar-wasm.mjs). The text is
+/// "config altitude_km rtol days max_steps": a replay of a coast at the Moon, chunks warm. Returns steps
+/// (lab_seconds: the time they took, by the host's `lab_now`). Needs add_file: the checkpoint asset, "coefficients".
+#[cfg(feature = "lab")]
+#[unsafe(no_mangle)]
+pub extern "C" fn lab_replay(ptr: *const u8, len: usize) -> u32 {
+    use crate::lunar_lab as lab;
+    let t: Vec<String> = text(ptr, len).split(' ').map(String::from).collect();
+    let f = |i: usize| t[i].parse::<f64>().unwrap();
+    let c = lab::parse_coefficients(std::str::from_utf8(&file("coefficients").unwrap()).unwrap());
+    let l = lab::lab(&file("checkpoints-1950-2100.bin").unwrap(), Some(&c), &t[0]);
+    let k = lab::Case { label: String::new(), hp: f(1) * 1e3, ha: f(1) * 1e3, inc: 60.0, node: 40.0, argp: 0.0, nu: 0.0, days: f(3) };
+    let r = lab::time_replay(l, "moon", &k, 852984000.0, f(2), f(4) as u64, &mut || unsafe { lab_now() });
+    LAB_SECONDS.with(|s| s.set(r.1));
+    r.0 as u32
+}
+#[cfg(feature = "lab")]
+thread_local!(static LAB_SECONDS: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) });
+#[cfg(feature = "lab")]
+#[unsafe(no_mangle)]
+pub extern "C" fn lab_seconds() -> f64 {
+    LAB_SECONDS.with(|s| s.get())
+}
+#[cfg(feature = "lab")]
+#[link(wasm_import_module = "env")]
+unsafe extern "C" {
+    fn lab_now() -> f64;
+}
