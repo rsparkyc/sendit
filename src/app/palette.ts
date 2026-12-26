@@ -32,7 +32,9 @@
  *               separations: teal ✂ with "S1 → S2"; plane AN / DN: violet
  *               triangles up / down; the target: four violet corners around it.
  *  Virtual      orbit and its craft: a thick dashed cyan line (no other line is dashed),
- *               a ring of the same color. Its handles are rounded squares: the
+ *               a ring of the same color. Where the map turns the dashes are
+ *               its path and the ellipse a thin faint ring; over one place on
+ *               the ground, a thin line down to it. Its handles are rounded squares: the
  *               gizmo's radial ones are nearly the same cyan, but round.
  *  Launch sites mint squares (the selected one larger, ringed, white text on
  *               green).

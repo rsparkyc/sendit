@@ -56,6 +56,7 @@ export class MapLegend {
       line('lg-tri', MAP.planeNode, 'AN ▲ / DN ▼ plane crossing'),
       line('lg-glyph', MAP.planeNode, 'Target (brighter orbit line; AN / DN are against its plane)', '⛶'),
       line('lg-glyph', 'var(--vo)', 'Virtual orbit: yours to shape, as a target (Target window)', '┅'),
+      line('lg-line lg-faint', 'var(--vo)', 'Its ellipse at this moment, where the turning map makes its path another'),
       line('lg-square', MAP.site, 'Launch site (selected: ringed)'),
       line('lg-line lg-faint', '#9fc6ff', 'Body orbits: thin, in the body’s color'),
       // The timeline above the scrubber uses the same shapes and colors (hover or tap a mark for what and when).

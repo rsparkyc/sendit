@@ -269,3 +269,95 @@ test('presets: loaded with nothing there, their choices, taken back, shaped on, 
   await win.locator('.vo-fields select').selectOption('sun');
   await expect(list).toBeDisabled();
 });
+
+const frameKey = (page: Page): Promise<string> => page.evaluate(() => (window as any).sendit.frameKey());
+/** What the map draws it as (virtual-trace.ts), once it has drawn. */
+const drawnAs = async (page: Page): Promise<string> => { await frames(page, 2); return page.evaluate(() => (window as any).sendit.virtual.shape); };
+
+test('where it holds still: gone to and back from, its place dragged along the equator in one undo, and its handles there', async ({ page }) => {
+  test.setTimeout(300_000);
+  await fresh(page);
+  await allWindows(page, false);
+  const win = await openWindow(page, 'target');
+  const list = win.locator('.vo-presets'), lon = win.locator('[data-choice="lon"]'), still = win.locator('.vo-still');
+  const label = page.locator('.label[data-key="virtual"] .text');
+  await list.selectOption('stationary');
+  await page.evaluate(() => (window as any).sendit.virtual.edit(false));
+  await settleCamera(page);
+  expect(await drawnAs(page)).toBe('ring');
+  await expect(still).toHaveText('View where it holds still');
+
+  await still.click();
+  await settleCamera(page);
+  expect(await frameKey(page)).toBe('fix:earth');
+  expect(await drawnAs(page)).toBe('slot');
+  await expect(label).toHaveText('Over 81.0° W');
+  await expect(still).toHaveText('Back to fixed stars');
+  expect((await handles(page)).map((h) => h.role)).toEqual(['craft']);
+  await page.screenshot({ path: `${SHOTS}/12-slot.png` });
+
+  // Along the equator, with a real mouse.
+  const before = await orbit(page);
+  await pull(page, 'craft', 120, 0);
+  await expect(lon).not.toHaveValue('-81');
+  const after = await orbit(page), at = Number(await lon.inputValue());
+  expect({ ...after, nuDeg: 0, raanDeg: 0, argPeDeg: 0, epoch: 0 }).toEqual({ ...before, nuDeg: 0, raanDeg: 0, argPeDeg: 0, epoch: 0 });
+  expect(Math.abs(at * 10 - Math.round(at * 10))).toBeLessThan(1e-6);
+  await expect(label).toHaveText(`Over ${Math.abs(at).toFixed(1)}° ${at < 0 ? 'W' : 'E'}`);
+  await expect(list).toHaveValue('stationary');
+  await page.keyboard.press('ControlOrMeta+z'); // one drag, one step
+  await expect(lon).toHaveValue('-81');
+  await expect(label).toHaveText('Over 81.0° W');
+  // Clicked, not dragged: its popup.
+  const h = await handle(page, 'craft');
+  await page.mouse.click(h.x, h.y);
+  await expect(page.getByRole('button', { name: 'Shape its orbit' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await still.click();
+  await settleCamera(page);
+  expect(await frameKey(page)).toBe('in:earth');
+  await expect(still).toHaveText('View where it holds still');
+
+  // Out of the slot it is a path over the ground, with the handles on the ring; they do there what they do elsewhere.
+  await list.selectOption('molniya');
+  await still.click();
+  await settleCamera(page);
+  expect(await drawnAs(page)).toBe('path');
+  expect(await handles(page)).toHaveLength(6);
+  const was = await orbit(page), count = await page.evaluate(() => (window as any).sendit.virtual.drawn.count);
+  await pull(page, 'ap', ...(await outward(page, 'ap', -60)), async () => {
+    expect(await page.evaluate(() => (window as any).sendit.virtual.drawn.count)).toBeGreaterThan(count);
+  });
+  const now = await orbit(page);
+  expect(now.ra).toBeLessThan(was.ra - 1e6);
+  expect(now.rp).toBeCloseTo(was.rp, 0);
+  expect(now.incDeg).toBeCloseTo(was.incDeg, 6);
+  await expect(still).toHaveText('View where it holds still'); // (it is no Molniya orbit any more: the fixed stars)
+  await page.screenshot({ path: `${SHOTS}/13-over-the-ground.png` });
+
+  await list.selectOption('sun-sync');
+  await still.click();
+  expect(await frameKey(page)).toBe('sun:earth');
+  expect(await drawnAs(page)).toBe('ring');
+  await expect(still).toHaveText('Back to the view before');
+  await still.click();
+  expect(await frameKey(page)).toBe('fix:earth');
+});
+
+test('the ship all but standing still over the ground says where, and how it drifts', async ({ page }) => {
+  test.setTimeout(300_000);
+  await fresh(page);
+  await page.evaluate(() => {
+    const w = (window as any).sendit;
+    w.editor.setStateStart('earth', w.store.get().plan.epoch, [42_364e3, 0, 0, 0, 3067.4, 0]);
+    w.store.set({ frame: { kind: 'surface', center: w.store.get().frame.center } });
+  });
+  await settled(page);
+  await settleCamera(page);
+  const label = page.locator('.label[data-key="sc"] .text');
+  await expect(label).toHaveText(/^Spacecraft over \d+\.\d° [EW], drifting \d+\.\d° a day west$/);
+  await openWindow(page, 'orbit');
+  await expect(windowOf(page, 'orbit').locator('[data-readout="gdrift"]')).toContainText(/° a day west/);
+  await page.screenshot({ path: `${SHOTS}/14-ship-slot.png` });
+});

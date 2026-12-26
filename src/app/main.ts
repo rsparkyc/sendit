@@ -659,7 +659,7 @@ function stillFrame(): { kind: 'surface' | 'sunward' | 'inertial'; center: numbe
   const m = virtual.moving, i = m ? bodyIndex(m.orbit.body) : -1;
   return m && { kind: stillIn(m, spinOf(i, store.get().t).spin, sunRate(i)), center: i };
 }
-let stillFrom: { from: FrameSpec; to: FrameSpec } | null = null;
+let stillFrom: { from: FrameSpec; focus: number; to: FrameSpec } | null = null;
 /** Go there, or back: the same side of the body stays in view, or the nearest to it with daylight where the Sun has a side. */
 function viewStill(): void {
   const s = store.get(), to = stillFrame();
@@ -668,9 +668,10 @@ function viewStill(): void {
   if (!frame || !f) return;
   const v = sameView([0, 1, 2].map((k) => camera.position[k] - camera.target[k]), fs.axes, f.axes, frame.kind === 'sunward');
   const r = virtual.orbit!.ra, d = camera.targetDistance, near = s.focus === to.center && d > 1.5 * r && d < 40 * r;
-  stillFrom = back ? null : { from: s.frame, to };
+  const focus = back ? stillFrom!.focus : to.center;
+  stillFrom = back ? null : { from: s.frame, focus: s.focus, to };
   camera.stop();
-  store.set({ frame, ...(back ? {} : { focus: to.center }) });
+  store.set({ frame, focus });
   camera.azimuth = v.azimuth;
   camera.elevation = v.elevation;
   if (!back && !near) virtual.lookAt();
@@ -725,6 +726,7 @@ const targetPanel: TargetPanel = new TargetPanel(readoutSource, setTarget, new V
   target: () => viewSettings.target,
   still() {
     const s = store.get(), to = stillFrame();
+    if (stillFrom && !sameFrame(s.frame, stillFrom.to)) stillFrom = null; // (gone elsewhere since)
     if (!to || !sameFrame(s.frame, to)) return to && 'View where it holds still';
     return stillFrom && sameFrame(stillFrom.to, to) ? (stillFrom.from.kind === 'inertial' ? 'Back to fixed stars' : 'Back to the view before') : null;
   },

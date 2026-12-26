@@ -117,7 +117,8 @@ export class VirtualLine {
     put(this.guides, d.guides);
     this.path.forEach((p, k) => {
       put(p, d.path[k] ?? []);
-      p.material.opacity = d.fades ? 0.9 + ((FADED - 0.9) * k) / (PARTS - 1) : 0.9;
+      const first = d.thin ? 0.9 : 0.6; // (a trail beside the dashes of the ellipse)
+      p.material.opacity = d.fades ? first + ((FADED - first) * k) / (PARTS - 1) : first;
     });
     this.group.visible = true;
   }
