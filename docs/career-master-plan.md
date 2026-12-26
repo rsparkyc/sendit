@@ -94,6 +94,7 @@ faster one teaches a lot.
   cheap and good with heat.
 - **Testing earns thinner margins** on a design you have broken on the ground or flown.
 - Materials and construction methods are data: year, price and properties.
+- Sandbox has everything unlocked.
 
 ### Money (Proposed)
 
@@ -156,7 +157,8 @@ serial stages: the first has all three engines, the skirt's mass and the propell
 cutoff. That fixes the cutoff in the design.
 
 Proper support makes tanks, engines and jettison groups separate things: a new plan format and a physics
-release. Masses that feed a score must be computed in the Rust core (`docs/rust-and-typescript.md`).
+release. Where the mass model lives (Rust core or TypeScript) follows `docs/rust-and-typescript.md`; career
+flights are not on the leaderboard, so the server never has to verify a custom rocket.
 
 This would largely cover #17 (custom launcher builder).
 
@@ -174,19 +176,25 @@ ascent lets a career start without it.
 | Art and sound | Parts, plumes, pads, navball | Large |
 
 - **Proposed:** a flown mission is a recording of control inputs at fixed ticks, replayed by the Rust core, so
-  it can still be verified. Flown missions get their own leaderboards.
+  saves and replays reproduce the flight exactly.
 - It is feasible in a browser. The costs are streaming terrain and models, and hundreds of jointed parts, which
   the single rigid body avoids.
 - A real-scale ascent takes about 9 minutes, so it needs good autopilot help, time warp, or both.
 - Order: Falcon 9 from pad to orbit, Moon landing, then several ships, docking and reentry.
 
-## Leaderboards (Proposed)
+## Scoring and the leaderboard
 
-- Each mission fixes its technology level ("Moon flyby with 1962 technology"), so nobody wins by having played
-  longer.
-- Custom rockets stay out of scored missions until the mass model is trusted. Otherwise the best score goes to
-  the lightest impossible tank.
-- Sandbox has everything unlocked.
+- **Wanted: the leaderboard is for pre-configured flights only.** Career flights never go on it, whatever rocket
+  or technology they use.
+- **Wanted:** a career can have its own "campaign score", separate from the leaderboard. How it is calculated is
+  open (Q22).
+- So the career's balance, custom rockets and technology can change without touching leaderboard entries, as long
+  as the shared physics and the pre-configured missions stay the same.
+
+## Rewinding
+
+**Wanted:** a difficulty setting. Free rewinds by default, as today, and a hard mode where what is done is done.
+Details are open (Q1).
 
 ## Build order (Proposed)
 
@@ -208,8 +216,8 @@ Steps 1 and 2 do not depend on each other. Step 2 is the shortest path to career
 
 **Blocks the smallest career (step 2)**
 
-- **Q1. Rewinding.** The running clock allows free rewinds, and a rewound burn draws a new error. In a career
-  that also undoes spending and failures. Options: allow it, limit it, or make it a difficulty setting.
+- **Q1. Rewinding details.** The difficulty setting is agreed. Still open: does a rewind also restore money,
+  science and the other flights on the calendar, and can the setting be changed during a career?
 - **Q2. Several flights at once.** A Jupiter trip takes years, so other missions must run meanwhile. sendit holds
   one flight. What does the shared calendar look like, and does warp stop for every flight's events?
 - **Q3. Where it starts.** RP-1 begins with sounding rockets, but sendit's launches go to a parking orbit or
@@ -247,7 +255,10 @@ Steps 1 and 2 do not depend on each other. Step 2 is the shortest path to career
 
 - **Q19. Does a career need flying?** If so, must every launch be flown, or can a proven rocket fly itself?
 - **Q20. Crew.** Life support is in the affinity table, but crewed flight was never discussed.
-- **Q21. Existing campaign.** Does it stay beside the career, or do its missions become contracts?
+- **Q21. Existing campaign.** Its missions stay as the pre-configured, leaderboard flights. Can a career also offer
+  them as contracts, without a leaderboard entry? The two also need clearly different names.
+- **Q22. Campaign score.** What should it reward: science, money left, time taken, missions flown? Does the
+  rewind setting affect it, and is it only for yourself or something to share?
 
 ## Related issues
 
