@@ -172,7 +172,7 @@ test.describe('desktop', () => {
     const ends: number[] = [];
     for (const v of ['rev1', 'time', 'all', 'auto']) {
       await (await reveal(page, '.span-sel')).selectOption(v);
-      if (v === 'time') await enter(page, 'input[title="Time drawn after the last burn"]', '0.25');
+      if (v === 'time') await enter(page, 'input[aria-label="Time drawn after the last burn"]', '0.25');
       await page.waitForTimeout(400);
       ends.push(await page.evaluate(() => (window as any).sendit.drawn().t));
       await page.screenshot({ path: `${SHOTS}/3-span-${v}.png` });
