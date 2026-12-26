@@ -7,7 +7,6 @@ import { span } from './readouts';
 import { VIRTUAL, withThe } from './target';
 import { bodyRadius, distanceMode, fromCenter } from './units';
 import type { VirtualOrbitMap } from './virtual-map';
-import { swatches } from './virtual-swatches';
 import { choiceOf, choiceText, defaults, presetOrbit, presetsFor, type Choice, type Preset, type PresetPlace } from './virtual-presets';
 import { STILL, limits, setEnd, tilt, turnNode, turnPeriapsis, wrap360, type VirtualOrbit } from './virtual-orbit';
 
@@ -39,7 +38,6 @@ export class VirtualPanel {
   private readonly inputs = {} as Record<Field, { input: HTMLInputElement; name: HTMLElement }>;
   private readonly period = el('b', { className: 'sel' });
   private readonly turning = el('b', { className: 'sel' });
-  private readonly colors: HTMLElement; // (trial)
   private readonly presets = el('select', { className: 'ui-input vo-presets', title: 'Load a well-known orbit. It is worked out for this body, and can be shaped like any other' });
   private readonly choices = el('div', { className: 'vo-choices' });
   private readonly wrong = el('p', { className: 'hint vo-low', hidden: true });
@@ -77,8 +75,6 @@ export class VirtualPanel {
     this.presets.onchange = () => this.pick(this.presets.value);
     // (What there is depends on what is known by now of the bodies: asked again whenever the list is opened.)
     this.presets.onpointerdown = this.presets.onfocus = () => this.list();
-    this.colors = swatches((c) => this.orbit.paint(c)); // (trial)
-    this.body.prepend(this.colors);
     this.root.append(this.make, el('div', { className: 'vo-preset' }, this.presets, this.choices, this.wrong), this.body);
   }
 
@@ -91,7 +87,6 @@ export class VirtualPanel {
     this.list(this.key());
     this.make.textContent = o ? 'Virtual orbit' : 'New virtual orbit';
     this.body.hidden = !on;
-    this.colors.hidden = !this.orbit.editing;
     if (!o || !on) return;
     this.shape.textContent = this.orbit.editing ? 'Done shaping' : 'Shape on the map';
     this.shape.setAttribute('aria-pressed', String(this.orbit.editing));
