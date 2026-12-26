@@ -10,13 +10,14 @@
  * be a resonant return to the same body (resonance ratio and crank angle).
  *
  * Two evaluations run on every change:
- *  - the plots and the drawings (chain-views.ts: the top-down map pinned over
- *    the tab, and in each leg's row the pass at both its ends), on the page
+ *  - the plots, the drawings (chain-views.ts: the top-down map pinned over
+ *    the tab, and in each leg's row the pass at both its ends) and the tables
+ *    (chain-results.ts: beside the map where there is room), on the page
  *    from the ephemeris chunks it holds, a few milliseconds per frame (a leg
  *    once solved is remembered, so a drag mostly reuses them);
  *  - the chain itself in the planner worker, coalesced so only one job runs at
- *    a time and the latest settings win: the tables and "Use this chain" come
- *    from it.
+ *    a time and the latest settings win: "Use this chain" and the pass sides
+ *    offered elsewhere come from it.
  *
  * The budget is a single total (departure + flyby periapsis burns + arrival):
  * the chain's Δv is one sum, and a total trades naturally between burns. The
@@ -29,6 +30,7 @@ import { snapStep, type PlotLimits, type PlotPoint, type PlotView } from './plot
 import type { PlotPicture } from './porkchop-view';
 import { el, esc } from './dom';
 import { ChainMap, PassView } from './chain-views';
+import { ChainResults } from './chain-results';
 import { legReference, MIN_TOF_DAYS, nextDate, semiMajorAxis, tofRange, verdict, type PickBody } from './flyby-view';
 import { assetChunkRange, BODIES, BODY_DATA, type Ephemeris } from './physics';
 import { ChainSolver, dayTime, dropBadResonances, GridJob, lineFlyby, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ChainResult, type ChainSpec, type GridWindow, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes } from './planning-layer';
@@ -37,7 +39,7 @@ import { stopDrag } from './stop-drag';
 import { DAY } from './time';
 import { TimeField } from './time-field';
 import { DAY_SLACK, dayAt, dayStart, fmtDay } from './timefmt';
-import { fromCenter, fromSurface } from './units';
+import { fromSurface } from './units';
 import { fold, foldNote, pane, Stale, type ChainSide } from './planner-widgets';
 import type { MissionPlan } from './mission-layer';
 
@@ -82,6 +84,12 @@ const SETTLE_MS = 150;
 /** Days an arrow key moves a dot, alone and with Shift. */
 const KEY_DAYS = [1, 10] as const;
 const MAX_UNDO = 100;
+/**
+ * The tab's size, px, from which the results are beside the map: wide enough for their widest table (the flybys) and a
+ * map of a useful size, and higher than where the map scrolls with the rest (planner.css, the lowest windows).
+ */
+const BESIDE_W = 980;
+const BESIDE_H = 380;
 /** Steps of a stop's date closer together than this, ms, are one change to undo (as history.ts has it for the plan). */
 const BURST_MS = 1500;
 /** A flyby farther out than this hardly turns: its distance is not worth a line, m. */
@@ -149,7 +157,9 @@ interface Panel {
 
 export class ChainEditor {
   readonly root: HTMLElement;
-  readonly result = el('div', { className: 'pl-result' });
+  private readonly results = new ChainResults();
+  /** What stays over the part that scrolls: the map, and beside it, in a wide window, the results. */
+  private readonly strip = el('div', { className: 'pl-strip' });
   private readonly map = new ChainMap();
   /** The flybys' close-ups, by stop (0-based), and where leg 1 starts: the launch. */
   private passes = new Map<number, PassView>();
@@ -226,7 +236,6 @@ export class ChainEditor {
       }));
     this.budget.oninput = () => {
       this.syncBudget();
-      if (this.last) this.render(this.last);
       this.draw();
     };
     this.win.oninput = () => {
@@ -276,7 +285,7 @@ export class ChainEditor {
       this.key,
       el('div', { className: 'hint', textContent: `Click a plot or drag its dot to set the dates; it snaps to the pink line, where the flyby needs no burn. Drag a box, or ${PLOT_KEY} + scroll, to zoom.` }),
       this.legsBox,
-      this.result,
+      this.results.root,
       fold('How this works',
         el('div', { className: 'hint', textContent: `Pick the bodies in order (departure, flybys, arrival); drag a stop by its ⠿ handle to move it. Then move the dot in each leg's plot. Up and down changes that leg's flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby's date by making the leg before it longer or shorter. The dashed line marks the same arrival date. The pink line marks free flybys: speed in and out of the flyby are the same, so it needs no burn. Close to the line the dot snaps onto it, to a part of a day, so you can slide along it and choose by altitude or departure cost; the arrow keys go by whole days. The line is about the flyby its leg leaves from (in leg 1, the one it goes to). Where it is faint the flyby would be too low. ${PLOT_HELP} A plot zoomed away from its dot comes back to it when the dot moves. The Zoom buttons under “Budget, colors and search” set all plots at once.` }),
         el('div', { className: 'hint', textContent: '“Use this chain” inserts the burns the design needs and nothing else: the departure burn, refined to the first flyby at the chain\'s closest-approach altitude and pass side, then a burn two days after each flyby toward the next stop. No burn goes exactly as planned, so you will need corrections on the way: plan them one at a time as you fly, with Correct course. A leg that fails stops there; the legs before it are kept.' }),
@@ -289,8 +298,28 @@ export class ChainEditor {
     const body = this.root.firstElementChild!;
     const main = el('div', { className: 'pl-chain-main' });
     body.replaceWith(main);
-    main.append(this.map.root, body);
+    this.strip.append(this.map.root);
+    main.append(this.strip, body);
+    const after = this.results.root.nextElementSibling!;
+    new ResizeObserver(([e]) => {
+      const { width, height } = e.contentRect;
+      // (0: another tab is shown.)
+      if (width > 0) this.arrange(width >= BESIDE_W && height > BESIDE_H, after);
+    }).observe(this.root);
     this.useBtn.disabled = true;
+  }
+
+  /** The results beside the map, or at the end of what scrolls: one element, moved, with its scroll position and focus. */
+  private arrange(beside: boolean, after: Element): void {
+    const { root } = this.results;
+    if (beside === (root.parentElement === this.strip)) return;
+    const focus = root.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+    const top = root.scrollTop;
+    this.root.classList.toggle('beside', beside);
+    if (beside) this.strip.append(root);
+    else after.before(root);
+    root.scrollTop = top;
+    focus?.focus({ preventScroll: true });
   }
 
   // -- Sequence -------------------------------------------------------------------
@@ -471,6 +500,9 @@ export class ChainEditor {
 
   private renderStops(): void {
     const n = this.stops.length;
+    // (Safari lets go of the scroll position while the legs are replaced.)
+    const scroll = this.legsBox.parentElement;
+    const top = scroll?.scrollTop ?? 0;
     this.dates = [];
     this.grips = [];
     const rows: HTMLElement[] = [];
@@ -517,6 +549,7 @@ export class ChainEditor {
     this.legsBox.replaceChildren(...this.panels.map((p) => p.root));
     this.resetWindows();
     this.syncDates();
+    if (scroll && scroll.scrollTop !== top) scroll.scrollTop = top;
   }
 
   /**
@@ -1035,6 +1068,7 @@ export class ChainEditor {
 
   private frame(): void {
     const t0 = performance.now();
+    const at = this.heldAt();
     const zooming = this.follow(t0);
     const { ta, tb } = this.span();
     const ready = this.covered(ta, tb);
@@ -1054,8 +1088,6 @@ export class ChainEditor {
         this.renderKey();
       }
     }
-    this.summary(res, dot);
-    this.drawings(res);
     const style = { mode: this.mode, budget: Number(this.budget.value) * 1e3, floor: this.floor };
     this.panels.forEach((p, k) => {
       if (!p.plot) return;
@@ -1064,6 +1096,12 @@ export class ChainEditor {
       p.plot.cheapest.disabled = c < 0;
       view.update({ picture: this.picture(p.plot, style), dot: this.legDot(k), mark: grid && c >= 0 ? cellAt(grid.win, c) : null });
     });
+    // (After the plots: they measure themselves, which would have all of this laid out once more.)
+    const known = this.known(res);
+    this.summary(res, dot);
+    this.drawings(known);
+    this.results.update(known, this.stops.map((s) => nameOf(s.id)), style.budget);
+    this.steady(at);
     this.legsBox.dataset.state = ready && !left && !zooming ? 'ready' : 'busy';
     const t1 = performance.now();
     keep(this.timing.frames, t1 - t0);
@@ -1072,6 +1110,20 @@ export class ChainEditor {
       if (this.timing.since > 0) keep(this.timing.settled, t1 - this.timing.since);
       this.timing.since = 0;
     }
+  }
+
+  /**
+   * Where the plot whose dot is being dragged is on the page, px; null when none is, or nothing above it can change its
+   * height: only a pass's open Numbers can (planner.css has room for the rest).
+   */
+  private heldAt(): number | null {
+    return this.active > 0 && this.legsBox.querySelector('.ui-fold[open]') ? this.panels[this.active].root.getBoundingClientRect().top : null;
+  }
+
+  /** Puts it back there: when a row above grows by a line, Safari loses the scroll position by whole screens. */
+  private steady(at: number | null): void {
+    const now = this.heldAt();
+    if (at !== null && now !== null && Math.abs(now - at) >= 1) this.legsBox.parentElement!.scrollTop += now - at;
   }
 
   /**
@@ -1119,10 +1171,15 @@ export class ChainEditor {
     };
   }
 
-  /** The map, the passes and the launch at the dates shown: from `r`, or where the page has no planet positions for them from the worker's answer. */
-  private drawings(r: ChainResult | null): void {
+  /** The chain at the dates shown: `r`, or where the page has no planet positions for them the worker's answer. */
+  private known(r: ChainResult | null): ChainResult | null {
     const t = this.times;
-    const known = r ?? (this.last && this.last.times.every((x, i) => Math.abs(x - t[i]) < 1) ? this.last.result : null);
+    return r ?? (this.last && this.last.times.every((x, i) => Math.abs(x - t[i]) < 1) ? this.last.result : null);
+  }
+
+  /** The map, the passes and the launch at the dates shown. */
+  private drawings(known: ChainResult | null): void {
+    const t = this.times;
     const why = t[t.length - 1] > this.range.to || t[0] < this.range.from ? 'The plots cover 1950 to 2100: part of this chain is outside' : 'Loading planet positions…';
     const seq = this.stops.map((s) => s.id);
     this.map.update(known && { seq, names: seq.map(nameOf), times: known.times, states: known.states, result: known, muSun: SUN.gm }, this.active, why);
@@ -1200,7 +1257,7 @@ export class ChainEditor {
         if (!this.local()) this.draw();
       }
     } catch (e) {
-      this.result.innerHTML = `<div class="pl-fail">${esc((e as Error).message)}</div>`;
+      this.results.fail((e as Error).message);
     } finally {
       this.busy = false;
       if (!this.using) {
@@ -1228,7 +1285,7 @@ export class ChainEditor {
       this.render(r);
       this.status.textContent = `Search: ${r.evaluations.toLocaleString('en-US')} evaluations, ${r.ms.toFixed(0)} ms. The plots are centered on the found dates.`;
     } catch (e) {
-      this.result.innerHTML = `<div class="pl-fail">${esc((e as Error).message)}</div>`;
+      this.results.fail((e as Error).message);
     } finally {
       this.searching = false;
     }
@@ -1255,18 +1312,16 @@ export class ChainEditor {
     }
   }
 
-  // -- Output ---------------------------------------------------------------------
+  // -- Answer ---------------------------------------------------------------------
 
+  /** The worker's answer: what "Use this chain" flies, and the pass sides offered in the other tab and the Burn window. */
   private render(r: ChainMsg): void {
     const seq = this.stops.map((s) => s.id);
-    if (r.result.legs.length !== seq.length - 1) return;
-    const cap = Number(this.budget.value) * 1e3;
     const res = r.result;
-    this.result.innerHTML = chainTable(seq, r.times, res, r.ms, r.evaluations, cap);
-    const sides: ChainSide[] = res.flybys.map((f, i) => ({ body: f.body, next: res.flybys[i + 1]?.body ?? seq[seq.length - 1], theta: r.sides[i] }));
-    this.host.setChainSides(sides);
+    if (res.legs.length !== seq.length - 1) return;
+    this.results.fail('');
+    this.host.setChainSides(res.flybys.map((f, i) => ({ body: f.body, next: res.flybys[i + 1]?.body ?? seq[seq.length - 1], theta: r.sides[i] })));
     this.useBtn.disabled = this.using || !res.ok;
-    if (sides.length) this.result.append(el('div', { className: 'hint', textContent: `Pass sides toward the next body (Refine, and “Aim for a flyby…” in the Burn window, offer them under Pass): ${sides.map((s) => `${nameOf(s.body)} ${s.theta.toFixed(1)}°`).join(', ')}.` }));
   }
 }
 
@@ -1274,36 +1329,4 @@ export class ChainEditor {
 function keep(a: number[], v: number): void {
   a.push(v);
   if (a.length > 300) a.shift();
-}
-
-/** The leg table's Transfer cell: angle and type, revolutions and branch, or the resonance's numbers. */
-function legKind(l: ChainResult['legs'][number]): string {
-  if (l.note) return `<b class="bad">${esc(l.note)}</b>`;
-  const res = l.resonant;
-  if (res) {
-    const what = res.ratio === 'half' ? 'Half-period return (π, far side)' : `${esc(res.ratio)} resonant return (${l.revs} rev${l.revs === 1 ? '' : 's'}, 2π)`;
-    return `${what}<br><small>v∞ ${(res.vInf / 1e3).toFixed(2)} km/s held, pump ${(res.pump * DEG).toFixed(1)}°, crank ${(res.crank * DEG).toFixed(0)}°, spacecraft period ${(res.scPeriod / DAY).toFixed(1)} d (body ${(res.bodyPeriod / DAY).toFixed(1)} d); misses the body by ${Math.round(res.returnError / 1e3).toLocaleString('en-US')} km at the return (its real orbit is not a fixed ellipse)</small>`;
-  }
-  if (!Number.isFinite(l.transferAngle)) return '—';
-  const revs = l.revs > 0 ? `${l.revs} rev${l.revs > 1 ? 's' : ''} + ` : '';
-  const branch = l.revs > 0 ? `, ${l.branch} branch` : '';
-  return `${revs}${(l.transferAngle * DEG).toFixed(0)}° (${l.transferAngle < Math.PI ? 'Type I' : 'Type II'}${l.retrograde ? ', retrograde' : ''}${branch})`;
-}
-
-function chainTable(seq: string[], times: number[], r: ChainResult, ms: number, evals: number, cap: number): string {
-  const within = r.totalDv <= cap;
-  const legRows = r.legs.map((l, i) => `<tr data-leg="${i + 1}"><td>Leg ${i + 1}</td><td>${esc(nameOf(l.from))} → ${esc(nameOf(l.to))}</td><td>${fmtDay(l.t0)} → ${fmtDay(l.t1)}</td><td>${Math.round((l.t1 - l.t0) / DAY)} d</td><td>${legKind(l)}</td></tr>`).join('');
-  const burns = [`<tr><td>Departure burn from a parking orbit at 200 km altitude around ${esc(nameOf(seq[0]))}</td><td>${kms(r.departureDv)}</td></tr>`,
-    ...r.flybys.map((f) => `<tr><td>Periapsis burn at ${esc(nameOf(f.body))}</td><td>${kms(Math.abs(f.mismatch))}</td></tr>`),
-    `<tr><td>Arrival at ${esc(nameOf(seq[seq.length - 1]))} (flyby, no capture)</td><td>${kms(r.arrivalDv)}</td></tr>`,
-    `<tr class="pl-total"><td><b>Total</b> (budget ${(cap / 1e3).toFixed(1)} km/s)</td><td><b class="${within ? '' : 'bad'}">${kms(r.totalDv)}</b> ${within ? 'within budget' : 'over budget'}</td></tr>`].join('');
-  const rows = r.flybys.map((f) => {
-    const flag = f.poweredBelowSurface ? '<b class="bad">below the surface</b>' : f.poweredBelowMin ? '<b class="warnc">below the minimum altitude</b>' : 'ok';
-    return `<tr><td>${esc(nameOf(f.body))}<br><small>${fmtDay(f.t)}</small></td><td>${(f.vInfInMag / 1e3).toFixed(2)} / ${(f.vInfOutMag / 1e3).toFixed(2)} km/s</td><td>${f.mismatch.toFixed(0)} m/s</td><td>${(f.turnAngle * DEG).toFixed(1)}°</td><td>${Number.isFinite(f.rpPowered) ? esc(fromCenter(f.rpPowered, f.body)) : '—'}<br><small>ballistic ${Number.isFinite(f.rpBallistic) ? esc(fromCenter(f.rpBallistic, f.body)) : '—'}</small></td><td>${flag}</td></tr>`;
-  }).join('');
-  return `<div class="${r.ok ? 'pl-ok' : 'pl-fail'}">${seq.map(nameOf).map(esc).join(' → ')}: departure C3 ${(r.c3 / 1e6).toFixed(2)} km²/s², arrival v∞ ${kms(r.arrivalVInf)}, Δv estimate ${kms(r.totalDv)}. ${evals > 1 ? `${evals.toLocaleString('en-US')} evaluations, ` : ''}${ms.toFixed(0)} ms.</div>` +
-    `<table class="pl-table pl-legs"><tr><th>Leg</th><th>Route</th><th>Dates</th><th>Flight time</th><th>Transfer</th></tr>${legRows}</table>` +
-    `<table class="pl-table pl-burns"><tr><th>Burn</th><th>Δv</th></tr>${burns}</table>` +
-    (rows ? `<table class="pl-table"><tr><th>Flyby</th><th>v∞ in / out</th><th>Mismatch</th><th>Turn</th><th>Required periapsis</th><th>Check</th></tr>${rows}</table>` : '<div class="hint">No intermediate flybys (a direct leg).</div>') +
-    `<div class="hint">Dates: ${times.map((t) => fmtDay(t)).join(', ')}. Mismatch: |v∞ out| − |v∞ in|, which a ballistic flyby cannot provide (powered-flyby periapsis burn in the Δv estimate). Required periapsis from the powered-flyby model; minimum altitudes are the top of the atmosphere.</div>`;
 }

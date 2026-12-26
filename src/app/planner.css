@@ -177,13 +177,14 @@
 /* The whole chain from above, over the part that scrolls. It gives way until a whole plot (the smallest: 250 px) fits under it. */
 .pl-chain { container-type: size; }
 .pl-chain-main { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
-.pl-map { position: relative; flex: 0 0 clamp(120px, min(35cqh, 100% - 252px), 340px); background: #0b0f18; border-bottom: 1px solid var(--edge); }
+.pl-strip { flex: 0 0 clamp(120px, min(35cqh, 100% - 252px), 340px); min-height: 0; display: flex; border-bottom: 1px solid var(--edge); }
+.pl-map { position: relative; flex: 1 1 0; background: #0b0f18; }
 .pl-map-pic { position: absolute; inset: 0; }
 .pl-map-pic > svg { display: block; }
 .pl-map-note { position: absolute; inset: auto 0 var(--sp-2); text-align: center; font-size: var(--fs-small); color: var(--text); }
 /* Of earlier dates: the ones now shown are still being loaded. (Not for a moment only.) */
-.pl-map-pic, .pl-pass-pic, .pl-flyby-card > .ui-fold { transition: opacity 0.15s; }
-.waiting > :is(.pl-map-pic, .pl-pass-pic, .ui-fold) { opacity: 0.35; transition-delay: 0.1s; }
+.pl-map-pic, .pl-pass-pic, .pl-result-body, .pl-flyby-card > .ui-fold { transition: opacity 0.15s; }
+.waiting > :is(.pl-map-pic, .pl-pass-pic, .ui-fold, .pl-result-body) { opacity: 0.35; transition-delay: 0.1s; }
 .pl-card-title { font-weight: 600; }
 .pl-verdict { font-weight: 600; }
 .pl-kv { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--sp-2); margin: 0; }
@@ -222,11 +223,33 @@
   .pl-flyby-card, .pl-flyby-card:only-child { grid-column: auto; grid-template-columns: minmax(0, 1fr); }
   .pl-pass-text { min-height: 68px; }
 }
+/* The chain's numbers (chain-results.ts): tight rows, columns as wide as what is in them. */
+.pl-chain-result { container-type: inline-size; }
+.pl-result-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px var(--sp-3); align-content: start; justify-items: start; }
+.pl-result-body > :is(.pl-ends, .ui-fold) { justify-self: stretch; }
+.pl-result-body > .pl-ends { padding-block: 2px; font-variant-numeric: tabular-nums; }
+.pl-result-body > .pl-table { align-self: start; width: auto; line-height: 15px; }
+.pl-result-body > .pl-table :is(th, td) { padding: 1px 4px 1px 0; }
+.pl-legs td:last-child { max-width: 46ch; }
+.pl-result-body td:first-child { white-space: nowrap; }
+/* Beside the map (chain-editor.ts arrange): a square at the top left, and the results scroll by themselves if they must. */
+.beside .pl-strip { flex-basis: clamp(120px, min(35cqh, 100% - 252px, 100cqw - 712px), 340px); }
+.beside .pl-map { contain: strict; flex: none; height: 100%; aspect-ratio: 1; border-right: 1px solid var(--edge); }
+.beside .pl-chain-result { contain: strict; flex: 1 1 0; align-content: start; padding: 6px var(--sp-3); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+.beside .pl-result-body > .pl-table :is(th, td) { padding-right: 10px; }
+.beside .pl-result-body > .pl-table :is(th, td):not(.pl-legs td:last-child) { white-space: nowrap; }
+@container (min-width: 1054px) {
+  /* Room for the burns next to the legs and the flybys: a long chain fits too. */
+  .beside .pl-result-body { grid-template-columns: 720px minmax(0, 1fr); grid-template-rows: auto auto 1fr auto; }
+  .beside .pl-result-body > :is(.pl-ends, .ui-fold) { grid-column: 1 / -1; }
+  .beside .pl-result-body > .pl-burns { grid-area: 2 / 2 / span 2; }
+  .beside .pl-result-body > .pl-flybys { grid-row: 3; }
+}
 /* Too low a window for a map and a plot: the map scrolls along with the rest. */
 @container (max-height: 380px) {
   .pl-chain-main { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
   .pl-chain-main > .pl-scroll { flex: none; overflow: visible; }
-  .pl-map { flex-basis: 160px; }
+  .pl-strip { flex-basis: 160px; }
 }
 
 /* Correct course (course-ui.ts): a short form, not stretched across a wide window. */

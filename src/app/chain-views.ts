@@ -14,10 +14,10 @@ import { fromSurface } from './units';
 
 const DEG = 180 / Math.PI;
 /** A flyby farther out than this does not turn at all: its distance says nothing, m. */
-const FAR = 1e11;
+export const FAR = 1e11;
 
 /** Sets an element's HTML when it is not that already. */
-function writer(e: HTMLElement): (html: string) => void {
+export function writer(e: HTMLElement): (html: string) => void {
   let was = '';
   return (html) => {
     if (html !== was) e.innerHTML = was = html;
