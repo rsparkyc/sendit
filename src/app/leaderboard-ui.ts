@@ -7,6 +7,7 @@
  * there (not deployed yet), the dialog says so in one line and submission is
  * disabled for the rest of the visit — no error dialog, nothing on load.
  */
+import { ask } from './ask-dialog';
 import { el, section } from './dom';
 import type { Editor } from './editor';
 import { explainError, loadClient, type BoardEntry, type BoardId, type ErrorLike, type MeResponse, type MissionsResponse, type RankInfo, type SubmitResponse } from './leaderboard-layer';
@@ -286,7 +287,7 @@ export class LeaderboardPanel {
             if (exposed) {
               const v = el('button', { className: 'btn small', type: 'button', textContent: 'View flight' });
               const at = site;
-              v.onclick = () => void this.viewFlight(s.missionId, version, b, e.pid, at);
+              v.onclick = () => void this.viewFlight(s.missionId, version, b, e.pid, at, v);
               tr.append(el('td', {}, v));
             }
             return tr;
@@ -341,13 +342,13 @@ export class LeaderboardPanel {
     await load(true);
   }
 
-  private async viewFlight(missionId: string, version: string, board: BoardId, pid: string, site: string): Promise<void> {
+  private async viewFlight(missionId: string, version: string, board: BoardId, pid: string, site: string, opener: HTMLElement): Promise<void> {
     try {
       const c = await loadClient();
       const r = await c.getPlan(missionId, version, board, pid, { site });
       const plan = decodePlan(r.plan);
       if (validatePlan(plan).length) throw new Error('the stored plan is not valid in this build');
-      if (this.store.get().plan.burns.length > 0 && !confirm('Replace your current plan with this flight? Yours stays in its share link only.')) return;
+      if (this.store.get().plan.burns.length > 0 && !(await ask({ title: 'Replace your current plan with this flight?', text: 'Yours stays in its share link only.', action: 'Replace plan', opener }))) return;
       this.editor.load(missionId, plan);
       this.dialog.close();
     } catch (e) {
@@ -383,9 +384,10 @@ export class LeaderboardPanel {
       }
     };
     use.onclick = async () => {
-      if (!inp.value.trim()) return;
-      if (!confirm('Switch to this key? Entries made with your current key stay theirs; export it first if you want to keep them.')) return;
-      const ok = (await loadClient()).importSecret(inp.value);
+      const key = inp.value;
+      if (!key.trim()) return;
+      if (!(await ask({ title: 'Switch to this key?', text: 'Entries made with your current key stay theirs; export it first if you want to keep them.', action: 'Switch key', opener: use }))) return;
+      const ok = (await loadClient()).importSecret(key);
       msg.textContent = ok ? '✓ Key imported: you are now that player.' : '⚠ That is not a valid key.';
       if (ok) inp.value = '';
     };

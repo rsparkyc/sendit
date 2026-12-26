@@ -14,6 +14,7 @@
  *     "View flight" only when the server publishes plans; identity export.
  * Screenshots go to test-results/leaderboard/.
  */
+import { answer, question } from './ask';
 import { flyReference } from './flight';
 import { buildHarness, serve, type Handler, type Harness } from './leaderboard-build';
 import { devices, expect, test, type Page } from './test';
@@ -335,8 +336,32 @@ test.describe('desktop', () => {
     await dlg.getByRole('button', { name: 'Show key' }).click();
     expect(await dlg.locator('.lb-secret').inputValue()).toMatch(/^[A-Za-z0-9_-]{43,64}$/);
     await page.screenshot({ path: `${SHOTS}/desktop-5-board-public.png` });
-    page.on('dialog', (d) => void d.accept());
-    await dlg.getByRole('button', { name: 'View flight' }).click();
+    // Questions open on top of the board: Escape, the backdrop and Cancel close only them.
+    const q = question(page);
+    const burns = () => page.evaluate(() => (window as any).sendit.store.get().plan.burns.length as number);
+    const secret = await dlg.locator('.lb-secret').inputValue();
+    await dlg.locator('.lb-import').fill('x'.repeat(43));
+    await dlg.getByRole('button', { name: 'Use this key' }).click();
+    expect(await answer(page, false)).toBe('Switch to this key?');
+    await expect(dlg).toBeVisible();
+    await dlg.getByRole('button', { name: 'Show key' }).click();
+    expect(await dlg.locator('.lb-secret').inputValue()).toBe(secret);
+    const view = dlg.getByRole('button', { name: 'View flight' });
+    await view.click();
+    await expect(q).toContainText('Replace your current plan with this flight?');
+    await page.screenshot({ path: `${SHOTS}/desktop-5b-question.png` });
+    await page.keyboard.press('Escape');
+    await expect(q).toHaveCount(0);
+    await expect(dlg).toBeVisible();
+    await expect(view).toBeFocused();
+    await view.click();
+    await expect(q).toBeVisible();
+    await page.mouse.click(5, 5);
+    await expect(q).toHaveCount(0);
+    await expect(dlg).toBeVisible();
+    expect(await burns()).toBe(1);
+    await view.click();
+    await answer(page, true);
     await expect(dlg).not.toBeVisible();
     expect(errors).toEqual([]);
   });

@@ -36,7 +36,6 @@ async function settled(page: Page): Promise<void> {
 }
 
 async function fresh(page: Page, mission: string): Promise<void> {
-  page.on('dialog', (d) => void d.accept());
   await page.goto(`${BASE}/`);
   await page.evaluate(() => localStorage.clear());
   await page.goto(`${BASE}/`);

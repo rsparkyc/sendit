@@ -93,7 +93,6 @@ for (const width of [360, 460]) {
     test.use({ viewport: { width: 1440, height: 900 } });
     test('step clicks and a drag move no control', async ({ page }) => {
       test.setTimeout(400_000);
-      page.on('dialog', (d) => void d.accept());
       await page.goto(`${BASE}/`);
       await page.evaluate((w) => { localStorage.clear(); localStorage.setItem('sendit.windows.v1', JSON.stringify({ burn: { open: true, z: 1, place: { x: 8, y: 70, w, h: 700, collapsed: false, opacity: 0.85, z: 1, fit: false } } })); }, width);
       await page.goto(`${BASE}/`);

@@ -27,7 +27,6 @@ const flyTo = async (page: Page, met: number) => { await page.evaluate((t) => (w
 
 test('a burn’s result is found out by playing on, not by looking ahead or reloading', async ({ page }) => {
   test.setTimeout(240_000);
-  page.on('dialog', (d) => void d.accept());
   await page.goto('http://localhost:4173/');
   await page.evaluate(() => localStorage.clear());
   await page.goto('http://localhost:4173/');
@@ -100,7 +99,6 @@ test('a burn’s result is found out by playing on, not by looking ahead or relo
 /** A lunar flyby: what its closest approach can still be is said with it, and shrinks. */
 test('a closest approach is given with its ±, which narrows', async ({ page }) => {
   test.setTimeout(240_000);
-  page.on('dialog', (d) => void d.accept());
   const m = CAMPAIGN.find((x) => x.id === 'lunar-flyby')!;
   const plan = solutionPlan(m, 'cape-canaveral', WORLD_FINGERPRINT);
   await page.goto(`http://localhost:4173/${planHash(m.id, plan, [])}`);

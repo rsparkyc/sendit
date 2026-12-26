@@ -9,6 +9,7 @@
  * trajectory, burn arcs, event markers and panels are redrawn from it. No
  * trajectory is ever computed any other way.
  */
+import { asking } from './ask-dialog';
 import { timeEl } from './time-el';
 import { coreModule } from './core-module';
 import { installAscentCore, sandboxSpheres } from './core-ascent';
@@ -1601,7 +1602,7 @@ function addNodeAt(t: number): void {
 const timeKeys = new TimeKeys(store, () => timeline.flightSpan());
 window.addEventListener('keydown', (e) => {
   if (isTypingTarget(e.target)) return;
-  if ((e.target as HTMLElement).closest?.('dialog')) return;
+  if (document.querySelector('dialog[open]')) return; // whatever has the focus, the page is behind a modal
   const s = store.get();
   const i = s.selectedNode;
   const b = matchBinding(e, { node: i !== null, picked: !!tapPick });
@@ -3047,8 +3048,9 @@ function tick(now: number): void {
   // Time.
   if (s.loadingTarget !== null) {
     if (eph.covers(s.loadingTarget)) store.set({ t: s.loadingTarget, loadingTarget: null, loadingChunks: 0 });
-  } else if (!s.paused && !flightOver(s, bestEstimate(s))) advanceClock(dtReal * WARP_RATES[s.warpIndex]);
-  else if (!s.paused) {
+  } else if (s.paused || asking()) { /* held */ }
+  else if (!flightOver(s, bestEstimate(s))) advanceClock(dtReal * WARP_RATES[s.warpIndex]);
+  else {
     // Nothing left to fly: playing looks through the flight again (the cursor alone moves).
     const tn = s.t + dtReal * WARP_RATES[s.warpIndex];
     if (eph.covers(tn)) store.set({ t: tn });

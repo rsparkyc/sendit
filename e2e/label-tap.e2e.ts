@@ -27,7 +27,6 @@ type Cluster = { key: string; x: number; y: number; size: number };
 
 /** Lunar flyby with its departure burn; zoom out from Earth until co-located markers cluster on open map. */
 async function setUp(page: Page): Promise<Cluster> {
-  page.on('dialog', (d) => void d.accept());
   await page.goto(`${BASE}/`);
   await page.evaluate(() => localStorage.clear());
   await page.goto(`${BASE}/`);

@@ -38,7 +38,6 @@ function watch(page: Page): void {
     if (m.type() === 'error') errors.push(m.text());
   });
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('dialog', (d) => void d.accept());
 }
 
 /** Wait until the replay shown is of the current plan, and return it. */
