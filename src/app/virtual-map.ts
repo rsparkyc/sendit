@@ -19,13 +19,15 @@ import type { TrackedTarget } from './target';
 import { virtualTarget } from './target-now';
 import { bodyRadius, changeFrom, fromCenter } from './units';
 import { HELD, anchor, dragTo, grab, project, spreadOut, viewOf, type Grab, type Pt, type Role, type Spot, type View } from './virtual-drag';
-import { GroundStand, VirtualLine, dashCount, dashes, whole } from './virtual-line';
-import { measure, shapeOf, traceDashes, type Tracer } from './virtual-trace';
+import { OrbitDrawing, type VirtualFrame } from './virtual-draw';
+import { GroundStand } from './virtual-line';
+import { ahead, inSlot, isPhasing, keepSet, phasingOf, shipsOf, slotOf, withShips, type NoPhasing, type Phasing, type Room } from './virtual-slots';
 import { isSlot, lonText, longitude, overGround, type OverGround } from './over-ground';
 import { spinOf } from './virtual-place';
-import type { FrameSpec } from './frames';
-import { STILL, atTime, firstOrbit, limits, loadOrbit, motionOf, saveOrbit, wrap360, type Drift, type Motion, type Place, type VirtualOrbit } from './virtual-orbit';
+import { MAX_SHIPS, STILL, atTime, firstOrbit, limits, loadOrbit, motionOf, saveOrbit, wrap360, type Drift, type Motion, type Place, type VirtualOrbit } from './virtual-orbit';
 import type { V3 } from './orbit-elements';
+
+export type { VirtualFrame } from './virtual-draw';
 
 export interface VirtualHost {
   /** The orbit is another one: a step of a drag, or for good. Or it is shaped now, or not any more. */
@@ -48,25 +50,10 @@ export interface VirtualHost {
   menu(x: number, y: number): void;
   /** Changes with every edit of the plan. */
   plan(): unknown;
+  /** What an orbit about body i keeps clear of; null: not known yet. */
+  room(i: number): Room | null;
   /** Its place over the ground has been clicked, not dragged. */
   clicked(x: number, y: number): void;
-}
-
-/** What is drawn: the time, the camera and the bodies, all in the frame; the frame's axes are the rows of `axes`. */
-export interface VirtualFrame {
-  t: number;
-  camera: ArrayLike<number>;
-  look: ArrayLike<number>;
-  axes: ArrayLike<number>;
-  bodies: Float64Array;
-  lens: { f: number; cx: number; cy: number };
-  /** The canvas's place, client px. */
-  canvas: { left: number; top: number };
-  /** The frame, and how places in it are found at other times (virtual-trace.ts). */
-  spec: FrameSpec;
-  tracer(body: number): Tracer;
-  /** Goes up as more of the ephemeris arrives. */
-  coverage: number;
 }
 
 type HandleId = 'a' | 'b' | 'turn' | 'node' | 'tilt' | 'craft';
@@ -102,33 +89,51 @@ interface Held {
   before: { orbit: VirtualOrbit; swapped: boolean };
 }
 
+/** A ship's place, or the phasing orbit's carrier, or where the two orbits touch, on the map, canvas px. */
+export interface Mark {
+  kind: 'slot' | 'carrier' | 'drop';
+  /** The slot; 0: none. */
+  slot: number;
+  /** It is the target. */
+  aimed: boolean;
+  x: number;
+  y: number;
+  behind: boolean;
+  /** The place it stays over, degrees east; null: it does not, or it is not seen from the ground. */
+  over: number | null;
+}
+
+type Step = { orbit: VirtualOrbit; swapped: boolean };
+
 export class VirtualOrbitMap {
   private motion: Motion | null = null;
-  target: TrackedTarget | null = null;
+  private aims: { of: Motion; phasing: Phasing | null; target: TrackedTarget } | null = null;
+  private ways: { of: Motion; in: Phasing | NoPhasing; out: Phasing | NoPhasing } | null = null;
   editing = false;
   /** Handle a is the apoapsis and b the periapsis: the ellipse has gone through a circle. A handle that is held stays itself. */
   private swapped = false;
   private showing = false;
   private held: Held | null = null;
   private hover: HandleId | null = null;
-  private readonly steps: { orbit: VirtualOrbit; swapped: boolean }[] = [];
+  private readonly steps: Step[] = [];
+  private readonly undone: Step[] = [];
   private planThen: unknown = null;
-  readonly line = new VirtualLine(MAP.virtual, 1000);
+  private readonly own = new OrbitDrawing();
+  private readonly other = new OrbitDrawing();
+  /** Its line, and its phasing orbit's. */
+  readonly lines = [this.own.line, this.other.line];
   /** From its craft down to the ground, where it stays over one place. */
   readonly stand = new GroundStand(MAP.virtual, 1000);
-  private lineOf = '';
-  private lineAt = [NaN, NaN, NaN];
-  private lineMotion: Motion | null = null;
-  /** Tests: what is drawn, and how often the line has been made anew and how long that took last, ms. */
-  shape = '';
-  readonly drawn = { count: 0, ms: 0 };
+  /** Tests: what the line is drawn as, and how often it has been made anew and how long that took last, ms. */
+  get shape(): string { return this.own.shape; }
+  get drawn(): { count: number; ms: number } { return this.own.drawn; }
   readonly root = el('div', { className: 'vo', hidden: true });
   readonly bar = el('div', { className: 'vo-bar', hidden: true, role: 'status' });
   /** On top of the windows: what is being dragged is what matters. */
   readonly value = el('div', { className: 'vo-value', hidden: true });
   private readonly parts: Record<HandleId, { at: HTMLElement; lead: HTMLElement; icon: HTMLElement; role: Role | null }>;
   private shown = new Map<HandleId, { own: Pt; at: Pt }>();
-  private craftAt: { x: number; y: number; behind: boolean } | null = null;
+  private seen: Mark[] = [];
   private last: VirtualFrame | null = null;
 
   constructor(private readonly host: VirtualHost) {
@@ -172,7 +177,53 @@ export class VirtualOrbitMap {
 
   private put(o: VirtualOrbit | null): void {
     this.motion = o && motionOf(o, BODIES[bodyIndex(o.body)]);
-    this.target = this.motion && virtualTarget(this.motion);
+  }
+
+  /** The two phasing orbits of the ships on it, or why there is one or none; null: one ship, or the bodies are not known yet. */
+  phasings(): { in: Phasing | NoPhasing; out: Phasing | NoPhasing } | null {
+    const m = this.motion;
+    if (!m || shipsOf(m.orbit) < 2) return null;
+    if (this.ways?.of !== m) {
+      const room = this.host.room(bodyIndex(m.orbit.body)), from = m.orbit.phase?.from ?? m.orbit.epoch;
+      this.ways = room && { of: m, in: phasingOf(m, 'in', from, room), out: phasingOf(m, 'out', from, room) };
+    }
+    return this.ways;
+  }
+  /** The one shown; null: none is, or there is no such orbit now. */
+  get phasing(): Phasing | null {
+    const way = this.orbit?.phase?.way, p = way && this.phasings()?.[way];
+    return p && isPhasing(p) ? p : null;
+  }
+  /** What is compared with: the ship in the targeted slot, or the carrier on the phasing orbit. */
+  get target(): TrackedTarget | null {
+    const m = this.motion, phasing = m && this.phasing;
+    if (!m) return null;
+    if (this.aims?.of !== m || this.aims.phasing !== phasing) {
+      const { ships = 1, slot = 1, phase } = m.orbit, aimed = !!phase?.aimed && !!phasing;
+      this.aims = { of: m, phasing, target: virtualTarget(aimed ? phasing.motion : m, ships > 1 ? { ships, slot, phasing: aimed, dv: phasing?.dv ?? null } : undefined) };
+    }
+    return this.aims.target;
+  }
+  get atPhasing(): boolean { return !!this.orbit?.phase?.aimed && !!this.phasing; }
+
+  /** The set changed as a whole: another number, another slot, the phasing orbit. A step to take back, as a change of the shape is. */
+  private change(to: (o: VirtualOrbit) => VirtualOrbit): void {
+    if (!this.motion) return;
+    this.drop(false);
+    const was = { orbit: this.motion.orbit, swapped: this.swapped }, o = to(was.orbit);
+    if (JSON.stringify(o) === JSON.stringify(was.orbit)) return;
+    this.put(o);
+    this.step(was);
+    this.finish();
+  }
+  setShips(n: number): void { this.change((o) => withShips(o, Math.max(1, Math.min(MAX_SHIPS, Math.round(n))))); }
+  /** Compare with the ship in slot k. */
+  aim(k: number): void { this.change((o) => { const q = inSlot(o, k); return q.phase ? { ...q, phase: { ...q.phase, aimed: false } } : q; }); }
+  /** Compare with the carrier on the phasing orbit. */
+  aimPhasing(): void { this.change((o) => (o.phase ? { ...o, phase: { ...o.phase, aimed: true } } : o)); }
+  /** Show a phasing orbit whose first ship is dropped at t or soon after; null: none. */
+  setPhasing(way: 'in' | 'out' | null, t: number): void {
+    this.change(({ phase, ...o }) => (way && o.ships ? { ...o, phase: { way, from: t, aimed: phase?.aimed ?? false } } : o));
   }
 
   private finish(): void {
@@ -181,8 +232,9 @@ export class VirtualOrbitMap {
   }
 
   /** Remember how it was, for Ctrl+Z while it is being shaped. */
-  private step(was: { orbit: VirtualOrbit; swapped: boolean }): void {
+  private step(was: Step): void {
     this.steps.push(was);
+    this.undone.length = 0;
     this.planThen = this.host.plan();
   }
 
@@ -190,6 +242,7 @@ export class VirtualOrbitMap {
   load(o: VirtualOrbit): void {
     this.drop(false);
     const m = this.motion;
+    if (o.body === m?.orbit.body) o = keepSet(o, m.orbit, o.epoch);
     if (m) this.step({ orbit: m.orbit, swapped: this.swapped });
     this.swapped = false;
     this.put(o);
@@ -198,7 +251,7 @@ export class VirtualOrbitMap {
   }
 
   create(p: Place): void {
-    this.steps.length = 0;
+    this.steps.length = this.undone.length = 0;
     this.swapped = false;
     this.put(firstOrbit(p));
     this.finish();
@@ -209,7 +262,8 @@ export class VirtualOrbitMap {
     if (!this.motion) return;
     this.drop(false);
     const was = { orbit: this.motion.orbit, swapped: this.swapped };
-    this.put(change(atTime(this.motion, t)));
+    const now = atTime(this.motion, t);
+    this.put(keepSet(change(now), now, t)); // (a phasing orbit starts anew with it)
     this.step(was);
     this.finish();
   }
@@ -227,7 +281,7 @@ export class VirtualOrbitMap {
     this.drop(true);
     this.editing = on;
     this.hover = null;
-    this.steps.length = 0;
+    this.steps.length = this.undone.length = 0;
     // Handles nobody sees are no use: go to the orbit, unless it is in view already.
     if (on && !this.inView()) this.lookAt();
     this.host.changed('done');
@@ -294,7 +348,8 @@ export class VirtualOrbitMap {
     if (!h) return;
     if (keep && this.last && this.motion) this.follow(this.view(this.motion, this.last), this.last.t); // (a move since the last frame drawn)
     this.held = null;
-    if (keep && !h.moved && !this.editing) this.host.clicked(h.x, h.y);
+    if (keep && !h.moved && this.atPhasing) this.aim(slotOf(h.before.orbit));
+    else if (keep && !h.moved && !this.editing) this.host.clicked(h.x, h.y);
     if (!keep) {
       this.put(h.before.orbit);
       this.swapped = h.before.swapped;
@@ -317,8 +372,9 @@ export class VirtualOrbitMap {
     const d = dragTo(h.grab, v, { x: h.at.x + h.by.x, y: h.at.y + h.by.y }, t, h.fine);
     this.swapped = h.before.swapped !== d.flipped;
     if (!this.editing && !h.fine) d.orbit = this.toTenth(d.orbit, t);
-    if (JSON.stringify(d.orbit) === JSON.stringify(this.motion.orbit)) return;
-    this.put(d.orbit);
+    const o = keepSet(d.orbit, d.orbit, t);
+    if (JSON.stringify(o) === JSON.stringify(this.motion.orbit)) return;
+    this.put(o);
     this.host.changed('drag');
   }
 
@@ -330,15 +386,19 @@ export class VirtualOrbitMap {
   }
 
   private key(e: KeyboardEvent): void {
-    // (Not being shaped, there is only its place over the ground to have dragged.)
-    if (!(this.editing || this.held || (this.showing && this.steps.length)) || (e.target as HTMLElement).closest?.('input, select, textarea, dialog')) return;
-    const undo = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z';
+    // (Not being shaped, there are still its place over the ground and its ships to have changed.)
+    if (!(this.editing || this.held || (this.showing && this.steps.length + this.undone.length)) || (e.target as HTMLElement).closest?.('input, select, textarea, dialog')) return;
+    const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey, k = e.key.toLowerCase();
+    const back = ctrl && !e.shiftKey && k === 'z', again = ctrl && ((e.shiftKey && k === 'z') || (!e.shiftKey && k === 'y'));
+    const from = back ? this.steps : again ? this.undone : [], to = back ? this.undone : this.steps;
     if (e.key === 'Escape' && (this.held || this.editing)) {
       if (this.held) this.drop(false);
       else this.edit(false);
-    } else if (undo && !this.held && this.steps.length && this.host.plan() === this.planThen) {
-      // (After an edit of the plan the key is the plan's again.)
-      const was = this.steps.pop()!, elsewhere = was.orbit.body !== this.orbit?.body;
+    } else if (from.length && !this.held && this.host.plan() === this.planThen) {
+      // (After an edit of the plan the keys are the plan's again.)
+      const was = from.pop()!;
+      if (this.orbit) to.push({ orbit: this.orbit, swapped: this.swapped });
+      const elsewhere = was.orbit.body !== this.orbit?.body;
       this.put(was.orbit);
       if (elsewhere) this.lookAt();
       this.swapped = was.swapped;
@@ -355,11 +415,11 @@ export class VirtualOrbitMap {
     const was = this.motion;
     this.last = f;
     this.showing = show && !!was;
-    this.craftAt = null;
+    this.seen = [];
     this.bar.hidden = !this.editing;
     this.stand.hide();
     if (!show || !was) {
-      this.line.hide();
+      for (const l of this.lines) l.hide();
       this.shown.clear();
       this.root.hidden = this.value.hidden = true;
       return;
@@ -370,12 +430,30 @@ export class VirtualOrbitMap {
     const m = motionOf(atTime(this.motion!, f.t), was.of), A = f.axes;
     const inFrame = (p: V3): V3 => [0, 1, 2].map((k) => body[k] + A[3 * k] * p[0] + A[3 * k + 1] * p[1] + A[3 * k + 2] * p[2]) as V3;
     const still = f.spec.kind === 'surface' && f.spec.center === i ? this.slot(f.t) : null;
-    this.drawLine(m, v, body, f, inFrame, still !== null);
-    const craft = m.at(f.t).slice(0, 3) as V3, at = project(v, craft);
-    if (at) this.craftAt = { ...at, behind: this.host.behind(Float64Array.from(inFrame(craft))) };
+    const p = this.phasing, aside = this.atPhasing, pm = p && motionOf(atTime(p.motion, f.t), was.of);
+    this.own.draw(this.motion!, m, v, body, f, inFrame, { still: still !== null, editing: this.editing, quiet: aside });
+    if (p && pm) this.other.draw(p.motion, pm, v, body, f, inFrame, { still: false, editing: false, quiet: !aside });
+    else this.other.line.hide();
+    const craft = m.at(f.t).slice(0, 3) as V3, N = shipsOf(m.orbit), mine = slotOf(m.orbit);
+    const mark = (kind: Mark['kind'], slot: number, aimed: boolean, at: V3, over: number | null) => {
+      const q = project(v, at);
+      if (q) this.seen.push({ kind, slot, aimed, ...q, behind: this.host.behind(Float64Array.from(inFrame(at))), over });
+    };
+    const turn = still === null ? null : spinOf(i, f.t);
+    for (let k = 1; k <= N; k++) {
+      // (The one in the targeted slot has its handle there while it is being shaped.)
+      if (k === mine && this.editing) continue;
+      const at = k === mine ? craft : m.point((ahead(m.orbit, (k - mine) / N).nuDeg * Math.PI) / 180);
+      mark('slot', N > 1 ? k : 0, k === mine && !aside, at, turn && longitude(at, turn));
+    }
+    if (p && pm) {
+      mark('carrier', 0, aside, pm.at(f.t).slice(0, 3) as V3, null);
+      if (!this.editing) mark('drop', 0, false, m.point(0), null);
+    }
     if (still !== null) this.stand.set(inFrame(craft), body, BODIES[i].radius);
     this.root.hidden = !this.editing && still === null;
     this.root.classList.toggle('slot', !this.editing);
+    this.root.classList.toggle('aside', aside);
     if (this.root.hidden) {
       this.shown.clear();
       this.value.hidden = true;
@@ -385,41 +463,6 @@ export class VirtualOrbitMap {
     const free = this.host.free();
     this.bar.style.transform = `translate(${(free.x + free.w / 2).toFixed(0)}px, ${(free.y + 8).toFixed(0)}px) translateX(-50%)`;
     this.drawHandles(m, v, f, inFrame);
-  }
-
-  /** The path as it goes in this frame, and the ellipse of this instant, which its handles are on: one line where they are the same. */
-  private drawLine(m: Motion, v: View, body: ArrayLike<number>, f: VirtualFrame, inFrame: (p: V3) => V3, still: boolean): void {
-    // The point nearest the camera: the line is as fine as it has to be there, and as exact.
-    let near = 0, least = Infinity;
-    for (let k = 0; k < 64; k++) {
-      const p = m.pointE((k * Math.PI) / 32), d = Math.hypot(p[0] - v.cam[0], p[1] - v.cam[1], p[2] - v.cam[2]);
-      if (d < least) { least = d; near = k; }
-    }
-    const count = dashCount((2 * Math.PI * m.a * v.f) / least);
-    // Its drift and its craft's way since: once they show (a third and half a px), or every frame would make the line anew.
-    const px = (Math.PI / 180) * ((m.orbit.ra * v.f) / least), L = this.lineAt, o = m.orbit;
-    const turned = Math.max(...[o.raanDeg - L[0], o.argPeDeg - L[1]].map((d) => Math.abs(((d + 540) % 360) - 180))) * px > 0.33;
-    const fast = Math.sqrt(m.of.gm * (2 / o.rp - 1 / m.a)), gone = this.shape !== 'ring' && (Math.abs(f.t - L[2]) * fast * v.f) / least > 0.5;
-    const key = `${near} ${count} ${this.editing} ${still} ${JSON.stringify(f.spec)} ${f.coverage} ${body[0]} ${body[1]} ${body[2]} ${Array.from(f.axes).join()}`;
-    if (key !== this.lineOf || this.motion !== this.lineMotion || turned || gone) {
-      const began = performance.now();
-      this.lineOf = key;
-      this.lineMotion = this.motion;
-      this.lineAt = [o.raanDeg, o.argPeDeg, f.t];
-      const tr = f.tracer(bodyIndex(o.body)), s = shapeOf(m, f.t, tr), way = s.kind === 'ring' || still ? null : measure(m, f.t, s, tr, f.camera);
-      this.shape = still ? 'slot' : s.kind;
-      const w = (-o.argPeDeg * Math.PI) / 180;
-      const guides = this.editing ? [m.point(0), m.point(Math.PI), m.point(w), m.point(w + Math.PI)] : [];
-      const thin = still || s.kind === 'path', at = (x: number) => inFrame(m.pointE(x));
-      this.line.set({
-        ellipse: thin ? whole(at) : dashes(at, count), thin, guides: guides.map(inFrame), fades: !s.closed,
-        path: way ? traceDashes(m, f.t, s, tr, dashCount((way.rev * v.f) / Math.max(way.least, 0.01 * o.rp)), VirtualLine.parts) : [],
-        anchor: way && s.kind === 'path' && way.least < least ? way.near : inFrame(m.pointE((near * Math.PI) / 32)),
-      });
-      this.drawn.count++;
-      this.drawn.ms = performance.now() - began;
-    }
-    this.line.group.visible = true;
   }
 
   private drawHandles(m: Motion, v: View, f: VirtualFrame, inFrame: (p: V3) => V3, ids = IDS): void {
@@ -495,16 +538,17 @@ export class VirtualOrbitMap {
       case 'tilt': return [`${NAME.tilt} ${angle(o.incDeg, was?.incDeg)}`, more(`Relative inclination ${this.host.says('tinc')}`)];
       case 'craft': {
         const slot = this.slot(t), before = h?.grab && longitude(h.grab.m.at(t), spinOf(bodyIndex(o.body), t));
-        if (slot !== null) return [`Over ${lonText(slot)}${typeof before === 'number' && Math.abs(slot - before) > 0.05 ? `\u2002from ${lonText(before)}` : ''}`, h ? this.host.says('tphase') : 'drag it along the equator'];
-        return [`${NAME.craft}, true anomaly ${angle(o.nuDeg, was?.nuDeg)}`, more(this.host.says('tphase'))];
+        const name = shipsOf(o) > 1 ? `Slot ${slotOf(o)}` : NAME.craft, phase = this.atPhasing ? '' : this.host.says('tphase');
+        if (slot !== null) return [`${shipsOf(o) > 1 ? `${name} over` : 'Over'} ${lonText(slot)}${typeof before === 'number' && Math.abs(slot - before) > 0.05 ? `\u2002from ${lonText(before)}` : ''}`, h ? phase : shipsOf(o) > 1 ? 'drag them all along the equator' : 'drag it along the equator'];
+        return [`${name}, true anomaly ${angle(o.nuDeg, was?.nuDeg)}`, more(phase)];
       }
     }
   }
 
-  /** Its craft on the map, canvas px, while it has no handle there; null: nowhere in view. */
-  craft(): { x: number; y: number; behind: boolean } | null {
-    return this.editing ? null : this.craftAt;
-  }
+  /** What there is to mark of it on the map: its ships, but for one that has its handle there, and the phasing orbit's carrier. */
+  marks(): readonly Mark[] { return this.seen; }
+  /** The targeted one of them; null: nowhere in view, or it has its handle there. */
+  craft(): Mark | null { return this.seen.find((x) => x.aimed) ?? null; }
 
   /** Tests: each handle's role and place, client px, and its own place in space. */
   handles(): { id: HandleId; role: Role; x: number; y: number; own: Pt }[] {

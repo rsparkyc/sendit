@@ -48,13 +48,13 @@ export class TargetPanel {
       return e;
     };
     this.startRow = row('tstart', 'Relative inclination');
-    this.fold = keptFold('target-more', 'Nodes and phasing', false, el('div', {},
-      row('tan', 'Ascending node'), row('tdn', 'Descending node'), row('tphase', 'Phase angle'), row('tclosing', 'Closing speed'), row('tnext', 'Next pass')));
+    this.fold = keptFold('target-more', 'Nodes and passes', false, el('div', {},
+      row('tan', 'Ascending node'), row('tdn', 'Descending node'), row('tclosing', 'Closing speed'), row('tnext', 'Next pass')));
     this.body = el('div', { className: 'orbit-grid' },
       this.startHead, this.startRow,
       el('div', { className: 'orbit-h', textContent: 'At the cursor' }),
       this.why,
-      row('tinc', 'Relative inclination'), row('tperiod', 'Period'), row('tdist', 'Distance'), row('tspeed', 'Relative speed'), row('tclosest', 'Closest pass'),
+      row('tinc', 'Relative inclination'), row('tperiod', 'Period'), row('tphase', 'Phase angle'), row('tdist', 'Distance'), row('tspeed', 'Relative speed'), row('tclosest', 'Closest pass'),
       this.fold);
     this.root.append(this.pick, this.hint, virtual.root, this.body);
   }
@@ -87,7 +87,7 @@ export class TargetPanel {
         if (['tinc', 'tperiod', 'tan', 'tdn', 'tphase'].includes(r.id)) r.row.hidden = !!why;
         if (r.id === 'tnext') r.row.hidden = isNone(t.next) || (!isNone(t.closest) && t.next.in === t.closest.in); // (the closest one, above)
       }
-      foldNote(this.fold, why ? 'Closing speed' : 'AN, DN, phase angle');
+      foldNote(this.fold, why ? 'Closing speed' : 'AN, DN, closing speed');
     }
     const parts = !t ? 'none' : t.target.id === VIRTUAL ? 'virtual' : 'body';
     if (parts !== this.parts) this.onResize();

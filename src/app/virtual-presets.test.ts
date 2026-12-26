@@ -10,6 +10,7 @@ import { orbitNormal, planesApart } from './target';
 import { startOrbit } from './target-now';
 import { presetPlace, spinOf, type PlaceWorld } from './virtual-place';
 import { CRITICAL_DEG, choiceOf, choiceText, defaults, presetOrbit, presetsFor, stationaryRadius, sunSyncInclination } from './virtual-presets';
+import { isSlot, loopLon, overGround, stillIn } from './over-ground';
 import { atTime, driftOf, motionOf, orbitThrough, parseOrbit, steadyOrbit, type VirtualOrbit } from './virtual-orbit';
 
 const DAY = 86400, DEG = Math.PI / 180, E = bodyIndex('earth'), earth = BODIES[E];
@@ -44,7 +45,7 @@ describe('the drift', () => {
   it('choices as text and back', () => {
     expect([choiceText('hour', 10.5), choiceText('hour', 24), choiceText('lon', -80.6)]).toEqual(['10:30', '00:00', '-80.6']);
     expect([choiceOf('hour', '22:15'), choiceOf('hour', '6'), choiceOf('lon', '−30'), choiceOf('alt', '1,200')]).toEqual([22.25, 6, -30, 1200]);
-    for (const [k, x] of [['hour', '25:00'], ['hour', '10:75'], ['hour', ''], ['alt', 'x'], ['lon', '400']] as const) expect(choiceOf(k, x)).toBeNaN();
+    for (const [k, x] of [['hour', '25:00'], ['hour', '10:75'], ['hour', ''], ['alt', 'x'], ['lon', '400'], ['inc', '0'], ['inc', '91']] as const) expect(choiceOf(k, x)).toBeNaN();
   });
 });
 
@@ -104,6 +105,45 @@ describe.skipIf(!engine)('with the core: its ephemeris, its spheres, its flights
       for (const n of [1, 30]) expect(Math.abs(turn(lon(x, T + n * turnTime), lon(x, T)))).toBeLessThan(0.05);
     }
   });
+  it('inclined geosynchronous: a figure eight centered on its longitude, the same a year on', () => {
+    for (const [L, inc] of [[-81, 55], [100, 20]] as const) {
+      const o = load('inclined-sync', { lon: L, inc }), m = motionOf(o, earth);
+      expect([o.incDeg, o.rp]).toEqual([inc, o.ra]);
+      expect(Math.abs(o.rp - 42_164e3)).toBeLessThan(10e3);
+      for (const d of [0, 365]) {
+        const xs = Array.from({ length: 48 }, (_, k) => turn(lon(o, T + d * DAY + (k * m.period) / 48), L)), lo = Math.min(...xs), hi = Math.max(...xs);
+        expect(Math.abs(lo + hi), `day ${d}`).toBeLessThan(0.3);
+        // As wide as the textbook has it: tan² (i/2) is the sine of half of it.
+        expect(Math.abs(hi - Math.asin(Math.tan((inc * DEG) / 2) ** 2) / DEG)).toBeLessThan(0.3);
+      }
+      expect(turn(loopLon(m, T + 1e5, spinOf(E, T + 1e5))!, L)).toBeCloseTo(0, 1);
+      expect(stillIn(m, P.spin, null)).toBe('surface');
+    }
+    expect(presetOrbit(P, 'inclined-sync', { lon: 0, inc: 0 })).toBeNull();
+  });
+  it('Tundra: a day, 63.4°, its apoapsis over its longitude in the north for a year; two thirds of the day north of the equator', () => {
+    const o = load('tundra', { lon: 20 }), m = motionOf(o, earth), { pole } = spinOf(E, T);
+    expect([o.incDeg, o.argPeDeg, (o.ra - o.rp) / (o.ra + o.rp)]).toEqual([CRITICAL_DEG, 270, expect.closeTo(0.25, 9)]);
+    for (const k of [0, 365]) {
+      const top = m.when(2 * Math.PI * Math.round(k * (P.spin * DAY / 2 / Math.PI)) + Math.PI);
+      expect(Math.abs(turn(lon(o, top), 20)), `day ${k}`).toBeLessThan(0.1);
+      expect(Math.asin(dot(m.at(top), pole) / o.ra) / DEG).toBeCloseTo(63.43, 1);
+    }
+    const north = Array.from({ length: 1000 }, (_, k) => dot(m.at(T + (k * m.period) / 1000), pole) > 0).filter(Boolean).length / 1000;
+    expect(north).toBeGreaterThan(0.64);
+    expect(turn(loopLon(m, T + 1e5, spinOf(E, T + 1e5))!, 20)).toBeCloseTo(0, 1);
+    expect(stillIn(m, P.spin, null)).toBe('surface');
+    // Both planes are ones the launch reaches.
+    for (const id of ['tundra', 'inclined-sync']) expect(Math.abs(Math.asin(dot(motionOf(load(id), earth).normal, launchPlane(launchSite(launch.site), launch.time, 90).up)) / DEG)).toBeLessThan(0.01);
+  });
+  it('graveyard: 300 km over the stationary orbit, drifting west, and holding still nowhere over the ground', () => {
+    const o = load('graveyard'), m = motionOf(o, earth), g = overGround(m, T, spinOf(E, T))!;
+    expect(o.rp - load('stationary').rp).toBeCloseTo(300e3, 3);
+    expect([o.incDeg, o.ra]).toEqual([0, o.rp]);
+    expect(g.dayDeg).toBeCloseTo(-3.83, 1);
+    expect(stillIn(m, P.spin, P.sun!.rate)).toBe('inertial');
+    expect([isSlot(g), loopLon(m, T, spinOf(E, T))]).toEqual([false, null]);
+  });
   it('free planes are the launch\'s: its own, or one it reaches with another azimuth at the same time', () => {
     const own = startOrbit(plan).normal!;
     for (const id of ['low', 'transfer']) expect(planesApart(motionOf(load(id), earth).normal, own), id).toBeLessThan(0.01);
@@ -122,8 +162,8 @@ describe.skipIf(!engine)('with the core: its ephemeris, its spheres, its flights
   });
   it('around other bodies: what there is, and nothing else', () => {
     const ids = (b: string) => presetsFor(at(b)).map((x) => x.id);
-    expect(ids('earth')).toEqual(['stationary', 'sun-sync', 'low', 'polar', 'transfer', 'semi-sync', 'molniya']);
-    expect(ids('mars')).toEqual(['stationary', 'sun-sync', 'low', 'polar', 'transfer']);
+    expect(ids('earth')).toEqual(['stationary', 'inclined-sync', 'sun-sync', 'low', 'polar', 'transfer', 'tundra', 'semi-sync', 'molniya', 'graveyard']);
+    expect(ids('mars')).toEqual(['stationary', 'inclined-sync', 'sun-sync', 'low', 'polar', 'transfer']);
     expect(ids('sun')).toEqual([]);
     for (const b of BODIES) for (const x of presetsFor(at(b.id))) {
       const p = at(b.id), o = presetOrbit(p, x.id, defaults(x))!;
@@ -133,7 +173,7 @@ describe.skipIf(!engine)('with the core: its ephemeris, its spheres, its flights
     }
     // No place in the sky of a moon stands still but its planet's, outside its sphere.
     for (const b of BODIES.filter((x) => x.parentId)) expect(stationaryRadius(at(b.id)), b.id).toBeNull();
-    for (const b of ['mercury', 'venus', 'pluto']) expect(ids(b)).not.toContain('stationary');
+    for (const b of ['mercury', 'venus', 'pluto']) for (const x of ['stationary', 'inclined-sync']) expect(ids(b)).not.toContain(x);
     for (const b of ['mercury', 'venus', 'uranus', 'titan']) expect(ids(b)).not.toContain('sun-sync');
     expect(stationaryRadius(at('mars'))! / 1e3).toBeCloseTo(20_428, -1);
     const mars = at('mars'), sync = presetOrbit(mars, 'sun-sync', { alt: 300, hour: 15 })!;

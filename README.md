@@ -822,6 +822,16 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     back: its body's surface where it stays or repeats (at most 4 revolutions in 3 turns, to 1°), the frame that turns with the Sun
     where its node keeps the Sun's pace to 2 %, else the fixed stars. The same side of the body stays in view
     (`frame-switch.ts`); in the Sun's frame a view of the night side is brought round to daylight.
+  - *Slots* (`virtual-slots.ts` pure, #280): 1 to 24 ships on the orbit, evenly apart in mean anomaly, so they stay so as the bulge
+    turns it. The orbit's own craft is the ship in the targeted slot: targeting another (a click on the map, or its number in the
+    Target window) puts the craft there, and every number, handle and preset choice is about that one. A drag moves all of
+    them. The count, the slot and the phasing orbit are kept, undone and redone with the orbit; loading a preset keeps them.
+  - *Phasing orbit*: in the same plane, touching the orbit at its periapsis (the cheapest place; on a circle the handle that turns
+    the ellipse moves it), with (N-1)/N or (N+1)/N of the period, so each time round the next slot is there. The period allows for
+    the bulge turning the two orbits differently, which leaves only their planes drifting apart: nothing for a geostationary set, 21 km
+    by the last of three GPS ships from the inner orbit, 30 km for three ships at 550 km and 53° (`apartDeg`, shown). Offered only
+    clear of the air, the sphere of influence and the moons; the window says why not. It starts at the time cursor
+    when it is chosen or the orbit is changed. Its carrier can be the target, to match it, and a click on a slot goes back.
   - *As a target*: `TrackedTarget` (`target.ts`) says where a target is at any time; `target-now.ts` has one for a body and
     one for the virtual craft, and a vessel would be a third. A body's passes come from the replay's events; a craft's are
     looked for on the flown path in slices of about 4 ms (`target-passes.ts`), once per flight and orbit, not while dragging.
