@@ -7,6 +7,8 @@ of models 3 to 5 still fly.
 **What ships.** Degree 50; one taper per degree at 1e-12 m/s², a quarter of its radius wide, never beyond the degree below, degrees 2 to 4 as before (136 to 170
 radii); coefficients turned into the mean-Earth frame offline; DE440's GM; J2 as before, in closed form and at any distance. The data file holds whole numbers: the
 tapers' radii in m and the coefficients in units of 1e-13 (22 kB, 11.5 kB compressed).
+Below 1738 km, where the series means nothing and grows as r^-(n+2), it fades out by 0.9 of that radius. No flight goes there, but the
+corrector does: "aim for" starts by aiming at the Moon's center.
 
 **Why 50.** Low orbits decay when they should: 50 gives the same verdict (impact or not in 180 days) as degree 120 in 94 of the 96 cases below. 80 is
 several times as accurate at 50 km and below, but its worst flight would not fit in the leaderboard verifier's time ("On the verifier").

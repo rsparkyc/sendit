@@ -5,6 +5,10 @@
 //! quintic step of the older fields between. Both radii fall as n rises, so the degree needed at a
 //! distance is the largest n with r < r_out(n), and the force is a C2 function of position alone.
 //!
+//! Below the reference radius the series means nothing and grows as r^-(n+2). No flight goes there, but the planner's
+//! corrector looks for a pass by aiming at the body's center first (src/app/planner-core.ts), straight through it: the
+//! whole field fades out between the radius and DEPTH of it, by the same step.
+//!
 //! Evaluation: Pines' form with fully normalized coefficients, by order m in blocks of L, n rising in each.
 //! Nothing over- or underflows at any usable degree (the derived Legendre functions stay near 1 to 1e3)
 //! and there is no singularity at the poles. Each order has its own running sums and none runs across the
@@ -30,6 +34,9 @@ pub struct FineSpec {
     /// (r_in, r_out) in m for degree n = index + 2; neither may rise with n.
     pub tapers: Vec<(f64, f64)>,
 }
+
+/// The field is zero below this share of the reference radius.
+const DEPTH: f64 = 0.9;
 
 /// Orders worked on together (a block): every running sum of a block stays in registers.
 const L: usize = 2 * H;
@@ -189,7 +196,8 @@ impl FineField {
     pub fn add(&mut self, gm: f64, x: f64, y: f64, z: f64, out: &mut [f64; 3]) {
         let r2 = x * x + y * y + z * z;
         let top = self.degree_at(r2);
-        if top < 2 {
+        let floor = DEPTH * self.radius;
+        if top < 2 || r2 <= floor * floor {
             return;
         }
         let r = r2.sqrt();
@@ -250,7 +258,11 @@ impl FineField {
             so = sm;
         }
         a4 += u * a3;
-        let g = gm * ir * ir;
+        let mut g = gm * ir * ir;
+        if r < self.radius {
+            let sx = (self.radius - r) / (self.radius - floor);
+            g *= 1.0 - sx * sx * sx * (10.0 - sx * (15.0 - 6.0 * sx));
+        }
         out[0] += g * (a1 - s * a4);
         out[1] += g * (a2 - t * a4);
         out[2] += g * (a3 - u * a4);
@@ -301,6 +313,27 @@ mod tests {
         for n_max in [2, 4, 12, 50, 80] {
             compare(n_max);
         }
+    }
+
+    /// Fades out below the reference radius, without a jump, however high the degree.
+    #[test]
+    fn fades_out_inside_the_body() {
+        let radius = 1738e3;
+        let terms = (2..=50).map(|n| FineTerm { n, m: n / 2, c: 1e-6, s: -1e-6 }).collect();
+        let mut f = FineField::new(&FineSpec { radius, terms, tapers: vec![(1e12, 2e12); 49] });
+        let mut at = |r: f64| {
+            let mut a = [0.0; 3];
+            f.add(4.9e12, 0.6 * r, 0.48 * r, 0.64 * r, &mut a);
+            (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
+        };
+        let surface = at(radius);
+        assert!(surface > 0.0);
+        assert!((at(radius - 0.01) / surface - 1.0).abs() < 1e-5);
+        for i in 1..100 {
+            assert!(at(radius * (1.0 - 0.001 * i as f64)) < 20.0 * surface);
+        }
+        assert_eq!(at(0.9 * radius), 0.0);
+        assert_eq!(at(1.0), 0.0);
     }
 
     fn compare(n_max: u32) {
