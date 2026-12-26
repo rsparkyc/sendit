@@ -133,6 +133,8 @@ export const READOUTS: readonly ReadoutDef[] = [
   of('At the cursor', 'tcursor', 'Time at the cursor', (s) => fmtTime(s.t - s.plan.epoch, 0)),
   { ...of('At the cursor', 'tdate', 'Time at the cursor, other form', (s) => otherTime(s.t - s.plan.epoch)), otherTime: true },
   target('tname', 'Target', (x) => x.target.name),
+  { id: 'tslot', name: 'Targeted slot', group: 'Target', value: ({ target: x }) => { const s = x?.target.slots; return s ? (s.phasing ? 'the phasing orbit' : `${s.slot} of ${s.ships}`) : null; } },
+  { id: 'tdrop', name: 'From the phasing orbit into a slot', group: 'Target', value: ({ target: x }) => { const dv = x?.target.slots?.dv; return typeof dv === 'number' ? `${fmtSpeed(dv)} a ship` : null; } },
   target('tstart', 'Relative inclination at launch', (x) => than(x.start.offset, fmtAngle)),
   versus('tinc', 'Relative inclination', (c) => than(c.incDeg, fmtAngle)),
   versus('tperiod', 'Period against the target', (c) => than(c.periodDiff, periodOff)),

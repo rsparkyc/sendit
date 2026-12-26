@@ -45,7 +45,7 @@ import { Hud, type Readout } from './hud';
 import { bodyOrientation, displayPole } from './orientation';
 import { Layout } from './layout';
 import { panelFold } from './folds';
-import { readout as readoutOf } from './readouts';
+import { readout as readoutOf, span } from './readouts';
 import { ReadoutsPanel } from './readouts-ui';
 import { TOOLS } from './tools';
 import { installTapLayer } from './tap';
@@ -78,11 +78,11 @@ import { tracer } from './virtual-trace';
 import { hasSunFrame, sunRate, sunwardAxes } from './sun-frame';
 import { driftText, lonText, nearSlot, stillIn } from './over-ground';
 import { sameView } from './frame-switch';
-import { firstPlace, groundOf, placeBody, presetPlace, spinOf, type PlaceWorld } from './virtual-place';
+import { firstPlace, groundOf, placeBody, presetPlace, roomOf, spinOf, type PlaceWorld } from './virtual-place';
 import { VirtualPanel } from './virtual-ui';
 import { separationTag, stageRows } from './vehicle';
 import { MAP, stageStyle } from './palette';
-import { siteShort } from './numfmt';
+import { fmtSpeed, siteShort } from './numfmt';
 import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
 import { nearestSample, pathBlocks, type PathBlocks } from './path-pick';
@@ -312,6 +312,13 @@ function labelPick(key: string): void {
     return;
   }
   if (key === VIRTUAL) return virtualMenu();
+  if (key.startsWith('vslot:')) return virtual.aim(Number(key.slice(6)));
+  if (key === 'vcarrier') return virtual.aimPhasing();
+  if (key === 'vdrop') {
+    const p = virtual.phasing;
+    if (p) showTapPop(p.first - store.get().plan.epoch, at.x, at.y, `The phasing orbit touches the ships' orbit here. Each time round, ${span(p.motion.period)}, the slot that is here is the next one: a ship leaves and changes its speed by ${fmtSpeed(p.dv)} to stay in it.`);
+    return;
+  }
   if (key.startsWith('site:') || key.startsWith('ax') || key.startsWith('lp:')) {
     const m = siteAndAxisTitles.get(key);
     if (m) showTapPop(null, at.x, at.y, m);
@@ -629,6 +636,7 @@ const virtual = new VirtualOrbitMap({
     return [...marks, ...g.map((b) => ({ x: b.x + b.w / 2 - rc.left, y: b.y + b.h / 2 - rc.top, r: b.w / 2 + 18 }))];
   },
   reach: (i) => virtualReach(i),
+  room: (i) => (soi.size ? roomOf(i, virtualReach) : null), // (the spheres come with the core)
   says: (id) => { const x = readoutSource(); return readoutOf(id).value(x) ?? ''; },
   show(i, r) {
     if (store.get().focus !== i) store.set({ focus: i });
@@ -641,7 +649,7 @@ const virtual = new VirtualOrbitMap({
   clicked: () => virtualMenu(),
 });
 let virtualNodesAt = 0;
-scene.addLayer(virtual.line);
+for (const l of virtual.lines) scene.addLayer(l);
 scene.addLayer(virtual.stand);
 /** From the craft down to the ground it all but stands still over, in the color of the flight ahead. */
 const craftStand = new GroundStand(MAP.coast, UNIT), COAST_CSS = `#${MAP.coast.toString(16)}`;
@@ -731,6 +739,8 @@ const targetPanel: TargetPanel = new TargetPanel(readoutSource, setTarget, new V
     return stillFrom && sameFrame(stillFrom.to, to) ? (stillFrom.from.kind === 'inertial' ? 'Back to fixed stars' : 'Back to the view before') : null;
   },
   viewStill,
+  when: (t) => fmtTime(t - store.get().plan.epoch, 0),
+  reads: (id) => readoutOf(id).value(readoutSource()) ?? '',
   create: () => setTarget(VIRTUAL),
   remove: () => { virtual.remove(); setTarget(''); },
 }));
@@ -2846,7 +2856,7 @@ function virtualMenu(): void {
     return b;
   };
   popKey = null;
-  showTapPop(null, c.x + rc.left, c.y + rc.top, undefined, [act('Shape its orbit', () => virtual.edit(true)), act('Clear target', () => setTarget(''))], 'Virtual craft');
+  showTapPop(null, c.x + rc.left, c.y + rc.top, undefined, [act(c.kind === 'carrier' ? 'Shape the ships\' orbit' : 'Shape its orbit', () => virtual.edit(true)), act('Clear target', () => setTarget(''))], c.kind === 'carrier' ? 'Phasing orbit' : c.slot ? `Slot ${c.slot}` : 'Virtual craft');
 }
 function toggleLock(key: string): void {
   hideTapPop();
@@ -3392,11 +3402,14 @@ function tick(now: number): void {
       if (on && i === aimed) targetMark.update({ x: proj.x, y: proj.y, r: px, behind: behindBody(framePos, 3 * i, i) });
       items.push({ key: String(i), text: BODIES[i].name, color: meta[i].color, title: i === aimed ? 'The target. Click to focus, right-click to clear it.' : 'Click to focus, right-click to set it as the target.', priority: (i === s.focus ? 1000 : i === aimed ? 900 : 0) + Math.log10(BODIES[i].gm), x: proj.x, y: proj.y, marker: px < 3, offset: px < 3 ? (i === aimed ? 7 : 0) : px, onScreen: on });
     }
-    const vc = virtual.craft();
-    if (vc) {
-      targetMark.update({ x: vc.x, y: vc.y, r: 5, behind: vc.behind });
-      const slot = frame.kind === 'surface' && virtual.orbit?.body === BODIES[frame.center].id ? virtual.slot(t) : null;
-      items.push({ key: VIRTUAL, text: slot === null ? 'Virtual craft' : `Over ${lonText(slot)}`, color: MAP.virtual, priority: 900, x: vc.x, y: vc.y, marker: true, offset: 7, onScreen: true, className: 'marker vcraft', title: slot === null ? 'The target, on the virtual orbit. Click to shape it.' : 'The target: its orbit stays over this place. Drag it along the equator, or click to shape it.', occluded: vc.behind });
+    for (const q of virtual.marks()) {
+      if (q.aimed) targetMark.update({ x: q.x, y: q.y, r: 5, behind: q.behind });
+      const over = q.over === null ? '' : `ver ${lonText(q.over)}`;
+      const text = q.kind === 'carrier' ? 'Phasing orbit' : q.kind === 'drop' ? `Drop-off, ${fmtSpeed(virtual.phasing!.dv)} a ship` : !q.slot ? (over ? `O${over}` : 'Virtual craft') : `Slot ${q.slot}${over && ` o${over}`}`;
+      const title = q.kind === 'drop' ? 'Where the phasing orbit touches the ships\' orbit'
+        : !q.aimed ? 'Click to make it the target' : q.kind === 'carrier' ? 'The target: the ship that drops the others off, on the phasing orbit'
+        : over ? `The target: its orbit stays over this place. Drag ${q.slot ? 'the ships' : 'it'} along the equator, or click to shape it.` : 'The target, on the virtual orbit. Click to shape it.';
+      items.push({ key: q.aimed ? VIRTUAL : q.kind === 'slot' ? `vslot:${q.slot}` : `v${q.kind}`, text, title, color: MAP.virtual, priority: q.aimed ? 900 : q.kind === 'slot' ? 12 : 13, x: q.x, y: q.y, marker: true, offset: q.aimed ? 7 : 4, onScreen: true, className: `marker ${q.aimed ? 'vcraft' : `vship v${q.kind}`}`, occluded: q.behind });
     }
     if (scVisible) {
       const on = scene.project(scFrame, 0, camera.position, proj);

@@ -69,7 +69,7 @@ test('the Moon as the target: the launch lines up with its plane as liftoff chan
   await page.evaluate(() => { const w = (window as any).sendit, t = w.store.get().plan.epoch + 4000; w.store.set({ t, paused: true, loadingTarget: t }); });
   await settled(page);
   expect(await page.evaluate(() => (window as any).sendit.target().start.offset)).toBe(now.offset);
-  await unfold(windowOf(page, 'target'), 'Nodes and phasing');
+  await unfold(windowOf(page, 'target'), 'Nodes and passes');
   for (const id of ['tinc', 'tperiod', 'tdist', 'tspeed', 'tclosest', 'tan', 'tdn', 'tphase', 'tclosing', 'tnext']) await expect(row(page, id).locator('b'), id).toHaveText(/^(in )?[\d−]/);
   // Its AN is the one marked on the map, and half a revolution from the DN.
   const nodes = await page.evaluate(() => { const w = (window as any).sendit, t = w.store.get().t, x = w.target(); return { an: x.toAN, dn: x.toDN, map: w.crossings().find((c: any) => c.ascending && c.t > t).t - t, label: w.crossingLabel() }; });

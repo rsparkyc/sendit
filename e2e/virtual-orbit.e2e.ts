@@ -65,7 +65,7 @@ test('made from the flight, shaped by its handles, compared, reloaded, removed',
   // The flight's own orbit, its craft 30° ahead.
   await expect(row(page, 'tinc')).toHaveText('0.00°');
   await expect(row(page, 'tperiod')).toHaveText('the same');
-  await unfold(windowOf(page, 'target'), 'Nodes and phasing');
+  await unfold(windowOf(page, 'target'), 'Nodes and passes');
   await expect(row(page, 'tphase')).toHaveText(/^(29\.\d|30\.0)\d?° ahead/);
   expect((await handles(page)).map((h) => h.role).sort()).toEqual(['ap', 'craft', 'node', 'pe', 'tilt', 'turn']);
   await expect(page.locator('.vo-bar')).toContainText('Shaping the virtual orbit');
@@ -215,7 +215,7 @@ test('presets: loaded with nothing there, their choices, taken back, shaped on, 
   await allWindows(page, false);
   const win = await openWindow(page, 'target');
   const list = win.locator('.vo-presets'), choice = (k: string) => win.locator(`[data-choice="${k}"]`);
-  await expect(list.locator('option')).toHaveText(['Load a preset around Earth…', 'Geostationary', 'Sun-synchronous', 'Low, circular', 'Low, polar', 'Geostationary transfer', 'Semi-synchronous (GPS)', 'Molniya']);
+  await expect(list.locator('option')).toHaveText(['Load a preset around Earth…', 'Geostationary', 'Inclined geosynchronous', 'Sun-synchronous', 'Low, circular', 'Low, polar', 'Geostationary transfer', 'Tundra', 'Semi-synchronous (GPS)', 'Molniya', 'Graveyard']);
   await page.screenshot({ path: `${SHOTS}/7-presets-none.png` });
   await list.selectOption('stationary');
   await settleCamera(page);
@@ -260,7 +260,7 @@ test('presets: loaded with nothing there, their choices, taken back, shaped on, 
   await expect(list).toHaveValue('');
   await unfold(win, 'Exact values');
   await win.locator('.vo-fields select').selectOption('mars');
-  await expect(list.locator('option')).toHaveText(['Load a preset around Mars…', 'Stationary', 'Sun-synchronous', 'Low, circular', 'Low, polar', 'Stationary transfer']);
+  await expect(list.locator('option')).toHaveText(['Load a preset around Mars…', 'Stationary', 'Inclined synchronous', 'Sun-synchronous', 'Low, circular', 'Low, polar', 'Stationary transfer']);
   await list.selectOption('stationary');
   await settleCamera(page);
   const mars = await orbit(page);
@@ -359,4 +359,115 @@ test('the ship all but standing still over the ground says where, and how it dri
   await openWindow(page, 'orbit');
   await expect(windowOf(page, 'orbit')).toContainText(/Drift over the ground\s*\d+\.\d° a day west/);
   await page.screenshot({ path: `${SHOTS}/14-ship-slot.png` });
+});
+
+/** On the Target window's own part, with a preset loaded and not being shaped. */
+async function loaded(page: Page, preset: string) {
+  await fresh(page);
+  await allWindows(page, false);
+  const win = await openWindow(page, 'target');
+  await win.locator('.vo-presets').selectOption(preset);
+  await page.evaluate(() => (window as any).sendit.virtual.edit(false));
+  await settleCamera(page);
+  const ships = win.locator('.vo-ships');
+  return { win, ships, set: async (n: number) => { await ships.fill(String(n)); await ships.press('Enter'); }, label: (key: string) => page.locator(`.label[data-key="${key}"] .text`) };
+}
+type Set = Orbit & { ships?: number; slot?: number; phase?: { way: string; aimed: boolean } };
+
+test('ships on the orbit: a number of them, another targeted by a click, taken back and done again, dragged together, kept', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { win, ships, set, label } = await loaded(page, 'stationary');
+  const now = () => orbit(page) as Promise<Set>, lon = win.locator('[data-choice="lon"]');
+  await expect(ships).toHaveValue('1');
+  await expect(win.locator('.vo-chips')).toBeHidden();
+  await set(3);
+  expect(await now()).toMatchObject({ ships: 3, slot: 1 });
+  await expect(win.locator('.vo-chips button')).toHaveText(['1', '2', '3']);
+  await expect(label('virtual')).toHaveText('Slot 1');
+  const phase = await row(page, 'tphase').textContent();
+
+  await label('vslot:2').click();
+  await expect(label('virtual')).toHaveText('Slot 2');
+  await expect(label('vslot:1')).toHaveText('Slot 1');
+  await expect(win.locator('.vo-chips [aria-pressed="true"]')).toHaveText('2');
+  await expect(win.locator('.vo-presets')).toHaveValue('stationary');
+  await expect(lon).toHaveValue('39');
+  await expect(row(page, 'tphase')).not.toHaveText(phase!);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(label('virtual')).toHaveText('Slot 1');
+  await expect(row(page, 'tphase')).toHaveText(phase!);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(label('virtual')).toHaveText('Slot 2');
+
+  // Over the ground: each over its longitude; one drag moves all of them, and one undo puts them back.
+  await win.locator('.vo-still').click();
+  await settleCamera(page);
+  await expect(label('virtual')).toHaveText('Slot 2 over 39.0° E');
+  await expect(label('vslot:3')).toHaveText('Slot 3 over 159.0° E');
+  await page.screenshot({ path: `${SHOTS}/15-slots-ground.png` });
+  await pull(page, 'craft', 60, 20);
+  const moved = Number(await lon.inputValue());
+  expect(moved).not.toBe(39);
+  const text = (x: number) => { const d = ((x + 540) % 360) - 180; return `${Math.abs(d).toFixed(1)}° ${d < 0 ? 'W' : 'E'}`; };
+  await expect(label('vslot:3')).toHaveText(`Slot 3 over ${text(moved + 120)}`);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(label('vslot:3')).toHaveText('Slot 3 over 159.0° E');
+
+  await page.goto(`${BASE}/`);
+  await settled(page);
+  expect(await now()).toMatchObject({ ships: 3, slot: 2 });
+});
+
+test('the phasing orbit: shown, aimed at on the map and back with the ships as they were, and why there is no inner one', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { win, set, label } = await loaded(page, 'stationary');
+  const now = () => orbit(page) as Promise<Set>, ways = win.locator('.vo-phasing');
+  await set(3);
+  await expect(ways.locator('option')).toHaveText(['None', 'Inner, 2/3', 'Outer, 4/3']);
+  await ways.selectOption('in');
+  await expect(win.locator('[data-readout="tdrop"]')).toContainText(/52\d\.\d m\/s a ship/);
+  await expect(label('vcarrier')).toHaveText('Phasing orbit');
+  const before = await now(), period = await row(page, 'tperiod').textContent();
+  await label('vcarrier').click();
+  await expect(label('virtual')).toHaveText('Phasing orbit');
+  await expect(row(page, 'tperiod')).not.toHaveText(period!);
+  await expect(label('vslot:1')).toHaveText('Slot 1');
+  await page.screenshot({ path: `${SHOTS}/16-phasing.png` });
+  await label('vslot:1').click();
+  await expect(label('virtual')).toHaveText('Slot 1');
+  await expect(row(page, 'tperiod')).toHaveText(period!);
+  expect(await now()).toEqual(before);
+  await expect(label('vcarrier')).toHaveText('Phasing orbit');
+  await ways.selectOption('');
+  await expect(label('vcarrier')).toBeHidden();
+
+  await win.locator('.vo-presets').selectOption('low');
+  expect(await now()).toMatchObject({ ships: 3 });
+  await expect(ways.locator('option[value="in"]')).toBeDisabled();
+  await expect(win).toContainText('No inner one: it would go below the surface.');
+});
+
+test('inclined geosynchronous and Tundra loop over their longitude, the graveyard orbit holds still only against the stars', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { win } = await loaded(page, 'inclined-sync');
+  const still = win.locator('.vo-still'), list = win.locator('.vo-presets');
+  await win.locator('[data-choice="inc"]').fill('30');
+  await win.locator('[data-choice="inc"]').press('Enter');
+  expect((await orbit(page)).incDeg).toBe(30);
+  await win.locator('[data-choice="lon"]').fill('10');
+  await win.locator('[data-choice="lon"]').press('Enter');
+  await unfold(win, 'Exact values');
+  await expect(win).toContainText('loops over 10.0° E');
+  await still.click();
+  expect([await frameKey(page), await drawnAs(page)]).toEqual(['fix:earth', 'path']);
+  await still.click();
+  await list.selectOption('tundra');
+  await expect(win).toContainText('loops over 81.0° W');
+  await still.click();
+  expect([await frameKey(page), await drawnAs(page)]).toEqual(['fix:earth', 'path']);
+  await still.click();
+  expect(await frameKey(page)).toBe('in:earth');
+  await list.selectOption('graveyard');
+  await expect(still).toBeHidden();
+  await expect(win).toContainText(/drifts 3\.\d° a day west/);
 });

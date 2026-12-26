@@ -32,6 +32,17 @@
 .vo.slot .vo-handle.held { cursor: grabbing; }
 .vo-still { width: 100%; }
 
+/* While the phasing orbit is the target, the ships' orbit is the other one. */
+.vo.slot.aside .vo-icon { width: 9px; height: 9px; border-width: 1px; background: #0b1118; border-color: var(--vo); }
+
+/* The ships in the other slots: small and hollow. Where the phasing orbit touches: a square on its corner. */
+.label.vship .dot { width: 7px; height: 7px; border: 1.5px solid var(--vo); background: #0b1118 !important; opacity: 0.8; }
+.label.vship .text { color: color-mix(in srgb, var(--vo) 35%, #aab4c0); font-size: 11px; }
+.label.vdrop .dot { border-radius: 0; rotate: 45deg; }
+.vo-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.vo-chips > .ui-btn { padding: 1px 7px; min-width: 26px; }
+.vo-set { display: grid; gap: var(--sp-1); }
+
 /* Its craft while it is not being shaped. */
 .label.vcraft .dot { width: 9px; height: 9px; border: 2px solid var(--vo); background: #0b1118 !important; }
 /* (The ship, nearly standing still over the ground: the color of the flight ahead, palette.ts MAP.coast.) */
