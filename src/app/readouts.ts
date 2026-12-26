@@ -17,7 +17,8 @@ import { budget, dvMagnitude, nodePrecision, type NodeInfo } from './nodes';
 import { fmtAngle, fmtDays, fmtDv, fmtDvFine, fmtMass, fmtSpeed } from './numfmt';
 import type { OrbitAtCursor } from './orbit-ui';
 import { isNone, type Comparison, type None, type TargetNow, type Value } from './target';
-import { BODIES } from './physics';
+import { driftText, slowOverGround } from './over-ground';
+import { BODIES, bodyIndex } from './physics';
 import type { AppState, ReplayView } from './store';
 import { fmtTime, otherTime } from './timefmt';
 import { distanceRow, fromCenter } from './units';
@@ -104,13 +105,16 @@ const than = (v: Value, f: (v: number) => string): string | None => (isNone(v) ?
 const versus = (id: string, name: string, f: (x: Comparison) => string | None) => target(id, name, ({ now }) => (isNone(now) ? now : f(now)));
 /** A period's difference, to 0.1 s where it is small: that is what makes satellites drift apart. */
 const periodOff = (d: number) => (Math.abs(d) < 0.05 ? 'the same' : `${Math.abs(d) < 100 ? `${Math.abs(d).toFixed(1)} s` : span(Math.abs(d))} ${d > 0 ? 'longer' : 'shorter'}`);
-const pass = (p: { in: number; distance: number } | None, x: TargetNow) => (isNone(p) ? p : `in ${span(p.in)} · ${fromCenter(p.distance, x.target.id)}`);
+/** How far from the target: from a body as every distance to it is given, from a craft as it is, to 1 m close by. */
+const apart = (d: number, x: TargetNow) => (bodyIndex(x.target.id) >= 0 ? fromCenter(d, x.target.id) : d < 1e4 ? `${Math.round(d).toLocaleString('en-US')} m` : distanceRow(d, null, '')[1]);
+const pass = (p: { in: number; distance: number } | None, x: TargetNow) => (isNone(p) ? p : `in ${span(p.in)} · ${apart(p.distance, x)}`);
 
 export const READOUTS: readonly ReadoutDef[] = [
   orbit('ap', 'Apoapsis', ({ o, body }) => (o.bound ? fromCenter(o.ra, body) : 'none (escape)')),
   orbit('pe', 'Periapsis', ({ o, body }) => fromCenter(o.rp, body), ({ o, body }) => o.rp < refRadius(body)),
   orbit('inc', 'Inclination', ({ o }) => deg(o.incDeg)),
   orbit('period', 'Period', ({ o }) => (o.bound ? span(o.period) : '— (not bound)')),
+  orbit('gdrift', 'Drift over the ground', ({ over }) => (over && slowOverGround(over) ? driftText(over.dayDeg) : null)),
   orbit('ecc', 'Eccentricity', ({ o }) => o.e.toFixed(6)),
   orbit('sma', 'Semi-major axis', ({ o }) => `${kmRadius(o.a)} radius${o.bound ? '' : ' (hyperbolic)'}`),
   orbit('lan', 'Longitude of ascending node', ({ o }) => (o.raanDeg === null ? 'undefined (equatorial)' : deg(o.raanDeg))),
@@ -132,7 +136,7 @@ export const READOUTS: readonly ReadoutDef[] = [
   target('tstart', 'Relative inclination at launch', (x) => than(x.start.offset, fmtAngle)),
   versus('tinc', 'Relative inclination', (c) => than(c.incDeg, fmtAngle)),
   versus('tperiod', 'Period against the target', (c) => than(c.periodDiff, periodOff)),
-  target('tdist', 'Distance to the target', ({ now, target: b }) => (isNone(now) ? now : fromCenter(now.distance, b.id))),
+  target('tdist', 'Distance to the target', (x) => (isNone(x.now) ? x.now : apart(x.now.distance, x))),
   versus('tspeed', 'Speed relative to the target', (c) => fmtSpeed(c.speed)),
   versus('tclosing', 'Closing speed', (c) => (c.closing < 0 ? `${fmtSpeed(-c.closing)} moving apart` : fmtSpeed(c.closing))),
   versus('tphase', 'Phase angle', (c) => than(c.phaseDeg, (d) => `${fmtAngle(Math.abs(d), 1)} ${d < 0 ? 'behind you' : 'ahead of you'}`)),

@@ -17,8 +17,10 @@
  *               stage that flies it; its node, ignition and cutoff markers carry
  *               the stage tag in text ("B1 · S2"); timeline spans are striped in
  *               the stage color with the tag written on them.
- *  Stages       S1 cyan, S2 yellow, S3 periwinkle, S4 white; the spacecraft
- *               (SC) orange. No stage is green, purple or the plan's blue
+ *  Stages       S1 taupe, S2 yellow, S3 periwinkle, S4 white; the spacecraft
+ *               (SC) orange. S1 is muted on purpose: a vehicle launch spends it in
+ *               the computed ascent, so it hardly ever flies a burn (ΔE ≥ 37 from
+ *               S4, ≥ 27 from the gray ghost line). No stage is green, purple or the plan's blue
  *               (protan / deutan / tritan simulation: the three trajectory
  *               colors stay apart from each other, CIE76 ΔE ≥ 17, and from the
  *               stages', ΔE ≥ 13). The tag is always written.
@@ -29,6 +31,11 @@
  *               stage color, boxed bold text; burn ignition ▶ / cutoff ■;
  *               separations: teal ✂ with "S1 → S2"; plane AN / DN: violet
  *               triangles up / down; the target: four violet corners around it.
+ *  Virtual      orbit and its craft: a thick dashed cyan line (no other line is dashed),
+ *               a ring of the same color. Where the map turns the dashes are
+ *               its path and the ellipse a thin faint ring; over one place on
+ *               the ground, a thin line down to it. Its handles are rounded squares: the
+ *               gizmo's radial ones are nearly the same cyan, but round.
  *  Launch sites mint squares (the selected one larger, ringed, white text on
  *               green).
  *  Overlays     equator disc pale blue, target plane amber, spin axis red (N)
@@ -39,7 +46,7 @@
 import { el } from './dom';
 
 /** Per-stage colors, by stage index from the bottom (S1 = 0). The spacecraft has its own. */
-const STAGE_COLORS = ['#4fd6ff', '#ffe14d', '#8fa2ff', '#f4f7fb'];
+const STAGE_COLORS = ['#a8967f', '#ffe14d', '#8fa2ff', '#f4f7fb'];
 export const SPACECRAFT_COLOR = '#ff8a3d';
 
 export const MAP = {
@@ -55,6 +62,8 @@ export const MAP = {
   failure: '#ff4d4d',
   separation: '#3fd0c0',
   planeNode: '#c9a2ff',
+  /** The virtual orbit (virtual-map.ts), thick and dashed. Only the gizmo's radial handles are near it (CIE76 7; the next is 24). */
+  virtual: '#00e5ff',
   /** Lagrange points L1–L5. */
   lagrange: '#ffb070',
   /** The orbit as it was when a gizmo handle was grabbed, during the drag. */

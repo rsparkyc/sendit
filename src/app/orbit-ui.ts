@@ -18,6 +18,8 @@ import { latLon, osculating, planeBasis, type OrbitState } from './orbit-element
 import { BODIES, bodyIndex } from './physics';
 import type { AppState, Store } from './store';
 import { distanceRow, fromCenter, onDistanceMode } from './units';
+import type { OverGround } from './over-ground';
+import { groundOf } from './virtual-place';
 import type { TrajectoryEvent } from './mission-layer';
 
 export interface OrbitSource {
@@ -48,6 +50,8 @@ export interface OrbitAtCursor {
   mass: number;
   latLon: { latDeg: number; lonDeg: number } | null;
   stage: { tag: string; name: string } | null;
+  /** Against the body's ground, on average (over-ground.ts); null: not a closed orbit, or no ground. */
+  over: OverGround | null;
 }
 
 /**
@@ -137,7 +141,7 @@ export class OrbitPanel {
     const { o, rel, plane } = cur;
     const ll = Number.isFinite(this.src.orientation(c, t, this.rot)) ? latLon(rel, this.rot) : null;
     const stage = this.src.stage(t - s.plan.epoch);
-    const now: OrbitAtCursor = (this.last = { body: id, name: B.name, o, alt: o.r - B.refRadius, plane, mass: this.sc[6], latLon: ll, stage });
+    const now: OrbitAtCursor = (this.last = { body: id, name: B.name, o, alt: o.r - B.refRadius, plane, mass: this.sc[6], latLon: ll, stage, over: groundOf(c, rel, t) });
     setText(this.titleEl, `Orbit about ${B.name}${this.pinned ? ' (pinned)' : ''} · at cursor`);
     const kg = `${Math.round(now.mass).toLocaleString('en-US')} kg`;
     const [dl, dv] = distanceRow(o.r, id, B.name);
@@ -178,6 +182,7 @@ export class OrbitPanel {
     take('argpe', undefined, o.argPeDeg === null ? 'na' : undefined);
     take('anomaly', o.anomalyKind[0].toUpperCase() + o.anomalyKind.slice(1));
     take('period', undefined, o.bound ? undefined : 'na');
+    if (readout('gdrift').value(x)) take('gdrift');
     if (!o.bound) {
       take('vinf');
       take('c3');

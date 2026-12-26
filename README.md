@@ -471,7 +471,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   (v − v_body − ω × r), as the path is drawn in the view "Rotating with a body's surface"; normal is r × prograde and radial
   out is prograde × normal.
   - *New nodes* added by hand start in the frame in view: over the ground in the view rotating with a body's surface, the
-    body's orbit in its inertial view. The barycenter and two-body views have no node frame, and a surface seen from outside the
+    body's orbit in its inertial view and in the one that turns with the Sun. The barycenter and two-body views have no node frame, and a surface seen from outside the
     body's sphere of influence means nothing there: the node then starts in the orbit about the body whose sphere holds the
     craft. Changing the view later changes no node. Nodes from the planner, links and saves keep their own frames.
   - *What it is in the plan:* an ordinary ICRF burn. The choice of the body is kept beside the plan like burn names
@@ -511,7 +511,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   | Transfer | the planner |
   | My readouts | only the numbers the player picked |
   | Orbit | every number about the orbit at the time cursor |
-  | Target | a planet or moon to compare the orbit with: at launch and at the cursor |
+  | Target | a planet, a moon or a virtual orbit of your own to compare the orbit with: at launch and at the cursor |
   | Results | how the flight ends, evidence, Δv, share link; events; leaderboard |
   | Map | focus and frame, then folds: distances and times, flight path, orbit lines, nodes and Lagrange points, axes and planes, positions in the frame, date, performance |
 
@@ -527,7 +527,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - **Map colors and shapes** (`palette.ts`, with a legend next to the timeline): trajectory
   green up to now, purple ahead with no further burns, blue as planned from the
   first burn ahead on, inside a lighter blue error band, and a purple one around the coast while a burn is being tracked (see "What is ahead of now"); burns drawn thick in the color of the
-  stage that flies them (S1 cyan, S2 yellow, S3 periwinkle, S4 white, spacecraft orange) with
+  stage that flies them (S1 a muted taupe, as a launch spends it before the flight begins; S2 yellow, S3 periwinkle, S4 white, spacecraft orange) with
   the stage tag written on node and ignition / cutoff markers ("B1 · S2 end") and on timeline
   spans; events blue diamonds, closest approach amber, failures red and bold, separations
   teal ✂ "S1 → S2", plane AN / DN violet triangles, launch sites green squares (the only
@@ -781,7 +781,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   stays as a faint gray line. When the periapsis goes below the surface or into an atmosphere that ends the flight, the red mark
   where it ends gives the periapsis it was heading for (two-body, from the state there), and so does its locked label. An escape has no
   apoapsis, so nothing is said of one. It all goes a second after the release, or at once with the next grab or edit.
-- **Target** (`target.ts` pure, `target-now.ts`, `target-ui.ts`; #256): one planet or moon, or none, set in the Target
+- **Target** (`target.ts` pure, `target-now.ts`, `target-ui.ts`; #256): one planet or moon, the virtual craft (below), or none, set in the Target
   window or by right-clicking it on the map. Display only, kept with the view settings, not in the plan or in links. A
   target is read through one small interface (`Target`: what it is, what it orbits), so a vessel can be one later.
   - Orbits are compared about the body the target orbits, and only while the craft is around that same body. Elsewhere
@@ -791,6 +791,41 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     plane at orbit insertion. It comes from the plan, so it follows liftoff and azimuth before the new flight is there.
   - The passes are the replay's own events; the AN / DN times are the crossings marked on the map. With a target the
     markers are against its plane; the plane chosen in the Map window is then the Orbit window's alone.
+- **Virtual orbit** (#265): one orbit of the player's own as the target, made and shaped on the map. Display only.
+  - *What it is* (`virtual-orbit.ts`, pure): a body, that body's pole when it was made (kept with it), periapsis and
+    apoapsis radius, inclination, ascending node, argument of periapsis, and the true anomaly of its craft at an epoch.
+    Angles are the Orbit window's. Over time it is an ellipse whose node, periapsis and mean motion turn at the
+    steady rates of the body's J2 (`driftOf`), so a sun-synchronous orbit keeps its angle to the Sun and a Molniya its
+    periapsis. Left out: other bodies, the rest of the gravity field, and the swing within each revolution; one made from the
+    flight is therefore the average ellipse through it (`steadyOrbit`), a few km off the numbers of the moment. A 400 km
+    flight is 35 km from it at worst on day 5 (2,739 km without the drift). A body without a J2, or a periapsis below its surface: plain two-body.
+  - *Presets* (`virtual-presets.ts` pure, `virtual-place.ts`): worked out from the body's GM, radius, J2, turning and sphere
+    of influence, and offered only where they exist. A plane a preset leaves free is the launch's, or for a set inclination
+    the one the same liftoff reaches with another azimuth. Loading one is an undo step; after that it is an orbit like any other.
+  - *Handles* (`virtual-drag.ts` pure, `virtual-map.ts`): each moves along one curve in space and goes to the point of it
+    drawn nearest the pointer; every drag is worked out from the orbit at the grab, once per frame drawn. Seen end-on a
+    curve has no length on the screen, so there the handle is pulled at a steady rate. The angles are kept also where they
+    mean nothing (a circle, the equator), so nothing jumps. An end pulled past the other becomes the other.
+  - *In each frame* (`virtual-trace.ts` pure, `virtual-line.ts`): the dashed line is the way the craft goes in the frame in
+    view, by the flight line's rule (each place turned with the frame of its own time), from the time cursor on, J2 included.
+    One full repeat where it comes back over the same ground (Molniya, GPS), else the next three revolutions (or turns of
+    the frame, if fewer), fading. The ellipse of the instant stays as a thin faint ring, and the handles are on it in every
+    frame. Where path and ellipse are the same there is one line; where the body itself moves in the frame (from the Sun)
+    the ellipse has the dashes and the path is a fainter trail. It is made anew only when something visible has changed.
+  - *Over the ground* (`over-ground.ts` pure): an orbit that stays over one place (inclination under 0.15°, eccentricity under
+    0.0013, drift under 0.1° a turn) is in its body's surface frame a marker with a line down to the ground and its longitude,
+    and can be dragged along the equator, in whole tenths of a degree (Shift: freely), as one undo step. The ship gets the
+    same in the flight's color, with its drift in degrees a day, within 10° of inclination, 0.05 of eccentricity and 10°
+    of drift a turn; its drift is that of its average orbit, so it does not swing within a revolution. The Orbit window has the
+    drift as well ("Drift over the ground"), for orbits up to 90° a turn and 0.3 of eccentricity.
+  - *"View where it holds still"* in the Target window goes to the frame that suits the orbit's own elements (`stillIn`), and
+    back: its body's surface where it stays or repeats (at most 4 revolutions in 3 turns, to 1°), the frame that turns with the Sun
+    where its node keeps the Sun's pace to 2 %, else the fixed stars. The same side of the body stays in view
+    (`frame-switch.ts`); in the Sun's frame a view of the night side is brought round to daylight.
+  - *As a target*: `TrackedTarget` (`target.ts`) says where a target is at any time; `target-now.ts` has one for a body and
+    one for the virtual craft, and a vessel would be a third. A body's passes come from the replay's events; a craft's are
+    looked for on the flown path in slices of about 4 ms (`target-passes.ts`), once per flight and orbit, not while dragging.
+  - Kept in local storage (`sendit.virtual-orbit.v1`), checked when read; anything odd is no orbit.
 - **Locked labels** (`locks.ts` pure, `lock-labels.ts` DOM; #224): a right click on an event or AN / DN marker (on a Mac also a
   two-finger click or Ctrl+click), "Lock label" in its popup, or L on the selected event or a focused row in Events pins its label
   to the screen. It never hides, stays put whatever the camera, the clock or the orbit does, and an arrow points at the
@@ -815,6 +850,10 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   length and blends toward a fixed screen angle; the end toward the camera is bright and on top, the far end dim and
   smaller; crowded pairs are pushed apart so no two round 44 px hit areas overlap. A pull is measured outward along
   the handle's on-screen direction. A tap on the grip without a drag acts as a tap on the node's marker beneath it.
+- **Rotating with the Sun, pole up** (`sun-frame.ts`, key `sun:<body>`): centered on a body, z along its north pole, x toward the
+  mean Sun, turning at the mean Sun's rate. A sun-synchronous plane holds still in it (within 0.1° over a year), where in the
+  two-body frame with the Sun it rocks because of the body's tilt. Offered where the body's rotation is known and the Sun
+  stays near enough to its equator (not Uranus or Pluto); a link that asks for it elsewhere opens in the fixed stars.
 - Viewer pieces: `frames.ts`, `paths.ts`, `scene.ts`, `labels.ts`, `hud.ts`, `camera.ts`, `time.ts`.
 
 Keys (the in-app "Help and shortcuts" dialog, `?`, lists the same, with the map legend and the

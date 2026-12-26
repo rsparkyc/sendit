@@ -16,6 +16,12 @@
  *                 pole (no rotation model, or the Sun) the axes are ecliptic.
  *  - rotating:    origin at `center`; x toward `secondary`; z along the
  *                 secondary's orbital angular momentum about the center; y = z × x.
+ *  - surface:     origin at one body, axes turning with its ground.
+ *  - sunward:     origin at one body; z along its north pole as in `surface`, x toward
+ *                 the mean Sun over its equator (sun-frame.ts), which goes round
+ *                 evenly. A sun-synchronous orbit holds still in it. In the frame
+ *                 rotating with the line to the Sun its plane rocks over the year,
+ *                 by the tilt of the body's axis.
  *
  * The axes of inertial frames only choose what is "up" on screen (frame z):
  * ecliptic north for the barycenter and the Sun, the body's north pole for a
@@ -27,7 +33,9 @@ export type FrameSpec =
   | { kind: 'inertial'; center: number }
   | { kind: 'rotating'; center: number; secondary: number }
   /** Body-fixed: origin at the body, axes turning with its surface (a geostationary satellite is a fixed point). */
-  | { kind: 'surface'; center: number };
+  | { kind: 'surface'; center: number }
+  /** Turning with the mean Sun about the body's north pole. */
+  | { kind: 'sunward'; center: number };
 
 /**
  * Body orientation for surface frames: writes the body-fixed -> ICRF rotation
@@ -35,6 +43,12 @@ export type FrameSpec =
  * pole in rad/s, or NaN when the body has no rotation model.
  */
 export type Orientation = (body: number, t: number, out: Float64Array) => number;
+
+/**
+ * Axes for sunward frames: writes the frame's axes (rows, ICRF) at t into out, from all bodies' positions and velocities,
+ * and returns how fast they turn about z, rad/s; NaN when the body has no such frame.
+ */
+export type Sunward = (body: number, t: number, pos: ArrayLike<number>, vel: ArrayLike<number>, out: Float64Array) => number;
 
 /** Obliquity of the ecliptic at J2000 (IAU 2006), 84381.406 arcsec. */
 export const OBLIQUITY_J2000 = (84381.406 / 3600) * (Math.PI / 180);
@@ -66,9 +80,10 @@ export interface BodySnapshot {
   readonly pos: ArrayLike<number>;
   readonly vel: ArrayLike<number>;
   readonly gm: ArrayLike<number>;
-  /** Time and orientation provider, needed only by surface frames. */
+  /** Time, needed only by surface and sunward frames, and what gives their axes. */
   readonly t?: number;
   readonly orient?: Orientation;
+  readonly sunward?: Sunward;
   /**
    * Display pole for body-centered inertial frames: writes the body's north
    * pole (unit, ICRF) into out and returns true, or false to use ecliptic
@@ -138,6 +153,12 @@ export function computeFrame(spec: FrameSpec, s: BodySnapshot, out: FrameState):
     omega[0] = rate * m[2];
     omega[1] = rate * m[5];
     omega[2] = rate * m[8];
+    return out;
+  }
+  if (spec.kind === 'sunward') {
+    const rate = s.sunward && s.t !== undefined ? s.sunward(c, s.t, s.pos, s.vel, axes) : NaN;
+    if (!Number.isFinite(rate)) throw new Error('sunward frame undefined: this body has no mean Sun over its equator');
+    for (let k = 0; k < 3; k++) omega[k] = rate * axes[6 + k];
     return out;
   }
   const j = spec.secondary;
@@ -213,6 +234,8 @@ export function frameLabel(spec: FrameSpec, name: (i: number) => string): string
       return `Inertial, centered on ${name(spec.center)}`;
     case 'surface':
       return `Rotating with ${name(spec.center)}'s surface`;
+    case 'sunward':
+      return `Rotating with the Sun, ${name(spec.center)}'s north pole up`;
     case 'rotating':
       return `Rotating with the ${name(spec.center)} to ${name(spec.secondary)} line`;
   }
@@ -227,6 +250,8 @@ export function frameExplain(spec: FrameSpec, name: (i: number) => string): stri
       return `${name(spec.center)} stays at the center and the stars stay still; orbits around it are closed ellipses.`;
     case 'surface':
       return `Turns with ${name(spec.center)}: the ground stands still, a geostationary satellite is a fixed point and a low orbit traces its ground track.`;
+    case 'sunward':
+      return `The Sun stays on one side of ${name(spec.center)}, noon and midnight stand still, and so does a sun-synchronous orbit. The Sun itself sways a little over the year: the frame turns evenly.`;
     case 'rotating':
       return `${name(spec.center)} at the center and ${name(spec.secondary)} held still on one axis: shows transfers and flybys between the two.`;
   }
@@ -234,7 +259,8 @@ export function frameExplain(spec: FrameSpec, name: (i: number) => string): stri
 
 /**
  * Compact string form for URLs and <select> values, by body id so it survives
- * changes to the body list: "bary", "in:earth", "rot:earth:moon".
+ * changes to the body list: "bary", "in:earth", "rot:earth:moon",
+ * "fix:earth", "sun:earth".
  */
 export function frameKey(spec: FrameSpec, id: (i: number) => string): string {
   switch (spec.kind) {
@@ -246,6 +272,8 @@ export function frameKey(spec: FrameSpec, id: (i: number) => string): string {
       return `rot:${id(spec.center)}:${id(spec.secondary)}`;
     case 'surface':
       return `fix:${id(spec.center)}`;
+    case 'sunward':
+      return `sun:${id(spec.center)}`;
   }
 }
 
@@ -257,6 +285,7 @@ export function parseFrameKey(key: string, indexOf: (id: string) => number): Fra
   if (idx.some((i) => i < 0)) return null;
   if (parts[0] === 'in' && idx.length === 1) return { kind: 'inertial', center: idx[0] };
   if (parts[0] === 'fix' && idx.length === 1) return { kind: 'surface', center: idx[0] };
+  if (parts[0] === 'sun' && idx.length === 1) return { kind: 'sunward', center: idx[0] };
   if (parts[0] === 'rot' && idx.length === 2 && idx[0] !== idx[1]) return { kind: 'rotating', center: idx[0], secondary: idx[1] };
   return null;
 }
