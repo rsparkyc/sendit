@@ -125,6 +125,26 @@ export function section(title: string, cls: string, ...children: (Node | string 
   return s;
 }
 
+/** What a modal does besides showModal: a click on its backdrop closes it (unless the press began inside, as when selecting text), and Tab wraps within it. */
+export function modalBehavior(root: HTMLDialogElement): void {
+  const outside = (e: MouseEvent) => {
+    if (e.target !== root) return false; // the box itself is the target only outside its content
+    const r = root.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let pressed = false;
+  root.addEventListener('pointerdown', (e) => { pressed = outside(e); });
+  root.addEventListener('click', (e) => { if (pressed && outside(e)) root.close(); });
+  root.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const f = [...root.querySelectorAll<HTMLElement>('button, input, [tabindex="0"], a[href]')].filter((x) => x.offsetParent !== null);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+}
+
 const summaries = new WeakMap<HTMLElement, HTMLElement>();
 /** The element that holds a panel's one-line summary (shown on its fold line). */
 export function summaryOf(panel: HTMLElement): HTMLElement {

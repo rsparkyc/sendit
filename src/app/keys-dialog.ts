@@ -8,7 +8,7 @@
  * goes back to the button that opened it.
  */
 import { buildStamp } from './build-info';
-import { el } from './dom';
+import { el, modalBehavior } from './dom';
 import { BINDINGS, BINDING_NOTES, GROUP_TITLE, type BindingGroup } from './shortcuts';
 
 type Rows = readonly [string, string][];
@@ -130,22 +130,7 @@ export class KeysDialog {
     this.root.setAttribute('aria-labelledby', 'keys-title');
     this.body.setAttribute('aria-label', 'Help text');
     this.root.append(el('header', { className: 'keys-head' }, title, close), this.body, el('footer', { className: 'keys-foot' }, buildStamp()));
-    // Backdrop click: the dialog box itself is the target only outside its content (the ::backdrop area).
-    this.root.addEventListener('click', (e) => {
-      if (e.target !== this.root) return;
-      const r = this.root.getBoundingClientRect();
-      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
-      if (!inside) this.root.close();
-    });
-    // Focus trap: Tab wraps within the dialog.
-    this.root.addEventListener('keydown', (e) => {
-      if (e.key !== 'Tab') return;
-      const f = [...this.root.querySelectorAll<HTMLElement>('button, [tabindex="0"], a[href]')].filter((x) => x.offsetParent !== null);
-      if (!f.length) return;
-      const first = f[0], last = f[f.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    });
+    modalBehavior(this.root);
     this.root.addEventListener('close', () => {
       const back = this.opener && this.opener.isConnected && this.opener.offsetParent !== null ? this.opener : this.fallbackFocus();
       this.opener = null;

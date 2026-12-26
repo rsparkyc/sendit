@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import missionData from '../core/data/mission-data.json' with { type: 'json' };
+import { answer, question } from './ask';
 import { settled } from './flight';
 import { buildHarness, serve } from './leaderboard-build';
 import { expect, test, type Page } from './test';
@@ -57,27 +58,24 @@ test('the list has the mission once; its variants are in a picker that a mission
 
 test('picking one opens it like a mission, asks before a plan is lost, and survives reload and a link', async ({ page, browser }) => {
   await open(page, HEAVY);
-  const questions: string[] = [];
-  let answer = true;
-  page.on('dialog', (d) => { questions.push(d.message()); void (answer ? d.accept() : d.dismiss()); });
 
   // Nothing planned: nothing to ask. The mission's own frame, the variant's spacecraft and briefing.
   await picker(page).selectOption(LIGHT);
+  await expect(question(page)).toHaveCount(0);
   await settled(page);
-  expect(questions).toEqual([]);
   expect(await state(page)).toMatchObject({ mission: LIGHT, frame: { kind: 'surface' }, wet: 3136 });
   await expect(missionSelect(page)).toHaveValue(HEAVY);
   await expect(page.locator('.panel.mission .blurb')).toHaveText(/^Take a light satellite to .* on a Falcon 9\.$/);
 
   await page.evaluate(() => { (window as any).sendit.editor.addNode(3000, { kind: 'orbital', body: 'earth' }, [100, 0, 0]); });
   await settled(page);
-  answer = false;
   await picker(page).selectOption(HEAVY);
-  expect(questions).toHaveLength(1);
+  await expect(picker(page)).toHaveValue(LIGHT); // while the question is open too
+  expect(await answer(page, false)).toBe('Start “2. Geostationary” with a fresh plan?');
   expect(await state(page)).toMatchObject({ mission: LIGHT, burns: 1 });
   await expect(picker(page)).toHaveValue(LIGHT);
   await missionSelect(page).selectOption('plane-change');
-  expect(questions).toHaveLength(2);
+  expect(await answer(page, false)).toMatch(/^Start “.+” with a fresh plan\?$/);
   await expect(missionSelect(page)).toHaveValue(HEAVY);
 
   await page.reload();
@@ -96,8 +94,8 @@ test('picking one opens it like a mission, asks before a plan is lost, and survi
   await expect(picker(guest)).toHaveValue(LIGHT);
   await other.close();
 
-  answer = true;
   await picker(page).selectOption(HEAVY);
+  await answer(page, true);
   await settled(page);
   expect(await state(page)).toMatchObject({ mission: HEAVY, burns: 0, wet: 10000 });
 });
