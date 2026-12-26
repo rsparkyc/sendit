@@ -69,7 +69,7 @@ export interface ReverifySummary {
  * The default step budget per plan: the submit path's MAX_STEPS
  * (infra/leaderboard.yaml), so a plan accepted at submission fits. The
  * verifier Lambda (45 s timeout) runs a full 100 000-step budget plus a cold
- * worst-case chunk build in about 26 s; a much larger budget would time out
+ * worst-case chunk build in about 39 s (low over the Moon, 28 s elsewhere); a much larger budget would time out
  * instead of giving a verdict.
  */
 export const REVERIFY_MAX_STEPS = 100_000;

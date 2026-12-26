@@ -23,7 +23,7 @@ The site has two pages:
   fixture replays and the short campaign missions' initial plans, and reports PASS only if
   every result matches the Float64 bits recorded on V8.
 
-## Force model (`core/src/`, `PHYSICS_MODEL` 5)
+## Force model (`core/src/`, `PHYSICS_MODEL` 6)
 
 Massive bodies (`nbody.rs`, Kahan-Li 8th-order symmetric composition, step 1/32 d):
 the Sun, Mercury, Venus, Earth, the Moon, the Mars system barycenter, Jupiter, Saturn,
@@ -44,7 +44,7 @@ The spacecraft (`spacecraft.rs`, DOP853) feels these fields:
 |---|---|---|
 | Sun | J2 | DE440 |
 | Earth | J2..J4, plus C/S through degree 4 | DE440 zonals; EGM2008 tide-free, rescaled to DE440 |
-| Moon | J2..J4, plus C/S through degree 4 | DE440, principal-axis frame |
+| Moon | Degree and order 50, each degree within its reach | GRAIL GRGM660PRIM in the mean-Earth frame, rescaled to DE440; J2 is DE440's |
 | Mars, Jupiter, Saturn | J2..J9 | mar099, jup365, sat441 |
 | Uranus, Neptune | J2, J4, J6 | ura184, nep098 |
 
@@ -58,14 +58,18 @@ Uranus rotates retrograde, so only its even zonals are used.
 - **J2** acts at any distance.
 - **Terms above J2** are multiplied by a taper: exactly 1 inside an inner radius, a C2
   quintic step, and exactly 0 (skipped) beyond an outer radius. The radii, in body
-  radii, are Earth 114–143, Moon 136–170, Mars 55–69, Jupiter 66–83, Saturn 62–78,
+  radii, are Earth 114–143, Moon 136–170 (degrees 3 and 4), Mars 55–69, Jupiter 66–83, Saturn 62–78,
   Uranus 35–44 and Neptune 36–45. The inner radius is where the largest discarded
   acceleration falls to 1e-12 m/s².
+- **The Moon's higher degrees** each have a taper of their own by the same rule: degree 8 ends 12,300 km up,
+  degree 50 1,360 km up (`fine_field.rs`, `core/data/lunar-gravity.txt`). Low lunar orbits decay as real ones do, and the
+  known frozen inclinations hold: `docs/lunar-gravity.md` has the measurements. Plans of models 3 to 5 fly the older field, to degree 4.
 
 Left out on purpose:
 
-- **Higher degrees for Earth and the Moon.** Degree 4 leaves 100–140 km after 30 days
-  in LEO or low lunar orbit, compared with degree 8 (Earth) and degree 6 (Moon).
+- **Higher degrees for Earth.** Degree 4 leaves 100–140 km after 30 days in LEO, compared with degree 8.
+- **The Moon beyond degree 50.** It leaves 1.5 km (median; at most 4) after 30 days at 100 km altitude and 6.5 km
+  (at most 18) at 50 km, compared with degree 120.
 - **Earth J3/J4 and Earth's tesserals on the Moon, and Moon J3/J4 on Earth.** Each is
   under 50 m per century.
 - **The Moon's C22 and higher terms between Earth and the Moon.** They move the Moon
@@ -336,8 +340,8 @@ Assumptions beyond the parking model's:
 of the campaign reference solver. Each reference's total delta-v and time are stored in the
 leaderboard's quantised units (delta-v rounded up to 0.1 m/s, time up to the whole second,
 exactly as `keys` quantises them), so flying a reference scores exactly 10,000; the frozen
-engine results (`core/ts/engine-full.vec.ts`, `engine-full-six-sites.json`) and the verifier's frozen answers
-(`core/ts/lambda-parity.vec.ts`, `lambda-parity-six-sites.json`) pin every reference's flight and score. `parSite`, `sitePar`
+engine results (`core/ts/engine-full.vec.ts`, `engine-full-model6.json`) and the verifier's frozen answers
+(`core/ts/lambda-parity.vec.ts`, `lambda-parity-model6.json`) pin every reference's flight and score. `parSite`, `sitePar`
 and `loosestLimits` are derived from the table. Changing the references changes par and the
 limits, so it needs new mission versions (see the release notes).
 
@@ -398,9 +402,9 @@ historical mission only if it carries the exact pre-built plan; anything else op
 `hypothetical: true` in `HISTORICAL_FACTS` lists them under "Hypothetical missions" and labels
 them "(hypothetical)" and "never flown". So far one: the Earth–Moon L1 station. Falcon 9 from
 Cape Canaveral, the upper stage's translunar injection timed so the coast passes through L1
-(3.3 days), a course correction of about 9.5 m/s for the injection's error, a 762 m/s insertion by the
+(3.3 days), a course correction of about 10 m/s for the injection's error, a 762 m/s insertion by the
 6.5 t probe matching L1's velocity, then 60 days held there with daily trims on a 220 N thruster
-(about 4.4 m/s in all, almost all of it in the first ten days, while the 300 km arrival error is
+(about 3.5 m/s in all, almost all of it in the first ten days, while the 300 km arrival error is
 trimmed out; then millimeters per second a day, within about 3 km of the point). L1 is an equilibrium of the elliptic three-body problem, so the
 Moon's eccentric orbit costs nothing; the trims fight the Sun and the point's instability.
 `SOLVE_L1=1 pnpm vitest run test/l1-solve.test.ts` solves it (`test/helpers/l1-solve-run.ts`);
@@ -1040,9 +1044,9 @@ work is bounded deterministically, so a verdict never depends on machine speed: 
 integrator steps (100 000; over it the plan is refused as `replay-limit` and that is cached)
 and the plan layer's span limits (a rule-conforming flight needs at most about 21 ephemeris
 chunks). Its chunk cache keeps at most `MAX_CHUNKS` (160) built chunks, least recently used
-evicted first (they rebuild bit-identically from the checkpoints). Measured worst case on
-the deployed function: about 26 s (all 21 chunks of jupiter-saturn's span cold, 13.8 s, plus a
-full step budget, 12.5 s), so every bounded verdict finishes inside its 45 s timeout.
+evicted first (they rebuild bit-identically from the checkpoints). Measured worst case, on
+a function like the deployed one: about 39 s (all 21 chunks of jupiter-saturn's span cold, 15 s, plus a
+full step budget low over the Moon, 24 s; `docs/lunar-gravity.md`), so every bounded verdict finishes inside its 45 s timeout.
 `REPLAY_BUDGET_MS` (45 s; the former 30 s wall-clock replay budget) is now only how long
 `submit` waits for an answer: if `verify` stalls or fails, the reply is a retryable
 `replay-timeout` (503) and nothing is cached. The function URLs of `submit` and
@@ -1089,9 +1093,9 @@ and `TABLE_NAME=<table>` from the stack outputs):
   one invocation with the submit path's step budget (100 000, `MAX_STEPS`), so a plan accepted
   at submission always fits; `--max-steps <n>` (at most 200 000) raises it. A verifier
   invocation takes well under a second for real plans; a plan that uses the whole budget about
-  10-12 s warm (measured on the deployed function: 100 000 steps 10.2-11.4 s, 200 000 steps
-  18.5-20.0 s; the plan layer's 200 000-event limit stops any flight near 215 000 steps, about
-  21 s), plus up to about 14 s of cold chunk building, inside the function's 45 s timeout.
+  10-13 s warm, or 24 s low over the Moon, plus up to about 15 s of cold chunk building, inside the
+  function's 45 s timeout. `--max-steps 200000` fits for flights elsewhere (18.5-20.0 s measured, before the chunks), not for
+  one that spends them all low over the Moon: that one times out and is counted as skipped.
   When the verifier gives no verdict on a plan (timed out, unreachable, out of steps, or a
   refusal that is not about the plan), that player's entries are left exactly as they are and
   counted as `skipped`; after three such players in a row (an outage) the run stops. Either way
@@ -1482,6 +1486,39 @@ To release, after the release above (`geo-from-leo` 7) is deployed and its re-ve
    done
    # then once without --dry-run; again only for a mission that reports skipped entries or one that changed meanwhile.
    ```
+
+#### Release: the Moon's finer gravity (physics model 6; `lunar-orbit` 7)
+
+Issue #281. Near the Moon a flight now feels its gravity to degree 50 instead of 4 ("Force model" above; the evidence is in `docs/lunar-gravity.md`). Low
+orbits wander and many decay within weeks or months, as real ones did; some inclinations hold. Farther than 170 lunar radii from the Moon every flight is the same as before, bit for bit.
+
+- **Campaign.** Every reference still completes its mission as it was. Only `lunar-orbit` changes, 6 → 7: two references take one second longer.
+
+  | `lunar-orbit` | version 6 | version 7 |
+  | --- | --- | --- |
+  | Tanegashima reference (par) | 13,137.3 m/s, 368,640 s | 13,137.3 m/s, 368,641 s |
+  | Tanegashima time limit | 460,800 s | 461,400 s |
+  | Vandenberg reference | 13,374.7 m/s, 378,389 s | 13,374.7 m/s, 378,390 s |
+
+  The other missions keep their versions, par, limits and references.
+- **Historical flights.** The L1 station is navigated again (775.7 m/s instead of 776.4). MESSENGER and Parker are the same flights.
+- **Players' plans.** A save or link of model 5 becomes one of model 6 with its clock, seeds and flown burns; if the flight had begun, a notice says that its path near
+  the Moon may have moved. A flight that now ends in an impact behind its clock is over, and can be rewound to before it (`flight.ts` `openPlan`). Models 3
+  and 4 open at their start, as before.
+- **Leaderboard.** Only model 6 is accepted. The verifier's worst case goes from about 28 s to about 39 s of its 45 s ("Verifier" above).
+- **Frozen fixtures** of earlier releases are unchanged. The `-six-sites` ones are now checked on their own release's missions
+  (`core/fixtures/frozen/mission-data-six-sites.json`, `src/fixtures/release-six-sites.ts`). New beside them: `engine-full-model6.json`, `lambda-parity-model6.json`,
+  `src/fixtures/core-check-model6.json` and `model6-replay.ts`.
+
+To release. **Every board starts empty and nothing is re-verified**, as with model 5: the physics version is part of a board's key.
+
+1. Merge the PR, after the releases above are deployed and their re-verification has finished. The automatic deploy stops at the release gate; nothing is deployed yet.
+2. Actions > Deploy > Run workflow, from main, with `version_change_acknowledged` checked. The leaderboard's template does not change.
+3. The gate prints `reverify` commands and calls them pending. Do **not** run them for this release.
+
+Old entries stay in the table under model 5. They could be re-verified later: `reverify` without `--from` flies a mission's stored plans again and files
+those that still succeed, except for `lunar-orbit`, which needs `--from 6`. It would need a change first: a stored plan is flown as the model it was made
+with, so model 5's would fly the older field.
 
 ## Deploy pipeline
 

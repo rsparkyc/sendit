@@ -60,11 +60,14 @@
  *     definition the launch code uses).
  *   Moon: J2..J4 and C/S through degree 4 (DE440, principal-axis frame),
  *     turned with the IAU lunar pole and prime meridian (libration terms).
+ *     Since physics model 6 the core flies a finer one instead, to degree 50
+ *     (GRAIL; core/data/lunar-gravity.txt, docs/lunar-gravity.md); this one
+ *     is for plans of models 2 to 5.
  *   Mars, Jupiter, Saturn: J2..J9 as the satellite ephemerides list them
  *     (mar099, jup365, sat441); Uranus, Neptune: J2, J4, J6 (ura184,
  *     nep098). Uranus rotates retrograde: even zonals only.
- * Where the line is: degree 4 for Earth and the Moon. Degree 4 leaves 100-140
- * km after 30 days in LEO and low lunar orbit against degree 8 / 6 (the
+ * Where the line is: degree 4 for Earth. Degree 4 leaves 100-140
+ * km after 30 days in LEO against degree 8 (the
  * truncation error accepted); each further degree costs evaluation time on
  * every LEO step. Higher planetary tesserals are not in the sources used
  * (Mars has them in mar099, unused: Mars missions are not resolved to that

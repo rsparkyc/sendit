@@ -1,7 +1,17 @@
-# Finer lunar gravity (issue #281): measurements
+# Finer lunar gravity (issue #281)
 
-Stage 1. Nothing here is in the game yet: no shipped field uses `core/src/fine_field.rs`, and the default force model is
-bit-identical (below, "What was checked"). Measured on the real engine (native build unless said), on an Apple M2 Max shared with
+Physics model 6 flies the Moon's field to degree 50, from GRAIL, each degree fading out with distance (`core/src/fine_field.rs`,
+`core/data/lunar-gravity.txt`). These are the measurements it was chosen by. "Today" in them is the field before it: DE440's, to degree 4, which plans
+of models 3 to 5 still fly.
+
+**What ships.** Degree 50; one taper per degree at 1e-12 m/s², a quarter of its radius wide, never beyond the degree below, degrees 2 to 4 as before (136 to 170
+radii); coefficients turned into the mean-Earth frame offline; DE440's GM; J2 as before, in closed form and at any distance. The data file holds whole numbers: the
+tapers' radii in m and the coefficients in units of 1e-13 (22 kB, 11.5 kB compressed).
+
+**Why 50.** Low orbits decay when they should: 50 gives the same verdict (impact or not in 180 days) as degree 120 in 94 of the 96 cases below. 80 is
+several times as accurate at 50 km and below, but its worst flight would not fit in the leaderboard verifier's time ("On the verifier").
+
+Measured on the real engine (native build unless said), on an Apple M2 Max shared with
 other jobs (1-minute load 4 to 16 of 12 cores), December 2026.
 
 ## Set-up
@@ -14,8 +24,16 @@ other jobs (1-minute load 4 to 16 of 12 cores), December 2026.
 - **Noise floor.** Two runs of the same field that differ only in rounding are 0.2 to 1 km apart after 30 days in low orbit (up to 2).
   At 1e-10 the integration error itself is 6 km (at most 12) after 30 days, with either field.
 
+The data file is made again, byte for byte, with:
+
 ```sh
 curl -r 0-2799999 -o <empty dir>/field.tab https://pds-geosciences.wustl.edu/grail/grail-l-lgrs-5-rdr-v1/grail_1001/shadr/gggrx_0660pm_sha.tab
+python3 -I scripts/make-lunar-gravity.py <empty dir>/field.tab > core/data/lunar-gravity.txt
+```
+
+The sweeps were flown with a laboratory tool that is not in the tree any more. It is at commit 1f11d6c, where the script also took a degree:
+
+```sh
 python3 -I scripts/make-lunar-gravity.py <empty dir>/field.tab 120 me120.txt
 (cd core && cargo build --release --features lab --bin lunar)   # under scripts/lease.sh
 echo 'name 100 100 60 0 0 0 180' | core/target/release/lunar fly me120.txt 'today;50;120'
@@ -140,7 +158,7 @@ four. 70 and 83° also stay up at all four, 23° at three; most others hit. Unde
 ## Cost
 
 **One field evaluation**, native, ns (median of 9 × 20,000 points). `gravity.rs` is the core's general recursion (degree 4: its unrolled path);
-`fine_field.rs` the new one. They agree to 2e-17 of GM/r² at every degree here.
+`fine_field.rs` the new one, as it was in the sweeps. They agree to 2e-17 of GM/r² at every degree here.
 
 | Degree | gravity.rs | fine_field.rs |
 |---|---|---|
@@ -152,6 +170,9 @@ four. 70 and 83° also stay up at all four, 23° at three; most others hit. Unde
 | 60 | 12,821 | 3,254 |
 | 80 | 22,611 | 5,212 |
 | 120 | 51,835 | 11,102 |
+
+The version that ships works two orders at a time (`F64x2`) and gives the same bits (20,000 points at 9 distances, degrees 2, 49, 50, 51 and 80). Degree 50
+takes 1.71 µs with it instead of 2.24 on the M2, and 4.84 instead of 7.5 on the Lambda's Graviton. The tables below are from before that.
 
 **Propagation at tolerance 1e-10**, 60° circular, per-degree tapers: accepted steps per day (rejected), µs per accepted step (native, no events).
 
@@ -180,7 +201,22 @@ At 1e-12 and 100 km: 269 steps a day today, 1,297 at degree 50, 1,602 at 80.
 | Worst, against today's worst | 1 | 2.0 | 2.3 | 3.2 |
 | **Verifier, estimate:** budget + cold chunks | 12.5 + 13.8 = 26 s | 25 + 14 = **39 s** | 29 + 14 = **43 s** | 41 + 14 = **54 s** |
 
-The verifier line scales the 12.5 s measured on the deployed Lambda by the ratio on this Mac. It was not measured on Graviton.
+The verifier line scales the 12.5 s measured on the deployed Lambda by the ratio on this Mac; the next section has the measurement.
+
+### On the verifier
+
+Measured on a real arm64 Lambda at the verifier's 1769 MB (a temporary function, December 2026): all 21 chunks of the longest span cold, then a plan that uses all
+100,000 steps. The limit was 40 s, of the function's 45 s timeout. Environments come on hosts of two speeds; most were the slow kind.
+
+| Flight, 100,000 steps | Slow host | Fast host |
+|---|---|---|
+| Cold chunks alone | 15.0–15.2 s | 10.0 s |
+| Before model 6, worst (Earth, 300 km), with chunks | 28 s | 19 s |
+| Degree 50, first version, with chunks | **43 s** | 29.5 s |
+| Degree 50 as shipped, Moon 200 × 200 km, with chunks | 37.3 s | |
+| Degree 50 as shipped, costliest orbits found (retrograde, 200 × 200 to 400 km, tolerance 1e-8 to 1e-7), with chunks | **38.7–38.8 s** | |
+
+The highest cost of a step seen at all, in an orbit that impacts early, would give 39.5 s. The costliest orbits come from a search of 285 of 288 planned cases.
 
 **Days of 100 km orbit in the step budget:** 640 today, 140 at degree 50, 117 at 80 (at 1e-12: 371, 78, 62). The longest campaign flight near
 the Moon is 12 days.
@@ -195,9 +231,22 @@ the Moon is 12 days.
 | 1,000 | 83, 63, 5.2 | 83, 119, 9.9 | 83, 193, 16 | 9.0 ms |
 | 10,000 | 9, 69, 0.6 | 9, 73, 0.6 | 9, 73, 0.6 | 0.6 ms |
 
-A gizmo drag flies slices of 12 ms: about 190 steps today, 95 at degree 50. At 100 km that is some 15 revolutions a frame now, and
-1.6 with degree 50 (an estimate from these numbers, not measured in a browser). The replay after the drag takes 0.9 s instead of 0.1 s for 10 days at 100 km,
-2.7 s instead of 0.3 s for 30.
+### In the page
+
+A node dragged in a 100 km orbit, production builds of model 5 and model 6 in Chromium on the M2 Max (load 4 to 7), pointer moving for some 12 s:
+
+| | Model 5, 4 days | Model 6, 4 days | Model 5, 30 days | Model 6, 30 days |
+|---|---|---|---|---|
+| Steps of the whole flight | 623 | 2,728 | 4,617 | 20,492 |
+| Frame time, median / 95 %, ms | 26 / 40 | 32 / 41 | 24–30 / 54 | 17 / 25 |
+| Days flown live while the pointer moves, median | 4 (all) | 2.3 | 27 | 2.1 |
+| Whole path once the pointer rests, ms | 15 | 50–230 | 10 | 1,750 |
+| Scored replay after the release, ms | 115 | 595 | 450 | 2,680 |
+| Points sent to the page, most | 7,500 | 12,000 | 13,900 | 12,800 |
+
+While the pointer moves, the revolutions past the live part stay as the edit before drew them, as in any long flight. The path a drag has drawn stays until
+the scored replay is there. Points past the cap are left out where the pull has hardly turned (`ahead.ts` `thinSamples`); without that a month sends 41,000. The SIMD module would take 23 % off the
+flight's time (94 instead of 122 µs a step); the site serves the scalar one.
 
 ## Degree falling with altitude
 
@@ -234,7 +283,7 @@ identical to the untapered field, bit for bit in the positions printed (0.1 mm).
 - The engine turns the Moon with the IAU model (pck00011, libration terms), whose axes are the mean-Earth ones. Against DE440's lunar kernel
   (`moon_pa_de440_200625.bpc`, 1968 to 2100): from principal axes it is a constant turn of 0.5, −78.9, −67.8 arcsec about x, y, z (879 m on the surface on average,
   987 at most); from DE440's mean-Earth axes 76 m rms, 148 m at most.
-- So **today's degree 4 field is applied about 880 m off**.
+- So **the degree 4 field was applied about 880 m off**.
 - Turning the coefficients into the mean-Earth frame is exact (a turn mixes orders of one degree only), needs no work in flight, and leaves only the 76 m of the IAU model.
 
 Effect on 12 orbits at 50 and 100 km, km, median / largest:
@@ -271,8 +320,8 @@ Every campaign reference (71) and the three historical flights, flown with both 
 
 ## What was checked
 
-- `core/scripts/test.sh main`, `engine-full-scalar` and `engine-full-simd` pass with the opt-in code in the core (no fused operations, native and WebAssembly
-  parity, every frozen fixture). `cargo clippy` is not installed here and was not run.
+- Plans of models 3 to 5 give every frozen answer they gave, natively and in WebAssembly. Model 6's own are beside them, with a low and an eccentric lunar orbit
+  (`src/fixtures/model6-replay.ts`) flown on x86 and Arm, and in Chromium, Firefox and WebKit.
 - The new field flies the same digests natively, in scalar and in SIMD WebAssembly (degrees 50 and 80, five altitudes).
 - `fine_field.rs` against `gravity.rs` with random coefficients to degree 80, poles included (unit test), and with GRAIL's to 120.
 - The turned coefficients give the same potential at the same physical point as the originals to 2e-15 (a separate Python evaluation).
