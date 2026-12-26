@@ -94,6 +94,7 @@ faster one teaches a lot.
   cheap and good with heat.
 - **Testing earns thinner margins** on a design you have broken on the ground or flown.
 - Materials and construction methods are data: year, price and properties.
+- Sandbox has everything unlocked.
 
 ### Money (Proposed)
 
