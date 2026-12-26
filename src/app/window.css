@@ -156,7 +156,7 @@
 .ui-time > .ui-step-amount { width: 42px; }
 /* Made narrow, the value goes before the size of its step (which the buttons still say). */
 :is(.start, .time) > .sec-body { container-type: inline-size; }
-@container (max-width: 325px) { .ui-time:not([data-precision="day"]) > .ui-step-amount { display: none; } }
+@container (max-width: 325px) { .ui-time:not([data-precision="day"], .ui-duration) > .ui-step-amount { display: none; } }
 .ui-time-box { flex: 1; min-width: 0; min-height: 22px; display: flex; align-items: center; background: var(--field); border: 1px solid var(--edge); border-radius: var(--radius); }
 .ui-time-box:focus-within { border-color: var(--edge-strong); }
 .ui-time-box:has([aria-invalid="true"]) { border-color: var(--bad); }
@@ -174,6 +174,15 @@ button.ui-time-clock:focus-visible { outline: 2px solid var(--text); }
 /* Why a time was not taken: over what is below it, so that nothing moves. */
 .ui-time-said { position: absolute; z-index: 4; top: calc(100% + 2px); left: 0; right: 0; padding: 4px var(--sp-2); font-size: var(--fs-small); line-height: 1.4; color: var(--text); background: rgb(var(--win-rgb)); border: 1px solid var(--bad); border-radius: var(--radius); }
 .ui-time-said:empty { display: none; }
+/* A length of time (duration-field.ts): the same row, without a clock and a calendar. */
+.ui-duration .ui-input { padding-inline: 4px; }
+/* Its value stands under those of the rows around it (style.css .frow: 82 px and a gap of 6). */
+.ui-duration > .ui-step-label { flex-basis: 86px; }
+.ui-duration[hidden] { display: none; }
+/* The flight's length: its jumps are right under it, so what it says goes above. */
+.flight-duration { display: grid; gap: 4px; }
+.flight-duration > .dur-row { display: flex; gap: 4px; padding-left: 88px; }
+.flight-duration .ui-time-said { top: auto; bottom: calc(100% + 2px); }
 /* The calendar (calendar-popover.ts), in the page's top layer. */
 .ui-cal { position: fixed; inset: auto; margin: 0; padding: var(--sp-2); width: 252px; box-sizing: border-box; color: var(--text); background: rgb(var(--win-rgb)); border: 1px solid var(--edge-strong); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45); font: var(--fs-text) system-ui, sans-serif; }
 .ui-cal-head { display: flex; align-items: center; gap: 2px; margin-bottom: var(--sp-1); }

@@ -22,6 +22,7 @@
 .pl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pl-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: var(--sp-2); }
 .pl-days .ui-step-label { flex-basis: 72px; }
+.pl-days > .ui-duration > .ui-step-label { flex-basis: 80px; }
 .pl-days { display: grid; grid-template-columns: minmax(0, 340px); gap: 2px; }
 .pl-field { display: grid; gap: 2px; font-size: var(--fs-small); color: var(--text-2); }
 .pl-root .ui-fold > :not(summary) { margin-bottom: var(--sp-2); }

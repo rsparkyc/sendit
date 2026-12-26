@@ -707,8 +707,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   opens in Sandbox with a notice.
 - **View settings** (`view-settings.ts`, `view-ui.ts`, persisted): how much is drawn after the last burn
   (auto: to the end of an escape, three revolutions of a closed orbit with the rest faint; or 1 / 3
-  revolutions, a chosen time, everything; display only, the replay and its digest are untouched), the
-  flight length (the plan's duration: replayed and scored, capped by the mission maximum), ascending /
+  revolutions, a chosen time, everything; display only, the replay and its digest are untouched), ascending /
   descending nodes (`plane-nodes.ts`, pure: sign changes of the out-of-plane coordinate on the replayed
   trajectory, refined on a cubic Hermite) against the reference body's equator or a body's orbital plane,
   the rotation-axis and plane-disc overlays, and one distance convention for the whole UI (`units.ts`:
@@ -749,7 +748,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   "Absolute / Mission elapsed" row show the other form on purpose, and the transfer planner and the liftoff keep
   calendar dates (UTC, or TDB in TDB mode; before 1972 TDB), the planner with T+ alongside.
   `e2e/times.e2e.ts` audits the rendered text in every mode.
-- **Setting a time** (`time-field.ts` TimeField; `time-parts.ts`, pure: what is shown, which part is where, steps;
+- **Setting a time** (`time-field.ts` TimeField, on `part-field.ts`; `time-parts.ts`, pure: what is shown, which part is where, steps;
   `calendar-popover.ts`): one control wherever a point in time is set: liftoff, the start of a free flight, burns and
   separations (to 0.1 s), the time cursor, and as days the planner's and the chain's dates. The part picked in the
   value (day, hour, minute …; Left / Right for the next) is the step of −, +, Arrow Up / Down, the wheel and a drag of
@@ -757,6 +756,12 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   suffix a date is on the clock shown. Showing a time, switching the clock and focusing a field never change it, and a
   step keeps what is too fine to be shown. A planner day begins at midnight of the clock shown, so in UTC about 69 s
   after the TDB one; a stored midnight of either clock reads as the same day on both (`timefmt.ts` DAY_SLACK).
+- **Setting a length of time** (`duration-field.ts` DurationField, on the same `part-field.ts`; `duration-parts.ts`,
+  pure): the flight's duration in the Launch window (the plan's: replayed and scored, capped by the mission maximum, with
+  ÷2, ×2 and Max beside it), the time drawn after the last burn (Map window), and how far either way Search dates looks
+  (Flyby chain, whole days). It reads `10d 04h 30m` and is stepped by its parts as a time is. A number typed alone is days;
+  `parseDuration`'s forms ("2d 4h", "36h", "01:30:00") read too. At its least or its most it stops and says so, and
+  what is too fine to be shown is kept.
 - **Map labels** (`label-layout.ts`, pure; `labels.ts` applies it): priority by kind, raised for the
   selected item and for items near the time cursor in time; labels never overlap each other or sit on a
   globe (a marker over a planet gets its name outside the disc with a leader line); markers within a few

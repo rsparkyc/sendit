@@ -559,7 +559,7 @@ onDistanceMode(() => {
   viewDirty = true;
   store.set({ fmt: (store.get().fmt ?? 0) + 1 }); // display only, as for the time mode
 });
-const viewOptions = new ViewOptions(store, editor, viewSettings, () => {
+const viewOptions = new ViewOptions(store, viewSettings, () => {
   viewDirty = true;
   crossingsDirty = true;
   updateDrawn();
@@ -599,7 +599,6 @@ const readouts = new ReadoutsPanel(() => ({ s: store.get(), orbit: orbitPanel.la
 orbitPanel.onOrbit = () => readouts.update();
 store.subscribe(() => readouts.update());
 const startPanel = new StartPanel(ui);
-startPanel.lengthSlot.append(viewOptions.flightLength);
 const page = (...parts: HTMLElement[]) => el('div', { className: 'win-page' }, ...parts);
 const missionPanel = new MissionPanel(ui, leaderboard.missionSubmit);
 layout.addWindow('mission', 'Mission', missionPanel.root, {
