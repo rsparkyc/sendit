@@ -1,0 +1,255 @@
+# Career mode: master plan
+
+Where sendit could go next: a career in which you design rockets, fly missions, do science with them, and
+use what you learn to build better rockets. Written 2026-12-25 from a design conversation with the owner, so
+the ideas are not lost. **Nothing here is scheduled or built.** Each piece gets its own issue and brief when
+work starts.
+
+How to read the labels:
+
+- **Wanted**: the owner asked for it or agreed to it.
+- **Proposed**: suggested in the conversation and not yet confirmed. Free to change.
+- **Open**: needs more thought. Collected in [Needs refinement](#needs-refinement) as Q1, Q2 and so on.
+
+## The idea
+
+sendit today is close to KSP's map view, with better orbital physics (N-body instead of patched conics). KSP
+also has a ship builder, flying, and a career. The owner comes from Realism Overhaul, Principia and Procedural
+Parts, so the references are those mods and RP-1, not stock KSP.
+
+**Wanted: career mode is the goal.** The other pieces exist to feed it.
+
+The loop:
+
+1. Take on a mission, with limited money.
+2. Design or choose a rocket, using the technology you have.
+3. Plan and fly it.
+4. Collect science and get it home.
+5. Research turns that science into technology, which makes the next rocket stronger, lighter or cheaper.
+
+## What sendit already has
+
+| Have | Use in a career |
+| --- | --- |
+| N-body physics in the Rust core, fast from 1950 to 2100 | A career can start in the 1950s |
+| Planner, maneuver gizmo, flyby chains, targets | Planning every mission |
+| Running clock, warp, burn errors, tracking | Missions happen in time and can go slightly wrong |
+| Staged vehicles, a small launcher catalog, a computed ascent | Launching without having to fly the ascent |
+| Mission files with objectives (`docs/mission-format.md`) | A starting point for contracts |
+| Floating origin, logarithmic depth | Close-up views of a ship in a solar-system scene |
+
+Missing: saved progress, money, several flights at once, parts, structures, attitude, flight through the
+atmosphere, terrain, landing, docking.
+
+## Science and technology
+
+### Kinds of science (Wanted)
+
+- Doing science unlocks technology.
+- Science is not instant.
+- Not all science is equal. What you did decides what it helps with: this is the **affinity**.
+
+**Proposed:** several kinds of data instead of one pool of points. First sketch of the affinities:
+
+| Activity | Mostly helps | Also helps |
+| --- | --- | --- |
+| Reentry tests | Heat shields, high-temperature materials | Aerodynamics, structures |
+| Jupiter flyby | Radiation-hardened electronics, long-range comms | RTGs, navigation |
+| Months in orbit | Reliability, life support | Solar cells, thermal control |
+| Flying near the Sun | Thermal control, solar cells | Materials |
+| Relighting engines in space | Upper-stage engines | Propellant storage |
+| Tank and engine ground tests | Structures, engines | Manufacturing |
+
+**Proposed:** matching data counts in full, related data in part, unrelated data not at all. Most
+technologies then have more than one route, but a Jupiter mission never improves a tank weld.
+
+### How science takes time (Proposed)
+
+1. **Collect.** An experiment runs while its conditions hold: hours in a radiation belt, months in orbit.
+2. **Get it home.** Data is limited by antenna, power and distance. Samples have to return physically.
+3. **Research.** Labs turn data into a technology over months. You choose the order.
+
+The simulation already knows where the craft is at every moment, so a closer or longer pass can earn more:
+science becomes a reason to plan a better trajectory.
+
+**Against grinding:** reward new conditions, not repetition. A tenth identical reentry teaches little; a
+faster one teaches a lot.
+
+### The tech tree
+
+**Wanted:** better technology makes a part stronger for the same mass, the same price, or both.
+
+**Proposed:** an unlock changes a real input of the sizing formulas, never an arbitrary bonus.
+
+| Branch | Example unlocks | What changes |
+| --- | --- | --- |
+| Materials | Aluminum, aluminum-lithium, carbon composite | Strength, stiffness, density |
+| Construction | Plain skin, stringers, isogrid, balloon tanks, common bulkheads | Buckling resistance per kg |
+| Manufacturing | Riveting, welding, friction-stir welding, 3D printing | Joint strength, price, thinnest wall |
+| Analysis and testing | Hand calculations, test articles, flight data | Smaller safety factors |
+| Guidance | Early gyros, modern avionics | Smaller burn errors (`docs/burn-errors.md`) |
+| Electronics, power, comms | Radiation hardening, RTGs, solar cells, larger dishes | Lifetime, power, data rate |
+
+- **Unlocks add choices.** Older technology should sometimes still be the right answer: steel is heavy, but
+  cheap and good with heat.
+- **Testing earns thinner margins** on a design you have broken on the ground or flown.
+- Materials and construction methods are data: year, price and properties.
+
+### Money (Proposed)
+
+- Money limits what you can build; science decides what you know how to build.
+- **Tooling**, as in RP-1: a new tank diameter is expensive the first time and cheap to reuse. That rewards
+  designing a rocket family over a one-off for each mission.
+
+## The part editor
+
+**Wanted:** design custom parts in the game, and have the game make sure they are structurally sound.
+
+The problem it solves is Atlas's stage and a half. With procedural parts and no custom models it could hardly
+be built without overlapping parts: a hollow skirt with two booster engines drops away around a sustainer that
+stays, and all three engines drink from the same tanks.
+
+### Shapes (Proposed)
+
+A few kinds of part, not a general 3D modeler. Each kind has known engineering formulas; free-form meshes do
+not.
+
+| Kind | How you make it | Covers |
+| --- | --- | --- |
+| Shells | Draw a side profile and spin it | Tanks, skirts, interstages, fairings |
+| Struts | Connect points | Thrust frames, trusses, landing legs |
+| Panels | Draw an outline, set the thickness | Fins, solar panels |
+| Catalog | Pick one | Engines, avionics, RCS |
+
+Three rules differ from KSP's tree of parts:
+
+- **Nesting.** Parts have real interiors, so an engine can sit inside a skirt. Only true collisions are
+  flagged.
+- **Separation is a cut.** You choose what leaves, and the editor checks that it slides clear.
+- **Plumbing is separate from structure.** Any engine can feed from any tank, including one that outlives it.
+
+### Structures (Proposed)
+
+**The player draws the shape and the game sizes the structure.** An impractical design is not refused; it
+comes out heavy.
+
+- Treat the rocket as a beam. Find compression, bending and pressure at each height for a few cases: fueled on
+  the pad, liftoff, peak aerodynamic load, highest acceleration.
+- Size each wall against bursting, crushing and buckling, with a safety factor.
+- Walls are sized automatically by default. The player can override thickness, material, stiffening and
+  pressure.
+- Color the rocket by margin and name the weakest spot ("buckles here at max-Q, 12% short").
+- Cutouts, joints and side loads get mass penalties and conservative factors, because simple formulas miss
+  local stress.
+- If flying is built, the ship is one rigid body that breaks where a limit is exceeded. No wobbling joints.
+
+Sanity check: a steel tank of 1.5 m radius at about 2 bar needs a wall of roughly 0.3 mm to hold the pressure,
+the right order for Atlas's thin skin. Without pressure such a wall buckles.
+
+**Acceptance test: Atlas.** Built with no overlap, staged correctly, and close to its published masses and
+payload.
+
+### What it needs from the core
+
+Today a stage owns its engines and its propellant, and a separation drops both. Atlas can be imitated with two
+serial stages: the first has all three engines, the skirt's mass and the propellant burned before booster
+cutoff. That fixes the cutoff in the design.
+
+Proper support makes tanks, engines and jettison groups separate things: a new plan format and a physics
+release. Masses that feed a score must be computed in the Rust core (`docs/rust-and-typescript.md`).
+
+This would largely cover #17 (custom launcher builder).
+
+## Flying
+
+Discussed as the other half of KSP. **The owner has not said when, or whether, a career needs it.** The computed
+ascent lets a career start without it.
+
+| Piece | Needed | Size |
+| --- | --- | --- |
+| Flying | Attitude, torque, gimbal, RCS, throttle, SAS, a live control loop | Large |
+| Atmosphere | Drag, lift and heating on the flying ship | Medium |
+| Landing | Terrain with collision, legs, crashes | Largest |
+| Several ships | Tracking dropped stages, then docking | Large |
+| Art and sound | Parts, plumes, pads, navball | Large |
+
+- **Proposed:** a flown mission is a recording of control inputs at fixed ticks, replayed by the Rust core, so
+  it can still be verified. Flown missions get their own leaderboards.
+- It is feasible in a browser. The costs are streaming terrain and models, and hundreds of jointed parts, which
+  the single rigid body avoids.
+- A real-scale ascent takes about 9 minutes, so it needs good autopilot help, time warp, or both.
+- Order: Falcon 9 from pad to orbit, Moon landing, then several ships, docking and reentry.
+
+## Leaderboards (Proposed)
+
+- Each mission fixes its technology level ("Moon flyby with 1962 technology"), so nobody wins by having played
+  longer.
+- Custom rockets stay out of scored missions until the mass model is trusted. Otherwise the best score goes to
+  the lightest impossible tank.
+- Sandbox has everything unlocked.
+
+## Build order (Proposed)
+
+Each step should be fun, or at least tell us something, on its own.
+
+1. **One tank.** Drag a profile, choose material and pressure, and watch wall thickness, mass and weak spots. A
+   year slider from 1955 to 2025 shows the same tank getting lighter. No physics change. *Answers: is designing
+   parts fun, and does progress feel rewarding?*
+2. **The smallest career.** A save, a calendar with several flights on it, money, a few contracts, two or three
+   kinds of science measured from trajectories, and about ten technologies. It uses catalog rockets and the
+   computed ascent. *Answers: does the loop work?*
+3. **Whole rockets.** Nesting, cuts, plumbing, tooling costs. Atlas is the test. The new plan format comes here.
+4. **Join them.** Custom rockets in the career; the full tech tree and affinities.
+5. **Flying**, if wanted: ascent, then reentry (which unlocks the heat-shield science), then landing.
+
+Steps 1 and 2 do not depend on each other. Step 2 is the shortest path to career mode.
+
+## Needs refinement
+
+**Blocks the smallest career (step 2)**
+
+- **Q1. Rewinding.** The running clock allows free rewinds, and a rewound burn draws a new error. In a career
+  that also undoes spending and failures. Options: allow it, limit it, or make it a difficulty setting.
+- **Q2. Several flights at once.** A Jupiter trip takes years, so other missions must run meanwhile. sendit holds
+  one flight. What does the shared calendar look like, and does warp stop for every flight's events?
+- **Q3. Where it starts.** RP-1 begins with sounding rockets, but sendit's launches go to a parking orbit or
+  direct injection. Start with the first satellite, or build suborbital flight?
+- **Q4. Early rockets.** The catalog is mostly modern. A 1950s start needs period launchers with sourced data.
+- **Q5. Money.** Contracts, a yearly budget, or both? What happens when it runs out?
+- **Q6. Saves.** Browser storage only, or an account and a server? Browser storage can be cleared, so at least an
+  export is needed.
+
+**Science and technology**
+
+- **Q7. The affinity table.** The fields, their number, and how much related data counts. Fewer fields are
+  easier to follow.
+- **Q8. How visible are yields?** Suggested: show the fields and a rough range before launch, and leave the exact
+  amount and an occasional surprise for the flight.
+- **Q9. What counts as "new conditions"?** Needs a measure per experiment (speed, distance, dose, duration).
+- **Q10. Years and unlocks.** Is a technology's historical year a hard limit, a price factor, or only a label?
+- **Q11. Reentry science before flying.** Trajectories already give entry speed, but nothing flies through
+  the atmosphere. Is a simple computed reentry good enough at first?
+- **Q12. Comms, power and radiation.** None of these are modeled. How simple can each be and still matter?
+- **Q13. Failures.** Do parts fail at random, and does testing make them reliable, as in RP-1?
+
+**Part editor and structures**
+
+- **Q14. How much by hand?** The owner has not chosen between automatic sizing and doing more of the structure
+  themselves.
+- **Q15. How accurate must the mass model be?** Pick real tanks and stages to check against, and an error we
+  accept.
+- **Q16. Loads.** Peak aerodynamic load depends on wind and steering, which the ascent model leaves out. A fixed
+  design case is the simple answer.
+- **Q17. Engines.** Catalog only at first. An engine designer would be a separate project.
+- **Q18. Strap-on boosters, clusters and wings.** They break the simple beam picture. When are they needed?
+
+**Bigger choices**
+
+- **Q19. Does a career need flying?** If so, must every launch be flown, or can a proven rocket fly itself?
+- **Q20. Crew.** Life support is in the affinity table, but crewed flight was never discussed.
+- **Q21. Existing campaign.** Does it stay beside the career, or do its missions become contracts?
+
+## Related issues
+
+#17 custom launcher builder · #16 launch vehicle per site · #202 running clock · #256 targets, later other
+vessels · #137 missions stored outside the build · #50 MESSENGER-style Mercury mission
