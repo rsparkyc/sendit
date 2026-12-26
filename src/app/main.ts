@@ -3402,10 +3402,13 @@ function tick(now: number): void {
       if (on && i === aimed) targetMark.update({ x: proj.x, y: proj.y, r: px, behind: behindBody(framePos, 3 * i, i) });
       items.push({ key: String(i), text: BODIES[i].name, color: meta[i].color, title: i === aimed ? 'The target. Click to focus, right-click to clear it.' : 'Click to focus, right-click to set it as the target.', priority: (i === s.focus ? 1000 : i === aimed ? 900 : 0) + Math.log10(BODIES[i].gm), x: proj.x, y: proj.y, marker: px < 3, offset: px < 3 ? (i === aimed ? 7 : 0) : px, onScreen: on });
     }
-    for (const q of virtual.marks()) {
+    // A ship at the drop-off says so itself: the two marks would be one, and the ship the one hidden.
+    const marks = virtual.marks(), drop = marks.find((q) => q.kind === 'drop'), atDrop = drop && marks.find((q) => q.kind === 'slot' && Math.hypot(q.x - drop.x, q.y - drop.y) < 8);
+    for (const q of marks) {
+      if (q === drop && atDrop) continue;
       if (q.aimed) targetMark.update({ x: q.x, y: q.y, r: 5, behind: q.behind });
       const over = q.over === null ? '' : `ver ${lonText(q.over)}`;
-      const text = q.kind === 'carrier' ? 'Phasing orbit' : q.kind === 'drop' ? `Drop-off, ${fmtSpeed(virtual.phasing!.dv)} a ship` : !q.slot ? (over ? `O${over}` : 'Virtual craft') : `Slot ${q.slot}${over && ` o${over}`}`;
+      const text = q.kind === 'carrier' ? 'Phasing orbit' : q.kind === 'drop' ? `Drop-off, ${fmtSpeed(virtual.phasing!.dv)} a ship` : !q.slot ? (over ? `O${over}` : 'Virtual craft') : `Slot ${q.slot}${over && ` o${over}`}${q === atDrop ? `, at the drop-off (${fmtSpeed(virtual.phasing!.dv)} a ship)` : ''}`;
       const title = q.kind === 'drop' ? 'Where the phasing orbit touches the ships\' orbit'
         : !q.aimed ? 'Click to make it the target' : q.kind === 'carrier' ? 'The target: the ship that drops the others off, on the phasing orbit'
         : over ? `The target: its orbit stays over this place. Drag ${q.slot ? 'the ships' : 'it'} along the equator, or click to shape it.` : 'The target, on the virtual orbit. Click to shape it.';

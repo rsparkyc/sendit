@@ -99,7 +99,7 @@ export class VirtualPanel {
     this.ships.onkeydown = (e) => { if (e.key === 'Enter') this.ships.blur(); };
     this.aims = el('div', { className: 'vo-set' }, el('span', { className: 'vo-row', textContent: 'Compare with slot' }), this.chips);
     this.ways.onchange = () => { orbit.setPhasing((this.ways.value || null) as 'in' | 'out' | null, act.t()); this.ways.blur(); };
-    this.wayFold = keptFold('virtual-phasing', 'Its orbit', false, this.wayMore);
+    this.wayFold = keptFold('virtual-phasing', 'The phasing orbit', false, this.wayMore);
     this.wayRow = row(el('span', { textContent: 'Phasing orbit' }), this.ways);
     this.restart = button('Start at the cursor', () => orbit.setPhasing(orbit.orbit?.phase?.way ?? null, act.t()), 'vo-restart');
     this.restart.title = 'Drop the first ship off at the time cursor, or as soon after it as a slot is there';

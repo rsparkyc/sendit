@@ -427,6 +427,8 @@ test('the phasing orbit: shown, aimed at on the map and back with the ships as t
   await ways.selectOption('in');
   await expect(win.locator('[data-readout="tdrop"]')).toContainText(/52\d\.\d m\/s a ship/);
   await expect(label('vcarrier')).toHaveText('Phasing orbit');
+  // (Slot 3 is all but at the touching point then: it is still there to be clicked.)
+  await expect(label('vslot:3')).toHaveText(/^Slot 3, at the drop-off \(52\d\.\d m\/s a ship\)$/);
   const before = await now(), period = await row(page, 'tperiod').textContent();
   await label('vcarrier').click();
   await expect(label('virtual')).toHaveText('Phasing orbit');
