@@ -84,6 +84,12 @@ pub extern "C" fn set_simd(on: i32) {
     STATE.with(|s| s.borrow_mut().as_mut().unwrap().eph.simd = on != 0);
 }
 
+/// The missions and launch sites the parity vectors were recorded with, not the current ones (add_file "objectives-mission-data.json").
+fn recorded_data() -> crate::mission::mdata::MissionData {
+    let md = file("objectives-mission-data.json").expect("add_file objectives-mission-data.json first");
+    crate::mission::mdata::MissionData::parse(std::str::from_utf8(&md).expect("utf-8"))
+}
+
 /// Run one parity section over the fixture text; returns the number of mismatches
 /// (u32::MAX if nothing was compared). The summary is in report_ptr/report_len.
 /// Sections: 0 dmath, 1 dop853, 2 gravity, 3 orientation, 4 ephem, 5 golden eval,
@@ -98,19 +104,18 @@ pub extern "C" fn run_section(section: u32, ptr: *const u8, len: usize) -> u32 {
         2 => parity::gravity(t),
         9 => parity::deriv_rel(t),
         10 => crate::parity2::nbody(t, &crate::data::world()),
-        12 => crate::parity3::plan_codec(t, &crate::mission::mdata::MissionData::parse(crate::data::MISSION_JSON)),
-        13 => crate::parity3::launch(t, &crate::mission::mdata::MissionData::parse(crate::data::MISSION_JSON)),
-        14 => crate::parity4::ascent(t, &crate::mission::mdata::MissionData::parse(crate::data::MISSION_JSON)),
+        // (core/ts/plan-validation.vec.ts adds no file: it compares the browser's live checks with the core's, on the current data.)
+        12 => crate::parity3::plan_codec(t, &if file("objectives-mission-data.json").is_some() { recorded_data() } else { crate::mission::mdata::MissionData::parse(crate::data::MISSION_JSON) }),
+        13 => crate::parity3::launch(t, &recorded_data()),
+        14 => crate::parity4::ascent(t, &recorded_data()),
         15 => {
             let asset = file("checkpoints-1950-2100.bin").expect("add_file the checkpoint asset first");
             // Recorded by the model-2 build (MissionData::as_recorded): no burn execution errors.
-            crate::parity4::replay(t, &crate::mission::mdata::MissionData::parse(crate::data::MISSION_JSON).as_recorded(crate::mission::mdata::MissionData::FROZEN_MODEL), &asset)
+            crate::parity4::replay(t, &recorded_data().as_recorded(crate::mission::mdata::MissionData::FROZEN_MODEL), &asset)
         }
         16 => {
             let asset = file("checkpoints-1950-2100.bin").expect("add_file the checkpoint asset first");
-            // The mission tables the vectors were recorded with (add_file "objectives-mission-data.json").
-            let md = file("objectives-mission-data.json").expect("add_file objectives-mission-data.json first");
-            crate::parity5::objectives(t, &crate::mission::mdata::MissionData::parse(std::str::from_utf8(&md).expect("utf-8")), &asset)
+            crate::parity5::objectives(t, &recorded_data(), &asset)
         }
         17 => crate::parity5::sandbox_spheres(&crate::mission::mdata::MissionData::parse(crate::data::MISSION_JSON), &crate::data::world().initial),
         11 => {

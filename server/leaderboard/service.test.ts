@@ -11,6 +11,7 @@ import { reverify, REVERIFY_MAX_STEPS } from './reverify';
 import { configFromEnv } from './config';
 import { fixedLaunch, OLD_VERSION_MESSAGE, vehicleLaunch } from '../../src/mission/objectives';
 import { catalogStages, PARKING_BAND } from '../../src/mission/vehicles';
+import { decodePlan, encodePlan } from '../../src/mission/plan';
 import { CONFIG, CRAFT, encode, fakeFly, Harness, plan, secret, SITES_MISSION, TEST_MISSION, testEngine } from './test-kit';
 
 const DAY = 86400;
@@ -538,7 +539,7 @@ describe('launch sites: per-site and all-sites boards', () => {
 
     expect(rows(await h.board('deltaV', 20, undefined, 'kourou'))).toEqual(['1.Player 1@kourou:1000', '2.Player 3@kourou:1500']);
     expect(rows(await h.board('deltaV', 20, undefined, 'cape-canaveral'))).toEqual(['1.Player 1@cape-canaveral:1200', '2.Player 2@cape-canaveral:2000']);
-    expect(rows(await h.board('deltaV', 20, undefined, 'equator'))).toEqual([]);
+    expect(rows(await h.board('deltaV', 20, undefined, 'mahia'))).toEqual([]);
     const all = await h.board('deltaV', 20, undefined, 'all');
     expect(all.body.site).toBe('all');
     expect(rows(all)).toEqual(['1.Player 1@kourou:1000', '2.Player 3@kourou:1500', '3.Player 2@cape-canaveral:2000']);
@@ -564,12 +565,12 @@ describe('launch sites: per-site and all-sites boards', () => {
     const writes = h.db.calls.filter((c) => c.op === 'PutItem' || c.op === 'TransactWriteItems').length;
     expect((await h.submit(1, fly('kourou', 1400, 2)(h))).body).toMatchObject({ improved: { deltaV: false }, siteImproved: { deltaV: false } });
     expect(h.db.calls.filter((c) => c.op === 'TransactWriteItems').length + h.db.calls.filter((c) => c.op === 'PutItem').length - writes).toBe(1); // the score cache only
-    // The equator flight beats everything: the all-sites row switches site, the site boards keep theirs.
+    // The Mahia flight beats everything: the all-sites row switches site, the site boards keep theirs.
     h.clock += 60_000;
-    expect((await h.submit(1, fly('equator', 800)(h))).body).toMatchObject({ improved: { deltaV: true }, siteImproved: { deltaV: true } });
-    expect(rows(await h.board('deltaV', 20, undefined, 'all'))).toEqual(['1.Player 1@equator:800']);
+    expect((await h.submit(1, fly('mahia', 800)(h))).body).toMatchObject({ improved: { deltaV: true }, siteImproved: { deltaV: true } });
+    expect(rows(await h.board('deltaV', 20, undefined, 'all'))).toEqual(['1.Player 1@mahia:800']);
     expect(rows(await h.board('deltaV', 20, undefined, 'kourou'))).toEqual(['1.Player 1@kourou:1000']);
-    expect((await h.me(1)).body.ranks.deltaV).toMatchObject({ rank: 1, site: 'equator', deltaV: 800 });
+    expect((await h.me(1)).body.ranks.deltaV).toMatchObject({ rank: 1, site: 'mahia', deltaV: 800 });
   });
 
   it('own rank for a chosen site and for all sites', async () => {
@@ -586,7 +587,7 @@ describe('launch sites: per-site and all-sites boards', () => {
     expect(a.ranks.deltaV).toMatchObject({ rank: 1, site: 'cape-canaveral', deltaV: 1050 });
     expect((await h.me(4, 'all')).body.ranks.deltaV).toMatchObject({ rank: 5, site: 'cape-canaveral', deltaV: 1400 });
     // A site the player never flew from: a player, no ranks.
-    expect((await h.me(2, 'equator')).body).toMatchObject({ player: { name: 'Player 2' }, ranks: { combined: null, deltaV: null, time: null } });
+    expect((await h.me(2, 'mahia')).body).toMatchObject({ player: { name: 'Player 2' }, ranks: { combined: null, deltaV: null, time: null } });
     // Bad site filters.
     expect((await h.me(5, 'tanegashima')).status).toBe(400);
     expect((await h.me(5, 'nowhere')).body.error).toBe('bad-request');
@@ -596,9 +597,9 @@ describe('launch sites: per-site and all-sites boards', () => {
     const h = new Harness(CONFIG, { mission: SITES_MISSION, pageSize: 2 });
     for (let i = 1; i <= 7; i++) {
       await h.submit(i, fly('kourou', 1000 + 10 * i)(h));
-      await h.submit(i, fly('equator', 2000 + 10 * i)(h));
+      await h.submit(i, fly('mahia', 2000 + 10 * i)(h));
     }
-    for (const site of ['kourou', 'equator', 'all']) {
+    for (const site of ['kourou', 'mahia', 'all']) {
       const seen: string[] = [];
       let cursor: string | undefined;
       do {
@@ -608,7 +609,7 @@ describe('launch sites: per-site and all-sites boards', () => {
         cursor = r.body.next ?? undefined;
       } while (cursor);
       expect(seen).toHaveLength(7);
-      expect(seen[0]).toBe(`1.Player 1@${site === 'equator' ? 'equator:2010' : 'kourou:1010'}`);
+      expect(seen[0]).toBe(`1.Player 1@${site === 'mahia' ? 'mahia:2010' : 'kourou:1010'}`);
       expect(seen[6]).toMatch(/^7\.Player 7@/);
     }
   });
@@ -625,7 +626,7 @@ describe('launch sites: per-site and all-sites boards', () => {
     expect((await h.board('deltaV', 20, undefined, 'tanegashima')).body).toMatchObject({ error: 'bad-request' });
     // The missions endpoint lists each site with its standing and reference values.
     const ms = (await h.call('GET', '/api/leaderboard/missions')).body.missions[0].sites;
-    expect(ms.filter((s: { offered: boolean }) => s.offered).map((s: { id: string }) => s.id)).toEqual(['cape-canaveral', 'kourou', 'equator']);
+    expect(ms.filter((s: { offered: boolean }) => s.offered).map((s: { id: string }) => s.id)).toEqual(['cape-canaveral', 'kourou', 'mahia']);
     expect(ms.find((s: { id: string }) => s.id === 'kourou')).toMatchObject({ offered: true, deltaV: 1000, maxDeltaV: 5000, name: expect.stringMatching(/Kourou/) });
     expect(ms.find((s: { id: string }) => s.id === 'tanegashima')).toMatchObject({ offered: false, reason: 'test reason: no window from this site' });
   });
@@ -640,29 +641,29 @@ describe('launch sites: per-site and all-sites boards', () => {
     expect(await h.store.putEntries(withHidden(g, true, h.clock))).toBe(true);
     for (const site of ['kourou', 'cape-canaveral', 'all']) expect((await h.board('deltaV', 20, undefined, site)).body.entries.map((x: { name: string }) => x.name)).toEqual(site === 'kourou' ? [] : ['Player 2']);
     // Submitting again from a new site keeps the player hidden there too.
-    await h.submit(1, fly('equator', 500)(h));
-    expect((await h.board('deltaV', 20, undefined, 'equator')).body.entries).toEqual([]);
+    await h.submit(1, fly('mahia', 500)(h));
+    expect((await h.board('deltaV', 20, undefined, 'mahia')).body.entries).toEqual([]);
     expect((await h.board('deltaV', 20, undefined, 'all')).body.entries.map((x: { name: string }) => x.name)).toEqual(['Player 2']);
   });
 
   it('a lost race on the group is retried and both flights count', async () => {
     const h = new Harness(CONFIG, { mission: SITES_MISSION });
     await h.submit(1, fly('kourou', 1000)(h));
-    const [a, b] = await Promise.all([h.submit(1, fly('cape-canaveral', 900)(h)), h.submit(1, fly('equator', 800)(h))]);
+    const [a, b] = await Promise.all([h.submit(1, fly('cape-canaveral', 900)(h)), h.submit(1, fly('mahia', 800)(h))]);
     expect([a.status, b.status]).toEqual([200, 200]);
-    expect(rows(await h.board('deltaV', 20, undefined, 'all'))).toEqual(['1.Player 1@equator:800']);
+    expect(rows(await h.board('deltaV', 20, undefined, 'all'))).toEqual(['1.Player 1@mahia:800']);
     expect(rows(await h.board('deltaV', 20, undefined, 'cape-canaveral'))).toEqual(['1.Player 1@cape-canaveral:900']);
   });
 
   it('re-verification rebuilds site boards and recomputes the all-sites best from what still succeeds', async () => {
     const h = new Harness(CONFIG, { mission: SITES_MISSION });
     await h.submit(1, fly('kourou', 1000)(h));
-    await h.submit(1, fly('equator', 800)(h));
+    await h.submit(1, fly('mahia', 800)(h));
     await h.submit(2, fly('cape-canaveral', 900)(h));
-    // New physics: the equator plan (8 s burn... 80 s) no longer succeeds.
+    // New physics: the Mahia plan (8 s burn... 80 s) no longer succeeds.
     const fly2 = (p: Parameters<typeof fakeFly>[0], m: Parameters<typeof fakeFly>[1], o: Parameters<typeof fakeFly>[2]) => {
       const v = fakeFly(p, m, o);
-      return p.start.kind === 'launch' && p.start.site === 'equator' ? { ...v, success: false } : v;
+      return p.start.kind === 'launch' && p.start.site === 'mahia' ? { ...v, success: false } : v;
     };
     const e2 = testEngine({ catalog: [SITES_MISSION], fly: fly2, physics: { model: h.engine.model, fingerprint: 'feedf00d' } });
     h.setEngine(e2);
@@ -671,10 +672,63 @@ describe('launch sites: per-site and all-sites boards', () => {
     expect(s).toMatchObject({ entries: 2, plansFlown: 3, written: 2 });
     expect(rows(await h.board('deltaV', 20, undefined, 'all'))).toEqual(['1.Player 2@cape-canaveral:900', '2.Player 1@kourou:1000']);
     expect(rows(await h.board('deltaV', 20, undefined, 'kourou'))).toEqual(['1.Player 1@kourou:1000']);
-    expect(rows(await h.board('deltaV', 20, undefined, 'equator'))).toEqual([]);
+    expect(rows(await h.board('deltaV', 20, undefined, 'mahia'))).toEqual([]);
     const g = (await h.store.findByPid(SITES_MISSION.id, SV, (await h.me(1)).body.player.pid))!;
-    expect(g.sites.get('equator')!.slots.deltaV).toMatchObject({ status: 'invalid', reason: expect.stringMatching(/objectives not met/) });
+    expect(g.sites.get('mahia')!.slots.deltaV).toMatchObject({ status: 'invalid', reason: expect.stringMatching(/objectives not met/) });
     expect(await reverify({ engine: e2, store: h.store, mission: e2.mission(SITES_MISSION.id)! })).toMatchObject({ unchanged: 2, written: 0 });
+  });
+
+  it('entries from a launch site the game no longer has: boards and ranks answer, and re-verification marks them invalid', async () => {
+    const h = new Harness(CONFIG, { mission: SITES_MISSION });
+    await h.submit(1, fly('mahia', 800)(h));
+    await h.submit(1, fly('kourou', 1000)(h));
+    await h.submit(2, fly('cape-canaveral', 900)(h));
+    // As stored when 'equator' was a site.
+    const gone = (v: unknown): unknown => {
+      if (typeof v === 'string') {
+        try {
+          const p = decodePlan(v);
+          return p.start.kind === 'launch' && p.start.site === 'mahia' ? encodePlan({ ...p, start: { ...p.start, site: 'equator' } }) : v;
+        } catch {
+          return v.replace(/mahia/g, 'equator');
+        }
+      }
+      if (Array.isArray(v)) return v.map(gone);
+      return v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, gone(x)])) : v;
+    };
+    for (const [k, v] of [...h.db.items]) {
+      h.db.items.delete(k);
+      h.db.items.set(k.replace(/mahia/g, 'equator'), gone(v) as typeof v);
+    }
+    // Its own board is not one of the mission's; the others, and the player's ranks, answer as ever.
+    const asked = await h.board('deltaV', 20, undefined, 'equator');
+    expect(asked.status).toBe(400);
+    expect(asked.body.message).toMatch(/site must be all or a launch site of this mission/);
+    expect((await h.me(1, 'equator')).status).toBe(400);
+    expect(rows(await h.board('deltaV', 20, undefined, 'all'))).toEqual(['1.Player 1@equator:800', '2.Player 2@cape-canaveral:900']);
+    expect((await h.me(1)).body.ranks.deltaV).toMatchObject({ rank: 1, site: 'equator', deltaV: 800 });
+    // A new flight from it is refused.
+    const p = fly('kourou', 700)(h);
+    expect((await h.submit(3, encodePlan({ ...p, start: { ...p.start, site: 'equator' } as typeof p.start }))).status).toBe(422);
+    // The physics and mission versions are the entries' own, so a plain re-verification has nothing to do; --force flies them.
+    const mission = h.engine.mission(SITES_MISSION.id)!;
+    expect(await reverify({ engine: h.engine, store: h.store, mission })).toMatchObject({ entries: 2, unchanged: 2, plansFlown: 0, written: 0 });
+    expect(rows(await h.board('deltaV', 20, undefined, 'all'))[0]).toBe('1.Player 1@equator:800');
+    const forced = { engine: h.engine, store: h.store, mission, force: true };
+    expect(await reverify({ ...forced, dryRun: true })).toMatchObject({ entries: 2, written: 0, skipped: 0 });
+    expect(rows(await h.board('deltaV', 20, undefined, 'all'))[0]).toBe('1.Player 1@equator:800');
+    expect(await reverify(forced)).toMatchObject({ entries: 2, plansFlown: 3, written: 2, skipped: 0 });
+    expect(rows(await h.board('deltaV', 20, undefined, 'all'))).toEqual(['1.Player 2@cape-canaveral:900', '2.Player 1@kourou:1000']);
+    const g = (await h.store.findByPid(SITES_MISSION.id, SV, (await h.me(1)).body.player.pid))!;
+    expect(g.sites.get('equator')!.slots.deltaV).toMatchObject({ status: 'invalid', reason: expect.stringMatching(/unknown launch site equator/) });
+    // Carried into a new mission version, only the flights of the sites there are arrive; the old version's entries stay as they are.
+    const before = JSON.stringify([...h.db.items].filter(([k]) => k.includes('equator')));
+    const next = testEngine({ catalog: [{ ...SITES_MISSION, version: 2 }], physics: { model: h.engine.model, fingerprint: h.engine.fingerprint } });
+    h.setEngine(next);
+    expect(await reverify({ engine: next, store: h.store, mission: next.mission(SITES_MISSION.id)!, from: SV })).toMatchObject({ entries: 2, written: 2, skipped: 0 });
+    const board2 = await h.call('GET', '/api/leaderboard/board', { query: { mission: SITES_MISSION.id, version: '2', board: 'deltaV', site: 'all' } });
+    expect(rows(board2)).toEqual(['1.Player 2@cape-canaveral:900', '2.Player 1@kourou:1000']);
+    expect(JSON.stringify([...h.db.items].filter(([k]) => k.includes('equator')))).toBe(before);
   });
 
   it('re-verification migrates entries stored before launch sites existed', async () => {

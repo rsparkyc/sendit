@@ -336,8 +336,8 @@ Assumptions beyond the parking model's:
 of the campaign reference solver. Each reference's total delta-v and time are stored in the
 leaderboard's quantised units (delta-v rounded up to 0.1 m/s, time up to the whole second,
 exactly as `keys` quantises them), so flying a reference scores exactly 10,000; the frozen
-engine results (`core/ts/engine-full.vec.ts`, `engine-full-model5.json`) and the verifier's frozen answers
-(`core/ts/lambda-parity.vec.ts`, `lambda-parity-model5.json`) pin every reference's flight and score. `parSite`, `sitePar`
+engine results (`core/ts/engine-full.vec.ts`, `engine-full-six-sites.json`) and the verifier's frozen answers
+(`core/ts/lambda-parity.vec.ts`, `lambda-parity-six-sites.json`) pin every reference's flight and score. `parSite`, `sitePar`
 and `loosestLimits` are derived from the table. Changing the references changes par and the
 limits, so it needs new mission versions (see the release notes).
 
@@ -633,8 +633,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - A planned burn between now and the pass (a chain's burn after a flyby) is aimed again instead of adding another.
 - **Planner** (`planner-ui.ts`, a window over the map; the map, its gizmo, the clock and
   the keyboard shortcuts keep working around it, and Escape in it closes it):
-  porkchop heatmap (viridis, contours, Type I/II boundary, real-date axes; tap, drag or
-  hover to read, release to select), launch opportunities into a plane containing the
+  porkchop heatmap (viridis, contours, Type I/II boundary, real-date axes), launch opportunities into a plane containing the
   departure asymptote, an inserted departure node, refinement by the differential
   corrector, and flyby chains (the Flyby chain tab, below). "Use this chain" adds
   the burns the design needs, the departure and one after each flyby, and no corrections: there is nothing to correct
@@ -643,22 +642,32 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   Everything it changes is an ordinary node; reported closest approaches come from the
   scoring replay. A burn put in the plan is brought into view on the map; a result for an earlier version of the plan
   says so and offers to work it out again.
-  - *Zooming the porkchop:* the wheel (alone, with Ctrl or ⌘, or a pinch) zooms about the pointer, a box drawn on the plot zooms to it, Shift+drag or a
-    drag with the wheel pressed moves along (`plot-zoom.ts`, pure). The picture there is moves at once, at its own dates; the
-    range on screen is computed again as the wheel turns, or once it rests (150 ms) if planet positions have to load. The wheel
+  - *The plots* (`porkchop-plot.ts`; pure parts in `plot-zoom.ts`): the Transfer porkchop and a chain's plot per leg are one
+    component, so they work alike. It owns the canvas, axes, dot, gestures and the steps back; the tab supplies what is drawn
+    (`PlotPicture`), what the dot can be on, what the label says and how far the axes go (`PlotHost`).
+    - Click: put the dot there, on release. Pointing shows beforehand where it would land (a ring) and, in a label, the dates
+      and values there. Drag the dot, or use the arrow keys on it (a cell of the Transfer plot, a day of a chain's; 10 with Shift), to move it.
+    - Drag anywhere else: zoom to a box. Escape gives up any drag.
+    - Wheel: scrolls the window, over the plots too. With ⌘ or Ctrl held, or a pinch, it zooms about the pointer. What it does when it
+      begins to turn it does until it rests for 200 ms (`WheelTurn`), so a zoom does not run on into scrolling.
+    - Drag with ⌘ (Ctrl on other platforms) or Shift held, or with the wheel pressed: move along.
+    - "Zoom out" goes one step back (a box, a move, or the wheel however often it turned), "Reset zoom" to where the plot began. They
+      show in the plot's corner when there is something to go back to.
+  - *Zooming the porkchop:* the picture there is moves at once, at its own dates; the
+    range on screen is computed again as the wheel turns, or once it rests (150 ms) if planet positions have to load. Zooming
     stays between liftoff (or the clock, once the flight has begun) and the mission's time limit, 1950 to 2100, 4 days to 6 years
     an axis (or twice the range set). The chosen transfer keeps its own dates and values at any zoom.
-  - *Scroll or zoom:* what the wheel does when it begins to turn it does until it rests for 200 ms (`WheelTurn` in `plot-zoom.ts`),
-    so a plot that slides under the pointer does not stop a scroll, and a zoom does not run on into scrolling.
 - **Windows** (`float-window.ts`, geometry in `float-geom.ts`, look and controls in `window.css`): one kind of window
   over the map, for every panel (`layout.addWindow`). It is dragged
   by its title bar, resized, collapsed, made more or less see-through, kept on screen, and remembered. Windows are gray;
   color is for the flight. New windows use `window.css`'s variables (spacing, type sizes, surfaces, edges) and its
   `ui-` controls.
-- **Flyby chain tab** (`chain-editor.ts`; each plot's canvas in `chain-plot.ts`; grids and the rules
+- **Flyby chain tab** (`chain-editor.ts`; what each plot covers and shows in `chain-plot.ts`; grids and the rules
   below in `src/planning/chain-grid.ts`): bodies picked from chips, then one porkchop per leg,
-  departure date across and flight time up, with a dot to drag or, once it has the focus, move with the
-  arrow keys (a day, or 10 with Shift). The plotting area is square at every window width.
+  departure date across and flight time up (gestures: "The plots", above). The dot moves by whole days, except on the
+  free-flyby line (below). The label by the
+  pointer is worked out for just the dates a click would choose, not read from the grid, whose cells can be days apart. The
+  plotting area is square at every window width.
   - Stops are reordered by dragging a card's grip (`stop-drag.ts`), or with the arrow keys on it. The launch
     keeps its date, legs whose two bodies are still neighbors in the same order keep their flight time and
     settings, and other legs start over at their Hohmann time (`moveStop` in `chain-grid.ts`).
@@ -670,12 +679,18 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     Moving the flyby after it moves the return as a block, and the nearest earlier leg that is not
     resonant changes length.
   - Color is the whole chain's Δv with the dot there, on one scale for all plots, or that leg's departure
-    v∞ alone ("This leg only", with a line where v∞ in equals v∞ out). A green outline marks dates within
+    v∞ alone ("This leg only"). A green outline marks dates within
     the total Δv budget with every flyby high enough, hatching a flyby that is too low, and a cross the
     cheapest cell. Each cell agrees with `evaluateChain` at its dates, including the branch chosen for legs
     with revolutions (`test/planning-chain-grid.test.ts`).
-  - The wheel scrolls the window, over the plots too: a chain has one per leg. With Ctrl or ⌘ held, or a pinch, it zooms the
-    plot under the pointer, from 21 days to about 4 years across, on whole-day grids. Its dot may be left
+  - A pink line marks free flybys (v∞ in equals v∞ out), faint where a flyby of the chain is too low. Each plot's line is
+    about one flyby (`lineFlyby`): the one its leg leaves, or for leg 1 the one it reaches; so every flyby has a line, and
+    with a single flyby both plots show it. There is none in leg 1 before a resonant return, which is free on any date.
+    The burn changes by some 100 m/s a day, so whole days nearly always miss the line: within 7 px of it (`free-flyby.ts`)
+    the dot goes to where the chain itself, not its grid, has no burn, one axis on a whole day and the other part way
+    through one. It does not snap where a flyby is too low. Off the line, and with the arrow keys, that fraction of a day is
+    taken out again (`Stop.free` in `chain-editor.ts`).
+  - A plot zooms by itself, from 21 days to about 4 years across, on whole-day grids. Its dot may be left
     out of view, to look for other dates; when the dot moves (also because another leg changed), the plot goes to it. The Zoom
     buttons set all plots.
   - The grids run on the page, at most about 10 ms per frame, from the ephemeris chunks it holds; solved
@@ -731,10 +746,18 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - **Time display** (`timefmt.ts`, persisted with the view settings): every point in time is shown as
   mission elapsed time (T+ from liftoff or the plan start), UTC (marked * where leap seconds are
   predicted) or TDB, chosen in the Map window or by tapping the time under the timeline or in the status bar
-  (MET → UTC → TDB). Durations are never converted. Exceptions: the status bar's second line, the Map window's
-  date and the node editor's "Absolute / Mission elapsed" row show the other form on purpose, and the
-  transfer planner keeps calendar dates (UTC, or TDB in TDB mode) with T+ alongside.
+  (MET → UTC → TDB). Durations are never converted. Exceptions: the status bar's second line and the node editor's
+  "Absolute / Mission elapsed" row show the other form on purpose, and the transfer planner and the liftoff keep
+  calendar dates (UTC, or TDB in TDB mode; before 1972 TDB), the planner with T+ alongside.
   `e2e/times.e2e.ts` audits the rendered text in every mode.
+- **Setting a time** (`time-field.ts` TimeField; `time-parts.ts`, pure: what is shown, which part is where, steps;
+  `calendar-popover.ts`): one control wherever a point in time is set: liftoff, the start of a free flight, burns and
+  separations (to 0.1 s), the time cursor, and as days the planner's and the chain's dates. The part picked in the
+  value (day, hour, minute …; Left / Right for the next) is the step of −, +, Arrow Up / Down, the wheel and a drag of
+  the label, ten of it with Shift; months and years are the calendar's. Or type any form `parseTime` reads; without a
+  suffix a date is on the clock shown. Showing a time, switching the clock and focusing a field never change it, and a
+  step keeps what is too fine to be shown. A planner day begins at midnight of the clock shown, so in UTC about 69 s
+  after the TDB one; a stored midnight of either clock reads as the same day on both (`timefmt.ts` DAY_SLACK).
 - **Map labels** (`label-layout.ts`, pure; `labels.ts` applies it): priority by kind, raised for the
   selected item and for items near the time cursor in time; labels never overlap each other or sit on a
   globe (a marker over a planet gets its name outside the disc with a leader line); markers within a few
@@ -819,7 +842,7 @@ normal, E/Q radial (Alt, none, Shift: the small, medium, large step, 0.1, 1, 10 
 removes it, Esc clears the selection, N (or Enter) adds a node at the picked trajectory point or else at the time cursor. Ctrl/Cmd Z undoes any plan edit and Shift Ctrl/Cmd Z (or Ctrl Y) redoes it
 (`history.ts`: a drag or a burst of step clicks on one value is one step); the status bar has Undo / Redo buttons.
 The Burn window is for exact values (`editor-ui.ts` NodesPanel, `nodes.css`): a line per burn, and for the selected one a stepper row (`tuner.ts`, `step.ts`)
-each for the time and the three components. Type a value; press − or + by the step size chosen for all rows (Shift coarse, Alt fine for one click); drag a
+each for the time and the three components. Type a value; press − or + by the step size chosen for the Δv rows (Shift coarse, Alt fine for one click), or for the time by the part picked in it ("Setting a time" above); drag a
 row's label sideways; or use Arrow Up / Down or the mouse wheel in the field that has the focus. The name, engine and the remaining numbers are under Details.
 "Aim for a flyby…" there (`aim-tool.ts`) adjusts the selected burn, one that has not fired yet, so the flight passes a body at the height and on the side asked for. It
 opens under the burn, needs no planner window, and runs the same corrector as the planner's Refine (`corrector.ts`). A result stays with the burn it is for, also when
@@ -1401,6 +1424,87 @@ To release. **Boards start empty and nothing is re-verified**: the old entries w
 
 Old entries stay in the table under their old physics and mission versions, where no board reads them. Deleting them is optional and a
 separate decision; nothing in the release does it.
+
+#### Release: geostationary by way of a higher apogee (`geo-from-leo` 7)
+
+Issue #252. From a launch site far from the equator, turning the plane is a large part of the satellite's work, and it takes less
+delta-v at a higher apogee, where the satellite is slower, even with the third burn that brings apogee down again. Physics stays at model 5.
+
+| `geo-from-leo` | version 6 | version 7 |
+| --- | --- | --- |
+| Baikonur reference | 14,504.1 m/s, 302,348 s, one burn at geostationary height | 14,287.3 m/s, 426,461 s, first apogee 80,000 km |
+| Baikonur delta-v limit | 15,230 m/s | 14,980 m/s |
+| Time limit | 6 days | 6 days |
+| Score | delta-v and time, equally | delta-v only (`scoring`), as the comsat |
+| Par (reference site) | 13,277.9 m/s, 316,521 s | the same; the time no longer counts |
+
+- **Other sites** keep their references and limits; scores change, as time no longer counts.
+- **Solver.** `geostationary` takes `highApogee` (`docs/mission-format.md`; `test/helpers/high-apogee.ts`). It decides the reference only: players fly as they like.
+- **Room for errors.** The test pilot, which now corrects such a flight too, won 60 of 60 flights from Baikonur with burn errors (14,301 to 14,322 m/s, 4.4 to 5.9 days).
+- **Briefings** of the mission and of `geo-from-leo.comsat` ask where the plane is best turned. The comsat's version stays 2: its references, limits,
+  par and scores are the same, only text changed.
+- **Saves and links** carry the plan, not its score: an old one opens as before and is judged by version 7. A plan over the new Baikonur limit no longer succeeds.
+- **Frozen fixtures** are unchanged; the `-model5` ones are checked on the mission data of their release (`mission-data-model5.json`,
+  `src/fixtures/release5.ts`). New beside them: `engine-full-high-apogee.json`, `lambda-parity-high-apogee.json`, `src/fixtures/core-check-high-apogee.json`.
+
+To release: the automatic deploy stops at the release gate, because a mission version changed. Deploy with a manual run with
+`version_change_acknowledged` checked (Actions > Deploy). The `geo-from-leo` boards are empty from then until its entries are flown again and scored
+by the new weights:
+
+```sh
+node dist-server/leaderboard/admin.mjs reverify --mission geo-from-leo --from 6 --dry-run
+# then the same without --dry-run, repeated until it reports written: 0 and skipped: 0.
+```
+
+#### Release: six real launch sites (six mission versions +1; physics model unchanged)
+
+The equatorial reference site (0° N, 0° E, `equator`) is gone: no such place launches rockets. The physics model stays 5, and every flight from the six
+real sites is the same as before, bit for bit. The site had set par for six missions, which now open at, and score against, the best real site.
+Their versions go up by one, since a flight's score depends on par (on its delta-v alone for the two geostationary missions):
+
+| Mission | Version | Par site | Par Δv, m/s | Par time, days |
+| --- | --- | --- | --- | --- |
+| geo-from-leo (Δv only) | 7 → 8 | equator → kourou | 13,277.9 → 13,302.1 | 3.66 → 3.73 |
+| geo-from-leo.comsat (Δv only) | 2 → 3 | equator → kourou | 12,848.4 → 12,857.9 | 4.55 → 4.73 |
+| earth-escape | 6 → 7 | equator → kourou | 12,610.4 → 12,614.2 | 3.03 → 3.01 |
+| lunar-flyby | 6 → 7 | equator → cape-canaveral | 12,157.3 → 12,165.3 | 4.43 → 4.38 |
+| solar-escape | 6 → 7 | equator → tanegashima | 16,467.1 → 16,468.4 | 830.34 → 830.39 |
+| jupiter-saturn | 6 → 7 | equator → kourou | 16,413.5 → 16,438.2 | 2,334.29 → 2,334.59 |
+
+- **The other seven missions keep their versions and boards.** Their par and every remaining site's limits are what they were. Lunar orbit's mission-wide
+  Δv limit, the loosest of its sites', goes from 13,910 to 13,830 m/s, but a flight is judged by the limits of the site it launches from (`missionForSite`).
+- **Saves and links** that launch from the site, Sandbox included, open with their burns kept and a notice that the site was removed. They fly once the
+  player picks another (`missions.ts` `missionForLoadedPlan`).
+- **Entries.** The six missions' boards start empty until re-verified. On the others that offered it (every one but plane-change), an entry flown from `equator` stays valid and on the all-sites
+  board after the deploy, since neither version in its key changed; the site's own board is gone (`bad-request`, with the sites there are).
+  A plain `reverify` calls such entries up to date and leaves them; `--force` flies them and marks them invalid ("unknown launch site equator"), and the player's
+  best flight from another site takes their place. Nothing is deleted.
+- **Frozen fixtures** of earlier releases are unchanged. The `-high-apogee` ones are now checked on their own release's missions, as the `-model5` ones are
+  (`core/fixtures/frozen/mission-data-high-apogee.json`, `src/fixtures/release-high-apogee.ts`). New beside them: `engine-full-six-sites.json`, `lambda-parity-six-sites.json`, `src/fixtures/core-check-six-sites.json`.
+
+To release, after the release above (`geo-from-leo` 7) is deployed and its re-verification has finished:
+
+1. Merge the PR. The automatic deploy stops at the release gate, because six versions changed; nothing is deployed yet.
+2. Actions > Deploy > Run workflow, from main, with `version_change_acknowledged` checked.
+3. With the same build and the operator's settings (Operations, above), carry the six missions' entries over. Plans from real sites keep their flights
+   and submission times and get new scores; those from `equator` are refused and not carried:
+
+   ```sh
+   for m in geo-from-leo:7 geo-from-leo.comsat:2 earth-escape:6 lunar-flyby:6 solar-escape:6 jupiter-saturn:6; do
+     node dist-server/leaderboard/admin.mjs reverify --mission "${m%%:*}" --from "${m##*:}" --dry-run
+   done
+   # then the same without --dry-run, repeated until it reports skipped: 0 and exits with status 0.
+   ```
+
+   If the re-verification of `geo-from-leo` 7 was not run before this deploy, its entries are still under version 6: run `geo-from-leo:6` as well.
+4. Take the site's entries off the boards that go on:
+
+   ```sh
+   for m in lunar-free-return lunar-orbit venus-flyby mars-flyby mars-orbit venus-to-mercury; do
+     node dist-server/leaderboard/admin.mjs reverify --mission "$m" --force --dry-run
+   done
+   # then once without --dry-run; again only for a mission that reports skipped entries or one that changed meanwhile.
+   ```
 
 ## Deploy pipeline
 

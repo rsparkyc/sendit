@@ -12,7 +12,8 @@
 import type { CompleteMission, MissionPlan, Objective } from './mission-layer';
 import { dot, keplerPropagate, norm, sub, type Vec3 } from '../planning/kepler';
 import { solveLambert } from '../planning/lambert';
-import { DAY, tdbToCalendar } from './time';
+import { DAY } from './time';
+import { dayLabel } from './timefmt';
 
 export interface DateBody {
   readonly id: string;
@@ -81,11 +82,7 @@ export function missionDeadline(def: CompleteMission | null, epoch: number): num
  * dates; counting it as "the current time" would only mislabel them.
  */
 export function earliestDeparture(epoch: number, viewT: number, deadline: number): { t: number; fromView: boolean } {
-  const date = (t: number) => {
-    const c = tdbToCalendar(t);
-    return c.year * 10000 + c.month * 100 + c.day;
-  };
-  const fromView = viewT < deadline && date(viewT) > date(epoch);
+  const fromView = viewT < deadline && dayLabel(viewT) > dayLabel(epoch);
   return { t: fromView ? viewT : epoch, fromView };
 }
 

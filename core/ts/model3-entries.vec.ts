@@ -9,6 +9,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { CAMPAIGN } from '../../src/mission/campaign';
+import { findSite } from '../../src/mission/launch';
 import { decodePlan, encodePlan } from '../../src/mission/plan';
 import { WORLD_FINGERPRINT } from '../../src/mission/world';
 import { RELEASE3_CAMPAIGN, RELEASE3_DATA } from '../../src/fixtures/release3';
@@ -43,7 +44,8 @@ it.skipIf(!WASM || !existsSync(WASM))('flights of models 3 and 4 replay to what 
       const old4 = encodePlan(flownToEnd(old));
       expect(decodePlan(old4).model).toBe(4);
       expect(values(fly(m.id, m.version, old4).flight), `${m.id}/${site}, as a flight of model 4`).toEqual(values(r.flight));
-      for (const p of [encodePlan(old), old4]) expect(submit(m.id, p).error).toBe('version-mismatch');
+      // (A site that has been removed since is refused first: the plan is not valid.)
+      for (const p of [encodePlan(old), old4]) expect(submit(m.id, p).error, `${m.id}/${site}`).toBe(findSite(site) ? 'version-mismatch' : 'invalid-plan');
       n++;
     }
   }

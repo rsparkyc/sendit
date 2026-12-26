@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bothTimes, fmtTime, nextTimeMode, otherTime, parseTime, timeTip } from './timefmt';
-import { calendarToTdb } from './time';
+import { bothTimes, dayAt, dayStart, fmtDay, fmtTime, nextTimeMode, otherTime, parseTime, timeTip } from './timefmt';
+import { calendarToTdb, DAY } from './time';
 
 const EP = calendarToTdb({ year: 2027, month: 1, day: 10, hour: 12, minute: 0, second: 0 });
 
@@ -29,10 +29,35 @@ describe('time display convention', () => {
     expect(parseTime(fmtTime(-7200, 1, 'tdb', freeEpoch), 'tdb', freeEpoch)).toBeCloseTo(-7200, 6);
   });
 
+  it('a typed date without a suffix is on the clock dates are shown in: UTC in MET mode too', () => {
+    const utc = parseTime('2027-01-10 13:00:00 UTC', 'met', EP)!;
+    expect(parseTime('2027-01-10 13:00:00', 'met', EP)).toBe(utc);
+    expect(parseTime('2027-01-10 13:00:00', 'tdb', EP)).toBe(3600);
+    expect(utc - 3600).toBeCloseTo(69.184, 6);
+    expect(fmtTime(utc, 0, 'utc', EP)).toBe('2027-01-10 13:00:00 UTC*'); // to the second typed
+    // Before 1972 there is no UTC to mean.
+    expect(fmtTime(parseTime('1969-07-16 13:32:00', 'utc', EP)!, 0, 'utc', EP)).toBe('1969-07-16 13:32:00 TDB');
+  });
+
   it('the other form is always available', () => {
     expect(otherTime(60, 'met', EP)).toMatch(/UTC/);
     expect(otherTime(60, 'utc', EP)).toBe('T+00:01:00 MET');
     expect(bothTimes(60, EP)).toMatch(/^T\+00:01:00 · 2027-01-10/);
+  });
+});
+
+describe('days', () => {
+  it('a midnight of either clock is the same day on both', () => {
+    for (const [y, m, d, s] of [[2027, 3, 1, '2027-03-01'], [1960, 1, 31, '1960-01-31'], [2098, 12, 31, '2098-12-31'], [1972, 1, 1, '1972-01-01']] as const) {
+      for (const made of ['utc', 'tdb'] as const) for (const shown of ['met', 'utc', 'tdb'] as const) expect(fmtDay(dayAt(y, m, d, made), shown), `${s} ${made} ${shown}`).toBe(s);
+      expect(dayStart(dayAt(y, m, d, 'utc'), 'utc')).toBe(dayAt(y, m, d, 'utc'));
+    }
+  });
+  it('a day is 24 hours of it', () => {
+    const t = dayAt(2027, 3, 1, 'utc');
+    expect(fmtDay(t + DAY - 600, 'utc')).toBe('2027-03-01');
+    expect(dayStart(t + DAY - 600, 'utc')).toBe(t);
+    expect(fmtDay(t - 600, 'utc')).toBe('2027-02-28');
   });
 });
 

@@ -5,7 +5,7 @@
  * perturbed variants of the Earth-Moon references. All of it is as the release of
  * physics model 3 had it (src/fixtures/release3.ts, campaign-solutions-model3.json),
  * which the frozen results are for; the campaign as it is now is
- * currentCorpus. `mission` is set for the
+ * currentCorpus, and as earlier releases of model 5 had it release5Corpus and highApogeeCorpus. `mission` is set for the
  * plans flown for a campaign mission (references and their perturbations).
  *
  * Plans only: the replay options each case was once recorded with (sphere
@@ -18,8 +18,11 @@ import { CAMPAIGN } from '../../src/mission/campaign';
 import { initialMissionPlan } from '../../src/mission/objectives';
 import { makePlan, type MissionPlan } from '../../src/mission/plan';
 import type { CompleteMission } from '../../src/mission/objectives';
-import { flownSolution, SOLUTIONS, SOLUTIONS_MODEL3, solutionPlan } from '../../test/helpers/campaign-solutions';
+import { PHYSICS_MODEL } from '../../src/mission/world';
+import { flownSolution, SOLUTIONS, SOLUTIONS_HIGH_APOGEE, SOLUTIONS_MODEL3, SOLUTIONS_MODEL5, solutionPlan } from '../../test/helpers/campaign-solutions';
 import { RELEASE3_CAMPAIGN, RELEASE3_MODEL } from '../../src/fixtures/release3';
+import { RELEASE5_CAMPAIGN, RELEASE5_MODEL } from '../../src/fixtures/release5';
+import { HIGH_APOGEE_CAMPAIGN, HIGH_APOGEE_MODEL } from '../../src/fixtures/release-high-apogee';
 import * as STAGED from '../../src/fixtures/staged-replay';
 import * as M2 from '../../src/fixtures/model2-replay';
 
@@ -84,10 +87,16 @@ export function replayCorpus(fp: string): CorpusCase[] {
   return out;
 }
 
-/** The campaign as it is now: every reference, flown to its end with its errors, and every mission's initial plan. */
-export function currentCorpus(fp: string): CorpusCase[] {
-  return (CAMPAIGN as readonly CompleteMission[]).flatMap((mission): CorpusCase[] => [
-    ...Object.keys(SOLUTIONS[mission.id] ?? {}).map((site) => ({ name: `${mission.id}/${site}`, plan: flownSolution(mission, site, fp), mission, reference: true })),
-    { name: `${mission.id}/initial`, plan: initialMissionPlan(mission, fp), mission },
+/** A campaign's every reference, flown to its end with its errors, and every mission's initial plan. */
+const campaignCorpus = (campaign: readonly CompleteMission[], table: typeof SOLUTIONS, model: number, fp: string): CorpusCase[] =>
+  campaign.flatMap((mission): CorpusCase[] => [
+    ...Object.keys(table[mission.id] ?? {}).map((site) => ({ name: `${mission.id}/${site}`, plan: flownSolution(mission, site, fp, table), mission, reference: true })),
+    { name: `${mission.id}/initial`, plan: { ...initialMissionPlan(mission, fp), model }, mission },
   ]);
-}
+
+/** The campaign as it is now. */
+export const currentCorpus = (fp: string): CorpusCase[] => campaignCorpus(CAMPAIGN, SOLUTIONS, PHYSICS_MODEL, fp);
+/** The campaign as physics model 5 was released with it (src/fixtures/release5.ts): fly it on that release's data. */
+export const release5Corpus = (fp: string): CorpusCase[] => campaignCorpus(RELEASE5_CAMPAIGN, SOLUTIONS_MODEL5, RELEASE5_MODEL, fp);
+/** The campaign of the release after it (src/fixtures/release-high-apogee.ts): on that release's data too. */
+export const highApogeeCorpus = (fp: string): CorpusCase[] => campaignCorpus(HIGH_APOGEE_CAMPAIGN, SOLUTIONS_HIGH_APOGEE, HIGH_APOGEE_MODEL, fp);

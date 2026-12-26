@@ -176,7 +176,7 @@ test('planner by touch: compute, tap a cell, drag across the chart, nothing wide
   const pl = page.locator('.planner');
   await pl.getByRole('button', { name: 'Compute porkchop' }).tap();
   await expect(pl.locator('.pl-status')).toContainText('transfers in', { timeout: 60_000 });
-  const canvas = pl.locator('.pl-canvas');
+  const canvas = pl.locator('.pl-transfer .pl-canvas');
   // The drag path comes from where the chart actually is on screen, not from fixed fractions of its box: with
   // Linux fonts the planner lays out taller and its sticky header or the sheet's edge covered the old points.
   // Center the chart in its scroll container, clip its rect to every scrolling ancestor and the viewport, then take
@@ -184,7 +184,7 @@ test('planner by touch: compute, tap a cell, drag across the chart, nothing wide
   await canvas.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest' }));
   await page.waitForTimeout(100);
   const path = await page.evaluate(() => {
-    const c = document.querySelector('.planner .pl-canvas') as HTMLElement;
+    const c = document.querySelector('.planner .pl-transfer .pl-canvas') as HTMLElement;
     const r = c.getBoundingClientRect();
     let x0 = Math.max(r.left, 0), x1 = Math.min(r.right, innerWidth), y0 = Math.max(r.top, 0), y1 = Math.min(r.bottom, innerHeight);
     const clips: string[] = [];
@@ -263,7 +263,7 @@ test.describe('end to end', () => {
     await page.locator('select[title="Launch site"]').tap();
     await page.locator('select[title="Launch site"]').selectOption('kourou');
     await settled(page);
-    await typeInto('input[title^="Liftoff"]', '2027-01-10 20:23:04');
+    await typeInto('input[title^="Liftoff"]', '2027-01-10 20:23:04 TDB');
     await settled(page);
     await typeInto('input[title^="Inertial launch azimuth"]', '62,7669'); // decimal comma, as a German or French iPhone's pad types it
     await settled(page);

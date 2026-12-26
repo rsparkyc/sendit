@@ -369,12 +369,6 @@ const hud = new Hud(
   store,
   BODIES.map((b, i) => ({ name: b.name, defaultSecondary: defaultSecondary(i) })),
   {
-    jump(text) {
-      const c = parseCalendar(text);
-      if (!c) return 'Use YYYY-MM-DD or YYYY-MM-DD HH:MM (TDB)';
-      jumpTo(calendarToTdb(c));
-      return null;
-    },
     jumpTo,
     presets: [
       {
@@ -720,7 +714,7 @@ layout.addWindow('mission', 'Mission', missionPanel.root, {
   fit: true, side: 'right', tools: [missionPanel.resetBtn],
 });
 store.subscribe((s, p) => { if (s.missionId !== p.missionId) layout.arrange(); });
-layout.addWindow('launch', 'Launch', startPanel.root, { size: { w: 340, h: 760 }, fit: true });
+layout.addWindow('launch', 'Launch', startPanel.root, { size: { w: 370, h: 760 }, fit: true });
 layout.addWindow('vehicle', 'Vehicle', page(new VehiclePanel(ui).root, panelFold('vehicle-craft', new CraftPanel(ui).root, true)), { size: { w: 360, h: 760 }, fit: true });
 layout.addWindow('burn', 'Burn', nodesPanel.root, { size: { w: 380, h: 2000 }, min: { w: 300, h: 140 }, fit: true });
 layout.addWindow('readouts', 'My readouts', readouts.root, { size: { w: 280, h: 560 }, fit: true, side: 'right', tools: [readouts.chooseBtn], opened: () => readouts.opened() });
@@ -729,7 +723,7 @@ layout.addWindow('orbit', 'Orbit', orbitPanel.root, { size: { w: 360, h: 640 }, 
 layout.addWindow('target', 'Target', targetPanel.root, { size: { w: 340, h: 560 }, fit: true, side: 'right', opened: () => targetPanel.show() });
 targetPanel.onResize = () => layout.arrange();
 layout.addWindow('results', 'Results', page(new ResultsPanel(ui).root, panelFold('results-events', eventsPanel.root, true), leaderboard.root), { size: { w: 360, h: 760 }, fit: true, side: 'right' });
-layout.addWindow('map', 'Map', page(hud.viewPanel, viewOptions.root, panelFold('map-frame', hud.infoPanel), panelFold('map-time', hud.timePanel), panelFold('map-perf', hud.perfPanel)), { size: { w: 340, h: 760 }, fit: true, side: 'right' });
+layout.addWindow('map', 'Map', page(hud.viewPanel, viewOptions.root, panelFold('map-frame', hud.infoPanel), panelFold('map-time', hud.timePanel), panelFold('map-perf', hud.perfPanel)), { size: { w: 364, h: 760 }, fit: true, side: 'right' });
 for (const t of TOOLS) layout.addTool(t.id === 'planner' ? { ...t, open: () => planner.open() } : t);
 const timeline = new Timeline(store, {
   events: () => listed.filter((x) => !x.distant).map((x) => ({ t: x.ev.t, label: eventMarker(x, bodyName), words: eventWords(x, bodyName), kind: x.failure ? 'failure' : x.role === 'closest' ? 'closest' : 'event' })),

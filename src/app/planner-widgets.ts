@@ -3,6 +3,7 @@ import { el } from './dom';
 import { BODIES } from './physics';
 import type { MissionPlan } from './mission-layer';
 import { followBurn } from './nodes';
+import { TimeField } from './time-field';
 import { PASS_SIDES } from './transfer';
 import { bodyRadius, distanceMode, onDistanceMode } from './units';
 
@@ -85,8 +86,11 @@ export class Stale {
   }
 }
 
-export function dateInput(title: string, v: string): HTMLInputElement {
-  return el('input', { type: 'date', className: 'ui-input', title, value: v });
+/** A day the planner works with (timefmt.ts dayStart); `changed` once the player has set another. */
+export function dayField(label: string, name: string, t: number, changed: () => void): TimeField {
+  const f: TimeField = new TimeField({ label, name, precision: 'day', part: 'day', set: (x) => { f.setValue(x); changed(); } });
+  f.setValue(t);
+  return f;
 }
 
 /**

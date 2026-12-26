@@ -77,7 +77,8 @@ test('in the ground view the handles follow the drawn path, retrograde slows it,
   // Along the orbit, prograde points against the path over the ground here: the craft falls behind the turning surface.
   await frame.selectOption({ label: 'Earth orbit (non-rotating)' });
   await settled(page);
-  expect(await offPath(page)).toBeGreaterThan(170);
+  // (Not quite 180°: the transfer from Kourou is inclined about 5°, and so is the path over the ground, the other way.)
+  expect(await offPath(page)).toBeGreaterThan(160);
   await expect(page.getByRole('button', { name: 'Stop relative to ground' })).toBeHidden();
   await frame.selectOption({ label: 'Earth surface (rotating)' });
   await settled(page);

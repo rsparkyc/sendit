@@ -25,7 +25,7 @@ import { el, esc, section, setText } from './dom';
 import { parseDecimal } from './decimal';
 import type { UiContext } from './editor-ui';
 import { stageChip } from './palette';
-import { PARKING_BAND, VEHICLES, azimuthAllowed, catalogStages, launchPlane, launchSite, planAscent, planErrors, vehicleStages, type AscentResult, type MissionPlan, type Spacecraft } from './mission-layer';
+import { PARKING_BAND, VEHICLES, azimuthAllowed, catalogStages, findSite, launchPlane, launchSite, planAscent, planErrors, vehicleStages, type AscentResult, type MissionPlan, type Spacecraft } from './mission-layer';
 import { launchOf, missionById, withLaunch, withLaunchRule } from './missions';
 import { BODY_DATA } from './physics';
 import { clampToIntervals, corridorIntervals, corridorLabel } from './launch-limits';
@@ -289,10 +289,11 @@ export class LaunchFeedback {
     const s = this.ctx.store.get();
     const plan = s.plan;
     const st = plan.start;
-    const staged = st.kind === 'launch' && st.ascent === 'vehicle';
+    const site = st.kind === 'launch' ? findSite(st.site) : undefined; // (none: a site the game does not have)
+    const staged = st.kind === 'launch' && st.ascent === 'vehicle' && !!site;
     this.root.style.display = staged ? '' : 'none';
     this.summary.style.display = staged ? '' : 'none';
-    if (!staged || st.kind !== 'launch') return;
+    if (!staged || !site) return;
     const t0 = performance.now();
     const a = planAscent(plan, BODY_DATA);
     ascentMetrics.feedbackMs = performance.now() - t0;
@@ -303,7 +304,6 @@ export class LaunchFeedback {
     // While a chart is dragged the other chart keeps its curve (resampled on release): the worker would
     // otherwise restart that sweep every frame and the chart would flicker empty.
     if (this.dragging?.kind !== 'az') this.request('alt', plan, Array.from({ length: n }, (_, i) => Math.round(lo + ((hi - lo) * i) / (n - 1))));
-    const site = launchSite(st.site);
     const [a0, a1] = this.azRange(site);
     const m = 37;
     if (this.dragging?.kind !== 'alt') this.request('az', plan, Array.from({ length: m }, (_, i) => Math.round((a0 + ((a1 - a0) * i) / (m - 1)) * 100) / 100));
@@ -393,7 +393,8 @@ export class LaunchFeedback {
     const l = launchOf(this.ctx.store.get().plan);
     if (!l) return NaN;
     if (kind === 'alt') return l.altitudeM;
-    const site = launchSite(l.site);
+    const site = findSite(l.site);
+    if (!site) return NaN;
     const [a0] = this.azRange(site);
     let az = l.azimuthDeg;
     while (az < a0) az += 360;
@@ -417,8 +418,8 @@ export class LaunchFeedback {
     const parts: string[] = [];
     // Corridor shading (azimuth) and inclination ticks.
     const l = launchOf(this.ctx.store.get().plan);
-    if (kind === 'az' && l) {
-      const site = launchSite(l.site);
+    const site = l && findSite(l.site);
+    if (kind === 'az' && l && site) {
       // Forbidden = the drawn range minus the corridor's intervals (exact edges, so the marker can sit on them).
       const tip = `Outside ${esc(site.name)}'s launch corridor (${corridorLabel(site)}): not allowed`;
       let from = x0;
