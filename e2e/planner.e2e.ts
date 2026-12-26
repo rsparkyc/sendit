@@ -461,7 +461,7 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   const t0 = Date.now();
   await pl.getByRole('button', { name: 'Search dates' }).click();
   await expect(pl.locator('.pl-chain-status')).toContainText('evaluations', { timeout: 120_000 });
-  console.log(`chain search ${Date.now() - t0} ms: ${(await pl.locator('.pl-chain .pl-result .pl-ok, .pl-chain .pl-result .pl-fail').first().textContent())?.slice(0, 200)}`);
+  console.log(`chain search ${Date.now() - t0} ms: ${(await pl.locator('.pl-chain .pl-ends').textContent())?.slice(0, 200)}`);
   await plotsReady(pl);
   const timing = await page.evaluate(() => (window as any).sendit.planner.chainTiming);
   const stat = (a: number[]) => { const s = [...a].sort((x, y) => x - y); return `${s.length}, median ${s[s.length >> 1]?.toFixed(1)}, max ${s[s.length - 1]?.toFixed(1)} ms`; };
@@ -543,6 +543,114 @@ test('flyby chain: the passes and the pinned map follow a drag as it goes, at a 
     expect(scroll.top).toBeGreaterThanOrEqual(place.y + place.height - 1);
     // A plot (its axes included) fits under it, near enough.
     expect(scroll.height).toBeGreaterThan(0.95 * b.height);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: in a wide window the results are beside a square map, live and still; in a narrow one at the end', async ({ page }) => {
+  await page.setViewportSize({ width: 2055, height: 1113 });
+  await fresh(page);
+  await toolButton(page, 'planner').click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  await pl.locator('select[title="Stop 3 body"]').selectOption('mercury');
+  await plotsReady(pl);
+  const size = async (width: number) => {
+    await pl.evaluate((e, w) => { Object.assign(e.style, { left: '8px', top: '70px', width: `${w}px`, height: '865px' }); }, width);
+    // (Two frames: the layout is seen to in the first.)
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  };
+  const at = () => pl.evaluate((root) => {
+    const box = (q: string) => { const { left, top, right, bottom, width, height } = root.querySelector(q)!.getBoundingClientRect(); return { left, top, right, bottom, width, height }; };
+    const res = root.querySelector('.pl-chain-result')!;
+    return {
+      tab: box('.pl-chain'), map: box('.pl-map'), results: box('.pl-chain-result'), scroll: box('.pl-chain .pl-scroll'), plot: box('.pl-legplots .pl-plot'),
+      last: Math.max(...[...res.querySelectorAll('.pl-table')].map((t) => t.getBoundingClientRect().bottom)),
+      heads: [...res.querySelectorAll('th')].map((c) => { const { left, top } = c.getBoundingClientRect(); return [Math.round(left), Math.round(top)]; }),
+      labels: [...root.querySelectorAll('.pl-map text')].map((t) => { const { left, top, right, bottom } = t.getBoundingClientRect(); return { left, top, right, bottom }; }),
+      pinned: !res.closest('.pl-scroll'), count: root.querySelectorAll('.pl-chain-result').length, over: res.scrollWidth - res.clientWidth,
+      top: root.querySelector('.pl-chain .pl-scroll')!.scrollTop,
+    };
+  });
+  const scrollTo = (top: number) => pl.locator('.pl-chain .pl-scroll').evaluate((e, y) => { e.scrollTop = y; }, top);
+  for (const width of [990, 1387, 1500]) {
+    await size(width);
+    const m = await at();
+    expect(m.pinned, `${width}`).toBe(true);
+    expect(Math.abs(m.map.width - m.map.height), `${width}`).toBeLessThanOrEqual(1);
+    expect(m.map.height).toBeGreaterThan(220);
+    expect(Math.abs(m.map.left - m.tab.left) + Math.abs(m.map.top - m.tab.top)).toBeLessThan(1);
+    expect(m.results.left).toBeGreaterThanOrEqual(m.map.right - 0.5);
+    expect(Math.abs(m.results.right - m.tab.right)).toBeLessThan(1);
+    expect(Math.abs(m.results.top - m.map.top)).toBeLessThan(1);
+    // Every table in view, without scrolling the results either way.
+    expect(m.last, `${width}`).toBeLessThanOrEqual(m.results.bottom);
+    expect(m.over, `${width}`).toBeLessThanOrEqual(0);
+    // The map's labels are inside it: the stops' and the legs' among them.
+    expect(m.labels.length).toBeGreaterThanOrEqual(3 + 2);
+    for (const l of m.labels) expect(l.left >= m.map.left && l.top >= m.map.top && l.right <= m.map.right && l.bottom <= m.map.bottom).toBe(true);
+    // A whole plot fits below, and neither the map nor the results move when that is scrolled.
+    expect(m.scroll.top).toBeGreaterThanOrEqual(Math.max(m.map.bottom, m.results.bottom) - 0.5);
+    expect(m.scroll.height).toBeGreaterThanOrEqual(m.plot.height);
+    await scrollTo(1e6);
+    const end = await at();
+    expect(end.top).toBeGreaterThan(300);
+    expect([end.map, end.results]).toEqual([m.map, m.results]);
+    await scrollTo(0);
+  }
+  await size(1387);
+  await page.screenshot({ path: `${SHOTS}/4i-chain-beside.png` });
+  // Held in a drag: the numbers are the ones of the dates shown, frame by frame, and nothing around them moves.
+  const cv = page.locator('.pl-plot[data-plot="leg-1"] .pl-canvas');
+  await cv.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  const still = async () => { const { map, results, heads, top } = await at(); return { map, results, heads, top }; };
+  const was = await still();
+  const b = (await cv.boundingBox())!;
+  const [x, y] = (await cv.getAttribute('data-dot'))!.split(',').map(Number);
+  const total = pl.locator('.pl-total td').last();
+  const dates = () => pl.locator('.pl-stop .ui-time input').evaluateAll((es) => es.map((e) => (e as HTMLInputElement).value));
+  const legDates = pl.locator('.pl-legs tr[data-leg] td:nth-child(3)');
+  await page.mouse.move(b.x + x, b.y + y);
+  await page.mouse.down();
+  let before = await total.textContent();
+  for (const [dx, dy] of [[14, -10], [28, -20], [-20, 12]]) {
+    await page.mouse.move(b.x + x + dx, b.y + y + dy, { steps: 3 });
+    await expect.poll(() => total.textContent()).not.toBe(before);
+    before = await total.textContent();
+    const d = await dates();
+    await expect(legDates).toHaveText([`${d[0]} → ${d[1]}`, `${d[1]} → ${d[2]}`]);
+    await expect(pl.locator('.pl-chain-sum b').first()).toHaveText(before!);
+    expect(await still()).toEqual(was);
+  }
+  // The window made narrow and wide again meanwhile: the drag goes on.
+  await size(900);
+  expect((await at()).pinned).toBe(false);
+  await size(1387);
+  const held = await dates();
+  await page.mouse.move(b.x + x + 30, b.y + y - 24, { steps: 3 });
+  await expect.poll(dates).not.toEqual(held);
+  await page.mouse.up();
+  // Across the width: the same element, its fold open and with the focus, and the plot in view stays there.
+  const notes = pl.locator('.pl-chain-result summary');
+  await notes.click();
+  await notes.focus();
+  await pl.locator('.pl-chain-result').evaluate((e) => { (window as any).__results = e; });
+  await scrollTo(250);
+  const plotTop = (await at()).plot.top;
+  for (const [width, pinned] of [[960, false], [460, false], [1387, true]] as const) {
+    await size(width);
+    const m = await at();
+    expect([m.pinned, m.count], `${width}`).toEqual([pinned, 1]);
+    expect(await page.evaluate(() => (window as any).__results === document.querySelector('.pl-chain-result'))).toBe(true);
+    await expect(notes).toBeFocused();
+    await expect(pl.locator('.pl-chain-result details')).toHaveAttribute('open', '');
+    // (Text above it wraps differently: a line or two.)
+    expect(Math.abs(m.plot.top - plotTop), `${width}`).toBeLessThan(60);
+    if (pinned) continue;
+    // Stacked: the map across the top, the results after the last leg, and nothing wider than the window.
+    expect(Math.abs(m.map.width - m.tab.width)).toBeLessThan(1);
+    expect(m.over, `${width}`).toBeLessThanOrEqual(0);
+    expect(m.results.top).toBeGreaterThanOrEqual(await pl.locator('.pl-legplots').evaluate((e) => e.getBoundingClientRect().bottom));
   }
   expect(errors).toEqual([]);
 });
@@ -798,9 +906,10 @@ test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns'
   }
   await pl.getByRole('button', { name: 'Search dates' }).click();
   await expect(pl.locator('.pl-chain-status')).toContainText('evaluations', { timeout: 120_000 });
-  await expect(pl.locator('.pl-chain .pl-result')).toContainText('Pass sides toward the next body', { timeout: 120_000 });
+  // Venus's pass side, under Side.
+  await expect(pl.locator('.pl-flybys tr').nth(1).locator('td').nth(6)).toHaveText(/^1[45]\d\.\d°$/, { timeout: 120_000 });
   const dates = await Promise.all([1, 2, 3].map((i) => pl.locator(`input[aria-label="Stop ${i} date"]`).inputValue()));
-  console.log(`chain dates ${dates.join(' ')}; ${await pl.locator('.pl-chain .pl-result .hint').last().textContent()}`);
+  console.log(`chain dates ${dates.join(' ')}; pass side ${await pl.locator('.pl-flybys tr').nth(1).locator('td').nth(6).textContent()}`);
   // 2. Transfer to Venus on the chain's dates.
   await pl.getByRole('tab', { name: 'Transfer' }).click();
   await expect(pl.locator('select[title="Arrival body"]')).toHaveValue('venus');
@@ -893,18 +1002,19 @@ test('flyby chain: Use this chain flies Earth → Venus → Mercury into nodes, 
   }
   await unfold(pl, 'Budget, colors and search');
   await pl.getByRole('button', { name: 'Check these dates' }).click();
-  await expect(pl.locator('.pl-chain .pl-result')).toContainText('Dates: 2029-12-25, 2030-06-15, 2030-10-26', { timeout: 120_000 });
+  const legDates = pl.locator('.pl-legs tr[data-leg] td:nth-child(3)');
+  await expect(legDates).toHaveText(['2029-12-25 → 2030-06-15', '2030-06-15 → 2030-10-26'], { timeout: 120_000 });
   // Off and back with the arrow keys on the plot's dot: the same dates give the same chain.
   await plotsReady(pl);
-  const summary = pl.locator('.pl-chain .pl-result > div').first();
-  const line = async () => (await summary.textContent())!.replace(/[\d.,]+ ms\.$/, '');
+  // (Every number of the chain: the ends, the legs, the burns and the flybys.)
+  const line = async () => (await pl.locator('.pl-chain :is(.pl-ends, .pl-result .pl-table)').allTextContents()).join(' | ');
   const first = await line();
   for (const key of ['ArrowRight', 'ArrowLeft']) await pl.getByRole('slider', { name: /^Leg 2 dot/ }).press(key);
-  await expect(pl.locator('.pl-chain .pl-result')).toContainText('Dates: 2029-12-25, 2030-06-15, 2030-10-26', { timeout: 30_000 });
+  await expect(legDates).toHaveText(['2029-12-25 → 2030-06-15', '2030-06-15 → 2030-10-26'], { timeout: 30_000 });
   await expect.poll(line, { timeout: 30_000 }).toBe(first);
   const use = pl.getByRole('button', { name: /^Use this chain/ });
   await expect(use).toBeVisible({ timeout: 120_000 });
-  console.log(`chain: ${(await pl.locator('.pl-chain .pl-result > div').first().textContent())}`);
+  console.log(`chain: ${await line()}`);
   const before = await page.evaluate(() => (window as any).sendit.store.get().plan.burns.length);
   expect(before).toBe(0);
   await use.click();
