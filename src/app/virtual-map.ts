@@ -3,6 +3,9 @@
  * (virtual-drag.ts), which work as a burn's do: hold one and pull, its value beside it. It holds the one orbit there is
  * and keeps it across reloads.
  *
+ * Over the ground of its body an orbit that stays over one place is no line but a marker there, with a thin line down to
+ * the ground; that can be dragged along the equator also while the orbit is not being shaped.
+ *
  * A drag is worked out once per frame drawn, from where the pointer and the camera are then. So the handle stays under
  * the pointer also while the view is zoomed, and the rest of the app hears of a change no more often than it draws.
  */
@@ -16,8 +19,12 @@ import type { TrackedTarget } from './target';
 import { virtualTarget } from './target-now';
 import { bodyRadius, changeFrom, fromCenter } from './units';
 import { HELD, anchor, dragTo, grab, project, spreadOut, viewOf, type Grab, type Pt, type Role, type Spot, type View } from './virtual-drag';
-import { VirtualLine, dashCount, dashes } from './virtual-line';
-import { STILL, atTime, firstOrbit, limits, loadOrbit, motionOf, saveOrbit, type Drift, type Motion, type Place, type VirtualOrbit } from './virtual-orbit';
+import { GroundStand, VirtualLine, dashCount, dashes, whole } from './virtual-line';
+import { measure, shapeOf, traceDashes, type Tracer } from './virtual-trace';
+import { isSlot, lonText, longitude, overGround, type OverGround } from './over-ground';
+import { spinOf } from './virtual-place';
+import type { FrameSpec } from './frames';
+import { STILL, atTime, firstOrbit, limits, loadOrbit, motionOf, saveOrbit, wrap360, type Drift, type Motion, type Place, type VirtualOrbit } from './virtual-orbit';
 import type { V3 } from './orbit-elements';
 
 export interface VirtualHost {
@@ -41,6 +48,8 @@ export interface VirtualHost {
   menu(x: number, y: number): void;
   /** Changes with every edit of the plan. */
   plan(): unknown;
+  /** Its place over the ground has been clicked, not dragged. */
+  clicked(x: number, y: number): void;
 }
 
 /** What is drawn: the time, the camera and the bodies, all in the frame; the frame's axes are the rows of `axes`. */
@@ -53,6 +62,11 @@ export interface VirtualFrame {
   lens: { f: number; cx: number; cy: number };
   /** The canvas's place, client px. */
   canvas: { left: number; top: number };
+  /** The frame, and how places in it are found at other times (virtual-trace.ts). */
+  spec: FrameSpec;
+  tracer(body: number): Tracer;
+  /** Goes up as more of the ephemeris arrives. */
+  coverage: number;
 }
 
 type HandleId = 'a' | 'b' | 'turn' | 'node' | 'tilt' | 'craft';
@@ -94,14 +108,20 @@ export class VirtualOrbitMap {
   editing = false;
   /** Handle a is the apoapsis and b the periapsis: the ellipse has gone through a circle. A handle that is held stays itself. */
   private swapped = false;
+  private showing = false;
   private held: Held | null = null;
   private hover: HandleId | null = null;
   private readonly steps: { orbit: VirtualOrbit; swapped: boolean }[] = [];
   private planThen: unknown = null;
   readonly line = new VirtualLine(MAP.virtual, 1000);
+  /** From its craft down to the ground, where it stays over one place. */
+  readonly stand = new GroundStand(MAP.virtual, 1000);
   private lineOf = '';
-  private lineAt = [NaN, NaN];
+  private lineAt = [NaN, NaN, NaN];
   private lineMotion: Motion | null = null;
+  /** Tests: what is drawn, and how often the line has been made anew and how long that took last, ms. */
+  shape = '';
+  readonly drawn = { count: 0, ms: 0 };
   readonly root = el('div', { className: 'vo', hidden: true });
   readonly bar = el('div', { className: 'vo-bar', hidden: true, role: 'status' });
   /** On top of the windows: what is being dragged is what matters. */
@@ -111,17 +131,9 @@ export class VirtualOrbitMap {
   private craftAt: { x: number; y: number; behind: boolean } | null = null;
   private last: VirtualFrame | null = null;
 
-  /** What it is drawn in, with its handles and its craft. */
-  color = '';
-  paint(color: string): void {
-    this.color = color;
-    this.line.paint(color);
-    document.documentElement.style.setProperty('--vo', color);
-    this.host.redraw();
-  }
-
   constructor(private readonly host: VirtualHost) {
-    this.paint(MAP.virtual);
+    document.documentElement.style.setProperty('--vo', MAP.virtual);
+    try { localStorage.removeItem('sendit.trial.virtual-color'); } catch { /* none kept */ } // (from the trial of colors, #265)
     const part = (id: HandleId) => {
       const icon = el('span', { className: 'vo-icon' });
       const at = el('div', { className: 'vo-handle', dataset: { handle: id } }, icon), lead = el('i', { className: 'vo-lead' });
@@ -148,10 +160,15 @@ export class VirtualOrbitMap {
   get orbit(): VirtualOrbit | null { return this.motion?.orbit ?? null; }
   /** The orbit as it is at t: its bulge-driven drift since its epoch in it, and its craft where it is then. */
   now(t: number): VirtualOrbit | null { return this.motion && atTime(this.motion, t); }
+  /** Against its body's ground at t; null: no orbit, or a body that does not turn as far as is known. */
+  overGround(t: number): OverGround | null { return this.motion && overGround(this.motion, t, spinOf(bodyIndex(this.motion.orbit.body), t)); }
+  /** The place it stays over, degrees east; null: it does not. */
+  slot(t: number): number | null { const g = this.overGround(t); return g && isSlot(g) ? g.lonDeg : null; }
   get drift(): Drift { return this.motion?.drift ?? STILL; }
   /** A handle is held and has moved. */
   get dragging(): boolean { return !!this.held?.grab; }
   get period(): number { return this.motion?.period ?? NaN; }
+  get moving(): Motion | null { return this.motion; }
 
   private put(o: VirtualOrbit | null): void {
     this.motion = o && motionOf(o, BODIES[bodyIndex(o.body)]);
@@ -277,6 +294,7 @@ export class VirtualOrbitMap {
     if (!h) return;
     if (keep && this.last && this.motion) this.follow(this.view(this.motion, this.last), this.last.t); // (a move since the last frame drawn)
     this.held = null;
+    if (keep && !h.moved && !this.editing) this.host.clicked(h.x, h.y);
     if (!keep) {
       this.put(h.before.orbit);
       this.swapped = h.before.swapped;
@@ -298,15 +316,24 @@ export class VirtualOrbitMap {
     }
     const d = dragTo(h.grab, v, { x: h.at.x + h.by.x, y: h.at.y + h.by.y }, t, h.fine);
     this.swapped = h.before.swapped !== d.flipped;
+    if (!this.editing && !h.fine) d.orbit = this.toTenth(d.orbit, t);
     if (JSON.stringify(d.orbit) === JSON.stringify(this.motion.orbit)) return;
     this.put(d.orbit);
     this.host.changed('drag');
   }
 
+  /** The same orbit with its craft over a whole tenth of a degree of longitude. */
+  private toTenth(o: VirtualOrbit, t: number): VirtualOrbit {
+    const i = bodyIndex(o.body), lon = longitude(motionOf(o, BODIES[i]).at(t), spinOf(i, t));
+    const by = Math.round(10 * lon) / 10 - lon;
+    return { ...o, nuDeg: wrap360(o.nuDeg + (o.incDeg <= 90 ? by : -by)) };
+  }
+
   private key(e: KeyboardEvent): void {
-    if (!this.editing || (e.target as HTMLElement).closest?.('input, select, textarea, dialog')) return;
+    // (Not being shaped, there is only its place over the ground to have dragged.)
+    if (!(this.editing || this.held || (this.showing && this.steps.length)) || (e.target as HTMLElement).closest?.('input, select, textarea, dialog')) return;
     const undo = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z';
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && (this.held || this.editing)) {
       if (this.held) this.drop(false);
       else this.edit(false);
     } else if (undo && !this.held && this.steps.length && this.host.plan() === this.planThen) {
@@ -327,10 +354,13 @@ export class VirtualOrbitMap {
   frame(f: VirtualFrame, show: boolean): void {
     const was = this.motion;
     this.last = f;
+    this.showing = show && !!was;
     this.craftAt = null;
     this.bar.hidden = !this.editing;
+    this.stand.hide();
     if (!show || !was) {
       this.line.hide();
+      this.shown.clear();
       this.root.hidden = this.value.hidden = true;
       return;
     }
@@ -339,20 +369,26 @@ export class VirtualOrbitMap {
     this.follow(v, f.t);
     const m = motionOf(atTime(this.motion!, f.t), was.of), A = f.axes;
     const inFrame = (p: V3): V3 => [0, 1, 2].map((k) => body[k] + A[3 * k] * p[0] + A[3 * k + 1] * p[1] + A[3 * k + 2] * p[2]) as V3;
-    this.drawLine(m, v, body, A, inFrame);
+    const still = f.spec.kind === 'surface' && f.spec.center === i ? this.slot(f.t) : null;
+    this.drawLine(m, v, body, f, inFrame, still !== null);
     const craft = m.at(f.t).slice(0, 3) as V3, at = project(v, craft);
     if (at) this.craftAt = { ...at, behind: this.host.behind(Float64Array.from(inFrame(craft))) };
-    this.root.hidden = !this.editing;
-    if (!this.editing) {
+    if (still !== null) this.stand.set(inFrame(craft), body, BODIES[i].radius);
+    this.root.hidden = !this.editing && still === null;
+    this.root.classList.toggle('slot', !this.editing);
+    if (this.root.hidden) {
+      this.shown.clear();
       this.value.hidden = true;
       return;
     }
+    if (!this.editing) return this.drawHandles(m, v, f, inFrame, ['craft']);
     const free = this.host.free();
     this.bar.style.transform = `translate(${(free.x + free.w / 2).toFixed(0)}px, ${(free.y + 8).toFixed(0)}px) translateX(-50%)`;
     this.drawHandles(m, v, f, inFrame);
   }
 
-  private drawLine(m: Motion, v: View, body: ArrayLike<number>, A: ArrayLike<number>, inFrame: (p: V3) => V3): void {
+  /** The path as it goes in this frame, and the ellipse of this instant, which its handles are on: one line where they are the same. */
+  private drawLine(m: Motion, v: View, body: ArrayLike<number>, f: VirtualFrame, inFrame: (p: V3) => V3, still: boolean): void {
     // The point nearest the camera: the line is as fine as it has to be there, and as exact.
     let near = 0, least = Infinity;
     for (let k = 0; k < 64; k++) {
@@ -360,24 +396,35 @@ export class VirtualOrbitMap {
       if (d < least) { least = d; near = k; }
     }
     const count = dashCount((2 * Math.PI * m.a * v.f) / least);
-    // Its drift: once it shows (a third of a px), or every frame would make the line anew.
+    // Its drift and its craft's way since: once they show (a third and half a px), or every frame would make the line anew.
     const px = (Math.PI / 180) * ((m.orbit.ra * v.f) / least), L = this.lineAt, o = m.orbit;
     const turned = Math.max(...[o.raanDeg - L[0], o.argPeDeg - L[1]].map((d) => Math.abs(((d + 540) % 360) - 180))) * px > 0.33;
-    const key = `${near} ${count} ${this.editing} ${body[0]} ${body[1]} ${body[2]} ${Array.from(A).join()}`;
-    if (key !== this.lineOf || this.motion !== this.lineMotion || turned) {
+    const fast = Math.sqrt(m.of.gm * (2 / o.rp - 1 / m.a)), gone = this.shape !== 'ring' && (Math.abs(f.t - L[2]) * fast * v.f) / least > 0.5;
+    const key = `${near} ${count} ${this.editing} ${still} ${JSON.stringify(f.spec)} ${f.coverage} ${body[0]} ${body[1]} ${body[2]} ${Array.from(f.axes).join()}`;
+    if (key !== this.lineOf || this.motion !== this.lineMotion || turned || gone) {
+      const began = performance.now();
       this.lineOf = key;
       this.lineMotion = this.motion;
-      this.lineAt = [o.raanDeg, o.argPeDeg];
-      const w = (-m.orbit.argPeDeg * Math.PI) / 180;
+      this.lineAt = [o.raanDeg, o.argPeDeg, f.t];
+      const tr = f.tracer(bodyIndex(o.body)), s = shapeOf(m, f.t, tr), way = s.kind === 'ring' || still ? null : measure(m, f.t, s, tr, f.camera);
+      this.shape = still ? 'slot' : s.kind;
+      const w = (-o.argPeDeg * Math.PI) / 180;
       const guides = this.editing ? [m.point(0), m.point(Math.PI), m.point(w), m.point(w + Math.PI)] : [];
-      this.line.set(dashes((x) => inFrame(m.pointE(x)), count), guides.map(inFrame), inFrame(m.pointE((near * Math.PI) / 32)));
+      const thin = still || s.kind === 'path', at = (x: number) => inFrame(m.pointE(x));
+      this.line.set({
+        ellipse: thin ? whole(at) : dashes(at, count), thin, guides: guides.map(inFrame), fades: !s.closed,
+        path: way ? traceDashes(m, f.t, s, tr, dashCount((way.rev * v.f) / Math.max(way.least, 0.01 * o.rp)), VirtualLine.parts) : [],
+        anchor: way && s.kind === 'path' && way.least < least ? way.near : inFrame(m.pointE((near * Math.PI) / 32)),
+      });
+      this.drawn.count++;
+      this.drawn.ms = performance.now() - began;
     }
     this.line.group.visible = true;
   }
 
-  private drawHandles(m: Motion, v: View, f: VirtualFrame, inFrame: (p: V3) => V3): void {
+  private drawHandles(m: Motion, v: View, f: VirtualFrame, inFrame: (p: V3) => V3, ids = IDS): void {
     const h = this.held;
-    const there = IDS.flatMap((id) => {
+    const there = ids.flatMap((id) => {
       const place = anchor(this.role(id), m, f.t, v), own = project(v, place);
       return own ? [{ id, own, behind: this.host.behind(Float64Array.from(inFrame(place))) }] : [];
     });
@@ -446,7 +493,11 @@ export class VirtualOrbitMap {
       case 'turn': return [`${NAME.turn} ${angle(o.argPeDeg, was?.argPeDeg)}`, more(o.ra - o.rp < 1e-6 * o.ra ? 'the orbit is a circle: this is where it can be pulled' : `Periapsis ${fromCenter(o.rp, o.body)}`)];
       case 'node': return [`${NAME.node} ${angle(o.raanDeg, was?.raanDeg)}`, more(o.incDeg < 1e-3 || o.incDeg > 180 - 1e-3 ? 'the orbit is in the equator: this is the line it tilts about' : `Relative inclination ${this.host.says('tinc')}`)];
       case 'tilt': return [`${NAME.tilt} ${angle(o.incDeg, was?.incDeg)}`, more(`Relative inclination ${this.host.says('tinc')}`)];
-      case 'craft': return [`${NAME.craft}, true anomaly ${angle(o.nuDeg, was?.nuDeg)}`, more(this.host.says('tphase'))];
+      case 'craft': {
+        const slot = this.slot(t), before = h?.grab && longitude(h.grab.m.at(t), spinOf(bodyIndex(o.body), t));
+        if (slot !== null) return [`Over ${lonText(slot)}${typeof before === 'number' && Math.abs(slot - before) > 0.05 ? `\u2002from ${lonText(before)}` : ''}`, h ? this.host.says('tphase') : 'drag it along the equator'];
+        return [`${NAME.craft}, true anomaly ${angle(o.nuDeg, was?.nuDeg)}`, more(this.host.says('tphase'))];
+      }
     }
   }
 
@@ -458,6 +509,6 @@ export class VirtualOrbitMap {
   /** Tests: each handle's role and place, client px, and its own place in space. */
   handles(): { id: HandleId; role: Role; x: number; y: number; own: Pt }[] {
     const c = this.last?.canvas ?? { left: 0, top: 0 };
-    return this.editing ? [...this.shown].map(([id, s]) => ({ id, role: this.role(id), x: s.at.x + c.left, y: s.at.y + c.top, own: { x: s.own.x + c.left, y: s.own.y + c.top } })) : [];
+    return this.root.hidden ? [] : [...this.shown].map(([id, s]) => ({ id, role: this.role(id), x: s.at.x + c.left, y: s.at.y + c.top, own: { x: s.own.x + c.left, y: s.own.y + c.top } }));
   }
 }

@@ -17,6 +17,7 @@ import { budget, dvMagnitude, nodePrecision, type NodeInfo } from './nodes';
 import { fmtAngle, fmtDays, fmtDv, fmtDvFine, fmtMass, fmtSpeed } from './numfmt';
 import type { OrbitAtCursor } from './orbit-ui';
 import { isNone, type Comparison, type None, type TargetNow, type Value } from './target';
+import { driftText, slowOverGround } from './over-ground';
 import { BODIES, bodyIndex } from './physics';
 import type { AppState, ReplayView } from './store';
 import { fmtTime, otherTime } from './timefmt';
@@ -113,6 +114,7 @@ export const READOUTS: readonly ReadoutDef[] = [
   orbit('pe', 'Periapsis', ({ o, body }) => fromCenter(o.rp, body), ({ o, body }) => o.rp < refRadius(body)),
   orbit('inc', 'Inclination', ({ o }) => deg(o.incDeg)),
   orbit('period', 'Period', ({ o }) => (o.bound ? span(o.period) : '— (not bound)')),
+  orbit('gdrift', 'Drift over the ground', ({ over }) => (over && slowOverGround(over) ? driftText(over.dayDeg) : null)),
   orbit('ecc', 'Eccentricity', ({ o }) => o.e.toFixed(6)),
   orbit('sma', 'Semi-major axis', ({ o }) => `${kmRadius(o.a)} radius${o.bound ? '' : ' (hyperbolic)'}`),
   orbit('lan', 'Longitude of ascending node', ({ o }) => (o.raanDeg === null ? 'undefined (equatorial)' : deg(o.raanDeg))),

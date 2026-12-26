@@ -8,7 +8,8 @@ import { bodyOrientation } from './orientation';
 import { BODIES, bodyIndex } from './physics';
 import type { BodyStates } from './target';
 import { startOrbit } from './target-now';
-import type { Place } from './virtual-orbit';
+import { overGround, type OverGround } from './over-ground';
+import { motionOf, steadyOrbit, type Place } from './virtual-orbit';
 import { sunBodies, sunOver } from './sun-frame';
 import type { PresetPlace } from './virtual-presets';
 
@@ -36,6 +37,12 @@ export function spinOf(i: number, t: number): { pole: V3; spin: number; meridian
   // (The basis' own copy of it, so that angles in planeBasis(pole) are the same everywhere.)
   if (!Number.isFinite(spin)) return { pole: planeBasis(BODIES[i].pole ?? ECLIPTIC_POLE).z, spin: 0, meridian: null };
   return { pole: planeBasis([M[2], M[5], M[8]]).z, spin, meridian: [M[0], M[3], M[6]] };
+}
+
+/** The orbit a craft with this state about body i keeps to on average (virtual-orbit.ts steadyOrbit), against the ground; null: none closed, or no ground. */
+export function groundOf(i: number, rel: readonly number[], t: number): OverGround | null {
+  const { pole, spin, meridian } = spinOf(i, t), o = spin ? steadyOrbit(BODIES[i].id, pullOf(i), pole, rel, t) : null;
+  return o && overGround(motionOf(o, pullOf(i)), t, { pole, spin, meridian });
 }
 
 /** For the first orbit. */

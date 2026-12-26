@@ -47,14 +47,16 @@ export const sunwardAxes: Sunward = (i, t, pos, vel, out) => {
   return sun.rate;
 };
 
-const has = new Map<number, boolean>();
-/** Whether body i has such a frame: it turns, and the Sun goes round its sky near enough to its equator to have a side (not Uranus, nor Pluto). */
-export function hasSunFrame(i: number): boolean {
-  let x = has.get(i);
+const rates = new Map<number, number | null>();
+/** How fast the mean Sun goes round body i's sky about its pole, rad/s; null: it has no frame turning with it (see hasSunFrame). */
+export function sunRate(i: number): number | null {
+  let x = rates.get(i);
   if (x === undefined) {
     const pole = BODIES[i] && i !== SUN ? poleAt(i, 0) : null;
     const sun = pole && sunOver(i, pole, 0, (b, k) => BODIES[b].state0[k]);
-    has.set(i, (x = !!sun && !steepSun(sun.tiltDeg)));
+    rates.set(i, (x = sun && !steepSun(sun.tiltDeg) ? sun.rate : null));
   }
   return x;
 }
+/** Whether body i has such a frame: it turns, and the Sun goes round its sky near enough to its equator to have a side (not Uranus, nor Pluto). */
+export const hasSunFrame = (i: number): boolean => sunRate(i) !== null;

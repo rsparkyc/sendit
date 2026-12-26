@@ -8,6 +8,7 @@ import { VIRTUAL, withThe } from './target';
 import { bodyRadius, distanceMode, fromCenter } from './units';
 import type { VirtualOrbitMap } from './virtual-map';
 import { choiceOf, choiceText, defaults, presetOrbit, presetsFor, type Choice, type Preset, type PresetPlace } from './virtual-presets';
+import { driftText, isSlot, lonText, slowOverGround } from './over-ground';
 import { STILL, limits, setEnd, tilt, turnNode, turnPeriapsis, wrap360, type VirtualOrbit } from './virtual-orbit';
 
 export interface VirtualActions {
@@ -18,6 +19,9 @@ export interface VirtualActions {
   /** What the presets around body i go by (none: the body a new orbit is made around); null: not known yet. */
   place(i?: number): PresetPlace | null;
   target(): string;
+  /** What the button that goes to the frame the orbit holds still in says, or back from it; null: there already. */
+  still(): string | null;
+  viewStill(): void;
   /** Make this the virtual orbit and the target, ready to be shaped. */
   load(o: VirtualOrbit): void;
   create(): void;
@@ -30,6 +34,7 @@ export class VirtualPanel {
   readonly root = el('div', { className: 'vo-panel' });
   private readonly make: HTMLButtonElement;
   private readonly shape: HTMLButtonElement;
+  private readonly still: HTMLButtonElement;
   private readonly body: HTMLElement;
   private readonly note = el('p', { className: 'hint' });
   private readonly low = el('p', { className: 'hint vo-low' });
@@ -38,6 +43,8 @@ export class VirtualPanel {
   private readonly inputs = {} as Record<Field, { input: HTMLInputElement; name: HTMLElement }>;
   private readonly period = el('b', { className: 'sel' });
   private readonly turning = el('b', { className: 'sel' });
+  private readonly overRow: HTMLElement;
+  private readonly over = el('b', { className: 'sel' });
   private readonly presets = el('select', { className: 'ui-input vo-presets', title: 'Load a well-known orbit. It is worked out for this body, and can be shaped like any other' });
   private readonly choices = el('div', { className: 'vo-choices' });
   private readonly wrong = el('p', { className: 'hint vo-low', hidden: true });
@@ -61,6 +68,7 @@ export class VirtualPanel {
     };
     fillBodySelect(this.about, (i) => BODIES[i].id);
     this.about.onchange = () => this.move(this.about.value);
+    this.overRow = el('div', { className: 'kv orbit-kv' }, el('span', { textContent: 'Over the ground' }), this.over);
     this.fold = keptFold('virtual-values', 'Exact values', false, el('div', { className: 'vo-fields' },
       row(el('span', { textContent: 'Around' }), this.about),
       field('rp', '', 'Lowest point'), field('ra', '', 'Highest point'),
@@ -69,8 +77,11 @@ export class VirtualPanel {
       field('argPeDeg', 'Arg. of periapsis, °', 'From the ascending node to the periapsis, along the orbit'),
       field('nuDeg', 'True anomaly, °', 'Where the virtual craft is at the time cursor, from the periapsis along the orbit'),
       el('div', { className: 'kv orbit-kv' }, el('span', { textContent: 'Period' }), this.period),
+      this.overRow,
       el('div', { className: 'kv orbit-kv', title: 'How fast the bulge of the body turns the ascending node and the periapsis' }, el('span', { textContent: 'Node, periapsis turn' }), this.turning)));
-    this.body = el('div', { className: 'vo-body' }, el('div', { className: 'vo-buttons' }, this.shape, remove), this.low, this.fold, this.note);
+    this.still = button('', () => act.viewStill(), 'vo-still');
+    this.still.title = 'Turn the map with what this orbit keeps step with: the ground, the Sun or the stars';
+    this.body = el('div', { className: 'vo-body' }, el('div', { className: 'vo-buttons' }, this.shape, remove), this.still, this.low, this.fold, this.note);
     this.presets.setAttribute('aria-label', 'Load a preset orbit');
     this.presets.onchange = () => this.pick(this.presets.value);
     // (What there is depends on what is known by now of the bodies: asked again whenever the list is opened.)
@@ -83,13 +94,19 @@ export class VirtualPanel {
     this.make.hidden = this.act.target() !== '';
     // (A body that is the target is compared with; the presets are for the virtual orbit.)
     this.presets.parentElement!.hidden = !on && this.act.target() !== '';
-    if (this.loaded && (!on || this.loaded.orbit !== this.orbit.orbit)) this.unload();
+    if (this.loaded && (!on || (this.loaded.orbit !== this.orbit.orbit && !this.follow()))) this.unload();
     this.list(this.key());
     this.make.textContent = o ? 'Virtual orbit' : 'New virtual orbit';
     this.body.hidden = !on;
     if (!o || !on) return;
     this.shape.textContent = this.orbit.editing ? 'Done shaping' : 'Shape on the map';
     this.shape.setAttribute('aria-pressed', String(this.orbit.editing));
+    const still = this.act.still();
+    this.still.hidden = still === null;
+    setText(this.still, still ?? '');
+    const g = this.orbit.overGround(this.act.t());
+    this.overRow.hidden = !g || !slowOverGround(g);
+    if (g) setText(this.over, isSlot(g) ? `stays over ${lonText(g.lonDeg)}` : `drifts ${driftText(g.dayDeg)}`);
     const radius = distanceMode() === 'radius' || o.body === 'sun', R = radius ? 0 : bodyRadius(o.body);
     setText(this.inputs.rp.name, `Periapsis ${radius ? 'radius' : 'alt'}, km`);
     setText(this.inputs.ra.name, `Apoapsis ${radius ? 'radius' : 'alt'}, km`);
@@ -130,6 +147,16 @@ export class VirtualPanel {
     }
     this.presets.disabled = !xs.length;
     setValue(this.presets, this.loaded?.preset.id ?? '');
+  }
+
+  /** A stationary orbit moved along the equator, or put back: still that preset, over another longitude. */
+  private follow(): boolean {
+    const l = this.loaded!, lon = l.preset.id === 'stationary' && l.orbit?.body === this.orbit.orbit?.body ? this.orbit.slot(this.act.t()) : null;
+    if (lon === null) return false;
+    this.loaded = { ...l, orbit: this.orbit.orbit, values: { ...l.values, lon } };
+    const input = this.choices.querySelector<HTMLInputElement>('[data-choice="lon"]');
+    if (input && document.activeElement !== input) setValue(input, choiceText('lon', lon));
+    return true;
   }
 
   private unload(): void {

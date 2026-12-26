@@ -27,6 +27,11 @@
 .vo-row > input { text-align: right; }
 .vo-preset, .vo-choices { display: grid; gap: var(--sp-1); }
 
+/* Over one place on the ground: its craft can be dragged along the equator, shaped or not. */
+.vo.slot .vo-handle { cursor: ew-resize; }
+.vo.slot .vo-handle.held { cursor: grabbing; }
+.vo-still { width: 100%; }
+
 /* Its craft while it is not being shaped. */
 .label.vcraft .dot { width: 9px; height: 9px; border: 2px solid var(--vo); background: #0b1118 !important; }
 .label.vcraft .text { color: color-mix(in srgb, var(--vo) 60%, #fff); }

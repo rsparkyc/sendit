@@ -122,11 +122,13 @@ export function motionOf(o: VirtualOrbit, pull: Pull | number): Motion {
   const normal = comb(-Math.sin(i), flat, Math.cos(i), B.z);
   const E0 = 2 * Math.atan2(Math.sqrt(1 - e) * Math.sin((o.nuDeg * DEG) / 2), Math.sqrt(1 + e) * Math.cos((o.nuDeg * DEG) / 2));
   const M0 = E0 - e * Math.sin(E0);
-  const E = (t: number) => { const M = M0 + n * (t - o.epoch); return eccentric(M, e) + TAU * Math.round(M / TAU); };
+  const M = (t: number) => M0 + n * (t - o.epoch);
+  // (Places are worked out from the one within a revolution, which has more digits.)
+  const E = (t: number) => eccentric(M(t), e), count = (t: number) => E(t) + TAU * Math.round(M(t) / TAU);
   const when = (x: number) => o.epoch + (x - e * Math.sin(x) - M0) / n;
   return {
     orbit: o, of, drift, a, e, period: TAU / n, normal, node, top, peri, side, pole: B.z, flat,
-    E, when,
+    E: count, when,
     onward(x) {
       const q = axes(when(x) - o.epoch);
       return comb(a * (Math.cos(x) - e), q.peri, b * Math.sin(x), q.side);
