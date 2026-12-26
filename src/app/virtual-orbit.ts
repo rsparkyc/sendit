@@ -78,6 +78,11 @@ export interface Motion {
   /** The body's pole, and 90° on from the node in its equator. */
   readonly pole: V3;
   readonly flat: V3;
+  /** The craft's eccentric anomaly at t, rad, counted on from revolution to revolution. */
+  E(t: number): number;
+  /** When it is at such an anomaly, and where: its ellipse turned as it is by then. */
+  when(E: number): number;
+  onward(E: number): V3;
   /** The craft's true anomaly at t, rad. */
   nu(t: number): number;
   /** Its state [x y z vx vy vz] about the body at t. */
@@ -117,9 +122,15 @@ export function motionOf(o: VirtualOrbit, pull: Pull | number): Motion {
   const normal = comb(-Math.sin(i), flat, Math.cos(i), B.z);
   const E0 = 2 * Math.atan2(Math.sqrt(1 - e) * Math.sin((o.nuDeg * DEG) / 2), Math.sqrt(1 + e) * Math.cos((o.nuDeg * DEG) / 2));
   const M0 = E0 - e * Math.sin(E0);
-  const E = (t: number) => eccentric(M0 + n * (t - o.epoch), e);
+  const E = (t: number) => { const M = M0 + n * (t - o.epoch); return eccentric(M, e) + TAU * Math.round(M / TAU); };
+  const when = (x: number) => o.epoch + (x - e * Math.sin(x) - M0) / n;
   return {
     orbit: o, of, drift, a, e, period: TAU / n, normal, node, top, peri, side, pole: B.z, flat,
+    E, when,
+    onward(x) {
+      const q = axes(when(x) - o.epoch);
+      return comb(a * (Math.cos(x) - e), q.peri, b * Math.sin(x), q.side);
+    },
     nu(t) {
       const x = E(t);
       return 2 * Math.atan2(Math.sqrt(1 + e) * Math.sin(x / 2), Math.sqrt(1 - e) * Math.cos(x / 2));

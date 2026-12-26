@@ -10,6 +10,7 @@ import { el, fillBodySelect, section, setSummary, summaryOf } from './dom';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { frameLabel, frameExplain, type FrameSpec } from './frames';
 import { hasSurfaceFrame } from './orientation';
+import { hasSunFrame } from './sun-frame';
 import { formatSpeed } from './format';
 import { distanceRow } from './units';
 import type { Status } from './status';
@@ -136,7 +137,7 @@ export class Hud {
 
     fillBodySelect(this.focusSel, String, actions.spacecraftName ? [{ value: '-1', label: actions.spacecraftName }] : []);
     this.focusSel.onchange = () => store.set({ focus: Number(this.focusSel.value) });
-    for (const [v, t] of [['inertial', 'Inertial, centered on a body'], ['surface', "Rotating with a body's surface"], ['rotating', 'Rotating with a line between two bodies'], ['barycentric', 'Inertial, Solar System center']]) {
+    for (const [v, t] of [['inertial', 'Inertial, centered on a body'], ['surface', "Rotating with a body's surface"], ['sunward', 'Rotating with the Sun, pole up'], ['rotating', 'Rotating with a line between two bodies'], ['barycentric', 'Inertial, Solar System center']]) {
       this.kindSel.append(el('option', { value: v, textContent: t }));
     }
     fillBodySelect(this.centerSel);
@@ -187,6 +188,7 @@ export class Hud {
     if (kind === 'barycentric') frame = { kind: 'barycentric' };
     else if (kind === 'inertial') frame = { kind: 'inertial', center };
     else if (kind === 'surface') frame = hasSurfaceFrame(center) ? { kind: 'surface', center } : { kind: 'inertial', center };
+    else if (kind === 'sunward') frame = hasSunFrame(center) ? { kind: 'sunward', center } : { kind: 'inertial', center };
     else {
       const prev = this.store.get().frame;
       if (secondary === center || prev.kind !== 'rotating') secondary = this.bodies[center].defaultSecondary;
@@ -212,6 +214,9 @@ export class Hud {
       const f = s.frame;
       this.kindSel.value = f.kind;
       if (f.kind !== 'barycentric') this.centerSel.value = String(f.center);
+      // (Not for a body the Sun has no steady side of: Uranus, the Sun.)
+      const sunward = [...this.kindSel.options].find((o) => o.value === 'sunward')!;
+      sunward.disabled = f.kind !== 'barycentric' && !hasSunFrame(f.center);
       if (f.kind === 'rotating') this.secondarySel.value = String(f.secondary);
       (this.centerSel.parentElement as HTMLElement).style.display = f.kind === 'barycentric' ? 'none' : '';
       (this.secondarySel.parentElement as HTMLElement).style.display = f.kind === 'rotating' ? '' : 'none';

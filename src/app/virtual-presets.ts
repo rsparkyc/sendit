@@ -69,10 +69,12 @@ export function stationaryRadius(p: PresetPlace): number | null {
   return r > p.radius + p.air && r < p.reach && p.moons.every((m) => Math.abs(m.a - r) > 3 * m.soi) ? r : null;
 }
 
+/** The Sun's path stands steeply on the equator, and its light comes from everywhere in turn: there is no angle to it to hold. */
+export const steepSun = (tiltDeg: number): boolean => Math.abs(Math.cos(tiltDeg * DEG)) < 0.5;
+
 /** The inclination at which the bulge turns the node of a circle of radius r with the Sun, degrees; null: at none. */
 export function sunSyncInclination(p: PresetPlace, r: number): number | null {
-  // Where the Sun's path stands steeply on the equator its light comes from everywhere in turn: no angle to hold.
-  if (!p.sun || !p.j2 || Math.abs(Math.cos(p.sun.tiltDeg * DEG)) < 0.5 || r < (p.j2Radius ?? 0)) return null;
+  if (!p.sun || !p.j2 || steepSun(p.sun.tiltDeg) || r < (p.j2Radius ?? 0)) return null;
   const c = p.sun.rate / driftOf({ rp: r, ra: r, incDeg: 0 }, p).node;
   return Math.abs(c) <= 1 ? Math.acos(c) / DEG : null;
 }

@@ -9,7 +9,8 @@ import { BODIES, bodyIndex } from './physics';
 import type { BodyStates } from './target';
 import { startOrbit } from './target-now';
 import type { Place } from './virtual-orbit';
-import { meanSun, type PresetPlace } from './virtual-presets';
+import { sunBodies, sunOver } from './sun-frame';
+import type { PresetPlace } from './virtual-presets';
 
 const meta = deriveMeta(BODIES);
 const DEG = Math.PI / 180;
@@ -62,16 +63,12 @@ export function presetPlace(w: PlaceWorld, i: number): PresetPlace {
   try {
     site = l && launchSite(l.site);
   } catch { /* an unknown site: the Launch window says so */ }
-  // The Sun as seen from its planet with its moons, about their common center: neither goes round the Sun evenly by itself.
-  const sun = bodyIndex('sun'), j = meta[i].parent === sun || i === sun ? i : meta[i].parent;
-  const family = [j, ...BODIES.flatMap((_, k) => (meta[k].parent === j ? [k] : []))], all = [sun, ...family];
-  const p = new Float64Array(3 * all.length), v = new Float64Array(3 * all.length);
-  const seen = i !== sun && w.bodies(t, all, p, v), mass = family.reduce((s, k) => s + BODIES[k].gm, 0);
-  const away = (x: Float64Array, k: number) => x[k] - family.reduce((s, q, n) => s + BODIES[q].gm * x[3 * (n + 1) + k], 0) / mass;
+  const all = sunBodies(i), p = new Float64Array(3 * all.length), v = new Float64Array(3 * all.length);
+  const seen = all.length > 0 && w.bodies(t, all, p, v);
   return {
     ...pullOf(i), body: b.id, radius: b.refRadius, air: ATMOSPHERE_HEIGHT[b.id] ?? 0, reach: w.reach(i), pole, t, spin,
     meridianDeg: meridian ? angle(meridian) : 0,
-    sun: seen ? meanSun(BODIES[sun].gm + mass, [0, 1, 2, 3, 4, 5].map((k) => (k < 3 ? away(p, k) : away(v, k - 3))), pole, t) : null,
+    sun: seen ? sunOver(i, pole, t, (q, k) => (k < 3 ? p[3 * all.indexOf(q) + k] : v[3 * all.indexOf(q) + k - 3])) : null,
     moons: BODIES.flatMap((m, k) => (meta[k].parent === i ? [{ a: Math.hypot(m.state0[0] - b.state0[0], m.state0[1] - b.state0[1], m.state0[2] - b.state0[2]), soi: w.reach(k) }] : [])),
     plane: plane(here ? start.normal as ArrayLike<number> | null : c && [c[1] * c[5] - c[2] * c[4], c[2] * c[3] - c[0] * c[5], c[0] * c[4] - c[1] * c[3]].map((x, _, h) => x / Math.hypot(h[0], h[1], h[2]))),
     node(incDeg) {

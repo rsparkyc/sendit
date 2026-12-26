@@ -70,7 +70,7 @@ export type NodeFrame = PlanFrame | { kind: 'ground'; body: string };
  * Sun): the speed over the ground means nothing there.
  */
 export function newNodeFrame(view: FrameSpec, dominant: string, inside: (body: string) => boolean): NodeFrame {
-  if (view.kind === 'inertial') return { kind: 'orbital', body: BODIES[view.center].id };
+  if (view.kind === 'inertial' || view.kind === 'sunward') return { kind: 'orbital', body: BODIES[view.center].id };
   if (view.kind === 'surface') {
     const body = BODIES[view.center].id;
     if (canStandOn(body) && inside(body)) return { kind: 'ground', body };
