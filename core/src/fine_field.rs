@@ -1,16 +1,18 @@
-//! A spherical-harmonic field whose degree falls with distance (issue #281; opt-in: no field of
-//! data/world.txt uses it yet, `BodyField::fine`).
+//! A spherical-harmonic field whose degree falls with distance: the Moon's, from physics model 6 on (issue #281;
+//! data.rs lunar_gravity, docs/lunar-gravity.md).
 //!
 //! Every degree n has its own taper: 1 inside r_in(n), 0 (and not computed) from r_out(n), the C2
 //! quintic step of the older fields between. Both radii fall as n rises, so the degree needed at a
 //! distance is the largest n with r < r_out(n), and the force is a C2 function of position alone.
 //!
-//! Evaluation: Pines' form with fully normalized coefficients, row by row (n rising, all orders of a
-//! row at once). Nothing over- or underflows at any usable degree (the derived Legendre functions
-//! stay near 1 to 1e3) and there is no singularity at the poles. No sum runs across orders inside a
-//! row: each order has its own running sums, so a compiler may take several orders at a time without
-//! changing the order of any operation, and scalar and SIMD builds agree bit for bit.
+//! Evaluation: Pines' form with fully normalized coefficients, by order m in blocks of L, n rising in each.
+//! Nothing over- or underflows at any usable degree (the derived Legendre functions stay near 1 to 1e3)
+//! and there is no singularity at the poles. Each order has its own running sums and none runs across the
+//! orders of a block, so a compiler may take a block's orders at a time without changing the order of any
+//! operation, and scalar and SIMD builds agree bit for bit.
 //! Operations: + - * / sqrt, as everywhere in the core.
+
+use crate::simd::F64x2;
 
 #[derive(Clone, Debug)]
 pub struct FineTerm {
@@ -29,19 +31,28 @@ pub struct FineSpec {
     pub tapers: Vec<(f64, f64)>,
 }
 
-/// One degree's constants, one entry per order m = 0..=n.
-struct Row {
+/// Orders worked on together (a block): every running sum of a block stays in registers.
+const L: usize = 2 * H;
+/// Pairs of orders in a block: as many as leave the sums in registers.
+const H: usize = 2;
+type V = [F64x2; H];
+
+/// One degree's constants for the orders m0..m0 + L of a block; 0 where m > n.
+#[derive(Clone, Copy, Default)]
+struct Cell {
     /// Recursion A(n, m) = a u A(n-1, m) - b A(n-2, m), for m < n.
-    a: Vec<f64>,
-    b: Vec<f64>,
+    a: [f64; L],
+    b: [f64; L],
     /// dA(n, m)/du = d A(n, m+1).
-    d: Vec<f64>,
-    c: Vec<f64>,
-    s: Vec<f64>,
+    d: [f64; L],
+    c: [f64; L],
+    s: [f64; L],
+}
+
+struct Degree {
     /// A(n, n), a constant.
     diag: f64,
     r_in: f64,
-    r_out: f64,
     r_out2: f64,
     /// 1 / (r_out - r_in).
     inv: f64,
@@ -50,13 +61,19 @@ struct Row {
 pub struct FineField {
     pub degree: usize,
     radius: f64,
-    /// Index n; rows 0 and 1 hold no coefficients.
-    rows: Vec<Row>,
-    /// Radius^n A(n, m) / r^n of the current row and the two before it.
-    p0: Vec<f64>,
-    p1: Vec<f64>,
-    p2: Vec<f64>,
-    /// Running sums over n, per order.
+    /// Index n; 0 and 1 hold no coefficients.
+    degrees: Vec<Degree>,
+    /// Block k holds the orders k L..(k + 1) L, for n from max(2, k L) up.
+    blocks: Vec<Vec<Cell>>,
+    /// Constant of A(1, 0).
+    a10: f64,
+    /// Per degree: rho^n A(n, n), the taper and the taper times n + 1, and rho^n A(n, m) at the first order of the
+    /// block above.
+    lead: Vec<f64>,
+    w: Vec<f64>,
+    w1: Vec<f64>,
+    above: Vec<f64>,
+    /// Sums over n, per order.
     pc: Vec<f64>,
     ps: Vec<f64>,
     nc: Vec<f64>,
@@ -72,7 +89,8 @@ impl FineField {
         for w in spec.tapers.windows(2) {
             assert!(w[1].0 <= w[0].0 && w[1].1 <= w[0].1, "taper radii must not rise with the degree");
         }
-        let mut rows: Vec<Row> = Vec::with_capacity(degree + 1);
+        let mut degrees = Vec::with_capacity(degree + 1);
+        let mut blocks: Vec<Vec<Cell>> = (0..=degree / L).map(|k| vec![Cell::default(); degree + 1 - first(k)]).collect();
         let mut diag = 1.0;
         for n in 0..=degree {
             let nf = n as f64;
@@ -81,39 +99,90 @@ impl FineField {
             } else if n > 1 {
                 diag *= ((2.0 * nf + 1.0) / (2.0 * nf)).sqrt();
             }
-            let (mut a, mut b, mut d) = (vec![0.0; n + 1], vec![0.0; n + 1], vec![0.0; n + 1]);
-            for m in 0..n {
-                let mf = m as f64;
-                a[m] = (((2.0 * nf + 1.0) * (2.0 * nf - 1.0)) / ((nf - mf) * (nf + mf))).sqrt();
-                if m + 1 < n {
-                    b[m] = (((2.0 * nf + 1.0) * (nf - mf - 1.0) * (nf + mf - 1.0)) / ((2.0 * nf - 3.0) * (nf - mf) * (nf + mf))).sqrt();
-                }
-                d[m] = if m == 0 { (nf * (nf + 1.0) / 2.0).sqrt() } else { ((nf - mf) * (nf + mf + 1.0)).sqrt() };
-            }
             let (r_in, r_out) = if n >= 2 { spec.tapers[n - 2] } else { (f64::INFINITY, f64::INFINITY) };
             assert!(n < 2 || (r_in > 0.0 && r_out > r_in), "degree {n}: a taper needs 0 < r_in < r_out");
-            rows.push(Row { a, b, d, c: vec![0.0; n + 1], s: vec![0.0; n + 1], diag, r_in, r_out, r_out2: r_out * r_out, inv: 1.0 / (r_out - r_in) });
+            degrees.push(Degree { diag, r_in, r_out2: r_out * r_out, inv: 1.0 / (r_out - r_in) });
+            for m in 0..if n < 2 { 0 } else { n } {
+                let mf = m as f64;
+                let cell = &mut blocks[m / L][n - first(m / L)];
+                cell.a[m % L] = (((2.0 * nf + 1.0) * (2.0 * nf - 1.0)) / ((nf - mf) * (nf + mf))).sqrt();
+                if m + 1 < n {
+                    cell.b[m % L] = (((2.0 * nf + 1.0) * (nf - mf - 1.0) * (nf + mf - 1.0)) / ((2.0 * nf - 3.0) * (nf - mf) * (nf + mf))).sqrt();
+                }
+                cell.d[m % L] = if m == 0 { (nf * (nf + 1.0) / 2.0).sqrt() } else { ((nf - mf) * (nf + mf + 1.0)).sqrt() };
+            }
         }
         for t in &spec.terms {
             let (n, m) = (t.n as usize, t.m as usize);
             assert!(n >= 2 && m <= n, "term ({n}, {m})");
             if n <= degree {
-                rows[n].c[m] = t.c;
-                rows[n].s[m] = t.s;
+                let cell = &mut blocks[m / L][n - first(m / L)];
+                cell.c[m % L] = t.c;
+                cell.s[m % L] = t.s;
             }
         }
-        let z = || vec![0.0; degree + 2];
-        FineField { degree, radius: spec.radius, rows, p0: z(), p1: z(), p2: z(), pc: z(), ps: z(), nc: z(), ns: z(), qc: z(), qs: z() }
+        let z = || vec![0.0; degree + 1 + L];
+        FineField { degree, radius: spec.radius, degrees, blocks, a10: 3.0f64.sqrt(), lead: z(), w: z(), w1: z(), above: z(), pc: z(), ps: z(), nc: z(), ns: z(), qc: z(), qs: z() }
     }
 
     /// The highest degree in use at distance squared r2 (below 2: none).
     #[inline]
     pub fn degree_at(&self, r2: f64) -> usize {
         let mut n = self.degree;
-        while n >= 2 && r2 >= self.rows[n].r_out2 {
+        while n >= 2 && r2 >= self.degrees[n].r_out2 {
             n -= 1;
         }
         n
+    }
+
+    /// The sums over n of block k, up to degree top. TAPER false: every weight is 1, and is not multiplied by.
+    #[inline(always)]
+    fn block<const TAPER: bool>(&mut self, k: usize, top: usize, ur: f64, rho2: f64, p1: [f64; L], p2: [f64; L]) {
+        let (n0, m0) = (first(k), k * L);
+        let len = top + 1 - n0;
+        let cells = &self.blocks[k][..len];
+        let (lead, w, w1) = (&self.lead[n0..][..len], &self.w[n0..][..len], &self.w1[n0..][..len]);
+        let above = &mut self.above[n0..][..len];
+        let (ur, rho2) = (F64x2::splat(ur), F64x2::splat(rho2));
+        let zero = [F64x2::splat(0.0); H];
+        let (mut pc, mut ps, mut nc, mut ns, mut qc, mut qs) = (zero, zero, zero, zero, zero, zero);
+        let (mut p1, mut p2) = (pairs(&p1), pairs(&p2));
+        // The first rows end inside the block, at m = n: that value is a constant times rho^n.
+        let head = (m0 + L - n0).min(len);
+        for i in 0..len {
+            let x = &cells[i];
+            let (a, b, c, s, d) = (pairs(&x.a), pairs(&x.b), pairs(&x.c), pairs(&x.s), pairs(&x.d));
+            let mut p = zero;
+            for j in 0..H {
+                p[j] = a[j].mul(p1[j]).mul(ur).sub(b[j].mul(p2[j]).mul(rho2));
+            }
+            if i < head {
+                let mut l = singles(&p);
+                l[n0 + i - m0] = lead[i];
+                p = pairs(&l);
+            }
+            let over = F64x2::splat(above[i]);
+            above[i] = p[0].lo();
+            let (w, w1) = (F64x2::splat(w[i]), F64x2::splat(w1[i]));
+            for j in 0..H {
+                let q = p[j].hi_lo(if j + 1 < H { p[j + 1] } else { over });
+                let e = p[j].mul(c[j]);
+                let f = p[j].mul(s[j]);
+                let g = d[j].mul(q);
+                let g = if TAPER { w.mul(g) } else { g };
+                pc[j] = pc[j].add(if TAPER { w.mul(e) } else { e });
+                ps[j] = ps[j].add(if TAPER { w.mul(f) } else { f });
+                nc[j] = nc[j].add(w1.mul(e));
+                ns[j] = ns[j].add(w1.mul(f));
+                qc[j] = qc[j].add(g.mul(c[j]));
+                qs[j] = qs[j].add(g.mul(s[j]));
+            }
+            p2 = p1;
+            p1 = p;
+        }
+        for (to, from) in [(&mut self.pc, pc), (&mut self.ps, ps), (&mut self.nc, nc), (&mut self.ns, ns), (&mut self.qc, qc), (&mut self.qs, qs)] {
+            to[m0..m0 + L].copy_from_slice(&singles(&from));
+        }
     }
 
     /// gm * acceleration at body-fixed (x, y, z), added to out.
@@ -131,53 +200,35 @@ impl FineField {
         let rho = self.radius * ir;
         let ur = u * rho;
         let rho2 = rho * rho;
-        let k = top + 2;
-        for v in [&mut self.p0, &mut self.p1, &mut self.p2, &mut self.pc, &mut self.ps, &mut self.nc, &mut self.ns, &mut self.qc, &mut self.qs] {
-            v[..k].fill(0.0);
-        }
         let mut rn = rho;
-        self.p2[0] = 1.0;
-        self.p1[0] = self.rows[1].a[0] * ur;
-        self.p1[1] = self.rows[1].diag * rho;
         for n in 2..=top {
-            let row = &self.rows[n];
+            let g = &self.degrees[n];
             rn *= rho;
-            {
-                let (a, b) = (&row.a[..n], &row.b[..n]);
-                let (p0, p1, p2) = (&mut self.p0[..n], &self.p1[..n], &self.p2[..n]);
-                for m in 0..n {
-                    p0[m] = a[m] * p1[m] * ur - b[m] * p2[m] * rho2;
-                }
-            }
-            self.p0[n] = row.diag * rn;
-            self.p0[n + 1] = 0.0;
+            self.lead[n] = g.diag * rn;
             let mut w = 1.0;
-            if r > row.r_in {
-                let sx = (r - row.r_in) * row.inv;
+            if r > g.r_in {
+                let sx = (r - g.r_in) * g.inv;
                 w = 1.0 - sx * sx * sx * (10.0 - sx * (15.0 - 6.0 * sx));
             }
-            let w1 = w * (n as f64 + 1.0);
-            let l = n + 1;
-            let (c, sn, d) = (&row.c[..l], &row.s[..l], &row.d[..l]);
-            let p = &self.p0[..l];
-            let q = &self.p0[1..l + 1];
-            let (pc, ps) = (&mut self.pc[..l], &mut self.ps[..l]);
-            let (nc, ns) = (&mut self.nc[..l], &mut self.ns[..l]);
-            let (qc, qs) = (&mut self.qc[..l], &mut self.qs[..l]);
-            for m in 0..l {
-                let e = p[m] * c[m];
-                let f = p[m] * sn[m];
-                let g = w * (d[m] * q[m]);
-                pc[m] += w * e;
-                ps[m] += w * f;
-                nc[m] += w1 * e;
-                ns[m] += w1 * f;
-                qc[m] += g * c[m];
-                qs[m] += g * sn[m];
+            self.w[n] = w;
+            self.w1[n] = w * (n as f64 + 1.0);
+            self.above[n] = 0.0;
+        }
+        // The top degree is the first to taper.
+        let taper = r > self.degrees[top].r_in;
+        // From the highest orders down: a block needs the first order of the one above it.
+        for k in (0..=top / L).rev() {
+            let (mut p1, mut p2) = ([0.0; L], [0.0; L]);
+            if k == 0 {
+                p2[0] = 1.0;
+                p1[0] = self.a10 * ur;
+                p1[1] = self.degrees[1].diag * rho;
             }
-            // Rotate: the row just made becomes the one before the next.
-            std::mem::swap(&mut self.p2, &mut self.p1);
-            std::mem::swap(&mut self.p1, &mut self.p0);
+            if taper {
+                self.block::<true>(k, top, ur, rho2, p1, p2);
+            } else {
+                self.block::<false>(k, top, ur, rho2, p1, p2);
+            }
         }
         // Orders: (cm, sm) = Re, Im (s + i t)^m, (co, so) the ones before.
         let mut a1 = 0.0;
@@ -220,13 +271,23 @@ impl FineField {
 
     /// Outer radius of the lowest degree, squared: beyond it the field is exactly zero.
     pub fn reach2(&self) -> f64 {
-        self.rows[2].r_out2
+        self.degrees[2].r_out2
     }
+}
 
-    /// (r_in, r_out) of degree n.
-    pub fn taper(&self, n: usize) -> (f64, f64) {
-        (self.rows[n].r_in, self.rows[n].r_out)
-    }
+/// The first degree of block k.
+fn first(k: usize) -> usize {
+    (k * L).max(2)
+}
+
+#[inline(always)]
+fn pairs(a: &[f64; L]) -> V {
+    std::array::from_fn(|j| F64x2::load(&a[2 * j..2 * j + 2]))
+}
+
+#[inline(always)]
+fn singles(v: &V) -> [f64; L] {
+    std::array::from_fn(|m| if m % 2 == 0 { v[m / 2].lo() } else { v[m / 2].hi() })
 }
 
 #[cfg(test)]

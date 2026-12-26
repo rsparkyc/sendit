@@ -123,6 +123,7 @@ pub struct Preview {
     burns: Vec<Burn>,
     stages: Vec<crate::mission::plan::Stage>,
     rtol: f64,
+    model: u32,
     dry_mass: f64,
     stage: usize,
     /// Separation times ahead (absolute), then the end of the flight.
@@ -158,14 +159,16 @@ impl Preview {
         }
         let opts = PropagateOptions { rtol: plan.rtol, dry_mass: snap.dry_mass };
         world.eph.ensure(snap.t, t1);
+        world.fm.fly_model(plan.model);
         let prop = Propagation::start(&mut world.eph, &mut world.fm, &snap.y, snap.t, &burns, &opts, Some(snap.h)).map_err(|e| crate::mission::replay::propagate_message(&e))?;
         let floors = world.d.bodies.iter().enumerate().filter(|(_, b)| b.reference_radius > 0.0).map(|(i, b)| (i, b.reference_radius + b.atmosphere.max(0.0))).collect();
-        Ok(Preview { prop, burns, stages: plan.stages(), rtol: plan.rtol, dry_mass: snap.dry_mass, stage: snap.stage, ends, per_step: per_step.max(1), last: snap.t, floors })
+        Ok(Preview { prop, burns, stages: plan.stages(), rtol: plan.rtol, model: plan.model, dry_mass: snap.dry_mass, stage: snap.stage, ends, per_step: per_step.max(1), last: snap.t, floors })
     }
 
     /// Fly up to `max_steps` steps, appending samples (STRIDE numbers each, as replay_with_samples takes them)
     /// to `out`. Ok(true) once the preview has reached the end of the flight.
     pub fn advance(&mut self, world: &mut MissionWorld<'_>, max_steps: u64, out: &mut Vec<f64>) -> Result<bool, String> {
+        world.fm.fly_model(self.model);
         let opts = PropagateOptions { rtol: self.rtol, dry_mass: self.dry_mass };
         let per_step = self.per_step;
         let ps = per_step as f64;

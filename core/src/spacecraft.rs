@@ -7,7 +7,7 @@
 //! integrator stops exactly on every ignition, cutoff and depletion time.
 
 use crate::dop853::{Dop853, DopError, Rhs};
-use crate::fine_field::{FineField, FineSpec};
+use crate::fine_field::FineField;
 use crate::gravity::{HarmonicField, TesseralTerm, ZonalSeries};
 use crate::orientation::{poles_at, BodyFrame, IauRotation, PoleTable, PrimeMeridianKind, POLE_NODE_SPACING};
 
@@ -83,8 +83,6 @@ pub struct BodyField {
     pub tesseral: Vec<TesseralTerm>,
     pub prime_meridian: PrimeMeridianKind,
     pub taper: Option<(f64, f64)>,
-    /// A field whose degree falls with distance, in place of the terms above J2 and `taper` (opt-in, #281).
-    pub fine: Option<FineSpec>,
     pub radius: f64,
     pub pole: [f64; 3],
     pub rotation: Option<IauRotation>,
@@ -115,14 +113,20 @@ pub struct ForceModel {
     z_f2: Vec<f64>,
     z_f4: Vec<f64>,
     z_field: Vec<Option<HarmonicField>>,
-    z_fine: Vec<Option<FineField>>,
     z_frame: Vec<Option<BodyFrame>>,
     z_kind: Vec<u8>,
     z_ti2: Vec<f64>,
     z_to2: Vec<f64>,
     z_ti: Vec<f64>,
     z_tw: Vec<f64>,
+    /// Index into z_body of the body with a finer field, and that field: physics model 6 flies it in place of the
+    /// body's terms above J2.
+    fine: Option<(usize, FineField)>,
+    fine_on: bool,
 }
+
+/// The first physics model that flies the finer lunar field (issue #281).
+pub const FINE_FIELD_MODEL: u32 = 6;
 
 impl ForceModel {
     /// `fields[i]`: body i's field (None: point mass only). `relativity`: the Sun's index.
@@ -132,7 +136,8 @@ impl ForceModel {
             gm: gm.to_vec(),
             rel_body: relativity,
             z_body: vec![], z_pole: vec![], z_tabs: vec![], z_tab_off: vec![], z_series: vec![], z_f2: vec![], z_f4: vec![],
-            z_field: vec![], z_fine: vec![], z_frame: vec![], z_kind: vec![], z_ti2: vec![], z_to2: vec![], z_ti: vec![], z_tw: vec![],
+            z_field: vec![], z_frame: vec![], z_kind: vec![], z_ti2: vec![], z_to2: vec![], z_ti: vec![], z_tw: vec![],
+            fine: None, fine_on: false,
         };
         for (i, ob) in fields.iter().enumerate() {
             let Some(ob) = ob else { continue };
@@ -162,16 +167,7 @@ impl ForceModel {
             m.z_ti2.push(ti * ti);
             m.z_to2.push(to * to);
             m.z_tw.push(1.0 / (to - ti));
-            m.z_fine.push(ob.fine.as_ref().map(FineField::new));
-            if let Some(f) = &m.z_fine[q] {
-                m.z_to2[q] = f.reach2();
-                m.z_ti2[q] = f64::INFINITY; // each degree has its own taper
-                m.z_kind.push(4);
-                m.z_series.push(None);
-                m.z_field.push(None);
-                let rot = ob.rotation.clone().expect("a fine field needs a rotation model");
-                m.z_frame.push(Some(BodyFrame::new(rot, ob.prime_meridian, POLE_NODE_SPACING)));
-            } else if !tess.is_empty() {
+            if !tess.is_empty() {
                 m.z_kind.push(2);
                 m.z_series.push(None);
                 m.z_field.push(Some(HarmonicField::new(&hi, &tess, ob.radius)));
@@ -186,6 +182,20 @@ impl ForceModel {
             }
         }
         m
+    }
+
+    /// Give `body` a finer field, flown once `fly_model` asks for it. It has to end where the body's own terms above
+    /// J2 do, and to be in the same body-fixed frame.
+    pub fn set_fine(&mut self, body: usize, field: FineField) {
+        let q = self.z_body.iter().position(|&b| b == body).expect("a finer field needs a body with a field");
+        assert!(self.z_kind[q] == 2 && field.reach2() == self.z_to2[q], "body {body}: the finer field must end where the older one does");
+        self.fine = Some((q, field));
+    }
+
+    /// The forces of a physics model: its plans fly with them from here on (until the next call).
+    pub fn fly_model(&mut self, model: u32) {
+        self.fine_on = model >= FINE_FIELD_MODEL;
+        assert!(!self.fine_on || self.fine.is_some(), "physics model {model} needs the finer lunar field (data.rs ephemeris)");
     }
 
     pub fn point_masses(gm: &[f64]) -> Self {
@@ -323,10 +333,10 @@ impl<E: Ephemeris> Rhs for Deriv<'_, E> {
                     fm.z_frame[q].as_mut().unwrap().matrix_with_pole(t, px, py, pz, &mut self.z_mat[mo..mo + 9]);
                     self.z_mat_t[q] = tb;
                 }
-                if kind == 4 {
-                    fm.z_fine[q].as_mut().unwrap().add_icrf(gm[i], rx, ry, rz, &self.z_mat[mo..mo + 9], &mut field_acc);
-                } else {
-                    fm.z_field[q].as_mut().unwrap().add_icrf(gm[i], rx, ry, rz, &self.z_mat[mo..mo + 9], &mut field_acc, w);
+                match &mut fm.fine {
+                    // Each of its degrees has its own taper; w is the older field's.
+                    Some((at, fine)) if fm.fine_on && *at == q => fine.add_icrf(gm[i], rx, ry, rz, &self.z_mat[mo..mo + 9], &mut field_acc),
+                    _ => fm.z_field[q].as_mut().unwrap().add_icrf(gm[i], rx, ry, rz, &self.z_mat[mo..mo + 9], &mut field_acc, w),
                 }
             }
         }
