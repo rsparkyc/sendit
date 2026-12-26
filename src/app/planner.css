@@ -102,7 +102,8 @@
 .pl-tip b { font-weight: 600; }
 
 /* Flyby chain (chain-editor.ts). */
-.pl-stops { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(430px, 100%), 1fr)); gap: var(--sp-1) var(--sp-3); }
+/* One stop per row at every width; the rows stay compact in a wide window. */
+.pl-stops { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); max-width: 460px; }
 /* The body picker is never narrower than its longest name (an <option> cut off looks like another word). */
 .pl-stop { position: relative; display: grid; grid-template-columns: 5rem minmax(max-content, 1fr) auto 24px; gap: var(--sp-1); align-items: center; border-radius: var(--radius); }
 .pl-stop .ui-time > .ui-step-label { flex: none; }
@@ -119,10 +120,7 @@
 }
 .pl-stop.dragging { z-index: 2; background: rgb(var(--win-rgb)); box-shadow: 0 0 0 1px var(--edge-strong); opacity: 0.85; }
 .pl-stop.dragging .pl-grip { cursor: grabbing; }
-.pl-stop[data-drop]::after { content: ''; position: absolute; z-index: 3; background: var(--text); border-radius: 2px; inset: 0 auto; width: 3px; }
-.pl-stop[data-drop="before"]::after { left: -8px; }
-.pl-stop[data-drop="after"]::after { right: -8px; }
-.pl-stop[data-drop="above"]::after, .pl-stop[data-drop="below"]::after { inset: auto 0; width: auto; height: 3px; }
+.pl-stop[data-drop]::after { content: ''; position: absolute; z-index: 3; background: var(--text); border-radius: 2px; inset: auto 0; height: 3px; }
 .pl-stop[data-drop="above"]::after { top: -3px; }
 .pl-stop[data-drop="below"]::after { bottom: -3px; }
 .pl-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; font-size: var(--fs-small); color: var(--text-2); }

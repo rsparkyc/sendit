@@ -528,14 +528,14 @@ test('flyby chain: drag a stop or use the arrow keys to reorder; Escape cancels;
   expect(errors).toEqual([]);
 });
 
-test('flyby chain: square plots at every width, and no body name cut off', async ({ page }) => {
+test('flyby chain: square plots, one stop per row and no body name cut off at every width', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1000 });
   await fresh(page);
   await closeWindow(page, 'burn'); // the planner opens at the left edge, with room for the widest
   await openWindow(page, 'planner');
   const pl = page.locator('.planner');
   await pl.getByRole('tab', { name: 'Flyby chain' }).click();
-  // Enough stops to wrap, inner planets only: an outer one has the page load decades of planet positions.
+  // Many stops, inner planets only: an outer one has the page load decades of planet positions.
   for (const b of ['Mercury', 'Venus', 'Earth', 'Mars', 'Earth']) await pl.getByRole('button', { name: `Add ${b} to the end of the chain` }).click();
   await expect(pl.locator('.pl-legplots .pl-canvas')).toHaveCount(7);
   // The planner is a window: its own width is what the layout goes by, down to its smallest.
@@ -561,6 +561,9 @@ test('flyby chain: square plots at every width, and no body name cut off', async
         c.remove();
         return e.getBoundingClientRect().width - need;
       }),
+      stops: [...root.querySelectorAll('.pl-stop')].map((c) => { const { left, right, top, bottom } = c.getBoundingClientRect(); return { left, right, top, bottom }; }),
+      // Where each row's picker and date start.
+      columns: ['.pl-stop select', '.pl-stop-date'].map((q) => new Set([...root.querySelectorAll(q)].map((c) => Math.round(c.getBoundingClientRect().left))).size),
       spill: [...root.querySelectorAll<HTMLElement>('.pl-stop, .pl-legplot-card')].filter((c) => c.scrollWidth > c.offsetWidth).length,
     }));
     expect([m.plots.length, m.pickers.length]).toEqual([7, 8]);
@@ -570,8 +573,16 @@ test('flyby chain: square plots at every width, and no body name cut off', async
       expect(w).toBeLessThan(430);
     }
     expect(Math.min(...m.pickers)).toBeGreaterThanOrEqual(0);
+    // The stops go down the window, never across it, and stay compact.
+    for (const [i, s] of m.stops.entries()) {
+      expect(s.left, `${width} px wide, stop ${i + 1}`).toBe(m.stops[0].left);
+      expect(s.right - s.left).toBeLessThanOrEqual(460);
+      if (i > 0) expect(s.top, `${width} px wide, stop ${i + 1}`).toBeGreaterThanOrEqual(m.stops[i - 1].bottom);
+    }
+    // (The narrowest layout puts the date on a line of its own, against the right edge.)
+    if (width >= 460) expect(m.columns, `${width} px wide`).toEqual([1, 1]);
     expect(m.spill, `${width} px wide`).toBe(0);
-    if ([340, 460, 1000].includes(width)) await page.screenshot({ path: `${SHOTS}/4-chain-${width}.png` });
+    if ([340, 460, 1000, 1500].includes(width)) await page.screenshot({ path: `${SHOTS}/4-chain-${width}.png` });
   }
   expect(errors).toEqual([]);
 });
