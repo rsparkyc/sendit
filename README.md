@@ -694,8 +694,12 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     buttons set all plots.
   - The grids run on the page, at most about 10 ms per frame, from the ephemeris chunks it holds; solved
     legs are remembered, so a drag redraws the other plots from a few new ones. They cover 1950 to 2100.
-    The top-down sketch, flyby close-ups (`flyby-view.ts`), tables, date search and "Use this chain" use
-    the planner worker's evaluation of the same dates.
+    The tables, date search and "Use this chain" use the planner worker's evaluation of the same dates.
+  - The top-down map is pinned over the tab, and each leg's row has the close-up of the pass at both its ends
+    (`chain-views.ts`; the pictures are `flyby-view.ts`'s). They are drawn on the page, from the chain at the dates shown, in
+    the same frame as the plots, so they follow a drag. Their scales go in steps (`steadyExtent`), so a planet keeps its
+    size while its pass moves; a very distant pass is off the picture and says so. While planet positions load they
+    show the earlier dates dimmed.
 - **Ephemeris scheduling**: a small pool of `worker.ts` workers (`chunk-pool.ts`, sized from
   `hardwareConcurrency`) builds chunks from the checkpoint asset, any date 1950-2100,
   in parallel; `schedule.ts` (pure) picks the view chunk, coverage requests from the

@@ -98,7 +98,7 @@
 .pl-loading:empty { display: none; }
 .pl-hint { left: calc(var(--pad-l) + (100% - var(--pad-l) - var(--pad-r)) / 2); bottom: calc(var(--pad-b) + 8px); translate: -50%; opacity: 0; transition: opacity 0.2s; white-space: nowrap; }
 .pl-hint.on { opacity: 1; }
-.pl-tip { left: 0; top: 0; padding: var(--sp-1) var(--sp-2); font-variant-numeric: tabular-nums; white-space: nowrap; border: 1px solid var(--edge); }
+.pl-tip { left: 0; top: 0; padding: var(--sp-1) var(--sp-2); width: max-content; max-width: calc(100% - var(--pad-l) - var(--pad-r) - 4px); box-sizing: border-box; font-variant-numeric: tabular-nums; border: 1px solid var(--edge); }
 .pl-tip b { font-weight: 600; }
 
 /* Flyby chain (chain-editor.ts). */
@@ -143,11 +143,14 @@
 .pl-sw.arr { height: 0; border-top: 2px dashed #fff; vertical-align: 4px; }
 .pl-sw.free { height: 0; border-top: 3px solid #ff7ac8; vertical-align: 4px; }
 .pl-x { color: #7dffb0; }
-.pl-legplots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); gap: var(--sp-3); align-items: start; }
-.pl-legplot-card { max-width: 490px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; padding-top: 6px; border-top: 1px solid var(--edge); }
+/* One leg per row at every width. Beside its plot, or under it in the narrowest windows, the passes at its ends. */
+.pl-legplots { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+/* A plot is as big as fits in the part that scrolls (the tab's height less the map and the footer). */
+.pl-legplot-card { --plot-w: min(100%, clamp(276px, 65cqh - 62px, 480px)); display: grid; grid-template-columns: minmax(0, var(--plot-w)); gap: 6px; align-content: start; padding-top: 6px; border-top: 1px solid var(--edge); }
+.pl-passes { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 240px)); gap: var(--sp-2) var(--sp-3); align-items: start; }
 .pl-leg-head { min-height: var(--ctl-h); display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); }
-.pl-leg-at { min-height: 50px; font-size: var(--fs-text); line-height: 1.4; }
-.pl-leg-at b { font-weight: 600; }
+.pl-launch-at { min-height: 51px; line-height: 1.4; }
+.pl-launch-at b { font-weight: 600; }
 .pl-leg-dates { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px var(--sp-3); color: var(--text-2); }
 .pl-leg-dates b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
 .pl-leg-info { font-size: var(--fs-small); color: var(--text-2); }
@@ -157,20 +160,73 @@
 .pl-legplot-card[data-kind="resonant"] .pl-leg-controls select { flex-basis: 100%; }
 .pl-crank-row { min-width: 12rem; flex: 1 1 100%; }
 .pl-crank-out { min-width: 6.5em; font-variant-numeric: tabular-nums; }
-.pl-chain-out { display: grid; gap: var(--sp-3); align-content: start; }
-.pl-chain-visual { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); align-items: start; }
-.pl-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr)); gap: var(--sp-3); }
-.pl-flyby-card { display: grid; gap: var(--sp-1); align-content: start; }
-.pl-flyby-svg { display: block; max-width: 280px; margin: 0 auto; }
+.pl-flyby-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px var(--sp-2); align-content: start; }
+.pl-flyby-card > .pl-card-title > span { white-space: nowrap; }
+.pl-pass-name { display: none; font-weight: 600; }
+/* Room for the longest verdict: nothing under it moves when it changes. */
+.pl-pass-text { min-height: 84px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+/* A leg's only pass: the picture beside its text. */
+.pl-flyby-card:only-child { grid-column: 1 / -1; grid-template-columns: minmax(0, 190px) minmax(0, 1fr); }
+.pl-flyby-card:only-child > :is(.pl-card-title, .ui-fold) { grid-column: 1 / -1; }
+@container (max-width: 425px) {
+  .pl-pass-text { min-height: 118px; }
+  .pl-passes .pl-flyby-card:not(:only-child) > .pl-card-title { min-height: 2.8em; }
+}
+.pl-pass-pic { aspect-ratio: 4 / 3; }
+.pl-flyby-svg { display: block; width: 100%; height: auto; }
+/* The whole chain from above, over the part that scrolls. It gives way until a whole plot (the smallest: 250 px) fits under it. */
+.pl-chain { container-type: size; }
+.pl-chain-main { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.pl-map { position: relative; flex: 0 0 clamp(120px, min(35cqh, 100% - 252px), 340px); background: #0b0f18; border-bottom: 1px solid var(--edge); }
+.pl-map-pic { position: absolute; inset: 0; }
+.pl-map-pic > svg { display: block; }
+.pl-map-note { position: absolute; inset: auto 0 var(--sp-2); text-align: center; font-size: var(--fs-small); color: var(--text); }
+/* Of earlier dates: the ones now shown are still being loaded. (Not for a moment only.) */
+.pl-map-pic, .pl-pass-pic, .pl-flyby-card > .ui-fold { transition: opacity 0.15s; }
+.waiting > :is(.pl-map-pic, .pl-pass-pic, .ui-fold) { opacity: 0.35; transition-delay: 0.1s; }
 .pl-card-title { font-weight: 600; }
 .pl-verdict { font-weight: 600; }
 .pl-kv { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--sp-2); margin: 0; }
 .pl-kv dt { color: var(--text-2); }
 .pl-kv dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
-.pl-root svg .lbl { fill: #cfd6e4; font: 11px var(--mono, monospace); }
+.pl-root svg .lbl { fill: #cfd6e4; font: 11px var(--mono, monospace); paint-order: stroke; stroke: #0b0f18; stroke-width: 3px; stroke-linejoin: round; }
 .pl-root svg .lbl.leg { fill: #fff; }
-@container (min-width: 760px) {
-  .pl-chain-visual { grid-template-columns: minmax(0, 34rem) minmax(0, 1fr); }
+.pl-root svg .lbl.dim { fill: #8b93a5; }
+.pl-root svg.pl-flyby-svg .lbl { font-size: 8.5px; }
+/* Beside the plot from the default width on, so that a pass is in view while a dot is dragged; the plot makes room for it. */
+@container (min-width: 440px) {
+  .pl-legplot-card { --plot-w: clamp(276px, 65cqh - 62px, max(276px, 100% - 212px)); grid-template-columns: var(--plot-w) minmax(0, 1fr); column-gap: var(--sp-3); grid-template-rows: repeat(6, auto) 1fr; }
+  .pl-legplot-card > * { grid-column: 1; }
+  .pl-legplot-card > .pl-passes { grid-area: 1 / 2 / -1; align-self: start; position: sticky; top: 0; grid-template-columns: minmax(0, 220px); }
+  .pl-flyby-card:only-child { grid-template-columns: minmax(0, 1fr); }
+  .pl-pass-text { min-height: 118px; }
+}
+/* Two passes in that narrow column: both pictures first, so that both are in view with the plot, then the text of each. */
+@container (min-width: 440px) and (max-width: 689.98px) {
+  .pl-passes.two { grid-template-columns: minmax(0, 140px); row-gap: 2px; }
+  .two > .pl-flyby-card { display: contents; }
+  .two .pl-card-title > span { display: none; }
+  .two :is(.pl-pass-text, .ui-fold) { order: 1; }
+  .two .pl-pass-text { min-height: 135px; margin-top: var(--sp-1); }
+  .two .pl-pass-name { display: block; }
+}
+@container (min-width: 690px) {
+  .pl-legplot-card { --plot-w: clamp(276px, 65cqh - 62px, 480px); }
+  .pl-legplot-card > .pl-passes { grid-template-columns: minmax(0, 420px); }
+  /* The picture beside its text: both passes of a leg are as tall as its plot. */
+  .pl-flyby-card, .pl-flyby-card:only-child { grid-template-columns: 150px minmax(0, 1fr); }
+  .pl-flyby-card > :is(.pl-card-title, .ui-fold) { grid-column: 1 / -1; }
+}
+@container (min-width: 900px) {
+  .pl-legplot-card > .pl-passes { grid-template-columns: repeat(2, minmax(0, 260px)); }
+  .pl-flyby-card, .pl-flyby-card:only-child { grid-column: auto; grid-template-columns: minmax(0, 1fr); }
+  .pl-pass-text { min-height: 68px; }
+}
+/* Too low a window for a map and a plot: the map scrolls along with the rest. */
+@container (max-height: 380px) {
+  .pl-chain-main { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .pl-chain-main > .pl-scroll { flex: none; overflow: visible; }
+  .pl-map { flex-basis: 160px; }
 }
 
 /* Correct course (course-ui.ts): a short form, not stretched across a wide window. */

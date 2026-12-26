@@ -1,0 +1,173 @@
+/**
+ * The Flyby chain tab's drawings, kept up to date on every animation frame while a dot is dragged: the top-down map
+ * pinned over the tab, and the close-up of each flyby, shown in the rows of both legs that meet there. They are given
+ * the chain as the page works it out (chain-editor.ts frame); the pictures themselves are flyby-view.ts's. The page is
+ * only touched where something changed.
+ */
+import { el, esc } from './dom';
+import { chainExtent, chainScene, chainSvg, flybySvg, maxTurn, passExtent, solved, verdict, VERDICT_COLOR, VERDICT_TEXT, type ChainPicture, type SceneMemo } from './flyby-view';
+import { keptFold } from './folds';
+import { foldNote } from './planner-widgets';
+import type { ChainResult } from './planning-layer';
+import { fmtDay } from './timefmt';
+import { fromSurface } from './units';
+
+const DEG = 180 / Math.PI;
+/** A flyby farther out than this does not turn at all: its distance says nothing, m. */
+const FAR = 1e11;
+
+/** Sets an element's HTML when it is not that already. */
+function writer(e: HTMLElement): (html: string) => void {
+  let was = '';
+  return (html) => {
+    if (html !== was) e.innerHTML = was = html;
+  };
+}
+
+/** Same for an element that holds one drawing: the <svg> itself stays, and only what is in it is replaced. */
+function drawer(e: HTMLElement): (svg: string) => void {
+  let was = '', tag = '';
+  return (svg) => {
+    if (svg === was) return;
+    was = svg;
+    const at = svg.indexOf('>') + 1;
+    const root = e.firstElementChild;
+    if (!root) e.innerHTML = svg;
+    else {
+      if (svg.slice(0, at) !== tag) for (const [, name, value] of svg.slice(0, at).matchAll(/([\w-]+)="([^"]*)"/g)) if (name !== 'xmlns') root.setAttribute(name, value);
+      root.innerHTML = svg.slice(at, svg.lastIndexOf('<'));
+    }
+    tag = svg.slice(0, at);
+  };
+}
+
+/** The top-down map of the whole chain, as big as the page lets it be. */
+export class ChainMap {
+  private readonly pic = el('div', { className: 'pl-map-pic' });
+  private readonly note = el('div', { className: 'pl-map-note', role: 'status' });
+  readonly root = el('div', { className: 'pl-map' }, this.pic, this.note);
+  private readonly write = drawer(this.pic);
+  private readonly memo: SceneMemo = new Map();
+  private last: { p: ChainPicture; active: number } | null = null;
+  /** Bodies the scale is for, and the scale: it moves in steps, so a drag does not make the map breathe. */
+  private scale: { of: string; ext: number } | null = null;
+  private size = { w: 0, h: 0 };
+
+  constructor() {
+    new ResizeObserver(([e]) => {
+      this.size = { w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) };
+      this.draw();
+    }).observe(this.pic);
+  }
+
+  /** The chain at the dates shown; null: not known (`why`), and what is drawn is an earlier one. */
+  update(p: ChainPicture | null, active: number, why: string): void {
+    this.root.classList.toggle('waiting', !p);
+    if (this.note.textContent !== (p ? '' : why)) this.note.textContent = p ? '' : why;
+    if (!p) return;
+    this.last = { p, active };
+    this.draw();
+  }
+
+  private draw(): void {
+    const { w, h } = this.size;
+    if (!this.last || w === 0 || h === 0) return;
+    const { p, active } = this.last;
+    const scene = chainScene(p, this.memo);
+    const of = p.seq.join();
+    const ext = chainExtent(scene, this.scale?.of === of && active >= 0 ? this.scale.ext : null);
+    this.scale = { of, ext };
+    this.write(chainSvg(p, { w, h, ext, active }, scene));
+  }
+}
+
+/** One place the close-up of a flyby is shown: the row of the leg that ends or starts there. */
+interface PassCard {
+  root: HTMLElement;
+  write: ((html: string) => void)[];
+  fold: HTMLDetailsElement;
+}
+
+/** The close-up of one flyby (stop `stop`, 1-based) with what it takes, for the legs before and after it. */
+export class PassView {
+  private readonly cards: PassCard[] = [];
+  private ext: number | null = null;
+  private was = '';
+
+  constructor(private readonly stop: number, private readonly body: string, private readonly name: string, private readonly mu: number) {}
+
+  /** The card for the leg that ends ('to') or starts ('from') at this flyby. */
+  card(end: 'to' | 'from'): HTMLElement {
+    const [title, pic, text] = ['pl-card-title', 'pl-pass-pic', `pl-pass-text${end === 'from' ? ' pl-leg-at' : ''}`].map((className) => el('div', { className }));
+    const numbers = el('dl', { className: 'pl-kv' });
+    const fold = keptFold(`chain-pass-${this.stop}-${end}`, 'Numbers', false, numbers);
+    const root = el('div', { className: 'pl-flyby-card', dataset: { body: this.body, stop: String(this.stop), end, verdict: 'none' } }, title, pic, text, fold);
+    const head = writer(title);
+    this.cards.push({ root, fold, write: [(day) => head(`${end === 'to' ? 'To' : 'From'} ${this.stop}. ${esc(this.name)}${day}`), drawer(pic), writer(text), writer(numbers)] });
+    return root;
+  }
+
+  /**
+   * The flyby in the chain `r` at the dates shown, on day `t`; r null: not known (`why`), and a picture there is of
+   * earlier dates.
+   */
+  update(r: ChainResult | null, t: number, why: string): void {
+    const i = this.stop - 2;
+    const f = r?.flybys[i] ?? null;
+    const day = `<span>,</span> <span>${fmtDay(t)}</span>`;
+    for (const c of this.cards) c.root.classList.toggle('waiting', !f);
+    if (!f) {
+      if (this.was === '') this.show('none', day, flybySvg(null, this.mu, this.body, this.name), '', '', '');
+      for (const c of this.cards) {
+        c.root.dataset.verdict = 'none';
+        c.write[0](day);
+        c.write[2](`${this.named(day)}<div>${esc(why)}</div>`);
+      }
+      this.was = 'waiting';
+      return;
+    }
+    const leg = r!.legs[i + 1];
+    const res = leg?.resonant;
+    const was = [day, f.vInfInMag, f.vInfOutMag, f.turnAngle, f.rpPowered, res?.ratio, res?.crank, r!.legs[i].note, leg?.note, fromSurface(f.minRadius - f.radius, f.body)].join();
+    if (was === this.was) return;
+    this.was = was;
+    const svg = flybySvg(f, this.mu, f.body, this.name, this.ext);
+    if (!solved(f)) {
+      const note = r!.legs[i].note ?? leg?.note;
+      this.show('none', day, svg, `<div class="bad">No pass: a leg next to it has no solution${note ? ` (${esc(note)})` : ''}</div>`, '', '');
+      return;
+    }
+    this.ext = passExtent(f, this.ext).ext;
+    const v = verdict(f);
+    const burn = `${f.periapsisDv < 10 ? f.periapsisDv.toFixed(1) : f.periapsisDv.toFixed(0)} m/s`;
+    const alt = Number.isFinite(f.rpPowered) ? fromSurface(f.rpPowered - f.radius, f.body) : '—';
+    const passes = f.rpPowered >= FAR ? 'Passes very far out' : `Passes at ${alt}`;
+    const text = `<div class="pl-verdict" style="color:${VERDICT_COLOR[v]}">${esc(VERDICT_TEXT[v])}${v === 'powered' ? ` of ${burn}` : ''}</div>` +
+      `<div>${esc(passes)}${v === 'low' || v === 'surface' ? `, burn ${burn}` : ''}</div>` +
+      `<div>v∞ ${(f.vInfInMag / 1e3).toFixed(2)} in, ${(f.vInfOutMag / 1e3).toFixed(2)} km/s out</div>`;
+    const turn = `${(f.turnAngle * DEG).toFixed(1)}°`;
+    const most = `${(maxTurn(f.vInfInMag, this.mu, f.minRadius) * DEG).toFixed(1)}°`;
+    const row = (what: string, value: string) => `<dt>${what}</dt><dd>${esc(value)}</dd>`;
+    const numbers = row('Closest approach (altitude)', alt) +
+      row('Lowest safe altitude', fromSurface(f.minRadius - f.radius, f.body)) +
+      row('Turn needed', turn) +
+      row('Most turn a free flyby gives at the lowest safe altitude', most) +
+      row('Speed mismatch (v∞ out − in)', `${f.mismatch.toFixed(0)} m/s`) +
+      row('Periapsis burn (powered flyby)', burn) +
+      (res ? `<div class="hint pl-card-res">Sends the spacecraft on ${esc(res.ratio === 'half' ? 'a half-period return' : `a ${res.ratio} resonant orbit`)}: v∞ turned to pump ${(res.pump * DEG).toFixed(1)}°, crank ${(res.crank * DEG).toFixed(0)}°.</div>` : '');
+    this.show(v, day, svg, text, numbers, `turn ${turn}, max ${most}`);
+  }
+
+  /** Whose text it is: shown where that is not right by the picture (planner.css .pl-passes.two). */
+  private named(day: string): string {
+    return `<div class="pl-pass-name">${this.stop}. ${esc(this.name)}${day}</div>`;
+  }
+
+  private show(v: string, day: string, svg: string, text: string, numbers: string, note: string): void {
+    for (const c of this.cards) {
+      c.root.dataset.verdict = v;
+      [day, svg, this.named(day) + text, numbers].forEach((html, k) => c.write[k](html));
+      foldNote(c.fold, note);
+    }
+  }
+}

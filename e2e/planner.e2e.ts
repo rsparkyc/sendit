@@ -368,7 +368,11 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   // The visual: top-down map with the legs and encounters, a flyby close-up with a verdict.
   await expect(pl.locator('svg.pl-chain-map path.pl-leg')).toHaveCount(3, { timeout: 30_000 });
   await expect(pl.locator('svg.pl-chain-map .pl-enc')).toHaveCount(4);
-  await expect(pl.locator('.pl-flyby-card[data-body="venus"] svg.pl-flyby-svg polyline')).toHaveCount(1);
+  // (In the rows of both legs that meet there: leg 1 ends at Venus and leg 2 starts there; Mars likewise.)
+  for (const [body, ...legs] of [['venus', 1, 2], ['mars', 2, 3]]) {
+    await expect(pl.locator(`.pl-flyby-card[data-body="${body}"]`)).toHaveCount(2);
+    for (const k of legs) await expect(pl.locator(`.pl-legplot-card[data-leg="${k}"] .pl-flyby-card[data-body="${body}"] svg.pl-flyby-svg polyline`)).toHaveCount(1);
+  }
   await expect(pl.locator('.pl-flyby-card .pl-verdict').first()).not.toBeEmpty();
   await expect(pl.locator('.pl-burns')).toContainText('Total');
   await page.screenshot({ path: `${SHOTS}/4-chain.png` });
@@ -465,6 +469,84 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   expect(errors).toEqual([]);
 });
 
+test('flyby chain: the passes and the pinned map follow a drag as it goes, at a steady scale', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fresh(page);
+  await toolButton(page, 'planner').click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  await pl.getByRole('button', { name: 'Add Mars to the end of the chain' }).click();
+  await plotsReady(pl);
+  /** What the drawings show, and where the text under them ends. */
+  const shown = () => pl.evaluate((root) => ({
+    map: [...root.querySelectorAll('svg.pl-chain-map path.pl-leg')].map((p) => p.getAttribute('d')),
+    active: [...root.querySelectorAll<SVGElement>('svg.pl-chain-map path.pl-leg[data-active]')].map((p) => p.dataset.leg),
+    passes: Object.fromEntries([...root.querySelectorAll<HTMLElement>('.pl-flyby-card')].map((c) => [`${c.closest<HTMLElement>('.pl-legplot-card')!.dataset.leg} ${c.dataset.end}`, { line: c.querySelector('polyline')?.getAttribute('points'), planet: c.querySelector('.pl-planet')!.getAttribute('r'), text: c.querySelector('.pl-pass-text')!.textContent }])),
+    legs: [...root.querySelectorAll<HTMLElement>('.pl-legplot-card')].map((c) => c.offsetHeight),
+    done: (window as any).sendit.planner.chainUi.last?.times,
+  }));
+  const was = await shown();
+  // Leg 1 shows the pass it ends at, the last leg the one it starts at, the leg between them both.
+  expect(Object.keys(was.passes)).toEqual(['1 to', '2 from', '2 to', '3 from']);
+  const cv = page.locator('.pl-plot[data-plot="leg-2"] .pl-canvas');
+  await cv.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  const b = (await cv.boundingBox())!;
+  const [x, y] = (await cv.getAttribute('data-dot'))!.split(',').map(Number);
+  await page.mouse.move(b.x + x, b.y + y);
+  await page.mouse.down();
+  let before = was;
+  for (const [dx, dy] of [[12, -10], [24, -20], [36, -30]]) {
+    await page.mouse.move(b.x + x + dx, b.y + y + dy, { steps: 2 });
+    // The button is still down.
+    await expect.poll(async () => (await shown()).passes['2 from'].line).not.toBe(before.passes['2 from'].line);
+    const now = await shown();
+    expect(now.active).toEqual(['2']);
+    for (const i of [0, 1, 2]) expect(now.map[i]).not.toBe(before.map[i]);
+    for (const k of Object.keys(was.passes)) {
+      expect(now.passes[k].line, k).not.toBe(before.passes[k].line);
+      expect(now.passes[k].text, k).not.toBe(before.passes[k].text);
+      expect(now.passes[k].planet, k).toBe(was.passes[k].planet);
+    }
+    // Both rows show the same pass; no row changes its height.
+    expect(now.passes['1 to']).toEqual(now.passes['2 from']);
+    expect(now.passes['2 to']).toEqual(now.passes['3 from']);
+    expect(now.legs).toEqual(was.legs);
+    before = now;
+  }
+  await page.screenshot({ path: `${SHOTS}/4h-chain-drag.png` });
+  await page.mouse.up();
+  await expect.poll(async () => (await shown()).active).toEqual([]);
+  // An arrow key moves them too.
+  before = await shown();
+  await pl.getByRole('slider', { name: /^Leg 3 dot/ }).focus();
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(async () => (await shown()).passes['3 from'].line).not.toBe(before.passes['3 from'].line);
+  // At this size a leg between two flybys has its plotting area and both its passes in view at once, right under the map.
+  await pl.locator('.pl-legplot-card[data-leg="2"]').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  const seen = await pl.evaluate((root) => {
+    const pane = root.querySelector('.pl-chain .pl-scroll')!.getBoundingClientRect();
+    const part = (top: number, bottom: number) => (Math.min(bottom, pane.bottom) - Math.max(top, pane.top)) / (bottom - top);
+    const leg = root.querySelector('.pl-legplot-card[data-leg="2"]')!;
+    const cv = leg.querySelector('.pl-canvas')!.getBoundingClientRect();
+    return { plot: part(cv.top + 8, cv.bottom - 36), passes: [...leg.querySelectorAll('.pl-pass-pic')].map((e) => { const r = e.getBoundingClientRect(); return part(r.top, r.bottom); }) };
+  });
+  expect(seen.passes.length).toBe(2);
+  for (const v of [seen.plot, ...seen.passes]) expect(v, JSON.stringify(seen)).toBeGreaterThan(0.85);
+  // The map is over the part that scrolls, all of it in view, wherever that is scrolled to.
+  const map = pl.locator('svg.pl-chain-map');
+  const place = (await map.boundingBox())!;
+  for (const to of ['top', 'end'] as const) {
+    const scroll = await pl.locator('.pl-chain .pl-scroll').evaluate((e, end) => { e.scrollTop = end ? e.scrollHeight : 0; const r = e.getBoundingClientRect(); return { top: r.top, height: r.height, at: e.scrollTop }; }, to === 'end');
+    if (to === 'end') expect(scroll.at).toBeGreaterThan(300);
+    expect(await map.boundingBox()).toEqual(place);
+    await expect(map).toBeInViewport({ ratio: 1 });
+    expect(scroll.top).toBeGreaterThanOrEqual(place.y + place.height - 1);
+    // A plot (its axes included) fits under it, near enough.
+    expect(scroll.height).toBeGreaterThan(0.95 * b.height);
+  }
+  expect(errors).toEqual([]);
+});
+
 test('flyby chain: drag a stop or use the arrow keys to reorder; Escape cancels; one Undo step', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await fresh(page);
@@ -528,7 +610,7 @@ test('flyby chain: drag a stop or use the arrow keys to reorder; Escape cancels;
   expect(errors).toEqual([]);
 });
 
-test('flyby chain: square plots, one stop per row and no body name cut off at every width', async ({ page }) => {
+test('flyby chain: square plots, one stop and one leg per row and no body name cut off at every width', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1000 });
   await fresh(page);
   await closeWindow(page, 'burn'); // the planner opens at the left edge, with room for the widest
@@ -562,6 +644,10 @@ test('flyby chain: square plots, one stop per row and no body name cut off at ev
         return e.getBoundingClientRect().width - need;
       }),
       stops: [...root.querySelectorAll('.pl-stop')].map((c) => { const { left, right, top, bottom } = c.getBoundingClientRect(); return { left, right, top, bottom }; }),
+      legs: [...root.querySelectorAll('.pl-legplot-card')].map((c) => { const { left, top, bottom } = c.getBoundingClientRect(); return { left, top, bottom }; }),
+      // Of each leg with two: the plot, and the passes at its start and its end.
+      passes: [...root.querySelectorAll('.pl-legplot-card')].map((c) => [c.querySelector('.pl-plot')!, ...c.querySelectorAll('.pl-pass-pic')].map((e) => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom }; })).filter((r) => r.length === 3),
+      map: root.querySelector('.pl-map')!.getBoundingClientRect().height / root.querySelector('.pl-chain')!.getBoundingClientRect().height,
       // Where each row's picker and date start.
       columns: ['.pl-stop select', '.pl-stop-date'].map((q) => new Set([...root.querySelectorAll(q)].map((c) => Math.round(c.getBoundingClientRect().left))).size),
       spill: [...root.querySelectorAll<HTMLElement>('.pl-stop, .pl-legplot-card')].filter((c) => c.scrollWidth > c.offsetWidth).length,
@@ -569,7 +655,8 @@ test('flyby chain: square plots, one stop per row and no body name cut off at ev
     expect([m.plots.length, m.pickers.length]).toEqual([7, 8]);
     for (const [w, h] of m.plots) {
       expect(Math.abs(w - h)).toBeLessThan(0.1);
-      expect(w).toBeGreaterThan(width < 460 ? 235 : 300);
+      // (At the default width it makes room for the passes beside it.)
+      expect(w).toBeGreaterThan(width < 460 ? 235 : width < 700 ? 200 : 300);
       expect(w).toBeLessThan(430);
     }
     expect(Math.min(...m.pickers)).toBeGreaterThanOrEqual(0);
@@ -579,6 +666,19 @@ test('flyby chain: square plots, one stop per row and no body name cut off at ev
       expect(s.right - s.left).toBeLessThanOrEqual(460);
       if (i > 0) expect(s.top, `${width} px wide, stop ${i + 1}`).toBeGreaterThanOrEqual(m.stops[i - 1].bottom);
     }
+    // So do the legs, with their passes beside the plot, or below it in the narrowest window.
+    expect(m.legs.length).toBe(7);
+    for (const [i, c] of m.legs.entries()) {
+      expect(c.left, `${width} px wide, leg ${i + 1}`).toBe(m.legs[0].left);
+      if (i > 0) expect(c.top, `${width} px wide, leg ${i + 1}`).toBeGreaterThanOrEqual(m.legs[i - 1].bottom);
+    }
+    expect(m.passes.length).toBe(5);
+    for (const [plot, ...passes] of m.passes) for (const p of passes) {
+      if (width >= 460) expect(p.left, `${width} px wide`).toBeGreaterThanOrEqual(plot.right);
+      else expect(p.top, `${width} px wide`).toBeGreaterThanOrEqual(plot.bottom);
+    }
+    expect(m.map).toBeGreaterThan(0.3);
+    expect(m.map).toBeLessThan(0.42);
     // (The narrowest layout puts the date on a line of its own, against the right edge.)
     if (width >= 460) expect(m.columns, `${width} px wide`).toEqual([1, 1]);
     expect(m.spill, `${width} px wide`).toBe(0);
@@ -609,9 +709,12 @@ test('flyby chain: Earth → Venus → Earth → Earth with a resonant return an
   await expect(pl.locator('.pl-legs tr[data-leg="3"]')).toContainText('1:1 resonant return', { timeout: 60_000 });
   await expect(pl.locator('svg.pl-chain-map path.pl-leg[data-kind="resonant"]')).toHaveCount(1);
   // The Earth flyby that feeds the return has a close-up with a verdict and names the resonant orbit.
-  const card = pl.locator('.pl-flyby-card[data-body="earth"]');
+  const card = pl.locator('.pl-legplot-card[data-leg="3"] .pl-flyby-card[data-body="earth"]');
   await expect(card.locator('.pl-verdict')).not.toBeEmpty();
+  await unfold(card, 'Numbers');
+  await expect(card.locator('.pl-card-res')).toBeVisible();
   await expect(card).toContainText('1:1 resonant orbit');
+  await expect(pl.locator('.pl-legplot-card[data-leg="2"] .pl-flyby-card[data-body="earth"]')).toContainText('1:1 resonant orbit');
   await expect(card).toHaveAttribute('data-verdict', /ok|powered|low|surface/);
   await pl.locator('svg.pl-chain-map').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/4c-chain-resonant.png` });
@@ -622,7 +725,11 @@ test('flyby chain: Earth → Venus → Earth → Earth with a resonant return an
   const box = (await crank.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
+  const pass = () => card.locator('polyline').getAttribute('points');
+  const wasPass = await pass();
   await page.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2, { steps: 6 });
+  // The pass that sends it there changes with it, while the slider is still held.
+  await expect.poll(pass).not.toBe(wasPass);
   await page.mouse.up();
   await expect.poll(() => pl.locator('svg.pl-chain-map path.pl-leg[data-kind="resonant"]').getAttribute('d'), { timeout: 30_000 }).not.toBe(before);
   // Half-period return: lands on the far side.
