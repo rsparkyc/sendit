@@ -113,12 +113,22 @@ pub fn replay_with_snapshots(plan: &Plan, world: &mut MissionWorld<'_>, opts: &R
     (result, out, snaps.into_inner())
 }
 
+/// An experiment, off unless asked for (#281): a drag preview in a coarser lunar field and with a looser tolerance than its
+/// plan's, which the replay after the drag corrects. Nothing is scored or saved from a preview. Every other flight calls
+/// fly_model first, which brings the whole field back.
+#[derive(Clone, Copy, Debug)]
+pub struct Rough {
+    pub degree: usize,
+    pub rtol: f64,
+}
+
 /// A drag preview: the flight from a Snapshot on, advanced a few steps at a time. It flies the edited
 /// plan's burns from the snapshot's state and step size, and restarts at each stage separation as the
 /// replay does, so its steps are the ones the full replay of the edited plan takes after the snapshot
 /// (core/tests/resume.rs). Its only event is the craft going below a body's surface or atmosphere top
 /// at the end of a step, where it stops (the full replay after the drag finds the events exactly).
 pub struct Preview {
+    rough: Option<Rough>,
     prop: Propagation,
     burns: Vec<Burn>,
     stages: Vec<crate::mission::plan::Stage>,
@@ -141,6 +151,13 @@ impl Preview {
 
     /// start, flying the plan's burns with the given execution errors (the map's error band samples the burns ahead).
     pub fn start_with(plan: &Plan, world: &mut MissionWorld<'_>, snap: &Snapshot, per_step: u32, mode: crate::mission::dispersion::Dispersion) -> Result<Preview, String> {
+        Self::start_rough(plan, world, snap, per_step, mode, None)
+    }
+
+    pub fn start_rough(plan: &Plan, world: &mut MissionWorld<'_>, snap: &Snapshot, per_step: u32, mode: crate::mission::dispersion::Dispersion, rough: Option<Rough>) -> Result<Preview, String> {
+        // Nothing to gain in the older models.
+        let rough = rough.filter(|_| plan.model >= crate::spacecraft::FINE_FIELD_MODEL);
+        let rtol = rough.map_or(plan.rtol, |r| r.rtol.max(plan.rtol));
         let burns = crate::mission::replay::plan_burns_with(plan, world.d, mode)?;
         let t1 = plan.epoch + plan.duration;
         let mut ends: Vec<f64> = Vec::new();
@@ -157,18 +174,25 @@ impl Preview {
         if !(t1 > snap.t) {
             return Err("nothing to fly after the snapshot".into());
         }
-        let opts = PropagateOptions { rtol: plan.rtol, dry_mass: snap.dry_mass };
+        let opts = PropagateOptions { rtol, dry_mass: snap.dry_mass };
         world.eph.ensure(snap.t, t1);
-        world.fm.fly_model(plan.model);
+        Self::forces(world, plan.model, rough);
         let prop = Propagation::start(&mut world.eph, &mut world.fm, &snap.y, snap.t, &burns, &opts, Some(snap.h)).map_err(|e| crate::mission::replay::propagate_message(&e))?;
         let floors = world.d.bodies.iter().enumerate().filter(|(_, b)| b.reference_radius > 0.0).map(|(i, b)| (i, b.reference_radius + b.atmosphere.max(0.0))).collect();
-        Ok(Preview { prop, burns, stages: plan.stages(), rtol: plan.rtol, model: plan.model, dry_mass: snap.dry_mass, stage: snap.stage, ends, per_step: per_step.max(1), last: snap.t, floors })
+        Ok(Preview { rough, prop, burns, stages: plan.stages(), rtol, model: plan.model, dry_mass: snap.dry_mass, stage: snap.stage, ends, per_step: per_step.max(1), last: snap.t, floors })
+    }
+
+    fn forces(world: &mut MissionWorld<'_>, model: u32, rough: Option<Rough>) {
+        world.fm.fly_model(model);
+        if let Some(r) = rough {
+            world.fm.fine_upto(r.degree);
+        }
     }
 
     /// Fly up to `max_steps` steps, appending samples (STRIDE numbers each, as replay_with_samples takes them)
     /// to `out`. Ok(true) once the preview has reached the end of the flight.
     pub fn advance(&mut self, world: &mut MissionWorld<'_>, max_steps: u64, out: &mut Vec<f64>) -> Result<bool, String> {
-        world.fm.fly_model(self.model);
+        Self::forces(world, self.model, self.rough);
         let opts = PropagateOptions { rtol: self.rtol, dry_mass: self.dry_mass };
         let per_step = self.per_step;
         let ps = per_step as f64;

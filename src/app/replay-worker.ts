@@ -67,6 +67,7 @@ import { burnsIgnited, firingBurn } from './flight';
 import { flyCut, type CutRails } from './cut';
 import { KNOWN } from './tracking';
 import { Tracker, flyEstimate } from './estimate';
+import type { RoughPreview } from './rough-preview';
 import { bandOdds, passAt, type BandPass } from './pass';
 import { AHEAD_MAX_SKIP, AHEAD_PER_STEP, BAND_RAILS, COAST_LEG, bandRuns, closestDistance, cutSamples, drawnBySteps, drawnTurn, encountersAhead, legPoints, legsFrom, outerRails, prefixKey, railShare, thinSamples, type BandLeg, type Encounter, type Spread } from './ahead';
 
@@ -86,6 +87,8 @@ type PreviewJob = Job & { burn: number };
 let pending: RunJob | null = null;
 /** Fly without burn execution errors (tests only: the 'exact' message). */
 let exact = false;
+/** Previews in a coarser field (the experiment of rough-preview.ts); null: as the replay flies. */
+let rough: RoughPreview | null = null;
 let pendingPreview: PreviewJob | null = null;
 /** The band still to fly (run id, plan, burns flown, the levels they were flown with, now, the planned flight's samples). */
 let pendingBand: { id: number; plan: MissionPlan; k: number; levels: number[]; now: number; finalT: number; center: Float64Array; encounters: Encounter[] } | null = null;
@@ -166,6 +169,7 @@ async function runPreview(job: PreviewJob): Promise<void> {
     return;
   }
   try {
+    (engine as CoreEngine).setRough(rough);
     const from = (engine as CoreEngine).previewBegin(job.plan, job.burn, fullPerStep(job.plan));
     if (from === null) {
       post({ type: 'preview-unavailable', id: job.id });
@@ -492,6 +496,8 @@ self.onmessage = (ev: MessageEvent<ToReplay>) => {
     void answerCut(m.id, m.t, m.until);
   } else if (m.type === 'exact') {
     exact = m.on;
+  } else if (m.type === 'rough') {
+    rough = m.rough;
   } else if (m.type === 'preview') {
     pendingPreview = { id: m.id, plan: m.plan, missionId: m.missionId, burn: m.burn };
     void pump();

@@ -13,6 +13,7 @@
  * Memory protocol (core/src/wasm.rs): alloc, copy bytes in, call with
  * (pointer, length), read results from exported buffers, dealloc.
  */
+import type { RoughPreview } from './rough-preview';
 import { TRACKING } from './tracking';
 import { encodePlan, type Evaluation, type MissionDefinition, type MissionPlan, type Objective, type ReplayResult } from './mission-layer';
 
@@ -50,6 +51,7 @@ interface Exports {
   engine_preview_begin(p: number, l: number): number;
   engine_preview_step(maxSteps: number): number;
   engine_set_exact(from: number): void;
+  engine_set_rough(degree: number, rtol: number): void;
   engine_set_tracking(p: number, n: number): void;
   engine_relative(body: number, t0: number, t1: number, max: number): number;
   engine_relative_ptr(): number;
@@ -276,6 +278,11 @@ export class CoreEngine {
     this.x.dealloc(p, input.length);
     if (code !== 0) return null;
     return new Float64Array(this.x.memory.buffer, this.x.engine_result_ptr(), 1)[0];
+  }
+
+  /** The drag preview's experiment (rough-preview.ts): later previews fly a coarser lunar field and tolerance. Null: as the replay flies (the default). */
+  setRough(r: RoughPreview | null): void {
+    this.x.engine_set_rough(r?.degree ?? 0, r?.rtol ?? 0);
   }
 
   /**

@@ -70,6 +70,8 @@ struct Degree {
 
 pub struct FineField {
     pub degree: usize,
+    /// Degrees above this are left out for now (the drag preview's experiment, mission/engine.rs Rough); else `degree`.
+    pub upto: usize,
     radius: f64,
     /// Index n; 0 and 1 hold no coefficients.
     degrees: Vec<Degree>,
@@ -146,13 +148,13 @@ impl FineField {
             }
         }
         let z = || vec![0.0; degree + 1 + L];
-        FineField { degree, radius: spec.radius, degrees, blocks, lead: z(), w: z(), pc: z(), ps: z(), nc: z(), ns: z(), qc: z(), qs: z() }
+        FineField { degree, upto: degree, radius: spec.radius, degrees, blocks, lead: z(), w: z(), pc: z(), ps: z(), nc: z(), ns: z(), qc: z(), qs: z() }
     }
 
     /// The highest degree in use at distance squared r2 (below 2: none).
     #[inline]
     pub fn degree_at(&self, r2: f64) -> usize {
-        let mut n = self.degree;
+        let mut n = self.upto;
         while n >= 2 && r2 >= self.degrees[n].r_out2 {
             n -= 1;
         }

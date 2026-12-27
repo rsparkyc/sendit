@@ -343,7 +343,17 @@ impl ForceModel {
     /// The forces of a physics model: its plans fly with them from here on (until the next call).
     pub fn fly_model(&mut self, model: u32) {
         self.fine_on = model >= FINE_FIELD_MODEL;
+        if let Some((_, f)) = &mut self.fine {
+            f.upto = f.degree;
+        }
         assert!(!self.fine_on || self.fine.is_some(), "physics model {model} needs the finer lunar field (data.rs ephemeris)");
+    }
+
+    /// Leave out the finer field's degrees above `degree` until the next fly_model.
+    pub fn fine_upto(&mut self, degree: usize) {
+        if let Some((_, f)) = &mut self.fine {
+            f.upto = f.degree.min(degree.max(2));
+        }
     }
 
     pub fn point_masses(gm: &[f64]) -> Self {

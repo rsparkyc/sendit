@@ -385,6 +385,8 @@ struct Engine {
     exact_from: Option<usize>,
     /// engine_set_tracking: they, and the flights ahead of now, fly the flown burns as tracking makes them out.
     tracking: Option<crate::mission::dispersion::Tracking>,
+    /// engine_set_rough.
+    rough: Option<crate::mission::engine::Rough>,
     /// engine_relative's result.
     rel: Vec<f64>,
 }
@@ -402,7 +404,7 @@ pub extern "C" fn engine_new() -> u32 {
     let asset = file("checkpoints-1950-2100.bin");
     match crate::data::ephemeris(&w, asset.as_deref(), Some(&d.checkpoint_version)) {
         Ok((eph, fm)) => {
-            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d), result: [0.0; 10], snaps: Vec::new(), snap_starts: Vec::new(), preview: None, start_snap: None, exact_from: None, tracking: None, rel: Vec::new() }));
+            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d), result: [0.0; 10], snaps: Vec::new(), snap_starts: Vec::new(), preview: None, start_snap: None, exact_from: None, tracking: None, rough: None, rel: Vec::new() }));
             0
         }
         Err(m) => {
@@ -553,7 +555,7 @@ pub extern "C" fn engine_preview_begin(ptr: *const u8, len: usize) -> u32 {
         let Some(&base) = en.snap_starts.get(k) else { return 2 };
         let limit = (p.epoch + b.start).min(base);
         let Some(snap) = en.snaps.iter().rev().find(|s| s.t < limit).copied() else { return 2 };
-        match crate::mission::engine::Preview::start_with(&p, &mut en.world, &snap, per_step, crate::mission::dispersion::Dispersion::of(en.exact_from, en.tracking.as_ref())) {
+        match crate::mission::engine::Preview::start_rough(&p, &mut en.world, &snap, per_step, crate::mission::dispersion::Dispersion::of(en.exact_from, en.tracking.as_ref()), en.rough) {
             Ok(pv) => {
                 en.preview = Some(pv);
                 en.result[0] = snap.t;
@@ -602,6 +604,13 @@ pub extern "C" fn engine_preview_step(max_steps: u32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn engine_set_exact(from: i32) {
     ENGINE.with(|e| e.borrow_mut().as_mut().expect("engine_new first").exact_from = usize::try_from(from).ok())
+}
+
+/// The drag preview's experiment (mission/engine.rs Rough), off by default: later previews of plans of physics model 6 fly
+/// the Moon's field to `degree` only, at a relative tolerance of `rtol` (or the plan's, if looser). Degree 0: off.
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_set_rough(degree: u32, rtol: f64) {
+    ENGINE.with(|e| e.borrow_mut().as_mut().expect("engine_new first").rough = (degree > 0).then_some(crate::mission::engine::Rough { degree: degree as usize, rtol }))
 }
 
 /// Display and planning aids only (issue #206): engine_replay_full, the drag preview and engine_ahead fly the flown

@@ -107,6 +107,27 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
     expect((await fly(FINE.LOW, 5)).digest).toBe(old.digest);
   }, 60_000);
 
+  it('a drag preview in a coarser field (rough-preview.ts) is only that: the next preview and replay fly the whole field', () => {
+    const plan = { ...makePlan({ ...FINE.LOW, data: WORLD_FINGERPRINT }), model: FINE.MODEL };
+    const digest = engine!.replayFull(plan, 'sandbox', null, 1).result.digest;
+    const end = () => {
+      expect(engine!.previewBegin(plan, 0, 1)).not.toBeNull();
+      let last: number[] = [], r;
+      do { r = engine!.previewStep(50)!; if (r.samples.length) last = [...r.samples.slice(-8)]; } while (!r.done);
+      return last;
+    };
+    const whole = end();
+    engine!.setRough({ degree: 20, rtol: 0 });
+    const rough = end();
+    engine!.setRough(null);
+    expect(rough[0]).toBe(whole[0]);
+    const off = Math.hypot(rough[1] - whole[1], rough[2] - whole[2], rough[3] - whole[3]);
+    expect(off).toBeGreaterThan(1);
+    expect(off).toBeLessThan(20e3);
+    expect(end()).toEqual(whole);
+    expect(engine!.replayFull(plan, 'sandbox', null, 1).result.digest).toBe(digest);
+  });
+
   it('a model-3 plan with its hashes as seeds is the same flight in model 4, bit for bit (test/helpers/hash-seeds.ts)', () => {
     let n = 0;
     for (const [id, sites] of Object.entries(SOLUTIONS_MODEL3)) {
