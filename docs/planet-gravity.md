@@ -71,6 +71,8 @@ At 300 km, sooner:
   196 and 0.03, 27 and 0.33, 34 and 0; at 20,200 km (GPS), 1.0, 12, 5.3 and 2.9, and now 0.
 - **Venus at 200 km** is inside the game's atmosphere; no flight stays there.
 
+The tables come from `core/examples/planets.rs`, and the step costs under "Time" from it, `fieldbench.rs` and `worst.rs` beside it; they are in the tree at commit c19998a and were removed after it.
+
 ## Time
 
 A month's scored replay with its results as JSON, SIMD module in Node, ms, least of 9 (Apple M2 Max, 1-minute load 5 to 10). "First model 6" is before far bodies were taken together, "then" after it.
