@@ -67,7 +67,7 @@ numbers. Do not copy its files.
 ### What we leave out at first
 
 **Wanted:** no reputation in the first version; it can come later. No bonuses from leaders for now either. RP-1's
-"confidence" goes with reputation, since it is earned from it.
+"confidence" is left out too (proposed), since it comes largely from reputation.
 
 **Proposed:** without them, the pressure comes from money and time. A program pays its budget over its planned years
 and then stops, and it holds its slot until its required contracts are done. Finishing early frees the slot
