@@ -68,6 +68,17 @@ async function sameKeys(page: Page, name: string): Promise<void> {
   await page.keyboard.press('Shift+ArrowDown');
   await expect.poll(read, `${name}: and back`).toBeCloseTo(t, 5);
   await expect(i).toHaveValue(text);
+  // The wheel: a notch is a step while the field has the focus, and nothing without it.
+  await i.hover();
+  await page.mouse.wheel(0, -120);
+  await expect.poll(read, `${name}: the wheel, up`).toBeCloseTo(t + DAY, 5);
+  await page.mouse.wheel(0, 120);
+  await expect.poll(read, `${name}: the wheel, down`).toBeCloseTo(t, 5);
+  await i.blur();
+  await page.mouse.wheel(0, -120);
+  await page.waitForTimeout(150);
+  expect(await read(), `${name}: the wheel without the focus`).toBeCloseTo(t, 5);
+  await i.focus();
   // Junk says so; the first Escape takes it back.
   await i.fill('soon');
   await page.keyboard.press('Enter');
@@ -160,7 +171,14 @@ test('the flight’s length: what is not shown is kept, a held button, a drag an
   await i.press('Enter');
   expect(await flight(page)).toBe(3 * DAY);
   expect(await undos(page)).toBe(n + 3);
-  // The jumps. Sandbox has no maximum to go to.
+  // Sandbox: no mission maximum, only the longest a plan can be.
+  await expect(page.locator('.dur-note')).toHaveText('Sandbox: up to 40 years (long flights take longer to replay).');
+  await i.fill('20000');
+  await i.press('Enter');
+  expect(await flight(page)).toBe(40 * 365.25 * DAY);
+  await i.fill('3');
+  await i.press('Enter');
+  // The jumps.
   n = await undos(page);
   await page.getByRole('button', { name: 'Double the flight duration' }).click();
   expect(await flight(page)).toBe(6 * DAY);

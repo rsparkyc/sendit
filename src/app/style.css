@@ -278,6 +278,12 @@ dialog { color: var(--fg); background: var(--panel-solid); border: 1px solid var
 dialog::backdrop { background: rgba(0,0,0,0.6); }
 dialog h2 { margin: 0 0 8px; font-size: 16px; }
 dialog h3 { margin: 8px 0 4px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+/* A question or a link to copy (ask-dialog.ts). */
+dialog.ask { width: min(420px, calc(100vw - 24px)); overflow-wrap: anywhere; }
+dialog.ask:focus { outline: none; }
+.ask p { margin: 0; }
+.ask .ask-note { margin-top: 6px; font-size: var(--fs-text); color: var(--text-2); }
+.ask-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: 14px; }
 /* Shortcuts and gestures (keys-dialog.ts): fixed header, a body that scrolls, sized to the viewport. */
 dialog.keys { box-sizing: border-box; width: min(980px, calc(100vw - 24px)); max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); padding: 0; overflow: hidden; flex-direction: column; z-index: 1000; }
 dialog.keys[open] { display: flex; }
