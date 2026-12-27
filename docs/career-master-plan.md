@@ -75,6 +75,50 @@ science becomes a reason to plan a better trajectory.
 **Against grinding:** reward new conditions, not repetition. A tenth identical reentry teaches little; a
 faster one teaches a lot.
 
+### Knowledge of the worlds
+
+**Wanted:** some unlocks are better predictions. Doing a gravity scan from orbit improves the gravity model your
+predictions use for that body. Perhaps the same for radiation and similar things.
+
+**Proposed:** two kinds of progress, both paid for with science:
+
+- **Technology** changes what you can build. It applies everywhere.
+- **Knowledge** changes how well you can predict. It belongs to one body.
+
+**The real physics never changes.** The craft always flies the full field. Only the prediction uses what you know so
+far, with a band for what you do not. So a scan does not make an orbit safer; it shows you whether it was.
+
+The Moon shows why it matters. In the measurements of #281 (24 orbits at 100 km, 180 days, a standalone
+simulation), a degree 4 field predicts no impacts and a degree 50 field predicts 16. An early career would plan
+a low orbit that looks stable and watch it drift toward the ground.
+
+How a scan could work:
+
+- **Lower orbits see finer detail.** As a rule of thumb, degree n needs an altitude of about pi x radius / n: some
+  270 km for degree 20 and 110 km for degree 50 at the Moon. The best data comes from the orbits you can
+  trust least.
+- **Coverage counts.** A near-polar orbit passes over the whole body as it turns; an equatorial one sees a strip.
+- **A flyby** gives only the coarsest terms.
+- **The far side** cannot be tracked from Earth. It needs a relay or two craft flying together, as GRAIL did: a
+  later technology and a reason to fly several ships.
+
+What exists to build on:
+
+- Physics model 6 (#281, PR #285) flies the Moon to degree 50 and draws drag previews with degree 20. A career
+  would choose the prediction's degree by what is known.
+- Tracking (`src/app/tracking.ts`) already keeps the true flight apart from the estimate shown to the player.
+
+The same pattern elsewhere:
+
+| Unknown | Learned by | Knowing it gives | The matching technology |
+| --- | --- | --- | --- |
+| Gravity field | Low, near-polar orbits | Trustworthy low orbits, fewer trims | Trackers, paired craft |
+| Radiation belts | Flying through them with a detector | Routes with less dose, thinner shielding margins | Shielding, hardened electronics |
+| Upper atmosphere | Low passes, entry probes | Aerobraking and entry you can plan | Heat shields |
+| Terrain | Imaging and radar from orbit | Safe landing sites | Landing radar |
+
+This is also how safety factors shrink: what you have not measured, you pay for in margin.
+
 ### The tech tree
 
 **Wanted:** better technology makes a part stronger for the same mass, the same price, or both.
@@ -239,6 +283,15 @@ Steps 1 and 2 do not depend on each other. Step 2 is the shortest path to career
   the atmosphere. Is a simple computed reentry good enough at first?
 - **Q12. Comms, power and radiation.** None of these are modeled. How simple can each be and still matter?
 - **Q13. Failures.** Do parts fail at random, and does testing make them reliable, as in RP-1?
+
+- **Q23. Showing what is unknown.** The band must be honest without giving the answer away. For gravity, the typical
+  size of unmeasured terms is known from a power law (Kaula's rule), so it could be drawn from that.
+- **Q24. How a gravity model improves.** In steps by degree, or gradually and region by region? Steps are far
+  simpler and cheaper to compute.
+- **Q25. Starting knowledge.** What does a 1950s career know about each body? Earth's own field was barely known
+  before the first satellites.
+- **Q26. Knowledge and rewinding.** With free rewinds you can fly on, see the impact and go back. Is that fine in the
+  easy setting?
 
 **Part editor and structures**
 
