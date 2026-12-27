@@ -19,9 +19,10 @@
  *    a time and the latest settings win: "Use this chain" and the pass sides
  *    offered elsewhere come from it.
  *
- * The budget is a single total (departure + flyby periapsis burns + arrival):
- * the chain's Δv is one sum, and a total trades naturally between burns. The
- * plots outline the dates within it, and "Snap to budget" moves to the nearest.
+ * The budget is a single total (departure + the flybys' v∞ changes in full +
+ * arrival, "Whole chain" in the tab): the chain's Δv is one sum, and a total
+ * trades naturally between burns. The plots outline the dates within it, and
+ * "Snap to budget" moves to the nearest.
  */
 import { cellAt, CHAIN_SPAN, chainFloor, chainPicture, cheapestInView, LEG_SPAN, NX, plotWindow, slideWindow, windowFor, windowView, type ColorMode, type PlotStyle, type Zoom } from './chain-plot';
 import { PLOT_HELP, PLOT_KEY, PorkchopPlot, type Landing, type PlotDot, type Preview } from './porkchop-plot';
@@ -35,6 +36,7 @@ import { legReference, MIN_TOF_DAYS, nextDate, semiMajorAxis, tofRange, verdict,
 import { assetChunkRange, BODIES, BODY_DATA, type Ephemeris } from './physics';
 import { ChainSolver, dayTime, dropBadResonances, GridJob, lineFlyby, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ChainResult, type ChainSpec, type GridWindow, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes } from './planning-layer';
 import type { FromPlanner } from './protocol';
+import { fmtDv } from './numfmt';
 import { stopDrag } from './stop-drag';
 import { DurationField } from './duration-field';
 import { DAY } from './time';
@@ -88,7 +90,7 @@ const SETTLE_MS = 150;
 const KEY_DAYS = [1, 10] as const;
 const MAX_UNDO = 100;
 /**
- * The tab's size, px, from which the results are beside the map: wide enough for their widest table (the flybys) and a
+ * The tab's size, px, from which the results are beside the map: wide enough for their widest table (the legs) and a
  * map of a useful size, and higher than where the map scrolls with the rest (planner.css, the lowest windows).
  */
 const BESIDE_W = 980;
@@ -280,7 +282,7 @@ export class ChainEditor {
     this.renderStops();
     this.renderKey();
     this.settings.append(
-      el('label', { className: 'pl-field' }, el('span', { textContent: 'Δv budget (total of all burns)' }), el('div', { className: 'pl-slider-row' }, this.budget, this.budgetOut)),
+      el('label', { className: 'pl-field' }, el('span', { textContent: 'Δv budget (whole chain)' }), el('div', { className: 'pl-slider-row' }, this.budget, this.budgetOut)),
       el('div', { className: 'pl-row' }, mode.box, zoom.box),
       el('div', { className: 'pl-days' }, this.win.root, el('div', { className: 'hint', textContent: 'Either way of the departure date, and of the Hohmann flight time of each leg' })),
       el('div', { className: 'pl-row' },
@@ -1192,7 +1194,7 @@ export class ChainEditor {
     const seq = this.stops.map((s) => s.id);
     this.map.update(known && { seq, names: seq.map(nameOf), times: known.times, states: known.states, result: known, muSun: SUN.gm }, this.active, why);
     for (const [i, p] of this.passes) p.update(known, t[i], why);
-    const html = `<b>Leave ${esc(nameOf(seq[0]))}, ${fmtDay(t[0])}</b><div>${!known ? esc(why) : Number.isFinite(known.c3) ? `C3 ${(known.c3 / 1e6).toFixed(1)} km²/s², ${kms(known.departureDv)} from the parking orbit` : `<span class="bad">${esc(known.legs[0]?.note ?? 'No transfer for these dates')}</span>`}</div>`;
+    const html = `<b>Leave ${esc(nameOf(seq[0]))}, ${fmtDay(t[0])}</b><div>${!known ? esc(why) : Number.isFinite(known.c3) ? `C3 ${(known.c3 / 1e6).toFixed(1)} km²/s², ${fmtDv(known.departureDv)} from the parking orbit` : `<span class="bad">${esc(known.legs[0]?.note ?? 'No transfer for these dates')}</span>`}</div>`;
     if (this.launch.dataset.html !== html) this.launch.innerHTML = this.launch.dataset.html = html;
   }
 

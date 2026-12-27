@@ -7,8 +7,9 @@
 import { el, esc } from './dom';
 import { chainExtent, chainScene, chainSvg, flybySvg, maxTurn, passExtent, solved, verdict, VERDICT_COLOR, VERDICT_TEXT, type ChainPicture, type SceneMemo } from './flyby-view';
 import { keptFold } from './folds';
+import { fmtFlybyChange, fmtFlybyDv } from './numfmt';
 import { foldNote } from './planner-widgets';
-import type { ChainResult } from './planning-layer';
+import type { ChainResult, FlybyReport } from './planning-layer';
 import { fmtDay } from './timefmt';
 import { fromSurface } from './units';
 
@@ -81,6 +82,29 @@ export class ChainMap {
   }
 }
 
+/** What a (solved) flyby takes, in words under its picture and as the rows of its numbers fold. The table of the burns has the same names and figures (chain-results.ts). */
+export function passText(f: FlybyReport, mu: number): { text: string; numbers: string; note: string } {
+  const v = verdict(f);
+  const burn = fmtFlybyDv(f.periapsisDv);
+  const alt = Number.isFinite(f.rpPowered) ? fromSurface(f.rpPowered - f.radius, f.body) : '—';
+  const passes = f.rpPowered >= FAR ? 'Passes very far out' : `Passes at ${alt}`;
+  const turn = `${(f.turnAngle * DEG).toFixed(1)}°`;
+  const most = `${(maxTurn(f.vInfInMag, mu, f.minRadius) * DEG).toFixed(1)}°`;
+  const row = (what: string, value: string) => `<dt>${what}</dt><dd>${esc(value)}</dd>`;
+  return {
+    text: `<div class="pl-verdict" style="color:${VERDICT_COLOR[v]}">${esc(VERDICT_TEXT[v])}${v === 'powered' ? ` of ${burn}` : ''}</div>` +
+      `<div>${esc(passes)}${v === 'low' || v === 'surface' ? `, periapsis burn ${burn}` : ''}</div>` +
+      `<div>v∞ ${(f.vInfInMag / 1e3).toFixed(2)} in, ${(f.vInfOutMag / 1e3).toFixed(2)} km/s out</div>`,
+    numbers: row('Closest approach (altitude)', alt) +
+      row('Lowest safe altitude', fromSurface(f.minRadius - f.radius, f.body)) +
+      row('Turn needed', turn) +
+      row('Most turn a free flyby gives at the lowest safe altitude', most) +
+      row('v∞ change (out − in)', fmtFlybyChange(f.mismatch)) +
+      row('Periapsis burn that makes it', burn),
+    note: `turn ${turn}, max ${most}`,
+  };
+}
+
 /** One place the close-up of a flyby is shown: the row of the leg that ends or starts there. */
 interface PassCard {
   root: HTMLElement;
@@ -138,24 +162,9 @@ export class PassView {
       return;
     }
     this.ext = passExtent(f, this.ext).ext;
-    const v = verdict(f);
-    const burn = `${f.periapsisDv < 10 ? f.periapsisDv.toFixed(1) : f.periapsisDv.toFixed(0)} m/s`;
-    const alt = Number.isFinite(f.rpPowered) ? fromSurface(f.rpPowered - f.radius, f.body) : '—';
-    const passes = f.rpPowered >= FAR ? 'Passes very far out' : `Passes at ${alt}`;
-    const text = `<div class="pl-verdict" style="color:${VERDICT_COLOR[v]}">${esc(VERDICT_TEXT[v])}${v === 'powered' ? ` of ${burn}` : ''}</div>` +
-      `<div>${esc(passes)}${v === 'low' || v === 'surface' ? `, burn ${burn}` : ''}</div>` +
-      `<div>v∞ ${(f.vInfInMag / 1e3).toFixed(2)} in, ${(f.vInfOutMag / 1e3).toFixed(2)} km/s out</div>`;
-    const turn = `${(f.turnAngle * DEG).toFixed(1)}°`;
-    const most = `${(maxTurn(f.vInfInMag, this.mu, f.minRadius) * DEG).toFixed(1)}°`;
-    const row = (what: string, value: string) => `<dt>${what}</dt><dd>${esc(value)}</dd>`;
-    const numbers = row('Closest approach (altitude)', alt) +
-      row('Lowest safe altitude', fromSurface(f.minRadius - f.radius, f.body)) +
-      row('Turn needed', turn) +
-      row('Most turn a free flyby gives at the lowest safe altitude', most) +
-      row('Speed mismatch (v∞ out − in)', `${f.mismatch.toFixed(0)} m/s`) +
-      row('Periapsis burn (powered flyby)', burn) +
-      (res ? `<div class="hint pl-card-res">Sends the spacecraft on ${esc(res.ratio === 'half' ? 'a half-period return' : `a ${res.ratio} resonant orbit`)}: v∞ turned to pump ${(res.pump * DEG).toFixed(1)}°, crank ${(res.crank * DEG).toFixed(0)}°.</div>` : '');
-    this.show(v, day, svg, text, numbers, `turn ${turn}, max ${most}`);
+    const { text, numbers, note } = passText(f, this.mu);
+    const sends = res ? `<div class="hint pl-card-res">Sends the spacecraft on ${esc(res.ratio === 'half' ? 'a half-period return' : `a ${res.ratio} resonant orbit`)}: v∞ turned to pump ${(res.pump * DEG).toFixed(1)}°, crank ${(res.crank * DEG).toFixed(0)}°.</div>` : '';
+    this.show(verdict(f), day, svg, text, numbers + sends, note);
   }
 
   /** Whose text it is: shown where that is not right by the picture (planner.css .pl-passes.two). */

@@ -791,7 +791,7 @@ const timeline = new Timeline(store, {
   },
   selectSeparation: (j) => { const p = store.get().plan; const sp = p.separations?.[j]; store.set({ selectedSeparation: j, selectedNode: null, ...(sp ? { t: p.epoch + sp.time, paused: true, loadingTarget: p.epoch + sp.time } : {}) }); },
   openBurn: () => layout.openWindow('burn'),
-});
+}, editor);
 layout.bottom.prepend(timeline.root);
 // Above the timeline: the orbit at the cursor as one line, and the map legend.
 const clockBar = new ClockBar(store, {

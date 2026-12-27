@@ -62,6 +62,9 @@ export function inclinationAt(body: string, t: number, rel: readonly number[]): 
   return osculating(BODIES[i].gm, rel, planeBasis([ROT[2], ROT[5], ROT[8]])).incDeg;
 }
 
+/** How a flight ended, in words, when it is not by flying its whole length. */
+export const endWords = (outcome: string): string => (outcome === 'impact' ? 'Impact' : outcome === 'atmosphere' ? 'Atmospheric entry' : outcome.replace(/-/g, ' '));
+
 const stretches = new WeakMap<ReplayView, ReturnType<typeof stretchOf>>();
 /** Revolutions (to 0.1, rounded down, at most all of them) held by now of the orbit that will meet the mission's orbit goal; null: not begun, or it is not met. */
 export function heldSoFar(s: AppState): number | null {
@@ -145,7 +148,7 @@ export function statusOf(s: AppState, bodyName: (id: string) => string, orbitNow
   const over = flightOver(s, r);
   // The clock is at the end and the flight as it really went is on its way from the worker.
   if (over && !allKnown(r.tracking)) return { tone: 'busy', icon: '…', text: 'Replaying', key };
-  const end = out === 'impact' ? 'Impact' : out === 'atmosphere' ? 'Atmospheric entry' : out.replace(/-/g, ' ');
+  const end = endWords(out);
   // (An invalid or refused plan is not a projection.)
   if (bad) return { tone: 'fail', icon: '✗', text: over || out === 'invalid-plan' || out === 'version-mismatch' ? end : `Projected: ${end.toLowerCase()}`, key };
   if (m?.def && ev) {
