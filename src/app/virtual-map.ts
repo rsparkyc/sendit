@@ -102,6 +102,9 @@ interface Held {
   before: { orbit: VirtualOrbit; swapped: boolean };
 }
 
+/** What has the keys before the orbit does: a modal, a popover, the end of the flight being dragged (flight-end.ts). */
+const BUSY = 'dialog[open], [popover]:popover-open, .tl-end.dragging';
+
 export class VirtualOrbitMap {
   private motion: Motion | null = null;
   target: TrackedTarget | null = null;
@@ -331,7 +334,7 @@ export class VirtualOrbitMap {
 
   private key(e: KeyboardEvent): void {
     // (Not being shaped, there is only its place over the ground to have dragged.)
-    if (!(this.editing || this.held || (this.showing && this.steps.length)) || (e.target as HTMLElement).closest?.('input, select, textarea') || document.querySelector('dialog[open]')) return;
+    if (!(this.editing || this.held || (this.showing && this.steps.length)) || (e.target as HTMLElement).closest?.('input, select, textarea') || document.querySelector(BUSY)) return;
     const undo = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z';
     if (e.key === 'Escape' && (this.held || this.editing)) {
       if (this.held) this.drop(false);

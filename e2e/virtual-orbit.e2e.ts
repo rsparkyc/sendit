@@ -4,7 +4,7 @@
  */
 import { expect, test, type Page } from './test';
 import { frames, settleCamera } from './view';
-import { allWindows, openWindow, unfold, windowOf } from './windows';
+import { allWindows, flightEnd, openFlightLength, openWindow, unfold, windowOf } from './windows';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/virtual-orbit';
@@ -189,6 +189,29 @@ test('the camera and a burn drag as before while the virtual orbit is being shap
   // No handle is under the gizmo's.
   const spots = await page.evaluate(() => (window as any).sendit.gizmoSpots() as { x: number; y: number }[]);
   for (const h of await handles(page)) for (const s of spots) expect(Math.hypot(h.x - s.x, h.y - s.y), `${h.role} and the gizmo`).toBeGreaterThan(15);
+});
+
+test('Escape while the flight end is dragged, or its popover is open, is theirs: the shaping goes on', async ({ page }) => {
+  test.setTimeout(120_000);
+  await made(page);
+  const editing = () => page.evaluate(() => (window as any).sendit.virtual.editing), length = () => page.evaluate(() => (window as any).sendit.store.get().plan.duration);
+  expect(await editing()).toBe(true);
+  const was = await length(), b = (await flightEnd(page).boundingBox())!;
+  await page.mouse.move(b.x + 20, b.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(b.x - 160, b.y + 10, { steps: 6 });
+  await expect(flightEnd(page)).toHaveClass(/dragging/);
+  await page.keyboard.press('Escape');
+  await expect(flightEnd(page)).not.toHaveClass(/dragging/);
+  await page.mouse.up();
+  expect([await editing(), await length()]).toEqual([true, was]);
+  const pop = await openFlightLength(page);
+  await pop.getByRole('button', { name: 'Double the flight length' }).focus();
+  await page.keyboard.press('Escape');
+  await expect(pop).toHaveCount(0);
+  expect(await editing()).toBe(true);
+  await page.keyboard.press('Escape');
+  expect(await editing()).toBe(false);
 });
 
 test('a drag does no work on the whole flight: nothing flown, no passes looked for until it is let go', async ({ page }) => {
