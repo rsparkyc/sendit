@@ -68,7 +68,7 @@ export function explainError(e: ErrorLike): Explained {
     case 'invalid-plan':
       return { title: 'The plan could not be flown', text: e.message, items: [], action: 'fix' };
     case 'replay-limit':
-      return { title: 'Flight too long to verify', text: 'This flight needs more integrator steps or events than the leaderboard allows. A shorter flight duration usually fixes it.', items: [], action: 'fix' };
+      return { title: 'Flight too long to verify', text: 'This flight needs more integrator steps or events than the leaderboard allows. A shorter flight length usually fixes it.', items: [], action: 'fix' };
     case 'rate-limited':
       return { title: 'Too many submissions', text: `Please wait ${secs(e.retryAfter)} before submitting again.`, items: [], action: 'wait' };
     case 'replay-timeout':

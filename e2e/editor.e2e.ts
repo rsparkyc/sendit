@@ -7,7 +7,7 @@
  * interplanetary coast and printed.
  */
 import { expect, test, type Page } from './test';
-import { openWindow, reveal } from './windows';
+import { openWindow, reveal, setFlightLength } from './windows';
 import { clickableTrajectoryPoint } from './view';
 import { flyGeo, solveGeo } from './geo';
 import { CAMPAIGN } from '../src/mission/campaign';
@@ -376,7 +376,7 @@ test('2-year interplanetary coast: edit-to-redraw latency', async ({ page }) => 
   await (await reveal(page, 'select[title="Body the orbit is about"]')).selectOption('sun');
   await enter(page, 'input[title="Periapsis altitude, km"]', '148900000');
   await enter(page, 'input[title="Apoapsis altitude, km"]', '228000000');
-  await enter(page, 'input[title^="Flight duration"]', '730');
+  await setFlightLength(page, '730');
   let s = await settled(page);
   await openWindow(page, 'burn');
   await page.getByRole('button', { name: '+ Node at cursor' }).click();
