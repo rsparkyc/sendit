@@ -374,8 +374,22 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
     for (const k of legs) await expect(pl.locator(`.pl-legplot-card[data-leg="${k}"] .pl-flyby-card[data-body="${body}"] svg.pl-flyby-svg polyline`)).toHaveCount(1);
   }
   await expect(pl.locator('.pl-flyby-card .pl-verdict').first()).not.toBeEmpty();
-  await expect(pl.locator('.pl-burns')).toContainText('Total');
+  // The burns: a flyby's burn at periapsis is the close-up's, beside the v∞ change it makes, and the column adds up to its total.
+  const burns = pl.locator('.pl-burns tr');
+  await expect(burns.first()).toHaveText('BurnΔvv∞v∞ change');
+  const dv = (await burns.locator('td:nth-child(2)').allTextContents()).map((s) => Number(s.replace(/,| m\/s/g, '')));
+  expect(dv).toHaveLength(6);
+  expect(dv[4]).toBe(Math.round(dv[0] + dv[1] + dv[2] + dv[3]));
+  expect(dv[5]).toBeGreaterThanOrEqual(dv[4] - 2);
+  for (const [i, body] of [[2, 'venus'], [3, 'mars']] as const) {
+    const [burn, vInf, change] = await burns.nth(i).locator('td').allTextContents().then((t) => t.slice(1));
+    const shown = pl.locator(`.pl-flyby-card[data-body="${body}"] .pl-kv`).first().locator('dd');
+    expect((await shown.allTextContents()).slice(-2)).toEqual([change, burn]);
+    await expect(pl.locator(`.pl-flyby-card[data-body="${body}"]`).first()).toContainText(`v∞ ${vInf.replace(' →', ' in,')} out`);
+  }
   await page.screenshot({ path: `${SHOTS}/4-chain.png` });
+  // The arrival's v∞ is the summary's.
+  await expect(pl.locator('.pl-chain .pl-ends')).toContainText(`arrival v∞ ${await burns.nth(4).locator('td').nth(2).textContent()}`);
   // Legs start at their Hohmann time.
   await expect(pl.locator('.pl-leg-info').first()).toContainText(/(\d+) days \(Hohmann \1 d\)/);
   const dates = () => Promise.all([1, 2, 3, 4].map(async (i) => Date.parse(await pl.locator(`input[aria-label="Stop ${i} date"]`).inputValue()) / 86400e3));
@@ -566,6 +580,7 @@ test('flyby chain: in a wide window the results are beside a square map, live an
     return {
       tab: box('.pl-chain'), map: box('.pl-map'), results: box('.pl-chain-result'), scroll: box('.pl-chain .pl-scroll'), plot: box('.pl-legplots .pl-plot'),
       last: Math.max(...[...res.querySelectorAll('.pl-table')].map((t) => t.getBoundingClientRect().bottom)),
+      notes: res.querySelector('summary')!.getBoundingClientRect().bottom,
       heads: [...res.querySelectorAll('th')].map((c) => { const { left, top } = c.getBoundingClientRect(); return [Math.round(left), Math.round(top)]; }),
       labels: [...root.querySelectorAll('.pl-map text')].map((t) => { const { left, top, right, bottom } = t.getBoundingClientRect(); return { left, top, right, bottom }; }),
       pinned: !res.closest('.pl-scroll'), count: root.querySelectorAll('.pl-chain-result').length, over: res.scrollWidth - res.clientWidth,
@@ -573,7 +588,7 @@ test('flyby chain: in a wide window the results are beside a square map, live an
     };
   });
   const scrollTo = (top: number) => pl.locator('.pl-chain .pl-scroll').evaluate((e, y) => { e.scrollTop = y; }, top);
-  for (const width of [990, 1387, 1500]) {
+  for (const width of [990, 1310, 1387, 1500]) {
     await size(width);
     const m = await at();
     expect(m.pinned, `${width}`).toBe(true);
@@ -583,7 +598,8 @@ test('flyby chain: in a wide window the results are beside a square map, live an
     expect(m.results.left).toBeGreaterThanOrEqual(m.map.right - 0.5);
     expect(Math.abs(m.results.right - m.tab.right)).toBeLessThan(1);
     expect(Math.abs(m.results.top - m.map.top)).toBeLessThan(1);
-    // Every table in view, without scrolling the results either way.
+    // Every table in view, and the notes' line, without scrolling the results either way.
+    expect(m.notes, `${width}`).toBeLessThanOrEqual(m.results.bottom);
     expect(m.last, `${width}`).toBeLessThanOrEqual(m.results.bottom);
     expect(m.over, `${width}`).toBeLessThanOrEqual(0);
     // The map's labels are inside it: the stops' and the legs' among them.
@@ -607,7 +623,9 @@ test('flyby chain: in a wide window the results are beside a square map, live an
   const was = await still();
   const b = (await cv.boundingBox())!;
   const [x, y] = (await cv.getAttribute('data-dot'))!.split(',').map(Number);
-  const total = pl.locator('.pl-total td').last();
+  // (The whole chain in the table, m/s, is the line under the plots, km/s.)
+  const total = pl.locator('.pl-in-full td').nth(1);
+  const mps = (s: string | null) => Number(s!.replace(/[^\d.]/g, ''));
   const dates = () => pl.locator('.pl-stop .ui-time input').evaluateAll((es) => es.map((e) => (e as HTMLInputElement).value));
   const legDates = pl.locator('.pl-legs tr[data-leg] td:nth-child(3)');
   await page.mouse.move(b.x + x, b.y + y);
@@ -619,7 +637,7 @@ test('flyby chain: in a wide window the results are beside a square map, live an
     before = await total.textContent();
     const d = await dates();
     await expect(legDates).toHaveText([`${d[0]} → ${d[1]}`, `${d[1]} → ${d[2]}`]);
-    await expect(pl.locator('.pl-chain-sum b').first()).toHaveText(before!);
+    expect(Math.abs(mps(await pl.locator('.pl-chain-sum b').first().textContent()) * 1e3 - mps(before))).toBeLessThan(6);
     expect(await still()).toEqual(was);
   }
   // The window made narrow and wide again meanwhile: the drag goes on.
@@ -815,6 +833,22 @@ test('flyby chain: Earth → Venus → Earth → Earth with a resonant return an
   await unfold(pl, 'Budget, colors and search');
   await pl.getByRole('button', { name: 'Check these dates' }).click();
   await expect(pl.locator('.pl-legs tr[data-leg="3"]')).toContainText('1:1 resonant return', { timeout: 60_000 });
+  // Its numbers, a row of their own, wrap inside the table of the legs: beside the map, where the burns are next to it, and stacked.
+  const style = await pl.getAttribute('style');
+  for (const width of [1387, 1310, 1000, 984, 960]) {
+    await pl.evaluate((e, w) => { Object.assign(e.style, { left: '8px', top: '8px', width: `${w}px`, height: '865px' }); }, width);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const m = await pl.evaluate((root) => {
+      const box = (e: Element | Range) => { const { left, top, right, bottom } = e.getBoundingClientRect(); return { left, top, right, bottom }; };
+      const text = document.createRange();
+      text.selectNodeContents(root.querySelector('.pl-return small')!);
+      return { text: box(text), legs: box(root.querySelector('.pl-legs')!), burns: box(root.querySelector('.pl-burns')!) };
+    });
+    expect(m.text.right, `${width}`).toBeLessThanOrEqual(m.legs.right + 0.5);
+    expect(m.text.bottom, `${width}`).toBeLessThanOrEqual(m.legs.bottom + 0.5);
+    expect(m.text.right <= m.burns.left || m.text.bottom <= m.burns.top, `${width}`).toBe(true);
+  }
+  await pl.evaluate((e, was) => e.setAttribute('style', was ?? ''), style);
   await expect(pl.locator('svg.pl-chain-map path.pl-leg[data-kind="resonant"]')).toHaveCount(1);
   // The Earth flyby that feeds the return has a close-up with a verdict and names the resonant orbit.
   const card = pl.locator('.pl-legplot-card[data-leg="3"] .pl-flyby-card[data-body="earth"]');
@@ -907,9 +941,9 @@ test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns'
   await pl.getByRole('button', { name: 'Search dates' }).click();
   await expect(pl.locator('.pl-chain-status')).toContainText('evaluations', { timeout: 120_000 });
   // Venus's pass side, under Side.
-  await expect(pl.locator('.pl-flybys tr').nth(1).locator('td').nth(6)).toHaveText(/^1[45]\d\.\d°$/, { timeout: 120_000 });
+  await expect(pl.locator('.pl-flybys tr').nth(1).locator('td').nth(4)).toHaveText(/^1[45]\d\.\d°$/, { timeout: 120_000 });
   const dates = await Promise.all([1, 2, 3].map((i) => pl.locator(`input[aria-label="Stop ${i} date"]`).inputValue()));
-  console.log(`chain dates ${dates.join(' ')}; pass side ${await pl.locator('.pl-flybys tr').nth(1).locator('td').nth(6).textContent()}`);
+  console.log(`chain dates ${dates.join(' ')}; pass side ${await pl.locator('.pl-flybys tr').nth(1).locator('td').nth(4).textContent()}`);
   // 2. Transfer to Venus on the chain's dates.
   await pl.getByRole('tab', { name: 'Transfer' }).click();
   await expect(pl.locator('select[title="Arrival body"]')).toHaveValue('venus');

@@ -7,6 +7,7 @@
 import { el, esc } from './dom';
 import { FAR, writer } from './chain-views';
 import { keptFold } from './folds';
+import { flybyDv, fmtDv, fmtFlybyChange, fmtFlybyDv } from './numfmt';
 import { turnSide, type ChainResult } from './planning-layer';
 import { DAY } from './time';
 import { fmtDay } from './timefmt';
@@ -18,17 +19,46 @@ const kms = (v: number) => (Number.isFinite(v) ? `${(v / 1e3).toFixed(2)} km/s` 
 /** A table's opening: its columns' names, and how wide each is with its gap, in characters, if there is room. */
 const head = (cols: readonly (readonly [string, number])[]) =>
   `<colgroup>${cols.map(([, ch]) => `<col style="width:${ch}ch">`).join('')}</colgroup><tr>${cols.map(([name]) => `<th>${name}</th>`).join('')}</tr>`;
-const LEGS = head([['Leg', 8], ['Route', 19], ['Dates', 25], ['Flight time', 13], ['Transfer', 17]]);
-const BURNS = head([['Burn', 35], ['Δv', 12]]);
-const FLYBYS = head([['Flyby', 12], ['v∞ in / out', 20], ['Mismatch', 12], ['Turn', 8], ['Periapsis', 15], ['Ballistic', 15], ['Side', 8], ['Check', 15]]);
+const LEGS = head([['Leg', 7], ['Route', 19], ['Dates', 25], ['Flight time', 13], ['Transfer', 16]]);
+const BURNS = [['Burn', 32.5], ['Δv', 11.5], ['v∞', 19.5]] as const;
+const DIRECT = head(BURNS);
+const CHAIN = head([...BURNS, ['v∞ change', 11]]);
+const FLYBYS = head([['Flyby', 12], ['Turn', 8], ['Periapsis', 15], ['Ballistic', 15], ['Side', 8], ['Check', 14]]);
 
 const NOTES = [
   'Departure is from a circular parking orbit at 200 km altitude; arrival is a flyby, without a capture burn.',
-  'Mismatch: |v∞ out| − |v∞ in|, which a ballistic flyby cannot provide (powered-flyby periapsis burn in the Δv estimate). Turn: how far the flyby must bend the path.',
+  'v∞: the speed relative to the planet, far from it: leaving at the departure, in → out at a flyby, arriving at the last stop.',
+  'v∞ change: v∞ out − v∞ in, the speed the flyby must add (+) or take away (−), which it cannot do without a burn. Periapsis burn: the burn at the closest approach that makes this change. It is never the larger of the two: deep in the planet\'s gravity the same burn changes v∞ by more (the Oberth effect).',
+  'Total: the burns listed. Whole chain: departure and arrival, plus every v∞ change in full instead of its periapsis burn, so it is never the lower of the two. The plots, the search and the budget use it.',
+  'Turn: how far the flyby must bend the path.',
   'Periapsis: the closest approach required, from the powered-flyby model. Ballistic: the one that gives the same turn without a burn. Too low: below the minimum altitude, which is the top of the atmosphere.',
   'Pass sides toward the next body are under Side; Refine, and “Aim for a flyby…” in the Burn window, offer them under Pass.',
   'A resonant return misses the body by a little: its real orbit is not a fixed ellipse.',
 ];
+
+/** v∞ before and after a flyby. */
+const inOut = (a: number, b: number) => (Number.isFinite(a) || Number.isFinite(b) ? `${speed(a)} → ${speed(b)} km/s` : '—');
+
+/**
+ * The burns with the v∞ at each stop, and what they add up to. A flyby has two numbers: the burn at its periapsis, and the change of v∞ this makes.
+ * The total is of the burns as they are shown, so that the column adds up; the plots, the search and the budget (`cap`,
+ * m/s) go by `totalDv`, which counts the v∞ changes in full.
+ */
+export function burnsTable(r: Pick<ChainResult, 'c3' | 'departureDv' | 'arrivalVInf' | 'arrivalDv' | 'totalDv' | 'flybys'>, names: readonly string[], cap: number): string {
+  const over = r.totalDv <= cap ? '' : 'bad';
+  const ends = [`Depart ${esc(names[0])} (200 km alt)`, `Arrive at ${esc(names[names.length - 1])} (no capture)`];
+  const [leaves, arrives] = [kms(Math.sqrt(r.c3)), kms(r.arrivalVInf)];
+  if (!r.flybys.length) {
+    return DIRECT + row(ends[0], fmtDv(r.departureDv), leaves) + row(ends[1], fmtDv(r.arrivalDv), arrives) +
+      `<tr class="pl-total"><td><b>Total</b></td><td><b class="${over}">${fmtDv(r.totalDv)}</b></td><td></td></tr>`;
+  }
+  const sum = r.flybys.reduce((s, f) => s + flybyDv(f.periapsisDv), Math.round(r.departureDv) + Math.round(r.arrivalDv));
+  return CHAIN + row(ends[0], fmtDv(r.departureDv), leaves, '') +
+    r.flybys.map((f, i) => row(`Periapsis burn at ${esc(names[i + 1])}`, fmtFlybyDv(f.periapsisDv), inOut(f.vInfInMag, f.vInfOutMag), fmtFlybyChange(f.mismatch))).join('') +
+    row(ends[1], fmtDv(r.arrivalDv), arrives, '') +
+    `<tr class="pl-total"><td><b>Total</b></td><td><b>${fmtDv(sum)}</b></td><td></td><td></td></tr>` +
+    `<tr class="pl-in-full"><td>Whole chain, v∞ changes in full</td><td><span class="${over}">${fmtDv(r.totalDv)}</span></td><td colspan="2"><small>used by plots, search, budget</small></td></tr>`;
+}
 
 export class ChainResults {
   private readonly error = el('div', { className: 'pl-fail', hidden: true });
@@ -49,15 +79,12 @@ export class ChainResults {
     this.sum.classList.toggle('pl-fail', !r.ok);
     [
       `${r.ok ? '' : 'No transfer for these dates. '}Departure C3 ${Number.isFinite(r.c3) ? `${(r.c3 / 1e6).toFixed(2)} km²/s²` : '—'}, arrival v∞ ${kms(r.arrivalVInf)}`,
-      LEGS + r.legs.map((l, i) => `<tr data-leg="${i + 1}"><td>Leg ${i + 1}</td><td>${esc(names[i])} → ${esc(names[i + 1])}</td><td>${fmtDay(l.t0)} → ${fmtDay(l.t1)}</td><td>${Math.round((l.t1 - l.t0) / DAY)} d</td><td>${legKind(l)}</td></tr>`).join(''),
-      BURNS + row(`Departure from ${esc(names[0])} (200 km alt)`, kms(r.departureDv)) +
-        r.flybys.map((f, i) => row(`Periapsis burn at ${esc(names[i + 1])}`, kms(Math.abs(f.mismatch)))).join('') +
-        row(`Arrival at ${esc(names[names.length - 1])} (no capture)`, kms(r.arrivalDv)) +
-        `<tr class="pl-total"><td><b>Total</b></td><td><b class="${r.totalDv <= cap ? '' : 'bad'}">${kms(r.totalDv)}</b></td></tr>`,
+      LEGS + r.legs.map((l, i) => `<tr data-leg="${i + 1}"><td>Leg ${i + 1}</td><td>${esc(names[i])} → ${esc(names[i + 1])}</td><td>${fmtDay(l.t0)} → ${fmtDay(l.t1)}</td><td>${Math.round((l.t1 - l.t0) / DAY)} d</td><td>${legKind(l)}</td></tr>${returnNumbers(l)}`).join(''),
+      burnsTable(r, names, cap),
       r.flybys.length ? FLYBYS + r.flybys.map((f, i) => {
         const flag = f.poweredBelowSurface ? '<b class="bad">below surface</b>' : f.poweredBelowMin ? '<b class="warnc">too low</b>' : 'ok';
         const side = turnSide(f.vInfIn, f.vInfOut);
-        return row(`${i + 2}. ${esc(names[i + 1])}`, `${speed(f.vInfInMag)} / ${speed(f.vInfOutMag)} km/s`, Number.isFinite(f.mismatch) ? `${f.mismatch.toFixed(0)} m/s` : '—', angle(f.turnAngle * DEG),
+        return row(`${i + 2}. ${esc(names[i + 1])}`, angle(f.turnAngle * DEG),
           periapsis(f.rpPowered, f.body), periapsis(f.rpBallistic, f.body), angle(side), flag);
       }).join('') : '<tr><td>No intermediate flybys (a direct leg).</td></tr>',
     ].forEach((html, k) => this.write[k](html));
@@ -81,10 +108,16 @@ function legKind(l: ChainResult['legs'][number]): string {
   const res = l.resonant;
   if (res) {
     const what = res.ratio === 'half' ? 'Half-period return (π, far side)' : `${esc(res.ratio)} resonant return (${l.revs} rev${l.revs === 1 ? '' : 's'}, 2π)`;
-    return `${what}<br><small>v∞ ${(res.vInf / 1e3).toFixed(2)} km/s held, pump ${(res.pump * DEG).toFixed(1)}°, crank ${(res.crank * DEG).toFixed(0)}°, spacecraft period ${(res.scPeriod / DAY).toFixed(1)} d (body ${(res.bodyPeriod / DAY).toFixed(1)} d); misses the body by ${Math.round(res.returnError / 1e3).toLocaleString('en-US')} km at the return</small>`;
+    return what;
   }
   if (!Number.isFinite(l.transferAngle)) return '—';
   const revs = l.revs > 0 ? `${l.revs} rev${l.revs > 1 ? 's' : ''} + ` : '';
   const branch = l.revs > 0 ? `, ${l.branch} branch` : '';
   return `${revs}${(l.transferAngle * DEG).toFixed(0)}° (${l.transferAngle < Math.PI ? 'Type I' : 'Type II'}${l.retrograde ? ', retrograde' : ''}${branch})`;
+}
+
+/** What a resonant return holds and misses by, in a row of its own: too long for a column. */
+function returnNumbers(l: ChainResult['legs'][number]): string {
+  const res = l.resonant;
+  return l.note || !res ? '' : `<tr class="pl-return"><td colspan="5"><small>v∞ ${(res.vInf / 1e3).toFixed(2)} km/s held, pump ${(res.pump * DEG).toFixed(1)}°, crank ${(res.crank * DEG).toFixed(0)}°, spacecraft period ${(res.scPeriod / DAY).toFixed(1)} d (body ${(res.bodyPeriod / DAY).toFixed(1)} d); misses the body by ${Math.round(res.returnError / 1e3).toLocaleString('en-US')} km at the return</small></td></tr>`;
 }

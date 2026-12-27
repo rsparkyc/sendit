@@ -295,11 +295,9 @@ dialog.keys[open] { display: flex; }
 html.touch .build-stamp a { padding: 12px 4px; }
 .keys-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 4px 14px 14px; columns: 2 420px; column-gap: 24px; }
 .keys-body:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
-.kblock { break-inside: avoid-column; margin-bottom: 6px; }
-.kblock h3 { margin-top: 10px; }
-/* (Long: whole, it leaves one column far longer than the other.) */
-.kblock.k-mouse { break-inside: auto; }
-.k-mouse h3 { break-after: avoid; }
+/* A block may go on in the next column, between rows: kept whole, the long ones leave one column far shorter than the other. */
+.kblock { margin-bottom: 6px; }
+.kblock h3 { margin-top: 10px; break-after: avoid; }
 .krows { margin: 0; }
 .krow { display: grid; grid-template-columns: minmax(7.5em, 13em) minmax(0, 1fr); gap: 2px 12px; padding: 4px 0; border-top: 1px solid rgba(255,255,255,0.06); break-inside: avoid; }
 .krow dt, .krow dd { margin: 0; min-width: 0; }
@@ -608,6 +606,27 @@ html.touch .scrub-met { min-height: 44px; }
 .tl-now > span { position: absolute; top: -11px; left: 4px; font: 700 11px var(--mono); color: #7dff9a; }
 .tl-flown { position: absolute; left: 0; top: 11px; height: 5px; border-radius: 3px; background: rgba(125, 255, 154, 0.35); pointer-events: none; }
 .scrubber.zoomed .tl-flown { top: 24px; }
+/* The end of the flight (flight-end.ts): a line at the end of the scale, and beside it, clear of the time cursor's handle, the flag that is dragged or clicked. */
+.tl-endline { position: absolute; top: -2px; bottom: 11px; width: 2px; margin-left: -1px; background: #b9bec7; pointer-events: none; }
+.tl-end { position: relative; z-index: 2; flex: none; display: flex; align-items: center; gap: 6px; height: 34px; margin-left: 13px; padding: 0 8px 0 5px; font: 11px/14px var(--mono); text-align: left; color: var(--text); background: #2b2e34; border: 1px solid var(--edge-strong); border-radius: var(--radius); cursor: ew-resize; touch-action: none; white-space: nowrap; -webkit-user-select: none; user-select: none; }
+.tl-end:hover, .tl-end[aria-expanded="true"] { background: #3a3e46; }
+.tl-end.dragging { background: #454a53; border-color: var(--text); cursor: grabbing; }
+.tl-end:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.tl-end::before { content: ''; position: absolute; left: -22px; width: 21px; top: 3px; height: 2px; background: #b9bec7; pointer-events: none; }
+.tl-end.early:not(.dragging)::before { background: repeating-linear-gradient(90deg, #b9bec7 0 2px, transparent 2px 5px); }
+/* Zoomed to a part without the end: the flag does not stand at the scale's edge. */
+.scrubber.end-off .tl-end::before { display: none; }
+.tl-end-grip { width: 5px; height: 18px; background: radial-gradient(circle, #b9bec7 1px, transparent 1.4px) 0 0 / 5px 6px; }
+.tl-end.fixed { cursor: default; border-color: var(--edge); }
+.tl-end.fixed > .tl-end-grip { display: none; }
+.tl-end-text { display: grid; min-width: 12ch; }
+.tl-end-caption { color: var(--text-2); }
+.tl-end-said { position: absolute; right: 0; bottom: calc(100% + 6px); padding: 4px var(--sp-2); font: var(--fs-small)/1.4 system-ui, sans-serif; color: var(--text); background: rgb(var(--win-rgb)); border: 1px solid var(--edge-strong); border-radius: var(--radius); }
+.tl-end-said:empty { display: none; }
+.tl-endcut { position: absolute; top: -3px; bottom: 0; right: -8px; background: rgba(12, 14, 18, 0.72); pointer-events: none; z-index: 1; }
+.tl-early { position: absolute; top: -15px; transform: translateX(-100%); padding: 0 3px; font: 700 11px/13px var(--mono); color: #ff7a7a; background: rgb(var(--win-rgb) / 0.85); border-radius: 2px; white-space: nowrap; pointer-events: none; }
+.tl-early.after { transform: translateX(6px); }
+.tl-endline[hidden], .tl-endcut[hidden], .tl-early[hidden] { display: none; }
 .ov-now { position: absolute; top: -1px; bottom: -1px; width: 2px; margin-left: -1px; background: #7dff9a; }
 .tick.sep.done { opacity: 0.6; cursor: pointer; }
 .label.marker.now .text { color: #7dff9a; font-weight: 700; }
