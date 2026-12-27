@@ -6,7 +6,7 @@
 
 use sendit_core::mission::engine::{replay_with_snapshots, Preview, Snapshot, STRIDE};
 use sendit_core::mission::mdata::MissionData;
-use sendit_core::mission::plan::{decode_plan, Plan};
+use sendit_core::mission::plan::{decode_plan, Frame, Plan, Start};
 use sendit_core::mission::replay::{MissionWorld, ReplayOptions};
 use std::path::PathBuf;
 
@@ -24,6 +24,18 @@ fn plans(d: &MissionData) -> Vec<(String, Plan)> {
         p.model = sendit_core::mission::dispersion::DISPERSION_MODEL;
         out.push((name.to_string(), p));
     }
+    // Physics model 6 among Jupiter's moons, whose fields it has (galilean.rs): two days low over Europa and two burns.
+    let line = text.lines().find(|l| l.starts_with("replay state-leo ")).expect("no replay state-leo");
+    let mut p = decode_plan(line.split(' ').nth(2).unwrap(), d).unwrap();
+    p.model = sendit_core::spacecraft::FINE_FIELD_MODEL;
+    p.start = Start::State { center: "europa".into(), state: [1.75e6, 0.0, 0.0, 0.0, 900.0, 1000.0] };
+    p.duration = 2.0 * 86400.0;
+    for (b, start) in p.burns.iter_mut().zip([40e3, 90e3]) {
+        b.start = start;
+        b.duration = 60.0;
+        b.frame = Frame::Orbital("europa".into());
+    }
+    out.push(("low over Europa, model 6".into(), p));
     out
 }
 

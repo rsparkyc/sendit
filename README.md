@@ -47,6 +47,7 @@ The spacecraft (`spacecraft.rs`, DOP853) feels these fields:
 | Earth | J2..J4, plus C/S through degree 4 | DE440 zonals; EGM2008 tide-free, rescaled to DE440 |
 | Moon | Degree and order 50, each degree within its reach | GRAIL GRGM660PRIM in the mean-Earth frame, rescaled to DE440; J2 is DE440's |
 | Mars, Jupiter, Saturn | J2..J9 | mar099, jup365, sat441 |
+| Io, Europa, Ganymede, Callisto | J2 and C22, within their reach | Published fits of Galileo and Juno tracking (`docs/galilean-gravity.md`) |
 | Uranus, Neptune | J2, J4, J6 | ura184, nep098 |
 
 Uranus rotates retrograde, so only its even zonals are used.
@@ -56,7 +57,7 @@ Uranus rotates retrograde, so only its even zonals are used.
 - **Body-fixed frames.** These use the IAU prime meridian, including the Moon's
   libration terms. Earth instead uses the Earth Rotation Angle with Delta-T
   (`src/physics/earth-rotation.ts`, mirrored in the core); the launch code uses the same definition.
-- **J2** acts at any distance.
+- **J2** acts at any distance (of Jupiter's moons: within their reach, below).
 - **Terms above J2** are multiplied by a taper: exactly 1 inside an inner radius, a C2
   quintic step, and exactly 0 (skipped) beyond an outer radius. The radii, in body
   radii, are Earth 114–143, Moon 136–170 (degrees 3 and 4), Mars 55–69, Jupiter 66–83, Saturn 62–78,
@@ -67,9 +68,14 @@ Uranus rotates retrograde, so only its even zonals are used.
   known frozen inclinations hold: `docs/lunar-gravity.md` has the measurements. Plans of models 3 to 5 fly the older field, to degree 4.
   Within 20 lunar radii model 6 takes every body but the Sun, the Earth and the Moon together, as their pull on the Moon's center
   plus its gradient (`spacecraft.rs` `FarPull`): under 6e-12 m/s² from taking them one by one.
+- **Jupiter's four large moons** have their flattening (J2) and the bulge toward Jupiter (C22) from model 6 on (`galilean.rs`); in models 3 to 5 they are point
+  masses. Their prime meridian is the IAU one turned to face Jupiter on average, up to 2.4° away. Each field, J2 too, fades out by the taper's rule: Io's
+  ends 782,000 km away, Europa's 439,000, Ganymede's 552,000 and Callisto's 346,000. Away from Jupiter's system they cost nothing. The moons do not feel them themselves.
+  Values, uncertainties and what they do to orbits: `docs/galilean-gravity.md`.
 
 Left out on purpose:
 
+- **Jupiter's moons beyond J2 and C22.** Nothing more is measured well.
 - **Higher degrees for Earth.** Degree 4 leaves 100–140 km after 30 days in LEO, compared with degree 8.
 - **The Moon beyond degree 50.** It leaves 1.5 km (median; at most 4) after 30 days at 100 km altitude and 6.5 km
   (at most 18) at 50 km, compared with degree 120.
@@ -1494,7 +1500,12 @@ To release, after the release above (`geo-from-leo` 7) is deployed and its re-ve
 #### Release: the Moon's finer gravity (physics model 6; `lunar-orbit` 7)
 
 Issue #281. Near the Moon a flight now feels its gravity to degree 50 instead of 4 ("Force model" above; the evidence is in `docs/lunar-gravity.md`). Low
-orbits wander and many decay within weeks or months, as real ones did; some inclinations hold. Farther than 170 lunar radii from the Moon every flight is the same as before, bit for bit.
+orbits wander and many decay within weeks or months, as real ones did; some inclinations hold. Farther than 170 lunar radii from the Moon, and out of Jupiter's system,
+every flight is the same as before, bit for bit.
+
+Jupiter's four large moons have their shape for a craft too: J2 and C22, where they were point masses (`docs/galilean-gravity.md`). A 100 km orbit differs by some
+600 to 1,450 km of place after a day at Io and 6 to 17 km at Callisto. In the campaign `jupiter-saturn` and `solar-escape`
+get new digests from every site, with the same delta-v, times, scores and verdicts, so their versions stay.
 
 - **Campaign.** Every reference still completes its mission as it was. Only `lunar-orbit` changes, 6 → 7: two references take one second longer.
 
@@ -1507,7 +1518,7 @@ orbits wander and many decay within weeks or months, as real ones did; some incl
   The other missions keep their versions, par, limits and references.
 - **Historical flights.** The L1 station is navigated again (775.7 m/s instead of 776.4). MESSENGER and Parker are the same flights.
 - **Players' plans.** A save or link of model 5 becomes one of model 6 with its clock, seeds and flown burns; if the flight had begun, a notice says that its path near
-  the Moon may have moved. A flight that now ends in an impact behind its clock is over, and can be rewound to before it (`flight.ts` `openPlan`). Models 3
+  the Moon or Jupiter's moons may have moved. A flight that now ends in an impact behind its clock is over, and can be rewound to before it (`flight.ts` `openPlan`). Models 3
   and 4 open at their start, as before.
 - **Leaderboard.** Only model 6 is accepted. The verifier's worst case is about 26 s of its 45 s (it was 28 s) ("Verifier" above).
 - **Frozen fixtures** of earlier releases are unchanged. The `-six-sites` ones are now checked on their own release's missions

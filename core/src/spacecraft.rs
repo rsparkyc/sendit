@@ -8,6 +8,7 @@
 
 use crate::dop853::{Dop853, DopError, Rhs};
 use crate::fine_field::FineField;
+use crate::galilean::GalileanFields;
 use crate::gravity::{HarmonicField, TesseralTerm, ZonalSeries};
 use crate::orientation::{poles_at, BodyFrame, IauRotation, PoleTable, PrimeMeridianKind, POLE_NODE_SPACING};
 
@@ -159,6 +160,8 @@ pub struct ForceModel {
     fine: Option<(usize, FineField)>,
     fine_on: bool,
     far: Option<FarPull>,
+    /// Physics model 6: the shapes of Jupiter's four large moons.
+    galilean: Option<GalileanFields>,
 }
 
 /// Physics model 6, within NEAR radii of the body with the finer field (the Moon): everything but the Sun, that body and
@@ -243,7 +246,7 @@ impl ForceModel {
             rel_body: relativity,
             z_body: vec![], z_pole: vec![], z_tabs: vec![], z_tab_off: vec![], z_series: vec![], z_f2: vec![], z_f4: vec![],
             z_field: vec![], z_frame: vec![], z_kind: vec![], z_ti2: vec![], z_to2: vec![], z_ti: vec![], z_tw: vec![],
-            fine: None, fine_on: false, far: None,
+            fine: None, fine_on: false, far: None, galilean: None,
         };
         for (i, ob) in fields.iter().enumerate() {
             let Some(ob) = ob else { continue };
@@ -297,6 +300,17 @@ impl ForceModel {
         assert!(self.z_kind[q] == 2 && field.reach2() == self.z_to2[q], "body {body}: the finer field must end where the older one does");
         self.far = Some(FarPull::new(planet, field.radius()));
         self.fine = Some((q, field));
+    }
+
+    /// Give Jupiter's four large moons their fields, flown from the same physics model on as the finer lunar field.
+    pub fn set_galilean(&mut self, fields: GalileanFields) {
+        self.galilean = Some(fields);
+    }
+
+    /// For a test's made-up bodies, without the lunar field that fly_model asks for.
+    #[cfg(test)]
+    pub fn fly_galilean_only(&mut self) {
+        self.fine_on = true;
     }
 
     /// The terms above J2 of field q's body at the offset (rx, ry, rz): closed ones go to `a`, series to `field`. The
@@ -617,6 +631,9 @@ impl<'a, E: Ephemeris> Deriv<'a, E> {
         }
         for j in 0..3 {
             a[j] += field_acc[j];
+        }
+        if let (Some(g), true) = (&mut fm.galilean, fm.fine_on) {
+            g.add(t, x, y, z, bp, &mut a);
         }
         a
     }

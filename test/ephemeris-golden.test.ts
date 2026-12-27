@@ -35,6 +35,8 @@
  *    beyond 35-136 body radii). The Jovian pass takes 2110 steps instead of
  *    2050 (Jupiter's J4..J8 at 3e9 m); the others are unchanged.
  *
+ * Physics model 6 (the shapes of Jupiter's moons) leaves all of them as they are; its own Jovian pass is beside the golden one.
+ *
  * Coverage: positions(), evaluate() with and without velocities, bodyState()
  * of every body and evaluateBodies() on several subsets, at a few thousand
  * pseudo-random times over chunks -2..2 (backward- and forward-integrated
@@ -52,6 +54,7 @@ import type { Burn } from '../src/physics/types';
 import { loadTestCore } from '../src/app/core-test-module';
 import { corePropagator } from '../src/app/core-propagate';
 import { sourcedEphemeris } from '../src/app/physics';
+import { SIX_SITES_DATA } from '../src/fixtures/release-six-sites';
 // The pinned digests, shared with the Rust core (core/src/parity.rs).
 import GOLDEN from './fixtures/golden.json';
 
@@ -166,10 +169,10 @@ describe.skipIf(!engine)('ephemeris evaluation golden digests', () => {
   }, 120_000);
 });
 
-function runDigest(y0: number[], t0: number, t1: number, burns: Burn[] = [], rtol?: number): string {
+function runDigest(y0: number[], t0: number, t1: number, burns: Burn[] = [], rtol?: number, fly = propagate): string {
   const d = new Digest();
   const tmp = new Float64Array(7);
-  const r = propagate(eph, y0, t0, t1, burns, {
+  const r = fly(eph, y0, t0, t1, burns, {
     rtol,
     dryMass: 500,
     onStep: (t: number, y: ArrayLike<number>, interp: (t: number, out: Float64Array) => void, tPrev: number) => {
@@ -221,11 +224,15 @@ describe.skipIf(!engine)('propagation golden digests (real ephemeris)', () => {
     expect(runDigest(y0, -C, 2.5 * C)).toBe(GOLDEN.prop.helio);
   }, 120_000);
 
-  it('Jovian system pass (J2/J4, moons, orbital burn about Jupiter)', () => {
+  it('Jovian system pass (J2/J4, moons, orbital burn about Jupiter)', async () => {
     const t0 = 0.3 * C;
     const j = state(JUPITER, t0);
     const y0 = [j[0] + 3e9, j[1] - 1e9, j[2] + 2e8, j[3] - 9000, j[4] + 2500, j[5], 2000];
     const burns: Burn[] = [{ tStart: t0 + 2 * DAY, duration: 900, thrust: 4e3, isp: 320, direction: [-1, 0, 0.2], frame: { kind: 'orbital', body: JUPITER } }];
-    expect(runDigest(y0, t0, t0 + 12 * DAY, burns, 1e-11)).toBe(GOLDEN.prop.jovian);
+    // The golden pass is of the older models, in which Jupiter's moons are points: an engine on model 5's data flies it.
+    const older = corePropagator((await loadTestCore(SIX_SITES_DATA))!, { core: 0 });
+    expect(runDigest(y0, t0, t0 + 12 * DAY, burns, 1e-11, older)).toBe(GOLDEN.prop.jovian);
+    // Physics model 6: their J2 and C22 (core/src/galilean.rs).
+    expect(runDigest(y0, t0, t0 + 12 * DAY, burns, 1e-11)).toBe('2110:efb06b84cf7640ce');
   }, 120_000);
 });
