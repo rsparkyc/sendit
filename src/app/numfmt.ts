@@ -5,6 +5,7 @@
  *  Δv (budgets, limits, totals, reserves): whole m/s. Nothing in a mission
  *    budget is meaningful below 1 m/s, and limits are whole by definition.
  *  Δv of a single burn (requested, flown): 0.1 m/s, the editor's finest step.
+ *  Δv at a flyby (its burn, its v∞ change): whole m/s, below 10 m/s to 0.1, where it tells a free flyby from a nearly free one.
  *  Speed (state at an instant): 0.1 m/s; km/s with 0.001 above 10 km/s.
  *  Mass: whole kg; tonnes with 0.1 at and above 100 t.
  *  Thrust: whole N below 1 kN, else kN to 0.1.
@@ -31,6 +32,23 @@ export function fmtDvDelta(v: number): string {
   if (!Number.isFinite(v)) return '—';
   const r = Math.round(v);
   return r === 0 ? '±0 m/s' : `${r > 0 ? '+' : '−'}${n0(Math.abs(r))} m/s`;
+}
+
+/** A flyby's Δv as it is shown, m/s: whole, or to 0.1 below 10. */
+export function flybyDv(v: number): number {
+  return Math.abs(v) < 9.95 ? Math.round(v * 10) / 10 + 0 : Math.round(v);
+}
+
+/** Δv of the burn at a flyby: "250 m/s", "1.1 m/s". */
+export function fmtFlybyDv(v: number): string {
+  const r = flybyDv(v);
+  return Math.abs(r) < 10 ? fmtDvFine(r) : fmtDv(r);
+}
+
+/** What a flyby must change v∞ by: "+312 m/s", "−1.4 m/s", "0.0 m/s". */
+export function fmtFlybyChange(v: number): string {
+  const r = flybyDv(v);
+  return `${r > 0 ? '+' : r < 0 ? '−' : ''}${fmtFlybyDv(Math.abs(r))}`;
 }
 
 /** Speed at an instant: "7,784.3 m/s", "11.203 km/s". */
