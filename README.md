@@ -450,7 +450,7 @@ the map markers' L1) and the trim budget.
      were: before each trim or deep-space maneuver, what is left of the leg is solved again for the least
      Δv that brings position and velocity back to the design before the next encounter
      (`test/helpers/historical-repair-run.ts`). It writes the finished flight, seeds included, to
-     `src/mission/data/historical-plans.json`. This costs about 75 m/s for MESSENGER and 33 m/s for Parker, most
+     `src/mission/data/historical-plans.json`. This costs about 70 m/s for MESSENGER and 15 to 35 m/s for Parker, most
      of it for the solid kick stage's error. `test/historical.test.ts` replays each plan and checks the
      digest, that every flyby is within a day of the historical date, that propellant is left, and
      MESSENGER's final orbit.
@@ -1504,7 +1504,7 @@ To release, after the release above (`geo-from-leo` 7) is deployed and its re-ve
    # then once without --dry-run; again only for a mission that reports skipped entries or one that changed meanwhile.
    ```
 
-#### Release: finer gravity for the Moon, the inner planets and Jupiter's moons, and faster orbits (physics model 6; eight mission versions +1)
+#### Release: finer gravity for the Moon, the inner planets and Jupiter's moons, and faster orbits (physics model 6; eleven mission versions +1)
 
 Issue #281. Near the Moon a flight now feels its gravity to degree 50 instead of 4 ("Force model" above; the evidence is in `docs/lunar-gravity.md`). Low
 orbits wander and many decay within weeks or months, as real ones did; some inclinations hold.
@@ -1518,26 +1518,29 @@ Jupiter's four large moons have their shape for a craft too: J2 and C22, where t
 And flights near any planet or moon are computed faster ("Force model" above, "Far bodies together"): a month in low orbit takes about half to four fifths of the time it took, the finer gravity included. That changes every flight by rounding, and a flyby enlarges rounding: a flight
 of years that passes planets can end somewhere else, as it does already when only its tolerance changes.
 
-- **Campaign.** 69 of the 71 references still complete their missions as they were. Two, both from Tanegashima, were solved again: `venus-to-mercury` (par) hit Mercury and
-  `jupiter-saturn` hit Saturn. A mission whose par or limits change has a new version:
+- **Campaign.** 50 of the 71 references still complete their missions as they were. 21 were solved again: all six of `mars-orbit` and of `venus-to-mercury`, five of `jupiter-saturn` (not Baikonur),
+  `mars-flyby` from Cape Canaveral and Kourou, `venus-flyby` from Baikonur and `earth-escape` from Tanegashima. A few hours to a day in the parking orbit are enough to leave it some km elsewhere, which an
+  interplanetary flight enlarges. A mission whose par or limits change has a new version:
 
   | Mission | Version | Par before | Par now |
   | --- | --- | --- | --- |
-  | `geo-from-leo` | 8 → 9 | 13,302.1 m/s, 322,646 s | 322,647 s |
-  | `geo-from-leo.comsat` | 3 → 4 | 12,857.9 m/s, 408,805 s | 408,801 s |
-  | `lunar-free-return` | 6 → 7 | 12,183.6 m/s, 751,580 s | 751,581 s |
-  | `lunar-orbit` | 6 → 7 | 13,137.3 m/s, 368,640 s | 368,642 s |
-  | `mars-flyby` | 6 → 7 | 12,658.6 m/s, 27,331,347 s | 27,331,329 s |
-  | `mars-orbit` | 6 → 7 | 13,909.3 m/s, 26,099,120 s | 26,098,444 s |
-  | `venus-to-mercury` | 7 → 8 | 13,607.3 m/s, 25,971,872 s | 13,605.6 m/s, 25,971,327 s |
-  | `jupiter-saturn` | 7 → 8 | 16,438.2 m/s, 201,708,872 s | 201,708,710 s |
+  | `plane-change` | 5 → 6 | 10,076.1 m/s, 25,221 s | 25,252 s |
+  | `geo-from-leo` | 8 → 9 | 13,302.1 m/s, 322,646 s | 282,366 s |
+  | `geo-from-leo.comsat` | 3 → 4 | 12,857.9 m/s, 408,805 s | 419,996 s |
+  | `lunar-flyby` | 7 → 8 | 12,165.3 m/s, 378,384 s | 378,374 s |
+  | `lunar-free-return` | 6 → 7 | 12,183.6 m/s, 751,580 s | 751,518 s |
+  | `lunar-orbit` | 6 → 7 | 13,137.3 m/s, 368,640 s | 368,709 s |
+  | `venus-flyby` | 6 → 7 | 13,287.9 m/s, 14,873,940 s | 14,874,699 s |
+  | `mars-flyby` | 6 → 7 | 12,658.6 m/s, 27,331,347 s | 12,662.3 m/s, 27,331,504 s |
+  | `mars-orbit` | 6 → 7 | 13,909.3 m/s (Kourou), 26,099,120 s | 13,901.9 m/s (Cape Canaveral), 26,068,511 s |
+  | `venus-to-mercury` | 7 → 8 | 13,607.3 m/s (Tanegashima), 25,971,872 s | 13,591.5 m/s (Kourou), 26,020,072 s |
+  | `jupiter-saturn` | 7 → 8 | 16,438.2 m/s, 201,708,872 s | 16,437.8 m/s, 201,665,547 s |
 
-  Three limits move by a step: `lunar-orbit` from Tanegashima 460,800 → 461,400 s, `venus-to-mercury` from Vandenberg 346 → 347 days, and `jupiter-saturn` from Tanegashima 17,120 → 17,110 m/s and
-  2,685 → 2,686 days. `plane-change`, `lunar-flyby`, `earth-escape`, `venus-flyby` and `solar-escape` keep their versions, par and limits.
-- **Historical flights.** All three are navigated again: the L1 station (775.0 m/s instead of 776.4), MESSENGER (2,653.6 instead of 2,688.7) and Parker (544.6 instead of 529.9), the last two from
-  designs solved again. Every flyby is within a kilometer of its design.
+  Limits move with the references, by at most 60 m/s and 2 days between planets, and at most 3.8 hours for `geo-from-leo.comsat` (`campaign-sites.ts`). `earth-escape` and `solar-escape` keep their versions, par and limits.
+- **Historical flights.** All three are navigated again: the L1 station (775.5 m/s instead of 776.4), MESSENGER (2,682.8 instead of 2,688.7) and Parker (512.4 instead of 529.9), the last two from
+  designs solved again. Every flyby is within a kilometer or so of its design.
 - **Players' plans.** A save or link of model 5 becomes one of model 6 with its clock, seeds and flown burns; if the flight had begun, a notice says that its path
-  may have moved, most near the Moon or Jupiter's moons, or after planets' flybys. A flight that now ends in an impact behind its clock is over, and can be rewound to before it (`flight.ts` `openPlan`). Models 3
+  may have moved, most after long in a low orbit, near the Moon or Jupiter's moons, or after planets' flybys. A flight that now ends in an impact behind its clock is over, and can be rewound to before it (`flight.ts` `openPlan`). Models 3
   and 4 open at their start, as before.
 - **Leaderboard.** Only model 6 is accepted. The verifier's worst case is about 26 s of its 45 s (it was 28 s) ("Verifier" above).
 - **Frozen fixtures** of earlier releases are unchanged. The `-six-sites` ones are now checked on their own release's missions

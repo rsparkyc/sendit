@@ -27,10 +27,10 @@ export const ECCENTRIC = orbit(1_818_000, 2150, [], 4 * 86_400);
 export const EUROPA = orbit(1_660_800, 1388.7, nudge('europa'), 3 * 86_400, 'europa');
 export const IO_ESCAPE = orbit(1_921_490, 2600, [], 10 * 86_400, 'io');
 /** Replay digest, and the SHA-256 of the whole result, evaluation and samples (canonical.ts). */
-export const LOW_DIGEST = 'cbea316edaf08a65';
-export const LOW_FULL = 'bb935059a0b7375d219e12858b9d0e384bba5867a011f33f6032d9e0b643e42c';
-export const ECCENTRIC_DIGEST = 'd3b874f8f8bd4cba';
-export const ECCENTRIC_FULL = '1fdb443b0e177912e5e39b0ab7c99b9df493da403ea963df8313c7225baa1e51';
+export const LOW_DIGEST = 'd7967e6118501a04';
+export const LOW_FULL = '757e9ef0fa7f9d8f6b6f3656ae6a8f4b7143c959894acd3a7d46af756e31d259';
+export const ECCENTRIC_DIGEST = '0dc0acdfac7ce6e0';
+export const ECCENTRIC_FULL = 'ad8e7eda92a447ba9c27071ca2f7d0bb80551af569a420cf99e5edb997073012';
 export const EUROPA_DIGEST = 'bbcb1ac8bf5f6ffc';
 export const EUROPA_FULL = 'b7ad54473a3fc2f0875e411ec33173d237f5a45eb283afdea32593153ab23330';
 export const IO_ESCAPE_DIGEST = '2660d4d75354260c';
@@ -43,8 +43,8 @@ const PLANET = {
   mercury: orbit(2_640_000, 2888.8, nudge('mercury'), 3 * 86_400, 'mercury'),
 };
 export const PLANETS: Record<keyof typeof PLANET, { plan: typeof LOW; digest: string; full: string }> = {
-  earth: { plan: PLANET.earth, digest: 'EARTH_D', full: 'EARTH_F' },
-  venus: { plan: PLANET.venus, digest: 'VENUS_D', full: 'VENUS_F' },
-  mars: { plan: PLANET.mars, digest: 'MARS_D', full: 'MARS_F' },
-  mercury: { plan: PLANET.mercury, digest: 'MERCURY_D', full: 'MERCURY_F' },
+  earth: { plan: PLANET.earth, digest: '3bf227d2a4a13c36', full: '1857aa674b07a6621d9ada84b7d98a0801d1d9ecad75e5e5a4118e9a75b3ded2' },
+  venus: { plan: PLANET.venus, digest: 'd7d1ff1f29bc343d', full: 'd231ae14a35f56e0c82a3225b1548ac72d13402a103c58787f6410aa9db3aee1' },
+  mars: { plan: PLANET.mars, digest: 'c6d268b8c572a712', full: '82e57a47ee992a1ae22d8a072a2d15e8951f77c83e343b2c8f7c543ad7cd4ae5' },
+  mercury: { plan: PLANET.mercury, digest: 'e4abe0226cd44f2b', full: 'cb90ed1429b7aa99c74649f68a2916d135b1010165a4ed63b0dadeea13421f81' },
 };
