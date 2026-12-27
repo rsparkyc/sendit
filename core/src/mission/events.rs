@@ -60,6 +60,10 @@ pub struct TrajectoryEvent {
 pub trait StepEnv {
     fn interp(&mut self, t: f64, out: &mut [f64]) -> Result<(), DopError>;
     fn body_state(&mut self, body: usize, t: f64, out: &mut [f64]);
+    /// Every body's position and velocity (Ephemeris::states).
+    fn states(&mut self, t: f64, pos: &mut [f64], vel: &mut [f64]);
+    /// Ephemeris::accel_bounds.
+    fn accel_bounds(&mut self, ta: f64, tb: f64, out: &mut [f64]);
     /// The state at the end of the step, the step size proposed next and whether a burn is flying (a snapshot to resume from).
     fn resume_point(&self) -> Option<(&[f64], f64, bool)> {
         None
@@ -72,6 +76,12 @@ impl<E: crate::spacecraft::Ephemeris> StepEnv for crate::spacecraft::StepView<'_
     }
     fn body_state(&mut self, body: usize, t: f64, out: &mut [f64]) {
         crate::spacecraft::StepView::body_state(self, body, t, out)
+    }
+    fn states(&mut self, t: f64, pos: &mut [f64], vel: &mut [f64]) {
+        crate::spacecraft::StepView::states(self, t, pos, vel)
+    }
+    fn accel_bounds(&mut self, ta: f64, tb: f64, out: &mut [f64]) {
+        crate::spacecraft::StepView::accel_bounds(self, ta, tb, out)
     }
     fn resume_point(&self) -> Option<(&[f64], f64, bool)> {
         Some((self.y(), self.h_next(), self.burning()))
@@ -86,6 +96,12 @@ impl<E: crate::spacecraft::Ephemeris> StepEnv for NoStep<'_, E> {
     }
     fn body_state(&mut self, body: usize, t: f64, out: &mut [f64]) {
         self.0.body_state(body, t, out)
+    }
+    fn states(&mut self, t: f64, pos: &mut [f64], vel: &mut [f64]) {
+        self.0.states(t, pos, vel)
+    }
+    fn accel_bounds(&mut self, ta: f64, tb: f64, out: &mut [f64]) {
+        self.0.accel_bounds(ta, tb, out)
     }
 }
 
@@ -111,6 +127,26 @@ enum Holds {
     Le0,
 }
 
+/// Every body's position and velocity at a time.
+#[derive(Default)]
+struct States {
+    t: Option<u64>,
+    pos: Vec<f64>,
+    vel: Vec<f64>,
+}
+impl States {
+    fn at(&mut self, env: &mut dyn StepEnv, t: f64) {
+        if self.t != Some(t.to_bits()) {
+            env.states(t, &mut self.pos, &mut self.vel);
+            self.t = Some(t.to_bits());
+        }
+    }
+    fn body(&self, b: usize, out: &mut [f64; 6]) {
+        out[..3].copy_from_slice(&self.pos[3 * b..3 * b + 3]);
+        out[3..].copy_from_slice(&self.vel[3 * b..3 * b + 3]);
+    }
+}
+
 pub struct EventFinder {
     pub events: Vec<TrajectoryEvent>,
     watch: Vec<usize>,
@@ -123,6 +159,10 @@ pub struct EventFinder {
     node_t: [f64; NODES + 1],
     node_y: [[f64; 7]; NODES + 1],
     in_step: bool,
+    /// The bodies at the start and the end of the step (the next one starts where this one ends).
+    from: States,
+    to: States,
+    accel: Vec<f64>,
 }
 
 impl EventFinder {
@@ -144,6 +184,9 @@ impl EventFinder {
             node_t: [0.0; NODES + 1],
             node_y: [[0.0; 7]; NODES + 1],
             in_step: false,
+            from: States { t: None, pos: vec![0.0; 3 * world.len()], vel: vec![0.0; 3 * world.len()] },
+            to: States { t: None, pos: vec![0.0; 3 * world.len()], vel: vec![0.0; 3 * world.len()] },
+            accel: vec![0.0; world.len()],
         };
         for id in ids {
             let i = world.iter().position(|b| b.id == id).ok_or_else(|| format!("events: unknown body {id}"))?;
@@ -211,10 +254,26 @@ impl EventFinder {
             let nt = self.node_t[i];
             env.interp(nt, &mut self.node_y[i])?;
         }
+        std::mem::swap(&mut self.from, &mut self.to);
+        self.from.at(env, t_prev);
+        self.to.at(env, t);
+        env.accel_bounds(t_prev, t, &mut self.accel);
         let mut found: Vec<TrajectoryEvent> = Vec::new();
         let mut g = [0.0f64; NODES + 1];
         for k in 0..self.watch.len() {
-            for i in 0..=NODES {
+            let mut ends = [0.0; 2];
+            for (e, i) in [(0, 0), (1, NODES)] {
+                self.sc = self.node_y[i];
+                (if e == 0 { &self.from } else { &self.to }).body(self.watch[k], &mut self.bs);
+                self.subtract();
+                g[i] = self.rv();
+                ends[e] = self.d2();
+            }
+            if self.no_extremum(self.watch[k], h, g[0], g[NODES]) {
+                self.crossings(env, k, &[t_prev, t], &ends, &mut found)?;
+                continue;
+            }
+            for i in 1..NODES {
                 self.sc = self.node_y[i];
                 let nt = self.node_t[i];
                 self.relative(env, k, nt);
@@ -241,24 +300,7 @@ impl EventFinder {
             for &tb in &bt {
                 bd2.push(self.d2_at(env, k, tb)?);
             }
-            for j in 0..self.thresholds[k].len() {
-                let th = self.thresholds[k][j];
-                let r2 = th.radius * th.radius;
-                let mut p = 0;
-                while p + 1 < bt.len() {
-                    let sa = bd2[p] - r2;
-                    let sb = bd2[p + 1] - r2;
-                    let sphere = if th.sphere { Some(th.radius) } else { None };
-                    if sa > 0.0 && sb <= 0.0 && th.inward.is_some() {
-                        let tr = self.bisect(env, k, bt[p], bt[p + 1], Holds::Gt0, Some(r2))?;
-                        found.push(self.make(env, th.inward.unwrap(), tr, k, sphere)?);
-                    } else if sa <= 0.0 && sb > 0.0 && th.outward.is_some() {
-                        let tr = self.bisect(env, k, bt[p], bt[p + 1], Holds::Le0, Some(r2))?;
-                        found.push(self.make(env, th.outward.unwrap(), tr, k, sphere)?);
-                    }
-                    p += 1;
-                }
-            }
+            self.crossings(env, k, &bt, &bd2, &mut found)?;
         }
         found.sort_by(|x, y| {
             use std::cmp::Ordering::*;
@@ -285,6 +327,62 @@ impl EventFinder {
             }
         }
         Ok(None)
+    }
+
+    /// The distance to body k of the watch list crossing a threshold between the times `bt` (squared distances `bd2`),
+    /// at which it turns or the step ends.
+    fn crossings(&mut self, env: &mut dyn StepEnv, k: usize, bt: &[f64], bd2: &[f64], found: &mut Vec<TrajectoryEvent>) -> Result<(), DopError> {
+        for j in 0..self.thresholds[k].len() {
+            let th = self.thresholds[k][j];
+            let r2 = th.radius * th.radius;
+            let mut p = 0;
+            while p + 1 < bt.len() {
+                let sa = bd2[p] - r2;
+                let sb = bd2[p + 1] - r2;
+                let sphere = if th.sphere { Some(th.radius) } else { None };
+                if sa > 0.0 && sb <= 0.0 && th.inward.is_some() {
+                    let tr = self.bisect(env, k, bt[p], bt[p + 1], Holds::Gt0, Some(r2))?;
+                    found.push(self.make(env, th.inward.unwrap(), tr, k, sphere)?);
+                } else if sa <= 0.0 && sb > 0.0 && th.outward.is_some() {
+                    let tr = self.bisect(env, k, bt[p], bt[p + 1], Holds::Le0, Some(r2))?;
+                    found.push(self.make(env, th.outward.unwrap(), tr, k, sphere)?);
+                }
+                p += 1;
+            }
+        }
+        Ok(())
+    }
+
+    /// True only if r . v from `body` keeps the strict sign it has at both ends of the step (g0, g1) at the nodes between
+    /// them, so that they need not be computed. The craft is known there; the body is put on the straight line between its
+    /// ends, which its acceleration bound A says is off by at most A h^2 / 8 in position and A h / 2 in velocity.
+    fn no_extremum(&self, body: usize, h: f64, g0: f64, g1: f64) -> bool {
+        let a = self.accel[body];
+        if !(g0 > 0.0 && g1 > 0.0 || g0 < 0.0 && g1 < 0.0) || !(a < f64::INFINITY) {
+            return false;
+        }
+        // Plus far more than rounding: of the times (1e-7 s), the positions (1e-3 m) and the velocities.
+        let er = 0.125 * a * h * h + 1.0;
+        let ev = 0.5 * a * h + 1e-3;
+        let o = 3 * body;
+        let (p0, p1, v0, v1) = (&self.from.pos[o..o + 3], &self.to.pos[o..o + 3], &self.from.vel[o..o + 3], &self.to.vel[o..o + 3]);
+        for i in 1..NODES {
+            let f = i as f64 / NODES as f64;
+            let y = &self.node_y[i];
+            let (mut g, mut r, mut v) = (0.0, 0.0, 0.0);
+            for j in 0..3 {
+                let x = y[j] - (p0[j] + f * (p1[j] - p0[j]));
+                let u = y[3 + j] - (v0[j] + f * (v1[j] - v0[j]));
+                g += x * u;
+                r += x.abs();
+                v += u.abs();
+            }
+            let off = r * ev + v * er + er * ev + 1e-12 * r * v;
+            if !(if g0 > 0.0 { g > off } else { g < -off }) {
+                return false;
+            }
+        }
+        true
     }
 
     fn is_terminal_atm(&self, id: &str) -> bool {
@@ -333,6 +431,10 @@ impl EventFinder {
 
     fn relative(&mut self, env: &mut dyn StepEnv, k: usize, t: f64) {
         env.body_state(self.watch[k], t, &mut self.bs);
+        self.subtract();
+    }
+
+    fn subtract(&mut self) {
         for j in 0..6 {
             self.rel[j] = self.sc[j] - self.bs[j];
         }

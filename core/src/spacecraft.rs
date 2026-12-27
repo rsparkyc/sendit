@@ -22,6 +22,19 @@ pub trait Ephemeris {
     fn gm(&self) -> &[f64];
     fn positions(&mut self, t: f64, out: &mut [f64]);
     fn body_state(&mut self, body: usize, t: f64, out: &mut [f64]);
+    /// Every body's position and velocity: the bits of `body_state`, for less than one at a time.
+    fn states(&mut self, t: f64, pos: &mut [f64], vel: &mut [f64]) {
+        let mut s = [0.0; 6];
+        for b in 0..self.count() {
+            self.body_state(b, t, &mut s);
+            pos[3 * b..3 * b + 3].copy_from_slice(&s[..3]);
+            vel[3 * b..3 * b + 3].copy_from_slice(&s[3..]);
+        }
+    }
+    /// Per body, a bound on its acceleration anywhere in [ta, tb] (infinity: none known).
+    fn accel_bounds(&mut self, _ta: f64, _tb: f64, out: &mut [f64]) {
+        out.fill(f64::INFINITY);
+    }
 }
 
 impl Ephemeris for crate::cheb::ChebEphemeris {
@@ -46,6 +59,16 @@ impl Ephemeris for crate::cheb::ChebEphemeris {
             self.ensure_chunk(k);
         }
         crate::cheb::ChebEphemeris::body_state(self, body, t, out)
+    }
+    fn states(&mut self, t: f64, pos: &mut [f64], vel: &mut [f64]) {
+        if self.builder.is_some() {
+            let k = self.chunk_index(t);
+            self.ensure_chunk(k);
+        }
+        self.evaluate(t, pos, Some(vel))
+    }
+    fn accel_bounds(&mut self, ta: f64, tb: f64, out: &mut [f64]) {
+        crate::cheb::ChebEphemeris::accel_bounds(self, ta, tb, out)
     }
 }
 
@@ -523,6 +546,22 @@ impl<E: Ephemeris> StepView<'_, '_, E> {
     /// The propagation's ephemeris (the event finder reads body states inside the step).
     pub fn body_state(&mut self, body: usize, t: f64, out: &mut [f64]) {
         self.rhs.ephem.body_state(body, t, out)
+    }
+    pub fn states(&mut self, t: f64, pos: &mut [f64], vel: &mut [f64]) {
+        self.rhs.ephem.states(t, pos, vel)
+    }
+    pub fn accel_bounds(&mut self, ta: f64, tb: f64, out: &mut [f64]) {
+        self.rhs.ephem.accel_bounds(ta, tb, out)
+    }
+    /// Every body's position at the end of the step. The integrator's last stage has them: asked for before any dense
+    /// output, they cost nothing.
+    pub fn body_positions(&mut self) -> &[f64] {
+        let (t, rhs) = (self.integ.t, &mut *self.rhs);
+        if t.to_bits() != rhs.pos_t {
+            rhs.ephem.positions(t, &mut rhs.body_pos);
+            rhs.pos_t = t.to_bits();
+        }
+        &rhs.body_pos
     }
 }
 

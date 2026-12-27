@@ -6,6 +6,22 @@
 
 use std::collections::HashMap;
 
+/// Built chunks by index. A look-up per evaluation: the standard hasher took longer than a body's series.
+pub type Chunks = HashMap<i64, Vec<f64>, std::hash::BuildHasherDefault<IndexHasher>>;
+#[derive(Default)]
+pub struct IndexHasher(u64);
+impl std::hash::Hasher for IndexHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, _: &[u8]) {
+        unreachable!("chunk indices only");
+    }
+    fn write_i64(&mut self, k: i64) {
+        self.0 = (k as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+}
+
 /// Everything needed to interpret a chunk (ChebyshevLayout), as plain arrays.
 #[derive(Clone, Debug)]
 pub struct Layout {
@@ -198,13 +214,16 @@ pub struct ChebEphemeris {
     pub layout: Layout,
     pub gm: Vec<f64>,
     pub t0: f64,
-    chunks: HashMap<i64, Vec<f64>>,
+    chunks: Chunks,
     pair_a: Vec<usize>,
     pair_b: Vec<isize>,
     tmp_p: Vec<f64>,
     tmp_v: Vec<f64>,
     need: Vec<bool>,
     sys_need: Vec<bool>,
+    /// Per body: the stretch of time (inside one segment of its series) `accel_raw` holds for.
+    accel_span: Vec<(f64, f64)>,
+    accel_raw: Vec<f64>,
     /// Use the f64x2 evaluation for positions() where available (same per-lane arithmetic).
     pub simd: bool,
     /// Builds missing chunks on demand (chunk.rs); None: chunks must be added from outside.
@@ -216,7 +235,7 @@ impl ChebEphemeris {
         let (pair_a, pair_b) = pair_plan(&layout);
         let n = layout.count;
         let ns = layout.sys_planet.len();
-        ChebEphemeris { layout, gm, t0, chunks: HashMap::new(), pair_a, pair_b, tmp_p: vec![0.0; 3 * n], tmp_v: vec![0.0; 3 * n], need: vec![false; n], sys_need: vec![false; ns], simd: false, builder: None }
+        ChebEphemeris { layout, gm, t0, chunks: Chunks::default(), pair_a, pair_b, tmp_p: vec![0.0; 3 * n], tmp_v: vec![0.0; 3 * n], need: vec![false; n], sys_need: vec![false; ns], accel_span: vec![(f64::NAN, f64::NAN); n], accel_raw: vec![0.0; n], simd: false, builder: None }
     }
 
     pub fn add_chunk(&mut self, k: i64, coeffs: Vec<f64>) {
@@ -439,6 +458,52 @@ impl ChebEphemeris {
         if !l.sys_planet.is_empty() {
             reconstruct(l, out, None, None);
         }
+    }
+
+    /// A bound on every body's acceleration (m/s^2) as its series have it, anywhere in [ta, tb]; infinity for a body with
+    /// a segment boundary in there. Rounding aside it is strict: |T_k''| <= k^2 (k^2 - 1) / 3 on [-1, 1].
+    pub fn accel_bounds(&mut self, ta: f64, tb: f64, out: &mut [f64]) {
+        for b in 0..self.layout.count {
+            let (lo, hi) = self.accel_span[b];
+            if !(ta >= lo && tb <= hi) {
+                self.accel_segment(b, ta);
+            }
+            let (lo, hi) = self.accel_span[b];
+            out[b] = if ta >= lo && tb <= hi { self.accel_raw[b] } else { f64::INFINITY };
+        }
+        // As reconstruct() puts the bodies of a system together.
+        let l = &self.layout;
+        for s in 0..l.sys_planet.len() {
+            let p = l.sys_planet[s];
+            let center = out[p];
+            for &m in &l.sys_moons[l.sys_start[s]..l.sys_start[s + 1]] {
+                out[p] += l.weight[m].abs() * out[m];
+                out[m] += center;
+            }
+        }
+    }
+
+    fn accel_segment(&mut self, b: usize, t: f64) {
+        let l = &self.layout;
+        let k = self.chunk_index(t);
+        let start = self.t0 + k as f64 * l.chunk_span;
+        let s = ((t - start) / l.seg_len[b]).floor().clamp(0.0, l.seg_count[b] as f64 - 1.0);
+        // A little inside the segment, so that no rounding of a time can put it in the next one.
+        const EDGE: f64 = 1e-3;
+        self.accel_span[b] = (start + s * l.seg_len[b] + EDGE, start + (s + 1.0) * l.seg_len[b] - EDGE);
+        let Some(c) = self.chunks.get(&k) else {
+            self.accel_raw[b] = f64::INFINITY;
+            self.accel_span[b] = (f64::NAN, f64::NAN);
+            return;
+        };
+        let o = l.offset[b] + s as usize * l.stride3[b];
+        let mut sum = 0.0;
+        for k in 2..=l.degree[b] {
+            let c = &c[o + 3 * k..o + 3 * k + 3];
+            let k2 = (k * k) as f64;
+            sum += (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt() * (k2 * (k2 - 1.0) / 3.0);
+        }
+        self.accel_raw[b] = sum * l.two_over_len[b] * l.two_over_len[b];
     }
 
     /// Positions and velocities of all bodies (evaluate(t, pos, vel)).

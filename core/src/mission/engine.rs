@@ -177,9 +177,15 @@ impl Preview {
         let mut ierr: Option<String> = None;
         let mut landed = false;
         let floors = &self.floors;
-        let mut bs = [0.0f64; 6];
         let mut cb = |v: &mut StepView<'_, '_, ChebEphemeris>| -> bool {
             let (t, t_prev) = (v.t(), v.t_prev());
+            // First, while the positions at t are the integrator's latest.
+            let (x, y, z) = (v.y()[0], v.y()[1], v.y()[2]);
+            let bp = v.body_positions();
+            landed = floors.iter().any(|&(b, r)| {
+                let (dx, dy, dz) = (x - bp[3 * b], y - bp[3 * b + 1], z - bp[3 * b + 2]);
+                dx * dx + dy * dy + dz * dz < r * r
+            });
             for i in 1..=per_step {
                 let ti = if i == per_step { t } else { t_prev + ((t - t_prev) * i as f64) / ps };
                 if let Err(e) = v.interpolate(ti, &mut tmp) {
@@ -188,16 +194,7 @@ impl Preview {
                 }
                 push(out, last, ti, &tmp);
             }
-            let (x, y, z) = (v.y()[0], v.y()[1], v.y()[2]);
-            for &(b, r) in floors {
-                v.body_state(b, t, &mut bs);
-                let (dx, dy, dz) = (x - bs[0], y - bs[1], z - bs[2]);
-                if dx * dx + dy * dy + dz * dz < r * r {
-                    landed = true;
-                    return false;
-                }
-            }
-            true
+            !landed
         };
         let r = self.prop.advance(&mut world.eph, &mut world.fm, self.ends[0], &self.burns, &opts, max_steps, Some(&mut cb));
         if let Some(e) = ierr {
