@@ -46,7 +46,7 @@ const inOut = (a: number, b: number) => (Number.isFinite(a) || Number.isFinite(b
  */
 export function burnsTable(r: Pick<ChainResult, 'c3' | 'departureDv' | 'arrivalVInf' | 'arrivalDv' | 'totalDv' | 'flybys'>, names: readonly string[], cap: number): string {
   const over = r.totalDv <= cap ? '' : 'bad';
-  const ends = [`Departure from ${esc(names[0])} (200 km)`, `Arrival at ${esc(names[names.length - 1])} (no capture)`];
+  const ends = [`Depart ${esc(names[0])} (200 km alt)`, `Arrive at ${esc(names[names.length - 1])} (no capture)`];
   const [leaves, arrives] = [kms(Math.sqrt(r.c3)), kms(r.arrivalVInf)];
   if (!r.flybys.length) {
     return DIRECT + row(ends[0], fmtDv(r.departureDv), leaves) + row(ends[1], fmtDv(r.arrivalDv), arrives) +
