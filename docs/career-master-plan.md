@@ -27,6 +27,11 @@ The loop:
 4. Collect science and get it home.
 5. Research turns that science into technology, which makes the next rocket stronger, lighter or cheaper.
 
+## Where a career starts
+
+**Wanted: the late 1950s.** The agency has basic rockets, radar and early electronics, and its first satellite is
+still ahead. Nearly everything else is there to be discovered.
+
 ## What sendit already has
 
 | Have | Use in a career |
@@ -75,6 +80,50 @@ science becomes a reason to plan a better trajectory.
 **Against grinding:** reward new conditions, not repetition. A tenth identical reentry teaches little; a
 faster one teaches a lot.
 
+### Knowledge of the worlds
+
+**Wanted:** some unlocks are better predictions. Doing a gravity scan from orbit improves the gravity model your
+predictions use for that body. Perhaps the same for radiation and similar things.
+
+**Proposed:** two kinds of progress, both paid for with science:
+
+- **Technology** changes what you can build. It applies everywhere.
+- **Knowledge** changes how well you can predict. It belongs to one body.
+
+**The real physics never changes.** The craft always flies the full field. Only the prediction uses what you know so
+far, with a band for what you do not. So a scan does not make an orbit safer; it shows you whether it was.
+
+The Moon shows why it matters. In the measurements of #281 (24 orbits at 100 km, 180 days, a standalone
+simulation), a degree 4 field predicts no impacts and a degree 50 field predicts 16. An early career would plan
+a low orbit that looks stable and watch it drift toward the ground.
+
+How a scan could work:
+
+- **Lower orbits see finer detail.** As a rule of thumb, degree n needs an altitude of about pi x radius / n: some
+  270 km for degree 20 and 110 km for degree 50 at the Moon. The best data comes from the orbits you can
+  trust least.
+- **Coverage counts.** A near-polar orbit passes over the whole body as it turns; an equatorial one sees a strip.
+- **A flyby** gives only the coarsest terms.
+- **The far side** cannot be tracked from Earth. It needs a relay or two craft flying together, as GRAIL did: a
+  later technology and a reason to fly several ships.
+
+What exists to build on:
+
+- Physics model 6 (#281, PR #285) flies the Moon to degree 50 and draws drag previews with degree 20. A career
+  would choose the prediction's degree by what is known.
+- Tracking (`src/app/tracking.ts`) already keeps the true flight apart from the estimate shown to the player.
+
+The same pattern elsewhere:
+
+| Unknown | Learned by | Knowing it gives | The matching technology |
+| --- | --- | --- | --- |
+| Gravity field | Low, near-polar orbits | Trustworthy low orbits, fewer trims | Trackers, paired craft |
+| Radiation belts | Flying through them with a detector | Routes with less dose, thinner shielding margins | Shielding, hardened electronics |
+| Upper atmosphere | Low passes, entry probes | Aerobraking and entry you can plan | Heat shields |
+| Terrain | Imaging and radar from orbit | Safe landing sites | Landing radar |
+
+This is also how safety factors shrink: what you have not measured, you pay for in margin.
+
 ### The tech tree
 
 **Wanted:** better technology makes a part stronger for the same mass, the same price, or both.
@@ -95,6 +144,35 @@ faster one teaches a lot.
 - **Testing earns thinner margins** on a design you have broken on the ground or flown.
 - Materials and construction methods are data: year, price and properties.
 - Sandbox has everything unlocked.
+
+### Game-changing unlocks (Proposed)
+
+The test for a big unlock: it makes a mission possible that was not before, rather than one slightly cheaper.
+None of these is chosen yet.
+
+Mostly built on what sendit already does:
+
+| Unlock | Earned by | What changes |
+| --- | --- | --- |
+| Deep space network | Flying probes ever farther out | Tracking settles sooner, so corrections come early and cheap |
+| Positions of outer moons, asteroids and comets | Flybys, imaging on approach | The first visit is a wide pass; later ones can be close |
+| Engine restarts | Relight tests in orbit | Coast, then burn again: high orbits, better departures |
+| Ion engines | Long tests in space, solar power | Months of tiny thrust on little propellant; needs its own way of planning |
+
+Needs new simulation:
+
+| Unlock | Earned by | What changes |
+| --- | --- | --- |
+| Aerobraking, then aerocapture | Atmosphere probes, reentry tests | Brake with air instead of propellant |
+| RTGs | Materials and power research | Missions beyond the reach of solar panels |
+| Onboard autonomy | Long missions, computing | Burns while out of contact, such as behind a planet |
+| Docking and refueling | Rendezvous practice | A mission no longer has to fit on one rocket |
+| Making propellant on site | Finding ice from orbit, then a lander | Refuel at the Moon or Mars |
+
+- **Wanted: radar is known from the start.** So the planets' positions are not something to unlock.
+- Do not lock the planning tools (the flyby chain planner, say). Hiding a tool the player enjoys feels like a
+  punishment.
+- Suggested for the smallest career: gravity scans, the deep space network and engine restarts.
 
 ### Money (Proposed)
 
@@ -220,8 +298,9 @@ Steps 1 and 2 do not depend on each other. Step 2 is the shortest path to career
   science and the other flights on the calendar, and can the setting be changed during a career?
 - **Q2. Several flights at once.** A Jupiter trip takes years, so other missions must run meanwhile. sendit holds
   one flight. What does the shared calendar look like, and does warp stop for every flight's events?
-- **Q3. Where it starts.** RP-1 begins with sounding rockets, but sendit's launches go to a parking orbit or
-  direct injection. Start with the first satellite, or build suborbital flight?
+- **Q3. Before the first satellite.** The late 1950s start is agreed. RP-1 begins with sounding rockets, but
+  sendit's launches go to a parking orbit or direct injection. Suggested: the first satellite is the first mission,
+  and suborbital flight may come later. Also open: the exact start date.
 - **Q4. Early rockets.** The catalog is mostly modern. A 1950s start needs period launchers with sourced data.
 - **Q5. Money.** Contracts, a yearly budget, or both? What happens when it runs out?
 - **Q6. Saves.** Browser storage only, or an account and a server? Browser storage can be cleared, so at least an
@@ -239,6 +318,16 @@ Steps 1 and 2 do not depend on each other. Step 2 is the shortest path to career
   the atmosphere. Is a simple computed reentry good enough at first?
 - **Q12. Comms, power and radiation.** None of these are modeled. How simple can each be and still matter?
 - **Q13. Failures.** Do parts fail at random, and does testing make them reliable, as in RP-1?
+
+- **Q23. Showing what is unknown.** The band must be honest without giving the answer away. For gravity, the typical
+  size of unmeasured terms is known from a power law (Kaula's rule), so it could be drawn from that.
+- **Q24. Steps of a gravity model.** Agreed: it improves in clear steps (coarse, medium, fine), not region by
+  region. Still open: how many steps, and what coverage and altitude each needs.
+- **Q25. Starting knowledge and technology.** The late 1950s, with radar. Still to list: the exact materials,
+  engines and electronics, and what is known about each body. Earth's own gravity field was barely known before
+  the first satellites.
+- **Q26. Knowledge and rewinding.** With free rewinds you can fly on, see the impact and go back. Is that fine in the
+  easy setting?
 
 **Part editor and structures**
 
