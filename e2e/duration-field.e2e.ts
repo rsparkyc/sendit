@@ -3,7 +3,7 @@
  * at a length never changes it, a burst is one step to undo, and it stops at its limits and says so.
  */
 import { expect, test, type Locator, type Page } from './test';
-import { openWindow, unfold, windowOf } from './windows';
+import { flightLength, openFlightLength, openWindow, unfold, windowOf } from './windows';
 
 const BASE = 'http://localhost:4173';
 const DAY = 86400;
@@ -28,7 +28,7 @@ async function fresh(page: Page, mission = 'sandbox'): Promise<void> {
   await settled(page);
 }
 
-const FLIGHT = 'Flight duration', DRAWN = 'Time drawn after the last burn', SEARCH = 'Search range';
+const FLIGHT = 'Flight length', DRAWN = 'Time drawn after the last burn', SEARCH = 'Search range';
 const field = (page: Page, name: string): Locator => page.locator(`input[aria-label="${name}"]`);
 const row = (page: Page, name: string): Locator => page.locator('.ui-duration', { has: field(page, name) });
 const said = (page: Page, name: string): Locator => row(page, name).locator('.ui-time-said');
@@ -36,10 +36,10 @@ const undos = (page: Page): Promise<number> => page.evaluate(() => (window as an
 const seal = (page: Page) => page.evaluate(() => (window as any).sendit.editor.sealHistory());
 const flight = (page: Page): Promise<number> => page.evaluate(() => (window as any).sendit.store.get().plan.duration);
 const setFlight = (page: Page, t: number) => page.evaluate((x) => (window as any).sendit.editor.setDuration(x), t);
-const shot = async (page: Page, name: string, win: 'launch' | 'map' | 'planner') => {
+const shot = async (page: Page, name: string, win: 'length' | 'map' | 'planner') => {
   if (!SHOTS) return;
   await page.screenshot({ path: `${SHOTS}/${name}.png` });
-  await windowOf(page, win).screenshot({ path: `${SHOTS}/${name}-window.png` });
+  await (win === 'length' ? flightLength(page) : windowOf(page, win)).screenshot({ path: `${SHOTS}/${name}-window.png` });
 };
 /** The length a field stands for, s, from what holds it. */
 const HELD: Record<string, (page: Page) => Promise<number>> = {
@@ -87,9 +87,9 @@ async function sameKeys(page: Page, name: string): Promise<void> {
 
 test('the same keys in every place a length of time is set', async ({ page }) => {
   await fresh(page);
-  await openWindow(page, 'launch');
+  await openFlightLength(page);
   await sameKeys(page, FLIGHT);
-  await shot(page, 'launch', 'launch');
+  await shot(page, 'launch', 'length');
 
   await openWindow(page, 'map');
   await unfold(windowOf(page, 'map'), 'Flight path');
@@ -124,7 +124,7 @@ test('the flight’s length: what is not shown is kept, a held button, a drag an
   await fresh(page);
   const odd = 3 * DAY + 5 * 3600 + 12.25;
   await setFlight(page, odd);
-  await openWindow(page, 'launch');
+  await openFlightLength(page);
   const i = field(page, FLIGHT), r = row(page, FLIGHT);
   await expect(i).toHaveValue('3d 05h 00m');
   await i.focus();
@@ -134,7 +134,7 @@ test('the flight’s length: what is not shown is kept, a held button, a drag an
   await page.keyboard.press('ArrowRight');
   await expect(r.locator('.ui-step-amount')).toHaveText('1 h');
   expect(await page.evaluate(() => { const e = document.activeElement as HTMLInputElement; return e.value.slice(e.selectionStart!, e.selectionEnd!); })).toBe('05');
-  await shot(page, 'launch-part-picked', 'launch');
+  await shot(page, 'launch-part-picked', 'length');
   await page.keyboard.press('ArrowUp');
   expect(await flight(page)).toBe(odd + 3600);
   // Held.
@@ -162,31 +162,31 @@ test('the flight’s length: what is not shown is kept, a held button, a drag an
   expect(await undos(page)).toBe(n + 3);
   // The jumps. Sandbox has no maximum to go to.
   n = await undos(page);
-  await page.getByRole('button', { name: 'Double the flight duration' }).click();
+  await page.getByRole('button', { name: 'Double the flight length' }).click();
   expect(await flight(page)).toBe(6 * DAY);
-  await page.getByRole('button', { name: 'Halve the flight duration' }).click();
+  await page.getByRole('button', { name: 'Halve the flight length' }).click();
   expect(await flight(page)).toBe(3 * DAY);
   expect(await undos(page)).toBe(n + 2);
-  await expect(page.getByRole('button', { name: 'Flight duration: the mission maximum' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Flight length: the mission maximum' })).toBeDisabled();
   await page.evaluate(() => (window as any).sendit.editor.undo());
   await expect(i).toHaveValue('6d 00h 00m');
 });
 
 test('the flight’s length stops at the mission’s maximum, however it is set, and above zero', async ({ page }) => {
   await fresh(page, 'geo-from-leo'); // at most 6 days
-  await openWindow(page, 'launch');
+  await openFlightLength(page);
   const i = field(page, FLIGHT), most = '6 days is this mission’s maximum.';
   await expect(i).toHaveValue('6d 00h 00m');
   const n = await undos(page);
   await i.focus();
   await page.keyboard.press('ArrowUp');
   await expect(said(page, FLIGHT)).toHaveText(most);
-  await shot(page, 'launch-limit', 'launch');
+  await shot(page, 'launch-limit', 'length');
   expect(await undos(page), 'nothing changed').toBe(n);
   await i.fill('4');
   await i.press('Enter');
   await expect(said(page, FLIGHT)).toBeHidden();
-  await page.getByRole('button', { name: 'Double the flight duration' }).click();
+  await page.getByRole('button', { name: 'Double the flight length' }).click();
   await expect(said(page, FLIGHT)).toHaveText(most);
   expect(await flight(page)).toBe(6 * DAY);
   await i.fill('2');
@@ -198,7 +198,7 @@ test('the flight’s length stops at the mission’s maximum, however it is set,
   await i.fill('0');
   await i.press('Enter');
   await expect(said(page, FLIGHT)).toContainText('Not a length of time');
-  await shot(page, 'launch-error', 'launch');
+  await shot(page, 'launch-error', 'length');
   await i.press('Escape');
   await i.fill('5h');
   await i.press('Enter');
@@ -206,7 +206,7 @@ test('the flight’s length stops at the mission’s maximum, however it is set,
   await page.keyboard.press('ArrowDown');
   await expect(i).toHaveValue('0d 00h 01m');
   await expect(said(page, FLIGHT)).toHaveText('1 min is the shortest it can be.');
-  await page.getByRole('button', { name: 'Flight duration: the mission maximum' }).click();
+  await page.getByRole('button', { name: 'Flight length: the mission maximum' }).click();
   expect(await flight(page)).toBe(6 * DAY);
 });
 
@@ -215,7 +215,7 @@ test('a flight begun cannot be made to end before now', async ({ page }) => {
   await setFlight(page, 3 * DAY);
   await settled(page);
   await page.evaluate((now) => { const { store } = (window as any).sendit, { plan } = store.get(); store.set({ now, plan: { ...plan, now } }); }, 2 * DAY);
-  await openWindow(page, 'launch');
+  await openFlightLength(page);
   const i = field(page, FLIGHT);
   await i.fill('1');
   await i.press('Enter');

@@ -179,10 +179,16 @@ button.ui-time-clock:focus-visible { outline: 2px solid var(--text); }
 /* Its value stands under those of the rows around it (style.css .frow: 82 px and a gap of 6). */
 .ui-duration > .ui-step-label { flex-basis: 86px; }
 .ui-duration[hidden] { display: none; }
-/* The flight's length: its jumps are right under it, so what it says goes above. */
-.flight-duration { display: grid; gap: 4px; }
-.flight-duration > .dur-row { display: flex; gap: 4px; padding-left: 88px; }
-.flight-duration .ui-time-said { top: auto; bottom: calc(100% + 2px); }
+/* A popover (popover.ts), in the page's top layer. */
+.ui-pop { position: fixed; inset: auto; margin: 0; padding: var(--sp-2) var(--sp-3); box-sizing: border-box; color: var(--text); background: rgb(var(--win-rgb)); border: 1px solid var(--edge-strong); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45); font: var(--fs-text) system-ui, sans-serif; overflow: visible; }
+/* The flight's length (flight-end.ts): its jumps are right under it, so what it says goes above. */
+.flight-length { width: 316px; }
+.flight-length > .ui-duration > .ui-step-label { flex-basis: 52px; }
+.flight-length > .dur-row { display: flex; gap: 4px; margin-top: 4px; padding-left: 54px; }
+.flight-length .ui-time-said { top: auto; bottom: calc(100% + 2px); }
+.flight-length-note { margin-top: var(--sp-2); font-size: var(--fs-small); line-height: 1.4; color: var(--text-2); }
+.flight-length-note.early { color: var(--text); border-left: 2px solid #ff4d4d; padding-left: 6px; }
+.flight-length-note:empty { display: none; }
 /* The calendar (calendar-popover.ts), in the page's top layer. */
 .ui-cal { position: fixed; inset: auto; margin: 0; padding: var(--sp-2); width: 252px; box-sizing: border-box; color: var(--text); background: rgb(var(--win-rgb)); border: 1px solid var(--edge-strong); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45); font: var(--fs-text) system-ui, sans-serif; }
 .ui-cal-head { display: flex; align-items: center; gap: 2px; margin-bottom: var(--sp-1); }

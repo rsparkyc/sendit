@@ -22,8 +22,6 @@ import { setTimeEl, timeEl, timeHtml, hydrateTimes } from './time-el';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { GROUND_UNKNOWN, tidy, type Editor } from './editor';
 import { canStandOn, type NodeFrame, type OverGround, type Stop } from './ground';
-import { DurationField } from './duration-field';
-import { durationWords } from './duration-parts';
 import { keptFold } from './folds';
 import { foldNote } from './planner-widgets';
 import { StepChoice, Tuner } from './tuner';
@@ -41,7 +39,7 @@ import { groupCrossings, type PlaneCrossing } from './plane-nodes';
 import { formatDistance, formatSpeed } from './format';
 import { fmtAngle, fmtDv, fmtDvFine, fmtMass, tidyDetail, siteName } from './numfmt';
 import {
-  LAUNCH_SITES, LIMITS, PHYSICS_MODEL, PAR_SCORE, allowedSites, briefingText, missionForSite, siteOption, azimuthAllowed, azimuthForInclination, findSite, groundRelativeAzimuthDeg, launchPlane, launchSite, planErrors, errorCount, simulationStartOffset, snapSeparationTime,
+  LAUNCH_SITES, PHYSICS_MODEL, PAR_SCORE, allowedSites, briefingText, missionForSite, siteOption, azimuthAllowed, azimuthForInclination, findSite, groundRelativeAzimuthDeg, launchPlane, launchSite, planErrors, errorCount, simulationStartOffset, snapSeparationTime,
   type BriefingDistance, type Evaluation, type HistoricalMission, type MissionDefinition, type MissionPlan, type Objective, type ObjectiveResult, type PlanFrame,
 } from './mission-layer';
 
@@ -370,9 +368,6 @@ export class StartPanel {
   private readonly epoch: TimeField;
   private readonly orbitIn: Record<keyof OrbitElements, HTMLInputElement>;
   private readonly orbitOut = el('div', { className: 'hint' });
-  private readonly duration: DurationField;
-  private readonly longest: HTMLButtonElement;
-  private readonly durationNote = el('div', { className: 'hint dur-note' });
   private readonly err = el('div', { className: 'error' });
   private orbitEls: OrbitElements = { periAlt: 300e3, apoAlt: 300e3, incDeg: 0, raanDeg: 0, argPeDeg: 0, trueAnomalyDeg: 0 };
   private orbitCenter = 'earth';
@@ -493,24 +488,7 @@ export class StartPanel {
       row('True anom °', this.orbitIn.trueAnomalyDeg),
       this.orbitOut,
     );
-    this.duration = new DurationField({
-      label: 'Duration', name: 'Flight duration', precision: 'minute', part: 'day', gesture,
-      limits: () => [60, this.maxDuration() ?? LIMITS.maxDuration],
-      most: () => (this.maxDuration() === null ? 'the longest a flight can be' : 'this mission’s maximum'),
-      set: (t, dir) => ctx.editor.setDuration(t, dir ? 'duration' : null),
-    });
-    const jump = (text: string, title: string, to: () => number) => {
-      const x = el('button', { className: 'ui-btn small', type: 'button', textContent: text, title });
-      x.setAttribute('aria-label', title);
-      x.onclick = () => this.duration.jump(to());
-      return x;
-    };
-    this.longest = jump('Max', 'Flight duration: the mission maximum', () => this.maxDuration() ?? this.duration.value);
-    const jumps = el('div', { className: 'dur-row' },
-      jump('÷2', 'Halve the flight duration', () => Math.round(this.duration.value / 2)),
-      jump('×2', 'Double the flight duration', () => Math.round(this.duration.value * 2)),
-      this.longest);
-    this.root = section('Start', 'start', this.lockNote, row('Start', this.kind), this.launchBox, this.orbitBox, el('div', { className: 'flight-duration' }, this.duration.root, jumps, this.durationNote), this.err);
+    this.root = section('Start', 'start', this.lockNote, row('Start', this.kind), this.launchBox, this.orbitBox, this.err);
     const syncLock = (s: AppState) => {
       const on = s.now !== null && !missionById(s.missionId)?.historical;
       setText(this.lockNote, on ? BEGUN_LOCK : '');
@@ -523,11 +501,6 @@ export class StartPanel {
     syncLock(ctx.store.get());
     onDistanceMode(() => this.render(ctx.store.get().plan));
     this.render(ctx.store.get().plan);
-  }
-
-  /** The longest flight the mission allows, s; null in Sandbox. */
-  private maxDuration(): number | null {
-    return missionById(this.ctx.store.get().missionId)?.def?.maxDuration ?? null;
   }
 
   /** The plan's launch, to change its time, azimuth or altitude: null from a site the game does not have (pick one first). */
@@ -593,10 +566,6 @@ export class StartPanel {
     setValue(this.kind, st.kind);
     this.launchBox.style.display = st.kind === 'launch' ? '' : 'none';
     this.orbitBox.style.display = st.kind === 'state' ? '' : 'none';
-    this.duration.setValue(plan.duration);
-    const max = this.maxDuration();
-    this.longest.disabled = max === null;
-    setText(this.durationNote, max !== null ? `Capped by the mission maximum, ${durationWords(max)}. An objective that needs time in orbit needs the flight to run long enough.` : 'Sandbox: no limit (long flights take longer to replay).');
     if (st.kind === 'launch') {
       const l = launchOf(plan)!;
       const site = findSite(l.site);
@@ -1541,7 +1510,7 @@ export class ResultsPanel {
       `<div class="kv"><span>Spacecraft Δv remaining (E1)</span><b>${fmtDv(remaining)}</b></div>` +
       `<div class="kv"><span>Spacecraft propellant</span><b>${fmtKg(sc.wetMass - sc.dryMass - scLeft)} used · ${fmtKg(scLeft)} left</b></div>` +
       stageLines +
-      `<div class="kv"><span>Flight duration</span><b>${esc(formatMet(res.elapsed, 0).replace(/^T[+−]/, ''))}</b></div>` +
+      `<div class="kv"><span>Time in flight</span><b>${esc(formatMet(res.elapsed, 0).replace(/^T[+−]/, ''))}</b></div>` +
       `<div class="kv"><span>Ended</span><b>${Number.isFinite(res.finalT) ? timeHtml(res.finalT - r.plan.epoch) : '—'}</b></div>`;
     foldNote(this.budget, `${fmtDv(res.totalDeltaV)} ${projected ? 'projected' : 'used'}`);
     foldNote(this.record, known ? `digest ${res.digest.slice(0, 8)}…` : 'estimate');

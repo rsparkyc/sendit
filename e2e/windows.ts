@@ -48,10 +48,29 @@ export async function allWindows(page: Page, open: boolean): Promise<void> {
 const HOME: readonly [RegExp, WindowId][] = [
   [/delta-v|met-input|node-/, 'burn'],
   [/S\d |[Ss]pacecraft|vehicle/, 'vehicle'],
-  [/azimuth|inclination|Launch site|flight starts|orbit is about|altitude, km|parking|Flight duration/, 'launch'],
+  [/azimuth|inclination|Launch site|flight starts|orbit is about|altitude, km|parking/, 'launch'],
   [/mission-select/, 'mission'],
   [/frame-kind|-sel\b|#show-/, 'map'],
 ];
+
+/** The flag at the end of the timeline: the flight's planned end. */
+export const flightEnd = (page: Page): Locator => page.locator('.scrubber .tl-end');
+export const flightLength = (page: Page): Locator => page.getByRole('dialog', { name: 'Flight length' });
+
+export async function openFlightLength(page: Page): Promise<Locator> {
+  if (!(await flightLength(page).isVisible())) await flightEnd(page).click();
+  await expect(flightLength(page)).toBeVisible();
+  return flightLength(page);
+}
+
+/** Set the flight length as a player does: at the end of the timeline, typed. */
+export async function setFlightLength(page: Page, days: string): Promise<void> {
+  const i = (await openFlightLength(page)).locator('input');
+  await i.fill(days);
+  await i.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(flightLength(page)).toHaveCount(0);
+}
 
 /** Bring the control into view: open its window unless it shows already (in a window that nothing covers). */
 export async function reveal(page: Page, selector: string): Promise<Locator> {

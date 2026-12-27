@@ -8,7 +8,7 @@
  * test-results/features/ for a human to look at.
  */
 import { expect, test, type Page } from './test';
-import { allWindows, openWindow, reveal, windowOf } from './windows';
+import { allWindows, openWindow, reveal, setFlightLength, windowOf } from './windows';
 import { flyGeo, solveGeo } from './geo';
 
 const BASE = 'http://localhost:4173';
@@ -365,7 +365,7 @@ test.describe('desktop', () => {
 
   test('low Earth orbit: faint revolutions do not hide the planet (before / after)', async ({ page }) => {
     await fresh(page);
-    await enter(page, 'input[title^="Flight duration"]', '10');
+    await setFlightLength(page, '10');
     await settled(page);
     await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ focus: w.bodies.indexOf('earth'), t: w.store.get().plan.epoch + 5 * 86400, paused: true }); w.camera.elevation = 0.5; w.camera.setDistance(2.6e7, true); });
     await page.waitForTimeout(3000);

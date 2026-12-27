@@ -505,7 +505,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   | Window | In it |
   | --- | --- |
   | Mission | picker, briefing, rules, objectives, score, submit |
-  | Launch | start kind, site, liftoff, azimuth, parking orbit, what the launch costs; the flight's length |
+  | Launch | start kind, site, liftoff, azimuth, parking orbit, what the launch costs |
   | Vehicle | the stack, stage by stage; the spacecraft |
   | Burn | burns and separations, the selected burn's values, "Aim for a flyby…" |
   | Transfer | the planner |
@@ -725,7 +725,15 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   radius for bodies without a field). The mean radius is used only for drawing.
 - **Timeline** (`timeline.ts`): zoomable about the cursor (wheel, pinch, buttons, fit presets), adaptive
   axis in the time display's form, clustered ticks, overview strip when zoomed, separations as teal
-  scissors marks (drag to move, tap to edit); it controls only what the scrubber shows.
+  scissors marks (drag to move, tap to edit); its zoom controls only what the scrubber shows.
+- **The flight length** (`flight-end.ts`, `flight-end-drag.ts`, pure): the plan's duration (replayed and scored) is set
+  at the end of the flight, by the flag "Ends 10d 00h 00m" at the right of the timeline. Drag it back to shorten the
+  flight: the scale stands still. Held past the edge the flight grows, faster the farther out, and the scale with it.
+  Nothing is flown until it is let go, one step to undo; Escape gives it up. A click opens a popover (`popover.ts`, which
+  the calendar uses too) with the exact length, ÷2, ×2, Max and the mission maximum. When the timeline is zoomed to a
+  part without the end, the flag is still there and a drag shows the whole flight. A flight that ends by itself before
+  its planned end (an impact) has its scale end there, marked "Ends early", and the flag says "Planned end". A flight
+  begun cannot end before now, and historical flights are view-only.
 - **Separations as flight actions** (`nodes.ts`): a separation drops the active stage at a time you
   choose ("Separation at cursor", or "separate after" a burn), with whatever propellant it holds; burns
   after it are fired by the next stage, and each burn row carries its stage chip (S1, S2…, SC). A stage
@@ -764,9 +772,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   step keeps what is too fine to be shown. A planner day begins at midnight of the clock shown, so in UTC about 69 s
   after the TDB one; a stored midnight of either clock reads as the same day on both (`timefmt.ts` DAY_SLACK).
 - **Setting a length of time** (`duration-field.ts` DurationField, on the same `part-field.ts`; `duration-parts.ts`,
-  pure): the flight's duration in the Launch window (the plan's: replayed and scored, capped by the mission maximum, with
-  ÷2, ×2 and Max beside it), the time drawn after the last burn (Map window), and how far either way Search dates looks
-  (Flyby chain, whole days). It reads `10d 04h 30m` and is stepped by its parts as a time is. A number typed alone is days;
+  pure): the flight length (at the end of the timeline, above), the time drawn after the last burn (Map window), and how
+  far either way Search dates looks (Flyby chain, whole days). It reads `10d 04h 30m` and is stepped by its parts as a time is. A number typed alone is days;
   `parseDuration`'s forms ("2d 4h", "36h", "01:30:00") read too. At its least or its most it stops and says so, and
   what is too fine to be shown is kept.
 - **Map labels** (`label-layout.ts`, pure; `labels.ts` applies it): priority by kind, raised for the

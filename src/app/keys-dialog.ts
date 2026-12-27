@@ -22,6 +22,7 @@ export const MOUSE: Rows = [
   ['Right-drag', 'Orbit the camera, as a drag does'],
   ['Double-click', 'Focus what is under the pointer: the spacecraft; a node or burn marker; an event or AN / DN marker; a launch site; a body (the one nearest the camera); else a point on the trajectory. On a burn or a separation it also opens the Burn window'],
   ['Hover a timeline mark', 'Says what it is and when; click it to move the time cursor there'],
+  ['The end of the flight (“Ends …”, right of the timeline)', 'Drag it back to make the flight shorter; hold it past the edge to make it longer, faster the farther out. Escape gives the drag up. Click it to set the flight length exactly'],
   ['A Δv in the Burn window', 'Drag its name sideways to tune it. − and + go by the step you choose (Fine, Medium, Coarse), with Shift by the largest and with Alt by the smallest. The arrow keys and the wheel do the same in the field you are typing in'],
   ['A time, a date or a length of time', 'Click the part to change (day, hour, minute…): − and +, Arrow Up / Down, the wheel and dragging its name sideways step that part, with Shift by ten. Arrow Left / Right go to the next part. Or type: over that part, or select all for a whole time. The calendar button picks a day and keeps the time of day; a click on MET, UTC or TDB switches every time in the app. In a length of time a number alone is days (“3.5”); “2d 4h” works too'],
   ['Wheel over a planner plot', 'Scrolls the planner; with Ctrl or ⌘ held, or a pinch, it zooms the plot about the pointer'],
