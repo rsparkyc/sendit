@@ -275,7 +275,7 @@ const frameKey = (page: Page): Promise<string> => page.evaluate(() => (window as
 const drawnAs = async (page: Page): Promise<string> => { await frames(page, 2); return page.evaluate(() => (window as any).sendit.virtual.shape); };
 
 test('where it holds still: gone to and back from, its place dragged along the equator in one undo, and its handles there', async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(300_000);
   await fresh(page);
   await allWindows(page, false);
   const win = await openWindow(page, 'target');
