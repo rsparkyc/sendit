@@ -7,6 +7,7 @@ use crate::cheb::ChebEphemeris;
 use crate::chunk::{decode_checkpoint_asset, initial_checkpoint, ChunkBuilder};
 use crate::fine_field::{FineField, FineSpec, FineTerm};
 use crate::fixture::World;
+use crate::galilean::{GalileanFields, GALILEAN};
 use crate::orientation::{BodyFrame, PrimeMeridianKind, POLE_NODE_SPACING};
 use crate::spacecraft::{FarSpec, ForceModel};
 
@@ -113,5 +114,9 @@ pub fn ephemeris_with(world: &World, asset: Option<&[u8]>, expected_version: Opt
         fm.set_fine(i, FineField::new(&gravity(text, j2)), BodyFrame::new(world.model(id).clone(), meridian, POLE_NODE_SPACING));
     }
     fm.set_far(far_places(world));
+    fm.set_galilean(GalileanFields::new(world.body("jupiter"), GALILEAN.map(|f| {
+        let i = world.body(f.id);
+        (i, world.gm[i], f, world.model(f.id))
+    })));
     Ok((eph, fm))
 }

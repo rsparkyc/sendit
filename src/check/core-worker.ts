@@ -11,7 +11,7 @@
  * initial plan of every campaign mission of 12 days or less, as the release of
  * model 3 had them (release3.ts; mission options: their spheres, stopOnAtmosphere,
  * vehicle ascents); the seeded flights of models 4 and 5 (seeded-replay.ts,
- * model5-replay.ts); flights near the Moon in its finer gravity (model 6, model6-replay.ts); and the campaign's references of 12 days or less
+ * model5-replay.ts); flights near the Moon in its finer gravity and near Jupiter's moons (model 6, model6-replay.ts); and the campaign's references of 12 days or less
  * as model 5 was released with them (core-check-model5.json, release5.ts), as
  * the release after had them (core-check-high-apogee.json, release-high-apogee.ts), as the last release of model 5 had them
  * (core-check-six-sites.json, release-six-sites.ts) and as they are now (core-check-model6.json).
@@ -67,9 +67,11 @@ function cases(fp: string): (CheckCase & { pin?: { digest: string; full: string 
     // Physics model 5: the errors of real engines (src/fixtures/model5-replay.ts).
     { name: 'model 5', plan: { ...makePlan({ ...REAL.PLAN, data: fp }), model: REAL.MODEL }, missionId: 'sandbox', pin: { digest: REAL.DIGEST, full: REAL.FULL } },
     { name: 'model 5, a solid last stage', plan: { ...makePlan({ ...REAL.SOLID_PLAN, data: fp }), model: REAL.MODEL }, missionId: 'sandbox', pin: { digest: REAL.SOLID_DIGEST, full: REAL.SOLID_FULL } },
-    // Physics model 6: the Moon's gravity to degree 50 (src/fixtures/model6-replay.ts).
+    // Physics model 6: the Moon's gravity to degree 50, and the shapes of Jupiter's large moons (src/fixtures/model6-replay.ts).
     { name: 'model 6, low lunar orbit', plan: { ...makePlan({ ...FINE.LOW, data: fp }), model: FINE.MODEL }, missionId: 'sandbox', pin: { digest: FINE.LOW_DIGEST, full: FINE.LOW_FULL } },
     { name: 'model 6, eccentric lunar orbit', plan: { ...makePlan({ ...FINE.ECCENTRIC, data: fp }), model: FINE.MODEL }, missionId: 'sandbox', pin: { digest: FINE.ECCENTRIC_DIGEST, full: FINE.ECCENTRIC_FULL } },
+    { name: 'model 6, low Europa orbit', plan: { ...makePlan({ ...FINE.EUROPA, data: fp }), model: FINE.MODEL }, missionId: 'sandbox', pin: { digest: FINE.EUROPA_DIGEST, full: FINE.EUROPA_FULL } },
+    { name: 'model 6, away from Io', plan: { ...makePlan({ ...FINE.IO_ESCAPE, data: fp }), model: FINE.MODEL }, missionId: 'sandbox', pin: { digest: FINE.IO_ESCAPE_DIGEST, full: FINE.IO_ESCAPE_FULL } },
     ...pinnedPlans(frozen5.cases).map((c) => ({ ...c, name: `${c.name}, model 5's release`, release: 'model5' as const })),
     ...pinnedPlans(frozenHigh.cases).map((c) => ({ ...c, name: `${c.name}, high apogee's release`, release: 'high-apogee' as const })),
     ...pinnedPlans(frozenSix.cases).map((c) => ({ ...c, name: `${c.name}, model 5's last release`, release: 'six-sites' as const })),

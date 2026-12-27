@@ -8015,7 +8015,7 @@
     "score": 9996,
     "deltaV": 16473.1,
     "missionTime": 71779226,
-    "digest": "f718dc788ffea112"
+    "digest": "c7c98da609533623"
    },
    "improved": {
     "combined": true,
@@ -8097,7 +8097,7 @@
     "score": 9937,
     "deltaV": 16670.5,
     "missionTime": 71774032,
-    "digest": "5a19799ba410a8cd"
+    "digest": "553d42137075640c"
    },
    "improved": {
     "combined": true,
@@ -8179,7 +8179,7 @@
     "score": 10000,
     "deltaV": 16471.5,
     "missionTime": 71726933,
-    "digest": "c4194745d9200152"
+    "digest": "b1f530424423c42c"
    },
    "improved": {
     "combined": true,
@@ -8261,7 +8261,7 @@
     "score": 9967,
     "deltaV": 16573,
     "missionTime": 71754379,
-    "digest": "cfe2673c9f798545"
+    "digest": "c26712c4d7dff586"
    },
    "improved": {
     "combined": true,
@@ -8343,7 +8343,7 @@
     "score": 10000,
     "deltaV": 16468.4,
     "missionTime": 71745635,
-    "digest": "137bd7ba2e3d0d07"
+    "digest": "b2276eef5c805f1a"
    },
    "improved": {
     "combined": true,
@@ -8425,7 +8425,7 @@
     "score": 10000,
     "deltaV": 16468.4,
     "missionTime": 71745635,
-    "digest": "137bd7ba2e3d0d07"
+    "digest": "b2276eef5c805f1a"
    },
    "improved": {
     "combined": true,
@@ -8649,7 +8649,7 @@
     "score": 9993,
     "deltaV": 16495.4,
     "missionTime": 71721931,
-    "digest": "c07008cc9b06fc21"
+    "digest": "133b11521a294d8e"
    },
    "improved": {
     "combined": true,
@@ -8731,7 +8731,7 @@
     "score": 9965,
     "deltaV": 16545.4,
     "missionTime": 201772640,
-    "digest": "371da72bb3aa37a2"
+    "digest": "989e01561a4c46c3"
    },
    "improved": {
     "combined": true,
@@ -8813,7 +8813,7 @@
     "score": 9910,
     "deltaV": 16730.3,
     "missionTime": 201766926,
-    "digest": "57a5a9cf07b95a4d"
+    "digest": "944373f48a2a4dd5"
    },
    "improved": {
     "combined": true,
@@ -8895,7 +8895,7 @@
     "score": 10000,
     "deltaV": 16438.2,
     "missionTime": 201708710,
-    "digest": "52f86ad95a35982b"
+    "digest": "c9f0662706bdf017"
    },
    "improved": {
     "combined": true,
@@ -8977,7 +8977,7 @@
     "score": 10000,
     "deltaV": 16438.2,
     "missionTime": 201708710,
-    "digest": "52f86ad95a35982b"
+    "digest": "c9f0662706bdf017"
    },
    "improved": {
     "combined": true,
@@ -9148,7 +9148,7 @@
      {
       "kind": "sequence",
       "ok": false,
-      "detail": "step 2 (flyby) not met after step 1: closest approach 21196523.4 km altitude, outside the band"
+      "detail": "step 2 (flyby) not met after step 1: closest approach 21196523.5 km altitude, outside the band"
      },
      {
       "kind": "max-delta-v",
@@ -9161,7 +9161,7 @@
       "detail": "took 201880665 of 231984000 s"
      }
     ],
-    "digest": "829d0cb9fc569d5c"
+    "digest": "332a6bd3c14e90f6"
    }
   }
  },
@@ -9241,7 +9241,7 @@
     "score": 9935,
     "deltaV": 16650.2,
     "missionTime": 201728527,
-    "digest": "4a32d7e4ea7e0296"
+    "digest": "e4a3a4068b82d02a"
    },
    "improved": {
     "combined": true,
@@ -9323,7 +9323,7 @@
     "score": 9970,
     "deltaV": 16532.2,
     "missionTime": 201732779,
-    "digest": "c7724c55093fe60e"
+    "digest": "a2dfa6ea64804dac"
    },
    "improved": {
     "combined": true,
@@ -9405,7 +9405,7 @@
     "score": 9959,
     "deltaV": 16572.9,
     "missionTime": 201713187,
-    "digest": "579cdfd822c2be86"
+    "digest": "17d655c73ab01e7e"
    },
    "improved": {
     "combined": true,

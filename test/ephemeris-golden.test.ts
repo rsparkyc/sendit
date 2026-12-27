@@ -35,6 +35,9 @@
  *    beyond 35-136 body radii). The Jovian pass takes 2110 steps instead of
  *    2050 (Jupiter's J4..J8 at 3e9 m); the others are unchanged.
  *
+ * They are of models 2 to 5 and are flown in model 5. Physics model 6 rounds otherwise (far bodies together) and has the shapes of
+ * Jupiter's moons; its own Jovian pass is beside the golden one.
+ *
  * Coverage: positions(), evaluate() with and without velocities, bodyState()
  * of every body and evaluateBodies() on several subsets, at a few thousand
  * pseudo-random times over chunks -2..2 (backward- and forward-integrated
@@ -68,6 +71,7 @@ const C = eph.layout.chunkSpan;
 // The digests are of the physics up to model 5, so they are flown in it (that release's data): model 6 takes far bodies together.
 const older = await loadTestCore(SIX_SITES_DATA);
 const propagate = older ? corePropagator(older, { core: 0 }) : null!;
+const current = engine ? corePropagator(engine, { core: 0 }) : null!;
 
 /** Collects float64 bit patterns and hashes them (two independent 32-bit lanes). */
 class Digest {
@@ -169,10 +173,10 @@ describe.skipIf(!engine)('ephemeris evaluation golden digests', () => {
   }, 120_000);
 });
 
-function runDigest(y0: number[], t0: number, t1: number, burns: Burn[] = [], rtol?: number): string {
+function runDigest(y0: number[], t0: number, t1: number, burns: Burn[] = [], rtol?: number, fly = propagate): string {
   const d = new Digest();
   const tmp = new Float64Array(7);
-  const r = propagate(eph, y0, t0, t1, burns, {
+  const r = fly(eph, y0, t0, t1, burns, {
     rtol,
     dryMass: 500,
     onStep: (t: number, y: ArrayLike<number>, interp: (t: number, out: Float64Array) => void, tPrev: number) => {
@@ -229,6 +233,9 @@ describe.skipIf(!engine)('propagation golden digests (real ephemeris)', () => {
     const j = state(JUPITER, t0);
     const y0 = [j[0] + 3e9, j[1] - 1e9, j[2] + 2e8, j[3] - 9000, j[4] + 2500, j[5], 2000];
     const burns: Burn[] = [{ tStart: t0 + 2 * DAY, duration: 900, thrust: 4e3, isp: 320, direction: [-1, 0, 0.2], frame: { kind: 'orbital', body: JUPITER } }];
+    // The golden pass is of the older models, in which Jupiter's moons are points: an engine on model 5's data flies it.
     expect(runDigest(y0, t0, t0 + 12 * DAY, burns, 1e-11)).toBe(GOLDEN.prop.jovian);
+    // Physics model 6: their J2 and C22 (core/src/galilean.rs), and far bodies together.
+    expect(runDigest(y0, t0, t0 + 12 * DAY, burns, 1e-11, current)).toBe('2110:28b0f34268ccc3a3');
   }, 120_000);
 });
