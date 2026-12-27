@@ -64,6 +64,15 @@ Its main line, without the crewed and aircraft branches:
 RP-1 is licensed CC BY-NC-SA 4.0. Use its structure as a reference, and write our own programs, texts and
 numbers. Do not copy its files.
 
+### What we leave out at first
+
+**Wanted:** no reputation in the first version; it can come later. No bonuses from leaders for now either. RP-1's
+"confidence" goes with reputation, since it is earned from it.
+
+**Proposed:** without them, the pressure comes from money and time. A program pays its budget over its planned years
+and then stops, and it holds its slot until its required contracts are done. Finishing early frees the slot
+sooner; finishing late means paying for the rest yourself.
+
 ### What it means for sendit (Proposed)
 
 - A career starts at the equivalent of **Early Satellites**, since the late 1950s start puts the suborbital years
@@ -372,8 +381,8 @@ Each step should be fun, or at least tell us something, on its own.
   and suborbital flight may come later. Also open: the exact start date.
 - **Q4. Early engines.** Players build their rockets, so the builder needs engines of the 1950s and 1960s with sourced
   thrust, specific impulse and mass. A few real rockets are needed only to check the results against.
-- **Q5. Money.** RP-1's way is suggested: programs pay a budget over their years. Do we also want its program
-  slots, reputation and confidence, or something simpler? What happens when the money runs out?
+- **Q5. Money.** Suggested: programs pay a budget over their years, and only a few can run at once. How many slots,
+  can a program be abandoned, and what happens when the money runs out?
 - **Q6. Saves.** Browser storage only, or an account and a server? Browser storage can be cleared, so at least an
   export is needed.
 
