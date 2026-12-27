@@ -181,11 +181,13 @@ test.describe('desktop', () => {
     const p = await page.evaluate(() => {
       const w = (window as any).sendit;
       for (let t = 6000; t < 9000; t += 60) {
-        const q = w.screenAt(t, true);
-        if (!q) continue;
+        const at = w.screenAt(t, true);
+        if (!at) continue;
+        const q = { ...at, x: Math.round(at.x), y: Math.round(at.y) }; // whole pixels, as WebKit reports a click
         const pick = w.pickAt(q.x, q.y, false, false);
         // The map itself must take the click: a label's text over the point would take it instead (labels are clickable).
-        if (pick.winner?.kind === 'trajectory' && document.elementFromPoint(q.x, q.y)?.id === 'view') return { ...q, t };
+        // Nor may another turn of this low orbit lie under it: the click would pick that one's time.
+        if (pick.winner?.kind === 'trajectory' && Math.abs(Number(pick.winner.key) - t) < 60 && document.elementFromPoint(q.x, q.y)?.id === 'view') return { ...q, t };
       }
       return null;
     });
@@ -211,9 +213,11 @@ test.describe('desktop', () => {
     const q = await page.evaluate((t0) => {
       const w = (window as any).sendit;
       for (let t = t0 + 900; t < t0 + 3000; t += 60) {
-        const r = w.screenAt(t, true);
+        const at = w.screenAt(t, true);
+        const r = at && { ...at, x: Math.round(at.x), y: Math.round(at.y) };
         // A spot where only the trajectory is under the pointer (on the planet's disc the planet would win).
-        if (r && w.pickAt(r.x, r.y, false, true).winner?.kind === 'trajectory' && document.elementFromPoint(r.x, r.y)?.id === 'view') return { ...r, t };
+        const pick = r && w.pickAt(r.x, r.y, false, true).winner;
+        if (r && pick?.kind === 'trajectory' && Math.abs(Number(pick.key) - t) < 60 && document.elementFromPoint(r.x, r.y)?.id === 'view') return { ...r, t };
       }
       return null;
     }, p!.t);
