@@ -21,7 +21,7 @@ const orbit = (r: number, v: number, burns: PlanBurn[], duration: number) => ({
 export const LOW = orbit(1_838_000, 1633, [{ start: 130_000, duration: 20, engine: 0, direction: [0, 0, 1], frame: { kind: 'orbital', body: 'moon' }, seed: SEED }], 3 * 86_400);
 export const ECCENTRIC = orbit(1_818_000, 2150, [], 4 * 86_400);
 /** Replay digest, and the SHA-256 of the whole result, evaluation and samples (canonical.ts). */
-export const LOW_DIGEST = '958d41a51c2ba3e6';
-export const LOW_FULL = 'ca8fc4ec4659f5bd5072392e7230a9fb3616af14f86a988685fb07c0867ef65e';
-export const ECCENTRIC_DIGEST = '9eec3f59e851a228';
-export const ECCENTRIC_FULL = '385d628a69bb31af80b96edd6de877462930434eac4095a4fec6dcb23c4ccb01';
+export const LOW_DIGEST = '5f8a4faff8a668d5';
+export const LOW_FULL = 'fd9fac5d595c1f3c8f677dd3a65480b6a755cb8f5b0f8ab1b41816034756beda';
+export const ECCENTRIC_DIGEST = '928189a9a63b4fb4';
+export const ECCENTRIC_FULL = 'e58e8269bb2be3c8c538fb013868b69a820f47e8261a84370fe9ff47f8a2ce1e';

@@ -2530,7 +2530,7 @@
     "score": 10000,
     "deltaV": 12165.3,
     "missionTime": 378384,
-    "digest": "329d14de25fffab3"
+    "digest": "fe7beaea7db76737"
    },
    "improved": {
     "combined": true,
@@ -2612,7 +2612,7 @@
     "score": 10000,
     "deltaV": 12165.3,
     "missionTime": 378384,
-    "digest": "329d14de25fffab3"
+    "digest": "fe7beaea7db76737"
    },
    "improved": {
     "combined": true,
@@ -2781,7 +2781,7 @@
     "score": 9968,
     "deltaV": 12211.8,
     "missionTime": 379300,
-    "digest": "81f88a13a06ebc6e"
+    "digest": "26c022ced306b578"
    },
    "improved": {
     "combined": true,
@@ -2878,7 +2878,7 @@
       "detail": "took 464784 of 1036800 s"
      }
     ],
-    "digest": "c6e02a9b85d2177b"
+    "digest": "d0a06a9862dd9301"
    }
   }
  },
@@ -2923,7 +2923,7 @@
     "score": 10732,
     "deltaV": 12399.2,
     "missionTime": 319447,
-    "digest": "6ab7620847c6da5e"
+    "digest": "b7e4b32fa522d3a2"
    },
    "improved": {
     "combined": true,
@@ -3005,7 +3005,7 @@
     "score": 9816,
     "deltaV": 12167.6,
     "missionTime": 392478,
-    "digest": "1fb9801a66837e9f"
+    "digest": "f29506aebab66ffe"
    },
    "improved": {
     "combined": true,
@@ -3087,7 +3087,7 @@
     "score": 10848,
     "deltaV": 12290.7,
     "missionTime": 315288,
-    "digest": "f4e762280a322f93"
+    "digest": "0df34f925bb884cd"
    },
    "improved": {
     "combined": true,
@@ -3169,7 +3169,7 @@
     "score": 10940,
     "deltaV": 12192.9,
     "missionTime": 312476,
-    "digest": "9a46fc97af598185"
+    "digest": "31c900f944badf7d"
    },
    "improved": {
     "combined": true,
@@ -3251,7 +3251,7 @@
     "score": 10810,
     "deltaV": 12232.4,
     "missionTime": 319546,
-    "digest": "4a495a4f4bd8d467"
+    "digest": "9e66d5940e1e407e"
    },
    "improved": {
     "combined": true,
@@ -3333,7 +3333,7 @@
     "score": 10940,
     "deltaV": 12188.4,
     "missionTime": 622094,
-    "digest": "ec0b5fda8769fbad"
+    "digest": "023e95c6892b4f8d"
    },
    "improved": {
     "combined": true,
@@ -3415,7 +3415,7 @@
     "score": 9939,
     "deltaV": 12397.9,
     "missionTime": 747572,
-    "digest": "7e626b044c95c902"
+    "digest": "950faedbeb793867"
    },
    "improved": {
     "combined": true,
@@ -3497,7 +3497,7 @@
     "score": 11118,
     "deltaV": 12196.7,
     "missionTime": 599594,
-    "digest": "cf2cc9a22bd07eed"
+    "digest": "fff74be8292fb163"
    },
    "improved": {
     "combined": true,
@@ -3579,7 +3579,7 @@
     "score": 10444,
     "deltaV": 12303.1,
     "missionTime": 680255,
-    "digest": "67fcd223441bdc2d"
+    "digest": "e112c9e99a7c7610"
    },
    "improved": {
     "combined": true,
@@ -3661,7 +3661,7 @@
     "score": 10000,
     "deltaV": 12183.6,
     "missionTime": 751580,
-    "digest": "81d1c0a4e17ca931"
+    "digest": "1c52cbb4defadae0"
    },
    "improved": {
     "combined": true,
@@ -3743,7 +3743,7 @@
     "score": 10000,
     "deltaV": 12183.6,
     "missionTime": 751580,
-    "digest": "81d1c0a4e17ca931"
+    "digest": "1c52cbb4defadae0"
    },
    "improved": {
     "combined": true,
@@ -3912,7 +3912,7 @@
     "score": 10008,
     "deltaV": 12230.1,
     "missionTime": 747399,
-    "digest": "a7f19c4ef266e64b"
+    "digest": "94a75958b030aa30"
    },
    "improved": {
     "combined": true,
@@ -4061,7 +4061,7 @@
     "score": 11142,
     "deltaV": 12236.9,
     "missionTime": 594164,
-    "digest": "5a8ad6e5c8ac9e5a"
+    "digest": "c6b2e3aaacd44005"
    },
    "improved": {
     "combined": true,
@@ -4143,7 +4143,7 @@
     "score": 11074,
     "deltaV": 13252.7,
     "missionTime": 293840,
-    "digest": "ddacf667a0bd3987"
+    "digest": "417665b0331c0af5"
    },
    "improved": {
     "combined": true,
@@ -4225,7 +4225,7 @@
     "score": 9782,
     "deltaV": 13374.7,
     "missionTime": 378390,
-    "digest": "6efb17d1e348e294"
+    "digest": "75bc95386570bbb9"
    },
    "improved": {
     "combined": true,
@@ -4307,7 +4307,7 @@
     "score": 11631,
     "deltaV": 13492.7,
     "missionTime": 255244,
-    "digest": "9afeb46cf152be2a"
+    "digest": "cdbc8fc45834a94f"
    },
    "improved": {
     "combined": true,
@@ -4389,7 +4389,7 @@
     "score": 9973,
     "deltaV": 13265,
     "missionTime": 367011,
-    "digest": "416a881dbcc1f881"
+    "digest": "e2113aa736596277"
    },
    "improved": {
     "combined": true,
@@ -4471,7 +4471,7 @@
     "score": 10000,
     "deltaV": 13137.3,
     "missionTime": 368641,
-    "digest": "ce994b23f3f2bd49"
+    "digest": "39795fa41c6a777d"
    },
    "improved": {
     "combined": true,
@@ -4553,7 +4553,7 @@
     "score": 10000,
     "deltaV": 13137.3,
     "missionTime": 368641,
-    "digest": "ce994b23f3f2bd49"
+    "digest": "39795fa41c6a777d"
    },
    "improved": {
     "combined": true,
@@ -4722,7 +4722,7 @@
     "score": 9962,
     "deltaV": 13236.3,
     "missionTime": 368641,
-    "digest": "c2babfc461ecddb5"
+    "digest": "4c21821398a19e4f"
    },
    "improved": {
     "combined": true,
@@ -4871,7 +4871,7 @@
     "score": 10185,
     "deltaV": 13159.5,
     "missionTime": 354569,
-    "digest": "f2553d2b443862ff"
+    "digest": "6aab8b7962b21c2a"
    },
    "improved": {
     "combined": true,
