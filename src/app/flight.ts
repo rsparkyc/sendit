@@ -153,7 +153,7 @@ export function pastChange(s: Clock, next: MissionPlan): string | null {
 export const FLIGHT_RESTARTED = 'The errors of burns now follow what real rockets achieve, so this flight, begun in an earlier version, is back at its start. The plan is as it was, every node kept; each burn gets a new error when it fires. Corrections made for the old errors may no longer fit.';
 
 /** Text shown when a flight begun before the Moon's finer gravity (physics model 6, #281) is opened. */
-export const FLIGHT_KEPT = 'The Moon\'s gravity is finer now: the pull of its uneven interior is felt in detail, most of all in low lunar orbit. This flight, begun in an earlier version, goes on from where it was, with its burns as they were flown. If it passes close to the Moon, its path may have moved, even in what has already been flown.';
+export const FLIGHT_KEPT = 'The Moon\'s gravity is finer now: the pull of its uneven interior is felt in detail, most of all in low lunar orbit. This flight, begun in an earlier version, goes on from where it was, with its burns as they were flown. Its path may have moved, even in what has already been flown: most if it passes close to the Moon, or flies past planets for years.';
 
 /** The first physics model whose plans open in this one: since then only the burns' errors (models 4, 5) and the Moon's gravity (model 6) have changed. */
 const OPENS_SINCE = 3;

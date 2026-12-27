@@ -284,6 +284,9 @@ midpoint is formed, which nodes bracketed it, or a cap above the ~45
 iterations a step needs; the bracket and same-time ordering conventions only
 matter for exact zeros and simultaneous events (reasons in the script).
 
+Model 6 searches faster, with the same events to 1e-6 s: `quick` in `events.rs`, `docs/lunar-gravity.md` "Far bodies together". Older models still halve to
+the last bit.
+
 Replay timings (chunks warm, median of 5, Apple M-series):
 
 | Plan (steps) | TypeScript (V8), load 3.5 | Rust native, load 5.0 |

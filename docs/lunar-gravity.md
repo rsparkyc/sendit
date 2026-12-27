@@ -278,6 +278,8 @@ What was done, and a month 100 km up in V8 (replay, ms; Node, load 3 to 7):
 | Far bodies pull together within 20 radii of the Moon (fits over 3 h) | 103 | 1,303 | 663 |
 | No dense output where nothing happens; the page draws by the steps' ends | 103 | 1,115 | 573 |
 
+This was for flights near the Moon; "Far bodies together" below takes it to every planet.
+
 The last three are model 6 only. They change its results by rounding: at tolerance 2e-12, 8 orbits from 30 to 2,000 km end within 0.007 km of the older code after
 1 day, 0.09 after 7 and 0.8 after 30. At 1e-10 the error against 2e-12 is what it was, and in some orbits above the 12 km given in "Set-up":
 
@@ -312,7 +314,74 @@ The last three are model 6 only. They change its results by rounding: at toleran
   eccentric orbits, a start after every burn, its history in the snapshots a drag resumes from, and dense output. That is an integrator of its own, so it is not here.
 - *An interpolated field.* About 14 MB and a second to fill at the start, for a C2 field: not tried.
 
-**A coarser preview.** Drag previews fly the Moon's field to degree 20, at the plan's own tolerance (`src/app/rough-preview.ts`). The scored replay,
+## Far bodies together
+
+`FarPull` (`spacecraft.rs`) began as a shortcut around the Moon. Most of what it saves has nothing to do with the Moon: in low Earth orbit 60 % of an evaluation went to the places of 29 bodies,
+27 of them far away. So there is now one around every planet as well, by one rule (`data.rs` `far_places`):
+
+- The Sun and the center's own system, planet and moons, pull one by one, each with whatever field it has.
+- Everything else pulls together, as on the center, plus the gradient there times the offset. Both are fitted from exact values at 8 Chebyshev points per span
+  (a day; 3 h around the Moon), so they depend on the time alone, and a flight resumed in slices has the same bits.
+- What is left out is about 3 GM d²/r⁴ for a body r from the center and a craft d from it. `FAR_REACH` ends each place where that comes to 1e-11 m/s² on the worst date from 1950 to 2100. Beyond, all bodies pull one by one.
+
+Largest difference from taking the bodies one by one, over every chunk of the ephemeris from 1950 to 2100 (`FAR_EVERY=1 cargo test --release --lib far_bodies`), m/s²:
+
+| Center | Reach, km | At 1/20 of the reach | At its edge |
+|---|---|---|---|
+| Moon | 34,760 | 3.0e-13 | 7.1e-12 |
+| Mercury | 150,000 | 5.2e-14 | 8.8e-12 |
+| Venus | 140,000 | 3.6e-14 | 9.0e-12 |
+| Earth | 150,000 | 3.3e-14 | 7.6e-12 |
+| Mars | 270,000 | 2.2e-14 | 7.5e-12 |
+| Jupiter | 3,400,000 | 2.1e-14 | 9.0e-12 |
+| Saturn | 1,900,000 | 2.2e-14 | 9.4e-12 |
+| Uranus, Neptune, Pluto | 4,000,000 | ≤ 1.4e-15 | ≤ 5.4e-13 |
+
+**The event search** was the other half of a step. Model 6 looks for a sign change from the ends and quarters of a step with cubics, asks for bodies' exact places only where one may turn, and closes in on an
+event by secants to 1e-6 s (8 looks, at most 11) rather than by some 30 halvings to the last bit. Against the old search on 3,000 flights around every planet: 914,566 events, the same number for each body of each flight, and the
+281,666 within 5 million km all within 0.05 m, but for two on nearly circular orbits (0.3 and 22 m). Farther off, a step can outlast an orbit of a planet's inner moon, and the searches then may report different turns of it.
+
+µs per accepted step, native, and a month's scored replay with its results as JSON, SIMD module in Node (ms; Apple M2 Max, load 9 to 13):
+
+| Orbit | µs before | µs now | ms before | ms now |
+|---|---|---|---|---|
+| Earth, 300 km | 15.0 | 7.4 | 167 | 75 |
+| Earth, 800 km | 14.2 | 6.6 | 131 | 62 |
+| Geostationary | 20.0 | 10.6 | 12.0 | 6.2 |
+| Transfer to the Moon | 18.5 | 9.7 | 0.9 | 0.5 |
+| Mars, 300 km | 13.2 | 5.1 | 114 | 46 |
+| Venus, 300 km | 14.7 | 5.0 | 164 | 55 |
+| Jupiter, 1.1 radii | 29.6 | 11.4 | 228 | 83 |
+| Jupiter, across the Galilean moons' orbits | 36.0 | 16.4 | 10.3 | 4.3 |
+| Io, 100 km | 15.8 | 7.1 | 43 | 27 |
+| Europa, 100 km | 16.8 | 7.6 | 40 | 18 |
+| Ganymede, 200 km | 17.3 | 8.0 | 35 | 16 |
+| Saturn, 3 radii | 31.9 | 14.5 | 34 | 15 |
+| Moon, 100 km | 26.8 | 25.3 | 614 | 590 |
+
+At the Moon the field to degree 50 is nearly all of a step. The page also reads the results faster: 5 ms instead of 25 for the first row, its text values being searched for special ones only if there are any.
+
+**A moon of Jupiter in low orbit of another** cannot join the far bodies: what would be left out is 9e-9 m/s² for Europa seen from low Io orbit, 6e-10 for Ganymede and 1.7e-11 for Callisto, and
+2.5e-11 for Io from Callisto. Each would save about 10 % of an evaluation.
+
+**What it does to flights.** In orbit, no more than another tolerance does (300 km up, 1e-10 against 1e-13 with the bodies one by one: 8, 292 and 6,780 m after 1, 7 and 30 days before; 10, 197 and 4,460 m now). Between planets, flybys enlarge it.
+First flyby of each campaign reference, change of its altitude in km:
+
+| Mission | Old code, one tolerance to another (1e-10, 1e-11, 1e-12): median, most | New code against old: median, most |
+|---|---|---|
+| venus-flyby | 8, 110 | 11, 123 |
+| mars-flyby | 51, 125 | 33, 152 |
+| venus-to-mercury | 5, 16 | 8, 20 |
+| jupiter-saturn | 48, 297 | 40, 264 |
+
+The new code is as far from the old as the old is from itself, and to neither side by more than twice the scatter's error. But references tuned to pass a second planet closely did not all survive: `venus-to-mercury` and `jupiter-saturn` from Tanegashima ended in impacts
+(the old code hits Saturn with the latter too, at 1e-10 and at 1e-12), and MESSENGER and Parker missed their second and third Venus flybys (with the old code too, at 1e-10 and 1e-12). They were solved again.
+
+**Tried and left out:** SIMD for the bodies' places and for the point masses. No gain.
+
+## A coarser preview
+
+Drag previews fly the Moon's field to degree 20, at the plan's own tolerance (`src/app/rough-preview.ts`). The scored replay,
 always the whole field, replaces it; nothing is scored, saved or submitted from a preview. Previews of models 3 to 5 fly exactly as their replays do. To compare, `?preview=off` in the page's
 address previews with the whole field, `?preview=16` with another degree, and `?preview=20,1e-9` also at that tolerance. How far the picture moves then, in 7 orbits from 60 to 200 km, with the camera 9,000 km away and 1,000 pixels of map height
 (1 pixel is 8.4 km). "Line" is the last orbit drawn, "craft" where the craft is on it at the end:
@@ -389,6 +458,8 @@ Effect on 12 orbits at 50 and 100 km, km, median / largest:
 | 80 | 6,557 | 52.5 / 49.7 | 26.2 / 24.4 | 22.2 / 19.5 |
 
 ## The shipped flights under degree 50 (per-degree tapers, DE440's J2 kept outside)
+
+This is what the lunar field alone changes. "Far bodies together" above has since changed every flight by rounding.
 
 Every campaign reference (71) and the three historical flights, flown with both fields.
 

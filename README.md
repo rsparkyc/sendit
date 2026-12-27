@@ -65,8 +65,9 @@ Uranus rotates retrograde, so only its even zonals are used.
 - **The Moon's higher degrees** each have a taper of their own by the same rule: degree 8 ends 12,300 km up,
   degree 50 1,360 km up (`fine_field.rs`, `core/data/lunar-gravity.txt`). Low lunar orbits decay as real ones do, and the
   known frozen inclinations hold: `docs/lunar-gravity.md` has the measurements. Plans of models 3 to 5 fly the older field, to degree 4.
-  Within 20 lunar radii model 6 takes every body but the Sun, the Earth and the Moon together, as their pull on the Moon's center
-  plus its gradient (`spacecraft.rs` `FarPull`): under 6e-12 m/s² from taking them one by one.
+- **Far bodies together (model 6).** Near a planet or the Moon, the Sun and the planet's own system (planet and moons) pull one by one,
+  and all other bodies together, as their pull on its center plus the gradient there (`spacecraft.rs` `FarPull`): under 1.1e-11 m/s² from
+  taking them one by one, and under 5e-13 low down. Elsewhere every body pulls on its own. `docs/lunar-gravity.md`, "Far bodies together".
 
 Left out on purpose:
 
@@ -1491,23 +1492,33 @@ To release, after the release above (`geo-from-leo` 7) is deployed and its re-ve
    # then once without --dry-run; again only for a mission that reports skipped entries or one that changed meanwhile.
    ```
 
-#### Release: the Moon's finer gravity (physics model 6; `lunar-orbit` 7)
+#### Release: the Moon's finer gravity (physics model 6; eight mission versions +1)
 
 Issue #281. Near the Moon a flight now feels its gravity to degree 50 instead of 4 ("Force model" above; the evidence is in `docs/lunar-gravity.md`). Low
-orbits wander and many decay within weeks or months, as real ones did; some inclinations hold. Farther than 170 lunar radii from the Moon every flight is the same as before, bit for bit.
+orbits wander and many decay within weeks or months, as real ones did; some inclinations hold.
+Model 6 also computes flights near planets faster ("Force model" above). That changes every flight by rounding, and a flyby enlarges rounding: a flight of years
+that passes planets can end somewhere else, as it does already when only its tolerance changes.
 
-- **Campaign.** Every reference still completes its mission as it was. Only `lunar-orbit` changes, 6 → 7: two references take one second longer.
+- **Campaign.** 69 of the 71 references still complete their missions as they were. Two, both from Tanegashima, were solved again: `venus-to-mercury` (par) hit Mercury and
+  `jupiter-saturn` hit Saturn. A mission whose par or limits change has a new version:
 
-  | `lunar-orbit` | version 6 | version 7 |
-  | --- | --- | --- |
-  | Tanegashima reference (par) | 13,137.3 m/s, 368,640 s | 13,137.3 m/s, 368,641 s |
-  | Tanegashima time limit | 460,800 s | 461,400 s |
-  | Vandenberg reference | 13,374.7 m/s, 378,389 s | 13,374.7 m/s, 378,390 s |
+  | Mission | Version | Par before | Par now |
+  | --- | --- | --- | --- |
+  | `geo-from-leo` | 8 → 9 | 13,302.1 m/s, 322,646 s | 322,647 s |
+  | `geo-from-leo.comsat` | 3 → 4 | 12,857.9 m/s, 408,805 s | 408,801 s |
+  | `lunar-free-return` | 6 → 7 | 12,183.6 m/s, 751,580 s | 751,581 s |
+  | `lunar-orbit` | 6 → 7 | 13,137.3 m/s, 368,640 s | 368,642 s |
+  | `mars-flyby` | 6 → 7 | 12,658.6 m/s, 27,331,347 s | 27,331,329 s |
+  | `mars-orbit` | 6 → 7 | 13,909.3 m/s, 26,099,120 s | 26,098,444 s |
+  | `venus-to-mercury` | 7 → 8 | 13,607.3 m/s, 25,971,872 s | 13,605.6 m/s, 25,971,327 s |
+  | `jupiter-saturn` | 7 → 8 | 16,438.2 m/s, 201,708,872 s | 201,708,710 s |
 
-  The other missions keep their versions, par, limits and references.
-- **Historical flights.** The L1 station is navigated again (775.7 m/s instead of 776.4). MESSENGER and Parker are the same flights.
-- **Players' plans.** A save or link of model 5 becomes one of model 6 with its clock, seeds and flown burns; if the flight had begun, a notice says that its path near
-  the Moon may have moved. A flight that now ends in an impact behind its clock is over, and can be rewound to before it (`flight.ts` `openPlan`). Models 3
+  Three limits move by a step: `lunar-orbit` from Tanegashima 460,800 → 461,400 s, `venus-to-mercury` from Vandenberg 346 → 347 days, and `jupiter-saturn` from Tanegashima 17,120 → 17,110 m/s and
+  2,685 → 2,686 days. `plane-change`, `lunar-flyby`, `earth-escape`, `venus-flyby` and `solar-escape` keep their versions, par and limits.
+- **Historical flights.** All three are navigated again: the L1 station (775.0 m/s instead of 776.4), MESSENGER (2,653.6 instead of 2,688.7) and Parker (544.6 instead of 529.9), the last two from
+  designs solved again. Every flyby is within a kilometer of its design.
+- **Players' plans.** A save or link of model 5 becomes one of model 6 with its clock, seeds and flown burns; if the flight had begun, a notice says that its path
+  may have moved, most near the Moon or after planets' flybys. A flight that now ends in an impact behind its clock is over, and can be rewound to before it (`flight.ts` `openPlan`). Models 3
   and 4 open at their start, as before.
 - **Leaderboard.** Only model 6 is accepted. The verifier's worst case is about 26 s of its 45 s (it was 28 s) ("Verifier" above).
 - **Frozen fixtures** of earlier releases are unchanged. The `-six-sites` ones are now checked on their own release's missions
@@ -1521,7 +1532,7 @@ To release. **Every board starts empty and nothing is re-verified**, as with mod
 3. The gate prints `reverify` commands and calls them pending. Do **not** run them for this release.
 
 Old entries stay in the table under model 5. They could be re-verified later: `reverify` without `--from` flies a mission's stored plans again and files
-those that still succeed, except for `lunar-orbit`, which needs `--from 6`. It would need a change first: a stored plan is flown as the model it was made
+those that still succeed, except for the missions with a new version, which need `--from` the old one. It would need a change first: a stored plan is flown as the model it was made
 with, so model 5's would fly the older field.
 
 ## Deploy pipeline
