@@ -295,8 +295,9 @@ dialog.keys[open] { display: flex; }
 html.touch .build-stamp a { padding: 12px 4px; }
 .keys-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 4px 14px 14px; columns: 2 420px; column-gap: 24px; }
 .keys-body:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
-.kblock { break-inside: avoid-column; margin-bottom: 6px; }
-.kblock h3 { margin-top: 10px; }
+/* A block may go on in the next column, between rows: kept whole, the long ones leave one column far shorter than the other. */
+.kblock { margin-bottom: 6px; }
+.kblock h3 { margin-top: 10px; break-after: avoid; }
 .krows { margin: 0; }
 .krow { display: grid; grid-template-columns: minmax(7.5em, 13em) minmax(0, 1fr); gap: 2px 12px; padding: 4px 0; border-top: 1px solid rgba(255,255,255,0.06); break-inside: avoid; }
 .krow dt, .krow dd { margin: 0; min-width: 0; }
