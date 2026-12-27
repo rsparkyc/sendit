@@ -20,14 +20,20 @@ use crate::mission::replay::{AscentDetail, ReplayResult};
 
 /// A number as JSON (see the module note).
 pub fn n(x: f64) -> String {
+    let mut o = String::new();
+    push_n(&mut o, x);
+    o
+}
+
+fn push_n(o: &mut String, x: f64) {
     if x.is_nan() {
-        "\"\\u0000NaN\"".into()
+        o.push_str("\"\\u0000NaN\"");
     } else if x.is_infinite() {
-        if x > 0.0 { "\"\\u0000Infinity\"".into() } else { "\"\\u0000-Infinity\"".into() }
+        o.push_str(if x > 0.0 { "\"\\u0000Infinity\"" } else { "\"\\u0000-Infinity\"" });
     } else if x == 0.0 && x.is_sign_negative() {
-        "-0".into()
+        o.push_str("-0");
     } else {
-        crate::mission::jsfmt::num(x)
+        crate::mission::jsfmt::push_num(o, x);
     }
 }
 
@@ -62,21 +68,38 @@ fn list<T>(v: &[T], f: impl FnMut(&T) -> String) -> String {
     format!("[{}]", p.join(","))
 }
 
-fn event(e: &TrajectoryEvent) -> String {
-    let mut f = vec![
-        ("kind", s(e.kind.name())),
-        ("t", n(e.t)),
-        ("body", s(&e.body)),
-        ("distance", n(e.distance)),
-        ("altitude", n(e.altitude)),
-        ("speed", n(e.speed)),
-        ("rel", arr(&e.rel)),
-        ("mass", n(e.mass)),
-    ];
-    if let Some(r) = e.sphere {
-        f.push(("sphere", n(r)));
+/// Every event, in one string: a long flight has thousands.
+fn events(v: &[TrajectoryEvent]) -> String {
+    let mut o = String::with_capacity(2 + 320 * v.len());
+    o.push('[');
+    for (i, e) in v.iter().enumerate() {
+        o.push_str(if i > 0 { ",{\"kind\":" } else { "{\"kind\":" });
+        o.push_str(&s(e.kind.name()));
+        o.push_str(",\"t\":");
+        push_n(&mut o, e.t);
+        o.push_str(",\"body\":");
+        o.push_str(&s(&e.body));
+        for (k, x) in [(",\"distance\":", e.distance), (",\"altitude\":", e.altitude), (",\"speed\":", e.speed)] {
+            o.push_str(k);
+            push_n(&mut o, x);
+        }
+        o.push_str(",\"rel\":[");
+        for (j, &x) in e.rel.iter().enumerate() {
+            if j > 0 {
+                o.push(',');
+            }
+            push_n(&mut o, x);
+        }
+        o.push_str("],\"mass\":");
+        push_n(&mut o, e.mass);
+        if let Some(r) = e.sphere {
+            o.push_str(",\"sphere\":");
+            push_n(&mut o, r);
+        }
+        o.push('}');
     }
-    obj(&f)
+    o.push(']');
+    o
 }
 
 fn stage_use(u: &StageUse) -> String {
@@ -168,7 +191,7 @@ pub fn replay_result(r: &ReplayResult) -> String {
         ("ok", r.ok.to_string()),
         ("outcome", s(r.outcome)),
         ("reason", s(&r.reason)),
-        ("events", list(&r.events, event)),
+        ("events", events(&r.events)),
         ("burns", list(&r.burns, |b| obj(&[("burnTime", n(b.burn_time)), ("propellant", n(b.propellant)), ("deltaV", n(b.delta_v))]))),
         ("deltaV", n(r.delta_v)),
         ("propellantUsed", n(r.propellant_used)),

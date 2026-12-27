@@ -412,7 +412,7 @@ pub fn replay(plan: &Plan, world: &mut MissionWorld<'_>, opts: &ReplayOptions, m
         Ok(f) => f,
         Err(m) => return fail("invalid-plan", m),
     };
-    finder.hermite = plan.model >= crate::spacecraft::FINE_FIELD_MODEL;
+    finder.quick = plan.model >= crate::spacecraft::FINE_FIELD_MODEL;
     let max_steps = opts.max_steps.unwrap_or(2_000_000);
     let max_events = opts.max_events.unwrap_or(200_000);
 

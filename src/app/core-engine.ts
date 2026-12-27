@@ -98,7 +98,9 @@ export interface CoreFullReplay {
  * max-delta-v / max-time, in order) or carries the limit it applied.
  */
 export function decodeCoreJson(json: string, def: MissionDefinition | null): { result: ReplayResult; evaluation: Evaluation | null } {
-  const o = JSON.parse(json, (_k, v: unknown) => (typeof v === 'string' && v.charCodeAt(0) === 0 ? Number(v.slice(1)) : v)) as {
+  // The reviver takes several times longer than the parsing, and a flight rarely has a number it is for.
+  const revive = (_k: string, v: unknown) => (typeof v === 'string' && v.charCodeAt(0) === 0 ? Number(v.slice(1)) : v);
+  const o = JSON.parse(json, json.includes('"\\u0000') ? revive : undefined) as {
     result: ReplayResult;
     evaluation: (Omit<Evaluation, 'objectives'> & { objectives: { objective: { goal: number } | Objective; ok: boolean; at?: number; detail: string }[] }) | null;
   };

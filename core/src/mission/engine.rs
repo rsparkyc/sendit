@@ -204,12 +204,7 @@ impl Preview {
         let mut cb = |v: &mut StepView<'_, '_, ChebEphemeris>| -> bool {
             let (t, t_prev) = (v.t(), v.t_prev());
             // First, while the positions at t are the integrator's latest.
-            let (x, y, z) = (v.y()[0], v.y()[1], v.y()[2]);
-            let bp = v.body_positions();
-            landed = floors.iter().any(|&(b, r)| {
-                let (dx, dy, dz) = (x - bp[3 * b], y - bp[3 * b + 1], z - bp[3 * b + 2]);
-                dx * dx + dy * dy + dz * dz < r * r
-            });
+            landed = v.below(floors);
             for i in 1..=per_step {
                 let ti = if i == per_step { t } else { t_prev + ((t - t_prev) * i as f64) / ps };
                 if let Err(e) = v.interpolate(ti, &mut tmp) {

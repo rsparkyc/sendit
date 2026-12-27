@@ -19,10 +19,12 @@ fn plans(d: &MissionData) -> Vec<(String, Plan)> {
     let mut out = Vec::new();
     for name in ["model2-nospheres", "staged", "lunar-free-return/cape-canaveral", "venus-flyby/cape-canaveral", "geo-from-leo/cape-canaveral", "plane-change/cape-canaveral"] {
         let line = text.lines().find(|l| l.starts_with(&format!("replay {name} "))).unwrap_or_else(|| panic!("no replay {name}"));
-        let mut p = decode_plan(line.split(' ').nth(2).unwrap(), d).unwrap();
-        // The corpus was recorded by the model-2 build; fly it as a model-3 plan (every burn with an execution error).
-        p.model = sendit_core::mission::dispersion::DISPERSION_MODEL;
-        out.push((name.to_string(), p));
+        let p = decode_plan(line.split(' ').nth(2).unwrap(), d).unwrap();
+        // The corpus was recorded by the model-2 build; fly it as a model-3 plan (every burn with an execution error), and as
+        // one of model 6, whose far bodies pull together near a planet.
+        for model in [sendit_core::mission::dispersion::DISPERSION_MODEL, sendit_core::spacecraft::FINE_FIELD_MODEL] {
+            out.push((format!("{name}, model {model}"), Plan { model, ..p.clone() }));
+        }
     }
     out
 }
@@ -112,5 +114,5 @@ fn sliced_preview_matches_one_shot_and_the_full_replay() {
         }
     }
     println!("{checked} snapshots checked against the edited full replay");
-    assert!(checked >= 4, "only {checked} snapshots checked");
+    assert!(checked >= 8, "only {checked} snapshots checked");
 }

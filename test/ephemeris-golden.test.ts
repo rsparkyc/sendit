@@ -52,6 +52,7 @@ import type { Burn } from '../src/physics/types';
 import { loadTestCore } from '../src/app/core-test-module';
 import { corePropagator } from '../src/app/core-propagate';
 import { sourcedEphemeris } from '../src/app/physics';
+import { SIX_SITES_DATA } from '../src/fixtures/release-six-sites';
 // The pinned digests, shared with the Rust core (core/src/parity.rs).
 import GOLDEN from './fixtures/golden.json';
 
@@ -64,7 +65,9 @@ const eph: ChebyshevEphemeris = sourcedEphemeris((k) => {
   return c;
 });
 const C = eph.layout.chunkSpan;
-const propagate = engine ? corePropagator(engine, { core: 0 }) : null!;
+// The digests are of the physics up to model 5, so they are flown in it (that release's data): model 6 takes far bodies together.
+const older = await loadTestCore(SIX_SITES_DATA);
+const propagate = older ? corePropagator(older, { core: 0 }) : null!;
 
 /** Collects float64 bit patterns and hashes them (two independent 32-bit lanes). */
 class Digest {

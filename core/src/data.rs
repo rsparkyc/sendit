@@ -7,7 +7,7 @@ use crate::cheb::ChebEphemeris;
 use crate::chunk::{decode_checkpoint_asset, initial_checkpoint, ChunkBuilder};
 use crate::fine_field::{FineField, FineSpec, FineTerm};
 use crate::fixture::World;
-use crate::spacecraft::ForceModel;
+use crate::spacecraft::{FarSpec, ForceModel};
 
 pub const WORLD_TXT: &str = include_str!("../data/world.txt");
 pub const MISSION_JSON: &str = include_str!("../data/mission-data.json");
@@ -42,6 +42,36 @@ pub fn lunar_gravity(j2: f64) -> FineSpec {
     FineSpec { radius, terms, tapers }
 }
 
+/// Where physics model 6 takes the far bodies together (spacecraft.rs FarPull): around the Moon, and around every planet, whose
+/// moons, big ones too, stay on their own.
+fn far_places(world: &World, moon_radius: f64) -> Vec<FarSpec> {
+    let l = &world.layout;
+    let system = |p: usize| match l.sys_planet.iter().position(|&x| x == p) {
+        Some(s) => std::iter::once(p).chain(l.sys_moons[l.sys_start[s]..l.sys_start[s + 1]].iter().copied()).collect(),
+        None => vec![p],
+    };
+    let mut places = vec![FarSpec { center: world.body("moon"), system: system(world.body("earth")), reach: 20.0 * moon_radius, span: 10800.0 }];
+    places.extend(FAR_REACH.iter().map(|&(id, reach)| {
+        let center = world.body(id);
+        FarSpec { center, system: system(center), reach, span: 86400.0 }
+    }));
+    places
+}
+
+/// Around each planet, m: as far as what a fit leaves out, 3 GM d^2 / r^4 of every other body, stays under 1e-11 m/s^2 at the
+/// closest they come from 1950 to 2100, or as far as anyone needs (docs/lunar-gravity.md).
+const FAR_REACH: [(&str, f64); 9] = [
+    ("mercury", 1.5e8),
+    ("venus", 1.4e8),
+    ("earth", 1.5e8),
+    ("mars", 2.7e8),
+    ("jupiter", 3.4e9),
+    ("saturn", 1.9e9),
+    ("uranus", 4e9),
+    ("neptune", 4e9),
+    ("pluto", 4e9),
+];
+
 /// An ephemeris that builds its own chunks (from the epoch, or from the
 /// checkpoint asset's checkpoints when `asset` is given), and the spacecraft
 /// force model, of a world.
@@ -65,6 +95,8 @@ pub fn ephemeris(world: &World, asset: Option<&[u8]>, expected_version: Option<&
     eph.builder = Some(b);
     let mut fm = ForceModel::new(&world.gm, &world.fields, world.relativity);
     let moon = world.body("moon");
-    fm.set_fine(moon, world.body("earth"), FineField::new(&lunar_gravity(world.fields[moon].as_ref().expect("the Moon has a field").j2)));
+    let fine = FineField::new(&lunar_gravity(world.fields[moon].as_ref().expect("the Moon has a field").j2));
+    let far = far_places(world, fine.radius());
+    fm.set_fine(moon, fine, far);
     Ok((eph, fm))
 }

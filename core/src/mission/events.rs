@@ -134,6 +134,60 @@ enum Holds {
     Gt0,
     Le0,
 }
+impl Holds {
+    fn at(self, f: f64) -> bool {
+        match self {
+            Holds::Lt0 => f < 0.0,
+            Holds::Gt0 => f > 0.0,
+            Holds::Le0 => f <= 0.0,
+        }
+    }
+}
+
+/// How near an event `close_in` gets, s: 7 mm of a low orbit around the Earth. A time in a flight has bits of 1.2e-7 s.
+const CLOSE: f64 = 1e-6;
+
+/// Where f, smooth, stops holding between t[0], where it does, and t[1], where it does not, by the secant through the ends of
+/// what is left (with the Illinois rule), and by halves if that is slow. `f` are its values there; `at` gives a value and
+/// whether it holds. At the time returned it does not, and it did at most CLOSE before.
+fn close_in(t: [f64; 2], f: [f64; 2], mut at: impl FnMut(f64) -> Result<(f64, bool), DopError>) -> Result<f64, DopError> {
+    let ([mut lo, mut hi], [mut flo, mut fhi]) = (t, f);
+    let mut kept = 0; // the end that stayed last time: -1 lo, 1 hi
+    let mut half = 0.5 * (hi - lo); // what must be left after three more looks
+    for n in 1..=BISECT_MAX {
+        let w = hi - lo;
+        if w <= CLOSE {
+            break;
+        }
+        let mut x = lo + w * (flo / (flo - fhi));
+        if n % 3 == 0 {
+            if w > half {
+                x = lo + 0.5 * w;
+            }
+            half = 0.5 * w;
+        }
+        // Never nearer to an end than half of CLOSE: next to the event, the look after puts the other end there.
+        x = x.max(lo + 0.5 * CLOSE).min(hi - 0.5 * CLOSE);
+        if !(x > lo && x < hi) {
+            x = lo + 0.5 * w;
+        }
+        let (fx, holds) = at(x)?;
+        if holds {
+            (lo, flo) = (x, fx);
+            if kept == 1 {
+                fhi *= 0.5;
+            }
+            kept = 1;
+        } else {
+            (hi, fhi) = (x, fx);
+            if kept == -1 {
+                flo *= 0.5;
+            }
+            kept = -1;
+        }
+    }
+    Ok(hi)
+}
 
 /// The craft at the nodes between the ends of a step (Dop853::ends), into y[1..NODES], from the quintic that has the
 /// position, velocity and acceleration of both. Returns the farthest it is there from the cubic without the accelerations,
@@ -204,9 +258,10 @@ pub struct EventFinder {
     from: States,
     to: States,
     accel: Vec<f64>,
-    /// Look at the nodes of a step by hermite_nodes first (physics model 6), which costs the integrator nothing. The dense
-    /// output, three evaluations, is then only worked out for steps in which something may happen.
-    pub hermite: bool,
+    /// The search of physics model 6. It looks at the nodes of a step by hermite_nodes first, which costs the integrator
+    /// nothing: the dense output, three evaluations, is then only worked out for steps in which something may happen. And it
+    /// closes in on an event by `close_in`, to CLOSE of time, instead of by halves to the last bit.
+    pub quick: bool,
 }
 
 impl EventFinder {
@@ -231,7 +286,7 @@ impl EventFinder {
             from: States { t: None, pos: vec![0.0; 3 * world.len()], vel: vec![0.0; 3 * world.len()] },
             to: States { t: None, pos: vec![0.0; 3 * world.len()], vel: vec![0.0; 3 * world.len()] },
             accel: vec![0.0; world.len()],
-            hermite: false,
+            quick: false,
         };
         for id in ids {
             let i = world.iter().position(|b| b.id == id).ok_or_else(|| format!("events: unknown body {id}"))?;
@@ -289,7 +344,7 @@ impl EventFinder {
     fn step_inner(&mut self, env: &mut dyn StepEnv, t: f64, t_prev: f64) -> Result<Option<TrajectoryEvent>, DopError> {
         let h = t - t_prev;
         // The nodes of the dense output, or for now others near them: `off` is how far, at most.
-        let mut dense = !self.hermite;
+        let mut dense = !self.quick;
         let mut off = [0.0; 2];
         for i in 0..=NODES {
             self.node_t[i] = if i == 0 {
@@ -326,7 +381,16 @@ impl EventFinder {
                 self.crossings(env, k, &[t_prev, t], &ends, &mut found)?;
                 continue;
             }
+            let mut bodies = [[0.0; 6]; NODES];
+            for i in 1..NODES {
+                env.body_state(self.watch[k], self.node_t[i], &mut bodies[i]);
+            }
             if !dense {
+                // With the body where it is, `off` alone may be small enough.
+                if self.no_sign_change(&bodies, g[0], g[NODES], off) {
+                    self.crossings(env, k, &[t_prev, t], &ends, &mut found)?;
+                    continue;
+                }
                 for i in 1..NODES {
                     env.interp(self.node_t[i], &mut self.node_y[i])?;
                 }
@@ -334,11 +398,12 @@ impl EventFinder {
             }
             for i in 1..NODES {
                 self.sc = self.node_y[i];
-                let nt = self.node_t[i];
-                self.relative(env, k, nt);
+                self.bs = bodies[i];
+                self.subtract();
                 g[i] = self.rv();
             }
             let mut bt: Vec<f64> = vec![t_prev];
+            let mut bd2: Vec<f64> = vec![ends[0]];
             for i in 0..NODES {
                 let a = g[i];
                 let b = g[i + 1];
@@ -348,17 +413,15 @@ impl EventFinder {
                     continue;
                 }
                 let (na, nb) = (self.node_t[i], self.node_t[i + 1]);
-                let tr = self.bisect(env, k, na, nb, if is_min { Holds::Lt0 } else { Holds::Gt0 }, None)?;
+                let tr = self.find(env, k, [na, nb], [a, b], if is_min { Holds::Lt0 } else { Holds::Gt0 }, None)?;
                 found.push(self.make(env, if is_min { EventKind::Periapsis } else { EventKind::Apoapsis }, tr, k, None)?);
                 if tr > bt[bt.len() - 1] && tr < t {
                     bt.push(tr);
+                    bd2.push(self.d2()); // at tr, where make has just been
                 }
             }
             bt.push(t);
-            let mut bd2 = Vec::with_capacity(bt.len());
-            for &tb in &bt {
-                bd2.push(self.d2_at(env, k, tb)?);
-            }
+            bd2.push(ends[1]);
             self.crossings(env, k, &bt, &bd2, &mut found)?;
         }
         found.sort_by(|x, y| {
@@ -400,10 +463,10 @@ impl EventFinder {
                 let sb = bd2[p + 1] - r2;
                 let sphere = if th.sphere { Some(th.radius) } else { None };
                 if sa > 0.0 && sb <= 0.0 && th.inward.is_some() {
-                    let tr = self.bisect(env, k, bt[p], bt[p + 1], Holds::Gt0, Some(r2))?;
+                    let tr = self.find(env, k, [bt[p], bt[p + 1]], [sa, sb], Holds::Gt0, Some(r2))?;
                     found.push(self.make(env, th.inward.unwrap(), tr, k, sphere)?);
                 } else if sa <= 0.0 && sb > 0.0 && th.outward.is_some() {
-                    let tr = self.bisect(env, k, bt[p], bt[p + 1], Holds::Le0, Some(r2))?;
+                    let tr = self.find(env, k, [bt[p], bt[p + 1]], [sa, sb], Holds::Le0, Some(r2))?;
                     found.push(self.make(env, th.outward.unwrap(), tr, k, sphere)?);
                 }
                 p += 1;
@@ -445,6 +508,24 @@ impl EventFinder {
         true
     }
 
+    /// no_extremum with the body's own states at the nodes.
+    fn no_sign_change(&self, bodies: &[[f64; 6]; NODES], g0: f64, g1: f64, off: [f64; 2]) -> bool {
+        let (er, ev) = (1.0 + off[0], 1e-3 + off[1]);
+        (g0 > 0.0 && g1 > 0.0 || g0 < 0.0 && g1 < 0.0)
+            && (1..NODES).all(|i| {
+                let (mut g, mut r, mut v) = (0.0, 0.0, 0.0);
+                for j in 0..3 {
+                    let x = self.node_y[i][j] - bodies[i][j];
+                    let u = self.node_y[i][3 + j] - bodies[i][3 + j];
+                    g += x * u;
+                    r += x.abs();
+                    v += u.abs();
+                }
+                let off = r * ev + v * er + er * ev + 1e-12 * r * v;
+                if g0 > 0.0 { g > off } else { g < -off }
+            })
+    }
+
     fn is_terminal_atm(&self, id: &str) -> bool {
         let k = self.ids.iter().position(|x| x == id).unwrap();
         for x in &self.thresholds[k] {
@@ -453,6 +534,21 @@ impl EventFinder {
             }
         }
         false
+    }
+
+    /// When r . v from body k (or the squared distance less r2) stops being what `holds` says, between the times `t`, at which
+    /// it is `f`: it holds at the first and not at the second. It no longer holds at the time returned.
+    fn find(&mut self, env: &mut dyn StepEnv, k: usize, t: [f64; 2], f: [f64; 2], holds: Holds, r2: Option<f64>) -> Result<f64, DopError> {
+        if self.quick {
+            close_in(t, f, |t| {
+                env.interp(t, &mut self.sc)?;
+                self.relative(env, k, t);
+                let f = r2.map_or_else(|| self.rv(), |r2| self.d2() - r2);
+                Ok((f, holds.at(f)))
+            })
+        } else {
+            self.bisect(env, k, t[0], t[1], holds, r2)
+        }
     }
 
     fn bisect(&mut self, env: &mut dyn StepEnv, k: usize, a: f64, b: f64, holds: Holds, r2: Option<f64>) -> Result<f64, DopError> {
@@ -469,24 +565,13 @@ impl EventFinder {
                 None => self.rv(),
                 Some(r2) => self.d2() - r2,
             };
-            let ok = match holds {
-                Holds::Lt0 => f < 0.0,
-                Holds::Gt0 => f > 0.0,
-                Holds::Le0 => f <= 0.0,
-            };
-            if ok {
+            if holds.at(f) {
                 lo = mid;
             } else {
                 hi = mid;
             }
         }
         Ok(hi)
-    }
-
-    fn d2_at(&mut self, env: &mut dyn StepEnv, k: usize, t: f64) -> Result<f64, DopError> {
-        env.interp(t, &mut self.sc)?;
-        self.relative(env, k, t);
-        Ok(self.d2())
     }
 
     fn relative(&mut self, env: &mut dyn StepEnv, k: usize, t: f64) {
@@ -526,6 +611,33 @@ impl EventFinder {
 mod tests {
     use super::*;
 
+    #[test]
+    fn close_in_finds_what_halving_finds() {
+        let (mut looks, mut most, n) = (0, 0, 2000);
+        for i in 0..n {
+            let (s, c) = crate::dmath::sincos(i as f64);
+            let t0 = 8.5e8 + 1e3 * i as f64;
+            let w = 10f64.powi(i % 6); // up to a day or so
+            let root = t0 + w * (0.5 + 0.499 * s);
+            let bend = 0.9 * c / w; // never turns inside
+            let flip = if i % 2 == 0 { 1.0 } else { -1.0 };
+            let f = |t: f64| flip * 1e9 * (t - root) * (1.0 + bend * (t - root)) / w;
+            let holds = if flip > 0.0 { Holds::Lt0 } else { Holds::Gt0 };
+            let ends = [t0, t0 + w];
+            assert!(holds.at(f(ends[0])) && !holds.at(f(ends[1])));
+            let mut used = 0;
+            let t = close_in(ends, ends.map(f), |t| {
+                used += 1;
+                Ok((f(t), holds.at(f(t))))
+            })
+            .unwrap();
+            assert!(!holds.at(f(t)) && (t - root).abs() <= CLOSE + 2.4e-7, "{i}: {} s off", t - root);
+            (looks, most) = (looks + used, most.max(used));
+        }
+        println!("{} looks on average, {most} at most", looks as f64 / n as f64);
+        assert!(looks < 10 * n && most <= 40);
+    }
+
     /// On a circular orbit, for steps up to a radian (the integrator takes a tenth low over the Moon, half elsewhere).
     #[test]
     fn hermite_nodes_are_as_near_as_they_say() {
@@ -546,5 +658,75 @@ mod tests {
                 assert!(d(0) < 0.1 * off[0] + 1e-6 && d(3) < 0.2 * off[1] + 1e-9, "{turn} rad, node {i}: {} m of {}, {} m/s of {}", d(0), off[0], d(3), off[1]);
             }
         }
+    }
+
+    /// Model 6's search finds the events of the older one, on random orbits around every planet and big moon: both look at
+    /// the same steps. FAR_EVERY=1 flies many more.
+    #[test]
+    fn the_quick_search_finds_the_same_events() {
+        use crate::spacecraft::{propagate, Ephemeris, PropagateOptions, StepView};
+        let d = crate::mission::mdata::MissionData::parse(crate::data::MISSION_JSON);
+        let w = crate::data::world();
+        let (mut eph, mut fm) = crate::data::ephemeris(&w, None, None).unwrap();
+        eph.ensure_chunk(0);
+        fm.fly_model(crate::spacecraft::FINE_FIELD_MODEL);
+        let wb: Vec<WorldBody> = d.bodies.iter().map(|b| WorldBody { id: &b.id, radius: b.reference_radius, atmosphere: b.atmosphere }).collect();
+        let spheres = crate::mission::sandbox::sandbox_spheres(&d, &w.initial);
+        let mut seed = 7u32;
+        let mut rnd = || {
+            seed = seed.wrapping_mul(1103515245).wrapping_add(12345);
+            (seed >> 8) as f64 / 16777216.0
+        };
+        let around = ["earth", "moon", "mars", "venus", "jupiter", "io", "ganymede", "saturn", "titan", "neptune"].map(|b| w.body(b));
+        let flights = if std::env::var("FAR_EVERY").is_ok() { 3000 } else { 150 };
+        let (mut events, mut near, mut worst) = (0, 0, 0.0f64);
+        for n in 0..flights {
+            let c = around[n % around.len()];
+            let t0 = 5e6 * rnd();
+            let r = d.bodies[c].reference_radius * (1.05 + 20.0 * rnd() * rnd() * rnd());
+            let v = (w.gm[c] / r).sqrt() * (if n % 3 == 0 { 1.0 } else { 0.8 + 0.7 * rnd() });
+            let ((s, u), (si, ci)) = (crate::dmath::sincos(6.28 * rnd()), crate::dmath::sincos(3.14 * rnd()));
+            let mut y = [0.0; 7];
+            Ephemeris::body_state(&mut eph, c, t0, &mut y[..6]);
+            for (y, x) in y.iter_mut().zip([r * u, r * s, 0.0, -v * s * ci, v * u * ci, v * si]) {
+                *y += x;
+            }
+            y[6] = 1000.0;
+            let mut finders = [false, true].map(|quick| {
+                let mut f = EventFinder::new(&wb, None, &spheres, true).unwrap();
+                f.quick = quick;
+                f
+            });
+            let mut steps = 0;
+            let mut on_step = |v: &mut StepView<'_, '_, crate::cheb::ChebEphemeris>| {
+                steps += 1;
+                let ends = finders.each_mut().map(|f| {
+                    let (t, t_prev) = (v.t(), v.t_prev());
+                    f.step(v, t, t_prev).unwrap().is_some()
+                });
+                assert_eq!(ends[0], ends[1], "flight {n}: one ends");
+                !ends[0] && steps < 300
+            };
+            propagate(&mut eph, &mut fm, &y, t0, t0 + 4e6, &[], &PropagateOptions { rtol: 1e-10, dry_mass: 0.0 }, Some(&mut on_step)).unwrap();
+            // By body: events of two bodies at the same moment may change places.
+            let [a, b] = finders.map(|mut f| {
+                f.events.sort_by(|x, y| x.body.cmp(&y.body));
+                f.events
+            });
+            assert_eq!(a.len(), b.len(), "flight {n}");
+            for (a, b) in a.iter().zip(&b) {
+                assert_eq!((a.kind, &a.body), (b.kind, &b.body), "flight {n} at {}", a.t);
+                // Far from a planet a step can outlast an orbit of its inner moons: of several turns in a quarter of a step
+                // either search finds one, and it means nothing to the flight. How near a pass is, not when, is the measure:
+                // a nearly circular orbit has no sharp apsides (2 in 280,000 differ by 0.3 and 22 m for that reason).
+                if a.distance < 5e9 {
+                    near += 1;
+                    worst = worst.max((a.distance - b.distance).abs());
+                }
+            }
+            events += a.len();
+        }
+        println!("{events} events of {flights} flights, {near} within 5e9 m: those at most {worst:.1e} m apart");
+        assert!(near > 20 * flights && worst < if flights > 1000 { 30.0 } else { 0.05 }, "{near} events, {worst}");
     }
 }
