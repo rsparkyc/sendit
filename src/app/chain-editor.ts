@@ -87,7 +87,7 @@ const SETTLE_MS = 150;
 const KEY_DAYS = [1, 10] as const;
 const MAX_UNDO = 100;
 /**
- * The tab's size, px, from which the results are beside the map: wide enough for their widest table (the flybys) and a
+ * The tab's size, px, from which the results are beside the map: wide enough for their widest table (the legs) and a
  * map of a useful size, and higher than where the map scrolls with the rest (planner.css, the lowest windows).
  */
 const BESIDE_W = 980;

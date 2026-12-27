@@ -701,7 +701,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     size while its pass moves; a very distant pass is off the picture and says so. While planet positions load they
     show the earlier dates dimmed.
   - A flyby has two numbers, under the same names in the burns table and the close-up: its *periapsis burn*
-    (`periapsisDv`), and the *v∞ change* this makes (`mismatch`), which is larger (Oberth effect). The table's Total adds up
+    (`periapsisDv`), and the *v∞ change* this makes (`mismatch`), which is larger (Oberth effect). The table also has the v∞ at every stop; its Total adds up
     the burns listed. *Whole chain* (`totalDv`) counts the v∞ changes in full; the plots, the search and the budget use it.
   - The tables (`chain-results.ts`) are filled from the same chain in the same frame. In a tab at least 980 px wide they
     are beside the map, which is then a square at the top left, and scroll by themselves; in a narrower one the same

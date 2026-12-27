@@ -233,6 +233,9 @@
 /* What the plots, the search and the budget go by, under the total of the burns. */
 .pl-in-full { color: var(--text-2); }
 .pl-legs td:last-child { max-width: 46ch; }
+/* As wide as the table without it, whatever is in it. */
+.pl-legs .pl-return > td { max-width: none; white-space: normal; }
+.pl-return small { display: block; contain: inline-size; }
 .pl-result-body td:first-child { white-space: nowrap; }
 /* Beside the map (chain-editor.ts arrange): a square at the top left, and the results scroll by themselves if they must. */
 .beside .pl-strip { flex-basis: clamp(120px, min(35cqh, 100% - 252px, 100cqw - 712px), 340px); }
@@ -240,9 +243,20 @@
 .beside .pl-chain-result { contain: strict; flex: 1 1 0; align-content: start; padding: 6px var(--sp-3); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
 .beside .pl-result-body > .pl-table :is(th, td) { padding-right: 10px; }
 .beside .pl-result-body > .pl-table :is(th, td):not(.pl-legs td:last-child) { white-space: nowrap; }
+.beside .pl-result-body > .pl-table :is(th, td):last-child { padding-right: 0; }
+@container (max-width: 989.98px) {
+  /* All in one column: closer together, so that a chain of three stops leaves the notes' line in view. */
+  .beside .pl-result-body { row-gap: 3px; }
+  .beside .pl-result-body > .ui-fold > summary { min-height: 20px; }
+}
+@container (min-width: 990px) and (max-width: 1053.98px) {
+  /* The flybys next to the burns. */
+  .beside .pl-result-body { grid-template-columns: max-content minmax(0, 1fr); }
+  .beside .pl-result-body > :is(.pl-ends, .pl-legs, .ui-fold) { grid-column: 1 / -1; }
+}
 @container (min-width: 1054px) {
-  /* Room for the burns next to the legs and the flybys: a long chain fits too. */
-  .beside .pl-result-body { grid-template-columns: 640px minmax(0, 1fr); grid-template-rows: auto auto 1fr auto; }
+  /* Room for the burns (some 500 px) next to the legs and the flybys: a long chain fits too. */
+  .beside .pl-result-body { grid-template-columns: minmax(0, 640px) minmax(max-content, 1fr); grid-template-rows: auto auto 1fr auto; }
   .beside .pl-result-body > :is(.pl-ends, .ui-fold) { grid-column: 1 / -1; }
   .beside .pl-result-body > .pl-burns { grid-area: 2 / 2 / span 2; }
   .beside .pl-result-body > .pl-flybys { grid-row: 3; }
