@@ -32,6 +32,74 @@ The loop:
 **Wanted: the late 1950s.** The agency has basic rockets, radar and early electronics, and its first satellite is
 still ahead. Nearly everything else is there to be discovered.
 
+## Programs and contracts
+
+**Wanted:** model the progression on RP-1 (formerly RP-0), the career mode of Realism Overhaul.
+
+### How RP-1 does it
+
+Read from its data files (github.com/KSP-RO/RP-1, `GameData/RP-1/Programs` and `Contracts`) on 2026-12-27:
+
+- You sign up for a **program**, such as Early Lunar Probes. It has a length in years, required and optional
+  contracts, and a cost in program slots, so only a few run at once.
+- **Money comes from the program**, paid out over its years. The contracts we looked at pay reputation, not money.
+- Finishing early earns reputation; finishing late loses it. Faster versions of a program cost more
+  "confidence", which comes from reputation and science.
+- Finished programs open others. Several can be open at once, so there are real choices.
+
+Its main line, without the crewed and aircraft branches:
+
+| RP-1 program | Years | Opens after | Required contracts (short) |
+| --- | --- | --- | --- |
+| Early Rocket Development, or Suborbital Research | 6 | Start | Reach space; then control and relight, or film and biology |
+| Early Satellites (light or heavy) | 4 or 5 | Either of those | First satellite; light also science, atmosphere, polar and solar |
+| Early Earth Observation | 4 | Early Satellites | Cosmic rays, magnetic field, weather, film return; gravity is optional |
+| Early Commercial Applications | 4 | Early Satellites | Television links, navigation satellites |
+| Early Lunar Probes | 4 | First science satellite | Flyby, impact, orbit |
+| Early Inner Planet Probes | 7 | Early Lunar Probes | Venus and Mars: flyby and orbit of each |
+| Small Bodies Flyby | 10 | Inner Planets | Two of Mercury, Ceres, Vesta |
+| Jupiter Observation | 8 | Inner Planets | Orbit, and flybys of two of the large moons |
+| Outer Planet Flyby | 18 | Inner Planets | Four of Jupiter, Saturn, Uranus, Neptune, Pluto |
+
+RP-1 is licensed CC BY-NC-SA 4.0. Use its structure as a reference, and write our own programs, texts and
+numbers. Do not copy its files.
+
+### What it means for sendit (Proposed)
+
+- A career starts at the equivalent of **Early Satellites**, since the late 1950s start puts the suborbital years
+  behind it.
+- Most of the uncrewed line can be flown with today's simulation:
+
+| Contract type | Today |
+| --- | --- |
+| Orbits with a given height and inclination, flybys, escape, planet and moon orbits | Mission objectives exist |
+| Film return | A reentry objective exists; the descent itself is not simulated |
+| Impact on the Moon | Impact ends a flight; needs an objective that counts it as a success |
+| Staying in orbit for weeks and sending data | Needs time, power and data |
+| Ceres, Vesta, Phobos, Deimos | Not among the simulated bodies |
+| Networks of satellites | Needs several flights at once |
+| Landings, crew, docking, stations, aircraft | Need flying, terrain or crew |
+
+- **Our twist on RP-1:** a scan pays in knowledge as well as science. Its gravity satellite is an optional contract
+  there; here it would make your predictions better.
+- **Real dates matter.** With one clock and real planets, the late 1970s alignment that Voyager used is a
+  deadline an outer-planets program can be built around.
+
+### One shared clock
+
+**Wanted:** the whole agency runs on one clock.
+
+**Proposed:** time warp stops when any craft needs you (a burn, a finished scan, an arrival), and a click takes you to
+it. You fly one craft at a time while the others coast. Building a rocket takes time on the same clock.
+
+### Rockets
+
+**Wanted:** players build their own rockets in the career, instead of choosing from a catalog.
+
+**Proposed:** start with a simple builder: stack tanks, engines and a payload, with masses computed from size, material and
+year. That already fits today's plan format. Drawn shapes, nesting and stage-and-a-half come with the full
+[part editor](#the-part-editor).
+
 ## What sendit already has
 
 | Have | Use in a career |
@@ -281,28 +349,31 @@ Each step should be fun, or at least tell us something, on its own.
 1. **One tank.** Drag a profile, choose material and pressure, and watch wall thickness, mass and weak spots. A
    year slider from 1955 to 2025 shows the same tank getting lighter. No physics change. *Answers: is designing
    parts fun, and does progress feel rewarding?*
-2. **The smallest career.** A save, a calendar with several flights on it, money, a few contracts, two or three
-   kinds of science measured from trajectories, and about ten technologies. It uses catalog rockets and the
-   computed ascent. *Answers: does the loop work?*
-3. **Whole rockets.** Nesting, cuts, plumbing, tooling costs. Atlas is the test. The new plan format comes here.
-4. **Join them.** Custom rockets in the career; the full tech tree and affinities.
-5. **Flying**, if wanted: ascent, then reentry (which unlocks the heat-shield science), then landing.
-
-Steps 1 and 2 do not depend on each other. Step 2 is the shortest path to career mode.
+2. **A simple rocket builder.** Tanks from step 1, period engines and a payload, stacked into stages and flown on
+   the computed ascent. Useful in the sandbox at once (#17).
+3. **The smallest career.** A save, the shared clock with several flights on it, and two programs: early satellites
+   and first Moon probes. About ten technologies, and gravity scans as the first knowledge. *Answers: does the loop
+   work?*
+4. **More programs:** Earth science, communications, then Venus and Mars, then the outer planets. The full tech tree
+   and affinities grow with them.
+5. **The full part editor.** Nesting, cuts, plumbing, tooling costs. Atlas is the test. The new plan format comes here.
+6. **Flying**, if wanted: ascent, then reentry (which unlocks the heat-shield science), then landing.
 
 ## Needs refinement
 
-**Blocks the smallest career (step 2)**
+**Blocks the smallest career (step 3)**
 
 - **Q1. Rewinding details.** The difficulty setting is agreed. Still open: does a rewind also restore money,
   science and the other flights on the calendar, and can the setting be changed during a career?
-- **Q2. Several flights at once.** A Jupiter trip takes years, so other missions must run meanwhile. sendit holds
-  one flight. What does the shared calendar look like, and does warp stop for every flight's events?
+- **Q2. Several flights at once.** One shared clock is agreed. Still open: what the calendar and main screen look
+  like, how many flights can coast at once, and what a rewind does to the other flights.
 - **Q3. Before the first satellite.** The late 1950s start is agreed. RP-1 begins with sounding rockets, but
   sendit's launches go to a parking orbit or direct injection. Suggested: the first satellite is the first mission,
   and suborbital flight may come later. Also open: the exact start date.
-- **Q4. Early rockets.** The catalog is mostly modern. A 1950s start needs period launchers with sourced data.
-- **Q5. Money.** Contracts, a yearly budget, or both? What happens when it runs out?
+- **Q4. Early engines.** Players build their rockets, so the builder needs engines of the 1950s and 1960s with sourced
+  thrust, specific impulse and mass. A few real rockets are needed only to check the results against.
+- **Q5. Money.** RP-1's way is suggested: programs pay a budget over their years. Do we also want its program
+  slots, reputation and confidence, or something simpler? What happens when the money runs out?
 - **Q6. Saves.** Browser storage only, or an account and a server? Browser storage can be cleared, so at least an
   export is needed.
 
