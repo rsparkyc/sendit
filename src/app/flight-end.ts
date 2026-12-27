@@ -20,6 +20,7 @@ import { LIMITS } from './mission-layer';
 import { closePopover, showPopover } from './popover';
 import { endWords } from './status';
 import type { AppState, Store } from './store';
+import { DAY } from './time';
 import { fmtTime } from './timefmt';
 
 /** What it needs of the timeline. */
@@ -160,7 +161,7 @@ export class FlightEnd {
     const most = missionMost(s);
     this.longest.disabled = most === null;
     setText(this.early, early ? `${early.how} at ${fmtTime(early.t - s.plan.epoch, 0)}: the flight ends there, before its planned end. A greater length does not change that.` : '');
-    setText(this.note, most !== null ? `At most ${durationWords(most)} in this mission. An objective that needs time in orbit needs the flight to run long enough.` : 'Sandbox: no mission maximum. Long flights take longer to replay.');
+    setText(this.note, most !== null ? `At most ${durationWords(most)} in this mission. An objective that needs time in orbit needs the flight to run long enough.` : `Sandbox: up to ${LIMITS.maxDuration / (365.25 * DAY)} years (long flights take longer to replay).`);
   }
 
   // --- The drag -----------------------------------------------------------------------------------------------------

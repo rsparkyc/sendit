@@ -81,7 +81,8 @@ async function sameKeys(page: Page, name: string, day: boolean): Promise<void> {
   await i.blur();
 }
 
-test('the same keys in every place a time is set', async ({ page }) => {
+// The same keys in every place a time is set: a test for each window, or one of them outlasts a slow runner (#273).
+test('the same keys: the liftoff and a burn', async ({ page }) => {
   await fresh(page);
   await openWindow(page, 'launch');
   await sameKeys(page, 'Liftoff', false);
@@ -93,22 +94,34 @@ test('the same keys in every place a time is set', async ({ page }) => {
   await sameKeys(page, 'Burn center', false);
   await mode(page, 'utc');
   await sameKeys(page, 'Burn center', false);
-  await closeWindow(page, 'burn');
+});
 
+test('the same keys: the time cursor', async ({ page }) => {
+  await fresh(page);
+  await mode(page, 'utc');
   await openWindow(page, 'map');
   await unfold(windowOf(page, 'map'), 'Time cursor');
   await sameKeys(page, 'Time at the cursor', false);
   await mode(page, 'met');
   await sameKeys(page, 'Time at the cursor', false);
-  await closeWindow(page, 'map');
+});
 
+test('the same keys: the planner’s dates', async ({ page }) => {
+  await fresh(page);
   await openWindow(page, 'planner');
   await unfold(windowOf(page, 'planner'), 'Dates');
   for (const n of ['Earliest departure', 'Latest departure', 'Earliest arrival', 'Latest arrival']) await sameKeys(page, n, true);
+});
+
+test('the same keys: the flyby chain’s dates', async ({ page }) => {
+  await fresh(page);
+  await openWindow(page, 'planner');
   await page.getByRole('tab', { name: 'Flyby chain' }).click();
   for (const n of [1, 2, 3]) await sameKeys(page, `Stop ${n} date`, true);
-  await closeWindow(page, 'planner');
+});
 
+test('the same keys: the start of a flight in orbit', async ({ page }) => {
+  await fresh(page);
   await page.evaluate(() => { const { editor, store } = (window as any).sendit; editor.setStateStart('earth', store.get().plan.epoch + 0.25, [7e6, 0, 0, 0, 7500, 0]); });
   await openWindow(page, 'launch');
   await sameKeys(page, 'Start of the flight', false);
@@ -173,7 +186,7 @@ test('a click picks the part, the clock switches without changing the time, a he
   const [n, t1] = [await undos(page), await time()];
   await r.locator('.ui-step-btn.inc').hover();
   await page.mouse.down();
-  await expect.poll(time).toBeGreaterThan(t1 + 200);
+  await expect.poll(time, { timeout: 30_000 }).toBeGreaterThan(t1 + 200); // (a slow runner repeats slowly: #273)
   await page.mouse.up();
   expect(await undos(page)).toBe(n + 1);
   // The label dragged: a step for every 12 px.
