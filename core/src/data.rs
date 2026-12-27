@@ -65,6 +65,6 @@ pub fn ephemeris(world: &World, asset: Option<&[u8]>, expected_version: Option<&
     eph.builder = Some(b);
     let mut fm = ForceModel::new(&world.gm, &world.fields, world.relativity);
     let moon = world.body("moon");
-    fm.set_fine(moon, FineField::new(&lunar_gravity(world.fields[moon].as_ref().expect("the Moon has a field").j2)));
+    fm.set_fine(moon, world.body("earth"), FineField::new(&lunar_gravity(world.fields[moon].as_ref().expect("the Moon has a field").j2)));
     Ok((eph, fm))
 }

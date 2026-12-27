@@ -371,6 +371,21 @@ impl ChebEphemeris {
         }
     }
 
+    /// The bits of positions() for the bodies of one body's system (a planet and its moons) only.
+    pub fn system_positions(&self, body: usize, t: f64, out: &mut [f64]) {
+        let l = &self.layout;
+        let (coeffs, local) = self.locate(t);
+        if l.system_of[body] < 0 {
+            return eval_body(l, coeffs, body, local, out, 3 * body, None, 0);
+        }
+        let s = l.system_of[body] as usize;
+        eval_body(l, coeffs, l.sys_planet[s], local, out, 3 * l.sys_planet[s], None, 0);
+        for &m in &l.sys_moons[l.sys_start[s]..l.sys_start[s + 1]] {
+            eval_body(l, coeffs, m, local, out, 3 * m, None, 0);
+        }
+        reconstruct(l, out, None, Some(s));
+    }
+
     /// positions() with the two bodies of a pair in the two lanes of an f64x2
     /// where both still have terms, so each lane performs exactly its scalar
     /// sequence: lane-wise multiply, then lane-wise add or subtract, never fused.

@@ -22,6 +22,10 @@ pub trait Ephemeris {
     fn gm(&self) -> &[f64];
     fn positions(&mut self, t: f64, out: &mut [f64]);
     fn body_state(&mut self, body: usize, t: f64, out: &mut [f64]);
+    /// The bits of `positions` for `body` and at least the rest of its system.
+    fn system_positions(&mut self, _body: usize, t: f64, out: &mut [f64]) {
+        self.positions(t, out);
+    }
     /// Every body's position and velocity: the bits of `body_state`, for less than one at a time.
     fn states(&mut self, t: f64, pos: &mut [f64], vel: &mut [f64]) {
         let mut s = [0.0; 6];
@@ -59,6 +63,14 @@ impl Ephemeris for crate::cheb::ChebEphemeris {
             self.ensure_chunk(k);
         }
         crate::cheb::ChebEphemeris::body_state(self, body, t, out)
+    }
+    #[inline]
+    fn system_positions(&mut self, body: usize, t: f64, out: &mut [f64]) {
+        if self.builder.is_some() {
+            let k = self.chunk_index(t);
+            self.ensure_chunk(k);
+        }
+        crate::cheb::ChebEphemeris::system_positions(self, body, t, out)
     }
     fn states(&mut self, t: f64, pos: &mut [f64], vel: &mut [f64]) {
         if self.builder.is_some() {
@@ -146,6 +158,77 @@ pub struct ForceModel {
     /// body's terms above J2.
     fine: Option<(usize, FineField)>,
     fine_on: bool,
+    far: Option<FarPull>,
+}
+
+/// Physics model 6, within NEAR radii of the body with the finer field (the Moon): everything but the Sun, that body and
+/// its planet (as far as J2) pulls on the craft as on the body's center, plus the gradient there times the offset. Left
+/// out: the gradient of the planet's terms above J2 (Earth's C22), under 6e-12 m/s^2 at NEAR and 3e-13 in low orbit, and the
+/// gradient's own change with the offset, under 1e-12 (Venus at its closest). Both are fitted per FAR_SPAN of time from exact values at
+/// Chebyshev points, so they are functions of time alone, and lie inside one chunk of the ephemeris as the span does.
+struct FarPull {
+    planet: usize,
+    /// NEAR times the reference radius, squared.
+    reach2: f64,
+    /// Chebyshev points (cosines), then two fits by the parity of their span: coefficients of the pull, and of the
+    /// gradient (xx, yy, zz, xy, xz, yz), which hardly changes, to degree 1.
+    x: [f64; FAR_POINTS],
+    span: [f64; 2],
+    pull: [[[f64; 3]; FAR_POINTS]; 2],
+    gradient: [[[f64; 6]; 2]; 2],
+}
+const NEAR: f64 = 20.0;
+const FAR_SPAN: f64 = 10800.0;
+const FAR_POINTS: usize = 8;
+
+impl FarPull {
+    fn new(planet: usize, radius: f64) -> Self {
+        let x = std::array::from_fn(|i| crate::dmath::sincos((2 * i + 1) as f64 * std::f64::consts::PI / (2 * FAR_POINTS) as f64).1);
+        FarPull { planet, reach2: NEAR * radius * (NEAR * radius), x, span: [f64::NAN; 2], pull: Default::default(), gradient: Default::default() }
+    }
+
+    /// The pull at t on a craft `d` from the body's center (the span's fit is there).
+    #[inline]
+    fn at(&self, slot: usize, t: f64, d: [f64; 3]) -> [f64; 3] {
+        let x = (t - self.span[slot] * FAR_SPAN) * (2.0 / FAR_SPAN) - 1.0;
+        let c = &self.pull[slot];
+        let mut a: [f64; 3] = std::array::from_fn(|j| c[0][j] + x * c[1][j]);
+        let (mut t0, mut t1) = (1.0, x);
+        for c in &c[2..] {
+            (t0, t1) = (t1, 2.0 * x * t1 - t0);
+            for j in 0..3 {
+                a[j] += t1 * c[j];
+            }
+        }
+        let [g0, g1] = &self.gradient[slot];
+        let g: [f64; 6] = std::array::from_fn(|j| g0[j] + x * g1[j]);
+        [
+            a[0] + (g[0] * d[0] + g[3] * d[1] + g[4] * d[2]),
+            a[1] + (g[3] * d[0] + g[1] * d[1] + g[5] * d[2]),
+            a[2] + (g[4] * d[0] + g[5] * d[1] + g[2] * d[2]),
+        ]
+    }
+}
+
+/// A point mass at the offset (dx, dy, dz) from the craft.
+#[inline(always)]
+fn add_point(gm: f64, dx: f64, dy: f64, dz: f64, a: &mut [f64; 3]) {
+    let d2 = dx * dx + dy * dy + dz * dz;
+    let k = gm / (d2 * d2.sqrt());
+    a[0] += k * dx;
+    a[1] += k * dy;
+    a[2] += k * dz;
+}
+
+/// J2 of a body, at the offset (rx, ry, rz) from it; sp: its component along the pole.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn add_j2(f2: f64, rx: f64, ry: f64, rz: f64, pole: &[f64], r2: f64, sp: f64, a: &mut [f64; 3]) {
+    let f = f2 / (r2 * r2 * r2.sqrt());
+    let c1 = 1.0 - (5.0 * sp * sp) / r2;
+    a[0] += f * (c1 * rx + 2.0 * sp * pole[0]);
+    a[1] += f * (c1 * ry + 2.0 * sp * pole[1]);
+    a[2] += f * (c1 * rz + 2.0 * sp * pole[2]);
 }
 
 /// The first physics model that flies the finer lunar field (issue #281).
@@ -160,7 +243,7 @@ impl ForceModel {
             rel_body: relativity,
             z_body: vec![], z_pole: vec![], z_tabs: vec![], z_tab_off: vec![], z_series: vec![], z_f2: vec![], z_f4: vec![],
             z_field: vec![], z_frame: vec![], z_kind: vec![], z_ti2: vec![], z_to2: vec![], z_ti: vec![], z_tw: vec![],
-            fine: None, fine_on: false,
+            fine: None, fine_on: false, far: None,
         };
         for (i, ob) in fields.iter().enumerate() {
             let Some(ob) = ob else { continue };
@@ -208,11 +291,53 @@ impl ForceModel {
     }
 
     /// Give `body` a finer field, flown once `fly_model` asks for it. It has to end where the body's own terms above
-    /// J2 do, and to be in the same body-fixed frame.
-    pub fn set_fine(&mut self, body: usize, field: FineField) {
+    /// J2 do, and to be in the same body-fixed frame. `planet`: the body it goes around.
+    pub fn set_fine(&mut self, body: usize, planet: usize, field: FineField) {
         let q = self.z_body.iter().position(|&b| b == body).expect("a finer field needs a body with a field");
         assert!(self.z_kind[q] == 2 && field.reach2() == self.z_to2[q], "body {body}: the finer field must end where the older one does");
+        self.far = Some(FarPull::new(planet, field.radius()));
         self.fine = Some((q, field));
+    }
+
+    /// The terms above J2 of field q's body at the offset (rx, ry, rz): closed ones go to `a`, series to `field`. The
+    /// poles are those at t; `mat`: the body-fixed frame, if `mat_t` is t.
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn add_above_j2(&mut self, q: usize, t: f64, rx: f64, ry: f64, rz: f64, r2: f64, sp: f64, mat: &mut [f64], mat_t: &mut u64, a: &mut [f64; 3], field: &mut [f64; 3]) {
+        let kind = self.z_kind[q];
+        if kind == 0 || r2 >= self.z_to2[q] {
+            return;
+        }
+        let gm = self.gm[self.z_body[q]];
+        let (px, py, pz) = (self.z_pole[3 * q], self.z_pole[3 * q + 1], self.z_pole[3 * q + 2]);
+        let mut w = 1.0;
+        if r2 > self.z_ti2[q] {
+            let sx = (r2.sqrt() - self.z_ti[q]) * self.z_tw[q];
+            w = 1.0 - sx * sx * sx * (10.0 - sx * (15.0 - 6.0 * sx));
+        }
+        if kind == 3 {
+            let r = r2.sqrt();
+            let u = sp / r;
+            let u2 = u * u;
+            let f4 = (w * self.z_f4[q]) / (r2 * r2 * r2 * r);
+            let cr = f4 * (315.0 * u2 * u2 - 210.0 * u2 + 15.0);
+            let cp = f4 * r * u * (140.0 * u2 - 60.0);
+            a[0] += cr * rx - cp * px;
+            a[1] += cr * ry - cp * py;
+            a[2] += cr * rz - cp * pz;
+        } else if kind == 1 {
+            self.z_series[q].as_ref().unwrap().add(gm, rx, ry, rz, px, py, pz, field, w);
+        } else {
+            if *mat_t != t.to_bits() {
+                self.z_frame[q].as_mut().unwrap().matrix_with_pole(t, px, py, pz, mat);
+                *mat_t = t.to_bits();
+            }
+            match &mut self.fine {
+                // Each of its degrees has its own taper; w is the older field's.
+                Some((at, fine)) if self.fine_on && *at == q => fine.add_icrf(gm, rx, ry, rz, mat, field),
+                _ => self.z_field[q].as_mut().unwrap().add_icrf(gm, rx, ry, rz, mat, field, w),
+            }
+        }
     }
 
     /// The forces of a physics model: its plans fly with them from here on (until the next call).
@@ -267,7 +392,12 @@ struct Deriv<'a, E: Ephemeris> {
     sun_state: [f64; 6],
     z_mat: Vec<f64>,
     z_mat_t: Vec<u64>,
+    /// The time body_pos holds every body at.
     pos_t: u64,
+    /// The last evaluation was near the Moon (FarPull): the next one probably is, and starts with few positions.
+    near: bool,
+    /// The time body_pos holds near_positions' bodies at.
+    near_t: u64,
     pole_t: u64,
     sun_t: u64,
     ref_t: u64,
@@ -288,85 +418,18 @@ impl<E: Ephemeris> Rhs for Deriv<'_, E> {
         let x = y[0];
         let yy = y[1];
         let z = y[2];
-        let mut ax = 0.0;
-        let mut ay = 0.0;
-        let mut az = 0.0;
         let tb = t.to_bits();
-        if tb != self.pos_t {
-            self.ephem.positions(t, &mut self.body_pos);
-            self.pos_t = tb;
-        }
-        let fm = &mut *self.fm;
-        let bp = &self.body_pos;
-        let gm = &fm.gm;
-        for i in 0..fm.n_bodies {
-            let dx = bp[3 * i] - x;
-            let dy = bp[3 * i + 1] - yy;
-            let dz = bp[3 * i + 2] - z;
-            let d2 = dx * dx + dy * dy + dz * dz;
-            let k = gm[i] / (d2 * d2.sqrt());
-            ax += k * dx;
-            ay += k * dy;
-            az += k * dz;
-        }
-        if !fm.z_tabs.is_empty() && tb != self.pole_t {
-            poles_at(&mut fm.z_tabs, t, &mut fm.z_pole, &fm.z_tab_off);
-            self.pole_t = tb;
-        }
-        let mut field_acc = [0.0f64; 3];
-        for q in 0..fm.z_body.len() {
-            let i = fm.z_body[q];
-            let rx = x - bp[3 * i];
-            let ry = yy - bp[3 * i + 1];
-            let rz = z - bp[3 * i + 2];
-            let px = fm.z_pole[3 * q];
-            let py = fm.z_pole[3 * q + 1];
-            let pz = fm.z_pole[3 * q + 2];
-            let r2 = rx * rx + ry * ry + rz * rz;
-            let sp = rx * px + ry * py + rz * pz;
-            let f = fm.z_f2[q] / (r2 * r2 * r2.sqrt());
-            let c1 = 1.0 - (5.0 * sp * sp) / r2;
-            ax += f * (c1 * rx + 2.0 * sp * px);
-            ay += f * (c1 * ry + 2.0 * sp * py);
-            az += f * (c1 * rz + 2.0 * sp * pz);
-            let kind = fm.z_kind[q];
-            if kind == 0 || r2 >= fm.z_to2[q] {
-                continue;
+        if self.near && tb != self.pos_t {
+            if tb != self.near_t {
+                self.near_positions(t);
             }
-            let mut w = 1.0;
-            if r2 > fm.z_ti2[q] {
-                let sx = (r2.sqrt() - fm.z_ti[q]) * fm.z_tw[q];
-                w = 1.0 - sx * sx * sx * (10.0 - sx * (15.0 - 6.0 * sx));
-            }
-            if kind == 3 {
-                let r = r2.sqrt();
-                let u = sp / r;
-                let u2 = u * u;
-                let f4 = (w * fm.z_f4[q]) / (r2 * r2 * r2 * r);
-                let cr = f4 * (315.0 * u2 * u2 - 210.0 * u2 + 15.0);
-                let cp = f4 * r * u * (140.0 * u2 - 60.0);
-                ax += cr * rx - cp * px;
-                ay += cr * ry - cp * py;
-                az += cr * rz - cp * pz;
-            } else if kind == 1 {
-                fm.z_series[q].as_ref().unwrap().add(gm[i], rx, ry, rz, px, py, pz, &mut field_acc, w);
-            } else {
-                let mo = 9 * q;
-                if self.z_mat_t[q] != tb {
-                    fm.z_frame[q].as_mut().unwrap().matrix_with_pole(t, px, py, pz, &mut self.z_mat[mo..mo + 9]);
-                    self.z_mat_t[q] = tb;
-                }
-                match &mut fm.fine {
-                    // Each of its degrees has its own taper; w is the older field's.
-                    Some((at, fine)) if fm.fine_on && *at == q => fine.add_icrf(gm[i], rx, ry, rz, &self.z_mat[mo..mo + 9], &mut field_acc),
-                    _ => fm.z_field[q].as_mut().unwrap().add_icrf(gm[i], rx, ry, rz, &self.z_mat[mo..mo + 9], &mut field_acc, w),
-                }
-            }
+        } else {
+            self.all_positions(t);
         }
-        ax += field_acc[0];
-        ay += field_acc[1];
-        az += field_acc[2];
+        self.near = self.is_near(x, yy, z);
+        let [mut ax, mut ay, mut az] = if self.near { self.pull_near(t, x, yy, z) } else { self.pull(t, x, yy, z) };
 
+        let fm = &*self.fm;
         if let Some(rb) = fm.rel_body {
             if tb != self.sun_t {
                 self.ephem.body_state(rb, t, &mut self.sun_state);
@@ -484,6 +547,174 @@ pub fn coast_derivative<E: Ephemeris>(ephem: &mut E, fm: &mut ForceModel, t: f64
 }
 
 impl<'a, E: Ephemeris> Deriv<'a, E> {
+    #[inline]
+    fn all_positions(&mut self, t: f64) {
+        if t.to_bits() != self.pos_t {
+            self.ephem.positions(t, &mut self.body_pos);
+            (self.pos_t, self.near_t) = (t.to_bits(), t.to_bits());
+        }
+    }
+
+    /// Only the bodies `pull_near` takes one by one; the others' positions are left as they were.
+    #[inline]
+    fn near_positions(&mut self, t: f64) {
+        let planet = self.fm.far.as_ref().expect("near only with a finer field").planet;
+        (self.pos_t, self.near_t) = (NAN_BITS, t.to_bits());
+        self.ephem.system_positions(planet, t, &mut self.body_pos);
+        if let Some(sun) = self.fm.rel_body {
+            self.ephem.body_state(sun, t, &mut self.sun_state);
+            self.sun_t = t.to_bits();
+            self.body_pos[3 * sun..3 * sun + 3].copy_from_slice(&self.sun_state[..3]);
+        }
+    }
+
+    /// Within FarPull's reach (body_pos: at least near_positions'). A function of the state alone; `near` only says
+    /// which positions to work out first.
+    #[inline]
+    fn is_near(&mut self, x: f64, y: f64, z: f64) -> bool {
+        let (Some((q, _)), Some(far), true) = (&self.fm.fine, &self.fm.far, self.fm.fine_on) else { return false };
+        let b = &self.body_pos[3 * self.fm.z_body[*q]..][..3];
+        let (dx, dy, dz) = (x - b[0], y - b[1], z - b[2]);
+        dx * dx + dy * dy + dz * dz < far.reach2
+    }
+
+    /// The gravity of every body at t (all_positions), without the Sun's 1PN term.
+    #[inline]
+    fn pull(&mut self, t: f64, x: f64, y: f64, z: f64) -> [f64; 3] {
+        let tb = t.to_bits();
+        self.all_positions(t);
+        let fm = &mut *self.fm;
+        let bp = &self.body_pos;
+        let mut a = [0.0; 3];
+        for i in 0..fm.n_bodies {
+            add_point(fm.gm[i], bp[3 * i] - x, bp[3 * i + 1] - y, bp[3 * i + 2] - z, &mut a);
+        }
+        if !fm.z_tabs.is_empty() && tb != self.pole_t {
+            poles_at(&mut fm.z_tabs, t, &mut fm.z_pole, &fm.z_tab_off);
+            self.pole_t = tb;
+        }
+        let mut field_acc = [0.0f64; 3];
+        for q in 0..fm.z_body.len() {
+            let i = fm.z_body[q];
+            let rx = x - bp[3 * i];
+            let ry = y - bp[3 * i + 1];
+            let rz = z - bp[3 * i + 2];
+            let p = &fm.z_pole[3 * q..3 * q + 3];
+            let r2 = rx * rx + ry * ry + rz * rz;
+            let sp = rx * p[0] + ry * p[1] + rz * p[2];
+            add_j2(fm.z_f2[q], rx, ry, rz, p, r2, sp, &mut a);
+            fm.add_above_j2(q, t, rx, ry, rz, r2, sp, &mut self.z_mat[9 * q..9 * q + 9], &mut self.z_mat_t[q], &mut a, &mut field_acc);
+        }
+        for j in 0..3 {
+            a[j] += field_acc[j];
+        }
+        a
+    }
+
+    /// `pull` near the Moon (FarPull): the Sun, the Earth with its J2 and the Moon with all it has, and the rest together.
+    fn pull_near(&mut self, t: f64, x: f64, y: f64, z: f64) -> [f64; 3] {
+        let slot = self.fit_far(t);
+        let fm = &mut *self.fm;
+        let bp = &self.body_pos;
+        let moon = fm.fine.as_ref().unwrap().0;
+        let planet = fm.far.as_ref().unwrap().planet;
+        let mut a = [0.0; 3];
+        for i in [fm.rel_body, Some(planet), Some(fm.z_body[moon])].into_iter().flatten() {
+            add_point(fm.gm[i], bp[3 * i] - x, bp[3 * i + 1] - y, bp[3 * i + 2] - z, &mut a);
+        }
+        let mut field_acc = [0.0; 3];
+        for q in 0..fm.z_body.len() {
+            let i = fm.z_body[q];
+            if i != planet && q != moon {
+                continue;
+            }
+            if let Some(n) = fm.z_tab_off.iter().position(|&o| o == 3 * q) {
+                fm.z_tabs[n].at(t, &mut fm.z_pole[3 * q..3 * q + 3]);
+                self.pole_t = NAN_BITS;
+            }
+            let (rx, ry, rz) = (x - bp[3 * i], y - bp[3 * i + 1], z - bp[3 * i + 2]);
+            let p = &fm.z_pole[3 * q..3 * q + 3];
+            let r2 = rx * rx + ry * ry + rz * rz;
+            let sp = rx * p[0] + ry * p[1] + rz * p[2];
+            add_j2(fm.z_f2[q], rx, ry, rz, p, r2, sp, &mut a);
+            if q == moon {
+                fm.add_above_j2(q, t, rx, ry, rz, r2, sp, &mut self.z_mat[9 * q..9 * q + 9], &mut self.z_mat_t[q], &mut a, &mut field_acc);
+            }
+        }
+        let m = &bp[3 * fm.z_body[moon]..][..3];
+        let far = fm.far.as_ref().unwrap().at(slot, t, [x - m[0], y - m[1], z - m[2]]);
+        for j in 0..3 {
+            a[j] += field_acc[j] + far[j];
+        }
+        a
+    }
+
+    /// Make FarPull's fit around t present; returns its slot.
+    #[inline]
+    fn fit_far(&mut self, t: f64) -> usize {
+        let k = (t / FAR_SPAN).floor();
+        let slot = (k as i64 & 1) as usize;
+        if self.fm.far.as_ref().unwrap().span[slot] != k {
+            self.make_far(k, slot);
+        }
+        slot
+    }
+
+    #[cold]
+    fn make_far(&mut self, k: f64, slot: usize) {
+        let fm = &mut *self.fm;
+        let moon = fm.fine.as_ref().unwrap().0;
+        let (points, planet) = { let f = fm.far.as_ref().unwrap(); (f.x, f.planet) };
+        let near = |i: usize, fm: &ForceModel| i == planet || i == fm.z_body[moon] || Some(i) == fm.rel_body;
+        let mut pos = vec![0.0; 3 * fm.n_bodies];
+        let mut mat = [0.0; 9];
+        let (mut pull, mut gradient) = ([[0.0; 3]; FAR_POINTS], [[0.0; 6]; 2]);
+        for x in points {
+            let t = (k + 0.5 + 0.5 * x) * FAR_SPAN;
+            self.ephem.positions(t, &mut pos);
+            poles_at(&mut fm.z_tabs, t, &mut fm.z_pole, &fm.z_tab_off);
+            let c: [f64; 3] = std::array::from_fn(|j| pos[3 * fm.z_body[moon] + j]);
+            let (mut a, mut g, mut field) = ([0.0; 3], [0.0; 6], [0.0; 3]);
+            for i in (0..fm.n_bodies).filter(|&i| !near(i, fm)) {
+                let d: [f64; 3] = std::array::from_fn(|j| pos[3 * i + j] - c[j]);
+                add_point(fm.gm[i], d[0], d[1], d[2], &mut a);
+                let r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+                let f = fm.gm[i] / (r2 * r2.sqrt());
+                for (n, (i, j)) in [(0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)].into_iter().enumerate() {
+                    g[n] += f * (3.0 * d[i] * d[j] / r2 - if i == j { 1.0 } else { 0.0 });
+                }
+            }
+            for q in (0..fm.z_body.len()).filter(|&q| q != moon) {
+                let i = fm.z_body[q];
+                let r: [f64; 3] = std::array::from_fn(|j| c[j] - pos[3 * i + j]);
+                let p = &fm.z_pole[3 * q..3 * q + 3];
+                let r2 = r[0] * r[0] + r[1] * r[1] + r[2] * r[2];
+                let sp = r[0] * p[0] + r[1] * p[1] + r[2] * p[2];
+                if i != planet {
+                    add_j2(fm.z_f2[q], r[0], r[1], r[2], p, r2, sp, &mut a);
+                }
+                fm.add_above_j2(q, t, r[0], r[1], r[2], r2, sp, &mut mat, &mut NAN_BITS.clone(), &mut a, &mut field);
+            }
+            // c[n] = 2 / N sum f T_n, half of it for n = 0.
+            let (mut t0, mut t1) = (1.0, x);
+            for n in 0..FAR_POINTS {
+                let w = t0 * if n == 0 { 1.0 } else { 2.0 } / FAR_POINTS as f64;
+                for j in 0..3 {
+                    pull[n][j] += w * (a[j] + field[j]);
+                }
+                if n < 2 {
+                    for j in 0..6 {
+                        gradient[n][j] += w * g[j];
+                    }
+                }
+                (t0, t1) = (t1, 2.0 * x * t1 - t0);
+            }
+        }
+        self.pole_t = NAN_BITS;
+        let f = fm.far.as_mut().unwrap();
+        (f.span[slot], f.pull[slot], f.gradient[slot]) = (k, pull, gradient);
+    }
+
     fn new(ephem: &'a mut E, fm: &'a mut ForceModel, rtol: f64, n_bodies: usize, nz: usize) -> Self {
         Deriv {
             ephem,
@@ -495,6 +726,8 @@ impl<'a, E: Ephemeris> Deriv<'a, E> {
             z_mat: vec![0.0; 9 * nz],
             z_mat_t: vec![NAN_BITS; nz],
             pos_t: NAN_BITS,
+            near: false,
+            near_t: NAN_BITS,
             pole_t: NAN_BITS,
             sun_t: NAN_BITS,
             ref_t: NAN_BITS,
@@ -556,12 +789,8 @@ impl<E: Ephemeris> StepView<'_, '_, E> {
     /// Every body's position at the end of the step. The integrator's last stage has them: asked for before any dense
     /// output, they cost nothing.
     pub fn body_positions(&mut self) -> &[f64] {
-        let (t, rhs) = (self.integ.t, &mut *self.rhs);
-        if t.to_bits() != rhs.pos_t {
-            rhs.ephem.positions(t, &mut rhs.body_pos);
-            rhs.pos_t = t.to_bits();
-        }
-        &rhs.body_pos
+        self.rhs.all_positions(self.integ.t);
+        &self.rhs.body_pos
     }
 }
 
@@ -783,5 +1012,42 @@ impl Propagation {
         let mut y = [0.0; 7];
         y.copy_from_slice(&integ.y);
         Ok(Some(PropagateResult { t: integ.t, y, accepted: integ.accepted, rejected: integ.rejected, stopped: false }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// FarPull against every body on its own, over the years and out to where it ends.
+    #[test]
+    fn far_bodies_together_as_one_by_one() {
+        let w = crate::data::world();
+        let (mut eph, mut fm) = crate::data::ephemeris(&w, None, None).unwrap();
+        fm.fly_model(FINE_FIELD_MODEL);
+        let moon = w.body("moon");
+        let reach2 = fm.far.as_ref().unwrap().reach2;
+        let mut worst = [0.0f64; 2];
+        for i in 0..4000 {
+            // Two chunks, whole spans and their edges among them.
+            let t = if i % 10 == 0 { (i / 10) as f64 * FAR_SPAN } else { i as f64 * 5000.123 };
+            let mut m = [0.0; 6];
+            Ephemeris::body_state(&mut eph, moon, t, &mut m);
+            let (s, c) = crate::dmath::sincos(i as f64);
+            let (s2, c2) = crate::dmath::sincos(0.37 * i as f64);
+            let far = i % 2;
+            let r = 1738e3 * if far == 1 { 19.99 } else { 1.05 };
+            let y = [m[0] + r * c * c2, m[1] + r * s * c2, m[2] + r * s2, m[3], m[4] + 1600.0, m[5], 1000.0];
+            let (mut a, mut b) = ([0.0; 7], [0.0; 7]);
+            fm.far.as_mut().unwrap().reach2 = 0.0;
+            coast_derivative(&mut eph, &mut fm, t, &y, &mut a);
+            fm.far.as_mut().unwrap().reach2 = reach2;
+            coast_derivative(&mut eph, &mut fm, t, &y, &mut b);
+            for j in 3..6 {
+                worst[far] = worst[far].max((a[j] - b[j]).abs());
+            }
+        }
+        println!("largest difference, low and at the edge: {worst:?} m/s^2");
+        assert!(worst[0] < 5e-13 && worst[1] < 1e-11, "{worst:?}");
     }
 }
