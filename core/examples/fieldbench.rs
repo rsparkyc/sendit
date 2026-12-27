@@ -7,7 +7,7 @@ fn main() {
     let w = data::world();
     let mut fr = BodyFrame::new(w.model("mars").clone(), PrimeMeridianKind::Iau, POLE_NODE_SPACING);
     let mut fe = BodyFrame::new(w.model("earth").clone(), PrimeMeridianKind::EarthRotationAngle, POLE_NODE_SPACING);
-    let mut time = |name: String, f: &mut dyn FnMut(usize)| {
+    let time = |name: String, f: &mut dyn FnMut(usize)| {
         let mut best = f64::INFINITY;
         for _ in 0..15 { let t = Instant::now(); for i in 0..20000 { f(i); } best = best.min(t.elapsed().as_nanos() as f64 / 20000.0); }
         println!("{name}: {best:.0} ns");

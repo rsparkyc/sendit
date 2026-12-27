@@ -43,6 +43,16 @@ const L: usize = 2 * H;
 /// Pairs of orders in a block: as many as leave the sums in registers.
 const H: usize = 2;
 type V = [F64x2; H];
+/// LANE[j]: 1 for order j of a block, 0 for the others.
+const LANE: [[f64; L]; L] = {
+    let mut a = [[0.0; L]; L];
+    let mut j = 0;
+    while j < L {
+        a[j][j] = 1.0;
+        j += 1;
+    }
+    a
+};
 
 /// One degree's constants for the orders m0..m0 + L of a block; 0 where m > n. With p(n, m) the scaled function
 /// (rho^n A(n, m) = scale(n, m) p(n, m), A fully normalized), C and S the normalized coefficients:
@@ -185,12 +195,14 @@ impl FineField {
             }
         };
         let next = |x: &Cell, p1: &V, p2: &V| -> V { std::array::from_fn(|j| pair(&x.a, j).mul(ur).mul(p1[j]).sub(rho2.mul(p2[j]))) };
-        // The first rows end inside the block, at m = n: that value is rho^n.
+        // The first rows end inside the block, at m = n: that value is rho^n, and the recursion gives 0 for it.
         let head = (m0 + L - n0).min(len);
         for i in 0..head {
-            let mut l = singles(&next(&cells[i], &p1, &p2));
-            l[n0 + i - m0] = lead[i];
-            let p = pairs(&l);
+            let lead = F64x2::splat(lead[i]);
+            let mut p = next(&cells[i], &p1, &p2);
+            for j in 0..H {
+                p[j] = p[j].add(lead.mul(pair(&LANE[n0 + i - m0], j)));
+            }
             add(&cells[i], w[i], &p);
             p2 = p1;
             p1 = p;

@@ -1,7 +1,8 @@
 //! The built-in data, generated from the TypeScript sources by
 //! core/ts/gen-data.vec.ts (never edited by hand): the world description
 //! (data/world.txt) and the mission-layer tables (data/mission-data.json).
-//! data/lunar-gravity.txt is scripts/make-lunar-gravity.py's, from GRAIL's field (docs/lunar-gravity.md).
+//! data/lunar-gravity.txt is scripts/make-lunar-gravity.py's, from GRAIL's field (docs/lunar-gravity.md); the planets'
+//! data/*-gravity.txt are scripts/make-planet-gravity.py's (docs/planet-gravity.md).
 
 use crate::cheb::ChebEphemeris;
 use crate::chunk::{decode_checkpoint_asset, initial_checkpoint, ChunkBuilder};
@@ -28,7 +29,7 @@ pub fn lunar_gravity(j2: f64) -> FineSpec {
     gravity(LUNAR_GRAVITY_TXT, j2)
 }
 
-/// A finer field from its file, less the J2 (`j2`) that the force model flies on its own.
+/// A finer field from its file, less the J2 (`j2`) that the force model flies on its own (0: the field holds all of it).
 pub fn gravity(text: &str, j2: f64) -> FineSpec {
     let mut l = text.lines().filter(|l| !l.starts_with('#'));
     let mut head = |k: &str| -> f64 { l.next().and_then(|x| x.strip_prefix(k)).and_then(|x| x.trim().parse().ok()).unwrap_or_else(|| panic!("gravity file: no {k}")) };
@@ -86,8 +87,16 @@ pub fn ephemeris(world: &World, asset: Option<&[u8]>, expected_version: Option<&
     ephemeris_with(world, asset, expected_version, &FINE_FILES)
 }
 
-/// The finer fields: a body, its file.
-pub const FINE_FILES: [(&str, &str); 1] = [("moon", LUNAR_GRAVITY_TXT)];
+/// The finer fields of physics model 6: a body, its file.
+pub const FINE_FILES: [(&str, &str); 5] = [
+    ("moon", LUNAR_GRAVITY_TXT),
+    ("mercury", include_str!("../data/mercury-gravity.txt")),
+    ("venus", include_str!("../data/venus-gravity.txt")),
+    ("earth", include_str!("../data/earth-gravity.txt")),
+    ("mars", include_str!("../data/mars-gravity.txt")),
+];
+
+/// `ephemeris` with the finer fields of `files`.
 
 pub fn ephemeris_with(world: &World, asset: Option<&[u8]>, expected_version: Option<&str>, files: &[(&str, &str)]) -> Result<(ChebEphemeris, ForceModel), String> {
     let mut eph = ChebEphemeris::new(world.layout.clone(), world.gm.clone(), world.t0);

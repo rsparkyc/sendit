@@ -26,10 +26,10 @@ ARCSEC = 3.141592653589793 / 180 / 3600
 # Engine GM (km^3/s^2) and radius (km), src/data/solar-system-j2000.json; degree; turn of the file's frame about the pole,
 # arcsec eastward in the engine's.
 PLANETS = {
-    "earth": ("EGM2008 (tide free)", 398600.43550702256, 6378.1366, 20, 0.0),
-    "mars": ("MRO120G", 42828.3758157561, 3396.0, 20, -4.28),
-    "venus": ("MGNP180U", 324858.592, 6051.8, 20, 0.0),
-    "mercury": ("MESS160A", 22031.8685514, 2440.0, 20, 610.9),
+    "earth": ("EGM2008 (tide free)", 398600.43550702256, 6378.1366, 16, 0.0),
+    "mars": ("MRO120G", 42828.3758157561, 3396.0, 16, -4.28),
+    "venus": ("MGNP180U", 324858.592, 6051.8, 16, 0.0),
+    "mercury": ("MESS160A", 22031.8685514, 2440.0, 16, 610.9),
 }
 
 
