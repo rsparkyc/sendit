@@ -68,7 +68,7 @@ import { flyCut, type CutRails } from './cut';
 import { KNOWN } from './tracking';
 import { Tracker, flyEstimate } from './estimate';
 import { bandOdds, passAt, type BandPass } from './pass';
-import { AHEAD_MAX_SKIP, AHEAD_PER_STEP, BAND_RAILS, COAST_LEG, bandRuns, closestDistance, cutSamples, drawnTurn, encountersAhead, legPoints, legsFrom, outerRails, prefixKey, railShare, thinSamples, type BandLeg, type Encounter, type Spread } from './ahead';
+import { AHEAD_MAX_SKIP, AHEAD_PER_STEP, BAND_RAILS, COAST_LEG, bandRuns, closestDistance, cutSamples, drawnBySteps, drawnTurn, encountersAhead, legPoints, legsFrom, outerRails, prefixKey, railShare, thinSamples, type BandLeg, type Encounter, type Spread } from './ahead';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -107,14 +107,15 @@ const PREVIEW_MS = 25;
 const TARGET_SAMPLES = 12000;
 /** Chunks the core keeps (each ~1.6 MB: 128 days of every body). */
 const CORE_MAX_CHUNKS = 24;
-let last = { ms: 0, steps: 0, duration: 1 };
+/** The latest full replay: `perStep` samples a step; `bySteps`: one would do (drawnBySteps). */
+let last = { ms: 0, steps: 0, duration: 1, perStep: 2, bySteps: false };
 /** The turn between samples sent (drawnTurn): of the latest full replay, for its previews. */
 let turn = 0;
 /** Times at which a burn starts or ends (absolute s, ascending). */
 const burnEdges = (plan: MissionPlan) => plan.burns.flatMap((b) => [plan.epoch + b.start, plan.epoch + b.start + b.duration]);
 
 function perStepFor(steps: number): number {
-  return Math.max(2, Math.min(12, Math.round(TARGET_SAMPLES / Math.max(1, steps))));
+  return Math.max(last.bySteps ? 1 : 2, Math.min(12, Math.round(TARGET_SAMPLES / Math.max(1, steps))));
 }
 
 async function pump(): Promise<void> {
@@ -208,7 +209,7 @@ async function runBand(job: NonNullable<typeof pendingBand>): Promise<void> {
   const a = performance.now();
   const S = REPLAY_SAMPLE_STRIDE;
   /** Where the kept points of a stretch from t0 run out at the planned flight's step sizes (it has `per` samples a step). */
-  const per = fullPerStep(plan);
+  const per = last.perStep;
   const keptEnd = (t0: number, t1: number) => {
     let i = 0;
     while (i * S < center.length && center[i * S] < t0) i++;
@@ -396,11 +397,12 @@ async function runCore(job: RunJob, def: MissionDefinition | null, engine: CoreE
   }
   pendingBand = null;
   const a = performance.now();
-  const { flight: r, tracking } = flyEstimate(engine, plan, job.missionId, def, job.now, known, fullPerStep(plan));
+  const perStep = fullPerStep(plan);
+  const { flight: r, tracking } = flyEstimate(engine, plan, job.missionId, def, job.now, known, perStep);
   const ms = performance.now() - a;
   lastFull = { id: job.id, plan, missionId: job.missionId, finalT: r.result.finalT, levels: tracking?.levels ?? [], rails: { of: null } };
   postCut(engine, job, tracking?.levels ?? []);
-  last = { ms, steps: r.result.steps, duration: plan.duration };
+  last = { ms, steps: r.result.steps, duration: plan.duration, perStep, bySteps: drawnBySteps(r.samples, perStep) };
   const k = burnsIgnited(plan);
   if (k < plan.burns.length) {
     const x = r.result.outcome === 'invalid-plan' ? null : engine.coast(plan, k, plan.epoch + plan.duration, (COAST_POINTS * AHEAD_MAX_SKIP) / AHEAD_PER_STEP, AHEAD_PER_STEP);

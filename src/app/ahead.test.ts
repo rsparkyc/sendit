@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bandRuns, bestEstimate, brightEnd, closestDistance, cutSamples, drawnTurn, encountersAhead, spreadOf, thinSamples, historyKey, LEG_REVS, legPoints, legRings, legsFrom, outerRails, positionAt, positionSpread, prefixKey, splitFlight, vertexAt, flownOpacity, revolutionTimes, splitPath } from './ahead';
+import { bandRuns, bestEstimate, brightEnd, closestDistance, cutSamples, drawnBySteps, drawnTurn, encountersAhead, spreadOf, thinSamples, historyKey, LEG_REVS, legPoints, legRings, legsFrom, outerRails, positionAt, positionSpread, prefixKey, splitFlight, vertexAt, flownOpacity, revolutionTimes, splitPath } from './ahead';
 import type { MissionPlan, TrajectoryEvent } from './mission-layer';
 import type { ReplayView } from './store';
 
@@ -86,6 +86,12 @@ describe('the error band’s sampling (#203)', () => {
     const earth = circles(1500, 32);
     expect(drawnTurn(earth, 1000)).toBe(0.2);
     expect(thinSamples(earth, 0.19).length).toBe(earth.length);
+    // One point a step is enough low over the Moon, and not around the Earth, nor when much of the flight is there.
+    expect([drawnBySteps(low, 2), drawnBySteps(circles(300, 70), 1), drawnBySteps(earth, 2), drawnBySteps(new Float64Array(0), 2)]).toEqual([true, true, false, false]);
+    const both = new Float64Array(low.length + 40 * 32 * S);
+    both.set(low);
+    both.set(earth.subarray(0, 40 * 32 * S), low.length);
+    expect(drawnBySteps(both, 2)).toBe(false);
   });
   it('interpolates positions between samples', () => {
     const p = [0, 0, 0];

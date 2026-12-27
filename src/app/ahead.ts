@@ -207,6 +207,22 @@ export function drawnTurn(x: Float64Array, cap: number): number {
 }
 
 /**
+ * Whether a flight sampled `perStep` times a step is drawn well enough by the ends of its steps alone: at most one step in
+ * a hundred turns the pull by more than DRAWN_TURN. So it is low over the Moon in physics model 6, not in a low orbit
+ * around the Earth. Points inside a step cost the integrator three evaluations more, a fifth of its time.
+ */
+export function drawnBySteps(x: Float64Array, perStep: number): boolean {
+  const least = Math.cos(DRAWN_TURN), from = [0, 0, 0], to = [0, 0, 0];
+  let steps = 0, wide = 0;
+  for (let i = 0; i + perStep < x.length / S - 1; i += perStep, steps++) {
+    pullAt(x, i, from);
+    pullAt(x, i + perStep, to);
+    if (!(dot(from, to) > least)) wide++;
+  }
+  return steps > 0 && wide * 100 <= steps;
+}
+
+/**
  * A flight's samples for the page, without those that add nothing to the drawing. Low over the Moon the integrator takes some 70
  * steps a revolution, for the bumps in its gravity (physics model 6), and a month there would send four times the points it
  * needs. A sample stays where the pull has turned by `turn` since the last one kept (drawnTurn), so a flight with few steps a

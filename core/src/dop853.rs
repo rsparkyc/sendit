@@ -370,6 +370,12 @@ impl Dop853 {
         &self.y_old
     }
 
+    /// The last accepted step's ends: y and its derivative at t_previous, then at t.
+    pub fn ends(&self) -> [&[f64]; 4] {
+        let k = |slot: usize| &self.kf[slot * self.n..][..self.n];
+        [&self.y_old, k(self.k_slot[N_STAGES]), &self.y, k(self.k_slot[0])]
+    }
+
     /// The last accepted step's dense-output polynomial (h, y_old, F, as
     /// `interpolate` uses them), preparing it first if needed. Read-only
     /// otherwise: lets a caller outside WebAssembly evaluate `interpolate`'s

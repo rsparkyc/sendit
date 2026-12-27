@@ -62,6 +62,8 @@ pub trait StepEnv {
     fn body_state(&mut self, body: usize, t: f64, out: &mut [f64]);
     /// Every body's position and velocity (Ephemeris::states).
     fn states(&mut self, t: f64, pos: &mut [f64], vel: &mut [f64]);
+    /// The step's ends (Dop853::ends).
+    fn ends(&self) -> [&[f64]; 4];
     /// Ephemeris::accel_bounds.
     fn accel_bounds(&mut self, ta: f64, tb: f64, out: &mut [f64]);
     /// The state at the end of the step, the step size proposed next and whether a burn is flying (a snapshot to resume from).
@@ -79,6 +81,9 @@ impl<E: crate::spacecraft::Ephemeris> StepEnv for crate::spacecraft::StepView<'_
     }
     fn states(&mut self, t: f64, pos: &mut [f64], vel: &mut [f64]) {
         crate::spacecraft::StepView::states(self, t, pos, vel)
+    }
+    fn ends(&self) -> [&[f64]; 4] {
+        crate::spacecraft::StepView::ends(self)
     }
     fn accel_bounds(&mut self, ta: f64, tb: f64, out: &mut [f64]) {
         crate::spacecraft::StepView::accel_bounds(self, ta, tb, out)
@@ -99,6 +104,9 @@ impl<E: crate::spacecraft::Ephemeris> StepEnv for NoStep<'_, E> {
     }
     fn states(&mut self, t: f64, pos: &mut [f64], vel: &mut [f64]) {
         self.0.states(t, pos, vel)
+    }
+    fn ends(&self) -> [&[f64]; 4] {
+        panic!("no step");
     }
     fn accel_bounds(&mut self, ta: f64, tb: f64, out: &mut [f64]) {
         self.0.accel_bounds(ta, tb, out)
@@ -125,6 +133,39 @@ enum Holds {
     Lt0,
     Gt0,
     Le0,
+}
+
+/// The craft at the nodes between the ends of a step (Dop853::ends), into y[1..NODES], from the quintic that has the
+/// position, velocity and acceleration of both. Returns the farthest it is there from the cubic without the accelerations,
+/// in position and velocity: more than the quintic, two orders better, is from the dense output on a step the integrator took.
+fn hermite_nodes(ends: [&[f64]; 4], h: f64, y: &mut [[f64; 7]; NODES + 1]) -> [f64; 2] {
+    let [y0, f0, y1, f1] = ends;
+    let mut off = [0.0f64; 2];
+    for i in 1..NODES {
+        let x = i as f64 / NODES as f64;
+        let x1 = 1.0 - x;
+        let (mut p2, mut v2) = (0.0, 0.0);
+        for j in 0..3 {
+            // y0 + d x + x (1 - x) (a + b x + x (1 - x) (c + e x)): a, b from the velocities, c, e from the accelerations.
+            let d = y1[j] - y0[j];
+            let (a, w) = (h * y0[3 + j] - d, h * y1[3 + j] - d);
+            let b = -w - a;
+            let s = x * x1;
+            let ds = 1.0 - 2.0 * x;
+            // Second derivatives of the cubic at the ends, and what is missing: 2 c at x = 0, 2 (c + e) at 1.
+            let c = 0.5 * (h * h * f0[3 + j] - (2.0 * b - 2.0 * a));
+            let e = 0.5 * (h * h * f1[3 + j] - (-2.0 * a - 4.0 * b)) - c;
+            let q = c + e * x;
+            let dp = s * s * q;
+            let dv = (2.0 * s * ds * q + s * s * e) / h;
+            y[i][j] = y0[j] + (d * x + s * (a + b * x)) + dp;
+            y[i][3 + j] = (d + ds * (a + b * x) + s * b) / h + dv;
+            p2 += dp * dp;
+            v2 += dv * dv;
+        }
+        off = [off[0].max(p2.sqrt()), off[1].max(v2.sqrt())];
+    }
+    off
 }
 
 /// Every body's position and velocity at a time.
@@ -163,6 +204,9 @@ pub struct EventFinder {
     from: States,
     to: States,
     accel: Vec<f64>,
+    /// Look at the nodes of a step by hermite_nodes first (physics model 6), which costs the integrator nothing. The dense
+    /// output, three evaluations, is then only worked out for steps in which something may happen.
+    pub hermite: bool,
 }
 
 impl EventFinder {
@@ -187,6 +231,7 @@ impl EventFinder {
             from: States { t: None, pos: vec![0.0; 3 * world.len()], vel: vec![0.0; 3 * world.len()] },
             to: States { t: None, pos: vec![0.0; 3 * world.len()], vel: vec![0.0; 3 * world.len()] },
             accel: vec![0.0; world.len()],
+            hermite: false,
         };
         for id in ids {
             let i = world.iter().position(|b| b.id == id).ok_or_else(|| format!("events: unknown body {id}"))?;
@@ -243,6 +288,9 @@ impl EventFinder {
 
     fn step_inner(&mut self, env: &mut dyn StepEnv, t: f64, t_prev: f64) -> Result<Option<TrajectoryEvent>, DopError> {
         let h = t - t_prev;
+        // The nodes of the dense output, or for now others near them: `off` is how far, at most.
+        let mut dense = !self.hermite;
+        let mut off = [0.0; 2];
         for i in 0..=NODES {
             self.node_t[i] = if i == 0 {
                 t_prev
@@ -252,7 +300,12 @@ impl EventFinder {
                 t_prev + (h * i as f64) / NODES as f64
             };
             let nt = self.node_t[i];
-            env.interp(nt, &mut self.node_y[i])?;
+            if dense || i == 0 || i == NODES {
+                env.interp(nt, &mut self.node_y[i])?;
+            }
+        }
+        if !dense {
+            off = hermite_nodes(env.ends(), h, &mut self.node_y);
         }
         std::mem::swap(&mut self.from, &mut self.to);
         self.from.at(env, t_prev);
@@ -269,9 +322,15 @@ impl EventFinder {
                 g[i] = self.rv();
                 ends[e] = self.d2();
             }
-            if self.no_extremum(self.watch[k], h, g[0], g[NODES]) {
+            if self.no_extremum(self.watch[k], h, g[0], g[NODES], off) {
                 self.crossings(env, k, &[t_prev, t], &ends, &mut found)?;
                 continue;
+            }
+            if !dense {
+                for i in 1..NODES {
+                    env.interp(self.node_t[i], &mut self.node_y[i])?;
+                }
+                (dense, off) = (true, [0.0; 2]);
             }
             for i in 1..NODES {
                 self.sc = self.node_y[i];
@@ -356,14 +415,15 @@ impl EventFinder {
     /// True only if r . v from `body` keeps the strict sign it has at both ends of the step (g0, g1) at the nodes between
     /// them, so that they need not be computed. The craft is known there; the body is put on the straight line between its
     /// ends, which its acceleration bound A says is off by at most A h^2 / 8 in position and A h / 2 in velocity.
-    fn no_extremum(&self, body: usize, h: f64, g0: f64, g1: f64) -> bool {
+    /// `off`: how far the craft may be from node_y, in position and velocity.
+    fn no_extremum(&self, body: usize, h: f64, g0: f64, g1: f64, off: [f64; 2]) -> bool {
         let a = self.accel[body];
         if !(g0 > 0.0 && g1 > 0.0 || g0 < 0.0 && g1 < 0.0) || !(a < f64::INFINITY) {
             return false;
         }
         // Plus far more than rounding: of the times (1e-7 s), the positions (1e-3 m) and the velocities.
-        let er = 0.125 * a * h * h + 1.0;
-        let ev = 0.5 * a * h + 1e-3;
+        let er = 0.125 * a * h * h + 1.0 + off[0];
+        let ev = 0.5 * a * h + 1e-3 + off[1];
         let o = 3 * body;
         let (p0, p1, v0, v1) = (&self.from.pos[o..o + 3], &self.to.pos[o..o + 3], &self.from.vel[o..o + 3], &self.to.vel[o..o + 3]);
         for i in 1..NODES {
@@ -459,5 +519,32 @@ impl EventFinder {
         let distance = self.d2().sqrt();
         let speed = (r[3] * r[3] + r[4] * r[4] + r[5] * r[5]).sqrt();
         Ok(TrajectoryEvent { kind, t, body: self.ids[k].clone(), distance, altitude: distance - self.radii[k], speed, rel: r, mass: self.sc[6], sphere })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// On a circular orbit, for steps up to a radian (the integrator takes a tenth low over the Moon, half elsewhere).
+    #[test]
+    fn hermite_nodes_are_as_near_as_they_say() {
+        let (r, w) = (1838e3, 8.9e-4);
+        let at = |t: f64| {
+            let (s, c) = crate::dmath::sincos(w * t);
+            let (v, a) = (r * w, r * w * w);
+            ([r * c, r * s, 0.0, -v * s, v * c, 0.0, 1.0], [-v * s, v * c, 0.0, -a * c, -a * s, 0.0, 0.0])
+        };
+        for turn in [0.01, 0.1, 0.5, 1.0] {
+            let h = turn / w;
+            let ((y0, f0), (y1, f1)) = (at(0.0), at(h));
+            let mut y = [[0.0; 7]; NODES + 1];
+            let off = hermite_nodes([&y0, &f0, &y1, &f1], h, &mut y);
+            for i in 1..NODES {
+                let e = at(h * i as f64 / NODES as f64).0;
+                let d = |a: usize| (a..a + 3).map(|j| (y[i][j] - e[j]) * (y[i][j] - e[j])).sum::<f64>().sqrt();
+                assert!(d(0) < 0.1 * off[0] + 1e-6 && d(3) < 0.2 * off[1] + 1e-9, "{turn} rad, node {i}: {} m of {}, {} m/s of {}", d(0), off[0], d(3), off[1]);
+            }
+        }
     }
 }

@@ -780,6 +780,10 @@ impl<E: Ephemeris> StepView<'_, '_, E> {
     pub fn body_state(&mut self, body: usize, t: f64, out: &mut [f64]) {
         self.rhs.ephem.body_state(body, t, out)
     }
+    /// Dop853::ends.
+    pub fn ends(&self) -> [&[f64]; 4] {
+        self.integ.ends()
+    }
     pub fn states(&mut self, t: f64, pos: &mut [f64], vel: &mut [f64]) {
         self.rhs.ephem.states(t, pos, vel)
     }
