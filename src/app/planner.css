@@ -230,6 +230,8 @@
 .pl-result-body > .pl-ends { padding-block: 2px; font-variant-numeric: tabular-nums; }
 .pl-result-body > .pl-table { align-self: start; width: auto; line-height: 15px; }
 .pl-result-body > .pl-table :is(th, td) { padding: 1px 4px 1px 0; }
+/* What the plots, the search and the budget go by, under the total of the burns. */
+.pl-in-full { color: var(--text-2); }
 .pl-legs td:last-child { max-width: 46ch; }
 .pl-result-body td:first-child { white-space: nowrap; }
 /* Beside the map (chain-editor.ts arrange): a square at the top left, and the results scroll by themselves if they must. */
@@ -240,7 +242,7 @@
 .beside .pl-result-body > .pl-table :is(th, td):not(.pl-legs td:last-child) { white-space: nowrap; }
 @container (min-width: 1054px) {
   /* Room for the burns next to the legs and the flybys: a long chain fits too. */
-  .beside .pl-result-body { grid-template-columns: 720px minmax(0, 1fr); grid-template-rows: auto auto 1fr auto; }
+  .beside .pl-result-body { grid-template-columns: 640px minmax(0, 1fr); grid-template-rows: auto auto 1fr auto; }
   .beside .pl-result-body > :is(.pl-ends, .ui-fold) { grid-column: 1 / -1; }
   .beside .pl-result-body > .pl-burns { grid-area: 2 / 2 / span 2; }
   .beside .pl-result-body > .pl-flybys { grid-row: 3; }

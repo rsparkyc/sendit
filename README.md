@@ -677,7 +677,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - A resonant return has a fixed flight time: it gets a panel with its ratio and crank and no plot.
     Moving the flyby after it moves the return as a block, and the nearest earlier leg that is not
     resonant changes length.
-  - Color is the whole chain's Δv with the dot there, on one scale for all plots, or that leg's departure
+  - Color is the whole chain's Δv (v∞ changes in full, below) with the dot there, on one scale for all plots, or that leg's departure
     v∞ alone ("This leg only"). A green outline marks dates within
     the total Δv budget with every flyby high enough, hatching a flyby that is too low, and a cross the
     cheapest cell. Each cell agrees with `evaluateChain` at its dates, including the branch chosen for legs
@@ -700,6 +700,9 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     the same frame as the plots, so they follow a drag. Their scales go in steps (`steadyExtent`), so a planet keeps its
     size while its pass moves; a very distant pass is off the picture and says so. While planet positions load they
     show the earlier dates dimmed.
+  - A flyby has two numbers, under the same names in the burns table and the close-up: its *periapsis burn*
+    (`periapsisDv`), and the *v∞ change* this makes (`mismatch`), which is larger (Oberth effect). The table's Total adds up
+    the burns listed. *Whole chain* (`totalDv`) counts the v∞ changes in full; the plots, the search and the budget use it.
   - The tables (`chain-results.ts`) are filled from the same chain in the same frame. In a tab at least 980 px wide they
     are beside the map, which is then a square at the top left, and scroll by themselves; in a narrower one the same
     element is at the end of what scrolls (`arrange` in `chain-editor.ts`).
