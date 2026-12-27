@@ -70,7 +70,7 @@ struct Degree {
 
 pub struct FineField {
     pub degree: usize,
-    /// Degrees above this are left out for now (the drag preview's experiment, mission/engine.rs Rough); else `degree`.
+    /// Degrees above this are left out for now (the drag preview, mission/engine.rs Rough); else `degree`.
     pub upto: usize,
     radius: f64,
     /// Index n; 0 and 1 hold no coefficients.

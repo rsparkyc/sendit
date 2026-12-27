@@ -1,17 +1,26 @@
 /**
- * An experiment, off by default (#281): while a node is dragged low over the Moon, draw the path from a coarser lunar field
- * and a looser tolerance, which covers more of the flight; the scored replay replaces it when the pointer rests or lets go,
- * and the path jumps by the difference. Only the drawing: nothing is scored or saved from a preview.
+ * The drag preview's lunar field (#281): while a node is dragged low over the Moon, the path is drawn with the Moon's gravity
+ * to degree 20 of its 50, at the plan's own tolerance, which covers some four times more of a long flight. The scored replay, always the
+ * whole field, replaces it when the pointer rests or lets go. Only the drawing: nothing is scored, saved or submitted from
+ * a preview. Plans of physics models before 6 have no field to shorten and are previewed as they fly (core/src/mission/engine.rs Rough).
  *
- *   ?preview=20         the Moon's gravity to degree 20 (of 50) at the plan's tolerance
- *   ?preview=20,1e-9    and a relative tolerance of 1e-9
+ * The page's address overrides it, to compare:
+ *
+ *   ?preview=off        the whole field, as the scored replay flies (so does ?preview=50)
+ *   ?preview=16         another degree
+ *   ?preview=20,1e-9    and a relative tolerance of 1e-9, if the plan's is tighter
  */
 export interface RoughPreview { readonly degree: number; readonly rtol: number }
 
-/** The experiment a page address asks for, or null. */
+/** rtol 0: the plan's own. */
+export const DEFAULT_PREVIEW: RoughPreview = { degree: 20, rtol: 0 };
+
+/** What previews fly on a page of this address; null: as the scored replay. */
 export function roughPreview(search: string): RoughPreview | null {
-  const m = /^(\d{1,2})(?:,(1e-\d{1,2}))?$/.exec(new URLSearchParams(search).get('preview') ?? '');
+  const asked = new URLSearchParams(search).get('preview') ?? '';
+  if (asked === 'off') return null;
+  const m = /^(\d{1,2})(?:,(1e-\d{1,2}))?$/.exec(asked);
   const degree = Number(m?.[1]);
   const rtol = Number(m?.[2] ?? 0);
-  return m && degree >= 2 && degree <= 50 && rtol <= 1e-6 ? { degree, rtol } : null;
+  return m && degree >= 2 && degree <= 50 && rtol <= 1e-6 ? { degree, rtol } : DEFAULT_PREVIEW;
 }

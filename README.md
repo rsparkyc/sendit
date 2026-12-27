@@ -786,7 +786,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - **Markers during a drag** (`live-events.ts`, #223): while a node is dragged, apoapsis, periapsis, closest approaches, sphere
   crossings and an impact or atmosphere entry after its burn are found on the page, on the preview's samples as they land, by
   the core's own rule (a sign change of r · v), so they move with the line. The core's events replace them on release: the same
-  ones, within a few hundred meters. Only bodies whose events could be listed are looked at. An escape has no apoapsis, a nearly
+  ones, within a few hundred meters, or a few kilometers days into a flight low over the Moon, where a preview flies less of its
+  gravity (`rough-preview.ts`). Only bodies whose events could be listed are looked at. An escape has no apoapsis, a nearly
   circular orbit has as many as the core finds. The line past the preview's end is still the last edit's, and the markers on it
   are faded until the preview gets there. The ± on a marker is left out until release.
 - **What a drag changes** (`drag-change.ts`): while a gizmo handle is held, the apoapsis and periapsis after the burn (and locked ones from there

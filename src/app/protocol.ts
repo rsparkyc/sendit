@@ -40,7 +40,7 @@ export type ToReplay =
    * #165), flown burns included. The game never sends it, and the leaderboard's verifier always flies with the errors.
    */
   | { type: 'exact'; on: boolean }
-  /** The drag preview's experiment (rough-preview.ts), if the page's address asks for it. */
+  /** The lunar field of drag previews (rough-preview.ts), sent once to a new worker; without it they fly as the replay does. */
   | { type: 'rough'; rough: import('./rough-preview').RoughPreview };
 
 export type FromReplay =

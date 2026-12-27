@@ -113,9 +113,9 @@ pub fn replay_with_snapshots(plan: &Plan, world: &mut MissionWorld<'_>, opts: &R
     (result, out, snaps.into_inner())
 }
 
-/// An experiment, off unless asked for (#281): a drag preview in a coarser lunar field and with a looser tolerance than its
-/// plan's, which the replay after the drag corrects. Nothing is scored or saved from a preview. Every other flight calls
-/// fly_model first, which brings the whole field back.
+/// A drag preview in a coarser lunar field than its plan's, and maybe with a looser tolerance (#281; the page asks for degree
+/// 20 at the plan's own, src/app/rough-preview.ts), which the replay after the drag corrects. Nothing is scored or saved
+/// from a preview. Every other flight calls fly_model first, which brings the whole field back.
 #[derive(Clone, Copy, Debug)]
 pub struct Rough {
     pub degree: usize,
@@ -155,7 +155,7 @@ impl Preview {
     }
 
     pub fn start_rough(plan: &Plan, world: &mut MissionWorld<'_>, snap: &Snapshot, per_step: u32, mode: crate::mission::dispersion::Dispersion, rough: Option<Rough>) -> Result<Preview, String> {
-        // Nothing to gain in the older models.
+        // The older models have no finer field: their previews take exactly the replay's steps.
         let rough = rough.filter(|_| plan.model >= crate::spacecraft::FINE_FIELD_MODEL);
         let rtol = rough.map_or(plan.rtol, |r| r.rtol.max(plan.rtol));
         let burns = crate::mission::replay::plan_burns_with(plan, world.d, mode)?;

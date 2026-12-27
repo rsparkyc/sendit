@@ -606,8 +606,8 @@ pub extern "C" fn engine_set_exact(from: i32) {
     ENGINE.with(|e| e.borrow_mut().as_mut().expect("engine_new first").exact_from = usize::try_from(from).ok())
 }
 
-/// The drag preview's experiment (mission/engine.rs Rough), off by default: later previews of plans of physics model 6 fly
-/// the Moon's field to `degree` only, at a relative tolerance of `rtol` (or the plan's, if looser). Degree 0: off.
+/// Later drag previews of plans of physics model 6 fly the Moon's field to `degree` only (mission/engine.rs Rough), at a
+/// relative tolerance of `rtol` (or the plan's, if looser). Degree 0, as an engine starts: as the replay flies. The page asks for degree 20.
 #[unsafe(no_mangle)]
 pub extern "C" fn engine_set_rough(degree: u32, rtol: f64) {
     ENGINE.with(|e| e.borrow_mut().as_mut().expect("engine_new first").rough = (degree > 0).then_some(crate::mission::engine::Rough { degree: degree as usize, rtol }))

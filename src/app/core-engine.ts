@@ -280,7 +280,7 @@ export class CoreEngine {
     return new Float64Array(this.x.memory.buffer, this.x.engine_result_ptr(), 1)[0];
   }
 
-  /** The drag preview's experiment (rough-preview.ts): later previews fly a coarser lunar field and tolerance. Null: as the replay flies (the default). */
+  /** Later drag previews of plans of physics model 6 fly this much of the Moon's field and tolerance (rough-preview.ts; the page's default is degree 20). Null: as the replay flies, which an engine starts with. */
   setRough(r: RoughPreview | null): void {
     this.x.engine_set_rough(r?.degree ?? 0, r?.rtol ?? 0);
   }

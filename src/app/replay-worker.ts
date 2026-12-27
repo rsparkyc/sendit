@@ -87,7 +87,7 @@ type PreviewJob = Job & { burn: number };
 let pending: RunJob | null = null;
 /** Fly without burn execution errors (tests only: the 'exact' message). */
 let exact = false;
-/** Previews in a coarser field (the experiment of rough-preview.ts); null: as the replay flies. */
+/** Drag previews in a coarser lunar field (rough-preview.ts; the page sends it); null: as the replay flies. */
 let rough: RoughPreview | null = null;
 let pendingPreview: PreviewJob | null = null;
 /** The band still to fly (run id, plan, burns flown, the levels they were flown with, now, the planned flight's samples). */

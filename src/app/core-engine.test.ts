@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CAMPAIGN, decodePlan, encodePlan, makePlan, WORLD_FINGERPRINT, type MissionPlan } from './mission-layer';
+import { DEFAULT_PREVIEW } from './rough-preview';
 import { loadTestCore } from './core-test-module';
 import { canonicalDigest } from '../fixtures/canonical';
 import { checkCases } from '../fixtures/check-cases';
@@ -107,26 +108,48 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
     expect((await fly(FINE.LOW, 5)).digest).toBe(old.digest);
   }, 60_000);
 
-  it('a drag preview in a coarser field (rough-preview.ts) is only that: the next preview and replay fly the whole field', () => {
+  it('a drag preview in a coarser lunar field (rough-preview.ts) is only a drawing: replays while it is on fly the whole field', () => {
     const plan = { ...makePlan({ ...FINE.LOW, data: WORLD_FINGERPRINT }), model: FINE.MODEL };
-    const digest = engine!.replayFull(plan, 'sandbox', null, 1).result.digest;
-    const end = () => {
-      expect(engine!.previewBegin(plan, 0, 1)).not.toBeNull();
+    const fly = (p = plan) => engine!.replayFull(p, 'sandbox', null, 1).result.digest;
+    const end = (p = plan) => {
+      expect(engine!.previewBegin(p, 0, 1)).not.toBeNull();
       let last: number[] = [], r;
       do { r = engine!.previewStep(50)!; if (r.samples.length) last = [...r.samples.slice(-8)]; } while (!r.done);
       return last;
     };
-    const whole = end();
-    engine!.setRough({ degree: 20, rtol: 0 });
-    const rough = end();
-    engine!.setRough(null);
-    expect(rough[0]).toBe(whole[0]);
-    const off = Math.hypot(rough[1] - whole[1], rough[2] - whole[2], rough[3] - whole[3]);
-    expect(off).toBeGreaterThan(1);
-    expect(off).toBeLessThan(20e3);
-    expect(end()).toEqual(whole);
-    expect(engine!.replayFull(plan, 'sandbox', null, 1).result.digest).toBe(digest);
-  });
+    try {
+      const digest = fly();
+      const whole = end();
+      engine!.setRough(DEFAULT_PREVIEW);
+      const rough = end();
+      expect(rough[0]).toBe(whole[0]);
+      const off = Math.hypot(rough[1] - whole[1], rough[2] - whole[2], rough[3] - whole[3]);
+      expect(off).toBeGreaterThan(1);
+      expect(off).toBeLessThan(20e3);
+      // It stays on in the page: what the page scores and saves comes from replays, which bring the whole field back.
+      expect(fly()).toBe(digest);
+      // Also in the middle of a preview.
+      engine!.previewBegin(plan, 0, 1);
+      engine!.previewStep(50);
+      expect(fly()).toBe(digest);
+      // Models 3 to 5 have no such field: their previews are the replay's steps, on or off.
+      for (const model of [3, 4, 5]) {
+        // Model 3 has no clock or seeds in its plans.
+        const old = model > 3 ? { ...plan, model } : { ...makePlan({ ...FINE.LOW, now: undefined, burns: FINE.LOW.burns.map(({ seed: _, ...b }) => b), data: WORLD_FINGERPRINT }), model };
+        const before = fly(old);
+        const on = end(old);
+        engine!.setRough(null);
+        expect(end(old), `model ${model}`).toEqual(on);
+        engine!.setRough(DEFAULT_PREVIEW);
+        expect(fly(old)).toBe(before);
+      }
+      fly();
+      engine!.setRough(null);
+      expect(end()).toEqual(whole);
+    } finally {
+      engine!.setRough(null);
+    }
+  }, 60_000);
 
   it('a model-3 plan with its hashes as seeds is the same flight in model 4, bit for bit (test/helpers/hash-seeds.ts)', () => {
     let n = 0;

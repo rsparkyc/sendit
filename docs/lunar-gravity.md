@@ -238,9 +238,9 @@ the Moon is 12 days.
 ### In the page
 
 A node dragged in a 100 km orbit, production builds in Chromium on the M2 Max (load 6 to 13), pointer moving for some 12 s, median of three. "First" is model 6
-before "Making it fast"; "20" is the experiment with a coarser preview, off by default.
+before "Making it fast"; "whole field" previews with all of model 6 (`?preview=off`), "degree 20" as the page does ("A coarser preview" below).
 
-| | Model 5 | Model 6, first | Model 6 | with ?preview=20 |
+| | Model 5 | Model 6, first | Model 6, whole field | Model 6, degree 20 |
 |---|---|---|---|---|
 | **4 days:** steps of the whole flight | 623 | 2,728 | 2,727 | 2,727 |
 | Frame time, median / 95 %, ms | 26 / 41 | 31 / 43 | 31 / 42 | 24 / 34 |
@@ -312,8 +312,9 @@ The last three are model 6 only. They change its results by rounding: at toleran
   eccentric orbits, a start after every burn, its history in the snapshots a drag resumes from, and dense output. That is an integrator of its own, so it is not here.
 - *An interpolated field.* About 14 MB and a second to fill at the start, for a C2 field: not tried.
 
-**A coarser preview, off by default.** `?preview=20` in the page's address flies drag previews with the Moon's field to degree 20 (`?preview=20,1e-9` also at that tolerance). The scored replay,
-always the whole field, replaces it; nothing is scored or saved from a preview. How far the picture moves then, in 7 orbits from 60 to 200 km, with the camera 9,000 km away and 1,000 pixels of map height
+**A coarser preview.** Drag previews fly the Moon's field to degree 20, at the plan's own tolerance (`src/app/rough-preview.ts`). The scored replay,
+always the whole field, replaces it; nothing is scored, saved or submitted from a preview. Previews of models 3 to 5 fly exactly as their replays do. To compare, `?preview=off` in the page's
+address previews with the whole field, `?preview=16` with another degree, and `?preview=20,1e-9` also at that tolerance. How far the picture moves then, in 7 orbits from 60 to 200 km, with the camera 9,000 km away and 1,000 pixels of map height
 (1 pixel is 8.4 km). "Line" is the last orbit drawn, "craft" where the craft is on it at the end:
 
 | Preview | Month at 100 km, ms | Line, 4 days | Line, 30 days | Craft, 4 days | Craft, 30 days |
