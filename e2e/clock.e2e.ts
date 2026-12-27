@@ -23,7 +23,6 @@ const [A, B, C, D] = ['1111111111111111', '2222222222222222', '3333333333333333'
 
 /** A sandbox flight from a fresh parking orbit with two burns ahead. */
 async function twoBurns(page: Page): Promise<{ start: number; duration: number }[]> {
-  page.on('dialog', (d) => void d.accept());
   await page.goto(`${BASE}/`);
   await page.evaluate(() => localStorage.clear());
   await page.goto(`${BASE}/`);

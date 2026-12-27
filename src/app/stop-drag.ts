@@ -54,8 +54,7 @@ export function stopDrag(list: HTMLElement, grip: HTMLElement, from: number, mov
     drag.to = dropTarget(boxes, e.clientX, e.clientY);
     unmark();
     if (drag.to < 0 || drag.to === from) return;
-    const column = boxes.every((b) => b.left === boxes[0].left);
-    all[drag.to].dataset.drop = drag.to > from ? (column ? 'below' : 'after') : column ? 'above' : 'before';
+    all[drag.to].dataset.drop = drag.to > from ? 'below' : 'above';
   };
 
   const stop = (drop: boolean) => {

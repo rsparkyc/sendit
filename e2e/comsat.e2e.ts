@@ -23,7 +23,6 @@ test.use({ viewport: { width: 1440, height: 900 } });
 
 test('the comsat variant: picked, flown on its reference, reloaded, shared and submitted', async ({ page, browser }) => {
   test.setTimeout(300_000);
-  page.on('dialog', (d) => void d.accept());
   const harness = await buildHarness('leaderboard-comsat');
   await serve(page, harness.makeLeaderboard(new Uint8Array(readFileSync(resolve(import.meta.dirname, '../src/data/checkpoints-1950-2100.bin')))));
 
