@@ -27,6 +27,11 @@ The loop:
 4. Collect science and get it home.
 5. Research turns that science into technology, which makes the next rocket stronger, lighter or cheaper.
 
+## Where a career starts
+
+**Wanted: the late 1950s.** The agency has basic rockets, radar and early electronics, and its first satellite is
+still ahead. Nearly everything else is there to be discovered.
+
 ## What sendit already has
 
 | Have | Use in a career |
@@ -293,8 +298,9 @@ Steps 1 and 2 do not depend on each other. Step 2 is the shortest path to career
   science and the other flights on the calendar, and can the setting be changed during a career?
 - **Q2. Several flights at once.** A Jupiter trip takes years, so other missions must run meanwhile. sendit holds
   one flight. What does the shared calendar look like, and does warp stop for every flight's events?
-- **Q3. Where it starts.** RP-1 begins with sounding rockets, but sendit's launches go to a parking orbit or
-  direct injection. Start with the first satellite, or build suborbital flight?
+- **Q3. Before the first satellite.** The late 1950s start is agreed. RP-1 begins with sounding rockets, but
+  sendit's launches go to a parking orbit or direct injection. Suggested: the first satellite is the first mission,
+  and suborbital flight may come later. Also open: the exact start date.
 - **Q4. Early rockets.** The catalog is mostly modern. A 1950s start needs period launchers with sourced data.
 - **Q5. Money.** Contracts, a yearly budget, or both? What happens when it runs out?
 - **Q6. Saves.** Browser storage only, or an account and a server? Browser storage can be cleared, so at least an
@@ -317,8 +323,9 @@ Steps 1 and 2 do not depend on each other. Step 2 is the shortest path to career
   size of unmeasured terms is known from a power law (Kaula's rule), so it could be drawn from that.
 - **Q24. Steps of a gravity model.** Agreed: it improves in clear steps (coarse, medium, fine), not region by
   region. Still open: how many steps, and what coverage and altitude each needs.
-- **Q25. Starting knowledge and technology.** Radar is known. What else does a career begin with, and what does it
-  know about each body? Earth's own gravity field was barely known before the first satellites.
+- **Q25. Starting knowledge and technology.** The late 1950s, with radar. Still to list: the exact materials,
+  engines and electronics, and what is known about each body. Earth's own gravity field was barely known before
+  the first satellites.
 - **Q26. Knowledge and rewinding.** With free rewinds you can fly on, see the impact and go back. Is that fine in the
   easy setting?
 
