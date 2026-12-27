@@ -386,13 +386,16 @@ it (12 cores, other agents active).
 | corrector workload (49 propagations) | 111 ms (incl. planning code) | 54 ms | 74 ms | - |
 
 Spread was small everywhere: the IQR is within ±2% except where noted in the
-raw output. **SIMD gives no gain, and is 4-12% slower.** Chebyshev evaluation
+raw output. **For body positions SIMD gives no gain, and is 4-12% slower** (so `positions()` stays scalar in both
+modules). Chebyshev evaluation
 is latency-bound on the recurrence `T_{k+1} = 2x T_k - T_{k-1}` (a multiply
 and a subtract in series per term), which two lanes do not shorten. Pairs of
 bodies already share it in the scalar code. The lane packing only adds
 shuffles. A real gain would need independent recurrences interleaved
 (several segment lengths at once), which is legal (each lane keeps its own
-order) but not done.
+order) but not done. The Moon's gravity to degree 50 (physics model 6, `fine_field.rs`) is where SIMD
+pays: its orders are independent recurrences, taken two at a time in `F64x2`, and a month in low lunar orbit flies in
+two thirds of the scalar module's time or less. Hence the site serves both modules (#284).
 
 **JavaScript-to-WebAssembly boundary:** one `positions()` call per JS call
 costs about 4 ns more than looping inside wasm (524 vs 520 ns). A JS callback
@@ -492,10 +495,13 @@ rollout went off, then shadow by default, then on by default with a TypeScript
 fallback, then core only).
 
 - **Module.** `core/scripts/build-web.sh` builds `public/core/sendit_core.wasm`
-  (gitignored; CI's build job and deploy.yml run it); the site serves it
-  content-hashed as `application/wasm`. The page compiles it once
-  (`src/app/core-module.ts`, `WebAssembly.compileStreaming`) and posts the
-  `WebAssembly.Module` to each worker. About 1 MB raw (about 315 KB gzip).
+  and, with SIMD128, `sendit_core_simd.wasm` (gitignored; CI's build job and
+  deploy.yml run it); the site serves them content-hashed as `application/wasm`.
+  The page picks the SIMD one if the engine has SIMD128 (`WebAssembly.validate`
+  of a probe), else the scalar one, compiles it once (`src/app/core-module.ts`,
+  `WebAssembly.compileStreaming`) and posts the `WebAssembly.Module` to each
+  worker. About 1.2 MB raw each (about 400 KB gzip); a page loads one.
+  check.html flies its replays on both.
 - **Replay worker** (`src/app/replay-worker.ts`): `engine_replay_full` for the
   preview and the full replay (the scoring replay with the mission's options,
   the evaluation, samples from inside the replay; `src/mission/engine.rs`,

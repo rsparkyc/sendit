@@ -21,7 +21,8 @@ The site has two pages:
 - `check.html`: the cross-browser determinism diagnostic. In Web Workers, in the core, it
   runs the canonical scenario (`src/fixtures/determinism.ts`), the model-2 and staged
   fixture replays and the short campaign missions' initial plans, and reports PASS only if
-  every result matches the Float64 bits recorded on V8.
+  every result matches the Float64 bits recorded on V8. The replays fly on both builds of the
+  core, with SIMD instructions (what the game uses where the browser has them) and without.
 
 ## Force model (`core/src/`, `PHYSICS_MODEL` 6)
 

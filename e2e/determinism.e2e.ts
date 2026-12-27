@@ -103,24 +103,30 @@ test('a staged replay with a launch-vehicle ascent gives the V8 digest and ascen
 // Full replays in the Rust core (WebAssembly) in this engine against the results pinned on V8 with the retired
 // TypeScript physics (src/check/core-worker.ts, src/fixtures/core-check.json): the fixtures and the short
 // campaign missions' initial plans, by digest and by a SHA-256 of the whole result, evaluation and samples.
-// Every check on the page runs in the core (public/core/sendit_core.wasm, core/scripts/build-web.sh; CI's
-// build job makes it). 120 s allows for 2 CPUs under Docker.
-test('full replays in the Rust core (wasm) are bit-identical to the V8 results', async ({ page, browser }, info) => {
-  test.setTimeout(150_000);
+// Every check on the page runs in the core (public/core, core/scripts/build-web.sh; CI's build job makes it), in the
+// build the game would use in this engine; then the same replays run on the other build (SIMD or scalar). 120 s each
+// allows for 2 CPUs under Docker.
+type Case = { name: string; coreDigest: string; pinned: string; mismatch: string | null; samples: number; coreMs: number };
+type Replays = { verdict: string; build?: 'simd' | 'scalar' | null; error?: string; cases?: Case[]; loadMs?: number; totalMs?: number };
+test('full replays in the Rust core (wasm) are bit-identical to the V8 results, with SIMD and without', async ({ page, browser }, info) => {
+  test.setTimeout(270_000);
   const seen = watch(page);
   const t0 = Date.now();
   await page.goto(`${BASE}/check.html`);
-  const ok = await page
-    .waitForFunction(() => document.body.dataset.core !== undefined, null, { timeout: 120_000 })
-    .then(() => true, () => false);
-  const raw = await page.evaluate(() => document.body.dataset.core ?? null);
-  type Case = { name: string; coreDigest: string; pinned: string; mismatch: string | null; samples: number; coreMs: number };
-  const got = raw ? (JSON.parse(raw) as { verdict: string; error?: string; cases?: Case[]; loadMs?: number; totalMs?: number }) : { verdict: 'FAIL', error: 'no result after 120 s' };
-  const rows = (got.cases ?? []).map((c) => `  ${c.name.padEnd(30)} core ${c.coreDigest} v8 ${c.pinned} ${c.samples} samples ${c.mismatch ?? 'identical'} (${c.coreMs.toFixed(0)} ms)`).join('\n');
-  const summary = `[${info.project.name} ${browser.version()}] core replays ${got.verdict}${got.error ? `: ${got.error}` : ''} (load ${got.loadMs?.toFixed(0)} ms, total ${got.totalMs?.toFixed(0)} ms, page ${Date.now() - t0} ms)\n${rows}${seen.length ? `\n  page said:\n    ${seen.join('\n    ')}` : ''}`;
-  console.log(summary);
-  await info.attach('core-replays', { body: summary, contentType: 'text/plain' });
-  expect(ok, summary).toBe(true);
-  expect(got.verdict, summary).toBe('PASS');
-  expect(got.cases?.length ?? 0, summary).toBeGreaterThanOrEqual(8);
+  const ran: Replays[] = [];
+  for (const key of ['core', 'other']) {
+    const ok = await page.waitForFunction((k) => document.body.dataset[k] !== undefined, key, { timeout: 120_000 }).then(() => true, () => false);
+    const raw = await page.evaluate((k) => document.body.dataset[k] ?? null, key);
+    const got: Replays = raw ? (JSON.parse(raw) as Replays) : { verdict: 'FAIL', error: 'no result after 120 s' };
+    const rows = (got.cases ?? []).map((c) => `  ${c.name.padEnd(30)} core ${c.coreDigest} v8 ${c.pinned} ${c.samples} samples ${c.mismatch ?? 'identical'} (${c.coreMs.toFixed(0)} ms)`).join('\n');
+    const summary = `[${info.project.name} ${browser.version()}] core replays, ${got.build} build, ${got.verdict}${got.error ? `: ${got.error}` : ''} (load ${got.loadMs?.toFixed(0)} ms, total ${got.totalMs?.toFixed(0)} ms, page ${Date.now() - t0} ms)\n${rows}${seen.length ? `\n  page said:\n    ${seen.join('\n    ')}` : ''}`;
+    console.log(summary);
+    await info.attach(`${key}-replays`, { body: summary, contentType: 'text/plain' });
+    expect(ok, summary).toBe(true);
+    expect(got.verdict, summary).toBe('PASS');
+    expect(got.cases?.length ?? 0, summary).toBeGreaterThanOrEqual(8);
+    ran.push(got);
+  }
+  // Every engine tested here has SIMD128, so the game uses that build.
+  expect(ran.map((r) => r.build)).toEqual(['simd', 'scalar']);
 });
