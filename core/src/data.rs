@@ -97,7 +97,6 @@ pub const FINE_FILES: [(&str, &str); 5] = [
 ];
 
 /// `ephemeris` with the finer fields of `files`.
-
 pub fn ephemeris_with(world: &World, asset: Option<&[u8]>, expected_version: Option<&str>, files: &[(&str, &str)]) -> Result<(ChebEphemeris, ForceModel), String> {
     let mut eph = ChebEphemeris::new(world.layout.clone(), world.gm.clone(), world.t0);
     let mut b = ChunkBuilder::new(world.layout.clone(), world.gm.clone(), world.nbody.clone(), world.t0, initial_checkpoint(&world.initial));

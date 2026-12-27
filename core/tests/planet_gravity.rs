@@ -298,9 +298,9 @@ fn node_rate(planet: &str, height: f64, inclination: f64, days: f64) -> (f64, f6
     (sxy / sxx, axis / n)
 }
 
-/// The node of a sun-synchronous orbit keeps up with the Sun, 360 degrees in the planet's year; and every node turns as J2 has it,
-/// -3/2 n J2 (R/a)^2 cos i, but for the smaller terms (the square of J2, J4, the Sun and the Moon).
-/// Mercury turns once in 58.6 days, so its C22 averages out over whole turns only; Venus's J2 is no larger than its other terms.
+/// The node of a sun-synchronous orbit keeps up with the Sun, 360 degrees in the planet's year; and every node turns as the zonal
+/// terms have it to first order (Kaula 1966), but for smaller effects: the square of J2, the Sun and the Moon. Mercury turns once in
+/// 58.6 days, so its C22 averages out over whole turns only.
 #[test]
 fn nodes_turn_as_they_should() {
     for (planet, height, inclination, year) in [("earth", 800e3, 98.603, 365.2422), ("mars", 300e3, 92.65, 686.98)] {
@@ -309,13 +309,28 @@ fn nodes_turn_as_they_should() {
         assert!((rate * year / 360.0 - 1.0).abs() < 0.01, "{planet}: {rate}");
     }
     let w = world();
-    for (planet, inclination, days, within) in [("earth", 50.0, 30.0, 0.01), ("mars", 50.0, 30.0, 0.01), ("mercury", 50.0, 117.3, 0.05)] {
-        let (rate, a) = node_rate(planet, 600e3, inclination, days);
+    for (planet, days, within) in [("earth", 30.0, 0.005), ("mars", 30.0, 0.005), ("mercury", 117.3, 0.05)] {
+        let (rate, a) = node_rate(planet, 600e3, 50.0, days);
         let s = spec(planet);
-        let j2 = -s.terms[0].c * 5.0f64.sqrt();
         let n = (w.gm[w.body(planet)] / (a * a * a)).sqrt() / rad(1.0) * DAY;
-        let theory = -1.5 * n * j2 * (s.radius / a) * (s.radius / a) * sincos(rad(inclination)).1;
-        println!("{planet}, {inclination}: {rate:.5} degrees a day, J2 alone {theory:.5}");
-        assert!((rate / theory - 1.0).abs() < within, "{planet}: {rate} against {theory}");
+        // d(node)/dt = dU/di / (n a^2 sin i), U the zonal terms' mean around a circle at inclination i.
+        let mean = |i: f64, top: u32| {
+            let mut u = 0.0;
+            for t in s.terms.iter().filter(|t| t.m == 0 && t.n <= top) {
+                for k in 0..64 {
+                    let x = sincos(rad(i)).0 * sincos(rad(5.625 * k as f64)).0;
+                    let (mut p, mut q) = (1.0, x);
+                    for j in 2..=t.n {
+                        (p, q) = (q, ((2 * j - 1) as f64 * x * q - (j - 1) as f64 * p) / j as f64);
+                    }
+                    let ratio = (0..t.n).fold(1.0, |r, _| r * s.radius / a);
+                    u += t.c * ((2 * t.n + 1) as f64).sqrt() * ratio * q / 64.0;
+                }
+            }
+            u
+        };
+        let of = |top| n * (mean(50.01, top) - mean(49.99, top)) / rad(0.02) / sincos(rad(50.0)).0;
+        println!("{planet}: {rate:.5} degrees a day, J2 alone {:.5}, all zonals {:.5}", of(2), of(99));
+        assert!((rate / of(99) - 1.0).abs() < within, "{planet}: {rate} against {}", of(99));
     }
 }
