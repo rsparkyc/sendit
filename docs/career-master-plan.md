@@ -109,6 +109,14 @@ it. You fly one craft at a time while the others coast. Building a rocket takes 
 year. That already fits today's plan format. Drawn shapes, nesting and stage-and-a-half come with the full
 [part editor](#the-part-editor).
 
+### How the first years could go (Proposed)
+
+1. First satellite: just reach orbit.
+2. A few Earth satellites: gravity, radiation, and relighting an engine in space.
+3. First Moon probes: a wide flyby, then an orbit that looks stable and is not.
+4. A lunar gravity scan, after which low orbits there can be trusted.
+5. Venus or Mars, which need better tracking first. Other missions run during the months of travel.
+
 ## What sendit already has
 
 | Have | Use in a career |
@@ -128,8 +136,12 @@ atmosphere, terrain, landing, docking.
 ### Kinds of science (Wanted)
 
 - Doing science unlocks technology.
-- Science is not instant.
+- Science is not instant. It **builds up over time** while an experiment runs, as in Realism Overhaul. It is never stock
+  KSP's one click for the whole value.
 - Not all science is equal. What you did decides what it helps with: this is the **affinity**.
+
+The owner's examples: reentry testing is worth more to materials; a trip to Jupiter helps electronics, because it tests
+things like RTGs and comms.
 
 **Proposed:** several kinds of data instead of one pool of points. First sketch of the affinities:
 
@@ -138,6 +150,7 @@ atmosphere, terrain, landing, docking.
 | Reentry tests | Heat shields, high-temperature materials | Aerodynamics, structures |
 | Jupiter flyby | Radiation-hardened electronics, long-range comms | RTGs, navigation |
 | Months in orbit | Reliability, life support | Solar cells, thermal control |
+| Sustained fast flight in the atmosphere | High-temperature materials | Aerodynamics, structures, engines |
 | Flying near the Sun | Thermal control, solar cells | Materials |
 | Relighting engines in space | Upper-stage engines | Propellant storage |
 | Tank and engine ground tests | Structures, engines | Manufacturing |
@@ -145,9 +158,12 @@ atmosphere, terrain, landing, docking.
 **Proposed:** matching data counts in full, related data in part, unrelated data not at all. Most
 technologies then have more than one route, but a Jupiter mission never improves a tank weld.
 
-### How science takes time (Proposed)
+### How science takes time
 
-1. **Collect.** An experiment runs while its conditions hold: hours in a radiation belt, months in orbit.
+Building up over time is **wanted**; the details here are **proposed**.
+
+1. **Collect.** An experiment fills up while its conditions hold: minutes at Mach 5, hours in a radiation belt, months in
+   orbit. Leave early and you keep the part you collected.
 2. **Get it home.** Data is limited by antenna, power and distance. Samples have to return physically.
 3. **Research.** Labs turn data into a technology over months. You choose the order.
 
@@ -156,6 +172,33 @@ science becomes a reason to plan a better trajectory.
 
 **Against grinding:** reward new conditions, not repetition. A tenth identical reentry teaches little; a
 faster one teaches a lot.
+
+### Atmospheric flight and altitude records
+
+**Wanted:** science, materials science above all, from **sustained** atmospheric flight at certain speeds.
+
+**Open (Q27):** the owner wonders whether altitude records could help unlock something.
+
+RP-1 has a research aircraft program with both: holding a speed for minutes (Mach 2 in level flight, then hypersonic
+below 40 km) and reaching ever higher altitudes. Its contracts for these pay reputation only.
+
+**Proposed:**
+
+- **Speed fills experiments.** Each band of speed and altitude is its own condition. Time spent in it adds data, less
+  and less as the band fills up. Faster bands heat the structure more and teach more about materials.
+- **Records open doors.** The first time above an altitude gives no lump of science. It opens the next band, where
+  experiments can then run. A record could also prove something specific:
+
+| Altitude band | Could help unlock |
+| --- | --- |
+| Thin upper air | Pressurized cabins and suits, engines that work in thin air |
+| Where control surfaces stop working | Small control thrusters, needed by every spacecraft |
+| The edge of space | Knowledge of the upper atmosphere, short reentries |
+
+- It suits the era: the X-15 first flew in 1959, so research flights can run beside the first satellites.
+- **It needs something new.** sendit does not simulate flight in the atmosphere. Either wait for
+  [flying](#flying), or start with a computed flight: choose an aircraft or test rocket, a speed, an altitude and a
+  duration, and the game works out whether it holds together.
 
 ### Knowledge of the worlds
 
@@ -373,7 +416,8 @@ Each step should be fun, or at least tell us something, on its own.
 **Blocks the smallest career (step 3)**
 
 - **Q1. Rewinding details.** The difficulty setting is agreed. Still open: does a rewind also restore money,
-  science and the other flights on the calendar, and can the setting be changed during a career?
+  science and the other flights on the calendar, and can the setting be changed during a career? Suggested: it
+  restores everything. Otherwise you could undo a failed mission and keep its science.
 - **Q2. Several flights at once.** One shared clock is agreed. Still open: what the calendar and main screen look
   like, how many flights can coast at once, and what a rewind does to the other flights.
 - **Q3. Before the first satellite.** The late 1950s start is agreed. RP-1 begins with sounding rockets, but
@@ -398,7 +442,6 @@ Each step should be fun, or at least tell us something, on its own.
   the atmosphere. Is a simple computed reentry good enough at first?
 - **Q12. Comms, power and radiation.** None of these are modeled. How simple can each be and still matter?
 - **Q13. Failures.** Do parts fail at random, and does testing make them reliable, as in RP-1?
-
 - **Q23. Showing what is unknown.** The band must be honest without giving the answer away. For gravity, the typical
   size of unmeasured terms is known from a power law (Kaula's rule), so it could be drawn from that.
 - **Q24. Steps of a gravity model.** Agreed: it improves in clear steps (coarse, medium, fine), not region by
@@ -408,6 +451,9 @@ Each step should be fun, or at least tell us something, on its own.
   the first satellites.
 - **Q26. Knowledge and rewinding.** With free rewinds you can fly on, see the impact and go back. Is that fine in the
   easy setting?
+- **Q27. Altitude records.** Do they unlock anything, and is it access to the next band, a specific technology, or both?
+- **Q28. Atmospheric flights before flying exists.** Is a computed test flight interesting enough, or should this wait
+  until aircraft can be flown?
 
 **Part editor and structures**
 
@@ -423,11 +469,14 @@ Each step should be fun, or at least tell us something, on its own.
 **Bigger choices**
 
 - **Q19. Does a career need flying?** If so, must every launch be flown, or can a proven rocket fly itself?
+  Sustained atmospheric flight is one reason for it.
 - **Q20. Crew.** Life support is in the affinity table, but crewed flight was never discussed.
 - **Q21. Existing campaign.** Its missions stay as the pre-configured, leaderboard flights. Can a career also offer
-  them as contracts, without a leaderboard entry? The two also need clearly different names.
+  them as contracts, without a leaderboard entry? The two also need clearly different
+  names: sendit already calls these missions the campaign, so "career score" may be clearer than "campaign score".
 - **Q22. Campaign score.** What should it reward: science, money left, time taken, missions flown? Does the
-  rewind setting affect it, and is it only for yourself or something to share?
+  rewind setting affect it, and is it only for yourself or something to share? Suggested: mostly science and firsts. If
+  money counts too much, the best strategy is to fly as little as possible.
 
 ## Related issues
 
