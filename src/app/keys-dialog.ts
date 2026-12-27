@@ -8,7 +8,7 @@
  * goes back to the button that opened it.
  */
 import { buildStamp } from './build-info';
-import { el } from './dom';
+import { el, modalBehavior } from './dom';
 import { BINDINGS, BINDING_NOTES, GROUP_TITLE, type BindingGroup } from './shortcuts';
 
 type Rows = readonly [string, string][];
@@ -27,7 +27,7 @@ export const MOUSE: Rows = [
   ['Double-click', 'Focus what is under the pointer: the spacecraft; a node or burn marker; an event or AN / DN marker; a launch site; a body (the one nearest the camera); else a point on the trajectory. On a burn or a separation it also opens the Burn window'],
   ['Hover a timeline mark', 'Says what it is and when; click it to move the time cursor there'],
   ['A Δv in the Burn window', 'Drag its name sideways to tune it. − and + go by the step you choose (Fine, Medium, Coarse), with Shift by the largest and with Alt by the smallest. The arrow keys and the wheel do the same in the field you are typing in'],
-  ['A time or a date, anywhere', 'Click the part to change (day, hour, minute…): − and +, Arrow Up / Down, the wheel and dragging its name sideways step that part, with Shift by ten. Arrow Left / Right go to the next part. Or type: over that part, or select all for a whole time. The calendar button picks a day and keeps the time of day; a click on MET, UTC or TDB switches every time in the app'],
+  ['A time, a date or a length of time', 'Click the part to change (day, hour, minute…): − and +, Arrow Up / Down, the wheel and dragging its name sideways step that part, with Shift by ten. Arrow Left / Right go to the next part. Or type: over that part, or select all for a whole time. The calendar button picks a day and keeps the time of day; a click on MET, UTC or TDB switches every time in the app. In a length of time a number alone is days (“3.5”); “2d 4h” works too'],
   ['Wheel over a planner plot', 'Scrolls the planner; with Ctrl or ⌘ held, or a pinch, it zooms the plot about the pointer'],
   ['Drag on a planner plot', 'Zooms to a box; on the dot it moves the dot; with Ctrl (⌘ on a Mac) or Shift held it moves the plot along'],
 ];
@@ -135,22 +135,7 @@ export class KeysDialog {
     this.root.setAttribute('aria-labelledby', 'keys-title');
     this.body.setAttribute('aria-label', 'Help text');
     this.root.append(el('header', { className: 'keys-head' }, title, close), this.body, el('footer', { className: 'keys-foot' }, buildStamp()));
-    // Backdrop click: the dialog box itself is the target only outside its content (the ::backdrop area).
-    this.root.addEventListener('click', (e) => {
-      if (e.target !== this.root) return;
-      const r = this.root.getBoundingClientRect();
-      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
-      if (!inside) this.root.close();
-    });
-    // Focus trap: Tab wraps within the dialog.
-    this.root.addEventListener('keydown', (e) => {
-      if (e.key !== 'Tab') return;
-      const f = [...this.root.querySelectorAll<HTMLElement>('button, [tabindex="0"], a[href]')].filter((x) => x.offsetParent !== null);
-      if (!f.length) return;
-      const first = f[0], last = f[f.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    });
+    modalBehavior(this.root);
     this.root.addEventListener('close', () => {
       const back = this.opener && this.opener.isConnected && this.opener.offsetParent !== null ? this.opener : this.fallbackFocus();
       this.opener = null;

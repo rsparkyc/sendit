@@ -392,7 +392,7 @@ export class VirtualOrbitMap {
 
   private key(e: KeyboardEvent): void {
     // (Not being shaped, there are still its place over the ground and its ships to have changed.)
-    if (!(this.editing || this.held || (this.showing && (this.history.canUndo || this.history.canRedo))) || (e.target as HTMLElement).closest?.('input, select, textarea, dialog')) return;
+    if (!(this.editing || this.held || (this.showing && (this.history.canUndo || this.history.canRedo))) || (e.target as HTMLElement).closest?.('input, select, textarea') || document.querySelector('dialog[open]')) return;
     const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey, k = e.key.toLowerCase();
     const back = ctrl && !e.shiftKey && k === 'z', again = ctrl && ((e.shiftKey && k === 'z') || (!e.shiftKey && k === 'y'));
     if (e.key === 'Escape' && (this.held || this.editing)) {

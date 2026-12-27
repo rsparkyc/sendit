@@ -552,4 +552,11 @@ test('the node of a Sun-synchronous orbit is set with the time field: by button,
   await expect(i).toHaveValue('00:29');
   await expect(win.locator('.vo-presets')).toHaveValue('sun-sync');
   await page.screenshot({ path: `${SHOTS}/17-sun-sync-time.png` });
+
+  // Behind a modal the page's keys do nothing, whatever has the focus.
+  await page.getByRole('button', { name: 'Help and shortcuts' }).click();
+  await expect(page.locator('dialog[open]')).toBeVisible();
+  const before = await orbit(page);
+  await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', ctrlKey: true, bubbles: true, cancelable: true })); });
+  expect(await orbit(page)).toEqual(before);
 });

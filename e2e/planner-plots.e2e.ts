@@ -280,7 +280,9 @@ test('free flybys: the line is there in the default colors; the dot snaps to it,
   await page.mouse.move(from.x + 3, from.y, { steps: 3 });
   await expect(venus).toContainText('a free (ballistic) flyby');
   // Along the line it stays on it, at other altitudes.
-  const near = (await line(0)).filter((p) => Math.hypot(p.x - from.x, p.y - from.y) < 60).sort((a, b) => a.x - b.x);
+  // (So many days off, whatever the plot's size: farther along the line the flyby is too low.)
+  const { area } = await plotState(page, 'leg-1');
+  const near = (await line(0)).filter((p) => Math.hypot(p.x - from.x, p.y - from.y) < 0.16 * area.w).sort((a, b) => a.x - b.x);
   expect(near.length).toBeGreaterThan(5);
   const alts = new Set<string>();
   for (const p of near) {
@@ -303,7 +305,7 @@ test('free flybys: the line is there in the default colors; the dot snaps to it,
     const ui = (window as any).sendit.planner.chainUi;
     return !ui.busy && ui.last?.times.every((t: number, i: number) => t === ui.stops[i].t);
   });
-  await expect(pl.locator('.pl-flyby-card[data-body="venus"]')).toHaveAttribute('data-verdict', 'ok');
+  for (const k of [1, 2]) await expect(pl.locator(`.pl-legplot-card[data-leg="${k}"] .pl-flyby-card[data-body="venus"]`)).toHaveAttribute('data-verdict', 'ok');
   expect(await page.evaluate(() => (window as any).sendit.planner.chainUi.last.result.flybys[0].periapsisDv)).toBeLessThan(0.01);
 
   // An arrow key takes a step to whole days, and Undo comes back to the part of a day.

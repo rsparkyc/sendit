@@ -62,7 +62,7 @@ export function verdict(f: Pick<FlybyReport, 'rpPowered' | 'radius' | 'minRadius
 export const VERDICT_TEXT: Record<Verdict, string> = {
   ok: 'Feasible: a free (ballistic) flyby',
   powered: 'Feasible with a periapsis burn',
-  low: 'Too low: periapsis inside the atmosphere / below the minimum altitude',
+  low: 'Too low: below the lowest safe altitude',
   surface: 'Impossible: periapsis below the surface',
 };
 export const VERDICT_COLOR: Record<Verdict, string> = { ok: '#5fd38a', powered: '#e8c050', low: '#ff9a4a', surface: '#ff6b6b' };
@@ -148,131 +148,237 @@ function arc(r: V3, v: V3, dt: number, mu: number, n: number): [number, number][
   return pts;
 }
 
-/** Top-down (ecliptic) SVG of the chain: sun, planet orbits, Lambert legs, encounter markers. */
-export function chainSvg(p: ChainPicture, size = 420): string {
-  const legs = p.result.legs;
-  const orbits: { id: string; pts: [number, number][] }[] = [];
-  const seen = new Set<string>();
+/**
+ * Half-width a drawing covers, from a fixed ladder (`base` times powers of `ratio`), so that what is in it keeps its size
+ * while the thing drawn changes a little: the first step that holds `need`. `was`, the step shown now, is kept until
+ * `need` is clearly inside the next smaller one, so that a value at the edge of a step does not flip between two.
+ */
+export function steadyExtent(need: number, base: number, ratio: number, was: number | null = null): number {
+  let ext = base;
+  while (ext < need && ext < 1e30) ext *= ratio;
+  return was !== null && was > ext && need > (0.85 * was) / ratio ? was : ext;
+}
+
+type Points = readonly (readonly [number, number])[];
+
+/** The chain's curves, ecliptic x, y in m, and how much of the plane they need. */
+export interface ChainScene {
+  orbits: { id: string; pts: Points }[];
+  legs: Points[];
+  /** Farthest that the planets' orbits, and the legs, are from the sun along either axis. */
+  orbitExt: number;
+  legExt: number;
+}
+
+/** Curves worked out before, by what they depend on; `memo` keeps those the last scene used. */
+export type SceneMemo = Map<string, Points>;
+
+const reach = (all: readonly Points[]): number => {
+  let ext = 0;
+  for (const pts of all) for (const [x, y] of pts) if (Number.isFinite(x) && Number.isFinite(y)) ext = Math.max(ext, Math.abs(x), Math.abs(y));
+  return ext;
+};
+
+/** Ten years: over that a planet's orbit does not change by as much as a line's width. */
+const ORBIT_KEEP = 3.15576e8;
+
+export function chainScene(p: ChainPicture, memo: SceneMemo = new Map()): ChainScene {
+  const used: SceneMemo = new Map();
+  const curve = (key: string, make: () => Points): Points => {
+    const pts = used.get(key) ?? memo.get(key) ?? make();
+    used.set(key, pts);
+    return pts;
+  };
+  const orbits: ChainScene['orbits'] = [];
   p.seq.forEach((id, i) => {
-    if (seen.has(id)) return;
-    seen.add(id);
+    if (orbits.some((o) => o.id === id)) return;
     const s = p.states[i];
     const a = semiMajorAxis(s, p.muSun);
     const period = a > 0 ? 2 * Math.PI * Math.sqrt((a * a * a) / p.muSun) : 0;
-    if (period > 0) orbits.push({ id, pts: arc(s.slice(0, 3), s.slice(3, 6), period, p.muSun, 120) });
+    if (period > 0) orbits.push({ id, pts: curve(`${id},${Math.floor(p.times[i] / ORBIT_KEEP)}`, () => arc(s.slice(0, 3), s.slice(3, 6), period, p.muSun, 120)) });
   });
-  const legPts = legs.map((l, i) => {
+  const legs = p.result.legs.map((l, i) => {
     const r0 = p.states[i].slice(0, 3);
     // Enough points per revolution that multi-revolution loops and resonant orbits stay smooth.
-    return Number.isFinite(l.v1[0]) ? arc(r0, l.v1, l.t1 - l.t0, p.muSun, 80 * (1 + l.revs)) : [toEcliptic(r0), toEcliptic(p.states[i + 1])];
+    return Number.isFinite(l.v1[0]) ? curve(`${p.seq[i]},${l.t0},${l.t1},${l.v1.join()}`, () => arc(r0, l.v1, l.t1 - l.t0, p.muSun, 80 * (1 + l.revs))) : [toEcliptic(r0), toEcliptic(p.states[i + 1])];
   });
-  let ext = 0;
-  for (const o of [...orbits.map((o) => o.pts), ...legPts]) for (const [x, y] of o) if (Number.isFinite(x) && Number.isFinite(y)) ext = Math.max(ext, Math.abs(x), Math.abs(y));
-  ext = ext > 0 ? ext * 1.12 : 1;
-  const h = size / 2;
-  const sx = (x: number) => h + (x / ext) * h;
-  const sy = (y: number) => h - (y / ext) * h;
-  const path = (pts: [number, number][]) => pts.filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y)).map(([x, y], i) => `${i ? 'L' : 'M'}${fx(sx(x))},${fx(sy(y))}`).join('');
+  memo.clear();
+  for (const [k, v] of used) memo.set(k, v);
+  return { orbits, legs, orbitExt: reach(orbits.map((o) => o.pts)), legExt: reach(legs) };
+}
+
+/** Half-width the map covers for a scene (see steadyExtent): the orbits with a margin, and in steps more for legs beyond them. */
+export function chainExtent(s: ChainScene, was: number | null = null): number {
+  const base = 1.1 * s.orbitExt;
+  return base > 0 ? steadyExtent(1.03 * s.legExt, base, 1.2, was) : 1.1 * s.legExt || 1;
+}
+
+interface Box { x: number; y: number; w: number; h: number }
+/** Size of the drawings' text (planner.css .lbl), px. */
+const CHAR = 6.7;
+const LINE = 13;
+
+/**
+ * Puts labels where they cover neither each other nor what was given to keep clear of. `at` tries places around a point
+ * (dx, dy: which side), nearest first and up to `far` lines off, and gives the text's left end and baseline, or null when all are taken.
+ */
+function labeler(w: number, h: number, taken: Box[]) {
+  return (text: string, x: number, y: number, side: 1 | -1, far = 2): [number, number] | null => {
+    const tw = text.length * CHAR;
+    for (let d = 0; d <= far; d++) {
+      for (const [dx, dy] of [[side, 0], [side, 1], [side, -1], [0, 1], [0, -1], [-side, 0], [-side, 1], [-side, -1]]) {
+        const cx = x + dx * (tw / 2 + 10), cy = y + dy * (LINE * (dx ? 0.8 : 1.2)) + Math.sign(dy) * d * LINE;
+        const b = { x: cx - tw / 2, y: cy - LINE / 2, w: tw, h: LINE };
+        if (b.x < 2 || b.y < 2 || b.x + tw > w - 2 || b.y + LINE > h - 2) continue;
+        if (taken.some((t) => b.x < t.x + t.w && t.x < b.x + b.w && b.y < t.y + t.h && t.y < b.y + b.h)) continue;
+        taken.push(b);
+        return [b.x, cy + 4];
+      }
+    }
+    return null;
+  };
+}
+
+/** How to draw the map: its size, px; how much of the plane it covers; and the leg being changed (0-based), or -1. */
+export interface MapView { w: number; h: number; ext?: number; active?: number }
+
+/** Top-down (ecliptic) SVG of the chain: sun, planet orbits, Lambert legs, encounter markers. Centered, however wide it is. */
+export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1 }: MapView = { w: 420, h: 420 }, scene = chainScene(p)): string {
+  const legs = p.result.legs;
+  const ext = given ?? chainExtent(scene);
+  const [cx, cy] = [w / 2, h / 2];
+  const k = Math.min(cx, cy) / ext;
+  const sx = (x: number) => cx + x * k;
+  const sy = (y: number) => cy - y * k;
+  const path = (pts: Points) => pts.filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y)).map(([x, y], i) => `${i ? 'L' : 'M'}${fx(sx(x))},${fx(sy(y))}`).join('');
   const out: string[] = [];
-  out.push(`<svg class="pl-chain-map" viewBox="0 0 ${size} ${size}" width="100%" role="img" aria-label="Top-down view of the chain: ${esc(p.names.join(' to '))}" xmlns="http://www.w3.org/2000/svg">`);
-  out.push(`<rect width="${size}" height="${size}" fill="#0b0f18" rx="6"/>`);
-  for (const o of orbits) out.push(`<path d="${path(o.pts)}" fill="none" stroke="${bodyColor(o.id)}" stroke-opacity="0.35" stroke-dasharray="3 4"/>`);
-  out.push(`<circle cx="${h}" cy="${h}" r="6" fill="#ffd24a"/><text x="${h + 8}" y="${h - 8}" class="lbl">Sun</text>`);
-  const flyIdx = new Map(p.result.flybys.map((f, i) => [i + 1, f]));
-  legPts.forEach((pts, i) => {
+  const text = (at: readonly [number, number], s: string, cls = 'lbl') => out.push(`<text x="${fx(at[0])}" y="${fx(at[1])}" class="${cls}">${esc(s)}</text>`);
+  out.push(`<svg class="pl-chain-map" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Top-down view of the chain: ${esc(p.names.join(' to '))}" xmlns="http://www.w3.org/2000/svg">`);
+  for (const o of scene.orbits) out.push(`<path d="${path(o.pts)}" fill="none" stroke="${bodyColor(o.id)}" stroke-opacity="0.35" stroke-dasharray="3 4"/>`);
+  out.push(`<circle cx="${fx(cx)}" cy="${fx(cy)}" r="5" fill="#ffd24a"/>`);
+  scene.legs.forEach((pts, i) => {
     const l = legs[i];
     const ok = Number.isFinite(l.v1[0]);
     const res = l.resonant;
     // Resonant returns in green (a 2 pi return draws a closed loop: the spacecraft's whole orbit); multi-revolution legs loop too.
     const col = !ok ? '#ff6b6b' : res ? '#7fe0c0' : '#ffffff';
     const kind = res ? 'resonant' : l.revs > 0 ? 'multirev' : 'lambert';
-    out.push(`<path class="pl-leg" data-leg="${i + 1}" data-kind="${kind}" d="${path(pts)}${res && res.ratio !== 'half' && ok ? 'Z' : ''}" fill="none" stroke="${col}" stroke-width="2"${ok ? '' : ' stroke-dasharray="6 4"'}/>`);
-    const m = pts[Math.floor(pts.length / (res && res.ratio !== 'half' ? 4 : 2))];
-    const tag = res ? ` (${res.ratio === 'half' ? 'half-period' : res.ratio})` : l.revs > 0 ? ` (${l.revs} rev${l.revs > 1 ? 's' : ''})` : '';
-    if (m && Number.isFinite(m[0] + m[1])) out.push(`<text x="${fx(sx(m[0]) + 6)}" y="${fx(sy(m[1]) - 6)}" class="lbl leg">Leg ${i + 1}${esc(tag)}</text>`);
+    out.push(`<path class="pl-leg" data-leg="${i + 1}" data-kind="${kind}"${i === active ? ' data-active="true"' : ''} d="${path(pts)}${res && res.ratio !== 'half' && ok ? 'Z' : ''}" fill="none" stroke="${col}" stroke-width="${i === active ? 3.5 : 1.75}"${active >= 0 && i !== active ? ' stroke-opacity="0.55"' : ''}${ok ? '' : ' stroke-dasharray="6 4"'}/>`);
   });
-  p.seq.forEach((id, i) => {
+  // The dots first, then their names, then the legs', each clear of all before it.
+  const flyIdx = new Map(p.result.flybys.map((f, i) => [i + 1, f]));
+  const at = p.seq.map((_, i): [number, number] => {
     const [x, y] = toEcliptic(p.states[i]);
+    return [sx(x), sy(y)];
+  });
+  const place = labeler(w, h, [{ x: cx - 6, y: cy - 6, w: 12, h: 12 }, { x: 0, y: 0, w: 15 * CHAR + 8, h: 2 * LINE + 6 }, { x: 0, y: h - 30, w: 60, h: 30 }, ...at.map(([x, y]) => ({ x: x - 7, y: y - 7, w: 14, h: 14 }))]);
+  p.seq.forEach((id, i) => {
+    const [x, y] = at[i];
     const f = flyIdx.get(i);
     const ring = f ? VERDICT_COLOR[verdict(f)] : i === 0 ? '#8fd0ff' : '#c9a0ff';
-    const role = i === 0 ? 'depart' : f ? 'flyby' : 'arrive';
-    out.push(`<g class="pl-enc" data-role="${role}"><circle cx="${fx(sx(x))}" cy="${fx(sy(y))}" r="6" fill="${bodyColor(id)}" stroke="${ring}" stroke-width="3"/>`);
-    out.push(`<text x="${fx(sx(x) + 9)}" y="${fx(sy(y) + 14)}" class="lbl">${i + 1}. ${esc(p.names[i])} (${role})</text></g>`);
+    const role = i === 0 ? 'depart' : i === p.seq.length - 1 ? 'arrive' : 'flyby';
+    const name = `${i + 1}. ${p.names[i]}`;
+    out.push(`<g class="pl-enc" data-role="${role}"><title>${esc(name)} (${role})</title><circle cx="${fx(x)}" cy="${fx(y)}" r="5" fill="${bodyColor(id)}" stroke="${ring}" stroke-width="2.5"/>`);
+    const to = place(name, x, y, x < cx ? -1 : 1);
+    if (to) text(to, name);
+    out.push('</g>');
   });
-  const au = 1.495978707e11;
-  const bar = (au / ext) * h;
-  if (bar > 20 && bar < size - 40) out.push(`<path d="M12,${size - 14}h${fx(bar)}" stroke="#889" stroke-width="2"/><text x="12" y="${size - 20}" class="lbl">1 AU</text>`);
-  out.push(`<text x="${size - 10}" y="18" text-anchor="end" class="lbl">Top-down (ecliptic), dashed: planet orbits</text>`);
+  scene.legs.forEach((pts, i) => {
+    const l = legs[i];
+    const res = l.resonant;
+    const name = `Leg ${i + 1}${res ? ` (${res.ratio === 'half' ? 'half-period' : res.ratio})` : l.revs > 0 ? ` (${l.revs} rev${l.revs > 1 ? 's' : ''})` : ''}`;
+    for (const part of res && res.ratio !== 'half' ? [0.25, 0.5, 0.75] : [0.5, 0.35, 0.65]) {
+      const m = pts[Math.floor((pts.length - 1) * part)];
+      if (!m || !Number.isFinite(m[0] + m[1])) continue;
+      // (Farther from its line it would seem to be about another; without room there is none.)
+      const to = place(name, sx(m[0]), sy(m[1]), m[0] < 0 ? -1 : 1, i === active ? 2 : 0);
+      if (!to) continue;
+      text(to, name, 'lbl leg');
+      break;
+    }
+  });
+  const bar = 1.495978707e11 * k;
+  if (bar > 20 && bar < w - 40) out.push(`<path d="M10,${fx(h - 9)}h${fx(bar)}" stroke="#889" stroke-width="2"/><text x="10" y="${fx(h - 14)}" class="lbl">1 AU</text>`);
+  out.push(`<text x="8" y="15" class="lbl dim">Top-down view</text><text x="8" y="${15 + LINE}" class="lbl dim">Dashed: orbits</text>`);
   out.push('</svg>');
   return out.join('');
 }
 
+// -- Close-up of a flyby --------------------------------------------------------------
+
+/** The close-up's own units (it is drawn at any width), and where in it the planet is. */
+const PASS = { w: 160, h: 120, cx: 62, cy: 60, half: 57 };
+/** Of the half-height it covers, how far to the right of the planet a periapsis can be. */
+const PASS_REACH = 1.45;
+/** Each step out makes the planet this much smaller; after the last one a pass is off the picture. */
+const PASS_STEP = 3;
+const PASS_STEPS = 3;
+
+/**
+ * Half-height a close-up covers, m: always the same for a pass within some 4.5 radii, so the planet keeps its size
+ * while the pass moves; then out by whole steps (steadyExtent). A pass beyond the last step is not in the picture
+ * (`off`), which goes back to the planet at its usual size.
+ */
+export function passExtent(f: Pick<FlybyReport, 'rpPowered' | 'minRadius'>, was: number | null = null): { ext: number; zoom: number; off: boolean } {
+  const base = 3.2 * f.minRadius;
+  const rp = Number.isNaN(f.rpPowered) ? 0 : f.rpPowered;
+  const ext = steadyExtent(rp / PASS_REACH, base, PASS_STEP, was);
+  const zoom = Math.round(ext / base);
+  return zoom > PASS_STEP ** PASS_STEPS ? { ext: base, zoom: 1, off: true } : { ext, zoom, off: false };
+}
+
+/** Both speeds are there, so the pass can be worked out (a leg next to it with no transfer has none). */
+export const solved = (f: FlybyReport): boolean => Number.isFinite(f.vInfInMag) && Number.isFinite(f.vInfOutMag) && f.vInfInMag > 0 && f.vInfOutMag > 0;
+
 /**
  * Close-up of one flyby in its own plane, periapsis to the right: the planet,
- * its minimum-altitude ring, the incoming and outgoing hyperbola branches (the
- * powered-flyby model's periapsis), and the v∞ in / out arrows.
+ * its minimum-altitude ring, and the way in and out (hyperbola branches with the
+ * powered-flyby model's periapsis). `f` null, or without a solution: only the planet, in a frame of the same size.
  */
-export function flybySvg(f: FlybyReport, mu: number, name: string, size = 260): string {
-  if (!(Number.isFinite(f.vInfInMag) && Number.isFinite(f.vInfOutMag) && f.vInfInMag > 0 && f.vInfOutMag > 0 && mu > 0)) {
-    // A leg with no Lambert solution (e.g. dates out of order while editing): nothing to draw.
-    return `<svg class="pl-flyby-svg" data-verdict="none" viewBox="0 0 ${size} ${size / 3}" width="100%" role="img" aria-label="${esc(name)} flyby: no solution" xmlns="http://www.w3.org/2000/svg"><rect width="${size}" height="${size / 3}" fill="#0b0f18" rx="6"/><text x="10" y="${size / 6}" class="lbl">No transfer for these dates</text></svg>`;
+export function flybySvg(f: FlybyReport | null, mu: number, body: string, name: string, was: number | null = null): string {
+  const { w, h, cx, cy, half } = PASS;
+  const drawn = f !== null && mu > 0 && solved(f);
+  const v = drawn ? verdict(f) : 'none';
+  const col = v === 'none' ? '#778' : VERDICT_COLOR[v];
+  const [R, low] = f ? [f.radius, f.minRadius] : [1, 1];
+  const { ext, zoom, off } = drawn ? passExtent(f, was) : { ext: 3.2 * low, zoom: 1, off: false };
+  const k = half / ext;
+  const said = v === 'none' ? 'no pass to show' : VERDICT_TEXT[v];
+  const out = [`<svg class="pl-flyby-svg" data-verdict="${v}" data-zoom="${off ? 'off' : zoom}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(name)} flyby close-up: ${esc(said)}" xmlns="http://www.w3.org/2000/svg">`];
+  out.push(`<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" fill="#0b0f18" rx="4" stroke="${col}" stroke-opacity="0.6"/>`);
+  if (low > R) out.push(`<circle cx="${cx}" cy="${cy}" r="${fx(low * k)}" fill="#6aa0ff" fill-opacity="0.15" stroke="#6aa0ff" stroke-opacity="0.5" stroke-dasharray="3 3"/>`);
+  out.push(`<circle class="pl-planet" cx="${cx}" cy="${cy}" r="${fx(Math.max(1.5, R * k))}" fill="${bodyColor(body)}" fill-opacity="0.85"/>`);
+  if (drawn && !off) {
+    // (A turn no pass can make has no periapsis: as good as straight at the center.)
+    const rp = f.rpPowered > 0 ? f.rpPowered : 1e-3 * f.radius;
+    const branch = (vinf: number, sign: 1 | -1) => {
+      // From periapsis out to well past the edge, by hyperbolic anomaly: even steps for a flat pass and for a needle.
+      const a = mu / (vinf * vinf);
+      const e = eccentricity(vinf, mu, rp);
+      const end = Math.acosh((4 * ext / a + 1) / e);
+      return Array.from({ length: 41 }, (_, i): [number, number] => {
+        const H = (end * i) / 40;
+        return [cx + a * (e - Math.cosh(H)) * k, cy - sign * a * Math.sqrt(e * e - 1) * Math.sinh(H) * k];
+      });
+    };
+    // Incoming below the axis heading up (nu < 0), outgoing above.
+    const [a, b] = [branch(f.vInfInMag, -1), branch(f.vInfOutMag, 1)];
+    out.push(`<polyline points="${[...a.slice(1).reverse(), ...b].map(([x, y]) => `${fx(x)},${fx(y)}`).join(' ')}" fill="none" stroke="${col}" stroke-width="2"/>`);
+    out.push(`<circle cx="${fx(cx + rp * k)}" cy="${cy}" r="3" fill="${col}"/>`);
+    // Arrowheads where the way in enters the picture and the way out leaves it.
+    const edge = (pts: [number, number][], label: string, way: 1 | -1) => {
+      let i = pts.findIndex(([x, y]) => x < 9 || y < 9 || y > h - 9 || x > w - 9);
+      if (i < 0) i = pts.length - 1;
+      if (i < 1) return;
+      const [[x0, y0], [x1, y1]] = [pts[i - 1], pts[i]];
+      const deg = (Math.atan2(way * (y1 - y0), way * (x1 - x0)) * 180) / Math.PI;
+      out.push(`<path d="M-4,-4L5,0L-4,4z" transform="translate(${fx(x0)},${fx(y0)}) rotate(${fx(deg)})" fill="#ddd"/>`);
+      out.push(`<text x="${fx(Math.max(4, Math.min(w - 20, x0 + 8)))}" y="${fx(Math.max(12, Math.min(h - 5, y0 + 4)))}" class="lbl">${label}</text>`);
+    };
+    edge(a, 'in', -1);
+    edge(b, 'out', 1);
   }
-  const v = verdict(f);
-  const col = VERDICT_COLOR[v];
-  const rp = Number.isFinite(f.rpPowered) && f.rpPowered > 0 ? f.rpPowered : f.radius * 0.5;
-  const eIn = eccentricity(f.vInfInMag, mu, rp);
-  const eOut = eccentricity(f.vInfOutMag, mu, rp);
-  // Scale: show the planet and a generous stretch of the asymptotes.
-  const ext = Math.max(rp, f.minRadius) * 4;
-  const h = size / 2;
-  const cx = h - size * 0.12;
-  const k = (h * 0.95) / ext;
-  const P = (x: number, y: number) => `${fx(cx + x * k)},${fx(h - y * k)}`;
-  const branch = (e: number, sign: 1 | -1) => {
-    // r(nu) = p / (1 + e cos nu), nu from 0 to just short of the asymptote; sign picks the branch.
-    const p = rp * (1 + e);
-    const nuInf = Math.acos(-1 / e);
-    const pts: string[] = [];
-    for (let i = 0; i <= 60; i++) {
-      const nu = (nuInf * 0.985 * i) / 60;
-      const r = p / (1 + e * Math.cos(nu));
-      if (r > ext * 1.6) break;
-      pts.push(P(r * Math.cos(nu), sign * r * Math.sin(nu)));
-    }
-    return pts;
-  };
-  // Incoming below the axis heading up (nu < 0), outgoing above.
-  const inPts = branch(eIn, -1).reverse();
-  const outPts = branch(eOut, 1);
-  const asym = (e: number, sign: 1 | -1): [number, number] => {
-    const nu = Math.acos(-1 / e);
-    // Velocity direction along the asymptote: for nu -> nuInf the flight direction is (-sin nu, e + cos nu) normalised.
-    const dx = -Math.sin(nu);
-    const dy = e + Math.cos(nu);
-    const n = Math.hypot(dx, dy);
-    return [dx / n, (sign * dy) / n];
-  };
-  const din = asym(eIn, -1);
-  const dIn: [number, number] = [-din[0], din[1]];
-  const dOut = asym(eOut, 1);
-  const out: string[] = [];
-  out.push(`<svg class="pl-flyby-svg" data-verdict="${v}" viewBox="0 0 ${size} ${size}" width="100%" role="img" aria-label="${esc(name)} flyby close-up: ${esc(VERDICT_TEXT[v])}" xmlns="http://www.w3.org/2000/svg">`);
-  out.push(`<rect width="${size}" height="${size}" fill="#0b0f18" rx="6" stroke="${col}" stroke-opacity="0.6"/>`);
-  out.push(`<defs><marker id="ah-${esc(f.body)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#ddd"/></marker></defs>`);
-  if (f.minRadius > f.radius) out.push(`<circle cx="${fx(cx)}" cy="${fx(h)}" r="${fx(f.minRadius * k)}" fill="#6aa0ff" fill-opacity="0.15" stroke="#6aa0ff" stroke-opacity="0.5" stroke-dasharray="3 3"/>`);
-  out.push(`<circle cx="${fx(cx)}" cy="${fx(h)}" r="${fx(f.radius * k)}" fill="${bodyColor(f.body)}" fill-opacity="0.85"/>`);
-  out.push(`<polyline points="${[...inPts, ...outPts].join(' ')}" fill="none" stroke="${col}" stroke-width="2.5"/>`);
-  out.push(`<circle cx="${fx(cx + rp * k)}" cy="${fx(h)}" r="3.5" fill="${col}"/>`);
-  out.push(`<text x="${fx(cx + rp * k + 6)}" y="${fx(h + 4)}" class="lbl">periapsis</text>`);
-  // v∞ arrows: incoming at the start of the incoming branch, outgoing at the end of the outgoing one.
-  const L = size * 0.18;
-  const [ix, iy] = inPts[0].split(',').map(Number);
-  const [ox, oy] = outPts[outPts.length - 1].split(',').map(Number);
-  out.push(`<line x1="${fx(ix)}" y1="${fx(iy)}" x2="${fx(ix + dIn[0] * L)}" y2="${fx(iy - dIn[1] * L)}" stroke="#ddd" stroke-width="2" marker-end="url(#ah-${esc(f.body)})"/>`);
-  out.push(`<line x1="${fx(ox - dOut[0] * L)}" y1="${fx(oy + dOut[1] * L)}" x2="${fx(ox)}" y2="${fx(oy)}" stroke="#ddd" stroke-width="2" marker-end="url(#ah-${esc(f.body)})"/>`);
-  out.push(`<text x="${fx(Math.max(6, Math.min(ix + 4, size - 120)))}" y="${fx(iy - 6)}" class="lbl">v∞ in ${(f.vInfInMag / 1e3).toFixed(2)} km/s</text>`);
-  out.push(`<text x="${fx(Math.max(6, Math.min(ox, size - 120)))}" y="${fx(Math.max(oy + 16, 14))}" class="lbl">v∞ out ${(f.vInfOutMag / 1e3).toFixed(2)} km/s</text>`);
-  out.push(`<text x="8" y="${size - 8}" class="lbl">Turn ${(f.turnAngle * DEG).toFixed(1)}°</text>`);
+  if (off || zoom > 1) out.push(`<text x="${off ? w - 5 : 5}" y="${h - 6}"${off ? ' text-anchor="end"' : ''} class="lbl">${off ? 'Off the picture →' : `Zoomed out ${zoom}×`}</text>`);
   out.push('</svg>');
   return out.join('');
 }

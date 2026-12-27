@@ -125,6 +125,27 @@ export function section(title: string, cls: string, ...children: (Node | string 
   return s;
 }
 
+/** What a modal does besides showModal: a click on its backdrop closes it (unless the press began inside, as when selecting text), and Tab stays within it. */
+export function modalBehavior(root: HTMLDialogElement): void {
+  const outside = (e: MouseEvent) => {
+    if (e.target !== root) return false; // the box itself is the target only outside its content
+    const r = root.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let pressed = false;
+  root.addEventListener('pointerdown', (e) => { pressed = outside(e); });
+  root.addEventListener('click', (e) => { if (pressed && outside(e)) root.close(); });
+  root.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const f = [...root.querySelectorAll<HTMLElement>('button, input, [tabindex="0"], a[href]')].filter((x) => x.offsetParent !== null);
+    if (!f.length) return;
+    // Every step, not only the wrap: Safari's own Tab skips buttons and would leave the modal.
+    e.preventDefault();
+    const at = f.indexOf(document.activeElement as HTMLElement);
+    f[e.shiftKey ? (at <= 0 ? f.length : at) - 1 : (at + 1) % f.length].focus();
+  });
+}
+
 const summaries = new WeakMap<HTMLElement, HTMLElement>();
 /** The element that holds a panel's one-line summary (shown on its fold line). */
 export function summaryOf(panel: HTMLElement): HTMLElement {
