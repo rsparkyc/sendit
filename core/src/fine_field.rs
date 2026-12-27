@@ -1,5 +1,5 @@
-//! A spherical-harmonic field whose degree falls with distance: the Moon's, from physics model 6 on (issue #281;
-//! data.rs lunar_gravity, docs/lunar-gravity.md).
+//! A spherical-harmonic field whose degree falls with distance: the Moon's, Earth's, Mars's, Venus's and Mercury's, from physics
+//! model 6 on (issue #281; data.rs FINE_FILES, docs/lunar-gravity.md, docs/planet-gravity.md).
 //!
 //! Every degree n has its own taper: 1 inside r_in(n), 0 (and not computed) from r_out(n), the C2
 //! quintic step of the older fields between. Both radii fall as n rises, so the degree needed at a

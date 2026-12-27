@@ -276,7 +276,7 @@ fn add_j2(f2: f64, rx: f64, ry: f64, rz: f64, pole: &[f64], r2: f64, sp: f64, a:
     a[2] += f * (c1 * rz + 2.0 * sp * pole[2]);
 }
 
-/// The first physics model that flies the finer lunar field (issue #281).
+/// The first physics model that flies the finer fields (issue #281).
 pub const FINE_FIELD_MODEL: u32 = 6;
 
 impl ForceModel {
@@ -351,12 +351,12 @@ impl ForceModel {
         self.far = far.into_iter().map(FarPull::new).collect();
     }
 
-    /// Give Jupiter's four large moons their fields, flown from the same physics model on as the finer lunar field.
+    /// Give Jupiter's four large moons their fields, flown from the same physics model on as the finer fields.
     pub fn set_galilean(&mut self, fields: GalileanFields) {
         self.galilean = Some(fields);
     }
 
-    /// For a test's made-up bodies, without the lunar field that fly_model asks for.
+    /// For a test's made-up bodies, without the finer fields that fly_model asks for.
     #[cfg(test)]
     pub fn fly_galilean_only(&mut self) {
         self.fine_on = true;

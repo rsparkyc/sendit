@@ -2,12 +2,12 @@
  * The drag preview's lunar field (#281): while a node is dragged low over the Moon, the path is drawn with the Moon's gravity
  * to degree 20 of its 50, at the plan's own tolerance, which covers some four times more of a long flight. The scored replay, always the
  * whole field, replaces it when the pointer rests or lets go. Only the drawing: nothing is scored, saved or submitted from
- * a preview. Plans of physics models before 6 have no field to shorten and are previewed as they fly (core/src/mission/engine.rs Rough).
+ * a preview. The planets' finer fields end at degree 18, so a preview flies all of them. Plans of physics models before 6 have no field to shorten and are previewed as they fly (core/src/mission/engine.rs Rough).
  *
  * The page's address overrides it, to compare:
  *
  *   ?preview=off        the whole field, as the scored replay flies (so does ?preview=50)
- *   ?preview=16         another degree
+ *   ?preview=16         another degree, the planets' too
  *   ?preview=20,1e-9    and a relative tolerance of 1e-9, if the plan's is tighter
  */
 export interface RoughPreview { readonly degree: number; readonly rtol: number }

@@ -44,7 +44,9 @@ export const BISECT_MAX = 80;
 //  6: the Moon's gravity to degree 50 instead of 4, its degree falling with
 //     distance (issue #281; core/src/fine_field.rs, docs/lunar-gravity.md). It
 //     is the same field from 170 lunar radii out, so flights that stay beyond
-//     are unchanged. Jupiter's four large moons have their shape (J2, C22;
+//     are unchanged. Earth, Mars and Venus to degree 18 (before: 4, zonal
+//     terms, none) and Mercury to 16 (before: none), in the same way
+//     (docs/planet-gravity.md). Jupiter's four large moons have their shape (J2, C22;
 //     core/src/galilean.rs, docs/galilean-gravity.md) instead of being points.
 //     Plans of models 3 to 5 replay bit for bit with the fields they had.
 

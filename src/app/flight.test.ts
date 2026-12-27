@@ -204,7 +204,7 @@ describe('links and saves carry the flight', () => {
     expect(flightRecord({ plan: p, now: null })).toEqual(p);
     expect(openPlan(decodePlan(encodePlan(p)), FP)).toEqual({ plan: p, now: null, notice: null });
   });
-  it('a flight of model 5 goes on in this one: its clock, seeds and burns kept, and it says the Moon\'s gravity is finer', () => {
+  it('a flight of model 5 goes on in this one: its clock, seeds and burns kept, and it says gravity is finer', () => {
     const p = { ...plan(1000, 5000), model: 5 };
     const flown = { ...ignite(p, counter()), now: 2000 };
     for (const old of [flown, { ...p, now: 500 }]) {

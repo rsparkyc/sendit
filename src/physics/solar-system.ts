@@ -63,13 +63,16 @@
  *     Since physics model 6 the core flies a finer one instead, to degree 50
  *     (GRAIL; core/data/lunar-gravity.txt, docs/lunar-gravity.md); this one
  *     is for plans of models 2 to 5.
+ *   Mercury, Venus: none here. Since physics model 6 the core gives the craft
+ *     finer fields of Earth, Mars and Venus, to degree 18, and Mercury, to 16
+ *     (core/data/*-gravity.txt, docs/planet-gravity.md), as it does the Moon's.
  *   Io, Europa, Ganymede, Callisto: none here. Since physics model 6 the core
  *     gives the craft their J2 and C22 (core/src/galilean.rs,
  *     docs/galilean-gravity.md); in older models, and to each other, they are points.
  *   Mars, Jupiter, Saturn: J2..J9 as the satellite ephemerides list them
  *     (mar099, jup365, sat441); Uranus, Neptune: J2, J4, J6 (ura184,
  *     nep098). Uranus rotates retrograde: even zonals only.
- * Where the line is: degree 4 for Earth. Degree 4 leaves 100-140
+ * Where the line was before that: degree 4 for Earth. Degree 4 leaves 100-140
  * km after 30 days in LEO against degree 8 (the
  * truncation error accepted); each further degree costs evaluation time on
  * every LEO step. Higher planetary tesserals are not in the sources used

@@ -5,7 +5,7 @@
  * time, s) and limits, or why not. Plain data, shown by the game and the
  * leaderboard.
  *
- * WHERE THE NUMBERS COME FROM (physics model 6: with its burn errors and the Moon's finer gravity). Each offered
+ * WHERE THE NUMBERS COME FROM (physics model 6: with its burn errors and its finer gravity of the Moon and the inner planets). Each offered
  * (mission, site) pair was solved on the mission's launch vehicle with the
  * planning aids (test/campaign-solve.test.ts, scripts/solve-campaign.sh: parking
  * altitude chosen with the ascent model, the departure flown by the upper

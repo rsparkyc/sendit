@@ -152,10 +152,10 @@ export function pastChange(s: Clock, next: MissionPlan): string | null {
 /** Text shown when a flight begun in an earlier physics model is opened. */
 export const FLIGHT_RESTARTED = 'The errors of burns now follow what real rockets achieve, so this flight, begun in an earlier version, is back at its start. The plan is as it was, every node kept; each burn gets a new error when it fires. Corrections made for the old errors may no longer fit.';
 
-/** Text shown when a flight begun before the finer gravity of the Moon and of Jupiter's moons (physics model 6, #281) is opened. */
-export const FLIGHT_KEPT = 'The Moon\'s gravity is finer now: the pull of its uneven interior is felt in detail, most of all in low lunar orbit. Jupiter\'s four large moons now pull as the slightly flattened, drawn-out bodies they are. This flight, begun in an earlier version, goes on from where it was, with its burns as they were flown. Its path may have moved, even in what has already been flown: most if it passes close to any of these moons, or flies past planets for years.';
+/** Text shown when a flight begun before the finer gravity of physics model 6 (#281) is opened. */
+export const FLIGHT_KEPT = 'Gravity is finer now: the uneven pull of the Moon, Earth, Mars, Venus and Mercury is felt in detail, most of all in low orbit. Jupiter\'s four large moons now pull as the slightly flattened, drawn-out bodies they are. This flight, begun in an earlier version, goes on from where it was, with its burns as they were flown. Its path may have moved, even in what has already been flown: most if it has spent long in a low orbit, passes close to any of these bodies, or flies past planets for years.';
 
-/** The first physics model whose plans open in this one: since then only the burns' errors (models 4, 5) and the gravity of the Moon and of Jupiter's large moons (model 6) have changed. */
+/** The first physics model whose plans open in this one: since then only the burns' errors (models 4, 5) and the gravity of the Moon, the inner planets and Jupiter's large moons (model 6) have changed. */
 const OPENS_SINCE = 3;
 /** The first physics model with the burn errors of this one: a flight begun in it goes on, its seeds giving the errors they gave. */
 const SAME_ERRORS_SINCE = 5;
