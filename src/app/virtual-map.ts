@@ -331,7 +331,7 @@ export class VirtualOrbitMap {
 
   private key(e: KeyboardEvent): void {
     // (Not being shaped, there is only its place over the ground to have dragged.)
-    if (!(this.editing || this.held || (this.showing && this.steps.length)) || (e.target as HTMLElement).closest?.('input, select, textarea, dialog')) return;
+    if (!(this.editing || this.held || (this.showing && this.steps.length)) || (e.target as HTMLElement).closest?.('input, select, textarea') || document.querySelector('dialog[open]')) return;
     const undo = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z';
     if (e.key === 'Escape' && (this.held || this.editing)) {
       if (this.held) this.drop(false);
