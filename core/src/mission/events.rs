@@ -617,7 +617,7 @@ mod tests {
         for i in 0..n {
             let (s, c) = crate::dmath::sincos(i as f64);
             let t0 = 8.5e8 + 1e3 * i as f64;
-            let w = 10f64.powi(i % 6); // up to a day or so
+            let w = [1.0, 10.0, 100.0, 1e3, 1e4, 1e5][i as usize % 6]; // up to a day or so
             let root = t0 + w * (0.5 + 0.499 * s);
             let bend = 0.9 * c / w; // never turns inside
             let flip = if i % 2 == 0 { 1.0 } else { -1.0 };
