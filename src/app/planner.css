@@ -234,9 +234,9 @@
 .pl-in-full { color: var(--text-2); }
 .pl-legs td:last-child { max-width: 46ch; }
 /* As wide as the table without it, whatever is in it. */
-.pl-legs .pl-return > td { max-width: none; white-space: normal; }
+.pl-legs .pl-return > td { max-width: none; }
 .pl-return small { display: block; contain: inline-size; }
-.pl-result-body td:first-child { white-space: nowrap; }
+.pl-result-body td:first-child:not([colspan]) { white-space: nowrap; }
 /* Beside the map (chain-editor.ts arrange): a square at the top left, and the results scroll by themselves if they must. */
 .beside .pl-strip { flex-basis: clamp(120px, min(35cqh, 100% - 252px, 100cqw - 712px), 340px); }
 .beside .pl-map { contain: strict; flex: none; height: 100%; aspect-ratio: 1; border-right: 1px solid var(--edge); }

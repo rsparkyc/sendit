@@ -833,6 +833,22 @@ test('flyby chain: Earth → Venus → Earth → Earth with a resonant return an
   await unfold(pl, 'Budget, colors and search');
   await pl.getByRole('button', { name: 'Check these dates' }).click();
   await expect(pl.locator('.pl-legs tr[data-leg="3"]')).toContainText('1:1 resonant return', { timeout: 60_000 });
+  // Its numbers, a row of their own, wrap inside the table of the legs: beside the map, where the burns are next to it, and stacked.
+  const style = await pl.getAttribute('style');
+  for (const width of [1387, 1310, 1000, 984, 960]) {
+    await pl.evaluate((e, w) => { Object.assign(e.style, { left: '8px', top: '8px', width: `${w}px`, height: '865px' }); }, width);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const m = await pl.evaluate((root) => {
+      const box = (e: Element | Range) => { const { left, top, right, bottom } = e.getBoundingClientRect(); return { left, top, right, bottom }; };
+      const text = document.createRange();
+      text.selectNodeContents(root.querySelector('.pl-return small')!);
+      return { text: box(text), legs: box(root.querySelector('.pl-legs')!), burns: box(root.querySelector('.pl-burns')!) };
+    });
+    expect(m.text.right, `${width}`).toBeLessThanOrEqual(m.legs.right + 0.5);
+    expect(m.text.bottom, `${width}`).toBeLessThanOrEqual(m.legs.bottom + 0.5);
+    expect(m.text.right <= m.burns.left || m.text.bottom <= m.burns.top, `${width}`).toBe(true);
+  }
+  await pl.evaluate((e, was) => e.setAttribute('style', was ?? ''), style);
   await expect(pl.locator('svg.pl-chain-map path.pl-leg[data-kind="resonant"]')).toHaveCount(1);
   // The Earth flyby that feeds the return has a close-up with a verdict and names the resonant orbit.
   const card = pl.locator('.pl-legplot-card[data-leg="3"] .pl-flyby-card[data-body="earth"]');
