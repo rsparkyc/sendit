@@ -140,6 +140,35 @@ This is also how safety factors shrink: what you have not measured, you pay for 
 - Materials and construction methods are data: year, price and properties.
 - Sandbox has everything unlocked.
 
+### Game-changing unlocks (Proposed)
+
+The test for a big unlock: it makes a mission possible that was not before, rather than one slightly cheaper.
+None of these is chosen yet.
+
+Mostly built on what sendit already does:
+
+| Unlock | Earned by | What changes |
+| --- | --- | --- |
+| Deep space network | Flying probes ever farther out | Tracking settles sooner, so corrections come early and cheap |
+| Positions of outer moons, asteroids and comets | Flybys, imaging on approach | The first visit is a wide pass; later ones can be close |
+| Engine restarts | Relight tests in orbit | Coast, then burn again: high orbits, better departures |
+| Ion engines | Long tests in space, solar power | Months of tiny thrust on little propellant; needs its own way of planning |
+
+Needs new simulation:
+
+| Unlock | Earned by | What changes |
+| --- | --- | --- |
+| Aerobraking, then aerocapture | Atmosphere probes, reentry tests | Brake with air instead of propellant |
+| RTGs | Materials and power research | Missions beyond the reach of solar panels |
+| Onboard autonomy | Long missions, computing | Burns while out of contact, such as behind a planet |
+| Docking and refueling | Rendezvous practice | A mission no longer has to fit on one rocket |
+| Making propellant on site | Finding ice from orbit, then a lander | Refuel at the Moon or Mars |
+
+- **Wanted: radar is known from the start.** So the planets' positions are not something to unlock.
+- Do not lock the planning tools (the flyby chain planner, say). Hiding a tool the player enjoys feels like a
+  punishment.
+- Suggested for the smallest career: gravity scans, the deep space network and engine restarts.
+
 ### Money (Proposed)
 
 - Money limits what you can build; science decides what you know how to build.
@@ -286,10 +315,10 @@ Steps 1 and 2 do not depend on each other. Step 2 is the shortest path to career
 
 - **Q23. Showing what is unknown.** The band must be honest without giving the answer away. For gravity, the typical
   size of unmeasured terms is known from a power law (Kaula's rule), so it could be drawn from that.
-- **Q24. How a gravity model improves.** In steps by degree, or gradually and region by region? Steps are far
-  simpler and cheaper to compute.
-- **Q25. Starting knowledge.** What does a 1950s career know about each body? Earth's own field was barely known
-  before the first satellites.
+- **Q24. Steps of a gravity model.** Agreed: it improves in clear steps (coarse, medium, fine), not region by
+  region. Still open: how many steps, and what coverage and altitude each needs.
+- **Q25. Starting knowledge and technology.** Radar is known. What else does a career begin with, and what does it
+  know about each body? Earth's own gravity field was barely known before the first satellites.
 - **Q26. Knowledge and rewinding.** With free rewinds you can fly on, see the impact and go back. Is that fine in the
   easy setting?
 
