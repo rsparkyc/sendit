@@ -341,23 +341,26 @@ Largest difference from taking the bodies one by one, over every chunk of the ep
 event by secants to 1e-6 s (8 looks, at most 11) rather than by some 30 halvings to the last bit. Against the old search on 3,000 flights around every planet: 914,566 events, the same number for each body of each flight, and the
 281,666 within 5 million km all within 0.05 m, but for two on nearly circular orbits (0.3 and 22 m). Farther off, a step can outlast an orbit of a planet's inner moon, and the searches then may report different turns of it.
 
-µs per accepted step, native, and a month's scored replay with its results as JSON, SIMD module in Node (ms; Apple M2 Max, load 9 to 13):
+µs per accepted step, native, and a month's scored replay with its results as JSON, SIMD module in Node (ms). Least of 4 and of 3 rounds in turn on an Apple M2 Max shared with other jobs (load 4 to 28), with the shapes
+of Jupiter's moons (`docs/galilean-gravity.md`) in "now":
 
 | Orbit | µs before | µs now | ms before | ms now |
 |---|---|---|---|---|
-| Earth, 300 km | 15.0 | 7.4 | 167 | 75 |
-| Earth, 800 km | 14.2 | 6.6 | 131 | 62 |
-| Geostationary | 20.0 | 10.6 | 12.0 | 6.2 |
-| Transfer to the Moon | 18.5 | 9.7 | 0.9 | 0.5 |
-| Mars, 300 km | 13.2 | 5.1 | 114 | 46 |
-| Venus, 300 km | 14.7 | 5.0 | 164 | 55 |
-| Jupiter, 1.1 radii | 29.6 | 11.4 | 228 | 83 |
-| Jupiter, across the Galilean moons' orbits | 36.0 | 16.4 | 10.3 | 4.3 |
-| Io, 100 km | 15.8 | 7.1 | 43 | 27 |
-| Europa, 100 km | 16.8 | 7.6 | 40 | 18 |
-| Ganymede, 200 km | 17.3 | 8.0 | 35 | 16 |
-| Saturn, 3 radii | 31.9 | 14.5 | 34 | 15 |
-| Moon, 100 km | 26.8 | 25.3 | 614 | 590 |
+| Earth, 300 km | 14.9 | 7.1 | 167 | 80 |
+| Earth, 800 km | 13.9 | 6.7 | 131 | 60 |
+| Geostationary | 19.6 | 10.4 | 12.0 | 6.1 |
+| Transfer to the Moon | 16.7 | 10.1 | 0.9 | 0.5 |
+| Mars, 300 km | 13.1 | 5.0 | 114 | 44 |
+| Venus, 300 km | 14.3 | 5.0 | 155 | 54 |
+| Jupiter, 1.1 radii | 29.4 | 12.6 | 222 | 83 |
+| Jupiter, across the Galilean moons' orbits | 36.0 | 17.6 | 10.0 | 4.5 |
+| Io, 100 km (10 days) | 15.8 | 8.7 | 42 | 22 |
+| Europa, 100 km (10 days) | 15.7 | 9.4 | 39 | 21 |
+| Ganymede, 200 km (10 days) | 16.6 | 9.5 | 34 | 18 |
+| Saturn, 3 radii | 31.7 | 14.3 | 34 | 14 |
+| Moon, 100 km | 26.4 | 26.5 | 586 | 586 |
+
+Of these the moons' shapes cost 17 to 26 % of a step low over Io, Europa and Ganymede, 5 to 11 % around Jupiter, and nothing elsewhere.
 
 At the Moon the field to degree 50 is nearly all of a step. The page also reads the results faster: 5 ms instead of 25 for the first row, its text values being searched for special ones only if there are any.
 
