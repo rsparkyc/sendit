@@ -26,18 +26,20 @@ fn plans(d: &MissionData) -> Vec<(String, Plan)> {
             out.push((format!("{name}, model {model}"), Plan { model, ..p.clone() }));
         }
     }
-    // Physics model 6 among Jupiter's moons, whose fields it has (galilean.rs): two days low over Europa and two burns.
+    // Physics model 6 in fields only it has: two days low over Europa (galilean.rs), Venus, Mars and Mercury (fine_field.rs), and two burns.
     let line = text.lines().find(|l| l.starts_with("replay state-leo ")).expect("no replay state-leo");
-    let mut p = decode_plan(line.split(' ').nth(2).unwrap(), d).unwrap();
-    p.model = sendit_core::spacecraft::FINE_FIELD_MODEL;
-    p.start = Start::State { center: "europa".into(), state: [1.75e6, 0.0, 0.0, 0.0, 900.0, 1000.0] };
-    p.duration = 2.0 * 86400.0;
-    for (b, start) in p.burns.iter_mut().zip([40e3, 90e3]) {
-        b.start = start;
-        b.duration = 60.0;
-        b.frame = Frame::Orbital("europa".into());
+    for (body, r, v) in [("europa", 1.75e6, [900.0, 1000.0]), ("venus", 6.3518e6, [4000.0, 5928.0]), ("mars", 3.596e6, [1700.0, 3003.0]), ("mercury", 2.64e6, [1300.0, 2580.0])] {
+        let mut p = decode_plan(line.split(' ').nth(2).unwrap(), d).unwrap();
+        p.model = sendit_core::spacecraft::FINE_FIELD_MODEL;
+        p.start = Start::State { center: body.into(), state: [r, 0.0, 0.0, 0.0, v[0], v[1]] };
+        p.duration = 2.0 * 86400.0;
+        for (b, start) in p.burns.iter_mut().zip([40e3, 90e3]) {
+            b.start = start;
+            b.duration = 60.0;
+            b.frame = Frame::Orbital(body.into());
+        }
+        out.push((format!("low over {body}, model 6"), p));
     }
-    out.push(("low over Europa, model 6".into(), p));
     out
 }
 

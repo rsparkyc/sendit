@@ -93,7 +93,7 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
     expect(await fly(REAL.SOLID_PLAN)).toEqual({ digest: REAL.SOLID_DIGEST, full: REAL.SOLID_FULL });
   }, 60_000);
 
-  it('model 6: the Moon\'s finer gravity, low and through its fades, and the shapes of Jupiter\'s moons (src/fixtures/model6-replay.ts); an older model flies the old field', async () => {
+  it('model 6: the finer gravity of the Moon, low and through its fades, and of the inner planets, and the shapes of Jupiter\'s moons (src/fixtures/model6-replay.ts); an older model flies the old field', async () => {
     const fly = async (p: typeof FINE.LOW, model = FINE.MODEL) => {
       const r = engine!.replayFull({ ...makePlan({ ...p, data: WORLD_FINGERPRINT }), model }, 'sandbox', null, 6);
       expect(r.result.outcome).toBe('completed');
@@ -104,6 +104,10 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
     expect(await fly(FINE.EUROPA)).toEqual({ digest: FINE.EUROPA_DIGEST, full: FINE.EUROPA_FULL });
     expect(await fly(FINE.IO_ESCAPE)).toEqual({ digest: FINE.IO_ESCAPE_DIGEST, full: FINE.IO_ESCAPE_FULL });
     expect((await fly(FINE.EUROPA, 5)).digest).not.toBe(FINE.EUROPA_DIGEST);
+    for (const [name, p] of Object.entries(FINE.PLANETS)) {
+      expect(await fly(p.plan), name).toEqual({ digest: p.digest, full: p.full });
+      expect((await fly(p.plan, 5)).digest, name).not.toBe(p.digest);
+    }
     const old = await fly(FINE.LOW, 5);
     expect(old.digest).not.toBe(FINE.LOW_DIGEST);
     // And back: the field follows the plan, whatever flew before it.

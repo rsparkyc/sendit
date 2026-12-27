@@ -238,6 +238,8 @@ fn the_fields_end() {
             assert!(t[1].0 <= t[0].0 && t[1].1 <= t[0].1, "{planet}");
         }
         let end = s.tapers[0].1;
+        // Well short of any other planet: where far bodies pull together, only the field of the planet at hand is looked at.
+        assert!(end < 1e9, "{planet}");
         let mut f = FineField::new(&s);
         let gm = w.gm[w.body(planet)];
         let mut at = |r: f64| {

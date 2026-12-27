@@ -4,7 +4,8 @@
  * for three days, with a burn half way: the whole field, and the first degrees fading out. ECCENTRIC goes from 80 km to
  * 9000 km and back, through every fade. EUROPA and IO_ESCAPE are for the shapes of Jupiter's large moons
  * (core/src/galilean.rs): three days 100 km over Europa, with a burn, and ten days from low over Io out among the
- * moons, through where their fields fade. An addition: the digests of models 2 to 5 stay as they were recorded.
+ * moons, through where their fields fade. PLANETS are low orbits of the planets with finer gravity (docs/planet-gravity.md),
+ * three days each, with a burn. An addition: the digests of models 2 to 5 stay as they were recorded.
  *
  * Recorded on V8 (Node) with the Rust core; src/app/core-engine.test.ts checks it there (scalar and SIMD modules, x86 and
  * Arm), and check.html (src/check/core-worker.ts, e2e/determinism.e2e.ts) in each browser engine.
@@ -34,3 +35,16 @@ export const EUROPA_DIGEST = 'bbcb1ac8bf5f6ffc';
 export const EUROPA_FULL = 'b7ad54473a3fc2f0875e411ec33173d237f5a45eb283afdea32593153ab23330';
 export const IO_ESCAPE_DIGEST = '2660d4d75354260c';
 export const IO_ESCAPE_FULL = '21153e14d9b6066d876fb32be365477e326d2d242548f2d29e547ebc557e8896';
+/** Circular, 300 km over the Earth and Venus, 200 km over Mars and Mercury. */
+const PLANET = {
+  earth: orbit(6_678_137, 7726, nudge('earth'), 3 * 86_400, 'earth'),
+  venus: orbit(6_351_800, 7151.5, nudge('venus'), 3 * 86_400, 'venus'),
+  mars: orbit(3_596_000, 3451.1, nudge('mars'), 3 * 86_400, 'mars'),
+  mercury: orbit(2_640_000, 2888.8, nudge('mercury'), 3 * 86_400, 'mercury'),
+};
+export const PLANETS: Record<keyof typeof PLANET, { plan: typeof LOW; digest: string; full: string }> = {
+  earth: { plan: PLANET.earth, digest: 'EARTH_D', full: 'EARTH_F' },
+  venus: { plan: PLANET.venus, digest: 'VENUS_D', full: 'VENUS_F' },
+  mars: { plan: PLANET.mars, digest: 'MARS_D', full: 'MARS_F' },
+  mercury: { plan: PLANET.mercury, digest: 'MERCURY_D', full: 'MERCURY_F' },
+};
