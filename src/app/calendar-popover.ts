@@ -1,12 +1,12 @@
 /**
- * The calendar a time field opens (time-field.ts): a month of days, with the month and the year to choose over it. One
- * at a time, in the page's top layer, so no window clips it; it stands under its field, or over it where there is more
- * room, and always on the screen. A day closes it; so do Escape and a press anywhere else.
+ * The calendar a time field opens (time-field.ts): a month of days, with the month and the year to choose over it, in a
+ * popover (popover.ts). A day closes it.
  *
  * Keys in the days: arrows by a day and a week, Home / End the ends of the week, Page Up / Down by a month (with Shift
  * a year), Enter or Space takes the day.
  */
 import { el } from './dom';
+import { closePopover, showPopover } from './popover';
 import { daysInMonth } from './time-parts';
 
 interface Day {
@@ -28,11 +28,6 @@ export interface CalendarOptions {
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const GAP = 4;
-
-let close: ((refocus: boolean) => void) | null = null;
-let openedBy: HTMLElement | null = null;
-
 const utc = (d: Day): Date => {
   const x = new Date(0);
   x.setUTCFullYear(d.year, d.month - 1, d.day);
@@ -43,9 +38,8 @@ const clampYear = (y: number) => Math.max(1, Math.min(9999, y));
 
 /** Open it, or close it if this button has it open. */
 export function openCalendar(o: CalendarOptions): void {
-  const again = openedBy === o.opener;
-  close?.(true);
-  if (again) return;
+  if (closePopover(o.opener)) return;
+  let shut: (refocus: boolean) => void = () => {};
 
   let at: Day = { year: clampYear(o.date.year), month: o.date.month, day: o.date.day };
   const btn = (text: string, label: string, f: () => void) => {
@@ -63,7 +57,6 @@ export function openCalendar(o: CalendarOptions): void {
     grid, el('div', { className: 'ui-cal-note', textContent: `Days in ${o.clock}` }));
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-label', `${o.title}: calendar`);
-  root.setAttribute('popover', 'manual');
 
   const go = (d: Day, focus: boolean) => {
     at = d;
@@ -128,11 +121,6 @@ export function openCalendar(o: CalendarOptions): void {
 
   root.addEventListener('keydown', (e) => {
     e.stopPropagation(); // the map's shortcuts and the window's Escape are not for here
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      shut(true);
-      return;
-    }
     if (e.target === year) {
       const n = { ArrowUp: 1, ArrowDown: -1 }[e.key];
       if (n) {
@@ -155,46 +143,7 @@ export function openCalendar(o: CalendarOptions): void {
   });
   for (const t of ['pointerdown', 'wheel'] as const) root.addEventListener(t, (e) => e.stopPropagation());
 
-  const place = () => {
-    const a = o.anchor.getBoundingClientRect();
-    const { offsetWidth: w, offsetHeight: h } = root;
-    const below = a.bottom + GAP + h <= window.innerHeight - GAP;
-    const top = below ? a.bottom + GAP : a.top - GAP - h;
-    root.style.top = `${Math.max(GAP, Math.min(window.innerHeight - h - GAP, top))}px`;
-    root.style.left = `${Math.max(GAP, Math.min(window.innerWidth - w - GAP, a.right - w))}px`;
-  };
-  const inside = (n: EventTarget | null) => n instanceof Node && (root.contains(n) || o.opener.contains(n));
-  const elsewhere = (e: Event) => { if (!inside(e.target)) shut(false); };
-  const left = (e: FocusEvent) => { if (e.relatedTarget && !inside(e.relatedTarget)) shut(false); };
-  // What it stands by was scrolled, or the page has another size: it goes along. (Bringing the button into view to press
-  // it is a scroll that is told of only after the press.)
-  const follow = (e: Event) => {
-    if (e.target instanceof Node && root.contains(e.target)) return;
-    if (o.anchor.checkVisibility()) place();
-    else shut(false);
-  };
-  const shut = (refocus: boolean) => {
-    if (close !== shut) return;
-    close = openedBy = null;
-    document.removeEventListener('pointerdown', elsewhere, true);
-    document.removeEventListener('scroll', follow, true);
-    window.removeEventListener('resize', follow);
-    root.removeEventListener('focusout', left);
-    o.opener.setAttribute('aria-expanded', 'false');
-    root.remove();
-    if (refocus && o.opener.isConnected) o.opener.focus({ preventScroll: true });
-  };
-  close = shut;
-  openedBy = o.opener;
-  o.opener.setAttribute('aria-expanded', 'true');
   draw();
-  // (In a full-screen part of the page only what is in it shows.)
-  (document.fullscreenElement ?? document.body).append(root);
-  root.showPopover?.();
-  place();
-  document.addEventListener('pointerdown', elsewhere, true);
-  document.addEventListener('scroll', follow, true);
-  window.addEventListener('resize', follow);
-  root.addEventListener('focusout', left);
+  shut = showPopover({ root, anchor: o.anchor, opener: o.opener });
   grid.querySelector<HTMLElement>('[tabindex="0"]')?.focus({ preventScroll: true });
 }
