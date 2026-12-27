@@ -159,6 +159,8 @@ four. 70 and 83° also stay up at all four, 23° at three; most others hit. Unde
 
 ## Cost
 
+These were taken while the degree was chosen, before the work in "Making it fast", which has the times that ship.
+
 **One field evaluation**, native, ns (median of 9 × 20,000 points). `gravity.rs` is the core's general recursion (degree 4: its unrolled path);
 `fine_field.rs` the new one, as it was in the sweeps. They agree to 2e-17 of GM/r² at every degree here.
 
@@ -207,7 +209,7 @@ The verifier line scales the 12.5 s measured on the deployed Lambda by the ratio
 
 ### On the verifier
 
-Measured on a real arm64 Lambda at the verifier's 1769 MB (a temporary function, December 2026): all 21 chunks of the longest span cold, then a plan that uses all
+Before "Making it fast" (now 26.1 s at worst). Measured on a real arm64 Lambda at the verifier's 1769 MB (a temporary function, December 2026): all 21 chunks of the longest span cold, then a plan that uses all
 100,000 steps. The limit was 40 s, of the function's 45 s timeout. Environments come on hosts of two speeds; most were the slow kind.
 
 | Flight, 100,000 steps | Slow host | Fast host |
@@ -235,20 +237,94 @@ the Moon is 12 days.
 
 ### In the page
 
-A node dragged in a 100 km orbit, production builds of model 5 and model 6 in Chromium on the M2 Max (load 4 to 7), pointer moving for some 12 s:
+A node dragged in a 100 km orbit, production builds in Chromium on the M2 Max (load 6 to 13), pointer moving for some 12 s, median of three. "First" is model 6
+before "Making it fast"; "20" is the experiment with a coarser preview, off by default.
 
-| | Model 5, 4 days | Model 6, 4 days | Model 5, 30 days | Model 6, 30 days |
+| | Model 5 | Model 6, first | Model 6 | with ?preview=20 |
 |---|---|---|---|---|
-| Steps of the whole flight | 623 | 2,728 | 4,617 | 20,492 |
-| Frame time, median / 95 %, ms | 26 / 40 | 32 / 41 | 24–30 / 54 | 17 / 25 |
-| Days flown live while the pointer moves, median | 4 (all) | 2.3 | 27 | 2.1 |
-| Whole path once the pointer rests, ms | 15 | 50–230 | 10 | 1,750 |
-| Scored replay after the release, ms | 115 | 595 | 450 | 2,680 |
-| Points sent to the page, most | 7,500 | 12,000 | 13,900 | 12,800 |
+| **4 days:** steps of the whole flight | 623 | 2,728 | 2,727 | 2,727 |
+| Frame time, median / 95 %, ms | 26 / 41 | 31 / 43 | 31 / 42 | 24 / 34 |
+| Days flown live while the pointer moves, median | 4 (all) | 2.2 | 4 (all) | 4 (all) |
+| Whole path once the pointer rests, ms | 14 | 119 | 13 | 13 |
+| Scored replay after the release, ms | 113 | 613 | 256 | 258 |
+| **30 days:** steps of the whole flight | 4,617 | 20,492 | 20,492 | 20,492 |
+| Frame time, median / 95 %, ms | 46 / 55 | 17 / 26 | 25 / 32 | 23 / 44 |
+| Days flown live while the pointer moves, median | 27.8 | 2.0 | 6.3 | 27.0 |
+| Whole path once the pointer rests, ms | 10 | 1,665 | 553 | 13 |
+| Scored replay after the release, ms | 445 | 2,697 | 759 | 759 |
+| Points sent to the page, most | 13,900 | 12,700 | 12,600 | 12,600 |
 
 While the pointer moves, the revolutions past the live part stay as the edit before drew them, as in any long flight. The path a drag has drawn stays until
-the scored replay is there. Points past the cap are left out where the pull has hardly turned (`ahead.ts` `thinSamples`); without that a month sends 41,000. The SIMD module would take 23 % off the
-flight's time (94 instead of 122 µs a step); the site serves the scalar one.
+the scored replay is there. Points past the cap are left out where the pull has hardly turned (`ahead.ts` `thinSamples`); without that a month sends 41,000.
+
+## Making it fast
+
+Where a step of the scored replay went, native, 100 km up, µs per accepted step:
+
+| | Integration | Dense output | Events | Samples, digest | All |
+|---|---|---|---|---|---|
+| Model 5, before | 8.6 | 2.6 | 31.3 | 0.3 | 42.8 |
+| Model 6, before | 33.8 | 7.5 | 30.1 | 0.1 | 71.5 |
+| Model 6 now (points at the ends of steps) | 22.6 | only where needed | 3.5 | | 26.1 |
+
+What was done, and a month 100 km up in V8 (replay, ms; Node, load 3 to 7):
+
+| | Model 5 | Model 6, scalar | Model 6, SIMD |
+|---|---|---|---|
+| Before | 300 | 2,470 | 1,902 |
+| Event search looks inside a step only at bodies whose distance may turn there (every model, same bits) | 106 | 1,584 | 1,035 |
+| The site serves the SIMD module (#284) | 104 | | 1,035 |
+| Field: recursion with one coefficient, no taper where none is due | 104 | 1,559 | 892 |
+| Far bodies pull together within 20 radii of the Moon (fits over 3 h) | 103 | 1,303 | 663 |
+| No dense output where nothing happens; the page draws by the steps' ends | 103 | 1,115 | 573 |
+
+The last three are model 6 only. They change its results by rounding: at tolerance 2e-12, 8 orbits from 30 to 2,000 km end within 0.007 km of the older code after
+1 day, 0.09 after 7 and 0.8 after 30. At 1e-10 the error against 2e-12 is what it was, and in some orbits above the 12 km given in "Set-up":
+
+| Orbit (altitude, inclination) | Before: 1 / 7 / 30 days, km | Now |
+|---|---|---|
+| 30 km, 90° | 0.002 / 0.12 / 2.5 | 0.000 / 0.02 / 1.4 |
+| 60 km, 0° | 0.015 / 0.37 / 4.3 | 0.007 / 0.25 / 3.0 |
+| 100 km, 60° | 0.008 / 0.11 / 4.2 | 0.003 / 0.33 / 4.5 |
+| 100 km, 90° | 0.002 / 0.44 / 7.1 | 0.004 / 0.51 / 7.7 |
+| 100 km, 150° | 0.022 / 0.58 / 7.3 | 0.017 / 0.52 / 5.6 |
+| 300 km, 20° | 0.029 / 2.6 / 23 | 0.043 / 2.3 / 19 |
+| 500 km, 45° | 0.024 / 2.8 / 39 | 0.023 / 1.8 / 31 |
+| 2,000 km, 70° | 0.002 / 0.04 / 1.1 | 0.000 / 0.07 / 1.4 |
+
+**The verifier**, as measured above (temporary function, December 2026, slow hosts, chunks included): **26.1 s in the costliest of eight flights** (200 × 200 km, 150°, 1e-7), 23.3 s at
+200 km, 60°, 1e-10, and 21 s around the Earth. A search of 240 orbits on the Mac chose them.
+
+**Tried and left out**
+
+- *A step-size controller that rejects less.* Some 15 % of the steps are rejected. Lower safety factors, PI control and gentler exponents reject almost none, but take
+  shorter steps: evaluations a day go from −5 to +32 %, mostly up.
+- *Gauss–Jackson, prototype only* (order 9 to 11, fixed step, one full evaluation a step, the corrector repeating only the central pull):
+
+  | Orbit | DOP853 at 1e-10: evaluations a day, ms a month, km at 30 days | Gauss–Jackson 11, 27 s |
+  |---|---|---|
+  | 30 km, 90° | 12,142, 591, 1.4 | 3,199, 214, 1.5 |
+  | 100 km, 60° | 9,958, 476, 4.5 | 3,199, 213, 1.3 |
+  | 300 km, 20° | 3,542, 169, 19 | 1,439, 99, 0.2 (order 9, 60 s) |
+  | 500 km, 45° | 1,769, 87, 31 | 1,439, 101, 2.3 (order 9, 60 s) |
+
+  Over twice as fast below 150 km, and more accurate. But the step was chosen by hand for near-circular coasts: 45 s is too long at 30 km (100 km off after a month). It would need a rule for the step,
+  eccentric orbits, a start after every burn, its history in the snapshots a drag resumes from, and dense output. That is an integrator of its own, so it is not here.
+- *An interpolated field.* About 14 MB and a second to fill at the start, for a C2 field: not tried.
+
+**A coarser preview, off by default.** `?preview=20` in the page's address flies drag previews with the Moon's field to degree 20 (`?preview=20,1e-9` also at that tolerance). The scored replay,
+always the whole field, replaces it; nothing is scored or saved from a preview. How far the picture moves then, in 7 orbits from 60 to 200 km, with the camera 9,000 km away and 1,000 pixels of map height
+(1 pixel is 8.4 km). "Line" is the last orbit drawn, "craft" where the craft is on it at the end:
+
+| Preview | Month at 100 km, ms | Line, 4 days | Line, 30 days | Craft, 4 days | Craft, 30 days |
+|---|---|---|---|---|---|
+| Whole field | 504 | 0 | 0 | 0 | 0 |
+| Degree 30 | 196 | ≤ 1.8 km, 0.2 px | ≤ 6.8 km, 0.8 px | ≤ 5 km, 0.6 px | ≤ 42 km, 5 px |
+| Degree 20 | 91 | ≤ 2.3 km, 0.3 px | ≤ 12.4 km, 1.5 px | ≤ 6 km, 0.7 px | ≤ 88 km, 10 px |
+| Degree 20, 1e-9 | 68 | ≤ 2.2 km, 0.3 px | ≤ 12.3 km, 1.5 px | ≤ 6 km, 0.7 px | ≤ 105 km, 13 px |
+| Degree 16 | 62 | ≤ 3.5 km, 0.4 px | ≤ 10 km, 1.2 px | ≤ 10 km, 1.2 px | ≤ 152 km, 18 px |
+
+At 1e-8 the craft is 1,800 km off after a month: too loose.
 
 ## Degree falling with altitude
 

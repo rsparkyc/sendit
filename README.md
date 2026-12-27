@@ -65,6 +65,8 @@ Uranus rotates retrograde, so only its even zonals are used.
 - **The Moon's higher degrees** each have a taper of their own by the same rule: degree 8 ends 12,300 km up,
   degree 50 1,360 km up (`fine_field.rs`, `core/data/lunar-gravity.txt`). Low lunar orbits decay as real ones do, and the
   known frozen inclinations hold: `docs/lunar-gravity.md` has the measurements. Plans of models 3 to 5 fly the older field, to degree 4.
+  Within 20 lunar radii model 6 takes every body but the Sun, the Earth and the Moon together, as their pull on the Moon's center
+  plus its gradient (`spacecraft.rs` `FarPull`): under 6e-12 m/s² from taking them one by one.
 
 Left out on purpose:
 
@@ -1046,8 +1048,8 @@ integrator steps (100 000; over it the plan is refused as `replay-limit` and tha
 and the plan layer's span limits (a rule-conforming flight needs at most about 21 ephemeris
 chunks). Its chunk cache keeps at most `MAX_CHUNKS` (160) built chunks, least recently used
 evicted first (they rebuild bit-identically from the checkpoints). Measured worst case, on
-a function like the deployed one: about 39 s (all 21 chunks of jupiter-saturn's span cold, 15 s, plus a
-full step budget low over the Moon, 24 s; `docs/lunar-gravity.md`), so every bounded verdict finishes inside its 45 s timeout.
+a function like the deployed one: about 26 s (all 21 chunks of jupiter-saturn's span cold, 15 s, plus a
+full step budget low over the Moon, 11 s; `docs/lunar-gravity.md`), so every bounded verdict finishes inside its 45 s timeout.
 `REPLAY_BUDGET_MS` (45 s; the former 30 s wall-clock replay budget) is now only how long
 `submit` waits for an answer: if `verify` stalls or fails, the reply is a retryable
 `replay-timeout` (503) and nothing is cached. The function URLs of `submit` and
@@ -1506,7 +1508,7 @@ orbits wander and many decay within weeks or months, as real ones did; some incl
 - **Players' plans.** A save or link of model 5 becomes one of model 6 with its clock, seeds and flown burns; if the flight had begun, a notice says that its path near
   the Moon may have moved. A flight that now ends in an impact behind its clock is over, and can be rewound to before it (`flight.ts` `openPlan`). Models 3
   and 4 open at their start, as before.
-- **Leaderboard.** Only model 6 is accepted. The verifier's worst case goes from about 28 s to about 39 s of its 45 s ("Verifier" above).
+- **Leaderboard.** Only model 6 is accepted. The verifier's worst case is about 26 s of its 45 s (it was 28 s) ("Verifier" above).
 - **Frozen fixtures** of earlier releases are unchanged. The `-six-sites` ones are now checked on their own release's missions
   (`core/fixtures/frozen/mission-data-six-sites.json`, `src/fixtures/release-six-sites.ts`). New beside them: `engine-full-model6.json`, `lambda-parity-model6.json`,
   `src/fixtures/core-check-model6.json` and `model6-replay.ts`.
