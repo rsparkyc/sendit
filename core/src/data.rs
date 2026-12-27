@@ -7,6 +7,7 @@ use crate::cheb::ChebEphemeris;
 use crate::chunk::{decode_checkpoint_asset, initial_checkpoint, ChunkBuilder};
 use crate::fine_field::{FineField, FineSpec, FineTerm};
 use crate::fixture::World;
+use crate::orientation::{BodyFrame, PrimeMeridianKind, POLE_NODE_SPACING};
 use crate::spacecraft::{FarSpec, ForceModel};
 
 pub const WORLD_TXT: &str = include_str!("../data/world.txt");
@@ -23,14 +24,19 @@ pub fn world() -> World {
 /// The file: comments (#), "radius <m>", "unit <n>", then per degree "n r_in r_out C(n,0) C(n,1) S(n,1) C(n,2) ...", the
 /// taper's radii in m and the fully normalized coefficients in units of 1/n.
 pub fn lunar_gravity(j2: f64) -> FineSpec {
-    let mut l = LUNAR_GRAVITY_TXT.lines().filter(|l| !l.starts_with('#'));
-    let mut head = |k: &str| -> f64 { l.next().and_then(|x| x.strip_prefix(k)).and_then(|x| x.trim().parse().ok()).unwrap_or_else(|| panic!("lunar-gravity.txt: no {k}")) };
+    gravity(LUNAR_GRAVITY_TXT, j2)
+}
+
+/// A finer field from its file, less the J2 (`j2`) that the force model flies on its own.
+pub fn gravity(text: &str, j2: f64) -> FineSpec {
+    let mut l = text.lines().filter(|l| !l.starts_with('#'));
+    let mut head = |k: &str| -> f64 { l.next().and_then(|x| x.strip_prefix(k)).and_then(|x| x.trim().parse().ok()).unwrap_or_else(|| panic!("gravity file: no {k}")) };
     let (radius, unit) = (head("radius"), head("unit"));
     let (mut terms, mut tapers) = (Vec::new(), Vec::new());
     for (i, x) in l.enumerate() {
-        let v: Vec<i64> = x.split(' ').map(|x| x.parse().expect("lunar-gravity.txt: not a whole number")).collect();
+        let v: Vec<i64> = x.split(' ').map(|x| x.parse().expect("gravity file: not a whole number")).collect();
         let n = i as u32 + 2;
-        assert!(v[0] == n as i64 && v.len() == 2 * n as usize + 4, "lunar-gravity.txt: degree {n}");
+        assert!(v[0] == n as i64 && v.len() == 2 * n as usize + 4, "gravity file: degree {n}");
         tapers.push((v[1] as f64, v[2] as f64));
         for m in 0..=n {
             let k = 2 * m as usize + 2;
@@ -44,13 +50,13 @@ pub fn lunar_gravity(j2: f64) -> FineSpec {
 
 /// Where physics model 6 takes the far bodies together (spacecraft.rs FarPull): around the Moon, and around every planet, whose
 /// moons, big ones too, stay on their own.
-fn far_places(world: &World, moon_radius: f64) -> Vec<FarSpec> {
+fn far_places(world: &World) -> Vec<FarSpec> {
     let l = &world.layout;
     let system = |p: usize| match l.sys_planet.iter().position(|&x| x == p) {
         Some(s) => std::iter::once(p).chain(l.sys_moons[l.sys_start[s]..l.sys_start[s + 1]].iter().copied()).collect(),
         None => vec![p],
     };
-    let mut places = vec![FarSpec { center: world.body("moon"), system: system(world.body("earth")), reach: 20.0 * moon_radius, span: 10800.0 }];
+    let mut places = vec![FarSpec { center: world.body("moon"), system: system(world.body("earth")), reach: 20.0 * 1738e3, span: 10800.0 }];
     places.extend(FAR_REACH.iter().map(|&(id, reach)| {
         let center = world.body(id);
         FarSpec { center, system: system(center), reach, span: 86400.0 }
@@ -76,6 +82,13 @@ const FAR_REACH: [(&str, f64); 9] = [
 /// checkpoint asset's checkpoints when `asset` is given), and the spacecraft
 /// force model, of a world.
 pub fn ephemeris(world: &World, asset: Option<&[u8]>, expected_version: Option<&str>) -> Result<(ChebEphemeris, ForceModel), String> {
+    ephemeris_with(world, asset, expected_version, &FINE_FILES)
+}
+
+/// The finer fields: a body, its file.
+pub const FINE_FILES: [(&str, &str); 1] = [("moon", LUNAR_GRAVITY_TXT)];
+
+pub fn ephemeris_with(world: &World, asset: Option<&[u8]>, expected_version: Option<&str>, files: &[(&str, &str)]) -> Result<(ChebEphemeris, ForceModel), String> {
     let mut eph = ChebEphemeris::new(world.layout.clone(), world.gm.clone(), world.t0);
     let mut b = ChunkBuilder::new(world.layout.clone(), world.gm.clone(), world.nbody.clone(), world.t0, initial_checkpoint(&world.initial));
     if let Some(bytes) = asset {
@@ -94,9 +107,11 @@ pub fn ephemeris(world: &World, asset: Option<&[u8]>, expected_version: Option<&
     }
     eph.builder = Some(b);
     let mut fm = ForceModel::new(&world.gm, &world.fields, world.relativity);
-    let moon = world.body("moon");
-    let fine = FineField::new(&lunar_gravity(world.fields[moon].as_ref().expect("the Moon has a field").j2));
-    let far = far_places(world, fine.radius());
-    fm.set_fine(moon, fine, far);
+    for (id, text) in files {
+        let i = world.body(id);
+        let (j2, meridian) = world.fields[i].as_ref().map_or((0.0, PrimeMeridianKind::Iau), |f| (f.j2, f.prime_meridian));
+        fm.set_fine(i, FineField::new(&gravity(text, j2)), BodyFrame::new(world.model(id).clone(), meridian, POLE_NODE_SPACING));
+    }
+    fm.set_far(far_places(world));
     Ok((eph, fm))
 }

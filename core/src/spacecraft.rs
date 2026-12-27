@@ -154,12 +154,40 @@ pub struct ForceModel {
     z_to2: Vec<f64>,
     z_ti: Vec<f64>,
     z_tw: Vec<f64>,
-    /// Index into z_body of the body with a finer field, and that field: physics model 6 flies it in place of the
-    /// body's terms above J2.
-    fine: Option<(usize, FineField)>,
+    /// Physics model 6: the finer fields, and per z_body the index of its own, flown in place of its terms above J2.
+    fine: Vec<Fine>,
+    z_fine: Vec<Option<usize>>,
     fine_on: bool,
     /// Where physics model 6 takes the far bodies together: at most one holds a craft at a time.
     far: Vec<FarPull>,
+}
+
+/// A body with a finer field, and its body-fixed frame.
+struct Fine {
+    body: usize,
+    gm: f64,
+    /// The body has no older field: this one holds J2 as well, and ends where its tapers do.
+    alone: bool,
+    field: FineField,
+    frame: BodyFrame,
+    /// The frame at time mat_t (bits).
+    mat: [f64; 9],
+    mat_t: u64,
+}
+
+impl Fine {
+    /// Adds the field's pull at the offset (rx, ry, rz), within its reach. `pole`: the body's at t, where it is at hand.
+    #[inline]
+    fn add(&mut self, t: f64, r: [f64; 3], pole: Option<[f64; 3]>, out: &mut [f64; 3]) {
+        if self.mat_t != t.to_bits() {
+            match pole {
+                Some([px, py, pz]) => self.frame.matrix_with_pole(t, px, py, pz, &mut self.mat),
+                None => self.frame.at(t, &mut self.mat),
+            }
+            self.mat_t = t.to_bits();
+        }
+        self.field.add_icrf(self.gm, r[0], r[1], r[2], &self.mat, out);
+    }
 }
 
 /// Physics model 6, within `reach2` of a planet or the Moon (the center): the Sun and the center's own system pull on the craft one by
@@ -257,7 +285,7 @@ impl ForceModel {
             rel_body: relativity,
             z_body: vec![], z_pole: vec![], z_tabs: vec![], z_tab_off: vec![], z_series: vec![], z_f2: vec![], z_f4: vec![],
             z_field: vec![], z_frame: vec![], z_kind: vec![], z_ti2: vec![], z_to2: vec![], z_ti: vec![], z_tw: vec![],
-            fine: None, fine_on: false, far: vec![],
+            fine: vec![], z_fine: vec![], fine_on: false, far: vec![],
         };
         for (i, ob) in fields.iter().enumerate() {
             let Some(ob) = ob else { continue };
@@ -301,16 +329,23 @@ impl ForceModel {
                 m.z_frame.push(None);
             }
         }
+        m.z_fine = vec![None; m.z_body.len()];
         m
     }
 
-    /// Give `body` a finer field, flown once `fly_model` asks for it. It has to end where the body's own terms above
-    /// J2 do, and to be in the same body-fixed frame. `far`: where the far bodies pull together from then on; none may overlap.
-    pub fn set_fine(&mut self, body: usize, field: FineField, far: Vec<FarSpec>) {
-        let q = self.z_body.iter().position(|&b| b == body).expect("a finer field needs a body with a field");
-        assert!(self.z_kind[q] == 2 && field.reach2() == self.z_to2[q], "body {body}: the finer field must end where the older one does");
+    /// Give `body` a finer field, flown once `fly_model` asks for it: in place of its older terms above J2 if it has a
+    /// field, else as its only one.
+    pub fn set_fine(&mut self, body: usize, field: FineField, frame: BodyFrame) {
+        let q = self.z_body.iter().position(|&b| b == body);
+        if let Some(q) = q {
+            self.z_fine[q] = Some(self.fine.len());
+        }
+        self.fine.push(Fine { body, gm: self.gm[body], alone: q.is_none(), field, frame, mat: [0.0; 9], mat_t: NAN_BITS });
+    }
+
+    /// Where the far bodies pull together, once `fly_model` asks for it. None may overlap.
+    pub fn set_far(&mut self, far: Vec<FarSpec>) {
         self.far = far.into_iter().map(FarPull::new).collect();
-        self.fine = Some((q, field));
     }
 
     /// The terms above J2 of field q's body at the offset (rx, ry, rz): closed ones go to `a`, series to `field`. The
@@ -318,6 +353,14 @@ impl ForceModel {
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]
     fn add_above_j2(&mut self, q: usize, t: f64, rx: f64, ry: f64, rz: f64, r2: f64, sp: f64, mat: &mut [f64], mat_t: &mut u64, a: &mut [f64; 3], field: &mut [f64; 3]) {
+        if let (true, Some(i)) = (self.fine_on, self.z_fine[q]) {
+            let fine = &mut self.fine[i];
+            if r2 < fine.field.reach2() {
+                let pole = [self.z_pole[3 * q], self.z_pole[3 * q + 1], self.z_pole[3 * q + 2]];
+                fine.add(t, [rx, ry, rz], Some(pole), field);
+            }
+            return;
+        }
         let kind = self.z_kind[q];
         if kind == 0 || r2 >= self.z_to2[q] {
             return;
@@ -346,10 +389,23 @@ impl ForceModel {
                 self.z_frame[q].as_mut().unwrap().matrix_with_pole(t, px, py, pz, mat);
                 *mat_t = t.to_bits();
             }
-            match &mut self.fine {
-                // Each of its degrees has its own taper; w is the older field's.
-                Some((at, fine)) if self.fine_on && *at == q => fine.add_icrf(gm, rx, ry, rz, mat, field),
-                _ => self.z_field[q].as_mut().unwrap().add_icrf(gm, rx, ry, rz, mat, field, w),
+            self.z_field[q].as_mut().unwrap().add_icrf(gm, rx, ry, rz, mat, field, w);
+        }
+    }
+
+    /// The finer fields of bodies that have no older one; `among`: only of those FarPull `among` takes one by one. `bp`: positions at t.
+    #[inline]
+    fn add_alone(&mut self, t: f64, x: f64, y: f64, z: f64, bp: &[f64], among: Option<usize>, field: &mut [f64; 3]) {
+        if !self.fine_on {
+            return;
+        }
+        for f in self.fine.iter_mut().filter(|f| f.alone) {
+            if among.is_some_and(|n| !self.far[n].ones.contains(&f.body)) {
+                continue;
+            }
+            let r = [x - bp[3 * f.body], y - bp[3 * f.body + 1], z - bp[3 * f.body + 2]];
+            if r[0] * r[0] + r[1] * r[1] + r[2] * r[2] < f.field.reach2() {
+                f.add(t, r, None, field);
             }
         }
     }
@@ -357,16 +413,16 @@ impl ForceModel {
     /// The forces of a physics model: its plans fly with them from here on (until the next call).
     pub fn fly_model(&mut self, model: u32) {
         self.fine_on = model >= FINE_FIELD_MODEL;
-        if let Some((_, f)) = &mut self.fine {
-            f.upto = f.degree;
+        for f in &mut self.fine {
+            f.field.upto = f.field.degree;
         }
-        assert!(!self.fine_on || self.fine.is_some(), "physics model {model} needs the finer lunar field (data.rs ephemeris)");
+        assert!(!self.fine_on || !self.fine.is_empty(), "physics model {model} needs the finer fields (data.rs ephemeris)");
     }
 
-    /// Leave out the finer field's degrees above `degree` until the next fly_model.
+    /// Leave out the finer fields' degrees above `degree` until the next fly_model.
     pub fn fine_upto(&mut self, degree: usize) {
-        if let Some((_, f)) = &mut self.fine {
-            f.upto = f.degree.min(degree.max(2));
+        for f in &mut self.fine {
+            f.field.upto = f.field.degree.min(degree.max(2));
         }
     }
 
@@ -637,6 +693,7 @@ impl<'a, E: Ephemeris> Deriv<'a, E> {
             add_j2(fm.z_f2[q], rx, ry, rz, p, r2, sp, &mut a);
             fm.add_above_j2(q, t, rx, ry, rz, r2, sp, &mut self.z_mat[9 * q..9 * q + 9], &mut self.z_mat_t[q], &mut a, &mut field_acc);
         }
+        fm.add_alone(t, x, y, z, bp, None, &mut field_acc);
         for j in 0..3 {
             a[j] += field_acc[j];
         }
@@ -671,6 +728,7 @@ impl<'a, E: Ephemeris> Deriv<'a, E> {
                 fm.add_above_j2(q, t, rx, ry, rz, r2, sp, &mut self.z_mat[9 * q..9 * q + 9], &mut self.z_mat_t[q], &mut a, &mut field_acc);
             }
         }
+        fm.add_alone(t, x, y, z, bp, Some(n), &mut field_acc);
         let far = &fm.far[n];
         let c = &bp[3 * far.center..][..3];
         let far = far.at(slot, t, [x - c[0], y - c[1], z - c[2]]);
