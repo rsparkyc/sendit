@@ -19,8 +19,8 @@ export interface TimeView {
   precision: Precision;
 }
 
-export interface ShownPart {
-  part: TimePart;
+export interface ShownPart<P extends string = TimePart> {
+  part: P;
   from: number;
   to: number;
 }
@@ -78,13 +78,13 @@ export function showTime(t: number, ep: number, v: TimeView): ShownTime {
 }
 
 /** The part at (or nearest to) a place in the text. */
-export function partAt(parts: readonly ShownPart[], at: number): TimePart {
-  const away = (p: ShownPart) => Math.max(p.from - at, at - p.to, 0);
+export function partAt<P extends string>(parts: readonly ShownPart<P>[], at: number): P {
+  const away = (p: ShownPart<P>) => Math.max(p.from - at, at - p.to, 0);
   return parts.reduce((a, b) => (away(b) < away(a) ? b : a)).part;
 }
 
 /** The part picked, or the largest one there is when this clock does not show it (T+ has no months). */
-export const partIn = (parts: readonly ShownPart[], picked: TimePart): ShownPart => parts.find((p) => p.part === picked) ?? parts[0];
+export const partIn = <P extends string>(parts: readonly ShownPart<P>[], picked: P): ShownPart<P> => parts.find((p) => p.part === picked) ?? parts[0];
 
 /** t with `n` more of one part, carried over: by the clock shown, months and years by the calendar. */
 export function stepPart(t: number, ep: number, v: TimeView, part: TimePart, n: number): number {
