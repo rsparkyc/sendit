@@ -35,11 +35,6 @@ mod imp {
         pub fn sub(self, o: Self) -> Self {
             unsafe { F64x2(vsubq_f64(self.0, o.0)) }
         }
-        /// (self.hi, o.lo).
-        #[inline(always)]
-        pub fn hi_lo(self, o: Self) -> Self {
-            unsafe { F64x2(vextq_f64::<1>(self.0, o.0)) }
-        }
         #[inline(always)]
         pub fn lo(self) -> f64 {
             unsafe { vgetq_lane_f64::<0>(self.0) }
@@ -67,7 +62,8 @@ mod imp {
         }
         #[inline(always)]
         pub fn load(s: &[f64]) -> Self {
-            F64x2(f64x2(s[0], s[1]))
+            assert!(s.len() >= 2);
+            unsafe { F64x2(v128_load(s.as_ptr() as *const v128)) }
         }
         #[inline(always)]
         pub fn add(self, o: Self) -> Self {
@@ -80,11 +76,6 @@ mod imp {
         #[inline(always)]
         pub fn sub(self, o: Self) -> Self {
             F64x2(f64x2_sub(self.0, o.0))
-        }
-        /// (self.hi, o.lo).
-        #[inline(always)]
-        pub fn hi_lo(self, o: Self) -> Self {
-            F64x2(i64x2_shuffle::<1, 2>(self.0, o.0))
         }
         #[inline(always)]
         pub fn lo(self) -> f64 {
@@ -126,11 +117,6 @@ mod imp {
         #[inline(always)]
         pub fn sub(self, o: Self) -> Self {
             F64x2(self.0 - o.0, self.1 - o.1)
-        }
-        /// (self.hi, o.lo).
-        #[inline(always)]
-        pub fn hi_lo(self, o: Self) -> Self {
-            F64x2(self.1, o.0)
         }
         #[inline(always)]
         pub fn lo(self) -> f64 {
