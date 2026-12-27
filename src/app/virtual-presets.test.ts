@@ -43,9 +43,9 @@ describe('the drift', () => {
     expect(planesApart(orbitNormal(m.at(5e8 + 3 * DAY))!, now.normal)).toBeLessThan(1e-6);
   });
   it('choices as text and back', () => {
-    expect([choiceText('hour', 10.5), choiceText('hour', 24), choiceText('lon', -80.6)]).toEqual(['10:30', '00:00', '-80.6']);
-    expect([choiceOf('hour', '22:15'), choiceOf('hour', '6'), choiceOf('lon', '−30'), choiceOf('alt', '1,200')]).toEqual([22.25, 6, -30, 1200]);
-    for (const [k, x] of [['hour', '25:00'], ['hour', '10:75'], ['hour', ''], ['alt', 'x'], ['lon', '400'], ['inc', '0'], ['inc', '91']] as const) expect(choiceOf(k, x)).toBeNaN();
+    expect([choiceText(700), choiceText(-80.6)]).toEqual(['700', '-80.6']);
+    expect([choiceOf('lon', '−30'), choiceOf('alt', '1,200')]).toEqual([-30, 1200]);
+    for (const [k, x] of [['alt', ''], ['alt', 'x'], ['lon', '400'], ['inc', '0'], ['inc', '91']] as const) expect(choiceOf(k, x)).toBeNaN();
   });
 });
 

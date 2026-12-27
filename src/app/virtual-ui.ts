@@ -5,6 +5,7 @@ import { BODIES, bodyIndex } from './physics';
 import { button, foldNote } from './planner-widgets';
 import { span } from './readouts';
 import { VIRTUAL, withThe } from './target';
+import { TimeField } from './time-field';
 import { bodyRadius, distanceMode, fromCenter } from './units';
 import type { VirtualOrbitMap } from './virtual-map';
 import { choiceOf, choiceText, defaults, presetOrbit, presetsFor, type Choice, type Preset, type PresetPlace } from './virtual-presets';
@@ -26,6 +27,10 @@ export interface VirtualActions {
   viewStill(): void;
   /** Make this the virtual orbit and the target, ready to be shaped. */
   load(o: VirtualOrbit): void;
+  /** The virtual orbit, a step of a control along; `key`: those of one run are one to take back. */
+  tune(o: VirtualOrbit, key: string | null): void;
+  /** That control is held down or dragged. */
+  gesture(open: boolean): void;
   create(): void;
   remove(): void;
   /** A time of the flight, as the app shows times. */
@@ -35,6 +40,8 @@ export interface VirtualActions {
 }
 
 type Field = 'rp' | 'ra' | 'incDeg' | 'raanDeg' | 'argPeDeg' | 'nuDeg';
+
+interface Loaded { preset: Preset; values: Record<string, number>; orbit: VirtualOrbit | null }
 
 export class VirtualPanel {
   readonly root = el('div', { className: 'vo-panel' });
@@ -65,7 +72,13 @@ export class VirtualPanel {
   private readonly choices = el('div', { className: 'vo-choices' });
   private readonly wrong = el('p', { className: 'hint vo-low', hidden: true });
   /** The preset in place and its choices, until the orbit is changed in another way. */
-  private loaded: { preset: Preset; values: Record<string, number>; orbit: VirtualOrbit | null } | null = null;
+  private loaded: Loaded | null = null;
+  /** What each orbit was loaded as, for one that is put back. */
+  private readonly known = new WeakMap<VirtualOrbit, Loaded>();
+  /** The controls of the choices: each shows a value. */
+  private readonly controls = new Map<string, (x: number) => void>();
+  /** An orbit is being put in place that `loaded` does not know yet. */
+  private changing = false;
   private listed = '';
 
   constructor(private readonly orbit: VirtualOrbitMap, private readonly act: VirtualActions) {
@@ -114,11 +127,18 @@ export class VirtualPanel {
   }
 
   show(): void {
+    if (this.changing) return;
     const o = this.orbit.now(this.act.t()), on = !!o && this.act.target() === VIRTUAL;
     this.make.hidden = this.act.target() !== '';
     // (A body that is the target is compared with; the presets are for the virtual orbit.)
     this.presets.parentElement!.hidden = !on && this.act.target() !== '';
-    if (this.loaded && (!on || (this.loaded.orbit !== this.orbit.orbit && !this.follow()))) this.unload();
+    if (!on) {
+      if (this.loaded) this.unload();
+    } else if (this.loaded?.orbit !== this.orbit.orbit) {
+      const l = this.known.get(this.orbit.orbit!);
+      if (l) this.restore(l);
+      else if (this.loaded && !this.follow()) this.unload();
+    }
     this.list(this.key());
     this.make.textContent = o ? 'Virtual orbit' : 'New virtual orbit';
     this.body.hidden = !on;
@@ -229,17 +249,30 @@ export class VirtualPanel {
     const same = (['rp', 'ra', 'incDeg', 'raanDeg', 'argPeDeg', 'epoch'] as const).every((k) => a[k] === b[k]) && (a.nuDeg === b.nuDeg || slotOf(a) !== slotOf(b));
     const lon = l.preset.id === 'stationary' ? this.orbit.slot(t) : same && 'lon' in l.values ? loopLon(m, t, spinOf(bodyIndex(b.body), t)) : null;
     if (lon === null) {
-      if (same) this.loaded = { ...l, orbit: b };
+      if (same) this.keep({ ...l, orbit: b });
       return same;
     }
-    this.loaded = { ...l, orbit: this.orbit.orbit, values: { ...l.values, lon } };
-    const input = this.choices.querySelector<HTMLInputElement>('[data-choice="lon"]');
-    if (input && document.activeElement !== input) setValue(input, choiceText('lon', lon));
+    this.keep({ ...l, orbit: b, values: { ...l.values, lon } });
+    this.controls.get('lon')?.(lon);
     return true;
+  }
+
+  private keep(l: Loaded): void {
+    this.loaded = l;
+    if (l.orbit) this.known.set(l.orbit, l);
+  }
+
+  /** An orbit is back that was loaded as this. */
+  private restore(l: Loaded): void {
+    if (this.loaded?.preset.id !== l.preset.id) this.offer(l.preset);
+    this.loaded = l;
+    this.wrong.hidden = true;
+    for (const [k, x] of Object.entries(l.values)) this.controls.get(k)?.(x);
   }
 
   private unload(): void {
     this.loaded = null;
+    this.controls.clear();
     this.choices.replaceChildren();
     this.wrong.hidden = true;
     this.presets.value = '';
@@ -248,33 +281,64 @@ export class VirtualPanel {
   private pick(id: string): void {
     this.presets.blur(); // (Ctrl+Z is the orbit's again)
     const p = this.act.place(this.around()), preset = p && presetsFor(p).find((x) => x.id === id);
-    if (!p || !preset) return this.unload();
+    if (!p || !preset) {
+      if (this.orbit.orbit) this.known.delete(this.orbit.orbit);
+      return this.unload();
+    }
     const values = defaults(preset) as Record<string, number>;
     this.loaded = null;
+    this.changing = true;
     this.act.load(presetOrbit(p, id, values)!);
-    this.loaded = { preset, values, orbit: this.orbit.orbit };
-    this.choices.replaceChildren(el('p', { className: 'hint', textContent: `${preset.name}: ${preset.about}.` }), ...preset.choices.map((c) => {
-      const input = el('input', { className: 'ui-input', type: 'text', title: c.title, value: choiceText(c.key, c.value), dataset: { choice: c.key } });
-      input.onkeydown = (e) => { if (e.key === 'Enter') input.blur(); };
-      input.onchange = () => this.choose(c, input);
-      return el('label', { className: 'vo-row' }, el('span', { textContent: c.label }), input);
-    }));
+    this.changing = false;
+    this.offer(preset);
+    this.keep({ preset, values, orbit: this.orbit.orbit });
     this.wrong.hidden = true;
     this.show();
   }
 
-  /** The same preset with another choice. */
-  private choose(c: Choice, input: HTMLInputElement): void {
+  /** What there is to choose of a preset, at first as it is by itself. */
+  private offer(preset: Preset): void {
+    this.controls.clear();
+    this.choices.replaceChildren(el('p', { className: 'hint', textContent: `${preset.name}: ${preset.about}.` }), ...preset.choices.map((c) => {
+      const { key } = c;
+      if (key === 'hour') {
+        const f = new TimeField({
+          label: c.label, name: c.title, buttons: c.label, precision: 'clock', part: 'hour', inputClass: 'vo-hour',
+          local: 'Local solar time: at 12:00 the Sun is highest',
+          gesture: (open) => this.act.gesture(open),
+          set: (t, dir) => { this.choose(key, t / 3600, '', dir ? 'hour' : null); },
+        });
+        f.input.dataset.choice = key;
+        const show = (x: number) => f.setValue(3600 * x);
+        show(c.value);
+        this.controls.set(key, show);
+        return f.root;
+      }
+      const input = el('input', { className: 'ui-input', type: 'text', title: c.title, value: choiceText(c.value), dataset: { choice: key } });
+      input.onkeydown = (e) => { if (e.key === 'Enter') input.blur(); };
+      input.onchange = () => {
+        this.choose(key, choiceOf(key, input.value), input.value);
+        input.value = choiceText(this.loaded!.values[key]);
+      };
+      this.controls.set(key, (x) => { if (document.activeElement !== input) setValue(input, choiceText(x)); });
+      return el('label', { className: 'vo-row' }, el('span', { textContent: c.label }), input);
+    }));
+  }
+
+  /** The same preset with another choice, typed as `text`; `run`: a step, one of a run of them. */
+  private choose(k: Choice['key'], x: number, text: string, run?: string | null): void {
     const l = this.loaded, p = this.act.place(this.around());
     if (!l || !p) return;
-    const x = choiceOf(c.key, input.value), values = { ...l.values, [c.key]: x };
-    const o = Number.isFinite(x) ? presetOrbit(p, l.preset.id, values) : null;
+    const values = { ...l.values, [k]: x }, o = Number.isFinite(x) ? presetOrbit(p, l.preset.id, values) : null;
     this.wrong.hidden = !!o;
     if (o) {
-      this.act.load(o);
-      this.loaded = { ...l, values, orbit: this.orbit.orbit };
-    } else setText(this.wrong, Number.isFinite(x) ? `There is no such orbit at ${input.value}${c.key === 'alt' ? ' km' : c.key === 'hour' ? '' : '°'}.` : `Not a ${c.key === 'hour' ? 'time of day' : 'number that fits'}: ${input.value}`);
-    input.value = choiceText(c.key, this.loaded!.values[c.key]);
+      this.changing = true;
+      if (run === undefined) this.act.load(o);
+      else this.act.tune(o, run);
+      this.changing = false;
+      this.keep({ ...l, values, orbit: this.orbit.orbit });
+      this.controls.get(k)?.(x);
+    } else setText(this.wrong, Number.isFinite(x) ? `There is no such orbit at ${text}${k === 'alt' ? ' km' : '°'}.` : `Not a number that fits: ${text}`);
     this.show();
   }
 

@@ -4,13 +4,16 @@
  *
  * Times are seconds after `ep` (TDB s from J2000), as in timefmt.ts. A step moves the time itself, never the text: what
  * the text leaves out (a fraction of a second, the time of day behind a date) stays as it was.
+ *
+ * With precision `clock` it is a time of day on no date, s after midnight: it goes round at midnight, and `ep` and the
+ * app's clock have no part in it.
  */
 import { clockLabel, DAY, formatCalendar, moveLabel, splitLabel, tdbToCalendar, utcIsPredicted, type Calendar } from './time';
 import { dateScale, dayLabel, dayStart, parseTime, type TimeMode } from './timefmt';
 
 export type TimePart = 'year' | 'month' | 'day' | 'hour' | 'minute' | 'second' | 'tenth';
-/** The smallest part shown. */
-export type Precision = 'day' | 'second' | 'tenth';
+/** The smallest part shown; `clock`: a time of day alone, to the minute. */
+export type Precision = 'day' | 'second' | 'tenth' | 'clock';
 
 /** How a field shows its time: `met`: as T+ in that mode; else always a calendar date. */
 export interface TimeView {
@@ -28,8 +31,8 @@ export interface ShownPart {
 export interface ShownTime {
   text: string;
   parts: readonly ShownPart[];
-  /** The clock it is read on: TDB in place of UTC before 1972. */
-  clock: TimeMode;
+  /** The clock it is read on: TDB in place of UTC before 1972; `local`: a time of day, on whatever clock the field is about. */
+  clock: TimeMode | 'local';
   /** UTC beyond the leap seconds known today. */
   predicted: boolean;
 }
@@ -39,6 +42,7 @@ const SECONDS = { day: DAY, hour: 3600, minute: 60, second: 1, tenth: 0.1 } as c
 /** Years a date is stepped within: four digits. */
 const YEARS = [1, 9999] as const;
 
+const ofDay = (t: number): number => ((t % DAY) + DAY) % DAY;
 const isMet = (v: TimeView): boolean => v.met && v.mode === 'met';
 
 export function showTime(t: number, ep: number, v: TimeView): ShownTime {
@@ -51,6 +55,12 @@ export function showTime(t: number, ep: number, v: TimeView): ShownTime {
   };
   const two = (n: number) => String(n).padStart(2, '0');
   const tenths = v.precision === 'tenth';
+  if (v.precision === 'clock') {
+    const m = Math.round(ofDay(t) / 60) % 1440;
+    put('hour', two(Math.floor(m / 60)));
+    put('minute', two(m % 60), ':');
+    return { text, parts, clock: 'local', predicted: false };
+  }
   if (isMet(v)) {
     const n = Math.round(Math.abs(t) * (tenths ? 10 : 1));
     const s = tenths ? Math.floor(n / 10) : n;
@@ -88,6 +98,7 @@ export const partIn = (parts: readonly ShownPart[], picked: TimePart): ShownPart
 
 /** t with `n` more of one part, carried over: by the clock shown, months and years by the calendar. */
 export function stepPart(t: number, ep: number, v: TimeView, part: TimePart, n: number): number {
+  if (v.precision === 'clock') return ofDay(t + n * (part === 'hour' ? 3600 : 60));
   if (part === 'year' || part === 'month') {
     const c = shownDate(t, ep, v);
     const months = c.year * 12 + c.month - 1 + n * (part === 'year' ? 12 : 1);
@@ -119,6 +130,10 @@ export function toDate(t: number, ep: number, v: TimeView, year: number, month: 
 
 /** A typed or pasted time, or null when it is none that this field takes. A field for days takes the day of it. */
 export function readTime(text: string, ep: number, v: TimeView): number | null {
+  if (v.precision === 'clock') {
+    const m = /^(\d{1,2})(?::(\d{2}))?$/.exec(text.trim()), t = m ? 3600 * Number(m[1]) + 60 * Number(m[2] ?? 0) : NaN;
+    return t <= DAY && Number(m![2] ?? 0) < 60 ? ofDay(t) : null; // (24:00 is midnight too)
+  }
   if (!v.met && !/\d-\d{1,2}-\d/.test(text)) return null; // (a duration is no date)
   const t = parseTime(text, v.mode, ep);
   return t !== null && v.precision === 'day' ? dayStart(ep + t, v.mode) - ep : t;
@@ -126,4 +141,5 @@ export function readTime(text: string, ep: number, v: TimeView): number | null {
 
 /** What can be typed, for the tooltip and for what could not be read. */
 export const examples = (v: TimeView): string =>
+  v.precision === 'clock' ? '“10:30” or “22:15”' :
   v.precision === 'day' ? '“2027-01-10”' : `“2027-01-10 12:30:00”${v.met ? ', “T+1d 02:03:04.5”, “3h 20m” or seconds' : ''}`;

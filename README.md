@@ -758,6 +758,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   suffix a date is on the clock shown. Showing a time, switching the clock and focusing a field never change it, and a
   step keeps what is too fine to be shown. A planner day begins at midnight of the clock shown, so in UTC about 69 s
   after the TDB one; a stored midnight of either clock reads as the same day on both (`timefmt.ts` DAY_SLACK).
+  With precision `clock` the same field sets a time of day alone (the Sun-synchronous preset's node, in local solar
+  time): hours and minutes that go round at midnight, no calendar, whatever clock the app shows.
 - **Map labels** (`label-layout.ts`, pure; `labels.ts` applies it): priority by kind, raised for the
   selected item and for items near the time cursor in time; labels never overlap each other or sit on a
   globe (a marker over a planet gets its name outside the disc with a leader line); markers within a few

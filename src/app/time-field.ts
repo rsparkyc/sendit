@@ -11,6 +11,9 @@
  *    elsewhere the time is a date in UTC, or in TDB in that mode.
  *  - The calendar (calendar-popover.ts) changes the date and keeps the time of day.
  *
+ * With precision `clock` it is a time of day alone, on the clock `local` tells of: hours and minutes round and round, no
+ * calendar, whatever clock the app shows.
+ *
  * What is shown is rounded; the time behind it is only ever changed by a step, a typed text or a day picked.
  */
 import { openCalendar } from './calendar-popover';
@@ -32,6 +35,8 @@ export interface TimeFieldOptions {
   precision: Precision;
   /** The part picked to begin with. */
   part: TimePart;
+  /** Precision `clock`: what time of day it is, for the tooltip of its clock's name (“local”). */
+  local?: string;
   /** T+ makes sense for it: shown so in that mode. */
   met?: boolean;
   /**
@@ -94,6 +99,11 @@ export class TimeField extends Stepper {
     return { mode: timeMode(), met: !!this.o.met, precision: this.o.precision };
   }
 
+  /** The name of the clock shown. */
+  private get clockName(): string {
+    return this.now.clock === 'local' ? 'local' : TIME_MODE_LABEL[this.now.clock];
+  }
+
   /** The time it stands at, s after its epoch. */
   get value(): number {
     return this.t;
@@ -112,8 +122,8 @@ export class TimeField extends Stepper {
   refresh(): void {
     if (!Number.isFinite(this.t)) return;
     this.now = showTime(this.t, this.ep, this.view);
-    this.calendar.hidden = this.now.clock === 'met';
-    setText(this.clock, TIME_MODE_LABEL[this.now.clock] + (this.now.predicted ? '*' : ''));
+    this.calendar.hidden = this.now.clock === 'met' || this.now.clock === 'local';
+    setText(this.clock, this.clockName + (this.now.predicted ? '*' : ''));
     this.show(this.now.text);
     this.sayPart();
   }
@@ -229,6 +239,11 @@ export class TimeField extends Stepper {
     if (!Number.isFinite(this.t)) return;
     const { clock, predicted } = this.now;
     const mode = timeMode();
+    if (clock === 'local') {
+      this.clock.title = this.o.local ?? '';
+      this.input.title = `${this.o.name}: click a part to step it (Shift: by ten), or type ${examples(this.view)}`;
+      return;
+    }
     const scale = predicted ? 'UTC*: predicted. Leap seconds this far ahead are not known yet, so it may be a second or more off'
       : clock === 'tdb' && mode !== 'tdb' ? 'TDB, the simulation’s own time: UTC as we know it began in 1972'
       : clock === 'tdb' ? 'TDB, the simulation’s own time' : clock === 'utc' ? 'UTC' : 'Mission elapsed time';
@@ -243,7 +258,7 @@ export class TimeField extends Stepper {
       anchor: this.root,
       opener: this.calendar,
       title: this.o.name,
-      clock: TIME_MODE_LABEL[this.now.clock],
+      clock: this.clockName,
       date: shownDate(this.t, this.ep, this.view),
       pick: (y, m, d) => {
         const t = toDate(this.t, this.ep, this.view, y, m, d);

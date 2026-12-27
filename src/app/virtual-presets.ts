@@ -156,7 +156,7 @@ export function presetsFor(p: PresetPlace): Preset[] {
     { id: 'inclined-sync', name: earth ? 'Inclined geosynchronous' : 'Inclined synchronous', about: 'a figure eight over one longitude, once a day', choices: [LON, { key: 'inc', label: 'Inclination, °', title: 'How far north and south the figure eight goes', value: 55 }] },
     {
       id: 'sun-sync', name: 'Sun-synchronous', about: 'its plane keeps its angle to the Sun, so it passes at the same local time every day',
-      choices: [ALT(earth ? 700e3 : h), { key: 'hour', label: 'Node at local time', title: 'Local solar time where it crosses the equator northward, as hours:minutes', value: 10.5 }],
+      choices: [ALT(earth ? 700e3 : h), { key: 'hour', label: 'Node at local time', title: 'Local solar time where it crosses the equator northward', value: 10.5 }],
     },
     { id: 'low', name: 'Low, circular', about: p.site ? "in the launch's own plane" : 'in your plane, if you are around this body', choices: [ALT(h)] },
     { id: 'polar', name: 'Low, polar', about: 'passes over both poles', choices: [ALT(h)] },
@@ -178,16 +178,11 @@ function trueOf(M: number, e: number): number {
 }
 export const defaults = (x: Preset): Values => Object.fromEntries(x.choices.map((c) => [c.key, c.value]));
 
-/** A choice as text and back: hours as 10:30; NaN: not a number. */
-export const choiceText = (k: Choice['key'], x: number): string => {
-  if (k !== 'hour') return String(+x.toFixed(3));
-  const m = Math.round(60 * x) % 1440;
-  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-};
-export function choiceOf(k: Choice['key'], text: string): number {
-  const s = text.replace(/,/g, '').replace('−', '-').trim(), c = k === 'hour' ? /^(\d{1,2}):(\d{2})$/.exec(s) : null;
-  const x = c ? (Number(c[2]) < 60 ? Number(c[1]) + Number(c[2]) / 60 : NaN) : s ? Number(s) : NaN;
-  return !Number.isFinite(x) || (k === 'lon' && Math.abs(x) > 360) || (k === 'inc' && !(x > 0 && x <= 90)) || (k === 'hour' && !(x >= 0 && x <= 24)) ? NaN : x;
+/** A choice as text and back; NaN: not a number. (An hour has a field of its own, time-field.ts.) */
+export const choiceText = (x: number): string => String(+x.toFixed(3));
+export function choiceOf(k: Exclude<Choice['key'], 'hour'>, text: string): number {
+  const s = text.replace(/,/g, '').replace('−', '-').trim(), x = s ? Number(s) : NaN;
+  return !Number.isFinite(x) || (k === 'lon' && Math.abs(x) > 360) || (k === 'inc' && !(x > 0 && x <= 90)) ? NaN : x;
 }
 
 /**

@@ -19,6 +19,7 @@ import type { TrackedTarget } from './target';
 import { virtualTarget } from './target-now';
 import { bodyRadius, changeFrom, fromCenter } from './units';
 import { HELD, anchor, dragTo, grab, project, spreadOut, viewOf, type Grab, type Pt, type Role, type Spot, type View } from './virtual-drag';
+import { History } from './history';
 import { OrbitDrawing, type VirtualFrame } from './virtual-draw';
 import { GroundStand } from './virtual-line';
 import { ahead, inSlot, isPhasing, keepSet, phasingOf, shipsOf, slotOf, withShips, type NoPhasing, type Phasing, type Room } from './virtual-slots';
@@ -115,8 +116,7 @@ export class VirtualOrbitMap {
   private showing = false;
   private held: Held | null = null;
   private hover: HandleId | null = null;
-  private readonly steps: Step[] = [];
-  private readonly undone: Step[] = [];
+  private readonly history = new History<Step>();
   private planThen: unknown = null;
   private readonly own = new OrbitDrawing();
   private readonly other = new OrbitDrawing();
@@ -231,27 +231,32 @@ export class VirtualOrbitMap {
     this.host.changed('done');
   }
 
-  /** Remember how it was, for Ctrl+Z while it is being shaped. */
-  private step(was: Step): void {
-    this.steps.push(was);
-    this.undone.length = 0;
+  /** Remember how it was, for Ctrl+Z while it is being shaped. The same `key` again soon after, or in one gesture: the same step (history.ts). */
+  private step(was: Step, key: string | null = null): void {
+    this.history.record(was, key, performance.now());
     this.planThen = this.host.plan();
   }
 
-  /** Put another orbit in its place, a preset: as any change of it, one to take back while it is being shaped. */
-  load(o: VirtualOrbit): void {
+  /** Put another orbit in its place, a preset: as any change of it, one to take back while it is being shaped (`key`: with others of a run). */
+  load(o: VirtualOrbit, key: string | null = null): void {
     this.drop(false);
     const m = this.motion;
     if (o.body === m?.orbit.body) o = keepSet(o, m.orbit, o.epoch);
-    if (m) this.step({ orbit: m.orbit, swapped: this.swapped });
+    if (m) this.step({ orbit: m.orbit, swapped: this.swapped }, key);
     this.swapped = false;
     this.put(o);
     this.finish();
     if (this.editing && !this.inView()) this.lookAt();
   }
 
+  /** A control of a preset's choice is held down, or dragged: one step to take back. */
+  gesture(open: boolean): void {
+    if (open) this.history.beginGesture();
+    else this.history.endGesture();
+  }
+
   create(p: Place): void {
-    this.steps.length = this.undone.length = 0;
+    this.history.clear();
     this.swapped = false;
     this.put(firstOrbit(p));
     this.finish();
@@ -281,7 +286,7 @@ export class VirtualOrbitMap {
     this.drop(true);
     this.editing = on;
     this.hover = null;
-    this.steps.length = this.undone.length = 0;
+    this.history.clear();
     // Handles nobody sees are no use: go to the orbit, unless it is in view already.
     if (on && !this.inView()) this.lookAt();
     this.host.changed('done');
@@ -387,18 +392,16 @@ export class VirtualOrbitMap {
 
   private key(e: KeyboardEvent): void {
     // (Not being shaped, there are still its place over the ground and its ships to have changed.)
-    if (!(this.editing || this.held || (this.showing && this.steps.length + this.undone.length)) || (e.target as HTMLElement).closest?.('input, select, textarea, dialog')) return;
+    if (!(this.editing || this.held || (this.showing && (this.history.canUndo || this.history.canRedo))) || (e.target as HTMLElement).closest?.('input, select, textarea, dialog')) return;
     const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey, k = e.key.toLowerCase();
     const back = ctrl && !e.shiftKey && k === 'z', again = ctrl && ((e.shiftKey && k === 'z') || (!e.shiftKey && k === 'y'));
-    const from = back ? this.steps : again ? this.undone : [], to = back ? this.undone : this.steps;
     if (e.key === 'Escape' && (this.held || this.editing)) {
       if (this.held) this.drop(false);
       else this.edit(false);
-    } else if (from.length && !this.held && this.host.plan() === this.planThen) {
+    } else if (this.orbit && (back ? this.history.canUndo : again && this.history.canRedo) && !this.held && this.host.plan() === this.planThen) {
       // (After an edit of the plan the keys are the plan's again.)
-      const was = from.pop()!;
-      if (this.orbit) to.push({ orbit: this.orbit, swapped: this.swapped });
-      const elsewhere = was.orbit.body !== this.orbit?.body;
+      const now = { orbit: this.orbit, swapped: this.swapped }, was = (back ? this.history.undo(now) : this.history.redo(now))!;
+      const elsewhere = was.orbit.body !== now.orbit.body;
       this.put(was.orbit);
       if (elsewhere) this.lookAt();
       this.swapped = was.swapped;

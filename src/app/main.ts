@@ -724,6 +724,8 @@ const targetPanel: TargetPanel = new TargetPanel(readoutSource, setTarget, new V
   reach: virtualReach,
   pole: (i, t) => spinOf(i, t).pole,
   place: (i) => { const w = placeWorld(); return soi.size ? presetPlace(w, i ?? placeBody(w)) : null; }, // (the spheres come with the core)
+  tune: (o, key) => virtual.load(o, key),
+  gesture: (open) => virtual.gesture(open),
   load(o) {
     if (!virtual.orbit) virtual.load(o);
     else o = { ...o }; // (another one than any before it)

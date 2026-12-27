@@ -249,7 +249,10 @@ test('presets: loaded with nothing there, their choices, taken back, shaped on, 
   expect(await orbit(page)).toEqual(sync);
   await page.keyboard.press('ControlOrMeta+z');
   expect(await orbit(page)).toEqual(moved);
-  await expect(choice('lon')).toHaveCount(0);
+  // (That one was loaded too: its choice is back with it.)
+  await expect(list).toHaveValue('stationary');
+  await expect(choice('lon')).toHaveValue('10');
+  await expect(choice('hour')).toHaveCount(0);
 
   // From there it is an orbit like any other.
   await list.selectOption('molniya');
@@ -472,4 +475,81 @@ test('inclined geosynchronous and Tundra loop over their longitude, the graveyar
   await list.selectOption('graveyard');
   await expect(still).toBeHidden();
   await expect(win).toContainText(/drifts 3\.\d° a day west/);
+});
+
+test('the node of a Sun-synchronous orbit is set with the time field: by button, key, drag and typed, a run one step to undo', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { win } = await loaded(page, 'sun-sync');
+  const i = win.locator('[data-choice="hour"]'), r = win.locator('.ui-time', { has: page.locator('[data-choice="hour"]') }), said = r.locator('.ui-time-said');
+  const node = async () => (await orbit(page)).raanDeg, turned = async (from: number) => Math.round(((await node()) - from + 720) % 360 * 1000) / 1000;
+  const marked = () => page.evaluate(() => { const a = document.activeElement as HTMLInputElement; return a.value.slice(a.selectionStart!, a.selectionEnd!); });
+  const n0 = await node();
+  await expect(i).toHaveValue('10:30');
+  await expect(r.locator('.ui-time-clock')).toHaveText('local');
+  await expect(r.locator('.ui-time-cal')).toBeHidden();
+  await expect(r.locator('.ui-step-amount')).toHaveText('1 h');
+  // All of it is in the window, on one line.
+  const box = (await r.boundingBox())!, own = (await win.locator('.vo-preset').boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(own.x + own.width + 0.5);
+  expect(await r.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await i.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+
+  // Three clicks on +: 15° each, one step to undo, and one to do again.
+  for (const h of ['11:30', '12:30', '13:30']) {
+    await r.locator('.ui-step-btn.inc').click();
+    await expect(i).toHaveValue(h);
+  }
+  expect(await turned(n0)).toBe(45);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(i).toHaveValue('10:30');
+  expect(await node()).toBe(n0);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(i).toHaveValue('13:30');
+  expect(await turned(n0)).toBe(45);
+
+  // By keyboard: the same field all the while, its part still marked; past midnight and the minutes too.
+  await i.focus();
+  await expect.poll(marked).toBe('13');
+  await page.keyboard.press('Shift+ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(i).toHaveValue('00:30');
+  await expect(i).toBeFocused();
+  expect(await marked()).toBe('00');
+  await page.keyboard.press('ArrowRight');
+  await expect(r.locator('.ui-step-amount')).toHaveText('1 min');
+  await page.keyboard.press('ArrowDown');
+  await expect(i).toHaveValue('00:29');
+  expect(await marked()).toBe('29');
+  await page.evaluate(() => (window as any).sendit.setTimeMode('utc')); // (not its clock)
+  await expect(i).toHaveValue('00:29');
+
+  // Typed; what is no time of day is explained and changes nothing.
+  await i.fill('6:00');
+  await i.press('Enter');
+  await expect(i).toHaveValue('06:00');
+  expect(await turned(n0)).toBe(292.5);
+  await i.fill('25:00');
+  await i.press('Enter');
+  await expect(said).toContainText('Not a time. Type “10:30”');
+  await expect(i).toHaveAttribute('aria-invalid', 'true');
+  expect(await turned(n0)).toBe(292.5);
+  await page.keyboard.press('Escape');
+  await expect(i).toHaveValue('06:00');
+  await i.blur();
+
+  // The label dragged: an hour for every 12 px, one step.
+  await i.focus();
+  await page.keyboard.press('ArrowLeft');
+  const l = (await r.locator('.ui-step-label').boundingBox())!;
+  await page.mouse.move(l.x + 10, l.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(l.x + 46, l.y + 8, { steps: 6 });
+  await page.mouse.up();
+  await expect(i).toHaveValue('09:00');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(i).toHaveValue('06:00');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(i).toHaveValue('00:29');
+  await expect(win.locator('.vo-presets')).toHaveValue('sun-sync');
+  await page.screenshot({ path: `${SHOTS}/17-sun-sync-time.png` });
 });
