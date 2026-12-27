@@ -108,7 +108,11 @@ fn the_pull_is_the_slope_of_the_potential() {
         for (i, t) in [T0, T0 - 60.3 * 365.25 * DAY, T0 + 40.7 * 365.25 * DAY].into_iter().enumerate() {
             let m = frame(&w, planet, t);
             for j in 0..12 {
-                let p = place(-88.0 + 16.0 * j as f64, 77.0 * j as f64 + i as f64, s.radius * 1.05);
+                // Low, where far bodies pull together (spacecraft.rs pull_near), and beyond (pull), where all but the lowest degrees have faded.
+                let far = j % 3 == 2;
+                let r = if !far { s.radius * 1.05 } else if planet == "mars" { 2.8e8 } else { 1.6e8 };
+                let within = if far { 1e-2 } else { 2e-7 };
+                let p = place(-88.0 + 16.0 * j as f64, 77.0 * j as f64 + i as f64, r);
                 let d = turn(&m, p);
                 let (a, b) = (pull(&w, &mut with, planet, t, d), pull(&w, &mut without, planet, t, d));
                 let h = 2000.0;
@@ -120,7 +124,7 @@ fn the_pull_is_the_slope_of_the_potential() {
                 let size = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
                 for k in 0..3 {
                     // The two frames agree to about 1e-9 (the engine's pole is interpolated between days).
-                    assert!((a[k] - b[k] - g[k]).abs() < 2e-7 * size, "{planet} {i} {j} {k}: {} against {}", a[k] - b[k], g[k]);
+                    assert!((a[k] - b[k] - g[k]).abs() < within * size, "{planet} {i} {j} {k}: {} against {}", a[k] - b[k], g[k]);
                 }
             }
         }

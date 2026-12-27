@@ -726,7 +726,7 @@
   {
    "id": "plane-change",
    "title": "Plane change",
-   "version": 5,
+   "version": 6,
    "briefing": "Reach a circular orbit at {orbit}, inclined 64-66° to the equator, from Cape Canaveral on a Soyuz. Range safety stops the Cape from launching steeper than about 60°, so the last few degrees have to be turned after launch. You can steer some of the inclination in the ascent, and turn the rest in orbit; you can launch straight to {orbit}, or launch lower and climb. Each choice moves the bill between the launcher and the upper stage. Which combination is cheapest?",
    "briefingDistances": {
     "orbit": {
@@ -809,7 +809,7 @@
      "offered": true,
      "deltaV": 10076.1,
      "ascentDeltaV": 9295,
-     "time": 25221,
+     "time": 25252,
      "maxDeltaV": 10140,
      "maxTime": 31800
     },
@@ -861,7 +861,7 @@
    "scoring": {
     "deltaVRef": 10076.1,
     "deltaVWeight": 1,
-    "timeRef": 25221,
+    "timeRef": 25252,
     "timeWeight": 1
    }
   },
@@ -955,7 +955,7 @@
      "offered": true,
      "deltaV": 13744.6,
      "ascentDeltaV": 9362.3,
-     "time": 302489,
+     "time": 302493,
      "maxDeltaV": 14380,
      "maxTime": 518400
     },
@@ -969,7 +969,7 @@
      "offered": true,
      "deltaV": 13302.1,
      "ascentDeltaV": 9297.6,
-     "time": 322647,
+     "time": 282366,
      "maxDeltaV": 13890,
      "maxTime": 518400
     },
@@ -978,7 +978,7 @@
      "offered": true,
      "deltaV": 14287.3,
      "ascentDeltaV": 9504.5,
-     "time": 426464,
+     "time": 383009,
      "maxDeltaV": 14980,
      "maxTime": 518400
     },
@@ -987,7 +987,7 @@
      "offered": true,
      "deltaV": 13783.1,
      "ascentDeltaV": 9370.8,
-     "time": 323749,
+     "time": 323692,
      "maxDeltaV": 14430,
      "maxTime": 518400
     },
@@ -996,7 +996,7 @@
      "offered": true,
      "deltaV": 14086.9,
      "ascentDeltaV": 9423.4,
-     "time": 282049,
+     "time": 280982,
      "maxDeltaV": 14770,
      "maxTime": 518400
     }
@@ -1023,7 +1023,7 @@
    "scoring": {
     "deltaVRef": 13302.1,
     "deltaVWeight": 1,
-    "timeRef": 322647,
+    "timeRef": 282366,
     "timeWeight": 0
    }
   },
@@ -1117,9 +1117,9 @@
      "offered": true,
      "deltaV": 13230.9,
      "ascentDeltaV": 8967.8,
-     "time": 470481,
+     "time": 472767,
      "maxDeltaV": 13580,
-     "maxTime": 588600
+     "maxTime": 591000
     },
     {
      "site": "vandenberg",
@@ -1131,25 +1131,25 @@
      "offered": true,
      "deltaV": 12857.9,
      "ascentDeltaV": 8908.1,
-     "time": 408801,
+     "time": 419996,
      "maxDeltaV": 13180,
-     "maxTime": 511200
+     "maxTime": 525000
     },
     {
      "site": "baikonur",
      "offered": true,
      "deltaV": 13920.3,
      "ascentDeltaV": 9099.4,
-     "time": 419326,
+     "time": 418666,
      "maxDeltaV": 14310,
-     "maxTime": 524400
+     "maxTime": 523800
     },
     {
      "site": "tanegashima",
      "offered": true,
      "deltaV": 13276,
      "ascentDeltaV": 8977.1,
-     "time": 468779,
+     "time": 468909,
      "maxDeltaV": 13620,
      "maxTime": 586200
     },
@@ -1158,9 +1158,9 @@
      "offered": true,
      "deltaV": 13534,
      "ascentDeltaV": 9023,
-     "time": 424602,
+     "time": 423194,
      "maxDeltaV": 13900,
-     "maxTime": 531000
+     "maxTime": 529200
     }
    ],
    "objectives": [
@@ -1179,13 +1179,13 @@
     },
     {
      "kind": "max-time",
-     "max": 588600
+     "max": 591000
     }
    ],
    "scoring": {
     "deltaVRef": 12857.9,
     "deltaVWeight": 1,
-    "timeRef": 408801,
+    "timeRef": 419996,
     "timeWeight": 0
    }
   },
@@ -1307,9 +1307,9 @@
     {
      "site": "tanegashima",
      "offered": true,
-     "deltaV": 12683.8,
+     "deltaV": 12684.4,
      "ascentDeltaV": 9020.9,
-     "time": 218525,
+     "time": 218524,
      "maxDeltaV": 12980,
      "maxTime": 273600
     },
@@ -1348,7 +1348,7 @@
   {
    "id": "lunar-flyby",
    "title": "Lunar flyby",
-   "version": 7,
+   "version": 8,
    "briefing": "Fly past the Moon at {pass} without hitting it, on a Falcon 9. Launch when your site passes under the Moon’s orbital plane (from a site too far from the equator to reach that plane, into a plane through where the Moon will be), so one prograde burn of the upper stage in the parking orbit does the job; the burn’s timing sets where you meet the Moon. Launch steeply or high and the upper stage runs short: your probe has to finish the burn. No injection goes exactly as planned: wait some hours while tracking finds out how yours went, then correct the course with the probe’s own engine.",
    "briefingDistances": {
     "pass": {
@@ -1424,7 +1424,7 @@
      "offered": true,
      "deltaV": 12165.3,
      "ascentDeltaV": 9023.9,
-     "time": 378384,
+     "time": 378374,
      "maxDeltaV": 12500,
      "maxTime": 604800
     },
@@ -1433,7 +1433,7 @@
      "offered": true,
      "deltaV": 12399.2,
      "ascentDeltaV": 9244.7,
-     "time": 319447,
+     "time": 319455,
      "maxDeltaV": 12740,
      "maxTime": 604800
     },
@@ -1442,7 +1442,7 @@
      "offered": true,
      "deltaV": 12167.6,
      "ascentDeltaV": 9018.9,
-     "time": 392478,
+     "time": 392470,
      "maxDeltaV": 12500,
      "maxTime": 604800
     },
@@ -1451,7 +1451,7 @@
      "offered": true,
      "deltaV": 12290.7,
      "ascentDeltaV": 9143.7,
-     "time": 315288,
+     "time": 315293,
      "maxDeltaV": 12630,
      "maxTime": 604800
     },
@@ -1460,7 +1460,7 @@
      "offered": true,
      "deltaV": 12192.9,
      "ascentDeltaV": 9032.6,
-     "time": 312476,
+     "time": 312474,
      "maxDeltaV": 12530,
      "maxTime": 604800
     },
@@ -1469,7 +1469,7 @@
      "offered": true,
      "deltaV": 12232.4,
      "ascentDeltaV": 9079.6,
-     "time": 319546,
+     "time": 319541,
      "maxDeltaV": 12570,
      "maxTime": 604800
     }
@@ -1493,7 +1493,7 @@
    "scoring": {
     "deltaVRef": 12165.3,
     "deltaVWeight": 1,
-    "timeRef": 378384,
+    "timeRef": 378374,
     "timeWeight": 1
    },
    "spheres": [
@@ -1574,7 +1574,7 @@
      "offered": true,
      "deltaV": 12188.4,
      "ascentDeltaV": 9023.9,
-     "time": 622093,
+     "time": 621738,
      "maxDeltaV": 12330,
      "maxTime": 1036800
     },
@@ -1583,7 +1583,7 @@
      "offered": true,
      "deltaV": 12397.9,
      "ascentDeltaV": 9244.7,
-     "time": 747572,
+     "time": 747433,
      "maxDeltaV": 12540,
      "maxTime": 1036800
     },
@@ -1592,7 +1592,7 @@
      "offered": true,
      "deltaV": 12196.7,
      "ascentDeltaV": 9018.9,
-     "time": 599594,
+     "time": 599419,
      "maxDeltaV": 12330,
      "maxTime": 1036800
     },
@@ -1601,7 +1601,7 @@
      "offered": true,
      "deltaV": 12303.1,
      "ascentDeltaV": 9143.7,
-     "time": 680255,
+     "time": 680705,
      "maxDeltaV": 12440,
      "maxTime": 1036800
     },
@@ -1610,7 +1610,7 @@
      "offered": true,
      "deltaV": 12183.6,
      "ascentDeltaV": 9032.6,
-     "time": 751581,
+     "time": 751518,
      "maxDeltaV": 12320,
      "maxTime": 1036800
     },
@@ -1619,7 +1619,7 @@
      "offered": true,
      "deltaV": 12236.9,
      "ascentDeltaV": 9079.6,
-     "time": 594164,
+     "time": 594492,
      "maxDeltaV": 12370,
      "maxTime": 1036800
     }
@@ -1653,7 +1653,7 @@
    "scoring": {
     "deltaVRef": 12183.6,
     "deltaVWeight": 1,
-    "timeRef": 751581,
+    "timeRef": 751518,
     "timeWeight": 1
    }
   },
@@ -1755,7 +1755,7 @@
      "offered": true,
      "deltaV": 13252.7,
      "ascentDeltaV": 9329,
-     "time": 293841,
+     "time": 294014,
      "maxDeltaV": 13570,
      "maxTime": 367800
     },
@@ -1764,7 +1764,7 @@
      "offered": true,
      "deltaV": 13374.7,
      "ascentDeltaV": 9563.7,
-     "time": 378391,
+     "time": 378420,
      "maxDeltaV": 13680,
      "maxTime": 473400
     },
@@ -1773,7 +1773,7 @@
      "offered": true,
      "deltaV": 13492.7,
      "ascentDeltaV": 9323.6,
-     "time": 255244,
+     "time": 255215,
      "maxDeltaV": 13830,
      "maxTime": 319200
     },
@@ -1782,16 +1782,16 @@
      "offered": true,
      "deltaV": 13265,
      "ascentDeltaV": 9457.5,
-     "time": 367011,
+     "time": 367345,
      "maxDeltaV": 13570,
-     "maxTime": 459000
+     "maxTime": 459600
     },
     {
      "site": "tanegashima",
      "offered": true,
      "deltaV": 13137.3,
      "ascentDeltaV": 9338.3,
-     "time": 368642,
+     "time": 368709,
      "maxDeltaV": 13450,
      "maxTime": 461400
     },
@@ -1800,7 +1800,7 @@
      "offered": true,
      "deltaV": 13159.5,
      "ascentDeltaV": 9384.4,
-     "time": 354569,
+     "time": 354618,
      "maxDeltaV": 13470,
      "maxTime": 443400
     }
@@ -1825,14 +1825,14 @@
    "scoring": {
     "deltaVRef": 13137.3,
     "deltaVWeight": 1,
-    "timeRef": 368642,
+    "timeRef": 368709,
     "timeWeight": 1
    }
   },
   {
    "id": "venus-flyby",
    "title": "Venus flyby",
-   "version": 6,
+   "version": 7,
    "briefing": "Fly past Venus ({pass}) in the spring 2028 window on an Atlas V. Pick a departure date from the porkchop plot, then a launch site, time and azimuth whose parking orbit contains the departure direction: it lies 35° north of the equator, so the parking orbit must be inclined at least that much, which costs the ascent some of Earth’s rotation. The Centaur has just enough for the departure if you launch well; your probe’s small engine can make up only a little.",
    "briefingDistances": {
     "pass": {
@@ -1908,7 +1908,7 @@
      "offered": true,
      "deltaV": 13337.6,
      "ascentDeltaV": 9679.2,
-     "time": 14901508,
+     "time": 14900094,
      "maxDeltaV": 13640,
      "maxTime": 17193600
     },
@@ -1917,7 +1917,7 @@
      "offered": true,
      "deltaV": 13920,
      "ascentDeltaV": 10095.7,
-     "time": 14873106,
+     "time": 14872387,
      "maxDeltaV": 14230,
      "maxTime": 17107200
     },
@@ -1926,16 +1926,16 @@
      "offered": true,
      "deltaV": 13348,
      "ascentDeltaV": 9681.9,
-     "time": 14938831,
+     "time": 14934558,
      "maxDeltaV": 13650,
      "maxTime": 17193600
     },
     {
      "site": "baikonur",
      "offered": true,
-     "deltaV": 13728.6,
+     "deltaV": 13728.7,
      "ascentDeltaV": 9855.3,
-     "time": 14945815,
+     "time": 14945909,
      "maxDeltaV": 14040,
      "maxTime": 17193600
     },
@@ -1944,7 +1944,7 @@
      "offered": true,
      "deltaV": 13287.9,
      "ascentDeltaV": 9637.8,
-     "time": 14873940,
+     "time": 14874699,
      "maxDeltaV": 13580,
      "maxTime": 17107200
     },
@@ -1953,7 +1953,7 @@
      "offered": true,
      "deltaV": 13383,
      "ascentDeltaV": 9696.7,
-     "time": 14921918,
+     "time": 14922731,
      "maxDeltaV": 13680,
      "maxTime": 17193600
     }
@@ -1977,7 +1977,7 @@
    "scoring": {
     "deltaVRef": 13287.9,
     "deltaVWeight": 1,
-    "timeRef": 14873940,
+    "timeRef": 14874699,
     "timeWeight": 1
    }
   },
@@ -2058,9 +2058,9 @@
     {
      "site": "cape-canaveral",
      "offered": true,
-     "deltaV": 12658.6,
+     "deltaV": 12662.3,
      "ascentDeltaV": 9009,
-     "time": 27331329,
+     "time": 27331504,
      "maxDeltaV": 12960,
      "maxTime": 31449600
     },
@@ -2069,17 +2069,17 @@
      "offered": true,
      "deltaV": 13155.4,
      "ascentDeltaV": 9229,
-     "time": 27383483,
+     "time": 27376432,
      "maxDeltaV": 13470,
      "maxTime": 31536000
     },
     {
      "site": "kourou",
      "offered": true,
-     "deltaV": 12670.7,
+     "deltaV": 12663.2,
      "ascentDeltaV": 9011.8,
-     "time": 27358582,
-     "maxDeltaV": 12970,
+     "time": 27359503,
+     "maxDeltaV": 12960,
      "maxTime": 31536000
     },
     {
@@ -2087,7 +2087,7 @@
      "offered": true,
      "deltaV": 12950.3,
      "ascentDeltaV": 9131.8,
-     "time": 27363678,
+     "time": 27356966,
      "maxDeltaV": 13260,
      "maxTime": 31536000
     },
@@ -2096,7 +2096,7 @@
      "offered": true,
      "deltaV": 12708.8,
      "ascentDeltaV": 9017.6,
-     "time": 27375922,
+     "time": 27365939,
      "maxDeltaV": 13010,
      "maxTime": 31536000
     },
@@ -2105,7 +2105,7 @@
      "offered": true,
      "deltaV": 12773,
      "ascentDeltaV": 9064.4,
-     "time": 27340809,
+     "time": 27340108,
      "maxDeltaV": 13070,
      "maxTime": 31449600
     }
@@ -2127,9 +2127,9 @@
     }
    ],
    "scoring": {
-    "deltaVRef": 12658.6,
+    "deltaVRef": 12662.3,
     "deltaVWeight": 1,
-    "timeRef": 27331329,
+    "timeRef": 27331504,
     "timeWeight": 1
    }
   },
@@ -2155,7 +2155,7 @@
    "epoch": 911563269.184,
    "start": {
     "kind": "launch",
-    "site": "kourou",
+    "site": "cape-canaveral",
     "azimuthDeg": 90,
     "altitudeM": 200000
    },
@@ -2216,55 +2216,55 @@
     {
      "site": "cape-canaveral",
      "offered": true,
-     "deltaV": 13940.1,
+     "deltaV": 13901.9,
      "ascentDeltaV": 9010.1,
-     "time": 26068137,
-     "maxDeltaV": 14340,
+     "time": 26068511,
+     "maxDeltaV": 14300,
      "maxTime": 29980800
     },
     {
      "site": "vandenberg",
      "offered": true,
-     "deltaV": 14373.7,
+     "deltaV": 14362.1,
      "ascentDeltaV": 9231.4,
-     "time": 26118896,
-     "maxDeltaV": 14790,
+     "time": 26121899,
+     "maxDeltaV": 14780,
      "maxTime": 30067200
     },
     {
      "site": "kourou",
      "offered": true,
-     "deltaV": 13909.3,
+     "deltaV": 13944.9,
      "ascentDeltaV": 9013,
-     "time": 26098444,
-     "maxDeltaV": 14310,
+     "time": 26099782,
+     "maxDeltaV": 14340,
      "maxTime": 30067200
     },
     {
      "site": "baikonur",
      "offered": true,
-     "deltaV": 14213.2,
+     "deltaV": 14230.3,
      "ascentDeltaV": 9135.5,
-     "time": 26103799,
-     "maxDeltaV": 14620,
+     "time": 26107068,
+     "maxDeltaV": 14640,
      "maxTime": 30067200
     },
     {
      "site": "tanegashima",
      "offered": true,
-     "deltaV": 13992.5,
+     "deltaV": 14055.9,
      "ascentDeltaV": 9019.6,
-     "time": 26113313,
-     "maxDeltaV": 14400,
+     "time": 26110140,
+     "maxDeltaV": 14460,
      "maxTime": 30067200
     },
     {
      "site": "mahia",
      "offered": true,
-     "deltaV": 14048.7,
+     "deltaV": 14033.9,
      "ascentDeltaV": 9065.2,
-     "time": 26077985,
-     "maxDeltaV": 14450,
+     "time": 26078236,
+     "maxDeltaV": 14440,
      "maxTime": 30067200
     }
    ],
@@ -2278,7 +2278,7 @@
     },
     {
      "kind": "max-delta-v",
-     "max": 14790
+     "max": 14780
     },
     {
      "kind": "max-time",
@@ -2286,9 +2286,9 @@
     }
    ],
    "scoring": {
-    "deltaVRef": 13909.3,
+    "deltaVRef": 13901.9,
     "deltaVWeight": 1,
-    "timeRef": 26098444,
+    "timeRef": 26068511,
     "timeWeight": 1
    }
   },
@@ -2313,7 +2313,7 @@
    "epoch": 946296069.184,
    "start": {
     "kind": "launch",
-    "site": "tanegashima",
+    "site": "kourou",
     "azimuthDeg": 90,
     "altitudeM": 200000
    },
@@ -2374,54 +2374,54 @@
     {
      "site": "cape-canaveral",
      "offered": true,
-     "deltaV": 13649.3,
+     "deltaV": 13691.8,
      "ascentDeltaV": 9436.4,
-     "time": 25976464,
-     "maxDeltaV": 13990,
+     "time": 25984044,
+     "maxDeltaV": 14040,
      "maxTime": 29894400
     },
     {
      "site": "vandenberg",
      "offered": true,
-     "deltaV": 13918.1,
+     "deltaV": 13922.3,
      "ascentDeltaV": 9755.1,
-     "time": 25999536,
+     "time": 25991898,
      "maxDeltaV": 14260,
-     "maxTime": 29980800
+     "maxTime": 29894400
     },
     {
      "site": "kourou",
      "offered": true,
-     "deltaV": 13609,
+     "deltaV": 13591.5,
      "ascentDeltaV": 9400.2,
-     "time": 26003821,
-     "maxDeltaV": 13950,
+     "time": 26020072,
+     "maxDeltaV": 13930,
      "maxTime": 29980800
     },
     {
      "site": "baikonur",
      "offered": true,
-     "deltaV": 13809.4,
+     "deltaV": 13803.7,
      "ascentDeltaV": 9641.9,
-     "time": 25976870,
-     "maxDeltaV": 14150,
+     "time": 25975350,
+     "maxDeltaV": 14140,
      "maxTime": 29894400
     },
     {
      "site": "tanegashima",
      "offered": true,
-     "deltaV": 13605.6,
+     "deltaV": 13614.8,
      "ascentDeltaV": 9452.1,
-     "time": 25971327,
-     "maxDeltaV": 13940,
+     "time": 25972102,
+     "maxDeltaV": 13950,
      "maxTime": 29894400
     },
     {
      "site": "mahia",
      "offered": true,
-     "deltaV": 13741,
+     "deltaV": 13737,
      "ascentDeltaV": 9522.8,
-     "time": 26006670,
+     "time": 25999968,
      "maxDeltaV": 14080,
      "maxTime": 29980800
     }
@@ -2455,9 +2455,9 @@
     }
    ],
    "scoring": {
-    "deltaVRef": 13605.6,
+    "deltaVRef": 13591.5,
     "deltaVWeight": 1,
-    "timeRef": 25971327,
+    "timeRef": 26020072,
     "timeWeight": 1
    }
   },
@@ -2708,27 +2708,27 @@
     {
      "site": "cape-canaveral",
      "offered": true,
-     "deltaV": 16545.4,
+     "deltaV": 16540.9,
      "ascentDeltaV": 9335.8,
-     "time": 201772640,
-     "maxDeltaV": 17130,
-     "maxTime": 232070400
+     "time": 201718541,
+     "maxDeltaV": 17120,
+     "maxTime": 231984000
     },
     {
      "site": "vandenberg",
      "offered": true,
-     "deltaV": 16730.3,
+     "deltaV": 16720.8,
      "ascentDeltaV": 9577.1,
-     "time": 201766926,
-     "maxDeltaV": 17310,
+     "time": 201736101,
+     "maxDeltaV": 17300,
      "maxTime": 232070400
     },
     {
      "site": "kourou",
      "offered": true,
-     "deltaV": 16438.2,
+     "deltaV": 16437.8,
      "ascentDeltaV": 9269.2,
-     "time": 201708710,
+     "time": 201665547,
      "maxDeltaV": 17020,
      "maxTime": 231984000
     },
@@ -2737,25 +2737,25 @@
      "offered": true,
      "deltaV": 16650.2,
      "ascentDeltaV": 9469.3,
-     "time": 201728527,
+     "time": 201627662,
      "maxDeltaV": 17230,
-     "maxTime": 232070400
+     "maxTime": 231897600
     },
     {
      "site": "tanegashima",
      "offered": true,
-     "deltaV": 16532.2,
+     "deltaV": 16527,
      "ascentDeltaV": 9345.7,
-     "time": 201732779,
+     "time": 201674488,
      "maxDeltaV": 17110,
-     "maxTime": 232070400
+     "maxTime": 231984000
     },
     {
      "site": "mahia",
      "offered": true,
-     "deltaV": 16572.9,
+     "deltaV": 16572.8,
      "ascentDeltaV": 9393,
-     "time": 201713187,
+     "time": 201676875,
      "maxDeltaV": 17150,
      "maxTime": 231984000
     }
@@ -2780,7 +2780,7 @@
     },
     {
      "kind": "max-delta-v",
-     "max": 17310
+     "max": 17300
     },
     {
      "kind": "max-time",
@@ -2788,9 +2788,9 @@
     }
    ],
    "scoring": {
-    "deltaVRef": 16438.2,
+    "deltaVRef": 16437.8,
     "deltaVWeight": 1,
-    "timeRef": 201708710,
+    "timeRef": 201665547,
     "timeWeight": 1
    }
   }

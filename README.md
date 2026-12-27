@@ -44,9 +44,12 @@ The spacecraft (`spacecraft.rs`, DOP853) feels these fields:
 | Body | Field | Source |
 |---|---|---|
 | Sun | J2 | DE440 |
-| Earth | J2..J4, plus C/S through degree 4 | DE440 zonals; EGM2008 tide-free, rescaled to DE440 |
+| Mercury | Degree and order 16, each degree within its reach | MESS160A |
+| Venus | Degree and order 18, the same way | MGNP180U |
+| Earth | Degree and order 18, the same way | EGM2008 tide-free, rescaled to DE440; J2 is DE440's |
 | Moon | Degree and order 50, each degree within its reach | GRAIL GRGM660PRIM in the mean-Earth frame, rescaled to DE440; J2 is DE440's |
-| Mars, Jupiter, Saturn | J2..J9 | mar099, jup365, sat441 |
+| Mars | Degree and order 18, the same way | MRO120G, rescaled to mar099; J2 is mar099's |
+| Jupiter, Saturn | J2..J9 | jup365, sat441 |
 | Io, Europa, Ganymede, Callisto | J2 and C22, within their reach | Published fits of Galileo and Juno tracking (`docs/galilean-gravity.md`) |
 | Uranus, Neptune | J2, J4, J6 | ura184, nep098 |
 
@@ -57,15 +60,17 @@ Uranus rotates retrograde, so only its even zonals are used.
 - **Body-fixed frames.** These use the IAU prime meridian, including the Moon's
   libration terms. Earth instead uses the Earth Rotation Angle with Delta-T
   (`src/physics/earth-rotation.ts`, mirrored in the core); the launch code uses the same definition.
-- **J2** acts at any distance (of Jupiter's moons: within their reach, below).
+- **J2** acts at any distance (of Mercury, Venus and Jupiter's moons: within their reach, below).
 - **Terms above J2** are multiplied by a taper: exactly 1 inside an inner radius, a C2
   quintic step, and exactly 0 (skipped) beyond an outer radius. The radii, in body
-  radii, are Earth 114–143, Moon 136–170 (degrees 3 and 4), Mars 55–69, Jupiter 66–83, Saturn 62–78,
+  radii, are (Earth, the Moon and Mars: in models 3 to 5) Earth 114–143, Moon 136–170 (degrees 3 and 4), Mars 55–69, Jupiter 66–83, Saturn 62–78,
   Uranus 35–44 and Neptune 36–45. The inner radius is where the largest discarded
   acceleration falls to 1e-12 m/s².
 - **The Moon's higher degrees** each have a taper of their own by the same rule: degree 8 ends 12,300 km up,
   degree 50 1,360 km up (`fine_field.rs`, `core/data/lunar-gravity.txt`). Low lunar orbits decay as real ones do, and the
   known frozen inclinations hold: `docs/lunar-gravity.md` has the measurements. Plans of models 3 to 5 fly the older field, to degree 4.
+- **Mercury, Venus, Earth and Mars** have the same kind of field from model 6 on (`core/data/*-gravity.txt`), which ends 396,000 km from Mercury, 658,000 from Venus, 909,000 from Earth and 771,000 from Mars.
+  Models 3 to 5 have Earth to degree 4, Mars's J2 to J9, and Mercury and Venus as points. Sources, frames, and why these degrees: `docs/planet-gravity.md`.
 - **Far bodies together (model 6).** Near a planet or the Moon, the Sun and the planet's own system (planet and moons) pull one by one,
   and all other bodies together, as their pull on its center plus the gradient there (`spacecraft.rs` `FarPull`): under 1.1e-11 m/s² from
   taking them one by one, and under 5e-13 low down. Elsewhere every body pulls on its own. `docs/lunar-gravity.md`, "Far bodies together".
@@ -77,7 +82,8 @@ Uranus rotates retrograde, so only its even zonals are used.
 Left out on purpose:
 
 - **Jupiter's moons beyond J2 and C22.** Nothing more is measured well.
-- **Higher degrees for Earth.** Degree 4 leaves 100–140 km after 30 days in LEO, compared with degree 8.
+- **Earth, Mars and Venus beyond degree 18, Mercury beyond 16.** After 30 days at 300 km this leaves 8 km (median; at most 27) at Earth, 26 at Mars (one orbit that keeps
+  repeating over the same ground: 2,400), 8 at Venus (23) and 2 at Mercury (13), compared with degree 70. More would make every low orbit slower.
 - **The Moon beyond degree 50.** It leaves 1.5 km (median; at most 4) after 30 days at 100 km altitude and 6.5 km
   (at most 18) at 50 km, compared with degree 120.
 - **Earth J3/J4 and Earth's tesserals on the Moon, and Moon J3/J4 on Earth.** Each is
@@ -1498,15 +1504,18 @@ To release, after the release above (`geo-from-leo` 7) is deployed and its re-ve
    # then once without --dry-run; again only for a mission that reports skipped entries or one that changed meanwhile.
    ```
 
-#### Release: finer gravity for the Moon and Jupiter's moons, and faster orbits (physics model 6; eight mission versions +1)
+#### Release: finer gravity for the Moon, the inner planets and Jupiter's moons, and faster orbits (physics model 6; eight mission versions +1)
 
 Issue #281. Near the Moon a flight now feels its gravity to degree 50 instead of 4 ("Force model" above; the evidence is in `docs/lunar-gravity.md`). Low
 orbits wander and many decay within weeks or months, as real ones did; some inclinations hold.
 
+Earth, Mars and Venus have their gravity to degree 18 and Mercury to 16 (`docs/planet-gravity.md`), instead of 4, zonal terms only, and none. After a day 300 km up a flight is typically 2 km from
+where it was at Earth, 30 at Mars, 6 at Venus and 17 at Mercury, and after a month 70, 1,100, 200 and 440. Interplanetary flights start from low Earth orbit, so they change too.
+
 Jupiter's four large moons have their shape for a craft too: J2 and C22, where they were point masses (`docs/galilean-gravity.md`). A 100 km orbit differs by some
 600 to 1,450 km of place after a day at Io and 6 to 17 km at Callisto.
 
-And flights near any planet or moon are computed about twice as fast ("Force model" above, "Far bodies together"). That changes every flight by rounding, and a flyby enlarges rounding: a flight
+And flights near any planet or moon are computed faster ("Force model" above, "Far bodies together"): a month in low orbit takes about half to four fifths of the time it took, the finer gravity included. That changes every flight by rounding, and a flyby enlarges rounding: a flight
 of years that passes planets can end somewhere else, as it does already when only its tolerance changes.
 
 - **Campaign.** 69 of the 71 references still complete their missions as they were. Two, both from Tanegashima, were solved again: `venus-to-mercury` (par) hit Mercury and
