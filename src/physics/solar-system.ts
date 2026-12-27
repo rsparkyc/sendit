@@ -63,6 +63,9 @@
  *     Since physics model 6 the core flies a finer one instead, to degree 50
  *     (GRAIL; core/data/lunar-gravity.txt, docs/lunar-gravity.md); this one
  *     is for plans of models 2 to 5.
+ *   Io, Europa, Ganymede, Callisto: none here. Since physics model 6 the core
+ *     gives the craft their J2 and C22 (core/src/galilean.rs,
+ *     docs/galilean-gravity.md); in older models, and to each other, they are points.
  *   Mars, Jupiter, Saturn: J2..J9 as the satellite ephemerides list them
  *     (mar099, jup365, sat441); Uranus, Neptune: J2, J4, J6 (ura184,
  *     nep098). Uranus rotates retrograde: even zonals only.

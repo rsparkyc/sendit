@@ -8,6 +8,7 @@
 
 use crate::dop853::{Dop853, DopError, Rhs};
 use crate::fine_field::FineField;
+use crate::galilean::GalileanFields;
 use crate::gravity::{HarmonicField, TesseralTerm, ZonalSeries};
 use crate::orientation::{poles_at, BodyFrame, IauRotation, PoleTable, PrimeMeridianKind, POLE_NODE_SPACING};
 
@@ -160,6 +161,8 @@ pub struct ForceModel {
     fine_on: bool,
     /// Where physics model 6 takes the far bodies together: at most one holds a craft at a time.
     far: Vec<FarPull>,
+    /// Physics model 6: the shapes of Jupiter's four large moons.
+    galilean: Option<GalileanFields>,
 }
 
 /// Physics model 6, within `reach2` of a planet or the Moon (the center): the Sun and the center's own system pull on the craft one by
@@ -257,7 +260,7 @@ impl ForceModel {
             rel_body: relativity,
             z_body: vec![], z_pole: vec![], z_tabs: vec![], z_tab_off: vec![], z_series: vec![], z_f2: vec![], z_f4: vec![],
             z_field: vec![], z_frame: vec![], z_kind: vec![], z_ti2: vec![], z_to2: vec![], z_ti: vec![], z_tw: vec![],
-            fine: None, fine_on: false, far: vec![],
+            fine: None, fine_on: false, far: vec![], galilean: None,
         };
         for (i, ob) in fields.iter().enumerate() {
             let Some(ob) = ob else { continue };
@@ -311,6 +314,17 @@ impl ForceModel {
         assert!(self.z_kind[q] == 2 && field.reach2() == self.z_to2[q], "body {body}: the finer field must end where the older one does");
         self.far = far.into_iter().map(FarPull::new).collect();
         self.fine = Some((q, field));
+    }
+
+    /// Give Jupiter's four large moons their fields, flown from the same physics model on as the finer lunar field.
+    pub fn set_galilean(&mut self, fields: GalileanFields) {
+        self.galilean = Some(fields);
+    }
+
+    /// For a test's made-up bodies, without the lunar field that fly_model asks for.
+    #[cfg(test)]
+    pub fn fly_galilean_only(&mut self) {
+        self.fine_on = true;
     }
 
     /// The terms above J2 of field q's body at the offset (rx, ry, rz): closed ones go to `a`, series to `field`. The
@@ -640,6 +654,9 @@ impl<'a, E: Ephemeris> Deriv<'a, E> {
         for j in 0..3 {
             a[j] += field_acc[j];
         }
+        if let (Some(g), true) = (&mut fm.galilean, fm.fine_on) {
+            g.add(t, x, y, z, bp, &mut a);
+        }
         a
     }
 
@@ -670,6 +687,10 @@ impl<'a, E: Ephemeris> Deriv<'a, E> {
             if fm.far[n].j2_only != Some(i) {
                 fm.add_above_j2(q, t, rx, ry, rz, r2, sp, &mut self.z_mat[9 * q..9 * q + 9], &mut self.z_mat_t[q], &mut a, &mut field_acc);
             }
+        }
+        // The shapes of Jupiter's moons: they end inside its FarPull, and only there are its place and its moons' at hand.
+        if let Some(g) = fm.galilean.as_mut().filter(|g| fm.far[n].ones.contains(&g.jupiter())) {
+            g.add(t, x, y, z, bp, &mut field_acc);
         }
         let far = &fm.far[n];
         let c = &bp[3 * far.center..][..3];
@@ -1111,6 +1132,76 @@ mod tests {
             println!("{:8} within {:.2e} m: {:.1e} at a twentieth of it, {:.1e} at the edge, m/s^2", w.body_ids[f.center], f.reach2.sqrt(), w1[0], w1[1]);
         }
         assert!(worst.iter().all(|w| w[0] < 5e-13 && w[1] < 1.1e-11), "{worst:?}");
+    }
+
+    /// The shapes of Jupiter's moons (galilean.rs) are felt inside its FarPull as one by one: close to each of the four, within and
+    /// past its fade, and close to Jupiter, where Io's reaches. All of them end inside the FarPull, so none is cut off at its edge.
+    #[test]
+    fn jupiters_moons_keep_their_shapes_near_it() {
+        let w = crate::data::world();
+        let asset = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/data/checkpoints-1950-2100.bin")).unwrap();
+        let (mut eph, mut fm) = crate::data::ephemeris(&w, Some(&asset), None).unwrap();
+        fm.fly_model(FINE_FIELD_MODEL);
+        let (chunk, jupiter) = (w.layout.chunk_span, w.body("jupiter"));
+        let ks: Vec<i64> = if std::env::var("FAR_EVERY").is_ok() { (-142..284).collect() } else { vec![-140, 0, 77, 172, 282] };
+        let far = std::mem::take(&mut fm.far);
+        let place = far.iter().find(|f| f.center == jupiter).unwrap().clone();
+        let reach = place.reach2.sqrt();
+        let reaches = fm.galilean.as_ref().unwrap().reaches();
+        let io = reaches[0].0;
+        let size = |a: &[f64; 7], b: &[f64; 7]| (3..6).map(|j| a[j] - b[j]).map(|x| x * x).sum::<f64>().sqrt();
+        // Per case: the largest difference as a share of what is allowed there, and the least that losing the shapes makes of it.
+        let mut cases: Vec<(String, f64, f64)> = vec![];
+        for &k in &ks {
+            eph.ensure_chunk(k);
+            for i in 0..40 {
+                let t = (k as f64 + (i as f64 + 0.123) / 40.0) * chunk;
+                let ((s, u), (s2, u2)) = (crate::dmath::sincos(i as f64 + 1.7 * k as f64), crate::dmath::sincos(0.37 * i as f64));
+                let way = [u * u2, s * u2, s2];
+                let (mut j, mut c) = ([0.0; 6], [0.0; 6]);
+                Ephemeris::body_state(&mut eph, jupiter, t, &mut j);
+                let mut at: Vec<(String, [f64; 3], bool)> = vec![];
+                for &(body, end) in &reaches {
+                    Ephemeris::body_state(&mut eph, body, t, &mut c);
+                    let off = (0..3).map(|n| c[n] - j[n]).map(|x| x * x).sum::<f64>().sqrt();
+                    assert!(off + end < 0.8 * reach, "{}: its field ends {:.3e} m from Jupiter", w.body_ids[body], off + end);
+                    let radius = crate::galilean::GALILEAN.iter().find(|f| f.id == w.body_ids[body]).unwrap().radius;
+                    // The fade starts at 0.8 of the end.
+                    for (what, r, felt) in [("low", 1.05 * radius, true), ("5 radii", 5.0 * radius, true), ("fade", 0.85 * end, false), ("fade's end", 0.999 * end, false), ("past it", 1.001 * end, false)] {
+                        at.push((format!("{} {what}", w.body_ids[body]), std::array::from_fn(|n| c[n] + r * way[n]), felt));
+                    }
+                }
+                // Low over Jupiter's side that faces Io, 350,000 km from it.
+                Ephemeris::body_state(&mut eph, io, t, &mut c);
+                let off = (0..3).map(|n| c[n] - j[n]).map(|x| x * x).sum::<f64>().sqrt();
+                at.push(("jupiter low, toward io".into(), std::array::from_fn(|n| j[n] + (c[n] - j[n]) * (7.3e7 / off)), true));
+                for (m, (name, x, felt)) in at.into_iter().enumerate() {
+                    let y = [x[0], x[1], x[2], j[3], j[4] + 1600.0, j[5], 1000.0];
+                    let d2: f64 = (0..3).map(|n| x[n] - j[n]).map(|x| x * x).sum();
+                    let (mut one, mut near, mut lost) = ([0.0; 7], [0.0; 7], [0.0; 7]);
+                    coast_derivative(&mut eph, &mut fm, t, &y, &mut one);
+                    fm.far = vec![place.clone()];
+                    coast_derivative(&mut eph, &mut fm, t, &y, &mut near);
+                    let shapes = fm.galilean.take();
+                    coast_derivative(&mut eph, &mut fm, t, &y, &mut lost);
+                    fm.galilean = shapes;
+                    fm.far.clear();
+                    let allowed = 5e-14 + 2e-11 * d2 / place.reach2;
+                    if cases.len() <= m {
+                        cases.push((name, 0.0, f64::INFINITY));
+                    }
+                    cases[m].1 = cases[m].1.max(size(&one, &near) / allowed);
+                    if felt {
+                        cases[m].2 = cases[m].2.min(size(&one, &lost) / allowed);
+                    }
+                }
+            }
+            eph.evict(&[k]);
+        }
+        for (name, with, without) in &cases {
+            println!("{name:24} {with:.2} of the allowed difference; without the shapes {without:.1e}");
+            assert!(*with < 1.0 && *without > 3.0, "{name}: {with}, without the shapes {without}");
+        }
     }
 
     /// No craft is in two of them, whichever it asks first; and each fit lies inside a chunk.
