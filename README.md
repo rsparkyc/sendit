@@ -742,9 +742,19 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     periapsis is at least the lowest safe altitude and the apoapsis inside the sphere of influence. The capture burn is then the
     arrival's burn in every plot, search and total. The choice belongs to whichever stop is last; at another body the altitudes
     stay if they are possible there, and otherwise become that body's defaults.
-  - "Use this chain" then aims the last leg at the orbit's periapsis and adds the capture burn there (`capture` in
-    `planner-core.ts`): a finite burn of the active stage's main engine, solved on the flight as corrected for the orbit's size and
-    eccentricity, and checked in the scoring replay. It is an ordinary node. When the propellant or the thrust is not enough, the legs are still
+  - "Use this chain" (`chain-flight.ts`; its report is `chain-flight-view.ts`) works on a copy of the plan and flies each leg in the
+    scoring replay before the next. The first leg is the departure, corrected. Each later one gets one burn, solved in
+    `leg-solver.ts` (the `leg` job): the smallest that gives the pass asked for, over several times to fire it and with the time of
+    arrival free, at a price for what being late takes on the next leg. *When* matters most after a resonant return: soon after
+    the flyby a burn there moves the next pass along one line only, and the other direction takes hundreds of m/s, but weeks later a few
+    m/s do both. *Free arrival* matters most at Jupiter, whose own pull brings a ship in weeks before the date of a
+    chain that meets the planet's center: holding the date would cost hundreds of m/s. A burn the chain has at a flyby is fired there.
+  - In the sandbox a launch vehicle's upper stage flies the departure and is dropped a day later; a stage that reaches orbit nearly empty
+    is dropped before it. The report says which stage flies which burns. When the ship cannot do the chain it says which part is
+    short, with both numbers, and which vehicle and spacecraft presets can (`chain-remedy.ts`).
+  - It aims the last leg at the orbit's periapsis and adds the capture burn there (`capture` in
+    `planner-core.ts`): a finite burn of the active stage's main engine, solved in the scoring replay for the apoapsis as flown
+    (about Jupiter the two-body orbit at the periapsis is millions of km off, since the planet is flattened). It is an ordinary node. When the propellant or the thrust is not enough, the legs are still
     put in the plan, without the burn, and the report says why.
   - The tables (`chain-results.ts`) are filled from the same chain in the same frame. In a tab at least 980 px wide they
     are beside the map, which is then a square at the top left, and scroll by themselves; in a narrower one the same
