@@ -749,7 +749,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     two months of departures are then made exact with `evaluateChain`: a little for all, more for the best 30, and all the way for the best 6. All the way means that the local search
     (Nelder-Mead) is begun again from where it stops until that gains nothing: where a burn is nearly nothing or a pass is just high enough the cost has a crease, against which it stops early.
     The crank angle of a resonant return is searched along with the dates (-180° to 180°).
-    A wider range looks at all a narrower one does, and the chain there is counts too, so neither widening nor pressing again ends worse (in these trials not once). Pressed
+    A wider range looks at all a narrower one does, and the chain there is counts too, so neither widening nor pressing again ends worse. (Without the chain there is, a wider range ended at most 4 m/s worse in 48 trials of ± 0.5, 1, 2 and 5 years.) Pressed
     again it looks around the same date as before. In a mission with a time limit the last arrival is within it. When nothing within the range has every flyby high enough it looks twice as far, once;
     and if there is nothing there either, it says which pass is too low and what to try, and leaves the dates alone.
     Over 13 chains and 6 starting dates 2026 to 2033 (the first dates of a new chain can be flown in 12 of 78):
@@ -758,8 +758,11 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     |---|---|---|
     | before: 4,000 random samples, ± 60 days (as it came) | 38 of 78 | 0.03 to 0.45 s |
     | before: the same, ± 730 days (its most) | 66 of 78 | 0.03 to 0.46 s |
-    | now, ± 1 or 2 years | 78 of 78 | 0.05 to 0.57 s |
-    | now, ± 5 years | 78 of 78 | 0.16 to 1.1 s |
+    | now, ± 1 or 2 years | 78 of 78 | 0.17 to 1.0 s |
+    | now, ± 5 years | 78 of 78 | 0.5 to 1.9 s |
+
+    How near to the cheapest it comes: against the same search with finer steps and far more of everything (10 to 50 s each), over 23 chains of four to six stops with four
+    starting dates each, ± 2 years, it is more than 10 m/s above it in 15 of 92, more than 50 in one, and 53 at most.
 
     Earth, Venus, Earth, Earth (2:1), Jupiter with a capture at 2,000 × 5,000,000 km, from 2026-03 with ± 730 days, came to 18.3 km/s with a pass too low; now 4,466 m/s, leaving 2026-09-10, as found by hand before. With
     the crank held at 0 it is 8.2 km/s.
