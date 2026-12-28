@@ -153,7 +153,7 @@ test('the flight’s length: what is not shown is kept, a held button, a drag an
   let n = await undos(page);
   await r.locator('.ui-step-btn.inc').hover();
   await page.mouse.down();
-  await expect.poll(() => flight(page)).toBeGreaterThan(odd + 5 * 3600);
+  await expect.poll(() => flight(page), { timeout: 30_000 }).toBeGreaterThan(odd + 5 * 3600); // (a step can take 0.3 s on a slow runner)
   await page.mouse.up();
   expect(await undos(page)).toBe(n + 1);
   // The label dragged: a step for every 12 px.
