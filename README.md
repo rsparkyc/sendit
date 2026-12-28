@@ -760,8 +760,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   where the replay knows the real next apsis it is shown alongside. The status bar's orbit (Pe, Ap, i)
   and the free-orbit start preview come from the same code (`orbitAbout`, `osculating`).
 - **Time display** (`timefmt.ts`, persisted with the view settings): every point in time is shown as
-  mission elapsed time (T+ from liftoff or the plan start), UTC (marked * where leap seconds are
-  predicted) or TDB, chosen in the Map window or by tapping the time under the timeline or in the status bar
+  mission elapsed time (T+ from liftoff or the plan start), UTC (past the last IERS Bulletin C it is a prediction,
+  which its tooltip says) or TDB, chosen in the Map window or by tapping the time under the timeline or in the status bar
   (MET → UTC → TDB). Durations are never converted. Exceptions: the status bar's second line and the node editor's
   "Absolute / Mission elapsed" row show the other form on purpose, and the transfer planner and the liftoff keep
   calendar dates (UTC, or TDB in TDB mode; before 1972 TDB), the planner with T+ alongside.
@@ -982,6 +982,10 @@ Dependencies come from the pnpm store cache (`actions/setup-node`), browsers fro
 engine and Playwright version, and the site is built once and shared as an artifact, so no
 browser job rebuilds it. There are no retries: a flaky test fails its job (the summary table
 would mark a flaky pass separately if retries were ever turned on).
+
+`.github/workflows/leap-table.yml` runs apart from this, every Monday (and on demand): it fails when fewer than 120
+days are left of the leap second table, and says how to update it (`node scripts/leap-table-check.mjs [YYYY-MM-DD]`).
+It blocks no merge and no deploy.
 
 Finding a failure: the run's Summary page lists every failed test with its file and line and
 the artifact that holds it. Each failing browser job uploads `playwright-report-engines-<engine>`

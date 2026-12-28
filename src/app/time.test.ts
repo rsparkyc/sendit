@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calendarToTdb, formatCalendar, formatRate, parseCalendar, taiMinusUtc, tdbToCalendar, utcIsPredicted, tdbToUtc, utcMsToTdb } from './time';
+import { calendarToTdb, formatCalendar, formatRate, LEAP_TABLE_VALID_UNTIL_MS, parseCalendar, taiMinusUtc, tdbToCalendar, utcIsPredicted, tdbToUtc, utcMsToTdb } from './time';
 
 const cal = (year: number, month: number, day: number, hour = 0, minute = 0, second = 0) => ({ year, month, day, hour, minute, second });
 
@@ -35,6 +35,11 @@ describe('time', () => {
     expect(taiMinusUtc(Date.UTC(2040, 0, 1))).toBe(37);
     expect(utcIsPredicted(calendarToTdb(cal(2040, 1, 1)))).toBe(true);
     expect(utcIsPredicted(calendarToTdb(cal(2020, 1, 1)))).toBe(false);
+    // Bulletin C 72: known through June 2027, to the second.
+    expect(utcIsPredicted(utcMsToTdb(LEAP_TABLE_VALID_UNTIL_MS) - 1)).toBe(false);
+    expect(utcIsPredicted(utcMsToTdb(LEAP_TABLE_VALID_UNTIL_MS) + 1)).toBe(true);
+    expect(utcIsPredicted(utcMsToTdb(Date.UTC(2027, 5, 30, 23, 59, 59)))).toBe(false);
+    expect(utcIsPredicted(utcMsToTdb(Date.UTC(2027, 6, 1, 0, 0, 1)))).toBe(true);
   });
 
   it('UTC = TDB - 32.184 s - (TAI-UTC)', () => {

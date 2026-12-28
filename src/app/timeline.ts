@@ -24,7 +24,7 @@ import { bestEstimate } from './ahead';
 import { burnsIgnited, nowT } from './flight';
 import { earlyEnd, FlightEnd, type EndEditor } from './flight-end';
 import { el, formatMet, setText } from './dom';
-import { axisTime, fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
+import { axisTime, fmtTime, otherTime, parseTime, predictedNote, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { nodesOf } from './nodes';
 import { stageStyle } from './palette';
 import { stageRows } from './vehicle';
@@ -522,7 +522,7 @@ export class Timeline {
     if (document.activeElement !== this.range) this.range.value = String(Math.round(((s.t - w0) / (w1 - w0)) * 100000));
     setText(this.met, `${fmtTime(s.t - s.plan.epoch, 0)}${timeMode() === 'met' ? ' MET' : ''}`);
     const cal = tdbToCalendar(s.t);
-    this.met.title = otherTime(s.t - s.plan.epoch);
+    this.met.title = otherTime(s.t - s.plan.epoch) + predictedNote(s.t - s.plan.epoch);
     // Overview.
     this.ovWin.style.left = `${((w0 - a) / (b - a)) * 100}%`;
     this.ovWin.style.width = `${Math.max(0.5, ((w1 - w0) / (b - a)) * 100)}%`;
