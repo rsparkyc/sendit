@@ -21,7 +21,7 @@ const head = (cols: readonly (readonly [string, number])[]) =>
   `<colgroup>${cols.map(([, ch]) => `<col style="width:${ch}ch">`).join('')}</colgroup><tr>${cols.map(([name]) => `<th>${name}</th>`).join('')}</tr>`;
 const LEGS = head([['Leg', 7], ['Route', 19], ['Dates', 25], ['Flight time', 13], ['Transfer', 16]]);
 // (Its longest texts with the gap of 10 px, about 1.6 characters: a column that grows moves the table during a drag.)
-const BURNS = [['Burn', 32], ['Δv', 12], ['v∞', 20]] as const;
+const BURNS = [['Burn', 32], ['Δv', 12], ['v∞', 21]] as const;
 const DIRECT = head(BURNS);
 const CHAIN = head([...BURNS, ['v∞ change', 11]]);
 const FLYBYS = head([['Flyby', 12], ['Turn', 8], ['Periapsis', 15], ['Ballistic', 15], ['Side', 8], ['Check', 14]]);
