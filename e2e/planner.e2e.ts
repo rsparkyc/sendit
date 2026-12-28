@@ -501,13 +501,15 @@ test('flyby chain: no control of a stop covers another or leaves its row, in any
   const wide = 'font-family: Verdana, "DejaVu Sans"';
   for (const capture of ['flyby', 'circular', 'ellipse']) {
     await pl.locator('select[title="At the last stop"]').selectOption(capture);
-    for (const [css, picker] of [['letter-spacing: 0', 0], ['letter-spacing: 0.3px', 0], ['letter-spacing: 0.7px', 0], ['letter-spacing: 0', 92], [wide, 0], [wide, 95], [`${wide} !important; letter-spacing: 0.7px`, 0]] as const) {
-      const style = await page.addStyleTag({ content: `.planner * { ${css} !important; } .planner .pl-stop-row select { min-width: ${picker}px; }` });
-      for (const width of [400, 425, 440, 460, 480, 520, 720, 984, 1387]) {
-        const wrong = await pl.evaluate(async (root, width) => {
+    // (All in one go, and with no frame to wait for, both slow on a CI runner: measuring a box lays the page out.)
+    const wrong = await pl.evaluate((root, wide) => {
+      const out: string[] = [];
+      const style = document.head.appendChild(document.createElement('style'));
+      for (const [css, picker] of [['letter-spacing: 0', 0], ['letter-spacing: 0.3px', 0], ['letter-spacing: 0.7px', 0], ['letter-spacing: 0', 92], [wide, 0], [wide, 95], [`${wide} !important; letter-spacing: 0.7px`, 0]] as const) {
+        style.textContent = `.planner .pl-stops * { ${css} !important; } .planner .pl-stop-row select { min-width: ${picker}px; }`;
+        for (const width of [400, 425, 440, 460, 480, 520, 720, 984, 1387]) {
           Object.assign(root.style, { left: '8px', top: '40px', width: `${width}px`, height: '865px' });
-          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-          const out: string[] = [];
+          const say = (what: string) => out.push(`${width} px wide, ${css}, pickers at least ${picker} px: ${what}`);
           const left = new Set<number>();
           for (const [i, stop] of [...root.querySelectorAll('.pl-stop')].entries()) {
             const row = stop.getBoundingClientRect();
@@ -515,26 +517,27 @@ test('flyby chain: no control of a stop covers another or leaves its row, in any
             const parts = [...stop.querySelectorAll<HTMLElement>('button, select, input, .ui-step-label, .ui-time-clock, .ui-step-amount')].filter((e) => e.getClientRects().length > 0)
               .map((e) => ({ name: `${i + 1}: ${e.getAttribute('aria-label') || e.title || e.className}`, r: e.getBoundingClientRect() }));
             for (const [k, { name, r }] of parts.entries()) {
-              if (r.left < row.left - 0.5 || r.right > row.right + 0.5) out.push(`${name} leaves its row`);
-              for (const o of parts.slice(k + 1)) if (Math.min(r.right, o.r.right) - Math.max(r.left, o.r.left) > 0.5 && Math.min(r.bottom, o.r.bottom) - Math.max(r.top, o.r.top) > 0.5) out.push(`${name} and ${o.name}`);
+              if (r.left < row.left - 0.5 || r.right > row.right + 0.5) say(`${name} leaves its row`);
+              for (const o of parts.slice(k + 1)) if (Math.min(r.right, o.r.right) - Math.max(r.left, o.r.left) > 0.5 && Math.min(r.bottom, o.r.bottom) - Math.max(r.top, o.r.top) > 0.5) say(`${name} and ${o.name}`);
             }
             const date = stop.querySelector<HTMLInputElement>('.ui-time-box input')!;
-            if (date.scrollWidth > date.clientWidth + 1) out.push(`${i + 1}: date cut off`);
+            if (date.scrollWidth > date.clientWidth + 1) say(`${i + 1}: date cut off`);
           }
-          if (left.size > 1) out.push('pickers not under each other');
+          if (left.size > 1) say('pickers not under each other');
           for (const e of root.querySelectorAll<HTMLSelectElement>('.pl-stop select')) {
             const c = e.cloneNode(true) as HTMLSelectElement;
             Object.assign(c.style, { width: 'max-content', position: 'absolute' });
             e.after(c);
-            if (c.offsetWidth > e.offsetWidth + 1) out.push(`${e.title}: ${c.offsetWidth - e.offsetWidth} px cut off`);
+            const cut = c.offsetWidth - e.offsetWidth;
             c.remove();
+            if (cut > 1) say(`${e.title}: ${cut} px cut off`);
           }
-          return out;
-        }, width);
-        expect(wrong, `${width} px wide, ${capture}, ${css}, pickers at least ${picker} px`).toEqual([]);
+        }
       }
-      await style.evaluate((e) => (e as HTMLElement).remove());
-    }
+      style.remove();
+      return out;
+    }, wide);
+    expect(wrong, capture).toEqual([]);
   }
   // And a real click gets there, at the window's default width.
   await page.addStyleTag({ content: `.planner * { ${wide} !important; } .planner .pl-stop-row select { min-width: 95px; }` });
@@ -558,29 +561,30 @@ test('flyby chain: no verdict or number of a flyby changes the height of a row, 
   const passes = [pass(9e6, 0, 5e3, 0.5), pass(9e6, 12_345, 25e3, 1.5), pass(1.23e9, 345, 5e3, 0.01), pass(1e3, 5, 5e3, 1), pass(100e3, 25_845, 29.9e3, 2.5), pass(-71_000e3, 12_345, 29.9e3, 3)];
   (['a free (ballistic) flyby', 'burn of 12,345 m/s', 'burn of 345 m/s', 'Too low', 'Too low', 'below the surface'] as const).forEach((said, i) => expect(passes[i].text.replace(/<i .*?<\/i>/g, '')).toContain(said));
   // Whether a text wraps depends on the exact width of the font, which differs between systems: this one's, a little and a lot wider.
-  for (const font of ['letter-spacing: 0', 'letter-spacing: 0.1px', 'letter-spacing: 0.3px', 'letter-spacing: 0.7px', 'font-family: Verdana, "DejaVu Sans"']) {
-    await page.addStyleTag({ content: `.planner * { ${font} !important; }` });
-    for (const width of [400, 440, 520, 689, 720, 800, 910, 984, 1100, 1387]) {
-      await pl.evaluate((e, w) => { Object.assign(e.style, { left: '8px', top: '40px', width: `${w}px`, height: '865px' }); }, width);
-      for (const open of [false, true]) {
-        const heights = await pl.evaluate(async (root, { passes, open }) => {
-          const cards = [...root.querySelectorAll('.pl-flyby-card')];
-          for (const c of cards) c.querySelector('details')!.open = open;
-          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-          return passes.map((p) => {
-            for (const c of cards) {
-              const text = c.querySelector('.pl-pass-text')!;
-              text.innerHTML = text.querySelector('.pl-pass-name')!.outerHTML + p.text;
-              c.querySelector('.pl-kv')!.innerHTML = p.numbers;
-              c.querySelector('.ui-fold-note')!.textContent = p.note;
-            }
-            return [...root.querySelectorAll<HTMLElement>('.pl-legplot-card, .pl-flyby-card .pl-pass-text, .pl-flyby-card .ui-fold')].map((e) => e.offsetHeight);
-          });
-        }, { passes, open });
-        for (const h of heights) expect(h, `${width} px wide, numbers ${open ? 'open' : 'closed'}, ${font}`).toEqual(heights[0]);
+  const wrong = await pl.evaluate((root, passes) => {
+    const out: string[] = [];
+    const style = document.head.appendChild(document.createElement('style'));
+    const cards = [...root.querySelectorAll('.pl-flyby-card')];
+    for (const font of ['letter-spacing: 0', 'letter-spacing: 0.1px', 'letter-spacing: 0.3px', 'letter-spacing: 0.7px', 'font-family: Verdana, "DejaVu Sans"']) {
+      style.textContent = `.planner .pl-legplots * { ${font} !important; }`;
+      for (const width of [400, 440, 520, 689, 720, 800, 910, 984, 1100, 1387]) for (const open of [false, true]) {
+        Object.assign(root.style, { left: '8px', top: '40px', width: `${width}px`, height: '865px' });
+        for (const c of cards) c.querySelector('details')!.open = open;
+        const heights = passes.map((p) => {
+          for (const c of cards) {
+            const text = c.querySelector('.pl-pass-text')!;
+            text.innerHTML = text.querySelector('.pl-pass-name')!.outerHTML + p.text;
+            c.querySelector('.pl-kv')!.innerHTML = p.numbers;
+            c.querySelector('.ui-fold-note')!.textContent = p.note;
+          }
+          return [...root.querySelectorAll<HTMLElement>('.pl-legplot-card, .pl-flyby-card .pl-pass-text, .pl-flyby-card .ui-fold')].map((e) => e.offsetHeight).join();
+        });
+        if (new Set(heights).size > 1) out.push(`${width} px wide, numbers ${open ? 'open' : 'closed'}, ${font}: ${heights.join(' | ')}`);
       }
     }
-  }
+    return out;
+  }, passes);
+  expect(wrong).toEqual([]);
   expect(errors).toEqual([]);
 });
 
@@ -728,17 +732,23 @@ test('flyby chain: in a wide window the results are beside a square map, live an
   const total = pl.locator('.pl-burns .pl-total td').nth(1);
   const mps = (s: string | null) => Number(s!.replace(/[^\d.]/g, ''));
   const dates = () => pl.locator('.pl-stop .ui-time input').evaluateAll((es) => es.map((e) => (e as HTMLInputElement).value));
-  const legDates = pl.locator('.pl-legs tr[data-leg] td:nth-child(3)');
+  // Read in one instant: the last steps of a move can still be on their way.
+  const now = () => pl.evaluate((root) => ({
+    total: root.querySelectorAll('.pl-burns .pl-total td')[1].textContent,
+    sum: root.querySelector('.pl-chain-sum b')!.textContent,
+    dates: [...root.querySelectorAll<HTMLInputElement>('.pl-stop .ui-time input')].map((e) => e.value),
+    legs: [...root.querySelectorAll('.pl-legs tr[data-leg] td:nth-child(3)')].map((e) => e.textContent),
+  }));
   await page.mouse.move(b.x + x, b.y + y);
   await page.mouse.down();
   let before = await total.textContent();
   for (const [dx, dy] of [[14, -10], [28, -20], [-20, 12]]) {
     await page.mouse.move(b.x + x + dx, b.y + y + dy, { steps: 3 });
     await expect.poll(() => total.textContent()).not.toBe(before);
-    before = await total.textContent();
-    const d = await dates();
-    await expect(legDates).toHaveText([`${d[0]} → ${d[1]}`, `${d[1]} → ${d[2]}`]);
-    expect(Math.abs(mps(await pl.locator('.pl-chain-sum b').first().textContent()) * 1e3 - mps(before))).toBeLessThan(7);
+    const { total: shown, sum, dates: d, legs } = await now();
+    before = shown;
+    expect(legs).toEqual([`${d[0]} → ${d[1]}`, `${d[1]} → ${d[2]}`]);
+    expect(Math.abs(mps(sum) * 1e3 - mps(shown))).toBeLessThan(7);
     expect(await still()).toEqual(was);
   }
   // The window made narrow and wide again meanwhile: the drag goes on.
