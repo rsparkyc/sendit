@@ -25,7 +25,7 @@
  */
 import type { BodyData } from '../physics/solar-system';
 import type { Ephemeris } from '../physics/types';
-import { findBody, minFlybyAltitude } from './bodies';
+import { findBody, minFlybyAltitude, parkingAltitude } from './bodies';
 import { bodyReturnTime, evaluateChain, flybyBurn, legRetrograde, lowPenalty, poweredPeriapsis, progradeTransferAngle, resonantLeg, type ChainResult, type LegSpec, type Resonance } from './flyby';
 import { captureDv, departureDv, type Vec3 } from './kepler';
 import { lambertInto, solveLambert } from './lambert';
@@ -334,7 +334,7 @@ class Setup {
   /** Branches are chosen by cost including the altitude penalty; with nothing to choose it is not needed. */
   private readonly choose: boolean;
 
-  constructor(readonly s: ChainSolver, readonly c: ChainSpec, gm: ArrayLike<number>, parkingAltitude: number) {
+  constructor(readonly s: ChainSolver, readonly c: ChainSpec, gm: ArrayLike<number>, parking?: number) {
     this.n = c.legs.length;
     this.idx = c.seq.map((id) => findBody(s.bodies, id));
     this.resonant = resonantFlags(c.legs);
@@ -342,7 +342,7 @@ class Setup {
     this.choose = c.legs.some((l) => !l.resonance && (l.revs ?? 0) > 0 && (l.branch ?? 'best') === 'best');
     this.mu = this.idx.map((b) => gm[b]);
     this.rMin = this.idx.map((b) => s.bodies[b].referenceRadius + minFlybyAltitude(s.bodies[b]));
-    this.rPark = s.bodies[this.idx[0]].referenceRadius + parkingAltitude;
+    this.rPark = s.bodies[this.idx[0]].referenceRadius + (parking ?? parkingAltitude(s.bodies[this.idx[0]]));
   }
 
   options(i: number, t0: number, t1: number): readonly Sol[] {
@@ -460,7 +460,7 @@ export class GridJob {
     const n = win.nx * win.ny;
     const nan = () => new Float32Array(n).fill(NaN);
     this.grid = { leg: k, win, total: nan(), low: new Uint8Array(n), vOut: nan(), match: nan(), matchAt: (x, y) => this.matchAt(x, y) };
-    const u = (this.u = new Setup(solver, c, gm, opts.parkingAltitude ?? 200e3));
+    const u = (this.u = new Setup(solver, c, gm, opts.parkingAltitude));
     if (u.resonant[k]) throw new Error('a resonant leg has a fixed flight time: no grid');
     this.tofs = tofsOf(times);
     this.p = stretchedLeg(u.resonant, k);

@@ -28,7 +28,7 @@ export function captureFault(id: string, c: CaptureOrbit, soi: number): { what: 
 }
 
 /**
- * An orbit to begin with. Circular: 500 km up, as a chain without a capture passes its last stop, or twice the lowest safe
+ * An orbit to begin with. Circular: 500 km up, as a chain without a capture passes its last stop (chain-apply.ts), or twice the lowest safe
  * altitude, which leaves room for the approach to be a little off. Ellipse: from there up to about ten times the body's
  * radius, where most of what a loose orbit saves has been saved, and at most half way to the edge of the sphere of
  * influence, so that it stays an orbit. (A small moon's ends a few hundred km up: there, as high as leaves room in it.)

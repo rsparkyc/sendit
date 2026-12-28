@@ -30,11 +30,10 @@ export const MIN_FLYBY_ALTITUDE: Readonly<Record<string, number>> = {
   saturn: 1000e3,
   uranus: 1000e3,
   neptune: 1000e3,
-  titan: 1000e3,
+  // (Its atmosphere is entered at 1,270 km: what the rule below gives for that.)
+  titan: 1525e3,
   pluto: 100e3,
   triton: 50e3,
-  // Only the surface, as it has always been here: a margin like the airless moons' (50 km) would change interplanetary chains.
-  mercury: 0,
 };
 
 /** Up to a whole 5 km. */
@@ -54,6 +53,9 @@ export function minFlybyAltitude(b: PlanningBody): number {
   const air = b.atmosphere ?? (Math.sqrt((2 * b.gm) / R) >= HOLDS_GAS ? GAS * R : 0);
   return round5(Math.max(AIRLESS_LEAST, AIRLESS * R, air > 0 ? Math.max(air + 50e3, 1.2 * air) : 0));
 }
+
+/** Altitude of the circular orbit a departure is taken to start from, m: 200 km, or where that is too low the lowest safe altitude. */
+export const parkingAltitude = (b: PlanningBody): number => Math.max(200e3, minFlybyAltitude(b));
 
 const J2000_UNIX_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
 /** TT - UTC from 2017 on (32.184 s + 37 leap seconds). TDB - TT (< 2 ms) is ignored. */

@@ -5,6 +5,7 @@
  * Like burn names (node-names.ts) they live OUTSIDE the plan, beside it in storage (`aims`) and links (`&a=`): nothing
  * here enters the plan's encoding, its replay or the leaderboard. Anything unusable is no aim.
  */
+import { lowestPass } from './lowest-pass';
 import type { MissionDefinition, Objective } from './mission-layer';
 import { BODIES } from './physics';
 
@@ -47,7 +48,7 @@ export function withAim(aims: readonly Aim[], aim: Aim): readonly Aim[] {
 export const aimsAhead = (aims: readonly Aim[], t: number): Aim[] => aims.filter((a) => a.t > t);
 
 /** The altitude to suggest at a body: inside what the mission asks for there, else `fallback`. */
-export function suggestedAltitude(def: MissionDefinition | null | undefined, body: string, fallback = 500e3): number {
+export function suggestedAltitude(def: MissionDefinition | null | undefined, body: string, fallback = Math.max(500e3, lowestPass(body))): number {
   const flat = (o: Objective): Objective[] => (o.kind === 'sequence' ? o.steps.flatMap(flat) : [o]);
   const R = BODIES.find((b) => b.id === body)?.refRadius ?? 0;
   for (const o of (def?.objectives ?? []).flatMap(flat)) {

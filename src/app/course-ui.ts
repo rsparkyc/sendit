@@ -4,6 +4,7 @@
  * without it and with it, what of that is tracking and what the correction's own error, what it costs, and what waiting
  * would do to both. Nothing changes in the plan until "Add this correction".
  */
+import { lowPassHtml, lowPassText } from './low-pass';
 import { aimsAhead, suggestedAltitude, withAim, type Aim } from './aims';
 import { bestEstimate } from './ahead';
 import { el, esc, fillBodySelect } from './dom';
@@ -72,6 +73,8 @@ export class CoursePane {
   private readonly body = el('select', { className: 'ui-input', title: 'Body to pass' });
   private readonly alt = new FlybyDistance(500, () => this.body.value);
   private readonly side = new PassSidePicker();
+  /** The remembered pass chosen is too low: a plan saved before the limits were what they are may have one. */
+  private readonly low = el('div', { className: 'pl-warn pl-lowpass', role: 'status', hidden: true });
   private readonly other = el('div', { className: 'pl-pair' });
   private readonly when = el('select', { className: 'ui-input', title: 'When to burn' });
   private readonly burnSel = el('select', { className: 'ui-input', title: 'New burn, or a planned one to aim again' });
@@ -91,11 +94,11 @@ export class CoursePane {
 
   constructor(private readonly store: Store<AppState>, private readonly editor: Editor, private readonly host: CourseHost) {
     fillBodySelect(this.body, (i) => BODIES[i].id);
-    this.other.append(field2('Body', this.body), this.alt.root, field2('Pass side', this.side.select), this.side.angleField);
+    this.other.append(field2('Body', this.body), this.alt.root, field2('Pass side', this.side.select), this.side.angleField, this.alt.low);
     this.go = button('Work out a correction', () => void this.solve(), 'primary pl-coursego');
     this.root = pane('pl-course', [
       this.state,
-      field2('Aim for', this.aimSel), this.other,
+      field2('Aim for', this.aimSel), this.low, this.other,
       el('div', { className: 'pl-pair' }, field2('When', this.when), field2('Burn', this.burnSel)),
       this.out,
       fold('How this works', el('div', { className: 'hint', textContent: 'No burn goes exactly as planned, and how it went is only found out by tracking the craft as time passes. Here you plan one correction at a time, from what is known now. Early is cheap but inaccurate; late is accurate but dear.' })),
@@ -195,6 +198,10 @@ export class CoursePane {
   private syncAim(fill = true): void {
     const other = this.aimSel.value === 'other';
     this.other.style.display = other ? '' : 'none';
+    const a = other ? undefined : this.aims[Number(this.aimSel.value)];
+    const text = a ? lowPassText(a.body, a.altitude) : null;
+    this.low.hidden = !text;
+    this.low.textContent = text ?? '';
     if (other && fill) this.alt.setMeters(suggestedAltitude(this.def(), this.body.value));
   }
 
@@ -251,7 +258,7 @@ export class CoursePane {
     const hit = (h: number) => (h >= 0.01 ? ` <span class="bad">(${h > 0.99 ? 'hits it' : `${Math.round(100 * h)}% chance to hit it`})</span>` : '');
     const row = (k: string, val: string, tip = '') => `<div class="kv"${tip ? ` title="${esc(tip)}"` : ''}><span>${k}</span><b>${val}</b></div>`;
     const tip = 'In 19 of 20 flights the pass ends up within this of the altitude given.';
-    out.innerHTML =
+    out.innerHTML = lowPassHtml(target.body, target.altitude) +
       `<div class="${v.worth ? 'pl-ok' : 'pl-warn'}" role="status">${esc(v.text)}</div>` +
       row('Pass without it', `${esc(fromSurface(b.altitude, target.body))} ±${roughDistance(b.within)}${hit(b.hit)}`, tip) +
       (r.verdict === 'fine' ? '' : row('Pass with it', `${esc(fromSurface(a.altitude, target.body))} ±${roughDistance(a.within)}${hit(a.hit)}`, tip) +

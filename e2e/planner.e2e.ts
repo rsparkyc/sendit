@@ -1661,7 +1661,7 @@ test('flyby chain: capture at the last stop, circular or an ellipse: in the tabl
   await expect(arrival.first()).toHaveText('Capture at Mercury (500 × 40,000 km alt)');
   await expect.poll(() => num(arrival.nth(1))).toBeLessThan(ellipse);
   // What cannot be is refused, with the limit, and nothing changes.
-  for (const [i, v, why] of [[ap, '400', 'cannot be below the periapsis, 500 km alt'], [ap, '900000', 'sphere of influence ends at'], [pe, '-5', 'lowest safe altitude at Mercury is 0 km alt'], [pe, '50000', 'cannot be above the apoapsis, 40,000 km alt']] as const) {
+  for (const [i, v, why] of [[ap, '400', 'cannot be below the periapsis, 500 km alt'], [ap, '900000', 'sphere of influence ends at'], [pe, '-5', 'lowest safe altitude at Mercury is 50 km alt'], [pe, '50000', 'cannot be above the apoapsis, 40,000 km alt']] as const) {
     await commit(i, v);
     await expect(said).toContainText(why);
     await i.press('Escape');
@@ -1691,8 +1691,8 @@ test('flyby chain: capture at the last stop, circular or an ellipse: in the tabl
   await expect(said).toContainText('510 km alt is the apoapsis');
   await expect(pe).toHaveValue('500');
   await run('ArrowDown', 6);
-  await expect(pe).toHaveValue('0');
-  await expect(said).toHaveText('0 km is the lowest safe altitude at Mercury.');
+  await expect(pe).toHaveValue('50');
+  await expect(said).toHaveText('50 km is the lowest safe altitude at Mercury.');
   await undo.click();
   await undo.click();
   await expect(pe).toHaveValue('500');
