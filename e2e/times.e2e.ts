@@ -105,7 +105,7 @@ async function collect(page: Page): Promise<Text[]> {
 }
 
 const MET = /T[+−-](?:\d+d )?\d{2}:\d{2}:\d{2}(?:\.\d+)?/g;
-const ABS = /\b\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?(?: ?(UTC\*?|TDB))?/g;
+const ABS = /\b\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?(?: ?(UTC|TDB))?/g;
 
 /** Texts with a time that does not match the mode, and the number of time-bearing texts. */
 function violations(texts: Text[], m: Mode): { bad: string[]; count: number; with: string[] } {
@@ -223,7 +223,7 @@ test('a time in a list toggles MET/UTC on click; its tooltip shows the other for
   await expect(t).toHaveAttribute('title', /UTC.*click to show times as UTC/);
   const rowsSelected = await page.evaluate(() => (window as any).sendit.store.get().selectedEvent);
   await t.click();
-  await expect(t).toHaveText(/UTC\*?$/);
+  await expect(t).toHaveText(/UTC$/);
   await expect(t).toHaveAttribute('title', /^T[+−].* MET · click to show times as MET/);
   // Every time on the page follows (shared mode), the row was not activated, and the choice is persisted.
   await expect(page.locator('.scrub-met')).toContainText('UTC');
