@@ -129,7 +129,10 @@ test('made from the flight, shaped by its handles, compared, reloaded, removed',
   await expect(field('incDeg')).toHaveValue('10');
   await field('ra').fill('nonsense');
   await field('ra').press('Enter');
+  await expect(field('ra')).toHaveAttribute('aria-invalid', 'true');
+  await field('ra').press('Escape');
   await expect(field('ra')).toHaveValue('3000');
+  await field('ra').blur();
   await page.screenshot({ path: `${SHOTS}/4-typed.png` });
   await page.locator('.vo-bar button').click();
   await expect(page.locator('.vo-handle:visible')).toHaveCount(0);
@@ -262,6 +265,7 @@ test('presets: loaded with nothing there, their choices, taken back, shaped on, 
   await choice('alt').fill('9000');
   await choice('alt').press('Enter');
   await expect(win).toContainText('There is no such orbit at 9000 km');
+  await choice('alt').press('Escape');
   await expect(choice('alt')).toHaveValue('700');
   expect(await orbit(page)).toEqual(sync);
   await choice('hour').fill('6:00');
@@ -399,6 +403,97 @@ async function loaded(page: Page, preset: string) {
   return { win, ships, set: async (n: number) => { await ships.fill(String(n)); await ships.press('Enter'); }, label: (key: string) => page.locator(`.label[data-key="${key}"] .text`) };
 }
 type Set = Orbit & { ships?: number; slot?: number; phase?: { way: string; aimed: boolean } };
+
+test('its numbers: a hold or a run is one step to take back, a step stops at the other end and says so, a drag on the map shows in them', async ({ page }) => {
+  test.setTimeout(180_000);
+  await made(page);
+  const win = windowOf(page, 'target'), f = (k: string) => win.locator(`[data-field="${k}"]`);
+  const r = (k: string) => win.locator('.ui-number', { has: page.locator(`[data-field="${k}"]`) }), said = (k: string) => r(k).locator('.ui-number-said');
+  const typed = async (k: string, v: string) => { await f(k).fill(v); await f(k).press('Enter'); };
+  await unfold(win, 'Exact values');
+  await typed('ra', '35,786 km'); // (commas between thousands, as the app writes it)
+  await expect(f('ra')).toHaveValue('35786');
+  await typed('rp', '800.1234');
+  const R = 6378137;
+  expect((await orbit(page)).rp).toBe(1000 * 800.1234 + R);
+  await expect(f('rp')).toHaveValue('800.123');
+  const at = await orbit(page);
+  await f('rp').focus();
+  await f('rp').blur();
+  expect(await orbit(page)).toEqual(at);
+
+  await r('rp').locator('.ui-step-btn.inc').hover();
+  await page.mouse.down();
+  await expect.poll(async () => Number(await f('rp').inputValue())).toBeGreaterThan(840);
+  await page.mouse.up();
+  expect(((await orbit(page)).rp - at.rp) / 1e4 % 1).toBeCloseTo(0, 6); // (what is finer than shown is still there)
+  await page.keyboard.press('ControlOrMeta+z');
+  expect((await orbit(page)).rp).toBe(at.rp);
+
+  // The ends do not pass each other by steps; typed, one becomes the other.
+  await typed('rp', '35780');
+  await f('rp').focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(f('rp')).toHaveValue('35786');
+  await expect(said('rp')).toHaveText('35786 km is the apoapsis.');
+  await page.screenshot({ path: `${SHOTS}/18-limit.png` });
+  await typed('rp', '800');
+  await typed('ra', '99999999');
+  await expect(said('ra')).toContainText("is the edge of Earth's sphere of influence.");
+  await typed('ra', '20000');
+  await typed('incDeg', '200');
+  await expect(f('incDeg')).toHaveValue('180');
+  await typed('incDeg', '30');
+  await typed('raanDeg', '359');
+  await f('raanDeg').focus();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(f('raanDeg')).toHaveValue('1');
+  await f('raanDeg').blur();
+
+  // A text being typed is left alone while the craft goes on; the field follows once it is not.
+  await f('nuDeg').fill('12');
+  await page.evaluate(() => { const { store } = (window as any).sendit; store.set({ t: store.get().t + 300 }); });
+  await frames(page, 3);
+  await expect(f('nuDeg')).toHaveValue('12');
+  await page.keyboard.press('Escape');
+  await expect(f('nuDeg')).not.toHaveValue('12');
+  await f('nuDeg').blur();
+
+  // Dragged on the map: the fields go along, and one step takes it back.
+  await settleCamera(page);
+  const before = await orbit(page), shown = await f('ra').inputValue();
+  await pull(page, 'ap', ...(await outward(page, 'ap', -40)), async () => {
+    await expect(f('ra')).not.toHaveValue(shown);
+    expect(Number(await f('ra').inputValue())).toBeCloseTo(((await orbit(page)).ra - R) / 1000, 2);
+  });
+  expect((await orbit(page)).ra).not.toBe(before.ra);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(f('ra')).toHaveValue(shown);
+
+  // How many ships: steps too, from 1 to 24.
+  const ships = win.locator('.vo-ships');
+  await ships.focus();
+  await page.keyboard.press('Shift+ArrowUp');
+  await expect(ships).toHaveValue('11');
+  await page.keyboard.press('Shift+ArrowUp');
+  await page.keyboard.press('Shift+ArrowUp');
+  await expect(ships).toHaveValue('24');
+  await expect(win.locator('.ui-number', { has: ships }).locator('.ui-number-said')).toHaveText('24 is the most it can be.');
+  await ships.blur();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(ships).toHaveValue('1');
+
+  // A longitude goes on past the date line; every row is inside the window.
+  await win.locator('.vo-presets').selectOption('stationary');
+  const lon = win.locator('[data-choice="lon"]');
+  await lon.fill('179.5');
+  await lon.press('Enter');
+  await lon.focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(lon).toHaveValue('-179.5');
+  expect(await win.locator('.ui-number:visible').evaluateAll((es) => es.filter((e) => { const w = e.closest('.fw-body')!.getBoundingClientRect(), b = e.getBoundingClientRect(), i = e.querySelector('input')!; return b.right > w.right || i.scrollWidth > i.clientWidth; }).length)).toBe(0);
+});
 
 test('ships on the orbit: a number of them, another targeted by a click, taken back and done again, dragged together, kept', async ({ page }) => {
   test.setTimeout(120_000);

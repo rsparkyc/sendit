@@ -818,11 +818,12 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   what is too fine to be shown is kept.
 - **Setting a number** (`number-field.ts` NumberField, on the same `part-field.ts`; `number-parts.ts`, pure): azimuth,
   parking orbit, target inclination, the elements of a start in orbit, masses, and the planner's parking inclination;
-  as the box alone (`compact`) engines, a stage's masses, and the altitude and side angle of a pass. The unit stands in the box. The
+  the virtual orbit's numbers and its number of ships; as the box alone (`compact`) engines, a stage's masses, the altitude
+  and side angle of a pass, and the altitudes of a capture orbit. The unit stands in the box. The
   digit picked in it is the step (a click on the tenths makes it 0.1), ten of it with Shift and a tenth with Alt, as with
   the Δv rows; Tab, or a click on the name or beside the digits, marks the whole number, to be typed over, with or without the unit. An
   entry that is no number says so and changes nothing. It stops at its limits (the launch corridor, the mission's
-  parking band, the dry mass) and says so. Digits too fine to be shown are kept. A run of steps is one step to undo.
+  parking band, the dry mass, a virtual orbit's other end) and says so. Digits too fine to be shown are kept. A run of steps is one step to undo.
 - **Map labels** (`label-layout.ts`, pure; `labels.ts` applies it): priority by kind, raised for the
   selected item and for items near the time cursor in time; labels never overlap each other or sit on a
   globe (a marker over a planet gets its name outside the disc with a leader line); markers within a few
