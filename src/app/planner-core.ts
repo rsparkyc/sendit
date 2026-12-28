@@ -894,7 +894,7 @@ async function leg(m: Extract<ToPlanner, { type: 'leg' }>): Promise<void> {
   // Those were free to arrive when it is cheapest for this leg alone. With another stop to come, what a day costs there
   // counts too: the burn is close to linear in the date, so two of them tell what any date takes, and the best is flown.
   if ((!last || m.arrivalOrbit.kind !== 'flyby') && found.length && found[0].s.cost >= 2) {
-    for (const [i, { way, s: a }] of found.slice(0, 3).filter((q) => !last || q.total < found[0].total + CLOSE / 4).entries()) {
+    for (const [i, { way, s: a }] of found.slice(0, 3).filter((q) => !last || q.total < found[0].total + (CLOSE * speed) / 4).entries()) {
       progress(m.id, 2 + i / 3, 4, 'when best to arrive');
       await yieldNow();
       const apart = a.tPass - goal.t;
@@ -944,7 +944,7 @@ async function leg(m: Extract<ToPlanner, { type: 'leg' }>): Promise<void> {
     options.push(o);
     // The planets' other pulls move the best date by hours, which only the flight of the next leg shows: with one that is
     // cheaper so far, the chain is flown on both.
-    const other = last && m.arrivalOrbit.kind === 'flyby' ? undefined : left0.filter((w) => w.total < q.total + CLOSE && w.s.cost < q.s.cost + 1 && Math.abs(w.s.tPass - q.s.tPass) > tick / 72).sort((a, b) => a.s.cost - b.s.cost)[0];
+    const other = last && m.arrivalOrbit.kind === 'flyby' ? undefined : left0.filter((w) => w.total < q.total + CLOSE * speed && w.s.cost < q.s.cost + 1 && Math.abs(w.s.tPass - q.s.tPass) > tick / 72).sort((a, b) => a.s.cost - b.s.cost)[0];
     const o2 = other && fly(other);
     if (o2) options.push(o2);
     break;
