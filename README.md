@@ -856,8 +856,10 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     Angles are the Orbit window's. Over time it is an ellipse whose node, periapsis and mean motion turn at the
     steady rates of the body's J2 (`driftOf`), so a sun-synchronous orbit keeps its angle to the Sun and a Molniya its
     periapsis. Left out: other bodies, the rest of the gravity field, and the swing within each revolution; one made from the
-    flight is therefore the average ellipse through it (`steadyOrbit`), a few km off the numbers of the moment. A 400 km
-    flight is 35 km from it at worst on day 5 (2,739 km without the drift). A body without a J2, or a periapsis below its surface: plain two-body.
+    flight is therefore the average ellipse through it (`steadyOrbit`), a few km off the numbers of the moment. In physics
+    model 6 a 400 km circular flight around Earth at 51.6° is 50 km from it at worst on day 5 (2,743 km without the drift; `virtual-presets.test.ts`);
+    with other nodes and places to start from, 8 to 118 km. Plain two-body with a periapsis below the surface, or around a body
+    without a J2 in the body data. Mercury, Venus and Jupiter's large moons are among those, though a flight in model 6 feels theirs.
   - *Presets* (`virtual-presets.ts` pure, `virtual-place.ts`): worked out from the body's GM, radius, J2, turning and sphere
     of influence, and offered only where they exist. A plane a preset leaves free is the launch's, or for a set inclination
     the one the same liftoff reaches with another azimuth. Loading one is an undo step; after that it is an orbit like any other.
