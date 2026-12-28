@@ -15,6 +15,8 @@ const DEG = Math.PI / 180;
 
 export interface FlownChain {
   seq: readonly string[];
+  /** What the chain goes around (default: the body everything goes around). */
+  central?: string;
   /** Encounter dates, s TDB: as flown up to stop `at`, and as planned after it. */
   times: readonly number[];
   legs: readonly LegSpec[];
@@ -72,7 +74,7 @@ export function headStart(mu: number, vInf: number, rp: number, soi: number): nu
 export function restOfChain(ephem: Ephemeris, bodies: readonly BodyData[], c: FlownChain, opts: ChainOptions, leg?: (arrival: number) => number): RestOfChain {
   const { seq, at } = c;
   const n = seq.length;
-  const least = TICKS * systemOf(bodies, opts.central).tick;
+  const least = TICKS * systemOf(bodies, c.central).tick;
   // (No later than it was, when that was late already.)
   const latest = Math.max(c.latest ?? Infinity, c.times[n - 1]);
   // After a resonant return the date follows from the leg; for the one being flown, unless `leg` knows better what a date takes.
@@ -97,7 +99,7 @@ export function restOfChain(ephem: Ephemeris, bodies: readonly BodyData[], c: Fl
     cranks.forEach((i, k) => { legs[i].crank = (legs[i].crank ?? 0) + (2 * u[dates.length + k] - 1) * CRANK; });
     const none = { times, legs, result: null, cost: Infinity };
     for (const i of dates) if (!(times[i] > times[i - 1]) || Math.abs(times[i] - c.times[i]) > span(i) || times[i] > latest) return none;
-    const result = evaluateChain(ephem, bodies, seq, times, { ...opts, legs, held, headStart: early });
+    const result = evaluateChain(ephem, bodies, seq, times, { ...opts, central: c.central, legs, held, headStart: early });
     if (!result.ok || !(result.times[n - 1] <= latest)) return none;
     const now = c.met ? 0 : leg ? leg(result.times[at + 1]) : at > 0 ? flybyCost(result.flybys[at - 1]) : 0;
     return { times: result.times, legs, result, cost: now + costAfter(result, at) };

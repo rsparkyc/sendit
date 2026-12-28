@@ -5,12 +5,12 @@
  * have room for the usual numbers, and only what changed is written.
  */
 import { el, esc } from './dom';
-import { FAR, writer } from './chain-views';
+import { writer } from './chain-views';
 import { keptFold } from './folds';
 import { flybyDv, fmtDv, fmtFlybyChange, fmtFlybyDv } from './numfmt';
 import { turnSide, type ChainResult } from './planning-layer';
+import { systemView, type SystemView } from './system-view';
 import { DAY } from './time';
-import { fmtDay } from './timefmt';
 import { fromCenter } from './units';
 
 const DEG = 180 / Math.PI;
@@ -26,10 +26,10 @@ const DIRECT = head(BURNS);
 const CHAIN = head([...BURNS, ['v∞ change', 11]]);
 const FLYBYS = head([['Flyby', 12], ['Turn', 8], ['Periapsis', 15], ['Ballistic', 15], ['Side', 8], ['Check', 14]]);
 
-const NOTES = [
+const notes = (noun: string) => [
   'Departure is from a circular parking orbit at 200 km altitude. The arrival is a flyby and costs nothing, unless the last stop is set to capture: then it is the burn at the periapsis of the orbit chosen there.',
-  'v∞: the speed relative to the planet, far from it: leaving at the departure, in → out at a flyby, arriving at the last stop.',
-  'v∞ change: v∞ out − v∞ in, the speed the flyby must add (+) or take away (−), which it cannot do without a burn. Periapsis burn: the burn at the closest approach that makes this change, and what the flyby costs. It is never the larger of the two: deep in the planet\'s gravity the same burn changes v∞ by more (the Oberth effect).',
+  `v∞: the speed relative to the ${noun}, far from it: leaving at the departure, in → out at a flyby, arriving at the last stop.`,
+  `v∞ change: v∞ out − v∞ in, the speed the flyby must add (+) or take away (−), which it cannot do without a burn. Periapsis burn: the burn at the closest approach that makes this change, and what the flyby costs. It is never the larger of the two: deep in the ${noun}'s gravity the same burn changes v∞ by more (the Oberth effect).`,
   'Total: the burns listed. The plots, the search and the budget use it. A flyby that is too low is counted with the burn it would take at the minimum altitude.',
   'Turn: how far the flyby must bend the path.',
   'Periapsis: the closest approach required, from the powered-flyby model. Ballistic: the one that gives the same turn without a burn. Too low: below the minimum altitude, which is the top of the atmosphere.',
@@ -66,10 +66,14 @@ export class ChainResults {
   private readonly legs = el('table', { className: 'pl-table pl-legs' });
   private readonly burns = el('table', { className: 'pl-table pl-burns' });
   private readonly flybys = el('table', { className: 'pl-table pl-flybys' });
-  private readonly body = el('div', { className: 'pl-result-body' }, this.sum, this.legs, this.burns, this.flybys,
-    keptFold('chain-notes', 'What these numbers mean', false, ...NOTES.map((textContent) => el('div', { className: 'hint', textContent }))));
-  readonly root = el('div', { className: 'pl-result pl-chain-result', role: 'region', ariaLabel: 'The chain in numbers' }, this.error, this.body);
+  readonly root: HTMLElement;
   private readonly write = [this.sum, this.legs, this.burns, this.flybys].map(writer);
+
+  constructor(private readonly view: SystemView = systemView()) {
+    const body = el('div', { className: 'pl-result-body' }, this.sum, this.legs, this.burns, this.flybys,
+      keptFold('chain-notes', 'What these numbers mean', false, ...notes(view.noun).map((textContent) => el('div', { className: 'hint', textContent }))));
+    this.root = el('div', { className: 'pl-result pl-chain-result', role: 'region', ariaLabel: 'The chain in numbers' }, this.error, body);
+  }
 
   /** The chain `r` through the bodies `names`, against a budget (m/s), with a capture `into` an orbit. Null: not known for these dates, and the numbers there are earlier ones. */
   update(r: ChainResult | null, names: readonly string[], cap: number, into: string | null = null): void {
@@ -79,13 +83,13 @@ export class ChainResults {
     this.sum.classList.toggle('pl-fail', !r.ok);
     [
       `${r.ok ? '' : 'No transfer for these dates. '}Departure C3 ${Number.isFinite(r.c3) ? `${(r.c3 / 1e6).toFixed(2)} km²/s²` : '—'}, arrival v∞ ${kms(r.arrivalVInf)}`,
-      LEGS + r.legs.map((l, i) => `<tr data-leg="${i + 1}"><td>Leg ${i + 1}</td><td>${esc(names[i])} → ${esc(names[i + 1])}</td><td>${fmtDay(l.t0)} → ${fmtDay(l.t1)}</td><td>${Math.round((l.t1 - l.t0) / DAY)} d</td><td>${legKind(l)}</td></tr>${returnNumbers(l)}`).join(''),
+      LEGS + r.legs.map((l, i) => `<tr data-leg="${i + 1}"><td>Leg ${i + 1}</td><td>${esc(names[i])} → ${esc(names[i + 1])}</td><td>${this.view.date(l.t0)} → ${this.view.date(l.t1)}</td><td>${this.view.short(l.t1 - l.t0)}</td><td>${legKind(l)}</td></tr>${returnNumbers(l)}`).join(''),
       burnsTable(r, names, cap, into),
       r.flybys.length ? FLYBYS + r.flybys.map((f, i) => {
         const flag = f.poweredBelowSurface ? '<b class="bad">below surface</b>' : f.poweredBelowMin ? '<b class="warnc">too low</b>' : 'ok';
         const side = turnSide(f.vInfIn, f.vInfOut);
         return row(`${i + 2}. ${esc(names[i + 1])}`, angle(f.turnAngle * DEG),
-          periapsis(f.rpPowered, f.body), periapsis(f.rpBallistic, f.body), angle(side), flag);
+          periapsis(f.rpPowered, f.body, this.view.far(f.body)), periapsis(f.rpBallistic, f.body, this.view.far(f.body)), angle(side), flag);
       }).join('') : '<tr><td>No intermediate flybys (a direct leg).</td></tr>',
     ].forEach((html, k) => this.write[k](html));
   }
@@ -100,7 +104,7 @@ export class ChainResults {
 const row = (...cells: string[]) => `<tr>${cells.map((c) => `<td>${c}</td>`).join('')}</tr>`;
 const speed = (v: number) => (Number.isFinite(v) ? (v / 1e3).toFixed(2) : '—');
 const angle = (deg: number) => (Number.isFinite(deg) ? `${deg.toFixed(1)}°` : '—');
-const periapsis = (r: number, body: string) => (!Number.isFinite(r) ? '—' : r >= FAR ? 'very far out' : esc(fromCenter(r, body)));
+const periapsis = (r: number, body: string, far: number) => (!Number.isFinite(r) ? '—' : r >= far ? 'very far out' : esc(fromCenter(r, body)));
 
 /** The leg table's Transfer cell: angle and type, revolutions and branch, or the resonance's numbers. */
 function legKind(l: ChainResult['legs'][number]): string {

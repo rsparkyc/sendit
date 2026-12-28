@@ -21,7 +21,8 @@ const ZOOM: Record<Zoom, { sx: number; y: number }> = { wide: { sx: 6, y: 1 }, c
 const MARGIN = [5, 5] as const;
 
 /**
- * A plot's window around its dot (departure as a day number, flight time in days). Steps are whole days and the
+ * A plot's window around its dot (departure as a day number, flight time in days; about another center than the Sun
+ * "days" here are its ticks, planning/system.ts). Steps are whole days and the
  * first cell is a multiple of the step, so a window that slides keeps hitting legs already solved. `ref` is the
  * leg's reference flight time, days: "wide" shows about 0.3 to 2 times it.
  */
@@ -81,9 +82,10 @@ export function windowFor(v: PlotView, now: GridWindow, minTof: number): GridWin
 export const CHAIN_SPAN = 8000;
 /** Width of a plot's own v∞ scale in "This leg only", m/s. */
 export const LEG_SPAN = 12000;
+/** (Both, and the steps the scale begins at, times the system's `speed`: planning/system.ts.) */
 
 /** Bottom of the scale shared by every plot: the cheapest flyable cell of any of them (any cell, if none is flyable), down to 0.5 km/s. */
-export function chainFloor(grids: readonly Pick<LegGrid, 'total' | 'low'>[]): number | null {
+export function chainFloor(grids: readonly Pick<LegGrid, 'total' | 'low'>[], speed = 1): number | null {
   let fly = Infinity;
   let any = Infinity;
   for (const g of grids) {
@@ -92,7 +94,7 @@ export function chainFloor(grids: readonly Pick<LegGrid, 'total' | 'low'>[]): nu
     for (const v of g.total) if (v < any) any = v;
   }
   const v = fly < Infinity ? fly : any;
-  return v < Infinity ? Math.floor(v / 500) * 500 : null;
+  return v < Infinity ? Math.floor(v / (500 * speed)) * (500 * speed) : null;
 }
 
 /** Field whose contour at `budget` outlines the cells within the budget and flyable: the rest are lifted above it. */
@@ -110,23 +112,25 @@ export interface PlotStyle {
   /** m/s. */
   budget: number;
   floor: number | null;
+  speed?: number;
 }
 
 /** A leg's grid as porkchop-plot.ts draws it. */
 export function chainPicture(g: LegGrid, s: PlotStyle): PlotPicture {
   const { nx, ny } = g.win;
   const chain = s.mode === 'chain';
+  const [chainSpan, legSpan] = [CHAIN_SPAN, LEG_SPAN].map((v) => v * (s.speed ?? 1));
   const value = chain ? g.total : g.vOut;
   const lo = chain ? s.floor ?? 0 : g.vOut.reduce((a, v) => (v < a ? v : a), Infinity);
   const lines: PlotLine[] = [];
   if (!chain) {
-    if (Number.isFinite(lo)) for (const v of contourLevels(lo, lo + LEG_SPAN, 7)) lines.push({ seg: contour(value, nx, ny, v), strokes: [['rgba(255,255,255,0.22)', 1]] });
+    if (Number.isFinite(lo)) for (const v of contourLevels(lo, lo + legSpan, 7)) lines.push({ seg: contour(value, nx, ny, v), strokes: [['rgba(255,255,255,0.22)', 1]] });
   }
   lines.push({ seg: contour(outlineField(g, s.budget), nx, ny, s.budget), strokes: [[DARK, 4.5], [GREEN, 2]] });
   // Too low to be flown, it is only hinted at.
   const { free, low } = freeLine(g);
   lines.push({ seg: low, strokes: [['rgba(255,122,200,0.45)', 1.5]] }, { seg: free, strokes: [[DARK, 5.5], [FREE, 3]] });
-  return { ...g.win, value, lo, span: chain ? CHAIN_SPAN : LEG_SPAN, smooth: true, veiled: g.low, lines };
+  return { ...g.win, value, lo, span: chain ? chainSpan : legSpan, smooth: true, veiled: g.low, lines };
 }
 
 /** The cheapest flyable cell on the axes `v`, or -1 when there is none, or none under `than` m/s. */

@@ -29,7 +29,7 @@ import { stageRows } from './vehicle';
 import { BODIES, BODY_DATA, sourcedEphemeris, type Burn } from './physics';
 import type { CoreEngine } from './core-engine';
 import { corePropagator, type CorePropagateStats } from './core-propagate';
-import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyable, flyToTarget, costAfter, optimizeChain, osculatingVInf, planDeparture, propagate, restOfChain, searchChainDates, searchRoutes, setPropagator, turnSide, type BPlaneTarget, type ChainResult, type PositionTarget, type RestOfChain } from './planning-layer';
+import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyable, flyToTarget, costAfter, optimizeChain, osculatingVInf, planDeparture, propagate, restOfChain, searchChainDates, searchRoutes, systemOf, setPropagator, turnSide, type BPlaneTarget, type ChainResult, type PositionTarget, type RestOfChain } from './planning-layer';
 import { bandRuns } from './ahead';
 import { BAND_SIGMAS, aimDistance, aimPoint, cross3, passOdds, passState, periapsisRadius, makeUp } from './pass';
 import { leastNorm, jacobian, minNormStep, newton3, norm3, pseudoInverse, tryF, type LeastNorm } from './newton';
@@ -762,12 +762,12 @@ function seedSmallBurn(b0: Burn, y0: Float64Array, t0: number, bi: number, tRef:
 
 // -- A leg of a flyby chain ----------------------------------------------------
 
-/** Days after a flyby at which a correction is tried, and shares of the leg. */
+/** Days (ticks of the system, planning/system.ts) after a flyby at which a correction is tried, and shares of the leg. */
 const LEG_DAYS = [10, 30, 60, 90];
 const LEG_SHARES = [0.25, 0.4, 0.55];
 
-/** Price of a second of being late when an arrival date is to be held, m/s: 2 km/s a day, so it is met to minutes. */
-const HELD = 2000 / DAY;
+/** Price of being late when an arrival date is to be held, m/s: 2 km/s a day (a tick, at the system's speeds), so it is met to minutes. */
+const HELD = 2000;
 /** A second way to fly a leg is kept when it should not take more than this beyond the best in the end, m/s. */
 const CLOSE = 400;
 
@@ -788,6 +788,8 @@ async function leg(m: Extract<ToPlanner, { type: 'leg' }>): Promise<void> {
   const tried: Extract<FromPlanner, { type: 'leg' }>['tried'] = [];
   progress(m.id, 0, 4, 'the flight after the flyby');
   // The best dates from here on, given when the ship really passed. What is asked of a pass is what fits its date.
+  const { center, tick, speed } = systemOf(BODY_DATA, m.chain.central);
+  const held = (HELD * speed) / tick;
   const settings = { arrivalOrbit: m.arrivalOrbit };
   const sphere = (id: string) => spheres.find((s) => s.body === id)?.radius ?? 1e9;
   const flown = { ...m.chain, soi: seq.map(sphere), arrival: BODY_DATA[bodyIdx(seq[seq.length - 1])].referenceRadius + m.arrival };
@@ -801,7 +803,7 @@ async function leg(m: Extract<ToPlanner, { type: 'leg' }>): Promise<void> {
     const theta = f ? turnSide(f.vInfIn, f.vInfOut) : null;
     const { v2 } = result.legs[at];
     const v = result.states[at + 1];
-    const goal: LegGoal = { body: bi, mu: ephem.gm[bi], radius: R, soi: sphere(body), rp: R + altitude, theta, t: times[at + 1], vInf: [v2[0] - v[3], v2[1] - v[4], v2[2] - v[5]], next: last ? null : times[at + 2], late };
+    const goal: LegGoal = { body: bi, mu: ephem.gm[bi], radius: R, soi: sphere(body), rp: R + altitude, theta, t: times[at + 1], vInf: [v2[0] - v[3], v2[1] - v[4], v2[2] - v[5]], next: last ? null : times[at + 2], late, tick };
     return { altitude, theta, goal, rest, result };
   };
   const first = aimOf(restOfChain(ephem, BODY_DATA, flown, settings));
@@ -811,25 +813,26 @@ async function leg(m: Extract<ToPlanner, { type: 'leg' }>): Promise<void> {
   const as = (a: Aim) => ({ asked: a.altitude, rest: { times: a.rest.times, legs: a.rest.legs } });
   const options: LegOption[] = [];
   const span = goal.t - tFlyby;
-  const longer = { ...plan, duration: Math.max(plan.duration, goal.t + 2 * DAY - plan.epoch) };
-  const free = tFlyby + Math.min(DAY, 0.05 * span);
+  const longer = { ...plan, duration: Math.max(plan.duration, goal.t + 2 * tick - plan.epoch) };
+  const free = tFlyby + Math.min(tick, 0.05 * span);
   const after = stateBefore(longer, n, free - plan.epoch);
   const from = bodyIdx(seq[at]);
-  const sun = { kind: 'orbital', body: bodyIdx('sun') } as const;
+  /** Burns between the passes are relative to what the chain goes around. */
+  const about = { kind: 'orbital', body: bodyIdx(center.id) } as const;
   const stageOf = (t: number) => vehicleStages(longer)[stageAt(longer, t - plan.epoch)].engines[0];
   /** What the rest takes from an arrival at t on. */
   const restAt = (t: number) => (last && m.arrivalOrbit.kind === 'flyby' ? 0 : restOfChain(ephem, BODY_DATA, { ...flown, times: first.rest.times.map((q, i) => (i === at + 1 ? t : q)), legs: first.rest.legs, met: true }, settings).cost);
   // Perhaps the flight passes as asked already.
   try {
-    const e = flyToTarget(ephem, bi, after.y, after.t, goal.t + 5 * DAY, goal.t, [], { rtol, searchFrom: goal.t - Math.min(60 * DAY, 0.3 * span) });
+    const e = flyToTarget(ephem, bi, after.y, after.t, goal.t + 5 * tick, goal.t, [], { rtol, searchFrom: goal.t - Math.min(60 * tick, 0.3 * span) });
     if (Math.abs(e.closest - goal.rp) < 0.5 * flownTolerance(first.altitude)) {
-      const tb = e.tClosest - 6 * 3600;
+      const tb = e.tClosest - tick / 4;
       const { y } = flyToTarget(ephem, bi, after.y, after.t, tb, tb, [], { rtol });
       const b = new Float64Array(6);
       ephem.bodyState(bi, tb, b);
       const p = aimPoint([y[0] - b[0], y[1] - b[1], y[2] - b[2]], [y[3] - b[3], y[4] - b[4], y[5] - b[5]], goal.mu);
       const side = sideOf(p.bt, p.br);
-      const rr = replay({ ...longer, duration: Math.max(longer.duration, e.tClosest + 2 * DAY - plan.epoch) }, m.missionId);
+      const rr = replay({ ...longer, duration: Math.max(longer.duration, e.tClosest + 2 * tick - plan.epoch) }, m.missionId);
       const meas = measuredClosest(rr.events, body, tFlyby + 0.5 * span);
       if (onTarget(meas, first.altitude) && (goal.theta === null || Math.cos(((side - goal.theta) * Math.PI) / 180) > 0.998)) {
         return done({ ok: true, message: '', options: [{ plan: longer, burn: null, days: null, measured: { ...meas!, outcome: rr.outcome }, side, after: restAt(meas!.t), ...as(first) }] });
@@ -845,18 +848,18 @@ async function leg(m: Extract<ToPlanner, { type: 'leg' }>): Promise<void> {
   if (Math.abs(burnAtFlyby) > 20) {
     const engine = stageOf(tFlyby);
     const before = plan.burns[n - 1];
-    const lead = Math.max(3 * 3600, 2 * burnAt(0, [burnAtFlyby, 0, 0], after.y[6], engine, sun).duration);
+    const lead = Math.max(tick / 8, 2 * burnAt(0, [burnAtFlyby, 0, 0], after.y[6], engine, about).duration);
     const t = Math.max(tFlyby - plan.epoch - lead, before ? before.start + before.duration + 60 : -Infinity);
     const start = stateBefore(longer, n, t);
     ways.push({ days: 0, solve: (g, near) => solveLeg(ephem, start, tFlyby, engine, { kind: 'orbital', body: from }, g, rtol, near ?? [burnAtFlyby, 0, 0], null, !!near) });
   }
-  const shortest = Math.min(2 * DAY, 0.1 * span);
-  for (const d of [...new Set([shortest, ...LEG_DAYS.map((q) => q * DAY), ...LEG_SHARES.map((q) => q * span)])].filter((q) => q <= 0.6 * span).sort((x, y) => x - y)) {
-    ways.push({ days: d / DAY, solve: (g, near) => solveLeg(ephem, after, tFlyby + d, stageOf(tFlyby + d), sun, g, rtol, near, null, !!near) });
+  const shortest = Math.min(2 * tick, 0.1 * span);
+  for (const d of [...new Set([shortest, ...LEG_DAYS.map((q) => q * tick), ...LEG_SHARES.map((q) => q * span)])].filter((q) => q <= 0.6 * span).sort((x, y) => x - y)) {
+    ways.push({ days: d / tick, solve: (g, near) => solveLeg(ephem, after, tFlyby + d, stageOf(tFlyby + d), about, g, rtol, near, null, !!near) });
   }
   type Found = { way: Way; s: LegSolution; aim: Aim; total: number };
   const found: Found[] = [];
-  const planned = last && Math.abs(goal.t - m.chain.times[at + 1]) > 5 * DAY ? aimOf(restOfChain(ephem, BODY_DATA, { ...flown, met: true }, settings)) : null;
+  const planned = last && Math.abs(goal.t - m.chain.times[at + 1]) > 5 * tick ? aimOf(restOfChain(ephem, BODY_DATA, { ...flown, met: true }, settings)) : null;
   const tryable = m.near ? ways.filter((w) => m.near!.some((q) => Math.abs(q.days - w.days) < 0.1)) : ways;
   const some = tryable.length ? tryable : ways;
   // The burn at the flyby, then from the longest of the fixed waits outward, then inward. A leg that takes far more than the
@@ -869,7 +872,7 @@ async function leg(m: Extract<ToPlanner, { type: 'leg' }>): Promise<void> {
     let without = 0;
     for (const way of group) {
       if (enough || (without === 2 && (side === 2 || found.length))) break;
-      progress(m.id, 1 + count++ / some.length, 4, way.days ? `a correction ${Math.round(way.days)} days after the flyby` : 'the burn at the flyby');
+      progress(m.id, 1 + count++ / some.length, 4, way.days ? `a correction ${tick === DAY ? `${Math.round(way.days)} days` : `${((way.days * tick) / 3600).toFixed(0)} h`} after the flyby` : 'the burn at the flyby');
       await yieldNow();
       const near = m.near?.find((q) => Math.abs(q.days - way.days) < 0.1)?.dv;
       const s = way.solve(goal, near);
@@ -895,12 +898,12 @@ async function leg(m: Extract<ToPlanner, { type: 'leg' }>): Promise<void> {
       progress(m.id, 2 + i / 3, 4, 'when best to arrive');
       await yieldNow();
       const apart = a.tPass - goal.t;
-      const tb = Math.abs(apart) > 0.2 * DAY ? goal.t : goal.t + 0.5 * DAY;
-      const b = way.solve({ ...goal, t: tb, late: HELD }, a.dv);
-      if (!b || Math.abs(b.tPass - a.tPass) < 0.02 * DAY) continue;
+      const tb = Math.abs(apart) > 0.2 * tick ? goal.t : goal.t + 0.5 * tick;
+      const b = way.solve({ ...goal, t: tb, late: held }, a.dv);
+      if (!b || Math.abs(b.tPass - a.tPass) < 0.02 * tick) continue;
       const dvAt = (t: number) => a.dv.map((v, k) => v + ((b.dv[k] - v) * (t - a.tPass)) / (b.tPass - a.tPass));
       const best = restOfChain(ephem, BODY_DATA, { ...flown, times: first.rest.times, legs: first.rest.legs }, settings, (t) => norm3(dvAt(t)));
-      const aim = aimOf(best, HELD);
+      const aim = aimOf(best, held);
       const s = aim && way.solve(aim.goal, dvAt(aim.goal.t));
       if (s) found.push({ way, s, aim, total: s.cost + costAfter(aim.result, at) });
     }
@@ -913,8 +916,8 @@ async function leg(m: Extract<ToPlanner, { type: 'leg' }>): Promise<void> {
     const { altitude } = aim;
     const b: LegBurn | null = s.refine();
     if (!b || Math.abs(b.rp - aim.goal.rp) > flownTolerance(altitude)) { why = `a correction reaches ${name}, but not the altitude asked`; return null; }
-    const added = addNode(longer, { t: b.t - plan.epoch, dv: b.dv, frame: { kind: 'orbital', body: way.days ? 'sun' : seq[at] }, engine: 0 });
-    const next = { ...added.plan, duration: Math.max(added.plan.duration, b.tPass + 2 * DAY - plan.epoch) };
+    const added = addNode(longer, { t: b.t - plan.epoch, dv: b.dv, frame: { kind: 'orbital', body: way.days ? center.id : seq[at] }, engine: 0 });
+    const next = { ...added.plan, duration: Math.max(added.plan.duration, b.tPass + 2 * tick - plan.epoch) };
     const info = nodesOf(next)[added.index];
     const { isp } = vehicleStages(next)[info.stage].engines[0];
     const has = isp * G0_SEED * Math.log(info.m0 / stageCutoffMass(next, added.index));
@@ -925,7 +928,7 @@ async function leg(m: Extract<ToPlanner, { type: 'leg' }>): Promise<void> {
     }
     const rr = replay(next, m.missionId);
     // (A burn at the flyby bends that pass too.)
-    const was = way.days ? null : measuredClosest(rr.events.filter((e) => Math.abs(e.t - tFlyby) < 2 * DAY), seq[at]);
+    const was = way.days ? null : measuredClosest(rr.events.filter((e) => Math.abs(e.t - tFlyby) < 2 * tick), seq[at]);
     if (was && !(was.altitude > 0.9 * m.altitude && !was.impact)) { why = 'the burn at the flyby takes the ship too low there'; return null; }
     const meas = measuredClosest(rr.events, body, tFlyby + 0.5 * span);
     if (!onTarget(meas, altitude)) { why = meas ? `the flight passes at ${(meas.altitude / 1e3).toFixed(0)} km altitude, not the ${(altitude / 1e3).toFixed(0)} km altitude requested` : `the replay shows no approach to ${name}`; return null; }
@@ -941,7 +944,7 @@ async function leg(m: Extract<ToPlanner, { type: 'leg' }>): Promise<void> {
     options.push(o);
     // The planets' other pulls move the best date by hours, which only the flight of the next leg shows: with one that is
     // cheaper so far, the chain is flown on both.
-    const other = last && m.arrivalOrbit.kind === 'flyby' ? undefined : left0.filter((w) => w.total < q.total + CLOSE && w.s.cost < q.s.cost + 1 && Math.abs(w.s.tPass - q.s.tPass) > 1200).sort((a, b) => a.s.cost - b.s.cost)[0];
+    const other = last && m.arrivalOrbit.kind === 'flyby' ? undefined : left0.filter((w) => w.total < q.total + CLOSE && w.s.cost < q.s.cost + 1 && Math.abs(w.s.tPass - q.s.tPass) > tick / 72).sort((a, b) => a.s.cost - b.s.cost)[0];
     const o2 = other && fly(other);
     if (o2) options.push(o2);
     break;
@@ -1224,7 +1227,7 @@ const sidesOf = (r: ChainResult): number[] => r.flybys.map((f) => turnSide(f.vIn
 
 function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
   const t0 = performance.now();
-  const settings = { legs: m.legs, arrivalOrbit: m.arrivalOrbit };
+  const settings = { central: m.central, legs: m.legs, arrivalOrbit: m.arrivalOrbit };
   if (m.search) {
     const { from, to } = m.search;
     // (The page has seen to planet positions from the first departure on; how far they go from there is all there is.)

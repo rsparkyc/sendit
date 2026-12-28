@@ -11,13 +11,15 @@ import { findSite, geocentricLatitudeDeg, planAscent, simulationStartOffset, veh
 import { launchOf, missionById, siteRemoved, withLaunch, withLaunchRule } from './missions';
 import { addSeparation, dvMagnitude, firstStage, G0, nodesOf, stageAt, stageCutoffMass } from './nodes';
 import { BODIES, BODY_DATA } from './physics';
-import type { ChainResult, LegSpec } from './planning-layer';
+import { systemOf, type ChainResult, type LegSpec } from './planning-layer';
 import type { FromPlanner, ToPlanner } from './protocol';
 import { DAY } from './time';
 import { stagePlan, stageRows } from './vehicle';
 import { defaultInclination, flownTolerance, launchOpportunities } from './transfer';
 
 export interface ChainToFly {
+  /** What it goes around (default: the body everything goes around). */
+  central?: string;
   seq: string[];
   times: number[];
   result: ChainResult;
@@ -168,7 +170,7 @@ export function departurePlan(plan: MissionPlan, dv: number, after: number): Mis
   return plan;
 }
 
-/** Where a second way is tried when the first found no correction at all, days after the flyby. */
+/** Where a second way is tried when the first found no correction at all, days (ticks of the system) after the flyby. */
 const FEW_DAYS = [{ days: 0 }, { days: 90 }];
 
 /** A way of flying the chain so far. */
@@ -190,6 +192,7 @@ interface Way {
 export async function flyChain(chain: ChainToFly, start: MissionPlan, host: ChainHost, jobs: ChainJobs, show: (f: ChainFlight) => void): Promise<ChainFlight> {
   const f: ChainFlight = { state: 'running', rows: [], plan: start, applied: 0, legs: chain.seq.length - 1, first: null, aims: [], needs: { departure: chain.result.departureDv, after: chain.result.totalDv - chain.result.departureDv }, doing: '' };
   const { missionId } = host;
+  const { tick } = systemOf(BODY_DATA, chain.central);
   const tDep = chain.times[0];
   const end = (state: ChainFlight['state']) => { f.state = state; return f; };
   const doing = (what: string) => { f.doing = what; show(f); };
@@ -314,7 +317,7 @@ export async function flyChain(chain: ChainToFly, start: MissionPlan, host: Chai
     const fell = (way: Way, why: string, more: Partial<ChainRow> = {}, needs = Infinity) => { if (!first || needs < first.needs) first = { why, more, way, needs }; };
     let near: Extract<ToPlanner, { type: 'leg' }>['near'] = null;
     for (const w of ways) {
-      const a = await run<Answer<'leg'>>(() => jobs.leg({ type: 'leg', plan: w.plan, missionId, altitude: w.rows[i - 1].pass!.altitude, arrival: steps[steps.length - 1].altitude, near, chain: { seq: chain.seq, times: w.times, legs: w.legs, at: i, latest }, arrivalOrbit: arrival }, w.plan.epoch, Math.max(w.plan.epoch + w.plan.duration, all)));
+      const a = await run<Answer<'leg'>>(() => jobs.leg({ type: 'leg', plan: w.plan, missionId, altitude: w.rows[i - 1].pass!.altitude, arrival: steps[steps.length - 1].altitude, near, chain: { central: chain.central, seq: chain.seq, times: w.times, legs: w.legs, at: i, latest }, arrivalOrbit: arrival }, w.plan.epoch, Math.max(w.plan.epoch + w.plan.duration, all)));
       if (a === null) return end('canceled');
       if (a instanceof Error) { fell(w, a.message); continue; }
       if (!a.ok) { if (a.burn) fell(w, `${a.message}.`, { short: after(w.plan, a.burn.dv, a.burn.has, stageAt(w.plan, w.prev - w.plan.epoch)) }, w.spent + a.burn.dv); else fell(w, a.message); }
@@ -342,7 +345,7 @@ export async function flyChain(chain: ChainToFly, start: MissionPlan, host: Chai
     }
     // The best as far as can be told, and the cheapest so far that gets there at another time.
     on.sort((a, b) => a.total - b.total);
-    const other = on.filter((w) => Math.abs(w.prev - on[0].prev) > 1200 && w.spent < on[0].spent + 1).sort((a, b) => a.spent - b.spent)[0];
+    const other = on.filter((w) => Math.abs(w.prev - on[0].prev) > tick / 72 && w.spent < on[0].spent + 1).sort((a, b) => a.spent - b.spent)[0];
     ways = other ? [on[0], other] : [on[0]];
     keep();
   }

@@ -118,7 +118,7 @@ function describe(bodies: readonly PlanningBody[], id: string): System {
     const mu = pairMu(c.gm, b.gm);
     const orbit = orbitThrough(r, v, mu);
     if (!orbit) continue;
-    const a = (orbit.rp + orbit.ra) / 2;
+    const a = 1 / (2 / Math.hypot(...r) - dot(v, v) / mu);
     const h = cross(r, v);
     for (let k = 0; k < 3; k++) all[k] += b.gm * h[k];
     const minRadius = b.referenceRadius + minFlybyAltitude(b);
@@ -128,7 +128,7 @@ function describe(bodies: readonly PlanningBody[], id: string): System {
     found.push({
       m: {
         id: b.id, name: b.displayName ?? b.name, gm: b.gm, radius: b.referenceRadius, minRadius, orbit, a, e: (orbit.ra - orbit.rp) / (orbit.ra + orbit.rp),
-        period: 2 * Math.PI * Math.sqrt(a ** 3 / mu), soi, heavy: b.gm > HEAVY * c.gm, turn, useful: turn >= LEAST_TURN && minRadius < soi,
+        period: 2 * Math.PI * Math.sqrt((a * a * a) / mu), soi, heavy: b.gm > HEAVY * c.gm, turn, useful: turn >= LEAST_TURN && minRadius < soi,
       },
       n: unit(h),
     });

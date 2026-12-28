@@ -40,6 +40,8 @@ export interface RoutePlanet {
   gm: number;
   /** Lowest safe radius of a pass, m. */
   minRadius: number;
+  /** False: not worth a flyby (system.ts `useful`); it can still be the first or the last stop. */
+  via?: boolean;
 }
 
 export interface RouteQuery {
@@ -168,7 +170,7 @@ export function searchRoutes(planets: readonly RoutePlanet[], q: RouteQuery): Ro
   const [wStep, wCell, wMost, legMost] = [W_STEP * speed, W_CELL * speed, W_MOST * speed, LEG_MOST * year];
   const rate = planets.map((p) => Math.sqrt(q.mu / p.a ** 3));
   // (Going past the last planet on the way to it is no help: a pass there keeps the v-infinity it arrives with.)
-  const via = planets.map((_, i) => i).filter((i) => i !== goal);
+  const via = planets.map((_, i) => i).filter((i) => i !== goal && planets[i].via !== false);
   const found: Route[] = [];
   /** What a route has to cost less than to be of interest. */
   let bar = Infinity;
