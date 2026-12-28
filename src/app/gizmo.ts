@@ -52,7 +52,7 @@ export interface GizmoHost {
    */
   timeAt(x: number, y: number, drag?: { t: number; px: number; py: number; zoomed: boolean }): { t: number; at: { x: number; y: number } | null } | null;
   /**
-   * Client position of the drawn trajectory at mission time t (the sample timeAt would pick), or null when it is not
+   * Client position of the drawn trajectory at mission time t (the point timeAt would pick), or null when it is not
    * drawn there. During a time drag the grip is redrawn there every frame: a replay that lands mid-drag redraws the
    * line, and the grip moves with it instead of staying where the old line was. `zoomed`: as in timeAt.
    */
