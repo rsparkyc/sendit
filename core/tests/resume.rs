@@ -4,7 +4,7 @@
 //! edited burn (the edit the maneuver gizmo makes). Plans: the replay corpus (core/fixtures/generated/replay.txt,
 //! written by `sh scripts/fixtures.sh`).
 
-use sendit_core::mission::engine::{replay_with_snapshots, Preview, Snapshot, STRIDE};
+use sendit_core::mission::engine::{replay_with_snapshots, Preview, Rough, Snapshot, STRIDE};
 use sendit_core::mission::mdata::MissionData;
 use sendit_core::mission::plan::{decode_plan, Frame, Plan, Start};
 use sendit_core::mission::replay::{MissionWorld, ReplayOptions};
@@ -129,4 +129,47 @@ fn sliced_preview_matches_one_shot_and_the_full_replay() {
     }
     println!("{checked} snapshots checked against the edited full replay");
     assert!(checked >= 8, "only {checked} snapshots checked");
+}
+
+/// A coarser preview (engine.rs Rough) leaves nothing behind that a scored replay could use, and finds nothing: low over the Moon,
+/// where the fit of the far bodies (spacecraft.rs FarPull) holds the Earth's terms above J2, an engine that has flown the one
+/// gives the other's bits as a new engine does. Three hours, so that the fits of one flight are still there in the next.
+#[test]
+fn a_coarser_preview_and_the_replay_after_it_do_not_touch_each_other() {
+    let d: &'static MissionData = Box::leak(Box::new(MissionData::parse(sendit_core::data::MISSION_JSON)));
+    let asset = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/data/checkpoints-1950-2100.bin")).unwrap();
+    let w = sendit_core::data::world();
+    let engine = || {
+        let (eph, fm) = sendit_core::data::ephemeris(&w, Some(&asset), Some(&d.checkpoint_version)).unwrap();
+        MissionWorld { eph, fm, d }
+    };
+    let o = ReplayOptions::default();
+    let text = std::fs::read_to_string(dir().join("replay.txt")).expect("run `sh scripts/fixtures.sh` in core/ first");
+    let line = text.lines().find(|l| l.starts_with("replay state-leo ")).expect("no replay state-leo");
+    let mut plan = decode_plan(line.split(' ').nth(2).unwrap(), d).unwrap();
+    plan.model = sendit_core::spacecraft::FINE_FIELD_MODEL;
+    plan.start = Start::State { center: "moon".into(), state: [1.838e6, 0.0, 0.0, 0.0, 800.0, 1425.0] };
+    plan.duration = 3.0 * 3600.0;
+    plan.burns.truncate(1);
+    plan.burns[0].start = 1800.0;
+    plan.burns[0].duration = 5.0;
+    plan.burns[0].frame = Frame::Orbital("moon".into());
+    let replay = |world: &mut MissionWorld<'_>| replay_with_snapshots(&plan, world, &o, 12, plan.epoch + 1800.0);
+    let (want, samples, snaps) = replay(&mut engine());
+    assert_eq!(want.final_t, plan.epoch + plan.duration, "{}", want.outcome);
+    let coarse = |world: &mut MissionWorld<'_>, degree: usize| {
+        let mut p = Preview::start_rough(&plan, world, &snaps[0], 12, sendit_core::mission::dispersion::Dispersion::Actual, Some(Rough { degree, rtol: 0.0 })).unwrap();
+        let mut out = Vec::new();
+        while !p.advance(world, 7, &mut out).unwrap() {}
+        out
+    };
+    for degree in [2, 3, 20] {
+        let mut world = engine();
+        let alone = coarse(&mut world, degree);
+        let (r, s, _) = replay(&mut world);
+        assert!(bits(&s) == bits(&samples), "the replay after a preview to degree {degree}");
+        assert_eq!(r.digest, want.digest, "the digest after a preview to degree {degree}");
+        assert!(bits(&coarse(&mut world, degree)) == bits(&alone), "a preview to degree {degree} after the replay");
+        assert!(bits(&between(&samples, snaps[0].t, want.final_t)) != bits(&between(&alone, snaps[0].t, want.final_t)), "degree {degree} is coarser");
+    }
 }

@@ -433,7 +433,7 @@ impl ForceModel {
         assert!(!self.fine_on || !self.fine.is_empty(), "physics model {model} needs the finer fields (data.rs ephemeris)");
     }
 
-    /// Leave out the finer fields' degrees above `degree` until the next fly_model.
+    /// Leave out the finer fields' degrees above `degree` until the next fly_model. (Not in the fits of far bodies, which stay: make_far.)
     pub fn fine_upto(&mut self, degree: usize) {
         for f in &mut self.fine {
             f.field.upto = f.field.degree.min(degree.max(2));
@@ -775,6 +775,8 @@ impl<'a, E: Ephemeris> Deriv<'a, E> {
         let fm = &mut *self.fm;
         let (points, span, center, j2_only) = { let f = &fm.far[n]; (f.x, f.span, f.center, f.j2_only) };
         let ones = fm.far[n].ones.clone();
+        // The fit outlasts a coarser preview (fine_upto): it is always of the whole fields.
+        let upto: Vec<usize> = fm.fine.iter_mut().map(|f| std::mem::replace(&mut f.field.upto, f.field.degree)).collect();
         let mut pos = vec![0.0; 3 * fm.n_bodies];
         let mut mat = [0.0; 9];
         let (mut pull, mut gradient) = ([[0.0; 3]; FAR_POINTS], [[0.0; 6]; 2]);
@@ -822,6 +824,9 @@ impl<'a, E: Ephemeris> Deriv<'a, E> {
                 }
                 (t0, t1) = (t1, 2.0 * x * t1 - t0);
             }
+        }
+        for (f, upto) in fm.fine.iter_mut().zip(upto) {
+            f.field.upto = upto;
         }
         self.pole_t = NAN_BITS;
         let f = &mut fm.far[n];
