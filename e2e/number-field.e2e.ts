@@ -381,6 +381,38 @@ async function rests(page: Page, box: () => Promise<number>): Promise<void> {
   expect(await box()).toBe(v);
 }
 
+test('a button held twice, or a name dragged twice, is two steps to undo once the idle window is over (#250)', async ({ page }) => {
+  await fresh(page);
+  await openWindow(page, 'launch');
+  const name = 'Parking orbit', i = field(page, name);
+  const twice = async (once: () => Promise<void>) => {
+    const values = [await i.inputValue()], n = await undos(page);
+    for (let k = 0; k < 2; k++) {
+      await once();
+      values.push(await i.inputValue());
+    }
+    expect(new Set(values).size, 'each of them changed it').toBe(3);
+    expect(await undos(page)).toBe(n + 2);
+    await undo(page);
+    await expect(i).toHaveValue(values[1]);
+    await undo(page);
+    await expect(i).toHaveValue(values[0]);
+  };
+  await idleWindow(page, -1); // as if longer than the idle time between any two edits
+  await twice(async () => {
+    await hold(page, name, 3);
+    await page.mouse.up();
+    await page.mouse.move(5, 500);
+  });
+  await twice(async () => {
+    const b = (await row(page, name).locator('.ui-step-label').boundingBox())!;
+    await page.mouse.move(b.x + 5, b.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 41, b.y + 8, { steps: 6 });
+    await page.mouse.up();
+  });
+});
+
 test('a button held goes on when its step moves it away from under the pointer (#304), and ends when it is let go there', async ({ page }) => {
   test.setTimeout(120_000);
   await fresh(page, 'plane-change');

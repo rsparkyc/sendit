@@ -12,7 +12,8 @@
  *  - it comes within `windowMs` of the previous edit (idle time measured
  *    between consecutive edits, not since the first): bursts without a
  *    pointer gesture, such as taps or keyboard nudges.
- * `seal()` ends the current run (a new gesture starts a new step).
+ * A gesture that begins longer than that after the last edit is a step of its own, whatever was edited before it.
+ * `seal()` ends the current run.
  */
 export class History<T> {
   private past: T[] = [];
@@ -35,7 +36,9 @@ export class History<T> {
   }
 
   /** A pointer interaction with one control starts: its same-key edits are one step however long it lasts. */
-  beginGesture(): void {
+  beginGesture(now: number): void {
+    // (Not when one is open already: its edits can be far apart.)
+    if (!this.gesture && now - this.lastAt > this.windowMs) this.seal();
     this.gesture = true;
   }
 
