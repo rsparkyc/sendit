@@ -803,7 +803,7 @@ test('flyby chain: square plots, one stop and one leg per row and no body name c
       // The plotting area is the box inside the axis labels' padding.
       plots: [...root.querySelectorAll('.pl-legplots .pl-plot')].map((b) => { const s = getComputedStyle(b); return [parseFloat(s.width), parseFloat(s.height)]; }),
       // A picker's own best width fits its longest name.
-      pickers: [...root.querySelectorAll<HTMLSelectElement>('.pl-stop select')].map((e) => {
+      pickers: [...root.querySelectorAll<HTMLSelectElement>('.pl-stop-row select')].map((e) => {
         const c = e.cloneNode(true) as HTMLSelectElement;
         c.style.width = 'max-content';
         c.style.position = 'absolute';
@@ -818,7 +818,7 @@ test('flyby chain: square plots, one stop and one leg per row and no body name c
       passes: [...root.querySelectorAll('.pl-legplot-card')].map((c) => [c.querySelector('.pl-plot')!, ...c.querySelectorAll('.pl-pass-pic')].map((e) => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom }; })).filter((r) => r.length === 3),
       map: root.querySelector('.pl-map')!.getBoundingClientRect().height / root.querySelector('.pl-chain')!.getBoundingClientRect().height,
       // Where each row's picker and date start.
-      columns: ['.pl-stop select', '.pl-stop-date'].map((q) => new Set([...root.querySelectorAll(q)].map((c) => Math.round(c.getBoundingClientRect().left))).size),
+      columns: ['.pl-stop-row select', '.pl-stop-date'].map((q) => new Set([...root.querySelectorAll(q)].map((c) => Math.round(c.getBoundingClientRect().left))).size),
       spill: [...root.querySelectorAll<HTMLElement>('.pl-stop, .pl-legplot-card')].filter((c) => c.scrollWidth > c.offsetWidth).length,
     }));
     expect([m.plots.length, m.pickers.length]).toEqual([7, 8]);
