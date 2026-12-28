@@ -122,3 +122,15 @@ export function departureDv(vinf: number, mu: number, rp: number): number {
 export function captureDv(vinf: number, mu: number, rp: number, e = 0): number {
   return Math.sqrt(vinf * vinf + (2 * mu) / rp) - Math.sqrt((mu * (1 + e)) / rp);
 }
+
+/** Periapsis and apoapsis radius, m. */
+export interface Orbit { rp: number; ra: number }
+
+/** The orbit through a state, or null when it is not closed. */
+export function orbitThrough(r: ReadVec3, v: ReadVec3, mu: number): Orbit | null {
+  const a = 1 / (2 / norm(r) - dot(v, v) / mu);
+  if (!(a > 0 && Number.isFinite(a))) return null;
+  const h = norm(cross(r, v));
+  const e = Math.sqrt(Math.max(0, 1 - (h * h) / (mu * a)));
+  return { rp: a * (1 - e), ra: a * (1 + e) };
+}

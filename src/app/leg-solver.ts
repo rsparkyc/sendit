@@ -45,6 +45,8 @@ export interface LegGoal {
   next: number | null;
   /** What being a second late or early counts for, m/s, in place of what `next` gives. */
   late?: number;
+  /** What a day is in the chain's system, s (planning/system.ts). */
+  tick?: number;
 }
 
 export interface LegBurn {
@@ -83,7 +85,7 @@ export function burnAt(t: number, dv: ArrayLike<number>, mass: number, e: LegEng
 
 /** The leg for a burn at `t`, or null when none was found. `x0`: where to begin, m/s; `near`: it is a solution for almost the same goal. */
 export function solveLeg(ephem: Ephemeris, start: LegStart, t: number, engine: LegEngine, frame: Burn['frame'], goal: LegGoal, rtol: number, x0: readonly number[] = [0, 0, 0], following: Following | null = null, near = false): LegSolution | null {
-  const { mu, soi } = goal;
+  const { mu, soi, tick = DAY } = goal;
   const startOf = (x: ArrayLike<number>): LegStart => following?.(x).from ?? start;
   const speed = norm3(goal.vInf);
   // The search needs no more than its steps can tell; closing in on the pass gets the full accuracy.
@@ -108,7 +110,7 @@ export function solveLeg(ephem: Ephemeris, start: LegStart, t: number, engine: L
   const point = (x: ArrayLike<number>, tb: number): AimPoint => {
     const { r, v } = about(x, tb);
     const p = aimPoint(r, v, mu);
-    if (!(p.dtPeri > 0) || Math.abs(tb + p.dtPeri - goal.t) > Math.max(60 * DAY, 0.3 * (goal.t - t))) throw new Error('not on its way to a pass');
+    if (!(p.dtPeri > 0) || Math.abs(tb + p.dtPeri - goal.t) > Math.max(60 * tick, 0.3 * (goal.t - t))) throw new Error('not on its way to a pass');
     return p;
   };
   /** What arriving a second off the plan takes to make up on the way to the next stop, m/s; at the last stop nothing. */
@@ -134,7 +136,7 @@ export function solveLeg(ephem: Ephemeris, start: LegStart, t: number, engine: L
   };
 
   // Where the planet's pull begins (for Jupiter 100 days out), but on the leg's second half.
-  const lead = Math.min(Math.max(soi / speed, 5 * DAY), 0.4 * (goal.t - t));
+  const lead = Math.min(Math.max(soi / speed, 5 * tick), 0.4 * (goal.t - t));
   const coarse = (from: readonly number[]) => {
     let z = from;
     let T = goal.t;

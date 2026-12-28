@@ -193,3 +193,23 @@ describe.skipIf(!engine)('Use this chain, flown', () => {
     expect(text(chainOutcome({ ...lost, state: 'canceled' }, true))).toContain('Canceled. The plan is unchanged.');
   }, 120_000);
 });
+
+describe.skipIf(!engine)('a chain about another center than the Sun', () => {
+  it('Callisto, Ganymede, Europa, Ganymede: each leg flown past its moon, high enough, for little more than the departure', async () => {
+    const at = (d: number) => 852854400 + d * 86400;
+    const { f, ch } = await run.fly({
+      name: 'moons', central: 'jupiter', from: 200e3, seq: ['callisto', 'ganymede', 'europa', 'ganymede'], dates: [2.891467, 9.073152, 14.174759, 18.75056].map(at), stages: [craft('probe')],
+    });
+    expect(ch.result.totalDv).toBeLessThan(1300);
+    expect([f.state, f.applied]).toEqual(['done', 3]);
+    const { passes, burns } = run.flown(f);
+    // (No lower than was asked but for the error a flight may have, and never near the surface.)
+    f.rows.forEach((r, i) => {
+      expect(Math.abs(passes[i] - r.asked!), r.body).toBeLessThan(2e3);
+      expect(passes[i], r.body).toBeGreaterThan(30e3);
+    });
+    // Corrections between the moons are relative to Jupiter.
+    expect(nodesOf(f.plan).slice(1).map((n) => n.burn.frame)).toEqual(burns.slice(1).map(() => expect.objectContaining({ kind: 'orbital', body: 'jupiter' })));
+    expect(burns.slice(1).reduce((x, b) => x + b.dv, 0)).toBeLessThan(150);
+  }, 60_000);
+});

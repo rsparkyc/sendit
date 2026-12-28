@@ -17,6 +17,10 @@ const DEG = 180 / Math.PI;
 /** A flyby farther out than this does not turn at all: its distance says nothing, m. */
 export const FAR = 1e11;
 
+/** How the drawings write a date, and from where a pass is called very far out, m (system-view.ts). */
+export interface PassWords { date(t: number): string; far(id: string): number }
+const WORDS: PassWords = { date: fmtDay, far: () => FAR };
+
 /** Sets an element's HTML when it is not that already. */
 export function writer(e: HTMLElement): (html: string) => void {
   let was = '';
@@ -101,11 +105,11 @@ const PASS_ROOM = [
 ];
 
 /** What a (solved) flyby takes, in words under its picture and as the rows of its numbers fold. The table of the burns has the same names and figures (chain-results.ts). */
-export function passText(f: FlybyReport, mu: number): { text: string; numbers: string; note: string } {
+export function passText(f: FlybyReport, mu: number, far = FAR): { text: string; numbers: string; note: string } {
   const v = verdict(f);
   const burn = fmtFlybyDv(f.periapsisDv);
-  const alt = f.rpPowered >= FAR ? 'very far out' : Number.isFinite(f.rpPowered) ? fromSurface(f.rpPowered - f.radius, f.body) : '—';
-  const passes = f.rpPowered >= FAR ? 'Passes very far out' : `Passes at ${alt}`;
+  const alt = f.rpPowered >= far ? 'very far out' : Number.isFinite(f.rpPowered) ? fromSurface(f.rpPowered - f.radius, f.body) : '—';
+  const passes = f.rpPowered >= far ? 'Passes very far out' : `Passes at ${alt}`;
   const turn = `${(f.turnAngle * DEG).toFixed(1)}°`;
   const most = `${(maxTurn(f.vInfInMag, mu, f.minRadius) * DEG).toFixed(1)}°`;
   const row = (what: string, value: string) => `<dt>${what}</dt><dd>${esc(value)}</dd>`;
@@ -137,7 +141,7 @@ export class PassView {
   private ext: number | null = null;
   private was = '';
 
-  constructor(private readonly stop: number, private readonly body: string, private readonly name: string, private readonly mu: number) {}
+  constructor(private readonly stop: number, private readonly body: string, private readonly name: string, private readonly mu: number, private readonly words = WORDS) {}
 
   /** The card for the leg that ends ('to') or starts ('from') at this flyby. */
   card(end: 'to' | 'from'): HTMLElement {
@@ -157,7 +161,7 @@ export class PassView {
   update(r: ChainResult | null, t: number, why: string): void {
     const i = this.stop - 2;
     const f = r?.flybys[i] ?? null;
-    const day = `<span>,</span> <span>${fmtDay(t)}</span>`;
+    const day = `<span>,</span> <span>${this.words.date(t)}</span>`;
     for (const c of this.cards) c.root.classList.toggle('waiting', !f);
     if (!f) {
       if (this.was === '') this.show('none', day, flybySvg(null, this.mu, this.body, this.name), '', '', '');
@@ -181,7 +185,7 @@ export class PassView {
       return;
     }
     this.ext = passExtent(f, this.ext).ext;
-    const { text, numbers, note } = passText(f, this.mu);
+    const { text, numbers, note } = passText(f, this.mu, this.words.far(f.body));
     const orbit = res && (res.ratio === 'half' ? 'a half-period return' : `a ${res.ratio} resonant orbit`);
     const sent = (pump: string, crank: string) => `Sends the spacecraft on ${orbit}: v∞ turned to pump ${pump}°, crank ${crank}°.`;
     const sends = res ? roomy([[sent('888.8', '−888')]], esc(sent((res.pump * DEG).toFixed(1), (res.crank * DEG).toFixed(0))), 'hint pl-card-res') : '';

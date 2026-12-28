@@ -3,7 +3,7 @@
  * that leg goes. Pure; pass-map.ts offers the choices and chain-editor.ts makes the one taken.
  */
 
-/** v∞ at a planet the orbit meets, m/s; `a`: its distance from the Sun, m. */
+/** v∞ at a planet (or moon) the orbit meets, m/s; `a`: its distance from the central body, m. */
 interface Met { id: string; a: number; w: number }
 
 /** A leg from one planet to another with the v∞ to aim for at each, and the chain with it: the first `keep` stops, `add`, and the stops from `rest` on. */
@@ -25,7 +25,7 @@ const MOST = 8;
 
 /**
  * The ways to use an orbit in the chain `seq`, looking on from stop `stop` (0-based), the likeliest first. `ids`: only
- * between these two (where their lines were seen to cross). `body`: a planet's name and distance from the Sun, m.
+ * between these two (where their lines were seen to cross). `body`: its name and distance from the central body, m.
  */
 export function legChoices(seq: readonly string[], stop: number, met: readonly Met[], ids: readonly [string, string] | null, body: (id: string) => { name: string; a: number }): LegChoice[] {
   const all = ids ? met.filter((m) => ids.includes(m.id)) : met;
