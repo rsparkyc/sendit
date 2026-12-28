@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bandRuns, bestEstimate, brightEnd, closestDistance, cutSamples, encountersAhead, spreadOf, historyKey, LEG_REVS, legPoints, legRings, legsFrom, outerRails, positionAt, positionSpread, prefixKey, splitFlight, vertexAt, flownOpacity, revolutionTimes, splitPath } from './ahead';
+import { bandRuns, bestEstimate, brightEnd, closestDistance, cutSamples, drawnBySteps, drawnTurn, encountersAhead, spreadOf, thinSamples, historyKey, LEG_REVS, legPoints, legRings, legsFrom, outerRails, positionAt, positionSpread, prefixKey, splitFlight, vertexAt, flownOpacity, revolutionTimes, splitPath } from './ahead';
 import type { MissionPlan, TrajectoryEvent } from './mission-layer';
 import type { ReplayView } from './store';
 
@@ -64,6 +64,34 @@ describe('the error band’s sampling (#203)', () => {
     const cut = t(cutSamples(x, 0, 1000, 50, 2));
     expect([cut.length, cut[1], cut[49]]).toEqual([50, 2, 98]);
     expect(cutSamples(x, 2000, 3000, 50, 2).length).toBe(0);
+  });
+  it('thins a flight with more steps than it needs points, evenly in the turn of the pull, and keeps its ends and burns', () => {
+    /** Circles of radius 1 with `per` samples a revolution. */
+    const circles = (revs: number, per: number) => {
+      const x = new Float64Array((revs * per + 1) * S);
+      for (let i = 0; i <= revs * per; i++) { const a = (2 * Math.PI * i) / per; x.set([i, Math.cos(a), Math.sin(a), 0, -Math.sin(a), Math.cos(a), 0, 1], i * S); }
+      return x;
+    };
+    const t = (a: Float64Array) => Array.from({ length: a.length / S }, (_, i) => a[i * S]);
+    const low = circles(300, 140); // a month low over the Moon, at 2 samples a step
+    expect(drawnTurn(low, 50_000)).toBe(0);
+    expect(thinSamples(low, 0)).toBe(low);
+    const turn = drawnTurn(low, 15_000), thin = t(thinSamples(low, turn, [1001.5, 1003.2]));
+    expect(turn).toBeCloseTo((300 * 2 * Math.PI) / 15_000, 3);
+    expect(thin.length).toBeGreaterThan(10_000);
+    expect(thin.length).toBeLessThan(15_100);
+    expect([thin[0], thin.at(-1)]).toEqual([0, 300 * 140]);
+    for (const e of [1001, 1002, 1003, 1004]) expect(thin).toContain(e);
+    // Never coarser than 0.2 rad: a flight with few steps a revolution (low over the Earth) keeps them all.
+    const earth = circles(1500, 32);
+    expect(drawnTurn(earth, 1000)).toBe(0.2);
+    expect(thinSamples(earth, 0.19).length).toBe(earth.length);
+    // One point a step is enough low over the Moon, and not around the Earth, nor when much of the flight is there.
+    expect([drawnBySteps(low, 2), drawnBySteps(circles(300, 70), 1), drawnBySteps(earth, 2), drawnBySteps(new Float64Array(0), 2)]).toEqual([true, true, false, false]);
+    const both = new Float64Array(low.length + 40 * 32 * S);
+    both.set(low);
+    both.set(earth.subarray(0, 40 * 32 * S), low.length);
+    expect(drawnBySteps(both, 2)).toBe(false);
   });
   it('interpolates positions between samples', () => {
     const p = [0, 0, 0];

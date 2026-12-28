@@ -1,5 +1,5 @@
 /**
- * Flights of physics models 3 and 4 still replay in the core to the values they were accepted with (what the frozen
+ * Flights of physics models 3 to 5 still replay in the core to the values they were accepted with (what the frozen
  * answers rest on), and this release takes none of them. The boards of the missions' new versions start empty, so
  * nothing re-verifies them; were an old board ever re-verified, on that release's missions, this is what it would get:
  * stored plans sent as they are, with allowVersionMismatch (server/leaderboard/reverify.ts).
@@ -13,6 +13,7 @@ import { findSite } from '../../src/mission/launch';
 import { decodePlan, encodePlan } from '../../src/mission/plan';
 import { WORLD_FINGERPRINT } from '../../src/mission/world';
 import { RELEASE3_CAMPAIGN, RELEASE3_DATA } from '../../src/fixtures/release3';
+import { SIX_SITES_CAMPAIGN, SIX_SITES_DATA } from '../../src/fixtures/release-six-sites';
 import { SOLUTIONS_MODEL3, solutionPlan } from '../../test/helpers/campaign-solutions';
 import { flownToEnd } from '../../test/helpers/hash-seeds';
 import { wasmVerifier } from './wasm-verifier';
@@ -22,7 +23,7 @@ const json = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url).
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const values = (f: any) => ({ score: f.score, deltaV: f.deltaV, missionTime: f.missionTime, digest: f.digest });
 
-it.skipIf(!WASM || !existsSync(WASM))('flights of models 3 and 4 replay to what they were accepted with, and are not taken now', async () => {
+it.skipIf(!WASM || !existsSync(WASM))('flights of models 3 to 5 replay to what they were accepted with, and are not taken now', async () => {
   const now = await wasmVerifier(WASM), then = await wasmVerifier(WASM, RELEASE3_DATA);
   /** Re-verified on the missions of its release. */
   const fly = (id: string, version: number, plan: string): any => then({ op: 'verify', missionId: id, missionVersion: String(version), plan, maxSteps: 100_000, allowVersionMismatch: true } as never);
@@ -64,5 +65,15 @@ it.skipIf(!WASM || !existsSync(WASM))('flights of models 3 and 4 replay to what 
     expect({ success: f.success, digest: f.digest, ...values(f) }).toEqual({ success: c.success, ...values(c) });
     expect(submit(check4.missionId, c.plan).error).toBe('version-mismatch');
   }
-  console.log(`${n} model-3 references and the check plans of models 3 and 4 replayed to the same values and digests, and refused as submissions`);
+  // Model 5's, on its last release's missions (its references: lambda-parity-six-sites.json).
+  const last5 = await wasmVerifier(WASM, SIX_SITES_DATA);
+  const check5 = json('../../test/fixtures/check-plans-model5.json');
+  for (const c of [check5.accepted, check5.tampered]) {
+    expect(decodePlan(c.plan).model).toBe(5);
+    const version = String(SIX_SITES_CAMPAIGN.find((x) => x.id === check5.missionId)!.version);
+    const f = (last5({ op: 'verify', missionId: check5.missionId, missionVersion: version, plan: c.plan, maxSteps: 100_000, allowVersionMismatch: false } as never) as any).flight;
+    expect({ success: f.success, ...values(f) }).toEqual({ success: c.success, ...values(c) });
+    expect(submit(check5.missionId, c.plan).error).toBe('version-mismatch');
+  }
+  console.log(`${n} model-3 references and the check plans of models 3 to 5 replayed to the same values and digests, and refused as submissions`);
 });

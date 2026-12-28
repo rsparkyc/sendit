@@ -58,10 +58,13 @@ const withoutTrims = (p: MissionPlan): MissionPlan => ({ ...p, burns: p.burns.fi
 /** A plan by way of a higher apogee, which its last burn brings down at perigee (#252). */
 const lowersApogee = (p: MissionPlan): boolean => { const b = p.burns[p.burns.length - 1]; return p.burns.length > 2 && b.frame.kind === 'orbital' && b.direction[0] < -0.5 * Math.hypot(...b.direction); };
 
-/** The design plan of a mission from its default site: no corrections, burns as commanded. */
-export function designPlan(m: CompleteMission, site = defaultSite(m)): MissionPlan {
+/**
+ * The design plan of a mission from its default site: no corrections, burns as commanded. `current`: from the reference of
+ * today's physics, and not from model 2's.
+ */
+export function designPlan(m: CompleteMission, site = defaultSite(m), current = false): MissionPlan {
   const now = withoutTrims({ ...solutionPlan(m, site, WORLD_FINGERPRINT), model: PHYSICS_MODEL });
-  const p = SOLUTIONS_MODEL2[m.id] && !lowersApogee(now) ? { ...solutionPlan(m, site, WORLD_FINGERPRINT, SOLUTIONS_MODEL2), model: PHYSICS_MODEL } : now;
+  const p = SOLUTIONS_MODEL2[m.id] && !current && !lowersApogee(now) ? { ...solutionPlan(m, site, WORLD_FINGERPRINT, SOLUTIONS_MODEL2), model: PHYSICS_MODEL } : now;
   // (The time of an escape is the flight's length.)
   if (m.objectives[0].kind === 'escape') return p;
   return { ...p, duration: m.maxDuration > 0 ? Math.min(m.maxDuration, p.duration * 1.1 + 2 * DAY) : p.duration };
@@ -246,7 +249,13 @@ const off = (x: number, b: Band) => Math.max(0, Math.abs(x - (b[0] + b[1]) / 2) 
 export async function flyMission(engine: CoreEngine, m: CompleteMission, n: number, design = designPlan(m), idle = 0): Promise<Flown> {
   engine.setExact(false);
   engine.setTracking(null);
-  const exact = engine.replayFull(design, m.id, m, 1).result;
+  let exact = engine.replayFull(design, m.id, m, 1).result;
+  // Finer gravity (physics model 6) moves an old design's passes by thousands of km. A player plans in today's physics and
+  // would not aim there: if a pass is outside what the mission counts, start from today's design.
+  if (design.start.kind === 'launch' && missesAPass(m, exact)) {
+    design = designPlan(m, design.start.site, true);
+    exact = engine.replayFull(design, m.id, m, 1).result;
+  }
   /** The side the design passes a body on at t: what the planner asked for, and the game remembers. */
   const side = (id: string, t: number): number | null => {
     const mu = J2000_BODIES[body(id)].gm;
@@ -264,10 +273,26 @@ export async function flyMission(engine: CoreEngine, m: CompleteMission, n: numb
   }
 }
 
+/** Whether a flight passes a planet of the mission's flybys at an altitude that does not count. */
+function missesAPass(m: CompleteMission, flight: ReturnType<CoreEngine['replayFull']>['result']): boolean {
+  const goal = m.objectives[0];
+  let t = -Infinity;
+  for (const s of goal.kind === 'sequence' ? goal.steps : [goal]) {
+    if (s.kind !== 'flyby') continue;
+    const e = closestPass(flight, s.body, t);
+    if (!e || e.altitude < (s.minAltitude ?? 0) || e.altitude > (s.maxAltitude ?? Infinity)) return true;
+    t = e.t;
+  }
+  return false;
+}
+
+const closestPass = (flight: ReturnType<CoreEngine['replayFull']>['result'], id: string, after: number) =>
+  flight.events.filter((e) => e.body === id && e.kind === 'periapsis' && e.t > after).sort((a, b) => a.altitude - b.altitude)[0];
+
 async function flyWith(p: Pilot, m: CompleteMission, design: MissionPlan, exact: ReturnType<CoreEngine['replayFull']>['result'], side: (t: number) => number | null): Promise<Flown> {
   const goal = m.objectives.filter((o) => o.kind !== 'max-delta-v' && o.kind !== 'max-time')[0];
   const steps = goal.kind === 'sequence' ? goal.steps : [goal];
-  const passOf = (id: string, after: number) => exact.events.filter((e) => e.body === id && e.kind === 'periapsis' && e.t > after).sort((a, b) => a.altitude - b.altitude)[0];
+  const passOf = (id: string, after: number) => closestPass(exact, id, after);
   const coasting = () => { const b = p.plan.burns[burnsIgnited(p.plan) - 1]; return b.start + b.duration + 1; };
 
   if (goal.kind === 'orbit' && goal.body !== 'earth') {
@@ -371,7 +396,9 @@ async function flyWith(p: Pilot, m: CompleteMission, design: MissionPlan, exact:
     for (const s of steps) {
       if (s.kind === 'flyby') {
         const e = passOf(s.body, t)!;
-        aims.push({ body: s.body, theta: side(e.t), altitude: e.altitude, min: s.minAltitude ?? 0, max: s.maxAltitude ?? Infinity, tArr: e.t });
+        const min = s.minAltitude ?? 0, max = s.maxAltitude ?? Infinity;
+        // (A design without its trims may pass outside the band: aim for its middle.)
+        aims.push({ body: s.body, theta: side(e.t), altitude: e.altitude < min || e.altitude > max ? (min + Math.min(max, 1e8)) / 2 : e.altitude, min, max, tArr: e.t });
         t = e.t;
       } else if (s.kind === 'reentry') aims.push({ body: s.body, theta: null, altitude: 40e3, min: -7000e3, max: 80e3, tArr: exact.finalT });
     }

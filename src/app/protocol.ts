@@ -39,7 +39,9 @@ export type ToReplay =
    * Tests only (window.sendit.setExact): fly later runs and previews without burn execution errors (CoreEngine.setExact,
    * #165), flown burns included. The game never sends it, and the leaderboard's verifier always flies with the errors.
    */
-  | { type: 'exact'; on: boolean };
+  | { type: 'exact'; on: boolean }
+  /** The lunar field of drag previews (rough-preview.ts), sent once to a new worker; without it they fly as the replay does. */
+  | { type: 'rough'; rough: import('./rough-preview').RoughPreview };
 
 export type FromReplay =
   | { type: 'ready' }

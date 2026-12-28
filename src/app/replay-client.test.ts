@@ -44,6 +44,22 @@ describe('ReplayClient cancel (#72)', () => {
   });
 });
 
+it('tells every worker which lunar field drag previews fly, unless the address turns it off (rough-preview.ts)', async () => {
+  vi.stubGlobal('Worker', FakeWorker);
+  const { ReplayClient } = await import('./replay-client');
+  const hooks = { onResult: () => {}, onChunk: () => {}, onStatus: () => {}, onError: () => {} };
+  const sent = (search: string) => {
+    FakeWorker.all = [];
+    vi.stubGlobal('location', { search });
+    new ReplayClient({ chunkIndex: () => 0, chunk: () => null } as any, hooks);
+    return FakeWorker.all.map((w) => w.sent.filter((m) => m.type === 'rough').map((m) => m.rough));
+  };
+  expect(sent('')).toEqual(Array(2).fill([{ degree: 20, rtol: 0 }]));
+  expect(sent('?preview=off')).toEqual(Array(2).fill([]));
+  vi.unstubAllGlobals();
+  FakeWorker.all = [];
+});
+
 describe('ReplayClient: the flight, its coast and its band (#203, #205)', () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); FakeWorker.all = []; });
 

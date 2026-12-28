@@ -974,6 +974,13 @@ const replayClient = new ReplayClient(eph, {
     viewDirty = true;
   },
   onResult(d) {
+    // The first look at a long flight, when a drag has already flown more of this very plan: what is drawn stays until the whole
+    // flight is here (a month low over the Moon takes seconds, and would shrink to its first hours for them).
+    const shown = store.get().replay;
+    if (d.preview !== null && shown?.plan === d.plan && shown.preview !== null && shown.preview >= d.preview) {
+      store.set({ cut: newerCut(store.get().cut, d.cut && { plan: d.plan, asked: false, banded: false, ...d.cut }), replayStatus: 'running' });
+      return;
+    }
     const view: ReplayView = { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: d.preview, tracking: d.tracking };
     if (d.preview === null) lastFullReplay = view;
     store.set({
