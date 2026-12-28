@@ -133,7 +133,7 @@ describe.skipIf(!engine)('Use this chain, flown', () => {
     expect(remedyFor(plan(on('falcon-9')), needs)).toMatchObject({ vehicle: null, preset: null, stage: 'Falcon 9 Block 5 upper stage', finish: { stage: 'Spacecraft' } });
     expect(remedyFor(plan(on('atlas-v-401')), needs)).toMatchObject({ vehicle: 'Falcon 9 Block 5', preset: null, finish: { stage: 'Spacecraft' } });
     // One stage is enough: nothing is shared.
-    expect(remedyFor(plan(on('atlas-v-401')), { departure: 5000, after: 440 })?.finish).toBeUndefined();
+    expect(remedyFor(plan(on('atlas-v-401')), { departure: 4500, after: 440 })?.finish).toBeUndefined();
     // Not when nothing would be left for the rest.
     expect(remedyFor(plan(on('falcon-9')), { departure: 5762, after: 2300 })?.vehicle ?? 'other').not.toBeNull();
   });

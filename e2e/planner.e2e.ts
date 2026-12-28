@@ -1941,6 +1941,7 @@ test('flyby chain: Use this chain shares a departure between the upper stage of 
   await crank.evaluate((e: HTMLInputElement) => { e.value = '150'; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); });
   await plotsReady(pl);
   console.log(`Mars and Jupiter chain: ${(await pl.locator('.pl-chain :is(.pl-ends, .pl-legs, .pl-burns)').allTextContents()).join(' | ')}`);
+  const before = await page.evaluateHandle(() => (window as any).sendit.store.get().plan);
   const out = pl.locator('.pl-apply-out');
   await pl.getByRole('button', { name: /^Use this chain/ }).click();
   await expect(out).toHaveAttribute('data-state', /done|failed|canceled/, { timeout: 300_000 });
@@ -1961,6 +1962,18 @@ test('flyby chain: Use this chain shares a departure between the upper stage of 
   expect(flown.burns.slice(0, 2)).toEqual([1, 2]);
   expect(flown.seps).toBe(1);
   expect(Math.abs(flown.jupiter - 500e3)).toBeLessThan(20e3);
+  // With an orbit about Jupiter there is too little left at the end: the legs stay, and both stages are added up.
+  await page.evaluate((p) => (window as any).sendit.editor.replacePlan(p, null, []), before);
+  await settled(page);
+  await pl.locator('select[title="At the last stop"]').selectOption('ellipse');
+  await plotsReady(pl);
+  await pl.getByRole('button', { name: /^Use this chain/ }).click();
+  await expect(out).toHaveAttribute('data-state', 'failed', { timeout: 300_000 });
+  console.log(`Shared departure, capture: ${(await out.innerText()).replace(/\s*\n\s*/g, ' | ')}`);
+  await expect(out.locator('tr[data-ok="true"]')).toHaveCount(5);
+  await expect(out.locator('.pl-short')).toContainText(/Falls short at the capture at Jupiter\. The departure takes 5,9\d\d m\/s, shared by two stages.*the spacecraft 2,506 m\/s: 7,7\d\d m\/s together/);
+  await out.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/8g-use-shared-short.png` });
   expect(errors).toEqual([]);
 });
 
