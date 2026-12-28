@@ -174,6 +174,8 @@ test.describe('desktop', () => {
 
   test('a click picks a trajectory point and never adds a node; a double click focuses and never adds', async ({ page }) => {
     await fresh(page);
+    // The flight ends within one turn after the burn: a click on any of many turns a pixel apart could pick another's time.
+    await page.evaluate(() => (window as any).sendit.editor.setDuration(3 * 3600));
     await oneNode(page);
     await page.evaluate(() => { const w = (window as any).sendit; w.camera.elevation = 1.2; w.camera.setDistance(4e7, true); w.store.set({ focus: w.bodies.indexOf('earth') }); });
     await settle(page);
@@ -186,7 +188,7 @@ test.describe('desktop', () => {
         const q = { ...at, x: Math.round(at.x), y: Math.round(at.y) }; // whole pixels, as WebKit reports a click
         const pick = w.pickAt(q.x, q.y, false, false);
         // The map itself must take the click: a label's text over the point would take it instead (labels are clickable).
-        // Nor may another turn of this low orbit lie under it: the click would pick that one's time.
+        // Nor may another part of the flight lie under it: the click would pick that one's time.
         if (pick.winner?.kind === 'trajectory' && Math.abs(Number(pick.winner.key) - t) < 60 && document.elementFromPoint(q.x, q.y)?.id === 'view') return { ...q, t };
       }
       return null;
