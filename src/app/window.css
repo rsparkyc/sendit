@@ -185,6 +185,7 @@ button.ui-time-clock:focus-visible { outline: 2px solid var(--text); }
 .ui-unit { flex: none; padding: 0 5px 0 1px; font: var(--fs-small) system-ui, sans-serif; color: var(--text-2); }
 .ui-unit.tight { padding-left: 0; }
 .ui-number .ui-input { padding-inline: 4px 1px; }
+.ui-number .ui-input:last-child { padding-right: 5px; }
 /* (− and + stand under those of the time above, which has a calendar after them.) */
 :is(.launch-box, .orbit-box) > .ui-number { padding-right: 24px; }
 /* (What it says is as wide as the row or the form it stands in, which is placed for it.) */
