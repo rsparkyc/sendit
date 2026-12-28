@@ -461,7 +461,10 @@ export function budget(plan: MissionPlan): { total: number; requested: number; r
 // Starting orbits (free start): Keplerian elements to a state relative to the body.
 
 export interface OrbitElements {
-  /** Periapsis and apoapsis altitude above the body's reference radius (BodyData.referenceRadius), m. */
+  /**
+   * Periapsis and apoapsis altitude above the body's reference radius (BodyData.referenceRadius), m, in either order.
+   * An unbound orbit has no apoapsis: it is given by the other end of its axis, past the center (`unbound`).
+   */
   periAlt: number;
   apoAlt: number;
   /** Inclination to the body's equator (its pole; ICRF equator if unknown), deg. */
@@ -492,15 +495,23 @@ export function equatorialBasis(pole: readonly number[] | null): { x: V3; y: V3;
   return { x, y: cross(z, x), z };
 }
 
-/** State [x y z vx vy vz] relative to the body (m, m/s) for orbit elements. Advisory planning maths (Math.*). */
+/** Whether elements are of an orbit that does not come back: its apoapsis is beyond infinity, so below the center. */
+export const unbound = (el: OrbitElements, radius: number): boolean => !Number.isFinite(el.apoAlt) || el.apoAlt <= -radius;
+
+/**
+ * State [x y z vx vy vz] relative to the body (m, m/s) for orbit elements; not numbers when there is none (an unbound
+ * orbit does not reach every true anomaly). Advisory planning maths (Math.*).
+ */
 export function stateFromElements(mu: number, radius: number, pole: readonly number[] | null, el: OrbitElements): number[] {
-  const rp = radius + Math.min(el.periAlt, el.apoAlt);
-  const ra = radius + Math.max(el.periAlt, el.apoAlt);
-  const a = (rp + ra) / 2;
-  const e = (ra - rp) / (ra + rp);
-  const p = a * (1 - e * e);
+  const swap = !unbound(el, radius) && el.apoAlt < el.periAlt;
+  const rp = radius + (swap ? el.apoAlt : el.periAlt);
+  // Periapsis over apoapsis: 1 for a circle, 0 for a parabola, negative for a hyperbola.
+  const k = rp / (radius + (swap ? el.periAlt : el.apoAlt));
+  const e = (1 - k) / (1 + k);
+  const p = (2 * rp) / (1 + k);
   const nu = (el.trueAnomalyDeg * Math.PI) / 180;
-  const r = p / (1 + e * Math.cos(nu));
+  const along = 1 + e * Math.cos(nu);
+  const r = along > 0 ? p / along : NaN;
   const h = Math.sqrt(mu * p);
   // Perifocal.
   const rPf = [r * Math.cos(nu), r * Math.sin(nu), 0];
@@ -528,6 +539,52 @@ export function elementsFromState(mu: number, radius: number, pole: readonly num
   const B = equatorialBasis(pole);
   const o = osculating(mu, s, B);
   return { periAlt: o.rp - radius, apoAlt: o.ra - radius, incDeg: o.incDeg };
+}
+
+/** How far a state may be from another and still be the same but for rounding (parts of its distance and of its speed). */
+const SAME_STATE = 1e-12;
+
+/**
+ * The elements of a state, all six: stateFromElements gives that very state back, but for rounding. Of the many that do
+ * (a circle has no periapsis, an orbit over the equator no node), the plainest: no angle that means nothing, and the
+ * round numbers it was made from if it was. Not numbers for a fall straight down, which has none.
+ */
+export function orbitOf(mu: number, radius: number, pole: readonly number[] | null, s: readonly number[]): OrbitElements {
+  const B = equatorialBasis(pole);
+  const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const D = 180 / Math.PI;
+  const wrap = (d: number) => ((d % 360) + 360) % 360;
+  const rv: V3 = [s[0], s[1], s[2]], vv: V3 = [s[3], s[4], s[5]];
+  const r = Math.hypot(...rv), v = Math.hypot(...vv), out = dot(rv, vv);
+  const h = cross(rv, vv), hn = Math.hypot(...h), hu = unit(h);
+  const ev = [0, 1, 2].map((k) => ((v * v - mu / r) * rv[k] - out * vv[k]) / mu) as V3;
+  const e = Math.hypot(...ev), p = (hn * hn) / mu;
+  const up = cross(B.z, hu), tilt = Math.hypot(...up);
+  const node = tilt > 0 ? up : B.x, peri = e > 0 ? ev : node;
+  const turn = (from: V3, to: V3) => Math.atan2(dot(cross(from, to), hu), dot(from, to)) * D;
+  // (Unlike osculating's, for display, these hold however round or flat the orbit is: an angle that is mere rounding is made up for by the next.)
+  const raw: OrbitElements = {
+    periAlt: p / (1 + e) - radius, apoAlt: (e === 1 ? Infinity : p / (1 - e)) - radius, incDeg: Math.atan2(tilt, dot(hu, B.z)) * D,
+    raanDeg: wrap(Math.atan2(dot(node, B.y), dot(node, B.x)) * D), argPeDeg: wrap(turn(node, peri)), trueAnomalyDeg: wrap(turn(peri, rv)),
+  };
+  const same = (el: OrbitElements) => {
+    const q = stateFromElements(mu, radius, pole, el);
+    return Math.hypot(q[0] - s[0], q[1] - s[1], q[2] - s[2]) < SAME_STATE * r && Math.hypot(q[3] - s[3], q[4] - s[4], q[5] - s[5]) < SAME_STATE * v;
+  };
+  const to = (x: number, by: number) => Math.round(x * by) / by + 0;
+  for (const [circle, flat] of [[true, true], [true, false], [false, true], [false, false]]) {
+    const el = { ...raw };
+    if (flat) {
+      const back = el.incDeg > 90;
+      Object.assign(el, { incDeg: back ? 180 : 0, raanDeg: 0, argPeDeg: wrap(el.argPeDeg + (back ? -1 : 1) * el.raanDeg) });
+    }
+    if (circle) el.periAlt = el.apoAlt = (el.periAlt + el.apoAlt) / 2;
+    if (circle) Object.assign(el, { argPeDeg: 0, trueAnomalyDeg: wrap(el.argPeDeg + el.trueAnomalyDeg) });
+    const angle = (x: number) => wrap(to(x, 1e6));
+    const round: OrbitElements = { periAlt: to(el.periAlt, 1e3), apoAlt: to(el.apoAlt, 1e3), incDeg: to(el.incDeg, 1e6), raanDeg: angle(el.raanDeg), argPeDeg: angle(el.argPeDeg), trueAnomalyDeg: angle(el.trueAnomalyDeg) };
+    for (const x of [round, el]) if (same(x)) return x;
+  }
+  return raw;
 }
 
 /**

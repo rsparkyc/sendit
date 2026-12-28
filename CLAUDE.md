@@ -79,7 +79,8 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
   own. It shows the app's clock, and showing a time never changes it. A time of day on a clock of its own
   (local solar time) is the same field with precision `clock`.
 - **One control for a length of time:** `DurationField` (`duration-field.ts`), which looks and works the same
-  (`part-field.ts` is what they share). A number alone is days; it stops at its limits and says so.
+  (`part-field.ts` is what they share). A number alone is days; it stops at its limits and says so. (A span of
+  years, as in the Flyby chain's search range, is a `NumberField`.)
 - **One control for a number with a unit:** `NumberField` (`number-field.ts`), the third of that family: the digit
   picked is the step, and the unit stands in the box, not in the label. In a table or a dense form use its `compact`
   form (the box alone), not another control. The Burn window's Δv rows (`Tuner`) are the exception: they share one step.

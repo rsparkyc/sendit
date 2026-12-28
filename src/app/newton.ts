@@ -85,3 +85,86 @@ export function minNormStep(J: number[][], f: number[]): V3 | null {
   if (!lam) return null;
   return [0, 1, 2].map((k) => J.reduce((s, row, q) => s + row[k] * lam![q], 0)) as V3;
 }
+
+export interface LeastNorm {
+  x: number[];
+  f: number[];
+  /** |f|. */
+  miss: number;
+  J: number[][];
+  iterations: number;
+}
+
+/**
+ * The smallest x (|x|) with f(x) = 0, for fewer equations than unknowns: Gauss-Newton steps to the least-norm solution of
+ * f linearized at x, so that also what the equations leave free (when to arrive) ends where it costs least, not where the
+ * search began. A step is taken when |x| plus three times what the miss would take to bring in goes down. `h`: the
+ * difference step of each unknown; `cap`: the longest step. Null when f(x0) or its differences fail.
+ */
+export function leastNorm(f: (x: number[]) => number[], x0: readonly number[], tol: number, h: readonly number[], cap = 300, maxIt = 20): LeastNorm | null {
+  const n = x0.length;
+  const at = (x: number[]): number[] | null => {
+    try {
+      const r = f(x);
+      return r.every(Number.isFinite) ? r : null;
+    } catch {
+      return null;
+    }
+  };
+  let x = [...x0];
+  let fx = at(x);
+  if (!fx) return null;
+  for (let it = 0; ; it++) {
+    const J: number[][] = fx.map(() => Array<number>(n).fill(0));
+    for (let i = 0; i < n; i++) {
+      // (Backwards, where forwards ends in the body.)
+      let d = h[i];
+      const step = (e: number) => at(x.map((v, k) => (k === i ? v + e : v)));
+      const fi = step(d) ?? step((d = -d));
+      if (!fi) return null;
+      for (let k = 0; k < fx.length; k++) J[k][i] = (fi[k] - fx[k]) / d;
+    }
+    const pinv = pseudoInverse(J);
+    if (!pinv) return null;
+    const times = (e: readonly number[]) => pinv.map((row) => row.reduce((s, v, k) => s + v * e[k], 0));
+    const here: number[] = fx;
+    const goal = times(J.map((row, k) => row.reduce((s, v, i) => s + v * x[i], 0) - here[k]));
+    // What brings the miss in, and what then makes x smaller along what the equations leave free.
+    const bring = times(here).map((v) => -v);
+    const along = goal.map((v, i) => v - x[i] - bring[i]);
+    const size = norm3(goal.map((v, i) => v - x[i]));
+    const miss = norm3(here);
+    if (it >= maxIt || (miss < tol && size < 0.02 + 0.005 * norm3(x))) return { x, f: here, miss, J, iterations: it };
+    // (Bringing the miss in may lengthen x by what it takes.)
+    const merit = (y: number[], e: readonly number[]) => norm3(y) + 3 * norm3(times(e));
+    const m0 = merit(x, here);
+    const [p, q] = [bring, along].map((d) => Math.min(1, cap / norm3(d)));
+    let next: { x: number[]; f: number[] } | null = null;
+    // (The second part bends away first, so it is shortened first.)
+    for (const [a, b] of [[1, 1], [1, 0.5], [1, 0.2], [1, 0], [0.5, 0], [0.2, 0], [0.05, 0], [0.01, 0]]) {
+      const y = x.map((v, i) => v + a * p * bring[i] + b * q * along[i]);
+      const fy = at(y);
+      if (fy && merit(y, fy) < m0) { next = { x: y, f: fy }; break; }
+    }
+    if (!next) return { x, f: here, miss, J, iterations: it };
+    x = next.x;
+    fx = next.f;
+  }
+}
+
+/** J^T (J J^T + mu I)^-1 (n x m), mu = 1e-12 of the largest diagonal; null if singular. */
+function pseudoInverse(J: readonly number[][]): number[][] | null {
+  const m = J.length;
+  const A = J.map((a, i) => [...J.map((b) => a.reduce((s, v, k) => s + v * b[k], 0)), ...J.map((_, k) => (k === i ? 1 : 0))]);
+  const mu = 1e-12 * Math.max(...A.map((r, i) => r[i]));
+  for (let i = 0; i < m; i++) A[i][i] += mu;
+  for (let c = 0; c < m; c++) {
+    let p = c;
+    for (let r = c + 1; r < m; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    if (!(Math.abs(A[p][c]) > 0)) return null;
+    [A[c], A[p]] = [A[p], A[c]];
+    A[c] = A[c].map((v) => v / A[c][c]);
+    for (let r = 0; r < m; r++) if (r !== c) { const k = A[r][c]; A[r] = A[r].map((v, q) => v - k * A[c][q]); }
+  }
+  return J[0].map((_, i) => J.map((_r, k) => J.reduce((s, row, q) => s + row[i] * A[q][m + k], 0)));
+}

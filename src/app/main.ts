@@ -224,6 +224,9 @@ const store = new Store<AppState>({
   spread: null,
   replayStatus: 'idle',
 });
+// The first to be told of a new plan: whatever shows a time is told after it, and counts from the new epoch (#261).
+setTimeEpoch(store.get().plan.epoch);
+store.subscribe((s, p) => { if (s.plan.epoch !== p.plan.epoch) setTimeEpoch(s.plan.epoch); });
 const editor = new Editor(store, fingerprint);
 
 // ---------------------------------------------------------------------------
@@ -577,8 +580,6 @@ hud.addStatusAction(leaderboard.barSubmit);
 const viewSettings = loadViewSettings();
 setDistanceMode(viewSettings.distances);
 setTimeMode(viewSettings.timeMode);
-setTimeEpoch(store.get().plan.epoch);
-store.subscribe((s, p) => { if (s.plan.epoch !== p.plan.epoch) setTimeEpoch(s.plan.epoch); });
 onTimeMode(() => {
   markersDirty = true;
   viewDirty = true;
