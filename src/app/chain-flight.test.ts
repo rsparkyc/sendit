@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { chainRunner, type ChainCase } from '../../test/helpers/chain-run';
-import { chainNote, chainTable } from './chain-flight-view';
+import { chainNote, chainOutcome, chainTable } from './chain-flight-view';
 import { loadTestCore } from './core-test-module';
 import { catalogStages } from './mission-layer';
 import { SPACECRAFT_PRESETS } from './missions';
@@ -60,7 +60,12 @@ describe.skipIf(!engine)('Use this chain, flown', () => {
     const said = text(chainTable(r.f));
     const days = Number(/T\+(\d+)d/.exec(said)![1]);
     expect(Math.abs(days - (r.f.rows[0].pass!.t - r.f.plan.epoch) / 86400)).toBeLessThan(1);
-    expect(text(chainNote(r.f, true))).toMatch(/Falcon 9 Block 5 upper stage: burn #1, 3,7\d\d of the 5,2\d\d m\/s it has\. It is dropped a day later\. Spacecraft: burns #2 to #5, 7\d\d of the 2,506 m\/s it has\./);
+    expect(text(chainNote(r.f))).toMatch(/Falcon 9 Block 5 upper stage: burn #1, 3,7\d\d of the 5,2\d\d m\/s it has\. It is dropped a day later\. Spacecraft: burns #2 to #5, 7\d\d of the 2,506 m\/s it has\./);
+    // How it ended, in short: the orbit, and the burns against the chain's.
+    const ended = text(chainOutcome(r.f, true));
+    expect(ended).toMatch(/In orbit about Jupiter, [\d,]+ × [45],\d{3},\d{3} km alt\. Burns 4,[45]\d\d m\/s in all, 4,4\d\d m\/s planned\./);
+    expect(ended).not.toMatch(/Nothing was applied|in the plan/);
+    expect(text(chainOutcome(r.f, true, true))).toContain('Not applied: the plan changed');
   }, 120_000);
 
   it('Ariane 5: its core, nearly empty in orbit, is dropped before the departure', async () => {
@@ -89,14 +94,20 @@ describe.skipIf(!engine)('Use this chain, flown', () => {
   }, 120_000);
 
   it('a ship that cannot: which part is short, both numbers, and what to choose', async () => {
-    const say = async (c: Partial<ChainCase> & Pick<ChainCase, 'stages'>) => { const { f } = await run.fly({ ...JUPITER, ...c }); return { f, note: text(chainNote(f, true)) }; };
+    const say = async (c: Partial<ChainCase> & Pick<ChainCase, 'stages'>) => { const { f } = await run.fly({ ...JUPITER, ...c }); return { f, note: text(chainOutcome(f, true)) }; };
     const probe = await say({ stages: [craft('probe')] });
     expect(probe.f.applied).toBe(0);
+    expect(probe.note).toMatch(/Falls short at leg 1, Earth → Venus\..*Nothing was applied; the plan is unchanged\./);
     expect(probe.note).toMatch(/The departure takes 3,7\d\d m\/s, and the spacecraft has 2,506 m\/s\. To fly it, choose the vehicle preset Falcon 9 Block 5 in the Vehicle window: the Falcon 9 Block 5 upper stage has about 5,2\d\d m\/s in orbit/);
     // The sandbox's own 30 t stage leaves, and flies past Jupiter.
     const own = await say({ stages: [craft('tli-stage')] });
     expect(own.f.applied).toBe(4);
     expect(own.note).toMatch(/The corrections and burns after the departure take at least 7\d\d m\/s, and the spacecraft has \d+ m\/s left for them\. To fly it, choose/);
-    expect(text(chainNote(own.f, false))).not.toMatch(/choose/);
+    expect(own.note).toMatch(/Falls short at the capture at Jupiter\..*A looser orbit .*The legs are in the plan, the capture burn is not: as it is, the ship flies past Jupiter\./);
+    expect(text(chainOutcome(own.f, false))).not.toMatch(/choose/);
+    // A leg that failed for another reason: which, why, and what is in the plan.
+    const lost = { ...own.f, applied: 2, rows: [...own.f.rows.slice(0, 2), { leg: 3, from: 'earth', body: 'earth', ok: false, error: 'the replay shows no approach to Earth' }] };
+    expect(text(chainOutcome(lost, true))).toContain('Leg 3, Earth → Earth, failed. The replay shows no approach to Earth. In the plan: legs 1 to 2 of 4.');
+    expect(text(chainOutcome({ ...lost, state: 'canceled' }, true))).toContain('Canceled. The plan is unchanged.');
   }, 120_000);
 });

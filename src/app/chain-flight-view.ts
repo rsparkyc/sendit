@@ -28,21 +28,46 @@ export function chainTable(f: ChainFlight): string {
   return `<table class="pl-table pl-apply-legs"><tr><th>Leg</th><th>Result</th></tr>${rows.join('')}</table>`;
 }
 
-/** What to know of the flight as a whole. `choose`: the ship is the player's to choose (the sandbox). */
-export function chainNote(f: ChainFlight, choose: boolean): string {
-  const last = f.rows.at(-1);
-  let out = '';
-  const by = stagesText(f);
-  if (by && f.applied) out += `<div class="hint pl-by-stage">${esc(by)}</div>`;
-  if (last?.short) {
-    // (What the flight took so far, if that is more; and what a small engine's long burns and the corrections add.)
-    const needs = { departure: Math.max(f.needs.departure, last.short.part === 'departure' ? last.short.needs : 0), after: Math.max(1.2 * f.needs.after + 50, last.short.part === 'after' ? last.short.needs : 0) };
-    out += `<div class="pl-fail pl-short">${esc(shortText(f.plan, last.short, needs, choose))}</div>`;
+const ms = (v: number) => Math.round(v).toLocaleString('en-US');
+
+/**
+ * How it ended, which comes before the rows and is always in view: the orbit or the pass reached and the burns against
+ * those planned, or the part that failed and what to choose, and what is in the plan. `choose`: the ship is the player's
+ * to choose (the sandbox). `changed`: the plan was edited meanwhile, so nothing was applied.
+ */
+export function chainOutcome(f: ChainFlight, choose: boolean, changed = false): string {
+  const say = (cls: string, head: string, ...rest: string[]) => `<div class="${cls} pl-outcome"><b>${esc(head)}</b> ${rest.filter(Boolean).map(esc).join(' ')}</div>`;
+  if (f.state === 'canceled') return say('pl-note', 'Canceled.', 'The plan is unchanged.');
+  const last = f.rows.at(-1)!;
+  const at = name(last.body);
+  const kept = changed ? 'Not applied: the plan changed while the chain was being flown.'
+    : f.applied === 0 ? 'Nothing was applied; the plan is unchanged.'
+      : f.state === 'done' ? ''
+        : f.applied === f.legs ? `The legs are in the plan, the capture burn is not: as it is, the ship flies past ${at}.`
+          : `In the plan: ${f.applied === 1 ? 'leg 1' : `legs 1 to ${f.applied}`} of ${f.legs}.`;
+  if (f.state === 'done') {
+    const { capture, pass } = last;
+    const hit = f.rows.find((r) => r.pass?.impact);
+    const spent = f.rows.reduce((s, r) => s + (r.burn?.dv ?? 0), 0);
+    return say(changed || hit ? 'pl-fail' : 'pl-ok', capture ? `In orbit about ${at}, ${orbitText(last.body, capture.orbit)}.` : `Passes ${at} at ${fromSurface(pass!.altitude, last.body)}.`,
+      `Burns ${ms(spent)} m/s in all, ${ms(f.needs.departure + f.needs.after)} m/s planned.`,
+      hit ? `It enters the atmosphere or impacts at ${name(hit.body)}.` : '', capture?.strays ? 'So large an orbit is soon pulled out of shape.' : '', kept);
   }
-  if (last?.leg !== 'capture') return out;
-  return out + (last.ok
+  const where = last.leg === 'capture' ? `the capture at ${at}` : `leg ${last.leg}, ${name(last.from)} → ${at}`;
+  if (!last.short) return say('pl-fail', `${where[0].toUpperCase()}${where.slice(1)}, failed.`, `${convertText(last.error ?? '', last.body).replace(/^./, (c) => c.toUpperCase()).replace(/\.*$/, '.')}`, kept);
+  // (What the flight took so far, if that is more; and what a small engine's long burns and the corrections add.)
+  const needs = { departure: Math.max(f.needs.departure, last.short.part === 'departure' ? last.short.needs : 0), after: Math.max(1.2 * f.needs.after + 50, last.short.part === 'after' ? last.short.needs : 0) };
+  return say('pl-fail pl-short', `Falls short at ${where}.`, shortText(f.plan, last.short, needs, choose), last.leg === 'capture' ? 'A looser orbit (a higher apoapsis) takes less.' : '', kept);
+}
+
+/** What else to know of the flight. */
+export function chainNote(f: ChainFlight): string {
+  const last = f.rows.at(-1);
+  const by = stagesText(f);
+  const out = by && f.applied ? `<div class="hint pl-by-stage">${esc(by)}</div>` : '';
+  return out + (last?.leg === 'capture' && last.ok
     ? '<div class="hint">The capture burn is worked out for the flight as planned. Correct course moves it along with the closest approach; look at its size once more before you fire it.</div>'
-    : `<div class="pl-fail">The capture burn is not in the plan: as it is, the ship flies past ${esc(name(last.body))}. Ask for a looser orbit (a higher apoapsis) or use a stage that can do it.</div>`);
+    : '');
 }
 
 /** Which stage flies which burns, and what that leaves it: "Falcon 9 Block 5 upper stage: burn #1, 3,749 of 5,236 m/s. Spacecraft: burns #2 to #5, 869 of 2,506 m/s." '' for a ship of one stage. */
@@ -50,7 +75,6 @@ export function stagesText(f: ChainFlight): string {
   const rows = stageRows(f.plan);
   const infos = nodesOf(f.plan).map((x, i) => ({ ...x, i }));
   if (rows.length < 2 || !infos.length) return '';
-  const ms = (v: number) => Math.round(v).toLocaleString('en-US');
   const said = rows.flatMap((row) => {
     const own = infos.filter((x) => x.stage === row.index);
     if (!own.length) return [];

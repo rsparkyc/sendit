@@ -1741,6 +1741,32 @@ test('flyby chain: capture at the last stop, circular or an ellipse: in the tabl
   expect(errors).toEqual([]);
 });
 
+/** How "Use this chain" ended is all in view, with the buttons under it, in the window as it opens and made large, without scrolling anything. */
+async function outcomeInView(page: Page, says: RegExp[], shot?: string): Promise<void> {
+  const pl = page.locator('.planner');
+  const ended = pl.locator('.pl-apply-out .pl-outcome');
+  for (const t of says) await expect(ended).toContainText(t);
+  const [was, style] = [page.viewportSize()!, await pl.getAttribute('style')];
+  for (const [width, height] of [[1440, 950], [1310, 900]]) {
+    for (const large of [false, true]) {
+      await page.setViewportSize({ width, height });
+      await pl.evaluate((e, [on, old, w, h]) => {
+        e.setAttribute('style', old as string);
+        if (on) Object.assign((e as HTMLElement).style, { left: '8px', top: '40px', width: `${(w as number) - 140}px`, height: `${(h as number) - 85}px` });
+      }, [large, style ?? '', width, height] as const);
+      const hidden = () => pl.evaluate((e) => [...e.querySelectorAll('.pl-outcome, .pl-chain-sum, .pl-apply-out ~ .pl-row button')].filter((q) => {
+        const { left, right, top, bottom } = q.getBoundingClientRect();
+        const seen = [[left + 3, top + 3], [right - 3, top + 3], [left + 3, bottom - 3], [right - 3, bottom - 3]].every(([x, y]) => q.contains(document.elementFromPoint(x, y)));
+        return !seen || (q.matches('.pl-outcome') && q.scrollHeight > q.clientHeight + 1);
+      }).map((q) => q.className));
+      await expect.poll(hidden, `${width} × ${height}${large ? ', large' : ''}`).toEqual([]);
+      if (shot) await page.screenshot({ path: `${SHOTS}/${shot}-${width}${large ? '-large' : ''}.png` });
+    }
+  }
+  await page.setViewportSize(was);
+  await pl.evaluate((e, old) => e.setAttribute('style', old), style ?? '');
+}
+
 test('flyby chain: Use this chain with a capture ends in orbit; an engine that cannot still gets the plan, and is told', async ({ page }) => {
   test.setTimeout(600_000);
   await fresh(page);
@@ -1768,7 +1794,7 @@ test('flyby chain: Use this chain with a capture ends in orbit; an engine that c
   await expect(out).toHaveAttribute('data-state', 'done');
   await expect(row).toHaveAttribute('data-ok', 'true');
   await expect(row).toContainText('asked 500 × 30,000 km alt');
-  await page.screenshot({ path: `${SHOTS}/8b-use-capture.png` });
+  await outcomeInView(page, [/^In orbit about Mars, [\d,]+ × [\d,]+ km alt\. Burns [\d,]+ m\/s in all, [\d,]+ m\/s planned\./], '8b-use-capture');
   await settled(page);
   // The page's own replay: two burns, then around Mars, apoapsis after apoapsis.
   const flown = () => page.evaluate(() => {
@@ -1791,10 +1817,22 @@ test('flyby chain: Use this chain with a capture ends in orbit; an engine that c
   console.log(`use this chain, no propellant: ${(await out.innerText()).replace(/\s*\n\s*/g, ' | ')}`);
   await expect(out).toHaveAttribute('data-state', 'failed');
   await expect(row).toContainText('not enough propellant');
-  await expect(out).toContainText('The capture burn is not in the plan');
+  await outcomeInView(page, [/^Falls short at the capture at Mars\./, /The legs are in the plan, the capture burn is not/], '8b-use-short');
   // Which part is short, with both numbers, and what to choose instead.
   await expect(out.locator('.pl-short')).toContainText(/after the departure take at least [\d,]+ m\/s, and the spacecraft has [\d,]+ m\/s left for them\. To fly it, choose .* in the Vehicle window/);
   expect(await page.evaluate(() => (window as any).sendit.store.get().plan.burns.length)).toBe(1);
+  // A leg that fails for another reason (made to here): which, why, and that nothing changed.
+  await page.evaluate(() => {
+    const w = (window as any).sendit;
+    w.editor.replacePlan({ ...w.store.get().plan, burns: [] });
+    const { client } = w.planner;
+    const run = client.run.bind(client);
+    client.run = (job: any, ...rest: any[]) => (job.type === 'correct' ? Promise.reject(new Error('the replay shows no approach to Mars')) : run(job, ...rest));
+  });
+  await settled(page);
+  await use.click();
+  await expect(out).toHaveAttribute('data-state', 'failed', { timeout: 300_000 });
+  await outcomeInView(page, [/^Leg 1, Earth → Mars, failed\. The replay shows no approach to Mars\. Nothing was applied; the plan is unchanged\./], '8b-use-failed');
   expect(errors).toEqual([]);
 });
 

@@ -806,7 +806,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     m/s do both. *Free arrival* matters most at Jupiter, whose own pull brings a ship in weeks before the date of a
     chain that meets the planet's center: holding the date would cost hundreds of m/s. A burn the chain has at a flyby is fired there.
   - In the sandbox a launch vehicle's upper stage flies the departure and is dropped a day later; a stage that reaches orbit nearly empty
-    is dropped before it. The report says which stage flies which burns. When the ship cannot do the chain it says which part is
+    is dropped before it. The report opens with how it ended, which is always in view: the orbit or pass reached with the burns against those planned, or what failed and what is in the plan. It says which stage flies which burns. When the ship cannot do the chain it says which part is
     short, with both numbers, and which vehicle and spacecraft presets can (`chain-remedy.ts`).
   - It aims the last leg at the orbit's periapsis and adds the capture burn there (`capture` in
     `planner-core.ts`): a finite burn of the active stage's main engine, solved in the scoring replay for the apoapsis as flown

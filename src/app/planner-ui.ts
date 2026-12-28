@@ -30,7 +30,7 @@ import type { Editor } from './editor';
 import { findSite, geocentricLatitudeDeg, launchSite, type MissionPlan } from './mission-layer';
 import { launchOf, missionById, siteRemoved } from './missions';
 import { flyChain, type ChainToFly } from './chain-flight';
-import { chainNote, chainTable } from './chain-flight-view';
+import { chainNote, chainOutcome, chainTable } from './chain-flight-view';
 import { assetChunkRange, BODIES, type Ephemeris } from './physics';
 import {  } from './units';
 import { Canceled, PlannerClient } from './planner-client';
@@ -870,13 +870,14 @@ export class PlannerWindow {
    */
   async useChain(chain: ChainToFly, out: HTMLElement): Promise<void> {
     const start = this.store.get().plan;
-    const show = (state: string, table: string, tail: string) => {
+    /** How it stands or ended, always in view, and under it the rest, which scrolls. */
+    const show = (state: string, outcome: string, rest = '') => {
       out.dataset.state = state;
-      out.innerHTML = table + tail;
+      out.innerHTML = outcome + (rest && `<div class="pl-apply-rest">${rest}</div>`);
     };
     const tDep = chain.times[0];
     const late = start.burns.findIndex((b) => start.epoch + b.start + b.duration >= tDep - 2 * 3600);
-    if (late >= 0) return show('failed', '', `<div class="pl-fail">The plan already has burn #${late + 1} at or after the departure (${esc(fmtDate(tDep))}); remove it (and any later burns) first.</div>`);
+    if (late >= 0) return show('failed', `<div class="pl-fail">The plan already has burn #${late + 1} at or after the departure (${esc(fmtDate(tDep))}); remove it (and any later burns) first.</div>`);
     const run = <T>(f: () => Promise<T>) => this.job(f);
     const f = await flyChain(chain, start, {
       missionId: this.store.get().missionId,
@@ -888,18 +889,16 @@ export class PlannerWindow {
       correct: (job, ta, tb) => run(() => this.client.run(job, ta, tb, this.onProgress)),
       leg: (job, ta, tb) => run(() => this.client.run(job, ta, tb, this.onProgress)),
       capture: (job, ta, tb) => run(() => this.client.run(job, ta, tb, this.onProgress)),
-    }, (q) => show('running', chainTable(q), `<div class="hint">Flying the chain: ${esc(q.doing)}…</div>`)).catch((e: Error) => e);
-    if (f instanceof Error) return show('failed', '', `<div class="pl-fail">${esc(f.message)}</div>`);
+    }, (q) => show('running', `<div class="hint">Flying the chain: ${esc(q.doing)}…</div>`, chainTable(q))).catch((e: Error) => e);
+    if (f instanceof Error) return show('failed', `<div class="pl-fail">${esc(f.message)}</div>`);
     // Apply what succeeded, unless canceled or the plan changed meanwhile.
-    let tail = chainNote(f, !missionById(this.store.get().missionId)?.def);
-    if (f.state === 'canceled') tail += '<div class="hint">Canceled; the plan is unchanged.</div>';
-    else if (f.applied === 0) tail += '<div class="hint">Nothing was applied; the plan is unchanged.</div>';
-    else if (this.store.get().plan !== start) tail += '<div class="pl-fail">Not applied: the plan changed while the chain was being flown.</div>';
-    else {
+    const changed = f.state !== 'canceled' && f.applied > 0 && this.store.get().plan !== start;
+    let tail = chainNote(f);
+    if (f.state !== 'canceled' && f.applied > 0 && !changed) {
       this.editor.replacePlan(f.plan, f.first, f.aims);
       if (f.first !== null) this.showBurn(f.first);
-      tail += `<div class="pl-ok">Applied ${f.applied === f.legs ? 'every leg' : `legs 1 to ${f.applied}`} as ordinary nodes. Play to the departure burn and fire it. When tracking has found out how it went, use Correct course: it remembers the passes of this chain.</div>`;
+      tail += `<div class="hint">Applied ${f.applied === f.legs ? 'every leg' : `legs 1 to ${f.applied}`} as ordinary nodes. Play to the departure burn and fire it. When tracking has found out how it went, use Correct course: it remembers the passes of this chain.</div>`;
     }
-    show(f.state, chainTable(f), tail);
+    show(f.state, chainOutcome(f, !missionById(this.store.get().missionId)?.def, changed), chainTable(f) + tail);
   }
 }
