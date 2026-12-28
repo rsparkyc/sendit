@@ -190,6 +190,20 @@ export function periapsisBurn(vin: number, vout: number, mu: number, rp: number)
  */
 export const flybyBurn = (vin: number, vout: number, mu: number, rp: number, rMin: number): number => periapsisBurn(vin, vout, mu, Math.max(rp, rMin));
 
+/** Hyperbola eccentricity for a periapsis radius rp at excess speed vinf. */
+export const eccentricity = (vinf: number, mu: number, rp: number): number => 1 + (rp * vinf * vinf) / mu;
+
+/** Largest turn a ballistic flyby at vinf can make with periapsis no lower than rp, rad. */
+export function maxTurn(vinf: number, mu: number, rp: number): number {
+  return 2 * Math.asin(1 / eccentricity(vinf, mu, rp));
+}
+
+/** Periapsis radius of a ballistic flyby at vinf that turns by `turn` rad (Infinity with no turn, 0 at 180°). */
+export function ballisticPeriapsis(vinf: number, mu: number, turn: number): number {
+  const s = Math.sin(turn / 2);
+  return s > 0 ? (mu / (vinf * vinf)) * (1 / s - 1) : Infinity;
+}
+
 /** Periapsis radius of a powered flyby (v-infinity in, out, impulse at periapsis) that turns by `delta`, m. */
 export function poweredPeriapsis(vin: number, vout: number, mu: number, delta: number): number {
   // The turn at radius x, asin(1/e_in) + asin(1/e_out) with e = 1 + x v^2/mu, decreases from pi (x -> 0) to 0.

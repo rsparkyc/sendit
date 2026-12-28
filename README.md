@@ -698,6 +698,14 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - A resonant return has a fixed flight time: it gets a panel with its ratio and crank and no plot.
     Moving the flyby after it moves the return as a block, and the nearest earlier leg that is not
     resonant changes length.
+  - "Where next?" on the pinned map (`pass-map.ts`, drawn by `pass-map-view.ts`, math in `src/planning/tisserand.ts`)
+    puts a map of orbits in its place: periapsis across, apoapsis up (a Tisserand graph). The legs are points, from
+    their real solutions. The line is every orbit the flyby looked at can leave on, as a pass keeps v∞: from the
+    planet's real position and velocity then, so a leg flown and a return are exactly on it (`test/planning-tisserand.test.ts`); thick as far as one
+    pass at the lowest safe altitude turns. White dots are returns to that planet; a click adds the pass and its resonant leg, with the
+    crank angle it arrives at, as one Undo step. The colors are the least v∞ at which such an orbit can meet the
+    next planet: anywhere on that planet's own ellipse, in one plane, moving the same way. It is a strict lower limit
+    and knows no dates: the plots have the last word.
   - Color is the whole chain's Δv (its burns, below) with the dot there, on one scale for all plots, or that leg's departure
     v∞ alone ("This leg only"). A green outline marks dates within
     the total Δv budget with every flyby high enough, hatching a flyby that is too low, and a cross the

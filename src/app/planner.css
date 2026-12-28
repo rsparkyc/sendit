@@ -213,9 +213,27 @@
 .pl-map-pic { position: absolute; inset: 0; }
 .pl-map-pic > svg { display: block; }
 .pl-map-note { position: absolute; inset: auto 0 var(--sp-2); text-align: center; font-size: var(--fs-small); color: var(--text); }
+/* Where the next pass can go (pass-map.ts), in the map's place, taller and just as wide, so that the results beside it stay as they are: a picture, and under it room for its longest texts. */
+.pl-where-btn { position: absolute; right: 5px; bottom: 5px; }
+.pl-map[hidden], .pl-where[hidden] { display: none; }
+.pl-strip.where, .beside .pl-strip.where { flex-basis: clamp(120px, min(52cqh, 100% - 252px), 440px); }
+.pl-where { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: thin; background: #0b0f18; }
+.beside .pl-where { contain: strict; flex: none; width: calc(clamp(240px, min(35cqh, 100cqw - 712px), 340px) - 1px); border-right: 1px solid var(--edge); }
+.pl-where-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); padding: 4px 6px; font-size: var(--fs-small); color: var(--text-2); }
+.pl-where-head > label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.pl-where-head > .ui-btn { margin-left: auto; }
+.pl-where-pic { position: relative; flex: 1 1 0; min-height: 130px; outline-offset: -2px; }
+.pl-where-pic.can { cursor: pointer; }
+.pl-where-svg { position: absolute; inset: 0; }
+.pl-where-svg > svg { display: block; }
+.pl-where-heat { position: absolute; }
+.pl-where-text { flex: none; padding: 2px 6px 4px; font-size: var(--fs-small); line-height: 1.35; font-variant-numeric: tabular-nums; color: var(--text); }
+.pl-where-first, .pl-where-text .pl-room > :first-child > :first-child { font-weight: 600; }
+.pl-where.noted > .pl-where-text { visibility: hidden; }
+.pl-where-caveat { color: var(--text-2); }
 /* Of earlier dates: the ones now shown are still being loaded. (Not for a moment only.) */
-.pl-map-pic, .pl-pass-pic, .pl-result-body, .pl-flyby-card > .ui-fold { transition: opacity 0.15s; }
-.waiting > :is(.pl-map-pic, .pl-pass-pic, .ui-fold, .pl-result-body) { opacity: 0.35; transition-delay: 0.1s; }
+.pl-map-pic, .pl-where-pic, .pl-where-text, .pl-pass-pic, .pl-result-body, .pl-flyby-card > .ui-fold { transition: opacity 0.15s; }
+.waiting > :is(.pl-map-pic, .pl-where-pic, .pl-where-text, .pl-pass-pic, .ui-fold, .pl-result-body) { opacity: 0.35; transition-delay: 0.1s; }
 .pl-card-title { font-weight: 600; }
 .pl-verdict { font-weight: 600; }
 .pl-kv { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--sp-2); margin: 0; }
