@@ -9,6 +9,7 @@ export const TOOLS: readonly Tool[] = [
   { id: 'planner', group: 'burn', label: 'Transfer', icon: 'M4 18C6 8 14 4 20 6M16 3l4 3-3 4M4 18h.01', title: 'Transfer planner: porkchop plots, flyby chains and course corrections' },
   { id: 'readouts', group: 'numbers', label: 'My readouts', icon: 'M4 6h16M4 12h10M4 18h13', title: 'The numbers you choose to keep in view' },
   { id: 'orbit', group: 'numbers', label: 'Orbit', icon: 'M3 12a9 5 0 1 0 18 0 9 5 0 1 0-18 0M12 12h.01', title: 'Everything about the orbit at the time cursor' },
+  { id: 'target', group: 'numbers', label: 'Target', icon: 'M12 3v5M12 16v5M3 12h5M16 12h5M6 12a6 6 0 1 0 12 0 6 6 0 1 0-12 0', title: 'Compare your orbit with a planet or moon: planes, periods, distance' },
   { id: 'results', group: 'numbers', label: 'Results', icon: 'M5 13l4 4L19 7', title: 'How the flight ends, its events, Δv, share link and leaderboard' },
   { id: 'map', group: 'map', label: 'Map', icon: 'M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2zM9 4v14M15 6v14', title: 'What the map is centered on and what it draws; the date' },
 ];

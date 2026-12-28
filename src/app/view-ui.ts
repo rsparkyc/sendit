@@ -15,11 +15,15 @@ import { DAY } from './time';
 import { onDistanceMode, setDistanceMode } from './units';
 import { onTimeMode, setTimeMode, timeMode } from './timefmt';
 import type { PathMode } from './orbit-lines';
+import { VIRTUAL, VIRTUAL_NAME, withThe } from './target';
 import { saveViewSettings, type DrawSpan, type ViewSettings } from './view-settings';
 
 export class ViewOptions {
   readonly root: HTMLElement;
   private readonly drawn: DurationField;
+  /** What the reference plane is for: with a target set, the node markers are against its plane, not this one. */
+  private readonly planeName = el('span');
+  private readonly planeNote = el('div', { className: 'hint plane-note' });
   private readonly nodeSummary = el('div', { className: 'hint node-summary' });
 
   constructor(
@@ -140,7 +144,7 @@ export class ViewOptions {
     this.folds = {
       units: keptFold('map-units', 'Distances and times', true, row('Distances', dist), row('Times', tm)),
       path: keptFold('map-path', 'Flight path', false, row('After last burn', span), this.drawn.root, this.spanNote, check(bright, 'Every revolution bright (else only the one at the cursor)')),
-      points: keptFold('map-points', 'Nodes and Lagrange points', false, check(nodes, 'Mark ascending and descending nodes'), row('Relative to', plane), this.nodeSummary, row('Lagrange', lag)),
+      points: keptFold('map-points', 'Nodes and Lagrange points', false, check(nodes, 'Mark ascending and descending nodes'), el('label', { className: 'frow' }, this.planeName, plane), this.planeNote, this.nodeSummary, row('Lagrange', lag)),
       geometry: keptFold('map-geometry', 'Axes and planes', false, row('Body', ob),
         chk('show-axis', 'showAxis', 'Rotation axis (red north, blue south)'),
         chk('show-equator', 'showEquator', 'Equatorial plane'),
@@ -155,6 +159,15 @@ export class ViewOptions {
       if (st.plan !== p.plan || st.missionId !== p.missionId || st.replay !== p.replay || st.fmt !== p.fmt) this.sync();
     });
     this.sync();
+    this.targetChanged();
+  }
+
+  /** A target has been set or cleared. */
+  targetChanged(): void {
+    const name = this.settings.target === VIRTUAL ? VIRTUAL_NAME : BODIES.find((b) => b.id === this.settings.target)?.name;
+    setText(this.planeName, name ? 'Orbit window' : 'Relative to');
+    setText(this.planeNote, name ? `AN / DN are against the orbital plane of the target, ${withThe(name)}. The Orbit window’s angles are against the plane chosen here.` : '');
+    this.planeNote.hidden = !name;
   }
 
   private readonly animate = el('input', { type: 'checkbox', id: 'animate-orbits' });

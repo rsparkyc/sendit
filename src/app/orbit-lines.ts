@@ -6,7 +6,7 @@
  * barycentric frame):
  *  1. The mission's bodies are drawn: the bodies its objectives name, the
  *     bodies the trajectory approaches (non-distant events), the start body and
- *     the focused body, each with its ancestors below C (the Moon's path in a
+ *     the focused body and the target, each with its ancestors below C (the Moon's path in a
  *     heliocentric view needs Earth's to make sense).
  *  2. C's parent is drawn: it moves around C in this frame (the Earth seen
  *     from the Moon).
@@ -31,6 +31,8 @@ export interface AutoPathInputs {
   readonly approached: readonly number[];
   /** Focused body, or null (the spacecraft). */
   readonly focus: number | null;
+  /** The target (target.ts), or null: its orbit is what the player's is compared with. */
+  readonly target?: number | null;
 }
 
 function ancestors(parents: readonly number[], i: number): number[] {
@@ -64,7 +66,7 @@ export function autoPaths(inp: AutoPathInputs): boolean[] {
     for (let i = b; i >= 0 && i !== c; i = parents[i]) out[i] = true;
   };
   for (const b of mission) withChain(b);
-  if (inp.focus !== null && inRange(inp.focus)) withChain(inp.focus);
+  for (const b of [inp.focus, inp.target ?? null]) if (b !== null && inRange(b)) withChain(b);
   if (inRange(c) && parents[c] >= 0) out[parents[c]] = true;
   const lca = commonAncestor(parents, mission);
   const centerAbove = inp.named.length > 0 && lca >= 0 && lca !== c && ancestors(parents, lca).includes(c);

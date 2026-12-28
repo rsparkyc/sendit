@@ -46,6 +46,11 @@ describe('orbit-line auto rule', () => {
     expect(v[ix('saturn')]).toBe(false);
   });
 
+  it('adds the target with its chain, and nothing else', () => {
+    const inp = { parents: PARENTS, center: sun, named: [moon], approached: [earth], focus: null };
+    expect(shown(autoPaths({ ...inp, target: mars }))).toEqual([...shown(autoPaths(inp)), 'mars'].sort());
+  });
+
   it('shows the center children in a sandbox', () => {
     const v = autoPaths({ parents: PARENTS, center: sun, named: [], approached: [earth], focus: null });
     expect(v[ix('neptune')]).toBe(true);
