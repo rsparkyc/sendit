@@ -1,6 +1,6 @@
 /**
- * Where a flyby can send a spacecraft: the Tisserand graph's math. A heliocentric orbit is a point (periapsis,
- * apoapsis). A ballistic pass of a planet keeps v-infinity and only turns it, so all it can reach is one curve; how far
+ * Where a flyby can send a spacecraft: the Tisserand graph's math. An orbit about the central body is a point
+ * (periapsis, apoapsis), whatever that body is; "planet" here is whatever goes around it. A ballistic pass of a planet keeps v-infinity and only turns it, so all it can reach is one curve; how far
  * along depends on how much the planet can bend the path (flyby.ts maxTurn, at the lowest safe radius).
  *
  * The direction of v-infinity is given as in flyby.ts: the pump angle from the planet's velocity (it alone sets the
@@ -18,25 +18,15 @@
  * Planning aid only (docs/rust-and-typescript.md): nothing here is scored. Units: SI, rad.
  */
 import { maxTurn } from './flyby';
-import { cross, dot, norm, unit, type ReadVec3, type Vec3 } from './kepler';
+import { cross, dot, norm, orbitThrough, unit, type Orbit, type ReadVec3, type Vec3 } from './kepler';
 
-/** Periapsis and apoapsis radius, m. */
-export interface Orbit { rp: number; ra: number }
+export { orbitThrough, type Orbit };
 
 /** Where and how fast a planet is when it is met, relative to the central body. */
 export interface Meeting { r: ReadVec3; v: ReadVec3 }
 
 /** m periods of the planet during n revolutions of the spacecraft. */
 export interface Ratio { m: number; n: number }
-
-/** The orbit through a state, or null when it is not closed. */
-export function orbitThrough(r: ReadVec3, v: ReadVec3, mu: number): Orbit | null {
-  const a = 1 / (2 / norm(r) - dot(v, v) / mu);
-  if (!(a > 0 && Number.isFinite(a))) return null;
-  const h = norm(cross(r, v));
-  const e = Math.sqrt(Math.max(0, 1 - (h * h) / (mu * a)));
-  return { rp: a * (1 - e), ra: a * (1 + e) };
-}
 
 export const orbitPeriod = (o: Orbit, mu: number): number => 2 * Math.PI * Math.sqrt(((o.rp + o.ra) / 2) ** 3 / mu);
 

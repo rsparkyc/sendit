@@ -23,6 +23,9 @@
  * What it leaves out: the dates, the tilt and the stretch of the planets' orbits (which matters most for Mercury), more
  * than one extra time around the Sun between two planets, and deep-space maneuvers: a tour that needs one is not found.
  *
+ * The allowances and steps are set for the planets; about another center they are taken in its ticks and speeds (system.ts).
+ * A member that goes around the other way, or far out of the common plane, does not fit this picture: leave it out (`flat`).
+ *
  * Planning aid only (docs/rust-and-typescript.md): nothing here is scored. Deterministic. Units: SI, rad.
  */
 import { maxTurn } from './flyby';
@@ -48,6 +51,9 @@ export interface RouteQuery {
   /** Resonant returns to the same planet that may be used. */
   ratios: readonly Ratio[];
   mu: number;
+  /** The system's (system.ts): what a day and 1 m/s below stand for there. Default: about the Sun. */
+  tick?: number;
+  speed?: number;
 }
 
 /**
@@ -78,7 +84,8 @@ export interface Route {
  */
 export const COST = { year: 100, flyby: 50, newPlanet: 1000, stretch: 5000, again: 160e3 };
 
-const YEAR = 365.25 * 86400;
+/** A year, in ticks. */
+const YEAR = 365.25;
 const TAU = 2 * Math.PI;
 /** Steps of the departure v-infinity, m/s, and of the direction, rad. */
 const W_STEP = 100;
@@ -91,8 +98,8 @@ const PHASES = 36;
 const BEAM = 2000;
 /** Faster than this at a planet a pass hardly turns: such states are dropped, m/s. */
 const W_MOST = 20e3;
-/** Longest leg between two passes, s. */
-const LEG_MOST = 4 * YEAR;
+/** Longest leg between two passes, years. */
+const LEG_MOST = 4;
 /** Routes that a sequence has to beat to be looked at further. */
 const KEEP = 12;
 
@@ -156,6 +163,9 @@ export function meet(a: number, w: number, angle: number, b: number, mu: number)
 export function searchRoutes(planets: readonly RoutePlanet[], q: RouteQuery): Route[] {
   const index = (id: string) => planets.findIndex((p) => p.id === id);
   const [start, goal] = [index(q.from), index(q.to)];
+  const [year, speed] = [YEAR * (q.tick ?? 86400), q.speed ?? 1];
+  const fees = { year: COST.year * speed, flyby: COST.flyby * speed, newPlanet: COST.newPlanet * speed, stretch: COST.stretch * speed, again: COST.again * speed };
+  const [wStep, wCell, wMost, legMost] = [W_STEP * speed, W_CELL * speed, W_MOST * speed, LEG_MOST * year];
   const rate = planets.map((p) => Math.sqrt(q.mu / p.a ** 3));
   // (Going past the last planet on the way to it is no help: a pass there keeps the v-infinity it arrives with.)
   const via = planets.map((_, i) => i).filter((i) => i !== goal);
@@ -173,11 +183,11 @@ export function searchRoutes(planets: readonly RoutePlanet[], q: RouteQuery): Ro
       zero = zero.slice();
       zero[p] = wrap(lon - rate[p] * time);
     }
-    return { w: m.w, angle: m.angle, cost: s.cost + (COST.year * tof) / YEAR + extra, time, lon, zero, prev: s, leg: { tof, resonance: null, crank: 0, revs: k + Math.floor(m.sweep / TAU), sweep: m.sweep } };
+    return { w: m.w, angle: m.angle, cost: s.cost + (fees.year * tof) / year + extra, time, lon, zero, prev: s, leg: { tof, resonance: null, crank: 0, revs: k + Math.floor(m.sweep / TAU), sweep: m.sweep } };
   };
 
   const cellOf = (s: State, here: number): number => {
-    let k = Math.floor(s.w / W_CELL) * A_CELLS + Math.floor(((s.angle + Math.PI) / TAU) * (A_CELLS - 1e-9));
+    let k = Math.floor(s.w / wCell) * A_CELLS + Math.floor(((s.angle + Math.PI) / TAU) * (A_CELLS - 1e-9));
     s.zero.forEach((z, p) => {
       if (p !== here && !Number.isNaN(z)) k = k * PHASES + Math.floor(((wrap(z + rate[p] * s.time - s.lon) + Math.PI) / TAU) * (PHASES - 1e-9));
     });
@@ -204,7 +214,7 @@ export function searchRoutes(planets: readonly RoutePlanet[], q: RouteQuery): Ro
     const more = stops.length - 1 < q.maxFlybys;
     const next = new Map((more ? via : []).filter((p) => p !== here || stops.length > 1).map((p) => [p, new Map<number, State>()]));
     const keep = (p: number, s: State): void => {
-      if (s.w >= W_MOST || s.cost >= bar) return;
+      if (s.w >= wMost || s.cost >= bar) return;
       const cells = next.get(p)!;
       const k = cellOf(s, p);
       const was = cells.get(k);
@@ -225,7 +235,7 @@ export function searchRoutes(planets: readonly RoutePlanet[], q: RouteQuery): Ro
         if (!m) continue;
         for (const one of m) {
           const e = captureDv(one.w, planets[goal].gm, planets[goal].minRadius, 1);
-          if (s.cost + (COST.year * one.tof) / YEAR + e < (best?.cost ?? Infinity)) best = arrive(s, goal, one, 0, e);
+          if (s.cost + (fees.year * one.tof) / year + e < (best?.cost ?? Infinity)) best = arrive(s, goal, one, 0, e);
         }
       }
       if (!more) continue;
@@ -240,8 +250,8 @@ export function searchRoutes(planets: readonly RoutePlanet[], q: RouteQuery): Ro
         angles.forEach((angle, j) => {
           const m = meet(a, s.w, angle, b, q.mu);
           if (m) for (const i of [0, 1]) for (const k of [0, 1]) {
-            if (m[i].tof + k * m[i].period > LEG_MOST) continue;
-            const fee = COST.flyby + COST.stretch * planets[p].e + (known ? COST.again * planets[p].e ** 2 : 0) + (known || stops.length === 1 ? 0 : COST.newPlanet);
+            if (m[i].tof + k * m[i].period > legMost) continue;
+            const fee = fees.flyby + fees.stretch * planets[p].e + (known ? fees.again * planets[p].e ** 2 : 0) + (known || stops.length === 1 ? 0 : fees.newPlanet);
             if (!known) {
               if (k === 0) keep(p, arrive(s, p, m[i], k, fee));
               continue;
@@ -271,7 +281,7 @@ export function searchRoutes(planets: readonly RoutePlanet[], q: RouteQuery): Ro
         for (const angle of [Math.acos(c), -Math.acos(c)]) {
           if (Math.abs(wrap(angle - s.angle)) > turn) continue;
           const tof = (ratio.m * TAU) / rate[here];
-          keep(here, { ...s, angle, cost: s.cost + (COST.year * tof) / YEAR + COST.flyby + COST.stretch * planets[here].e, time: s.time + tof, prev: s, leg: { tof, resonance: ratio, crank: angle < 0 ? Math.PI : 0, revs: 0, sweep: 0 } });
+          keep(here, { ...s, angle, cost: s.cost + (fees.year * tof) / year + fees.flyby + fees.stretch * planets[here].e, time: s.time + tof, prev: s, leg: { tof, resonance: ratio, crank: angle < 0 ? Math.PI : 0, revs: 0, sweep: 0 } });
         }
       }
     }
@@ -282,9 +292,9 @@ export function searchRoutes(planets: readonly RoutePlanet[], q: RouteQuery): Ro
   const zero = new Float64Array(planets.length).fill(NaN);
   zero[start] = 0;
   const launches: State[] = [];
-  const steps = Math.max(1, Math.ceil(q.maxVInf / W_STEP - 1e-9));
+  const steps = Math.max(1, Math.ceil(q.maxVInf / wStep - 1e-9));
   for (let i = 1; i <= steps; i++) {
-    const w = Math.min(q.maxVInf, i * W_STEP);
+    const w = Math.min(q.maxVInf, i * wStep);
     const cost = departureDv(w, planets[start].gm, planets[start].minRadius);
     for (let angle = -Math.PI; angle < Math.PI - 1e-6; angle += ANGLE) launches.push({ w, angle: Math.abs(angle) < 1e-9 ? 0 : angle, cost, time: 0, lon: 0, zero, prev: null, leg: null });
   }
@@ -293,6 +303,6 @@ export function searchRoutes(planets: readonly RoutePlanet[], q: RouteQuery): Ro
   while (front.length) front = front.flatMap(({ stops, states }) => go(stops, states.filter((s) => s.cost < bar)));
   // A longer route that is no better than a shorter one with the same planets in the same order is that one with a detour.
   const within = (a: readonly string[], b: readonly string[]) => a.length < b.length && b.reduce((k, id) => (id === a[k] ? k + 1 : k), 0) === a.length;
-  const better = (a: Route, b: Route) => a.cost <= b.cost && a.vInf[0] <= b.vInf[0] + W_STEP && a.vInf[a.vInf.length - 1] <= b.vInf[b.vInf.length - 1] + W_STEP;
+  const better = (a: Route, b: Route) => a.cost <= b.cost && a.vInf[0] <= b.vInf[0] + wStep && a.vInf[a.vInf.length - 1] <= b.vInf[b.vInf.length - 1] + wStep;
   return found.filter((r) => !found.some((o) => within(o.stops, r.stops) && better(o, r)));
 }

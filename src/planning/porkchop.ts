@@ -20,6 +20,7 @@ import type { BodyData } from '../physics/solar-system';
 import type { Ephemeris } from '../physics/types';
 import { findBody } from './bodies';
 import { captureDv, departureDv, ECLIPTIC_POLE_ICRF } from './kepler';
+import { rootOf } from './system';
 import { lambertInto } from './lambert';
 
 export interface TimeRange {
@@ -40,7 +41,7 @@ export interface PorkchopSpec {
   /** Body id or name. */
   departure: string;
   arrival: string;
-  /** Central body for the conic. Default 'sun'. */
+  /** Central body for the conic. Default: the body everything goes around. */
   central?: string;
   departureTimes: TimeRange;
   /** Absolute arrival dates ... */
@@ -151,7 +152,7 @@ export class PorkchopJob {
     }
     this.depIdx = findBody(bodies, spec.departure);
     this.arrIdx = findBody(bodies, spec.arrival);
-    this.cenIdx = findBody(bodies, spec.central ?? 'sun');
+    this.cenIdx = findBody(bodies, spec.central ?? rootOf(bodies));
     this.mu = ephem.gm[this.cenIdx];
     this.muDep = ephem.gm[this.depIdx];
     this.muArr = ephem.gm[this.arrIdx];
