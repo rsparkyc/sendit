@@ -133,8 +133,10 @@ async function steadySpots(page: Page): Promise<{ x: number; y: number }[]> {
   }
 }
 
-async function run(page: Page, touch: boolean): Promise<void> {
-  await setup(page, touch);
+// The parts below each start from `setup`, or follow one another in this order: all but the last put the node back as it was.
+
+/** Each axis: its handle changes that component alone, in one undo step. */
+async function axes(page: Page, touch: boolean): Promise<void> {
   // Labels follow the node's frame: orbital here.
   await expect(page.getByTestId('gizmo-prograde-plus')).toHaveText('PRO');
 
@@ -153,7 +155,10 @@ async function run(page: Page, touch: boolean): Promise<void> {
     expect(await node0(page)).toEqual(before);
     await settled(page);
   }
+}
 
+/** While it is held, and the other way. */
+async function heldAndMinus(page: Page, touch: boolean): Promise<void> {
   // While a handle is held, the trajectory re-propagates and redraws (a replay of the edited plan lands before the
   // release), and the node and its gizmo stay on the line: every frame the grip sits on the node's drawn marker.
   {
@@ -193,7 +198,9 @@ async function run(page: Page, touch: boolean): Promise<void> {
     expect(await node0(page)).toEqual(before);
     await settled(page);
   }
+}
 
+async function burnTime(page: Page, touch: boolean): Promise<void> {
   // Burn time: drag the grip along the trajectory to a point well ahead of the node.
   {
     const before = await node0(page);
@@ -209,8 +216,11 @@ async function run(page: Page, touch: boolean): Promise<void> {
     await settled(page);
     await page.evaluate(() => (window as any).sendit.editor.undo());
     expect(await node0(page)).toEqual(before);
+    await settled(page);
   }
+}
 
+async function cameraTurn(page: Page, touch: boolean): Promise<void> {
   // Orbiting the camera turns the handles with the burn's axes on screen (issue #75); every handle stays clear of the others.
   {
     const a = await steadySpots(page);
@@ -240,7 +250,9 @@ async function run(page: Page, touch: boolean): Promise<void> {
     expect(await node0(page)).toEqual(before);
     await settled(page);
   }
+}
 
+async function tapAndFrame(page: Page, touch: boolean): Promise<void> {
   // A tap on the grip without a drag is a tap on the node's marker under it (issue #76): it leaves the node alone,
   // and a double tap focuses the node as a double tap on its marker does (the camera re-frames it).
   {
@@ -271,16 +283,28 @@ async function run(page: Page, touch: boolean): Promise<void> {
 
 test.describe('maneuver gizmo, desktop', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
-  test('select a node, drag each axis and the burn time; one undo step per drag', async ({ page }) => {
-    test.setTimeout(300_000); // two minutes on a usual CI runner, over three on a slow one
-    await run(page, false);
-  });
+  // One test per part: each pull is nine mouse events that each wait for a frame, about a second on a CI runner, so all
+  // of them in one test took two minutes there and ran into its limit on a slow one (#211).
+  const parts: [string, (page: Page, touch: boolean) => Promise<void>][] = [
+    ['drag each axis; one undo step per drag', axes],
+    ['the flight follows a held handle, the gizmo stays on the node; a minus handle lowers', heldAndMinus],
+    ['drag the burn time; one undo step', burnTime],
+    ['the handles turn with the camera and still pull along their axes', cameraTurn],
+    ['a tap on the grip is a tap on the node; an inertial node has inertial handles', tapAndFrame],
+  ];
+  for (const [name, part] of parts) {
+    test(`select a node: ${name}`, async ({ page }) => {
+      await setup(page, false);
+      await part(page, false);
+    });
+  }
 });
 
 test.describe.skip('maneuver gizmo, phone', () => { // mobile support dropped
   test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
   test('touch drags on the handles edit; a touch elsewhere still orbits the camera', async ({ page }) => {
-    await run(page, true);
+    await setup(page, true);
+    for (const part of [axes, heldAndMinus, burnTime, cameraTurn, tapAndFrame]) await part(page, true);
     // A one-finger drag that starts away from the gizmo moves the camera and leaves the node alone.
     const before = await node0(page);
     const az0 = await page.evaluate(() => (window as any).sendit.camera.azimuth);
