@@ -57,7 +57,7 @@ export class NumberField extends PartField<Place, Shown<Place>> {
 
   constructor(private readonly o: NumberFieldOptions) {
     super({ ...o, part: `${o.step}`, inputMode: 'decimal' }, { text: '', parts: [] });
-    this.root.classList.add('ui-number');
+    this.root.classList.replace('ui-time', 'ui-number');
     this.said.className = 'ui-number-said';
     this.input.after(el('span', { className: `ui-unit${o.unit === '°' ? ' tight' : ''}`, textContent: o.unit }));
     if (o.compact) {
