@@ -167,11 +167,11 @@ function together(): HTMLElement[] {
   const alt = number({ label: 'Parking alt', name: 'Parking altitude, km', buttons: 'Parking altitude', unit: 'km', digits: [0, 3], step: 0, limits: () => [100, 2000] }, 185);
   const len = duration({ label: 'Length', name: 'Flight length, with the others', precision: 'minute', part: 'day', ...mostLength }, 12.5 * DAY);
   const box = el('div', { className: 'launch-box' }, row('Site', site), t.f.root, az.f.root, alt.f.root, len.f.root);
-  const holds = el('div', { className: 'cx-holds cx-stack' }, t.holds, az.holds, alt.holds, len.holds);
+  const holds = el('div', { className: 'cx-holds cx-rows' }, t.holds, az.holds, alt.holds, len.holds);
   return [item({
     name: 'Rows in a window', code: 'window.css .ui-step, style.css .frow',
-    use: 'One value to a row: label, box, −, the step, +. Labels and boxes line up from row to row.',
-    notes: ['Click a part or a digit in the box: that is the step.', 'Arrow keys, the wheel and a sideways drag of the label step it. Shift: ten at a time.', 'Or type a value. Enter takes it, Escape takes it back.'],
+    use: 'One value to a row: label, box, −, the step, +. The buttons line up from row to row.',
+    notes: ['Click a part or a digit in the box: that is the step.', 'Arrow keys, the wheel and a sideways drag of the label step it. Shift: ten at a time.', 'Or type a value. Enter takes it, Escape takes it back.', 'In .launch-box and .orbit-box a number leaves room at its end for a time’s calendar. A length does not yet.'],
     lines: [{ body: section('Rows', 'start', box), holds }],
   })];
 }
@@ -180,7 +180,7 @@ function times(): HTMLElement[] {
   const second = time({ label: 'Start', name: 'Start of the flight', precision: 'second', part: 'minute' }, EPOCH, 0);
   const met = time({ label: 'Time', name: 'Burn center', precision: 'tenth', part: 'minute', met: true, mark: GIZMO.time }, 93784.5);
   const day = time({ label: 'Depart', name: 'Departure day', precision: 'day', part: 'day' }, labelTime(calendarToTdb({ year: 2031, month: 5, day: 4, hour: 0, minute: 0, second: 0 }), 'utc'), 0);
-  const clock = time({ label: 'At noon', name: 'Local solar time', precision: 'clock', part: 'hour', local: 'Local solar time: at 12:00 the Sun is highest' }, 10.5 * 3600);
+  const clock = time({ label: 'Hour', name: 'Local solar time', precision: 'clock', part: 'hour', local: 'Local solar time: at 12:00 the Sun is highest' }, 10.5 * 3600);
   const mode = held('the clock all times are shown on');
   const sync = () => mode.set(TIME_MODE_LABEL[timeMode()]);
   onTimeMode(sync);
@@ -249,7 +249,7 @@ function numbers(): HTMLElement[] {
     item({
       name: 'NumberField, compact', code: 'compact: true',
       use: 'The box alone, for tables and dense forms. The same keys; no buttons.',
-      lines: [{ body: el('div', { className: 'engine' }, el('span', { textContent: 'E1' }), thrust.f.root, isp.f.root), holds: el('div', { className: 'cx-holds cx-stack' }, thrust.holds, isp.holds), tall: true }],
+      lines: [{ body: el('div', { className: 'engine' }, el('span', { textContent: 'E1' }), thrust.f.root, isp.f.root), holds: el('div', { className: 'cx-holds cx-rows' }, thrust.holds, isp.holds) }],
     }),
     item({
       name: 'Its states', code: 'limits(), least(), most(), refuse() · setDisabled(true)',
@@ -562,7 +562,7 @@ function variables(): HTMLElement[] {
 }
 
 const SECTIONS: readonly { id: string; title: string; text: string; make(): HTMLElement[] }[] = [
-  { id: 'together', title: 'Side by side', text: 'A time, two numbers and a length as they stand in a window.', make: together },
+  { id: 'together', title: 'Side by side', text: 'A time, two numbers and a length, one under the other in the Launch window’s box.', make: together },
   { id: 'time', title: 'Time', text: 'A point in time.', make: times },
   { id: 'duration', title: 'Duration', text: 'A length of time.', make: durations },
   { id: 'number', title: 'Number', text: 'A number with a unit.', make: numbers },

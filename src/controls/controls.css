@@ -21,7 +21,7 @@ html.cx, html.cx body { height: auto; overflow: visible; }
 .cx-section > header > p { margin-top: 4px; max-width: 760px; }
 
 /* A control: what it is, itself on a window's background at a window's width, and what it holds. */
-.cx-item { display: grid; grid-template-columns: minmax(0, 1fr) 376px 220px; column-gap: 28px; padding: 20px 0; }
+.cx-item { display: grid; grid-template-columns: minmax(0, 1fr) 376px 232px; column-gap: 24px; padding: 20px 0; }
 .cx-item + .cx-item { border-top: 1px solid var(--surface-1); }
 .cx-about { grid-column: 1; }
 .cx-about > code { display: block; margin-top: 6px; }
@@ -42,6 +42,10 @@ html.cx, html.cx body { height: auto; overflow: visible; }
 .cx-holds { grid-column: 2; align-self: center; font: 11px/16px var(--mono); color: var(--text-2); overflow-wrap: anywhere; }
 .cx-line.tall > .cx-holds { align-self: start; padding-top: 35px; }
 .cx-holds b { display: block; font-weight: 500; color: var(--text); }
+/* What several rows hold, a line for each. */
+.cx-rows { align-self: end; display: grid; gap: 6px; padding-bottom: 12px; }
+.cx-rows > .cx-holds { grid-column: 1; min-height: 24px; line-height: 24px; white-space: nowrap; }
+.cx-rows > .cx-holds > b { display: inline; margin-right: 0.6em; }
 .cx-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .cx-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .cx-popped { width: 300px; }
@@ -51,9 +55,9 @@ html.cx, html.cx body { height: auto; overflow: visible; }
 .cx-wide > .cx-about { max-width: 760px; margin-bottom: 14px; }
 .cx-frame { display: block; width: 100%; height: 480px; border: 1px solid var(--edge); border-radius: 8px; }
 .cx-vars { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px 24px; }
-.cx-var { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 2px 10px; font-size: 12px; color: var(--text-2); }
+.cx-var { display: grid; grid-template: auto 1fr / 44px minmax(0, 1fr); align-items: start; gap: 0 10px; font-size: 12px; color: var(--text-2); }
 .cx-var > code { color: var(--text); }
-.cx-var > .cx-sample { grid-row: span 2; display: flex; align-items: center; justify-content: center; height: 32px; background: rgb(var(--win-rgb)); border-radius: var(--radius); }
+.cx-var > .cx-sample { grid-row: span 2; display: flex; align-items: center; justify-content: center; height: 36px; padding: 5px; background: rgb(var(--win-rgb)); border-radius: var(--radius); }
 .cx-sample > i { display: block; width: 100%; height: 100%; border-radius: var(--radius); }
 
 /* The frame: the windows' map is a plain ground, and the bottom bar says where they are. */
