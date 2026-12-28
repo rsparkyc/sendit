@@ -149,7 +149,7 @@ test('a click picks the part, the clock switches without changing the time, a he
   const clock = r.locator('.ui-time-clock');
   await expect(clock).toHaveText('MET');
   await clock.click();
-  await expect(clock).toHaveText('UTC*');
+  await expect(clock).toHaveText('UTC');
   await expect(i).toHaveValue(/^2027-01-10 \d\d:\d\d:\d\d\.\d$/);
   await expect(r.locator('.ui-time-cal')).toBeVisible();
   expect(await time()).toBe(t0);
@@ -275,4 +275,25 @@ test('the time cursor’s field follows the clock, and waits for someone typing 
   await page.getByRole('button', { name: 'J2000', exact: true }).click();
   await mode(page, 'tdb');
   await expect(i).toHaveValue('2000-01-01 12:00:00');
+});
+
+test('past the leap seconds known today a UTC looks the same, and its tooltip says that it is a prediction', async ({ page }) => {
+  await fresh(page);
+  await openWindow(page, 'launch');
+  await mode(page, 'utc');
+  const clocks = { top: page.locator('.tb-met'), timeline: page.locator('.scrub-met'), liftoff: row(page, 'Liftoff').locator('.ui-time-clock') };
+  for (const [year, predicted] of [[2027, false], [2029, true]] as const) { // (the table ends in July 2027)
+    const i = field(page, 'Liftoff');
+    await i.fill(`${year}-01-10 12:00:00`);
+    await page.keyboard.press('Enter');
+    await settled(page);
+    await page.mouse.move(800, 500);
+    await clocks.liftoff.hover(); // (its tooltip is worked out as the pointer comes in)
+    for (const [name, clock] of Object.entries(clocks)) {
+      await expect(clock, `${name} ${year}`).toHaveText(name === 'liftoff' ? 'UTC' : new RegExp(`^${year}-01-\\d\\d \\d\\d:\\d\\d:\\d\\d UTC$`));
+      if (predicted) await expect(clock, `${name} ${year}`).toHaveAttribute('title', /UTC this far ahead is a prediction/);
+      else await expect(clock, `${name} ${year}`).not.toHaveAttribute('title', /prediction/);
+    }
+    expect(await page.locator('body').innerText()).not.toContain('UTC*');
+  }
 });

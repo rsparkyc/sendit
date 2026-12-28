@@ -6,8 +6,9 @@
  * show UTC, derived as UTC = TT - 32.184 s - (TAI - UTC), with TDB taken as TT
  * (they differ by < 2 ms, periodically) and TAI - UTC from the leap-second
  * table below. Before 1972 UTC is not shown (it used rubber seconds). After
- * LEAP_TABLE_VALID_UNTIL the last value is extrapolated and the UTC is marked
- * as a prediction, since future leap seconds are unknown.
+ * LEAP_TABLE_VALID_UNTIL_MS the last value is extrapolated and the UTC is a
+ * prediction (utcIsPredicted; tooltips say so), since future leap seconds are
+ * unknown.
  */
 
 export const DAY = 86400;
@@ -25,8 +26,12 @@ const LEAP_SECONDS: readonly (readonly [number, number, number, number])[] = [
   [1996, 1, 1, 30], [1997, 7, 1, 31], [1999, 1, 1, 32], [2006, 1, 1, 33], [2009, 1, 1, 34],
   [2012, 7, 1, 35], [2015, 7, 1, 36], [2017, 1, 1, 37],
 ];
-/** End of the span for which the table is known complete (no leap second announced through 2026-06-30). Update from IERS Bulletin C. */
-export const LEAP_TABLE_VALID_UNTIL_MS = Date.UTC(2026, 6, 1);
+/**
+ * End of the span for which the table is known complete: IERS Bulletin C 72 (6 July 2026) has no leap second at the end
+ * of December 2026, and the next possible date is the end of June 2027. Update from the next Bulletin C
+ * (https://hpiers.obspm.fr/iers/bul/bulc/bulletinc.dat); scripts/leap-table-check.mjs, run weekly, says when it is due.
+ */
+export const LEAP_TABLE_VALID_UNTIL_MS = Date.UTC(2027, 6, 1);
 const LEAP_MS = LEAP_SECONDS.map(([y, m, d, s]) => [Date.UTC(y, m - 1, d), s] as const);
 const TT_MINUS_TAI = 32.184;
 
