@@ -530,7 +530,7 @@ export class ChainEditor {
     this.stops.splice(i + 1, 0, { id, t: t + later });
     this.changed();
     this.where.look(i + 1);
-    this.status.textContent = `Added another pass of ${nameOf(id)} as stop ${i + 2}, ${ratioOf(ratio)}, on ${fmtDay(this.time(i + 1))}. Its next leg kept its flight time: look for better dates in the plot of leg ${i + 2}, or with Search dates.`;
+    this.status.textContent = `Added another pass of ${nameOf(id)} as stop ${i + 2}, ${ratioOf(ratio)}, on ${fmtDay(this.time(i + 1))}. The dates after it are not matched to it yet: press Search dates, or use the plot of leg ${i + 2}.`;
   }
 
   /** The top-down map, or in its place where the next pass can go. */

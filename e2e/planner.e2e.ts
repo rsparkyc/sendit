@@ -1047,7 +1047,10 @@ async function whereNext(page: Page): Promise<Locator> {
 
 test('flyby chain: Where next? takes the map\'s place, reads out the next orbit, and adds a pass that Undo takes back', async ({ page }) => {
   const pl = await whereNext(page);
+  // The arrival's burn counts, so a search for dates has a reason to arrive slowly.
+  await pl.locator('select[title="At the last stop"]').selectOption('circular');
   await pl.evaluate((e) => { Object.assign(e.style, { left: '8px', top: '40px', width: '1310px', height: '865px' }); });
+  await expect(pl.locator('.pl-chain.beside')).toHaveCount(1);
   const box = (q: string) => pl.locator(q).evaluate((e) => { const { left, top, width } = e.getBoundingClientRect(); return [left, top, width].map(Math.round); });
   const results = await box('.pl-chain-result');
   await expect(pl.locator('.pl-where')).toBeHidden();
@@ -1084,11 +1087,18 @@ test('flyby chain: Where next? takes the map\'s place, reads out the next orbit,
   await expect(pl.locator('.pl-legs tr[data-leg="2"]')).toContainText('3:4 resonant return');
   // As free and as high as the map said.
   await expect(pl.locator('.pl-flybys tr').nth(1)).toContainText('ok');
-  await expect(pl.locator('.pl-map-leg')).toHaveCount(3);
+  await expect(pl.locator('.pl-chain-status')).toContainText('press Search dates');
+  // With dates to match, the pass pays: the arrival was at 9.7 km/s.
+  await pl.getByRole('button', { name: /^Search dates/ }).click();
+  await expect(pl.locator('.pl-chain-status')).toContainText('evaluations', { timeout: 60_000 });
   await plotsReady(pl);
+  await expect(pl.locator('.pl-map-leg')).toHaveCount(3);
+  expect(Number(/arrival v∞ ([\d.]+)/.exec((await pl.locator('.pl-ends').textContent())!)![1])).toBeLessThan(8);
   await page.screenshot({ path: `${SHOTS}/4j-chain-where.png` });
-  await pl.getByRole('button', { name: /^Undo/ }).click();
-  await expect(pl.locator('.pl-stop')).toHaveCount(3);
+  for (const stops of [4, 3]) {
+    await pl.getByRole('button', { name: /^Undo/ }).click();
+    await expect(pl.locator('.pl-stop')).toHaveCount(stops);
+  }
   await expect(pl.locator('input[aria-label="Stop 3 date"]')).toHaveValue('2027-08-29');
   // From the keyboard: along the line by degrees, to the next return with Shift, and Enter adds it.
   const line = pl.getByRole('slider', { name: /^Orbit after the pass/ });
@@ -1113,6 +1123,7 @@ test('flyby chain: Where next? takes the map\'s place, reads out the next orbit,
 test('flyby chain: Where next? follows a drag and nothing in it moves, whatever it says, in any layout or font', async ({ page }) => {
   const pl = await whereNext(page);
   await pl.getByRole('button', { name: /^Where next/ }).click();
+  await expect(pl.locator('.pl-reach')).toHaveCount(1);
   // Every text it can say, at widths stacked and beside the results, in fonts as wide as other systems' (all in one go: no frame is waited for).
   const wrong = await pl.evaluate((root) => {
     const map = (window as any).sendit.planner.chainUi.where;
