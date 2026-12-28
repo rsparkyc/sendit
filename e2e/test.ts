@@ -94,7 +94,7 @@ export async function startWithWindows(ctx: Pick<BrowserContext, 'addInitScript'
   }, open);
 }
 
-export const test = base.extend<{ coreHealthy: void; orbitGlow: boolean; windows: readonly WindowId[] | null }, { webkitUnloadFilter: void }>({
+export const test = base.extend<{ coreHealthy: void; noPagesLeft: void; orbitGlow: boolean; windows: readonly WindowId[] | null }, { webkitUnloadFilter: void }>({
   /** The app's default for "Animate orbits" instead of off (the spec about it). */
   orbitGlow: [false, { option: true }],
   /** The windows open at the start, for specs about what is in them; null: a first visit's. */
@@ -114,6 +114,22 @@ export const test = base.extend<{ coreHealthy: void; orbitGlow: boolean; windows
       await use();
     },
     { scope: 'worker', auto: true },
+  ],
+  /**
+   * A context a test opens itself and leaves open lives on in the worker's browser: its page goes on drawing (with the
+   * orbit glow, all the time) and slows every later test there, up to 2.5 times on a CI runner, which ran some into their
+   * time limit (#316). So whatever is left is closed after each test, and a test that passed but left something fails.
+   */
+  noPagesLeft: [
+    async ({ browser, context }, use, info) => {
+      const before = new Set(browser.contexts());
+      await use();
+      const left = browser.contexts().filter((c) => c !== context && !before.has(c));
+      const urls = left.map((c) => c.pages().map((p) => p.url()).join(', ') || 'no page');
+      await Promise.all(left.map((c) => c.close()));
+      if (info.status === info.expectedStatus) expect(urls, 'browser contexts the test opened and did not close').toEqual([]);
+    },
+    { auto: true },
   ],
   coreHealthy: [
     async ({ page }, use, info) => {

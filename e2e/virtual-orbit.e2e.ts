@@ -2,6 +2,7 @@
  * The virtual orbit (#265), with a real mouse: made from the flight, each of its handles dragged and the target's
  * numbers following, typed, kept across a reload, removed; and burns and the camera drag as they did with it there.
  */
+import { repeats } from './held';
 import { expect, test, type Page } from './test';
 import { frames, settleCamera } from './view';
 import { allWindows, flightEnd, openFlightLength, openWindow, unfold, windowOf } from './windows';
@@ -433,10 +434,12 @@ test('its numbers: a hold or a run is one step to take back, a step stops at the
   await f('rp').blur();
   expect(await orbit(page)).toEqual(at);
 
-  await r('rp').locator('.ui-step-btn.inc').hover();
+  const plus = r('rp').locator('.ui-step-btn.inc');
+  await plus.hover();
   await page.mouse.down();
-  await expect.poll(async () => Number(await f('rp').inputValue()), { timeout: 30_000 }).toBeGreaterThan(840); // (a step takes a CI runner a second or more)
+  await repeats(plus, 5);
   await page.mouse.up();
+  expect(Number(await f('rp').inputValue())).toBeGreaterThan(840);
   expect(((await orbit(page)).rp - at.rp) / 1e4 % 1).toBeCloseTo(0, 6); // (what is finer than shown is still there)
   await page.keyboard.press('ControlOrMeta+z');
   expect((await orbit(page)).rp).toBe(at.rp);
