@@ -147,8 +147,8 @@ test('on is light, and turning something on or off moves nothing', async ({ page
     await c.click();
     await page.mouse.move(0, 0);
     expect(await box(c)).toEqual(at);
-    expect([light, was]).toContain(await look(c));
-    expect(await look(c)).not.toBe(was);
+    const now = await look(c);
+    expect([now, was].filter((x) => x === light), 'light on one side only').toHaveLength(1);
   }
   // A press just beside the box counts.
   const on = await alone.isChecked(), r = (await alone.boundingBox())!;
@@ -178,7 +178,7 @@ test('buttons, choices, texts, folds, questions and windows work, and the player
   const select = page.getByRole('combobox', { name: 'Body', exact: true });
   await select.selectOption({ label: 'Mars' });
   await expect(holds(page, select)).toHaveText('Mars');
-  const check = item(page, 'Checkbox'), nodes = check.getByRole('checkbox', { name: 'Mark ascending and descending nodes' });
+  const check = item(page, 'Checkbox'), nodes = page.getByRole('checkbox', { name: 'Mark ascending and descending nodes' });
   await check.getByText('Mark ascending and descending nodes').click();
   await expect(nodes).not.toBeChecked();
   await nodes.press('Space');

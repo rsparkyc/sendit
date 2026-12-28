@@ -130,7 +130,8 @@ test.describe('desktop', () => {
 
     // Delete from the list row, then undo with Ctrl+Z (the canvas has focus, not a text field).
     const plan0 = await page.evaluate(() => JSON.stringify((window as any).sendit.store.get().plan));
-    await expect(page.getByRole('button', { name: /^(Delete|Disable) (burn|this)/ })).toHaveCount(2);
+    await expect(page.getByRole('button', { name: /^Delete (burn|this)/ })).toHaveCount(1);
+    await expect(page.getByRole('checkbox', { name: /^Burn \d enabled$/ })).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Delete burn 1' })).toBeVisible();
     await page.getByRole('button', { name: 'Delete burn 1' }).click();
     expect(await nodeCount(page)).toBe(0);

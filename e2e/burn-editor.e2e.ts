@@ -214,11 +214,16 @@ test('the burn list: disable, enable and delete once per burn; a flown burn and 
   await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
   await expect(page.locator('.node-row')).toHaveCount(2);
   await expect(page.getByRole('button', { name: /^Delete / })).toHaveCount(2);
-  // The box of a burn does not select it.
+  // The box of a burn does not select it (disabling one selects none).
   const boxes = page.getByRole('checkbox', { name: /^Burn \d enabled$/ });
   await expect(boxes).toHaveCount(2);
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__picked = [];
+    w.sendit.store.subscribe((s: any, p: any) => { if (s.selectedNode !== p.selectedNode) w.__picked.push(s.selectedNode); });
+  });
   await boxes.nth(1).click();
-  expect(await page.evaluate(() => (window as any).sendit.store.get().selectedNode)).toBe(0);
+  expect(await page.evaluate(() => (window as any).__picked)).not.toContain(1);
   const off = page.locator('.parked-row');
   await expect(off).toContainText(/100\.0 m\/s\s*off/);
   await off.getByRole('checkbox', { name: /^Enable the disabled node/ }).press('Space');
