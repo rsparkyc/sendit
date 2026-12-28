@@ -199,6 +199,7 @@
 /* A flyby's numbers: a longer number must not leave its label less room, which could then take another line. */
 .pl-flyby-card .pl-kv { grid-template-columns: minmax(0, 1fr); }
 .pl-flyby-card .pl-kv dd { white-space: nowrap; text-align: left; }
+.pl-card-res { grid-column: 1 / -1; }
 @container (min-width: 1000px) {
   .pl-flyby-card .pl-kv { grid-template-columns: minmax(0, 1fr) auto; }
   .pl-flyby-card .pl-kv dd { text-align: right; }
