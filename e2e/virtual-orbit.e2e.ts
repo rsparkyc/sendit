@@ -411,10 +411,21 @@ test('its numbers: a hold or a run is one step to take back, a step stops at the
   const r = (k: string) => win.locator('.ui-number', { has: page.locator(`[data-field="${k}"]`) }), said = (k: string) => r(k).locator('.ui-number-said');
   const typed = async (k: string, v: string) => { await f(k).fill(v); await f(k).press('Enter'); };
   await unfold(win, 'Exact values');
+  const R = 6378136.6; // (the app's Earth)
+  // Dragged on the map: the fields go along, and one step takes it back.
+  await settleCamera(page);
+  const before = await orbit(page), shown = await f('ra').inputValue();
+  await pull(page, 'ap', ...(await outward(page, 'ap', -40)), async () => {
+    await expect(f('ra')).not.toHaveValue(shown);
+    expect(Number(await f('ra').inputValue())).toBeCloseTo(((await orbit(page)).ra - R) / 1000, 2);
+  });
+  expect((await orbit(page)).ra).not.toBe(before.ra);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(f('ra')).toHaveValue(shown);
+
   await typed('ra', '35,786 km'); // (commas between thousands, as the app writes it)
   await expect(f('ra')).toHaveValue('35786');
   await typed('rp', '800.1234');
-  const R = 6378136.6; // (the app's Earth)
   expect((await orbit(page)).rp).toBeCloseTo(1000 * 800.1234 + R, 4);
   await expect(f('rp')).toHaveValue('800.123');
   const at = await orbit(page);
@@ -460,17 +471,6 @@ test('its numbers: a hold or a run is one step to take back, a step stops at the
   await expect(f('nuDeg')).not.toHaveValue('12');
   await f('nuDeg').blur();
 
-  // Dragged on the map: the fields go along, and one step takes it back.
-  await settleCamera(page);
-  const before = await orbit(page), shown = await f('ra').inputValue();
-  await pull(page, 'ap', ...(await outward(page, 'ap', -40)), async () => {
-    await expect(f('ra')).not.toHaveValue(shown);
-    expect(Number(await f('ra').inputValue())).toBeCloseTo(((await orbit(page)).ra - R) / 1000, 2);
-  });
-  expect((await orbit(page)).ra).not.toBe(before.ra);
-  await page.keyboard.press('ControlOrMeta+z');
-  await expect(f('ra')).toHaveValue(shown);
-
   // How many ships: steps too, from 1 to 24.
   const ships = win.locator('.vo-ships');
   await ships.focus();
@@ -479,7 +479,7 @@ test('its numbers: a hold or a run is one step to take back, a step stops at the
   await page.keyboard.press('Shift+ArrowUp');
   await page.keyboard.press('Shift+ArrowUp');
   await expect(ships).toHaveValue('24');
-  await expect(win.locator('.ui-number', { has: ships }).locator('.ui-number-said')).toHaveText('24 is the most it can be.');
+  await expect(win.locator('.ui-number', { has: page.locator('.vo-ships') }).locator('.ui-number-said')).toHaveText('24 is the most it can be.');
   await ships.blur();
   await page.keyboard.press('ControlOrMeta+z');
   await expect(ships).toHaveValue('1');
