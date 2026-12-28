@@ -217,6 +217,7 @@ describe('links and saves carry the flight', () => {
       // Saved again it is this model's: said once.
       expect(openPlan(openPlan(old, FP).plan, FP).notice).toBeNull();
     }
+    expect(FLIGHT_KEPT).toMatch(/may now miss its target and may need a correction burn/);
     // It can be rewound as any flight.
     const o = openPlan(flown, FP);
     expect(rewound(o, -Infinity)).toEqual({ plan: { ...plan(1000, 5000) }, now: null });

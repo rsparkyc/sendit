@@ -1533,6 +1533,9 @@ Jupiter's four large moons have their shape for a craft too: J2 and C22, where t
 And flights near any planet or moon are computed faster ("Force model" above, "Far bodies together"): a month in low orbit takes about half to four fifths of the time it took, the finer gravity included. That changes every flight by rounding, and a flyby enlarges rounding: a flight
 of years that passes planets can end somewhere else, as it does already when only its tolerance changes.
 
+While a node is dragged, the preview flies the Moon's field to degree 20 only (`rough-preview.ts`; `docs/lunar-gravity.md`, "A coarser preview"). The replay after the drag, and all that is
+scored, saved or submitted, flies the whole field.
+
 - **Campaign.** 50 of the 71 references still complete their missions as they were. 21 were solved again: all six of `mars-orbit` and of `venus-to-mercury`, five of `jupiter-saturn` (not Baikonur),
   `mars-flyby` from Cape Canaveral and Kourou, `venus-flyby` from Baikonur and `earth-escape` from Tanegashima. A few hours to a day in the parking orbit are enough to leave it some km elsewhere, which an
   interplanetary flight enlarges. A mission whose par or limits change has a new version:
@@ -1554,8 +1557,8 @@ of years that passes planets can end somewhere else, as it does already when onl
   Limits move with the references, by at most 60 m/s and 2 days between planets, and at most 3.8 hours for `geo-from-leo.comsat` (`campaign-sites.ts`). `earth-escape` and `solar-escape` keep their versions, par and limits.
 - **Historical flights.** All three are navigated again: the L1 station (775.5 m/s instead of 776.4), MESSENGER (2,682.8 instead of 2,688.7) and Parker (512.4 instead of 529.9), the last two from
   designs solved again. Every flyby is within a kilometer or so of its design.
-- **Players' plans.** A save or link of model 5 becomes one of model 6 with its clock, seeds and flown burns; if the flight had begun, a notice says that its path
-  may have moved, most after long in a low orbit, near the Moon or Jupiter's moons, or after planets' flybys. A flight that now ends in an impact behind its clock is over, and can be rewound to before it (`flight.ts` `openPlan`). Models 3
+- **Players' plans.** A save or link of model 5 becomes one of model 6 with its clock, seeds and flown burns; if the flight had begun, a notice says that it may
+  now miss its target and may need a correction burn. Its path moves most after long in a low orbit, near the Moon, the inner planets or Jupiter's moons, and after planets' flybys. A flight that now ends in an impact behind its clock is over, and can be rewound to before it (`flight.ts` `openPlan`). Models 3
   and 4 open at their start, as before.
 - **Leaderboard.** Only model 6 is accepted. The verifier's worst case is about 26 s of its 45 s (it was 28 s) ("Verifier" above).
 - **Frozen fixtures** of earlier releases are unchanged. The `-six-sites` ones are now checked on their own release's missions

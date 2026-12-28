@@ -153,7 +153,7 @@ export function pastChange(s: Clock, next: MissionPlan): string | null {
 export const FLIGHT_RESTARTED = 'The errors of burns now follow what real rockets achieve, so this flight, begun in an earlier version, is back at its start. The plan is as it was, every node kept; each burn gets a new error when it fires. Corrections made for the old errors may no longer fit.';
 
 /** Text shown when a flight begun before the finer gravity of physics model 6 (#281) is opened. */
-export const FLIGHT_KEPT = 'Gravity is finer now: the uneven pull of the Moon, Earth, Mars, Venus and Mercury is felt in detail, most of all in low orbit. Jupiter\'s four large moons now pull as the slightly flattened, drawn-out bodies they are. This flight, begun in an earlier version, goes on from where it was, with its burns as they were flown. Its path may have moved, even in what has already been flown: most if it has spent long in a low orbit, passes close to any of these bodies, or flies past planets for years.';
+export const FLIGHT_KEPT = 'Gravity is finer now, so this flight, begun in an earlier version, may follow another path, even where it has already flown. It may now miss its target and may need a correction burn. Its clock and the burns it has flown are as they were.';
 
 /** The first physics model whose plans open in this one: since then only the burns' errors (models 4, 5) and the gravity of the Moon, the inner planets and Jupiter's large moons (model 6) have changed. */
 const OPENS_SINCE = 3;
@@ -162,9 +162,9 @@ const SAME_ERRORS_SINCE = 5;
 
 /**
  * A plan from a link, a save or the leaderboard, ready for the editor. A plan of model 5 becomes this model's with all it
- * has: its clock and the seeds of its flown burns too, since only the gravity of the Moon and of Jupiter's large
- * moons has changed, and rounding (far bodies together). What has been flown can come out different: near those moons, and after flybys, which
- * enlarge rounding; as far as an impact behind now, which is a flight that is over (flightOver) and can be rewound.
+ * has: its clock and the seeds of its flown burns too, since only gravity has changed (of the Moon, Earth, Mars, Venus, Mercury
+ * and Jupiter's large moons), and rounding (far bodies together). What has been flown can come out different: near those bodies, and
+ * after flybys, which enlarge any difference; as far as an impact behind now, which is a flight that is over (flightOver) and can be rewound.
  * A plan of model 3 or 4 becomes this model's, not begun: its nodes are kept, what was flown of it is
  * not, for the burns' errors were others (model 3 fixed every burn's error by a hash of it, so its plans with burns were flown
  * flights too). Others are returned as they are (share.ts versionNotice covers older models).

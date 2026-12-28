@@ -296,7 +296,7 @@ test('a flight of model 5 goes on: clock, seeds and burns kept, with a notice; o
   await page.goto(`${BASE}/${planHash('sandbox', low, [])}`);
   await settled(page);
   expect(await flight(page)).toEqual({ now: 10 * DAY, seeds: [A, B, null], cursor: expect.closeTo(10 * DAY, 2) });
-  const notice = page.getByText(/Gravity is finer now/);
+  const notice = page.getByText(/Gravity is finer now.*may now miss its target and may need a correction burn/);
   await expect(notice.first()).toBeVisible();
   const state = () => page.evaluate(() => { const s = (window as any).sendit.store.get(); return { model: s.plan.model, outcome: s.replay.result.outcome, end: (s.replay.result.finalT - s.plan.epoch) / 86_400 }; });
   expect(await state()).toEqual({ model: PHYSICS_MODEL, outcome: 'impact', end: expect.closeTo(4.4, 0) });
