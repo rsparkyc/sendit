@@ -22,6 +22,7 @@
 .pl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pl-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: var(--sp-2); }
 .pl-days .ui-step-label { flex-basis: 72px; }
+.pl-days > .ui-duration > .ui-step-label { flex-basis: 80px; }
 .pl-days { display: grid; grid-template-columns: minmax(0, 340px); gap: 2px; }
 .pl-field { display: grid; gap: 2px; font-size: var(--fs-small); color: var(--text-2); }
 .pl-root .ui-fold > :not(summary) { margin-bottom: var(--sp-2); }
@@ -230,17 +231,34 @@
 .pl-result-body > .pl-ends { padding-block: 2px; font-variant-numeric: tabular-nums; }
 .pl-result-body > .pl-table { align-self: start; width: auto; line-height: 15px; }
 .pl-result-body > .pl-table :is(th, td) { padding: 1px 4px 1px 0; }
+/* What the plots, the search and the budget go by, under the total of the burns. */
+.pl-in-full { color: var(--text-2); }
 .pl-legs td:last-child { max-width: 46ch; }
-.pl-result-body td:first-child { white-space: nowrap; }
+/* As wide as the table without it, whatever is in it. */
+.pl-legs .pl-return > td { max-width: none; }
+.pl-return small { display: block; contain: inline-size; }
+.pl-result-body td:first-child:not([colspan]) { white-space: nowrap; }
 /* Beside the map (chain-editor.ts arrange): a square at the top left, and the results scroll by themselves if they must. */
 .beside .pl-strip { flex-basis: clamp(120px, min(35cqh, 100% - 252px, 100cqw - 712px), 340px); }
 .beside .pl-map { contain: strict; flex: none; height: 100%; aspect-ratio: 1; border-right: 1px solid var(--edge); }
 .beside .pl-chain-result { contain: strict; flex: 1 1 0; align-content: start; padding: 6px var(--sp-3); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
 .beside .pl-result-body > .pl-table :is(th, td) { padding-right: 10px; }
 .beside .pl-result-body > .pl-table :is(th, td):not(.pl-legs td:last-child) { white-space: nowrap; }
+.beside .pl-result-body > .pl-table :is(th, td):last-child { padding-right: 0; }
+@container (max-width: 989.98px) {
+  /* All in one column: closer together, so that a chain of three stops leaves the notes' line in view. */
+  .beside .pl-result-body { row-gap: 3px; }
+  .beside .pl-result-body > .ui-fold > summary { min-height: 20px; }
+}
+@container (min-width: 990px) and (max-width: 1053.98px) {
+  /* The flybys next to the burns. */
+  .beside .pl-result-body { grid-template-columns: max-content minmax(0, 1fr); }
+  .beside .pl-result-body > :is(.pl-ends, .pl-legs, .ui-fold) { grid-column: 1 / -1; }
+  .beside .pl-result-body > .pl-flybys :is(th, td):not(:last-child) { padding-right: 7px; }
+}
 @container (min-width: 1054px) {
-  /* Room for the burns next to the legs and the flybys: a long chain fits too. */
-  .beside .pl-result-body { grid-template-columns: 720px minmax(0, 1fr); grid-template-rows: auto auto 1fr auto; }
+  /* Room for the burns (some 500 px) next to the legs and the flybys: a long chain fits too. */
+  .beside .pl-result-body { grid-template-columns: minmax(0, 640px) minmax(max-content, 1fr); grid-template-rows: auto auto 1fr auto; }
   .beside .pl-result-body > :is(.pl-ends, .ui-fold) { grid-column: 1 / -1; }
   .beside .pl-result-body > .pl-burns { grid-area: 2 / 2 / span 2; }
   .beside .pl-result-body > .pl-flybys { grid-row: 3; }

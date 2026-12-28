@@ -8,7 +8,7 @@
  * test-results/features/ for a human to look at.
  */
 import { expect, test, type Page } from './test';
-import { allWindows, openWindow, reveal, windowOf } from './windows';
+import { allWindows, openWindow, reveal, setFlightLength, windowOf } from './windows';
 import { flyGeo, solveGeo } from './geo';
 
 const BASE = 'http://localhost:4173';
@@ -171,7 +171,7 @@ test.describe('desktop', () => {
     const ends: number[] = [];
     for (const v of ['rev1', 'time', 'all', 'auto']) {
       await (await reveal(page, '.span-sel')).selectOption(v);
-      if (v === 'time') await enter(page, 'input[title="Days drawn after the last burn"]', '0.25');
+      if (v === 'time') await enter(page, 'input[aria-label="Time drawn after the last burn"]', '0.25');
       await page.waitForTimeout(400);
       ends.push(await page.evaluate(() => (window as any).sendit.drawn().t));
       await page.screenshot({ path: `${SHOTS}/3-span-${v}.png` });
@@ -318,7 +318,7 @@ test.describe('desktop', () => {
   test('timeline: zoom into a burn inside a 10-day flight, scrub to a second, fit all', async ({ page }) => {
     await fresh(page, 'geo-from-leo');
     await solveGeo(page);
-    await enter(page, 'input[title^="Flight duration"]', '10');
+    await page.evaluate(() => (window as any).sendit.editor.setDuration(10 * 86400)); // (past the mission's 6 days, where the field stops)
     await settled(page);
     await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
     await (await reveal(page, '.tl-presets')).selectOption('burn');
@@ -365,7 +365,7 @@ test.describe('desktop', () => {
 
   test('low Earth orbit: faint revolutions do not hide the planet (before / after)', async ({ page }) => {
     await fresh(page);
-    await enter(page, 'input[title^="Flight duration"]', '10');
+    await setFlightLength(page, '10');
     await settled(page);
     await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ focus: w.bodies.indexOf('earth'), t: w.store.get().plan.epoch + 5 * 86400, paused: true }); w.camera.elevation = 0.5; w.camera.setDistance(2.6e7, true); });
     await page.waitForTimeout(3000);

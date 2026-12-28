@@ -12,6 +12,7 @@
  *    calendar date of the cursor is in the readout's tooltip.
  *  - Burn spans, nodes, events and plane crossings stay on the axis at every
  *    zoom; ticks closer than a few pixels merge into one.
+ *  - The flight's end is a flag at the right edge (flight-end.ts): drag it, or click it, to set the flight's length.
  *  - The cursor stays visible: if playback or a selection moves it out of the
  *    window, the window follows.
  *
@@ -21,6 +22,7 @@
  */
 import { bestEstimate } from './ahead';
 import { burnsIgnited, nowT } from './flight';
+import { earlyEnd, FlightEnd, type EndEditor } from './flight-end';
 import { el, formatMet, setText } from './dom';
 import { axisTime, fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { nodesOf } from './nodes';
@@ -144,11 +146,19 @@ export class Timeline {
   /** The flown part of the track, and its end: now. */
   private readonly flown = el('div', { className: 'tl-flown', ariaHidden: 'true' });
   private readonly nowMark = el('div', { className: 'tl-now', title: 'Now: the flight has been flown up to here' }, el('span', { textContent: 'Now' }));
+  /** The end of the flight as planned: its line on the scale, what a drag of it cuts off, and the flag that sets it. */
+  private readonly endLine = el('div', { className: 'tl-endline', ariaHidden: 'true' });
+  private readonly endCut = el('div', { className: 'tl-endcut', ariaHidden: 'true' });
+  private readonly end: FlightEnd;
+  /** Where the flight ends by itself before that, in words. */
+  private readonly endedEarly = el('div', { className: 'tl-early', ariaHidden: 'true' });
+  /** While the end is dragged: the scale, held as it is, and where the end is. */
+  private held: { scale: [number, number]; end: number } | null = null;
   /** Visible window, absolute s; null = the whole flight. */
   private win: [number, number] | null = null;
   private winKey = '';
 
-  constructor(private readonly store: Store<AppState>, private readonly marks: TimelineMarks) {
+  constructor(private readonly store: Store<AppState>, private readonly marks: TimelineMarks, editor: EndEditor) {
     this.range.addEventListener('input', () => {
       const [w0, w1] = this.window();
       const t = w0 + ((w1 - w0) * Number(this.range.value)) / 100000;
@@ -174,12 +184,25 @@ export class Timeline {
       presets.value = '';
     };
     this.overview.append(this.ovWin, this.ovNow, this.ovCursor);
-    this.track.append(this.overview, this.flown, this.nowMark, this.range, this.ticks, this.axis);
-    this.root = el('div', { className: 'panel scrubber' }, start, this.track, el('div', { className: 'tl-zoom' }, zout, zin, fit, presets), this.met);
+    this.track.append(this.overview, this.flown, this.nowMark, this.endLine, this.range, this.ticks, this.axis, this.endCut, this.endedEarly);
+    this.end = new FlightEnd(store, editor, {
+      endScale: () => {
+        const { plan } = store.get();
+        const end = plan.epoch + plan.duration;
+        const w = this.window();
+        return Math.abs(w[1] - end) < 1e-3 ? w : [plan.epoch, end];
+      },
+      hold: (scale, end) => {
+        this.held = scale && end !== undefined ? { scale, end } : null;
+        this.render(store.get());
+      },
+      width: () => this.track.clientWidth || 300,
+    });
+    this.root = el('div', { className: 'panel scrubber' }, start, this.track, this.end.root, el('div', { className: 'tl-zoom' }, zout, zin, fit, presets), this.met);
     this.wireZoom();
     this.wireTicks();
     store.subscribe((s, p) => {
-      if (s.t !== p.t || s.now !== p.now || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.plan !== p.plan || s.selectedEvent !== p.selectedEvent) this.render(s);
+      if (s.t !== p.t || s.now !== p.now || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.plan !== p.plan || s.selectedEvent !== p.selectedEvent || s.missionId !== p.missionId) this.render(s);
     });
     // First render after the app has finished setting up (the mark getters read state created later).
     requestAnimationFrame(() => {
@@ -196,16 +219,16 @@ export class Timeline {
 
   private span(): [number, number] {
     const s = this.store.get();
-    const r = bestEstimate(s);
     const a = s.plan.epoch;
-    // (A preview of a flight that goes on ends where it was cut: the scale does not follow it there and back.)
-    const cut = r?.preview !== null && r?.result.outcome === 'completed';
-    const end = r && !cut && Number.isFinite(r.result.finalT) ? r.result.finalT : a + s.plan.duration;
-    return [a, Math.max(end, a + 1)];
+    if (this.held) return [a, this.held.scale[1]];
+    // Its planned end, unless it ends by itself before that. (A new length counts at once: the scale does not wait for
+    // the replay, nor does it follow a preview, which ends where it was cut.)
+    return [a, Math.max(earlyEnd(s)?.t ?? a + s.plan.duration, a + 1)];
   }
 
   /** The visible window, absolute s. */
   window(): [number, number] {
+    if (this.held) return this.held.scale;
     const [a, b] = this.span();
     if (!this.win) return [a, b];
     return clampWindow(this.win[0], this.win[1], a, b);
@@ -488,7 +511,7 @@ export class Timeline {
     const [a, b] = this.span();
     let [w0, w1] = this.window();
     // Follow the cursor.
-    if (this.win && (s.t < w0 || s.t > w1) && s.t >= a && s.t <= b) {
+    if (this.win && !this.held && (s.t < w0 || s.t > w1) && s.t >= a && s.t <= b) {
       const span = w1 - w0;
       const c = s.t < w0 ? s.t - 0.1 * span : s.t - 0.9 * span;
       this.win = clampWindow(c, c + span, a, b);
@@ -511,8 +534,26 @@ export class Timeline {
     this.flown.style.width = `${Math.max(0, Math.min(100, nx))}%`;
     this.nowMark.hidden = nx < 0 || nx > 100;
     this.nowMark.style.left = `${nx}%`;
-    // Axis.
+    // The end.
+    const ended = earlyEnd(s);
+    const end = this.held?.end ?? s.plan.epoch + s.plan.duration;
+    const ex = ((end - w0) / (w1 - w0)) * 100;
+    const off = !this.held && ex > 100.001;
+    this.endLine.hidden = off;
+    this.endLine.style.left = `${Math.min(100, ex)}%`;
+    this.root.classList.toggle('end-off', off && !ended);
+    this.endCut.hidden = !this.held || ex >= 99.5;
+    this.endCut.style.left = `${Math.max(0, ex)}%`;
+    this.end.render(s);
+    const early = ended ? ((ended.t - w0) / (w1 - w0)) * 100 : NaN;
+    this.endedEarly.hidden = !(early >= 0 && early <= 100.001);
+    if (ended) setText(this.endedEarly, `Ends early: ${ended.how.toLowerCase()}`);
+    this.endedEarly.style.left = `${early}%`;
     const W = this.range.getBoundingClientRect().width || 300;
+    // (It stands before its mark, or after it where that is off the scale's start or on "Now".)
+    const wide = (this.endedEarly.textContent!.length * 7 * 100) / W, room = nx < early - 0.1 ? nx + 3000 / W : 0;
+    this.endedEarly.classList.toggle('after', early - wide < room && early + wide < 100);
+    // Axis.
     const step = axisStep(w0, w1, s.plan.epoch, W);
     const ep = s.plan.epoch;
     const first = Math.ceil((w0 - ep) / step) * step;

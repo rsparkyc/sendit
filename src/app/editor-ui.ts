@@ -368,9 +368,6 @@ export class StartPanel {
   private readonly epoch: TimeField;
   private readonly orbitIn: Record<keyof OrbitElements, HTMLInputElement>;
   private readonly orbitOut = el('div', { className: 'hint' });
-  private readonly duration: HTMLInputElement;
-  /** The flight's length in steps (view-ui.ts), under the field for it. */
-  readonly lengthSlot = el('div');
   private readonly err = el('div', { className: 'error' });
   private orbitEls: OrbitElements = { periAlt: 300e3, apoAlt: 300e3, incDeg: 0, raanDeg: 0, argPeDeg: 0, trueAnomalyDeg: 0 };
   private orbitCenter = 'earth';
@@ -491,10 +488,7 @@ export class StartPanel {
       row('True anom °', this.orbitIn.trueAnomalyDeg),
       this.orbitOut,
     );
-    this.duration = numInput('Flight duration, days (simulation stops here)', '0.5', (v) => {
-      if (v > 0) ctx.editor.setDuration(v * DAY);
-    });
-    this.root = section('Start', 'start', this.lockNote, row('Start', this.kind), this.launchBox, this.orbitBox, row('Duration d', this.duration), this.lengthSlot, this.err);
+    this.root = section('Start', 'start', this.lockNote, row('Start', this.kind), this.launchBox, this.orbitBox, this.err);
     const syncLock = (s: AppState) => {
       const on = s.now !== null && !missionById(s.missionId)?.historical;
       setText(this.lockNote, on ? BEGUN_LOCK : '');
@@ -572,7 +566,6 @@ export class StartPanel {
     setValue(this.kind, st.kind);
     this.launchBox.style.display = st.kind === 'launch' ? '' : 'none';
     this.orbitBox.style.display = st.kind === 'state' ? '' : 'none';
-    setValue(this.duration, String(+(plan.duration / DAY).toFixed(6)));
     if (st.kind === 'launch') {
       const l = launchOf(plan)!;
       const site = findSite(l.site);
@@ -1517,7 +1510,7 @@ export class ResultsPanel {
       `<div class="kv"><span>Spacecraft Δv remaining (E1)</span><b>${fmtDv(remaining)}</b></div>` +
       `<div class="kv"><span>Spacecraft propellant</span><b>${fmtKg(sc.wetMass - sc.dryMass - scLeft)} used · ${fmtKg(scLeft)} left</b></div>` +
       stageLines +
-      `<div class="kv"><span>Flight duration</span><b>${esc(formatMet(res.elapsed, 0).replace(/^T[+−]/, ''))}</b></div>` +
+      `<div class="kv"><span>Time in flight</span><b>${esc(formatMet(res.elapsed, 0).replace(/^T[+−]/, ''))}</b></div>` +
       `<div class="kv"><span>Ended</span><b>${Number.isFinite(res.finalT) ? timeHtml(res.finalT - r.plan.epoch) : '—'}</b></div>`;
     foldNote(this.budget, `${fmtDv(res.totalDeltaV)} ${projected ? 'projected' : 'used'}`);
     foldNote(this.record, known ? `digest ${res.digest.slice(0, 8)}…` : 'estimate');

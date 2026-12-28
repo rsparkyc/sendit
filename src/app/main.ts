@@ -560,7 +560,7 @@ onDistanceMode(() => {
   viewDirty = true;
   store.set({ fmt: (store.get().fmt ?? 0) + 1 }); // display only, as for the time mode
 });
-const viewOptions = new ViewOptions(store, editor, viewSettings, () => {
+const viewOptions = new ViewOptions(store, viewSettings, () => {
   viewDirty = true;
   crossingsDirty = true;
   updateDrawn();
@@ -600,7 +600,6 @@ const readouts = new ReadoutsPanel(() => ({ s: store.get(), orbit: orbitPanel.la
 orbitPanel.onOrbit = () => readouts.update();
 store.subscribe(() => readouts.update());
 const startPanel = new StartPanel(ui);
-startPanel.lengthSlot.append(viewOptions.flightLength);
 const page = (...parts: HTMLElement[]) => el('div', { className: 'win-page' }, ...parts);
 const missionPanel = new MissionPanel(ui, leaderboard.missionSubmit);
 layout.addWindow('mission', 'Mission', missionPanel.root, {
@@ -631,7 +630,7 @@ const timeline = new Timeline(store, {
   },
   selectSeparation: (j) => { const p = store.get().plan; const sp = p.separations?.[j]; store.set({ selectedSeparation: j, selectedNode: null, ...(sp ? { t: p.epoch + sp.time, paused: true, loadingTarget: p.epoch + sp.time } : {}) }); },
   openBurn: () => layout.openWindow('burn'),
-});
+}, editor);
 layout.bottom.prepend(timeline.root);
 // Above the timeline: the orbit at the cursor as one line, and the map legend.
 const clockBar = new ClockBar(store, {
