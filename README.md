@@ -754,7 +754,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     short, with both numbers, and which vehicle and spacecraft presets can (`chain-remedy.ts`).
   - It aims the last leg at the orbit's periapsis and adds the capture burn there (`capture` in
     `planner-core.ts`): a finite burn of the active stage's main engine, solved in the scoring replay for the apoapsis as flown
-    (about Jupiter the two-body orbit at the periapsis is millions of km off, since the planet is flattened). It is an ordinary node. When the propellant or the thrust is not enough, the legs are still
+    (about Jupiter the two-body orbit at the periapsis is millions of km off, since the planet is flattened): the smallest
+    burn that does it, before or after the closest approach. Which way the orbit points is left free. It is an ordinary node. When the propellant or the thrust is not enough, the legs are still
     put in the plan, without the burn, and the report says why.
   - The tables (`chain-results.ts`) are filled from the same chain in the same frame. In a tab at least 980 px wide they
     are beside the map, which is then a square at the top left, and scroll by themselves; in a narrower one the same

@@ -33,7 +33,9 @@ function whole(r: Awaited<ReturnType<typeof run.fly>>) {
   expect(r.f.state, said).toBe('done');
   expect(r.f.applied).toBe(r.f.legs);
   const flown = run.flown(r.f);
-  r.f.rows.filter((q) => q.pass).forEach((q, i) => expect(Math.abs(flown.passes[i] - q.asked!), `leg ${q.leg}`).toBeLessThan(flownTolerance(q.asked!)));
+  // (A capture of an hour moves the closest point while it burns.)
+  const captured = r.f.rows.at(-1)!.capture ? r.f.legs : 0;
+  r.f.rows.filter((q) => q.pass).forEach((q, i) => expect(Math.abs(flown.passes[i] - q.asked!), `leg ${q.leg}`).toBeLessThan(q.leg === captured ? 0.15 * q.asked! : flownTolerance(q.asked!)));
   return flown;
 }
 
@@ -48,7 +50,8 @@ describe.skipIf(!engine)('Use this chain, flown', () => {
     expect(separationsOf(r.f.plan).map((s) => s.dropped)).toEqual([1]);
     expect(rest.map((b) => b.stage)).toEqual([2, 2, 2, 2]);
     expect(rest.slice(0, 3).reduce((s, b) => s + b.dv, 0)).toBeLessThan(60);
-    expect(rest[3].dv).toBeLessThan(900);
+    // (The chain's 718 m/s, and what an engine of 400 N loses in an hour.)
+    expect(rest[3].dv).toBeLessThan(770);
     expect(rest[3].m1).toBeGreaterThan(1.3 * 900);
     const c = r.f.rows.at(-1)!.capture!;
     expect(c.orbit.flown).toBe(true);
@@ -57,7 +60,7 @@ describe.skipIf(!engine)('Use this chain, flown', () => {
     const said = text(chainTable(r.f));
     const days = Number(/T\+(\d+)d/.exec(said)![1]);
     expect(Math.abs(days - (r.f.rows[0].pass!.t - r.f.plan.epoch) / 86400)).toBeLessThan(1);
-    expect(text(chainNote(r.f, true))).toMatch(/Falcon 9 Block 5 upper stage: burn #1, 3,7\d\d of the 5,2\d\d m\/s it has\. It is dropped a day later\. Spacecraft: burns #2 to #5, 8\d\d of the 2,506 m\/s it has\./);
+    expect(text(chainNote(r.f, true))).toMatch(/Falcon 9 Block 5 upper stage: burn #1, 3,7\d\d of the 5,2\d\d m\/s it has\. It is dropped a day later\. Spacecraft: burns #2 to #5, 7\d\d of the 2,506 m\/s it has\./);
   }, 120_000);
 
   it('Ariane 5: its core, nearly empty in orbit, is dropped before the departure', async () => {

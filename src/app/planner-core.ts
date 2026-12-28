@@ -31,7 +31,7 @@ import { corePropagator, type CorePropagateStats } from './core-propagate';
 import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyToTarget, optimizeChain, planDeparture, setPropagator, turnSide, type BPlaneTarget, type ChainResult, type PositionTarget } from './planning-layer';
 import { bandRuns } from './ahead';
 import { BAND_SIGMAS, aimDistance, aimPoint, cross3, passOdds, passState, periapsisRadius, makeUp } from './pass';
-import { jacobian, minNormStep, newton3, norm3, tryF } from './newton';
+import { leastNorm, jacobian, minNormStep, newton3, norm3, tryF } from './newton';
 import { burnAt, solveLeg, type LegBurn, type LegGoal, type LegSolution } from './leg-solver';
 import { KNOWN, openVariance } from './tracking';
 import type { CorrectionOption, FromPlanner, StageReport, ToPlanner } from './protocol';
@@ -859,9 +859,9 @@ async function leg(m: Extract<ToPlanner, { type: 'leg' }>): Promise<void> {
 
 /**
  * A burn around the closest approach that leaves the ship in an orbit with the periapsis and apoapsis asked for. Worked
- * out on the flight as it is planned, with the burn as long as the active stage's main engine takes: Newton steps on its
- * prograde and radial parts and on when it is, for the orbit's size and its eccentricity vector (its periapsis stays
- * where the approach had it). The size aimed at is the one that flies up to the apoapsis asked for: close to a flattened
+ * out on the flight as it is planned, with the burn as long as the active stage's main engine takes: the smallest, over its
+ * prograde and radial parts and when it is, that gives the orbit's size and its periapsis (which way the orbit points is
+ * free: holding that costs a weak engine tens of m/s). The size aimed at is the one that flies up to the apoapsis asked for: close to a flattened
  * planet the speed of an orbit is not the two-body one (near Jupiter by 200 m/s, which would cost as much and end far short).
  */
 async function capture(m: Extract<ToPlanner, { type: 'capture' }>): Promise<void> {
@@ -901,7 +901,9 @@ async function capture(m: Extract<ToPlanner, { type: 'capture' }>): Promise<void
   // What an instant burn takes, whether the stage has it, and how long it burns.
   const dv0 = v0 - Math.sqrt(mu * (2 / r0 - alpha));
   if (!(dv0 > 0)) return done({ ok: false, message: `the flight is no faster than the orbit asked for at ${name}` });
-  const at = (x: V3) => addNode(plan, { t: tp - plan.epoch + x[1], dv: [-x[0], 0, x[2]], frame: { kind: 'orbital', body: m.body }, engine: 0 });
+  /** Unit of the burn's time in what is solved for, s: so large that it hardly counts beside the m/s. */
+  const LATER = 100;
+  const at = (x: V3) => addNode(plan, { t: tp - plan.epoch + LATER * x[1], dv: [-x[0], 0, x[2]], frame: { kind: 'orbital', body: m.body }, engine: 0 });
   const first = at([dv0, 0, 0]);
   const info = nodesOf(first.plan)[first.index];
   const { thrust, isp } = vehicleStages(plan)[info.stage].engines[0];
@@ -919,21 +921,30 @@ async function capture(m: Extract<ToPlanner, { type: 'capture' }>): Promise<void
   const toward: V3 = [peri.r[0] / r0, peri.r[1] / r0, peri.r[2] / r0];
   const normal = cross3(peri.r, peri.v);
   const across = cross3([normal[0], normal[1], normal[2]], toward).map((q) => q / norm3(normal));
-  const miss = (x: V3): number[] => {
+  /** How far off the orbit after a burn is, m: its size (by the inverse, which has no jump where the orbit opens) and its eccentricity vector. */
+  const after = (x: V3): { size: number; e: V3 } => {
+    const nowhere = { size: NaN, e: [NaN, NaN, NaN] as V3 };
     const b = at(x);
     const burn = toAbsBurn(b.plan, b.index, bodyIdx) as Burn;
-    if (!(burn.tStart > t0) || nodesOf(b.plan)[b.index].short) return [NaN, NaN, NaN];
+    // (A burn much off the closest approach, or mostly up or down, can end deep in the body, where a flight takes forever.)
+    if (!(burn.tStart > t0 && Math.abs(LATER * x[1]) < 0.5 * duration + 300 && Math.abs(x[2]) < 0.8 * x[0]) || nodesOf(b.plan)[b.index].short) return nowhere;
     const tEnd = burn.tStart + burn.duration + 1;
     const s = about(flyToTarget(ephem, bi, y0, t0, tEnd, tEnd, [burn], { rtol, dryMass: stageCutoffMass(b.plan, b.index) }).y, tEnd);
     const r = norm3(s.r);
     const v2 = dot3(s.v, s.v);
     const rv = dot3(s.r, s.v);
     const ev = s.r.map((q, k) => ((v2 - mu / r) * q - rv * s.v[k]) / mu);
-    // In m. (The size by its inverse, which has no jump where the orbit opens.)
-    return [a * a * (2 / r - v2 / mu - alpha), a * (dot3(ev, toward) - (1 - rp * alpha)), a * dot3(ev, across)];
+    return { size: a * a * (2 / r - v2 / mu - alpha), e: [ev[0], ev[1], ev[2]] };
   };
+  const eAsked = () => 1 - rp * alpha;
+  /** With the periapsis where the approach has it: three equations. */
+  const miss = (x: V3) => { const q = after(x); return [q.size, a * (dot3(q.e, toward) - eAsked()), a * dot3(q.e, across)]; };
+  /** Wherever it is: two. */
+  const missFree = (x: V3) => { const q = after(x); return [q.size, a * (norm3(q.e) - eAsked())]; };
   const tol = Math.max(200, 1e-5 * a);
-  const solve = (from: V3) => {
+  const plain: V3 = [dv0, 0, 0];
+  /** A burn that gets there: with the periapsis kept where it is, which is found from nearly anywhere. */
+  const reachIt = (from: V3): V3 | null => {
     let best = newton3(miss, from, tol, 30, 0.05, 300);
     // A long burn: start from what it loses to gravity.
     for (const more of [1.03, 1.1, 1.25]) {
@@ -941,7 +952,12 @@ async function capture(m: Extract<ToPlanner, { type: 'capture' }>): Promise<void
       const again = newton3(miss, [from[0] * more, from[1], from[2]], tol, 30, 0.05, 300);
       if (again && again.miss < best.miss) best = again;
     }
-    return best && best.miss <= Math.max(tol, 0.005 * rp) ? best : null;
+    return best && best.miss <= Math.max(tol, 0.005 * rp) ? best.x : null;
+  };
+  /** From there, or from anywhere it can be reached that way, as small as it goes. */
+  const least = (from: V3): V3 | null => {
+    const q = leastNorm((x) => missFree([x[0], x[1], x[2]]), from, 0.2 * tol, [0.05, 0.05, 0.05], 0.1 * dv0, 30);
+    return q && q.miss <= tol ? [q.x[0], q.x[1], q.x[2]] : null;
   };
   const period = 2 * Math.PI * Math.sqrt((a * a * a) / mu);
   /** As the real replay flies it, for `turns`: the first apoapsis and what comes after it. */
@@ -953,23 +969,41 @@ async function capture(m: Extract<ToPlanner, { type: 'capture' }>): Promise<void
     const after = replay({ ...plan2, duration: end + turns * period }, m.missionId).events.filter((q) => q.body === m.body && q.t > plan.epoch + end + 1);
     return { node, burn, plan2, apo: after.find((q) => q.kind === 'apoapsis'), per: after.find((q) => q.kind === 'periapsis' || q.kind === 'impact' || q.kind === 'atmosphere-entry'), crash: after.find((q) => q.kind === 'impact') };
   };
-  let best = solve([dv0, 0, 0]);
-  if (!best) return weak();
   progress(m.id, 2, 3, 'replaying the plan with the capture');
   await yieldNow();
-  const reach = (q: typeof f) => q.apo?.altitude ?? Infinity;
-  const off = (q: typeof f) => Math.abs(1 / (R + reach(q)) - 1 / ra) * ra;
-  let f = flight(best.x, 0.8);
-  for (let k = 0; k < 4 && off(f) > 0.002; k++) {
-    // (No apoapsis yet by then: too large an orbit, by an amount not known.)
-    alpha += 1 / a - 2 / (rp + R + (f.apo ? reach(f) : 2 * ra));
-    const again = solve(best.x);
-    const g = again && flight(again.x, 0.8);
-    if (!again || !g || off(g) > off(f)) break;
-    best = again;
-    f = g;
-  }
-  f = flight(best.x, 1.6);
+  type Flown = ReturnType<typeof flight>;
+  const off = (q: Flown) => Math.abs(1 / (R + (q.apo?.altitude ?? Infinity)) - 1 / ra) * ra;
+  const alpha0 = alpha;
+  /** The burn `solve` finds, for the apoapsis as flown. */
+  const settle = (solve: (from: V3) => V3 | null): { x: V3; off: number } | null => {
+    alpha = alpha0;
+    let x = solve(plain);
+    if (!x) return null;
+    let f = flight(x, 0.8);
+    let step = 1;
+    for (let k = 0; k < 8 && off(f) > 0.002; k++) {
+      // (No apoapsis yet by then: too large an orbit, by an amount not known.)
+      const was = alpha;
+      alpha += step * (1 / a - 2 / (rp + R + (f.apo?.altitude ?? 2 * ra)));
+      const again = solve(x);
+      const g = again && flight(again, 0.8);
+      if (!again || !g || off(g) >= off(f)) {
+        // No nearer: half as far.
+        alpha = was;
+        step /= 2;
+        continue;
+      }
+      x = again;
+      f = g;
+    }
+    return { x, off: off(f) };
+  };
+  // Smallest a little before the closest approach or a little after it, which fly to different heights: each by itself.
+  const ways = [settle(least), settle((from) => { const x = reachIt(from); return x && (least(x) ?? x); })].filter((w) => w !== null);
+  if (!ways.length) return weak();
+  const good = ways.filter((w) => w.off <= 0.005);
+  const best = good.length ? good.reduce((p, q) => (Math.hypot(q.x[0], q.x[2]) < Math.hypot(p.x[0], p.x[2]) ? q : p)) : ways.reduce((p, q) => (q.off < p.off ? q : p));
+  const f = flight(best.x, 1.6);
   const { node, apo, per, crash, plan2: next } = f;
   const b = nodesOf(node.plan)[node.index];
   // (No turn flown: then it is the orbit asked for as far as the burn goes.)
