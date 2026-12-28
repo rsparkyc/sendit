@@ -11,9 +11,10 @@
  * core keeps at most CORE_MAX_CHUNKS chunks (least recently used outside the
  * current flight are evicted; they rebuild bit-identically).
  *
- * If the module or the asset does not load, or the core fails in a run, the
- * worker posts 'core-error' (the page shows it to the player) and answers every
- * run with an error: there is no other engine.
+ * If the module or the asset does not load, the worker posts 'core-error' (the
+ * page shows it to the player) and answers every run with an error: there is no
+ * other engine. If the core stops in a run, preview or band (core-trap.ts), only
+ * that one fails: a new instance flies what comes next (`heal`).
  *
  * Runs are processed newest-first: if several requests queued while one was
  * running, only the latest is flown.
@@ -140,6 +141,7 @@ async function pump(): Promise<void> {
         pendingBand = null;
         await runBand(job);
       }
+      await heal();
     }
   } finally {
     busy = false;
@@ -155,7 +157,7 @@ const yieldFast = () => new Promise<void>((r) => { yieldQueue.push(r); yieldChan
 
 /** Fly a drag preview a slice at a time, or say it cannot (the page then replays in full). */
 async function runPreview(job: PreviewJob): Promise<void> {
-  const engine = await core;
+  const engine = await ready();
   if (!(engine instanceof Error)) engine.setExact(exact);
   const base = lastFull;
   const b = job.plan.burns[job.burn];
@@ -200,7 +202,7 @@ async function runPreview(job: PreviewJob): Promise<void> {
 
 /** Fly the error band around the latest flight until something newer arrives (see the header). */
 async function runBand(job: NonNullable<typeof pendingBand>): Promise<void> {
-  const engine = await core;
+  const engine = await ready();
   if (engine instanceof Error || lastFull?.plan !== job.plan) return;
   const { plan, k, center, levels } = job;
   // The first burn whose error is not known: an open flown one, else the next to fire.
@@ -335,7 +337,7 @@ function fullPerStep(plan: MissionPlan): number {
 
 async function run(job: RunJob): Promise<void> {
   const def = missionById(job.missionId)?.def ?? null;
-  const engine = await core;
+  const engine = await ready();
   if (engine instanceof Error) {
     post({ type: 'error', id: job.id, message: engine.message });
     return;
@@ -343,12 +345,41 @@ async function run(job: RunJob): Promise<void> {
   try {
     await runCore(job, def, engine);
   } catch (e) {
-    // A trapped instance may be in any state: no more runs in it.
-    const message = `the physics engine (Rust core) failed: ${e instanceof Error ? e.message : String(e)}`;
-    core = Promise.resolve(new Error(message));
-    post({ type: 'core-error', message, missionId: job.missionId });
+    const message = engine.trapped?.message ?? `the physics engine (Rust core) failed: ${e instanceof Error ? e.message : String(e)}`;
+    await heal(job.missionId, message);
     post({ type: 'error', id: job.id, message });
   }
+}
+
+let healing: Promise<void> | null = null;
+/** The engine, once it is well. */
+const ready = async () => { await healing; return core; };
+/**
+ * After a trap: a new instance, and nothing of what the old one held (its latest flight's snapshots, the band to come).
+ * `failed`: say so of an error without a trap too.
+ */
+function heal(missionId?: string, failed: string | null = null): Promise<void> {
+  healing ??= (async () => {
+    const engine = await core;
+    if (engine instanceof Error) return;
+    const message = engine.trapped?.message ?? failed;
+    if (message === null) return;
+    if (engine.trapped) {
+      lastFull = null;
+      tracker = null;
+      pendingBand = null;
+      try {
+        await engine.recover();
+      } catch (e) {
+        const lost = `${message}; it could not be started again: ${e instanceof Error ? e.message : String(e)}`;
+        core = Promise.resolve(new Error(lost));
+        post({ type: 'core-error', message: lost, missionId });
+        return;
+      }
+    }
+    post({ type: 'core-error', message, missionId, recovered: true });
+  })().finally(() => { healing = null; });
+  return healing;
 }
 
 /** Chunk use order in the core, for eviction: most recent last. */
@@ -367,8 +398,8 @@ async function runCore(job: RunJob, def: MissionDefinition | null, engine: CoreE
       // A chunk the main thread seeded this worker with.
       const seeded = seeds.get(k);
       if (seeded) {
+        seeds.delete(k); // (first: should the core stop on it, the next run builds its own)
         engine.addChunk(k, seeded);
-        seeds.delete(k);
         continue;
       }
       const before = new Set(chunksPosted);
@@ -447,6 +478,7 @@ async function answerCut(id: number, t: number, until: number | null): Promise<v
   } catch (e) {
     console.warn('sendit cut:', e instanceof Error ? e.message : e);
   }
+  await heal();
   post({ type: 'cut', id, first: false, cut, ms: performance.now() - a }, cut ? [cut.coast.buffer] : []);
 }
 

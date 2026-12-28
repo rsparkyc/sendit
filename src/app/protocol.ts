@@ -8,8 +8,8 @@ export type ToWorker =
 
 export type FromWorker =
   | { type: 'chunk'; k: number; coeffs: Float64Array; ms: number }
-  /** The core failed (load or build): this worker builds nothing from now on. */
-  | { type: 'core-error'; message: string }
+  /** The core failed: this worker builds nothing from now on, unless `recovered` (it stopped, and there is a new one: core-trap.ts). */
+  | { type: 'core-error'; message: string; recovered?: boolean }
   /** Finished the build request for k. */
   | { type: 'done'; k: number }
   | { type: 'error'; message: string; k?: number };
@@ -75,8 +75,8 @@ export type FromReplay =
   | { type: 'band'; id: number; k: number; legs: import('./ahead').BandLeg[]; runs: number; ms: number; spread: import('./ahead').Spread; done: boolean }
   /** Drag preview `id` cannot resume (no full replay of the same plan before the burn): replay it in full. */
   | { type: 'preview-unavailable'; id: number }
-  /** The core failed (load or run): the worker cannot fly anything from now on (each run answers with an error). */
-  | { type: 'core-error'; message: string; missionId?: string };
+  /** The core failed: the worker cannot fly anything from now on (each run answers with an error), unless `recovered` (it stopped, and there is a new one: core-trap.ts). */
+  | { type: 'core-error'; message: string; missionId?: string; recovered?: boolean };
 
 // ---------------------------------------------------------------------------
 // Planner worker (planner-worker.ts): porkchop grids, departure burns, the
@@ -186,8 +186,8 @@ export interface LegOption {
 
 export type FromPlanner =
   | { type: 'ready' }
-  /** The core did not load: every job answers with an error. */
-  | { type: 'core-error'; message: string }
+  /** The core did not load: every job answers with an error; or, `recovered`, it stopped and there is a new one (core-trap.ts). */
+  | { type: 'core-error'; message: string; recovered?: boolean }
   /** After each job: propagations so far in this worker (all in the Rust core). */
   | { type: 'core-stats'; core: number }
   | { type: 'progress'; id: number; done: number; total: number; label: string }
