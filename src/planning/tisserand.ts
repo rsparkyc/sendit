@@ -134,26 +134,39 @@ export function arrivalLeast(o: Orbit, p: Orbit, mu: number, n = 24): Arrival | 
   return { least, near: a === p.rp ? at(a) : null, far: b === p.ra ? at(b) : null };
 }
 
-/** Where a curve (v-infinity w at one planet) meets another planet's circle of radius a at v-infinity w2: the orbits that reach both. */
-export function crossings(at: Meeting, w: number, crank: number, a: number, w2: number, mu: number): CurvePoint[] {
-  const off = (pump: number): number => {
-    const o = orbitAt(at, w, pump, crank, mu);
-    const v = o && arrivalLeast(o, { rp: a, ra: a }, mu, 0);
-    return v ? v.least - w2 : NaN;
-  };
-  const out: CurvePoint[] = [];
-  const N = 180;
-  for (let i = 0; i < N; i++) {
-    let [lo, hi] = [(Math.PI * i) / N, (Math.PI * (i + 1)) / N];
-    const below = off(lo) < 0;
-    // (NaN on either side: the orbit does not come that far, and the curve ends there with the least v-infinity it has.)
-    if (!((below && off(hi) >= 0) || (off(lo) >= 0 && off(hi) < 0))) continue;
-    for (let j = 0; j < 40; j++) {
-      const mid = (lo + hi) / 2;
-      if (off(mid) < 0 === below) lo = mid;
-      else hi = mid;
-    }
-    out.push({ pump: lo, ...orbitAt(at, w, lo, crank, mu)! });
-  }
-  return out;
+/**
+ * v-infinity at a planet on a circular orbit of radius a, in one plane with orbit `o` (Tisserand's relation), or null when the
+ * orbit does not come to it.
+ */
+export function vInfAt(o: Orbit, a: number, mu: number): number | null {
+  if (!(o.rp <= a && o.ra >= a)) return null;
+  const p = (2 * o.rp * o.ra) / (o.rp + o.ra);
+  return Math.sqrt(Math.max(0, (mu / a) * (3 - (2 * a) / (o.rp + o.ra) - 2 * Math.sqrt(p / a))));
+}
+
+/** The direction of that v-infinity: its pump angle. */
+export function pumpAt(o: Orbit, a: number, mu: number): number {
+  const vP = Math.sqrt(mu / a);
+  const w = vInfAt(o, a, mu) ?? NaN;
+  const v2 = mu * (2 / a - 2 / (o.rp + o.ra));
+  return Math.acos(Math.max(-1, Math.min(1, (v2 - vP * vP - w * w) / (2 * w * vP))));
+}
+
+/**
+ * The orbit that meets one planet (circular, radius a1) at v-infinity w1 and another (a2) at w2, or null when there is none:
+ * where two lines of the graph cross. Tisserand's relation is linear in 1/a and the root of the semi-latus rectum.
+ */
+export function orbitMeeting(a1: number, w1: number, a2: number, w2: number, mu: number): Orbit | null {
+  // a_i X + 2 Y / sqrt(a_i) = 3 - w_i^2 a_i / mu
+  const [k1, k2] = [3 - (w1 * w1 * a1) / mu, 3 - (w2 * w2 * a2) / mu];
+  const [q1, q2] = [2 / Math.sqrt(a1), 2 / Math.sqrt(a2)];
+  const det = a1 * q2 - a2 * q1;
+  const X = (k1 * q2 - k2 * q1) / det;
+  const Y = (a1 * k2 - a2 * k1) / det;
+  const e2 = 1 - Y * Y * X;
+  if (!(X > 0 && Y > 0 && e2 >= 0)) return null;
+  const e = Math.sqrt(e2);
+  const o = { rp: (1 - e) / X, ra: (1 + e) / X };
+  // (Both must be on the orbit's way, to rounding: two circles' lines can cross at a point only one of them can be met from.)
+  return o.rp <= Math.min(a1, a2) * (1 + 1e-9) && o.ra >= Math.max(a1, a2) * (1 - 1e-9) ? o : null;
 }
