@@ -1,18 +1,26 @@
 /**
- * "Where next?" in the Flyby chain tab: which orbits the next pass of a planet can give, and what each would mean for
- * the arrival (pass-map-view.ts draws it). It takes the top-down map's place while it is wanted, so it is in view while a plot's dot is
- * dragged and costs nobody else any room. Pointing along the line says what an orbit there is; a click on a return
- * adds that pass to the chain (chain-editor.ts).
+ * "Where next?" in the Flyby chain tab: every planet's lines of constant v∞ on one map of orbits (pass-map-view.ts draws it), and
+ * which orbits the next pass of a planet can give. It takes the top-down map's place while it is wanted, so it is in view while a plot's dot is
+ * dragged and costs nobody else any room; "Enlarge" gives it the results' and the plots' room too.
+ *
+ * Pointing anywhere says what the orbit there is and how fast it meets each planet. A click on a return or a planet of the
+ * pass's line adds that stop to the chain. A click anywhere else chooses the orbit, and the row below offers the legs it can be:
+ * "Plan this leg" puts that one in the chain and looks for dates that come closest to those v∞ (chain-editor.ts). At the
+ * first stop, before there is any flyby, the line is what the launch can give.
  */
 import { el, esc } from './dom';
 import { drawer, roomy, writer } from './chain-views';
-import { AU, heat, HEAT_N, mapAxes, mapFrame, passInfo, passMapSvg, passScene, pointed, slowest, type Heat, type MapAxes, type MapBody, type PassInfo, type PassMapData, type PassScene } from './pass-map-view';
-import type { ChainResult, Ratio } from './planning-layer';
+import { AU, distance, graph, graphSvg, isLarge, mapFrame, mapScale, meets, onMap, passInfo, passMapSvg, passScene, pointed, reachOf, type Graph, type MapBody, type Meet, type Pass, type PassInfo, type PassMapData, type PassScene, type Spot } from './pass-map-view';
+import { legChoices, type LegChoice } from './leg-choice';
+import type { Box } from './flyby-view';
+import { orbitPeriod, type ChainResult, type CurvePoint, type LegAim, type Orbit, type Ratio } from './planning-layer';
 import { DAY } from './time';
 import { fromCenter } from './units';
 
 const DEG = 180 / Math.PI;
 const km = (v: number) => (v / 1e3).toFixed(2);
+const km1 = (v: number) => (v / 1e3).toFixed(1);
+const days = (s: number) => `${Math.round(s / DAY).toLocaleString('en-US')} days`;
 
 export interface PassMapHost {
   muSun: number;
@@ -20,37 +28,54 @@ export interface PassMapHost {
   ratios: readonly Ratio[];
   /** Another pass of stop `stop`'s planet (0-based) after it, on this return, with the crank angle it arrives at. */
   add(stop: number, ratio: Ratio, crank: number): void;
+  /** Go to another planet from stop `stop`, before the stop after it now. */
+  go(stop: number, body: string): void;
+  /** Put a leg in the chain and find dates for its v∞. */
+  plan(leg: LegChoice, orbit: Orbit): void;
+  enlarge(on: boolean): void;
 }
+
+/** A leg planned from here: what was asked, and between which planets. */
+export interface Asked { aim: LegAim; orbit: Orbit }
 
 /** Texts as long as they get, one list a line, so that nothing under the map moves (chain-views.ts roomy). */
 const ROOM = [
-  ['Thick line: one pass of Mercury, v∞ 88.88 km/s', 'Next orbit 88.88 × 88.88 AU, period 888,888 days'],
-  ['White dots come back to Mercury: click to add one', '8:8, back at Mercury after 888,888 days', 'Not in step with Mercury: no return'],
-  ['Least v∞ at Mercury 88.88, more passes 88.88 km/s', 'v∞ at Mercury 88.88 km/s or more (perihelion 88.88)'],
-  ['Takes 88 passes of Mercury, not one', 'One pass at 88,888,888 km radius. Click to add it', 'This chain gets there at v∞ 88.88 km/s'],
+  ['Thick line: one pass of Mercury, v∞ 88.88 km/s', 'Leaving Mercury at v∞ 88.88 km/s, any direction', '88.88 × 88.88 AU, period 888,888 days'],
+  ['White dots come back, diamonds go on: click one', 'Diamonds are planets in reach: click one', 'v∞ Mercury 88.8, Venus 88.8, Earth 88.8, Mars 88.8 km/s, and 5 more', '8:8, back at Mercury after 888,888 days'],
+  ['Or click where two planets’ lines cross: that orbit goes between them', 'v∞ at Mercury 88.88 to 88.88 km/s, by orbit', 'Mercury gives v∞ 88.88 now, this needs 88.88: the dates before it will change', 'Asked v∞ 88.88 at Mercury, 88.88 at Mercury; found 88.88 and 88.88 km/s'],
+  ['One pass at 88,888,888 km radius. Click to add it', 'Click to add Mercury as stop 88', 'Off the map: Neptune, Uranus, Saturn, Jupiter', 'Click to choose this orbit'],
 ];
 const CAVEAT = 'Estimates without dates: the plots check them';
+const NOTHING = 'Choose an orbit on the map first';
+
+const same = (a: Spot | null, b: Spot | null): boolean => a === b || (!!a && !!b && ('pump' in a ? 'pump' in b && a.pump === b.pump : 'orbit' in b && a.orbit.rp === b.orbit.rp && a.orbit.ra === b.orbit.ra));
 
 export class PassMap {
-  private readonly canvas = el('canvas', { className: 'pl-where-heat', width: HEAT_N, height: HEAT_N });
+  private readonly lines = el('div', { className: 'pl-where-svg' });
   private readonly svg = el('div', { className: 'pl-where-svg' });
-  private readonly pic = el('div', { className: 'pl-where-pic', tabIndex: 0, role: 'slider', ariaLabel: 'Orbit after the pass: arrow keys move along the line, with Shift to the next return; Enter adds that return to the chain' }, this.canvas, this.svg);
+  private readonly pic = el('div', { className: 'pl-where-pic', tabIndex: 0, role: 'slider', ariaLabel: 'Orbit after the pass: arrow keys move along the line, with Shift to the next return or planet; Page Up and Page Down go to where two planets’ lines cross, and from there the arrow keys go anywhere; Enter adds the pass, or chooses the orbit' }, this.lines, this.svg);
   private readonly text = el('div', { className: 'pl-where-text' });
   private readonly note = el('div', { className: 'pl-map-note', role: 'status' });
   private readonly stopSel = el('select', { className: 'ui-input', title: 'Pass to look at' });
-  private readonly goalSel = el('select', { className: 'ui-input', title: 'Colors show the arrival at' });
+  private readonly legSel = el('select', { className: 'ui-input', title: 'Leg on the orbit chosen' });
+  private readonly planBtn = el('button', { className: 'ui-btn small', type: 'button', textContent: 'Plan this leg', title: 'Plan this leg: put it in the chain and find dates with these v∞' });
+  private readonly bigBtn = el('button', { className: 'ui-btn small', type: 'button', textContent: 'Enlarge', title: 'Enlarge the map' });
   readonly root: HTMLElement;
   private readonly paint = drawer(this.svg);
   private readonly write = writer(this.text);
   private chain: { ids: readonly string[]; result: ChainResult } | null = null;
-  /** The pass looked at (0-based stop); null: the last flyby. The planet chosen for the colors; null: the next other one. */
+  /** The stop left (0-based); null: the last flyby, or with none the first stop. */
   private stop: number | null = null;
-  private goal: string | null = null;
-  private shown: { d: PassMapData; s: PassScene; axes: MapAxes; heat: Heat } | null = null;
-  private heatOf = '';
-  private at: number | null = null;
+  private shown: { d: PassMapData; s: PassScene } | null = null;
+  private graph: { of: string; g: Graph } | null = null;
+  private drawn: { of: string; taken: Box[] } = { of: '', taken: [] };
+  private at: Spot | null = null;
+  private chosen: Extract<Spot, { orbit: Orbit }> | null = null;
+  private legs: LegChoice[] = [];
+  private asked: Asked | null = null;
   /** The chain has changed since what is drawn: its stop numbers may be another stop's, so nothing is taken from it. */
   private stale = false;
+  private big = false;
   private size = { w: 0, h: 0 };
 
   /** `back`: the button to the top-down map. */
@@ -58,8 +83,8 @@ export class PassMap {
     // (Its room from the start: the picture would change its size once it has been drawn.)
     this.say(['']);
     this.root = el('div', { className: 'pl-where', hidden: true },
-      el('div', { className: 'pl-where-head' }, el('label', {}, 'Pass at ', this.stopSel), el('label', {}, 'then to ', this.goalSel), back),
-      this.pic, this.text, this.note);
+      el('div', { className: 'pl-where-head' }, el('label', {}, 'Leaving ', this.stopSel), this.bigBtn, back),
+      this.pic, this.text, el('div', { className: 'pl-where-leg' }, this.legSel, this.planBtn), this.note);
     new ResizeObserver(([e]) => {
       this.size = { w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) };
       this.draw();
@@ -68,44 +93,56 @@ export class PassMap {
       this.look(Number(this.stopSel.value));
       this.refresh();
     };
-    this.goalSel.onchange = () => {
-      this.goal = this.goalSel.value;
-      this.refresh();
+    this.planBtn.onclick = () => this.plan();
+    this.bigBtn.onclick = () => {
+      this.big = !this.big;
+      this.bigBtn.textContent = this.big ? 'Smaller' : 'Enlarge';
+      this.bigBtn.title = this.big ? 'Make the map smaller again' : 'Enlarge the map';
+      this.host.enlarge(this.big);
     };
-    this.pic.addEventListener('pointermove', (e) => this.point(this.pumpAt(e)));
+    this.pic.addEventListener('pointermove', (e) => this.point(this.spotAt(e)));
     this.pic.addEventListener('pointerleave', () => this.point(null));
     this.pic.addEventListener('blur', () => this.point(null));
     this.pic.addEventListener('click', (e) => {
-      this.point(this.pumpAt(e));
+      this.point(this.spotAt(e));
       this.take();
     });
     this.pic.addEventListener('keydown', (e) => this.key(e));
+    this.offer();
   }
 
-  /** Look at the pass at a stop (0-based), toward the next other planet. */
+  /** Look at the pass at a stop (0-based). */
   look(stop: number | null): void {
     this.stop = stop;
-    this.goal = null;
     this.at = null;
+    this.choose(null);
+  }
+
+  /** What a leg planned here was asked to be, shown beside what the chain has; null: nothing. */
+  ask(asked: Asked | null): void {
+    this.asked = asked;
   }
 
   /** The chain is another one now; until `update` has it, the map takes no input. */
   expire(): void {
     this.stale = true;
+    this.planBtn.disabled = true;
   }
 
   /** The chain at the dates shown; null: not known (`why`), and what is drawn is an earlier one. */
   update(ids: readonly string[], result: ChainResult | null, why: string): void {
-    const none = ids.length < 3 ? 'Add a flyby between the first and the last stop to see where it can go' : '';
-    this.root.classList.toggle('waiting', !result || none !== '');
-    const said = none || (result ? '' : why);
+    this.root.classList.toggle('waiting', !result);
+    const said = result ? '' : why;
     if (this.note.textContent !== said) this.note.textContent = said;
     // The note lies over the readout: one or the other (its room stays).
     this.root.classList.toggle('noted', said !== '');
-    if (!result || none) return;
+    if (!result) return;
+    const other = this.chain?.ids.join() !== ids.join();
     this.chain = { ids, result };
     this.stale = false;
     this.refresh();
+    if (other) this.offer();
+    this.planBtn.disabled = !this.legs.length;
   }
 
   private body(id: string): MapBody {
@@ -118,39 +155,46 @@ export class PassMap {
     const last = ids.length - 2;
     if (this.stop !== null && this.stop > last) this.look(null);
     const stop = this.stop ?? last;
-    const here = ids[stop];
-    if (this.goal === here) this.goal = null;
-    const goal = this.goal ?? ids.slice(stop + 1).find((id) => id !== here) ?? ids.find((id) => id !== here) ?? this.host.bodies.find((b) => b.id !== here)!.id;
-    options(this.stopSel, ids.slice(1, -1).map((id, i) => [String(i + 1), `${i + 2}. ${this.body(id).name}`]), String(stop));
-    options(this.goalSel, this.host.bodies.filter((b) => b.id !== here).map((b) => [b.id, b.name]), goal);
-    const d: PassMapData = { stops: ids.map((id) => this.body(id)), result, muSun: this.host.muSun, stop, goal: this.body(goal), ratios: this.host.ratios };
-    const of = `${[...new Set(ids)].sort().join()},${ids.slice(0, -1).includes(ids[ids.length - 1])},${goal}`;
-    let { axes, heat: h } = this.shown ?? {};
-    if (of !== this.heatOf || !axes || !h) {
-      this.heatOf = of;
-      axes = mapAxes(d.stops, d.goal);
-      h = heat(axes, d.goal.orbit, d.muSun);
-      const img = new ImageData(HEAT_N, HEAT_N);
-      // (The canvas has its first row at the top.)
-      for (let j = 0; j < HEAT_N; j++) img.data.set(h.rgba.subarray(4 * j * HEAT_N, 4 * (j + 1) * HEAT_N), 4 * (HEAT_N - 1 - j) * HEAT_N);
-      this.canvas.getContext('2d')!.putImageData(img, 0, 0);
-    }
-    this.shown = { d, s: passScene(d), axes, heat: h };
+    options(this.stopSel, ids.slice(0, -1).map((id, i) => [String(i), `${i + 1}. ${this.body(id).name}`]), String(stop));
+    const d: PassMapData = { stops: ids.map((id) => this.body(id)), result, muSun: this.host.muSun, stop, ratios: this.host.ratios, bodies: this.host.bodies };
+    this.shown = { d, s: passScene(d) };
     this.draw();
+  }
+
+  /** The planets' lines and where they cross, for the map's size. */
+  private graphNow(): Graph {
+    const f = mapFrame(this.size.w, this.size.h);
+    const of = String(isLarge(f));
+    if (this.graph?.of !== of) this.graph = { of, g: graph(this.host.bodies, this.host.muSun, f) };
+    return this.graph.g;
+  }
+
+  /** The planets whose lines are clear: those of the chain, and those the pass (or launch) looked at can go to. */
+  private strong(): Set<string> {
+    const { d, s } = this.shown!;
+    return new Set([...d.stops.map((b) => b.id), ...(s.pass?.targets ?? []).filter((t) => t.passes === 1).map((t) => t.id), ...(this.chosen?.ids ?? [])]);
   }
 
   private draw(): void {
     const { w, h } = this.size;
     if (!this.shown || w < 80 || h < 60) return;
-    const { d, s, axes, heat: colors } = this.shown;
+    const { d, s } = this.shown;
     const f = mapFrame(w, h);
-    Object.assign(this.canvas.style, { left: `${f.l}px`, top: `${f.t}px`, width: `${f.r - f.l}px`, height: `${f.b - f.t}px` });
+    const strong = this.strong();
+    const of = [w, h, ...[...strong].sort()].join();
+    if (this.drawn.of !== of) {
+      const { svg, taken } = graphSvg(this.graphNow(), f, strong);
+      this.lines.innerHTML = svg;
+      this.drawn = { of, taken };
+    }
     const here = d.stops[d.stop].name;
-    this.paint(passMapSvg(s, d, f, axes, colors, this.at, `Orbits a pass of ${esc(here)} can give, colored by the slowest arrival at ${esc(d.goal.name)}`));
-    const info = s.pass && this.at !== null ? passInfo(s.pass, this.at, d.goal.orbit, d.muSun) : null;
-    const lines = info ? this.about(info) : this.overview();
+    const { at } = this;
+    this.paint(passMapSvg(s, d, f, at, this.chosen?.orbit ?? this.asked?.orbit ?? null, `Orbits by their closest and farthest from the Sun, with each planet’s lines of equal v∞, and those ${s.pass?.launch ? 'a launch from' : 'a pass of'} ${esc(here)} can give`, this.drawn.taken));
+    const info = s.pass && at && 'pump' in at ? passInfo(s.pass, at.pump, d.muSun) : null;
+    const orbit = at && 'orbit' in at ? at.orbit : !at ? this.chosen?.orbit : null;
+    const lines = info ? this.about(info) : orbit ? this.anywhere(orbit) : this.overview();
     this.say(lines);
-    const deg = Math.round((this.at ?? s.pass?.pump ?? 0) * DEG);
+    const deg = Math.round((at && 'pump' in at ? at.pump : s.pass?.pump ?? 0) * DEG);
     this.pic.ariaValueMin = '0';
     this.pic.ariaValueMax = '180';
     this.pic.ariaValueNow = String(deg);
@@ -161,89 +205,229 @@ export class PassMap {
     this.write(`${roomy(ROOM, lines.map((t, i) => `<div${i === 0 ? ' class="pl-where-first"' : ''}>${esc(t)}</div>`).join(''))}<div class="pl-where-caveat">${CAVEAT}</div>`);
   }
 
-  /** What the map shows, and the answer in short. */
+  /** What the map shows, and what was asked of the chain and came of it. */
   private overview(): string[] {
     const { d, s } = this.shown!;
     const here = d.stops[d.stop].name;
-    if (!s.pass) return ['A leg next to this flyby has no solution: move its dates first.'];
-    const [one, more] = [slowest(s.pass.near, d.goal.orbit, d.muSun), slowest(s.pass.all, d.goal.orbit, d.muSun)];
-    const after = d.stops.findIndex((b, i) => i > d.stop && b.id === d.goal.id);
-    const now = after < 0 ? NaN : after === d.stops.length - 1 ? d.result.arrivalVInf : d.result.flybys[after - 1].vInfInMag;
-    const name = d.goal.name;
+    if (!s.pass) return [d.stop === 0 ? 'The first leg has no solution: move its dates first.' : 'A leg next to this flyby has no solution: move its dates first.'];
+    const off = s.pass.targets.filter((t) => t.passes === 1 && !onMap(t)).map((t) => t.name).slice(0, 4);
     return [
-      `Thick line: one pass of ${here}, v∞ ${km(s.pass.w)} km/s`,
-      `White dots come back to ${here}: click to add one`,
-      more === null ? `No pass at this v∞ gets as far as ${name}` : one === null ? `One pass does not get to ${name}; more do, at v∞ ${km(more)}`
-        : one - more < 5 ? `Least v∞ at ${name} ${km(one)} km/s` : `Least v∞ at ${name} ${km(one)}, more passes ${km(more)} km/s`,
-      ...(Number.isFinite(now) ? [`This chain gets there at v∞ ${km(now)} km/s`] : []),
+      s.pass.launch ? `Leaving ${here} at v∞ ${km(s.pass.w)} km/s, any direction` : `Thick line: one pass of ${here}, v∞ ${km(s.pass.w)} km/s`,
+      ...this.clicks(s.pass),
+      this.askedText() ?? 'Or click where two planets’ lines cross: that orbit goes between them',
+      ...(off.length ? [`Off the map: ${off.join(', ')}`] : []),
     ];
   }
 
-  /** The orbit pointed at. */
-  private about({ orbit, period, mark, passes, rp, arrival }: PassInfo): string[] {
+  /** The leg planned here: asked against found. */
+  private askedText(): string | null {
     const { d } = this.shown!;
+    const { aim } = this.asked ?? {};
+    if (!aim || !d.stops[aim.leg + 1]) return null;
+    const [out, into] = legSpeeds(d.result, aim.leg);
+    return `Asked v∞ ${km(aim.out)} at ${d.stops[aim.leg].name}, ${km(aim.in)} at ${d.stops[aim.leg + 1].name}; found ${km(out)} and ${km(into)} km/s`;
+  }
+
+  /** What there is to click on the map as it is. */
+  private clicks(p: Pass): string[] {
+    const on = (t: CurvePoint) => onMap(t);
+    const [dots, diamonds] = [p.marks.some(on), p.targets.some(on)];
+    if (p.launch) return diamonds ? ['Diamonds are planets in reach: click one'] : [];
+    return dots && diamonds ? ['White dots come back, diamonds go on: click one'] : dots ? ['White dots come back: click one'] : diamonds ? ['Diamonds are planets in reach: click one'] : [];
+  }
+
+  /** The v∞ at the planets an orbit meets, those of the chain first. */
+  private speeds(met: readonly Meet[]): string {
+    if (!met.length) return 'Meets no planet';
+    const { d } = this.shown!;
+    const ids: readonly string[] = this.chosen?.ids ?? [];
+    const rank = (m: Meet) => (ids.includes(m.id) ? 0 : d.stops.some((b) => b.id === m.id) ? 1 : 2);
+    const first = [...met].sort((a, b) => rank(a) - rank(b)).slice(0, 4);
+    const text = met.filter((m) => first.includes(m)).map((m) => `${m.name} ${km1(m.w)}`).join(', ');
+    return `v∞ ${text} km/s${met.length > 4 ? `, and ${met.length - 4} more` : ''}`;
+  }
+
+  /** Any orbit of the map: what it is, how fast it meets the planets, and whether the pass looked at gives it. */
+  private anywhere(o: Orbit): string[] {
+    const { d, s } = this.shown!;
     const here = d.stops[d.stop];
-    const goal = d.goal.name;
-    const days = (s: number) => `${Math.round(s / DAY).toLocaleString('en-US')} days`;
-    const far = arrival && (arrival.far !== null && arrival.far - arrival.least > 50 ? [arrival.far, 'aphelion'] as const : arrival.near !== null && arrival.near - arrival.least > 50 ? [arrival.near, 'perihelion'] as const : null);
+    const met = meets(o, d.bodies, d.muSun);
+    const m = met.find((x) => x.id === here.id);
+    let reach = met.length < 2 ? 'It goes between no two planets' : `Does not meet ${here.name}: a leg between two other planets`;
+    if (m && s.pass) {
+      const { need, passes } = reachOf(s.pass, m, o, d.muSun);
+      reach = passes === null ? `${here.name} gives v∞ ${km(s.pass.w)} now, this needs ${km(need)}: ${s.pass.launch ? 'the launch will change' : 'the dates before it will change'}`
+        : s.pass.launch ? 'The launch can leave this way' : passes > 1 ? `Takes ${passes} passes of ${here.name}, not one` : `One pass of ${here.name} is enough`;
+    }
     return [
-      `Next orbit ${(orbit.rp / AU).toFixed(2)} × ${(orbit.ra / AU).toFixed(2)} AU, period ${days(period)}`,
-      mark ? `${mark.m}:${mark.n}, back at ${here.name} after ${days(period * mark.n)}` : `Not in step with ${here.name}: no return`,
-      arrival ? `v∞ at ${goal} ${km(arrival.least)} km/s or more${far ? ` (${far[1]} ${km(far[0])})` : ''}` : `Does not come as far as ${goal}`,
-      passes > 1 ? `Takes ${passes} passes of ${here.name}, not one`
-        : `One pass${rp > 1e9 ? ', very far out' : ` at ${fromCenter(rp, here.id)}`}${mark ? '. Click to add it' : ''}`,
+      `${(o.rp / AU).toFixed(2)} × ${(o.ra / AU).toFixed(2)} AU, period ${days(orbitPeriod(o, d.muSun))}`,
+      this.speeds(met), reach,
+      ...(this.at && met.length > 1 ? ['Click to choose this orbit'] : []),
+    ];
+  }
+
+  /** An orbit of the pass's line. */
+  private about({ orbit, period, mark, target, passes, rp }: PassInfo): string[] {
+    const { d, s } = this.shown!;
+    const here = d.stops[d.stop];
+    const first = `${(orbit.rp / AU).toFixed(2)} × ${(orbit.ra / AU).toFixed(2)} AU, period ${days(period)}`;
+    const { launch } = s.pass!;
+    if (target) {
+      return [
+        first,
+        launch ? `v∞ at ${target.name} ${km(target.w)} km/s or more` : `v∞ at ${target.name} ${km(target.w)} to ${km(target.fastest)} km/s, by orbit`,
+        launch ? 'The launch can leave this way' : target.passes > 1 ? `Takes ${target.passes} passes of ${here.name}, not one` : `One pass of ${here.name} is enough`,
+        d.stops[d.stop + 1].id === target.id ? `${target.name} is the next stop already` : target.passes > 1 ? 'Come back first: a white dot' : `Click to add ${target.name} as stop ${d.stop + 2}`,
+      ];
+    }
+    const met = meets(orbit, d.bodies, d.muSun);
+    return [
+      first,
+      mark ? `${mark.m}:${mark.n}, back at ${here.name} after ${days(period * mark.n)}` : this.speeds(met),
+      passes > 1 ? `Takes ${passes} passes of ${here.name}, not one` : launch ? 'The launch can leave this way' : `One pass${rp > 1e9 ? ', very far out' : ` at ${fromCenter(rp, here.id)}`}${mark ? '. Click to add it' : ''}`,
+      ...(!mark && met.length > 1 ? ['Click to choose this orbit'] : []),
     ];
   }
 
   // -- Pointing ----------------------------------------------------------------------
 
-  private pumpAt(e: MouseEvent): number | null {
-    const s = this.shown;
-    if (!s?.s.pass || this.stale || this.root.classList.contains('waiting')) return null;
-    const b = this.pic.getBoundingClientRect();
-    return pointed(s.s.pass, mapFrame(this.size.w, this.size.h), s.axes, e.clientX - b.left, e.clientY - b.top);
+  private get closed(): boolean {
+    return this.stale || this.root.classList.contains('waiting');
   }
 
-  private point(at: number | null): void {
-    if (at === this.at) return;
+  /** Where the pointer was last. */
+  private was: [number, number] | null = null;
+
+  private spotAt(e: MouseEvent): Spot | null {
+    if (!this.shown || this.closed) return null;
+    // A click comes in whole pixels, a move does not: a click is where the pointer was, so that it takes what was said there.
+    if (e.type !== 'click' || !this.was || Math.hypot(e.clientX - this.was[0], e.clientY - this.was[1]) > 1.5) this.was = [e.clientX, e.clientY];
+    const b = this.pic.getBoundingClientRect();
+    return pointed(this.shown.s.pass, this.graphNow(), mapFrame(this.size.w, this.size.h), this.was[0] - b.left, this.was[1] - b.top);
+  }
+
+  private point(at: Spot | null): void {
+    if (same(at, this.at)) return;
     this.at = at;
     const mark = this.mark();
-    this.pic.classList.toggle('can', !!mark && mark.passes === 1);
+    this.pic.classList.toggle('can', !!at && (mark ? mark.passes === 1 : 'orbit' in at || !!this.next() || !this.targetAt()));
     this.draw();
   }
 
   private mark() {
-    return this.at === null ? null : this.shown?.s.pass?.marks.find((m) => m.pump === this.at) ?? null;
+    const { at } = this;
+    return at && 'pump' in at ? this.shown?.s.pass?.marks.find((m) => m.pump === at.pump) ?? null : null;
+  }
+
+  private targetAt() {
+    const { at } = this;
+    return at && 'pump' in at ? this.shown?.s.pass?.targets.find((t) => t.pump === at.pump) ?? null : null;
+  }
+
+  /** The planet pointed at, if it can be the next stop. */
+  private next() {
+    const t = this.targetAt();
+    const { d } = this.shown ?? {};
+    return t && t.passes === 1 && d!.stops[d!.stop + 1].id !== t.id ? t : null;
   }
 
   private take(): void {
-    const m = this.mark();
-    if (!m || m.passes > 1 || this.stale || this.root.classList.contains('waiting')) return;
-    const { d, s } = this.shown!;
+    const { d, s } = this.shown ?? {};
+    const { at } = this;
+    if (this.closed || !d || !s || !at) return;
+    const [m, to] = [this.mark(), this.next()];
+    if (to || m) {
+      if (!to && m!.passes !== 1) return;
+      this.at = null;
+      this.pic.classList.remove('can');
+      if (to) this.host.go(d.stop, to.id);
+      else this.host.add(d.stop, { m: m!.m, n: m!.n }, s.pass!.crank);
+      return;
+    }
+    if (this.targetAt()) return;
+    if ('orbit' in at) this.choose(at);
+    else {
+      const i = passInfo(s.pass!, at.pump, d.muSun);
+      if (i) this.choose({ orbit: i.orbit });
+    }
+    this.draw();
+  }
+
+  /** Choose an orbit (null: none), and offer the legs it can be. */
+  private choose(to: Extract<Spot, { orbit: Orbit }> | null): void {
+    this.chosen = to;
+    this.offer();
+  }
+
+  private offer(): void {
+    const { d } = this.shown ?? {};
+    const orbit = this.chosen?.orbit;
+    this.legs = d && orbit && this.chain ? legChoices(this.chain.ids, d.stop, meets(orbit, d.bodies, d.muSun), this.chosen!.ids ?? null, (id) => ({ name: this.body(id).name, a: distance(this.body(id)) })) : [];
+    const none = orbit ? 'This orbit goes between no two planets' : NOTHING;
+    options(this.legSel, this.legs.length ? this.legs.map((l, i) => [String(i), l.text]) : [['', none]], this.legs.length ? '0' : '');
+    this.legSel.disabled = !this.legs.length;
+    this.planBtn.disabled = this.stale || !this.legs.length;
+  }
+
+  private plan(): void {
+    const leg = this.legs[Number(this.legSel.value)];
+    if (!leg || this.closed) return;
+    const { orbit } = this.chosen!;
     this.at = null;
-    this.pic.classList.remove('can');
-    this.host.add(d.stop, { m: m.m, n: m.n }, s.pass!.crank);
+    this.choose(null);
+    this.host.plan(leg, orbit);
   }
 
   private key(e: KeyboardEvent): void {
-    const p = this.shown?.s.pass;
-    if (!p || this.stale || e.ctrlKey || e.metaKey || e.altKey) return;
+    const { s, d } = this.shown ?? {};
+    if (!s || !d || this.stale || e.ctrlKey || e.metaKey || e.altKey) return;
     // (Up the line, to a larger orbit, is a smaller pump angle.)
     const way = { ArrowRight: -1, ArrowUp: -1, ArrowLeft: 1, ArrowDown: 1 }[e.key];
-    if (!way && e.key !== 'Enter') return;
+    const page = { PageDown: 1, PageUp: -1 }[e.key];
+    if (!way && !page && e.key !== 'Enter') return;
     e.preventDefault();
     e.stopPropagation();
-    if (!way) return this.take();
-    const from = this.at ?? p.pump;
+    if (page) return this.nextCross(page);
+    if (!way) {
+      // Enter on the orbit chosen plans it.
+      if (this.chosen && this.at && 'orbit' in this.at && same(this.at, this.chosen)) return this.plan();
+      return this.take();
+    }
+    if (this.at && 'orbit' in this.at) {
+      const { x, y, orbit } = mapScale(mapFrame(this.size.w, this.size.h));
+      const k = e.shiftKey ? 10 : 2;
+      const o = orbit(x(this.at.orbit.rp) + (e.key === 'ArrowRight' ? k : e.key === 'ArrowLeft' ? -k : 0), y(this.at.orbit.ra) + (e.key === 'ArrowDown' ? k : e.key === 'ArrowUp' ? -k : 0));
+      if (o) this.point({ orbit: o });
+      return;
+    }
+    const p = s.pass;
+    if (!p) return;
+    const from = this.at?.pump ?? p.pump;
     if (e.shiftKey) {
-      const next = p.marks.filter((m) => way * (m.pump - from) > 1e-9).sort((a, b) => way * (a.pump - b.pump))[0];
-      if (next) this.point(next.pump);
+      const next = [...p.marks, ...p.targets.filter(onMap)].filter((m) => way * (m.pump - from) > 1e-9).sort((a, b) => way * (a.pump - b.pump))[0];
+      if (next) this.point({ pump: next.pump });
     } else {
       const { pump: lo } = p.all[0], { pump: hi } = p.all[p.all.length - 1];
-      this.point(Math.max(lo, Math.min(hi, from + way / DEG)));
+      this.point({ pump: Math.max(lo, Math.min(hi, from + way / DEG)) });
     }
   }
+
+  /** To the next place where two planets' lines cross, of the planets whose lines are clear, the planet left first. */
+  private nextCross(way: number): void {
+    const { d } = this.shown!;
+    const strong = this.strong();
+    const here = d.stops[d.stop].id;
+    const all = this.graphNow().crosses.filter((c) => c.ids.every((id) => strong.has(id)));
+    all.sort((a, b) => Number(b.ids.includes(here)) - Number(a.ids.includes(here)));
+    if (!all.length) return;
+    const i = all.findIndex((c) => same(this.at, { orbit: c.orbit }));
+    const { orbit, ids } = all[i < 0 ? (way > 0 ? 0 : all.length - 1) : (i + way + all.length) % all.length];
+    this.point({ orbit, ids });
+  }
 }
+
+/** v∞ at the two ends of leg `leg` (0-based), m/s. */
+export const legSpeeds = (r: ChainResult, leg: number): [number, number] => [leg === 0 ? Math.sqrt(r.c3) : r.flybys[leg - 1].vInfOutMag, leg === r.legs.length - 1 ? r.arrivalVInf : r.flybys[leg].vInfInMag];
 
 /** A picker's choices and the one chosen, touched only where they changed (it may be open). */
 function options(sel: HTMLSelectElement, all: readonly (readonly [string, string])[], value: string): void {

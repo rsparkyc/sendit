@@ -155,11 +155,13 @@
 .pl-budget-out { min-width: 5.5em; font-variant-numeric: tabular-nums; color: var(--text); }
 .pl-slider-row { display: flex; gap: var(--sp-2); align-items: center; }
 .pl-range { flex: 1; min-height: 20px; padding: 0; background: none; border: 0; accent-color: var(--text-2); touch-action: none; }
-.pl-chain-sum { font-variant-numeric: tabular-nums; color: var(--text-2); }
-.pl-chain-sum b { font-size: var(--fs-strong); font-weight: 600; color: var(--text); }
+/* (One line of one height, whatever it says: it changes while a dot is dragged.) */
+.pl-chain-sum { height: calc(var(--fs-strong) * 1.6); line-height: calc(var(--fs-strong) * 1.6); font-variant-numeric: tabular-nums; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-chain-sum b { line-height: 1; font-size: var(--fs-strong); font-weight: 600; color: var(--text); }
 .pl-chain-sum b.bad { font-size: inherit; }
-/* (Scrolls by itself: the buttons below it stay in view.) */
-.pl-apply-out { display: grid; align-content: start; gap: 6px; max-height: 150px; overflow: hidden auto; scrollbar-width: thin; }
+/* "Use this chain": how it ended, all of it in view, and the legs, which scroll by themselves: the buttons below stay in view. */
+.pl-apply-out { display: grid; align-content: start; gap: 6px; }
+.pl-apply-rest { display: grid; align-content: start; gap: 6px; max-height: clamp(40px, 100cqh - 245px, 110px); overflow: hidden auto; scrollbar-width: thin; }
 /* One porkchop per leg and what its marks mean. */
 .pl-plot-key { display: flex; flex-wrap: wrap; gap: 2px var(--sp-3); align-items: center; font-size: var(--fs-small); color: var(--text-2); }
 .pl-ramp { display: inline-block; width: 90px; height: 9px; margin: 0 6px; vertical-align: -1px; border-radius: 2px; background: linear-gradient(90deg, #440154, #472c7a, #3b518b, #2c718e, #21908d, #27ad81, #5cc863, #aadc32, #fde725); }
@@ -207,6 +209,9 @@
 .pl-flyby-svg { display: block; width: 100%; height: auto; }
 /* The whole chain from above, over the part that scrolls. It gives way until a whole plot (the smallest: 250 px) fits under it. */
 .pl-chain { container-type: size; }
+/* (In a low window the report of "Use this chain" and the buttons come before what is above them; the last search's words make room for it.) */
+.pl-chain > .pl-foot { max-height: calc(100% - 20px); }
+.pl-apply-out:not(:empty) ~ .pl-chain-status { display: none; }
 .pl-chain-main { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .pl-strip { flex: 0 0 clamp(120px, min(35cqh, 100% - 252px), 340px); min-height: 0; display: flex; border-bottom: 1px solid var(--edge); }
 .pl-map { position: relative; flex: 1 1 0; background: #0b0f18; }
@@ -214,23 +219,41 @@
 .pl-map-pic > svg { display: block; }
 .pl-map-note { position: absolute; inset: auto 0 var(--sp-2); text-align: center; font-size: var(--fs-small); color: var(--text); }
 /* Where the next pass can go (pass-map.ts), in the map's place, taller and just as wide, so that the results beside it stay as they are: a picture, and under it room for its longest texts. */
-.pl-where-btn { position: absolute; right: 5px; bottom: 5px; }
-.pl-map[hidden], .pl-where[hidden] { display: none; }
-.pl-strip.where, .beside .pl-strip.where { flex-basis: clamp(120px, min(52cqh, 100% - 252px), 440px); }
-.pl-where { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: thin; background: #0b0f18; }
-.beside .pl-where { contain: strict; flex: none; width: calc(clamp(240px, min(35cqh, 100cqw - 712px), 340px) - 1px); border-right: 1px solid var(--edge); }
-.pl-where-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); padding: 4px 6px; font-size: var(--fs-small); color: var(--text-2); }
-.pl-where-head > label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-.pl-where-head > .ui-btn { margin-left: auto; }
+.pl-map-btns { position: absolute; right: 5px; bottom: 5px; display: flex; gap: 4px; }
+.pl-map-btns > .ui-btn { white-space: nowrap; }
+.pl-map[hidden], .pl-where[hidden], .pl-routes[hidden] { display: none; }
+.pl-strip.where, .beside .pl-strip.where { flex-basis: clamp(120px, min(66cqh, 100% - 170px), 480px); }
+/* Enlarged, it has all there is above the footer. */
+.pl-strip.where.big, .beside .pl-strip.where.big { flex: 1 0 100%; border-bottom: 0; }
+.pl-strip.where.big > .pl-chain-result { display: none; }
+.pl-strip.where.big ~ .pl-scroll { visibility: hidden; }
+.pl-where, .pl-routes { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: thin; background: #0b0f18; }
+.beside :is(.pl-where, .pl-routes) { contain: strict; flex: none; width: calc(clamp(240px, min(35cqh, 100cqw - 712px), 340px) - 1px); border-right: 1px solid var(--edge); }
+.beside .pl-strip.big > .pl-where { flex: 1 1 0; width: auto; border-right: 0; }
+.pl-where-head, .pl-routes-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); padding: 4px 6px; font-size: var(--fs-small); color: var(--text-2); }
+:is(.pl-where-head, .pl-routes-head) > label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+:is(.pl-where-head, .pl-routes-head) > .ui-btn { margin-left: auto; }
 .pl-where-pic { position: relative; flex: 1 1 0; min-height: 130px; outline-offset: -2px; }
 .pl-where-pic.can { cursor: pointer; }
 .pl-where-svg { position: absolute; inset: 0; }
 .pl-where-svg > svg { display: block; }
-.pl-where-heat { position: absolute; }
 .pl-where-text { flex: none; padding: 2px 6px 4px; font-size: var(--fs-small); line-height: 1.35; font-variant-numeric: tabular-nums; color: var(--text); }
 .pl-where-first, .pl-where-text .pl-room > :first-child > :first-child { font-weight: 600; }
 .pl-where.noted > .pl-where-text { visibility: hidden; }
 .pl-where-caveat { color: var(--text-2); }
+/* The legs that the orbit chosen can be. */
+.pl-where-leg { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 0 6px 6px; font-size: var(--fs-small); }
+.pl-where-leg > .ui-btn { white-space: nowrap; }
+/* Suggested routes (route-list.ts), in the same place. */
+.pl-routes-from { flex: none; white-space: pre; }
+.pl-routes-head > label { white-space: pre; }
+.pl-routes-head input { width: 4.5em; }
+.pl-routes-head > .pl-routes-c3 { margin-left: -4px; }
+.pl-routes-caveat, .pl-routes-said { flex: none; padding: 2px 6px; font-size: var(--fs-small); line-height: 1.35; color: var(--text-2); }
+.pl-routes-said { color: var(--text); }
+.pl-routes-list { display: flex; flex-direction: column; gap: 3px; padding: 2px 6px 6px; }
+.pl-route-row { display: flex; flex-wrap: wrap; align-content: center; justify-content: space-between; gap: 0 var(--sp-3); padding: 3px 8px; text-align: left; font-size: var(--fs-small); font-variant-numeric: tabular-nums; white-space: normal; }
+.pl-route-row > span { color: var(--text-2); }
 /* Of earlier dates: the ones now shown are still being loaded. (Not for a moment only.) */
 .pl-map-pic, .pl-where-pic, .pl-where-text, .pl-pass-pic, .pl-result-body, .pl-flyby-card > .ui-fold { transition: opacity 0.15s; }
 .waiting > :is(.pl-map-pic, .pl-where-pic, .pl-where-text, .pl-pass-pic, .ui-fold, .pl-result-body) { opacity: 0.35; transition-delay: 0.1s; }
@@ -251,6 +274,8 @@
 .pl-root svg .lbl { fill: #cfd6e4; font: 11px var(--mono, monospace); paint-order: stroke; stroke: #0b0f18; stroke-width: 3px; stroke-linejoin: round; }
 .pl-root svg .lbl.leg { fill: #fff; }
 .pl-root svg .lbl.dim { fill: #8b93a5; }
+.pl-root svg .lbl.pl-level { font-size: 10px; }
+.pl-root svg .lbl.faint { opacity: 0.55; }
 .pl-root svg.pl-flyby-svg .lbl { font-size: 8.5px; }
 /* Beside the plot from the default width on, so that a pass is in view while a dot is dragged; the plot makes room for it. */
 @container (min-width: 440px) {

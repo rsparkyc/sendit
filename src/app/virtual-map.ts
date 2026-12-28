@@ -254,7 +254,7 @@ export class VirtualOrbitMap {
 
   /** A control of its numbers is held down, or dragged: one step to take back. */
   gesture(open: boolean): void {
-    if (open) this.history.beginGesture();
+    if (open) this.history.beginGesture(performance.now());
     else this.history.endGesture();
   }
 

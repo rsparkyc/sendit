@@ -223,7 +223,7 @@ export function withLaunchRule(entry: MissionEntry | undefined, plan: MissionPla
 }
 
 /** Free start: a state relative to `center` at `epoch`. */
-export function withStateStart(plan: MissionPlan, center: string, epoch: number, state: number[]): MissionPlan {
+export function withStateStart(plan: MissionPlan, center: string, epoch: number, state: readonly number[]): MissionPlan {
   return { ...plan, epoch, start: { kind: 'state', center, state } };
 }
 

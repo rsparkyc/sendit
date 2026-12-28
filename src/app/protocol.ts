@@ -136,6 +136,19 @@ export type ToPlanner =
   | { type: 'departure'; id: number; plan: import('./mission-layer').MissionPlan; departure: string; vInf: number[]; tDep: number; tArr: number }
   | { type: 'correct'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number; target: FlybyTarget }
   /**
+   * A leg of a flyby chain after a flyby at tFlyby (s TDB): the correction burn that takes the least, over its time and
+   * the arrival's (leg-solver.ts). target.tArr and vInf (m/s, about the body): the chain's arrival. nextStop: the date of
+   * the stop after it, if there is one. The burn comes last in the plan. from, altitude: the
+   * flyby's body, and how high it passes, m; burnAtFlyby: the burn the chain has there, m/s.
+   */
+  | { type: 'leg'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; tFlyby: number; from: string; altitude: number; burnAtFlyby: number; target: FlybyTarget & { tArr: number }; vInf: number[]; nextStop: number | null }
+  /**
+   * A departure that the stage at burn `burn` cannot complete (the burn asks more than it has): that stage burns out and is
+   * dropped, and the next one finishes, worked out together toward the first stop. `leave`: the chain's v-infinity at the
+   * departure, m/s. The rest as for 'leg'.
+   */
+  | { type: 'split'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number; leave: number[]; target: FlybyTarget & { tArr: number }; vInf: number[]; nextStop: number | null }
+  /**
    * The next correction (#207): one burn toward the encounter with target.body, from the best estimate of the flight.
    * `now`: the game clock. `at`: when (the burn's middle; null: as soon as possible). `replace`: a burn ahead that it
    * takes the place of. `nextStop`: the planned time (s TDB) at the stop after this one, if there is one: arriving on time
@@ -145,9 +158,12 @@ export type ToPlanner =
   /**
    * legs: per leg way round, revolutions and branch, or a resonant return (planning/flyby.ts LegSpec). tofWindows: a
    * date search (windowDays) bounds each leg's flight time by tofWindows instead of a date window. arrivalOrbit: what
-   * happens at the last stop (default: a flyby).
+   * happens at the last stop (default: a flyby). search: look for dates in these ranges instead (planning/chain-search.ts); the
+   * answer has the legs with the crank angles found.
    */
-  | { type: 'chain'; id: number; seq: string[]; times: number[]; windowDays: number | null; legs?: import('./planning-layer').LegSpec[]; tofWindows?: [number, number][]; arrivalOrbit?: import('./planning-layer').ArrivalOrbit }
+  | { type: 'chain'; id: number; seq: string[]; times: number[]; windowDays: number | null; legs?: import('./planning-layer').LegSpec[]; tofWindows?: [number, number][]; arrivalOrbit?: import('./planning-layer').ArrivalOrbit; search?: Omit<import('./planning-layer').DateSearch, 'range'> }
+  /** Planet sequences on the Tisserand graph, without dates (planning/routes.ts). */
+  | { type: 'routes'; id: number; planets: import('./planning-layer').RoutePlanet[]; query: import('./planning-layer').RouteQuery }
   /** A capture burn at the closest approach to `body` near tPeri (s TDB), the plan's last burn, into an orbit of these altitudes, m. */
   | { type: 'capture'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; body: string; tPeri: number; periapsis: number; apoapsis: number };
 
@@ -183,6 +199,36 @@ export type FromPlanner =
       ms: number;
     }
   | {
+      type: 'leg';
+      id: number;
+      ok: boolean;
+      message: string;
+      /** The plan with the burn; as it was, when none is needed. Null: the leg failed. */
+      plan: import('./mission-layer').MissionPlan | null;
+      /** The burn, and what the stage that fires it has for it, m/s; null: none is needed. */
+      burn: { index: number; dv: number; has: number } | null;
+      /** As for 'correct'. */
+      measured: { t: number; altitude: number; speed: number; impact: boolean; outcome: string } | null;
+      side: number | null;
+      onTarget: boolean;
+      /** What was tried: days after the flyby, and the delta-v it takes (null: found none). */
+      tried: { days: number; dv: number | null }[];
+      ms: number;
+    }
+  | {
+      type: 'split';
+      id: number;
+      ok: boolean;
+      message: string;
+      plan: import('./mission-layer').MissionPlan | null;
+      /** The two parts: burn index, delta-v, what the stage has for it, m/s, and how long it burns, s. Null: none was found. */
+      parts: { index: number; dv: number; has: number; duration: number }[] | null;
+      measured: { t: number; altitude: number; speed: number; impact: boolean; outcome: string } | null;
+      side: number | null;
+      onTarget: boolean;
+      ms: number;
+    }
+  | {
       type: 'capture';
       id: number;
       ok: boolean;
@@ -193,6 +239,8 @@ export type FromPlanner =
       /** Its delta-v, m/s, and length, s. */
       dv: number;
       duration: number;
+      /** What the stage that would fire it has left, m/s, when that is too little; else null. */
+      has: number | null;
       /** The orbit after it, altitudes in m: as the real replay flies the next pass of each, or from its state after the burn if the flight ends before. */
       orbit: { periapsis: number; apoapsis: number; flown: boolean } | null;
       ms: number;
@@ -227,5 +275,6 @@ export type FromPlanner =
       ms: number;
     }
     /** Per flyby: the B-plane side (deg) of the turn toward the next body (planning/flyby.ts turnSide). */
-  | { type: 'chain'; id: number; times: number[]; result: import('./planning-layer').ChainResult; sides: number[]; evaluations: number; ms: number }
+  | { type: 'chain'; id: number; times: number[]; result: import('./planning-layer').ChainResult; legs?: import('./planning-layer').LegSpec[]; flyable: boolean; sides: number[]; evaluations: number; ms: number }
+  | { type: 'routes'; id: number; routes: import('./planning-layer').Route[]; ms: number }
   | { type: 'error'; id: number; message: string };

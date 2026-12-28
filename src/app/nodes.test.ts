@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makePlan, PHYSICS_MODEL, validatePlan, type MissionPlan } from './mission-layer';
-import { addNode, budget, burnToNode, disableNode, elementsFromState, enableNode, followBurn, G0, nodesOf, nodeToBurn, removeNode, setSpacecraft, stateFromElements, updateNode, type ManeuverNode } from './nodes';
+import { addNode, budget, burnToNode, disableNode, elementsFromState, enableNode, followBurn, G0, nodesOf, nodeToBurn, orbitOf, removeNode, setSpacecraft, stateFromElements, unbound, updateNode, type OrbitElements, type ManeuverNode } from './nodes';
 
 const craft = { wetMass: 30000, dryMass: 12000, engines: [{ thrust: 200e3, isp: 450 }, { thrust: 2000, isp: 300 }] };
 const base: MissionPlan = makePlan({ data: '01234567', epoch: 0, duration: 86400, rtol: 1e-10, start: { kind: 'state', center: 'earth', state: [7e6, 0, 0, 0, 7546, 0] }, spacecraft: craft, burns: [] });
@@ -113,6 +113,50 @@ describe('orbit elements for free starts', () => {
     expect(e.periAlt).toBeCloseTo(300e3, 0);
     expect(e.apoAlt).toBeCloseTo(35786e3, -1);
     expect(e.incDeg).toBeCloseTo(27, 9);
+  });
+});
+
+describe('orbitOf: the elements of a start that came without them (#300)', () => {
+  const bodies = [
+    { name: 'Earth', mu: 3.986004418e14, R: 6378136.3, pole: [0.1, -0.05, 0.99] },
+    { name: 'the Moon', mu: 4.9028e12, R: 1737.4e3, pole: [-0.02, -0.38, 0.92] },
+    { name: 'a body with the ICRF pole', mu: 4e13, R: 3e6, pole: null },
+  ];
+  const el = (periKm: number, apoKm: number, incDeg: number, raanDeg: number, argPeDeg: number, trueAnomalyDeg: number): OrbitElements => ({ periAlt: periKm * 1e3, apoAlt: apoKm * 1e3, incDeg, raanDeg, argPeDeg, trueAnomalyDeg });
+  /** How far apart two states are, as a part of the distance and of the speed. */
+  const apart = (a: readonly number[], b: readonly number[]) => Math.max(...[0, 3].map((o) => Math.hypot(a[o] - b[o], a[o + 1] - b[o + 1], a[o + 2] - b[o + 2]) / Math.hypot(b[o], b[o + 1], b[o + 2])));
+
+  for (const { name, mu, R, pole } of bodies) {
+    const back = (e: OrbitElements) => orbitOf(mu, R, pole, stateFromElements(mu, R, pole, e));
+    it(`${name}: the very numbers it was made from`, () => {
+      for (const e of [el(300, 35786, 28.5, 40, 180, 33), el(250.5, 251, 51.64, 359.5, 12.25, 270), el(185, 185.001, 97.4, 10, 20, 30), el(100, 400000, 5, 1, 2, 3)]) expect(back(e)).toEqual(e);
+    });
+    it(`${name}: round, flat or both, the angles that mean nothing are 0`, () => {
+      expect(back(el(300, 300, 0, 0, 0, 0))).toEqual(el(300, 300, 0, 0, 0, 0));
+      expect(back(el(300, 300, 28.5, 40, 70, 50))).toEqual(el(300, 300, 28.5, 40, 0, 120));
+      expect(back(el(300, 900, 0, 40, 70, 50))).toEqual(el(300, 900, 0, 0, 110, 50));
+      expect(back(el(300, 900, 180, 40, 70, 50))).toEqual(el(300, 900, 180, 0, 30, 50));
+      expect(back(el(300, 300, 0, 40, 70, 50))).toEqual(el(300, 300, 0, 0, 0, 160));
+    });
+    it(`${name}: any state comes back from its elements, nearly round, nearly flat and unbound ones too`, () => {
+      const c = Math.sqrt(mu / (1.3 * R)), r = [0.9 * R, -0.7 * R, 0.62 * R];
+      for (const f of [0.6, 1, 1.0000001, 1.3, 1.5, 2.5]) for (const d of [[0.61, 0.75, -0.1], [-0.4, 0.2, 0.9]]) {
+        const s = [...r, ...d.map((x) => x * f * c)], e = orbitOf(mu, R, pole, s);
+        expect(apart(stateFromElements(mu, R, pole, e), s), `${f} ${d}`).toBeLessThan(1e-11);
+        expect(unbound(e, R)).toBe((f * c * Math.hypot(...d)) ** 2 / 2 > mu / Math.hypot(...r));
+      }
+      for (const e of [el(300, 300.0000004, 1e-7, 40, 70, 50), el(300, 300.01, 1e-5, 40, 70, 50), el(300, 301, 179.99999, 40, 70, 50)]) {
+        const s = stateFromElements(mu, R, pole, e);
+        expect(apart(stateFromElements(mu, R, pole, orbitOf(mu, R, pole, s)), s)).toBeLessThan(1e-12);
+      }
+    });
+  }
+  it('there is no orbit past the asymptote of an unbound one, or for a fall straight down', () => {
+    const mu = 4e14, R = 6.4e6, s = [7e6, 0, 0, 0, 13e3, 0], e = orbitOf(mu, R, null, s);
+    expect(unbound(e, R)).toBe(true);
+    expect(stateFromElements(mu, R, null, { ...e, trueAnomalyDeg: 100 }).every(Number.isFinite)).toBe(true);
+    expect(stateFromElements(mu, R, null, { ...e, trueAnomalyDeg: 175 }).every(Number.isFinite)).toBe(false);
+    expect(orbitOf(mu, R, null, [7e6, 0, 0, 1000, 0, 0]).argPeDeg).toBeNaN();
   });
 });
 

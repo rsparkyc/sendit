@@ -698,14 +698,70 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - A resonant return has a fixed flight time: it gets a panel with its ratio and crank and no plot.
     Moving the flyby after it moves the return as a block, and the nearest earlier leg that is not
     resonant changes length.
+  - The tab opens with Earth, Venus, Earth on the first dates after the mission's start on which that can be flown
+    (`opening-chain.ts`: five launch windows that come back every 8 years less 2.4 days; looked at over 1950 to 2100, every one can be flown).
   - "Where next?" on the pinned map (`pass-map.ts`, drawn by `pass-map-view.ts`, math in `src/planning/tisserand.ts`)
-    puts a map of orbits in its place: periapsis across, apoapsis up (a Tisserand graph). The legs are points, from
-    their real solutions. The line is every orbit the flyby looked at can leave on, as a pass keeps v∞: from the
-    planet's real position and velocity then, so a leg flown and a return are exactly on it (`test/planning-tisserand.test.ts`); thick as far as one
-    pass at the lowest safe altitude turns. White dots are returns to that planet; a click adds the pass and its resonant leg, with the
-    crank angle it arrives at, as one Undo step. The colors are the least v∞ at which such an orbit can meet the
-    next planet: anywhere on that planet's own ellipse, in one plane, moving the same way. It is a strict lower limit
-    and knows no dates: the plots have the last word.
+    puts a map of orbits in its place: closest to the Sun across, farthest up (a Tisserand graph). Every planet from Mercury to Pluto has its
+    lines there, in its color: all orbits on one line meet that planet at the same v∞, the number on it. The planets of the chain, and those the pass can
+    reach, are clear, the others faint. The axes go by orbital speed (−1/√r), so that the inner planets get two thirds of the map and Pluto is still on it,
+    and they never change. "Enlarge" gives the map the room of the results and the plots, and twice as many lines.
+    The legs are points, from their real solutions. The thick line is every orbit the flyby looked at can leave on, as a pass keeps v∞: from the
+    planet's real position and velocity then, so a leg flown and a return are exactly on it (`test/planning-tisserand.test.ts`); as far as one
+    pass at the lowest safe altitude turns, and thin beyond. White dots are returns to that planet; a click adds the pass and its resonant leg.
+    Diamonds are the other planets the line reaches, in the chain or not, each at the orbit that meets it slowest; pointing at one
+    says the v∞ there and whether one pass is enough, and a click makes it the next stop. Leaving the first
+    stop, the line is the launch's: every direction, no returns, and no flyby needed. Each of these looks for dates at once, and is one Undo step with them.
+  - Any other point of that map is an orbit too, best where the lines of two planets cross. Pointing says its period, the v∞ at each planet it meets, and whether
+    the pass looked at gives it. A click chooses it, and the row below lists the legs it can be (`leg-choice.ts`): between two stops that are neighbors already, or with
+    one or two new stops. "Plan this leg" puts that in the chain and searches for the dates whose real leg comes closest to those two v∞.
+    When the pass before gives another v∞, the dates before it change; an orbit that does not meet the stop looked at is offered with
+    both its planets as new stops. Asked and found are shown together: planets on circles in one plane are an estimate, and at Mercury they are often 1 km/s apart or more.
+    Aiming only chooses dates: every cost shown is burns.
+  - "Suggest routes", beside "Where next?" on the pinned map, lists whole sequences in the map's place (`route-list.ts`, search in
+    `src/planning/routes.ts`, run in the planner worker: about 0.3 s for up to 3 flybys, 1 to 2 s for 4, 4 s for 5). It knows no dates:
+    planets move on circles in one plane, a pass turns no more than the lowest safe altitude allows, and same-planet
+    returns buy more turning. It does solve for a planet passed before being there again; without that, energy alone
+    suggests routes that no date can fly. A click sets the stops and legs, and looks for dates (one Undo step); a chain that would leave before the mission starts is first moved to after its start, by the search range. There are
+    no deep-space maneuvers, so tours that need one are missing.
+    The order is by departure burn plus the burn to just stay at the end, with allowances (`COST`) for time, flybys, further
+    planets, eccentric orbits, and meeting a planet on one again. They come from Earth to Jupiter routes (departure v∞ up to 4 km/s) run through `optimizeChain` (the search before the one below, which finds better)
+    on real dates, one search for each of nine two-year launch windows, starting 2027 to 2035, with half the samples the app takes (departure plus flyby burns, km/s):
+
+    | flybys | estimated v∞ out | windows with every flyby high enough | best | median |
+    |---|---|---|---|---|
+    | Venus, Earth, Earth | 3.1 | 9 of 9 | 3.9 | 4.2 |
+    | Venus, Venus, Earth | 3.6 | 9 of 9 | 4.3 | 5.5 |
+    | Venus, Earth, Venus, Earth | 2.9 | 8 of 9 | 3.7 | 4.2 |
+    | Venus, Earth, Venus, Venus | 3.3 | 9 of 9 | 4.6 | 5.5 |
+    | Mars, Earth, Earth | 3.9 | 9 of 9 | 5.3 | 5.8 |
+    | Venus, Earth, Mars | 3.3 | 7 of 9 | 6.2 | 15.2 |
+    | Venus, Mars, Earth | 3.5 | 9 of 9 | 5.1 | 7.0 |
+
+    (Mars, Earth, Mars, Earth never got below 16, which is what the allowance for meeting such a planet again is for.)
+    A direct flight takes about 6.3. So those by Venus and the Earth are worth a search in most years; those that need Mars as
+    well as Venus mostly are not, and come last.
+"Use this chain" does not yet get every such chain into the plan:
+    the corrector fails on the 2:1 return and on the leg to Jupiter of the first one, though the flight itself works (#317).
+
+  - "Search dates" (`src/planning/chain-search.ts`, in the planner worker) looks at every departure within so many years of the one there is (2; 0.1 to 10), in even
+    steps of 2.5 to 16 days by the planet, and at flight times from a third of a leg's Hohmann time to two years or more beyond it, whatever the range. A chain's cost is a sum over legs and over
+    pairs of legs that meet, so the best way on from every leg is found once, from the last leg back (dynamic programming), and the best few of each
+    four months of departures are then made exact with `evaluateChain`. The crank angle of a resonant return is searched along with the dates.
+    A wider range looks at all a narrower one does, and the chain there is counts too, so neither widening nor pressing again ends worse (in these trials not once). Pressed
+    again it looks around the same date as before. In a mission with a time limit the last arrival is within it. When nothing within the range has every flyby high enough it looks twice as far, once;
+    and if there is nothing there either, it says which pass is too low and what to try, and leaves the dates alone.
+    Over 13 chains and 6 starting dates 2026 to 2033 (the first dates of a new chain can be flown in 12 of 78):
+
+    | search | can be flown | time each (Node, one core) |
+    |---|---|---|
+    | before: 4,000 random samples, ± 60 days (as it came) | 38 of 78 | 0.03 to 0.45 s |
+    | before: the same, ± 730 days (its most) | 66 of 78 | 0.03 to 0.46 s |
+    | now, ± 1 or 2 years | 78 of 78 | 0.05 to 0.57 s |
+    | now, ± 5 years | 78 of 78 | 0.16 to 1.1 s |
+
+    Earth, Venus, Earth, Earth (2:1), Jupiter with a capture at 2,000 × 5,000,000 km, from 2026-03 with ± 730 days, came to 18.3 km/s with a pass too low; now 4,466 m/s, leaving 2026-09-10, as found by hand before. With
+    the crank held at 0 it is 8.2 km/s.
+  - A chain with a flyby too low is said to be that in place of its cost, with the pass named, and "Use this chain" is off. A dot can still be dragged there.
   - Color is the whole chain's Δv (its burns, below) with the dot there, on one scale for all plots, or that leg's departure
     v∞ alone ("This leg only"). A green outline marks dates within
     the total Δv budget with every flyby high enough, hatching a flyby that is too low, and a cross the
@@ -742,9 +798,24 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     periapsis is at least the lowest safe altitude and the apoapsis inside the sphere of influence. The capture burn is then the
     arrival's burn in every plot, search and total. The choice belongs to whichever stop is last; at another body the altitudes
     stay if they are possible there, and otherwise become that body's defaults.
-  - "Use this chain" then aims the last leg at the orbit's periapsis and adds the capture burn there (`capture` in
-    `planner-core.ts`): a finite burn of the active stage's main engine, solved on the flight as corrected for the orbit's size and
-    eccentricity, and checked in the scoring replay. It is an ordinary node. When the propellant or the thrust is not enough, the legs are still
+  - "Use this chain" (`chain-flight.ts`; its report is `chain-flight-view.ts`) works on a copy of the plan and flies each leg in the
+    scoring replay before the next. The first leg is the departure, corrected. Each later one gets one burn, solved in
+    `leg-solver.ts` (the `leg` job): the smallest that gives the pass asked for, over several times to fire it and with the time of
+    arrival free, at a price for what being late takes on the next leg. *When* matters most after a resonant return: soon after
+    the flyby a burn there moves the next pass along one line only, and the other direction takes hundreds of m/s, but weeks later a few
+    m/s do both. *Free arrival* matters most at Jupiter, whose own pull brings a ship in weeks before the date of a
+    chain that meets the planet's center: holding the date would cost hundreds of m/s. A burn the chain has at a flyby is fired there.
+  - In the sandbox a launch vehicle's upper stage flies the departure and is dropped a day later; a stage that reaches orbit nearly empty
+    is dropped before it. When no one stage has enough for the departure, two share it: the upper stage burns out and is dropped a second later
+    (`splitAcrossSeparation` in `nodes.ts`, as in the Burn window), and the next one finishes, if it has enough for that and for the chain's burns after it. The
+    `split` job works out both burns together, as long as they are: a small engine finishes in most of an hour, on the way out, and takes 1.3 to 1.8 times what was
+    missing. It first finds the pair that leaves as the chain does for the least of the second burn, and then the pass, by small changes of the v-infinity it leaves with. The report says
+    which stage flew how much of the departure; when it is still too little, it adds up both stages. The report opens with how it ended, which is always in view: the orbit or pass reached with the burns against those planned, or what failed and what is in the plan. It says which stage flies which burns. When the ship cannot do the chain it says which part is
+    short, with both numbers, and which vehicle and spacecraft presets can (`chain-remedy.ts`).
+  - It aims the last leg at the orbit's periapsis and adds the capture burn there (`capture` in
+    `planner-core.ts`): a finite burn of the active stage's main engine, solved in the scoring replay for the apoapsis as flown
+    (about Jupiter the two-body orbit at the periapsis is millions of km off, since the planet is flattened): the smallest
+    burn that does it, before or after the closest approach. Which way the orbit points is left free. It is an ordinary node. When the propellant or the thrust is not enough, the legs are still
     put in the plan, without the burn, and the report says why.
   - The tables (`chain-results.ts`) are filled from the same chain in the same frame. In a tab at least 980 px wide they
     are beside the map, which is then a square at the top left, and scroll by themselves; in a narrower one the same
@@ -820,14 +891,13 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   With precision `clock` the same field sets a time of day alone (the Sun-synchronous preset's node, in local solar
   time): hours and minutes that go round at midnight, no calendar, whatever clock the app shows.
 - **Setting a length of time** (`duration-field.ts` DurationField, on the same `part-field.ts`; `duration-parts.ts`,
-  pure): the flight length (at the end of the timeline, above), the time drawn after the last burn (Map window), and how
-  far either way Search dates looks (Flyby chain, whole days). It reads `10d 04h 30m` and is stepped by its parts as a time is. A number typed alone is days;
+  pure): the flight length (at the end of the timeline, above) and the time drawn after the last burn (Map window). It reads `10d 04h 30m` and is stepped by its parts as a time is. A number typed alone is days;
   `parseDuration`'s forms ("2d 4h", "36h", "01:30:00") read too. At its least or its most it stops and says so, and
   what is too fine to be shown is kept.
 - **Setting a number** (`number-field.ts` NumberField, on the same `part-field.ts`; `number-parts.ts`, pure): azimuth,
   parking orbit, target inclination, the elements of a start in orbit, masses, and the planner's parking inclination;
   the virtual orbit's numbers and its number of ships; as the box alone (`compact`) engines, a stage's masses, the altitude
-  and side angle of a pass, and the altitudes of a capture orbit. The unit stands in the box. The
+  and side angle of a pass, and the altitudes of a capture orbit; and how far Search dates looks, in years. The unit stands in the box. The
   digit picked in it is the step (a click on the tenths makes it 0.1), ten of it with Shift and a tenth with Alt, as with
   the Δv rows; Tab, or a click on the name or beside the digits, marks the whole number, to be typed over, with or without the unit. An
   entry that is no number says so and changes nothing. It stops at its limits (the launch corridor, the mission's

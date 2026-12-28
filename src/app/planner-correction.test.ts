@@ -7,13 +7,12 @@ import { describe, expect, it } from 'vitest';
 import { ignite } from './flight';
 import { geocentricLatitudeDeg, launchSite, WORLD_FINGERPRINT, type MissionPlan } from './mission-layer';
 import { initialPlan, launchOf, missionById, withLaunch, withLaunchRule } from './missions';
-import { addNode, addSeparation } from './nodes';
-import { chainLegSteps, correctionTime, CORRECTION_GUESS_DV, declinationDeg } from './chain-apply';
 import { loadTestCore } from './core-test-module';
 import { plannerCore } from './planner-core';
 import { porkchopRequest } from './porkchop-view';
 import type { FromPlanner, ToPlanner } from './protocol';
 import { Tracker } from './estimate';
+import { chainRunner } from '../../test/helpers/chain-run';
 import { designPlan } from '../../test/helpers/pilot';
 import type { CompleteMission } from '../mission/objectives';
 import { planningLevels } from './tracking';
@@ -176,46 +175,12 @@ describe.skipIf(!engine)('one correction at a time, from the best estimate (the 
   }, 600_000);
 
   it('Venus to Mercury as Use this chain flies it: only the burns the design needs, both legs on target as planned', async () => {
-    const seq = ['earth', 'venus', 'mercury'];
-    core.chain({ type: 'chain', id: 10, seq, times: [date(2029, 12, 25), date(2030, 6, 15), date(2030, 10, 26)], windowDays: null });
-    const ch = take('chain');
-    const steps = chainLegSteps(seq, ch.times, ch.result, ch.sides);
-    if ('error' in steps) throw new Error(steps.error);
-    const entry = missionById('venus-to-mercury')!;
-    let work: MissionPlan = initialPlan(entry, WORLD_FINGERPRINT);
-    const vInf = ch.result.departureVInf;
-    const tDep = ch.times[0];
-    const l = launchOf(work)!;
-    const inc = defaultInclination(geocentricLatitudeDeg(launchSite(l.site)), declinationDeg(vInf));
-    const op = launchOpportunities(l.site, vInf, tDep, inc, tDep - 2 * DAY, tDep + DAY).filter((o) => o.allowed && o.t < tDep - 3 * 3600).at(-1)!;
-    work = withLaunchRule(entry, withLaunch(work, { ...l, time: op.t, azimuthDeg: op.azimuthDeg }));
-    core.departure({ type: 'departure', id: 11, plan: work, departure: 'earth', vInf: [vInf[0], vInf[1], vInf[2]], tDep, tArr: ch.times[1] });
-    const dep = take('departure');
-    work = { ...dep.plan, duration: Math.min(dep.plan.duration, entry.def!.maxDuration) };
-    let burn = dep.index;
-    let prev = 0;
-    for (const st of steps) {
-      if (st.leg > 1) {
-        const a = addNode({ ...work, duration: Math.max(work.duration, st.tArr + 2 * DAY - work.epoch) }, { t: correctionTime(prev, st.tArr) - work.epoch, dv: [CORRECTION_GUESS_DV, 0, 0], frame: { kind: 'orbital', body: 'sun' }, engine: 0 });
-        work = a.plan;
-        burn = a.index;
-      }
-      const target = { body: st.body, altitude: st.altitude, theta: st.theta, tArr: st.tArr };
-      await core.correct({ type: 'correct', id: 12, plan: work, missionId: 'venus-to-mercury', burn, target });
-      const c = take('correct');
-      expect(c.ok).toBe(true);
-      work = { ...c.plan!, duration: Math.min(c.plan!.duration, entry.def!.maxDuration) };
-      if (st.leg === 1) {
-        const db = work.burns[dep.index];
-        const sep = addSeparation(work, db.start + db.duration + DAY);
-        if (!('error' in sep)) work = sep.plan;
-      }
-      expect(c.onTarget).toBe(true);
-      prev = c.measured!.t;
-    }
-    expect(work.burns.length).toBe(2);
+    const run = chainRunner(engine!, 'venus-to-mercury');
+    const { f } = await run.fly({ name: 'Mercury', seq: ['earth', 'venus', 'mercury'], dates: ['2029-12-25', '2030-06-15', '2030-10-26'], stages: [] });
+    expect(f.state, JSON.stringify(f.rows)).toBe('done');
+    expect(f.rows.map((r) => r.ok)).toEqual([true, true]);
+    expect(f.plan.burns.length).toBe(2);
     // (Flown with no errors, which no real flight is: mission-pilot.test.ts flies it as a player must.)
-    const ev = engine!.replayFull(work, 'venus-to-mercury', entry.def ?? null, 1);
-    expect(ev.evaluation?.success).toBe(true);
+    expect(run.flown(f).evaluation?.success).toBe(true);
   }, 900_000);
 });

@@ -1,12 +1,12 @@
 /**
  * "Use this chain" (Flyby chain tab, #161): the steps that turn a checked
- * flyby chain into ordinary nodes, as pure data. The planner UI runs them with
- * the existing jobs (departure burn, then the corrector per leg).
+ * flyby chain into ordinary nodes, as pure data. chain-flight.ts runs them as
+ * planner jobs.
  *
  *  - Leg 1: the departure burn toward stop 2 (Lambert v-infinity from the
  *    chain), then the corrector on it toward stop 2.
- *  - Leg k > 1: a small correction burn shortly after flyby k - 1, corrected
- *    toward stop k + 1 at the chain's date.
+ *  - Leg k > 1: a correction burn after flyby k - 1, or at it when the chain has
+ *    a burn there, toward stop k + 1 near the chain's date (leg-solver.ts).
  *
  * Each target asks for the chain's closest-approach altitude at a flyby (the
  * powered-flyby periapsis, never below the lowest safe altitude) on the
@@ -16,12 +16,9 @@
  * capture).
  */
 import type { ChainResult } from './planning-layer';
-import { DAY } from './time';
 
 /** Closest-approach altitude asked of the final body without a capture there, m. */
 export const ARRIVAL_ALTITUDE = 500e3;
-/** Starting delta-v of an inserted correction burn, m/s (prograde about the sun); the corrector sizes it. */
-export const CORRECTION_GUESS_DV = 5;
 
 export interface ChainLegStep {
   /** 1-based leg number. */
@@ -35,6 +32,10 @@ export interface ChainLegStep {
   altitude: number;
   /** Pass side, deg (the chain's turn toward the next body); null keeps the side flown. */
   theta: number | null;
+  /** The chain's v-infinity at that encounter, about the body, m/s. */
+  vInf: [number, number, number];
+  /** The burn the chain has at the flyby this leg leaves from, m/s: positive speeds up. */
+  burn: number;
 }
 
 /** Altitude to ask at a chain flyby: the powered-flyby periapsis, not below the lowest safe altitude; null if the chain has none. */
@@ -44,7 +45,7 @@ export function flybyAltitude(f: Pick<ChainResult['flybys'][number], 'rpPowered'
 }
 
 /** The legs to fly, or why the chain cannot be used. `arrival`: the altitude to pass the last body at, m. */
-export function chainLegSteps(seq: readonly string[], times: readonly number[], r: Pick<ChainResult, 'ok' | 'flybys'>, sides: readonly number[], arrival = ARRIVAL_ALTITUDE): ChainLegStep[] | { error: string } {
+export function chainLegSteps(seq: readonly string[], times: readonly number[], r: Pick<ChainResult, 'ok' | 'flybys' | 'legs' | 'states'>, sides: readonly number[], arrival = ARRIVAL_ALTITUDE): ChainLegStep[] | { error: string } {
   if (!r.ok) return { error: 'the chain check did not succeed' };
   if (seq.length < 2 || times.length !== seq.length) return { error: 'the chain needs a departure and at least one more stop' };
   if (r.flybys.length !== seq.length - 2) return { error: 'the chain result does not match its stops' };
@@ -61,17 +62,12 @@ export function chainLegSteps(seq: readonly string[], times: readonly number[], 
       theta = Number.isFinite(sides[k - 1]) ? sides[k - 1] : null;
     }
     if (!(times[k] > times[k - 1])) return { error: `stop ${k + 1} is not after stop ${k}` };
-    steps.push({ leg: k, from: seq[k - 1], body: seq[k], tArr: times[k], altitude, theta });
+    const { v2 } = r.legs[k - 1];
+    const v = r.states[k];
+    const left = r.flybys[k - 2];
+    steps.push({ leg: k, from: seq[k - 1], body: seq[k], tArr: times[k], altitude, theta, vInf: [v2[0] - v[3], v2[1] - v[4], v2[2] - v[5]], burn: left ? Math.sign(left.mismatch) * left.periapsisDv : 0 });
   }
   return steps;
-}
-
-/**
- * Center time (s TDB) of the correction burn for the leg that leaves a flyby at tFlyby toward an encounter at
- * tNext: two days after the flyby, or a tenth of the leg if that is shorter.
- */
-export function correctionTime(tFlyby: number, tNext: number): number {
-  return tFlyby + Math.min(2 * DAY, 0.1 * (tNext - tFlyby));
 }
 
 /** Declination of a v-infinity vector (ICRF, so equatorial), deg. */
