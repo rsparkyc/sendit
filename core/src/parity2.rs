@@ -142,7 +142,7 @@ pub fn chunks(text: &str, world: &World, asset: &[u8], mut bin: impl FnMut(&str)
     //    against the TypeScript's asset-built chunks and phase one's sequential TypeScript
     //    chunks; every checkpoint on the way against the asset's (TypeScript, from the epoch).
     let mut b = ChunkBuilder::new(world.layout.clone(), world.gm.clone(), world.nbody.clone(), world.t0, initial_checkpoint(&world.initial));
-    let mut built: HashMap<i64, Vec<f64>> = HashMap::new();
+    let mut built = crate::cheb::Chunks::default();
     for k in [3i64, -4] {
         b.extend_to(k, &mut built);
     }

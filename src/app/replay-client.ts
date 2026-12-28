@@ -28,6 +28,7 @@ import type { Cut } from './cut';
 import type { Tracked } from './tracking';
 import type { FromReplay, ToReplay } from './protocol';
 import { coreModule } from './core-module';
+import { roughPreview } from './rough-preview';
 import { reportCore } from './core-report';
 import { coreFailed } from './core-failure';
 import { pageLeaving } from './page-leaving';
@@ -136,6 +137,8 @@ export class ReplayClient {
       (module) => w.postMessage({ type: 'core-module', module, error: null } satisfies ToReplay),
       (e: unknown) => w.postMessage({ type: 'core-module', module: null, error: e instanceof Error ? e.message : String(e) } satisfies ToReplay),
     );
+    const rough = roughPreview(globalThis.location?.search ?? '');
+    if (rough) w.postMessage({ type: 'rough', rough } satisfies ToReplay);
     // A respawned worker keeps the page's exact mode (tests only).
     if (this.exact) w.postMessage({ type: 'exact', on: true } satisfies ToReplay);
     return w;

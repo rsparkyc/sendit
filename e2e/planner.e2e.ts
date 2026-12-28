@@ -191,7 +191,7 @@ async function transferFlow(page: Page, arrival: string, dates: [string, string,
     await pl.getByRole('button', { name: 'Insert departure burn' }).click();
     await expect(pl.locator('.pl-use .pl-result')).toContainText('Inserted burn', { timeout: 60_000 });
   });
-  await pl.locator('input[title="Closest-approach altitude, km"]').first().fill(String(altKm));
+  await pl.locator('input[aria-label="Closest-approach altitude, km"]').first().fill(String(altKm));
   await timed('refine (corrector + replay in worker)', log, async () => {
     await pl.getByRole('button', { name: 'Refine' }).click();
     await page.waitForFunction(() => document.querySelector('.pl-use .pl-result')?.getAttribute('data-ok') !== null, null, { timeout: 120_000 });
@@ -245,7 +245,7 @@ test('aim for a flyby from the nodes panel, the planner closed: a lunar transfer
   await expect(tool).toBeHidden();
   await page.getByRole('button', { name: 'Aim for a flyby…' }).click();
   await tool.locator('select[title="Flyby body"]').selectOption('moon');
-  await tool.locator('input[title="Closest-approach altitude, km"]').fill('300');
+  await tool.locator('input[aria-label="Closest-approach altitude, km"]').fill('300');
   const t0 = Date.now();
   await tool.getByRole('button', { name: 'Aim this burn' }).click();
   await page.waitForFunction(() => document.querySelector('.aim-tool .pl-result')?.getAttribute('data-ok') !== null, null, { timeout: 120_000 });
@@ -732,12 +732,19 @@ test('flyby chain: in a wide window the results are beside a square map, live an
   const total = pl.locator('.pl-burns .pl-total td').nth(1);
   const mps = (s: string | null) => Number(s!.replace(/[^\d.]/g, ''));
   const dates = () => pl.locator('.pl-stop .ui-time input').evaluateAll((es) => es.map((e) => (e as HTMLInputElement).value));
-  // Read in one instant: the last steps of a move can still be on their way.
-  const now = () => pl.evaluate((root) => ({
-    total: root.querySelectorAll('.pl-burns .pl-total td')[1].textContent,
-    sum: root.querySelector('.pl-chain-sum b')!.textContent,
-    dates: [...root.querySelectorAll<HTMLInputElement>('.pl-stop .ui-time input')].map((e) => e.value),
-    legs: [...root.querySelectorAll('.pl-legs tr[data-leg] td:nth-child(3)')].map((e) => e.textContent),
+  // Read in one instant, and as a frame paints it: the date fields follow each step of a move at once and the tables in
+  // the next frame, so in between they differ. (A ResizeObserver is called after a frame's callbacks, before it is painted.)
+  const now = () => pl.evaluate((root) => new Promise<{ total: string | null; sum: string | null; dates: string[]; legs: (string | null)[] }>((done) => {
+    const frame = new ResizeObserver(() => {
+      frame.disconnect();
+      done({
+        total: root.querySelectorAll('.pl-burns .pl-total td')[1].textContent,
+        sum: root.querySelector('.pl-chain-sum b')!.textContent,
+        dates: [...root.querySelectorAll<HTMLInputElement>('.pl-stop .ui-time input')].map((e) => e.value),
+        legs: [...root.querySelectorAll('.pl-legs tr[data-leg] td:nth-child(3)')].map((e) => e.textContent),
+      });
+    });
+    frame.observe(root);
   }));
   await page.mouse.move(b.x + x, b.y + y);
   await page.mouse.down();
@@ -1103,6 +1110,7 @@ test('flyby chain: Where next? takes the map\'s place, reads out the next orbit,
     root.querySelector<HTMLElement>('button[title="Undo the last change to the chain"]')!.click();
     for (const init of [{ key: 'ArrowLeft', shiftKey: true }, { key: 'Enter' }]) root.querySelector('.pl-where-pic')!.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }));
   });
+  await plotsReady(pl);
   await expect(pl.locator('.pl-map-leg')).toHaveCount(2);
   await expect(pl.locator('.pl-stop')).toHaveCount(3);
   await expect(pl.locator('input[aria-label="Stop 3 date"]')).toHaveValue('2027-08-29');
@@ -1337,7 +1345,7 @@ test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns'
   await pl.getByRole('button', { name: 'Insert departure burn' }).click();
   await expect(pl.locator('.pl-use .pl-result')).toContainText('Inserted burn', { timeout: 60_000 });
   // 3. Refine to Venus at 5,800 km on the chain's side toward Mercury.
-  await pl.locator('.pl-use input[title="Closest-approach altitude, km"]').fill('5800');
+  await pl.locator('.pl-use input[aria-label="Closest-approach altitude, km"]').fill('5800');
   const side = pl.locator('.pl-use select[title="Pass side"]');
   const label = (await side.locator('option', { hasText: 'toward Mercury' }).textContent())!;
   const theta = Number(/([\d.]+)°/.exec(label)![1]);
@@ -1374,7 +1382,7 @@ test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns'
   await tf.click();
   const tool = page.locator('.aim-tool');
   await tool.locator('select[title="Flyby body"]').selectOption('mercury');
-  await tool.locator('input[title="Closest-approach altitude, km"]').fill('1000');
+  await tool.locator('input[aria-label="Closest-approach altitude, km"]').fill('1000');
   // The chain's pass sides are offered here too.
   await expect(tool.locator('select[title="Pass side"] option', { hasText: 'toward Mercury' })).toHaveText(label);
   await tool.locator('select[title="Pass side"]').selectOption('keep');
@@ -1409,7 +1417,7 @@ test('flyby chain: capture at the last stop, circular or an ellipse: in the tabl
   const end = pl.locator('select[title="At the last stop"]');
   const pe = pl.locator('.pl-capture input').first();
   const ap = pl.locator('.pl-capture input').nth(1);
-  const said = pl.locator('.pl-capture-said');
+  const said = pl.locator('.pl-capture .ui-number-said:visible');
   const arrival = pl.locator('.pl-burns tr').nth(-2).locator('td');
   const num = async (l: Locator) => Number((await l.textContent())!.replace(/[^\d.]/g, ''));
   const total = () => num(pl.locator('.pl-burns .pl-total td').nth(1));
@@ -1445,10 +1453,39 @@ test('flyby chain: capture at the last stop, circular or an ellipse: in the tabl
   for (const [i, v, why] of [[ap, '400', 'cannot be below the periapsis, 500 km alt'], [ap, '900000', 'sphere of influence ends at'], [pe, '-5', 'lowest safe altitude at Mercury is 0 km alt'], [pe, '50000', 'cannot be above the apoapsis, 40,000 km alt']] as const) {
     await commit(i, v);
     await expect(said).toContainText(why);
+    await i.press('Escape');
+    await expect(said).toHaveCount(0);
     await expect(pe).toHaveValue('500');
     await expect(ap).toHaveValue('40000');
   }
   await expect(arrival.first()).toHaveText('Capture at Mercury (500 × 40,000 km alt)');
+  // A step stops at the other end, which would make it a circle, and at the lowest safe altitude; a run of them is one change to undo.
+  // (The keys all at once: the time between them, which makes them one run, must not decide a test.)
+  const run = (key: string, n: number) => pe.evaluate((i, [k, times]) => { for (let j = 0; j < Number(times); j++) i.dispatchEvent(new KeyboardEvent('keydown', { key: String(k), shiftKey: true, bubbles: true, cancelable: true })); }, [key, n]);
+  await pe.focus();
+  await run('ArrowUp', 3);
+  await expect(arrival.first()).toHaveText('Capture at Mercury (800 × 40,000 km alt)');
+  await undo.click();
+  await expect(pe).toHaveValue('500');
+  // (A step right after an undo is a change of its own.)
+  await run('ArrowUp', 1);
+  await pl.evaluate((e) => (e.querySelector('button[aria-label="Undo the last change to the chain"], button[title="Undo the last change to the chain"]') as HTMLElement).click());
+  await run('ArrowUp', 1);
+  await undo.click();
+  await expect(pe).toHaveValue('500');
+  await expect(ap).toHaveValue('40000');
+  await commit(ap, '510');
+  await pe.focus();
+  await pe.press('ArrowUp');
+  await expect(said).toContainText('510 km alt is the apoapsis');
+  await expect(pe).toHaveValue('500');
+  await run('ArrowDown', 6);
+  await expect(pe).toHaveValue('0');
+  await expect(said).toHaveText('0 km is the lowest safe altitude at Mercury.');
+  await undo.click();
+  await undo.click();
+  await expect(pe).toHaveValue('500');
+  await expect(ap).toHaveValue('40000');
   // It fits at the usual sizes: no table text outside its cell, the notes' line in view.
   for (const width of [1387, 1310, 984]) {
     await pl.evaluate((e, w) => { Object.assign(e.style, { left: '8px', top: '70px', width: `${w}px`, height: '865px' }); }, width);

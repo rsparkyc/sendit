@@ -99,8 +99,10 @@ under `core/fixtures/frozen/`, so the vectors no longer need the TypeScript to e
   (`src/fixtures/release5.ts`).
 - `mission-data-high-apogee.json`: the same for the release after it (geo-from-leo 7), the last with the equatorial reference
   launch site, and its `-high-apogee` answers (`src/fixtures/release-high-apogee.ts`).
-- `engine-full-six-sites.json`, `lambda-parity-six-sites.json`: the same checks for the campaign as it
-  is now, on the six real launch sites. A new mission or variant is added to them (`scripts/add-frozen.sh`, which refuses to
+- `mission-data-six-sites.json`: the same for the last release of physics model 5, on the six real launch sites, and its
+  `-six-sites` answers (`src/fixtures/release-six-sites.ts`).
+- `engine-full-model6.json`, `lambda-parity-model6.json`: the same checks for the campaign as it
+  is now, in the finer gravity of the Moon, the inner planets and Jupiter's moons (physics model 6). A new mission or variant is added to them (`scripts/add-frozen.sh`, which refuses to
   change what is there).
 - `engine-full.json`, `planner.json`, `lambda-parity.json`: the end-to-end references
   the TypeScript gave (`core/ts/frozen.ts`: a SHA-256 of a bit-exact canonical form of
@@ -282,6 +284,9 @@ midpoint is formed, which nodes bracketed it, or a cap above the ~45
 iterations a step needs; the bracket and same-time ordering conventions only
 matter for exact zeros and simultaneous events (reasons in the script).
 
+Model 6 searches faster, with the same events to 1e-6 s: `quick` in `events.rs`, `docs/lunar-gravity.md` "Far bodies together". Older models still halve to
+the last bit.
+
 Replay timings (chunks warm, median of 5, Apple M-series):
 
 | Plan (steps) | TypeScript (V8), load 3.5 | Rust native, load 5.0 |
@@ -384,13 +389,16 @@ it (12 cores, other agents active).
 | corrector workload (49 propagations) | 111 ms (incl. planning code) | 54 ms | 74 ms | - |
 
 Spread was small everywhere: the IQR is within ±2% except where noted in the
-raw output. **SIMD gives no gain, and is 4-12% slower.** Chebyshev evaluation
+raw output. **For body positions SIMD gives no gain, and is 4-12% slower** (so `positions()` stays scalar in both
+modules). Chebyshev evaluation
 is latency-bound on the recurrence `T_{k+1} = 2x T_k - T_{k-1}` (a multiply
 and a subtract in series per term), which two lanes do not shorten. Pairs of
 bodies already share it in the scalar code. The lane packing only adds
 shuffles. A real gain would need independent recurrences interleaved
 (several segment lengths at once), which is legal (each lane keeps its own
-order) but not done.
+order) but not done. The Moon's gravity to degree 50 (physics model 6, `fine_field.rs`) is where SIMD
+pays: its orders are independent recurrences, taken two at a time in `F64x2`, and a month in low lunar orbit flies in
+two thirds of the scalar module's time or less. Hence the site serves both modules (#284).
 
 **JavaScript-to-WebAssembly boundary:** one `positions()` call per JS call
 costs about 4 ns more than looping inside wasm (524 vs 520 ns). A JS callback
@@ -490,10 +498,13 @@ rollout went off, then shadow by default, then on by default with a TypeScript
 fallback, then core only).
 
 - **Module.** `core/scripts/build-web.sh` builds `public/core/sendit_core.wasm`
-  (gitignored; CI's build job and deploy.yml run it); the site serves it
-  content-hashed as `application/wasm`. The page compiles it once
-  (`src/app/core-module.ts`, `WebAssembly.compileStreaming`) and posts the
-  `WebAssembly.Module` to each worker. About 1 MB raw (about 315 KB gzip).
+  and, with SIMD128, `sendit_core_simd.wasm` (gitignored; CI's build job and
+  deploy.yml run it); the site serves them content-hashed as `application/wasm`.
+  The page picks the SIMD one if the engine has SIMD128 (`WebAssembly.validate`
+  of a probe), else the scalar one, compiles it once (`src/app/core-module.ts`,
+  `WebAssembly.compileStreaming`) and posts the `WebAssembly.Module` to each
+  worker. About 1.2 MB raw each (about 400 KB gzip); a page loads one.
+  check.html flies its replays on both.
 - **Replay worker** (`src/app/replay-worker.ts`): `engine_replay_full` for the
   preview and the full replay (the scoring replay with the mission's options,
   the evaluation, samples from inside the replay; `src/mission/engine.rs`,

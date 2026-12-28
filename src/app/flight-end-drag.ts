@@ -6,7 +6,7 @@
  * to drag it on: held past the edge, the flight grows for as long as it is held, faster the farther out, and the scale
  * grows along. Back over the scale, it stands still again as it is then.
  */
-import { limitDuration, type DurationLimits } from './duration-parts';
+import { limitTo, type Limits } from './step';
 
 const SNAPS = [60, 300, 600, 1800, 3600, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 5 * 86400, 10 * 86400, 50 * 86400];
 /** Least width of a step, px. */
@@ -37,7 +37,7 @@ export function grownEdge(dx: number, dt: number, [w0, w1]: readonly [number, nu
 }
 
 /** A length that has grown to `t`, on a round step of its scale and within what it can be. */
-export function grownLength(t: number, was: number, limits: DurationLimits, secondsPerPx: number): { t: number; stopped: 'least' | 'most' | null } {
+export function grownLength(t: number, was: number, limits: Limits, secondsPerPx: number): { t: number; stopped: 'least' | 'most' | null } {
   const step = lengthStep(secondsPerPx);
-  return limitDuration(Math.max(was, Math.round(t / step) * step), was, 1, limits);
+  return limitTo(Math.max(was, Math.round(t / step) * step), was, 1, limits);
 }

@@ -21,9 +21,10 @@ The site has two pages:
 - `check.html`: the cross-browser determinism diagnostic. In Web Workers, in the core, it
   runs the canonical scenario (`src/fixtures/determinism.ts`), the model-2 and staged
   fixture replays and the short campaign missions' initial plans, and reports PASS only if
-  every result matches the Float64 bits recorded on V8.
+  every result matches the Float64 bits recorded on V8. The replays fly on both builds of the
+  core, with SIMD instructions (what the game uses where the browser has them) and without.
 
-## Force model (`core/src/`, `PHYSICS_MODEL` 5)
+## Force model (`core/src/`, `PHYSICS_MODEL` 6)
 
 Massive bodies (`nbody.rs`, Kahan-Li 8th-order symmetric composition, step 1/32 d):
 the Sun, Mercury, Venus, Earth, the Moon, the Mars system barycenter, Jupiter, Saturn,
@@ -43,9 +44,13 @@ The spacecraft (`spacecraft.rs`, DOP853) feels these fields:
 | Body | Field | Source |
 |---|---|---|
 | Sun | J2 | DE440 |
-| Earth | J2..J4, plus C/S through degree 4 | DE440 zonals; EGM2008 tide-free, rescaled to DE440 |
-| Moon | J2..J4, plus C/S through degree 4 | DE440, principal-axis frame |
-| Mars, Jupiter, Saturn | J2..J9 | mar099, jup365, sat441 |
+| Mercury | Degree and order 16, each degree within its reach | MESS160A |
+| Venus | Degree and order 18, the same way | MGNP180U |
+| Earth | Degree and order 18, the same way | EGM2008 tide-free, rescaled to DE440; J2 is DE440's |
+| Moon | Degree and order 50, each degree within its reach | GRAIL GRGM660PRIM in the mean-Earth frame, rescaled to DE440; J2 is DE440's |
+| Mars | Degree and order 18, the same way | MRO120G, rescaled to mar099; J2 is mar099's |
+| Jupiter, Saturn | J2..J9 | jup365, sat441 |
+| Io, Europa, Ganymede, Callisto | J2 and C22, within their reach | Published fits of Galileo and Juno tracking (`docs/galilean-gravity.md`) |
 | Uranus, Neptune | J2, J4, J6 | ura184, nep098 |
 
 Uranus rotates retrograde, so only its even zonals are used.
@@ -55,17 +60,32 @@ Uranus rotates retrograde, so only its even zonals are used.
 - **Body-fixed frames.** These use the IAU prime meridian, including the Moon's
   libration terms. Earth instead uses the Earth Rotation Angle with Delta-T
   (`src/physics/earth-rotation.ts`, mirrored in the core); the launch code uses the same definition.
-- **J2** acts at any distance.
+- **J2** acts at any distance (of Mercury, Venus and Jupiter's moons: within their reach, below).
 - **Terms above J2** are multiplied by a taper: exactly 1 inside an inner radius, a C2
   quintic step, and exactly 0 (skipped) beyond an outer radius. The radii, in body
-  radii, are Earth 114–143, Moon 136–170, Mars 55–69, Jupiter 66–83, Saturn 62–78,
+  radii, are (Earth, the Moon and Mars: in models 3 to 5) Earth 114–143, Moon 136–170 (degrees 3 and 4), Mars 55–69, Jupiter 66–83, Saturn 62–78,
   Uranus 35–44 and Neptune 36–45. The inner radius is where the largest discarded
   acceleration falls to 1e-12 m/s².
+- **The Moon's higher degrees** each have a taper of their own by the same rule: degree 8 ends 12,300 km up,
+  degree 50 1,360 km up (`fine_field.rs`, `core/data/lunar-gravity.txt`). Low lunar orbits decay as real ones do, and the
+  known frozen inclinations hold: `docs/lunar-gravity.md` has the measurements. Plans of models 3 to 5 fly the older field, to degree 4.
+- **Mercury, Venus, Earth and Mars** have the same kind of field from model 6 on (`core/data/*-gravity.txt`), which ends 396,000 km from Mercury, 658,000 from Venus, 909,000 from Earth and 771,000 from Mars.
+  Models 3 to 5 have Earth to degree 4, Mars's J2 to J9, and Mercury and Venus as points. Sources, frames, and why these degrees: `docs/planet-gravity.md`.
+- **Far bodies together (model 6).** Near a planet or the Moon, the Sun and the planet's own system (planet and moons) pull one by one,
+  and all other bodies together, as their pull on its center plus the gradient there (`spacecraft.rs` `FarPull`): under 1.1e-11 m/s² from
+  taking them one by one, and under 5e-13 low down. Elsewhere every body pulls on its own. `docs/lunar-gravity.md`, "Far bodies together".
+- **Jupiter's four large moons** have their flattening (J2) and the bulge toward Jupiter (C22) from model 6 on (`galilean.rs`); in models 3 to 5 they are point
+  masses. Their prime meridian is the IAU one turned to face Jupiter on average, up to 2.4° away. Each field, J2 too, fades out by the taper's rule: Io's
+  ends 782,000 km away, Europa's 439,000, Ganymede's 552,000 and Callisto's 346,000. Away from Jupiter's system they cost nothing. The moons do not feel them themselves.
+  Values, uncertainties and what they do to orbits: `docs/galilean-gravity.md`.
 
 Left out on purpose:
 
-- **Higher degrees for Earth and the Moon.** Degree 4 leaves 100–140 km after 30 days
-  in LEO or low lunar orbit, compared with degree 8 (Earth) and degree 6 (Moon).
+- **Jupiter's moons beyond J2 and C22.** Nothing more is measured well.
+- **Earth, Mars and Venus beyond degree 18, Mercury beyond 16.** After 30 days at 300 km this leaves 8 km (median; at most 27) at Earth, 26 at Mars (one orbit that keeps
+  repeating over the same ground: 2,400), 8 at Venus (23) and 2 at Mercury (13), compared with degree 70. More would make every low orbit slower.
+- **The Moon beyond degree 50.** It leaves 1.5 km (median; at most 4) after 30 days at 100 km altitude and 6.5 km
+  (at most 18) at 50 km, compared with degree 120.
 - **Earth J3/J4 and Earth's tesserals on the Moon, and Moon J3/J4 on Earth.** Each is
   under 50 m per century.
 - **The Moon's C22 and higher terms between Earth and the Moon.** They move the Moon
@@ -336,8 +356,8 @@ Assumptions beyond the parking model's:
 of the campaign reference solver. Each reference's total delta-v and time are stored in the
 leaderboard's quantised units (delta-v rounded up to 0.1 m/s, time up to the whole second,
 exactly as `keys` quantises them), so flying a reference scores exactly 10,000; the frozen
-engine results (`core/ts/engine-full.vec.ts`, `engine-full-six-sites.json`) and the verifier's frozen answers
-(`core/ts/lambda-parity.vec.ts`, `lambda-parity-six-sites.json`) pin every reference's flight and score. `parSite`, `sitePar`
+engine results (`core/ts/engine-full.vec.ts`, `engine-full-model6.json`) and the verifier's frozen answers
+(`core/ts/lambda-parity.vec.ts`, `lambda-parity-model6.json`) pin every reference's flight and score. `parSite`, `sitePar`
 and `loosestLimits` are derived from the table. Changing the references changes par and the
 limits, so it needs new mission versions (see the release notes).
 
@@ -398,9 +418,9 @@ historical mission only if it carries the exact pre-built plan; anything else op
 `hypothetical: true` in `HISTORICAL_FACTS` lists them under "Hypothetical missions" and labels
 them "(hypothetical)" and "never flown". So far one: the Earth–Moon L1 station. Falcon 9 from
 Cape Canaveral, the upper stage's translunar injection timed so the coast passes through L1
-(3.3 days), a course correction of about 9.5 m/s for the injection's error, a 762 m/s insertion by the
+(3.3 days), a course correction of about 10 m/s for the injection's error, a 762 m/s insertion by the
 6.5 t probe matching L1's velocity, then 60 days held there with daily trims on a 220 N thruster
-(about 4.4 m/s in all, almost all of it in the first ten days, while the 300 km arrival error is
+(about 3.5 m/s in all, almost all of it in the first ten days, while the 300 km arrival error is
 trimmed out; then millimeters per second a day, within about 3 km of the point). L1 is an equilibrium of the elliptic three-body problem, so the
 Moon's eccentric orbit costs nothing; the trims fight the Sun and the point's instability.
 `SOLVE_L1=1 pnpm vitest run test/l1-solve.test.ts` solves it (`test/helpers/l1-solve-run.ts`);
@@ -430,7 +450,7 @@ the map markers' L1) and the trim budget.
      were: before each trim or deep-space maneuver, what is left of the leg is solved again for the least
      Δv that brings position and velocity back to the design before the next encounter
      (`test/helpers/historical-repair-run.ts`). It writes the finished flight, seeds included, to
-     `src/mission/data/historical-plans.json`. This costs about 75 m/s for MESSENGER and 33 m/s for Parker, most
+     `src/mission/data/historical-plans.json`. This costs about 70 m/s for MESSENGER and 15 to 35 m/s for Parker, most
      of it for the solid kick stage's error. `test/historical.test.ts` replays each plan and checks the
      digest, that every flyby is within a day of the historical date, that propellant is left, and
      MESSENGER's final orbit.
@@ -832,6 +852,16 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   far either way Search dates looks (Flyby chain, whole days). It reads `10d 04h 30m` and is stepped by its parts as a time is. A number typed alone is days;
   `parseDuration`'s forms ("2d 4h", "36h", "01:30:00") read too. At its least or its most it stops and says so, and
   what is too fine to be shown is kept.
+- **Setting a number** (`number-field.ts` NumberField, on the same `part-field.ts`; `number-parts.ts`, pure): azimuth,
+  parking orbit, target inclination, the elements of a start in orbit, masses, and the planner's parking inclination;
+  the virtual orbit's numbers and its number of ships; as the box alone (`compact`) engines, a stage's masses, the altitude
+  and side angle of a pass, and the altitudes of a capture orbit. The unit stands in the box. The
+  digit picked in it is the step (a click on the tenths makes it 0.1), ten of it with Shift and a tenth with Alt, as with
+  the Δv rows; Tab, or a click on the name or beside the digits, marks the whole number, to be typed over, with or without the unit. An
+  entry that is no number says so and changes nothing. It stops at its limits (the launch corridor, the mission's
+  parking band, the dry mass, a virtual orbit's other end) and says so. Digits too fine to be shown are kept. A run of steps is one step to undo.
+  Commas between thousands (35,786 km) are read where the app writes them; elsewhere a comma is a decimal one.
+  A held − or + goes on until it is let go or the pointer slides off it, also when what it changes moves the button (`tuner.ts`, #304).
 - **Map labels** (`label-layout.ts`, pure; `labels.ts` applies it): priority by kind, raised for the
   selected item and for items near the time cursor in time; labels never overlap each other or sit on a
   globe (a marker over a planet gets its name outside the disc with a leader line); markers within a few
@@ -847,7 +877,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - **Markers during a drag** (`live-events.ts`, #223): while a node is dragged, apoapsis, periapsis, closest approaches, sphere
   crossings and an impact or atmosphere entry after its burn are found on the page, on the preview's samples as they land, by
   the core's own rule (a sign change of r · v), so they move with the line. The core's events replace them on release: the same
-  ones, within a few hundred meters. Only bodies whose events could be listed are looked at. An escape has no apoapsis, a nearly
+  ones, within a few hundred meters, or a few kilometers days into a flight low over the Moon, where a preview flies less of its
+  gravity (`rough-preview.ts`). Only bodies whose events could be listed are looked at. An escape has no apoapsis, a nearly
   circular orbit has as many as the core finds. The line past the preview's end is still the last edit's, and the markers on it
   are faded until the preview gets there. The ± on a marker is left out until release.
 - **What a drag changes** (`drag-change.ts`): while a gizmo handle is held, the apoapsis and periapsis after the burn (and locked ones from there
@@ -871,8 +902,10 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     Angles are the Orbit window's. Over time it is an ellipse whose node, periapsis and mean motion turn at the
     steady rates of the body's J2 (`driftOf`), so a sun-synchronous orbit keeps its angle to the Sun and a Molniya its
     periapsis. Left out: other bodies, the rest of the gravity field, and the swing within each revolution; one made from the
-    flight is therefore the average ellipse through it (`steadyOrbit`), a few km off the numbers of the moment. A 400 km
-    flight is 35 km from it at worst on day 5 (2,739 km without the drift). A body without a J2, or a periapsis below its surface: plain two-body.
+    flight is therefore the average ellipse through it (`steadyOrbit`), a few km off the numbers of the moment. In physics
+    model 6 a 400 km circular flight around Earth at 51.6° is 50 km from it at worst on day 5 (2,743 km without the drift; `virtual-presets.test.ts`);
+    with other nodes and places to start from, 8 to 118 km. Plain two-body with a periapsis below the surface, or around a body
+    without a J2 in the body data. Mercury, Venus and Jupiter's large moons are among those, though a flight in model 6 feels theirs.
   - *Presets* (`virtual-presets.ts` pure, `virtual-place.ts`): worked out from the body's GM, radius, J2, turning and sphere
     of influence, and offered only where they exist. A plane a preset leaves free is the launch's, or for a set inclination
     the one the same liftoff reaches with another azimuth. Loading one is an undo step; after that it is an orbit like any other.
@@ -1171,9 +1204,9 @@ work is bounded deterministically, so a verdict never depends on machine speed: 
 integrator steps (100 000; over it the plan is refused as `replay-limit` and that is cached)
 and the plan layer's span limits (a rule-conforming flight needs at most about 21 ephemeris
 chunks). Its chunk cache keeps at most `MAX_CHUNKS` (160) built chunks, least recently used
-evicted first (they rebuild bit-identically from the checkpoints). Measured worst case on
-the deployed function: about 26 s (all 21 chunks of jupiter-saturn's span cold, 13.8 s, plus a
-full step budget, 12.5 s), so every bounded verdict finishes inside its 45 s timeout.
+evicted first (they rebuild bit-identically from the checkpoints). Measured worst case, on
+a function like the deployed one: about 26 s (all 21 chunks of jupiter-saturn's span cold, 15 s, plus a
+full step budget low over the Moon, 11 s; `docs/lunar-gravity.md`), so every bounded verdict finishes inside its 45 s timeout.
 `REPLAY_BUDGET_MS` (45 s; the former 30 s wall-clock replay budget) is now only how long
 `submit` waits for an answer: if `verify` stalls or fails, the reply is a retryable
 `replay-timeout` (503) and nothing is cached. The function URLs of `submit` and
@@ -1220,9 +1253,9 @@ and `TABLE_NAME=<table>` from the stack outputs):
   one invocation with the submit path's step budget (100 000, `MAX_STEPS`), so a plan accepted
   at submission always fits; `--max-steps <n>` (at most 200 000) raises it. A verifier
   invocation takes well under a second for real plans; a plan that uses the whole budget about
-  10-12 s warm (measured on the deployed function: 100 000 steps 10.2-11.4 s, 200 000 steps
-  18.5-20.0 s; the plan layer's 200 000-event limit stops any flight near 215 000 steps, about
-  21 s), plus up to about 14 s of cold chunk building, inside the function's 45 s timeout.
+  10-13 s warm, or 24 s low over the Moon, plus up to about 15 s of cold chunk building, inside the
+  function's 45 s timeout. `--max-steps 200000` fits for flights elsewhere (18.5-20.0 s measured, before the chunks), not for
+  one that spends them all low over the Moon: that one times out and is counted as skipped.
   When the verifier gives no verdict on a plan (timed out, unreachable, out of steps, or a
   refusal that is not about the plan), that player's entries are left exactly as they are and
   counted as `skipped`; after three such players in a row (an outage) the run stops. Either way
@@ -1613,6 +1646,62 @@ To release, after the release above (`geo-from-leo` 7) is deployed and its re-ve
    done
    # then once without --dry-run; again only for a mission that reports skipped entries or one that changed meanwhile.
    ```
+
+#### Release: finer gravity for the Moon, the inner planets and Jupiter's moons, and faster orbits (physics model 6; eleven mission versions +1)
+
+Issue #281. Near the Moon a flight now feels its gravity to degree 50 instead of 4 ("Force model" above; the evidence is in `docs/lunar-gravity.md`). Low
+orbits wander and many decay within weeks or months, as real ones did; some inclinations hold.
+
+Earth, Mars and Venus have their gravity to degree 18 and Mercury to 16 (`docs/planet-gravity.md`), instead of 4, zonal terms only, and none. After a day 300 km up a flight is typically 2 km from
+where it was at Earth, 30 at Mars, 6 at Venus and 17 at Mercury, and after a month 70, 1,100, 200 and 440. Interplanetary flights start from low Earth orbit, so they change too.
+
+Jupiter's four large moons have their shape for a craft too: J2 and C22, where they were point masses (`docs/galilean-gravity.md`). A 100 km orbit differs by some
+600 to 1,450 km of place after a day at Io and 6 to 17 km at Callisto.
+
+And flights near any planet or moon are computed faster ("Force model" above, "Far bodies together"): a month in low orbit takes about half to four fifths of the time it took, the finer gravity included. That changes every flight by rounding, and a flyby enlarges rounding: a flight
+of years that passes planets can end somewhere else, as it does already when only its tolerance changes.
+
+While a node is dragged, the preview flies the Moon's field to degree 20 only (`rough-preview.ts`; `docs/lunar-gravity.md`, "A coarser preview"). The replay after the drag, and all that is
+scored, saved or submitted, flies the whole field.
+
+- **Campaign.** 50 of the 71 references still complete their missions as they were. 21 were solved again: all six of `mars-orbit` and of `venus-to-mercury`, five of `jupiter-saturn` (not Baikonur),
+  `mars-flyby` from Cape Canaveral and Kourou, `venus-flyby` from Baikonur and `earth-escape` from Tanegashima. A few hours to a day in the parking orbit are enough to leave it some km elsewhere, which an
+  interplanetary flight enlarges. A mission whose par or limits change has a new version:
+
+  | Mission | Version | Par before | Par now |
+  | --- | --- | --- | --- |
+  | `plane-change` | 5 → 6 | 10,076.1 m/s, 25,221 s | 25,252 s |
+  | `geo-from-leo` | 8 → 9 | 13,302.1 m/s, 322,646 s | 282,366 s |
+  | `geo-from-leo.comsat` | 3 → 4 | 12,857.9 m/s, 408,805 s | 419,996 s |
+  | `lunar-flyby` | 7 → 8 | 12,165.3 m/s, 378,384 s | 378,374 s |
+  | `lunar-free-return` | 6 → 7 | 12,183.6 m/s, 751,580 s | 751,518 s |
+  | `lunar-orbit` | 6 → 7 | 13,137.3 m/s, 368,640 s | 368,709 s |
+  | `venus-flyby` | 6 → 7 | 13,287.9 m/s, 14,873,940 s | 14,874,699 s |
+  | `mars-flyby` | 6 → 7 | 12,658.6 m/s, 27,331,347 s | 12,662.3 m/s, 27,331,504 s |
+  | `mars-orbit` | 6 → 7 | 13,909.3 m/s (Kourou), 26,099,120 s | 13,901.9 m/s (Cape Canaveral), 26,068,511 s |
+  | `venus-to-mercury` | 7 → 8 | 13,607.3 m/s (Tanegashima), 25,971,872 s | 13,591.5 m/s (Kourou), 26,020,072 s |
+  | `jupiter-saturn` | 7 → 8 | 16,438.2 m/s, 201,708,872 s | 16,437.8 m/s, 201,665,547 s |
+
+  Limits move with the references, by at most 60 m/s and 2 days between planets, and at most 3.8 hours for `geo-from-leo.comsat` (`campaign-sites.ts`). `earth-escape` and `solar-escape` keep their versions, par and limits.
+- **Historical flights.** All three are navigated again: the L1 station (775.5 m/s instead of 776.4), MESSENGER (2,682.8 instead of 2,688.7) and Parker (512.4 instead of 529.9), the last two from
+  designs solved again. Every flyby is within a kilometer or so of its design.
+- **Players' plans.** A save or link of model 5 becomes one of model 6 with its clock, seeds and flown burns; if the flight had begun, a notice says that it may
+  now miss its target and may need a correction burn. Its path moves most after long in a low orbit, near the Moon, the inner planets or Jupiter's moons, and after planets' flybys. A flight that now ends in an impact behind its clock is over, and can be rewound to before it (`flight.ts` `openPlan`). Models 3
+  and 4 open at their start, as before.
+- **Leaderboard.** Only model 6 is accepted. The verifier's worst case is about 26 s of its 45 s (it was 28 s) ("Verifier" above).
+- **Frozen fixtures** of earlier releases are unchanged. The `-six-sites` ones are now checked on their own release's missions
+  (`core/fixtures/frozen/mission-data-six-sites.json`, `src/fixtures/release-six-sites.ts`). New beside them: `engine-full-model6.json`, `lambda-parity-model6.json`,
+  `src/fixtures/core-check-model6.json` and `model6-replay.ts`.
+
+To release. **Every board starts empty and nothing is re-verified**, as with model 5: the physics version is part of a board's key.
+
+1. Merge the PR, after the releases above are deployed and their re-verification has finished. The automatic deploy stops at the release gate; nothing is deployed yet.
+2. Actions > Deploy > Run workflow, from main, with `version_change_acknowledged` checked. The leaderboard's template does not change.
+3. The gate prints `reverify` commands and calls them pending. Do **not** run them for this release.
+
+Old entries stay in the table under model 5. They could be re-verified later: `reverify` without `--from` flies a mission's stored plans again and files
+those that still succeed, except for the missions with a new version, which need `--from` the old one. It would need a change first: a stored plan is flown as the model it was made
+with, so model 5's would fly the older field.
 
 ## Deploy pipeline
 

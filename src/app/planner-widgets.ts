@@ -2,7 +2,10 @@
 import { el } from './dom';
 import { BODIES } from './physics';
 import type { MissionPlan } from './mission-layer';
+import { tidy } from './editor';
 import { followBurn } from './nodes';
+import { NumberField, type Way } from './number-field';
+import { wrapDegrees } from './number-parts';
 import { TimeField } from './time-field';
 import { PASS_SIDES } from './transfer';
 import { bodyRadius, distanceMode, onDistanceMode } from './units';
@@ -93,46 +96,78 @@ export function dayField(label: string, name: string, t: number, changed: () => 
   return f;
 }
 
+/** Altitudes above the surface, m. */
+export interface FlybyDistanceOptions {
+  /** What it is of, if not a closest approach: "Periapsis". */
+  name?: string;
+  /** Where a step down stops, if not at the surface, and what that is. */
+  lowest?(): number;
+  lowestIs?(): string;
+  /** Why it cannot be this. (Without it: not below the surface.) */
+  refuse?(alt: number, dir: Way): string | null;
+  set?(alt: number, dir: Way): void;
+  gesture?(open: boolean): void;
+}
+
 /**
  * A distance field, of a closest approach unless `name` says otherwise, that follows the View setting (units.ts): altitude above the
  * surface, or radius from the center. The value shown is converted when the setting changes; `metersAlt`
  * always returns the altitude the planner works with.
  */
 export class FlybyDistance {
-  readonly input: HTMLInputElement;
+  readonly field: NumberField;
   readonly label = el('span');
   readonly root: HTMLElement;
   private mode = distanceMode();
-  constructor(defaultAltKm: string, private readonly body: () => string, private name = '') {
-    this.input = numIn('', defaultAltKm, '10');
-    this.root = el('label', { className: 'pl-field' }, this.label, this.input);
+  private called: string;
+  constructor(defaultAltKm: number, private readonly body: () => string, private readonly o: FlybyDistanceOptions = {}) {
+    this.called = o.name ?? '';
+    this.field = new NumberField({
+      label: '', name: 'Closest-approach altitude, km', unit: 'km', digits: [0, 3], step: 1, compact: true, grouped: true, gesture: o.gesture,
+      limits: (dir) => [dir ? this.surface() + (o.lowest?.() ?? 0) / 1e3 : -Infinity, Infinity], least: () => o.lowestIs?.() ?? 'the surface',
+      refuse: (km, dir) => (o.refuse ? o.refuse(this.altOf(km), dir) : km >= this.surface() ? null : 'It cannot be below the surface.'),
+      set: (km, dir) => {
+        this.field.setValue(km);
+        o.set?.(this.altOf(km), dir);
+      },
+    });
+    this.field.setValue(defaultAltKm);
+    this.root = el('label', { className: 'pl-field' }, this.label, this.field.root);
     this.sync();
     onDistanceMode(() => {
-      const v = Number(this.input.value);
-      const R = bodyRadius(this.body()) / 1e3;
       const next = distanceMode();
-      if (next !== this.mode && this.input.value.trim() !== '' && Number.isFinite(v)) this.input.value = String(Math.round(next === 'radius' ? v + R : v - R));
+      if (next !== this.mode) this.field.setValue(tidy(this.field.value + (next === 'radius' ? 1 : -1) * (bodyRadius(this.body()) / 1e3)));
       this.mode = next;
       this.sync();
     });
   }
+  /** What the surface is in the field, km. */
+  private surface(): number {
+    return this.mode === 'radius' ? bodyRadius(this.body()) / 1e3 : 0;
+  }
   private sync(): void {
     const radius = this.mode === 'radius';
-    this.input.title = `${this.name || 'Closest-approach'} ${radius ? 'radius' : 'altitude'}, km`;
-    this.input.setAttribute('aria-label', this.input.title);
-    this.label.textContent = this.name ? `${this.name} ${radius ? 'radius' : 'alt'}, km` : radius ? 'Radius, km' : 'Altitude, km';
+    this.field.rename(`${this.called || 'Closest-approach'} ${radius ? 'radius' : 'altitude'}, km`);
+    this.label.textContent = this.called ? `${this.called} ${radius ? 'radius' : 'alt'}` : radius ? 'Radius' : 'Altitude';
   }
   /** Call it something else. */
   rename(name: string): void {
-    this.name = name;
+    this.called = name;
     this.sync();
   }
   setMeters(alt: number): void {
-    this.input.value = String(Math.round((this.mode === 'radius' ? alt + bodyRadius(this.body()) : alt) / 1e3));
+    this.show(Math.round(alt / 1e3) * 1e3);
   }
-  /** The requested closest approach as an altitude above the surface, m. */
+  /** The same, with what is finer than a kilometer. */
+  show(alt: number): void {
+    this.field.setValue(tidy(alt / 1e3 + this.surface()));
+  }
+  /** The requested closest approach as an altitude above the surface, m; not a number while the field holds none. */
   metersAlt(): number {
-    const v = Number(this.input.value) * 1e3;
+    return this.altOf(this.field.entered);
+  }
+  private altOf(km: number): number {
+    const v = km * 1e3;
     return this.mode === 'radius' ? v - bodyRadius(this.body()) : v;
   }
 }
@@ -148,10 +183,14 @@ export interface ChainSide { body: string; next: string; theta: number }
  */
 export class PassSidePicker {
   readonly select = el('select', { className: 'ui-input', title: 'Pass side' });
-  readonly angle = numIn('Pass side angle, deg (0 prograde, 90 south, 180 retrograde, 270 north)', '0', '0.1');
-  readonly angleField = field2('Side angle, deg', this.angle);
+  readonly angle: NumberField = new NumberField({
+    label: '', name: 'Pass side angle, deg (0 prograde, 90 south, 180 retrograde, 270 north)', unit: '°', digits: [1, 2], step: 0, compact: true, optional: true,
+    set: (v, dir) => this.angle.setValue(dir ? wrapDegrees(v) : v),
+  });
+  readonly angleField = field2('Side angle', this.angle.root);
   private chain: ChainSide[] = [];
   constructor() {
+    this.angle.setValue(0);
     this.fill();
     this.select.addEventListener('change', () => this.sync());
     this.sync();
@@ -174,7 +213,7 @@ export class PassSidePicker {
     const v = this.select.value;
     this.angleField.style.display = v === 'angle' ? '' : 'none';
     const t = this.preset(v);
-    if (t !== null) this.angle.value = String(Math.round(t * 10) / 10);
+    if (t !== null) this.angle.setValue(Math.round(t * 10) / 10);
   }
   private preset(v: string): number | null {
     if (v.startsWith('chain:')) return this.chain[Number(v.slice(6))]?.theta ?? null;
@@ -183,13 +222,9 @@ export class PassSidePicker {
   /** Side angle in degrees, null to keep the current side, NaN for an invalid angle. */
   theta(): number | null {
     if (this.select.value !== 'angle') return this.preset(this.select.value);
-    const a = this.angle.value.trim() === '' ? NaN : Number(this.angle.value);
+    const a = this.angle.entered;
     return Number.isFinite(a) ? ((a % 360) + 360) % 360 : NaN;
   }
-}
-
-export function numIn(title: string, v: string, step = 'any'): HTMLInputElement {
-  return el('input', { type: 'number', className: 'ui-input', title, value: v, step, inputMode: 'decimal' });
 }
 
 export class Progress {

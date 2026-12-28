@@ -12,7 +12,8 @@
 import { bestEstimate } from './ahead';
 import { el, setText } from './dom';
 import { DurationField } from './duration-field';
-import { durationWords, limitDuration, showDuration, type DurationLimits } from './duration-parts';
+import { durationWords, showDuration } from './duration-parts';
+import { limitTo, type Limits } from './step';
 import { draggedLength, EDGE_PX, grownEdge, grownLength } from './flight-end-drag';
 import { nowMet } from './flight';
 import { HISTORICAL_VIEW_ONLY, isHistorical, missionById } from './missions';
@@ -205,7 +206,7 @@ export class FlightEnd {
   }
 
   /** What it can be now: a flight begun does not end before now. */
-  private limits(d: Drag): { limits: DurationLimits; begun: boolean } {
+  private limits(d: Drag): { limits: Limits; begun: boolean } {
     const s = this.store.get();
     const now = s.now === null ? 0 : Math.ceil(nowMet(s));
     return { limits: [Math.max(60, Math.min(now, d.was)), this.most()], begun: now > 60 };
@@ -223,7 +224,7 @@ export class FlightEnd {
     const home = dx === 0 && Math.abs(d.scale[1] - epoch - d.was) < 1e-3;
     const to = home ? d.was : draggedLength(dx, epoch, d.scale, this.track.width());
     const { limits, begun } = this.limits(d);
-    const r = limitDuration(to, d.was, to - d.was, limits);
+    const r = limitTo(to, d.was, to - d.was, limits);
     this.show(d, r.t, r.stopped === 'least' ? (begun ? 'The flight cannot end before now.' : `${durationWords(limits[0])} is the shortest it can be.`) : null);
   }
 

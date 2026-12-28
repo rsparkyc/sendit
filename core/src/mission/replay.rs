@@ -251,8 +251,8 @@ pub fn plan_burns_with(plan: &Plan, d: &MissionData, mode: crate::mission::dispe
     Ok(burns)
 }
 
-/// Plans this build replays as they always flew: its own model's, and those of model 3 on (same force model, integrator
-/// and events; only the burns' errors changed, which dispersion.rs picks by the plan's model). What the leaderboard
+/// Plans this build replays as they always flew: its own model's, and those of model 3 on (same integrator and events; the
+/// burns' errors, dispersion.rs, and the Moon's field, ForceModel::fly_model, go by the plan's model). What the leaderboard
 /// takes from players is narrower: only its own model's (verify.rs).
 pub fn replays(model: u32, d: &MissionData) -> bool {
     model == d.physics_model || (model >= crate::mission::dispersion::DISPERSION_MODEL && model < d.physics_model)
@@ -269,6 +269,7 @@ pub fn replay(plan: &Plan, world: &mut MissionWorld<'_>, opts: &ReplayOptions, m
     if !opts.allow_version_mismatch && (!replays(plan.model, d) || plan.data != d.fingerprint) {
         return fail("version-mismatch", format!("plan made for model {} / data {}; this build is model {} / data {}", plan.model, plan.data, d.physics_model, d.fingerprint));
     }
+    world.fm.fly_model(plan.model);
     let body_index = |id: &str| d.bodies.iter().position(|b| b.id == id);
     let epoch = plan.epoch;
     let mut t0 = epoch + simulation_start_offset(&plan.start, d.default_ascent_time_s);
@@ -411,6 +412,7 @@ pub fn replay(plan: &Plan, world: &mut MissionWorld<'_>, opts: &ReplayOptions, m
         Ok(f) => f,
         Err(m) => return fail("invalid-plan", m),
     };
+    finder.quick = plan.model >= crate::spacecraft::FINE_FIELD_MODEL;
     let max_steps = opts.max_steps.unwrap_or(2_000_000);
     let max_events = opts.max_events.unwrap_or(200_000);
 

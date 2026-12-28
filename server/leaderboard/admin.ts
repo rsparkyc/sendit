@@ -36,7 +36,7 @@ const out = (s: string) => process.stdout.write(`${s}\n`);
 
 /** Longest wait for one verifier answer: its own Lambda timeout (45 s, infra/leaderboard.yaml) plus margin. */
 const VERIFIER_WAIT_MS = 60_000;
-/** --max-steps above this would not finish inside the verifier's 45 s timeout (about 125 µs a step there, worst case). */
+/** --max-steps above this would not finish inside the verifier's 45 s timeout (about 130 µs a step there; low over the Moon, at 240, fewer do, and the plan is skipped). */
 const MAX_STEPS_CAP = 200_000;
 
 function args(argv: readonly string[]): { cmd: string; opt: Record<string, string | true> } {

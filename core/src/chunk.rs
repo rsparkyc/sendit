@@ -382,7 +382,7 @@ impl ChunkBuilder {
     }
 
     /// extendTo(k).
-    pub fn extend_to(&mut self, k: i64, chunks: &mut HashMap<i64, Vec<f64>>) {
+    pub fn extend_to(&mut self, k: i64, chunks: &mut crate::cheb::Chunks) {
         let dir: i64 = if k >= 0 { 1 } else { -1 };
         let start_of = |j: i64| if dir > 0 { j } else { j + 1 };
         let mut j = k;

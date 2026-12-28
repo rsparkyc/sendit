@@ -103,6 +103,7 @@ import { decodeView, encodeView } from './view-hash';
 import { Store, WARP_RATES, type AppState, type ReplayView } from './store';
 import { isTypingTarget, matchBinding, stepLevel } from './shortcuts';
 import { TimeKeys } from './time-keys';
+import { averageInterval } from './frame-interval';
 import { createFullscreenButton, maybeShowInstallHint, toggleFullscreen } from './fullscreen';
 import { calendarToTdb, formatCalendar, JULIAN_YEAR, parseCalendar, tdbToCalendar, utcMsToTdb } from './time';
 import { SAMPLE_STRIDE, stateAt, trajectoryFrom, type Trajectory } from './trajectory';
@@ -974,6 +975,13 @@ const replayClient = new ReplayClient(eph, {
     viewDirty = true;
   },
   onResult(d) {
+    // The first look at a long flight, when a drag has already flown more of this very plan: what is drawn stays until the whole
+    // flight is here (a month low over the Moon takes seconds, and would shrink to its first hours for them).
+    const shown = store.get().replay;
+    if (d.preview !== null && shown?.plan === d.plan && shown.preview !== null && shown.preview >= d.preview) {
+      store.set({ cut: newerCut(store.get().cut, d.cut && { plan: d.plan, asked: false, banded: false, ...d.cut }), replayStatus: 'running' });
+      return;
+    }
     const view: ReplayView = { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: d.preview, tracking: d.tracking };
     if (d.preview === null) lastFullReplay = view;
     store.set({
@@ -3238,6 +3246,8 @@ function revolutionWindow(t: number, times: Float64Array | number[], scVisible: 
   return [idx(Math.min(t, nowT(store.get())) - P), idx(t + 1.05 * P) + 1];
 }
 let lastRender = 0;
+/** Whether the last animation frame drew (a full frame, at lastRender). */
+let drewLast = false;
 /** Frames that only moved the glow (not counted in renderCount), when the last one was drawn, and whether it showed any. */
 let glowFrames = 0;
 let lastGlowDraw = 0;
@@ -3265,7 +3275,8 @@ let pathsPending = true;
 function tick(now: number): void {
   const dtReal = Math.min(0.25, (now - last) / 1000);
   last = now;
-  if (now - lastRender < 200) metrics.frameIntervalMs = metrics.frameIntervalMs * 0.95 + (now - lastRender) * 0.05;
+  if (drewLast) metrics.frameIntervalMs = averageInterval(metrics.frameIntervalMs, now - lastRender);
+  drewLast = false;
   const cpu0 = performance.now();
   updateTracking(now);
   updateCut(now);
@@ -3315,6 +3326,7 @@ function tick(now: number): void {
   if (crossingTarget && crossingGaps && crossingCoverage !== coverageVersion && !crossingWork) crossingsDirty = true;
   renderedCoverage = coverageVersion;
   lastRender = now;
+  drewLast = true;
   renderCount++;
   if (eph.evaluate(t, pos, vel)) {
     const frame = s.frame;

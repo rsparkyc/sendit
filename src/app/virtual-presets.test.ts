@@ -9,7 +9,7 @@ import { BODIES, bodyIndex, sourcedEphemeris } from './physics';
 import { orbitNormal, planesApart } from './target';
 import { startOrbit } from './target-now';
 import { presetPlace, spinOf, type PlaceWorld } from './virtual-place';
-import { CRITICAL_DEG, choiceOf, choiceText, defaults, presetOrbit, presetsFor, stationaryRadius, sunSyncInclination } from './virtual-presets';
+import { CRITICAL_DEG, choiceFault, defaults, eastward, presetOrbit, presetsFor, stationaryRadius, sunSyncInclination } from './virtual-presets';
 import { isSlot, loopLon, overGround, stillIn } from './over-ground';
 import { atTime, driftOf, motionOf, orbitThrough, parseOrbit, steadyOrbit, type VirtualOrbit } from './virtual-orbit';
 
@@ -42,10 +42,10 @@ describe('the drift', () => {
     const now = motionOf(atTime(m, 5e8 + 3 * DAY), earth);
     expect(planesApart(orbitNormal(m.at(5e8 + 3 * DAY))!, now.normal)).toBeLessThan(1e-6);
   });
-  it('choices as text and back', () => {
-    expect([choiceText(700), choiceText(-80.6)]).toEqual(['700', '-80.6']);
-    expect([choiceOf('lon', '−30'), choiceOf('alt', '1,200')]).toEqual([-30, 1200]);
-    for (const [k, x] of [['alt', ''], ['alt', 'x'], ['lon', '400'], ['inc', '0'], ['inc', '91']] as const) expect(choiceOf(k, x)).toBeNaN();
+  it('choices that cannot be, and a longitude past the date line', () => {
+    for (const [k, x] of [['lon', -360], ['lon', 200], ['alt', -5], ['inc', 0.1], ['inc', 90]] as const) expect(choiceFault(k, x), `${k} ${x}`).toBeNull();
+    for (const [k, x] of [['lon', 400], ['inc', 0], ['inc', 91]] as const) expect(choiceFault(k, x), `${k} ${x}`).not.toBeNull();
+    expect([180, 181, 190.5, -179, -180, -181.25, 0].map(eastward)).toEqual([180, -179, -169.5, -179, 180, 178.75, 0]);
   });
 });
 
@@ -205,7 +205,8 @@ describe.skipIf(!engine)('with the core: its ephemeris, its spheres, its flights
     };
     return { fixed: (d: number) => worst(through, false, d), turning: (d: number) => worst(through, true, d), steady: (d: number) => worst(steady, true, d) };
   };
-  // (On day 5, apart at worst: 200x210 km at 28.4°, 7,004 km fixed, 5,319 km turning through one state, 95 km through its average.)
+  // (On day 5 in physics model 6, apart at worst: 200x210 km at 28.4°, 7,012 km fixed, 5,328 km turning through one state, 104 km
+  // through its average; 400 km at 51.6°, the README's figures, 2,743, 1,369 and 50 km.)
   it('a real flight keeps to the drifting orbit, and leaves the fixed one', () => {
     for (const [a, b, i] of [[200, 210, 28.4], [400, 400, 51.6], [700, 700, 98.19], [600, 39750, 63.4]] as const) {
       const f = fly(a, b, i);

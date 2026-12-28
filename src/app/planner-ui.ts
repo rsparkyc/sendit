@@ -35,7 +35,8 @@ import { dvMagnitude, nodePrecision, nodesOf, removeNode } from './nodes';
 import { assetChunkRange, BODIES, type Ephemeris } from './physics';
 import { bodyRadius, convertText, distanceMode, fromCenter, fromSurface, onDistanceMode } from './units';
 import { Canceled, PlannerClient } from './planner-client';
-import { button, dayField, field2, fold, foldNote, FlybyDistance, numIn, pane, PassSidePicker, Progress, Stale, type ChainSide } from './planner-widgets';
+import { NumberField } from './number-field';
+import { button, dayField, field2, fold, foldNote, FlybyDistance, pane, PassSidePicker, Progress, Stale, type ChainSide } from './planner-widgets';
 import { CoursePane } from './course-ui';
 import { Corrector } from './corrector';
 import { AimTool } from './aim-tool';
@@ -114,9 +115,16 @@ export class PlannerWindow {
   private readonly launchFold = fold('Launch');
   private readonly datesFold = fold('Dates');
   private readonly refineBox = el('div', { className: 'pl-refine' });
-  private readonly incIn = numIn('Parking orbit inclination, deg', '', '0.1');
+  private readonly incIn: NumberField = new NumberField({
+    label: 'Inclination', name: 'Parking orbit inclination, deg', buttons: 'Parking orbit inclination', unit: '°', digits: [1, 2], step: 0,
+    limits: () => [0, 180],
+    set: (v) => {
+      this.incIn.setValue(v);
+      this.proposeLaunch();
+    },
+  });
   private readonly opsBox = el('div', { className: 'pl-ops' });
-  private readonly altIn = new FlybyDistance('500', () => this.departure?.body ?? this.arrSel.value);
+  private readonly altIn = new FlybyDistance(500, () => this.departure?.body ?? this.arrSel.value);
   private readonly side = new PassSidePicker();
   private readonly result = el('div', { className: 'pl-result' });
   private readonly stale = new Stale(this.result);
@@ -364,8 +372,7 @@ export class PlannerWindow {
     this.datesFold.append(
       el('div', { className: 'pl-days' }, ...[this.depFrom, this.depTo, this.arrFrom, this.arrTo].map((f) => f.root)),
       el('div', { className: 'pl-row' }, button('Suggest dates', () => this.suggestDates(true))));
-    this.launchFold.append(field2('Parking inclination, deg', this.incIn), this.opsBox);
-    this.incIn.addEventListener('change', () => this.proposeLaunch());
+    this.launchFold.append(el('div', { className: 'pl-days' }, this.incIn.root), this.opsBox);
     const legend = fold('Reading the plot', el('div', { className: 'hint' }, 'Each point is a transfer: leave on the date across, arrive on the date up. Dark is low (better); white lines join equal values of the quantity shown; faded cells are above the color range. The white dot is the transfer chosen. The orange dashed line is a 180° transfer: Type I below it, Type II above. '), el('div', { className: 'hint' }, `${PLOT_HELP} New dates are computed as you go; the transfer you chose stays chosen.`));
     this.refineBox.append(
       this.altIn.root, field2('Pass', this.side.select), this.side.angleField, this.refineBtn);
@@ -682,13 +689,16 @@ export class PlannerWindow {
     this.departure = null;
     this.stale.clear();
     const plan = this.store.get().plan;
+    const inc = this.lowestInclination(plan, t.dla * DEG);
+    if (inc !== null) this.incIn.setValue(inc);
+    this.proposeLaunch();
+  }
+
+  /** The least inclined parking orbit the plan's site reaches that holds a departure of this declination, deg. */
+  private lowestInclination(plan: MissionPlan, dlaDeg: number): number | null {
     const l = launchOf(plan);
     const site = l && findSite(l.site);
-    if (site) {
-      const lat = geocentricLatitudeDeg(site);
-      this.incIn.value = defaultInclination(lat, t.dla * DEG).toFixed(1);
-    }
-    this.proposeLaunch();
+    return site ? Number(defaultInclination(geocentricLatitudeDeg(site), dlaDeg).toFixed(1)) : null;
   }
 
   private selection(): { tDep: number; tArr: number; vInf: [number, number, number]; dep: string; arr: string } | null {
@@ -715,12 +725,14 @@ export class PlannerWindow {
       foldNote(this.launchFold, bad ? 'none fits' : this.chosenOp ? fmtDate(this.chosenOp.t) : 'stays as it is');
       if (why) this.opsBox.append(el('div', { className: 'hint', textContent: why }));
     };
-    this.incIn.parentElement!.style.display = l ? '' : 'none';
+    this.incIn.root.style.display = l ? '' : 'none';
     if (!l) return say(`The burn goes on the plan's orbit near ${fmtDate(sel.tDep)}.`, `The plan starts from a free orbit at ${fmtDate(s.plan.epoch)}. For a parking orbit that contains the departure asymptote, switch the start to a launch.`);
     if (s.now !== null) return say('The burn goes on the current orbit.', 'The flight has begun, so its launch cannot change.');
     if (sel.dep !== 'earth') return say('The burn goes on the plan\'s current orbit.', 'Launches are from Earth, and this transfer departs elsewhere.');
     if (!findSite(l.site)) return say(siteRemoved(l.site), '', true);
-    const inc = Number(this.incIn.value);
+    // (Not set yet: the plan had no site it knew when the transfer was chosen.)
+    if (!Number.isFinite(this.incIn.value)) this.incIn.setValue(this.lowestInclination(s.plan, this.chosen!.dla * DEG) ?? 0);
+    const inc = this.incIn.value;
     const ops = launchOpportunities(l.site, sel.vInf, sel.tDep, inc, sel.tDep - 2 * DAY, sel.tDep + DAY);
     if (ops.length === 0) {
       this.launchFold.open = true;

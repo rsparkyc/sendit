@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { durationWords, limitDuration, readDuration, showDuration, stepDuration } from './duration-parts';
+import { durationWords, readDuration, showDuration, stepDuration } from './duration-parts';
+import { limitTo } from './step';
 import { partAt } from './time-parts';
 
 const DAY = 86400;
@@ -59,17 +60,17 @@ describe('typing', () => {
 describe('limits', () => {
   const L = [60, 6 * DAY] as const;
   it('stops there and says which', () => {
-    expect(limitDuration(5 * DAY, DAY, 0, L)).toEqual({ t: 5 * DAY, stopped: null });
-    expect(limitDuration(6 * DAY, 5 * DAY, 1, L)).toEqual({ t: 6 * DAY, stopped: null });
-    expect(limitDuration(7 * DAY, 5.5 * DAY, 1, L)).toEqual({ t: 6 * DAY, stopped: 'most' });
-    expect(limitDuration(-DAY, 3600, -1, L)).toEqual({ t: 60, stopped: 'least' });
-    expect(limitDuration(30, DAY, 0, L)).toEqual({ t: 60, stopped: 'least' });
+    expect(limitTo(5 * DAY, DAY, 0, L)).toEqual({ t: 5 * DAY, stopped: null });
+    expect(limitTo(6 * DAY, 5 * DAY, 1, L)).toEqual({ t: 6 * DAY, stopped: null });
+    expect(limitTo(7 * DAY, 5.5 * DAY, 1, L)).toEqual({ t: 6 * DAY, stopped: 'most' });
+    expect(limitTo(-DAY, 3600, -1, L)).toEqual({ t: 60, stopped: 'least' });
+    expect(limitTo(30, DAY, 0, L)).toEqual({ t: 60, stopped: 'least' });
   });
   it('a step from past a limit never goes the other way', () => {
-    expect(limitDuration(11 * DAY, 10 * DAY, 1, L)).toEqual({ t: 10 * DAY, stopped: 'most' });
-    expect(limitDuration(9 * DAY, 10 * DAY, -1, L)).toEqual({ t: 6 * DAY, stopped: 'most' });
-    expect(limitDuration(-30, 30, -1, L)).toEqual({ t: 30, stopped: 'least' });
-    expect(limitDuration(90, 30, 1, L)).toEqual({ t: 90, stopped: null });
+    expect(limitTo(11 * DAY, 10 * DAY, 1, L)).toEqual({ t: 10 * DAY, stopped: 'most' });
+    expect(limitTo(9 * DAY, 10 * DAY, -1, L)).toEqual({ t: 6 * DAY, stopped: 'most' });
+    expect(limitTo(-30, 30, -1, L)).toEqual({ t: 30, stopped: 'least' });
+    expect(limitTo(90, 30, 1, L)).toEqual({ t: 90, stopped: null });
   });
   it('in words', () => {
     expect([60, 12 * DAY, DAY + 6 * 3600].map(durationWords)).toEqual(['1 min', '12 days', '1 day 6 h']);
