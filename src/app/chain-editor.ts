@@ -470,6 +470,7 @@ export class ChainEditor {
     while (h && JSON.stringify([h.stops, h.legs, h.capture]) === now) h = this.history.pop();
     this.undoBtn.disabled = this.history.length === 0;
     if (!h) return;
+    this.stepped = null; // (a step after this is a change of its own)
     this.stops = h.stops;
     this.legs = h.legs;
     this.capture = h.capture;

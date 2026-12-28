@@ -1185,18 +1185,26 @@ test('flyby chain: capture at the last stop, circular or an ellipse: in the tabl
   }
   await expect(arrival.first()).toHaveText('Capture at Mercury (500 × 40,000 km alt)');
   // A step stops at the other end, which would make it a circle, and at the lowest safe altitude; a run of them is one change to undo.
+  // (The keys all at once: the time between them, which makes them one run, must not decide a test.)
+  const run = (key: string, n: number) => pe.evaluate((i, [k, times]) => { for (let j = 0; j < Number(times); j++) i.dispatchEvent(new KeyboardEvent('keydown', { key: String(k), shiftKey: true, bubbles: true, cancelable: true })); }, [key, n]);
   await pe.focus();
-  for (let k = 0; k < 3; k++) await pe.press('Shift+ArrowUp');
+  await run('ArrowUp', 3);
   await expect(arrival.first()).toHaveText('Capture at Mercury (800 × 40,000 km alt)');
   await undo.click();
   await expect(pe).toHaveValue('500');
+  // (A step right after an undo is a change of its own.)
+  await run('ArrowUp', 1);
+  await pl.evaluate((e) => (e.querySelector('button[aria-label="Undo the last change to the chain"], button[title="Undo the last change to the chain"]') as HTMLElement).click());
+  await run('ArrowUp', 1);
+  await undo.click();
+  await expect(pe).toHaveValue('500');
+  await expect(ap).toHaveValue('40000');
   await commit(ap, '510');
   await pe.focus();
   await pe.press('ArrowUp');
   await expect(said).toContainText('510 km alt is the apoapsis');
   await expect(pe).toHaveValue('500');
-  await pe.press('Shift+ArrowDown');
-  for (let k = 0; k < 5; k++) await pe.press('Shift+ArrowDown');
+  await run('ArrowDown', 6);
   await expect(pe).toHaveValue('0');
   await expect(said).toHaveText('0 km is the lowest safe altitude at Mercury.');
   await undo.click();

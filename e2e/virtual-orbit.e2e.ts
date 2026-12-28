@@ -472,6 +472,8 @@ test('its numbers: a hold or a run is one step to take back, a step stops at the
   await f('nuDeg').blur();
 
   // How many ships: steps too, from 1 to 24.
+  // (Key presses are one run by the time between them, which on a slow machine must not decide a test.)
+  await page.evaluate(() => { (window as any).sendit.virtual.history.windowMs = 1e9; });
   const ships = win.locator('.vo-ships');
   await ships.focus();
   await page.keyboard.press('Shift+ArrowUp');
