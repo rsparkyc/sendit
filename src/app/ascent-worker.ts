@@ -11,7 +11,7 @@
  */
 import { ascentFor, type Spacecraft } from './mission-layer';
 import type { AscentJob, AscentPoint, ToAscent } from './ascent-protocol';
-import { ascentCore, installAscentCore } from './core-ascent';
+import { ascentCore, installAscentCore, onAscentCore } from './core-ascent';
 
 declare const self: DedicatedWorkerGlobalScope;
 const G0 = 9.80665;
@@ -53,16 +53,29 @@ function point(job: AscentJob, i: number): AscentPoint {
   return { type: 'point', id: job.id, kind: job.kind, i, x, ok: true, dv: upperDv(job.stages, a.upperStage, a.upperPropellant), prop: a.upperPropellant, stage: a.upperStage, reason: '', ms };
 }
 
+/** `point`, or that the core stopped on it (core-trap.ts; there is a new one for the next). */
+function tryPoint(job: AscentJob, i: number): AscentPoint {
+  try {
+    return point(job, i);
+  } catch (e) {
+    return { type: 'point', id: job.id, kind: job.kind, i, x: job.xs[i], ok: false, dv: NaN, prop: NaN, stage: -1, reason: e instanceof Error ? e.message : String(e), ms: 0 };
+  }
+}
+
 function pump(): void {
   scheduled = false;
-  if (!ascentCore() && coreError === null) return; // resumed once the core is installed
+  if (!ascentCore() && coreError === null) {
+    onAscentCore(schedule); // resumed once the core is installed
+    return;
+  }
   for (const [kind, j] of jobs) {
+    if (!ascentCore() && coreError === null) break; // it stopped on the point before
     if (j.next >= j.order.length) {
       jobs.delete(kind);
       self.postMessage({ type: 'done', id: j.job.id, kind: j.job.kind, ms: performance.now() - j.t0, n: j.order.length });
       continue;
     }
-    self.postMessage(point(j.job, j.order[j.next++]));
+    self.postMessage(tryPoint(j.job, j.order[j.next++]));
   }
   if (jobs.size) {
     scheduled = true;

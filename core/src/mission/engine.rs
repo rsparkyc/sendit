@@ -31,6 +31,21 @@ pub fn replay_options_for(d: &MissionData, mission_id: &str, state0: &[f64]) -> 
     }
 }
 
+/// Samples a replay keeps for drawing. A flight with more (a burn whose frame chatters takes the replay's 2,000,000 steps,
+/// `Recorder`) has them thinned: kept whole they pass the 2 GB one allocation can have in WebAssembly, a panic (#331).
+const MAX_SAMPLES: usize = 2_000_000;
+
+/// Drop every second sample after the first `head`.
+fn halve(out: &mut Vec<f64>, head: usize) {
+    let n = out.len() / STRIDE;
+    let mut to = head;
+    for from in (head + 1..n).step_by(2) {
+        out.copy_within(from * STRIDE..(from + 1) * STRIDE, to * STRIDE);
+        to += 1;
+    }
+    out.truncate(to.min(n) * STRIDE);
+}
+
 fn push(out: &mut Vec<f64>, last: &mut f64, t: f64, y: &[f64]) {
     if !(t > *last) {
         return;
@@ -87,10 +102,18 @@ pub fn replay_with_snapshots(plan: &Plan, world: &mut MissionWorld<'_>, opts: &R
             }
             for i in 1..=per_step {
                 let ti = if i == per_step { t } else { t_prev + ((t - t_prev) * i as f64) / ps };
-                env.interp(ti, &mut tmp).expect("dense output inside the step");
+                // (Fails where a burn's frame is undefined inside the step: nothing to draw there, and the replay finds it itself.)
+                if env.interp(ti, &mut tmp).is_err() {
+                    continue;
+                }
                 let mut l = last.get();
                 push(&mut out.borrow_mut(), &mut l, ti, &tmp);
                 last.set(l);
+            }
+            let mut out = out.borrow_mut();
+            if out.len() >= MAX_SAMPLES * STRIDE {
+                // (Whole up to the first step's end: the caller reads the step size there.)
+                halve(&mut out, 1 + per_step as usize);
             }
         };
         replay(plan, world, opts, Some(&mut on_start), Some(&mut on_step))
@@ -245,5 +268,108 @@ impl Preview {
     /// Time reached (absolute seconds).
     pub fn t(&self) -> f64 {
         self.prop.t()
+    }
+}
+
+/// The planner's propagation (wasm.rs engine_propagate) went on without getting anywhere: this many steps ...
+const STALL_STEPS: u64 = 20_000;
+/// ... within this much flight, s. Steps of the closest passes and lowest orbits are seconds long.
+const STALL_SPAN: f64 = 200.0;
+/// The most steps of one such propagation (ten years of a low Earth orbit): its records then take half a gigabyte.
+const MAX_RECORDED: u64 = 1_000_000;
+/// Times flown, s from J2000: further than any plan reaches (plan.rs limits: 200 years, and 40 flown).
+const MAX_TIME: f64 = 250.0 * 365.25 * 86400.0;
+
+/// Floats per step record: t, tPrev, y[7], yOld[7], dense (0/1), h, F[7 * 7] (h and F zero when dense is 0).
+pub const STEP_RECORD: usize = 4 + 7 + 7 + 7 * 7;
+
+/// Which steps of `propagate_recorded` have the dense-output polynomial: those with t >= from or containing a time of `at`.
+pub struct Recorder<'a> {
+    pub from: f64,
+    pub at: &'a [f64],
+}
+
+/// `propagate` for the planner, a record per accepted step in `out` if `record` is given. It takes exactly propagate's
+/// steps, and ends in an error where they come to nothing: a burn held to the orbital frame, whose direction turns over as
+/// the velocity passes through the radius, can push the flight back to just there from both sides. The integrator then
+/// follows every turn with steps of microseconds, millions of them, and their records overflowed the memory (#331).
+#[allow(clippy::too_many_arguments)]
+pub fn propagate_recorded(world: &mut MissionWorld<'_>, y0: &[f64], t0: f64, t1: f64, burns: &[Burn], opts: &PropagateOptions, record: Option<Recorder<'_>>, out: &mut Vec<f64>) -> Result<crate::spacecraft::PropagateResult, String> {
+    out.clear();
+    if t0.abs() > MAX_TIME || t1.abs() > MAX_TIME {
+        return Err("propagate: a time too far from J2000".into());
+    }
+    let bodies = world.eph.layout.count;
+    if let Some(i) = burns.iter().position(|b| matches!(b.frame, crate::spacecraft::BurnFrame::Orbital { body } if body >= bodies)) {
+        return Err(format!("burn {i}: no such body"));
+    }
+    world.eph.ensure(t0.min(t1), t0.max(t1));
+    world.fm.fly_model(world.d.physics_model);
+    let mut stop: Option<String> = None;
+    let (mut steps, mut mark) = (0u64, t0);
+    let mut cb = |v: &mut StepView<'_, '_, ChebEphemeris>| -> bool {
+        let (t, tp) = (v.t(), v.t_prev());
+        steps += 1;
+        if steps.is_multiple_of(STALL_STEPS) {
+            if t - mark < STALL_SPAN {
+                stop = Some(format!("the flight stalls at t={}: {STALL_STEPS} steps in {:.3} s", crate::mission::jsfmt::num(t), t - mark));
+                return false;
+            }
+            mark = t;
+        }
+        if steps > MAX_RECORDED {
+            stop = Some(format!("the flight takes more than {MAX_RECORDED} steps"));
+            return false;
+        }
+        let Some(r) = &record else { return true };
+        if out.try_reserve(STEP_RECORD).is_err() {
+            stop = Some("not enough memory for the flight's steps".into());
+            return false;
+        }
+        out.push(t);
+        out.push(tp);
+        out.extend_from_slice(v.y());
+        out.extend_from_slice(v.y_old());
+        if t >= r.from || r.at.iter().any(|&q| q > tp && q <= t) {
+            match v.dense() {
+                Ok((h, f)) => {
+                    out.push(1.0);
+                    out.push(h);
+                    out.extend_from_slice(f);
+                }
+                Err(e) => {
+                    stop = Some(format!("{e:?}"));
+                    return false;
+                }
+            }
+        } else {
+            out.push(0.0);
+            out.extend(std::iter::repeat_n(0.0, 1 + 7 * 7));
+        }
+        true
+    };
+    let r = crate::spacecraft::propagate(&mut world.eph, &mut world.fm, y0, t0, t1, burns, opts, Some(&mut cb));
+    if let Some(m) = stop {
+        *out = Vec::new();
+        return Err(m);
+    }
+    r.map_err(|e| planner_message(&e))
+}
+
+/// A propagation error as the planning code reports it (the retired TypeScript
+/// propagator's Error messages, numbers as JavaScript prints them).
+fn planner_message(e: &crate::spacecraft::PropagateError) -> String {
+    use crate::dop853::DopError as D;
+    use crate::mission::jsfmt::num;
+    match e {
+        crate::spacecraft::PropagateError::InvalidBurn(m) => m.clone(),
+        crate::spacecraft::PropagateError::Integrator(d) => match d {
+            D::NonFiniteState { t, h } => format!("non-finite state in step at t={}, h={}: state or derivative is not finite", num(*t), num(*h)),
+            D::NonFiniteErrorNorm { t, h } => format!("non-finite error norm at t={}, h={}: state or derivative is not finite", num(*t), num(*h)),
+            D::StepUnderflow { t } => format!("step size underflow at t={}", num(*t)),
+            D::TEndNotAfter => "step: tEnd must be after current time".into(),
+            D::Rhs(m) => m.clone(),
+            other => format!("{other:?}"),
+        },
     }
 }

@@ -170,6 +170,8 @@ leaderboard submissions; gameplay physics stays in the browser.
    - `CoreAscent` (`src/app/core-ascent.ts`): for small pure exports (`ascent`, `sandbox_spheres`).
      One instance per thread, installed with `installAscentCore` (main thread and workers),
      synchronous calls once installed; `ascentCore()` is null until then.
+   Both wrap their exports in `guardTraps` (`src/app/core-trap.ts`): after a panic the instance is useless, so the owner makes
+   a new one (`CoreEngine.recover`). Bad input from a player or a solver is an error to return, never a panic.
 3. Call it from the thread that owns the instance.
 4. Before the wasm has loaded the result is not available: show a pending state, never a TypeScript
    approximation. If the module fails to load, the page says so (`src/app/core-failure.ts`); there is

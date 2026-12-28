@@ -520,11 +520,23 @@ fallback, then core only).
   per call, with step records and dense-output polynomials for the steps the
   caller interpolates in (the `denseFrom` / `denseAt` hints), evaluated in
   TypeScript with the core's operations in the same order. A propagation error
-  comes back as the message the TypeScript threw (`src/wasm.rs`
-  `propagate_message`). The corrected plan is re-flown with the scoring replay
+  comes back as the message the TypeScript threw (`src/mission/engine.rs`
+  `planner_message`). A flight that stalls is an error too (`propagate_recorded`,
+  20,000 steps in under 200 s of flight): a partly radial burn held to the orbital
+  frame can turn the velocity through the radius, where the frame's normal turns
+  over and the thrust pushes the velocity back, over and over, in steps of
+  microseconds. Four million step records overflowed WebAssembly's 2 GB for one
+  allocation, a panic (#331). The replay is not cut short (that would be a scored
+  result): such a plan ends at its step limit, and only its samples for drawing are
+  thinned to 2,000,000. The corrected plan is re-flown with the scoring replay
   (`engine_replay_full`; mission id "-" replays with no options).
-- **Failure.** If the module or the checkpoint asset does not load, or the core
-  traps, the worker posts `core-error` and answers every request with an
+- **A trap** (a panic, memory running out; `src/app/core-trap.ts`) ends only that
+  instance, not the worker: `CoreEngine.recover` makes a new one from the module and
+  the asset, the run or job that trapped fails with the panic's message
+  (`panic_ptr`/`panic_len`), and the next one flies. A chunk is built once more. The
+  worker posts `core-error` with `recovered`: counted and reported, no notice.
+- **Failure.** If the module or the checkpoint asset does not load, or a new instance
+  cannot be made, the worker posts `core-error` and answers every request with an
   error; the page shows `src/app/core-failure.ts`'s notice (phone-sized, with a
   reload button; `e2e/core-failure.e2e.ts`), counts it
   (`window.sendit.coreStats`, `.coreFailure()`) and reports it to
