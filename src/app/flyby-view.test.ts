@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ballisticPeriapsis, chainExtent, chainScene, chainSvg, eccentricity, flybySvg, hohmannTime, legReference, maxTurn, maxTurnPowered, MIN_TOF_DAYS, nextDate, passExtent, periapsisBurn, semiMajorAxis, steadyExtent, tofRange, turnAngle, verdict } from './flyby-view';
+import { ballisticPeriapsis, chainExtent, chainScene, chainSvg, eccentricity, flybySvg, hohmannTime, legReference, maxTurn, maxTurnPowered, MIN_TOF_DAYS, nextDate, passExtent, semiMajorAxis, steadyExtent, tofRange, turnAngle, verdict } from './flyby-view';
+import { periapsisBurn } from '../planning/flyby';
 
 const MU_VENUS = 3.24859e14;
 const R_VENUS = 6051.8e3;

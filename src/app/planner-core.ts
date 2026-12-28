@@ -53,6 +53,8 @@ export interface PlannerOptions {
    * for the campaign solver (test/helpers/chain-flight.ts), whose committed references were made before it.
    */
   seedSmallBurns?: boolean;
+  /** What a chain's date search minimizes instead of its cost; only for the campaign solver (test/helpers/chain-flight.ts). */
+  chainCost?: (r: ChainResult) => number;
 }
 
 /**
@@ -758,7 +760,7 @@ const sidesOf = (r: ChainResult): number[] => r.flybys.map((f) => turnSide(f.vIn
 
 function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
   const t0 = performance.now();
-  const opts = { legs: m.legs };
+  const settings = { legs: m.legs };
   let times = m.times;
   let r: ChainResult;
   let evaluations = 1;
@@ -766,12 +768,12 @@ function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
     const w = m.windowDays * DAY;
     const tw = m.tofWindows;
     const windows = tw ? m.times.map((t, i) => (i === 0 ? { start: t - w, end: t + w } : { start: tw[i - 1][0], end: tw[i - 1][1] })) : m.times.map((t) => ({ start: t - w, end: t + w }));
-    const o = optimizeChain(ephem, BODY_DATA, m.seq, { windows, tof: !!tw }, opts);
+    const o = optimizeChain(ephem, BODY_DATA, m.seq, { windows, tof: !!tw, cost: opts.chainCost }, settings);
     times = o.times;
     r = o.result;
     evaluations = o.evaluations;
   } else {
-    r = evaluateChain(ephem, BODY_DATA, m.seq, m.times, opts);
+    r = evaluateChain(ephem, BODY_DATA, m.seq, m.times, settings);
     times = r.times;
   }
   post({ type: 'chain', id: m.id, times, result: r, sides: sidesOf(r), evaluations, ms: performance.now() - t0 });

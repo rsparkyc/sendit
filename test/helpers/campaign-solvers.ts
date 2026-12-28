@@ -34,7 +34,7 @@ import {
 } from './campaign-solver';
 import { flownToEnd } from './hash-seeds';
 import { highApogeeTransfer } from './high-apogee';
-import { chainNearDates } from './chain-flight';
+import { chainNearDates, referenceChainCost } from './chain-flight';
 import { asFlown, exactly, repairUntilOk } from './dispersion-repair';
 import { coreEngine } from './real-world';
 import { missionById } from '../../src/app/missions';
@@ -606,7 +606,7 @@ const STRATEGIES: Strategies = {
 
   // Earth, a flyby, a target: the best chain in the given windows, then a correction after the flyby.
   'flyby-chain': (m, p, site) => {
-    const ch = once(['chain', p.bodies, p.windows, p.samples], () => optimizeChain(eph, J2000_BODIES, [...p.bodies], { windows: p.windows.map(([start, end]) => ({ start, end })), samples: p.samples }));
+    const ch = once(['chain', p.bodies, p.windows, p.samples], () => optimizeChain(eph, J2000_BODIES, [...p.bodies], { windows: p.windows.map(([start, end]) => ({ start, end })), samples: p.samples, cost: referenceChainCost }));
     const f = ch.result.flybys[0];
     const t = chainPoint(ch.result);
     const l = asymptoteLaunch(m, site, t);

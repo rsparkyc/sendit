@@ -20,6 +20,7 @@ import { initialPlan, withLaunch, type MissionEntry } from '../../src/app/missio
 import { addNode, nodesOf } from '../../src/app/nodes';
 import type { CoreEngine } from '../../src/app/core-engine';
 import { plannerCore } from '../../src/app/planner-core';
+import type { ChainResult } from '../../src/planning/flyby';
 import type { StrategyParameters } from '../../src/mission/mission-solver';
 import type { FromPlanner } from '../../src/app/protocol';
 import { defaultInclination, launchOpportunities, measuredClosest } from '../../src/app/transfer';
@@ -56,13 +57,30 @@ export interface SiteFlight {
 type Planner = ReturnType<typeof plannerCore>;
 
 /**
+ * What the chain searches behind the committed references minimized: the flybys' v-infinity changes in full, where a
+ * chain's cost now is their periapsis burns (planning/flyby.ts). Kept, so that solving those missions again
+ * (jupiter-saturn, venus-to-mercury) starts from the same dates. The new cost moves the dates, and with them par and
+ * limits, so it belongs in a release.
+ */
+export function referenceChainCost(r: ChainResult): number {
+  let changes = 0;
+  let low = 0;
+  for (const f of r.flybys) {
+    changes += Math.abs(f.mismatch);
+    if (!(f.rpPowered >= f.minRadius)) low += (10e3 * (f.minRadius - (Number.isFinite(f.rpPowered) ? f.rpPowered : 0))) / f.minRadius;
+  }
+  const total = r.departureDv + changes + r.arrivalDv;
+  return r.ok && Number.isFinite(total) ? total + low : Infinity;
+}
+
+/**
  * The game's planner core, with its results collected. The small-burn seed (#172) is off: venus-to-mercury's
  * committed references were solved just before it, and with it the trim after Venus comes out different (up to
  * 140 m/s cheaper). Turning it on changes that mission's par and limits, so it belongs in a release.
  */
 export function makePlanner(engine: CoreEngine) {
   const out: FromPlanner[] = [];
-  const core = plannerCore(engine, (m) => out.push(m), { core: 0 }, { seedSmallBurns: false });
+  const core = plannerCore(engine, (m) => out.push(m), { core: 0 }, { seedSmallBurns: false, chainCost: referenceChainCost });
   const take = <T extends FromPlanner['type']>(type: T) => {
     const m = out.filter((x) => x.type === type || x.type === 'error').at(-1);
     if (!m || m.type === 'error') throw new Error(m ? (m as { message: string }).message : `no ${type}`);
