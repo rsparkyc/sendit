@@ -20,7 +20,7 @@ const kms = (v: number) => (Number.isFinite(v) ? `${(v / 1e3).toFixed(2)} km/s` 
 const head = (cols: readonly (readonly [string, number])[]) =>
   `<colgroup>${cols.map(([, ch]) => `<col style="width:${ch}ch">`).join('')}</colgroup><tr>${cols.map(([name]) => `<th>${name}</th>`).join('')}</tr>`;
 const LEGS = head([['Leg', 7], ['Route', 19], ['Dates', 25], ['Flight time', 13], ['Transfer', 16]]);
-const BURNS = [['Burn', 32.5], ['Δv', 11.5], ['v∞', 19.5]] as const;
+const BURNS = [['Burn', 32], ['Δv', 12], ['v∞', 19.5]] as const;
 const DIRECT = head(BURNS);
 const CHAIN = head([...BURNS, ['v∞ change', 11]]);
 const FLYBYS = head([['Flyby', 12], ['Turn', 8], ['Periapsis', 15], ['Ballistic', 15], ['Side', 8], ['Check', 14]]);
