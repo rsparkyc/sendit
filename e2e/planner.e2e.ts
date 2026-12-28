@@ -1135,6 +1135,17 @@ test('flyby chain: capture at the last stop, circular or an ellipse: in the tabl
     expect(rows[2], `${width}`).toEqual(rows[0]);
     const date = await pl.locator('.pl-stop[data-stop="3"] .pl-stop-date').evaluate((e) => e.scrollWidth - e.clientWidth);
     expect(date, `${width}`).toBe(0);
+    // Its two labels are apart and inside the list, in this font and in wider ones.
+    for (const css of ['letter-spacing: 0', 'letter-spacing: 0.3px', 'letter-spacing: 0.7px', 'font-family: Verdana, "DejaVu Sans"']) {
+      const style = await page.addStyleTag({ content: `.pl-stops * { ${css} !important; }` });
+      const gaps = await pl.locator('.pl-stops').evaluate((list) => {
+        const [a, b] = [...list.querySelectorAll('.pl-capture label > span')].map((e) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect(); });
+        return [b.left - a.right, list.getBoundingClientRect().right - b.right];
+      });
+      expect(gaps[0], `${width}, ${css}`).toBeGreaterThan(3);
+      expect(gaps[1], `${width}, ${css}`).toBeGreaterThanOrEqual(-1);
+      await style.evaluate((e) => (e as HTMLElement).remove());
+    }
     await page.screenshot({ path: `${SHOTS}/4k-capture-${width}.png` });
   }
   // It is at whichever stop is last: these altitudes are possible at Venus, not at Jupiter, which gets its own.

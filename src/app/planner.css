@@ -113,8 +113,10 @@
 .pl-stop .pl-rm { order: 1; min-height: 24px; padding: 0; background: none; border-color: transparent; color: var(--text-2); }
 .pl-stop .ui-input { padding-inline: var(--sp-1); }
 /* The last stop: fly by, or capture into an orbit. Below the row's grid, not in it: there it would change the columns' widths. */
-.pl-capture { margin: var(--sp-1) 0 0 calc(5rem + var(--sp-1)); display: grid; grid-template-columns: minmax(0, 1fr) repeat(2, 6.6rem); align-items: end; gap: var(--sp-1); }
+.pl-capture { margin: var(--sp-1) 0 0 calc(5rem + var(--sp-1)); display: grid; grid-template-columns: minmax(0, 1fr) repeat(2, minmax(6.4rem, max-content)); align-items: end; gap: var(--sp-1) var(--sp-2); }
 .pl-capture .pl-field { white-space: nowrap; }
+/* (A column is as wide as its label, which depends on the font and the View setting.) */
+.pl-capture .ui-input { width: 0; min-width: 100%; }
 .pl-capture .pl-field[hidden], .pl-capture-said:empty { display: none; }
 .pl-capture-said { grid-column: 1 / -1; font-size: var(--fs-small); color: var(--warn); }
 /* Stop order (stop-drag.ts): the grip, the card being dragged, and a bar where it would land. */
