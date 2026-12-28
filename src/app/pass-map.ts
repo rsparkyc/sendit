@@ -10,7 +10,7 @@
  */
 import { el, esc } from './dom';
 import { drawer, roomy, writer } from './chain-views';
-import { AU, distance, graph, graphSvg, mapFrame, mapScale, meets, onMap, passInfo, passMapSvg, passScene, pointed, reachOf, type Graph, type MapBody, type Meet, type Pass, type PassInfo, type PassMapData, type PassScene, type Spot } from './pass-map-view';
+import { AU, distance, graph, graphSvg, isLarge, mapFrame, mapScale, meets, onMap, passInfo, passMapSvg, passScene, pointed, reachOf, type Graph, type MapBody, type Meet, type Pass, type PassInfo, type PassMapData, type PassScene, type Spot } from './pass-map-view';
 import { legChoices, type LegChoice } from './leg-choice';
 import type { Box } from './flyby-view';
 import { orbitPeriod, type ChainResult, type CurvePoint, type LegAim, type Orbit, type Ratio } from './planning-layer';
@@ -164,7 +164,7 @@ export class PassMap {
   /** The planets' lines and where they cross, for the map's size. */
   private graphNow(): Graph {
     const f = mapFrame(this.size.w, this.size.h);
-    const of = String(Math.min(f.w, f.h) >= 300);
+    const of = String(isLarge(f));
     if (this.graph?.of !== of) this.graph = { of, g: graph(this.host.bodies, this.host.muSun, f) };
     return this.graph.g;
   }

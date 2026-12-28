@@ -1166,7 +1166,7 @@ test('flyby chain: the lines of all planets on one map; where two cross is a leg
   // At the window's first size and enlarged: every planet, by name.
   for (const big of [false, true]) {
     if (big) await pl.getByRole('button', { name: /^Enlarge/ }).click();
-    await expect.poll(async () => (await pic.boundingBox())!.height).toBeGreaterThan(big ? 310 : 129);
+    await expect.poll(async () => (await pic.boundingBox())!.height).toBeGreaterThan(big ? 270 : 129);
     await plotsReady(pl);
     await expect.poll(async () => (await lines()).sort()).toEqual([...names].sort());
     await expect(pl.locator('.pl-planet-name')).toHaveCount(9);

@@ -185,9 +185,9 @@ export function mapScale(f: MapFrame): { x: (v: number) => number; y: (v: number
   };
 }
 
-/** From this height or width on there is room for more lines, px. */
-const LARGE = 300;
-const isLarge = (f: MapFrame) => Math.min(f.w, f.h) >= LARGE;
+/** From this width and height on there is room for more lines, px: the map enlarged, in any font. */
+const LARGE = [400, 260] as const;
+export const isLarge = (f: MapFrame) => f.w >= LARGE[0] && f.h >= LARGE[1];
 /** The v∞ a planet has lines for, km/s: fewer on a small map, and where a planet's lines are close together. */
 function levelsOf(a: number, large: boolean): number[] {
   if (a < 3 * AU) return large ? [2, 4, 6, 8, 10, 12, 14] : [3, 6, 9, 12];
