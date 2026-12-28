@@ -101,10 +101,10 @@ export function cluster<T extends { x: number }>(items: readonly T[], px: number
 }
 
 export interface TimelineMarks {
-  /** Listed events to tick (absolute time, short label, css kind). */
-  events(): { t: number; label: string; kind: string; words?: string }[];
+  /** Listed events to tick (absolute time, short label, css kind). `old`: of the flight before an edit, whose own is not here yet (dimmed). */
+  events(): { t: number; label: string; kind: string; words?: string; old?: boolean }[];
   /** Plane-node crossings (absolute time, ascending, optional plain-words description). */
-  crossings(): { t: number; ascending: boolean; words?: string }[];
+  crossings(): { t: number; ascending: boolean; words?: string; old?: boolean }[];
   /** Orbital period at absolute time t (NaN if unbound). */
   period(t: number): number;
   /** Separations (absolute time, label): drawn as draggable markers. */
@@ -122,7 +122,7 @@ export interface TimelineMarks {
   openBurn?(): void;
 }
 
-interface Mark { x: number; t: number; label: string; kind: string; /** Plain words for the tooltip (no time). */ words: string }
+interface Mark { x: number; t: number; label: string; kind: string; /** Plain words for the tooltip (no time). */ words: string; old?: boolean }
 
 /** Tooltip text for a cluster of marks: one line per mark with its time, capped, "+N more". */
 export function tipText(marks: readonly { words: string; t: number }[], when: (t: number) => string, cap = 5): string {
@@ -598,14 +598,14 @@ export class Timeline {
     const pts: Mark[] = [];
     const px = (t: number) => ((t - w0) / (w1 - w0)) * W;
     nodesOf(s.plan).forEach((n, i) => pts.push({ x: px(ep + n.node.t), t: ep + n.node.t, label: `Node ${fmtTime(n.node.t, 0)}`, kind: 'node', words: `Maneuver node ${i + 1}${staged ? ` · ${stageStyle(n.stage, !rows[n.stage] || rows[n.stage].isSpacecraft, rows[n.stage]?.tag).tag}` : ''}` }));
-    for (const e of this.marks.events()) pts.push({ x: px(e.t), t: e.t, label: `${e.label} ${fmtTime(e.t - ep, 0)}`, kind: e.kind, words: e.words ?? e.label });
-    for (const c of this.marks.crossings()) pts.push({ x: px(c.t), t: c.t, label: `${c.ascending ? 'AN' : 'DN'} ${fmtTime(c.t - ep, 0)}`, kind: c.ascending ? 'pnode an' : 'pnode dn', words: c.words ?? `${c.ascending ? 'Ascending' : 'Descending'} node (crosses the reference plane)` });
+    for (const e of this.marks.events()) pts.push({ x: px(e.t), t: e.t, label: `${e.label} ${fmtTime(e.t - ep, 0)}`, kind: e.kind, words: e.words ?? e.label, old: e.old });
+    for (const c of this.marks.crossings()) pts.push({ x: px(c.t), t: c.t, label: `${c.ascending ? 'AN' : 'DN'} ${fmtTime(c.t - ep, 0)}`, kind: c.ascending ? 'pnode an' : 'pnode dn', words: c.words ?? `${c.ascending ? 'Ascending' : 'Descending'} node (crosses the reference plane)`, old: c.old });
     const when = (t: number) => fmtTime(t - ep, 0);
     for (const g of cluster(pts.filter((p) => p.x >= -2 && p.x <= W + 2), 5)) {
       const kinds = new Set(g.map((p) => p.kind));
       const k = kinds.has('failure') ? 'failure' : kinds.has('node') ? 'node' : [...kinds][0];
       const tip = tipText(g, when);
-      const tk = el('span', { className: `tick ${k}${g.length > 1 ? ' many' : ''}`, role: 'button', tabIndex: -1 });
+      const tk = el('span', { className: `tick ${k}${g.length > 1 ? ' many' : ''}${g.every((p) => p.old) ? ' old' : ''}`, role: 'button', tabIndex: -1 });
       tk.setAttribute('aria-label', tip.replace(/\n/g, '; '));
       tk.dataset.tip = tip;
       tk.dataset.times = g.map((p) => p.t).join(',');

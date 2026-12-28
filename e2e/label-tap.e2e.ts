@@ -25,8 +25,15 @@ async function settled(page: Page): Promise<void> {
 
 type Cluster = { key: string; x: number; y: number; size: number };
 
-/** Lunar flyby with its departure burn; zoom out from Earth until co-located markers cluster on open map. */
-async function setUp(page: Page): Promise<Cluster> {
+/** Where a click hits a cluster's own name; null: its name is not shown, or something lies over it. */
+const nameSpot = (page: Page, key: string): Promise<{ x: number; y: number } | null> => page.evaluate((k) => {
+  const text = document.querySelector<HTMLElement>(`.label[data-key="${k}"] .text`);
+  const r = text?.getBoundingClientRect();
+  return (r && [0.9, 0.7, 0.5].map((f) => ({ x: r.left + f * r.width, y: r.top + r.height / 2 })).find((p) => document.elementFromPoint(p.x, p.y) === text)) ?? null;
+}, key);
+
+/** Lunar flyby with its departure burn; zoom out from Earth until co-located markers cluster on open map (`named`: with a name that can be clicked). */
+async function setUp(page: Page, named = false): Promise<Cluster> {
   await page.goto(`${BASE}/`);
   await page.evaluate(() => localStorage.clear());
   await page.goto(`${BASE}/`);
@@ -69,7 +76,7 @@ async function setUp(page: Page): Promise<Cluster> {
         }, [c.x, c.y, c.key, vp.width < 600] as const);
         // Another label's text over the dot no longer matters (a dot under label text takes the tap, pick.ts
         // dotUnderTap); the test below covers that case on purpose.
-        if (r.win === c.key) return c;
+        if (r.win === c.key && (!named || (await nameSpot(page, c.key)))) return c;
         seen.push(`az ${az ?? 'current'} el ${el} d ${d}: ${c.key} under ${r.top}, pick ${r.win}`);
       }
     }
@@ -156,3 +163,44 @@ for (const [size, use] of [
     });
   });
 }
+
+/**
+ * On a still map a click on a cluster's name or dot, and a click away from it, are drawn at once, not at the idle map's next redraw up to 1 s later
+ * (#318). The time the app's frames are given stands still here, so that redraw never comes and only one that was asked for shows the change.
+ */
+test.describe('still map', () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+  test('a click on a cluster\'s name, on its dot, or away from it is drawn without waiting for the idle redraw', async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as any, ask = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (f) => ask((t) => f(w.__stop ? (w.__at ??= t) : t));
+    });
+    const c = await setUp(page, true);
+    const name = (await nameSpot(page, c.key))!;
+    const away = await page.evaluate(() => {
+      for (let y = 120; y < 600; y += 20) for (let x = 300; x < 980; x += 20) if (document.elementFromPoint(x, y)?.id === 'view' && !(window as any).sendit.pickAt(x, y, false, false).winner) return { x, y };
+      return null;
+    });
+    expect(away, 'an empty place on the map').not.toBeNull();
+    // From here on the map is drawn only when something asks for it.
+    await page.evaluate(() => { (window as any).__stop = true; });
+    const still = () => page.evaluate(() => new Promise<boolean>((done) => {
+      const n = (window as any).sendit.renders();
+      let k = 0;
+      const next = () => (++k < 20 ? requestAnimationFrame(next) : done((window as any).sendit.renders() === n));
+      requestAnimationFrame(next);
+    }));
+    const label = page.locator(`.label[data-key="${c.key}"]`);
+    for (const [what, at] of [['its name', name], ['its dot', c]] as const) {
+      await page.mouse.move(at.x, at.y);
+      await expect.poll(still, { message: 'the map is still' }).toBe(true);
+      await expect(label).toHaveClass(/\bcluster\b/);
+      await page.mouse.click(at.x, at.y);
+      await expect(label, `fanned out by a click on ${what}`).not.toHaveClass(/\bcluster\b/);
+      await page.mouse.move(away!.x, away!.y);
+      await expect.poll(still, { message: 'the map is still' }).toBe(true);
+      await page.mouse.click(away!.x, away!.y);
+      await expect(label, 'folded by a click away from it').toHaveClass(/\bcluster\b/);
+    }
+  });
+});
