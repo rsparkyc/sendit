@@ -1238,6 +1238,65 @@ test('flyby chain: Suggest routes finds the way to Jupiter by Venus and the Eart
   expect(errors).toEqual([]);
 });
 
+test('flyby chain: a diamond or a route takes nothing for a chain it does not show yet, and a date search ends with the chain it was for', async ({ page }) => {
+  const pl = await whereNext(page);
+  await pl.evaluate((e) => { Object.assign(e.style, { left: '8px', top: '40px', width: '1310px', height: '865px' }); });
+  await pl.locator('select[title="Stop 3 body"]').selectOption('jupiter');
+  await plotsReady(pl);
+  await pl.getByRole('button', { name: /^Where next/ }).click();
+  const earth = pl.locator('.pl-target[data-body="earth"]');
+  await expect(earth).toHaveAttribute('data-passes', '1');
+  const b = (await earth.boundingBox())!;
+  const at = { clientX: b.x + b.width / 2, clientY: b.y + b.height / 2 };
+  await page.mouse.move(at.clientX, at.clientY);
+  await expect(pl.locator('.pl-where-text')).toContainText('Click to add Earth as stop 3');
+  // The chain becomes another one and the diamond is clicked, and Enter pressed, before the map can have been drawn again.
+  await pl.evaluate((root, at) => {
+    root.querySelector<HTMLElement>('button[title="Remove stop 2"]')!.click();
+    const pic = root.querySelector('.pl-where-pic')!;
+    pic.dispatchEvent(new MouseEvent('click', { ...at, bubbles: true }));
+    pic.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  }, at);
+  await plotsReady(pl);
+  await expect(pl.locator('.pl-stop')).toHaveCount(2);
+  // The same with a route: those listed leave from the Earth, and the chain from Mars now.
+  await pl.getByRole('button', { name: /^Suggest routes/ }).click();
+  const rows = pl.locator('.pl-route-row');
+  await expect(rows.first()).toContainText('By Venus, Earth, Earth', { timeout: 30_000 });
+  await pl.evaluate((root) => {
+    const s = root.querySelector<HTMLSelectElement>('select[title="Stop 1 body"]')!;
+    s.value = 'mars';
+    s.dispatchEvent(new Event('change'));
+    root.querySelector<HTMLElement>('.pl-route-row')!.click();
+  });
+  await expect(pl.locator('.pl-routes')).toContainText('Mars to');
+  await expect(pl.locator('.pl-stop')).toHaveCount(2);
+  await expect(pl.locator('select[title="Stop 1 body"]')).toHaveValue('mars');
+  // Routes from the Earth that were still being looked for when the chain changed are not listed for Mars.
+  await pl.locator('select[title="Stop 1 body"]').selectOption('earth');
+  await pl.locator('select[title="Most flybys"]').selectOption('4');
+  await pl.locator('select[title="Stop 1 body"]').selectOption('mars');
+  await expect(pl.locator('.pl-routes-said')).toContainText(/best first|One route|The best|No route from Mars/, { timeout: 30_000 });
+  for (const title of await rows.evaluateAll((all) => all.map((r) => r.getAttribute('title')))) expect(title).toContain('chain: Mars,');
+  await pl.locator('select[title="Stop 1 body"]').selectOption('earth');
+  await expect(rows.first()).toContainText('By Venus, Earth, Earth', { timeout: 30_000 });
+  // A route taken while dates are searched for the chain before it keeps its own dates, and is evaluated.
+  await rows.first().click();
+  await expect(rows.nth(1)).toBeVisible();
+  await plotsReady(pl);
+  const date = pl.locator('input[aria-label="Stop 1 date"]');
+  const day = await date.inputValue();
+  await pl.getByRole('button', { name: /^Search dates/ }).click();
+  await expect(rows.nth(1)).toHaveAttribute('aria-pressed', 'false');
+  await rows.nth(1).click();
+  await expect(rows.nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => page.evaluate(() => (window as any).sendit.planner.chainUi.searching), { timeout: 120_000 }).toBe(false);
+  await expect.poll(() => page.evaluate(() => (window as any).sendit.planner.chainUi.last?.seq?.join() ?? (window as any).sendit.planner.chainUi.last?.result.legs.length), { timeout: 60_000 }).toBeTruthy();
+  await expect(date).toHaveValue(day);
+  await expect(pl.locator('.pl-chain-status')).toContainText('press Search dates');
+  expect(errors).toEqual([]);
+});
+
 test('flyby chain: Where next? follows a drag and nothing in it moves, whatever it says, in any layout or font', async ({ page }) => {
   const pl = await whereNext(page);
   await pl.getByRole('button', { name: /^Where next/ }).click();

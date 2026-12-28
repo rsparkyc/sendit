@@ -733,6 +733,9 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     (Mars, Earth, Mars, Earth never got below 16, which is what the allowance for meeting such a planet again is for.)
     A direct flight takes about 6.3. So those by Venus and the Earth are worth a search in most years; those that need Mars as
     well as Venus mostly are not, and come last.
+    The date search is deterministic: the same departure date gives the same dates. Pressing it again can find others only
+    because it then looks around the departure it found. "Use this chain" does not yet get every such chain into the plan:
+    the corrector fails on the 2:1 return and on the leg to Jupiter of the first one, though the flight itself works (#317).
 
   - Color is the whole chain's Δv (its burns, below) with the dot there, on one scale for all plots, or that leg's departure
     v∞ alone ("This leg only"). A green outline marks dates within

@@ -36,6 +36,8 @@ export class RouteList {
   private picked = '';
   private asked = '';
   private found: Route[] = [];
+  /** The chain has changed since `update`: the routes may leave from another stop than it does, so none is taken. */
+  private stale = false;
 
   /** `back`: the button to the top-down map. */
   constructor(private readonly host: RouteListHost, back: HTMLElement) {
@@ -57,8 +59,14 @@ export class RouteList {
     this.flybys.onchange = () => this.refresh();
   }
 
+  /** The chain is another one now; until `update` has it, no route can be taken. */
+  expire(): void {
+    this.stale = true;
+  }
+
   /** The chain's stops now. */
   update(ids: readonly string[]): void {
+    this.stale = false;
     if (ids.join() === this.ids.join()) return;
     if (ids[ids.length - 1] !== this.ids[this.ids.length - 1] || ids[0] !== this.ids[0]) this.picked = '';
     this.ids = ids;
@@ -109,7 +117,9 @@ export class RouteList {
     const b = el('button', { type: 'button', className: 'ui-btn pl-route-row', title: `Make this the chain: ${r.stops.map((id) => this.name(id)).join(', ')}` },
       el('b', { textContent: via.length ? `By ${via.join(', ')}` : 'Direct' }),
       el('span', { textContent: `v∞ ${km(r.vInf[0])} out, ${km(r.vInf[r.vInf.length - 1])} in, about ${(r.time / YEAR).toFixed(1)} years` }));
-    b.onclick = () => this.host.use(r);
+    b.onclick = () => {
+      if (!this.stale) this.host.use(r);
+    };
     return b;
   }
 

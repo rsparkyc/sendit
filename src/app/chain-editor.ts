@@ -718,6 +718,7 @@ export class ChainEditor {
     // The last result is for another chain: "Use this chain" waits for the next one.
     this.last = null;
     this.where.expire();
+    this.routes.expire();
     this.useBtn.disabled = true;
     this.renderStops();
     this.request();
@@ -1479,13 +1480,18 @@ export class ChainEditor {
     void this.runNow(loud);
   }
 
+  /** The chain still has the stops, legs and arrival a job was made with. */
+  private stillFor(job: { seq: string[]; legs: LegSpec[]; arrivalOrbit: ChainSpec['arrivalOrbit'] }): boolean {
+    return JSON.stringify(this.spec) === JSON.stringify({ seq: job.seq, legs: job.legs, arrivalOrbit: job.arrivalOrbit });
+  }
+
   private async runNow(loud: boolean): Promise<void> {
     this.busy = true;
     const { job, span } = this.job();
     try {
       const r = await this.host.runChain(job, span, !loud);
       // A result for a chain with other stops, legs or arrival than now is about to be replaced: do not show it as this one.
-      if (r && JSON.stringify(this.spec) === JSON.stringify({ seq: job.seq, legs: job.legs, arrivalOrbit: job.arrivalOrbit })) {
+      if (r && this.stillFor(job)) {
         this.last = r;
         this.render(r);
         // (Dates the page has no planet positions for are drawn from this.)
@@ -1514,7 +1520,8 @@ export class ChainEditor {
     this.pending = null;
     try {
       const r = await this.host.runChain(job, span, false);
-      if (!r) return;
+      // (Its dates are for the chain it was started with.)
+      if (!r || !this.stillFor(job)) return;
       this.remember();
       this.setTimes(r.times);
       this.last = r;
@@ -1527,6 +1534,8 @@ export class ChainEditor {
       this.results.fail((e as Error).message);
     } finally {
       this.searching = false;
+      // (A chain changed meanwhile has not been evaluated yet.)
+      if (!this.stillFor(job)) this.request();
     }
   }
 
