@@ -94,7 +94,7 @@ export function dayField(label: string, name: string, t: number, changed: () => 
 }
 
 /**
- * A closest-approach distance field that follows the View setting (units.ts): altitude above the
+ * A distance field, of a closest approach unless `name` says otherwise, that follows the View setting (units.ts): altitude above the
  * surface, or radius from the center. The value shown is converted when the setting changes; `metersAlt`
  * always returns the altitude the planner works with.
  */
@@ -103,8 +103,8 @@ export class FlybyDistance {
   readonly label = el('span');
   readonly root: HTMLElement;
   private mode = distanceMode();
-  constructor(defaultAltKm: string, private readonly body: () => string) {
-    this.input = numIn('Closest-approach altitude, km', defaultAltKm, '10');
+  constructor(defaultAltKm: string, private readonly body: () => string, private name = '') {
+    this.input = numIn('', defaultAltKm, '10');
     this.root = el('label', { className: 'pl-field' }, this.label, this.input);
     this.sync();
     onDistanceMode(() => {
@@ -118,9 +118,14 @@ export class FlybyDistance {
   }
   private sync(): void {
     const radius = this.mode === 'radius';
-    this.input.title = radius ? 'Closest-approach radius, km' : 'Closest-approach altitude, km';
+    this.input.title = `${this.name || 'Closest-approach'} ${radius ? 'radius' : 'altitude'}, km`;
     this.input.setAttribute('aria-label', this.input.title);
-    this.label.textContent = radius ? 'Radius, km' : 'Altitude, km';
+    this.label.textContent = this.name ? `${this.name} ${radius ? 'radius' : 'alt'}, km` : radius ? 'Radius, km' : 'Altitude, km';
+  }
+  /** Call it something else. */
+  rename(name: string): void {
+    this.name = name;
+    this.sync();
   }
   setMeters(alt: number): void {
     this.input.value = String(Math.round((this.mode === 'radius' ? alt + bodyRadius(this.body()) : alt) / 1e3));

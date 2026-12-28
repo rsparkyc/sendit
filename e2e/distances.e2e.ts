@@ -167,7 +167,22 @@ async function audit(page: Page, name: string, tm: number | null): Promise<strin
     await page.evaluate(() => (window as any).sendit.planner.open?.());
     for (const tab of ['Transfer', 'Flyby chain']) {
       const b = page.locator('.pl-tab', { hasText: tab });
-      if (await b.isVisible()) { await b.click(); all.push(...(await collect(page))); }
+      if (!(await b.isVisible())) continue;
+      await b.click();
+      all.push(...(await collect(page)));
+      if (tab !== 'Flyby chain') continue;
+      // With a capture at the last stop: its fields, its burn in the table, and why an altitude is refused.
+      const last = page.locator('select[title="At the last stop"]');
+      for (const shape of ['circular', 'ellipse']) {
+        await last.selectOption(shape);
+        await expect(page.locator('.pl-burns')).toContainText('Capture at', { timeout: 60_000 });
+        all.push(...(await collect(page)));
+      }
+      await page.locator('.pl-capture input').first().fill('1');
+      await page.locator('.pl-capture input').first().press('Enter');
+      await expect(page.locator('.pl-capture-said')).toContainText('km');
+      all.push(...(await collect(page)), await page.locator('.pl-capture').innerText());
+      await last.selectOption('flyby');
     }
     await page.evaluate(() => (window as any).sendit.planner.close?.());
     // The nodes panel's flyby tool, on the first burn ahead (closed again after).

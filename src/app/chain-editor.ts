@@ -8,6 +8,8 @@
  * fixed flight time, so it gets a panel of its own controls and no plot).
  * Each leg can go the short or long way round, make complete revolutions, or
  * be a resonant return to the same body (resonance ratio and crank angle).
+ * The last stop is flown by, or captured into an orbit (capture-orbit.ts): the choice is the chain's, so it goes with
+ * whichever stop is last.
  *
  * Two evaluations run on every change:
  *  - the plots, the drawings (chain-views.ts: the top-down map pinned over
@@ -31,10 +33,12 @@ import { snapStep, type PlotLimits, type PlotPoint, type PlotView } from './plot
 import type { PlotPicture } from './porkchop-view';
 import { el, esc } from './dom';
 import { ChainMap, PassView } from './chain-views';
+import { arrivalOrbit, captureAt, captureFault, defaultCapture, orbitText, shapeOf, type CaptureOrbit, type CaptureShape } from './capture-orbit';
 import { ChainResults } from './chain-results';
+import { sandboxSpheres } from './core-ascent';
 import { legReference, MIN_TOF_DAYS, nextDate, semiMajorAxis, tofRange, verdict, type PickBody } from './flyby-view';
 import { assetChunkRange, BODIES, BODY_DATA, type Ephemeris } from './physics';
-import { ChainSolver, dayTime, dropBadResonances, GridJob, lineFlyby, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ChainResult, type ChainSpec, type GridWindow, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes } from './planning-layer';
+import { ChainSolver, dayTime, dropBadResonances, GridJob, lineFlyby, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ArrivalOrbit, type ChainResult, type ChainSpec, type GridWindow, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes } from './planning-layer';
 import type { FromPlanner } from './protocol';
 import { fmtDv } from './numfmt';
 import { stopDrag } from './stop-drag';
@@ -42,8 +46,8 @@ import { DurationField } from './duration-field';
 import { DAY } from './time';
 import { TimeField } from './time-field';
 import { DAY_SLACK, dayAt, dayStart, fmtDay } from './timefmt';
-import { fromSurface } from './units';
-import { fold, foldNote, pane, Stale, type ChainSide } from './planner-widgets';
+import { fromSurface, onDistanceMode } from './units';
+import { FlybyDistance, fold, foldNote, pane, Stale, type ChainSide } from './planner-widgets';
 import type { MissionPlan } from './mission-layer';
 
 const DEG = 180 / Math.PI;
@@ -54,10 +58,10 @@ interface Host {
   plannerBusy(): boolean;
   /** Build and keep the ephemeris over [ta, tb] until released. */
   requireEphemeris(ta: number, tb: number, onProgress: (missing: number, total: number) => void): { ready: Promise<void>; release: () => void };
-  runChain(job: { seq: string[]; times: number[]; windowDays: number | null; legs: LegSpec[]; tofWindows?: [number, number][] }, span: number, quiet: boolean): Promise<ChainMsg | null>;
+  runChain(job: { seq: string[]; times: number[]; windowDays: number | null; legs: LegSpec[]; tofWindows?: [number, number][]; arrivalOrbit: ArrivalOrbit }, span: number, quiet: boolean): Promise<ChainMsg | null>;
   plan(): MissionPlan;
   setChainSides(sides: ChainSide[]): void;
-  useChain(chain: { seq: string[]; times: number[]; result: ChainResult; sides: number[] }, out: HTMLElement): Promise<void>;
+  useChain(chain: { seq: string[]; times: number[]; result: ChainResult; sides: number[]; capture: CaptureOrbit | null }, out: HTMLElement): Promise<void>;
 }
 
 const SUN = BODIES.find((b) => b.id === 'sun')!;
@@ -68,6 +72,8 @@ const PICKABLE: PickBody[] = BODIES.filter((b) => b.id !== 'sun' && (b.parentId 
   helio: b.state0.map((x, k) => x - SUN.state0[k]),
 }));
 const nameOf = (id: string) => BODIES.find((b) => b.id === id)?.name ?? id;
+/** Radius of a body's sphere of influence, m (none known: no limit). */
+const soiOf = (id: string) => sandboxSpheres()?.find((s) => s.body === id)?.radius ?? Infinity;
 const muOf = (id: string) => BODIES.find((b) => b.id === id)?.gm ?? 0;
 const pick = (id: string) => PICKABLE.find((b) => b.id === id) ?? PICKABLE[0];
 /** Resonance choices for a same-body leg: m body periods to n spacecraft revolutions, or a half-period return. */
@@ -189,6 +195,18 @@ export class ChainEditor {
   private readonly undoBtn = btn('Undo', () => this.undo(), '', 'Undo the last change to the chain');
   private stops: Stop[];
   private legs: LegSpec[];
+  /** The orbit to capture into at the last stop; null flies by. */
+  private capture: CaptureOrbit | null = null;
+  private readonly arrival = el('select', { className: 'ui-input', title: 'At the last stop' },
+    el('option', { value: 'flyby', textContent: 'Fly by' }), el('option', { value: 'circular', textContent: 'Capture: circular' }), el('option', { value: 'ellipse', textContent: 'Capture: ellipse' }));
+  private readonly periapsis = new FlybyDistance('', () => this.lastId, 'Periapsis');
+  private readonly apoapsis = new FlybyDistance('', () => this.lastId, 'Apoapsis');
+  /** Why an altitude was refused. */
+  private readonly captureSaid = el('div', { className: 'pl-capture-said', role: 'status' });
+  /** On the last stop's card. */
+  private readonly captureBox = el('div', { className: 'pl-capture' }, this.arrival, el('div', { className: 'pl-capture-fields' }, this.periapsis.root, this.apoapsis.root), this.captureSaid);
+  /** Under the last stop's pickers: after as much as a grip takes. */
+  private readonly captureRow = el('div', { className: 'pl-capture-row' }, el('div', { className: 'pl-grip-room', ariaHidden: 'true' }, el('span', { textContent: '⠿' }), el('span', { className: 'pl-grip-name' })), this.captureBox);
   private last: ChainMsg | null = null;
   private busy = false;
   private pending: { loud: boolean } | null = null;
@@ -206,7 +224,7 @@ export class ChainEditor {
   private active = -1;
   /** `whole` of that leg when the drag began. */
   private rest: number[] = [];
-  private history: { stops: Stop[]; legs: LegSpec[] }[] = [];
+  private history: { stops: Stop[]; legs: LegSpec[]; capture: CaptureOrbit | null }[] = [];
   private readonly solver: ChainSolver;
   /** Dates the plots cover (1950 to 2100): the ephemeris builds quickly only where the shipped checkpoints are. */
   private readonly range: { from: number; to: number };
@@ -242,6 +260,17 @@ export class ChainEditor {
     this.stops = [{ id: 'earth', t: t0 }];
     for (const id of ['venus', 'earth']) this.stops.push({ id, t: this.defaultDate(this.stops.length, id) });
     this.legs = [{ type: 'auto' }, { type: 'auto' }];
+    this.arrival.onchange = () => this.setCapture(this.arrival.value === 'flyby' ? null : defaultCapture(this.lastId, this.arrival.value as CaptureShape, soiOf(this.lastId)));
+    this.periapsis.input.onchange = () => {
+      const at = this.periapsis.metersAlt();
+      this.askCapture({ periapsis: at, apoapsis: shapeOf(this.capture!) === 'circular' ? at : this.capture!.apoapsis }, 'periapsis');
+    };
+    this.apoapsis.input.onchange = () => this.askCapture({ ...this.capture!, apoapsis: this.apoapsis.metersAlt() }, 'apoapsis');
+    // (After the fields have changed what they show themselves, from a rounded number.)
+    onDistanceMode(() => {
+      this.syncCapture();
+      this.draw();
+    });
     const chips = el('div', { className: 'pl-chips', role: 'group', ariaLabel: 'Add a stop' },
       el('span', { className: 'pl-chips-label', textContent: 'Add a stop:' }),
       ...PICKABLE.map((b) => {
@@ -298,7 +327,7 @@ export class ChainEditor {
       this.results.root,
       fold('How this works',
         el('div', { className: 'hint', textContent: `Pick the bodies in order (departure, flybys, arrival); drag a stop by its ⠿ handle to move it. Then move the dot in each leg's plot. Up and down changes that leg's flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby's date by making the leg before it longer or shorter. The dashed line marks the same arrival date. The pink line marks free flybys: speed in and out of the flyby are the same, so it needs no burn. Close to the line the dot snaps onto it, to a part of a day, so you can slide along it and choose by altitude or departure cost; the arrow keys go by whole days. The line is about the flyby its leg leaves from (in leg 1, the one it goes to). Where it is faint the flyby would be too low. ${PLOT_HELP} A plot zoomed away from its dot comes back to it when the dot moves. The Zoom buttons under “Budget, colors and search” set all plots at once.` }),
-        el('div', { className: 'hint', textContent: '“Use this chain” inserts the burns the design needs and nothing else: the departure burn, refined to the first flyby at the chain\'s closest-approach altitude and pass side, then a burn two days after each flyby toward the next stop. No burn goes exactly as planned, so you will need corrections on the way: plan them one at a time as you fly, with Correct course. A leg that fails stops there; the legs before it are kept.' }),
+        el('div', { className: 'hint', textContent: '“Use this chain” inserts the burns the design needs and nothing else: the departure burn, refined to the first flyby at the chain\'s closest-approach altitude and pass side, then a burn two days after each flyby toward the next stop, and with a capture the burn into its orbit at the last closest approach. No burn goes exactly as planned, so you will need corrections on the way: plan them one at a time as you fly, with Correct course. A leg that fails stops there; the legs before it are kept.' }),
         el('div', { className: 'hint', textContent: 'Plausibility check only: planet-center to planet-center Lambert legs (zero or more complete revolutions), and resonant returns to the same body modeled on the v∞ sphere (two-body arcs; the return date follows from the body). Deep-space maneuvers are not considered; refine any chain with Refine in the Transfer tab, and with “Aim for a flyby…” on a burn in the Burn window.' })),
     ], [this.useOut, this.status, this.sum,
       el('div', { className: 'pl-row' }, this.useBtn,
@@ -339,7 +368,11 @@ export class ChainEditor {
   }
 
   private get spec(): ChainSpec {
-    return { seq: this.stops.map((s) => s.id), legs: this.legs };
+    return { seq: this.stops.map((s) => s.id), legs: this.legs, arrivalOrbit: arrivalOrbit(this.lastId, this.capture) };
+  }
+
+  private get lastId(): string {
+    return this.stops[this.stops.length - 1].id;
   }
 
   private get times(): number[] {
@@ -425,20 +458,21 @@ export class ChainEditor {
 
   /** Keep the chain as it is now for Undo; call before changing it. */
   private remember(): void {
-    this.history.push({ stops: this.stops.map((s) => ({ ...s })), legs: this.legs.map((l) => ({ ...l })) });
+    this.history.push({ stops: this.stops.map((s) => ({ ...s })), legs: this.legs.map((l) => ({ ...l })), capture: this.capture });
     if (this.history.length > MAX_UNDO) this.history.shift();
     this.undoBtn.disabled = false;
   }
 
   private undo(): void {
-    const now = JSON.stringify([this.stops, this.legs]);
+    const now = JSON.stringify([this.stops, this.legs, this.capture]);
     let h = this.history.pop();
     // A drag that ended where it began changed nothing: go further back.
-    while (h && JSON.stringify([h.stops, h.legs]) === now) h = this.history.pop();
+    while (h && JSON.stringify([h.stops, h.legs, h.capture]) === now) h = this.history.pop();
     this.undoBtn.disabled = this.history.length === 0;
     if (!h) return;
     this.stops = h.stops;
     this.legs = h.legs;
+    this.capture = h.capture;
     this.changed();
   }
 
@@ -484,6 +518,48 @@ export class ChainEditor {
     this.changed();
   }
 
+  // -- The last stop --------------------------------------------------------------
+
+  /** An altitude was typed: taken, or refused with the reason. */
+  private askCapture(c: CaptureOrbit, set: keyof CaptureOrbit): void {
+    const id = this.lastId;
+    const name = nameOf(id);
+    const fault = captureFault(id, c, soiOf(id));
+    if (!fault) return this.setCapture(c);
+    this.syncCapture();
+    const limit = (alt: number) => fromSurface(alt, id);
+    this.captureSaid.textContent = fault.what === 'low' ? `The lowest safe altitude at ${name} is ${limit(fault.limit)}.`
+      : fault.what === 'far' ? `${name}’s sphere of influence ends at ${limit(fault.limit)}: the orbit must stay inside it.`
+        : set === 'periapsis' ? `The periapsis cannot be above the apoapsis, ${limit(c.apoapsis)}.` : `The apoapsis cannot be below the periapsis, ${limit(c.periapsis)}.`;
+  }
+
+  /** Capture into an orbit at the last stop, or fly by. The stops and plots stay as they are; what the chain costs changes. */
+  private setCapture(c: CaptureOrbit | null): void {
+    if (JSON.stringify(c) !== JSON.stringify(this.capture)) {
+      this.remember();
+      this.capture = c;
+      this.last = null;
+      this.useBtn.disabled = true;
+      this.request();
+      this.draw();
+    }
+    this.syncCapture();
+  }
+
+  private syncCapture(): void {
+    const c = this.capture;
+    this.arrival.value = c ? shapeOf(c) : 'flyby';
+    const circular = !!c && shapeOf(c) === 'circular';
+    this.periapsis.rename(circular ? 'Orbit' : 'Periapsis');
+    this.periapsis.root.hidden = !c;
+    this.apoapsis.root.hidden = !c || circular;
+    if (c) {
+      this.periapsis.setMeters(c.periapsis);
+      this.apoapsis.setMeters(c.apoapsis);
+    }
+    this.captureSaid.textContent = '';
+  }
+
   /** A resonant leg that cannot be one any more goes back to a plain leg. */
   private dropBadResonances(): void {
     this.legs = dropBadResonances(this.stops.map((s) => s.id), this.legs);
@@ -492,6 +568,8 @@ export class ChainEditor {
   /** The sequence or a leg's settings changed: rebuild the panels around the new dates. */
   private changed(): void {
     this.dropBadResonances();
+    // (The capture is at whichever stop is last now.)
+    if (this.capture) this.capture = captureAt(this.lastId, this.capture, soiOf(this.lastId));
     this.settleReturns();
     // The last result is for another chain: "Use this chain" waits for the next one.
     this.last = null;
@@ -543,14 +621,16 @@ export class ChainEditor {
       const role = i === 0 ? 'Depart' : i === n - 1 ? 'Arrive' : 'Flyby';
       const what = `Move stop ${i + 1} (${nameOf(s.id)})`;
       const grip = el('button', { type: 'button', className: 'pl-grip', title: `${what}: drag, or press the arrow keys`, ariaLabel: `${what}, ${role}: arrow keys change its place` },
-        el('span', { className: 'pl-grip-dots', textContent: '⠿', ariaHidden: 'true' }), `${i + 1}. ${role}`);
+        el('span', { className: 'pl-grip-dots', textContent: '⠿', ariaHidden: 'true' }), el('span', { className: 'pl-grip-name', textContent: `${i + 1}. ${role}` }));
       stopDrag(this.list, grip, i, (to) => this.move(i, to));
       this.grips.push(grip);
       const rm = btn('✕', () => this.removeStop(i), 'pl-rm', `Remove stop ${i + 1}`);
       rm.disabled = n <= 2;
       rows.push(el('div', { className: 'pl-stop', dataset: { stop: String(i + 1) } },
-        grip, sel, rm, el('div', { className: 'pl-stop-date', title: derived ? 'Set by the resonance of the leg before it' : '' }, date.root)));
+        el('div', { className: 'pl-stop-row' }, grip, sel, rm, el('div', { className: 'pl-stop-date', title: derived ? 'Set by the resonance of the leg before it' : '' }, date.root))));
     });
+    rows[n - 1].append(this.captureRow);
+    this.syncCapture();
     this.list.replaceChildren(...rows);
     this.active = -1;
     this.renderKey();
@@ -1110,7 +1190,7 @@ export class ChainEditor {
     const known = this.known(res);
     this.summary(res, dot);
     this.drawings(known);
-    this.results.update(known, this.stops.map((s) => nameOf(s.id)), style.budget);
+    this.results.update(known, this.stops.map((s) => nameOf(s.id)), style.budget, this.capture && orbitText(this.lastId, this.capture));
     this.steady(at);
     this.legsBox.dataset.state = ready && !left && !zooming ? 'ready' : 'busy';
     const t1 = performance.now();
@@ -1151,7 +1231,7 @@ export class ChainEditor {
         done++;
         continue;
       }
-      p.job ??= { key, run: new GridJob(this.solver, { seq: this.stops.map((s) => s.id), legs: this.legs.map((l) => ({ ...l })) }, this.times, k, p.win, this.eph.physics.gm, { minTof: MIN_TOF }) };
+      p.job ??= { key, run: new GridJob(this.solver, { ...this.spec, legs: this.legs.map((l) => ({ ...l })) }, this.times, k, p.win, this.eph.physics.gm, { minTof: MIN_TOF }) };
       if (!p.job.run.step(() => performance.now() >= deadline)) return true;
       // Its free-flyby line takes a few ms more: worked out here (and kept), in the next frame when this one is over.
       if (performance.now() >= deadline) return true;
@@ -1235,7 +1315,7 @@ export class ChainEditor {
     });
     const W = windowDays ?? 0;
     return {
-      job: { seq: this.stops.map((s) => s.id), times: this.times, windowDays, legs: this.legs.map((l) => ({ ...l })), tofWindows: windowDays !== null ? tof : undefined },
+      job: { seq: this.stops.map((s) => s.id), times: this.times, windowDays, legs: this.legs.map((l) => ({ ...l })), arrivalOrbit: this.spec.arrivalOrbit!, tofWindows: windowDays !== null ? tof : undefined },
       // A leg's range is around its Hohmann time, which may be far from its flight time now: allow for both.
       span: tof.reduce((a, [, hi], k) => (windowDays === null ? a : a + Math.max(0, hi - (this.time(k + 1) - this.time(k)))), (W + 1) * DAY),
     };
@@ -1259,8 +1339,8 @@ export class ChainEditor {
     const { job, span } = this.job();
     try {
       const r = await this.host.runChain(job, span, !loud);
-      // A result for a chain with other stops or legs than now is about to be replaced: do not show it as this one.
-      if (r && JSON.stringify([this.stops.map((s) => s.id), this.legs]) === JSON.stringify([job.seq, job.legs])) {
+      // A result for a chain with other stops, legs or arrival than now is about to be replaced: do not show it as this one.
+      if (r && JSON.stringify(this.spec) === JSON.stringify({ seq: job.seq, legs: job.legs, arrivalOrbit: job.arrivalOrbit })) {
         this.last = r;
         this.render(r);
         // (Dates the page has no planet positions for are drawn from this.)
@@ -1308,7 +1388,7 @@ export class ChainEditor {
     this.useBtn.disabled = true;
     this.useStale.clear();
     try {
-      await this.host.useChain({ seq: this.stops.map((s) => s.id), times: r.times, result: r.result, sides: r.sides }, this.useOut);
+      await this.host.useChain({ seq: this.stops.map((s) => s.id), times: r.times, result: r.result, sides: r.sides, capture: this.capture }, this.useOut);
       this.useStale.of(this.host.plan());
     } catch (e) {
       this.useOut.dataset.state = 'failed';

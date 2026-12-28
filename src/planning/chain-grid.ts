@@ -18,7 +18,8 @@
  * Costs are evaluateChain's (flyby.ts), including its choice between the two
  * N-revolution branches of 'best' legs, which is made the same way: the cost is
  * a sum of terms that each depend on two neighboring legs, so the cheapest way
- * to (or on from) each branch is enough.
+ * to (or on from) each branch is enough. A capture at the last stop is the last of
+ * these terms: it depends on how the last leg arrives.
  *
  * Planning aid only; nothing here is scored.
  */
@@ -26,8 +27,9 @@ import type { BodyData } from '../physics/solar-system';
 import type { Ephemeris } from '../physics/types';
 import { findBody, minFlybyAltitude } from './bodies';
 import { bodyReturnTime, evaluateChain, flybyBurn, legRetrograde, lowPenalty, poweredPeriapsis, progradeTransferAngle, resonantLeg, type ChainResult, type LegSpec, type Resonance } from './flyby';
-import { departureDv, ECLIPTIC_POLE_ICRF, type Vec3 } from './kepler';
+import { captureDv, departureDv, ECLIPTIC_POLE_ICRF, type Vec3 } from './kepler';
 import { lambertInto, solveLambert } from './lambert';
+import type { ArrivalOrbit } from './porkchop';
 
 const DAY = 86400;
 
@@ -132,6 +134,8 @@ type Sol = readonly number[];
 export interface ChainSpec {
   seq: readonly string[];
   legs: readonly LegSpec[];
+  /** What happens at the last stop (default: a flyby, which costs nothing). */
+  arrivalOrbit?: ArrivalOrbit;
 }
 
 /** One way to fly part of a chain. cost: what evaluateChain minimizes (total plus altitude penalty). */
@@ -147,7 +151,6 @@ interface State extends Part {
 }
 
 const NONE: readonly Sol[] = [];
-const DONE: Part = { cost: 0, total: 0, low: false };
 /** Remembered legs (about 200 bytes each) and body states before the memo starts over. */
 const MAX_LEGS = 150_000;
 const MAX_STATES = 60_000;
@@ -224,7 +227,7 @@ export class ChainSolver {
 
   /** evaluateChain with the remembered body states (or without, for dates that will not be asked for again). */
   chain(c: ChainSpec, times: readonly number[], remember = true): ChainResult {
-    return evaluateChain(remember ? this.cached : this.source, this.bodies, c.seq, times, { legs: c.legs });
+    return evaluateChain(remember ? this.cached : this.source, this.bodies, c.seq, times, { legs: c.legs, arrivalOrbit: c.arrivalOrbit });
   }
 
   /** Roughly when a resonant leg leaving (dir 1) or ending (-1) at t has its other end. NaN when that is out of range. */
@@ -344,6 +347,13 @@ class Setup {
 
   launch(o: Sol): number {
     return departureDv(o[6], this.mu[0], this.rPark);
+  }
+
+  /** The end of the chain, reached as `a`: the capture burn, if there is one. */
+  arrive(a: Sol): Part {
+    const o = this.c.arrivalOrbit;
+    const v = o?.kind === 'capture' ? captureDv(a[7], this.mu[this.n], this.s.bodies[this.idx[this.n]].referenceRadius + o.altitude, o.eccentricity ?? 0) : 0;
+    return { cost: v, total: v, low: false };
   }
 
   /** The flyby at stop i that arrives as `a` and leaves as `b`: its burn, whether it must pass too low, and the penalty. */
@@ -526,7 +536,7 @@ export class GridJob {
   private after(i: number, sol: Sol, t: number): Part | null {
     const n = i + 1;
     const u = this.u;
-    if (n >= u.n) return DONE;
+    if (n >= u.n) return u.arrive(sol);
     if (u.resonant[n]) {
       const r = u.resonantSol(n, sol, t);
       if (!r) return null;

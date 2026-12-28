@@ -10,13 +10,15 @@
  *
  * Each target asks for the chain's closest-approach altitude at a flyby (the
  * powered-flyby periapsis, never below the lowest safe altitude) on the
- * chain's pass side toward the next body; the arrival, which the chain treats
- * as a flyby with no capture, asks for ARRIVAL_ALTITUDE with the side kept.
+ * chain's pass side toward the next body; the arrival asks for the periapsis of
+ * the orbit to capture into, or without a capture for ARRIVAL_ALTITUDE, with the
+ * side kept. A capture then adds its burn at that closest approach (planner-core.ts
+ * capture).
  */
 import type { ChainResult } from './planning-layer';
 import { DAY } from './time';
 
-/** Closest-approach altitude asked of the final body, m (the chain models no capture there). */
+/** Closest-approach altitude asked of the final body without a capture there, m. */
 export const ARRIVAL_ALTITUDE = 500e3;
 /** Starting delta-v of an inserted correction burn, m/s (prograde about the sun); the corrector sizes it. */
 export const CORRECTION_GUESS_DV = 5;
@@ -41,15 +43,15 @@ export function flybyAltitude(f: Pick<ChainResult['flybys'][number], 'rpPowered'
   return Math.max(f.rpPowered, f.minRadius) - f.radius;
 }
 
-/** The legs to fly, or why the chain cannot be used. */
-export function chainLegSteps(seq: readonly string[], times: readonly number[], r: Pick<ChainResult, 'ok' | 'flybys'>, sides: readonly number[]): ChainLegStep[] | { error: string } {
+/** The legs to fly, or why the chain cannot be used. `arrival`: the altitude to pass the last body at, m. */
+export function chainLegSteps(seq: readonly string[], times: readonly number[], r: Pick<ChainResult, 'ok' | 'flybys'>, sides: readonly number[], arrival = ARRIVAL_ALTITUDE): ChainLegStep[] | { error: string } {
   if (!r.ok) return { error: 'the chain check did not succeed' };
   if (seq.length < 2 || times.length !== seq.length) return { error: 'the chain needs a departure and at least one more stop' };
   if (r.flybys.length !== seq.length - 2) return { error: 'the chain result does not match its stops' };
   const steps: ChainLegStep[] = [];
   for (let k = 1; k < seq.length; k++) {
     const last = k === seq.length - 1;
-    let altitude = ARRIVAL_ALTITUDE;
+    let altitude = arrival;
     let theta: number | null = null;
     if (!last) {
       const f = r.flybys[k - 1];
