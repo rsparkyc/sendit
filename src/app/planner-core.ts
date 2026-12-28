@@ -29,10 +29,10 @@ import { stageRows } from './vehicle';
 import { BODIES, BODY_DATA, sourcedEphemeris, type Burn } from './physics';
 import type { CoreEngine } from './core-engine';
 import { corePropagator, type CorePropagateStats } from './core-propagate';
-import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyable, flyToTarget, optimizeChain, planDeparture, searchChainDates, searchRoutes, setPropagator, turnSide, type BPlaneTarget, type ChainResult, type PositionTarget } from './planning-layer';
+import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyable, flyToTarget, optimizeChain, osculatingVInf, planDeparture, propagate, searchChainDates, searchRoutes, setPropagator, turnSide, type BPlaneTarget, type ChainResult, type PositionTarget } from './planning-layer';
 import { bandRuns } from './ahead';
 import { BAND_SIGMAS, aimDistance, aimPoint, cross3, passOdds, passState, periapsisRadius, makeUp } from './pass';
-import { leastNorm, jacobian, minNormStep, newton3, norm3, tryF } from './newton';
+import { leastNorm, jacobian, minNormStep, newton3, norm3, pseudoInverse, tryF, type LeastNorm } from './newton';
 import { burnAt, solveLeg, type LegBurn, type LegGoal, type LegSolution } from './leg-solver';
 import { KNOWN, openVariance } from './tracking';
 import type { CorrectionOption, FromPlanner, StageReport, ToPlanner } from './protocol';
@@ -856,6 +856,116 @@ async function leg(m: Extract<ToPlanner, { type: 'leg' }>): Promise<void> {
   done({ ok: false, message: last });
 }
 
+// -- A departure in two parts --------------------------------------------------
+
+/** Units of the first part's ignition time, s, and of its direction, rad, beside m/s of the second: a few tens are much. */
+const FIRST_TIME = 6;
+const FIRST_TURN = 0.006;
+
+/**
+ * The stage that starts a departure burns out, is dropped (nodes.ts splitAcrossSeparation), and the next one finishes.
+ * That one's engine is often weak: it burns for most of an hour while the ship climbs away, where a burn does less, so
+ * it takes more than what was missing. Both parts are worked out together, as they are flown: when the first fires and
+ * which way it points, and all of the second, for the least the second can take.
+ */
+async function split(m: Extract<ToPlanner, { type: 'split' }>): Promise<void> {
+  const t0w = performance.now();
+  const { plan, target, burn: i } = m;
+  const done = (o: Partial<Extract<FromPlanner, { type: 'split' }>> & { ok: boolean; message: string }) => post({ type: 'split', id: m.id, plan: null, parts: null, measured: null, side: null, onTarget: false, ms: performance.now() - t0w, ...o });
+  const bi = bodyIdx(target.body);
+  const R = BODY_DATA[bi].referenceRadius;
+  const name = BODIES.find((b) => b.id === target.body)?.name ?? target.body;
+  const spheres = sandboxSpheres();
+  if (!spheres) throw new Error('the sandbox spheres need the core (installAscentCore)');
+  const whole = nodesOf(plan)[i].node;
+  const straight = splitAcrossSeparation(plan, i);
+  if (!straight || whole.frame.kind !== 'orbital') return done({ ok: false, message: 'this departure cannot be split across a separation' });
+  const { frame } = whole;
+  const rtol = Math.min(plan.rtol, 1e-11);
+  progress(m.id, 0, 4, 'the flight before the departure');
+  const lastEnd = i > 0 ? plan.burns[i - 1].start + plan.burns[i - 1].duration : simulationStartOffset(plan.start);
+  const start = plan.burns[i].start;
+  const until = Math.max(lastEnd + 1, start - 1800);
+  if (!(until < start - 60)) return done({ ok: false, message: 'there is no time in orbit before the departure' });
+  const { y: y0, t: t0 } = stateBefore(plan, i, until);
+  const n0 = norm3(whole.dv);
+  const [p0, q0, r0] = whole.dv.map((v) => v / n0);
+  /** The plan with the first part moved and turned, its separation, and the rest straight after it. */
+  const cut = (u: readonly number[]) => {
+    const d = [p0, q0 + FIRST_TURN * u[2], r0 + FIRST_TURN * u[1]];
+    const k = n0 / norm3(d);
+    const sp = splitAcrossSeparation(updateNode(plan, i, { t: whole.t + FIRST_TIME * u[0], dv: [d[0] * k, d[1] * k, d[2] * k] }).plan, i);
+    if (!sp) throw new Error('not to be split there');
+    return sp;
+  };
+  /** The ship when the first part is over and dropped, for a time and direction of it. */
+  let held: { key: string; from: { y: Float64Array; t: number } } | null = null;
+  const dropped = (u: readonly number[]) => {
+    const key = u.join();
+    if (held?.key === key) return held.from;
+    if (!(Math.hypot(u[1], u[2]) * FIRST_TURN < 0.6)) throw new Error('turned too far');
+    const sp = cut(u);
+    const b = toAbsBurn(sp.plan, sp.first, bodyIdx) as Burn;
+    const t = b.tStart + b.duration + 1;
+    if (!(b.tStart > t0)) throw new Error('too early');
+    const y = Float64Array.from(propagate(ephem, y0, t0, t, [b], { rtol }).y);
+    y[6] = nodesOf(sp.plan)[sp.second].m0;
+    held = { key, from: { y, t } };
+    return held.from;
+  };
+  const next = nodesOf(straight.plan)[straight.second];
+  const engine = vehicleStages(plan)[next.stage].engines[0];
+  const goal: LegGoal = {
+    body: bi, mu: ephem.gm[bi], radius: R, soi: spheres.find((s) => s.body === target.body)?.radius ?? 1e9, rp: R + target.altitude, theta: target.theta,
+    t: target.tArr, vInf: [m.vInf[0], m.vInf[1], m.vInf[2]], next: m.nextStop,
+  };
+  const absFrame = { kind: 'orbital', body: bodyIdx(frame.body) } as const;
+  const tBurn = plan.epoch + next.burn.start + next.burn.duration / 2;
+  /** v-infinity out of the planet's pull, less the chain's. x: the second part's delta-v, and the first's time and direction. */
+  const leaving = (x: readonly number[]) => {
+    const s = dropped(x.slice(3));
+    const b = { ...burnAt(0, x, s.y[6], engine, absFrame), tStart: s.t + 1 };
+    const tq = b.tStart + b.duration + 1;
+    const { vinf, dir } = osculatingVInf(ephem, absFrame.body, tq, propagate(ephem, s.y, s.t, tq, [b], { rtol }).y);
+    return m.leave.map((v, k) => vinf * dir[k] - v);
+  };
+  // First what leaves as the chain does, for the least. Then the pass, by changes of v-infinity: months later the time and
+  // the direction of the first part and the size of the second come to nearly the same, and could not be told apart.
+  const base = [1.2, 1.6, 2].map((more) => () => leastNorm(leaving, [more * straight.rest, 0, 0, 0, 0, 0], 0.01, Array<number>(6).fill(0.01), 300, 40));
+  progress(m.id, 1, 4, 'the two parts of the departure');
+  await yieldNow();
+  let out: LeastNorm | null = null;
+  for (const f of base) if (!out || out.miss > 1) out = f();
+  if (!out || out.miss > 1) return done({ ok: false, message: 'no burn of the next stage finishes this departure' });
+  const inverse = pseudoInverse(out.J);
+  if (!inverse) return done({ ok: false, message: 'no burn of the next stage finishes this departure' });
+  const x0 = out.x;
+  const both = (w: ArrayLike<number>) => x0.map((v, i) => v + inverse[i][0] * w[0] + inverse[i][1] * w[1] + inverse[i][2] * w[2]);
+  progress(m.id, 2, 4, `the way to ${name}`);
+  await yieldNow();
+  const s = solveLeg(ephem, dropped(x0.slice(3)), tBurn, engine, absFrame, goal, rtol, [0, 0, 0], (w) => { const x = both(w); return { from: dropped(x.slice(3)), dv: [x[0], x[1], x[2]] }; });
+  if (!s) return done({ ok: false, message: `no burn of the next stage brings it to ${name}` });
+  progress(m.id, 3, 4, 'closing in on the pass');
+  await yieldNow();
+  const b = s.refine();
+  if (!b || Math.abs(b.rp - goal.rp) > flownTolerance(target.altitude)) return done({ ok: false, message: `the departure reaches ${name}, but not the altitude asked` });
+  const sp = cut(both(b.x).slice(3));
+  const second = nodesOf(sp.plan)[sp.second];
+  const length = burnAt(0, b.dv, second.m0, engine, absFrame).duration;
+  const set = updateNode(sp.plan, sp.second, { t: second.burn.start + length / 2, dv: b.dv });
+  const full = { ...set.plan, duration: Math.max(set.plan.duration, b.tPass + 2 * DAY - plan.epoch) };
+  const infos = nodesOf(full);
+  const parts = [sp.first, set.index].map((index) => {
+    const x = infos[index];
+    return { index, dv: dvMagnitude(x.node.dv), has: vehicleStages(full)[x.stage].engines[0].isp * G0_SEED * Math.log(x.m0 / stageCutoffMass(full, index)), duration: x.burn.duration };
+  });
+  if (infos[set.index].short) return done({ ok: false, message: 'not enough propellant for the departure', parts });
+  const rr = replay(full, m.missionId);
+  const meas = measuredClosest(rr.events, target.body, full.epoch + full.burns[set.index].start + length);
+  if (!onTarget(meas, target.altitude)) return done({ ok: false, message: meas ? `the flight passes at ${(meas.altitude / 1e3).toFixed(0)} km altitude, not the ${(target.altitude / 1e3).toFixed(0)} km altitude requested` : `the replay shows no approach to ${name}` });
+  done({ ok: true, message: '', plan: full, parts, measured: { ...meas!, outcome: rr.outcome }, side: b.side, onTarget: true });
+}
+
 // -- Capture -----------------------------------------------------------------
 
 /**
@@ -1059,5 +1169,5 @@ function addChunks(chunks: readonly { k: number; coeffs: Float64Array }[]): void
   }
 }
 
-  return { addChunks, porkchop, departure, correct, correction, leg, chain, routes, capture, setTracking, aborts };
+  return { addChunks, porkchop, departure, correct, correction, leg, split, chain, routes, capture, setTracking, aborts };
 }

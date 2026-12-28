@@ -887,6 +887,7 @@ export class PlannerWindow {
     }, {
       departure: (job, ta, tb) => run(() => this.client.run(job, ta, tb, this.onProgress)),
       correct: (job, ta, tb) => run(() => this.client.run(job, ta, tb, this.onProgress)),
+      split: (job, ta, tb) => run(() => this.client.run(job, ta, tb, this.onProgress)),
       leg: (job, ta, tb) => run(() => this.client.run(job, ta, tb, this.onProgress)),
       capture: (job, ta, tb) => run(() => this.client.run(job, ta, tb, this.onProgress)),
     }, (q) => show('running', `<div class="hint">Flying the chain: ${esc(q.doing)}…</div>`, chainTable(q))).catch((e: Error) => e);

@@ -6,7 +6,7 @@
  * scoring replay like any hand-made node.
  */
 export { bForPeriapsis, correctBurn, type BPlaneTarget, type CorrectorResult, type PositionTarget } from '../planning/corrector';
-export { bPlane, flyToTarget, planDeparture, type DeparturePlan } from '../planning/departure';
+export { bPlane, flyToTarget, osculatingVInf, planDeparture, type DeparturePlan } from '../planning/departure';
 export { ballisticPeriapsis, eccentricity, evaluateChain, maxTurn, optimizeChain, turnSide, type ChainLeg, type ChainResult, type FlybyReport, type LegBranch, type LegSpec, type LegType, type Resonance, type ResonantLeg } from '../planning/flyby';
 export { cheapestCell, ChainSolver, dayTime, dropBadResonances, GridJob, lineFlyby, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ChainSpec, type GridWindow, type LegGrid, type ReturnTimes } from '../planning/chain-grid';
 export { computePorkchopAsync, gridMinimum, PorkchopJob, type PorkchopGrid, type PorkchopPoint, type ArrivalOrbit, type PorkchopSpec, type TimeRange } from '../planning/porkchop';

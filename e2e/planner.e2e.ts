@@ -1916,6 +1916,67 @@ test('flyby chain: Use this chain flies Earth, Venus, Earth, 2:1 return and Jupi
   expect(errors).toEqual([]);
 });
 
+/** A departure that takes more than the upper stage has: it burns out, is dropped, and the probe finishes. */
+test('flyby chain: Use this chain shares a departure between the upper stage of Falcon 9 and the small probe', async ({ page }) => {
+  test.setTimeout(600_000);
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await fresh(page);
+  await (await reveal(page, 'select.vehicle-preset')).selectOption('falcon-9');
+  await settled(page);
+  await page.evaluate(() => (window as any).sendit.editor.setSpacecraft({ wetMass: 2000, dryMass: 900, engines: [{ thrust: 400, isp: 320 }] }));
+  await settled(page);
+  await toolButton(page, 'planner').click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  await pl.evaluate((e) => { Object.assign(e.style, { left: '8px', top: '40px', width: '1310px', height: '865px' }); });
+  for (const planet of ['Earth', 'Mars', 'Jupiter']) await pl.getByRole('button', { name: `Add ${planet} to the end of the chain` }).click();
+  await expect(pl.locator('.pl-stop')).toHaveCount(6);
+  for (const [i, body] of ['earth', 'venus', 'earth', 'earth', 'mars', 'jupiter'].entries()) await pl.locator(`select[title="Stop ${i + 1} body"]`).selectOption(body);
+  await pl.locator('select[title="Leg 3 way round"]').selectOption('resonant');
+  await pl.locator('select[title="Leg 3 resonance"]').selectOption('2:1');
+  const days = ['2027-08-22', '2028-05-23', '2029-02-14', '2031-02-14', '2031-05-19', '2033-04-23'];
+  // (A date can push those after it along: from the last to the first, and then once more in order.)
+  for (const i of [5, 4, 3, 2, 1, 0, 1, 2, 3, 4, 5]) if (await pl.getByLabel(`Stop ${i + 1} date`).first().isEnabled()) await setDay(pl, `Stop ${i + 1} date`, days[i]);
+  const crank = pl.locator('input[title="Leg 3 crank angle"]');
+  await crank.evaluate((e: HTMLInputElement) => { e.value = '150'; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); });
+  await plotsReady(pl);
+  console.log(`Mars and Jupiter chain: ${(await pl.locator('.pl-chain :is(.pl-ends, .pl-legs, .pl-burns)').allTextContents()).join(' | ')}`);
+  const before = await page.evaluateHandle(() => (window as any).sendit.store.get().plan);
+  const out = pl.locator('.pl-apply-out');
+  await pl.getByRole('button', { name: /^Use this chain/ }).click();
+  await expect(out).toHaveAttribute('data-state', /done|failed|canceled/, { timeout: 300_000 });
+  console.log(`Shared departure: ${(await out.innerText()).replace(/\s*\n\s*/g, ' | ')}`);
+  await out.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/8e-use-shared.png` });
+  await expect(out).toHaveAttribute('data-state', 'done');
+  await expect(out.locator('tr[data-ok="true"]')).toHaveCount(5);
+  await expect(out.locator('.pl-by-stage')).toContainText(/is shared: the Falcon 9 Block 5 upper stage burns out after 5,2\d\d m\/s of it and is dropped, and the spacecraft finishes the last \d{3} m\/s in \d+ min\./);
+  await out.locator('.pl-by-stage').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/8f-use-shared-stages.png` });
+  await settled(page);
+  const flown = await page.evaluate(() => {
+    const st = (window as any).sendit.store.get();
+    const pass = (body: string) => Math.min(...st.replay.result.events.filter((e: any) => e.body === body && e.kind === 'periapsis').map((e: any) => e.altitude));
+    return { burns: st.plan.burns.map((b: any) => b.stage), seps: st.plan.separations.length, venus: pass('venus'), jupiter: pass('jupiter') };
+  });
+  expect(flown.burns.slice(0, 2)).toEqual([1, 2]);
+  expect(flown.seps).toBe(1);
+  expect(Math.abs(flown.jupiter - 500e3)).toBeLessThan(20e3);
+  // With an orbit about Jupiter there is too little left at the end: the legs stay, and both stages are added up.
+  await page.evaluate((p) => (window as any).sendit.editor.replacePlan(p, null, []), before);
+  await settled(page);
+  await pl.locator('select[title="At the last stop"]').selectOption('ellipse');
+  await plotsReady(pl);
+  await pl.getByRole('button', { name: /^Use this chain/ }).click();
+  await expect(out).toHaveAttribute('data-state', 'failed', { timeout: 300_000 });
+  console.log(`Shared departure, capture: ${(await out.innerText()).replace(/\s*\n\s*/g, ' | ')}`);
+  await expect(out.locator('tr[data-ok="true"]')).toHaveCount(5);
+  await expect(out.locator('.pl-short')).toContainText(/Falls short at the capture at Jupiter\. The departure takes 5,9\d\d m\/s, shared by two stages.*the spacecraft 2,506 m\/s: 7,7\d\d m\/s together/);
+  await out.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/8g-use-shared-short.png` });
+  expect(errors).toEqual([]);
+});
+
 /** "Use this chain" (#161): Earth → Venus → Mercury from the Flyby chain tab, flown leg by leg by the planner. */
 test('flyby chain: Use this chain flies Earth → Venus → Mercury into nodes, on target as planned', async ({ page }) => {
   test.setTimeout(600_000);
