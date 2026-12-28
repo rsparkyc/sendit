@@ -139,7 +139,7 @@ export type ToPlanner =
    * The leg of a flyby chain after its stop chain.at, a flyby: the correction burn that takes the least together with what
    * the rest of the chain then takes, over its time and the arrival's (leg-solver.ts, planning/chain-rest.ts). The burn
    * comes last in the plan. altitude: how high that flyby passes; arrival: how high to pass the last stop, m.
-   * near: only burns this long after the flyby, each beginning at the delta-v of one for nearly the same leg (null: all).
+   * near: only burns this long (days; ticks of another system than the Sun's) after the flyby, each beginning at the delta-v of one for nearly the same leg (null: all).
    */
   | { type: 'leg'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; altitude: number; arrival: number; near: { days: number; dv?: readonly [number, number, number] }[] | null; chain: Omit<import('./planning-layer').FlownChain, 'soi' | 'arrival'>; arrivalOrbit: import('./planning-layer').ArrivalOrbit }
   /**
@@ -161,7 +161,7 @@ export type ToPlanner =
    * happens at the last stop (default: a flyby). search: look for dates in these ranges instead (planning/chain-search.ts); the
    * answer has the legs with the crank angles found.
    */
-  | { type: 'chain'; id: number; seq: string[]; times: number[]; windowDays: number | null; legs?: import('./planning-layer').LegSpec[]; tofWindows?: [number, number][]; arrivalOrbit?: import('./planning-layer').ArrivalOrbit; search?: Omit<import('./planning-layer').DateSearch, 'range'> }
+  | { type: 'chain'; id: number; /** What it goes around (default: the body everything goes around). */ central?: string; seq: string[]; times: number[]; windowDays: number | null; legs?: import('./planning-layer').LegSpec[]; tofWindows?: [number, number][]; arrivalOrbit?: import('./planning-layer').ArrivalOrbit; search?: Omit<import('./planning-layer').DateSearch, 'range'> }
   /** Planet sequences on the Tisserand graph, without dates (planning/routes.ts). */
   | { type: 'routes'; id: number; planets: import('./planning-layer').RoutePlanet[]; query: import('./planning-layer').RouteQuery }
   /** A capture burn at the closest approach to `body` near tPeri (s TDB), the plan's last burn, into an orbit of these altitudes, m. */

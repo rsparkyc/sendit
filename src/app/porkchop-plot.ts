@@ -24,9 +24,11 @@ export const PLOT_HELP = `Point at a plot to see what a click there would choose
 
 export interface PlotAxis {
   title: string;
-  /** 'date': `time` gives s TDB for a value of the axis. 'days': the values are days. */
+  /** 'date': `time` gives s TDB for a value of the axis. 'days': the values are days, or `per` of them make one `unit`. */
   kind: 'date' | 'days';
   time?(v: number): number;
+  per?: number;
+  unit?: string;
 }
 /** Where a click or a drag puts the dot; not `ok`: nothing can be chosen there. */
 export interface Landing extends PlotPoint {
@@ -798,8 +800,9 @@ export class PorkchopPlot {
     /** Labels of an axis with where they go, px. */
     const ticks = (a: PlotAxis, [lo, hi]: readonly [number, number], at: (v: number) => number, fit: boolean): { at: number; label: string }[] => {
       if (a.kind === 'days') {
-        const step = dayStep(hi - lo);
-        return Array.from({ length: Math.floor(hi / step) - Math.ceil(lo / step) + 1 }, (_, i) => (Math.ceil(lo / step) + i) * step).map((d) => ({ at: at(d), label: `${d} d` }));
+        const per = a.per ?? 1;
+        const step = dayStep((hi - lo) / per);
+        return Array.from({ length: Math.floor(hi / per / step) - Math.ceil(lo / per / step) + 1 }, (_, i) => (Math.ceil(lo / per / step) + i) * step).map((d) => ({ at: at(d * per), label: `${d} ${a.unit ?? 'd'}` }));
       }
       const time = a.time ?? ((s: number) => s);
       const [t0, t1] = [time(lo), time(hi)];

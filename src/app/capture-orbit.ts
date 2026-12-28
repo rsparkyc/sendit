@@ -31,14 +31,16 @@ export function captureFault(id: string, c: CaptureOrbit, soi: number): { what: 
  * An orbit to begin with. Circular: 500 km up, as a chain without a capture passes its last stop, or twice the lowest safe
  * altitude, which leaves room for the approach to be a little off. Ellipse: from there up to about ten times the body's
  * radius, where most of what a loose orbit saves has been saved, and at most half way to the edge of the sphere of
- * influence, so that it stays an orbit.
+ * influence, so that it stays an orbit. (A small moon's ends a few hundred km up: there, as high as leaves room in it.)
  */
 export function defaultCapture(id: string, shape: CaptureShape, soi: number): CaptureOrbit {
   const b = bodyOf(id);
-  const periapsis = Math.max(500e3, 2 * minFlybyAltitude(b));
+  const least = minFlybyAltitude(b);
+  const room = soi - b.referenceRadius;
+  const periapsis = Math.max(least, Math.min(Math.max(500e3, 2 * least), Math.floor((0.4 * room) / 1e3) * 1e3));
   if (shape === 'circular') return { periapsis, apoapsis: periapsis };
   const apoapsis = Math.floor(Math.min(9 * b.referenceRadius, 0.5 * soi - b.referenceRadius) / 1e6) * 1e6;
-  return { periapsis, apoapsis: Math.max(apoapsis, 2 * periapsis) };
+  return { periapsis, apoapsis: Math.max(apoapsis, Math.min(2 * periapsis, Math.max(periapsis, 0.8 * room))) };
 }
 
 /** The orbit at another last stop: the same altitudes if they are possible there, else that body's own of the same shape. */

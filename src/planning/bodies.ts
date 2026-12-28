@@ -13,11 +13,14 @@ export function findBody(bodies: readonly BodyData[], key: string): number {
   return i;
 }
 
+/** A body as the planner takes it. `atmosphere`: the height of its atmosphere's top above the reference radius, m (0: it has none). */
+export type PlanningBody = BodyData & { atmosphere?: number };
+
 /**
- * Lowest altitude a flyby should use, m above the mean radius: the top of the
- * sensible atmosphere (drag / heating) where there is one. Planning numbers,
- * rounded generously; bodies not listed get 0 (surface only). Jupiter's value
- * ignores radiation, which is a separate, much larger constraint in practice.
+ * Lowest altitude a flyby should use, m above the reference radius, for bodies it is known for: the top of the
+ * sensible atmosphere (drag / heating) where there is one. Planning numbers, rounded generously. Jupiter's value
+ * ignores radiation, which is a separate, much larger constraint in practice. Any other body's follows from its
+ * data (`minFlybyAltitude`).
  */
 export const MIN_FLYBY_ALTITUDE: Readonly<Record<string, number>> = {
   venus: 250e3,
@@ -30,10 +33,26 @@ export const MIN_FLYBY_ALTITUDE: Readonly<Record<string, number>> = {
   titan: 1000e3,
   pluto: 100e3,
   triton: 50e3,
+  // Only the surface, as it has always been here: a margin like the airless moons' (50 km) would change interplanetary chains.
+  mercury: 0,
 };
 
-export function minFlybyAltitude(b: BodyData): number {
-  return MIN_FLYBY_ALTITUDE[b.id] ?? 0;
+/** Up to a whole 5 km. */
+const round5 = (h: number): number => Math.ceil(h / 5e3 - 1e-9) * 5e3;
+/** Over an airless surface: this part of the radius (mountains, and what the path of a real flight is off by), and at least so much, m. */
+const AIRLESS = 0.02;
+const AIRLESS_LEAST = 25e3;
+/** A body that holds on to its gas (escape speed at the surface, m/s) is taken to have an atmosphere up to this part of its radius, unless its data says. */
+const HOLDS_GAS = 5e3;
+const GAS = 0.04;
+
+/** Lowest altitude a flyby should use, m: as listed, or from the body's data, and then never the bare surface. */
+export function minFlybyAltitude(b: PlanningBody): number {
+  const listed = MIN_FLYBY_ALTITUDE[b.id];
+  if (listed !== undefined) return listed;
+  const R = b.referenceRadius;
+  const air = b.atmosphere ?? (Math.sqrt((2 * b.gm) / R) >= HOLDS_GAS ? GAS * R : 0);
+  return round5(Math.max(AIRLESS_LEAST, AIRLESS * R, air > 0 ? Math.max(air + 50e3, 1.2 * air) : 0));
 }
 
 const J2000_UNIX_MS = Date.UTC(2000, 0, 1, 12, 0, 0);

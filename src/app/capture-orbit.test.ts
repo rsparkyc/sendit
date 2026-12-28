@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { arrivalOrbit, captureAt, captureFault, defaultCapture, orbitText, shapeOf } from './capture-orbit';
+import { BODY_DATA } from './physics';
+import { systemsOf } from './planning-layer';
 import { setDistanceMode } from './units';
 
 const SOI = 577e6; // Mars, about
@@ -13,6 +15,12 @@ describe('capture orbit', () => {
       const c = defaultCapture(id, shape, soi);
       if (soi === Infinity) expect(captureFault(id, c, soi), id).toBeNull();
       expect(shapeOf(c)).toBe(shape);
+    }
+  });
+
+  it('fits inside the sphere of influence of every moon that has room for an orbit', () => {
+    for (const s of systemsOf(BODY_DATA)) for (const m of s.members) for (const shape of ['circular', 'ellipse'] as const) {
+      if (m.minRadius < m.soi) expect(captureFault(m.id, defaultCapture(m.id, shape, m.soi), m.soi), m.id).toBeNull();
     }
   });
 

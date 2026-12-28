@@ -27,9 +27,10 @@ import type { BodyData } from '../physics/solar-system';
 import type { Ephemeris } from '../physics/types';
 import { findBody, minFlybyAltitude } from './bodies';
 import { bodyReturnTime, evaluateChain, flybyBurn, legRetrograde, lowPenalty, poweredPeriapsis, progradeTransferAngle, resonantLeg, type ChainResult, type LegSpec, type Resonance } from './flyby';
-import { captureDv, departureDv, ECLIPTIC_POLE_ICRF, type Vec3 } from './kepler';
+import { captureDv, departureDv, type Vec3 } from './kepler';
 import { lambertInto, solveLambert } from './lambert';
 import type { ArrivalOrbit } from './porkchop';
+import { pairMu, systemOf } from './system';
 
 const DAY = 86400;
 
@@ -164,6 +165,9 @@ const MAX_STATES = 60_000;
 export class ChainSolver {
   private readonly cen: number;
   private readonly mu: number;
+  private readonly pole: Vec3;
+  /** The unit of the grids' axes, s (system.ts): a day about the Sun. */
+  readonly tick: number;
   private raw = new Map<number, Map<number, Float64Array>>();
   private rel = new Map<number, Map<number, Float64Array>>();
   private nStates = 0;
@@ -175,8 +179,11 @@ export class ChainSolver {
   /** Lambert legs solved so far (not from the memo). */
   solved = 0;
 
-  constructor(private readonly source: Ephemeris, readonly bodies: readonly BodyData[], readonly range: { from: number; to: number } = { from: -Infinity, to: Infinity }, central = 'sun') {
-    this.cen = findBody(bodies, central);
+  constructor(private readonly source: Ephemeris, readonly bodies: readonly BodyData[], readonly range: { from: number; to: number } = { from: -Infinity, to: Infinity }, private readonly central?: string) {
+    const { center, pole, tick } = systemOf(bodies, central);
+    this.cen = findBody(bodies, center.id);
+    this.pole = pole;
+    this.tick = tick;
     this.mu = source.gm[this.cen];
     this.cached = {
       count: source.count,
@@ -227,7 +234,7 @@ export class ChainSolver {
 
   /** evaluateChain with the remembered body states (or without, for dates that will not be asked for again). */
   chain(c: ChainSpec, times: readonly number[], remember = true): ChainResult {
-    return evaluateChain(remember ? this.cached : this.source, this.bodies, c.seq, times, { legs: c.legs, arrivalOrbit: c.arrivalOrbit });
+    return evaluateChain(remember ? this.cached : this.source, this.bodies, c.seq, times, { central: this.central, legs: c.legs, arrivalOrbit: c.arrivalOrbit });
   }
 
   /** Roughly when a resonant leg leaving (dir 1) or ending (-1) at t has its other end. NaN when that is out of range. */
@@ -235,8 +242,9 @@ export class ChainSolver {
     if (!(t >= this.range.from && t <= this.range.to)) return NaN;
     const s = this.state(b, t);
     const v2 = s[3] * s[3] + s[4] * s[4] + s[5] * s[5];
-    const a = 1 / (2 / Math.hypot(s[0], s[1], s[2]) - v2 / this.mu);
-    const length = (r === 'half' ? 0.5 : r.m) * 2 * Math.PI * Math.sqrt((a * a * a) / this.mu);
+    const muB = pairMu(this.mu, this.source.gm[b]);
+    const a = 1 / (2 / Math.hypot(s[0], s[1], s[2]) - v2 / muB);
+    const length = (r === 'half' ? 0.5 : r.m) * 2 * Math.PI * Math.sqrt((a * a * a) / muB);
     // The solved date can be a good part of a half period off on an elliptical orbit.
     const far = t + dir * 1.3 * length;
     return far >= this.range.from && far <= this.range.to ? t + dir * length : NaN;
@@ -282,7 +290,7 @@ export class ChainSolver {
     const a = this.state(from, t0);
     const b = this.state(to, t1);
     const type = spec.type ?? 'auto';
-    const retro = type !== 'auto' && legRetrograde(type, progradeTransferAngle(a, b));
+    const retro = type !== 'auto' && legRetrograde(type, progradeTransferAngle(a, b, this.pole));
     const sol = (v: ArrayLike<number>, w: ArrayLike<number>, o: number): Sol => {
       const ox = v[0] - a[3], oy = v[1] - a[4], oz = v[2] - a[5];
       const ix = w[o] - b[3], iy = w[o + 1] - b[4], iz = w[o + 2] - b[5];
@@ -290,10 +298,10 @@ export class ChainSolver {
     };
     if (revs === 0) {
       const q = this.buf;
-      return lambertInto(a[0], a[1], a[2], b[0], b[1], b[2], t1 - t0, this.mu, q, retro, 0, ECLIPTIC_POLE_ICRF) === 0 ? NONE : [sol(q, q, 3)];
+      return lambertInto(a[0], a[1], a[2], b[0], b[1], b[2], t1 - t0, this.mu, q, retro, 0, this.pole) === 0 ? NONE : [sol(q, q, 3)];
     }
     const want = spec.branch ?? 'best';
-    return solveLambert(a, b, t1 - t0, this.mu, { retrograde: retro, maxRevs: revs })
+    return solveLambert(a, b, t1 - t0, this.mu, { retrograde: retro, maxRevs: revs, refNormal: this.pole })
       .filter((s) => s.revs === revs && (want === 'best' || s.branch === want))
       .map((s) => sol(s.v1, s.v2, 0));
   }
@@ -399,7 +407,7 @@ class Setup {
   }
 }
 
-/** Grid axes, whole days: departures at midnight (TDB) of day x0 + i sx, flight times y0 + j sy days. */
+/** Grid axes, whole ticks (system.ts; days about the Sun): departures at midnight (TDB) of day x0 + i sx, flight times y0 + j sy days. */
 export interface GridWindow {
   x0: number;
   y0: number;
@@ -409,10 +417,12 @@ export interface GridWindow {
   ny: number;
 }
 
-/** Midnight TDB of a whole day number, s from J2000 (which is at noon). */
-export const dayTime = (d: number): number => (d + 0.5) * DAY;
-/** Day number (with fraction) of a time. */
-export const timeDay = (t: number): number => t / DAY - 0.5;
+/** Where in a tick J2000 (which is at noon) is, so that ticks are counted from midnight. */
+const phase = (tick: number): number => ((DAY / 2) % tick) / tick;
+/** Midnight TDB of a whole day number, s from J2000; or the start of a tick of another length. */
+export const dayTime = (d: number, tick = DAY): number => (d + phase(tick)) * tick;
+/** Day (or tick) number, with fraction, of a time. */
+export const timeDay = (t: number, tick = DAY): number => t / tick - phase(tick);
 
 /** A leg's plot. Cell (i, j) is at j nx + i: departure i, flight time j. NaN: no chain (or leg) there. */
 export interface LegGrid {
@@ -426,7 +436,7 @@ export interface LegGrid {
   vOut: Float32Array;
   /** v-infinity out minus in at the plot's flyby (`lineFlyby`), m/s; zero is a free flyby if the turn fits. NaN without one. */
   match: Float32Array;
-  /** `match` solved for any departure and flight time, days, not only a cell's; NaN where there is no chain. */
+  /** `match` solved for any departure and flight time, in the axes' units, not only a cell's; NaN where there is no chain. */
   matchAt?(x: number, y: number): number;
 }
 
@@ -466,7 +476,7 @@ export class GridJob {
     const { minTof } = this.opts;
     const stop = lineFlyby(resonant, this.k);
     if (stop === null) return NaN;
-    const t = setFlightTime(setDeparture(this.times, resonant, this.k, dayTime(x), minTof, returns), resonant, this.k, y * DAY, minTof, returns);
+    const t = setFlightTime(setDeparture(this.times, resonant, this.k, dayTime(x, this.solver.tick), minTof, returns), resonant, this.k, y * this.solver.tick, minTof, returns);
     const { from, to } = this.solver.range;
     if (!(t[0] >= from && t[t.length - 1] <= to)) return NaN;
     const r = this.solver.chain(this.c, t, false);
@@ -486,7 +496,7 @@ export class GridJob {
     const { win, total, low, vOut, match } = this.grid;
     const u = this.u;
     const k = this.k;
-    const x = dayTime(win.x0 + i * win.sx);
+    const x = dayTime(win.x0 + i * win.sx, this.solver.tick);
     const ahead = k === 0 && lineFlyby(u.resonant, 0) !== null;
     let inc: readonly State[] | null = null;
     if (k > 0) {
@@ -498,7 +508,7 @@ export class GridJob {
     }
     for (let j = 0; j < win.ny; j++) {
       const c = j * win.nx + i;
-      const arr = x + (win.y0 + j * win.sy) * DAY;
+      const arr = x + (win.y0 + j * win.sy) * this.solver.tick;
       let best = Infinity;
       for (const sol of u.options(k, x, arr)) {
         const rest = this.after(k, sol, arr);
@@ -570,12 +580,12 @@ export function cheapestCell(g: Pick<LegGrid, 'total' | 'low'>): number {
 }
 
 /** Over several plots, the flyable cell within `budget` (m/s) closest to its plot's dot, in days moved on both axes together. */
-export function nearestWithinBudget(grids: readonly LegGrid[], times: readonly number[], budget: number): { leg: number; cell: number } | null {
+export function nearestWithinBudget(grids: readonly LegGrid[], times: readonly number[], budget: number, tick = DAY): { leg: number; cell: number } | null {
   let best: { leg: number; cell: number } | null = null;
   let dist = Infinity;
   for (const g of grids) {
-    const x = timeDay(times[g.leg]);
-    const y = (times[g.leg + 1] - times[g.leg]) / DAY;
+    const x = timeDay(times[g.leg], tick);
+    const y = (times[g.leg + 1] - times[g.leg]) / tick;
     for (let c = 0; c < g.total.length; c++) {
       if (g.low[c] || !(g.total[c] <= budget)) continue;
       const i = c % g.win.nx;

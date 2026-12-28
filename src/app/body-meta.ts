@@ -35,7 +35,7 @@ const COLORS: Readonly<Record<string, string>> = {
 };
 
 /** Deterministic pleasant color for bodies without an entry. */
-function fallbackColor(id: string): string {
+export function fallbackColor(id: string): string {
   let h = 0;
   for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return `hsl(${h % 360} 30% 70%)`;
