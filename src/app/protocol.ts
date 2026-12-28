@@ -136,6 +136,13 @@ export type ToPlanner =
   | { type: 'departure'; id: number; plan: import('./mission-layer').MissionPlan; departure: string; vInf: number[]; tDep: number; tArr: number }
   | { type: 'correct'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number; target: FlybyTarget }
   /**
+   * A leg of a flyby chain after a flyby at tFlyby (s TDB): the correction burn that takes the least, over its time and
+   * the arrival's (leg-solver.ts). target.tArr and vInf (m/s, about the body): the chain's arrival. nextStop: the date of
+   * the stop after it, if there is one. The burn comes last in the plan. from, altitude: the
+   * flyby's body, and how high it passes, m; burnAtFlyby: the burn the chain has there, m/s.
+   */
+  | { type: 'leg'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; tFlyby: number; from: string; altitude: number; burnAtFlyby: number; target: FlybyTarget & { tArr: number }; vInf: number[]; nextStop: number | null }
+  /**
    * The next correction (#207): one burn toward the encounter with target.body, from the best estimate of the flight.
    * `now`: the game clock. `at`: when (the burn's middle; null: as soon as possible). `replace`: a burn ahead that it
    * takes the place of. `nextStop`: the planned time (s TDB) at the stop after this one, if there is one: arriving on time
@@ -186,6 +193,23 @@ export type FromPlanner =
       ms: number;
     }
   | {
+      type: 'leg';
+      id: number;
+      ok: boolean;
+      message: string;
+      /** The plan with the burn; as it was, when none is needed. Null: the leg failed. */
+      plan: import('./mission-layer').MissionPlan | null;
+      /** The burn, and what the stage that fires it has for it, m/s; null: none is needed. */
+      burn: { index: number; dv: number; has: number } | null;
+      /** As for 'correct'. */
+      measured: { t: number; altitude: number; speed: number; impact: boolean; outcome: string } | null;
+      side: number | null;
+      onTarget: boolean;
+      /** What was tried: days after the flyby, and the delta-v it takes (null: found none). */
+      tried: { days: number; dv: number | null }[];
+      ms: number;
+    }
+  | {
       type: 'capture';
       id: number;
       ok: boolean;
@@ -196,6 +220,8 @@ export type FromPlanner =
       /** Its delta-v, m/s, and length, s. */
       dv: number;
       duration: number;
+      /** What the stage that would fire it has left, m/s, when that is too little; else null. */
+      has: number | null;
       /** The orbit after it, altitudes in m: as the real replay flies the next pass of each, or from its state after the burn if the flight ends before. */
       orbit: { periapsis: number; apoapsis: number; flown: boolean } | null;
       ms: number;

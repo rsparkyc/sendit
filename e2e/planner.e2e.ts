@@ -1792,7 +1792,87 @@ test('flyby chain: Use this chain with a capture ends in orbit; an engine that c
   await expect(out).toHaveAttribute('data-state', 'failed');
   await expect(row).toContainText('not enough propellant');
   await expect(out).toContainText('The capture burn is not in the plan');
+  // Which part is short, with both numbers, and what to choose instead.
+  await expect(out.locator('.pl-short')).toContainText(/after the departure take at least [\d,]+ m\/s, and the spacecraft has [\d,]+ m\/s left for them\. To fly it, choose .* in the Vehicle window/);
   expect(await page.evaluate(() => (window as any).sendit.store.get().plan.burns.length)).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+/** #317, #320: a 2:1 return to the Earth, then Jupiter, by a launch vehicle's upper stage and the small probe. */
+test('flyby chain: Use this chain flies Earth, Venus, Earth, 2:1 return and Jupiter capture with Falcon 9 and the small probe', async ({ page }) => {
+  test.setTimeout(600_000);
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await fresh(page);
+  await (await reveal(page, 'select.vehicle-preset')).selectOption('falcon-9');
+  await settled(page);
+  const falcon = await page.evaluate(() => {
+    const w = (window as any).sendit;
+    w.editor.setSpacecraft({ wetMass: 2000, dryMass: 900, engines: [{ thrust: 400, isp: 320 }] });
+    return w.store.get().plan.lowerStages;
+  });
+  expect(falcon).toHaveLength(2);
+  await toolButton(page, 'planner').click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  await pl.evaluate((e) => { Object.assign(e.style, { left: '8px', top: '40px', width: '1310px', height: '865px' }); });
+  await pl.getByRole('button', { name: 'Add Jupiter to the end of the chain' }).click();
+  await pl.locator('select[title="At the last stop"]').selectOption('ellipse');
+  const apoapsis = pl.locator('.pl-capture input').nth(1);
+  await apoapsis.fill('5000000');
+  await apoapsis.press('Enter');
+  await plotsReady(pl);
+  const search = async () => {
+    await pl.getByRole('button', { name: /^Search dates/ }).click();
+    await searched(pl);
+    await plotsReady(pl);
+    console.log(`Jupiter chain: ${(await pl.locator('.pl-chain :is(.pl-ends, .pl-legs, .pl-burns)').allTextContents()).join(' | ')}`);
+  };
+  await search();
+  // The white 2:1 dot at the second pass, the Earth.
+  await pl.getByRole('button', { name: /^Where next/ }).click();
+  await pl.locator('select[title="Pass to look at"]').selectOption('2');
+  const mark = (await pl.locator('.pl-mark[data-ratio="2:1"]').boundingBox())!;
+  await page.mouse.click(mark.x + mark.width / 2, mark.y + mark.height / 2);
+  await expect(pl.locator('.pl-stop')).toHaveCount(5);
+  await expect(pl.locator('select[title="Leg 3 resonance"]')).toHaveValue('2:1');
+  // (The return looks for its dates by itself; again from there is no worse.)
+  await searched(pl);
+  await search();
+  // The sandbox's launch day is not the chain's: the report's T+ counts from the flight worked out.
+  const use = pl.getByRole('button', { name: /^Use this chain/ });
+  const out = pl.locator('.pl-apply-out');
+  const fly = async (vehicle: string, stages: unknown) => {
+    await page.evaluate((l) => (window as any).sendit.editor.setStages(l), stages);
+    await settled(page);
+    await use.click();
+    await expect(out).toHaveAttribute('data-state', /done|failed|canceled/, { timeout: 300_000 });
+    console.log(`Jupiter, ${vehicle}: ${(await out.innerText()).replace(/\s*\n\s*/g, ' | ')}`);
+    await out.scrollIntoViewIfNeeded();
+  };
+  // The probe alone cannot leave: it is told what can.
+  await fly('the probe alone', null);
+  await expect(out).toHaveAttribute('data-state', 'failed');
+  await expect(out.locator('.pl-short')).toContainText(/The departure takes [\d,]+ m\/s, and the spacecraft has 2,506 m\/s\. To fly it, choose the vehicle preset Falcon 9/);
+  await page.screenshot({ path: `${SHOTS}/8c-use-short.png` });
+  await fly('Falcon 9', falcon);
+  await expect(out).toHaveAttribute('data-state', 'done');
+  await expect(out.locator('tr[data-ok="true"]')).toHaveCount(5);
+  await expect(out.locator('.pl-by-stage')).toContainText(/upper stage: burn #1.*It is dropped a day later\. Spacecraft: burns #2 to #5/);
+  await out.locator('.pl-by-stage').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/8d-use-jupiter.png` });
+  await settled(page);
+  const flown = await page.evaluate(() => {
+    const st = (window as any).sendit.store.get();
+    const last = st.plan.burns.at(-1);
+    const after = st.replay.result.events.filter((e: any) => e.body === 'jupiter' && e.kind === 'apoapsis' && e.t > st.plan.epoch + last.start + last.duration);
+    // (The closest of them: distant ones count too.)
+    const passes = st.replay.result.events.filter((e: any) => e.body === 'venus' && e.kind === 'periapsis').sort((a: any, b: any) => a.altitude - b.altitude).map((e: any) => (e.t - st.plan.epoch) / 86400);
+    return { burns: st.plan.burns.length, ap: after[0]?.altitude, venus: passes[0] };
+  });
+  expect(flown.burns).toBe(5);
+  expect(Math.abs(flown.ap - 5e9)).toBeLessThan(0.01 * 5e9);
+  const said = Number(/T\+(\d+)d/.exec((await out.locator('tr[data-leg="1"]').textContent())!)![1]);
+  expect(Math.abs(said - flown.venus)).toBeLessThan(1);
   expect(errors).toEqual([]);
 });
 

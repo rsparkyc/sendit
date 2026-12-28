@@ -14,5 +14,5 @@ export { arrivalLeast, circular, curve, meetingAt, onePass, orbitAt, orbitMeetin
 export { searchRoutes, type Route, type RouteLeg, type RoutePlanet, type RouteQuery } from '../planning/routes';
 export { aimMiss, flyable, flightTimes, searchChainDates, type DateSearch, type DateSearchResult, type LegAim } from '../planning/chain-search';
 export { findBody, minFlybyAltitude } from '../planning/bodies';
-export { setPropagator, type Propagator, type PlanningPropagateOptions } from '../planning/propagator';
+export { propagate, setPropagator, type Propagator, type PlanningPropagateOptions } from '../planning/propagator';
 export { keplerPropagate } from '../planning/kepler';
