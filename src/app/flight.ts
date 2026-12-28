@@ -152,19 +152,28 @@ export function pastChange(s: Clock, next: MissionPlan): string | null {
 /** Text shown when a flight begun in an earlier physics model is opened. */
 export const FLIGHT_RESTARTED = 'The errors of burns now follow what real rockets achieve, so this flight, begun in an earlier version, is back at its start. The plan is as it was, every node kept; each burn gets a new error when it fires. Corrections made for the old errors may no longer fit.';
 
-/** The first physics model whose plans can be flown on in this one: only the burns' errors have changed since. */
-const SAME_FORCES_SINCE = 3;
+/** Text shown when a flight begun before the finer gravity of physics model 6 (#281) is opened. */
+export const FLIGHT_KEPT = 'Gravity is finer now, so this flight, begun in an earlier version, may follow another path, even where it has already flown. It may now miss its target and may need a correction burn. Its clock and the burns it has flown are as they were.';
+
+/** The first physics model whose plans open in this one: since then only the burns' errors (models 4, 5) and the gravity of the Moon, the inner planets and Jupiter's large moons (model 6) have changed. */
+const OPENS_SINCE = 3;
+/** The first physics model with the burn errors of this one: a flight begun in it goes on, its seeds giving the errors they gave. */
+const SAME_ERRORS_SINCE = 5;
 
 /**
- * A plan from a link, a save or the leaderboard, ready for the editor. A plan of an earlier physics model that differs
- * from this one only in the burns' errors becomes this model's, not begun: its nodes are kept, what was flown of it is
- * not (model 3 fixed every burn's error by a hash of it, so its plans with burns were flown flights too). Others are
- * returned as they are (share.ts versionNotice covers older models).
+ * A plan from a link, a save or the leaderboard, ready for the editor. A plan of model 5 becomes this model's with all it
+ * has: its clock and the seeds of its flown burns too, since only gravity has changed (of the Moon, Earth, Mars, Venus, Mercury
+ * and Jupiter's large moons), and rounding (far bodies together). What has been flown can come out different: near those bodies, and
+ * after flybys, which enlarge any difference; as far as an impact behind now, which is a flight that is over (flightOver) and can be rewound.
+ * A plan of model 3 or 4 becomes this model's, not begun: its nodes are kept, what was flown of it is
+ * not, for the burns' errors were others (model 3 fixed every burn's error by a hash of it, so its plans with burns were flown
+ * flights too). Others are returned as they are (share.ts versionNotice covers older models).
  */
 export function openPlan(plan: MissionPlan, fingerprint: string): { plan: MissionPlan; now: number | null; notice: string | null } {
-  if (plan.data !== fingerprint || plan.model >= PHYSICS_MODEL || plan.model < SAME_FORCES_SINCE) return { plan, now: plan.now ?? null, notice: null };
+  if (plan.data !== fingerprint || plan.model >= PHYSICS_MODEL || plan.model < OPENS_SINCE) return { plan, now: plan.now ?? null, notice: null };
   // (A model-3 plan saved half edited, with errors, was never a flight.)
   const begun = plan.model < SEED_MODEL ? plan.burns.length > 0 && !validatePlan(plan).length : plan.now !== undefined || burnsIgnited(plan) > 0;
+  if (plan.model >= SAME_ERRORS_SINCE) return { plan: { ...plan, model: PHYSICS_MODEL }, now: plan.now ?? null, notice: begun ? FLIGHT_KEPT : null };
   const { now: _now, ...rest } = plan;
   void _now;
   const burns = plan.burns.map(({ seed: _seed, ...b }): PlanBurn => { void _seed; return b; });

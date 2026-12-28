@@ -9,6 +9,9 @@
  *    elsewhere the time is a date in UTC, or in TDB in that mode.
  *  - The calendar (calendar-popover.ts) changes the date and keeps the time of day.
  *
+ * With precision `clock` it is a time of day alone, on the clock `local` tells of: hours and minutes round and round, no
+ * calendar, whatever clock the app shows.
+ *
  * What is shown is rounded; the time behind it is only ever changed by a step, a typed text or a day picked.
  */
 import { openCalendar } from './calendar-popover';
@@ -19,6 +22,8 @@ import { bothTimes, nextTimeMode, onTimeMode, otherTime, PREDICTED_UTC, predicte
 
 export interface TimeFieldOptions extends PartFieldOptions<TimePart> {
   precision: Precision;
+  /** Precision `clock`: what time of day it is, for the tooltip of its clock's name (“local”). */
+  local?: string;
   /** T+ makes sense for it: shown so in that mode. */
   met?: boolean;
   /**
@@ -27,6 +32,8 @@ export interface TimeFieldOptions extends PartFieldOptions<TimePart> {
    */
   set(t: number, dir: -1 | 0 | 1): string | null | void;
 }
+
+const clockName = (now: ShownTime): string => (now.clock === 'local' ? 'local' : TIME_MODE_LABEL[now.clock]);
 
 /** The fields there are, to follow the clock chosen. (Weak: some are made anew with the list they stand in.) */
 const fields = new Set<WeakRef<TimeField>>();
@@ -77,8 +84,8 @@ export class TimeField extends PartField<TimePart, ShownTime> {
   refresh(): void {
     if (!Number.isFinite(this.t)) return;
     const now = showTime(this.t, this.ep, this.view);
-    this.calendar.hidden = now.clock === 'met';
-    setText(this.clock, TIME_MODE_LABEL[now.clock]);
+    this.calendar.hidden = now.clock === 'met' || now.clock === 'local';
+    setText(this.clock, clockName(now));
     this.showParts(now);
   }
 
@@ -106,6 +113,11 @@ export class TimeField extends PartField<TimePart, ShownTime> {
     if (!Number.isFinite(this.t)) return;
     const { clock, predicted } = this.now;
     const mode = timeMode();
+    if (clock === 'local') {
+      this.clock.title = this.o.local ?? '';
+      this.input.title = `${this.o.name}: click a part to step it (Shift: by ten), or type ${examples(this.view)}`;
+      return;
+    }
     const scale = predicted ? PREDICTED_UTC
       : clock === 'tdb' && mode !== 'tdb' ? 'TDB, the simulation’s own time: UTC as we know it began in 1972'
       : clock === 'tdb' ? 'TDB, the simulation’s own time' : clock === 'utc' ? 'UTC' : 'Mission elapsed time';
@@ -120,7 +132,7 @@ export class TimeField extends PartField<TimePart, ShownTime> {
       anchor: this.root,
       opener: this.calendar,
       title: this.o.name,
-      clock: TIME_MODE_LABEL[this.now.clock],
+      clock: clockName(this.now),
       date: shownDate(this.t, this.ep, this.view),
       pick: (y, m, d) => {
         const t = toDate(this.t, this.ep, this.view, y, m, d);

@@ -130,3 +130,24 @@ describe('typing', () => {
     expect(readTime('2027-01-10 17:45', 0, DAYS)).toBe(readTime('2027-01-10', 0, DAYS));
   });
 });
+
+describe('a time of day alone', () => {
+  const CLOCK: TimeView = { mode: 'utc', met: false, precision: 'clock' };
+  const H = 3600, step = (s: string, part: TimePart, n: number) => text(stepPart(at(s, CLOCK), 0, CLOCK, part, n), CLOCK);
+  it('hours and minutes, the same on every clock of the app', () => {
+    const s = showTime(10.5 * H, 0, CLOCK);
+    expect(s).toEqual({ text: '10:30', parts: [{ part: 'hour', from: 0, to: 2 }, { part: 'minute', from: 3, to: 5 }], clock: 'local', predicted: false });
+    for (const mode of ['met', 'tdb'] as const) expect(showTime(10.5 * H, 0, { ...CLOCK, mode, met: true })).toEqual(s);
+    expect([text(0, CLOCK), text(24 * H, CLOCK), text(24 * H - 20, CLOCK), text(-H, CLOCK)]).toEqual(['00:00', '00:00', '00:00', '23:00']);
+  });
+  it('steps go round at midnight, the minutes carrying over', () => {
+    expect([step('23:30', 'hour', 1), step('00:30', 'hour', -1), step('10:30', 'hour', 10), step('20:30', 'hour', 10)]).toEqual(['00:30', '23:30', '20:30', '06:30']);
+    expect([step('10:59', 'minute', 1), step('23:55', 'minute', 10), step('00:00', 'minute', -1)]).toEqual(['11:00', '00:05', '23:59']);
+    // What the text leaves out stays.
+    expect(stepPart(10 * H + 12.25, 0, CLOCK, 'minute', 1)).toBe(10 * H + 72.25);
+  });
+  it('typed: an hour, or hours and minutes; nothing else', () => {
+    expect(['10:30', ' 6:05 ', '6', '24:00', '0:00'].map((s) => at(s, CLOCK))).toEqual([10.5 * H, 6 * H + 300, 6 * H, 0, 0]);
+    for (const s of ['', 'soon', '25:00', '24:01', '10:75', '10:3', '-1:00', '10:30:15', '2027-01-10 10:30', 'T+1h']) expect(at(s, CLOCK), s).toBeNull();
+  });
+});

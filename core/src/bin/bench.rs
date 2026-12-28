@@ -96,7 +96,7 @@ fn bench_chunk() {
     println!("build chunk 0 from the asset checkpoint: {}", st.fmt("ms", 1));
     let st = wall(3, 0, || {
         let mut b = ChunkBuilder::new(w.layout.clone(), w.gm.clone(), w.nbody.clone(), w.t0, initial_checkpoint(&w.initial));
-        let mut built = std::collections::HashMap::new();
+        let mut built = sendit_core::cheb::Chunks::default();
         b.extend_to(0, &mut built);
         black_box(built.len());
     });

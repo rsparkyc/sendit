@@ -39,11 +39,6 @@ export function ballisticPeriapsis(vinf: number, mu: number, turn: number): numb
   return s > 0 ? (mu / (vinf * vinf)) * (1 / s - 1) : Infinity;
 }
 
-/** Periapsis burn that changes the excess speed from vin to vout at periapsis rp, m/s. */
-export function periapsisBurn(vin: number, vout: number, mu: number, rp: number): number {
-  return Math.abs(Math.sqrt(vout * vout + (2 * mu) / rp) - Math.sqrt(vin * vin + (2 * mu) / rp));
-}
-
 export type Verdict = 'ok' | 'powered' | 'low' | 'surface';
 /** A periapsis burn below this is called ballistic, m/s. */
 export const BALLISTIC_DV = 1;

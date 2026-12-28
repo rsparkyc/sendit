@@ -113,13 +113,13 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      # The Rust core's WebAssembly module (public/core/sendit_core.wasm): the game's physics engine, and
+      # The Rust core's WebAssembly modules (public/core/sendit_core.wasm, sendit_core_simd.wasm): the game's physics engine, and
       # check.html's checks (e2e/determinism.e2e.ts, every engine). The toolchain is the one
       # core/rust-toolchain.toml pins.
       - name: Install the Rust toolchain (core/rust-toolchain.toml)
         working-directory: core
         run: rustup toolchain install && rustc --version
-      - name: Build the Rust core as WebAssembly
+      - name: Build the Rust core as WebAssembly (scalar and SIMD)
         run: sh core/scripts/build-web.sh
       - name: Upload the core's WebAssembly module (for the unit job)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -33,7 +33,7 @@ import { defaultInclination, launchOpportunities } from '../../src/app/transfer'
 import { CAMPAIGN } from '../../src/mission/campaign';
 import { defaultSite, solutionPlan, SOLUTIONS_MODEL2 } from '../../test/helpers/campaign-solutions';
 import { digest, readFrozen } from './frozen';
-import { PHYSICS_MODEL } from '../../src/mission/world';
+import { SIX_SITES_DATA, SIX_SITES_MODEL } from '../../src/fixtures/release-six-sites';
 
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 // Only with CORE_WASM (core/scripts/test.sh sets it right after building): in CI core/target is restored
@@ -44,11 +44,11 @@ const date = (y: number, mo: number, d: number) => calendarToTdb({ year: y, mont
 
 /** Messages without timings (ms, and each stage's ms). */
 function strip(m: FromPlanner): unknown {
-  // Plans carry the physics model they were made with: the TypeScript's were model 2; this build's are
-  // PHYSICS_MODEL or, for the older references (solutionPlan), 3 (burn execution errors, #165, #205), flown here without errors (CoreEngine.setExact), so they are compared as model 2. onTarget (the as-flown verdict, #171) and the
+  // Plans carry the physics model they were made with: the TypeScript's were model 2; this test's are
+  // SIX_SITES_MODEL or, for the older references (solutionPlan), 3 (burn execution errors, #165, #205), flown here without errors (CoreEngine.setExact), so they are compared as model 2. onTarget (the as-flown verdict, #171) and the
   // correct result's side (the pass side it flew, remembered for Correct course, #207) are newer than the frozen planner.
   return JSON.parse(JSON.stringify(m, function (this: unknown, k: string, v: unknown) {
-    return (k === 'ms' || k === 'onTarget' || (k === 'side' && 'onTarget' in (this as object)) ? undefined : k === 'model' && (v === PHYSICS_MODEL || v === 3) ? 2 : v instanceof Float64Array ? Array.from(v, (x) => (Object.is(x, -0) ? '-0' : Number.isNaN(x) ? 'NaN' : x)) : typeof v === 'number' && !Number.isFinite(v) ? String(v) : Object.is(v, -0) ? '-0' : v);
+    return (k === 'ms' || k === 'onTarget' || (k === 'side' && 'onTarget' in (this as object)) ? undefined : k === 'model' && (v === SIX_SITES_MODEL || v === 3) ? 2 : v instanceof Float64Array ? Array.from(v, (x) => (Object.is(x, -0) ? '-0' : Number.isNaN(x) ? 'NaN' : x)) : typeof v === 'number' && !Number.isFinite(v) ? String(v) : Object.is(v, -0) ? '-0' : v);
   }));
 }
 
@@ -56,7 +56,9 @@ it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the
   const asset = new Uint8Array(readFileSync(new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url)));
   const module = await compileCore(new Uint8Array(readFileSync(WASM!)));
   await installAscentCore(module); // planAscent (nodes, staging) runs in the core (src/app/core-ascent.ts)
-  const engine = await CoreEngine.create(module, asset);
+  const engine = await CoreEngine.create(module, asset, SIX_SITES_DATA);
+  // On the data of physics model 5: propagations take the engine's own model (core/src/wasm.rs engine_propagate), and the
+  // planner was frozen before the Moon's finer gravity (model 6, #281).
   // Frozen against the retired TypeScript, which flew burns exactly: no execution errors (physics model 3, #165).
   engine.setExact(true);
   const fp = WORLD_FINGERPRINT;
@@ -112,7 +114,7 @@ it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the
       out.length = 0;
       let plan: MissionPlan = setSpacecraft(initialPlan(MISSIONS[0], fp), SPACECRAFT_PRESETS[0].craft);
       plan = withLaunch(plan, { site, time: op.t, azimuthDeg: op.azimuthDeg, altitudeM: 200e3 });
-      plan = { ...plan, data: fp };
+      plan = { ...plan, data: fp, model: SIX_SITES_MODEL };
       core.departure({ type: 'departure', id: 2, plan, departure: 'earth', vInf, tDep, tArr });
       const d = take(out, 'departure');
       await core.correct({ type: 'correct', id: 3, plan: d.plan, missionId: 'sandbox', burn: d.index, target: { body: arrival, altitude, theta: null, tArr } });
@@ -125,7 +127,7 @@ it.skipIf(!WASM || !existsSync(WASM))('the planner worker on the core equals the
     {
       name: 'lunar retarget',
       run: async (core) => {
-        let plan = initialPlan(MISSIONS[0], fp);
+        let plan: MissionPlan = { ...initialPlan(MISSIONS[0], fp), model: SIX_SITES_MODEL };
         plan = withLaunch(plan, { site: 'kourou', time: calendarToTdb({ year: 2027, month: 1, day: 10, hour: 20, minute: 23, second: 4 }), azimuthDeg: 62.7669, altitudeM: 200e3 });
         plan = addNode(plan, { t: 1500, dv: [2, 0, 0], frame: { kind: 'orbital', body: 'earth' }, engine: 0 }).plan;
         plan = addNode(plan, { t: 3019.5, dv: [3100, 0, 0], frame: { kind: 'orbital', body: 'earth' }, engine: 0 }).plan;

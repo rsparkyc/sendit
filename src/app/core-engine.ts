@@ -13,6 +13,7 @@
  * Memory protocol (core/src/wasm.rs): alloc, copy bytes in, call with
  * (pointer, length), read results from exported buffers, dealloc.
  */
+import type { RoughPreview } from './rough-preview';
 import { TRACKING } from './tracking';
 import { encodePlan, type Evaluation, type MissionDefinition, type MissionPlan, type Objective, type ReplayResult } from './mission-layer';
 
@@ -50,6 +51,7 @@ interface Exports {
   engine_preview_begin(p: number, l: number): number;
   engine_preview_step(maxSteps: number): number;
   engine_set_exact(from: number): void;
+  engine_set_rough(degree: number, rtol: number): void;
   engine_set_tracking(p: number, n: number): void;
   engine_relative(body: number, t0: number, t1: number, max: number): number;
   engine_relative_ptr(): number;
@@ -96,7 +98,9 @@ export interface CoreFullReplay {
  * max-delta-v / max-time, in order) or carries the limit it applied.
  */
 export function decodeCoreJson(json: string, def: MissionDefinition | null): { result: ReplayResult; evaluation: Evaluation | null } {
-  const o = JSON.parse(json, (_k, v: unknown) => (typeof v === 'string' && v.charCodeAt(0) === 0 ? Number(v.slice(1)) : v)) as {
+  // The reviver takes several times longer than the parsing, and a flight rarely has a number it is for.
+  const revive = (_k: string, v: unknown) => (typeof v === 'string' && v.charCodeAt(0) === 0 ? Number(v.slice(1)) : v);
+  const o = JSON.parse(json, json.includes('"\\u0000') ? revive : undefined) as {
     result: ReplayResult;
     evaluation: (Omit<Evaluation, 'objectives'> & { objectives: { objective: { goal: number } | Objective; ok: boolean; at?: number; detail: string }[] }) | null;
   };
@@ -276,6 +280,11 @@ export class CoreEngine {
     this.x.dealloc(p, input.length);
     if (code !== 0) return null;
     return new Float64Array(this.x.memory.buffer, this.x.engine_result_ptr(), 1)[0];
+  }
+
+  /** Later drag previews of plans of physics model 6 fly this much of the Moon's field and tolerance (rough-preview.ts; the page's default is degree 20). Null: as the replay flies, which an engine starts with. */
+  setRough(r: RoughPreview | null): void {
+    this.x.engine_set_rough(r?.degree ?? 0, r?.rtol ?? 0);
   }
 
   /**

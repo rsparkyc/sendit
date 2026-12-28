@@ -10,6 +10,7 @@
  *  - correction: the next trajectory correction toward an encounter, from the
  *    best estimate of the flight, with what it and what waiting would do (#207).
  *  - chain: flyby-chain plausibility (fixed dates or a date search).
+ *  - capture: the burn at a closest approach that leaves the ship in an orbit.
  *
  * Everything physical runs in the Rust core (`engine`): the propagations of the
  * planning code (core-propagate.ts, installed here), the scoring replays, and
@@ -19,11 +20,11 @@
  */
 import { simulationStartOffset, type MissionPlan } from './mission-layer';
 import { missionById } from './missions';
-import { addNode, addSeparation, burnToNode, nodesOf, removeNode, splitAcrossSeparation, stageAt, stageCutoffMass, updateNode } from './nodes';
+import { addNode, addSeparation, burnToNode, dvMagnitude, nodesOf, removeNode, splitAcrossSeparation, stageAt, stageCutoffMass, updateNode } from './nodes';
 import { vehicleStages } from './mission-layer';
 import { burnPrecision } from '../mission/plan';
 import { stageRows } from './vehicle';
-import { BODY_DATA, sourcedEphemeris, type Burn } from './physics';
+import { BODIES, BODY_DATA, sourcedEphemeris, type Burn } from './physics';
 import type { CoreEngine } from './core-engine';
 import { corePropagator, type CorePropagateStats } from './core-propagate';
 import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyToTarget, optimizeChain, planDeparture, setPropagator, turnSide, type BPlaneTarget, type ChainResult, type PositionTarget } from './planning-layer';
@@ -53,6 +54,8 @@ export interface PlannerOptions {
    * for the campaign solver (test/helpers/chain-flight.ts), whose committed references were made before it.
    */
   seedSmallBurns?: boolean;
+  /** What a chain's date search minimizes instead of its cost; only for the campaign solver (test/helpers/chain-flight.ts). */
+  chainCost?: (r: ChainResult) => number;
 }
 
 /**
@@ -753,12 +756,123 @@ function seedSmallBurn(b0: Burn, y0: Float64Array, t0: number, bi: number, tRef:
   return { burn: better ? make(r!.x) : null, report };
 }
 
+// -- Capture -----------------------------------------------------------------
+
+/**
+ * A burn around the closest approach that leaves the ship in an orbit with the periapsis and apoapsis asked for. Worked
+ * out on the flight as it is planned, with the burn as long as the active stage's main engine takes: Newton steps on its
+ * prograde and radial parts and on when it is, for the orbit's size and its eccentricity vector (its periapsis stays
+ * where the approach had it).
+ */
+async function capture(m: Extract<ToPlanner, { type: 'capture' }>): Promise<void> {
+  const t0w = performance.now();
+  const { plan } = m;
+  const bi = bodyIdx(m.body);
+  const R = BODY_DATA[bi].referenceRadius;
+  const name = BODIES.find((b) => b.id === m.body)?.name ?? m.body;
+  const mu = ephem.gm[bi];
+  const done = (o: Partial<Pick<Extract<FromPlanner, { type: 'capture' }>, 'plan' | 'index' | 'dv' | 'duration' | 'orbit'>> & { ok: boolean; message: string }) =>
+    post({ type: 'capture', id: m.id, plan: null, index: -1, dv: NaN, duration: NaN, orbit: null, ms: performance.now() - t0w, ...o });
+  const n = plan.burns.length;
+  const free = n ? plan.burns[n - 1].start + plan.burns[n - 1].duration : simulationStartOffset(plan.start);
+  progress(m.id, 0, 3, 'the approach');
+  const rtol = Math.min(plan.rtol, 1e-11);
+  /** The state at `t` (s TDB) relative to the body. */
+  const about = (y: ArrayLike<number>, t: number): { r: V3; v: V3 } => {
+    const b = new Float64Array(6);
+    ephem.bodyState(bi, t, b);
+    return { r: [y[0] - b[0], y[1] - b[1], y[2] - b[2]], v: [y[3] - b[3], y[4] - b[4], y[5] - b[5]] };
+  };
+  const tEarly = Math.max(free + 60, m.tPeri - plan.epoch - 6 * 3600);
+  if (!(plan.epoch + tEarly < m.tPeri - 600)) return done({ ok: false, message: `there is no time for a burn before the closest approach to ${name}` });
+  const early = stateBefore(plan, n, tEarly);
+  const enc = flyToTarget(ephem, bi, early.y, early.t, m.tPeri + 3600, m.tPeri, [], { rtol });
+  const tp = enc.tClosest;
+  const peri = about(flyToTarget(ephem, bi, early.y, early.t, tp, tp, [], { rtol }).y, tp);
+  const [r0, v0] = [norm3(peri.r), norm3(peri.v)];
+  const rp = R + m.periapsis;
+  const ra = R + m.apoapsis;
+  const a = (rp + ra) / 2;
+  const e = (ra - rp) / (ra + rp);
+
+  // What an instant burn takes, whether the stage has it, and how long it burns.
+  const dv0 = v0 - Math.sqrt(mu * (2 / r0 - 1 / a));
+  if (!(dv0 > 0)) return done({ ok: false, message: `the flight is no faster than the orbit asked for at ${name}` });
+  const at = (x: V3) => addNode(plan, { t: tp - plan.epoch + x[1], dv: [-x[0], 0, x[2]], frame: { kind: 'orbital', body: m.body }, engine: 0 });
+  const first = at([dv0, 0, 0]);
+  const info = nodesOf(first.plan)[first.index];
+  const { thrust, isp } = vehicleStages(plan)[info.stage].engines[0];
+  const has = isp * G0_SEED * Math.log(info.m0 / stageCutoffMass(first.plan, first.index));
+  const mins = (s: number) => (s >= 5400 ? `${(s / 3600).toFixed(1)} hours` : `${Math.max(1, Math.round(s / 60))} minutes`);
+  if (info.short) return done({ ok: false, dv: dv0, message: `not enough propellant: the capture takes ${dv0.toFixed(0)} m/s and the active stage has about ${has.toFixed(0)} m/s left` });
+  const { duration } = info.burn;
+  const weak = () => done({ ok: false, dv: dv0, duration, message: `the engine is too weak: ${dv0.toFixed(0)} m/s takes it ${mins(duration)}, and so long a burn does not bring it into that orbit with the ${has.toFixed(0)} m/s it has` });
+  // From well before it starts, however the solution moves it.
+  const until = tp - plan.epoch - 0.5 * duration - Math.max(600, 0.5 * duration);
+  if (until < free + 60) return weak();
+  progress(m.id, 1, 3, 'the capture burn');
+  await yieldNow();
+  const { y: y0, t: t0 } = stateBefore(plan, n, until);
+  const toward: V3 = [peri.r[0] / r0, peri.r[1] / r0, peri.r[2] / r0];
+  const normal = cross3(peri.r, peri.v);
+  const across = cross3([normal[0], normal[1], normal[2]], toward).map((q) => q / norm3(normal));
+  const miss = (x: V3): number[] => {
+    const b = at(x);
+    const burn = toAbsBurn(b.plan, b.index, bodyIdx) as Burn;
+    if (!(burn.tStart > t0) || nodesOf(b.plan)[b.index].short) return [NaN, NaN, NaN];
+    const tEnd = burn.tStart + burn.duration + 1;
+    const s = about(flyToTarget(ephem, bi, y0, t0, tEnd, tEnd, [burn], { rtol, dryMass: stageCutoffMass(b.plan, b.index) }).y, tEnd);
+    const r = norm3(s.r);
+    const v2 = dot3(s.v, s.v);
+    const rv = dot3(s.r, s.v);
+    const ev = s.r.map((q, k) => ((v2 - mu / r) * q - rv * s.v[k]) / mu);
+    // In m. (The size by its inverse, which has no jump where the orbit opens.)
+    return [a * (a * (2 / r - v2 / mu) - 1), a * (dot3(ev, toward) - e), a * dot3(ev, across)];
+  };
+  /** The orbit's lowest and highest altitude for a `miss`, m. */
+  const orbitOf = (f: readonly number[]) => {
+    const size = a / (1 + f[0] / a);
+    const ecc = Math.hypot(e + f[1] / a, f[2] / a);
+    return { periapsis: size * (1 - ecc) - R, apoapsis: size * (1 + ecc) - R };
+  };
+  const tol = Math.max(200, 1e-5 * a);
+  let best = newton3(miss, [dv0, 0, 0], tol, 30, 0.05, 300);
+  if (!best) return weak();
+  if (best.miss > tol) {
+    // A long burn: start from what it loses to gravity.
+    for (const more of [1.03, 1.1, 1.25]) {
+      const again = newton3(miss, [dv0 * more, 0, 0], tol, 30, 0.05, 300);
+      if (again && again.miss < best.miss) best = again;
+      if (best.miss <= tol) break;
+    }
+  }
+  const node = at(best.x);
+  const b = nodesOf(node.plan)[node.index];
+  const planned = orbitOf(best.f);
+  if (!(Math.abs(planned.periapsis - m.periapsis) <= flownTolerance(m.periapsis) && Math.abs(planned.apoapsis - m.apoapsis) <= 0.02 * ra)) return weak();
+
+  // As the real replay flies it, for a turn and a bit.
+  progress(m.id, 2, 3, 'replaying the plan with the capture');
+  await yieldNow();
+  const period = 2 * Math.PI * Math.sqrt((a * a * a) / mu);
+  const end = b.burn.start + b.burn.duration;
+  const next = { ...node.plan, duration: Math.max(plan.duration, end + 1.6 * period) };
+  const rr = replay({ ...next, duration: end + 1.6 * period }, m.missionId);
+  const after = rr.events.filter((q) => q.body === m.body && q.t > plan.epoch + end + 1);
+  const apo = after.find((q) => q.kind === 'apoapsis');
+  const per = after.find((q) => q.kind === 'periapsis' || q.kind === 'impact' || q.kind === 'atmosphere-entry');
+  const crash = after.find((q) => q.kind === 'impact');
+  const orbit = apo && per ? { periapsis: per.altitude, apoapsis: apo.altitude, flown: true } : { ...planned, flown: false };
+  if (crash) return done({ ok: false, message: `after the burn the replay ends in ${name}` });
+  done({ ok: true, message: '', plan: next, index: node.index, dv: dvMagnitude(b.node.dv), duration: b.burn.duration, orbit });
+}
+
 /** Pass side of each chain flyby toward the next body. */
 const sidesOf = (r: ChainResult): number[] => r.flybys.map((f) => turnSide(f.vInfIn, f.vInfOut));
 
 function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
   const t0 = performance.now();
-  const opts = { legs: m.legs };
+  const settings = { legs: m.legs, arrivalOrbit: m.arrivalOrbit };
   let times = m.times;
   let r: ChainResult;
   let evaluations = 1;
@@ -766,12 +880,12 @@ function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
     const w = m.windowDays * DAY;
     const tw = m.tofWindows;
     const windows = tw ? m.times.map((t, i) => (i === 0 ? { start: t - w, end: t + w } : { start: tw[i - 1][0], end: tw[i - 1][1] })) : m.times.map((t) => ({ start: t - w, end: t + w }));
-    const o = optimizeChain(ephem, BODY_DATA, m.seq, { windows, tof: !!tw }, opts);
+    const o = optimizeChain(ephem, BODY_DATA, m.seq, { windows, tof: !!tw, cost: opts.chainCost }, settings);
     times = o.times;
     r = o.result;
     evaluations = o.evaluations;
   } else {
-    r = evaluateChain(ephem, BODY_DATA, m.seq, m.times, opts);
+    r = evaluateChain(ephem, BODY_DATA, m.seq, m.times, settings);
     times = r.times;
   }
   post({ type: 'chain', id: m.id, times, result: r, sides: sidesOf(r), evaluations, ms: performance.now() - t0 });
@@ -785,5 +899,5 @@ function addChunks(chunks: readonly { k: number; coeffs: Float64Array }[]): void
   }
 }
 
-return { addChunks, porkchop, departure, correct, correction, chain, setTracking, aborts };
+return { addChunks, porkchop, departure, correct, correction, chain, capture, setTracking, aborts };
 }

@@ -16,18 +16,20 @@
  *    return needs an incoming leg).
  *
  * Costs are evaluateChain's (flyby.ts), including its choice between the two
- * N-revolution branches of 'best' legs. Its exhaustive search over branch
- * combinations is done here as dynamic programming: the cost is a sum of terms
- * that each depend on two neighboring legs, so the optimum is the same.
+ * N-revolution branches of 'best' legs, which is made the same way: the cost is
+ * a sum of terms that each depend on two neighboring legs, so the cheapest way
+ * to (or on from) each branch is enough. A capture at the last stop is the last of
+ * these terms: it depends on how the last leg arrives.
  *
  * Planning aid only; nothing here is scored.
  */
 import type { BodyData } from '../physics/solar-system';
 import type { Ephemeris } from '../physics/types';
 import { findBody, minFlybyAltitude } from './bodies';
-import { ALTITUDE_PENALTY, bodyReturnTime, evaluateChain, legRetrograde, MAX_BEST_LEGS, poweredPeriapsis, progradeTransferAngle, resonantLeg, type ChainResult, type LegSpec, type Resonance } from './flyby';
-import { departureDv, ECLIPTIC_POLE_ICRF, type Vec3 } from './kepler';
+import { bodyReturnTime, evaluateChain, flybyBurn, legRetrograde, lowPenalty, poweredPeriapsis, progradeTransferAngle, resonantLeg, type ChainResult, type LegSpec, type Resonance } from './flyby';
+import { captureDv, departureDv, ECLIPTIC_POLE_ICRF, type Vec3 } from './kepler';
 import { lambertInto, solveLambert } from './lambert';
+import type { ArrivalOrbit } from './porkchop';
 
 const DAY = 86400;
 
@@ -132,6 +134,8 @@ type Sol = readonly number[];
 export interface ChainSpec {
   seq: readonly string[];
   legs: readonly LegSpec[];
+  /** What happens at the last stop (default: a flyby, which costs nothing). */
+  arrivalOrbit?: ArrivalOrbit;
 }
 
 /** One way to fly part of a chain. cost: what evaluateChain minimizes (total plus altitude penalty). */
@@ -147,7 +151,6 @@ interface State extends Part {
 }
 
 const NONE: readonly Sol[] = [];
-const DONE: Part = { cost: 0, total: 0, low: false };
 /** Remembered legs (about 200 bytes each) and body states before the memo starts over. */
 const MAX_LEGS = 150_000;
 const MAX_STATES = 60_000;
@@ -224,7 +227,7 @@ export class ChainSolver {
 
   /** evaluateChain with the remembered body states (or without, for dates that will not be asked for again). */
   chain(c: ChainSpec, times: readonly number[], remember = true): ChainResult {
-    return evaluateChain(remember ? this.cached : this.source, this.bodies, c.seq, times, { legs: c.legs });
+    return evaluateChain(remember ? this.cached : this.source, this.bodies, c.seq, times, { legs: c.legs, arrivalOrbit: c.arrivalOrbit });
   }
 
   /** Roughly when a resonant leg leaving (dir 1) or ending (-1) at t has its other end. NaN when that is out of range. */
@@ -257,23 +260,23 @@ export class ChainSolver {
   }
 
   /** Solutions of a Lambert leg: one, or both branches of a 'best' N-revolution leg; none when there is no transfer. */
-  lambert(from: number, to: number, spec: LegSpec, single: boolean, t0: number, t1: number): readonly Sol[] {
+  lambert(from: number, to: number, spec: LegSpec, t0: number, t1: number): readonly Sol[] {
     const revs = Math.max(0, Math.floor(spec.revs ?? 0));
-    const key = `${from},${to},${spec.type ?? 'auto'},${revs},${revs > 0 ? spec.branch ?? 'best' : ''},${single}`;
+    const key = `${from},${to},${spec.type ?? 'auto'},${revs},${revs > 0 ? spec.branch ?? 'best' : ''}`;
     let byStart = this.legMemo.get(key);
     if (!byStart) this.legMemo.set(key, (byStart = new Map()));
     let byEnd = byStart.get(t0);
     if (!byEnd) byStart.set(t0, (byEnd = new Map()));
     let out = byEnd.get(t1);
     if (out === undefined) {
-      out = this.solve(from, to, spec, revs, single, t0, t1);
+      out = this.solve(from, to, spec, revs, t0, t1);
       byEnd.set(t1, out);
       this.nLegs++;
     }
     return out;
   }
 
-  private solve(from: number, to: number, spec: LegSpec, revs: number, single: boolean, t0: number, t1: number): readonly Sol[] {
+  private solve(from: number, to: number, spec: LegSpec, revs: number, t0: number, t1: number): readonly Sol[] {
     if (!(t1 > t0 && t0 >= this.range.from && t1 <= this.range.to)) return NONE;
     this.solved++;
     const a = this.state(from, t0);
@@ -290,11 +293,9 @@ export class ChainSolver {
       return lambertInto(a[0], a[1], a[2], b[0], b[1], b[2], t1 - t0, this.mu, q, retro, 0, ECLIPTIC_POLE_ICRF) === 0 ? NONE : [sol(q, q, 3)];
     }
     const want = spec.branch ?? 'best';
-    const sols = solveLambert(a, b, t1 - t0, this.mu, { retrograde: retro, maxRevs: revs })
+    return solveLambert(a, b, t1 - t0, this.mu, { retrograde: retro, maxRevs: revs })
       .filter((s) => s.revs === revs && (want === 'best' || s.branch === want))
       .map((s) => sol(s.v1, s.v2, 0));
-    // Past MAX_BEST_LEGS evaluateChain settles the branch per leg, by the lowest v-infinity sum.
-    return single && sols.length > 1 ? [sols.reduce((x, y) => (y[6] + y[7] < x[6] + x[7] ? y : x))] : sols;
   }
 
   /** The resonant return flown after arriving with `inc`, or null when that v-infinity cannot fly it. */
@@ -319,7 +320,6 @@ class Setup {
   readonly idx: number[];
   readonly resonant: boolean[];
   readonly returns: ReturnTimes;
-  private readonly single: boolean[];
   private readonly mu: number[];
   private readonly rMin: number[];
   private readonly rPark: number;
@@ -331,16 +331,14 @@ class Setup {
     this.idx = c.seq.map((id) => findBody(s.bodies, id));
     this.resonant = resonantFlags(c.legs);
     this.returns = s.returns(c);
-    let best = 0;
-    this.single = c.legs.map((l) => !l.resonance && (l.revs ?? 0) > 0 && (l.branch ?? 'best') === 'best' && ++best > MAX_BEST_LEGS);
-    this.choose = best > 0;
+    this.choose = c.legs.some((l) => !l.resonance && (l.revs ?? 0) > 0 && (l.branch ?? 'best') === 'best');
     this.mu = this.idx.map((b) => gm[b]);
     this.rMin = this.idx.map((b) => s.bodies[b].referenceRadius + minFlybyAltitude(s.bodies[b]));
     this.rPark = s.bodies[this.idx[0]].referenceRadius + parkingAltitude;
   }
 
   options(i: number, t0: number, t1: number): readonly Sol[] {
-    return this.s.lambert(this.idx[i], this.idx[i + 1], this.c.legs[i], this.single[i], t0, t1);
+    return this.s.lambert(this.idx[i], this.idx[i + 1], this.c.legs[i], t0, t1);
   }
 
   resonantSol(i: number, inc: Sol, t0: number): Sol | null {
@@ -351,15 +349,24 @@ class Setup {
     return departureDv(o[6], this.mu[0], this.rPark);
   }
 
-  /** The flyby at stop i that arrives as `a` and leaves as `b`: speed mismatch, whether it must pass too low, and the penalty. */
+  /** The end of the chain, reached as `a`: the capture burn, if there is one. */
+  arrive(a: Sol): Part {
+    const o = this.c.arrivalOrbit;
+    const v = o?.kind === 'capture' ? captureDv(a[7], this.mu[this.n], this.s.bodies[this.idx[this.n]].referenceRadius + o.altitude, o.eccentricity ?? 0) : 0;
+    return { cost: v, total: v, low: false };
+  }
+
+  /** The flyby at stop i that arrives as `a` and leaves as `b`: its burn, whether it must pass too low, and the penalty. */
   flyby(i: number, a: Sol, b: Sol): Part {
     const mu = this.mu[i];
     const rm = this.rMin[i];
     const turn = Math.acos(Math.max(-1, Math.min(1, (a[3] * b[0] + a[4] * b[1] + a[5] * b[2]) / (a[7] * b[6]))));
     const most = Math.asin(1 / (1 + (rm * a[7] * a[7]) / mu)) + Math.asin(1 / (1 + (rm * b[6] * b[6]) / mu));
-    const total = Math.abs(b[6] - a[7]);
     const low = !(turn <= most);
-    return { total, low, cost: low && this.choose ? total + (ALTITUDE_PENALTY * (rm - poweredPeriapsis(a[7], b[6], mu, turn))) / rm : total };
+    // (How far too low is only asked for the penalty.)
+    const rp = low && !this.choose ? 0 : poweredPeriapsis(a[7], b[6], mu, turn);
+    const total = flybyBurn(a[7], b[6], mu, rp, rm);
+    return { total, low, cost: low && this.choose ? total + lowPenalty(rp, rm) : total };
   }
 
   /** Add leg i, flown from t0 to t1, to each way of reaching stop i (null: leg 0, from the parking orbit). */
@@ -529,7 +536,7 @@ export class GridJob {
   private after(i: number, sol: Sol, t: number): Part | null {
     const n = i + 1;
     const u = this.u;
-    if (n >= u.n) return DONE;
+    if (n >= u.n) return u.arrive(sol);
     if (u.resonant[n]) {
       const r = u.resonantSol(n, sol, t);
       if (!r) return null;

@@ -42,8 +42,8 @@ export function stepNumber(v: number, place: Place, n: number): number {
 /** An angle stepped past the end of the circle comes in again at the other: [0, 360). */
 export const wrapDegrees = (v: number): number => (v >= 0 && v < 360 ? v : stepNumber(v, '0', -360 * Math.floor(v / 360)));
 
-/** A typed number, with or without its unit, or null when it is none. */
-export function readNumber(text: string, unit: string): number | null {
+/** A typed number, with or without its unit, or null when it is none. `grouped`: its commas can be between thousands. */
+export function readNumber(text: string, unit: string, grouped = false): number | null {
   let s = text.trim().replace(/^−/, '-');
   for (const u of unit === '°' ? ['°', 'degrees', 'deg'] : [unit]) {
     if (u && s.toLowerCase().endsWith(u.toLowerCase())) {
@@ -51,9 +51,10 @@ export function readNumber(text: string, unit: string): number | null {
       break;
     }
   }
+  if (grouped && /^[-+]?\d{1,3}(,\d{3})+(\.\d*)?$/.test(s)) s = s.replaceAll(',', '');
   const v = s === '' ? NaN : parseDecimal(s);
   return Number.isFinite(v) ? v : null;
 }
 
-/** "90°", "185 km". */
-export const withUnit = (text: string, unit: string): string => (unit === '°' ? text + unit : `${text} ${unit}`);
+/** "90°", "185 km", "3". */
+export const withUnit = (text: string, unit: string): string => (unit === '°' || !unit ? text + unit : `${text} ${unit}`);

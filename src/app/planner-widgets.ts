@@ -4,7 +4,7 @@ import { BODIES } from './physics';
 import type { MissionPlan } from './mission-layer';
 import { tidy } from './editor';
 import { followBurn } from './nodes';
-import { NumberField } from './number-field';
+import { NumberField, type Way } from './number-field';
 import { wrapDegrees } from './number-parts';
 import { TimeField } from './time-field';
 import { PASS_SIDES } from './transfer';
@@ -96,8 +96,21 @@ export function dayField(label: string, name: string, t: number, changed: () => 
   return f;
 }
 
+/** Altitudes above the surface, m. */
+export interface FlybyDistanceOptions {
+  /** What it is of, if not a closest approach: "Periapsis". */
+  name?: string;
+  /** Where a step down stops, if not at the surface, and what that is. */
+  lowest?(): number;
+  lowestIs?(): string;
+  /** Why it cannot be this. (Without it: not below the surface.) */
+  refuse?(alt: number, dir: Way): string | null;
+  set?(alt: number, dir: Way): void;
+  gesture?(open: boolean): void;
+}
+
 /**
- * A closest-approach distance field that follows the View setting (units.ts): altitude above the
+ * A distance field, of a closest approach unless `name` says otherwise, that follows the View setting (units.ts): altitude above the
  * surface, or radius from the center. The value shown is converted when the setting changes; `metersAlt`
  * always returns the altitude the planner works with.
  */
@@ -106,12 +119,17 @@ export class FlybyDistance {
   readonly label = el('span');
   readonly root: HTMLElement;
   private mode = distanceMode();
-  constructor(defaultAltKm: number, private readonly body: () => string) {
+  private called: string;
+  constructor(defaultAltKm: number, private readonly body: () => string, private readonly o: FlybyDistanceOptions = {}) {
+    this.called = o.name ?? '';
     this.field = new NumberField({
-      label: '', name: 'Closest-approach altitude, km', unit: 'km', digits: [0, 3], step: 1, compact: true,
-      limits: (dir) => [dir ? this.surface() : -Infinity, Infinity], least: () => 'the surface',
-      refuse: (km) => (km >= this.surface() ? null : 'It cannot be below the surface.'),
-      set: (km) => this.field.setValue(km),
+      label: '', name: 'Closest-approach altitude, km', unit: 'km', digits: [0, 3], step: 1, compact: true, grouped: true, gesture: o.gesture,
+      limits: (dir) => [dir ? this.surface() + (o.lowest?.() ?? 0) / 1e3 : -Infinity, Infinity], least: () => o.lowestIs?.() ?? 'the surface',
+      refuse: (km, dir) => (o.refuse ? o.refuse(this.altOf(km), dir) : km >= this.surface() ? null : 'It cannot be below the surface.'),
+      set: (km, dir) => {
+        this.field.setValue(km);
+        o.set?.(this.altOf(km), dir);
+      },
     });
     this.field.setValue(defaultAltKm);
     this.root = el('label', { className: 'pl-field' }, this.label, this.field.root);
@@ -129,15 +147,27 @@ export class FlybyDistance {
   }
   private sync(): void {
     const radius = this.mode === 'radius';
-    this.field.rename(radius ? 'Closest-approach radius, km' : 'Closest-approach altitude, km');
-    this.label.textContent = radius ? 'Radius' : 'Altitude';
+    this.field.rename(`${this.called || 'Closest-approach'} ${radius ? 'radius' : 'altitude'}, km`);
+    this.label.textContent = this.called ? `${this.called} ${radius ? 'radius' : 'alt'}` : radius ? 'Radius' : 'Altitude';
+  }
+  /** Call it something else. */
+  rename(name: string): void {
+    this.called = name;
+    this.sync();
   }
   setMeters(alt: number): void {
-    this.field.setValue(tidy(Math.round(alt / 1e3) + this.surface()));
+    this.show(Math.round(alt / 1e3) * 1e3);
+  }
+  /** The same, with what is finer than a kilometer. */
+  show(alt: number): void {
+    this.field.setValue(tidy(alt / 1e3 + this.surface()));
   }
   /** The requested closest approach as an altitude above the surface, m; not a number while the field holds none. */
   metersAlt(): number {
-    const v = this.field.entered * 1e3;
+    return this.altOf(this.field.entered);
+  }
+  private altOf(km: number): number {
+    const v = km * 1e3;
     return this.mode === 'radius' ? v - bodyRadius(this.body()) : v;
   }
 }

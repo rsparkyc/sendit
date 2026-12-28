@@ -32,6 +32,10 @@ mod imp {
             unsafe { F64x2(vmulq_f64(self.0, o.0)) }
         }
         #[inline(always)]
+        pub fn sub(self, o: Self) -> Self {
+            unsafe { F64x2(vsubq_f64(self.0, o.0)) }
+        }
+        #[inline(always)]
         pub fn lo(self) -> f64 {
             unsafe { vgetq_lane_f64::<0>(self.0) }
         }
@@ -58,7 +62,8 @@ mod imp {
         }
         #[inline(always)]
         pub fn load(s: &[f64]) -> Self {
-            F64x2(f64x2(s[0], s[1]))
+            assert!(s.len() >= 2);
+            unsafe { F64x2(v128_load(s.as_ptr() as *const v128)) }
         }
         #[inline(always)]
         pub fn add(self, o: Self) -> Self {
@@ -67,6 +72,10 @@ mod imp {
         #[inline(always)]
         pub fn mul(self, o: Self) -> Self {
             F64x2(f64x2_mul(self.0, o.0))
+        }
+        #[inline(always)]
+        pub fn sub(self, o: Self) -> Self {
+            F64x2(f64x2_sub(self.0, o.0))
         }
         #[inline(always)]
         pub fn lo(self) -> f64 {
@@ -79,5 +88,45 @@ mod imp {
     }
 }
 
-#[cfg(any(target_arch = "aarch64", all(target_arch = "wasm32", target_feature = "simd128")))]
+/// The same two lanes as plain scalar operations, for the targets without either.
+#[cfg(not(any(target_arch = "aarch64", all(target_arch = "wasm32", target_feature = "simd128"))))]
+mod imp {
+    #[derive(Clone, Copy)]
+    pub struct F64x2(f64, f64);
+    impl F64x2 {
+        #[inline(always)]
+        pub fn new(a: f64, b: f64) -> Self {
+            F64x2(a, b)
+        }
+        #[inline(always)]
+        pub fn splat(a: f64) -> Self {
+            F64x2(a, a)
+        }
+        #[inline(always)]
+        pub fn load(s: &[f64]) -> Self {
+            F64x2(s[0], s[1])
+        }
+        #[inline(always)]
+        pub fn add(self, o: Self) -> Self {
+            F64x2(self.0 + o.0, self.1 + o.1)
+        }
+        #[inline(always)]
+        pub fn mul(self, o: Self) -> Self {
+            F64x2(self.0 * o.0, self.1 * o.1)
+        }
+        #[inline(always)]
+        pub fn sub(self, o: Self) -> Self {
+            F64x2(self.0 - o.0, self.1 - o.1)
+        }
+        #[inline(always)]
+        pub fn lo(self) -> f64 {
+            self.0
+        }
+        #[inline(always)]
+        pub fn hi(self) -> f64 {
+            self.1
+        }
+    }
+}
+
 pub use imp::F64x2;

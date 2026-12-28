@@ -5,53 +5,74 @@
 
 /// `String(x)` for a JavaScript number.
 pub fn num(x: f64) -> String {
+    let mut s = String::new();
+    push_num(&mut s, x);
+    s
+}
+
+/// The longest `{:e}` of a positive f64 is "d.dddddddddddddddde-ddd".
+struct Digits([u8; 32], usize);
+impl std::fmt::Write for Digits {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        let to = self.1 + s.len();
+        self.0.get_mut(self.1..to).ok_or(std::fmt::Error)?.copy_from_slice(s.as_bytes());
+        self.1 = to;
+        Ok(())
+    }
+}
+
+/// `num` at the end of `s`: a long flight's thousands of events are mostly numbers.
+pub fn push_num(s: &mut String, x: f64) {
+    use std::fmt::Write;
     if x.is_nan() {
-        return "NaN".into();
+        return s.push_str("NaN");
     }
     if x.is_infinite() {
-        return if x > 0.0 { "Infinity".into() } else { "-Infinity".into() };
+        return s.push_str(if x > 0.0 { "Infinity" } else { "-Infinity" });
     }
     if x == 0.0 {
-        return "0".into();
+        return s.push('0');
     }
-    let neg = x < 0.0;
-    // Rust's `{:e}` gives the shortest round-trip digits: "d.ddde[-]X".
-    let e = format!("{:e}", x.abs());
-    let (mant, exp) = e.split_once('e').unwrap();
-    let digits: String = mant.chars().filter(|c| *c != '.').collect();
-    let k = digits.len() as i32;
-    let n = exp.parse::<i32>().unwrap() + 1; // value = 0.digits * 10^n
-    let mut s = String::new();
-    if neg {
+    if x < 0.0 {
         s.push('-');
     }
+    // Rust's `{:e}` gives the shortest round-trip digits: "d.ddde[-]X".
+    let mut e = Digits([0; 32], 0);
+    write!(e, "{:e}", x.abs()).unwrap();
+    let (mant, exp) = std::str::from_utf8(&e.0[..e.1]).unwrap().split_once('e').unwrap();
+    let (first, rest) = (&mant[..1], mant.get(2..).unwrap_or(""));
+    let k = 1 + rest.len() as i32;
+    let n = exp.parse::<i32>().unwrap() + 1; // value = 0.digits * 10^n
     if k <= n && n <= 21 {
-        s.push_str(&digits);
+        s.push_str(first);
+        s.push_str(rest);
         for _ in 0..(n - k) {
             s.push('0');
         }
     } else if 0 < n && n <= 21 {
-        s.push_str(&digits[..n as usize]);
+        let whole = n as usize - 1;
+        s.push_str(first);
+        s.push_str(&rest[..whole]);
         s.push('.');
-        s.push_str(&digits[n as usize..]);
+        s.push_str(&rest[whole..]);
     } else if -6 < n && n <= 0 {
         s.push_str("0.");
         for _ in 0..(-n) {
             s.push('0');
         }
-        s.push_str(&digits);
+        s.push_str(first);
+        s.push_str(rest);
     } else {
         let e = n - 1;
-        s.push_str(&digits[..1]);
+        s.push_str(first);
         if k > 1 {
             s.push('.');
-            s.push_str(&digits[1..]);
+            s.push_str(rest);
         }
         s.push('e');
         s.push(if e < 0 { '-' } else { '+' });
-        s.push_str(&e.abs().to_string());
+        write!(s, "{}", e.abs()).unwrap();
     }
-    s
 }
 
 /// `x.toFixed(f)` for a JavaScript number (0 <= f <= 100).

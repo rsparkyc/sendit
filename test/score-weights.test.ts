@@ -17,7 +17,7 @@ describe.skipIf(!engine).each(GEO.map((m) => [m.id, m] as const))('score weights
   });
 
   it('a flight of another length scores by its delta-v only', () => {
-    const e = evaluate('baikonur');
+    const e = evaluate('tanegashima');
     expect(Math.abs(e.missionTime - m.scoring.timeRef)).toBeGreaterThan(3600);
     expect(e).toMatchObject({ success: true, score: Math.floor((10_000 * m.scoring.deltaVRef) / (Math.ceil(e.deltaV * 10) / 10)) });
   });

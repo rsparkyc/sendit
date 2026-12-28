@@ -11,7 +11,8 @@ import { startOrbit } from './target-now';
 import { overGround, type OverGround } from './over-ground';
 import { motionOf, steadyOrbit, type Place } from './virtual-orbit';
 import { sunBodies, sunOver } from './sun-frame';
-import type { PresetPlace } from './virtual-presets';
+import type { Moon, PresetPlace } from './virtual-presets';
+import type { Room } from './virtual-slots';
 
 const meta = deriveMeta(BODIES);
 const DEG = Math.PI / 180;
@@ -58,6 +59,13 @@ function craftAbout(w: PlaceWorld, i: number): number[] | null {
   return [0, 1, 2, 3, 4, 5].map((k) => w.craft!.state[k] - (k < 3 ? p[k] : v[k - 3]));
 }
 
+const moonsOf = (i: number, reach: (k: number) => number): Moon[] =>
+  BODIES.flatMap((m, k) => (meta[k].parent === i ? [{ a: Math.hypot(...[0, 1, 2].map((j) => m.state0[j] - BODIES[i].state0[j])), soi: reach(k) }] : []));
+
+/** What an orbit about body i keeps clear of. */
+export const roomOf = (i: number, reach: (k: number) => number): Room =>
+  ({ radius: BODIES[i].refRadius, floor: BODIES[i].refRadius + (ATMOSPHERE_HEIGHT[BODIES[i].id] ?? 0), reach: reach(i), moons: moonsOf(i, reach) });
+
 /** For the presets around body i: where the flight starts there when it starts there, else at the cursor. */
 export function presetPlace(w: PlaceWorld, i: number): PresetPlace {
   const b = BODIES[i], start = startOrbit(w.plan), here = start.about.id === b.id, t = here ? start.t : w.t;
@@ -76,7 +84,7 @@ export function presetPlace(w: PlaceWorld, i: number): PresetPlace {
     ...pullOf(i), body: b.id, radius: b.refRadius, air: ATMOSPHERE_HEIGHT[b.id] ?? 0, reach: w.reach(i), pole, t, spin,
     meridianDeg: meridian ? angle(meridian) : 0,
     sun: seen ? sunOver(i, pole, t, (q, k) => (k < 3 ? p[3 * all.indexOf(q) + k] : v[3 * all.indexOf(q) + k - 3])) : null,
-    moons: BODIES.flatMap((m, k) => (meta[k].parent === i ? [{ a: Math.hypot(m.state0[0] - b.state0[0], m.state0[1] - b.state0[1], m.state0[2] - b.state0[2]), soi: w.reach(k) }] : [])),
+    moons: moonsOf(i, w.reach),
     plane: plane(here ? start.normal as ArrayLike<number> | null : c && [c[1] * c[5] - c[2] * c[4], c[2] * c[3] - c[0] * c[5], c[0] * c[4] - c[1] * c[3]].map((x, _, h) => x / Math.hypot(h[0], h[1], h[2]))),
     node(incDeg) {
       const az = site && azimuthForInclination(site, incDeg);

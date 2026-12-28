@@ -76,11 +76,16 @@ describe('typing', () => {
     expect(['185 km', '185KM', '185'].map((s) => readNumber(s, 'km'))).toEqual([185, 185, 185]);
     expect(readNumber('340 s', 's')).toBe(340);
   });
+  it('with commas between thousands only where such are asked for', () => {
+    expect(['35,786', '-1,234,567.5', '35,786 km', '1,5', '1,2345'].map((s) => readNumber(s, 'km', true))).toEqual([35786, -1234567.5, 35786, 1.5, 1.2345]);
+    expect(['35,786', '1,000.5'].map((s) => readNumber(s, 'km'))).toEqual([35.786, null]);
+    expect(readNumber('1,00,000', 'km', true)).toBeNull();
+  });
   it('nothing that is no number, or has another unit', () => {
     for (const s of ['', ' ', 'km', 'east', '185 m', '1,000.5', '90 90', 'Infinity', '1e999', 'NaN']) expect(readNumber(s, 'km'), s).toBeNull();
   });
   it('reads back what is shown', () => {
     for (const v of [90, 72.53, -28.5]) expect(readNumber(withUnit(text(v), '°'), '°')).toBe(v);
-    expect(withUnit('185', 'km')).toBe('185 km');
+    expect([withUnit('185', 'km'), withUnit('3', '')]).toEqual(['185 km', '3']);
   });
 });

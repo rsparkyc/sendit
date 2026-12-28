@@ -6,6 +6,8 @@
  * flyby-chain check; check.html.
  * Timings are printed; screenshots go to test-results/planner/.
  */
+import { passText } from '../src/app/chain-views';
+import type { FlybyReport } from '../src/app/planning-layer';
 import { expect, test, type Locator, type Page } from './test';
 import { closeWindow, openWindow, reveal, toolButton } from './windows';
 
@@ -378,9 +380,10 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   const burns = pl.locator('.pl-burns tr');
   await expect(burns.first()).toHaveText('BurnΔvv∞v∞ change');
   const dv = (await burns.locator('td:nth-child(2)').allTextContents()).map((s) => Number(s.replace(/,| m\/s/g, '')));
-  expect(dv).toHaveLength(6);
+  expect(dv).toHaveLength(5);
   expect(dv[4]).toBe(Math.round(dv[0] + dv[1] + dv[2] + dv[3]));
-  expect(dv[5]).toBeGreaterThanOrEqual(dv[4] - 2);
+  // One total: the footer has it too, in km/s.
+  expect(Math.abs(Number((await pl.locator('.pl-chain-sum b').first().textContent())!.replace(/[^\d.]/g, '')) * 1e3 - dv[4])).toBeLessThan(7);
   for (const [i, body] of [[2, 'venus'], [3, 'mars']] as const) {
     const [burn, vInf, change] = await burns.nth(i).locator('td').allTextContents().then((t) => t.slice(1));
     const shown = pl.locator(`.pl-flyby-card[data-body="${body}"] .pl-kv`).first().locator('dd');
@@ -480,6 +483,108 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   const timing = await page.evaluate(() => (window as any).sendit.planner.chainTiming);
   const stat = (a: number[]) => { const s = [...a].sort((x, y) => x - y); return `${s.length}, median ${s[s.length >> 1]?.toFixed(1)}, max ${s[s.length - 1]?.toFixed(1)} ms`; };
   console.log(`chain plots: frames ${stat(timing.frames)}; change to all plots drawn ${stat(timing.settled)}`);
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: no control of a stop covers another or leaves its row, in any layout or font', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await fresh(page);
+  await toolButton(page, 'planner').click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  // The last date is then set by the resonance: its field has no buttons.
+  await pl.getByRole('button', { name: 'Add Earth to the end of the chain' }).click();
+  await pl.locator('select[title="Leg 3 way round"]').selectOption('resonant');
+  await expect(pl.locator('input[aria-label="Stop 4 date"]')).toBeDisabled();
+  // Fonts, and how wide a picker is, differ between systems: on Linux both are wider than here, and a date's calendar covered the button that removes the stop.
+  const wide = 'font-family: Verdana, "DejaVu Sans"';
+  for (const capture of ['flyby', 'circular', 'ellipse']) {
+    await pl.locator('select[title="At the last stop"]').selectOption(capture);
+    // (All in one go, and with no frame to wait for, both slow on a CI runner: measuring a box lays the page out.)
+    const wrong = await pl.evaluate((root, wide) => {
+      const out: string[] = [];
+      const style = document.head.appendChild(document.createElement('style'));
+      for (const [css, picker] of [['letter-spacing: 0', 0], ['letter-spacing: 0.3px', 0], ['letter-spacing: 0.7px', 0], ['letter-spacing: 0', 92], [wide, 0], [wide, 95], [`${wide} !important; letter-spacing: 0.7px`, 0]] as const) {
+        style.textContent = `.planner .pl-stops * { ${css} !important; } .planner .pl-stop-row select { min-width: ${picker}px; }`;
+        for (const width of [400, 425, 440, 460, 480, 520, 720, 984, 1387]) {
+          Object.assign(root.style, { left: '8px', top: '40px', width: `${width}px`, height: '865px' });
+          const say = (what: string) => out.push(`${width} px wide, ${css}, pickers at least ${picker} px: ${what}`);
+          const left = new Set<number>();
+          for (const [i, stop] of [...root.querySelectorAll('.pl-stop')].entries()) {
+            const row = stop.getBoundingClientRect();
+            left.add(Math.round(stop.querySelector('select')!.getBoundingClientRect().left));
+            const parts = [...stop.querySelectorAll<HTMLElement>('button, select, input, .ui-step-label, .ui-time-clock, .ui-step-amount')].filter((e) => e.getClientRects().length > 0)
+              .map((e) => ({ name: `${i + 1}: ${e.getAttribute('aria-label') || e.title || e.className}`, r: e.getBoundingClientRect() }));
+            for (const [k, { name, r }] of parts.entries()) {
+              if (r.left < row.left - 0.5 || r.right > row.right + 0.5) say(`${name} leaves its row`);
+              for (const o of parts.slice(k + 1)) if (Math.min(r.right, o.r.right) - Math.max(r.left, o.r.left) > 0.5 && Math.min(r.bottom, o.r.bottom) - Math.max(r.top, o.r.top) > 0.5) say(`${name} and ${o.name}`);
+            }
+            const date = stop.querySelector<HTMLInputElement>('.ui-time-box input')!;
+            if (date.scrollWidth > date.clientWidth + 1) say(`${i + 1}: date cut off`);
+          }
+          if (left.size > 1) say('pickers not under each other');
+          for (const e of root.querySelectorAll<HTMLSelectElement>('.pl-stop select')) {
+            const c = e.cloneNode(true) as HTMLSelectElement;
+            Object.assign(c.style, { width: 'max-content', position: 'absolute' });
+            e.after(c);
+            const cut = c.offsetWidth - e.offsetWidth;
+            c.remove();
+            if (cut > 1) say(`${e.title}: ${cut} px cut off`);
+          }
+        }
+      }
+      style.remove();
+      return out;
+    }, wide);
+    expect(wrong, capture).toEqual([]);
+  }
+  // And a real click gets there, at the window's default width.
+  await page.addStyleTag({ content: `.planner * { ${wide} !important; } .planner .pl-stop-row select { min-width: 95px; }` });
+  await pl.evaluate((e) => { e.style.width = '460px'; });
+  await pl.getByRole('button', { name: 'Remove stop 3' }).click({ timeout: 5_000 });
+  await expect(pl.locator('.pl-stop')).toHaveCount(3);
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: no verdict or number of a flyby changes the height of a row, in any layout or font', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await fresh(page);
+  await toolButton(page, 'planner').click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  await pl.getByRole('button', { name: 'Add Mars to the end of the chain' }).click();
+  await plotsReady(pl);
+  const R = 71_492e3, minRadius = R + 200e3;
+  const pass = (alt: number, burn: number, vInf: number, turnAngle: number) =>
+    passText({ body: 'jupiter', radius: R, minRadius, rpPowered: R + alt, periapsisDv: burn, mismatch: -3 * burn, vInfInMag: vInf, vInfOutMag: 1.1 * vInf, turnAngle } as FlybyReport, 1.27e17);
+  const passes = [pass(9e6, 0, 5e3, 0.5), pass(9e6, 12_345, 25e3, 1.5), pass(1.23e9, 345, 5e3, 0.01), pass(1e3, 5, 5e3, 1), pass(100e3, 25_845, 29.9e3, 2.5), pass(-71_000e3, 12_345, 29.9e3, 3)];
+  (['a free (ballistic) flyby', 'burn of 12,345 m/s', 'burn of 345 m/s', 'Too low', 'Too low', 'below the surface'] as const).forEach((said, i) => expect(passes[i].text.replace(/<i .*?<\/i>/g, '')).toContain(said));
+  // Whether a text wraps depends on the exact width of the font, which differs between systems: this one's, a little and a lot wider.
+  const wrong = await pl.evaluate((root, passes) => {
+    const out: string[] = [];
+    const style = document.head.appendChild(document.createElement('style'));
+    const cards = [...root.querySelectorAll('.pl-flyby-card')];
+    for (const font of ['letter-spacing: 0', 'letter-spacing: 0.1px', 'letter-spacing: 0.3px', 'letter-spacing: 0.7px', 'font-family: Verdana, "DejaVu Sans"']) {
+      style.textContent = `.planner .pl-legplots * { ${font} !important; }`;
+      for (const width of [400, 440, 520, 689, 720, 800, 910, 984, 1100, 1387]) for (const open of [false, true]) {
+        Object.assign(root.style, { left: '8px', top: '40px', width: `${width}px`, height: '865px' });
+        for (const c of cards) c.querySelector('details')!.open = open;
+        const heights = passes.map((p) => {
+          for (const c of cards) {
+            const text = c.querySelector('.pl-pass-text')!;
+            text.innerHTML = text.querySelector('.pl-pass-name')!.outerHTML + p.text;
+            c.querySelector('.pl-kv')!.innerHTML = p.numbers;
+            c.querySelector('.ui-fold-note')!.textContent = p.note;
+          }
+          return [...root.querySelectorAll<HTMLElement>('.pl-legplot-card, .pl-flyby-card .pl-pass-text, .pl-flyby-card .ui-fold')].map((e) => e.offsetHeight).join();
+        });
+        if (new Set(heights).size > 1) out.push(`${width} px wide, numbers ${open ? 'open' : 'closed'}, ${font}: ${heights.join(' | ')}`);
+      }
+    }
+    return out;
+  }, passes);
+  expect(wrong).toEqual([]);
   expect(errors).toEqual([]);
 });
 
@@ -624,20 +729,26 @@ test('flyby chain: in a wide window the results are beside a square map, live an
   const b = (await cv.boundingBox())!;
   const [x, y] = (await cv.getAttribute('data-dot'))!.split(',').map(Number);
   // (The whole chain in the table, m/s, is the line under the plots, km/s.)
-  const total = pl.locator('.pl-in-full td').nth(1);
+  const total = pl.locator('.pl-burns .pl-total td').nth(1);
   const mps = (s: string | null) => Number(s!.replace(/[^\d.]/g, ''));
   const dates = () => pl.locator('.pl-stop .ui-time input').evaluateAll((es) => es.map((e) => (e as HTMLInputElement).value));
-  const legDates = pl.locator('.pl-legs tr[data-leg] td:nth-child(3)');
+  // Read in one instant: the last steps of a move can still be on their way.
+  const now = () => pl.evaluate((root) => ({
+    total: root.querySelectorAll('.pl-burns .pl-total td')[1].textContent,
+    sum: root.querySelector('.pl-chain-sum b')!.textContent,
+    dates: [...root.querySelectorAll<HTMLInputElement>('.pl-stop .ui-time input')].map((e) => e.value),
+    legs: [...root.querySelectorAll('.pl-legs tr[data-leg] td:nth-child(3)')].map((e) => e.textContent),
+  }));
   await page.mouse.move(b.x + x, b.y + y);
   await page.mouse.down();
   let before = await total.textContent();
   for (const [dx, dy] of [[14, -10], [28, -20], [-20, 12]]) {
     await page.mouse.move(b.x + x + dx, b.y + y + dy, { steps: 3 });
     await expect.poll(() => total.textContent()).not.toBe(before);
-    before = await total.textContent();
-    const d = await dates();
-    await expect(legDates).toHaveText([`${d[0]} → ${d[1]}`, `${d[1]} → ${d[2]}`]);
-    expect(Math.abs(mps(await pl.locator('.pl-chain-sum b').first().textContent()) * 1e3 - mps(before))).toBeLessThan(6);
+    const { total: shown, sum, dates: d, legs } = await now();
+    before = shown;
+    expect(legs).toEqual([`${d[0]} → ${d[1]}`, `${d[1]} → ${d[2]}`]);
+    expect(Math.abs(mps(sum) * 1e3 - mps(shown))).toBeLessThan(7);
     expect(await still()).toEqual(was);
   }
   // The window made narrow and wide again meanwhile: the drag goes on.
@@ -760,7 +871,7 @@ test('flyby chain: square plots, one stop and one leg per row and no body name c
       // The plotting area is the box inside the axis labels' padding.
       plots: [...root.querySelectorAll('.pl-legplots .pl-plot')].map((b) => { const s = getComputedStyle(b); return [parseFloat(s.width), parseFloat(s.height)]; }),
       // A picker's own best width fits its longest name.
-      pickers: [...root.querySelectorAll<HTMLSelectElement>('.pl-stop select')].map((e) => {
+      pickers: [...root.querySelectorAll<HTMLSelectElement>('.pl-stop-row select')].map((e) => {
         const c = e.cloneNode(true) as HTMLSelectElement;
         c.style.width = 'max-content';
         c.style.position = 'absolute';
@@ -775,7 +886,7 @@ test('flyby chain: square plots, one stop and one leg per row and no body name c
       passes: [...root.querySelectorAll('.pl-legplot-card')].map((c) => [c.querySelector('.pl-plot')!, ...c.querySelectorAll('.pl-pass-pic')].map((e) => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom }; })).filter((r) => r.length === 3),
       map: root.querySelector('.pl-map')!.getBoundingClientRect().height / root.querySelector('.pl-chain')!.getBoundingClientRect().height,
       // Where each row's picker and date start.
-      columns: ['.pl-stop select', '.pl-stop-date'].map((q) => new Set([...root.querySelectorAll(q)].map((c) => Math.round(c.getBoundingClientRect().left))).size),
+      columns: ['.pl-stop-row select', '.pl-stop-date'].map((q) => new Set([...root.querySelectorAll(q)].map((c) => Math.round(c.getBoundingClientRect().left))).size),
       spill: [...root.querySelectorAll<HTMLElement>('.pl-stop, .pl-legplot-card')].filter((c) => c.scrollWidth > c.offsetWidth).length,
     }));
     expect([m.plots.length, m.pickers.length]).toEqual([7, 8]);
@@ -1017,6 +1128,191 @@ test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns'
   expect(ev.success).toBe(true);
   // Nothing has been flown yet.
   await expect(page.getByText('Projected: goals met').first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: capture at the last stop, circular or an ellipse: in the table, the total and the plots; refused altitudes, other stops, undo', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await fresh(page);
+  await toolButton(page, 'planner').click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  await pl.locator('select[title="Stop 3 body"]').selectOption('mercury');
+  await plotsReady(pl);
+  const end = pl.locator('select[title="At the last stop"]');
+  const pe = pl.locator('.pl-capture input').first();
+  const ap = pl.locator('.pl-capture input').nth(1);
+  const said = pl.locator('.pl-capture .ui-number-said:visible');
+  const arrival = pl.locator('.pl-burns tr').nth(-2).locator('td');
+  const num = async (l: Locator) => Number((await l.textContent())!.replace(/[^\d.]/g, ''));
+  const total = () => num(pl.locator('.pl-burns .pl-total td').nth(1));
+  const undo = pl.getByRole('button', { name: 'Undo the last change to the chain' });
+  const commit = async (i: Locator, v: string) => { await i.fill(v); await i.press('Enter'); };
+  // Flown by at first.
+  await expect(end).toHaveValue('flyby');
+  await expect(pe).toBeHidden();
+  await expect(arrival.first()).toHaveText('Arrive at Mercury (no capture)');
+  const [by, vInf] = [await total(), await arrival.nth(2).textContent()];
+  const budget = (await pl.locator('.pl-plot-key').textContent())!;
+  // A low circle: its burn is in the table and the total, and the plots' scale follows.
+  await end.selectOption('circular');
+  await expect(arrival.first()).toHaveText('Capture at Mercury (500 km alt)');
+  await expect(pe).toHaveValue('500');
+  await expect(ap).toBeHidden();
+  const circular = await num(arrival.nth(1));
+  expect(circular).toBeGreaterThan(1000);
+  expect(await arrival.nth(2).textContent()).toBe(vInf);
+  expect(Math.abs((await total()) - by - circular)).toBeLessThanOrEqual(1);
+  await plotsReady(pl);
+  await expect(pl.locator('.pl-plot-key')).not.toHaveText(budget);
+  await expect.poll(async () => Math.abs((await num(pl.locator('.pl-chain-sum b').first())) * 1e3 - (await total()))).toBeLessThan(7);
+  // An ellipse is cheaper; its altitudes can be set.
+  await end.selectOption('ellipse');
+  await expect(arrival.first()).toHaveText('Capture at Mercury (500 × 21,000 km alt)');
+  const ellipse = await num(arrival.nth(1));
+  expect(ellipse).toBeLessThan(circular - 500);
+  await commit(ap, '40000');
+  await expect(arrival.first()).toHaveText('Capture at Mercury (500 × 40,000 km alt)');
+  await expect.poll(() => num(arrival.nth(1))).toBeLessThan(ellipse);
+  // What cannot be is refused, with the limit, and nothing changes.
+  for (const [i, v, why] of [[ap, '400', 'cannot be below the periapsis, 500 km alt'], [ap, '900000', 'sphere of influence ends at'], [pe, '-5', 'lowest safe altitude at Mercury is 0 km alt'], [pe, '50000', 'cannot be above the apoapsis, 40,000 km alt']] as const) {
+    await commit(i, v);
+    await expect(said).toContainText(why);
+    await i.press('Escape');
+    await expect(said).toHaveCount(0);
+    await expect(pe).toHaveValue('500');
+    await expect(ap).toHaveValue('40000');
+  }
+  await expect(arrival.first()).toHaveText('Capture at Mercury (500 × 40,000 km alt)');
+  // A step stops at the other end, which would make it a circle, and at the lowest safe altitude; a run of them is one change to undo.
+  await pe.focus();
+  for (let k = 0; k < 3; k++) await pe.press('Shift+ArrowUp');
+  await expect(arrival.first()).toHaveText('Capture at Mercury (800 × 40,000 km alt)');
+  await undo.click();
+  await expect(pe).toHaveValue('500');
+  await commit(ap, '505');
+  await pe.focus();
+  await pe.press('ArrowUp');
+  await expect(said).toContainText('505 km alt is the apoapsis');
+  await expect(pe).toHaveValue('500');
+  await pe.press('Shift+ArrowDown');
+  for (let k = 0; k < 5; k++) await pe.press('Shift+ArrowDown');
+  await expect(pe).toHaveValue('0');
+  await expect(said).toHaveText('0 km is the lowest safe altitude at Mercury.');
+  await undo.click();
+  await undo.click();
+  await expect(pe).toHaveValue('500');
+  await expect(ap).toHaveValue('40000');
+  // It fits at the usual sizes: no table text outside its cell, the notes' line in view.
+  for (const width of [1387, 1310, 984]) {
+    await pl.evaluate((e, w) => { Object.assign(e.style, { left: '8px', top: '70px', width: `${w}px`, height: '865px' }); }, width);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const m = await pl.locator('.pl-chain-result').evaluate((r) => {
+      const tables = [...r.querySelectorAll('.pl-table')].map((t) => t.getBoundingClientRect());
+      const spill = [...r.querySelectorAll('td, th')].filter((c) => {
+        const g = document.createRange();
+        g.selectNodeContents(c);
+        return g.getBoundingClientRect().right > c.getBoundingClientRect().right + 1;
+      }).map((c) => c.textContent);
+      const over = tables.some((a, i) => tables.some((b, j) => i < j && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
+      return { spill, over, wide: r.scrollWidth - r.clientWidth, notes: r.getBoundingClientRect().bottom - r.querySelector('summary')!.getBoundingClientRect().bottom };
+    });
+    expect([m.spill, m.over, m.wide], `${width}`).toEqual([[], false, 0]);
+    expect(m.notes, `${width}`).toBeGreaterThanOrEqual(0);
+    // The control leaves the stops' columns alone: dates under each other, clear of the remove button.
+    const rows = await pl.locator('.pl-stop').evaluateAll((e) => e.map((s) => ['.pl-stop-date', '.pl-rm'].flatMap((c) => { const q = s.querySelector(c)!.getBoundingClientRect(); return [Math.round(q.left), Math.round(q.right)]; })));
+    expect(rows[2], `${width}`).toEqual(rows[0]);
+    const date = await pl.locator('.pl-stop[data-stop="3"] .pl-stop-date').evaluate((e) => e.scrollWidth - e.clientWidth);
+    expect(date, `${width}`).toBe(0);
+    // Its two labels are apart and inside the list, in this font and in wider ones.
+    for (const css of ['letter-spacing: 0', 'letter-spacing: 0.3px', 'letter-spacing: 0.7px', 'font-family: Verdana, "DejaVu Sans"']) {
+      const style = await page.addStyleTag({ content: `.pl-stops * { ${css} !important; }` });
+      const gaps = await pl.locator('.pl-stops').evaluate((list) => {
+        const [a, b] = [...list.querySelectorAll('.pl-capture label > span')].map((e) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect(); });
+        return [b.left - a.right, list.getBoundingClientRect().right - b.right];
+      });
+      expect(gaps[0], `${width}, ${css}`).toBeGreaterThan(3);
+      expect(gaps[1], `${width}, ${css}`).toBeGreaterThanOrEqual(-1);
+      await style.evaluate((e) => (e as HTMLElement).remove());
+    }
+    await page.screenshot({ path: `${SHOTS}/4k-capture-${width}.png` });
+  }
+  // It is at whichever stop is last: these altitudes are possible at Venus, not at Jupiter, which gets its own.
+  await pl.getByRole('button', { name: 'Remove stop 3' }).click();
+  await expect(pl.locator('.pl-stop[data-stop="2"] .pl-capture')).toHaveCount(1);
+  await expect(pl.locator('.pl-burns')).toContainText('Capture at Venus (500 × 40,000 km alt)', { timeout: 30_000 });
+  await pl.getByRole('button', { name: 'Add Jupiter to the end of the chain' }).click();
+  await expect(pl.locator('.pl-stop[data-stop="3"] .pl-capture')).toHaveCount(1);
+  await expect(pe).toHaveValue('2000');
+  // Undo, a change at a time, back to the flyby.
+  await undo.click();
+  await expect(pl.locator('.pl-stop')).toHaveCount(2);
+  await undo.click();
+  await expect(pe).toHaveValue('500');
+  await expect(ap).toHaveValue('40000');
+  await undo.click();
+  await expect(ap).toHaveValue('21000');
+  await undo.click();
+  await expect(end).toHaveValue('circular');
+  await undo.click();
+  await expect(end).toHaveValue('flyby');
+  await expect(arrival.first()).toHaveText('Arrive at Mercury (no capture)', { timeout: 30_000 });
+  await expect.poll(total).toBe(by);
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: Use this chain with a capture ends in orbit; an engine that cannot still gets the plan, and is told', async ({ page }) => {
+  test.setTimeout(600_000);
+  await fresh(page);
+  await (await reveal(page, 'select.mission-select')).selectOption('sandbox');
+  await settled(page);
+  // A stage that can leave the Earth and stop at Mars; then one with too little propellant for the second part.
+  const craft = (dryMass: number) => page.evaluate((d) => (window as any).sendit.editor.setSpacecraft({ wetMass: 23000, dryMass: d, engines: [{ thrust: 100e3, isp: 450 }] }), dryMass);
+  await craft(2500);
+  await settled(page);
+  await toolButton(page, 'planner').click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  await pl.getByRole('button', { name: 'Remove stop 3' }).click();
+  await pl.locator('select[title="Stop 2 body"]').selectOption('mars');
+  await setDay(pl, 'Stop 1 date', '2028-12-01');
+  await setDay(pl, 'Stop 2 date', '2029-09-20');
+  await pl.locator('select[title="At the last stop"]').selectOption('ellipse');
+  const use = pl.getByRole('button', { name: /^Use this chain/ });
+  const out = pl.locator('.pl-apply-out');
+  const row = out.locator('tr[data-leg="capture"]');
+  await expect(use).toBeEnabled({ timeout: 120_000 });
+  await use.click();
+  await expect(out).toHaveAttribute('data-state', /done|failed|canceled/, { timeout: 300_000 });
+  console.log(`use this chain, capture: ${(await out.innerText()).replace(/\s*\n\s*/g, ' | ')}`);
+  await expect(out).toHaveAttribute('data-state', 'done');
+  await expect(row).toHaveAttribute('data-ok', 'true');
+  await expect(row).toContainText('asked 500 × 30,000 km alt');
+  await page.screenshot({ path: `${SHOTS}/8b-use-capture.png` });
+  await settled(page);
+  // The page's own replay: two burns, then around Mars, apoapsis after apoapsis.
+  const flown = () => page.evaluate(() => {
+    const s = (window as any).sendit.store.get();
+    const last = s.plan.burns.at(-1);
+    const after = s.replay.result.events.filter((e: any) => e.body === 'mars' && e.t > s.plan.epoch + last.start + last.duration);
+    const alt = (k: string) => after.filter((e: any) => e.kind === k).map((e: any) => e.altitude);
+    return { burns: s.plan.burns.length, pe: alt('periapsis'), ap: alt('apoapsis') };
+  });
+  const f = await flown();
+  expect(f.burns).toBe(2);
+  expect(Math.abs(f.ap[0] - 30_000e3)).toBeLessThan(400e3);
+  expect(Math.abs(f.pe[0] - 500e3)).toBeLessThan(20e3);
+  // Not enough propellant for the capture: the legs are in the plan, the burn is not, and it says so.
+  await page.evaluate(() => { const w = (window as any).sendit; w.editor.replacePlan({ ...w.store.get().plan, burns: [] }); });
+  await craft(9000);
+  await settled(page);
+  await use.click();
+  await expect(out).toHaveAttribute('data-state', /done|failed|canceled/, { timeout: 300_000 });
+  console.log(`use this chain, no propellant: ${(await out.innerText()).replace(/\s*\n\s*/g, ' | ')}`);
+  await expect(out).toHaveAttribute('data-state', 'failed');
+  await expect(row).toContainText('not enough propellant');
+  await expect(out).toContainText('The capture burn is not in the plan');
+  expect(await page.evaluate(() => (window as any).sendit.store.get().plan.burns.length)).toBe(1);
   expect(errors).toEqual([]);
 });
 

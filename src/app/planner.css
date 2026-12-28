@@ -106,18 +106,43 @@
 /* One stop per row at every width; the rows stay compact in a wide window. */
 .pl-stops { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); max-width: 460px; }
 /* The body picker is never narrower than its longest name (an <option> cut off looks like another word). */
-.pl-stop { position: relative; display: grid; grid-template-columns: 5rem minmax(max-content, 1fr) auto 24px; gap: var(--sp-1); align-items: center; border-radius: var(--radius); }
+.pl-stop { position: relative; border-radius: var(--radius); }
+/* The first two columns are as wide as their texts, which are the same in every row (.pl-grip-name): fonts and pickers differ between systems. */
+.pl-stop-row { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr) 24px; gap: var(--sp-1); align-items: center; }
 .pl-stop .ui-time > .ui-step-label { flex: none; }
-.pl-stop .ui-time-box { flex: 1 0 118px; }
+.pl-stop .ui-time-box { flex: 1 0 auto; }
+.pl-stop .ui-time-box > .ui-input { flex: 1 0 auto; width: calc(11ch + 2 * var(--sp-1)); }
+/* "1 day", where there is room for all of it: otherwise it wraps to a second line, which is not shown. */
+.pl-stop .ui-step-amount { flex: 0 1 42px; min-width: 0; height: 1.4em; line-height: 1.4; display: flex; flex-wrap: wrap; justify-content: center; overflow: hidden; }
+.pl-stop .ui-step-amount::before { content: ''; flex: 0 0 1px; height: 100%; }
 .pl-stop .pl-rm { order: 1; min-height: 24px; padding: 0; background: none; border-color: transparent; color: var(--text-2); }
 .pl-stop .ui-input { padding-inline: var(--sp-1); }
+/* The last stop: fly by, or capture into an orbit. Below the row's grid, not in it: there it would change the columns' widths. */
+.pl-capture-row { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-1); margin-top: var(--sp-1); }
+.pl-grip-room { visibility: hidden; height: 0; min-height: 0 !important; }
+.pl-capture { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-1) var(--sp-2); }
+/* The altitudes go to a line of their own where the choice beside them would be cut off. */
+.pl-capture > select { flex: 1 0 auto; width: auto; }
+.pl-capture-fields { display: flex; gap: var(--sp-2); }
+.pl-capture-fields:has(> [hidden]:first-child) { display: none; }
+.pl-capture-fields > .pl-field { flex: 1 0 auto; min-width: 6.4rem; }
+.pl-capture .pl-field { white-space: nowrap; }
+/* (A column is as wide as its label, which depends on the font and the View setting.) */
+.pl-capture .pl-field > .ui-number { width: 0; min-width: 100%; }
+.pl-capture .pl-field[hidden] { display: none; }
 /* Stop order (stop-drag.ts): the grip, the card being dragged, and a bar where it would land. */
-.pl-grip { display: flex; gap: var(--sp-1); align-items: center; min-height: var(--ctl-h); padding: 0 2px; font: inherit; white-space: nowrap; color: var(--text-2); background: none; border: 0; border-radius: var(--radius); cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+.pl-grip, .pl-grip-room { display: flex; gap: var(--sp-1); align-items: center; min-height: var(--ctl-h); padding: 0 2px; font: inherit; white-space: nowrap; color: var(--text-2); background: none; border: 0; border-radius: var(--radius); cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+.pl-grip-name { display: grid; text-align: left; }
+/* (Room for the longest name a stop has.) */
+.pl-grip-name::after { content: '8. Depart'; height: 0; overflow: hidden; visibility: hidden; }
 .pl-grip:hover { color: var(--text); background: var(--surface-2); }
-@container (max-width: 425px) {
-  .pl-stop { grid-template-columns: 5rem minmax(0, 1fr) 24px; }
+@container (max-width: 439.98px) {
+  .pl-stop-row { grid-template-columns: max-content minmax(0, 1fr) 24px; }
+  .pl-capture-row { grid-template-columns: minmax(0, 1fr); }
+  .pl-grip-room { display: none; }
   .pl-stop .pl-rm { order: 0; }
   .pl-stop-date { grid-column: 1 / -1; justify-self: end; }
+  .pl-capture > select, .pl-capture-fields { flex: 1 0 100%; }
 }
 .pl-stop.dragging { z-index: 2; background: rgb(var(--win-rgb)); box-shadow: 0 0 0 1px var(--edge-strong); opacity: 0.85; }
 .pl-stop.dragging .pl-grip { cursor: grabbing; }
@@ -164,13 +189,18 @@
 .pl-flyby-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px var(--sp-2); align-content: start; }
 .pl-flyby-card > .pl-card-title > span { white-space: nowrap; }
 .pl-pass-name { display: none; font-weight: 600; }
-/* Room for the longest verdict: nothing under it moves when it changes. */
-.pl-pass-text { min-height: 84px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+/* Text with room for the longest it can be (chain-views.ts roomy): nothing under it moves when it changes. */
+.pl-room, .pl-room > :first-child > div { display: grid; grid-template-columns: minmax(0, 1fr); }
+.pl-room > *, .pl-room i { grid-area: 1 / 1; }
+.pl-room > :first-child { visibility: hidden; }
+.pl-pass-text .pl-room > :first-child { font-weight: 600; }
+.pl-room i { font-style: normal; }
+.pl-room i::before { content: attr(data-room); }
+.pl-pass-text { line-height: 1.4; font-variant-numeric: tabular-nums; }
 /* A leg's only pass: the picture beside its text. */
 .pl-flyby-card:only-child { grid-column: 1 / -1; grid-template-columns: minmax(0, 190px) minmax(0, 1fr); }
 .pl-flyby-card:only-child > :is(.pl-card-title, .ui-fold) { grid-column: 1 / -1; }
 @container (max-width: 425px) {
-  .pl-pass-text { min-height: 118px; }
   .pl-passes .pl-flyby-card:not(:only-child) > .pl-card-title { min-height: 2.8em; }
 }
 .pl-pass-pic { aspect-ratio: 4 / 3; }
@@ -191,6 +221,15 @@
 .pl-kv { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--sp-2); margin: 0; }
 .pl-kv dt { color: var(--text-2); }
 .pl-kv dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+/* A flyby's numbers: a longer number must not leave its label less room, which could then take another line. */
+.pl-flyby-card .pl-kv { grid-template-columns: minmax(0, 1fr); }
+.pl-flyby-card .pl-kv dd { white-space: nowrap; text-align: left; }
+.pl-card-res { grid-column: 1 / -1; }
+@container (min-width: 1000px) {
+  .pl-flyby-card .pl-kv { grid-template-columns: minmax(0, 1fr) auto; }
+  .pl-flyby-card .pl-kv dd { text-align: right; }
+  .pl-flyby-card .pl-kv::after { content: '−88,888,888 km radius'; grid-column: 2; height: 0; overflow: hidden; visibility: hidden; white-space: nowrap; font-variant-numeric: tabular-nums; }
+}
 .pl-root svg .lbl { fill: #cfd6e4; font: 11px var(--mono, monospace); paint-order: stroke; stroke: #0b0f18; stroke-width: 3px; stroke-linejoin: round; }
 .pl-root svg .lbl.leg { fill: #fff; }
 .pl-root svg .lbl.dim { fill: #8b93a5; }
@@ -201,18 +240,17 @@
   .pl-legplot-card > * { grid-column: 1; }
   .pl-legplot-card > .pl-passes { grid-area: 1 / 2 / -1; align-self: start; position: sticky; top: 0; grid-template-columns: minmax(0, 220px); }
   .pl-flyby-card:only-child { grid-template-columns: minmax(0, 1fr); }
-  .pl-pass-text { min-height: 118px; }
 }
 /* Two passes in that narrow column: both pictures first, so that both are in view with the plot, then the text of each. */
-@container (min-width: 440px) and (max-width: 689.98px) {
+@container (min-width: 440px) and (max-width: 799.98px) {
   .pl-passes.two { grid-template-columns: minmax(0, 140px); row-gap: 2px; }
   .two > .pl-flyby-card { display: contents; }
   .two .pl-card-title > span { display: none; }
   .two :is(.pl-pass-text, .ui-fold) { order: 1; }
-  .two .pl-pass-text { min-height: 135px; margin-top: var(--sp-1); }
+  .two .pl-pass-text { margin-top: var(--sp-1); }
   .two .pl-pass-name { display: block; }
 }
-@container (min-width: 690px) {
+@container (min-width: 800px) {
   .pl-legplot-card { --plot-w: clamp(276px, 65cqh - 62px, 480px); }
   .pl-legplot-card > .pl-passes { grid-template-columns: minmax(0, 420px); }
   /* The picture beside its text: both passes of a leg are as tall as its plot. */
@@ -222,7 +260,6 @@
 @container (min-width: 900px) {
   .pl-legplot-card > .pl-passes { grid-template-columns: repeat(2, minmax(0, 260px)); }
   .pl-flyby-card, .pl-flyby-card:only-child { grid-column: auto; grid-template-columns: minmax(0, 1fr); }
-  .pl-pass-text { min-height: 68px; }
 }
 /* The chain's numbers (chain-results.ts): tight rows, columns as wide as what is in them. */
 .pl-chain-result { container-type: inline-size; }
@@ -231,8 +268,6 @@
 .pl-result-body > .pl-ends { padding-block: 2px; font-variant-numeric: tabular-nums; }
 .pl-result-body > .pl-table { align-self: start; width: auto; line-height: 15px; }
 .pl-result-body > .pl-table :is(th, td) { padding: 1px 4px 1px 0; }
-/* What the plots, the search and the budget go by, under the total of the burns. */
-.pl-in-full { color: var(--text-2); }
 .pl-legs td:last-child { max-width: 46ch; }
 /* As wide as the table without it, whatever is in it. */
 .pl-legs .pl-return > td { max-width: none; }

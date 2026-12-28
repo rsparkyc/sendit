@@ -52,8 +52,9 @@ import type { AppState, Store } from './store';
 import { DAY, JULIAN_YEAR } from './time';
 import { earliestDeparture, missionDeadline, suggestDates, transferBodies } from './porkchop-dates';
 import { ChainEditor } from './chain-editor';
-import type { LegSpec } from './planning-layer';
-import { defaultInclination, launchOpportunities, type LaunchOpportunity } from './transfer';
+import type { ArrivalOrbit, LegSpec } from './planning-layer';
+import { orbitText, type CaptureOrbit } from './capture-orbit';
+import { defaultInclination, flownTolerance, launchOpportunities, type LaunchOpportunity } from './transfer';
 
 const DEG = 180 / Math.PI;
 /** Planner dates stay absolute, with MET alongside (timefmt.ts plannerDate). */
@@ -840,7 +841,7 @@ export class PlannerWindow {
   }
 
   /** For ChainEditor: run a chain job in the worker (null when canceled). */
-  async runChain(job: { seq: string[]; times: number[]; windowDays: number | null; legs: LegSpec[]; tofWindows?: [number, number][] }, span: number, quiet: boolean): Promise<Extract<FromPlanner, { type: 'chain' }> | null> {
+  async runChain(job: { seq: string[]; times: number[]; windowDays: number | null; legs: LegSpec[]; tofWindows?: [number, number][]; arrivalOrbit: ArrivalOrbit }, span: number, quiet: boolean): Promise<Extract<FromPlanner, { type: 'chain' }> | null> {
     const ta = Math.min(...job.times) - span;
     const tb = Math.max(...job.times) + span;
     if (quiet) return this.client.run({ type: 'chain', ...job }, ta, tb, () => undefined).catch((e: Error) => (e instanceof Canceled ? null : Promise.reject(e)));
@@ -855,14 +856,14 @@ export class PlannerWindow {
 
   /**
    * For ChainEditor: "Use this chain" (#161). Flies the chain's steps on a working copy of the plan (departure
-   * burn, then the corrector per leg, a correction burn after each flyby) and applies the result once, at the
+   * burn, then the corrector per leg, a correction burn after each flyby, and a capture burn if it ends in one) and applies the result once, at the
    * end, through editor.replacePlan. A leg that fails stops the run; the legs before it are applied. Canceled,
    * an error, or a plan edited while it ran: nothing is applied and the plan is unchanged.
    * Reports into `out` (data-state: running, done, failed, canceled).
    */
-  async useChain(chain: { seq: string[]; times: number[]; result: ChainResult; sides: number[] }, out: HTMLElement): Promise<void> {
+  async useChain(chain: { seq: string[]; times: number[]; result: ChainResult; sides: number[]; capture: CaptureOrbit | null }, out: HTMLElement): Promise<void> {
     const name = (id: string) => BODIES.find((b) => b.id === id)?.name ?? id;
-    const steps = chainLegSteps(chain.seq, chain.times, chain.result, chain.sides);
+    const steps = chainLegSteps(chain.seq, chain.times, chain.result, chain.sides, chain.capture?.periapsis);
     const rows: string[] = [];
     const show = (state: string, tail = '') => {
       out.dataset.state = state;
@@ -987,6 +988,25 @@ export class PlannerWindow {
       legRow(s, true, text);
       applied = s.leg;
     }
-    finish('done', '');
+    if (!chain.capture) return finish('done', '');
+
+    // The capture, on the flight just worked out. Without it the legs still make a plan.
+    const orbit = chain.capture;
+    const { body } = steps[steps.length - 1];
+    const captureRow = (ok: boolean, text: string) => rows.push(`<tr data-leg="capture" data-ok="${ok}"><td>Capture<br><small>at ${esc(name(body))}</small></td><td>${ok ? '' : '<b class="bad">failed</b>: '}${text}</td></tr>`);
+    show('running', `<div class="hint">Flying the chain: the capture burn at ${esc(name(body))}…</div>`);
+    const base = work;
+    const c = await run(() => this.client.run({ type: 'capture', plan: base, missionId, body, tPeri: prev!, ...orbit }, base.epoch, base.epoch + base.duration + 30 * DAY, this.onProgress));
+    if (c === null) return finish('canceled', '');
+    const next = !(c instanceof Error) && c.plan ? this.corrector.within(c.plan) : null;
+    const why = c instanceof Error ? c.message : !next ? c.message : this.corrector.refusal(next);
+    if (c instanceof Error || !next || !c.orbit || why) {
+      captureRow(false, `${esc(why ?? 'no burn found')}.`);
+      return finish('failed', `<div class="pl-fail">The capture burn is not in the plan: as it is, the ship flies past ${esc(name(body))}. Ask for a looser orbit (a higher apoapsis) or use a stage that can do it.</div>`);
+    }
+    work = next;
+    const strays = Math.abs(c.orbit.periapsis - orbit.periapsis) > flownTolerance(orbit.periapsis) || Math.abs(c.orbit.apoapsis - orbit.apoapsis) > 0.05 * orbit.apoapsis;
+    captureRow(true, `burn #${c.index + 1} ${c.dv.toFixed(0)} m/s, ${Math.max(1, Math.round(c.duration / 60))} min; then in orbit, <b>${esc(orbitText(body, c.orbit))}</b> (asked ${esc(orbitText(body, orbit))})${strays ? '; <b class="bad">so large an orbit is soon pulled out of shape</b>: correct it at the apoapsis' : ''}`);
+    finish('done', '<div class="hint">The capture burn is worked out for the flight as planned. Correct course moves it along with the closest approach; look at its size once more before you fire it.</div>');
   }
 }

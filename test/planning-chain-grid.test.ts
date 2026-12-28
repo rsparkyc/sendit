@@ -2,6 +2,7 @@
 // cell's cost against evaluateChain at the dates the cell stands for.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { realEphemeris } from './helpers/real-world';
+import { handCapture, handTotal } from './helpers/chain-by-hand';
 import { J2000_BODIES } from '../src/physics/solar-system';
 import { utcToTdb } from '../src/planning/bodies';
 import { evaluateChain, type LegSpec } from '../src/planning/flyby';
@@ -140,9 +141,19 @@ describe.skipIf(!realEphemeris)('chain grids against evaluateChain', () => {
   beforeAll(() => realEphemeris!.ensure(utcToTdb(2028, 1, 1), utcToTdb(2042, 1, 1)), 600_000);
   const day = (y: number, m: number, d: number) => dayTime(Math.round(timeDay(utcToTdb(y, m, d))));
 
+  /** What the burns of the evaluated chain add up to, worked out from its v-infinity vectors alone. */
+  const burns = (e: ReturnType<typeof evaluateChain>, orbit: Orbit | null) => {
+    const i = J2000_BODIES.findIndex((b) => b.id === e.legs[e.legs.length - 1].to);
+    return handTotal(realEphemeris!, e, orbit ? handCapture(e.arrivalVInf, realEphemeris!.gm[i], J2000_BODIES[i].referenceRadius, ...orbit) : 0);
+  };
+  /** Periapsis and apoapsis altitude of an orbit captured into at the last stop, m. */
+  type Orbit = [number, number];
+
   /** Each case: every 7th cell of every plottable leg equals evaluateChain at the dates the coupling rules give. */
-  function check(seq: string[], legs: LegSpec[], start: number, tofDays: number[]): { finite: number; lows: number } {
-    const c: ChainSpec = { seq, legs };
+  function check(seq: string[], legs: LegSpec[], start: number, tofDays: number[], orbit: Orbit | null = null): { finite: number; lows: number } {
+    const R0 = J2000_BODIES.find((b) => b.id === seq[seq.length - 1])!.referenceRadius;
+    const arrivalOrbit = orbit ? { kind: 'capture' as const, altitude: orbit[0], eccentricity: (orbit[1] - orbit[0]) / (2 * R0 + orbit[0] + orbit[1]) } : undefined;
+    const c: ChainSpec = { seq, legs, arrivalOrbit };
     const s = new ChainSolver(realEphemeris!, J2000_BODIES);
     const R = s.returns(c);
     const res = resonantFlags(legs);
@@ -167,7 +178,7 @@ describe.skipIf(!realEphemeris)('chain grids against evaluateChain', () => {
           continue;
         }
         const t = setFlightTime(setDeparture(times, res, k, x, MIN, R), res, k, (win.y0 + j * win.sy) * DAY, MIN, R);
-        const e = evaluateChain(realEphemeris!, J2000_BODIES, seq, t, { legs });
+        const e = evaluateChain(realEphemeris!, J2000_BODIES, seq, t, { legs, arrivalOrbit });
         if (!e.ok) {
           expect(g.total[q]).toBeNaN();
           continue;
@@ -175,6 +186,7 @@ describe.skipIf(!realEphemeris)('chain grids against evaluateChain', () => {
         finite++;
         // A resonant leg before this one returns within seconds of the cell's date, not exactly on it.
         expect(Math.abs(g.total[q] - e.totalDv), `leg ${k + 1} cell ${i},${j}`).toBeLessThan(res.some(Boolean) ? 0.5 : 0.01);
+        expect(Math.abs(g.total[q] - burns(e, orbit)), `leg ${k + 1} cell ${i},${j} by hand`).toBeLessThan(res.some(Boolean) ? 0.5 : 0.01);
         const low = e.flybys.some((f) => f.poweredBelowMin);
         if (low) lows++;
         expect(!!g.low[q]).toBe(low);
@@ -200,11 +212,26 @@ describe.skipIf(!realEphemeris)('chain grids against evaluateChain', () => {
   it('N-revolution legs: the branch the chain check picks, and a fixed one', () => {
     check(['earth', 'venus', 'venus', 'earth'], [{}, { revs: 1 }, { revs: 1 }], day(2031, 6, 2), [174, 500, 620]);
     check(['earth', 'venus', 'earth'], [{}, { revs: 1, branch: 'right' }], day(2031, 6, 2), [174, 620]);
+    // However many legs have two branches.
+    check(['earth', 'venus', 'venus', 'venus', 'venus', 'venus', 'venus'], [{}, ...Array.from({ length: 5 }, () => ({ revs: 1 }))], day(2030, 6, 2), [174, 500, 510, 490, 520, 505]);
   }, 120_000);
   it('resonant returns before and after a plotted leg', () => {
     check(['earth', 'venus', 'earth', 'earth', 'mars'], [{}, {}, { resonance: { m: 2, n: 1 }, crank: 0.4 }, {}], day(2031, 6, 2), [174, 332, 1, 334]);
     check(['earth', 'venus', 'venus', 'earth'], [{}, { resonance: 'half', crank: 1 }, {}], day(2031, 6, 2), [174, 1, 200]);
   }, 120_000);
+
+  it('a capture at the last stop is in every cell, circular and elliptical, whatever the legs', () => {
+    for (const orbit of [[500e3, 500e3], [500e3, 30_000e3]] as Orbit[]) {
+      check(['earth', 'venus', 'earth', 'mars'], [{}, {}, {}], day(2031, 6, 2), [174, 332, 334], orbit);
+      check(['earth', 'mars'], [{}], day(2028, 12, 1), [293], orbit);
+      // A resonant return after a plotted leg, and as the last one: then its end is the arrival.
+      check(['earth', 'venus', 'earth', 'earth', 'mars'], [{}, {}, { resonance: { m: 2, n: 1 }, crank: 0.4 }, {}], day(2031, 6, 2), [174, 332, 1, 334], orbit);
+      check(['earth', 'venus', 'venus'], [{}, { resonance: { m: 1, n: 1 }, crank: 0.4 }], day(2031, 6, 2), [174, 1], orbit);
+      // The arrival counts in the choice between branches, also of the last leg.
+      check(['earth', 'venus', 'venus', 'earth'], [{}, { revs: 1 }, { revs: 1 }], day(2031, 6, 2), [174, 500, 620], orbit);
+      check(['earth', 'mars', 'mars'], [{}, { revs: 1 }], day(2028, 12, 1), [293, 1400], orbit);
+    }
+  }, 240_000);
 
   it('nothing outside the date range, and the chain is whole up to it', () => {
     const c: ChainSpec = { seq: ['earth', 'venus', 'earth', 'earth'], legs: [{}, {}, { resonance: { m: 1, n: 1 } }] };

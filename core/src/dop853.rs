@@ -74,6 +74,37 @@ const SAFETY: f64 = 0.9;
 const MIN_FACTOR: f64 = 0.2;
 const MAX_FACTOR: f64 = 10.0;
 
+/// out[j] = y[j] + h * sum over q of val[q] * k[idx[q]][j] for the components of a stage. Every component has its own sum,
+/// in ascending q from +0; a state of N components does them side by side.
+#[inline(always)]
+fn combine<const N: usize>(sp: &Sparse, kf: &[f64], slots: &[usize; N_STAGES_EXTENDED], h: f64, y: &[f64], out: &mut [f64]) {
+    let n = y.len();
+    if n != N {
+        for j in 0..n {
+            let mut sum = 0.0;
+            for q in 0..sp.idx.len() {
+                sum += sp.val[q] * kf[slots[sp.idx[q]] * n + j];
+            }
+            out[j] = y[j] + h * sum;
+        }
+        return;
+    }
+    let mut sum = [0.0; N];
+    for (&i, &a) in sp.idx.iter().zip(&sp.val) {
+        let o = slots[i] * N;
+        let k: &[f64; N] = kf[o..o + N].try_into().unwrap();
+        for j in 0..N {
+            sum[j] += a * k[j];
+        }
+    }
+    let (y, out): (&[f64; N], &mut [f64; N]) = (y.try_into().unwrap(), out.try_into().unwrap());
+    for j in 0..N {
+        out[j] = y[j] + h * sum[j];
+    }
+}
+/// The spacecraft's state (spacecraft.rs STATE_SIZE): the size worth doing side by side.
+const LANES: usize = 7;
+
 /// componentwiseScale(rtol, atol) of the TypeScript.
 pub fn componentwise_scale(rtol: f64, atol: f64, y: &[f64], y_new: &[f64], scale: &mut [f64]) {
     for j in 0..y.len() {
@@ -183,30 +214,16 @@ impl Dop853 {
         let tab = self.tab;
         let mut nan = 0.0f64;
         for s in 1..N_STAGES {
-            let sp = &tab.a[s];
-            for j in 0..n {
-                let mut sum = 0.0;
-                for q in 0..sp.idx.len() {
-                    sum += sp.val[q] * self.kf[self.k_slot[sp.idx[q]] * n + j];
-                }
-                let v = self.y[j] + h * sum;
+            combine::<LANES>(&tab.a[s], &self.kf, &self.k_slot, h, &self.y, &mut self.y_tmp);
+            for v in &self.y_tmp {
                 nan += 0.0 * v;
-                self.y_tmp[j] = v;
             }
             let slot = self.k_slot[s];
             rhs.eval(t + k::C[s] * h, &self.y_tmp, Self::stage_mut(&mut self.kf, slot, n));
         }
-        {
-            let sp = &tab.b;
-            for j in 0..n {
-                let mut sum = 0.0;
-                for q in 0..sp.idx.len() {
-                    sum += sp.val[q] * self.kf[self.k_slot[sp.idx[q]] * n + j];
-                }
-                let v = self.y[j] + h * sum;
-                nan += 0.0 * v;
-                self.y_new[j] = v;
-            }
+        combine::<LANES>(&tab.b, &self.kf, &self.k_slot, h, &self.y, &mut self.y_new);
+        for v in &self.y_new {
+            nan += 0.0 * v;
         }
         if nan != 0.0 || nan != nan {
             return Err(DopError::NonFiniteState { t, h });
@@ -353,6 +370,12 @@ impl Dop853 {
         &self.y_old
     }
 
+    /// The last accepted step's ends: y and its derivative at t_previous, then at t.
+    pub fn ends(&self) -> [&[f64]; 4] {
+        let k = |slot: usize| &self.kf[slot * self.n..][..self.n];
+        [&self.y_old, k(self.k_slot[N_STAGES]), &self.y, k(self.k_slot[0])]
+    }
+
     /// The last accepted step's dense-output polynomial (h, y_old, F, as
     /// `interpolate` uses them), preparing it first if needed. Read-only
     /// otherwise: lets a caller outside WebAssembly evaluate `interpolate`'s
@@ -379,14 +402,7 @@ impl Dop853 {
         }
         for s in N_STAGES + 1..N_STAGES_EXTENDED {
             self.s_slot[s] = self.k_slot[s];
-            let sp = &tab.a_extra[s - N_STAGES - 1];
-            for j in 0..n {
-                let mut sum = 0.0;
-                for q in 0..sp.idx.len() {
-                    sum += sp.val[q] * self.kf[self.s_slot[sp.idx[q]] * n + j];
-                }
-                self.y_tmp[j] = self.y_old[j] + h * sum;
-            }
+            combine::<LANES>(&tab.a_extra[s - N_STAGES - 1], &self.kf, &self.s_slot, h, &self.y_old, &mut self.y_tmp);
             let slot = self.s_slot[s];
             rhs.eval(t0 + k::C_EXTRA[s - N_STAGES - 1] * h, &self.y_tmp, Self::stage_mut(&mut self.kf, slot, n));
         }

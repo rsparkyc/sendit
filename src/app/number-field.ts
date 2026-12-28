@@ -28,14 +28,16 @@ export interface NumberFieldOptions extends Omit<PartFieldOptions<Place>, 'part'
   /** The step to begin with, as a power of ten: 2 is a hundred. */
   step: number;
   compact?: boolean;
+  /** Typed commas can be between thousands, as the app writes large distances: 35,786 is no decimal comma. */
+  grouped?: boolean;
   /** It may be empty: not a number. */
   optional?: boolean;
   /** Where a step begins while it is empty. */
   start?(): number;
   /** The least and the most it can be now, and what sets them, for what is said there: "the dry mass". */
   limits?(dir: Way): Limits;
-  least?(): string;
-  most?(): string;
+  least?(dir: Way): string;
+  most?(dir: Way): string;
   /** Why it can never be this, whatever the limits: such an entry is refused, and a step to it not taken. */
   refuse?(v: number, dir: Way): string | null;
   /**
@@ -59,7 +61,7 @@ export class NumberField extends PartField<Place, Shown<Place>> {
     super({ ...o, part: `${o.step}`, inputMode: 'decimal' }, { text: '', parts: [] });
     this.root.classList.replace('ui-time', 'ui-number');
     this.said.className = 'ui-number-said';
-    this.input.after(el('span', { className: `ui-unit${o.unit === '°' ? ' tight' : ''}`, textContent: o.unit }));
+    if (o.unit) this.input.after(el('span', { className: `ui-unit${o.unit === '°' ? ' tight' : ''}`, textContent: o.unit }));
     if (o.compact) {
       this.root.classList.add('compact');
       this.root.replaceChildren(this.input.parentElement!, this.said);
@@ -76,7 +78,8 @@ export class NumberField extends PartField<Place, Shown<Place>> {
   setValue(v: number): void {
     if (Object.is(v, this.t) && (!this.typed || document.activeElement === this.input)) return;
     this.t = v;
-    this.say(null);
+    // (What is said of a text being typed is about that text, whatever the number does meanwhile.)
+    if (!this.typed || document.activeElement !== this.input) this.say(null);
     this.showParts(showNumber(v, this.o.digits));
   }
 
@@ -139,12 +142,12 @@ export class NumberField extends PartField<Place, Shown<Place>> {
   }
 
   protected read(text: string): number | null {
-    return this.o.optional && text.trim() === '' ? NaN : readNumber(text, this.o.unit);
+    return this.o.optional && text.trim() === '' ? NaN : readNumber(text, this.o.unit, this.o.grouped);
   }
 
   protected unread(): string {
     const eg = this.shown || showNumber(this.o.start?.() ?? 0, this.o.digits).text;
-    return `Not a number. Type one such as “${eg}” or “${withUnit(eg, this.o.unit)}”`;
+    return `Not a number. Type one such as “${eg}”${this.o.unit && ` or “${withUnit(eg, this.o.unit)}”`}`;
   }
 
   protected typedIn(v: number): string | null {
@@ -168,7 +171,7 @@ export class NumberField extends PartField<Place, Shown<Place>> {
     const { t, stopped } = limitTo(to, was, dir, limits);
     if (!stopped) return { t, said: null };
     const at = withUnit(showNumber(limits[stopped === 'least' ? 0 : 1], this.o.digits).text, this.o.unit);
-    return { t, said: `${at} is ${this.o[stopped]?.() ?? `the ${stopped} it can be`}.` };
+    return { t, said: `${at} is ${this.o[stopped]?.(dir) ?? `the ${stopped} it can be`}.` };
   }
 
   private go(v: number, dir: Way): string | null {

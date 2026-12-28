@@ -190,7 +190,7 @@ button.ui-time-clock:focus-visible { outline: 2px solid var(--text); }
 /* (What it says is as wide as the row or the form it stands in, which is placed for it.) */
 .ui-number.compact { position: static; flex: 1; min-width: 0; min-height: 0; background: none; }
 .pl-field > .ui-number .ui-time-box { min-height: var(--ctl-h); }
-:is(.engine, .stage-fields, .pl-refine, .pl-pair, .aim-form) { position: relative; }
+:is(.engine, .stage-fields, .pl-refine, .pl-pair, .pl-capture, .aim-form) { position: relative; }
 /* A popover (popover.ts), in the page's top layer. */
 .ui-pop { position: fixed; inset: auto; margin: 0; padding: var(--sp-2) var(--sp-3); box-sizing: border-box; color: var(--text); background: rgb(var(--win-rgb)); border: 1px solid var(--edge-strong); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45); font: var(--fs-text) system-ui, sans-serif; overflow: visible; }
 /* The flight's length (flight-end.ts): its jumps are right under it, so what it says goes above. */

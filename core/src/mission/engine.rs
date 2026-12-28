@@ -113,16 +113,27 @@ pub fn replay_with_snapshots(plan: &Plan, world: &mut MissionWorld<'_>, opts: &R
     (result, out, snaps.into_inner())
 }
 
+/// A drag preview in a coarser lunar field than its plan's, and maybe with a looser tolerance (#281; the page asks for degree
+/// 20 at the plan's own, src/app/rough-preview.ts), which the replay after the drag corrects. Nothing is scored or saved
+/// from a preview. Every other flight calls fly_model first, which brings the whole field back.
+#[derive(Clone, Copy, Debug)]
+pub struct Rough {
+    pub degree: usize,
+    pub rtol: f64,
+}
+
 /// A drag preview: the flight from a Snapshot on, advanced a few steps at a time. It flies the edited
 /// plan's burns from the snapshot's state and step size, and restarts at each stage separation as the
 /// replay does, so its steps are the ones the full replay of the edited plan takes after the snapshot
 /// (core/tests/resume.rs). Its only event is the craft going below a body's surface or atmosphere top
 /// at the end of a step, where it stops (the full replay after the drag finds the events exactly).
 pub struct Preview {
+    rough: Option<Rough>,
     prop: Propagation,
     burns: Vec<Burn>,
     stages: Vec<crate::mission::plan::Stage>,
     rtol: f64,
+    model: u32,
     dry_mass: f64,
     stage: usize,
     /// Separation times ahead (absolute), then the end of the flight.
@@ -140,6 +151,13 @@ impl Preview {
 
     /// start, flying the plan's burns with the given execution errors (the map's error band samples the burns ahead).
     pub fn start_with(plan: &Plan, world: &mut MissionWorld<'_>, snap: &Snapshot, per_step: u32, mode: crate::mission::dispersion::Dispersion) -> Result<Preview, String> {
+        Self::start_rough(plan, world, snap, per_step, mode, None)
+    }
+
+    pub fn start_rough(plan: &Plan, world: &mut MissionWorld<'_>, snap: &Snapshot, per_step: u32, mode: crate::mission::dispersion::Dispersion, rough: Option<Rough>) -> Result<Preview, String> {
+        // The older models have no finer field: their previews take exactly the replay's steps.
+        let rough = rough.filter(|_| plan.model >= crate::spacecraft::FINE_FIELD_MODEL);
+        let rtol = rough.map_or(plan.rtol, |r| r.rtol.max(plan.rtol));
         let burns = crate::mission::replay::plan_burns_with(plan, world.d, mode)?;
         let t1 = plan.epoch + plan.duration;
         let mut ends: Vec<f64> = Vec::new();
@@ -156,16 +174,25 @@ impl Preview {
         if !(t1 > snap.t) {
             return Err("nothing to fly after the snapshot".into());
         }
-        let opts = PropagateOptions { rtol: plan.rtol, dry_mass: snap.dry_mass };
+        let opts = PropagateOptions { rtol, dry_mass: snap.dry_mass };
         world.eph.ensure(snap.t, t1);
+        Self::forces(world, plan.model, rough);
         let prop = Propagation::start(&mut world.eph, &mut world.fm, &snap.y, snap.t, &burns, &opts, Some(snap.h)).map_err(|e| crate::mission::replay::propagate_message(&e))?;
         let floors = world.d.bodies.iter().enumerate().filter(|(_, b)| b.reference_radius > 0.0).map(|(i, b)| (i, b.reference_radius + b.atmosphere.max(0.0))).collect();
-        Ok(Preview { prop, burns, stages: plan.stages(), rtol: plan.rtol, dry_mass: snap.dry_mass, stage: snap.stage, ends, per_step: per_step.max(1), last: snap.t, floors })
+        Ok(Preview { rough, prop, burns, stages: plan.stages(), rtol, model: plan.model, dry_mass: snap.dry_mass, stage: snap.stage, ends, per_step: per_step.max(1), last: snap.t, floors })
+    }
+
+    fn forces(world: &mut MissionWorld<'_>, model: u32, rough: Option<Rough>) {
+        world.fm.fly_model(model);
+        if let Some(r) = rough {
+            world.fm.fine_upto(r.degree);
+        }
     }
 
     /// Fly up to `max_steps` steps, appending samples (STRIDE numbers each, as replay_with_samples takes them)
     /// to `out`. Ok(true) once the preview has reached the end of the flight.
     pub fn advance(&mut self, world: &mut MissionWorld<'_>, max_steps: u64, out: &mut Vec<f64>) -> Result<bool, String> {
+        Self::forces(world, self.model, self.rough);
         let opts = PropagateOptions { rtol: self.rtol, dry_mass: self.dry_mass };
         let per_step = self.per_step;
         let ps = per_step as f64;
@@ -174,9 +201,10 @@ impl Preview {
         let mut ierr: Option<String> = None;
         let mut landed = false;
         let floors = &self.floors;
-        let mut bs = [0.0f64; 6];
         let mut cb = |v: &mut StepView<'_, '_, ChebEphemeris>| -> bool {
             let (t, t_prev) = (v.t(), v.t_prev());
+            // First, while the positions at t are the integrator's latest.
+            landed = v.below(floors);
             for i in 1..=per_step {
                 let ti = if i == per_step { t } else { t_prev + ((t - t_prev) * i as f64) / ps };
                 if let Err(e) = v.interpolate(ti, &mut tmp) {
@@ -185,16 +213,7 @@ impl Preview {
                 }
                 push(out, last, ti, &tmp);
             }
-            let (x, y, z) = (v.y()[0], v.y()[1], v.y()[2]);
-            for &(b, r) in floors {
-                v.body_state(b, t, &mut bs);
-                let (dx, dy, dz) = (x - bs[0], y - bs[1], z - bs[2]);
-                if dx * dx + dy * dy + dz * dz < r * r {
-                    landed = true;
-                    return false;
-                }
-            }
-            true
+            !landed
         };
         let r = self.prop.advance(&mut world.eph, &mut world.fm, self.ends[0], &self.burns, &opts, max_steps, Some(&mut cb));
         if let Some(e) = ierr {

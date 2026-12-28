@@ -33,7 +33,7 @@ function withVariants(): Plugin {
         return source.replace(rows, () => rows + VARIANTS.filter((v) => v.id).map((v) => rows.replace("'geo-from-leo'", `'geo-from-leo.${v.id}'`)).join(''));
       }
       // Before the site's own plugin, which looks only in public/core.
-      if (id === '\0virtual:core-wasm') return `export default import.meta.ROLLUP_FILE_URL_${this.emitFile({ type: 'asset', name: 'sendit_core.wasm', source: coreModule() })};`;
+      if (id === '\0virtual:core-wasm') return `export const simd = null; export const scalar = import.meta.ROLLUP_FILE_URL_${this.emitFile({ type: 'asset', name: 'sendit_core.wasm', source: coreModule() })};`;
       return null;
     },
   };
