@@ -13,7 +13,7 @@ import { openWindow, toolButton, unfold, windowOf, type WindowId } from './windo
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/windows';
-const ALL: readonly WindowId[] = ['mission', 'launch', 'vehicle', 'burn', 'planner', 'readouts', 'orbit', 'results', 'map'];
+const ALL: readonly WindowId[] = ['mission', 'launch', 'vehicle', 'burn', 'planner', 'readouts', 'orbit', 'target', 'results', 'map'];
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'layout checks run in Chromium');
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -202,12 +202,12 @@ test('My readouts: five to start with; choose, search, remember; the numbers fol
   await w.getByRole('button', { name: 'Choose' }).click();
   const find = w.getByRole('searchbox', { name: 'Find a number' });
   await expect(find).toBeFocused();
-  expect(await w.locator('.mr-group legend').allTextContents()).toEqual(['Orbit', 'At the cursor', 'Selected burn', 'Vehicle', 'Mission', 'Focused body']);
+  expect(await w.locator('.mr-group legend').allTextContents()).toEqual(['Orbit', 'At the cursor', 'Target', 'Selected burn', 'Vehicle', 'Mission', 'Focused body']);
   await page.screenshot({ path: `${SHOTS}/choose.png` });
   await find.fill('burn Δv');
   await w.getByRole('checkbox', { name: /^Burn Δv/ }).check();
   await find.fill('period');
-  await w.getByRole('checkbox', { name: /^Period/ }).uncheck();
+  await w.locator('input[data-readout="period"]').uncheck();
   await w.getByRole('button', { name: 'Done' }).click();
   expect(await names()).toEqual(['Apoapsis', 'Periapsis', 'Inclination', 'Δv left', 'Burn Δv']);
   await expect(value('bdv')).toHaveText('—');

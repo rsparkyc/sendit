@@ -3,7 +3,7 @@
  * point lists, and their split into locally-anchored float32 segments for the
  * GPU. Pure: takes an evaluator callback rather than the ephemeris itself.
  */
-import { computeFrame, newFrameState, toFrame, type FrameSpec, type FrameState, type Orientation } from './frames';
+import { computeFrame, newFrameState, toFrame, type FrameSpec, type FrameState, type Orientation, type Sunward } from './frames';
 import { SAMPLE_STRIDE, type Trajectory } from './trajectory';
 
 /** Positions and velocities of all bodies at t; false if not available. */
@@ -15,6 +15,8 @@ export interface FrameContext {
   readonly evaluate: Evaluator;
   /** Body orientation, for surface-fixed frames. */
   readonly orient?: Orientation;
+  /** Axes of frames turning with the Sun. */
+  readonly sunward?: Sunward;
   /** Display pole for body-centered inertial frames (BodySnapshot.pole). */
   readonly pole?: (body: number, out: Float64Array) => boolean;
 }
@@ -36,7 +38,7 @@ function scratch(ctx: FrameContext) {
 /** Frame state at t, or null if the ephemeris does not cover t. */
 export function frameAt(ctx: FrameContext, spec: FrameSpec, t: number, s = scratch(ctx)): FrameState | null {
   if (!ctx.evaluate(t, s.pos, s.vel)) return null;
-  return computeFrame(spec, { count: ctx.count, pos: s.pos, vel: s.vel, gm: ctx.gm, t, orient: ctx.orient, pole: ctx.pole }, s.fs);
+  return computeFrame(spec, { count: ctx.count, pos: s.pos, vel: s.vel, gm: ctx.gm, t, orient: ctx.orient, pole: ctx.pole, sunward: ctx.sunward }, s.fs);
 }
 
 /**
@@ -62,7 +64,7 @@ export function bodyPath(ctx: FrameContext, spec: FrameSpec, body: number, ta: n
   for (let i = 0; i <= n; i++) {
     const t = ta + ((tb - ta) * i) / n;
     if (!ctx.evaluate(t, s.pos, s.vel)) continue;
-    computeFrame(spec, { count: ctx.count, pos: s.pos, vel: s.vel, gm: ctx.gm, t, orient: ctx.orient, pole: ctx.pole }, s.fs);
+    computeFrame(spec, { count: ctx.count, pos: s.pos, vel: s.vel, gm: ctx.gm, t, orient: ctx.orient, pole: ctx.pole, sunward: ctx.sunward }, s.fs);
     toFrame(s.fs, s.pos, 3 * body, q, 0);
     pts[3 * i] = q[0];
     pts[3 * i + 1] = q[1];
@@ -200,7 +202,7 @@ export function refinePath(ctx: FrameContext, spec: FrameSpec, body: number, pat
       if (i === m - 1 || !mark[i] || budget <= 0) continue;
       const t = 0.5 * (ts[i] + ts[i + 1]);
       if (t <= ts[i] || t >= ts[i + 1] || !ctx.evaluate(t, s.pos, s.vel)) continue;
-      computeFrame(spec, { count: ctx.count, pos: s.pos, vel: s.vel, gm: ctx.gm, t, orient: ctx.orient, pole: ctx.pole }, s.fs);
+      computeFrame(spec, { count: ctx.count, pos: s.pos, vel: s.vel, gm: ctx.gm, t, orient: ctx.orient, pole: ctx.pole, sunward: ctx.sunward }, s.fs);
       toFrame(s.fs, s.pos, 3 * body, q, 0);
       np.push(q[0], q[1], q[2]);
       nt.push(t);
@@ -260,7 +262,7 @@ export function trajectoryPathJob(ctx: FrameContext, spec: FrameSpec, tr: Trajec
           const o = i * SAMPLE_STRIDE;
           const t = tr.data[o];
           if (!ctx.evaluate(t, s.pos, s.vel)) continue;
-          computeFrame(spec, { count: ctx.count, pos: s.pos, vel: s.vel, gm: ctx.gm, t, orient: ctx.orient, pole: ctx.pole }, s.fs);
+          computeFrame(spec, { count: ctx.count, pos: s.pos, vel: s.vel, gm: ctx.gm, t, orient: ctx.orient, pole: ctx.pole, sunward: ctx.sunward }, s.fs);
           toFrame(s.fs, tr.data, o + 1, pts, 3 * m);
           ts[m] = t;
           m++;
