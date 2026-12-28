@@ -2002,7 +2002,8 @@ test('flyby chain: Use this chain shares a departure between the upper stage of 
   });
   expect(flown.burns.slice(0, 2)).toEqual([1, 2]);
   expect(flown.seps).toBe(1);
-  expect(Math.abs(flown.jupiter - 500e3)).toBeLessThan(20e3);
+  // (Not at the usual 500 km: the lowest safe pass at Jupiter is higher.)
+  expect(Math.abs(flown.jupiter - 1000e3)).toBeLessThan(20e3);
   // With an orbit about Jupiter there is too little left at the end: the legs stay, and both stages are added up.
   await page.evaluate((p) => (window as any).sendit.editor.replacePlan(p, null, []), before);
   await settled(page);

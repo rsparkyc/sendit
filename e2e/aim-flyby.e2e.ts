@@ -181,7 +181,7 @@ test('a pass that is too low: never the altitude offered, and one typed or saved
   await body.selectOption('titan');
   await alt.fill('1000');
   await alt.press('Tab');
-  await expect(low).toHaveText('Too low: 1,000 km alt is inside the atmosphere of Titan, where the flight ends. The lowest safe altitude at Titan is 1,525 km alt.');
+  await expect(low).toHaveText('Too low: 1,000 km alt is inside the atmosphere of Titan, where the flight ends. The lowest safe pass at Titan is 1,525 km alt.');
   await expect(alt).toHaveValue('1000');
   await tool.screenshot({ path: `${SHOTS}/too-low.png` });
   await body.selectOption('moon');
@@ -189,7 +189,7 @@ test('a pass that is too low: never the altitude offered, and one typed or saved
   await expect(alt).toHaveValue('1000');
   await alt.fill('20');
   await alt.press('Tab');
-  await expect(low).toContainText('the lowest safe altitude at Moon is 35 km alt, and this is 20 km alt');
+  await expect(low).toContainText('the lowest safe pass at Moon is 35 km alt, and this is 20 km alt');
 
   // A pass remembered from an older plan, too.
   await page.evaluate(() => {

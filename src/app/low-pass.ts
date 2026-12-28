@@ -14,7 +14,7 @@ export function lowPassText(id: string, altitude: number): string | null {
   if (!(altitude < least)) return null;
   const name = BODIES.find((b) => b.id === id)?.name ?? id;
   const air = ATMOSPHERE_HEIGHT[id] ?? 0;
-  const lowest = `The lowest safe altitude at ${name} is ${fromSurface(least, id)}.`;
+  const lowest = `The lowest safe pass at ${name} is ${fromSurface(least, id)}.`;
   if (altitude <= 0) return `Too low: ${fromSurface(altitude, id)} is at or below the surface of ${name}. ${lowest}`;
   return air > 0 && altitude <= air ? `Too low: ${fromSurface(altitude, id)} is inside the atmosphere of ${name}, where the flight ends. ${lowest}` : `Too low: ${lowest.replace(/^The/, 'the').replace(/\.$/, '')}, and this is ${fromSurface(altitude, id)}.`;
 }
