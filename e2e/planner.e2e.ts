@@ -1110,6 +1110,7 @@ test('flyby chain: Where next? takes the map\'s place, reads out the next orbit,
     root.querySelector<HTMLElement>('button[title="Undo the last change to the chain"]')!.click();
     for (const init of [{ key: 'ArrowLeft', shiftKey: true }, { key: 'Enter' }]) root.querySelector('.pl-where-pic')!.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }));
   });
+  await plotsReady(pl);
   await expect(pl.locator('.pl-map-leg')).toHaveCount(2);
   await expect(pl.locator('.pl-stop')).toHaveCount(3);
   await expect(pl.locator('input[aria-label="Stop 3 date"]')).toHaveValue('2027-08-29');
