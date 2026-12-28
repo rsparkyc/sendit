@@ -205,7 +205,8 @@ describe.skipIf(!engine)('with the core: its ephemeris, its spheres, its flights
     };
     return { fixed: (d: number) => worst(through, false, d), turning: (d: number) => worst(through, true, d), steady: (d: number) => worst(steady, true, d) };
   };
-  // (On day 5, apart at worst: 200x210 km at 28.4°, 7,004 km fixed, 5,319 km turning through one state, 95 km through its average.)
+  // (On day 5 in physics model 6, apart at worst: 200x210 km at 28.4°, 7,012 km fixed, 5,328 km turning through one state, 104 km
+  // through its average; 400 km at 51.6°, the README's figures, 2,743, 1,369 and 50 km.)
   it('a real flight keeps to the drifting orbit, and leaves the fixed one', () => {
     for (const [a, b, i] of [[200, 210, 28.4], [400, 400, 51.6], [700, 700, 98.19], [600, 39750, 63.4]] as const) {
       const f = fly(a, b, i);
