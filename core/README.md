@@ -528,7 +528,7 @@ fallback, then core only).
   microseconds. Four million step records overflowed WebAssembly's 2 GB for one
   allocation, a panic (#331). The replay is not cut short (that would be a scored
   result): such a plan ends at its step limit, and only its samples for drawing are
-  thinned to 2,000,000. The corrected plan is re-flown with the scoring replay
+  thinned, to 2,000,000, once they would pass 16.8 million (where they overflowed too). The corrected plan is re-flown with the scoring replay
   (`engine_replay_full`; mission id "-" replays with no options).
 - **A trap** (a panic, memory running out; `src/app/core-trap.ts`) ends only that
   instance, not the worker: `CoreEngine.recover` makes a new one from the module and

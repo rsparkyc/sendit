@@ -31,9 +31,12 @@ pub fn replay_options_for(d: &MissionData, mission_id: &str, state0: &[f64]) -> 
     }
 }
 
-/// Samples a replay keeps for drawing. A flight with more (a burn whose frame chatters takes the replay's 2,000,000 steps,
-/// `Recorder`) has them thinned: kept whole they pass the 2 GB one allocation can have in WebAssembly, a panic (#331).
-const MAX_SAMPLES: usize = 2_000_000;
+/// The most samples a replay can hold: a vector grows by doubling, and past 1 GiB the next one would pass the 2 GB that one
+/// allocation can have in WebAssembly, a panic (#331). Below this no sample is ever left out (the frozen answers have them).
+const FULL_SAMPLES: usize = (1 << 30) / (8 * STRIDE);
+/// A flight that would have more (a burn whose frame chatters takes all of the replay's 2,000,000 steps, `propagate_recorded`)
+/// keeps at most this many from there on: plenty to draw it.
+const THINNED_SAMPLES: usize = 2_000_000;
 
 /// Drop every second sample after the first `head`.
 fn halve(out: &mut Vec<f64>, head: usize) {
@@ -83,6 +86,7 @@ pub fn replay_with_snapshots(plan: &Plan, world: &mut MissionWorld<'_>, opts: &R
     let snaps = std::cell::RefCell::new(Vec::<Snapshot>::new());
     let out = std::cell::RefCell::new(Vec::<f64>::new());
     let last = std::cell::Cell::new(f64::NEG_INFINITY);
+    let most = std::cell::Cell::new(FULL_SAMPLES);
     let result = {
         let mut on_start = |t: f64, y: &[f64]| {
             let mut l = last.get();
@@ -100,6 +104,16 @@ pub fn replay_with_snapshots(plan: &Plan, world: &mut MissionWorld<'_>, opts: &R
                     snaps.borrow_mut().push(s);
                 }
             }
+            // Room for this step's samples and the flight's end.
+            if out.borrow().len() + (per_step as usize + 1) * STRIDE > most.get() * STRIDE {
+                let mut out = out.borrow_mut();
+                most.set(THINNED_SAMPLES);
+                while out.len() > THINNED_SAMPLES / 2 * STRIDE {
+                    // (Whole up to the first step's end: the caller reads the step size there.)
+                    halve(&mut out, 1 + per_step as usize);
+                }
+                out.shrink_to(THINNED_SAMPLES * STRIDE);
+            }
             for i in 1..=per_step {
                 let ti = if i == per_step { t } else { t_prev + ((t - t_prev) * i as f64) / ps };
                 // (Fails where a burn's frame is undefined inside the step: nothing to draw there, and the replay finds it itself.)
@@ -109,11 +123,6 @@ pub fn replay_with_snapshots(plan: &Plan, world: &mut MissionWorld<'_>, opts: &R
                 let mut l = last.get();
                 push(&mut out.borrow_mut(), &mut l, ti, &tmp);
                 last.set(l);
-            }
-            let mut out = out.borrow_mut();
-            if out.len() >= MAX_SAMPLES * STRIDE {
-                // (Whole up to the first step's end: the caller reads the step size there.)
-                halve(&mut out, 1 + per_step as usize);
             }
         };
         replay(plan, world, opts, Some(&mut on_start), Some(&mut on_step))
@@ -275,8 +284,8 @@ impl Preview {
 const STALL_STEPS: u64 = 20_000;
 /// ... within this much flight, s. Steps of the closest passes and lowest orbits are seconds long.
 const STALL_SPAN: f64 = 200.0;
-/// The most steps of one such propagation (ten years of a low Earth orbit): its records then take half a gigabyte.
-const MAX_RECORDED: u64 = 1_000_000;
+/// The most steps of one such propagation: as many as have records in 1 GiB, past which they overflowed (FULL_SAMPLES).
+const MAX_RECORDED: u64 = 2_000_000;
 /// Times flown, s from J2000: further than any plan reaches (plan.rs limits: 200 years, and 40 flown).
 const MAX_TIME: f64 = 250.0 * 365.25 * 86400.0;
 
