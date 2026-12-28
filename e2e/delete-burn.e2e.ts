@@ -5,6 +5,7 @@
  */
 import { expect, test, type Page } from './test';
 import { settled } from './flight';
+import { holdResults, installHold, releaseResults } from './hold-results';
 import { frames } from './view';
 
 const BASE = 'http://localhost:4173';
@@ -14,20 +15,7 @@ test.use({ viewport: { width: 1440, height: 900 }, windows: ['burn'] });
 
 /** The burns are prograde ones from the sandbox's low orbit, at these mission times. */
 async function open(page: Page, burns: readonly (readonly [number, number])[]): Promise<void> {
-  await page.addInitScript(() => {
-    // Hold the replay worker's results while __hold.on, and give them all in order on release.
-    const hold = { on: false, waiting: [] as (() => void)[], release() { this.on = false; for (const f of this.waiting.splice(0)) f(); } };
-    (window as any).__hold = hold;
-    const setter = Object.getOwnPropertyDescriptor(Worker.prototype, 'onmessage')!.set!;
-    window.Worker = class extends Worker {
-      set onmessage(f: (e: MessageEvent) => void) {
-        setter.call(this, (e: MessageEvent) => {
-          if (hold.on && e.data?.type === 'result' && 'preview' in e.data) hold.waiting.push(() => f(e));
-          else f(e);
-        });
-      }
-    };
-  });
+  await installHold(page);
   await page.goto(`${BASE}/`);
   await page.evaluate(() => localStorage.clear());
   await page.goto(`${BASE}/`);
@@ -92,14 +80,13 @@ const timelineMarks = (page: Page): Promise<{ count: number; foreign: number[] }
   return { count: marked.length, foreign: marked.filter((t) => !own.has(t)) };
 });
 
-const release = (page: Page) => page.evaluate(() => (window as any).__hold.release());
 const seen = (page: Page): Promise<boolean[]> => page.evaluate(() => (window as any).__seen);
 
 test('a deleted departure burn takes its flight with it at once; undo brings it back', async ({ page }) => {
   await open(page, [[4000, 3300]]);
   const before = await samplesOf(page);
   await page.waitForFunction(() => (window as any).sendit.band() !== null, null, { timeout: 60_000 });
-  await page.evaluate(() => { (window as any).__hold.on = true; });
+  await holdResults(page);
   const now = await click(page, 0, /^Delete burn 1$/);
   expect(now).toMatchObject({ current: true, burns: 0, status: 'running' });
   await frames(page);
@@ -107,7 +94,7 @@ test('a deleted departure burn takes its flight with it at once; undo brings it 
   expect(await page.evaluate(() => (window as any).sendit.band())).toBeNull();
   expect((await samplesOf(page)).length).toBe(now.samples.length);
   expect((await timelineMarks(page)).foreign).toEqual([]);
-  await release(page);
+  await releaseResults(page);
   await settled(page);
   await frames(page);
   // The timeline's marks are the new flight's too.
@@ -135,7 +122,7 @@ test('a replay of the old plan still out when the burn is deleted is never drawn
   await page.waitForFunction(() => (window as any).__hold.waiting.length > 0);
   const now = await click(page, 0, /^Delete burn 1$/);
   expect(now).toMatchObject({ current: true, burns: 0 });
-  await release(page);
+  await releaseResults(page);
   await settled(page);
   expect(apart(now.samples, await samplesOf(page))).toBeLessThan(1000);
   expect(await seen(page)).not.toContain(false);
@@ -143,13 +130,13 @@ test('a replay of the old plan still out when the burn is deleted is never drawn
 
 test('a disabled second burn leaves the flight through the first one', async ({ page }) => {
   await open(page, [[4000, 1500], [40_000, 1500]]);
-  await page.evaluate(() => { (window as any).__hold.on = true; });
+  await holdResults(page);
   const now = await click(page, 1, /^Disable burn 2$/);
   expect(now).toMatchObject({ current: true, burns: 1, status: 'running' });
   const [first, second] = [4000, 40_000].map((t) => t + now.samples[0][0]);
   expect(now.samples.at(-1)![0]).toBeGreaterThan(first + 1000);
   expect(now.samples.at(-1)![0]).toBeLessThan(second);
-  await release(page);
+  await releaseResults(page);
   await settled(page);
   expect(apart(now.samples, await samplesOf(page))).toBeLessThan(1000);
   expect(await seen(page)).not.toContain(false);
