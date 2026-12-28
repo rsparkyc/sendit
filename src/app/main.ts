@@ -91,6 +91,7 @@ import { anchorRuns, anchorSegments, bodyPath, boundOf, coneFill, CONE_FILL_RING
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
+import { EphemerisGaps } from './ephemeris-gaps';
 import { PlannerWindow } from './planner-ui';
 import { ReplayClient } from './replay-client';
 import { joinShown, plansPart, validPart } from './replay-trim';
@@ -701,7 +702,7 @@ const targetReader = new TargetReader({
   craft: (t, out) => !!trajectory && stateAt(trajectory, t, out),
   bodies: (t, which, p, v) => eph.evaluateBodies(t, which, p, v),
   dominant: (tm) => dominantBody(tm),
-  crossings: () => ({ list: crossings, of: crossingTarget, gaps: crossingGaps }),
+  crossings: () => ({ list: crossings, of: crossingTarget, gaps: crossingGaps.any }),
   passes: (target) => (virtual.dragging ? null : passFinder.read(target)), // (looked for once it is let go)
 });
 function setTarget(id: string): void {
@@ -1850,6 +1851,8 @@ let trajectoryDirty = false;
 let trajectoryCoverage = -1;
 let trajectoryClipped = false;
 let trajectoryPathCache: FramePath | null = null;
+/** Ephemeris that was missing where the line's bright stretches (drawTrajectory) and the events and markers (rebuildMarkers) needed it. */
+let lineGaps = new EphemerisGaps(eph), markerGaps = new EphemerisGaps(eph);
 /** What a path was made from: the flight (null: only part of one is left, see cutTrajectory) and its plan, the frame, the plan's epoch (the frames' poles) and the ephemeris there was. */
 interface PathSource { trajectory: Trajectory | null; plan: MissionPlan; frame: FrameSpec; epoch: number; coverage: number }
 /** What trajectoryPathCache was made from. */
@@ -2042,6 +2045,8 @@ function clearTrajectory(): void {
   markers = [];
   apsides = [];
   apsisMarkers = [];
+  lineGaps = new EphemerisGaps(eph);
+  markerGaps = new EphemerisGaps(eph);
 }
 
 /** Rebuild the trajectory, burn arcs and markers in the current frame: at once, or (pathJob) over the next frames if that takes past `deadline`. */
@@ -2134,6 +2139,10 @@ function drawTrajectory(frame: FrameSpec, path: FramePath): void {
   const firing = cutShown(s);
   const k = firing?.k ?? s.ahead?.k ?? Infinity;
   const cutoffOf = (i: number) => r.plan.epoch + r.plan.burns[i].start + (r.result.burns[i]?.burnTime ?? r.plan.burns[i].duration);
+  // How much is bright goes by the orbital period after each burn (from the start without one).
+  lineGaps = new EphemerisGaps(eph);
+  lineGaps.look(trajectory.data[0]);
+  r.plan.burns.forEach((_, i) => lineGaps.look(cutoffOf(i)));
   const tBurn = firing ? cutoffOf(firing.k) : k < r.plan.burns.length ? r.plan.epoch + r.plan.burns[k].start : Infinity;
   burnVertex = splitFlight(path.times, -Infinity, tBurn).burn;
   scene.setTrajectory(anchorSegments(path.points.subarray(0, 3 * burnVertex + 3), UNIT, 256, glow?.data.subarray(0, 3 * burnVertex + 3)));
@@ -2372,11 +2381,9 @@ let crossings: PlaneCrossing[] = [];
 let crossingPos: (Float64Array | null)[] = [];
 let crossingCenter = -1;
 let crossingLabel = '';
-/** The target whose plane they are against (null: the Map window's plane), and whether ephemeris was missing for a part of the flight. */
+/** The target whose plane they are against (null: the Map window's plane), and the ephemeris missing for a part of the flight. */
 let crossingTarget: string | null = null;
-let crossingGaps = false;
-/** coverageVersion when they were begun. */
-let crossingCoverage = -1;
+let crossingGaps = new EphemerisGaps(eph);
 /** Plane normal (ICRF) for the target-plane option at t, or null. */
 let crossingsDirty = true;
 const ROT_N = new Float64Array(9);
@@ -2428,6 +2435,7 @@ function clearCrossings(): void {
   crossings = [];
   crossingPos = [];
   crossingTarget = null;
+  crossingGaps = new EphemerisGaps(eph);
   locksDirty = true;
 }
 /** Of the crossings on the map, keep only those that the plan now shown flies through too (a burn was deleted). */
@@ -2476,14 +2484,13 @@ function computeCrossings(deadline: number): void {
   // The target's plane says something only of an orbit about its center: not within the sphere of another body going round that.
   const others = aim ? BODIES.flatMap((b, i) => { const r = soi.get(b.id); return PARENTS[i] === center && r !== undefined ? [{ i, r }] : []; }) : [];
   for (const x of others) if (!need.includes(x.i)) need.push(x.i);
-  let gaps = false;
-  const coverage = coverageVersion;
+  const gaps = new EphemerisGaps(eph);
   const np = new Float64Array(3 * need.length), nv = new Float64Array(3 * need.length);
   const d = tr.data;
   const sampleAt = (i: number) => {
     const o = i * SAMPLE_STRIDE;
     const t = d[o];
-    if (!eph.evaluateBodies(t, need, np, nv)) { gaps = true; return null; }
+    if (!eph.evaluateBodies(t, need, np, nv)) { gaps.look(t); return null; }
     for (let j = 0; j < need.length; j++) for (let k = 0; k < 3; k++) { bp[3 * need[j] + k] = np[3 * j + k]; bv[3 * need[j] + k] = nv[3 * j + k]; }
     const rel = [d[o + 1] - bp[3 * center], d[o + 2] - bp[3 * center + 1], d[o + 3] - bp[3 * center + 2], d[o + 4] - bv[3 * center], d[o + 5] - bv[3 * center + 1], d[o + 6] - bv[3 * center + 2]];
     if (others.some((x) => Math.hypot(d[o + 1] - bp[3 * x.i], d[o + 2] - bp[3 * x.i + 1], d[o + 3] - bp[3 * x.i + 2]) < x.r)) return null;
@@ -2511,7 +2518,6 @@ function computeCrossings(deadline: number): void {
     crossingLabel = label;
     crossingTarget = aim && aim.target.key;
     crossingGaps = gaps;
-    crossingCoverage = coverage;
     locksDirty = true;
     nodeSummaryCenter = BODIES[center].name;
     listCrossings();
@@ -2996,9 +3002,12 @@ function rebuildMarkers(frame: FrameSpec): void {
   apsisMade.clear();
   apsides = [];
   choice = null;
+  markerGaps = new EphemerisGaps(eph);
   const s = store.get();
   const r = bestEstimate(s);
   if (!r || !trajectory) return;
+  for (const ev of r.result.events) markerGaps.look(ev.t);
+  for (const t of [...r.plan.burns.map((b) => b.start), ...separationsOf(r.plan).map((x) => x.time)]) markerGaps.look(r.plan.epoch + t);
   allListed = listEvents(r.result.events, soi, { failureKinds: failureKinds(), targets: eventTargets(), max: Infinity, dominant: (t) => dominantBody(t - r.plan.epoch) });
   listed = thinEvents(allListed);
   pathsPending = true; // the approached bodies feed the orbit-line auto rule
@@ -3274,6 +3283,22 @@ function glowTick(now: number, t: number): void {
 let renderCount = 0;
 const busyLabel = () => (store.get().paused && camera.settled() ? 'idle when still · ' : '');
 let renderedCoverage = -1;
+/** Chunks often come several at a time: what lacked them is worked out again at most this often, ms (an idle map looks again on its heartbeat). */
+const REFILL_MS = 1000;
+let refilled = -Infinity;
+/** Work out again what had to do without ephemeris that has come since, also while it was being worked out (#128). */
+function refill(now: number): void {
+  if (now - refilled < REFILL_MS) return;
+  const nodes = !crossingWork && crossingGaps.filled(), events = markerGaps.filled(), line = lineGaps.filled();
+  if (!nodes && !events && !line) return;
+  refilled = now;
+  if (nodes) crossingsDirty = true;
+  if (events) {
+    markersDirty = true;
+    store.set({ fmt: (store.get().fmt ?? 0) + 1 }); // the Events list too
+  }
+  if (line) trajectoryDirty = true;
+}
 let pathsPending = true;
 function tick(now: number): void {
   const dtReal = Math.min(0.25, (now - last) / 1000);
@@ -3325,8 +3350,7 @@ function tick(now: number): void {
   }
   viewDirty = false;
   if (coverageVersion !== renderedCoverage) targetKnown();
-  // The target's nodes are looked for again with the ephemeris that has come since, also while they were being worked out.
-  if (crossingTarget && crossingGaps && crossingCoverage !== coverageVersion && !crossingWork) crossingsDirty = true;
+  refill(now);
   renderedCoverage = coverageVersion;
   lastRender = now;
   drewLast = true;
