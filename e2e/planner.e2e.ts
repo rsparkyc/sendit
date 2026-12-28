@@ -6,6 +6,8 @@
  * flyby-chain check; check.html.
  * Timings are printed; screenshots go to test-results/planner/.
  */
+import { passText } from '../src/app/chain-views';
+import type { FlybyReport } from '../src/app/planning-layer';
 import { expect, test, type Locator, type Page } from './test';
 import { closeWindow, openWindow, reveal, toolButton } from './windows';
 
@@ -481,6 +483,46 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   const timing = await page.evaluate(() => (window as any).sendit.planner.chainTiming);
   const stat = (a: number[]) => { const s = [...a].sort((x, y) => x - y); return `${s.length}, median ${s[s.length >> 1]?.toFixed(1)}, max ${s[s.length - 1]?.toFixed(1)} ms`; };
   console.log(`chain plots: frames ${stat(timing.frames)}; change to all plots drawn ${stat(timing.settled)}`);
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: no verdict or number of a flyby changes the height of a row, in any layout or font', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await fresh(page);
+  await toolButton(page, 'planner').click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  await pl.getByRole('button', { name: 'Add Mars to the end of the chain' }).click();
+  await plotsReady(pl);
+  const R = 71_492e3, minRadius = R + 200e3;
+  const pass = (alt: number, burn: number, vInf: number, turnAngle: number) =>
+    passText({ body: 'jupiter', radius: R, minRadius, rpPowered: R + alt, periapsisDv: burn, mismatch: -3 * burn, vInfInMag: vInf, vInfOutMag: 1.1 * vInf, turnAngle } as FlybyReport, 1.27e17);
+  const passes = [pass(9e6, 0, 5e3, 0.5), pass(9e6, 12_345, 25e3, 1.5), pass(1.23e9, 345, 5e3, 0.01), pass(1e3, 5, 5e3, 1), pass(100e3, 25_845, 29.9e3, 2.5), pass(-71_000e3, 12_345, 29.9e3, 3)];
+  (['a free (ballistic) flyby', 'burn of 12,345 m/s', 'burn of 345 m/s', 'Too low', 'Too low', 'below the surface'] as const).forEach((said, i) => expect(passes[i].text.replace(/<i .*?<\/i>/g, '')).toContain(said));
+  // Whether a text wraps depends on the exact width of the font, which differs between systems: this one's, a little and a lot wider.
+  for (const font of ['letter-spacing: 0', 'letter-spacing: 0.1px', 'letter-spacing: 0.3px', 'letter-spacing: 0.7px', 'font-family: Verdana, "DejaVu Sans"']) {
+    await page.addStyleTag({ content: `.planner * { ${font} !important; }` });
+    for (const width of [400, 440, 520, 689, 720, 800, 910, 984, 1100, 1387]) {
+      await pl.evaluate((e, w) => { Object.assign(e.style, { left: '8px', top: '40px', width: `${w}px`, height: '865px' }); }, width);
+      for (const open of [false, true]) {
+        const heights = await pl.evaluate(async (root, { passes, open }) => {
+          const cards = [...root.querySelectorAll('.pl-flyby-card')];
+          for (const c of cards) c.querySelector('details')!.open = open;
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          return passes.map((p) => {
+            for (const c of cards) {
+              const text = c.querySelector('.pl-pass-text')!;
+              text.innerHTML = text.querySelector('.pl-pass-name')!.outerHTML + p.text;
+              c.querySelector('.pl-kv')!.innerHTML = p.numbers;
+              c.querySelector('.ui-fold-note')!.textContent = p.note;
+            }
+            return [...root.querySelectorAll<HTMLElement>('.pl-legplot-card, .pl-flyby-card .pl-pass-text, .pl-flyby-card .ui-fold')].map((e) => e.offsetHeight);
+          });
+        }, { passes, open });
+        for (const h of heights) expect(h, `${width} px wide, numbers ${open ? 'open' : 'closed'}, ${font}`).toEqual(heights[0]);
+      }
+    }
+  }
   expect(errors).toEqual([]);
 });
 
