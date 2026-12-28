@@ -53,7 +53,7 @@ export interface DateSearch {
 
 export interface DateSearchResult {
   times: number[];
-  /** The legs as searched: only crank angles can differ from those given. */
+  /** The legs as searched: only crank angles can differ from those given (-pi to pi, as they are set). */
   legs: LegSpec[];
   result: ChainResult;
   /** Every leg has a solution and every flyby is high enough. */
@@ -94,19 +94,20 @@ const LOW = 40e3;
 /** With v-infinity asked for that counts so many times more: no miss is made up for by going too low. */
 const LOW_AIMED = 6;
 /** Departures are looked at in stretches of this many days, and from each the best few are made exact. */
-const STRETCH = 120 * DAY;
-const PER_STRETCH = 12;
+const STRETCH = 60 * DAY;
+const PER_STRETCH = 8;
 /** Two picks of a stretch differ by so much in one variable at least (days, or tenths of a radian of crank). */
 const PICKS_APART = 12;
-/** Crank angles tried for a return, besides the one set. */
+/** Crank angles tried for a return, besides the one set; and for each of several returns in a row, where all pairs are tried. */
 const CRANKS = 12;
+const CRANKS_EACH = 6;
 /**
  * The rounds in which the picks are made exact: how many go in (all; then the best, no two within `SAME` of each other), the
  * first steps, days, and how many evaluations each may take.
  */
 const ROUNDS = [
-  { best: Infinity, size: 8, evaluations: 120 },
-  { best: 24, size: 6, evaluations: 400 },
+  { best: Infinity, size: 8, evaluations: 100 },
+  { best: 30, size: 6, evaluations: 300 },
   { best: 6, size: 3, evaluations: 3000 },
 ] as const;
 const SAME = 2;
@@ -223,10 +224,11 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
     const last = dep.reduce((a, b) => Math.max(a, b), -Infinity);
     const arr = grid(first + short, Math.min(latest, last + long), step[i + 1]);
     // The returns after it: when each ends, for each date the leg arrives; and the cranks to try.
+    const cranks = returns.length > 1 ? CRANKS_EACH : CRANKS;
     const angles = returns.map((r) => {
       const now = legs[r].crank ?? 0;
       if (legs[r].resonance === 'half') return search.cranks ? [now, now >= 0 ? -1 : 1] : [now];
-      return search.cranks ? [now, ...Array.from({ length: CRANKS }, (_, j) => -Math.PI + (TAU * (j + 1)) / CRANKS).filter((c) => Math.abs(c - now) > 1e-6)] : [now];
+      return search.cranks ? [now, ...Array.from({ length: cranks }, (_, j) => -Math.PI + (TAU * (j + 1)) / cranks).filter((c) => Math.abs(c - now) > 1e-6)] : [now];
     });
     const ends = arr.map((t) => {
       const out = [t];
@@ -466,9 +468,11 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
     found = [...into.map((s) => polish(s, round.size, round.evaluations)), ...found.filter((s) => !into.includes(s))].sort((a, b) => a.c - b.c);
   }
   found = found.slice(0, ROUNDS[1].best);
+  /** (Crank angles go round freely while they are searched: here they come back to -180 to 180 degrees.) */
   const answer = (c: { times: number[]; legs: LegSpec[] }): DateSearchResult => {
-    const result = evaluateChain(ephem, bodies, seq, c.times, { ...opts, legs: c.legs });
-    return { times: result.times, legs: c.legs, result, flyable: flyable(result), evaluations };
+    const mine = c.legs.map((l) => (l.crank !== undefined && Math.abs(l.crank) > Math.PI ? { ...l, crank: l.crank - TAU * Math.round(l.crank / TAU) } : l));
+    const result = evaluateChain(ephem, bodies, seq, c.times, { ...opts, legs: mine });
+    return { times: result.times, legs: mine, result, flyable: flyable(result), evaluations };
   };
   const score = (a: DateSearchResult) => (a.flyable ? 0 : 1e9) + cost(a.result);
   const best = found.filter((s) => Number.isFinite(s.c)).map((s) => answer(build(s.x, s.legs)));

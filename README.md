@@ -745,8 +745,10 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 
   - "Search dates" (`src/planning/chain-search.ts`, in the planner worker) looks at every departure within so many years of the one there is (2; 0.1 to 10), in even
     steps of 2.5 to 16 days by the planet, and at flight times from a third of a leg's Hohmann time to two years or more beyond it, whatever the range. A chain's cost is a sum over legs and over
-    pairs of legs that meet, so the best way on from every leg is found once, from the last leg back (dynamic programming), and the best few of each
-    four months of departures are then made exact with `evaluateChain`. The crank angle of a resonant return is searched along with the dates.
+    pairs of legs that meet, so the best way on from every leg is found once, from the last leg back (dynamic programming), and the best eight of each
+    two months of departures are then made exact with `evaluateChain`: a little for all, more for the best 30, and all the way for the best 6. All the way means that the local search
+    (Nelder-Mead) is begun again from where it stops until that gains nothing: where a burn is nearly nothing or a pass is just high enough the cost has a crease, against which it stops early.
+    The crank angle of a resonant return is searched along with the dates (-180° to 180°).
     A wider range looks at all a narrower one does, and the chain there is counts too, so neither widening nor pressing again ends worse (in these trials not once). Pressed
     again it looks around the same date as before. In a mission with a time limit the last arrival is within it. When nothing within the range has every flyby high enough it looks twice as far, once;
     and if there is nothing there either, it says which pass is too low and what to try, and leaves the dates alone.
