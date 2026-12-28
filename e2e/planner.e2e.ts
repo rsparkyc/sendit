@@ -1502,13 +1502,25 @@ test('flyby chain: Use this chain flies Earth, Venus, Earth, 2:1 return and Jupi
   test.setTimeout(600_000);
   await page.setViewportSize({ width: 1440, height: 950 });
   await fresh(page);
+  await (await reveal(page, 'select.vehicle-preset')).selectOption('falcon-9');
+  await settled(page);
+  const falcon = await page.evaluate(() => {
+    const w = (window as any).sendit;
+    w.editor.setSpacecraft({ wetMass: 2000, dryMass: 900, engines: [{ thrust: 400, isp: 320 }] });
+    return w.store.get().plan.lowerStages;
+  });
+  expect(falcon).toHaveLength(2);
   await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
   await pl.getByRole('tab', { name: 'Flyby chain' }).click();
   await pl.evaluate((e) => { Object.assign(e.style, { left: '8px', top: '40px', width: '1310px', height: '865px' }); });
   await pl.getByRole('button', { name: 'Add Jupiter to the end of the chain' }).click();
-  for (const [i, d] of ['2026-09-09', '2027-02-24', '2027-12-30', '2030-09-28'].entries()) await setDay(pl, `Stop ${i + 1} date`, d);
+  const dates = async (days: [number, string][]) => { for (const [i, d] of days) await setDay(pl, `Stop ${i} date`, d); };
+  await dates([[4, '2032-09-21'], [3, '2027-12-30'], [2, '2027-02-24'], [1, '2026-09-09']]);
   await pl.locator('select[title="At the last stop"]').selectOption('ellipse');
+  const apoapsis = pl.locator('.pl-capture input').nth(1);
+  await apoapsis.fill('5000000');
+  await apoapsis.press('Enter');
   await plotsReady(pl);
   // The white 2:1 dot at the second pass, the Earth.
   await pl.getByRole('button', { name: /^Where next/ }).click();
@@ -1517,7 +1529,7 @@ test('flyby chain: Use this chain flies Earth, Venus, Earth, 2:1 return and Jupi
   await page.mouse.click(mark.x + mark.width / 2, mark.y + mark.height / 2);
   await expect(pl.locator('.pl-stop')).toHaveCount(5);
   await expect(pl.locator('select[title="Leg 3 resonance"]')).toHaveValue('2:1');
-  await setDay(pl, 'Stop 5 date', '2032-09-21');
+  await dates([[5, '2032-09-21'], [3, '2027-12-30'], [2, '2027-02-24'], [1, '2026-09-09']]);
   await pl.getByRole('button', { name: /^Search dates/ }).click();
   await expect(pl.locator('.pl-chain-status')).toContainText('evaluations', { timeout: 120_000 });
   await plotsReady(pl);
@@ -1525,15 +1537,8 @@ test('flyby chain: Use this chain flies Earth, Venus, Earth, 2:1 return and Jupi
   // The sandbox's launch day is not the chain's: the report's T+ counts from the flight worked out.
   const use = pl.getByRole('button', { name: /^Use this chain/ });
   const out = pl.locator('.pl-apply-out');
-  const fly = async (vehicle: string) => {
-    await page.evaluate((v) => {
-      const w = (window as any).sendit;
-      const probe = { wetMass: 2000, dryMass: 900, engines: [{ thrust: 400, isp: 320 }] };
-      w.editor.setSpacecraft(probe);
-      const sel = document.querySelector<HTMLSelectElement>('select.vehicle-preset')!;
-      sel.value = v;
-      sel.dispatchEvent(new Event('change'));
-    }, vehicle);
+  const fly = async (vehicle: string, stages: unknown) => {
+    await page.evaluate((l) => (window as any).sendit.editor.setStages(l), stages);
     await settled(page);
     await use.click();
     await expect(out).toHaveAttribute('data-state', /done|failed|canceled/, { timeout: 300_000 });
@@ -1541,11 +1546,11 @@ test('flyby chain: Use this chain flies Earth, Venus, Earth, 2:1 return and Jupi
     await out.scrollIntoViewIfNeeded();
   };
   // The probe alone cannot leave: it is told what can.
-  await fly('@none');
+  await fly('the probe alone', null);
   await expect(out).toHaveAttribute('data-state', 'failed');
   await expect(out.locator('.pl-short')).toContainText(/The departure takes [\d,]+ m\/s, and the spacecraft has 2,506 m\/s\. To fly it, choose the vehicle preset Falcon 9/);
   await page.screenshot({ path: `${SHOTS}/8c-use-short.png` });
-  await fly('falcon-9');
+  await fly('Falcon 9', falcon);
   await expect(out).toHaveAttribute('data-state', 'done');
   await expect(out.locator('tr[data-ok="true"]')).toHaveCount(5);
   await expect(out.locator('.pl-by-stage')).toContainText(/upper stage: burn #1.*It is dropped a day later\. Spacecraft: burns #2 to #5/);
