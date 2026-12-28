@@ -67,8 +67,6 @@ export interface System {
   /** Units to show distances from the center and flight times in. */
   distance: Scale;
   time: Scale;
-  /** Distances from the center a map or a plot has to cover, m: a good margin inside the innermost and beyond the outermost. */
-  reach: [number, number];
 }
 
 /** A pass is judged at this part of the member's own speed about the center: a usual v-infinity on a tour. */
@@ -148,13 +146,12 @@ function describe(bodies: readonly PlanningBody[], id: string): System {
   const tick = TICKS.reduce((a, b) => (b <= most ? b : a));
   const fast = (m: SystemMember) => Math.sqrt(c.gm / m.a);
   const speed = first ? round125(Math.sqrt(fast(first) * fast(last)) / PLANET_SPEED) : 1;
-  const [inner, outer] = members.length ? [members[0], members[members.length - 1]].map((m) => m.a) : [AU, AU];
+  const outer = members[members.length - 1]?.a ?? AU;
   return {
     center: { id: c.id, name: c.displayName ?? c.name, gm: c.gm, radius: c.referenceRadius },
     root: c.id === root, noun: c.id === root ? 'planet' : 'moon', members, tick, speed, pole,
     distance: outer >= 0.1 * AU ? { unit: 'AU', size: AU, digits: 2 } : { unit: 'thousand km', size: 1e6, digits: outer < 1e8 ? 1 : 0 },
     time: tick >= DAY ? { unit: 'd', size: DAY, digits: 0 } : tick >= HOUR ? { unit: 'd', size: DAY, digits: 1 } : { unit: 'h', size: HOUR, digits: 0 },
-    reach: [inner / 2, outer * 1.3],
   };
 }
 
