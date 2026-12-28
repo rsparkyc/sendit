@@ -4,7 +4,7 @@ import { J2000_BODIES } from '../src/physics/solar-system';
 import { findBody, utcToTdb } from '../src/planning/bodies';
 import { evaluateChain } from '../src/planning/flyby';
 import { cross, keplerPropagate, norm, type Vec3 } from '../src/planning/kepler';
-import { arrivalLeast, circular, crossings, curve, meetingAt, onePass, orbitAt, orbitPeriod, orbitThrough, passesNeeded, resonancePumps } from '../src/planning/tisserand';
+import { arrivalLeast, circular, curve, meetingAt, onePass, orbitAt, orbitMeeting, orbitPeriod, orbitThrough, passesNeeded, pumpAt, resonancePumps, vInfAt } from '../src/planning/tisserand';
 import { realEphemeris } from './helpers/real-world';
 
 const DAY = 86400;
@@ -85,9 +85,7 @@ describe('Tisserand graph, against values worked out apart from it', () => {
 
   it('where two planets\' curves cross, the orbit meets both at their v∞', () => {
     // The Hohmann orbit is where they touch; a little faster at both, they cross.
-    const found = crossings(circular(VENUS, MU), 6.5e3, 0, MERCURY, 7.5e3, MU);
-    expect(found).toHaveLength(1);
-    const { rp, ra } = found[0];
+    const { rp, ra } = orbitMeeting(VENUS, 6.5e3, MERCURY, 7.5e3, MU)!;
     // Speeds from energy and angular momentum there, apart from the module.
     const [a, h] = [(rp + ra) / 2, Math.sqrt((2 * MU * rp * ra) / (rp + ra))];
     for (const [d, w] of [[VENUS, 6.5e3], [MERCURY, 7.5e3]]) {
@@ -95,7 +93,16 @@ describe('Tisserand graph, against values worked out apart from it', () => {
       const along2 = MU * (2 / d - 1 / a) - across * across;
       expect(Math.sqrt(along2 + (across - Math.sqrt(MU / d)) ** 2)).toBeCloseTo(w, 0);
     }
-    expect(crossings(circular(VENUS, MU), 3e3, 0, MERCURY, 7e3, MU)).toEqual([]);
+    expect(orbitMeeting(MERCURY, 7.5e3, VENUS, 6.5e3, MU)!.rp / rp).toBeCloseTo(1, 9);
+    expect(orbitMeeting(VENUS, 3e3, MERCURY, 7e3, MU)).toBeNull();
+  });
+
+  it('v∞ at a planet from the orbit alone is that of the line the orbit is on, and so is its direction', () => {
+    for (const w of [3e3, 6e3, 9e3]) for (const o of curve(circular(VENUS, MU), w, 0, MU, 0.2, 3, 7)) {
+      expect(vInfAt(o, VENUS, MU)! / w).toBeCloseTo(1, 6);
+      expect(pumpAt(o, VENUS, MU)).toBeCloseTo(o.pump, 5);
+    }
+    expect(vInfAt({ rp: 0.8 * AU, ra: AU }, VENUS, MU)).toBeNull();
   });
 
   it('an eccentric planet is slowest to meet where it moves most like the spacecraft', () => {

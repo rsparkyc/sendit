@@ -2,7 +2,7 @@
  * "Suggest routes" in the Flyby chain tab: sequences of planets that could get from the first stop to another planet with
  * a small launch, from a search without dates (planning/routes.ts, in the planner worker). It takes the top-down map's
  * place while it is wanted, as "Where next?" does. A click on a route makes it the chain (chain-editor.ts); whether there
- * are dates for it is what Search dates finds out.
+ * are dates for it is what the search for dates that follows finds out.
  */
 import { el } from './dom';
 import type { Ratio, Route, RoutePlanet, RouteQuery } from './planning-layer';
@@ -47,7 +47,7 @@ export class RouteList {
     this.root = el('div', { className: 'pl-routes', hidden: true },
       el('div', { className: 'pl-routes-head' }, el('label', {}, this.title, this.to), back),
       el('div', { className: 'pl-routes-head' }, el('label', {}, 'Leave at v∞ up to ', this.speed, ' km/s'), this.c3, el('label', {}, 'Flybys up to ', this.flybys)),
-      el('div', { className: 'pl-routes-caveat', textContent: 'Estimates without dates: the planets may not line up. Click a route, then press Search dates. Real dates often need up to 1 km/s more at launch.' }),
+      el('div', { className: 'pl-routes-caveat', textContent: 'Estimates without dates: the planets may not line up. A click makes a route the chain and looks for dates. Real dates often need up to 1 km/s more at launch.' }),
       this.said, this.list);
     this.to.onchange = () => {
       this.picked = this.to.value;

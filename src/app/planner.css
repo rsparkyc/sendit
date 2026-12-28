@@ -155,8 +155,9 @@
 .pl-budget-out { min-width: 5.5em; font-variant-numeric: tabular-nums; color: var(--text); }
 .pl-slider-row { display: flex; gap: var(--sp-2); align-items: center; }
 .pl-range { flex: 1; min-height: 20px; padding: 0; background: none; border: 0; accent-color: var(--text-2); touch-action: none; }
-.pl-chain-sum { font-variant-numeric: tabular-nums; color: var(--text-2); }
-.pl-chain-sum b { font-size: var(--fs-strong); font-weight: 600; color: var(--text); }
+/* (One line of one height, whatever it says: it changes while a dot is dragged.) */
+.pl-chain-sum { height: calc(var(--fs-strong) * 1.6); line-height: calc(var(--fs-strong) * 1.6); font-variant-numeric: tabular-nums; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-chain-sum b { line-height: 1; font-size: var(--fs-strong); font-weight: 600; color: var(--text); }
 .pl-chain-sum b.bad { font-size: inherit; }
 /* (Scrolls by itself: the buttons below it stay in view.) */
 .pl-apply-out { display: grid; align-content: start; gap: 6px; max-height: 150px; overflow: hidden auto; scrollbar-width: thin; }
@@ -214,11 +215,17 @@
 .pl-map-pic > svg { display: block; }
 .pl-map-note { position: absolute; inset: auto 0 var(--sp-2); text-align: center; font-size: var(--fs-small); color: var(--text); }
 /* Where the next pass can go (pass-map.ts), in the map's place, taller and just as wide, so that the results beside it stay as they are: a picture, and under it room for its longest texts. */
-.pl-where-btn { position: absolute; right: 5px; bottom: 5px; }
+.pl-map-btns { position: absolute; right: 5px; bottom: 5px; display: flex; gap: 4px; }
+.pl-map-btns > .ui-btn { white-space: nowrap; }
 .pl-map[hidden], .pl-where[hidden], .pl-routes[hidden] { display: none; }
-.pl-strip.where, .beside .pl-strip.where { flex-basis: clamp(120px, min(52cqh, 100% - 252px), 440px); }
+.pl-strip.where, .beside .pl-strip.where { flex-basis: clamp(120px, min(66cqh, 100% - 170px), 480px); }
+/* Enlarged, it has all there is above the footer. */
+.pl-strip.where.big, .beside .pl-strip.where.big { flex: 1 0 100%; border-bottom: 0; }
+.pl-strip.where.big > .pl-chain-result { display: none; }
+.pl-strip.where.big ~ .pl-scroll { visibility: hidden; }
 .pl-where, .pl-routes { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: thin; background: #0b0f18; }
 .beside :is(.pl-where, .pl-routes) { contain: strict; flex: none; width: calc(clamp(240px, min(35cqh, 100cqw - 712px), 340px) - 1px); border-right: 1px solid var(--edge); }
+.beside .pl-strip.big > .pl-where { flex: 1 1 0; width: auto; border-right: 0; }
 .pl-where-head, .pl-routes-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); padding: 4px 6px; font-size: var(--fs-small); color: var(--text-2); }
 :is(.pl-where-head, .pl-routes-head) > label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 :is(.pl-where-head, .pl-routes-head) > .ui-btn { margin-left: auto; }
@@ -226,11 +233,13 @@
 .pl-where-pic.can { cursor: pointer; }
 .pl-where-svg { position: absolute; inset: 0; }
 .pl-where-svg > svg { display: block; }
-.pl-where-heat { position: absolute; }
 .pl-where-text { flex: none; padding: 2px 6px 4px; font-size: var(--fs-small); line-height: 1.35; font-variant-numeric: tabular-nums; color: var(--text); }
 .pl-where-first, .pl-where-text .pl-room > :first-child > :first-child { font-weight: 600; }
 .pl-where.noted > .pl-where-text { visibility: hidden; }
 .pl-where-caveat { color: var(--text-2); }
+/* The legs that the orbit chosen can be. */
+.pl-where-leg { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 0 6px 6px; font-size: var(--fs-small); }
+.pl-where-leg > .ui-btn { white-space: nowrap; }
 /* Suggested routes (route-list.ts), in the same place. */
 .pl-routes-from { flex: none; white-space: pre; }
 .pl-routes-head > label { white-space: pre; }
@@ -261,6 +270,8 @@
 .pl-root svg .lbl { fill: #cfd6e4; font: 11px var(--mono, monospace); paint-order: stroke; stroke: #0b0f18; stroke-width: 3px; stroke-linejoin: round; }
 .pl-root svg .lbl.leg { fill: #fff; }
 .pl-root svg .lbl.dim { fill: #8b93a5; }
+.pl-root svg .lbl.pl-level { font-size: 10px; }
+.pl-root svg .lbl.faint { opacity: 0.55; }
 .pl-root svg.pl-flyby-svg .lbl { font-size: 8.5px; }
 /* Beside the plot from the default width on, so that a pass is in view while a dot is dragged; the plot makes room for it. */
 @container (min-width: 440px) {

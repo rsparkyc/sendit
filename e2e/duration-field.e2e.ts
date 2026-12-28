@@ -28,7 +28,7 @@ async function fresh(page: Page, mission = 'sandbox'): Promise<void> {
   await settled(page);
 }
 
-const FLIGHT = 'Flight length', DRAWN = 'Time drawn after the last burn', SEARCH = 'Search range';
+const FLIGHT = 'Flight length', DRAWN = 'Time drawn after the last burn';
 const field = (page: Page, name: string): Locator => page.locator(`input[aria-label="${name}"]`);
 const row = (page: Page, name: string): Locator => page.locator('.ui-duration', { has: field(page, name) });
 const said = (page: Page, name: string): Locator => row(page, name).locator('.ui-time-said');
@@ -45,7 +45,6 @@ const shot = async (page: Page, name: string, win: 'length' | 'map' | 'planner')
 const HELD: Record<string, (page: Page) => Promise<number>> = {
   [FLIGHT]: flight,
   [DRAWN]: (page) => page.evaluate(() => JSON.parse(localStorage.getItem('sendit.view.v1') ?? '{}').spanDays * 86400),
-  [SEARCH]: async (page) => Number(/search ± (\d+) days/.exec((await windowOf(page, 'planner').locator('.pl-chain .ui-fold-note').first().textContent())!)![1]) * DAY,
 };
 
 /** The keys that are the same everywhere, with the day picked. */
@@ -112,23 +111,6 @@ test('the same keys in every place a length of time is set', async ({ page }) =>
   await field(page, DRAWN).press('Enter');
   await expect(field(page, DRAWN)).toHaveValue('0d 06h 00m');
   await shot(page, 'map', 'map');
-
-  await openWindow(page, 'planner');
-  await page.getByRole('tab', { name: 'Flyby chain' }).click();
-  await unfold(windowOf(page, 'planner'), 'Budget, colors and search');
-  await expect(field(page, SEARCH)).toHaveValue('± 60d');
-  await sameKeys(page, SEARCH);
-  await shot(page, 'planner', 'planner');
-  await field(page, SEARCH).fill('800');
-  await field(page, SEARCH).press('Enter');
-  await expect(field(page, SEARCH)).toHaveValue('± 730d');
-  await expect(said(page, SEARCH)).toHaveText('730 days is the longest it can be.');
-  await shot(page, 'planner-limit', 'planner');
-  await field(page, SEARCH).fill('15');
-  await field(page, SEARCH).press('Enter');
-  await field(page, SEARCH).press('Shift+ArrowDown');
-  await expect(field(page, SEARCH)).toHaveValue('± 10d');
-  await expect(said(page, SEARCH)).toHaveText('10 days is the shortest it can be.');
 });
 
 test('the flight’s length: what is not shown is kept, a held button, a drag and an entry are each one step to undo', async ({ page }) => {

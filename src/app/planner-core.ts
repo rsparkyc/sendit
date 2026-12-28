@@ -28,7 +28,7 @@ import { stageRows } from './vehicle';
 import { BODIES, BODY_DATA, sourcedEphemeris, type Burn } from './physics';
 import type { CoreEngine } from './core-engine';
 import { corePropagator, type CorePropagateStats } from './core-propagate';
-import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyToTarget, optimizeChain, planDeparture, searchRoutes, setPropagator, turnSide, type BPlaneTarget, type ChainResult, type PositionTarget } from './planning-layer';
+import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyable, flyToTarget, optimizeChain, planDeparture, searchChainDates, searchRoutes, setPropagator, turnSide, type BPlaneTarget, type ChainResult, type PositionTarget } from './planning-layer';
 import { bandRuns } from './ahead';
 import { BAND_SIGMAS, aimDistance, aimPoint, cross3, passOdds, passState, periapsisRadius, makeUp } from './pass';
 import { jacobian, minNormStep, newton3, norm3, tryF } from './newton';
@@ -874,6 +874,14 @@ const sidesOf = (r: ChainResult): number[] => r.flybys.map((f) => turnSide(f.vIn
 function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
   const t0 = performance.now();
   const settings = { legs: m.legs, arrivalOrbit: m.arrivalOrbit };
+  if (m.search) {
+    const { from, to } = m.search;
+    // (The page has seen to planet positions from the first departure on; how far they go from there is all there is.)
+    const range = { from: ephem.coveredRange(from)?.tStart ?? from, to: ephem.coveredRange(from)?.tEnd ?? to };
+    const o = searchChainDates(ephem, BODY_DATA, m.seq, { ...m.search, range }, settings);
+    post({ type: 'chain', id: m.id, times: o.times, result: o.result, legs: o.legs, flyable: o.flyable, sides: sidesOf(o.result), evaluations: o.evaluations, ms: performance.now() - t0 });
+    return;
+  }
   let times = m.times;
   let r: ChainResult;
   let evaluations = 1;
@@ -881,7 +889,7 @@ function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
     const w = m.windowDays * DAY;
     const tw = m.tofWindows;
     const windows = tw ? m.times.map((t, i) => (i === 0 ? { start: t - w, end: t + w } : { start: tw[i - 1][0], end: tw[i - 1][1] })) : m.times.map((t) => ({ start: t - w, end: t + w }));
-    const o = optimizeChain(ephem, BODY_DATA, m.seq, { windows, tof: !!tw, cost: opts.chainCost, ...(m.thorough ? { samples: 24000, starts: 40 } : {}) }, settings);
+    const o = optimizeChain(ephem, BODY_DATA, m.seq, { windows, tof: !!tw, cost: opts.chainCost }, settings);
     times = o.times;
     r = o.result;
     evaluations = o.evaluations;
@@ -889,7 +897,7 @@ function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
     r = evaluateChain(ephem, BODY_DATA, m.seq, m.times, settings);
     times = r.times;
   }
-  post({ type: 'chain', id: m.id, times, result: r, sides: sidesOf(r), evaluations, ms: performance.now() - t0 });
+  post({ type: 'chain', id: m.id, times, result: r, flyable: flyable(r), sides: sidesOf(r), evaluations, ms: performance.now() - t0 });
 }
 
 function routes(m: Extract<ToPlanner, { type: 'routes' }>): void {
