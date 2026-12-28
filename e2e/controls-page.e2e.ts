@@ -127,8 +127,8 @@ test('the states are the fields’ own', async ({ page }) => {
     await s.getByRole('button', { name: 'Show' }).first().click();
     const picked = s.getByRole('textbox', { name: 'Picked (example)' });
     await expect(picked).toBeFocused();
-    await expect.poll(() => picked.evaluate((i: HTMLInputElement) => i.selectionEnd! - i.selectionStart!)).toBeGreaterThan(0);
-    expect(await picked.evaluate((i: HTMLInputElement) => i.selectionEnd! - i.selectionStart! < i.value.length)).toBe(true);
+    // A part of the text is marked, not all of it.
+    await expect.poll(() => picked.evaluate((i: HTMLInputElement) => i.selectionEnd! > i.selectionStart! && i.selectionEnd! - i.selectionStart! < i.value.length)).toBe(true);
   }
 });
 
@@ -151,7 +151,7 @@ test('buttons, choices, texts, folds, questions and windows work, and the player
   const seg = item(page, 'Segmented choice');
   await seg.getByRole('button', { name: 'Hide' }).click();
   await expect(seg.locator('.cx-holds b')).toHaveText('Hide');
-  const select = item(page, 'Select').getByRole('combobox', { name: 'Body', exact: true });
+  const select = page.getByRole('combobox', { name: 'Body', exact: true });
   await select.selectOption({ label: 'Mars' });
   await expect(holds(page, select)).toHaveText('Mars');
   const check = item(page, 'Checkbox');
@@ -181,7 +181,7 @@ test('buttons, choices, texts, folds, questions and windows work, and the player
 
   const stage = page.frameLocator('.cx-frame');
   const win = stage.locator('.float-win[data-panel="launch"]');
-  await win.scrollIntoViewIfNeeded();
+  await page.locator('.cx-frame').scrollIntoViewIfNeeded(); // (of a window in it, only the frame would scroll)
   const at = (await win.boundingBox())!;
   await page.mouse.move(at.x + 60, at.y + 14);
   await page.mouse.down();

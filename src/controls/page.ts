@@ -74,7 +74,7 @@ const options = (...names: string[]) => names.map((textContent, k) => el('option
 type Field<F> = { f: F; holds: HTMLElement };
 
 function time(o: Omit<TimeFieldOptions, 'set'> & { refuse?(t: number): string | null }, t = 0, ep = EPOCH): Field<TimeField> {
-  const h = held(o.precision === 'clock' ? 's of the day' : ep ? 's after 2027-01-10 12:58:50 UTC' : 's from J2000 (TDB)');
+  const h = held(o.precision === 'clock' ? 's of the day' : ep ? 's after the start' : 's from J2000 (TDB)');
   const show = (x: number) => {
     f.setValue(x, ep);
     h.set(x);
@@ -120,11 +120,9 @@ function states(make: (label: string, name: string) => Field<AnyField>, wrong: s
     enter?.(f);
     return { caption, body: f.root, holds, tall, ...(enter ? { again: () => enter(f) } : {}) };
   };
-  const off = line('Disabled: just the value', 'Locked');
-  (off.body as HTMLElement).inert = true;
-  off.body.querySelector('input')!.disabled = true;
+  const off: Line = { ...line('Disabled: just the value', 'Locked', (f) => f.setDisabled(true)), again: undefined };
   return [
-    line('In hand: the part picked is the step', 'Picked', undefined),
+    line('In hand: the part picked is the step', 'Picked'),
     line('A step stopped, and why', 'Stopped', (f) => { key(f, 'ArrowDown'); key(f, 'ArrowDown'); }, true),
     line('An entry refused, and why', 'Refused', (f) => {
       f.input.value = wrong;
@@ -181,7 +179,7 @@ function times(): HTMLElement[] {
   const met = time({ label: 'Time', name: 'Burn center', precision: 'tenth', part: 'minute', met: true, mark: GIZMO.time }, 93784.5);
   const day = time({ label: 'Depart', name: 'Departure day', precision: 'day', part: 'day' }, labelTime(calendarToTdb({ year: 2031, month: 5, day: 4, hour: 0, minute: 0, second: 0 }), 'utc'), 0);
   const clock = time({ label: 'Hour', name: 'Local solar time', precision: 'clock', part: 'hour', local: 'Local solar time: at 12:00 the Sun is highest' }, 10.5 * 3600);
-  const mode = held('the clock all times are shown on');
+  const mode = held('the clock in use');
   const sync = () => mode.set(TIME_MODE_LABEL[timeMode()]);
   onTimeMode(sync);
   sync();
