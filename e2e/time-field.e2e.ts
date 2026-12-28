@@ -2,6 +2,7 @@
  * The one control for a point in time (time-field.ts): the same keys do the same in every place it stands, looking at a
  * time or switching the clock never changes it, a burst is one step to undo, and the calendar picks a day.
  */
+import { repeats } from './held';
 import { expect, test, type Locator, type Page } from './test';
 import { closeWindow, openWindow, unfold, windowOf } from './windows';
 
@@ -186,8 +187,9 @@ test('a click picks the part, the clock switches without changing the time, a he
   const [n, t1] = [await undos(page), await time()];
   await r.locator('.ui-step-btn.inc').hover();
   await page.mouse.down();
-  await expect.poll(time, { timeout: 30_000 }).toBeGreaterThan(t1 + 200); // (a slow runner repeats slowly: #273)
+  await repeats(r.locator('.ui-step-btn.inc'), 4);
   await page.mouse.up();
+  expect(await time()).toBeGreaterThan(t1 + 200);
   expect(await undos(page)).toBe(n + 1);
   // The label dragged: a step for every 12 px.
   await page.evaluate(() => (window as any).sendit.editor.sealHistory());

@@ -177,6 +177,7 @@ test.describe('desktop', () => {
     // The flight ends within one turn after the burn: a click on any of many turns a pixel apart could pick another's time.
     await page.evaluate(() => (window as any).sendit.editor.setDuration(3 * 3600));
     await oneNode(page);
+    await flightSettled(page); // the line too: it is made a slice a frame after the replay is there, and until then no point of it can be found (#262)
     await page.evaluate(() => { const w = (window as any).sendit; w.camera.elevation = 1.2; w.camera.setDistance(4e7, true); w.store.set({ focus: w.bodies.indexOf('earth') }); });
     await settle(page);
     // Single click on the trajectory, away from the node: point picked, time cursor there, no node.
@@ -248,6 +249,7 @@ test.describe('desktop', () => {
   test('double click: a body, a node marker, an ambiguous spot (node over the planet) focus the right thing', async ({ page }) => {
     await fresh(page);
     await oneNode(page);
+    await flightSettled(page);
     await allWindows(page, false); // the Moon may be drawn behind one
     const moon = await page.evaluate(() => (window as any).sendit.bodies.indexOf('moon'));
     const earth = await page.evaluate(() => (window as any).sendit.bodies.indexOf('earth'));
@@ -314,6 +316,7 @@ test.describe('desktop', () => {
   test('far side: trajectory points behind the planet are not hit-testable', async ({ page }) => {
     await fresh(page);
     await oneNode(page);
+    await flightSettled(page);
     const earth = await page.evaluate(() => (window as any).sendit.bodies.indexOf('earth'));
     await page.evaluate((e) => { const w = (window as any).sendit; w.store.set({ focus: e }); w.camera.elevation = 0.02; w.camera.setDistance(2.2e7, true); }, earth);
     let hidden: { x: number; y: number; t: number } | null = null;
