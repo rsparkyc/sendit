@@ -748,7 +748,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     pairs of legs that meet, so the best way on from every leg is found once, from the last leg back (dynamic programming), and the best few of each
     four months of departures are then made exact with `evaluateChain`. The crank angle of a resonant return is searched along with the dates.
     A wider range looks at all a narrower one does, and the chain there is counts too, so neither widening nor pressing again ends worse (in these trials not once). Pressed
-    again it looks around the same date as before. When nothing within the range has every flyby high enough it looks twice as far, once;
+    again it looks around the same date as before. In a mission with a time limit the last arrival is within it. When nothing within the range has every flyby high enough it looks twice as far, once;
     and if there is nothing there either, it says which pass is too low and what to try, and leaves the dates alone.
     Over 13 chains and 6 starting dates 2026 to 2033 (the first dates of a new chain can be flown in 12 of 78):
 

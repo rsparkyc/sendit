@@ -471,7 +471,7 @@ export class PlannerWindow {
     const asset = assetChunkRange(this.eph.chunkSpan);
     const from = this.eph.chunkStart(asset.lo), to = this.eph.chunkStart(asset.hi + 1) - 1;
     const start = nowT(s);
-    return [s.now === null && set.x[0] < dayStart(start) - DAY_SLACK ? from : Math.max(from, start), Math.min(to, missionDeadline(missionById(s.missionId)?.def ?? null, s.plan.epoch))];
+    return [s.now === null && set.x[0] < dayStart(start) - DAY_SLACK ? from : Math.max(from, start), Math.min(to, this.deadline())];
   }
 
   private zoomLimits(): PlotLimits {
@@ -838,6 +838,12 @@ export class PlannerWindow {
   /** The chain plots' drawing times, ms (window.sendit, for measuring). */
   get chainTiming(): ChainEditor['timing'] {
     return this.chainUi.timing;
+  }
+
+  /** For ChainEditor: when the mission's time is up. */
+  deadline(): number {
+    const s = this.store.get();
+    return missionDeadline(missionById(s.missionId)?.def ?? null, s.plan.epoch);
   }
 
   /** For ChainEditor: run a chain job in the worker (null when canceled). */

@@ -50,6 +50,15 @@ describe.skipIf(!realEphemeris)('dates for a flyby chain', () => {
     }
   });
 
+  it('end within a time limit, also when the chain begun with does not', () => {
+    const free = search('earth venus mercury', at(2027, 9), 1.5);
+    const until = free.times[2] - 30 * DAY;
+    const r = search('earth venus mercury', at(2027, 9), 1.5, { until, seed: { times: free.times, legs: free.legs } });
+    expect(r.flyable).toBe(true);
+    expect(r.times[2]).toBeLessThanOrEqual(until);
+    expect(r.result.cost).toBeGreaterThanOrEqual(free.result.cost);
+  });
+
   it('count the flight time after a return from its end: Earth, Venus, Venus (3:4), Mercury', () => {
     const legs = [auto, { resonance: { m: 3, n: 4 }, crank: 0 } as LegSpec, auto];
     const r = search('earth venus venus mercury', at(2027, 7), 1, {}, { legs });

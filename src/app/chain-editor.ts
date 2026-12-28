@@ -70,6 +70,8 @@ interface Host {
   /** Look for routes, without dates (null when canceled); t: a time the planner has planet positions for. */
   findRoutes(job: { planets: RoutePlanet[]; query: RouteQuery }, t: number): Promise<Route[] | null>;
   plan(): MissionPlan;
+  /** When the mission's time is up, s TDB (none: Infinity). */
+  deadline(): number;
   setChainSides(sides: ChainSide[]): void;
   useChain(chain: { seq: string[]; times: number[]; result: ChainResult; sides: number[]; capture: CaptureOrbit | null }, out: HTMLElement): Promise<void>;
 }
@@ -371,7 +373,7 @@ export class ChainEditor {
       this.results.root,
       fold('How this works',
         el('div', { className: 'hint', textContent: `Pick the bodies in order (departure, flybys, arrival); drag a stop by its ⠿ handle to move it. Then move the dot in each leg's plot. Up and down changes that leg's flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby's date by making the leg before it longer or shorter. The dashed line marks the same arrival date. The pink line marks free flybys: speed in and out of the flyby are the same, so it needs no burn. Close to the line the dot snaps onto it, to a part of a day, so you can slide along it and choose by altitude or departure cost; the arrow keys go by whole days. The line is about the flyby its leg leaves from (in leg 1, the one it goes to). Where it is faint the flyby would be too low. ${PLOT_HELP} A plot zoomed away from its dot comes back to it when the dot moves. The Zoom buttons under “Budget, colors and search” set all plots at once.` }),
-        el('div', { className: 'hint', textContent: '“Search dates” looks at every departure in the search range, and at flight times from a third of each leg’s Hohmann time to two years or more beyond it, in steps of a few days, and then works out the best exactly. It finds the least burns with every flyby high enough. The crank angle of a resonant return is searched too. When nothing in the range can be flown, or nothing comes near the v∞ asked for on the map, it looks farther once, and says so. It never makes a chain that can be flown worse.' }),
+        el('div', { className: 'hint', textContent: '“Search dates” looks at every departure in the search range, and at flight times from a third of each leg’s Hohmann time to two years or more beyond it, in steps of a few days, and then works out the best exactly. It finds the least burns with every flyby high enough. The crank angle of a resonant return is searched too. When nothing in the range can be flown, or nothing comes near the v∞ asked for on the map, it looks farther once, and says so. In a mission with a time limit the last arrival is within it. It never makes a chain that can be flown worse.' }),
         el('div', { className: 'hint', textContent: '“Where next?” on the map shows every orbit about the Sun as a point: how close to the Sun it comes across, how far out it goes up. Each planet has lines in its color: all orbits on one line meet that planet at the same v∞, the number on it, in km/s. The planets this chain can use are clear, the others faint. Where the lines of two planets cross, one orbit meets both, at those two speeds. Click there, or anywhere else: under the map you choose which leg that orbit is to be, and “Plan this leg” puts it in the chain and looks for the dates that come closest to those speeds. What was asked and what was found are then shown together. The numbered points are the legs of this chain as flown.' }),
         el('div', { className: 'hint', textContent: 'A pass keeps v∞ and turns it, so it can only move the orbit along one line, drawn thick as far as one pass at the lowest safe altitude gets; more passes of the same planet go farther along it. Leaving the first stop, the line is what the launch can give, in any direction. White dots are orbits that come back to that planet (3:4 is 3 of its years, 4 times around for you), where the next pass can take over: click one to add it. Diamonds are the other planets the line reaches, each where it meets that planet slowest; a dark one takes more than one pass. Click one to go there next. All of this takes the planets’ orbits as circles in one plane and knows no dates, so real speeds differ, most at Mercury, whose orbit is stretched and tilted. The search and the plots use the real planets.' }),
         el('div', { className: 'hint', textContent: '“Suggest routes”, also on the map, looks for whole sequences: from the first stop to a planet you choose, with a limit on the departure v∞ and on the number of flybys. It follows the same lines from planet to planet, turning no more at each pass than the lowest safe altitude allows, with planets on circles in one plane. It does know that a planet passed twice must have come around in time, but not where the planets are on any date: a route is a candidate, not a trajectory. The best have a small launch and a slow arrival, take less time, and need fewer planets in the right place. Click one to make it the chain and look for its dates (a chain that would leave before the mission starts is first moved to after its start); if nothing good comes up, move the departure or widen the search range, and search again. In a trial of Earth to Jupiter routes from 2027 to 2037, those by Venus and Earth alone often came close to their estimate; those that also need Mars mostly did not. Tours that need a burn between planets are not found.' }),
@@ -1530,17 +1532,20 @@ export class ChainEditor {
     const job = this.job();
     const { epoch } = this.host.plan();
     const W = years * 365.25 * DAY;
+    // (A chain that ends after the mission's time is up is of no use to it; one that begins after it is looked for from the start.)
+    const until = this.host.deadline();
+    if (around >= until) around = epoch;
     const { from: first, to: last } = this.range;
     const within = (t: number) => Math.max(first, Math.min(last, t));
     // (A chain that leaves after the mission starts is not sent back before it.)
     const from = within(Math.max(around - W, around >= epoch ? epoch : -Infinity));
-    const to = within(around + W);
+    const to = within(Math.min(around + W, until));
     const tof = this.legs.map((_, i) => this.tofs(i));
     const longest = tof.reduce((a, [, hi], i) => {
       const r = this.legs[i].resonance;
       return a + (r ? 1.6 * (r === 'half' ? 0.5 : r.m) * this.periodOf(this.stops[i].id) : hi);
     }, 0);
-    job.search = { from, to, tof, aim: this.asked?.aim ?? null, seed: { times: job.times, legs: job.legs }, cranks: true };
+    job.search = { from, to, tof, ...(until < Infinity ? { until } : {}), aim: this.asked?.aim ?? null, seed: { times: job.times, legs: job.legs }, cranks: true };
     return { job, over: [Math.min(from, job.times[0]), within(Math.max(to + longest, job.times[job.times.length - 1]) + 30 * DAY)] };
   }
 
@@ -1669,7 +1674,8 @@ export class ChainEditor {
   /** The search found nothing that can be flown: which pass is too low, and what to try. */
   private noneText(r: ChainMsg, job: ChainJob): string {
     const low = r.result.ok ? this.lowText(r.result) : '';
-    return `No dates found where every flyby is high enough, leaving ${this.leaving(job)}. ${low ? `At the closest, the pass too low is ${low}.` : 'Some leg had no solution on any of them.'} The dates are left as they were. Try another pass of ${low ? 'that planet (a white dot on “Where next?”)' : 'a planet on the way'}, another order, a wider search range, or Suggest routes.`;
+    const { until } = job.search!;
+    return `No dates found where every flyby is high enough, leaving ${this.leaving(job)}${until === undefined ? '' : ` and arriving by ${fmtDay(until)}, the mission’s time limit`}. ${low ? `At the closest, the pass too low is ${low}.` : 'Some leg had no solution on any of them.'} The dates are left as they were. Try another pass of ${low ? 'that planet (a white dot on “Where next?”)' : 'a planet on the way'}, another order, a wider search range, or Suggest routes.`;
   }
 
   private async useChain(): Promise<void> {

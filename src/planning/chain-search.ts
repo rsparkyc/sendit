@@ -36,9 +36,11 @@ export interface DateSearch {
   tof: readonly (readonly [number, number])[];
   /** Dates there are planet positions for. */
   range: { from: number; to: number };
+  /** Latest arrival at the last stop (a mission's time limit). */
+  until?: number;
   /** Come as close as possible to these speeds, before being cheap. */
   aim?: LegAim | null;
-  /** A chain to begin from as well (its dates and legs): the answer is never worse. */
+  /** A chain to begin from as well (its dates and legs): the answer is never worse. Not used when it ends after `until`. */
   seed?: { times: readonly number[]; legs: readonly LegSpec[] };
   /** Try other crank angles of resonant returns than those set. */
   cranks?: boolean;
@@ -194,7 +196,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
   const all: { ways: Ways; from: Int32Array; dep: number[]; arr: number[]; angles: number[][] }[] = [];
   let dep = grid(search.from, search.to, step[0]);
   if (!dep.length) dep = [(search.from + search.to) / 2];
-  const latest = search.range.to;
+  const latest = Math.min(search.range.to, search.until ?? Infinity);
   let evaluations = 0;
   segments.forEach(({ at: i, returns }, k) => {
     const spec = legs[i];
@@ -442,7 +444,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
   };
   const score = (a: DateSearchResult) => (a.flyable ? 0 : 1e9) + cost(a.result);
   const best = found.filter((s) => Number.isFinite(s.c)).map((s) => answer(build(s.x, s.legs)));
-  if (search.seed) best.push(answer({ times: [...search.seed.times], legs: search.seed.legs.map((l) => ({ ...l })) }));
+  if (search.seed && search.seed.times[n - 1] <= (search.until ?? Infinity)) best.push(answer({ times: [...search.seed.times], legs: search.seed.legs.map((l) => ({ ...l })) }));
   if (!best.length) best.push(answer(build(free.map((_, q) => (q === 0 ? (search.from + search.to) / 2 / DAY : (bounds[q][0] + bounds[q][1]) / 2)), legs)));
   return { ...best.reduce((a, b) => (score(b) < score(a) ? b : a)), evaluations };
 }
