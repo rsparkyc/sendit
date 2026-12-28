@@ -48,7 +48,7 @@ export function shipFor(plan: MissionPlan, needs: Needs): Ship | null {
   return k === last ? { stage: rows[k].name, departure: total - needs.after, after: needs.after } : { stage: rows[k].name, departure: stages[k].dvLeft, after: total };
 }
 
-/** The smallest change of ship that can fly it: a launch vehicle under the same spacecraft, else another spacecraft, else both. Null: none here can. */
+/** The smallest change of ship that can fly it: a launch vehicle under the same spacecraft, else under another one, else another spacecraft alone. Null: none here can. */
 export function remedyFor(plan: MissionPlan, needs: Needs): Remedy | null {
   const { separations: _s, ...bare } = plan;
   void _s;
@@ -61,8 +61,8 @@ export function remedyFor(plan: MissionPlan, needs: Needs): Remedy | null {
   };
   const vehicles = base.start.kind === 'launch' ? VEHICLES.map((v) => ({ name: v.name.replace(/\s*\(.*\)\s*$/, ''), stages: v.stages })) : [];
   for (const v of vehicles) { const r = attempt(v.stages, base.spacecraft, v.name, null); if (r) return r; }
-  for (const c of crafts) { const r = attempt(lower, c.craft, null, c.label); if (r) return r; }
   for (const c of crafts) for (const v of vehicles) { const r = attempt(v.stages, c.craft, v.name, c.label); if (r) return r; }
+  for (const c of crafts) { const r = attempt(lower, c.craft, null, c.label); if (r) return r; }
   return null;
 }
 
