@@ -6,7 +6,7 @@ import { BODIES } from './physics';
 
 const o = { bound: true, ra: 42164e3, rp: 6578e3, incDeg: 28.5, period: 37800, e: 0.73, r: 7000e3, speed: 9800, vr: 12, fpaDeg: 1 };
 const at = (patch = {}): ReadoutSource => ({
-  orbit: { body: 'earth', name: 'Earth', o: { ...o, ...patch }, alt: 0, plane: 'equator', mass: 1200, latLon: null, stage: null } as unknown as OrbitAtCursor,
+  orbit: { body: 'earth', name: 'Earth', o: { ...o, ...patch }, alt: 0, plane: 'equator', mass: 1200, latLon: null, stage: null, over: null } as unknown as OrbitAtCursor,
   s: { focus: 3 }, frame: [], target: null, shownDv: () => null,
 } as unknown as ReadoutSource);
 

@@ -31,6 +31,9 @@ export interface BodyInfo {
   readonly state0: readonly number[];
   /** Spin-axis unit vector (ICRF), if the data has one. */
   readonly pole: readonly number[] | null;
+  /** Its bulge, where the data has one: J2 and the radius it refers to, m. */
+  readonly j2?: number;
+  readonly j2Radius?: number;
 }
 
 export const BODIES: readonly BodyInfo[] = J2000_BODIES.map((b, index) => ({
@@ -43,6 +46,7 @@ export const BODIES: readonly BodyInfo[] = J2000_BODIES.map((b, index) => ({
   refRadius: b.referenceRadius,
   state0: b.state,
   pole: b.pole ?? null,
+  ...(b.j2 && b.j2Radius ? { j2: b.j2, j2Radius: b.j2Radius } : {}),
 }));
 
 export const BODY_GM: Float64Array = Float64Array.from(BODIES.map((b) => b.gm));

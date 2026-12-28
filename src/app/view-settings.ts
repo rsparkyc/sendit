@@ -20,7 +20,7 @@ export interface ViewSettings {
   brightAll: boolean;
   /** Node reference plane: 'equator' (of the craft's reference body) or a target body id (its orbital plane). */
   nodePlane: string;
-  /** The target's body id (target.ts), '' for none. While there is one, the node markers are against its orbital plane. */
+  /** The target (target.ts): a body's id, 'virtual' for the virtual craft, '' for none. While there is one, the node markers are against its orbital plane. */
   target: string;
   showNodes: boolean;
   /** Lagrange points (lagrange.ts): the rotating frame's pair, also the focused body's pair, or none. */
