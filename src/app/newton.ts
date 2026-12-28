@@ -153,7 +153,7 @@ export function leastNorm(f: (x: number[]) => number[], x0: readonly number[], t
 }
 
 /** J^T (J J^T + mu I)^-1 (n x m), mu = 1e-12 of the largest diagonal; null if singular. */
-function pseudoInverse(J: readonly number[][]): number[][] | null {
+export function pseudoInverse(J: readonly number[][]): number[][] | null {
   const m = J.length;
   const A = J.map((a, i) => [...J.map((b) => a.reduce((s, v, k) => s + v * b[k], 0)), ...J.map((_, k) => (k === i ? 1 : 0))]);
   const mu = 1e-12 * Math.max(...A.map((r, i) => r[i]));

@@ -20,6 +20,7 @@ export function chainTable(f: ChainFlight): string {
     if (r.pass) said.push(`closest approach <b>${esc(fromSurface(r.pass.altitude, r.body))}</b> (asked ${esc(fromSurface(r.asked!, r.body))}) at ${date(r.pass.t)}`);
     if (r.capture) said.push(`burn #${r.burn!.index + 1} ${r.burn!.dv.toFixed(0)} m/s, ${Math.max(1, Math.round(r.capture.duration / 60))} min; then in orbit, <b>${esc(orbitText(r.body, r.capture.orbit))}</b> (asked ${esc(orbitText(r.body, r.capture.asked))})`);
     else if (r.pass) said.push(r.burn ? `burn #${r.burn.index + 1} ${r.burn.dv.toFixed(1)} m/s` : 'no burn needed');
+    if (r.finish) said.push(`burn #${r.finish.index + 1} by the next stage finishes the departure, ${r.finish.dv.toFixed(1)} m/s, ${Math.max(1, Math.round(r.finish.duration / 60))} min`);
     if (r.pass?.impact) said.push('<b class="bad">enters the atmosphere or impacts</b>');
     if (r.capture?.strays) said.push('<b class="bad">so large an orbit is soon pulled out of shape</b>: correct it at the apoapsis');
     return `${r.ok ? '' : '<b class="bad">failed</b>: '}${said.join('; ')}${r.error ? `${said.length ? ': ' : ''}${esc(convertText(r.error, r.body))}` : ''}`;
@@ -48,7 +49,7 @@ export function chainOutcome(f: ChainFlight, choose: boolean, changed = false): 
   if (f.state === 'done') {
     const { capture, pass } = last;
     const hit = f.rows.find((r) => r.pass?.impact);
-    const spent = f.rows.reduce((s, r) => s + (r.burn?.dv ?? 0), 0);
+    const spent = f.rows.reduce((s, r) => s + (r.burn?.dv ?? 0) + (r.finish?.dv ?? 0), 0);
     return say(changed || hit ? 'pl-fail' : 'pl-ok', capture ? `In orbit about ${at}, ${orbitText(last.body, capture.orbit)}.` : `Passes ${at} at ${fromSurface(pass!.altitude, last.body)}.`,
       `Burns ${ms(spent)} m/s in all, ${ms(f.needs.departure + f.needs.after)} m/s planned.`,
       hit ? `It enters the atmosphere or impacts at ${name(hit.body)}.` : '', capture?.strays ? 'So large an orbit is soon pulled out of shape.' : '', kept);
@@ -56,7 +57,7 @@ export function chainOutcome(f: ChainFlight, choose: boolean, changed = false): 
   const where = last.leg === 'capture' ? `the capture at ${at}` : `leg ${last.leg}, ${name(last.from)} → ${at}`;
   if (!last.short) return say('pl-fail', `${where[0].toUpperCase()}${where.slice(1)}, failed.`, `${convertText(last.error ?? '', last.body).replace(/^./, (c) => c.toUpperCase()).replace(/\.*$/, '.')}`, kept);
   // (What the flight took so far, if that is more; and what a small engine's long burns and the corrections add.)
-  const needs = { departure: Math.max(f.needs.departure, last.short.part === 'departure' ? last.short.needs : 0), after: Math.max(1.2 * f.needs.after + 50, last.short.part === 'after' ? last.short.needs : 0) };
+  const needs = { departure: Math.max(f.needs.departure, last.short.part === 'departure' ? last.short.needs : 0), after: Math.max(1.2 * f.needs.after + 50, last.short.part === 'after' ? last.short.needs - (last.short.finished?.dv ?? 0) : 0) };
   return say('pl-fail pl-short', `Falls short at ${where}.`, shortText(f.plan, last.short, needs, choose), last.leg === 'capture' ? 'A looser orbit (a higher apoapsis) takes less.' : '', kept);
 }
 
@@ -84,6 +85,14 @@ export function stagesText(f: ChainFlight): string {
     const n = own.map((x) => x.i + 1);
     return [`${row.name}: ${n.length > 1 ? `burns #${n[0]} to #${n[n.length - 1]}` : `burn #${n[0]}`}, ${ms(used)} of the ${ms(has)} m/s it has.`];
   });
+  const [row] = f.rows;
+  if (row?.finish && row.burn) {
+    // The stages shared the departure: who flew how much of it.
+    const whole = row.burn.dv + row.finish.dv;
+    const [low, high] = [row.burn, row.finish].map((b) => rows[b.stage].name);
+    const share = `The departure, ${ms(whole)} m/s, is shared: the ${low} burns out after ${ms(row.burn.dv)} m/s of it and is dropped, and ${high === 'Spacecraft' ? 'the spacecraft' : `the ${high}`} finishes the last ${ms(row.finish.dv)} m/s in ${Math.max(1, Math.round(row.finish.duration / 60))} min.`;
+    return `${share} ${said.join(' ')}`;
+  }
   const drop = separationsOf(f.plan).find((x) => x.dropped === infos[f.first ?? 0]?.stage);
   return `${said[0] ?? ''}${drop ? ' It is dropped a day later.' : ''} ${said.slice(1).join(' ')}`.trim();
 }

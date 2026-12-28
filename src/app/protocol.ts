@@ -143,6 +143,12 @@ export type ToPlanner =
    */
   | { type: 'leg'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; tFlyby: number; from: string; altitude: number; burnAtFlyby: number; target: FlybyTarget & { tArr: number }; vInf: number[]; nextStop: number | null }
   /**
+   * A departure that the stage at burn `burn` cannot complete (the burn asks more than it has): that stage burns out and is
+   * dropped, and the next one finishes, worked out together toward the first stop. `leave`: the chain's v-infinity at the
+   * departure, m/s. The rest as for 'leg'.
+   */
+  | { type: 'split'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number; leave: number[]; target: FlybyTarget & { tArr: number }; vInf: number[]; nextStop: number | null }
+  /**
    * The next correction (#207): one burn toward the encounter with target.body, from the best estimate of the flight.
    * `now`: the game clock. `at`: when (the burn's middle; null: as soon as possible). `replace`: a burn ahead that it
    * takes the place of. `nextStop`: the planned time (s TDB) at the stop after this one, if there is one: arriving on time
@@ -207,6 +213,19 @@ export type FromPlanner =
       onTarget: boolean;
       /** What was tried: days after the flyby, and the delta-v it takes (null: found none). */
       tried: { days: number; dv: number | null }[];
+      ms: number;
+    }
+  | {
+      type: 'split';
+      id: number;
+      ok: boolean;
+      message: string;
+      plan: import('./mission-layer').MissionPlan | null;
+      /** The two parts: burn index, delta-v, what the stage has for it, m/s, and how long it burns, s. Null: none was found. */
+      parts: { index: number; dv: number; has: number; duration: number }[] | null;
+      measured: { t: number; altitude: number; speed: number; impact: boolean; outcome: string } | null;
+      side: number | null;
+      onTarget: boolean;
       ms: number;
     }
   | {

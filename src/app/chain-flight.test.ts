@@ -8,8 +8,9 @@ import { chainRunner, type ChainCase } from '../../test/helpers/chain-run';
 import { chainNote, chainOutcome, chainTable } from './chain-flight-view';
 import { loadTestCore } from './core-test-module';
 import { catalogStages } from './mission-layer';
-import { SPACECRAFT_PRESETS } from './missions';
-import { separationsOf } from './nodes';
+import { initialPlan, missionById, SPACECRAFT_PRESETS } from './missions';
+import { remedyFor } from './chain-remedy';
+import { nodesOf, separationsOf, setStages } from './nodes';
 import { flownTolerance } from './transfer';
 import { stageRows } from './vehicle';
 
@@ -22,6 +23,11 @@ const DEG = Math.PI / 180;
 const JUPITER: Omit<ChainCase, 'stages'> = {
   name: 'Jupiter', seq: ['earth', 'venus', 'earth', 'earth', 'jupiter'], dates: ['2026-09-09', '2027-02-24', '2027-12-30', '2029-12-30', '2032-09-21'], search: 20,
   legs: [{}, {}, { resonance: { m: 2, n: 1 }, crank: 165 * DEG }, {}], capture: { periapsis: 2000e3, apoapsis: 5e9 },
+};
+/** The owner's next one: Earth, Venus, Earth, 2:1 return, Mars, Jupiter. Its departure takes 500 m/s more than Falcon 9's upper stage has in orbit. */
+const MARS_JUPITER: Omit<ChainCase, 'stages'> = {
+  name: 'Mars and Jupiter', seq: ['earth', 'venus', 'earth', 'earth', 'mars', 'jupiter'], dates: ['2027-08-22', '2028-05-23', '2029-02-14', '2031-02-14', '2031-05-19', '2033-04-23'],
+  legs: [{}, {}, { resonance: { m: 2, n: 1 }, crank: 150 * DEG }, {}, {}], capture: null,
 };
 /** Dates of a search (s TDB): Earth, Venus, Earth, 3:2 return with a burn of 650 m/s at its end, Jupiter. */
 const BURN_AT_FLYBY = [890269487, 900354670, 923451939, 1018125794, 1118589225];
@@ -74,6 +80,63 @@ describe.skipIf(!engine)('Use this chain, flown', () => {
     expect(burns.map((b) => b.stage)).toEqual([2, 3, 3, 3]);
     expect(separationsOf(r.f.plan).map((s) => s.dropped)).toEqual([1, 2]);
   }, 120_000);
+
+  it('a departure too much for the upper stage: it burns out and is dropped, and the probe finishes', async () => {
+    const r = await run.fly({ ...MARS_JUPITER, stages: on('falcon-9') });
+    const { burns } = whole(r);
+    const [low, high, ...rest] = burns;
+    expect(r.ch.result.departureDv).toBeGreaterThan(5700);
+    expect([low.stage, high.stage]).toEqual([1, 2]);
+    expect(low.dv).toBeLessThan(5300);
+    // (What was missing, 513 m/s, and what a burn of 49 minutes on the way out loses.)
+    expect(high.dv).toBeGreaterThan(513);
+    expect(high.dv).toBeLessThan(700);
+    // Burnout, a second, the separation, a second, and the next burn; no other separation later.
+    const [a, b] = nodesOf(r.f.plan).map((x) => x.burn);
+    const seps = separationsOf(r.f.plan);
+    expect(seps.map((s) => s.dropped)).toEqual([1]);
+    expect(seps[0].time - (a.start + a.duration)).toBeCloseTo(1, 3);
+    expect(b.start - seps[0].time).toBeCloseTo(1, 3);
+    expect(rest).toHaveLength(4);
+    expect(rest.reduce((s, x) => s + x.dv, 0)).toBeLessThan(700);
+    // Which stage flew how much of it, and the burns in all, with both parts.
+    expect(r.f.rows[0]).toMatchObject({ burn: { index: 0, stage: 1 }, finish: { index: 1, stage: 2 } });
+    expect(text(chainNote(r.f))).toMatch(/The departure, 5,9\d\d m\/s, is shared: the Falcon 9 Block 5 upper stage burns out after 5,2\d\d m\/s of it and is dropped, and the spacecraft finishes the last 6\d\d m\/s in \d+ min\..*Spacecraft: burns #2 to #6/);
+    expect(text(chainNote(r.f))).not.toContain('a day later');
+    const all = Math.round(burns.reduce((s, x) => s + x.dv, 0)).toLocaleString('en-US');
+    expect(text(chainOutcome(r.f, true))).toContain(`Burns ${all} m/s in all`);
+  }, 120_000);
+
+  it('the same with a capture there is too little for: the legs stay, and both stages are added up', async () => {
+    const { f } = await run.fly({ ...MARS_JUPITER, capture: { periapsis: 1e9, apoapsis: 5e9 }, stages: on('falcon-9') });
+    expect(f.state).toBe('failed');
+    expect(f.applied).toBe(5);
+    const said = text(chainOutcome(f, true));
+    const m = /Falls short at the capture at Jupiter\. The departure takes ([\d,]+) m\/s, shared by two stages, and the corrections and burns after it at least ([\d,]+) m\/s: ([\d,]+) m\/s together\. The Falcon 9 Block 5 upper stage has ([\d,]+) m\/s and the spacecraft 2,506 m\/s: ([\d,]+) m\/s together\./.exec(said);
+    expect(m, said).not.toBeNull();
+    const [dep, after, needs, low, has] = m!.slice(1).map((v) => Number(v.replace(/,/g, '')));
+    expect(Math.abs(dep + after - needs)).toBeLessThan(2);
+    expect(Math.abs(low + 2506 - has)).toBeLessThan(2);
+    expect(needs).toBeGreaterThan(has);
+    expect(said).toContain('The legs are in the plan, the capture burn is not');
+  }, 120_000);
+
+  it('a departure too much for both stages: nothing is put in, and both are added up', async () => {
+    const { f } = await run.fly({ ...MARS_JUPITER, stages: on('atlas-v-401').map((s, i, all) => (i === all.length - 1 ? { ...s, dryMass: 1700 } : s)) });
+    expect(f.applied).toBe(0);
+    expect(text(chainOutcome(f, false))).toMatch(/Falls short at leg 1, Earth → Venus\. The departure takes 5,7\d\d m\/s, and the burns after it 3\d\d m\/s: 6,0\d\d m\/s together\. The Atlas V 401 upper stage has 4,\d{3} m\/s and the spacecraft 510 m\/s: 5,\d{3} m\/s together\. Nothing was applied/);
+  }, 120_000);
+
+  it('what to choose: the ship as it is when its stages can share the departure, and a launcher that can with the same probe', () => {
+    const plan = (stages: ReturnType<typeof on>) => setStages(initialPlan(missionById('sandbox')!, '01234567'), stages.slice(0, -1), stages[stages.length - 1]);
+    const needs = { departure: 5762, after: 440 };
+    expect(remedyFor(plan(on('falcon-9')), needs)).toMatchObject({ vehicle: null, preset: null, stage: 'Falcon 9 Block 5 upper stage', finish: { stage: 'Spacecraft' } });
+    expect(remedyFor(plan(on('atlas-v-401')), needs)).toMatchObject({ vehicle: 'Falcon 9 Block 5', preset: null, finish: { stage: 'Spacecraft' } });
+    // One stage is enough: nothing is shared.
+    expect(remedyFor(plan(on('atlas-v-401')), { departure: 5000, after: 440 })?.finish).toBeUndefined();
+    // Not when nothing would be left for the rest.
+    expect(remedyFor(plan(on('falcon-9')), { departure: 5762, after: 2300 })?.vehicle ?? 'other').not.toBeNull();
+  });
 
   it('a strong single stage: the capture takes what the chain says, though Jupiter is flattened', async () => {
     const r = await run.fly({ ...JUPITER, stages: [craft('kick-stage')] });

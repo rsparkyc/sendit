@@ -42,6 +42,7 @@ export function chainRunner(engine: CoreEngine, missionId = 'sandbox', opts: Pla
   const jobs: ChainJobs = {
     departure: async (job) => { core.departure({ ...job, id: 1 }); return take('departure'); },
     correct: async (job) => { await core.correct({ ...job, id: 1 }); return take('correct'); },
+    split: async (job) => { await core.split({ ...job, id: 1 }); return take('split'); },
     leg: async (job) => { await core.leg({ ...job, id: 1 }); return take('leg'); },
     capture: async (job) => { await core.capture({ ...job, id: 1 }); return take('capture'); },
   };

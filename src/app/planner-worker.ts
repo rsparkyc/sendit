@@ -78,6 +78,7 @@ self.onmessage = async (ev: MessageEvent<ToPlanner>) => {
     else if (m.type === 'correct') await c.correct(m);
     else if (m.type === 'correction') await c.correction(m);
     else if (m.type === 'leg') await c.leg(m);
+    else if (m.type === 'split') await c.split(m);
     else if (m.type === 'capture') await c.capture(m);
     else if (m.type === 'chain') c.chain(m);
     else if (m.type === 'routes') c.routes(m);
