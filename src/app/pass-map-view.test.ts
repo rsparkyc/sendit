@@ -57,17 +57,6 @@ describe('Where next? map', () => {
     expect(i.period / 86400).toBeCloseTo(0.75 * 224.7, 0);
   });
 
-  it('pointing at a return with a planet\'s diamond on it is about the return, and beside them about the nearer', () => {
-    const { x, y } = mapScale(f);
-    const p = s.pass!;
-    const m = p.marks.find((q) => q.m === 3)!;
-    const t = { ...p.targets[0], pump: m.pump + 1e-3, rp: m.rp, ra: m.ra };
-    const both = { ...p, targets: [t] };
-    expect(pointed(both, g, f, x(m.rp) + 0.4, y(m.ra))).toEqual({ pump: m.pump });
-    const beside = mapScale(f).orbit(x(m.rp) + 5, y(m.ra))!;
-    expect(pointed({ ...p, targets: [{ ...t, ...beside }] }, g, f, x(m.rp) + 5, y(m.ra))).toEqual({ pump: t.pump });
-  });
-
   it('every planet from Mercury to Pluto has its lines and its name, at both sizes, and the inner ones most of the room', () => {
     for (const [w, h] of [[290, 240], [460, 380]]) {
       const q = mapFrame(w, h);

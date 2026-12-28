@@ -1828,11 +1828,17 @@ test('flyby chain: Use this chain flies Earth, Venus, Earth, 2:1 return and Jupi
     console.log(`Jupiter chain: ${(await pl.locator('.pl-chain :is(.pl-ends, .pl-legs, .pl-burns)').allTextContents()).join(' | ')}`);
   };
   await search();
-  // The white 2:1 dot at the second pass, the Earth.
+  // The white 2:1 dot at the second pass, the Earth: from the keyboard, since a planet's diamond can lie on it.
   await pl.getByRole('button', { name: /^Where next/ }).click();
   await pl.locator('select[title="Pass to look at"]').selectOption('2');
-  const mark = (await pl.locator('.pl-mark[data-ratio="2:1"]').boundingBox())!;
-  await page.mouse.click(mark.x + mark.width / 2, mark.y + mark.height / 2);
+  const pic = pl.locator('.pl-where-pic');
+  await pic.focus();
+  const at = () => pic.getAttribute('aria-valuetext');
+  for (const key of ['Shift+ArrowUp', 'Shift+ArrowDown']) {
+    for (let i = 0; i < 20 && !/2:1, back at Earth/.test((await at())!); i++) await pic.press(key);
+  }
+  expect(await at()).toContain('2:1, back at Earth');
+  await pic.press('Enter');
   await expect(pl.locator('.pl-stop')).toHaveCount(5);
   await expect(pl.locator('select[title="Leg 3 resonance"]')).toHaveValue('2:1');
   // (The return looks for its dates by itself; again from there is no worse.)
