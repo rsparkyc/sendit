@@ -435,7 +435,7 @@ test('its numbers: a hold or a run is one step to take back, a step stops at the
 
   await r('rp').locator('.ui-step-btn.inc').hover();
   await page.mouse.down();
-  await expect.poll(async () => Number(await f('rp').inputValue())).toBeGreaterThan(840);
+  await expect.poll(async () => Number(await f('rp').inputValue()), { timeout: 30_000 }).toBeGreaterThan(840); // (a step takes a CI runner a second or more)
   await page.mouse.up();
   expect(((await orbit(page)).rp - at.rp) / 1e4 % 1).toBeCloseTo(0, 6); // (what is finer than shown is still there)
   await page.keyboard.press('ControlOrMeta+z');

@@ -347,17 +347,19 @@ async function hold(page: Page, name: string, until: number): Promise<{ box(): P
   const x = b.x + b.width / 2, y = b.y + b.height / 2;
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await expect.poll(box).toBeGreaterThanOrEqual(was + until);
+  // (A step takes a CI runner, which draws in software, a second or more.)
+  await expect.poll(box, { timeout: 30_000 }).toBeGreaterThanOrEqual(was + until);
   return { box, x, y };
 }
 /** Nothing holds it any more: the number stays for as long as many repeats take. */
 async function rests(page: Page, box: () => Promise<number>): Promise<void> {
   const v = await box();
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(2500);
   expect(await box()).toBe(v);
 }
 
 test('a button held goes on when its step moves it away from under the pointer (#304), and ends when it is let go there', async ({ page }) => {
+  test.setTimeout(120_000);
   await fresh(page, 'plane-change');
   await openWindow(page, 'launch');
   const name = 'Inertial launch azimuth', plus = row(page, name).locator('.ui-step-btn.inc');
@@ -370,13 +372,14 @@ test('a button held goes on when its step moves it away from under the pointer (
   // A hand is never quite still.
   await page.mouse.move(x + 1, y + 1);
   const v = await box();
-  await expect.poll(box).toBeGreaterThan(v);
+  await expect.poll(box, { timeout: 30_000 }).toBeGreaterThan(v);
   await page.mouse.up();
   await rests(page, box);
   expect(await undos(page)).toBe(n + 1);
 });
 
 test('a button held ends when the pointer slides off it, wherever it is let go, and with its window', async ({ page }) => {
+  test.setTimeout(180_000);
   await fresh(page);
   await openWindow(page, 'launch');
   const name = 'Parking orbit';
