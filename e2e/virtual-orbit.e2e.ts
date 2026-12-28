@@ -405,13 +405,19 @@ async function loaded(page: Page, preset: string) {
 }
 type Set = Orbit & { ships?: number; slot?: number; phase?: { way: string; aimed: boolean } };
 
-test('its numbers: a hold or a run is one step to take back, a step stops at the other end and says so, a drag on the map shows in them', async ({ page }) => {
-  test.setTimeout(180_000);
+/** An orbit just made, with its numbers unfolded. */
+async function numbers(page: Page) {
   await made(page);
   const win = windowOf(page, 'target'), f = (k: string) => win.locator(`[data-field="${k}"]`);
   const r = (k: string) => win.locator('.ui-number', { has: page.locator(`[data-field="${k}"]`) }), said = (k: string) => r(k).locator('.ui-number-said');
   const typed = async (k: string, v: string) => { await f(k).fill(v); await f(k).press('Enter'); };
   await unfold(win, 'Exact values');
+  return { win, f, r, said, typed };
+}
+
+test('its numbers: a drag on the map shows in them, and a hold is one step to take back', async ({ page }) => {
+  test.setTimeout(180_000);
+  const { f, r, typed } = await numbers(page);
   const R = 6378136.6; // (the app's Earth)
   // Dragged on the map: the fields go along, and one step takes it back.
   await settleCamera(page);
@@ -444,7 +450,13 @@ test('its numbers: a hold or a run is one step to take back, a step stops at the
   await page.keyboard.press('ControlOrMeta+z');
   expect((await orbit(page)).rp).toBe(at.rp);
 
+});
+
+test('its numbers: a step stops at the other end and says so, and a text being typed is left alone', async ({ page }) => {
+  test.setTimeout(180_000);
+  const { f, said, typed } = await numbers(page);
   // The ends do not pass each other by steps; typed, one becomes the other.
+  await typed('ra', '35786');
   await typed('rp', '35780');
   await f('rp').focus();
   await page.keyboard.press('ArrowUp');
@@ -474,6 +486,11 @@ test('its numbers: a hold or a run is one step to take back, a step stops at the
   await expect(f('nuDeg')).not.toHaveValue('12');
   await f('nuDeg').blur();
 
+});
+
+test('its numbers: a run of ships is one step to take back, and a longitude goes on past the date line', async ({ page }) => {
+  test.setTimeout(180_000);
+  const { win } = await numbers(page);
   // How many ships: steps too, from 1 to 24.
   // (Key presses are one run by the time between them, which on a slow machine must not decide a test.)
   await page.evaluate(() => { (window as any).sendit.virtual.history.windowMs = 1e9; });
@@ -500,10 +517,10 @@ test('its numbers: a hold or a run is one step to take back, a step stops at the
   expect(await win.locator('.ui-number:visible').evaluateAll((es) => es.filter((e) => { const w = e.closest('.fw-body')!.getBoundingClientRect(), b = e.getBoundingClientRect(), i = e.querySelector('input')!; return b.right > w.right || i.scrollWidth > i.clientWidth; }).length)).toBe(0);
 });
 
-test('ships on the orbit: a number of them, another targeted by a click, taken back and done again, dragged together, kept', async ({ page }) => {
+test('ships on the orbit: a number of them, another targeted by a click, taken back and done again, kept', async ({ page }) => {
   test.setTimeout(120_000);
   const { win, ships, set, label } = await loaded(page, 'stationary');
-  const now = () => orbit(page) as Promise<Set>, lon = win.locator('[data-choice="lon"]');
+  const now = () => orbit(page) as Promise<Set>;
   await expect(ships).toHaveValue('1');
   await expect(win.locator('.vo-chips')).toBeHidden();
   await set(3);
@@ -517,7 +534,7 @@ test('ships on the orbit: a number of them, another targeted by a click, taken b
   await expect(label('vslot:1')).toHaveText('Slot 1');
   await expect(win.locator('.vo-chips [aria-pressed="true"]')).toHaveText('2');
   await expect(win.locator('.vo-presets')).toHaveValue('stationary');
-  await expect(lon).toHaveValue('39');
+  await expect(win.locator('[data-choice="lon"]')).toHaveValue('39');
   await expect(row(page, 'tphase')).not.toHaveText(phase!);
   await page.keyboard.press('ControlOrMeta+z');
   await expect(label('virtual')).toHaveText('Slot 1');
@@ -525,6 +542,18 @@ test('ships on the orbit: a number of them, another targeted by a click, taken b
   await page.keyboard.press('ControlOrMeta+Shift+z');
   await expect(label('virtual')).toHaveText('Slot 2');
 
+  await page.goto(`${BASE}/`);
+  await settled(page);
+  expect(await now()).toMatchObject({ ships: 3, slot: 2 });
+});
+
+test('ships on the orbit, over the ground: each says over where, and they are dragged and taken back together', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { win, set, label } = await loaded(page, 'stationary');
+  const lon = win.locator('[data-choice="lon"]');
+  await set(3);
+  await label('vslot:2').click();
+  await expect(label('virtual')).toHaveText('Slot 2');
   // Over the ground: each over its longitude; one drag moves all of them, and one undo puts them back.
   await win.locator('.vo-still').click();
   await settleCamera(page);
@@ -538,10 +567,7 @@ test('ships on the orbit: a number of them, another targeted by a click, taken b
   await expect(label('vslot:3')).toHaveText(`Slot 3 over ${text(moved + 120)}`);
   await page.keyboard.press('ControlOrMeta+z');
   await expect(label('vslot:3')).toHaveText('Slot 3 over 159.0° E');
-
-  await page.goto(`${BASE}/`);
-  await settled(page);
-  expect(await now()).toMatchObject({ ships: 3, slot: 2 });
+  expect(await orbit(page)).toMatchObject({ ships: 3, slot: 2 });
 });
 
 test('the phasing orbit: shown, aimed at on the map and back with the ships as they were, and why there is no inner one', async ({ page }) => {

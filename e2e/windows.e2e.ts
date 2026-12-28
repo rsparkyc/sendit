@@ -326,11 +326,15 @@ test('the Burn window fits what it holds; its list and its fields leave the whee
   const view = () => page.evaluate(() => { const s = (window as any).sendit; return { d: s.camera.targetDistance, dv: s.nodesOf().map((n: any) => n.node.dv[0]) }; });
   const was = await view();
   const list = (await w.locator('.node-list').boundingBox())!;
-  const scrolled = (sel: string) => w.locator(sel).evaluate((e) => e.scrollTop);
+  // How far it has scrolled, given 30 of the page's own frames to start: a slow runner took 5 s to answer two reads (#283).
+  const scrolled = (sel: string) => w.locator(sel).evaluate(async (e) => {
+    for (let i = 0; i < 30 && e.scrollTop === 0; i++) await new Promise((r) => requestAnimationFrame(r));
+    return e.scrollTop;
+  });
   await w.locator('.node-list').evaluate((e) => { e.scrollTop = 0; });
   await page.mouse.move(list.x + 100, list.y + 60);
   await page.mouse.wheel(0, 80);
-  await expect.poll(() => scrolled('.node-list')).toBeGreaterThan(0);
+  expect(await scrolled('.node-list')).toBeGreaterThan(0);
   // Over a field without the focus the window scrolls, and at either end nothing else does.
   await w.locator('.fw-body').evaluate((e) => { e.scrollTop = 0; });
   await w.locator('.node-list').evaluate((e) => { e.scrollTop = 1e6; });
@@ -380,8 +384,13 @@ test('windows stay on the screen when the browser window shrinks', async ({ page
     w.placed = true;
     w.win.clamp();
   });
+  // The page hears of its new size with one of its next frames, on a slow runner long after setViewportSize is done (#283).
+  // This listener comes after the app's own; what the app watches with a ResizeObserver follows in the same frame.
+  await page.evaluate(() => {
+    (window as any).resized = new Promise<void>((done) => window.addEventListener('resize', () => requestAnimationFrame(() => requestAnimationFrame(() => done())), { once: true }));
+  });
   await page.setViewportSize({ width: 1240, height: 640 });
-  await page.waitForTimeout(300);
+  await page.evaluate(() => (window as any).resized);
   for (const id of await open(page)) {
     const b = await box(page, id as WindowId);
     expect(b.x + b.width, id).toBeLessThanOrEqual(1240);

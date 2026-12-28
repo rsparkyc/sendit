@@ -46,6 +46,26 @@ async function heldAt(page: Page, s: number): Promise<{ frames: number; data: nu
     return { frames: w.glow.frames(), data };
   }, s);
 }
+/**
+ * Whether a frame that only moves the glow draws it at wall time `s`. A full frame draws the glow too and is not counted
+ * (#209): one is due when a second has passed since the last, which a slow runner easily takes between two calls, or when
+ * something has loaded. So the glow is moved right after a full frame, and a hair further if another full one comes first.
+ */
+async function glowFrameAt(page: Page, s: number): Promise<boolean> {
+  return page.evaluate(async (at) => {
+    const w = (window as any).sendit;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    for (let i = 0; i < 20; i++) {
+      const before = w.renders();
+      while (w.renders() === before) await frame();
+      const full = w.renders(), glow = w.glow.frames();
+      w.glow.hold(at + i * 1e-6);
+      while (w.renders() === full && w.glow.frames() === glow) await frame();
+      if (w.glow.frames() > glow) return true;
+    }
+    return false;
+  }, s);
+}
 const changed = (a: number[], b: number[]) => a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 12 ? 1 : 0), 0);
 
 test('the glow moves along the lines, pauses, and stops with the toggle', async ({ page }) => {
@@ -56,9 +76,10 @@ test('the glow moves along the lines, pauses, and stops with the toggle', async 
   await page.waitForTimeout(1500);
   // A jump of the held clock far past the last cycle starts a new one at that time.
   await heldAt(page, 1e6);
+  expect(await glowFrameAt(page, 1e6 + 0.5), 'a frame per glow position').toBe(true);
   const a = await heldAt(page, 1e6 + 0.5);
+  expect(await glowFrameAt(page, 1e6 + 1), 'a frame per glow position').toBe(true);
   const b = await heldAt(page, 1e6 + 1);
-  expect(b.frames, 'a frame per glow position').toBeGreaterThan(a.frames);
   // Held in the pause (the default flight stays in low orbit: lit for 1.8 s of every 4.8 s): dark, and no more glow frames.
   const dark = await heldAt(page, 1e6 + 4);
   const still = await heldAt(page, 1e6 + 4.1);
