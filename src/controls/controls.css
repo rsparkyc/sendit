@@ -39,13 +39,14 @@ html.cx, html.cx body { height: auto; overflow: visible; }
 /* (The one that speaks stands over the next line.) */
 .cx-cell:focus-within, .cx-cell:hover { z-index: 2; }
 .cx-caption { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 22px; margin-bottom: 4px; font-size: var(--fs-small); color: var(--text-2); }
-.cx-holds { grid-column: 2; align-self: center; font: 11px/16px var(--mono); color: var(--text-2); overflow-wrap: anywhere; }
-.cx-line.tall > .cx-holds { align-self: start; padding-top: 35px; }
-.cx-holds b { display: block; font-weight: 500; color: var(--text); }
+/* (Beside the control, which is at the foot of its line.) */
+.cx-holds { grid-column: 2; align-self: end; padding-bottom: 9px; font: 11px/16px var(--mono); color: var(--text-2); overflow-wrap: anywhere; }
+.cx-line:last-of-type > .cx-holds { padding-bottom: 16px; }
+.cx-line.tall > .cx-holds { align-self: start; padding: 34px 0 0; }
+.cx-holds b { margin-right: 0.6em; font-weight: 500; color: var(--text); }
 /* What several rows hold, a line for each. */
-.cx-rows { align-self: end; display: grid; gap: 6px; padding-bottom: 12px; }
-.cx-rows > .cx-holds { grid-column: 1; min-height: 24px; line-height: 24px; white-space: nowrap; }
-.cx-rows > .cx-holds > b { display: inline; margin-right: 0.6em; }
+.cx-line > .cx-rows { display: grid; gap: 6px; padding-bottom: 12px; }
+.cx-rows > .cx-holds { grid-column: 1; padding: 0; line-height: 24px; white-space: nowrap; }
 .cx-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .cx-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .cx-popped { width: 300px; }
