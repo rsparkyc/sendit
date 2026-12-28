@@ -1639,7 +1639,7 @@ export class ChainEditor {
       }
       this.draw();
       this.render(r!);
-      say('done', this.foundText(r!, job, years > ranges[0]));
+      say('done', this.foundText(r!, job, Math.abs(r!.times[0] - around) > ranges[0] * 365.25 * DAY));
     } catch (e) {
       this.results.fail((e as Error).message);
       say('failed', `The search failed: ${(e as Error).message}`);
@@ -1660,7 +1660,7 @@ export class ChainEditor {
     const aim = job.search!.aim;
     const [out, into] = aim ? legSpeeds(r.result, aim.leg) : [];
     const names = aim && [nameOf(job.seq[aim.leg]), nameOf(job.seq[aim.leg + 1])];
-    return `${farther ? (Math.abs(r.times[0] - job.times[0]) > DAY ? 'Found only farther away: leaves' : 'Found only with more searching: leaves') : 'Found: leaves'} ${fmtDay(r.times[0])}, ${kms(r.result.totalDv)} in all${job.seq.length > 2 ? ', every flyby high enough' : ''}.` +
+    return `${farther ? 'Found only farther away: leaves' : 'Found: leaves'} ${fmtDay(r.times[0])}, ${kms(r.result.totalDv)} in all${job.seq.length > 2 ? ', every flyby high enough' : ''}.` +
       (aim ? ` v∞ asked and found: ${names![0]} ${(aim.out / 1e3).toFixed(2)} and ${kms(out!)}, ${names![1]} ${(aim.in / 1e3).toFixed(2)} and ${kms(into!)}.` : '');
   }
 

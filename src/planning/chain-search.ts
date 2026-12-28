@@ -57,8 +57,8 @@ export interface DateSearchResult {
 /** Every leg has a solution and no flyby is lower than its lowest safe altitude. */
 export const flyable = (r: ChainResult): boolean => r.ok && !r.flybys.some((f) => f.poweredBelowMin);
 
-/** What a miss of 1 m/s of v-infinity counts, m/s: enough that no burn is saved by missing. */
-const AIM_WEIGHT = 4;
+/** What a miss of 1 m/s of v-infinity counts, m/s: to come that much nearer a burn may be up to twice as large, not more. */
+const AIM_WEIGHT = 2;
 /** How far a leg's speeds are from those asked for, m/s, both ends together. */
 export const aimMiss = (r: ChainResult, a: LegAim): number => {
   const out = a.leg === 0 ? Math.sqrt(r.c3) : r.flybys[a.leg - 1].vInfOutMag;
