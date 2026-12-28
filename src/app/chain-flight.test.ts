@@ -29,6 +29,11 @@ const MARS_JUPITER: Omit<ChainCase, 'stages'> = {
   name: 'Mars and Jupiter', seq: ['earth', 'venus', 'earth', 'earth', 'mars', 'jupiter'], dates: ['2027-08-22', '2028-05-23', '2029-02-14', '2031-02-14', '2031-05-19', '2033-04-23'],
   legs: [{}, {}, { resonance: { m: 2, n: 1 }, crank: 150 * DEG }, {}, {}], capture: null,
 };
+/** The same planets on better dates (s TDB). The pass of Mars is as low as it may be: a day late there takes some 400 m/s on the leg to Jupiter. */
+const LOW_AT_MARS: Omit<ChainCase, 'stages'> = {
+  ...MARS_JUPITER, dates: [881330789.98, 897685427.21, 919579294.64, 982695778.5, 990513879.83, 1062226924.48],
+  legs: [{}, {}, { resonance: { m: 2, n: 1 }, crank: 3.13287 }, {}, {}],
+};
 /** Dates of a search (s TDB): Earth, Venus, Earth, 3:2 return with a burn of 650 m/s at its end, Jupiter. */
 const BURN_AT_FLYBY = [890269487, 900354670, 923451939, 1018125794, 1118589225];
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
@@ -98,13 +103,27 @@ describe.skipIf(!engine)('Use this chain, flown', () => {
     expect(seps[0].time - (a.start + a.duration)).toBeCloseTo(1, 3);
     expect(b.start - seps[0].time).toBeCloseTo(1, 3);
     expect(rest).toHaveLength(4);
-    expect(rest.reduce((s, x) => s + x.dv, 0)).toBeLessThan(700);
+    // Mars is met when the way on to Jupiter takes least, not when that leg alone does.
+    expect(rest.reduce((s, x) => s + x.dv, 0)).toBeLessThan(200);
     // Which stage flew how much of it, and the burns in all, with both parts.
     expect(r.f.rows[0]).toMatchObject({ burn: { index: 0, stage: 1 }, finish: { index: 1, stage: 2 } });
     expect(text(chainNote(r.f))).toMatch(/The departure, 5,9\d\d m\/s, is shared: the Falcon 9 Block 5 upper stage burns out after 5,2\d\d m\/s of it and is dropped, and the spacecraft finishes the last 6\d\d m\/s in \d+ min\..*Spacecraft: burns #2 to #6/);
     expect(text(chainNote(r.f))).not.toContain('a day later');
     const all = Math.round(burns.reduce((s, x) => s + x.dv, 0)).toLocaleString('en-US');
     expect(text(chainOutcome(r.f, true))).toContain(`Burns ${all} m/s in all`);
+  }, 120_000);
+
+  it('a pass as low as it may be is met on time: no hundreds of m/s saved on one leg and paid double on the next', async () => {
+    const r = await run.fly({ ...LOW_AT_MARS, stages: on('falcon-9') });
+    const { burns } = whole(r);
+    const planned = r.ch.result;
+    const mars = planned.flybys[3];
+    expect(mars.rpPowered - mars.radius).toBeLessThan(155e3);
+    expect(planned.totalDv).toBeLessThan(4950);
+    // (5,805 m/s when a late arrival at Mars counted for the speed it takes to make up.)
+    expect(burns.reduce((s, b) => s + b.dv, 0)).toBeLessThan(planned.totalDv + 100);
+    expect(Math.abs(r.f.rows[3].pass!.t - r.ch.times[4])).toBeLessThan(86400);
+    expect(r.f.rows[4].burn?.dv ?? 0).toBeLessThan(20);
   }, 120_000);
 
   it('the same with a capture there is too little for: the legs stay, and both stages are added up', async () => {

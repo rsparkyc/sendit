@@ -15,7 +15,7 @@
  * side kept. A capture then adds its burn at that closest approach (planner-core.ts
  * capture).
  */
-import type { ChainResult } from './planning-layer';
+import type { ChainResult, LegSpec } from './planning-layer';
 
 /** Closest-approach altitude asked of the final body without a capture there, m. */
 export const ARRIVAL_ALTITUDE = 500e3;
@@ -68,6 +68,17 @@ export function chainLegSteps(seq: readonly string[], times: readonly number[], 
     steps.push({ leg: k, from: seq[k - 1], body: seq[k], tArr: times[k], altitude, theta, vInf: [v2[0] - v[3], v2[1] - v[4], v2[2] - v[5]], burn: left ? Math.sign(left.mismatch) * left.periapsisDv : 0 });
   }
   return steps;
+}
+
+/** The legs of a chain as settings that give the same ones again, at other dates too. */
+export function legSpecs(r: Pick<ChainResult, 'legs'>): LegSpec[] {
+  return r.legs.map((l): LegSpec => {
+    if (l.resonant) {
+      const [m, n] = l.resonant.ratio.split(':').map(Number);
+      return { resonance: l.resonant.ratio === 'half' ? 'half' : { m, n }, crank: l.resonant.crank };
+    }
+    return { type: !l.retrograde ? 'auto' : l.transferAngle > Math.PI ? 'long' : 'short', revs: l.revs, ...(l.branch === 'left' || l.branch === 'right' ? { branch: l.branch } : {}) };
+  });
 }
 
 /** Declination of a v-infinity vector (ICRF, so equatorial), deg. */

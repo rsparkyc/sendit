@@ -136,12 +136,12 @@ export type ToPlanner =
   | { type: 'departure'; id: number; plan: import('./mission-layer').MissionPlan; departure: string; vInf: number[]; tDep: number; tArr: number }
   | { type: 'correct'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number; target: FlybyTarget }
   /**
-   * A leg of a flyby chain after a flyby at tFlyby (s TDB): the correction burn that takes the least, over its time and
-   * the arrival's (leg-solver.ts). target.tArr and vInf (m/s, about the body): the chain's arrival. nextStop: the date of
-   * the stop after it, if there is one. The burn comes last in the plan. from, altitude: the
-   * flyby's body, and how high it passes, m; burnAtFlyby: the burn the chain has there, m/s.
+   * The leg of a flyby chain after its stop chain.at, a flyby: the correction burn that takes the least together with what
+   * the rest of the chain then takes, over its time and the arrival's (leg-solver.ts, planning/chain-rest.ts). The burn
+   * comes last in the plan. altitude: how high that flyby passes; arrival: how high to pass the last stop, m.
+   * near: only burns this long after the flyby, each beginning at the delta-v of one for nearly the same leg (null: all).
    */
-  | { type: 'leg'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; tFlyby: number; from: string; altitude: number; burnAtFlyby: number; target: FlybyTarget & { tArr: number }; vInf: number[]; nextStop: number | null }
+  | { type: 'leg'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; altitude: number; arrival: number; near: { days: number; dv?: readonly [number, number, number] }[] | null; chain: Omit<import('./planning-layer').FlownChain, 'soi' | 'arrival'>; arrivalOrbit: import('./planning-layer').ArrivalOrbit }
   /**
    * A departure that the stage at burn `burn` cannot complete (the burn asks more than it has): that stage burns out and is
    * dropped, and the next one finishes, worked out together toward the first stop. `leave`: the chain's v-infinity at the
@@ -166,6 +166,23 @@ export type ToPlanner =
   | { type: 'routes'; id: number; planets: import('./planning-layer').RoutePlanet[]; query: import('./planning-layer').RouteQuery }
   /** A capture burn at the closest approach to `body` near tPeri (s TDB), the plan's last burn, into an orbit of these altitudes, m. */
   | { type: 'capture'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; body: string; tPeri: number; periapsis: number; apoapsis: number };
+
+/** A leg of a chain as the replay flies it. */
+export interface LegOption {
+  /** The plan with the burn; as it was, when none is needed. */
+  plan: import('./mission-layer').MissionPlan;
+  /** The burn, and what the stage that fires it has for it, m/s; null: none is needed. */
+  burn: { index: number; dv: number; has: number } | null;
+  /** Days after the flyby it is fired. */
+  days: number | null;
+  measured: { t: number; altitude: number; speed: number; impact: boolean; outcome: string };
+  side: number;
+  /** The altitude asked at the stop, and the rest of the chain as it is then best flown: dates and legs. */
+  asked: number;
+  rest: { times: number[]; legs: import('./planning-layer').LegSpec[] };
+  /** What the rest should take after this leg, m/s. */
+  after: number;
+}
 
 export type FromPlanner =
   | { type: 'ready' }
@@ -203,16 +220,12 @@ export type FromPlanner =
       id: number;
       ok: boolean;
       message: string;
-      /** The plan with the burn; as it was, when none is needed. Null: the leg failed. */
-      plan: import('./mission-layer').MissionPlan | null;
-      /** The burn, and what the stage that fires it has for it, m/s; null: none is needed. */
+      /** Ways to fly it, the best first by what they and the rest of the chain should take; a second one only when it is close. */
+      options: LegOption[];
+      /** The burn there is not enough propellant for, and what the stage that fires it has, m/s. */
       burn: { index: number; dv: number; has: number } | null;
-      /** As for 'correct'. */
-      measured: { t: number; altitude: number; speed: number; impact: boolean; outcome: string } | null;
-      side: number | null;
-      onTarget: boolean;
-      /** What was tried: days after the flyby, and the delta-v it takes (null: found none). */
-      tried: { days: number; dv: number | null }[];
+      /** What was tried: days after the flyby, the delta-v it takes (null: found none), and as a vector. */
+      tried: { days: number; dv: number | null; burn?: readonly [number, number, number] }[];
       ms: number;
     }
   | {
