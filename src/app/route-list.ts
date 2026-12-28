@@ -34,6 +34,8 @@ export class RouteList {
   private ids: readonly string[] = [];
   /** The planet picked here, until the chain ends somewhere else. */
   private picked = '';
+  /** It was picked after the chain changed, before `update`: it is for the chain that comes. */
+  private pickedSince = false;
   private asked = '';
   private found: Route[] = [];
   /** The chain has changed since `update`: the routes may leave from another stop than it does, so none is taken. */
@@ -49,6 +51,7 @@ export class RouteList {
       this.said, this.list);
     this.to.onchange = () => {
       this.picked = this.to.value;
+      this.pickedSince = this.stale;
       this.refresh();
     };
     this.speed.onchange = () => {
@@ -66,9 +69,10 @@ export class RouteList {
 
   /** The chain's stops now. */
   update(ids: readonly string[]): void {
-    this.stale = false;
+    const keep = this.pickedSince && this.picked !== ids[0];
+    this.stale = this.pickedSince = false;
     if (ids.join() === this.ids.join()) return;
-    if (ids[ids.length - 1] !== this.ids[this.ids.length - 1] || ids[0] !== this.ids[0]) this.picked = '';
+    if (!keep && (ids[ids.length - 1] !== this.ids[this.ids.length - 1] || ids[0] !== this.ids[0])) this.picked = '';
     this.ids = ids;
     this.refresh();
   }

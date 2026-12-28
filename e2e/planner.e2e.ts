@@ -1280,6 +1280,21 @@ test('flyby chain: a diamond or a route takes nothing for a chain it does not sh
   for (const title of await rows.evaluateAll((all) => all.map((r) => r.getAttribute('title')))) expect(title).toContain('chain: Mars,');
   await pl.locator('select[title="Stop 1 body"]').selectOption('earth');
   await expect(rows.first()).toContainText('By Venus, Earth, Earth', { timeout: 30_000 });
+  // A planet picked right after the chain changed, before the list has the new one, stays picked.
+  await pl.evaluate((root) => {
+    const set = (title: string, v: string) => {
+      const s = root.querySelector<HTMLSelectElement>(`select[title="${title}"]`)!;
+      s.value = v;
+      s.dispatchEvent(new Event('change'));
+    };
+    set('Stop 2 body', 'mercury');
+    set('Where the routes go', 'saturn');
+  });
+  await plotsReady(pl);
+  await expect(pl.locator('select[title="Where the routes go"]')).toHaveValue('saturn');
+  await pl.locator('select[title="Stop 2 body"]').selectOption('jupiter');
+  await expect(pl.locator('select[title="Where the routes go"]')).toHaveValue('jupiter');
+  await expect(rows.first()).toContainText('By Venus, Earth, Earth', { timeout: 30_000 });
   // A route taken while dates are searched for the chain before it keeps its own dates, and is evaluated.
   await rows.first().click();
   await expect(rows.nth(1)).toBeVisible();
