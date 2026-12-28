@@ -87,7 +87,7 @@ export class ChainMap {
  * laid out unseen, in the same place (planner.css .pl-room). So the height stays the same at any width and in any font.
  */
 const roomy = (lines: string[][], html: string, className = '') =>
-  `<div class="pl-room"><div${className && ` class="${className}"`}>${lines.map((texts) => `<div>${texts.map((t) => `<i data-room="${esc(t)}"></i>`).join('')}</div>`).join('')}</div><div${className && ` class="${className}"`}>${html}</div></div>`;
+  `<div class="pl-room${className && ` ${className}`}"><div>${lines.map((texts) => `<div>${texts.map((t) => `<i data-room="${esc(t)}"></i>`).join('')}</div>`).join('')}</div><div>${html}</div></div>`;
 /** The longest a flyby's lines get. (All as bold as the verdict.) */
 const PASS_ROOM = [
   Object.entries(VERDICT_TEXT).map(([v, t]) => (v === 'powered' ? `${t} of 88,888 m/s` : t)),
