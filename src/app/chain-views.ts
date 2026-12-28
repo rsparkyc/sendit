@@ -26,7 +26,7 @@ export function writer(e: HTMLElement): (html: string) => void {
 }
 
 /** Same for an element that holds one drawing: the <svg> itself stays, and only what is in it is replaced. */
-function drawer(e: HTMLElement): (svg: string) => void {
+export function drawer(e: HTMLElement): (svg: string) => void {
   let was = '', tag = '';
   return (svg) => {
     if (svg === was) return;
@@ -46,17 +46,22 @@ function drawer(e: HTMLElement): (svg: string) => void {
 export class ChainMap {
   private readonly pic = el('div', { className: 'pl-map-pic' });
   private readonly note = el('div', { className: 'pl-map-note', role: 'status' });
-  readonly root = el('div', { className: 'pl-map' }, this.pic, this.note);
+  readonly root: HTMLElement;
   private readonly write = drawer(this.pic);
   private readonly memo: SceneMemo = new Map();
   private last: { p: ChainPicture; active: number } | null = null;
   /** Bodies the scale is for, and the scale: it moves in steps, so a drag does not make the map breathe. */
   private scale: { of: string; ext: number } | null = null;
   private size = { w: 0, h: 0 };
+  /** What the button takes of it at the bottom right. */
+  private keep = { w: 0, h: 0 };
 
-  constructor() {
+  /** `button`: shown on the map. */
+  constructor(button: HTMLElement) {
+    this.root = el('div', { className: 'pl-map' }, this.pic, this.note, button);
     new ResizeObserver(([e]) => {
       this.size = { w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) };
+      this.keep = { w: button.offsetWidth + 10, h: button.offsetHeight + 10 };
       this.draw();
     }).observe(this.pic);
   }
@@ -78,7 +83,7 @@ export class ChainMap {
     const of = p.seq.join();
     const ext = chainExtent(scene, this.scale?.of === of && active >= 0 ? this.scale.ext : null);
     this.scale = { of, ext };
-    this.write(chainSvg(p, { w, h, ext, active }, scene));
+    this.write(chainSvg(p, { w, h, ext, active, keep: this.keep }, scene));
   }
 }
 
@@ -86,7 +91,7 @@ export class ChainMap {
  * Text that changes during a drag, with room for the longest there can be: for each line all the texts it can hold are
  * laid out unseen, in the same place (planner.css .pl-room). So the height stays the same at any width and in any font.
  */
-const roomy = (lines: string[][], html: string, className = '') =>
+export const roomy = (lines: string[][], html: string, className = '') =>
   `<div class="pl-room${className && ` ${className}`}"><div>${lines.map((texts) => `<div>${texts.map((t) => `<i data-room="${esc(t)}"></i>`).join('')}</div>`).join('')}</div><div>${html}</div></div>`;
 /** The longest a flyby's lines get. (All as bold as the verdict.) */
 const PASS_ROOM = [

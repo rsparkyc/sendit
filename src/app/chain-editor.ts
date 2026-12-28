@@ -35,10 +35,11 @@ import { el, esc } from './dom';
 import { ChainMap, PassView } from './chain-views';
 import { arrivalOrbit, captureAt, captureFault, defaultCapture, orbitText, shapeOf, type CaptureOrbit, type CaptureShape } from './capture-orbit';
 import { ChainResults } from './chain-results';
+import { PassMap } from './pass-map';
 import { sandboxSpheres } from './core-ascent';
 import { legReference, MIN_TOF_DAYS, nextDate, semiMajorAxis, tofRange, verdict, type PickBody } from './flyby-view';
 import { assetChunkRange, BODIES, BODY_DATA, type Ephemeris } from './physics';
-import { ChainSolver, dayTime, dropBadResonances, GridJob, lineFlyby, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ArrivalOrbit, type ChainResult, type ChainSpec, type GridWindow, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes } from './planning-layer';
+import { ChainSolver, dayTime, dropBadResonances, GridJob, lineFlyby, moveStop, nearestWithinBudget, orbitThrough, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ArrivalOrbit, type ChainResult, type ChainSpec, type GridWindow, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes } from './planning-layer';
 import type { FromPlanner } from './protocol';
 import { fmtDv } from './numfmt';
 import { stopDrag } from './stop-drag';
@@ -77,9 +78,11 @@ const soiOf = (id: string) => sandboxSpheres()?.find((s) => s.body === id)?.radi
 const muOf = (id: string) => BODIES.find((b) => b.id === id)?.gm ?? 0;
 const pick = (id: string) => PICKABLE.find((b) => b.id === id) ?? PICKABLE[0];
 /** Resonance choices for a same-body leg: m body periods to n spacecraft revolutions, or a half-period return. */
-const RATIOS = ['1:1', '2:1', '3:1', '3:2', '4:3', '1:2', '2:3', 'half'] as const;
+const RATIOS = ['1:1', '2:1', '3:1', '3:2', '4:3', '5:3', '5:4', '6:5', '1:2', '2:3', '3:4', '4:5', '5:6', 'half'] as const;
 const resonanceOf = (v: string): Resonance => (v === 'half' ? 'half' : { m: Number(v.split(':')[0]), n: Number(v.split(':')[1]) });
 const ratioOf = (r: Resonance): string => (r === 'half' ? 'half' : `${r.m}:${r.n}`);
+/** The same, as the map of where a pass can go marks them (a half-period return leaves on no orbit of its own there). */
+const RETURNS = RATIOS.flatMap((v) => (v === 'half' ? [] : [resonanceOf(v) as Exclude<Resonance, 'half'>]));
 const MAX_REVS = 5;
 const MIN_TOF = MIN_TOF_DAYS * DAY;
 /** Time the plots may take in one frame, ms; what is left continues in the next. */
@@ -171,7 +174,13 @@ export class ChainEditor {
   private readonly results = new ChainResults();
   /** What stays over the part that scrolls: the map, and beside it, in a wide window, the results. */
   private readonly strip = el('div', { className: 'pl-strip' });
-  private readonly map = new ChainMap();
+  private readonly map = new ChainMap(btn('Where next?', () => this.showWhere(true), 'small pl-where-btn', 'Where next? Show which orbits the next pass can give, in place of the top-down map'));
+  private readonly where = new PassMap({
+    muSun: SUN.gm,
+    bodies: PICKABLE.map((b) => ({ id: b.id, name: b.name, gm: muOf(b.id), orbit: orbitThrough(b.helio.slice(0, 3), b.helio.slice(3, 6), SUN.gm)! })),
+    ratios: RETURNS,
+    add: (stop, ratio, crank) => this.addReturn(stop, ratio, crank),
+  }, btn('Top-down map', () => this.showWhere(false), 'small', 'Back to the top-down map'));
   /** The flybys' close-ups, by stop (0-based), and where leg 1 starts: the launch. */
   private passes = new Map<number, PassView>();
   private readonly launch = el('div', { className: 'pl-launch-at' });
@@ -327,6 +336,7 @@ export class ChainEditor {
       this.results.root,
       fold('How this works',
         el('div', { className: 'hint', textContent: `Pick the bodies in order (departure, flybys, arrival); drag a stop by its ⠿ handle to move it. Then move the dot in each leg's plot. Up and down changes that leg's flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby's date by making the leg before it longer or shorter. The dashed line marks the same arrival date. The pink line marks free flybys: speed in and out of the flyby are the same, so it needs no burn. Close to the line the dot snaps onto it, to a part of a day, so you can slide along it and choose by altitude or departure cost; the arrow keys go by whole days. The line is about the flyby its leg leaves from (in leg 1, the one it goes to). Where it is faint the flyby would be too low. ${PLOT_HELP} A plot zoomed away from its dot comes back to it when the dot moves. The Zoom buttons under “Budget, colors and search” set all plots at once.` }),
+        el('div', { className: 'hint', textContent: '“Where next?” on the map shows what the next pass can do. Each orbit about the Sun is a point: how close to the Sun it comes across, how far out it goes up. The numbered points are the legs of this chain as flown. A pass keeps v∞ and turns it, so it can only move the orbit along one line; the thick part is as far as one pass at the lowest safe altitude gets, and more passes of the same planet go farther along it. White dots are orbits that come back to that planet (3:4 is 3 of its years, 4 times around for you), where the next pass can take over: click one to add it. The colors, and the numbers on the thin white lines, are the lowest v∞ in km/s at which such an orbit can meet the planet chosen at the top: violet is slow, and a slow arrival is a cheap capture. Dotted lines are the orbits that meet the other planets of the chain at the v∞ they have now. This is a sketch to find out which pass to try: it takes the best place to meet that planet anywhere on its orbit, moving the same way in the same plane, so the real v∞ is never lower and often higher (at Mercury, whose orbit is stretched and tilted, by several km/s), and it does not know where the planets are on a date. The plots do.' }),
         el('div', { className: 'hint', textContent: '“Use this chain” inserts the burns the design needs and nothing else: the departure burn, refined to the first flyby at the chain\'s closest-approach altitude and pass side, then a burn two days after each flyby toward the next stop, and with a capture the burn into its orbit at the last closest approach. No burn goes exactly as planned, so you will need corrections on the way: plan them one at a time as you fly, with Correct course. A leg that fails stops there; the legs before it are kept.' }),
         el('div', { className: 'hint', textContent: 'Plausibility check only: planet-center to planet-center Lambert legs (zero or more complete revolutions), and resonant returns to the same body modeled on the v∞ sphere (two-body arcs; the return date follows from the body). Deep-space maneuvers are not considered; refine any chain with Refine in the Transfer tab, and with “Aim for a flyby…” on a burn in the Burn window.' })),
     ], [this.useOut, this.status, this.sum,
@@ -337,7 +347,7 @@ export class ChainEditor {
     const body = this.root.firstElementChild!;
     const main = el('div', { className: 'pl-chain-main' });
     body.replaceWith(main);
-    this.strip.append(this.map.root);
+    this.strip.append(this.map.root, this.where.root);
     main.append(this.strip, body);
     const after = this.results.root.nextElementSibling!;
     new ResizeObserver(([e]) => {
@@ -405,13 +415,17 @@ export class ChainEditor {
     return free ? retime(unsnapped(this.times, free), resonantFlags(this.legs), this.returns()) : this.times;
   }
 
+  private periodOf(id: string): number {
+    const a = semiMajorAxis(pick(id).helio, SUN.gm);
+    return 2 * Math.PI * Math.sqrt((a * a * a) / SUN.gm);
+  }
+
   /** Resonant legs' return dates: solved from the ephemeris, or a whole period (half) while that is still loading. */
   private returns(): ReturnTimes {
     const exact = this.solver.returns(this.spec);
     const length = (leg: number) => {
       const r = this.legs[leg].resonance;
-      const a = semiMajorAxis(pick(this.stops[leg].id).helio, SUN.gm);
-      return (r === 'half' ? 0.5 : r?.m ?? 1) * 2 * Math.PI * Math.sqrt((a * a * a) / SUN.gm);
+      return (r === 'half' ? 0.5 : r?.m ?? 1) * this.periodOf(this.stops[leg].id);
     };
     const or = (f: () => number, guess: number, ta: number, tb: number) => {
       const t = this.eph.coversRange(Math.min(ta, tb), Math.max(ta, tb)) ? f() : NaN;
@@ -500,6 +514,33 @@ export class ChainEditor {
     this.stops.push({ id, t: this.defaultDate(this.stops.length, id) });
     this.legs.push({ type: 'auto' });
     this.changed();
+  }
+
+  /** Another pass of stop i's planet (0-based) after it, on a resonant return; what came after it follows with its flight times. */
+  private addReturn(i: number, ratio: Exclude<Resonance, 'half'>, crank: number): void {
+    this.remember();
+    const { id, t } = this.stops[i];
+    this.legs.splice(i, 0, { resonance: ratio, crank });
+    // (About how long it takes: `changed` finds the date.)
+    const later = ratio.m * this.periodOf(id);
+    for (const s of this.stops.slice(i + 1)) {
+      s.t += later;
+      delete s.free;
+    }
+    this.stops.splice(i + 1, 0, { id, t: t + later });
+    this.changed();
+    this.where.look(i + 1);
+    this.status.textContent = `Added another pass of ${nameOf(id)} as stop ${i + 2}, ${ratioOf(ratio)}, on ${fmtDay(this.time(i + 1))}. Its next leg kept its flight time: look for better dates in the plot of leg ${i + 2}, or with Search dates.`;
+  }
+
+  /** The top-down map, or in its place where the next pass can go. */
+  private showWhere(on: boolean): void {
+    const focus = this.strip.contains(document.activeElement);
+    this.strip.classList.toggle('where', on);
+    this.map.root.hidden = on;
+    this.where.root.hidden = !on;
+    if (focus) (on ? this.where.root : this.map.root).querySelector<HTMLElement>('.ui-btn')!.focus();
+    this.draw();
   }
 
   private removeStop(i: number): void {
@@ -1272,7 +1313,8 @@ export class ChainEditor {
     const t = this.times;
     const why = t[t.length - 1] > this.range.to || t[0] < this.range.from ? 'The plots cover 1950 to 2100: part of this chain is outside' : 'Loading planet positions…';
     const seq = this.stops.map((s) => s.id);
-    this.map.update(known && { seq, names: seq.map(nameOf), times: known.times, states: known.states, result: known, muSun: SUN.gm }, this.active, why);
+    if (!this.where.root.hidden) this.where.update(seq, known, why);
+    else this.map.update(known && { seq, names: seq.map(nameOf), times: known.times, states: known.states, result: known, muSun: SUN.gm }, this.active, why);
     for (const [i, p] of this.passes) p.update(known, t[i], why);
     const html = `<b>Leave ${esc(nameOf(seq[0]))}, ${fmtDay(t[0])}</b><div>${!known ? esc(why) : Number.isFinite(known.c3) ? `C3 ${(known.c3 / 1e6).toFixed(1)} km²/s², ${fmtDv(known.departureDv)} from the parking orbit` : `<span class="bad">${esc(known.legs[0]?.note ?? 'No transfer for these dates')}</span>`}</div>`;
     if (this.launch.dataset.html !== html) this.launch.innerHTML = this.launch.dataset.html = html;

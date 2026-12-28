@@ -5,7 +5,7 @@
  * chain, and a close-up of one flyby). Planning aids only: nothing here
  * touches the simulation, and none of it feeds back into the replay.
  */
-import { keplerPropagate, type ChainResult, type FlybyReport } from './planning-layer';
+import { ballisticPeriapsis, eccentricity, keplerPropagate, maxTurn, type ChainResult, type FlybyReport } from './planning-layer';
 
 const DEG = 180 / Math.PI;
 const OBLIQUITY = (84381.406 / 3600) * (Math.PI / 180);
@@ -20,23 +20,11 @@ export function turnAngle(vIn: V3, vOut: V3): number {
   return Math.acos(Math.max(-1, Math.min(1, c)));
 }
 
-/** Hyperbola eccentricity for a periapsis radius rp at excess speed vinf. */
-export const eccentricity = (vinf: number, mu: number, rp: number): number => 1 + (rp * vinf * vinf) / mu;
-
-/** Largest turn a ballistic flyby at vinf can make with periapsis no lower than rp, rad. */
-export function maxTurn(vinf: number, mu: number, rp: number): number {
-  return 2 * Math.asin(1 / eccentricity(vinf, mu, rp));
-}
+export { ballisticPeriapsis, eccentricity, maxTurn };
 
 /** Largest turn of a powered flyby (v∞ in, v∞ out, burn at periapsis) with periapsis rp, rad. */
 export function maxTurnPowered(vin: number, vout: number, mu: number, rp: number): number {
   return Math.asin(1 / eccentricity(vin, mu, rp)) + Math.asin(1 / eccentricity(vout, mu, rp));
-}
-
-/** Periapsis radius of a ballistic flyby at vinf that turns by `turn` rad (Infinity with no turn, 0 at 180°). */
-export function ballisticPeriapsis(vinf: number, mu: number, turn: number): number {
-  const s = Math.sin(turn / 2);
-  return s > 0 ? (mu / (vinf * vinf)) * (1 / s - 1) : Infinity;
 }
 
 export type Verdict = 'ok' | 'powered' | 'low' | 'surface';
@@ -208,37 +196,42 @@ export function chainExtent(s: ChainScene, was: number | null = null): number {
   return base > 0 ? steadyExtent(1.03 * s.legExt, base, 1.2, was) : 1.1 * s.legExt || 1;
 }
 
-interface Box { x: number; y: number; w: number; h: number }
+export interface Box { x: number; y: number; w: number; h: number }
 /** Size of the drawings' text (planner.css .lbl), px. */
-const CHAR = 6.7;
-const LINE = 13;
+export const CHAR = 6.7;
+export const LINE = 13;
 
 /**
  * Puts labels where they cover neither each other nor what was given to keep clear of. `at` tries places around a point
  * (dx, dy: which side), nearest first and up to `far` lines off, and gives the text's left end and baseline, or null when all are taken.
+ * `free` takes a box if it is.
  */
-function labeler(w: number, h: number, taken: Box[]) {
-  return (text: string, x: number, y: number, side: 1 | -1, far = 2): [number, number] | null => {
+export function labeler(w: number, h: number, taken: Box[]) {
+  const free = (b: Box): boolean => {
+    if (taken.some((t) => b.x < t.x + t.w && t.x < b.x + b.w && b.y < t.y + t.h && t.y < b.y + b.h)) return false;
+    taken.push(b);
+    return true;
+  };
+  const place = (text: string, x: number, y: number, side: 1 | -1, far = 2): [number, number] | null => {
     const tw = text.length * CHAR;
     for (let d = 0; d <= far; d++) {
       for (const [dx, dy] of [[side, 0], [side, 1], [side, -1], [0, 1], [0, -1], [-side, 0], [-side, 1], [-side, -1]]) {
         const cx = x + dx * (tw / 2 + 10), cy = y + dy * (LINE * (dx ? 0.8 : 1.2)) + Math.sign(dy) * d * LINE;
         const b = { x: cx - tw / 2, y: cy - LINE / 2, w: tw, h: LINE };
         if (b.x < 2 || b.y < 2 || b.x + tw > w - 2 || b.y + LINE > h - 2) continue;
-        if (taken.some((t) => b.x < t.x + t.w && t.x < b.x + b.w && b.y < t.y + t.h && t.y < b.y + b.h)) continue;
-        taken.push(b);
-        return [b.x, cy + 4];
+        if (free(b)) return [b.x, cy + 4];
       }
     }
     return null;
   };
+  return Object.assign(place, { free });
 }
 
-/** How to draw the map: its size, px; how much of the plane it covers; and the leg being changed (0-based), or -1. */
-export interface MapView { w: number; h: number; ext?: number; active?: number }
+/** How to draw the map: its size, px; how much of the plane it covers; the leg being changed (0-based), or -1; and the room at the bottom right that a button takes. */
+export interface MapView { w: number; h: number; ext?: number; active?: number; keep?: { w: number; h: number } }
 
 /** Top-down (ecliptic) SVG of the chain: sun, planet orbits, Lambert legs, encounter markers. Centered, however wide it is. */
-export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1 }: MapView = { w: 420, h: 420 }, scene = chainScene(p)): string {
+export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1, keep }: MapView = { w: 420, h: 420 }, scene = chainScene(p)): string {
   const legs = p.result.legs;
   const ext = given ?? chainExtent(scene);
   const [cx, cy] = [w / 2, h / 2];
@@ -266,7 +259,7 @@ export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1 }: Map
     const [x, y] = toEcliptic(p.states[i]);
     return [sx(x), sy(y)];
   });
-  const place = labeler(w, h, [{ x: cx - 6, y: cy - 6, w: 12, h: 12 }, { x: 0, y: 0, w: 15 * CHAR + 8, h: 2 * LINE + 6 }, { x: 0, y: h - 30, w: 60, h: 30 }, ...at.map(([x, y]) => ({ x: x - 7, y: y - 7, w: 14, h: 14 }))]);
+  const place = labeler(w, h, [{ x: cx - 6, y: cy - 6, w: 12, h: 12 }, { x: 0, y: 0, w: 15 * CHAR + 8, h: 2 * LINE + 6 }, { x: 0, y: h - 30, w: 60, h: 30 }, ...(keep ? [{ x: w - keep.w, y: h - keep.h, ...keep }] : []), ...at.map(([x, y]) => ({ x: x - 7, y: y - 7, w: 14, h: 14 }))]);
   p.seq.forEach((id, i) => {
     const [x, y] = at[i];
     const f = flyIdx.get(i);

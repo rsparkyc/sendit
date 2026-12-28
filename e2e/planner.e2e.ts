@@ -1030,6 +1030,148 @@ test('flyby chain: Earth → Venus → Earth → Earth with a resonant return an
   expect(errors).toEqual([]);
 });
 
+/** The Flyby chain tab with Earth → Venus → Mercury, a passable Venus flyby, and the map of where it can go. */
+async function whereNext(page: Page): Promise<Locator> {
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await fresh(page);
+  await toolButton(page, 'planner').click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  await pl.locator('select[title="Stop 3 body"]').selectOption('mercury');
+  await setDay(pl, 'Stop 1 date', '2026-11-05');
+  await setDay(pl, 'Stop 2 date', '2027-04-19');
+  await setDay(pl, 'Stop 3 date', '2027-08-29');
+  await plotsReady(pl);
+  return pl;
+}
+
+test('flyby chain: Where next? takes the map\'s place, reads out the next orbit, and adds a pass that Undo takes back', async ({ page }) => {
+  const pl = await whereNext(page);
+  await pl.evaluate((e) => { Object.assign(e.style, { left: '8px', top: '40px', width: '1310px', height: '865px' }); });
+  const box = (q: string) => pl.locator(q).evaluate((e) => { const { left, top, width } = e.getBoundingClientRect(); return [left, top, width].map(Math.round); });
+  const results = await box('.pl-chain-result');
+  await expect(pl.locator('.pl-where')).toBeHidden();
+  await pl.getByRole('button', { name: /^Where next/ }).click();
+  await expect(pl.locator('svg.pl-chain-map')).toBeHidden();
+  // The results stay where they are, and as wide.
+  expect(await box('.pl-chain-result')).toEqual(results);
+  const text = pl.locator('.pl-where-text .pl-room > :last-child');
+  await expect(text).toContainText('Thick line: one pass of Venus');
+  await expect(pl.locator('.pl-where-text')).toContainText('Estimates');
+  await expect(pl.locator('.pl-map-leg')).toHaveCount(2);
+  // A return out of reach of one pass is not a click away.
+  const mark = (ratio: string) => pl.locator(`.pl-mark[data-ratio="${ratio}"]`);
+  const point = async (ratio: string) => {
+    const b = (await mark(ratio).boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    return () => page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  };
+  await expect(mark('2:3')).toHaveAttribute('data-passes', '2');
+  const far = await point('2:3');
+  await expect(text).toContainText('Takes 2 passes of Venus');
+  await far();
+  await expect(pl.locator('.pl-stop')).toHaveCount(3);
+  await expect(mark('3:4')).toHaveAttribute('data-passes', '1');
+  const add = await point('3:4');
+  await expect(text).toContainText('3:4, back at Venus after 674 days');
+  await expect(text).toContainText(/v∞ at Mercury \d+\.\d\d km\/s or more/);
+  await expect(text).toContainText(/One pass at [\d,]+ km alt\. Click to add it/);
+  await add();
+  await expect(pl.locator('.pl-stop')).toHaveCount(4);
+  await expect(pl.locator('select[title="Leg 2 resonance"]')).toHaveValue('3:4');
+  await expect(pl.locator('select[title="Pass to look at"]')).toHaveValue('2');
+  await expect(pl.locator('input[aria-label="Stop 3 date"]')).toHaveValue('2029-02-21');
+  await expect(pl.locator('.pl-legs tr[data-leg="2"]')).toContainText('3:4 resonant return');
+  // As free and as high as the map said.
+  await expect(pl.locator('.pl-flybys tr').nth(1)).toContainText('ok');
+  await expect(pl.locator('.pl-map-leg')).toHaveCount(3);
+  await plotsReady(pl);
+  await page.screenshot({ path: `${SHOTS}/4j-chain-where.png` });
+  await pl.getByRole('button', { name: /^Undo/ }).click();
+  await expect(pl.locator('.pl-stop')).toHaveCount(3);
+  await expect(pl.locator('input[aria-label="Stop 3 date"]')).toHaveValue('2027-08-29');
+  // From the keyboard: along the line by degrees, to the next return with Shift, and Enter adds it.
+  const line = pl.getByRole('slider', { name: /^Orbit after the pass/ });
+  await line.focus();
+  const deg = async () => Number(await line.getAttribute('aria-valuenow'));
+  const from = await deg();
+  await page.keyboard.press('ArrowLeft');
+  expect(await deg()).toBe(from + 1);
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect(text).toContainText(/\d:\d, back at Venus/);
+  await page.keyboard.press('Enter');
+  await expect(pl.locator('.pl-stop')).toHaveCount(4);
+  // Colors about another planet, and back to the top-down map.
+  await pl.locator('select[title="Colors show the arrival at"]').selectOption('mars');
+  await expect(text).toContainText('Mars');
+  await pl.getByRole('button', { name: /^Back to the top-down map/ }).click();
+  await expect(pl.locator('.pl-where')).toBeHidden();
+  await expect(pl.locator('svg.pl-chain-map path.pl-leg')).toHaveCount(3);
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: Where next? follows a drag and nothing in it moves, whatever it says, in any layout or font', async ({ page }) => {
+  const pl = await whereNext(page);
+  await pl.getByRole('button', { name: /^Where next/ }).click();
+  // Every text it can say, at widths stacked and beside the results, in fonts as wide as other systems' (all in one go: no frame is waited for).
+  const wrong = await pl.evaluate((root) => {
+    const map = (window as any).sendit.planner.chainUi.where;
+    const out: string[] = [];
+    const style = document.head.appendChild(document.createElement('style'));
+    const pumps: (number | null)[] = [null, ...map.shown.s.pass.marks.map((m: { pump: number }) => m.pump), 0.6, 1.5, 2.2, 3];
+    for (const font of ['letter-spacing: 0', 'letter-spacing: 0.3px', 'letter-spacing: 0.7px', 'font-family: Verdana, "DejaVu Sans"']) for (const picker of [0, 95]) {
+      style.textContent = `.planner .pl-where :not(svg, svg *) { ${font} !important; } .planner .pl-where select { min-width: ${picker}px; }`;
+      for (const width of [400, 460, 720, 984, 1310, 1387]) {
+        Object.assign(root.style, { left: '8px', top: '40px', width: `${width}px`, height: '865px' });
+        const say = (what: string) => out.push(`${width} px wide, ${font}, pickers at least ${picker} px: ${what}`);
+        const where = root.querySelector<HTMLElement>('.pl-where')!.getBoundingClientRect();
+        const parts = [...root.querySelectorAll<HTMLElement>('.pl-where-head > *, .pl-where-head select, .pl-where-pic, .pl-where-text')];
+        const rects = parts.map((e) => ({ e, r: e.getBoundingClientRect() }));
+        for (const [i, { e, r }] of rects.entries()) {
+          if (r.left < where.left - 0.5 || r.right > where.right + 0.5) say(`${e.className || e.title} leaves the map`);
+          for (const o of rects.slice(i + 1)) if (!e.contains(o.e) && Math.min(r.right, o.r.right) - Math.max(r.left, o.r.left) > 0.5 && Math.min(r.bottom, o.r.bottom) - Math.max(r.top, o.r.top) > 0.5) say(`${e.className || e.title} and ${o.e.className || (o.e as HTMLSelectElement).title}`);
+        }
+        const heights = pumps.map((p) => {
+          map.point(p);
+          const said = root.querySelector('.pl-where-text .pl-room > :last-child')!;
+          if (said.scrollWidth > said.clientWidth + 1) say(`cut off: ${said.textContent}`);
+          return [root.querySelector<HTMLElement>('.pl-where-pic')!.offsetHeight, root.querySelector<HTMLElement>('.pl-where-text')!.offsetHeight].join();
+        });
+        if (new Set(heights).size > 1) say(heights.join(' | '));
+      }
+    }
+    map.point(null);
+    style.remove();
+    return out;
+  });
+  expect(wrong).toEqual([]);
+  // In a drag of leg 1's dot the line and the numbers go along, and the picture and all around it stay.
+  await pl.evaluate((e) => { Object.assign(e.style, { left: '8px', top: '40px', width: '1310px', height: '865px' }); });
+  const cv = page.locator('.pl-plot[data-plot="leg-1"] .pl-canvas');
+  await cv.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  const b = (await cv.boundingBox())!;
+  const [x, y] = (await cv.getAttribute('data-dot'))!.split(',').map(Number);
+  const now = () => pl.evaluate((root) => ({
+    line: root.querySelector('.pl-reach')?.getAttribute('d'), said: root.querySelector('.pl-where-first:last-child, .pl-where-text .pl-room > :last-child > div')!.textContent,
+    still: ['.pl-where-pic', '.pl-where-text', '.pl-where-heat', '.pl-chain-result', '.pl-plot[data-plot="leg-1"]'].map((q) => { const r = root.querySelector(q)!.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }),
+    ticks: [...root.querySelectorAll('svg.pl-pass-map > text.dim:not(.pl-level)')].filter((t) => /^[\d.]+$/.test(t.textContent!)).map((t) => `${t.textContent} ${t.getAttribute('x')} ${t.getAttribute('y')}`),
+  }));
+  const was = await now();
+  await page.mouse.move(b.x + x, b.y + y);
+  await page.mouse.down();
+  let before = was;
+  for (const [dx, dy] of [[8, -6], [16, -12], [-10, 8]]) {
+    await page.mouse.move(b.x + x + dx, b.y + y + dy, { steps: 3 });
+    await expect.poll(async () => (await now()).line).not.toBe(before.line);
+    before = await now();
+    expect([before.still, before.ticks]).toEqual([was.still, was.ticks]);
+  }
+  expect(before.said).not.toBe(was.said);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  expect(errors).toEqual([]);
+});
+
 /**
  * Venus to Mercury (mission version 5, #64) with planner choices only, as the wiki tutorial flies it: the
  * Flyby chain's Venus pass side "toward Mercury" (about 155°, between the presets) in Refine, then a
