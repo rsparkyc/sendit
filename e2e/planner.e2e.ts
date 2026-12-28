@@ -1515,13 +1515,22 @@ test('flyby chain: Use this chain flies Earth, Venus, Earth, 2:1 return and Jupi
   await pl.getByRole('tab', { name: 'Flyby chain' }).click();
   await pl.evaluate((e) => { Object.assign(e.style, { left: '8px', top: '40px', width: '1310px', height: '865px' }); });
   await pl.getByRole('button', { name: 'Add Jupiter to the end of the chain' }).click();
-  const dates = async (days: [number, string][]) => { for (const [i, d] of days) await setDay(pl, `Stop ${i} date`, d); };
-  await dates([[4, '2032-09-21'], [3, '2027-12-30'], [2, '2027-02-24'], [1, '2026-09-09']]);
   await pl.locator('select[title="At the last stop"]').selectOption('ellipse');
   const apoapsis = pl.locator('.pl-capture input').nth(1);
   await apoapsis.fill('5000000');
   await apoapsis.press('Enter');
   await plotsReady(pl);
+  const search = async () => {
+    await pl.getByRole('button', { name: /^Search dates/ }).click();
+    await expect(pl.locator('.pl-chain-status')).toContainText('evaluations', { timeout: 120_000 });
+    await plotsReady(pl);
+    console.log(`Jupiter chain: ${(await pl.locator('.pl-chain :is(.pl-ends, .pl-legs, .pl-burns)').allTextContents()).join(' | ')}`);
+  };
+  await unfold(pl, 'Budget, colors and search');
+  const range = pl.locator('input[aria-label="Search range"]');
+  await range.fill('365');
+  await range.press('Enter');
+  await search();
   // The white 2:1 dot at the second pass, the Earth.
   await pl.getByRole('button', { name: /^Where next/ }).click();
   await pl.locator('select[title="Pass to look at"]').selectOption('2');
@@ -1529,11 +1538,7 @@ test('flyby chain: Use this chain flies Earth, Venus, Earth, 2:1 return and Jupi
   await page.mouse.click(mark.x + mark.width / 2, mark.y + mark.height / 2);
   await expect(pl.locator('.pl-stop')).toHaveCount(5);
   await expect(pl.locator('select[title="Leg 3 resonance"]')).toHaveValue('2:1');
-  await dates([[5, '2032-09-21'], [3, '2027-12-30'], [2, '2027-02-24'], [1, '2026-09-09']]);
-  await pl.getByRole('button', { name: /^Search dates/ }).click();
-  await expect(pl.locator('.pl-chain-status')).toContainText('evaluations', { timeout: 120_000 });
-  await plotsReady(pl);
-  console.log(`Jupiter chain: ${(await pl.locator('.pl-chain :is(.pl-ends, .pl-result .pl-table)').allTextContents()).join(' | ')}`);
+  await search();
   // The sandbox's launch day is not the chain's: the report's T+ counts from the flight worked out.
   const use = pl.getByRole('button', { name: /^Use this chain/ });
   const out = pl.locator('.pl-apply-out');
