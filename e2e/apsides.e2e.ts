@@ -50,14 +50,14 @@ async function open(page: Page, dv: number, distance = 1e8, days?: number): Prom
   await frames(page);
 }
 
-/** Every rendered frame: whether an apoapsis and a periapsis are on the map, how many apsides, how many events the flight has, and whether its line goes to the end. */
+/** Every rendered frame: whether an apoapsis and a periapsis are on the map, how many apsides, how many events the flight has, and whether the line drawn goes to the end. */
 const record = (page: Page) => page.evaluate(() => {
   const w = window as any;
   w.__seen = [];
   const look = () => {
     const ev = [...document.querySelectorAll<HTMLElement>('.label.marker.ev')].filter((e) => e.style.display !== 'none').map((e) => e.querySelector('.text')!.textContent!);
     const a = w.sendit.apsides(), s = w.sendit.store.get();
-    w.__seen.push({ ap: ev.some((x) => x.startsWith('Apoapsis')), pe: ev.some((x) => x.startsWith('Periapsis')), chosen: ['Apoapsis', 'Periapsis'].every((k) => a.some((x: any) => (x.why === 'edited' || x.why === 'next') && x.text.startsWith(k))), marks: a.length, events: w.sendit.listedEvents().length, whole: s.replay.samples.at(-8) > s.plan.epoch + s.plan.duration - 60, t: s.t });
+    w.__seen.push({ ap: ev.some((x) => x.startsWith('Apoapsis')), pe: ev.some((x) => x.startsWith('Periapsis')), chosen: ['Apoapsis', 'Periapsis'].every((k) => a.some((x: any) => (x.why === 'edited' || x.why === 'next') && x.text.startsWith(k))), marks: a.length, events: w.sendit.listedEvents().length, whole: (w.sendit.lines.path()?.times.at(-1) ?? 0) > s.plan.epoch + s.plan.duration - 60, t: s.t });
     w.__raf = requestAnimationFrame(look);
   };
   look();

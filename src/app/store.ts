@@ -51,6 +51,15 @@ export interface ReplayView {
   preview: number | null;
   /** What tracking knew of the flown burns' errors when this was flown (tracking.ts). Null: none is open, and this is the true flight. */
   tracking: Tracked | null;
+  /** A preview shown after an edit: what the map draws on past it. Everything else above is the preview's own. */
+  kept?: Kept;
+}
+
+/** The flight as the map draws it: a preview, and past its end the flight of the edit before, until the whole new one is here. Never read as the new flight's. */
+export interface Kept extends Pick<ReplayResult, 'events' | 'burns' | 'finalT'> {
+  samples: Float64Array;
+  /** From here on (absolute s) it is not the new flight's: drawn dimmed. */
+  from: number;
 }
 
 /** What the map draws beside the flight while burns are left to fire, for `plan` with its first `k` burns flown. Display only. */
