@@ -1,0 +1,109 @@
+/**
+ * A tour of moons in real gravity (#310). The search (moon-tour.ts) works on ellipses; between the first passes, on orbits of
+ * months, the Sun and the other moons move the next pass by days, and everything after it. So the tour is gone over leg by leg:
+ * each is closed again with the way between the moons flown, and where that no longer fits what comes after, the rest is
+ * searched for again from there. What comes out costs what it costs in real gravity, without the corrections of the flight.
+ *
+ * Planning aid only (docs/rust-and-typescript.md section 4). Units: SI, rad.
+ */
+import type { Ephemeris } from '../physics/types';
+import { ballisticPeriapsis, maxTurn } from './flyby';
+import { dot, norm } from './kepler';
+import { insertionDv, type MoonSystem } from './moon-system';
+import { conicOf, followLeg, passFrame, patched, relative, TourSearch, type Arrival, type Coaster, type Tour, type TourLeg, type TourSettings } from './moon-tour';
+import { changeDv } from './moon-value';
+
+const DAY = 86400;
+/** The most of a moon's turn a leg in real gravity may take. */
+const FULL = 0.985;
+/** A pass this much off its time, s, still fits the tour behind it. */
+const FITS = 2 * 3600;
+/** Ways on tried from one place. */
+const WAYS = 6;
+
+export interface RealTour extends Tour {
+  /** How often the rest was searched for again, and legs flown. */
+  searches: number;
+  flown: number;
+  /** Arrival at the last moon. */
+  end: Arrival;
+}
+
+/** One leg closed in real gravity from an arrival, like `like`; null when there is none, or none safe. */
+export function realLeg(ephem: Ephemeris, s: MoonSystem, at: Arrival, like: TourLeg, by: Coaster, highest: number): TourLeg | null {
+  const m = s.moons[like.from];
+  const to = s.moons[like.to];
+  const f = passFrame(ephem, s, m, at.t);
+  const u = relative(at.v, f);
+  const w = norm(u);
+  const was = passFrame(ephem, s, m, like.t0);
+  const v0 = relative(like.v0, was);
+  const guess = { pump: Math.acos(Math.max(-1, Math.min(1, dot(v0, was.X) / norm(v0)))), crank: Math.atan2(dot(v0, was.N), dot(v0, was.Y)), dt: like.t1 - like.t0 };
+  const q = followLeg(ephem, s, f, w, at.t, to, guess, like.burn, patched(ephem, s, m, to, by), 0.02 * to.soi + 50e3);
+  if (!q) return null;
+  const turn = Math.acos(Math.max(-1, Math.min(1, dot(relative(q.v0, f), u) / (w * w))));
+  if (turn > FULL * maxTurn(w, m.mu, m.rMin)) return null;
+  const c = conicOf(s, passFrame(ephem, s, to, at.t + q.dt).r, q.v1);
+  if (!c || c.rp < s.rMin || c.ra > 1.05 * highest) return null;
+  return { ...like, t0: at.t, t1: at.t + q.dt, v0: q.v0, v1: q.v1, rp: ballisticPeriapsis(w, m.mu, turn), tBurn: at.t + q.tBurn, orbit: { rp: c.rp, ra: c.ra } };
+}
+
+/** What the goal takes from an arrival at a moon, by the search's own reckoning. */
+export function lastBurn(ephem: Ephemeris, s: MoonSystem, o: Pick<TourSettings, 'goal'>, at: Arrival): number {
+  const { goal } = o;
+  const m = s.moons[at.moon];
+  const f = passFrame(ephem, s, m, at.t);
+  if (goal.kind === 'moon') return insertionDv(norm(relative(at.v, f)), m.mu, goal.rp, goal.ra);
+  if (goal.kind === 'capture') return 0;
+  const c = conicOf(s, f.r, at.v);
+  return c ? changeDv(s.mu, c, goal) : NaN;
+}
+
+/** The tour from `start` in real gravity (`by`), beginning with `plan`; null when no way on was found. */
+export function realTour(ephem: Ephemeris, s: MoonSystem, o: TourSettings, start: Arrival, plan: Tour, by: Coaster, searches = 24): RealTour | null {
+  let at = start;
+  const legs: TourLeg[] = [];
+  let todo = plan.legs.slice();
+  let last = plan.last;
+  let goalDv = plan.goalDv;
+  let made = 0;
+  let flown = 0;
+  let search: TourSearch | null = null;
+  const go = (l: TourLeg) => { legs.push(l); at = { moon: l.to, t: l.t1, v: l.v1 }; };
+  for (;;) {
+    let off = false;
+    while (todo.length) {
+      const next = todo[0];
+      const l = realLeg(ephem, s, at, next, by, o.highest);
+      flown++;
+      if (!l) { off = true; break; }
+      todo.shift();
+      go(l);
+      if (Math.abs(l.t1 - next.t1) > FITS && todo.length) { off = true; break; }
+    }
+    if (!off) break;
+    // The rest again, from where the ship really is.
+    for (let on = false; !on;) {
+      if (made++ >= searches) return null;
+      search ??= new TourSearch(ephem, s, o, start.t);
+      let went = false;
+      for (const w of search.run([{ at, spent: 0 }], at.t, WAYS)) {
+        const [head, ...rest] = w.tour.legs;
+        const l = head ? realLeg(ephem, s, at, head, by, o.highest) : null;
+        if (head) flown++;
+        if (head && !l) continue;
+        if (l) go(l);
+        went = true;
+        todo = rest;
+        ({ last, goalDv } = w.tour);
+        on = !l || !rest.length || Math.abs(l.t1 - head.t1) <= FITS;
+        break;
+      }
+      if (!went) return null;
+    }
+  }
+  if (o.goal.kind === 'moon') goalDv = lastBurn(ephem, s, o, at);
+  return { legs, goalDv, dv: legs.reduce((q, l) => q + Math.abs(l.burn), goalDv), time: at.t - start.t, last, searches: made, flown, end: at };
+}
+/** What a way is ordered by: burns, and time and passes at their prices, m/s. */
+export const priced = (o: Pick<TourSettings, 'price' | 'each'>, q: Pick<Tour, 'dv' | 'time' | 'legs'>): number => q.dv + (o.price * q.time) / DAY + o.each * q.legs.length;

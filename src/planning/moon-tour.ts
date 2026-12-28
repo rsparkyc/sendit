@@ -89,7 +89,8 @@ export function conicOf(s: MoonSystem, r: Vec3, v: Vec3): Conic | null {
   return { h, a: 1 / inv, e, rp: (1 - e) / inv, ra: (1 + e) / inv, n: Math.sqrt(s.mu * inv ** 3), nu, way: dot(h, s.z) >= 0 ? 1 : -1 };
 }
 
-const meanAt = (e: number, nu: number): number => {
+/** Mean anomaly at true anomaly nu. */
+export const meanAt = (e: number, nu: number): number => {
   const E = 2 * Math.atan2(Math.sqrt(1 - e) * Math.sin(nu / 2), Math.sqrt(1 + e) * Math.cos(nu / 2));
   return E - e * Math.sin(E);
 };
@@ -144,7 +145,7 @@ export function passFrame(ephem: Ephemeris, s: MoonSystem, m: Moon, t: number): 
   const N = unit(cross(r, v));
   return { r, vM: v, X, Y: unit(cross(X, N)), N };
 }
-const leaving = (f: PassFrame, w: number, pump: number, crank: number): Vec3 => {
+export const leaving = (f: PassFrame, w: number, pump: number, crank: number): Vec3 => {
   const [c, q] = [w * Math.cos(pump), w * Math.sin(pump)];
   const [y, n] = [q * Math.cos(crank), q * Math.sin(crank)];
   return [0, 1, 2].map((k) => f.vM[k] + c * f.X[k] + y * f.Y[k] + n * f.N[k]) as Vec3;
@@ -187,7 +188,7 @@ export function closeLeg(ephem: Ephemeris, s: MoonSystem, f: PassFrame, w: numbe
   for (let k = 0; k < rounds && miss > tol; k++) {
     const J = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
     for (let i = 0; i < 3; i++) {
-      const h = i < 2 ? 1e-6 : 20 / per[2];
+      const h = [1e-6, 1e-5, 20 / per[2]][i];
       const y = x.slice();
       y[i] += h;
       const g = at(y);
@@ -206,6 +207,65 @@ export function closeLeg(ephem: Ephemeris, s: MoonSystem, f: PassFrame, w: numbe
     miss = m;
   }
   return miss <= tol ? { pump: x[0], crank: x[1], dt: x[2] * per[2], v0: now.v0, v1: now.q.v, tBurn: now.q.tBurn, miss } : null;
+}
+
+/**
+ * closeLeg for a guess from another model, which can be hours off, half an orbit of the moon. First the pump and crank at which
+ * the ship crosses the moon's distance where the moon is, whenever that is: how far apart they are then is close to linear in
+ * both, which the place at a given time is not.
+ */
+export function followLeg(ephem: Ephemeris, s: MoonSystem, f: PassFrame, w: number, t: number, to: Moon, guess: { pump: number; crank: number; dt: number }, burn: number, by: Coaster, tol: number): ReturnType<typeof closeLeg> {
+  const there = relativeState(ephem, s.central, to.index, t + guess.dt);
+  const q0 = by(f.r, leaving(f, w, guess.pump, guess.crank), t, guess.dt, burn);
+  if (!q0) return null;
+  // Inward or outward, there: as the guess's own model has it, or this one's.
+  const out = dot(q0.r, q0.v) >= 0 ? 1 : -1;
+  const crossing = (pump: number, crank: number, dt0: number) => {
+    let dt = dt0;
+    let q = by(f.r, leaving(f, w, pump, crank), t, dt, burn);
+    for (let k = 0; q && k < 5; k++) {
+      const m = relativeState(ephem, s.central, to.index, t + dt);
+      const c = conicOf(s, q.r, q.v);
+      const d = norm(m.r);
+      if (!c || !(c.rp < d && c.ra > d)) return null;
+      const nu = out * Math.acos(clamp1((c.a * (1 - c.e * c.e) / d - 1) / c.e));
+      const more = (meanAt(c.e, nu) - meanAt(c.e, c.nu)) / c.n;
+      dt += more;
+      if (Math.abs(more) < 5) {
+        const across = unit(m.v);
+        const up = unit(cross(m.r, m.v));
+        const e = [q.r[0] - m.r[0], q.r[1] - m.r[1], q.r[2] - m.r[2]];
+        // (Along the moon's orbit by the angle: half way round is no nearer than it looks.)
+        const x = dot(q.r, across);
+        const y = dot(q.r, unit(m.r));
+        return { dt, e: [d * Math.atan2(x, y), dot(e, up)] };
+      }
+      if (!(dt > 0)) return null;
+      q = by(f.r, leaving(f, w, pump, crank), t, dt, burn);
+    }
+    return null;
+  };
+  let x = { pump: guess.pump, crank: guess.crank, dt: guess.dt };
+  if (Math.abs(dot(there.r, q0.v)) > 0.1 * norm(there.r) * norm(q0.v)) {
+    let now = crossing(x.pump, x.crank, x.dt);
+    for (let k = 0; now && k < 12; k++) {
+      const miss = Math.hypot(now.e[0], now.e[1]);
+      if (miss < Math.max(tol, 0.2 * to.soi)) break;
+      const h = 1e-6;
+      const a = crossing(x.pump + h, x.crank, now.dt);
+      const b = crossing(x.pump, x.crank + 10 * h, now.dt);
+      if (!a || !b) { now = null; break; }
+      const J = [[(a.e[0] - now.e[0]) / h, (b.e[0] - now.e[0]) / (10 * h)], [(a.e[1] - now.e[1]) / h, (b.e[1] - now.e[1]) / (10 * h)]];
+      const det = J[0][0] * J[1][1] - J[0][1] * J[1][0];
+      const d = [-(now.e[0] * J[1][1] - J[0][1] * now.e[1]) / det, -(J[0][0] * now.e[1] - now.e[0] * J[1][0]) / det];
+      const cap = Math.min(1, 0.02 / Math.abs(d[0]), 0.05 / Math.abs(d[1]));
+      x = { pump: x.pump + cap * d[0], crank: x.crank + cap * d[1], dt: now.dt };
+      now = crossing(x.pump, x.crank, x.dt);
+      if (now) x.dt = now.dt;
+    }
+    if (!now) x = guess;
+  }
+  return closeLeg(ephem, s, f, w, t, to, x, burn, by, tol, 12);
 }
 
 // -- The search --------------------------------------------------------------------
@@ -524,4 +584,67 @@ export class TourSearch {
     }
     return out;
   }
+}
+
+// -- In real gravity ----------------------------------------------------------------
+
+/** A hyperbola about a body from one state on it: velocities far before and far after, its lowest point, and the time to it. */
+export function hyperbola(r: Vec3, v: Vec3, mu: number): { before: Vec3; after: Vec3; w: number; rp: number; dt: number } | null {
+  const rn = norm(r);
+  const energy = dot(v, v) / 2 - mu / rn;
+  if (!(energy > 0)) return null;
+  const w = Math.sqrt(2 * energy);
+  const h = cross(r, v);
+  const ev = [0, 1, 2].map((k) => (r[k] * (dot(v, v) - mu / rn) - v[k] * dot(r, v)) / mu) as Vec3;
+  const e = norm(ev);
+  const p = scale(ev, 1 / e);
+  const q = cross(unit(h), p);
+  const [c, d] = [1 / e, Math.sqrt(1 - 1 / (e * e))];
+  const F = Math.sign(dot(r, v)) * Math.acosh(Math.max(1, (1 + (rn * w * w) / mu) / e));
+  const along = (k: number) => [0, 1, 2].map((i) => w * (k * c * p[i] + d * q[i])) as Vec3;
+  return { before: along(1), after: along(-1), w, rp: ((e - 1) * mu) / (w * w), dt: (-(e * Math.sinh(F) - F) * mu) / w ** 3 };
+}
+
+/** How many spheres of influence from a moon its pull is left to its own hyperbola. */
+const CLEAR = 5;
+
+/**
+ * Coasting from the center of one moon to that of another as patched conics mean it, but in real gravity in between (`by`): the
+ * first and last stretch, near the moons, is an ellipse about the planet, and what a moon's pull still does farther out is
+ * taken off or put on the speed there.
+ */
+export function patched(ephem: Ephemeris, s: MoonSystem, from: Moon | null, to: Moon, by: Coaster): Coaster {
+  return (r, v, t, dt, burn) => {
+    const near = (m: Moon, u: Vec3) => (CLEAR * m.soi) / Math.max(500, norm(u));
+    let q = { r, v };
+    let t0 = t;
+    let left = dt;
+    if (from) {
+      const b = relativeState(ephem, s.central, from.index, t);
+      const gone = Math.min(0.2 * dt, near(from, [v[0] - b.v[0], v[1] - b.v[1], v[2] - b.v[2]]));
+      const c = coast(s, r, v, gone);
+      if (!c) return null;
+      q = withPull(relativeState(ephem, s.central, from.index, t + gone), c, from.mu, 1);
+      t0 += gone;
+      left -= gone;
+    }
+    const b1 = relativeState(ephem, s.central, to.index, t + dt);
+    const c0 = conicOf(s, q.r, q.v);
+    const speed = c0 ? Math.sqrt(Math.max(0, s.mu * (2 / norm(b1.r) - 1 / c0.a))) : 0;
+    const last = Math.min(0.2 * dt, (CLEAR * to.soi) / Math.max(500, Math.abs(speed - to.speed), 0.5 * speed));
+    const mid = by(q.r, q.v, t0, left - last, burn);
+    if (!mid) return null;
+    const g = withPull(relativeState(ephem, s.central, to.index, t + dt - last), mid, to.mu, -1);
+    const end = coast(s, g.r, g.v, last);
+    return end && { r: end.r, v: end.v, tBurn: mid.tBurn };
+  };
+}
+
+/** The state with the speed relative to a moon that its pull adds (1) or has added (-1) at that distance. */
+function withPull(m: { r: Vec3; v: Vec3 }, q: { r: Vec3; v: Vec3 }, mu: number, sign: 1 | -1): { r: Vec3; v: Vec3 } {
+  const u: Vec3 = [q.v[0] - m.v[0], q.v[1] - m.v[1], q.v[2] - m.v[2]];
+  const d = Math.hypot(q.r[0] - m.r[0], q.r[1] - m.r[1], q.r[2] - m.r[2]);
+  const w2 = dot(u, u);
+  const k = Math.sqrt(Math.max(0.01, 1 + (sign * 2 * mu) / d / w2));
+  return { r: q.r, v: [m.v[0] + k * u[0], m.v[1] + k * u[1], m.v[2] + k * u[2]] };
 }

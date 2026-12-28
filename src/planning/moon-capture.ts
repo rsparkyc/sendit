@@ -19,7 +19,7 @@ import type { BodyData } from '../physics/solar-system';
 import type { Ephemeris } from '../physics/types';
 import { cross, dot, norm, scale, unit, type ReadVec3, type Vec3 } from './kepler';
 import { MoonPath, moonSystem, relativeState, type MoonSystem } from './moon-system';
-import { coast, conicOf, TourSearch, type Arrival, type Coaster, type Tour } from './moon-tour';
+import { coast, conicOf, meanAt, TourSearch, type Arrival, type Coaster, type Tour } from './moon-tour';
 import { GoalValue, NEVER, periodOf, type MoonGoal } from './moon-value';
 import { propagate } from './propagator';
 
@@ -76,7 +76,8 @@ export interface MoonCaptureResult {
 }
 
 /** Coasting (with an impulse of `burn` m/s along the way at the first highest point, when it has one) in real gravity: the propagator installed. */
-export function realCoaster(ephem: Ephemeris, central: number, rtol = 1e-9): Coaster {
+export function realCoaster(ephem: Ephemeris, s: MoonSystem, rtol = 1e-12): Coaster {
+  const { central } = s;
   const c = new Float64Array(6);
   const run = (r: Vec3, v: Vec3, t: number, dt: number): { r: Vec3; v: Vec3 } => {
     ephem.bodyState(central, t, c);
@@ -86,8 +87,22 @@ export function realCoaster(ephem: Ephemeris, central: number, rtol = 1e-9): Coa
   };
   return (r, v, t, dt, burn) => {
     try {
-      if (burn) return null;
-      return { ...run(r, v, t, dt), tBurn: NaN };
+      if (!burn) return { ...run(r, v, t, dt), tBurn: NaN };
+      // The highest point: where an ellipse has it, then where it really is.
+      let up = 0;
+      let top = { r, v };
+      for (let k = 0; k < 4; k++) {
+        const c = conicOf(s, top.r, top.v);
+        if (!c) return null;
+        const rest = Math.PI - meanAt(c.e, c.nu);
+        const more = (k ? rest - TWO_PI * Math.round(rest / TWO_PI) : rest - TWO_PI * Math.floor(rest / TWO_PI)) / c.n;
+        up += more;
+        if (!(up > 0 && up < dt)) return null;
+        top = run(r, v, t, up);
+        if (Math.abs(more) < 30) break;
+      }
+      const speed = norm(top.v);
+      return { ...run(top.r, scale(top.v, 1 + burn / speed), t + up, dt - up), tBurn: up };
     } catch {
       // It ends in a body.
       return null;
@@ -173,8 +188,7 @@ export function captures(ephem: Ephemeris, s: MoonSystem, input: MoonCaptureInpu
           if (!q || !c || !(c.rp >= s.rMin) || !(c.rp < m.a && c.ra > m.a)) return null;
           // On to the moon's distance, on the way in.
           const nu = -Math.acos(Math.max(-1, Math.min(1, ((c.a * (1 - c.e * c.e)) / m.a - 1) / c.e)));
-          const M = (x: number) => { const y = 2 * Math.atan2(Math.sqrt(1 - c.e) * Math.sin(x / 2), Math.sqrt(1 + c.e) * Math.cos(x / 2)); return y - c.e * Math.sin(y); };
-          const more = (M(nu) - M(c.nu)) / c.n;
+          const more = (meanAt(c.e, nu) - meanAt(c.e, c.nu)) / c.n;
           const g = Math.abs(more) < 0.3 * P ? coast(s, q.r, q.v, more) : null;
           return g && { r: g.r, dt: dt + more, c };
         };
