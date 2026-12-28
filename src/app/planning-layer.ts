@@ -12,5 +12,5 @@ export { cheapestCell, ChainSolver, dayTime, dropBadResonances, GridJob, lineFly
 export { computePorkchopAsync, gridMinimum, PorkchopJob, type PorkchopGrid, type PorkchopPoint, type ArrivalOrbit, type PorkchopSpec, type TimeRange } from '../planning/porkchop';
 export { arrivalLeast, circular, crossings, curve, meetingAt, onePass, orbitAt, orbitPeriod, orbitThrough, passesNeeded, resonancePumps, type CurvePoint, type Meeting, type Orbit, type Ratio } from '../planning/tisserand';
 export { findBody, minFlybyAltitude } from '../planning/bodies';
-export { setPropagator, type Propagator, type PlanningPropagateOptions } from '../planning/propagator';
+export { propagate, setPropagator, type Propagator, type PlanningPropagateOptions } from '../planning/propagator';
 export { keplerPropagate } from '../planning/kepler';
