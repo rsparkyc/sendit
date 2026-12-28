@@ -217,7 +217,6 @@ export class Hud {
     }
     if (!p || s.now !== p.now || s.plan !== p.plan) {
       const now = nowMet(s);
-      // The plan's own epoch: timefmt.ts may not have been told of a new one yet (it is by a later subscriber).
       const { epoch } = s.plan;
       const mode = timeMode();
       // The secondary line: the same instant in the other form (timefmt otherTime), the documented exception.
