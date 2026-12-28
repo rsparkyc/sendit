@@ -74,7 +74,7 @@ describe('History', () => {
   });
   it('inside a gesture a same-key burst is one step however slow, and only until another key, undo or the end', () => {
     const h = new History<number>();
-    h.beginGesture();
+    h.beginGesture(0);
     for (let i = 0; i < 5; i++) h.record(i, 'dv:0:0', i * 10_000); // a slow machine: 10 s between clicks
     h.record(5, 'dv:0:1', 40_010); // another value: a new step even inside the gesture
     h.record(6, 'dv:0:0', 40_020); // and back: new step again (no other edit may sit inside a run)
@@ -85,13 +85,36 @@ describe('History', () => {
   });
   it('a gesture does not join edits across a seal or an undo', () => {
     const h = new History<number>();
-    h.beginGesture();
+    h.beginGesture(0);
     h.record(0, 'k', 0);
     h.seal();
     h.record(1, 'k', 1);
     expect(h.undo(2)).toBe(1);
     h.record(1, 'k', 2);
     expect([h.undo(2), h.undo(1), h.undo(0)]).toEqual([1, 0, null]);
+  });
+  it('two gestures on one value are two steps when longer apart than the idle window, one when sooner (#250)', () => {
+    const h = new History<number>();
+    const hold = (from: number, at: number) => {
+      h.beginGesture(at);
+      for (let i = 0; i < 3; i++) h.record(from + i, 'k', at + 5000 * (i + 1)); // (a slow machine: 5 s to each repeat, one step all the same)
+      h.endGesture();
+    };
+    hold(0, 0);
+    hold(3, 15_000 + 1501);
+    expect([h.undo(6), h.undo(3), h.undo(0)]).toEqual([3, 0, null]);
+    h.clear();
+    hold(0, 100_000);
+    hold(3, 115_000 + 1400);
+    expect([h.undo(6), h.undo(0)]).toEqual([0, null]);
+  });
+  it('a gesture said to begin again while it is open stays one step', () => {
+    const h = new History<number>();
+    h.beginGesture(0);
+    h.record(0, 'k', 10);
+    h.beginGesture(60_000);
+    h.record(1, 'k', 60_010);
+    expect([h.undo(2), h.undo(0)]).toEqual([0, null]);
   });
   it('a new edit clears redo; limit drops the oldest', () => {
     const h = new History<number>(3);
