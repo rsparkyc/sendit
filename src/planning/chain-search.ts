@@ -7,7 +7,12 @@
  * leg backward the best way on from each leg is found once, for all the ways to come to it (dynamic programming), at the
  * price of the legs and of the pairs of legs that meet, not of all combinations. The steps are far too coarse for the
  * speeds to match (they change by some 100 m/s a day), so what one step can make up for is let through (`SLACK_V`, `SLACK_R`).
- * The best few of each stretch of departure dates are then brought to their exact minimum with evaluateChain itself.
+ * What is let through makes many ways look equally cheap, so the best several of each stretch of departure dates are then
+ * worked out exactly, with evaluateChain itself, in rounds: a little for all, more for the best, all the way for the best few.
+ *
+ * Going all the way takes patience. Where a burn at a flyby is nearly nothing, or a flyby is just high enough, the cost has a
+ * sharp crease, and the cheapest dates lie far along it: Nelder-Mead flattens out against the crease and stops, hundreds of
+ * m/s too early. So it is begun again from where it stopped, with new steps, until that no longer helps (`settle`).
  *
  * Steps and stretches are at fixed dates, whatever the range: a wider range looks at all that a narrower one does, and at
  * more, so it does not end worse (test/planning-chain-search.test.ts). Deterministic. It is still a search in steps: a chain
@@ -48,7 +53,7 @@ export interface DateSearch {
 
 export interface DateSearchResult {
   times: number[];
-  /** The legs as searched: only crank angles can differ from those given. */
+  /** The legs as searched: only crank angles can differ from those given (-pi to pi, as they are set). */
   legs: LegSpec[];
   result: ChainResult;
   /** Every leg has a solution and every flyby is high enough. */
@@ -89,10 +94,23 @@ const LOW = 40e3;
 /** With v-infinity asked for that counts so many times more: no miss is made up for by going too low. */
 const LOW_AIMED = 6;
 /** Departures are looked at in stretches of this many days, and from each the best few are made exact. */
-const STRETCH = 120 * DAY;
-const PER_STRETCH = 3;
-/** Crank angles tried for a return, besides the one set. */
+const STRETCH = 60 * DAY;
+const PER_STRETCH = 8;
+/** Two picks of a stretch differ by so much in one variable at least (days, or tenths of a radian of crank). */
+const PICKS_APART = 12;
+/** Crank angles tried for a return, besides the one set; and for each of several returns in a row, where all pairs are tried. */
 const CRANKS = 12;
+const CRANKS_EACH = 6;
+/**
+ * The rounds in which the picks are made exact: how many go in (all; then the best, no two within `SAME` of each other), the
+ * first steps, days, and how many evaluations each may take.
+ */
+const ROUNDS = [
+  { best: Infinity, size: 8, evaluations: 100 },
+  { best: 30, size: 6, evaluations: 300 },
+  { best: 6, size: 3, evaluations: 3000 },
+] as const;
+const SAME = 2;
 
 /** A Lambert leg and the returns after it: what the search takes as one step. `at`: its first leg. */
 interface Segment { at: number; returns: number[] }
@@ -206,10 +224,11 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
     const last = dep.reduce((a, b) => Math.max(a, b), -Infinity);
     const arr = grid(first + short, Math.min(latest, last + long), step[i + 1]);
     // The returns after it: when each ends, for each date the leg arrives; and the cranks to try.
+    const cranks = returns.length > 1 ? CRANKS_EACH : CRANKS;
     const angles = returns.map((r) => {
       const now = legs[r].crank ?? 0;
       if (legs[r].resonance === 'half') return search.cranks ? [now, now >= 0 ? -1 : 1] : [now];
-      return search.cranks ? [now, ...Array.from({ length: CRANKS }, (_, j) => -Math.PI + (TAU * (j + 1)) / CRANKS).filter((c) => Math.abs(c - now) > 1e-6)] : [now];
+      return search.cranks ? [now, ...Array.from({ length: cranks }, (_, j) => -Math.PI + (TAU * (j + 1)) / cranks).filter((c) => Math.abs(c - now) > 1e-6)] : [now];
     });
     const ends = arr.map((t) => {
       const out = [t];
@@ -389,7 +408,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
     if (!(c.times[0] >= search.range.from && c.times[n - 1] <= latest)) return null;
     return evaluateChain(ephem, bodies, seq, c.times, { ...opts, legs: c.legs });
   };
-  interface Start { x: number[]; legs: LegSpec[]; c: number; r: ChainResult | null }
+  interface Start { x: number[]; legs: LegSpec[]; c: number }
   const starts: Start[] = [];
   const stretches = new Map<number, { w: number; d: number }[]>();
   all[0].dep.forEach((t, d) => {
@@ -422,36 +441,63 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
         o = ways.next[o];
       }
       for (const i of free) if (i >= 0) x.push(legs[i].resonance ? 10 * (mine[i].crank ?? 0) : tof[i] / DAY);
-      if (picked.some((p) => p.every((q, j) => Math.abs(q - x[j]) < 25))) continue;
+      if (picked.some((p) => p.every((q, j) => Math.abs(q - x[j]) < PICKS_APART))) continue;
       picked.push(x);
-      starts.push({ x, legs: mine, c: Infinity, r: null });
+      starts.push({ x, legs: mine, c: Infinity });
     }
   }
-  const polish = (s: Start, size: number, rounds: number): Start => {
+  // (The chain begun with is one more place to start from, with the crank angles it has.)
+  const seed = search.seed && search.seed.times[n - 1] <= (search.until ?? Infinity) ? { times: [...search.seed.times], legs: search.seed.legs.map((l) => ({ ...l })) } : null;
+  if (seed) starts.push({ x: free.map((i) => (i < 0 ? seed.times[0] / DAY : legs[i].resonance ? 10 * (seed.legs[i].crank ?? 0) : (seed.times[i + 1] - seed.times[i]) / DAY)), legs: seed.legs, c: Infinity });
+  const polish = (s: Start, size: number, most: number): Start => {
     const at = (x: readonly number[]) => {
       const r = evaluate(build(x, s.legs));
       const c = r ? cost(r) : Infinity;
       return Number.isNaN(c) ? Infinity : c;
     };
-    const m = descend(at, s.x, free.map((i) => (i >= 0 && legs[i].resonance ? 1.5 : size)), bounds, rounds);
-    return { x: m.x, legs: s.legs, c: m.c, r: null };
+    return { ...settle(at, s.x, free.map((i) => (i >= 0 && legs[i].resonance ? 1.5 : size)), bounds, most), legs: s.legs };
   };
-  let found = starts.map((s) => polish(s, 4, FIRST_ROUNDS)).sort((a, b) => a.c - b.c);
-  found = found.slice(0, FINALISTS).map((s) => polish(s, 1, LAST_ROUNDS)).sort((a, b) => a.c - b.c);
+  let found = starts;
+  for (const round of ROUNDS) {
+    const into: Start[] = [];
+    for (const s of found) {
+      if (into.length >= round.best) break;
+      if (round.best === Infinity || !into.some((o) => o.x.every((v, i) => Math.abs(v - s.x[i]) < SAME))) into.push(s);
+    }
+    // (Those that go no further stay in the running as they are.)
+    found = [...into.map((s) => polish(s, round.size, round.evaluations)), ...found.filter((s) => !into.includes(s))].sort((a, b) => a.c - b.c);
+  }
+  found = found.slice(0, ROUNDS[1].best);
+  /** (Crank angles go round freely while they are searched: here they come back to -180 to 180 degrees.) */
   const answer = (c: { times: number[]; legs: LegSpec[] }): DateSearchResult => {
-    const result = evaluateChain(ephem, bodies, seq, c.times, { ...opts, legs: c.legs });
-    return { times: result.times, legs: c.legs, result, flyable: flyable(result), evaluations };
+    const mine = c.legs.map((l) => (l.crank !== undefined && Math.abs(l.crank) > Math.PI ? { ...l, crank: l.crank - TAU * Math.round(l.crank / TAU) } : l));
+    const result = evaluateChain(ephem, bodies, seq, c.times, { ...opts, legs: mine });
+    return { times: result.times, legs: mine, result, flyable: flyable(result), evaluations };
   };
   const score = (a: DateSearchResult) => (a.flyable ? 0 : 1e9) + cost(a.result);
   const best = found.filter((s) => Number.isFinite(s.c)).map((s) => answer(build(s.x, s.legs)));
-  if (search.seed && search.seed.times[n - 1] <= (search.until ?? Infinity)) best.push(answer({ times: [...search.seed.times], legs: search.seed.legs.map((l) => ({ ...l })) }));
+  if (seed) best.push(answer(seed));
   if (!best.length) best.push(answer(build(free.map((_, q) => (q === 0 ? (search.from + search.to) / 2 / DAY : (bounds[q][0] + bounds[q][1]) / 2)), legs)));
   return { ...best.reduce((a, b) => (score(b) < score(a) ? b : a)), evaluations };
 }
 
-const FIRST_ROUNDS = 60;
-const LAST_ROUNDS = 400;
-const FINALISTS = 16;
+/** Nelder-Mead gone all the way: begun again from where it stopped, with steps the other way and then smaller ones, until four in a row gain nothing or `most` evaluations are used. */
+function settle(f: (x: number[]) => number, x0: readonly number[], size: readonly number[], bounds: readonly (readonly [number, number])[], most: number): { x: number[]; c: number } {
+  let left = most;
+  const counted = (x: number[]) => (left-- > 0 ? f(x) : Infinity);
+  let best = { x: [...x0], c: Infinity };
+  let scale = 1;
+  for (let idle = 0; left > 0 && idle < 4; ) {
+    const m = descend(counted, best.x, size.map((v) => v * scale), bounds, 400);
+    if (m.c < best.c - 1) idle = 0;
+    else {
+      idle++;
+      scale = scale > 0 ? -scale : -scale / 3;
+    }
+    if (m.c < best.c) best = m;
+  }
+  return best;
+}
 
 /** Nelder-Mead within bounds, from x0 with a first step in each direction. */
 function descend(f: (x: number[]) => number, x0: readonly number[], size: readonly number[], bounds: readonly (readonly [number, number])[], rounds: number): { x: number[]; c: number } {
@@ -461,7 +507,7 @@ function descend(f: (x: number[]) => number, x0: readonly number[], size: readon
   let s = [at(within([...x0]))];
   for (let i = 0; i < n; i++) {
     const x = s[0].x.slice();
-    x[i] += x[i] + size[i] <= bounds[i][1] ? size[i] : -size[i];
+    x[i] += x[i] + size[i] <= bounds[i][1] && x[i] + size[i] >= bounds[i][0] ? size[i] : -size[i];
     s.push(at(within(x)));
   }
   for (let it = 0; it < rounds; it++) {
