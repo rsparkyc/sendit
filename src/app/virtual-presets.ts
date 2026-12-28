@@ -3,6 +3,7 @@
  * Sun's way across its sky), with the drift the virtual orbit has (virtual-orbit.ts driftOf), and is offered only where
  * there is such an orbit. What a preset leaves free is put where the launch reaches it without turning the plane.
  */
+import { wrapDegrees } from './number-parts';
 import type { V3 } from './orbit-elements';
 import { driftOf, eccentric, orbitThrough, wrap360, type Pull, type VirtualOrbit } from './virtual-orbit';
 
@@ -94,7 +95,7 @@ function low(p: PresetPlace): number {
   return Math.max(step, Math.round(h / step) * step);
 }
 
-const ALT = (m: number): Choice => ({ key: 'alt', label: 'Altitude, km', title: 'Above the surface', value: Math.round(m / 1000) });
+const ALT = (m: number): Choice => ({ key: 'alt', label: 'Altitude', title: 'Altitude above the surface, km', value: Math.round(m / 1000) });
 
 /** The preset with these choices; null: there is no such orbit here. */
 export function presetOrbit(p: PresetPlace, id: string, v: Values): VirtualOrbit | null {
@@ -150,10 +151,10 @@ export function presetOrbit(p: PresetPlace, id: string, v: Values): VirtualOrbit
 export function presetsFor(p: PresetPlace): Preset[] {
   if (p.body === 'sun') return [];
   const earth = p.body === 'earth', h = low(p);
-  const LON: Choice = { key: 'lon', label: 'Over longitude, °E', title: 'East longitude; west is negative', value: Math.round(p.site?.lonDeg ?? 0) };
+  const LON: Choice = { key: 'lon', label: 'East longitude', title: 'East longitude it is over; west is negative', value: Math.round(p.site?.lonDeg ?? 0) };
   const all: Preset[] = [
     { id: 'stationary', name: earth ? 'Geostationary' : 'Stationary', about: 'stays over one place on the equator', choices: [LON] },
-    { id: 'inclined-sync', name: earth ? 'Inclined geosynchronous' : 'Inclined synchronous', about: 'a figure eight over one longitude, once a day', choices: [LON, { key: 'inc', label: 'Inclination, °', title: 'How far north and south the figure eight goes', value: 55 }] },
+    { id: 'inclined-sync', name: earth ? 'Inclined geosynchronous' : 'Inclined synchronous', about: 'a figure eight over one longitude, once a day', choices: [LON, { key: 'inc', label: 'Inclination', title: 'Inclination: how far north and south the figure eight goes', value: 55 }] },
     {
       id: 'sun-sync', name: 'Sun-synchronous', about: 'its plane keeps its angle to the Sun, so it passes at the same local time every day',
       choices: [ALT(earth ? 700e3 : h), { key: 'hour', label: 'Node at local time', title: 'Local solar time where it crosses the equator northward', value: 10.5 }],
@@ -178,12 +179,11 @@ function trueOf(M: number, e: number): number {
 }
 export const defaults = (x: Preset): Values => Object.fromEntries(x.choices.map((c) => [c.key, c.value]));
 
-/** A choice as text and back; NaN: not a number. (An hour has a field of its own, time-field.ts.) */
-export const choiceText = (x: number): string => String(+x.toFixed(3));
-export function choiceOf(k: Exclude<Choice['key'], 'hour'>, text: string): number {
-  const s = text.replace(/,/g, '').replace('−', '-').trim(), x = s ? Number(s) : NaN;
-  return !Number.isFinite(x) || (k === 'lon' && Math.abs(x) > 360) || (k === 'inc' && !(x > 0 && x <= 90)) ? NaN : x;
-}
+/** Why a preset cannot have this choice, whatever the body; null: it can. */
+export const choiceFault = (k: Choice['key'], x: number): string | null =>
+  (k === 'lon' && Math.abs(x) > 360 ? 'A longitude goes from −180° to 180°.' : k === 'inc' && !(x > 0 && x <= 90) ? 'It has to be more than 0° and at most 90°.' : null);
+/** A longitude stepped past the date line goes on on its other side: −180 < x <= 180. */
+export const eastward = (x: number): number => (x > -180 && x <= 180 ? x : 180 - wrapDegrees(180 - x));
 
 /**
  * The mean Sun over a body's equator, from the Sun's state about its planet (`gm`: the two together): it goes round at a

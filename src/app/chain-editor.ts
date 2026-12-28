@@ -199,21 +199,19 @@ export class ChainEditor {
   private capture: CaptureOrbit | null = null;
   private readonly arrival = el('select', { className: 'ui-input', title: 'At the last stop' },
     el('option', { value: 'flyby', textContent: 'Fly by' }), el('option', { value: 'circular', textContent: 'Capture: circular' }), el('option', { value: 'ellipse', textContent: 'Capture: ellipse' }));
-  private readonly periapsis = new FlybyDistance('', () => this.lastId, 'Periapsis');
-  private readonly apoapsis = new FlybyDistance('', () => this.lastId, 'Apoapsis');
-  /** Why an altitude was refused. */
-  private readonly captureSaid = el('div', { className: 'pl-capture-said', role: 'status' });
+  private readonly periapsis = this.captureEnd('periapsis', 'Periapsis');
+  private readonly apoapsis = this.captureEnd('apoapsis', 'Apoapsis');
   /** On the last stop's card. */
-  private readonly captureBox = el('div', { className: 'pl-capture' }, this.arrival, el('div', { className: 'pl-capture-fields' }, this.periapsis.root, this.apoapsis.root), this.captureSaid);
+  private readonly captureBox = el('div', { className: 'pl-capture' }, this.arrival, el('div', { className: 'pl-capture-fields' }, this.periapsis.root, this.apoapsis.root));
   /** Under the last stop's pickers: after as much as a grip takes. */
   private readonly captureRow = el('div', { className: 'pl-capture-row' }, el('div', { className: 'pl-grip-room', ariaHidden: 'true' }, el('span', { textContent: '⠿' }), el('span', { className: 'pl-grip-name' })), this.captureBox);
   private last: ChainMsg | null = null;
   private busy = false;
   private pending: { loud: boolean } | null = null;
   private dates: TimeField[] = [];
-  /** A stop's date is being held or dragged; the one last stepped, and when. */
+  /** A stop's date or an altitude of the capture is being held or dragged; the one last stepped, and when. */
   private holding = false;
-  private stepped: { i: number; at: number } | null = null;
+  private stepped: { what: number | string; at: number } | null = null;
   private grips: HTMLButtonElement[] = [];
   private panels: Panel[] = [];
   private mode: ColorMode = 'chain';
@@ -261,12 +259,7 @@ export class ChainEditor {
     for (const id of ['venus', 'earth']) this.stops.push({ id, t: this.defaultDate(this.stops.length, id) });
     this.legs = [{ type: 'auto' }, { type: 'auto' }];
     this.arrival.onchange = () => this.setCapture(this.arrival.value === 'flyby' ? null : defaultCapture(this.lastId, this.arrival.value as CaptureShape, soiOf(this.lastId)));
-    this.periapsis.input.onchange = () => {
-      const at = this.periapsis.metersAlt();
-      this.askCapture({ periapsis: at, apoapsis: shapeOf(this.capture!) === 'circular' ? at : this.capture!.apoapsis }, 'periapsis');
-    };
-    this.apoapsis.input.onchange = () => this.askCapture({ ...this.capture!, apoapsis: this.apoapsis.metersAlt() }, 'apoapsis');
-    // (After the fields have changed what they show themselves, from a rounded number.)
+    // (After the fields have changed what they show themselves.)
     onDistanceMode(() => {
       this.syncCapture();
       this.draw();
@@ -463,6 +456,13 @@ export class ChainEditor {
     this.undoBtn.disabled = false;
   }
 
+  /** Before a change of `what`: the steps of one burst, or of one hold, are one change to undo. */
+  private rememberRun(what: number | string, step: boolean): void {
+    const now = performance.now();
+    if (!(step && this.stepped?.what === what && (this.holding || now - this.stepped.at < BURST_MS))) this.remember();
+    this.stepped = step ? { what, at: now } : null;
+  }
+
   private undo(): void {
     const now = JSON.stringify([this.stops, this.legs, this.capture]);
     let h = this.history.pop();
@@ -470,6 +470,7 @@ export class ChainEditor {
     while (h && JSON.stringify([h.stops, h.legs, h.capture]) === now) h = this.history.pop();
     this.undoBtn.disabled = this.history.length === 0;
     if (!h) return;
+    this.stepped = null; // (a step after this is a change of its own)
     this.stops = h.stops;
     this.legs = h.legs;
     this.capture = h.capture;
@@ -520,23 +521,40 @@ export class ChainEditor {
 
   // -- The last stop --------------------------------------------------------------
 
-  /** An altitude was typed: taken, or refused with the reason. */
-  private askCapture(c: CaptureOrbit, set: keyof CaptureOrbit): void {
-    const id = this.lastId;
-    const name = nameOf(id);
+  /** The field for one end of the capture orbit. */
+  private captureEnd(end: keyof CaptureOrbit, name: string): FlybyDistance {
+    const to = (alt: number): CaptureOrbit => ({ ...this.capture!, [end]: alt, ...(end === 'periapsis' && shapeOf(this.capture!) === 'circular' ? { apoapsis: alt } : {}) });
+    return new FlybyDistance(NaN, () => this.lastId, {
+      name,
+      lowest: () => captureFault(this.lastId, { periapsis: -Infinity, apoapsis: 0 }, soiOf(this.lastId))!.limit,
+      lowestIs: () => `the lowest safe altitude at ${nameOf(this.lastId)}`,
+      refuse: (alt, dir) => this.captureRefused(to(alt), end, dir !== 0),
+      set: (alt, dir) => this.setCapture(to(alt), dir ? end : null),
+      gesture: (open) => this.holds(open),
+    });
+  }
+
+  private readonly holds = (open: boolean): void => {
+    this.holding = open;
+    this.stepped = null;
+  };
+
+  /** Why the orbit cannot be this, with one end just set; null: it can. */
+  private captureRefused(c: CaptureOrbit, set: keyof CaptureOrbit, step: boolean): string | null {
+    const id = this.lastId, limit = (alt: number) => fromSurface(alt, id);
+    // (Stepped to a circle, the field would be gone from under the pointer.)
+    if (step && shapeOf(c) === 'circular' && shapeOf(this.capture!) !== 'circular') return `${limit(c.periapsis)} is the ${set === 'periapsis' ? 'apoapsis' : 'periapsis'}. For a circle, choose “Capture: circular”.`;
     const fault = captureFault(id, c, soiOf(id));
-    if (!fault) return this.setCapture(c);
-    this.syncCapture();
-    const limit = (alt: number) => fromSurface(alt, id);
-    this.captureSaid.textContent = fault.what === 'low' ? `The lowest safe altitude at ${name} is ${limit(fault.limit)}.`
-      : fault.what === 'far' ? `${name}’s sphere of influence ends at ${limit(fault.limit)}: the orbit must stay inside it.`
+    if (!fault) return null;
+    return fault.what === 'low' ? `The lowest safe altitude at ${nameOf(id)} is ${limit(fault.limit)}.`
+      : fault.what === 'far' ? `${nameOf(id)}’s sphere of influence ends at ${limit(fault.limit)}: the orbit must stay inside it.`
         : set === 'periapsis' ? `The periapsis cannot be above the apoapsis, ${limit(c.apoapsis)}.` : `The apoapsis cannot be below the periapsis, ${limit(c.periapsis)}.`;
   }
 
-  /** Capture into an orbit at the last stop, or fly by. The stops and plots stay as they are; what the chain costs changes. */
-  private setCapture(c: CaptureOrbit | null): void {
+  /** Capture into an orbit at the last stop, or fly by. The stops and plots stay as they are; what the chain costs changes. `stepped`: the end that was, one of a run. */
+  private setCapture(c: CaptureOrbit | null, stepped: keyof CaptureOrbit | null = null): void {
     if (JSON.stringify(c) !== JSON.stringify(this.capture)) {
-      this.remember();
+      this.rememberRun(stepped ?? 'capture', !!stepped);
       this.capture = c;
       this.last = null;
       this.useBtn.disabled = true;
@@ -554,10 +572,9 @@ export class ChainEditor {
     this.periapsis.root.hidden = !c;
     this.apoapsis.root.hidden = !c || circular;
     if (c) {
-      this.periapsis.setMeters(c.periapsis);
-      this.apoapsis.setMeters(c.apoapsis);
+      this.periapsis.show(c.periapsis);
+      this.apoapsis.show(c.apoapsis);
     }
-    this.captureSaid.textContent = '';
   }
 
   /** A resonant leg that cannot be one any more goes back to a plain leg. */
@@ -611,10 +628,7 @@ export class ChainEditor {
       const date = new TimeField({
         label: 'on', name: `Stop ${i + 1} date`, precision: 'day', part: 'day',
         set: (t, dir) => this.setStop(i, t, dir !== 0),
-        gesture: (open) => {
-          this.holding = open;
-          this.stepped = null;
-        },
+        gesture: this.holds,
       });
       date.setDisabled(derived);
       this.dates.push(date);
@@ -649,9 +663,7 @@ export class ChainEditor {
   private setStop(i: number, t: number, step: boolean): string | null {
     // (Midnights of two clocks are a minute apart: that much short of it is still that many days. setFlightTime sees to the rest.)
     if (i > 0 && !(t - this.time(i - 1) >= MIN_TOF - DAY_SLACK)) return `Stop ${i + 1} must come at least ${MIN_TOF_DAYS} days after stop ${i}.`;
-    const now = performance.now();
-    if (!(step && this.stepped?.i === i && (this.holding || now - this.stepped.at < BURST_MS))) this.remember();
-    this.stepped = step ? { i, at: now } : null;
+    this.rememberRun(i, step);
     let from = this.times;
     if (!step) {
       // Later stops keep their flight times, without what a snap before this stop did to them. Earlier stops stay.

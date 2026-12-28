@@ -1,6 +1,6 @@
 /**
  * A stepper row (tuner.ts Stepper) whose value is a text in parts, as `10d 04h 30m`: what the field for a point in time
- * (time-field.ts) and the one for a length of time (duration-field.ts) share.
+ * (time-field.ts), the one for a length of time (duration-field.ts) and the one for a number (number-field.ts) share.
  *
  *  - The part picked is the step. A click on the day, the hour … in the value picks it, Left / Right move on to the
  *    next one, and − / +, Arrow Up / Down, the wheel and a sideways drag of the label change it by one, by ten with
@@ -12,7 +12,7 @@
  */
 import { el, setText } from './dom';
 import { partAt, partIn, type ShownPart } from './time-parts';
-import { Stepper, type Mods } from './tuner';
+import { Stepper, type Mods, type StepperOptions } from './tuner';
 
 /** What Shift makes of a step. */
 const SHIFT_STEPS = 10;
@@ -28,6 +28,7 @@ export interface PartFieldOptions<P extends string> {
   inputClass?: string;
   /** The part picked to begin with. */
   part: P;
+  inputMode?: StepperOptions['inputMode'];
   gesture?(open: boolean): void;
 }
 
@@ -37,9 +38,9 @@ export interface Shown<P extends string> {
 }
 
 export abstract class PartField<P extends string, S extends Shown<P>> extends Stepper {
-  /** The value, s. */
+  /** The value: s, or in the field's unit. */
   protected t = NaN;
-  private picked: P;
+  protected picked: P;
   /** Why the last entry or step was refused, or where it stopped. */
   protected readonly said = el('div', { className: 'ui-time-said', role: 'status' });
   private saidTimer: ReturnType<typeof setTimeout> | undefined;
@@ -47,7 +48,7 @@ export abstract class PartField<P extends string, S extends Shown<P>> extends St
   private pressed = false;
 
   constructor(o: PartFieldOptions<P>, protected now: S) {
-    super({ label: o.label, name: o.buttons ?? o.name, mark: o.mark, title: o.name, inputClass: o.inputClass ?? '', inputMode: 'text', gesture: o.gesture });
+    super({ label: o.label, name: o.buttons ?? o.name, mark: o.mark, title: o.name, inputClass: o.inputClass ?? '', inputMode: o.inputMode ?? 'text', gesture: o.gesture });
     this.picked = o.part;
     const box = el('span', { className: 'ui-time-box' });
     this.input.replaceWith(box);
@@ -73,7 +74,34 @@ export abstract class PartField<P extends string, S extends Shown<P>> extends St
   protected abstract typedIn(t: number): string | null | void;
   protected abstract tips(): void;
 
-  /** The value it stands at, s. */
+  /** The part a step goes by. */
+  protected get part(): P {
+    return partIn(this.now.parts, this.picked).part;
+  }
+
+  /** The part to the left (-1) or right of the one picked, or that one at the end. */
+  protected beside(way: -1 | 1): P {
+    const { parts } = this.now;
+    const k = parts.indexOf(partIn(parts, this.picked)) + way;
+    return parts[Math.max(0, Math.min(parts.length - 1, k))].part;
+  }
+
+  /** Whether a click in the box is on the text, and so picks a part. */
+  protected onText(_e: MouseEvent): boolean {
+    return true;
+  }
+
+  /** What is marked in the text while the field has the focus. */
+  protected marked(): { from: number; to: number } {
+    return partIn(this.now.parts, this.picked);
+  }
+
+  /** Whether a pasted text goes over the part marked, not in place of the whole value. */
+  protected overPart(text: string): boolean {
+    return /^\s*\d*\s*$/.test(text);
+  }
+
+  /** The value it stands at. */
   get value(): number {
     return this.t;
   }
@@ -95,7 +123,7 @@ export abstract class PartField<P extends string, S extends Shown<P>> extends St
   }
 
   protected step(n: number): void {
-    this.say(this.stepped(partIn(this.now.parts, this.picked).part, n));
+    this.say(this.stepped(this.part, n));
     this.selectPart();
   }
 
@@ -132,15 +160,15 @@ export abstract class PartField<P extends string, S extends Shown<P>> extends St
   /** The part picked is the one marked, while the field has the focus. */
   private selectPart(): void {
     if (document.activeElement !== this.input || this.typed || !this.now.parts.length) return;
-    const p = partIn(this.now.parts, this.picked);
+    const p = this.marked();
     this.input.setSelectionRange(p.from, p.to);
   }
 
   private sayPart(): void {
-    this.sayStep(this.partStep(partIn(this.now.parts, this.picked).part));
+    this.sayStep(this.partStep(this.part));
   }
 
-  private pick(part: P): void {
+  protected pick(part: P): void {
     this.flush(); // (steps of the part before)
     this.picked = part;
     this.sayPart();
@@ -168,9 +196,10 @@ export abstract class PartField<P extends string, S extends Shown<P>> extends St
       for (const t of ['pointerup', 'pointercancel'] as const) window.addEventListener(t, up, true);
     });
     const pickAtCaret = () => {
-      if (!this.typed && document.activeElement === i && i.selectionStart === i.selectionEnd) this.pick(partAt(this.now.parts, i.selectionStart ?? 0));
+      if (!this.typed && this.now.parts.length && document.activeElement === i && i.selectionStart === i.selectionEnd) this.pick(partAt(this.now.parts, i.selectionStart ?? 0));
     };
-    i.addEventListener('click', () => {
+    i.addEventListener('click', (e) => {
+      if (!this.onText(e)) return this.selectPart();
       pickAtCaret();
       setTimeout(pickAtCaret); // (a click in marked text puts the caret there only after this event)
     });
@@ -182,14 +211,12 @@ export abstract class PartField<P extends string, S extends Shown<P>> extends St
       if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || this.typed || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
       e.preventDefault();
       e.stopPropagation();
-      const { parts } = this.now;
-      const k = parts.indexOf(partIn(parts, this.picked)) + (e.key === 'ArrowLeft' ? -1 : 1);
-      this.pick(parts[Math.max(0, Math.min(parts.length - 1, k))].part);
+      if (this.now.parts.length) this.pick(this.beside(e.key === 'ArrowLeft' ? -1 : 1));
     });
     i.addEventListener('paste', (e) => {
       // A whole value takes the place of the whole text, not of the part marked in it.
       const text = e.clipboardData?.getData('text') ?? '';
-      if (this.typed || /^\s*\d*\s*$/.test(text) || this.read(text) === null) return;
+      if (this.typed || this.overPart(text) || this.read(text) === null) return;
       e.preventDefault();
       i.value = text.trim();
       i.dispatchEvent(new Event('input'));

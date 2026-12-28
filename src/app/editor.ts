@@ -288,10 +288,10 @@ export class Editor {
     this.commit({ ...this.plan, duration: seconds }, {}, key);
   }
 
-  /** Change the spacecraft (sandbox only: a mission's spacecraft is fixed). */
-  setSpacecraft(sc: Spacecraft): void {
+  /** Change the spacecraft (sandbox only: a mission's spacecraft is fixed). `key`: as for setDuration. */
+  setSpacecraft(sc: Spacecraft, key: string | null = null): void {
     if (this.store.get().missionId !== 'sandbox') return;
-    this.commit(setSpacecraft(this.plan, sc));
+    this.commit(setSpacecraft(this.plan, sc), {}, key);
   }
 
   /**
@@ -422,10 +422,10 @@ export class Editor {
     this.commit(removeSeparation(this.plan, j), { selectedSeparation: null });
   }
 
-  /** Change the whole stack below the spacecraft (sandbox only); `null` removes the vehicle (free delivery). */
-  setStages(lower: readonly Spacecraft[] | null, sc: Spacecraft = this.plan.spacecraft): void {
+  /** Change the whole stack below the spacecraft (sandbox only); `null` removes the vehicle (free delivery). `key`: as for setDuration. */
+  setStages(lower: readonly Spacecraft[] | null, key: string | null = null): void {
     if (this.store.get().missionId !== 'sandbox') return;
-    this.commit(setStages(this.plan, lower, sc));
+    this.commit(setStages(this.plan, lower, this.plan.spacecraft), {}, key);
   }
 
   deleteParked(k: number): void {

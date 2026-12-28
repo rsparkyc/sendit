@@ -210,16 +210,16 @@ export class VirtualOrbitMap {
   get atPhasing(): boolean { return !!this.orbit?.phase?.aimed && !!this.phasing; }
 
   /** The set changed as a whole: another number, another slot, the phasing orbit. A step to take back, as a change of the shape is. */
-  private change(to: (o: VirtualOrbit) => VirtualOrbit): void {
+  private change(to: (o: VirtualOrbit) => VirtualOrbit, key: string | null = null): void {
     if (!this.motion) return;
     this.drop(false);
     const was = { orbit: this.motion.orbit, swapped: this.swapped }, o = to(was.orbit);
     if (JSON.stringify(o) === JSON.stringify(was.orbit)) return;
     this.put(o);
-    this.step(was);
+    this.step(was, key);
     this.finish();
   }
-  setShips(n: number): void { this.change((o) => withShips(o, Math.max(1, Math.min(MAX_SHIPS, Math.round(n))))); }
+  setShips(n: number, key: string | null = null): void { this.change((o) => withShips(o, Math.max(1, Math.min(MAX_SHIPS, Math.round(n)))), key); }
   /** Compare with the ship in slot k. */
   aim(k: number): void { this.change((o) => { const q = inSlot(o, k); return q.phase ? { ...q, phase: { ...q.phase, aimed: false } } : q; }); }
   /** Compare with the carrier on the phasing orbit. */
@@ -252,7 +252,7 @@ export class VirtualOrbitMap {
     if (this.editing && !this.inView()) this.lookAt();
   }
 
-  /** A control of a preset's choice is held down, or dragged: one step to take back. */
+  /** A control of its numbers is held down, or dragged: one step to take back. */
   gesture(open: boolean): void {
     if (open) this.history.beginGesture();
     else this.history.endGesture();
@@ -265,14 +265,14 @@ export class VirtualOrbitMap {
     this.finish();
   }
 
-  /** Another orbit, typed: `change` is given this one, its craft where it is at t. */
-  set(t: number, change: (o: VirtualOrbit) => VirtualOrbit): void {
+  /** Another orbit, by a number: `change` is given this one, its craft where it is at t. `key`: a step, with others of a run one to take back. */
+  set(t: number, change: (o: VirtualOrbit) => VirtualOrbit, key: string | null = null): void {
     if (!this.motion) return;
     this.drop(false);
     const was = { orbit: this.motion.orbit, swapped: this.swapped };
     const now = atTime(this.motion, t);
     this.put(keepSet(change(now), now, t)); // (a phasing orbit starts anew with it)
-    this.step(was);
+    this.step(was, key);
     this.finish();
   }
 

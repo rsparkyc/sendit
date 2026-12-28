@@ -24,9 +24,9 @@
 .vo-buttons > .vo-shape { flex: 1; }
 .vo-fields { display: grid; gap: var(--sp-1); }
 .vo-row { display: grid; grid-template-columns: 1fr 130px; align-items: center; gap: var(--sp-2); font-size: var(--fs-text); color: var(--text-2); }
-.vo-row > input { text-align: right; }
-/* (Its label is longer than those of the other time fields, its time shorter.) */
-.vo-choices > .ui-time > .ui-step-label { flex: 0 0 auto; padding-right: 6px; }
+/* (The boxes stand under each other. A longer label takes of its box, whose value is short.) */
+.vo-panel .ui-number > .ui-step-label { flex-basis: 104px; }
+.vo-panel :is(.ui-time, .ui-number:has(> .ui-time-box > .vo-ships)) > .ui-step-label { flex: 0 0 auto; padding-right: 6px; }
 .vo-preset, .vo-choices { display: grid; gap: var(--sp-1); }
 
 /* Over one place on the ground: its craft can be dragged along the equator, shaped or not. */

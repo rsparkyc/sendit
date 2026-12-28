@@ -132,12 +132,12 @@ test('launch from a site: inclination follows azimuth, range safety is enforced'
   // Typed outside the corridor: the editor keeps the nearest limit and says so; nothing is refused.
   const azField = page.locator('input[title^="Inertial launch azimuth"]');
   await enter(page, 'input[title^="Inertial launch azimuth"]', '200');
-  await expect(page.locator('section.start > .sec-body > .error')).toContainText('Azimuth kept within');
+  await expect(page.locator('section.start .ui-number-said:visible')).toContainText('Azimuth kept within');
   expect(await page.locator('section.start .error').allTextContents(), 'no refusal').not.toContainEqual(expect.stringContaining('outside'));
   const kept = await page.evaluate(() => (window as any).sendit.store.get().plan.start.params[1] as number);
   expect(kept).toBeLessThan(200);
   expect(kept).toBeGreaterThan(90);
-  await expect(azField).toHaveValue(String(+kept.toFixed(4)));
+  await expect(azField).toHaveValue(kept.toFixed(1));
   await settled(page);
   expect(parseFloat((await inc.textContent())!)).toBeGreaterThan(28.4); // inclination still follows the (kept) azimuth
   // A plan that arrives with an out-of-corridor azimuth (a stored or shared plan, not typed): plan validation
@@ -374,8 +374,8 @@ test('2-year interplanetary coast: edit-to-redraw latency', async ({ page }) => 
   await (await reveal(page, 'select[title="How the flight starts"]')).selectOption('state');
   await settled(page);
   await (await reveal(page, 'select[title="Body the orbit is about"]')).selectOption('sun');
-  await enter(page, 'input[title="Periapsis altitude, km"]', '148900000');
-  await enter(page, 'input[title="Apoapsis altitude, km"]', '228000000');
+  await enter(page, 'input[aria-label="Periapsis altitude, km"]', '148900000');
+  await enter(page, 'input[aria-label="Apoapsis altitude, km"]', '228000000');
   await setFlightLength(page, '730');
   let s = await settled(page);
   await openWindow(page, 'burn');

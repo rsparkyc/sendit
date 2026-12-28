@@ -23,7 +23,7 @@ export class AimTool {
   readonly button = el('button', { className: 'ui-btn small', type: 'button', textContent: 'Aim for a flyby…', title: 'Adjust this burn, which has not fired yet, so the flight passes a body at the height you choose' });
   readonly root = el('div', { className: 'aim-tool' });
   private readonly body = el('select', { className: 'ui-input', title: 'Flyby body' });
-  private readonly alt = new FlybyDistance('300', () => this.body.value);
+  private readonly alt = new FlybyDistance(300, () => this.body.value);
   private readonly side = new PassSidePicker();
   private readonly go = button('Aim this burn', () => void this.run(), 'primary');
   private readonly progress: Progress;
@@ -43,7 +43,7 @@ export class AimTool {
     fillBodySelect(this.body, (i) => BODIES[i].id);
     this.body.value = 'moon';
     this.progress = new Progress(() => this.client.cancel());
-    this.alt.input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !this.go.disabled) void this.run(); });
+    this.alt.field.input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !this.go.disabled) void this.run(); });
     this.root.append(
       el('div', { className: 'aim-form' }, field2('Body', this.body), this.alt.root, field2('Pass', this.side.select), this.go, this.side.angleField),
       this.elsewhere, this.progress.root, this.out,

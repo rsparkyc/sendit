@@ -10,8 +10,9 @@
  * It is a length, so the app's clock does not matter to it. What is shown is rounded; the length behind it is only
  * ever changed by a step or a typed text.
  */
-import { DURATION_STEP, durationWords, limitDuration, readDuration, showDuration, stepDuration, type DurationLimits, type DurationPart, type DurationPrecision } from './duration-parts';
+import { DURATION_STEP, durationWords, readDuration, showDuration, stepDuration, type DurationPart, type DurationPrecision } from './duration-parts';
 import { PartField, type PartFieldOptions, type Shown } from './part-field';
+import { limitTo, type Limits } from './step';
 
 const EXAMPLES = '“3.5” (days), “2d 4h”, “36h” or “01:30:00”';
 
@@ -20,7 +21,7 @@ export interface DurationFieldOptions extends PartFieldOptions<DurationPart> {
   /** Shown before the value: ± for a range either way. */
   sign?: string;
   /** The least and the most it can be now, s. */
-  limits(): DurationLimits;
+  limits(): Limits;
   /** What sets the most, for what is said there: "this mission’s maximum". */
   most?(): string;
   /** Set it to t, s, within the limits. `dir`: the way of a step; 0: set outright. Whoever holds it shows it with setValue. */
@@ -75,7 +76,7 @@ export class DurationField extends PartField<DurationPart, Shown<DurationPart>> 
   /** Go there, or as far as the limits let it. Returns which one stopped it. */
   private go(to: number, dir: -1 | 0 | 1): string | null {
     const limits = this.o.limits();
-    const { t, stopped } = limitDuration(to, this.t, dir, limits);
+    const { t, stopped } = limitTo(to, this.t, dir, limits);
     if (t !== this.t) this.o.set(t, dir);
     if (stopped === 'least') return `${durationWords(limits[0])} is the shortest it can be.`;
     return stopped ? `${durationWords(limits[1])} is ${this.o.most?.() ?? 'the longest it can be'}.` : null;

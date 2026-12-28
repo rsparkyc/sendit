@@ -153,9 +153,7 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .score { font-size: 12px; color: var(--muted); }
 .score.success { color: #0b1a10; background: var(--accent); font-weight: 700; padding: 5px 8px; border-radius: 4px; }
 .engine { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.engine span { color: var(--muted); font-size: 12px; width: 22px; }
-.engine input { width: 5.5em; }
-.engine small { color: var(--muted); }
+.engine > span { color: var(--muted); font-size: 12px; width: 22px; }
 .event-list { display: grid; gap: 2px; max-height: 220px; overflow-y: auto; overscroll-behavior: contain; }
 .event-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; font: 12px var(--mono); padding: 3px 5px; border-radius: 3px; cursor: pointer; border: 1px solid transparent; }
 html.touch .event-row { min-height: 44px; padding: 8px; align-items: center; }
@@ -438,9 +436,7 @@ html.touch .tick.sep::before { left: -20px; right: -20px; top: -16px; bottom: -1
 .stage-live .tag { font-weight: 700; padding: 0 4px; border-radius: 3px; }
 .stage-live .tag.drop { color: var(--muted); border: 1px dashed var(--line); }
 .stage-live .tag.orbit { color: #062014; background: var(--accent); }
-.stage-fields .frow { flex: 1 1 120px; }
-.stage-engines .engine { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
-.stage-engines input.num, .stage-fields input.num { width: 7em; }
+.stage-fields .frow { flex: 1 1 120px; grid-template-columns: auto minmax(0, 1fr); }
 .stack-totals .budget-total { color: var(--fg); }
 .kv.bad b { color: var(--bad); }
 .vehicle-note { margin-bottom: 4px; }
@@ -491,10 +487,7 @@ html.touch .tb-met { min-height: 44px; min-width: 44px; }
 .scrub-met { background: none; border: 0; border-bottom: 1px dashed var(--line); color: inherit; font: inherit; cursor: pointer; }
 html.touch .scrub-met { min-height: 44px; }
 
-/* Narrow windows: the azimuth field keeps a readable width
-   between its step buttons; the status bar's orbit readout wraps instead of being cut off on a phone. */
-.fctl input.az-input { min-width: 6.5em; flex: 1 1 6.5em; }
-.fctl:has(> input.az-input) { flex-wrap: wrap; }
+/* Narrow windows: the status bar's orbit readout wraps instead of being cut off on a phone. */
 
 /* Orbit-at-cursor strip and map legend (above the timeline). */
 .map-strip { display: flex; align-items: flex-start; gap: 6px; pointer-events: none; }

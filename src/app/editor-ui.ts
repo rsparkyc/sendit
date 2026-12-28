@@ -26,6 +26,9 @@ import { keptFold } from './folds';
 import { foldNote } from './planner-widgets';
 import { StepChoice, Tuner } from './tuner';
 import { TimeField } from './time-field';
+import { aboveZero, NumberField, type Way } from './number-field';
+import { wrapDegrees } from './number-parts';
+import type { Limits } from './step';
 import { parseDecimal } from './decimal';
 import { tooShort, objectiveBodies, finalOrbit, heldSoFar, inclinationAt } from './status';
 import { doneKey, doneNow } from './objective-done';
@@ -39,7 +42,7 @@ import { groupCrossings, type PlaneCrossing } from './plane-nodes';
 import { formatDistance, formatSpeed } from './format';
 import { fmtAngle, fmtDv, fmtDvFine, fmtMass, tidyDetail, siteName } from './numfmt';
 import {
-  LAUNCH_SITES, PHYSICS_MODEL, PAR_SCORE, allowedSites, briefingText, missionForSite, siteOption, azimuthAllowed, azimuthForInclination, findSite, groundRelativeAzimuthDeg, launchPlane, launchSite, planErrors, errorCount, simulationStartOffset, snapSeparationTime,
+  LAUNCH_SITES, LIMITS, PHYSICS_MODEL, PAR_SCORE, allowedSites, briefingText, missionForSite, siteOption, azimuthAllowed, azimuthForInclination, findSite, groundRelativeAzimuthDeg, launchPlane, launchSite, planErrors, errorCount, simulationStartOffset, snapSeparationTime,
   type BriefingDistance, type Evaluation, type HistoricalMission, type MissionDefinition, type MissionPlan, type Objective, type ObjectiveResult, type PlanFrame,
 } from './mission-layer';
 
@@ -63,7 +66,7 @@ import { stageRows } from './vehicle';
 import { spacecraftLeft } from './readouts';
 import type { AimTool } from './aim-tool';
 import { burnLabel, NAME_MAX } from './node-names';
-import { LaunchFeedback } from './vehicle-ui';
+import { engineFields, LaunchFeedback } from './vehicle-ui';
 import { clampAzimuth, corridorLabel } from './launch-limits';
 import { BODIES, bodyIndex } from './physics';
 import type { AppState, ReplayView, Store } from './store';
@@ -103,32 +106,6 @@ export function bodyName(id: string): string {
 }
 
 const fmtKg = fmtMass;
-
-function numInput(title: string, step: string, onCommit: (v: number) => void, cls = ''): HTMLInputElement {
-  const i = el('input', { type: 'text', title, className: `num ${cls}`, inputMode: 'decimal', enterKeyHint: 'done', spellcheck: false, autocomplete: 'off' });
-  i.dataset.step = step;
-  // Enter commits and blurs, and the blur fires `change` again with whatever the commit left in the field (a
-  // clamped value, say): committing that a second time would clear the commit's note ("kept within ..."). So a
-  // value just committed is not committed again until the field is focused anew.
-  let committed: string | null = null;
-  const commit = () => {
-    if (i.value === committed) return;
-    const v = parseDecimal(i.value);
-    if (i.value.trim() !== '' && Number.isFinite(v)) {
-      onCommit(v);
-      committed = i.value;
-    }
-  };
-  i.addEventListener('focus', () => (committed = null));
-  i.addEventListener('change', commit);
-  i.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      commit();
-      i.blur();
-    }
-  });
-  return i;
-}
 
 function row(label: string, ...children: (Node | string)[]): HTMLElement {
   return el('label', { className: 'frow' }, el('span', { textContent: label }), el('div', { className: 'fctl' }, ...children));
@@ -353,23 +330,25 @@ export class StartPanel {
   private readonly siteInfo = el('div');
   private siteKey = '';
   private readonly liftoff: TimeField;
-  private readonly az: HTMLInputElement;
-  private readonly alt: HTMLInputElement;
-  /** Label of the parking-orbit field: "Parking alt km" or "Parking radius km" (the distance convention). */
-  private readonly altLabel = el('span', { textContent: 'Parking alt km' });
+  private readonly az: NumberField;
+  /** The parking orbit, km: its altitude or its radius (the distance convention). */
+  private readonly alt: NumberField;
   private readonly altNote = el('div', { className: 'hint' });
-  private readonly targetInc: HTMLInputElement;
+  private readonly targetInc: NumberField;
   private readonly incOut = el('div', { className: 'kv' });
+  /** What this launch gives, deg. */
+  private inclination = 0;
   private readonly corridor = el('div', { className: 'hint' });
   private readonly azWarn = el('div', { className: 'error' });
   private readonly azChoices = el('div', { className: 'row wrap' });
   // Orbit.
   private readonly center = el('select', { title: 'Body the orbit is about' });
   private readonly epoch: TimeField;
-  private readonly orbitIn: Record<keyof OrbitElements, HTMLInputElement>;
+  private readonly orbitIn: Record<keyof OrbitElements, NumberField>;
   private readonly orbitOut = el('div', { className: 'hint' });
-  private readonly err = el('div', { className: 'error' });
   private orbitEls: OrbitElements = { periAlt: 300e3, apoAlt: 300e3, incDeg: 0, raanDeg: 0, argPeDeg: 0, trueAnomalyDeg: 0 };
+  /** The elements each start in orbit was made from: undo brings them back with it. */
+  private readonly elementsOf = new WeakMap<readonly number[], OrbitElements>();
   private orbitCenter = 'earth';
   private readonly feedback: LaunchFeedback;
 
@@ -407,52 +386,57 @@ export class StartPanel {
       label: 'Start', name: 'Start of the flight', precision: 'second', part: 'minute', gesture,
       set: (t, dir) => this.commitOrbit(t, dir ? 'start' : null),
     });
-    this.az = numInput('Inertial launch azimuth, degrees clockwise from north', '0.1', (v) => {
-      const l = launch();
-      if (!l) return;
-      // Kept inside the site's corridor (nearest limit), with a note, rather than a refused launch.
-      const s = launchSite(l.site);
-      const az = ((v % 360) + 360) % 360;
-      const clamped = clampAzimuth(s, az);
-      this.err.textContent = clamped !== az ? `Azimuth kept within ${siteName(s.name)}'s launch corridor (${corridorLabel(s)})` : '';
-      ctx.editor.setLaunch({ ...l, azimuthDeg: clamped });
-      this.az.value = String(+clamped.toFixed(4)); // even while focused: show what was kept
-    }, 'az-input');
-    this.alt = numInput('Parking orbit altitude above Earth’s reference (equatorial) radius, km', '1', (v) => {
-      const l = launch();
-      // The field follows the distance convention: radius from Earth's center in radius mode.
-      const altM = v * 1000 - (distanceMode() === 'radius' ? bodyRadius('earth') : 0);
-      if (!l || !(altM > 0)) return;
-      // Within the mission's band (clamped, with a note) or what a launch accepts in Sandbox.
-      const [lo, hi] = this.feedback.band();
-      const clamped = Math.max(lo, Math.min(hi, altM));
-      this.err.textContent = clamped !== altM ? `Parking orbit kept within ${fromSurface(lo, 'earth')} – ${fromSurface(hi, 'earth')}` : '';
-      ctx.editor.setLaunch({ ...l, altitudeM: clamped });
-    }, 'parking-alt');
+    this.az = new NumberField({
+      label: 'Azimuth', name: 'Inertial launch azimuth, degrees clockwise from north', buttons: 'Azimuth', inputClass: 'az-input', unit: '°', digits: [1, 2], step: 0, gesture,
+      set: (v, dir) => {
+        const l = launch();
+        if (!l) return 'Pick a launch site first.';
+        // Kept inside the site's corridor, with a note, rather than a refused launch: a step stops at the limit on its side, a typed one at the nearest.
+        const s = launchSite(l.site);
+        const az = dir ? wrapDegrees(v) : ((v % 360) + 360) % 360;
+        const kept = dir && azimuthAllowed(s, az) ? az : clampAzimuth(s, az, dir ? l.azimuthDeg : undefined);
+        if (kept !== l.azimuthDeg) ctx.editor.setLaunch({ ...l, azimuthDeg: kept }, dir ? 'azimuth' : null);
+        return kept !== az ? `Azimuth kept within ${siteName(s.name)}'s launch corridor (${corridorLabel(s)}).` : null;
+      },
+    });
+    // The field follows the distance convention: radius from Earth's center in radius mode.
+    const parking = (km: number) => km * 1000 - (distanceMode() === 'radius' ? bodyRadius('earth') : 0);
+    this.alt = new NumberField({
+      label: 'Parking alt', name: 'Parking orbit', buttons: 'Parking orbit', inputClass: 'parking-alt', unit: 'km', digits: [0, 3], step: 0, gesture,
+      refuse: (km, dir) => (dir || parking(km) > 0 ? null : 'It has to be above the surface.'),
+      set: (km, dir) => {
+        const l = launch();
+        if (!l) return 'Pick a launch site first.';
+        // Within the mission's band or what a launch accepts in Sandbox.
+        const [lo, hi] = this.feedback.band();
+        const altM = dir ? tidy(parking(km)) : parking(km);
+        const kept = Math.max(lo, Math.min(hi, altM));
+        if (kept !== l.altitudeM) ctx.editor.setLaunch({ ...l, altitudeM: kept }, dir ? 'parking' : null);
+        return kept !== altM ? `Parking orbit kept within ${fromSurface(lo, 'earth')} – ${fromSurface(hi, 'earth')}.` : null;
+      },
+    });
     this.feedback = new LaunchFeedback(ctx);
-    this.targetInc = numInput('Target inclination, degrees: shows the azimuths that reach it', '0.1', () => this.renderAzChoices(ctx.store.get().plan));
-    const stepAz = (d: number) => {
-      const l = launch();
-      // A step that would leave the corridor stops at the limit on its side (from outside: nearest limit).
-      if (l) ctx.editor.setLaunch({ ...l, azimuthDeg: clampAzimuth(launchSite(l.site), Math.round((((l.azimuthDeg + d) % 360) + 360) % 360 * 100) / 100, l.azimuthDeg) });
-    };
-    const b = (t: string, f: () => void, title = '') => {
-      const x = el('button', { className: 'btn small', textContent: t, title, type: 'button' });
-      x.onclick = f;
-      return x;
-    };
+    this.targetInc = new NumberField({
+      label: 'Target inc', name: 'Target inclination, degrees: shows the azimuths that reach it', buttons: 'Target inclination', unit: '°', digits: [1, 2], step: 0, optional: true,
+      limits: () => [0, 180],
+      start: () => Math.round(this.inclination * 10) / 10,
+      set: (v) => {
+        this.targetInc.setValue(v);
+        this.renderAzChoices(ctx.store.get().plan);
+      },
+    });
     this.launchBox.append(
       this.feedback.summary,
       row('Site', this.site),
       this.siteInfo,
       this.corridor,
       this.liftoff.root,
-      row('Azimuth °', b('−1', () => stepAz(-1)), b('−.1', () => stepAz(-0.1)), this.az, b('+.1', () => stepAz(0.1)), b('+1', () => stepAz(1))),
+      this.az.root,
       this.azWarn,
       this.incOut,
-      row('Target inc °', this.targetInc),
+      this.targetInc.root,
       this.azChoices,
-      el('label', { className: 'frow' }, this.altLabel, el('div', { className: 'fctl' }, this.alt)),
+      this.alt.root,
       this.altNote,
       this.feedback.root,
     );
@@ -462,33 +446,29 @@ export class StartPanel {
       this.orbitCenter = this.center.value;
       this.commitOrbit();
     };
-    const o = (k: keyof OrbitElements, label: string, step: string, scale: number) => {
-      const i = numInput(label, step, (v) => {
-        this.orbitEls = { ...this.orbitEls, [k]: v * scale };
-        this.commitOrbit();
-      });
-      return i;
-    };
+    const o = (k: keyof OrbitElements, label: string, name: string, unit: '°' | 'km', limits?: (dir: Way) => Limits) => new NumberField({
+      label, name, buttons: label, unit, digits: unit === '°' ? [1, 2] : [0, 3], step: 0, gesture, limits,
+      refuse: unit === '°' ? undefined : (km) => (km * 1000 > -bodyRadius(this.orbitCenter) ? null : `It cannot be below the center of ${bodyName(this.orbitCenter)}.`),
+      set: (v, dir) => {
+        this.orbitEls = { ...this.orbitEls, [k]: unit === 'km' ? v * 1000 : dir && !limits ? wrapDegrees(v) : v };
+        this.commitOrbit(undefined, dir ? `start:${k}` : null);
+      },
+    });
     this.orbitIn = {
-      periAlt: o('periAlt', 'Periapsis altitude, km', '1', 1000),
-      apoAlt: o('apoAlt', 'Apoapsis altitude, km', '1', 1000),
-      incDeg: o('incDeg', 'Inclination to the body equator, deg', '0.1', 1),
-      raanDeg: o('raanDeg', 'Longitude of ascending node, deg', '1', 1),
-      argPeDeg: o('argPeDeg', 'Argument of periapsis, deg', '1', 1),
-      trueAnomalyDeg: o('trueAnomalyDeg', 'True anomaly at start, deg', '1', 1),
+      periAlt: o('periAlt', 'Pe alt', 'Periapsis altitude, km', 'km'),
+      apoAlt: o('apoAlt', 'Ap alt', 'Apoapsis altitude, km', 'km'),
+      incDeg: o('incDeg', 'Inclination', 'Inclination to the body equator, deg', '°', (dir) => (dir ? [0, 180] : [-Infinity, Infinity])),
+      raanDeg: o('raanDeg', 'LAN', 'Longitude of ascending node, deg', '°'),
+      argPeDeg: o('argPeDeg', 'Arg Pe', 'Argument of periapsis, deg', '°'),
+      trueAnomalyDeg: o('trueAnomalyDeg', 'True anom', 'True anomaly at start, deg', '°'),
     };
     this.orbitBox.append(
       row('Body', this.center),
       this.epoch.root,
-      row('Pe alt km', this.orbitIn.periAlt),
-      row('Ap alt km', this.orbitIn.apoAlt),
-      row('Inc °', this.orbitIn.incDeg),
-      row('LAN °', this.orbitIn.raanDeg),
-      row('Arg Pe °', this.orbitIn.argPeDeg),
-      row('True anom °', this.orbitIn.trueAnomalyDeg),
+      ...Object.values(this.orbitIn).map((f) => f.root),
       this.orbitOut,
     );
-    this.root = section('Start', 'start', this.lockNote, row('Start', this.kind), this.launchBox, this.orbitBox, this.err);
+    this.root = section('Start', 'start', this.lockNote, row('Start', this.kind), this.launchBox, this.orbitBox);
     const syncLock = (s: AppState) => {
       const on = s.now !== null && !missionById(s.missionId)?.historical;
       setText(this.lockNote, on ? BEGUN_LOCK : '');
@@ -514,14 +494,15 @@ export class StartPanel {
     if (i < 0) return;
     const b = BODIES[i];
     const state = stateFromElements(b.gm, b.refRadius, b.pole, this.orbitEls);
+    this.elementsOf.set(state, this.orbitEls);
     this.ctx.editor.setStateStart(b.id, epoch, state, key);
   }
 
   private renderAzChoices(plan: MissionPlan): void {
     this.azChoices.replaceChildren();
     const l = launchOf(plan);
-    const inc = Number(this.targetInc.value);
-    if (!l || !findSite(l.site) || this.targetInc.value.trim() === '' || !Number.isFinite(inc)) return;
+    const inc = this.targetInc.value;
+    if (!l || !findSite(l.site) || !Number.isFinite(inc)) return;
     const s = launchSite(l.site);
     const r = azimuthForInclination(s, inc);
     if (!r) {
@@ -572,14 +553,14 @@ export class StartPanel {
       this.syncSites(l.site);
       setValue(this.site, l.site); // (a site the game does not have: none is selected, so any can be picked)
         this.liftoff.setValue(l.time);
-      setValue(this.az, String(+l.azimuthDeg.toFixed(4)));
+      this.az.setValue(l.azimuthDeg);
       const radiusMode = distanceMode() === 'radius';
-      setValue(this.alt, String(+((l.altitudeM + (radiusMode ? bodyRadius('earth') : 0)) / 1000).toFixed(3)));
-      setText(this.altLabel, radiusMode ? 'Parking radius km' : 'Parking alt km');
+      this.alt.setValue((l.altitudeM + (radiusMode ? bodyRadius('earth') : 0)) / 1000);
+      this.alt.setLabel(radiusMode ? 'Parking radius' : 'Parking alt');
+      this.alt.rename(`Parking orbit ${radiusMode ? 'radius from Earth’s center' : 'altitude above Earth’s reference (equatorial) radius'}, km`);
       // A mission fixes the parking orbit (rules.launch): shown read-only.
       const fixed = missionById(this.ctx.store.get().missionId)?.def?.rules.launch;
-      this.alt.disabled = !!fixed;
-      this.alt.title = fixed ? `Fixed by this mission: parking orbit at ${fromSurface(fixed.altitudeM, 'earth')}` : `Parking orbit ${radiusMode ? 'radius from Earth’s center' : 'altitude above Earth’s reference (equatorial) radius'}, km`;
+      this.alt.setDisabled(!!fixed);
       const band = missionById(this.ctx.store.get().missionId)?.def?.rules.vehicle?.altitude;
       setText(this.altNote, fixed ? `Parking orbit fixed by this mission (${fromSurface(fixed.altitudeM, 'earth')}); ascent ${fixed.ascentTimeS} s, ${fixed.downrangeDeg}° downrange.` : band ? `This mission allows a parking orbit from ${fromSurface(band[0], 'earth')} to ${fromSurface(band[1], 'earth')}: lower is cheaper to reach.` : '');
       if (!site) {
@@ -595,7 +576,7 @@ export class StartPanel {
       // Live inclination: the same plane geometry the replay's launch uses.
       const pl = launchPlane(site, l.time, l.azimuthDeg);
       const c = pl.normal[0] * pl.pole[0] + pl.normal[1] * pl.pole[1] + pl.normal[2] * pl.pole[2];
-      const inc = (Math.acos(Math.max(-1, Math.min(1, c))) * 180) / Math.PI;
+      const inc = this.inclination = (Math.acos(Math.max(-1, Math.min(1, c))) * 180) / Math.PI;
       this.incOut.innerHTML = `<span>Inclination</span><b class="inc-value">${inc.toFixed(2)}°</b><span>steer ${groundRelativeAzimuthDeg(site, l.azimuthDeg).toFixed(1)}° ground-rel. · insertion T+${simulationStartOffset(st)} s</span>`;
       this.renderAzChoices(plan);
     } else {
@@ -607,10 +588,8 @@ export class StartPanel {
         const b = BODIES[i];
         const e = elementsFromState(b.gm, b.refRadius, b.pole, st.state);
         setText(this.orbitOut, `Two-body osculating: Pe ${fromSurface(e.periAlt, b.id)}, Ap ${Number.isFinite(e.apoAlt) ? fromSurface(e.apoAlt, b.id) : 'unbound'}, inc ${e.incDeg.toFixed(2)}° to ${b.name}'s equator`);
-        for (const [k, inp] of Object.entries(this.orbitIn) as [keyof OrbitElements, HTMLInputElement][]) {
-          const v = this.orbitEls[k];
-          setValue(inp, String(+(k === 'periAlt' || k === 'apoAlt' ? v / 1000 : v).toFixed(4)));
-        }
+        this.orbitEls = this.elementsOf.get(st.state) ?? this.orbitEls;
+        for (const [k, f] of Object.entries(this.orbitIn) as [keyof OrbitElements, NumberField][]) f.setValue(k === 'periAlt' || k === 'apoAlt' ? this.orbitEls[k] / 1000 : this.orbitEls[k]);
       }
     }
   }
@@ -621,14 +600,14 @@ export class StartPanel {
 export class CraftPanel {
   readonly root: HTMLElement;
   private readonly preset = el('select', { title: 'Start from a preset spacecraft' });
-  private readonly wet: HTMLInputElement;
-  private readonly dry: HTMLInputElement;
+  private readonly wet: NumberField;
+  private readonly dry: NumberField;
   private readonly engines = el('div', { className: 'engines' });
   private readonly editBox = el('div', { className: 'craft-edit' });
   private readonly fixed = el('div', { className: 'craft-fixed' });
   private readonly perf = el('div', { className: 'craft-perf' });
   private readonly errs = el('div', { className: 'error' });
-  private lastEngines = '';
+  private engineFields: { thrust: NumberField; isp: NumberField }[] = [];
 
   constructor(private readonly ctx: UiContext) {
     this.preset.append(el('option', { value: '', textContent: 'Start from a preset…' }));
@@ -639,11 +618,21 @@ export class CraftPanel {
       this.preset.value = '';
     };
     const sc = () => ctx.store.get().plan.spacecraft;
-    this.wet = numInput('Wet (fuelled) mass, kg', '100', (v) => ctx.editor.setSpacecraft({ ...sc(), wetMass: v }));
-    this.dry = numInput('Dry mass, kg', '100', (v) => ctx.editor.setSpacecraft({ ...sc(), dryMass: v }));
+    // A step does not take one past the other; both can be typed in any order.
+    const mass = { unit: 'kg', digits: [0, 3], step: 2, gesture: (open: boolean) => ctx.editor.gesture(open), refuse: aboveZero('kg') } as const;
+    this.wet = new NumberField({
+      ...mass, label: 'Wet mass', name: 'Wet (fuelled) mass, kg', buttons: 'Wet mass',
+      limits: (dir) => [dir ? sc().dryMass : 0, LIMITS.maxMass], least: () => 'the dry mass',
+      set: (v, dir) => ctx.editor.setSpacecraft({ ...sc(), wetMass: v }, dir ? 'wet' : null),
+    });
+    this.dry = new NumberField({
+      ...mass, label: 'Dry mass', name: 'Dry mass, kg',
+      limits: (dir) => [-Infinity, dir ? sc().wetMass : LIMITS.maxMass], most: () => (sc().wetMass < LIMITS.maxMass ? 'the wet mass' : 'the most it can be'),
+      set: (v, dir) => ctx.editor.setSpacecraft({ ...sc(), dryMass: v }, dir ? 'dry' : null),
+    });
     const add = el('button', { className: 'btn small', textContent: '+ Engine', type: 'button' });
     add.onclick = () => ctx.editor.setSpacecraft({ ...sc(), engines: [...sc().engines, { thrust: 1000, isp: 300 }] });
-    this.editBox.append(this.preset, row('Wet kg', this.wet), row('Dry kg', this.dry), this.engines, add);
+    this.editBox.append(this.preset, this.wet.root, this.dry.root, this.engines, add);
     this.root = section('Spacecraft', 'craft', this.fixed, this.editBox, this.perf, this.errs);
     ctx.store.subscribe((s, p) => {
       if (s.plan !== p.plan || s.missionId !== p.missionId || (s.now === null) !== (p.now === null)) this.render();
@@ -667,30 +656,13 @@ export class CraftPanel {
         `<div class="kv"><span>Dry mass</span><b>${fmtKg(sc.dryMass)}</b></div>` +
         sc.engines.map((e, i) => `<div class="kv"><span>Engine E${i + 1}</span><b>${(e.thrust / 1000).toLocaleString('en-US')} kN · Isp ${e.isp} s</b></div>`).join('');
     } else {
-      setValue(this.wet, String(sc.wetMass));
-      setValue(this.dry, String(sc.dryMass));
-      const key = JSON.stringify(sc.engines);
-      if (key !== this.lastEngines && !this.engines.contains(document.activeElement)) {
-        this.lastEngines = key;
-        this.engines.replaceChildren();
-        sc.engines.forEach((e, i) => {
-          const set = (patch: Partial<{ thrust: number; isp: number }>) => {
-            const cur = this.ctx.store.get().plan.spacecraft;
-            const engines = cur.engines.map((x, j) => (j === i ? { ...x, ...patch } : x));
-            this.ctx.editor.setSpacecraft({ ...cur, engines });
-          };
-          const thrust = numInput(`Engine E${i + 1} thrust, kN`, '1', (v) => set({ thrust: v * 1000 }));
-          const isp = numInput(`Engine E${i + 1} specific impulse, s`, '1', (v) => set({ isp: v }));
-          thrust.value = String(e.thrust / 1000);
-          isp.value = String(e.isp);
-          const del = el('button', { className: 'btn small', textContent: '×', title: 'Remove engine', type: 'button', disabled: sc.engines.length < 2 });
-          del.onclick = () => {
-            const cur = this.ctx.store.get().plan.spacecraft;
-            this.ctx.editor.setSpacecraft({ ...cur, engines: cur.engines.filter((_, j) => j !== i) });
-          };
-          this.engines.append(el('div', { className: 'engine' }, el('span', { textContent: `E${i + 1}` }), thrust, el('small', { textContent: 'kN' }), isp, el('small', { textContent: 's' }), del));
-        });
-      }
+      this.wet.setValue(sc.wetMass);
+      this.dry.setValue(sc.dryMass);
+      if (sc.engines.length !== this.engineFields.length) this.buildEngines(sc.engines.length);
+      sc.engines.forEach((e, i) => {
+        this.engineFields[i].thrust.setValue(e.thrust / 1000);
+        this.engineFields[i].isp.setValue(e.isp);
+      });
     }
     const perf = craftPerformance(sc);
     this.perf.innerHTML =
@@ -701,6 +673,18 @@ export class CraftPanel {
     // Validation from the plan layer (spacecraft fields only).
     const errs = planErrors(st.plan).plan.filter((e) => /spacecraft|mass|engine|thrust|isp/i.test(e));
     setText(this.errs, errs.join('\n'));
+  }
+
+  private buildEngines(n: number): void {
+    const { editor, store } = this.ctx;
+    const craft = () => store.get().plan.spacecraft;
+    this.engineFields = Array.from({ length: n }, (_, i) => engineFields(`Engine E${i + 1} thrust, kN`, `Engine E${i + 1} specific impulse, s`, (open) => editor.gesture(open),
+      (patch, key) => editor.setSpacecraft({ ...craft(), engines: craft().engines.map((x, j) => (j === i ? { ...x, ...patch } : x)) }, key && `${key}:${i}`)));
+    this.engines.replaceChildren(...this.engineFields.map((f, i) => {
+      const del = el('button', { className: 'btn small', textContent: '×', title: 'Remove engine', type: 'button', disabled: n < 2 });
+      del.onclick = () => editor.setSpacecraft({ ...craft(), engines: craft().engines.filter((_, j) => j !== i) });
+      return el('div', { className: 'engine' }, el('span', { textContent: `E${i + 1}` }), f.thrust.root, f.isp.root, del);
+    }));
   }
 }
 

@@ -110,8 +110,8 @@
 /* The first two columns are as wide as their texts, which are the same in every row (.pl-grip-name): fonts and pickers differ between systems. */
 .pl-stop-row { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr) 24px; gap: var(--sp-1); align-items: center; }
 .pl-stop .ui-time > .ui-step-label { flex: none; }
-.pl-stop .ui-time-box { flex: 1 0 auto; }
-.pl-stop .ui-time-box > .ui-input { flex: 1 0 auto; width: calc(11ch + 2 * var(--sp-1)); }
+.pl-stop-date .ui-time-box { flex: 1 0 auto; }
+.pl-stop-date .ui-time-box > .ui-input { flex: 1 0 auto; width: calc(11ch + 2 * var(--sp-1)); }
 /* "1 day", where there is room for all of it: otherwise it wraps to a second line, which is not shown. */
 .pl-stop .ui-step-amount { flex: 0 1 42px; min-width: 0; height: 1.4em; line-height: 1.4; display: flex; flex-wrap: wrap; justify-content: center; overflow: hidden; }
 .pl-stop .ui-step-amount::before { content: ''; flex: 0 0 1px; height: 100%; }
@@ -128,9 +128,8 @@
 .pl-capture-fields > .pl-field { flex: 1 0 auto; min-width: 6.4rem; }
 .pl-capture .pl-field { white-space: nowrap; }
 /* (A column is as wide as its label, which depends on the font and the View setting.) */
-.pl-capture .pl-field > .ui-input { width: 0; min-width: 100%; }
-.pl-capture .pl-field[hidden], .pl-capture-said:empty { display: none; }
-.pl-capture-said { flex: 0 0 100%; font-size: var(--fs-small); color: var(--warn); }
+.pl-capture .pl-field > .ui-number { width: 0; min-width: 100%; }
+.pl-capture .pl-field[hidden] { display: none; }
 /* Stop order (stop-drag.ts): the grip, the card being dragged, and a bar where it would land. */
 .pl-grip, .pl-grip-room { display: flex; gap: var(--sp-1); align-items: center; min-height: var(--ctl-h); padding: 0 2px; font: inherit; white-space: nowrap; color: var(--text-2); background: none; border: 0; border-radius: var(--radius); cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
 .pl-grip-name { display: grid; text-align: left; }

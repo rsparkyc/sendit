@@ -110,16 +110,18 @@ async function collect(page: Page): Promise<string[]> {
       const p = n.parentElement;
       // The corrector's stage table: its miss column is a B-plane miss distance, not a distance to a body.
       if (p?.closest('table')?.querySelector('th')?.parentElement?.textContent?.includes('B-plane miss')) continue;
+      // The step of a number field ("1 km") is an amount, not a distance to a body.
+      if (p?.closest('.ui-step-amount')) continue;
       if (p && !['SCRIPT', 'STYLE'].includes(p.tagName)) rows.add(p.closest('.kv, tr, li, .event-row, .obj, label, .label, .row, .hint') ?? p);
     }
     const join = (e: Element) => {
       const parts: string[] = [];
       const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
-      for (let n = w.nextNode(); n; n = w.nextNode()) parts.push(n.nodeValue ?? '');
+      for (let n = w.nextNode(); n; n = w.nextNode()) if (!n.parentElement?.closest('.ui-step-amount')) parts.push(n.nodeValue ?? '');
       return parts.join(' ');
     };
     for (const r of rows) out.push(join(r));
-    for (const e of document.querySelectorAll('[title], [aria-label]')) out.push(`${e.getAttribute('title') ?? ''} ${e.getAttribute('aria-label') ?? ''}`);
+    for (const e of document.querySelectorAll('[title]:not(.ui-step-btn), [aria-label]:not(.ui-step-btn)')) out.push(`${e.getAttribute('title') ?? ''} ${e.getAttribute('aria-label') ?? ''}`);
     return out.filter((s) => /\d\s?km/.test(s));
   });
 }
@@ -131,8 +133,8 @@ async function collect(page: Page): Promise<string[]> {
  */
 const AFTER_OK = /^(?:\s?(?:alt|altitude|radius)(?![a-z])|\s?from (?:the |\w+(?:’|')s )?center|\s?from the Sun|\s?from barycenter|–|\s?to [\d,]+ km (?:alt|radius))/;
 const BEFORE_OK = /(?:Altitude above \w+|Radius from \w+(?:’|')s center|Distance from barycenter|Distance from Sun(?:’|')s center|alt(?:itude)?,? km|Radius, km|radius, km)\s*$/;
-/** Not distances to a body (removed before checking): the corrector's B-plane miss and its Lambert-guess caveat; how far off a distance can be (#206). */
-const NOT_TO_BODY = [/±[\d.,]+ (?:million )?k?m\b/g, /misses by millions of km/g];
+/** Not distances to a body (removed before checking): the corrector's B-plane miss and its Lambert-guess caveat; how far off a distance can be (#206); the step a number field's tooltip names. */
+const NOT_TO_BODY = [/±[\d.,]+ (?:million )?k?m\b/g, /misses by millions of km/g, /\(now [\d.]+ km; Shift/g];
 
 function unlabeled(texts: string[]): string[] {
   const bad = new Set<string>();
@@ -180,7 +182,7 @@ async function audit(page: Page, name: string, tm: number | null): Promise<strin
       }
       await page.locator('.pl-capture input').first().fill('1');
       await page.locator('.pl-capture input').first().press('Enter');
-      await expect(page.locator('.pl-capture-said')).toContainText('km');
+      await expect(page.locator('.pl-capture .ui-number-said:visible')).toContainText('km');
       all.push(...(await collect(page)), await page.locator('.pl-capture').innerText());
       await last.selectOption('flyby');
     }
