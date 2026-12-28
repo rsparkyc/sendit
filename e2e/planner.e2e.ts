@@ -501,7 +501,7 @@ test('flyby chain: no control of a stop covers another or leaves its row, in any
   const wide = 'font-family: Verdana, "DejaVu Sans"';
   for (const capture of ['flyby', 'circular', 'ellipse']) {
     await pl.locator('select[title="At the last stop"]').selectOption(capture);
-    for (const [css, picker] of [['letter-spacing: 0', 0], ['letter-spacing: 0.3px', 0], ['letter-spacing: 0.7px', 0], ['letter-spacing: 0', 92], [wide, 0], [wide, 95]] as const) {
+    for (const [css, picker] of [['letter-spacing: 0', 0], ['letter-spacing: 0.3px', 0], ['letter-spacing: 0.7px', 0], ['letter-spacing: 0', 92], [wide, 0], [wide, 95], [`${wide} !important; letter-spacing: 0.7px`, 0]] as const) {
       const style = await page.addStyleTag({ content: `.planner * { ${css} !important; } .planner .pl-stop-row select { min-width: ${picker}px; }` });
       for (const width of [400, 425, 440, 460, 480, 520, 720, 984, 1387]) {
         const wrong = await pl.evaluate(async (root, width) => {

@@ -120,12 +120,17 @@
 /* The last stop: fly by, or capture into an orbit. Below the row's grid, not in it: there it would change the columns' widths. */
 .pl-capture-row { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-1); margin-top: var(--sp-1); }
 .pl-grip-room { visibility: hidden; height: 0; min-height: 0 !important; }
-.pl-capture { display: grid; grid-template-columns: minmax(0, 1fr) repeat(2, minmax(6.4rem, max-content)); align-items: end; gap: var(--sp-1) var(--sp-2); }
+.pl-capture { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-1) var(--sp-2); }
+/* The altitudes go to a line of their own where the choice beside them would be cut off. */
+.pl-capture > select { flex: 1 0 auto; width: auto; }
+.pl-capture-fields { display: flex; gap: var(--sp-2); }
+.pl-capture-fields:has(> [hidden]:first-child) { display: none; }
+.pl-capture-fields > .pl-field { flex: 1 0 auto; min-width: 6.4rem; }
 .pl-capture .pl-field { white-space: nowrap; }
 /* (A column is as wide as its label, which depends on the font and the View setting.) */
 .pl-capture .pl-field > .ui-input { width: 0; min-width: 100%; }
 .pl-capture .pl-field[hidden], .pl-capture-said:empty { display: none; }
-.pl-capture-said { grid-column: 1 / -1; font-size: var(--fs-small); color: var(--warn); }
+.pl-capture-said { flex: 0 0 100%; font-size: var(--fs-small); color: var(--warn); }
 /* Stop order (stop-drag.ts): the grip, the card being dragged, and a bar where it would land. */
 .pl-grip, .pl-grip-room { display: flex; gap: var(--sp-1); align-items: center; min-height: var(--ctl-h); padding: 0 2px; font: inherit; white-space: nowrap; color: var(--text-2); background: none; border: 0; border-radius: var(--radius); cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
 .pl-grip-name { display: grid; text-align: left; }
@@ -138,8 +143,7 @@
   .pl-grip-room { display: none; }
   .pl-stop .pl-rm { order: 0; }
   .pl-stop-date { grid-column: 1 / -1; justify-self: end; }
-  .pl-capture { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .pl-capture > select { grid-column: 1 / -1; }
+  .pl-capture > select, .pl-capture-fields { flex: 1 0 100%; }
 }
 .pl-stop.dragging { z-index: 2; background: rgb(var(--win-rgb)); box-shadow: 0 0 0 1px var(--edge-strong); opacity: 0.85; }
 .pl-stop.dragging .pl-grip { cursor: grabbing; }
