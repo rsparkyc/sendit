@@ -52,7 +52,7 @@ export function pickTarget(cands: readonly PickCandidate[]): PickCandidate | nul
 export function kindOfLabel(key: string): PickKind | null {
   if (key === 'sc') return 'spacecraft';
   if (key.startsWith('node:') || key.startsWith('burn:') || key.startsWith('sep:')) return 'node';
-  if (key.startsWith('ev:') || key.startsWith('pn:')) return 'event';
+  if (key.startsWith('ev:') || key.startsWith('pn:') || /^v(slot:|carrier|drop)/.test(key)) return 'event'; // (v: the ships on a virtual orbit)
   if (key.startsWith('site:') || key.startsWith('lp:')) return 'site'; // launch sites and Lagrange points: tap to explain
   if (/^\d+$/.test(key)) return 'body';
   return null;

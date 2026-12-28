@@ -93,6 +93,7 @@ export class VirtualLine {
   private readonly ghost: Pieces;
   private readonly guides: Pieces;
   private readonly all: Pieces[];
+  private weight = 1;
   constructor(color: string, private readonly unit: number) {
     const mat = (linewidth: number, opacity: number, depthTest = true) => new LineMaterial({ depthTest, color: new THREE.Color(color), linewidth, opacity, worldUnits: false, transparent: true, depthWrite: false });
     this.orbit = new Pieces(mat(2.2, 0.9));
@@ -117,10 +118,17 @@ export class VirtualLine {
     put(this.guides, d.guides);
     this.path.forEach((p, k) => {
       put(p, d.path[k] ?? []);
-      const first = d.thin ? 0.9 : 0.6; // (a trail beside the dashes of the ellipse)
+      const first = this.weight * (d.thin ? 0.9 : 0.6); // (a trail beside the dashes of the ellipse)
       p.material.opacity = d.fades ? first + ((FADED - first) * k) / (PARTS - 1) : first;
     });
     this.group.visible = true;
+  }
+  /** Not the target: thinner and fainter, next to the one that is. */
+  quiet(on: boolean): void {
+    this.orbit.material.linewidth = on ? 1.3 : 2.2;
+    this.orbit.material.opacity = on ? 0.55 : 0.9;
+    for (const p of this.path) p.material.linewidth = on ? 1.4 : 2.4;
+    this.weight = on ? 0.6 : 1;
   }
   hide(): void { this.group.visible = false; }
   place(cam: ArrayLike<number>): void {
