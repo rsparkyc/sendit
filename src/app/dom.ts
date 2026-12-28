@@ -158,3 +158,32 @@ export function summaryOf(panel: HTMLElement): HTMLElement {
 export function setSummary(panel: HTMLElement, text: string): void {
   setText(summaryOf(panel), text);
 }
+
+/** The one button (window.css `ui-btn`); `cls`: `primary`, `small`, `icon`. */
+export function button(text: string, onClick: () => void, cls = ''): HTMLButtonElement {
+  const b = el('button', { className: `ui-btn ${cls}`, textContent: text, type: 'button' });
+  b.onclick = onClick;
+  return b;
+}
+
+/** A part folded away behind its title; `foldNote` says in a few words what is in it. */
+export function fold(title: string, ...children: HTMLElement[]): HTMLDetailsElement {
+  return el('details', { className: 'ui-fold' }, el('summary', {}, title, el('span', { className: 'ui-fold-note' })), ...children);
+}
+
+export function foldNote(f: HTMLDetailsElement, text: string): void {
+  f.querySelector('.ui-fold-note')!.textContent = text;
+}
+
+/** A number that always shows, under a small label (window.css `ui-facts`). */
+export function fact(label: string): { root: HTMLElement; set(value: string, title?: string): void } {
+  const b = el('b');
+  const root = el('div', { className: 'ui-fact' }, el('span', { textContent: label }), b);
+  return {
+    root,
+    set(value, title = value) {
+      setText(b, value);
+      root.title = title;
+    },
+  };
+}

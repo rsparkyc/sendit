@@ -17,7 +17,7 @@ import { KNOWN, allKnown, openShare } from './tracking';
 import { SPREAD_HINT, TRACKING_HINT, spreadText } from './tracking-view';
 import { burnsDone, burnsIgnited, earliestIgnition, flightOver, nowMet, progressKey, verdict } from './flight';
 import { ask, showShareLink } from './ask-dialog';
-import { el, esc, fillBodySelect, formatMet, parseDuration, section, setSummary, setText, setValue } from './dom';
+import { el, esc, fact, fillBodySelect, formatMet, parseDuration, section, setSummary, setText, setValue } from './dom';
 import { setTimeEl, timeEl, timeHtml, hydrateTimes } from './time-el';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { GROUND_UNKNOWN, tidy, type Editor } from './editor';
@@ -1545,19 +1545,6 @@ function burnRow(idx: string, chip: HTMLElement | null, on: HTMLElement | null, 
   const err = el('div', { className: 'nerr', hidden: true });
   const row = el('div', { className: 'node-row' }, el('span', { className: 'non' }, on), el('span', { className: 'nidx', textContent: idx }), chip ?? cell('nchip'), name, met, dv, state, el('span', { className: 'ndel' }, del), err);
   return { el: row, on, name, met, dv, state, del, err };
-}
-
-/** A number that always shows, under a small label (window.css `ui-facts`). */
-function fact(label: string): { root: HTMLElement; set(value: string, title?: string): void } {
-  const b = el('b');
-  const root = el('div', { className: 'ui-fact' }, el('span', { textContent: label }), b);
-  return {
-    root,
-    set(value, title = value) {
-      setText(b, value);
-      root.title = title;
-    },
-  };
 }
 
 /** A clickable row reachable and operable from the keyboard. */

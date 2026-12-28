@@ -14,7 +14,7 @@ fixtures (`core/README.md`, "Fixtures"). If the module cannot load, the page say
 (`src/app/core-failure.ts`): there is no other engine. What belongs in the core and what
 stays in TypeScript is decided in `docs/rust-and-typescript.md`.
 
-The site has two pages:
+The site has three pages:
 
 - `index.html`: the flight-plan editor on the 3D solar-system view. Physics runs in Web
   Workers; see `src/app/` below.
@@ -23,6 +23,9 @@ The site has two pages:
   fixture replays and the short campaign missions' initial plans, and reports PASS only if
   every result matches the Float64 bits recorded on V8. The replays fly on both builds of the
   core, with SIMD instructions (what the game uses where the browser has them) and without.
+- `controls.html` (`src/controls/`): every shared control of the interface on one page, live, with when to use it
+  and which class or function it is. For development: nothing in the app links to it, and it is marked `noindex`.
+  It uses the app's own code and CSS, and a storage of its own, so it leaves the player's settings alone.
 
 ## Force model (`core/src/`, `PHYSICS_MODEL` 6)
 
