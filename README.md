@@ -677,11 +677,11 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - A resonant return has a fixed flight time: it gets a panel with its ratio and crank and no plot.
     Moving the flyby after it moves the return as a block, and the nearest earlier leg that is not
     resonant changes length.
-  - Color is the whole chain's Δv (v∞ changes in full, below) with the dot there, on one scale for all plots, or that leg's departure
+  - Color is the whole chain's Δv (its burns, below) with the dot there, on one scale for all plots, or that leg's departure
     v∞ alone ("This leg only"). A green outline marks dates within
     the total Δv budget with every flyby high enough, hatching a flyby that is too low, and a cross the
     cheapest cell. Each cell agrees with `evaluateChain` at its dates, including the branch chosen for legs
-    with revolutions (`test/planning-chain-grid.test.ts`).
+    with revolutions, any number of them (`test/planning-chain-grid.test.ts`).
   - A pink line marks free flybys (v∞ in equals v∞ out), faint where a flyby of the chain is too low. Each plot's line is
     about one flyby (`lineFlyby`): the one its leg leaves, or for leg 1 the one it reaches; so every flyby has a line, and
     with a single flyby both plots show it. There is none in leg 1 before a resonant return, which is free on any date.
@@ -700,9 +700,14 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     the same frame as the plots, so they follow a drag. Their scales go in steps (`steadyExtent`), so a planet keeps its
     size while its pass moves; a very distant pass is off the picture and says so. While planet positions load they
     show the earlier dates dimmed.
+  - Cost is always burns: the departure, each flyby's burn at periapsis, and the arrival (`totalDv`). The table's Total, the
+    footer's *Whole chain*, the plots, the search and the budget are all that one sum.
   - A flyby has two numbers, under the same names in the burns table and the close-up: its *periapsis burn*
-    (`periapsisDv`), and the *v∞ change* this makes (`mismatch`), which is larger (Oberth effect). The table also has the v∞ at every stop; its Total adds up
-    the burns listed. *Whole chain* (`totalDv`) counts the v∞ changes in full; the plots, the search and the budget use it.
+    (`periapsisDv`), which is what it costs, and the *v∞ change* this makes (`mismatch`), which is larger (Oberth effect)
+    and is only shown. The table also has the v∞ at every stop.
+  - A flyby that is too low is charged for the burn at the lowest safe altitude (`flybyBurn` in `src/planning/flyby.ts`): deeper
+    down the formula gives ever smaller burns, down to next to nothing inside the planet. The search also adds
+    a steep penalty (`lowPenalty`) that no total shows, so that it ends on dates that can be flown where there are any.
   - The tables (`chain-results.ts`) are filled from the same chain in the same frame. In a tab at least 980 px wide they
     are beside the map, which is then a square at the top left, and scroll by themselves; in a narrower one the same
     element is at the end of what scrolls (`arrange` in `chain-editor.ts`).

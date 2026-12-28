@@ -11,7 +11,7 @@
  *    that turn, sin(delta/2) = 1/(1 + rp vinf^2/mu);
  *  - rpPowered / periapsisDv: the standard powered-flyby model (turn =
  *    asin(1/e_in) + asin(1/e_out), impulse at periapsis to change the speed),
- *    which is what the mismatch would actually cost;
+ *    which is what the mismatch costs, and what the chain's totals count;
  *  - flags when a radius is below the surface or the minimum flyby altitude
  *    (top of atmosphere, MIN_FLYBY_ALTITUDE).
  *
@@ -137,7 +137,7 @@ export interface FlybyReport {
   rpBallistic: number;
   /** Periapsis radius in the powered-flyby model, m. */
   rpPowered: number;
-  /** Periapsis burn in the powered-flyby model, m/s. */
+  /** The burn at periapsis that makes the mismatch, m/s; of a flyby that is too low, at minRadius (see `flybyBurn`). */
   periapsisDv: number;
   /** Body radius and the minimum safe radius (radius + atmosphere), m. */
   radius: number;
@@ -161,60 +161,72 @@ export interface ChainResult {
   flybys: FlybyReport[];
   arrivalVInf: number;
   arrivalDv: number;
-  /** departureDv + sum |mismatch| + arrivalDv, m/s. */
+  /** The burns: departureDv + the flybys' periapsisDv + arrivalDv, m/s. */
   totalDv: number;
-  /** totalDv + altitude penalty (see `chainCost`), m/s. */
+  /** totalDv + a penalty for each flyby that is too low (see `lowPenalty`), m/s. */
   cost: number;
 }
 
-/** Penalty per unit fraction of the minimum radius that a powered flyby dips below it, m/s. */
-export const ALTITUDE_PENALTY = 10e3;
+/**
+ * Penalty per unit fraction of the lowest safe radius that a flyby's periapsis is under it, m/s. Steep: a flyby that is
+ * too low must never look better to the search than a dearer one that can be flown.
+ */
+const ALTITUDE_PENALTY = 40e3;
+/** And for being under it at all, m/s: a search that ends on the limit stops above it, not a hair below. */
+const LOW_STEP = 5;
+
+/** What `ChainResult.cost` adds for a flyby with its periapsis at radius rp, where rMin is the lowest safe one, m/s. */
+export const lowPenalty = (rp: number, rMin: number): number => (rp >= rMin ? 0 : LOW_STEP + (ALTITUDE_PENALTY * (rMin - (Number.isFinite(rp) ? rp : 0))) / rMin);
+
+/** The burn at periapsis radius rp that takes a flyby from vin to vout (speeds at infinity), m/s. */
+export function periapsisBurn(vin: number, vout: number, mu: number, rp: number): number {
+  return Math.abs(Math.sqrt(vout * vout + (2 * mu) / rp) - Math.sqrt(vin * vin + (2 * mu) / rp));
+}
+
+/**
+ * What a flyby costs, everywhere a chain's delta-v is counted: the burn at the periapsis it needs, m/s. Deeper down a
+ * burn does more (Oberth), without limit toward the center, so a flyby that would have to pass lower than rMin is
+ * charged for the burn at rMin: going through a planet is never the cheap way.
+ */
+export const flybyBurn = (vin: number, vout: number, mu: number, rp: number, rMin: number): number => periapsisBurn(vin, vout, mu, Math.max(rp, rMin));
 
 /** Periapsis radius of a powered flyby (v-infinity in, out, impulse at periapsis) that turns by `delta`, m. */
 export function poweredPeriapsis(vin: number, vout: number, mu: number, delta: number): number {
-  // f(rp) = asin(1/e_in) + asin(1/e_out) decreases from pi (rp -> 0) to 0.
+  // The turn at radius x, asin(1/e_in) + asin(1/e_out) with e = 1 + x v^2/mu, decreases from pi (x -> 0) to 0.
   if (delta >= Math.PI) return 0;
   if (delta <= 0) return Infinity;
-  const f = (rp: number) => Math.asin(1 / (1 + (rp * vin * vin) / mu)) + Math.asin(1 / (1 + (rp * vout * vout) / mu));
-  let lo = 1e-6 * mu / Math.max(vin * vin, vout * vout);
-  let hi = lo;
-  while (f(hi) > delta && hi < 1e30) hi *= 4;
-  for (let i = 0; i < 200 && hi / lo > 1 + 1e-13; i++) {
-    const mid = Math.sqrt(lo * hi);
-    if (f(mid) > delta) lo = mid;
-    else hi = mid;
+  const a = (vin * vin) / mu;
+  const b = (vout * vout) / mu;
+  // With one speed in and out: 1/sin(delta/2) - 1 over v^2/mu (written so that it holds near a turn of pi). The answer is
+  // between those for the two speeds, and close to the one for their geometric mean.
+  const c = Math.sin((Math.PI - delta) / 4);
+  const k = (2 * c * c) / Math.sin(delta / 2);
+  let lo = k / Math.max(a, b);
+  let hi = Math.min(1e30, k / Math.min(a, b));
+  let x = Math.min(hi, k / Math.sqrt(a * b));
+  // Newton, or half the interval where that leaves it.
+  for (let i = 0; i < 200; i++) {
+    const p = a * x;
+    const q = b * x;
+    // sqrt(e^2 - 1), so that asin(1/e) = atan(1/that) also where e is close to 1.
+    const u = Math.sqrt(p * (2 + p));
+    const w = Math.sqrt(q * (2 + q));
+    const over = Math.atan(1 / u) + Math.atan(1 / w) - delta;
+    if (over > 0) lo = x;
+    else hi = x;
+    const next = x + over / (a / ((1 + p) * u) + b / ((1 + q) * w));
+    const newton = next >= lo && next <= hi;
+    const was = x;
+    x = newton ? next : Math.sqrt(lo * hi);
+    // (Each step about squares the error: after one this small there is only rounding left.)
+    if (!(Math.abs(x - was) > (newton ? 1e-8 : 1e-15) * x)) break;
   }
-  return Math.sqrt(lo * hi);
+  return x;
 }
 
 /** Is leg i a resonant return (its end date is derived from its start)? */
 export function isResonantLeg(opts: ChainOptions, i: number): boolean {
   return !!opts.legs?.[i]?.resonance;
-}
-
-/** Most 'best'-branch legs whose combinations are tried exhaustively; further ones pick per leg (lowest v-infinity sum). */
-export const MAX_BEST_LEGS = 4;
-
-/**
- * Evaluate a chain at fixed encounter times (a resonant leg replaces its end
- * time with the solved return date; see `ChainResult.times`).
- */
-export function evaluateChain(ephem: Ephemeris, bodies: readonly BodyData[], seq: readonly string[], times: readonly number[], opts: ChainOptions = {}): ChainResult {
-  if (seq.length < 2 || seq.length !== times.length) throw new Error('need >= 2 bodies and one time per body');
-  const specs = opts.legs;
-  const best: number[] = [];
-  if (specs) specs.forEach((l, i) => {
-    if (l && !l.resonance && (l.revs ?? 0) > 0 && (l.branch ?? 'best') === 'best' && best.length < MAX_BEST_LEGS) best.push(i);
-  });
-  if (!specs || best.length === 0) return evaluateFixed(ephem, bodies, seq, times, opts);
-  let out: ChainResult | null = null;
-  for (let mask = 0; mask < 1 << best.length; mask++) {
-    const legs = specs.slice();
-    best.forEach((i, k) => { legs[i] = { ...legs[i], branch: mask & (1 << k) ? 'right' : 'left' }; });
-    const r = evaluateFixed(ephem, bodies, seq, times, { ...opts, legs });
-    if (!out || r.cost < out.cost || (!Number.isFinite(out.cost) && r.ok && !out.ok)) out = r;
-  }
-  return out!;
 }
 
 /** Prograde transfer angle from position a to b about the ecliptic pole, rad (0..2 pi). */
@@ -231,11 +243,34 @@ export function legRetrograde(want: LegType, progradeAngle: number): boolean {
   return want === 'short' ? progradeAngle > Math.PI : want === 'long' ? progradeAngle < Math.PI : false;
 }
 
-function evaluateFixed(ephem: Ephemeris, bodies: readonly BodyData[], seq: readonly string[], times: readonly number[], opts: ChainOptions): ChainResult {
+const NAN3 = (): Vec3 => [NaN, NaN, NaN];
+const mag = (v: Vec3): number => Math.hypot(v[0], v[1], v[2]);
+/** Velocity `v` about the central body as an excess velocity about a body in state `s` there. */
+const excess = (v: Vec3, s: ArrayLike<number>): Vec3 => [v[0] - s[3], v[1] - s[4], v[2] - s[5]];
+
+/** One way to fly the first legs of a chain, by its last one. cost: what is minimized over the ways, so far. */
+interface Path {
+  prev: Path | null;
+  leg: ChainLeg;
+  cost: number;
+}
+
+/**
+ * Evaluate a chain at fixed encounter times (a resonant leg replaces its end
+ * time with the solved return date; see `ChainResult.times`).
+ *
+ * 'best' N-revolution legs take the branches that make the whole chain
+ * cheapest (`ChainResult.cost`). That is a sum of terms that each depend on two
+ * neighboring legs, so going along the chain with the cheapest way to each
+ * branch finds the best of all combinations.
+ */
+export function evaluateChain(ephem: Ephemeris, bodies: readonly BodyData[], seq: readonly string[], times: readonly number[], opts: ChainOptions = {}): ChainResult {
+  if (seq.length < 2 || seq.length !== times.length) throw new Error('need >= 2 bodies and one time per body');
   const idx = seq.map((s) => findBody(bodies, s));
   const cen = findBody(bodies, opts.central ?? 'sun');
   const mu = ephem.gm[cen];
   const T = times.slice();
+  const last = seq.length - 1;
   const tmp = new Float64Array(6);
   const stateAt = (i: number): Float64Array => {
     const s = new Float64Array(6);
@@ -245,104 +280,100 @@ function evaluateFixed(ephem: Ephemeris, bodies: readonly BodyData[], seq: reado
     return s;
   };
   const st: Float64Array[] = [stateAt(0)];
-  const buf = new Float64Array(6);
-  const legs: ChainLeg[] = [];
-  let ok = true;
-  for (let i = 0; i + 1 < seq.length; i++) {
-    const spec = opts.legs?.[i];
-    if (spec?.resonance) {
-      const r = resonantLeg(ephem, idx[i], cen, mu, st[i], T[i], i > 0 ? legs[i - 1] : null, idx[i + 1] === idx[i], spec);
-      if (Number.isFinite(r.t1)) T[i + 1] = r.t1;
-      st.push(stateAt(i + 1));
-      let leg: ChainLeg;
-      if (r.ok) {
-        leg = finishResonant(r, st[i + 1], mu);
-      } else {
-        ok = false;
-        const nan: Vec3 = [NaN, NaN, NaN];
-        leg = { from: '', to: '', t0: 0, t1: 0, v1: nan, v2: nan, retrograde: false, transferAngle: NaN, revs: 0, branch: null, resonant: null, note: r.note };
-      }
-      leg.from = bodies[idx[i]].id;
-      leg.to = bodies[idx[i + 1]].id;
-      leg.t0 = T[i];
-      leg.t1 = T[i + 1];
-      legs.push(leg);
-      continue;
-    }
-    st.push(stateAt(i + 1));
-    const a = st[i];
-    const b = st[i + 1];
-    const progradeAngle = progradeTransferAngle(a, b);
-    const retro = legRetrograde(spec?.type ?? opts.legTypes?.[i] ?? 'auto', progradeAngle);
-    const revs = Math.max(0, Math.floor(spec?.revs ?? 0));
-    let branch: ChainLeg['branch'] = 'zero';
-    let note: string | undefined;
-    if (revs === 0) {
-      const n = T[i + 1] > T[i] ? lambertInto(a[0], a[1], a[2], b[0], b[1], b[2], T[i + 1] - T[i], mu, buf, retro, 0, ECLIPTIC_POLE_ICRF) : 0;
-      if (n === 0) {
-        ok = false;
-        buf.fill(NaN);
-      }
-    } else {
-      const sols = T[i + 1] > T[i] ? solveLambert([a[0], a[1], a[2]], [b[0], b[1], b[2]], T[i + 1] - T[i], mu, { retrograde: retro, maxRevs: revs }).filter((s) => s.revs === revs) : [];
-      const want = spec?.branch ?? 'best';
-      const vinfSum = (s: (typeof sols)[number]) => Math.hypot(s.v1[0] - a[3], s.v1[1] - a[4], s.v1[2] - a[5]) + Math.hypot(s.v2[0] - b[3], s.v2[1] - b[4], s.v2[2] - b[5]);
-      const pickd = want === 'best' ? sols.slice().sort((x, y) => vinfSum(x) - vinfSum(y))[0] : sols.find((s) => s.branch === want);
-      if (pickd) {
-        buf.set(pickd.v1, 0);
-        buf.set(pickd.v2, 3);
-        branch = pickd.branch;
-      } else {
-        ok = false;
-        buf.fill(NaN);
-        branch = want === 'best' ? 'left' : want;
-        note = `no ${revs}-revolution solution: the flight time is too short for ${revs} revolution${revs > 1 ? 's' : ''}`;
-      }
-    }
-    legs.push({ from: bodies[idx[i]].id, to: bodies[idx[i + 1]].id, t0: T[i], t1: T[i + 1], v1: [buf[0], buf[1], buf[2]], v2: [buf[3], buf[4], buf[5]], retrograde: retro, transferAngle: retro ? 2 * Math.PI - progradeAngle : progradeAngle, revs, branch, resonant: null, ...(note ? { note } : {}) });
-  }
-  const vinf = (v: Vec3, s: Float64Array): Vec3 => [v[0] - s[3], v[1] - s[4], v[2] - s[5]];
-  const mag = (v: Vec3) => Math.hypot(v[0], v[1], v[2]);
-  const dep = idx[0];
-  const depV = vinf(legs[0].v1, st[0]);
-  const depVm = mag(depV);
-  const dvDep = departureDv(depVm, ephem.gm[dep], bodies[dep].referenceRadius + (opts.parkingAltitude ?? 200e3));
-  const flybys: FlybyReport[] = [];
-  let mismatchSum = 0;
-  let penalty = 0;
-  for (let i = 1; i + 1 < seq.length; i++) {
+
+  // -- What each part costs
+  const depart = (v1: Vec3) => departureDv(mag(excess(v1, st[0])), ephem.gm[idx[0]], bodies[idx[0]].referenceRadius + (opts.parkingAltitude ?? 200e3));
+  const ao = opts.arrivalOrbit ?? { kind: 'flyby' };
+  const arrive = (v2: Vec3) => (ao.kind === 'flyby' ? 0 : captureDv(mag(excess(v2, st[last])), ephem.gm[idx[last]], bodies[idx[last]].referenceRadius + ao.altitude, ao.eccentricity ?? 0));
+  /** The flyby at stop i between two legs. */
+  const pass = (i: number, before: ChainLeg, after: ChainLeg): FlybyReport => {
     const b = idx[i];
     const muB = ephem.gm[b];
-    const vin = vinf(legs[i - 1].v2, st[i]);
-    const vout = vinf(legs[i].v1, st[i]);
+    const vin = excess(before.v2, st[i]);
+    const vout = excess(after.v1, st[i]);
     const a = mag(vin);
     const c = mag(vout);
     const turn = Math.acos(Math.max(-1, Math.min(1, (vin[0] * vout[0] + vin[1] * vout[1] + vin[2] * vout[2]) / (a * c))));
     const s2 = Math.sin(turn / 2);
     const rpB = s2 > 0 ? (muB / (a * a)) * (1 / s2 - 1) : Infinity;
     const rpP = poweredPeriapsis(a, c, muB, turn);
-    const pdv = Number.isFinite(rpP) ? Math.abs(Math.sqrt(c * c + (2 * muB) / rpP) - Math.sqrt(a * a + (2 * muB) / rpP)) : Math.abs(c - a);
     const R = bodies[b].referenceRadius;
     const Rmin = R + minFlybyAltitude(bodies[b]);
-    mismatchSum += Math.abs(c - a);
-    if (!(rpP >= Rmin)) penalty += (ALTITUDE_PENALTY * (Rmin - (Number.isFinite(rpP) ? rpP : 0))) / Rmin;
-    flybys.push({
+    return {
       body: bodies[b].id, t: T[i], vInfIn: vin, vInfOut: vout, vInfInMag: a, vInfOutMag: c,
-      mismatch: c - a, turnAngle: turn, rpBallistic: rpB, rpPowered: rpP, periapsisDv: pdv,
+      mismatch: c - a, turnAngle: turn, rpBallistic: rpB, rpPowered: rpP, periapsisDv: flybyBurn(a, c, muB, rpP, Rmin),
       radius: R, minRadius: Rmin,
       ballisticBelowSurface: rpB < R, ballisticBelowMin: rpB < Rmin,
       poweredBelowSurface: rpP < R, poweredBelowMin: rpP < Rmin,
-    });
+    };
+  };
+  const flybyCost = (f: FlybyReport) => f.periapsisDv + lowPenalty(f.rpPowered, f.minRadius);
+
+  // -- The legs
+  /** The ways leg i can be flown between its dates: one, or both branches of a 'best' leg. One that failed (NaN) when there is none. */
+  const lambertLegs = (i: number): ChainLeg[] => {
+    const spec = opts.legs?.[i];
+    const a = st[i];
+    const b = st[i + 1];
+    const tof = T[i + 1] - T[i];
+    const progradeAngle = progradeTransferAngle(a, b);
+    const retro = legRetrograde(spec?.type ?? opts.legTypes?.[i] ?? 'auto', progradeAngle);
+    const revs = Math.max(0, Math.floor(spec?.revs ?? 0));
+    const leg = (v1: Vec3, v2: Vec3, branch: ChainLeg['branch'], note?: string): ChainLeg =>
+      ({ from: bodies[idx[i]].id, to: bodies[idx[i + 1]].id, t0: T[i], t1: T[i + 1], v1, v2, retrograde: retro, transferAngle: retro ? 2 * Math.PI - progradeAngle : progradeAngle, revs, branch, resonant: null, ...(note ? { note } : {}) });
+    if (revs === 0) {
+      const v = new Float64Array(6);
+      const n = tof > 0 ? lambertInto(a[0], a[1], a[2], b[0], b[1], b[2], tof, mu, v, retro, 0, ECLIPTIC_POLE_ICRF) : 0;
+      return [n === 0 ? leg(NAN3(), NAN3(), 'zero') : leg([v[0], v[1], v[2]], [v[3], v[4], v[5]], 'zero')];
+    }
+    const want = spec?.branch ?? 'best';
+    const sols = tof > 0 ? solveLambert([a[0], a[1], a[2]], [b[0], b[1], b[2]], tof, mu, { retrograde: retro, maxRevs: revs }).filter((s) => s.revs === revs && (want === 'best' || s.branch === want)) : [];
+    if (sols.length === 0) return [leg(NAN3(), NAN3(), want === 'best' ? 'left' : want, `no ${revs}-revolution solution: the flight time is too short for ${revs} revolution${revs > 1 ? 's' : ''}`)];
+    return sols.map((s) => leg([...s.v1], [...s.v2], s.branch));
+  };
+  /** Resonant leg i after `prev`. (It ends when its body is back, whichever way it was reached.) */
+  const resonant = (i: number, prev: ChainLeg | null): ChainLeg => {
+    const r = resonantLeg(ephem, idx[i], cen, mu, st[i], T[i], prev, idx[i + 1] === idx[i], opts.legs![i]!);
+    if (st.length === i + 1) {
+      if (Number.isFinite(r.t1)) T[i + 1] = r.t1;
+      st.push(stateAt(i + 1));
+    }
+    const leg: ChainLeg = r.ok ? finishResonant(r, st[i + 1], mu)
+      : { from: '', to: '', t0: 0, t1: 0, v1: NAN3(), v2: NAN3(), retrograde: false, transferAngle: NaN, revs: 0, branch: null, resonant: null, note: r.note };
+    return { ...leg, from: bodies[idx[i]].id, to: bodies[idx[i + 1]].id, t0: T[i], t1: T[i + 1] };
+  };
+
+  // (With nothing to choose between, the report below is the only place a cost is needed.)
+  const choose = !!opts.legs?.some((l) => l && !l.resonance && (l.revs ?? 0) > 0 && (l.branch ?? 'best') === 'best');
+  let paths: Path[] = [];
+  for (let i = 0; i < last; i++) {
+    const cheapest = (way: (p: Path | null) => Path): Path => (paths.length ? paths : [null]).map(way).reduce((x, y) => (y.cost < x.cost ? y : x));
+    // (Unknown is no way at all.)
+    const add = (p: Path | null, leg: ChainLeg): Path => {
+      const cost = !choose ? 0 : p ? p.cost + flybyCost(pass(i, p.leg, leg)) : depart(leg.v1);
+      return { prev: p, leg, cost: Number.isNaN(cost) ? Infinity : cost };
+    };
+    if (opts.legs?.[i]?.resonance) paths = paths.length ? paths.map((p) => add(p, resonant(i, p.leg))) : [add(null, resonant(i, null))];
+    else {
+      st.push(stateAt(i + 1));
+      paths = lambertLegs(i).map((leg) => cheapest((p) => add(p, leg)));
+    }
   }
-  const last = seq.length - 1;
-  const arrV = mag(vinf(legs[last - 1].v2, st[last]));
-  const ao = opts.arrivalOrbit ?? { kind: 'flyby' };
-  const arrB = idx[last];
-  const dvArr = ao.kind === 'flyby' ? 0 : captureDv(arrV, ephem.gm[arrB], bodies[arrB].referenceRadius + ao.altitude, ao.eccentricity ?? 0);
-  const totalDv = dvDep + mismatchSum + dvArr;
+  const total = (p: Path) => (paths.length > 1 ? p.cost + arrive(p.leg.v2) : 0);
+  const legs: ChainLeg[] = [];
+  for (let p: Path | null = paths.reduce((x, y) => (total(y) < total(x) ? y : x)); p; p = p.prev) legs.unshift(p.leg);
+
+  // -- The report
+  const ok = legs.every((l) => Number.isFinite(l.v1[0]));
+  const depV = excess(legs[0].v1, st[0]);
+  const flybys = legs.slice(1).map((l, i) => pass(i + 1, legs[i], l));
+  const dvDep = depart(legs[0].v1);
+  const dvArr = arrive(legs[last - 1].v2);
+  const totalDv = dvDep + flybys.reduce((s, f) => s + f.periapsisDv, 0) + dvArr;
+  const penalty = flybys.reduce((s, f) => s + lowPenalty(f.rpPowered, f.minRadius), 0);
   return {
-    ok, times: T, legs, states: st.map((x) => Array.from(x)), departureVInf: depV, c3: depVm * depVm, departureDv: dvDep, flybys,
-    arrivalVInf: arrV, arrivalDv: dvArr, totalDv,
+    ok, times: T, legs, states: st.map((x) => Array.from(x)), departureVInf: depV, c3: mag(depV) * mag(depV), departureDv: dvDep, flybys,
+    arrivalVInf: mag(excess(legs[last - 1].v2, st[last])), arrivalDv: dvArr, totalDv,
     cost: ok && Number.isFinite(totalDv) ? totalDv + penalty : Infinity,
   };
 }
@@ -508,6 +539,8 @@ export interface ChainSearch {
   starts?: number;
   /** Nelder-Mead iterations per start. Default 400. */
   iterations?: number;
+  /** What to minimize instead of `ChainResult.cost`. */
+  cost?: (r: ChainResult) => number;
 }
 
 export interface ChainSearchResult {
@@ -530,15 +563,14 @@ function halton(i: number, b: number): number {
 const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
 
 /**
- * Minimise `cost` (= departure delta-v + sum of flyby v-infinity mismatches +
- * arrival delta-v + altitude penalty) over the encounter dates of a fixed
- * sequence.
+ * Minimize `cost` (= departure burn + the flybys' periapsis burns + arrival
+ * burn + altitude penalty) over the encounter dates of a fixed sequence.
  *
  * Method: a Halton low-discrepancy sample of the date box (global stage), then
  * bounded Nelder-Mead from the `starts` best samples that are at least 5% of
  * the box apart. Fully deterministic for given inputs (no random numbers).
  *
- * How good it is: a heuristic multi-start, not a global optimiser with any
+ * How good it is: a heuristic multi-start, not a global optimizer with any
  * guarantee. Gravity-assist landscapes are strongly multimodal; with 4 dates
  * and 4000 samples the sample spacing is ~1/8 of each window, so basins
  * narrower than that can be missed, and Nelder-Mead stalls on the Lambert
@@ -558,6 +590,7 @@ export function optimizeChain(ephem: Ephemeris, bodies: readonly BodyData[], seq
   const lo = search.windows.map((w) => w.start);
   // A resonant leg's end date is derived: that dimension is not searched.
   const span = search.windows.map((w, i) => (i > 0 && isResonantLeg(opts, i - 1) ? 0 : w.end - w.start));
+  const cost = search.cost ?? ((r: ChainResult) => r.cost);
   let evaluations = 0;
   const at = (u: readonly number[], i: number) => lo[i] + Math.min(1, Math.max(0, u[i])) * span[i];
   const toTimes = (u: readonly number[]): number[] => {
@@ -570,7 +603,7 @@ export function optimizeChain(ephem: Ephemeris, bodies: readonly BodyData[], seq
     evaluations++;
     const t = toTimes(u);
     for (let i = 1; i < n; i++) if (!(t[i] > t[i - 1]) && !isResonantLeg(opts, i - 1)) return Infinity;
-    return evaluateChain(ephem, bodies, seq, t, opts).cost;
+    return cost(evaluateChain(ephem, bodies, seq, t, opts));
   };
 
   // Global stage.

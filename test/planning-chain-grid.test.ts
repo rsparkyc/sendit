@@ -2,6 +2,7 @@
 // cell's cost against evaluateChain at the dates the cell stands for.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { realEphemeris } from './helpers/real-world';
+import { handTotal } from './helpers/chain-by-hand';
 import { J2000_BODIES } from '../src/physics/solar-system';
 import { utcToTdb } from '../src/planning/bodies';
 import { evaluateChain, type LegSpec } from '../src/planning/flyby';
@@ -140,6 +141,9 @@ describe.skipIf(!realEphemeris)('chain grids against evaluateChain', () => {
   beforeAll(() => realEphemeris!.ensure(utcToTdb(2028, 1, 1), utcToTdb(2042, 1, 1)), 600_000);
   const day = (y: number, m: number, d: number) => dayTime(Math.round(timeDay(utcToTdb(y, m, d))));
 
+  /** What the burns of the evaluated chain add up to, worked out from its v-infinity vectors alone. */
+  const burns = (e: ReturnType<typeof evaluateChain>) => handTotal(realEphemeris!, e);
+
   /** Each case: every 7th cell of every plottable leg equals evaluateChain at the dates the coupling rules give. */
   function check(seq: string[], legs: LegSpec[], start: number, tofDays: number[]): { finite: number; lows: number } {
     const c: ChainSpec = { seq, legs };
@@ -175,6 +179,7 @@ describe.skipIf(!realEphemeris)('chain grids against evaluateChain', () => {
         finite++;
         // A resonant leg before this one returns within seconds of the cell's date, not exactly on it.
         expect(Math.abs(g.total[q] - e.totalDv), `leg ${k + 1} cell ${i},${j}`).toBeLessThan(res.some(Boolean) ? 0.5 : 0.01);
+        expect(Math.abs(g.total[q] - burns(e)), `leg ${k + 1} cell ${i},${j} by hand`).toBeLessThan(res.some(Boolean) ? 0.5 : 0.01);
         const low = e.flybys.some((f) => f.poweredBelowMin);
         if (low) lows++;
         expect(!!g.low[q]).toBe(low);
@@ -200,6 +205,8 @@ describe.skipIf(!realEphemeris)('chain grids against evaluateChain', () => {
   it('N-revolution legs: the branch the chain check picks, and a fixed one', () => {
     check(['earth', 'venus', 'venus', 'earth'], [{}, { revs: 1 }, { revs: 1 }], day(2031, 6, 2), [174, 500, 620]);
     check(['earth', 'venus', 'earth'], [{}, { revs: 1, branch: 'right' }], day(2031, 6, 2), [174, 620]);
+    // However many legs have two branches.
+    check(['earth', 'venus', 'venus', 'venus', 'venus', 'venus', 'venus'], [{}, ...Array.from({ length: 5 }, () => ({ revs: 1 }))], day(2030, 6, 2), [174, 500, 510, 490, 520, 505]);
   }, 120_000);
   it('resonant returns before and after a plotted leg', () => {
     check(['earth', 'venus', 'earth', 'earth', 'mars'], [{}, {}, { resonance: { m: 2, n: 1 }, crank: 0.4 }, {}], day(2031, 6, 2), [174, 332, 1, 334]);

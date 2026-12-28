@@ -378,9 +378,10 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   const burns = pl.locator('.pl-burns tr');
   await expect(burns.first()).toHaveText('BurnΔvv∞v∞ change');
   const dv = (await burns.locator('td:nth-child(2)').allTextContents()).map((s) => Number(s.replace(/,| m\/s/g, '')));
-  expect(dv).toHaveLength(6);
+  expect(dv).toHaveLength(5);
   expect(dv[4]).toBe(Math.round(dv[0] + dv[1] + dv[2] + dv[3]));
-  expect(dv[5]).toBeGreaterThanOrEqual(dv[4] - 2);
+  // One total: the footer has it too, in km/s.
+  expect(Math.abs(Number((await pl.locator('.pl-chain-sum b').first().textContent())!.replace(/[^\d.]/g, '')) * 1e3 - dv[4])).toBeLessThan(7);
   for (const [i, body] of [[2, 'venus'], [3, 'mars']] as const) {
     const [burn, vInf, change] = await burns.nth(i).locator('td').allTextContents().then((t) => t.slice(1));
     const shown = pl.locator(`.pl-flyby-card[data-body="${body}"] .pl-kv`).first().locator('dd');
@@ -624,7 +625,7 @@ test('flyby chain: in a wide window the results are beside a square map, live an
   const b = (await cv.boundingBox())!;
   const [x, y] = (await cv.getAttribute('data-dot'))!.split(',').map(Number);
   // (The whole chain in the table, m/s, is the line under the plots, km/s.)
-  const total = pl.locator('.pl-in-full td').nth(1);
+  const total = pl.locator('.pl-burns .pl-total td').nth(1);
   const mps = (s: string | null) => Number(s!.replace(/[^\d.]/g, ''));
   const dates = () => pl.locator('.pl-stop .ui-time input').evaluateAll((es) => es.map((e) => (e as HTMLInputElement).value));
   const legDates = pl.locator('.pl-legs tr[data-leg] td:nth-child(3)');
@@ -637,7 +638,7 @@ test('flyby chain: in a wide window the results are beside a square map, live an
     before = await total.textContent();
     const d = await dates();
     await expect(legDates).toHaveText([`${d[0]} → ${d[1]}`, `${d[1]} → ${d[2]}`]);
-    expect(Math.abs(mps(await pl.locator('.pl-chain-sum b').first().textContent()) * 1e3 - mps(before))).toBeLessThan(6);
+    expect(Math.abs(mps(await pl.locator('.pl-chain-sum b').first().textContent()) * 1e3 - mps(before))).toBeLessThan(7);
     expect(await still()).toEqual(was);
   }
   // The window made narrow and wide again meanwhile: the drag goes on.

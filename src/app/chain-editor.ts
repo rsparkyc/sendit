@@ -19,9 +19,9 @@
  *    a time and the latest settings win: "Use this chain" and the pass sides
  *    offered elsewhere come from it.
  *
- * The budget is a single total (departure + the flybys' v∞ changes in full +
- * arrival, "Whole chain" in the tab): the chain's Δv is one sum, and a total
- * trades naturally between burns. The plots outline the dates within it, and
+ * The budget is a single total of the burns (departure + the flybys' periapsis
+ * burns + arrival, "Whole chain" in the tab): the chain's Δv is one sum, and a
+ * total trades naturally between burns. The plots outline the dates within it, and
  * "Snap to budget" moves to the nearest.
  */
 import { cellAt, CHAIN_SPAN, chainFloor, chainPicture, cheapestInView, LEG_SPAN, NX, plotWindow, slideWindow, windowFor, windowView, type ColorMode, type PlotStyle, type Zoom } from './chain-plot';

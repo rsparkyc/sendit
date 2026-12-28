@@ -231,8 +231,6 @@
 .pl-result-body > .pl-ends { padding-block: 2px; font-variant-numeric: tabular-nums; }
 .pl-result-body > .pl-table { align-self: start; width: auto; line-height: 15px; }
 .pl-result-body > .pl-table :is(th, td) { padding: 1px 4px 1px 0; }
-/* What the plots, the search and the budget go by, under the total of the burns. */
-.pl-in-full { color: var(--text-2); }
 .pl-legs td:last-child { max-width: 46ch; }
 /* As wide as the table without it, whatever is in it. */
 .pl-legs .pl-return > td { max-width: none; }

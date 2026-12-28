@@ -86,6 +86,8 @@ export class ChainMap {
 export function passText(f: FlybyReport, mu: number): { text: string; numbers: string; note: string } {
   const v = verdict(f);
   const burn = fmtFlybyDv(f.periapsisDv);
+  /** Its burn is then the one at the lowest safe altitude (flyby.ts flybyBurn). */
+  const tooLow = v === 'low' || v === 'surface';
   const alt = Number.isFinite(f.rpPowered) ? fromSurface(f.rpPowered - f.radius, f.body) : '—';
   const passes = f.rpPowered >= FAR ? 'Passes very far out' : `Passes at ${alt}`;
   const turn = `${(f.turnAngle * DEG).toFixed(1)}°`;
@@ -93,14 +95,14 @@ export function passText(f: FlybyReport, mu: number): { text: string; numbers: s
   const row = (what: string, value: string) => `<dt>${what}</dt><dd>${esc(value)}</dd>`;
   return {
     text: `<div class="pl-verdict" style="color:${VERDICT_COLOR[v]}">${esc(VERDICT_TEXT[v])}${v === 'powered' ? ` of ${burn}` : ''}</div>` +
-      `<div>${esc(passes)}${v === 'low' || v === 'surface' ? `, periapsis burn ${burn}` : ''}</div>` +
+      `<div>${esc(passes)}${tooLow ? `; burn if at the lowest safe altitude ${burn}` : ''}</div>` +
       `<div>v∞ ${(f.vInfInMag / 1e3).toFixed(2)} in, ${(f.vInfOutMag / 1e3).toFixed(2)} km/s out</div>`,
     numbers: row('Closest approach (altitude)', alt) +
       row('Lowest safe altitude', fromSurface(f.minRadius - f.radius, f.body)) +
       row('Turn needed', turn) +
       row('Most turn a free flyby gives at the lowest safe altitude', most) +
       row('v∞ change (out − in)', fmtFlybyChange(f.mismatch)) +
-      row('Periapsis burn that makes it', burn),
+      row(`Periapsis burn that makes it${tooLow ? ', at the lowest safe altitude' : ''}`, burn),
     note: `turn ${turn}, max ${most}`,
   };
 }

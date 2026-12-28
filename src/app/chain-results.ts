@@ -28,8 +28,8 @@ const FLYBYS = head([['Flyby', 12], ['Turn', 8], ['Periapsis', 15], ['Ballistic'
 const NOTES = [
   'Departure is from a circular parking orbit at 200 km altitude; arrival is a flyby, without a capture burn.',
   'v∞: the speed relative to the planet, far from it: leaving at the departure, in → out at a flyby, arriving at the last stop.',
-  'v∞ change: v∞ out − v∞ in, the speed the flyby must add (+) or take away (−), which it cannot do without a burn. Periapsis burn: the burn at the closest approach that makes this change. It is never the larger of the two: deep in the planet\'s gravity the same burn changes v∞ by more (the Oberth effect).',
-  'Total: the burns listed. Whole chain: departure and arrival, plus every v∞ change in full instead of its periapsis burn, so it is never the lower of the two. The plots, the search and the budget use it.',
+  'v∞ change: v∞ out − v∞ in, the speed the flyby must add (+) or take away (−), which it cannot do without a burn. Periapsis burn: the burn at the closest approach that makes this change, and what the flyby costs. It is never the larger of the two: deep in the planet\'s gravity the same burn changes v∞ by more (the Oberth effect).',
+  'Total: the burns listed. The plots, the search and the budget use it. A flyby that is too low is counted with the burn it would take at the minimum altitude.',
   'Turn: how far the flyby must bend the path.',
   'Periapsis: the closest approach required, from the powered-flyby model. Ballistic: the one that gives the same turn without a burn. Too low: below the minimum altitude, which is the top of the atmosphere.',
   'Pass sides toward the next body are under Side; Refine, and “Aim for a flyby…” in the Burn window, offer them under Pass.',
@@ -40,9 +40,9 @@ const NOTES = [
 const inOut = (a: number, b: number) => (Number.isFinite(a) || Number.isFinite(b) ? `${speed(a)} → ${speed(b)} km/s` : '—');
 
 /**
- * The burns with the v∞ at each stop, and what they add up to. A flyby has two numbers: the burn at its periapsis, and the change of v∞ this makes.
- * The total is of the burns as they are shown, so that the column adds up; the plots, the search and the budget (`cap`,
- * m/s) go by `totalDv`, which counts the v∞ changes in full.
+ * The burns with the v∞ at each stop, and what they add up to: `totalDv`, which the plots, the search and the budget
+ * (`cap`, m/s) go by too. It is added up from the burns as they are shown, so that rounding does not make the column
+ * look wrong. A flyby has two numbers: the burn at its periapsis, which is its cost, and the change of v∞ this makes.
  */
 export function burnsTable(r: Pick<ChainResult, 'c3' | 'departureDv' | 'arrivalVInf' | 'arrivalDv' | 'totalDv' | 'flybys'>, names: readonly string[], cap: number): string {
   const over = r.totalDv <= cap ? '' : 'bad';
@@ -56,8 +56,7 @@ export function burnsTable(r: Pick<ChainResult, 'c3' | 'departureDv' | 'arrivalV
   return CHAIN + row(ends[0], fmtDv(r.departureDv), leaves, '') +
     r.flybys.map((f, i) => row(`Periapsis burn at ${esc(names[i + 1])}`, fmtFlybyDv(f.periapsisDv), inOut(f.vInfInMag, f.vInfOutMag), fmtFlybyChange(f.mismatch))).join('') +
     row(ends[1], fmtDv(r.arrivalDv), arrives, '') +
-    `<tr class="pl-total"><td><b>Total</b></td><td><b>${fmtDv(sum)}</b></td><td></td><td></td></tr>` +
-    `<tr class="pl-in-full"><td>Whole chain, v∞ changes in full</td><td><span class="${over}">${fmtDv(r.totalDv)}</span></td><td colspan="2"><small>used by plots, search, budget</small></td></tr>`;
+    `<tr class="pl-total"><td><b>Total</b></td><td><b class="${over}">${fmtDv(sum)}</b></td><td></td><td></td></tr>`;
 }
 
 export class ChainResults {
