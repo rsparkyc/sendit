@@ -1126,6 +1126,110 @@ test('flyby chain: Where next? takes the map\'s place, reads out the next orbit,
   expect(errors).toEqual([]);
 });
 
+test('flyby chain: Where next? helps pick the next planet, from the launch and from a flyby, one Undo step each', async ({ page }) => {
+  const pl = await whereNext(page);
+  await pl.evaluate((e) => { Object.assign(e.style, { left: '8px', top: '40px', width: '1310px', height: '865px' }); });
+  await pl.locator('select[title="Stop 3 body"]').selectOption('jupiter');
+  await pl.getByRole('button', { name: 'Remove stop 2' }).click();
+  await expect(pl.locator('.pl-stop')).toHaveCount(2);
+  await plotsReady(pl);
+  await pl.getByRole('button', { name: /^Where next/ }).click();
+  const text = pl.locator('.pl-where-text .pl-room > :last-child');
+  const leaving = pl.locator('select[title="Pass to look at"]');
+  // With no flyby yet, it is about the launch: every direction, and no returns.
+  await expect(leaving).toHaveValue('0');
+  await expect(text).toContainText(/Leaving Earth at v∞ [\d.]+ km\/s, any direction/);
+  await expect(pl.locator('.pl-mark')).toHaveCount(0);
+  const planet = (id: string) => pl.locator(`.pl-target[data-body="${id}"]`);
+  const point = async (id: string) => {
+    const b = (await planet(id).boundingBox())!;
+    const at = [b.x + b.width / 2, b.y + b.height / 2] as const;
+    await page.mouse.move(...at);
+    return () => page.mouse.click(...at);
+  };
+  await point('jupiter');
+  await expect(text).toContainText('Jupiter is the next stop already');
+  const venus = await point('venus');
+  await expect(text).toContainText(/v∞ at Venus [\d.]+ km\/s or more/);
+  await expect(text).toContainText('Click to add Venus as stop 2');
+  await expect(pl.locator('.pl-to-line')).toHaveCount(1);
+  await page.screenshot({ path: `${SHOTS}/4k-where-launch.png` });
+  await venus();
+  await expect(pl.locator('.pl-stop')).toHaveCount(3);
+  await expect(pl.locator('select[title="Stop 2 body"]')).toHaveValue('venus');
+  await expect(pl.locator('select[title="Stop 3 body"]')).toHaveValue('jupiter');
+  await expect(pl.locator('.pl-chain-status')).toContainText('press Search dates');
+  // Now it is about the pass of Venus, and the Earth is a way on.
+  await plotsReady(pl);
+  await expect(leaving).toHaveValue('1');
+  await expect(planet('earth')).toHaveAttribute('data-passes', '1');
+  const earth = await point('earth');
+  await expect(text).toContainText(/v∞ at Earth [\d.]+ to [\d.]+ km\/s, by orbit/);
+  await expect(text).toContainText('One pass of Venus is enough');
+  await page.screenshot({ path: `${SHOTS}/4k-where-next-planet.png` });
+  await earth();
+  await expect(pl.locator('.pl-stop')).toHaveCount(4);
+  await expect(pl.locator('select[title="Stop 3 body"]')).toHaveValue('earth');
+  await pl.getByRole('button', { name: /^Undo/ }).click();
+  await expect(pl.locator('.pl-stop')).toHaveCount(3);
+  await pl.getByRole('button', { name: /^Undo/ }).click();
+  await expect(pl.locator('.pl-stop')).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: Suggest routes finds the way to Jupiter by Venus and the Earth twice, and Search dates confirms it', async ({ page }) => {
+  const pl = await whereNext(page);
+  await pl.evaluate((e) => { Object.assign(e.style, { left: '8px', top: '40px', width: '1310px', height: '865px' }); });
+  const box = (q: string) => pl.locator(q).evaluate((e) => { const { left, top, width } = e.getBoundingClientRect(); return [left, top, width].map(Math.round); });
+  // (The results move beside the map once the wider window is laid out.)
+  await expect.poll(async () => (await box('.pl-chain-result'))[0]).toBeGreaterThan(200);
+  const results = await box('.pl-chain-result');
+  await expect(pl.locator('.pl-routes')).toBeHidden();
+  await pl.getByRole('button', { name: /^Suggest routes/ }).click();
+  await expect(pl.locator('svg.pl-chain-map')).toBeHidden();
+  expect(await box('.pl-chain-result')).toEqual(results);
+  await expect(pl.locator('.pl-routes')).toContainText('Estimates without dates');
+  await pl.locator('select[title="Where the routes go"]').selectOption('jupiter');
+  const rows = pl.locator('.pl-route-row');
+  await expect(rows.first()).toContainText('By Venus, Earth, Earth', { timeout: 30_000 });
+  await expect(rows.first()).toContainText(/v∞ 3\.\d out, [56]\.\d in, about 5\.\d years/);
+  await expect(pl.getByText('Direct', { exact: true })).toHaveCount(0);
+  await page.screenshot({ path: `${SHOTS}/4l-routes.png` });
+  // Too little to get anywhere: it says so.
+  const speed = pl.locator('input[title="Most departure v∞, km/s"]');
+  await speed.fill('1');
+  await speed.press('Enter');
+  await expect(pl.locator('.pl-routes-said')).toContainText('No route from Earth to Jupiter');
+  await speed.fill('4');
+  await speed.press('Enter');
+  await expect(rows.first()).toContainText('By Venus, Earth, Earth', { timeout: 30_000 });
+  await rows.first().click();
+  await expect(pl.locator('.pl-stop')).toHaveCount(5);
+  await expect(pl.locator('select[title="Leg 3 resonance"]')).toHaveValue('2:1');
+  await expect(rows.first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(pl.locator('.pl-chain-status')).toContainText('press Search dates');
+  // One step back, and again.
+  await pl.getByRole('button', { name: /^Undo/ }).click();
+  await expect(pl.locator('.pl-stop')).toHaveCount(3);
+  await expect(pl.locator('select[title="Stop 3 body"]')).toHaveValue('mercury');
+  await pl.locator('select[title="Where the routes go"]').selectOption('jupiter');
+  await expect(rows.first()).toContainText('By Venus, Earth, Earth', { timeout: 30_000 });
+  await rows.first().click();
+  await expect(pl.locator('.pl-stop')).toHaveCount(5);
+  await setDay(pl, 'Stop 1 date', '2029-11-01');
+  await pl.getByRole('button', { name: /^Search dates/ }).click();
+  await expect(pl.locator('.pl-chain-status')).toContainText('evaluations', { timeout: 120_000 });
+  await plotsReady(pl);
+  // The burns of the whole chain: about 4 km/s, where the direct flight takes over 6.
+  expect(Number(/([\d.]+) km\/s/.exec((await pl.locator('.pl-chain-sum').textContent())!)![1])).toBeLessThan(4.5);
+  await expect(pl.locator('.pl-chain-sum')).not.toContainText('flyby too low');
+  await page.screenshot({ path: `${SHOTS}/4m-route-dates.png` });
+  await pl.locator('.pl-routes').getByRole('button', { name: /^Back to the top-down map/ }).click();
+  await expect(pl.locator('svg.pl-chain-map path.pl-leg')).toHaveCount(4);
+  await page.screenshot({ path: `${SHOTS}/4n-route-map.png` });
+  expect(errors).toEqual([]);
+});
+
 test('flyby chain: Where next? follows a drag and nothing in it moves, whatever it says, in any layout or font', async ({ page }) => {
   const pl = await whereNext(page);
   await pl.getByRole('button', { name: /^Where next/ }).click();
@@ -1135,7 +1239,7 @@ test('flyby chain: Where next? follows a drag and nothing in it moves, whatever 
     const map = (window as any).sendit.planner.chainUi.where;
     const out: string[] = [];
     const style = document.head.appendChild(document.createElement('style'));
-    const pumps: (number | null)[] = [null, ...map.shown.s.pass.marks.map((m: { pump: number }) => m.pump), 0.6, 1.5, 2.2, 3];
+    const pumps: (number | null)[] = [null, ...map.shown.s.pass.marks.map((m: { pump: number }) => m.pump), ...map.shown.s.pass.targets.map((m: { pump: number }) => m.pump), 0.6, 1.5, 2.2, 3];
     for (const font of ['letter-spacing: 0', 'letter-spacing: 0.3px', 'letter-spacing: 0.7px', 'font-family: Verdana, "DejaVu Sans"']) for (const picker of [0, 95]) {
       style.textContent = `.planner .pl-where :not(svg, svg *) { ${font} !important; } .planner .pl-where select { min-width: ${picker}px; }`;
       for (const width of [400, 460, 720, 984, 1310, 1387]) {
@@ -1186,10 +1290,10 @@ test('flyby chain: Where next? follows a drag and nothing in it moves, whatever 
   expect(before.said).not.toBe(was.said);
   await page.keyboard.press('Escape');
   await page.mouse.up();
-  // With no flyby left it says what to do, in place of the readout rather than over it.
+  // With no flyby left it is about the launch.
   await pl.locator('button[title="Remove stop 2"]').click();
-  await expect(pl.locator('.pl-where')).toContainText('Add a flyby between');
-  await expect(pl.locator('.pl-where-text')).toBeHidden();
+  await expect(pl.locator('.pl-where-text')).toContainText(/Leaving Earth at v∞ .* any direction/);
+  await expect(pl.locator('.pl-mark')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

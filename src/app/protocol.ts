@@ -143,9 +143,11 @@ export type ToPlanner =
   /**
    * legs: per leg way round, revolutions and branch, or a resonant return (planning/flyby.ts LegSpec). tofWindows: a
    * date search (windowDays) bounds each leg's flight time by tofWindows instead of a date window. arrivalOrbit: what
-   * happens at the last stop (default: a flyby).
+   * happens at the last stop (default: a flyby). thorough: search with more samples and starts.
    */
-  | { type: 'chain'; id: number; seq: string[]; times: number[]; windowDays: number | null; legs?: import('./planning-layer').LegSpec[]; tofWindows?: [number, number][]; arrivalOrbit?: import('./planning-layer').ArrivalOrbit }
+  | { type: 'chain'; id: number; seq: string[]; times: number[]; windowDays: number | null; legs?: import('./planning-layer').LegSpec[]; tofWindows?: [number, number][]; arrivalOrbit?: import('./planning-layer').ArrivalOrbit; thorough?: boolean }
+  /** Planet sequences on the Tisserand graph, without dates (planning/routes.ts). */
+  | { type: 'routes'; id: number; planets: import('./planning-layer').RoutePlanet[]; query: import('./planning-layer').RouteQuery }
   /** A capture burn at the closest approach to `body` near tPeri (s TDB), the plan's last burn, into an orbit of these altitudes, m. */
   | { type: 'capture'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; body: string; tPeri: number; periapsis: number; apoapsis: number };
 
@@ -226,4 +228,5 @@ export type FromPlanner =
     }
     /** Per flyby: the B-plane side (deg) of the turn toward the next body (planning/flyby.ts turnSide). */
   | { type: 'chain'; id: number; times: number[]; result: import('./planning-layer').ChainResult; sides: number[]; evaluations: number; ms: number }
+  | { type: 'routes'; id: number; routes: import('./planning-layer').Route[]; ms: number }
   | { type: 'error'; id: number; message: string };

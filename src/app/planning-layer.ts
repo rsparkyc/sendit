@@ -11,6 +11,7 @@ export { ballisticPeriapsis, eccentricity, evaluateChain, maxTurn, optimizeChain
 export { cheapestCell, ChainSolver, dayTime, dropBadResonances, GridJob, lineFlyby, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ChainSpec, type GridWindow, type LegGrid, type ReturnTimes } from '../planning/chain-grid';
 export { computePorkchopAsync, gridMinimum, PorkchopJob, type PorkchopGrid, type PorkchopPoint, type ArrivalOrbit, type PorkchopSpec, type TimeRange } from '../planning/porkchop';
 export { arrivalLeast, circular, crossings, curve, meetingAt, onePass, orbitAt, orbitPeriod, orbitThrough, passesNeeded, resonancePumps, type CurvePoint, type Meeting, type Orbit, type Ratio } from '../planning/tisserand';
+export { searchRoutes, type Route, type RouteLeg, type RoutePlanet, type RouteQuery } from '../planning/routes';
 export { findBody, minFlybyAltitude } from '../planning/bodies';
 export { setPropagator, type Propagator, type PlanningPropagateOptions } from '../planning/propagator';
 export { keplerPropagate } from '../planning/kepler';

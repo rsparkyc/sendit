@@ -119,10 +119,10 @@ test('the same keys in every place a length of time is set', async ({ page }) =>
   await expect(field(page, SEARCH)).toHaveValue('± 60d');
   await sameKeys(page, SEARCH);
   await shot(page, 'planner', 'planner');
-  await field(page, SEARCH).fill('400');
+  await field(page, SEARCH).fill('800');
   await field(page, SEARCH).press('Enter');
-  await expect(field(page, SEARCH)).toHaveValue('± 365d');
-  await expect(said(page, SEARCH)).toHaveText('365 days is the longest it can be.');
+  await expect(field(page, SEARCH)).toHaveValue('± 730d');
+  await expect(said(page, SEARCH)).toHaveText('730 days is the longest it can be.');
   await shot(page, 'planner-limit', 'planner');
   await field(page, SEARCH).fill('15');
   await field(page, SEARCH).press('Enter');

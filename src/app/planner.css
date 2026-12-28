@@ -216,13 +216,13 @@
 .pl-map-note { position: absolute; inset: auto 0 var(--sp-2); text-align: center; font-size: var(--fs-small); color: var(--text); }
 /* Where the next pass can go (pass-map.ts), in the map's place, taller and just as wide, so that the results beside it stay as they are: a picture, and under it room for its longest texts. */
 .pl-where-btn { position: absolute; right: 5px; bottom: 5px; }
-.pl-map[hidden], .pl-where[hidden] { display: none; }
+.pl-map[hidden], .pl-where[hidden], .pl-routes[hidden] { display: none; }
 .pl-strip.where, .beside .pl-strip.where { flex-basis: clamp(120px, min(52cqh, 100% - 252px), 440px); }
-.pl-where { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: thin; background: #0b0f18; }
-.beside .pl-where { contain: strict; flex: none; width: calc(clamp(240px, min(35cqh, 100cqw - 712px), 340px) - 1px); border-right: 1px solid var(--edge); }
-.pl-where-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); padding: 4px 6px; font-size: var(--fs-small); color: var(--text-2); }
-.pl-where-head > label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-.pl-where-head > .ui-btn { margin-left: auto; }
+.pl-where, .pl-routes { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: thin; background: #0b0f18; }
+.beside :is(.pl-where, .pl-routes) { contain: strict; flex: none; width: calc(clamp(240px, min(35cqh, 100cqw - 712px), 340px) - 1px); border-right: 1px solid var(--edge); }
+.pl-where-head, .pl-routes-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); padding: 4px 6px; font-size: var(--fs-small); color: var(--text-2); }
+:is(.pl-where-head, .pl-routes-head) > label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+:is(.pl-where-head, .pl-routes-head) > .ui-btn { margin-left: auto; }
 .pl-where-pic { position: relative; flex: 1 1 0; min-height: 130px; outline-offset: -2px; }
 .pl-where-pic.can { cursor: pointer; }
 .pl-where-svg { position: absolute; inset: 0; }
@@ -232,6 +232,16 @@
 .pl-where-first, .pl-where-text .pl-room > :first-child > :first-child { font-weight: 600; }
 .pl-where.noted > .pl-where-text { visibility: hidden; }
 .pl-where-caveat { color: var(--text-2); }
+/* Suggested routes (route-list.ts), in the same place. */
+.pl-routes-from { flex: none; white-space: pre; }
+.pl-routes-head > label { white-space: pre; }
+.pl-routes-head input { width: 4.5em; }
+.pl-routes-head > .pl-routes-c3 { margin-left: -4px; }
+.pl-routes-caveat, .pl-routes-said { flex: none; padding: 2px 6px; font-size: var(--fs-small); line-height: 1.35; color: var(--text-2); }
+.pl-routes-said { color: var(--text); }
+.pl-routes-list { display: flex; flex-direction: column; gap: 3px; padding: 2px 6px 6px; }
+.pl-route-row { display: flex; flex-wrap: wrap; align-content: center; justify-content: space-between; gap: 0 var(--sp-3); padding: 3px 8px; text-align: left; font-size: var(--fs-small); font-variant-numeric: tabular-nums; white-space: normal; }
+.pl-route-row > span { color: var(--text-2); }
 /* Of earlier dates: the ones now shown are still being loaded. (Not for a moment only.) */
 .pl-map-pic, .pl-where-pic, .pl-where-text, .pl-pass-pic, .pl-result-body, .pl-flyby-card > .ui-fold { transition: opacity 0.15s; }
 .waiting > :is(.pl-map-pic, .pl-where-pic, .pl-where-text, .pl-pass-pic, .ui-fold, .pl-result-body) { opacity: 0.35; transition-delay: 0.1s; }

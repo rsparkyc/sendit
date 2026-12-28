@@ -686,6 +686,34 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     crank angle it arrives at, as one Undo step. The colors are the least v∞ at which such an orbit can meet the
     next planet: anywhere on that planet's own ellipse, in one plane, moving the same way. It is a strict lower limit
     and knows no dates: the plots have the last word.
+    Diamonds are the other planets the line reaches, in the chain or not, each at the orbit that meets it slowest; pointing at one
+    says the v∞ there and whether one pass is enough, and a click makes it the next stop, as one Undo step. Leaving the first
+    stop, the line is the launch's: every direction, no returns, and no flyby needed.
+  - "Suggest routes", beside the planets to add, lists whole sequences in the map's place (`route-list.ts`, search in
+    `src/planning/routes.ts`, run in the planner worker: about 0.3 s for up to 3 flybys, 1 to 2 s for 4, 4 s for 5). It knows no dates:
+    planets move on circles in one plane, a pass turns no more than the lowest safe altitude allows, and same-planet
+    returns buy more turning. It does solve for a planet passed before being there again; without that, energy alone
+    suggests routes that no date can fly. A click sets the stops and legs (one Undo step), with the estimated flight times
+    as what Search dates looks around (at most ± 200 days each, with six times the usual samples) and its range at ± 730 days; a chain that would leave before the mission starts is moved to 730 days after its start. There are
+    no deep-space maneuvers, so tours that need one are missing.
+    The order is by departure burn plus the burn to just stay at the end, with allowances (`COST`) for time, flybys, further
+    planets, eccentric orbits, and meeting a planet on one again. They come from Earth to Jupiter routes (departure v∞ up to 4 km/s) run through `optimizeChain`
+    on real dates, one search for each of nine two-year launch windows, starting 2027 to 2035, with half the samples the app takes (departure plus flyby burns, km/s):
+
+    | flybys | estimated v∞ out | windows with every flyby high enough | best | median |
+    |---|---|---|---|---|
+    | Venus, Earth, Earth | 3.1 | 9 of 9 | 3.9 | 4.2 |
+    | Venus, Venus, Earth | 3.6 | 9 of 9 | 4.3 | 5.5 |
+    | Venus, Earth, Venus, Earth | 2.9 | 8 of 9 | 3.7 | 4.2 |
+    | Venus, Earth, Venus, Venus | 3.3 | 9 of 9 | 4.6 | 5.5 |
+    | Mars, Earth, Earth | 3.9 | 9 of 9 | 5.3 | 5.8 |
+    | Venus, Earth, Mars | 3.3 | 7 of 9 | 6.2 | 15.2 |
+    | Venus, Mars, Earth | 3.5 | 9 of 9 | 5.1 | 7.0 |
+
+    (Mars, Earth, Mars, Earth never got below 16, which is what the allowance for meeting such a planet again is for.)
+    A direct flight takes about 6.3. So those by Venus and the Earth are worth a search in most years; those that need Mars as
+    well as Venus mostly are not, and come last.
+
   - Color is the whole chain's Δv (its burns, below) with the dot there, on one scale for all plots, or that leg's departure
     v∞ alone ("This leg only"). A green outline marks dates within
     the total Δv budget with every flyby high enough, hatching a flyby that is too low, and a cross the

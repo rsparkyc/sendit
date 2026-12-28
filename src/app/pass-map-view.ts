@@ -2,7 +2,7 @@
  * The Flyby chain tab's "Where next?" map, without the page (pass-map.ts has that): what is on it and its picture. Every orbit about
  * the Sun is a point, its periapsis across and its apoapsis up; a flyby keeps its v∞, so what it can do is one line
  * (a Tisserand graph; the math is planning/tisserand.ts). The chain's legs are the orbits really flown, from their
- * Lambert or resonant solutions; the colors, and other planets' lines, are the idealization.
+ * Lambert or resonant solutions; the colors, other planets' lines, and which planets the line reaches, are the idealization.
  */
 import { bodyColor, CHAR, labeler, LINE, type Box } from './flyby-view';
 import { arrivalLeast, ballisticPeriapsis, circular, crossings, curve, meetingAt, onePass, orbitAt, orbitPeriod, orbitThrough, passesNeeded, resonancePumps, type ChainResult, type CurvePoint, type Meeting, type Orbit, type Ratio } from './planning-layer';
@@ -18,17 +18,27 @@ export interface PassMapData {
   stops: readonly MapBody[];
   result: ChainResult;
   muSun: number;
-  /** The flyby looked at (0-based stop), and the planet the colors are about. */
+  /** The flyby looked at (0-based stop; 0: the launch), and the planet the colors are about. */
   stop: number;
   goal: MapBody;
   /** Returns the editor can fly. */
   ratios: readonly Ratio[];
+  /** Every planet there is to go to. */
+  bodies: readonly MapBody[];
 }
 
 /** A return to the planet, on its line; how many passes it takes from the orbit the spacecraft arrives on. */
 export interface Mark extends Ratio, CurvePoint { passes: number }
 
+/**
+ * Another planet that the line reaches, at the orbit that meets it slowest (of those in reach of one pass, if there are
+ * any). `fastest`: the least v∞ there of the orbit that meets it fastest, of the same ones; `w` is the slowest's, m/s.
+ */
+export interface Target extends CurvePoint { id: string; name: string; w: number; fastest: number; passes: number }
+
 export interface Pass {
+  /** The first stop: no flyby, and the launch can leave in any direction. */
+  launch: boolean;
   at: Meeting;
   w: number;
   crank: number;
@@ -41,6 +51,7 @@ export interface Pass {
   all: CurvePoint[];
   near: CurvePoint[];
   marks: Mark[];
+  targets: Target[];
 }
 
 export interface PassScene {
@@ -56,20 +67,33 @@ const size = (v: readonly number[]) => Math.hypot(v[0], v[1], v[2]);
 export function passScene(d: PassMapData): PassScene {
   const { result: r, muSun: mu, stops, stop } = d;
   const legs = r.legs.map((l, i) => (Number.isFinite(l.v1[0]) ? orbitThrough(r.states[i].slice(0, 3), l.v1, mu) : null));
+  const launch = stop === 0;
   const f = r.flybys[stop - 1];
+  const [vInf, speed] = launch ? [r.departureVInf, size(r.departureVInf)] : [f?.vInfIn, f?.vInfInMag];
   let pass: Pass | null = null;
-  if (f && Number.isFinite(f.vInfInMag) && f.vInfInMag > 0) {
+  if (vInf && Number.isFinite(speed) && speed > 0) {
     const at = { r: r.states[stop].slice(0, 3), v: r.states[stop].slice(3, 6) };
-    const { w, pump, crank } = meetingAt(at, f.vInfIn);
+    const { w, pump, crank } = meetingAt(at, vInf);
     const gm = stops[stop].gm;
-    const reach = onePass(w, pump, gm, f.minRadius);
+    const minRadius = launch ? 0 : f.minRadius;
+    const reach: [number, number] = launch ? [0, Math.PI] : onePass(w, pump, gm, minRadius);
+    const passes = (to: number) => (launch ? 1 : passesNeeded(w, pump, to, gm, minRadius));
+    const all = curve(at, w, crank, mu, 0, Math.PI, 180);
+    const near = launch ? all : curve(at, w, crank, mu, ...reach, 60);
     pass = {
-      at, w, crank, gm, minRadius: f.minRadius, pump, reach,
-      all: curve(at, w, crank, mu, 0, Math.PI, 180),
-      near: curve(at, w, crank, mu, ...reach, 60),
-      marks: resonancePumps(at, w, mu, d.ratios).flatMap((q) => {
+      launch, at, w, crank, gm, minRadius, pump, reach, all, near,
+      // (A return needs an orbit to arrive on: from the launch there is none.)
+      marks: launch ? [] : resonancePumps(at, w, mu, d.ratios).flatMap((q) => {
         const o = orbitAt(at, w, q.pump, crank, mu);
-        return o ? [{ ...q, ...o, passes: passesNeeded(w, pump, q.pump, gm, f.minRadius) }] : [];
+        return o ? [{ ...q, ...o, passes: passes(q.pump) }] : [];
+      }),
+      targets: d.bodies.flatMap((b) => {
+        if (b.id === stops[stop].id) return [];
+        const [one, more] = [target(near, b.orbit, mu), target(all, b.orbit, mu)];
+        const t = one ?? more;
+        // (Within reach of one pass or not is about the orbits that get there at all, not about the slowest.)
+        const from = one || !more ? 1 : Math.min(...all.filter((o) => arrivalLeast(o, b.orbit, mu, 2)).map((o) => passes(o.pump)));
+        return t ? [{ ...t, id: b.id, name: b.name, passes: from }] : [];
       }),
     };
   }
@@ -84,6 +108,20 @@ export function passScene(d: PassMapData): PassScene {
   return { pass, legs, others };
 }
 
+/** Of a line's orbits the one that meets a planet slowest, and how fast others may; null when none comes that far. */
+function target(line: readonly CurvePoint[], planet: Orbit, mu: number): (CurvePoint & { w: number; fastest: number }) | null {
+  let best: (CurvePoint & { w: number }) | null = null;
+  let fastest = 0;
+  for (const o of line) {
+    // (Few places on the planet's ellipse: this is done on every frame of a drag, for every planet.)
+    const least = arrivalLeast(o, planet, mu, 6)?.least;
+    if (least === undefined) continue;
+    if (!best || least < best.w) best = { ...o, w: least };
+    fastest = Math.max(fastest, least);
+  }
+  return best && { ...best, fastest };
+}
+
 /** What leaving a pass at a pump angle means. */
 export interface PassInfo {
   pump: number;
@@ -91,6 +129,8 @@ export interface PassInfo {
   period: number;
   /** The return it is, when it is one (a mark was pointed at). */
   mark: Mark | null;
+  /** The planet it goes to, when that was pointed at. */
+  target: Target | null;
   passes: number;
   /** Periapsis radius of the pass, m, when one is enough. */
   rp: number;
@@ -103,7 +143,8 @@ export function passInfo(p: Pass, pump: number, goal: Orbit, mu: number): PassIn
   if (!orbit) return null;
   return {
     pump, orbit, period: orbitPeriod(orbit, mu), mark: p.marks.find((m) => Math.abs(m.pump - pump) < 1e-9) ?? null,
-    passes: passesNeeded(p.w, p.pump, pump, p.gm, p.minRadius), rp: ballisticPeriapsis(p.w, p.gm, Math.abs(pump - p.pump)), arrival: arrivalLeast(orbit, goal, mu),
+    target: p.targets.find((t) => Math.abs(t.pump - pump) < 1e-9) ?? null,
+    passes: p.launch ? 1 : passesNeeded(p.w, p.pump, pump, p.gm, p.minRadius), rp: ballisticPeriapsis(p.w, p.gm, Math.abs(pump - p.pump)), arrival: arrivalLeast(orbit, goal, mu),
   };
 }
 
@@ -130,6 +171,9 @@ export function mapAxes(stops: readonly MapBody[], goal: MapBody): MapAxes {
 
 export interface MapFrame { w: number; h: number; l: number; t: number; r: number; b: number }
 export const mapFrame = (w: number, h: number): MapFrame => ({ w, h, l: 40, t: 6, r: w - 8, b: h - 34 });
+
+/** Whether an orbit is on the map. */
+export const onMap = (a: MapAxes, o: Orbit): boolean => o.rp >= a.x[0] && o.rp <= a.x[1] && o.ra >= a.y[0] && o.ra <= a.y[1];
 
 /** Between a value and its place, px. */
 export function mapScale(f: MapFrame, a: MapAxes): { x: (v: number) => number; y: (v: number) => number } {
@@ -168,7 +212,7 @@ const DARK = '#0b0f18';
 /** The map's picture, over its colors. `at`: the pump angle pointed at. */
 export function passMapSvg(s: PassScene, d: PassMapData, f: MapFrame, a: MapAxes, h: Heat, at: number | null, label: string): string {
   const { x, y } = mapScale(f, a);
-  const inside = (o: Orbit) => o.rp >= a.x[0] && o.rp <= a.x[1] && o.ra >= a.y[0] && o.ra <= a.y[1];
+  const inside = (o: Orbit) => onMap(a, o);
   const place = (o: Orbit): [number, number] => [x(o.rp), y(o.ra)];
   const path = (pts: readonly Orbit[]) => pts.map((o, i) => `${i ? 'L' : 'M'}${place(o).map(fx).join()}`).join('');
   const out = [`<svg class="pl-pass-map" viewBox="0 0 ${f.w} ${f.h}" width="${f.w}" height="${f.h}" role="img" aria-label="${label}" xmlns="http://www.w3.org/2000/svg">`];
@@ -214,6 +258,13 @@ export function passMapSvg(s: PassScene, d: PassMapData, f: MapFrame, a: MapAxes
     out.push(`<path d="${path(p.all)}" fill="none" stroke="${DARK}" stroke-width="4"/><path class="pl-line" d="${path(p.all)}" fill="none" stroke="${col}" stroke-width="1.5" stroke-dasharray="6 3"/>`);
     out.push(`<path d="${path(p.near)}" fill="none" stroke="${DARK}" stroke-width="8"/><path class="pl-reach" d="${path(p.near)}" fill="none" stroke="${col}" stroke-width="5"/>`);
   }
+  // The planet pointed at: the orbits that meet it that slowly, and the part of the line that comes to it at all.
+  const to = p && at !== null ? p.targets.find((t) => t.pump === at) : undefined;
+  if (p && to) {
+    const orbit = d.bodies.find((b) => b.id === to.id)!.orbit;
+    out.push(`<path class="pl-to-line" d="${path(curve(circular((orbit.rp + orbit.ra) / 2, d.muSun), to.w, 0, d.muSun))}" fill="none" stroke="${bodyColor(to.id)}" stroke-width="1.5"/>`);
+    out.push(`<path class="pl-to-part" d="${path((to.passes === 1 ? p.near : p.all).filter((o) => arrivalLeast(o, orbit, d.muSun, 2)))}" fill="none" stroke="#fff" stroke-width="2"/>`);
+  }
   for (const o of s.others) for (const c of o.cross) out.push(`<circle class="pl-cross" cx="${fx(x(c.rp))}" cy="${fx(y(c.ra))}" r="3" fill="none" stroke="${bodyColor(o.id)}"/>`);
   out.push('</g>');
 
@@ -221,7 +272,8 @@ export function passMapSvg(s: PassScene, d: PassMapData, f: MapFrame, a: MapAxes
   const spots: Box[] = [];
   const legs = s.legs.flatMap((o, i) => (o && inside(o) ? [{ i, at: place(o) }] : []));
   const marks = (p?.marks ?? []).filter(inside);
-  for (const m of marks) {
+  const targets = (p?.targets ?? []).filter(inside);
+  for (const m of [...marks, ...targets]) {
     const [px, py] = place(m);
     spots.push({ x: px - 5, y: py - 5, w: 10, h: 10 });
   }
@@ -234,10 +286,20 @@ export function passMapSvg(s: PassScene, d: PassMapData, f: MapFrame, a: MapAxes
     const to = label1(`${m.m}:${m.n}`, px, py, 1, 1);
     if (to) text(...to, `${m.m}:${m.n}`, one ? 'leg' : 'dim');
   });
+  for (const t of targets) {
+    const [px, py] = place(t);
+    const one = t.passes === 1;
+    const k = one ? 7 : 5;
+    out.push(`<path class="pl-target" data-body="${t.id}" data-passes="${t.passes}" d="M${fx(px)},${fx(py - k)}l${k},${k}l${-k},${k}l${-k},${-k}z" fill="${one ? bodyColor(t.id) : DARK}" stroke="${one ? '#fff' : bodyColor(t.id)}" stroke-width="1.5"/>`);
+    const spot = label1(t.name, px, py, -1, 2);
+    if (spot) text(...spot, t.name, '', `style="fill:${bodyColor(t.id)}"`);
+  }
   for (const { i, at: [px, py] } of legs) {
     out.push(`<g class="pl-map-leg" data-leg="${i + 1}"><title>Leg ${i + 1}, as flown</title><circle cx="${fx(px)}" cy="${fx(py)}" r="7.5" fill="#1b2233" stroke="#fff" stroke-width="1.5"/><text x="${fx(px)}" y="${fx(py + 4)}" text-anchor="middle" class="lbl leg">${i + 1}</text></g>`);
   }
+  // (A planet with a diamond has its name there.)
   for (const o of s.others) {
+    if (targets.some((t) => t.id === o.id)) continue;
     const seen = o.line.filter(inside);
     if (!seen.length) continue;
     const e = seen.reduce((q, c) => (c.ra > q.ra ? c : q));
@@ -266,7 +328,7 @@ export function passMapSvg(s: PassScene, d: PassMapData, f: MapFrame, a: MapAxes
   return out.join('');
 }
 
-/** The pump angle of the pass's line nearest to a point of the map, px, on a mark when that is near; null: nothing near. */
+/** The pump angle of the pass's line nearest to a point of the map, px, on a return or a planet when one is near; null: nothing near. */
 export function pointed(p: Pass, f: MapFrame, a: MapAxes, px: number, py: number): number | null {
   const { x, y } = mapScale(f, a);
   const off = (o: Orbit) => Math.hypot(x(o.rp) - px, y(o.ra) - py);
@@ -274,6 +336,6 @@ export function pointed(p: Pass, f: MapFrame, a: MapAxes, px: number, py: number
     const d = off(o);
     return d <= (q?.d ?? within) ? { pump: o.pump, d } : q;
   }, null)?.pump ?? null;
-  return near(p.marks, 11) ?? near([...p.near, ...p.all], 28);
+  return near([...p.marks, ...p.targets].filter((o) => onMap(a, o)), 11) ?? near([...p.near, ...p.all], 28);
 }
 

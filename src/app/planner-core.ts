@@ -10,6 +10,7 @@
  *  - correction: the next trajectory correction toward an encounter, from the
  *    best estimate of the flight, with what it and what waiting would do (#207).
  *  - chain: flyby-chain plausibility (fixed dates or a date search).
+ *  - routes: planet sequences worth a date search (no dates in it).
  *  - capture: the burn at a closest approach that leaves the ship in an orbit.
  *
  * Everything physical runs in the Rust core (`engine`): the propagations of the
@@ -27,7 +28,7 @@ import { stageRows } from './vehicle';
 import { BODIES, BODY_DATA, sourcedEphemeris, type Burn } from './physics';
 import type { CoreEngine } from './core-engine';
 import { corePropagator, type CorePropagateStats } from './core-propagate';
-import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyToTarget, optimizeChain, planDeparture, setPropagator, turnSide, type BPlaneTarget, type ChainResult, type PositionTarget } from './planning-layer';
+import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyToTarget, optimizeChain, planDeparture, searchRoutes, setPropagator, turnSide, type BPlaneTarget, type ChainResult, type PositionTarget } from './planning-layer';
 import { bandRuns } from './ahead';
 import { BAND_SIGMAS, aimDistance, aimPoint, cross3, passOdds, passState, periapsisRadius, makeUp } from './pass';
 import { jacobian, minNormStep, newton3, norm3, tryF } from './newton';
@@ -880,7 +881,7 @@ function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
     const w = m.windowDays * DAY;
     const tw = m.tofWindows;
     const windows = tw ? m.times.map((t, i) => (i === 0 ? { start: t - w, end: t + w } : { start: tw[i - 1][0], end: tw[i - 1][1] })) : m.times.map((t) => ({ start: t - w, end: t + w }));
-    const o = optimizeChain(ephem, BODY_DATA, m.seq, { windows, tof: !!tw, cost: opts.chainCost }, settings);
+    const o = optimizeChain(ephem, BODY_DATA, m.seq, { windows, tof: !!tw, cost: opts.chainCost, ...(m.thorough ? { samples: 24000, starts: 40 } : {}) }, settings);
     times = o.times;
     r = o.result;
     evaluations = o.evaluations;
@@ -891,6 +892,12 @@ function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
   post({ type: 'chain', id: m.id, times, result: r, sides: sidesOf(r), evaluations, ms: performance.now() - t0 });
 }
 
+function routes(m: Extract<ToPlanner, { type: 'routes' }>): void {
+  const t0 = performance.now();
+  const found = searchRoutes(m.planets, m.query);
+  post({ type: 'routes', id: m.id, routes: found, ms: performance.now() - t0 });
+}
+
 /** Install chunks the main thread already has (the same bits as the core's own). */
 function addChunks(chunks: readonly { k: number; coeffs: Float64Array }[]): void {
   for (const c of chunks) {
@@ -899,5 +906,5 @@ function addChunks(chunks: readonly { k: number; coeffs: Float64Array }[]): void
   }
 }
 
-return { addChunks, porkchop, departure, correct, correction, chain, capture, setTracking, aborts };
+return { addChunks, porkchop, departure, correct, correction, chain, routes, capture, setTracking, aborts };
 }

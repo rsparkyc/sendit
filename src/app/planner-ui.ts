@@ -51,7 +51,7 @@ import type { AppState, Store } from './store';
 import { DAY, JULIAN_YEAR } from './time';
 import { earliestDeparture, missionDeadline, suggestDates, transferBodies } from './porkchop-dates';
 import { ChainEditor } from './chain-editor';
-import type { ArrivalOrbit, LegSpec } from './planning-layer';
+import type { ArrivalOrbit, LegSpec, Route, RoutePlanet, RouteQuery } from './planning-layer';
 import { orbitText, type CaptureOrbit } from './capture-orbit';
 import { defaultInclination, flownTolerance, launchOpportunities, type LaunchOpportunity } from './transfer';
 
@@ -829,11 +829,16 @@ export class PlannerWindow {
   }
 
   /** For ChainEditor: run a chain job in the worker (null when canceled). */
-  async runChain(job: { seq: string[]; times: number[]; windowDays: number | null; legs: LegSpec[]; tofWindows?: [number, number][]; arrivalOrbit: ArrivalOrbit }, span: number, quiet: boolean): Promise<Extract<FromPlanner, { type: 'chain' }> | null> {
+  async runChain(job: { seq: string[]; times: number[]; windowDays: number | null; legs: LegSpec[]; tofWindows?: [number, number][]; arrivalOrbit: ArrivalOrbit; thorough?: boolean }, span: number, quiet: boolean): Promise<Extract<FromPlanner, { type: 'chain' }> | null> {
     const ta = Math.min(...job.times) - span;
     const tb = Math.max(...job.times) + span;
     if (quiet) return this.client.run({ type: 'chain', ...job }, ta, tb, () => undefined).catch((e: Error) => (e instanceof Canceled ? null : Promise.reject(e)));
     return this.job(() => this.client.run({ type: 'chain', ...job }, ta, tb, this.onProgress));
+  }
+
+  /** For ChainEditor: planet sequences worth a date search (null when canceled). It needs no planet positions: `t` is any date held. */
+  async findRoutes(job: { planets: RoutePlanet[]; query: RouteQuery }, t: number): Promise<Route[] | null> {
+    return this.client.run({ type: 'routes', ...job }, t, t, () => undefined).then((r) => r.routes, (e: Error) => (e instanceof Canceled ? null : Promise.reject(e)));
   }
 
   /** For ChainEditor: offer each flyby's turn toward the next body as a pass side in Refine and in the Burn window's Aim for a flyby. */
