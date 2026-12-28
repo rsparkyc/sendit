@@ -212,46 +212,77 @@ export abstract class Stepper {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let fired = false;
     let open = false;
+    let pointer = -1;
+    /** Where the button was when it was pressed, until it is let go. */
+    let held: DOMRect | null = null;
+    const inside = (r: DOMRect, e: PointerEvent) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    // A step can change the height of what is above, and move the button away under a pointer that has not moved (#304):
+    // while it is held, the place it was pressed at counts as well.
+    const off = (e: PointerEvent) => !inside(b.getBoundingClientRect(), e) && !(held && inside(held, e));
     const stop = () => {
       if (timer) clearTimeout(timer);
       timer = null;
+      held = null;
     };
     const close = () => {
       stop();
-      if (open) this.opts.gesture?.(false);
+      if (!open) return;
       open = false;
+      this.opts.gesture?.(false);
       document.removeEventListener('pointerdown', elsewhere, true);
+      document.removeEventListener('pointermove', move, true);
+      for (const t of ['pointerup', 'pointercancel'] as const) window.removeEventListener(t, release, true);
+      window.removeEventListener('blur', close);
     };
     // Also ends when the player presses anywhere else (covers a button hidden under a resting pointer).
     const elsewhere = (e: PointerEvent) => {
       if (e.target instanceof Node && b.contains(e.target)) return;
       close();
     };
+    // The pointer has slid off; or it was let go where the page did not hear of it.
+    const move = (e: PointerEvent) => {
+      if (e.pointerId === pointer && (off(e) || (held && !(e.buttons & 1)))) close();
+    };
+    const release = (e: PointerEvent) => {
+      if (e.pointerId !== pointer) return;
+      stop();
+      if (e.type === 'pointercancel' || off(e)) close();
+    };
+    /** It is no button to hold any more: taken away, hidden, or out of reach. */
+    const gone = () => !b.isConnected || b.disabled || !b.getClientRects().length || !!b.closest('[inert]');
     // (What is typed in this field counts first; it still has the focus if the button does not take it.)
     const fire = (e: Mods) => {
       if (document.activeElement !== this.input || this.commit()) this.step(sign * this.size(e));
     };
     b.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
+      stop();
       fired = false;
+      pointer = e.pointerId;
+      held = b.getBoundingClientRect();
       if (!open) {
         this.opts.gesture?.(true);
         document.addEventListener('pointerdown', elsewhere, true);
+        document.addEventListener('pointermove', move, true);
+        for (const t of ['pointerup', 'pointercancel'] as const) window.addEventListener(t, release, true);
+        window.addEventListener('blur', close);
       }
       open = true;
       const repeat = (delay: number) => {
         timer = setTimeout(() => {
+          if (gone()) return close();
           fired = true;
           fire(e);
-          repeat(Math.max(60, delay * 0.8));
+          // (The step can have ended it.)
+          if (held) repeat(Math.max(60, delay * 0.8));
         }, delay);
       };
       repeat(450);
     });
     // Releasing stops the repeat but keeps the interaction open while the pointer stays on the button
     // (more clicks on it are the same burst); leaving the button or losing focus ends it.
-    b.addEventListener('pointerup', stop);
-    for (const ev of ['pointerleave', 'pointercancel', 'blur']) b.addEventListener(ev, close);
+    b.addEventListener('pointerleave', move);
+    b.addEventListener('blur', close);
     // Click covers taps, mouse clicks and keyboard; skip it if holding already repeated.
     b.addEventListener('click', (e) => {
       stop();

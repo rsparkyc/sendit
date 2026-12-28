@@ -340,6 +340,70 @@ test('Burn and planner: the same keys in the flyby tools', async ({ page }) => {
   await sameKeys(page, side);
 });
 
+/** Pointer down on a field's + until `until` more than it began with. */
+async function hold(page: Page, name: string, until: number): Promise<{ box(): Promise<number>; x: number; y: number }> {
+  const i = field(page, name), box = async () => Number(await i.inputValue());
+  const was = await box(), b = (await row(page, name).locator('.ui-step-btn.inc').boundingBox())!;
+  const x = b.x + b.width / 2, y = b.y + b.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await expect.poll(box).toBeGreaterThanOrEqual(was + until);
+  return { box, x, y };
+}
+/** Nothing holds it any more: the number stays for as long as many repeats take. */
+async function rests(page: Page, box: () => Promise<number>): Promise<void> {
+  const v = await box();
+  await page.waitForTimeout(700);
+  expect(await box()).toBe(v);
+}
+
+test('a button held goes on when its step moves it away from under the pointer (#304), and ends when it is let go there', async ({ page }) => {
+  await fresh(page, 'plane-change');
+  await openWindow(page, 'launch');
+  const name = 'Inertial launch azimuth', plus = row(page, name).locator('.ui-step-btn.inc');
+  await seal(page);
+  const n = await undos(page), top = (await plus.boundingBox())!.y;
+  const { box, x, y } = await hold(page, name, 6);
+  // (The first step away from the reference launch adds a line to the summary above.)
+  expect((await plus.boundingBox())!.y - top).toBeGreaterThan(8);
+  expect(await page.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest('.ui-step-btn.inc'), [x, y]), 'the pointer is not on it any more').toBe(false);
+  // A hand is never quite still.
+  await page.mouse.move(x + 1, y + 1);
+  const v = await box();
+  await expect.poll(box).toBeGreaterThan(v);
+  await page.mouse.up();
+  await rests(page, box);
+  expect(await undos(page)).toBe(n + 1);
+});
+
+test('a button held ends when the pointer slides off it, wherever it is let go, and with its window', async ({ page }) => {
+  await fresh(page);
+  await openWindow(page, 'launch');
+  const name = 'Parking orbit';
+  const a = await hold(page, name, 3);
+  await page.mouse.move(a.x - 200, a.y + 150, { steps: 3 });
+  await rests(page, a.box);
+  await page.mouse.move(a.x, a.y); // (back on it: it is over)
+  await rests(page, a.box);
+  await page.mouse.up();
+  await rests(page, a.box);
+  // Let go outside, in one go.
+  const b = await hold(page, name, 3);
+  await page.mouse.move(b.x + 400, b.y);
+  await page.mouse.up();
+  await rests(page, b.box);
+  // The window it stands in is closed, or the browser goes to the back.
+  const km = () => plan<number>(page, 'start.params.2');
+  await hold(page, name, 3);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await rests(page, km);
+  await page.mouse.up();
+  await hold(page, name, 3);
+  await page.evaluate(() => (window as any).sendit.layout.windows.get('launch').close());
+  await rests(page, km);
+  await page.mouse.up();
+});
+
 test('every row fits its window, and the units stand in the boxes', async ({ page }) => {
   await fresh(page);
   await reveal(page, 'select.vehicle-preset');
