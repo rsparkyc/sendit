@@ -32,10 +32,15 @@ function watch(page: Page): string[] {
   return errors;
 }
 
+/**
+ * The flight is flown and all of it is on the map. Its plane crossings (AN / DN markers) are worked out over several
+ * frames after the replay is done, seconds on a slow machine, and a marker they land on becomes a cluster then (#314).
+ */
 async function settled(page: Page): Promise<void> {
   await page.waitForFunction(() => {
-    const s = (window as any).sendit?.store.get();
-    return s && s.replay && s.replay.plan === s.plan && s.replayStatus === 'idle' && s.replay.preview === null && s.loadingTarget === null;
+    const w = (window as any).sendit;
+    const s = w?.store.get();
+    return s && s.replay && s.replay.plan === s.plan && s.replayStatus === 'idle' && s.replay.preview === null && s.loadingTarget === null && !w.lines.pending();
   }, null, { timeout: 120_000 });
 }
 
@@ -201,6 +206,8 @@ test.describe('burn markers', () => {
     await page.screenshot({ path: `${SHOTS}/burn-1-long.png` });
     // Tapping/clicking a burn end selects its node.
     await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: null }));
+    // The next frame draws the names without the selection, in other places: a click aimed before it can miss (#314).
+    await expect(page.locator('.label.marker.burn-end.end').first()).not.toHaveClass(/\bselected\b/);
     // The cutoff may share its place with another marker (with burn execution errors, #165, the burn's end moves a
     // little, and here another marker shares its place): then it is a cluster, whose first click expands it.
     const endLabel = page.locator('.label.marker.burn-end.end').first();

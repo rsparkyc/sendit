@@ -2,6 +2,7 @@
  * The one control for a length of time (duration-field.ts): the same keys do the same in every place it stands, looking
  * at a length never changes it, a burst is one step to undo, and it stops at its limits and says so.
  */
+import { repeats } from './held';
 import { expect, test, type Locator, type Page } from './test';
 import { flightLength, openFlightLength, openWindow, unfold, windowOf } from './windows';
 
@@ -135,8 +136,9 @@ test('the flight’s length: what is not shown is kept, a held button, a drag an
   let n = await undos(page);
   await r.locator('.ui-step-btn.inc').hover();
   await page.mouse.down();
-  await expect.poll(() => flight(page), { timeout: 30_000 }).toBeGreaterThan(odd + 5 * 3600); // (a step can take 0.3 s on a slow runner)
+  await repeats(r.locator('.ui-step-btn.inc'), 6);
   await page.mouse.up();
+  expect(await flight(page)).toBeGreaterThan(odd + 5 * 3600);
   expect(await undos(page)).toBe(n + 1);
   // The label dragged: a step for every 12 px.
   await seal(page);
