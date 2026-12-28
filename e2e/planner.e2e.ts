@@ -1247,11 +1247,11 @@ test('flyby chain: when no dates let every flyby be high enough the search says 
   expect(await dates()).toEqual(was);
   // How far it looks is in years, to begin with 2 either way and at most 10.
   await unfold(pl, 'Budget, colors and search');
-  const range = pl.getByLabel('Search range, years either way');
-  await expect(range).toHaveValue(/^2(\.0)?$/);
+  const range = pl.getByLabel('Search range, years either way', { exact: true });
+  await expect(range).toHaveValue(/^2(\.0)?( years)?$/);
   await range.fill('50');
   await range.press('Enter');
-  await expect(range).toHaveValue(/^10(\.0)?$/);
+  await expect(range).toHaveValue(/^10(\.0)?( years)?$/);
   await expect(pl.locator('.pl-chain .ui-fold-note').first()).toContainText('search ±10 years');
   expect(errors).toEqual([]);
 });
