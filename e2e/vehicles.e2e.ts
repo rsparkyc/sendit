@@ -220,7 +220,8 @@ test.describe('desktop flows', () => {
       return w.shareUrl();
     });
     expect(url).toContain('m=geo-from-leo');
-    const p2 = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p2 = await ctx.newPage();
     await p2.goto(`${BASE}/`);
     await p2.evaluate(() => localStorage.clear());
     // The link opened in a tab already running the app: only the hash changes. The app must load it itself (it
@@ -230,6 +231,7 @@ test.describe('desktop flows', () => {
     await expect(p2.locator('.notice')).toContainText('earlier version of the mission', { timeout: 30_000 });
     expect(await p2.evaluate(() => (window as any).sendit.store.get().missionId)).toBe('sandbox');
     await p2.screenshot({ path: `${SHOTS}/6-old-version-refused.png` });
+    await ctx.close();
   });
 });
 
