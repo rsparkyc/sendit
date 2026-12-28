@@ -1559,6 +1559,7 @@ test('flyby chain: Use this chain flies Earth, Venus, Earth, 2:1 return and Jupi
   await expect(out).toHaveAttribute('data-state', 'done');
   await expect(out.locator('tr[data-ok="true"]')).toHaveCount(5);
   await expect(out.locator('.pl-by-stage')).toContainText(/upper stage: burn #1.*It is dropped a day later\. Spacecraft: burns #2 to #5/);
+  await out.locator('.pl-by-stage').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/8d-use-jupiter.png` });
   await settled(page);
   const flown = await page.evaluate(() => {
