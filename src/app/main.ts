@@ -295,7 +295,7 @@ const labels = new Labels(overlay, (key, x, y) => {
     return [{ key: it.key, x: p.x, y: p.y }];
   });
   return dotUnderTap(dots, x - rect.left, y - rect.top, touch ? DOT_TAP_RADIUS.touch : DOT_TAP_RADIUS.mouse);
-}, (key) => menuAt(key));
+}, (key) => menuAt(key), () => { viewDirty = true; });
 /** What a single click on a label (or the map near one) does. */
 function labelPick(key: string): void {
   const lay = lastLayout.find((p) => p.key === key);
@@ -2842,7 +2842,6 @@ function menuAt(key: string): void {
   else if (kindOfLabel(key) === 'body') bodyMenu(Number(key));
   else if ((lastLayout.find((p) => p.key === key)?.clusterSize ?? 0) > 0) {
     labels.expanded = key;
-    viewDirty = true;
   }
 }
 /** A body's popup: set it as the target, or clear it. */
