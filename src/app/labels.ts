@@ -50,6 +50,8 @@ export class Labels {
     private readonly dotAt?: (x: number, y: number) => string | null,
     /** A right click on a label that did not move (or a Mac's Ctrl+click, two-finger click). */
     private readonly onMenu?: (key: string, x: number, y: number) => void,
+    /** What is expanded has changed: the map is to be drawn again, also when it is still. */
+    private readonly redraw: () => void = () => {},
   ) {
     if (gestureTarget) this.wireForwarding();
   }
@@ -146,8 +148,16 @@ export class Labels {
     return e;
   }
 
-  /** Leader of the expanded cluster (a tap on a cluster expands it; a tap elsewhere or a new selection collapses it). */
-  expanded: string | null = null;
+  /** Leader of the expanded cluster (a tap on a cluster expands it; a tap elsewhere or a new selection collapses it). A change asks for a redraw (#318). */
+  get expanded(): string | null {
+    return this.fanned;
+  }
+  set expanded(key: string | null) {
+    if (key === this.fanned) return;
+    this.fanned = key;
+    this.redraw();
+  }
+  private fanned: string | null = null;
   /** Cluster radius of the last layout, px (larger in touch mode). */
   clusterRadius = 7;
 
@@ -163,7 +173,7 @@ export class Labels {
     const w = this.root.clientWidth;
     const h = this.root.clientHeight;
     const shown = items.filter((i) => i.onScreen);
-    if (this.expanded && !shown.some((i) => i.key === this.expanded)) this.expanded = null;
+    if (this.fanned && !shown.some((i) => i.key === this.fanned)) this.fanned = null; // (being drawn)
     this.clusterRadius = ctx.touch ? 22 : 7;
     const layout = layoutLabels(shown.map((i) => ({
       key: i.key, text: i.text, priority: i.priority, x: i.x, y: i.y, marker: i.marker, offset: i.offset, t: i.t,

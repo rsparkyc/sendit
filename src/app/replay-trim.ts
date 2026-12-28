@@ -4,7 +4,9 @@
  * where the two plans part and, when the coast without that burn has been flown (AheadView), on along it to the next one.
  */
 import { REPLAY_SAMPLE_STRIDE as S, type MissionPlan } from './mission-layer';
-import type { AheadView, ReplayView } from './store';
+import { previewEvents } from './live-events';
+import { burnsIgnited } from './flight';
+import type { AheadView, Kept, ReplayView } from './store';
 
 const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
 
@@ -55,6 +57,7 @@ export function validPart(r: ReplayView, ahead: AheadView | null, next: MissionP
   return {
     replay: {
       ...r,
+      kept: undefined,
       plan: next,
       // (A flight that ended before the plans part, in an impact, ends there still.)
       result: whole ? res : {
@@ -68,5 +71,46 @@ export function validPart(r: ReplayView, ahead: AheadView | null, next: MissionP
     },
     // The coast from an earlier burn on has no later one in it.
     ahead: coastOf && coastOf.k < part.burns ? { ...coastOf, plan: next } : null,
+  };
+}
+
+/** What the map draws of a flight: with what is kept past a first look. `from`: as Kept's. */
+export function drawnOf(r: ReplayView): Kept {
+  const { events, burns, finalT } = r.result;
+  return r.kept ?? { samples: r.samples, events, burns, finalT, from: r.preview === null ? Infinity : r.plan.epoch + r.preview };
+}
+
+/**
+ * The first look `r` at a long flight (its first hours), when the flight of an earlier edit, `shown`, is drawn further than that: `r`, and in
+ * `kept` what was drawn there. Up to where the two plans part it is the new flight too; past that it is an edit old (drawn dimmed). The whole
+ * flight replaces both. Null: nothing of `shown` goes on past `r`, or the new flight ends before `r` was cut, or it is of another start.
+ */
+export function joinShown(r: ReplayView, shown: ReplayView, ahead: AheadView | null): { replay: ReplayView; ahead: AheadView | null } | null {
+  const part = plansPart(shown.plan, r.plan);
+  if (!part || r.preview === null || r.result.outcome !== 'completed' || !r.samples.length) return null;
+  const { samples: a, plan } = r, old = drawnOf(shown), b = old.samples;
+  const end = a[a.length - S], last = plan.epoch + plan.duration;
+  let from = b.length, to = b.length;
+  while (from >= S && b[from - S] > end) from -= S;
+  while (to > from && b[to - S] > last) to -= S;
+  if (to === from) return null;
+  const samples = new Float64Array(a.length + to - from);
+  samples.set(a);
+  samples.set(b.subarray(from, to), a.length);
+  // A burn past the cut flies as planned.
+  const burns: Kept['burns'][number][] = [];
+  for (const [i, x] of plan.burns.entries()) {
+    const flown = x.start + x.duration <= r.preview ? r.result.burns[i] : old.burns[i] && { ...old.burns[i], burnTime: x.duration };
+    if (!flown) break;
+    burns.push(flown);
+  }
+  const events = previewEvents([], end, r.result.events, end, old.events.filter((e) => e.t <= last));
+  // (What tracking has found out since `shown` was flown changes all of it.)
+  const holds = r.tracking || shown.tracking ? end : Math.min(plan.epoch + part.t, old.from);
+  const k = burnsIgnited(plan);
+  return {
+    replay: { ...r, kept: { samples, events, burns, finalT: Math.min(old.finalT, last), from: Math.max(end, holds) } },
+    // (Without a coast there is still where the burns ahead begin.)
+    ahead: ahead?.plan === shown.plan && ahead.k <= part.burns ? { ...ahead, plan } : k < plan.burns.length ? { plan, k, coast: null } : null,
   };
 }

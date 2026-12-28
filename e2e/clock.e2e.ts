@@ -144,20 +144,33 @@ test('while a burn fires, the purple path goes from the old orbit to the new one
   expect(first.t).toBeCloseTo(b.start + 0.01 * b.duration, 2);
   await page.screenshot({ path: `${SHOTS}/purple-1-start.png` });
 
-  // Play on: it moves with the clock, a little at a time.
+  // Play on: it moves with the clock, a little at a time. Making a path takes a request to the worker and several frames, and
+  // the clock runs on by up to 0.25 s x warp in each: on a slow runner that was a sixth of the burn per path, and the burn was
+  // over with the last one still being drawn (#306). So the time the app's frames are given waits for the paths: after half
+  // a second without a new one it only creeps on (so a path that has stopped following is still left behind).
   await warp(page, 1);
   const seen = await page.evaluate(async (end) => {
     const w = window as any, out: { t: number; p: number[] }[] = [];
+    const raf = window.requestAnimationFrame.bind(window);
+    let real: number | null = null, at = 0, since = 0;
+    window.requestAnimationFrame = (f) => raf((now) => {
+      const dt = real === null ? 0 : Math.min(now - real, since < 500 ? 100 : 10);
+      at = real === null ? now : at + dt;
+      since += dt;
+      real = now;
+      f(at);
+    });
     w.sendit.togglePlay();
     await new Promise<void>((done) => {
       const step = () => {
         const x = w.purpleAt();
-        if (x && x.t !== out.at(-1)?.t) out.push(x);
+        if (x && x.t !== out.at(-1)?.t) { out.push(x); since = 0; }
         if (w.sendit.now() < end) requestAnimationFrame(step); else done();
       };
       step();
     });
     w.sendit.togglePlay();
+    window.requestAnimationFrame = raf;
     return out;
   }, b.start + 0.97 * b.duration);
   await settled(page);

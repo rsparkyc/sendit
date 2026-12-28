@@ -61,7 +61,7 @@ export function siteSummary(def: MissionDefinition, site: string): string | null
   return `Reference ${fmtDv(o.deltaV)}, ${d(o.time)} · limits ${fmtDv(o.maxDeltaV)}, ${d(o.maxTime)}`;
 }
 import { conformance, craftPerformance, launchOf, LISTED, missionById, MISSIONS, SPACECRAFT_PRESETS, type MissionEntry } from './missions';
-import { budget, dvMagnitude, elementsFromState, nodesOf, nodePrecision, propellantLeft, separationOffer, separationRefusal, separationsOf, stageAt, stateFromElements, type OrbitElements, type Vec3 } from './nodes';
+import { budget, dvMagnitude, elementsFromState, orbitOf, unbound, nodesOf, nodePrecision, propellantLeft, separationOffer, separationRefusal, separationsOf, stageAt, stateFromElements, type OrbitElements, type Vec3 } from './nodes';
 import { stageRows } from './vehicle';
 import { spacecraftLeft } from './readouts';
 import type { AimTool } from './aim-tool';
@@ -318,6 +318,8 @@ function objectiveText(o: Objective): string {
 
 // ---------------------------------------------------------------------------
 
+const FIRST_ORBIT: OrbitElements = { periAlt: 300e3, apoAlt: 300e3, incDeg: 0, raanDeg: 0, argPeDeg: 0, trueAnomalyDeg: 0 };
+
 export class StartPanel {
   readonly root: HTMLElement;
   private readonly kind = el('select', { title: 'How the flight starts' });
@@ -346,8 +348,9 @@ export class StartPanel {
   private readonly epoch: TimeField;
   private readonly orbitIn: Record<keyof OrbitElements, NumberField>;
   private readonly orbitOut = el('div', { className: 'hint' });
-  private orbitEls: OrbitElements = { periAlt: 300e3, apoAlt: 300e3, incDeg: 0, raanDeg: 0, argPeDeg: 0, trueAnomalyDeg: 0 };
-  /** The elements each start in orbit was made from: undo brings them back with it. */
+  /** Of the start shown; for a launch, what a start in orbit begins with. */
+  private orbitEls = FIRST_ORBIT;
+  /** The elements each start in orbit was made from, or was found to have if it came without: undo brings them back with it. */
   private readonly elementsOf = new WeakMap<readonly number[], OrbitElements>();
   private orbitCenter = 'earth';
   private readonly feedback: LaunchFeedback;
@@ -355,7 +358,7 @@ export class StartPanel {
   constructor(private readonly ctx: UiContext) {
     this.kind.append(el('option', { value: 'launch', textContent: 'Launch from a site' }), el('option', { value: 'state', textContent: 'Start in orbit (sandbox)' }));
     this.kind.onchange = () => {
-      if (this.kind.value === 'state') this.commitOrbit();
+      if (this.kind.value === 'state') this.commitOrbit(this.orbitEls);
       else {
         const m = missionById(ctx.store.get().missionId) ?? MISSIONS[0];
         ctx.editor.setLaunch({ ...m.launch, time: ctx.store.get().plan.epoch });
@@ -384,7 +387,10 @@ export class StartPanel {
     });
     this.epoch = new TimeField({
       label: 'Start', name: 'Start of the flight', precision: 'second', part: 'minute', gesture,
-      set: (t, dir) => this.commitOrbit(t, dir ? 'start' : null),
+      set: (t, dir) => {
+        const { start } = ctx.store.get().plan;
+        if (start.kind === 'state') ctx.editor.setStateStart(start.center, t, start.state, dir ? 'start' : null);
+      },
     });
     this.az = new NumberField({
       label: 'Azimuth', name: 'Inertial launch azimuth, degrees clockwise from north', buttons: 'Azimuth', inputClass: 'az-input', unit: '°', digits: [1, 2], step: 0, gesture,
@@ -443,15 +449,20 @@ export class StartPanel {
 
     fillBodySelect(this.center, (i) => BODIES[i].id);
     this.center.onchange = () => {
-      this.orbitCenter = this.center.value;
-      this.commitOrbit();
+      const els = { ...this.orbitEls }, was = bodyRadius(this.orbitCenter), r = bodyRadius(this.center.value);
+      // (Unbound, it has no apoapsis altitude to keep: it keeps its shape.)
+      if (unbound(els, was)) els.apoAlt = ((r + els.periAlt) * (was + els.apoAlt)) / (was + els.periAlt) - r;
+      if (this.commitOrbit(els, null, this.center.value)) setValue(this.center, this.orbitCenter);
     };
     const o = (k: keyof OrbitElements, label: string, name: string, unit: '°' | 'km', limits?: (dir: Way) => Limits) => new NumberField({
       label, name, buttons: label, unit, digits: unit === '°' ? [1, 2] : [0, 3], step: 0, gesture, limits,
+      start: () => this.orbitEls.periAlt / 1000, // (the apoapsis of an unbound orbit is empty)
       refuse: unit === '°' ? undefined : (km) => (km * 1000 > -bodyRadius(this.orbitCenter) ? null : `It cannot be below the center of ${bodyName(this.orbitCenter)}.`),
       set: (v, dir) => {
-        this.orbitEls = { ...this.orbitEls, [k]: unit === 'km' ? v * 1000 : dir && !limits ? wrapDegrees(v) : v };
-        this.commitOrbit(undefined, dir ? `start:${k}` : null);
+        const was = this.orbitEls, els = { ...was, [k]: unit === 'km' ? v * 1000 : dir && !limits ? wrapDegrees(v) : v };
+        // An unbound orbit keeps the speed it leaves with: the length of its axis.
+        if (k === 'periAlt' && unbound(was, bodyRadius(this.orbitCenter))) els.apoAlt += was.periAlt - els.periAlt;
+        return this.commitOrbit(els, dir ? `start:${k}` : null);
       },
     });
     this.orbitIn = {
@@ -475,6 +486,8 @@ export class StartPanel {
       lock(on, this.kind, this.launchBox, this.orbitBox);
     };
     ctx.store.subscribe((s, p) => {
+      // (An orbit seen in one mission is not what the next one begins with.)
+      if (s.missionId !== p.missionId) [this.orbitEls, this.orbitCenter] = [FIRST_ORBIT, 'earth'];
       if (s.plan !== p.plan) this.render(s.plan);
       if (s.now !== p.now || s.missionId !== p.missionId) syncLock(s);
     });
@@ -489,13 +502,14 @@ export class StartPanel {
     return l && findSite(l.site) ? l : null;
   }
 
-  private commitOrbit(epoch = this.ctx.store.get().plan.epoch, key: string | null = null): void {
-    const i = bodyIndex(this.orbitCenter);
-    if (i < 0) return;
-    const b = BODIES[i];
-    const state = stateFromElements(b.gm, b.refRadius, b.pole, this.orbitEls);
-    this.elementsOf.set(state, this.orbitEls);
-    this.ctx.editor.setStateStart(b.id, epoch, state, key);
+  /** Start in this orbit. Returns why not, if there is no such orbit. */
+  private commitOrbit(els: OrbitElements, key: string | null = null, center = this.orbitCenter): string | null {
+    const b = BODIES[bodyIndex(center)];
+    const state = stateFromElements(b.gm, b.refRadius, b.pole, els);
+    if (!state.every(Number.isFinite)) return unbound(els, b.refRadius) && Number.isFinite(els.trueAnomalyDeg) ? 'An unbound orbit does not reach every true anomaly: this one never gets there.' : 'There is no such orbit.';
+    this.elementsOf.set(state, els);
+    this.ctx.editor.setStateStart(b.id, this.ctx.store.get().plan.epoch, state, key);
+    return null;
   }
 
   private renderAzChoices(plan: MissionPlan): void {
@@ -588,8 +602,9 @@ export class StartPanel {
         const b = BODIES[i];
         const e = elementsFromState(b.gm, b.refRadius, b.pole, st.state);
         setText(this.orbitOut, `Two-body osculating: Pe ${fromSurface(e.periAlt, b.id)}, Ap ${Number.isFinite(e.apoAlt) ? fromSurface(e.apoAlt, b.id) : 'unbound'}, inc ${e.incDeg.toFixed(2)}° to ${b.name}'s equator`);
-        this.orbitEls = this.elementsOf.get(st.state) ?? this.orbitEls;
-        for (const [k, f] of Object.entries(this.orbitIn) as [keyof OrbitElements, NumberField][]) f.setValue(k === 'periAlt' || k === 'apoAlt' ? this.orbitEls[k] / 1000 : this.orbitEls[k]);
+        const els = this.orbitEls = this.elementsOf.get(st.state) ?? orbitOf(b.gm, b.refRadius, b.pole, st.state);
+        this.elementsOf.set(st.state, els);
+        for (const [k, f] of Object.entries(this.orbitIn) as [keyof OrbitElements, NumberField][]) f.setValue(k === 'apoAlt' && unbound(els, b.refRadius) ? NaN : k === 'periAlt' || k === 'apoAlt' ? els[k] / 1000 : els[k]);
       }
     }
   }

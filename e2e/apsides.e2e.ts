@@ -18,7 +18,7 @@ async function settled(page: Page): Promise<void> {
 const frames = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
 
 /** The geostationary mission from the Cape, with a prograde burn at T+00:26:06 (none if dv is 0); inertial Earth view, cursor at T+00:27. */
-async function open(page: Page, dv: number, distance = 1e8): Promise<void> {
+async function open(page: Page, dv: number, distance = 1e8, days?: number): Promise<void> {
   await page.goto(`${BASE}/`);
   await page.evaluate(() => localStorage.clear());
   await page.goto(`${BASE}/`);
@@ -29,6 +29,7 @@ async function open(page: Page, dv: number, distance = 1e8): Promise<void> {
     const w = (window as any).sendit;
     w.editor.setLaunch({ site: 'cape-canaveral', time: w.store.get().plan.epoch, azimuthDeg: 90, altitudeM: 200e3 });
   });
+  if (days) await page.evaluate((d) => (window as any).sendit.editor.setDuration(d * 86400), days);
   await settled(page);
   if (dv) await page.evaluate((x) => (window as any).sendit.editor.addNode(1566, { kind: 'orbital', body: 'earth' }, [x, 0, 0]), dv);
   await settled(page);
@@ -49,14 +50,14 @@ async function open(page: Page, dv: number, distance = 1e8): Promise<void> {
   await frames(page);
 }
 
-/** Every rendered frame: whether an apoapsis and a periapsis are on the map, how many apsides, and how many events the flight has. */
+/** Every rendered frame: whether an apoapsis and a periapsis are on the map, how many apsides, how many events the flight has, and whether the line drawn goes to the end. */
 const record = (page: Page) => page.evaluate(() => {
   const w = window as any;
   w.__seen = [];
   const look = () => {
     const ev = [...document.querySelectorAll<HTMLElement>('.label.marker.ev')].filter((e) => e.style.display !== 'none').map((e) => e.querySelector('.text')!.textContent!);
     const a = w.sendit.apsides(), s = w.sendit.store.get();
-    w.__seen.push({ ap: ev.some((x) => x.startsWith('Apoapsis')), pe: ev.some((x) => x.startsWith('Periapsis')), chosen: ['Apoapsis', 'Periapsis'].every((k) => a.some((x: any) => (x.why === 'edited' || x.why === 'next') && x.text.startsWith(k))), marks: a.length, events: w.sendit.listedEvents().length, t: s.t });
+    w.__seen.push({ ap: ev.some((x) => x.startsWith('Apoapsis')), pe: ev.some((x) => x.startsWith('Periapsis')), chosen: ['Apoapsis', 'Periapsis'].every((k) => a.some((x: any) => (x.why === 'edited' || x.why === 'next') && x.text.startsWith(k))), marks: a.length, events: w.sendit.listedEvents().length, whole: (w.sendit.lines.path()?.times.at(-1) ?? 0) > s.plan.epoch + s.plan.duration - 60, t: s.t });
     w.__raf = requestAnimationFrame(look);
   };
   look();
@@ -102,11 +103,12 @@ test('a transfer orbit with many revolutions: Ap and Pe are named, clear of the 
   expect(seen.filter((x) => !x.chosen)).toEqual([]);
 });
 
+const mid = async (page: Page, id: string) => { const b = (await page.getByTestId(id).boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2]; };
+
 test('a drag from a low orbit to a high one: Ap and Pe are there all the way', async ({ page }) => {
   test.setTimeout(300_000);
   await open(page, 1500);
-  const mid = async (id: string) => { const b = (await page.getByTestId(id).boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2]; };
-  const [hx, hy] = await mid('gizmo-prograde-plus'), [gx, gy] = await mid('gizmo-time');
+  const [hx, hy] = await mid(page, 'gizmo-prograde-plus'), [gx, gy] = await mid(page, 'gizmo-time');
   const l = Math.hypot(hx - gx, hy - gy);
   await record(page);
   await page.mouse.move(hx, hy);
@@ -118,7 +120,37 @@ test('a drag from a low orbit to a high one: Ap and Pe are there all the way', a
   await settled(page);
   const seen = await recorded(page);
   expect(seen[0].events).toBeGreaterThan(60);
-  expect(seen.filter((x) => !x.chosen || !x.ap || !x.pe)).toEqual([]);
+  expect(seen.filter((x) => !x.chosen || !x.ap || !x.pe || !x.whole)).toEqual([]);
+});
+
+/**
+ * A held handle goes on changing the burn, so when it is let go the last edit's preview has not come back; and the full replay of a flight this long
+ * is preceded by a first look at its first days. The line and its marks must not shrink to those meanwhile (#254: on a slow runner that was less than
+ * one revolution, and the periapsis was gone).
+ */
+test('a long flight stays whole when a drag is let go', async ({ page }) => {
+  test.setTimeout(300_000);
+  await open(page, 1500, 1e8, 60);
+  const [hx, hy] = await mid(page, 'gizmo-prograde-plus'), [gx, gy] = await mid(page, 'gizmo-time');
+  const l = Math.hypot(hx - gx, hy - gy);
+  await record(page);
+  // Every flight handed to the page after the release, drawn or not: whether there was a first look.
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__looks = 0;
+    addEventListener('pointerup', () => { w.__released = true; }, { capture: true, once: true });
+    w.sendit.store.subscribe((s: any, p: any) => { if (w.__released && s.replay !== p.replay && s.replay?.plan === s.plan && s.replay.preview !== null) w.__looks++; });
+  });
+  await page.mouse.move(hx, hy);
+  await page.mouse.down();
+  await page.mouse.move(hx + ((hx - gx) / l) * 30, hy + ((hy - gy) / l) * 30, { steps: 3 });
+  await page.waitForFunction(() => (window as any).sendit.store.get().replay.preview !== null, null, { timeout: 60_000 });
+  await page.mouse.up();
+  await settled(page);
+  await frames(page);
+  const seen = await recorded(page);
+  expect(await page.evaluate(() => (window as any).__looks), 'a first look came').toBeGreaterThan(0);
+  expect(seen.filter((x) => !x.chosen || !x.ap || !x.pe || !x.whole)).toEqual([]);
 });
 
 test('a low parking orbit with no burns marks one of each', async ({ page }) => {

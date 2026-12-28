@@ -223,6 +223,7 @@ html.touch .scrub-overview { height: 16px; }
 .tick.many { width: 7px; height: 7px; top: 0; margin-left: -3px; border-radius: 50%; box-shadow: 0 0 0 1.5px #fff; }
 .tick.many::after { border-radius: 50%; inset: 0; transform: none; clip-path: none; }
 .tick.end { height: 12px; top: -2px; }
+.tick.old { opacity: 0.35; }
 /* Marks explain themselves: hover (mouse) or tap shows .tl-tip; the hit area reaches up above the strip, clear of the handle. */
 .scrub-ticks [data-tip] { pointer-events: auto; cursor: pointer; touch-action: none; }
 .scrub-ticks [data-tip]::before { content: ''; position: absolute; left: -5px; right: -5px; top: -10px; bottom: -1px; }
@@ -633,7 +634,7 @@ html.touch .scrub-met { min-height: 44px; }
 
 /* A marker on the part of a dragged line that is still an edit old (main.ts rebuildMarkers). The delay keeps it steady while previews restart. */
 :is(.label.marker.ev, .label.marker.pnode) :is(.dot, .text) { transition: opacity 0.15s; }
-.label.marker.old :is(.dot, .text) { opacity: 0.35; transition: opacity 0.3s 0.25s; }
+.label:is(.marker, .craft).old :is(.dot, .text) { opacity: 0.35; transition: opacity 0.3s 0.25s; }
 
 /* Locked labels (lock-labels.ts): fixed on the screen, an arrow to the point. Under the gizmo and the panels. */
 .lock-lines { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }

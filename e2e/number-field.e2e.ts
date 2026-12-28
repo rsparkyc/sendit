@@ -2,6 +2,7 @@
  * The one control for a number with a unit (number-field.ts): the same keys do the same in every window it stands in,
  * looking at a number never changes it, a run of steps is one step to undo, and it stops at its limits and says so.
  */
+import { repeats } from './held';
 import { expect, test, type Locator, type Page } from './test';
 import { openWindow, reveal, unfold, windowOf } from './windows';
 
@@ -120,10 +121,12 @@ async function sameKeys(page: Page, c: Case): Promise<void> {
   if (!c.compact) {
     await idleWindow(page, -1); // (a button held and a name dragged are one step however slow)
     await steps(1, 'a held button', async () => {
-      await row(page, c.name).locator('.ui-step-btn.inc').hover();
+      const plus = row(page, c.name).locator('.ui-step-btn.inc');
+      await plus.hover();
       await page.mouse.down();
-      await expect.poll(box).toBeGreaterThanOrEqual(base + 4 * c.step);
+      await repeats(plus, 4);
       await page.mouse.up();
+      expect(await box(), `${c.name}: held`).toBeGreaterThanOrEqual(base + 4 * c.step);
     });
     await type(i, String(base));
     await steps(1, 'its name dragged', async () => {
@@ -151,13 +154,18 @@ async function sameKeys(page: Page, c: Case): Promise<void> {
 const param = (k: number, of: (v: number) => number) => ({ at: `start.params.${k}`, of });
 const same = (v: number) => v;
 
-test('Launch: the same keys in every field', async ({ page }) => {
-  await fresh(page);
-  await openWindow(page, 'launch');
-  await sameKeys(page, { name: 'Inertial launch azimuth', step: 1, unit: '°', typed: 62.5, shown: '62.5', held: param(1, (v) => ((v % 360) + 360) % 360) });
-  await sameKeys(page, { name: 'Parking orbit', step: 1, unit: 'km', typed: 250, shown: '250', held: param(2, (v) => v * 1000) });
-  await sameKeys(page, { name: 'Target inclination', step: 1, unit: '°', typed: 51.6, shown: '51.6' });
-});
+// (One test per number: what a number goes through takes 20 to 35 s on a slow runner.)
+for (const c of [
+  { name: 'Inertial launch azimuth', step: 1, unit: '°', typed: 62.5, shown: '62.5', held: param(1, (v) => ((v % 360) + 360) % 360) },
+  { name: 'Parking orbit', step: 1, unit: 'km', typed: 250, shown: '250', held: param(2, (v) => v * 1000) },
+  { name: 'Target inclination', step: 1, unit: '°', typed: 51.6, shown: '51.6' },
+] satisfies Case[]) {
+  test(`Launch: the same keys in every field: ${c.name}`, async ({ page }) => {
+    await fresh(page);
+    await openWindow(page, 'launch');
+    await sameKeys(page, c);
+  });
+}
 
 test('Launch: the digit picked is the step, finer digits are kept, and it stops at the corridor', async ({ page }) => {
   await fresh(page);
@@ -268,7 +276,8 @@ test('a start in orbit: the same keys, and undo brings the elements back', async
   await expect(said(page, 'Periapsis altitude')).toHaveText('It cannot be below the center of Earth.');
 });
 
-test('Vehicle: masses and engines, the same keys and one step to undo each', async ({ page }) => {
+/** One stage under a craft with two engines, in the Vehicle window. */
+async function craft(page: Page): Promise<void> {
   await fresh(page);
   await page.evaluate(() => {
     const { editor } = (window as any).sendit;
@@ -276,12 +285,26 @@ test('Vehicle: masses and engines, the same keys and one step to undo each', asy
     editor.setSpacecraft({ wetMass: 8450, dryMass: 3000, engines: [{ thrust: 30e3, isp: 315 }, { thrust: 440, isp: 300 }] });
   });
   await openWindow(page, 'vehicle');
-  await sameKeys(page, { name: 'Wet (fuelled) mass', step: 100, unit: 'kg', typed: 9000, shown: '9000', held: { at: 'spacecraft.wetMass', of: same } });
-  await sameKeys(page, { name: 'Dry mass', step: 100, unit: 'kg', typed: 2500.5, shown: '2500.5', held: { at: 'spacecraft.dryMass', of: same } });
-  await sameKeys(page, { name: 'Engine E1 thrust', step: 1, unit: 'kN', typed: 25, shown: '25', held: { at: 'spacecraft.engines.0.thrust', of: (v) => v * 1000 }, compact: true });
-  await sameKeys(page, { name: 'Engine E2 specific impulse', step: 1, unit: 's', typed: 290, shown: '290', held: { at: 'spacecraft.engines.1.isp', of: same }, compact: true });
-  await sameKeys(page, { name: 'S1 dry mass', step: 100, unit: 'kg', typed: 25000, shown: '25000', held: { at: 'lowerStages.0.dryMass', of: same }, compact: true });
-  await sameKeys(page, { name: 'S1 engine E1 vacuum thrust', step: 1, unit: 'kN', typed: 8000, shown: '8000', held: { at: 'lowerStages.0.engines.0.thrust', of: (v) => v * 1000 }, compact: true });
+}
+
+for (const c of [
+  { name: 'Wet (fuelled) mass', step: 100, unit: 'kg', typed: 9000, shown: '9000', held: { at: 'spacecraft.wetMass', of: same } },
+  { name: 'Dry mass', step: 100, unit: 'kg', typed: 2500.5, shown: '2500.5', held: { at: 'spacecraft.dryMass', of: same } },
+  { name: 'Engine E1 thrust', step: 1, unit: 'kN', typed: 25, shown: '25', held: { at: 'spacecraft.engines.0.thrust', of: (v) => v * 1000 }, compact: true },
+  { name: 'Engine E2 specific impulse', step: 1, unit: 's', typed: 290, shown: '290', held: { at: 'spacecraft.engines.1.isp', of: same }, compact: true },
+  { name: 'S1 dry mass', step: 100, unit: 'kg', typed: 25000, shown: '25000', held: { at: 'lowerStages.0.dryMass', of: same }, compact: true },
+  { name: 'S1 engine E1 vacuum thrust', step: 1, unit: 'kN', typed: 8000, shown: '8000', held: { at: 'lowerStages.0.engines.0.thrust', of: (v) => v * 1000 }, compact: true },
+] satisfies Case[]) {
+  test(`Vehicle: the same keys and one step to undo each: ${c.name}`, async ({ page }) => {
+    await craft(page);
+    await sameKeys(page, c);
+  });
+}
+
+test('Vehicle: propellant is what is not dry, the wet mass stops at the dry one, and an engine takes its fields along', async ({ page }) => {
+  await craft(page);
+  await type(field(page, 'S1 dry mass'), '25000');
+  await type(field(page, 'Wet (fuelled) mass'), '9000');
   // The propellant is what is not dry; the card's own figures follow while the field has the focus.
   const prop = field(page, 'S1 propellant');
   await prop.fill('300000');
@@ -340,15 +363,15 @@ test('Burn and planner: the same keys in the flyby tools', async ({ page }) => {
   await sameKeys(page, side);
 });
 
-/** Pointer down on a field's + until `until` more than it began with. */
+/** Pointer down on a field's + (steps of 1) until `until` more than it began with. */
 async function hold(page: Page, name: string, until: number): Promise<{ box(): Promise<number>; x: number; y: number }> {
   const i = field(page, name), box = async () => Number(await i.inputValue());
-  const was = await box(), b = (await row(page, name).locator('.ui-step-btn.inc').boundingBox())!;
+  const plus = row(page, name).locator('.ui-step-btn.inc'), was = await box(), b = (await plus.boundingBox())!;
   const x = b.x + b.width / 2, y = b.y + b.height / 2;
   await page.mouse.move(x, y);
   await page.mouse.down();
-  // (A step takes a CI runner, which draws in software, a second or more.)
-  await expect.poll(box, { timeout: 30_000 }).toBeGreaterThanOrEqual(was + until);
+  await repeats(plus, until);
+  expect(await box()).toBeGreaterThanOrEqual(was + until);
   return { box, x, y };
 }
 /** Nothing holds it any more: the number stays for as long as many repeats take. */
@@ -357,6 +380,38 @@ async function rests(page: Page, box: () => Promise<number>): Promise<void> {
   await page.waitForTimeout(2500);
   expect(await box()).toBe(v);
 }
+
+test('a button held twice, or a name dragged twice, is two steps to undo once the idle window is over (#250)', async ({ page }) => {
+  await fresh(page);
+  await openWindow(page, 'launch');
+  const name = 'Parking orbit', i = field(page, name);
+  const twice = async (once: () => Promise<void>) => {
+    const values = [await i.inputValue()], n = await undos(page);
+    for (let k = 0; k < 2; k++) {
+      await once();
+      values.push(await i.inputValue());
+    }
+    expect(new Set(values).size, 'each of them changed it').toBe(3);
+    expect(await undos(page)).toBe(n + 2);
+    await undo(page);
+    await expect(i).toHaveValue(values[1]);
+    await undo(page);
+    await expect(i).toHaveValue(values[0]);
+  };
+  await idleWindow(page, -1); // as if longer than the idle time between any two edits
+  await twice(async () => {
+    await hold(page, name, 3);
+    await page.mouse.up();
+    await page.mouse.move(5, 500);
+  });
+  await twice(async () => {
+    const b = (await row(page, name).locator('.ui-step-label').boundingBox())!;
+    await page.mouse.move(b.x + 5, b.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 41, b.y + 8, { steps: 6 });
+    await page.mouse.up();
+  });
+});
 
 test('a button held goes on when its step moves it away from under the pointer (#304), and ends when it is let go there', async ({ page }) => {
   test.setTimeout(120_000);
@@ -371,8 +426,7 @@ test('a button held goes on when its step moves it away from under the pointer (
   expect(await page.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest('.ui-step-btn.inc'), [x, y]), 'the pointer is not on it any more').toBe(false);
   // A hand is never quite still.
   await page.mouse.move(x + 1, y + 1);
-  const v = await box();
-  await expect.poll(box, { timeout: 30_000 }).toBeGreaterThan(v);
+  await repeats(plus, 1);
   await page.mouse.up();
   await rests(page, box);
   expect(await undos(page)).toBe(n + 1);

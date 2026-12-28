@@ -5,6 +5,7 @@
  */
 import { expect, test, type Page } from './test';
 import { settled } from './flight';
+import { holdResults, installHold, releaseResults } from './hold-results';
 
 const BASE = 'http://localhost:4173';
 const BURNS = [[4000, 1500], [40_000, 1500]] as const;
@@ -59,6 +60,7 @@ const landed = (page: Page) => page.waitForFunction(() => {
 }, null, { timeout: 60_000 });
 
 async function open(page: Page): Promise<void> {
+  await installHold(page);
   await page.goto(`${BASE}/`);
   await page.evaluate(() => localStorage.clear());
   await page.goto(`${BASE}/`);
@@ -91,6 +93,8 @@ for (const [i, what] of [[1, 'path'], [0, 'path'], [1, 'nodes'], [0, 'nodes']] a
     for (const k of ['nodes', 'markers', 'marks', 'picked', 'arcs'] as const) expect(before[k].filter((y) => y > cut - 1).length, k).toBeGreaterThan(0);
 
     await hold(page, what);
+    // (On a slow machine the edited plan's replay can be here before the next frame, with its own events past the burn.)
+    await holdResults(page);
     const now = await removeBurn(page, i);
     expect(now.pending).toBe(true);
     if (what === 'path') {
@@ -104,10 +108,12 @@ for (const [i, what] of [[1, 'path'], [0, 'path'], [1, 'nodes'], [0, 'nodes']] a
       expect(now.hash).not.toBe(before.hash);
     }
     // And no different when the edited plan's replay has come.
+    await releaseResults(page);
     await landed(page);
     const later = await shown(page);
     if (what === 'path') expectNothingPast({ ...later, markers: [], marks: [] }, cut); // the new flight's events are marked before its line is drawn
     expect(later.nodes.filter((y) => y > cut)).toEqual([]);
+    expect(later.markers.filter((y) => y > cut && before.markers.includes(y))).toEqual([]); // none of the old flight's
 
     await hold(page, null);
     await settled(page);
