@@ -17,6 +17,12 @@ async function settled(page: Page): Promise<void> {
   }, null, { timeout: 120_000 });
 }
 
+/**
+ * Steps join one undo step while they come within history.ts's idle window. How long the browser takes between two of
+ * them must not decide a test: the window is endless here, and `seal` ends a run as its passing would.
+ */
+const idleWindow = (page: Page, ms: number) => page.evaluate((v) => { (window as any).sendit.editor.history.windowMs = v; }, ms);
+
 async function fresh(page: Page, mission = 'sandbox'): Promise<void> {
   await page.goto(`${BASE}/`);
   await page.evaluate(() => localStorage.clear());
@@ -24,6 +30,7 @@ async function fresh(page: Page, mission = 'sandbox'): Promise<void> {
   await settled(page);
   await page.evaluate((m) => (window as any).sendit.editor.selectMission(m), mission);
   await settled(page);
+  await idleWindow(page, 1e9);
 }
 
 /** By how its accessible name begins; the one on screen (the planner's tabs share some). */
@@ -111,6 +118,7 @@ async function sameKeys(page: Page, c: Case): Promise<void> {
   });
   await type(i, String(base));
   if (!c.compact) {
+    await idleWindow(page, -1); // (a button held and a name dragged are one step however slow)
     await steps(1, 'a held button', async () => {
       await row(page, c.name).locator('.ui-step-btn.inc').hover();
       await page.mouse.down();
@@ -126,6 +134,7 @@ async function sameKeys(page: Page, c: Case): Promise<void> {
       await page.mouse.up();
       await check(base + 3 * c.step, 'dragged');
     });
+    await idleWindow(page, 1e9);
     await type(i, String(base));
   }
   // Junk says so and changes nothing; Escape takes it back.
