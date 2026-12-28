@@ -108,7 +108,7 @@ test.describe('desktop', () => {
     await field.fill('200');
     await field.press('Enter');
     expect(await az(page)).toBe(120);
-    await expect(field).toHaveValue('120');
+    await expect(field).toHaveValue('120.0');
   });
 });
 

@@ -25,6 +25,7 @@ export const MOUSE: Rows = [
   ['Drag the timeline’s end', 'Makes the flight shorter; held past the edge, longer. Click it to set the flight length exactly'],
   ['A Δv in the Burn window', 'Drag its name sideways to tune it. − and + go by the step you choose (Fine, Medium, Coarse), with Shift by the largest and with Alt by the smallest. The arrow keys and the wheel do the same in the field you are typing in'],
   ['A time, a date or a length of time', 'Click the part to change (day, hour, minute…): − and +, Arrow Up / Down, the wheel and dragging its name sideways step that part, with Shift by ten. Arrow Left / Right go to the next part. Or type: over that part, or select all for a whole time. The calendar button picks a day and keeps the time of day; a click on MET, UTC or TDB switches every time in the app. In a length of time a number alone is days (“3.5”); “2d 4h” works too'],
+  ['A number with a unit', 'Works like a time: click a digit, and −, +, Arrow Up / Down, the wheel and dragging its name sideways step that digit, with Shift by ten and with Alt by a tenth. Arrow Left / Right go to the next digit. Tab, or a click on its name or beside the digits, marks the whole number: type another, with or without its unit'],
   ['Wheel over a planner plot', 'Scrolls the planner; with Ctrl or ⌘ held, or a pinch, it zooms the plot about the pointer'],
   ['Drag on a planner plot', 'Zooms to a box; on the dot it moves the dot; with Ctrl (⌘ on a Mac) or Shift held it moves the plot along'],
 ];

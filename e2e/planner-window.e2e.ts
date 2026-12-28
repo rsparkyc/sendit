@@ -114,7 +114,7 @@ test('the map stays live: orbit, zoom, a gizmo drag, play and shortcuts with the
   await page.keyboard.press('Space');
   await expect.poll(paused).toBe(true);
   await pl.locator('select[title="The pass to aim for"]').selectOption('other');
-  const alt = pl.locator('.pl-course input[title="Closest-approach altitude, km"]');
+  const alt = pl.locator('.pl-course input[aria-label="Closest-approach altitude, km"]');
   await alt.click();
   await page.keyboard.press('Space');
   await page.keyboard.press('Delete');
@@ -172,7 +172,7 @@ test('Escape: gives up a zoom box, leaves a field, clears a selection on the map
   // In a field: the field first, then the window.
   await pl.getByRole('tab', { name: 'Correct course' }).click();
   await pl.locator('select[title="The pass to aim for"]').selectOption('other');
-  await pl.locator('.pl-course input[title="Closest-approach altitude, km"]').click();
+  await pl.locator('.pl-course input[aria-label="Closest-approach altitude, km"]').click();
   await page.keyboard.press('Escape');
   await expect(pl).toBeVisible();
   await page.keyboard.press('Escape');

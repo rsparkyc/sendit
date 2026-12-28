@@ -1,6 +1,6 @@
 /**
  * How much one step of a stepper row (tuner.ts) is: the choice every row shares, the modifier keys over it, and what a sideways drag or a
- * mouse wheel makes of its pixels. Pure: no DOM.
+ * mouse wheel makes of its pixels; and where a step stops. Pure: no DOM.
  */
 
 /** Which of a value's three step sizes: 0 fine, 1 medium, 2 coarse. */
@@ -47,4 +47,16 @@ export class WheelSteps {
     this.acc -= steps * NOTCH_PX;
     return steps + 0;
   }
+}
+
+/** The least and the most a value can be. */
+export type Limits = readonly [number, number];
+
+/**
+ * Where a value set to t from `was` ends up, and which limit it stopped at, if it did. `dir`: the way of a step, 0:
+ * set outright. A step of a value that is past a limit already (an old plan's) never takes it the other way.
+ */
+export function limitTo(t: number, was: number, dir: number, [least, most]: Limits): { t: number; stopped: 'least' | 'most' | null } {
+  const to = Math.max(least, Math.min(most, t));
+  return { t: (to - was) * dir < 0 ? was : to, stopped: to === t ? null : t < least ? 'least' : 'most' };
 }

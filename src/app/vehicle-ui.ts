@@ -22,10 +22,10 @@ import { foldNote } from './planner-widgets';
 import { bestEstimate } from './ahead';
 import { flightOver, progressKey } from './flight';
 import { el, esc, section, setText } from './dom';
-import { parseDecimal } from './decimal';
+import { aboveZero, NumberField } from './number-field';
 import type { UiContext } from './editor-ui';
 import { stageChip } from './palette';
-import { PARKING_BAND, VEHICLES, azimuthAllowed, catalogStages, findSite, launchPlane, launchSite, planAscent, planErrors, vehicleStages, type AscentResult, type MissionPlan, type Spacecraft } from './mission-layer';
+import { LIMITS, PARKING_BAND, VEHICLES, azimuthAllowed, catalogStages, findSite, launchPlane, launchSite, planAscent, planErrors, vehicleStages, type AscentResult, type MissionPlan, type Spacecraft } from './mission-layer';
 import { launchOf, missionById, withLaunch, withLaunchRule } from './missions';
 import { BODY_DATA } from './physics';
 import { clampToIntervals, corridorIntervals, corridorLabel } from './launch-limits';
@@ -43,16 +43,18 @@ const fmtKn = (n: number) => `${(n / 1000).toLocaleString('en-US', { maximumFrac
 /** Chart and ascent timings for the report and the tests. */
 export const ascentMetrics = { altChartMs: NaN, azChartMs: NaN, firstPointMs: NaN, pointMs: [] as number[], feedbackMs: NaN };
 
-function numField(title: string, value: number, onCommit: (v: number) => void, cls = ''): HTMLInputElement {
-  const i = el('input', { type: 'text', title, className: `num ${cls}`, inputMode: 'decimal', enterKeyHint: 'done', spellcheck: false, autocomplete: 'off', value: String(value) });
-  i.setAttribute('aria-label', title);
-  const commit = () => {
-    const v = parseDecimal(i.value);
-    if (i.value.trim() !== '' && Number.isFinite(v) && v > 0) onCommit(v);
+/** An engine's thrust and specific impulse, for the tables of them. `set`: with the key that makes the steps of one value one step to undo. */
+export function engineFields(thrustName: string, ispName: string, gesture: (open: boolean) => void, set: (patch: { thrust: number } | { isp: number }, key: string | null) => void): { thrust: NumberField; isp: NumberField } {
+  return {
+    thrust: new NumberField({
+      label: '', name: thrustName, unit: 'kN', digits: [0, 3], step: 0, compact: true, gesture,
+      limits: () => [-Infinity, LIMITS.maxThrust / 1000], refuse: aboveZero('kN'), set: (v, dir) => set({ thrust: v * 1000 }, dir ? 'thrust' : null),
+    }),
+    isp: new NumberField({
+      label: '', name: ispName, unit: 's', digits: [0, 2], step: 0, compact: true, gesture,
+      limits: () => [-Infinity, LIMITS.maxIsp], refuse: aboveZero('s'), set: (v, dir) => set({ isp: v }, dir ? 'isp' : null),
+    }),
   };
-  i.addEventListener('change', commit);
-  i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { commit(); i.blur(); } });
-  return i;
 }
 
 const DEFAULT_STAGE: Spacecraft = { wetMass: 30000, dryMass: 3000, engines: [{ thrust: 300e3, isp: 340 }] };
@@ -67,7 +69,9 @@ export class VehiclePanel {
   private readonly stack = el('div', { className: 'stack' });
   private readonly totals = el('div', { className: 'stack-totals' });
   private readonly errs = el('div', { className: 'error' });
+  /** The cards as they were built for `key`, by stage; the numbers in them are updated in place. */
   private key = '';
+  private cards: { root: HTMLElement; update(): void }[] = [];
   /** The last finished replay's result, shown (dimmed) while a new one is pending so the panel keeps its height. */
   private lastResult: { stages: number; result: NonNullable<AppState['replay']>['result'] } | null = null;
 
@@ -94,10 +98,10 @@ export class VehiclePanel {
     return this.ctx.store.get().plan;
   }
 
-  private setLower(f: (lower: Spacecraft[]) => Spacecraft[]): void {
+  private setLower(f: (lower: Spacecraft[]) => Spacecraft[], key: string | null = null): void {
     const lower = (this.plan().lowerStages ?? []).map((x) => ({ ...x, engines: x.engines.map((e) => ({ ...e })) }));
     const next = f(lower);
-    this.ctx.editor.setStages(next.length ? next : null);
+    this.ctx.editor.setStages(next.length ? next : null, key);
   }
 
   private render(s: AppState): void {
@@ -131,12 +135,13 @@ export class VehiclePanel {
       (ok ? `<div class="kv"><span>Ascent needs</span><b>${fmtDv(ok.deltaV)} · reaches orbit on ${esc(rows[ok.upperStage]?.tag ?? '')}</b></div>` : a && !a.ok ? `<div class="kv bad"><span>Ascent</span><b>cannot reach orbit</b></div>` : '') +
       (r ? `<div class="kv"><span>${projected ? 'Projected' : 'Flown (replay)'}</span><b>ascent ${fmtDv(r.ascent?.deltaV ?? 0)} + flight ${fmtDv(r.deltaV)} = ${fmtDv(r.totalDeltaV)}</b></div>` : '');
     // Stack, top (spacecraft) first in the DOM, so it reads as a rocket: stage 1 at the bottom.
-    const k = JSON.stringify([locked, plan.lowerStages, plan.spacecraft, distanceMode()]);
-    const focused = this.stack.contains(document.activeElement);
-    if (k !== this.key && !focused) {
+    const k = JSON.stringify([locked, rows.map((row) => [row.tag, row.name, row.isSpacecraft, vehicleStages(plan)[row.index].engines.length])]);
+    if (k !== this.key) {
       this.key = k;
-      this.stack.replaceChildren(...rows.slice().reverse().map((row) => this.stageCard(row.index, rows, locked)));
+      this.cards = rows.map((row) => this.stageCard(row.index, rows, locked));
+      this.stack.replaceChildren(...this.cards.map((c) => c.root).reverse());
     }
+    for (const c of this.cards) c.update();
     // Live figures in each card.
     for (const row of rows) {
       const card = this.stack.querySelector(`[data-stage="${row.index}"] .stage-live`);
@@ -155,38 +160,59 @@ export class VehiclePanel {
     setText(this.errs, errs.join('\n'));
   }
 
-  private stageCard(k: number, rows: ReturnType<typeof stageRows>, locked: boolean): HTMLElement {
+  private stageCard(k: number, rows: ReturnType<typeof stageRows>, locked: boolean): { root: HTMLElement; update(): void } {
     const row = rows[k];
     const n = rows.length;
     const head = el('div', { className: 'stage-head' },
       stageChip(row.index, row.isSpacecraft, row.tag),
       el('b', { className: 'stage-name', textContent: row.name }));
     const figs = el('div', { className: 'stage-figs' });
-    figs.innerHTML =
-      `<span>dry ${fmtKg(row.dryMass)}</span><span>propellant ${fmtKg(row.propellant)}</span>` +
-      `<span>${fmtKn(row.thrust)} · Isp ${row.isp.toFixed(0)} s</span>` +
-      `<span title="Vacuum thrust over the stack's weight at this stage's ignition (Earth g)">T/W ${row.twr.toFixed(2)}</span>` +
-      `<span title="Ideal delta-v of the full stage with everything above it as payload">Δv ${fmtDv(row.deltaV)}</span>`;
+    const showFigs = () => {
+      const now = stageRows(this.plan())[k];
+      figs.innerHTML =
+        `<span>dry ${fmtKg(now.dryMass)}</span><span>propellant ${fmtKg(now.propellant)}</span>` +
+        `<span>${fmtKn(now.thrust)} · Isp ${now.isp.toFixed(0)} s</span>` +
+        `<span title="Vacuum thrust over the stack's weight at this stage's ignition (Earth g)">T/W ${now.twr.toFixed(2)}</span>` +
+        `<span title="Ideal delta-v of the full stage with everything above it as payload">Δv ${fmtDv(now.deltaV)}</span>`;
+    };
     const card = el('div', { className: `stage-card${row.isSpacecraft ? ' sc' : ''}`, dataset: { stage: String(k) } }, head, figs, el('div', { className: 'stage-live' }));
     if (locked || row.isSpacecraft) {
       if (row.isSpacecraft && !locked) card.append(el('div', { className: 'hint', textContent: 'Edit the spacecraft under Spacecraft, below.' }));
-      return card;
+      return { root: card, update: showFigs };
     }
     // Sandbox editor for a lower stage.
-    const set = (patch: Partial<Spacecraft>) => this.setLower((l) => { l[k] = { ...l[k], ...patch }; return l; });
-    const st = this.plan().lowerStages![k];
-    const prop = numField(`${row.tag} propellant, kg`, st.wetMass - st.dryMass, (v) => set({ wetMass: st.dryMass + v }));
-    const dry = numField(`${row.tag} dry mass, kg`, st.dryMass, (v) => set({ dryMass: v, wetMass: v + (st.wetMass - st.dryMass) }));
-    const eng = el('div', { className: 'stage-engines' });
-    st.engines.forEach((e, ei) => {
-      const setE = (patch: Partial<{ thrust: number; isp: number }>) => set({ engines: st.engines.map((x, j) => (j === ei ? { ...x, ...patch } : x)) });
-      const del = el('button', { className: 'btn small', type: 'button', textContent: '×', title: 'Remove engine', disabled: st.engines.length < 2 });
-      del.setAttribute('aria-label', `Remove engine E${ei + 1} of ${row.tag}`);
-      del.onclick = () => set({ engines: st.engines.filter((_, j) => j !== ei) });
-      eng.append(el('div', { className: 'engine' }, el('span', { textContent: `E${ei + 1}` }),
-        numField(`${row.tag} engine E${ei + 1} vacuum thrust, kN`, e.thrust / 1000, (v) => setE({ thrust: v * 1000 })), el('small', { textContent: 'kN' }),
-        numField(`${row.tag} engine E${ei + 1} vacuum Isp, s`, e.isp, (v) => setE({ isp: v })), el('small', { textContent: 's' }), del));
+    const stage = () => this.plan().lowerStages![k];
+    const set = (patch: Partial<Spacecraft>, key: string | null = null) => this.setLower((l) => { l[k] = { ...l[k], ...patch }; return l; }, key && `stage:${k}:${key}`);
+    const gesture = (open: boolean) => this.ctx.editor.gesture(open);
+    const propellant = () => stage().wetMass - stage().dryMass;
+    const mass = { unit: 'kg', digits: [0, 3], step: 2, compact: true, gesture, refuse: aboveZero('kg') } as const;
+    const prop = new NumberField({
+      ...mass, label: '', name: `${row.tag} propellant, kg`,
+      limits: () => [-Infinity, LIMITS.maxMass - stage().dryMass], set: (v, dir) => set({ wetMass: stage().dryMass + v }, dir ? 'prop' : null),
     });
+    const dry = new NumberField({
+      ...mass, label: '', name: `${row.tag} dry mass, kg`,
+      limits: () => [-Infinity, LIMITS.maxMass - propellant()], set: (v, dir) => set({ dryMass: v, wetMass: v + propellant() }, dir ? 'dry' : null),
+    });
+    const eng = el('div', { className: 'stage-engines' });
+    const engines = stage().engines.map((_, ei) => {
+      const f = engineFields(`${row.tag} engine E${ei + 1} vacuum thrust, kN`, `${row.tag} engine E${ei + 1} vacuum Isp, s`, gesture,
+        (patch, key) => set({ engines: stage().engines.map((x, j) => (j === ei ? { ...x, ...patch } : x)) }, key && `${key}:${ei}`));
+      const del = el('button', { className: 'btn small', type: 'button', textContent: '×', title: 'Remove engine', disabled: stage().engines.length < 2 });
+      del.setAttribute('aria-label', `Remove engine E${ei + 1} of ${row.tag}`);
+      del.onclick = () => set({ engines: stage().engines.filter((_, j) => j !== ei) });
+      eng.append(el('div', { className: 'engine' }, el('span', { textContent: `E${ei + 1}` }), f.thrust.root, f.isp.root, del));
+      return f;
+    });
+    const update = () => {
+      showFigs();
+      prop.setValue(propellant());
+      dry.setValue(stage().dryMass);
+      stage().engines.forEach((e, i) => {
+        engines[i].thrust.setValue(e.thrust / 1000);
+        engines[i].isp.setValue(e.isp);
+      });
+    };
     const b = (t: string, label: string, f: () => void, disabled = false) => {
       const x = el('button', { className: 'btn small', type: 'button', textContent: t, disabled });
       x.setAttribute('aria-label', label);
@@ -195,18 +221,21 @@ export class VehiclePanel {
     };
     const L = n - 1;
     card.append(
-      el('div', { className: 'row wrap stage-fields' }, el('label', { className: 'frow' }, el('span', { textContent: 'Prop kg' }), prop), el('label', { className: 'frow' }, el('span', { textContent: 'Dry kg' }), dry)),
+      el('div', { className: 'row wrap stage-fields' }, el('label', { className: 'frow' }, el('span', { textContent: 'Propellant' }), prop.root), el('label', { className: 'frow' }, el('span', { textContent: 'Dry' }), dry.root)),
       eng,
       el('div', { className: 'row wrap' },
-        b('+ Engine', `Add an engine to ${row.tag}`, () => set({ engines: [...st.engines, { thrust: 100e3, isp: 300 }] }), st.engines.length >= 8),
+        b('+ Engine', `Add an engine to ${row.tag}`, () => set({ engines: [...stage().engines, { thrust: 100e3, isp: 300 }] }), stage().engines.length >= 8),
         b('▲ Up', `Move ${row.tag} up the stack`, () => this.setLower((l) => { [l[k], l[k + 1]] = [l[k + 1], l[k]]; return l; }), k >= L - 1),
         b('▼ Down', `Move ${row.tag} down the stack`, () => this.setLower((l) => { [l[k], l[k - 1]] = [l[k - 1], l[k]]; return l; }), k === 0),
         b('Remove', `Remove ${row.tag}`, () => this.setLower((l) => l.filter((_, j) => j !== k)))));
-    return card;
+    return { root: card, update };
   }
 }
 
 // ---------------------------------------------------------------------------
+
+/** Edits closer together than this are one run, ms. */
+const SWEEP_REST_MS = 200;
 
 interface Series { xs: number[]; pts: (FromAscent & { type: 'point' } | null)[]; id: number; t0: number }
 
@@ -222,6 +251,8 @@ export class LaunchFeedback {
   private nextId = 1;
   private readonly series: Record<'alt' | 'az', Series> = { alt: { xs: [], pts: [], id: 0, t0: 0 }, az: { xs: [], pts: [], id: 0, t0: 0 } };
   private jobKey: Record<'alt' | 'az', string> = { alt: '', az: '' };
+  private sweepTimer: ReturnType<typeof setTimeout> | undefined;
+  private updatedAt = -Infinity;
   /** A chart drag in progress: the value it shows until release. */
   private dragging: { kind: 'alt' | 'az'; x: number } | null = null;
 
@@ -298,7 +329,18 @@ export class LaunchFeedback {
     const a = planAscent(plan, BODY_DATA);
     ascentMetrics.feedbackMs = performance.now() - t0;
     this.renderSummary(plan, a);
-    // Chart sweeps (worker).
+    // The charts wait for the end of a run of edits (a held step button): each would start both sweeps over.
+    clearTimeout(this.sweepTimer);
+    const run = t0 - this.updatedAt < SWEEP_REST_MS;
+    this.updatedAt = t0;
+    if (run && !this.dragging) this.sweepTimer = setTimeout(() => this.sweep(plan, site), SWEEP_REST_MS);
+    else this.sweep(plan, site);
+    this.draw('alt');
+    this.draw('az');
+  }
+
+  /** Chart sweeps (worker). */
+  private sweep(plan: MissionPlan, site: ReturnType<typeof launchSite>): void {
     const [lo, hi] = this.band();
     const n = 25;
     // While a chart is dragged the other chart keeps its curve (resampled on release): the worker would
@@ -307,8 +349,6 @@ export class LaunchFeedback {
     const [a0, a1] = this.azRange(site);
     const m = 37;
     if (this.dragging?.kind !== 'alt') this.request('az', plan, Array.from({ length: m }, (_, i) => Math.round((a0 + ((a1 - a0) * i) / (m - 1)) * 100) / 100));
-    this.draw('alt');
-    this.draw('az');
   }
 
   /** Azimuths drawn: the corridor with a margin on each side (unwrapped, deg). */

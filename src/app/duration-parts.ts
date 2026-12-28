@@ -47,18 +47,6 @@ export function readDuration(text: string): number | null {
   return t !== null && Number.isFinite(t) && t > 0 ? t : null;
 }
 
-/** The least and the most a length can be, s. */
-export type DurationLimits = readonly [number, number];
-
-/**
- * Where a length set to t from `was` ends up, and which limit it stopped at, if it did. `dir`: the way of a step, 0:
- * set outright. A step of a length that is past a limit already (an old plan's) never takes it the other way.
- */
-export function limitDuration(t: number, was: number, dir: number, [least, most]: DurationLimits): { t: number; stopped: 'least' | 'most' | null } {
-  const to = Math.max(least, Math.min(most, t));
-  return { t: (to - was) * dir < 0 ? was : to, stopped: to === t ? null : t < least ? 'least' : 'most' };
-}
-
 /** A length in words, for a limit: "12 days", "1 day 6 h", "1 min". */
 export function durationWords(t: number): string {
   const n = Math.round(t / 60);

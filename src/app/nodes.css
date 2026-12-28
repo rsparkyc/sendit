@@ -55,8 +55,8 @@
 
 /* "Aim for a flyby…" (aim-tool.ts), opened under the actions. Its result boxes and progress bar are planner.css's. */
 .aim-tool { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); margin: 2px 0; padding: var(--sp-1) var(--sp-2) 0; background: var(--surface-1); border-radius: var(--radius); }
-.aim-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: var(--sp-1) var(--sp-2); }
-.aim-form :is(.ui-input, .ui-btn) { min-height: 24px; padding-block: 1px; }
+.aim-form { --ctl-h: 24px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: var(--sp-1) var(--sp-2); }
+.aim-form :is(.ui-input, .ui-btn) { padding-block: 1px; }
 .aim-tool .pl-progress { padding: 0; background: none; border: 0; }
 .aim-tool .hint { font-size: var(--fs-small); line-height: 1.4; color: var(--text-2); }
 .aim-tool .bad { color: var(--bad); }

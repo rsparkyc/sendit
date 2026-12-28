@@ -156,7 +156,7 @@
 .ui-time > .ui-step-amount { width: 42px; }
 /* Made narrow, the value goes before the size of its step (which the buttons still say). */
 :is(.start, .time) > .sec-body { container-type: inline-size; }
-@container (max-width: 325px) { .ui-time:not([data-precision="day"], .ui-duration) > .ui-step-amount { display: none; } }
+@container (max-width: 325px) { .ui-time:not([data-precision="day"], .ui-duration, .ui-number) > .ui-step-amount { display: none; } }
 .ui-time-box { flex: 1; min-width: 0; min-height: 22px; display: flex; align-items: center; background: var(--field); border: 1px solid var(--edge); border-radius: var(--radius); }
 .ui-time-box:focus-within { border-color: var(--edge-strong); }
 .ui-time-box:has([aria-invalid="true"]) { border-color: var(--bad); }
@@ -171,20 +171,34 @@ button.ui-time-clock:focus-visible { outline: 2px solid var(--text); }
 .ui-step[inert] > .ui-time-cal { display: none; }
 [inert] button.ui-time-clock { text-decoration: none; }
 .ui-step[inert] > .ui-time-box { background: none; border-color: transparent; }
-/* Why a time was not taken: over what is below it, so that nothing moves. */
-.ui-time-said { position: absolute; z-index: 4; top: calc(100% + 2px); left: 0; right: 0; padding: 4px var(--sp-2); font-size: var(--fs-small); line-height: 1.4; color: var(--text); background: rgb(var(--win-rgb)); border: 1px solid var(--bad); border-radius: var(--radius); }
-.ui-time-said:empty { display: none; }
+/* Why a value was not taken: over what is below it, so that nothing moves. */
+:is(.ui-time-said, .ui-number-said) { position: absolute; z-index: 4; top: calc(100% + 2px); left: 0; right: 0; padding: 4px var(--sp-2); font-size: var(--fs-small); line-height: 1.4; color: var(--text); background: rgb(var(--win-rgb)); border: 1px solid var(--bad); border-radius: var(--radius); }
+:is(.ui-time-said, .ui-number-said):empty { display: none; }
 /* A length of time (duration-field.ts): the same row, without a clock and a calendar. */
 .ui-duration .ui-input { padding-inline: 4px; }
 /* Its value stands under those of the rows around it (style.css .frow: 82 px and a gap of 6). */
 .ui-duration > .ui-step-label { flex-basis: 86px; }
 .ui-duration[hidden] { display: none; }
+/* A number with its unit (number-field.ts): the same row; or, compact, its box alone. */
+.ui-number > .ui-step-label { flex-basis: 86px; }
+.ui-number > .ui-step-amount { width: auto; min-width: 42px; }
+.ui-unit { flex: none; padding: 0 5px 0 1px; font: var(--fs-small) system-ui, sans-serif; color: var(--text-2); }
+.ui-unit.tight { padding-left: 0; }
+.ui-number .ui-input { padding-inline: 4px 1px; }
+/* (− and + stand under those of the time above, which has a calendar after them.) */
+:is(.launch-box, .orbit-box) > .ui-number { padding-right: 24px; }
+/* (What it says is as wide as the row or the form it stands in, which is placed for it.) */
+.ui-number.compact { position: static; flex: 1; min-width: 0; min-height: 0; background: none; }
+.pl-field > .ui-number .ui-time-box { min-height: var(--ctl-h); }
+:is(.engine, .stage-fields, .pl-refine, .pl-pair, .aim-form) { position: relative; }
 /* A popover (popover.ts), in the page's top layer. */
 .ui-pop { position: fixed; inset: auto; margin: 0; padding: var(--sp-2) var(--sp-3); box-sizing: border-box; color: var(--text); background: rgb(var(--win-rgb)); border: 1px solid var(--edge-strong); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45); font: var(--fs-text) system-ui, sans-serif; overflow: visible; }
 /* The flight's length (flight-end.ts): its jumps are right under it, so what it says goes above. */
 .flight-length { width: 316px; }
 .flight-length > .ui-duration > .ui-step-label { flex-basis: 52px; }
 .flight-length > .dur-row { display: flex; gap: 4px; margin-top: 4px; padding-left: 54px; }
+/* These stand at the bottom of their window. */
+.pl-refine .ui-number-said { top: auto; bottom: calc(100% + 2px); }
 .flight-length .ui-time-said { top: auto; bottom: calc(100% + 2px); }
 .flight-length-note { margin-top: var(--sp-2); font-size: var(--fs-small); line-height: 1.4; color: var(--text-2); }
 .flight-length-note.early { color: var(--text); border-left: 2px solid #ff4d4d; padding-left: 6px; }

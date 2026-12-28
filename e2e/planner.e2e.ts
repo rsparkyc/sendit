@@ -189,7 +189,7 @@ async function transferFlow(page: Page, arrival: string, dates: [string, string,
     await pl.getByRole('button', { name: 'Insert departure burn' }).click();
     await expect(pl.locator('.pl-use .pl-result')).toContainText('Inserted burn', { timeout: 60_000 });
   });
-  await pl.locator('input[title="Closest-approach altitude, km"]').first().fill(String(altKm));
+  await pl.locator('input[aria-label="Closest-approach altitude, km"]').first().fill(String(altKm));
   await timed('refine (corrector + replay in worker)', log, async () => {
     await pl.getByRole('button', { name: 'Refine' }).click();
     await page.waitForFunction(() => document.querySelector('.pl-use .pl-result')?.getAttribute('data-ok') !== null, null, { timeout: 120_000 });
@@ -243,7 +243,7 @@ test('aim for a flyby from the nodes panel, the planner closed: a lunar transfer
   await expect(tool).toBeHidden();
   await page.getByRole('button', { name: 'Aim for a flyby…' }).click();
   await tool.locator('select[title="Flyby body"]').selectOption('moon');
-  await tool.locator('input[title="Closest-approach altitude, km"]').fill('300');
+  await tool.locator('input[aria-label="Closest-approach altitude, km"]').fill('300');
   const t0 = Date.now();
   await tool.getByRole('button', { name: 'Aim this burn' }).click();
   await page.waitForFunction(() => document.querySelector('.aim-tool .pl-result')?.getAttribute('data-ok') !== null, null, { timeout: 120_000 });
@@ -959,7 +959,7 @@ test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns'
   await pl.getByRole('button', { name: 'Insert departure burn' }).click();
   await expect(pl.locator('.pl-use .pl-result')).toContainText('Inserted burn', { timeout: 60_000 });
   // 3. Refine to Venus at 5,800 km on the chain's side toward Mercury.
-  await pl.locator('.pl-use input[title="Closest-approach altitude, km"]').fill('5800');
+  await pl.locator('.pl-use input[aria-label="Closest-approach altitude, km"]').fill('5800');
   const side = pl.locator('.pl-use select[title="Pass side"]');
   const label = (await side.locator('option', { hasText: 'toward Mercury' }).textContent())!;
   const theta = Number(/([\d.]+)°/.exec(label)![1]);
@@ -996,7 +996,7 @@ test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns'
   await tf.click();
   const tool = page.locator('.aim-tool');
   await tool.locator('select[title="Flyby body"]').selectOption('mercury');
-  await tool.locator('input[title="Closest-approach altitude, km"]').fill('1000');
+  await tool.locator('input[aria-label="Closest-approach altitude, km"]').fill('1000');
   // The chain's pass sides are offered here too.
   await expect(tool.locator('select[title="Pass side"] option', { hasText: 'toward Mercury' })).toHaveText(label);
   await tool.locator('select[title="Pass side"]').selectOption('keep');

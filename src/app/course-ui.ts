@@ -70,7 +70,7 @@ export class CoursePane {
   private readonly added = el('div');
   private readonly aimSel = el('select', { className: 'ui-input', title: 'The pass to aim for' });
   private readonly body = el('select', { className: 'ui-input', title: 'Body to pass' });
-  private readonly alt = new FlybyDistance('500', () => this.body.value);
+  private readonly alt = new FlybyDistance(500, () => this.body.value);
   private readonly side = new PassSidePicker();
   private readonly other = el('div', { className: 'pl-pair' });
   private readonly when = el('select', { className: 'ui-input', title: 'When to burn' });
