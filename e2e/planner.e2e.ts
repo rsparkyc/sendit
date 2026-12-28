@@ -1747,21 +1747,17 @@ async function outcomeInView(page: Page, says: RegExp[], shot?: string): Promise
   const ended = pl.locator('.pl-apply-out .pl-outcome');
   for (const t of says) await expect(ended).toContainText(t);
   const [was, style] = [page.viewportSize()!, await pl.getAttribute('style')];
-  for (const [width, height] of [[1440, 950], [1310, 900]]) {
-    for (const large of [false, true]) {
-      await page.setViewportSize({ width, height });
-      await pl.evaluate((e, [on, old, w, h]) => {
-        e.setAttribute('style', old as string);
-        if (on) Object.assign((e as HTMLElement).style, { left: '8px', top: '40px', width: `${(w as number) - 140}px`, height: `${(h as number) - 85}px` });
-      }, [large, style ?? '', width, height] as const);
-      const hidden = () => pl.evaluate((e) => [...e.querySelectorAll('.pl-outcome, .pl-chain-sum, .pl-apply-out ~ .pl-row button')].filter((q) => {
-        const { left, right, top, bottom } = q.getBoundingClientRect();
-        const seen = [[left + 3, top + 3], [right - 3, top + 3], [left + 3, bottom - 3], [right - 3, bottom - 3]].every(([x, y]) => q.contains(document.elementFromPoint(x, y)));
-        return !seen || (q.matches('.pl-outcome') && q.scrollHeight > q.clientHeight + 1);
-      }).map((q) => q.className));
-      await expect.poll(hidden, `${width} × ${height}${large ? ', large' : ''}`).toEqual([]);
-      if (shot) await page.screenshot({ path: `${SHOTS}/${shot}-${width}${large ? '-large' : ''}.png` });
-    }
+  // (As it opens first: the app itself places it anew when the page changes size.)
+  for (const [width, height, large] of [[1440, 950, false], [1310, 900, false], [1310, 900, true], [1440, 950, true]] as const) {
+    await page.setViewportSize({ width, height });
+    if (large) await pl.evaluate((e, [w, h]) => { Object.assign((e as HTMLElement).style, { left: '8px', top: '40px', width: `${w - 140}px`, height: `${h - 85}px` }); }, [width, height] as const);
+    const hidden = () => pl.evaluate((e) => [...e.querySelectorAll('.pl-outcome, .pl-chain-sum, .pl-apply-out ~ .pl-row button')].filter((q) => {
+      const { left, right, top, bottom } = q.getBoundingClientRect();
+      const seen = [[left + 3, top + 3], [right - 3, top + 3], [left + 3, bottom - 3], [right - 3, bottom - 3]].every(([x, y]) => q.contains(document.elementFromPoint(x, y)));
+      return !seen || (q.matches('.pl-outcome') && q.scrollHeight > q.clientHeight + 1);
+    }).map((q) => q.className));
+    await expect.poll(hidden, `${width} × ${height}${large ? ', large' : ''}`).toEqual([]);
+    if (shot) await page.screenshot({ path: `${SHOTS}/${shot}-${width}${large ? '-large' : ''}.png` });
   }
   await page.setViewportSize(was);
   await pl.evaluate((e, old) => e.setAttribute('style', old), style ?? '');

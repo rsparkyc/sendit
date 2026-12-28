@@ -1614,6 +1614,7 @@ export class ChainEditor {
     const same = (job: ChainJob) => this.stillFor(job) && set().every((t, i) => Math.abs(t - was[i]) < 1);
     const wide = Math.min(SEARCH_YEARS.most, Math.max(FARTHER.least, FARTHER.times * this.searchYears));
     const ranges = [this.searchYears, ...(wide > this.searchYears ? [wide] : [])];
+    if (!this.using) this.useStale.clear();
     this.searching = true;
     this.pending = null;
     let job = this.job();
