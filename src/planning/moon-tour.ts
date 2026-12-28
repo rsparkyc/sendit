@@ -42,8 +42,9 @@ export interface TourLeg {
   v1: Vec3;
   /** Radius of the closest approach of the pass it leaves from, m. */
   rp: number;
-  /** Change of speed at the first highest point after the pass, m/s (0: none), and when. */
+  /** Burn at the first highest point after the pass: how much, m/s (negative: against the motion; 0: none), which way when not along it, and when. */
   burn: number;
+  kick: Vec3 | null;
   tBurn: number;
   /** The orbit it ends on. */
   orbit: { rp: number; ra: number };
@@ -77,9 +78,23 @@ export interface TourSettings {
 
 export interface Conic { h: Vec3; a: number; e: number; rp: number; ra: number; n: number; nu: number; way: 1 | -1 }
 
-/** The orbit through a state, with the true anomaly there; null when it is not closed. */
-export function conicOf(s: MoonSystem, r: Vec3, v: Vec3): Conic | null {
+/**
+ * What a speed at r is multiplied by to have the energy of the ellipse the ship is on farther out: the planet's flattening
+ * makes its pull deeper low down, for a loose orbit's energy by a good part of it (at Jupiter a sixth, and days of its period);
+ * the moons, spread out along their orbits, do a little of the same.
+ */
+function plain(s: MoonSystem, r: Vec3, v2: number, back = false): number {
   const rn = norm(r);
+  const up = dot(r, s.z) / rn;
+  let more = ((s.mu * s.j2) / rn ** 3) * (1 - 3 * up * up);
+  for (const m of s.moons) more += (2 * m.mu) / Math.max(rn, m.a);
+  return Math.sqrt(Math.max(0, 1 + (back ? more : -more) / v2));
+}
+
+/** The orbit through a state, with the true anomaly there; null when it is not closed. */
+export function conicOf(s: MoonSystem, r: Vec3, real: Vec3): Conic | null {
+  const rn = norm(r);
+  const v = scale(real, plain(s, r, dot(real, real)));
   const inv = 2 / rn - dot(v, v) / s.mu;
   if (!(inv > 0)) return null;
   const h = cross(r, v);
@@ -107,10 +122,11 @@ function turned(v: Vec3, axis: Vec3, by: number): Vec3 {
 }
 
 /** Coast for dt on a closed orbit, the apsides turned at each closest approach on the way. */
-export function coast(s: MoonSystem, r: Vec3, v: Vec3, dt: number): { r: Vec3; v: Vec3; passes: number } | null {
+function ellipse(s: MoonSystem, r: Vec3, v: Vec3, dt: number): { r: Vec3; v: Vec3; passes: number } | null {
   const c = conicOf(s, r, v);
   if (!c) return null;
-  const q = keplerPropagate(r, v, dt, s.mu);
+  const far = keplerPropagate(r, scale(v, plain(s, r, dot(v, v))), dt, s.mu);
+  const q = { r: far.r, v: scale(far.v, plain(s, far.r, dot(far.v, far.v), true)) };
   const M = meanAt(c.e, c.nu);
   const passes = Math.floor((M + c.n * dt) / TWO_PI) - Math.floor(M / TWO_PI);
   if (!passes || !s.j2) return { ...q, passes };
@@ -122,17 +138,53 @@ export function coast(s: MoonSystem, r: Vec3, v: Vec3, dt: number): { r: Vec3; v
   return { r: turned(turned(q.r, axis, on), s.z, node), v: turned(turned(q.v, axis, on), s.z, node), passes };
 }
 
-/** The leg flown: to its highest point, a change of speed there, and on. */
-function fly(s: MoonSystem, r: Vec3, v: Vec3, dt: number, burn: number): { r: Vec3; v: Vec3; passes: number; tBurn: number } | null {
-  if (!burn) { const q = coast(s, r, v, dt); return q && { ...q, tBurn: NaN }; }
+/** The Sun's tide is put on so many times a revolution. */
+const KICKS = 8;
+
+/** v after the tide at r, t has pulled for dt. */
+function tide(s: MoonSystem, r: Vec3, v: Vec3, t: number, dt: number): Vec3 {
+  const d = s.sun!.at(t);
+  const q: Vec3 = [d[0] - r[0], d[1] - r[1], d[2] - r[2]];
+  const [a, b] = [(s.sun!.mu * dt) / norm(q) ** 3, (s.sun!.mu * dt) / norm(d) ** 3];
+  return [v[0] + a * q[0] - b * d[0], v[1] + a * q[1] - b * d[1], v[2] + a * q[2] - b * d[2]];
+}
+
+/**
+ * Coast from t for dt on a closed orbit. On a large one the tide of the Sun is put on in kicks between ellipses, which gives
+ * where the ship is within minutes after a revolution of months. `low`: the lowest closest approach on the way, m.
+ */
+export function coast(s: MoonSystem, r: Vec3, v: Vec3, t: number, dt: number): { r: Vec3; v: Vec3; passes: number; low: number } | null {
+  const c = conicOf(s, r, v);
+  if (!c) return null;
+  if (c.ra <= s.calm || !(dt > 0)) { const q = ellipse(s, r, v, dt); return q && { ...q, low: q.passes ? c.rp : Infinity }; }
+  const n = Math.max(1, Math.ceil((KICKS * dt * c.n) / TWO_PI));
+  const h = dt / n;
+  let q = { r, v };
+  let passes = 0;
+  let low = Infinity;
+  for (let k = 0; k <= n; k++) {
+    const g = ellipse(s, q.r, q.v, k === 0 || k === n ? h / 2 : h);
+    if (!g) return null;
+    if (g.passes) { passes += g.passes; low = Math.min(low, conicOf(s, g.r, g.v)?.rp ?? 0); }
+    q = k === n ? g : { r: g.r, v: tide(s, g.r, g.v, t + (k + 0.5) * h, h) };
+  }
+  return { r: q.r, v: q.v, passes, low };
+}
+
+/** A velocity after a burn: along it, or a vector. */
+export const pushed = (v: Vec3, burn: number | Vec3): Vec3 => (typeof burn === 'number' ? scale(v, 1 + burn / norm(v)) : [v[0] + burn[0], v[1] + burn[1], v[2] + burn[2]]);
+
+/** The leg flown: to its highest point, a burn there, and on. */
+function fly(s: MoonSystem, r: Vec3, v: Vec3, t: number, dt: number, burn: number | Vec3): { r: Vec3; v: Vec3; passes: number; tBurn: number } | null {
+  if (!burn) { const q = coast(s, r, v, t, dt); return q && q.low >= s.rMin ? { ...q, tBurn: NaN } : null; }
   const c = conicOf(s, r, v);
   if (!c) return null;
   const up = wrap(Math.PI - meanAt(c.e, c.nu)) / c.n;
   if (!(up < dt)) return null;
-  const top = coast(s, r, v, up)!;
-  const on = norm(top.v);
-  const q = coast(s, top.r, scale(top.v, 1 + burn / on), dt - up);
-  return q && { r: q.r, v: q.v, passes: top.passes + q.passes, tBurn: up };
+  const top = coast(s, r, v, t, up);
+  if (!top || top.low < s.rMin) return null;
+  const q = coast(s, top.r, pushed(top.v, burn), t + up, dt - up);
+  return q && q.low >= s.rMin ? { r: q.r, v: q.v, passes: top.passes + q.passes, tBurn: up } : null;
 }
 
 // -- A pass ------------------------------------------------------------------------
@@ -163,8 +215,8 @@ function damped(J: number[][], f: number[]): number[] {
   return [0, 1, 2].map((c) => det(A.map((row, i) => row.map((v, j) => (j === c ? b[i] : v)))) / d);
 }
 
-/** Coasting about the planet from r, v at t for dt; null when it cannot be flown. */
-export type Coaster = (r: Vec3, v: Vec3, t: number, dt: number, burn: number) => { r: Vec3; v: Vec3; tBurn: number } | null;
+/** Coasting about the planet from r, v at t for dt, with a burn at the first highest point: so much along the motion, or a vector (0: none); null when it cannot be flown. */
+export type Coaster = (r: Vec3, v: Vec3, t: number, dt: number, burn: number | Vec3) => { r: Vec3; v: Vec3; tBurn: number } | null;
 
 /**
  * The way of leaving a pass (pump, crank) that meets the center of moon `to` about dt later, with the speed relative to the moon kept.
@@ -268,6 +320,96 @@ export function followLeg(ephem: Ephemeris, s: MoonSystem, f: PassFrame, w: numb
   return closeLeg(ephem, s, f, w, t, to, x, burn, by, tol, 12);
 }
 
+/** The way the ship goes at the highest point of the orbit through a state. */
+export function wayAtTop(s: MoonSystem, r: Vec3, v: Vec3): Vec3 {
+  const h = cross(r, v);
+  const e = cross(v, h).map((x, i) => x / s.mu - r[i] / norm(r)) as Vec3;
+  return unit(cross(e, h));
+}
+
+/** Largest burn at the high point that a leg is closed with, m/s. */
+export const KICK = 120;
+
+/**
+ * A leg closed with the pass and a burn at its highest point together, for a loose orbit. How the pass changes the speed (the
+ * pump) sets when the ship is back: a hundredth of a degree is a day, and free, while days cost hundreds of m/s far out.
+ * The plane is the other way round: one fast pass hardly tilts it, and a few m/s at the high point do. So the pump is let go
+ * where it must, the time too, and the burn, the closest to `base` (the smallest) in any direction, does the rest. The guess can be off by days (`far`).
+ */
+export function kickLeg(ephem: Ephemeris, s: MoonSystem, f: PassFrame, w: number, t: number, to: Moon, guess: { pump: number; crank: number; dt: number }, by: Coaster, tol: number, far = false, start: Vec3 = [0, 0, 0], base: Vec3 = [0, 0, 0]): { pump: number; v0: Vec3; kick: Vec3; dt: number; v1: Vec3; tBurn: number; miss: number } | null {
+  let { pump, dt } = guess;
+  let k: Vec3 = start;
+  const at = (p: number, b: Vec3, d: number) => {
+    const q = d > 0 && p > 0 && p < Math.PI ? by(f.r, leaving(f, w, p, guess.crank), t, d, b) : null;
+    if (!q) return null;
+    const m = relativeState(ephem, s.central, to.index, t + d);
+    return { q, m, u: [q.v[0] - m.v[0], q.v[1] - m.v[1], q.v[2] - m.v[2]] as Vec3, e: [q.r[0] - m.r[0], q.r[1] - m.r[1], q.r[2] - m.r[2]] as Vec3 };
+  };
+  if (far) {
+    // How far ahead of the moon the ship is when it comes by the moon's distance, whenever that is.
+    const c0 = conicOf(s, f.r, leaving(f, w, pump, guess.crank));
+    if (!c0) return null;
+    const M1 = wrap(meanAt(c0.e, c0.nu) + c0.n * dt + Math.PI) - Math.PI;
+    const side = Math.sign(M1) || 1;
+    const ahead = (p: number, d0: number): { gap: number; dt: number } | null => {
+      let d = d0;
+      for (let i = 0; i < 6; i++) {
+        const g = at(p, k, d);
+        const c = g && conicOf(s, g.q.r, g.q.v);
+        const a = g ? norm(g.m.r) : 0;
+        if (!g || !c || !(c.rp < a && c.ra > a)) return null;
+        const nu = side * Math.acos(clamp1(((c.a * (1 - c.e * c.e)) / a - 1) / c.e));
+        // (The nearest one on that side, not a revolution on.)
+        const more = (wrap(meanAt(c.e, nu) - meanAt(c.e, c.nu) + Math.PI) - Math.PI) / c.n;
+        if (Math.abs(more) < 30) return { gap: wrap(longitude(s, g.q.r) - longitude(s, g.m.r) + Math.PI) - Math.PI, dt: d };
+        d += more;
+        if (!(d > 0)) return null;
+      }
+      return null;
+    };
+    let one = ahead(pump, dt);
+    for (let i = 0; one && i < 10 && Math.abs(one.gap) > 2e-3; i++) {
+      const two = ahead(pump + 2e-6, one.dt);
+      if (!two) return null;
+      const slope = (wrap(two.gap - one.gap + Math.PI) - Math.PI) / 2e-6;
+      pump += Math.max(-0.01, Math.min(0.01, -one.gap / slope));
+      one = ahead(pump, one.dt);
+    }
+    if (!one || Math.abs(one.gap) > 0.02) return null;
+    dt = one.dt;
+  }
+  let now = at(pump, k, dt);
+  for (let n = 0; now && n < 9; n++) {
+    const miss = norm(now.e);
+    if (miss <= tol && n) return norm(k) <= KICK ? { pump, v0: leaving(f, w, pump, guess.crank), kick: k, dt, v1: now.q.v, tBurn: now.q.tBurn, miss } : null;
+    const col = (g: ReturnType<typeof at>, h: number) => g && scale([g.e[0] - now!.e[0], g.e[1] - now!.e[1], g.e[2] - now!.e[2]], 1 / h);
+    const P = col(at(pump + 1e-6, k, dt), 1e-6);
+    const J = [0, 1, 2].map((i) => col(at(pump, k.map((x, j) => (j === i ? x + 0.05 : x)) as Vec3, dt), 0.05));
+    if (!P || !J[0] || !J[1] || !J[2]) return null;
+    const W = now.u;
+    // What neither the pump nor the time can bring to nothing.
+    const d = unit(cross(P, W));
+    const g: Vec3 = [dot(J[0], d), dot(J[1], d), dot(J[2], d)];
+    const more = (dot(g, k) - dot(g, base) - dot(now.e, d)) / dot(g, g);
+    const want: Vec3 = [base[0] + more * g[0], base[1] + more * g[1], base[2] + more * g[2]];
+    const dk: Vec3 = [want[0] - k[0], want[1] - k[1], want[2] - k[2]];
+    const cap = Math.min(1, 40 / Math.max(1e-9, norm(dk)));
+    const left = [0, 1, 2].map((i) => -now!.e[i] - cap * (dk[0] * J[0]![i] + dk[1] * J[1]![i] + dk[2] * J[2]![i])) as Vec3;
+    // left = x P + y W, in the plane of the two.
+    const [pp, pw, ww, lp, lw] = [dot(P, P), dot(P, W), dot(W, W), dot(left, P), dot(left, W)];
+    const det = pp * ww - pw * pw;
+    if (!(det > 1e-12 * pp * ww)) return null;
+    const x = (lp * ww - lw * pw) / det;
+    const y = (lw * pp - lp * pw) / det;
+    k = [k[0] + cap * dk[0], k[1] + cap * dk[1], k[2] + cap * dk[2]];
+    if (norm(k) > 3 * KICK) return null;
+    pump += Math.max(-0.01, Math.min(0.01, x));
+    dt += Math.max(-to.period / 10, Math.min(to.period / 10, y));
+    now = at(pump, k, dt);
+  }
+  return null;
+}
+
 // -- The search --------------------------------------------------------------------
 
 interface Node {
@@ -291,11 +433,14 @@ const SLACK = 5;
 /** Longest wait for a moon, in revolutions and in days, and how many comings-by to each moon's distance are looked at. */
 const WAIT = 6;
 const LONGEST = 45 * DAY;
+const LOOSE_WAIT = 2.2;
 const REVS = 6;
 /** Ways on from one pass that are made exact. */
 const CLOSED = 14;
 /** Orbits this close in what they are worth, m/s, compete with each other. */
 const BIN = 1;
+/** The same on loose orbits, whose legs take the longest to work out. */
+const LOOSE_BIN = 5;
 
 export class TourSearch {
   readonly value: GoalValue;
@@ -311,7 +456,7 @@ export class TourSearch {
     this.paths = s.moons.map((m) => new MoonPath(ephem, s, m, from, o.latest + 2 * DAY));
     const { goal } = o;
     this.goalMoon = goal.kind === 'moon' ? s.moons.findIndex((m) => m.id === goal.moon) : -1;
-    this.conics = (r, v, _t, dt, burn) => fly(s, r, v, dt, burn);
+    this.conics = (r, v, t, dt, burn) => fly(s, r, v, t, dt, burn);
   }
 
   /** What leads from pass to pass: pump, crank, time and burn, not exact yet. */
@@ -346,7 +491,7 @@ export class TourSearch {
               const crank = side + sign * Math.max(0, away - room);
               const v0 = leaving(fr, w, q, crank);
               const c0 = conicOf(s, fr.r, v0);
-              if (c0 && c0.rp >= s.rMin && c0.ra <= o.highest) row = this.along(n, c0, lon0, q, crank, wants, slots, K, left);
+              if (c0 && c0.rp >= s.rMin && c0.ra <= o.highest) row = !wants && c0.ra > s.calm ? this.loose(n, v0, c0, q, crank, slots, K, left) : this.along(n, c0, lon0, q, crank, wants, slots, K, left);
             }
           }
           if (row && was) {
@@ -421,6 +566,56 @@ export class TourSearch {
     return { q, crank, orbit: { rp: c.rp, ra: c.ra }, worth: value.at(c), d, dt: dts };
   }
 
+  /** `along` for an orbit large enough for the Sun to change: from closest approach to closest approach, with its tide. */
+  private loose(n: Node, v0: Vec3, c0: Conic, q: number, crank: number, slots: number, K: number, left: number): ReturnType<TourSearch['along']> {
+    const { s } = this;
+    const d = new Float64Array(slots).fill(NaN);
+    const dts = new Float64Array(slots);
+    let at = { r: n.frame.r, v: v0 };
+    let c: Conic = c0;
+    let t = 0;
+    let sum = longitude(s, at.r);
+    const longest = Math.min(left, LOOSE_WAIT * (TWO_PI / c0.n));
+    const count = new Int32Array(2 * s.moons.length);
+    // Crossings on the ellipse as it is near a closest approach, at anomaly nu there; the longitude is `sum` at anomaly c.nu.
+    const cross1 = (from: number, only: (nu: number, dt: number) => boolean) => s.moons.forEach((m, j) => {
+      if (!(c.rp < m.a && c.ra > m.a)) return;
+      const x = Math.acos(clamp1(((c.a * (1 - c.e * c.e)) / m.a - 1) / c.e));
+      for (const [g, nu] of [x, -x].entries()) {
+        const dt = from + (meanAt(c.e, nu) - meanAt(c.e, c.nu)) / c.n;
+        const i = count[2 * j + g];
+        if (dt < 3600 || dt > longest || i >= K || !only(nu, dt)) continue;
+        if (j === n.at.moon && dt < (0.02 * TWO_PI) / c0.n) continue;
+        const slot = (j * 2 + g) * K + i;
+        count[2 * j + g]++;
+        dts[slot] = dt;
+        d[slot] = sum + c.way * (nu - c.nu) - this.paths[j].at(n.at.t + dt);
+      }
+    });
+    cross1(0, (nu) => nu > c.nu);
+    for (let k = 0; k < K && t < longest; k++) {
+      // To the next closest approach: about there, then right there.
+      const from = t;
+      for (let i = 0; i < 2; i++) {
+        const M = meanAt(c.e, c.nu);
+        const up = (i ? -M : M < -1e-3 ? -M : TWO_PI - M) / c.n;
+        if (Math.abs(up) < 1) break;
+        const g = up > 0 ? coast(s, at.r, at.v, n.at.t + t, up) : ellipse(s, at.r, at.v, up);
+        const e = g && conicOf(s, g.r, g.v);
+        if (!g || !e) return null;
+        at = g;
+        c = e;
+        t += up;
+      }
+      if (c.rp < s.rMin) break;
+      const l = longitude(s, at.r);
+      // (One way round, less what the plane tilts away: the whole turns are what counts.)
+      sum = l + TWO_PI * Math.round((sum + c.way * (k === 0 ? wrap(-c0.nu) : TWO_PI) - l) / TWO_PI);
+      cross1(t, (_nu, dt) => dt > from);
+    }
+    return { q, crank, orbit: { rp: c0.rp, ra: c0.ra }, worth: this.value.at(c0), d, dt: dts };
+  }
+
   node(at: Arrival, spent: number, leg: TourLeg | null, prev: Node | null, f = 0, key = ''): Node {
     const frame = passFrame(this.ephem, this.s, this.s.moons[at.moon], at.t);
     return { at, frame, w: relative(at.v, frame), spent, passes: prev ? prev.passes + 1 : 0, leg, prev, f, key };
@@ -464,16 +659,36 @@ export class TourSearch {
     const w = norm(n.w);
     const crank = this.across(n, g, w);
     this.closing = crank !== null;
-    if (crank === null) return null;
+    if (crank === null) return this.kicked(n, g, w);
     this.legs++;
     const q = closeLeg(this.ephem, s, n.frame, w, n.at.t, to, { ...g, crank }, g.burn, this.conics, 0.02 * to.soi + 50e3);
-    if (!q || n.at.t + q.dt > o.latest) return null;
+    if (!q) return this.kicked(n, g, w);
+    if (n.at.t + q.dt > o.latest) return null;
     const turn = Math.acos(clamp1(dot(n.w, relative(q.v0, n.frame)) / (w * w)));
-    if (turn > TURN_SHARE * maxTurn(w, m.mu, m.rMin) * 1.0001) return null;
+    if (turn > TURN_SHARE * maxTurn(w, m.mu, m.rMin) * 1.0001) return this.kicked(n, g, w);
     const f1 = relativeState(this.ephem, s.central, to.index, n.at.t + q.dt);
     const c = conicOf(s, f1.r, q.v1);
     if (!c || c.rp < s.rMin || c.ra > o.highest) return null;
-    return { from: n.at.moon, to: g.to, t0: n.at.t, t1: n.at.t + q.dt, v0: q.v0, v1: q.v1, rp: ballisticPeriapsis(w, m.mu, turn), burn: g.burn, tBurn: n.at.t + q.tBurn, orbit: { rp: c.rp, ra: c.ra } };
+    return { from: n.at.moon, to: g.to, t0: n.at.t, t1: n.at.t + q.dt, v0: q.v0, v1: q.v1, rp: ballisticPeriapsis(w, m.mu, turn), burn: g.burn, kick: null, tBurn: n.at.t + q.tBurn, orbit: { rp: c.rp, ra: c.ra } };
+  }
+
+  /** The leg a guess stands for on a loose orbit, closed at its highest point. */
+  private kicked(n: Node, g: { pump: number; crank: number; dt: number; burn: number; to: number }, w: number): TourLeg | null {
+    const { s, o } = this;
+    if (g.burn) return null;
+    const m = s.moons[n.at.moon];
+    const to = s.moons[g.to];
+    const c0 = conicOf(s, n.frame.r, leaving(n.frame, w, g.pump, g.crank));
+    if (!c0 || c0.ra <= s.calm) return null;
+    this.closing = true;
+    this.legs++;
+    const q = kickLeg(this.ephem, s, n.frame, w, n.at.t, to, g, this.conics, 0.02 * to.soi + 50e3);
+    if (!q || n.at.t + q.dt > o.latest) return null;
+    const c = conicOf(s, relativeState(this.ephem, s.central, to.index, n.at.t + q.dt).r, q.v1);
+    if (!c || c.rp < s.rMin || c.ra > o.highest) return null;
+    const turn = Math.acos(clamp1(dot(n.w, relative(q.v0, n.frame)) / (w * w)));
+    if (turn > TURN_SHARE * maxTurn(w, m.mu, m.rMin) * 1.0001) return null;
+    return { from: n.at.moon, to: g.to, t0: n.at.t, t1: n.at.t + q.dt, v0: q.v0, v1: q.v1, rp: ballisticPeriapsis(w, m.mu, turn), burn: norm(q.kick), kick: q.kick, tBurn: n.at.t + q.tBurn, orbit: { rp: c.rp, ra: c.ra } };
   }
 
   /** The goal reached from a node, without another moon. */
@@ -503,8 +718,9 @@ export class TourSearch {
   /**
    * The best tours from any of `starts` (what each has taken so far, m/s), the best first: at most `count`, each from another start or
    * by other moons. f, what they are ordered by, is delta-v, and time from `since` on and passes at their prices.
+   * `ways`: those that begin with another leg each, instead.
    */
-  run(starts: readonly { at: Arrival; spent: number }[], since: number, count = 1): { start: number; tour: Tour; f: number }[] {
+  run(starts: readonly { at: Arrival; spent: number }[], since: number, count = 1, ways = false): { start: number; tour: Tour; f: number }[] {
     const { s, o } = this;
     const beam = o.beam ?? 40;
     const time = (t: number) => (o.price * (t - since)) / DAY;
@@ -512,15 +728,21 @@ export class TourSearch {
     const end = (n: Node) => {
       const e = this.finish(n);
       if (e) ends.push({ n, ...e, f: e.f + n.passes * o.each + time(n.at.t) });
-      if (ends.length > 400) { ends.sort((a, b) => a.f - b.f); ends.length = 200; }
+      if (!ways && ends.length > 400) { ends.sort((a, b) => a.f - b.f); ends.length = 200; }
     };
-    const limit = () => (ends.length >= count ? [...ends].sort((a, b) => a.f - b.f)[count - 1].f : Infinity);
+    let worst = Infinity;
+    let counted = -1;
+    const limit = () => {
+      if (ends.length !== counted) { counted = ends.length; worst = counted >= count ? ends.map((e) => e.f).sort((a, b) => a - b)[count - 1] : Infinity; }
+      return worst;
+    };
     // Nodes by what their orbit is still worth, the dearest first: those at a like distance from the goal compete, however many
     // passes brought them there, and a set number of each are followed on.
     const bins = new Map<number, { open: Node[]; left: number }>();
     const seenAt = new Map<string, number>();
-    const put = (n: Node, worth: number) => {
-      const k = Math.floor(worth / BIN);
+    const put = (n: Node, worth: number, ra: number) => {
+      const wide = ra > s.calm ? LOOSE_BIN : BIN;
+      const k = wide * Math.floor(worth / wide);
       let b = bins.get(k);
       if (!b) bins.set(k, (b = { open: [], left: beam }));
       let i = b.open.length;
@@ -536,7 +758,7 @@ export class TourSearch {
       const worth = this.value.at(c);
       n.f = q.spent + time(q.at.t) + worth;
       first.set(n, i);
-      put(n, worth);
+      put(n, worth, c.ra);
       end(n);
     });
     for (;;) {
@@ -564,7 +786,7 @@ export class TourSearch {
         if ((seenAt.get(key) ?? Infinity) <= f) continue;
         seenAt.set(key, f);
         const c = this.node({ moon: leg.to, t: leg.t1, v: leg.v1 }, spent, leg, n, f, key);
-        put(c, worth);
+        put(c, worth, leg.orbit.ra);
         end(c);
       }
     }
@@ -576,7 +798,7 @@ export class TourSearch {
       let n: Node = e.n;
       for (; n.prev; n = n.prev) legs.unshift(n.leg!);
       const start = first.get(n)!;
-      const id = `${start}:${legs.map((l) => l.to).join()}`;
+      const id = ways ? `${start}:${legs.length ? `${legs[0].to},${Math.round(legs[0].t1 / 1000)}` : ''}` : `${start}:${legs.map((l) => l.to).join()}`;
       if (seen.has(id)) continue;
       seen.add(id);
       out.push({ start, f: e.f, tour: { legs, goalDv: e.goalDv, dv: legs.reduce((q, l) => q + Math.abs(l.burn), e.goalDv), time: e.n.at.t - n.at.t, last: e.last } });
@@ -622,7 +844,7 @@ export function patched(ephem: Ephemeris, s: MoonSystem, from: Moon | null, to: 
     if (from) {
       const b = relativeState(ephem, s.central, from.index, t);
       const gone = Math.min(0.2 * dt, near(from, [v[0] - b.v[0], v[1] - b.v[1], v[2] - b.v[2]]));
-      const c = coast(s, r, v, gone);
+      const c = coast(s, r, v, t, gone);
       if (!c) return null;
       q = withPull(relativeState(ephem, s.central, from.index, t + gone), c, from.mu, 1);
       t0 += gone;
@@ -635,7 +857,7 @@ export function patched(ephem: Ephemeris, s: MoonSystem, from: Moon | null, to: 
     const mid = by(q.r, q.v, t0, left - last, burn);
     if (!mid) return null;
     const g = withPull(relativeState(ephem, s.central, to.index, t + dt - last), mid, to.mu, -1);
-    const end = coast(s, g.r, g.v, last);
+    const end = coast(s, g.r, g.v, t + dt - last, last);
     return end && { r: end.r, v: end.v, tBurn: mid.tBurn };
   };
 }

@@ -19,7 +19,7 @@ import type { BodyData } from '../physics/solar-system';
 import type { Ephemeris } from '../physics/types';
 import { cross, dot, norm, scale, unit, type ReadVec3, type Vec3 } from './kepler';
 import { MoonPath, moonSystem, relativeState, type MoonSystem } from './moon-system';
-import { coast, conicOf, meanAt, TourSearch, type Arrival, type Coaster, type Tour } from './moon-tour';
+import { coast, conicOf, meanAt, pushed, TourSearch, type Arrival, type Coaster, type Tour } from './moon-tour';
 import { GoalValue, NEVER, periodOf, type MoonGoal } from './moon-value';
 import { propagate } from './propagator';
 
@@ -101,8 +101,7 @@ export function realCoaster(ephem: Ephemeris, s: MoonSystem, rtol = 1e-12): Coas
         top = run(r, v, t, up);
         if (Math.abs(more) < 30) break;
       }
-      const speed = norm(top.v);
-      return { ...run(top.r, scale(top.v, 1 + burn / speed), t + up, dt - up), tBurn: up };
+      return { ...run(top.r, pushed(top.v, burn), t + up, dt - up), tBurn: up };
     } catch {
       // It ends in a body.
       return null;
@@ -111,10 +110,7 @@ export function realCoaster(ephem: Ephemeris, s: MoonSystem, rtol = 1e-12): Coas
 }
 
 /** Radius of the sphere where the planet's pull outweighs the tide of what it goes round (Hill), m. */
-export function hillRadius(ephem: Ephemeris, s: MoonSystem, about: number, t: number): number {
-  const { r } = relativeState(ephem, about, s.central, t);
-  return norm(r) * Math.cbrt(s.mu / (3 * ephem.gm[about]));
-}
+export const hillRadius = (s: MoonSystem, t: number): number => (s.sun ? norm(s.sun.at(t)) * Math.cbrt(s.mu / (3 * s.sun.mu)) : 100 * Math.max(s.rMin, ...s.moons.map((m) => m.a)));
 
 /** What the planet's flattening adds to the square of a speed near its equator at radius r, m^2/s^2. */
 const deeper = (s: MoonSystem, r: number) => (s.mu * s.j2) / r ** 3;
@@ -160,7 +156,7 @@ export function captures(ephem: Ephemeris, s: MoonSystem, input: MoonCaptureInpu
   const flight = (ra: number, th: number, dt: number, short: number) => {
     const p = periapsisState(s, vInf, normalAt(th), rp);
     const q = by(p.r, scale(p.dir, captureSpeed(s, rp, ra)), t, dt - short, 0);
-    return q && coast(s, q.r, q.v, short);
+    return q && coast(s, q.r, q.v, t + dt - short, short);
   };
   /** How long before a moon that is, s. */
   const shortOf = (m: MoonSystem['moons'][number]) => (10 * m.soi) / Math.sqrt((2 * s.mu) / m.a);
@@ -189,7 +185,7 @@ export function captures(ephem: Ephemeris, s: MoonSystem, input: MoonCaptureInpu
           // On to the moon's distance, on the way in.
           const nu = -Math.acos(Math.max(-1, Math.min(1, ((c.a * (1 - c.e * c.e)) / m.a - 1) / c.e)));
           const more = (meanAt(c.e, nu) - meanAt(c.e, c.nu)) / c.n;
-          const g = Math.abs(more) < 0.3 * P ? coast(s, q.r, q.v, more) : null;
+          const g = Math.abs(more) < 0.3 * P ? coast(s, q.r, q.v, t + dt - shortOf(m), more) : null;
           return g && { r: g.r, dt: dt + more, c };
         };
         let th = 0;
@@ -281,17 +277,17 @@ export function withoutMoons(s: MoonSystem, input: MoonCaptureInput, highest: nu
   return best && { dv: best.dv, time: best.time };
 }
 
-/** The search. `about`: what the planet goes round. `known`: plans found before, kept when none is better. */
-export function searchMoonCapture(ephem: Ephemeris, bodies: readonly BodyData[], input: MoonCaptureInput, by: Coaster | null = null, about = 'sun', known: readonly MoonCapture[] = [], count = 5): MoonCaptureResult {
-  const s = moonSystem(ephem, bodies, input.body, input.t);
+/** The search. `known`: plans found before, kept when none is better. */
+export function searchMoonCapture(ephem: Ephemeris, bodies: readonly BodyData[], input: MoonCaptureInput, by: Coaster | null = null, known: readonly MoonCapture[] = [], count = 5): MoonCaptureResult {
+  const s = moonSystem(ephem, bodies, input.body, input.t, input.goal.kind === 'moon' ? input.goal.moon : undefined);
   const price = input.price ?? 0.2;
   const each = input.each ?? 3;
-  const highest = input.highest ?? 0.4 * hillRadius(ephem, s, bodies.findIndex((b) => b.id === about), input.t);
+  const highest = input.highest ?? 0.4 * hillRadius(s, input.t);
   const rp = input.rp ?? s.rMin;
   const alone = withoutMoons(s, input, highest, price);
   if (!s.moons.length) return { system: s, found: [], alone };
   const search = new TourSearch(ephem, s, { goal: input.goal, price, each, latest: input.t + input.longest, highest, beam: input.beam }, input.t);
-  const starts = captures(ephem, s, input, search.value, by ?? ((r, v, _t, dt) => { const q = coast(s, r, v, dt); return q && { ...q, tBurn: NaN }; }));
+  const starts = captures(ephem, s, input, search.value, by ?? ((r, v, t, dt) => { const q = coast(s, r, v, t, dt); return q && { ...q, tBurn: NaN }; }));
   const found = search.run(starts.map((q) => ({ at: q.at, spent: q.dv })), input.t, count).map(({ start, tour, f }): MoonCapture => {
     const q = starts[start];
     return { t: input.t, rp, start: q, tour, dv: q.dv + tour.dv, time: q.at.t - input.t + tour.time, f };

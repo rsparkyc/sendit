@@ -13,14 +13,12 @@ import type { Ephemeris } from '../physics/types';
 import { findBody, minFlybyAltitude } from './bodies';
 import { maxTurn } from './flyby';
 import { cross, dot, norm, unit, type ReadVec3, type Vec3 } from './kepler';
+import { rootOf, systemOf } from './system';
 
 const TWO_PI = 2 * Math.PI;
 
-/** Margin over the surface of a body without a listed lowest altitude: 100 km, or a tenth of the radius of a small one, m. */
-const AIRLESS_MARGIN = 100e3;
-
-/** Lowest radius to pass a body at, m: over its atmosphere, or with a margin where there is none. */
-export const safeRadius = (b: BodyData): number => b.referenceRadius + (minFlybyAltitude(b) || Math.min(AIRLESS_MARGIN, 0.1 * b.referenceRadius));
+/** Lowest radius to pass a body at, m. */
+export const safeRadius = (b: BodyData): number => b.referenceRadius + minFlybyAltitude(b);
 
 export interface Moon {
   /** Index in the body list. */
@@ -56,6 +54,29 @@ export interface MoonSystem {
   z: Vec3;
   /** By mass, heaviest first. */
   moons: Moon[];
+  /** What the planet goes round, whose tide pulls at large orbits: its GM and where it is from the planet. Null: nothing. */
+  sun: { mu: number; at(t: number): Vec3 } | null;
+  /** Orbits up to here, m, do without that tide. */
+  calm: number;
+}
+
+/** Where the tide at the highest point is this much of the planet's pull, an orbit is taken with it. */
+const TIDE = 1e-4;
+
+/** A direction that hardly changes in a day, looked up by the day and between. */
+function daily(f: (t: number) => Vec3): (t: number) => Vec3 {
+  const seen = new Map<number, Vec3>();
+  const day = (k: number) => {
+    let v = seen.get(k);
+    if (!v) seen.set(k, (v = f(k * 86400)));
+    return v;
+  };
+  return (t) => {
+    const k = Math.floor(t / 86400);
+    const u = t / 86400 - k;
+    const [a, b] = [day(k), day(k + 1)];
+    return [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1]), a[2] + u * (b[2] - a[2])];
+  };
 }
 
 /** State of body b relative to the planet at t. */
@@ -67,22 +88,30 @@ export function relativeState(ephem: Ephemeris, central: number, b: number, t: n
   return { r: [s[0] - c[0], s[1] - c[1], s[2] - c[2]], v: [s[3] - c[3], s[4] - c[4], s[5] - c[5]] };
 }
 
-/** The planet `central` with the moons that name it as their parent, as they are at t. Without any, `moons` is empty. */
-export function moonSystem(ephem: Ephemeris, bodies: readonly BodyData[], central: string, t: number): MoonSystem {
+/**
+ * The planet `central` with its moons as they are at t: those worth a flyby (system.ts `useful`), and `goal` whether it is or not.
+ * Without any, `moons` is empty.
+ */
+export function moonSystem(ephem: Ephemeris, bodies: readonly BodyData[], central: string, t: number, goal?: string): MoonSystem {
   const c = findBody(bodies, central);
   const planet = bodies[c];
   const mu = ephem.gm[c];
+  const members = systemOf(bodies, central).members;
   const found = bodies.flatMap((b, index) => {
-    if (b.parent !== planet.id || !(ephem.gm[index] > 0)) return [];
+    const known = members.find((m) => m.id === b.id);
+    if (!known || !(known.useful || (b.id === goal && known.gm > 0))) return [];
     const { r, v } = relativeState(ephem, c, index, t);
     const a = 1 / (2 / norm(r) - dot(v, v) / (mu + ephem.gm[index]));
     return a > 0 ? [{ b, index, r, a, n: unit(cross(r, v)) }] : [];
   }).sort((p, q) => ephem.gm[q.index] - ephem.gm[p.index]);
+  const above = planet.parent ?? rootOf(bodies);
+  const up = above === planet.id ? -1 : findBody(bodies, above);
+  const sun = up < 0 ? null : { mu: ephem.gm[up], at: daily((q) => relativeState(ephem, c, up, q).r) };
   const z: Vec3 = found.length ? found[0].n : planet.pole ? [planet.pole[0], planet.pole[1], planet.pole[2]] : [0, 0, 1];
   const x = found.length ? unit(found[0].r) : unit(cross(z, Math.abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
   return {
     central: c, id: planet.id, mu, radius: planet.referenceRadius, rMin: safeRadius(planet), j2: (planet.j2 ?? 0) * (planet.j2Radius ?? 0) ** 2,
-    x, y: cross(z, x), z,
+    x, y: cross(z, x), z, sun, calm: sun ? norm(sun.at(t)) * Math.cbrt((TIDE * mu) / (2 * sun.mu)) : Infinity,
     moons: found.map(({ b, index, a, n }): Moon => {
       const m = ephem.gm[index];
       return { index, id: b.id, mu: m, radius: b.referenceRadius, rMin: safeRadius(b), a, period: TWO_PI * Math.sqrt(a ** 3 / (mu + m)), speed: Math.sqrt((mu + m) / a), sense: dot(n, z) >= 0 ? 1 : -1, soi: a * Math.pow(m / mu, 0.4) };

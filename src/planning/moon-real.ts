@@ -8,9 +8,9 @@
  */
 import type { Ephemeris } from '../physics/types';
 import { ballisticPeriapsis, maxTurn } from './flyby';
-import { dot, norm } from './kepler';
+import { dot, norm, scale, type Vec3 } from './kepler';
 import { insertionDv, type MoonSystem } from './moon-system';
-import { conicOf, followLeg, passFrame, patched, relative, TourSearch, type Arrival, type Coaster, type Tour, type TourLeg, type TourSettings } from './moon-tour';
+import { conicOf, followLeg, kickLeg, passFrame, wayAtTop, patched, relative, TourSearch, type Arrival, type Coaster, type Tour, type TourLeg, type TourSettings } from './moon-tour';
 import { changeDv } from './moon-value';
 
 const DAY = 86400;
@@ -39,13 +39,30 @@ export function realLeg(ephem: Ephemeris, s: MoonSystem, at: Arrival, like: Tour
   const was = passFrame(ephem, s, m, like.t0);
   const v0 = relative(like.v0, was);
   const guess = { pump: Math.acos(Math.max(-1, Math.min(1, dot(v0, was.X) / norm(v0)))), crank: Math.atan2(dot(v0, was.N), dot(v0, was.Y)), dt: like.t1 - like.t0 };
-  const q = followLeg(ephem, s, f, w, at.t, to, guess, like.burn, patched(ephem, s, m, to, by), 0.02 * to.soi + 50e3);
+  const real = patched(ephem, s, m, to, by);
+  const tol = 0.02 * to.soi + 50e3;
+  const most = FULL * maxTurn(w, m.mu, m.rMin);
+  const turnOf = (v: Vec3) => Math.acos(Math.max(-1, Math.min(1, dot(relative(v, f), u) / (w * w))));
+  type Closed = { v0: Vec3; dt: number; v1: Vec3; tBurn: number; burn: number; kick: Vec3 | null };
+  let q = null as Closed | null;
+  const byPass = () => {
+    const z = followLeg(ephem, s, f, w, at.t, to, guess, like.burn, real, tol);
+    if (z && turnOf(z.v0) <= most) q = { ...z, burn: like.burn, kick: null };
+  };
+  const withKick = () => {
+    const base = like.kick || !like.burn ? undefined : scale(wayAtTop(s, was.r, like.v0), like.burn);
+    const z = kickLeg(ephem, s, f, w, at.t, to, guess, real, tol, true, like.kick ?? base, base);
+    if (z && turnOf(z.v0) <= most) q = { ...z, burn: norm(z.kick) };
+  };
+  // On a loose orbit the burn far out keeps the leg what it was; on a small one the pass alone does.
+  const loose = conicOf(s, was.r, like.v0);
+  const order = like.kick ? [withKick] : loose && loose.ra > s.calm ? [withKick, byPass] : [byPass, withKick];
+  for (const o of order) if (!q) o();
   if (!q) return null;
-  const turn = Math.acos(Math.max(-1, Math.min(1, dot(relative(q.v0, f), u) / (w * w))));
-  if (turn > FULL * maxTurn(w, m.mu, m.rMin)) return null;
+  const turn = turnOf(q.v0);
   const c = conicOf(s, passFrame(ephem, s, to, at.t + q.dt).r, q.v1);
   if (!c || c.rp < s.rMin || c.ra > 1.05 * highest) return null;
-  return { ...like, t0: at.t, t1: at.t + q.dt, v0: q.v0, v1: q.v1, rp: ballisticPeriapsis(w, m.mu, turn), tBurn: at.t + q.tBurn, orbit: { rp: c.rp, ra: c.ra } };
+  return { ...like, t0: at.t, t1: at.t + q.dt, v0: q.v0, v1: q.v1, rp: ballisticPeriapsis(w, m.mu, turn), burn: q.burn, kick: q.kick, tBurn: at.t + q.tBurn, orbit: { rp: c.rp, ra: c.ra } };
 }
 
 /** What the goal takes from an arrival at a moon, by the search's own reckoning. */
@@ -87,7 +104,7 @@ export function realTour(ephem: Ephemeris, s: MoonSystem, o: TourSettings, start
       if (made++ >= searches) return null;
       search ??= new TourSearch(ephem, s, o, start.t);
       let went = false;
-      for (const w of search.run([{ at, spent: 0 }], at.t, WAYS)) {
+      for (const w of search.run([{ at, spent: 0 }], at.t, WAYS, true)) {
         const [head, ...rest] = w.tour.legs;
         const l = head ? realLeg(ephem, s, at, head, by, o.highest) : null;
         if (head) flown++;
