@@ -382,7 +382,9 @@ export function pointed(p: Pass | null, g: Graph, f: MapFrame, px: number, py: n
     return d <= (q?.d ?? within) ? { t, d } : q;
   }, null);
   const own = (o: CurvePoint) => o;
-  const spot = p && near<CurvePoint>([...p.marks, ...p.targets].filter(onMap), own, 11);
+  const [mark, target] = [p && near<CurvePoint>(p.marks.filter(onMap), own, 11), p && near<CurvePoint>(p.targets.filter(onMap), own, 11)];
+  // (On top of each other the return is meant: a planet can be added in other ways.)
+  const spot = mark && !(target && target.d < mark.d - 1) ? mark : target;
   const cross = near(g.crosses, (c) => c.orbit, 7);
   // (A dot has crossings beside it: the nearer is meant.)
   if (spot && !(cross && cross.d < spot.d - 1)) return { pump: spot.t.pump };

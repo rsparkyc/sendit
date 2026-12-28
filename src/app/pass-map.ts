@@ -295,10 +295,15 @@ export class PassMap {
     return this.stale || this.root.classList.contains('waiting');
   }
 
+  /** Where the pointer was last. */
+  private was: [number, number] | null = null;
+
   private spotAt(e: MouseEvent): Spot | null {
     if (!this.shown || this.closed) return null;
+    // A click comes in whole pixels, a move does not: a click is where the pointer was, so that it takes what was said there.
+    if (e.type !== 'click' || !this.was || Math.hypot(e.clientX - this.was[0], e.clientY - this.was[1]) > 1.5) this.was = [e.clientX, e.clientY];
     const b = this.pic.getBoundingClientRect();
-    return pointed(this.shown.s.pass, this.graphNow(), mapFrame(this.size.w, this.size.h), e.clientX - b.left, e.clientY - b.top);
+    return pointed(this.shown.s.pass, this.graphNow(), mapFrame(this.size.w, this.size.h), this.was[0] - b.left, this.was[1] - b.top);
   }
 
   private point(at: Spot | null): void {
