@@ -1505,8 +1505,8 @@ function trajectoryScreenAt(tMission: number, visibleOnly = false, between = fal
 /**
  * Mission time a node drag moves to: the nearest point within a short stretch of drawn path around mission time
  * `fromT` (path-drag.ts), so the node slides along its revolution instead of jumping to another one drawn nearby.
- * After a zoom during the drag (`zoomed`) the node also slides between samples the zoom drew far apart, and on behind a
- * body the zoom put it behind; off camera it stays where it is.
+ * Between samples drawn farther apart than a slow step reaches it slides along the line drawn there (#231). After a zoom
+ * during the drag (`zoomed`) it also slides on behind a body the zoom put it behind; off camera it stays where it is.
  */
 function dragTrajectory(x: number, y: number, fromT: number, prevX: number, prevY: number, zoomed: boolean): { t: number; at: { x: number; y: number } | null } | null {
   const path = trajectoryPathCache;
@@ -1519,7 +1519,7 @@ function dragTrajectory(x: number, y: number, fromT: number, prevX: number, prev
   const at = (f: number): ScreenPt => pathPointOnScreen(path, f, !hidden);
   const i = dragSampleIndex(at, count, from, x, y, dragReach(prevX, prevY, x, y));
   if (i < 0) return null;
-  const f = zoomed ? slideFromSample(at, count, i, x, y) : i;
+  const f = slideFromSample(at, count, i, x, y);
   const k = Math.floor(f);
   const t = f > k ? path.times[k] + (f - k) * (path.times[k + 1] - path.times[k]) : path.times[k];
   return { t: t - epoch, at: at(f) };
@@ -1654,7 +1654,7 @@ const gizmo: ManeuverGizmo = new ManeuverGizmo({
     const hit = drag ? dragTrajectory(x, y, drag.t, drag.px, drag.py, drag.zoomed) : (() => { const t = pickTrajectory(x, y, 80); return t === null ? null : { t, at: null }; })();
     return hit === null || hit.t < nowMet(store.get()) ? null : hit;
   },
-  pathAt: (t, zoomed) => trajectoryScreenAt(t, !zoomed, zoomed),
+  pathAt: (t, zoomed) => trajectoryScreenAt(t, !zoomed, true),
   setTime(i, t) {
     editor.updateNode(i, { t }, 'gizmo');
     return store.get().selectedNode ?? i;
