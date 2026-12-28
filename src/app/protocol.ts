@@ -142,9 +142,12 @@ export type ToPlanner =
   | { type: 'correction'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; now: number; target: FlybyTarget; at: number | null; replace: number | null; nextStop: number | null }
   /**
    * legs: per leg way round, revolutions and branch, or a resonant return (planning/flyby.ts LegSpec). tofWindows: a
-   * date search (windowDays) bounds each leg's flight time by tofWindows instead of a date window.
+   * date search (windowDays) bounds each leg's flight time by tofWindows instead of a date window. arrivalOrbit: what
+   * happens at the last stop (default: a flyby).
    */
-  | { type: 'chain'; id: number; seq: string[]; times: number[]; windowDays: number | null; legs?: import('./planning-layer').LegSpec[]; tofWindows?: [number, number][] };
+  | { type: 'chain'; id: number; seq: string[]; times: number[]; windowDays: number | null; legs?: import('./planning-layer').LegSpec[]; tofWindows?: [number, number][]; arrivalOrbit?: import('./planning-layer').ArrivalOrbit }
+  /** A capture burn at the closest approach to `body` near tPeri (s TDB), the plan's last burn, into an orbit of these altitudes, m. */
+  | { type: 'capture'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; body: string; tPeri: number; periapsis: number; apoapsis: number };
 
 export type FromPlanner =
   | { type: 'ready' }
@@ -175,6 +178,21 @@ export type FromPlanner =
       side: number | null;
       /** The flight as flown (with burn execution errors) passes within flownTolerance of the requested altitude. */
       onTarget: boolean;
+      ms: number;
+    }
+  | {
+      type: 'capture';
+      id: number;
+      ok: boolean;
+      message: string;
+      /** The plan with the burn (`index`); null when there is none. */
+      plan: import('./mission-layer').MissionPlan | null;
+      index: number;
+      /** Its delta-v, m/s, and length, s. */
+      dv: number;
+      duration: number;
+      /** The orbit after it, altitudes in m: as the real replay flies the next pass of each, or from its state after the burn if the flight ends before. */
+      orbit: { periapsis: number; apoapsis: number; flown: boolean } | null;
       ms: number;
     }
   | {

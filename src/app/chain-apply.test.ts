@@ -20,6 +20,11 @@ describe('chain-apply', () => {
     ]);
   });
 
+  it('with a capture the last body is passed at its periapsis', () => {
+    const s = chainLegSteps(['earth', 'venus', 'mars'], [0, 1, 2], { ok: true, flybys: [fb(7e6) as never] }, [0], 300e3);
+    expect(Array.isArray(s) && s.map((x) => x.altitude)).toEqual([expect.closeTo(0.95e6, 3), 300e3]);
+  });
+
   it('a direct chain is one leg; a failed or inconsistent chain is refused', () => {
     expect(chainLegSteps(['earth', 'mars'], [0, 200 * DAY], { ok: true, flybys: [] }, [])).toHaveLength(1);
     expect(chainLegSteps(['earth', 'mars'], [0, 200 * DAY], { ok: false, flybys: [] }, [])).toHaveProperty('error');

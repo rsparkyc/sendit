@@ -636,7 +636,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   departure asymptote, an inserted departure node, refinement by the differential
   corrector, and flyby chains (the Flyby chain tab, below). "Use this chain" adds
   the burns the design needs, the departure and one after each flyby, and no corrections: there is nothing to correct
-  before a burn has been flown. Work runs in `planner-worker.ts` (logic in `planner-core.ts`, pure helpers in `transfer.ts` and
+  before a burn has been flown; with a capture at the last stop, that burn too. Work runs in `planner-worker.ts` (logic in `planner-core.ts`, pure helpers in `transfer.ts` and
   `porkchop-view.ts`); `planning-layer.ts` is the only module that imports `src/planning`.
   Everything it changes is an ordinary node; reported closest approaches come from the
   scoring replay. A burn put in the plan is brought into view on the map; a result for an earlier version of the plan
@@ -708,6 +708,15 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - A flyby that is too low is charged for the burn at the lowest safe altitude (`flybyBurn` in `src/planning/flyby.ts`): deeper
     down the formula gives ever smaller burns, down to next to nothing inside the planet. The search also adds
     a steep penalty (`lowPenalty`) that no total shows, so that it ends on dates that can be flown where there are any.
+  - The last stop is flown by, or captured into an orbit (`capture-orbit.ts`): circular, or an ellipse given by its
+    periapsis and apoapsis altitude, which starts loose (up to about ten times the body's radius) because that is much cheaper. The
+    periapsis is at least the lowest safe altitude and the apoapsis inside the sphere of influence. The capture burn is then the
+    arrival's burn in every plot, search and total. The choice belongs to whichever stop is last; at another body the altitudes
+    stay if they are possible there, and otherwise become that body's defaults.
+  - "Use this chain" then aims the last leg at the orbit's periapsis and adds the capture burn there (`capture` in
+    `planner-core.ts`): a finite burn of the active stage's main engine, solved on the flight as corrected for the orbit's size and
+    eccentricity, and checked in the scoring replay. It is an ordinary node. When the propellant or the thrust is not enough, the legs are still
+    put in the plan, without the burn, and the report says why.
   - The tables (`chain-results.ts`) are filled from the same chain in the same frame. In a tab at least 980 px wide they
     are beside the map, which is then a square at the top left, and scroll by themselves; in a narrower one the same
     element is at the end of what scrolls (`arrange` in `chain-editor.ts`).

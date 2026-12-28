@@ -8,7 +8,7 @@ import { burnsTable } from './chain-results';
 import { passText } from './chain-views';
 import { fmtFlybyChange, fmtFlybyDv } from './numfmt';
 
-const cells = (html: string) => [...html.matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map(([, tr]) => [...tr.matchAll(/<t[dh][^>]*>(.*?)<\/t[dh]>/g)].map(([, c]) => c.replace(/<br>/g, ' ').replace(/<[^>]*>/g, '')));
+const cells = (html: string) => [...html.matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map(([, tr]) => [...tr.matchAll(/<t[dh][^>]*>(.*?)<\/t[dh]>/g)].map(([, c]) => c.replace(/ ?<br>/g, ' ').replace(/<[^>]*>/g, '')));
 const mps = (s: string) => Number(s.replace('−', '-').replace(/[^\d.-]/g, ''));
 const MU_VENUS = 3.24859e14;
 
@@ -35,6 +35,21 @@ describe.skipIf(!realEphemeris)('the burns of a chain', () => {
     // One total, and the one the plots, the search and the budget go by.
     expect(more).toEqual([]);
     expect(Math.abs(mps(total[1]) - r.totalDv)).toBeLessThan(1.5);
+  });
+
+  it('a capture is a burn of the table, with its orbit; the arrival v∞ stays', () => {
+    const at = [utcToTdb(2026, 8, 3), utcToTdb(2026, 10, 19), utcToTdb(2026, 12, 22)];
+    const run = (arrivalOrbit?: { kind: 'capture'; altitude: number }) => evaluateChain(realEphemeris!, J2000_BODIES, ['earth', 'venus', 'mercury'], at, { arrivalOrbit });
+    const names = ['Earth', 'Venus', 'Mercury'];
+    const by = cells(burnsTable(run(), names, 1e5));
+    const r = run({ kind: 'capture', altitude: 500e3 });
+    const into = cells(burnsTable(r, names, 1e5, '500 km alt'));
+    expect([by[3][0], into[3][0]]).toEqual(['Arrive at Mercury (no capture)', 'Capture at Mercury (500 km alt)']);
+    expect(into[3][2]).toBe(by[3][2]);
+    // From the speed far away to the circular one 500 km over Mercury (GM 22,031.9 km³/s², radius 2,440.53 km).
+    const [mu, rp] = [2.20319e13, 2940.53e3];
+    expect(Math.abs(mps(into[3][1]) - (Math.sqrt(r.arrivalVInf ** 2 + (2 * mu) / rp) - Math.sqrt(mu / rp)))).toBeLessThan(1);
+    expect(mps(into[4][1]) - mps(by[4][1])).toBe(mps(into[3][1]));
   });
 
   it('a direct leg has v∞ at both ends, one total, and no column for flybys', () => {

@@ -9,7 +9,7 @@ export { bForPeriapsis, correctBurn, type BPlaneTarget, type CorrectorResult, ty
 export { bPlane, flyToTarget, planDeparture, type DeparturePlan } from '../planning/departure';
 export { evaluateChain, optimizeChain, turnSide, type ChainLeg, type ChainResult, type FlybyReport, type LegBranch, type LegSpec, type LegType, type Resonance, type ResonantLeg } from '../planning/flyby';
 export { cheapestCell, ChainSolver, dayTime, dropBadResonances, GridJob, lineFlyby, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ChainSpec, type GridWindow, type LegGrid, type ReturnTimes } from '../planning/chain-grid';
-export { computePorkchopAsync, gridMinimum, PorkchopJob, type PorkchopGrid, type PorkchopPoint, type PorkchopSpec, type TimeRange } from '../planning/porkchop';
+export { computePorkchopAsync, gridMinimum, PorkchopJob, type PorkchopGrid, type PorkchopPoint, type ArrivalOrbit, type PorkchopSpec, type TimeRange } from '../planning/porkchop';
 export { findBody, minFlybyAltitude } from '../planning/bodies';
 export { setPropagator, type Propagator, type PlanningPropagateOptions } from '../planning/propagator';
 export { keplerPropagate } from '../planning/kepler';

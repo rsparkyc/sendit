@@ -1021,6 +1021,159 @@ test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns'
   expect(errors).toEqual([]);
 });
 
+test('flyby chain: capture at the last stop, circular or an ellipse: in the table, the total and the plots; refused altitudes, other stops, undo', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await fresh(page);
+  await toolButton(page, 'planner').click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  await pl.locator('select[title="Stop 3 body"]').selectOption('mercury');
+  await plotsReady(pl);
+  const end = pl.locator('select[title="At the last stop"]');
+  const pe = pl.locator('.pl-capture input').first();
+  const ap = pl.locator('.pl-capture input').nth(1);
+  const said = pl.locator('.pl-capture-said');
+  const arrival = pl.locator('.pl-burns tr').nth(-2).locator('td');
+  const num = async (l: Locator) => Number((await l.textContent())!.replace(/[^\d.]/g, ''));
+  const total = () => num(pl.locator('.pl-burns .pl-total td').nth(1));
+  const undo = pl.getByRole('button', { name: 'Undo the last change to the chain' });
+  const commit = async (i: Locator, v: string) => { await i.fill(v); await i.press('Enter'); };
+  // Flown by at first.
+  await expect(end).toHaveValue('flyby');
+  await expect(pe).toBeHidden();
+  await expect(arrival.first()).toHaveText('Arrive at Mercury (no capture)');
+  const [by, vInf] = [await total(), await arrival.nth(2).textContent()];
+  const budget = (await pl.locator('.pl-plot-key').textContent())!;
+  // A low circle: its burn is in the table and the total, and the plots' scale follows.
+  await end.selectOption('circular');
+  await expect(arrival.first()).toHaveText('Capture at Mercury (500 km alt)');
+  await expect(pe).toHaveValue('500');
+  await expect(ap).toBeHidden();
+  const circular = await num(arrival.nth(1));
+  expect(circular).toBeGreaterThan(1000);
+  expect(await arrival.nth(2).textContent()).toBe(vInf);
+  expect(Math.abs((await total()) - by - circular)).toBeLessThanOrEqual(1);
+  await plotsReady(pl);
+  await expect(pl.locator('.pl-plot-key')).not.toHaveText(budget);
+  await expect.poll(async () => Math.abs((await num(pl.locator('.pl-chain-sum b').first())) * 1e3 - (await total()))).toBeLessThan(7);
+  // An ellipse is cheaper; its altitudes can be set.
+  await end.selectOption('ellipse');
+  await expect(arrival.first()).toHaveText('Capture at Mercury (500 × 21,000 km alt)');
+  const ellipse = await num(arrival.nth(1));
+  expect(ellipse).toBeLessThan(circular - 500);
+  await commit(ap, '40000');
+  await expect(arrival.first()).toHaveText('Capture at Mercury (500 × 40,000 km alt)');
+  await expect.poll(() => num(arrival.nth(1))).toBeLessThan(ellipse);
+  // What cannot be is refused, with the limit, and nothing changes.
+  for (const [i, v, why] of [[ap, '400', 'cannot be below the periapsis, 500 km alt'], [ap, '900000', 'sphere of influence ends at'], [pe, '-5', 'lowest safe altitude at Mercury is 0 km alt'], [pe, '50000', 'cannot be above the apoapsis, 40,000 km alt']] as const) {
+    await commit(i, v);
+    await expect(said).toContainText(why);
+    await expect(pe).toHaveValue('500');
+    await expect(ap).toHaveValue('40000');
+  }
+  await expect(arrival.first()).toHaveText('Capture at Mercury (500 × 40,000 km alt)');
+  // It fits at the usual sizes: no table text outside its cell, the notes' line in view.
+  for (const width of [1387, 1310, 984]) {
+    await pl.evaluate((e, w) => { Object.assign(e.style, { left: '8px', top: '70px', width: `${w}px`, height: '865px' }); }, width);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const m = await pl.locator('.pl-chain-result').evaluate((r) => {
+      const tables = [...r.querySelectorAll('.pl-table')].map((t) => t.getBoundingClientRect());
+      const spill = [...r.querySelectorAll('td, th')].filter((c) => {
+        const g = document.createRange();
+        g.selectNodeContents(c);
+        return g.getBoundingClientRect().right > c.getBoundingClientRect().right + 1;
+      }).map((c) => c.textContent);
+      const over = tables.some((a, i) => tables.some((b, j) => i < j && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
+      return { spill, over, wide: r.scrollWidth - r.clientWidth, notes: r.getBoundingClientRect().bottom - r.querySelector('summary')!.getBoundingClientRect().bottom };
+    });
+    expect([m.spill, m.over, m.wide], `${width}`).toEqual([[], false, 0]);
+    expect(m.notes, `${width}`).toBeGreaterThanOrEqual(0);
+    // The control leaves the stops' columns alone: dates under each other, clear of the remove button.
+    const rows = await pl.locator('.pl-stop').evaluateAll((e) => e.map((s) => ['.pl-stop-date', '.pl-rm'].flatMap((c) => { const q = s.querySelector(c)!.getBoundingClientRect(); return [Math.round(q.left), Math.round(q.right)]; })));
+    expect(rows[2], `${width}`).toEqual(rows[0]);
+    const date = await pl.locator('.pl-stop[data-stop="3"] .pl-stop-date').evaluate((e) => e.scrollWidth - e.clientWidth);
+    expect(date, `${width}`).toBe(0);
+    await page.screenshot({ path: `${SHOTS}/4k-capture-${width}.png` });
+  }
+  // It is at whichever stop is last: these altitudes are possible at Venus, not at Jupiter, which gets its own.
+  await pl.getByRole('button', { name: 'Remove stop 3' }).click();
+  await expect(pl.locator('.pl-stop[data-stop="2"] .pl-capture')).toHaveCount(1);
+  await expect(pl.locator('.pl-burns')).toContainText('Capture at Venus (500 × 40,000 km alt)', { timeout: 30_000 });
+  await pl.getByRole('button', { name: 'Add Jupiter to the end of the chain' }).click();
+  await expect(pl.locator('.pl-stop[data-stop="3"] .pl-capture')).toHaveCount(1);
+  await expect(pe).toHaveValue('2000');
+  // Undo, a change at a time, back to the flyby.
+  await undo.click();
+  await expect(pl.locator('.pl-stop')).toHaveCount(2);
+  await undo.click();
+  await expect(pe).toHaveValue('500');
+  await expect(ap).toHaveValue('40000');
+  await undo.click();
+  await expect(ap).toHaveValue('21000');
+  await undo.click();
+  await expect(end).toHaveValue('circular');
+  await undo.click();
+  await expect(end).toHaveValue('flyby');
+  await expect(arrival.first()).toHaveText('Arrive at Mercury (no capture)', { timeout: 30_000 });
+  await expect.poll(total).toBe(by);
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: Use this chain with a capture ends in orbit; an engine that cannot still gets the plan, and is told', async ({ page }) => {
+  test.setTimeout(600_000);
+  await fresh(page);
+  await (await reveal(page, 'select.mission-select')).selectOption('sandbox');
+  await settled(page);
+  // A stage that can leave the Earth and stop at Mars; then one with too little propellant for the second part.
+  const craft = (dryMass: number) => page.evaluate((d) => (window as any).sendit.editor.setSpacecraft({ wetMass: 23000, dryMass: d, engines: [{ thrust: 100e3, isp: 450 }] }), dryMass);
+  await craft(2500);
+  await settled(page);
+  await toolButton(page, 'planner').click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  await pl.getByRole('button', { name: 'Remove stop 3' }).click();
+  await pl.locator('select[title="Stop 2 body"]').selectOption('mars');
+  await setDay(pl, 'Stop 1 date', '2028-12-01');
+  await setDay(pl, 'Stop 2 date', '2029-09-20');
+  await pl.locator('select[title="At the last stop"]').selectOption('ellipse');
+  const use = pl.getByRole('button', { name: /^Use this chain/ });
+  const out = pl.locator('.pl-apply-out');
+  const row = out.locator('tr[data-leg="capture"]');
+  await expect(use).toBeEnabled({ timeout: 120_000 });
+  await use.click();
+  await expect(out).toHaveAttribute('data-state', /done|failed|canceled/, { timeout: 300_000 });
+  console.log(`use this chain, capture: ${(await out.innerText()).replace(/\s*\n\s*/g, ' | ')}`);
+  await expect(out).toHaveAttribute('data-state', 'done');
+  await expect(row).toHaveAttribute('data-ok', 'true');
+  await expect(row).toContainText('asked 500 × 30,000 km alt');
+  await page.screenshot({ path: `${SHOTS}/8b-use-capture.png` });
+  await settled(page);
+  // The page's own replay: two burns, then around Mars, apoapsis after apoapsis.
+  const flown = () => page.evaluate(() => {
+    const s = (window as any).sendit.store.get();
+    const last = s.plan.burns.at(-1);
+    const after = s.replay.events.filter((e: any) => e.body === 'mars' && e.t > s.plan.epoch + last.start + last.duration);
+    const alt = (k: string) => after.filter((e: any) => e.kind === k).map((e: any) => e.altitude);
+    return { burns: s.plan.burns.length, pe: alt('periapsis'), ap: alt('apoapsis') };
+  });
+  const f = await flown();
+  expect(f.burns).toBe(2);
+  expect(Math.abs(f.ap[0] - 30_000e3)).toBeLessThan(400e3);
+  expect(Math.abs(f.pe[0] - 500e3)).toBeLessThan(20e3);
+  // Not enough propellant for the capture: the legs are in the plan, the burn is not, and it says so.
+  await page.evaluate(() => { const w = (window as any).sendit; w.editor.replacePlan({ ...w.store.get().plan, burns: [] }); });
+  await craft(9000);
+  await settled(page);
+  await use.click();
+  await expect(out).toHaveAttribute('data-state', /done|failed|canceled/, { timeout: 300_000 });
+  console.log(`use this chain, no propellant: ${(await out.innerText()).replace(/\s*\n\s*/g, ' | ')}`);
+  await expect(out).toHaveAttribute('data-state', 'failed');
+  await expect(row).toContainText('not enough propellant');
+  await expect(out).toContainText('The capture burn is not in the plan');
+  expect(await page.evaluate(() => (window as any).sendit.store.get().plan.burns.length)).toBe(1);
+  expect(errors).toEqual([]);
+});
+
 /** "Use this chain" (#161): Earth → Venus → Mercury from the Flyby chain tab, flown leg by leg by the planner. */
 test('flyby chain: Use this chain flies Earth → Venus → Mercury into nodes, on target as planned', async ({ page }) => {
   test.setTimeout(600_000);

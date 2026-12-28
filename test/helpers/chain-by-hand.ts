@@ -22,6 +22,12 @@ export function periapsisFor(a: number, b: number, mu: number, turn: number): nu
   return Math.exp((lo + hi) / 2);
 }
 
+/** The burn at periapsis from an arrival with speed `v` far away into an orbit between two altitudes, m/s: the speeds there, by energy. */
+export function handCapture(v: number, mu: number, R: number, periapsis: number, apoapsis: number): number {
+  const [rp, ra] = [R + periapsis, R + apoapsis];
+  return speedAt(v, mu, rp) - Math.sqrt(2 * mu * (1 / rp - 1 / (rp + ra)));
+}
+
 /** Departure from a circular orbit 200 km up, each flyby's burn at its periapsis or the lowest safe radius, and `arrival`, m/s. */
 export function handTotal(eph: Ephemeris, r: ChainResult, arrival = 0): number {
   const body = (id: string) => { const i = J2000_BODIES.findIndex((b) => b.id === id); return { mu: eph.gm[i], R: J2000_BODIES[i].referenceRadius }; };
