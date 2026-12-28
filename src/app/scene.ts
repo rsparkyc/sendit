@@ -314,6 +314,7 @@ export class SceneView {
   /** From the first burn ahead on: the flight with the burns ahead (blue), and the one with none of them (as `trajectory`). */
   private readonly planned: AnchoredLine;
   private readonly plannedFaint: AnchoredLine;
+  private readonly plannedOld: AnchoredLine;
   private readonly coast: AnchoredLine;
   private readonly coastFaint: AnchoredLine;
   /** The orbit after a burn as it was when the gizmo was grabbed. */
@@ -363,6 +364,7 @@ export class SceneView {
     this.trajectoryPast = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.coastPast, transparent: true, opacity: 1, depthWrite: false }));
     this.burnArcs = new ThickAnchoredLine((color) => new LineMaterial({ color, linewidth: BURN_ARC_PX, worldUnits: false, transparent: true, opacity: 0.95, depthWrite: false }));
     this.planned = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.planned, transparent: true, opacity: 0.95, depthWrite: false }));
+    this.plannedOld = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.planned, transparent: true, opacity: 0.35, depthWrite: false }));
     // Its own material: the coast carries no glow (the craft is planned to fly the blue line).
     this.coast = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.coast, transparent: true, opacity: 0.75, depthWrite: false }));
     this.ghost = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.ghost, transparent: true, opacity: 0.4, depthWrite: false }));
@@ -386,7 +388,7 @@ export class SceneView {
     this.trajectoryFarAfter = new AnchoredLine(far(MAP.coast));
     this.plannedFaint = new AnchoredLine(far(MAP.planned));
     this.coastFaint = new AnchoredLine(far(MAP.coast));
-    this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarPast.group, this.trajectoryFarAfter.group, this.coastFaint.group, this.plannedFaint.group, this.bandFills.group, this.bandLines.group, this.coastBandLines.group, this.cutFills.group, this.cutLines.group, this.coast.group, this.planned.group, this.burnArcs.group);
+    this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarPast.group, this.trajectoryFarAfter.group, this.coastFaint.group, this.plannedFaint.group, this.bandFills.group, this.bandLines.group, this.coastBandLines.group, this.cutFills.group, this.cutLines.group, this.coast.group, this.plannedOld.group, this.planned.group, this.burnArcs.group);
     // What was flown stays on top of what is ahead: on a closed orbit the coast runs over the same ellipse and would hide it.
     this.trajectoryPast.group.renderOrder = 1;
     this.burnArcs.group.renderOrder = 2;
@@ -459,10 +461,11 @@ export class SceneView {
     this.burnArcs.setOpacity(of);
   }
 
-  /** From the first burn ahead (or the one firing) on: the planned flight, in a bright and a faint part (empty: none). */
-  setPlanned(planned: AnchoredSegment[], plannedFaint: AnchoredSegment[]): void {
+  /** From the first burn ahead (or the one firing) on: the planned flight, in a bright and a faint part, and dimmed what of the bright one is of the edit before (empty: none). */
+  setPlanned(planned: AnchoredSegment[], plannedFaint: AnchoredSegment[], old: AnchoredSegment[] = []): void {
     this.planned.set(planned);
     this.plannedFaint.set(plannedFaint);
+    this.plannedOld.set(old);
   }
 
   /** The coast without it, likewise. */
@@ -571,7 +574,7 @@ export class SceneView {
     this.burnArcs.place(cam);
     for (const l of this.layers) l.place(cam);
     this.burnArcs.hideShort(cam, this.pixelRadius(1, 1), BURN_ARC_PX);
-    for (const l of [this.ghost, this.planned, this.plannedFaint, this.coast, this.coastFaint, this.bandLines, this.coastBandLines, this.bandFills, this.cutLines, this.cutFills]) l.place(cam);
+    for (const l of [this.ghost, this.planned, this.plannedFaint, this.plannedOld, this.coast, this.coastFaint, this.bandLines, this.coastBandLines, this.bandFills, this.cutLines, this.cutFills]) l.place(cam);
     for (const [o, k] of [[this.equatorDisc.mesh, this.overlayPos.equator], [this.targetDisc.mesh, this.overlayPos.target], [this.axis.group, this.overlayPos.axis]] as const) {
       if (o.visible) o.position.set((k[0] - cam[0]) / UNIT, (k[1] - cam[1]) / UNIT, (k[2] - cam[2]) / UNIT);
     }
