@@ -132,6 +132,30 @@ test('the states are the fields’ own', async ({ page }) => {
   }
 });
 
+test('on is light, and turning something on or off moves nothing', async ({ page }) => {
+  await open(page);
+  const box = (l: Locator) => l.evaluate((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y + scrollY, r.width, r.height]; });
+  const look = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
+  const buttons = item(page, 'Button');
+  const toggle = buttons.getByRole('button', { name: 'Choose', exact: true }).first(), second = buttons.getByRole('button', { name: 'Choose, off at first' });
+  const light = await look(toggle), dark = await look(second), primary = await look(buttons.getByRole('button', { name: 'Insert burn' }).first());
+  expect(new Set([light, dark, primary]).size).toBe(3);
+  const seg = item(page, 'Segmented choice').getByRole('button', { name: 'Show' });
+  const alone = page.getByRole('checkbox', { name: 'Burn 1 enabled' }), row = page.getByRole('checkbox', { name: 'Rotation axis' });
+  for (const c of [toggle, second, seg, alone, row]) {
+    const [at, was] = [await box(c), await look(c)];
+    await c.click();
+    await page.mouse.move(0, 0);
+    expect(await box(c)).toEqual(at);
+    expect([light, was]).toContain(await look(c));
+    expect(await look(c)).not.toBe(was);
+  }
+  // A press just beside the box counts.
+  const on = await alone.isChecked(), r = (await alone.boundingBox())!;
+  await page.mouse.click(r.x - 3, r.y - 3);
+  expect(await alone.isChecked()).toBe(!on);
+});
+
 test('buttons, choices, texts, folds, questions and windows work, and the player’s storage stays as it was', async ({ page, context }) => {
   // What a player might have (on a page of the site that runs nothing).
   const other = await context.newPage();
@@ -154,12 +178,12 @@ test('buttons, choices, texts, folds, questions and windows work, and the player
   const select = page.getByRole('combobox', { name: 'Body', exact: true });
   await select.selectOption({ label: 'Mars' });
   await expect(holds(page, select)).toHaveText('Mars');
-  const check = item(page, 'Checkbox');
-  await check.getByRole('checkbox').uncheck();
-  await expect(check.locator('.cx-holds b')).toHaveText('false');
-  const tick = item(page, 'Tick in a button');
-  await tick.getByRole('button').click();
-  await expect(tick.locator('.cx-holds b')).toHaveText('false');
+  const check = item(page, 'Checkbox'), nodes = check.getByRole('checkbox', { name: 'Mark ascending and descending nodes' });
+  await check.getByText('Mark ascending and descending nodes').click();
+  await expect(nodes).not.toBeChecked();
+  await nodes.press('Space');
+  await expect(holds(page, nodes)).toHaveText('true');
+  await expect(check.locator('input:disabled')).toHaveCount(2);
   const name = field(page, 'Burn name');
   await name.fill('Venus');
   await expect(holds(page, name)).toHaveText('Venus');

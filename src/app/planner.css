@@ -72,7 +72,7 @@
 .pl-op { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 5px var(--sp-2); text-align: left; font: var(--fs-small)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: var(--surface-1); border: 1px solid var(--edge); border-radius: var(--radius); cursor: pointer; }
 .pl-op span { color: var(--text-2); }
 .pl-op:hover { background: var(--surface-2); }
-.pl-op.chosen { border-color: var(--edge-strong); background: var(--surface-3); }
+.pl-op[aria-checked="true"] span { color: var(--on-text-2); }
 .pl-op.blocked { opacity: 0.5; cursor: not-allowed; }
 @container (min-width: 760px) {
   .pl-transfer .pl-scroll { flex-direction: row; gap: var(--sp-3); overflow: hidden; }
@@ -254,6 +254,7 @@
 .pl-routes-list { display: flex; flex-direction: column; gap: 3px; padding: 2px 6px 6px; }
 .pl-route-row { display: flex; flex-wrap: wrap; align-content: center; justify-content: space-between; gap: 0 var(--sp-3); padding: 3px 8px; text-align: left; font-size: var(--fs-small); font-variant-numeric: tabular-nums; white-space: normal; }
 .pl-route-row > span { color: var(--text-2); }
+.pl-route-row[aria-pressed="true"] > span { color: var(--on-text-2); }
 /* Of earlier dates: the ones now shown are still being loaded. (Not for a moment only.) */
 .pl-map-pic, .pl-where-pic, .pl-where-text, .pl-pass-pic, .pl-result-body, .pl-flyby-card > .ui-fold { transition: opacity 0.15s; }
 .waiting > :is(.pl-map-pic, .pl-where-pic, .pl-where-text, .pl-pass-pic, .ui-fold, .pl-result-body) { opacity: 0.35; transition-delay: 0.1s; }

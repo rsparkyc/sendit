@@ -4,7 +4,7 @@
  * by group and searchable, each with its value now, to tick or untick; new
  * ones go at the end. The choice is remembered.
  */
-import { el, setText } from './dom';
+import { checkbox, el, setText } from './dom';
 import { DEFAULT_PICKS, parsePicks, readout, searchReadouts, type ReadoutDef, type ReadoutSource } from './readouts';
 
 const KEY = 'sendit.readouts.v1';
@@ -73,7 +73,7 @@ export class ReadoutsPanel {
       const groups = searchReadouts(this.search.value).map(({ group, items }) => el('fieldset', { className: 'mr-group' },
         el('legend', { textContent: group }),
         ...items.map((def) => {
-          const box = el('input', { type: 'checkbox', checked: this.picks.includes(def.id) });
+          const box = checkbox({ checked: this.picks.includes(def.id) });
           box.dataset.readout = def.id;
           box.onchange = () => {
             this.pick(box.checked ? [...this.picks, def.id] : this.picks.filter((x) => x !== def.id));

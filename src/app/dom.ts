@@ -166,6 +166,16 @@ export function button(text: string, onClick: () => void, cls = ''): HTMLButtonE
   return b;
 }
 
+/** The one checkbox (window.css `ui-check`): alone, in a line that does something else when clicked, or in a `checkRow`. */
+export function checkbox(props: Partial<Omit<HTMLInputElement, 'dataset'>> = {}): HTMLInputElement {
+  return el('input', { type: 'checkbox', className: 'ui-check', ...props });
+}
+
+/** A checkbox with what it does beside it: a click on either changes it. */
+export function checkRow(box: HTMLInputElement, text: string, title = ''): HTMLLabelElement {
+  return el('label', { className: 'ui-check-row', title }, box, el('span', { textContent: text }));
+}
+
 /** A part folded away behind its title; `foldNote` says in a few words what is in it. */
 export function fold(title: string, ...children: HTMLElement[]): HTMLDetailsElement {
   return el('details', { className: 'ui-fold' }, el('summary', {}, title, el('span', { className: 'ui-fold-note' })), ...children);

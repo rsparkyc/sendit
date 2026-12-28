@@ -3,7 +3,7 @@
  * what it holds. What the fields hold is in this file's closures; nothing is kept.
  */
 import { ask, showShareLink } from '../app/ask-dialog';
-import { button, el, fact, fold, foldNote, section, setSummary, setText } from '../app/dom';
+import { button, checkbox, checkRow, el, fact, fold, foldNote, section, setSummary, setText } from '../app/dom';
 import { DurationField } from '../app/duration-field';
 import { keptFold, panelFold } from '../app/folds';
 import { aboveZero, NumberField, type NumberFieldOptions } from '../app/number-field';
@@ -310,16 +310,22 @@ function buttons(): HTMLElement[] {
     toggled.set(String(on));
   };
   sync(true);
+  const second = button('Choose', () => second.setAttribute('aria-pressed', String(second.getAttribute('aria-pressed') !== 'true')));
+  second.ariaLabel = 'Choose, off at first';
+  second.setAttribute('aria-pressed', 'false');
+  const offOn = button('Choose', () => {});
+  offOn.setAttribute('aria-pressed', 'true');
+  offOn.disabled = true;
   return [item({
     name: 'Button', code: 'button(text, onClick, \'primary\') · src/app/dom.ts, .ui-btn',
-    use: 'Buttons are gray. The light one acts on the plan; a part of a window has at most one.',
-    notes: ['primary: does what the window is for.', 'small: beside a field, in a table or a title bar.', 'icon: quiet, for a sign alone. Give it an aria-label and a title.'],
+    use: 'Buttons are dark, and light when they are on. The bold one with a brighter edge does what the window is for; a part of a window has at most one.',
+    notes: ['aria-pressed: "true" is on, "false" is off. Light means on, never “press me”.', 'primary: the main action.', 'small: beside a field, in a table or a title bar.', 'icon: quiet, for a sign alone. Give it an aria-label and a title.'],
     lines: [
       { caption: 'Primary and normal', body: group(press('Insert burn', 'primary'), press('Refine')), holds: last.root },
       { caption: 'Small', body: group(press('Small primary', 'primary small'), press('Small', 'small')) },
       { caption: 'Icon', body: group(cross) },
-      { caption: 'On or off', body: group(toggle), holds: toggled.root },
-      { caption: 'Disabled', body: group(press('Insert burn', 'primary', true), press('Refine', '', true), press('✕', 'icon', true)) },
+      { caption: 'On, off, and beside them a primary and a normal one', body: group(toggle, second, press('Insert burn', 'primary'), press('Refine')), holds: toggled.root },
+      { caption: 'Disabled', body: group(press('Insert burn', 'primary', true), press('Refine', '', true), offOn, press('✕', 'icon', true)) },
     ],
   })];
 }
@@ -348,20 +354,19 @@ function choices(): HTMLElement[] {
   const plain = select('ui-input', 'Body'), quiet = select('ui-input quiet', 'Frame'), off = select('ui-input', 'Body, disabled');
   off.s.disabled = true;
 
-  const box = el('input', { type: 'checkbox', checked: true });
-  const ticked = held('');
-  box.onchange = () => ticked.set(String(box.checked));
-  ticked.set('true');
-  const drawn = el('span', { className: 'ui-check on' });
-  const enabled = held('');
-  const tick = button('', () => enabled.set(String(drawn.classList.toggle('on'))), 'icon');
-  tick.append(drawn);
-  tick.ariaLabel = tick.title = 'Use this burn';
-  enabled.set('true');
+  const check = (checked: boolean, name = '') => {
+    const h = held('');
+    const c = checkbox({ checked, ariaLabel: name || null });
+    c.onchange = () => h.set(String(c.checked));
+    h.set(String(checked));
+    return { c, h: h.root };
+  };
+  const nodes = check(true), axis = check(false), alone = check(true, 'Burn 1 enabled'), offs = [check(true), check(false)];
+  for (const o of offs) o.c.disabled = true;
   return [
     item({
       name: 'Segmented choice', code: '.ui-seg, aria-pressed on the one that is on',
-      use: 'Two to four short choices, all in view.',
+      use: 'Two to four short choices, all in view. The one picked is light.',
       lines: [{ body: group(el('div', { className: 'ui-seg', role: 'group', ariaLabel: 'Orbit line' }, ...btns)), holds: seg.root }],
     }),
     item({
@@ -375,14 +380,15 @@ function choices(): HTMLElement[] {
       ],
     }),
     item({
-      name: 'Checkbox', code: '<label class="check"> · style.css',
-      use: 'Something that is on or off, with its name beside it.',
-      lines: [{ body: el('label', { className: 'check' }, box, ' Mark ascending and descending nodes'), holds: ticked.root }],
-    }),
-    item({
-      name: 'Tick in a button', code: '.ui-check, .ui-check.on inside .ui-btn.icon',
-      use: 'On or off in a row of a list, where a click on the row does something else.',
-      lines: [{ body: group(tick), holds: enabled.root }],
+      name: 'Checkbox', code: 'checkbox({ … }), checkRow(box, text) · src/app/dom.ts, .ui-check',
+      use: 'Something that is on or off. The only checkbox: no browser one.',
+      notes: ['checkRow: with its name beside it; a click on the name counts.', 'checkbox: alone, in a row of a list where a click on the row does something else. Give it an aria-label.'],
+      lines: [
+        { caption: 'With its name', body: checkRow(nodes.c, 'Mark ascending and descending nodes'), holds: nodes.h },
+        { body: checkRow(axis.c, 'Rotation axis'), holds: axis.h },
+        { caption: 'Alone in a row', body: group(alone.c, el('span', { textContent: 'Burn 1' })), holds: alone.h },
+        { caption: 'Disabled', body: group(checkRow(offs[0].c, 'On'), checkRow(offs[1].c, 'Off')) },
+      ],
     }),
   ];
 }
@@ -546,7 +552,7 @@ function variables(): HTMLElement[] {
   const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
   return [
     part('Gray: windows and controls', 'Lighter is nearer or pressed. A window’s own opacity is the player’s.', ':root in src/app/window.css',
-      entry('--win-rgb', 'A window.', styled({ background: 'rgb(var(--win-rgb))' })), fill('--surface-1', 'A title bar, a row under the pointer.'), fill('--surface-2', 'A button.'), fill('--surface-3', 'Pressed, or on.'), fill('--field', 'A box to type in.'),
+      entry('--win-rgb', 'A window.', styled({ background: 'rgb(var(--win-rgb))' })), fill('--surface-1', 'A title bar, a row under the pointer.'), fill('--surface-2', 'A button.'), fill('--surface-3', 'The main button; a window that is open.'), fill('--on', 'On, or picked.'), fill('--on-text', 'Text on that.'), fill('--field', 'A box to type in.'),
       entry('--edge', 'Borders.', styled({ border: '1px solid var(--edge)' })), entry('--edge-strong', 'The border of what is on or in hand.', styled({ border: '1px solid var(--edge-strong)' })),
       letters('--text', 'Text and values.'), letters('--text-2', 'Labels, units, notes.')),
     part('Size', 'Three spaces, three sizes of type.', ':root in src/app/window.css',

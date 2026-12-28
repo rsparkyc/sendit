@@ -20,7 +20,7 @@
 .node-row.invalid { border-color: var(--bad); }
 .node-row.invalid .nidx { color: var(--bad); }
 .node-row.invalid .nidx::before { content: '⚠ '; }
-.non { grid-column: 1; }
+.non { grid-column: 1; display: grid; place-items: center; }
 .nidx { grid-column: 2; text-align: center; }
 .nchip { grid-column: 3; }
 .nname { grid-column: 4; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -32,8 +32,8 @@
 .ndv.stale, .node-readout .kv.stale b, .ground-box .kv.stale b { opacity: 0.55; transition: opacity 0.15s; }
 .nerr { grid-column: 2 / -1; padding-bottom: 3px; font-size: var(--fs-small); color: var(--bad); white-space: pre-wrap; }
 .nact-btn.ui-btn.icon { min-width: 20px; min-height: 20px; font-size: var(--fs-small); }
-.nact-btn.delete { opacity: 0.6; }
-.nact-btn.delete:is(:hover, :focus-visible) { opacity: 1; }
+.nact-btn { opacity: 0.6; }
+.nact-btn:is(:hover, :focus-visible) { opacity: 1; }
 .node-row.flown .nidx { color: #7dff9a; }
 .parked-row { cursor: default; }
 .parked-row :is(.nname, .nmet, .ndv) { opacity: 0.6; }
