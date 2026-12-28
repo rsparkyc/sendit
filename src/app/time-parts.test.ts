@@ -31,10 +31,11 @@ describe('what is shown', () => {
   });
 
   it('says which clock: T+ only where it makes sense, TDB before 1972, UTC predicted past the leap second table', () => {
-    const clock = (t: number, v: TimeView) => { const s = showTime(t, 0, v); return `${s.clock}${s.predicted ? '*' : ''}`; };
+    const clock = (t: number, v: TimeView) => { const s = showTime(t, 0, v); return `${s.clock}${s.predicted ? ' predicted' : ''}`; };
     expect(clock(tdb(2020, 1, 1), MET)).toBe('met');
     expect(clock(tdb(2020, 1, 1), DATE)).toBe('utc');
-    expect(clock(tdb(2040, 1, 1), DATE)).toBe('utc*');
+    expect(clock(tdb(2040, 1, 1), DATE)).toBe('utc predicted');
+    expect(text(tdb(2040, 1, 1), DATE)).not.toContain('*');
     expect(clock(tdb(1969, 7, 16), UTC)).toBe('tdb');
     expect(clock(tdb(2040, 1, 1), { ...DATE, mode: 'tdb' })).toBe('tdb');
   });

@@ -7,7 +7,7 @@
  */
 import { KeysDialog } from './keys-dialog';
 import { el, fillBodySelect, section, setSummary } from './dom';
-import { fmtTime, otherTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL } from './timefmt';
+import { fmtTime, otherTime, predictedNote, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL } from './timefmt';
 import { frameLabel, frameExplain, type FrameSpec } from './frames';
 import { hasSurfaceFrame } from './orientation';
 import { formatSpeed } from './format';
@@ -212,11 +212,16 @@ export class Hud {
     }
     if (!p || s.now !== p.now || s.plan !== p.plan) {
       const now = nowMet(s);
+      // The plan's own epoch: timefmt.ts may not have been told of a new one yet (it is by a later subscriber).
+      const { epoch } = s.plan;
+      const mode = timeMode();
       // The secondary line: the same instant in the other form (timefmt otherTime), the documented exception.
-      this.tbDate.textContent = otherTime(now);
-      this.tbMet.textContent = fmtTime(now, 0);
-      this.tbMet.title = `Now: ${otherTime(now)} · tap to show times as ${TIME_MODE_LABEL[nextTimeMode(timeMode())]}`;
-      this.tbMet.setAttribute('aria-label', `Now ${fmtTime(now, 0)}; tap to show times as ${TIME_MODE_LABEL[nextTimeMode(timeMode())]}`);
+      const other = otherTime(now, mode, epoch), shown = fmtTime(now, 0, mode, epoch);
+      const tap = `tap to show times as ${TIME_MODE_LABEL[nextTimeMode(mode)]}`;
+      this.tbDate.textContent = other;
+      this.tbMet.textContent = shown;
+      this.tbMet.title = `Now: ${other} · ${tap}${predictedNote(now, mode, epoch)}`;
+      this.tbMet.setAttribute('aria-label', `Now ${shown}; ${tap}`);
     }
     if (!p || s.t !== p.t || s.loadingTarget !== p.loadingTarget || s.plan !== p.plan) {
       // Where the cursor is going counts, not where it still is while planet positions load: steps add up from there.
