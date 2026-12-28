@@ -824,6 +824,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   the Δv rows; Tab, or a click on the name or beside the digits, marks the whole number, to be typed over, with or without the unit. An
   entry that is no number says so and changes nothing. It stops at its limits (the launch corridor, the mission's
   parking band, the dry mass, a virtual orbit's other end) and says so. Digits too fine to be shown are kept. A run of steps is one step to undo.
+  Commas between thousands (35,786 km) are read where the app writes them; elsewhere a comma is a decimal one.
+  A held − or + goes on until it is let go or the pointer slides off it, also when what it changes moves the button (`tuner.ts`, #304).
 - **Map labels** (`label-layout.ts`, pure; `labels.ts` applies it): priority by kind, raised for the
   selected item and for items near the time cursor in time; labels never overlap each other or sit on a
   globe (a marker over a planet gets its name outside the disc with a leader line); markers within a few

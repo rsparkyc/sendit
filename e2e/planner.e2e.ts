@@ -1190,10 +1190,10 @@ test('flyby chain: capture at the last stop, circular or an ellipse: in the tabl
   await expect(arrival.first()).toHaveText('Capture at Mercury (800 × 40,000 km alt)');
   await undo.click();
   await expect(pe).toHaveValue('500');
-  await commit(ap, '505');
+  await commit(ap, '510');
   await pe.focus();
   await pe.press('ArrowUp');
-  await expect(said).toContainText('505 km alt is the apoapsis');
+  await expect(said).toContainText('510 km alt is the apoapsis');
   await expect(pe).toHaveValue('500');
   await pe.press('Shift+ArrowDown');
   for (let k = 0; k < 5; k++) await pe.press('Shift+ArrowDown');

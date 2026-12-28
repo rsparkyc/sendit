@@ -110,7 +110,7 @@
 /* The first two columns are as wide as their texts, which are the same in every row (.pl-grip-name): fonts and pickers differ between systems. */
 .pl-stop-row { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr) 24px; gap: var(--sp-1); align-items: center; }
 .pl-stop .ui-time > .ui-step-label { flex: none; }
-.pl-stop .ui-time-box { flex: 1 0 auto; }
+.pl-stop-date .ui-time-box { flex: 1 0 auto; }
 .pl-stop-date .ui-time-box > .ui-input { flex: 1 0 auto; width: calc(11ch + 2 * var(--sp-1)); }
 /* "1 day", where there is room for all of it: otherwise it wraps to a second line, which is not shown. */
 .pl-stop .ui-step-amount { flex: 0 1 42px; min-width: 0; height: 1.4em; line-height: 1.4; display: flex; flex-wrap: wrap; justify-content: center; overflow: hidden; }

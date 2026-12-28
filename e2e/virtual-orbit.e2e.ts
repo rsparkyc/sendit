@@ -414,8 +414,8 @@ test('its numbers: a hold or a run is one step to take back, a step stops at the
   await typed('ra', '35,786 km'); // (commas between thousands, as the app writes it)
   await expect(f('ra')).toHaveValue('35786');
   await typed('rp', '800.1234');
-  const R = 6378137;
-  expect((await orbit(page)).rp).toBe(1000 * 800.1234 + R);
+  const R = 6378136.6; // (the app's Earth)
+  expect((await orbit(page)).rp).toBeCloseTo(1000 * 800.1234 + R, 4);
   await expect(f('rp')).toHaveValue('800.123');
   const at = await orbit(page);
   await f('rp').focus();
