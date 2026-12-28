@@ -845,7 +845,7 @@ document.addEventListener('visibilitychange', () => {
 /** The latest full (not preview) replay delivered: a drag preview draws its trajectory up to the edited burn. */
 let lastFullReplay: AppState['replay'] = null;
 /** The error band around the latest flight's planned path, from its burn k on (ahead.ts), and as last drawn (and what it was drawn for). */
-let band: { of: ReplayView; plan: MissionPlan; k: number; legs: readonly BandLeg[]; done: boolean; drawn: { key: string; legs: readonly BandLeg[] } & BandMeshes | null } | null = null;
+let band: { of: ReplayView; plan: MissionPlan; k: number; legs: readonly BandLeg[]; done: boolean; drawn: { key: string; legs: readonly BandLeg[]; gaps: EphemerisGaps } & BandMeshes | null } | null = null;
 /** The band on the map: the burn it starts at, its legs, and the plan and frame it was drawn for; or null. */
 let bandShown: { k: number; legs: readonly BandLeg[]; plan: MissionPlan; view: string } | null = null;
 let bandDirty = true;
@@ -2221,13 +2221,14 @@ function drawTrajectory(frame: FrameSpec, path: FramePath): void {
 const BAND_FRAME_MS = 4;
 /** `coast`: the lines of the band around the purple coast, in its color; `lines`: the planned path's. */
 type BandMeshes = { lines: AnchoredSegment[]; coastLines: AnchoredSegment[]; fills: (ConeMesh & { hex: number })[] };
-let bandWork: { key: string; legs: readonly BandLeg[]; steps: Generator<void, BandMeshes> } | null = null;
-/** The band's lines and fills in this frame, a path at a time. */
-function* bandMeshes(legs: readonly BandLeg[], center: Float64Array, frame: FrameSpec, rings = legRings(legs.length, CONE_FILL_RINGS)): Generator<void, BandMeshes> {
+let bandWork: { key: string; legs: readonly BandLeg[]; gaps: EphemerisGaps; steps: Generator<void, BandMeshes> } | null = null;
+/** The band's lines and fills in this frame, a path at a time. `gaps`: told of the ephemeris they need. */
+function* bandMeshes(legs: readonly BandLeg[], center: Float64Array, frame: FrameSpec, rings = legRings(legs.length, CONE_FILL_RINGS), gaps?: EphemerisGaps): Generator<void, BandMeshes> {
   const lines: AnchoredSegment[] = [], coastLines: AnchoredSegment[] = [];
   const fills: BandMeshes['fills'] = [];
   const pathOf = (x: Float64Array, leg: BandLeg) => {
     const tr = trajectoryFrom(toStride7(cutSamples(x, leg.t0, legBright.get(leg.burn) ?? leg.t1, Infinity, 1)));
+    if (gaps) for (let i = 0; i < tr.n; i++) gaps.look(tr.data[i * SAMPLE_STRIDE]);
     const p = tr.n >= 2 ? trajectoryPath(ctx, frame, tr) : null;
     return p && p.times.length >= 2 ? p : null;
   };
@@ -2266,7 +2267,10 @@ function updateBand(frame: FrameSpec): void {
   const legs = firing ? set.legs.map((l) => (l.burn === COAST_LEG ? { ...l, burn: firing.k, t1: Math.min(l.t1, next === undefined ? Infinity : r.plan.epoch + next) } : l)) : set.legs;
   const key = JSON.stringify([frame, legs.map((l) => [l.burn, legBright.get(l.burn) ?? null]), trajectoryClipped ? coverageVersion : 0]);
   if (set.drawn?.key !== key || set.drawn.legs !== set.legs) {
-    if (bandWork?.key !== key || bandWork.legs !== set.legs) bandWork = { key, legs: set.legs, steps: bandMeshes(legs, r.samples, frame) };
+    if (bandWork?.key !== key || bandWork.legs !== set.legs) {
+      const gaps = new EphemerisGaps(eph);
+      bandWork = { key, legs: set.legs, gaps, steps: bandMeshes(legs, r.samples, frame, undefined, gaps) };
+    }
     // A band that tracking refines is worked out over a few frames, the one before staying up meanwhile: at once it
     // would cost a frame or two each time. Any other (a new plan or view) is drawn right away.
     const until = bandShown?.plan === set.plan && bandShown.view === JSON.stringify(frame) && !store.get().paused ? performance.now() + BAND_FRAME_MS : Infinity;
@@ -2276,8 +2280,8 @@ function updateBand(frame: FrameSpec): void {
       bandDirty = viewDirty = true;
       return;
     }
+    set.drawn = { key, legs: set.legs, gaps: bandWork.gaps, ...step.value };
     bandWork = null;
-    set.drawn = { key, legs: set.legs, ...step.value };
   }
   scene.setBand(set.drawn.lines, set.drawn.coastLines, set.drawn.fills);
   bandShown = { k: set.k, legs: set.legs, plan: set.plan, view: JSON.stringify(frame) };
@@ -3309,8 +3313,8 @@ let refilled = -Infinity;
 /** Work out again what had to do without ephemeris that has come since, also while it was being worked out (#128). */
 function refill(now: number): void {
   if (now - refilled < REFILL_MS) return;
-  const nodes = !crossingWork && crossingGaps.filled(), events = markerGaps.filled(), line = lineGaps.filled();
-  if (!nodes && !events && !line) return;
+  const nodes = !crossingWork && crossingGaps.filled(), events = markerGaps.filled(), line = lineGaps.filled(), rails = !!band?.drawn?.gaps.filled();
+  if (!nodes && !events && !line && !rails) return;
   refilled = now;
   if (nodes) crossingsDirty = true;
   if (events) {
@@ -3318,6 +3322,10 @@ function refill(now: number): void {
     store.set({ fmt: (store.get().fmt ?? 0) + 1 }); // the Events list too
   }
   if (line) trajectoryDirty = true;
+  if (rails) {
+    band!.drawn = null;
+    bandDirty = true;
+  }
 }
 let pathsPending = true;
 function tick(now: number): void {

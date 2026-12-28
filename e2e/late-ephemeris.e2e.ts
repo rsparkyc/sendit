@@ -46,27 +46,31 @@ async function dropChunk(page: Page, t: number, dates: readonly number[]): Promi
   await chunks(page, t);
 }
 
+/** A flight of 12 years round the Sun, two burns in its first, on a small device: its budget (chunk-pool.ts) is 48 chunks, 17 years. */
+async function open(page: Page): Promise<void> {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 4 }));
+  await page.goto(`${BASE}/`);
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`${BASE}/`);
+  await settled(page);
+  await page.evaluate((year) => {
+    const w = (window as any).sendit;
+    w.editor.selectMission('sandbox');
+    w.editor.setDuration(12 * year);
+    w.editor.addNode(4000, { kind: 'orbital', body: 'earth' }, [4500, 0, 0]);
+    w.editor.addNode(year, { kind: 'orbital', body: 'sun' }, [50, 0, 0]);
+    w.store.set({ frame: { kind: 'inertial', center: w.bodies.indexOf('sun') } });
+  }, YEAR);
+  await settled(page);
+  await chunks(page, 'all');
+}
+
 for (const { part, gone, dates, back } of [
   { part: 'end', gone: 11.9 * YEAR, dates: [-10, -20, -30, -40], back: [6, 11] },
   { part: 'start', gone: YEAR, dates: [22, 32, 42, 52], back: [6, 1] },
 ]) {
   test(`what was worked out without the ephemeris of the flight's ${part} is worked out again when that is back`, async ({ page }) => {
-    // A small device's budget (chunk-pool.ts): 48 chunks, 17 years, of which this flight takes 12.
-    await page.addInitScript(() => Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 4 }));
-    await page.goto(`${BASE}/`);
-    await page.evaluate(() => localStorage.clear());
-    await page.goto(`${BASE}/`);
-    await settled(page);
-    await page.evaluate((year) => {
-      const w = (window as any).sendit;
-      w.editor.selectMission('sandbox');
-      w.editor.setDuration(12 * year);
-      w.editor.addNode(4000, { kind: 'orbital', body: 'earth' }, [4500, 0, 0]);
-      w.editor.addNode(year, { kind: 'orbital', body: 'sun' }, [50, 0, 0]);
-      w.store.set({ frame: { kind: 'inertial', center: w.bodies.indexOf('sun') } });
-    }, YEAR);
-    await settled(page);
-    await chunks(page, 'all');
+    await open(page);
     await openWindow(page, 'results');
     const plane = async (id: string) => {
       await (await reveal(page, '.plane-sel')).selectOption(id);
@@ -88,3 +92,28 @@ for (const { part, gone, dates, back } of [
     await expect.poll(() => worked(page), { message: 'the same as with all of it from the start', timeout: 30_000 }).toEqual(whole);
   });
 }
+
+test('the error band drawn without the ephemeris of the flight\'s end goes on to it again when that is back', async ({ page }) => {
+  await open(page);
+  /** Points of the band's lines on the map, once the band is all there. */
+  const band = async () => {
+    await page.waitForFunction(() => { const w = (window as any).sendit; return !w.lines.pending() && w.bandSettled(); }, null, { timeout: 60_000 });
+    return page.evaluate(() => { const c = (window as any).sendit.scene; return [c.bandLines, c.coastBandLines].flatMap((l: any) => l.group.children).reduce((n: number, x: any) => n + x.geometry.getAttribute('position').count, 0) as number; });
+  };
+  const span = async (id: string) => {
+    await (await reveal(page, '.span-sel')).selectOption(id);
+    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+  };
+  await span('all');
+  const whole = await band();
+  await span('rev1');
+  expect(await band(), 'the band of one revolution').toBeLessThan(whole);
+
+  await dropChunk(page, 11.9 * YEAR, [-10, -20, -30, -40]);
+  await span('all');
+  expect(await band(), 'the band without a part of the ephemeris').toBeLessThan(whole);
+
+  for (const y of [6, 11]) await lookAt(page, y);
+  await chunks(page, 'all');
+  await expect.poll(band, { message: 'the same as with all of it from the start', timeout: 30_000 }).toBe(whole);
+});
