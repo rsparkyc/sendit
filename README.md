@@ -740,8 +740,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     (Mars, Earth, Mars, Earth never got below 16, which is what the allowance for meeting such a planet again is for.)
     A direct flight takes about 6.3. So those by Venus and the Earth are worth a search in most years; those that need Mars as
     well as Venus mostly are not, and come last.
-"Use this chain" does not yet get every such chain into the plan:
-    the corrector fails on the 2:1 return and on the leg to Jupiter of the first one, though the flight itself works (#317).
+    "Use this chain" flies these chains too, returns to the Earth and passes of Mars included (#317).
 
   - "Search dates" (`src/planning/chain-search.ts`, in the planner worker) looks at every departure within so many years of the one there is (2; 0.1 to 10), in even
     steps of 2.5 to 16 days by the planet, and at flight times from a third of a leg's Hohmann time to two years or more beyond it, whatever the range. A chain's cost is a sum over legs and over
@@ -806,10 +805,15 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - "Use this chain" (`chain-flight.ts`; its report is `chain-flight-view.ts`) works on a copy of the plan and flies each leg in the
     scoring replay before the next. The first leg is the departure, corrected. Each later one gets one burn, solved in
     `leg-solver.ts` (the `leg` job): the smallest that gives the pass asked for, over several times to fire it and with the time of
-    arrival free, at a price for what being late takes on the next leg. *When* matters most after a resonant return: soon after
+    arrival free. *When* matters most after a resonant return: soon after
     the flyby a burn there moves the next pass along one line only, and the other direction takes hundreds of m/s, but weeks later a few
     m/s do both. *Free arrival* matters most at Jupiter, whose own pull brings a ship in weeks before the date of a
     chain that meets the planet's center: holding the date would cost hundreds of m/s. A burn the chain has at a flyby is fired there.
+    *What a day costs* is whatever the rest of the chain takes from there (`src/planning/chain-rest.ts`): from the passes as flown, the later dates and
+    crank angles are fitted again for the least burns, with each planet's own pull in the arrival times. That can be nothing, or some 400 m/s a day where
+    the flyby is already as low as it may be, and so turns the ship no further. Each leg is aimed at the date that takes the least with the rest, and at the
+    altitude and side of the pass that fit that date; so the passes flown can differ from the chain's. Where two ways to fly a leg are close, both are
+    flown on to the next stop, and the cheaper is kept.
   - In the sandbox a launch vehicle's upper stage flies the departure and is dropped a day later; a stage that reaches orbit nearly empty
     is dropped before it. When no one stage has enough for the departure, two share it: the upper stage burns out and is dropped a second later
     (`splitAcrossSeparation` in `nodes.ts`, as in the Burn window), and the next one finishes, if it has enough for that and for the chain's burns after it. The

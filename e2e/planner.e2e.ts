@@ -1917,8 +1917,8 @@ test('flyby chain: Use this chain flies Earth, Venus, Earth, 2:1 return and Jupi
 });
 
 /** A departure that takes more than the upper stage has: it burns out, is dropped, and the probe finishes. */
-test('flyby chain: Use this chain shares a departure between the upper stage of Falcon 9 and the small probe', async ({ page }) => {
-  test.setTimeout(600_000);
+/** Earth, Venus, Earth, 2:1 return, Mars, Jupiter in the planner, for Falcon 9 and the small probe. `turn`: the return's crank angle, deg. */
+async function marsJupiter(page: Page, days: string[], turn: number): Promise<Locator> {
   await page.setViewportSize({ width: 1440, height: 950 });
   await fresh(page);
   await (await reveal(page, 'select.vehicle-preset')).selectOption('falcon-9');
@@ -1934,12 +1934,39 @@ test('flyby chain: Use this chain shares a departure between the upper stage of 
   for (const [i, body] of ['earth', 'venus', 'earth', 'earth', 'mars', 'jupiter'].entries()) await pl.locator(`select[title="Stop ${i + 1} body"]`).selectOption(body);
   await pl.locator('select[title="Leg 3 way round"]').selectOption('resonant');
   await pl.locator('select[title="Leg 3 resonance"]').selectOption('2:1');
-  const days = ['2027-08-22', '2028-05-23', '2029-02-14', '2031-02-14', '2031-05-19', '2033-04-23'];
   // (A date can push those after it along: from the last to the first, and then once more in order.)
   for (const i of [5, 4, 3, 2, 1, 0, 1, 2, 3, 4, 5]) if (await pl.getByLabel(`Stop ${i + 1} date`).first().isEnabled()) await setDay(pl, `Stop ${i + 1} date`, days[i]);
   const crank = pl.locator('input[title="Leg 3 crank angle"]');
-  await crank.evaluate((e: HTMLInputElement) => { e.value = '150'; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); });
+  await crank.evaluate((e: HTMLInputElement, v) => { e.value = v; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }, String(turn));
   await plotsReady(pl);
+  return pl;
+}
+
+test('flyby chain: Use this chain meets Mars when the leg on to Jupiter takes least', async ({ page }) => {
+  test.setTimeout(600_000);
+  const pl = await marsJupiter(page, ['2027-12-05', '2028-06-12', '2029-02-20', '2031-02-20', '2031-05-22', '2033-08-28'], 180);
+  await pl.getByRole('button', { name: /^Search dates/ }).click();
+  await searched(pl);
+  await plotsReady(pl);
+  console.log(`Mars and Jupiter chain: ${(await pl.locator('.pl-chain :is(.pl-ends, .pl-legs, .pl-burns)').allTextContents()).join(' | ')}`);
+  const out = pl.locator('.pl-apply-out');
+  await pl.getByRole('button', { name: /^Use this chain/ }).click();
+  const t0 = Date.now();
+  await expect(out).toHaveAttribute('data-state', /done|failed|canceled/, { timeout: 300_000 });
+  const said = (await out.innerText()).replace(/\s*\n\s*/g, ' | ');
+  console.log(`Low at Mars, ${((Date.now() - t0) / 1000).toFixed(1)} s: ${said}`);
+  await out.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/8h-use-low-at-mars.png` });
+  await expect(out).toHaveAttribute('data-state', 'done');
+  await expect(out.locator('tr[data-ok="true"]')).toHaveCount(5);
+  const [, all, planned] = /Burns ([\d,]+) m\/s in all, ([\d,]+) m\/s planned/.exec(said)!.map((q) => Number(q.replace(/,/g, '')));
+  expect(all).toBeLessThan(planned + 150);
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: Use this chain shares a departure between the upper stage of Falcon 9 and the small probe', async ({ page }) => {
+  test.setTimeout(600_000);
+  const pl = await marsJupiter(page, ['2027-08-22', '2028-05-23', '2029-02-14', '2031-02-14', '2031-05-19', '2033-04-23'], 150);
   console.log(`Mars and Jupiter chain: ${(await pl.locator('.pl-chain :is(.pl-ends, .pl-legs, .pl-burns)').allTextContents()).join(' | ')}`);
   const before = await page.evaluateHandle(() => (window as any).sendit.store.get().plan);
   const out = pl.locator('.pl-apply-out');
