@@ -270,7 +270,7 @@ export class Editor {
     this.commit(withLaunchRule(missionById(this.store.get().missionId), withLaunch(this.plan, l)), {}, key);
   }
 
-  setStateStart(center: string, epoch: number, state: number[], key: string | null = null): void {
+  setStateStart(center: string, epoch: number, state: readonly number[], key: string | null = null): void {
     if (isHistorical(this.store.get().missionId)) {
       this.store.set({ notice: HISTORICAL_VIEW_ONLY });
       return;
