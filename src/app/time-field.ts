@@ -18,7 +18,7 @@ import { openCalendar } from './calendar-popover';
 import { el, setText } from './dom';
 import { PartField, type PartFieldOptions } from './part-field';
 import { PART_STEP, readTime, shownDate, showTime, stepPart, examples, toDate, type Precision, type ShownTime, type TimePart, type TimeView } from './time-parts';
-import { bothTimes, nextTimeMode, onTimeMode, otherTime, setTimeMode, timeMode, TIME_MODE_LABEL } from './timefmt';
+import { bothTimes, nextTimeMode, onTimeMode, otherTime, PREDICTED_UTC, predictedNote, setTimeMode, timeMode, TIME_MODE_LABEL } from './timefmt';
 
 export interface TimeFieldOptions extends PartFieldOptions<TimePart> {
   precision: Precision;
@@ -85,7 +85,7 @@ export class TimeField extends PartField<TimePart, ShownTime> {
     if (!Number.isFinite(this.t)) return;
     const now = showTime(this.t, this.ep, this.view);
     this.calendar.hidden = now.clock === 'met' || now.clock === 'local';
-    setText(this.clock, clockName(now) + (now.predicted ? '*' : ''));
+    setText(this.clock, clockName(now));
     this.showParts(now);
   }
 
@@ -118,12 +118,12 @@ export class TimeField extends PartField<TimePart, ShownTime> {
       this.input.title = `${this.o.name}: click a part to step it (Shift: by ten), or type ${examples(this.view)}`;
       return;
     }
-    const scale = predicted ? 'UTC*: predicted. Leap seconds this far ahead are not known yet, so it may be a second or more off'
+    const scale = predicted ? PREDICTED_UTC
       : clock === 'tdb' && mode !== 'tdb' ? 'TDB, the simulation’s own time: UTC as we know it began in 1972'
       : clock === 'tdb' ? 'TDB, the simulation’s own time' : clock === 'utc' ? 'UTC' : 'Mission elapsed time';
     this.clock.title = this.o.met ? `${scale}. Click to show times as ${TIME_MODE_LABEL[nextTimeMode(mode)]}` : `${scale}. Dates are in UTC, or in TDB when the Map window is set to it`;
     const other = this.o.precision === 'day' ? '' : this.o.met ? ` (${otherTime(this.t, clock === 'met' ? 'met' : mode, this.ep)})` : this.ep !== 0 ? ` (${bothTimes(this.t, this.ep)})` : '';
-    this.input.title = `${this.o.name}${other}: click a part to step it (Shift: by ten), or type ${examples(this.view)}${this.o.precision === 'day' ? '' : '. A date can end in UTC or TDB'}`;
+    this.input.title = `${this.o.name}${other}: click a part to step it (Shift: by ten), or type ${examples(this.view)}${this.o.precision === 'day' ? '' : '. A date can end in UTC or TDB'}${other.includes('UTC') || clock === 'utc' ? predictedNote(this.t, 'utc', this.ep) : ''}`;
   }
 
   private pickDay(): void {

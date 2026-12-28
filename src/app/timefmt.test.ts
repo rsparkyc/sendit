@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bothTimes, dayAt, dayStart, fmtDay, fmtTime, nextTimeMode, otherTime, parseTime, timeTip } from './timefmt';
+import { bothTimes, dayAt, dayStart, fmtDay, fmtTime, nextTimeMode, otherTime, parseTime, plannerDate, PREDICTED_UTC, predictedNote, timeTip } from './timefmt';
 import { calendarToTdb, DAY } from './time';
 
 const EP = calendarToTdb({ year: 2027, month: 1, day: 10, hour: 12, minute: 0, second: 0 });
@@ -15,7 +15,7 @@ describe('time display convention', () => {
 
   it('UTC: labeled, 69.184 s behind TDB in 2027, round trip (and typed MET still works)', () => {
     const s = fmtTime(3600, 0, 'utc', EP);
-    expect(s).toMatch(/^2027-01-10 12:58:5\d UTC\*?$/);
+    expect(s).toMatch(/^2027-01-10 12:58:5\d UTC$/);
     expect(Math.abs(parseTime(s, 'utc', EP)! - 3600)).toBeLessThan(1);
     expect(parseTime(fmtTime(3600.25, 2, 'utc', EP), 'utc', EP)).toBeCloseTo(3600.25, 1); // shown to the hundredth
     expect(parseTime('T+01:00:00', 'utc', EP)).toBe(3600);
@@ -34,7 +34,8 @@ describe('time display convention', () => {
     expect(parseTime('2027-01-10 13:00:00', 'met', EP)).toBe(utc);
     expect(parseTime('2027-01-10 13:00:00', 'tdb', EP)).toBe(3600);
     expect(utc - 3600).toBeCloseTo(69.184, 6);
-    expect(fmtTime(utc, 0, 'utc', EP)).toBe('2027-01-10 13:00:00 UTC*'); // to the second typed
+    expect(fmtTime(utc, 0, 'utc', EP)).toBe('2027-01-10 13:00:00 UTC'); // to the second typed
+    expect(parseTime('2027-01-10 13:00:00 UTC*', 'met', EP)).toBe(utc); // as it was once shown
     // Before 1972 there is no UTC to mean.
     expect(fmtTime(parseTime('1969-07-16 13:32:00', 'utc', EP)!, 0, 'utc', EP)).toBe('1969-07-16 13:32:00 TDB');
   });
@@ -68,9 +69,26 @@ describe('clickable time (toggle MET/UTC)', () => {
     expect(nextTimeMode('tdb')).toBe('met');
   });
   it('the tooltip shows the other form and what a click does', () => {
-    expect(timeTip(60, 'met', EP)).toMatch(/^2027-01-10 \d\d:\d\d:\d\d UTC\*? · click to show times as UTC$/);
+    expect(timeTip(60, 'met', EP)).toMatch(/^2027-01-10 \d\d:\d\d:\d\d UTC · click to show times as UTC$/);
     expect(timeTip(60, 'utc', EP)).toBe('T+00:01:00 MET · click to show times as MET');
     expect(timeTip(-3600, 'utc', EP)).toBe('T−01:00:00 MET · click to show times as MET');
     expect(timeTip(86400 * 2 + 5, 'tdb', EP)).toMatch(/^T\+2d 00:00:05 MET|^T\+48:00:05 MET/);
+  });
+  it('a UTC past the leap seconds known today looks the same; only the tooltip says that it is a prediction', () => {
+    const at = (y: number, mo: number, d: number) => dayAt(y, mo, d, 'utc') - EP;
+    const known = at(2027, 6, 30), predicted = at(2027, 7, 2);
+    for (const [t, day] of [[known, '2027-06-30'], [predicted, '2027-07-02']] as const) {
+      expect(fmtTime(t, 0, 'utc', EP)).toBe(`${day} 00:00:00 UTC`);
+      expect(otherTime(t, 'met', EP)).toBe(`${day} 00:00:00 UTC`);
+      for (const s of [bothTimes(t, EP), plannerDate(t + EP, true, 'met', EP), timeTip(t, 'met', EP), timeTip(t, 'utc', EP)]) expect(s).not.toContain('*');
+    }
+    for (const m of ['met', 'utc'] as const) {
+      expect(timeTip(known, m, EP)).not.toContain('prediction');
+      expect(timeTip(predicted, m, EP)).toMatch(/click to show times as (UTC|MET)\. UTC this far ahead is a prediction/);
+      expect(predictedNote(known, m, EP)).toBe('');
+      expect(predictedNote(predicted, m, EP)).toBe(`. ${PREDICTED_UTC}`);
+    }
+    // No UTC in it: nothing to say.
+    expect(timeTip(predicted, 'tdb', EP)).not.toContain('prediction');
   });
 });
