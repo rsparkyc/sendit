@@ -415,6 +415,11 @@ export class SceneView {
     else this.paths[i].clear();
   }
 
+  /** Draw the target's orbit line stronger than the others; null: no target. */
+  setTargetPath(i: number | null): void {
+    this.paths.forEach((l, k) => { l.material.opacity = k === i ? 0.9 : 0.45; });
+  }
+
   /** The spacecraft trajectory up to the first burn ahead (all of it when there is none): green before the split, purple after (setTrajectorySplit). */
   setTrajectory(segs: AnchoredSegment[] | null): void {
     for (const l of [this.trajectory, this.trajectoryPast, this.trajectoryFarBefore, this.trajectoryFarPast, this.trajectoryFarAfter]) {

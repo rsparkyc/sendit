@@ -154,7 +154,7 @@ export class OrbitPanel {
     // Now.
     const rows: [string, string | (string | Node)[], string?][] = [];
     const head = (x: string) => rows.push([x, '', 'h']);
-    const x: ReadoutSource = { s, orbit: now, frame: [], shownDv: () => null };
+    const x: ReadoutSource = { s, orbit: now, target: null, frame: [], shownDv: () => null };
     /** A row that is a readout of its own (readouts.ts). */
     const take = (key: string, name?: string, cls?: string) => rows.push([name ?? readout(key).name, readout(key).value(x) ?? '—', cls]);
     head('Now');

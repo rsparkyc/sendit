@@ -14,8 +14,9 @@ import { missionById } from './missions';
 import type { MissionPlan } from './mission-layer';
 import { burnLabel } from './node-names';
 import { budget, dvMagnitude, nodePrecision, type NodeInfo } from './nodes';
-import { fmtDays, fmtDv, fmtDvFine, fmtMass } from './numfmt';
+import { fmtAngle, fmtDays, fmtDv, fmtDvFine, fmtMass, fmtSpeed } from './numfmt';
 import type { OrbitAtCursor } from './orbit-ui';
+import { isNone, type Comparison, type None, type TargetNow, type Value } from './target';
 import { BODIES } from './physics';
 import type { AppState, ReplayView } from './store';
 import { fmtTime, otherTime } from './timefmt';
@@ -26,13 +27,15 @@ export interface ReadoutSource {
   s: AppState;
   /** The orbit at the time cursor; null: no flight there. */
   orbit: OrbitAtCursor | null;
+  /** How the orbit compares with the target's; null: no target is set. */
+  target: TargetNow | null;
   /** The focused body and the spacecraft in the frame in view, as last drawn. */
   frame: readonly FrameReadout[];
   /** Burn i's Δv along its axes as the burn editor shows them; null while not known. */
   shownDv(i: number): readonly number[] | null;
 }
 
-export const GROUPS = ['Orbit', 'At the cursor', 'Selected burn', 'Vehicle', 'Mission', 'Focused body'] as const;
+export const GROUPS = ['Orbit', 'At the cursor', 'Target', 'Selected burn', 'Vehicle', 'Mission', 'Focused body'] as const;
 export type ReadoutGroup = (typeof GROUPS)[number];
 
 export interface ReadoutDef {
@@ -94,6 +97,14 @@ const focus = (k: 'distance' | 'speed'): Of<AppState> => (s, x) => {
   if (!r || !Number.isFinite(r[k])) return null;
   return k === 'speed' ? metersPerSecond(r.speed) : r.relativeId ? fromCenter(r.distance, r.relativeId) : `${distanceRow(r.distance, null, r.relativeTo)[1]} from the barycenter`;
 };
+/** A readout about the target; where it has no meaning it says why. */
+const target = (id: string, name: string, f: (x: TargetNow) => string | None): ReadoutDef =>
+  ({ id, name, group: 'Target', value: ({ target: x }) => { const v = x && f(x); return isNone(v) ? `— (${v.none})` : v; } });
+const than = (v: Value, f: (v: number) => string): string | None => (isNone(v) ? v : f(v));
+const versus = (id: string, name: string, f: (x: Comparison) => string | None) => target(id, name, ({ now }) => (isNone(now) ? now : f(now)));
+/** A period's difference, to 0.1 s where it is small: that is what makes satellites drift apart. */
+const periodOff = (d: number) => (Math.abs(d) < 0.05 ? 'the same' : `${Math.abs(d) < 100 ? `${Math.abs(d).toFixed(1)} s` : span(Math.abs(d))} ${d > 0 ? 'longer' : 'shorter'}`);
+const pass = (p: { in: number; distance: number } | None, x: TargetNow) => (isNone(p) ? p : `in ${span(p.in)} · ${fromCenter(p.distance, x.target.id)}`);
 
 export const READOUTS: readonly ReadoutDef[] = [
   orbit('ap', 'Apoapsis', ({ o, body }) => (o.bound ? fromCenter(o.ra, body) : 'none (escape)')),
@@ -117,6 +128,18 @@ export const READOUTS: readonly ReadoutDef[] = [
   cursor('latlon', 'Latitude, longitude', ({ latLon }) => latLon && `${deg(latLon.latDeg)}, ${deg(latLon.lonDeg)}`),
   of('At the cursor', 'tcursor', 'Time at the cursor', (s) => fmtTime(s.t - s.plan.epoch, 0)),
   { ...of('At the cursor', 'tdate', 'Time at the cursor, other form', (s) => otherTime(s.t - s.plan.epoch)), otherTime: true },
+  target('tname', 'Target', (x) => x.target.name),
+  target('tstart', 'Relative inclination at launch', (x) => than(x.start.offset, fmtAngle)),
+  versus('tinc', 'Relative inclination', (c) => than(c.incDeg, fmtAngle)),
+  versus('tperiod', 'Period against the target', (c) => than(c.periodDiff, periodOff)),
+  target('tdist', 'Distance to the target', ({ now, target: b }) => (isNone(now) ? now : fromCenter(now.distance, b.id))),
+  versus('tspeed', 'Speed relative to the target', (c) => fmtSpeed(c.speed)),
+  versus('tclosing', 'Closing speed', (c) => (c.closing < 0 ? `${fmtSpeed(-c.closing)} moving apart` : fmtSpeed(c.closing))),
+  versus('tphase', 'Phase angle', (c) => than(c.phaseDeg, (d) => `${fmtAngle(Math.abs(d), 1)} ${d < 0 ? 'behind you' : 'ahead of you'}`)),
+  target('tan', "Time to the target plane's ascending node", (x) => than(x.toAN, (t) => `in ${span(t)}`)),
+  target('tdn', "Time to the target plane's descending node", (x) => than(x.toDN, (t) => `in ${span(t)}`)),
+  target('tnext', 'Next pass of the target', (x) => pass(x.next, x)),
+  target('tclosest', 'Closest pass of the target ahead', (x) => pass(x.closest, x)),
   node('burn', 'Burn', ({ i }, { s }) => burnLabel(s.nodeNames, i)),
   node('bdv', 'Burn Δv', ({ n }) => fmtDvFine(dvMagnitude(n.node.dv)), (x) => !!burn(x)?.n.short),
   node('bpro', 'Prograde', axis(0)),
