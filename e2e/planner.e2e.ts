@@ -1205,7 +1205,7 @@ test('flyby chain: Use this chain with a capture ends in orbit; an engine that c
   const flown = () => page.evaluate(() => {
     const s = (window as any).sendit.store.get();
     const last = s.plan.burns.at(-1);
-    const after = s.replay.events.filter((e: any) => e.body === 'mars' && e.t > s.plan.epoch + last.start + last.duration);
+    const after = s.replay.result.events.filter((e: any) => e.body === 'mars' && e.t > s.plan.epoch + last.start + last.duration);
     const alt = (k: string) => after.filter((e: any) => e.kind === k).map((e: any) => e.altitude);
     return { burns: s.plan.burns.length, pe: alt('periapsis'), ap: alt('apoapsis') };
   });
