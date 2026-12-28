@@ -1206,6 +1206,7 @@ test('flyby chain: the lines of all planets on one map; where two cross is a leg
   await pl.getByRole('button', { name: /^Undo/ }).click();
   await expect(pl.locator('input[aria-label="Stop 1 date"]')).toHaveValue(was);
   await expect(text).not.toContainText('Asked');
+  await expect(pl.locator('.pl-chain-status')).toHaveText('');
   await plotsReady(pl);
   // From the keyboard: to a crossing, onto an orbit beside it, chosen, and planned.
   await pic.focus();
