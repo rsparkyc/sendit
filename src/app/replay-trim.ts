@@ -4,6 +4,7 @@
  * where the two plans part and, when the coast without that burn has been flown (AheadView), on along it to the next one.
  */
 import { REPLAY_SAMPLE_STRIDE as S, type MissionPlan } from './mission-layer';
+import { previewEvents } from './live-events';
 import type { AheadView, ReplayView } from './store';
 
 const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -68,5 +69,36 @@ export function validPart(r: ReplayView, ahead: AheadView | null, next: MissionP
     },
     // The coast from an earlier burn on has no later one in it.
     ahead: coastOf && coastOf.k < part.burns ? { ...coastOf, plan: next } : null,
+  };
+}
+
+/**
+ * The first look `r` at a long flight (its first hours), when a drag has just drawn the flight of an earlier edit, `shown`, further than that:
+ * `r`, and past its end what was drawn there (an edit old, as it is during the drag; drawn faded). The whole flight replaces both. Null: nothing of
+ * `shown` goes on past `r`, or the new flight ends before `r` was cut, or it is of another start.
+ */
+export function joinShown(r: ReplayView, shown: ReplayView, ahead: AheadView | null): { replay: ReplayView; ahead: AheadView | null } | null {
+  const part = plansPart(shown.plan, r.plan);
+  if (!part || r.preview === null || r.result.outcome !== 'completed' || !r.samples.length) return null;
+  const { samples: a, plan } = r, b = shown.samples;
+  const end = a[a.length - S], last = plan.epoch + plan.duration;
+  let from = b.length, to = b.length;
+  while (from >= S && b[from - S] > end) from -= S;
+  while (to > from && b[to - S] > last) to -= S;
+  if (to === from) return null;
+  const samples = new Float64Array(a.length + to - from);
+  samples.set(a);
+  samples.set(b.subarray(from, to), a.length);
+  // A burn past the cut flies as planned.
+  const burns: ReplayView['result']['burns'][number][] = [];
+  for (const [i, x] of plan.burns.entries()) {
+    const flown = x.start + x.duration <= r.preview ? r.result.burns[i] : shown.result.burns[i] && { ...shown.result.burns[i], burnTime: x.duration };
+    if (!flown) break;
+    burns.push(flown);
+  }
+  const events = previewEvents([], end, r.result.events, end, shown.result.events.filter((e) => e.t <= last));
+  return {
+    replay: { ...r, samples, result: { ...shown.result, burns, events, finalT: Math.min(shown.result.finalT, last) } },
+    ahead: ahead?.plan === shown.plan && ahead.k <= part.burns ? { ...ahead, plan } : null,
   };
 }

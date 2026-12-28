@@ -93,7 +93,7 @@ import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
 import { PlannerWindow } from './planner-ui';
 import { ReplayClient } from './replay-client';
-import { plansPart, validPart } from './replay-trim';
+import { joinShown, plansPart, validPart } from './replay-trim';
 import { COAST_LEG, LEG_REVS, bestEstimate, brightEnd, cutSamples, flownOpacity, positionSpread, revolutionTimes, spreadOf, legRings, legsFrom, splitFlight, splitPath, vertexAt, type BandLeg, type PathSplit } from './ahead';
 import { coreReports } from './core-report';
 import { SceneView, UNIT } from './scene';
@@ -853,9 +853,9 @@ const dragPreview = {
   drawn: null as Float64Array | null,
   /** The preview has flown to the end of the flight: nothing of an older line is left. */
   done: false,
-  /** The events found on its slices (live-events.ts), and the ones last shown. */
+  /** The events found on its slices (live-events.ts), and the ones last shown (null: none yet in this drag). */
   live: new LiveEvents(BODIES.map((b) => ({ id: b.id, refRadius: b.refRadius, atmosphere: ATMOSPHERE_HEIGHT[b.id] ?? 0 })), (t, which, p, v) => eph.evaluateBodies(t, which, p, v)),
-  events: [] as readonly TrajectoryEvent[],
+  events: null as readonly TrajectoryEvent[] | null,
   /** When the preview in flight was posted (performance.now), whether it is still flying, and a newer edit waits. */
   sent: 0, flying: false, pending: false, timer: 0 as ReturnType<typeof setTimeout> | 0,
 };
@@ -916,10 +916,11 @@ function flushPreview(): void {
     samples.set(x, o);
     o += x.length;
   }
-  // Past the newest preview's end, the last drawn line (one edit older) until this preview gets there.
-  const prev = dragPreview.drawn;
+  // Past the newest preview's end, the last drawn line (one edit older; at first the flight as it was grabbed) until this preview gets there.
+  const shown = store.get().replay ?? base;
+  const prev = dragPreview.drawn ?? shown.samples;
   let out = samples;
-  if (prev && len >= S && !dragPreview.done) {
+  if (len >= S && !dragPreview.done) {
     const end = samples[len - S];
     let k = prev.length;
     while (k >= S && prev[k - S] > end) k -= S;
@@ -930,7 +931,7 @@ function flushPreview(): void {
     }
   }
   dragPreview.drawn = out;
-  dragPreview.events = previewEvents(base.result.events, dragPreview.from, dragPreview.live.events, dragPreview.done ? Infinity : dragPreview.t, dragPreview.events);
+  dragPreview.events = previewEvents(base.result.events, dragPreview.from, dragPreview.live.events, dragPreview.done ? Infinity : dragPreview.t, dragPreview.events ?? shown.result.events);
   const view = { ...base, plan, result: { ...previewBurns(base, plan, dragPreview.burn), events: dragPreview.events }, samples: out, evaluation: null, preview: dragPreview.t - plan.epoch };
   // The coast with no burns ahead does not depend on them (a flown burn cannot be dragged).
   const { ahead: a, cut } = store.get();
@@ -984,10 +985,12 @@ const replayClient = new ReplayClient(eph, {
     }
     const view: ReplayView = { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: d.preview, tracking: d.tracking };
     if (d.preview === null) lastFullReplay = view;
+    // The same after a release whose last edits no preview had flown yet: the line of the edit before goes on past the first look (#254).
+    const joined = d.preview !== null && shown && shown.preview !== null ? joinShown(view, shown, store.get().ahead) : null;
     store.set({
-      replay: view,
+      replay: joined?.replay ?? view,
       ...(store.get().replay?.plan === d.plan ? {} : { spread: null }),
-      ahead: d.ahead && { plan: d.plan, ...d.ahead },
+      ahead: joined ? joined.ahead : d.ahead && { plan: d.plan, ...d.ahead },
       cut: newerCut(store.get().cut, d.cut && { plan: d.plan, asked: false, banded: false, ...d.cut }),
       replayStatus: d.stale || d.preview !== null ? 'running' : store.get().replayStatus,
     });
@@ -1621,7 +1624,7 @@ const gizmo: ManeuverGizmo = new ManeuverGizmo({
       dragPreview.used = false;
       dragPreview.slices = [];
       dragPreview.drawn = null;
-      dragPreview.events = [];
+      dragPreview.events = null;
       dragPreview.flying = false;
       dragPreview.pending = false;
       if (dragPreview.timer) clearTimeout(dragPreview.timer);
