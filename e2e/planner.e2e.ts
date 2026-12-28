@@ -1565,7 +1565,8 @@ test('flyby chain: Use this chain flies Earth, Venus, Earth, 2:1 return and Jupi
     const st = (window as any).sendit.store.get();
     const last = st.plan.burns.at(-1);
     const after = st.replay.result.events.filter((e: any) => e.body === 'jupiter' && e.kind === 'apoapsis' && e.t > st.plan.epoch + last.start + last.duration);
-    const passes = st.replay.result.events.filter((e: any) => e.body === 'venus' && e.kind === 'periapsis').map((e: any) => (e.t - st.plan.epoch) / 86400);
+    // (The closest of them: distant ones count too.)
+    const passes = st.replay.result.events.filter((e: any) => e.body === 'venus' && e.kind === 'periapsis').sort((a: any, b: any) => a.altitude - b.altitude).map((e: any) => (e.t - st.plan.epoch) / 86400);
     return { burns: st.plan.burns.length, ap: after[0]?.altitude, venus: passes[0] };
   });
   expect(flown.burns).toBe(5);
