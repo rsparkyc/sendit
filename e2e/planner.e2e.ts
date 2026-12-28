@@ -732,12 +732,19 @@ test('flyby chain: in a wide window the results are beside a square map, live an
   const total = pl.locator('.pl-burns .pl-total td').nth(1);
   const mps = (s: string | null) => Number(s!.replace(/[^\d.]/g, ''));
   const dates = () => pl.locator('.pl-stop .ui-time input').evaluateAll((es) => es.map((e) => (e as HTMLInputElement).value));
-  // Read in one instant: the last steps of a move can still be on their way.
-  const now = () => pl.evaluate((root) => ({
-    total: root.querySelectorAll('.pl-burns .pl-total td')[1].textContent,
-    sum: root.querySelector('.pl-chain-sum b')!.textContent,
-    dates: [...root.querySelectorAll<HTMLInputElement>('.pl-stop .ui-time input')].map((e) => e.value),
-    legs: [...root.querySelectorAll('.pl-legs tr[data-leg] td:nth-child(3)')].map((e) => e.textContent),
+  // Read in one instant, and as a frame paints it: the date fields follow each step of a move at once and the tables in
+  // the next frame, so in between they differ. (A ResizeObserver is called after a frame's callbacks, before it is painted.)
+  const now = () => pl.evaluate((root) => new Promise<{ total: string | null; sum: string | null; dates: string[]; legs: (string | null)[] }>((done) => {
+    const frame = new ResizeObserver(() => {
+      frame.disconnect();
+      done({
+        total: root.querySelectorAll('.pl-burns .pl-total td')[1].textContent,
+        sum: root.querySelector('.pl-chain-sum b')!.textContent,
+        dates: [...root.querySelectorAll<HTMLInputElement>('.pl-stop .ui-time input')].map((e) => e.value),
+        legs: [...root.querySelectorAll('.pl-legs tr[data-leg] td:nth-child(3)')].map((e) => e.textContent),
+      });
+    });
+    frame.observe(root);
   }));
   await page.mouse.move(b.x + x, b.y + y);
   await page.mouse.down();
