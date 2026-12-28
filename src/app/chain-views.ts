@@ -82,27 +82,39 @@ export class ChainMap {
   }
 }
 
+/**
+ * Text that changes during a drag, with room for the longest there can be: for each line all the texts it can hold are
+ * laid out unseen, in the same place (planner.css .pl-room). So the height stays the same at any width and in any font.
+ */
+const roomy = (lines: string[][], html: string, className = '') =>
+  `<div class="pl-room"><div${className && ` class="${className}"`}>${lines.map((texts) => `<div>${texts.map((t) => `<i data-room="${esc(t)}"></i>`).join('')}</div>`).join('')}</div><div${className && ` class="${className}"`}>${html}</div></div>`;
+/** The longest a flyby's lines get. (All as bold as the verdict.) */
+const PASS_ROOM = [
+  Object.entries(VERDICT_TEXT).map(([v, t]) => (v === 'powered' ? `${t} of 88,888 m/s` : t)),
+  ['Passes at −88,888,888 km radius'],
+  ['v∞ 888.88 in, 888.88 km/s out'],
+];
+
 /** What a (solved) flyby takes, in words under its picture and as the rows of its numbers fold. The table of the burns has the same names and figures (chain-results.ts). */
 export function passText(f: FlybyReport, mu: number): { text: string; numbers: string; note: string } {
   const v = verdict(f);
   const burn = fmtFlybyDv(f.periapsisDv);
-  /** Its burn is then the one at the lowest safe altitude (flyby.ts flybyBurn). */
-  const tooLow = v === 'low' || v === 'surface';
-  const alt = Number.isFinite(f.rpPowered) ? fromSurface(f.rpPowered - f.radius, f.body) : '—';
+  const alt = f.rpPowered >= FAR ? 'very far out' : Number.isFinite(f.rpPowered) ? fromSurface(f.rpPowered - f.radius, f.body) : '—';
   const passes = f.rpPowered >= FAR ? 'Passes very far out' : `Passes at ${alt}`;
   const turn = `${(f.turnAngle * DEG).toFixed(1)}°`;
   const most = `${(maxTurn(f.vInfInMag, mu, f.minRadius) * DEG).toFixed(1)}°`;
   const row = (what: string, value: string) => `<dt>${what}</dt><dd>${esc(value)}</dd>`;
   return {
-    text: `<div class="pl-verdict" style="color:${VERDICT_COLOR[v]}">${esc(VERDICT_TEXT[v])}${v === 'powered' ? ` of ${burn}` : ''}</div>` +
-      `<div>${esc(passes)}${tooLow ? `; burn if at the lowest safe altitude ${burn}` : ''}</div>` +
-      `<div>v∞ ${(f.vInfInMag / 1e3).toFixed(2)} in, ${(f.vInfOutMag / 1e3).toFixed(2)} km/s out</div>`,
+    text: roomy(PASS_ROOM, `<div class="pl-verdict" style="color:${VERDICT_COLOR[v]}">${esc(VERDICT_TEXT[v])}${v === 'powered' ? ` of ${burn}` : ''}</div>` +
+      `<div>${esc(passes)}</div>` +
+      `<div>v∞ ${(f.vInfInMag / 1e3).toFixed(2)} in, ${(f.vInfOutMag / 1e3).toFixed(2)} km/s out</div>`),
     numbers: row('Closest approach (altitude)', alt) +
       row('Lowest safe altitude', fromSurface(f.minRadius - f.radius, f.body)) +
       row('Turn needed', turn) +
       row('Most turn a free flyby gives at the lowest safe altitude', most) +
       row('v∞ change (out − in)', fmtFlybyChange(f.mismatch)) +
-      row(`Periapsis burn that makes it${tooLow ? ', at the lowest safe altitude' : ''}`, burn),
+      // (flyby.ts flybyBurn. The label is the same for every flyby: one that grew would move the rows under it.)
+      row('Periapsis burn that makes it (at the lowest safe altitude if it is too low)', burn),
     note: `turn ${turn}, max ${most}`,
   };
 }
@@ -147,7 +159,7 @@ export class PassView {
       for (const c of this.cards) {
         c.root.dataset.verdict = 'none';
         c.write[0](day);
-        c.write[2](`${this.named(day)}<div>${esc(why)}</div>`);
+        c.write[2](`${this.named(day)}${roomy(PASS_ROOM, esc(why))}`);
       }
       this.was = 'waiting';
       return;
@@ -160,12 +172,14 @@ export class PassView {
     const svg = flybySvg(f, this.mu, f.body, this.name, this.ext);
     if (!solved(f)) {
       const note = r!.legs[i].note ?? leg?.note;
-      this.show('none', day, svg, `<div class="bad">No pass: a leg next to it has no solution${note ? ` (${esc(note)})` : ''}</div>`, '', '');
+      this.show('none', day, svg, roomy(PASS_ROOM, `<div class="bad">No pass: a leg next to it has no solution${note ? ` (${esc(note)})` : ''}</div>`), '', '');
       return;
     }
     this.ext = passExtent(f, this.ext).ext;
     const { text, numbers, note } = passText(f, this.mu);
-    const sends = res ? `<div class="hint pl-card-res">Sends the spacecraft on ${esc(res.ratio === 'half' ? 'a half-period return' : `a ${res.ratio} resonant orbit`)}: v∞ turned to pump ${(res.pump * DEG).toFixed(1)}°, crank ${(res.crank * DEG).toFixed(0)}°.</div>` : '';
+    const orbit = res && (res.ratio === 'half' ? 'a half-period return' : `a ${res.ratio} resonant orbit`);
+    const sent = (pump: string, crank: string) => `Sends the spacecraft on ${orbit}: v∞ turned to pump ${pump}°, crank ${crank}°.`;
+    const sends = res ? roomy([[sent('888.8', '−888')]], esc(sent((res.pump * DEG).toFixed(1), (res.crank * DEG).toFixed(0))), 'hint pl-card-res') : '';
     this.show(verdict(f), day, svg, text, numbers + sends, note);
   }
 
