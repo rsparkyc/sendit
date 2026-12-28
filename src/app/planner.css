@@ -230,6 +230,7 @@
 .pl-where-heat { position: absolute; }
 .pl-where-text { flex: none; padding: 2px 6px 4px; font-size: var(--fs-small); line-height: 1.35; font-variant-numeric: tabular-nums; color: var(--text); }
 .pl-where-first, .pl-where-text .pl-room > :first-child > :first-child { font-weight: 600; }
+.pl-where.noted > .pl-where-text { visibility: hidden; }
 .pl-where-caveat { color: var(--text-2); }
 /* Of earlier dates: the ones now shown are still being loaded. (Not for a moment only.) */
 .pl-map-pic, .pl-where-pic, .pl-where-text, .pl-pass-pic, .pl-result-body, .pl-flyby-card > .ui-fold { transition: opacity 0.15s; }

@@ -614,6 +614,7 @@ export class ChainEditor {
     this.settleReturns();
     // The last result is for another chain: "Use this chain" waits for the next one.
     this.last = null;
+    this.where.expire();
     this.useBtn.disabled = true;
     this.renderStops();
     this.request();

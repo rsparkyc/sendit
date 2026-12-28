@@ -1095,10 +1095,16 @@ test('flyby chain: Where next? takes the map\'s place, reads out the next orbit,
   await expect(pl.locator('.pl-map-leg')).toHaveCount(3);
   expect(Number(/arrival v∞ ([\d.]+)/.exec((await pl.locator('.pl-ends').textContent())!)![1])).toBeLessThan(8);
   await page.screenshot({ path: `${SHOTS}/4j-chain-where.png` });
-  for (const stops of [4, 3]) {
-    await pl.getByRole('button', { name: /^Undo/ }).click();
-    await expect(pl.locator('.pl-stop')).toHaveCount(stops);
-  }
+  await pl.getByRole('button', { name: /^Undo/ }).click();
+  await expect(pl.locator('.pl-stop')).toHaveCount(4);
+  await plotsReady(pl);
+  // Keys before the map has the chain that Undo brought back do nothing: they were for a stop of the other chain.
+  await pl.evaluate((root) => {
+    root.querySelector<HTMLElement>('button[title="Undo the last change to the chain"]')!.click();
+    for (const init of [{ key: 'ArrowLeft', shiftKey: true }, { key: 'Enter' }]) root.querySelector('.pl-where-pic')!.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }));
+  });
+  await expect(pl.locator('.pl-map-leg')).toHaveCount(2);
+  await expect(pl.locator('.pl-stop')).toHaveCount(3);
   await expect(pl.locator('input[aria-label="Stop 3 date"]')).toHaveValue('2027-08-29');
   // From the keyboard: along the line by degrees, to the next return with Shift, and Enter adds it.
   const line = pl.getByRole('slider', { name: /^Orbit after the pass/ });
@@ -1180,6 +1186,10 @@ test('flyby chain: Where next? follows a drag and nothing in it moves, whatever 
   expect(before.said).not.toBe(was.said);
   await page.keyboard.press('Escape');
   await page.mouse.up();
+  // With no flyby left it says what to do, in place of the readout rather than over it.
+  await pl.locator('button[title="Remove stop 2"]').click();
+  await expect(pl.locator('.pl-where')).toContainText('Add a flyby between');
+  await expect(pl.locator('.pl-where-text')).toBeHidden();
   expect(errors).toEqual([]);
 });
 

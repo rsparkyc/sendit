@@ -49,6 +49,8 @@ export class PassMap {
   private shown: { d: PassMapData; s: PassScene; axes: MapAxes; heat: Heat } | null = null;
   private heatOf = '';
   private at: number | null = null;
+  /** The chain has changed since what is drawn: its stop numbers may be another stop's, so nothing is taken from it. */
+  private stale = false;
   private size = { w: 0, h: 0 };
 
   /** `back`: the button to the top-down map. */
@@ -87,14 +89,22 @@ export class PassMap {
     this.at = null;
   }
 
+  /** The chain is another one now; until `update` has it, the map takes no input. */
+  expire(): void {
+    this.stale = true;
+  }
+
   /** The chain at the dates shown; null: not known (`why`), and what is drawn is an earlier one. */
   update(ids: readonly string[], result: ChainResult | null, why: string): void {
     const none = ids.length < 3 ? 'Add a flyby between the first and the last stop to see where it can go' : '';
     this.root.classList.toggle('waiting', !result || none !== '');
     const said = none || (result ? '' : why);
     if (this.note.textContent !== said) this.note.textContent = said;
+    // The note lies over the readout: one or the other (its room stays).
+    this.root.classList.toggle('noted', said !== '');
     if (!result || none) return;
     this.chain = { ids, result };
+    this.stale = false;
     this.refresh();
   }
 
@@ -103,7 +113,7 @@ export class PassMap {
   }
 
   private refresh(): void {
-    if (!this.chain) return;
+    if (!this.chain || this.stale) return;
     const { ids, result } = this.chain;
     const last = ids.length - 2;
     if (this.stop !== null && this.stop > last) this.look(null);
@@ -189,7 +199,7 @@ export class PassMap {
 
   private pumpAt(e: MouseEvent): number | null {
     const s = this.shown;
-    if (!s?.s.pass || !this.chain || this.root.classList.contains('waiting')) return null;
+    if (!s?.s.pass || this.stale || this.root.classList.contains('waiting')) return null;
     const b = this.pic.getBoundingClientRect();
     return pointed(s.s.pass, mapFrame(this.size.w, this.size.h), s.axes, e.clientX - b.left, e.clientY - b.top);
   }
@@ -208,7 +218,7 @@ export class PassMap {
 
   private take(): void {
     const m = this.mark();
-    if (!m || m.passes > 1 || this.root.classList.contains('waiting')) return;
+    if (!m || m.passes > 1 || this.stale || this.root.classList.contains('waiting')) return;
     const { d, s } = this.shown!;
     this.at = null;
     this.pic.classList.remove('can');
@@ -217,7 +227,7 @@ export class PassMap {
 
   private key(e: KeyboardEvent): void {
     const p = this.shown?.s.pass;
-    if (!p || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!p || this.stale || e.ctrlKey || e.metaKey || e.altKey) return;
     // (Up the line, to a larger orbit, is a smaller pump angle.)
     const way = { ArrowRight: -1, ArrowUp: -1, ArrowLeft: 1, ArrowDown: 1 }[e.key];
     if (!way && e.key !== 'Enter') return;
