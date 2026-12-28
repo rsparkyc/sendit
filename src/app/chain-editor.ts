@@ -205,6 +205,8 @@ export class ChainEditor {
   private readonly captureSaid = el('div', { className: 'pl-capture-said', role: 'status' });
   /** On the last stop's card. */
   private readonly captureBox = el('div', { className: 'pl-capture' }, this.arrival, this.periapsis.root, this.apoapsis.root, this.captureSaid);
+  /** Under the last stop's pickers: after as much as a grip takes. */
+  private readonly captureRow = el('div', { className: 'pl-capture-row' }, el('div', { className: 'pl-grip-room', ariaHidden: 'true' }, el('span', { textContent: '⠿' }), el('span', { className: 'pl-grip-name' })), this.captureBox);
   private last: ChainMsg | null = null;
   private busy = false;
   private pending: { loud: boolean } | null = null;
@@ -619,7 +621,7 @@ export class ChainEditor {
       const role = i === 0 ? 'Depart' : i === n - 1 ? 'Arrive' : 'Flyby';
       const what = `Move stop ${i + 1} (${nameOf(s.id)})`;
       const grip = el('button', { type: 'button', className: 'pl-grip', title: `${what}: drag, or press the arrow keys`, ariaLabel: `${what}, ${role}: arrow keys change its place` },
-        el('span', { className: 'pl-grip-dots', textContent: '⠿', ariaHidden: 'true' }), `${i + 1}. ${role}`);
+        el('span', { className: 'pl-grip-dots', textContent: '⠿', ariaHidden: 'true' }), el('span', { className: 'pl-grip-name', textContent: `${i + 1}. ${role}` }));
       stopDrag(this.list, grip, i, (to) => this.move(i, to));
       this.grips.push(grip);
       const rm = btn('✕', () => this.removeStop(i), 'pl-rm', `Remove stop ${i + 1}`);
@@ -627,7 +629,7 @@ export class ChainEditor {
       rows.push(el('div', { className: 'pl-stop', dataset: { stop: String(i + 1) } },
         el('div', { className: 'pl-stop-row' }, grip, sel, rm, el('div', { className: 'pl-stop-date', title: derived ? 'Set by the resonance of the leg before it' : '' }, date.root))));
     });
-    rows[n - 1].append(this.captureBox);
+    rows[n - 1].append(this.captureRow);
     this.syncCapture();
     this.list.replaceChildren(...rows);
     this.active = -1;

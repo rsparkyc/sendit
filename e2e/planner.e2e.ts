@@ -486,6 +486,64 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   expect(errors).toEqual([]);
 });
 
+test('flyby chain: no control of a stop covers another or leaves its row, in any layout or font', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await fresh(page);
+  await toolButton(page, 'planner').click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  // The last date is then set by the resonance: its field has no buttons.
+  await pl.getByRole('button', { name: 'Add Earth to the end of the chain' }).click();
+  await pl.locator('select[title="Leg 3 way round"]').selectOption('resonant');
+  await expect(pl.locator('input[aria-label="Stop 4 date"]')).toBeDisabled();
+  // Fonts, and how wide a picker is, differ between systems: on Linux both are wider than here, and a date's calendar covered the button that removes the stop.
+  const wide = 'font-family: Verdana, "DejaVu Sans"';
+  for (const capture of ['flyby', 'circular', 'ellipse']) {
+    await pl.locator('select[title="At the last stop"]').selectOption(capture);
+    for (const [css, picker] of [['letter-spacing: 0', 0], ['letter-spacing: 0.3px', 0], ['letter-spacing: 0.7px', 0], ['letter-spacing: 0', 92], [wide, 0], [wide, 95]] as const) {
+      const style = await page.addStyleTag({ content: `.planner * { ${css} !important; } .planner .pl-stop-row select { min-width: ${picker}px; }` });
+      for (const width of [400, 425, 440, 460, 480, 520, 720, 984, 1387]) {
+        const wrong = await pl.evaluate(async (root, width) => {
+          Object.assign(root.style, { left: '8px', top: '40px', width: `${width}px`, height: '865px' });
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const out: string[] = [];
+          const left = new Set<number>();
+          for (const [i, stop] of [...root.querySelectorAll('.pl-stop')].entries()) {
+            const row = stop.getBoundingClientRect();
+            left.add(Math.round(stop.querySelector('select')!.getBoundingClientRect().left));
+            const parts = [...stop.querySelectorAll<HTMLElement>('button, select, input, .ui-step-label, .ui-time-clock, .ui-step-amount')].filter((e) => e.getClientRects().length > 0)
+              .map((e) => ({ name: `${i + 1}: ${e.getAttribute('aria-label') || e.title || e.className}`, r: e.getBoundingClientRect() }));
+            for (const [k, { name, r }] of parts.entries()) {
+              if (r.left < row.left - 0.5 || r.right > row.right + 0.5) out.push(`${name} leaves its row`);
+              for (const o of parts.slice(k + 1)) if (Math.min(r.right, o.r.right) - Math.max(r.left, o.r.left) > 0.5 && Math.min(r.bottom, o.r.bottom) - Math.max(r.top, o.r.top) > 0.5) out.push(`${name} and ${o.name}`);
+            }
+            const date = stop.querySelector<HTMLInputElement>('.ui-time-box input')!;
+            if (date.scrollWidth > date.clientWidth + 1) out.push(`${i + 1}: date cut off`);
+          }
+          if (left.size > 1) out.push('pickers not under each other');
+          for (const e of root.querySelectorAll<HTMLSelectElement>('.pl-stop select')) {
+            const c = e.cloneNode(true) as HTMLSelectElement;
+            Object.assign(c.style, { width: 'max-content', position: 'absolute' });
+            e.after(c);
+            if (c.offsetWidth > e.offsetWidth + 1) out.push(`${e.title}: ${c.offsetWidth - e.offsetWidth} px cut off`);
+            c.remove();
+          }
+          return out;
+        }, width);
+        expect(wrong, `${width} px wide, ${capture}, ${css}, pickers at least ${picker} px`).toEqual([]);
+      }
+      await style.evaluate((e) => (e as HTMLElement).remove());
+    }
+  }
+  // And a real click gets there, at the window's default width.
+  await page.addStyleTag({ content: `.planner * { ${wide} !important; } .planner .pl-stop-row select { min-width: 95px; }` });
+  await pl.evaluate((e) => { e.style.width = '460px'; });
+  await pl.getByRole('button', { name: 'Remove stop 3' }).click({ timeout: 5_000 });
+  await expect(pl.locator('.pl-stop')).toHaveCount(3);
+  expect(errors).toEqual([]);
+});
+
 test('flyby chain: no verdict or number of a flyby changes the height of a row, in any layout or font', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 950 });
   await fresh(page);
