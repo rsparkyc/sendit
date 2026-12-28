@@ -37,6 +37,8 @@ export interface PassMapHost {
 
 /** A leg planned from here: what was asked, and between which planets. */
 export interface Asked { aim: LegAim; orbit: Orbit }
+/** What the dates shown are to what was asked: dates for it are being looked for (these are still the ones before), the ones found, or neither. */
+export type Answer = 'looking' | 'found' | 'now';
 
 /** Texts as long as they get, one list a line, so that nothing under the map moves (chain-views.ts roomy). */
 const ROOM = [
@@ -73,6 +75,7 @@ export class PassMap {
   private chosen: Extract<Spot, { orbit: Orbit }> | null = null;
   private legs: LegChoice[] = [];
   private asked: Asked | null = null;
+  private answer: Answer = 'now';
   /** The chain has changed since what is drawn: its stop numbers may be another stop's, so nothing is taken from it. */
   private stale = false;
   private big = false;
@@ -129,8 +132,8 @@ export class PassMap {
     this.planBtn.disabled = true;
   }
 
-  /** The chain at the dates shown; null: not known (`why`), and what is drawn is an earlier one. */
-  update(ids: readonly string[], result: ChainResult | null, why: string): void {
+  /** The chain at the dates shown; null: not known (`why`), and what is drawn is an earlier one. `answer`: what it is to the leg asked for. */
+  update(ids: readonly string[], result: ChainResult | null, why: string, answer: Answer): void {
     this.root.classList.toggle('waiting', !result);
     const said = result ? '' : why;
     if (this.note.textContent !== said) this.note.textContent = said;
@@ -139,6 +142,7 @@ export class PassMap {
     if (!result) return;
     const other = this.chain?.ids.join() !== ids.join();
     this.chain = { ids, result };
+    this.answer = answer;
     this.stale = false;
     this.refresh();
     if (other) this.offer();
@@ -219,13 +223,13 @@ export class PassMap {
     ];
   }
 
-  /** The leg planned here: asked against found. */
+  /** The leg planned here: asked against found. (While dates are looked for, the chain has those from before: nothing is found yet.) */
   private askedText(): string | null {
     const { d } = this.shown!;
     const { aim } = this.asked ?? {};
     if (!aim || !d.stops[aim.leg + 1]) return null;
     const [out, into] = legSpeeds(d.result, aim.leg);
-    return `Asked v∞ ${km(aim.out)} at ${d.stops[aim.leg].name}, ${km(aim.in)} at ${d.stops[aim.leg + 1].name}; found ${km(out)} and ${km(into)} km/s`;
+    return `Asked v∞ ${km(aim.out)} at ${d.stops[aim.leg].name}, ${km(aim.in)} at ${d.stops[aim.leg + 1].name}; ${this.answer === 'looking' ? 'looking for dates' : `${this.answer} ${km(out)} and ${km(into)} km/s`}`;
   }
 
   /** What there is to click on the map as it is. */

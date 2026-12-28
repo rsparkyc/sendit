@@ -35,7 +35,7 @@ import { el, esc } from './dom';
 import { ChainMap, PassView } from './chain-views';
 import { arrivalOrbit, captureAt, captureFault, defaultCapture, orbitText, shapeOf, type CaptureOrbit, type CaptureShape } from './capture-orbit';
 import { ChainResults } from './chain-results';
-import { legSpeeds, PassMap, type Asked } from './pass-map';
+import { legSpeeds, PassMap, type Answer, type Asked } from './pass-map';
 import type { LegChoice } from './leg-choice';
 import { RouteList } from './route-list';
 import { sandboxSpheres } from './core-ascent';
@@ -239,6 +239,8 @@ export class ChainEditor {
   private searched: { found: number; around: number } | null = null;
   /** The leg planned on the map of orbits, with the v∞ asked for. */
   private asked: Asked | null = null;
+  /** The dates the last search gave. */
+  private foundTimes: readonly number[] = [];
   /** The chain is still the one the tab opened with. */
   private untouched = true;
   private readonly key = el('div', { className: 'pl-plot-key' });
@@ -1479,13 +1481,19 @@ export class ChainEditor {
     return r ?? (this.last && this.last.times.every((x, i) => Math.abs(x - t[i]) < 1) ? this.last.result : null);
   }
 
+  /** What the dates shown are to the leg asked for on the map. */
+  private answer(): Answer {
+    const t = this.times;
+    return this.searching ? 'looking' : t.length === this.foundTimes.length && t.every((x, i) => Math.abs(x - this.foundTimes[i]) < 1) ? 'found' : 'now';
+  }
+
   /** The map, the passes and the launch at the dates shown. */
   private drawings(known: ChainResult | null): void {
     const t = this.times;
     const why = t[t.length - 1] > this.range.to || t[0] < this.range.from ? 'The plots cover 1950 to 2100: part of this chain is outside' : 'Loading planet positions…';
     const seq = this.stops.map((s) => s.id);
     if (!this.routes.root.hidden) this.routes.update(seq);
-    else if (!this.where.root.hidden) this.where.update(seq, known, why);
+    else if (!this.where.root.hidden) this.where.update(seq, known, why, this.answer());
     else this.map.update(known && { seq, names: seq.map(nameOf), times: known.times, states: known.states, result: known, muSun: SUN.gm }, this.active, why);
     for (const [i, p] of this.passes) p.update(known, t[i], why);
     const html = `<b>Leave ${esc(nameOf(seq[0]))}, ${fmtDay(t[0])}</b><div>${!known ? esc(why) : Number.isFinite(known.c3) ? `C3 ${(known.c3 / 1e6).toFixed(1)} km²/s², ${fmtDv(known.departureDv)} from the parking orbit` : `<span class="bad">${esc(known.legs[0]?.note ?? 'No transfer for these dates')}</span>`}</div>`;
@@ -1617,6 +1625,8 @@ export class ChainEditor {
     if (!this.using) this.useStale.clear();
     this.searching = true;
     this.pending = null;
+    // (The map says that it looks, and in the end that it no longer does.)
+    if (this.asked) this.draw();
     let job = this.job();
     try {
       let r: ChainMsg | null = null;
@@ -1636,6 +1646,7 @@ export class ChainEditor {
       if (!r!.flyable) return say('none', this.noneText(r!, job));
       if (!after) this.remember();
       this.setTimes(r!.times);
+      this.foundTimes = r!.times;
       const cranks = this.legs.some((l, i) => l.crank !== r!.legs![i].crank);
       this.legs = r!.legs!.map((l) => ({ ...l }));
       this.last = r;
@@ -1654,6 +1665,7 @@ export class ChainEditor {
     } finally {
       if (this.finding === mine) {
         this.searching = false;
+        if (this.asked) this.draw();
         // (A chain changed meanwhile has not been evaluated yet.)
         if (!this.last || !same(job)) this.request();
       }

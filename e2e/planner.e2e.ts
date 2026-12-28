@@ -1194,7 +1194,21 @@ test('flyby chain: the lines of all planets on one map; where two cross is a leg
   await expect(leg.locator('option').first()).toHaveText('Venus to Mercury: leg 2');
   await page.screenshot({ path: `${SHOTS}/4o-overlap.png` });
   const was = await pl.locator('input[aria-label="Stop 1 date"]').inputValue();
+  // While the search runs the dates are still those from before: the map says that it looks, not that it found their v∞.
+  await page.evaluate(() => {
+    const ui = (window as any).sendit.planner.chainUi, real = ui.host.runChain.bind(ui.host);
+    const go = new Promise<void>((ok) => { (window as any).letSearchEnd = ok; });
+    ui.host.runChain = async (...a: unknown[]) => {
+      const r = await real(...a);
+      if ((a[0] as { search?: unknown }).search) await go;
+      return r;
+    };
+  });
   await pl.getByRole('button', { name: /^Plan this leg/ }).click();
+  await expect(text).toContainText('Asked v∞ 8.00 at Venus, 10.00 at Mercury; looking for dates');
+  await expect(pl.locator('.pl-chain-status')).toHaveAttribute('data-search', 'busy');
+  await expect(text).not.toContainText('found');
+  await page.evaluate(() => (window as any).letSearchEnd());
   await searched(pl);
   // Asked and found, for both, on the map and under the plots; what it costs is burns.
   await expect(text).toContainText(/Asked v∞ 8\.00 at Venus, 10\.00 at Mercury; found [\d.]+ and [\d.]+ km\/s/);

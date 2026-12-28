@@ -715,7 +715,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     the pass looked at gives it. A click chooses it, and the row below lists the legs it can be (`leg-choice.ts`): between two stops that are neighbors already, or with
     one or two new stops. "Plan this leg" puts that in the chain and searches for the dates whose real leg comes closest to those two v∞.
     When the pass before gives another v∞, the dates before it change; an orbit that does not meet the stop looked at is offered with
-    both its planets as new stops. Asked and found are shown together: planets on circles in one plane are an estimate, and at Mercury they are often 1 km/s apart or more.
+    both its planets as new stops. Asked and found are shown together (while it looks, the map says so; when the dates are others than those found, it says what they give "now"): planets on circles in one plane are an estimate, and at Mercury they are often 1 km/s apart or more.
     Aiming only chooses dates: every cost shown is burns.
   - "Suggest routes", beside "Where next?" on the pinned map, lists whole sequences in the map's place (`route-list.ts`, search in
     `src/planning/routes.ts`, run in the planner worker: about 0.3 s for up to 3 flybys, 1 to 2 s for 4, 4 s for 5). It knows no dates:
