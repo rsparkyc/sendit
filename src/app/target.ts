@@ -22,6 +22,8 @@ export interface Target {
   readonly center: { readonly id: string; readonly name: string; readonly gm: number } | null;
   /** Its own GM, m³/s² (a craft's: 0). */
   readonly gm: number;
+  /** One of several ships evenly apart on a virtual orbit, from slot 1 of `ships`; or (`phasing`) the carrier on the orbit they are dropped off from. `dv`: from there into a slot, m/s; null: no such orbit is shown. */
+  readonly slots?: { readonly ships: number; readonly slot: number; readonly phasing: boolean; readonly dv: number | null };
 }
 
 /** Position and velocity of bodies (by index) at t: bodies[j] at 3j, ICRF barycentric; false: not covered yet. */
@@ -56,7 +58,7 @@ export const VIRTUAL = 'virtual';
 export const VIRTUAL_NAME = 'virtual craft';
 
 /** "the Moon", "Mars". */
-export const withThe = (name: string): string => (name === 'Moon' || name === 'Sun' || name === VIRTUAL_NAME ? `the ${name}` : name);
+export const withThe = (name: string): string => (name === 'Moon' || name === 'Sun' || name === VIRTUAL_NAME || name === 'phasing orbit' ? `the ${name}` : name);
 
 /** The craft and the target at one instant. */
 export interface Comparison {

@@ -50,6 +50,19 @@ export const nearSlot = (x: OverGround): boolean => x.tiltDeg <= 10 && x.e <= 0.
 /** Near enough that its drift over the ground means something: the readout has it then. */
 export const slowOverGround = (x: OverGround): boolean => x.e <= 0.3 && Math.abs(x.turnDeg) <= 90;
 
+/**
+ * The longitude an orbit that goes round once for each turn of its body loops over: a figure eight about it, or a stretch
+ * of it under the apoapsis. Null: it is not one, or it stays over a place as it is.
+ */
+export function loopLon(m: Motion, t: number, g: Turning): number | null {
+  const x = overGround(m, t, g), r = x && !isSlot(x) && Math.abs(x.turnDeg) < 1 && m.orbit.incDeg < 90 ? repeats(m, g.spin) : null;
+  if (!r || r.revs !== 1 || r.turns !== 1) return null;
+  // As far along in time, from the node, as a craft that goes round evenly in the equator: that one stays over the place.
+  const E = m.E(t), dt = (t - m.orbit.epoch) / DEG, on = m.orbit.raanDeg + m.orbit.argPeDeg + (m.drift.node + m.drift.peri) * dt + (E - m.e * Math.sin(E)) / DEG;
+  const o = (m.orbit.raanDeg * DEG), at = [0, 1, 2].map((k) => Math.cos(on * DEG - o) * m.node[k] + Math.sin(on * DEG - o) * m.flat[k]);
+  return longitude(at, g);
+}
+
 /** "81.0° W". */
 export function lonText(d: number, digits = 1): string {
   const x = Math.abs(((d + 540) % 360) - 180).toFixed(digits);

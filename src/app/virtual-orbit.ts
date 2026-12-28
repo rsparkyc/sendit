@@ -33,7 +33,14 @@ export interface VirtualOrbit {
   /** True anomaly of the craft at `epoch` (TDB, s). */
   readonly nuDeg: number;
   readonly epoch: number;
+  /** More than one ship on it, and the slot the craft is in, from 1 (virtual-slots.ts); left out: one. */
+  readonly ships?: number;
+  readonly slot?: number;
+  /** The phasing orbit shown with them: which, the time its first ship is dropped at or after, and whether it is the target, not the slot. */
+  readonly phase?: { readonly way: 'in' | 'out'; readonly from: number; readonly aimed: boolean };
 }
+/** The most ships there can be. */
+export const MAX_SHIPS = 24;
 
 /** What a body's gravity does to an orbit: its GM, and its bulge if the data has one (J2 and the radius it refers to, m). */
 export interface Pull { readonly gm: number; readonly j2?: number; readonly j2Radius?: number }
@@ -93,7 +100,7 @@ export interface Motion {
 }
 
 /** Eccentric anomaly of a mean one, rad. */
-function eccentric(M: number, e: number): number {
+export function eccentric(M: number, e: number): number {
   const m = M - TAU * Math.round(M / TAU);
   let E = m + 0.85 * e * Math.sign(Math.sin(m));
   for (let k = 0; k < 50; k++) {
@@ -264,7 +271,15 @@ export function parseOrbit(v: unknown, known: (body: string) => boolean): Virtua
   const rp = num('rp'), ra = num('ra'), incDeg = num('incDeg'), epoch = num('epoch');
   const angles = [num('raanDeg'), num('argPeDeg'), num('nuDeg')];
   if (!(Math.abs(l - 1) < 1e-6) || !(rp > 0) || !(ra >= rp) || !(ra < 1e14) || !(incDeg >= 0 && incDeg <= 180) || !(Math.abs(epoch) < 1e11) || angles.some(Number.isNaN)) return null;
-  return { body: x.body, pole: [p[0] / l, p[1] / l, p[2] / l], rp, ra, incDeg, raanDeg: wrap360(angles[0]), argPeDeg: wrap360(angles[1]), nuDeg: wrap360(angles[2]), epoch };
+  return { body: x.body, pole: [p[0] / l, p[1] / l, p[2] / l], rp, ra, incDeg, raanDeg: wrap360(angles[0]), argPeDeg: wrap360(angles[1]), nuDeg: wrap360(angles[2]), epoch, ...parseSet(x) };
+}
+/** The ships on it; one, if that is not whole. */
+function parseSet({ ships, slot, phase }: Record<string, unknown>): Pick<VirtualOrbit, 'ships' | 'slot' | 'phase'> {
+  const whole = (n: unknown, from: number, to: number): n is number => Number.isInteger(n) && (n as number) >= from && (n as number) <= to;
+  if (!whole(ships, 2, MAX_SHIPS) || !whole(slot, 1, ships)) return {};
+  const p = phase && typeof phase === 'object' ? phase as Record<string, unknown> : {};
+  const good = (p.way === 'in' || p.way === 'out') && typeof p.from === 'number' && Math.abs(p.from) < 1e11 && typeof p.aimed === 'boolean';
+  return { ships, slot, ...(good ? { phase: { way: p.way as 'in' | 'out', from: p.from as number, aimed: p.aimed as boolean } } : {}) };
 }
 
 export function loadOrbit(known: (body: string) => boolean): VirtualOrbit | null {

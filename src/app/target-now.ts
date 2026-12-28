@@ -42,11 +42,11 @@ export function bodyTarget(id: string): TrackedTarget | null {
   };
 }
 
-/** The virtual craft as a target. Its orbit goes with its body, wherever that is. */
-export function virtualTarget(m: Motion): TrackedTarget {
-  const o = m.orbit, i = bodyIndex(o.body), c = BODIES[i];
+/** The virtual craft as a target: alone, or in one of `slots`, or the carrier that fills them. Its orbit goes with its body, wherever that is. */
+export function virtualTarget(m: Motion, slots?: TrackedTarget['slots']): TrackedTarget {
+  const { ships: _n, slot: _k, phase: _p, ...o } = m.orbit, i = bodyIndex(o.body), c = BODIES[i];
   return {
-    id: VIRTUAL, key: `${VIRTUAL} ${JSON.stringify(o)}`, name: VIRTUAL_NAME, gm: 0, body: null, period: m.period, center: { id: c.id, name: c.name, gm: c.gm },
+    id: VIRTUAL, key: `${VIRTUAL} ${JSON.stringify(o)}`, name: !slots ? VIRTUAL_NAME : slots.phasing ? 'phasing orbit' : `slot ${slots.slot}`, slots, gm: 0, body: null, period: m.period, center: { id: c.id, name: c.name, gm: c.gm },
     // Against the period its craft has on average, or the difference would swing by many seconds within a revolution.
     periodOf(rel, t) {
       const x = steadyOrbit(o.body, m.of, o.pole, rel, t);

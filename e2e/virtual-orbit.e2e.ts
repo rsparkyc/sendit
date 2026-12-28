@@ -65,7 +65,7 @@ test('made from the flight, shaped by its handles, compared, reloaded, removed',
   // The flight's own orbit, its craft 30° ahead.
   await expect(row(page, 'tinc')).toHaveText('0.00°');
   await expect(row(page, 'tperiod')).toHaveText('the same');
-  await unfold(windowOf(page, 'target'), 'Nodes and phasing');
+  await unfold(windowOf(page, 'target'), 'Nodes and passes');
   await expect(row(page, 'tphase')).toHaveText(/^(29\.\d|30\.0)\d?° ahead/);
   expect((await handles(page)).map((h) => h.role).sort()).toEqual(['ap', 'craft', 'node', 'pe', 'tilt', 'turn']);
   await expect(page.locator('.vo-bar')).toContainText('Shaping the virtual orbit');
@@ -238,7 +238,7 @@ test('presets: loaded with nothing there, their choices, taken back, shaped on, 
   await allWindows(page, false);
   const win = await openWindow(page, 'target');
   const list = win.locator('.vo-presets'), choice = (k: string) => win.locator(`[data-choice="${k}"]`);
-  await expect(list.locator('option')).toHaveText(['Load a preset around Earth…', 'Geostationary', 'Sun-synchronous', 'Low, circular', 'Low, polar', 'Geostationary transfer', 'Semi-synchronous (GPS)', 'Molniya']);
+  await expect(list.locator('option')).toHaveText(['Load a preset around Earth…', 'Geostationary', 'Inclined geosynchronous', 'Sun-synchronous', 'Low, circular', 'Low, polar', 'Geostationary transfer', 'Tundra', 'Semi-synchronous (GPS)', 'Molniya', 'Graveyard']);
   await page.screenshot({ path: `${SHOTS}/7-presets-none.png` });
   await list.selectOption('stationary');
   await settleCamera(page);
@@ -272,7 +272,10 @@ test('presets: loaded with nothing there, their choices, taken back, shaped on, 
   expect(await orbit(page)).toEqual(sync);
   await page.keyboard.press('ControlOrMeta+z');
   expect(await orbit(page)).toEqual(moved);
-  await expect(choice('lon')).toHaveCount(0);
+  // (That one was loaded too: its choice is back with it.)
+  await expect(list).toHaveValue('stationary');
+  await expect(choice('lon')).toHaveValue('10');
+  await expect(choice('hour')).toHaveCount(0);
 
   // From there it is an orbit like any other.
   await list.selectOption('molniya');
@@ -283,7 +286,7 @@ test('presets: loaded with nothing there, their choices, taken back, shaped on, 
   await expect(list).toHaveValue('');
   await unfold(win, 'Exact values');
   await win.locator('.vo-fields select').selectOption('mars');
-  await expect(list.locator('option')).toHaveText(['Load a preset around Mars…', 'Stationary', 'Sun-synchronous', 'Low, circular', 'Low, polar', 'Stationary transfer']);
+  await expect(list.locator('option')).toHaveText(['Load a preset around Mars…', 'Stationary', 'Inclined synchronous', 'Sun-synchronous', 'Low, circular', 'Low, polar', 'Stationary transfer']);
   await list.selectOption('stationary');
   await settleCamera(page);
   const mars = await orbit(page);
@@ -382,4 +385,201 @@ test('the ship all but standing still over the ground says where, and how it dri
   await openWindow(page, 'orbit');
   await expect(windowOf(page, 'orbit')).toContainText(/Drift over the ground\s*\d+\.\d° a day west/);
   await page.screenshot({ path: `${SHOTS}/14-ship-slot.png` });
+});
+
+/** On the Target window's own part, with a preset loaded and not being shaped. */
+async function loaded(page: Page, preset: string) {
+  await fresh(page);
+  await allWindows(page, false);
+  const win = await openWindow(page, 'target');
+  await win.locator('.vo-presets').selectOption(preset);
+  await page.evaluate(() => (window as any).sendit.virtual.edit(false));
+  await settleCamera(page);
+  const ships = win.locator('.vo-ships');
+  return { win, ships, set: async (n: number) => { await ships.fill(String(n)); await ships.press('Enter'); }, label: (key: string) => page.locator(`.label[data-key="${key}"] .text`) };
+}
+type Set = Orbit & { ships?: number; slot?: number; phase?: { way: string; aimed: boolean } };
+
+test('ships on the orbit: a number of them, another targeted by a click, taken back and done again, dragged together, kept', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { win, ships, set, label } = await loaded(page, 'stationary');
+  const now = () => orbit(page) as Promise<Set>, lon = win.locator('[data-choice="lon"]');
+  await expect(ships).toHaveValue('1');
+  await expect(win.locator('.vo-chips')).toBeHidden();
+  await set(3);
+  expect(await now()).toMatchObject({ ships: 3, slot: 1 });
+  await expect(win.locator('.vo-chips button')).toHaveText(['1', '2', '3']);
+  await expect(label('virtual')).toHaveText('Slot 1');
+  const phase = await row(page, 'tphase').textContent();
+
+  await label('vslot:2').click();
+  await expect(label('virtual')).toHaveText('Slot 2');
+  await expect(label('vslot:1')).toHaveText('Slot 1');
+  await expect(win.locator('.vo-chips [aria-pressed="true"]')).toHaveText('2');
+  await expect(win.locator('.vo-presets')).toHaveValue('stationary');
+  await expect(lon).toHaveValue('39');
+  await expect(row(page, 'tphase')).not.toHaveText(phase!);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(label('virtual')).toHaveText('Slot 1');
+  await expect(row(page, 'tphase')).toHaveText(phase!);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(label('virtual')).toHaveText('Slot 2');
+
+  // Over the ground: each over its longitude; one drag moves all of them, and one undo puts them back.
+  await win.locator('.vo-still').click();
+  await settleCamera(page);
+  await expect(label('virtual')).toHaveText('Slot 2 over 39.0° E');
+  await expect(label('vslot:3')).toHaveText('Slot 3 over 159.0° E');
+  await page.screenshot({ path: `${SHOTS}/15-slots-ground.png` });
+  await pull(page, 'craft', 60, 20);
+  const moved = Number(await lon.inputValue());
+  expect(moved).not.toBe(39);
+  const text = (x: number) => { const d = ((x + 540) % 360) - 180; return `${Math.abs(d).toFixed(1)}° ${d < 0 ? 'W' : 'E'}`; };
+  await expect(label('vslot:3')).toHaveText(`Slot 3 over ${text(moved + 120)}`);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(label('vslot:3')).toHaveText('Slot 3 over 159.0° E');
+
+  await page.goto(`${BASE}/`);
+  await settled(page);
+  expect(await now()).toMatchObject({ ships: 3, slot: 2 });
+});
+
+test('the phasing orbit: shown, aimed at on the map and back with the ships as they were, and why there is no inner one', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { win, set, label } = await loaded(page, 'stationary');
+  const now = () => orbit(page) as Promise<Set>, ways = win.locator('.vo-phasing');
+  await set(3);
+  await expect(ways.locator('option')).toHaveText(['None', 'Inner, 2/3', 'Outer, 4/3']);
+  await ways.selectOption('in');
+  await expect(win.locator('[data-readout="tdrop"]')).toContainText(/52\d\.\d m\/s a ship/);
+  await expect(label('vcarrier')).toHaveText('Phasing orbit');
+  // (Slot 3 is all but at the touching point then: it is still there to be clicked.)
+  await expect(label('vslot:3')).toHaveText(/^Slot 3, at the drop-off \(52\d\.\d m\/s a ship\)$/);
+  const before = await now(), period = await row(page, 'tperiod').textContent();
+  await label('vcarrier').click();
+  await expect(label('virtual')).toHaveText('Phasing orbit');
+  await expect(row(page, 'tperiod')).not.toHaveText(period!);
+  await expect(label('vslot:1')).toHaveText('Slot 1');
+  await page.screenshot({ path: `${SHOTS}/16-phasing.png` });
+  await label('vslot:1').click();
+  await expect(label('virtual')).toHaveText('Slot 1');
+  await expect(row(page, 'tperiod')).toHaveText(period!);
+  expect(await now()).toEqual(before);
+  await expect(label('vcarrier')).toHaveText('Phasing orbit');
+  await ways.selectOption('');
+  await expect(label('vcarrier')).toBeHidden();
+
+  await win.locator('.vo-presets').selectOption('low');
+  expect(await now()).toMatchObject({ ships: 3 });
+  await expect(ways.locator('option[value="in"]')).toBeDisabled();
+  await expect(win).toContainText('No inner one: it would go below the surface.');
+});
+
+test('inclined geosynchronous and Tundra loop over their longitude, the graveyard orbit holds still only against the stars', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { win } = await loaded(page, 'inclined-sync');
+  const still = win.locator('.vo-still'), list = win.locator('.vo-presets');
+  await win.locator('[data-choice="inc"]').fill('30');
+  await win.locator('[data-choice="inc"]').press('Enter');
+  expect((await orbit(page)).incDeg).toBe(30);
+  await win.locator('[data-choice="lon"]').fill('10');
+  await win.locator('[data-choice="lon"]').press('Enter');
+  await unfold(win, 'Exact values');
+  await expect(win).toContainText('loops over 10.0° E');
+  await still.click();
+  expect([await frameKey(page), await drawnAs(page)]).toEqual(['fix:earth', 'path']);
+  await still.click();
+  await list.selectOption('tundra');
+  await expect(win).toContainText('loops over 81.0° W');
+  await still.click();
+  expect([await frameKey(page), await drawnAs(page)]).toEqual(['fix:earth', 'path']);
+  await still.click();
+  expect(await frameKey(page)).toBe('in:earth');
+  await list.selectOption('graveyard');
+  await expect(still).toBeHidden();
+  await expect(win).toContainText(/drifts 3\.\d° a day west/);
+});
+
+test('the node of a Sun-synchronous orbit is set with the time field: by button, key, drag and typed, a run one step to undo', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { win } = await loaded(page, 'sun-sync');
+  const i = win.locator('[data-choice="hour"]'), r = win.locator('.ui-time', { has: page.locator('[data-choice="hour"]') }), said = r.locator('.ui-time-said');
+  const node = async () => (await orbit(page)).raanDeg, turned = async (from: number) => Math.round(((await node()) - from + 720) % 360 * 1000) / 1000;
+  const marked = () => page.evaluate(() => { const a = document.activeElement as HTMLInputElement; return a.value.slice(a.selectionStart!, a.selectionEnd!); });
+  const n0 = await node();
+  await expect(i).toHaveValue('10:30');
+  await expect(r.locator('.ui-time-clock')).toHaveText('local');
+  await expect(r.locator('.ui-time-cal')).toBeHidden();
+  await expect(r.locator('.ui-step-amount')).toHaveText('1 h');
+  // All of it is in the window, on one line.
+  const box = (await r.boundingBox())!, own = (await win.locator('.vo-preset').boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(own.x + own.width + 0.5);
+  expect(await r.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await i.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+
+  // Three clicks on +: 15° each, one step to undo, and one to do again.
+  for (const h of ['11:30', '12:30', '13:30']) {
+    await r.locator('.ui-step-btn.inc').click();
+    await expect(i).toHaveValue(h);
+  }
+  expect(await turned(n0)).toBe(45);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(i).toHaveValue('10:30');
+  expect(await node()).toBe(n0);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(i).toHaveValue('13:30');
+  expect(await turned(n0)).toBe(45);
+
+  // By keyboard: the same field all the while, its part still marked; past midnight and the minutes too.
+  await i.focus();
+  await expect.poll(marked).toBe('13');
+  await page.keyboard.press('Shift+ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(i).toHaveValue('00:30');
+  await expect(i).toBeFocused();
+  expect(await marked()).toBe('00');
+  await page.keyboard.press('ArrowRight');
+  await expect(r.locator('.ui-step-amount')).toHaveText('1 min');
+  await page.keyboard.press('ArrowDown');
+  await expect(i).toHaveValue('00:29');
+  expect(await marked()).toBe('29');
+  await page.evaluate(() => (window as any).sendit.setTimeMode('utc')); // (not its clock)
+  await expect(i).toHaveValue('00:29');
+
+  // Typed; what is no time of day is explained and changes nothing.
+  await i.fill('6:00');
+  await i.press('Enter');
+  await expect(i).toHaveValue('06:00');
+  expect(await turned(n0)).toBe(292.5);
+  await i.fill('25:00');
+  await i.press('Enter');
+  await expect(said).toContainText('Not a time. Type “10:30”');
+  await expect(i).toHaveAttribute('aria-invalid', 'true');
+  expect(await turned(n0)).toBe(292.5);
+  await page.keyboard.press('Escape');
+  await expect(i).toHaveValue('06:00');
+  await i.blur();
+
+  // The label dragged: an hour for every 12 px, one step.
+  await i.focus();
+  await page.keyboard.press('ArrowLeft');
+  const l = (await r.locator('.ui-step-label').boundingBox())!;
+  await page.mouse.move(l.x + 10, l.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(l.x + 46, l.y + 8, { steps: 6 });
+  await page.mouse.up();
+  await expect(i).toHaveValue('09:00');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(i).toHaveValue('06:00');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(i).toHaveValue('00:29');
+  await expect(win.locator('.vo-presets')).toHaveValue('sun-sync');
+  await page.screenshot({ path: `${SHOTS}/17-sun-sync-time.png` });
+
+  // Behind a modal the page's keys do nothing, whatever has the focus.
+  await page.getByRole('button', { name: 'Help and shortcuts' }).click();
+  await expect(page.locator('dialog[open]')).toBeVisible();
+  const before = await orbit(page);
+  await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', ctrlKey: true, bubbles: true, cancelable: true })); });
+  expect(await orbit(page)).toEqual(before);
 });

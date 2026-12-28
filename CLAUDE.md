@@ -76,7 +76,8 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
 - **One list of numbers:** what the app shows about the flight comes from the readouts registry (`readouts.ts`).
   A new feature adds readouts there rather than a new panel.
 - **One control for a point in time:** `TimeField` (`time-field.ts`), never a text box or a browser date input of its
-  own. It shows the app's clock, and showing a time never changes it.
+  own. It shows the app's clock, and showing a time never changes it. A time of day on a clock of its own
+  (local solar time) is the same field with precision `clock`.
 - **One control for a length of time:** `DurationField` (`duration-field.ts`), which looks and works the same
   (`part-field.ts` is what they share). A number alone is days; it stops at its limits and says so.
 
