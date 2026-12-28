@@ -2,9 +2,9 @@
  * One convention for every POINT in time the UI shows (as units.ts is for
  * distances): mission elapsed time (T+ from liftoff, or from the plan epoch
  * for a free-orbit start; negative before it), or an absolute calendar time
- * in UTC (derived from TDB with the leap-second table; marked predicted
- * beyond it; not defined before 1972, where TDB is shown) or in TDB (what
- * the simulation uses). Chosen in View or by tapping the status-bar clock,
+ * in UTC (derived from TDB with the leap-second table; a prediction beyond
+ * it, which only tooltips say: predictedNote; not defined before 1972, where
+ * TDB is shown) or in TDB (what the simulation uses). Chosen in View or by tapping the status-bar clock,
  * persisted with the view settings. Durations (burn length, periods, time to
  * an event, limits) are not points in time and never go through here.
  *
@@ -44,7 +44,7 @@ function absolute(tMission: number, m: 'utc' | 'tdb', seconds: boolean, ep: numb
   const t = ep + tMission;
   const { label, scale } = clockLabel(t, m);
   const { calendar, fraction } = splitLabel(label, decimals);
-  return `${formatCalendar(calendar, seconds)}${fraction ? `.${fraction}` : ''} ${scale === 'tdb' ? 'TDB' : `UTC${utcIsPredicted(t) ? '*' : ''}`}`;
+  return `${formatCalendar(calendar, seconds)}${fraction ? `.${fraction}` : ''} ${scale === 'tdb' ? 'TDB' : 'UTC'}`;
 }
 
 /** The clock for what is always a calendar date (liftoff, planner dates): UTC, or TDB in TDB mode. */
@@ -95,10 +95,18 @@ export function plannerDate(tAbs: number, withMet = true, m: TimeMode = mode, ep
   return withMet && ep !== 0 ? `${abs} · ${formatMet(tAbs - ep, 0)}` : abs;
 }
 
-/** The tooltip of a clickable time: the other form, and what a click does. */
+/** What a tooltip says of a UTC beyond the leap seconds known today. */
+export const PREDICTED_UTC = 'UTC this far ahead is a prediction: leap seconds not announced yet could shift it by a second or more';
+
+/** That sentence, to end the tooltip of a time shown in UTC there or in the tooltip itself (in every mode but TDB); '' when that UTC is certain. */
+export function predictedNote(tMission: number, m: TimeMode = mode, ep = epoch): string {
+  return m !== 'tdb' && utcIsPredicted(ep + tMission) ? `. ${PREDICTED_UTC}` : '';
+}
+
+/** The tooltip of a clickable time: the other form, what a click does, and whether its UTC is a prediction. */
 export function timeTip(tMission: number, m: TimeMode = mode, ep = epoch): string {
   const o = otherTime(tMission, m, ep);
-  return `${o ? `${o} · ` : ''}click to show times as ${TIME_MODE_LABEL[nextTimeMode(m)]}`;
+  return `${o ? `${o} · ` : ''}click to show times as ${TIME_MODE_LABEL[nextTimeMode(m)]}${predictedNote(tMission, m, ep)}`;
 }
 
 /** Both, for a title: "T+00:34:00 · 2027-01-10 12:34:00 UTC". */
@@ -108,7 +116,7 @@ export function bothTimes(tMission: number, ep = epoch): string {
 
 /** A time typed by the player, in either form: a calendar date (as suffixed, else on the clock dates are shown in: dateScale) or a MET / duration. Returns mission seconds or null. */
 export function parseTime(text: string, m: TimeMode = mode, ep = epoch): number | null {
-  const s = text.trim().replace(/\*$/, '');
+  const s = text.trim().replace(/\*$/, ''); // (a predicted UTC was once shown as "UTC*": a copy of one still reads)
   const suffix = /\b(UTC|TDB)\s*$/i.exec(s)?.[1].toLowerCase() as DateScale | undefined;
   const c = parseCalendar(s.replace(/\s*(UTC|TDB)\s*$/i, ''));
   if (c) return labelTime(calendarToTdb(c), suffix ?? dateScale(m)) - ep;
