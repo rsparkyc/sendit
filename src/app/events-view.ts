@@ -37,7 +37,7 @@ export const LIST_MAX = 400;
 export function listEvents(
   events: readonly TrajectoryEvent[],
   soi: ReadonlyMap<string, number>,
-  opts: { nearFactor?: number; encounterFactor?: number; targets?: readonly string[]; max?: number; failureKinds?: readonly EventKind[]; dominant?: (t: number) => string } = {},
+  opts: { nearFactor?: number; encounterFactor?: number; targets?: readonly string[]; max?: number; failureKinds?: readonly EventKind[]; dominant?: (t: number, ev: TrajectoryEvent) => string } = {},
 ): ListedEvent[] {
   const near = opts.nearFactor ?? 10;
   const enc = opts.encounterFactor ?? 1.5;
@@ -52,7 +52,7 @@ export function listEvents(
       out.push({ index, ev, role: 'event', failure: failures.includes(ev.kind) });
       return;
     }
-    const inside = r === undefined ? (opts.dominant ? opts.dominant(ev.t) === ev.body : true) : ev.distance < r;
+    const inside = r === undefined ? (opts.dominant ? opts.dominant(ev.t, ev) === ev.body : true) : ev.distance < r;
     if (inside) {
       out.push({ index, ev, role: 'event', failure: false });
       return;

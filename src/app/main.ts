@@ -89,7 +89,7 @@ import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
 import { nearestSample, pathBlocks, type PathBlocks } from './path-pick';
 import { anchorRuns, anchorSegments, bodyPath, boundOf, coneFill, CONE_FILL_RINGS, frameAt, pathArc, refineRuns, trajectoryPath, type AnchoredSegment, type Bound, type ConeMesh, type FrameContext, type FramePath, type SlicedJob } from './paths';
-import { LineSegments, smoothPath, smoothStale, smoothTrajectoryJob, type SmoothPath } from './smooth-path';
+import { LineSegments, sameSamples, smoothPath, smoothStale, smoothTrajectoryJob, type SmoothPath } from './smooth-path';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
@@ -447,18 +447,37 @@ function dominantBody(tMission: number): string {
   const fallback = plan.start.kind === 'state' ? plan.start.center : 'earth';
   const t = plan.epoch + tMission;
   if (!trajectory || !stateAt(trajectory, t, tmpState) || !eph.evaluate(t, tmpPos, null)) return fallback;
+  return sphereAt(tmpState[0], tmpState[1], tmpState[2]);
+}
+/** The body in whose sphere of influence a place is (the smallest; the Sun outside all of them), with the bodies as in tmpPos. */
+function sphereAt(x: number, y: number, z: number): string {
   let best: string | null = null;
   let bestR = Infinity;
   for (let i = 0; i < n; i++) {
     const r = soi.get(BODIES[i].id);
     if (r === undefined || r >= bestR) continue;
-    const d = Math.hypot(tmpState[0] - tmpPos[3 * i], tmpState[1] - tmpPos[3 * i + 1], tmpState[2] - tmpPos[3 * i + 2]);
+    const d = Math.hypot(x - tmpPos[3 * i], y - tmpPos[3 * i + 1], z - tmpPos[3 * i + 2]);
     if (d < r) {
       best = BODIES[i].id;
       bestR = r;
     }
   }
   return best ?? BODIES[sunIndex].id;
+}
+
+/**
+ * The body whose sphere the craft is in at an event (which has where it is). Remembered per event: a flight has thousands of
+ * them, two about the Sun for each revolution, and while a burn is dragged those before it are the same objects in every flight.
+ */
+let dominantOf = new WeakMap<TrajectoryEvent, string>();
+function dominantAt(t: number, ev: TrajectoryEvent): string {
+  const had = dominantOf.get(ev);
+  if (had !== undefined) return had;
+  const b = 3 * bodyIndex(ev.body);
+  if (!eph.evaluate(t, tmpPos, null)) return dominantBody(t - store.get().plan.epoch);
+  const id = sphereAt(tmpPos[b] + ev.rel[0], tmpPos[b + 1] + ev.rel[1], tmpPos[b + 2] + ev.rel[2]);
+  dominantOf.set(ev, id);
+  return id;
 }
 
 /** The frame a node added by hand at mission time t starts in: the one in view (ground.ts newNodeFrame). */
@@ -584,7 +603,7 @@ function failureKinds(): readonly EventKind[] {
 
 const planner = new PlannerWindow(store, editor, eph, pool, layout, (i) => { burnToShow = i; viewDirty = true; });
 const nodesPanel = new NodesPanel(ui, planner.aim);
-const eventsPanel = new EventsPanel(ui, () => ({ failureKinds: failureKinds(), targets: eventTargets(), dominant: (t: number) => dominantBody(t - store.get().plan.epoch) }));
+const eventsPanel = new EventsPanel(ui, () => ({ failureKinds: failureKinds(), targets: eventTargets(), dominant: dominantAt }));
 /** Bodies whose closest approach counts as an encounter: the mission's objective bodies, the target, the node-plane body. */
 function eventTargets(): string[] {
   const def = missionById(store.get().missionId)?.def;
@@ -1190,6 +1209,8 @@ planChanged();
 coreModule().then(installAscentCore).then(
   () => {
     for (const s of sandboxSpheres() ?? []) soi.set(s.body, s.radius);
+    dominantOf = new WeakMap();
+    crossingsHad = null;
     store.set({ plan: { ...store.get().plan } });
   },
   (e: unknown) => console.warn('ascent preview: the core did not load:', e instanceof Error ? e.message : e),
@@ -1198,7 +1219,7 @@ coreModule().then(installAscentCore).then(
 function toStride7(samples: Float64Array): Float64Array {
   const m = samples.length / REPLAY_SAMPLE_STRIDE;
   const out = new Float64Array(m * SAMPLE_STRIDE);
-  for (let i = 0; i < m; i++) out.set(samples.subarray(i * REPLAY_SAMPLE_STRIDE, i * REPLAY_SAMPLE_STRIDE + 7), i * SAMPLE_STRIDE);
+  for (let i = 0, a = 0, b = 0; i < m; i++, a += REPLAY_SAMPLE_STRIDE, b += SAMPLE_STRIDE) for (let k = 0; k < SAMPLE_STRIDE; k++) out[b + k] = samples[a + k];
   return out;
 }
 
@@ -2556,6 +2577,8 @@ function targetNormalAt(aim: { target: TrackedTarget; center: number }, t: numbe
 }
 /** The crossings being worked out over several frames (as pathJob); the ones before stay up meanwhile. */
 let crossingWork: { job: SlicedJob<PlacedCrossings>; done: (x: PlacedCrossings) => void } | null = null;
+/** The crossings last worked out whole, and of what: `key` is the plane, the frame's poles and the ephemeris there was. */
+let crossingsHad: { tr: Trajectory; frame: FrameSpec; key: string; found: PlacedCrossings; gaps: EphemerisGaps } | null = null;
 /** The frame crossingPos is in. */
 let crossingFrame: FrameSpec | null = null;
 /** The plan whose flight's they are. */
@@ -2613,7 +2636,10 @@ function computeCrossings(deadline: number): void {
   // The target's plane says something only of an orbit about its center: not within the sphere of another body going round that.
   const others = aim ? BODIES.flatMap((b, i) => { const r = soi.get(b.id); return PARENTS[i] === center && r !== undefined ? [{ i, r }] : []; }) : [];
   for (const x of others) if (!need.includes(x.i)) need.push(x.i);
-  const gaps = new EphemerisGaps(eph);
+  const frame = store.get().frame;
+  const key = JSON.stringify([center, usePlane, aim && aim.target.key, store.get().plan.epoch, coverageVersion]);
+  const had = crossingsHad?.key === key && crossingsHad.frame === frame ? crossingsHad : null;
+  const gaps = had ? had.gaps : new EphemerisGaps(eph);
   const np = new Float64Array(3 * need.length), nv = new Float64Array(3 * need.length);
   const d = tr.data;
   const sampleAt = (i: number) => {
@@ -2628,7 +2654,6 @@ function computeCrossings(deadline: number): void {
     return { t, s: rel, n: nrm };
   };
   // Positions in the current frame (on the drawn path).
-  const frame = store.get().frame;
   const scratch = { pos: new Float64Array(3 * n), vel: new Float64Array(3 * n), fs: newFrameState() };
   const st = new Float64Array(6);
   const place = (c: PlaneCrossing) => {
@@ -2640,6 +2665,7 @@ function computeCrossings(deadline: number): void {
     return q;
   };
   const done = (x: PlacedCrossings) => {
+    crossingsHad = { tr, frame, key, found: x, gaps };
     crossings = x.crossings;
     crossingPos = x.pos;
     crossingFrame = frame;
@@ -2652,7 +2678,7 @@ function computeCrossings(deadline: number): void {
     listCrossings();
     targetKnown();
   };
-  crossingWork = { job: crossingsJob(tr.n, sampleAt, place), done };
+  crossingWork = { job: crossingsJob(tr.n, sampleAt, place, had && { found: had.found, same: sameSamples(had.tr, tr) }), done };
   stepCrossings(deadline);
   // The ones before are of another plane, or placed in another frame: not to be left up.
   if (crossingWork && (crossingFrame !== frame || crossingLabel !== label)) clearCrossings();
@@ -3164,7 +3190,7 @@ function rebuildMarkers(frame: FrameSpec): void {
   const { events } = drawnOf(r);
   for (const ev of events) markerGaps.look(ev.t);
   for (const t of [...r.plan.burns.map((b) => b.start), ...separationsOf(r.plan).map((x) => x.time)]) markerGaps.look(r.plan.epoch + t);
-  allListed = listEvents(events, soi, { failureKinds: failureKinds(), targets: eventTargets(), max: Infinity, dominant: (t) => dominantBody(t - r.plan.epoch) });
+  allListed = listEvents(events, soi, { failureKinds: failureKinds(), targets: eventTargets(), max: Infinity, dominant: dominantAt });
   listed = thinEvents(allListed);
   pathsPending = true; // the approached bodies feed the orbit-line auto rule
   apsides = allListed.filter(isApsis);

@@ -83,26 +83,40 @@ export function planeCrossings(samples: readonly RelSample[]): PlaneCrossing[] {
 export interface PlacedCrossings {
   crossings: PlaneCrossing[];
   pos: (Float64Array | null)[];
+  /** The later of the two samples each was found between. */
+  at: number[];
 }
 
 /**
  * The crossings along `n` samples (`sampleAt`: null where the plane or the craft's place about its center is not
  * known, or out of reach; no crossing is looked for across such a gap), then the place of each, in slices
  * (paths.ts SlicedJob): the same as planeCrossings on each stretch between gaps.
+ *
+ * `before`: the crossings of a flight whose first `same` samples are these ones too, against the same plane and placed in the
+ * same frame. While a burn is dragged that is all before it, which may be months of low orbit: those are taken as they are.
  */
-export function crossingsJob(n: number, sampleAt: (i: number) => RelSample | null, place: (c: PlaneCrossing) => Float64Array | null): SlicedJob<PlacedCrossings> {
-  const crossings: PlaneCrossing[] = [];
-  const pos: (Float64Array | null)[] = [];
-  let i = 0;
-  let before: RelSample | null = null;
+export function crossingsJob(
+  n: number, sampleAt: (i: number) => RelSample | null, place: (c: PlaneCrossing) => Float64Array | null, before?: { found: PlacedCrossings; same: number } | null,
+): SlicedJob<PlacedCrossings> {
+  // (Not the ones by the last sample that is the same: the way through it may depend on the next.)
+  let i = Math.max(0, Math.min(n, before?.same ?? 0) - 2), kept = 0;
+  const old = before?.found;
+  while (old && kept < old.at.length && old.at[kept] <= i) kept++;
+  const crossings = old ? old.crossings.slice(0, kept) : [];
+  const pos = old ? old.pos.slice(0, kept) : [];
+  const at = old ? old.at.slice(0, kept) : [];
+  let last: RelSample | null = null;
   return {
     step(deadline) {
       while (i < n) {
         for (const end = Math.min(n, i + SLICE_SAMPLES); i < end; i++) {
           const x = sampleAt(i);
-          const c = before && x && crossingBetween(before, x);
-          if (c) crossings.push(c);
-          before = x;
+          const c = last && x && crossingBetween(last, x);
+          if (c) {
+            crossings.push(c);
+            at.push(i);
+          }
+          last = x;
         }
         if (performance.now() >= deadline) return null;
       }
@@ -110,7 +124,7 @@ export function crossingsJob(n: number, sampleAt: (i: number) => RelSample | nul
         for (const end = Math.min(crossings.length, pos.length + SLICE_SAMPLES); pos.length < end;) pos.push(place(crossings[pos.length]));
         if (pos.length < crossings.length && performance.now() >= deadline) return null;
       }
-      return { crossings, pos };
+      return { crossings, pos, at };
     },
   };
 }

@@ -83,12 +83,14 @@ test('dragging the last burn of a long flight works out only what comes after it
   await page.waitForTimeout(1000);
   const samples = (await line(page)).samples;
   expect(samples).toBeGreaterThan(15_000);
-  // How often the ephemeris is asked for all the bodies, for each line that is made.
+  // How often the ephemeris is asked for each line that is made: for all the bodies (the line, the events), and for some (the crossings of the equator).
+  expect(await page.evaluate(() => (window as any).sendit.crossings().length)).toBeGreaterThan(500);
   await page.evaluate(() => {
-    const w = (window as any).sendit, ask = w.eph.evaluate;
-    const made = ((window as any).made = { lines: 0, asked: 0 });
+    const w = (window as any).sendit, ask = w.eph.evaluate, some = w.eph.evaluateBodies;
+    const made = ((window as any).made = { lines: 0, asked: 0, some: 0 });
     let last = w.lines.path();
     w.eph.evaluate = function (...a: unknown[]) { made.asked++; return ask.apply(this, a); };
+    w.eph.evaluateBodies = function (...a: unknown[]) { made.some++; return some.apply(this, a); };
     const look = () => { const now = w.lines.path(); if (now !== last) made.lines++; last = now; requestAnimationFrame(look); };
     look();
   });
@@ -105,8 +107,9 @@ test('dragging the last burn of a long flight works out only what comes after it
   const made = await page.evaluate(() => ({ ...(window as any).made }));
   const during = await line(page);
   await page.mouse.up();
-  console.log(`Drag: ${made.lines} lines of ${samples} samples, the ephemeris asked ${Math.round(made.asked / made.lines)} times for each; largest turn ${during.turn.toFixed(2)} degrees`);
-  expect(made.asked / made.lines).toBeLessThan(0.5 * samples);
+  console.log(`Drag: ${made.lines} lines of ${samples} samples, the ephemeris asked ${Math.round(made.asked / made.lines)} + ${Math.round(made.some / made.lines)} times for each; largest turn ${during.turn.toFixed(2)} degrees`);
+  expect(made.asked / made.lines).toBeLessThan(0.2 * samples);
+  expect(made.some / made.lines).toBeLessThan(0.2 * samples);
   expect(during.turn).toBeLessThan(1.5);
   await settled(page);
   expect((await line(page)).turn).toBeLessThan(1.5);

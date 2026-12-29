@@ -114,6 +114,18 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
   let fresh = opts.work === undefined ? Infinity : Math.max(LEAST_POINTS, opts.work - (tr.n - kept));
   const old = kept ? opts.before!.from.extra : null;
   let short = false;
+  /** The stretches the line before has points in, in order: once no more may be worked out, only these are worth a look. */
+  const had = old && fresh < Infinity ? Int32Array.from(old.keys()).sort() : new Int32Array(0);
+  /** The first of them from stretch i on, going `step`'s way; past the flight's end when there is none. */
+  const nextHad = (i: number, step: 1 | -1): number => {
+    let lo = 0, hi = had.length;
+    while (lo < hi) {
+      const k = (lo + hi) >> 1;
+      if (had[k] < i || (step < 0 && had[k] === i)) lo = k + 1;
+      else hi = k;
+    }
+    return step > 0 ? (lo < had.length ? had[lo] : m) : lo > 0 ? had[lo - 1] : -1;
+  };
 
   /** Sample of vertex i (samples without ephemeris have none). */
   const sampleOf = (i: number): number => {
@@ -170,9 +182,9 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
     pieces[i] = 1;
     let p = Math.min(left + 1, Math.ceil(turnOf(i) / SMOOTH_TURN));
     if (!(p > 1) || !whole(i)) return 0;
-    const had = i + 2 < kept || kept === tr.n ? old?.get(i) : undefined;
-    if (had?.length === 3 * (p - 1)) {
-      extra.set(i, had);
+    const same = i + 2 < kept || kept === tr.n ? old?.get(i) : undefined;
+    if (same?.length === 3 * (p - 1)) {
+      extra.set(i, same);
       pieces[i] = p;
       left -= p - 1;
       return p - 1;
@@ -262,6 +274,15 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
           }
           d.spent += look(d);
           d.i += d.step;
+          if (fresh < 1 && d.i >= 0 && d.i < m) {
+            // (Not one by one through what may be months of low orbit.)
+            const i = nextHad(d.i, d.step);
+            if (i !== d.i) {
+              short = true;
+              d.lacks ??= d.i;
+              d.i = i;
+            }
+          }
           if (d.i < 0 || d.i >= m) d.done = true;
         }
         if (!out && performance.now() >= deadline) return null;

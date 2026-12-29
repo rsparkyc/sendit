@@ -70,6 +70,28 @@ describe('crossingsJob', () => {
     expect(slices).toBeGreaterThan(10);
     expect(sliced).toEqual(whole);
   });
+
+  it('takes what is before a dragged burn from the flight before, and looks only at the rest', () => {
+    const o = kepler(12_000e3, 0.3, 28.5 * DEG, 40 * DEG, 70 * DEG), turned = kepler(12_000e3, 0.31, 29 * DEG, 40 * DEG, 70 * DEG);
+    const first = sample(o.state, 40 * o.period, 60, [0, 0, 1]), xs: (RelSample | null)[] = first.map((x) => (x.t > 38 * o.period ? { ...x, s: turned.state(x.t) } : x));
+    xs[900] = null;
+    const was: (RelSample | null)[] = [...first];
+    was[900] = null;
+    let looked = 0, placed = 0;
+    const run = (ys: (RelSample | null)[], before?: { found: PlacedCrossings; same: number }) =>
+      crossingsJob(ys.length, (i) => { looked++; return ys[i]; }, (c) => { placed++; return Float64Array.from(c.r); }, before).step(Infinity)!;
+    const found = run(was), anew = run(xs), same = xs.findIndex((x, i) => x !== was[i]);
+    looked = placed = 0;
+    expect(run(xs, { found, same })).toEqual(anew);
+    expect(looked).toBe(xs.length - same + 2);
+    expect(placed).toBeLessThan(8);
+    // Wherever the flights part: also just before or after a crossing, at the start, and nowhere.
+    const at = found.at[20];
+    for (const k of [0, 1, 2, at - 1, at, at + 1, at + 2, xs.length]) {
+      const ys = was.map((x, i) => (i < k || !x ? x : { ...x, s: turned.state(x.t) }));
+      expect(run(ys, { found, same: k }), `the same up to ${k}`).toEqual(run(ys));
+    }
+  });
 });
 
 describe('planeCrossings', () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { FrameSpec, Orientation } from './frames';
 import { trajectoryPath, type FrameContext, type FramePath } from './paths';
 import { LineSegments, smoothPath, smoothStale, smoothTrajectoryJob, SMOOTH_TURN, type SmoothPath } from './smooth-path';
@@ -174,6 +174,12 @@ describe('the drawn line between samples', () => {
       expect(smoothStale(p, opts.seeds, 10_000)).toBe(true);
       expect(p.near.some(([, b]) => b >= 409 * REV)).toBe(false);
     }
+    // Once no more may be worked out, the stretches it won't add to are not looked at either (their chords are measured to tell).
+    const measured = vi.spyOn(Math, 'hypot');
+    run(6, p, 1000);
+    const chords = measured.mock.calls.length;
+    measured.mockRestore();
+    expect(chords).toBeLessThan(0.7 * n);
     // (Nothing is kept across a gap in the ephemeris.)
     const gappy: FrameContext = { ...ctx, evaluate: (t, q, v) => !(t > REV && t < 2 * REV) && ctx.evaluate(t, q, v) };
     expect(smoothPath(gappy, INERTIAL, after(1), { ...opts, before: smoothPath(gappy, INERTIAL, after(0), opts) })).toEqual(smoothPath(gappy, INERTIAL, after(1), opts));
