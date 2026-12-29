@@ -35,12 +35,24 @@ const ABOVE_LOOSEST = 600;
 /** Altitudes in round figures: 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8 times a power of ten. */
 const ROUND = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8];
 
-/** The same orbit with its apoapsis higher, m, at round altitudes, nearest first, as far out as it is sure to stay an orbit. */
+/**
+ * A periapsis with room under it, m: a loose orbit does not come back to quite the height it was captured at. Flown at Jupiter,
+ * which is flattened: 550 to 650 km lower, 0.9 % of its radius, so that one at the lowest safe altitude ends below it.
+ */
+function roomUnder(id: string, periapsis: number): number {
+  const least = minFlybyAltitude(bodyOf(id));
+  const p = least + Math.min(least, 0.01 * bodyOf(id).referenceRadius);
+  const step = 10 ** (Math.floor(Math.log10(p)) - 1);
+  return Math.max(periapsis, Math.ceil(p / step) * step);
+}
+
+/** The same orbit with its apoapsis higher, m, at round altitudes, nearest first, as far out as it is sure to stay an orbit; and its periapsis, if there is no room under it, a little higher. */
 export function looserOrbits(id: string, c: CaptureOrbit, soi: number): CaptureOrbit[] {
   const most = Math.min(FAR * soi - bodyOf(id).referenceRadius, 1e13);
   const out: CaptureOrbit[] = [];
+  const periapsis = roomUnder(id, c.periapsis);
   for (let p = 10 ** Math.floor(Math.log10(Math.max(c.apoapsis, 1e3))); p <= most; p *= 10) {
-    for (const k of ROUND) if (k * p > 1.001 * c.apoapsis && k * p <= most) out.push({ periapsis: c.periapsis, apoapsis: Math.round(k * p) });
+    for (const k of ROUND) if (k * p > 1.001 * Math.max(c.apoapsis, periapsis) && k * p <= most) out.push({ periapsis, apoapsis: Math.round(k * p) });
   }
   return out;
 }

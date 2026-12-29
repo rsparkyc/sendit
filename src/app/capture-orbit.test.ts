@@ -36,6 +36,8 @@ describe('capture orbit', () => {
     expect(all.map((o) => o.apoapsis / 1e9)).toEqual([0.8, 1, 1.5, 2, 2.5, 3, 4, 5, 6]);
     expect(all.every((o) => o.periapsis === 2000e3)).toBe(true);
     expect(looserOrbits('mars', { periapsis: 500e3, apoapsis: 500e6 }, SOI)).toEqual([]);
+    // From the lowest safe altitude, 1,000 km: with room under it (it comes back some 550 km lower).
+    expect(looserOrbits('jupiter', { periapsis: 1000e3, apoapsis: 1000e3 }, 48.2e9)[0].periapsis).toBe(1800e3);
   });
 
   it('refuses what is too low, crossed or outside the sphere of influence, with the limit', () => {
