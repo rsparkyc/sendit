@@ -101,12 +101,13 @@ import { COAST_LEG, LEG_REVS, bestEstimate, brightEnd, cutSamples, flownOpacity,
 import { coreReports } from './core-report';
 import { SceneView, UNIT } from './scene';
 import { burnLabel } from './node-names';
+import { markOf, stopOfBurn, tourLine } from './kept-tour';
 import { cleanProfile } from './profile';
 import { ProfileKeeper } from './profile-keeper';
 import { ProfileMap } from './profile-map';
 import { passTable } from './profile-ui';
 import { bodyName as passBody, explainPass, nowLabel, pairOf, passPairs, passShown, plannedLabel } from './profile-view';
-import { loadSaved, parsePlanHash, planHash, save, versionNotice } from './share';
+import { loadSaved, tourFor, parsePlanHash, planHash, save, versionNotice } from './share';
 import { decodeView, encodeView } from './view-hash';
 import { Store, WARP_RATES, type AppState, type ReplayView } from './store';
 import { isTypingTarget, matchBinding, stepLevel } from './shortcuts';
@@ -174,15 +175,15 @@ const urlView = decodeView(params.get('v'));
 const earth = bodyIndex('earth');
 const home = earth >= 0 ? earth : 0;
 
-function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'now' | 'parked' | 'nodeNames' | 'nodeGround' | 'aims' | 'profile' | 'planned' | 'plannedState' | 'selectedPass' | 'notice'> {
+function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'now' | 'parked' | 'nodeNames' | 'nodeGround' | 'aims' | 'profile' | 'tour' | 'planned' | 'plannedState' | 'selectedPass' | 'notice'> {
   const link = parsePlanHash(location.hash, fingerprint);
   const saved = loadSaved();
   const from = link.plan ? { missionId: link.missionId ?? undefined, plan: link.plan, parked: [], names: link.names, aims: link.aims, ground: link.ground, profile: link.profile, source: 'link' as const } : saved ? { ...saved, names: saved.names ?? [], source: 'saved' as const } : null;
-  if (!from) return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), now: null, parked: [], nodeNames: [], nodeGround: [], aims: [], profile: null, planned: null, plannedState: 'none', selectedPass: null, notice: link.error };
+  if (!from) return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), now: null, parked: [], nodeNames: [], nodeGround: [], aims: [], profile: null, tour: null, planned: null, plannedState: 'none', selectedPass: null, notice: link.error };
   const open = openPlan(loadedPlan(from.missionId, from.plan), fingerprint);
   const m = missionForLoadedPlan(from.missionId, open.plan);
   const notes = [link.error, versionNotice(open.plan, fingerprint, from.source), isHistorical(m.missionId) ? null : open.notice, m.notice];
-  return { missionId: m.missionId, plan: open.plan, now: open.now, parked: from.parked, nodeNames: from.names, nodeGround: from.ground ?? [], aims: from.aims ?? [], profile: cleanProfile(from.profile, open.plan), planned: null, plannedState: 'none', selectedPass: null, notice: notes.filter(Boolean).join('\n') || null };
+  return { missionId: m.missionId, plan: open.plan, now: open.now, parked: from.parked, nodeNames: from.names, nodeGround: from.ground ?? [], aims: from.aims ?? [], profile: cleanProfile(from.profile, open.plan), tour: (from.source === 'saved' ? from.tour : link.plan && tourFor({ missionId: link.missionId, plan: link.plan }, saved)) || null, planned: null, plannedState: 'none', selectedPass: null, notice: notes.filter(Boolean).join('\n') || null };
 }
 
 function defaultSecondary(c: number): number {
@@ -803,6 +804,7 @@ layout.addWindow('mission', 'Mission', missionPanel.root, {
 store.subscribe((s, p) => { if (s.missionId !== p.missionId) layout.arrange(); });
 layout.addWindow('launch', 'Launch', startPanel.root, { size: { w: 370, h: 760 }, fit: true });
 layout.addWindow('vehicle', 'Vehicle', page(new VehiclePanel(ui).root, panelFold('vehicle-craft', new CraftPanel(ui).root, true)), { size: { w: 360, h: 760 }, fit: true });
+nodesPanel.onTourFold = () => { markersDirty = true; };
 layout.addWindow('burn', 'Burns', nodesPanel.root, { size: { w: 380, h: 2000 }, min: { w: 300, h: 140 }, fit: true });
 layout.addWindow('readouts', 'My readouts', readouts.root, { size: { w: 280, h: 560 }, fit: true, side: 'right', tools: [readouts.chooseBtn], opened: () => readouts.opened() });
 readouts.onResize = () => layout.arrange(); // (the windows below make room)
@@ -1092,7 +1094,7 @@ function saveSoon(): void {
   saveTimer = setTimeout(() => {
     saveTimer = null;
     const st = store.get();
-    save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround, st.profile);
+    save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround, st.profile, st.tour);
     // The address bar moved to a hash the app has not handled yet (a link pasted or navigated to, whose hashchange
     // event is still queued): writing now would overwrite the link before the listener below sees it (#27).
     if (location.hash !== knownHash) return;
@@ -1105,7 +1107,7 @@ function saveNow(): void {
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = null;
   const st = store.get();
-  save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround, st.profile);
+  save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround, st.profile, st.tour);
   writeHash();
 }
 addEventListener('pagehide', saveNow);
@@ -1136,7 +1138,7 @@ setInterval(() => {
     viewTicks = 0;
     if (saveTimer === null) {
       const st = store.get();
-      if (st.now !== savedNow) save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround, st.profile);
+      if (st.now !== savedNow) save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround, st.profile, st.tour);
       savedNow = st.now;
       writeHash();
     }
@@ -1170,7 +1172,7 @@ store.subscribe((s, p) => {
     if (s.missionId === p.missionId && s.plan.burns.length < p.plan.burns.length) burnDropped();
     planChanged();
   }
-  else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.aims !== p.aims || s.profile !== p.profile) saveSoon();
+  else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.aims !== p.aims || s.profile !== p.profile || s.tour !== p.tour) saveSoon();
   if (s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround) markersDirty = true;
   if (s.selectedEvent !== p.selectedEvent || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation) markersDirty = true;
 });
@@ -3168,6 +3170,7 @@ function rebuildMarkers(frame: FrameSpec): void {
   nodeGeom.clear();
   // Also while a delta-v drag's replays lag the plan (same nodes, same times): the node and its gizmo stay on the line.
   if (sameNodeTimes(r.plan, s.plan)) {
+    const tourBurns = stopOfBurn(s.tour), tourMark = markOf(s.tour);
     nodesOf(r.plan).forEach((x, i) => {
       const pin = pinnedNode?.i === i ? pinnedNode : null;
       const pos = pin ? pin.pos.slice() : place(r.plan.epoch + x.node.t);
@@ -3190,10 +3193,13 @@ function rebuildMarkers(frame: FrameSpec): void {
         }
       }
       const sel = s.selectedNode === i;
+      // A tour of moons under its one line in the Burns window: one mark for it, at the capture.
+      const folded = !sel && nodesPanel.tourFolded && tourBurns.has(i);
+      if (folded && i !== tourMark) return;
       const ss = burnStyle(r.plan, x.stage);
       const staged = (r.plan.lowerStages?.length ?? 0) > 0;
       const tag = staged ? ` · ${ss.tag}` : '';
-      markers.push({ key: `node:${i}`, text: `${burnLabel(s.nodeNames, i)}${tag}`, cls: `marker node ${sel ? 'selected' : ''}${keptAt(r.plan.epoch + x.node.t) ? ' old' : ''}`, pos, priority: sel ? 950 : 700, color: ss.color, title: `Maneuver node ${i + 1}${staged ? `, flown by ${ss.tag}` : ''}: the center of a ${i < burnsIgnited(r.plan) ? 'flown burn. Tap to see it' : 'planned burn. Tap to edit it'}, double-tap to focus it.`, t: r.plan.epoch + x.node.t });
+      markers.push({ key: `node:${i}`, text: folded ? tourLine(s.tour!, tourBurns.size) : `${burnLabel(s.nodeNames, i)}${tag}`, cls: `marker node ${sel ? 'selected' : ''}${keptAt(r.plan.epoch + x.node.t) ? ' old' : ''}`, pos, priority: sel ? 950 : 700, color: ss.color, title: `Maneuver node ${i + 1}${staged ? `, flown by ${ss.tag}` : ''}: the center of a ${i < burnsIgnited(r.plan) ? 'flown burn. Tap to see it' : 'planned burn. Tap to edit it'}, double-tap to focus it.`, t: r.plan.epoch + x.node.t });
       const flown = drawnOf(r).burns[i];
       if (!flown || !(flown.burnTime > 0)) return;
       const t0 = r.plan.epoch + r.plan.burns[i].start;

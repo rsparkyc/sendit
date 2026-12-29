@@ -29,6 +29,7 @@
  * total trades naturally between burns. The plots outline the dates within it, and
  * "Snap to budget" moves to the nearest.
  */
+import type { KeptTour } from './kept-tour';
 import { cellAt, CHAIN_SPAN, chainFloor, chainPicture, cheapestInView, LEG_SPAN, NX, plotWindow, slideWindow, windowFor, windowView, type ColorMode, type PlotStyle, type Zoom } from './chain-plot';
 import { PLOT_HELP, PLOT_KEY, PorkchopPlot, type Landing, type PlotDot, type Preview } from './porkchop-plot';
 import { freeLine, snapToFree } from './free-flyby';
@@ -41,17 +42,20 @@ import { arrivalOrbit, captureAt, captureFault, defaultCapture, orbitText, shape
 import { ChainResults } from './chain-results';
 import { legSpeeds, PassMap, type Answer, type Asked } from './pass-map';
 import type { LegChoice } from './leg-choice';
+import type { DatesJob, FoundDates, RouteDates } from './route-dates';
 import { RouteList } from './route-list';
 import { sandboxSpheres } from './core-ascent';
 import { bodyColor, legReference, MIN_TOF_DAYS, nextDate, planeOf, verdict, type ChainPicture, type PickBody } from './flyby-view';
 import { assetChunkRange, BODIES, BODY_DATA, type Ephemeris } from './physics';
 import { systemView, type SystemView } from './system-view';
-import { aimMiss, ChainSolver, dayTime, dropBadResonances, flightTimes, flyable, GridJob, lineFlyby, memberOf, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ArrivalOrbit, type ChainResult, type ChainSpec, type DateSearch, type GridWindow, type LegAim, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes, type Route, type RoutePlanet, type RouteQuery } from './planning-layer';
+import { aimMiss, ChainSolver, dayTime, dropBadResonances, flightTimes, flyable, GridJob, lineFlyby, memberOf, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, turnSide, type ArrivalOrbit, type ChainResult, type ChainSpec, type DateSearch, type GridWindow, type LegAim, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes, type Route } from './planning-layer';
 import type { FromPlanner } from './protocol';
 import { fmtDv } from './numfmt';
 import { stopDrag } from './stop-drag';
 import { NumberField } from './number-field';
 import { openingChain } from './opening-chain';
+import type { ChainThere } from './moon-editor';
+import { chainArrival, hasTour, looseCapture, moonsTooSmall, type FoundArrival } from './moon-view';
 import { DAY } from './time';
 import { TimeField } from './time-field';
 import { DAY_SLACK, dayAt, dayStart, fmtDay } from './timefmt';
@@ -63,7 +67,7 @@ const DEG = 180 / Math.PI;
 type ChainMsg = Extract<FromPlanner, { type: 'chain' }>;
 
 /** What the worker is asked: the chain at its dates, or (search) the best dates for it. */
-export interface ChainJob { central: string; seq: string[]; times: number[]; windowDays: null; legs: LegSpec[]; arrivalOrbit: ArrivalOrbit; search?: Omit<DateSearch, 'range'> }
+export interface ChainJob { central: string; seq: string[]; times: number[]; windowDays: null; legs: LegSpec[]; arrivalOrbit: ArrivalOrbit; search?: DateSearch }
 
 /** What would fly a chain that fell short, and how to put its ship in place (null: nothing was flown). */
 type Offers = { remedies: readonly Remedy[]; ready(r: Remedy): void } | null;
@@ -75,14 +79,25 @@ interface Host {
   requireEphemeris(ta: number, tb: number, onProgress: (missing: number, total: number) => void): { ready: Promise<void>; release: () => void };
   /** `over`: the dates planet positions are needed for. */
   runChain(job: ChainJob, over: [number, number], quiet: boolean): Promise<ChainMsg | null>;
-  /** Look for routes, without dates (null when canceled); t: a time the planner has planet positions for. */
-  findRoutes(job: { planets: RoutePlanet[]; query: RouteQuery }, t: number): Promise<Route[] | null>;
+  /** The searches for routes and their dates, apart from the planner's jobs. */
+  readonly routeDates: Pick<RouteDates, 'find' | 'dates' | 'stop'>;
   plan(): MissionPlan;
   /** When the mission's time is up, s TDB (none: Infinity). */
   deadline(): number;
   setChainSides(sides: ChainSide[]): void;
-  useChain(chain: { central: string; seq: string[]; times: number[]; result: ChainResult; sides: number[]; capture: CaptureOrbit | null }, out: HTMLElement): Promise<Offers>;
+  /** `ok`: every leg of it is in the plan now. `offer`: with the ships that would fly it, when it fell short. */
+  useChain(chain: { central: string; seq: string[]; times: number[]; result: ChainResult; sides: number[]; capture: CaptureOrbit | null; finely: boolean; offer: boolean }, out: HTMLElement): Promise<{ ok: boolean; offers: Offers }>;
+  /** Where the plan's flight comes to a body with moons worth a flyby. */
+  arrival(): FoundArrival | null;
+  begun(): boolean;
+  /** The tour of moons in the plan. */
+  tour(): KeptTour | null;
+  /** Go on there with its moons (moon-editor.ts). */
+  openMoons(body: string, chain: ChainThere | null): void;
 }
+
+/** What happens at the last stop. `moons`: it goes on with flybys of the moons there, from the largest orbit a capture begins on. */
+type Arrival = CaptureOrbit & { moons?: true };
 
 const nameOf = (id: string) => BODIES.find((b) => b.id === id)?.name ?? id;
 /** Radius of a body's sphere of influence, m (none known: no limit). */
@@ -194,8 +209,8 @@ export class ChainEditor {
   /** How far either way of the departure Search dates looks, in `view.range`'s unit: years about the Sun. */
   private searchYears: number;
   private readonly win: NumberField;
-  /** The departure the last search found, and the one it looked around: pressed again, it looks at the same dates. */
-  private searched: { found: number; around: number } | null = null;
+  /** The departures searches found, the last first, and those they looked around: pressed again, also after an Undo, a search looks at the same dates. */
+  private searched: { found: number; around: number }[] = [];
   /** How the top-down map looks at the system: about the Sun as it does by itself. */
   private readonly look: Partial<ChainPicture>;
   /** The leg planned on the map of orbits, with the v∞ asked for. */
@@ -210,22 +225,25 @@ export class ChainEditor {
   private stops: Stop[];
   private legs: LegSpec[];
   /** The orbit to capture into at the last stop; null flies by. */
-  private capture: CaptureOrbit | null = null;
+  private capture: Arrival | null = null;
   private readonly arrival = el('select', { className: 'ui-input', title: 'At the last stop' },
     el('option', { value: 'flyby', textContent: 'Fly by' }), el('option', { value: 'circular', textContent: 'Capture: circular' }), el('option', { value: 'ellipse', textContent: 'Capture: ellipse' }));
   private readonly periapsis = this.captureEnd('periapsis', 'Periapsis');
   private readonly apoapsis = this.captureEnd('apoapsis', 'Apoapsis');
+  /** On to the moons there, when that is the choice; and the choice itself, only where there are such moons. */
+  private readonly moonsBtn = btn('Plan the tour…', () => this.toMoons(), '', 'Plan the tour of its moons');
+  private readonly moonsOption = el('option', { value: 'moons' });
+  /** The plan arrives at a planet with such moons already. */
+  private readonly offer = el('div', { className: 'pl-tour-offer', hidden: true });
   /** What the capture takes and what the ship will have left for it. */
   private readonly captureCost = el('div', { className: 'hint pl-capture-cost', hidden: true });
   /** On the last stop's card. */
-  private readonly captureBox = el('div', { className: 'pl-capture' }, this.arrival, el('div', { className: 'pl-capture-fields' }, this.periapsis.root, this.apoapsis.root), this.captureCost);
+  private readonly captureBox = el('div', { className: 'pl-capture' }, this.arrival, this.moonsBtn, el('div', { className: 'pl-capture-fields' }, this.periapsis.root, this.apoapsis.root), this.captureCost);
   /** Under the last stop's pickers: after as much as a grip takes. */
   private readonly captureRow = el('div', { className: 'pl-capture-row' }, el('div', { className: 'pl-grip-room', ariaHidden: 'true' }, el('span', { textContent: '⠿' }), el('span', { className: 'pl-grip-name' })), this.captureBox);
   private last: ChainMsg | null = null;
   private busy = false;
   private pending: { loud: boolean } | null = null;
-  /** The search for routes that waits for its turn; another takes its place. */
-  private asking: object | null = null;
   private dates: TimeField[] = [];
   /** A stop's date or an altitude of the capture is being held or dragged; the one last stepped, and when. */
   private holding = false;
@@ -240,7 +258,7 @@ export class ChainEditor {
   private active = -1;
   /** `whole` of that leg when the drag began. */
   private rest: number[] = [];
-  private history: { stops: Stop[]; legs: LegSpec[]; capture: CaptureOrbit | null; asked: Asked | null }[] = [];
+  private history: { stops: Stop[]; legs: LegSpec[]; capture: Arrival | null; asked: Asked | null }[] = [];
   private readonly solver: ChainSolver;
   /** Dates the plots cover (1950 to 2100): the ephemeris builds quickly only where the shipped checkpoints are. */
   private readonly range: { from: number; to: number };
@@ -296,8 +314,15 @@ export class ChainEditor {
     this.routes = new RouteList({
       view,
       ratios: RETURNS,
-      find: (query) => this.findRoutes(query),
-      use: (route) => this.useRoute(route),
+      find: (query) => this.host.routeDates.find(this.view.routeBodies.map(({ name: _, ...p }) => p), query),
+      dates: (routes, got) => this.host.routeDates.dates(routes.map((r) => this.datesJob(r)), got),
+      stop: () => this.host.routeDates.stop(),
+      by: (to) => this.searchedBy(this.routeStart(), to),
+      leaving: () => {
+        const { from, to } = this.departures(this.searchYears, this.routeStart());
+        return `${this.view.date(from)} to ${this.view.date(to)}`;
+      },
+      use: (route, found) => this.useRoute(route, found),
     }, btn('Back', () => this.showInPlace('map'), 'small', 'Back to the top-down map'));
     this.win = new NumberField({
       label: 'Search range ±', name: `Search range, ${view.range.unit} either way`, unit: view.range.unit, digits: [1, 1], step: 0,
@@ -306,6 +331,7 @@ export class ChainEditor {
         this.searchYears = Math.round(v * 10) / 10;
         this.win.setValue(this.searchYears);
         this.settingsNote();
+        this.draw();
       },
     });
     this.minTof = MIN_TOF_DAYS * view.tick;
@@ -320,7 +346,7 @@ export class ChainEditor {
       const b = (e.target as Element).closest<HTMLElement>('[data-remedy]');
       if (b) this.take(Number(b.dataset.remedy));
     });
-    this.arrival.onchange = () => this.setCapture(this.arrival.value === 'flyby' ? null : defaultCapture(this.lastId, this.arrival.value as CaptureShape, soiOf(this.lastId)));
+    this.arrival.onchange = () => this.setCapture(this.arrival.value === 'flyby' ? null : this.arrival.value === 'moons' ? { ...looseCapture(this.lastId), moons: true } : defaultCapture(this.lastId, this.arrival.value as CaptureShape, soiOf(this.lastId)));
     // (After the fields have changed what they show themselves.)
     onDistanceMode(() => {
       this.syncCapture();
@@ -375,6 +401,7 @@ export class ChainEditor {
     this.root = pane('pl-chain', [
       this.list,
       chips,
+      this.offer,
       this.settings,
       this.key,
       el('div', { className: 'hint', textContent: `Click a plot or drag its dot to set the dates; it snaps to the pink line, where the flyby needs no burn. Drag a box, or ${PLOT_KEY} + scroll, to zoom.` }),
@@ -385,7 +412,7 @@ export class ChainEditor {
         el('div', { className: 'hint', textContent: `“Search dates” looks at every departure in the search range, and at flight times from a third of each leg’s Hohmann time to ${view.range.unit === 'years' ? 'two years' : view.long(730 * view.tick)} or more beyond it, in steps of ${view.tick === DAY ? 'a few days' : 'part of an orbit'}, and then works out the best exactly. It finds the least burns with every flyby high enough. The crank angle of a resonant return is searched too. When nothing in the range can be flown, or nothing comes near the v∞ asked for on the map, it looks farther once, and says so. In a mission with a time limit the last arrival is within it. It never makes a chain that can be flown worse.` }),
         el('div', { className: 'hint', textContent: `“Where next?” on the map shows every orbit about ${about} as a point: how close to ${about} it comes across, how far out it goes up. Each ${noun} has lines in its color: all orbits on one line meet that ${noun} at the same v∞, the number on it, in km/s. The ${noun}s this chain can use are clear, the others faint. Where the lines of two ${noun}s cross, one orbit meets both, at those two speeds. Click there, or anywhere else: under the map you choose which leg that orbit is to be, and “Plan this leg” puts it in the chain and looks for the dates that come closest to those speeds. What was asked and what was found are then shown together. The numbered points are the legs of this chain as flown.` }),
         el('div', { className: 'hint', textContent: `A pass keeps v∞ and turns it, so it can only move the orbit along one line, drawn thick as far as one pass at the lowest safe altitude gets; more passes of the same ${noun} go farther along it. Leaving the first stop, the line is what the launch can give, in any direction. White dots are orbits that come back to that ${noun} (3:4 is 3 of its years, 4 times around for you), where the next pass can take over: click one to add it. Diamonds are the other ${noun}s the line reaches, each where it meets that ${noun} slowest; a dark one takes more than one pass. Click one to go there next. All of this takes the ${noun}s’ orbits as circles in one plane and knows no dates, so real speeds differ${memberOf(system, 'mercury') ? ', most at Mercury, whose orbit is stretched and tilted' : ''}. The search and the plots use the real ${noun}s.${view.bodies.some((b) => !b.lines) ? ` A ${noun} that hardly turns a ship, or whose orbit is far out of the others’ plane, has no lines.` : ''}` }),
-        el('div', { className: 'hint', textContent: `“Suggest routes”, also on the map, looks for whole sequences: from the first stop to a ${noun} you choose, with a limit on the departure v∞ and on the number of flybys. It follows the same lines from ${noun} to ${noun}, turning no more at each pass than the lowest safe altitude allows, with ${noun}s on circles in one plane. It does know that a ${noun} passed twice must have come around in time, but not where the ${noun}s are on any date: a route is a candidate, not a trajectory. The best have a small launch and a slow arrival, take less time, and need fewer ${noun}s in the right place. Click one to make it the chain and look for its dates (a chain that would leave before the mission starts is first moved to after its start); if nothing good comes up, move the departure or widen the search range, and search again.${memberOf(system, 'jupiter') ? ' In a trial of Earth to Jupiter routes from 2027 to 2037, those by Venus and Earth alone often came close to their estimate; those that also need Mars mostly did not.' : ''} Tours that need a burn between ${noun}s are not found.` }),
+        el('div', { className: 'hint', textContent: `“Suggest routes”, also on the map, looks for whole sequences and their dates: from the first stop to a ${noun} you choose, with a limit on the departure v∞ and on the number of flybys. It follows the same lines from ${noun} to ${noun}, turning no more at each pass than the lowest safe altitude allows, with ${noun}s on circles in one plane. It does know that a ${noun} passed twice must have come around in time, but not where the ${noun}s are on any date: a route is a candidate, not a trajectory. The best have a small launch and a slow arrival, take less time, and need fewer ${noun}s in the right place. So each is then searched for dates, as “Search dates” does, around the chain’s departure (or after the mission starts, if that is later), and the list goes by what those dates take: every number in it is of real dates. Click one to make it the chain on those dates. Another departure date, search range or capture searches them all again; if nothing good comes up, change those. Tours that need a burn between ${noun}s are not found.` }),
         el('div', { className: 'hint', textContent: '“Use this chain” inserts the burns the design needs and nothing else: the departure burn, refined to the first flyby at the chain\'s closest-approach altitude and pass side, then for each later leg the smallest burn that gives its next pass, at the time after the flyby when it takes the least (or at the flyby, where the chain has a burn), and with a capture the burn into its orbit at the last closest approach. No burn goes exactly as planned, so you will need corrections on the way: plan them one at a time as you fly, with Correct course. A leg that fails stops there; the legs before it are kept.' }),
         el('div', { className: 'hint', textContent: `Plausibility check only: ${noun}-center to ${noun}-center Lambert legs (zero or more complete revolutions), and resonant returns to the same body modeled on the v∞ sphere (two-body arcs; the return date follows from the body). Deep-space maneuvers are not considered; refine any chain with Refine in the Transfer tab, and with “Aim for a flyby…” on a burn in the Burns window.` })),
     ], [this.useOut, this.status, this.sum,
@@ -663,37 +690,70 @@ export class ChainEditor {
   }
 
   /**
-   * A suggested route becomes the chain, from the departure date there is: one Undo step. When that is before the mission
-   * starts, it leaves after the start instead, so that the search covers its range from there.
+   * A suggested route becomes the chain, on the dates found for it: one Undo step. Without them they are looked for,
+   * around the departure the list goes by.
    */
-  private useRoute(r: Route): void {
+  private useRoute(r: Route, found: FoundDates | null): void {
     this.remember();
-    const { epoch } = this.host.plan();
-    let t = this.time(0) < epoch ? this.startOf(epoch) + Math.round(this.searchYears * this.view.range.size) * this.view.tick : this.time(0);
-    this.stops = r.stops.map((id, i) => ({ id, t: i === 0 ? t : (t += Math.round(r.legs[i - 1].tof / this.view.tick) * this.view.tick) }));
-    this.legs = r.legs.map((l): LegSpec => (l.resonance ? { resonance: { ...l.resonance }, crank: l.crank } : { type: 'auto', ...(l.revs ? { revs: l.revs } : {}) }));
-    this.changed();
+    const around = this.routeStart();
+    const { seq, times, legs } = this.routeChain(r, around);
+    const now = found ?? { times, legs };
+    this.stops = seq.map((id, i) => ({ id, t: now.times[i] }));
+    this.legs = now.legs.map((l) => ({ ...l }));
+    const said = `The chain is now ${seq.map(nameOf).join(', ')}.`;
+    if (!found) {
+      this.changed();
+      this.where.look(null);
+      void this.search(said);
+      return;
+    }
+    // (A search under way was for the chain before.)
+    this.finding = {};
+    this.searching = false;
+    this.searched.unshift({ found: found.times[0], around });
+    this.foundTimes = found.times;
+    this.changed(null, found);
     this.where.look(null);
-    void this.search(`The chain is now ${r.stops.map(nameOf).join(', ')}.`);
+    this.status.dataset.search = 'done';
+    this.status.textContent = `${said} ${this.foundText(found, seq, null, found.at > 0)}`;
   }
 
-  /** Look for routes once no other planner job is under way, and hold those that come meanwhile (each would cancel the other). */
-  private async findRoutes(query: RouteQuery): Promise<Route[] | null> {
-    const mine = (this.asking = {});
-    for (;;) {
-      while (this.busy || this.using || this.searching || this.host.plannerBusy()) {
-        await new Promise((r) => setTimeout(r, 50));
-        if (this.asking !== mine) return null;
-      }
-      this.busy = true;
-      try {
-        const found = await this.host.findRoutes({ planets: this.view.routeBodies.map(({ name: _, ...p }) => p), query }, this.time(0));
-        // (None: another planner job, as a search for dates, took over. It has its turn again after that.)
-        if (found || this.asking !== mine) return found;
-      } finally {
-        this.release();
-      }
-    }
+  /** Where the dates of routes are looked for: around the departure there is, or if that is before the mission starts, from its start on. */
+  private routeStart(): number {
+    const { epoch } = this.host.plan();
+    const around = this.around();
+    return around < epoch ? this.startOf(epoch) + Math.round(this.searchYears * this.view.range.size) * this.view.tick : around;
+  }
+
+  /** A route as a chain that leaves at t, on the flight times it was found with. */
+  private routeChain(r: Route, t: number): { seq: string[]; times: number[]; legs: LegSpec[] } {
+    return {
+      seq: [...r.stops],
+      times: r.stops.map((_, i) => (i === 0 ? t : (t += Math.round(r.legs[i - 1].tof / this.view.tick) * this.view.tick))),
+      legs: r.legs.map((l): LegSpec => (l.resonance ? { resonance: { ...l.resonance }, crank: l.crank } : { type: 'auto', ...(l.revs ? { revs: l.revs } : {}) })),
+    };
+  }
+
+  /** The search for a route's dates: the one “Search dates” would do for it as the chain. */
+  private datesJob(r: Route): DatesJob {
+    const around = this.routeStart();
+    const chain = this.routeChain(r, around);
+    const to = r.stops[r.stops.length - 1];
+    const of = { central: this.view.central, windowDays: null, ...chain, arrivalOrbit: arrivalOrbit(to, this.captureFor(to)) };
+    return {
+      central: of.central, seq: of.seq, legs: of.legs, arrivalOrbit: of.arrivalOrbit,
+      tries: this.searchRanges().map((years) => {
+        const { job, over } = this.searchJob(years, around, { ...of }, null);
+        return { search: job.search!, over };
+      }),
+    };
+  }
+
+  /** The capture there would be with this last stop. */
+  private captureFor(id: string): Arrival | null {
+    // (By its moons, the capture is only a loose orbit to begin the tour from.)
+    if (this.capture?.moons) return hasTour(id) ? { ...looseCapture(id), moons: true } : null;
+    return this.capture && captureAt(id, this.capture, soiOf(id));
   }
 
   /** What takes the map's place: the top-down map, where the next pass can go, or suggested routes. */
@@ -755,7 +815,7 @@ export class ChainEditor {
   }
 
   /** Capture into an orbit at the last stop, or fly by. The stops and plots stay as they are; what the chain costs changes. `stepped`: the end that was, one of a run. */
-  private setCapture(c: CaptureOrbit | null, stepped: keyof CaptureOrbit | null = null): void {
+  private setCapture(c: Arrival | null, stepped: keyof CaptureOrbit | null = null): void {
     if (JSON.stringify(c) !== JSON.stringify(this.capture)) {
       this.rememberRun(stepped ?? 'capture', !!stepped);
       this.capture = c;
@@ -769,17 +829,48 @@ export class ChainEditor {
 
   private syncCapture(): void {
     const c = this.capture;
-    this.arrival.value = c ? shapeOf(c) : 'flyby';
+    // (Bodies whose moons are all too small say so; those without any have nothing to say.)
+    const small = moonsTooSmall().includes(this.lastId);
+    if (this.view.system.root && (small || hasTour(this.lastId))) {
+      this.moonsOption.disabled = small;
+      this.moonsOption.textContent = small ? 'Its moons are too small for flybys' : 'Capture with its moons';
+      if (!this.moonsOption.parentElement) this.arrival.append(this.moonsOption);
+    } else this.moonsOption.remove();
+    const moons = !!c?.moons;
+    this.arrival.value = c ? (moons ? 'moons' : shapeOf(c)) : 'flyby';
+    this.moonsBtn.hidden = !moons;
     const circular = !!c && shapeOf(c) === 'circular';
     this.periapsis.rename(circular ? 'Orbit' : 'Periapsis');
-    this.periapsis.root.hidden = !c;
-    this.apoapsis.root.hidden = !c || circular;
+    this.periapsis.root.hidden = !c || moons;
+    this.apoapsis.root.hidden = !c || circular || moons;
     if (c) {
       this.periapsis.show(c.periapsis);
       this.apoapsis.show(c.apoapsis);
     }
   }
 
+  /** On with the moons of the last stop: from the chain as it is. */
+  private toMoons(): void {
+    const r = this.last?.result;
+    const at = r && chainArrival(r);
+    if (!at) {
+      this.status.textContent = 'The chain has to reach its last stop first: Search dates finds dates that work.';
+      return;
+    }
+    this.host.openMoons(this.lastId, { ...at, fly: async (out) => (await this.fly(out)) === true });
+  }
+
+  /** The plan or its flight changed: whether it arrives where there are moons to go on with. */
+  arrivalChanged(): void {
+    const a = this.view.system.root ? this.host.arrival() : null;
+    const kept = this.view.system.root ? this.host.tour() : null;
+    const key = `${a ? `${a.body} ${this.view.date(a.t)}` : ''}|${kept?.body ?? ''}`;
+    if ((this.offer.dataset.at ?? '') === key) return;
+    this.offer.dataset.at = key;
+    this.offer.hidden = !a && !kept;
+    if (kept) return this.offer.replaceChildren(el('span', { textContent: `Your plan goes on at ${nameOf(kept.body)} by its moons.` }), btn('Open the tour…', () => this.host.openMoons(kept.body, null), 'small'));
+    this.offer.replaceChildren(...(a ? [el('span', { textContent: `Your plan reaches ${nameOf(a.body)} on ${this.view.date(a.t)}.` }), btn('Capture with its moons…', () => this.host.openMoons(a.body, null), 'small')] : []));
+  }
   /** Beside the altitudes, which change it: the capture's burn, and what the ship has left by then. (While planet positions load it stays as it was, as the tables do.) */
   private showCost(r: ChainResult | null): void {
     this.captureCost.hidden = !this.capture;
@@ -801,15 +892,16 @@ export class ChainEditor {
     this.legs = dropBadResonances(this.stops.map((s) => s.id), this.legs);
   }
 
-  /** The sequence or a leg's settings changed: rebuild the panels around the new dates. */
-  private changed(asked: Asked | null = null): void {
+  /** The sequence or a leg's settings changed: rebuild the panels around the new dates. `found`: what a search found for it as it is now. */
+  private changed(asked: Asked | null = null, found: FoundDates | null = null): void {
     this.dropBadResonances();
     // (What was asked of a leg was about the chain as it was.)
     this.asked = asked;
     this.where.ask(asked);
     // (The capture is at whichever stop is last now.)
-    if (this.capture) this.capture = captureAt(this.lastId, this.capture, soiOf(this.lastId));
-    this.settleReturns();
+    this.capture = this.captureFor(this.lastId);
+    // (Dates found have the returns where they belong.)
+    if (!found) this.settleReturns();
     // The last result is for another chain: "Use this chain" waits for the next one.
     this.last = null;
     this.status.textContent = '';
@@ -818,6 +910,11 @@ export class ChainEditor {
     this.routes.expire();
     this.useBtn.disabled = true;
     this.renderStops();
+    if (found) {
+      const { times, result, legs, flyable } = found;
+      this.last = { type: 'chain', id: 0, times, result, legs, flyable, sides: result.flybys.map((f) => turnSide(f.vInfIn, f.vInfOut)), evaluations: 0, ms: 0 };
+      this.render(this.last);
+    }
     this.request();
     this.draw();
   }
@@ -1250,6 +1347,7 @@ export class ChainEditor {
     this.coming?.release();
     this.cover = this.coming = null;
     this.dropJobs();
+    this.routes.pause();
   }
 
   /** The legs' plots. */
@@ -1464,7 +1562,7 @@ export class ChainEditor {
     this.summary(res, dot);
     this.drawings(known);
     this.showCost(known);
-    this.results.update(known, this.stops.map((s) => nameOf(s.id)), style.budget, this.capture && orbitText(this.lastId, this.capture));
+    this.results.update(known, this.stops.map((s) => nameOf(s.id)), style.budget, this.capture && (this.capture.moons ? 'the loosest orbit, then its moons' : orbitText(this.lastId, this.capture)));
     this.steady(at);
     this.legsBox.dataset.state = ready && !left && !zooming ? 'ready' : 'busy';
     const t1 = performance.now();
@@ -1589,16 +1687,15 @@ export class ChainEditor {
     return { central: this.view.central, seq: this.stops.map((s) => s.id), times: this.times, windowDays: null, legs: this.legs.map((l) => ({ ...l })), arrivalOrbit: this.spec.arrivalOrbit! };
   }
 
-  /** Flight times Search dates tries for leg i (0-based), s. */
-  private tofs(i: number): [number, number] {
-    const period = Math.sqrt(this.periodOf(this.stops[i].id) * this.periodOf(this.stops[i + 1].id));
-    const [short, long] = flightTimes(this.legRef(i + 1), period, this.legs[i].revs ?? 0, this.view.tick);
+  /** Flight times Search dates tries for a leg, s. */
+  private tofs(from: string, to: string, leg: LegSpec): [number, number] {
+    const period = Math.sqrt(this.periodOf(from) * this.periodOf(to));
+    const [short, long] = flightTimes(legReference(this.pick(from), this.pick(to), this.view.mu, this.view.tick), period, leg.revs ?? 0, this.view.tick);
     return [Math.max(this.minTof, short), long];
   }
 
-  /** The same with a search for dates, `years` either way of `around`, and the dates it needs planet positions for. */
-  private searchJob(years: number, around: number): { job: ChainJob; over: [number, number] } {
-    const job = this.job();
+  /** The departures a search looks at, `years` either way of `around`, and when the mission's time is up. */
+  private departures(years: number, around: number): { from: number; to: number; until: number } {
     const { epoch } = this.host.plan();
     const W = this.rangeOf(years);
     // (A chain that ends after the mission's time is up is of no use to it; one that begins after it is looked for from the start.)
@@ -1608,14 +1705,30 @@ export class ChainEditor {
     const within = (t: number) => Math.max(first, Math.min(last, t));
     // (A chain that leaves after the mission starts is not sent back before it.)
     const from = within(Math.max(around - W, around >= epoch ? epoch : -Infinity));
-    const to = within(Math.min(around + W, until));
-    const tof = this.legs.map((_, i) => this.tofs(i));
+    return { from, to: within(Math.min(around + W, until)), until };
+  }
+
+  /** How far either way a search looks, and how far when nothing there can be flown. */
+  private searchRanges(): number[] {
+    const wide = Math.min(this.view.range.most, Math.max(this.view.range.usual, FARTHER * this.searchYears));
+    return [this.searchYears, ...(wide > this.searchYears ? [wide] : [])];
+  }
+
+  /** A job with a search for dates, `years` either way of `around`, and the dates it needs planet positions for. */
+  private searchJob(years: number, around: number, job = this.job(), aim: LegAim | null = this.asked?.aim ?? null): { job: ChainJob; over: [number, number] } {
+    const { from, to, until } = this.departures(years, around);
+    const within = (t: number) => Math.max(this.range.from, Math.min(this.range.to, t));
+    const tof = job.legs.map((l, i) => this.tofs(job.seq[i], job.seq[i + 1], l));
     const longest = tof.reduce((a, [, hi], i) => {
-      const r = this.legs[i].resonance;
-      return a + (r ? 1.6 * (r === 'half' ? 0.5 : r.m) * this.periodOf(this.stops[i].id) : hi);
+      const r = job.legs[i].resonance;
+      return a + (r ? 1.6 * (r === 'half' ? 0.5 : r.m) * this.periodOf(job.seq[i]) : hi);
     }, 0);
-    job.search = { from, to, tof, ...(until < Infinity ? { until } : {}), aim: this.asked?.aim ?? null, seed: { times: job.times, legs: job.legs }, cranks: true };
-    return { job, over: [Math.min(from, job.times[0]), within(Math.max(to + longest, job.times[job.times.length - 1]) + 30 * this.view.tick)] };
+    const over: [number, number] = [Math.min(from, job.times[0]), within(Math.max(to + longest, job.times[job.times.length - 1]) + 30 * this.view.tick)];
+    // (As far as the chunks with those dates go, whatever others a worker happens to have: the same search finds the same.)
+    const [first, last] = over.map((t) => this.eph.chunkIndex(t));
+    const range = { from: this.eph.chunkStart(first), to: this.eph.chunkStart(last + 1) };
+    job.search = { from, to, tof, range, ...(until < Infinity ? { until } : {}), aim, seed: { times: job.times, legs: job.legs }, cranks: true };
+    return { job, over };
   }
 
   /** Evaluate the current settings; coalesced so one job runs at a time and the latest settings win. */
@@ -1676,13 +1789,13 @@ export class ChainEditor {
       this.status.dataset.search = state;
       this.status.textContent = [after, text].filter(Boolean).join(' ');
     };
-    const around = this.searched && Math.abs(this.searched.found - this.time(0)) < 1 ? this.searched.around : this.time(0);
+    const around = this.around();
+    const by = this.searchedBy(around, this.lastId);
     // What a player sets: the departure and the flight times, not when a return ends (that is worked out once its planet's positions are there).
     const set = () => this.times.flatMap((t, i, all) => (i === 0 ? [t] : this.legs[i - 1].resonance ? [] : [t - all[i - 1]]));
     const was = set();
     const same = (job: ChainJob) => this.stillFor(job) && set().every((t, i) => Math.abs(t - was[i]) < 1);
-    const wide = Math.min(this.view.range.most, Math.max(this.view.range.usual, FARTHER * this.searchYears));
-    const ranges = [this.searchYears, ...(wide > this.searchYears ? [wide] : [])];
+    const ranges = this.searchRanges();
     if (!this.using) this.useStale.clear();
     this.searching = true;
     this.pending = null;
@@ -1704,6 +1817,10 @@ export class ChainEditor {
         const { aim } = job.search!;
         if (r.flyable && !(aim && aimMiss(r.result, aim) > NEAR * this.view.speed)) break;
       }
+      // The list of routes says the same of this one. (Not of a leg asked for at some v∞, or set to go one way round: that is another search.)
+      if (!job.search!.aim && job.legs.every((l) => l.resonance || (l.type ?? 'auto') === 'auto')) {
+        this.routes.tell(job.seq, job.legs, { times: r!.times, legs: r!.legs!, result: r!.result, flyable: r!.flyable, at: ranges.indexOf(years) }, by);
+      }
       if (!r!.flyable) return say('none', this.noneText(r!, job));
       if (!after) this.remember();
       this.setTimes(r!.times);
@@ -1711,7 +1828,7 @@ export class ChainEditor {
       const cranks = this.legs.some((l, i) => l.crank !== r!.legs![i].crank);
       this.legs = r!.legs!.map((l) => ({ ...l }));
       this.last = r;
-      this.searched = { found: this.time(0), around };
+      this.searched.unshift({ found: this.time(0), around });
       if (cranks) this.renderStops();
       else {
         this.resetWindows();
@@ -1719,7 +1836,7 @@ export class ChainEditor {
       }
       this.draw();
       this.render(r!);
-      say('done', this.foundText(r!, job, Math.abs(r!.times[0] - around) > this.rangeOf(ranges[0])));
+      say('done', this.foundText(r!, job.seq, job.search!.aim ?? null, Math.abs(r!.times[0] - around) > this.rangeOf(ranges[0])));
     } catch (e) {
       this.results.fail((e as Error).message);
       say('failed', `The search failed: ${(e as Error).message}`);
@@ -1733,15 +1850,24 @@ export class ChainEditor {
     }
   }
 
+  /** The departure a search looks around: the one there is, or if a search found that, the one it looked around. */
+  private around(): number {
+    return this.searched.find((s) => Math.abs(s.found - this.time(0)) < 1)?.around ?? this.time(0);
+  }
+
+  /** What a search for dates around a departure goes by, besides the stops and legs of a chain that ends at `to`. */
+  private searchedBy(around: number, to: string): string {
+    return JSON.stringify([around, this.searchYears, this.host.plan().epoch, String(this.host.deadline()), this.captureFor(to)]);
+  }
+
   private leaving({ search }: ChainJob): string {
     return `from ${this.view.date(search!.from)} to ${this.view.date(search!.to)}`;
   }
 
-  private foundText(r: ChainMsg, job: ChainJob, farther: boolean): string {
-    const aim = job.search!.aim;
+  private foundText(r: Pick<ChainMsg, 'times' | 'result'>, seq: readonly string[], aim: LegAim | null, farther: boolean): string {
     const [out, into] = aim ? legSpeeds(r.result, aim.leg) : [];
-    const names = aim && [nameOf(job.seq[aim.leg]), nameOf(job.seq[aim.leg + 1])];
-    return `${farther ? 'Found only farther away: leaves' : 'Found: leaves'} ${this.view.date(r.times[0])}, ${kms(r.result.totalDv)} in all${job.seq.length > 2 ? ', every flyby high enough' : ''}.` +
+    const names = aim && [nameOf(seq[aim.leg]), nameOf(seq[aim.leg + 1])];
+    return `${farther ? 'Found only farther away: leaves' : 'Found: leaves'} ${this.view.date(r.times[0])}, ${kms(r.result.totalDv)} in all${seq.length > 2 ? ', every flyby high enough' : ''}.` +
       (aim ? ` v∞ asked and found: ${names![0]} ${(aim.out / 1e3).toFixed(2)} and ${kms(out!)}, ${names![1]} ${(aim.in / 1e3).toFixed(2)} and ${kms(into!)}.` : '');
   }
 
@@ -1753,18 +1879,26 @@ export class ChainEditor {
   }
 
   private async useChain(): Promise<void> {
+    if (!this.last || this.using) return;
+    this.useStale.clear();
+    if ((await this.fly(this.useOut)) !== null) this.useStale.of(this.host.plan());
+  }
+
+  /** Fly the chain into the plan (on to moons: without a capture), with its report in `out`. Whether all of it worked; null: it could not be tried. */
+  private async fly(out: HTMLElement): Promise<boolean | null> {
     const r = this.last;
-    if (!r || this.using) return;
+    if (!r || this.using) return null;
     this.using = true;
     this.useBtn.disabled = true;
-    this.useStale.clear();
-    this.offers = null;
+    if (out === this.useOut) this.offers = null;
     try {
-      this.offers = await this.host.useChain({ central: this.view.central, seq: this.stops.map((s) => s.id), times: r.times, result: r.result, sides: r.sides, capture: this.capture }, this.useOut);
-      this.useStale.of(this.host.plan());
+      const { ok, offers } = await this.host.useChain({ central: this.view.central, seq: this.stops.map((s) => s.id), times: r.times, result: r.result, sides: r.sides, capture: this.capture?.moons ? null : this.capture, finely: !!this.capture?.moons || (hasTour(this.lastId) && !this.host.begun()), offer: out === this.useOut }, out);
+      if (out === this.useOut) this.offers = offers;
+      return ok;
     } catch (e) {
-      this.useOut.dataset.state = 'failed';
-      this.useOut.innerHTML = `<div class="pl-fail">${esc((e as Error).message)}</div>`;
+      out.dataset.state = 'failed';
+      out.innerHTML = `<div class="pl-fail">${esc((e as Error).message)}</div>`;
+      return null;
     } finally {
       this.using = false;
       this.useBtn.disabled = !this.last || !flyable(this.last.result);

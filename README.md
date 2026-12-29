@@ -750,17 +750,51 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     When the pass before gives another v∞, the dates before it change; an orbit that does not meet the stop looked at is offered with
     both its planets as new stops. Asked and found are shown together (while it looks, the map says so; when the dates are others than those found, it says what they give "now"): planets on circles in one plane are an estimate, and at Mercury they are often 1 km/s apart or more.
     Aiming only chooses dates: every cost shown is burns.
-  - "Suggest routes", beside "Where next?" on the pinned map, lists whole sequences in the map's place (`route-list.ts`, search in
-    `src/planning/routes.ts`, run in the planner worker: about 0.3 s for up to 3 flybys, 1 to 2 s for 4, 4 s for 5). It knows no dates:
-    planets move on circles in one plane, a pass turns no more than the lowest safe altitude allows, and same-planet
-    returns buy more turning. It does solve for a planet passed before being there again; without that, energy alone
-    suggests routes that no date can fly. A click sets the stops and legs, and looks for dates (one Undo step); a chain that would leave before the mission starts is first moved to after its start, by the search range. There are
-    no deep-space maneuvers, so tours that need one are missing.
-    The order is by departure burn plus the burn to just stay at the end, with allowances (`COST`) for time, flybys, further
+  - **Capture with a planet's moons** (`moon-editor.ts`; map `moon-map.ts`, words and goals `moon-view.ts`, by hand `moon-hand.ts`), in the same tab, wherever a planet has a moon worth
+    a flyby: for a plan whose flight arrives there ("Capture with its moons…"), or after a chain (the last stop's "moons" choice). Nothing in it names a planet: the moons, axes, goals and colors come from
+    the body list, and `moon-view-made-up.test.ts` runs them about a made-up giant. All the useful moons' lines are on one map of orbits; each dot is the orbit after a stop.
+    - "Find a tour" searches; "Build by hand" shows every pass that can come next, as dots on the map (larger: less still to spend; hollow: a dead end) and in a list, with a picture of the pass under the map.
+      A stop can be chosen again, taken out, or given a date or lowest altitude, and "Find the rest" goes on from the passes picked. What is still to spend does not know the time left, so that is shown beside it.
+    - Costs are burns, as a range: what flying a tour has taken, against what the search has (`likely` in `moon-types.ts`). After flying, what it took is shown with what was searched for.
+    - Passes of moons need the flight worked out with `rtol` 1e-12 from the launch on. A chain that ends at such a planet is flown so from the start; for another flight the change, and where it moves the arrival, is said first and asked.
+    - Tours are searched and flown in a planner worker of their own, so that another planner job does not end one that takes minutes.
+    - A flown tour is kept beside the plan (`kept-tour.ts`), undone and saved with it, but is never in the plan or a link: its burns are one line in the burn list and one band on the timeline. The plan it makes is also saved as the flight as planned (`profile.ts`). What counts as coming by a body, and as the same pass at another time, goes by the body's own orbit (`pass-scale.ts`): moons come round in days. One not flown yet is kept in the browser for that flight.
+    - Radiation is not modeled.
+  - "Suggest routes", beside "Where next?" on the pinned map, lists whole sequences in the map's place (`route-list.ts`), each on real
+    dates. It works in two steps:
+    1. Which sequences to try (`src/planning/routes.ts`: about 0.3 s for up to 3 flybys, 1 to 2 s for 4, 4 s for 5). This knows no dates:
+       planets move on circles in one plane, a pass turns no more than the lowest safe altitude allows, and same-planet
+       returns buy more turning. It does solve for a planet passed before being there again; without that, energy alone
+       suggests routes that no date can fly. "Leave at v∞ up to" limits only this step: on real dates a route may leave faster, and is listed all the same. There are
+       no deep-space maneuvers, so tours that need one are missing.
+    2. Dates for every one of them: the search "Search dates" does, with the same departure to look around, range, time limit and capture,
+       and farther once when nothing can be flown. The list then goes by the total Δv found, cheapest first (alike: in the order of step 1), with those that have no dates last.
+       No number of step 1 is shown.
+
+    A click makes a route the chain on the dates listed (one Undo step), with no other search. Before its dates are found it is searched as the chain is,
+    and the row takes that answer. The list starts over when what it was asked with changes: the ends, the limits, the range, the capture, the mission's start and end, or a departure the player sets.
+    The departure of a route taken from it is none of these (`route-finder.ts`). A chain that would leave before the mission starts is looked for from its start on.
+    Both steps run in up to four workers of their own (`route-dates.ts`, `route-worker.ts`), a route to whichever is free, so they neither wait for nor cancel the planner's jobs.
+    The workers have no physics core: they read the planet positions the page has built, a copy each, and are ended when the list is done or the tab closes.
+    A search is told how far the positions go, so its answer does not depend on the worker.
+    Three cores are left to the page, the planner and the physics. The whole list for Earth to Jupiter, v∞ up to 4 km/s and up to 4 flybys (13 routes; Chromium on 12 cores;
+    memory is the page's process at its most, about 0.8 GB before):
+
+    | workers | whole list | memory |
+    |---|---|---|
+    | 1 | 14.6 s | 1.0 GB |
+    | 2 | 8.6 s | 1.2 GB |
+    | 3 | 6.9 s | 1.3 GB |
+    | 4 | 5.6 s | 1.5 GB |
+    | 6 | 4.8 s | 1.8 GB |
+
+    1.5 s of each is step 1, which is one job. The dates found are the same with any number.
+
+    Step 1 orders by departure burn plus the burn to just stay at the end, with allowances (`COST`) for time, flybys, further
     planets, eccentric orbits, and meeting a planet on one again. They come from Earth to Jupiter routes (departure v∞ up to 4 km/s) run through `optimizeChain` (the search before the one below, which finds better)
     on real dates, one search for each of nine two-year launch windows, starting 2027 to 2035, with half the samples the app takes (departure plus flyby burns, km/s):
 
-    | flybys | estimated v∞ out | windows with every flyby high enough | best | median |
+    | flybys | v∞ out in step 1 | windows with every flyby high enough | best | median |
     |---|---|---|---|---|
     | Venus, Earth, Earth | 3.1 | 9 of 9 | 3.9 | 4.2 |
     | Venus, Venus, Earth | 3.6 | 9 of 9 | 4.3 | 5.5 |
@@ -772,7 +806,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 
     (Mars, Earth, Mars, Earth never got below 16, which is what the allowance for meeting such a planet again is for.)
     A direct flight takes about 6.3. So those by Venus and the Earth are worth a search in most years; those that need Mars as
-    well as Venus mostly are not, and come last.
+    well as Venus mostly are not, and are tried last.
     "Use this chain" flies these chains too, returns to the Earth and passes of Mars included (#317).
 
   - "Search dates" (`src/planning/chain-search.ts`, in the planner worker) looks at every departure within so many years of the one there is (2; 0.1 to 10), in even
@@ -827,6 +861,10 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - A flyby has two numbers, under the same names in the burns table and the close-up: its *periapsis burn*
     (`periapsisDv`), which is what it costs, and the *v∞ change* this makes (`mismatch`), which is larger (Oberth effect)
     and is only shown. The table also has the v∞ at every stop.
+  - The flybys' table also has the speed each flyby gains or loses relative to the body the chain goes around (*Speed vs Sun*,
+    *Speed vs Jupiter*; `speedGain` in `chain-results.ts`): |v| at the start of the leg that leaves less |v| at the end of the leg
+    that arrives. An unpowered flyby has the same v∞ in and out, so this is what shows how much it helps. A periapsis burn's
+    effect is in it. It is only shown.
   - A flyby that is too low is charged for the burn at the lowest safe altitude (`flybyBurn` in `src/planning/flyby.ts`): deeper
     down the formula gives ever smaller burns, down to next to nothing inside the planet. The search also adds
     a steep penalty (`lowPenalty`) that no total shows, so that it ends on dates that can be flown where there are any.
@@ -879,11 +917,12 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     Unless a periapsis is asked for, a last orbit about the planet keeps clear of the moons' own.
     Each way to begin (moon, way in or out, size of the first orbit) is searched by itself, so more of them never give a worse tour. Tours are looked for within 90 %
     of the longest time, as flying takes longer; when the moons save nothing in that time but would in twice as long, the answer says how long to allow (`longer`).
-    What a tour should take is a range (`likely`): burns, corrections and what a long capture burn loses, times 1.1 to 1.9, from tours flown.
+    What a tour should take is a range (`likely`): burns, corrections and what a long capture burn loses, times 1 to 1.9, from tours flown.
     *Picking passes by hand* is `moon-choice.ts`: what can come after a pass, and why a chosen one is refused.
     *Flying* (`moon-flight.ts`) puts real burns in the plan, one correction between passes at most, each solved in the core through the next
     pass to the one after; where the tour cannot be followed it searches again from where the ship is. The last orbit is flown on for a year, and a flight that goes by the planet or a moon lower than its lowest safe altitude anywhere is not handed back as done (`orbit-lasts.ts`). A flight that is late may go on to 15 %
-    past the longest time, and one with no cheap way on spends what is left, but for 100 m/s. One that still does not get there gives way to the next tour. Where just a capture is asked for, a burn at the highest
+    past the longest time, and one with no cheap way on spends what is left, but for 100 m/s. One that still does not get there gives way to the next tour. One that gets there for over 1.5
+    times what was searched is shown (`finished` in the progress), the tour is flown again, up to twice, begun a hair differently (which way on is taken hangs on the last digits, so each is another draw), and the cheapest is the answer; if that is dear too, it says what most of it went into. Where just a capture is asked for, a burn at the highest
     point after the first moon lifts the orbit by as little as makes it last. The answer says what is left, and when no
     tour gets there, how far the best one came, and whether time, propellant or the geometry stopped it. The plan needs a tolerance of 1e-12 from launch: with a looser one the replay leaves the tour.
   - The tables (`chain-results.ts`) are filled from the same chain in the same frame. In a tab at least 980 px wide they

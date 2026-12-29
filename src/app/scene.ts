@@ -22,6 +22,7 @@ import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { CONE_FILL_FALLOFF, CONE_FILL_PEAK, longEnough, type AnchoredSegment, type Bound, type ConeMesh } from './paths';
 import { BodyVisuals } from './body-visuals';
+import { fillLayers, fillPlan, type FillPlan } from './fill-cost';
 import { glowUniform, patchGlow, type GlowUniform } from './orbit-glow';
 import { MAP } from './palette';
 import type { PickView } from './path-pick';
@@ -115,7 +116,7 @@ class AnchoredLine {
  */
 class ConeFills {
   readonly group = new THREE.Group();
-  private segs: { anchor: Float64Array; mesh: THREE.Mesh }[] = [];
+  segs: { anchor: Float64Array; mesh: THREE.Mesh<THREE.BufferGeometry> }[] = [];
   private readonly materials = new Map<number, THREE.ShaderMaterial>();
   private material(hex: number): THREE.ShaderMaterial {
     let m = this.materials.get(hex);
@@ -165,6 +166,77 @@ void main() {
   }
   place(cam: Float64Array): void {
     for (const s of this.segs) s.mesh.position.set((s.anchor[0] - cam[0]) / UNIT, (s.anchor[1] - cam[1]) / UNIT, (s.anchor[2] - cam[2]) / UNIT);
+  }
+}
+
+/** The camera layer of the pieces that go into the coarse picture. */
+const COARSE_LAYER = 1;
+/** The fills are under every line at their level, whichever way they are drawn (else a line's brightness would jump between the two). */
+const FILL_ORDER = -0.5;
+
+/**
+ * The band's fills where they lie many layers deep over the map (fill-cost.ts): drawn first into a smaller picture, which is
+ * then stretched over the map. It is a smooth gradient, and most of its edges have one of the band's lines on them. What hides
+ * the fill (the planets) does so in full sharpness: the picture has no depth, and is behind everything that has. A frame that
+ * only moves the glow uses the picture again.
+ */
+class CoarseFill {
+  /** Drawn in the scene in the fills' place. */
+  readonly mesh: THREE.Mesh;
+  /** Layers over the map as last estimated, and the picture's size as a share of the map's (0: not used). For window.sendit. */
+  layers = 0;
+  scale = 0;
+  private was: FillPlan | null = null;
+  private readonly target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+  private readonly m = new THREE.Matrix4();
+  private readonly clear = new THREE.Color();
+
+  constructor(private readonly fills: readonly ConeFills[]) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+      uniforms: { picture: { value: this.target.texture } },
+      vertexShader: `varying vec2 vUv;
+void main() {
+  vUv = 0.5 * position.xy + 0.5;
+  gl_Position = vec4(position.xy, 0.9999999, 1.0);
+}`,
+      fragmentShader: `uniform sampler2D picture;
+varying vec2 vUv;
+void main() { gl_FragColor = vec4(texture2D(picture, vUv).rgb, 1.0); }`,
+      depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation,
+    }));
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+    this.mesh.renderOrder = FILL_ORDER;
+  }
+
+  /** With the camera and the fills in place: choose how each piece is drawn, and draw the picture. `w`, `h`: the map in CSS px. */
+  update(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, w: number, h: number): void {
+    const meshes = this.fills.flatMap((f) => (f.group.visible ? f.segs.map((s) => s.mesh) : []));
+    const layers = meshes.map((x) => {
+      const p = x.position;
+      this.m.makeTranslation(p.x, p.y, p.z).premultiply(camera.matrixWorldInverse).premultiply(camera.projectionMatrix);
+      return fillLayers(x.geometry.getAttribute('position').array, x.geometry.index!.array, this.m.elements);
+    });
+    const same = this.was?.coarse.length === meshes.length ? this.was : null;
+    const { coarse, scale } = (this.was = fillPlan(layers, w, h, renderer.getPixelRatio(), same));
+    meshes.forEach((x, i) => x.layers.set(coarse[i] ? COARSE_LAYER : 0));
+    this.layers = layers.reduce((a, b) => a + b, 0);
+    this.scale = scale;
+    this.mesh.visible = scale > 0;
+    if (!scale) return;
+    const tw = Math.max(1, Math.floor(w * scale)), th = Math.max(1, Math.floor(h * scale));
+    if (this.target.width !== tw || this.target.height !== th) this.target.setSize(tw, th);
+    this.clear.copy(renderer.getClearColor(this.clear));
+    const alpha = renderer.getClearAlpha();
+    renderer.setRenderTarget(this.target);
+    renderer.setClearColor(0x000000, 1);
+    camera.layers.set(COARSE_LAYER);
+    renderer.render(scene, camera);
+    camera.layers.set(0);
+    renderer.setRenderTarget(null);
+    renderer.setClearColor(this.clear, alpha);
   }
 }
 
@@ -340,6 +412,8 @@ export class SceneView {
   private readonly cutFills = new ConeFills();
   /** The band's fill (issue #179). */
   private readonly bandFills = new ConeFills();
+  /** Both, where they are too many layers to draw as they are. */
+  readonly coarseFill = new CoarseFill([this.bandFills, this.cutFills]);
   /** The traveling glow (orbit-glow.ts): one uniform per body line, then the trajectory's. */
   readonly glow: GlowUniform[];
   private readonly equatorDisc: PlaneDisc;
@@ -401,7 +475,7 @@ export class SceneView {
     this.trajectoryFarAfter = new AnchoredLine(far(MAP.coast));
     this.plannedFaint = new AnchoredLine(far(MAP.planned));
     this.coastFaint = new AnchoredLine(far(MAP.coast));
-    this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarPast.group, this.trajectoryFarAfter.group, this.coastFaint.group, this.plannedFaint.group, this.bandFills.group, this.bandLines.group, this.coastBandLines.group, this.cutFills.group, this.cutLines.group, this.coast.group, this.plannedOld.group, this.planned.group, this.burnArcs.group);
+    this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarPast.group, this.trajectoryFarAfter.group, this.coastFaint.group, this.plannedFaint.group, this.bandFills.group, this.bandLines.group, this.coastBandLines.group, this.cutFills.group, this.cutLines.group, this.coast.group, this.plannedOld.group, this.planned.group, this.burnArcs.group, this.coarseFill.mesh);
     // What was flown stays on top of what is ahead: on a closed orbit the coast runs over the same ellipse and would hide it.
     this.trajectoryPast.group.renderOrder = 1;
     this.burnArcs.group.renderOrder = 2;
@@ -596,6 +670,7 @@ export class SceneView {
     this.visuals.update(c, this.renderer.domElement.clientHeight);
     const el = this.renderer.domElement;
     if (l >= 0) this.sunFx.update(c, this.bodies[l], this.bodies, el.clientWidth, el.clientHeight);
+    this.coarseFill.update(this.renderer, this.scene, c, el.clientWidth, el.clientHeight);
     this.redraw();
   }
 

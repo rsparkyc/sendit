@@ -7,6 +7,7 @@
  */
 import { lowestPass } from './lowest-pass';
 import type { MissionDefinition, Objective } from './mission-layer';
+import { samePass } from './pass-scale';
 import { BODIES } from './physics';
 
 export interface Aim {
@@ -20,9 +21,6 @@ export interface Aim {
 }
 
 const MAX_AIMS = 20;
-const DAY = 86400;
-/** Two passes of one body closer than this in time are the same pass, planned again. */
-export const SAME_PASS = 40 * DAY;
 
 function cleanAim(x: unknown): Aim | null {
   const a = x as Partial<Aim> | null;
@@ -41,7 +39,7 @@ export function cleanAims(x: unknown): Aim[] {
 export function withAim(aims: readonly Aim[], aim: Aim): readonly Aim[] {
   const clean = cleanAim(aim);
   if (!clean) return aims;
-  return [...aims.filter((a) => a.body !== aim.body || Math.abs(a.t - aim.t) > SAME_PASS), clean].sort((a, b) => a.t - b.t).slice(-MAX_AIMS);
+  return [...aims.filter((a) => a.body !== aim.body || Math.abs(a.t - aim.t) > samePass(aim.body)), clean].sort((a, b) => a.t - b.t).slice(-MAX_AIMS);
 }
 
 /** The passes still ahead of t, in order. */

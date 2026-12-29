@@ -6,6 +6,7 @@
  */
 import type { Cut } from './cut';
 import type { Aim } from './aims';
+import type { KeptTour } from './kept-tour';
 import type { PlannedFlight, Profile } from './profile';
 import type { FlownProfile } from './profile-flight';
 import type { Spread } from './ahead';
@@ -89,6 +90,8 @@ export interface EditorState {
   nodeGround: readonly string[];
   /** The passes the planning aids aimed for (aims.ts): beside the plan, never part of it. */
   aims: readonly Aim[];
+  /** The tour of a planet's moons its burns were flown for (kept-tour.ts): beside the plan, never part of it. */
+  tour: KeptTour | null;
   /** The flight as planned (profile.ts): beside the plan, never part of it. */
   profile: Profile;
   /** It flown: its passes and its path (profile-keeper.ts); null while there is none. */
