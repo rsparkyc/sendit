@@ -62,7 +62,7 @@ export function siteSummary(def: MissionDefinition, site: string): string | null
   return `Reference ${fmtDv(o.deltaV)}, ${d(o.time)} · limits ${fmtDv(o.maxDeltaV)}, ${d(o.maxTime)}`;
 }
 import { conformance, craftPerformance, launchOf, LISTED, missionById, MISSIONS, SPACECRAFT_PRESETS, type MissionEntry } from './missions';
-import { budget, dvMagnitude, elementsFromState, orbitOf, unbound, nodesOf, nodePrecision, propellantLeft, separationOffer, separationRefusal, separationsOf, stageAt, stateFromElements, type OrbitElements, type Vec3 } from './nodes';
+import { budget, dvMagnitude, elementsFromState, orbitOf, unbound, nodesOf, nodePrecision, parkedIgnition, propellantLeft, separationOffer, separationRefusal, separationsOf, stageAt, stateFromElements, type OrbitElements, type Vec3 } from './nodes';
 import { stageRows } from './vehicle';
 import { spacecraftLeft } from './readouts';
 import type { AimTool } from './aim-tool';
@@ -739,8 +739,8 @@ function stopText(r: Stop, body: string): string {
   const left = 'The burn was left as it was.';
   switch (r.reason) {
     case 'propellant': return `Not enough propellant: stopping over the ground takes ${fmtDvFine(r.needed)} and the stage that fires this burn has ${fmtDvFine(r.available)} left. ${left}`;
-    case 'early': return `Stopping over the ground takes a burn of ${(r.duration / 60).toFixed(1)} min, centered on the node, but it cannot start before ${fmtTime(r.from, 0)}. Move the node later. ${left}`;
-    case 'late': return `Stopping over the ground takes a burn of ${(r.duration / 60).toFixed(1)} min, centered on the node, but it has to end by ${fmtTime(r.to, 0)} (the next burn or separation, or the end of the flight). ${left}`;
+    case 'early': return `Stopping over the ground takes a burn of ${(r.duration / 60).toFixed(1)} min. Centered on the node, it would have to ignite before ${fmtTime(r.from, 0)}, which is the earliest it can. Move the burn later. ${left}`;
+    case 'late': return `Stopping over the ground takes a burn of ${(r.duration / 60).toFixed(1)} min. Centered on the node, it would go on past ${fmtTime(r.to, 0)} (the next burn or separation, or the end of the flight). Move the burn earlier. ${left}`;
     case 'stopped': return 'The craft already stands still over the ground here.';
     case 'unknown': return GROUND_UNKNOWN;
     case 'failed': return `Found no burn here that stops over the ground. ${left}`;
@@ -832,10 +832,10 @@ export class NodesPanel {
     };
     const gesture = (open: boolean) => ctx.editor.gesture(open);
     this.timeField = new TimeField({
-      label: 'Time', name: 'Burn center', buttons: 'Time', mark: GIZMO.time, inputClass: 'met-input', precision: 'tenth', part: 'minute', met: true, gesture,
+      label: 'Time', name: 'Ignition time', buttons: 'Time', mark: GIZMO.time, inputClass: 'met-input', precision: 'tenth', part: 'minute', met: true, gesture,
       set: (t, dir) => {
         const i = sel();
-        if (i !== null) ctx.editor.updateNode(i, { t: dir ? tidy(t) : t }, dir ? `t:${i}` : null);
+        if (i !== null) ctx.editor.setIgnition(i, dir ? tidy(t) : t, dir ? `t:${i}` : null);
       },
     });
     this.dvTuners = AXES.map((name, axis) => new Tuner({
@@ -975,7 +975,7 @@ export class NodesPanel {
   private readonly offers = new Map<number, { el: HTMLElement; btn: HTMLButtonElement }>();
 
   private parkedShown: AppState['parked'] | null = null;
-  private parkedRows: HTMLElement[] = [];
+  private parkedRows: BurnRow[] = [];
   private readonly kvs = new Map<string, { row: HTMLElement; label: HTMLElement; b: HTMLElement }>();
 
   /** A kept readout line (created on first use, in call order), its label and value set in place. */
@@ -1067,7 +1067,8 @@ export class NodesPanel {
       r.del.hidden = s.now !== null && sp.time <= s.now;
       setTimeEl(r.met, sp.time, 0, { text: () => separationCount(this.ctx.store.get(), sp.time), what: 'Time to separation, at' });
       setText(r.name, `${rows[sp.dropped]?.tag ?? '?'} → ${rows[sp.next]?.tag ?? '?'}`);
-      setText(r.dv, sp.empty ? 'empty' : `${fmtKg(sp.propellantLeft)} left`);
+      const kg = sp.empty ? 'empty' : fmtKg(sp.propellantLeft);
+      if (r.dv.textContent !== (sp.empty ? kg : `${kg} left`)) r.dv.replaceChildren(kg, ...(sp.empty ? [] : [el('span', { className: 'if-room', textContent: ' left' })]));
       r.el.title = `Drops ${rows[sp.dropped]?.name ?? '?'}${sp.empty ? ', empty' : ` with ${fmtKg(sp.propellantLeft)} propellant`}`;
       r.el.setAttribute('aria-label', `Separation ${sp.index + 1} at ${fmtTime(sp.time, 0)}`);
       setText(r.err, e ? e.join('; ') : '');
@@ -1100,8 +1101,8 @@ export class NodesPanel {
       // Names are untrusted text (share links): textContent only.
       const nm = s.nodeNames[i] ?? '';
       setText(r.name, nm);
-      r.el.setAttribute('aria-label', `${burnLabel(s.nodeNames, i)} at ${fmtTime(x.node.t, 0)}`);
-      setTimeEl(r.met, x.node.t, 0, { text: () => burnCount(this.ctx.store.get(), i), what: 'Time to ignition. Burn centered on' });
+      r.el.setAttribute('aria-label', `${burnLabel(s.nodeNames, i)} at ${fmtTime(x.burn.start, 0)}`);
+      setTimeEl(r.met, x.burn.start, 0, { text: () => burnCount(this.ctx.store.get(), i), what: 'Time to ignition, at' });
       // Only a burn that has been flown has an actual result, shown in place of the delta-v asked for.
       // Until tracking has settled it, that is an estimate, with the part of the burn's 1σ still open.
       const level = flight?.tracking ? flight.tracking.levels[i] ?? 0 : KNOWN;
@@ -1133,7 +1134,7 @@ export class NodesPanel {
       }
     });
     while (si < seps.length) want.push(sepRow(seps[si++]));
-    want.push(...this.parkedFor(s.parked));
+    want.push(...this.parkedFor(s.parked, plan));
     const cur = this.list.children;
     if (cur.length !== want.length || want.some((w, k) => cur[k] !== w)) this.list.replaceChildren(...want);
     // Detail.
@@ -1155,7 +1156,7 @@ export class NodesPanel {
       const engines = (x.stage === rows.length - 1 ? plan.spacecraft : plan.lowerStages?.[x.stage] ?? plan.spacecraft).engines;
       this.nameInput.placeholder = `Burn ${i + 1}`;
       if (document.activeElement !== this.nameInput) this.nameInput.value = s.nodeNames[i] ?? '';
-      this.timeField.setValue(x.node.t, plan.epoch);
+      this.timeField.setValue(x.burn.start, plan.epoch);
       setValue(this.frameSel, over ? `${GROUND}${over}` : x.node.frame.kind === 'orbital' ? x.node.frame.body : '@inertial');
       const engKey = engines.map((e) => `${e.thrust}/${e.isp}`).join();
       if (this.engineSel.dataset.key !== engKey) {
@@ -1177,7 +1178,7 @@ export class NodesPanel {
       const pr = nodePrecision(plan, x);
       const [dvFact, burnFact, leftFact] = this.facts;
       dvFact.set(fmtDvFine(req), `${fmtDvFine(req)} asked for`);
-      burnFact.set(burnLength(x.burn.duration), `${x.burn.duration.toFixed(2)} s, centered on the node`);
+      burnFact.set(burnLength(x.burn.duration), `${x.burn.duration.toFixed(2)} s, from ignition to cutoff`);
       leftFact.set(fmtKg(propellantLeft(plan, x)), `In the stage that fires it, once it is over: it uses ${fmtKg(x.m0 - x.m1)}`);
       leftFact.root.classList.toggle('warn', x.short);
       setText(this.moreNote, [engines.length > 1 ? `Engine ${x.node.engine + 1}` : '', `±${fmtPrecision(pr.total)}`, `${fmtKg(x.m1)} after`].filter(Boolean).join(' · '));
@@ -1194,7 +1195,7 @@ export class NodesPanel {
       const gi = this.kv('ginc', 'Inclination after burn', after ? incText(after) : '…', this.groundBox);
       this.groundBox.hidden = !over;
       for (const x of [gs, go, gi]) x.row.classList.toggle('stale', flight?.plan !== plan);
-      const other = this.kv('other', timeMode() === 'met' ? 'Absolute' : 'Mission elapsed', otherTime(x.node.t));
+      const other = this.kv('other', timeMode() === 'met' ? 'Absolute' : 'Mission elapsed', otherTime(x.burn.start));
       other.row.dataset.timeOther = '1';
       other.b.className = 'node-time-other';
       const ign = this.kv('ign', 'Ignition → cutoff');
@@ -1222,24 +1223,32 @@ export class NodesPanel {
     }
   }
 
-  /** The disabled burns' rows, after the others (rebuilt only when that list itself changes). */
-  private parkedFor(parked: AppState['parked']): HTMLElement[] {
-    if (parked === this.parkedShown) return this.parkedRows;
+  /** The disabled burns' rows, after the others (rebuilt only when that list itself changes; when they would ignite depends on the plan). */
+  private parkedFor(parked: AppState['parked'], plan: MissionPlan): HTMLElement[] {
+    if (parked !== this.parkedShown) this.parkedRows = this.buildParked(parked);
     this.parkedShown = parked;
-    this.parkedRows = parked.map((n, k) => {
-      const at = fmtTime(n.t, 0);
+    this.parkedRows.forEach((r, k) => {
+      const t = parkedIgnition(plan, parked[k]);
+      const at = fmtTime(t, 0);
+      r.on!.setAttribute('aria-label', `Enable the disabled node at ${at}`);
+      r.del.setAttribute('aria-label', `Delete the disabled node at ${at}`);
+      setTimeEl(r.met, t, 0, { text: () => null, what: '' }); // (not flown: nothing to count down to)
+    });
+    return this.parkedRows.map((r) => r.el);
+  }
+
+  private buildParked(parked: AppState['parked']): BurnRow[] {
+    return parked.map((n, k) => {
       const r = burnRow('–', null,
-        nodeAction(false, `Enable the disabled node at ${at}`, 'Enable it again', () => this.ctx.editor.enableParked(k)),
-        nodeAction('delete', `Delete the disabled node at ${at}`, 'Delete it (Undo brings it back)', () => this.ctx.editor.deleteParked(k)));
+        nodeAction(false, 'Enable the disabled node', 'Enable it again', () => this.ctx.editor.enableParked(k)),
+        nodeAction('delete', 'Delete the disabled node', 'Delete it (Undo brings it back)', () => this.ctx.editor.deleteParked(k)));
       r.el.classList.add('parked-row');
       setText(r.name, n.name ?? '');
       r.name.title = n.name ?? '';
-      setTimeEl(r.met, n.t, 0, { text: () => null, what: '' }); // (not flown: nothing to count down to)
       setText(r.dv, fmtDvFine(dvMagnitude(n.dv)));
       setText(r.state, 'off');
-      return r.el;
+      return r;
     });
-    return this.parkedRows;
   }
 }
 

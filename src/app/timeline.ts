@@ -597,7 +597,8 @@ export class Timeline {
     });
     const pts: Mark[] = [];
     const px = (t: number) => ((t - w0) / (w1 - w0)) * W;
-    nodesOf(s.plan).forEach((n, i) => pts.push({ x: px(ep + n.node.t), t: ep + n.node.t, label: `Node ${fmtTime(n.node.t, 0)}`, kind: 'node', words: `Maneuver node ${i + 1}${staged ? ` · ${stageStyle(n.stage, !rows[n.stage] || rows[n.stage].isSpacecraft, rows[n.stage]?.tag).tag}` : ''}` }));
+    // (At its ignition, the time it says.)
+    nodesOf(s.plan).forEach((n, i) => pts.push({ x: px(ep + n.burn.start), t: ep + n.burn.start, label: `Node ${fmtTime(n.burn.start, 0)}`, kind: 'node', words: `Maneuver node ${i + 1}${staged ? ` · ${stageStyle(n.stage, !rows[n.stage] || rows[n.stage].isSpacecraft, rows[n.stage]?.tag).tag}` : ''}` }));
     for (const e of this.marks.events()) pts.push({ x: px(e.t), t: e.t, label: `${e.label} ${fmtTime(e.t - ep, 0)}`, kind: e.kind, words: e.words ?? e.label, old: e.old });
     for (const c of this.marks.crossings()) pts.push({ x: px(c.t), t: c.t, label: `${c.ascending ? 'AN' : 'DN'} ${fmtTime(c.t - ep, 0)}`, kind: c.ascending ? 'pnode an' : 'pnode dn', words: c.words ?? `${c.ascending ? 'Ascending' : 'Descending'} node (crosses the reference plane)`, old: c.old });
     const when = (t: number) => fmtTime(t - ep, 0);

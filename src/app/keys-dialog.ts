@@ -81,7 +81,7 @@ export const PANELS: Rows = [
   ['Burn → Frame', 'A new node starts in the frame you are looking in; change it here. “Earth orbit (non-rotating)”: prograde is along the orbit, however the map is drawn. “Earth surface (rotating)”: along the path over the ground, as the view “Rotating with a body\'s surface” draws it. “Stop relative to ground” then fills in the burn that ends standing still over it: at 35,786 km above the equator, that is geostationary orbit'],
   ['Separations', 'Flight actions like burns: “Separation at cursor”, or “separate after” a burn. Burns after a separation are fired by the next stage'],
   ['Orbit', 'The orbit at the time cursor about the dominant (or a pinned) body: osculating elements, i.e. the two-body orbit matching this instant, which drift in an N-body flight; the replay\'s real next apsis alongside. The status bar shows the same orbit'],
-  ['Time display', 'Mission elapsed time (T+), UTC or TDB, in Map or by tapping the time under the timeline / in the status bar; every point in time follows it. In the list of the Burns window a click on a time also offers a countdown to each burn: T+ → countdown → UTC. The transfer planner keeps calendar dates, with T+ alongside'],
+  ['Time display', 'Mission elapsed time (T+), UTC or TDB, in Map or by tapping the time under the timeline / in the status bar; every point in time follows it. A burn’s time is when it ignites; its node, on the map, is at the middle of the burn. In the list of the Burns window a click on a time also offers a countdown to each burn: T+ → countdown → UTC. The transfer planner keeps calendar dates, with T+ alongside'],
 ];
 
 const SEP = new Set(['or', '·', 'none']);
