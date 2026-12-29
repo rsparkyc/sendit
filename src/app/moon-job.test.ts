@@ -91,6 +91,8 @@ describe.skipIf(!engine)('a tour of moons picked by hand and flown', () => {
     const nodes = nodesOf(f.plan);
     expect(f.totals.all).toBeCloseTo(nodes.reduce((q, n) => q + Math.hypot(...n.node.dv), 0), 3);
     expect(f.stops.flatMap((z) => z.burns.map((b) => b.index)).sort()).toEqual(nodes.map((_, i) => i));
+    // A burn's time is its ignition.
+    for (const b of f.stops.flatMap((z) => z.burns)) expect(b.t).toBe(f.plan.epoch + f.plan.burns[b.index!].start);
     const last = f.stops[2];
     const r = engine!.replayFull({ ...f.plan, duration: last.t - f.plan.epoch + 2 * DAY }, 'sandbox', missionById('sandbox')!.def, 1).result;
     expect(r.outcome).toBe('completed');

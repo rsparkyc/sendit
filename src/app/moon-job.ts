@@ -34,6 +34,8 @@ const AHEAD = 12;
 const SPENT = 400;
 /** Lowest points tried for an orbit that is to last, in lowest safe radii of the planet. */
 const LIFTS = [1.05, 1.2, 1.5, 2, 3];
+/** When a burn of a plan ignites. */
+const ignition = (p: MissionPlan, index: number): number => p.epoch + p.burns[index].start;
 /** The last pass of a tour. */
 const arrivalAt = (c: MoonCapture): Arrival => { const l = c.tour.legs.at(-1); return l ? { moon: l.to, t: l.t1, v: l.v1 } : c.start.at; };
 /** Less than this left at the goal is said to be only just enough, m/s. */
@@ -262,8 +264,7 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
 
   const stopsOf = (s: MoonSystem, f: Pick<MoonFlight, 'plan' | 'rows'>, fixed: number): MoonStop[] => {
     const out: MoonStop[] = [];
-    const nodes = nodesOf(f.plan);
-    const burn = (kind: MoonStop['burns'][number]['kind'], b: NonNullable<MoonFlight['rows'][number]['burn']>) => ({ kind, index: b.index, t: f.plan.epoch + nodes[b.index].node.t, dv: b.dv, planned: b.planned });
+    const burn = (kind: MoonStop['burns'][number]['kind'], b: NonNullable<MoonFlight['rows'][number]['burn']>) => ({ kind, index: b.index, t: ignition(f.plan, b.index), dv: b.dv, planned: b.planned });
     for (const r of f.rows) {
       const burns = r.burn ? [burn(r.kind, r.burn)] : [];
       const last = out.at(-1);
@@ -406,7 +407,7 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
           ({ on, lasts } = { on: z.on ?? on, lasts: z.lasts });
           if (!z.lasts.ok) continue;
           plan = a.plan;
-          stops.push({ kind: 'goal', body: s.id, t: plan.epoch + top, altitude: on.ra - radius(s.id), vInf: null, after: alt(s.id, on), pass: null, chosen: false, burns: [{ kind: 'goal', index: a.index, t: plan.epoch + top, dv, planned: 0 }] });
+          stops.push({ kind: 'goal', body: s.id, t: plan.epoch + top, altitude: on.ra - radius(s.id), vInf: null, after: alt(s.id, on), pass: null, chosen: false, burns: [{ kind: 'goal', index: a.index, t: ignition(plan, a.index), dv, planned: 0 }] });
           break;
         }
         if (!lasts.ok) ({ on, lasts } = left(plan, from));
@@ -467,7 +468,7 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
         peri = z.t + ((((-M % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI))) / z.c.n;
         ra = z.c.ra;
         asked = { ...asked, periapsis: z.c.rp - R };
-        stops.push({ kind: 'goal', body: s.id, t: plan.epoch + top, altitude: c.ra - R, vInf: null, after: alt(s.id, z.c), pass: null, chosen: false, burns: [{ kind: 'goal', index: z.index, t: plan.epoch + top, dv: Math.abs(dv), planned: 0 }] });
+        stops.push({ kind: 'goal', body: s.id, t: plan.epoch + top, altitude: c.ra - R, vInf: null, after: alt(s.id, z.c), pass: null, chosen: false, burns: [{ kind: 'goal', index: z.index, t: ignition(base, z.index), dv: Math.abs(dv), planned: 0 }] });
         plan = base;
       }
       if (ra <= end.ra + 2e6) {
@@ -496,7 +497,7 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
     const { a, lasts, o } = best;
     plan = a.plan!;
     const x = nodesOf(plan)[a.index];
-    const goalBurn = { kind: 'goal' as const, index: a.index, t: plan.epoch + x.node.t, dv: dvMagnitude(x.node.dv), planned: m.capture.tour.goalDv };
+    const goalBurn = { kind: 'goal' as const, index: a.index, t: ignition(plan, a.index), dv: dvMagnitude(x.node.dv), planned: m.capture.tour.goalDv };
     if (goal.kind === 'moon') { const z = stops[stops.length - 1]; z.kind = 'goal'; z.burns.push(goalBurn); }
     else stops.push({ kind: 'goal', body: s.id, t: peri, altitude: a.orbit?.periapsis ?? asked.periapsis, vInf: null, pass: null, chosen: false, after: a.orbit && { periapsis: a.orbit.periapsis, apoapsis: a.orbit.apoapsis }, burns: [goalBurn] });
     return done({
