@@ -78,12 +78,15 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
 - **One control for a point in time:** `TimeField` (`time-field.ts`), never a text box or a browser date input of its
   own. It shows the app's clock, and showing a time never changes it. A time of day on a clock of its own
   (local solar time) is the same field with precision `clock`.
+- **A burn's time is its ignition**, wherever the app shows or takes it (`PlanBurn.start`). The stored `node.t` is the
+  burn's center: convert at the display or input edge (`nodeTimeFor`, `parkedIgnition` in `nodes.ts`), never change
+  what is stored. The Burns list's countdown is a duration of that list's own (`burn-countdown.ts`), not a `TimeMode`.
 - **One control for a length of time:** `DurationField` (`duration-field.ts`), which looks and works the same
   (`part-field.ts` is what they share). A number alone is days; it stops at its limits and says so. (A span of
   years, as in the Flyby chain's search range, is a `NumberField`.)
 - **One control for a number with a unit:** `NumberField` (`number-field.ts`), the third of that family: the digit
   picked is the step, and the unit stands in the box, not in the label. In a table or a dense form use its `compact`
-  form (the box alone), not another control. The Burn window's Δv rows (`Tuner`) are the exception: they share one step.
+  form (the box alone), not another control. The Burns window's Δv rows (`Tuner`) are the exception: they share one step.
 
 ## Running things locally
 

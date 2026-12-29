@@ -26,6 +26,19 @@ async function enter(page: Page, selector: string, value: string): Promise<void>
   await i.press('Enter');
 }
 
+/**
+ * Type the selected burn's time so that its node, the middle of the burn, is at mission time t: the field takes the
+ * ignition. (Twice at most: the burn's length can change with its place.)
+ */
+export async function enterCenter(page: Page, t: number): Promise<void> {
+  await openWindow(page, 'burn');
+  for (let k = 0; k < 3; k++) {
+    const [center, duration] = await page.evaluate(() => { const w = (window as any).sendit, x = w.nodesOf()[w.store.get().selectedNode]; return [x.node.t, x.burn.duration]; });
+    if (Math.abs(center - t) < 1e-6) return;
+    await enter(page, 'input.met-input', String(t - duration / 2));
+  }
+}
+
 async function settled(page: Page): Promise<void> {
   await page.waitForFunction(() => {
     const s = (window as any).sendit?.store.get();
@@ -52,7 +65,7 @@ async function typeNode(page: Page, t: number, dv: readonly number[], frame?: Fr
   const add = page.getByRole('button', { name: '+ Node at cursor' });
   await openWindow(page, 'burn');
   await add.click();
-  await enter(page, 'input.met-input', String(t));
+  await enterCenter(page, t);
   if (frame) {
     // (The mission's view turns with the surface, so the node starts over the ground: its frame can change once the flight to it is known.)
     await settled(page);

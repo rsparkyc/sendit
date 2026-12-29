@@ -485,6 +485,9 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - **Nodes** (`nodes.ts`, pure): a maneuver node (time, prograde/normal/radial delta-v
   relative to a reference body, engine) is a view of a real finite `PlanBurn`: duration
   from the rocket equation with the mass at that point, centered on the node time.
+  The app never shows that center as a time: a burn's time, shown or set, is its ignition (`PlanBurn.start`;
+  `nodeTimeFor` turns an ignition into a node time, `parkedIgnition` does the reverse for a disabled node). A larger
+  delta-v keeps the center, so the ignition moves earlier.
   Edits keep earlier burns bit-identical and later nodes' requested delta-v.
 - **Nodes relative to the ground** (`ground.ts`, #214). The Frame select has "Earth orbit (non-rotating)" and, for bodies
   with a rotation model, "Earth surface (rotating)": prograde is then along the velocity over the turning surface
@@ -527,7 +530,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   | Mission | picker, briefing, rules, objectives, score, submit |
   | Launch | start kind, site, liftoff, azimuth, parking orbit, what the launch costs |
   | Vehicle | the stack, stage by stage; the spacecraft |
-  | Burn | burns and separations, the selected burn's values, "Aim for a flyby…" |
+  | Burns | burns and separations, the selected burn's values, "Aim for a flyby…" |
   | Transfer | the planner |
   | My readouts | only the numbers the player picked |
   | Orbit | every number about the orbit at the time cursor |
@@ -538,7 +541,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   A window opens where it covers neither the body in focus nor another window while there is room (`float-geom.ts`
   `placeRect`), until the player moves it. What is open, where, and the folds (`folds.ts`) are remembered; "Tidy up"
   goes back to a first visit's arrangement (My readouts and Mission). Selecting a burn opens nothing; double-clicking
-  one opens Burn. A window is 95% opaque unless its slider says otherwise, and no name on the map is drawn under one or under a bar
+  one opens Burns. A window is 95% opaque unless its slider says otherwise, and no name on the map is drawn under one or under a bar
   (`coveredBoxes` in `main.ts`).
 - **Readouts** (`readouts.ts`, `readouts-ui.ts`): one list of every number about the flight, with its name, group and
   how it is read from the state. My readouts shows the ones picked with Choose; the Orbit window takes its rows
@@ -598,7 +601,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     in full. If the estimate ends (an impact) before now while the craft flies on, its levels go up until it does
     not. "Mission complete", submitting and the digest wait until every flown burn is known, or the flight is over; until
     then goals met are "met by the estimate".
-  - *Shown:* the line in the clock bar, "estimated" instead of "actual" Δv in the Burn window, a purple band around the coast, and
+  - *Shown:* the line in the clock bar, "estimated" instead of "actual" Δv in the Burns window, a purple band around the coast, and
     ± on closest approaches and on the craft's position. The band is drawn at the errors' bound, 3.46σ: everything that can
     happen. The ± is the 95 % range (19 of 20 flights end up within it, about 2σ), computed from the same flights
     (`pass.ts`: the covariance of the pass's angular momentum, put through the exact relation to the closest distance, so a pass
@@ -828,7 +831,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     flown on to the next stop, and the cheaper is kept.
   - In the sandbox a launch vehicle's upper stage flies the departure and is dropped a day later; a stage that reaches orbit nearly empty
     is dropped before it, also when the spacecraft itself then flies all of it (Falcon 9 under the 23 t kick stage has 150 m/s left). When no one stage has enough for the departure, two share it: the upper stage burns out and is dropped a second later
-    (`splitAcrossSeparation` in `nodes.ts`, as in the Burn window), and the next one finishes, if it has enough for that and for the chain's burns after it. The
+    (`splitAcrossSeparation` in `nodes.ts`, as in the Burns window), and the next one finishes, if it has enough for that and for the chain's burns after it. The
     `split` job works out both burns together, as long as they are: a small engine finishes in most of an hour, on the way out, and takes 1.3 to 1.8 times what was
     missing. It first finds the pair that leaves as the chain does for the least of the second burn, and then the pass, by small changes of the v-infinity it leaves with. The report says
     which stage flew how much of the departure; when it is still too little, it adds up both stages. The report opens with how it ended, which is always in view: the orbit or pass reached with the burns against those planned, or what failed and what is in the plan. It says which stage flies which burns. When the ship cannot do the chain it says which part is
@@ -922,7 +925,9 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - **Time display** (`timefmt.ts`, persisted with the view settings): every point in time is shown as
   mission elapsed time (T+ from liftoff or the plan start), UTC (past the last IERS Bulletin C it is a prediction,
   which its tooltip says) or TDB, chosen in the Map window or by tapping the time under the timeline or in the status bar
-  (MET → UTC → TDB). Durations are never converted. Exceptions: the status bar's second line and the node editor's
+  (MET ↔ UTC). In the Burns window's list a click goes T+ → countdown to ignition → UTC instead (`burn-countdown.ts`): the
+  countdown is that list's own form, from the flight's now, over T+ everywhere else; changing the time display ends it.
+  Durations are never converted. Exceptions: the status bar's second line and the node editor's
   "Absolute / Mission elapsed" row show the other form on purpose, and the transfer planner and the liftoff keep
   calendar dates (UTC, or TDB in TDB mode; before 1972 TDB), the planner with T+ alongside.
   `e2e/times.e2e.ts` audits the rendered text in every mode.
@@ -1066,7 +1071,7 @@ windows): Space plays and pauses the flight, `,` and `.` change warp, J and K mo
 normal, E/Q radial (Alt, none, Shift: the small, medium, large step, 0.1, 1, 10 m/s and 1 s, 1 min, 10 min for time), `[` `]` move it in time, Delete
 removes it, Esc clears the selection, N (or Enter) adds a node at the picked trajectory point or else at the time cursor. Ctrl/Cmd Z undoes any plan edit and Shift Ctrl/Cmd Z (or Ctrl Y) redoes it
 (`history.ts`: a drag or a burst of step clicks on one value is one step); the status bar has Undo / Redo buttons.
-The Burn window is for exact values (`editor-ui.ts` NodesPanel, `nodes.css`): a line per burn, and for the selected one a stepper row (`tuner.ts`, `step.ts`)
+The Burns window is for exact values (`editor-ui.ts` NodesPanel, `nodes.css`): a line per burn, and for the selected one a stepper row (`tuner.ts`, `step.ts`)
 each for the time and the three components. Type a value; press − or + by the step size chosen for the Δv rows (Shift coarse, Alt fine for one click), or for the time by the part picked in it ("Setting a time" above); drag a
 row's label sideways; or use Arrow Up / Down or the mouse wheel in the field that has the focus. The name, engine and the remaining numbers are under Details.
 "Aim for a flyby…" there (`aim-tool.ts`) adjusts the selected burn, one that has not fired yet, so the flight passes a body at the height and on the side asked for. It

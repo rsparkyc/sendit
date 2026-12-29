@@ -13,6 +13,7 @@ import { BODIES } from './physics';
 import type { AppState, Store } from './store';
 import { DAY } from './time';
 import { onDistanceMode, setDistanceMode } from './units';
+import { burnCountdown, onBurnCountdown } from './burn-countdown';
 import { onTimeMode, setTimeMode, timeMode } from './timefmt';
 import type { PathMode } from './orbit-lines';
 import { VIRTUAL, VIRTUAL_NAME, withThe } from './target';
@@ -135,6 +136,7 @@ export class ViewOptions {
     onTimeMode(() => {
       if (tm.value !== timeMode()) { tm.value = timeMode(); s.timeMode = timeMode(); saveViewSettings(s); }
     });
+    onBurnCountdown(() => { s.burnCountdown = burnCountdown(); saveViewSettings(s); });
     this.animate.onchange = () => {
       s.animateOrbits = this.animate.checked ? 'on' : 'off';
       commit();
