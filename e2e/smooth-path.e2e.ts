@@ -44,8 +44,8 @@ test('a low orbit is drawn as a curve around the cursor on a flight of many revo
     const x = await line(page);
     // Some 2,400 revolutions: the points between the samples are capped.
     expect(x.samples).toBeGreaterThan(50_000);
-    expect(x.count - x.samples).toBeGreaterThan(20_000);
-    expect(x.count - x.samples).toBeLessThanOrEqual(30_000);
+    expect(x.count - x.samples).toBeGreaterThan(7000);
+    expect(x.count - x.samples).toBeLessThanOrEqual(10_000);
     // The spacecraft is on the line.
     expect(x.off).toBeLessThan(400);
   }

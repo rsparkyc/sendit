@@ -1895,10 +1895,10 @@ let pathSource: PathSource | null = null;
  */
 let pathJob: { job: SlicedJob<SmoothPath>; source: PathSource; t0: number } | null = null;
 /**
- * Points added to the line between its samples (smooth-path.ts), at most: some 95 revolutions of a low orbit, around the time cursor
- * and now. While a flight is dragged each one is drawn whole within a frame: fewer. And for the purple coast past the next burn.
+ * Points added to the line between its samples (smooth-path.ts), at most: some 35 revolutions of a low orbit, around the time cursor
+ * and now (more make every frame slower where the map is drawn without a graphics card). While a flight is dragged each one is drawn whole within a frame: fewer. And for the purple coast past the next burn.
  */
-const SMOOTH_POINTS = 30_000;
+const SMOOTH_POINTS = 10_000;
 const SMOOTH_POINTS_DRAG = 3000;
 const SMOOTH_POINTS_COAST = 6000;
 const smoothBudget = (): number => (grab || dragPreview.burn !== null ? SMOOTH_POINTS_DRAG : SMOOTH_POINTS);
