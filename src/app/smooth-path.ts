@@ -109,13 +109,13 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
   /** The points added in stretch i (vertex i to i + 1), and their number + 1 (0: not looked at yet). */
   const extra = new Map<number, Float64Array>();
   const pieces = new Int32Array(Math.max(0, m));
+  /** Stretches left out for want of `work`. */
+  const missed = new Set<number>();
   let left = Math.max(0, Math.floor(opts.budget));
   /** Points that may still be worked out, and those of the line before in the stretches whose corners are all kept. */
   let fresh = opts.work === undefined ? Infinity : Math.max(LEAST_POINTS, opts.work - (tr.n - kept));
   const old = kept ? opts.before!.from.extra : null;
   let short = false;
-  /** Stretches left out for want of `work`. */
-  const missed = new Set<number>();
 
   /** Sample of vertex i (samples without ephemeris have none). */
   const sampleOf = (i: number): number => {
