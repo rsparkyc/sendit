@@ -177,7 +177,7 @@ export class MoonEditor {
     });
     const at = () => (this.selected !== null && this.stops[this.selected]?.body) || usefulMoons(this.view.system)[0].id;
     this.wishLow = new FlybyDistance(NaN, at, {
-      name: 'No lower than', lowest: () => captureFault(at(), { periapsis: -Infinity, apoapsis: 0 }, Infinity)!.limit, lowestIs: () => `the lowest safe altitude at ${nameOf(at())}`,
+      name: 'Lowest', lowest: () => captureFault(at(), { periapsis: -Infinity, apoapsis: 0 }, Infinity)!.limit, lowestIs: () => `the lowest safe altitude at ${nameOf(at())}`,
       set: (altitude) => this.wish({ altitude }),
     });
     this.goalSel.onchange = () => {
@@ -734,14 +734,14 @@ export class MoonEditor {
     const z = this.selected === null ? undefined : stops[this.selected];
     const o = z || this.live ? undefined : this.hand?.options[this.hand.aimed];
     const shown = z ?? o?.tour.stops.at(-2);
-    this.close.hidden = !z && !this.hand;
+    this.close.hidden = !z && !o;
     if (this.close.hidden) return;
     const m = shown && memberOf(view.system, shown.body);
     const f = m && report(shown, m.minRadius);
     this.closePic.hidden = !f;
     if (f) this.closeDraw(flybySvg(f, m.gm, shown.body, nameOf(shown.body)));
     const at = (q: { periapsis: number; apoapsis: number }) => orbitSize(view.central, { rp: q.periapsis + bodyRadius(view.central), ra: q.apoapsis + bodyRadius(view.central) });
-    const lines = z ? this.about1(z, this.selected!) : o ? optionText(o, at) : ['Point at a pass to see it'];
+    const lines = z ? this.about1(z, this.selected!) : optionText(o!, at);
     const html = lines.map((t, i) => `<div${i ? '' : ' class="pl-where-first"'}>${esc(t)}</div>`).join('');
     if (this.closeText.innerHTML !== html) this.closeText.innerHTML = html;
   }
