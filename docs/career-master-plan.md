@@ -390,6 +390,7 @@ can saturate and then need propellant to reset. Spin stabilization is another wa
 | Spinning the craft | Cheap, simple, nothing to run out; suits the 1950s | Holds one direction; hard to turn, hard to take pictures |
 | Thrusters | Strong, quick turns | Every turn uses propellant |
 | Reaction wheels | Precise, need only power | Weak and slow, wear out, saturate |
+| Control moment gyroscopes | Far stronger than wheels, need only power | Heavy, complex, wear out, saturate |
 
 The details are Proposed:
 
@@ -406,6 +407,13 @@ The details are Proposed:
   - The field fades with the cube of the distance: good in low Earth orbit, some 300 times weaker at geostationary height,
     useless between planets. So resets are free near Earth and cost propellant beyond.
   - Jupiter's field at about 2.4 radii is as strong as in low Earth orbit, but that is deep in its radiation belts.
+- **Wanted: control moment gyroscopes as the step up from wheels,** for stations and other large craft. The wheel keeps a
+  constant speed and is tilted instead. The ISS has four, each giving about 250 N·m, where a reaction wheel usually gives
+  well under 1. They saturate when all have tilted the same way. Two of the station's failed and were replaced on
+  spacewalks.
+- **Wanted: turns that cost nothing, as a late planning unlock.** In 2007 the ISS turned 180° without propellant, on a
+  slow, planned path that let gravity and drag do part of the work. Proposed: the player trades time for propellant. The
+  same knowledge gives a resting angle where those pushes nearly cancel, so the gyroscopes fill up slowly.
 - **Losing wheels is a new situation, not the end.** Three can point anywhere, so a fourth is the spare. Kepler lost two
   of four, and flew on for years by balancing against sunlight.
 - **Mass and small pushes.** Propellant used for turning makes the craft lighter, and unbalanced thrusters nudge its path.
