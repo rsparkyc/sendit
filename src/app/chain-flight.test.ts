@@ -10,6 +10,8 @@ import { loadTestCore } from './core-test-module';
 import { catalogStages } from './mission-layer';
 import { initialPlan, missionById, SPACECRAFT_PRESETS } from './missions';
 import { remedyFor } from './chain-remedy';
+import { lowestPass } from './lowest-pass';
+import { BODY_DATA } from './physics';
 import { nodesOf, separationsOf, setStages } from './nodes';
 import { flownTolerance } from './transfer';
 import { stageRows } from './vehicle';
@@ -191,6 +193,50 @@ describe.skipIf(!engine)('Use this chain, flown', () => {
     const lost = { ...own.f, applied: 2, rows: [...own.f.rows.slice(0, 2), { leg: 3, from: 'earth', body: 'earth', ok: false, error: 'the replay shows no approach to Earth' }] };
     expect(text(chainOutcome(lost, true))).toContain('Leg 3, Earth → Earth, failed. The replay shows no approach to Earth. In the plan: legs 1 to 2 of 4.');
     expect(text(chainOutcome({ ...lost, state: 'canceled' }, true))).toContain('Canceled. The plan is unchanged.');
+  }, 120_000);
+});
+
+describe.skipIf(!engine)('a capture no lower than is safe (#347)', () => {
+  const TO_MARS: Omit<ChainCase, 'stages'> = { name: 'Mars', seq: ['earth', 'mars'], dates: ['2028-12-01', '2029-09-20'], from: 300e3 };
+  const MOONS: Omit<ChainCase, 'stages'> = { name: 'Ganymede', central: 'jupiter', from: 200e3, seq: ['callisto', 'ganymede'], dates: [2.891467, 9.073152].map((d) => 946728000 + d * 86400) };
+  // Asked for as low as is allowed, where the orbit would come back lower, or the burn itself goes too low.
+  const cases: [string, Omit<ChainCase, 'stages'>, ChainCase['stages'], number, number][] = [
+    ['Jupiter, a burn of two hours', JUPITER, on('falcon-9'), 2e9, 1900],
+    ['Jupiter, a short burn', JUPITER, [...catalogStages('falcon-9'), craft('kick-stage')], 643e6, 3250],
+    ['Mars, a burn that would enter the atmosphere', TO_MARS, [craft('kick-stage'), craft('probe')], 80e6, 1600],
+    ['Mars, a loose orbit that the Sun would pull down', TO_MARS, [craft('kick-stage')], 250e6, 1050],
+    ['Mars, a departure shared by two stages', { ...TO_MARS, from: undefined }, on('falcon-9'), 250e6, 1300],
+    ['Ganymede, a loose orbit that Jupiter would pull down to the ground', MOONS, [craft('kick-stage'), craft('kick-stage')], 12e6, 1050],
+  ];
+  it.each(cases)('%s: neither the arrival nor the next pass is too low', async (_, chain, stages, apoapsis, most) => {
+    const id = chain.seq[chain.seq.length - 1];
+    const least = lowestPass(id);
+    const { f } = await run.fly({ ...chain, capture: { periapsis: least, apoapsis }, stages });
+    expect(f.state, text(chainOutcome(f, true))).toBe('done');
+    const { capture, burn } = f.rows.at(-1)!;
+    expect(capture!.orbit.flown).toBe(true);
+    expect(capture!.orbit.periapsis).toBeGreaterThanOrEqual(least);
+    expect(capture!.pass).toBeGreaterThanOrEqual(least);
+    expect(Math.abs(capture!.orbit.apoapsis / apoapsis - 1)).toBeLessThan(0.01);
+    expect(burn!.dv).toBeLessThan(most);
+    // The scoring replay says the same: the arrival, and the pass after the first apoapsis.
+    const n = nodesOf(f.plan).at(-1)!;
+    const tb = f.plan.epoch + n.burn.start;
+    const a = (BODY_DATA.find((b) => b.id === id)!.referenceRadius * 2 + least + apoapsis) / 2;
+    const turn = 2 * Math.PI * Math.sqrt(a ** 3 / BODY_DATA.find((b) => b.id === id)!.gm);
+    const { result } = engine!.replayFull({ ...f.plan, duration: n.burn.start + n.burn.duration + 1.4 * turn }, 'sandbox', null, 1);
+    expect(result.outcome).toBe('completed');
+    const lows = result.events.filter((e) => e.body === id && e.t > tb - 86400 && ['periapsis', 'impact', 'atmosphere-entry'].includes(e.kind));
+    expect(lows.length).toBeGreaterThanOrEqual(2);
+    expect(Math.min(...lows.map((e) => e.altitude))).toBeGreaterThanOrEqual(least);
+    expect(text(chainTable(f))).toMatch(/aimed [\d,]+ km higher than the periapsis asked for.*closest approach with the burn/);
+  }, 120_000);
+
+  it('one that comes back too low wherever it arrives is not put in the plan', async () => {
+    const low = chainRunner(engine!, 'sandbox', {}, (jobs) => ({ ...jobs, capture: async (...q) => { const c = (await jobs.capture(...q))!; return { ...c, orbit: { ...c.orbit!, periapsis: 100e3, flown: true } }; } }));
+    const { f } = await low.fly({ ...TO_MARS, capture: { periapsis: 500e3, apoapsis: 80e6 }, stages: [craft('kick-stage')] });
+    expect([f.state, f.applied, f.plan.burns.length]).toEqual(['failed', 1, 1]);
+    expect(text(chainOutcome(f, true))).toMatch(/The capture at Mars, failed\. The orbit comes back to 100 km, below the lowest safe altitude there, 150 km\. An orbit with a higher periapsis or a lower apoapsis stays clear of it\. The legs are in the plan, the capture burn is not/);
   }, 120_000);
 });
 

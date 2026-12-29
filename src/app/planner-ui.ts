@@ -23,7 +23,7 @@
  */
 import type { ChunkPool } from './chunk-pool';
 import { el, esc, fillBodySelect, formatMet } from './dom';
-import { followBurn } from './nodes';
+import { followBurn, setStages } from './nodes';
 import type { FeatureWindow, Layout } from './layout';
 import { DAY_SLACK, dayAt, dayStart, fmtDay, fmtTime, otherTime, parseTime, plannerDate, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import type { Editor } from './editor';
@@ -31,6 +31,7 @@ import { findSite, geocentricLatitudeDeg, launchSite, type MissionPlan } from '.
 import { launchOf, missionById, siteRemoved } from './missions';
 import { flyChain, type ChainToFly } from './chain-flight';
 import { chainNote, chainOutcome, chainTable } from './chain-flight-view';
+import { chainRemedies, type Remedy } from './chain-remedy';
 import { assetChunkRange, BODIES, type Ephemeris } from './physics';
 import {  } from './units';
 import { Canceled, PlannerClient } from './planner-client';
@@ -867,14 +868,16 @@ export class PlannerWindow {
    * burn, then the corrector per leg, a correction burn after each flyby, and a capture burn if it ends in one) and applies the result once, at the
    * end, through editor.replacePlan. A leg that fails stops the run; the legs before it are applied. Canceled,
    * an error, or a plan edited while it ran: nothing is applied and the plan is unchanged.
-   * Reports into `out` (data-state: running, done, failed, canceled).
+   * Reports into `out` (data-state: running, done, failed, canceled). Returns what would fly a chain that fell short, in
+   * the order of the report's buttons, and `ready`: put a ship of those in place, with the plan as it was before the chain.
    */
-  async useChain(chain: ChainToFly, out: HTMLElement): Promise<void> {
-    const start = this.store.get().plan;
+  async useChain(chain: ChainToFly, out: HTMLElement): Promise<{ remedies: Remedy[]; ready(r: Remedy): void } | null> {
+    const { plan: start, aims } = this.store.get();
     /** How it stands or ended, always in view, and under it the rest, which scrolls. */
-    const show = (state: string, outcome: string, rest = '') => {
+    const show = (state: string, outcome: string, rest = ''): null => {
       out.dataset.state = state;
       out.innerHTML = outcome + (rest && `<div class="pl-apply-rest">${rest}</div>`);
+      return null;
     };
     const tDep = chain.times[0];
     const late = start.burns.findIndex((b) => start.epoch + b.start + b.duration >= tDep - 2 * 3600);
@@ -891,7 +894,7 @@ export class PlannerWindow {
       split: (job, ta, tb) => run(() => this.client.run(job, ta, tb, this.onProgress)),
       leg: (job, ta, tb) => run(() => this.client.run(job, ta, tb, this.onProgress)),
       capture: (job, ta, tb) => run(() => this.client.run(job, ta, tb, this.onProgress)),
-    }, (q) => show('running', `<div class="hint">Flying the chain: ${esc(q.doing)}…</div>`, chainTable(q))).catch((e: Error) => e);
+    }, (q) => { show('running', `<div class="hint">Flying the chain: ${esc(q.doing)}…</div>`, chainTable(q)); }).catch((e: Error) => e);
     if (f instanceof Error) return show('failed', `<div class="pl-fail">${esc(f.message)}</div>`);
     // Apply what succeeded, unless canceled or the plan changed meanwhile.
     const changed = f.state !== 'canceled' && f.applied > 0 && this.store.get().plan !== start;
@@ -901,6 +904,19 @@ export class PlannerWindow {
       if (f.first !== null) this.showBurn(f.first);
       tail += `<div class="hint">Applied ${f.applied === f.legs ? 'every leg' : `legs 1 to ${f.applied}`} as ordinary nodes. Play to the departure burn and fire it. When tracking has found out how it went, use Correct course: it remembers the passes of this chain.</div>`;
     }
-    show(f.state, chainOutcome(f, !missionById(this.store.get().missionId)?.def, changed), chainTable(f) + tail);
+    // (A ship under way is what it is.)
+    const choose = !missionById(this.store.get().missionId)?.def && this.store.get().now === null;
+    // (A departure that falls short is all there is, and the outcome says it.)
+    const table = f.rows.length === 1 && f.rows[0].short ? '' : chainTable(f);
+    show(f.state, chainOutcome(f, choose, changed), table + tail);
+    return {
+      remedies: chainRemedies(f, choose),
+      ready: (r) => {
+        // (The clock is not turned back: once the flight has begun, only the orbit asked for changes.)
+        if (this.store.get().now !== null) return;
+        const own = !r.vehicle && !r.preset;
+        if (!own || f.applied > 0) this.editor.replacePlan(own ? start : setStages(start, r.lower, r.craft), null, aims);
+      },
+    };
   }
 }
