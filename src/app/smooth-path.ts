@@ -7,6 +7,9 @@
  * A flight can hold years of parking orbit, so the points added are capped (`budget`). They go outward from the `seeds` (the
  * time cursor and now) both ways, each side getting its share: what is near them is smooth whatever the rest of the flight
  * would cost. `near` says how far the seeds may move before it is worth doing again.
+ *
+ * While a burn is dragged a new flight comes every frame or two, and all before the burn is the same as in the one before. That
+ * part is taken from the line `before` as it is, points added included: evaluating the ephemeris for it is most of the cost.
  */
 import { computeFrame, newFrameState, toFrame, type FrameSpec } from './frames';
 import { anchorSegments, SLICE_SAMPLES, trajectoryPathJob, type AnchoredSegment, type FrameContext, type FramePath, type SlicedJob } from './paths';
@@ -29,6 +32,10 @@ export interface SmoothPath extends FramePath {
   readonly near: readonly (readonly [number, number])[];
   /** Vertex of every BLOCK-th sample: stretches between two of them that got the same points are the same from one path to the next. */
   readonly blocks: Int32Array;
+  /** Points were left out for want of `work`. */
+  readonly short: boolean;
+  /** What it was made from, for the next one (`before`). */
+  readonly from: { readonly tr: Trajectory; readonly extra: ReadonlyMap<number, Float64Array> };
 }
 
 export interface SmoothOptions {
@@ -37,7 +44,25 @@ export interface SmoothOptions {
   readonly budget: number;
   /** Absolute time from which the samples are of another flight (store.ts Kept): not joined to it by a curve. */
   readonly join?: number;
+  /** Samples and points worked out at most, not counting those of `before`; of the points at least LEAST_POINTS. Absent: as many as there are. */
+  readonly work?: number;
+  /** The line drawn before this one, in the same frame and by the same ephemeris. */
+  readonly before?: SmoothPath | null;
 }
+
+/** Points that are worked out even if the samples alone take all of `work`: two revolutions of a low orbit. */
+const LEAST_POINTS = 600;
+
+/** Leading samples of the two flights that are the same. */
+export function sameSamples(a: Trajectory, b: Trajectory): number {
+  const n = Math.min(a.n, b.n), x = a.data, y = b.data;
+  if (x === y) return n;
+  let i = 0;
+  while (i < n * SAMPLE_STRIDE && x[i] === y[i]) i++;
+  return Math.floor(i / SAMPLE_STRIDE);
+}
+/** The samples of `tr` whose points `before` has (none if some of its samples had no ephemeris). */
+const keptOf = (tr: Trajectory, before?: SmoothPath | null): number => (before && before.base.times.length === before.from.tr.n ? sameSamples(before.from.tr, tr) : 0);
 
 /** trajectoryPath, smooth around the seeds. */
 export function smoothPath(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, opts: SmoothOptions): SmoothPath {
@@ -46,30 +71,32 @@ export function smoothPath(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, o
 
 /** smoothPath in slices; `base`: the line through the samples, when it is there already. */
 export function smoothTrajectoryJob(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, opts: SmoothOptions, base?: FramePath): SlicedJob<SmoothPath> {
-  const first = base ? null : trajectoryPathJob(ctx, spec, tr);
-  let work = base ? addPoints(ctx, spec, tr, base, opts) : null;
+  const kept = keptOf(tr, opts.before), old = opts.before?.base;
+  const head = old && kept ? { points: old.points.subarray(0, 3 * kept), times: old.times.subarray(0, kept) } : undefined;
+  const first = base ? null : trajectoryPathJob(ctx, spec, tr, head);
+  let work = base ? addPoints(ctx, spec, tr, base, opts, kept) : null;
   return {
     step(deadline) {
       if (!work) {
         const path = first!.step(deadline);
         if (!path) return null;
-        work = addPoints(ctx, spec, tr, path, opts);
+        work = addPoints(ctx, spec, tr, path, opts, kept);
       }
       return work.step(deadline);
     },
   };
 }
 
-/** Whether the line should be made again: a seed has left the stretch that is smooth around it, or more points are allowed now. */
-export function smoothStale(p: SmoothPath, seeds: readonly number[], budget: number): boolean {
-  if (p.added >= p.budget && budget > p.budget) return true;
+/** Whether the line should be made again: a seed has left the stretch that is smooth around it, or more points are allowed now (`limited`: `work` still is). */
+export function smoothStale(p: SmoothPath, seeds: readonly number[], budget: number, limited = false): boolean {
+  if ((p.added >= p.budget && budget > p.budget) || (p.short && !limited)) return true;
   return seeds.some((t) => !p.near.some(([a, b]) => t >= a && t <= b));
 }
 
 /** One way out from a seed: the next stretch to look at, and the points spent so far. */
-interface Side { i: number; readonly step: 1 | -1; spent: number; done: boolean }
+interface Side { i: number; readonly step: 1 | -1; spent: number; done: boolean; /** The first stretch left out for want of work. */ lacks?: number }
 
-function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: FramePath, opts: SmoothOptions): SlicedJob<SmoothPath> {
+function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: FramePath, opts: SmoothOptions, kept: number): SlicedJob<SmoothPath> {
   const { times, points } = base;
   const n = times.length, m = n - 1;
   const s = { pos: new Float64Array(3 * ctx.count), vel: new Float64Array(3 * ctx.count), fs: newFrameState() };
@@ -83,6 +110,10 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
   const extra = new Map<number, Float64Array>();
   const pieces = new Int32Array(Math.max(0, m));
   let left = Math.max(0, Math.floor(opts.budget));
+  /** Points that may still be worked out, and those of the line before in the stretches whose corners are all kept. */
+  let fresh = opts.work === undefined ? Infinity : Math.max(LEAST_POINTS, opts.work - (tr.n - kept));
+  const old = kept ? opts.before!.from.extra : null;
+  let short = false;
 
   /** Sample of vertex i (samples without ephemeris have none). */
   const sampleOf = (i: number): number => {
@@ -133,11 +164,25 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
     return wound > 1 ? Math.max(turn, wound) : turn;
   };
   /** Look at stretch i: the points it got. */
-  const look = (i: number): number => {
+  const look = (d: Side): number => {
+    const { i } = d;
     if (pieces[i]) return 0;
     pieces[i] = 1;
-    const p = Math.min(left + 1, Math.ceil(turnOf(i) / SMOOTH_TURN));
+    let p = Math.min(left + 1, Math.ceil(turnOf(i) / SMOOTH_TURN));
     if (!(p > 1) || !whole(i)) return 0;
+    const had = i + 2 < kept || kept === tr.n ? old?.get(i) : undefined;
+    if (had?.length === 3 * (p - 1)) {
+      extra.set(i, had);
+      pieces[i] = p;
+      left -= p - 1;
+      return p - 1;
+    }
+    if (p - 1 > fresh) {
+      short = true;
+      d.lacks ??= i;
+      p = fresh + 1;
+      if (p < 2) return 0;
+    }
     const out = new Float64Array(3 * (p - 1));
     const ta = times[i], h = times[i + 1] - ta;
     for (let k = 1; k < p; k++) {
@@ -148,6 +193,7 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
     extra.set(i, out);
     pieces[i] = p;
     left -= p - 1;
+    fresh -= p - 1;
     return p - 1;
   };
 
@@ -166,9 +212,9 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
 
   /** Where side d has half of its points behind it; without end when it got to the end of the flight. */
   const reach = (d: Side): number => {
-    if (d.done) return d.step * Infinity;
+    if (d.done && d.lacks === undefined) return d.step * Infinity;
     let i = d.i - d.step, spent = 0;
-    while (i > 0 && i < m && spent < d.spent / 2) {
+    while (i > 0 && i < m && i !== d.lacks && spent < d.spent / 2) {
       spent += pieces[i] - 1;
       i -= d.step;
     }
@@ -182,7 +228,7 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
     const blocks = new Int32Array(Math.floor(m / BLOCK) + 1);
     if (!extra.size) {
       for (let b = 0; b < blocks.length; b++) blocks[b] = b * BLOCK;
-      return { points, times, base, added: 0, budget: opts.budget, near, blocks };
+      return { points, times, base, added: 0, budget: opts.budget, near, blocks, short, from: { tr, extra } };
     }
     const ps = new Float64Array(3 * (n + added)), ts = new Float64Array(n + added);
     let from = 0, o = 0, b = 0;
@@ -201,7 +247,7 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
       for (let k = 1; k < p; k++) ts[o++] = times[i] + (h * k) / p;
     }
     copy(m);
-    return { points: ps, times: ts, base, added, budget: opts.budget, near, blocks };
+    return { points: ps, times: ts, base, added, budget: opts.budget, near, blocks, short, from: { tr, extra } };
   };
 
   return {
@@ -214,7 +260,7 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
             out = join();
             break;
           }
-          d.spent += look(d.i);
+          d.spent += look(d);
           d.i += d.step;
           if (d.i < 0 || d.i >= m) d.done = true;
         }
