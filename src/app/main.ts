@@ -100,6 +100,7 @@ import { COAST_LEG, LEG_REVS, bestEstimate, brightEnd, cutSamples, flownOpacity,
 import { coreReports } from './core-report';
 import { SceneView, UNIT } from './scene';
 import { burnLabel } from './node-names';
+import { stopOfBurn, tourLine } from './kept-tour';
 import { cleanProfile } from './profile';
 import { ProfileKeeper } from './profile-keeper';
 import { ProfileMap } from './profile-map';
@@ -802,6 +803,7 @@ layout.addWindow('mission', 'Mission', missionPanel.root, {
 store.subscribe((s, p) => { if (s.missionId !== p.missionId) layout.arrange(); });
 layout.addWindow('launch', 'Launch', startPanel.root, { size: { w: 370, h: 760 }, fit: true });
 layout.addWindow('vehicle', 'Vehicle', page(new VehiclePanel(ui).root, panelFold('vehicle-craft', new CraftPanel(ui).root, true)), { size: { w: 360, h: 760 }, fit: true });
+nodesPanel.onTourFold = () => { markersDirty = true; };
 layout.addWindow('burn', 'Burns', nodesPanel.root, { size: { w: 380, h: 2000 }, min: { w: 300, h: 140 }, fit: true });
 layout.addWindow('readouts', 'My readouts', readouts.root, { size: { w: 280, h: 560 }, fit: true, side: 'right', tools: [readouts.chooseBtn], opened: () => readouts.opened() });
 readouts.onResize = () => layout.arrange(); // (the windows below make room)
@@ -3101,6 +3103,7 @@ function rebuildMarkers(frame: FrameSpec): void {
   nodeGeom.clear();
   // Also while a delta-v drag's replays lag the plan (same nodes, same times): the node and its gizmo stay on the line.
   if (sameNodeTimes(r.plan, s.plan)) {
+    const tourBurns = stopOfBurn(s.tour), firstOfTour = Math.min(...tourBurns.keys());
     nodesOf(r.plan).forEach((x, i) => {
       const pin = pinnedNode?.i === i ? pinnedNode : null;
       const pos = pin ? pin.pos.slice() : place(r.plan.epoch + x.node.t);
@@ -3123,10 +3126,13 @@ function rebuildMarkers(frame: FrameSpec): void {
         }
       }
       const sel = s.selectedNode === i;
+      // A tour of moons under its one line in the Burns window: one mark for it, at its first burn.
+      const folded = !sel && nodesPanel.tourFolded && tourBurns.has(i);
+      if (folded && i !== firstOfTour) return;
       const ss = burnStyle(r.plan, x.stage);
       const staged = (r.plan.lowerStages?.length ?? 0) > 0;
       const tag = staged ? ` · ${ss.tag}` : '';
-      markers.push({ key: `node:${i}`, text: `${burnLabel(s.nodeNames, i)}${tag}`, cls: `marker node ${sel ? 'selected' : ''}${keptAt(r.plan.epoch + x.node.t) ? ' old' : ''}`, pos, priority: sel ? 950 : 700, color: ss.color, title: `Maneuver node ${i + 1}${staged ? `, flown by ${ss.tag}` : ''}: the center of a ${i < burnsIgnited(r.plan) ? 'flown burn. Tap to see it' : 'planned burn. Tap to edit it'}, double-tap to focus it.`, t: r.plan.epoch + x.node.t });
+      markers.push({ key: `node:${i}`, text: folded ? tourLine(s.tour!, tourBurns.size) : `${burnLabel(s.nodeNames, i)}${tag}`, cls: `marker node ${sel ? 'selected' : ''}${keptAt(r.plan.epoch + x.node.t) ? ' old' : ''}`, pos, priority: sel ? 950 : 700, color: ss.color, title: `Maneuver node ${i + 1}${staged ? `, flown by ${ss.tag}` : ''}: the center of a ${i < burnsIgnited(r.plan) ? 'flown burn. Tap to see it' : 'planned burn. Tap to edit it'}, double-tap to focus it.`, t: r.plan.epoch + x.node.t });
       const flown = drawnOf(r).burns[i];
       if (!flown || !(flown.burnTime > 0)) return;
       const t0 = r.plan.epoch + r.plan.burns[i].start;

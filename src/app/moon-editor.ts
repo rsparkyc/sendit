@@ -865,7 +865,7 @@ export class MoonEditor {
     }
     if (!flown && alone && alone.dv <= dv) html += '<div class="pl-warn">This saves nothing: burns alone get there with less. Look wider, or allow more time.</div>';
     if (!current && !flown) html += '<div class="pl-stale">For the goal or the time as they were: find a tour again.</div>';
-    if (!flown) html += `<div class="hint">Flying takes more than the search says: every pass is aimed in the full simulation.</div>${moved}`;
+    if (!flown) html += `<div class="hint">Flying takes more than the search says: every pass is aimed in the full simulation. The range is what other flights took, and one can cost more.</div>${moved}`;
     if (!flown && r.message) html += `<div class="pl-note">${esc(this.sentence(r.message))}</div>`;
     say(html);
     const saves = alone ? alone.dv - (flown ? dv : likely[1]) : 0;
@@ -879,10 +879,12 @@ export class MoonEditor {
   private renderOthers(): void {
     const tours = this.answer?.r.tours ?? [];
     // (Of a flight that stopped short, the others found are what to try next.)
+    const at = this.start();
+    const has = this.from && at ? budget(upTo(this.host.plan(), at.t).plan).remaining : null;
     const over = this.flown && (this.flown.ok || this.host.tour()?.body === this.view.central);
     this.others.hidden = tours.length < 2 || !!over || !!this.live || !!this.hand;
     this.others.replaceChildren(...(this.others.hidden ? [] : tours.map((t, i) => {
-      const b = el('button', { type: 'button', className: `pl-op${i === this.pick ? ' chosen' : ''}`, disabled: this.working !== null, innerHTML: `<b>${span(likelyOf(t))}</b> <span>${days(t.days)}</span> <span>${passesOf(t.stops)}</span>` });
+      const b = el('button', { type: 'button', className: `pl-op${i === this.pick ? ' chosen' : ''}`, disabled: this.working !== null, innerHTML: `<b>${span(likelyOf(t))}</b> <span>${days(t.days)}</span> <span>${passesOf(t.stops)}</span>${has !== null && has < likelyOf(t)[1] ? ` <span class="${has < likelyOf(t)[0] ? 'bad' : 'warnc'}">${has < likelyOf(t)[0] ? 'too much' : 'may be too much'}</span>` : ''}` });
       b.setAttribute('role', 'radio');
       b.setAttribute('aria-checked', String(i === this.pick));
       b.onclick = () => { this.pick = i; if (this.flown) this.change(); this.selected = null; this.saveDraft(); this.render(); };

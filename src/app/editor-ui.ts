@@ -979,7 +979,10 @@ export class NodesPanel {
   private tourOpen = false;
   private tourStop: number | null = null;
   private tourSel: number | null = null;
-  private readonly tourRow = foldRow('tour-row', () => { this.tourOpen = !this.tourOpen; this.render(); });
+  private readonly tourRow = foldRow('tour-row', () => { this.tourOpen = !this.tourOpen; this.render(); this.onTourFold(); });
+  /** Under its one line; the map then marks it once too. */
+  get tourFolded(): boolean { return !this.tourOpen; }
+  onTourFold: () => void = () => {};
   private readonly stopRows = new Map<number, ReturnType<typeof foldRow>>();
   private stopRowFor(k: number) {
     let r = this.stopRows.get(k);
