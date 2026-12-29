@@ -18,3 +18,10 @@ export { findBody, minFlybyAltitude, parkingAltitude, type PlanningBody } from '
 export { memberOf, rootOf, systemOf, systemsOf, type Scale, type System, type SystemMember } from '../planning/system';
 export { propagate, setPropagator, type Propagator, type PlanningPropagateOptions } from '../planning/propagator';
 export { captureDv, keplerPropagate } from '../planning/kepler';
+export { captures, EFFORTS, startsOf, type CaptureStart as MoonStart } from '../planning/moon-capture';
+export { passPicture, reachOf, resonanceOf, type PassChoice, type PassRefusal } from '../planning/moon-choice';
+export { impactAt, hillRadius, realCoaster, SEARCHED, searchMoonCapture, type CaptureStart, type MoonCapture, type MoonCaptureInput, type MoonCaptureResult } from '../planning/moon-capture';
+export { lastBurn, realLeg } from '../planning/moon-real';
+export { approachPass, crossed, insertionDv, moonSystem, overEscape, relativeState, type ApproachPass, type Moon, type MoonSystem } from '../planning/moon-system';
+export { closeWithKick, coast, conicOf, hyperbola, meanAt, patched, TourSearch, wayAtTop, type Arrival, type Tour, type TourLeg, type TourSettings } from '../planning/moon-tour';
+export { EACH, GoalValue, NEVER, wear, planetEnd, type MoonGoal } from '../planning/moon-value';
