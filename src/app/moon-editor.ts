@@ -144,10 +144,13 @@ export class MoonEditor {
     const { from = null } = this.answer ?? {};
     const to = this.longer();
     if (to === null || this.working) return;
+    this.stretched = from;
     this.longest = to;
     this.time.setValue(this.longest * DAY);
     void this.work('find', async () => { await this.look(1, from); });
   }, 'small');
+  /** Passes picked that were already given more time for the rest. */
+  private stretched: MoonTour | null = null;
   private readonly refineBtn = button('Work this flight out finely', () => this.host.workFinely());
   private readonly pickerSaid = el('div', { className: 'pl-tour-said', role: 'status' });
   private readonly strip = el('div', { className: 'pl-strip where' });
@@ -765,7 +768,7 @@ export class MoonEditor {
   /** The time to allow when the one asked for is too short, days: as the search says, or by what the passes picked take; null: it is not that. */
   private longer(): number | null {
     const { r, from } = this.answer ?? {};
-    const more = Math.max(r?.longer ? Math.ceil(r.longer.days / 50) * 50 : 0, from ? moreTime(this.longest, from.days) : 0);
+    const more = Math.max(r?.longer ? Math.ceil(r.longer.days / 50) * 50 : 0, from && from !== this.stretched ? moreTime(this.longest, from.days) : 0);
     return more > this.longest ? more : null;
   }
 
@@ -839,7 +842,7 @@ export class MoonEditor {
     html += alone ? row('Burns alone', fmtDv(alone.dv), alone.days < 0.5 ? 'at once' : days(alone.days)) : row('Burns alone', '—', 'not in that time');
     if (has !== null) html += row('The ship arrives with', fmtDv(has), '') + row(left! < 0 ? 'Short by' : short ? 'Left there' : flown ? 'Left at the end' : 'Would be left', flown || left! < 0 ? fmtDv(Math.abs(left!)) : span([has - likely[1], has - likely[0]]), '', left! < 0 ? 'main bad' : scarce ? 'main warnc' : 'main');
     html += '</table>';
-    if (has !== null && left! < 0) html += `<div class="pl-fail">The ship has ${fmtDv(has)} and this takes ${fmtDv(dv)}: ${fmtDv(-left!)} short. ${tight ? `The passes picked take ${days(picked!.days)} of the ${days(this.longest)} allowed, and the rest needs more than that leaves.` : 'Allow more time, ask for a larger orbit, or bring more propellant.'}</div>`;
+    if (has !== null && left! < 0) html += `<div class="pl-fail">The ship has ${fmtDv(has)} and this takes ${fmtDv(dv)}: ${fmtDv(-left!)} short. ${tight ? `The passes picked take ${days(picked!.days)} of the ${days(this.longest)} allowed, and ${picked === this.stretched ? 'more time did not help: open the last pass picked in the list and choose it again.' : 'the rest needs more than that leaves.'}` : 'Allow more time, ask for a larger orbit, or bring more propellant.'}</div>`;
     else if (scarce && !flown) html += `<div class="pl-warn">It may not be enough: the ship has ${fmtDv(has!)}, and flying this has taken up to ${fmtDv(likely[1])}. Allow more time, ask for a larger orbit, or bring more propellant.</div>`;
     else if (scarce && !short) html += `<div class="pl-warn">${left! < 1 ? 'Nothing is left' : `Only ${fmtDv(left!)} is left`} for the corrections that burns need in flight: allow more time, ask for a larger orbit, or bring more propellant.</div>`;
     if (falls && !short) html += `<div class="pl-fail">Left as it is, the ship runs into ${esc(nameOf(falls))}${this.ends ? ` on ${fmtDay(this.ends.t)}` : ''}. ${open ? 'More passes, or a burn at the highest point, can raise its lowest point: Change this tour, then go on.' : 'Change this tour, or raise its lowest point with a burn at the highest.'}</div>`;
