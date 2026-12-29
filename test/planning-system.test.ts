@@ -8,7 +8,7 @@ import { realEphemeris } from './helpers/real-world';
 import { ATMOSPHERE_HEIGHT } from '../src/mission/world';
 import { J2000_BODIES } from '../src/physics/solar-system';
 import type { Ephemeris } from '../src/physics/types';
-import { findBody, MIN_FLYBY_ALTITUDE, minFlybyAltitude, type PlanningBody } from '../src/planning/bodies';
+import { findBody, MIN_FLYBY_ALTITUDE, minFlybyAltitude, parkingAltitude, type PlanningBody } from '../src/planning/bodies';
 import { ChainSolver, dayTime, GridJob, timeDay } from '../src/planning/chain-grid';
 import { restOfChain } from '../src/planning/chain-rest';
 import { flightTimes, searchChainDates } from '../src/planning/chain-search';
@@ -89,21 +89,30 @@ describe('the real systems', () => {
 describe('lowest safe passes', () => {
   const at = (id: string) => minFlybyAltitude(J2000_BODIES[findBody(J2000_BODIES, id)]) / 1e3;
 
-  it('listed bodies keep theirs; the airless moons get a margin over the surface', () => {
+  it('the listed ones, and those that follow from the data: a margin over the surface', () => {
     expect(Object.fromEntries(Object.keys(MIN_FLYBY_ALTITUDE).map((id) => [id, at(id)]))).toEqual({
-      venus: 250, earth: 200, mars: 150, jupiter: 1000, saturn: 1000, uranus: 1000, neptune: 1000, titan: 1000, pluto: 100, triton: 50, mercury: 0,
+      venus: 250, earth: 200, mars: 150, jupiter: 1000, saturn: 1000, uranus: 1000, neptune: 1000, titan: 1525, pluto: 100, triton: 50,
     });
-    expect(Object.fromEntries(['moon', 'io', 'europa', 'ganymede', 'callisto', 'iapetus', 'mimas', 'titania', 'charon'].map((id) => [id, at(id)]))).toEqual({
-      moon: 35, io: 40, europa: 35, ganymede: 55, callisto: 50, iapetus: 25, mimas: 25, titania: 25, charon: 25,
+    expect(Object.fromEntries(['mercury', 'moon', 'io', 'europa', 'ganymede', 'callisto', 'iapetus', 'mimas', 'titania', 'charon'].map((id) => [id, at(id)]))).toEqual({
+      mercury: 50, moon: 35, io: 40, europa: 35, ganymede: 55, callisto: 50, iapetus: 25, mimas: 25, titania: 25, charon: 25,
     });
   });
 
-  it('none but Mercury, listed so, may be passed at the surface, and none but Titan inside its atmosphere', () => {
+  it('no body is passed at its surface or inside its atmosphere, and none is entered by the orbit a departure starts from', () => {
     for (const b of J2000_BODIES) {
-      if (b.id === 'sun') continue;
-      if (b.id !== 'mercury') expect(minFlybyAltitude(b), b.id).toBeGreaterThanOrEqual(25e3);
-      if (b.id !== 'titan') expect(minFlybyAltitude(b), b.id).toBeGreaterThanOrEqual(ATMOSPHERE_HEIGHT[b.id] ?? 0);
+      const least = minFlybyAltitude(b);
+      expect(least, b.id).toBeGreaterThanOrEqual(25e3);
+      // (With room for what a flight is off by: 5% of the altitude counts as on target, transfer.ts.)
+      expect(0.95 * least, b.id).toBeGreaterThan(ATMOSPHERE_HEIGHT[b.id] ?? 0);
+      expect(parkingAltitude(b), b.id).toBeGreaterThanOrEqual(Math.max(least, 200e3));
     }
+    // Everything with an atmosphere in the game is a body here, so none is left unchecked.
+    for (const id of Object.keys(ATMOSPHERE_HEIGHT)) expect(J2000_BODIES.some((b) => b.id === id), id).toBe(true);
+  });
+
+  it('Titan\'s is what the rule gives for the atmosphere it has', () => {
+    const titan = J2000_BODIES[findBody(J2000_BODIES, 'titan')];
+    expect(minFlybyAltitude({ ...titan, id: 'other', atmosphere: ATMOSPHERE_HEIGHT.titan })).toBe(at('titan') * 1e3);
   });
 
   it('a made-up body: above the atmosphere it has, or that a heavy one must have', () => {

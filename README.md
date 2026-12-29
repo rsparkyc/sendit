@@ -694,8 +694,10 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     A member is worth a flyby when a pass at a fifth of its own orbital speed turns a ship by 5° or more: at Saturn Rhea, Titan and Iapetus, not Mimas,
     Enceladus, Tethys or Dione. One tilted over 30° to the others' plane, or going around the other way, has no lines on the map of orbits and is in no
     suggested route, since both take the orbits as circles in one plane; the search for dates uses real positions and takes it. `test/planning-system.test.ts` runs all of it about a made-up star and its giant planet.
-  - No pass is planned below a body's lowest safe altitude (`minFlybyAltitude` in `src/planning/bodies.ts`): a list for the planets, Titan, Pluto and Triton, and for any other
-    body 25 km or 2% of its radius, whichever is more, or clear of its atmosphere (the Moon 35 km, Io 40, Europa 35, Ganymede 55, Callisto 50). Mercury's is listed as 0.
+  - No pass is planned below a body's lowest safe altitude (`minFlybyAltitude` in `src/planning/bodies.ts`): a list for most planets, Titan, Pluto and Triton, and for any other
+    body 25 km or 2% of its radius, whichever is more, or clear of its atmosphere (the Moon 35 km, Io 40, Europa 35, Ganymede 55, Callisto 50). Mercury's is 50 km and Titan's 1,525, clear of its
+    atmosphere at 1,270; `test/planning-system.test.ts` checks that no body's is at the surface or inside its atmosphere. The search, the routes, a capture's periapsis, the last stop without a capture (500 km, or this where it is higher)
+    and the orbit a departure is priced from (200 km, or this) all go by it. A lower pass typed in Refine, Correct course or “Aim for a flyby…”, or remembered from an older plan, is kept and said to be too low (`low-pass.ts`).
   - Stops are reordered by dragging a card's grip (`stop-drag.ts`), or with the arrow keys on it. The launch
     keeps its date, legs whose two bodies are still neighbors in the same order keep their flight time and
     settings, and other legs start over at their Hohmann time (`moveStop` in `chain-grid.ts`).

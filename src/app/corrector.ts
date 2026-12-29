@@ -17,6 +17,7 @@ import type { FlybyTarget, FromPlanner, StageReport, ToPlanner } from './protoco
 import type { AppState, Store } from './store';
 import { DAY } from './time';
 import { plannerDate } from './timefmt';
+import { lowPassHtml } from './low-pass';
 import { flownTolerance } from './transfer';
 import { convertText, fromSurface } from './units';
 import { stageRows } from './vehicle';
@@ -164,7 +165,7 @@ export class Corrector {
         applied = p;
       }
     } else if (r.ok) r.message += ' (not applied: the plan changed while the corrector ran)';
-    out.innerHTML = correctionSummary(r, body, altitude, !!applied, performance.now() - t0, date, this.host.stageTable(r.stages));
+    out.innerHTML = lowPassHtml(body, altitude) + correctionSummary(r, body, altitude, !!applied, performance.now() - t0, date, this.host.stageTable(r.stages));
     if (applied && looking) this.host.showBurn(burn);
     out.dataset.measured = r.measured ? String(r.measured.altitude) : '';
     // ok: on target as flown (#171). A burn designed for the exact flight that misses as flown is applied, not ok.
