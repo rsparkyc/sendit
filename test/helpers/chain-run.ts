@@ -31,6 +31,8 @@ export interface ChainCase {
   /** Start a day before the departure in a circular orbit this high at the first stop, m, in a plane that has the departure's direction in it. */
   from?: number;
   capture?: CaptureOrbit | null;
+  /** Integrator tolerance of the plan (default: the mission's). */
+  rtol?: number;
   /** Lower stages, then the ship; none: the mission's. */
   stages: readonly Spacecraft[];
 }
@@ -43,7 +45,7 @@ function orbitAt(id: string, altitude: number, to: ArrayLike<number>): MissionPl
   return { kind: 'state', center: id, state: [(to[0] / n) * r, (to[1] / n) * r, (to[2] / n) * r, (-to[1] / m) * v, (to[0] / m) * v, 0] };
 }
 
-export function chainRunner(engine: CoreEngine, missionId = 'sandbox', opts: PlannerOptions = {}) {
+export function chainRunner(engine: CoreEngine, missionId = 'sandbox', opts: PlannerOptions = {}, alter: (jobs: ChainJobs) => ChainJobs = (j) => j) {
   const out: FromPlanner[] = [];
   const core = plannerCore(engine, (m) => { if (m.type !== 'progress') out.push(m); }, { core: 0 }, opts);
   const take = <T extends FromPlanner['type']>(type: T) => {
@@ -52,13 +54,13 @@ export function chainRunner(engine: CoreEngine, missionId = 'sandbox', opts: Pla
     if (m?.type !== type) throw new Error(m?.type === 'error' ? m.message : `no ${type}`);
     return m as Extract<FromPlanner, { type: T }>;
   };
-  const jobs: ChainJobs = {
+  const jobs: ChainJobs = alter({
     departure: async (job) => { core.departure({ ...job, id: 1 }); return take('departure'); },
     correct: async (job) => { await core.correct({ ...job, id: 1 }); return take('correct'); },
     split: async (job) => { await core.split({ ...job, id: 1 }); return take('split'); },
     leg: async (job) => { await core.leg({ ...job, id: 1 }); return take('leg'); },
     capture: async (job) => { await core.capture({ ...job, id: 1 }); return take('capture'); },
-  };
+  });
   const chainOf = (c: ChainCase): { times: number[]; result: ChainResult; sides: number[] } => {
     const orbit = arrivalOrbit(c.seq[c.seq.length - 1], c.capture ?? null);
     let times = c.dates.map((d) => (typeof d === 'number' ? d : day(d)));
@@ -85,7 +87,8 @@ export function chainRunner(engine: CoreEngine, missionId = 'sandbox', opts: Pla
     async fly(c: ChainCase): Promise<{ f: ChainFlight; ch: ReturnType<typeof chainOf>; ms: number }> {
       const ch = chainOf(c);
       const t0 = performance.now();
-      const plan = planOf(c.stages);
+      const own = planOf(c.stages);
+      const plan = c.rtol === undefined ? own : { ...own, rtol: c.rtol };
       const f = await flyChain({ central: c.central, seq: c.seq, ...ch, capture: c.capture ?? null }, c.from === undefined ? plan : { ...plan, epoch: Math.round(ch.times[0] - DAY), start: orbitAt(c.seq[0], c.from, ch.result.departureVInf) }, host, jobs, () => undefined);
       return { f, ch, ms: performance.now() - t0 };
     },

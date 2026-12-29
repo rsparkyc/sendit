@@ -5,7 +5,7 @@
  * would do to both. Nothing changes in the plan until "Add this correction".
  */
 import { lowPassHtml, lowPassText } from './low-pass';
-import { aimsAhead, suggestedAltitude, withAim, type Aim } from './aims';
+import { aimsAhead, SAME_PASS, suggestedAltitude, withAim, type Aim } from './aims';
 import { bestEstimate } from './ahead';
 import { el, esc, fillBodySelect } from './dom';
 import type { Editor } from './editor';
@@ -15,6 +15,9 @@ import type { MissionPlan, MissionDefinition } from './mission-layer';
 import { isHistorical, missionById } from './missions';
 import { BODIES } from './physics';
 import { button, field2, fold, FlybyDistance, pane, PassSidePicker, Stale } from './planner-widgets';
+import { PlannedPasses, passTable, whyNone } from './profile-ui';
+import { passFor } from './profile';
+import { passPairs } from './profile-view';
 import type { CorrectionOption, FromPlanner, ToPlanner } from './protocol';
 import type { AppState, Store } from './store';
 import { fmtTime, plannerDate } from './timefmt';
@@ -23,6 +26,7 @@ import { fromSurface } from './units';
 import { stagePlan } from './vehicle';
 
 const DAY = 86400;
+const plannedOf = (s: AppState) => passPairs(s).map((x) => x.planned);
 export type CorrectionResult = Extract<FromPlanner, { type: 'correction' }>;
 type Job<T extends ToPlanner['type']> = Omit<Extract<ToPlanner, { type: T }>, 'id'>;
 
@@ -86,9 +90,12 @@ export class CoursePane {
   private aims: Aim[] = [];
   /** An aim handed over by another tab, not remembered yet. */
   private extra: Aim | null = null;
-  /** A time picked in the table of later times (mission time, s). */
-  private picked: number | null = null;
+  /** A time picked in the table of later times (mission times, s: the burn's middle and its ignition). */
+  private picked: { at: number; start: number } | null = null;
   private busy = false;
+  /** The flight as planned (profile-ui.ts): the pass aimed for, planned and expected now; and all of them. */
+  private readonly planned = el('div', { className: 'pl-pass' });
+  private readonly passes: PlannedPasses;
   /** Whether the player chose the pass themself since the pane opened (else the next remembered one is offered). */
   private aimTouched = false;
 
@@ -96,14 +103,16 @@ export class CoursePane {
     fillBodySelect(this.body, (i) => BODIES[i].id);
     this.other.append(field2('Body', this.body), this.alt.root, field2('Pass side', this.side.select), this.side.angleField, this.alt.low);
     this.go = button('Work out a correction', () => void this.solve(), 'primary pl-coursego');
+    this.passes = new PlannedPasses(store, editor, (i) => this.aimAtPass(i));
     this.root = pane('pl-course', [
       this.state,
-      field2('Aim for', this.aimSel), this.low, this.other,
+      field2('Aim for', this.aimSel), this.low, this.other, this.planned,
       el('div', { className: 'pl-pair' }, field2('When', this.when), field2('Burn', this.burnSel)),
       this.out,
+      this.passes.root,
       fold('How this works', el('div', { className: 'hint', textContent: 'No burn goes exactly as planned, and how it went is only found out by tracking the craft as time passes. Here you plan one correction at a time, from what is known now. Early is cheap but inaccurate; late is accurate but dear.' })),
     ], [this.go]);
-    this.aimSel.onchange = () => { this.aimTouched = true; this.syncAim(); };
+    this.aimSel.onchange = () => { this.aimTouched = true; this.syncAim(); this.store.set({ selectedPass: this.passAimed(this.store.get()) }); };
     this.burnSel.onchange = () => { this.burnSel.dataset.touched = '1'; };
     this.when.onchange = () => { if (this.when.value !== 'picked') this.picked = null; };
     this.body.addEventListener('change', () => { this.alt.setMeters(suggestedAltitude(this.def(), this.body.value)); });
@@ -120,6 +129,38 @@ export class CoursePane {
     this.aimTouched = false;
     this.stale.clear();
     this.refresh();
+  }
+
+  /** Aim for a pass of the flight as planned, by its number: at what was aimed for there, if that is noted, else at where it was planned to go by. */
+  aimAtPass(i: number): void {
+    const s = this.store.get(), p = passPairs(s)[i]?.planned;
+    if (!p) return;
+    this.store.set({ selectedPass: i });
+    const noted = s.aims.find((a) => passFor(plannedOf(s), a) === i);
+    this.aimAt(noted ?? { body: p.body, altitude: Math.max(0, p.altitude), theta: p.theta, t: p.t });
+  }
+
+  /** The aims ahead, and the flight as planned's passes that no aim is noted for: one entry a pass. */
+  private fromPlan(s: AppState): Aim[] {
+    const aims = aimsAhead(s.aims, nowT(s));
+    const all = plannedOf(s), noted = new Set(s.aims.map((a) => passFor(all, a)));
+    const more = all.filter((p, i) => p.t > nowT(s) && !p.impact && !noted.has(i));
+    return [...aims, ...more.map((p) => ({ body: p.body, altitude: p.altitude, theta: p.theta, t: p.t }))].sort((a, b) => a.t - b.t);
+  }
+
+  /** The planned pass aimed for: its number, or null. */
+  private passAimed(s: AppState): number | null {
+    const a = this.aimSel.value === 'other' ? undefined : this.aims[Number(this.aimSel.value)];
+    if (!a) return null;
+    return passFor(plannedOf(s), a, nowT(s));
+  }
+
+  /** The pass aimed for, planned and now, and the list of all. */
+  private showPlanned(): void {
+    const s = this.store.get();
+    const t = passTable(s, this.passAimed(s));
+    this.planned.replaceChildren(...(t ? [t] : s.plannedState === 'lost' || s.plannedState === 'flying' ? [el('div', { className: 'hint', textContent: whyNone(s) })] : []));
+    this.passes.update();
   }
 
   /** Opened afresh: what was worked out last time is out of date. */
@@ -141,13 +182,13 @@ export class CoursePane {
     if (!shown) return;
     // "At the time cursor" follows it; while playing it is left alone (the list would be rebuilt every frame).
     if (s.paused && (s.t !== p.t || !p.paused)) return this.refresh();
-    if (s.plan !== p.plan || s.aims !== p.aims || s.missionId !== p.missionId || s.replay !== p.replay || s.spread !== p.spread) this.refresh();
+    if (s.planned !== p.planned || s.plannedState !== p.plannedState || s.profile !== p.profile || s.fmt !== p.fmt || s.plan !== p.plan || s.aims !== p.aims || s.missionId !== p.missionId || s.replay !== p.replay || s.spread !== p.spread) this.refresh();
   }
 
   /** The passes to offer: the remembered ones ahead, else what the mission asks for, if the flight gets near it. */
   private candidates(s: AppState): Aim[] {
-    const ahead = aimsAhead(s.aims, nowT(s));
-    if (this.extra) return [this.extra, ...ahead.filter((a) => a.body !== this.extra!.body)];
+    const ahead = this.fromPlan(s), x = this.extra;
+    if (x) return [x, ...ahead.filter((a) => a.body !== x.body || Math.abs(a.t - x.t) > SAME_PASS)];
     if (ahead.length) return ahead;
     const def = this.def();
     const ids = [...new Set((def?.objectives ?? []).flatMap((o) => (o.kind === 'sequence' ? o.steps : [o])).flatMap((o) => ('body' in o && o.body !== 'earth' && o.kind !== 'escape' ? [o.body] : [])))];
@@ -178,8 +219,8 @@ export class CoursePane {
     this.when.replaceChildren(
       el('option', { value: 'soon', textContent: 'As soon as possible' }),
       ...(cur > now + 600 ? [el('option', { value: 'cursor', textContent: `At the time cursor (${fmtTime(cur, 0)})` })] : []),
-      ...(this.picked !== null && this.picked > now ? [el('option', { value: 'picked', textContent: `${waitText(this.picked - now).replace(/^./, (c) => c.toUpperCase())} (${fmtTime(this.picked, 0)})` })] : []));
-    this.when.value = this.picked !== null && this.picked > now ? 'picked' : [...this.when.options].some((o) => o.value === w) ? w : 'soon';
+      ...(this.picked !== null && this.picked.at > now ? [el('option', { value: 'picked', textContent: `${waitText(this.picked.start - now).replace(/^./, (c) => c.toUpperCase())} (${fmtTime(this.picked.start, 0)})` })] : []));
+    this.when.value = this.picked !== null && this.picked.at > now ? 'picked' : [...this.when.options].some((o) => o.value === w) ? w : 'soon';
     const b = this.burnSel.value;
     const next = s.plan.burns[k];
     const tAim = this.aims[Number(this.aimSel.value)]?.t ?? Infinity;
@@ -202,6 +243,7 @@ export class CoursePane {
     const text = a ? lowPassText(a.body, a.altitude) : null;
     this.low.hidden = !text;
     this.low.textContent = text ?? '';
+    this.showPlanned();
     if (other && fill) this.alt.setMeters(suggestedAltitude(this.def(), this.body.value));
   }
 
@@ -223,7 +265,7 @@ export class CoursePane {
     const plan = s.plan, now = nowMet(s);
     const tEnc = target.tArr;
     const nextStop = tEnc === null ? null : aimsAhead(s.aims, tEnc + DAY)[0]?.t ?? null;
-    const at = this.when.value === 'cursor' ? s.t - plan.epoch : this.when.value === 'picked' ? this.picked : null;
+    const at = this.when.value === 'cursor' ? s.t - plan.epoch : this.when.value === 'picked' ? this.picked?.at ?? null : null;
     const replace = this.burnSel.value === 'new' ? null : Number(this.burnSel.value);
     this.busy = true;
     this.go.disabled = true;
@@ -265,7 +307,7 @@ export class CoursePane {
       row('… from what tracking doesn’t know yet', `±${roughDistance(a.tracking)}`) +
       row('… from the burn’s own error', `±${roughDistance(a.own)}`) +
       (a.again < 0.8 * a.within ? row('If you work it out again just before it fires', `±${roughDistance(a.again)}`, 'By then tracking will know more. The burn itself stays as it was worked out now.') : '') +
-      row('The burn', `${small(r.dv)} ${esc(waitText(r.at - now))}, ${esc(fmtTime(r.at, 0))}`) +
+      row('The burn', `${small(r.dv)} ${esc(waitText(r.start - now))}, ${esc(fmtTime(r.start, 0))}`) +
       (b.later !== null && a.later !== null ? row('To make up after the pass', `${small(b.later)} without it, ${small(a.later)} with it`, 'A pass that is off sends the craft off course toward the next stop. This is what it typically costs to put that right.') : '') +
       this.budget(from, r.dv));
     if (r.plan) {
@@ -298,10 +340,10 @@ export class CoursePane {
     table.innerHTML = `<thead><tr><th>Correct</th><th>Δv</th><th title="In 19 of 20 flights the pass is within this of the altitude asked">Miss after it</th>${later ? '<th title="What the miss typically costs to make up on the way to the next stop">After the pass</th>' : ''}<th></th></tr></thead>`;
     const body = el('tbody');
     for (const o of options) {
-      const pick = button('Plan it then', () => { this.picked = o.at; this.refresh(); void this.solve(); }, 'small');
-      pick.setAttribute('aria-label', `Work out a correction ${waitText(o.at - now)}`);
+      const pick = button('Plan it then', () => { this.picked = o; this.refresh(); void this.solve(); }, 'small');
+      pick.setAttribute('aria-label', `Work out a correction ${waitText(o.start - now)}`);
       const tr = el('tr');
-      tr.innerHTML = `<td title="${esc(fmtTime(o.at, 0))}">${esc(waitText(o.at - now))}</td><td>${small(o.dv)}</td><td>±${roughDistance(o.within)}</td>${later ? `<td>${o.later === null ? '' : small(o.later)}</td>` : ''}`;
+      tr.innerHTML = `<td title="${esc(fmtTime(o.start, 0))}">${esc(waitText(o.start - now))}</td><td>${small(o.dv)}</td><td>±${roughDistance(o.within)}</td>${later ? `<td>${o.later === null ? '' : small(o.later)}</td>` : ''}`;
       tr.append(el('td', {}, pick));
       body.append(tr);
     }

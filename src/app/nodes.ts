@@ -37,7 +37,7 @@ export const G0 = 9.80665;
 export type Vec3 = [number, number, number];
 
 export interface ManeuverNode {
-  /** Burn center, seconds after the plan epoch. */
+  /** Burn center, seconds after the plan epoch. Never shown or typed as such: a burn's time in the app is its ignition (nodeTimeFor, parkedIgnition). */
   t: number;
   /** Requested delta-v, m/s: (prograde, normal, radial-out) for an orbital frame, ICRF x y z for inertial. */
   dv: Vec3;
@@ -265,6 +265,32 @@ export function removeNode(plan: MissionPlan, i: number): MissionPlan {
   const nodes = nodesOf(plan).map((x) => x.node);
   nodes.splice(i, 1);
   return rebuild(plan, i, nodes.slice(i));
+}
+
+/**
+ * A burn's time, wherever the app shows or takes one, is its ignition (PlanBurn.start); a node's is the burn's center.
+ * This is the node time that makes burn i ignite at mission time `start`. The burn's length depends on the mass, so on
+ * the burns and separations before it: when the move carries it past one, it is worked out again. (Between two
+ * lengths, where the burn would span what it passes, there may be no such time: the nearest.)
+ */
+export function nodeTimeFor(plan: MissionPlan, i: number, start: number): number {
+  const b = plan.burns[i];
+  let t = start + b.duration / 2;
+  let best = { t, off: Infinity };
+  for (let k = 0; k < 6; k++) {
+    const r = updateNode(plan, i, { t });
+    const off = start - r.plan.burns[r.index].start;
+    if (Math.abs(off) < Math.abs(best.off)) best = { t, off };
+    if (Math.abs(off) < 1e-6) break;
+    t += off;
+  }
+  return best.t;
+}
+
+/** When a disabled node's burn would ignite, were it put back in the plan as it is now. */
+export function parkedIgnition(plan: MissionPlan, node: ManeuverNode): number {
+  const r = enableNode(plan, node);
+  return r.plan.burns[r.index].start;
 }
 
 /** Park node i outside the plan (disable). The parked form is its node, so re-enabling restores its delta-v. */

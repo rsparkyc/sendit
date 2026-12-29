@@ -104,9 +104,10 @@ export interface FlybyTarget {
   tArr: number | null;
 }
 
-/** A correction at another time (mission time of its middle): the delta-v it would likely take and the miss it would leave (95 %). */
+/** A correction at another time (`at`: mission time of its middle, what the planner is asked with; `start`: its ignition, what is shown): the delta-v it would likely take and the miss it would leave (95 %). */
 export interface CorrectionOption {
   at: number;
+  start: number;
   dv: number;
   within: number;
   /** With a stop after this one: what the miss left would typically cost to make up after the pass, m/s. */
@@ -165,7 +166,13 @@ export type ToPlanner =
   /** Planet sequences on the Tisserand graph, without dates (planning/routes.ts). */
   | { type: 'routes'; id: number; planets: import('./planning-layer').RoutePlanet[]; query: import('./planning-layer').RouteQuery }
   /** A capture burn at the closest approach to `body` near tPeri (s TDB), the plan's last burn, into an orbit of these altitudes, m. */
-  | { type: 'capture'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; body: string; tPeri: number; periapsis: number; apoapsis: number };
+  | { type: 'capture'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; body: string; tPeri: number; periapsis: number; apoapsis: number }
+  /** Tours of a planet's moons to a goal there (moon-types.ts). plan: the flight that comes to it, whose arrival near ask.t is read; null: as ask has it. */
+  | { type: 'moon-search'; id: number; plan: import('./mission-layer').MissionPlan | null; ask: import('./moon-types').MoonAsk; /** Go on from this tour (MoonNext.tour) instead of from the arrival. */ from?: import('./planning-layer').MoonCapture }
+  /** The passes that can follow a tour's last one (null: the first after the capture). Quick with the ask of a `moon-search` answer and plan null; with a plan the arrival is read from its flight first, which takes a second, and the first time for an arrival the ways to begin are worked out, a few seconds. */
+  | { type: 'moon-next'; id: number; plan: import('./mission-layer').MissionPlan | null; ask: import('./moon-types').MoonAsk; tour: import('./planning-layer').MoonCapture | null }
+  /** One of them as burns at the end of the plan, up to the goal; takes a minute or two. Can be canceled. */
+  | { type: 'moon-fly'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; ask: import('./moon-types').MoonAsk; capture: import('./planning-layer').MoonCapture; /** Tours to go on to when that one cannot be flown to its end, at most `tries` in all (default 3), none begun later than `minutes` (default 5). */ others?: import('./planning-layer').MoonCapture[]; tries?: number; minutes?: number };
 
 /** A leg of a chain as the replay flies it. */
 export interface LegOption {
@@ -190,13 +197,16 @@ export type FromPlanner =
   | { type: 'core-error'; message: string; recovered?: boolean }
   /** After each job: propagations so far in this worker (all in the Rust core). */
   | { type: 'core-stats'; core: number }
-  | { type: 'progress'; id: number; done: number; total: number; label: string }
+  | { type: 'progress'; id: number; done: number; total: number; label: string; moons?: import('./moon-types').MoonProgress }
   | {
       type: 'porkchop';
       id: number;
       ms: number;
       grid: { nDep: number; nArr: number; depTimes: Float64Array; arrTimes: Float64Array; c3: Float64Array; vInfArr: Float64Array; dvTotal: Float64Array; dla: Float64Array; rla: Float64Array; theta: Float64Array; vInfDep: Float64Array };
     }
+  | ({ type: 'moon-search'; id: number; ms: number } & import('./moon-types').MoonSearchAnswer)
+  | ({ type: 'moon-next'; id: number; ms: number } & import('./moon-types').MoonNextAnswer)
+  | ({ type: 'moon-fly'; id: number; ms: number } & import('./moon-types').MoonFlyAnswer)
   | { type: 'departure'; id: number; plan: import('./mission-layer').MissionPlan; index: number; dv: number; asymptoteErrorDeg: number; tImpulse: number; ms: number; warning: string | null; split: { plan: import('./mission-layer').MissionPlan; first: number; second: number } | null }
   | {
       type: 'correct';
@@ -254,8 +264,10 @@ export type FromPlanner =
       duration: number;
       /** What the stage that would fire it has left, m/s, when that is too little; else null. */
       has: number | null;
-      /** The orbit after it, altitudes in m: as the real replay flies the next pass of each, or from its state after the burn if the flight ends before. */
+      /** The orbit after it, altitudes in m: as the real replay flies the next pass of each, or from its state after the burn if the flight ends before. One that ends in the body has no plan, and the height it ended at for its periapsis. */
       orbit: { periapsis: number; apoapsis: number; flown: boolean } | null;
+      /** The closest approach it is burned at, as the replay flies it with the burn, m altitude; null: not flown. */
+      pass: number | null;
       ms: number;
     }
   | {
@@ -271,8 +283,9 @@ export type FromPlanner =
       /** The plan with the correction (burn `index`); null when there is none worth a burn. */
       plan: import('./mission-layer').MissionPlan | null;
       index: number;
-      /** Mission time of its middle, delta-v, and the 1-sigma cutoff error of the engine that fires it, m/s. */
+      /** Mission time of its middle, its ignition, delta-v, and the 1-sigma cutoff error of the engine that fires it, m/s. */
       at: number;
+      start: number;
       dv: number;
       precision: number;
       /** Separation added so the spacecraft fires it (mission time, s), or null. */

@@ -109,7 +109,8 @@ the fix.
 ## 4. Planner math stays in TypeScript
 
 **Rule.** The mission planner's math, `src/planning/` (`lambert.ts`, `kepler.ts`, `porkchop.ts`,
-`system.ts`, `flyby.ts`, `tisserand.ts`, `routes.ts`, `chain-grid.ts`, `corrector.ts`, `departure.ts`), stays in TypeScript. So does the search behind
+`system.ts`, `flyby.ts`, `tisserand.ts`, `routes.ts`, `chain-grid.ts`, `corrector.ts`, `departure.ts`, and the moon captures' `moon-system.ts`, `moon-value.ts`, `moon-tour.ts`, `moon-choice.ts`,
+`moon-capture.ts`, `moon-real.ts`), stays in TypeScript. So does the search behind
 "Stop relative to ground" (`src/app/ground.ts`): Newton's method in TypeScript, every trial burn flown by the core.
 
 **Why.** It produces guesses, not scores. Every propagation it relies on goes through the core
