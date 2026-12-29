@@ -142,8 +142,10 @@ export function burnNames(stops: readonly MoonStop[], names: readonly string[], 
   return out;
 }
 
-/** What a tour takes with the corrections it should need, m/s. */
-export const withCorrections = (t: Pick<MoonTour, 'dv' | 'corrections'>): { dv: number; corrections: number } => ({ dv: t.dv + t.corrections, corrections: t.corrections });
+/** What a tour takes as searched for, with its corrections and what its capture burn loses, m/s. (Flown it takes more: `likely`.) */
+export const searchedFor = (t: Pick<MoonTour, 'dv' | 'corrections' | 'losses'>): number => t.dv + t.corrections + (t.losses ?? 0);
+/** What flying it should take, from least to most, m/s. (One saved by an earlier version does not say.) */
+export const likelyOf = (t: Pick<MoonTour, 'dv' | 'corrections' | 'losses' | 'likely'>): [number, number] => (Array.isArray(t.likely) ? t.likely : [searchedFor(t), 2 * searchedFor(t)]);
 
 // -- The map ------------------------------------------------------------------------
 

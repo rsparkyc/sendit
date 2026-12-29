@@ -11,7 +11,7 @@ const leg = (t0: number, burn: number) => ({ t0, t1: t0 + 10 * D, burn });
 const tour = (): MoonTour => ({
   stops: [stop({ kind: 'capture', body: 'jupiter', vInf: 5e3 }), stop({ body: 'callisto', t: 10 * D }), stop({ body: 'io', t: 20 * D }), stop({ body: 'io', t: 30 * D }),
     stop({ kind: 'goal', body: 'ganymede', t: 40 * D, burns: [{ kind: 'correction', index: null, t: 35 * D, dv: 2, planned: 2 }, { kind: 'goal', index: null, t: 40 * D, dv: 300, planned: 300 }] })],
-  dv: 911, corrections: 12, days: 40,
+  dv: 911, corrections: 12, losses: 7, likely: [1023, 1767], days: 40,
   capture: { t: 0, rp: 1e8, corrections: 12, dv: 911, time: 40 * D, f: 1, fixed: 0, start: { dv: 600, at: { moon: 3, t: 10 * D } }, tour: { legs: [leg(10 * D, 5), leg(20 * D, -4), leg(30 * D, 2)], goalDv: 300, dv: 11, time: 30 * D, last: { rp: 1 } } },
 }) as unknown as MoonTour;
 
@@ -27,6 +27,7 @@ describe('a tour cut short', () => {
     expect(t.stops[3].altitude).toBeNaN();
     expect(t.stops.map((z) => z.chosen)).toEqual([false, true, true, true]);
     expect(t.corrections).toBeGreaterThan(0);
+    expect(t.likely[0] / (t.dv + t.corrections + t.losses)).toBeCloseTo(1.1, 6);
   });
   it('is only the first moon at 1, nothing at 0, and leaves the tour given alone', () => {
     const whole = tour();

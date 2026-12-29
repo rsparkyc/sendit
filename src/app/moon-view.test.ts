@@ -1,7 +1,7 @@
 // What the moon tour screens know without the page (moon-view.ts): which planets have tours, their goals, axes and passes.
 import { describe, expect, it } from 'vitest';
 import type { MoonStop } from './moon-types';
-import { arrivalIn, burnNames, farthest, firstGoal, firstLongest, goalFault, hasTour, orbitAfter, tourCenters, tourLook, tourPass, upTo, withCorrections } from './moon-view';
+import { arrivalIn, burnNames, farthest, firstGoal, firstLongest, goalFault, hasTour, orbitAfter, tourCenters, tourLook, tourPass, upTo, likelyOf, searchedFor } from './moon-view';
 import { orbitSize, tourPoints } from './moon-map';
 import { graph, graphSvg, mapFrame, onLook } from './pass-map-view';
 import { systemView } from './system-view';
@@ -87,5 +87,6 @@ it('names every burn after its stop, and leaves the names before', () => {
   const b = (kind: 'aim' | 'correction' | 'capture' | 'goal', index: number) => ({ kind, index, t: 0, dv: 1, planned: 1 });
   const stops = [stop({ kind: 'capture', body: 'jupiter', burns: [b('aim', 1), b('capture', 2)] }), stop({ burns: [b('correction', 3)] }), stop({ kind: 'goal', body: 'jupiter', burns: [b('goal', 4)] })];
   expect(burnNames(stops, ['Departure'], 5)).toEqual(['Departure', 'Aim for Jupiter', 'Capture at Jupiter', 'To 1. Ganymede', 'Into orbit about Jupiter']);
-  expect(withCorrections({ dv: 100, corrections: 6 })).toEqual({ dv: 106, corrections: 6 });
+  expect(searchedFor({ dv: 100, corrections: 6, losses: 4 })).toBe(110);
+  expect(likelyOf({ dv: 100, corrections: 6, losses: 4, likely: [121, 209] })).toEqual([121, 209]);
 });

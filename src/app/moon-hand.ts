@@ -5,7 +5,7 @@
 import { el, esc } from './dom';
 import { bodyColor } from './flyby-view';
 import type { MoonAsk, MoonChoice, MoonGoalAsked, MoonNext, MoonRefusal, MoonStop, MoonTour } from './moon-types';
-import { nameOf } from './moon-view';
+import { likelyOf, nameOf, searchedFor } from './moon-view';
 import { EACH, wear } from './planning-layer';
 import { fmtDv } from './numfmt';
 import { DAY } from './time';
@@ -25,7 +25,11 @@ export function cutTour(t: MoonTour, k: number): MoonTour | null {
   const stops = t.stops.slice(0, k + 1).map((z, i): MoonStop => ({
     ...z, chosen: i > 0, ...(i === k ? { kind: 'pass', altitude: NaN, after: null, pass: null, burns: z.burns.filter((b) => b.kind !== 'goal') } : {}),
   }));
-  return { stops, corrections, dv: capture.dv, days: capture.time / DAY, capture };
+  // (As much more in flight, in proportion, as the whole of it.)
+  const { losses } = t;
+  const all = searchedFor({ dv: capture.dv, corrections, losses });
+  const more = likelyOf(t).map((q) => (q / searchedFor(t)) * all) as [number, number];
+  return { stops, corrections, losses, likely: more, dv: capture.dv, days: capture.time / DAY, capture };
 }
 
 /** The passes of a tour as wishes: the same moons at about the same times. */
