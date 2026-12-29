@@ -8,6 +8,7 @@ use crate::mission::events::StepEnv;
 use crate::mission::mdata::MissionData;
 use crate::mission::objectives::mission_replay_options;
 use crate::mission::ascent::mass_above;
+use crate::mission::sampling::{ByTurn, Sampling};
 use crate::mission::replay::{replay, MissionWorld, ReplayOptions, ReplayResult};
 use crate::spacecraft::{Burn, Propagation, PropagateOptions, StepView};
 use crate::cheb::ChebEphemeris;
@@ -36,10 +37,10 @@ pub fn replay_options_for(d: &MissionData, mission_id: &str, state0: &[f64]) -> 
 const FULL_SAMPLES: usize = (1 << 30) / (8 * STRIDE);
 /// A flight that would have more (a burn whose frame chatters takes all of the replay's 2,000,000 steps, `propagate_recorded`)
 /// keeps at most this many from there on: plenty to draw it.
-const THINNED_SAMPLES: usize = 2_000_000;
+pub(crate) const THINNED_SAMPLES: usize = 2_000_000;
 
 /// Drop every second sample after the first `head`.
-fn halve(out: &mut Vec<f64>, head: usize) {
+pub(crate) fn halve(out: &mut Vec<f64>, head: usize) {
     let n = out.len() / STRIDE;
     let mut to = head;
     for from in (head + 1..n).step_by(2) {
@@ -61,8 +62,8 @@ fn push(out: &mut Vec<f64>, last: &mut f64, t: f64, y: &[f64]) {
 /// mission-layer.ts replayWithSamples (without cancellation): the result and
 /// STRIDE numbers per sample, strictly increasing t, ending at result.final_t.
 pub fn replay_with_samples(plan: &Plan, world: &mut MissionWorld<'_>, opts: &ReplayOptions, per_step: u32) -> (ReplayResult, Vec<f64>) {
-    let (r, s, _) = replay_with_snapshots(plan, world, opts, per_step, f64::NEG_INFINITY);
-    (r, s)
+    let d = replay_drawn(plan, world, opts, Sampling::PerStep(per_step), f64::NEG_INFINITY);
+    (d.result, d.samples)
 }
 
 /// Where a replay can be resumed: the state at the end of an accepted step taken while coasting, the step
@@ -81,6 +82,32 @@ pub struct Snapshot {
 /// replay_with_samples, also taking a Snapshot at every accepted coasting step ending before `until`.
 /// Observing changes nothing in the replay.
 pub fn replay_with_snapshots(plan: &Plan, world: &mut MissionWorld<'_>, opts: &ReplayOptions, per_step: u32, until: f64) -> (ReplayResult, Vec<f64>, Vec<Snapshot>) {
+    let d = replay_drawn(plan, world, opts, Sampling::PerStep(per_step), until);
+    (d.result, d.samples, d.snaps)
+}
+
+/// A replay with what is drawn of it and what it can be resumed from.
+pub struct Drawn {
+    pub result: ReplayResult,
+    pub samples: Vec<f64>,
+    pub snaps: Vec<Snapshot>,
+    /// End of the first step.
+    pub first: Option<f64>,
+    /// End of every MARK-th step.
+    pub marks: Vec<f64>,
+}
+/// Steps between Drawn::marks.
+pub const MARK: usize = 16;
+
+/// replay_with_snapshots, with the samples `sampling` keeps.
+pub fn replay_drawn(plan: &Plan, world: &mut MissionWorld<'_>, opts: &ReplayOptions, sampling: Sampling, until: f64) -> Drawn {
+    let (per_step, mut by_turn) = match sampling {
+        Sampling::PerStep(n) => (n, None),
+        Sampling::ByTurn { turn, cap } => (0, Some(ByTurn::new(turn, cap))),
+    };
+    let mut first = None;
+    let mut marks = Vec::new();
+    let mut steps = 0usize;
     let probe = std::rc::Rc::new(std::cell::Cell::new((f64::NAN, 0usize)));
     let opts = &ReplayOptions { segment_probe: Some(probe.clone()), ..opts.clone() };
     let snaps = std::cell::RefCell::new(Vec::<Snapshot>::new());
@@ -95,7 +122,13 @@ pub fn replay_with_snapshots(plan: &Plan, world: &mut MissionWorld<'_>, opts: &R
         };
         let mut tmp = [0.0f64; 7];
         let ps = per_step as f64;
+        let mut points = Vec::new();
         let mut on_step = |t: f64, t_prev: f64, env: &mut dyn StepEnv| {
+            first.get_or_insert(t);
+            steps += 1;
+            if steps % MARK == 0 {
+                marks.push(t);
+            }
             if t < until {
                 if let Some((y, h, false)) = env.resume_point() {
                     let (dry_mass, stage) = probe.get();
@@ -103,6 +136,16 @@ pub fn replay_with_snapshots(plan: &Plan, world: &mut MissionWorld<'_>, opts: &R
                     s.y.copy_from_slice(&y[..7]);
                     snaps.borrow_mut().push(s);
                 }
+            }
+            if let Some(by) = &mut by_turn {
+                let burning = env.resume_point().is_some_and(|x| x.2);
+                // (Copies: the dense output is asked of the step whose ends these are.)
+                let mut ends = [[0.0f64; 7]; 4];
+                for (to, from) in ends.iter_mut().zip(env.ends()) {
+                    to.copy_from_slice(&from[..7]);
+                }
+                by.step(&mut out.borrow_mut(), t_prev, t, [&ends[0], &ends[1], &ends[2], &ends[3]], burning, |ti, y| env.interp(ti, y).is_ok(), &mut points);
+                return;
             }
             // Room for this step's samples and the flight's end.
             if out.borrow().len() + (per_step as usize + 1) * STRIDE > most.get() * STRIDE {
@@ -128,6 +171,9 @@ pub fn replay_with_snapshots(plan: &Plan, world: &mut MissionWorld<'_>, opts: &R
         replay(plan, world, opts, Some(&mut on_start), Some(&mut on_step))
     };
     let mut out = out.into_inner();
+    if let Some(by) = &mut by_turn {
+        by.finish(&mut out);
+    }
     let end = result.final_t;
     let mut n = out.len() / STRIDE;
     if end.is_finite() {
@@ -142,7 +188,7 @@ pub fn replay_with_snapshots(plan: &Plan, world: &mut MissionWorld<'_>, opts: &R
         }
     }
     out.truncate(n * STRIDE);
-    (result, out, snaps.into_inner())
+    Drawn { result, samples: out, snaps: snaps.into_inner(), first, marks }
 }
 
 /// A drag preview in a coarser lunar field than its plan's, and maybe with a looser tolerance (#281; the page asks for degree
@@ -171,6 +217,7 @@ pub struct Preview {
     /// Separation times ahead (absolute), then the end of the flight.
     ends: Vec<f64>,
     per_step: u32,
+    by_turn: Option<ByTurn>,
     last: f64,
     /// (body, radius below which the preview stops: the reference radius plus the atmosphere's top).
     floors: Vec<(usize, f64)>,
@@ -186,7 +233,7 @@ impl Preview {
         Self::start_rough(plan, world, snap, per_step, mode, None)
     }
 
-    pub fn start_rough(plan: &Plan, world: &mut MissionWorld<'_>, snap: &Snapshot, per_step: u32, mode: crate::mission::dispersion::Dispersion, rough: Option<Rough>) -> Result<Preview, String> {
+    pub fn start_rough(plan: &Plan, world: &mut MissionWorld<'_>, snap: &Snapshot, sampling: impl Into<Sampling>, mode: crate::mission::dispersion::Dispersion, rough: Option<Rough>) -> Result<Preview, String> {
         // The older models have no finer field: their previews take exactly the replay's steps.
         let rough = rough.filter(|_| plan.model >= crate::spacecraft::FINE_FIELD_MODEL);
         let rtol = rough.map_or(plan.rtol, |r| r.rtol.max(plan.rtol));
@@ -211,7 +258,11 @@ impl Preview {
         Self::forces(world, plan.model, rough);
         let prop = Propagation::start(&mut world.eph, &mut world.fm, &snap.y, snap.t, &burns, &opts, Some(snap.h)).map_err(|e| crate::mission::replay::propagate_message(&e))?;
         let floors = world.d.bodies.iter().enumerate().filter(|(_, b)| b.reference_radius > 0.0).map(|(i, b)| (i, b.reference_radius + b.atmosphere.max(0.0))).collect();
-        Ok(Preview { rough, prop, burns, stages: plan.stages(), rtol, model: plan.model, dry_mass: snap.dry_mass, stage: snap.stage, ends, per_step: per_step.max(1), last: snap.t, floors })
+        let (per_step, by_turn) = match sampling.into() {
+            Sampling::PerStep(n) => (n, None),
+            Sampling::ByTurn { turn, cap } => (1, Some(ByTurn::new(turn, cap))),
+        };
+        Ok(Preview { rough, prop, burns, stages: plan.stages(), rtol, model: plan.model, dry_mass: snap.dry_mass, stage: snap.stage, ends, per_step: per_step.max(1), by_turn, last: snap.t, floors })
     }
 
     fn forces(world: &mut MissionWorld<'_>, model: u32, rough: Option<Rough>) {
@@ -229,6 +280,8 @@ impl Preview {
         let per_step = self.per_step;
         let ps = per_step as f64;
         let last = &mut self.last;
+        let by_turn = &mut self.by_turn;
+        let mut points = Vec::new();
         let mut tmp = [0.0f64; 7];
         let mut ierr: Option<String> = None;
         let mut landed = false;
@@ -237,6 +290,21 @@ impl Preview {
             let (t, t_prev) = (v.t(), v.t_prev());
             // First, while the positions at t are the integrator's latest.
             landed = v.below(floors);
+            if let Some(by) = by_turn {
+                let mut ends = [[0.0f64; 7]; 4];
+                for (to, from) in ends.iter_mut().zip(v.ends()) {
+                    to.copy_from_slice(&from[..7]);
+                }
+                let burning = v.burning();
+                by.step(out, t_prev, t, [&ends[0], &ends[1], &ends[2], &ends[3]], burning, |ti, y| match v.interpolate(ti, y) {
+                    Ok(()) => true,
+                    Err(e) => {
+                        ierr = Some(format!("{e:?}"));
+                        false
+                    }
+                }, &mut points);
+                return ierr.is_none() && !landed;
+            }
             for i in 1..=per_step {
                 let ti = if i == per_step { t } else { t_prev + ((t - t_prev) * i as f64) / ps };
                 if let Err(e) = v.interpolate(ti, &mut tmp) {
@@ -250,6 +318,11 @@ impl Preview {
         let r = self.prop.advance(&mut world.eph, &mut world.fm, self.ends[0], &self.burns, &opts, max_steps, Some(&mut cb));
         if let Some(e) = ierr {
             return Err(e);
+        }
+        // (Each slice is drawn as it comes: up to where the preview is.)
+        if let Some(by) = by_turn {
+            by.finish(out);
+            by.taken();
         }
         let r = match r {
             Ok(None) => return Ok(false),

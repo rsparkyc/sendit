@@ -27,9 +27,9 @@
  * posted as a preview (shown as such, not scored), then the full replay runs
  * unless a newer edit has arrived meanwhile.
  *
- * Sampling density adapts to the last run's step count so a long low-orbit
- * flight does not ship tens of thousands of points to draw; where a flight has more
- * steps than it needs points (a long one low over the Moon), the rest are left out (thinSamples).
+ * The points sent to draw a flight go where it turns (DRAWN; core/src/mission/sampling.rs): some 210 a revolution
+ * in a low orbit, a flyby or a capture, and as many for a whole orbit about the Sun. A flight of very many revolutions
+ * gets fewer for each (some 27 at least), so that it does not ship hundreds of thousands.
  *
  * DRAG PREVIEW (issue #6). While the maneuver gizmo drags a node, each edit is
  * posted as 'preview'. The trajectory before the edited burn does not depend on
@@ -63,14 +63,14 @@ import { REPLAY_SAMPLE_STRIDE, type MissionDefinition, type MissionPlan } from '
 import { missionById } from './missions';
 import { BODIES, CHECKPOINT_ASSET_URL, Ephemeris } from './physics';
 import type { FromReplay, ToReplay } from './protocol';
-import { CoreEngine } from './core-engine';
+import { CoreEngine, STEP_MARK, type Sampling } from './core-engine';
 import { burnsIgnited, firingBurn } from './flight';
 import { flyCut, type CutRails } from './cut';
 import { KNOWN } from './tracking';
 import { Tracker, flyEstimate } from './estimate';
 import type { RoughPreview } from './rough-preview';
 import { bandOdds, passAt, type BandPass } from './pass';
-import { AHEAD_MAX_SKIP, AHEAD_PER_STEP, BAND_RAILS, COAST_LEG, bandRuns, closestDistance, cutSamples, drawnBySteps, drawnTurn, encountersAhead, legPoints, legsFrom, outerRails, prefixKey, railShare, thinSamples, type BandLeg, type Encounter, type Spread } from './ahead';
+import { AHEAD_MAX_SKIP, AHEAD_PER_STEP, BAND_RAILS, COAST_LEG, bandRuns, closestDistance, cutSamples, encountersAhead, legPoints, legsFrom, outerRails, prefixKey, railShare, type BandLeg, type Encounter, type Spread } from './ahead';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -92,7 +92,7 @@ let exact = false;
 let rough: RoughPreview | null = null;
 let pendingPreview: PreviewJob | null = null;
 /** The band still to fly (run id, plan, burns flown, the levels they were flown with, now, the planned flight's samples). */
-let pendingBand: { id: number; plan: MissionPlan; k: number; levels: number[]; now: number; finalT: number; center: Float64Array; encounters: Encounter[] } | null = null;
+let pendingBand: { id: number; plan: MissionPlan; k: number; levels: number[]; now: number; finalT: number; center: Float64Array; marks: Float64Array; encounters: Encounter[] } | null = null;
 /** Points and steps of the coast with no further burns: about 130 revolutions of a low orbit, or years between planets. */
 const COAST_POINTS = 4400;
 /** Integrator steps of a whole band; a flight of it ends at its share. A low-orbit revolution takes about 16. */
@@ -108,19 +108,12 @@ let tracker: Tracker | null = null;
 let busy = false;
 const PREVIEW_ABOVE_MS = 60;
 const PREVIEW_MS = 25;
-const TARGET_SAMPLES = 12000;
+/** The points a flight is drawn by: a cubic between two is within a kilometer of the path, some meters in a low orbit. */
+const DRAWN: Sampling = { turn: 0.03, cap: 15_000 };
 /** Chunks the core keeps (each ~1.6 MB: 128 days of every body). */
 const CORE_MAX_CHUNKS = 24;
-/** The latest full replay: `perStep` samples a step; `bySteps`: one would do (drawnBySteps). */
-let last = { ms: 0, steps: 0, duration: 1, perStep: 2, bySteps: false };
-/** The turn between samples sent (drawnTurn): of the latest full replay, for its previews. */
-let turn = 0;
-/** Times at which a burn starts or ends (absolute s, ascending). */
-const burnEdges = (plan: MissionPlan) => plan.burns.flatMap((b) => [plan.epoch + b.start, plan.epoch + b.start + b.duration]);
-
-function perStepFor(steps: number): number {
-  return Math.max(last.bySteps ? 1 : 2, Math.min(12, Math.round(TARGET_SAMPLES / Math.max(1, steps))));
-}
+/** The latest full replay. */
+let last = { ms: 0, duration: 1 };
 
 async function pump(): Promise<void> {
   if (busy) return;
@@ -172,13 +165,12 @@ async function runPreview(job: PreviewJob): Promise<void> {
   }
   try {
     (engine as CoreEngine).setRough(rough);
-    const from = (engine as CoreEngine).previewBegin(job.plan, job.burn, fullPerStep(job.plan));
+    const from = (engine as CoreEngine).previewBegin(job.plan, job.burn, DRAWN);
     if (from === null) {
       post({ type: 'preview-unavailable', id: job.id });
       return;
     }
     let first = true;
-    const edges = burnEdges(job.plan);
     for (;;) {
       const a = performance.now();
       const r = (engine as CoreEngine).previewStep(sliceSteps);
@@ -186,7 +178,7 @@ async function runPreview(job: PreviewJob): Promise<void> {
       const ms = performance.now() - a;
       if (ms > 0.5) sliceSteps = Math.max(4, Math.min(5000, Math.round((sliceSteps * PREVIEW_SLICE_MS) / ms)));
       else sliceSteps = Math.min(5000, sliceSteps * 2);
-      const samples = thinSamples(r.samples, turn, edges);
+      const { samples } = r;
       post({ type: 'preview', id: job.id, from, samples, t: r.t, first, done: r.done, ms }, [samples.buffer]);
       first = false;
       if (r.done) return;
@@ -204,7 +196,7 @@ async function runPreview(job: PreviewJob): Promise<void> {
 async function runBand(job: NonNullable<typeof pendingBand>): Promise<void> {
   const engine = await ready();
   if (engine instanceof Error || lastFull?.plan !== job.plan) return;
-  const { plan, k, center, levels } = job;
+  const { plan, k, center, marks, levels } = job;
   // The first burn whose error is not known: an open flown one, else the next to fire.
   const first = levels.findIndex((l) => l !== KNOWN);
   const open = levels.filter((l) => l !== KNOWN).length;
@@ -214,13 +206,12 @@ async function runBand(job: NonNullable<typeof pendingBand>): Promise<void> {
   const max = legPoints(legs.length + (open ? 1 : 0));
   const a = performance.now();
   const S = REPLAY_SAMPLE_STRIDE;
-  /** Where the kept points of a stretch from t0 run out at the planned flight's step sizes (it has `per` samples a step). */
-  const per = last.perStep;
+  /** Where the kept points of a stretch from t0 run out at the planned flight's step sizes. */
   const keptEnd = (t0: number, t1: number) => {
     let i = 0;
-    while (i * S < center.length && center[i * S] < t0) i++;
-    const j = (i + Math.ceil((1.2 * max * AHEAD_MAX_SKIP * per) / AHEAD_PER_STEP)) * S;
-    return j < center.length ? Math.min(t1, center[j]) : t1;
+    while (i < marks.length && marks[i] < t0) i++;
+    const j = i + Math.ceil((1.2 * max * AHEAD_MAX_SKIP) / AHEAD_PER_STEP / STEP_MARK);
+    return j < marks.length ? Math.min(t1, marks[j]) : t1;
   };
   /** The last sample at or before t: a stretch from now on starts there, so it has a position now. */
   const before = (x: Float64Array, t: number) => { let i = 0; while ((i + 1) * S < x.length && x[(i + 1) * S] <= t) i++; return Math.min(t, x[i * S]); };
@@ -320,19 +311,14 @@ function span(plan: MissionPlan): [number, number] | null {
 }
 
 /** The preview's cut (mission time, s), or null for no preview. */
-function previewCut(plan: MissionPlan, now: number | null): { cut: number; perStep: number } | null {
+function previewCut(plan: MissionPlan, now: number | null): number | null {
   // Expected cost from the last run, scaled by duration.
   const expect = last.ms * (plan.duration / last.duration);
   if (!(expect > PREVIEW_ABOVE_MS)) return null;
   const frac = PREVIEW_MS / expect;
   const start = plan.start.kind === 'launch' ? (plan.start.params[3] ?? 540) : 0;
   const cut = Math.max(start + 3600, plan.duration * frac, now ?? 0);
-  return cut < plan.duration * 0.8 ? { cut, perStep: perStepFor(last.steps * frac) } : null;
-}
-
-function fullPerStep(plan: MissionPlan): number {
-  const steps = last.steps * (plan.duration / last.duration);
-  return last.steps ? perStepFor(steps) : 12;
+  return cut < plan.duration * 0.8 ? cut : null;
 }
 
 async function run(job: RunJob): Promise<void> {
@@ -418,40 +404,39 @@ async function runCore(job: RunJob, def: MissionDefinition | null, engine: CoreE
   engine.setExact(exact);
   if (!exact) tracker ??= new Tracker(engine);
   const known = exact ? null : tracker!.at(plan, job.missionId, def, job.now);
-  const pv = job.update ? null : previewCut(plan, job.now);
-  if (pv) {
+  const cut = job.update ? null : previewCut(plan, job.now);
+  if (cut !== null) {
     const a = performance.now();
     lastFull = null; // until this run is through: nothing shown may resume from the true flight's snapshots
     engine.setTracking(known && known.levels);
-    const r = engine.replayFull({ ...plan, duration: pv.cut }, job.missionId, def, pv.perStep);
+    const r = engine.replayFull({ ...plan, duration: cut }, job.missionId, def, DRAWN);
     lastFull = null; // a cut replay's snapshots end at the cut
     postCut(engine, job, known?.levels ?? []);
-    post({ type: 'result', id: job.id, result: r.result, evaluation: null, samples: r.samples, ms: performance.now() - a, preview: pv.cut, tracking: known }, [r.samples.buffer]);
+    post({ type: 'result', id: job.id, result: r.result, evaluation: null, samples: r.samples, ms: performance.now() - a, preview: cut, tracking: known }, [r.samples.buffer]);
     await yieldNow();
     if (pending) return;
   }
   pendingBand = null;
   const a = performance.now();
-  const perStep = fullPerStep(plan);
-  const { flight: r, tracking } = flyEstimate(engine, plan, job.missionId, def, job.now, known, perStep);
+  const { flight: r, tracking } = flyEstimate(engine, plan, job.missionId, def, job.now, known, DRAWN);
+  const marks = engine.stepMarks();
   const ms = performance.now() - a;
   lastFull = { id: job.id, plan, missionId: job.missionId, finalT: r.result.finalT, levels: tracking?.levels ?? [], rails: { of: null } };
   postCut(engine, job, tracking?.levels ?? []);
-  last = { ms, steps: r.result.steps, duration: plan.duration, perStep, bySteps: drawnBySteps(r.samples, perStep) };
+  last = { ms, duration: plan.duration };
   const k = burnsIgnited(plan);
   if (k < plan.burns.length) {
     const x = r.result.outcome === 'invalid-plan' ? null : engine.coast(plan, k, plan.epoch + plan.duration, (COAST_POINTS * AHEAD_MAX_SKIP) / AHEAD_PER_STEP, AHEAD_PER_STEP);
     const coast = x && x.length ? cutSamples(x, -Infinity, Infinity, COAST_POINTS, AHEAD_MAX_SKIP) : null;
     post({ type: 'coast', id: job.id, k, coast }, coast ? [coast.buffer] : []);
   }
-  turn = drawnTurn(r.samples, TARGET_SAMPLES * 1.25);
-  // (The band keeps the whole flight here.)
-  const samples = turn ? thinSamples(r.samples, turn, burnEdges(plan)) : r.samples.slice();
+  // (The band keeps the flight here.)
+  const samples = r.samples.slice();
   const t = plan.epoch + (job.now ?? 0);
   // Passes before the first burn whose error is not known are certain.
   const open = tracking?.levels.findIndex((l) => l !== KNOWN) ?? -1;
   const unsure = plan.burns[open >= 0 ? open : k];
-  pendingBand = { id: job.id, plan, k, levels: tracking?.levels ?? [], now: t, finalT: r.result.finalT, center: r.samples, encounters: encountersAhead(r.result.events, Math.max(t, unsure ? plan.epoch + unsure.start + unsure.duration : Infinity), plan.epoch + plan.duration) };
+  pendingBand = { id: job.id, plan, k, levels: tracking?.levels ?? [], now: t, finalT: r.result.finalT, center: r.samples, marks, encounters: encountersAhead(r.result.events, Math.max(t, unsure ? plan.epoch + unsure.start + unsure.duration : Infinity), plan.epoch + plan.duration) };
   post({ type: 'result', id: job.id, result: r.result, evaluation: r.evaluation, samples, ms, preview: null, tracking }, [samples.buffer]);
   evictCore(engine, ks);
 }
