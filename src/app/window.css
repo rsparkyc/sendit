@@ -18,6 +18,12 @@
   --surface-2: rgba(255, 255, 255, 0.1);
   --surface-3: rgba(255, 255, 255, 0.18);
   --field: rgba(0, 0, 0, 0.35);
+  /* What is on or picked: light, with dark text (--on-text-2 for its notes). */
+  --on: #d5d8de;
+  --on-hover: #f2f4f7;
+  --on-down: #bcc0c8;
+  --on-text: #14161a;
+  --on-text-2: #484c54;
   /* Borders and text. */
   --edge: rgba(200, 205, 215, 0.2);
   --edge-strong: rgba(220, 225, 235, 0.55);
@@ -64,13 +70,14 @@
 .float-win.collapsed .fw-rz { display: none; }
 .float-win.dragging, .float-win.resizing { -webkit-user-select: none; user-select: none; }
 
-/* Controls. One button; `primary` is the one that acts on the plan, `icon` a square one, `small` for table rows. */
+/* Controls. One button; `primary` is the one that acts on the plan (bold, a brighter edge), `icon` a square one, `small` for
+   table rows. What is on or picked is light, everywhere: see the rule after them. */
 .ui-btn { min-height: var(--ctl-h); padding: 3px 10px; font: var(--fs-text)/1.2 system-ui, sans-serif; color: var(--text); background: var(--surface-2); border: 1px solid var(--edge); border-radius: var(--radius); cursor: pointer; touch-action: manipulation; white-space: nowrap; }
 .ui-btn:hover { background: var(--surface-3); }
-.ui-btn.primary { font-weight: 600; color: #14161a; background: #d5d8de; border-color: transparent; }
-.ui-btn.primary:hover { background: #f2f4f7; }
 .ui-btn:disabled { opacity: 0.4; cursor: default; background: var(--surface-2); color: var(--text); }
-.ui-btn[aria-pressed="true"], .ui-btn[aria-pressed="true"]:hover { background: var(--surface-3); border-color: var(--edge-strong); }
+:is(.ui-btn, .btn).primary { font-weight: 600; background: var(--surface-3); border-color: var(--edge-strong); }
+:is(.ui-btn, .btn).primary:enabled:hover { background: rgba(255, 255, 255, 0.28); border-color: var(--text); }
+:is(.ui-btn, .btn).primary:enabled:active { background: var(--surface-2); }
 .ui-btn.small { min-height: 22px; padding: 1px 8px; font-size: var(--fs-small); }
 .fw-bar .ui-btn.small { flex: none; padding: 1px 6px; }
 .ui-btn.icon { flex: none; min-width: 26px; min-height: 26px; padding: 0; color: var(--text-2); background: none; border-color: transparent; }
@@ -119,7 +126,6 @@
 .mr-choices .mr-row { align-items: center; font-size: var(--fs-text); color: var(--text); cursor: pointer; border-radius: var(--radius); }
 .mr-choices .mr-row:hover { background: var(--surface-1); }
 .mr-choices .mr-row > b { font-size: var(--fs-small); color: var(--text-2); }
-.mr-row input { flex: none; align-self: center; min-height: 0; margin: 0; accent-color: #d5d8de; }
 /* A field that reads as text until the pointer or the focus is on it. */
 .ui-input.quiet { padding-left: 2px; background: none; border-color: transparent; text-overflow: ellipsis; }
 .ui-input.quiet:hover, .ui-input.quiet:focus { background: var(--field); border-color: var(--edge); }
@@ -128,11 +134,27 @@
 .ui-seg > button { min-height: 20px; padding: 0 8px; font: var(--fs-small)/1 system-ui, sans-serif; color: var(--text-2); background: none; border: 0; cursor: pointer; }
 .ui-seg > button + button { border-left: 1px solid var(--edge); }
 .ui-seg > button:hover { color: var(--text); background: var(--surface-1); }
-.ui-seg > button[aria-pressed="true"] { color: var(--text); background: var(--surface-3); }
 .ui-seg > button:focus-visible { outline-offset: -2px; }
-/* A tick box drawn inside a button. */
-.ui-check { display: inline-flex; align-items: center; justify-content: center; width: 13px; height: 13px; font: 700 10px/1 system-ui, sans-serif; border: 1px solid var(--edge-strong); border-radius: 3px; }
-.ui-check.on::before { content: '✓'; }
+/* On, or the one picked: the same for a button, a segment, and a row that is one of a few. The weight stays, so nothing moves. */
+:is(.ui-btn, .btn, .ui-seg > button)[aria-pressed="true"], .pl-op.pl-op[aria-checked="true"] { color: var(--on-text); background: var(--on); border-color: transparent; }
+:is(.ui-btn, .btn, .ui-seg > button)[aria-pressed="true"]:enabled:hover, .pl-op.pl-op[aria-checked="true"]:enabled:hover { background: var(--on-hover); }
+:is(.ui-btn, .btn, .ui-seg > button)[aria-pressed="true"]:enabled:active, .pl-op.pl-op[aria-checked="true"]:enabled:active { background: var(--on-down); }
+:is(.ui-btn, .btn)[aria-pressed="true"]:focus-visible, .pl-op.pl-op[aria-checked="true"]:focus-visible { outline-offset: 2px; }
+.ui-seg > button[aria-pressed="true"]:focus-visible { outline-color: var(--on-text); }
+/* The one checkbox (dom.ts `checkbox`), and one with its text (`checkRow`). */
+input.ui-check { appearance: none; -webkit-appearance: none; position: relative; flex: none; box-sizing: border-box; width: 14px; height: 14px; min-height: 0; margin: 0; padding: 0; vertical-align: middle; background: var(--field); border: 1px solid var(--edge-strong); border-radius: 3px; cursor: pointer; }
+input.ui-check:enabled:hover { border-color: var(--text); }
+input.ui-check:checked { background: var(--on); border-color: var(--on); }
+input.ui-check:checked:enabled:hover { background: var(--on-hover); border-color: var(--on-hover); }
+/* The tick, out of the flow: the box is the same with and without it. */
+input.ui-check:checked::before { content: ''; position: absolute; left: 3.5px; top: 0.5px; width: 3px; height: 7px; border: solid var(--on-text); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+/* A press just beside the box counts too: 22 px. */
+input.ui-check::after { content: ''; position: absolute; inset: -5px; }
+input.ui-check:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+input.ui-check:disabled { opacity: 0.4; cursor: default; }
+.ui-check-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 22px; font-size: var(--fs-text); color: var(--text-2); cursor: pointer; }
+.ui-check-row:has(:disabled) { cursor: default; }
+html.touch .ui-check-row { min-height: 44px; }
 /* A stepper row (tuner.ts): label, value, − step +. The label is dragged sideways; 0 and ± show on hover and focus, in a place of their own. */
 .ui-step { display: flex; align-items: center; gap: 2px; min-height: 24px; border-radius: var(--radius); }
 .ui-step:hover, .ui-step:focus-within, .ui-step.dragging { background: var(--surface-1); }
@@ -216,7 +238,7 @@ button.ui-time-clock:focus-visible { outline: 2px solid var(--text); }
 .ui-cal-week > [role="gridcell"] { min-height: 26px; }
 .ui-cal-day { width: 100%; height: 26px; padding: 0; font: inherit; font-variant-numeric: tabular-nums; color: var(--text); background: none; border: 0; border-radius: var(--radius); cursor: pointer; }
 .ui-cal-day:hover { background: var(--surface-2); }
-[aria-selected="true"] > .ui-cal-day { font-weight: 600; color: #14161a; background: #d5d8de; }
+[aria-selected="true"] > .ui-cal-day { font-weight: 600; color: var(--on-text); background: var(--on); }
 .ui-cal-day:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .ui-cal-note { font-size: var(--fs-small); color: var(--text-2); text-align: center; }
 /* The numbers that always show: a small label over each. */

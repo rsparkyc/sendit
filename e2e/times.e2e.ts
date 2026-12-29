@@ -439,7 +439,7 @@ test('stages, separations, a disabled burn and years of T+ fit the narrowest Bur
   await t.last().click();
   await expect(t).toHaveText(['in 192d 21h', 'in 1100d 12h', 'in 1174d 03h', 'T+1200d 00:00:00']);
   await expect(t.last()).toHaveAttribute('title', /^T\+1200d 00:00:00 · .* · click to show times as UTC/);
-  await expect(win.getByRole('button', { name: 'Enable the disabled node at T+1200d 00:00:00' })).toBeVisible();
+  await expect(win.getByRole('checkbox', { name: 'Enable the disabled node at T+1200d 00:00:00' })).toBeVisible();
   await win.screenshot({ path: `${SHOTS}/stages-countdown-300.png` });
   await fits(win, 'countdown');
   await t.last().click();

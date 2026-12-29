@@ -67,6 +67,7 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
 
 ## Interface rules
 
+- **Look at `controls.html` first** (`pnpm dev`, then `/controls.html`): it shows every shared control and when to use it. Add a new shared control there (`src/controls/page.ts`).
 - **Map first.** If a change can be shown on the map, show it there before adding a control or a number.
 - **Color belongs to the flight** (orbits, burns, warnings, plot data, how it ends). Menus, windows and buttons are gray.
 - **One kind of window:** `layout.addWindow`, with `window.css`'s variables and `ui-` controls, and a button in

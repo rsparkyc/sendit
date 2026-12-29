@@ -43,7 +43,7 @@ const samplesOf = (page: Page): Promise<number[][]> => page.evaluate(() => {
 /** Select burn i and click a button of its line with the mouse; what the page shows as soon as the click has been handled. */
 async function click(page: Page, i: number, name: RegExp): Promise<{ current: boolean; burns: number; status: string; samples: number[][] }> {
   await page.evaluate((k) => (window as any).sendit.store.set({ selectedNode: k }), i);
-  const button = page.getByRole('button', { name });
+  const button = page.getByRole('button', { name }).or(page.getByRole('checkbox', { name }));
   await button.scrollIntoViewIfNeeded();
   await page.evaluate(() => {
     // The last subscriber: it sees the edit once the page is through with it, before anything can arrive or be drawn.
@@ -131,7 +131,7 @@ test('a replay of the old plan still out when the burn is deleted is never drawn
 test('a disabled second burn leaves the flight through the first one', async ({ page }) => {
   await open(page, [[4000, 1500], [40_000, 1500]]);
   await holdResults(page);
-  const now = await click(page, 1, /^Disable burn 2$/);
+  const now = await click(page, 1, /^Burn 2 enabled$/);
   expect(now).toMatchObject({ current: true, burns: 1, status: 'running' });
   const [first, second] = [4000, 40_000].map((t) => t + now.samples[0][0]);
   expect(now.samples.at(-1)![0]).toBeGreaterThan(first + 1000);
