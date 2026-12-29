@@ -346,7 +346,9 @@ jobs:
     name: UI (${{ matrix.engine }}, shard ${{ matrix.shard }}/${{ matrix.of }})
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # Room for slow runners: the longest shards take 14 to 22 min, and the same tests have run 1.7 times
+    # slower on some runners. A shard canceled here fails "CI passed", and a red main deploys nothing.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
