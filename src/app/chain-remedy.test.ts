@@ -49,13 +49,13 @@ describe.skipIf(!engine)('a ship that cannot fly the chain: what is offered, flo
     const { f, ch } = await run.fly({ ...OWNER, stages: on('falcon-9', 'tli-stage') });
     expect(ch.result.totalDv).toBeCloseTo(8020, -1);
     const said = text(chainOutcome(f, true));
-    expect(said).toMatch(/^Falls short at leg 1, Earth → Venus\. The departure takes 4,57\d m\/s, and the spacecraft has 3,3\d\d m\/s\. The Falcon 9 Block 5 upper stage burned out getting this spacecraft to orbit, and the spacecraft spent 6\d\d m\/s finishing the climb\. To fly it, choose the spacecraft preset “Hydrolox kick stage” in the Vehicle window: it has about 9,793 m\/s in all\. Or choose the spacecraft preset “Interplanetary probe” and capture into 2,000 × 2,000,000 km alt: 1,29\d m\/s instead of 3,089 m\/s \(up to 1,7\d\d m\/s with so small an engine\)\. Nothing was applied; the plan is unchanged\.$/);
+    expect(said).toMatch(/^Falls short at leg 1, Earth → Venus\. The departure takes 4,57\d m\/s, and the spacecraft has 3,3\d\d m\/s\. The Falcon 9 Block 5 upper stage burned out getting this spacecraft to orbit, and the spacecraft spent 6\d\d m\/s finishing the climb\. Choose the spacecraft preset “Interplanetary probe” and capture into 2,000 × 2,000,000 km alt: 1,29\d m\/s \(up to 1,7\d\d m\/s with so small an engine\)\. The orbit asked for takes 3,089 m\/s, and that ship has [12],\d{3} m\/s left for it after the departure\. To keep the orbit of 2,000 × 643,000 km alt, choose the spacecraft preset “Hydrolox kick stage”: it has about 9,793 m\/s in all\. Nothing was applied; the plan is unchanged\.$/);
     const remedies = chainRemedies(f, true);
-    expect(remedies.map(remedyButton)).toEqual(['Change ship', 'Change ship and capture']);
+    expect(remedies.map(remedyButton)).toEqual(['Change ship and capture', 'Change ship']);
     expect(chainOutcome(f, true).match(/data-remedy="\d"/g)).toHaveLength(2);
     // Edited meanwhile: no buttons over it.
     expect(chainOutcome(f, true, true)).not.toContain('data-remedy');
-    const [kick, probe] = [await flown(OWNER, remedies[0]), await flown(OWNER, remedies[1])];
+    const [probe, kick] = [await flown(OWNER, remedies[0]), await flown(OWNER, remedies[1])];
     const all = (q: typeof kick) => q.f.rows.reduce((s, r) => s + (r.burn?.dv ?? 0) + (r.finish?.dv ?? 0), 0);
     expect(all(kick)).toBeLessThan(kick.ch.result.totalDv + 150);
     expect(all(probe)).toBeLessThan(6750);
@@ -63,7 +63,7 @@ describe.skipIf(!engine)('a ship that cannot fly the chain: what is offered, flo
     expect(kick.f.rows[0].finish).toBeUndefined();
     // With the probe there from the start: the same orbit, with this ship.
     const own = await run.fly({ ...OWNER, stages: on('falcon-9', 'probe') });
-    expect(text(chainOutcome(own.f, true))).toContain('Or keep this ship and capture into 2,000 × 2,000,000 km alt');
+    expect(text(chainOutcome(own.f, true))).toMatch(/Keep this ship and capture into 2,000 × 2,000,000 km alt: 1,29\d m\/s .*\. The orbit asked for takes 3,089 m\/s, and this ship has [12],\d{3} m\/s left for it after the departure\. To keep the orbit of 2,000 × 643,000 km alt, choose/);
     expect(text(chainOutcome(own.f, false))).toMatch(/The capture is the problem: into 2,000 × 643,000 km alt it takes 3,089 m\/s, and this ship cannot do that after the rest\. Keep this ship and capture into 2,000 × 2,000,000 km alt/);
   }, 240_000);
 
@@ -72,7 +72,8 @@ describe.skipIf(!engine)('a ship that cannot fly the chain: what is offered, flo
       const { f } = await run.fly({ ...c, stages: on('falcon-9', 'probe') });
       expect(f.applied).toBe(f.legs);
       const remedies = chainRemedies(f, true);
-      expect(remedies.map(remedyButton)).toEqual(['Change ship', 'Change capture']);
+      expect(remedies.map(remedyButton)).toEqual(['Change capture', 'Change ship']);
+      if (c === MARS) expect(text(chainOutcome(f, true))).toContain('too much for the engine of this ship. To keep the orbit of 500 km alt, choose');
       for (const r of remedies) await flown(c, r);
     }
   }, 240_000);

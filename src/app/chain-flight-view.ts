@@ -61,7 +61,7 @@ export function chainOutcome(f: ChainFlight, choose: boolean, changed = false): 
   // A button each, for what the player may want of it; nothing changes without a click (chain-editor.ts).
   const offers = remedyTexts(remedies, needs, choose, past).map((t, i) => {
     const r = remedies[i];
-    const button = !changed && (r.vehicle || r.preset || r.capture || (r.capture === null && !past)) ? ` <button type="button" class="btn small" data-remedy="${i}">${esc(remedyButton(r))}</button>` : '';
+    const button = !changed && (r.vehicle || r.preset || r.capture || (r.capture === null && !past)) ? ` <button type="button" class="ui-btn small" data-remedy="${i}">${esc(remedyButton(r))}</button>` : '';
     return ` <div class="pl-remedy">${esc(t)}${button}</div>`;
   }).join('');
   const looser = last.leg === 'capture' && !remedies.some((r) => r.capture !== undefined) ? 'A looser orbit (a higher apoapsis) takes less.' : '';

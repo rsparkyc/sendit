@@ -834,6 +834,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     which stage flew how much of the departure; when it is still too little, it adds up both stages. The report opens with how it ended, which is always in view: the orbit or pass reached with the burns against those planned, or what failed and what is in the plan. It says which stage flies which burns. When the ship cannot do the chain it says which part is
     short, with both numbers, why an upper stage does not fly the departure (it burned out in the ascent), and what would fly the chain (`chain-remedy.ts`): the smallest
     change of vehicle and spacecraft presets for the chain as it is, and the tightest orbit of a round, higher apoapsis that this ship, or else another preset, has enough for.
+    With both, the lighter ship and its looser orbit come first, with why it cannot keep the orbit asked for, and then the ship that can.
     Only when neither exists does it offer to fly past, and only when that cannot be flown either does it say that none can. A small engine's long capture burn is counted with what it loses:
     0.04 x² of it, x its length over √(rp³/GM), no longer than x = 4 (flown at Mars and Jupiter with the small probe: 0.014 to 0.034). Each has a button that
     changes the ship, the capture or both, with the plan as it was before the chain; flying it is another click.

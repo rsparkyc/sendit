@@ -173,9 +173,13 @@ function looserFor(plan: MissionPlan, needs: Needs, choose: boolean): Remedy | n
   return null;
 }
 
+/** All of the ship at the start, kg. */
+const massOf = (r: Remedy): number => [...(r.lower ?? []), r.craft].reduce((s, q) => s + q.wetMass, 0);
+
 /**
  * What would fly it, the smallest changes: of the ship for the chain as it is, and of the orbit at its end where another
- * ship, or this one, can then do it. Only when neither helps: without the capture. Empty: nothing here does.
+ * ship, or this one, can then do it. The lighter ship comes first: the looser orbit takes less of the burns too, and the other
+ * is for who wants to keep the tight one. Only when neither helps: without the capture. Empty: nothing here does.
  */
 export function remediesFor(plan: MissionPlan, needs: Needs, choose = true): Remedy[] {
   const whole = remedyFor(plan, needs, false, choose);
@@ -183,6 +187,7 @@ export function remediesFor(plan: MissionPlan, needs: Needs, choose = true): Rem
   const loose = whole && !whole.vehicle && !whole.preset ? null : looserFor(plan, needs, choose);
   const same = whole && loose && whole.vehicle === loose.vehicle && whole.preset === loose.preset;
   const found = [whole, same ? null : loose].filter((r) => r !== null);
+  if (found.length === 2 && massOf(found[1]) <= massOf(found[0])) found.reverse();
   if (found.length) return found;
   const past = remedyFor(plan, { departure: needs.departure, after: needs.after }, true, choose);
   return past ? [{ ...past, capture: null }] : [];
@@ -278,15 +283,19 @@ export function remedyTexts(remedies: readonly Remedy[], needs: Needs, choose = 
   const at = c && (BODIES.find((b) => b.id === c.body)?.name ?? c.body);
   return remedies.map((r, i) => {
     const pick = [r.preset && `the spacecraft preset “${r.preset.replace(/ \(.*$/, '')}”`, r.vehicle && `the vehicle preset ${r.vehicle}`].filter(Boolean).join(' and ');
+    if (r.capture === undefined && i > 0) return `To keep the orbit of ${orbitText(c!.body, c!.orbit)}, choose ${pick}: ${shipText(r)}.`;
     if (r.capture === undefined) return pick ? `To fly it, choose ${pick} in the Vehicle window: ${shipText(r)}.` : 'The ship has about enough when its stages share the departure.';
     // Whatever ship: it is the capture that none here can do.
-    const problem = i > 0 ? '' : `The capture is the problem: into ${orbitText(c!.body, c!.orbit)} it takes ${ms(c!.dv)}, and ${choose ? 'no ship here can' : 'this ship cannot'} do that after the rest${r.capture ? '' : ', nor capture into a looser orbit'}. `;
+    const problem = remedies.length > 1 ? '' : `The capture is the problem: into ${orbitText(c!.body, c!.orbit)} it takes ${ms(c!.dv)}, and ${choose ? 'no ship here can' : 'this ship cannot'} do that after the rest${r.capture ? '' : ', nor capture into a looser orbit'}. `;
     const ship = pick ? `${i > 0 ? 'Or choose' : 'Choose'} ${pick}` : i > 0 ? 'Or keep this ship' : 'Keep this ship';
     if (!r.capture && past && !pick) return problem.trim();
     if (!r.capture) return `${problem}${ship} and only fly past ${at}.`;
     const dv = captureBurn(c!.body, r.capture, c!.vInf);
     const long = r.takes !== undefined && r.takes > 1.05 * dv ? ` (up to ${ms(r.takes)} with so small an engine)` : '';
-    return `${problem}${ship} and capture into ${orbitText(c!.body, r.capture)}: ${ms(dv)}${i > 0 ? ` instead of ${ms(c!.dv)}` : ''}${long}.`;
+    // Before a ship that can keep the orbit: why this one cannot.
+    const left = r.after - needs.after;
+    const why = i > 0 || problem ? '' : ` The orbit asked for takes ${ms(c!.dv)}, ${left < c!.dv ? `and ${pick ? 'that' : 'this'} ship has ${ms(left)} left for it after the departure` : `too much for the engine of ${pick ? 'that' : 'this'} ship`}.`;
+    return `${problem}${ship} and capture into ${orbitText(c!.body, r.capture)}: ${ms(dv)}${i > 0 ? ` instead of ${ms(c!.dv)}` : ''}${long}.${why}`;
   });
 }
 
