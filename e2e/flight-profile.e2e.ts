@@ -29,22 +29,26 @@ test('a flight that misses Venus shows where it was planned to pass, and correct
   expect(was.pairs.map((p: any) => p.body)).toEqual(['venus', 'earth', 'earth', 'mars', 'jupiter']);
   expect(was.pairs[0].onPlan).toBe(false);
 
-  // Both passes at Venus, in words on the map.
+  // Both passes at Venus, in words on the map. (The link's view is of the whole flight, where the two are one point.)
+  await page.evaluate(() => (window as any).sendit.camera.setDistance(1.6e9, true));
   const ring = page.locator('.label.planned-pass .text').filter({ hasText: 'Planned Venus' });
   await expect(ring).toHaveText(/^Planned Venus pass: 12,6\d\d km alt, /);
   await expect(page.locator('.label .text', { hasText: /^Venus pass now: 52\d,\d{3} km alt.* km off plan$/ })).toBeVisible();
 
   // One switch.
-  const map = await openWindow(page, 'map');
-  await unfold(map, 'Flight path');
-  const box = map.locator('#show-profile');
-  await expect(box).toBeChecked();
-  await box.uncheck();
+  const show = async (on: boolean) => {
+    const map = await openWindow(page, 'map');
+    await unfold(map, 'Flight path');
+    const box = map.locator('#show-profile');
+    await expect(box).toBeChecked({ checked: !on });
+    await box.setChecked(on);
+    await map.locator('.fw-close').click(); // it covers the pass
+  };
+  await show(false);
   await expect(ring).toBeHidden();
   await expect(page.locator('.label .text', { hasText: /^Periapsis 52\d,\d{3} km alt/ })).toBeVisible();
-  await box.check();
+  await show(true);
   await expect(ring).toBeVisible();
-  await map.locator('.fw-close').click();
 
   // From the mark, the numbers and Correct course with that pass chosen.
   await ring.click();
