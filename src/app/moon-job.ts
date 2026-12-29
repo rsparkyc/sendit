@@ -29,6 +29,13 @@ const LOWER = [1, 0.7, 0.5, 0.35, 0.25, 0.15, 0.1];
 /** The next passes are looked for this long after one, s, and this many of them are told. */
 const SOON = 300 * DAY;
 const OPTIONS = 60;
+/** Of those, this many are followed a pass further, for at most this long, ms. */
+const AHEAD = 12;
+const SPENT = 400;
+/** Lowest points tried for an orbit that is to last, in lowest safe radii of the planet. */
+const LIFTS = [1.05, 1.2, 1.5, 2, 3];
+/** The last pass of a tour. */
+const arrivalAt = (c: MoonCapture): Arrival => { const l = c.tour.legs.at(-1); return l ? { moon: l.to, t: l.t1, v: l.v1 } : c.start.at; };
 /** Less than this left at the goal is said to be only just enough, m/s. */
 const THIN = 50;
 /** An orbit whose lowest point comes this near the ground does not count as lasting, m. */
@@ -207,8 +214,7 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
     const value = memory.value!;
     const { tour } = m;
     const bare = { goalDv: 0, last: null };
-    const came = tour?.tour.legs.at(-1);
-    const at: Arrival | null = tour && (came ? { moon: came.to, t: came.t1, v: came.v1 } : tour.start.at);
+    const at: Arrival | null = tour && arrivalAt(tour);
     const captures: { c: MoonCapture; leg: TourLeg | null }[] = [];
     const free = new TourSearch(ephem, s, { goal: { kind: 'capture' }, price, each: SEARCHED, latest: Math.min(ask.t + input.longest, (at ? at.t : ask.t) + SOON), highest, beam: 1 }, at ? at.t : ask.t);
     if (!tour) {
@@ -223,7 +229,7 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
         captures.push({ leg, c: { ...tour, tour: { legs, dv: legs.reduce((q, l) => q + Math.abs(l.burn), 0), time: leg.t1 - tour.start.at.t, ...bare }, dv, time: leg.t1 - tour.t, corrections: legs.reduce((q, l) => q + wear(EACH, l.t1 - l.t0), 0), f: 0, fixed: legs.length + 1 } });
       }
     }
-    const options = captures.map(({ c, leg }): MoonNext & { order: number } => {
+    const ranked = captures.map(({ c, leg }): MoonNext & { order: number } => {
       const a: Arrival = leg ? { moon: leg.to, t: leg.t1, v: leg.v1 } : c.start.at;
       const p = place(s, a.moon, a.t);
       const on = conicOf(s, p.r, a.v)!;
@@ -239,7 +245,18 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
         altitude: leg ? leg.rp - radius(s.moons[leg.from].id) : c.rp - radius(s.id), dv, on: same, smallest: reach ? alt(s.id, reach.smallest) : same, largest: reach ? alt(s.id, reach.largest) : same,
         rest, deadEnd, tour: tourOf(s, ask, c), order: dv + price * days + (rest ?? NEVER) + (deadEnd ? 2 * NEVER : 0),
       };
-    }).sort((p, q) => p.order - q.order).slice(0, OPTIONS).map(({ order: _, ...q }) => q);
+    }).sort((p, q) => p.order - q.order).slice(0, OPTIONS);
+    // A step further for those that sort first: where all that can follow leads nowhere, the pass does not either.
+    const wanted = (a: Arrival) => ask.goal.kind === 'moon' && ask.goal.moon === s.moons[a.moon].id;
+    for (const q of ranked.filter((z) => !z.deadEnd).slice(0, AHEAD)) {
+      if (host.now() - t0 > SPENT) break;
+      const a = arrivalAt(q.tour.capture);
+      const then = new TourSearch(ephem, s, { goal: { kind: 'capture' }, price, each: SEARCHED, latest: Math.min(ask.t + input.longest, a.t + 2 * SOON), highest, beam: 1 }, a.t);
+      if (wanted(a) || then.onward(a).some((l) => { const b = { moon: l.to, t: l.t1, v: l.v1 }; return wanted(b) || then.goesOn(b); })) continue;
+      q.deadEnd = true;
+      q.order += 2 * NEVER;
+    }
+    const options = ranked.sort((p, q) => p.order - q.order).map(({ order: _, ...q }) => q);
     done({ ok: options.length > 0, options, message: options.length ? '' : tour ? `no moon can be met again after ${name(s.moons[at!.moon].id)}` : 'no capture there meets a moon on the way back in' });
   }
 
@@ -358,26 +375,50 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
     const totals = () => totalsOf(plan, stops);
     const done = (a: Partial<MoonFlyAnswer> & { message: string }): Flown => ({ furthest: f.furthest, reached: a.ok ? 'goal' : 'nothing', tour, failed: [], ok: false, plan, stops, totals: totals(), days: stops.length ? (stops[stops.length - 1].t - ask.t) / DAY : 0, orbit: null, instead: null, lasts: null, crosses: [], hits: null, refused: f.stuck < 0 ? [] : [{ stop: f.stuck, why: 'out-of-reach' }], ...a, message: a.ok ? `${spare(totals().left)}${after((a.days ?? NaN) - ask.longest)}` : a.message });
     if (!f.ok) return done({ message: f.why });
-    /** No last burn: the orbit after the last pass is what there is, whether or not it lasts. */
-    const asIs = (): Flown => {
-      const end = f.rows[f.rows.length - 1];
-      const free = plan.burns[plan.burns.length - 1];
-      let on: { rp: number; ra: number } | null = null;
+    const wont = (l: { days: number; hits: string | null }) => `the orbit about ${name(f.last?.body ?? s.id)} does not last: ${l.hits !== null ? `the ship runs into ${name(l.hits)} after ${l.days < 10 ? l.days.toFixed(1) : l.days.toFixed(0)} days` : 'its lowest point comes too near the ground'}`;
+    /** The orbit about the planet after the last pass, and what it runs into. */
+    const left = (p: MissionPlan, from: number) => {
+      let on: NonNullable<ReturnType<typeof conicOf>> | null = null;
       try {
-        const z = host.stateBefore(plan, plan.burns.length, Math.max(end.t - plan.epoch + DAY, free.start + free.duration + 60));
+        const z = host.stateBefore(p, p.burns.length, from);
         const q = about(z.y, z.t, s.central);
         on = conicOf(s, q.r, q.v);
       } catch { /* (Into something within the day: `lasts` says into what.) */ }
-      const lasts = lasting(s, s.id, plan, Math.max(end.t - plan.epoch + DAY, free.start + free.duration + 60));
-      const a = done({ ok: true, orbit: on && alt(s.id, on), lasts, hits: lasts.hits, crosses: lasts.crosses, message: '' });
-      return lasts.hits === null ? a : { ...a, message: `${a.message}. Left as it is, the ship runs into ${name(lasts.hits)} after ${lasts.days.toFixed(0)} days` };
+      return { on, lasts: lasting(s, s.id, p, from) };
+    };
+    /** No orbit asked for: the one after the last pass is what there is. Just captured, it is to last: when it comes down, a burn at its highest point lifts it, by as little as does. */
+    const asIs = (): Flown => {
+      const end = f.rows[f.rows.length - 1];
+      const free = plan.burns[plan.burns.length - 1];
+      const from = Math.max(end.t - plan.epoch + DAY, free.start + free.duration + 60);
+      let { on, lasts } = left(plan, from);
+      if (!ask.only && !lasts.ok && on) {
+        const P = (2 * Math.PI) / on.n;
+        const top = from + ((Math.PI - meanAt(on.e, on.nu) + 4 * Math.PI) % (2 * Math.PI)) / on.n;
+        const speed = (r: number, ra: number) => Math.sqrt((2 * s.mu * Math.max(0, r)) / (ra * (ra + r)));
+        for (const share of LIFTS) {
+          const dv = speed(share * s.safe, on.ra) - speed(on.rp, on.ra);
+          if (!(dv > 0.05) || dv > totals().left) break;
+          let a: ReturnType<typeof addNode>;
+          try { a = addNode(plan, { t: top, dv: [dv, 0, 0], frame: { kind: 'orbital', body: s.id }, engine: 0 }); } catch { break; }
+          const z = left(a.plan, top + 0.1 * P);
+          if (!z.lasts.ok && z.lasts.days <= lasts.days) continue;
+          ({ on, lasts } = { on: z.on ?? on, lasts: z.lasts });
+          if (!z.lasts.ok) continue;
+          plan = a.plan;
+          stops.push({ kind: 'goal', body: s.id, t: plan.epoch + top, altitude: on.ra - radius(s.id), vInf: null, after: alt(s.id, on), pass: null, chosen: false, burns: [{ kind: 'goal', index: a.index, t: plan.epoch + top, dv, planned: 0 }] });
+          break;
+        }
+        if (!lasts.ok) ({ on, lasts } = left(plan, from));
+      }
+      const a = done({ ok: ask.only || lasts.hits === null, stops, totals: totals(), orbit: on && alt(s.id, on), lasts, hits: lasts.hits, crosses: lasts.crosses, message: lasts.hits === null || ask.only ? '' : wont(lasts) });
+      return a.ok && lasts.hits !== null ? { ...a, message: `${a.message}. Left as it is, the ship runs into ${name(lasts.hits)} after ${lasts.days.toFixed(0)} days` } : a;
     };
     // (Nothing to do after the last pass.)
     if (!f.last) return asIs();
     const { last } = f;
     const R = radius(last.body);
 
-    const wont = (l: { days: number; hits: string | null }) => `the orbit about ${name(last.body)} does not last: ${l.hits !== null ? `the ship runs into ${name(l.hits)} after ${l.days < 10 ? l.days.toFixed(1) : l.days.toFixed(0)} days` : 'its lowest point comes too near the ground'}`;
     host.post({ type: 'progress', id: m.id, done: guess - 1, total: guess, label: `the orbit about ${name(last.body)}`, moons: { stops, days: (last.t - ask.t) / DAY, dv: sum(stops), tour, tours } });
     await host.pause();
 

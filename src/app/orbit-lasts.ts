@@ -33,7 +33,7 @@ export function orbitLasts(replay: (p: MissionPlan) => Flown, altitude: (state: 
   const low = at('periapsis');
   const lowest = Math.min(last, ...low);
   return {
-    ok: whole && lowest > safe && low.length > 1, days: whole ? days : (r.finalT - plan.epoch - end) / DAY,
+    ok: whole && lowest > safe && low.length > 1, days: whole ? days : Math.max(0, (r.finalT - plan.epoch - end) / DAY),
     lowest: whole ? lowest : Math.min(0, lowest), highest: Math.max(last, ...at('apoapsis')),
     hits: whole ? null : r.events.filter((e) => e.kind === 'impact').at(-1)?.body ?? body,
   };

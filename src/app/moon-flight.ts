@@ -420,6 +420,10 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
       const g = z && y && z.miss < 10 * tol ? pass(y) : null;
       return y && g && { x: y, p: g };
     };
+    /** Is the planet passed safely on the way in, with this push? (The burn there may come before the ship goes by the planet, and lowers or raises that.) */
+    const high = (q: { x: V3; p: Pass }): boolean => {
+      try { return lowest(Float64Array.from(st.y), st.t, [push(way.tb, q.x)], q.p.t - (3 * m.soi) / q.p.w) >= floor + OVER; } catch { return false; }
+    };
     const across = (U: V3): [V3, V3] => {
       const k = cross(U, Math.abs(U[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]);
       const u1 = times(k, 1 / norm(k));
@@ -481,7 +485,7 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
       try {
         if (clear < l.t1 && lowest(fly(st.y, st.t, clear, [push(way.tb, y)]), clear, kick, l.t1 - (3 * m2.soi) / norm(in2)) < floor + OVER) return null;
       } catch { return null; }
-      return { x: y, p: g };
+      return high({ x: y, p: g }) ? { x: y, p: g } : null;
     };
     // A tour is reckoned from the moon's center: off to one side the planet's pull is another. So the way through it first,
     // unless that is far from where the last pass has already sent the ship.
@@ -490,9 +494,42 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
     const at: Arrival = { moon: way.to, t: from.p.t, v: plus(relativeState(ephem, s.central, m.index, from.p.t).v, from.p.before) };
     /** The next pass is one the player chose. */
     const kept = stop + 1 < found.fixed;
-    const end = ((): End | null => {
+    /**
+     * The last pass where nothing follows it. A tour aims at the moon's center: it has to go by somewhere. As it comes, if that is high enough;
+     * else low over the moon in the plane of its orbit, on the side that leaves the ship captured and the furthest from the planet.
+     */
+    const over = (): End | null => {
+      const low = m.rMin + 50e3;
+      if (direct.p.rp >= m.rMin + OVER) return { ...direct, goalDv: 0, last: null };
+      const S = times(direct.p.before, 1 / direct.p.w);
+      const flat = cross(s.z, S);
+      let pick: { x: V3; p: Pass; rp: number } | null = null;
+      // (Higher, or over and under it, where low in the plane turns the ship into the planet.)
+      for (const rp of [low, 2 * low, 5 * low]) {
+        for (const side of rp === low ? [flat, times(flat, -1)] : [flat, times(flat, -1), s.z as unknown as V3, times(s.z as unknown as V3, -1)]) {
+          const U = times(less(side, times(S, dot(side, S))), 1);
+          let got: { x: V3; p: Pass } | null = direct;
+          for (let k = 0; got && k < 4 && (k === 0 || got.p.rp < m.rMin + OVER); k++) {
+            const A = times(U, Math.sqrt(rp * rp + (2 * rp * m.mu) / got.p.w ** 2) / norm(U));
+            got = bring(got.x, (B) => [dot(less(B, A), u1), dot(less(B, A), u2)], 2e3);
+          }
+          if (!got || got.p.rp < m.rMin + OVER || norm(got.x) > DEAREST) continue;
+          const t = got.p.t + (3 * m.soi) / got.p.w;
+          let y: Float64Array;
+          try { y = fly(st.y, st.t, t, [push(way.tb, got.x)]); } catch { continue; }
+          const q = about(y, s.central, t);
+          const c = conicOf(s, q.r, q.v);
+          // On the way in, the planet comes next.
+          if (!c || c.ra > o.highest || (dot(q.r, q.v) < 0 && c.rp < floor + OVER)) continue;
+          if (!pick || c.rp > pick.rp) pick = { ...got, rp: c.rp };
+        }
+        if (pick) break;
+      }
+      return pick && { x: pick.x, p: pick.p, goalDv: 0, last: null };
+    };
+    const ending = ((): End | null => {
       if (kept || (input.only && next)) return null;
-      if (input.only && m.id !== goalMoon) return { ...direct, goalDv: 0, last: null };
+      if (input.only && m.id !== goalMoon) return over();
       const e = ender.end(at);
       if (!e) return null;
       if (goalRp !== null) {
@@ -530,7 +567,7 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
         }
         return pick;
       }
-      if (!e.last) return { ...direct, goalDv: 0, last: null };
+      if (!e.last) return over();
       // Past the moon toward the orbit from which the goal takes the least, and on to the closest approach to the planet.
       const A = aimFor(from.p.before, less(e.last.v, relativeState(ephem, s.central, m.index, from.p.t).v), m.mu);
       const got = Number.isFinite(norm(A)) ? bring(direct.x, (B) => [dot(less(B, A), u1), dot(less(B, A), u2)], 2e3) : direct;
@@ -557,6 +594,7 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
       }
       return null;
     })();
+    const end = ending && high(ending) ? ending : null;
     const out: Option[] = [];
     /** Those that take a large correction, for where there is nothing else. */
     const dearer: Option[] = [];
@@ -608,8 +646,8 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
       if ((end && enough(end)) || out.some((q) => q.f <= way.owed + WORSE)) break;
     }
     if (!out.length && !(end && enough(end))) out.push(...dearer);
-    const over = input.late - way.t < 30 * DAY ? `the longest time is over: ${Math.round((way.t - found.t) / DAY)} days have gone at ${name(m.id)}, and the goal is not in reach` : none;
-    return { ways: out.sort((a, b) => a.f - b.f), end, why: end && !enough(end) ? dear : over };
+    const late = input.late - way.t < 30 * DAY ? `the longest time is over: ${Math.round((way.t - found.t) / DAY)} days have gone at ${name(m.id)}, and the goal is not in reach` : none;
+    return { ways: out.sort((a, b) => a.f - b.f), end, why: end && !enough(end) ? dear : late };
   };
 
   let way: Way = { to: first.at.moon, t: first.at.t, v: first.at.v, tb: first.tKick, kick: first.kick, legs: found.tour.legs, owed: Infinity };
