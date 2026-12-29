@@ -75,7 +75,7 @@ describe('a tour kept beside the plan', () => {
 
   it('knows the stop of each burn, and is called by where it is', () => {
     expect([...stopOfBurn(kept())]).toEqual([[1, 0], [2, 1], [3, 1]]);
-    expect(tourLine(kept(), 3)).toBe('Jupiter by its moons: 2 stops, 3 burns');
+    expect(tourLine(kept(), 3)).toBe('Jupiter by its moons: 3 burns');
     expect(stopName('jupiter', stop({}), 1)).toBe('1. Ganymede');
     expect(stopName('jupiter', stop({ kind: 'goal', body: 'jupiter' }), 4)).toBe('Last orbit');
   });

@@ -27,10 +27,9 @@ export const burnsAt = (z: MoonStop): number[] => z.burns.flatMap((b) => (b.inde
 /** The stop each of the plan's burns is for. */
 export const stopOfBurn = (t: KeptTour | null): Map<number, number> => new Map((t?.flown.stops ?? []).flatMap((z, k) => burnsAt(z).map((i) => [i, k] as [number, number])));
 
-/** What its burns ask for in all, for the one line it takes in the burn list: "Jupiter by its moons: 44 stops, 46 burns". */
+/** What its burns ask for in all, for the one line it takes in the burn list: "Jupiter by its moons: 46 burns". */
 export function tourLine(t: KeptTour, burns: number): string {
-  const n = t.flown.stops.length;
-  return `${nameOf(t.body)} by its moons: ${n} ${n === 1 ? 'stop' : 'stops'}, ${burns} ${burns === 1 ? 'burn' : 'burns'}`;
+  return `${nameOf(t.body)} by its moons: ${burns} ${burns === 1 ? 'burn' : 'burns'}`;
 }
 
 /** What a stop is called in a list. */
