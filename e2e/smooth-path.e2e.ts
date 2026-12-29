@@ -29,6 +29,8 @@ const line = (page: Page): Promise<Line> => page.evaluate(() => {
 const lookAt = async (page: Page, day: number) => {
   await page.evaluate((d) => { const w = (window as any).sendit, e = w.store.get().plan.epoch; w.store.set({ paused: true, t: e + d * 86400 }); }, day);
   await settled(page);
+  // (The spacecraft is where the last frame drew it: one that began before the line was done may still be under way.)
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   expect((await line(page)).turn, `day ${day}`).toBeLessThan(1.5);
 };
 
