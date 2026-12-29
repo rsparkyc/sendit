@@ -15,9 +15,9 @@ import { changeDv } from './moon-value';
 
 const DAY = 86400;
 /** The most of a moon's turn a leg in real gravity may take. */
-const FULL = 0.985;
+const FULL = 0.99;
 /** A pass this much off its time, s, still fits the tour behind it. */
-const FITS = 2 * 3600;
+const FITS = 8 * 3600;
 /** Ways on tried from one place. */
 const WAYS = 6;
 
@@ -57,7 +57,15 @@ export function realLeg(ephem: Ephemeris, s: MoonSystem, at: Arrival, like: Tour
   // On a loose orbit the burn far out keeps the leg what it was; on a small one the pass alone does.
   const loose = conicOf(s, was.r, like.v0);
   const order = like.kick ? [withKick] : loose && loose.ra > s.calm ? [withKick, byPass] : [byPass, withKick];
-  for (const o of order) if (!q) o();
+  const late = () => (q ? Math.abs(q.dt - guess.dt) : Infinity);
+  for (const way of order) {
+    const was = q;
+    // (One that meets the moon a revolution of its own off is not the leg meant.)
+    if (late() < 0.1 * to.period) break;
+    const off = late();
+    way();
+    if (off < late()) q = was;
+  }
   if (!q) return null;
   const turn = turnOf(q.v0);
   const c = conicOf(s, passFrame(ephem, s, to, at.t + q.dt).r, q.v1);
@@ -85,7 +93,6 @@ export function realTour(ephem: Ephemeris, s: MoonSystem, o: TourSettings, start
   let goalDv = plan.goalDv;
   let made = 0;
   let flown = 0;
-  let search: TourSearch | null = null;
   const go = (l: TourLeg) => { legs.push(l); at = { moon: l.to, t: l.t1, v: l.v1 }; };
   for (;;) {
     let off = false;
@@ -93,6 +100,7 @@ export function realTour(ephem: Ephemeris, s: MoonSystem, o: TourSettings, start
       const next = todo[0];
       const l = realLeg(ephem, s, at, next, by, o.highest);
       flown++;
+      if ((globalThis as any).DBG) console.log('    leg', s.moons[next.from].id, s.moons[next.to].id, ((next.t1 - next.t0) / DAY).toFixed(1), next.burn.toFixed(1), l ? 'late ' + ((l.t1 - next.t1) / 3600).toFixed(2) + ' burn ' + l.burn.toFixed(1) : 'none');
       if (!l) { off = true; break; }
       todo.shift();
       go(l);
@@ -100,23 +108,36 @@ export function realTour(ephem: Ephemeris, s: MoonSystem, o: TourSettings, start
     }
     if (!off) break;
     // The rest again, from where the ship really is.
+    if ((globalThis as any).DBG) console.log('    again from', s.moons[at.moon].id, 'after', legs.length, 'left', todo.length, 'at', ((at.t - o.latest) / DAY).toFixed(0), conicOf(s, passFrame(ephem, s, s.moons[at.moon], at.t).r, at.v)?.ra);
     for (let on = false; !on;) {
       if (made++ >= searches) return null;
-      search ??= new TourSearch(ephem, s, o, start.t);
-      let went = false;
-      for (const w of search.run([{ at, spent: 0 }], at.t, WAYS, true)) {
-        const [head, ...rest] = w.tour.legs;
-        const l = head ? realLeg(ephem, s, at, head, by, o.highest) : null;
-        if (head) flown++;
-        if (head && !l) continue;
-        if (l) go(l);
-        went = true;
-        todo = rest;
-        ({ last, goalDv } = w.tour);
-        on = !l || !rest.length || Math.abs(l.t1 - head.t1) <= FITS;
-        break;
+      const from = at;
+      let ways: { l: TourLeg | null; rest: TourLeg[]; end: Pick<Tour, 'last' | 'goalDv'>; f: number; late: number }[] = [];
+      // A wider search where a narrow one finds no way, or only one that costs far more than the orbit should.
+      const c = conicOf(s, passFrame(ephem, s, s.moons[at.moon], at.t).r, at.v);
+      let enough = Infinity;
+      for (const beam of [1, 3, 9].map((k) => k * (o.beam ?? 15))) {
+        const search = new TourSearch(ephem, s, { ...o, beam }, start.t);
+        if (c) enough = 1.6 * search.value.at(c) + 300;
+        ways = [];
+        for (const w of search.run([{ at: from, spent: 0 }], from.t, WAYS, true)) {
+          const [head, ...rest] = w.tour.legs;
+          const l = head ? realLeg(ephem, s, from, head, by, o.highest) : null;
+          if (head) flown++;
+          if (head && !l) continue;
+          ways.push({ l, rest, end: w.tour, f: w.f, late: l ? Math.abs(l.t1 - head.t1) : 0 });
+          if (ways[ways.length - 1].late <= FITS) break;
+        }
+        if (ways.some((q) => q.f <= enough)) break;
       }
-      if (!went) return null;
+      // The best that comes out as it was searched for, or the nearest to that.
+      ways = ways.sort((p, q) => (p.f > enough ? 1 : 0) - (q.f > enough ? 1 : 0) || p.late - q.late);
+      const [w] = ways;
+      if (!w) return null;
+      if (w.l) go(w.l);
+      todo = w.rest;
+      ({ last, goalDv } = w.end);
+      on = !w.l || !w.rest.length || w.late <= FITS;
     }
   }
   if (o.goal.kind === 'moon') goalDv = lastBurn(ephem, s, o, at);
