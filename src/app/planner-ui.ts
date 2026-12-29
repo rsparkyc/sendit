@@ -40,6 +40,7 @@ import { CoursePane } from './course-ui';
 import { Corrector } from './corrector';
 import { AimTool } from './aim-tool';
 import type { Aim } from './aims';
+import { commanded } from './profile';
 import { argMin, nearestSample, porkchopRequest, QUANTITIES, transferAt, transferPicture, transferType, vInfVector, type Grid, type Quantity, type Transfer } from './porkchop-view';
 import { PLOT_HELP, PLOT_KEY, PorkchopPlot, type Landing, type PlotDot, type Preview } from './porkchop-plot';
 import { inView, snapStep, WheelTurn, type AxisLimits, type PlotLimits, type PlotPoint, type PlotView, type Span } from './plot-zoom';
@@ -288,6 +289,12 @@ export class PlannerWindow {
   /** Where the window is on screen, while open. */
   rect(): DOMRect | null {
     return this.isOpen ? this.win.root.getBoundingClientRect() : null;
+  }
+
+  /** Correct course, for a pass of the flight as planned. */
+  correctPass(i: number): void {
+    this.open('course');
+    this.course.aimAtPass(i);
   }
 
   close(): void {
@@ -897,7 +904,8 @@ export class PlannerWindow {
     const changed = f.state !== 'canceled' && f.applied > 0 && this.store.get().plan !== start;
     let tail = chainNote(f);
     if (f.state !== 'canceled' && f.applied > 0 && !changed) {
-      this.editor.replacePlan(f.plan, f.first, f.aims);
+      // The whole flight is in the plan: that is what was planned, whatever its burns then do (profile.ts).
+      this.editor.replacePlan(f.plan, f.first, f.aims, f.applied === f.legs ? commanded(f.plan) : undefined);
       if (f.first !== null) this.showBurn(f.first);
       tail += `<div class="hint">Applied ${f.applied === f.legs ? 'every leg' : `legs 1 to ${f.applied}`} as ordinary nodes. Play to the departure burn and fire it. When tracking has found out how it went, use Correct course: it remembers the passes of this chain.</div>`;
     }

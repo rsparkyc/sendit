@@ -23,6 +23,8 @@ export interface ViewSettings {
   /** The target (target.ts): a body's id, 'virtual' for the virtual craft, '' for none. While there is one, the node markers are against its orbital plane. */
   target: string;
   showNodes: boolean;
+  /** The flight as planned (profile.ts), beside the one now expected. */
+  showProfile: boolean;
   /** Lagrange points (lagrange.ts): the rotating frame's pair, also the focused body's pair, or none. */
   lagrange: LagrangeMode;
   /** Overlays: body id or '' for the focused body. */
@@ -51,6 +53,7 @@ export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
   nodePlane: 'equator',
   target: '',
   showNodes: true,
+  showProfile: true,
   lagrange: 'rotating',
   overlayBody: '',
   showAxis: false,

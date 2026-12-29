@@ -1,0 +1,81 @@
+/** The flight as planned against the flight as now expected, pass by pass, in words. Pure; the map, the readouts and Correct course all say it from here. */
+import { bestEstimate } from './ahead';
+import { nowT } from './flight';
+import type { TrajectoryEvent } from './mission-layer';
+import { fmtAngle, fmtSpeed } from './numfmt';
+import { BODIES } from './physics';
+import { expectedPasses, passOff, type Pass, type PassOff } from './profile';
+import type { AppState, ReplayView } from './store';
+import { fmtTime, plannerDate, timeEpoch, timeMode } from './timefmt';
+import { roughDistance } from './tracking-view';
+import { fromSurface } from './units';
+
+export interface PassPair {
+  planned: Pass;
+  /** Where the flight is expected to pass instead; null: it does not come by any more. */
+  now: Pass | null;
+  off: PassOff | null;
+}
+
+type Shown = Pick<AppState, 'planned' | 'replay' | 'plan' | 'now' | 'selectedPass'>;
+const NONE: readonly PassPair[] = [];
+let made: { planned: AppState['planned']; r: ReplayView; pairs: readonly PassPair[] } | null = null;
+
+/** Every planned pass with the one expected in its place. While an edit is being dragged, those of the flight before it. */
+export function passPairs(s: Shown): readonly PassPair[] {
+  const r = bestEstimate(s as AppState);
+  if (!s.planned || !r) return NONE;
+  if (made?.planned === s.planned && (made.r === r || r.preview !== null)) return made.pairs;
+  const now = expectedPasses(s.planned.passes, r.result.events);
+  made = { planned: s.planned, r, pairs: s.planned.passes.map((planned, i) => ({ planned, now: now[i], off: now[i] && passOff(planned, now[i]!) })) };
+  return made.pairs;
+}
+
+/** The planned pass the numbers are about: the one picked, else the next ahead of now, else the last. Null: none. */
+export function passShown(s: Shown): number | null {
+  const n = s.planned?.passes.length ?? 0;
+  if (!n) return null;
+  if (s.selectedPass !== null && s.selectedPass < n) return s.selectedPass;
+  const t = nowT(s);
+  const i = s.planned!.passes.findIndex((p) => p.t > t);
+  return i < 0 ? n - 1 : i;
+}
+
+export const bodyName = (id: string): string => BODIES.find((b) => b.id === id)?.name ?? id;
+
+/** A pass's time, to the minute, on the clock shown. */
+export const passTime = (t: number): string => (timeMode() === 'met' ? fmtTime(t - timeEpoch(), 0) : plannerDate(t, false));
+
+export const passHeight = (p: Pass): string => (p.impact && p.altitude < 1000 ? 'hits the surface' : fromSurface(p.altitude, p.body));
+
+/** "531,000 km off plan", "on plan", or that it does not come by. */
+export function offText(p: PassPair): string {
+  if (!p.off) return `no pass of ${bodyName(p.planned.body)} any more`;
+  return p.off.onPlan ? 'on plan' : `${roughDistance(p.off.apart)} off plan`;
+}
+
+/** The mark of the planned pass on the map. */
+export const plannedLabel = (p: Pass): string => `Planned: ${passHeight(p)}, ${passTime(p.t)}`;
+
+/** The label of the expected pass, which stands beside it. */
+export const nowLabel = (text: string, p: PassPair): string => `Now: ${text.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())} · ${offText(p)}`;
+
+/** What the event `ev` of the flight is expected in place of; null: nothing planned. */
+export function pairOf(pairs: readonly PassPair[], ev: TrajectoryEvent): PassPair | null {
+  return pairs.find((p) => p.now && p.now.t === ev.t && p.now.body === ev.body) ?? null;
+}
+
+export function explainPass(p: PassPair): string {
+  const b = bodyName(p.planned.body);
+  if (!p.now || !p.off) return `The flight as planned passes ${b} here. As things stand now it does not come by ${b} around that time.`;
+  return p.off.onPlan ? `The flight as planned passes ${b} here, and it is on target.`
+    : `The flight as planned passes ${b} here. As things stand now it passes ${roughDistance(p.off.apart)} from this point.`;
+}
+
+/** The numbers of a pass and how they are said (readouts.ts). */
+export const PASS_NUMBERS = {
+  alt: (p: Pass) => passHeight(p),
+  side: (p: Pass) => (p.theta === null ? null : fmtAngle(p.theta, 1)),
+  time: (p: Pass) => passTime(p.t),
+  vinf: (p: Pass) => (p.vinf === null ? null : fmtSpeed(p.vinf)),
+} as const;

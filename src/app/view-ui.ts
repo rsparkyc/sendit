@@ -60,6 +60,12 @@ export class ViewOptions {
       s.brightAll = bright.checked;
       commit();
     };
+    const planned = el('input', { type: 'checkbox', id: 'show-profile' });
+    planned.checked = s.showProfile;
+    planned.onchange = () => {
+      s.showProfile = planned.checked;
+      commit();
+    };
     // Nodes.
     const nodes = el('input', { type: 'checkbox', id: 'show-plane-nodes' });
     nodes.checked = s.showNodes;
@@ -143,7 +149,8 @@ export class ViewOptions {
     const row = (text: string, c: HTMLElement) => el('label', { className: 'frow' }, el('span', { textContent: text }), c);
     this.folds = {
       units: keptFold('map-units', 'Distances and times', true, row('Distances', dist), row('Times', tm)),
-      path: keptFold('map-path', 'Flight path', false, row('After last burn', span), this.drawn.root, this.spanNote, check(bright, 'Every revolution bright (else only the one at the cursor)')),
+      path: keptFold('map-path', 'Flight path', false, row('After last burn', span), this.drawn.root, this.spanNote, check(bright, 'Every revolution bright (else only the one at the cursor)'),
+        check(planned, 'The flight as planned (gray), beside the one expected now', 'Where the flight would go had every burn gone exactly as commanded. It is kept in the Transfer window, under Correct course.')),
       points: keptFold('map-points', 'Nodes and Lagrange points', false, check(nodes, 'Mark ascending and descending nodes'), el('label', { className: 'frow' }, this.planeName, plane), this.planeNote, this.nodeSummary, row('Lagrange', lag)),
       geometry: keptFold('map-geometry', 'Axes and planes', false, row('Body', ob),
         chk('show-axis', 'showAxis', 'Rotation axis (red north, blue south)'),
@@ -285,7 +292,7 @@ export class ViewOptions {
     this.drawn.root.hidden = v.span !== 'time';
     this.drawn.setValue(v.spanDays * DAY);
     foldNote(this.folds.units, `${v.distances === 'alt' ? 'Altitude' : 'Radius'}, ${{ met: 'T+', utc: 'UTC', tdb: 'TDB' }[v.timeMode]}`);
-    foldNote(this.folds.path, { auto: 'Auto', rev1: '1 revolution', rev3: '3 revolutions', time: `${+v.spanDays.toFixed(2)} d`, all: 'Everything' }[v.span] + (v.brightAll ? ', all bright' : ''));
+    foldNote(this.folds.path, { auto: 'Auto', rev1: '1 revolution', rev3: '3 revolutions', time: `${+v.spanDays.toFixed(2)} d`, all: 'Everything' }[v.span] + (v.brightAll ? ', all bright' : '') + (v.showProfile ? ', as planned too' : ''));
     foldNote(this.folds.points, [v.showNodes ? 'AN / DN' : 'No AN / DN', v.lagrange === 'off' ? '' : 'L1–L5'].filter(Boolean).join(', '));
     foldNote(this.folds.geometry, [v.showAxis && 'axis', v.showEquator && 'equator', v.showTargetPlane && 'node plane'].filter(Boolean).join(', ') || 'None drawn');
   }

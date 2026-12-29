@@ -12,6 +12,9 @@
  *               lighter blue. Far revolutions are faint in the same color, flown ones less so. No
  *               hue is used by a stage, so the trajectory never reads as a burn
  *               (launch sites are green too but drawn as squares, never lines).
+ *               The flight as planned, where the present one has left it: a thin gray
+ *               line under all of them, its passes gray rings (profile-map.ts); gray is
+ *               for what the craft is not on.
  *               While a gizmo handle is held, a faint gray line: the orbit after the burn as it was at the grab.
  *  Burns        thick line (4.5 px, three times the coast) in the color of the
  *               stage that flies it; its node, ignition and cutoff markers carry
@@ -68,6 +71,8 @@ export const MAP = {
   lagrange: '#ffb070',
   /** The orbit as it was when a gizmo handle was grabbed, during the drag. */
   ghost: 0xc4cedf,
+  /** The flight as planned (profile.ts), and what joins its passes to the ones expected now. */
+  profile: 0xe3dccb,
   /** The error band around the planned trajectory (lines and fill). */
   band: 0x6aaeff,
 } as const;

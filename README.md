@@ -545,7 +545,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   from the same list. They read what the Orbit panel and the replay have already worked out. Add a feature's
   numbers here, not as a panel.
 - **Map colors and shapes** (`palette.ts`, with a legend next to the timeline): trajectory
-  green up to now, purple ahead with no further burns, blue as planned from the
+  green up to now, purple ahead with no further burns, thin gray where the flight as planned goes, blue as planned from the
   first burn ahead on, inside a lighter blue error band, and a purple one around the coast while a burn is being tracked (see "What is ahead of now"); burns drawn thick in the color of the
   stage that flies them (S1 a muted taupe, as a launch spends it before the flight begins; S2 yellow, S3 periwinkle, S4 white, spacecraft orange) with
   the stage tag written on node and ignition / cutoff markers ("B1 · S2 end") and on timeline
@@ -651,6 +651,25 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     accurately (under 2σ of its cutoff error), or it would hardly help yet because tracking does not know enough. Only the last can
     be added anyway.
   - A planned burn between now and the pass (a chain's burn after a flyby) is aimed again instead of adding another.
+- **The flight as planned** (`profile.ts`, #351): what the burns would have produced had each gone exactly as commanded, to hold
+  the flight against that is expected now, and to correct toward.
+  - *What is kept* is the commanded plan, without seeds or clock, so no error past or to come is in it. "Use this chain" keeps
+    it when every leg is in the plan; the player can keep the plan as it stands at any time, or forget it (Correct course, "The flight as
+    planned"). Kept under way, the burns flown are in it with what tracking knew of them then. Firing burns, corrections and edits
+    leave it alone. It lives beside the plan like the aims (`profile` in storage, `&r=` in a link: a few characters while the
+    plan still has its burns), and is never part of its encoding, its replay or a submission.
+  - *A flight under way without one* (an older link) gets it from the plan's burns flown as commanded, if that goes by the passes its aims
+    name (`meetsAims`). If it does not, burns have been added or changed since, and Correct course says that it can't be worked out.
+  - *Flown* once in a worker of its own (`profile-keeper.ts`, `profile-worker.ts`, `profile-flight.ts`), which ends with it; the path
+    sent to the page has 8,000 points at most.
+  - *On the map* (`profile-map.ts`; Map window, "Flight path" has the switch): a thin gray line under the flight's own, a ring at
+    each planned pass ahead, and a thin line from it to the pass expected now, whose label says how far off plan it is. The next pass, the one
+    picked and those of the body in view are named. Each pass is placed relative to its body at its own time, so being late does not
+    look like missing. A click on a ring gives the numbers and leads to Correct course for that pass.
+  - *The numbers* are readouts (group "Planned pass"): height, side, time and incoming speed, planned and now. On plan means as good as a
+    correction would make it: the height within 5 % or 10 km (`flownTolerance`), and the side as closely.
+  - *The aims stay the targets* of Correct course; a planned pass without an aim noted is offered as one. The burns after a corrected pass
+    are not worked out again: the list of passes shows which are off plan then.
 - **Planner** (`planner-ui.ts`, a window over the map; the map, its gizmo, the clock and
   the keyboard shortcuts keep working around it, and Escape in it closes it):
   porkchop heatmap (viridis, contours, Type I/II boundary, real-date axes), launch opportunities into a plane containing the

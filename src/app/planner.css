@@ -351,3 +351,12 @@
 
 /* Correct course (course-ui.ts): a short form, not stretched across a wide window. */
 .pl-course .pl-scroll > * { max-width: 40rem; }
+
+/* The flight as planned against the one expected now (profile-ui.ts): one pass, also in the popup of its mark on the map, and all. */
+.pass-now { display: grid; gap: var(--sp-1); }
+.pass-now .pl-table :is(th, td) { white-space: nowrap; }
+.pass-off { font-size: var(--fs-text); color: var(--text); }
+.pass-off.off { color: var(--warn); }
+.pl-passes { max-height: 16rem; overflow-y: auto; }
+.pl-passes tr.past { opacity: 0.6; }
+.pl-planned .pl-row { margin-top: var(--sp-2); }
