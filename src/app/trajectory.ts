@@ -63,7 +63,43 @@ function coasts(tr: Trajectory, i: number): boolean {
   return off <= 0.09 * change + 1e-4;
 }
 
-const z = new Float64Array(8), q = new Float64Array(8), c = new Float64Array(8);
+/** The polynomial last used: a line is made smooth by several points in each stretch. `z`: the samples' times from sample i, each twice; `c`: per axis its divided differences. */
+const poly = { data: null as Float64Array | null, mass: undefined as Float64Array | undefined, join: undefined as number | undefined, i: -1, n: 0, z: new Float64Array(8), c: new Float64Array(24) };
+const q = new Float64Array(8);
+
+/** Make `poly` that of stretch i, `h` long: through the two samples on each side in a coast, else the nearest. */
+function fit(tr: Trajectory, i: number, h: number): void {
+  const d = tr.data, a = i * SAMPLE_STRIDE, { z, c } = poly;
+  // The samples from `from` on, `m` of them.
+  let from = i, m = 2;
+  if (coasts(tr, i)) {
+    const near = (j: number): boolean => {
+      const w = (d[(j + 1) * SAMPLE_STRIDE] - d[j * SAMPLE_STRIDE]) / h;
+      return w >= NEAR && w <= 1 / NEAR;
+    };
+    if (coasts(tr, i + 1) && near(i + 1)) m++;
+    if (coasts(tr, i - 1) && near(i - 1)) {
+      from--;
+      m++;
+    }
+  }
+  const n = 2 * m;
+  for (let j = 0; j < n; j++) z[j] = d[(from + (j >> 1)) * SAMPLE_STRIDE] - d[a];
+  for (let k = 1; k <= 3; k++) {
+    const o = 8 * (k - 1);
+    for (let j = 0; j < n; j++) q[j] = d[(from + (j >> 1)) * SAMPLE_STRIDE + k] - d[a + k];
+    c[o] = q[0];
+    for (let l = 1; l < n; l++) {
+      for (let j = 0; j < n - l; j++) q[j] = z[j + l] === z[j] ? d[(from + (j >> 1)) * SAMPLE_STRIDE + 3 + k] : (q[j + 1] - q[j]) / (z[j + l] - z[j]);
+      c[o + l] = q[0];
+    }
+  }
+  poly.data = d;
+  poly.mass = tr.mass;
+  poly.join = tr.join;
+  poly.i = i;
+  poly.n = n;
+}
 
 /**
  * State at t: the polynomial through the positions and velocities of the samples about it, and its derivative. In a coast those are
@@ -83,36 +119,17 @@ export function stateAt(tr: Trajectory, t: number, out: Float64Array): boolean {
     for (let k = 0; k < 6; k++) out[k] = d[o + 1 + k];
     return true;
   }
-  // The samples from `from` on, `m` of them.
-  let from = i, m = 2;
-  if (coasts(tr, i)) {
-    const near = (j: number): boolean => {
-      const w = (d[(j + 1) * SAMPLE_STRIDE] - d[j * SAMPLE_STRIDE]) / h;
-      return w >= NEAR && w <= 1 / NEAR;
-    };
-    if (coasts(tr, i + 1) && near(i + 1)) m++;
-    if (coasts(tr, i - 1) && near(i - 1)) {
-      from--;
-      m++;
-    }
-  }
-  // Newton's divided differences, each sample twice, about sample i.
-  const n = 2 * m, x = t - d[a];
-  for (let j = 0; j < n; j++) z[j] = d[(from + (j >> 1)) * SAMPLE_STRIDE] - d[a];
-  for (let k = 1; k <= 3; k++) {
-    for (let j = 0; j < n; j++) q[j] = d[(from + (j >> 1)) * SAMPLE_STRIDE + k] - d[a + k];
-    c[0] = q[0];
-    for (let l = 1; l < n; l++) {
-      for (let j = 0; j < n - l; j++) q[j] = z[j + l] === z[j] ? d[(from + (j >> 1)) * SAMPLE_STRIDE + 3 + k] : (q[j + 1] - q[j]) / (z[j + l] - z[j]);
-      c[l] = q[0];
-    }
-    let p = c[n - 1], v = 0;
+  if (poly.data !== d || poly.i !== i || poly.mass !== tr.mass || poly.join !== tr.join) fit(tr, i, h);
+  const { n, z, c } = poly, x = t - d[a];
+  for (let k = 0; k < 3; k++) {
+    const o = 8 * k;
+    let p = c[o + n - 1], v = 0;
     for (let j = n - 2; j >= 0; j--) {
       v = v * (x - z[j]) + p;
-      p = p * (x - z[j]) + c[j];
+      p = p * (x - z[j]) + c[o + j];
     }
-    out[k - 1] = d[a + k] + p;
-    out[k + 2] = v;
+    out[k] = d[a + 1 + k] + p;
+    out[k + 3] = v;
   }
   return true;
 }

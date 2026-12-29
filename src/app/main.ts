@@ -2072,8 +2072,8 @@ function craftGlow(path: FramePath): LineGlow | null {
     }
   });
   const ts = [...at].sort((a, b) => a - b).map((v) => times[v]);
-  const body = ts.map((t) => bodyIndex(dominantBody(t - r.plan.epoch)));
-  craftParts = glowParts({ t: ts, period: ts.map(periodAt), body }, end);
+  const orbits = ts.map(orbitAt);
+  craftParts = glowParts({ t: ts, period: orbits.map((x) => x.period), body: orbits.map((x) => x.body) }, end);
   return trajectoryGlow(times, craftParts);
 }
 
@@ -2491,18 +2491,19 @@ function updateDrawn(): void {
 }
 /** Orbital period about the dominant body at absolute time t; NaN if unbound. */
 function periodAt(t: number): number {
+  return orbitAt(t).period;
+}
+/** The dominant body (index) at t, and the period about it (NaN when unbound or not known): asks for all the bodies once. */
+function orbitAt(t: number): { body: number; period: number } {
   const r = bestEstimate(store.get());
-  const st = new Float64Array(6);
-  const bp = new Float64Array(3 * n);
-  const bv = new Float64Array(3 * n);
-  if (!r || !trajectory || !stateAt(trajectory, t, st) || !eph.evaluate(t, bp, bv)) return NaN;
-  const di = bodyIndex(dominantBody(t - r.plan.epoch));
-  if (di < 0) return NaN;
-  const d = Math.hypot(st[0] - bp[3 * di], st[1] - bp[3 * di + 1], st[2] - bp[3 * di + 2]);
-  const v2 = (st[3] - bv[3 * di]) ** 2 + (st[4] - bv[3 * di + 1]) ** 2 + (st[5] - bv[3 * di + 2]) ** 2;
-  const mu = BODIES[di].gm;
+  const body = r ? bodyIndex(dominantBody(t - r.plan.epoch)) : -1;
+  const bp = new Float64Array(3), bv = new Float64Array(3), st = tmpState;
+  if (body < 0 || !trajectory || !stateAt(trajectory, t, st) || !eph.evaluateBodies(t, [body], bp, bv)) return { body, period: NaN };
+  const d = Math.hypot(st[0] - bp[0], st[1] - bp[1], st[2] - bp[2]);
+  const v2 = (st[3] - bv[0]) ** 2 + (st[4] - bv[1]) ** 2 + (st[5] - bv[2]) ** 2;
+  const mu = BODIES[body].gm;
   const inv = 2 / d - v2 / mu;
-  return inv > 0 ? 2 * Math.PI * Math.sqrt((1 / inv) ** 3 / mu) : NaN;
+  return { body, period: inv > 0 ? 2 * Math.PI * Math.sqrt((1 / inv) ** 3 / mu) : NaN };
 }
 
 // ---------------------------------------------------------------------------

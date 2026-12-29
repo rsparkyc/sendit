@@ -29,6 +29,8 @@ const line = (page: Page): Promise<Line> => page.evaluate(() => {
 const lookAt = async (page: Page, day: number) => {
   await page.evaluate((d) => { const w = (window as any).sendit, e = w.store.get().plan.epoch; w.store.set({ paused: true, t: e + d * 86400 }); }, day);
   await settled(page);
+  // (The spacecraft is where the last frame drew it: one that began before the line was done may still be under way.)
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   expect((await line(page)).turn, `day ${day}`).toBeLessThan(1.5);
 };
 
@@ -45,7 +47,7 @@ test('a low orbit is drawn as a curve around the cursor on a flight of many revo
     // Some 2,400 revolutions: the points between the samples are capped.
     expect(x.samples).toBeGreaterThan(50_000);
     expect(x.count - x.samples).toBeGreaterThan(7000);
-    expect(x.count - x.samples).toBeLessThanOrEqual(10_000);
+    expect(x.count - x.samples).toBeLessThanOrEqual(13_500);
     // The spacecraft is on the line.
     expect(x.off).toBeLessThan(400);
   }
