@@ -18,8 +18,10 @@ export { findBody, minFlybyAltitude, parkingAltitude, type PlanningBody } from '
 export { memberOf, rootOf, systemOf, systemsOf, type Scale, type System, type SystemMember } from '../planning/system';
 export { propagate, setPropagator, type Propagator, type PlanningPropagateOptions } from '../planning/propagator';
 export { keplerPropagate } from '../planning/kepler';
-export { captures, EFFORTS, hillRadius, realCoaster, searchMoonCapture, type CaptureStart, type MoonCapture, type MoonCaptureInput, type MoonCaptureResult } from '../planning/moon-capture';
+export { captures, EFFORTS, startsOf, type CaptureStart as MoonStart } from '../planning/moon-capture';
+export { passPicture, reachOf, resonanceOf, type PassChoice, type PassRefusal } from '../planning/moon-choice';
+export { hillRadius, realCoaster, searchMoonCapture, type CaptureStart, type MoonCapture, type MoonCaptureInput, type MoonCaptureResult } from '../planning/moon-capture';
 export { lastBurn, realLeg } from '../planning/moon-real';
-export { approachPass, moonSystem, overEscape, relativeState, type ApproachPass, type Moon, type MoonSystem } from '../planning/moon-system';
+export { approachPass, insertionDv, moonSystem, overEscape, relativeState, type ApproachPass, type Moon, type MoonSystem } from '../planning/moon-system';
 export { closeWithKick, coast, conicOf, hyperbola, meanAt, patched, TourSearch, wayAtTop, type Arrival, type Tour, type TourLeg, type TourSettings } from '../planning/moon-tour';
-export type { MoonGoal } from '../planning/moon-value';
+export { GoalValue, NEVER, type MoonGoal } from '../planning/moon-value';

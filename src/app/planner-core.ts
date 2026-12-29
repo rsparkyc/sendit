@@ -35,7 +35,7 @@ import { BAND_SIGMAS, aimDistance, aimPoint, cross3, passOdds, passState, periap
 import { leastNorm, jacobian, minNormStep, newton3, norm3, pseudoInverse, tryF, type LeastNorm } from './newton';
 import { flybyAltitude } from './chain-apply';
 import { burnAt, solveLeg, type LegBurn, type LegGoal, type LegSolution } from './leg-solver';
-import { moonJobs } from './moon-job';
+import { moonJobs, moonMemory } from './moon-job';
 import { KNOWN, openVariance } from './tracking';
 import type { CorrectionOption, FromPlanner, LegOption, StageReport, ToPlanner } from './protocol';
 import { sandboxSpheres } from './core-ascent';
@@ -1272,6 +1272,7 @@ function addChunks(chunks: readonly { k: number; coeffs: Float64Array }[]): void
 
 // -- Capture with the help of moons ------------------------------------------
 
+const moonKept = moonMemory();
 /** One at a time, with an answer to 'cancel' between its steps. */
 async function moonJob(id: number, run: (jobs: ReturnType<typeof moonJobs>) => Promise<void>): Promise<void> {
   const ac = new AbortController();
@@ -1281,13 +1282,14 @@ async function moonJob(id: number, run: (jobs: ReturnType<typeof moonJobs>) => P
       stateBefore, replay, post, now: () => performance.now(),
       pause: async () => { await yieldNow(); ac.signal.throwIfAborted(); },
       capture: async (job) => { let a: Extract<FromPlanner, { type: 'capture' }> | null = null; await capture({ ...job, id }, (q) => { a = q; }, true); return a!; },
-    }));
+    }, moonKept));
   } finally {
     aborts.delete(id);
   }
 }
 const moonSearch = (m: Extract<ToPlanner, { type: 'moon-search' }>) => moonJob(m.id, (j) => j.search(m));
+const moonNext = (m: Extract<ToPlanner, { type: 'moon-next' }>) => moonJob(m.id, async (j) => j.next(m));
 const moonFly = (m: Extract<ToPlanner, { type: 'moon-fly' }>) => moonJob(m.id, (j) => j.fly(m));
 
-  return { moonSearch, moonFly, addChunks, porkchop, departure, correct, correction, leg, split, chain, routes, capture, setTracking, aborts };
+  return { moonSearch, moonNext, moonFly, addChunks, porkchop, departure, correct, correction, leg, split, chain, routes, capture, setTracking, aborts };
 }
