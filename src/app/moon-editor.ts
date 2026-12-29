@@ -160,6 +160,7 @@ export class MoonEditor {
   private readonly widerBtn = button('Look wider', () => void this.find(true));
   private readonly flyBtn = button('Fly this tour', () => void this.fly(), 'primary');
   private readonly handBtn = button('Build by hand', () => void this.build(null));
+  private readonly backBtn = button('Take back the last pass', () => { const t = this.hand?.tour; if (t) void this.build(cutTour(t, t.stops.length - 2)); });
   private readonly restBtn = button('Find the rest', () => void this.findRest(), 'primary');
   private readonly flyHandBtn = button('Fly these passes', () => void this.fly());
   private readonly changeBtn = button('Change this tour', () => this.change());
@@ -199,7 +200,7 @@ export class MoonEditor {
         el('div', { className: 'hint', textContent: 'On the map every orbit about the planet is a point: how close it comes to the planet across, how far out it goes up. All orbits on one of a moon’s lines meet that moon at the same v∞, so a pass moves the ship along such a line, and where two moons’ lines cross it can change from one moon to the other.' }),
         el('div', { className: 'hint', textContent: 'By hand: each large dot on the map is a pass that can come next. Click one, then the next, and have the rest found whenever you like. How high a pass is follows from where the ship goes after it, so it is known once the next one is picked.' }),
         el('div', { className: 'hint', textContent: 'Finding a tour takes up to a minute; it takes the moons where they really are, and the ship on ellipses between them. Flying it takes two to six minutes: every pass is aimed and flown in the full simulation, and where a pass turns out not to lead on, another way or another tour is tried, so the list can change and get shorter. The last orbit is flown on for a year to see that it lasts. No burn goes exactly as planned: small corrections come on top as you fly.' })),
-    ], [this.out, this.sum, el('div', { className: 'pl-row' }, this.flyBtn, this.restBtn, this.flyHandBtn, this.changeBtn, this.findBtn, this.widerBtn, this.handBtn)]);
+    ], [this.out, this.sum, el('div', { className: 'pl-row' }, this.flyBtn, this.restBtn, this.backBtn, this.flyHandBtn, this.changeBtn, this.findBtn, this.widerBtn, this.handBtn)]);
     this.picker.append(this.pickerSaid, this.options.root);
     const body = this.root.firstElementChild!;
     // Beside the map there is room for all of what was found; in a narrower window it comes after the goal.
@@ -686,8 +687,8 @@ export class MoonEditor {
     this.handBtn.disabled = busy || loading || !s;
     this.handBtn.hidden = !!hand && !hand.tour;
     this.handBtn.textContent = hand ? 'Start over' : 'Build by hand';
-    this.restBtn.hidden = this.flyHandBtn.hidden = !hand?.tour;
-    this.restBtn.disabled = busy || loading;
+    this.restBtn.hidden = this.backBtn.hidden = this.flyHandBtn.hidden = !hand?.tour;
+    this.restBtn.disabled = this.backBtn.disabled = busy || loading;
     this.flyHandBtn.disabled = busy || loading || !this.from;
     this.flyHandBtn.title = this.from ? 'Put burns for these passes in the plan and stop after the last (some minutes)' : 'Fly the chain first: find the rest, then “Fly the chain and a tour”';
     this.changeBtn.hidden = !flown;
@@ -720,7 +721,8 @@ export class MoonEditor {
     if (!h) return;
     const refused = h.refused.map((q) => `<div class="pl-warn">${q.stop + 1}. ${esc(refusalText(q, q.moon))}</div>`).join('');
     const last = h.tour?.stops.at(-1);
-    const what = h.loading ? (h.tour ? 'Looking for the passes that can come next…' : 'Working out the ways to begin: some seconds…') : h.said || (last ? `After ${nameOf(last.body)}: click where to go next, here or on the map.` : 'Click the first moon to pass after the capture, here or on the map.');
+    const over = !!last && !h.loading && !h.options.some((o) => !o.deadEnd);
+    const what = over && h.options.length ? `After ${nameOf(last.body)} there are only dead ends: take back the last pass and choose another, or stop here.` : over && h.said && h.said !== 'Canceled.' ? `${h.said} Take back the last pass and choose another, or stop here.` : h.loading ? (h.tour ? 'Looking for the passes that can come next…' : 'Working out the ways to begin: some seconds…') : h.said || (last ? `After ${nameOf(last.body)}: click where to go next, here or on the map.` : 'Click the first moon to pass after the capture, here or on the map.');
     this.pickerSaid.innerHTML = `${refused}<div>${esc(what)}</div>`;
     this.options.root.hidden = !h.options.length;
     this.options.show(h.options, this.selected === null ? h.aimed : -1, h.loading || this.working !== null, !h.tour);
