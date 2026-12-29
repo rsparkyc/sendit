@@ -103,6 +103,19 @@ describe.skipIf(!engine)('a tour of moons picked by hand and flown', () => {
     }
   }, 120_000);
 
+  it('just captures: past the first moon at a safe height, and up at the top, so that it lasts', async () => {
+    await run.moonSearch({ type: 'moon-search', id: 8, plan, ask: { ...ask, goal: { kind: 'capture' } } });
+    const { ask: from, tours } = answer('moon-search') as MoonSearchAnswer;
+    await run.moonFly({ type: 'moon-fly', id: 9, plan, missionId: 'sandbox', ask: from, capture: tours[0].capture });
+    const f = answer('moon-fly');
+    expect({ ok: f.ok, reached: f.reached, hits: f.hits, message: f.message }).toMatchObject({ ok: true, reached: 'goal', hits: null });
+    expect(f.lasts).toMatchObject({ ok: true, days: 365 });
+    expect(f.stops[1].altitude).toBeGreaterThan(35e3);
+    expect(f.totals.all).toBeLessThan(900);
+    const r = engine!.replayFull({ ...f.plan, duration: from.t - f.plan.epoch + 400 * DAY }, 'sandbox', missionById('sandbox')!.def, 1).result;
+    expect(r.outcome).toBe('completed');
+  }, 120_000);
+
   it('says so when the arrival is aimed too far off', async () => {
     const { start } = plan;
     if (start.kind !== 'state') throw new Error('the plan starts from a state');
