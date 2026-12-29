@@ -11,7 +11,7 @@ import { keptFold } from './folds';
 import { burnsIgnited, nowT } from './flight';
 import { isHistorical } from './missions';
 import { asItStands, commanded, type Profile } from './profile';
-import { bodyName, offText, passPairs, passShown, passHeight, passTime } from './profile-view';
+import { bodyName, offText, passPairs, passShown, passHeight, passTime, type PassPair } from './profile-view';
 import { button, foldNote } from './planner-widgets';
 import { readout, type ReadoutSource } from './readouts';
 import type { AppState, Store } from './store';
@@ -47,6 +47,18 @@ export function whyNone(s: AppState): string {
   }
 }
 
+/**
+ * With the next pass on plan and later ones not: why, and what to do about it. The burns after a corrected pass were worked out for
+ * the flight as planned, and what a correction leaves over grows at every flyby.
+ */
+export function restText(pairs: readonly PassPair[], now: number): string | null {
+  const ahead = pairs.filter((p) => p.planned.t > now);
+  const later = ahead.find((p) => !p.off?.onPlan);
+  if (!later || later === ahead[0]) return null;
+  const before = bodyName(ahead[ahead.indexOf(later) - 1].planned.body), body = bodyName(later.planned.body);
+  return `The burns after ${before} were worked out for the flight as planned, so what comes after it is off for now. Fly past ${before} first, then correct for ${body}: that aims the next burn again.`;
+}
+
 export class PlannedPasses {
   readonly root: HTMLDetailsElement;
   private readonly body = el('div');
@@ -75,8 +87,10 @@ export class PlannedPasses {
       return el('tr', { className: past ? 'past' : '' }, el('td', {}, go), el('td', { textContent: `${passHeight(p.planned)}, ${passTime(p.planned.t)}` }), el('td', { textContent: p.off?.onPlan || past ? offText(p) : `${p.now ? `${passHeight(p.now)}, ` : ''}${offText(p)}` }));
     });
     const kids: HTMLElement[] = [];
-    if (rows.length) kids.push(el('div', { className: 'pl-passes' }, el('table', { className: 'pl-table' }, el('thead', {}, el('tr', {}, el('th', { textContent: 'Pass' }), el('th', { textContent: 'Planned' }), el('th', { textContent: 'Now' }))), el('tbody', {}, ...rows))));
+    if (rows.length) kids.push(el('div', { className: 'pl-planlist' }, el('table', { className: 'pl-table' }, el('thead', {}, el('tr', {}, el('th', { textContent: 'Pass' }), el('th', { textContent: 'Planned' }), el('th', { textContent: 'Now' }))), el('tbody', {}, ...rows))));
     else kids.push(el('div', { className: 'hint', textContent: s.planned ? 'The flight as planned passes no body.' : whyNone(s) }));
+    const rest = restText(pairs, now);
+    if (rest) kids.push(el('div', { className: 'hint pl-rest', textContent: rest }));
     const keep = button('Keep this plan as the one to compare with', () => void this.keep(), 'small pl-keep');
     keep.title = 'From here on the flight is held against the plan as it stands now, its burns ahead exactly as commanded';
     keep.disabled = isHistorical(s.missionId) || !s.plan.burns.length;

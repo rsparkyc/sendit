@@ -146,6 +146,9 @@ export interface Pass {
   at: Vec3;
 }
 
+/** Farther than this at closest (m) it does not come by (as ahead.ts has it). */
+const COMES_BY = 2e9;
+
 const CLOSEST: readonly string[] = ['periapsis', 'impact', 'atmosphere-entry'];
 
 export function passOf(e: TrajectoryEvent): Pass {
@@ -164,13 +167,13 @@ const MAX_PASSES = 100;
  */
 export function passesOf(events: readonly TrajectoryEvent[]): Pass[] {
   const out: Pass[] = [];
-  /** Bodies come to since the start; and those with their orbit's first closest approach already in the list. */
+  /** Bodies whose sphere it has come into and is in; and those with their orbit's first closest approach already in the list. */
   const come = new Set<string>(), settled = new Set<string>();
   let last = '';
   for (const e of events) {
     if (e.kind === 'enter') { come.add(e.body); settled.delete(e.body); }
     // Out of a moon's sphere and back at the planet it started from.
-    else if (e.kind === 'exit' && come.has(e.body)) last = e.body;
+    else if (e.kind === 'exit' && come.delete(e.body)) last = e.body;
     if (e.body === 'sun' || !CLOSEST.includes(e.kind)) continue;
     const back = !come.has(e.body) && last !== '' && BODIES.find((b) => b.id === last)?.parentId === e.body;
     if (!come.has(e.body) && !back) continue;
@@ -204,7 +207,7 @@ export function passFor(passes: readonly Pass[], a: { body: string; t: number },
  */
 export function expectedPasses(planned: readonly Pass[], events: readonly TrajectoryEvent[]): (Pass | null)[] {
   const near = new Map<string, TrajectoryEvent[]>();
-  for (const e of events) if (CLOSEST.includes(e.kind)) near.set(e.body, [...(near.get(e.body) ?? []), e]);
+  for (const e of events) if (CLOSEST.includes(e.kind) && e.distance < COMES_BY) near.set(e.body, [...(near.get(e.body) ?? []), e]);
   return planned.map((p, i) => {
     let best: TrajectoryEvent | null = null;
     for (const e of near.get(p.body) ?? []) if (!best || Math.abs(e.t - p.t) < Math.abs(best.t - p.t)) best = e;

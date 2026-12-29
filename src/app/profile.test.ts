@@ -57,7 +57,7 @@ describe('the flight as planned beside the plan', () => {
 });
 
 const ev = (kind: TrajectoryEvent['kind'], body: string, t: number, rel = [2e7, 0, 0, 0, 1.2e4, 0]): TrajectoryEvent => ({ kind, body, t, distance: 2e7, altitude: 2e7 - 6.05e6, speed: 1.2e4, rel, mass: 1 });
-const slow = [2e7, 0, 0, 0, 3e3, 0];
+const slow = [2e7, 0, 0, 0, 1e3, 0];
 
 describe('passes', () => {
   it('are of bodies come to: not of the orbit it starts in, and once of one it stays in', () => {

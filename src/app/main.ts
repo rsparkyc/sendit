@@ -2995,11 +2995,11 @@ function eventPlacer(frame: FrameSpec): (x: ListedEvent) => Marker | null {
     const pos = place(x.ev.t);
     if (!pos) return null;
     const sel = s.selectedEvent === x.index;
-    const text = `${eventMarker(x, bodyName)}${bestEstimate(s)?.preview === null && (x.role === 'closest' || x.ev.kind === 'periapsis') ? spreadText(spreadOf(s.spread, x.ev), x.ev.altitude) : ''}`;
+    const range = bestEstimate(s)?.preview === null && (x.role === 'closest' || x.ev.kind === 'periapsis') ? spreadText(spreadOf(s.spread, x.ev), x.ev.altitude) : '';
     const plan = pairOf(pairsShown(), x.ev);
     return {
       key: `ev:${x.index}`,
-      text: plan ? nowLabel(text, plan) : text,
+      text: plan && !x.failure ? nowLabel(plan, range) : `${eventMarker(x, bodyName)}${range}`,
       cls: `marker ev ${x.failure ? 'failure' : ''} ${x.role} ${sel ? 'selected' : ''}${old(x.ev.t) ? ' old' : ''}`,
       pos,
       priority: x.failure ? 900 : sel ? 800 : x.role === 'closest' ? 20 : 12,

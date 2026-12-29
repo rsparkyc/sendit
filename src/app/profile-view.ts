@@ -55,14 +55,14 @@ export function offText(p: PassPair): string {
 }
 
 /** The mark of the planned pass on the map. */
-export const plannedLabel = (p: Pass): string => `Planned: ${passHeight(p)}, ${passTime(p.t)}`;
+export const plannedLabel = (p: Pass): string => `Planned ${bodyName(p.body)} pass: ${passHeight(p)}, ${passTime(p.t)}`;
 
-/** The label of the expected pass, which stands beside it. */
-export const nowLabel = (text: string, p: PassPair): string => `Now: ${text.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())} · ${offText(p)}`;
+/** The label of the expected pass; `range`: the ± on its height (tracking-view.ts spreadText). */
+export const nowLabel = (p: PassPair & { now: Pass }, range: string): string => `${bodyName(p.now.body)} pass now: ${passHeight(p.now)}${range} · ${offText(p)}`;
 
 /** What the event `ev` of the flight is expected in place of; null: nothing planned. */
-export function pairOf(pairs: readonly PassPair[], ev: TrajectoryEvent): PassPair | null {
-  return pairs.find((p) => p.now && p.now.t === ev.t && p.now.body === ev.body) ?? null;
+export function pairOf(pairs: readonly PassPair[], ev: TrajectoryEvent): (PassPair & { now: Pass }) | null {
+  return pairs.find((p): p is PassPair & { now: Pass } => !!p.now && p.now.t === ev.t && p.now.body === ev.body) ?? null;
 }
 
 export function explainPass(p: PassPair): string {

@@ -45,7 +45,7 @@ export class ProfileMap implements SceneLayer {
   private ties: Pieces = new Pieces(this.group, this.tie);
   private key: readonly unknown[] = [];
   private markKey: readonly unknown[] = [];
-  private job: { job: SlicedJob<FramePath>; points: number } | null = null;
+  private job: { job: SlicedJob<FramePath>; from: number; to: number } | null = null;
   /** Ephemeris was missing for part of the line, or for a mark: again when more has come. */
   private lacks = false;
   private lacksMark = false;
@@ -78,7 +78,7 @@ export class ProfileMap implements SceneLayer {
       this.lacks = false;
       const x = planned.samples, n = x.length / REPLAY_SAMPLE_STRIDE, seven = new Float64Array(n * SAMPLE_STRIDE);
       for (let i = 0; i < n; i++) seven.set(x.subarray(i * REPLAY_SAMPLE_STRIDE, i * REPLAY_SAMPLE_STRIDE + SAMPLE_STRIDE), i * SAMPLE_STRIDE);
-      this.job = n > 1 ? { job: trajectoryPathJob(ctx, frame, trajectoryFrom(seven)), points: n } : null;
+      this.job = n > 1 ? { job: trajectoryPathJob(ctx, frame, trajectoryFrom(seven)), from: x[0], to: x[(n - 1) * REPLAY_SAMPLE_STRIDE] } : null;
     }
     const markKey = [...key, pairs];
     if (!same(this.markKey, markKey) || (this.lacksMark && this.coverage !== coverage)) {
@@ -90,7 +90,9 @@ export class ProfileMap implements SceneLayer {
     this.coverage = coverage;
     const path = this.job?.job.step(performance.now() + SLICE_MS);
     if (path) {
-      this.lacks = path.times.length < this.job!.points;
+      // (By time, not by count: a path may have more points than the flight has samples.)
+      const { from, to } = this.job!, n = path.times.length;
+      this.lacks = !n || path.times[0] > from || path.times[n - 1] < to;
       this.job = null;
       this.stats.points = path.times.length;
       this.path.set(anchorSegments(path.points, this.unit));

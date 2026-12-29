@@ -20,7 +20,7 @@ describe.skipIf(!engine)('the flight as planned, flown', () => {
   it('goes by every planet the link names, as high and on the side it was aimed', () => {
     expect(flown.passes.map((p) => p.body)).toEqual(['venus', 'earth', 'earth', 'mars', 'jupiter']);
     expect(meetsAims(flown.passes, aims)).toBe(true);
-    expect(flown.passes[0].altitude / 1e3).toBeCloseTo(12657, -2);
+    expect(flown.passes[0].altitude / 1e3).toBeCloseTo(12650, -2);
     for (const p of flown.passes) expect(p.vinf).toBeGreaterThan(1000);
   });
 
@@ -35,6 +35,7 @@ describe.skipIf(!engine)('the flight as planned, flown', () => {
     const { events } = engine!.replayFull(plan, 'sandbox', null, 1).result;
     const now = expectedPasses(flown.passes, events);
     expect(now[0]!.altitude).toBeGreaterThan(4e8);
+    expect(now.slice(1)).toEqual([null, null, null, null]);
     const off = passOff(flown.passes[0], now[0]!);
     expect(off.onPlan).toBe(false);
     expect(off.apart).toBeGreaterThan(4e8);
