@@ -138,3 +138,39 @@ test('a tour of moons: a search can be canceled, and a plan changed back has no 
   expect(await page.evaluate(() => (window as any).sendit.store.get().tour)).toBeNull();
   await expect(tour.getByRole('button', { name: 'Change this tour' })).toBeHidden();
 });
+
+test('a tour of moons that is flown again for less: the first one is shown, and Cancel puts it in the plan', async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await page.goto(`${BASE}/`);
+  await settled(page);
+  await page.evaluate((p) => (window as any).sendit.editor.load('sandbox', p), PLAN);
+  await settled(page);
+  await openTour(page);
+  const tour = page.locator('.pl-moons');
+  await tour.getByRole('button', { name: 'Build by hand' }).click();
+  await expect(tour.locator('.pl-next button').first()).toBeVisible({ timeout: 150_000 });
+  await tour.locator('.pl-next button:not(.dead)').first().click();
+  await idle(page);
+  // The passes are really flown. Then, as the worker does when that took too much, the flight is sent as the first one there, and the next
+  // one goes on until it is canceled. (A real such case takes four minutes.)
+  await page.evaluate(() => {
+    const planner = (window as any).sendit.planner, job = planner.moonJob.bind(planner), cancel = planner.cancelMoons.bind(planner);
+    planner.moonJob = async (ask: any, ta: number, tb: number, tell: any) => {
+      const f = await job(ask, ta, tb, tell);
+      if (ask.type !== 'moon-fly' || !f) return f;
+      return new Promise((done) => {
+        planner.cancelMoons = () => { cancel(); done(null); };
+        tell('Flying it again', 0, 1, { stops: f.stops.slice(0, 1), days: 0, dv: 0, tour: f.tour, tours: 1, finished: f });
+      });
+    };
+  });
+  await tour.getByRole('button', { name: 'Fly these passes' }).click();
+  const out = tour.locator('.pl-apply-out');
+  await expect(out).toContainText('it is being flown again', { timeout: 150_000 });
+  expect(await page.evaluate(() => (window as any).sendit.store.get().tour)).toBeNull();
+  await tour.getByRole('button', { name: 'Cancel' }).click();
+  await expect(out).toContainText('In the plan');
+  await settled(page);
+  expect(await page.evaluate(() => (window as any).sendit.store.get().tour.flown.ok)).toBe(true);
+});
