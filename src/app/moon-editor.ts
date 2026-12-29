@@ -47,6 +47,8 @@ export interface MoonHost {
   begun(): boolean;
   /** Where the plan's flight comes to a body with such moons (`body`: to this one); null: nowhere, or that is over. */
   arrival(body?: string): FoundArrival | null;
+  /** What the plan's flight runs into (its ground or its air) and when, s TDB; null: nothing, or that is not known yet. */
+  endsEarly(): { t: number; body: string } | null;
   /** When the mission's time is up, s TDB (none: Infinity). */
   deadline(): number;
   /** Jobs in a planner worker of their own, so that no other planning ends a tour being flown; null when canceled. */
@@ -256,7 +258,10 @@ export class MoonEditor {
   planChanged(plan: MissionPlan): void {
     this.stale.check(plan);
     if (!this.goal || this.working) return;
-    if (this.sync()) this.render();
+    const ends = this.kept && this.flown ? this.host.endsEarly() : null;
+    const other = ends?.t !== this.ends?.t;
+    this.ends = ends;
+    if (this.sync() || other) this.render();
     const now = this.host.arrival(this.view.central);
     // (The flight of a changed plan takes a moment: nothing found then says nothing yet.)
     if (now && (!this.chain || Math.abs(now.t - this.chain.t) <= 30 * DAY) && now.t !== this.from?.t) {
@@ -264,6 +269,8 @@ export class MoonEditor {
       this.render();
     }
   }
+
+  private ends: { t: number; body: string } | null = null;
 
   /** Follow the tour in the plan: put there, opened after a reload, edited, undone. Whether what is shown changed. */
   private sync(): boolean {
@@ -638,7 +645,7 @@ export class MoonEditor {
       if (f.ok) return put();
       const tried = f.failed.length + 1;
       say('failed', `<div class="pl-fail">${esc(this.sentence(f.message))}${tried > 1 ? ` ${tried} of the tours found were tried; this one got nearest.` : ''} The plan is as it was.</div>`);
-      if (f.plan.burns.length > plan.burns.length) this.out.append(button(f.reached === 'orbit' ? 'Put it in the plan: it ends in orbit' : 'Put what worked in the plan', () => put()));
+      if (f.plan.burns.length > plan.burns.length) this.out.append(button(f.reached === 'orbit' && f.hits === null ? 'Put it in the plan: it ends in orbit' : 'Put what worked in the plan', () => put()));
     });
   }
 
@@ -794,6 +801,10 @@ export class MoonEditor {
     const scarce = left !== null && left < Math.max(20, 0.05 * dv);
     /** Flown, and not at the goal: its numbers are for a part of the way, so they are not set beside the whole of it. */
     const short = !!flown && !flown.ok;
+    /** Flown as picked by hand, and there is more to do. */
+    const open = !!flown && flown.ok && !flown.orbit && this.goal.kind !== 'capture';
+    /** What is flown ends in the ground or the air. */
+    const falls = flown && (flown.hits ?? (this.kept ? this.ends?.body : null)) || null;
     let html = `<table class="pl-table pl-tour-sums"><tr><th></th><th>Burns</th><th>Time</th></tr>${row(short ? 'Flown before it stopped' : flown ? 'With its moons, as flown' : 'With its moons', fmtDv(dv), days(time), 'main')}`;
     html += parts.filter(([, v]) => v >= 0.05).map(([what, v]) => row(`<span class="pl-tour-part">${what}</span>`, fmtDv(v), '')).join('');
     if (flown) html += row('As searched for', fmtDv(need.dv), days((this.asFound ?? tour).days));
@@ -802,6 +813,8 @@ export class MoonEditor {
     html += '</table>';
     if (has !== null && left! < 0) html += `<div class="pl-fail">The ship has ${fmtDv(has)} and this takes ${fmtDv(dv)}: ${fmtDv(-left!)} short. Allow more time, ask for a larger orbit, or bring more propellant.</div>`;
     else if (scarce && !short) html += `<div class="pl-warn">${left! < 1 ? 'Nothing is left' : `Only ${fmtDv(left!)} is left`} for the corrections that burns need in flight: allow more time, ask for a larger orbit, or bring more propellant.</div>`;
+    if (falls && !short) html += `<div class="pl-fail">Left as it is, the ship runs into ${esc(nameOf(falls))}${this.ends ? ` on ${fmtDay(this.ends.t)}` : ''}. ${open ? 'More passes, or a burn at the highest point, can raise its lowest point: Change this tour, then go on.' : 'Change this tour, or raise its lowest point with a burn at the highest.'}</div>`;
+    else if (open) html += '<div class="pl-note">These passes are flown; the goal is not reached yet. Change this tour to go on from the last.</div>';
     if (has === null) html += '<div class="hint">What the ship has left is known once the chain is flown.</div>';
     if (flown) {
       const { orbit, lasts, instead } = flown;
@@ -820,10 +833,10 @@ export class MoonEditor {
     say(html);
     const saves = alone ? alone.dv - dv : 0;
     if (short) {
-      this.sum.innerHTML = `<b class="bad">${flown.reached === 'orbit' ? 'In orbit, but not the one asked for' : 'The goal was not reached'}</b>: ${fmtDv(dv)} in ${days(time)}, ${passesOf(flown.stops)} flown`;
+      this.sum.innerHTML = `<b class="bad">${falls ? `It ends up running into ${esc(nameOf(falls))}` : flown.reached === 'orbit' ? 'In orbit, but not the one asked for' : 'The goal was not reached'}</b>: ${fmtDv(dv)} in ${days(time)}, ${passesOf(flown.stops)} flown`;
       return;
     }
-    this.sum.innerHTML = this.working === 'find' ? 'Looking for tours: up to a minute…' : `<b>${fmtDv(dv)}</b>${flown ? ` flown (${fmtDv(need.dv)} as searched for)` : ''} in ${days(time)}${left === null ? '' : left < 0 ? `, <b class="bad">${fmtDv(-left)} short</b>` : `, <b class="${scarce ? 'warnc' : ''}">${fmtDv(left)} left</b>`}${alone && saves > 0 ? `, ${fmtDv(saves)} less than with burns alone` : ''}`;
+    this.sum.innerHTML = this.working === 'find' ? 'Looking for tours: up to a minute…' : `<b>${fmtDv(dv)}</b>${flown ? ` flown (${fmtDv(need.dv)} as searched for)` : ''} in ${days(time)}${falls ? `, <b class="bad">but it runs into ${esc(nameOf(falls))}</b>` : open ? ', <b>not at the goal yet</b>' : ''}${left === null ? '' : left < 0 ? `, <b class="bad">${fmtDv(-left)} short</b>` : `, <b class="${scarce ? 'warnc' : ''}">${fmtDv(left)} left</b>`}${alone && saves > 0 ? `, ${fmtDv(saves)} less than with burns alone` : ''}`;
   }
 
   private renderOthers(): void {

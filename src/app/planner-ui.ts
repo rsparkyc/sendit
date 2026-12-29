@@ -871,6 +871,14 @@ export class PlannerWindow {
     return a && (now === null || a.t > plan.epoch + now + 5 * DAY) ? a : null;
   }
 
+  /** For MoonEditor: when the plan's flight is over before its time, s TDB, and what it runs into; null: it is not, or that is not known yet. */
+  endsEarly(): { t: number; body: string } | null {
+    const { replay, plan } = this.store.get();
+    if (!replay || replay.preview !== null || replay.plan !== plan || replay.result.outcome === 'completed') return null;
+    const hit = replay.result.events.filter((e) => e.kind === 'impact' || e.kind === 'atmosphere-entry').at(-1);
+    return hit?.body ? { t: hit.t, body: hit.body } : null;
+  }
+
   begun(): boolean {
     return this.store.get().now !== null;
   }
