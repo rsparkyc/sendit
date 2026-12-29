@@ -14,6 +14,7 @@
  *    show the same instant in the other form on purpose.
  * It also checks that switching the mode changes them all together: the same
  * number of time-bearing texts in every mode, none left in the old form.
+ * The Burns window's list has a third form, a countdown (burn-countdown.ts): the last test.
  * Screenshots go to test-results/times/.
  */
 import { expect, test, type Page } from './test';
@@ -232,4 +233,108 @@ test('a time in a list toggles MET/UTC on click; its tooltip shows the other for
   await settled(page);
   await expect(page.locator('.scrub-met')).toContainText('UTC');
   await setMode(page, 'met');
+});
+
+test('a time in the Burns list goes T+, countdown, UTC; the countdown is the list\'s own, runs with the flight and is kept', async ({ page }) => {
+  test.setTimeout(240_000);
+  await fresh(page, 'sandbox');
+  await page.evaluate(() => {
+    const w = (window as any).sendit;
+    w.setTimeMode('met');
+    w.setSeeds(['1111111111111111', '2222222222222222']);
+    w.editor.addNode(6000, { kind: 'orbital', body: 'earth' }, [800, 0, 0]);
+    w.editor.addNode(200_000, { kind: 'orbital', body: 'earth' }, [300, 0, 0]);
+    w.store.set({ selectedNode: null });
+  });
+  await settled(page);
+  const win = await openWindow(page, 'burn');
+  await expect(win.locator('.fw-title')).toHaveText('Burns');
+  const t = win.locator('.node-row .nmet');
+  const clock = page.locator('.scrub-met');
+  const burns: { start: number; duration: number }[] = await page.evaluate(() => (window as any).sendit.store.get().plan.burns);
+  /** The countdown's text, in seconds. */
+  const seconds = async (k: number) => {
+    const m = /^in (?:(\d+)h )?(?:(\d+)m )?(\d+)s$/.exec(await t.nth(k).innerText());
+    return m ? Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3]) : NaN;
+  };
+  const fly = async (to: number) => { await page.evaluate((x) => (window as any).sendit.flyTo(x), to); await settled(page); };
+
+  // T+ → countdown → UTC → T+, every row together, the row itself left alone.
+  await expect(t.first()).toHaveText('T+01:40:00');
+  await expect(t.first()).toHaveAttribute('title', /UTC · click to count down/);
+  await t.first().click();
+  await expect(t.first()).toHaveText(/^in 1h \d\dm \d\ds$/);
+  await expect(t.nth(1)).toHaveText(/^in 2d \d\dh$/);
+  await expect(t.first()).toHaveAttribute('title', /^Time to ignition\. Burn centered on T\+01:40:00 · .* UTC · click to show times as UTC/);
+  await expect(clock).toContainText('T+');
+  expect(await page.evaluate(() => (window as any).sendit.store.get().selectedNode)).toBeNull();
+  await t.first().focus();
+  await page.keyboard.press('Enter');
+  await expect(t.first()).toHaveText(/UTC$/);
+  await expect(clock).toContainText('UTC');
+  await page.keyboard.press('Space');
+  await expect(t.first()).toHaveText('T+01:40:00');
+  await expect(clock).toContainText('T+');
+  await page.keyboard.press('Enter');
+  await expect(t.first()).toHaveText(/^in /);
+
+  // Another time display chosen elsewhere takes the list along, and ends the countdown.
+  await setMode(page, 'utc');
+  await expect(t.first()).toHaveText(/UTC$/);
+  await setMode(page, 'met');
+  await expect(t.first()).toHaveText('T+01:40:00');
+  await t.first().click();
+
+  // Not begun: from the flight's start, wherever the time cursor is.
+  const start = await page.evaluate(() => (window as any).sendit.now());
+  expect(await seconds(0)).toBe(Math.floor(burns[0].start - start));
+  await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ t: w.store.get().plan.epoch + 3000 }); });
+  expect(await seconds(0)).toBe(Math.floor(burns[0].start - start));
+
+  // Kept over a reload.
+  await page.reload();
+  await settled(page);
+  await expect(t.first()).toHaveText(/^in 1h /);
+  await expect(clock).toContainText('T+');
+
+  // It runs with the clock, and the columns stand still from hours to seconds, also in the narrowest window.
+  const fits = async (at: string) => {
+    const clipped = await win.locator('.node-row').evaluateAll((rows) => rows.flatMap((r) => [
+      ...[...r.querySelectorAll('.nmet, .ndv')].filter((e) => e.scrollWidth > e.clientWidth),
+      ...[...r.children].filter((e) => e.checkVisibility() && e.getBoundingClientRect().right > r.getBoundingClientRect().right + 0.5),
+    ].map((e) => `${e.className}: ${e.textContent}`)));
+    expect(clipped, at).toEqual([]);
+  };
+  const left = async () => (await t.nth(1).boundingBox())!;
+  await page.screenshot({ path: `${SHOTS}/countdown.png` });
+  await page.evaluate(() => { const w = (window as any).sendit.layout.windows.get('burn'); w.state.w = 300; w.win.render(); });
+  await expect.poll(async () => (await win.boundingBox())!.width).toBe(300);
+  const hours = await left();
+  await fits('hours');
+  await win.screenshot({ path: `${SHOTS}/countdown-300.png` });
+  await fly(burns[0].start - 40);
+  expect(await seconds(0)).toBe(40);
+  expect((await left()).x).toBeCloseTo(hours.x, 1);
+  expect((await left()).width).toBeCloseTo(hours.width, 1);
+  await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ warpIndex: 0 }); w.togglePlay(); });
+  await expect.poll(() => seconds(0)).toBeLessThan(38);
+  await page.evaluate(() => (window as any).sendit.store.set({ paused: true }));
+
+  // Closed or collapsed it stands still; opened again it is right.
+  await win.locator('.fw-collapse').click();
+  await fly(burns[0].start - 10);
+  await win.locator('.fw-collapse').click();
+  await expect(t.first()).toHaveText('in 10s');
+
+  await fly(burns[0].start + 1);
+  await expect(t.first()).toHaveText('burning');
+  await fly(burns[0].start + burns[0].duration + 1000);
+  await expect(t.first()).toHaveText('flown');
+  await expect(t.nth(1)).toHaveText(/^in 2d /);
+  await fits('flown');
+  await win.screenshot({ path: `${SHOTS}/countdown-flown-300.png` });
+  await fly(burns[1].start - 86_399);
+  await expect(t.nth(1)).toHaveText('in 23h 59m 59s');
+  await fits('the longest');
+  await win.screenshot({ path: `${SHOTS}/countdown-longest-300.png` });
 });

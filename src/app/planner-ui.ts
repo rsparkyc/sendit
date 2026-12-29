@@ -7,7 +7,7 @@
  *    departure node, and refinement by the corrector.
  *  - Flyby chain: plausibility check of a body sequence, flown by "Use this chain".
  *  - Correct course: the next correction, from what is known of the flight now (course-ui.ts).
- * The corrector (corrector.ts) also serves the Burn window's "Aim for a flyby…" (aim-tool.ts), planner open or not.
+ * The corrector (corrector.ts) also serves the Burns window's "Aim for a flyby…" (aim-tool.ts), planner open or not.
  * Everything it changes in the plan is an ordinary node (editor.replacePlan);
  * every closest approach it reports is measured in the scoring replay.
  *
@@ -140,7 +140,7 @@ export class PlannerWindow {
   private departure: { index: number; tArr: number; body: string } | null = null;
   /** Mission, liftoff and start the transfer dates were last suggested for (re-suggested on open when it changes). */
   private suggestedFor = '';
-  /** Refine's corrector, and the Burn window's tool that uses it on a burn still ahead. */
+  /** Refine's corrector, and the Burns window's tool that uses it on a burn still ahead. */
   private readonly corrector: Corrector;
   readonly aim: AimTool;
   // Chain tab.
@@ -856,7 +856,7 @@ export class PlannerWindow {
     return this.client.run({ type: 'routes', ...job }, t, t, () => undefined).then((r) => r.routes, (e: Error) => (e instanceof Canceled ? null : Promise.reject(e)));
   }
 
-  /** For ChainEditor: offer each flyby's turn toward the next body as a pass side in Refine and in the Burn window's Aim for a flyby. */
+  /** For ChainEditor: offer each flyby's turn toward the next body as a pass side in Refine and in the Burns window's Aim for a flyby. */
   setChainSides(sides: ChainSide[]): void {
     this.side.setChain(sides);
     this.aim.setChain(sides);

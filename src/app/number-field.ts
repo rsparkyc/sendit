@@ -5,13 +5,13 @@
  *   label | [90.0 °] | −  1°  +
  *
  *  - The digit picked is the step (part-field.ts): a click on the tenths makes it 0.1. It stays the step when the
- *    number gets too small to have that digit. Shift: ten of it, Alt: a tenth, as with the Δv rows in the Burn window.
+ *    number gets too small to have that digit. Shift: ten of it, Alt: a tenth, as with the Δv rows in the Burns window.
  *  - Come to by Tab, its label or a click beside the digits, all of it is marked, so a number typed takes its place. The unit may be typed too.
  *  - At the least or the most it can be it stops there, and says so.
  *  - `compact`: the box alone, for tables and forms where a whole row would be too much. The same keys.
  *
  * What is shown is rounded; the number behind it is only ever changed by a step or a typed text. The three Δv rows of
- * the Burn window are Tuners (tuner.ts): they share one step, chosen beside them.
+ * the Burns window are Tuners (tuner.ts): they share one step, chosen beside them.
  */
 import { el } from './dom';
 import { digitBeside, readNumber, showNumber, stepNumber, withUnit, type Digits, type Place } from './number-parts';

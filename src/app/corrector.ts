@@ -1,6 +1,6 @@
 /**
  * The corrector on a burn still ahead: work out its direction, length and start so the flight passes a body as asked, put
- * it in the plan, and say what came of it. Shared by the planner's Refine and the Burn window's "Aim for a flyby…".
+ * it in the plan, and say what came of it. Shared by the planner's Refine and the Burns window's "Aim for a flyby…".
  * (What a burn already flown missed by takes a new burn: course-ui.ts.) The calculation is planner-core.ts's.
  */
 import type { Aim } from './aims';

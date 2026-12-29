@@ -18,7 +18,8 @@ import { SPREAD_HINT, TRACKING_HINT, spreadText } from './tracking-view';
 import { burnsDone, burnsIgnited, earliestIgnition, flightOver, nowMet, progressKey, verdict } from './flight';
 import { ask, showShareLink } from './ask-dialog';
 import { el, esc, fillBodySelect, formatMet, parseDuration, section, setSummary, setText, setValue } from './dom';
-import { setTimeEl, timeEl, timeHtml, hydrateTimes } from './time-el';
+import { burnCount, separationCount } from './burn-countdown';
+import { setTimeEl, tickCounts, timeEl, timeHtml, hydrateTimes } from './time-el';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { GROUND_UNKNOWN, tidy, type Editor } from './editor';
 import { canStandOn, type NodeFrame, type OverGround, type Stop } from './ground';
@@ -749,6 +750,7 @@ function stopText(r: Stop, body: string): string {
 export class NodesPanel {
   readonly root: HTMLElement;
   private readonly list = el('div', { className: 'node-list' });
+  private listShown = false;
   private readonly detail = el('div', { className: 'node-detail' });
   private readonly planErr = el('div', { className: 'error' });
   // Detail controls.
@@ -907,8 +909,14 @@ export class NodesPanel {
     this.root = section('Maneuver nodes', 'nodes', this.planErr, el('div', { className: 'burn-bar' }, addCursor, this.addSepBtn), this.list, this.detail, this.sepDetail);
     ctx.store.subscribe((s, p) => {
       if (s.plan !== p.plan || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.parked !== p.parked || progressKey(s) !== progressKey(p)) this.render();
+      else if (s.now !== p.now && this.listShown) tickCounts(this.list);
     });
     this.render();
+    // Closed or collapsed it has no size, and its countdowns stand still; they catch up before it is drawn again.
+    new ResizeObserver(() => {
+      this.listShown = this.list.offsetWidth > 0;
+      if (this.listShown) tickCounts(this.list);
+    }).observe(this.list);
   }
 
 
@@ -1057,7 +1065,7 @@ export class NodesPanel {
       const r = this.sepRowFor(sp.index);
       r.el.className = `node-row sep-row${s.selectedSeparation === sp.index && s.selectedNode === null ? ' selected' : ''}${e ? ' invalid' : ''}`;
       r.del.hidden = s.now !== null && sp.time <= s.now;
-      setTimeEl(r.met, sp.time);
+      setTimeEl(r.met, sp.time, 0, { text: () => separationCount(this.ctx.store.get(), sp.time), what: 'Time to separation, at' });
       setText(r.name, `${rows[sp.dropped]?.tag ?? '?'} → ${rows[sp.next]?.tag ?? '?'}`);
       setText(r.dv, sp.empty ? 'empty' : `${fmtKg(sp.propellantLeft)} left`);
       r.el.title = `Drops ${rows[sp.dropped]?.name ?? '?'}${sp.empty ? ', empty' : ` with ${fmtKg(sp.propellantLeft)} propellant`}`;
@@ -1093,7 +1101,7 @@ export class NodesPanel {
       const nm = s.nodeNames[i] ?? '';
       setText(r.name, nm);
       r.el.setAttribute('aria-label', `${burnLabel(s.nodeNames, i)} at ${fmtTime(x.node.t, 0)}`);
-      setTimeEl(r.met, x.node.t);
+      setTimeEl(r.met, x.node.t, 0, { text: () => burnCount(this.ctx.store.get(), i), what: 'Time to ignition. Burn centered on' });
       // Only a burn that has been flown has an actual result, shown in place of the delta-v asked for.
       // Until tracking has settled it, that is an estimate, with the part of the burn's 1σ still open.
       const level = flight?.tracking ? flight.tracking.levels[i] ?? 0 : KNOWN;
@@ -1226,7 +1234,7 @@ export class NodesPanel {
       r.el.classList.add('parked-row');
       setText(r.name, n.name ?? '');
       r.name.title = n.name ?? '';
-      setTimeEl(r.met, n.t);
+      setTimeEl(r.met, n.t, 0, { text: () => null, what: '' }); // (not flown: nothing to count down to)
       setText(r.dv, fmtDvFine(dvMagnitude(n.dv)));
       setText(r.state, 'off');
       return r.el;
@@ -1458,7 +1466,7 @@ export class ResultsPanel {
     const invalid = errorCount(errs) > 0;
     const preview = r?.preview ?? null;
     setText(this.status, invalid
-      ? 'Plan has errors (see Burn and Launch): showing the last valid flight.'
+      ? 'Plan has errors (see Burns and Launch): showing the last valid flight.'
       : s.replayStatus === 'chunks' ? 'Preparing the ephemeris for this flight…'
       : preview !== null && current ? `Preview: first ${(preview / DAY).toFixed(1)} of ${(s.plan.duration / DAY).toFixed(1)} days flown; refining…`
       : s.replayStatus === 'running' || !current ? 'Replaying…' : '');
