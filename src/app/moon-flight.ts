@@ -13,7 +13,7 @@ import type { Burn, Ephemeris } from '../physics/types';
 import { vehicleStages, type MissionPlan } from './mission-layer';
 import { leastNorm } from './newton';
 import { addNode, G0, nodeToBurn, nodesOf, stageAt, type ManeuverNode } from './nodes';
-import { closeWithKick, coast, conicOf, hyperbola, insertionDv, meanAt, patched, propagate, realCoaster, lastBurn, realLeg, relativeState, TourSearch, wayAtTop, type Arrival, type Moon, type MoonCapture, type MoonSystem, type TourLeg, type TourSettings } from './planning-layer';
+import { closeWithKick, coast, conicOf, hyperbola, impactAt, insertionDv, meanAt, patched, propagate, realCoaster, lastBurn, realLeg, relativeState, TourSearch, wear, wayAtTop, type Arrival, type Moon, type MoonCapture, type MoonSystem, type TourLeg, type TourSettings } from './planning-layer';
 import { DAY } from './time';
 
 type V3 = [number, number, number];
@@ -107,6 +107,11 @@ function aimFor(before: V3, after: V3, mu: number): V3 {
   return times(side, (-mu / (w * w) / Math.tan(Math.acos(c) / 2)) / norm(side));
 }
 
+/** When the arrival is aimed: half way from the last burn (`free`, mission time) to the closest approach. */
+export const aimTime = (epoch: number, free: number, t: number): number => epoch + free + 0.5 * (t - epoch - free);
+/** Where a pass goes by, across the way in: B = S x h / w, m. */
+export const goesBy = (q: { r: V3; v: V3 }, h: { before: readonly number[]; w: number }): V3 => times(cross([h.before[0], h.before[1], h.before[2]], cross(q.r, q.v)), 1 / h.w ** 2);
+
 export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBefore: StateBefore, show: (f: MoonFlight) => void = () => undefined, pause: () => Promise<void> = () => Promise.resolve()): Promise<MoonFlight> {
   const { system: s, capture: found, settings: o } = input;
   const f: MoonFlight = { ok: false, why: '', plan: { ...input.plan, duration: Math.max(input.plan.duration, o.latest - input.plan.epoch) }, rows: [], last: null, goalDv: NaN, furthest: null, stuck: -1, searches: 0 };
@@ -146,64 +151,101 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
   };
   const spare = () => !nodesOf(f.plan).some((n) => n.short);
 
-  // The aim: half way there, the plane and the height the capture wants.
-  const n = found.start.normal;
-  const tb = epoch + free() + 0.5 * (found.t - epoch - free());
-  const y0 = state(tb - 3600);
-  const tCheck = found.t - 5 * DAY;
-  const near = (x: readonly number[]) => {
-    const y = fly(y0.y, y0.t, tCheck, [push(tb, [x[0], x[1], x[2]])]);
-    const q = about(y, s.central, tCheck);
-    return hyperbola(q.r, q.v, s.mu)!;
-  };
-  const h0 = near([0, 0, 0]);
-  const S = times(h0.before, 1 / h0.w);
-  const T = cross(S, Math.abs(S[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]);
-  const e1 = times(T, 1 / norm(T));
-  const e2 = cross(S, e1);
-  const b = Math.sqrt(found.rp * found.rp + (2 * found.rp * s.mu) / h0.w ** 2 + (s.mu * s.j2) / found.rp / h0.w ** 2);
-  /** Across the way in, where a pass in the plane with this normal goes by: B = S x h / w. */
-  const flat = less(n, times(S, dot(n, S)));
-  const want = times(cross(S, flat), b / norm(flat));
-  const aimAt = (x: readonly number[]) => {
-    const y = fly(y0.y, y0.t, tCheck, [push(tb, [x[0], x[1], x[2]])]);
-    const q = about(y, s.central, tCheck);
-    const h = hyperbola(q.r, q.v, s.mu)!;
-    const B = times(cross(h.before, cross(q.r, q.v)), 1 / h.w ** 2);
-    return [dot(less(B, want), e1), dot(less(B, want), e2)];
-  };
-  const a = leastNorm(aimAt, [0, 0, 0], 20e3, [0.05, 0.05, 0.05], 20, 20);
-  if (!a || a.miss > 200e3) return fail(`the flight comes in ${Math.round(norm([...aimAt([0, 0, 0]), 0]) / 1e6) * 1e3} km from where the capture wants it, too far to correct on the way: aim the arrival for a low pass of the planet first`);
-  const aim = push(tb, [a.x[0], a.x[1], a.x[2]]);
-  f.rows.push({ kind: 'aim', body: s.id, t: found.t, rp: found.rp, w: h0.w, before: null, out: null, after: null, burn: add(aim, 0) });
-  show(f);
+  /** The aim and the capture, going by the planet at `high`: the way to the first moon, and how low the planet is passed before it; or why not. */
+  type First = { dv: number; kick: V3; tKick: number; at: Arrival };
+  const begin = (high: number): { first: First; low: number } | string => {
+    // The aim: half way there, the plane and the height the capture wants.
+    const n = found.start.normal;
+    const tb = aimTime(epoch, free(), found.t);
+    const y0 = state(tb - 3600);
+    const tCheck = found.t - 5 * DAY;
+    const near = (x: readonly number[]) => {
+      const y = fly(y0.y, y0.t, tCheck, [push(tb, [x[0], x[1], x[2]])]);
+      const q = about(y, s.central, tCheck);
+      return hyperbola(q.r, q.v, s.mu)!;
+    };
+    const h0 = near([0, 0, 0]);
+    const S = times(h0.before, 1 / h0.w);
+    const T = cross(S, Math.abs(S[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]);
+    const e1 = times(T, 1 / norm(T));
+    const e2 = cross(S, e1);
+    /** Where a pass in the plane nearest to this one goes by. (The aim turns the way in too.) */
+    const wantAt = (h: { before: readonly number[]; w: number }): V3 => {
+      const U: V3 = [h.before[0] / h.w, h.before[1] / h.w, h.before[2] / h.w];
+      const flat = less(n, times(U, dot(n, U)));
+      return times(cross(U, flat), impactAt(s, h.w, high) / norm(flat));
+    };
+    const aimAt = (x: readonly number[]) => {
+      const y = fly(y0.y, y0.t, tCheck, [push(tb, [x[0], x[1], x[2]])]);
+      const q = about(y, s.central, tCheck);
+      const h = hyperbola(q.r, q.v, s.mu)!;
+      const off = less(goesBy(q, h), wantAt(h));
+      return [dot(off, e1), dot(off, e2)];
+    };
+    const a = leastNorm(aimAt, [0, 0, 0], 20e3, [0.05, 0.05, 0.05], 20, 20);
+    if (!a || a.miss > 200e3) return (`the flight comes in ${Math.round(norm([...aimAt([0, 0, 0]), 0]) / 1e6) * 1e3} km from where the capture wants it, too far to correct on the way: aim the arrival for a low pass of the planet first`);
+    const aim = push(tb, [a.x[0], a.x[1], a.x[2]]);
+    f.rows.push({ kind: 'aim', body: s.id, t: found.t, rp: high, w: h0.w, before: null, out: null, after: null, burn: add(aim, 0) });
 
-  // The capture: how much, for the first moon to be there, with a push at the highest point for the plane.
-  const y1 = state(tCheck);
-  const q1 = about(y1.y, s.central, y1.t);
-  let tp = y1.t + hyperbola(q1.r, q1.v, s.mu)!.dt;
-  {
-    // (The moons and the flattening move it by minutes.)
-    const c = about(fly(y1.y, y1.t, tp, []), s.central, tp);
-    const e = hyperbola(c.r, c.v, s.mu);
-    if (e) tp += e.dt;
-  }
-  const capture = (dv: number): ManeuverNode => ({ t: tp - epoch, dv: [-dv, 0, 0], frame: { kind: 'orbital', body: s.id }, engine: 0 });
-  const long = nodeToBurn(capture(found.start.dv), craft(), y1.y[6]).duration;
-  const y2 = state(tp - long / 2 - 1800);
-  const t1 = tp + long / 2 + 3 * 3600;
-  const from = (dv: number) => {
-    try { return about(fly(y2.y, y2.t, t1, [capture(dv)]), s.central, t1); } catch { return null; }
+    // The capture: how much, for the first moon to be there, with a push at the highest point for the plane.
+    const y1 = state(tCheck);
+    const q1 = about(y1.y, s.central, y1.t);
+    let tp = y1.t + hyperbola(q1.r, q1.v, s.mu)!.dt;
+    {
+      // (The moons and the flattening move it by minutes.)
+      const c = about(fly(y1.y, y1.t, tp, []), s.central, tp);
+      const e = hyperbola(c.r, c.v, s.mu);
+      if (e) tp += e.dt;
+    }
+    const capture = (dv: number): ManeuverNode => ({ t: tp - epoch, dv: [-dv, 0, 0], frame: { kind: 'orbital', body: s.id }, engine: 0 });
+    const long = nodeToBurn(capture(found.start.dv), craft(), y1.y[6]).duration;
+    const y2 = state(tp - long / 2 - 1800);
+    const t1 = tp + long / 2 + 3 * 3600;
+    const from = (dv: number) => {
+      try { return about(fly(y2.y, y2.t, t1, [capture(dv)]), s.central, t1); } catch { return null; }
+    };
+    const m0 = s.moons[found.start.at.moon];
+    // (A long burn takes a little more than one at once: from a few guesses, the one that needs the least.)
+    let first: First | null = null;
+    for (const more of [1, 1.01, 1.02, 1.03, 1.045]) {
+      const z = closeWithKick(ephem, s, from, 1e-3, t1, m0, found.start.dv * more, found.start.at.t - t1, patched(ephem, s, null, m0, by), 0.02 * m0.soi + 50e3, true);
+      if (z && (!first || z.free + norm(z.kick) < first.dv + norm(first.kick))) first = { dv: z.free, kick: [z.kick[0], z.kick[1], z.kick[2]], tKick: t1 + z.tBurn, at: { moon: found.start.at.moon, t: t1 + z.dt, v: z.v1 } };
+    }
+    if (!first) return (`no capture burn was found that brings the ship back to ${m0.id}`);
+    // Met on the way out again, the first moon comes after a pass of the planet: how low that is.
+    let low = Infinity;
+    const { at: a1, kick: k1, tKick } = first;
+    const b1 = relativeState(ephem, s.central, m0.index, a1.t);
+    if (dot(b1.r, a1.v) > 0) {
+      const nodes = [capture(first.dv), push(tKick, k1)];
+      const t3 = Math.max(tKick + 3600, a1.t - 4 * DAY);
+      const y3 = fly(y2.y, y2.t, t3, nodes);
+      const q3 = about(y3, s.central, t3);
+      const c3 = conicOf(s, q3.r, q3.v);
+      const M = c3 ? meanAt(c3.e, c3.nu) : 0;
+      const t4 = c3 ? t3 + (2 * Math.PI - (((M % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI))) / c3.n : t3;
+      if (c3 && t4 < a1.t) {
+        const q4 = about(fly(y3, t3, t4, []), s.central, t4);
+        low = conicOf(s, q4.r, q4.v)?.rp ?? c3.rp;
+      }
+    }
+    f.rows.push({ kind: 'capture', body: s.id, t: tp, rp: high, w: h0.w, before: null, out: null, after: found.start.back, burn: add(capture(first.dv), found.start.dv) });
+    return { first, low };
   };
-  const m0 = s.moons[found.start.at.moon];
-  // (A long burn takes a little more than one at once: from a few guesses, the one that needs the least.)
-  let first: { dv: number; kick: V3; tKick: number; at: Arrival } | null = null;
-  for (const more of [1, 1.01, 1.02, 1.03, 1.045]) {
-    const z = closeWithKick(ephem, s, from, 1e-3, t1, m0, found.start.dv * more, found.start.at.t - t1, patched(ephem, s, null, m0, by), 0.02 * m0.soi + 50e3, true);
-    if (z && (!first || z.free + norm(z.kick) < first.dv + norm(first.kick))) first = { dv: z.free, kick: [z.kick[0], z.kick[1], z.kick[2]], tKick: t1 + z.tBurn, at: { moon: found.start.at.moon, t: t1 + z.dt, v: z.v1 } };
+  let high = found.rp;
+  let first: First;
+  const bare = f.plan;
+  for (let go = 0; ; go++) {
+    const q = begin(high);
+    if (typeof q === 'string') return fail(q);
+    first = q.first;
+    if (q.low >= s.rMin) break;
+    if (go === 3) return fail(`the ship would pass ${s.id} too low on its way to ${s.moons[found.start.at.moon].id}`);
+    // (The tide lowers it, and the burn takes a while.)
+    high += 1.1 * (s.rMin - q.low);
+    f.plan = bare;
+    f.rows.length = 0;
   }
-  if (!first) return fail(`no capture burn was found that brings the ship back to ${m0.id}`);
-  f.rows.push({ kind: 'capture', body: s.id, t: tp, rp: found.rp, w: h0.w, before: null, out: null, after: found.start.back, burn: add(capture(first.dv), found.start.dv) });
   if (!spare()) return fail('not enough propellant for the capture');
   show(f);
 
@@ -264,7 +306,7 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
   /** What the legs from a pass on, and the goal after them, take as they were searched for: burns, and time and passes at their prices. */
   const after = (l: readonly TourLeg[], at: Arrival): number => {
     const e = l.at(-1);
-    return e ? l.reduce((q, z) => q + Math.abs(z.burn) + o.each, 0) + (o.price * (e.t1 - at.t)) / DAY + lastBurn(ephem, s, o, { moon: e.to, t: e.t1, v: e.v1 }) : 0;
+    return e ? l.reduce((q, z) => q + Math.abs(z.burn) + wear(o.each, z.t1 - z.t0), 0) + (o.price * (e.t1 - at.t)) / DAY + lastBurn(ephem, s, o, { moon: e.to, t: e.t1, v: e.v1 }) : 0;
   };
   /** A miss larger than this is brought in by farOff first, m. */
   const FAR = 5e7;
@@ -467,9 +509,11 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
       const m2 = s.moons[next.to];
       for (const l of ender.onward(at)) {
         if (l.to !== next.to || Math.abs(l.t1 - next.t1) > m2.period / 2) continue;
-        const q = realLeg(ephem, s, at, l, by, o.highest);
-        if (q) consider(q, way.legs.slice(1), after(way.legs, at) + 20 * Math.abs(q.t1 - next.t1) / m2.period);
+        const q = realLeg(ephem, s, at, l, by, o.highest) ?? l;
+        consider(q, way.legs.slice(1), after(way.legs, at) + 20 * Math.abs(q.t1 - next.t1) / m2.period);
       }
+      // (As it was chosen, then: the push through the pass is solved for in real gravity all the same.)
+      if (!out.length) consider(next, way.legs.slice(1), after(way.legs, at));
       return { ways: out.sort((a, b) => a.f - b.f), end: null, why: `the pass of ${m2.id} chosen after ${m.id} cannot be flown to` };
     }
     // Dear, or gone: the ways on there are from where the ship really is, the planned one beside them.
@@ -497,7 +541,7 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
   let best: { f: MoonFlight; worth: number } | null = null;
   const spent = () => f.rows.reduce((q, r) => q + (r.burn?.dv ?? 0), 0);
   /** Burns so far, and time and passes at their prices, at a pass at t, m/s. */
-  const sofar = (t: number) => spent() + (o.price * (t - found.t)) / DAY + o.each * f.rows.length;
+  const sofar = (t: number) => spent() + (o.price * (t - found.t)) / DAY;
   let back = 0;
   let nearest = Infinity;
   for (;;) {

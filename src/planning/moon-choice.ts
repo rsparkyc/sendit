@@ -9,6 +9,7 @@ import type { Ephemeris } from '../physics/types';
 import { maxTurn } from './flyby';
 import { dot, norm, scale, unit, type Vec3 } from './kepler';
 import { relativeState, type MoonSystem } from './moon-system';
+import { wear } from './moon-value';
 import { conicOf, leaving, passFrame, relative, type Arrival, type TourLeg, type TourSearch } from './moon-tour';
 
 const DAY = 86400;
@@ -98,9 +99,9 @@ const KEPT = 60;
 export function follow(ephem: Ephemeris, s: MoonSystem, starts: readonly { at: Arrival; spent: number }[], choices: readonly PassChoice[], free: TourSearch, rest: (o: { rp: number; ra: number }) => number, since: number): { paths: Path[]; refused: PassRefusal[]; kept: number } {
   const { price, each } = free.o;
   const refused: PassRefusal[] = [];
-  const worth = (at: Arrival, spent: number, passes: number) => {
+  const worth = (at: Arrival, spent: number, worn: number) => {
     const c = conicOf(s, relativeState(ephem, s.central, s.moons[at.moon].index, at.t).r, at.v);
-    return spent + each * passes + (price * (at.t - since)) / DAY + (c ? Math.min(2000, rest(c)) : 2000);
+    return spent + worn + (price * (at.t - since)) / DAY + (c ? Math.min(2000, rest(c)) : 2000);
   };
   let paths: Path[] = starts.map((q, i) => ({ start: i, first: q.at, legs: [], spent: q.spent, f: worth(q.at, q.spent, 0) }));
   /** What a set of ways on is narrowed to by one choice, or a refusal and all of it. */
@@ -124,8 +125,9 @@ export function follow(ephem: Ephemeris, s: MoonSystem, starts: readonly { at: A
         out = typeof mid === 'number' ? some.map((p) => ({ ...p, f: p.f + (50 * Math.abs(arrivalOf(p).t - mid)) / P })) : some;
       } else {
         const near = out.reduce((p, q) => (off(q) < off(p) ? q : p));
-        refused.push({ stop: k, why: 'date', nearest: arrivalOf(near).t });
-        out = out.filter((p) => off(p) <= off(near) + P / 2);
+        // (Of those as near the best, and that one's date is the one told.)
+        out = out.filter((p) => off(p) <= off(near) + P / 2).map((p) => ({ ...p, f: p.f + (50 * (off(p) - off(near))) / P })).sort((a, b) => a.f - b.f);
+        refused.push({ stop: k, why: 'date', nearest: arrivalOf(out[0]).t });
       }
     }
     return out.sort((a, b) => a.f - b.f).slice(0, KEPT);
@@ -138,7 +140,7 @@ export function follow(ephem: Ephemeris, s: MoonSystem, starts: readonly { at: A
     else {
       const on = paths.flatMap((p) => {
         const at = arrivalOf(p);
-        return free.onward(at).filter((l) => l.to === moon).map((l): Path => ({ start: p.start, first: p.first, legs: [...p.legs, l], spent: p.spent + Math.abs(l.burn), f: worth({ moon: l.to, t: l.t1, v: l.v1 }, p.spent + Math.abs(l.burn), p.legs.length + 1) }));
+        return free.onward(at).filter((l) => l.to === moon).map((l): Path => ({ start: p.start, first: p.first, legs: [...p.legs, l], spent: p.spent + Math.abs(l.burn), f: worth({ moon: l.to, t: l.t1, v: l.v1 }, p.spent + Math.abs(l.burn), [...p.legs, l].reduce((d, z) => d + wear(each, z.t1 - z.t0), 0)) }));
       });
       const { low } = choices[k - 1];
       const high = low === undefined ? on : on.filter((p) => p.legs[k - 1].rp >= low);

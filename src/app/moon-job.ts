@@ -9,9 +9,9 @@ import type { Ephemeris } from '../physics/types';
 import { G0, addNode, dvMagnitude, nodesOf, stageAt } from './nodes';
 import { vehicleStages, type MissionPlan } from './mission-layer';
 import type { Altitudes, MoonAsk, MoonFlyAnswer, MoonNext, MoonNextAnswer, MoonRefusal, MoonSearchAnswer, MoonStop, MoonTotals, MoonTour } from './moon-types';
-import { flyMoons, type MoonFlight, type StateBefore } from './moon-flight';
+import { aimTime, flyMoons, goesBy, type MoonFlight, type StateBefore } from './moon-flight';
 import { BODIES, BODY_DATA } from './physics';
-import { EFFORTS, GoalValue, NEVER, TourSearch, conicOf, crossed, hillRadius, hyperbola, meanAt, moonSystem, passPicture, planetEnd, reachOf, realCoaster, relativeState, resonanceOf, searchMoonCapture, startsOf, type Arrival, type CaptureStart, type MoonCapture, type MoonCaptureInput, type MoonGoal, type MoonSystem, type PassChoice, type PassRefusal, type TourLeg } from './planning-layer';
+import { EACH, EFFORTS, GoalValue, NEVER, TourSearch, wear, conicOf, crossed, hillRadius, hyperbola, meanAt, moonSystem, passPicture, planetEnd, reachOf, realCoaster, relativeState, resonanceOf, searchMoonCapture, startsOf, type Arrival, type CaptureStart, type MoonCapture, type MoonCaptureInput, type MoonGoal, type MoonSystem, type PassChoice, type PassRefusal, type TourLeg } from './planning-layer';
 import type { FromPlanner, ToPlanner } from './protocol';
 import { DAY } from './time';
 
@@ -62,7 +62,7 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
     return goal.kind === 'moon' ? { kind: 'moon', moon: goal.moon, rp: R + goal.periapsis, ra: R + goal.apoapsis } : { kind: 'planet', rp: goal.periapsis === null ? null : R + goal.periapsis, ra: R + goal.apoapsis };
   };
   const inputOf = (ask: MoonAsk): MoonCaptureInput => ({
-    body: ask.body, t: ask.t, vInf: ask.vInf, goal: goalOf(ask), longest: ask.longest * DAY, effort: ask.effort ?? 1,
+    body: ask.body, t: ask.t, vInf: ask.vInf, ...(ask.aim ? { aim: ask.aim } : {}), goal: goalOf(ask), longest: ask.longest * DAY, effort: ask.effort ?? 1,
     ...(ask.stops?.length ? { choices: ask.stops.map((c): PassChoice => ({ moon: c.moon, ...(c.t === undefined ? {} : { t: c.t }), ...(c.altitude === undefined || index(c.moon) < 0 ? {} : { low: radius(c.moon) + c.altitude }), ...(c.resonance ? { resonance: c.resonance } : {}) })) } : {}),
     ...(ask.only ? { only: true } : {}),
     ...(ask.altitude === null ? {} : { rp: radius(ask.body) + ask.altitude }), ...(ask.price === undefined ? {} : { price: ask.price }),
@@ -92,7 +92,7 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
           ...(end && c.tour.goalDv ? [{ kind: 'goal' as const, index: null, t: a.t, dv: c.tour.goalDv, planned: c.tour.goalDv }] : [])],
       });
     });
-    return { stops, dv: c.dv, days: c.time / DAY, capture: c };
+    return { stops, dv: c.dv, corrections: c.corrections, days: c.time / DAY, capture: c };
   };
   /** The ask with the arrival as the plan's flight has it: read a few days out, inside which the planet's pull is nearly all. */
   const arriving = (plan: MissionPlan | null, ask: MoonAsk): MoonAsk | string => {
@@ -100,12 +100,16 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
     const { y, t } = host.stateBefore(plan, plan.burns.length, ask.t - plan.epoch - 5 * DAY);
     const q = about(y, t, index(ask.body));
     const h = hyperbola(q.r, q.v, ephem.gm[index(ask.body)]);
-    return h ? { ...ask, t: t + h.dt, vInf: [h.before[0], h.before[1], h.before[2]] } : `the flight does not come to ${name(ask.body)} from far out`;
+    if (!h) return `the flight does not come to ${name(ask.body)} from far out`;
+    const at = t + h.dt;
+    const last = plan.burns.at(-1);
+    const far = host.stateBefore(plan, plan.burns.length, aimTime(plan.epoch, last ? last.start + last.duration : 0, at) - plan.epoch);
+    return { ...ask, t: at, vInf: [h.before[0], h.before[1], h.before[2]], aim: { B: goesBy(q, h), far: Math.hypot(...about(far.y, far.t, index(ask.body)).r) } };
   };
   const systemFor = (ask: MoonAsk) => moonSystem(ephem, BODY_DATA, ask.body, ask.t, ask.goal.kind === 'moon' ? ask.goal.moon : undefined);
   /** The ways to begin take most of a short search's time, and stay the same from click to click. */
   const startsFor = (s: MoonSystem, input: MoonCaptureInput): readonly CaptureStart[] => {
-    const key = JSON.stringify([input.body, input.t, input.vInf, input.goal, input.rp ?? 0, input.price ?? 0, input.longest]);
+    const key = JSON.stringify([input.body, input.t, input.vInf, input.aim ?? null, input.goal, input.rp ?? 0, input.price ?? 0, input.longest]);
     if (memory.key !== key) { memory.starts = startsOf(ephem, s, input, realCoaster(ephem, s)); memory.key = key; }
     return memory.starts;
   };
@@ -127,14 +131,20 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
     let found: MoonCapture[] = [];
     let alone: MoonSearchAnswer['alone'] = null;
     let refused: PassRefusal[] = [];
-    // (Narrow to wide, with a pause between for a cancel.)
-    for (let k = 1; k <= (input.effort ?? 1); k++) {
-      host.post({ type: 'progress', id: m.id, done: k - 1, total: input.effort ?? 1, label: `tours of ${name(ask.body)}'s moons` });
-      await host.pause();
-      const r = searchMoonCapture(ephem, BODY_DATA, { ...input, effort: k, above: k, starts, ...(m.from ? { from: m.from, choices: [] } : {}) }, by, found);
-      ({ found, refused } = r);
-      if (input.only) k = input.effort ?? 1;
-      alone = r.alone && { dv: r.alone.dv, days: r.alone.time / DAY };
+    // Narrow to wide, with a pause between for a cancel; one wider than asked for where nothing found beats going without the moons.
+    const effort = input.effort ?? 1;
+    const poor = () => !input.only && effort < EFFORTS.length && !(found.length && (!alone || found[0].dv + found[0].corrections < alone.dv));
+    for (let k = 1; k <= effort || (k === effort + 1 && poor()); k++) {
+      // (By groups of starts, as it would by itself.)
+      const groups = input.choices?.length || m.from ? [starts] : [...new Set(starts.map((q) => q.group))].map((g) => starts.filter((q) => q.group === g));
+      for (const [i, own] of (groups.length ? groups : [starts]).entries()) {
+        host.post({ type: 'progress', id: m.id, done: k - 1 + i / Math.max(1, groups.length), total: Math.max(k, effort), label: `tours of ${name(ask.body)}'s moons` });
+        await host.pause();
+        const r = searchMoonCapture(ephem, BODY_DATA, { ...input, effort: k, above: k, starts: own, ...(m.from ? { from: m.from, choices: [] } : {}) }, by, found);
+        ({ found, refused } = r);
+        alone = r.alone && { dv: r.alone.dv, days: r.alone.time / DAY };
+      }
+      if (input.only) k = effort;
     }
     done({ ok: found.length > 0, message: found.length ? '' : `no tour of ${name(ask.body)}'s moons reaches that within ${ask.longest} days`, ask, tours: found.map((c) => tourOf(s, ask, c)), alone, refused: refusals(refused, ask) });
   }
@@ -150,24 +160,24 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
     const highest = 0.4 * hillRadius(s, ask.t);
     const price = input.price ?? 0.2;
     const key = JSON.stringify([input.body, input.goal, price, Math.round(ask.t / (30 * DAY))]);
-    if (memory.valueKey !== key) { memory.value = new GoalValue(s, input.goal, price, highest, 3); memory.valueKey = key; }
+    if (memory.valueKey !== key) { memory.value = new GoalValue(s, input.goal, price, highest, EACH); memory.valueKey = key; }
     const value = memory.value!;
     const { tour } = m;
     const bare = { goalDv: 0, last: null };
     const came = tour?.tour.legs.at(-1);
     const at: Arrival | null = tour && (came ? { moon: came.to, t: came.t1, v: came.v1 } : tour.start.at);
     const captures: { c: MoonCapture; leg: TourLeg | null }[] = [];
-    const free = new TourSearch(ephem, s, { goal: { kind: 'capture' }, price, each: 3, latest: Math.min(ask.t + input.longest, (at ? at.t : ask.t) + SOON), highest, beam: 1 }, at ? at.t : ask.t);
+    const free = new TourSearch(ephem, s, { goal: { kind: 'capture' }, price, each: EACH, latest: Math.min(ask.t + input.longest, (at ? at.t : ask.t) + SOON), highest, beam: 1 }, at ? at.t : ask.t);
     if (!tour) {
       for (const q of startsFor(s, input)) {
         const time = q.at.t - ask.t;
-        captures.push({ leg: null, c: { t: ask.t, rp: q.rp, start: q, tour: { legs: [], dv: 0, time: 0, ...bare }, dv: q.dv, time, f: 0, fixed: 1 } });
+        captures.push({ leg: null, c: { t: ask.t, rp: q.rp, start: q, tour: { legs: [], dv: 0, time: 0, ...bare }, dv: q.dv, time, corrections: 0, f: 0, fixed: 1 } });
       }
     } else {
       for (const leg of free.onward(at!)) {
         const legs = [...tour.tour.legs, leg];
         const dv = tour.dv - tour.tour.goalDv + Math.abs(leg.burn);
-        captures.push({ leg, c: { ...tour, tour: { legs, dv: legs.reduce((q, l) => q + Math.abs(l.burn), 0), time: leg.t1 - tour.start.at.t, ...bare }, dv, time: leg.t1 - tour.t, f: 0, fixed: legs.length + 1 } });
+        captures.push({ leg, c: { ...tour, tour: { legs, dv: legs.reduce((q, l) => q + Math.abs(l.burn), 0), time: leg.t1 - tour.start.at.t, ...bare }, dv, time: leg.t1 - tour.t, corrections: legs.reduce((q, l) => q + wear(EACH, l.t1 - l.t0), 0), f: 0, fixed: legs.length + 1 } });
       }
     }
     const options = captures.map(({ c, leg }): MoonNext & { order: number } => {
@@ -273,7 +283,7 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
     const input = inputOf(ask);
     const { goal } = input;
     const s = moonSystem(ephem, BODY_DATA, ask.body, ask.t, goal.kind === 'moon' ? goal.moon : undefined);
-    const settings = { goal, price: input.price ?? 0.2, each: input.each ?? 3, latest: ask.t + input.longest, highest: 0.4 * hillRadius(s, ask.t), beam: EFFORTS[0] };
+    const settings = { goal, price: input.price ?? 0.2, each: input.each ?? EACH, latest: ask.t + input.longest, highest: 0.4 * hillRadius(s, ask.t), beam: EFFORTS[0] };
     const guess = m.capture.tour.legs.length + 2;
     const f = await flyMoons(ephem, { plan: m.plan, capture: m.capture, system: s, settings, only: ask.only }, host.stateBefore, (q) => {
       const stops = stopsOf(s, q, m.capture.fixed);

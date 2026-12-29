@@ -836,6 +836,16 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     (about Jupiter the two-body orbit at the periapsis is millions of km off, since the planet is flattened): the smallest
     burn that does it, before or after the closest approach. Which way the orbit points is left free. It is an ordinary node. When the propellant or the thrust is not enough, the legs are still
     put in the plan, without the burn, and the report says why.
+  - **Captures with the help of moons** (`moon-search`, `moon-next`, `moon-fly` in `moon-job.ts`; no window yet): an arrival at any body with moons,
+    a small capture burn, then passes of the moons down to an orbit about the planet or one of them. The planet and its moons come from the body
+    list (`src/planning/moon-system.ts`), so a made-up system works the same (`test/planning-moon-capture.test.ts`).
+    *Searching* (`moon-capture.ts`, `moon-tour.ts`) is patched conics with the planet's flattening and the Sun's tide, which on the first large orbit can
+    drop the ship into the planet. A pass counts its burn, a price per day, and the corrections it should take (`wear` in `moon-value.ts`, from tours flown).
+    Unless a periapsis is asked for, a last orbit about the planet keeps clear of the moons' own.
+    *Picking passes by hand* is `moon-choice.ts`: what can come after a pass, and why a chosen one is refused.
+    *Flying* (`moon-flight.ts`) puts real burns in the plan, one correction between passes at most, each solved in the core through the next
+    pass to the one after; where the tour cannot be followed it searches again from where the ship is. The last orbit is flown on for a year. The answer says what is left, and when no
+    tour gets there, how far the best one came. The plan needs a tolerance of 1e-12 from launch: with a looser one the replay leaves the tour.
   - The tables (`chain-results.ts`) are filled from the same chain in the same frame. In a tab at least 980 px wide they
     are beside the map, which is then a square at the top left, and scroll by themselves; in a narrower one the same
     element is at the end of what scrolls (`arrange` in `chain-editor.ts`).
