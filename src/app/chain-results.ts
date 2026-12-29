@@ -34,7 +34,7 @@ const notes = (noun: string) => [
   'Total: the burns listed. The plots, the search and the budget use it. A flyby that is too low is counted with the burn it would take at the minimum altitude.',
   'Turn: how far the flyby must bend the path.',
   'Periapsis: the closest approach required, from the powered-flyby model. Ballistic: the one that gives the same turn without a burn. Too low: below the lowest safe altitude, which is clear of the ground and of any atmosphere.',
-  'Pass sides toward the next body are under Side; Refine, and “Aim for a flyby…” in the Burn window, offer them under Pass.',
+  'Pass sides toward the next body are under Side; Refine, and “Aim for a flyby…” in the Burns window, offer them under Pass.',
   'A resonant return misses the body by a little: its real orbit is not a fixed ellipse.',
 ];
 

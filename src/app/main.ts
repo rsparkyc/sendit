@@ -61,6 +61,7 @@ import { poolSizing } from './schedule';
 import { objectiveBodies, statusOf } from './status';
 import { autoPaths, resolvePaths } from './orbit-lines';
 import { formatMet, el } from './dom';
+import { setBurnCountdown } from './burn-countdown';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { Labels, type LabelItem } from './labels';
 import type { Placed } from './label-layout';
@@ -100,6 +101,11 @@ import { COAST_LEG, LEG_REVS, bestEstimate, brightEnd, cutSamples, flownOpacity,
 import { coreReports } from './core-report';
 import { SceneView, UNIT } from './scene';
 import { burnLabel } from './node-names';
+import { cleanProfile } from './profile';
+import { ProfileKeeper } from './profile-keeper';
+import { ProfileMap } from './profile-map';
+import { passTable } from './profile-ui';
+import { bodyName as passBody, explainPass, nowLabel, pairOf, passPairs, passShown, plannedLabel } from './profile-view';
 import { loadSaved, parsePlanHash, planHash, save, versionNotice } from './share';
 import { decodeView, encodeView } from './view-hash';
 import { Store, WARP_RATES, type AppState, type ReplayView } from './store';
@@ -168,15 +174,15 @@ const urlView = decodeView(params.get('v'));
 const earth = bodyIndex('earth');
 const home = earth >= 0 ? earth : 0;
 
-function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'now' | 'parked' | 'nodeNames' | 'nodeGround' | 'aims' | 'notice'> {
+function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'now' | 'parked' | 'nodeNames' | 'nodeGround' | 'aims' | 'profile' | 'planned' | 'plannedState' | 'selectedPass' | 'notice'> {
   const link = parsePlanHash(location.hash, fingerprint);
   const saved = loadSaved();
-  const from = link.plan ? { missionId: link.missionId ?? undefined, plan: link.plan, parked: [], names: link.names, aims: link.aims, ground: link.ground, source: 'link' as const } : saved ? { ...saved, names: saved.names ?? [], source: 'saved' as const } : null;
-  if (!from) return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), now: null, parked: [], nodeNames: [], nodeGround: [], aims: [], notice: link.error };
+  const from = link.plan ? { missionId: link.missionId ?? undefined, plan: link.plan, parked: [], names: link.names, aims: link.aims, ground: link.ground, profile: link.profile, source: 'link' as const } : saved ? { ...saved, names: saved.names ?? [], source: 'saved' as const } : null;
+  if (!from) return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), now: null, parked: [], nodeNames: [], nodeGround: [], aims: [], profile: null, planned: null, plannedState: 'none', selectedPass: null, notice: link.error };
   const open = openPlan(loadedPlan(from.missionId, from.plan), fingerprint);
   const m = missionForLoadedPlan(from.missionId, open.plan);
   const notes = [link.error, versionNotice(open.plan, fingerprint, from.source), isHistorical(m.missionId) ? null : open.notice, m.notice];
-  return { missionId: m.missionId, plan: open.plan, now: open.now, parked: from.parked, nodeNames: from.names, nodeGround: from.ground ?? [], aims: from.aims ?? [], notice: notes.filter(Boolean).join('\n') || null };
+  return { missionId: m.missionId, plan: open.plan, now: open.now, parked: from.parked, nodeNames: from.names, nodeGround: from.ground ?? [], aims: from.aims ?? [], profile: cleanProfile(from.profile, open.plan), planned: null, plannedState: 'none', selectedPass: null, notice: notes.filter(Boolean).join('\n') || null };
 }
 
 function defaultSecondary(c: number): number {
@@ -316,6 +322,16 @@ function labelPick(key: string): void {
     const t = c.t;
     store.set({ t, paused: true, loadingTarget: t });
     showTapPop(t - store.get().plan.epoch, at.x, at.y, `${c.ascending ? 'Ascending' : 'Descending'} node: the orbit crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination. A plane change is cheapest here.`, lockButtons(key));
+    return;
+  }
+  if (key.startsWith('pp:')) {
+    const i = Number(key.slice(3)), s = store.get(), p = passPairs(s)[i];
+    if (!p) return;
+    store.set({ selectedPass: i });
+    const go = el('button', { className: 'btn tp-correct', type: 'button', textContent: 'Correct course for this pass…' });
+    go.onclick = () => { hideTapPop(); planner.correctPass(i); };
+    const table = passTable(s, i);
+    showTapPop(null, at.x, at.y, explainPass(p), [...(table ? [table] : []), ...(p.planned.t > nowT(s) && !p.off?.onPlan ? [go] : [])], `${passBody(p.planned.body)} pass`);
     return;
   }
   if (key === VIRTUAL) return virtualMenu();
@@ -458,7 +474,7 @@ function frameForNewNode(tMission: number): NodeFrame {
 
 function shareUrl(): string | null {
   const s = store.get();
-  const h = planHash(s.missionId, flightRecord(s), s.nodeNames, s.aims, s.nodeGround);
+  const h = planHash(s.missionId, flightRecord(s), s.nodeNames, s.aims, s.nodeGround, s.profile);
   return h ? `${location.origin}${location.pathname}${h}&v=${viewParam()}` : null;
 }
 
@@ -582,6 +598,7 @@ hud.addStatusAction(leaderboard.barSubmit);
 const viewSettings = loadViewSettings();
 setDistanceMode(viewSettings.distances);
 setTimeMode(viewSettings.timeMode);
+setBurnCountdown(viewSettings.burnCountdown);
 onTimeMode(() => {
   markersDirty = true;
   viewDirty = true;
@@ -663,6 +680,12 @@ const virtual = new VirtualOrbitMap({
 let virtualNodesAt = 0;
 for (const l of virtual.lines) scene.addLayer(l);
 scene.addLayer(virtual.stand);
+/** The flight as planned (profile.ts), beside the one expected now. */
+const profileMap = new ProfileMap(UNIT), PROFILE_CSS = `#${MAP.profile.toString(16)}`;
+scene.addLayer(profileMap);
+new ProfileKeeper(store);
+store.subscribe((s, p) => { if (s.planned !== p.planned) markersDirty = true; });
+const pairsShown = () => (viewSettings.showProfile ? passPairs(store.get()) : []);
 /** From the craft down to the ground it all but stands still over, in the color of the flight ahead. */
 const craftStand = new GroundStand(MAP.coast, UNIT), COAST_CSS = `#${MAP.coast.toString(16)}`;
 scene.addLayer(craftStand);
@@ -780,7 +803,7 @@ layout.addWindow('mission', 'Mission', missionPanel.root, {
 store.subscribe((s, p) => { if (s.missionId !== p.missionId) layout.arrange(); });
 layout.addWindow('launch', 'Launch', startPanel.root, { size: { w: 370, h: 760 }, fit: true });
 layout.addWindow('vehicle', 'Vehicle', page(new VehiclePanel(ui).root, panelFold('vehicle-craft', new CraftPanel(ui).root, true)), { size: { w: 360, h: 760 }, fit: true });
-layout.addWindow('burn', 'Burn', nodesPanel.root, { size: { w: 380, h: 2000 }, min: { w: 300, h: 140 }, fit: true });
+layout.addWindow('burn', 'Burns', nodesPanel.root, { size: { w: 380, h: 2000 }, min: { w: 300, h: 140 }, fit: true });
 layout.addWindow('readouts', 'My readouts', readouts.root, { size: { w: 280, h: 560 }, fit: true, side: 'right', tools: [readouts.chooseBtn], opened: () => readouts.opened() });
 readouts.onResize = () => layout.arrange(); // (the windows below make room)
 layout.addWindow('orbit', 'Orbit', orbitPanel.root, { size: { w: 360, h: 640 }, fit: true, side: 'right' });
@@ -1069,7 +1092,7 @@ function saveSoon(): void {
   saveTimer = setTimeout(() => {
     saveTimer = null;
     const st = store.get();
-    save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround);
+    save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround, st.profile);
     // The address bar moved to a hash the app has not handled yet (a link pasted or navigated to, whose hashchange
     // event is still queued): writing now would overwrite the link before the listener below sees it (#27).
     if (location.hash !== knownHash) return;
@@ -1082,7 +1105,7 @@ function saveNow(): void {
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = null;
   const st = store.get();
-  save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround);
+  save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround, st.profile);
   writeHash();
 }
 addEventListener('pagehide', saveNow);
@@ -1092,7 +1115,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveN
 function writeHash(): void {
   if (location.hash !== knownHash) return;
   const st = store.get();
-  const h = planHash(st.missionId, flightRecord(st), st.nodeNames, st.aims, st.nodeGround);
+  const h = planHash(st.missionId, flightRecord(st), st.nodeNames, st.aims, st.nodeGround, st.profile);
   if (!h) return;
   const full = `${h}&v=${viewParam()}`;
   if (location.hash !== full) {
@@ -1113,7 +1136,7 @@ setInterval(() => {
     viewTicks = 0;
     if (saveTimer === null) {
       const st = store.get();
-      if (st.now !== savedNow) save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround);
+      if (st.now !== savedNow) save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround, st.profile);
       savedNow = st.now;
       writeHash();
     }
@@ -1127,7 +1150,7 @@ setInterval(() => {
 // even a manual reload lost it. Load the link the way a fresh page does: drop the pending save and reload.
 addEventListener('hashchange', () => {
   const s = store.get();
-  const h = planHash(s.missionId, flightRecord(s), s.nodeNames, s.aims, s.nodeGround);
+  const h = planHash(s.missionId, flightRecord(s), s.nodeNames, s.aims, s.nodeGround, s.profile);
   if (new URLSearchParams(location.hash.slice(1)).get('p') === null || location.hash === h || (h !== null && location.hash.startsWith(`${h}&v=`) && location.hash.slice(h.length + 3) === viewParam())) {
     knownHash = location.hash;
     return;
@@ -1147,7 +1170,7 @@ store.subscribe((s, p) => {
     if (s.missionId === p.missionId && s.plan.burns.length < p.plan.burns.length) burnDropped();
     planChanged();
   }
-  else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.aims !== p.aims) saveSoon();
+  else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.aims !== p.aims || s.profile !== p.profile) saveSoon();
   if (s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround) markersDirty = true;
   if (s.selectedEvent !== p.selectedEvent || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation) markersDirty = true;
 });
@@ -1330,7 +1353,7 @@ function candidatesAt(x: number, y: number, touch: boolean, withBodies: boolean,
   return out;
 }
 
-/** Double click / double tap: focus what is under the pointer (precedence in pick.ts); a burn or separation also opens the Burn window. Never adds or removes anything. */
+/** Double click / double tap: focus what is under the pointer (precedence in pick.ts); a burn or separation also opens the Burns window. Never adds or removes anything. */
 function focusAt(x: number, y: number, touch: boolean, preferKey?: string): void {
   hideTapPop();
   const c = pickTarget(candidatesAt(x, y, touch, true, preferKey));
@@ -1681,7 +1704,7 @@ function togglePlay(): void {
   fireNext = false;
   if (!s.paused) return store.set({ paused: true });
   if (flightOver(s, bestEstimate(s))) return store.set({ paused: false });
-  if (errorCount(planErrors(s.plan)) > 0) return store.set({ notice: 'Fix the plan\'s errors (see Burn and Launch) before flying on.' });
+  if (errorCount(planErrors(s.plan)) > 0) return store.set({ notice: 'Fix the plan\'s errors (see Burns and Launch) before flying on.' });
   if (s.plan.model !== PHYSICS_MODEL || s.plan.data !== fingerprint) return store.set({ notice: versionNotice(s.plan, fingerprint, 'saved') });
   hideTapPop();
   const t = nowT(s);
@@ -2712,6 +2735,25 @@ function burnOrbit(r: ReplayView): [number, number] | null {
   const period = periodAt(cutoff);
   return [r.plan.epoch + b.start, Math.min(next ? r.plan.epoch + next.start : Infinity, cutoff + (period > 0 ? period : Infinity))];
 }
+/** The flight as planned: its line, and its passes' marks. */
+function plannedMarks(c: FrameContext, frame: FrameSpec, s: AppState): LabelItem[] {
+  const pairs = pairsShown();
+  profileMap.update(c, frame, viewSettings.showProfile ? s.planned : null, pairs, coverageVersion, bodyIndex);
+  if (!profileMap.marks.length) return [];
+  const now = nowT(s), shown = passShown(s);
+  return profileMap.marks.flatMap(({ i, at, now: on }) => {
+    const p = pairs[i];
+    // Once flown a pass is only a comparison: shown while it is the one picked.
+    if (!p || (p.planned.t <= now && s.selectedPass !== i)) return [];
+    const seen = scene.project(at, 0, camera.position, proj), x = proj.x, y = proj.y;
+    // Seen from far off the two passes are one point: the expected one's mark says how far off it is.
+    const apart = on && scene.project(on, 0, camera.position, projA) ? Math.hypot(projA.x - x, projA.y - y) : Infinity;
+    if (apart < 9) return [];
+    // Named: the next pass or the one picked, and those of the body looked at. (A tour of moons has some fifty.)
+    const near = i === shown || s.focus === bodyIndex(p.planned.body);
+    return [{ key: `pp:${i}`, text: near ? plannedLabel(p.planned) : '', color: PROFILE_CSS, priority: i === shown ? 640 : 25, x, y, marker: true, offset: 0, onScreen: seen, className: 'marker planned-pass', title: `${explainPass(p)} Click for the numbers.`, occluded: seen && behindBody(at, 0), t: p.planned.t }];
+  });
+}
 /** Draw the faint line, once per grab and frame of reference. */
 function drawGhost(frame: FrameSpec): void {
   if (!grab?.trajectory || !grab.span || grab.frame === frame) return;
@@ -3007,9 +3049,11 @@ function eventPlacer(frame: FrameSpec): (x: ListedEvent) => Marker | null {
     const pos = place(x.ev.t);
     if (!pos) return null;
     const sel = s.selectedEvent === x.index;
+    const range = bestEstimate(s)?.preview === null && (x.role === 'closest' || x.ev.kind === 'periapsis') ? spreadText(spreadOf(s.spread, x.ev), x.ev.altitude) : '';
+    const plan = pairOf(pairsShown(), x.ev);
     return {
       key: `ev:${x.index}`,
-      text: `${eventMarker(x, bodyName)}${bestEstimate(s)?.preview === null && (x.role === 'closest' || x.ev.kind === 'periapsis') ? spreadText(spreadOf(s.spread, x.ev), x.ev.altitude) : ''}`,
+      text: plan && !x.failure ? nowLabel(plan, range) : `${eventMarker(x, bodyName)}${range}`,
       cls: `marker ev ${x.failure ? 'failure' : ''} ${x.role} ${sel ? 'selected' : ''}${old(x.ev.t) ? ' old' : ''}`,
       pos,
       priority: x.failure ? 900 : sel ? 800 : x.role === 'closest' ? 20 : 12,
@@ -3422,7 +3466,7 @@ function tick(now: number): void {
   // Render only when something can have changed: time running, the view or store touched,
   // camera moving, new ephemeris coverage, paths or trajectory pending. A slow heartbeat
   // picks up anything else (textures arriving). requestAnimationFrame already stops in hidden tabs.
-  const busy = !s.paused || s.loadingTarget !== null || viewDirty || !camera.settled() || coverageVersion !== renderedCoverage || trajectoryDirty || markersDirty || pathsPending || pathJob !== null || smoothJob !== null || crossingWork !== null;
+  const busy = !s.paused || s.loadingTarget !== null || viewDirty || !camera.settled() || coverageVersion !== renderedCoverage || trajectoryDirty || markersDirty || pathsPending || pathJob !== null || smoothJob !== null || crossingWork !== null || profileMap.pending;
   if (!busy && now - lastRender < 1000) {
     if (glowOn) glowTick(now, t);
     requestAnimationFrame(tick);
@@ -3567,6 +3611,7 @@ if (burnGone) cutCrossings();
     if (locksDirty) resolveLocks(frame); // which points are locked
     updateApsides(t);
     drawGhost(frame);
+    items.push(...plannedMarks(ctx, frame, s));
     for (const m of apsisMarkers) {
       const on = scene.project(m.pos, 0, camera.position, proj);
       // The orbit the burn being edited leads to: named first, unless it is all but a point on the screen.
@@ -3748,6 +3793,9 @@ Object.assign(window, {
     cutSettled: () => { const s = store.get(), c = cutShown(s); return firingBurn(s) === null || (!!c?.banded && cutDrawn() && Math.abs(c.t - nowMet(s)) < 1e-3); },
     pathShown: () => pathShown,
     /** The flight's line on the map (absolute s, points in the frame, burn arcs), and whether it or the nodes are still being worked out; `hold` keeps them so. */
+    /** The flight as planned on the map (profile-map.ts): its marks and what drawing it costs. */
+    profileMap,
+    pairs: () => passPairs(store.get()),
     lines: {
       hold: (what: 'path' | 'nodes' | null): void => { linesHeld = what; viewDirty = true; },
       pending: () => linesPending(),

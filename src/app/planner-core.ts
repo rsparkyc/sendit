@@ -348,7 +348,7 @@ async function correctInner(m: Extract<ToPlanner, { type: 'correct' }>): Promise
 type V3 = [number, number, number];
 type Cov2 = [[number, number], [number, number]];
 type CorrectionResult = Extract<FromPlanner, { type: 'correction' }>;
-type CorrectionOut = { ok: boolean; message: string } & Partial<Pick<CorrectionResult, 'verdict' | 'plan' | 'index' | 'at' | 'dv' | 'precision' | 'separation' | 'tEnc' | 'before' | 'after' | 'options'>>;
+type CorrectionOut = { ok: boolean; message: string } & Partial<Pick<CorrectionResult, 'verdict' | 'plan' | 'index' | 'at' | 'start' | 'dv' | 'precision' | 'separation' | 'tEnc' | 'before' | 'after' | 'options'>>;
 const dot3 = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 /** Covariance of B-plane points over the band's flights, whose errors are at BAND_SIGMAS (as pass.ts passCovariance). */
@@ -387,7 +387,7 @@ async function correction(m: Extract<ToPlanner, { type: 'correction' }>): Promis
   const t0w = performance.now();
   const log: string[] = [];
   const done = (o: CorrectionOut) =>
-    post({ type: 'correction', id: m.id, ok: o.ok, message: o.message, verdict: o.verdict ?? null, plan: o.plan ?? null, index: o.index ?? -1, at: o.at ?? NaN, dv: o.dv ?? NaN, precision: o.precision ?? NaN, separation: o.separation ?? null, tEnc: o.tEnc ?? NaN, before: o.before ?? null, after: o.after ?? null, options: o.options ?? [], log, ms: performance.now() - t0w });
+    post({ type: 'correction', id: m.id, ok: o.ok, message: o.message, verdict: o.verdict ?? null, plan: o.plan ?? null, index: o.index ?? -1, at: o.at ?? NaN, start: o.start ?? NaN, dv: o.dv ?? NaN, precision: o.precision ?? NaN, separation: o.separation ?? null, tEnc: o.tEnc ?? NaN, before: o.before ?? null, after: o.after ?? null, options: o.options ?? [], log, ms: performance.now() - t0w });
   try {
     await correctionInner(m, log, done);
   } catch (e) {
@@ -577,6 +577,11 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
     const el = (i: number, j: number) => [0, 1, 2].reduce((q, a) => q + [0, 1, 2].reduce((w, b) => w + J[i][a] * S[a][b] * J[j][b], 0), 0);
     return [[el(0, 0), el(0, 1)], [el(1, 0), el(1, 1)]];
   };
+  /** When a correction x ignites: it is centered on the time it is worked out for. */
+  const ignition = (q: Setup, x: V3): number => {
+    const r = q.withX(x);
+    return r.plan.burns[r.index].start;
+  };
   const aimB: [number, number] = [aim0.bt, aim0.br];
   const oddsAfter = (altitude: number, c: Cov2) => oddsAt(aimB, altitude, c, target.altitude);
   const plus = (a: Cov2, b: Cov2, k: number): Cov2 => [[a[0][0] + k * b[0][0], a[0][1] + k * b[0][1]], [a[1][0] + k * b[1][0], a[1][1] + k * b[1][1]]];
@@ -677,7 +682,7 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
       const extra = g && h ? k * (cov0[0][0] * dot3(g, g) + 2 * cov0[0][1] * dot3(g, h) + cov0[1][1] * dot3(h, h)) : 0;
       const n = norm3(ci.x);
       const left1 = plus(ownError(si, ci.J, ci.x), cov0, shares[i]);
-      options.push({ at: times[i], dv: Math.sqrt(n * n + Math.max(0, extra)), within: oddsAfter(target.altitude, left1).within, later: later(aimB, left1) });
+      options.push({ at: times[i], start: ignition(si, ci.x), dv: Math.sqrt(n * n + Math.max(0, extra)), within: oddsAfter(target.altitude, left1).within, later: later(aimB, left1) });
     } catch (e) {
       if (!/underflow/.test(String(e))) throw e;
     }
@@ -688,7 +693,7 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
   const saves = (before.later ?? 0) - (after.later ?? 0) - dv;
   const verdict = before.off <= tol && saves < 1 ? 'fine' : dv < 2 * s.precision ? 'small' : after.within > 0.7 * before.off && saves < 1 ? 'wait' : 'worth';
   log.push(`${dv.toFixed(3)} m/s at +${(at / DAY).toFixed(2)} d (${verdict}${hold ? ', on time' : ''}): off by up to ${(before.off / 1e3).toFixed(0)} km before, ${(after.within / 1e3).toFixed(0)} km after (tracking ${(after.tracking / 1e3).toFixed(0)}, its own error ${(after.own / 1e3).toFixed(0)}); estimate ${((best.rp - R) / 1e3).toFixed(1)} km`);
-  const out = { verdict, at, dv, precision: s.precision, separation: s.separation, tEnc: T, before, after, options } as const;
+  const out = { verdict, at, start: ignition(s, x), dv, precision: s.precision, separation: s.separation, tEnc: T, before, after, options } as const;
   // Nothing the engine cannot do, and no burn for nothing.
   if (verdict === 'fine' || dv < 2 * s.precision || dv < 0.01) return done({ ok: true, message: '', ...out });
   // The burns ahead keep their nodes; one at the closest approach (a capture) moves with it.
@@ -1081,8 +1086,8 @@ async function capture(m: Extract<ToPlanner, { type: 'capture' }>): Promise<void
   const R = BODY_DATA[bi].referenceRadius;
   const name = BODIES.find((b) => b.id === m.body)?.name ?? m.body;
   const mu = ephem.gm[bi];
-  const done = (o: Partial<Pick<Extract<FromPlanner, { type: 'capture' }>, 'plan' | 'index' | 'dv' | 'has' | 'duration' | 'orbit'>> & { ok: boolean; message: string }) =>
-    post({ type: 'capture', id: m.id, plan: null, index: -1, dv: NaN, has: null, duration: NaN, orbit: null, ms: performance.now() - t0w, ...o });
+  const done = (o: Partial<Pick<Extract<FromPlanner, { type: 'capture' }>, 'plan' | 'index' | 'dv' | 'has' | 'duration' | 'orbit' | 'pass'>> & { ok: boolean; message: string }) =>
+    post({ type: 'capture', id: m.id, plan: null, index: -1, dv: NaN, has: null, duration: NaN, orbit: null, pass: null, ms: performance.now() - t0w, ...o });
   const n = plan.burns.length;
   const free = n ? plan.burns[n - 1].start + plan.burns[n - 1].duration : simulationStartOffset(plan.start);
   progress(m.id, 0, 3, 'the approach');
@@ -1176,8 +1181,12 @@ async function capture(m: Extract<ToPlanner, { type: 'capture' }>): Promise<void
     const { burn } = nodesOf(node.plan)[node.index];
     const end = burn.start + burn.duration;
     const plan2 = { ...node.plan, duration: Math.max(plan.duration, end + 1.6 * period) };
-    const after = replay({ ...plan2, duration: end + turns * period }, m.missionId).events.filter((q) => q.body === m.body && q.t > plan.epoch + end + 1);
-    return { node, burn, plan2, apo: after.find((q) => q.kind === 'apoapsis'), per: after.find((q) => q.kind === 'periapsis' || q.kind === 'impact' || q.kind === 'atmosphere-entry'), crash: after.find((q) => q.kind === 'impact') };
+    const seen = replay({ ...plan2, duration: end + turns * period }, m.missionId).events.filter((q) => q.body === m.body && q.t > early.t);
+    const after = seen.filter((q) => q.t > plan.epoch + end + 1);
+    const apo = after.find((q) => q.kind === 'apoapsis');
+    // (A burn that ends before the closest approach has that one still ahead: the orbit's own periapsis comes after its apoapsis.)
+    const lows = seen.filter((q) => q.kind === 'periapsis' || q.kind === 'impact' || q.kind === 'atmosphere-entry');
+    return { node, burn, plan2, apo, pass: lows.find((q) => !(apo && q.t > apo.t)), per: lows.find((q) => apo ? q.t > apo.t : q.t > plan.epoch + end + 1), crash: after.find((q) => q.kind === 'impact') };
   };
   progress(m.id, 2, 3, 'replaying the plan with the capture');
   await yieldNow();
@@ -1214,12 +1223,14 @@ async function capture(m: Extract<ToPlanner, { type: 'capture' }>): Promise<void
   const good = ways.filter((w) => w.off <= 0.005);
   const best = good.length ? good.reduce((p, q) => (Math.hypot(q.x[0], q.x[2]) < Math.hypot(p.x[0], p.x[2]) ? q : p)) : ways.reduce((p, q) => (q.off < p.off ? q : p));
   const f = flight(best.x, 1.6);
-  const { node, apo, per, crash, plan2: next } = f;
+  const { node, apo, per, pass, crash, plan2: next } = f;
   const b = nodesOf(node.plan)[node.index];
   // (No turn flown: then it is the orbit asked for as far as the burn goes.)
   const orbit = apo && per ? { periapsis: per.altitude, apoapsis: apo.altitude, flown: true } : { periapsis: m.periapsis, apoapsis: apo?.altitude ?? m.apoapsis, flown: false };
-  if (crash) return done({ ok: false, message: `after the burn the replay ends in ${name}` });
-  done({ ok: true, message: '', plan: next, index: node.index, dv: dvMagnitude(b.node.dv), duration: b.burn.duration, orbit });
+  // (The orbit then goes down to there: whoever asks can aim the arrival higher.)
+  if (pass && pass.kind !== 'periapsis') return done({ ok: false, orbit: { ...orbit, periapsis: pass.altitude, flown: true }, pass: pass.altitude, message: `the burn takes the ship down into ${pass.kind === 'impact' ? name : `the atmosphere of ${name}`}` });
+  if (crash) return done({ ok: false, orbit, pass: pass?.altitude ?? null, message: `after the burn the replay ends in ${name}` });
+  done({ ok: true, message: '', plan: next, index: node.index, dv: dvMagnitude(b.node.dv), duration: b.burn.duration, orbit, pass: pass?.altitude ?? null });
 }
 
 /** Pass side of each chain flyby toward the next body. */

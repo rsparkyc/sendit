@@ -36,6 +36,7 @@ import { snapStep, type PlotLimits, type PlotPoint, type PlotView } from './plot
 import type { PlotPicture } from './porkchop-view';
 import { el, esc } from './dom';
 import { ChainMap, PassView } from './chain-views';
+import { leftForCapture, remedyButton, type Remedy } from './chain-remedy';
 import { arrivalOrbit, captureAt, captureFault, defaultCapture, orbitText, shapeOf, type CaptureOrbit, type CaptureShape } from './capture-orbit';
 import { ChainResults } from './chain-results';
 import { legSpeeds, PassMap, type Answer, type Asked } from './pass-map';
@@ -64,6 +65,9 @@ type ChainMsg = Extract<FromPlanner, { type: 'chain' }>;
 /** What the worker is asked: the chain at its dates, or (search) the best dates for it. */
 export interface ChainJob { central: string; seq: string[]; times: number[]; windowDays: null; legs: LegSpec[]; arrivalOrbit: ArrivalOrbit; search?: Omit<DateSearch, 'range'> }
 
+/** What would fly a chain that fell short, and how to put its ship in place (null: nothing was flown). */
+type Offers = { remedies: readonly Remedy[]; ready(r: Remedy): void } | null;
+
 interface Host {
   /** A planner job is running (starting another would cancel it). */
   plannerBusy(): boolean;
@@ -77,7 +81,7 @@ interface Host {
   /** When the mission's time is up, s TDB (none: Infinity). */
   deadline(): number;
   setChainSides(sides: ChainSide[]): void;
-  useChain(chain: { central: string; seq: string[]; times: number[]; result: ChainResult; sides: number[]; capture: CaptureOrbit | null }, out: HTMLElement): Promise<void>;
+  useChain(chain: { central: string; seq: string[]; times: number[]; result: ChainResult; sides: number[]; capture: CaptureOrbit | null }, out: HTMLElement): Promise<Offers>;
 }
 
 const nameOf = (id: string) => BODIES.find((b) => b.id === id)?.name ?? id;
@@ -211,8 +215,10 @@ export class ChainEditor {
     el('option', { value: 'flyby', textContent: 'Fly by' }), el('option', { value: 'circular', textContent: 'Capture: circular' }), el('option', { value: 'ellipse', textContent: 'Capture: ellipse' }));
   private readonly periapsis = this.captureEnd('periapsis', 'Periapsis');
   private readonly apoapsis = this.captureEnd('apoapsis', 'Apoapsis');
+  /** What the capture takes and what the ship will have left for it. */
+  private readonly captureCost = el('div', { className: 'hint pl-capture-cost', hidden: true });
   /** On the last stop's card. */
-  private readonly captureBox = el('div', { className: 'pl-capture' }, this.arrival, el('div', { className: 'pl-capture-fields' }, this.periapsis.root, this.apoapsis.root));
+  private readonly captureBox = el('div', { className: 'pl-capture' }, this.arrival, el('div', { className: 'pl-capture-fields' }, this.periapsis.root, this.apoapsis.root), this.captureCost);
   /** Under the last stop's pickers: after as much as a grip takes. */
   private readonly captureRow = el('div', { className: 'pl-capture-row' }, el('div', { className: 'pl-grip-room', ariaHidden: 'true' }, el('span', { textContent: '⠿' }), el('span', { className: 'pl-grip-name' })), this.captureBox);
   private last: ChainMsg | null = null;
@@ -261,6 +267,8 @@ export class ChainEditor {
   private readonly useOut = el('div', { className: 'pl-apply-out', role: 'status' });
   private readonly useBtn = btn('Use this chain', () => void this.useChain(), 'primary', 'Use this chain: insert the departure burn and a corrected burn per leg');
   private readonly useStale = new Stale(this.useOut);
+  /** For the buttons of the last report. */
+  private offers: Offers = null;
   /** The chain's cost and whether its flybys can be flown, in the footer. */
   private readonly sum = el('div', { className: 'pl-chain-sum' });
   private readonly settings = fold('Budget, colors and search');
@@ -308,6 +316,10 @@ export class ChainEditor {
     this.solver = new ChainSolver(eph.physics, BODY_DATA, this.range, view.central);
     this.stops = this.opening();
     this.legs = [{ type: 'auto' }, { type: 'auto' }];
+    this.useOut.addEventListener('click', (e) => {
+      const b = (e.target as Element).closest<HTMLElement>('[data-remedy]');
+      if (b) this.take(Number(b.dataset.remedy));
+    });
     this.arrival.onchange = () => this.setCapture(this.arrival.value === 'flyby' ? null : defaultCapture(this.lastId, this.arrival.value as CaptureShape, soiOf(this.lastId)));
     // (After the fields have changed what they show themselves.)
     onDistanceMode(() => {
@@ -375,7 +387,7 @@ export class ChainEditor {
         el('div', { className: 'hint', textContent: `A pass keeps v∞ and turns it, so it can only move the orbit along one line, drawn thick as far as one pass at the lowest safe altitude gets; more passes of the same ${noun} go farther along it. Leaving the first stop, the line is what the launch can give, in any direction. White dots are orbits that come back to that ${noun} (3:4 is 3 of its years, 4 times around for you), where the next pass can take over: click one to add it. Diamonds are the other ${noun}s the line reaches, each where it meets that ${noun} slowest; a dark one takes more than one pass. Click one to go there next. All of this takes the ${noun}s’ orbits as circles in one plane and knows no dates, so real speeds differ${memberOf(system, 'mercury') ? ', most at Mercury, whose orbit is stretched and tilted' : ''}. The search and the plots use the real ${noun}s.${view.bodies.some((b) => !b.lines) ? ` A ${noun} that hardly turns a ship, or whose orbit is far out of the others’ plane, has no lines.` : ''}` }),
         el('div', { className: 'hint', textContent: `“Suggest routes”, also on the map, looks for whole sequences: from the first stop to a ${noun} you choose, with a limit on the departure v∞ and on the number of flybys. It follows the same lines from ${noun} to ${noun}, turning no more at each pass than the lowest safe altitude allows, with ${noun}s on circles in one plane. It does know that a ${noun} passed twice must have come around in time, but not where the ${noun}s are on any date: a route is a candidate, not a trajectory. The best have a small launch and a slow arrival, take less time, and need fewer ${noun}s in the right place. Click one to make it the chain and look for its dates (a chain that would leave before the mission starts is first moved to after its start); if nothing good comes up, move the departure or widen the search range, and search again.${memberOf(system, 'jupiter') ? ' In a trial of Earth to Jupiter routes from 2027 to 2037, those by Venus and Earth alone often came close to their estimate; those that also need Mars mostly did not.' : ''} Tours that need a burn between ${noun}s are not found.` }),
         el('div', { className: 'hint', textContent: '“Use this chain” inserts the burns the design needs and nothing else: the departure burn, refined to the first flyby at the chain\'s closest-approach altitude and pass side, then for each later leg the smallest burn that gives its next pass, at the time after the flyby when it takes the least (or at the flyby, where the chain has a burn), and with a capture the burn into its orbit at the last closest approach. No burn goes exactly as planned, so you will need corrections on the way: plan them one at a time as you fly, with Correct course. A leg that fails stops there; the legs before it are kept.' }),
-        el('div', { className: 'hint', textContent: `Plausibility check only: ${noun}-center to ${noun}-center Lambert legs (zero or more complete revolutions), and resonant returns to the same body modeled on the v∞ sphere (two-body arcs; the return date follows from the body). Deep-space maneuvers are not considered; refine any chain with Refine in the Transfer tab, and with “Aim for a flyby…” on a burn in the Burn window.` })),
+        el('div', { className: 'hint', textContent: `Plausibility check only: ${noun}-center to ${noun}-center Lambert legs (zero or more complete revolutions), and resonant returns to the same body modeled on the v∞ sphere (two-body arcs; the return date follows from the body). Deep-space maneuvers are not considered; refine any chain with Refine in the Transfer tab, and with “Aim for a flyby…” on a burn in the Burns window.` })),
     ], [this.useOut, this.status, this.sum,
       el('div', { className: 'pl-row' }, this.useBtn,
         btn('Search dates', () => void this.search(), '', 'Search dates: find the cheapest dates within the search range that let every flyby be high enough'),
@@ -767,6 +779,22 @@ export class ChainEditor {
       this.apoapsis.show(c.apoapsis);
     }
   }
+
+  /** Beside the altitudes, which change it: the capture's burn, and what the ship has left by then. (While planet positions load it stays as it was, as the tables do.) */
+  private showCost(r: ChainResult | null): void {
+    this.captureCost.hidden = !this.capture;
+    if (!r || !this.capture) return;
+    const plan = this.host.plan();
+    const flybys = r.flybys.reduce((s, f) => s + f.periapsisDv, 0);
+    const known = Number.isFinite(r.totalDv);
+    const key = known ? `${Math.round(r.departureDv)} ${Math.round(flybys)} ${Math.round(r.arrivalDv)}` : '';
+    if (this.costShown?.plan === plan && this.costShown.key === key) return;
+    this.costShown = { plan, key };
+    const left = known ? leftForCapture(plan, r.departureDv, flybys) : null;
+    this.captureCost.classList.toggle('bad', left !== null && left < r.arrivalDv);
+    this.captureCost.textContent = known ? `Takes ${fmtDv(r.arrivalDv)}${left === null ? '' : left > 0 ? `; the ship has ${fmtDv(left)} left for it` : '; the ship has nothing left for it'}` : '—';
+  }
+  private costShown: { plan: MissionPlan; key: string } | null = null;
 
   /** A resonant leg that cannot be one any more goes back to a plain leg. */
   private dropBadResonances(): void {
@@ -1187,6 +1215,8 @@ export class ChainEditor {
   planChanged(plan: MissionPlan): void {
     this.useStale.check(plan);
     if (this.visible) this.reopen();
+    // (What the ship has for the capture.)
+    if (this.visible && this.capture) this.draw();
   }
 
   /** The stops the tab opens with: a chain that can be flown and leaves after the mission starts. */
@@ -1433,6 +1463,7 @@ export class ChainEditor {
     const known = this.known(res);
     this.summary(res, dot);
     this.drawings(known);
+    this.showCost(known);
     this.results.update(known, this.stops.map((s) => nameOf(s.id)), style.budget, this.capture && orbitText(this.lastId, this.capture));
     this.steady(at);
     this.legsBox.dataset.state = ready && !left && !zooming ? 'ready' : 'busy';
@@ -1727,8 +1758,9 @@ export class ChainEditor {
     this.using = true;
     this.useBtn.disabled = true;
     this.useStale.clear();
+    this.offers = null;
     try {
-      await this.host.useChain({ central: this.view.central, seq: this.stops.map((s) => s.id), times: r.times, result: r.result, sides: r.sides, capture: this.capture }, this.useOut);
+      this.offers = await this.host.useChain({ central: this.view.central, seq: this.stops.map((s) => s.id), times: r.times, result: r.result, sides: r.sides, capture: this.capture }, this.useOut);
       this.useStale.of(this.host.plan());
     } catch (e) {
       this.useOut.dataset.state = 'failed';
@@ -1742,9 +1774,22 @@ export class ChainEditor {
     }
   }
 
+  /** Change the ship, the capture or both to what a report says would fly the chain. Flying it is another click. */
+  private take(i: number): void {
+    const { offers } = this;
+    const r = offers?.remedies[i];
+    // (Not over what was changed since; the report says that it was.)
+    if (!offers || !r || this.using || this.useOut.classList.contains('stale')) return;
+    offers.ready(r);
+    if (r.capture !== undefined) this.setCapture(r.capture);
+    this.useStale.clear();
+    this.offers = null;
+    this.status.textContent = `${remedyButton(r).replace(/^Change (.*)$/, (_, what: string) => `Changed the ${what.replace('and ', 'and the ')}`)}. “Use this chain” flies it.`;
+  }
+
   // -- Answer ---------------------------------------------------------------------
 
-  /** The worker's answer: what "Use this chain" flies, and the pass sides offered in the other tab and the Burn window. */
+  /** The worker's answer: what "Use this chain" flies, and the pass sides offered in the other tab and the Burns window. */
   private render(r: ChainMsg): void {
     const seq = this.stops.map((s) => s.id);
     const res = r.result;

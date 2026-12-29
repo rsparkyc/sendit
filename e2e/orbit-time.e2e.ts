@@ -117,17 +117,17 @@ for (const [size, opts] of [['desktop', { viewport: { width: 1440, height: 900 }
       // Type a node time in UTC: one minute later than shown.
       await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 1, selectedSeparation: null }));
       await openWindow(page, 'burn');
-      const t1 = await page.evaluate(() => (window as any).sendit.nodesOf()[1].node.t);
+      const t1 = await page.evaluate(() => (window as any).sendit.store.get().plan.burns[1].start);
       const typed = await page.evaluate((x) => (window as any).sendit.fmtTime(x + 60, 1), t1);
       expect(typed).toMatch(/UTC/);
       await page.locator('input.met-input').fill(typed);
       await page.locator('input.met-input').press('Enter');
-      await expect.poll(() => page.evaluate(() => (window as any).sendit.nodesOf()[1].node.t)).toBeCloseTo(t1 + 60, 0);
+      await expect.poll(() => page.evaluate(() => (window as any).sendit.store.get().plan.burns[1].start)).toBeCloseTo(t1 + 60, 0);
       // And in MET.
       await page.locator('.scrub-met').click(); // MET (a click toggles MET and UTC)
       await page.locator('input.met-input').fill(`T+${new Date(t1 * 1000).toISOString().slice(11, 19)}`);
       await page.locator('input.met-input').press('Enter');
-      await expect.poll(() => page.evaluate(() => (window as any).sendit.nodesOf()[1].node.t)).toBeCloseTo(Math.floor(t1), 0);
+      await expect.poll(() => page.evaluate(() => (window as any).sendit.store.get().plan.burns[1].start)).toBeCloseTo(Math.floor(t1), 0);
       expect(errors).toEqual([]);
     });
 

@@ -23,6 +23,8 @@ export interface ViewSettings {
   /** The target (target.ts): a body's id, 'virtual' for the virtual craft, '' for none. While there is one, the node markers are against its orbital plane. */
   target: string;
   showNodes: boolean;
+  /** The flight as planned (profile.ts), beside the one now expected. */
+  showProfile: boolean;
   /** Lagrange points (lagrange.ts): the rotating frame's pair, also the focused body's pair, or none. */
   lagrange: LagrangeMode;
   /** Overlays: body id or '' for the focused body. */
@@ -38,6 +40,8 @@ export interface ViewSettings {
   distances: 'alt' | 'radius';
   /** Points in time: mission elapsed time, or absolute UTC / TDB (timefmt.ts). */
   timeMode: 'met' | 'utc' | 'tdb';
+  /** The Burns window's list counts down to each burn (burn-countdown.ts); only while the time mode is 'met'. */
+  burnCountdown: boolean;
   /** Orbit-line overrides by body id (orbit-lines.ts); absent: auto. */
   pathModes: Record<string, PathMode>;
   /** "Animate orbits" (orbit-glow.ts). 'auto' until the user chooses: on, unless the system asks for reduced motion. */
@@ -51,6 +55,7 @@ export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
   nodePlane: 'equator',
   target: '',
   showNodes: true,
+  showProfile: true,
   lagrange: 'rotating',
   overlayBody: '',
   showAxis: false,
@@ -60,6 +65,7 @@ export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
   discOpacity: 0.25,
   distances: 'alt',
   timeMode: 'met',
+  burnCountdown: false,
   pathModes: {},
   animateOrbits: 'auto',
 };
@@ -74,6 +80,7 @@ export function loadViewSettings(): ViewSettings {
       for (const k of Object.keys(out) as (keyof ViewSettings)[]) if (typeof v[k] === typeof out[k]) (out as Record<string, unknown>)[k] = v[k];
       if (out.distances !== 'alt' && out.distances !== 'radius') out.distances = 'alt';
       if (!['met', 'utc', 'tdb'].includes(out.timeMode)) out.timeMode = 'met';
+      if (out.timeMode !== 'met') out.burnCountdown = false;
       if (!['rotating', 'focus', 'off'].includes(out.lagrange)) out.lagrange = 'rotating';
       if (!['auto', 'on', 'off'].includes(out.animateOrbits)) out.animateOrbits = 'auto';
       out.pathModes = cleanPathModes(v.pathModes);
