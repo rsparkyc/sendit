@@ -305,6 +305,27 @@ ring is mapped, the planner can only say the risk is unknown.
 - **A failure teaches.** Data sent before the loss counts, and knowing what killed the craft is knowledge too.
 - **Hazards never touch the scored missions.** Replays there must stay exact.
 
+**Wanted: some instruments keep working in a worn state, others just break.** Dust pitting a camera's lens makes its
+pictures worse, but they are still somewhat useful.
+
+Which parts do which (Proposed):
+
+| Part | How it goes | What is left |
+| --- | --- | --- |
+| Camera | Fades: pitted lens, radiation-damaged sensor | Hazy, noisy pictures: enough to find a ring, not to map it |
+| Solar cells | Fade | Less power, so fewer instruments at once |
+| Star tracker | Fades | Worse aim, larger corrections |
+| Particle and dust detectors | Fade | Rougher readings |
+| Computer, radio, data recorder | Break | Nothing, unless there is a spare |
+| Propellant tank, pressure lines | Break when hit | Usually the end of the mission |
+
+- **Wear lowers the yield, not to zero.** A worn instrument fills its experiment more slowly, and may not reach the best
+  quality at all. A coarse first look can still count in full.
+- **It makes order matter.** Do the work that needs a clean lens before the dusty crossing, or save the risky pass
+  for the end of the mission.
+- **Protection is a design choice:** a lens cover, a spare computer, or turning a dish forward as a shield.
+- **Some damage can be partly undone.** Juno's team heated its camera to recover it from radiation damage.
+
 ### The tech tree
 
 **Wanted:** better technology makes a part stronger for the same mass, the same price, or both.
