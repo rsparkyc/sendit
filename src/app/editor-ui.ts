@@ -907,7 +907,7 @@ export class NodesPanel {
       this.sepErr);
     this.root = section('Maneuver nodes', 'nodes', this.planErr, el('div', { className: 'burn-bar' }, addCursor, this.addSepBtn), this.list, this.detail, this.sepDetail);
     ctx.store.subscribe((s, p) => {
-      if (s.plan !== p.plan || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.parked !== p.parked || progressKey(s) !== progressKey(p)) this.render();
+      if (s.plan !== p.plan || s.tour !== p.tour || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.parked !== p.parked || progressKey(s) !== progressKey(p)) this.render();
     });
     this.render();
   }

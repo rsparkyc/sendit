@@ -103,8 +103,8 @@ interface Hand {
 /** A tour begun and not in the plan yet, kept in the browser for the flight it is for. */
 interface Draft { of: string; body: string; goal: MoonGoalAsked; longest: number; ask: MoonAsk; tour: MoonTour | null; hand: boolean }
 const DRAFT = 'sendit.moontour.v1';
-/** How flying compared with what the search said, once measured over enough arrivals; null: only said to be more. */
-const FLOWN_COSTS: string | null = null;
+/** How flying has compared with what the search said (flights in the real app; a measured range is to come from the planner). */
+const FLOWN_COSTS = 'up to about twice as much so far';
 
 export class MoonEditor {
   readonly root: HTMLElement;
@@ -816,7 +816,7 @@ export class MoonEditor {
     }
     if (!flown && alone && alone.dv <= dv) html += '<div class="pl-warn">This saves nothing: burns alone get there with less. Look wider, or allow more time.</div>';
     if (!current && !flown) html += '<div class="pl-stale">For the goal or the time as they were: find a tour again.</div>';
-    if (!flown) html += `<div class="hint">Flying it usually takes more: every pass is aimed in the full simulation${FLOWN_COSTS ? `, ${FLOWN_COSTS}` : ''}.</div>${moved}`;
+    if (!flown) html += `<div class="hint"><b>Flying it usually takes more, ${FLOWN_COSTS}</b>: every pass is aimed in the full simulation.</div>${moved}`;
     say(html);
     const saves = alone ? alone.dv - dv : 0;
     if (short) {

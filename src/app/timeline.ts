@@ -205,7 +205,7 @@ export class Timeline {
     this.wireZoom();
     this.wireTicks();
     store.subscribe((s, p) => {
-      if (s.t !== p.t || s.now !== p.now || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.plan !== p.plan || s.selectedEvent !== p.selectedEvent || s.missionId !== p.missionId) this.render(s);
+      if (s.t !== p.t || s.now !== p.now || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.plan !== p.plan || s.tour !== p.tour || s.selectedEvent !== p.selectedEvent || s.missionId !== p.missionId) this.render(s);
     });
     // First render after the app has finished setting up (the mark getters read state created later).
     requestAnimationFrame(() => {
@@ -631,7 +631,9 @@ export class Timeline {
     for (const e of this.marks.events()) pts.push({ x: px(e.t), t: e.t, label: `${e.label} ${fmtTime(e.t - ep, 0)}`, kind: e.kind, words: e.words ?? e.label, old: e.old });
     for (const c of this.marks.crossings()) pts.push({ x: px(c.t), t: c.t, label: `${c.ascending ? 'AN' : 'DN'} ${fmtTime(c.t - ep, 0)}`, kind: c.ascending ? 'pnode an' : 'pnode dn', words: c.words ?? `${c.ascending ? 'Ascending' : 'Descending'} node (crosses the reference plane)`, old: c.old });
     const when = (t: number) => fmtTime(t - ep, 0);
-    for (const g of cluster(pts.filter((p) => p.x >= -2 && p.x <= W + 2), 5)) {
+    // (Its passes and turns are as close as its burns: they come with them, and what ended the flight always shows.)
+    const covered = (p: Mark) => banded && p.kind !== 'node' && p.kind !== 'failure' && p.t >= ends[0] && p.t <= ends[1];
+    for (const g of cluster(pts.filter((p) => p.x >= -2 && p.x <= W + 2 && !covered(p)), 5)) {
       const kinds = new Set(g.map((p) => p.kind));
       const k = kinds.has('failure') ? 'failure' : kinds.has('node') ? 'node' : [...kinds][0];
       const tip = tipText(g, when);

@@ -42,7 +42,7 @@
 .tour-row > .nname { grid-column: 2 / 6; }
 .tour-row > .nmet { display: none; }
 .fold-row.invalid > .nname::before { content: '⚠ '; color: var(--bad); }
-.stop-row > .nname { padding-left: var(--sp-2); }
+.stop-row > .nname { padding-left: var(--sp-2); min-width: 92px; }
 .node-row.in-stop > .nname { color: var(--text-2); }
 .parked-row { cursor: default; }
 .parked-row :is(.nname, .nmet, .ndv) { opacity: 0.6; }
