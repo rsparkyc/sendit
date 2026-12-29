@@ -98,11 +98,13 @@ test('a tour of moons by hand: picked on the map and in the list, taken back, ke
   await page.evaluate(() => (window as any).sendit.planner.close());
   if (!(await page.locator('.tour-row').isVisible())) await page.getByRole('button', { name: 'Burns', exact: true }).click();
   await expect(page.locator('.tour-row')).toContainText('Jupiter by its moons');
-  // The map marks it once too, until its line is opened.
-  const marked = () => page.evaluate(() => { const w = (window as any).sendit, j = w.bodies.indexOf('jupiter'); w.store.set({ frame: { kind: 'inertial', center: j }, focus: j }); w.camera.setDistance(8e9, true); return [...document.querySelectorAll('.marker.node')].filter((e) => /by its moons/.test(e.textContent ?? '') || /by its moons/.test(e.getAttribute('aria-label') ?? '')).length; });
-  await expect.poll(marked).toBeGreaterThan(0);
+  // On the map its burns show one by one only while its line is open. (Closed, one mark at the capture: here among those of the entry at Jupiter.)
+  await page.evaluate(() => { const w = (window as any).sendit, j = w.bodies.indexOf('jupiter'); w.store.set({ frame: { kind: 'inertial', center: j }, focus: j }); w.camera.setDistance(4e10, true); });
+  const marks = page.locator('.label.marker.node .text[aria-label^="To "]');
+  await expect(page.locator('.label.marker .text[aria-label^="Apoapsis"]').first()).toBeAttached();
+  expect(await marks.count()).toBe(0);
   await page.locator('.tour-row .nname').click();
-  await expect.poll(marked).toBe(0);
+  await expect(marks.first()).toBeAttached();
   await expect(page.locator('.stop-row').first()).toContainText('Capture');
   await openTour(page);
   await expect(tour.getByRole('button', { name: 'Change this tour' })).toBeVisible();
