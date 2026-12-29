@@ -27,7 +27,7 @@
  * posted as a preview (shown as such, not scored), then the full replay runs
  * unless a newer edit has arrived meanwhile.
  *
- * The points sent to draw a flight go where it turns (DRAWN; core/src/mission/sampling.rs): some 210 a revolution
+ * The points sent to draw a flight go where it turns (DRAWN; core/src/mission/sampling.rs): some 110 a revolution
  * in a low orbit, a flyby or a capture, and as many for a whole orbit about the Sun. A flight of very many revolutions
  * gets fewer for each (some 27 at least), so that it does not ship hundreds of thousands.
  *
@@ -63,7 +63,7 @@ import { REPLAY_SAMPLE_STRIDE, type MissionDefinition, type MissionPlan } from '
 import { missionById } from './missions';
 import { BODIES, CHECKPOINT_ASSET_URL, Ephemeris } from './physics';
 import type { FromReplay, ToReplay } from './protocol';
-import { CoreEngine, STEP_MARK, type Sampling } from './core-engine';
+import { CoreEngine, DRAWN_SAMPLING, STEP_MARK } from './core-engine';
 import { burnsIgnited, firingBurn } from './flight';
 import { flyCut, type CutRails } from './cut';
 import { KNOWN } from './tracking';
@@ -108,8 +108,8 @@ let tracker: Tracker | null = null;
 let busy = false;
 const PREVIEW_ABOVE_MS = 60;
 const PREVIEW_MS = 25;
-/** The points a flight is drawn by: a cubic between two is within a kilometer of the path, some meters in a low orbit. */
-const DRAWN: Sampling = { turn: 0.03, cap: 15_000 };
+/** The points a flight is drawn by: a cubic between two is within some 70 m of the path, a meter in a low orbit. */
+const DRAWN = DRAWN_SAMPLING;
 /** Chunks the core keeps (each ~1.6 MB: 128 days of every body). */
 const CORE_MAX_CHUNKS = 24;
 /** The latest full replay. */

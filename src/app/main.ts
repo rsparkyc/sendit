@@ -397,8 +397,8 @@ store.subscribe((s, p) => {
   const r = bestEstimate(s);
   if (r !== bestEstimate(p)) {
     const x = r && drawnOf(r).samples;
-    trajectory = x && trajectoryFrom(toStride7(x));
-    readable = x && r.kept ? trajectoryFrom(toStride7(cutSamples(x, -Infinity, r.kept.from, Infinity, 1))) : trajectory;
+    trajectory = x && flightLine(x, drawnOf(r).from);
+    readable = x && r.kept ? flightLine(cutSamples(x, -Infinity, r.kept.from, Infinity, 1)) : trajectory;
   }
   if (r !== bestEstimate(p) || s.ahead !== p.ahead) trajectoryDirty = true;
   // While a burn fires, only the purple line moves (drawCut); when it starts or ends, all of what is ahead is drawn anew.
@@ -1201,6 +1201,8 @@ function toStride7(samples: Float64Array): Float64Array {
   for (let i = 0; i < m; i++) out.set(samples.subarray(i * REPLAY_SAMPLE_STRIDE, i * REPLAY_SAMPLE_STRIDE + 7), i * SAMPLE_STRIDE);
   return out;
 }
+/** The trajectory through samples as the worker sends them; `join`: past it they are of another flight. */
+const flightLine = (samples: Float64Array, join?: number): Trajectory => trajectoryFrom(toStride7(samples), samples, join);
 
 // ---------------------------------------------------------------------------
 // Input: drag rotates, wheel zooms, a click on the trajectory adds a burn there
@@ -1902,10 +1904,10 @@ let pathJob: { job: SlicedJob<SmoothPath>; source: PathSource; t0: number } | nu
  * whole within a frame: then at most SMOOTH_WORK_DRAG samples and points are worked out, besides what is as in the flight before.
  * SMOOTH_POINTS_CUT: of the coast while a burn fires, made again many times a second. And for the purple coast past the next burn.
  */
-const SMOOTH_POINTS = 10_000;
+const SMOOTH_POINTS = 13_500;
 const SMOOTH_WORK_DRAG = 1500;
-const SMOOTH_POINTS_CUT = 3000;
-const SMOOTH_POINTS_COAST = 6000;
+const SMOOTH_POINTS_CUT = 4000;
+const SMOOTH_POINTS_COAST = 8000;
 const smoothDrag = (): boolean => !!grab || dragPreview.burn !== null;
 const smoothOptions = (join?: number) => ({ seeds: smoothSeeds(), budget: SMOOTH_POINTS, join, ...(smoothDrag() ? { work: SMOOTH_WORK_DRAG } : {}) });
 const smoothSeeds = (): number[] => { const s = store.get(); return [...new Set([s.t, nowT(s)])]; };
@@ -2283,7 +2285,7 @@ function drawTrajectory(frame: FrameSpec, path: FramePath & Partial<SmoothPath>,
       if (fresh < e) brightAndFaint(path, Math.max(a, fresh + 1), b, e, plannedOld, plannedFaint, glow?.data, lineSegments);
     });
     const c = firing || again ? null : s.ahead?.coast;
-    const tr = c && trajectory.data[(trajectory.n - 1) * SAMPLE_STRIDE] > tBurn ? trajectoryFrom(toStride7(c)) : null;
+    const tr = c && trajectory.data[(trajectory.n - 1) * SAMPLE_STRIDE] > tBurn ? flightLine(c) : null;
     if (tr && tr.n >= 2) {
       const p = coastLine(c!, tr, frame, tBurn);
       const z = p.times.length - 1;
@@ -2338,7 +2340,7 @@ function* bandMeshes(legs: readonly BandLeg[], center: Float64Array, frame: Fram
   const lines: AnchoredSegment[] = [], coastLines: AnchoredSegment[] = [];
   const fills: BandMeshes['fills'] = [];
   const pathOf = (x: Float64Array, leg: BandLeg) => {
-    const tr = trajectoryFrom(toStride7(cutSamples(x, leg.t0, legBright.get(leg.burn) ?? leg.t1, Infinity, 1)));
+    const tr = flightLine(cutSamples(x, leg.t0, legBright.get(leg.burn) ?? leg.t1, Infinity, 1));
     if (gaps) for (let i = 0; i < tr.n; i++) gaps.look(tr.data[i * SAMPLE_STRIDE]);
     const p = tr.n >= 2 ? trajectoryPath(ctx, frame, tr) : null;
     return p && p.times.length >= 2 ? p : null;
@@ -2415,7 +2417,7 @@ const cutDrawn = (): boolean => { const c = cutShown(store.get()); return !c || 
 
 function* cutMeshes(cut: NonNullable<AppState['cut']>, frame: FrameSpec): Generator<void, CutMeshes> {
   const coast: AnchoredSegment[] = [], faint: AnchoredSegment[] = [];
-  const tr = trajectoryFrom(toStride7(cut.coast));
+  const tr = flightLine(cut.coast);
   const p = tr.n >= 2 ? smoothPath(ctx, frame, tr, { seeds: [cut.plan.epoch + cut.t], budget: SMOOTH_POINTS_CUT }) : null;
   yield;
   const z = p ? p.times.length - 1 : 0;

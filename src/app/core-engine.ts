@@ -132,6 +132,11 @@ function fromHex(h: string): number {
  * the craft has turned by `turn` (rad) and no farther apart than the cubic between them holds; past `cap` samples the turn is doubled.
  */
 export type Sampling = number | { readonly turn: number; readonly cap: number };
+/**
+ * How the drawn flights are sampled. The page's interpolation needs no more in a low orbit (trajectory.ts stateAt); this many a revolution
+ * keep the line round where it is not smoothed (smooth-path.ts).
+ */
+export const DRAWN_SAMPLING: Sampling = { turn: 0.06, cap: 15_000 };
 const samplingText = (x: Sampling): string => (typeof x === 'number' ? `${x}` : `turn ${x.turn} ${x.cap}`);
 /** Steps between two of `stepMarks` (engine.rs MARK). */
 export const STEP_MARK = 16;
