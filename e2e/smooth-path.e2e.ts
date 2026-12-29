@@ -28,8 +28,8 @@ const line = (page: Page): Promise<Line> => page.evaluate(() => {
 });
 const lookAt = async (page: Page, day: number) => {
   await page.evaluate((d) => { const w = (window as any).sendit, e = w.store.get().plan.epoch; w.store.set({ paused: true, t: e + d * 86400 }); }, day);
-  await expect.poll(async () => (await line(page)).turn).toBeLessThan(1.5);
   await settled(page);
+  expect((await line(page)).turn, `day ${day}`).toBeLessThan(1.5);
 };
 
 test('a low orbit is drawn as a curve around the cursor on a flight of many revolutions, in every frame', async ({ page }) => {

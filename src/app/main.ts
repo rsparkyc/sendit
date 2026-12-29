@@ -111,7 +111,7 @@ import { decodeView, encodeView } from './view-hash';
 import { Store, WARP_RATES, type AppState, type ReplayView } from './store';
 import { isTypingTarget, matchBinding, stepLevel } from './shortcuts';
 import { TimeKeys } from './time-keys';
-import { averageInterval } from './frame-interval';
+import { averageInterval, sliceMs } from './frame-interval';
 import { createFullscreenButton, maybeShowInstallHint, toggleFullscreen } from './fullscreen';
 import { calendarToTdb, formatCalendar, JULIAN_YEAR, parseCalendar, tdbToCalendar, utcMsToTdb } from './time';
 import { SAMPLE_STRIDE, stateAt, trajectoryFrom, type Trajectory } from './trajectory';
@@ -1906,7 +1906,7 @@ const smoothSeeds = (): number[] => { const s = store.get(); return [...new Set(
 /** The same line being made smooth elsewhere, as the cursor has moved (smoothAround): over several frames, at most once in SMOOTH_EVERY_MS. */
 let smoothJob: { job: SlicedJob<SmoothPath>; path: SmoothPath | null } | null = null;
 const SMOOTH_EVERY_MS = 250;
-/** Longest a frame spends on it, ms: less than on a new line (SLICE_MS), as the cursor is on the move. Once made it is drawn in a frame of its own. */
+/** What a frame spends on it, ms (sliceMs): less than on a new line (SLICE_MS), as the cursor is on the move. Once made it is drawn in a frame of its own. */
 const SMOOTH_SLICE_MS = 5;
 let smoothedAt = -Infinity;
 const lineSegments = new LineSegments();
@@ -1924,7 +1924,9 @@ const SLICE_MS = 10;
 let burnGone = false;
 /** Tests: keep the path, or the crossings, from being worked out, as if they took forever. */
 let linesHeld: 'path' | 'nodes' | null = null;
-const linesPending = (): boolean => trajectoryDirty || pathJob !== null || smoothJob !== null || crossingsDirty || crossingWork !== null;
+/** The path, or the plane crossings on it, are being worked out. Its smooth part may still be (linesPending): that moves no crossing. */
+const crossingsPending = (): boolean => trajectoryDirty || pathJob !== null || crossingsDirty || crossingWork !== null;
+const linesPending = (): boolean => crossingsPending() || smoothJob !== null || smoothDue(store.get().frame);
 let markersDirty = true;
 
 interface Marker {
@@ -2176,22 +2178,35 @@ function stepTrajectory(deadline: number): boolean {
   return true;
 }
 
+/** The line and what it was made from, when it is that of the flight and frame shown, whole. */
+function smoothable(frame: FrameSpec): { path: SmoothPath; source: PathSource; trajectory: Trajectory } | null {
+  const path = trajectoryPathCache, source = pathSource;
+  if (!path?.base || !source?.trajectory || source.trajectory !== trajectory || source.frame !== frame) return null;
+  return { path: path as SmoothPath, source, trajectory: source.trajectory };
+}
+/** Whether the time cursor or now has left the stretch where the line is smooth. */
+function smoothDue(frame: FrameSpec): boolean {
+  const at = smoothable(frame);
+  return !!at && smoothStale(at.path, smoothSeeds(), smoothBudget());
+}
+
 /** Once the time cursor or now has left the stretch where the line is smooth, make it smooth there: a bit each frame, the line as it is staying up meanwhile. */
 function smoothAround(frame: FrameSpec, now: number): void {
-  const path = trajectoryPathCache, source = pathSource, r = bestEstimate(store.get());
-  if (!r || !path?.base || !source?.trajectory || source.trajectory !== trajectory || source.frame !== frame || linesHeld === 'path') return;
+  const at = smoothable(frame), r = bestEstimate(store.get());
+  if (!r || !at || linesHeld === 'path') return;
+  const { path, source } = at;
   if (!smoothJob) {
-    if (!smoothStale(path as SmoothPath, smoothSeeds(), smoothBudget())) return;
+    if (!smoothDue(frame)) return;
     if (now - smoothedAt < SMOOTH_EVERY_MS) {
       viewDirty = true;
       return;
     }
     const pole = (b: number, out: Float64Array) => displayPole(b, source.epoch, out);
-    smoothJob = { job: smoothTrajectoryJob({ ...ctx, pole }, frame, source.trajectory, { seeds: smoothSeeds(), budget: smoothBudget(), join: r.kept?.from }, path.base), path: null };
+    smoothJob = { job: smoothTrajectoryJob({ ...ctx, pole }, frame, at.trajectory, { seeds: smoothSeeds(), budget: smoothBudget(), join: r.kept?.from }, path.base), path: null };
   }
   const next = smoothJob.path;
   if (!next) {
-    smoothJob.path = smoothJob.job.step(performance.now() + SMOOTH_SLICE_MS);
+    smoothJob.path = smoothJob.job.step(performance.now() + sliceMs(SMOOTH_SLICE_MS, metrics.frameIntervalMs));
     return;
   }
   smoothJob = null;
@@ -2860,7 +2875,7 @@ function resolveLocks(frame: FrameSpec): void {
   const r = bestEstimate(s);
   if (!r || !trajectory) return;
   // A lock on a node waits for the new flight's nodes.
-  if (linesPending() && locks.some((l) => l.lock.kind === 'asc' || l.lock.kind === 'desc')) return;
+  if (crossingsPending() && locks.some((l) => l.lock.kind === 'asc' || l.lock.kind === 'desc')) return;
   if (!lockSeen && r.plan !== s.plan) return; // still the flight of the mission before
   locksDirty = false;
   if (!locks.length) {
@@ -3497,7 +3512,7 @@ function tick(now: number): void {
     else if (pathJob) {
       const { t0 } = pathJob;
       const r = bestEstimate(store.get());
-      if (stepTrajectory(sliceEnd(SLICE_MS)) && r) metrics.redrawLatencyMs = r.latencyMs + (performance.now() - t0);
+      if (stepTrajectory(sliceEnd(sliceMs(SLICE_MS, metrics.frameIntervalMs))) && r) metrics.redrawLatencyMs = r.latencyMs + (performance.now() - t0);
     }
     if (!started && !pathJob) smoothAround(frame, now);
     if (burnToShow !== null) showPlannedBurn();
