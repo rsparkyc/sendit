@@ -625,12 +625,18 @@ export class MoonEditor {
       // (The one chosen, and those to go on to when it cannot be flown.)
       const tours = [r.tours[this.pick], ...r.tours.filter((_, i) => i !== this.pick)];
       say('running', '<div class="hint">Flying the tour, pass by pass: mostly one to six minutes, at times ten. The map and the clock can be used meanwhile; the plan gets it all at the end.</div>');
+      /** One that got there, but took so much that another is flown to compare: kept if the player stops here. */
+      let there: MoonFlyAnswer | null = null;
       const f = await this.host.moonJob({ type: 'moon-fly', plan, missionId: this.host.missionId(), ask: r.ask, capture: tours[0].capture, others: tours.slice(1).map((t) => t.capture) }, ...this.span(plan, r.ask.t), (label, done, total, moons) => {
         this.bar(label, done, total);
         if (!moons) return;
+        if (moons.finished) {
+          there = moons.finished;
+          say('running', `<div class="pl-note">A tour got there for ${fmtDv(there.totals.all)} in ${days(there.days)}, much more than it should take, so another is being flown. The cheaper of the two goes in the plan; Cancel takes this one.</div>`);
+        }
         this.live = moons;
         this.render();
-      });
+      }) ?? there as MoonFlyAnswer | null;
       if (!f) return say('canceled', '<div class="hint">Canceled: the plan is as it was.</div>');
       this.flown = f;
       this.asFound = tours[f.tour] ?? tours[0];
