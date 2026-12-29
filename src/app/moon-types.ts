@@ -10,7 +10,7 @@ import type { MoonCapture } from './planning-layer';
 export interface Altitudes { periapsis: number; apoapsis: number }
 
 export type MoonGoalAsked =
-  /** An orbit about the planet. periapsis null: wherever the tour leaves it, which is cheaper. */
+  /** An orbit about the planet. periapsis null: the cheapest one no higher than `apoapsis` that keeps clear of every moon's orbit. */
   | { kind: 'planet'; periapsis: number | null; apoapsis: number }
   | { kind: 'moon'; moon: string; periapsis: number; apoapsis: number }
   /** Just captured. (Searched for only: it takes no moon.) */
@@ -184,6 +184,8 @@ export interface MoonFlyAnswer {
   instead: Altitudes | null;
   /** A chosen pass the flight could not make: it ends before it. */
   refused: MoonRefusal[];
+  /** Moons whose orbits it crosses or comes near, about the planet, over the days flown (empty: clear of them all): it can last for long and still meet one some day. */
+  crosses: string[];
   /** What it runs into, when it does not last. */
   hits: string | null;
   /** The orbit flown on in the replay for `days`: how low and high it goes, and whether it stays clear of the ground all that time. */

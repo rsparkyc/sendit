@@ -38,6 +38,9 @@ export interface Moon {
   soi: number;
 }
 
+/** How far from a moon's orbit another one has to keep for the moon to leave it alone, in its spheres of influence. */
+export const CLEARANCE = 3;
+
 export interface MoonSystem {
   /** Index of the planet. */
   central: number;
@@ -54,6 +57,8 @@ export interface MoonSystem {
   z: Vec3;
   /** By mass, heaviest first. */
   moons: Moon[];
+  /** Distances an orbit about the planet had better keep out of: around every moon's, small ones too, by CLEARANCE spheres of influence. Lowest first. */
+  bands: { id: string; lo: number; hi: number }[];
   /** What the planet goes round, whose tide pulls at large orbits: its GM and where it is from the planet. Null: nothing. */
   sun: { mu: number; at(t: number): Vec3 } | null;
   /** Orbits up to here, m, do without that tide. */
@@ -104,6 +109,7 @@ export function moonSystem(ephem: Ephemeris, bodies: readonly BodyData[], centra
     const a = 1 / (2 / norm(r) - dot(v, v) / (mu + ephem.gm[index]));
     return a > 0 ? [{ b, index, r, a, n: unit(cross(r, v)) }] : [];
   }).sort((p, q) => ephem.gm[q.index] - ephem.gm[p.index]);
+  const bands = members.filter((m) => m.gm > 0).map((m) => ({ id: m.id, lo: m.a * (1 - m.e) - CLEARANCE * m.soi, hi: m.a * (1 + m.e) + CLEARANCE * m.soi })).sort((p, q) => p.lo - q.lo);
   const above = planet.parent ?? rootOf(bodies);
   const up = above === planet.id ? -1 : findBody(bodies, above);
   const sun = up < 0 ? null : { mu: ephem.gm[up], at: daily((q) => relativeState(ephem, c, up, q).r) };
@@ -111,7 +117,7 @@ export function moonSystem(ephem: Ephemeris, bodies: readonly BodyData[], centra
   const x = found.length ? unit(found[0].r) : unit(cross(z, Math.abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
   return {
     central: c, id: planet.id, mu, radius: planet.referenceRadius, rMin: safeRadius(planet), j2: (planet.j2 ?? 0) * (planet.j2Radius ?? 0) ** 2,
-    x, y: cross(z, x), z, sun, calm: sun ? norm(sun.at(t)) * Math.cbrt((TIDE * mu) / (2 * sun.mu)) : Infinity,
+    x, y: cross(z, x), z, bands, sun, calm: sun ? norm(sun.at(t)) * Math.cbrt((TIDE * mu) / (2 * sun.mu)) : Infinity,
     moons: found.map(({ b, index, a, n }): Moon => {
       const m = ephem.gm[index];
       return { index, id: b.id, mu: m, radius: b.referenceRadius, rMin: safeRadius(b), a, period: TWO_PI * Math.sqrt(a ** 3 / (mu + m)), speed: Math.sqrt((mu + m) / a), sense: dot(n, z) >= 0 ? 1 : -1, soi: a * Math.pow(m / mu, 0.4) };
@@ -202,3 +208,6 @@ export function crossingSpeed(mu: number, a: number, rp: number, ra: number, sen
 /** Speed after a burn at closest approach r to capture from speed w far away into an orbit up to ra: what the burn takes, m/s. */
 export const insertionDv = (w: number, mu: number, r: number, ra: number): number => Math.sqrt(w * w + (2 * mu) / r) - Math.sqrt((2 * mu * ra) / (r * (r + ra)));
 
+
+/** The moons whose orbits one between these distances crosses, or comes too near. */
+export const crossed = (s: Pick<MoonSystem, 'bands'>, rp: number, ra: number): string[] => s.bands.filter((b) => ra > b.lo && rp < b.hi).map((b) => b.id);

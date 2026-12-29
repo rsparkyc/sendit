@@ -18,7 +18,7 @@ import type { Ephemeris } from '../physics/types';
 import { ballisticPeriapsis, maxTurn } from './flyby';
 import { cross, dot, keplerPropagate, norm, scale, unit, type Vec3 } from './kepler';
 import { insertionDv, longitude, MoonPath, relativeState, type Moon, type MoonSystem } from './moon-system';
-import { apsisBurn, planetDv, GoalValue, NEVER, type MoonGoal } from './moon-value';
+import { apsisBurn, planetEnd, GoalValue, NEVER, type MoonGoal } from './moon-value';
 
 const DAY = 86400;
 const TWO_PI = 2 * Math.PI;
@@ -725,7 +725,9 @@ export class TourSearch {
       const v = leaving(n.frame, w, q, crank);
       const c = conicOf(s, n.frame.r, v);
       if (!c || c.rp < s.rMin) continue;
-      const goalDv = planetDv(s.mu, c, o.goal);
+      const e = planetEnd(s, c, o.goal);
+      if (!e) continue;
+      const goalDv = e.dv;
       const f = n.spent + goalDv + (o.price * TWO_PI) / c.n / DAY;
       if (!best || f < best.f) best = { goalDv, f, last: { v, rp: u ? ballisticPeriapsis(w, m.mu, Math.abs(u) * most) : Infinity, orbit: { rp: c.rp, ra: c.ra } } };
     }
