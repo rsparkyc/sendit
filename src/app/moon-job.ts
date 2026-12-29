@@ -22,8 +22,8 @@ export const LASTING = 365;
 const OVERTIME = 1.15;
 /** Tours are looked for within this share of it: flown, they take longer. */
 const KEPT = 0.9;
-/** What flying tours has taken, against dv, corrections and losses as the search has them: least and most. */
-const GROWTH = [1.1, 1.9] as const;
+/** What flying tours has taken, against dv, corrections and losses as the search has them: least and most (1.02 to 1.84, most of them 1.04 to 1.36). */
+const GROWTH = [1, 1.9] as const;
 /** A flight that took this many times what its tour should have (burns and corrections) is dear: the tour is flown again, up to `AGAIN` times, and the cheapest kept. */
 const DEAR = 1.5;
 const AGAIN = 2;
