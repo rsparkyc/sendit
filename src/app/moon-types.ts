@@ -211,5 +211,5 @@ export interface MoonFlyAnswer {
 
 /** Sent while `moon-fly` works: the stops so far. */
 export interface MoonProgress { stops: MoonStop[]; days: number; dv: number; /** Which tour, from 0, of how many it may try. */ tour: number; tours: number;
-  /** Sent once, when a tour has reached the goal but took much more than it should: another is being flown, and the answer is the cheaper of the two. This one can be shown, and kept if the player stops there. */
+  /** Sent once, when a tour has reached the goal but took much more than it should: it is flown again, a little differently, and the answer is the cheapest. This one can be shown, and kept if the player stops there. */
   finished?: MoonFlyAnswer }
