@@ -635,7 +635,8 @@ export class MoonEditor {
         say(f.ok ? 'done' : 'partial', `<div class="${f.ok ? 'pl-ok' : 'pl-fail'}">In the plan: ${f.plan.burns.length - plan.burns.length} burns${removed ? `, in place of ${removed} that were there` : ''}, each named after the stop it is for.${finer(start) !== start ? ' The whole flight is worked out finely now.' : ''}</div>`);
       };
       if (f.ok) return put();
-      say('failed', `<div class="pl-fail">${esc(this.sentence(f.message))} The plan is as it was.</div>`);
+      const tried = f.failed.length + 1;
+      say('failed', `<div class="pl-fail">${esc(this.sentence(f.message))}${tried > 1 ? ` ${tried} of the tours found were tried; this one got nearest.` : ''} The plan is as it was.</div>`);
       if (f.plan.burns.length > plan.burns.length) this.out.append(button(f.reached === 'orbit' ? 'Put it in the plan: it ends in orbit' : 'Put what worked in the plan', () => put()));
     });
   }
@@ -825,12 +826,14 @@ export class MoonEditor {
 
   private renderOthers(): void {
     const tours = this.answer?.r.tours ?? [];
-    this.others.hidden = tours.length < 2 || !!this.flown || !!this.live || !!this.hand;
+    // (Of a flight that stopped short, the others found are what to try next.)
+    const over = this.flown && (this.flown.ok || this.host.tour()?.body === this.view.central);
+    this.others.hidden = tours.length < 2 || !!over || !!this.live || !!this.hand;
     this.others.replaceChildren(...(this.others.hidden ? [] : tours.map((t, i) => {
       const b = el('button', { type: 'button', className: `pl-op${i === this.pick ? ' chosen' : ''}`, disabled: this.working !== null, innerHTML: `<b>${fmtDv(withCorrections(t).dv)}</b> <span>${days(t.days)}</span> <span>${passesOf(t.stops)}</span>` });
       b.setAttribute('role', 'radio');
       b.setAttribute('aria-checked', String(i === this.pick));
-      b.onclick = () => { this.pick = i; this.selected = null; this.saveDraft(); this.render(); };
+      b.onclick = () => { this.pick = i; if (this.flown) this.change(); this.selected = null; this.saveDraft(); this.render(); };
       return b;
     })));
   }
