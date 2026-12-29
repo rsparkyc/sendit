@@ -34,12 +34,8 @@ const COLORS: Readonly<Record<string, string>> = {
   pluto: '#c9b49a',
 };
 
-/** Deterministic pleasant color for bodies without an entry. */
-export function fallbackColor(id: string): string {
-  let h = 0;
-  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return `hsl(${h % 360} 30% 70%)`;
-}
+/** Color of the nth body about its parent without an entry: as far around the circle from the others there as can be, since their lines are told apart by it. */
+const nthColor = (n: number): string => `hsl(${Math.round(20 + n * 137.508) % 360} 50% 70%)`;
 
 function dist(a: readonly number[], b: readonly number[]): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -71,7 +67,10 @@ export function deriveMeta(bodies: readonly BodyLike[]): BodyMeta[] {
     const p = bodies[parent[i]];
     hill[i] = dist(bodies[i].state0, p.state0) * Math.cbrt(bodies[i].gm / (3 * p.gm));
   });
+  const seen = new Map<number, number>();
   return bodies.map((b, i) => {
+    const nth = seen.get(parent[i]) ?? 0;
+    if (!COLORS[b.id]) seen.set(parent[i], nth + 1);
     let period = Infinity;
     if (parent[i] >= 0) {
       const p = bodies[parent[i]];
@@ -81,6 +80,6 @@ export function deriveMeta(bodies: readonly BodyLike[]): BodyMeta[] {
       const inv = 2 / r - (v * v) / mu;
       if (inv > 0) period = 2 * Math.PI * Math.sqrt(1 / (inv * inv * inv) / mu);
     }
-    return { parent: parent[i], period, color: COLORS[b.id] ?? fallbackColor(b.id) };
+    return { parent: parent[i], period, color: COLORS[b.id] ?? nthColor(nth) };
   });
 }

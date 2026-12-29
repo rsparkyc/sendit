@@ -17,6 +17,7 @@ import { PHYSICS_MODEL, PlanError, decodePlan, encodePlan, validatePlan, type Mi
 import type { ManeuverNode } from './nodes';
 import { canStandOn, decodeGround, encodeGround, fitGround } from './ground';
 import { cleanAims, decodeAims, encodeAims, type Aim } from './aims';
+import { cleanTour, type KeptTour } from './kept-tour';
 import { cleanProfile, decodeProfile, encodeProfile, type Profile } from './profile';
 import { decodeNames, encodeNames, fitNames, sanitizeName } from './node-names';
 
@@ -95,12 +96,14 @@ export interface SavedEditor {
   ground?: string[];
   /** The flight as planned (optional, as names). */
   profile?: Profile;
+  /** The tour of moons flown into it (optional; never in a link). */
+  tour?: KeptTour | null;
 }
 
-export function serializeEditor(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[], names: readonly string[] = [], aims: readonly Aim[] = [], ground: readonly string[] = [], profile: Profile = null): string {
+export function serializeEditor(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[], names: readonly string[] = [], aims: readonly Aim[] = [], ground: readonly string[] = [], profile: Profile = null, tour: KeptTour | null = null): string {
   const n = fitNames(names, plan.burns.length);
   const g = fitGround(ground, plan.burns);
-  return JSON.stringify({ v: 1, missionId, plan, parked: [...parked], ...(n.length ? { names: [...n] } : {}), ...(aims.length ? { aims: [...aims] } : {}), ...(g.length ? { ground: [...g] } : {}), ...(profile ? { profile } : {}) } satisfies SavedEditor);
+  return JSON.stringify({ v: 1, missionId, plan, parked: [...parked], ...(n.length ? { names: [...n] } : {}), ...(aims.length ? { aims: [...aims] } : {}), ...(g.length ? { ground: [...g] } : {}), ...(profile ? { profile } : {}), ...(tour ? { tour } : {}) } satisfies SavedEditor);
 }
 
 /** Parse a saved editor state; null if absent or unusable. Structural problems are left to validatePlan (shown in the UI). */
@@ -117,10 +120,24 @@ export function parseSavedEditor(text: string | null): SavedEditor | null {
       const on = rest.frame?.kind === 'inertial' && typeof ground === 'string' && canStandOn(ground);
       return { ...rest, ...(name ? { name } : {}), ...(on ? { ground } : {}) };
     });
-    return { ...s, parked, names: [...fitNames(s.names, s.plan.burns.length)], aims: cleanAims(s.aims), ground: [...fitGround(s.ground, s.plan.burns)], profile: cleanProfile(s.profile, s.plan) };
+    return { ...s, parked, names: [...fitNames(s.names, s.plan.burns.length)], aims: cleanAims(s.aims), ground: [...fitGround(s.ground, s.plan.burns)], profile: cleanProfile(s.profile, s.plan), tour: cleanTour(s.tour, s.plan) };
   } catch {
     return null;
   }
+}
+
+/**
+ * The tour saved with a flight, for that flight opened from a link: a page's own address has the plan too, and comes first on a
+ * reload, but not the tour. Null when the two are not the same flight.
+ */
+export function tourFor(link: { missionId: string | null; plan: MissionPlan }, saved: SavedEditor | null): KeptTour | null {
+  if (!saved?.tour || (link.missionId !== null && link.missionId !== saved.missionId)) return null;
+  const [a, b] = [link.plan, saved.plan];
+  const same = a.epoch === b.epoch && a.burns.length === b.burns.length && a.burns.every((q, i) => {
+    const o = b.burns[i];
+    return Math.abs(q.start - o.start) < 1e-3 && Math.abs(q.duration - o.duration) < 1e-3 && q.direction.every((v, k) => Math.abs(v - o.direction[k]) < 1e-9);
+  });
+  return same ? saved.tour : null;
 }
 
 export function loadSaved(): SavedEditor | null {
@@ -131,9 +148,9 @@ export function loadSaved(): SavedEditor | null {
   }
 }
 
-export function save(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[], names: readonly string[] = [], aims: readonly Aim[] = [], ground: readonly string[] = [], profile: Profile = null): void {
+export function save(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[], names: readonly string[] = [], aims: readonly Aim[] = [], ground: readonly string[] = [], profile: Profile = null, tour: KeptTour | null = null): void {
   try {
-    localStorage.setItem(STORAGE_KEY, serializeEditor(missionId, plan, parked, names, aims, ground, profile));
+    localStorage.setItem(STORAGE_KEY, serializeEditor(missionId, plan, parked, names, aims, ground, profile, tour));
   } catch {
     // Storage full or blocked: the share link still works.
   }

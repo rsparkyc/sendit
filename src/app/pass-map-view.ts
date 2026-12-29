@@ -71,31 +71,35 @@ export function passScene(d: PassMapData): PassScene {
   let pass: Pass | null = null;
   if (vInf && Number.isFinite(speed) && speed > 0) {
     const at = { r: r.states[stop].slice(0, 3), v: r.states[stop].slice(3, 6) };
-    const { w, pump, crank } = meetingAt(at, vInf);
-    const gm = stops[stop].gm;
-    const minRadius = launch ? 0 : f.minRadius;
-    const reach: [number, number] = launch ? [0, Math.PI] : onePass(w, pump, gm, minRadius);
-    const passes = (to: number) => (launch ? 1 : passesNeeded(w, pump, to, gm, minRadius));
-    const all = curve(at, w, crank, mu, 0, Math.PI, 180);
-    const near = launch ? all : curve(at, w, crank, mu, ...reach, 60);
-    pass = {
-      launch, at, w, crank, gm, minRadius, pump, reach, all, near,
-      // (A return needs an orbit to arrive on: from the launch there is none.)
-      marks: launch ? [] : resonancePumps(at, w, mu, d.ratios).flatMap((q) => {
-        const o = orbitAt(at, w, q.pump, crank, mu);
-        return o ? [{ ...q, ...o, passes: passes(q.pump) }] : [];
-      }),
-      targets: d.bodies.flatMap((b) => {
-        if (b.id === stops[stop].id || b.lines === false) return [];
-        const [one, more] = [target(near, b.orbit, mu), target(all, b.orbit, mu)];
-        const t = one ?? more;
-        // (Within reach of one pass or not is about the orbits that get there at all, not about the slowest.)
-        const from = one || !more ? 1 : Math.min(...all.filter((o) => arrivalLeast(o, b.orbit, mu, 2)).map((o) => passes(o.pump)));
-        return t ? [{ ...t, id: b.id, name: b.name, passes: from }] : [];
-      }),
-    };
+    pass = passFrom(at, meetingAt(at, vInf), { launch, body: stops[stop], minRadius: launch ? 0 : f.minRadius, mu, ratios: d.ratios, bodies: d.bodies });
   }
   return { pass, legs };
+}
+
+/** What a pass of `body` can do that comes with this v∞, pump and crank angle, where and as fast as the body then is. */
+export function passFrom(at: Meeting, { w, pump, crank }: { w: number; pump: number; crank: number }, d: { launch: boolean; body: MapBody; minRadius: number; mu: number; ratios: readonly Ratio[]; bodies: readonly MapBody[] }): Pass {
+  const { launch, minRadius, mu } = d;
+  const { gm } = d.body;
+  const reach: [number, number] = launch ? [0, Math.PI] : onePass(w, pump, gm, minRadius);
+  const passes = (to: number) => (launch ? 1 : passesNeeded(w, pump, to, gm, minRadius));
+  const all = curve(at, w, crank, mu, 0, Math.PI, 180);
+  const near = launch ? all : curve(at, w, crank, mu, ...reach, 60);
+  return {
+    launch, at, w, crank, gm, minRadius, pump, reach, all, near,
+    // (A return needs an orbit to arrive on: from the launch there is none.)
+    marks: launch ? [] : resonancePumps(at, w, mu, d.ratios).flatMap((q) => {
+      const o = orbitAt(at, w, q.pump, crank, mu);
+      return o ? [{ ...q, ...o, passes: passes(q.pump) }] : [];
+    }),
+    targets: d.bodies.flatMap((b) => {
+      if (b.id === d.body.id || b.lines === false) return [];
+      const [one, more] = [target(near, b.orbit, mu), target(all, b.orbit, mu)];
+      const t = one ?? more;
+      // (Within reach of one pass or not is about the orbits that get there at all, not about the slowest.)
+      const from = one || !more ? 1 : Math.min(...all.filter((o) => arrivalLeast(o, b.orbit, mu, 2)).map((o) => passes(o.pump)));
+      return t ? [{ ...t, id: b.id, name: b.name, passes: from }] : [];
+    }),
+  };
 }
 
 /** Of a line's orbits the one that meets a planet slowest, and how fast others may; null when none comes that far. */
@@ -161,7 +165,10 @@ type Span = readonly [number, number];
 /** The map's size, px, the rectangle of its axes, and what they show. */
 export interface MapFrame { w: number; h: number; l: number; t: number; r: number; b: number; look: MapLook }
 /** `look`: the system's (system-view.ts; default: the one about the body everything goes around). */
-export const mapFrame = (w: number, h: number, look = systemView().look): MapFrame => ({ w, h, l: 40, t: 6, r: w - 8, b: h - 34, look });
+export const mapFrame = (w: number, h: number, look = systemView().look): MapFrame => ({ w, h, l: labelRoom(look), t: 6, r: w - 8, b: h - 34, look });
+const tickText = (v: number): string => (v < 1e4 ? String(v) : v.toLocaleString('en-US'));
+/** What the title and the longest number take at the left: 40 px about the Sun, more for thousands of km. */
+const labelRoom = ({ ticks, unit, axes }: MapLook): number => Math.max(40, Math.round(20 + CHAR * Math.max(0, ...ticks.filter((v) => v * unit.size >= axes.y[0] && v * unit.size <= axes.y[1]).map((v) => tickText(v).length))));
 
 /** Whether an orbit is on the map; `onMap`: on the one about the body everything goes around. */
 export const onLook = (o: Orbit, { axes: AXES }: { axes: MapAxes }): boolean => o.rp >= AXES.x[0] && o.rp <= AXES.x[1] && o.ra >= AXES.y[0] && o.ra <= AXES.y[1];
@@ -209,7 +216,7 @@ export function graph(bodies: readonly MapBody[], mu: number, f: MapFrame): Grap
   const large = isLarge(f);
   const planets = bodies.filter((b) => b.lines !== false).map((b): PlanetLines => {
     const a = distance(b);
-    return { id: b.id, name: b.name, a, lines: levelsOf(a, mu, f.look.speed, large).map((level) => ({ level, pts: curve(circular(a, mu), level * 1e3, 0, mu, 0, Math.PI, 72) })) };
+    return { id: b.id, name: b.name, a, lines: (f.look.levels?.(a, large) ?? levelsOf(a, mu, f.look.speed, large)).map((level) => ({ level, pts: curve(circular(a, mu), level * 1e3, 0, mu, 0, Math.PI, 72) })) };
   });
   const crosses: Cross[] = [];
   planets.forEach((p, i) => planets.slice(i + 1).forEach((q) => {
@@ -245,9 +252,9 @@ export function graphSvg(g: Graph, f: MapFrame, strong: ReadonlySet<string>): { 
     const px = x(v * unit.size);
     if (px < f.l - 1 || px > f.r) continue;
     out.push(`<path d="M${fx(px)},${f.b}v4" stroke="#889"/>`);
-    const tw = String(v).length * CHAR;
+    const tw = tickText(v).length * CHAR;
     if (px - tw / 2 < last + 6 || px + tw / 2 > f.w) continue;
-    out.push(label(px, f.b + 15, String(v), 'dim', 'text-anchor="middle"'));
+    out.push(label(px, f.b + 15, tickText(v), 'dim', 'text-anchor="middle"'));
     last = px + tw / 2;
   }
   last = Infinity;
@@ -256,7 +263,7 @@ export function graphSvg(g: Graph, f: MapFrame, strong: ReadonlySet<string>): { 
     if (py < f.t || py > f.b) continue;
     out.push(`<path d="M${f.l},${fx(py)}h-4" stroke="#889"/>`);
     if (py > last - LINE) continue;
-    out.push(label(f.l - 6, py + 4, String(v), 'dim', 'text-anchor="end"'));
+    out.push(label(f.l - 6, py + 4, tickText(v), 'dim', 'text-anchor="end"'));
     last = py;
   }
   out.push(label((f.l + f.r) / 2, f.h - 5, `Closest to ${about}, ${unit.unit}`, '', 'text-anchor="middle"'));

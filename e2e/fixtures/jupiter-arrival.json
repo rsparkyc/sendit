@@ -1,0 +1,135 @@
+{
+ "format": 2,
+ "model": 6,
+ "data": "76a862ea",
+ "epoch": 944496247.8935845,
+ "duration": 185366789.96371397,
+ "rtol": 1e-12,
+ "start": {
+  "kind": "launch",
+  "site": "cape-canaveral",
+  "params": [
+   944496247.8935845,
+   97.94092510294449,
+   200000,
+   540,
+   13.5,
+   0
+  ],
+  "ascent": "vehicle"
+ },
+ "spacecraft": {
+  "wetMass": 2000,
+  "dryMass": 900,
+  "engines": [
+   {
+    "thrust": 400,
+    "isp": 320
+   }
+  ]
+ },
+ "burns": [
+  {
+   "start": 39584.32623195648,
+   "duration": 66.76598685494123,
+   "engine": 0,
+   "direction": [
+    0.9948017663435375,
+    -0.10181511365795642,
+    -0.0017687030828294112
+   ],
+   "frame": {
+    "kind": "orbital",
+    "body": "earth"
+   },
+   "stage": 1
+  },
+  {
+   "start": 14748294.72054977,
+   "duration": 90.89768682395552,
+   "engine": 0,
+   "direction": [
+    -0.9118199357613291,
+    -0.3892261475303109,
+    0.13071882353707925
+   ],
+   "frame": {
+    "kind": "orbital",
+    "body": "sun"
+   },
+   "stage": 2
+  },
+  {
+   "start": 50129318.21435056,
+   "duration": 5.752642670303328,
+   "engine": 0,
+   "direction": [
+    -0.9921496008128876,
+    -0.1246349527400415,
+    0.010261489283505112
+   ],
+   "frame": {
+    "kind": "orbital",
+    "body": "sun"
+   },
+   "stage": 2
+  },
+  {
+   "start": 106334977.43531933,
+   "duration": 12.648099118910302,
+   "engine": 0,
+   "direction": [
+    -0.9998344980191002,
+    -2.8858216417426827e-05,
+    0.018192738609061954
+   ],
+   "frame": {
+    "kind": "orbital",
+    "body": "sun"
+   },
+   "stage": 2
+  },
+  {
+   "start": 181678165.568809,
+   "duration": 3385.24420703948,
+   "engine": 0,
+   "direction": [
+    -0.9969774411752893,
+    0,
+    -0.07769158118852214
+   ],
+   "frame": {
+    "kind": "orbital",
+    "body": "jupiter"
+   },
+   "stage": 2
+  }
+ ],
+ "lowerStages": [
+  {
+   "wetMass": 435000,
+   "dryMass": 24100,
+   "engines": [
+    {
+     "thrust": 8226000,
+     "isp": 311
+    }
+   ]
+  },
+  {
+   "wetMass": 111500,
+   "dryMass": 4000,
+   "engines": [
+    {
+     "thrust": 981000,
+     "isp": 348
+    }
+   ]
+  }
+ ],
+ "separations": [
+  {
+   "time": 126051.09221881142
+  }
+ ]
+}

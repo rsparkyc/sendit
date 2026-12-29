@@ -6,7 +6,8 @@
  * touches the simulation, and none of it feeds back into the replay.
  */
 import { ballisticPeriapsis, eccentricity, keplerPropagate, maxTurn, type ChainResult, type FlybyReport } from './planning-layer';
-import { fallbackColor } from './body-meta';
+import { deriveMeta } from './body-meta';
+import { BODIES } from './physics';
 import type { PickBody } from './system-view';
 
 export type { PickBody };
@@ -141,9 +142,14 @@ export interface ChainPicture {
   bar?: null;
 }
 
-/** Colors per body for the sketch; any other body has one that follows from its id. */
+/** Colors per body for the sketch; any other body has the one it has on the map. */
 const BODY_COLOR: Record<string, string> = { mercury: '#b0a99f', venus: '#e6c27a', earth: '#5aa8ff', mars: '#e0704a', jupiter: '#d9a66b', saturn: '#e8d08a', uranus: '#8fe3e3', neptune: '#5c7cff', pluto: '#c9b49a' };
-export const bodyColor = (id: string) => BODY_COLOR[id] ?? fallbackColor(id);
+let others: Map<string, string> | undefined;
+export function bodyColor(id: string): string {
+  if (BODY_COLOR[id]) return BODY_COLOR[id];
+  others ??= new Map(deriveMeta(BODIES).map((m, i) => [BODIES[i].id, m.color]));
+  return others.get(id) ?? '#a9b0bd';
+}
 
 /** Points (x, y in the plane looked down on) along a Kepler arc from state (r, v) over dt seconds. */
 function arc(r: V3, v: V3, dt: number, mu: number, n: number, plane?: Plane): [number, number][] {

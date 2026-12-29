@@ -10,7 +10,6 @@
  *  - correction: the next trajectory correction toward an encounter, from the
  *    best estimate of the flight, with what it and what waiting would do (#207).
  *  - chain: flyby-chain plausibility (fixed dates or a date search).
- *  - routes: planet sequences worth a date search (no dates in it).
  *  - leg: a leg of a flyby chain after a flyby, with the correction burn that takes the least (leg-solver.ts).
  *  - capture: the burn at a closest approach that leaves the ship in an orbit.
  *
@@ -29,7 +28,7 @@ import { stageRows } from './vehicle';
 import { BODIES, BODY_DATA, sourcedEphemeris, type Burn } from './physics';
 import type { CoreEngine } from './core-engine';
 import { corePropagator, type CorePropagateStats } from './core-propagate';
-import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyable, flyToTarget, costAfter, optimizeChain, osculatingVInf, planDeparture, propagate, restOfChain, searchChainDates, searchRoutes, systemOf, setPropagator, turnSide, type BPlaneTarget, type ChainResult, type PositionTarget, type RestOfChain } from './planning-layer';
+import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyable, flyToTarget, costAfter, optimizeChain, osculatingVInf, planDeparture, propagate, restOfChain, searchChainDates, systemOf, setPropagator, turnSide, type BPlaneTarget, type ChainResult, type PositionTarget, type RestOfChain } from './planning-layer';
 import { bandRuns } from './ahead';
 import { BAND_SIGMAS, aimDistance, aimPoint, cross3, passOdds, passState, periapsisRadius, makeUp } from './pass';
 import { leastNorm, jacobian, minNormStep, newton3, norm3, pseudoInverse, tryF, type LeastNorm } from './newton';
@@ -1244,7 +1243,7 @@ function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
   if (m.search) {
     const { from, to } = m.search;
     // (The page has seen to planet positions from the first departure on; how far they go from there is all there is.)
-    const range = { from: ephem.coveredRange(from)?.tStart ?? from, to: ephem.coveredRange(from)?.tEnd ?? to };
+    const range = m.search.range ?? { from: ephem.coveredRange(from)?.tStart ?? from, to: ephem.coveredRange(from)?.tEnd ?? to };
     const o = searchChainDates(ephem, BODY_DATA, m.seq, { ...m.search, range }, settings);
     post({ type: 'chain', id: m.id, times: o.times, result: o.result, legs: o.legs, flyable: o.flyable, sides: sidesOf(o.result), evaluations: o.evaluations, ms: performance.now() - t0 });
     return;
@@ -1265,12 +1264,6 @@ function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
     times = r.times;
   }
   post({ type: 'chain', id: m.id, times, result: r, flyable: flyable(r), sides: sidesOf(r), evaluations, ms: performance.now() - t0 });
-}
-
-function routes(m: Extract<ToPlanner, { type: 'routes' }>): void {
-  const t0 = performance.now();
-  const found = searchRoutes(m.planets, m.query);
-  post({ type: 'routes', id: m.id, routes: found, ms: performance.now() - t0 });
 }
 
 /** Install chunks the main thread already has (the same bits as the core's own). */
@@ -1302,5 +1295,5 @@ const moonSearch = (m: Extract<ToPlanner, { type: 'moon-search' }>) => moonJob(m
 const moonNext = (m: Extract<ToPlanner, { type: 'moon-next' }>) => moonJob(m.id, async (j) => j.next(m));
 const moonFly = (m: Extract<ToPlanner, { type: 'moon-fly' }>) => moonJob(m.id, (j) => j.fly(m));
 
-  return { moonSearch, moonNext, moonFly, addChunks, porkchop, departure, correct, correction, leg, split, chain, routes, capture, setTracking, aborts };
+  return { moonSearch, moonNext, moonFly, addChunks, porkchop, departure, correct, correction, leg, split, chain, capture, setTracking, aborts };
 }
