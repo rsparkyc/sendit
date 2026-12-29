@@ -36,6 +36,11 @@ export interface MoonFlightInput {
   late: number;
   /** End with the tour's last pass. */
   only?: boolean;
+  /**
+   * Do not settle for a last burn much dearer than the tour had, while a cheaper way may be found. Not for a first flight: over
+   * 12 flights it made two dearer, by 262 and 433 m/s, one cheaper, by 17, and the rest the same, and took longer. For one that came out dear without it.
+   */
+  persist?: boolean;
 }
 
 /** The state (position and velocity ICRF, mass) of a plan's flight before burn i at mission time `until`, as the replay has it. */
@@ -87,6 +92,8 @@ const RESERVE = 100;
 const LATER = 1;
 /** The best way on is looked for wider, and past the longest time, when it takes this much more than the tour so far had it, m/s. */
 const WORSE = 60;
+/** With `persist`: a last burn this much dearer than what the tour still had to come is one to look for a cheaper way for, m/s. */
+const FAIR = 150;
 /** Passes stay this far over a moon's lowest safe altitude, m: the reading of one ahead is off by less. */
 const OVER = 1e3;
 /** How often a way that ends nowhere is gone back on. */
@@ -595,6 +602,8 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
       return null;
     })();
     const end = ending && high(ending) ? ending : null;
+    /** The goal from here will do: no need to look for a way on. */
+    const fair = (e: End) => enough(e) && (!input.persist || norm(e.x) + e.goalDv <= way.owed + FAIR);
     const out: Option[] = [];
     /** Those that take a large correction, for where there is nothing else. */
     const dearer: Option[] = [];
@@ -617,7 +626,7 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
       if (planned && (way.legs.length === 1 || Math.abs(planned.t1 - next.t1) < FITS)) consider(planned, way.legs.slice(1), after(way.legs, at));
       if (out.length && norm(out[0].x) - norm(way.kick) < DEAR) return { ways: out, end, why: none };
     } else if (input.only) return { ways: [], end, why: end ? dear : `the orbit about ${name(m.id)} cannot be reached from the last pass` };
-    else if (end && enough(end)) return { ways: [], end, why: none };
+    else if (end && fair(end)) return { ways: [], end, why: none };
     if (kept && next) {
       // The same moon at about the same time, another way.
       const m2 = s.moons[next.to];
@@ -643,7 +652,7 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
         if (++good >= 3) break;
       }
       // (With the goal in reach from here, or a way on as good as the one before, a wider search is not worth its time.)
-      if ((end && enough(end)) || out.some((q) => q.f <= way.owed + WORSE)) break;
+      if ((end && fair(end)) || out.some((q) => q.f <= way.owed + WORSE)) break;
     }
     if (!out.length && !(end && enough(end))) out.push(...dearer);
     const late = input.late - way.t < 30 * DAY ? `the longest time is over: ${Math.round((way.t - found.t) / DAY)} days have gone at ${name(m.id)}, and the goal is not in reach` : none;
