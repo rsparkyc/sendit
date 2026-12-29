@@ -373,7 +373,7 @@ export class PlannerWindow {
     this.launchFold.append(el('div', { className: 'pl-days' }, this.incIn.root), this.opsBox);
     const legend = fold('Reading the plot', el('div', { className: 'hint' }, 'Each point is a transfer: leave on the date across, arrive on the date up. Dark is low (better); white lines join equal values of the quantity shown; faded cells are above the color range. The white dot is the transfer chosen. The orange dashed line is a 180° transfer: Type I below it, Type II above. '), el('div', { className: 'hint' }, `${PLOT_HELP} New dates are computed as you go; the transfer you chose stays chosen.`));
     this.refineBox.append(
-      this.altIn.root, field2('Pass', this.side.select), this.side.angleField, this.refineBtn);
+      this.altIn.root, field2('Pass', this.side.select), this.side.angleField, this.altIn.low, this.refineBtn);
     return pane('pl-transfer', [main, el('div', { className: 'pl-side' }, this.datesFold, this.launchFold, legend)],
       [el('div', { className: 'pl-use' }, this.readout, this.launchNote, this.insertBtn, this.refineBox, this.result)]);
   }
@@ -402,6 +402,7 @@ export class PlannerWindow {
     this.insertBtn.hidden = inPlan;
     this.insertBtn.disabled = !sel || this.launchNote.classList.contains('pl-fail');
     this.refineBox.hidden = !inPlan;
+    if (inPlan) this.altIn.bodyChanged();
   }
 
   /** The dates in one line, for when they are folded away. */

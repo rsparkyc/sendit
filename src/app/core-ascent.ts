@@ -15,6 +15,7 @@
  * core/src/mission/wire.rs writes it (shortest round-trip numbers, non-finite
  * ones as "\u0000NaN" strings), parsed back bit for bit.
  */
+import { guardTraps } from './core-trap';
 import type { AscentBody, AscentGeometry, AscentResult, AscentTarget, DirectAscentResult, DirectTarget } from '../mission/ascent';
 import type { Stage } from '../mission/plan';
 
@@ -39,10 +40,11 @@ const flag = (b: boolean | undefined): number => (b === undefined ? 0 : b ? 2 : 
 export class CoreAscent {
   private constructor(private readonly x: Exports) {}
 
-  static async create(module: WebAssembly.Module): Promise<CoreAscent> {
+  /** `trapped`: called when the instance is lost (core-trap.ts). */
+  static async create(module: WebAssembly.Module, trapped: () => void = () => {}): Promise<CoreAscent> {
     // env.on_step is only used by the core's benchmark.
     const instance = await WebAssembly.instantiate(module, { env: { on_step: () => 1 } });
-    return new CoreAscent(instance.exports as unknown as Exports);
+    return new CoreAscent(guardTraps(instance.exports as unknown as Exports, trapped));
   }
 
   private call(mode: number, stages: readonly Stage[], gm: number, radius: number, x1: number, x2: number, geom: AscentGeometry, body: AscentBody): unknown {
@@ -95,9 +97,16 @@ export function ascentCore(): CoreAscent | null {
   return installed;
 }
 
-/** Make this thread's ascent core from the compiled module (once; later calls return the first). */
+/**
+ * Make this thread's ascent core from the compiled module (once; later calls return the first). Should it trap, that call
+ * throws and a new one is made: until it is there, ascentCore() is null again.
+ */
 export function installAscentCore(module: WebAssembly.Module): Promise<CoreAscent> {
-  pending ??= CoreAscent.create(module).then((c) => {
+  pending ??= CoreAscent.create(module, () => {
+    installed = null;
+    pending = null;
+    installAscentCore(module).catch((e: unknown) => console.warn('sendit core (ascent):', e));
+  }).then((c) => {
     installed = c;
     for (const f of listeners.splice(0)) f();
     return c;

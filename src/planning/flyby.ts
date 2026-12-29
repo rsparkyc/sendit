@@ -24,7 +24,7 @@
  */
 import type { BodyData } from '../physics/solar-system';
 import type { Ephemeris } from '../physics/types';
-import { findBody, minFlybyAltitude } from './bodies';
+import { findBody, minFlybyAltitude, parkingAltitude } from './bodies';
 import { bPlane } from './departure';
 import { captureDv, cross, departureDv, dot, ECLIPTIC_POLE_ICRF, keplerPropagate, norm, scale, sub, unit, type ReadVec3, type Vec3 } from './kepler';
 import { lambertInto, solveLambert } from './lambert';
@@ -34,7 +34,7 @@ import { pairMu, systemOf } from './system';
 export interface ChainOptions {
   /** What the chain goes around. Default: the body everything goes around. */
   central?: string;
-  /** Departure parking orbit altitude, m. Default 200 km. */
+  /** Departure parking orbit altitude, m. Default 200 km, or the lowest safe altitude if that is higher (bodies.ts). */
   parkingAltitude?: number;
   /** Final arrival. Default flyby (no burn). */
   arrivalOrbit?: ArrivalOrbit;
@@ -314,7 +314,7 @@ export function evaluateChain(ephem: Ephemeris, bodies: readonly BodyData[], seq
   const from = (i: number): Float64Array => (leaves[i] ??= early(i) === 0 ? st[i] : stateAt(i, T[i] - early(i)));
 
   // -- What each part costs
-  const depart = (v1: Vec3) => departureDv(mag(excess(v1, from(0))), ephem.gm[idx[0]], bodies[idx[0]].referenceRadius + (opts.parkingAltitude ?? 200e3));
+  const depart = (v1: Vec3) => departureDv(mag(excess(v1, from(0))), ephem.gm[idx[0]], bodies[idx[0]].referenceRadius + (opts.parkingAltitude ?? parkingAltitude(bodies[idx[0]])));
   const ao = opts.arrivalOrbit ?? { kind: 'flyby' };
   const arrive = (v2: Vec3) => (ao.kind === 'flyby' ? 0 : captureDv(mag(excess(v2, st[last])), ephem.gm[idx[last]], bodies[idx[last]].referenceRadius + ao.altitude, ao.eccentricity ?? 0));
   /** The flyby at stop i between two legs. */

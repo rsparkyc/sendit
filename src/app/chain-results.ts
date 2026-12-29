@@ -8,7 +8,8 @@ import { el, esc } from './dom';
 import { writer } from './chain-views';
 import { keptFold } from './folds';
 import { flybyDv, fmtDv, fmtFlybyChange, fmtFlybyDv } from './numfmt';
-import { turnSide, type ChainResult } from './planning-layer';
+import { BODY_DATA } from './physics';
+import { parkingAltitude, turnSide, type ChainResult } from './planning-layer';
 import { systemView, type SystemView } from './system-view';
 import { DAY } from './time';
 import { fromCenter } from './units';
@@ -27,12 +28,12 @@ const CHAIN = head([...BURNS, ['v∞ change', 11]]);
 const FLYBYS = head([['Flyby', 12], ['Turn', 8], ['Periapsis', 15], ['Ballistic', 15], ['Side', 8], ['Check', 14]]);
 
 const notes = (noun: string) => [
-  'Departure is from a circular parking orbit at 200 km altitude. The arrival is a flyby and costs nothing, unless the last stop is set to capture: then it is the burn at the periapsis of the orbit chosen there.',
+  'Departure is from a circular parking orbit at 200 km altitude, or at the lowest safe altitude where that is higher. The arrival is a flyby and costs nothing, unless the last stop is set to capture: then it is the burn at the periapsis of the orbit chosen there.',
   `v∞: the speed relative to the ${noun}, far from it: leaving at the departure, in → out at a flyby, arriving at the last stop.`,
   `v∞ change: v∞ out − v∞ in, the speed the flyby must add (+) or take away (−), which it cannot do without a burn. Periapsis burn: the burn at the closest approach that makes this change, and what the flyby costs. It is never the larger of the two: deep in the ${noun}'s gravity the same burn changes v∞ by more (the Oberth effect).`,
   'Total: the burns listed. The plots, the search and the budget use it. A flyby that is too low is counted with the burn it would take at the minimum altitude.',
   'Turn: how far the flyby must bend the path.',
-  'Periapsis: the closest approach required, from the powered-flyby model. Ballistic: the one that gives the same turn without a burn. Too low: below the minimum altitude, which is the top of the atmosphere.',
+  'Periapsis: the closest approach required, from the powered-flyby model. Ballistic: the one that gives the same turn without a burn. Too low: below the lowest safe altitude, which is clear of the ground and of any atmosphere.',
   'Pass sides toward the next body are under Side; Refine, and “Aim for a flyby…” in the Burn window, offer them under Pass.',
   'A resonant return misses the body by a little: its real orbit is not a fixed ellipse.',
 ];
@@ -43,11 +44,11 @@ const inOut = (a: number, b: number) => (Number.isFinite(a) || Number.isFinite(b
 /**
  * The burns with the v∞ at each stop, and what they add up to: `totalDv`, which the plots, the search and the budget
  * (`cap`, m/s) go by too. It is added up from the burns as they are shown, so that rounding does not make the column
- * look wrong. `into`: the orbit captured into at the last stop, in words, or null (on a line of its own: an ellipse is too long beside the name). A flyby has two numbers: the burn at its periapsis, which is its cost, and the change of v∞ this makes.
+ * look wrong. `into`: the orbit captured into at the last stop, in words, or null (on a line of its own: an ellipse is too long beside the name). `from`: the altitude of the orbit it leaves, m. A flyby has two numbers: the burn at its periapsis, which is its cost, and the change of v∞ this makes.
  */
-export function burnsTable(r: Pick<ChainResult, 'c3' | 'departureDv' | 'arrivalVInf' | 'arrivalDv' | 'totalDv' | 'flybys'>, names: readonly string[], cap: number, into: string | null = null): string {
+export function burnsTable(r: Pick<ChainResult, 'c3' | 'departureDv' | 'arrivalVInf' | 'arrivalDv' | 'totalDv' | 'flybys'>, names: readonly string[], cap: number, into: string | null = null, from = 200e3): string {
   const over = r.totalDv <= cap ? '' : 'bad';
-  const ends = [`Depart ${esc(names[0])} (200 km alt)`, `${into ? 'Capture' : 'Arrive'} at ${esc(names[names.length - 1])}${into ? ` <br>(${esc(into)})` : ' (no capture)'}`];
+  const ends = [`Depart ${esc(names[0])} (${Math.round(from / 1e3).toLocaleString('en-US')} km alt)`, `${into ? 'Capture' : 'Arrive'} at ${esc(names[names.length - 1])}${into ? ` <br>(${esc(into)})` : ' (no capture)'}`];
   const [leaves, arrives] = [kms(Math.sqrt(r.c3)), kms(r.arrivalVInf)];
   if (!r.flybys.length) {
     return DIRECT + row(ends[0], fmtDv(r.departureDv), leaves) + row(ends[1], fmtDv(r.arrivalDv), arrives) +
@@ -84,7 +85,7 @@ export class ChainResults {
     [
       `${r.ok ? '' : 'No transfer for these dates. '}Departure C3 ${Number.isFinite(r.c3) ? `${(r.c3 / 1e6).toFixed(2)} km²/s²` : '—'}, arrival v∞ ${kms(r.arrivalVInf)}`,
       LEGS + r.legs.map((l, i) => `<tr data-leg="${i + 1}"><td>Leg ${i + 1}</td><td>${esc(names[i])} → ${esc(names[i + 1])}</td><td>${this.view.date(l.t0)} → ${this.view.date(l.t1)}</td><td>${this.view.short(l.t1 - l.t0)}</td><td>${legKind(l)}</td></tr>${returnNumbers(l)}`).join(''),
-      burnsTable(r, names, cap, into),
+      burnsTable(r, names, cap, into, parkingAltitude(BODY_DATA.find((b) => b.id === r.legs[0].from)!)),
       r.flybys.length ? FLYBYS + r.flybys.map((f, i) => {
         const flag = f.poweredBelowSurface ? '<b class="bad">below surface</b>' : f.poweredBelowMin ? '<b class="warnc">too low</b>' : 'ok';
         const side = turnSide(f.vInfIn, f.vInfOut);

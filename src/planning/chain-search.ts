@@ -24,7 +24,7 @@
  */
 import type { BodyData } from '../physics/solar-system';
 import type { Ephemeris } from '../physics/types';
-import { findBody, minFlybyAltitude } from './bodies';
+import { findBody, minFlybyAltitude, parkingAltitude } from './bodies';
 import { bodyReturnTime, evaluateChain, legRetrograde, progradeTransferAngle, resonantLeg, type ChainOptions, type ChainResult, type LegSpec } from './flyby';
 import { captureDv, cross, departureDv, unit, type Vec3 } from './kepler';
 import { lambertInto, solveLambert } from './lambert';
@@ -152,7 +152,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
   const mu = ephem.gm[cen];
   const gm = idx.map((b) => ephem.gm[b]);
   const rMin = idx.map((b) => bodies[b].referenceRadius + minFlybyAltitude(bodies[b]));
-  const rPark = bodies[idx[0]].referenceRadius + (opts.parkingAltitude ?? 200e3);
+  const rPark = bodies[idx[0]].referenceRadius + (opts.parkingAltitude ?? parkingAltitude(bodies[idx[0]]));
   const aim = search.aim ?? null;
   const tooLow = aim ? LOW_AIMED * LOW : LOW;
   const ao = opts.arrivalOrbit;

@@ -178,10 +178,10 @@ export class ChunkPool {
     if (m.type === 'core-error') {
       this.stats.coreErrors++;
       this.stats.lastCoreError = m.message;
-      this.failed = true;
+      if (!m.recovered) this.failed = true;
       console.warn('sendit core (chunk pool):', m.message);
       reportCore({ surface: 'pool', missionId: null, field: m.message || 'core error' });
-      coreFailed(m.message);
+      if (!m.recovered) coreFailed(m.message);
       return;
     }
     // After a core failure every build answers with the same error: the banner already says it.

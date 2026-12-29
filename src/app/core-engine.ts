@@ -13,6 +13,7 @@
  * Memory protocol (core/src/wasm.rs): alloc, copy bytes in, call with
  * (pointer, length), read results from exported buffers, dealloc.
  */
+import { guardTraps, type CoreTrap } from './core-trap';
 import type { RoughPreview } from './rough-preview';
 import { TRACKING } from './tracking';
 import { encodePlan, type Evaluation, type MissionDefinition, type MissionPlan, type Objective, type ReplayResult } from './mission-layer';
@@ -136,7 +137,47 @@ export async function compileCore(src: string | BufferSource): Promise<WebAssemb
 }
 
 export class CoreEngine {
-  private constructor(private readonly x: Exports) {}
+  private x!: Exports;
+  private trap: CoreTrap | null = null;
+  private recovering: Promise<void> | null = null;
+  /** What a new instance is told again (recover). */
+  private settings = { exactFrom: null as number | null, rough: null as RoughPreview | null, tracking: null as readonly number[] | null };
+
+  private constructor(private readonly module: WebAssembly.Module, private readonly checkpoints: Uint8Array | null, private readonly missionData: string | null) {}
+
+  /** The trap that ended this engine's instance (core-trap.ts); every call throws it until `recover`. */
+  get trapped(): CoreTrap | null {
+    return this.trap;
+  }
+
+  /**
+   * After a trap: a new instance, with the settings of the old one. Its chunks (rebuilt when needed, bit for bit), the
+   * snapshots and samples of its latest flight and its drag preview are gone. Nothing to do without a trap.
+   */
+  recover(): Promise<void> {
+    if (!this.trap) return Promise.resolve();
+    this.recovering ??= this.start().then(() => {
+      this.trap = null;
+      this.setExactFrom(this.settings.exactFrom);
+      this.setRough(this.settings.rough);
+      this.setTracking(this.settings.tracking);
+    }).finally(() => { this.recovering = null; });
+    return this.recovering;
+  }
+
+  private async start(): Promise<void> {
+    // env.on_step is only used by the core's benchmark; the engine never calls it.
+    const instance = await WebAssembly.instantiate(this.module, { env: { on_step: () => 1 } });
+    const x = guardTraps(instance.exports as unknown as Exports, (e) => {
+      this.trap = e;
+      // The instance goes, with its memory (up to 4 GB): what is called before there is a new one gets the same trap.
+      this.x = new Proxy({} as Exports, { get: () => () => { throw e; } });
+    });
+    this.x = x;
+    if (this.checkpoints) this.addFile('checkpoints-1950-2100.bin', this.checkpoints);
+    if (this.missionData !== null) this.addFile('mission-data.json', new TextEncoder().encode(this.missionData));
+    if (this.x.engine_new() !== 0) throw new Error(`core engine: ${this.report()}`);
+  }
 
   /** The canonical determinism scenario (src/fixtures/determinism.ts) flown in the core: the final [x, y, z, vx, vy, vz, mass]. */
   determinism(): Float64Array {
@@ -151,12 +192,8 @@ export class CoreEngine {
    * core/data/mission-data.json, for the checks against its frozen answers.
    */
   static async create(module: WebAssembly.Module, checkpoints: Uint8Array | null, missionData: string | null = null): Promise<CoreEngine> {
-    // env.on_step is only used by the core's benchmark; the engine never calls it.
-    const instance = await WebAssembly.instantiate(module, { env: { on_step: () => 1 } });
-    const e = new CoreEngine(instance.exports as unknown as Exports);
-    if (checkpoints) e.addFile('checkpoints-1950-2100.bin', checkpoints);
-    if (missionData !== null) e.addFile('mission-data.json', new TextEncoder().encode(missionData));
-    if (e.x.engine_new() !== 0) throw new Error(`core engine: ${e.report()}`);
+    const e = new CoreEngine(module, checkpoints, missionData);
+    await e.start();
     return e;
   }
 
@@ -284,6 +321,7 @@ export class CoreEngine {
 
   /** Later drag previews of plans of physics model 6 fly this much of the Moon's field and tolerance (rough-preview.ts; the page's default is degree 20). Null: as the replay flies, which an engine starts with. */
   setRough(r: RoughPreview | null): void {
+    this.settings.rough = r;
     this.x.engine_set_rough(r?.degree ?? 0, r?.rtol ?? 0);
   }
 
@@ -316,6 +354,7 @@ export class CoreEngine {
    * burn that has not fired has no seed, and flies as commanded.)
    */
   setExactFrom(k: number | null): void {
+    this.settings.exactFrom = k;
     this.x.engine_set_exact(k ?? -1);
   }
 
@@ -325,6 +364,7 @@ export class CoreEngine {
    * their actual ones. Null (the default): the actual errors, as the scoring replay and the verifier always fly.
    */
   setTracking(levels: readonly number[] | null): void {
+    this.settings.tracking = levels;
     const input = new TextEncoder().encode(levels ? `${TRACKING.step}\n${levels.join(',')}` : '');
     const p = this.put(input);
     this.x.engine_set_tracking(p, input.length);

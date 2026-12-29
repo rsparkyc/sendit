@@ -221,7 +221,7 @@ async function correctInner(m: Extract<ToPlanner, { type: 'correct' }>): Promise
     } catch (e) {
       // A trial trajectory the propagator cannot fly (e.g. through the body): this stage failed.
       stages.push({ label, converged: false, miss: NaN, iterations: 0, evaluations: 0, ms: performance.now() - s });
-      throw new StageFailed(`${label}: ${/underflow/.test((e as Error).message) ? 'a trial trajectory ran into the body' : (e as Error).message}`);
+      throw new StageFailed(`${label}: ${/underflow/.test((e as Error).message) ? 'a trial trajectory ran into the body' : /stalls/.test((e as Error).message) ? 'in a trial the burn came to point along the radius, where its direction is not defined' : (e as Error).message}`);
     }
     const last = r.history[r.history.length - 1];
     stages.push({ label, converged: r.converged || ('bt' in tgt && last.miss < B_MISS_OK), miss: last.miss, iterations: r.history.length - 1, evaluations: r.evaluations, ms: performance.now() - s });
@@ -1144,7 +1144,7 @@ async function capture(m: Extract<ToPlanner, { type: 'capture' }>): Promise<void
     const nowhere = { size: NaN, e: [NaN, NaN, NaN] as V3 };
     const b = at(x);
     const burn = toAbsBurn(b.plan, b.index, bodyIdx) as Burn;
-    // (A burn much off the closest approach, or mostly up or down, can end deep in the body, where a flight takes forever.)
+    // (A burn much off the closest approach, or mostly up or down, can turn the motion straight up or down, where the orbital frame turns over and over: the core gives up on such a flight, after a quarter of a second.)
     if (!(burn.tStart > t0 && Math.abs(LATER * x[1]) < 0.5 * duration + 300 && Math.abs(x[2]) < 0.8 * x[0]) || nodesOf(b.plan)[b.index].short) return nowhere;
     const tEnd = burn.tStart + burn.duration + 1;
     const s = about(flyToTarget(ephem, bi, y0, t0, tEnd, tEnd, [burn], { rtol, dryMass: stageCutoffMass(b.plan, b.index) }).y, tEnd);

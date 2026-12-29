@@ -9,8 +9,9 @@
  * from the nearest checkpoint it knows. Built chunks are dropped here after
  * sending (checkpoints are kept), so a worker holds almost no memory.
  *
- * If the core does not load or a build fails, the worker posts 'core-error'
- * (the page shows it) and answers every build with an error.
+ * If the core stops in a build (core-trap.ts), the build is done once more in a
+ * new instance. If the core does not load, or that fails too, the worker posts
+ * 'core-error' (the page shows it) and answers every build with an error.
  */
 import { CHECKPOINT_ASSET_URL } from './physics';
 import type { FromWorker, ToWorker } from './protocol';
@@ -63,10 +64,18 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
     return;
   }
   try {
-    build(engine, m.k, performance.now());
+    try {
+      build(engine, m.k, performance.now());
+    } catch (e) {
+      const trap = engine.trapped;
+      if (!trap) throw e;
+      await engine.recover();
+      build(engine, m.k, performance.now());
+      self.postMessage({ type: 'core-error', message: trap.message, recovered: true } satisfies FromWorker);
+    }
     self.postMessage({ type: 'done', k: m.k } satisfies FromWorker);
   } catch (e) {
-    // A trapped instance may be in any state: no more builds in it.
+    // Twice, or without a trap: it would fail again.
     const message = `the physics engine (Rust core) failed: ${e instanceof Error ? e.message : String(e)}`;
     core = Promise.resolve(new Error(message));
     self.postMessage({ type: 'core-error', message } satisfies FromWorker);

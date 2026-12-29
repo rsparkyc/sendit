@@ -42,11 +42,12 @@ export class AimTool {
   constructor(private readonly store: Store<AppState>, private readonly corrector: Corrector, private readonly client: PlannerClient) {
     fillBodySelect(this.body, (i) => BODIES[i].id);
     this.body.value = 'moon';
+    this.body.addEventListener('change', () => this.alt.bodyChanged());
     this.progress = new Progress(() => this.client.cancel());
     this.alt.field.input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !this.go.disabled) void this.run(); });
     this.root.append(
       el('div', { className: 'aim-form' }, field2('Body', this.body), this.alt.root, field2('Pass', this.side.select), this.go, this.side.angleField),
-      this.elsewhere, this.progress.root, this.out,
+      this.alt.low, this.elsewhere, this.progress.root, this.out,
       fold('How this works', el('div', { className: 'hint', textContent: 'Changes this burn (direction, duration, start time) so the real N-body trajectory passes the body at the altitude you ask for. Earlier burns are not touched; later burns are ignored while aiming, so aim for an encounter before the next burn. It is for a burn that has not fired yet. No burn goes exactly as planned: once it has fired, Correct course plans a new burn for what it missed by.' })));
     this.button.onclick = () => {
       this.open = !this.open;

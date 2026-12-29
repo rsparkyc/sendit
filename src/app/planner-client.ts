@@ -56,7 +56,7 @@ export class PlannerClient {
         this.core.last = m.message;
         console.warn('sendit core (planner):', m.message);
         reportCore({ surface: 'planner', missionId: null, field: m.message || 'core error' });
-        coreFailed(m.message);
+        if (!m.recovered) coreFailed(m.message);
         return;
       }
       if (m.type === 'core-stats') {

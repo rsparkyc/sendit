@@ -326,7 +326,7 @@ export class ReplayClient {
       this.core.last = m.message;
       console.warn(`sendit core: ${m.message}`);
       reportCore({ surface: 'replay', missionId: m.missionId || null, field: m.message || 'core error' });
-      coreFailed(m.message);
+      if (!m.recovered) coreFailed(m.message);
       return;
     }
     if (m.type === 'chunk') {

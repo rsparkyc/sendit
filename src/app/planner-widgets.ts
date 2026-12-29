@@ -6,6 +6,8 @@ import { tidy } from './editor';
 import { followBurn } from './nodes';
 import { NumberField, type Way } from './number-field';
 import { wrapDegrees } from './number-parts';
+import { lowPassText } from './low-pass';
+import { lowestPass } from './lowest-pass';
 import { TimeField } from './time-field';
 import { PASS_SIDES } from './transfer';
 import { bodyRadius, distanceMode, onDistanceMode } from './units';
@@ -120,7 +122,11 @@ export class FlybyDistance {
   readonly root: HTMLElement;
   private mode = distanceMode();
   private called: string;
-  constructor(defaultAltKm: number, private readonly body: () => string, private readonly o: FlybyDistanceOptions = {}) {
+  /** Says that the altitude is too low, where one may be (without `refuse`): goes under the field. */
+  readonly low = el('div', { className: 'pl-warn pl-lowpass', role: 'status', hidden: true });
+  /** Set by the player: from then on it is theirs, and only said to be too low. */
+  private own = false;
+  constructor(private readonly defaultAltKm: number, private readonly body: () => string, private readonly o: FlybyDistanceOptions = {}) {
     this.called = o.name ?? '';
     this.field = new NumberField({
       label: '', name: 'Closest-approach altitude, km', unit: 'km', digits: [0, 3], step: 1, compact: true, grouped: true, gesture: o.gesture,
@@ -128,6 +134,8 @@ export class FlybyDistance {
       refuse: (km, dir) => (o.refuse ? o.refuse(this.altOf(km), dir) : km >= this.surface() ? null : 'It cannot be below the surface.'),
       set: (km, dir) => {
         this.field.setValue(km);
+        this.own = true;
+        this.check();
         o.set?.(this.altOf(km), dir);
       },
     });
@@ -139,6 +147,7 @@ export class FlybyDistance {
       if (next !== this.mode) this.field.setValue(tidy(this.field.value + (next === 'radius' ? 1 : -1) * (bodyRadius(this.body()) / 1e3)));
       this.mode = next;
       this.sync();
+      this.check();
     });
   }
   /** What the surface is in the field, km. */
@@ -149,6 +158,17 @@ export class FlybyDistance {
     const radius = this.mode === 'radius';
     this.field.rename(`${this.called || 'Closest-approach'} ${radius ? 'radius' : 'altitude'}, km`);
     this.label.textContent = this.called ? `${this.called} ${radius ? 'radius' : 'alt'}` : radius ? 'Radius' : 'Altitude';
+  }
+  /** Another body: the altitude to begin with is one that is safe there; one the player has set stays, and is said to be too low. */
+  bodyChanged(): void {
+    if (!this.own && !this.o.refuse) this.show(Math.max(this.defaultAltKm * 1e3, lowestPass(this.body())));
+    this.check();
+  }
+  private check(): void {
+    if (this.o.refuse) return;
+    const text = this.body() ? lowPassText(this.body(), this.metersAlt()) : null;
+    this.low.hidden = !text;
+    if (this.low.textContent !== (text ?? '')) this.low.textContent = text ?? '';
   }
   /** Call it something else. */
   rename(name: string): void {
@@ -161,6 +181,7 @@ export class FlybyDistance {
   /** The same, with what is finer than a kilometer. */
   show(alt: number): void {
     this.field.setValue(tidy(alt / 1e3 + this.surface()));
+    this.check();
   }
   /** The requested closest approach as an altitude above the surface, m; not a number while the field holds none. */
   metersAlt(): number {
