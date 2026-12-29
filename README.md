@@ -854,10 +854,14 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     *Searching* (`moon-capture.ts`, `moon-tour.ts`) is patched conics with the planet's flattening and the Sun's tide, which on the first large orbit can
     drop the ship into the planet. A pass counts its burn, a price per day, and the corrections it should take (`wear` in `moon-value.ts`, from tours flown).
     Unless a periapsis is asked for, a last orbit about the planet keeps clear of the moons' own.
+    Each way to begin (moon, way in or out, size of the first orbit) is searched by itself, so more of them never give a worse tour. Tours are looked for within 90 %
+    of the longest time, as flying takes longer; when the moons save nothing in that time but would in twice as long, the answer says how long to allow (`longer`).
+    What a tour should take is a range (`likely`): burns, corrections and what a long capture burn loses, times 1.1 to 1.9, from tours flown.
     *Picking passes by hand* is `moon-choice.ts`: what can come after a pass, and why a chosen one is refused.
     *Flying* (`moon-flight.ts`) puts real burns in the plan, one correction between passes at most, each solved in the core through the next
-    pass to the one after; where the tour cannot be followed it searches again from where the ship is. The last orbit is flown on for a year, and a flight that goes by the planet or a moon lower than its lowest safe altitude anywhere is not handed back as done (`orbit-lasts.ts`). The answer says what is left, and when no
-    tour gets there, how far the best one came. The plan needs a tolerance of 1e-12 from launch: with a looser one the replay leaves the tour.
+    pass to the one after; where the tour cannot be followed it searches again from where the ship is. The last orbit is flown on for a year, and a flight that goes by the planet or a moon lower than its lowest safe altitude anywhere is not handed back as done (`orbit-lasts.ts`). A flight that is late may go on to 15 %
+    past the longest time, and one with no cheap way on spends what is left, but for 100 m/s. One that still does not get there gives way to the next tour. The answer says what is left, and when no
+    tour gets there, how far the best one came, and whether time, propellant or the geometry stopped it. The plan needs a tolerance of 1e-12 from launch: with a looser one the replay leaves the tour.
   - The tables (`chain-results.ts`) are filled from the same chain in the same frame. In a tab at least 980 px wide they
     are beside the map, which is then a square at the top left, and scroll by themselves; in a narrower one the same
     element is at the end of what scrolls (`arrange` in `chain-editor.ts`).
