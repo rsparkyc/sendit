@@ -669,7 +669,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - *The numbers* are readouts (group "Planned pass"): height, side, time and incoming speed, planned and now. On plan means as good as a
     correction would make it: the height within 5 % or 10 km (`flownTolerance`), and the side as closely.
   - *The aims stay the targets* of Correct course; a planned pass without an aim noted is offered as one. The burns after a corrected pass
-    are not worked out again: the list of passes shows which are off plan then.
+    are not worked out again: the list of passes shows which are off plan then, and says to fly past the body first and correct for the next
+    one after it, which aims the chain's own burn there again.
 - **Planner** (`planner-ui.ts`, a window over the map; the map, its gizmo, the clock and
   the keyboard shortcuts keep working around it, and Escape in it closes it):
   porkchop heatmap (viridis, contours, Type I/II boundary, real-date axes), launch opportunities into a plane containing the
