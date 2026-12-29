@@ -14,13 +14,18 @@ const LINK = '#m=sandbox&p=UwIGAOpiqHbyJau2ykLKQSQhHgXAY6VBEeotgZmXcT0CDmNhcGUtY
 /** Pixels shaded: fill-cost.ts plans for 370 million, and estimates from a sample of the triangles (hence the 15%). */
 const BUDGET = 1.15 * 370e6;
 
+test.use({ deviceScaleFactor: 2, viewport: { width: 800, height: 600 } });
+
 test('the band of a flight with 5 burns stays within its budget from every distance, direction and focus', async ({ page }) => {
-  test.setTimeout(300_000);
-  // (Small, for software WebGL. On a map this size the band drawn as it is comes to 1,180 million.)
-  await page.setViewportSize({ width: 1280, height: 720 });
+  test.setTimeout(180_000);
   await page.goto(`${BASE}/${LINK}`);
   await settled(page);
   await expect.poll(() => page.evaluate(() => (window as any).sendit.scene.bandFills.segs.length), { timeout: 60_000 }).toBeGreaterThan(3);
+  // From here on nothing is drawn, which would take software WebGL minutes: how it would be drawn is worked out all the same.
+  // So the map can be as large as the one it was slow on.
+  await page.evaluate(() => { (window as any).sendit.scene.renderer.render = (scene: { updateMatrixWorld(): void }) => scene.updateMatrixWorld(); });
+  await page.setViewportSize({ width: 2560, height: 1300 });
+  await expect.poll(() => page.evaluate(() => (window as any).sendit.scene.renderer.domElement.width)).toBe(5120);
   await page.evaluate(() => {
     (window as any).fragments = (): { layers: number; shaded: number } => {
       const s = (window as any).sendit.scene, el = s.renderer.domElement;
