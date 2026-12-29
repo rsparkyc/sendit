@@ -632,7 +632,7 @@ export class MoonEditor {
         if (!moons) return;
         if (moons.finished) {
           there = moons.finished;
-          say('running', `<div class="pl-note">A tour got there for ${fmtDv(there.totals.all)} in ${days(there.days)}, much more than it should take, so another is being flown. The cheaper of the two goes in the plan; Cancel takes this one.</div>`);
+          say('running', `<div class="pl-note">A tour got there for ${fmtDv(there.totals.all)} in ${days(there.days)}, much more than it should take, so it is being flown again, begun a little differently. The cheapest goes in the plan; Cancel takes this one.</div>`);
         }
         this.live = moons;
         this.render();
