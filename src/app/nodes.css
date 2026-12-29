@@ -80,6 +80,9 @@
 @container (max-width: 350px) {
   .if-room { display: none; }
   .nstate { display: none; }
-  .node-list { column-gap: 4px; }
+  /* As narrow as the window gets, a row has a stage, a time in years (T+1174d 03:14:37) and a delta-v in full. */
+  .node-list { grid-template-columns: 18px auto auto minmax(0, 1fr) auto auto auto 16px; column-gap: 3px; }
+  .nact-btn.ui-btn.icon { min-width: 16px; }
+  .sep-row .nname { visibility: hidden; } /* (a letter of it at best; the row's tooltip says what is dropped) */
   .ui-step-label { flex-basis: 72px; }
 }

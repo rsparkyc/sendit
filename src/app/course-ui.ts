@@ -86,8 +86,8 @@ export class CoursePane {
   private aims: Aim[] = [];
   /** An aim handed over by another tab, not remembered yet. */
   private extra: Aim | null = null;
-  /** A time picked in the table of later times (mission time, s). */
-  private picked: number | null = null;
+  /** A time picked in the table of later times (mission times, s: the burn's middle and its ignition). */
+  private picked: { at: number; start: number } | null = null;
   private busy = false;
   /** Whether the player chose the pass themself since the pane opened (else the next remembered one is offered). */
   private aimTouched = false;
@@ -178,8 +178,8 @@ export class CoursePane {
     this.when.replaceChildren(
       el('option', { value: 'soon', textContent: 'As soon as possible' }),
       ...(cur > now + 600 ? [el('option', { value: 'cursor', textContent: `At the time cursor (${fmtTime(cur, 0)})` })] : []),
-      ...(this.picked !== null && this.picked > now ? [el('option', { value: 'picked', textContent: `${waitText(this.picked - now).replace(/^./, (c) => c.toUpperCase())} (${fmtTime(this.picked, 0)})` })] : []));
-    this.when.value = this.picked !== null && this.picked > now ? 'picked' : [...this.when.options].some((o) => o.value === w) ? w : 'soon';
+      ...(this.picked !== null && this.picked.at > now ? [el('option', { value: 'picked', textContent: `${waitText(this.picked.start - now).replace(/^./, (c) => c.toUpperCase())} (${fmtTime(this.picked.start, 0)})` })] : []));
+    this.when.value = this.picked !== null && this.picked.at > now ? 'picked' : [...this.when.options].some((o) => o.value === w) ? w : 'soon';
     const b = this.burnSel.value;
     const next = s.plan.burns[k];
     const tAim = this.aims[Number(this.aimSel.value)]?.t ?? Infinity;
@@ -223,7 +223,7 @@ export class CoursePane {
     const plan = s.plan, now = nowMet(s);
     const tEnc = target.tArr;
     const nextStop = tEnc === null ? null : aimsAhead(s.aims, tEnc + DAY)[0]?.t ?? null;
-    const at = this.when.value === 'cursor' ? s.t - plan.epoch : this.when.value === 'picked' ? this.picked : null;
+    const at = this.when.value === 'cursor' ? s.t - plan.epoch : this.when.value === 'picked' ? this.picked?.at ?? null : null;
     const replace = this.burnSel.value === 'new' ? null : Number(this.burnSel.value);
     this.busy = true;
     this.go.disabled = true;
@@ -265,7 +265,7 @@ export class CoursePane {
       row('… from what tracking doesn’t know yet', `±${roughDistance(a.tracking)}`) +
       row('… from the burn’s own error', `±${roughDistance(a.own)}`) +
       (a.again < 0.8 * a.within ? row('If you work it out again just before it fires', `±${roughDistance(a.again)}`, 'By then tracking will know more. The burn itself stays as it was worked out now.') : '') +
-      row('The burn', `${small(r.dv)} ${esc(waitText(r.at - now))}, ${esc(fmtTime(r.at, 0))}`) +
+      row('The burn', `${small(r.dv)} ${esc(waitText(r.start - now))}, ${esc(fmtTime(r.start, 0))}`) +
       (b.later !== null && a.later !== null ? row('To make up after the pass', `${small(b.later)} without it, ${small(a.later)} with it`, 'A pass that is off sends the craft off course toward the next stop. This is what it typically costs to put that right.') : '') +
       this.budget(from, r.dv));
     if (r.plan) {
@@ -298,10 +298,10 @@ export class CoursePane {
     table.innerHTML = `<thead><tr><th>Correct</th><th>Δv</th><th title="In 19 of 20 flights the pass is within this of the altitude asked">Miss after it</th>${later ? '<th title="What the miss typically costs to make up on the way to the next stop">After the pass</th>' : ''}<th></th></tr></thead>`;
     const body = el('tbody');
     for (const o of options) {
-      const pick = button('Plan it then', () => { this.picked = o.at; this.refresh(); void this.solve(); }, 'small');
-      pick.setAttribute('aria-label', `Work out a correction ${waitText(o.at - now)}`);
+      const pick = button('Plan it then', () => { this.picked = o; this.refresh(); void this.solve(); }, 'small');
+      pick.setAttribute('aria-label', `Work out a correction ${waitText(o.start - now)}`);
       const tr = el('tr');
-      tr.innerHTML = `<td title="${esc(fmtTime(o.at, 0))}">${esc(waitText(o.at - now))}</td><td>${small(o.dv)}</td><td>±${roughDistance(o.within)}</td>${later ? `<td>${o.later === null ? '' : small(o.later)}</td>` : ''}`;
+      tr.innerHTML = `<td title="${esc(fmtTime(o.start, 0))}">${esc(waitText(o.start - now))}</td><td>${small(o.dv)}</td><td>±${roughDistance(o.within)}</td>${later ? `<td>${o.later === null ? '' : small(o.later)}</td>` : ''}`;
       tr.append(el('td', {}, pick));
       body.append(tr);
     }

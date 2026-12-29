@@ -14,12 +14,16 @@
  *    show the same instant in the other form on purpose.
  * It also checks that switching the mode changes them all together: the same
  * number of time-bearing texts in every mode, none left in the old form.
- * The Burns window's list has a third form, a countdown (burn-countdown.ts): the last test.
+ * The Burns window's list has a third form, a countdown (burn-countdown.ts), tested
+ * at the end, with what a burn's time is (its ignition) and the list in a narrow window.
  * Screenshots go to test-results/times/.
  */
-import { expect, test, type Page } from './test';
+import { expect, test, type Locator, type Page } from './test';
 import { allWindows, openWindow } from './windows';
 import { solveGeo } from './geo';
+import { planHash } from '../src/app/share';
+import { encodePlan, makePlan } from '../src/mission/plan';
+import { WORLD_FINGERPRINT } from '../src/mission/world';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/times';
@@ -235,6 +239,19 @@ test('a time in a list toggles MET/UTC on click; its tooltip shows the other for
   await setMode(page, 'met');
 });
 
+const narrow = async (page: Page, win: Locator) => {
+  await page.evaluate(() => { const w = (window as any).sendit.layout.windows.get('burn'); w.state.w = 300; w.win.render(); });
+  await expect.poll(async () => (await win.boundingBox())!.width).toBe(300);
+};
+/** Nothing in the list's rows is cut off or sticks out. */
+const fits = async (win: Locator, at: string) => {
+  const clipped = await win.locator('.node-row').evaluateAll((rows) => rows.flatMap((r) => [
+    ...[...r.querySelectorAll('.nmet, .ndv')].filter((e) => e.scrollWidth > e.clientWidth),
+    ...[...r.children].filter((e) => e.checkVisibility() && e.getBoundingClientRect().right > r.getBoundingClientRect().right + 0.5),
+  ].map((e) => `${e.className}: ${e.textContent}`)));
+  expect(clipped, at).toEqual([]);
+};
+
 test('a time in the Burns list goes T+, countdown, UTC; the countdown is the list\'s own, runs with the flight and is kept', async ({ page }) => {
   test.setTimeout(240_000);
   await fresh(page, 'sandbox');
@@ -243,6 +260,7 @@ test('a time in the Burns list goes T+, countdown, UTC; the countdown is the lis
     w.setTimeMode('met');
     w.setSeeds(['1111111111111111', '2222222222222222']);
     w.editor.addNode(6000, { kind: 'orbital', body: 'earth' }, [800, 0, 0]);
+    w.editor.setIgnition(0, 6000);
     w.editor.addNode(200_000, { kind: 'orbital', body: 'earth' }, [300, 0, 0]);
     w.store.set({ selectedNode: null });
   });
@@ -265,7 +283,7 @@ test('a time in the Burns list goes T+, countdown, UTC; the countdown is the lis
   await t.first().click();
   await expect(t.first()).toHaveText(/^in 1h \d\dm \d\ds$/);
   await expect(t.nth(1)).toHaveText(/^in 2d \d\dh$/);
-  await expect(t.first()).toHaveAttribute('title', /^Time to ignition\. Burn centered on T\+01:40:00 · .* UTC · click to show times as UTC/);
+  await expect(t.first()).toHaveAttribute('title', /^Time to ignition, at T\+\d\d:\d\d:\d\d · .* UTC · click to show times as UTC/);
   await expect(clock).toContainText('T+');
   expect(await page.evaluate(() => (window as any).sendit.store.get().selectedNode)).toBeNull();
   await t.first().focus();
@@ -298,19 +316,11 @@ test('a time in the Burns list goes T+, countdown, UTC; the countdown is the lis
   await expect(clock).toContainText('T+');
 
   // It runs with the clock, and the columns stand still from hours to seconds, also in the narrowest window.
-  const fits = async (at: string) => {
-    const clipped = await win.locator('.node-row').evaluateAll((rows) => rows.flatMap((r) => [
-      ...[...r.querySelectorAll('.nmet, .ndv')].filter((e) => e.scrollWidth > e.clientWidth),
-      ...[...r.children].filter((e) => e.checkVisibility() && e.getBoundingClientRect().right > r.getBoundingClientRect().right + 0.5),
-    ].map((e) => `${e.className}: ${e.textContent}`)));
-    expect(clipped, at).toEqual([]);
-  };
   const left = async () => (await t.nth(1).boundingBox())!;
   await page.screenshot({ path: `${SHOTS}/countdown.png` });
-  await page.evaluate(() => { const w = (window as any).sendit.layout.windows.get('burn'); w.state.w = 300; w.win.render(); });
-  await expect.poll(async () => (await win.boundingBox())!.width).toBe(300);
+  await narrow(page, win);
   const hours = await left();
-  await fits('hours');
+  await fits(win, 'hours');
   await win.screenshot({ path: `${SHOTS}/countdown-300.png` });
   await fly(burns[0].start - 40);
   expect(await seconds(0)).toBe(40);
@@ -331,10 +341,97 @@ test('a time in the Burns list goes T+, countdown, UTC; the countdown is the lis
   await fly(burns[0].start + burns[0].duration + 1000);
   await expect(t.first()).toHaveText('flown');
   await expect(t.nth(1)).toHaveText(/^in 2d /);
-  await fits('flown');
+  await fits(win, 'flown');
   await win.screenshot({ path: `${SHOTS}/countdown-flown-300.png` });
   await fly(burns[1].start - 86_399);
   await expect(t.nth(1)).toHaveText('in 23h 59m 59s');
-  await fits('the longest');
+  await fits(win, 'the longest');
   await win.screenshot({ path: `${SHOTS}/countdown-longest-300.png` });
+});
+
+test('a burn\'s time is its ignition: the list, the Time field, the timeline and the map agree; typing one makes it ignite then', async ({ page }) => {
+  test.setTimeout(240_000);
+  // A long burn, from a share link: opened, it is the plan it was, to the bit.
+  const plan = makePlan({
+    data: WORLD_FINGERPRINT, epoch: 852_000_000, duration: 2 * 86400, rtol: 1e-10, start: { kind: 'state', center: 'earth', state: [7e6, 0, 0, 0, 7546, 0] },
+    spacecraft: { wetMass: 30000, dryMass: 12000, engines: [{ thrust: 30e3, isp: 450 }] },
+    burns: [{ start: 5000.25, duration: 1800, engine: 0, direction: [1, 0, 0], frame: { kind: 'orbital', body: 'earth' } }],
+  });
+  await page.goto(`${BASE}/${planHash('sandbox', plan, [])}`);
+  await settled(page);
+  await setMode(page, 'met');
+  const now = () => page.evaluate(() => { const s = (window as any).sendit.store.get(); return { plan: s.plan, burn: s.plan.burns[0] as { start: number; duration: number } }; });
+  expect(encodePlan((await now()).plan)).toEqual(encodePlan(plan));
+
+  await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
+  const win = await openWindow(page, 'burn');
+  const field = page.locator('input[aria-label="Ignition time"]');
+  const agree = async (hms: string) => {
+    const t = `T+${hms}`;
+    await expect(win.locator('.node-row .nmet')).toHaveText(t);
+    await expect(win.locator('.node-row')).toHaveAttribute('aria-label', `Burn 1 at ${t}`);
+    await expect(field).toHaveValue(new RegExp(`^T\\+0d ${hms}\\.\\d$`));
+    await expect(page.locator('.scrub-ticks .span.burn')).toHaveAttribute('data-tip', new RegExp(`· T\\+${hms} to T\\+`));
+    await expect(page.locator('.scrub-ticks .tick.node')).toHaveAttribute('data-tip', new RegExp(`Maneuver node 1 · T\\+${hms}`));
+    await expect(page.locator('.label[data-key="burn:0:s"]')).toContainText(`start ${t}`);
+  };
+  await agree('01:23:20');
+  // Looked at only: nothing changes.
+  await field.focus();
+  await field.blur();
+  expect(encodePlan((await now()).plan)).toEqual(encodePlan(plan));
+
+  await field.fill('T+02:30:00');
+  await field.press('Enter');
+  await settled(page);
+  expect((await now()).burn.start).toBeCloseTo(9000, 5);
+  expect((await now()).burn.duration).toBeCloseTo(1800, 5);
+  await agree('02:30:00');
+  await page.screenshot({ path: `${SHOTS}/ignition.png` });
+
+  // More delta-v keeps the middle of the burn: it ignites earlier, and the field follows as it is changed.
+  await page.evaluate(() => { const e = (window as any).sendit.editor; e.gesture(true); e.nudgeDv(0, 0, 200); });
+  const more = (await now()).burn;
+  expect(more.start).toBeLessThan(8990);
+  expect(more.start + more.duration / 2).toBeCloseTo(9900, 5);
+  await expect(field).toHaveValue(await page.evaluate((t) => (window as any).sendit.fmtTime(t, 1).replace('T+', 'T+0d '), more.start));
+  await page.evaluate(() => (window as any).sendit.editor.gesture(false));
+});
+
+test('stages, separations, a disabled burn and years of T+ fit the narrowest Burns window; a disabled burn does not count down', async ({ page }) => {
+  test.setTimeout(240_000);
+  const DAY = 86400, sun = { kind: 'orbital', body: 'sun' } as const;
+  const plan = makePlan({
+    data: WORLD_FINGERPRINT, epoch: 852_000_000, duration: 1300 * DAY, rtol: 1e-10, start: { kind: 'state', center: 'sun', state: [2.3e11, 0, 0, 0, 24000, 0] },
+    lowerStages: [{ wetMass: 60000, dryMass: 6000, engines: [{ thrust: 100e3, isp: 350 }] }],
+    spacecraft: { wetMass: 9000, dryMass: 3000, engines: [{ thrust: 20e3, isp: 320 }] },
+    burns: [
+      { start: 192 * DAY + 76872, duration: 600, engine: 0, direction: [1, 0, 0], frame: sun, stage: 0 },
+      { start: 1174 * DAY + 11677, duration: 700, engine: 0, direction: [1, 0, 0], frame: sun, stage: 1 },
+      { start: 1200 * DAY, duration: 100, engine: 0, direction: [1, 0, 0], frame: sun, stage: 1 },
+    ],
+    separations: [{ time: 1100 * DAY + 45296 }],
+  });
+  await page.goto(`${BASE}/${planHash('sandbox', plan, [])}`);
+  await settled(page);
+  await setMode(page, 'met');
+  await page.evaluate(() => (window as any).sendit.editor.disableNode(2));
+  await settled(page);
+  const win = await openWindow(page, 'burn');
+  await narrow(page, win);
+  const t = win.locator('.node-row .nmet');
+  await expect(t).toHaveText(['T+192d 21:21:12', 'T+1100d 12:34:56', 'T+1174d 03:14:37', 'T+1200d 00:00:00']);
+  await expect(win.locator('.nchip:visible').filter({ hasText: /S|SC/ })).toHaveCount(2);
+  await win.screenshot({ path: `${SHOTS}/stages-300.png` });
+  await fits(win, 'T+');
+  // The disabled one goes along with the click, but it will not fly: it keeps its time.
+  await t.last().click();
+  await expect(t).toHaveText(['in 192d 21h', 'in 1100d 12h', 'in 1174d 03h', 'T+1200d 00:00:00']);
+  await expect(t.last()).toHaveAttribute('title', /^T\+1200d 00:00:00 · .* · click to show times as UTC/);
+  await expect(win.getByRole('button', { name: 'Enable the disabled node at T+1200d 00:00:00' })).toBeVisible();
+  await win.screenshot({ path: `${SHOTS}/stages-countdown-300.png` });
+  await fits(win, 'countdown');
+  await t.last().click();
+  await expect(t.last()).toHaveText(/UTC$/);
+  await win.screenshot({ path: `${SHOTS}/stages-utc-300.png` });
 });

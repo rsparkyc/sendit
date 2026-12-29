@@ -37,7 +37,8 @@ async function open(page: Page, burns: [number, number][], mission = 'geo-from-l
 }
 
 const dv = (page: Page, i = 0): Promise<number[]> => page.evaluate((k) => [...(window as any).sendit.nodesOf()[k].node.dv], i);
-const time = (page: Page): Promise<number> => page.evaluate(() => (window as any).sendit.nodesOf()[0].node.t);
+/** When burn 1 ignites. */
+const time = (page: Page): Promise<number> => page.evaluate(() => (window as any).sendit.store.get().plan.burns[0].start);
 const undos = (page: Page): Promise<number> => page.evaluate(() => (window as any).sendit.editor.history.past.length);
 const row = (page: Page, title: RegExp | string): Locator => page.locator('.node-detail .ui-step', { has: page.locator(`input[aria-label^="${title}"]`) });
 const size = (page: Page, name: string) => page.locator('.node-detail').getByRole('button', { name, exact: true }).click();
@@ -90,7 +91,7 @@ test('typing: Enter and leaving the field commit once, Escape takes the text bac
 
 test('− and + take the chosen step; Shift and Alt go over it; a burst on one button is one undo step', async ({ page }) => {
   await open(page, [[4000, 600]]);
-  const pro = row(page, 'Prograde'), t = row(page, 'Burn center');
+  const pro = row(page, 'Prograde'), t = row(page, 'Ignition time');
   const plus = pro.locator('.ui-step-btn.inc'), minus = pro.locator('.ui-step-btn.dec');
   const n0 = await undos(page);
   await plus.click();
@@ -106,11 +107,12 @@ test('− and + take the chosen step; Shift and Alt go over it; a burst on one b
   await expect(minus).toHaveAccessibleName('Prograde: −10 m/s');
   await minus.click();
   expect((await dv(page))[0]).toBeCloseTo(602.1, 9);
+  const t0 = await time(page);
   await t.locator('.ui-step-btn.inc').click();
-  expect(await time(page)).toBeCloseTo(4060, 6);
+  expect(await time(page)).toBeCloseTo(t0 + 60, 6);
   await size(page, 'Fine');
   await t.locator('.ui-step-btn.dec').click();
-  expect(await time(page)).toBeCloseTo(4000, 6);
+  expect(await time(page)).toBeCloseTo(t0, 6);
   await minus.click();
   expect((await dv(page))[0]).toBeCloseTo(602, 9);
   // Held down, it repeats, as one step.

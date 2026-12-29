@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makePlan, PHYSICS_MODEL, validatePlan, type MissionPlan } from './mission-layer';
-import { addNode, budget, burnToNode, disableNode, elementsFromState, enableNode, followBurn, G0, nodesOf, nodeToBurn, orbitOf, removeNode, setSpacecraft, stateFromElements, unbound, updateNode, type OrbitElements, type ManeuverNode } from './nodes';
+import { addNode, budget, burnToNode, disableNode, elementsFromState, enableNode, followBurn, G0, nodesOf, nodeTimeFor, nodeToBurn, parkedIgnition, orbitOf, removeNode, setSpacecraft, stateFromElements, unbound, updateNode, type OrbitElements, type ManeuverNode } from './nodes';
 
 const craft = { wetMass: 30000, dryMass: 12000, engines: [{ thrust: 200e3, isp: 450 }, { thrust: 2000, isp: 300 }] };
 const base: MissionPlan = makePlan({ data: '01234567', epoch: 0, duration: 86400, rtol: 1e-10, start: { kind: 'state', center: 'earth', state: [7e6, 0, 0, 0, 7546, 0] }, spacecraft: craft, burns: [] });
@@ -100,6 +100,60 @@ describe('plan editing', () => {
 
   it('plans built by the editor carry the current physics model', () => {
     expect(base.model).toBe(PHYSICS_MODEL);
+  });
+});
+
+describe('a burn\'s time is its ignition', () => {
+  /** What the Time field does: burn i set to ignite at `start`. */
+  const ignite = (p: MissionPlan, i: number, start: number) => updateNode(p, i, { t: nodeTimeFor(p, i, start) });
+  const weak = { ...base, spacecraft: { ...craft, engines: [{ thrust: 20e3, isp: 450 }] } };
+
+  it('both ways, also for a burn of most of an hour', () => {
+    const p = addNode(weak, node(20000, [3000, 0, 0])).plan;
+    expect(p.burns[0].duration).toBeGreaterThan(3000);
+    expect(p.burns[0].start).toBeCloseTo(20000 - p.burns[0].duration / 2, 6);
+    const q = ignite(p, 0, 12345.6).plan;
+    expect(q.burns[0].start).toBeCloseTo(12345.6, 6);
+    expect(q.burns[0].duration).toBeCloseTo(p.burns[0].duration, 6);
+    expect(nodesOf(q)[0].node.dv[0]).toBeCloseTo(3000, 6);
+  });
+
+  it('a burn moved past another is as long as its new mass makes it, and still ignites on time', () => {
+    let p = addNode(weak, node(10000, [1500, 0, 0])).plan;
+    p = addNode(p, node(40000, [1500, 0, 0])).plan;
+    const r = ignite(p, 0, 60000);
+    expect(r.index).toBe(1);
+    expect(r.plan.burns[1].duration).toBeLessThan(p.burns[0].duration - 60);
+    expect(r.plan.burns[1].start).toBeCloseTo(60000, 6);
+    const back = ignite(r.plan, 1, 5000);
+    expect(back.index).toBe(0);
+    expect(back.plan.burns[0].start).toBeCloseTo(5000, 6);
+  });
+
+  it('a burn moved past a separation is another stage\'s, and still ignites on time', () => {
+    const { format: _one, ...rest } = weak;
+    const staged = makePlan({ ...rest, burns: [], lowerStages: [{ wetMass: 60000, dryMass: 6000, engines: [{ thrust: 100e3, isp: 350 }] }], separations: [{ time: 20000 }] });
+    const p = addNode(staged, node(10000, [800, 0, 0])).plan;
+    const r = ignite(p, 0, 30000);
+    expect([nodesOf(p)[0].stage, nodesOf(r.plan)[0].stage]).toEqual([0, 1]);
+    expect(Math.abs(r.plan.burns[0].duration - p.burns[0].duration)).toBeGreaterThan(60);
+    expect(r.plan.burns[0].start).toBeCloseTo(30000, 6);
+  });
+
+  it('a hundred steps out and back end where they began; showing it changes nothing', () => {
+    let p = addNode(weak, node(20000.123, [2000, 5, 0])).plan;
+    const { start, duration } = p.burns[0];
+    for (const step of [60, -60]) for (let k = 0; k < 100; k++) p = ignite(p, 0, Math.round((p.burns[0].start + step) * 1e6) / 1e6).plan;
+    expect(p.burns[0].start).toBeCloseTo(start, 5);
+    expect(p.burns[0].duration).toBeCloseTo(duration, 6);
+    expect(nodeTimeFor(p, 0, p.burns[0].start)).toBeCloseTo(nodesOf(p)[0].node.t, 6);
+  });
+
+  it('a disabled burn: when it would ignite, put back', () => {
+    const p = addNode(weak, node(20000, [3000, 0, 0])).plan;
+    const d = disableNode(p, 0);
+    expect(d.parked.t).toBeCloseTo(20000, 6);
+    expect(parkedIgnition(d.plan, d.parked)).toBeCloseTo(p.burns[0].start, 6);
   });
 });
 

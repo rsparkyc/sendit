@@ -348,7 +348,7 @@ async function correctInner(m: Extract<ToPlanner, { type: 'correct' }>): Promise
 type V3 = [number, number, number];
 type Cov2 = [[number, number], [number, number]];
 type CorrectionResult = Extract<FromPlanner, { type: 'correction' }>;
-type CorrectionOut = { ok: boolean; message: string } & Partial<Pick<CorrectionResult, 'verdict' | 'plan' | 'index' | 'at' | 'dv' | 'precision' | 'separation' | 'tEnc' | 'before' | 'after' | 'options'>>;
+type CorrectionOut = { ok: boolean; message: string } & Partial<Pick<CorrectionResult, 'verdict' | 'plan' | 'index' | 'at' | 'start' | 'dv' | 'precision' | 'separation' | 'tEnc' | 'before' | 'after' | 'options'>>;
 const dot3 = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 /** Covariance of B-plane points over the band's flights, whose errors are at BAND_SIGMAS (as pass.ts passCovariance). */
@@ -387,7 +387,7 @@ async function correction(m: Extract<ToPlanner, { type: 'correction' }>): Promis
   const t0w = performance.now();
   const log: string[] = [];
   const done = (o: CorrectionOut) =>
-    post({ type: 'correction', id: m.id, ok: o.ok, message: o.message, verdict: o.verdict ?? null, plan: o.plan ?? null, index: o.index ?? -1, at: o.at ?? NaN, dv: o.dv ?? NaN, precision: o.precision ?? NaN, separation: o.separation ?? null, tEnc: o.tEnc ?? NaN, before: o.before ?? null, after: o.after ?? null, options: o.options ?? [], log, ms: performance.now() - t0w });
+    post({ type: 'correction', id: m.id, ok: o.ok, message: o.message, verdict: o.verdict ?? null, plan: o.plan ?? null, index: o.index ?? -1, at: o.at ?? NaN, start: o.start ?? NaN, dv: o.dv ?? NaN, precision: o.precision ?? NaN, separation: o.separation ?? null, tEnc: o.tEnc ?? NaN, before: o.before ?? null, after: o.after ?? null, options: o.options ?? [], log, ms: performance.now() - t0w });
   try {
     await correctionInner(m, log, done);
   } catch (e) {
@@ -577,6 +577,11 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
     const el = (i: number, j: number) => [0, 1, 2].reduce((q, a) => q + [0, 1, 2].reduce((w, b) => w + J[i][a] * S[a][b] * J[j][b], 0), 0);
     return [[el(0, 0), el(0, 1)], [el(1, 0), el(1, 1)]];
   };
+  /** When a correction x ignites: it is centered on the time it is worked out for. */
+  const ignition = (q: Setup, x: V3): number => {
+    const r = q.withX(x);
+    return r.plan.burns[r.index].start;
+  };
   const aimB: [number, number] = [aim0.bt, aim0.br];
   const oddsAfter = (altitude: number, c: Cov2) => oddsAt(aimB, altitude, c, target.altitude);
   const plus = (a: Cov2, b: Cov2, k: number): Cov2 => [[a[0][0] + k * b[0][0], a[0][1] + k * b[0][1]], [a[1][0] + k * b[1][0], a[1][1] + k * b[1][1]]];
@@ -677,7 +682,7 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
       const extra = g && h ? k * (cov0[0][0] * dot3(g, g) + 2 * cov0[0][1] * dot3(g, h) + cov0[1][1] * dot3(h, h)) : 0;
       const n = norm3(ci.x);
       const left1 = plus(ownError(si, ci.J, ci.x), cov0, shares[i]);
-      options.push({ at: times[i], dv: Math.sqrt(n * n + Math.max(0, extra)), within: oddsAfter(target.altitude, left1).within, later: later(aimB, left1) });
+      options.push({ at: times[i], start: ignition(si, ci.x), dv: Math.sqrt(n * n + Math.max(0, extra)), within: oddsAfter(target.altitude, left1).within, later: later(aimB, left1) });
     } catch (e) {
       if (!/underflow/.test(String(e))) throw e;
     }
@@ -688,7 +693,7 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
   const saves = (before.later ?? 0) - (after.later ?? 0) - dv;
   const verdict = before.off <= tol && saves < 1 ? 'fine' : dv < 2 * s.precision ? 'small' : after.within > 0.7 * before.off && saves < 1 ? 'wait' : 'worth';
   log.push(`${dv.toFixed(3)} m/s at +${(at / DAY).toFixed(2)} d (${verdict}${hold ? ', on time' : ''}): off by up to ${(before.off / 1e3).toFixed(0)} km before, ${(after.within / 1e3).toFixed(0)} km after (tracking ${(after.tracking / 1e3).toFixed(0)}, its own error ${(after.own / 1e3).toFixed(0)}); estimate ${((best.rp - R) / 1e3).toFixed(1)} km`);
-  const out = { verdict, at, dv, precision: s.precision, separation: s.separation, tEnc: T, before, after, options } as const;
+  const out = { verdict, at, start: ignition(s, x), dv, precision: s.precision, separation: s.separation, tEnc: T, before, after, options } as const;
   // Nothing the engine cannot do, and no burn for nothing.
   if (verdict === 'fine' || dv < 2 * s.precision || dv < 0.01) return done({ ok: true, message: '', ...out });
   // The burns ahead keep their nodes; one at the closest approach (a capture) moves with it.

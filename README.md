@@ -485,6 +485,9 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - **Nodes** (`nodes.ts`, pure): a maneuver node (time, prograde/normal/radial delta-v
   relative to a reference body, engine) is a view of a real finite `PlanBurn`: duration
   from the rocket equation with the mass at that point, centered on the node time.
+  The app never shows that center as a time: a burn's time, shown or set, is its ignition (`PlanBurn.start`;
+  `nodeTimeFor` turns an ignition into a node time, `parkedIgnition` does the reverse for a disabled node). A larger
+  delta-v keeps the center, so the ignition moves earlier.
   Edits keep earlier burns bit-identical and later nodes' requested delta-v.
 - **Nodes relative to the ground** (`ground.ts`, #214). The Frame select has "Earth orbit (non-rotating)" and, for bodies
   with a rotation model, "Earth surface (rotating)": prograde is then along the velocity over the turning surface
