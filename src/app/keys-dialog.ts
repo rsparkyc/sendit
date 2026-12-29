@@ -24,10 +24,10 @@ export const MOUSE: Rows = [
   ['Drag “Over 81.0° W” along the equator', 'A virtual orbit that stays over one place, seen in the view that turns with the ground: moves it, and any ships it shares the orbit with, to another longitude, in tenths of a degree (Shift: freely). Ctrl+Z (⌘Z) takes it back'],
   ['Click a ship on the virtual orbit', 'Makes it the target, or the one on the phasing orbit. How many there are is set in the Target window'],
   ['Right-drag', 'Orbit the camera, as a drag does'],
-  ['Double-click', 'Focus what is under the pointer: the spacecraft; a node or burn marker; an event or AN / DN marker; a launch site; a body (the one nearest the camera); else a point on the trajectory. On a burn or a separation it also opens the Burn window'],
+  ['Double-click', 'Focus what is under the pointer: the spacecraft; a node or burn marker; an event or AN / DN marker; a launch site; a body (the one nearest the camera); else a point on the trajectory. On a burn or a separation it also opens the Burns window'],
   ['Hover a timeline mark', 'Says what it is and when; click it to move the time cursor there'],
   ['Drag the timeline’s end', 'Makes the flight shorter; held past the edge, longer. Click it to set the flight length exactly'],
-  ['A Δv in the Burn window', 'Drag its name sideways to tune it. − and + go by the step you choose (Fine, Medium, Coarse), with Shift by the largest and with Alt by the smallest. The arrow keys and the wheel do the same in the field you are typing in'],
+  ['A Δv in the Burns window', 'Drag its name sideways to tune it. − and + go by the step you choose (Fine, Medium, Coarse), with Shift by the largest and with Alt by the smallest. The arrow keys and the wheel do the same in the field you are typing in'],
   ['A time, a date or a length of time', 'Click the part to change (day, hour, minute…): − and +, Arrow Up / Down, the wheel and dragging its name sideways step that part, with Shift by ten. Arrow Left / Right go to the next part. Or type: over that part, or select all for a whole time. The calendar button picks a day and keeps the time of day; a click on MET, UTC or TDB switches every time in the app. In a length of time a number alone is days (“3.5”); “2d 4h” works too'],
   ['A number with a unit', 'Works like a time: click a digit, and −, +, Arrow Up / Down, the wheel and dragging its name sideways step that digit, with Shift by ten and with Alt by a tenth. Arrow Left / Right go to the next digit. Tab, or a click on its name or beside the digits, marks the whole number: type another, with or without its unit'],
   ['Wheel over a planner plot', 'Scrolls the planner; with Ctrl or ⌘ held, or a pinch, it zooms the plot about the pointer'],
@@ -81,7 +81,7 @@ export const PANELS: Rows = [
   ['Burn → Frame', 'A new node starts in the frame you are looking in; change it here. “Earth orbit (non-rotating)”: prograde is along the orbit, however the map is drawn. “Earth surface (rotating)”: along the path over the ground, as the view “Rotating with a body\'s surface” draws it. “Stop relative to ground” then fills in the burn that ends standing still over it: at 35,786 km above the equator, that is geostationary orbit'],
   ['Separations', 'Flight actions like burns: “Separation at cursor”, or “separate after” a burn. Burns after a separation are fired by the next stage'],
   ['Orbit', 'The orbit at the time cursor about the dominant (or a pinned) body: osculating elements, i.e. the two-body orbit matching this instant, which drift in an N-body flight; the replay\'s real next apsis alongside. The status bar shows the same orbit'],
-  ['Time display', 'Mission elapsed time (T+), UTC or TDB, in Map or by tapping the time under the timeline / in the status bar; every point in time follows it. The transfer planner keeps calendar dates, with T+ alongside'],
+  ['Time display', 'Mission elapsed time (T+), UTC or TDB, in Map or by tapping the time under the timeline / in the status bar; every point in time follows it. A burn’s time is when it ignites; its node, on the map, is at the middle of the burn. In the list of the Burns window a click on a time also offers a countdown to each burn: T+ → countdown → UTC. The transfer planner keeps calendar dates, with T+ alongside'],
 ];
 
 const SEP = new Set(['or', '·', 'none']);

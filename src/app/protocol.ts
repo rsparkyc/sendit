@@ -104,9 +104,10 @@ export interface FlybyTarget {
   tArr: number | null;
 }
 
-/** A correction at another time (mission time of its middle): the delta-v it would likely take and the miss it would leave (95 %). */
+/** A correction at another time (`at`: mission time of its middle, what the planner is asked with; `start`: its ignition, what is shown): the delta-v it would likely take and the miss it would leave (95 %). */
 export interface CorrectionOption {
   at: number;
+  start: number;
   dv: number;
   within: number;
   /** With a stop after this one: what the miss left would typically cost to make up after the pass, m/s. */
@@ -282,8 +283,9 @@ export type FromPlanner =
       /** The plan with the correction (burn `index`); null when there is none worth a burn. */
       plan: import('./mission-layer').MissionPlan | null;
       index: number;
-      /** Mission time of its middle, delta-v, and the 1-sigma cutoff error of the engine that fires it, m/s. */
+      /** Mission time of its middle, its ignition, delta-v, and the 1-sigma cutoff error of the engine that fires it, m/s. */
       at: number;
+      start: number;
       dv: number;
       precision: number;
       /** Separation added so the spacecraft fires it (mission time, s), or null. */

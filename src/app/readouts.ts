@@ -151,7 +151,7 @@ export const READOUTS: readonly ReadoutDef[] = [
   node('bpro', 'Prograde', axis(0)),
   node('bnorm', 'Normal', axis(1)),
   node('brad', 'Radial out', axis(2)),
-  node('btime', 'Burn at', ({ n }) => fmtTime(n.node.t, 0)),
+  node('btime', 'Burn at', ({ n }) => fmtTime(n.burn.start, 0)),
   node('bdur', 'Burn time', ({ n }) => `${n.burn.duration.toFixed(1)} s`),
   node('berr', 'Execution error (1σ)', ({ n }, { s }) => `±${nodePrecision(s.plan, n).total.toPrecision(2)} m/s`),
   node('bprop', 'Burn propellant', ({ n }) => fmtMass(n.m0 - n.m1)),

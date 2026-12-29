@@ -61,6 +61,7 @@ import { poolSizing } from './schedule';
 import { objectiveBodies, statusOf } from './status';
 import { autoPaths, resolvePaths } from './orbit-lines';
 import { formatMet, el } from './dom';
+import { setBurnCountdown } from './burn-countdown';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { Labels, type LabelItem } from './labels';
 import type { Placed } from './label-layout';
@@ -581,6 +582,7 @@ hud.addStatusAction(leaderboard.barSubmit);
 const viewSettings = loadViewSettings();
 setDistanceMode(viewSettings.distances);
 setTimeMode(viewSettings.timeMode);
+setBurnCountdown(viewSettings.burnCountdown);
 onTimeMode(() => {
   markersDirty = true;
   viewDirty = true;
@@ -779,7 +781,7 @@ layout.addWindow('mission', 'Mission', missionPanel.root, {
 store.subscribe((s, p) => { if (s.missionId !== p.missionId) layout.arrange(); });
 layout.addWindow('launch', 'Launch', startPanel.root, { size: { w: 370, h: 760 }, fit: true });
 layout.addWindow('vehicle', 'Vehicle', page(new VehiclePanel(ui).root, panelFold('vehicle-craft', new CraftPanel(ui).root, true)), { size: { w: 360, h: 760 }, fit: true });
-layout.addWindow('burn', 'Burn', nodesPanel.root, { size: { w: 380, h: 2000 }, min: { w: 300, h: 140 }, fit: true });
+layout.addWindow('burn', 'Burns', nodesPanel.root, { size: { w: 380, h: 2000 }, min: { w: 300, h: 140 }, fit: true });
 layout.addWindow('readouts', 'My readouts', readouts.root, { size: { w: 280, h: 560 }, fit: true, side: 'right', tools: [readouts.chooseBtn], opened: () => readouts.opened() });
 readouts.onResize = () => layout.arrange(); // (the windows below make room)
 layout.addWindow('orbit', 'Orbit', orbitPanel.root, { size: { w: 360, h: 640 }, fit: true, side: 'right' });
@@ -1329,7 +1331,7 @@ function candidatesAt(x: number, y: number, touch: boolean, withBodies: boolean,
   return out;
 }
 
-/** Double click / double tap: focus what is under the pointer (precedence in pick.ts); a burn or separation also opens the Burn window. Never adds or removes anything. */
+/** Double click / double tap: focus what is under the pointer (precedence in pick.ts); a burn or separation also opens the Burns window. Never adds or removes anything. */
 function focusAt(x: number, y: number, touch: boolean, preferKey?: string): void {
   hideTapPop();
   const c = pickTarget(candidatesAt(x, y, touch, true, preferKey));
@@ -1680,7 +1682,7 @@ function togglePlay(): void {
   fireNext = false;
   if (!s.paused) return store.set({ paused: true });
   if (flightOver(s, bestEstimate(s))) return store.set({ paused: false });
-  if (errorCount(planErrors(s.plan)) > 0) return store.set({ notice: 'Fix the plan\'s errors (see Burn and Launch) before flying on.' });
+  if (errorCount(planErrors(s.plan)) > 0) return store.set({ notice: 'Fix the plan\'s errors (see Burns and Launch) before flying on.' });
   if (s.plan.model !== PHYSICS_MODEL || s.plan.data !== fingerprint) return store.set({ notice: versionNotice(s.plan, fingerprint, 'saved') });
   hideTapPop();
   const t = nowT(s);

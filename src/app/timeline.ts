@@ -586,7 +586,7 @@ export class Timeline {
     // A tour of moons: one band while its burns are too close to tell apart; a click fits it, and its burns show by themselves.
     const stopOf = stopOfBurn(s.tour);
     const infos = nodesOf(s.plan);
-    const tourTimes = infos.flatMap((n, i) => (stopOf.has(i) ? [ep + n.node.t] : []));
+    const tourTimes = infos.flatMap((n, i) => (stopOf.has(i) ? [ep + n.burn.start] : []));
     const ends = [Math.min(...tourTimes), Math.max(...tourTimes)] as const;
     const banded = tourTimes.length > 5 && (px(ends[1]) - px(ends[0])) / (tourTimes.length - 1) < BAND_PX;
     const hidden = (i: number) => banded && stopOf.has(i) && s.selectedNode !== i;
@@ -627,7 +627,8 @@ export class Timeline {
       out.push(sp);
     });
     const pts: Mark[] = [];
-    infos.forEach((n, i) => hidden(i) || pts.push({ x: px(ep + n.node.t), t: ep + n.node.t, label: `Node ${fmtTime(n.node.t, 0)}`, kind: 'node', words: `Maneuver node ${i + 1}${staged ? ` · ${stageStyle(n.stage, !rows[n.stage] || rows[n.stage].isSpacecraft, rows[n.stage]?.tag).tag}` : ''}` }));
+    // (At its ignition, the time it says.)
+    infos.forEach((n, i) => hidden(i) || pts.push({ x: px(ep + n.burn.start), t: ep + n.burn.start, label: `Node ${fmtTime(n.burn.start, 0)}`, kind: 'node', words: `Maneuver node ${i + 1}${staged ? ` · ${stageStyle(n.stage, !rows[n.stage] || rows[n.stage].isSpacecraft, rows[n.stage]?.tag).tag}` : ''}` }));
     for (const e of this.marks.events()) pts.push({ x: px(e.t), t: e.t, label: `${e.label} ${fmtTime(e.t - ep, 0)}`, kind: e.kind, words: e.words ?? e.label, old: e.old });
     for (const c of this.marks.crossings()) pts.push({ x: px(c.t), t: c.t, label: `${c.ascending ? 'AN' : 'DN'} ${fmtTime(c.t - ep, 0)}`, kind: c.ascending ? 'pnode an' : 'pnode dn', words: c.words ?? `${c.ascending ? 'Ascending' : 'Descending'} node (crosses the reference plane)`, old: c.old });
     const when = (t: number) => fmtTime(t - ep, 0);

@@ -87,7 +87,7 @@ test('a tour of moons by hand: picked on the map and in the list, taken back, ke
   await page.reload();
   await settled(page);
   await page.evaluate(() => (window as any).sendit.planner.close());
-  if (!(await page.locator('.tour-row').isVisible())) await page.getByRole('button', { name: 'Burn', exact: true }).click();
+  if (!(await page.locator('.tour-row').isVisible())) await page.getByRole('button', { name: 'Burns', exact: true }).click();
   await expect(page.locator('.tour-row')).toContainText('Jupiter by its moons');
   await page.locator('.tour-row .nname').click();
   await expect(page.locator('.stop-row').first()).toContainText('Capture');

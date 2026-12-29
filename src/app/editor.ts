@@ -10,7 +10,7 @@
  */
 import { HISTORICAL_VIEW_ONLY, initialPlan, isHistorical, loadedPlan, missionById, missionForLoadedPlan, MISSIONS, withLaunch, withLaunchRule, withStateStart, type LaunchDefaults } from './missions';
 import { PHYSICS_MODEL, randomSeed, type SeedSource, simulationStartOffset, type MissionPlan, type PlanFrame, type Spacecraft } from './mission-layer';
-import { addNode, addSeparation, disableNode, enableNode, moveSeparation, nodesOf, removeNode, removeSeparation, separationOffer, setSpacecraft, setStages, updateNode, type ManeuverNode, type Vec3 } from './nodes';
+import { addNode, addSeparation, disableNode, enableNode, moveSeparation, nodesOf, nodeTimeFor, removeNode, removeSeparation, separationOffer, setSpacecraft, setStages, updateNode, type ManeuverNode, type Vec3 } from './nodes';
 import type { AppState, Store } from './store';
 import type { FrameSpec } from './frames';
 import type { Aim } from './aims';
@@ -367,10 +367,15 @@ export class Editor {
     this.setDv(i, dv, `dv:${i}:${axis}`);
   }
 
+  /** Move burn i so that it ignites at mission time t: the time the player sees and sets (nodes.ts nodeTimeFor). */
+  setIgnition(i: number, t: number, key: string | null = null): void {
+    const b = this.plan.burns[i];
+    if (b && b.start !== t) this.updateNode(i, { t: nodeTimeFor(this.plan, i, t) }, key);
+  }
+
   nudgeTime(i: number, delta: number): void {
-    const n = nodesOf(this.plan)[i]?.node;
-    if (!n) return;
-    this.updateNode(i, { t: tidy(n.t + delta) }, `t:${i}`);
+    const b = this.plan.burns[i];
+    if (b) this.setIgnition(i, tidy(b.start + delta), `t:${i}`);
   }
 
   removeNode(i: number): void {

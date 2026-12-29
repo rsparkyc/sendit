@@ -1,5 +1,5 @@
 /*
- * What the Burn window holds (editor-ui.ts NodesPanel), from about 320 px wide. Its controls are window.css's.
+ * What the Burns window holds (editor-ui.ts NodesPanel), from about 320 px wide. Its controls are window.css's.
  *
  * It holds still while a flight is worked out again: rows are kept and updated in place, lines never wrap, whatever comes and goes is
  * below the controls, and values of the flight before stay, dimmed, until the new ones are there. Every grid column is the panel's
@@ -25,6 +25,8 @@
 .nchip { grid-column: 3; }
 .nname { grid-column: 4; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .nmet { grid-column: 5; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A countdown: room for "in 23h 59m 59s" from the start, so the columns stand still as it gets shorter. */
+.nmet.counting { min-width: 96px; }
 .ndv { grid-column: 6; text-align: right; }
 .nstate { grid-column: 7; font-size: var(--fs-small); }
 .ndel { grid-column: 8; }
@@ -87,6 +89,9 @@
 @container (max-width: 350px) {
   .if-room { display: none; }
   .nstate { display: none; }
-  .node-list { column-gap: 4px; }
+  /* As narrow as the window gets, a row has a stage, a time in years (T+1174d 03:14:37) and a delta-v in full. */
+  .node-list { grid-template-columns: 18px auto auto minmax(0, 1fr) auto auto auto 16px; column-gap: 3px; }
+  .nact-btn.ui-btn.icon { min-width: 16px; }
+  .sep-row .nname { visibility: hidden; } /* (a letter of it at best; the row's tooltip says what is dropped) */
   .ui-step-label { flex-basis: 72px; }
 }

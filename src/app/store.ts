@@ -91,7 +91,7 @@ export interface EditorState {
   /** The tour of a planet's moons its burns were flown for (kept-tour.ts): beside the plan, never part of it. */
   tour: KeptTour | null;
   selectedNode: number | null;
-  /** Index into plan.separations (the separation shown in the Burn window's detail). */
+  /** Index into plan.separations (the separation shown in the Burns window's detail). */
   selectedSeparation: number | null;
   /** Index into the drawn flight's events (ahead.ts bestEstimate). */
   selectedEvent: number | null;

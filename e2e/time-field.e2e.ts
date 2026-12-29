@@ -38,7 +38,7 @@ const marked = (page: Page) => page.evaluate(() => { const i = document.activeEl
 const TIME: Record<string, string> = {
   Liftoff: 's.plan.start.params[0]',
   'Start of the flight': 's.plan.epoch',
-  'Burn center': 'window.sendit.nodesOf()[0].node.t',
+  'Ignition time': 's.plan.burns[0].start',
   'Separation time': 's.plan.separations[0].time',
   'Time at the cursor': '(s.loadingTarget ?? s.t)',
 };
@@ -92,9 +92,9 @@ test('the same keys: the liftoff and a burn', async ({ page }) => {
   await page.evaluate(() => (window as any).sendit.editor.addNode(40000.123456, { kind: 'orbital', body: 'earth' }, [60, 0, 0]));
   await settled(page);
   await openWindow(page, 'burn');
-  await sameKeys(page, 'Burn center', false);
+  await sameKeys(page, 'Ignition time', false);
   await mode(page, 'utc');
-  await sameKeys(page, 'Burn center', false);
+  await sameKeys(page, 'Ignition time', false);
 });
 
 test('the same keys: the time cursor', async ({ page }) => {
@@ -139,11 +139,11 @@ test('a separation has it too', async ({ page }) => {
 test('a click picks the part, the clock switches without changing the time, a held button is one step to undo', async ({ page }) => {
   await fresh(page);
   const t0 = 4000.123456;
-  await page.evaluate((t) => (window as any).sendit.editor.addNode(t, { kind: 'orbital', body: 'earth' }, [600, 0, 0]), t0);
+  await page.evaluate((t) => { const e = (window as any).sendit.editor; e.addNode(t, { kind: 'orbital', body: 'earth' }, [600, 0, 0]); e.setIgnition(0, t); }, t0);
   await settled(page);
   await openWindow(page, 'burn');
-  const i = field(page, 'Burn center'), r = row(page, 'Burn center');
-  const time = () => stored(page, 'Burn center');
+  const i = field(page, 'Ignition time'), r = row(page, 'Ignition time');
+  const time = () => stored(page, 'Ignition time');
   await expect(i).toHaveValue('T+0d 01:06:40.1');
   await expect(r.locator('.ui-time-cal'), 'no calendar for a T+').toBeHidden();
   // The clock's name after the value: MET, UTC, TDB.
@@ -153,7 +153,7 @@ test('a click picks the part, the clock switches without changing the time, a he
   await expect(clock).toHaveText('UTC');
   await expect(i).toHaveValue(/^2027-01-10 \d\d:\d\d:\d\d\.\d$/);
   await expect(r.locator('.ui-time-cal')).toBeVisible();
-  expect(await time()).toBe(t0);
+  expect(await time()).toBeCloseTo(t0, 6);
   // The day, by a click on it (right-aligned text: measured from its end).
   const at = async (from: number) => {
     const x = await i.evaluate((e: HTMLInputElement, k) => {

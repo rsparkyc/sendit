@@ -55,11 +55,21 @@ export function followTour(t: KeptTour | null, before: readonly PlanBurn[], afte
   return !any ? null : same ? t : { ...t, flown: { ...t.flown, stops } };
 }
 
+/** A tour as it was before it was saved: what is not known yet, or has no limit, is not a number JSON can say, and comes back as null. */
+export function revived(t: MoonTour): MoonTour {
+  const c = t.capture;
+  return {
+    ...t, stops: stopsRevived(t.stops),
+    capture: { ...c, tour: { ...c.tour, legs: c.tour.legs.map((l) => ({ ...l, tBurn: l.tBurn ?? NaN })), last: c.tour.last && { ...c.tour.last, rp: c.tour.last.rp ?? Infinity } } },
+  };
+}
+const stopsRevived = (stops: readonly MoonStop[]): MoonStop[] => stops.map((z) => ({ ...z, altitude: z.altitude ?? NaN }));
+
 /** A saved one, or null when it does not fit the plan. */
 export function cleanTour(raw: unknown, plan: Pick<MissionPlan, 'burns'>): KeptTour | null {
   const t = raw as KeptTour | null | undefined;
   if (!t || typeof t !== 'object' || typeof t.body !== 'string' || !t.goal || !t.ask || !Number.isFinite(t.longest)) return null;
-  if (!Array.isArray(t.found?.stops) || !t.found.capture || !Array.isArray(t.flown?.stops) || !t.flown.totals) return null;
+  if (!Array.isArray(t.found?.stops) || !Array.isArray(t.found.capture?.tour?.legs) || !Array.isArray(t.flown?.stops) || !t.flown.totals) return null;
   const all = [...stopOfBurn(t).keys()];
-  return all.length && all.every((i) => Number.isInteger(i) && i >= 0 && i < plan.burns.length) ? t : null;
+  return all.length && all.every((i) => Number.isInteger(i) && i >= 0 && i < plan.burns.length) ? { ...t, found: revived(t.found), flown: { ...t.flown, stops: stopsRevived(t.flown.stops) } } : null;
 }

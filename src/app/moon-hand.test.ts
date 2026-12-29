@@ -1,6 +1,6 @@
 // Tours of moons built by hand (moon-hand.ts) and kept beside the plan (kept-tour.ts).
 import { describe, expect, it } from 'vitest';
-import { cleanTour, followTour, stopName, stopOfBurn, tourLine, type KeptTour } from './kept-tour';
+import { cleanTour, followTour, revived, stopName, stopOfBurn, tourLine, type KeptTour } from './kept-tour';
 import type { MissionPlan, PlanBurn } from './mission-layer';
 import { cutTour, moreTime, plainAsk, refusalText, wishesOf, without } from './moon-hand';
 import { tourFor, type SavedEditor } from './share';
@@ -94,6 +94,13 @@ describe('a tour kept beside the plan', () => {
     expect(tourFor({ missionId: 'sandbox', plan: { ...plan, burns: burns.slice(1) } }, saved)).toBeNull();
     expect(tourFor({ missionId: 'other', plan }, saved)).toBeNull();
     expect(tourFor({ missionId: 'sandbox', plan }, null)).toBeNull();
+  });
+  it('comes back from storage as it was, with what is not known yet still not known', () => {
+    const open = cutTour(tour(), 2)!;
+    const back = revived(JSON.parse(JSON.stringify(open)) as MoonTour);
+    expect(back.stops[2].altitude).toBeNaN();
+    expect(back.capture.tour.legs.every((l) => l.tBurn !== null)).toBe(true);
+    expect(back.stops[1]).toEqual(open.stops[1]);
   });
   it('is taken from storage only when it fits the plan', () => {
     const back = (o: object = {}) => JSON.parse(JSON.stringify({ ...kept(), ...o })) as unknown;

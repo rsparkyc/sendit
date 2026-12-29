@@ -1,5 +1,5 @@
 /**
- * "Aim for a flyby…" in the Burn window: adjust the selected burn, one still ahead, so the flight passes a body at a chosen
+ * "Aim for a flyby…" in the Burns window: adjust the selected burn, one still ahead, so the flight passes a body at a chosen
  * height (corrector.ts, in the planner's worker; the planner itself may be closed). Folded away until asked for.
  *
  * A result belongs to the burn it was worked out for and shows only with that burn, wherever edits move it. Another burn

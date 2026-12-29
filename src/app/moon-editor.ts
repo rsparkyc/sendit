@@ -15,7 +15,7 @@ import { drawer } from './chain-views';
 import { flybySvg } from './flyby-view';
 import { MoonMap, orbitSize } from './moon-map';
 import { ask as question } from './ask-dialog';
-import { stopName, type KeptTour } from './kept-tour';
+import { revived, stopName, type KeptTour } from './kept-tour';
 import { cutTour, moreTime, OptionList, optionText, plainAsk, refusalText, wishesOf, without } from './moon-hand';
 import type { MoonAsk, MoonChoice, MoonFlyAnswer, MoonGoalAsked, MoonNext, MoonNextAnswer, MoonProgress, MoonRefusal, MoonSearchAnswer, MoonStop, MoonTour } from './moon-types';
 import { burnNames, burnsOf, finer, firstGoal, firstLongest, goalFault, likelyOf, nameOf, orbitAfter, searchedFor, tourCenters, upTo, usefulMoons, type FoundArrival } from './moon-view';
@@ -258,8 +258,7 @@ export class MoonEditor {
       this.goalSel.replaceChildren(
         el('option', { value: body, textContent: `Orbit about ${this.view.about}` }),
         ...usefulMoons(this.view.system).map((m) => el('option', { value: m.id, textContent: `Orbit about ${m.name}` })),
-        // (Its one pass is aimed at the moon's center: moon-flight.ts. To be chosen again once that flies.)
-        el('option', { value: 'capture', textContent: 'Just captured (cannot be flown yet)', disabled: true }));
+        el('option', { value: 'capture', textContent: 'Just captured' }));
       this.setGoal(firstGoal(body, body));
       if (this.host.tour()?.body !== body) this.loadDraft();
     }
@@ -339,7 +338,8 @@ export class MoonEditor {
     try {
       const d = JSON.parse(localStorage.getItem(DRAFT) ?? 'null') as Draft | null;
       const s = this.start();
-      if (!d || !s || d.of !== this.draftFor() || !d.ask || !(Math.abs(d.ask.t - s.t) < DAY) || (d.tour && (!Array.isArray(d.tour.stops) || !d.tour.capture))) return;
+      if (!d || !s || d.of !== this.draftFor() || !d.ask || !(Math.abs(d.ask.t - s.t) < DAY) || (d.tour && (!Array.isArray(d.tour.stops) || !Array.isArray(d.tour.capture?.tour?.legs)))) return;
+      if (d.tour) d.tour = revived(d.tour);
       this.longest = d.longest;
       this.time.setValue(d.longest * DAY);
       this.goal = d.goal;
