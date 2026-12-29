@@ -258,7 +258,8 @@ export class MoonEditor {
       this.goalSel.replaceChildren(
         el('option', { value: body, textContent: `Orbit about ${this.view.about}` }),
         ...usefulMoons(this.view.system).map((m) => el('option', { value: m.id, textContent: `Orbit about ${m.name}` })),
-        el('option', { value: 'capture', textContent: 'Just captured' }));
+        // (Its one pass is aimed at the moon's center: moon-flight.ts. To be chosen again once that flies.)
+        el('option', { value: 'capture', textContent: 'Just captured (cannot be flown yet)', disabled: true }));
       this.setGoal(firstGoal(body, body));
       if (this.host.tour()?.body !== body) this.loadDraft();
     }
