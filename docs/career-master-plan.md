@@ -239,10 +239,62 @@ The same pattern elsewhere:
 | --- | --- | --- | --- |
 | Gravity field | Low, near-polar orbits | Trustworthy low orbits, fewer trims | Trackers, paired craft |
 | Radiation belts | Flying through them with a detector | Routes with less dose, thinner shielding margins | Shielding, hardened electronics |
+| Rings and dust | Imaging on a flyby, then a dust detector | Safe places and angles to cross the ring plane | Dust shields |
 | Upper atmosphere | Low passes, entry probes | Aerobraking and entry you can plan | Heat shields |
 | Terrain | Imaging and radar from orbit | Safe landing sites | Landing radar |
 
 This is also how safety factors shrink: what you have not measured, you pay for in margin.
+
+### Discovering belts and rings
+
+**Wanted:** radiation belts are something to discover, for example on an early flyby. **Proposed:** rings too.
+
+Both follow the same steps (Proposed):
+
+1. **Unknown.** The map shows nothing, and the planner says the region has not been measured. It never says it is safe.
+2. **Found.** A first pass shows that something is there and roughly where.
+3. **Mapped.** More passes, at other distances and latitudes, turn it into a region you can plan around.
+
+**Radiation belts**
+
+- **They suit the start date.** Explorer 1 and 3 found Earth's belts in 1958, so this can be one of the first
+  discoveries of a career.
+- **Then Jupiter raises the stakes.** Radio signals hinted at its belts in the 1950s; Pioneer 10 measured them in
+  1973, and the readings shaped the missions that followed.
+- **Finding them takes a risk.** The best data comes from the places that hurt the craft most. A cheap probe that
+  dies in the belts can still be a success if its data got home.
+- **Knowing them changes the route:** a high periapsis, short dips, or a polar orbit that threads the gap close to
+  the planet, as Juno does.
+
+**Rings**
+
+- Voyager 1 photographed Jupiter's rings in 1979; before that there were only hints. A camera finds a ring, and a dust
+  detector tells how dangerous it is.
+- **Faint rings** (Jupiter's) are a dust hazard: a steep crossing is brief, an orbit in their plane is not.
+- **Dense rings** (Saturn's main rings) are an obstacle. Their gaps are routes, once known.
+
+Showing dose and ring crossings in the planner is useful without a career: #362. Sandbox knows everything.
+
+### Hazards and failures
+
+**Wanted, in outline:** each hazard you can discover also brings a way for a mission to fail. Which to model, and how,
+is open (Q13, Q29).
+
+| Hazard | What could go wrong (Proposed) | What helps |
+| --- | --- | --- |
+| Radiation, built up over time | Electronics and solar cells weaken, then fail | Shielding, hardened parts, a higher periapsis |
+| Radiation, single hits and charging | A computer resets, perhaps just before a burn | Hardened computers, a spare, burns outside the belts |
+| Radiation noise | Cameras and star trackers are blinded, so aim is worse | Shielding, navigating before and after the pass |
+| Ring dust | Optics and solar cells wear; a rare large grain ends the mission | Steep crossings, known gaps, a dust shield |
+| Unknown gravity | A low orbit drifts into the ground | A gravity scan, a higher orbit |
+| Unknown upper atmosphere | An orbit decays early, or an entry overheats | Entry probes, margin |
+
+**Proposed:**
+
+- **Warn first.** A failure should follow from a risk the player could see, or was told is unknown.
+- **Weaken before breaking.** Less power, worse aim or a lost instrument makes a better story than a sudden end.
+- **A failure teaches.** Data sent before the loss counts, and knowing what killed the craft is knowledge too.
+- **Hazards never touch the scored missions.** Replays there must stay exact.
 
 ### The tech tree
 
@@ -441,7 +493,11 @@ Each step should be fun, or at least tell us something, on its own.
 - **Q11. Reentry science before flying.** Trajectories already give entry speed, but nothing flies through
   the atmosphere. Is a simple computed reentry good enough at first?
 - **Q12. Comms, power and radiation.** None of these are modeled. How simple can each be and still matter?
-- **Q13. Failures.** Do parts fail at random, and does testing make them reliable, as in RP-1?
+- **Q13. Failures.** Do parts fail at random, and does testing make them reliable, as in RP-1? For hazards such as
+  dose, a fixed limit is predictable and easy to plan for; chance is more realistic but can feel unfair. A mix is
+  possible: damage builds up predictably, and only what breaks first is chance.
+- **Q29. Which hazards first?** Suggested: accumulated dose, since it needs only the trajectory and a belt model. How
+  rough can the belt and dust models be and still give the right choices?
 - **Q23. Showing what is unknown.** The band must be honest without giving the answer away. For gravity, the typical
   size of unmeasured terms is known from a power law (Kaula's rule), so it could be drawn from that.
 - **Q24. Steps of a gravity model.** Agreed: it improves in clear steps (coarse, medium, fine), not region by
