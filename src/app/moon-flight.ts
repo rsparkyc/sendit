@@ -15,6 +15,9 @@ import { leastNorm } from './newton';
 import { addNode, G0, nodeToBurn, nodesOf, stageAt, type ManeuverNode } from './nodes';
 import { closeWithKick, coast, conicOf, hyperbola, impactAt, insertionDv, meanAt, patched, propagate, realCoaster, lastBurn, realLeg, relativeState, TourSearch, wear, wayAtTop, type Arrival, type Moon, type MoonCapture, type MoonSystem, type TourLeg, type TourSettings } from './planning-layer';
 import { DAY } from './time';
+import { BODIES } from './physics';
+
+const name = (id: string) => BODIES.find((b) => b.id === id)?.name ?? id;
 
 type V3 = [number, number, number];
 const dot = (a: ArrayLike<number>, b: ArrayLike<number>) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -75,6 +78,8 @@ export interface MoonFlight {
 const LEAST = 0.005;
 /** Going by the moon's center would take this much more, m/s: then the tour is reckoned from the pass as it is. */
 const DETOUR = 15;
+/** Passes stay this far over a moon's lowest safe altitude, m: the reading of one ahead is off by less. */
+const OVER = 1e3;
 /** How often a way that ends nowhere is gone back on. */
 const BACK = 12;
 /** The same with the goal reached already, for a better way to it. */
@@ -211,7 +216,7 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
       const z = closeWithKick(ephem, s, from, 1e-3, t1, m0, found.start.dv * more, found.start.at.t - t1, patched(ephem, s, null, m0, by), 0.02 * m0.soi + 50e3, true);
       if (z && (!first || z.free + norm(z.kick) < first.dv + norm(first.kick))) first = { dv: z.free, kick: [z.kick[0], z.kick[1], z.kick[2]], tKick: t1 + z.tBurn, at: { moon: found.start.at.moon, t: t1 + z.dt, v: z.v1 } };
     }
-    if (!first) return (`no capture burn was found that brings the ship back to ${m0.id}`);
+    if (!first) return (`no capture burn was found that brings the ship back to ${name(m0.id)}`);
     // Met on the way out again, the first moon comes after a pass of the planet: how low that is.
     let low = Infinity;
     const { at: a1, kick: k1, tKick } = first;
@@ -232,17 +237,18 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
     f.rows.push({ kind: 'capture', body: s.id, t: tp, rp: high, w: h0.w, before: null, out: null, after: found.start.back, burn: add(capture(first.dv), found.start.dv) });
     return { first, low };
   };
-  let high = found.rp;
+  // (A little over it: what is aimed for the lowest safe height must not come out under it.)
+  let high = found.rp + 50e3;
   let first: First;
   const bare = f.plan;
   for (let go = 0; ; go++) {
     const q = begin(high);
     if (typeof q === 'string') return fail(q);
     first = q.first;
-    if (q.low >= s.rMin) break;
-    if (go === 3) return fail(`the ship would pass ${s.id} too low on its way to ${s.moons[found.start.at.moon].id}`);
+    if (q.low >= s.rMin + 20e3) break;
+    if (go === 3) return fail(`the ship would pass ${name(s.id)} too low on its way to ${name(s.moons[found.start.at.moon].id)}`);
     // (The tide lowers it, and the burn takes a while.)
-    high += 1.1 * (s.rMin - q.low);
+    high += 1.1 * (s.rMin + 50e3 - q.low);
     f.plan = bare;
     f.rows.length = 0;
   }
@@ -323,6 +329,9 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
     return new TourSearch(ephem, s, { ...o, beam: wider * (o.beam ?? 15) }, at.t).run([{ at, spent: 0 }], at.t, 8, true);
   };
 
+  /** Is there propellant for it? Where not, more passes may make the last burn smaller. */
+  const enough = (e: End) => left() > norm(e.x) + e.goalDv;
+
   /** Does an orbit up to ra, from a burn at the closest approach, stay up for a while? */
   const stays = (st: { y: Float64Array; t: number }, tb: number, got: { x: V3; p: Pass }, m: Moon, ra: number): boolean => {
     try {
@@ -344,9 +353,9 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
   const options = (way: Way, tried: ReadonlySet<string>, most: number, stop: number): { ways: Option[]; end: End | null; why: string } => {
     const m: Moon = s.moons[way.to];
     const next = way.legs[0] ?? null;
-    const nothing = `no way on was found from ${m.id}`;
+    const nothing = `no way on was found from ${name(m.id)}`;
     let st: { y: Float64Array; t: number };
-    try { st = state(way.tb - 120); } catch (e) { return { ways: [], end: null, why: `before ${m.id}: ${(e as Error).message}` }; }
+    try { st = state(way.tb - 120); } catch (e) { return { ways: [], end: null, why: `before ${name(m.id)}: ${(e as Error).message}` }; }
     const w0 = next ? norm(less(next.v0, relativeState(ephem, s.central, m.index, next.t0).v)) : 5000;
     const tm = shortOf(m, w0, way.tb, way.t);
     const pass = (x: readonly number[]) => {
@@ -358,7 +367,7 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
       const z = leastNorm((d) => farOff(fly(st.y, st.t, tm, [push(way.tb, plus(way.kick, d))]), m, tm, side), [0, 0, 0], 1e6, [0.01, 0.01, 0.01], 20, 25);
       if (z && z.miss < FAR) sent = { x: plus(way.kick, z.x), p: pass(plus(way.kick, z.x)) };
     }
-    if (!sent.p) return { ways: [], end: null, why: `the ship does not come by ${m.id}` };
+    if (!sent.p) return { ways: [], end: null, why: `the ship does not come by ${name(m.id)}` };
     const direct = { x: sent.x, p: sent.p };
     /** The smallest change of the push `from` that brings the point where the ship goes by to `to`. */
     const bring = (from: V3, to: (B: V3) => number[], tol: number): { x: V3; p: Pass } | null => {
@@ -419,7 +428,7 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
       const there = passAt(on(y), m2, t2);
       if (!there || Math.abs(there.t - l.t1) > LATE * m2.period) return null;
       const g = pass(y);
-      return g && g.rp >= m.rMin ? { x: y, p: g } : null;
+      return g && g.rp >= m.rMin + OVER ? { x: y, p: g } : null;
     };
     // A tour is reckoned from the moon's center: off to one side the planet's pull is another. So the way through it first,
     // unless that is far from where the last pass has already sent the ship.
@@ -472,7 +481,7 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
       // Past the moon toward the orbit from which the goal takes the least, and on to the closest approach to the planet.
       const A = aimFor(from.p.before, less(e.last.v, relativeState(ephem, s.central, m.index, from.p.t).v), m.mu);
       const got = Number.isFinite(norm(A)) ? bring(direct.x, (B) => [dot(less(B, A), u1), dot(less(B, A), u2)], 2e3) : direct;
-      if (!got || got.p.rp < m.rMin) return null;
+      if (!got || got.p.rp < m.rMin + OVER) return null;
       let y: Float64Array;
       let t = got.p.t + (3 * m.soi) / got.p.w;
       try { y = fly(st.y, st.t, t, [push(way.tb, got.x)]); } catch { return null; }
@@ -491,7 +500,8 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
       return null;
     })();
     const out: Option[] = [];
-    const none = `no way on was found from ${m.id}`;
+    const dear = end ? `the last burn, at ${name(end.last?.body ?? m.id)}, takes ${Math.ceil(norm(end.x) + end.goalDv)} m/s, and ${Math.floor(left())} m/s is left` : '';
+    const none = end && !enough(end) ? dear : `no way on was found from ${name(m.id)}`;
     const keyOf = (l: TourLeg) => `${l.to},${Math.round(l.t1 / 7200)}`;
     const consider = (l: TourLeg, rest: readonly TourLeg[], more: number): void => {
       const key = keyOf(l);
@@ -503,7 +513,8 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
       const planned = realLeg(ephem, s, at, next, by, o.highest);
       if (planned && (way.legs.length === 1 || Math.abs(planned.t1 - next.t1) < FITS)) consider(planned, way.legs.slice(1), after(way.legs, at));
       if (out.length && norm(out[0].x) - norm(way.kick) < DEAR) return { ways: out, end, why: none };
-    } else if (end || input.only) return { ways: [], end, why: `the orbit about ${m.id} cannot be reached from the last pass` };
+    } else if (input.only) return { ways: [], end, why: end ? dear : `the orbit about ${name(m.id)} cannot be reached from the last pass` };
+    else if (end && enough(end)) return { ways: [], end, why: none };
     if (kept && next) {
       // The same moon at about the same time, another way.
       const m2 = s.moons[next.to];
@@ -514,7 +525,7 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
       }
       // (As it was chosen, then: the push through the pass is solved for in real gravity all the same.)
       if (!out.length) consider(next, way.legs.slice(1), after(way.legs, at));
-      return { ways: out.sort((a, b) => a.f - b.f), end: null, why: `the pass of ${m2.id} chosen after ${m.id} cannot be flown to` };
+      return { ways: out.sort((a, b) => a.f - b.f), end: null, why: `the pass of ${name(m2.id)} chosen after ${name(m.id)} cannot be flown to` };
     }
     // Dear, or gone: the ways on there are from where the ship really is, the planned one beside them.
     for (const wider of [1, 2]) {
@@ -575,7 +586,7 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
       }
     }
     if (!pick && trail.length + 1 < found.fixed) f.stuck = Math.max(f.stuck, trail.length + 1);
-    f.why = pick ? `not enough propellant on the way to ${m.id}` : why;
+    f.why = pick ? `not enough propellant on the way to ${name(m.id)}` : why;
     // One pass back, for another way from there.
     const q = trail.pop();
     if (!q || back++ >= (best ? BACK_MORE : BACK)) break;

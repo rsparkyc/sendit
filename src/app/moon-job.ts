@@ -9,9 +9,10 @@ import type { Ephemeris } from '../physics/types';
 import { G0, addNode, dvMagnitude, nodesOf, stageAt } from './nodes';
 import { vehicleStages, type MissionPlan } from './mission-layer';
 import type { Altitudes, MoonAsk, MoonFlyAnswer, MoonNext, MoonNextAnswer, MoonRefusal, MoonSearchAnswer, MoonStop, MoonTotals, MoonTour } from './moon-types';
+import { orbitLasts, tooLow } from './orbit-lasts';
 import { aimTime, flyMoons, goesBy, type MoonFlight, type StateBefore } from './moon-flight';
 import { BODIES, BODY_DATA } from './physics';
-import { EACH, EFFORTS, GoalValue, NEVER, TourSearch, wear, conicOf, crossed, hillRadius, hyperbola, meanAt, moonSystem, passPicture, planetEnd, reachOf, realCoaster, relativeState, resonanceOf, searchMoonCapture, startsOf, type Arrival, type CaptureStart, type MoonCapture, type MoonCaptureInput, type MoonGoal, type MoonSystem, type PassChoice, type PassRefusal, type TourLeg } from './planning-layer';
+import { EACH, EFFORTS, GoalValue, NEVER, TourSearch, wear, conicOf, crossed, hillRadius, hyperbola, meanAt, moonSystem, passPicture, planetEnd, reachOf, realCoaster, relativeState, resonanceOf, SEARCHED, searchMoonCapture, startsOf, type Arrival, type CaptureStart, type MoonCapture, type MoonCaptureInput, type MoonGoal, type MoonSystem, type PassChoice, type PassRefusal, type TourLeg } from './planning-layer';
 import type { FromPlanner, ToPlanner } from './protocol';
 import { DAY } from './time';
 
@@ -160,14 +161,14 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
     const highest = 0.4 * hillRadius(s, ask.t);
     const price = input.price ?? 0.2;
     const key = JSON.stringify([input.body, input.goal, price, Math.round(ask.t / (30 * DAY))]);
-    if (memory.valueKey !== key) { memory.value = new GoalValue(s, input.goal, price, highest, EACH); memory.valueKey = key; }
+    if (memory.valueKey !== key) { memory.value = new GoalValue(s, input.goal, price, highest, SEARCHED); memory.valueKey = key; }
     const value = memory.value!;
     const { tour } = m;
     const bare = { goalDv: 0, last: null };
     const came = tour?.tour.legs.at(-1);
     const at: Arrival | null = tour && (came ? { moon: came.to, t: came.t1, v: came.v1 } : tour.start.at);
     const captures: { c: MoonCapture; leg: TourLeg | null }[] = [];
-    const free = new TourSearch(ephem, s, { goal: { kind: 'capture' }, price, each: EACH, latest: Math.min(ask.t + input.longest, (at ? at.t : ask.t) + SOON), highest, beam: 1 }, at ? at.t : ask.t);
+    const free = new TourSearch(ephem, s, { goal: { kind: 'capture' }, price, each: SEARCHED, latest: Math.min(ask.t + input.longest, (at ? at.t : ask.t) + SOON), highest, beam: 1 }, at ? at.t : ask.t);
     if (!tour) {
       for (const q of startsFor(s, input)) {
         const time = q.at.t - ask.t;
@@ -229,18 +230,15 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
   /** The orbit about a body from `end` (mission time) on, for LASTING days. */
   const lasting = (s: MoonSystem, body: string, p: MissionPlan, end: number) => {
     const R = radius(body);
-    const until = end + LASTING * DAY;
-    const r = host.replay({ ...p, duration: until }, '-');
-    const bi = index(body);
-    // (Read at each turn: the highest and lowest of the ellipse it is on.)
-    const near = r.events.filter((e) => e.body === body && e.t > p.epoch + end + 1 && e.altitude !== undefined);
-    const of = (kind: string) => near.filter((e) => e.kind === kind).map((e) => e.altitude!);
-    const q = about(r.finalState, r.finalT, bi);
-    const c = Math.hypot(...q.r) - R;
-    const lowest = Math.min(c, ...of('periapsis'));
-    const highest = Math.max(c, ...of('apoapsis'));
-    const safe = body === s.id ? s.rMin - R - 100e3 : CLEAR;
-    return { ok: r.outcome === 'completed' && lowest > safe && of('periapsis').length > 1, days: r.outcome === 'completed' ? LASTING : (r.finalT - p.epoch - end) / DAY, lowest: r.outcome === 'completed' ? lowest : Math.min(0, lowest), highest, crosses: body === s.id ? crossed(s, R + lowest, R + highest) : [], hits: r.outcome === 'completed' ? null : r.events.filter((e) => e.kind === 'impact').at(-1)?.body ?? body };
+    const l = orbitLasts((q) => host.replay(q, '-'), (y, t) => Math.hypot(...about(y, t, index(body)).r) - R, p, body, end, body === s.id ? s.rMin - R - 100e3 : CLEAR, LASTING);
+    return { ...l, crosses: body === s.id ? crossed(s, R + l.lowest, R + l.highest) : [] };
+  };
+  /** The first pass of the planet or a moon, from the arrival until `to`, that is lower than is safe: the whole flight is looked through, whatever each step of it was solved for. */
+  const low = (ask: MoonAsk, p: MissionPlan, to: number): string | null => {
+    const s = systemFor(ask);
+    const { events } = host.replay({ ...p, duration: to - p.epoch }, '-');
+    const q = tooLow(events, [s.id, ...s.moons.map((m) => m.id)], ask.t - DAY, to, ask.altitude === null ? {} : { [s.id]: ask.altitude });
+    return q && `${((q.t - ask.t) / DAY).toFixed(0)} days after the arrival it would pass ${name(q.body)} at ${km(q.altitude)} km, lower than the lowest safe altitude there, ${km(q.lowest)} km`;
   };
 
   type Flown = MoonFlyAnswer & { furthest: MoonFlight['furthest'] };
@@ -254,7 +252,11 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
     const post = (a: Flown, tour: number) => { const { furthest: _, ...rest } = a; host.post({ type: 'moon-fly', id: m.id, ms: host.now() - t0, ...rest, tour, failed: failed.filter((q) => q.tour !== tour) }); };
     for (const [tour, capture] of list.entries()) {
       if (tour && host.now() - t0 > (m.minutes ?? 5) * 60e3) break;
-      const a = await flyOne({ ...m, capture }, tour, list.length);
+      let a = await flyOne({ ...m, capture }, tour, list.length);
+      const end = a.stops.at(-1);
+      // (The last orbit itself is as low as it was asked for.)
+      const why = a.ok && end ? low(m.ask, a.plan, end.t + (end.kind === 'goal' ? -1800 : 3600)) : null;
+      if (why) a = { ...a, ok: false, reached: 'nothing', message: why };
       if (a.ok) return post(a, tour);
       failed.push({ tour, message: a.message, dv: a.totals.all, days: a.days });
       const still = a.furthest ? a.furthest.orbit.ra : Infinity;
@@ -271,6 +273,8 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
     const s = systemFor(m.ask);
     const stops = stopsOf(s, { plan, rows }, capture.fixed);
     const at = rows[rows.length - 1].t;
+    const why = low(m.ask, plan, at + 3600);
+    if (why) return { ...a, plan: m.plan, stops: [], totals: totalsOf(m.plan, []), message: a.message === why ? why : `${a.message}. ${why}` };
     const free = plan.burns[plan.burns.length - 1];
     const lasts = lasting(s, s.id, plan, Math.max(at - plan.epoch + DAY, free.start + free.duration + 60));
     const o = alt(s.id, orbit);
@@ -283,7 +287,7 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
     const input = inputOf(ask);
     const { goal } = input;
     const s = moonSystem(ephem, BODY_DATA, ask.body, ask.t, goal.kind === 'moon' ? goal.moon : undefined);
-    const settings = { goal, price: input.price ?? 0.2, each: input.each ?? EACH, latest: ask.t + input.longest, highest: 0.4 * hillRadius(s, ask.t), beam: EFFORTS[0] };
+    const settings = { goal, price: input.price ?? 0.2, each: input.each ?? SEARCHED, latest: ask.t + input.longest, highest: 0.4 * hillRadius(s, ask.t), beam: EFFORTS[0] };
     const guess = m.capture.tour.legs.length + 2;
     const f = await flyMoons(ephem, { plan: m.plan, capture: m.capture, system: s, settings, only: ask.only }, host.stateBefore, (q) => {
       const stops = stopsOf(s, q, m.capture.fixed);

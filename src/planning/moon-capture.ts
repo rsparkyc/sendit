@@ -62,7 +62,7 @@ export interface MoonCaptureInput {
 }
 
 /** What the search takes for `each`, m/s: with all of EACH it goes for slow tours, which then do not end in time. What is found is ordered with all of it. */
-const SEARCHED = 3;
+export const SEARCHED = 3;
 
 /** Widths of the tour search (TourSettings.beam) by effort. */
 export const EFFORTS = [15, 40, 100];
