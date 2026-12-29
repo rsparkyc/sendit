@@ -130,6 +130,8 @@ export interface MoonNext {
   largest: Altitudes;
   /** What everything from there to the goal should take at the least, m/s (time and passes at their prices). For the order of the list, and to color the map. Null: the goal is not in reach from there. */
   rest: number | null;
+  /** No pass can follow this one: the ship would come down into the planet, or meets no moon in time. Last in the list. */
+  deadEnd: boolean;
   /** The tour up to this pass, all of it chosen: `stops` to show, `capture` for the next `moon-next`, or as `from` of a `moon-search` that finds the rest. */
   tour: MoonTour;
 }

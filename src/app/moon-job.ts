@@ -20,7 +20,7 @@ export const LASTING = 365;
 /** Orbits tried where the one asked for does not last: their highest point, as a share of the altitude asked for. */
 const LOWER = [1, 0.7, 0.5, 0.35, 0.25, 0.15, 0.1];
 /** The next passes are looked for this long after one, s, and this many of them are told. */
-const SOON = 200 * DAY;
+const SOON = 300 * DAY;
 const OPTIONS = 60;
 /** An orbit whose lowest point comes this near the ground does not count as lasting, m. */
 const CLEAR = 20e3;
@@ -155,13 +155,13 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
     const came = tour?.tour.legs.at(-1);
     const at: Arrival | null = tour && (came ? { moon: came.to, t: came.t1, v: came.v1 } : tour.start.at);
     const captures: { c: MoonCapture; leg: TourLeg | null }[] = [];
+    const free = new TourSearch(ephem, s, { goal: { kind: 'capture' }, price, each: 3, latest: Math.min(ask.t + input.longest, (at ? at.t : ask.t) + SOON), highest, beam: 1 }, at ? at.t : ask.t);
     if (!tour) {
       for (const q of startsFor(s, input)) {
         const time = q.at.t - ask.t;
         captures.push({ leg: null, c: { t: ask.t, rp: input.rp ?? s.rMin, start: q, tour: { legs: [], dv: 0, time: 0, ...bare }, dv: q.dv, time, f: 0, fixed: 1 } });
       }
     } else {
-      const free = new TourSearch(ephem, s, { goal: { kind: 'capture' }, price, each: 3, latest: Math.min(ask.t + input.longest, at!.t + SOON), highest, beam: 1 }, at!.t);
       for (const leg of free.onward(at!)) {
         const legs = [...tour.tour.legs, leg];
         const dv = tour.dv - tour.tour.goalDv + Math.abs(leg.burn);
@@ -178,10 +178,11 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
       const days = (a.t - (at ? at.t : ask.t)) / DAY;
       const dv = leg ? Math.abs(leg.burn) : c.start.dv;
       const same = alt(s.id, on);
+      const deadEnd = !free.goesOn(a) && !(ask.goal.kind === 'moon' && ask.goal.moon === s.moons[a.moon].id);
       return {
         body: s.moons[a.moon].id, t: a.t, vInf: Math.hypot(...[0, 1, 2].map((k) => a.v[k] - p.v[k])), days, resonance: leg && resonanceOf(s, ephem, leg),
         altitude: leg ? leg.rp - radius(s.moons[leg.from].id) : c.rp - radius(s.id), dv, on: same, smallest: reach ? alt(s.id, reach.smallest) : same, largest: reach ? alt(s.id, reach.largest) : same,
-        rest, tour: tourOf(s, ask, c), order: dv + price * days + (rest ?? NEVER),
+        rest, deadEnd, tour: tourOf(s, ask, c), order: dv + price * days + (rest ?? NEVER) + (deadEnd ? 2 * NEVER : 0),
       };
     }).sort((p, q) => p.order - q.order).slice(0, OPTIONS).map(({ order: _, ...q }) => q);
     done({ ok: options.length > 0, options, message: options.length ? '' : tour ? `no moon can be met again after ${name(s.moons[at!.moon].id)}` : 'no capture there meets a moon on the way back in' });

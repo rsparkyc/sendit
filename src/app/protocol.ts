@@ -168,7 +168,7 @@ export type ToPlanner =
   | { type: 'capture'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; body: string; tPeri: number; periapsis: number; apoapsis: number }
   /** Tours of a planet's moons to a goal there (moon-types.ts). plan: the flight that comes to it, whose arrival near ask.t is read; null: as ask has it. */
   | { type: 'moon-search'; id: number; plan: import('./mission-layer').MissionPlan | null; ask: import('./moon-types').MoonAsk; /** Go on from this tour (MoonNext.tour) instead of from the arrival. */ from?: import('./planning-layer').MoonCapture }
-  /** The passes that can follow a tour's last one (null: the first after the capture). Quick. With the ask of a `moon-search` answer, or its plan to read the arrival from. */
+  /** The passes that can follow a tour's last one (null: the first after the capture). Quick with the ask of a `moon-search` answer and plan null; with a plan the arrival is read from its flight first, which takes a second, and the first time for an arrival the ways to begin are worked out, a few seconds. */
   | { type: 'moon-next'; id: number; plan: import('./mission-layer').MissionPlan | null; ask: import('./moon-types').MoonAsk; tour: import('./planning-layer').MoonCapture | null }
   /** One of them as burns at the end of the plan, up to the goal; takes a minute or two. Can be canceled. */
   | { type: 'moon-fly'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; ask: import('./moon-types').MoonAsk; capture: import('./planning-layer').MoonCapture };
