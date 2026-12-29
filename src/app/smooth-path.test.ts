@@ -1,0 +1,201 @@
+import { describe, expect, it } from 'vitest';
+import type { FrameSpec, Orientation } from './frames';
+import { trajectoryPath, type FrameContext, type FramePath } from './paths';
+import { LineSegments, smoothPath, smoothStale, smoothTrajectoryJob, SMOOTH_TURN, type SmoothPath } from './smooth-path';
+import { trajectoryFrom, type Trajectory } from './trajectory';
+
+/** A planet going round a far Sun at 30 km/s, and a craft in a low circular orbit about it (LEO's numbers). */
+const AU = 1.5e11, YEAR = 3.15e7, W = (2 * Math.PI) / YEAR, R = 6.58e6, RATE = (2 * Math.PI) / 5300, REV = 5300;
+const DAY_RATE = 7.29e-5;
+const orient: Orientation = (_b, t, out) => {
+  const c = Math.cos(DAY_RATE * t), s = Math.sin(DAY_RATE * t);
+  out.set([c, -s, 0, s, c, 0, 0, 0, 1]);
+  return DAY_RATE;
+};
+const planet = (t: number): number[] => [AU * Math.cos(W * t), AU * Math.sin(W * t), 0, -AU * W * Math.sin(W * t), AU * W * Math.cos(W * t), 0];
+const ctx: FrameContext = {
+  count: 2,
+  gm: [1.3e20, 4e14],
+  orient,
+  evaluate(t, pos, vel) {
+    const p = planet(t);
+    pos.set([0, 0, 0, p[0], p[1], p[2]]);
+    vel.set([0, 0, 0, p[3], p[4], p[5]]);
+    return true;
+  },
+};
+const orbit = (t: number, phase = 0): number[] => {
+  const p = planet(t), a = RATE * t + phase, c = Math.cos(a), s = Math.sin(a), k = Math.SQRT1_2;
+  return [t, p[0] + R * c, p[1] + R * s * k, p[2] + R * s * k, p[3] - R * RATE * s, p[4] + R * RATE * c * k, p[5] + R * RATE * c * k];
+};
+/** `perRev` samples a revolution, as a long flight sends them (30). */
+const flight = (revs: number, perRev = 30): Trajectory => trajectoryFrom(Float64Array.from(Array.from({ length: revs * perRev + 1 }, (_, i) => orbit((i * REV) / perRev)).flat()));
+const INERTIAL: FrameSpec = { kind: 'inertial', center: 1 };
+const FRAMES: FrameSpec[] = [INERTIAL, { kind: 'surface', center: 1 }, { kind: 'rotating', center: 1, secondary: 0 }];
+
+/** The largest turn between chords at the vertices with times in [a, b]. */
+function turn(p: FramePath, a = -Infinity, b = Infinity): number {
+  let most = 0;
+  const q = p.points;
+  for (let i = 1; i < p.times.length - 1; i++) {
+    if (p.times[i] < a || p.times[i] > b) continue;
+    const u = [0, 1, 2].map((k) => q[3 * i + k] - q[3 * i - 3 + k]), v = [0, 1, 2].map((k) => q[3 * i + 3 + k] - q[3 * i + k]);
+    most = Math.max(most, Math.acos(Math.min(1, (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (Math.hypot(...u) * Math.hypot(...v)))));
+  }
+  return most;
+}
+const all = { seeds: [0], budget: 1e6 };
+
+describe('the drawn line between samples', () => {
+  it('turns by no more than SMOOTH_TURN a chord, and lies on the orbit, in every kind of frame', () => {
+    const tr = flight(4);
+    for (const spec of FRAMES) {
+      expect(turn(trajectoryPath(ctx, spec, tr))).toBeGreaterThan(0.18); // the samples alone: 12 degrees
+      const p = smoothPath(ctx, spec, tr, all);
+      expect(turn(p), spec.kind).toBeLessThan(1.2 * SMOOTH_TURN);
+      for (let i = 0; i < p.times.length; i++) {
+        expect(Math.abs(Math.hypot(p.points[3 * i], p.points[3 * i + 1], p.points[3 * i + 2]) - R)).toBeLessThan(60);
+        if (i) expect(p.times[i]).toBeGreaterThan(p.times[i - 1]);
+      }
+      expect(p.near).toEqual([[-Infinity, Infinity]]);
+    }
+  });
+
+  it('keeps every sample where it was, with the blocks at every 255th', () => {
+    const tr = flight(20), p = smoothPath(ctx, INERTIAL, tr, { seeds: [3 * REV], budget: 900 });
+    const at = new Map([...p.times].map((t, i) => [t, i]));
+    for (let i = 0; i < p.base.times.length; i++) {
+      const j = at.get(p.base.times[i])!;
+      expect([...p.points.subarray(3 * j, 3 * j + 3)]).toEqual([...p.base.points.subarray(3 * i, 3 * i + 3)]);
+      if (i % 255 === 0) expect(p.blocks[i / 255]).toBe(j);
+    }
+    expect(p.blocks.length).toBe(3);
+  });
+
+  it('adds no more points than allowed, around the cursor and now, however long the flight', () => {
+    const tr = flight(2000), now = 300 * REV, cursor = 1500 * REV;
+    const p = smoothPath(ctx, INERTIAL, tr, { seeds: [cursor, now], budget: 12_000 });
+    expect(p.added).toBeLessThanOrEqual(12_000);
+    expect(p.added).toBeGreaterThan(11_900);
+    expect(p.times.length).toBe(tr.n + p.added);
+    for (const t of [now, cursor]) {
+      const [a, b] = p.near.find((x) => x[0] <= t && x[1] >= t)!;
+      expect(b - a).toBeGreaterThan(6 * REV);
+      expect(turn(p, a, b)).toBeLessThan(1.2 * SMOOTH_TURN);
+      // The cursor may go some way before the line is made again.
+      expect(smoothStale(p, [t + 3 * REV, t - 3 * REV], 12_000)).toBe(false);
+      expect(smoothStale(p, [t + 100 * REV], 12_000)).toBe(true);
+    }
+    expect(turn(p, 900 * REV, 910 * REV)).toBeGreaterThan(0.18);
+    // More are allowed (a drag is over): made again, unless all of the flight is smooth.
+    expect(smoothStale(p, [now], 30_000)).toBe(true);
+    expect(smoothStale(smoothPath(ctx, INERTIAL, flight(3), { seeds: [0], budget: 3000 }), [1e9], 30_000)).toBe(false);
+  });
+
+  it('does not curve across a gap in the ephemeris or the join of two flights', () => {
+    const tr = flight(3);
+    const gappy: FrameContext = { ...ctx, evaluate: (t, p, v) => !(t > REV && t < 1.5 * REV) && ctx.evaluate(t, p, v) };
+    const inside = (p: FramePath, a: number, b: number) => [...p.times].filter((t) => t > a + 1 && t < b - 1).length;
+    const p = smoothPath(gappy, INERTIAL, tr, all);
+    expect(p.added).toBeGreaterThan(300);
+    expect(inside(p, REV, 1.5 * REV)).toBe(0);
+    // Another flight from sample 45 on, half a revolution ahead.
+    const other = tr.data.slice();
+    for (let i = 45; i < tr.n; i++) other.set(orbit(tr.data[7 * i], Math.PI), 7 * i);
+    const [a, b] = [tr.data[7 * 44], tr.data[7 * 45]];
+    expect(inside(smoothPath(ctx, INERTIAL, trajectoryFrom(other), all), a, b)).toBe(0);
+    // One that is told of, however near the two are.
+    expect(inside(smoothPath(ctx, INERTIAL, tr, all), a, b)).toBeGreaterThan(5);
+    const told = smoothPath(ctx, INERTIAL, tr, { ...all, join: a });
+    expect(inside(told, a, b)).toBe(0);
+    expect(inside(told, b, tr.data[7 * 46])).toBeGreaterThan(5);
+  });
+
+  it('takes short flights and straight ones', () => {
+    const none = smoothPath(ctx, INERTIAL, trajectoryFrom(new Float64Array(0)), all);
+    expect([none.times.length, none.added]).toEqual([0, 0]);
+    expect(smoothPath(ctx, INERTIAL, trajectoryFrom(Float64Array.from(orbit(0))), all).times.length).toBe(1);
+    const two = smoothPath(ctx, INERTIAL, trajectoryFrom(Float64Array.from([...orbit(0), ...orbit(REV / 30)])), all);
+    expect(two.added).toBeGreaterThan(5);
+    expect(turn(two)).toBeLessThan(1.2 * SMOOTH_TURN);
+    const straight = Array.from({ length: 50 }, (_, i) => [i * 100, i * 1e5, 0, 0, 1e3, 0, 0]).flat();
+    expect(smoothPath(ctx, { kind: 'barycentric' }, trajectoryFrom(Float64Array.from(straight)), all).added).toBe(0);
+  });
+
+  it('winds with the ground between samples far apart', () => {
+    // Days between samples, far out: straight lines between them would cut through the daily circles.
+    const far = Array.from({ length: 6 }, (_, i) => { const t = i * 3 * 86400, p = planet(t); return [t, p[0] + 1e9 + 100 * t, p[1], p[2], p[3] + 100, p[4], p[5]]; }).flat();
+    const p = smoothPath(ctx, { kind: 'surface', center: 1 }, trajectoryFrom(Float64Array.from(far)), all);
+    expect(turn(p)).toBeLessThan(1.5 * SMOOTH_TURN);
+    expect(p.times.length).toBeGreaterThan(4000);
+  });
+
+  it('is the same in slices as in one go, and made from the line that is there', () => {
+    const tr = flight(100), opts = { seeds: [40 * REV], budget: 5000 };
+    const whole = smoothPath(ctx, INERTIAL, tr, opts);
+    const job = smoothTrajectoryJob(ctx, INERTIAL, tr, opts);
+    let p: SmoothPath | null = null, slices = 1;
+    while (!(p = job.step(-1))) slices++;
+    expect(slices).toBeGreaterThan(10);
+    expect(p).toEqual(whole);
+    expect(smoothTrajectoryJob(ctx, INERTIAL, tr, opts, whole.base).step(Infinity)).toEqual(whole);
+  });
+
+  it('while a burn is dragged, works out only what comes after it', () => {
+    // 400 revolutions, then 10 after a burn that turns the orbit further in each flight.
+    const same = flight(400).data, n = same.length / 7;
+    const after = (k: number) => trajectoryFrom(Float64Array.from([...same, ...Array.from({ length: 300 }, (_, i) => orbit(400 * REV + ((i + 1) * REV) / 30, 0.001 * k)).flat()]));
+    let evaluated = 0;
+    const counted: FrameContext = { ...ctx, evaluate: (t, p, v) => { evaluated++; return ctx.evaluate(t, p, v); } };
+    const opts = { seeds: [0, 400 * REV], budget: 10_000 };
+    const run = (k: number, before: SmoothPath | null, work?: number) => {
+      evaluated = 0;
+      const p = smoothPath(counted, INERTIAL, after(k), { ...opts, before, work });
+      return { p, evaluated };
+    };
+    const whole = run(0, null);
+    expect(whole.evaluated).toBeGreaterThan(n + 9000);
+    // The same line as made from nothing, from the 300 new samples and the points around them.
+    const next = run(1, whole.p);
+    const anew = run(1, null).p;
+    expect(next.p.points).toEqual(anew.points);
+    expect(next.p.times).toEqual(anew.times);
+    expect(next.p.near).toEqual(anew.near);
+    expect(next.evaluated).toBeLessThan(0.4 * n);
+    // Limited, as in a drag: smooth all the same before the burn and right after it; the rest once the limit is gone.
+    let p = whole.p;
+    for (let k = 1; k <= 5; k++) {
+      const x = run(k, p, 1000);
+      p = x.p;
+      expect(x.evaluated).toBeLessThanOrEqual(1000);
+      expect(turn(p, 398 * REV, 400.9 * REV)).toBeLessThan(1.2 * SMOOTH_TURN);
+      expect(p.short).toBe(true);
+      expect(smoothStale(p, opts.seeds, 10_000, true)).toBe(false);
+      expect(smoothStale(p, opts.seeds, 10_000)).toBe(true);
+      expect(p.near.some(([, b]) => b >= 409 * REV)).toBe(false);
+    }
+    // (Nothing is kept across a gap in the ephemeris.)
+    const gappy: FrameContext = { ...ctx, evaluate: (t, q, v) => !(t > REV && t < 2 * REV) && ctx.evaluate(t, q, v) };
+    expect(smoothPath(gappy, INERTIAL, after(1), { ...opts, before: smoothPath(gappy, INERTIAL, after(0), opts) })).toEqual(smoothPath(gappy, INERTIAL, after(1), opts));
+  });
+
+  it('gives the stretches that did not change as the same segments again', () => {
+    const tr = flight(400), budget = 3000, segs = new LineSegments();
+    const a = smoothPath(ctx, INERTIAL, tr, { seeds: [0], budget }), b = smoothPath(ctx, INERTIAL, tr, { seeds: [20 * REV], budget });
+    segs.begin(false);
+    const one = segs.of(a, 0, a.times.length - 1, 1000);
+    segs.begin(true);
+    const two = segs.of(b, 0, b.times.length - 1, 1000);
+    const had = new Set(one), fresh = two.filter((x) => !had.has(x));
+    expect(two.length).toBeGreaterThan(45);
+    expect(fresh.length).toBeLessThan(25);
+    // The whole line, unbroken: each segment starts at the vertex the one before it ends at.
+    for (const x of [one, two]) {
+      const n = x === one ? a.times.length : b.times.length;
+      expect(x.reduce((c, y) => c + y.verts.length / 3 - 1, 1)).toBe(n);
+      for (let i = 1; i < x.length; i++) for (let k = 0; k < 3; k++) expect(Math.abs(x[i - 1].anchor[k] + 1000 * x[i - 1].verts[x[i - 1].verts.length - 3 + k] - x[i].anchor[k])).toBeLessThan(1);
+    }
+    segs.begin(false);
+    expect(segs.of(b, 0, b.times.length - 1, 1000).some((x) => had.has(x))).toBe(false);
+  });
+});
