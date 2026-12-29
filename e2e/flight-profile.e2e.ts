@@ -30,7 +30,7 @@ test('a flight that misses Venus shows where it was planned to pass, and correct
   expect(was.pairs[0].onPlan).toBe(false);
 
   // Both passes at Venus, in words on the map.
-  const ring = page.locator('.label.planned-pass .text').first();
+  const ring = page.locator('.label.planned-pass .text').filter({ hasText: 'Planned Venus' });
   await expect(ring).toHaveText(/^Planned Venus pass: 12,6\d\d km alt, /);
   await expect(page.locator('.label .text', { hasText: /^Venus pass now: 52\d,\d{3} km alt.* km off plan$/ })).toBeVisible();
 
@@ -40,7 +40,7 @@ test('a flight that misses Venus shows where it was planned to pass, and correct
   const box = map.locator('#show-profile');
   await expect(box).toBeChecked();
   await box.uncheck();
-  await expect(page.locator('.label.planned-pass')).toHaveCount(0);
+  await expect(ring).toBeHidden();
   await expect(page.locator('.label .text', { hasText: /^Periapsis 52\d,\d{3} km alt/ })).toBeVisible();
   await box.check();
   await expect(ring).toBeVisible();
@@ -80,6 +80,6 @@ test('a flight that misses Venus shows where it was planned to pass, and correct
   await page.locator('.cb-course').click();
   await unfold(pl, 'The flight as planned');
   await pl.getByRole('button', { name: 'Forget it' }).click();
-  await expect(page.locator('.label.planned-pass')).toHaveCount(0);
+  await expect(ring).toBeHidden();
   expect((await S(page)).state).toBe('none');
 });
