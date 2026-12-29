@@ -7,6 +7,8 @@
 import type { Cut } from './cut';
 import type { Aim } from './aims';
 import type { KeptTour } from './kept-tour';
+import type { PlannedFlight, Profile } from './profile';
+import type { FlownProfile } from './profile-flight';
 import type { Spread } from './ahead';
 import type { Tracked } from './tracking';
 import type { FrameSpec } from './frames';
@@ -90,6 +92,14 @@ export interface EditorState {
   aims: readonly Aim[];
   /** The tour of a planet's moons its burns were flown for (kept-tour.ts): beside the plan, never part of it. */
   tour: KeptTour | null;
+  /** The flight as planned (profile.ts): beside the plan, never part of it. */
+  profile: Profile;
+  /** It flown: its passes and its path (profile-keeper.ts); null while there is none. */
+  planned: ({ of: PlannedFlight } & FlownProfile) | null;
+  /** The planned pass picked, by its number in `planned.passes`; null: the next one (profile-view.ts passShown). */
+  selectedPass: number | null;
+  /** 'lost': a flight under way without one, whose burns as commanded are not what was planned any more. */
+  plannedState: 'none' | 'flying' | 'ready' | 'lost' | 'failed';
   selectedNode: number | null;
   /** Index into plan.separations (the separation shown in the Burns window's detail). */
   selectedSeparation: number | null;

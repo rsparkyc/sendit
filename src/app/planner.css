@@ -429,3 +429,11 @@ button.pl-next-row:focus-visible { outline: 2px solid var(--text); outline-offse
 .pl-next-moon { width: 8px; height: 8px; border-radius: 50%; align-self: center; }
 .pl-tour-wishes { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-1) var(--sp-2); }
 @container (max-height: 640px) { .pl-tour-close { height: 78px; } }
+/* The flight as planned against the one expected now (profile-ui.ts): one pass, also in the popup of its mark on the map, and all. */
+.pass-now { display: grid; gap: var(--sp-1); }
+.pass-now .pl-table :is(th, td) { white-space: nowrap; }
+.pass-off { font-size: var(--fs-text); color: var(--text); }
+.pass-off.off { color: var(--warn); }
+.pl-planlist { max-height: 16rem; overflow-y: auto; }
+.pl-planlist tr.past { opacity: 0.6; }
+.pl-planned .pl-row { margin-top: var(--sp-2); }

@@ -22,7 +22,7 @@ export interface Aim {
 const MAX_AIMS = 20;
 const DAY = 86400;
 /** Two passes of one body closer than this in time are the same pass, planned again. */
-const SAME_PASS = 40 * DAY;
+export const SAME_PASS = 40 * DAY;
 
 function cleanAim(x: unknown): Aim | null {
   const a = x as Partial<Aim> | null;
