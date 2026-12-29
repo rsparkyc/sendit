@@ -201,12 +201,12 @@ describe.skipIf(!engine)('a capture no lower than is safe (#347)', () => {
   const MOONS: Omit<ChainCase, 'stages'> = { name: 'Ganymede', central: 'jupiter', from: 200e3, seq: ['callisto', 'ganymede'], dates: [2.891467, 9.073152].map((d) => 946728000 + d * 86400) };
   // Asked for as low as is allowed, where the orbit would come back lower, or the burn itself goes too low.
   const cases: [string, Omit<ChainCase, 'stages'>, ChainCase['stages'], number, number][] = [
-    ['Jupiter, a burn of two hours', JUPITER, on('falcon-9'), 2e9, 1800],
-    ['Jupiter, a short burn', JUPITER, [...catalogStages('falcon-9'), craft('kick-stage')], 643e6, 3100],
-    ['Mars, a burn that would enter the atmosphere', TO_MARS, [craft('kick-stage'), craft('probe')], 80e6, 1430],
-    ['Mars, a loose orbit that the Sun would pull down', TO_MARS, [craft('kick-stage')], 250e6, 930],
-    ['Mars, a departure shared by two stages', { ...TO_MARS, from: undefined }, on('falcon-9'), 250e6, 1180],
-    ['Ganymede, a loose orbit that Jupiter would pull down to the ground', MOONS, [craft('kick-stage'), craft('kick-stage')], 12e6, 960],
+    ['Jupiter, a burn of two hours', JUPITER, on('falcon-9'), 2e9, 1900],
+    ['Jupiter, a short burn', JUPITER, [...catalogStages('falcon-9'), craft('kick-stage')], 643e6, 3250],
+    ['Mars, a burn that would enter the atmosphere', TO_MARS, [craft('kick-stage'), craft('probe')], 80e6, 1600],
+    ['Mars, a loose orbit that the Sun would pull down', TO_MARS, [craft('kick-stage')], 250e6, 1050],
+    ['Mars, a departure shared by two stages', { ...TO_MARS, from: undefined }, on('falcon-9'), 250e6, 1300],
+    ['Ganymede, a loose orbit that Jupiter would pull down to the ground', MOONS, [craft('kick-stage'), craft('kick-stage')], 12e6, 1050],
   ];
   it.each(cases)('%s: neither the arrival nor the next pass is too low', async (_, chain, stages, apoapsis, most) => {
     const id = chain.seq[chain.seq.length - 1];

@@ -1988,7 +1988,6 @@ test('flyby chain: Use this chain shares a departure between the upper stage of 
   test.setTimeout(600_000);
   const pl = await marsJupiter(page, ['2027-08-22', '2028-05-23', '2029-02-14', '2031-02-14', '2031-05-19', '2033-04-23'], 150);
   console.log(`Mars and Jupiter chain: ${(await pl.locator('.pl-chain :is(.pl-ends, .pl-legs, .pl-burns)').allTextContents()).join(' | ')}`);
-  const before = await page.evaluateHandle(() => (window as any).sendit.store.get().plan);
   const out = pl.locator('.pl-apply-out');
   await pl.getByRole('button', { name: /^Use this chain/ }).click();
   await expect(out).toHaveAttribute('data-state', /done|failed|canceled/, { timeout: 300_000 });
@@ -2010,9 +2009,14 @@ test('flyby chain: Use this chain shares a departure between the upper stage of 
   expect(flown.seps).toBe(1);
   // (Not at the usual 500 km: the lowest safe pass at Jupiter is higher.)
   expect(Math.abs(flown.jupiter - 1000e3)).toBeLessThan(20e3);
-  // With an orbit about Jupiter there is too little left at the end: the legs stay, and both stages are added up.
-  await page.evaluate((p) => (window as any).sendit.editor.replacePlan(p, null, []), before);
-  await settled(page);
+  expect(errors).toEqual([]);
+});
+
+/** With an orbit about Jupiter there is too little left at the end: the legs stay, and both stages are added up. */
+test('flyby chain: a shared departure that leaves too little for the capture says so, and each offer changes only what its button says', async ({ page }) => {
+  test.setTimeout(900_000);
+  const pl = await marsJupiter(page, ['2027-08-22', '2028-05-23', '2029-02-14', '2031-02-14', '2031-05-19', '2033-04-23'], 150);
+  const out = pl.locator('.pl-apply-out');
   await pl.locator('select[title="At the last stop"]').selectOption('ellipse');
   await pl.locator('.pl-capture input').nth(1).fill('643000');
   await pl.locator('.pl-capture input').nth(1).press('Enter');
@@ -2024,7 +2028,7 @@ test('flyby chain: Use this chain shares a departure between the upper stage of 
   await expect(out.locator('.pl-short')).toContainText(/Falls short at the capture at Jupiter\. The departure takes 5,9\d\d m\/s, shared by two stages.*the spacecraft 2,506 m\/s: 7,7\d\d m\/s together/);
   await out.locator('.pl-outcome').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/8g-use-shared-short.png` });
-  // Each offer changes only what its button says, with the plan as it was before the chain.
+  // The plan is then as it was before the chain.
   const now = () => page.evaluate(() => { const { plan } = (window as any).sendit.store.get(); return [plan.spacecraft.wetMass, plan.burns.length]; });
   const ap = pl.locator('.pl-capture input').nth(1);
   await out.getByRole('button', { name: 'Change capture', exact: true }).click();
@@ -2138,7 +2142,8 @@ test('flyby chain: what is said of a chain that falls short is all in view with 
           return Math.round(foot.parentElement!.clientHeight - foot.scrollHeight + legs);
         });
         console.log(`Room, ${at}: ${room} px`);
-        expect(room, `room left, ${at}`).toBeGreaterThan(40);
+        // (The check that counts is outcomeHidden, above: all of it in view and whole. This is a margin for the fonts of other machines.)
+        expect(room, `room left, ${at}`).toBeGreaterThan(24);
       }
     }
     await style.evaluate((e) => { e.textContent = ''; });
