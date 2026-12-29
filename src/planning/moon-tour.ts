@@ -29,7 +29,8 @@ const clamp1 = (x: number) => Math.max(-1, Math.min(1, x));
 const TURN_SHARE = 0.92;
 
 /** A pass of a moon about to happen: when, and the velocity about the planet as the ship gets there. */
-export interface Arrival { moon: number; t: number; v: Vec3 }
+/** `low`: the pass there may go no lower than this radius, m (default: the moon's lowest safe one). */
+export interface Arrival { moon: number; t: number; v: Vec3; low?: number }
 
 export interface TourLeg {
   /** Index in MoonSystem.moons of the moon left and of the next one. */
@@ -639,6 +640,11 @@ export class TourSearch {
 
   /** The leg a guess stands for, exact; null when it does not exist or turns too far. */
   private exact(n: Node, g: { pump: number; crank: number; dt: number; burn: number; to: number }): TourLeg | null {
+    const l = this.leg(n, g);
+    return l && n.at.low !== undefined && l.rp < n.at.low ? null : l;
+  }
+
+  private leg(n: Node, g: { pump: number; crank: number; dt: number; burn: number; to: number }): TourLeg | null {
     const { s, o } = this;
     const m = s.moons[n.at.moon];
     const to = s.moons[g.to];
@@ -675,6 +681,21 @@ export class TourSearch {
     const turn = Math.acos(clamp1(dot(n.w, relative(q.v0, n.frame)) / (w * w)));
     if (turn > TURN_SHARE * maxTurn(w, m.mu, m.rMin) * 1.0001) return null;
     return { from: n.at.moon, to: g.to, t0: n.at.t, t1: n.at.t + q.dt, v0: q.v0, v1: q.v1, rp: ballisticPeriapsis(w, m.mu, turn), burn: norm(q.kick), kick: q.kick, tBurn: n.at.t + q.tBurn, orbit: { rp: c.rp, ra: c.ra } };
+  }
+
+  /** Every leg a pass can lead into, one for each time it meets a moon, the soonest and cheapest first. */
+  onward(at: Arrival): TourLeg[] {
+    const n = this.node(at, 0, null, null);
+    const seen = new Set<string>();
+    const out: TourLeg[] = [];
+    for (const g of this.meetings(n)) {
+      const l = this.exact(n, g);
+      const key = l ? `${l.to},${Math.round(l.t1 / 3600)}` : '';
+      if (!l || seen.has(key)) continue;
+      seen.add(key);
+      out.push(l);
+    }
+    return out;
   }
 
   /** What the goal takes from a pass, without another moon, m/s, and how the ship leaves for it (a planet's orbit); null: it cannot be. */

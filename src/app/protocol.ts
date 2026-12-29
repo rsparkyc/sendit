@@ -167,7 +167,9 @@ export type ToPlanner =
   /** A capture burn at the closest approach to `body` near tPeri (s TDB), the plan's last burn, into an orbit of these altitudes, m. */
   | { type: 'capture'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; body: string; tPeri: number; periapsis: number; apoapsis: number }
   /** Tours of a planet's moons to a goal there (moon-types.ts). plan: the flight that comes to it, whose arrival near ask.t is read; null: as ask has it. */
-  | { type: 'moon-search'; id: number; plan: import('./mission-layer').MissionPlan | null; ask: import('./moon-types').MoonAsk }
+  | { type: 'moon-search'; id: number; plan: import('./mission-layer').MissionPlan | null; ask: import('./moon-types').MoonAsk; /** Go on from this tour (MoonNext.tour) instead of from the arrival. */ from?: import('./planning-layer').MoonCapture }
+  /** The passes that can follow a tour's last one (null: the first after the capture). Quick. With the ask of a `moon-search` answer, or its plan to read the arrival from. */
+  | { type: 'moon-next'; id: number; plan: import('./mission-layer').MissionPlan | null; ask: import('./moon-types').MoonAsk; tour: import('./planning-layer').MoonCapture | null }
   /** One of them as burns at the end of the plan, up to the goal; takes a minute or two. Can be canceled. */
   | { type: 'moon-fly'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; ask: import('./moon-types').MoonAsk; capture: import('./planning-layer').MoonCapture };
 
@@ -202,6 +204,7 @@ export type FromPlanner =
       grid: { nDep: number; nArr: number; depTimes: Float64Array; arrTimes: Float64Array; c3: Float64Array; vInfArr: Float64Array; dvTotal: Float64Array; dla: Float64Array; rla: Float64Array; theta: Float64Array; vInfDep: Float64Array };
     }
   | ({ type: 'moon-search'; id: number; ms: number } & import('./moon-types').MoonSearchAnswer)
+  | ({ type: 'moon-next'; id: number; ms: number } & import('./moon-types').MoonNextAnswer)
   | ({ type: 'moon-fly'; id: number; ms: number } & import('./moon-types').MoonFlyAnswer)
   | { type: 'departure'; id: number; plan: import('./mission-layer').MissionPlan; index: number; dv: number; asymptoteErrorDeg: number; tImpulse: number; ms: number; warning: string | null; split: { plan: import('./mission-layer').MissionPlan; first: number; second: number } | null }
   | {

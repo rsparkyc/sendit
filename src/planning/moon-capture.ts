@@ -18,6 +18,7 @@
 import type { BodyData } from '../physics/solar-system';
 import type { Ephemeris } from '../physics/types';
 import { cross, dot, norm, scale, unit, type ReadVec3, type Vec3 } from './kepler';
+import { arrivalOf, follow, type PassChoice, type PassRefusal, type Path } from './moon-choice';
 import { MoonPath, moonSystem, relativeState, type MoonSystem } from './moon-system';
 import { coast, conicOf, meanAt, pushed, TourSearch, type Arrival, type Coaster, type Tour } from './moon-tour';
 import { GoalValue, NEVER, periodOf, type MoonGoal } from './moon-value';
@@ -46,7 +47,13 @@ export interface MoonCaptureInput {
   /** How wide the search is, 1 to 3. Default 1. A wider one has the narrower ones in it. */
   effort?: number;
   /** Leave out what narrower ones find, as it is in `known` already: from this effort on. */
-  from?: number;
+  above?: number;
+  /** The first passes as chosen (moon-choice.ts), or a tour to go on from as it is; `only`: end with them. */
+  choices?: readonly PassChoice[];
+  from?: MoonCapture;
+  only?: boolean;
+  /** `captures` for this arrival and goal, when they are known already. */
+  starts?: readonly CaptureStart[];
 }
 
 /** Widths of the tour search (TourSettings.beam) by effort. */
@@ -71,12 +78,15 @@ export interface MoonCapture {
   dv: number;
   time: number;
   f: number;
+  /** How many of its passes are a player's choice. */
+  fixed: number;
 }
 
 export interface MoonCaptureResult {
   system: MoonSystem;
   /** The best first; empty when none was found within the time. */
   found: MoonCapture[];
+  refused: PassRefusal[];
   /** The same goal with burns alone, m/s (null: not reached), and how long that takes, s. */
   alone: { dv: number; time: number } | null;
 }
@@ -283,6 +293,12 @@ export function withoutMoons(s: MoonSystem, input: MoonCaptureInput, highest: nu
   return best && { dv: best.dv, time: best.time };
 }
 
+/** The ways to begin: `captures` with the settings a search has by default. */
+export function startsOf(ephem: Ephemeris, s: MoonSystem, input: MoonCaptureInput, by: Coaster | null): CaptureStart[] {
+  const value = new GoalValue(s, input.goal, input.price ?? 0.2, input.highest ?? 0.4 * hillRadius(s, input.t), input.each ?? 3);
+  return captures(ephem, s, input, value, by ?? ((r, v, t, dt) => { const q = coast(s, r, v, t, dt); return q && { ...q, tBurn: NaN }; }));
+}
+
 /** The search. `known`: plans found before, kept when none is better. */
 export function searchMoonCapture(ephem: Ephemeris, bodies: readonly BodyData[], input: MoonCaptureInput, by: Coaster | null = null, known: readonly MoonCapture[] = [], count = 5): MoonCaptureResult {
   const s = moonSystem(ephem, bodies, input.body, input.t, input.goal.kind === 'moon' ? input.goal.moon : undefined);
@@ -291,16 +307,46 @@ export function searchMoonCapture(ephem: Ephemeris, bodies: readonly BodyData[],
   const highest = input.highest ?? 0.4 * hillRadius(s, input.t);
   const rp = input.rp ?? s.rMin;
   const alone = withoutMoons(s, input, highest, price);
-  if (!s.moons.length) return { system: s, found: [], alone };
-  const starts = captures(ephem, s, input, new GoalValue(s, input.goal, price, highest, each), by ?? ((r, v, t, dt) => { const q = coast(s, r, v, t, dt); return q && { ...q, tBurn: NaN }; }));
-  const found = EFFORTS.slice((input.from ?? 1) - 1, Math.max(1, input.effort ?? 1)).flatMap((beam) => new TourSearch(ephem, s, { goal: input.goal, price, each, latest: input.t + input.longest, highest, beam }, input.t)
-    .run(starts.map((q) => ({ at: q.at, spent: q.dv })), input.t, count).map(({ start, tour, f }): MoonCapture => {
-      const q = starts[start];
-      return { t: input.t, rp, start: q, tour, dv: q.dv + tour.dv, time: q.at.t - input.t + tour.time, f };
-    }));
+  if (!s.moons.length) return { system: s, found: [], refused: [], alone };
+  const settings = { goal: input.goal, price, each, latest: input.t + input.longest, highest };
+  const starts = input.from ? [input.from.start] : input.starts ?? startsOf(ephem, s, input, by);
+  const search = (beam: number, goal = input.goal) => new TourSearch(ephem, s, { ...settings, goal, beam }, input.t);
+  let paths: Path[] = starts.map((q, i) => ({ start: i, first: q.at, legs: [], spent: q.dv, f: 0 }));
+  let refused: PassRefusal[] = [];
+  let fixed = 0;
+  if (input.from) {
+    paths = [{ start: 0, first: input.from.start.at, legs: input.from.tour.legs, spent: input.from.dv - input.from.tour.goalDv, f: 0 }];
+    fixed = input.from.tour.legs.length + 1;
+  } else if (input.choices?.length) {
+    const value = new GoalValue(s, input.goal, price, highest, each);
+    ({ paths, refused, kept: fixed } = follow(ephem, s, paths.map((p) => ({ at: p.first, spent: p.spent })), input.choices, search(1, { kind: 'capture' }), (o) => value.at(o), input.t));
+  }
+  const captureOf = (p: Path, rest: Tour): MoonCapture => {
+    const q = starts[p.start];
+    const legs = [...p.legs, ...rest.legs];
+    const spent = p.legs.reduce((d, l) => d + Math.abs(l.burn), 0);
+    const tour: Tour = { legs, goalDv: rest.goalDv, dv: spent + rest.dv, time: (legs.at(-1)?.t1 ?? q.at.t) - q.at.t, last: rest.last };
+    const dv = q.dv + tour.dv;
+    const time = q.at.t - input.t + tour.time;
+    return { t: input.t, rp, start: q, tour, dv, time, f: dv + (price * time) / DAY + each * legs.length, fixed };
+  };
+  if (input.only) {
+    const last = search(1);
+    const found = paths.slice(0, fixed ? count : 0).map((p) => { const e = last.end(arrivalOf(p)); return captureOf(p, { legs: [], goalDv: e?.goalDv ?? 0, dv: e?.goalDv ?? 0, time: 0, last: e?.last ?? null }); });
+    return { system: s, found, refused, alone };
+  }
+  // (The last pass chosen may have to be a high one.)
+  const low = fixed ? input.choices?.[fixed - 1]?.low : undefined;
+  const from = paths.map((p) => ({ at: { ...arrivalOf(p), low }, spent: p.spent }));
+  const run = (froms: typeof from) => EFFORTS.slice((input.above ?? 1) - 1, Math.max(1, input.effort ?? 1)).flatMap((beam) => search(beam).run(froms, input.t, count).map(({ start, tour }) => captureOf(paths[start], tour)));
+  let found = run(from);
+  if (!found.length && low !== undefined) {
+    found = run(from.map((q) => ({ ...q, at: { ...q.at, low: undefined } })));
+    if (found.length) refused.push({ stop: fixed - 1, why: 'altitude', highest: Math.max(...found.map((q) => q.tour.legs[fixed - 1]?.rp ?? 0)) });
+  }
   const all = [...found, ...known.filter((k) => k.time <= input.longest).map((k) => ({ ...k, f: k.dv + (price * k.time) / DAY + each * k.tour.legs.length }))];
   all.sort((a, b) => a.f - b.f);
   // (Searches of another width find some of the same.)
   const same = (a: MoonCapture, b: MoonCapture) => Math.abs(a.f - b.f) < 1e-6 && Math.abs(a.time - b.time) < 1;
-  return { system: s, found: all.filter((q, i) => !i || !same(q, all[i - 1])).slice(0, count), alone };
+  return { system: s, found: all.filter((q, i) => !i || !same(q, all[i - 1])).slice(0, count), refused, alone };
 }
