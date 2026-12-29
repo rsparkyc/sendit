@@ -55,6 +55,8 @@ export interface MoonAsk {
   /** When the flight comes closest to it, and the velocity far out before, relative to it (ICRF). With a plan, `moon-search` reads both from its flight. */
   t: number;
   vInf: [number, number, number];
+  /** Read from the plan with them: where the flight goes by the planet as it is, and from how far off it is to be aimed (MoonCaptureInput.aim). Hand it back as it is. */
+  aim?: { B: [number, number, number]; far: number };
   /** Lowest altitude over the planet at the capture; null: the lowest safe one. */
   altitude: number | null;
   goal: MoonGoalAsked;
@@ -105,8 +107,9 @@ export interface MoonStop {
 
 export interface MoonTour {
   stops: MoonStop[];
-  /** All burns, and the days from the arrival. */
+  /** All burns as planned; what corrections should take on top of them, from tours flown (show the sum as what it takes); and the days from the arrival. */
   dv: number;
+  corrections: number;
   days: number;
   /** For `moon-fly` and `moon-next`, and MoonSearch.from. Hand it back as it is. */
   capture: MoonCapture;

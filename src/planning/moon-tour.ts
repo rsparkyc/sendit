@@ -18,7 +18,7 @@ import type { Ephemeris } from '../physics/types';
 import { ballisticPeriapsis, maxTurn } from './flyby';
 import { cross, dot, keplerPropagate, norm, scale, unit, type Vec3 } from './kepler';
 import { insertionDv, longitude, MoonPath, relativeState, type Moon, type MoonSystem } from './moon-system';
-import { apsisBurn, planetEnd, GoalValue, NEVER, type MoonGoal } from './moon-value';
+import { apsisBurn, planetEnd, wear, GoalValue, NEVER, type MoonGoal } from './moon-value';
 
 const DAY = 86400;
 const TWO_PI = 2 * Math.PI;
@@ -64,7 +64,7 @@ export interface Tour {
 
 export interface TourSettings {
   goal: MoonGoal;
-  /** What a day counts for, and what each pass does (its corrections), m/s. */
+  /** What a day counts for, and what the corrections of each pass do at most (moon-value.ts wear), m/s. */
   price: number;
   each: number;
   /** Latest end, s TDB. */
@@ -405,7 +405,8 @@ interface Node {
   /** Velocity relative to the moon on arriving. */
   w: Vec3;
   spent: number;
-  passes: number;
+  /** Corrections so far, as `wear` reckons them, m/s. */
+  worn: number;
   leg: TourLeg | null;
   prev: Node | null;
   f: number;
@@ -493,7 +494,7 @@ export class TourSearch {
                 const worth = was.worth + x * (row.worth - was.worth);
                 if (worth >= NEVER / 2) continue;
                 const dt = was.dt[k] + x * (row.dt[k] - was.dt[k]);
-                out.push({ pump: was.q + x * (row.q - was.q), crank: was.crank + x * (row.crank - was.crank), dt, burn: wants, to: Math.floor(k / (2 * K)), f: n.spent + (n.passes + 1) * o.each + Math.abs(wants) + worth + (o.price * dt) / DAY });
+                out.push({ pump: was.q + x * (row.q - was.q), crank: was.crank + x * (row.crank - was.crank), dt, burn: wants, to: Math.floor(k / (2 * K)), f: n.spent + n.worn + wear(o.each, dt) + Math.abs(wants) + worth + (o.price * dt) / DAY });
               }
             }
           }
@@ -605,7 +606,7 @@ export class TourSearch {
 
   node(at: Arrival, spent: number, leg: TourLeg | null, prev: Node | null, f = 0, key = ''): Node {
     const frame = passFrame(this.ephem, this.s, this.s.moons[at.moon], at.t);
-    return { at, frame, w: relative(at.v, frame), spent, passes: prev ? prev.passes + 1 : 0, leg, prev, f, key };
+    return { at, frame, w: relative(at.v, frame), spent, worn: prev && leg ? prev.worn + wear(this.o.each, leg.t1 - leg.t0) : 0, leg, prev, f, key };
   }
 
   /**
@@ -737,20 +738,20 @@ export class TourSearch {
   /**
    * The best tours from any of `starts` (what each has taken so far, m/s), the best first: at most `count`, each from another start or
    * by other moons. f, what they are ordered by, is delta-v, and time from `since` on and passes at their prices.
-   * `ways`: those that begin with another leg each, instead.
+   * `ways`: those that begin with another leg each, instead. `most`: only those with f below this are wanted.
    */
-  run(starts: readonly { at: Arrival; spent: number }[], since: number, count = 1, ways = false): { start: number; tour: Tour; f: number }[] {
+  run(starts: readonly { at: Arrival; spent: number }[], since: number, count = 1, ways = false, most = Infinity): { start: number; tour: Tour; f: number }[] {
     const { s, o } = this;
     const beam = o.beam ?? 40;
     const time = (t: number) => (o.price * (t - since)) / DAY;
     const ends: { n: Node; f: number; goalDv: number; last: Tour['last'] }[] = [];
     const heads = new Map<string, number>();
-    let worst = Infinity;
+    let worst = most;
     let counted = -1;
     const end = (n: Node) => {
       const e = this.finish(n);
       if (!e) return;
-      const q = { n, ...e, f: e.f + n.passes * o.each + time(n.at.t) };
+      const q = { n, ...e, f: e.f + n.worn + time(n.at.t) };
       if (ways) {
         // One for each way to begin.
         let h = n;
@@ -764,7 +765,7 @@ export class TourSearch {
       if (ends.length > 400) { ends.sort((a, b) => a.f - b.f); ends.length = 200; }
     };
     const limit = () => {
-      if (ends.length !== counted) { counted = ends.length; worst = counted >= count ? ends.map((e) => e.f).sort((a, b) => a - b)[count - 1] : Infinity; }
+      if (ends.length !== counted) { counted = ends.length; worst = Math.min(most, counted >= count ? ends.map((e) => e.f).sort((a, b) => a - b)[count - 1] : Infinity); }
       return worst;
     };
     // Nodes by what their orbit is still worth, the dearest first: those at a like distance from the goal compete, however many
@@ -798,21 +799,21 @@ export class TourSearch {
       if (top === -Infinity) break;
       const bin = bins.get(top)!;
       const n = bin.open.shift()!;
-      const most = limit();
-      if (n.f > most) { bin.open.length = 0; continue; }
+      const cut = limit();
+      if (n.f > cut) { bin.open.length = 0; continue; }
       if ((seenAt.get(n.key) ?? Infinity) < n.f) continue;
       bin.left--;
       let done = 0;
       let tried = 0;
       for (const g of this.meetings(n)) {
-        if (done >= CLOSED || tried >= 4 * CLOSED || g.f + time(n.at.t) > most) break;
+        if (done >= CLOSED || tried >= 4 * CLOSED || g.f + time(n.at.t) > cut) break;
         const leg = this.exact(n, g);
         if (this.closing) tried++;
         if (!leg) continue;
         done++;
         const spent = n.spent + Math.abs(leg.burn);
         const worth = this.value.at(leg.orbit);
-        const f = spent + (n.passes + 1) * o.each + time(leg.t1) + worth;
+        const f = spent + n.worn + wear(o.each, leg.t1 - leg.t0) + time(leg.t1) + worth;
         const key = `${leg.to},${Math.round(12 * Math.log(leg.orbit.rp))},${Math.round(16 * Math.log(leg.orbit.ra))},${Math.round(leg.t1 / (3 * DAY))}`;
         if ((seenAt.get(key) ?? Infinity) <= f) continue;
         seenAt.set(key, f);

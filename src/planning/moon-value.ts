@@ -4,7 +4,7 @@
  *
  * Moons on circles in one plane, always there when the ship comes by. So it is a limit from below, not a plan: real passes
  * wait for their moon. Every orbit of a grid (periapsis, apoapsis) can be changed by a pass of any moon it crosses, as far as
- * one pass turns it, or by a burn at its highest or lowest point; a revolution costs its time at a price in m/s a day, a pass a few m/s for its corrections. The
+ * one pass turns it, or by a burn at its highest or lowest point; a revolution costs its time at a price in m/s a day, a pass some m/s for its corrections (`wear`). The
  * least total over all ways on is found by going over the grid until nothing changes.
  *
  * Planning aid only (docs/rust-and-typescript.md section 4). Units: SI.
@@ -13,6 +13,16 @@ import { maxTurn } from './flyby';
 import { crossingSpeed, insertionDv, type Moon, type MoonSystem } from './moon-system';
 
 const DAY = 86400;
+
+/** What the pass after a short leg takes in corrections, m/s, and the length of leg, s, from which it is less. */
+export const EACH = 14;
+const SHORT = 12 * DAY;
+/**
+ * What a leg of dt should take in corrections, m/s: what a pass makes of a small miss has to be put right on the way to the next, and
+ * the shorter that is the more it takes. From tours flown at Jupiter (101 passes, 2 arrivals): 14 m/s for legs up to 12 days, 7 for 12 to
+ * 20, 3 for 20 to 40, less than 1 for longer ones.
+ */
+export const wear = (each: number, dt: number): number => each * Math.min(1, (SHORT / dt) ** 2);
 
 /** What the tour is for. Radii from the center, m. */
 export type MoonGoal =
@@ -137,7 +147,7 @@ export class GoalValue {
           for (const u of PUMPS) {
             const q = p + u * most;
             const next = q > 0 && q < Math.PI ? orbitFrom(s.mu, m, w, q) : null;
-            if (next && next.sense === 1) add(next, each!);
+            if (next && next.sense === 1) add(next, wear(each!, T * DAY));
           }
         }
         for (const d of APSIS_BURNS) for (const sign of [1, -1]) for (const at of ['high', 'low'] as const) add(apsisBurn(s.mu, o, sign * d, at), d);
