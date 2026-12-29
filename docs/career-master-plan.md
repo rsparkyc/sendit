@@ -306,7 +306,8 @@ ring is mapped, the planner can only say the risk is unknown.
 - **Hazards never touch the scored missions.** Replays there must stay exact.
 
 **Wanted: some instruments keep working in a worn state, others just break.** Dust pitting a camera's lens makes its
-pictures worse, but they are still somewhat useful.
+pictures worse, but they are still somewhat useful. Radios could wear too, and a damaged computer could miss the time of
+a burn.
 
 Which parts do which (Proposed):
 
@@ -316,15 +317,53 @@ Which parts do which (Proposed):
 | Solar cells | Fade | Less power, so fewer instruments at once |
 | Star tracker | Fades | Worse aim, larger corrections |
 | Particle and dust detectors | Fade | Rougher readings |
-| Computer, radio, data recorder | Break | Nothing, unless there is a spare |
+| Radio | Fades, then breaks | A slower link: less data home per day, and patchier tracking |
+| Computer | Resets and timing faults first, then breaks | It still flies, but a burn may start late or not at all |
+| Data recorder | Breaks | Only what can be sent live, unless there is a spare |
 | Propellant tank, pressure lines | Break when hit | Usually the end of the mission |
 
 - **Wear lowers the yield, not to zero.** A worn instrument fills its experiment more slowly, and may not reach the best
   quality at all. A coarse first look can still count in full.
 - **It makes order matter.** Do the work that needs a clean lens before the dusty crossing, or save the risky pass
   for the end of the mission.
+- **A late burn is a new trajectory, not a game over.** The simulation flies whatever really happened. For a capture close
+  to Jupiter, at some 59 km/s, a minute late is about 3,500 km past the planned point. It has happened: in 2019 a wrong
+  clock on Boeing's Starliner spoiled its orbit insertion, and it never reached the space station.
 - **Protection is a design choice:** a lens cover, a spare computer, or turning a dish forward as a shield.
 - **Some damage can be partly undone.** Juno's team heated its camera to recover it from radiation damage.
+
+### Pointing the craft
+
+**Wanted:** which way the craft faces matters, and so does where its parts sit. A camera has to point at something to
+take its picture. A directional antenna has to point at Earth, and stay pointed, to keep contact.
+
+The rest is Proposed:
+
+- **Several things want to point at once,** and often cannot:
+
+| Part | Has to face |
+| --- | --- |
+| Camera | Its target, for the whole exposure |
+| Directional antenna | Earth (or a relay); the bigger the dish, the narrower the beam |
+| Solar panels | The Sun |
+| Main engine | Along the burn |
+| Dust shield | Into the oncoming dust |
+
+- **Placement decides the conflicts.** A camera fixed to the body, as on New Horizons, means turning away from Earth to
+  take pictures, then turning back to send them. A steerable platform, as on Voyager, does both at once, but adds mass
+  and something to jam.
+- **Parts get in each other's way.** A dish can block a camera's view, or shade a panel. An RTG belongs on a boom, away from
+  sensitive instruments.
+- **A simple antenna is the fallback.** It works in almost any direction, but slowly. Galileo's main dish never opened
+  fully, and the mission still returned most of its planned science through a small one.
+- **A flyby becomes a schedule:** pictures, a burn, a dusty crossing, then sending it all home, with time to turn between
+  them. A good trajectory leaves room for it.
+- **It ties into failures.** A blinded star tracker or a computer reset loses the pointing, and with it the contact.
+
+**This does not have to wait for [Flying](#flying).** A first version can be a plan of directions over time (face Earth,
+face the Sun, track Io), with turns that take time, computed beside the trajectory without changing it. Turning by
+hand, with torque and thrusters, is the later and larger piece. How much the player does is open (Q30), and placement
+needs at least a simple [builder](#the-part-editor).
 
 ### The tech tree
 
@@ -528,6 +567,8 @@ Each step should be fun, or at least tell us something, on its own.
   for each flight, so the same route meets the same grain, and only a different plan changes the outcome.
 - **Q29. Which hazards first?** Suggested: accumulated dose, since it needs only the trajectory and a belt model. How
   rough can the belt and dust models be and still give the right choices?
+- **Q30. How much pointing by hand?** Suggested: automatic by default, choosing a sensible direction for each moment and
+  showing conflicts on the timeline ("no contact during these pictures"), with the choice there to change.
 - **Q23. Showing what is unknown.** The band must be honest without giving the answer away. For gravity, the typical
   size of unmeasured terms is known from a power law (Kaula's rule), so it could be drawn from that.
 - **Q24. Steps of a gravity model.** Agreed: it improves in clear steps (coarse, medium, fine), not region by
