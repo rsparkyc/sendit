@@ -167,15 +167,15 @@ const urlView = decodeView(params.get('v'));
 const earth = bodyIndex('earth');
 const home = earth >= 0 ? earth : 0;
 
-function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'now' | 'parked' | 'nodeNames' | 'nodeGround' | 'aims' | 'notice'> {
+function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'now' | 'parked' | 'nodeNames' | 'nodeGround' | 'aims' | 'tour' | 'notice'> {
   const link = parsePlanHash(location.hash, fingerprint);
   const saved = loadSaved();
   const from = link.plan ? { missionId: link.missionId ?? undefined, plan: link.plan, parked: [], names: link.names, aims: link.aims, ground: link.ground, source: 'link' as const } : saved ? { ...saved, names: saved.names ?? [], source: 'saved' as const } : null;
-  if (!from) return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), now: null, parked: [], nodeNames: [], nodeGround: [], aims: [], notice: link.error };
+  if (!from) return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), now: null, parked: [], nodeNames: [], nodeGround: [], aims: [], tour: null, notice: link.error };
   const open = openPlan(loadedPlan(from.missionId, from.plan), fingerprint);
   const m = missionForLoadedPlan(from.missionId, open.plan);
   const notes = [link.error, versionNotice(open.plan, fingerprint, from.source), isHistorical(m.missionId) ? null : open.notice, m.notice];
-  return { missionId: m.missionId, plan: open.plan, now: open.now, parked: from.parked, nodeNames: from.names, nodeGround: from.ground ?? [], aims: from.aims ?? [], notice: notes.filter(Boolean).join('\n') || null };
+  return { missionId: m.missionId, plan: open.plan, now: open.now, parked: from.parked, nodeNames: from.names, nodeGround: from.ground ?? [], aims: from.aims ?? [], tour: (from.source === 'saved' && from.tour) || null, notice: notes.filter(Boolean).join('\n') || null };
 }
 
 function defaultSecondary(c: number): number {
@@ -1068,7 +1068,7 @@ function saveSoon(): void {
   saveTimer = setTimeout(() => {
     saveTimer = null;
     const st = store.get();
-    save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround);
+    save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround, st.tour);
     // The address bar moved to a hash the app has not handled yet (a link pasted or navigated to, whose hashchange
     // event is still queued): writing now would overwrite the link before the listener below sees it (#27).
     if (location.hash !== knownHash) return;
@@ -1081,7 +1081,7 @@ function saveNow(): void {
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = null;
   const st = store.get();
-  save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround);
+  save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround, st.tour);
   writeHash();
 }
 addEventListener('pagehide', saveNow);
@@ -1112,7 +1112,7 @@ setInterval(() => {
     viewTicks = 0;
     if (saveTimer === null) {
       const st = store.get();
-      if (st.now !== savedNow) save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround);
+      if (st.now !== savedNow) save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround, st.tour);
       savedNow = st.now;
       writeHash();
     }
@@ -1146,7 +1146,7 @@ store.subscribe((s, p) => {
     if (s.missionId === p.missionId && s.plan.burns.length < p.plan.burns.length) burnDropped();
     planChanged();
   }
-  else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.aims !== p.aims) saveSoon();
+  else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.aims !== p.aims || s.tour !== p.tour) saveSoon();
   if (s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround) markersDirty = true;
   if (s.selectedEvent !== p.selectedEvent || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation) markersDirty = true;
 });

@@ -196,6 +196,8 @@ html.touch .scrub { min-height: 44px; }
 .tick.end { background: #ff4d4d; }
 .span.burn { position: absolute; top: 0; height: 8px; min-width: 3px; background: repeating-linear-gradient(45deg, var(--burn) 0 3px, rgba(255,138,61,0.45) 3px 6px); border-radius: 1px; }
 .span.burn.selected { top: -4px; height: 16px; box-shadow: 0 0 0 2px #fff; }
+.tl-tour { position: absolute; top: 0; height: 8px; min-width: 6px; background: rgba(255,138,61,0.4); border: 1px solid var(--burn); border-radius: 2px; }
+.tl-tour:hover { background: rgba(255,138,61,0.65); }
 .span.burn.short { border-right: 3px solid #ff4d4d; }
 .scrub-met { font: 12px var(--mono); min-width: 9em; text-align: right; }
 html.touch .scrubber .btn { min-width: 44px; }

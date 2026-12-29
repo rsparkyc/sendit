@@ -389,10 +389,32 @@ button.pl-tour-row[aria-expanded="true"] { background: var(--surface-2); }
 .pl-tour-row > :first-child { color: var(--text-2); text-align: right; }
 .pl-tour-row.head { align-items: end; font-size: var(--fs-small); color: var(--text-2); }
 .pl-tour-stop + .pl-tour-stop { border-top: 1px solid var(--edge); }
-.pl-tour-detail { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); padding: var(--sp-1) var(--sp-1) var(--sp-2) 28px; line-height: 1.4; font-variant-numeric: tabular-nums; }
-.pl-tour-detail > .pl-pass-pic { flex: 0 0 170px; }
-.pl-tour-detail > :last-child { flex: 1 1 200px; }
+.pl-tour-detail { display: grid; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) var(--sp-2) 28px; line-height: 1.4; font-variant-numeric: tabular-nums; }
 .pl-tour-detail .nowrap { white-space: nowrap; }
 
 /* Correct course (course-ui.ts): a short form, not stretched across a wide window. */
 .pl-course .pl-scroll > * { max-width: 40rem; }
+
+/* The pass looked at or being picked, under the map: always in view, whatever is scrolled. */
+.pl-tour-close { flex: none; display: flex; gap: var(--sp-2); height: 100px; padding: 6px; border-bottom: 1px solid var(--edge); background: #0b0f18; font-size: var(--fs-small); line-height: 1.35; font-variant-numeric: tabular-nums; }
+.pl-tour-close[hidden], .pl-tour-close > [hidden] { display: none; }
+.pl-tour-close > .pl-pass-pic { flex: none; height: 100%; }
+.pl-tour-close > :last-child { min-width: 0; overflow: hidden auto; scrollbar-width: thin; }
+/* By hand: what can come next. */
+.pl-tour-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; max-width: 600px; }
+.pl-tour-picker[hidden], .pl-next[hidden] { display: none; }
+.pl-tour-said { display: grid; gap: 4px; line-height: 1.4; }
+.pl-next { max-height: 236px; overflow-y: auto; border: 1px solid var(--edge); border-radius: var(--radius); scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+.pl-next-row { width: 100%; display: grid; grid-template-columns: 10px minmax(56px, 1.2fr) 76px 66px 54px 40px 64px; gap: 0 6px; align-items: baseline; padding: 3px 6px; text-align: left; font: var(--fs-text)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: none; border: 0; }
+.pl-next-row > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-next-row > :nth-child(n + 4) { text-align: right; }
+.pl-next-row small { color: var(--text-2); }
+.pl-next-row.head { position: sticky; top: 0; align-items: end; font-size: var(--fs-small); color: var(--text-2); background: var(--panel-solid); }
+.pl-next-row.head > span { white-space: normal; }
+.pl-next-row.dead { color: var(--text-2); }
+button.pl-next-row { cursor: pointer; }
+button.pl-next-row.aimed { background: var(--surface-2); }
+button.pl-next-row:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.pl-dot { width: 8px; height: 8px; border-radius: 50%; align-self: center; }
+.pl-tour-wishes { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-1) var(--sp-2); }
+@container (max-height: 640px) { .pl-tour-close { height: 78px; } }

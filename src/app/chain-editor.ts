@@ -29,6 +29,7 @@
  * total trades naturally between burns. The plots outline the dates within it, and
  * "Snap to budget" moves to the nearest.
  */
+import type { KeptTour } from './kept-tour';
 import { cellAt, CHAIN_SPAN, chainFloor, chainPicture, cheapestInView, LEG_SPAN, NX, plotWindow, slideWindow, windowFor, windowView, type ColorMode, type PlotStyle, type Zoom } from './chain-plot';
 import { PLOT_HELP, PLOT_KEY, PorkchopPlot, type Landing, type PlotDot, type Preview } from './porkchop-plot';
 import { freeLine, snapToFree } from './free-flyby';
@@ -83,6 +84,8 @@ interface Host {
   useChain(chain: { central: string; seq: string[]; times: number[]; result: ChainResult; sides: number[]; capture: CaptureOrbit | null; finely: boolean }, out: HTMLElement): Promise<boolean>;
   /** Where the plan's flight comes to a body with moons worth a flyby. */
   arrival(): FoundArrival | null;
+  /** The tour of moons in the plan. */
+  tour(): KeptTour | null;
   /** Go on there with its moons (moon-editor.ts). */
   openMoons(body: string, chain: ChainThere | null): void;
 }
@@ -807,10 +810,12 @@ export class ChainEditor {
   /** The plan or its flight changed: whether it arrives where there are moons to go on with. */
   arrivalChanged(): void {
     const a = this.view.system.root ? this.host.arrival() : null;
-    const key = a ? `${a.body} ${this.view.date(a.t)}` : '';
+    const kept = this.view.system.root ? this.host.tour() : null;
+    const key = `${a ? `${a.body} ${this.view.date(a.t)}` : ''}|${kept?.body ?? ''}`;
     if ((this.offer.dataset.at ?? '') === key) return;
     this.offer.dataset.at = key;
-    this.offer.hidden = !a;
+    this.offer.hidden = !a && !kept;
+    if (kept) return this.offer.replaceChildren(el('span', { textContent: `Your plan goes on at ${nameOf(kept.body)} by its moons.` }), btn('Open the tour…', () => this.host.openMoons(kept.body, null), 'small'));
     this.offer.replaceChildren(...(a ? [el('span', { textContent: `Your plan reaches ${nameOf(a.body)} on ${this.view.date(a.t)}.` }), btn('Capture with its moons…', () => this.host.openMoons(a.body, null), 'small')] : []));
   }
 

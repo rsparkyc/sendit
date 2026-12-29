@@ -17,6 +17,7 @@ import { PHYSICS_MODEL, PlanError, decodePlan, encodePlan, validatePlan, type Mi
 import type { ManeuverNode } from './nodes';
 import { canStandOn, decodeGround, encodeGround, fitGround } from './ground';
 import { cleanAims, decodeAims, encodeAims, type Aim } from './aims';
+import { cleanTour, type KeptTour } from './kept-tour';
 import { decodeNames, encodeNames, fitNames, sanitizeName } from './node-names';
 
 export interface HashLoad {
@@ -89,12 +90,14 @@ export interface SavedEditor {
   aims?: Aim[];
   /** Bodies whose ground burns are given relative to (optional, as names). */
   ground?: string[];
+  /** The tour of moons flown into it (optional; never in a link). */
+  tour?: KeptTour | null;
 }
 
-export function serializeEditor(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[], names: readonly string[] = [], aims: readonly Aim[] = [], ground: readonly string[] = []): string {
+export function serializeEditor(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[], names: readonly string[] = [], aims: readonly Aim[] = [], ground: readonly string[] = [], tour: KeptTour | null = null): string {
   const n = fitNames(names, plan.burns.length);
   const g = fitGround(ground, plan.burns);
-  return JSON.stringify({ v: 1, missionId, plan, parked: [...parked], ...(n.length ? { names: [...n] } : {}), ...(aims.length ? { aims: [...aims] } : {}), ...(g.length ? { ground: [...g] } : {}) } satisfies SavedEditor);
+  return JSON.stringify({ v: 1, missionId, plan, parked: [...parked], ...(n.length ? { names: [...n] } : {}), ...(aims.length ? { aims: [...aims] } : {}), ...(g.length ? { ground: [...g] } : {}), ...(tour ? { tour } : {}) } satisfies SavedEditor);
 }
 
 /** Parse a saved editor state; null if absent or unusable. Structural problems are left to validatePlan (shown in the UI). */
@@ -111,7 +114,7 @@ export function parseSavedEditor(text: string | null): SavedEditor | null {
       const on = rest.frame?.kind === 'inertial' && typeof ground === 'string' && canStandOn(ground);
       return { ...rest, ...(name ? { name } : {}), ...(on ? { ground } : {}) };
     });
-    return { ...s, parked, names: [...fitNames(s.names, s.plan.burns.length)], aims: cleanAims(s.aims), ground: [...fitGround(s.ground, s.plan.burns)] };
+    return { ...s, parked, names: [...fitNames(s.names, s.plan.burns.length)], aims: cleanAims(s.aims), ground: [...fitGround(s.ground, s.plan.burns)], tour: cleanTour(s.tour, s.plan) };
   } catch {
     return null;
   }
@@ -125,9 +128,9 @@ export function loadSaved(): SavedEditor | null {
   }
 }
 
-export function save(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[], names: readonly string[] = [], aims: readonly Aim[] = [], ground: readonly string[] = []): void {
+export function save(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[], names: readonly string[] = [], aims: readonly Aim[] = [], ground: readonly string[] = [], tour: KeptTour | null = null): void {
   try {
-    localStorage.setItem(STORAGE_KEY, serializeEditor(missionId, plan, parked, names, aims, ground));
+    localStorage.setItem(STORAGE_KEY, serializeEditor(missionId, plan, parked, names, aims, ground, tour));
   } catch {
     // Storage full or blocked: the share link still works.
   }

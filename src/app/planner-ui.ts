@@ -51,8 +51,8 @@ import type { AppState, Store } from './store';
 import { DAY, JULIAN_YEAR } from './time';
 import { earliestDeparture, missionDeadline, suggestDates, transferBodies } from './porkchop-dates';
 import { ChainEditor, type ChainJob } from './chain-editor';
-import { MoonEditor, type ChainThere, type MoonHost } from './moon-editor';
-import type { MoonProgress } from './moon-types';
+import { MoonEditor, type ChainThere, type MoonHost, type MoonJob } from './moon-editor';
+import { stopOfBurn, type KeptTour } from './kept-tour';
 import { arrivalIn, finer, tourCenters, type FoundArrival } from './moon-view';
 import type { Route, RoutePlanet, RouteQuery } from './planning-layer';
 import { defaultInclination, launchOpportunities, type LaunchOpportunity } from './transfer';
@@ -151,11 +151,14 @@ export class PlannerWindow {
   /** The same tab about a planet, once its moons are what to go on with. */
   private readonly moonUi: MoonEditor;
   private atMoons = false;
+  private readonly newClient: () => PlannerClient;
+  private exact = false;
   // Correct course tab.
   readonly course: CoursePane;
 
   constructor(private readonly store: Store<AppState>, private readonly editor: Editor, private readonly eph: Ephemeris, private readonly pool: ChunkPool, layout: Layout, /** Have the map show a burn just put in the plan. */ readonly showBurn: (i: number) => void) {
-    this.client = new PlannerClient(eph, pool, (plan) => planningLevels(plan, bestEstimate(store.get())));
+    this.newClient = () => new PlannerClient(eph, pool, (plan) => planningLevels(plan, bestEstimate(store.get())));
+    this.client = this.newClient();
     this.chainUi = new ChainEditor(this, eph);
     this.moonUi = new MoonEditor(this);
     this.corrector = new Corrector(store, editor, {
@@ -280,7 +283,9 @@ export class PlannerWindow {
 
   /** Tests only (window.sendit.setExact): plan with flights without burn execution errors. */
   setExact(on: boolean): void {
+    this.exact = on;
     this.client.setExact(on);
+    this.moonClient?.setExact(on);
   }
 
   open(tab = 'transfer', node: number | null = null): void {
@@ -331,7 +336,7 @@ export class PlannerWindow {
     }
     this.course.changed(s, p, this.isOpen && this.shown === 'course');
     if (!this.isOpen) return;
-    if (s.replay !== p.replay || s.plan !== p.plan) {
+    if (s.replay !== p.replay || s.plan !== p.plan || s.tour !== p.tour) {
       this.chainUi.arrivalChanged();
       this.moonUi.planChanged(s.plan);
     }
@@ -877,25 +882,44 @@ export class PlannerWindow {
     return this.store.get().nodeNames;
   }
 
-  searchMoons(job: Parameters<MoonHost['searchMoons']>[0], ta: number, tb: number) {
-    return this.job(() => this.client.run(job, ta, tb, this.onProgress));
+  /** Tours of moons have a worker of their own: flying one takes minutes, and another job in the same worker would end it. */
+  private moonClient: PlannerClient | null = null;
+  async moonJob<T extends 'moon-search' | 'moon-next' | 'moon-fly'>(job: MoonJob<T> & { type: T }, ta: number, tb: number, onProgress: Parameters<MoonHost['moonJob']>[3]): Promise<Extract<FromPlanner, { type: T }> | null> {
+    if (!this.moonClient) {
+      this.moonClient = this.newClient();
+      if (this.exact) this.moonClient.setExact(true);
+    }
+    try {
+      return (await this.moonClient.run(job as never, ta, tb, onProgress)) as Extract<FromPlanner, { type: T }>;
+    } catch (e) {
+      if (e instanceof Canceled) return null;
+      throw e;
+    }
   }
 
-  flyMoons(job: Parameters<MoonHost['flyMoons']>[0], ta: number, tb: number, onProgress: (p: MoonProgress) => void) {
-    return this.job(() => this.client.run(job, ta, tb, (label, done, total, moons) => {
-      this.onProgress(label, done, total);
-      if (moons) onProgress(moons);
-    }));
+  cancelMoons(): void {
+    this.moonClient?.cancel();
   }
 
   /** For MoonEditor: a flown tour into the plan, as one change. */
-  applyTour(flown: MissionPlan, names: string[], first: number): string | null {
+  applyTour(flown: MissionPlan, names: string[], tour: KeptTour): string | null {
     const plan = this.corrector.within(flown);
     const refused = this.corrector.refusal(plan);
     if (refused) return refused;
-    this.editor.replacePlan(plan, first < plan.burns.length ? first : null, undefined, names);
-    if (first < plan.burns.length) this.showBurn(first);
+    // (No burn selected: they stay under their one line in the Burn window.)
+    this.editor.replacePlan(plan, null, undefined, names, tour);
+    const first = stopOfBurn(tour).keys().next().value;
+    if (first !== undefined) this.showBurn(first);
     return null;
+  }
+
+  /** For both: the tour of moons in the plan. */
+  tour(): KeptTour | null {
+    return this.store.get().tour;
+  }
+
+  workFinely(): void {
+    this.editor.replacePlan(finer(this.store.get().plan));
   }
 
   /** For ChainEditor: whether a planner job is running. */

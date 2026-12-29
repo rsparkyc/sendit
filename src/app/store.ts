@@ -6,6 +6,7 @@
  */
 import type { Cut } from './cut';
 import type { Aim } from './aims';
+import type { KeptTour } from './kept-tour';
 import type { Spread } from './ahead';
 import type { Tracked } from './tracking';
 import type { FrameSpec } from './frames';
@@ -87,6 +88,8 @@ export interface EditorState {
   nodeGround: readonly string[];
   /** The passes the planning aids aimed for (aims.ts): beside the plan, never part of it. */
   aims: readonly Aim[];
+  /** The tour of a planet's moons its burns were flown for (kept-tour.ts): beside the plan, never part of it. */
+  tour: KeptTour | null;
   selectedNode: number | null;
   /** Index into plan.separations (the separation shown in the Burn window's detail). */
   selectedSeparation: number | null;

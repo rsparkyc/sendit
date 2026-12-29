@@ -14,15 +14,20 @@ import { DurationField } from './duration-field';
 import { drawer } from './chain-views';
 import { flybySvg } from './flyby-view';
 import { MoonMap, orbitSize } from './moon-map';
-import type { MoonAsk, MoonFlyAnswer, MoonGoalAsked, MoonProgress, MoonSearchAnswer, MoonStop, MoonTour } from './moon-types';
+import { ask as question } from './ask-dialog';
+import { stopName, type KeptTour } from './kept-tour';
+import { cutTour, OptionList, optionText, plainAsk, refusalText, wishesOf, without } from './moon-hand';
+import type { MoonAsk, MoonChoice, MoonFlyAnswer, MoonGoalAsked, MoonNext, MoonNextAnswer, MoonProgress, MoonRefusal, MoonSearchAnswer, MoonStop, MoonTour } from './moon-types';
 import { burnNames, burnsOf, finer, firstGoal, firstLongest, goalFault, nameOf, orbitAfter, tourCenters, upTo, usefulMoons, withCorrections, type FoundArrival } from './moon-view';
 import type { MissionPlan } from './mission-layer';
 import { budget } from './nodes';
 import { fmtDv, fmtDvFine } from './numfmt';
 import { memberOf, type FlybyReport } from './planning-layer';
-import { button, FlybyDistance, fold, pane, Stale } from './planner-widgets';
+import type { Progress as OnProgress } from './planner-client';
+import { button, FlybyDistance, fold, pane, Progress, Stale } from './planner-widgets';
 import { systemView, type SystemView } from './system-view';
 import { DAY } from './time';
+import { TimeField } from './time-field';
 import { fmtDay, plannerDate } from './timefmt';
 import { bodyRadius, distanceMode, fromSurface, onDistanceMode } from './units';
 
@@ -33,7 +38,7 @@ const BESIDE_H = 380;
 /** The last orbit is flown on for this long (moon-job.ts LASTING), and positions are held a little longer, days. */
 const AFTER = 365 + 60;
 
-type Job<T extends string> = Omit<Extract<import('./protocol').ToPlanner, { type: T }>, 'id'>;
+export type MoonJob<T extends string> = Omit<Extract<import('./protocol').ToPlanner, { type: T }>, 'id'>;
 
 export interface MoonHost {
   plan(): MissionPlan;
@@ -44,11 +49,15 @@ export interface MoonHost {
   arrival(body?: string): FoundArrival | null;
   /** When the mission's time is up, s TDB (none: Infinity). */
   deadline(): number;
-  /** Jobs in the planner worker, with its bar and Cancel; null when canceled. */
-  searchMoons(job: Job<'moon-search'>, ta: number, tb: number): Promise<MoonSearchAnswer | null>;
-  flyMoons(job: Job<'moon-fly'>, ta: number, tb: number, onProgress: (p: MoonProgress) => void): Promise<MoonFlyAnswer | null>;
+  /** Jobs in a planner worker of their own, so that no other planning ends a tour being flown; null when canceled. */
+  moonJob<T extends 'moon-search' | 'moon-next' | 'moon-fly'>(job: MoonJob<T> & { type: T }, ta: number, tb: number, onProgress: OnProgress): Promise<Extract<import('./protocol').FromPlanner, { type: T }> | null>;
+  cancelMoons(): void;
   /** Put a flown tour in the plan, its burns under these names; why not, or null. */
-  applyTour(plan: MissionPlan, names: string[], first: number): string | null;
+  applyTour(plan: MissionPlan, names: string[], tour: KeptTour): string | null;
+  /** The tour whose burns are in the plan. */
+  tour(): KeptTour | null;
+  /** Work the whole flight out finely (moon-view.ts finer), as one edit. */
+  workFinely(): void;
   nodeNames(): readonly string[];
   back(): void;
 }
@@ -80,6 +89,23 @@ function report(z: MoonStop, minRadius: number): FlybyReport | null {
     ballisticBelowSurface: rp < radius, ballisticBelowMin: rp < minRadius, poweredBelowSurface: rp < radius, poweredBelowMin: rp < minRadius };
 }
 
+/** Passes picked by hand so far, and those that can come next. */
+interface Hand {
+  /** Null: not even the first. */
+  tour: MoonTour | null;
+  options: readonly MoonNext[];
+  aimed: number;
+  loading: boolean;
+  said: string;
+  /** Wishes that could not be kept, by the stop they were for. */
+  refused: readonly (MoonRefusal & { moon: string })[];
+}
+/** A tour begun and not in the plan yet, kept in the browser for the flight it is for. */
+interface Draft { of: string; body: string; goal: MoonGoalAsked; longest: number; ask: MoonAsk; tour: MoonTour | null; hand: boolean }
+const DRAFT = 'sendit.moontour.v1';
+/** How flying compared with what the search said, once measured over enough arrivals; null: only said to be more. */
+const FLOWN_COSTS: string | null = null;
+
 export class MoonEditor {
   readonly root: HTMLElement;
   private view: SystemView;
@@ -87,7 +113,14 @@ export class MoonEditor {
   private from: FoundArrival | null = null;
   private goal!: MoonGoalAsked;
   private longest = 0;
-  private answer: { r: MoonSearchAnswer; settings: string; effort: 1 | 2 | 3 } | null = null;
+  /** `from`: the passes picked by hand that its tours begin with. */
+  private answer: { r: MoonSearchAnswer; settings: string; effort: 1 | 2 | 3; from: MoonTour | null } | null = null;
+  private hand: Hand | null = null;
+  /** The arrival as the flight has it, once read (for the arrival at `t`). */
+  private read: { t: number; ask: MoonAsk } | null = null;
+  /** The tour in the plan that is shown, or was last looked at. */
+  private kept: KeptTour | null = null;
+  private asked = 0;
   private pick = 0;
   private flown: MoonFlyAnswer | null = null;
   /** The tour that was flown, as the search had it. */
@@ -95,7 +128,17 @@ export class MoonEditor {
   private live: MoonProgress | null = null;
   private selected: number | null = null;
   private working: 'find' | 'fly' | null = null;
-  private readonly map = new MoonMap((i) => this.select(i, true));
+  private readonly options = new OptionList((i) => this.aim(i, false), (i) => this.pickNext(i));
+  private readonly map = new MoonMap((i) => this.select(i, true), { aim: (i) => this.aim(i, true), pick: (i) => this.pickNext(i) });
+  private readonly progress = new Progress(() => this.host.cancelMoons());
+  /** The pass looked at or being chosen, live, always in view under the map. */
+  private readonly closePic = el('div', { className: 'pl-pass-pic' });
+  private readonly closeDraw = drawer(this.closePic);
+  private readonly closeText = el('div');
+  private readonly close = el('div', { className: 'pl-tour-close', hidden: true }, this.closePic, this.closeText);
+  private readonly picker = el('div', { className: 'pl-tour-picker', hidden: true });
+  private readonly refineBtn = button('Work this flight out finely', () => this.host.workFinely());
+  private readonly pickerSaid = el('div', { className: 'pl-tour-said', role: 'status' });
   private readonly strip = el('div', { className: 'pl-strip where' });
   private readonly title = el('b');
   private readonly arrives = el('span');
@@ -116,6 +159,13 @@ export class MoonEditor {
   private readonly findBtn = button('Find a tour', () => void this.find());
   private readonly widerBtn = button('Look wider', () => void this.find(true));
   private readonly flyBtn = button('Fly this tour', () => void this.fly(), 'primary');
+  private readonly handBtn = button('Build by hand', () => void this.build(null));
+  private readonly restBtn = button('Find the rest', () => void this.findRest(), 'primary');
+  private readonly flyHandBtn = button('Fly these passes', () => void this.fly());
+  private readonly changeBtn = button('Change this tour', () => this.change());
+  /** Wishes for the pass looked at. */
+  private readonly wishDate = new TimeField({ label: 'On', name: 'Date of the pass', precision: 'day', part: 'day', set: (t) => { this.wish({ t }); } });
+  private readonly wishLow: FlybyDistance;
 
   constructor(private readonly host: MoonHost) {
     this.view = systemView(tourCenters()[0]);
@@ -123,6 +173,11 @@ export class MoonEditor {
       label: 'Longest time', name: 'Longest time from the arrival to the goal', precision: 'day', part: 'day',
       limits: () => [DAY, Math.max(DAY, Math.min(20 * 365.25 * DAY, this.host.deadline() - (this.start()?.t ?? 0)))], most: () => (this.host.deadline() < Infinity ? 'when the mission’s time is up' : 'the longest it can be'),
       set: (t) => { this.longest = t / DAY; this.time.setValue(t); this.render(); },
+    });
+    const at = () => (this.selected !== null && this.stops[this.selected]?.body) || usefulMoons(this.view.system)[0].id;
+    this.wishLow = new FlybyDistance(NaN, at, {
+      name: 'No lower than', lowest: () => captureFault(at(), { periapsis: -Infinity, apoapsis: 0 }, Infinity)!.limit, lowestIs: () => `the lowest safe altitude at ${nameOf(at())}`,
+      set: (altitude) => this.wish({ altitude }),
     });
     this.goalSel.onchange = () => {
       const v = this.goalSel.value;
@@ -142,17 +197,19 @@ export class MoonEditor {
       fold('How this works',
         el('div', { className: 'hint', textContent: 'A pass of a moon turns the ship’s way past it. Passing ahead of the moon takes speed off the ship’s orbit about the planet, passing behind it adds some, and neither costs fuel. After a burn into a very long orbit, one pass after another makes the orbit smaller.' }),
         el('div', { className: 'hint', textContent: 'On the map every orbit about the planet is a point: how close it comes to the planet across, how far out it goes up. All orbits on one of a moon’s lines meet that moon at the same v∞, so a pass moves the ship along such a line, and where two moons’ lines cross it can change from one moon to the other.' }),
+        el('div', { className: 'hint', textContent: 'By hand: each large dot on the map is a pass that can come next. Click one, then the next, and have the rest found whenever you like. How high a pass is follows from where the ship goes after it, so it is known once the next one is picked.' }),
         el('div', { className: 'hint', textContent: 'Finding a tour takes up to half a minute; it takes the moons where they really are, and the ship on ellipses between them. Flying it takes two to six minutes: every pass is aimed and flown in the full simulation, and where a pass turns out not to lead on, another way or another tour is tried, so the list can change and get shorter. The last orbit is flown on for a year to see that it lasts. No burn goes exactly as planned: small corrections come on top as you fly.' })),
-    ], [this.out, this.sum, el('div', { className: 'pl-row' }, this.flyBtn, this.findBtn, this.widerBtn)]);
+    ], [this.out, this.sum, el('div', { className: 'pl-row' }, this.flyBtn, this.restBtn, this.flyHandBtn, this.changeBtn, this.findBtn, this.widerBtn, this.handBtn)]);
+    this.picker.append(this.pickerSaid, this.options.root);
     const body = this.root.firstElementChild!;
     // Beside the map there is room for all of what was found; in a narrower window it comes after the goal.
-    const found = el('div', { className: 'pl-tour-found' }, this.results, this.others, this.list);
+    const found = el('div', { className: 'pl-tour-found' }, this.results, this.others, this.picker, this.list);
     const help = body.lastElementChild!;
-    const column = el('div', { className: 'pl-tour-column' }, this.strip, body);
+    const column = el('div', { className: 'pl-tour-column' }, this.strip, this.close, body);
     const main = el('div', { className: 'pl-chain-main' }, column);
-    this.results.append(this.numbers, el('div', { className: 'hint', textContent: 'Radiation near the planet is not modeled.' }));
+    this.results.append(this.numbers, this.refineBtn, el('div', { className: 'hint', textContent: 'Radiation near the planet is not modeled.' }));
     this.strip.append(this.map.root);
-    this.root.prepend(head, main);
+    this.root.prepend(this.progress.root, head, main);
     help.before(found);
     new ResizeObserver(([e]) => {
       const { width, height } = e.contentRect;
@@ -174,8 +231,9 @@ export class MoonEditor {
     this.from = this.host.arrival(body);
     // (A flight to the same place at about the same time is that chain, flown.)
     if (chain && this.from && Math.abs(this.from.t - chain.t) > 30 * DAY) this.from = null;
+    if (!this.from && !chain && this.host.tour()?.body !== body) return;
     if (other) {
-      this.answer = this.flown = this.live = null;
+      this.answer = this.flown = this.live = this.hand = this.read = this.kept = null;
       this.selected = null;
       this.stale.clear();
       delete this.numbers.dataset.html;
@@ -187,7 +245,9 @@ export class MoonEditor {
         ...usefulMoons(this.view.system).map((m) => el('option', { value: m.id, textContent: `Orbit about ${m.name}` })),
         el('option', { value: 'capture', textContent: 'Just captured' }));
       this.setGoal(firstGoal(body, body));
+      if (this.host.tour()?.body !== body) this.loadDraft();
     }
+    this.sync();
     this.render();
   }
 
@@ -195,12 +255,79 @@ export class MoonEditor {
   planChanged(plan: MissionPlan): void {
     this.stale.check(plan);
     if (!this.goal || this.working) return;
+    if (this.sync()) this.render();
     const now = this.host.arrival(this.view.central);
     // (The flight of a changed plan takes a moment: nothing found then says nothing yet.)
     if (now && (!this.chain || Math.abs(now.t - this.chain.t) <= 30 * DAY) && now.t !== this.from?.t) {
       this.from = now;
       this.render();
     }
+  }
+
+  /** Follow the tour in the plan: put there, opened after a reload, edited, undone. Whether what is shown changed. */
+  private sync(): boolean {
+    const kept = this.host.tour();
+    if (kept === this.kept) return false;
+    const was = this.kept;
+    this.kept = kept;
+    if (kept?.body === this.view.central) {
+      if (this.hand) return false; // (Its burns moved while another is being made.)
+      this.show(kept);
+    } else if (was && this.flown) {
+      // (Undone: what is left is the tour as it was found.)
+      this.flown = null;
+      this.selected = null;
+      this.stale.clear();
+      delete this.numbers.dataset.html;
+      this.out.replaceChildren();
+    }
+    return true;
+  }
+
+  /** The tour in the plan, with its numbers and what it was found as. */
+  private show(k: KeptTour): void {
+    this.longest = k.longest;
+    this.time.setValue(k.longest * DAY);
+    this.goal = k.goal;
+    this.syncGoal();
+    this.from ??= { body: k.body, t: k.ask.t, vInf: size(k.ask.vInf) };
+    this.answer = { r: { ok: true, message: '', ask: k.ask, tours: [k.found], alone: k.alone, refused: [] }, settings: this.settings(), effort: 1, from: null };
+    this.pick = 0;
+    this.asFound = k.found;
+    this.flown = { ...k.flown, plan: this.host.plan() };
+    this.live = null;
+  }
+
+  // -- A tour begun, kept over a reload --------------------------------------------------
+
+  private draftFor(): string {
+    const p = this.host.plan();
+    return `${this.host.missionId()}|${p.epoch}|${this.view.central}`;
+  }
+
+  private saveDraft(): void {
+    try {
+      const ask = this.hand ? this.read?.ask : this.answer?.r.ask;
+      if (!ask || this.flown) return localStorage.removeItem(DRAFT);
+      const d: Draft = { of: this.draftFor(), body: this.view.central, goal: this.goal, longest: this.longest, ask, tour: this.hand ? this.hand.tour : this.tour, hand: !!this.hand };
+      localStorage.setItem(DRAFT, JSON.stringify(d));
+    } catch { /* storage full or blocked: not kept */ }
+  }
+
+  private loadDraft(): void {
+    try {
+      const d = JSON.parse(localStorage.getItem(DRAFT) ?? 'null') as Draft | null;
+      const s = this.start();
+      if (!d || !s || d.of !== this.draftFor() || !d.ask || !(Math.abs(d.ask.t - s.t) < DAY) || (d.tour && (!Array.isArray(d.tour.stops) || !d.tour.capture))) return;
+      this.longest = d.longest;
+      this.time.setValue(d.longest * DAY);
+      this.goal = d.goal;
+      this.syncGoal();
+      if (d.hand) {
+        this.read = { t: s.t, ask: d.ask };
+        void this.build(d.tour);
+      } else if (d.tour) this.answer = { r: { ok: true, message: '', ask: d.ask, tours: [d.tour], alone: null, refused: [] }, settings: this.settings(), effort: 1, from: null };
+    } catch { /* not one of ours */ }
   }
 
   private start(): { t: number; vInf: number } | null {
@@ -232,6 +359,8 @@ export class MoonEditor {
     this.goal = g;
     this.syncGoal();
     this.render();
+    // (What is still to spend is for the goal.)
+    if (this.hand && this.read) void this.build(this.hand.tour, this.hand.refused);
   }
 
   private syncGoal(): void {
@@ -269,18 +398,30 @@ export class MoonEditor {
     return [plan ? Math.min(plan.epoch, t) : t - 30 * DAY, t + (this.longest + AFTER) * DAY];
   }
 
-  private async look(effort: 1 | 2 | 3): Promise<boolean> {
+  private readonly bar: OnProgress = (label, done, total) => this.progress.show(label, done, total);
+
+  /** The plan up to the arrival, as finely as the moons need it; null: only a chain. */
+  private incoming(t: number): MissionPlan | null {
+    return this.from ? finer(upTo(this.host.plan(), t).plan) : null;
+  }
+
+  private async look(effort: 1 | 2 | 3, from: MoonTour | null = null): Promise<boolean> {
     const settings = this.settings();
-    const ask = this.ask(effort);
-    const plan = this.from ? finer(upTo(this.host.plan(), ask.t).plan) : null;
-    const r = await this.host.searchMoons({ type: 'moon-search', plan, ask }, ...this.span(plan, ask.t));
+    const known = from && this.read;
+    const ask = known ? { ...plainAsk(known.ask, this.goal, this.longest), effort } : this.ask(effort);
+    const plan = known ? null : this.incoming(ask.t);
+    const r = await this.host.moonJob({ type: 'moon-search', plan, ask, ...(from ? { from: from.capture } : {}) }, ...this.span(plan, ask.t), this.bar);
     if (!r) return false;
-    this.answer = { r, settings, effort };
+    if (from && !r.ok) throw new Error(`${r.message || 'no way on was found'}: take out a pass, allow more time or choose another goal`);
+    this.answer = { r, settings, effort, from };
+    if (r.ok) this.read = { t: this.start()!.t, ask: plainAsk(r.ask, this.goal, this.longest) };
+    this.hand = null;
     this.pick = 0;
     this.flown = this.live = null;
     this.selected = null;
     this.stale.clear();
     delete this.numbers.dataset.html;
+    this.saveDraft();
     return r.ok;
   }
 
@@ -296,22 +437,137 @@ export class MoonEditor {
       this.out.dataset.state = 'failed';
       this.out.innerHTML = `<div class="pl-fail">${esc(this.sentence((e as Error).message))}</div>`;
     } finally {
+      this.progress.hide();
       this.working = null;
       this.live = null;
       this.render();
+      const { then } = this;
+      this.then = null;
+      then?.();
     }
   }
 
   private find(wider = false): Promise<void> {
-    const was = this.answer?.effort ?? 1;
-    return this.work('find', async () => { await this.look(wider ? (Math.min(3, was + 1) as 2 | 3) : 1); });
+    const { effort = 1, from = null } = this.answer ?? {};
+    return this.work('find', async () => { await this.look(wider ? (Math.min(3, effort + 1) as 2 | 3) : 1, wider ? from : null); });
+  }
+
+  // -- By hand --------------------------------------------------------------------------
+
+  private findRest(): Promise<void> {
+    const from = this.hand?.tour ?? null;
+    return this.work('find', async () => { await this.look(1, from); });
+  }
+
+  /** The arrival as the flight has it. Reading it, and the ways to begin there, takes some seconds the first time. */
+  private async arrival(): Promise<MoonAsk | null> {
+    const s = this.start()!;
+    if (this.answer?.r.ok && this.current()) this.read = { t: s.t, ask: this.answer.r.ask };
+    if (!this.read || Math.abs(this.read.t - s.t) > DAY / 2) {
+      this.read = null;
+      const ask = this.ask(1);
+      const plan = this.incoming(ask.t);
+      if (!plan) this.read = { t: s.t, ask };
+      else {
+        const r = await this.host.moonJob({ type: 'moon-search', plan, ask: { ...ask, stops: [{ moon: usefulMoons(this.view.system)[0].id }], only: true } }, ...this.span(plan, ask.t), this.bar);
+        if (!r) return null;
+        // (The first moon may be out of reach: the arrival is read all the same.)
+        if (!r.ok && !r.refused.length) throw new Error(r.message);
+        this.read = { t: s.t, ask: r.ask };
+      }
+    }
+    return plainAsk(this.read!.ask, this.goal, this.longest);
+  }
+
+  /** Go on by hand from `tour` (null: from the capture on). */
+  private async build(tour: MoonTour | null, refused: Hand['refused'] = []): Promise<void> {
+    if (this.working || !this.start()) return;
+    const mine = ++this.asked;
+    const h: Hand = this.hand = { tour, options: [], aimed: 0, loading: true, said: '', refused };
+    this.flown = this.live = null;
+    this.selected = null;
+    this.stale.clear();
+    delete this.numbers.dataset.html;
+    delete this.out.dataset.state;
+    this.out.replaceChildren();
+    this.render();
+    try {
+      const ask = await this.arrival();
+      const r = ask && (await this.host.moonJob({ type: 'moon-next', plan: null, ask, tour: tour?.capture ?? null }, ...this.span(null, ask.t), this.bar));
+      if (mine !== this.asked) return;
+      if (!r) h.said = 'Canceled.';
+      else [h.options, h.said] = [(r as MoonNextAnswer).options, r.ok ? '' : this.sentence(r.message)];
+    } catch (e) {
+      if (mine !== this.asked) return;
+      h.said = this.sentence((e as Error).message);
+    }
+    this.progress.hide();
+    h.loading = false;
+    this.saveDraft();
+    this.render();
+  }
+
+  private pickNext(i: number): void {
+    const o = this.hand?.options[i];
+    if (o && !this.hand!.loading && !this.working) void this.build(o.tour);
+  }
+
+  private aim(i: number, onMap: boolean): void {
+    const h = this.hand;
+    if (!h || !h.options[i] || (h.aimed === i && this.selected === null)) return;
+    h.aimed = i;
+    this.selected = null;
+    this.options.show(h.options, i, h.loading, !h.tour);
+    if (onMap) this.options.reveal(i);
+    this.renderMap();
+    this.renderClose();
+  }
+
+  /** The tour in the plan, or one found, as passes to change. */
+  private change(): void {
+    if (this.working) return;
+    this.flown = null;
+    this.selected = null;
+    this.stale.clear();
+    delete this.numbers.dataset.html;
+    this.out.replaceChildren();
+    this.render();
+  }
+
+  /** The tour shown, as it was found or picked: what the stops' buttons work on. */
+  private get editable(): MoonTour | null {
+    return this.flown || this.live ? null : this.hand ? this.hand.tour : this.tour;
+  }
+
+  /** Look for a tour of just these passes. */
+  private keep(stops: MoonChoice[]): Promise<void> {
+    return this.work('find', async () => {
+      const ask = await this.arrival();
+      if (!ask) return;
+      const r = await this.host.moonJob({ type: 'moon-search', plan: null, ask: { ...ask, stops, only: true } }, ...this.span(null, ask.t), this.bar);
+      if (!r) return;
+      const refused = r.refused.map((q) => ({ ...q, moon: stops[q.stop].moon }));
+      if (!r.tours.length) throw new Error(refused.length ? refused.map((q) => refusalText(q, q.moon)).join(' ') : r.message);
+      this.then = () => void this.build(r.tours[0], refused);
+    });
+  }
+  private then: (() => void) | null = null;
+
+  private wish(w: Partial<MoonChoice>): void {
+    const t = this.editable;
+    const k = this.selected;
+    if (!t || !k) return;
+    const own = wishesOf(t.stops.slice(0, k + 1));
+    own[k - 1] = { ...own[k - 1], ...w };
+    void this.keep([...own, ...without([t.stops[0], ...t.stops.slice(k)], 1)]);
   }
 
   private fly(): Promise<void> {
     return this.work('fly', async () => {
       const say = (state: string, html: string) => { this.out.dataset.state = state; this.out.innerHTML = html; };
       /** The tour is one the player has seen, from the arrival as it is flown. */
-      const before = !!this.from && this.current();
+      const picked = this.hand?.tour ?? null;
+      const before = !!this.from && (!!picked || this.current());
       if (!this.from) {
         const { chain } = this;
         if (!(await chain!.fly(this.out))) return;
@@ -322,41 +578,61 @@ export class MoonEditor {
       if (this.host.begun() && finer(given) !== given) {
         return say('failed', '<div class="pl-fail">This flight has begun, and passes of moons need it worked out more finely from the launch on. Rewind it to its start, then fly the tour.</div>');
       }
-      if (!this.current() && !(await this.look(this.answer?.effort ?? 1))) {
+      if (!picked && !this.current() && !(await this.look(this.answer?.effort ?? 1))) {
         return say('failed', this.answer?.r.message ? `<div class="pl-fail">${esc(this.sentence(this.answer.r.message))}</div>` : '');
       }
-      const { r } = this.answer!;
+      const base = picked && await this.arrival();
+      if (picked && !base) return;
+      const r = picked ? { ask: { ...base!, only: true }, tours: [picked], alone: null } : this.answer!.r;
       const start = this.host.plan();
+      if (this.from && finer(start) !== start) {
+        const moved = this.movedText(r.ask);
+        if (!(await question({ title: 'Work the whole flight out more finely?', action: 'Work it out finely and fly', text: `Passes of moons need this flight worked out more finely than it is, from the launch on. ${moved} Burns before it stay as they are, passes on the way may move. Undo takes it back.` }))) return say('canceled', '<div class="hint">Not flown: the plan is as it was.</div>');
+        if (this.host.plan() !== start) return say('failed', '<div class="pl-fail">The plan changed meanwhile: look at the tour again, then fly it.</div>');
+      }
       // (Found just now, from the arrival as flown: not what the player saw when they asked. One the ship cannot do is not begun.)
       const takes = withCorrections(r.tours[this.pick]).dv;
       const aboard = budget(upTo(start, r.ask.t).plan).remaining;
       if (!before && takes > aboard) {
         return say('partial', `<div class="pl-fail">The chain is in the plan, the tour is not: from its arrival as flown the best tour found takes ${fmtDv(takes)}, and the ship arrives with ${fmtDv(aboard)}. Look wider, allow more time, or ask for a larger orbit.</div>`);
       }
-      const { plan: base, removed } = upTo(start, r.ask.t);
-      const plan = finer(base);
+      const { plan: rest, removed } = upTo(start, r.ask.t);
+      const plan = finer(rest);
       // (The one chosen, and those to go on to when it cannot be flown.)
       const tours = [r.tours[this.pick], ...r.tours.filter((_, i) => i !== this.pick)];
       say('running', '<div class="hint">Flying the tour, pass by pass: two to six minutes. The map and the clock can be used meanwhile; the plan gets it all at the end.</div>');
-      const f = await this.host.flyMoons({ type: 'moon-fly', plan, missionId: this.host.missionId(), ask: r.ask, capture: tours[0].capture, others: tours.slice(1).map((t) => t.capture) }, ...this.span(plan, r.ask.t), (p) => {
-        this.live = p;
+      const f = await this.host.moonJob({ type: 'moon-fly', plan, missionId: this.host.missionId(), ask: r.ask, capture: tours[0].capture, others: tours.slice(1).map((t) => t.capture) }, ...this.span(plan, r.ask.t), (label, done, total, moons) => {
+        this.bar(label, done, total);
+        if (!moons) return;
+        this.live = moons;
         this.render();
       });
       if (!f) return say('canceled', '<div class="hint">Canceled: the plan is as it was.</div>');
       this.flown = f;
       this.asFound = tours[f.tour] ?? tours[0];
+      if (picked) {
+        this.answer = { r: { ok: true, message: '', refused: [], ...r }, settings: this.settings(), effort: 1, from: null };
+        this.pick = 0;
+        this.hand = null;
+      }
       this.selected = null;
       const put = (anyway = false) => {
         if (!anyway && this.host.plan() !== start) {
           say('failed', '<div class="pl-fail">The tour is flown, but the plan changed meanwhile. Putting the tour in it takes the plan back to how it was, with the tour added.</div>');
           return this.out.append(button('Put the tour in', () => put(true)));
         }
-        const why = this.host.applyTour(f.plan, burnNames(f.stops, this.host.nodeNames().slice(0, plan.burns.length), f.plan.burns.length), plan.burns.length);
+        const { plan: _p, ...rest } = f;
+        void _p;
+        const kept: KeptTour = { body: this.view.central, goal: this.goal, longest: this.longest, ask: r.ask, alone: r.alone, found: this.asFound!, flown: rest };
+        this.kept = kept;
+        const why = this.host.applyTour(f.plan, burnNames(f.stops, this.host.nodeNames().slice(0, plan.burns.length), f.plan.burns.length), kept);
         if (why) return say('failed', `<div class="pl-fail">Not put in the plan: it would not be valid (${esc(why)}).</div>`);
         // (Its numbers are for the plan as it is now.)
+        this.kept = this.host.tour();
+        this.saveDraft();
         this.render();
         this.stale.of(this.host.plan());
-        say(f.ok ? 'done' : 'partial', `<div class="${f.ok ? 'pl-ok' : 'pl-fail'}">In the plan: ${f.plan.burns.length - plan.burns.length} burns${removed ? `, in place of ${removed} that were there` : ''}, each named after the stop it is for.${finer(start) !== start ? ' The whole flight is now worked out more finely, as moons need: earlier passes may move a little.' : ''}</div>`);
+        say(f.ok ? 'done' : 'partial', `<div class="${f.ok ? 'pl-ok' : 'pl-fail'}">In the plan: ${f.plan.burns.length - plan.burns.length} burns${removed ? `, in place of ${removed} that were there` : ''}, each named after the stop it is for.${finer(start) !== start ? ' The whole flight is worked out finely now.' : ''}</div>`);
       };
       if (f.ok) return put();
       say('failed', `<div class="pl-fail">${esc(this.sentence(f.message))} The plan is as it was.</div>`);
@@ -366,6 +642,15 @@ export class MoonEditor {
 
   private readonly sentence = (s: string): string => (s ? `${s[0].toUpperCase()}${s.slice(1)}${/[.!?]$/.test(s) ? '' : '.'}` : '');
 
+  /** How the arrival moves once the flight is worked out finely; '' when it is so already, or that is not known yet. */
+  private movedText(ask: MoonAsk): string {
+    if (!this.from) return '';
+    const dt = ask.t - this.from.t;
+    const a = Math.abs(dt);
+    const dv = size(ask.vInf) - this.from.vInf;
+    return a < 60 && Math.abs(dv) < 1 ? 'Its arrival does not move.' : `Its arrival moves to ${plannerDate(ask.t, false)}, ${a < 3600 ? `${Math.max(1, Math.round(a / 60))} min` : a < DAY ? `${(a / 3600).toFixed(1)} h` : days(a / DAY)} ${dt < 0 ? 'earlier' : 'later'}, at v∞ ${(size(ask.vInf) / 1e3).toFixed(2)} km/s.`;
+  }
+
   // -- What is shown ------------------------------------------------------------------
 
   private get tour(): MoonTour | null {
@@ -373,7 +658,7 @@ export class MoonEditor {
   }
 
   private get stops(): readonly MoonStop[] {
-    return this.live?.stops ?? this.flown?.stops ?? this.tour?.stops ?? [];
+    return this.live?.stops ?? (this.hand ? this.hand.tour?.stops : this.flown?.stops ?? this.tour?.stops) ?? [];
   }
 
   private select(i: number | null, scroll = false): void {
@@ -389,12 +674,25 @@ export class MoonEditor {
     this.title.textContent = `${nameOf(view.central)} by its moons`;
     this.arrives.textContent = s ? `Arrives ${fmtDay(s.t)} at v∞ ${(s.vInf / 1e3).toFixed(2)} km/s, ${this.from ? 'as your plan flies' : 'by the chain’s dates (not flown yet)'}` : 'Nothing arrives there';
     const selected = this.selected !== null && this.selected < stops.length ? this.selected : null;
-    this.map.update(view, { stops, selected, goal: this.goal });
+    this.renderMap();
     const current = this.current();
     const busy = this.working !== null;
-    this.findBtn.disabled = busy || !s;
-    this.findBtn.textContent = this.answer && !current ? 'Find a tour again' : 'Find a tour';
-    this.widerBtn.hidden = !this.answer || !current || this.answer.effort === 3;
+    const { hand, flown } = this;
+    const loading = !!hand?.loading;
+    this.findBtn.disabled = busy || loading || !s;
+    this.findBtn.textContent = flown ? 'Find another tour' : hand ? 'Start over with a tour found' : this.answer && !current ? 'Find a tour again' : 'Find a tour';
+    this.findBtn.hidden = !!hand?.tour;
+    this.handBtn.disabled = busy || loading || !s;
+    this.handBtn.hidden = !!hand && !hand.tour;
+    this.handBtn.textContent = hand ? 'Start over' : 'Build by hand';
+    this.restBtn.hidden = this.flyHandBtn.hidden = !hand?.tour;
+    this.restBtn.disabled = busy || loading;
+    this.flyHandBtn.disabled = busy || loading || !this.from;
+    this.flyHandBtn.title = this.from ? 'Put burns for these passes in the plan and stop after the last (some minutes)' : 'Fly the chain first: find the rest, then “Fly the chain and a tour”';
+    this.changeBtn.hidden = !flown;
+    this.changeBtn.disabled = busy;
+    this.flyBtn.hidden = !!hand || !!flown;
+    this.widerBtn.hidden = !!flown || !!hand || !this.answer || !current || this.answer.effort === 3;
     this.widerBtn.disabled = busy;
     this.flyBtn.disabled = busy || !s || !this.tour || !current;
     this.flyBtn.textContent = this.from ? 'Fly this tour' : 'Fly the chain and a tour';
@@ -402,8 +700,47 @@ export class MoonEditor {
     for (const f of [this.goalSel, this.periSel]) f.disabled = busy;
     for (const f of [this.time.root, this.apo.root, this.peri.root]) f.inert = busy;
     this.renderNumbers(current);
+    this.renderPicker();
+    this.renderClose();
     this.renderOthers();
     this.renderStops(selected);
+  }
+
+  private renderMap(): void {
+    const { hand, stops } = this;
+    const selected = this.selected !== null && this.selected < stops.length ? this.selected : null;
+    const next = hand && !this.live && !hand.loading ? hand.options : undefined;
+    this.map.update(this.view, { stops, selected, goal: this.goal, next, aimed: next && selected === null ? hand!.aimed : null });
+  }
+
+  private renderPicker(): void {
+    const h = this.live ? null : this.hand;
+    this.picker.hidden = !h;
+    if (!h) return;
+    const refused = h.refused.map((q) => `<div class="pl-warn">${q.stop + 1}. ${esc(refusalText(q, q.moon))}</div>`).join('');
+    const last = h.tour?.stops.at(-1);
+    const what = h.loading ? (h.tour ? 'Looking for the passes that can come next…' : 'Working out the ways to begin: some seconds…') : h.said || (last ? `After ${nameOf(last.body)}: click where to go next, here or on the map.` : 'Click the first moon to pass after the capture, here or on the map.');
+    this.pickerSaid.innerHTML = `${refused}<div>${esc(what)}</div>`;
+    this.options.root.hidden = !h.options.length;
+    this.options.show(h.options, this.selected === null ? h.aimed : -1, h.loading || this.working !== null, !h.tour);
+  }
+
+  /** The picture under the map: of the stop looked at; else of the pass before the one pointed at, as that one would have it. */
+  private renderClose(): void {
+    const { view, stops } = this;
+    const z = this.selected === null ? undefined : stops[this.selected];
+    const o = z || this.live ? undefined : this.hand?.options[this.hand.aimed];
+    const shown = z ?? o?.tour.stops.at(-2);
+    this.close.hidden = !z && !this.hand;
+    if (this.close.hidden) return;
+    const m = shown && memberOf(view.system, shown.body);
+    const f = m && report(shown, m.minRadius);
+    this.closePic.hidden = !f;
+    if (f) this.closeDraw(flybySvg(f, m.gm, shown.body, nameOf(shown.body)));
+    const at = (q: { periapsis: number; apoapsis: number }) => orbitSize(view.central, { rp: q.periapsis + bodyRadius(view.central), ra: q.apoapsis + bodyRadius(view.central) });
+    const lines = z ? this.about1(z, this.selected!) : o ? optionText(o, at) : ['Point at a pass to see it'];
+    const html = lines.map((t, i) => `<div${i ? '' : ' class="pl-where-first"'}>${esc(t)}</div>`).join('');
+    if (this.closeText.innerHTML !== html) this.closeText.innerHTML = html;
   }
 
   private renderNumbers(current: boolean): void {
@@ -419,11 +756,25 @@ export class MoonEditor {
     }
     const plan = this.from ? upTo(this.host.plan(), this.start()!.t).plan : null;
     const has = plan ? budget(plan).remaining : null;
-    const { flown, tour } = this;
+    const { flown, tour, hand } = this;
+    const fine = !flown && plan && finer(this.host.plan()) !== this.host.plan();
+    // (Said before anything is changed: what working the flight out finely does to it.)
+    const moved = !fine ? '' : r?.ok || this.read ? `<div class="pl-note">For moons this flight has to be worked out more finely, from the launch on. ${this.movedText(this.read?.ask ?? r!.ask)} That is done when a tour is flown, and asked first.</div>`
+      : `<div class="pl-note">For moons this flight has to be worked out more finely, from the launch on, which can move where it arrives.${r ? ' Worked out so, it does not get there as it is.' : ''}</div>`;
+    this.refineBtn.hidden = !(fine && r && !r.ok && !this.read);
+    if (hand) {
+      const { tour: t } = hand;
+      const aboard = has === null ? '' : `, of the ${fmtDv(has)} the ship arrives with`;
+      say(moved + (t ? `<div>${passesOf(t.stops)} picked, up to ${fmtDay(t.stops.at(-1)!.t)}.</div>` : ''));
+      this.numbers.hidden = !this.numbers.innerHTML;
+      this.sum.innerHTML = this.working === 'find' ? 'Looking for the rest: up to half a minute…' : t ? `<b>${fmtDv(t.dv)}</b> in ${days(t.days)} for ${passesOf(t.stops)}${aboard}` : `By hand: no pass yet${aboard}`;
+      return;
+    }
+    this.numbers.hidden = false;
     if (!tour || !r) {
       const why = r?.message ?? '';
       const without = r?.alone ? ` With burns alone the same takes ${fmtDv(r.alone.dv)} ${r.alone.days < 0.5 ? 'at once' : `in ${days(r.alone.days)}`}.` : '';
-      say(why ? `<div class="pl-fail">${esc(this.sentence(why))}${without} Allow more time, or choose another orbit.</div>` : `<div class="hint">Choose a goal, then Find a tour: how to get there with the least fuel by flying past ${esc(usefulMoons(this.view.system).map((m) => m.name).join(', '))}.${has === null ? '' : ` The ship arrives with ${fmtDv(has)}.`}</div>`);
+      say(moved + (why ? `<div class="pl-fail">${esc(this.sentence(why))}${without} Allow more time, or choose another orbit.</div>` : `<div class="hint">Choose a goal, then Find a tour: how to get there with the least fuel by flying past ${esc(usefulMoons(this.view.system).map((m) => m.name).join(', '))}.${has === null ? '' : ` The ship arrives with ${fmtDv(has)}.`}</div>`));
       this.sum.textContent = this.working === 'find' ? 'Looking for tours: up to half a minute…' : 'No tour yet';
       return;
     }
@@ -462,23 +813,24 @@ export class MoonEditor {
     }
     if (!flown && alone && alone.dv <= dv) html += '<div class="pl-warn">This saves nothing: burns alone get there with less. Look wider, or allow more time.</div>';
     if (!current && !flown) html += '<div class="pl-stale">For the goal or the time as they were: find a tour again.</div>';
+    if (!flown) html += `<div class="hint">Flying it usually takes more: every pass is aimed in the full simulation${FLOWN_COSTS ? `, ${FLOWN_COSTS}` : ''}.</div>${moved}`;
     say(html);
     const saves = alone ? alone.dv - dv : 0;
     if (short) {
       this.sum.innerHTML = `<b class="bad">${flown.reached === 'orbit' ? 'In orbit, but not the one asked for' : 'The goal was not reached'}</b>: ${fmtDv(dv)} in ${days(time)}, ${passesOf(flown.stops)} flown`;
       return;
     }
-    this.sum.innerHTML = this.working === 'find' ? 'Looking for tours: up to half a minute…' : `<b>${fmtDv(dv)}</b> in ${days(time)}${left === null ? '' : left < 0 ? `, <b class="bad">${fmtDv(-left)} short</b>` : `, <b class="${scarce ? 'warnc' : ''}">${fmtDv(left)} left</b>`}${alone && saves > 0 ? `, ${fmtDv(saves)} less than with burns alone` : ''}`;
+    this.sum.innerHTML = this.working === 'find' ? 'Looking for tours: up to half a minute…' : `<b>${fmtDv(dv)}</b>${flown ? ` flown (${fmtDv(need.dv)} as searched for)` : ''} in ${days(time)}${left === null ? '' : left < 0 ? `, <b class="bad">${fmtDv(-left)} short</b>` : `, <b class="${scarce ? 'warnc' : ''}">${fmtDv(left)} left</b>`}${alone && saves > 0 ? `, ${fmtDv(saves)} less than with burns alone` : ''}`;
   }
 
   private renderOthers(): void {
     const tours = this.answer?.r.tours ?? [];
-    this.others.hidden = tours.length < 2 || !!this.flown || !!this.live;
+    this.others.hidden = tours.length < 2 || !!this.flown || !!this.live || !!this.hand;
     this.others.replaceChildren(...(this.others.hidden ? [] : tours.map((t, i) => {
       const b = el('button', { type: 'button', className: `pl-op${i === this.pick ? ' chosen' : ''}`, disabled: this.working !== null, innerHTML: `<b>${fmtDv(withCorrections(t).dv)}</b> <span>${days(t.days)}</span> <span>${passesOf(t.stops)}</span>` });
       b.setAttribute('role', 'radio');
       b.setAttribute('aria-checked', String(i === this.pick));
-      b.onclick = () => { this.pick = i; this.selected = null; this.render(); };
+      b.onclick = () => { this.pick = i; this.selected = null; this.saveDraft(); this.render(); };
       return b;
     })));
   }
@@ -494,7 +846,7 @@ export class MoonEditor {
       const o = orbitAfter(view.central, z);
       const alt = z.altitude + (radius ? bodyRadius(z.body) : 0);
       const dv = burnsOf(z);
-      const name = z.kind === 'pass' ? nameOf(z.body) : z.kind === 'capture' ? 'Capture' : z.body === view.central ? 'Last orbit' : `Orbit ${nameOf(z.body)}`;
+      const name = stopName(view.central, z, i).replace(/^\d+\. /, '');
       const b = el('button', { type: 'button', className: 'pl-tour-row', title: `${plannerDate(z.t)}, ${days((z.t - stops[0].t) / DAY)} after the arrival`, dataset: { stop: String(i), kind: z.kind },
         innerHTML: `<span>${z.kind === 'pass' ? i : ''}</span><span>${esc(name)}</span><span>${fmtDay(z.t)}</span><span>${Number.isFinite(alt) ? Math.round(alt / 1e3).toLocaleString('en-US') : '—'}</span><span>${o ? orbitSize(view.central, o, true) : '—'}</span><span>${dv >= 0.05 ? dv.toFixed(1) : '·'}</span>` });
       b.setAttribute('aria-expanded', String(i === selected));
@@ -503,21 +855,37 @@ export class MoonEditor {
     }));
   }
 
-  /** The stop looked at: its picture, what the pass does, and its burns. */
-  private detail(z: MoonStop, i: number): HTMLElement {
+  /** What the stop looked at does, in lines beside its picture. */
+  private about1(z: MoonStop, i: number): string[] {
     const { view, stops } = this;
-    const m = memberOf(view.system, z.body);
-    const pic = el('div', { className: 'pl-pass-pic' });
-    const f = m && report(z, m.minRadius);
-    if (f) drawer(pic)(flybySvg(f, m.gm, z.body, nameOf(z.body)));
     const lines: string[] = [`${plannerDate(z.t, false)}, ${days((z.t - stops[0].t) / DAY)} after the arrival`];
     if (z.vInf !== null) lines.push(`v∞ ${(z.vInf / 1e3).toFixed(2)} km/s${z.pass ? `, turned ${(z.pass.turn * DEG).toFixed(1)}°` : ''}`);
     if (z.pass) lines.push(z.pass.side === 'ahead' ? 'Passes ahead of the moon: takes speed off the ship' : 'Passes behind the moon: adds speed to the ship');
     const before = orbitAfter(view.central, stops[i - 1]);
     const after = orbitAfter(view.central, z);
     if (after) lines.push(`Orbit ${before ? `${orbitSize(view.central, before, true)} → ` : ''}${orbitSize(view.central, after)}`);
+    else if (z.kind === 'pass' && !z.pass) lines.push('How it is left follows from where the ship goes next');
+    return lines;
+  }
+
+  /** Under the stop looked at in the list: its burns, and what can be done about it. (Its picture is under the map, in view.) */
+  private detail(z: MoonStop, i: number): HTMLElement {
     const burns = z.burns.filter((b) => b.dv >= 0.005);
-    return el('div', { className: 'pl-tour-detail' }, f ? pic : null,
-      el('div', { innerHTML: lines.map((t) => `<div>${esc(t)}</div>`).join('') + (burns.length ? `<table class="pl-table"><tr><th>Burn</th><th>When</th><th>Δv</th></tr>${burns.map((b) => `<tr><td>${b.index === null ? '' : `#${b.index + 1} `}${BURN[b.kind]}</td><td class="nowrap">${fmtDay(b.t)}</td><td class="nowrap">${fmtDvFine(b.dv)}</td></tr>`).join('')}</table>` : '<div class="hint">No burn for this stop.</div>') }));
+    const t = this.editable;
+    const acts: HTMLElement[] = [];
+    if (t && i > 0 && !this.working) {
+      const small = (text: string, title: string, f: () => void) => { const b = button(text, f, 'small'); b.title = title; return b; };
+      const later = i < t.stops.length - 1;
+      acts.push(small('Choose again', `Pick another pass here${later ? '; the ones after it go' : ''}`, () => void this.build(cutTour(t, i - 1))));
+      if (later) acts.push(small('Go on by hand', 'Keep the tour up to this pass and pick the next yourself', () => void this.build(cutTour(t, i))));
+      acts.push(small('Remove', later ? 'Take this pass out; the ones after it stay where they can still be reached' : 'Take this pass out', () => { if (later) void this.keep(without(t.stops, i)); else void this.build(cutTour(t, i - 1)); }));
+    }
+    const wishes = acts.length && this.hand && z.kind === 'pass' ? el('div', { className: 'pl-tour-wishes' }, this.wishDate.root, this.wishLow.root) : null;
+    if (wishes) {
+      this.wishDate.setValue(z.t);
+      this.wishLow.show(Number.isFinite(z.altitude) ? z.altitude : captureFault(z.body, { periapsis: -Infinity, apoapsis: 0 }, Infinity)!.limit);
+    }
+    return el('div', { className: 'pl-tour-detail' }, acts.length ? el('div', { className: 'pl-row' }, ...acts) : null, wishes,
+      el('div', { innerHTML: (burns.length ? `<table class="pl-table"><tr><th>Burn</th><th>When</th><th>Δv</th></tr>${burns.map((b) => `<tr><td>${b.index === null ? '' : `#${b.index + 1} `}${BURN[b.kind]}</td><td class="nowrap">${fmtDay(b.t)}</td><td class="nowrap">${fmtDvFine(b.dv)}</td></tr>`).join('')}</table>` : '<div class="hint">No burn for this stop.</div>') }));
   }
 }
