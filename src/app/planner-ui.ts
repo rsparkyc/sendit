@@ -232,7 +232,6 @@ export class PlannerWindow {
     addTab('chain', 'Flyby chain', this.chainPane());
     addTab('course', 'Correct course', this.course.root);
     this.moonUi.root.classList.add('pl-pane');
-    body.append(this.moonUi.root);
     // A button pressed with the mouse gives the focus back to the window, so Space still means play; one reached with
     // the keyboard keeps its own Space and Enter.
     root.addEventListener('click', (e) => {
@@ -344,7 +343,11 @@ export class PlannerWindow {
   private tab(id: string): void {
     this.shown = id;
     const moons = id === 'chain' && this.atMoons;
-    this.moonUi.root.style.display = moons ? '' : 'none';
+    // (In the page only while it shows: its parts go by the names the chain's have.)
+    if (moons !== this.moonUi.root.isConnected) {
+      if (moons) this.chainUi.root.after(this.moonUi.root);
+      else this.moonUi.root.remove();
+    }
     for (const [k, t] of this.tabs) {
       t.pane.style.display = k === id && !moons ? '' : 'none';
       t.btn.setAttribute('aria-selected', String(k === id));
