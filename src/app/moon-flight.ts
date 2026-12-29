@@ -447,7 +447,8 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
         try { y = on(d); } catch { return [NaN, NaN]; }
         const g = passAt(y, m2, t2);
         if (!g) return [NaN, NaN];
-        const low = goalRp ?? m2.rMin;
+        // (With nothing after it: a low one, but by more than it is found to over the lowest safe one.)
+        const low = goalRp ?? m2.rMin + 50e3;
         const A2 = target ?? times(g.B, Math.sqrt(low ** 2 + (2 * low * m2.mu) / g.w ** 2) / norm(g.B));
         return [dot(less(g.B, A2), i1), dot(less(g.B, A2), i2)];
       };
@@ -471,6 +472,8 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
       const y = plus(base, z.x);
       const there = passAt(on(y), m2, t2);
       if (!there || Math.abs(there.t - l.t1) > LATE * m2.period) return null;
+      // (Nothing puts right a last pass that is too low.)
+      if (input.only && !then && goalRp === null && there.rp < m2.rMin + OVER) return null;
       const g = pass(y);
       if (!g || !(g.rp >= m.rMin + OVER)) return null;
       // Past the planet on the way there: no lower than is safe, as flown.
