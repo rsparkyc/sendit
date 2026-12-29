@@ -758,7 +758,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     - Costs are burns, as a range: what flying a tour has taken, against what the search has (`likely` in `moon-types.ts`). After flying, what it took is shown with what was searched for.
     - Passes of moons need the flight worked out with `rtol` 1e-12 from the launch on. A chain that ends at such a planet is flown so from the start; for another flight the change, and where it moves the arrival, is said first and asked.
     - Tours are searched and flown in a planner worker of their own, so that another planner job does not end one that takes minutes.
-    - A flown tour is kept beside the plan (`kept-tour.ts`), undone and saved with it, but is never in the plan or a link: its burns are one line in the burn list and one band on the timeline. The plan it makes is also saved as the flight as planned (`profile.ts`). One not flown yet is kept in the browser for that flight.
+    - A flown tour is kept beside the plan (`kept-tour.ts`), undone and saved with it, but is never in the plan or a link: its burns are one line in the burn list and one band on the timeline. The plan it makes is also saved as the flight as planned (`profile.ts`). What counts as coming by a body, and as the same pass at another time, goes by the body's own orbit (`pass-scale.ts`): moons come round in days. One not flown yet is kept in the browser for that flight.
     - Radiation is not modeled.
   - "Suggest routes", beside "Where next?" on the pinned map, lists whole sequences in the map's place (`route-list.ts`, search in
     `src/planning/routes.ts`, run in the planner worker: about 0.3 s for up to 3 flybys, 1 to 2 s for 4, 4 s for 5). It knows no dates:

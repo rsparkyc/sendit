@@ -6,8 +6,9 @@
 import type { MoonAsk, MoonFlyAnswer, MoonGoalAsked, MoonStop, MoonTour } from './moon-types';
 import type { MissionPlan, PlanBurn } from './mission-layer';
 import { followBurn } from './nodes';
-import { BODIES } from './physics';
+import { BODIES, BODY_DATA } from './physics';
 
+const DAY = 86400;
 const nameOf = (id: string): string => BODIES.find((b) => b.id === id)?.name ?? id;
 
 export interface KeptTour {
@@ -35,6 +36,12 @@ export function tourLine(t: KeptTour, burns: number): string {
 /** What a stop is called in a list. */
 export function stopName(center: string, z: MoonStop, k: number): string {
   return z.kind === 'pass' ? `${k}. ${nameOf(z.body)}` : z.kind === 'capture' ? 'Capture' : z.body === center ? 'Last orbit' : `Orbit ${nameOf(z.body)}`;
+}
+
+/** A pass of the flight as planned that the tour does not have: it happens to come by a moon there. */
+export function byChance(t: KeptTour | null, p: { body: string; t: number }): boolean {
+  if (!t || BODY_DATA.find((b) => b.id === p.body)?.parent !== t.body) return false;
+  return !t.flown.stops.some((z) => z.body === p.body && Math.abs(z.t - p.t) < 0.25 * DAY);
 }
 
 /** The tour once the plan's burns are others. */
