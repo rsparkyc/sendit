@@ -99,7 +99,7 @@ import { COAST_LEG, LEG_REVS, bestEstimate, brightEnd, cutSamples, flownOpacity,
 import { coreReports } from './core-report';
 import { SceneView, UNIT } from './scene';
 import { burnLabel } from './node-names';
-import { loadSaved, parsePlanHash, planHash, save, versionNotice } from './share';
+import { loadSaved, tourFor, parsePlanHash, planHash, save, versionNotice } from './share';
 import { decodeView, encodeView } from './view-hash';
 import { Store, WARP_RATES, type AppState, type ReplayView } from './store';
 import { isTypingTarget, matchBinding, stepLevel } from './shortcuts';
@@ -175,7 +175,7 @@ function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'now' | 'parked'
   const open = openPlan(loadedPlan(from.missionId, from.plan), fingerprint);
   const m = missionForLoadedPlan(from.missionId, open.plan);
   const notes = [link.error, versionNotice(open.plan, fingerprint, from.source), isHistorical(m.missionId) ? null : open.notice, m.notice];
-  return { missionId: m.missionId, plan: open.plan, now: open.now, parked: from.parked, nodeNames: from.names, nodeGround: from.ground ?? [], aims: from.aims ?? [], tour: (from.source === 'saved' && from.tour) || null, notice: notes.filter(Boolean).join('\n') || null };
+  return { missionId: m.missionId, plan: open.plan, now: open.now, parked: from.parked, nodeNames: from.names, nodeGround: from.ground ?? [], aims: from.aims ?? [], tour: (from.source === 'saved' ? from.tour : link.plan && tourFor({ missionId: link.missionId, plan: link.plan }, saved)) || null, notice: notes.filter(Boolean).join('\n') || null };
 }
 
 function defaultSecondary(c: number): number {

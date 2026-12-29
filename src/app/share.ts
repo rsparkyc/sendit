@@ -120,6 +120,20 @@ export function parseSavedEditor(text: string | null): SavedEditor | null {
   }
 }
 
+/**
+ * The tour saved with a flight, for that flight opened from a link: a page's own address has the plan too, and comes first on a
+ * reload, but not the tour. Null when the two are not the same flight.
+ */
+export function tourFor(link: { missionId: string | null; plan: MissionPlan }, saved: SavedEditor | null): KeptTour | null {
+  if (!saved?.tour || (link.missionId !== null && link.missionId !== saved.missionId)) return null;
+  const [a, b] = [link.plan, saved.plan];
+  const same = a.epoch === b.epoch && a.burns.length === b.burns.length && a.burns.every((q, i) => {
+    const o = b.burns[i];
+    return Math.abs(q.start - o.start) < 1e-3 && Math.abs(q.duration - o.duration) < 1e-3 && q.direction.every((v, k) => Math.abs(v - o.direction[k]) < 1e-9);
+  });
+  return same ? saved.tour : null;
+}
+
 export function loadSaved(): SavedEditor | null {
   try {
     return parseSavedEditor(localStorage.getItem(STORAGE_KEY));

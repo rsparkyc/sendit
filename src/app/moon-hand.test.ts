@@ -1,8 +1,9 @@
 // Tours of moons built by hand (moon-hand.ts) and kept beside the plan (kept-tour.ts).
 import { describe, expect, it } from 'vitest';
 import { cleanTour, followTour, stopName, stopOfBurn, tourLine, type KeptTour } from './kept-tour';
-import type { PlanBurn } from './mission-layer';
+import type { MissionPlan, PlanBurn } from './mission-layer';
 import { cutTour, moreTime, plainAsk, refusalText, wishesOf, without } from './moon-hand';
+import { tourFor, type SavedEditor } from './share';
 import type { MoonAsk, MoonStop, MoonTour } from './moon-types';
 
 const D = 86400;
@@ -84,6 +85,15 @@ describe('a tour kept beside the plan', () => {
     const same = kept();
     expect(followTour(same, burns, [...burns])).toBe(same);
     expect(followTour(kept(), burns, burns.slice(0, 1))).toBeNull();
+  });
+  it('comes back when the page is loaded again from its own address, but not with another flight', () => {
+    const plan = { epoch: 5, burns } as unknown as MissionPlan;
+    const saved = { v: 1, missionId: 'sandbox', plan, parked: [], tour: kept() } as unknown as SavedEditor;
+    expect(tourFor({ missionId: 'sandbox', plan: JSON.parse(JSON.stringify(plan)) as MissionPlan }, saved)).toBe(saved.tour);
+    expect(tourFor({ missionId: 'sandbox', plan: { ...plan, burns: [burn(1), ...burns.slice(1)] } }, saved)).toBeNull();
+    expect(tourFor({ missionId: 'sandbox', plan: { ...plan, burns: burns.slice(1) } }, saved)).toBeNull();
+    expect(tourFor({ missionId: 'other', plan }, saved)).toBeNull();
+    expect(tourFor({ missionId: 'sandbox', plan }, null)).toBeNull();
   });
   it('is taken from storage only when it fits the plan', () => {
     const back = (o: object = {}) => JSON.parse(JSON.stringify({ ...kept(), ...o })) as unknown;
