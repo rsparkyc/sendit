@@ -165,7 +165,11 @@ export type ToPlanner =
   /** Planet sequences on the Tisserand graph, without dates (planning/routes.ts). */
   | { type: 'routes'; id: number; planets: import('./planning-layer').RoutePlanet[]; query: import('./planning-layer').RouteQuery }
   /** A capture burn at the closest approach to `body` near tPeri (s TDB), the plan's last burn, into an orbit of these altitudes, m. */
-  | { type: 'capture'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; body: string; tPeri: number; periapsis: number; apoapsis: number };
+  | { type: 'capture'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; body: string; tPeri: number; periapsis: number; apoapsis: number }
+  /** Tours of a planet's moons to a goal there (moon-types.ts). plan: the flight that comes to it, whose arrival near ask.t is read; null: as ask has it. */
+  | { type: 'moon-search'; id: number; plan: import('./mission-layer').MissionPlan | null; ask: import('./moon-types').MoonAsk }
+  /** One of them as burns at the end of the plan, up to the goal; takes a minute or two. Can be canceled. */
+  | { type: 'moon-fly'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; ask: import('./moon-types').MoonAsk; capture: import('./planning-layer').MoonCapture };
 
 /** A leg of a chain as the replay flies it. */
 export interface LegOption {
@@ -190,13 +194,15 @@ export type FromPlanner =
   | { type: 'core-error'; message: string; recovered?: boolean }
   /** After each job: propagations so far in this worker (all in the Rust core). */
   | { type: 'core-stats'; core: number }
-  | { type: 'progress'; id: number; done: number; total: number; label: string }
+  | { type: 'progress'; id: number; done: number; total: number; label: string; moons?: import('./moon-types').MoonProgress }
   | {
       type: 'porkchop';
       id: number;
       ms: number;
       grid: { nDep: number; nArr: number; depTimes: Float64Array; arrTimes: Float64Array; c3: Float64Array; vInfArr: Float64Array; dvTotal: Float64Array; dla: Float64Array; rla: Float64Array; theta: Float64Array; vInfDep: Float64Array };
     }
+  | ({ type: 'moon-search'; id: number; ms: number } & import('./moon-types').MoonSearchAnswer)
+  | ({ type: 'moon-fly'; id: number; ms: number } & import('./moon-types').MoonFlyAnswer)
   | { type: 'departure'; id: number; plan: import('./mission-layer').MissionPlan; index: number; dv: number; asymptoteErrorDeg: number; tImpulse: number; ms: number; warning: string | null; split: { plan: import('./mission-layer').MissionPlan; first: number; second: number } | null }
   | {
       type: 'correct';

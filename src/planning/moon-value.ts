@@ -18,8 +18,8 @@ const DAY = 86400;
 export type MoonGoal =
   /** Just captured: the orbit after the burn at the planet will do. */
   | { kind: 'capture' }
-  /** An orbit about the planet. */
-  | { kind: 'planet'; rp: number; ra: number }
+  /** An orbit about the planet, with its highest point at ra; rp null: its lowest wherever the tour leaves it. */
+  | { kind: 'planet'; rp: number | null; ra: number }
   /** An orbit about a moon, reached by a burn at its closest approach. */
   | { kind: 'moon'; moon: string; rp: number; ra: number };
 
@@ -34,6 +34,10 @@ export function changeDv(mu: number, a: { rp: number; ra: number }, b: { rp: num
   const low = b.ra >= a.rp ? step(a.rp, a.ra, a.rp, b.ra, a.rp) + step(a.rp, b.ra, b.rp, b.ra, b.ra) : Infinity;
   return Math.min(high, low);
 }
+
+/** What an orbit about the planet takes from another, m/s. */
+export const planetDv = (mu: number, a: { rp: number; ra: number }, goal: { rp: number | null; ra: number }): number =>
+  goal.rp === null ? (goal.ra < a.rp ? NEVER : Math.max(0, speedAt(mu, a.rp, a.ra, a.rp) - speedAt(mu, a.rp, goal.ra, a.rp))) : changeDv(mu, a, { rp: goal.rp, ra: goal.ra });
 
 /** The orbit after a tangential change of speed dv at its highest point (at 'low': its lowest); null when it does not stay closed. */
 export function apsisBurn(mu: number, o: { rp: number; ra: number }, dv: number, at: 'high' | 'low'): { rp: number; ra: number } | null {
@@ -77,7 +81,7 @@ export class GoalValue {
 
   /** `price`: what a day counts for, m/s. `highest`: the largest apoapsis allowed, m. `each`: what a pass counts for, m/s; null: burns alone. */
   constructor(readonly s: MoonSystem, readonly goal: MoonGoal, readonly price: number, readonly highest: number, each: number | null) {
-    const outer = Math.max(...s.moons.map((m) => m.a), goal.kind === 'planet' ? goal.rp : 0, 2 * s.rMin);
+    const outer = Math.max(...s.moons.map((m) => m.a), goal.kind === 'planet' ? goal.rp ?? 0 : 0, 2 * s.rMin);
     this.lowP = Math.log(s.rMin);
     this.stepP = (Math.log(1.6 * outer) - this.lowP) / (this.nP - 1);
     this.lowA = Math.log(goal.kind === 'planet' ? Math.max(s.rMin, 0.8 * goal.ra) : 1.5 * s.rMin);
@@ -153,7 +157,7 @@ export class GoalValue {
   direct(o: { rp: number; ra: number }): number {
     const { goal, s } = this;
     if (goal.kind === 'capture') return 0;
-    if (goal.kind === 'planet') return Math.min(NEVER, changeDv(s.mu, o, goal));
+    if (goal.kind === 'planet') return Math.min(NEVER, planetDv(s.mu, o, goal));
     const m = s.moons.find((q) => q.id === goal.moon);
     const w = m ? crossingSpeed(s.mu, m.a, o.rp, o.ra, m.sense) : NaN;
     return Number.isFinite(w) ? insertionDv(w, m!.mu, goal.rp, goal.ra) : NEVER;

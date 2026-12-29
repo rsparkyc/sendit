@@ -18,7 +18,7 @@ import type { Ephemeris } from '../physics/types';
 import { ballisticPeriapsis, maxTurn } from './flyby';
 import { cross, dot, keplerPropagate, norm, scale, unit, type Vec3 } from './kepler';
 import { insertionDv, longitude, MoonPath, relativeState, type Moon, type MoonSystem } from './moon-system';
-import { apsisBurn, changeDv, GoalValue, NEVER, type MoonGoal } from './moon-value';
+import { apsisBurn, planetDv, GoalValue, NEVER, type MoonGoal } from './moon-value';
 
 const DAY = 86400;
 const TWO_PI = 2 * Math.PI;
@@ -677,6 +677,11 @@ export class TourSearch {
     return { from: n.at.moon, to: g.to, t0: n.at.t, t1: n.at.t + q.dt, v0: q.v0, v1: q.v1, rp: ballisticPeriapsis(w, m.mu, turn), burn: norm(q.kick), kick: q.kick, tBurn: n.at.t + q.tBurn, orbit: { rp: c.rp, ra: c.ra } };
   }
 
+  /** What the goal takes from a pass, without another moon, m/s, and how the ship leaves for it (a planet's orbit); null: it cannot be. */
+  end(at: Arrival): { goalDv: number; last: Tour['last'] } | null {
+    return this.finish(this.node(at, 0, null, null));
+  }
+
   /** The goal reached from a node, without another moon. */
   private finish(n: Node): { goalDv: number; f: number; last: Tour['last'] } | null {
     const { s, o } = this;
@@ -694,7 +699,7 @@ export class TourSearch {
       const v = leaving(n.frame, w, q, crank);
       const c = conicOf(s, n.frame.r, v);
       if (!c || c.rp < s.rMin) continue;
-      const goalDv = changeDv(s.mu, c, o.goal);
+      const goalDv = planetDv(s.mu, c, o.goal);
       const f = n.spent + goalDv + (o.price * TWO_PI) / c.n / DAY;
       if (!best || f < best.f) best = { goalDv, f, last: { v, rp: u ? ballisticPeriapsis(w, m.mu, Math.abs(u) * most) : Infinity, orbit: { rp: c.rp, ra: c.ra } } };
     }

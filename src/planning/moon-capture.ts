@@ -43,8 +43,14 @@ export interface MoonCaptureInput {
   each?: number;
   /** Largest apoapsis, m. Default: 0.4 of the way to where the Sun takes over (Hill). */
   highest?: number;
-  beam?: number;
+  /** How wide the search is, 1 to 3. Default 1. A wider one has the narrower ones in it. */
+  effort?: number;
+  /** Leave out what narrower ones find, as it is in `known` already: from this effort on. */
+  from?: number;
 }
+
+/** Widths of the tour search (TourSettings.beam) by effort. */
+export const EFFORTS = [15, 40, 100];
 
 export interface CaptureStart {
   /** The burn at the planet, m/s, the apoapsis it gives, m, and the plane of the approach (unit normal). */
@@ -286,12 +292,15 @@ export function searchMoonCapture(ephem: Ephemeris, bodies: readonly BodyData[],
   const rp = input.rp ?? s.rMin;
   const alone = withoutMoons(s, input, highest, price);
   if (!s.moons.length) return { system: s, found: [], alone };
-  const search = new TourSearch(ephem, s, { goal: input.goal, price, each, latest: input.t + input.longest, highest, beam: input.beam }, input.t);
-  const starts = captures(ephem, s, input, search.value, by ?? ((r, v, t, dt) => { const q = coast(s, r, v, t, dt); return q && { ...q, tBurn: NaN }; }));
-  const found = search.run(starts.map((q) => ({ at: q.at, spent: q.dv })), input.t, count).map(({ start, tour, f }): MoonCapture => {
-    const q = starts[start];
-    return { t: input.t, rp, start: q, tour, dv: q.dv + tour.dv, time: q.at.t - input.t + tour.time, f };
-  });
+  const starts = captures(ephem, s, input, new GoalValue(s, input.goal, price, highest, each), by ?? ((r, v, t, dt) => { const q = coast(s, r, v, t, dt); return q && { ...q, tBurn: NaN }; }));
+  const found = EFFORTS.slice((input.from ?? 1) - 1, Math.max(1, input.effort ?? 1)).flatMap((beam) => new TourSearch(ephem, s, { goal: input.goal, price, each, latest: input.t + input.longest, highest, beam }, input.t)
+    .run(starts.map((q) => ({ at: q.at, spent: q.dv })), input.t, count).map(({ start, tour, f }): MoonCapture => {
+      const q = starts[start];
+      return { t: input.t, rp, start: q, tour, dv: q.dv + tour.dv, time: q.at.t - input.t + tour.time, f };
+    }));
   const all = [...found, ...known.filter((k) => k.time <= input.longest).map((k) => ({ ...k, f: k.dv + (price * k.time) / DAY + each * k.tour.legs.length }))];
-  return { system: s, found: all.sort((a, b) => a.f - b.f).slice(0, count), alone };
+  all.sort((a, b) => a.f - b.f);
+  // (Searches of another width find some of the same.)
+  const same = (a: MoonCapture, b: MoonCapture) => Math.abs(a.f - b.f) < 1e-6 && Math.abs(a.time - b.time) < 1;
+  return { system: s, found: all.filter((q, i) => !i || !same(q, all[i - 1])).slice(0, count), alone };
 }

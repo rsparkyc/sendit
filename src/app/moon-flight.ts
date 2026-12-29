@@ -12,7 +12,7 @@
 import type { Burn, Ephemeris } from '../physics/types';
 import { vehicleStages, type MissionPlan } from './mission-layer';
 import { leastNorm } from './newton';
-import { addNode, nodeToBurn, nodesOf, stageAt, type ManeuverNode } from './nodes';
+import { addNode, G0, nodeToBurn, nodesOf, stageAt, type ManeuverNode } from './nodes';
 import { closeWithKick, coast, conicOf, hyperbola, meanAt, patched, propagate, realCoaster, lastBurn, realLeg, relativeState, TourSearch, wayAtTop, type Arrival, type Moon, type MoonCapture, type MoonSystem, type TourLeg, type TourSettings } from './planning-layer';
 import { DAY } from './time';
 
@@ -41,6 +41,10 @@ export interface MoonFlightRow {
   /** Closest approach there, s TDB, and its radius as aimed, m. */
   t: number;
   rp: number;
+  /** Speed far out relative to it, m/s. */
+  w: number;
+  /** The orbit about the planet it leads to, radii, m, as far as known. */
+  after: { rp: number; ra: number } | null;
   /** Null: none needed. */
   burn: { index: number; dv: number; planned: number } | null;
 }
@@ -52,6 +56,8 @@ export interface MoonFlight {
   rows: MoonFlightRow[];
   /** The last pass: where the burn into orbit goes. */
   last: { body: string; t: number; rp: number; w: number } | null;
+  /** What the goal's burn there should take, m/s. */
+  goalDv: number;
   /** How often the rest of the tour was looked for again. */
   searches: number;
 }
@@ -62,6 +68,8 @@ const LEAST = 0.005;
 const DETOUR = 15;
 /** How often a way that ends nowhere is gone back on. */
 const BACK = 12;
+/** The same with the goal reached already, for a better way to it. */
+const BACK_MORE = 3;
 /** A leg that takes this much more than planned is weighed against others, m/s. */
 const DEAR = 4;
 /** A way through a pass is taken when it comes this near where the next one is aimed, m, and this near its time, in periods of that moon. */
@@ -85,9 +93,9 @@ function aimFor(before: V3, after: V3, mu: number): V3 {
   return times(side, (-mu / (w * w) / Math.tan(Math.acos(c) / 2)) / norm(side));
 }
 
-export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBefore: StateBefore, show: (f: MoonFlight) => void = () => undefined): Promise<MoonFlight> {
+export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBefore: StateBefore, show: (f: MoonFlight) => void = () => undefined, pause: () => Promise<void> = () => Promise.resolve()): Promise<MoonFlight> {
   const { system: s, capture: found, settings: o } = input;
-  const f: MoonFlight = { ok: false, why: '', plan: { ...input.plan, duration: Math.max(input.plan.duration, o.latest - input.plan.epoch) }, rows: [], last: null, searches: 0 };
+  const f: MoonFlight = { ok: false, why: '', plan: { ...input.plan, duration: Math.max(input.plan.duration, o.latest - input.plan.epoch) }, rows: [], last: null, goalDv: NaN, searches: 0 };
   const fail = (why: string) => { f.why = why; return f; };
   if (input.plan.rtol > RTOL) return fail(`the plan is flown with a tolerance of ${input.plan.rtol}: moon passes need ${RTOL}, from the launch on`);
   const by = realCoaster(ephem, s);
@@ -115,6 +123,12 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
     const a = addNode(f.plan, node);
     f.plan = a.plan;
     return { index: a.index, dv, planned };
+  };
+  /** What the stage in use has left, m/s. */
+  const left = () => {
+    const nodes = nodesOf(f.plan);
+    const e = craft().engines[0];
+    return e.isp * G0 * Math.log((nodes.at(-1)?.m1 ?? NaN) / craft().dryMass);
   };
   const spare = () => !nodesOf(f.plan).some((n) => n.short);
 
@@ -147,7 +161,7 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
   const a = leastNorm(aimAt, [0, 0, 0], 20e3, [0.05, 0.05, 0.05], 20, 20);
   if (!a || a.miss > 200e3) return fail('the closest approach could not be aimed as the capture wants it');
   const aim = push(tb, [a.x[0], a.x[1], a.x[2]]);
-  f.rows.push({ kind: 'aim', body: s.id, t: found.t, rp: found.rp, burn: add(aim, 0) });
+  f.rows.push({ kind: 'aim', body: s.id, t: found.t, rp: found.rp, w: h0.w, after: null, burn: add(aim, 0) });
   show(f);
 
   // The capture: how much, for the first moon to be there, with a push at the highest point for the plane.
@@ -175,13 +189,12 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
     if (z && (!first || z.free + norm(z.kick) < first.dv + norm(first.kick))) first = { dv: z.free, kick: [z.kick[0], z.kick[1], z.kick[2]], tKick: t1 + z.tBurn, at: { moon: found.start.at.moon, t: t1 + z.dt, v: z.v1 } };
   }
   if (!first) return fail(`no capture burn was found that brings the ship back to ${m0.id}`);
-  f.rows.push({ kind: 'capture', body: s.id, t: tp, rp: found.rp, burn: add(capture(first.dv), found.start.dv) });
+  f.rows.push({ kind: 'capture', body: s.id, t: tp, rp: found.rp, w: h0.w, after: found.start.back, burn: add(capture(first.dv), found.start.dv) });
   if (!spare()) return fail('not enough propellant for the capture');
   show(f);
 
   // The tour, from there: the legs as they were searched for; each is made exact when the ship comes to it.
   const goalRp = o.goal.kind === 'moon' ? o.goal.rp : null;
-  const goalMoon = o.goal.kind === 'moon' ? o.goal.moon : null;
   /** The hyperbola about a moon of a flight stopped short of it, and across the way in where it is aimed. */
   const passAt = (y: ArrayLike<number>, m: Moon, t: number) => {
     const read = (z: ArrayLike<number>, tz: number) => {
@@ -189,10 +202,22 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
       const h = hyperbola(q.r, q.v, m.mu);
       return h && { ...h, B: times(cross(h.before, cross(q.r, q.v)), 1 / h.w ** 2), t: tz + h.dt };
     };
-    const h = read(y, t);
-    if (!h) return null;
-    const on = h.t - (READ * m.soi) / h.w;
-    return on > t + 1 && on < t + (6 * m.soi) / h.w ? read(fly(y, t, on, []), on) : h;
+    // From far off a slow approach is bent much more than its hyperbola has it, so each reading only says where the next is.
+    let h = read(y, t);
+    let [z, tz] = [y, t];
+    for (let k = 0; h && k < 12; k++) {
+      const on = h.t - (READ * m.soi) / h.w;
+      if (!(on > tz + 1)) return h;
+      const far = norm(about(z, m.index, tz).r);
+      if (!(on < t + (12 * m.soi) / h.w)) return h;
+      // (Most of the way: it can be nearer by then than the reading has it.)
+      const next = on - tz > 60 && far > 1.2 * READ * m.soi ? tz + 0.8 * (on - tz) : on;
+      z = fly(z, tz, next, []);
+      tz = next;
+      h = read(z, tz);
+      if (next === on && norm(about(z, m.index, tz).r) < 1.2 * READ * m.soi) return h;
+    }
+    return h;
   };
   /** The burn at a leg's highest point, as a vector. */
   const kickOf = (l: TourLeg): V3 => (l.kick ? times(l.kick, 1) : l.burn ? times(wayAtTop(s, relativeState(ephem, s.central, s.moons[l.from].index, l.t0).r, l.v0), l.burn) : [0, 0, 0]);
@@ -231,19 +256,23 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
   /** The ship on its way to a moon: when it gets there and how, when its burn is and what is expected of it, and the legs after. */
   interface Way { to: number; t: number; v: Arrival['v']; tb: number; kick: V3; legs: readonly TourLeg[] }
   type Pass = NonNullable<ReturnType<typeof passAt>>;
-  interface Option { key: string; x: V3; p: Pass; leg: TourLeg | null; legs: readonly TourLeg[]; f: number }
+  /** A way on from a pass, and what it and the rest should take, time and passes at their prices, m/s. */
+  interface Option { key: string; x: V3; p: Pass; leg: TourLeg; legs: readonly TourLeg[]; f: number }
+  /** The goal straight from a pass: what it takes after the push, m/s. */
+  interface End { x: V3; p: Pass; goalDv: number; last: NonNullable<MoonFlight['last']> }
+  const ender = new TourSearch(ephem, s, { ...o, beam: 1 }, found.start.at.t);
   const search = (at: Arrival, wider: number) => {
     f.searches++;
     return new TourSearch(ephem, s, { ...o, beam: wider * (o.beam ?? 15) }, at.t).run([{ at, spent: 0 }], at.t, 8, true);
   };
 
-  /** What can be done at the next pass, the best first, without what was `tried`; a string: why nothing. */
-  const options = (way: Way, tried: ReadonlySet<string>): Option[] | string => {
+  /** What can be done at the next pass: the ways on, the best first, without what was `tried`, that take less than `most`; and the goal from there. */
+  const options = (way: Way, tried: ReadonlySet<string>, most: number): { ways: Option[]; end: End | null; why: string } => {
     const m: Moon = s.moons[way.to];
     const next = way.legs[0] ?? null;
     const nothing = `no way on was found from ${m.id}`;
     let st: { y: Float64Array; t: number };
-    try { st = state(way.tb - 120); } catch (e) { return `before ${m.id}: ${(e as Error).message}`; }
+    try { st = state(way.tb - 120); } catch (e) { return { ways: [], end: null, why: `before ${m.id}: ${(e as Error).message}` }; }
     const w0 = next ? norm(less(next.v0, relativeState(ephem, s.central, m.index, next.t0).v)) : 5000;
     const tm = shortOf(m, w0, way.tb, way.t);
     const pass = (x: readonly number[]) => {
@@ -255,7 +284,7 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
       const z = leastNorm((d) => farOff(fly(st.y, st.t, tm, [push(way.tb, plus(way.kick, d))]), m, tm, side), [0, 0, 0], 1e6, [0.01, 0.01, 0.01], 20, 25);
       if (z && z.miss < FAR) sent = { x: plus(way.kick, z.x), p: pass(plus(way.kick, z.x)) };
     }
-    if (!sent.p) return `the ship does not come by ${m.id}`;
+    if (!sent.p) return { ways: [], end: null, why: `the ship does not come by ${m.id}` };
     const direct = { x: sent.x, p: sent.p };
     /** The smallest change of the push `from` that brings the point where the ship goes by to `to`. */
     const bring = (from: V3, to: (B: V3) => number[], tol: number): { x: V3; p: Pass } | null => {
@@ -323,87 +352,112 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
     const mid = bring(direct.x, (B) => [dot(B, u1), dot(B, u2)], 20e3);
     const from = mid && (norm(less(mid.x, direct.x)) <= DETOUR || norm(direct.p.B) > 3 * m.soi) ? mid : direct;
     const at: Arrival = { moon: way.to, t: from.p.t, v: plus(relativeState(ephem, s.central, m.index, from.p.t).v, from.p.before) };
+    const end = ((): End | null => {
+      const e = ender.end(at);
+      if (!e) return null;
+      if (goalRp !== null) {
+        // (Any side does: the one it is on.)
+        const { w } = direct.p;
+        const got = bring(direct.x, (B) => [norm(B) - Math.sqrt(goalRp * goalRp + (2 * goalRp * m.mu) / w ** 2)], 2e3);
+        return got && { ...got, goalDv: e.goalDv, last: { body: m.id, t: got.p.t, rp: got.p.rp, w: got.p.w } };
+      }
+      if (!e.last) return null;
+      // Past the moon toward the orbit from which the goal takes the least, and on to the closest approach to the planet.
+      const A = aimFor(from.p.before, less(e.last.v, relativeState(ephem, s.central, m.index, from.p.t).v), m.mu);
+      const got = Number.isFinite(norm(A)) ? bring(direct.x, (B) => [dot(less(B, A), u1), dot(less(B, A), u2)], 2e3) : direct;
+      if (!got || got.p.rp < m.rMin) return null;
+      let y: Float64Array;
+      let t = got.p.t + (3 * m.soi) / got.p.w;
+      try { y = fly(st.y, st.t, t, [push(way.tb, got.x)]); } catch { return null; }
+      for (let k = 0; k < 6; k++) {
+        const q = about(y, s.central, t);
+        const c = conicOf(s, q.r, q.v);
+        if (!c || !(c.rp >= s.rMin * 0.98)) return null;
+        const M = meanAt(c.e, c.nu);
+        const more = (k ? -(M - 2 * Math.PI * Math.round(M / (2 * Math.PI))) : 2 * Math.PI - (((M % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI))) / c.n;
+        if (k && Math.abs(more) < 30) return { ...got, goalDv: e.goalDv, last: { body: s.id, t: t + more, rp: c.rp, w: 0 } };
+        const next = k ? t + more : t + 0.98 * more;
+        // (Never back in time: from the pass again then.)
+        try { y = next > t ? fly(y, t, next, []) : fly(st.y, st.t, next, [push(way.tb, got.x)]); } catch { return null; }
+        t = next;
+      }
+      return null;
+    })();
     const out: Option[] = [];
-    const keyOf = (l: TourLeg | null) => (l ? `${l.to},${Math.round(l.t1 / 7200)}` : 'end');
+    const none = `no way on was found from ${m.id}`;
+    const keyOf = (l: TourLeg) => `${l.to},${Math.round(l.t1 / 7200)}`;
     const consider = (l: TourLeg, rest: readonly TourLeg[], more: number): void => {
       const key = keyOf(l);
-      if (tried.has(key) || out.some((q) => q.key === key)) return;
+      if (more >= most || tried.has(key) || out.some((q) => q.key === key)) return;
       const q = into(l, rest[0] ?? null, from);
-      if (q) out.push({ key, ...q, leg: l, legs: rest, f: norm(q.x) + more });
+      if (q && norm(q.x) + more < most) out.push({ key, ...q, leg: l, legs: rest, f: norm(q.x) + more });
     };
     if (next) {
       const planned = realLeg(ephem, s, at, next, by, o.highest);
       if (planned && (way.legs.length === 1 || Math.abs(planned.t1 - next.t1) < FITS)) consider(planned, way.legs.slice(1), after(way.legs, at));
-      if (out.length && norm(out[0].x) - norm(way.kick) < DEAR) return out;
-    }
-    // The end is here, or can be: at the goal's moon.
-    if (m.id === goalMoon && goalRp !== null && !tried.has('end')) {
-      // (Any side does: the one it is on.)
-      const { w } = direct.p;
-      const got = bring(direct.x, (B) => [norm(B) - Math.sqrt(goalRp * goalRp + (2 * goalRp * m.mu) / w ** 2)], 2e3);
-      if (got) out.push({ key: 'end', ...got, leg: null, legs: [], f: norm(got.x) + lastBurn(ephem, s, o, at) });
-      if (!next && got) return out;
-    }
+      if (out.length && norm(out[0].x) - norm(way.kick) < DEAR) return { ways: out, end, why: none };
+    } else if (end) return { ways: [], end, why: none };
     // Dear, or gone: the ways on there are from where the ship really is, the planned one beside them.
     for (const wider of [1, 3]) {
       let good = 0;
       for (const w of search(at, wider)) {
         const [head, ...tail] = w.tour.legs;
-        if (!head || tried.has(keyOf(head)) || (out.length && w.f > Math.min(...out.map((q) => q.f)))) continue;
+        if (!head || tried.has(keyOf(head)) || w.f >= Math.min(most, ...out.map((q) => q.f))) continue;
         const l = realLeg(ephem, s, at, head, by, o.highest);
         if (!l || (tail.length && Math.abs(l.t1 - head.t1) > FITS)) continue;
         consider(l, tail, w.f);
         if (++good >= 3) break;
       }
-      if (out.some((q) => q.leg)) break;
+      // (With the goal in reach from here a wider search is not worth its time.)
+      if (out.length || end) break;
     }
-    return out.length ? out.sort((a, b) => a.f - b.f) : nothing;
+    return { ways: out.sort((a, b) => a.f - b.f), end, why: none };
   };
 
   let way: Way = { to: first.at.moon, t: first.at.t, v: first.at.v, tb: first.tKick, kick: first.kick, legs: found.tour.legs };
   /** The passes behind, to go back to where the ways chosen end nowhere. */
   const trail: { way: Way; plan: MissionPlan; rows: number; tried: Set<string> }[] = [];
   let tried = new Set<string>();
-  /** The best end so far: with the burn into orbit there. */
-  let best: { f: MoonFlight; total: number } | null = null;
+  /** The best way to the goal so far. Every pass it can be reached from is one; going on is worth it only while it can still be better. */
+  let best: { f: MoonFlight; worth: number } | null = null;
+  const spent = () => f.rows.reduce((q, r) => q + (r.burn?.dv ?? 0), 0);
+  /** Burns so far, and time and passes at their prices, at a pass at t, m/s. */
+  const sofar = (t: number) => spent() + (o.price * (t - found.t)) / DAY + o.each * f.rows.length;
   let back = 0;
   for (;;) {
-    await new Promise<void>((r) => setTimeout(r, 0));
-    const list = options(way, tried);
-    const pick = typeof list === 'string' ? null : list[0];
-    let why = typeof list === 'string' ? list : '';
-    if (pick) {
-      const was = { way, plan: f.plan, rows: f.rows.length, tried: new Set([...tried, pick.key]) };
-      const m = s.moons[way.to];
-      f.rows.push({ kind: 'correction', body: m.id, t: pick.p.t, rp: pick.p.rp, burn: add(push(way.tb, pick.x), norm(way.kick)) });
-      trail.push(was);
-      tried = new Set();
-      if (!spare()) why = `not enough propellant on the way to ${m.id}`;
-      else {
-        show(f);
-        const l = pick.leg;
-        if (l) {
-          const days = l.t1 - l.t0;
-          way = { to: l.to, t: l.t1, v: l.v1, tb: l.burn ? l.tBurn : l.t0 + Math.max(0.12 * days, Math.min(0.3 * days, 0.5 * DAY)), kick: kickOf(l), legs: pick.legs };
-          continue;
-        }
-        const burns = f.rows.reduce((q, r) => q + (r.burn?.dv ?? 0), 0);
-        const end: MoonFlight = { ...f, ok: true, why: '', rows: f.rows.slice(), last: { body: m.id, t: pick.p.t, rp: pick.p.rp, w: pick.p.w } };
-        const total = burns + pick.f - norm(pick.x);
-        if (!best || total < best.total) best = { f: end, total };
-        // An end where the tour was still under way is taken only when going back finds no better one.
-        if (!was.way.legs.length || back >= BACK) break;
-        why = `the tour ends early at ${m.id}`;
+    await pause();
+    const { ways, end, why } = options(way, tried, best ? best.worth - sofar(way.t) : Infinity);
+    const m = s.moons[way.to];
+    const here = { plan: f.plan, rows: f.rows.length };
+    const put = (q: { x: V3; p: Pass }, leg: TourLeg | null) => { f.rows.push({ kind: 'correction', body: m.id, t: q.p.t, rp: q.p.rp, w: q.p.w, after: leg && leg.orbit, burn: add(push(way.tb, q.x), norm(way.kick)) }); };
+    const undo = (to: typeof here) => { f.plan = to.plan; f.rows.length = to.rows; };
+    if (end && !tried.size) {
+      const worth = sofar(end.last.t) + norm(end.x) + end.goalDv;
+      if (!best || worth < best.worth) {
+        put(end, null);
+        if (left() > end.goalDv) best = { worth, f: { ...f, ok: true, why: '', rows: f.rows.slice(), last: end.last, goalDv: end.goalDv } };
+        undo(here);
       }
     }
-    if (back++ >= BACK || !trail.length) { f.why = why; break; }
-    // One pass back, or, where that does not help either, one more.
-    if (!pick || pick.leg === null || why) {
-      const q = trail.pop()!;
-      ({ way, tried } = q);
-      f.plan = q.plan;
-      f.rows.length = q.rows;
+    const pick = ways[0];
+    if (pick) {
+      trail.push({ way, ...here, tried: new Set([...tried, pick.key]) });
+      put(pick, pick.leg);
+      tried = new Set();
+      if (spare()) {
+        show(f);
+        const l = pick.leg;
+        const long = l.t1 - l.t0;
+        way = { to: l.to, t: l.t1, v: l.v1, tb: l.burn ? l.tBurn : l.t0 + Math.max(0.12 * long, Math.min(0.3 * long, 0.5 * DAY)), kick: kickOf(l), legs: pick.legs };
+        continue;
+      }
     }
+    f.why = pick ? `not enough propellant on the way to ${m.id}` : why;
+    // One pass back, for another way from there.
+    const q = trail.pop();
+    if (!q || back++ >= (best ? BACK_MORE : BACK)) break;
+    ({ way, tried } = q);
+    undo(q);
   }
   return best ? { ...best.f, searches: f.searches } : f;
 }
