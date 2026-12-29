@@ -46,6 +46,9 @@ export function refusalText(r: MoonRefusal, moon: string): string {
   }
 }
 
+/** The longest time to go on with when the passes picked leave too little of it, days: as much again as they take, and a half more, to the hundred. */
+export const moreTime = (longest: number, picked: number): number => Math.ceil(Math.max(longest + picked, 1.5 * longest) / 100) * 100;
+
 /** What goes with everything found: the arrival as the flight has it, without the wishes of one search. */
 export function plainAsk(a: MoonAsk, goal: MoonGoalAsked, longest: number): MoonAsk {
   const { stops: _s, only: _o, ...rest } = a;

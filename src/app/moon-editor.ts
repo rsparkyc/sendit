@@ -16,7 +16,7 @@ import { flybySvg } from './flyby-view';
 import { MoonMap, orbitSize } from './moon-map';
 import { ask as question } from './ask-dialog';
 import { stopName, type KeptTour } from './kept-tour';
-import { cutTour, OptionList, optionText, plainAsk, refusalText, wishesOf, without } from './moon-hand';
+import { cutTour, moreTime, OptionList, optionText, plainAsk, refusalText, wishesOf, without } from './moon-hand';
 import type { MoonAsk, MoonChoice, MoonFlyAnswer, MoonGoalAsked, MoonNext, MoonNextAnswer, MoonProgress, MoonRefusal, MoonSearchAnswer, MoonStop, MoonTour } from './moon-types';
 import { burnNames, burnsOf, finer, firstGoal, firstLongest, goalFault, nameOf, orbitAfter, tourCenters, upTo, usefulMoons, withCorrections, type FoundArrival } from './moon-view';
 import type { MissionPlan } from './mission-layer';
@@ -139,6 +139,14 @@ export class MoonEditor {
   private readonly closeText = el('div');
   private readonly close = el('div', { className: 'pl-tour-close', hidden: true }, this.closePic, this.closeText);
   private readonly picker = el('div', { className: 'pl-tour-picker', hidden: true });
+  /** After the passes picked there was too little time for the rest. */
+  private readonly longerBtn = button('Allow more time', () => {
+    const from = this.answer?.from;
+    if (!from || this.working) return;
+    this.longest = moreTime(this.longest, from.days);
+    this.time.setValue(this.longest * DAY);
+    void this.work('find', async () => { await this.look(1, from); });
+  }, 'small');
   private readonly refineBtn = button('Work this flight out finely', () => this.host.workFinely());
   private readonly pickerSaid = el('div', { className: 'pl-tour-said', role: 'status' });
   private readonly strip = el('div', { className: 'pl-strip where' });
@@ -175,7 +183,7 @@ export class MoonEditor {
     this.time = new DurationField({
       label: 'Longest time', name: 'Longest time from the arrival to the goal', precision: 'day', part: 'day',
       limits: () => [DAY, Math.max(DAY, Math.min(20 * 365.25 * DAY, this.host.deadline() - (this.start()?.t ?? 0)))], most: () => (this.host.deadline() < Infinity ? 'when the mission’s time is up' : 'the longest it can be'),
-      set: (t) => { this.longest = t / DAY; this.time.setValue(t); this.render(); },
+      set: (t) => { this.longest = t / DAY; this.time.setValue(t); this.render(); if (this.hand && this.read) void this.build(this.hand.tour, this.hand.refused); },
     });
     const at = () => (this.selected !== null && this.stops[this.selected]?.body) || usefulMoons(this.view.system)[0].id;
     this.wishLow = new FlybyDistance(NaN, at, {
@@ -210,7 +218,7 @@ export class MoonEditor {
     const help = body.lastElementChild!;
     const column = el('div', { className: 'pl-tour-column' }, this.strip, this.close, body);
     const main = el('div', { className: 'pl-chain-main' }, column);
-    this.results.append(this.numbers, this.refineBtn, el('div', { className: 'hint', textContent: 'Radiation near the planet is not modeled.' }));
+    this.results.append(this.numbers, this.longerBtn, this.refineBtn, el('div', { className: 'hint', textContent: 'Radiation near the planet is not modeled.' }));
     this.strip.append(this.map.root);
     this.root.prepend(this.progress.root, head, main);
     help.before(found);
@@ -772,12 +780,13 @@ export class MoonEditor {
     const moved = !fine ? '' : r?.ok || this.read ? `<div class="pl-note">For moons this flight has to be worked out more finely, from the launch on. ${this.movedText(this.read?.ask ?? r!.ask)} That is done when a tour is flown, and asked first.</div>`
       : `<div class="pl-note">For moons this flight has to be worked out more finely, from the launch on, which can move where it arrives.${r ? ' Worked out so, it does not get there as it is.' : ''}</div>`;
     this.refineBtn.hidden = !(fine && r && !r.ok && !this.read);
+    this.longerBtn.hidden = true;
     if (hand) {
       const { tour: t } = hand;
       const aboard = has === null ? '' : `, of the ${fmtDv(has)} the ship arrives with`;
       say(moved + (t ? `<div>${passesOf(t.stops)} picked, up to ${fmtDay(t.stops.at(-1)!.t)}.</div>` : ''));
       this.numbers.hidden = !this.numbers.innerHTML;
-      this.sum.innerHTML = this.working === 'find' ? 'Looking for the rest: up to a minute…' : t ? `<b>${fmtDv(t.dv)}</b> in ${days(t.days)} for ${passesOf(t.stops)}${aboard}` : `By hand: no pass yet${aboard}`;
+      this.sum.innerHTML = this.working === 'find' ? 'Looking for the rest: up to a minute…' : t ? `<b>${fmtDv(t.dv)}</b> in ${days(t.days)} for ${passesOf(t.stops)}${aboard}, with ${days(Math.max(0, this.longest - t.days))} of the longest time to go` : `By hand: no pass yet${aboard}`;
       return;
     }
     this.numbers.hidden = false;
@@ -805,13 +814,17 @@ export class MoonEditor {
     const open = !!flown && flown.ok && !flown.orbit && this.goal.kind !== 'capture';
     /** What is flown ends in the ground or the air. */
     const falls = flown && (flown.hits ?? (this.kept ? this.ends?.body : null)) || null;
+    const picked = this.answer?.from;
+    const tight = !flown && !!picked && left !== null && left < 0 && picked.days > 0.15 * this.longest;
+    this.longerBtn.hidden = !tight || this.working !== null;
+    if (tight) this.longerBtn.textContent = `Allow ${days(moreTime(this.longest, picked.days))} and find the rest again`;
     let html = `<table class="pl-table pl-tour-sums"><tr><th></th><th>Burns</th><th>Time</th></tr>${row(short ? 'Flown before it stopped' : flown ? 'With its moons, as flown' : 'With its moons', fmtDv(dv), days(time), 'main')}`;
     html += parts.filter(([, v]) => v >= 0.05).map(([what, v]) => row(`<span class="pl-tour-part">${what}</span>`, fmtDv(v), '')).join('');
     if (flown) html += row('As searched for', fmtDv(need.dv), days((this.asFound ?? tour).days));
     html += alone ? row('Burns alone', fmtDv(alone.dv), alone.days < 0.5 ? 'at once' : days(alone.days)) : row('Burns alone', '—', 'not in that time');
     if (has !== null) html += row('The ship arrives with', fmtDv(has), '') + row(left! < 0 ? 'Short by' : short ? 'Left there' : flown ? 'Left at the end' : 'Would be left', fmtDv(Math.abs(left!)), '', left! < 0 ? 'main bad' : scarce ? 'main warnc' : 'main');
     html += '</table>';
-    if (has !== null && left! < 0) html += `<div class="pl-fail">The ship has ${fmtDv(has)} and this takes ${fmtDv(dv)}: ${fmtDv(-left!)} short. Allow more time, ask for a larger orbit, or bring more propellant.</div>`;
+    if (has !== null && left! < 0) html += `<div class="pl-fail">The ship has ${fmtDv(has)} and this takes ${fmtDv(dv)}: ${fmtDv(-left!)} short. ${tight ? `The passes picked take ${days(picked!.days)} of the ${days(this.longest)} allowed, and the rest needs more than that leaves.` : 'Allow more time, ask for a larger orbit, or bring more propellant.'}</div>`;
     else if (scarce && !short) html += `<div class="pl-warn">${left! < 1 ? 'Nothing is left' : `Only ${fmtDv(left!)} is left`} for the corrections that burns need in flight: allow more time, ask for a larger orbit, or bring more propellant.</div>`;
     if (falls && !short) html += `<div class="pl-fail">Left as it is, the ship runs into ${esc(nameOf(falls))}${this.ends ? ` on ${fmtDay(this.ends.t)}` : ''}. ${open ? 'More passes, or a burn at the highest point, can raise its lowest point: Change this tour, then go on.' : 'Change this tour, or raise its lowest point with a burn at the highest.'}</div>`;
     else if (open) html += '<div class="pl-note">These passes are flown; the goal is not reached yet. Change this tour to go on from the last.</div>';

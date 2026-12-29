@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { cleanTour, followTour, stopName, stopOfBurn, tourLine, type KeptTour } from './kept-tour';
 import type { PlanBurn } from './mission-layer';
-import { cutTour, plainAsk, refusalText, wishesOf, without } from './moon-hand';
+import { cutTour, moreTime, plainAsk, refusalText, wishesOf, without } from './moon-hand';
 import type { MoonAsk, MoonStop, MoonTour } from './moon-types';
 
 const D = 86400;
@@ -46,6 +46,12 @@ it('says in words why a wish was not kept', () => {
   expect(refusalText({ stop: 0, why: 'altitude', highest: 1234e3 }, 'io')).toMatch(/lower.*1,234 km/);
   expect(refusalText({ stop: 0, why: 'date', nearest: 0 }, 'io')).toContain('nearest pass');
   for (const why of ['no-moon', 'out-of-reach', 'time', 'date', 'altitude', 'resonance'] as const) expect(refusalText({ stop: 0, why }, 'io')).not.toMatch(/undefined|NaN/);
+});
+
+it('allows more time after long picks: enough that the owner\'s chain gets there', () => {
+  expect(moreTime(900, 268)).toBe(1400);
+  expect(moreTime(900, 600)).toBe(1500);
+  expect(moreTime(200, 10)).toBe(300);
 });
 
 it('asks again without the wishes of one search', () => {
