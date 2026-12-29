@@ -5,6 +5,7 @@
  */
 import { captureFault, defaultCapture, type CaptureOrbit } from './capture-orbit';
 import type { MoonGoalAsked, MoonStop, MoonTour } from './moon-types';
+import { RTOL } from './moon-flight';
 import { removeNode } from './nodes';
 import { bodyIndex, BODIES, BODY_DATA } from './physics';
 import { circular, memberOf, minFlybyAltitude, orbitPeriod, rootOf, systemOf, systemsOf, type ChainResult, type Orbit, type Ratio, type System } from './planning-layer';
@@ -86,6 +87,9 @@ export function upTo(plan: MissionPlan, t: number): { plan: MissionPlan; removed
   while (p.burns.length && p.epoch + p.burns[p.burns.length - 1].start > t - AT_IT) p = removeNode(p, p.burns.length - 1);
   return { plan: p, removed: plan.burns.length - p.burns.length };
 }
+
+/** The plan flown as finely as passes of moons need, from the launch on: what is off after one pass grows with every one after it (moon-flight.ts). */
+export const finer = (plan: MissionPlan): MissionPlan => (plan.rtol > RTOL ? { ...plan, rtol: RTOL } : plan);
 
 /** The velocity a chain arrives with at its last stop, relative to it, m/s; null: no solution. */
 export function chainArrival(r: ChainResult): { t: number; vInf: [number, number, number] } | null {

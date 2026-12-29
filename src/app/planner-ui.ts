@@ -53,7 +53,7 @@ import { earliestDeparture, missionDeadline, suggestDates, transferBodies } from
 import { ChainEditor, type ChainJob } from './chain-editor';
 import { MoonEditor, type ChainThere, type MoonHost } from './moon-editor';
 import type { MoonProgress } from './moon-types';
-import { arrivalIn, tourCenters, type FoundArrival } from './moon-view';
+import { arrivalIn, finer, tourCenters, type FoundArrival } from './moon-view';
 import type { Route, RoutePlanet, RouteQuery } from './planning-layer';
 import { defaultInclination, launchOpportunities, type LaunchOpportunity } from './transfer';
 
@@ -862,6 +862,10 @@ export class PlannerWindow {
     return a && (now === null || a.t > plan.epoch + now + 5 * DAY) ? a : null;
   }
 
+  begun(): boolean {
+    return this.store.get().now !== null;
+  }
+
   missionId(): string {
     return this.store.get().missionId;
   }
@@ -941,8 +945,9 @@ export class PlannerWindow {
    * an error, or a plan edited while it ran: nothing is applied and the plan is unchanged.
    * Reports into `out` (data-state: running, done, failed, canceled).
    */
-  async useChain(chain: ChainToFly, out: HTMLElement): Promise<boolean> {
-    const start = this.store.get().plan;
+  async useChain(chain: ChainToFly & { /** Moons come after it (moon-view.ts finer). */ finely?: boolean }, out: HTMLElement): Promise<boolean> {
+    const given = this.store.get().plan;
+    const start = chain.finely ? finer(given) : given;
     /** How it stands or ended, always in view, and under it the rest, which scrolls. */
     const show = (state: string, outcome: string, rest = ''): boolean => {
       out.dataset.state = state;
@@ -967,7 +972,7 @@ export class PlannerWindow {
     }, (q) => show('running', `<div class="hint">Flying the chain: ${esc(q.doing)}…</div>`, chainTable(q))).catch((e: Error) => e);
     if (f instanceof Error) return show('failed', `<div class="pl-fail">${esc(f.message)}</div>`);
     // Apply what succeeded, unless canceled or the plan changed meanwhile.
-    const changed = f.state !== 'canceled' && f.applied > 0 && this.store.get().plan !== start;
+    const changed = f.state !== 'canceled' && f.applied > 0 && this.store.get().plan !== given;
     let tail = chainNote(f);
     if (f.state !== 'canceled' && f.applied > 0 && !changed) {
       this.editor.replacePlan(f.plan, f.first, f.aims);
