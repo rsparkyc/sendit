@@ -1,11 +1,16 @@
 /**
  * Pure helpers for the planner's Flyby chain tab: the body picker's list and
  * default dates, the flyby maths the close-up draws (turn angles, periapsis,
- * feasibility), and the two SVG diagrams (top-down heliocentric sketch of the
+ * feasibility), and the two SVG diagrams (top-down sketch of the
  * chain, and a close-up of one flyby). Planning aids only: nothing here
  * touches the simulation, and none of it feeds back into the replay.
  */
 import { ballisticPeriapsis, eccentricity, keplerPropagate, maxTurn, type ChainResult, type FlybyReport } from './planning-layer';
+import { deriveMeta } from './body-meta';
+import { BODIES } from './physics';
+import type { PickBody } from './system-view';
+
+export type { PickBody };
 
 const DEG = 180 / Math.PI;
 const OBLIQUITY = (84381.406 / 3600) * (Math.PI / 180);
@@ -52,14 +57,7 @@ export const VERDICT_COLOR: Record<Verdict, string> = { ok: '#5fd38a', powered: 
 
 // -- Sequence defaults ----------------------------------------------------------
 
-export interface PickBody {
-  id: string;
-  name: string;
-  /** Heliocentric J2000 state, m and m/s. */
-  helio: readonly number[];
-}
-
-/** Semi-major axis about the sun from a heliocentric state (vis-viva), m. */
+/** Semi-major axis about the central body from a state relative to it (vis-viva), m. (`muSun` here and below: the central body's GM.) */
 export function semiMajorAxis(s: readonly number[], muSun: number): number {
   const r = Math.hypot(s[0], s[1], s[2]);
   const v2 = s[3] * s[3] + s[4] * s[4] + s[5] * s[5];
@@ -72,24 +70,30 @@ export function hohmannTime(a1: number, a2: number, muSun: number): number {
   return Math.PI * Math.sqrt((a * a * a) / muSun);
 }
 
+const DAY = 86400;
+/** The distance from the Sun at which a turn takes a year, m, and the Sun's GM, m^3/s^2. */
+const YEAR_AT = 1.496e11;
+const MU_SUN = 1.3271244004127942e20;
+
 /**
  * A leg's reference time of flight between two bodies, s, rounded to whole days: the Hohmann transfer time
  * between circular orbits at their semi-major axes, or one orbital period of the body (at least a year) for a
  * return to the same body (a half-period Lambert leg back to the same point is degenerate).
+ * `tick`: what a day is in the system (planning/system.ts).
  */
-export function legReference(from: PickBody, to: PickBody, muSun: number): number {
+export function legReference(from: PickBody, to: PickBody, muSun: number, tick = DAY): number {
   const a1 = semiMajorAxis(from.helio, muSun);
   const a2 = semiMajorAxis(to.helio, muSun);
-  const t = from.id === to.id ? 365.25 * 86400 * Math.max(1, Math.sqrt((a1 / 1.496e11) ** 3)) : hohmannTime(a1, a2, muSun);
-  return Math.round(t / 86400) * 86400;
+  const t = from.id === to.id ? 365.25 * tick * Math.max(1, Math.sqrt((a1 / (YEAR_AT * Math.cbrt((muSun / MU_SUN) * (tick / DAY) ** 2))) ** 3)) : hohmannTime(a1, a2, muSun);
+  return Math.round(t / tick) * tick;
 }
 
-/** A starting date for the next encounter: the previous one plus the leg's reference time (at least 30 days). */
-export function nextDate(prevT: number, from: PickBody, to: PickBody, muSun: number): number {
-  return prevT + Math.max(30 * 86400, legReference(from, to, muSun));
+/** A starting date for the next encounter: the previous one plus the leg's reference time (at least 30 days, or ticks). */
+export function nextDate(prevT: number, from: PickBody, to: PickBody, muSun: number, tick = DAY): number {
+  return prevT + Math.max(30 * tick, legReference(from, to, muSun, tick));
 }
 
-/** Shortest flight time of a chain leg, days. */
+/** Shortest flight time of a chain leg, days (ticks of the system). */
 export const MIN_TOF_DAYS = 5;
 
 /** Flight times (s) a date search tries for a leg: its reference time `ref` (s) ± `halfDays`, at least MIN_TOF_DAYS. */
@@ -99,10 +103,26 @@ export function tofRange(ref: number, halfDays: number): [number, number] {
 
 // -- Diagrams -----------------------------------------------------------------------
 
-/** ICRF to ecliptic x, y (the top-down view). */
-export function toEcliptic(r: V3): [number, number] {
-  return [r[0], Math.cos(OBLIQUITY) * r[1] + Math.sin(OBLIQUITY) * r[2]];
+/** Two directions across a plane that is looked down on, ICRF. */
+export interface Plane { x: V3; y: V3 }
+/** The ecliptic: the plane of the top-down view about the Sun. */
+export const ECLIPTIC: Plane = { x: [1, 0, 0], y: [0, Math.cos(OBLIQUITY), Math.sin(OBLIQUITY)] };
+
+/** The plane looked down on along a system's pole. */
+export function planeOf(pole: V3): Plane {
+  // (Across from the ICRF x axis, or from y for a pole close to that.)
+  const k = Math.abs(pole[0]) < 0.9 ? 0 : 1;
+  const d = [0, 1, 2].map((i) => (i === k ? 1 : 0) - pole[k] * pole[i]);
+  const n = mag(d);
+  const x = d.map((v) => v / n);
+  return { x, y: [pole[1] * x[2] - pole[2] * x[1], pole[2] * x[0] - pole[0] * x[2], pole[0] * x[1] - pole[1] * x[0]] };
 }
+
+/** ICRF to x, y in a plane (the top-down view). */
+export function toPlane(r: V3, { x, y }: Plane = ECLIPTIC): [number, number] {
+  return [x[0] * r[0] + x[1] * r[1] + x[2] * r[2], y[0] * r[0] + y[1] * r[1] + y[2] * r[2]];
+}
+export const toEcliptic = (r: V3): [number, number] => toPlane(r);
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const fx = (x: number) => x.toFixed(1);
@@ -111,22 +131,32 @@ export interface ChainPicture {
   seq: readonly string[];
   names: readonly string[];
   times: readonly number[];
-  /** Heliocentric ICRF state of each encounter body at its encounter, m and m/s. */
+  /** State about the central body, ICRF, of each encounter body at its encounter, m and m/s. */
   states: readonly (readonly number[])[];
   result: ChainResult;
+  /** GM of the central body. */
   muSun: number;
+  /** About another center than the Sun: the plane looked down on, its color, and the length of the scale bar: that many m, or null for a round number of km that fits. */
+  plane?: Plane;
+  color?: string;
+  bar?: null;
 }
 
-/** Colors per body for the sketch (fallback grey). */
+/** Colors per body for the sketch; any other body has the one it has on the map. */
 const BODY_COLOR: Record<string, string> = { mercury: '#b0a99f', venus: '#e6c27a', earth: '#5aa8ff', mars: '#e0704a', jupiter: '#d9a66b', saturn: '#e8d08a', uranus: '#8fe3e3', neptune: '#5c7cff', pluto: '#c9b49a' };
-export const bodyColor = (id: string) => BODY_COLOR[id] ?? '#aaa';
+let others: Map<string, string> | undefined;
+export function bodyColor(id: string): string {
+  if (BODY_COLOR[id]) return BODY_COLOR[id];
+  others ??= new Map(deriveMeta(BODIES).map((m, i) => [BODIES[i].id, m.color]));
+  return others.get(id) ?? '#a9b0bd';
+}
 
-/** Points (ecliptic x, y) along a Kepler arc from state (r, v) over dt seconds. */
-function arc(r: V3, v: V3, dt: number, mu: number, n: number): [number, number][] {
+/** Points (x, y in the plane looked down on) along a Kepler arc from state (r, v) over dt seconds. */
+function arc(r: V3, v: V3, dt: number, mu: number, n: number, plane?: Plane): [number, number][] {
   const pts: [number, number][] = [];
   for (let i = 0; i <= n; i++) {
     const p = i === 0 ? r : keplerPropagate(r, v, (dt * i) / n, mu).r;
-    pts.push(toEcliptic(p));
+    pts.push(toPlane(p, plane));
   }
   return pts;
 }
@@ -178,12 +208,12 @@ export function chainScene(p: ChainPicture, memo: SceneMemo = new Map()): ChainS
     const s = p.states[i];
     const a = semiMajorAxis(s, p.muSun);
     const period = a > 0 ? 2 * Math.PI * Math.sqrt((a * a * a) / p.muSun) : 0;
-    if (period > 0) orbits.push({ id, pts: curve(`${id},${Math.floor(p.times[i] / ORBIT_KEEP)}`, () => arc(s.slice(0, 3), s.slice(3, 6), period, p.muSun, 120)) });
+    if (period > 0) orbits.push({ id, pts: curve(`${id},${Math.floor(p.times[i] / ORBIT_KEEP)}`, () => arc(s.slice(0, 3), s.slice(3, 6), period, p.muSun, 120, p.plane)) });
   });
   const legs = p.result.legs.map((l, i) => {
     const r0 = p.states[i].slice(0, 3);
     // Enough points per revolution that multi-revolution loops and resonant orbits stay smooth.
-    return Number.isFinite(l.v1[0]) ? curve(`${p.seq[i]},${l.t0},${l.t1},${l.v1.join()}`, () => arc(r0, l.v1, l.t1 - l.t0, p.muSun, 80 * (1 + l.revs))) : [toEcliptic(r0), toEcliptic(p.states[i + 1])];
+    return Number.isFinite(l.v1[0]) ? curve(`${p.seq[i]},${l.t0},${l.t1},${l.v1.join()}`, () => arc(r0, l.v1, l.t1 - l.t0, p.muSun, 80 * (1 + l.revs), p.plane)) : [toPlane(r0, p.plane), toPlane(p.states[i + 1], p.plane)];
   });
   memo.clear();
   for (const [k, v] of used) memo.set(k, v);
@@ -227,10 +257,16 @@ export function labeler(w: number, h: number, taken: Box[]) {
   return Object.assign(place, { free });
 }
 
+/** The longest of 1, 2, 5 times a power of ten that is no longer than `m`. */
+function roundLength(m: number): number {
+  const p = 10 ** Math.floor(Math.log10(m));
+  return (m >= 5 * p ? 5 : m >= 2 * p ? 2 : 1) * p;
+}
+
 /** How to draw the map: its size, px; how much of the plane it covers; the leg being changed (0-based), or -1; and the room at the bottom right that a button takes. */
 export interface MapView { w: number; h: number; ext?: number; active?: number; keep?: { w: number; h: number } }
 
-/** Top-down (ecliptic) SVG of the chain: sun, planet orbits, Lambert legs, encounter markers. Centered, however wide it is. */
+/** Top-down SVG of the chain: the central body, its members' orbits, Lambert legs, encounter markers. Centered, however wide it is. */
 export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1, keep }: MapView = { w: 420, h: 420 }, scene = chainScene(p)): string {
   const legs = p.result.legs;
   const ext = given ?? chainExtent(scene);
@@ -243,7 +279,7 @@ export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1, keep 
   const text = (at: readonly [number, number], s: string, cls = 'lbl') => out.push(`<text x="${fx(at[0])}" y="${fx(at[1])}" class="${cls}">${esc(s)}</text>`);
   out.push(`<svg class="pl-chain-map" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Top-down view of the chain: ${esc(p.names.join(' to '))}" xmlns="http://www.w3.org/2000/svg">`);
   for (const o of scene.orbits) out.push(`<path d="${path(o.pts)}" fill="none" stroke="${bodyColor(o.id)}" stroke-opacity="0.35" stroke-dasharray="3 4"/>`);
-  out.push(`<circle cx="${fx(cx)}" cy="${fx(cy)}" r="5" fill="#ffd24a"/>`);
+  out.push(`<circle cx="${fx(cx)}" cy="${fx(cy)}" r="5" fill="${p.color ?? '#ffd24a'}"/>`);
   scene.legs.forEach((pts, i) => {
     const l = legs[i];
     const ok = Number.isFinite(l.v1[0]);
@@ -256,7 +292,7 @@ export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1, keep 
   // The dots first, then their names, then the legs', each clear of all before it.
   const flyIdx = new Map(p.result.flybys.map((f, i) => [i + 1, f]));
   const at = p.seq.map((_, i): [number, number] => {
-    const [x, y] = toEcliptic(p.states[i]);
+    const [x, y] = toPlane(p.states[i], p.plane);
     return [sx(x), sy(y)];
   });
   const place = labeler(w, h, [{ x: cx - 6, y: cy - 6, w: 12, h: 12 }, { x: 0, y: 0, w: 15 * CHAR + 8, h: 2 * LINE + 6 }, { x: 0, y: h - 30, w: 60, h: 30 }, ...(keep ? [{ x: w - keep.w, y: h - keep.h, ...keep }] : []), ...at.map(([x, y]) => ({ x: x - 7, y: y - 7, w: 14, h: 14 }))]);
@@ -285,8 +321,9 @@ export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1, keep 
       break;
     }
   });
-  const bar = 1.495978707e11 * k;
-  if (bar > 20 && bar < w - 40) out.push(`<path d="M10,${fx(h - 9)}h${fx(bar)}" stroke="#889" stroke-width="2"/><text x="10" y="${fx(h - 14)}" class="lbl">1 AU</text>`);
+  const long = p.bar === null ? roundLength((w / 5) / k) : 1.495978707e11;
+  const bar = long * k;
+  if (bar > 20 && bar < w - 40) out.push(`<path d="M10,${fx(h - 9)}h${fx(bar)}" stroke="#889" stroke-width="2"/><text x="10" y="${fx(h - 14)}" class="lbl">${p.bar === null ? `${(long / 1e3).toLocaleString('en-US')} km` : '1 AU'}</text>`);
   out.push(`<text x="8" y="15" class="lbl dim">Top-down view</text><text x="8" y="${15 + LINE}" class="lbl dim">Dashed: orbits</text>`);
   out.push('</svg>');
   return out.join('');

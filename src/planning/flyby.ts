@@ -13,7 +13,7 @@
  *    asin(1/e_in) + asin(1/e_out), impulse at periapsis to change the speed),
  *    which is what the mismatch costs, and what the chain's totals count;
  *  - flags when a radius is below the surface or the minimum flyby altitude
- *    (top of atmosphere, MIN_FLYBY_ALTITUDE).
+ *    (bodies.ts minFlybyAltitude).
  *
  * Legs are Lambert arcs (zero or N complete revolutions, `LegSpec.revs` and
  * `branch`) or resonant returns to the same body (`LegSpec.resonance`, see
@@ -24,22 +24,24 @@
  */
 import type { BodyData } from '../physics/solar-system';
 import type { Ephemeris } from '../physics/types';
-import { findBody, minFlybyAltitude } from './bodies';
+import { findBody, minFlybyAltitude, parkingAltitude } from './bodies';
 import { bPlane } from './departure';
 import { captureDv, cross, departureDv, dot, ECLIPTIC_POLE_ICRF, keplerPropagate, norm, scale, sub, unit, type ReadVec3, type Vec3 } from './kepler';
 import { lambertInto, solveLambert } from './lambert';
 import type { ArrivalOrbit } from './porkchop';
+import { pairMu, systemOf } from './system';
 
 export interface ChainOptions {
+  /** What the chain goes around. Default: the body everything goes around. */
   central?: string;
-  /** Departure parking orbit altitude, m. Default 200 km. */
+  /** Departure parking orbit altitude, m. Default 200 km, or the lowest safe altitude if that is higher (bodies.ts). */
   parkingAltitude?: number;
   /** Final arrival. Default flyby (no burn). */
   arrivalOrbit?: ArrivalOrbit;
   /**
    * Per leg: 'short' (transfer angle under 180 deg, Type I) or 'long' (over
-   * 180 deg, Type II) way round; 'auto' or missing: prograde about the ecliptic
-   * pole, whichever angle that gives. Forcing the way that is not prograde
+   * 180 deg, Type II) way round; 'auto' or missing: prograde about the
+   * system's pole (system.ts), whichever angle that gives. Forcing the way that is not prograde
    * makes the leg retrograde.
    */
   legTypes?: readonly LegType[];
@@ -48,6 +50,17 @@ export interface ChainOptions {
    * set). Missing: a zero-revolution Lambert leg of `legTypes[i]`.
    */
   legs?: readonly (LegSpec | undefined)[];
+  /**
+   * The stops up to this one are met at the dates given, also after a resonant return (whose date otherwise follows from
+   * its start): a flight on its way gets there hours sooner or later than two bodies would. Default: none.
+   */
+  held?: number;
+  /**
+   * Per stop, s: how much sooner than in a straight line at v-infinity the ship is at its closest approach, and again far
+   * out, for the pull of the body (chain-rest.ts headStart). A leg then ends that long after `times` at the body, and the
+   * next begins that long before it, where the asymptotes meet its center. Default: none.
+   */
+  headStart?: readonly number[];
 }
 
 export type LegType = 'auto' | 'short' | 'long';
@@ -72,7 +85,7 @@ export interface LegSpec {
    * Crank angle of the outgoing v-infinity for a { m, n } resonance, rad:
    * rotation about the body's velocity, 0 in the body's orbit plane on the
    * outward (away from the central body) side, +pi/2 toward the orbit normal
-   * (north), pi on the sunward side. For 'half' the crank is fixed by the
+   * (north), pi on the side toward the central body. For 'half' the crank is fixed by the
    * geometry; only its sign is used (>= 0: the plane tilted north, < 0 south).
    */
   crank?: number;
@@ -243,13 +256,13 @@ export function isResonantLeg(opts: ChainOptions, i: number): boolean {
   return !!opts.legs?.[i]?.resonance;
 }
 
-/** Prograde transfer angle from position a to b about the ecliptic pole, rad (0..2 pi). */
-export function progradeTransferAngle(a: ReadVec3, b: ReadVec3): number {
+/** Prograde transfer angle from position a to b about a pole (default: the ecliptic's), rad (0..2 pi). */
+export function progradeTransferAngle(a: ReadVec3, b: ReadVec3, pole: ReadVec3 = ECLIPTIC_POLE_ICRF): number {
   const ra = Math.hypot(a[0], a[1], a[2]);
   const rb = Math.hypot(b[0], b[1], b[2]);
   const h: Vec3 = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const short = Math.acos(Math.max(-1, Math.min(1, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (ra * rb))));
-  return dot(h, ECLIPTIC_POLE_ICRF) >= 0 ? short : 2 * Math.PI - short;
+  return dot(h, pole) >= 0 ? short : 2 * Math.PI - short;
 }
 
 /** Whether a leg asked to go the `want` way round flies retrograde, given its prograde transfer angle. */
@@ -281,22 +294,27 @@ interface Path {
 export function evaluateChain(ephem: Ephemeris, bodies: readonly BodyData[], seq: readonly string[], times: readonly number[], opts: ChainOptions = {}): ChainResult {
   if (seq.length < 2 || seq.length !== times.length) throw new Error('need >= 2 bodies and one time per body');
   const idx = seq.map((s) => findBody(bodies, s));
-  const cen = findBody(bodies, opts.central ?? 'sun');
+  const { center, pole } = systemOf(bodies, opts.central);
+  const cen = findBody(bodies, center.id);
   const mu = ephem.gm[cen];
   const T = times.slice();
   const last = seq.length - 1;
   const tmp = new Float64Array(6);
-  const stateAt = (i: number): Float64Array => {
+  const early = (i: number) => opts.headStart?.[i] ?? 0;
+  const stateAt = (i: number, t = T[i] + early(i)): Float64Array => {
     const s = new Float64Array(6);
-    ephem.bodyState(idx[i], T[i], s);
-    ephem.bodyState(cen, T[i], tmp);
+    ephem.bodyState(idx[i], t, s);
+    ephem.bodyState(cen, t, tmp);
     for (let k = 0; k < 6; k++) s[k] -= tmp[k];
     return s;
   };
   const st: Float64Array[] = [stateAt(0)];
+  /** Where a stop's body is for the leg that leaves it. */
+  const leaves: Float64Array[] = [];
+  const from = (i: number): Float64Array => (leaves[i] ??= early(i) === 0 ? st[i] : stateAt(i, T[i] - early(i)));
 
   // -- What each part costs
-  const depart = (v1: Vec3) => departureDv(mag(excess(v1, st[0])), ephem.gm[idx[0]], bodies[idx[0]].referenceRadius + (opts.parkingAltitude ?? 200e3));
+  const depart = (v1: Vec3) => departureDv(mag(excess(v1, from(0))), ephem.gm[idx[0]], bodies[idx[0]].referenceRadius + (opts.parkingAltitude ?? parkingAltitude(bodies[idx[0]])));
   const ao = opts.arrivalOrbit ?? { kind: 'flyby' };
   const arrive = (v2: Vec3) => (ao.kind === 'flyby' ? 0 : captureDv(mag(excess(v2, st[last])), ephem.gm[idx[last]], bodies[idx[last]].referenceRadius + ao.altitude, ao.eccentricity ?? 0));
   /** The flyby at stop i between two legs. */
@@ -304,7 +322,7 @@ export function evaluateChain(ephem: Ephemeris, bodies: readonly BodyData[], seq
     const b = idx[i];
     const muB = ephem.gm[b];
     const vin = excess(before.v2, st[i]);
-    const vout = excess(after.v1, st[i]);
+    const vout = excess(after.v1, from(i));
     const a = mag(vin);
     const c = mag(vout);
     const turn = Math.acos(Math.max(-1, Math.min(1, (vin[0] * vout[0] + vin[1] * vout[1] + vin[2] * vout[2]) / (a * c))));
@@ -327,29 +345,39 @@ export function evaluateChain(ephem: Ephemeris, bodies: readonly BodyData[], seq
   /** The ways leg i can be flown between its dates: one, or both branches of a 'best' leg. One that failed (NaN) when there is none. */
   const lambertLegs = (i: number): ChainLeg[] => {
     const spec = opts.legs?.[i];
-    const a = st[i];
+    const a = from(i);
     const b = st[i + 1];
-    const tof = T[i + 1] - T[i];
-    const progradeAngle = progradeTransferAngle(a, b);
+    const tof = T[i + 1] + early(i + 1) - (T[i] - early(i));
+    const progradeAngle = progradeTransferAngle(a, b, pole);
     const retro = legRetrograde(spec?.type ?? opts.legTypes?.[i] ?? 'auto', progradeAngle);
     const revs = Math.max(0, Math.floor(spec?.revs ?? 0));
     const leg = (v1: Vec3, v2: Vec3, branch: ChainLeg['branch'], note?: string): ChainLeg =>
       ({ from: bodies[idx[i]].id, to: bodies[idx[i + 1]].id, t0: T[i], t1: T[i + 1], v1, v2, retrograde: retro, transferAngle: retro ? 2 * Math.PI - progradeAngle : progradeAngle, revs, branch, resonant: null, ...(note ? { note } : {}) });
     if (revs === 0) {
       const v = new Float64Array(6);
-      const n = tof > 0 ? lambertInto(a[0], a[1], a[2], b[0], b[1], b[2], tof, mu, v, retro, 0, ECLIPTIC_POLE_ICRF) : 0;
+      const n = tof > 0 ? lambertInto(a[0], a[1], a[2], b[0], b[1], b[2], tof, mu, v, retro, 0, pole) : 0;
       return [n === 0 ? leg(NAN3(), NAN3(), 'zero') : leg([v[0], v[1], v[2]], [v[3], v[4], v[5]], 'zero')];
     }
     const want = spec?.branch ?? 'best';
-    const sols = tof > 0 ? solveLambert([a[0], a[1], a[2]], [b[0], b[1], b[2]], tof, mu, { retrograde: retro, maxRevs: revs }).filter((s) => s.revs === revs && (want === 'best' || s.branch === want)) : [];
+    const sols = tof > 0 ? solveLambert([a[0], a[1], a[2]], [b[0], b[1], b[2]], tof, mu, { retrograde: retro, maxRevs: revs, refNormal: pole }).filter((s) => s.revs === revs && (want === 'best' || s.branch === want)) : [];
     if (sols.length === 0) return [leg(NAN3(), NAN3(), want === 'best' ? 'left' : want, `no ${revs}-revolution solution: the flight time is too short for ${revs} revolution${revs > 1 ? 's' : ''}`)];
     return sols.map((s) => leg([...s.v1], [...s.v2], s.branch));
   };
+  /** The leg to stop i as the one that leaves it finds it: the same v-infinity, though the body's velocity has turned a little since. */
+  const came = (i: number, prev: ChainLeg | null): ChainLeg | null => (!prev || early(i) === 0 ? prev : { ...prev, v2: prev.v2.map((v, k) => v - st[i][3 + k] + from(i)[3 + k]) as Vec3 });
   /** Resonant leg i after `prev`. (It ends when its body is back, whichever way it was reached.) */
   const resonant = (i: number, prev: ChainLeg | null): ChainLeg => {
-    const r = resonantLeg(ephem, idx[i], cen, mu, st[i], T[i], prev, idx[i + 1] === idx[i], opts.legs![i]!);
+    const r = resonantLeg(ephem, idx[i], cen, mu, from(i), T[i] - early(i), came(i, prev), idx[i + 1] === idx[i], opts.legs![i]!);
+    if (r.ok && i + 1 <= (opts.held ?? -1)) {
+      if (st.length === i + 1) st.push(stateAt(i + 1));
+      // The v-infinity is that of the return; the body's own velocity has turned a little since, or not yet.
+      const home = stateAt(i + 1, r.t1);
+      const leg = finishResonant(r, home, mu);
+      const v2 = leg.v2.map((v, k) => v - home[3 + k] + st[i + 1][3 + k]) as Vec3;
+      return { ...leg, v2, from: bodies[idx[i]].id, to: bodies[idx[i + 1]].id, t0: T[i], t1: T[i + 1] };
+    }
     if (st.length === i + 1) {
-      if (Number.isFinite(r.t1)) T[i + 1] = r.t1;
+      if (Number.isFinite(r.t1)) T[i + 1] = r.t1 - early(i + 1);
       st.push(stateAt(i + 1));
     }
     const leg: ChainLeg = r.ok ? finishResonant(r, st[i + 1], mu)
@@ -379,7 +407,7 @@ export function evaluateChain(ephem: Ephemeris, bodies: readonly BodyData[], seq
 
   // -- The report
   const ok = legs.every((l) => Number.isFinite(l.v1[0]));
-  const depV = excess(legs[0].v1, st[0]);
+  const depV = excess(legs[0].v1, from(0));
   const flybys = legs.slice(1).map((l, i) => pass(i + 1, legs[i], l));
   const dvDep = depart(legs[0].v1);
   const dvArr = arrive(legs[last - 1].v2);
@@ -464,8 +492,9 @@ export function resonantLeg(ephem: Ephemeris, b: number, cen: number, mu: number
   const vB: Vec3 = [s0[3], s0[4], s0[5]];
   const rn = norm(r0);
   const vBm = norm(vB);
-  const aB = 1 / (2 / rn - (vBm * vBm) / mu);
-  const P = aB > 0 ? TWO_PI * Math.sqrt((aB * aB * aB) / mu) : NaN;
+  const muB = pairMu(mu, ephem.gm[b]);
+  const aB = 1 / (2 / rn - (vBm * vBm) / muB);
+  const P = aB > 0 ? TWO_PI * Math.sqrt((aB * aB * aB) / muB) : NaN;
   const ratio = half ? 'half' : `${res.m}:${res.n}`;
   const fail = (note: string, t1 = NaN): ResonantSolve => ({ ok: false, note, t1, r0, v1: nanV, v2: nanV, half, info: { ratio, vInf: NaN, pump: NaN, crank: NaN, bodyPeriod: P, scPeriod: NaN } });
   if (!sameBody) return fail('a resonant return must end at the body it starts from');
@@ -646,7 +675,8 @@ export function optimizeChain(ephem: Ephemeris, bodies: readonly BodyData[], seq
   return { times: result.times, result, evaluations };
 }
 
-function nelderMead(f: (u: number[]) => number, x0: number[], step: number, iters: number): { u: number[]; c: number } {
+/** Bounded to the unit box. */
+export function nelderMead(f: (u: number[]) => number, x0: number[], step: number, iters: number): { u: number[]; c: number } {
   const n = x0.length;
   const clamp = (u: number[]) => u.map((x) => Math.min(1, Math.max(0, x)));
   let simplex: { u: number[]; c: number }[] = [{ u: x0, c: f(x0) }];

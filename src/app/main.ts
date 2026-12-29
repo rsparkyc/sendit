@@ -61,6 +61,7 @@ import { poolSizing } from './schedule';
 import { objectiveBodies, statusOf } from './status';
 import { autoPaths, resolvePaths } from './orbit-lines';
 import { formatMet, el } from './dom';
+import { setBurnCountdown } from './burn-countdown';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { Labels, type LabelItem } from './labels';
 import type { Placed } from './label-layout';
@@ -91,6 +92,7 @@ import { anchorRuns, anchorSegments, bodyPath, boundOf, coneFill, CONE_FILL_RING
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
+import { EphemerisGaps } from './ephemeris-gaps';
 import { PlannerWindow } from './planner-ui';
 import { ReplayClient } from './replay-client';
 import { drawnOf, joinShown, plansPart, validPart } from './replay-trim';
@@ -98,7 +100,13 @@ import { COAST_LEG, LEG_REVS, bestEstimate, brightEnd, cutSamples, flownOpacity,
 import { coreReports } from './core-report';
 import { SceneView, UNIT } from './scene';
 import { burnLabel } from './node-names';
-import { loadSaved, parsePlanHash, planHash, save, versionNotice } from './share';
+import { markOf, stopOfBurn, tourLine } from './kept-tour';
+import { cleanProfile } from './profile';
+import { ProfileKeeper } from './profile-keeper';
+import { ProfileMap } from './profile-map';
+import { passTable } from './profile-ui';
+import { bodyName as passBody, explainPass, nowLabel, pairOf, passPairs, passShown, plannedLabel } from './profile-view';
+import { loadSaved, tourFor, parsePlanHash, planHash, save, versionNotice } from './share';
 import { decodeView, encodeView } from './view-hash';
 import { Store, WARP_RATES, type AppState, type ReplayView } from './store';
 import { isTypingTarget, matchBinding, stepLevel } from './shortcuts';
@@ -166,15 +174,15 @@ const urlView = decodeView(params.get('v'));
 const earth = bodyIndex('earth');
 const home = earth >= 0 ? earth : 0;
 
-function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'now' | 'parked' | 'nodeNames' | 'nodeGround' | 'aims' | 'notice'> {
+function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'now' | 'parked' | 'nodeNames' | 'nodeGround' | 'aims' | 'profile' | 'tour' | 'planned' | 'plannedState' | 'selectedPass' | 'notice'> {
   const link = parsePlanHash(location.hash, fingerprint);
   const saved = loadSaved();
-  const from = link.plan ? { missionId: link.missionId ?? undefined, plan: link.plan, parked: [], names: link.names, aims: link.aims, ground: link.ground, source: 'link' as const } : saved ? { ...saved, names: saved.names ?? [], source: 'saved' as const } : null;
-  if (!from) return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), now: null, parked: [], nodeNames: [], nodeGround: [], aims: [], notice: link.error };
+  const from = link.plan ? { missionId: link.missionId ?? undefined, plan: link.plan, parked: [], names: link.names, aims: link.aims, ground: link.ground, profile: link.profile, source: 'link' as const } : saved ? { ...saved, names: saved.names ?? [], source: 'saved' as const } : null;
+  if (!from) return { missionId: 'sandbox', plan: initialPlan(MISSIONS[0], fingerprint), now: null, parked: [], nodeNames: [], nodeGround: [], aims: [], profile: null, tour: null, planned: null, plannedState: 'none', selectedPass: null, notice: link.error };
   const open = openPlan(loadedPlan(from.missionId, from.plan), fingerprint);
   const m = missionForLoadedPlan(from.missionId, open.plan);
   const notes = [link.error, versionNotice(open.plan, fingerprint, from.source), isHistorical(m.missionId) ? null : open.notice, m.notice];
-  return { missionId: m.missionId, plan: open.plan, now: open.now, parked: from.parked, nodeNames: from.names, nodeGround: from.ground ?? [], aims: from.aims ?? [], notice: notes.filter(Boolean).join('\n') || null };
+  return { missionId: m.missionId, plan: open.plan, now: open.now, parked: from.parked, nodeNames: from.names, nodeGround: from.ground ?? [], aims: from.aims ?? [], profile: cleanProfile(from.profile, open.plan), tour: (from.source === 'saved' ? from.tour : link.plan && tourFor({ missionId: link.missionId, plan: link.plan }, saved)) || null, planned: null, plannedState: 'none', selectedPass: null, notice: notes.filter(Boolean).join('\n') || null };
 }
 
 function defaultSecondary(c: number): number {
@@ -314,6 +322,16 @@ function labelPick(key: string): void {
     const t = c.t;
     store.set({ t, paused: true, loadingTarget: t });
     showTapPop(t - store.get().plan.epoch, at.x, at.y, `${c.ascending ? 'Ascending' : 'Descending'} node: the orbit crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination. A plane change is cheapest here.`, lockButtons(key));
+    return;
+  }
+  if (key.startsWith('pp:')) {
+    const i = Number(key.slice(3)), s = store.get(), p = passPairs(s)[i];
+    if (!p) return;
+    store.set({ selectedPass: i });
+    const go = el('button', { className: 'btn tp-correct', type: 'button', textContent: 'Correct course for this pass…' });
+    go.onclick = () => { hideTapPop(); planner.correctPass(i); };
+    const table = passTable(s, i);
+    showTapPop(null, at.x, at.y, explainPass(p), [...(table ? [table] : []), ...(p.planned.t > nowT(s) && !p.off?.onPlan ? [go] : [])], `${passBody(p.planned.body)} pass`);
     return;
   }
   if (key === VIRTUAL) return virtualMenu();
@@ -456,7 +474,7 @@ function frameForNewNode(tMission: number): NodeFrame {
 
 function shareUrl(): string | null {
   const s = store.get();
-  const h = planHash(s.missionId, flightRecord(s), s.nodeNames, s.aims, s.nodeGround);
+  const h = planHash(s.missionId, flightRecord(s), s.nodeNames, s.aims, s.nodeGround, s.profile);
   return h ? `${location.origin}${location.pathname}${h}&v=${viewParam()}` : null;
 }
 
@@ -580,6 +598,7 @@ hud.addStatusAction(leaderboard.barSubmit);
 const viewSettings = loadViewSettings();
 setDistanceMode(viewSettings.distances);
 setTimeMode(viewSettings.timeMode);
+setBurnCountdown(viewSettings.burnCountdown);
 onTimeMode(() => {
   markersDirty = true;
   viewDirty = true;
@@ -661,6 +680,12 @@ const virtual = new VirtualOrbitMap({
 let virtualNodesAt = 0;
 for (const l of virtual.lines) scene.addLayer(l);
 scene.addLayer(virtual.stand);
+/** The flight as planned (profile.ts), beside the one expected now. */
+const profileMap = new ProfileMap(UNIT), PROFILE_CSS = `#${MAP.profile.toString(16)}`;
+scene.addLayer(profileMap);
+new ProfileKeeper(store);
+store.subscribe((s, p) => { if (s.planned !== p.planned) markersDirty = true; });
+const pairsShown = () => (viewSettings.showProfile ? passPairs(store.get()) : []);
 /** From the craft down to the ground it all but stands still over, in the color of the flight ahead. */
 const craftStand = new GroundStand(MAP.coast, UNIT), COAST_CSS = `#${MAP.coast.toString(16)}`;
 scene.addLayer(craftStand);
@@ -709,7 +734,7 @@ const targetReader = new TargetReader({
   craft: (t, out) => !!readable && stateAt(readable, t, out),
   bodies: (t, which, p, v) => eph.evaluateBodies(t, which, p, v),
   dominant: (tm) => dominantBody(tm),
-  crossings: () => ({ list: readCrossings(), of: crossingTarget, gaps: crossingGaps || !!bestEstimate(store.get())?.kept }),
+  crossings: () => ({ list: readCrossings(), of: crossingTarget, gaps: crossingGaps.any || !!bestEstimate(store.get())?.kept }),
   passes: (target) => (virtual.dragging ? null : passFinder.read(target)), // (looked for once it is let go)
 });
 function setTarget(id: string): void {
@@ -778,7 +803,8 @@ layout.addWindow('mission', 'Mission', missionPanel.root, {
 store.subscribe((s, p) => { if (s.missionId !== p.missionId) layout.arrange(); });
 layout.addWindow('launch', 'Launch', startPanel.root, { size: { w: 370, h: 760 }, fit: true });
 layout.addWindow('vehicle', 'Vehicle', page(new VehiclePanel(ui).root, panelFold('vehicle-craft', new CraftPanel(ui).root, true)), { size: { w: 360, h: 760 }, fit: true });
-layout.addWindow('burn', 'Burn', nodesPanel.root, { size: { w: 380, h: 2000 }, min: { w: 300, h: 140 }, fit: true });
+nodesPanel.onTourFold = () => { markersDirty = true; };
+layout.addWindow('burn', 'Burns', nodesPanel.root, { size: { w: 380, h: 2000 }, min: { w: 300, h: 140 }, fit: true });
 layout.addWindow('readouts', 'My readouts', readouts.root, { size: { w: 280, h: 560 }, fit: true, side: 'right', tools: [readouts.chooseBtn], opened: () => readouts.opened() });
 readouts.onResize = () => layout.arrange(); // (the windows below make room)
 layout.addWindow('orbit', 'Orbit', orbitPanel.root, { size: { w: 360, h: 640 }, fit: true, side: 'right' });
@@ -844,7 +870,7 @@ document.addEventListener('visibilitychange', () => {
 /** The latest full (not preview) replay delivered: a drag preview draws its trajectory up to the edited burn. */
 let lastFullReplay: AppState['replay'] = null;
 /** The error band around the latest flight's planned path, from its burn k on (ahead.ts), and as last drawn (and what it was drawn for). */
-let band: { of: ReplayView; plan: MissionPlan; k: number; legs: readonly BandLeg[]; done: boolean; drawn: { key: string; legs: readonly BandLeg[] } & BandMeshes | null } | null = null;
+let band: { of: ReplayView; plan: MissionPlan; k: number; legs: readonly BandLeg[]; done: boolean; drawn: { key: string; legs: readonly BandLeg[]; gaps: EphemerisGaps } & BandMeshes | null } | null = null;
 /** The band on the map: the burn it starts at, its legs, and the plan and frame it was drawn for; or null. */
 let bandShown: { k: number; legs: readonly BandLeg[]; plan: MissionPlan; view: string } | null = null;
 let bandDirty = true;
@@ -1067,7 +1093,7 @@ function saveSoon(): void {
   saveTimer = setTimeout(() => {
     saveTimer = null;
     const st = store.get();
-    save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround);
+    save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround, st.profile, st.tour);
     // The address bar moved to a hash the app has not handled yet (a link pasted or navigated to, whose hashchange
     // event is still queued): writing now would overwrite the link before the listener below sees it (#27).
     if (location.hash !== knownHash) return;
@@ -1080,7 +1106,7 @@ function saveNow(): void {
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = null;
   const st = store.get();
-  save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround);
+  save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround, st.profile, st.tour);
   writeHash();
 }
 addEventListener('pagehide', saveNow);
@@ -1090,7 +1116,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveN
 function writeHash(): void {
   if (location.hash !== knownHash) return;
   const st = store.get();
-  const h = planHash(st.missionId, flightRecord(st), st.nodeNames, st.aims, st.nodeGround);
+  const h = planHash(st.missionId, flightRecord(st), st.nodeNames, st.aims, st.nodeGround, st.profile);
   if (!h) return;
   const full = `${h}&v=${viewParam()}`;
   if (location.hash !== full) {
@@ -1111,7 +1137,7 @@ setInterval(() => {
     viewTicks = 0;
     if (saveTimer === null) {
       const st = store.get();
-      if (st.now !== savedNow) save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround);
+      if (st.now !== savedNow) save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround, st.profile, st.tour);
       savedNow = st.now;
       writeHash();
     }
@@ -1125,7 +1151,7 @@ setInterval(() => {
 // even a manual reload lost it. Load the link the way a fresh page does: drop the pending save and reload.
 addEventListener('hashchange', () => {
   const s = store.get();
-  const h = planHash(s.missionId, flightRecord(s), s.nodeNames, s.aims, s.nodeGround);
+  const h = planHash(s.missionId, flightRecord(s), s.nodeNames, s.aims, s.nodeGround, s.profile);
   if (new URLSearchParams(location.hash.slice(1)).get('p') === null || location.hash === h || (h !== null && location.hash.startsWith(`${h}&v=`) && location.hash.slice(h.length + 3) === viewParam())) {
     knownHash = location.hash;
     return;
@@ -1145,7 +1171,7 @@ store.subscribe((s, p) => {
     if (s.missionId === p.missionId && s.plan.burns.length < p.plan.burns.length) burnDropped();
     planChanged();
   }
-  else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.aims !== p.aims) saveSoon();
+  else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.aims !== p.aims || s.profile !== p.profile || s.tour !== p.tour) saveSoon();
   if (s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround) markersDirty = true;
   if (s.selectedEvent !== p.selectedEvent || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation) markersDirty = true;
 });
@@ -1328,7 +1354,7 @@ function candidatesAt(x: number, y: number, touch: boolean, withBodies: boolean,
   return out;
 }
 
-/** Double click / double tap: focus what is under the pointer (precedence in pick.ts); a burn or separation also opens the Burn window. Never adds or removes anything. */
+/** Double click / double tap: focus what is under the pointer (precedence in pick.ts); a burn or separation also opens the Burns window. Never adds or removes anything. */
 function focusAt(x: number, y: number, touch: boolean, preferKey?: string): void {
   hideTapPop();
   const c = pickTarget(candidatesAt(x, y, touch, true, preferKey));
@@ -1512,8 +1538,8 @@ function trajectoryScreenAt(tMission: number, visibleOnly = false, between = fal
 /**
  * Mission time a node drag moves to: the nearest point within a short stretch of drawn path around mission time
  * `fromT` (path-drag.ts), so the node slides along its revolution instead of jumping to another one drawn nearby.
- * After a zoom during the drag (`zoomed`) the node also slides between samples the zoom drew far apart, and on behind a
- * body the zoom put it behind; off camera it stays where it is.
+ * Between samples drawn farther apart than a slow step reaches it slides along the line drawn there (#231). After a zoom
+ * during the drag (`zoomed`) it also slides on behind a body the zoom put it behind; off camera it stays where it is.
  */
 function dragTrajectory(x: number, y: number, fromT: number, prevX: number, prevY: number, zoomed: boolean): { t: number; at: { x: number; y: number } | null } | null {
   const path = trajectoryPathCache;
@@ -1526,7 +1552,7 @@ function dragTrajectory(x: number, y: number, fromT: number, prevX: number, prev
   const at = (f: number): ScreenPt => pathPointOnScreen(path, f, !hidden);
   const i = dragSampleIndex(at, count, from, x, y, dragReach(prevX, prevY, x, y));
   if (i < 0) return null;
-  const f = zoomed ? slideFromSample(at, count, i, x, y) : i;
+  const f = slideFromSample(at, count, i, x, y);
   const k = Math.floor(f);
   const t = f > k ? path.times[k] + (f - k) * (path.times[k + 1] - path.times[k]) : path.times[k];
   return { t: t - epoch, at: at(f) };
@@ -1661,7 +1687,7 @@ const gizmo: ManeuverGizmo = new ManeuverGizmo({
     const hit = drag ? dragTrajectory(x, y, drag.t, drag.px, drag.py, drag.zoomed) : (() => { const t = pickTrajectory(x, y, 80); return t === null ? null : { t, at: null }; })();
     return hit === null || hit.t < nowMet(store.get()) ? null : hit;
   },
-  pathAt: (t, zoomed) => trajectoryScreenAt(t, !zoomed, zoomed),
+  pathAt: (t, zoomed) => trajectoryScreenAt(t, !zoomed, true),
   setTime(i, t) {
     editor.updateNode(i, { t }, 'gizmo');
     return store.get().selectedNode ?? i;
@@ -1679,7 +1705,7 @@ function togglePlay(): void {
   fireNext = false;
   if (!s.paused) return store.set({ paused: true });
   if (flightOver(s, bestEstimate(s))) return store.set({ paused: false });
-  if (errorCount(planErrors(s.plan)) > 0) return store.set({ notice: 'Fix the plan\'s errors (see Burn and Launch) before flying on.' });
+  if (errorCount(planErrors(s.plan)) > 0) return store.set({ notice: 'Fix the plan\'s errors (see Burns and Launch) before flying on.' });
   if (s.plan.model !== PHYSICS_MODEL || s.plan.data !== fingerprint) return store.set({ notice: versionNotice(s.plan, fingerprint, 'saved') });
   hideTapPop();
   const t = nowT(s);
@@ -1858,6 +1884,8 @@ let trajectoryDirty = false;
 let trajectoryCoverage = -1;
 let trajectoryClipped = false;
 let trajectoryPathCache: FramePath | null = null;
+/** Ephemeris that was missing where the line's bright stretches (drawTrajectory) and the events and markers (rebuildMarkers) needed it. */
+let lineGaps = new EphemerisGaps(eph), markerGaps = new EphemerisGaps(eph);
 /** What a path was made from: the flight (null: only part of one is left, see cutTrajectory) and its plan, the frame, the plan's epoch (the frames' poles) and the ephemeris there was. */
 interface PathSource { trajectory: Trajectory | null; plan: MissionPlan; frame: FrameSpec; epoch: number; coverage: number }
 /** What trajectoryPathCache was made from. */
@@ -2050,6 +2078,8 @@ function clearTrajectory(): void {
   markers = [];
   apsides = [];
   apsisMarkers = [];
+  lineGaps = new EphemerisGaps(eph);
+  markerGaps = new EphemerisGaps(eph);
 }
 
 /** Rebuild the trajectory, burn arcs and markers in the current frame: at once, or (pathJob) over the next frames if that takes past `deadline`. */
@@ -2143,6 +2173,10 @@ function drawTrajectory(frame: FrameSpec, path: FramePath): void {
   const k = firing?.k ?? s.ahead?.k ?? Infinity;
   const { burns: flownBurns, finalT } = drawnOf(r);
   const cutoffOf = (i: number) => r.plan.epoch + r.plan.burns[i].start + (flownBurns[i]?.burnTime ?? r.plan.burns[i].duration);
+  // How much is bright goes by the orbital period after each burn (from the start without one).
+  lineGaps = new EphemerisGaps(eph);
+  lineGaps.look(trajectory.data[0]);
+  r.plan.burns.forEach((_, i) => lineGaps.look(cutoffOf(i)));
   const tBurn = firing ? cutoffOf(firing.k) : k < r.plan.burns.length ? r.plan.epoch + r.plan.burns[k].start : Infinity;
   burnVertex = splitFlight(path.times, -Infinity, tBurn).burn;
   scene.setTrajectory(anchorSegments(path.points.subarray(0, 3 * burnVertex + 3), UNIT, 256, glow?.data.subarray(0, 3 * burnVertex + 3)));
@@ -2212,13 +2246,14 @@ function drawTrajectory(frame: FrameSpec, path: FramePath): void {
 const BAND_FRAME_MS = 4;
 /** `coast`: the lines of the band around the purple coast, in its color; `lines`: the planned path's. */
 type BandMeshes = { lines: AnchoredSegment[]; coastLines: AnchoredSegment[]; fills: (ConeMesh & { hex: number })[] };
-let bandWork: { key: string; legs: readonly BandLeg[]; steps: Generator<void, BandMeshes> } | null = null;
-/** The band's lines and fills in this frame, a path at a time. */
-function* bandMeshes(legs: readonly BandLeg[], center: Float64Array, frame: FrameSpec, rings = legRings(legs.length, CONE_FILL_RINGS)): Generator<void, BandMeshes> {
+let bandWork: { key: string; legs: readonly BandLeg[]; gaps: EphemerisGaps; steps: Generator<void, BandMeshes> } | null = null;
+/** The band's lines and fills in this frame, a path at a time. `gaps`: told of the ephemeris they need. */
+function* bandMeshes(legs: readonly BandLeg[], center: Float64Array, frame: FrameSpec, rings = legRings(legs.length, CONE_FILL_RINGS), gaps?: EphemerisGaps): Generator<void, BandMeshes> {
   const lines: AnchoredSegment[] = [], coastLines: AnchoredSegment[] = [];
   const fills: BandMeshes['fills'] = [];
   const pathOf = (x: Float64Array, leg: BandLeg) => {
     const tr = trajectoryFrom(toStride7(cutSamples(x, leg.t0, legBright.get(leg.burn) ?? leg.t1, Infinity, 1)));
+    if (gaps) for (let i = 0; i < tr.n; i++) gaps.look(tr.data[i * SAMPLE_STRIDE]);
     const p = tr.n >= 2 ? trajectoryPath(ctx, frame, tr) : null;
     return p && p.times.length >= 2 ? p : null;
   };
@@ -2257,7 +2292,10 @@ function updateBand(frame: FrameSpec): void {
   const legs = firing ? set.legs.map((l) => (l.burn === COAST_LEG ? { ...l, burn: firing.k, t1: Math.min(l.t1, next === undefined ? Infinity : r.plan.epoch + next) } : l)) : set.legs;
   const key = JSON.stringify([frame, legs.map((l) => [l.burn, legBright.get(l.burn) ?? null]), trajectoryClipped ? coverageVersion : 0]);
   if (set.drawn?.key !== key || set.drawn.legs !== set.legs) {
-    if (bandWork?.key !== key || bandWork.legs !== set.legs) bandWork = { key, legs: set.legs, steps: bandMeshes(legs, r.samples, frame) };
+    if (bandWork?.key !== key || bandWork.legs !== set.legs) {
+      const gaps = new EphemerisGaps(eph);
+      bandWork = { key, legs: set.legs, gaps, steps: bandMeshes(legs, r.samples, frame, undefined, gaps) };
+    }
     // A band that tracking refines is worked out over a few frames, the one before staying up meanwhile: at once it
     // would cost a frame or two each time. Any other (a new plan or view) is drawn right away.
     const until = bandShown?.plan === set.plan && bandShown.view === JSON.stringify(frame) && !store.get().paused ? performance.now() + BAND_FRAME_MS : Infinity;
@@ -2267,8 +2305,8 @@ function updateBand(frame: FrameSpec): void {
       bandDirty = viewDirty = true;
       return;
     }
+    set.drawn = { key, legs: set.legs, gaps: bandWork.gaps, ...step.value };
     bandWork = null;
-    set.drawn = { key, legs: set.legs, ...step.value };
   }
   scene.setBand(set.drawn.lines, set.drawn.coastLines, set.drawn.fills);
   bandShown = { k: set.k, legs: set.legs, plan: set.plan, view: JSON.stringify(frame) };
@@ -2386,11 +2424,9 @@ let crossings: PlaneCrossing[] = [];
 let crossingPos: (Float64Array | null)[] = [];
 let crossingCenter = -1;
 let crossingLabel = '';
-/** The target whose plane they are against (null: the Map window's plane), and whether ephemeris was missing for a part of the flight. */
+/** The target whose plane they are against (null: the Map window's plane), and the ephemeris missing for a part of the flight. */
 let crossingTarget: string | null = null;
-let crossingGaps = false;
-/** coverageVersion when they were begun. */
-let crossingCoverage = -1;
+let crossingGaps = new EphemerisGaps(eph);
 /** Plane normal (ICRF) for the target-plane option at t, or null. */
 let crossingsDirty = true;
 const ROT_N = new Float64Array(9);
@@ -2442,6 +2478,7 @@ function clearCrossings(): void {
   crossings = [];
   crossingPos = [];
   crossingTarget = null;
+  crossingGaps = new EphemerisGaps(eph);
   locksDirty = true;
 }
 /** Of the crossings on the map, keep only those that the plan now shown flies through too (a burn was deleted). */
@@ -2490,14 +2527,13 @@ function computeCrossings(deadline: number): void {
   // The target's plane says something only of an orbit about its center: not within the sphere of another body going round that.
   const others = aim ? BODIES.flatMap((b, i) => { const r = soi.get(b.id); return PARENTS[i] === center && r !== undefined ? [{ i, r }] : []; }) : [];
   for (const x of others) if (!need.includes(x.i)) need.push(x.i);
-  let gaps = false;
-  const coverage = coverageVersion;
+  const gaps = new EphemerisGaps(eph);
   const np = new Float64Array(3 * need.length), nv = new Float64Array(3 * need.length);
   const d = tr.data;
   const sampleAt = (i: number) => {
     const o = i * SAMPLE_STRIDE;
     const t = d[o];
-    if (!eph.evaluateBodies(t, need, np, nv)) { gaps = true; return null; }
+    if (!eph.evaluateBodies(t, need, np, nv)) { gaps.look(t); return null; }
     for (let j = 0; j < need.length; j++) for (let k = 0; k < 3; k++) { bp[3 * need[j] + k] = np[3 * j + k]; bv[3 * need[j] + k] = nv[3 * j + k]; }
     const rel = [d[o + 1] - bp[3 * center], d[o + 2] - bp[3 * center + 1], d[o + 3] - bp[3 * center + 2], d[o + 4] - bv[3 * center], d[o + 5] - bv[3 * center + 1], d[o + 6] - bv[3 * center + 2]];
     if (others.some((x) => Math.hypot(d[o + 1] - bp[3 * x.i], d[o + 2] - bp[3 * x.i + 1], d[o + 3] - bp[3 * x.i + 2]) < x.r)) return null;
@@ -2525,7 +2561,6 @@ function computeCrossings(deadline: number): void {
     crossingLabel = label;
     crossingTarget = aim && aim.target.key;
     crossingGaps = gaps;
-    crossingCoverage = coverage;
     locksDirty = true;
     nodeSummaryCenter = BODIES[center].name;
     listCrossings();
@@ -2649,6 +2684,25 @@ function burnOrbit(r: ReplayView): [number, number] | null {
   const cutoff = r.plan.epoch + b.start + (r.result.burns[i]?.burnTime || b.duration), next = r.plan.burns[i + 1];
   const period = periodAt(cutoff);
   return [r.plan.epoch + b.start, Math.min(next ? r.plan.epoch + next.start : Infinity, cutoff + (period > 0 ? period : Infinity))];
+}
+/** The flight as planned: its line, and its passes' marks. */
+function plannedMarks(c: FrameContext, frame: FrameSpec, s: AppState): LabelItem[] {
+  const pairs = pairsShown();
+  profileMap.update(c, frame, viewSettings.showProfile ? s.planned : null, pairs, coverageVersion, bodyIndex);
+  if (!profileMap.marks.length) return [];
+  const now = nowT(s), shown = passShown(s);
+  return profileMap.marks.flatMap(({ i, at, now: on }) => {
+    const p = pairs[i];
+    // Once flown a pass is only a comparison: shown while it is the one picked.
+    if (!p || (p.planned.t <= now && s.selectedPass !== i)) return [];
+    const seen = scene.project(at, 0, camera.position, proj), x = proj.x, y = proj.y;
+    // Seen from far off the two passes are one point: the expected one's mark says how far off it is.
+    const apart = on && scene.project(on, 0, camera.position, projA) ? Math.hypot(projA.x - x, projA.y - y) : Infinity;
+    if (apart < 9) return [];
+    // Named: the next pass or the one picked, and those of the body looked at. (A tour of moons has some fifty.)
+    const near = i === shown || s.focus === bodyIndex(p.planned.body);
+    return [{ key: `pp:${i}`, text: near ? plannedLabel(p.planned) : '', color: PROFILE_CSS, priority: i === shown ? 640 : 25, x, y, marker: true, offset: 0, onScreen: seen, className: 'marker planned-pass', title: `${explainPass(p)} Click for the numbers.`, occluded: seen && behindBody(at, 0), t: p.planned.t }];
+  });
 }
 /** Draw the faint line, once per grab and frame of reference. */
 function drawGhost(frame: FrameSpec): void {
@@ -2945,9 +2999,11 @@ function eventPlacer(frame: FrameSpec): (x: ListedEvent) => Marker | null {
     const pos = place(x.ev.t);
     if (!pos) return null;
     const sel = s.selectedEvent === x.index;
+    const range = bestEstimate(s)?.preview === null && (x.role === 'closest' || x.ev.kind === 'periapsis') ? spreadText(spreadOf(s.spread, x.ev), x.ev.altitude) : '';
+    const plan = pairOf(pairsShown(), x.ev);
     return {
       key: `ev:${x.index}`,
-      text: `${eventMarker(x, bodyName)}${bestEstimate(s)?.preview === null && (x.role === 'closest' || x.ev.kind === 'periapsis') ? spreadText(spreadOf(s.spread, x.ev), x.ev.altitude) : ''}`,
+      text: plan && !x.failure ? nowLabel(plan, range) : `${eventMarker(x, bodyName)}${range}`,
       cls: `marker ev ${x.failure ? 'failure' : ''} ${x.role} ${sel ? 'selected' : ''}${old(x.ev.t) ? ' old' : ''}`,
       pos,
       priority: x.failure ? 900 : sel ? 800 : x.role === 'closest' ? 20 : 12,
@@ -3015,10 +3071,14 @@ function rebuildMarkers(frame: FrameSpec): void {
   apsisMade.clear();
   apsides = [];
   choice = null;
+  markerGaps = new EphemerisGaps(eph);
   const s = store.get();
   const r = bestEstimate(s);
   if (!r || !trajectory) return;
-  allListed = listEvents(drawnOf(r).events, soi, { failureKinds: failureKinds(), targets: eventTargets(), max: Infinity, dominant: (t) => dominantBody(t - r.plan.epoch) });
+  const { events } = drawnOf(r);
+  for (const ev of events) markerGaps.look(ev.t);
+  for (const t of [...r.plan.burns.map((b) => b.start), ...separationsOf(r.plan).map((x) => x.time)]) markerGaps.look(r.plan.epoch + t);
+  allListed = listEvents(events, soi, { failureKinds: failureKinds(), targets: eventTargets(), max: Infinity, dominant: (t) => dominantBody(t - r.plan.epoch) });
   listed = thinEvents(allListed);
   pathsPending = true; // the approached bodies feed the orbit-line auto rule
   apsides = allListed.filter(isApsis);
@@ -3043,6 +3103,7 @@ function rebuildMarkers(frame: FrameSpec): void {
   nodeGeom.clear();
   // Also while a delta-v drag's replays lag the plan (same nodes, same times): the node and its gizmo stay on the line.
   if (sameNodeTimes(r.plan, s.plan)) {
+    const tourBurns = stopOfBurn(s.tour), tourMark = markOf(s.tour);
     nodesOf(r.plan).forEach((x, i) => {
       const pin = pinnedNode?.i === i ? pinnedNode : null;
       const pos = pin ? pin.pos.slice() : place(r.plan.epoch + x.node.t);
@@ -3065,10 +3126,13 @@ function rebuildMarkers(frame: FrameSpec): void {
         }
       }
       const sel = s.selectedNode === i;
+      // A tour of moons under its one line in the Burns window: one mark for it, at the capture.
+      const folded = !sel && nodesPanel.tourFolded && tourBurns.has(i);
+      if (folded && i !== tourMark) return;
       const ss = burnStyle(r.plan, x.stage);
       const staged = (r.plan.lowerStages?.length ?? 0) > 0;
       const tag = staged ? ` · ${ss.tag}` : '';
-      markers.push({ key: `node:${i}`, text: `${burnLabel(s.nodeNames, i)}${tag}`, cls: `marker node ${sel ? 'selected' : ''}${keptAt(r.plan.epoch + x.node.t) ? ' old' : ''}`, pos, priority: sel ? 950 : 700, color: ss.color, title: `Maneuver node ${i + 1}${staged ? `, flown by ${ss.tag}` : ''}: the center of a ${i < burnsIgnited(r.plan) ? 'flown burn. Tap to see it' : 'planned burn. Tap to edit it'}, double-tap to focus it.`, t: r.plan.epoch + x.node.t });
+      markers.push({ key: `node:${i}`, text: folded ? tourLine(s.tour!, tourBurns.size) : `${burnLabel(s.nodeNames, i)}${tag}`, cls: `marker node ${sel ? 'selected' : ''}${keptAt(r.plan.epoch + x.node.t) ? ' old' : ''}`, pos, priority: sel ? 950 : 700, color: ss.color, title: `Maneuver node ${i + 1}${staged ? `, flown by ${ss.tag}` : ''}: the center of a ${i < burnsIgnited(r.plan) ? 'flown burn. Tap to see it' : 'planned burn. Tap to edit it'}, double-tap to focus it.`, t: r.plan.epoch + x.node.t });
       const flown = drawnOf(r).burns[i];
       if (!flown || !(flown.burnTime > 0)) return;
       const t0 = r.plan.epoch + r.plan.burns[i].start;
@@ -3293,6 +3357,26 @@ function glowTick(now: number, t: number): void {
 let renderCount = 0;
 const busyLabel = () => (store.get().paused && camera.settled() ? 'idle when still · ' : '');
 let renderedCoverage = -1;
+/** Chunks often come several at a time: what lacked them is worked out again at most this often, ms (an idle map looks again on its heartbeat). */
+const REFILL_MS = 1000;
+let refilled = -Infinity;
+/** Work out again what had to do without ephemeris that has come since, also while it was being worked out (#128). */
+function refill(now: number): void {
+  if (now - refilled < REFILL_MS) return;
+  const nodes = !crossingWork && crossingGaps.filled(), events = markerGaps.filled(), line = lineGaps.filled(), rails = !!band?.drawn?.gaps.filled();
+  if (!nodes && !events && !line && !rails) return;
+  refilled = now;
+  if (nodes) crossingsDirty = true;
+  if (events) {
+    markersDirty = true;
+    store.set({ fmt: (store.get().fmt ?? 0) + 1 }); // the Events list too
+  }
+  if (line) trajectoryDirty = true;
+  if (rails) {
+    band!.drawn = null;
+    bandDirty = true;
+  }
+}
 let pathsPending = true;
 function tick(now: number): void {
   const dtReal = Math.min(0.25, (now - last) / 1000);
@@ -3336,7 +3420,7 @@ function tick(now: number): void {
   // Render only when something can have changed: time running, the view or store touched,
   // camera moving, new ephemeris coverage, paths or trajectory pending. A slow heartbeat
   // picks up anything else (textures arriving). requestAnimationFrame already stops in hidden tabs.
-  const busy = !s.paused || s.loadingTarget !== null || viewDirty || !camera.settled() || coverageVersion !== renderedCoverage || trajectoryDirty || markersDirty || pathsPending || pathJob !== null || crossingWork !== null;
+  const busy = !s.paused || s.loadingTarget !== null || viewDirty || !camera.settled() || coverageVersion !== renderedCoverage || trajectoryDirty || markersDirty || pathsPending || pathJob !== null || crossingWork !== null || profileMap.pending;
   if (!busy && now - lastRender < 1000) {
     if (glowOn) glowTick(now, t);
     requestAnimationFrame(tick);
@@ -3344,8 +3428,7 @@ function tick(now: number): void {
   }
   viewDirty = false;
   if (coverageVersion !== renderedCoverage) targetKnown();
-  // The target's nodes are looked for again with the ephemeris that has come since, also while they were being worked out.
-  if (crossingTarget && crossingGaps && crossingCoverage !== coverageVersion && !crossingWork) crossingsDirty = true;
+  refill(now);
   renderedCoverage = coverageVersion;
   lastRender = now;
   drewLast = true;
@@ -3481,6 +3564,7 @@ if (burnGone) cutCrossings();
     if (locksDirty) resolveLocks(frame); // which points are locked
     updateApsides(t);
     drawGhost(frame);
+    items.push(...plannedMarks(ctx, frame, s));
     for (const m of apsisMarkers) {
       const on = scene.project(m.pos, 0, camera.position, proj);
       // The orbit the burn being edited leads to: named first, unless it is all but a point on the screen.
@@ -3662,6 +3746,9 @@ Object.assign(window, {
     cutSettled: () => { const s = store.get(), c = cutShown(s); return firingBurn(s) === null || (!!c?.banded && cutDrawn() && Math.abs(c.t - nowMet(s)) < 1e-3); },
     pathShown: () => pathShown,
     /** The flight's line on the map (absolute s, points in the frame, burn arcs), and whether it or the nodes are still being worked out; `hold` keeps them so. */
+    /** The flight as planned on the map (profile-map.ts): its marks and what drawing it costs. */
+    profileMap,
+    pairs: () => passPairs(store.get()),
     lines: {
       hold: (what: 'path' | 'nodes' | null): void => { linesHeld = what; viewDirty = true; },
       pending: () => linesPending(),

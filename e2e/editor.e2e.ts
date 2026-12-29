@@ -9,7 +9,7 @@
 import { expect, test, type Page } from './test';
 import { openWindow, reveal, setFlightLength } from './windows';
 import { clickableTrajectoryPoint } from './view';
-import { flyGeo, solveGeo } from './geo';
+import { enterCenter, flyGeo, solveGeo } from './geo';
 import { CAMPAIGN } from '../src/mission/campaign';
 import { initialMissionPlan } from '../src/mission/objectives';
 import { encodePlan, type MissionPlan } from '../src/mission/plan';
@@ -162,7 +162,7 @@ test('trans-lunar burn tuned into a flyby, then a lunar impact flagged as failur
   await lunarSetup(page);
   await addNodeByClick(page, 3019.5);
   // Precise numeric entry: node time and prograde delta-v.
-  await enter(page, 'input.met-input', '3019.5');
+  await enterCenter(page, 3019.5);
   await enter(page, 'input[title="Prograde delta-v, m/s"]', '3100');
   let s = await settled(page);
   const ca: number[] = [moonCa(s)];
@@ -198,12 +198,12 @@ test('trans-lunar burn tuned into a flyby, then a lunar impact flagged as failur
   }
   console.log(`10-day lunar flight: replay ${median(rep).toFixed(0)} ms median, edit->redraw ${median(lat).toFixed(0)} ms median (max ${Math.max(...lat).toFixed(0)} ms)`);
 
-  // Impact: ignite about 30 s later. Try a few times around that; one of them impacts (the burn has not been flown,
+  // Impact: the burn about 30 s later. Try a few times around that; one of them impacts (the burn has not been flown,
   // so it flies exactly as planned and the search is deterministic).
   await (await reveal(page, 'select.frame-kind')).selectOption('inertial');
   const tried: string[] = [];
   for (const ign of ['3049.5', '3044.5', '3054.5', '3039.5', '3059.5', '3034.5', '3064.5']) {
-    await enter(page, 'input.met-input', ign);
+    await enterCenter(page, Number(ign));
     s = await settled(page);
     tried.push(`${ign}: ${s.outcome} (Moon ${Number.isFinite(moonCa(s)) ? Math.round(moonCa(s) / 1000) : 'none'} km)`);
     if (s.outcome === 'impact') break;

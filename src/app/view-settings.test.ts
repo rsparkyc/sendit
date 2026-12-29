@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadViewSettings, orbitsAnimated, saveViewSettings } from './view-settings';
 
-describe('animate orbits', () => {
+describe('view settings', () => {
   beforeEach(() => {
     const kept = new Map<string, string>();
     vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
@@ -33,5 +33,13 @@ describe('animate orbits', () => {
     expect(loadViewSettings().animateOrbits).toBe('auto');
     localStorage.setItem('sendit.view.v1', '{"animateOrbits":"sometimes"}');
     expect(loadViewSettings().animateOrbits).toBe('auto');
+  });
+
+  it('the Burns list\'s countdown is kept, but only over T+', () => {
+    expect(loadViewSettings().burnCountdown).toBe(false);
+    saveViewSettings({ ...loadViewSettings(), burnCountdown: true });
+    expect(loadViewSettings().burnCountdown).toBe(true);
+    saveViewSettings({ ...loadViewSettings(), timeMode: 'utc' });
+    expect(loadViewSettings().burnCountdown).toBe(false);
   });
 });

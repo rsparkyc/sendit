@@ -10,6 +10,7 @@
  * has changed (waitForFunction), however fast the machine is.
  */
 import { expect, test, type Page } from './test';
+import { holdResults, installHold, releaseResults } from './hold-results';
 import { gesture, line } from './touch';
 
 const BASE = 'http://localhost:4173';
@@ -603,9 +604,13 @@ for (const touch of [false, true]) {
       const g = await center(page, 'gizmo-time');
       const target = await page.evaluate((t) => (window as any).sendit.screenAt(t, true), before.t + 600);
       expect(target, 'a later trajectory point is on screen').not.toBeNull();
-      // Along the path's chord toward the target, but 40 px off to one side.
+      // Along the path's chord toward the target, but 40 px off to one side: the one the path does not bend to, as on the
+      // other the pointer would come back to the line (and the grip, which slides along it, to the pointer).
       const l = Math.hypot(target.x - g.x, target.y - g.y);
-      const nx = -(target.y - g.y) / l, ny = (target.x - g.x) / l;
+      const mid = await page.evaluate((t) => (window as any).sendit.screenAt(t, true), before.t + 300);
+      const bend = Math.sign((target.x - g.x) * (mid.y - g.y) - (target.y - g.y) * (mid.x - g.x));
+      expect(bend, 'the path is bent').not.toBe(0);
+      const nx = (bend * (target.y - g.y)) / l, ny = (-bend * (target.x - g.x)) / l;
       const fire = (type: string, x: number, y: number, buttons: number) => page.evaluate(({ type, x, y, buttons, g, touch }) => {
         const w = window as any;
         w.__gzT ??= document.elementFromPoint(g.x, g.y);
@@ -620,13 +625,13 @@ for (const touch of [false, true]) {
         await fire('pointermove', p.x, p.y, 1);
         if (k < 4) continue;
         // Right after the move (no frame or replay in between) and a frame later: the grip is on the drawn line at
-        // the node's time, and the pointer is off it.
+        // the node's time (between two samples where they are drawn far apart), and the pointer is off it.
         for (let f = 0; f < 2; f++) {
           const r = await page.evaluate(() => {
             const w = (window as any).sendit;
             const b = document.querySelector('[data-testid="gizmo-time"]')!.getBoundingClientRect();
             const n = w.nodesOf()[0].node;
-            return { gx: b.x + b.width / 2, gy: b.y + b.height / 2, m: w.screenAt(n.t, true) };
+            return { gx: b.x + b.width / 2, gy: b.y + b.height / 2, m: w.screenAt(n.t, true, true) };
           });
           expect(r.m, `step ${k}: the node's point is drawn`).not.toBeNull();
           expect(Math.hypot(r.gx - r.m.x, r.gy - r.m.y), `step ${k} frame ${f}: grip on the trajectory`).toBeLessThan(2);
@@ -641,6 +646,48 @@ for (const touch of [false, true]) {
     });
   });
 }
+
+// #231: with the camera close, the drawn path's samples lie farther apart than one step of a slow drag reaches, and the
+// grip stayed on the sample it was on until the pointer moved fast. The drag's replays are held back, as when they take long:
+// each one that lands gives the line new samples at the burn, and the grip crept on by those.
+test.describe('maneuver gizmo, a slow time drag close up', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+  test('the grip keeps up with the pointer between the samples of the path', async ({ page }) => {
+    await installHold(page);
+    await setup(page, false);
+    await page.evaluate(() => (window as any).sendit.camera.setDistance(1e6, true));
+    await page.waitForFunction(() => (window as any).sendit.camera.settled(), null, { timeout: 30_000 });
+    const before = await node0(page);
+    const g = await center(page, 'gizmo-time');
+    // The way the line goes from the node, and how far away the samples on both sides of it are drawn.
+    const line = await page.evaluate((t) => {
+      const w = (window as any).sendit, epoch = w.store.get().plan.epoch, times: Float64Array = w.lines.path().times;
+      const i = times.findIndex((x) => x > epoch + t + 1);
+      const [a, b, c] = [w.screenAt(times[i - 1] - epoch), w.screenAt(times[i] - epoch), w.screenAt(times[i + 1] - epoch)];
+      const far = Math.hypot(b.x - a.x, b.y - a.y);
+      return { far, next: Math.hypot(c.x - b.x, c.y - b.y), x: (b.x - a.x) / far, y: (b.y - a.y) / far };
+    }, before.t);
+    expect(Math.min(line.far, line.next), 'the samples are drawn far apart').toBeGreaterThan(50);
+    await holdResults(page);
+    await page.mouse.move(g.x, g.y);
+    await page.mouse.down();
+    let t = before.t;
+    for (let k = 1; k <= 40; k++) {
+      await page.mouse.move(g.x + k * line.x, g.y + k * line.y);
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
+      if (k % 10) continue;
+      const grip = (await page.getByTestId('gizmo-time').boundingBox())!;
+      expect(Math.hypot(grip.x + grip.width / 2 - g.x - k * line.x, grip.y + grip.height / 2 - g.y - k * line.y), `after ${k} px: from the pointer to the grip`).toBeLessThan(8);
+      const now = (await node0(page)).t;
+      expect(now, `after ${k} px: the burn is later`).toBeGreaterThan(t);
+      t = now;
+    }
+    await page.mouse.up();
+    await releaseResults(page);
+    await settled(page);
+    expect((await node0(page)).t, 'the burn stays where it was let go').toBe(t);
+  });
+});
 
 // #227: scrolling during a drag left the handle stuck. Zooming in could put the node behind the planet, where the drag
 // found no path to follow; over the handle itself the wheel did nothing; and a drag whose pointer was lost never ended.

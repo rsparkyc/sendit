@@ -109,7 +109,8 @@ the fix.
 ## 4. Planner math stays in TypeScript
 
 **Rule.** The mission planner's math, `src/planning/` (`lambert.ts`, `kepler.ts`, `porkchop.ts`,
-`flyby.ts`, `tisserand.ts`, `routes.ts`, `chain-grid.ts`, `corrector.ts`, `departure.ts`), stays in TypeScript. So does the search behind
+`system.ts`, `flyby.ts`, `tisserand.ts`, `routes.ts`, `chain-grid.ts`, `corrector.ts`, `departure.ts`, and the moon captures' `moon-system.ts`, `moon-value.ts`, `moon-tour.ts`, `moon-choice.ts`,
+`moon-capture.ts`, `moon-real.ts`), stays in TypeScript. So does the search behind
 "Stop relative to ground" (`src/app/ground.ts`): Newton's method in TypeScript, every trial burn flown by the core.
 
 **Why.** It produces guesses, not scores. Every propagation it relies on goes through the core
@@ -170,6 +171,8 @@ leaderboard submissions; gameplay physics stays in the browser.
    - `CoreAscent` (`src/app/core-ascent.ts`): for small pure exports (`ascent`, `sandbox_spheres`).
      One instance per thread, installed with `installAscentCore` (main thread and workers),
      synchronous calls once installed; `ascentCore()` is null until then.
+   Both wrap their exports in `guardTraps` (`src/app/core-trap.ts`): after a panic the instance is useless, so the owner makes
+   a new one (`CoreEngine.recover`). Bad input from a player or a solver is an error to return, never a panic.
 3. Call it from the thread that owns the instance.
 4. Before the wasm has loaded the result is not available: show a pending state, never a TypeScript
    approximation. If the module fails to load, the page says so (`src/app/core-failure.ts`); there is

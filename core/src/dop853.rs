@@ -346,6 +346,7 @@ impl Dop853 {
         if !self.dense_ready {
             self.prepare_dense(rhs);
             if let Some(e) = rhs.take_error() {
+                self.dense_ready = false; // asked again, it fails again
                 return Err(DopError::Rhs(e));
             }
         }
@@ -384,6 +385,7 @@ impl Dop853 {
         if !self.dense_ready {
             self.prepare_dense(rhs);
             if let Some(e) = rhs.take_error() {
+                self.dense_ready = false; // asked again, it fails again
                 return Err(DopError::Rhs(e));
             }
         }

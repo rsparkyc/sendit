@@ -67,12 +67,15 @@
 .pl-stat > span { display: block; font-size: var(--fs-small); color: var(--text-2); }
 .pl-stat > b { font-size: var(--fs-strong); font-weight: 600; font-variant-numeric: tabular-nums; }
 .pl-stat > small { font-size: var(--fs-small); color: var(--text-2); }
+.pl-lowpass { grid-column: 1 / -1; }
 .pl-refine { display: grid; grid-template-columns: 5.5rem 1fr auto; align-items: end; gap: var(--sp-2); }
 .pl-oplist { display: grid; gap: var(--sp-1); }
 .pl-op { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 5px var(--sp-2); text-align: left; font: var(--fs-small)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: var(--surface-1); border: 1px solid var(--edge); border-radius: var(--radius); cursor: pointer; }
 .pl-op span { color: var(--text-2); }
 .pl-op:hover { background: var(--surface-2); }
 .pl-op[aria-checked="true"] span { color: var(--on-text-2); }
+.pl-op[aria-checked="true"] span.bad { color: #a11212; }
+.pl-op[aria-checked="true"] span.warnc { color: #6b4700; }
 .pl-op.blocked { opacity: 0.5; cursor: not-allowed; }
 @container (min-width: 760px) {
   .pl-transfer .pl-scroll { flex-direction: row; gap: var(--sp-3); overflow: hidden; }
@@ -130,6 +133,9 @@
 /* (A column is as wide as its label, which depends on the font and the View setting.) */
 .pl-capture .pl-field > .ui-number { width: 0; min-width: 100%; }
 .pl-capture .pl-field[hidden] { display: none; }
+/* What the burn takes and the ship has for it: a line of its own, which does not make the list wider. */
+.pl-capture-cost { flex: 1 0 100%; width: 0; min-width: 100%; min-height: 1.4em; font-variant-numeric: tabular-nums; }
+.pl-capture-cost.bad { color: var(--bad); }
 /* Stop order (stop-drag.ts): the grip, the card being dragged, and a bar where it would land. */
 .pl-grip, .pl-grip-room { display: flex; gap: var(--sp-1); align-items: center; min-height: var(--ctl-h); padding: 0 2px; font: inherit; white-space: nowrap; color: var(--text-2); background: none; border: 0; border-radius: var(--radius); cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
 .pl-grip-name { display: grid; text-align: left; }
@@ -162,6 +168,10 @@
 /* "Use this chain": how it ended, all of it in view, and the legs, which scroll by themselves: the buttons below stay in view. */
 .pl-apply-out { display: grid; align-content: start; gap: 6px; }
 .pl-apply-rest { display: grid; align-content: start; gap: 6px; max-height: clamp(40px, 100cqh - 245px, 110px); overflow: hidden auto; scrollbar-width: thin; }
+/* What would fly the chain instead, each with its button. */
+.pl-remedy { margin-top: 4px; }
+.pl-remedy > .ui-btn { margin-left: 4px; }
+.pl-apply-out.stale .pl-remedy > .ui-btn { display: none; }
 /* One porkchop per leg and what its marks mean. */
 .pl-plot-key { display: flex; flex-wrap: wrap; gap: 2px var(--sp-3); align-items: center; font-size: var(--fs-small); color: var(--text-2); }
 .pl-ramp { display: inline-block; width: 90px; height: 9px; margin: 0 6px; vertical-align: -1px; border-radius: 2px; background: linear-gradient(90deg, #440154, #472c7a, #3b518b, #2c718e, #21908d, #27ad81, #5cc863, #aadc32, #fde725); }
@@ -209,10 +219,14 @@
 .pl-flyby-svg { display: block; width: 100%; height: auto; }
 /* The whole chain from above, over the part that scrolls. It gives way until a whole plot (the smallest: 250 px) fits under it. */
 .pl-chain { container-type: size; }
-/* (In a low window the report of "Use this chain" and the buttons come before what is above them; the last search's words make room for it.) */
-.pl-chain > .pl-foot { max-height: calc(100% - 20px); }
+/* The report of "Use this chain" and the buttons come first, whatever the font: the last search's words, the map and the plots, and
+   then the table of legs give way to them, down to nothing. (So the report's parts are the foot's own, each to shrink or not.) */
+.pl-chain > .pl-foot { max-height: 100%; }
+.pl-chain > .pl-foot > *, .pl-chain .pl-outcome { flex: none; }
+.pl-chain > .pl-foot > .pl-apply-out:not(:empty) { display: contents; }
+.pl-chain .pl-apply-rest { flex: 0 1 auto; min-height: 0; }
 .pl-apply-out:not(:empty) ~ .pl-chain-status { display: none; }
-.pl-chain-main { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.pl-chain-main { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .pl-strip { flex: 0 0 clamp(120px, min(35cqh, 100% - 252px), 340px); min-height: 0; display: flex; border-bottom: 1px solid var(--edge); }
 .pl-map { position: relative; flex: 1 1 0; background: #0b0f18; }
 .pl-map-pic { position: absolute; inset: 0; }
@@ -253,8 +267,11 @@
 .pl-routes-said { color: var(--text); }
 .pl-routes-list { display: flex; flex-direction: column; gap: 3px; padding: 2px 6px 6px; }
 .pl-route-row { display: flex; flex-wrap: wrap; align-content: center; justify-content: space-between; gap: 0 var(--sp-3); padding: 3px 8px; text-align: left; font-size: var(--fs-small); font-variant-numeric: tabular-nums; white-space: normal; }
-.pl-route-row > span { color: var(--text-2); }
-.pl-route-row[aria-pressed="true"] > span { color: var(--on-text-2); }
+.pl-route-row > .pl-route-dv { margin-left: auto; font-size: var(--fs-text); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pl-route-dv:not([data-is="found"]) { font-size: var(--fs-small); font-weight: 400; color: var(--text-2); }
+/* (Room for its two lines from the start: rows filled in do not push the others down.) */
+.pl-route-row > .pl-route-more { flex-basis: 100%; min-height: 2lh; color: var(--text-2); }
+.pl-route-row[aria-pressed="true"] > :is(.pl-route-dv:not([data-is="found"]), .pl-route-more) { color: var(--on-text-2); }
 /* Of earlier dates: the ones now shown are still being loaded. (Not for a moment only.) */
 .pl-map-pic, .pl-where-pic, .pl-where-text, .pl-pass-pic, .pl-result-body, .pl-flyby-card > .ui-fold { transition: opacity 0.15s; }
 .waiting > :is(.pl-map-pic, .pl-where-pic, .pl-where-text, .pl-pass-pic, .ui-fold, .pl-result-body) { opacity: 0.35; transition-delay: 0.1s; }
@@ -333,7 +350,9 @@
   /* The flybys next to the burns. */
   .beside .pl-result-body { grid-template-columns: max-content minmax(0, 1fr); }
   .beside .pl-result-body > :is(.pl-ends, .pl-legs, .ui-fold) { grid-column: 1 / -1; }
-  .beside .pl-result-body > .pl-flybys :is(th, td):not(:last-child) { padding-right: 7px; }
+  .beside .pl-result-body > .pl-flybys :is(th, td):not(:last-child) { padding-right: 5px; }
+  /* (Just room enough: what is long goes on two lines, not off the edge.) */
+  .beside .pl-chain-result > .pl-result-body > .pl-flybys.pl-table :is(th, td:not(:first-child)) { white-space: normal; }
 }
 @container (min-width: 1054px) {
   /* Room for the burns (some 500 px) next to the legs and the flybys: a long chain fits too. */
@@ -349,5 +368,80 @@
   .pl-strip { flex-basis: 160px; }
 }
 
+/* A tour of a planet's moons (moon-editor.ts): the same tab about that planet. */
+.pl-tour-offer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.pl-tour-offer[hidden] { display: none; }
+.pl-tour-head { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--sp-2); padding: var(--sp-1) var(--sp-3); font-size: var(--fs-small); color: var(--text-2); border-bottom: 1px solid var(--edge); }
+.pl-tour-head > b { font-size: var(--fs-text); font-weight: 600; color: var(--text); }
+.pl-moons .pl-strip.where { flex-basis: clamp(140px, min(48cqh, 100% - 170px), 420px); }
+.pl-tour-column { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.pl-tour-found { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+/* Two columns: the map over the goal, and all that was found, which scrolls by itself. */
+.pl-moons.beside .pl-chain-main { flex-direction: row; }
+.pl-moons.beside .pl-strip.where { flex-basis: clamp(200px, min(62cqh, 100% - 150px), 620px); }
+.pl-moons.beside .pl-where { contain: strict; flex: 1 1 0; width: auto; border-right: 0; }
+.pl-moons.beside .pl-tour-found { flex: 0 0 clamp(396px, 44cqw, 560px); align-content: start; padding: var(--sp-2) var(--sp-3); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; border-left: 1px solid var(--edge); }
+/* (Two lines, whatever they say.) */
+.pl-tour-text { min-height: calc(2 * 1.35 * var(--fs-small) + 6px); }
+.pl-tour-text > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-tour-result, .pl-tour-numbers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; line-height: 1.4; }
+.pl-tour-sums td { font-variant-numeric: tabular-nums; }
+.pl-tour-sums :is(th, td):not(:first-child) { text-align: right; padding-right: 0; padding-left: var(--sp-2); white-space: nowrap; }
+.pl-tour-sums .main { font-weight: 600; }
+.pl-tour-part { padding-left: var(--sp-3); color: var(--text-2); }
+.pl-tour-goal { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-1) var(--sp-2); max-width: 600px; }
+.pl-tour-goal > .pl-field { flex: 1 0 9rem; }
+.pl-tour-goal > .pl-field[hidden] { display: none; }
+.pl-moons [inert] { opacity: 0.5; }
+.pl-tour-others { display: flex; flex-wrap: wrap; gap: var(--sp-1); max-width: 600px; }
+.pl-tour-others[hidden] { display: none; }
+/* One stop a line; the one looked at is open under its line. */
+.pl-tour { max-width: 600px; }
+.pl-tour[hidden] { display: none; }
+.pl-tour-row { width: 100%; display: grid; grid-template-columns: 18px minmax(60px, 1.4fr) 76px 58px minmax(80px, 1.2fr) 46px; gap: 0 6px; align-items: baseline; padding: 3px 4px; text-align: left; font: var(--fs-text)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: none; border: 0; border-radius: var(--radius); }
+button.pl-tour-row { cursor: pointer; }
+button.pl-tour-row:hover { background: var(--surface-1); }
+button.pl-tour-row:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+button.pl-tour-row[aria-expanded="true"] { background: var(--surface-2); }
+.pl-tour-row:not(.head) > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-tour-row > :nth-child(n + 4) { text-align: right; }
+.pl-tour-row > :first-child { color: var(--text-2); text-align: right; }
+.pl-tour-row.head { align-items: end; font-size: var(--fs-small); color: var(--text-2); }
+.pl-tour-stop + .pl-tour-stop { border-top: 1px solid var(--edge); }
+.pl-tour-detail { display: grid; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) var(--sp-2) 28px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.pl-tour-detail .nowrap { white-space: nowrap; }
+
 /* Correct course (course-ui.ts): a short form, not stretched across a wide window. */
 .pl-course .pl-scroll > * { max-width: 40rem; }
+
+/* The pass looked at or being picked, under the map: always in view, whatever is scrolled. */
+.pl-tour-close { flex: none; display: flex; gap: var(--sp-2); height: 100px; padding: 6px; border-bottom: 1px solid var(--edge); background: #0b0f18; font-size: var(--fs-small); line-height: 1.35; font-variant-numeric: tabular-nums; }
+.pl-tour-close[hidden], .pl-tour-close > [hidden] { display: none; }
+.pl-tour-close > .pl-pass-pic { flex: none; height: 100%; }
+.pl-tour-close > :last-child { min-width: 0; overflow: hidden auto; scrollbar-width: thin; }
+/* By hand: what can come next. */
+.pl-tour-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; max-width: 600px; }
+.pl-tour-picker[hidden], .pl-next[hidden] { display: none; }
+.pl-tour-said { display: grid; gap: 4px; line-height: 1.4; }
+.pl-next { max-height: 236px; overflow-y: auto; border: 1px solid var(--edge); border-radius: var(--radius); scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+.pl-next-row { width: 100%; display: grid; grid-template-columns: 10px minmax(70px, 1.2fr) 74px 58px 50px 38px 62px; gap: 0 5px; align-items: baseline; padding: 3px 6px; text-align: left; font: var(--fs-text)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: none; border: 0; }
+.pl-next-row > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-next-row > :nth-child(n + 4) { text-align: right; }
+.pl-next-row small { color: var(--text-2); }
+.pl-next-row.head { position: sticky; top: 0; align-items: end; font-size: var(--fs-small); color: var(--text-2); background: var(--panel-solid); }
+.pl-next-row.head > span { white-space: normal; }
+.pl-next-row.dead { color: var(--text-2); }
+button.pl-next-row { cursor: pointer; }
+button.pl-next-row.aimed { background: var(--surface-2); }
+button.pl-next-row:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.pl-next-moon { width: 8px; height: 8px; border-radius: 50%; align-self: center; }
+.pl-tour-wishes { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-1) var(--sp-2); }
+@container (max-height: 640px) { .pl-tour-close { height: 78px; } }
+/* The flight as planned against the one expected now (profile-ui.ts): one pass, also in the popup of its mark on the map, and all. */
+.pass-now { display: grid; gap: var(--sp-1); }
+.pass-now .pl-table :is(th, td) { white-space: nowrap; }
+.pass-off { font-size: var(--fs-text); color: var(--text); }
+.pass-off.off { color: var(--warn); }
+.pl-planlist { max-height: 16rem; overflow-y: auto; }
+.pl-planlist tr.past { opacity: 0.6; }
+.pl-planned .pl-row { margin-top: var(--sp-2); }

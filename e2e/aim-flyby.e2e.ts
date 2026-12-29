@@ -162,3 +162,43 @@ test('canceled, or the plan edited meanwhile: nothing is applied; not offered on
   await expect(tool).toBeHidden();
   await expect(page.locator('.node-detail').getByRole('button', { name: 'Correct course…' })).toBeVisible();
 });
+
+test('a pass that is too low: never the altitude offered, and one typed or saved is kept and said to be too low (#342)', async ({ page }) => {
+  await open(page);
+  const tool = page.locator('.aim-tool');
+  await toggle(page).click();
+  const body = tool.locator('select[title="Flyby body"]');
+  const alt = tool.locator('input[aria-label="Closest-approach altitude, km"]');
+  const low = tool.locator('.aim-form ~ .pl-lowpass');
+  // What is offered is safe at each body.
+  await expect(alt).toHaveValue('300');
+  await body.selectOption('titan');
+  await expect(alt).toHaveValue('1525');
+  await body.selectOption('moon');
+  await expect(alt).toHaveValue('300');
+  await expect(low).toBeHidden();
+  // What is typed stays, also at another body, and is said to be too low.
+  await body.selectOption('titan');
+  await alt.fill('1000');
+  await alt.press('Tab');
+  await expect(low).toHaveText('Too low: 1,000 km alt is inside the atmosphere of Titan, where the flight ends. The lowest safe pass at Titan is 1,525 km alt.');
+  await expect(alt).toHaveValue('1000');
+  await tool.screenshot({ path: `${SHOTS}/too-low.png` });
+  await body.selectOption('moon');
+  await expect(low).toBeHidden();
+  await expect(alt).toHaveValue('1000');
+  await alt.fill('20');
+  await alt.press('Tab');
+  await expect(low).toContainText('the lowest safe pass at Moon is 35 km alt, and this is 20 km alt');
+
+  // A pass remembered from an older plan, too.
+  await page.evaluate(() => {
+    const w = (window as any).sendit;
+    w.store.set({ aims: [{ body: 'titan', altitude: 1000e3, theta: null, t: w.store.get().plan.epoch + 1e8 }] });
+  });
+  const pl = await openWindow(page, 'planner');
+  await pl.getByRole('tab', { name: 'Correct course' }).click();
+  await expect(pl.locator('.pl-course select[title="The pass to aim for"]')).toContainText('Titan, 1,000 km alt');
+  await expect(pl.locator('.pl-course > * .pl-lowpass, .pl-course > .pl-lowpass').first()).toContainText('Too low: 1,000 km alt is inside the atmosphere of Titan');
+  await pl.screenshot({ path: `${SHOTS}/too-low-saved.png` });
+});

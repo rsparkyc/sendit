@@ -64,22 +64,25 @@ export function dragSampleIndex(pts: (i: number) => ScreenPt, count: number, fro
 }
 
 /**
+ * How far along the drawn path a step of a slow drag reaches, px. Successive samples drawn farther apart than this are slid
+ * between, as no step would get from one to the next (#231); closer ones are picked whole.
+ */
+export const LONG_SEGMENT = 48;
+
+/**
  * How far along the drawn path one drag step may reach, px: `min` plus twice the pointer's movement since the
  * previous step, so a quick flick still follows while a revolution drawn right next to the node (a whole orbit's
  * drawn length away along the path) stays out of reach. Measured from the previous pointer, not the node, so a
  * pointer wandering far from the path does not widen the reach.
  */
-export function dragReach(prevX: number, prevY: number, px: number, py: number, min = 48): number {
+export function dragReach(prevX: number, prevY: number, px: number, py: number, min = LONG_SEGMENT): number {
   return min + 2 * Math.hypot(px - prevX, py - prevY);
 }
 
-/** Successive drawn samples farther apart than this (px) are slid between; closer ones are picked whole. */
-export const LONG_SEGMENT = 48;
-
 /**
  * Where a drag stands around sample `i`, as a fractional sample index: `i` itself, or a point between it and a
- * neighbor when the line between them is drawn longer than LONG_SEGMENT. Zoomed in, the samples lie farther apart
- * than a drag step reaches (dragReach), and a node that could only sit on samples would not move at all.
+ * neighbor when the line between them is drawn longer than LONG_SEGMENT. With the camera close the samples lie farther
+ * apart than a drag step reaches (dragReach), and a node that could only sit on samples would not move at all.
  * `pts` takes fractional indices, on the straight line drawn between two samples.
  */
 export function slideFromSample(pts: (f: number) => ScreenPt, count: number, i: number, px: number, py: number): number {

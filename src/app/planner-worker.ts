@@ -6,6 +6,9 @@
  * propagation, replay and chunk of the planning jobs runs in it (the Lambert
  * porkchop only evaluates the ephemeris). Without the module there is nothing
  * to plan with: each job answers with an error saying the core did not load.
+ *
+ * Should the core stop in a job (core-trap.ts), that job fails, whatever its solver made of the trap, and the next ones,
+ * which wait here meanwhile, run in a new instance.
  */
 import { installAscentCore } from './core-ascent';
 import { CHECKPOINT_ASSET_URL } from './physics';
@@ -28,20 +31,52 @@ const asset = fetch(CHECKPOINT_ASSET_URL).then(async (res) => {
 });
 let setExact: (on: boolean) => void = () => {};
 /** The planner on the core, or the reason it could not start. */
-const core = Promise.all([moduleReady, asset])
+let core = Promise.all([moduleReady, asset])
   // The planning code reads the ascent (mission-layer planAscent: nodes, staging), which runs in the core too (core-ascent.ts).
   .then(async ([mod, bytes]) => {
     await installAscentCore(mod);
     const engine = await CoreEngine.create(mod, bytes);
     engine.setExact(exact);
     setExact = (on) => engine.setExact(on);
-    return plannerCore(engine, post, stats);
+    // A solver takes a trial that throws for one that cannot be flown: its answer after a trap is not one.
+    const answer = (m: FromPlanner, transfer?: Transferable[]) => {
+      if (engine.trapped) throw engine.trapped;
+      post(m, transfer);
+    };
+    return { ...plannerCore(engine, answer, stats), engine };
   })
   .catch((e: unknown) => {
     const message = `the physics engine (Rust core) did not load: ${e instanceof Error ? e.message : String(e)}`;
     post({ type: 'core-error', message });
     return new Error(message);
   });
+
+/** After a trap: later messages wait for the new instance. */
+function healed(): void {
+  core = core.then(async (c) => {
+    const trap = c instanceof Error ? null : c.engine.trapped;
+    if (c instanceof Error || !trap) return c;
+    try {
+      await c.engine.recover();
+      post({ type: 'core-error', message: trap.message, recovered: true });
+      return c;
+    } catch (e) {
+      const message = `${trap.message}; it could not be started again: ${e instanceof Error ? e.message : String(e)}`;
+      post({ type: 'core-error', message });
+      return new Error(message);
+    }
+  });
+}
+
+/** What the next job is told before it: a failure here is not the job's. */
+function prepare<T>(f: (x: T) => void, x: T): void {
+  try {
+    f(x);
+  } catch (e) {
+    console.warn('sendit planner:', e instanceof Error ? e.message : e);
+  }
+  healed();
+}
 
 self.onmessage = async (ev: MessageEvent<ToPlanner>) => {
   const m = ev.data;
@@ -53,7 +88,7 @@ self.onmessage = async (ev: MessageEvent<ToPlanner>) => {
   }
   if (m.type === 'exact') {
     exact = m.on;
-    setExact(m.on);
+    prepare(setExact, m.on);
     return;
   }
   if (m.type === 'cancel') {
@@ -61,14 +96,19 @@ self.onmessage = async (ev: MessageEvent<ToPlanner>) => {
     if (!(c instanceof Error)) c.aborts.get(m.id)?.abort(new Error('canceled'));
     return;
   }
-  const c = await core;
+  let c = await core;
+  // (This message may have waited for the start beside the job that then trapped. Looked at here, right before it is used.)
+  while (!(c instanceof Error) && c.engine.trapped) {
+    healed();
+    c = await core;
+  }
   if (m.type === 'tracking') {
     // The next job's plan has flown burns whose errors are only known this far.
-    if (!(c instanceof Error)) c.setTracking(m.levels);
+    if (!(c instanceof Error)) prepare(c.setTracking, m.levels);
     return;
   }
   if (m.type === 'chunks') {
-    if (!(c instanceof Error)) c.addChunks(m.chunks);
+    if (!(c instanceof Error)) prepare(c.addChunks, m.chunks); // (without them the core builds its own)
     return;
   }
   try {
@@ -80,11 +120,14 @@ self.onmessage = async (ev: MessageEvent<ToPlanner>) => {
     else if (m.type === 'leg') await c.leg(m);
     else if (m.type === 'split') await c.split(m);
     else if (m.type === 'capture') await c.capture(m);
+    else if (m.type === 'moon-search') await c.moonSearch(m);
+    else if (m.type === 'moon-next') await c.moonNext(m);
+    else if (m.type === 'moon-fly') await c.moonFly(m);
     else if (m.type === 'chain') c.chain(m);
-    else if (m.type === 'routes') c.routes(m);
   } catch (e) {
     post({ type: 'error', id: m.id, message: e instanceof Error ? e.message : String(e) });
   }
+  healed();
   post({ type: 'core-stats', core: stats.core });
 };
 

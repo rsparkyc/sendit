@@ -1,6 +1,6 @@
 /**
  * The corrector on a burn still ahead: work out its direction, length and start so the flight passes a body as asked, put
- * it in the plan, and say what came of it. Shared by the planner's Refine and the Burn window's "Aim for a flyby…".
+ * it in the plan, and say what came of it. Shared by the planner's Refine and the Burns window's "Aim for a flyby…".
  * (What a burn already flown missed by takes a new burn: course-ui.ts.) The calculation is planner-core.ts's.
  */
 import type { Aim } from './aims';
@@ -17,6 +17,7 @@ import type { FlybyTarget, FromPlanner, StageReport, ToPlanner } from './protoco
 import type { AppState, Store } from './store';
 import { DAY } from './time';
 import { plannerDate } from './timefmt';
+import { lowPassHtml } from './low-pass';
 import { flownTolerance } from './transfer';
 import { convertText, fromSurface } from './units';
 import { stageRows } from './vehicle';
@@ -164,7 +165,7 @@ export class Corrector {
         applied = p;
       }
     } else if (r.ok) r.message += ' (not applied: the plan changed while the corrector ran)';
-    out.innerHTML = correctionSummary(r, body, altitude, !!applied, performance.now() - t0, date, this.host.stageTable(r.stages));
+    out.innerHTML = lowPassHtml(body, altitude) + correctionSummary(r, body, altitude, !!applied, performance.now() - t0, date, this.host.stageTable(r.stages));
     if (applied && looking) this.host.showBurn(burn);
     out.dataset.measured = r.measured ? String(r.measured.altitude) : '';
     // ok: on target as flown (#171). A burn designed for the exact flight that misses as flown is applied, not ok.

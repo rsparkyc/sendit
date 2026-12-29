@@ -11,14 +11,16 @@
  * Each target asks for the chain's closest-approach altitude at a flyby (the
  * powered-flyby periapsis, never below the lowest safe altitude) on the
  * chain's pass side toward the next body; the arrival asks for the periapsis of
- * the orbit to capture into, or without a capture for ARRIVAL_ALTITUDE, with the
+ * the orbit to capture into, or without a capture for `arrivalAltitude`, with the
  * side kept. A capture then adds its burn at that closest approach (planner-core.ts
  * capture).
  */
-import type { ChainResult } from './planning-layer';
+import { lowestPass } from './lowest-pass';
+import type { ChainResult, LegSpec } from './planning-layer';
 
-/** Closest-approach altitude asked of the final body without a capture there, m. */
+/** Closest-approach altitude asked of the final body without a capture there, m: where that is too low, the lowest safe one. */
 export const ARRIVAL_ALTITUDE = 500e3;
+export const arrivalAltitude = (body: string): number => Math.max(ARRIVAL_ALTITUDE, lowestPass(body));
 
 export interface ChainLegStep {
   /** 1-based leg number. */
@@ -45,7 +47,7 @@ export function flybyAltitude(f: Pick<ChainResult['flybys'][number], 'rpPowered'
 }
 
 /** The legs to fly, or why the chain cannot be used. `arrival`: the altitude to pass the last body at, m. */
-export function chainLegSteps(seq: readonly string[], times: readonly number[], r: Pick<ChainResult, 'ok' | 'flybys' | 'legs' | 'states'>, sides: readonly number[], arrival = ARRIVAL_ALTITUDE): ChainLegStep[] | { error: string } {
+export function chainLegSteps(seq: readonly string[], times: readonly number[], r: Pick<ChainResult, 'ok' | 'flybys' | 'legs' | 'states'>, sides: readonly number[], arrival = arrivalAltitude(seq[seq.length - 1])): ChainLegStep[] | { error: string } {
   if (!r.ok) return { error: 'the chain check did not succeed' };
   if (seq.length < 2 || times.length !== seq.length) return { error: 'the chain needs a departure and at least one more stop' };
   if (r.flybys.length !== seq.length - 2) return { error: 'the chain result does not match its stops' };
@@ -68,6 +70,17 @@ export function chainLegSteps(seq: readonly string[], times: readonly number[], 
     steps.push({ leg: k, from: seq[k - 1], body: seq[k], tArr: times[k], altitude, theta, vInf: [v2[0] - v[3], v2[1] - v[4], v2[2] - v[5]], burn: left ? Math.sign(left.mismatch) * left.periapsisDv : 0 });
   }
   return steps;
+}
+
+/** The legs of a chain as settings that give the same ones again, at other dates too. */
+export function legSpecs(r: Pick<ChainResult, 'legs'>): LegSpec[] {
+  return r.legs.map((l): LegSpec => {
+    if (l.resonant) {
+      const [m, n] = l.resonant.ratio.split(':').map(Number);
+      return { resonance: l.resonant.ratio === 'half' ? 'half' : { m, n }, crank: l.resonant.crank };
+    }
+    return { type: !l.retrograde ? 'auto' : l.transferAngle > Math.PI ? 'long' : 'short', revs: l.revs, ...(l.branch === 'left' || l.branch === 'right' ? { branch: l.branch } : {}) };
+  });
 }
 
 /** Declination of a v-infinity vector (ICRF, so equatorial), deg. */

@@ -3,7 +3,7 @@
  * opens, brings forward and closes its window; windows open clear of the body
  * in focus and of each other, drag, resize, fold, fade, and come back after a
  * reload; "Tidy up" puts them back; selecting a burn opens nothing,
- * double-clicking one opens Burn; My readouts shows what the player picked;
+ * double-clicking one opens Burns; My readouts shows what the player picked;
  * pointer and wheel input over a window never reaches the map; layouts saved
  * by the version with tabs are ignored. Screenshots go to test-results/windows/.
  */
@@ -81,7 +81,7 @@ test('a covered window comes forward first, then closes; the keyboard works the 
   await visit(page);
   await openWindow(page, 'orbit');
   await openWindow(page, 'burn');
-  // Put Orbit under Burn.
+  // Put Orbit under Burns.
   await page.evaluate(() => { const L = (window as any).sendit.layout; const a = L.windows.get('burn').state, b = L.windows.get('orbit'); Object.assign(b.state, { x: a.x + 30, y: a.y + 30 }); b.win.clamp(); });
   await toolButton(page, 'orbit').click();
   await expect(windowOf(page, 'orbit')).toBeVisible();
@@ -166,7 +166,7 @@ test('drag, resize, opacity, fold up; all of it is there after a reload; Tidy up
   expect(await open(page)).toEqual(['mission', 'orbit', 'readouts']);
 });
 
-test('selecting a burn opens nothing; double-clicking it opens Burn, as does Details for Orbit', async ({ page }) => {
+test('selecting a burn opens nothing; double-clicking it opens Burns, as does Details for Orbit', async ({ page }) => {
   await visit(page);
   await page.evaluate(() => (window as any).sendit.editor.addNode(180_000, { kind: 'orbital', body: 'earth' }, [100, 0, 0]));
   await settled(page);
@@ -202,7 +202,7 @@ test('My readouts: five to start with; choose, search, remember; the numbers fol
   await w.getByRole('button', { name: 'Choose' }).click();
   const find = w.getByRole('searchbox', { name: 'Find a number' });
   await expect(find).toBeFocused();
-  expect(await w.locator('.mr-group legend').allTextContents()).toEqual(['Orbit', 'At the cursor', 'Target', 'Selected burn', 'Vehicle', 'Mission', 'Focused body']);
+  expect(await w.locator('.mr-group legend').allTextContents()).toEqual(['Orbit', 'At the cursor', 'Target', 'Selected burn', 'Planned pass', 'Vehicle', 'Mission', 'Focused body']);
   await page.screenshot({ path: `${SHOTS}/choose.png` });
   await find.fill('burn Δv');
   await w.getByRole('checkbox', { name: /^Burn Δv/ }).check();
@@ -307,7 +307,7 @@ test('no name on the map shows through a window, also while one is dragged over 
   await expect.poll(names).toContain(at.name);
 });
 
-test('the Burn window fits what it holds; its list and its fields leave the wheel to the window', async ({ page }) => {
+test('the Burns window fits what it holds; its list and its fields leave the wheel to the window', async ({ page }) => {
   await visit(page);
   const w = await openWindow(page, 'burn');
   const empty = (await box(page, 'burn')).height;

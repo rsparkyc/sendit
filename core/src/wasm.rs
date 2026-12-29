@@ -50,6 +50,35 @@ fn text<'a>(ptr: *const u8, len: usize) -> &'a str {
     std::str::from_utf8(bytes(ptr, len)).expect("utf-8")
 }
 
+thread_local! {
+    static PANIC: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// Keep a panic's message where JavaScript can read it after the trap (panic_ptr/panic_len): all it sees of one itself is
+/// "unreachable". From the first call of panic_len on. The instance is of no use after a panic (src/app/core-trap.ts).
+fn keep_panic_message() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        std::panic::set_hook(Box::new(|info| {
+            let m = info.to_string();
+            PANIC.with(|p| {
+                if let Ok(mut p) = p.try_borrow_mut() {
+                    *p = m;
+                }
+            })
+        }));
+    });
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn panic_ptr() -> *const u8 {
+    PANIC.with(|p| p.borrow().as_ptr())
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn panic_len() -> usize {
+    keep_panic_message();
+    PANIC.with(|p| p.borrow().len())
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn alloc(len: usize) -> *mut u8 {
     let mut v = Vec::<u8>::with_capacity(len.max(1));
@@ -779,22 +808,19 @@ pub extern "C" fn engine_evict(k: i32) -> u32 {
     ENGINE.with(|e| e.borrow_mut().as_mut().expect("engine_new first").world.eph.evict(&[k as i64]) as u32)
 }
 
-/// Floats per step record of engine_propagate: t, tPrev, y[7], yOld[7], dense (0/1), h, F[7 * 7] (h and F zero when dense is 0).
-pub const STEP_RECORD: usize = 4 + 7 + 7 + 7 * 7;
-
 /// The planner's propagate (src/physics/spacecraft.ts propagate) in one call,
 /// over the engine's world (its ephemeris and force model are the replay's,
 /// which is what the planner worker's ReplayEphemeris is). y0: 7 floats;
 /// burns: 9 floats each as read_burns. Chunks covering [t0, t1] are built
 /// first (from the checkpoint asset) unless present.
 ///
-/// record 0: no step records (no onStep). record 1: one STEP_RECORD per
+/// record 0: no step records (no onStep). record 1: one mission::engine::STEP_RECORD per
 /// accepted step into engine_samples_ptr/len, so JavaScript can run its
 /// onStep after the fact; the dense-output polynomial (Dop853::dense) is
 /// included for steps with t >= dense_from or containing one of the n_at
 /// times at dense_at (tPrev < q <= t), zeros (dense 0) elsewhere.
 /// Result (t, y[7], accepted, rejected) in engine_result_ptr. Returns 0, or 1
-/// on a propagation error (InvalidBurn, the integrator, a dense-output stage),
+/// on a propagation error (InvalidBurn, the integrator, a dense-output stage, a flight that stalls),
 /// the reason in the report.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
@@ -806,47 +832,8 @@ pub extern "C" fn engine_propagate(y0: *const f64, t0: f64, t1: f64, rtol: f64, 
         let mut g = e.borrow_mut();
         let en = g.as_mut().expect("engine_new first");
         let Engine { world, samples, result, .. } = en;
-        samples.clear();
-        world.eph.ensure(t0.min(t1), t0.max(t1));
-        world.fm.fly_model(world.d.physics_model);
-        let opts = PropagateOptions { rtol, dry_mass: dry };
-        let mut dense_err: Option<String> = None;
-        let res = if record == 0 {
-            sc::propagate(&mut world.eph, &mut world.fm, &y0, t0, t1, &burns, &opts, None)
-        } else {
-            let mut cb = |v: &mut sc::StepView<'_, '_, ChebEphemeris>| {
-                let t = v.t();
-                let tp = v.t_prev();
-                let want = t >= dense_from || at.iter().any(|&q| q > tp && q <= t);
-                samples.push(t);
-                samples.push(tp);
-                samples.extend_from_slice(v.y());
-                samples.extend_from_slice(v.y_old());
-                if want {
-                    match v.dense() {
-                        Ok((h, f)) => {
-                            samples.push(1.0);
-                            samples.push(h);
-                            samples.extend_from_slice(f);
-                        }
-                        Err(e) => {
-                            dense_err = Some(format!("{e:?}"));
-                            return false;
-                        }
-                    }
-                } else {
-                    samples.push(0.0);
-                    samples.extend(std::iter::repeat_n(0.0, 1 + 7 * 7));
-                }
-                true
-            };
-            sc::propagate(&mut world.eph, &mut world.fm, &y0, t0, t1, &burns, &opts, Some(&mut cb))
-        };
-        if let Some(m) = dense_err {
-            REPORT.with(|rep| *rep.borrow_mut() = m);
-            return 1;
-        }
-        match res {
+        let record = (record != 0).then_some(crate::mission::engine::Recorder { from: dense_from, at: &at });
+        match crate::mission::engine::propagate_recorded(world, &y0, t0, t1, &burns, &PropagateOptions { rtol, dry_mass: dry }, record, samples) {
             Ok(r) => {
                 result[0] = r.t;
                 result[1..8].copy_from_slice(&r.y);
@@ -854,30 +841,12 @@ pub extern "C" fn engine_propagate(y0: *const f64, t0: f64, t1: f64, rtol: f64, 
                 result[9] = r.rejected as f64;
                 0
             }
-            Err(e) => {
-                REPORT.with(|rep| *rep.borrow_mut() = propagate_message(&e));
+            Err(m) => {
+                REPORT.with(|rep| *rep.borrow_mut() = m);
                 1
             }
         }
     })
-}
-
-/// A propagation error as the planning code reports it (the retired TypeScript
-/// propagator's Error messages, numbers as JavaScript prints them).
-fn propagate_message(e: &sc::PropagateError) -> String {
-    use crate::dop853::DopError as D;
-    use crate::mission::jsfmt::num;
-    match e {
-        sc::PropagateError::InvalidBurn(m) => m.clone(),
-        sc::PropagateError::Integrator(d) => match d {
-            D::NonFiniteState { t, h } => format!("non-finite state in step at t={}, h={}: state or derivative is not finite", num(*t), num(*h)),
-            D::NonFiniteErrorNorm { t, h } => format!("non-finite error norm at t={}, h={}: state or derivative is not finite", num(*t), num(*h)),
-            D::StepUnderflow { t } => format!("step size underflow at t={}", num(*t)),
-            D::TEndNotAfter => "step: tEnd must be after current time".into(),
-            D::Rhs(m) => m.clone(),
-            other => format!("{other:?}"),
-        },
-    }
 }
 
 #[unsafe(no_mangle)]

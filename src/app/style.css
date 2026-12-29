@@ -195,6 +195,8 @@ html.touch .scrub { min-height: 44px; }
 .tick.end { background: #ff4d4d; }
 .span.burn { position: absolute; top: 0; height: 8px; min-width: 3px; background: repeating-linear-gradient(45deg, var(--burn) 0 3px, rgba(255,138,61,0.45) 3px 6px); border-radius: 1px; }
 .span.burn.selected { top: -4px; height: 16px; box-shadow: 0 0 0 2px #fff; }
+.tl-tour { position: absolute; top: 0; height: 8px; min-width: 6px; background: rgba(255,138,61,0.4); border: 1px solid var(--burn); border-radius: 2px; }
+.tl-tour:hover { background: rgba(255,138,61,0.65); }
 .span.burn.short { border-right: 3px solid #ff4d4d; }
 .scrub-met { font: 12px var(--mono); min-width: 9em; text-align: right; }
 html.touch .scrubber .btn { min-width: 44px; }
@@ -357,6 +359,9 @@ html.touch .fctl .btn.small { min-width: 44px; flex: 1 0 44px; }
 .label.marker.pnode .dot { border-radius: 0; width: 0; height: 0; left: -5px; top: -7px; background: none !important; box-shadow: none; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 9px solid #c9a2ff; }
 .label.marker.pnode.desc .dot { border-bottom: 0; border-top: 9px solid #c9a2ff; top: -2px; }
 .label.marker.pnode .text { color: #dcc6ff; }
+/* A pass as planned (profile-map.ts): a ring, for where the craft is not going to be. */
+.label.marker.planned-pass .dot { width: 9px; height: 9px; left: -4.5px; top: -4.5px; background: none !important; border: 1.5px solid #e3dccb; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); box-sizing: border-box; }
+.label.marker.planned-pass .text { color: #e3dccb; }
 .label.marker.lagrange .dot { border-radius: 0; width: 7px; height: 7px; left: -3.5px; top: -3.5px; transform: rotate(45deg); background: none !important; border: 1.5px solid #ffb070; box-sizing: border-box; }
 .label.marker.lagrange .text { color: #ffcf9e; }
 .label.marker.site .dot {border-radius: 1px; width: 7px; height: 7px; left: -3.5px; top: -3.5px; }

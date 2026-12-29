@@ -43,6 +43,10 @@ export interface LegGoal {
   vInf: Vec3;
   /** Date of the stop after it: being late, or early, is then made up on that leg. Null: there is none. */
   next: number | null;
+  /** What being a second late or early counts for, m/s, in place of what `next` gives. */
+  late?: number;
+  /** What a day is in the chain's system, s (planning/system.ts). */
+  tick?: number;
 }
 
 export interface LegBurn {
@@ -79,11 +83,13 @@ export function burnAt(t: number, dv: ArrayLike<number>, mass: number, e: LegEng
   return { tStart: t - duration / 2, duration, thrust: e.thrust, isp: e.isp, direction: n > 0 ? [dv[0] / n, dv[1] / n, dv[2] / n] : [1, 0, 0], frame };
 }
 
-/** The leg for a burn at `t`, or null when none was found. `x0`: where to begin, m/s. */
-export function solveLeg(ephem: Ephemeris, start: LegStart, t: number, engine: LegEngine, frame: Burn['frame'], goal: LegGoal, rtol: number, x0: readonly number[] = [0, 0, 0], following: Following | null = null): LegSolution | null {
-  const { mu, soi } = goal;
+/** The leg for a burn at `t`, or null when none was found. `x0`: where to begin, m/s; `near`: it is a solution for almost the same goal. */
+export function solveLeg(ephem: Ephemeris, start: LegStart, t: number, engine: LegEngine, frame: Burn['frame'], goal: LegGoal, rtol: number, x0: readonly number[] = [0, 0, 0], following: Following | null = null, near = false): LegSolution | null {
+  const { mu, soi, tick = DAY } = goal;
   const startOf = (x: ArrayLike<number>): LegStart => following?.(x).from ?? start;
   const speed = norm3(goal.vInf);
+  // The search needs no more than its steps can tell; closing in on the pass gets the full accuracy.
+  let tol0 = following ? rtol : Math.max(rtol, 1e-9);
   const s = new Float64Array(6);
   const burns = (x: ArrayLike<number>): Burn[] => {
     if (following) {
@@ -96,7 +102,7 @@ export function solveLeg(ephem: Ephemeris, start: LegStart, t: number, engine: L
     const b = burns(x);
     const from = startOf(x);
     if (b.length && !(b[0].tStart > from.t && b[0].tStart + b[0].duration < tq)) throw new Error('no room for so long a burn');
-    const y = propagate(ephem, from.y, from.t, tq, b, { rtol }).y;
+    const y = propagate(ephem, from.y, from.t, tq, b, { rtol: tol0 }).y;
     ephem.bodyState(goal.body, tq, s);
     return { r: [y[0] - s[0], y[1] - s[1], y[2] - s[2]], v: [y[3] - s[3], y[4] - s[4], y[5] - s[5]] };
   };
@@ -104,13 +110,13 @@ export function solveLeg(ephem: Ephemeris, start: LegStart, t: number, engine: L
   const point = (x: ArrayLike<number>, tb: number): AimPoint => {
     const { r, v } = about(x, tb);
     const p = aimPoint(r, v, mu);
-    if (!(p.dtPeri > 0) || Math.abs(tb + p.dtPeri - goal.t) > Math.max(60 * DAY, 0.3 * (goal.t - t))) throw new Error('not on its way to a pass');
+    if (!(p.dtPeri > 0) || Math.abs(tb + p.dtPeri - goal.t) > Math.max(60 * tick, 0.3 * (goal.t - t))) throw new Error('not on its way to a pass');
     return p;
   };
   /** What arriving a second off the plan takes to make up on the way to the next stop, m/s; at the last stop nothing. */
   // (A departure in two parts keeps the chain's date, within hours, as the corrector of a whole one does: a flight that gets
   // there weeks early may be cheaper, but the flyby then no longer turns it where the chain goes.)
-  let late = following ? (30 * speed) / (goal.t - t) : goal.next !== null ? speed / (goal.next - goal.t) : 0;
+  let late = goal.late ?? (following ? (30 * speed) / (goal.t - t) : goal.next !== null ? speed / (goal.next - goal.t) : 0);
   /** Difference step, m/s. (From low orbit a flight's own small errors have grown by the pass.) */
   const h = following ? 0.1 : 0.01;
 
@@ -130,7 +136,7 @@ export function solveLeg(ephem: Ephemeris, start: LegStart, t: number, engine: L
   };
 
   // Where the planet's pull begins (for Jupiter 100 days out), but on the leg's second half.
-  const lead = Math.min(Math.max(soi / speed, 5 * DAY), 0.4 * (goal.t - t));
+  const lead = Math.min(Math.max(soi / speed, 5 * tick), 0.4 * (goal.t - t));
   const coarse = (from: readonly number[]) => {
     let z = from;
     let T = goal.t;
@@ -162,7 +168,7 @@ export function solveLeg(ephem: Ephemeris, start: LegStart, t: number, engine: L
   const cost = (q: { z: readonly number[] }) => Math.hypot(q.z[0], q.z[1], q.z[2]);
   const search = () => {
     const c = attempt(() => coarse(x0));
-    if (c && cost(c) < 5) return c;
+    if (c && (near || cost(c) < 5)) return c;
     // What it costs depends on where it began, when it is far.
     const other = attempt(line);
     return other && (!c || cost(other) < cost(c)) ? other : c;
@@ -196,6 +202,7 @@ export function solveLeg(ephem: Ephemeris, start: LegStart, t: number, engine: L
     cost: cost(c),
     /** Hours out, and the distance of the aim point until the flight passes as asked. */
     refine: () => {
+      tol0 = rtol;
       try {
         const tb = Math.max(T - close.second, t + 0.5 * (T - t));
         let x: readonly number[] = z;

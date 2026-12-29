@@ -9,6 +9,7 @@
  * worked out already (orbit-ui.ts), the flight is the replay's.
  */
 import { bestEstimate } from './ahead';
+import { bodyName, offText, PASS_NUMBERS, passPairs, passShown, type PassPair } from './profile-view';
 import { burnsIgnited, nextIgnition, nowMet } from './flight';
 import { missionById } from './missions';
 import type { MissionPlan } from './mission-layer';
@@ -36,7 +37,7 @@ export interface ReadoutSource {
   shownDv(i: number): readonly number[] | null;
 }
 
-export const GROUPS = ['Orbit', 'At the cursor', 'Target', 'Selected burn', 'Vehicle', 'Mission', 'Focused body'] as const;
+export const GROUPS = ['Orbit', 'At the cursor', 'Target', 'Selected burn', 'Planned pass', 'Vehicle', 'Mission', 'Focused body'] as const;
 export type ReadoutGroup = (typeof GROUPS)[number];
 
 export interface ReadoutDef {
@@ -91,6 +92,16 @@ const node = (id: string, name: string, f: Of<{ n: NodeInfo; i: number }>, bad?:
   ({ id, name, group: 'Selected burn', value: (x) => { const b = burn(x); return b && f(b, x); }, ...(bad ? { bad } : {}) });
 const of = (group: ReadoutGroup, id: string, name: string, f: Of<AppState>, bad?: (x: ReadoutSource) => boolean): ReadoutDef =>
   ({ id, name, group, value: (x) => f(x.s, x), ...(bad ? { bad } : {}) });
+/** A pass of the flight as planned (profile.ts): the one picked, else the next. */
+const planned = (id: string, name: string, f: (p: PassPair) => string | null, bad?: (p: PassPair) => boolean): ReadoutDef => {
+  const at = ({ s }: ReadoutSource) => { const i = passShown(s); return i === null ? undefined : passPairs(s)[i]; };
+  return { id, name, group: 'Planned pass', value: (x) => { const p = at(x); return p ? f(p) : null; }, ...(bad ? { bad: (x: ReadoutSource) => { const p = at(x); return !!p && bad(p); } } : {}) };
+};
+/** One of its numbers, as planned and as expected now: `pp-<k>` and `pn-<k>`. */
+const plannedAndNow = (k: keyof typeof PASS_NUMBERS, name: string): ReadoutDef[] => [
+  planned(`pp-${k}`, `${name}, planned`, (p) => PASS_NUMBERS[k](p.planned)),
+  planned(`pn-${k}`, `${name}, expected now`, (p) => p.now && PASS_NUMBERS[k](p.now)),
+];
 const axis = (k: number): Of<{ i: number }> => (b, x) => { const dv = x.shownDv(b.i); return dv && metersPerSecond(dv[k]); };
 const refRadius = (id: string) => BODIES.find((b) => b.id === id)?.refRadius ?? 0;
 const focus = (k: 'distance' | 'speed'): Of<AppState> => (s, x) => {
@@ -151,10 +162,16 @@ export const READOUTS: readonly ReadoutDef[] = [
   node('bpro', 'Prograde', axis(0)),
   node('bnorm', 'Normal', axis(1)),
   node('brad', 'Radial out', axis(2)),
-  node('btime', 'Burn at', ({ n }) => fmtTime(n.node.t, 0)),
+  node('btime', 'Burn at', ({ n }) => fmtTime(n.burn.start, 0)),
   node('bdur', 'Burn time', ({ n }) => `${n.burn.duration.toFixed(1)} s`),
   node('berr', 'Execution error (1σ)', ({ n }, { s }) => `±${nodePrecision(s.plan, n).total.toPrecision(2)} m/s`),
   node('bprop', 'Burn propellant', ({ n }) => fmtMass(n.m0 - n.m1)),
+  planned('pp-body', 'Planned pass of', (p) => bodyName(p.planned.body)),
+  planned('pp-off', 'Expected pass against the planned one', offText, (p) => !p.off?.onPlan),
+  ...plannedAndNow('alt', 'Closest approach'),
+  ...plannedAndNow('side', 'Pass side'),
+  ...plannedAndNow('time', 'Time of the pass'),
+  ...plannedAndNow('vinf', 'Incoming excess speed'),
   of('Vehicle', 'dvleft', 'Δv left', (s) => fmtDv(left(s).deltaV), (x) => isShort(x.s)),
   of('Vehicle', 'dvused', 'Δv used', (s) => { const r = flown(s); return r && fmtDv(r.result.totalDeltaV); }),
   of('Vehicle', 'propleft', 'Propellant left', (s) => fmtMass(left(s).propellant)),

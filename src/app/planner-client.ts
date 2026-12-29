@@ -10,6 +10,7 @@
 import type { ChunkPool } from './chunk-pool';
 import type { Ephemeris } from './physics';
 import type { MissionPlan } from './mission-layer';
+import type { MoonProgress } from './moon-types';
 import type { FromPlanner, ToPlanner } from './protocol';
 import { reportCore } from './core-report';
 import { coreFailed } from './core-failure';
@@ -18,7 +19,8 @@ import { coreModule } from './core-module';
 
 type Job = Exclude<ToPlanner, { type: 'chunks' } | { type: 'cancel' } | { type: 'core-module' } | { type: 'tracking' }>;
 type Result<T extends Job['type']> = Extract<FromPlanner, { type: T }>;
-export type Progress = (label: string, done: number, total: number) => void;
+/** `moons`: a tour of moons as flown so far (moon-types.ts). */
+export type Progress = (label: string, done: number, total: number, moons?: MoonProgress) => void;
 
 export class Canceled extends Error {
   constructor() {
@@ -56,7 +58,7 @@ export class PlannerClient {
         this.core.last = m.message;
         console.warn('sendit core (planner):', m.message);
         reportCore({ surface: 'planner', missionId: null, field: m.message || 'core error' });
-        coreFailed(m.message);
+        if (!m.recovered) coreFailed(m.message);
         return;
       }
       if (m.type === 'core-stats') {
@@ -121,14 +123,14 @@ export class PlannerClient {
       chunks.push({ k, coeffs: c.slice() });
       this.sent.add(k);
     }
-    this.worker.postMessage({ type: 'tracking', levels: 'plan' in job ? this.levels(job.plan as MissionPlan) : null } satisfies ToPlanner);
+    this.worker.postMessage({ type: 'tracking', levels: 'plan' in job && job.plan ? this.levels(job.plan as MissionPlan) : null } satisfies ToPlanner);
     this.worker.postMessage({ type: 'chunks', chunks } satisfies ToPlanner, chunks.map((c) => c.coeffs.buffer));
     return new Promise<Result<T>>((resolve, reject) => {
       this.current = { id, type: job.type, reject, release: cov.release };
       early.catch(() => {});
       this.listeners.set(id, (m) => {
         if (m.type === 'progress') {
-          onProgress(m.label, m.done, m.total);
+          onProgress(m.label, m.done, m.total, m.moons);
           return;
         }
         this.listeners.delete(id);

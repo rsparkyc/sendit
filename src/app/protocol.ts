@@ -8,8 +8,8 @@ export type ToWorker =
 
 export type FromWorker =
   | { type: 'chunk'; k: number; coeffs: Float64Array; ms: number }
-  /** The core failed (load or build): this worker builds nothing from now on. */
-  | { type: 'core-error'; message: string }
+  /** The core failed: this worker builds nothing from now on, unless `recovered` (it stopped, and there is a new one: core-trap.ts). */
+  | { type: 'core-error'; message: string; recovered?: boolean }
   /** Finished the build request for k. */
   | { type: 'done'; k: number }
   | { type: 'error'; message: string; k?: number };
@@ -75,8 +75,8 @@ export type FromReplay =
   | { type: 'band'; id: number; k: number; legs: import('./ahead').BandLeg[]; runs: number; ms: number; spread: import('./ahead').Spread; done: boolean }
   /** Drag preview `id` cannot resume (no full replay of the same plan before the burn): replay it in full. */
   | { type: 'preview-unavailable'; id: number }
-  /** The core failed (load or run): the worker cannot fly anything from now on (each run answers with an error). */
-  | { type: 'core-error'; message: string; missionId?: string };
+  /** The core failed: the worker cannot fly anything from now on (each run answers with an error), unless `recovered` (it stopped, and there is a new one: core-trap.ts). */
+  | { type: 'core-error'; message: string; missionId?: string; recovered?: boolean };
 
 // ---------------------------------------------------------------------------
 // Planner worker (planner-worker.ts): porkchop grids, departure burns, the
@@ -104,9 +104,10 @@ export interface FlybyTarget {
   tArr: number | null;
 }
 
-/** A correction at another time (mission time of its middle): the delta-v it would likely take and the miss it would leave (95 %). */
+/** A correction at another time (`at`: mission time of its middle, what the planner is asked with; `start`: its ignition, what is shown): the delta-v it would likely take and the miss it would leave (95 %). */
 export interface CorrectionOption {
   at: number;
+  start: number;
   dv: number;
   within: number;
   /** With a stop after this one: what the miss left would typically cost to make up after the pass, m/s. */
@@ -136,12 +137,12 @@ export type ToPlanner =
   | { type: 'departure'; id: number; plan: import('./mission-layer').MissionPlan; departure: string; vInf: number[]; tDep: number; tArr: number }
   | { type: 'correct'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number; target: FlybyTarget }
   /**
-   * A leg of a flyby chain after a flyby at tFlyby (s TDB): the correction burn that takes the least, over its time and
-   * the arrival's (leg-solver.ts). target.tArr and vInf (m/s, about the body): the chain's arrival. nextStop: the date of
-   * the stop after it, if there is one. The burn comes last in the plan. from, altitude: the
-   * flyby's body, and how high it passes, m; burnAtFlyby: the burn the chain has there, m/s.
+   * The leg of a flyby chain after its stop chain.at, a flyby: the correction burn that takes the least together with what
+   * the rest of the chain then takes, over its time and the arrival's (leg-solver.ts, planning/chain-rest.ts). The burn
+   * comes last in the plan. altitude: how high that flyby passes; arrival: how high to pass the last stop, m.
+   * near: only burns this long (days; ticks of another system than the Sun's) after the flyby, each beginning at the delta-v of one for nearly the same leg (null: all).
    */
-  | { type: 'leg'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; tFlyby: number; from: string; altitude: number; burnAtFlyby: number; target: FlybyTarget & { tArr: number }; vInf: number[]; nextStop: number | null }
+  | { type: 'leg'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; altitude: number; arrival: number; near: { days: number; dv?: readonly [number, number, number] }[] | null; chain: Omit<import('./planning-layer').FlownChain, 'soi' | 'arrival'>; arrivalOrbit: import('./planning-layer').ArrivalOrbit }
   /**
    * A departure that the stage at burn `burn` cannot complete (the burn asks more than it has): that stage burns out and is
    * dropped, and the next one finishes, worked out together toward the first stop. `leave`: the chain's v-infinity at the
@@ -161,25 +162,49 @@ export type ToPlanner =
    * happens at the last stop (default: a flyby). search: look for dates in these ranges instead (planning/chain-search.ts); the
    * answer has the legs with the crank angles found.
    */
-  | { type: 'chain'; id: number; seq: string[]; times: number[]; windowDays: number | null; legs?: import('./planning-layer').LegSpec[]; tofWindows?: [number, number][]; arrivalOrbit?: import('./planning-layer').ArrivalOrbit; search?: Omit<import('./planning-layer').DateSearch, 'range'> }
-  /** Planet sequences on the Tisserand graph, without dates (planning/routes.ts). */
-  | { type: 'routes'; id: number; planets: import('./planning-layer').RoutePlanet[]; query: import('./planning-layer').RouteQuery }
+  | { type: 'chain'; id: number; /** What it goes around (default: the body everything goes around). */ central?: string; seq: string[]; times: number[]; windowDays: number | null; legs?: import('./planning-layer').LegSpec[]; tofWindows?: [number, number][]; arrivalOrbit?: import('./planning-layer').ArrivalOrbit; /** Without a range: as far as the planet positions held around the first departure go. */ search?: Omit<import('./planning-layer').DateSearch, 'range'> & { range?: import('./planning-layer').DateSearch['range'] } }
   /** A capture burn at the closest approach to `body` near tPeri (s TDB), the plan's last burn, into an orbit of these altitudes, m. */
-  | { type: 'capture'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; body: string; tPeri: number; periapsis: number; apoapsis: number };
+  | { type: 'capture'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; body: string; tPeri: number; periapsis: number; apoapsis: number }
+  /** Tours of a planet's moons to a goal there (moon-types.ts). plan: the flight that comes to it, whose arrival near ask.t is read; null: as ask has it. */
+  | { type: 'moon-search'; id: number; plan: import('./mission-layer').MissionPlan | null; ask: import('./moon-types').MoonAsk; /** Go on from this tour (MoonNext.tour) instead of from the arrival. */ from?: import('./planning-layer').MoonCapture }
+  /** The passes that can follow a tour's last one (null: the first after the capture). Quick with the ask of a `moon-search` answer and plan null; with a plan the arrival is read from its flight first, which takes a second, and the first time for an arrival the ways to begin are worked out, a few seconds. */
+  | { type: 'moon-next'; id: number; plan: import('./mission-layer').MissionPlan | null; ask: import('./moon-types').MoonAsk; tour: import('./planning-layer').MoonCapture | null }
+  /** One of them as burns at the end of the plan, up to the goal; takes a minute or two. Can be canceled. */
+  | { type: 'moon-fly'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; ask: import('./moon-types').MoonAsk; capture: import('./planning-layer').MoonCapture; /** Tours to go on to when that one cannot be flown to its end, at most `tries` in all (default 3), none begun later than `minutes` (default 5). */ others?: import('./planning-layer').MoonCapture[]; tries?: number; minutes?: number };
+
+/** A leg of a chain as the replay flies it. */
+export interface LegOption {
+  /** The plan with the burn; as it was, when none is needed. */
+  plan: import('./mission-layer').MissionPlan;
+  /** The burn, and what the stage that fires it has for it, m/s; null: none is needed. */
+  burn: { index: number; dv: number; has: number } | null;
+  /** Days after the flyby it is fired. */
+  days: number | null;
+  measured: { t: number; altitude: number; speed: number; impact: boolean; outcome: string };
+  side: number;
+  /** The altitude asked at the stop, and the rest of the chain as it is then best flown: dates and legs. */
+  asked: number;
+  rest: { times: number[]; legs: import('./planning-layer').LegSpec[] };
+  /** What the rest should take after this leg, m/s. */
+  after: number;
+}
 
 export type FromPlanner =
   | { type: 'ready' }
-  /** The core did not load: every job answers with an error. */
-  | { type: 'core-error'; message: string }
+  /** The core did not load: every job answers with an error; or, `recovered`, it stopped and there is a new one (core-trap.ts). */
+  | { type: 'core-error'; message: string; recovered?: boolean }
   /** After each job: propagations so far in this worker (all in the Rust core). */
   | { type: 'core-stats'; core: number }
-  | { type: 'progress'; id: number; done: number; total: number; label: string }
+  | { type: 'progress'; id: number; done: number; total: number; label: string; moons?: import('./moon-types').MoonProgress }
   | {
       type: 'porkchop';
       id: number;
       ms: number;
       grid: { nDep: number; nArr: number; depTimes: Float64Array; arrTimes: Float64Array; c3: Float64Array; vInfArr: Float64Array; dvTotal: Float64Array; dla: Float64Array; rla: Float64Array; theta: Float64Array; vInfDep: Float64Array };
     }
+  | ({ type: 'moon-search'; id: number; ms: number } & import('./moon-types').MoonSearchAnswer)
+  | ({ type: 'moon-next'; id: number; ms: number } & import('./moon-types').MoonNextAnswer)
+  | ({ type: 'moon-fly'; id: number; ms: number } & import('./moon-types').MoonFlyAnswer)
   | { type: 'departure'; id: number; plan: import('./mission-layer').MissionPlan; index: number; dv: number; asymptoteErrorDeg: number; tImpulse: number; ms: number; warning: string | null; split: { plan: import('./mission-layer').MissionPlan; first: number; second: number } | null }
   | {
       type: 'correct';
@@ -203,16 +228,12 @@ export type FromPlanner =
       id: number;
       ok: boolean;
       message: string;
-      /** The plan with the burn; as it was, when none is needed. Null: the leg failed. */
-      plan: import('./mission-layer').MissionPlan | null;
-      /** The burn, and what the stage that fires it has for it, m/s; null: none is needed. */
+      /** Ways to fly it, the best first by what they and the rest of the chain should take; a second one only when it is close. */
+      options: LegOption[];
+      /** The burn there is not enough propellant for, and what the stage that fires it has, m/s. */
       burn: { index: number; dv: number; has: number } | null;
-      /** As for 'correct'. */
-      measured: { t: number; altitude: number; speed: number; impact: boolean; outcome: string } | null;
-      side: number | null;
-      onTarget: boolean;
-      /** What was tried: days after the flyby, and the delta-v it takes (null: found none). */
-      tried: { days: number; dv: number | null }[];
+      /** What was tried: days after the flyby, the delta-v it takes (null: found none), and as a vector. */
+      tried: { days: number; dv: number | null; burn?: readonly [number, number, number] }[];
       ms: number;
     }
   | {
@@ -241,8 +262,10 @@ export type FromPlanner =
       duration: number;
       /** What the stage that would fire it has left, m/s, when that is too little; else null. */
       has: number | null;
-      /** The orbit after it, altitudes in m: as the real replay flies the next pass of each, or from its state after the burn if the flight ends before. */
+      /** The orbit after it, altitudes in m: as the real replay flies the next pass of each, or from its state after the burn if the flight ends before. One that ends in the body has no plan, and the height it ended at for its periapsis. */
       orbit: { periapsis: number; apoapsis: number; flown: boolean } | null;
+      /** The closest approach it is burned at, as the replay flies it with the burn, m altitude; null: not flown. */
+      pass: number | null;
       ms: number;
     }
   | {
@@ -258,8 +281,9 @@ export type FromPlanner =
       /** The plan with the correction (burn `index`); null when there is none worth a burn. */
       plan: import('./mission-layer').MissionPlan | null;
       index: number;
-      /** Mission time of its middle, delta-v, and the 1-sigma cutoff error of the engine that fires it, m/s. */
+      /** Mission time of its middle, its ignition, delta-v, and the 1-sigma cutoff error of the engine that fires it, m/s. */
       at: number;
+      start: number;
       dv: number;
       precision: number;
       /** Separation added so the spacecraft fires it (mission time, s), or null. */
@@ -276,5 +300,4 @@ export type FromPlanner =
     }
     /** Per flyby: the B-plane side (deg) of the turn toward the next body (planning/flyby.ts turnSide). */
   | { type: 'chain'; id: number; times: number[]; result: import('./planning-layer').ChainResult; legs?: import('./planning-layer').LegSpec[]; flyable: boolean; sides: number[]; evaluations: number; ms: number }
-  | { type: 'routes'; id: number; routes: import('./planning-layer').Route[]; ms: number }
   | { type: 'error'; id: number; message: string };

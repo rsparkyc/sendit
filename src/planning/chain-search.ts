@@ -18,14 +18,17 @@
  * more, so it does not end worse (test/planning-chain-search.test.ts). Deterministic. It is still a search in steps: a chain
  * that works on a few days only can be missed. Deep-space maneuvers are not considered.
  *
+ * About the Sun the steps, stretches and flight times below are in days; about another center they are in its ticks (system.ts).
+ *
  * Planning aid only (docs/rust-and-typescript.md): nothing here is scored. Units: SI, rad.
  */
 import type { BodyData } from '../physics/solar-system';
 import type { Ephemeris } from '../physics/types';
-import { findBody, minFlybyAltitude } from './bodies';
+import { findBody, minFlybyAltitude, parkingAltitude } from './bodies';
 import { bodyReturnTime, evaluateChain, legRetrograde, progradeTransferAngle, resonantLeg, type ChainOptions, type ChainResult, type LegSpec } from './flyby';
-import { captureDv, cross, departureDv, ECLIPTIC_POLE_ICRF, unit, type Vec3 } from './kepler';
+import { captureDv, cross, departureDv, unit, type Vec3 } from './kepler';
 import { lambertInto, solveLambert } from './lambert';
+import { pairMu, systemOf } from './system';
 
 const DAY = 86400;
 const TAU = 2 * Math.PI;
@@ -76,34 +79,34 @@ export const aimMiss = (r: ChainResult, a: LegAim): number => {
 /**
  * Flight times worth looking at for a leg, s: `reference` its Hohmann time (or period), `turn` the time of a revolution, for
  * legs of `revs` whole ones. Long ones matter: Venus to Earth the far way around, in some 700 days, can beat everything
- * near the 146 of its Hohmann transfer.
+ * near the 146 of its Hohmann transfer. `tick`: the system's (system.ts).
  */
-export function flightTimes(reference: number, turn: number, revs: number): [number, number] {
-  const long = Math.min(reference + 1100 * DAY, Math.max(2.5 * reference, reference + 730 * DAY));
+export function flightTimes(reference: number, turn: number, revs: number, tick = DAY): [number, number] {
+  const long = Math.min(reference + 1100 * tick, Math.max(2.5 * reference, reference + 730 * tick));
   return [0.35 * reference + 0.6 * revs * turn, long + 1.5 * revs * turn];
 }
 
-/** Days between the dates looked at for a planet: so many steps in its year, within these limits. */
+/** Ticks between the dates looked at for a body: so many steps in its year, within these limits. */
 const STEPS = 45;
 const STEP_DAYS = [2.5, 16] as const;
-/** What dates half a step away can make up for: v-infinity, m/s per day of step, and periapsis, as a share of it. */
+/** What dates half a step away can make up for: v-infinity, m/s per tick of step (times the system's `speed`), and periapsis, as a share of it. */
 const SLACK_V = 40;
 const SLACK_R = 0.35;
 /** As flyby.ts's penalty for a flyby that is too low, m/s for all of the lowest safe radius. */
 const LOW = 40e3;
 /** With v-infinity asked for that counts so many times more: no miss is made up for by going too low. */
 const LOW_AIMED = 6;
-/** Departures are looked at in stretches of this many days, and from each the best few are made exact. */
-const STRETCH = 60 * DAY;
+/** Departures are looked at in stretches of this many ticks, and from each the best few are made exact. */
+const STRETCH = 60;
 const PER_STRETCH = 8;
-/** Two picks of a stretch differ by so much in one variable at least (days, or tenths of a radian of crank). */
+/** Two picks of a stretch differ by so much in one variable at least (ticks, or tenths of a radian of crank). */
 const PICKS_APART = 12;
 /** Crank angles tried for a return, besides the one set; and for each of several returns in a row, where all pairs are tried. */
 const CRANKS = 12;
 const CRANKS_EACH = 6;
 /**
  * The rounds in which the picks are made exact: how many go in (all; then the best, no two within `SAME` of each other), the
- * first steps, days, and how many evaluations each may take.
+ * first steps, ticks, and how many evaluations each may take.
  */
 const ROUNDS = [
   { best: Infinity, size: 8, evaluations: 100 },
@@ -144,11 +147,12 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
   const n = seq.length;
   const legs: LegSpec[] = seq.slice(1).map((_, i) => ({ ...(opts.legs?.[i] ?? { type: opts.legTypes?.[i] ?? 'auto' }) }));
   const idx = seq.map((s) => findBody(bodies, s));
-  const cen = findBody(bodies, opts.central ?? 'sun');
+  const { center, pole, tick, speed } = systemOf(bodies, opts.central);
+  const cen = findBody(bodies, center.id);
   const mu = ephem.gm[cen];
   const gm = idx.map((b) => ephem.gm[b]);
   const rMin = idx.map((b) => bodies[b].referenceRadius + minFlybyAltitude(bodies[b]));
-  const rPark = bodies[idx[0]].referenceRadius + (opts.parkingAltitude ?? 200e3);
+  const rPark = bodies[idx[0]].referenceRadius + (opts.parkingAltitude ?? parkingAltitude(bodies[idx[0]]));
   const aim = search.aim ?? null;
   const tooLow = aim ? LOW_AIMED * LOW : LOW;
   const ao = opts.arrivalOrbit;
@@ -156,7 +160,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
 
   const buf = new Float64Array(6);
   const known = new Map<number, Map<number, Float64Array>>();
-  /** A planet's place and speed about the Sun. */
+  /** A body's place and speed about the center. */
   const stateNow = (b: number, t: number): Float64Array => {
     const s = new Float64Array(6);
     ephem.bodyState(b, t, s);
@@ -175,11 +179,12 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
   const mid = Math.max(search.range.from, Math.min(search.range.to, (search.from + search.to) / 2));
   const period = idx.map((b) => {
     const s = state(b, mid);
-    const a = 1 / (2 / Math.hypot(s[0], s[1], s[2]) - (s[3] * s[3] + s[4] * s[4] + s[5] * s[5]) / mu);
-    return TAU * Math.sqrt((a * a * a) / mu);
+    const muB = pairMu(mu, ephem.gm[b]);
+    const a = 1 / (2 / Math.hypot(s[0], s[1], s[2]) - (s[3] * s[3] + s[4] * s[4] + s[5] * s[5]) / muB);
+    return TAU * Math.sqrt((a * a * a) / muB);
   });
-  /** Whole days and halves, so that the same dates come up in every search. */
-  const step = period.map((p) => (Math.round(2 * Math.max(STEP_DAYS[0], Math.min(STEP_DAYS[1], p / DAY / STEPS))) / 2) * DAY);
+  /** Whole ticks and halves, so that the same dates come up in every search. */
+  const step = period.map((p) => (Math.round(2 * Math.max(STEP_DAYS[0], Math.min(STEP_DAYS[1], p / tick / STEPS))) / 2) * tick);
   const grid = (lo: number, hi: number, s: number): number[] => {
     const out: number[] = [];
     for (let k = Math.ceil(lo / s); k * s <= hi; k++) out.push(k * s);
@@ -244,7 +249,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
     const ways = new Ways();
     const from = new Int32Array(dep.length + 1);
     const used = new Uint8Array(arr.length);
-    const [sV, sR] = [SLACK_V * (step[i + 1] / DAY), SLACK_R];
+    const [sV, sR] = [SLACK_V * speed * (step[i + 1] / tick), SLACK_R];
     const tmp = new Float64Array(8);
     const aimed = aim && aim.leg === i ? aim : null;
     /** One Lambert solution: with every return after it. */
@@ -319,12 +324,12 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
       while (j0 < arr.length && arr[j0] < t0 + short) j0++;
       for (let j = j0; j < arr.length && arr[j] <= t0 + long; j++) {
         const b = state(idx[i + 1], arr[j]);
-        const retro = type !== 'auto' && legRetrograde(type, progradeTransferAngle(a, b));
+        const retro = type !== 'auto' && legRetrograde(type, progradeTransferAngle(a, b, pole));
         evaluations++;
         if (revs === 0) {
-          if (lambertInto(a[0], a[1], a[2], b[0], b[1], b[2], arr[j] - t0, mu, buf, retro, 0, ECLIPTIC_POLE_ICRF)) put(a, b, j, buf, buf, 3);
+          if (lambertInto(a[0], a[1], a[2], b[0], b[1], b[2], arr[j] - t0, mu, buf, retro, 0, pole)) put(a, b, j, buf, buf, 3);
         } else {
-          for (const s of solveLambert(a, b, arr[j] - t0, mu, { retrograde: retro, maxRevs: revs })) {
+          for (const s of solveLambert(a, b, arr[j] - t0, mu, { retrograde: retro, maxRevs: revs, refNormal: pole })) {
             if (s.revs === revs && ((spec.branch ?? 'best') === 'best' || s.branch === spec.branch)) put(a, b, j, s.v1, s.v2, 0);
           }
         }
@@ -354,7 +359,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
       continue;
     }
     const stop = segments[k + 1].at;
-    const [sV, sR] = [SLACK_V * (step[stop] / DAY), SLACK_R];
+    const [sV, sR] = [SLACK_V * speed * (step[stop] / tick), SLACK_R];
     // Cheapest first: once the rest alone costs more than the best so far there is nothing left to find.
     const order = new Int32Array(next.ways.n);
     for (let w = 0; w < order.length; w++) order[w] = w;
@@ -381,7 +386,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
   // -- Made exact -------------------------------------------------------------------------------
   const under = (r: ChainResult) => r.flybys.reduce((a, f, i) => a + Math.max(0, 1 - f.rpPowered / rMin[i + 1]), 0);
   const cost = (r: ChainResult) => (aim ? r.cost + (tooLow - LOW) * under(r) + AIM_WEIGHT * aimMiss(r, aim) : r.cost);
-  /** What is free: the departure, each Lambert leg's flight time, days; and each m:n return's crank, in tenths of a radian. */
+  /** What is free: the departure, each Lambert leg's flight time, ticks; and each m:n return's crank, in tenths of a radian. */
   const free = [-1, ...legs.flatMap((l, i) => (!l.resonance || (search.cranks && l.resonance !== 'half') ? [i] : []))];
   /** About how long the return that is leg i takes, s. */
   const back = (i: number) => (legs[i].resonance === 'half' ? 0.5 : (legs[i].resonance as { m: number }).m) * period[i];
@@ -391,9 +396,9 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
     free.forEach((i, q) => {
       if (i < 0) return;
       if (legs[i].resonance) out[i].crank = x[q] / 10;
-      else tof[i] = x[q] * DAY;
+      else tof[i] = x[q] * tick;
     });
-    const times = [x[0] * DAY];
+    const times = [x[0] * tick];
     for (let i = 0; i < n - 1; i++) {
       const res = legs[i].resonance;
       const t = times[i];
@@ -402,7 +407,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
     }
     return { times, legs: out };
   };
-  const bounds = free.map((i): [number, number] => (i < 0 ? [search.from / DAY, search.to / DAY] : legs[i].resonance ? [-Infinity, Infinity] : [search.tof[i][0] / DAY, search.tof[i][1] / DAY]));
+  const bounds = free.map((i): [number, number] => (i < 0 ? [search.from / tick, search.to / tick] : legs[i].resonance ? [-Infinity, Infinity] : [search.tof[i][0] / tick, search.tof[i][1] / tick]));
   const evaluate = (c: { times: number[]; legs: LegSpec[] }): ChainResult | null => {
     evaluations++;
     if (!(c.times[0] >= search.range.from && c.times[n - 1] <= latest)) return null;
@@ -412,7 +417,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
   const starts: Start[] = [];
   const stretches = new Map<number, { w: number; d: number }[]>();
   all[0].dep.forEach((t, d) => {
-    const key = Math.floor(t / STRETCH);
+    const key = Math.floor(t / (STRETCH * tick));
     let list = stretches.get(key);
     if (!list) stretches.set(key, (list = []));
     for (let w = all[0].from[d]; w < all[0].from[d + 1]; w++) if (Number.isFinite(all[0].ways.all[w])) list.push({ w, d });
@@ -426,7 +431,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
       const mine = legs.map((l) => ({ ...l }));
       const tof = new Float64Array(n - 1);
       let t = all[0].dep[d];
-      const x = [t / DAY];
+      const x = [t / tick];
       for (let k = 0, o = w; k < all.length; k++) {
         const { ways, arr, angles } = all[k];
         const { at, returns } = segments[k];
@@ -440,7 +445,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
         if (all[k + 1]) t = all[k + 1].dep[e];
         o = ways.next[o];
       }
-      for (const i of free) if (i >= 0) x.push(legs[i].resonance ? 10 * (mine[i].crank ?? 0) : tof[i] / DAY);
+      for (const i of free) if (i >= 0) x.push(legs[i].resonance ? 10 * (mine[i].crank ?? 0) : tof[i] / tick);
       if (picked.some((p) => p.every((q, j) => Math.abs(q - x[j]) < PICKS_APART))) continue;
       picked.push(x);
       starts.push({ x, legs: mine, c: Infinity });
@@ -448,7 +453,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
   }
   // (The chain begun with is one more place to start from, with the crank angles it has.)
   const seed = search.seed && search.seed.times[n - 1] <= (search.until ?? Infinity) ? { times: [...search.seed.times], legs: search.seed.legs.map((l) => ({ ...l })) } : null;
-  if (seed) starts.push({ x: free.map((i) => (i < 0 ? seed.times[0] / DAY : legs[i].resonance ? 10 * (seed.legs[i].crank ?? 0) : (seed.times[i + 1] - seed.times[i]) / DAY)), legs: seed.legs, c: Infinity });
+  if (seed) starts.push({ x: free.map((i) => (i < 0 ? seed.times[0] / tick : legs[i].resonance ? 10 * (seed.legs[i].crank ?? 0) : (seed.times[i + 1] - seed.times[i]) / tick)), legs: seed.legs, c: Infinity });
   const polish = (s: Start, size: number, most: number): Start => {
     const at = (x: readonly number[]) => {
       const r = evaluate(build(x, s.legs));
@@ -477,7 +482,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
   const score = (a: DateSearchResult) => (a.flyable ? 0 : 1e9) + cost(a.result);
   const best = found.filter((s) => Number.isFinite(s.c)).map((s) => answer(build(s.x, s.legs)));
   if (seed) best.push(answer(seed));
-  if (!best.length) best.push(answer(build(free.map((_, q) => (q === 0 ? (search.from + search.to) / 2 / DAY : (bounds[q][0] + bounds[q][1]) / 2)), legs)));
+  if (!best.length) best.push(answer(build(free.map((_, q) => (q === 0 ? (search.from + search.to) / 2 / tick : (bounds[q][0] + bounds[q][1]) / 2)), legs)));
   return { ...best.reduce((a, b) => (score(b) < score(a) ? b : a)), evaluations };
 }
 
