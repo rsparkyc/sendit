@@ -1755,8 +1755,17 @@ test('flyby chain: capture at the last stop, circular or an ellipse: in the tabl
   expect(errors).toEqual([]);
 });
 
-/** How "Use this chain" ended is all in view, with the buttons under it, in the window as it opens and made large, without scrolling anything. */
-async function outcomeInView(page: Page, says: RegExp[], shot?: string): Promise<void> {
+/** What of the report and the buttons is not in view, or not whole. (Runs in the page.) */
+function outcomeHidden(e: Element): string[] {
+  return [...e.querySelectorAll('.pl-outcome, .pl-outcome button, .pl-chain-sum, .pl-chain > .pl-foot > .pl-row button')].filter((q) => {
+    const { left, right, top, bottom } = q.getBoundingClientRect();
+    const seen = [[left + 3, top + 3], [right - 3, top + 3], [left + 3, bottom - 3], [right - 3, bottom - 3]].every(([x, y]) => q.contains(document.elementFromPoint(x, y)));
+    return !seen || (q.matches('.pl-outcome') && q.scrollHeight > q.clientHeight + 1);
+  }).map((q) => q.className);
+}
+
+/** How "Use this chain" ended is all in view, with the buttons under it, in the window as it opens and made large, without scrolling anything. `each`: what else to look at in each size. */
+async function outcomeInView(page: Page, says: RegExp[], shot?: string, each?: (size: string) => Promise<void>): Promise<void> {
   const pl = page.locator('.planner');
   const ended = pl.locator('.pl-apply-out .pl-outcome');
   for (const t of says) await expect(ended).toContainText(t);
@@ -1765,12 +1774,9 @@ async function outcomeInView(page: Page, says: RegExp[], shot?: string): Promise
   for (const [width, height, large] of [[1440, 950, false], [1310, 900, false], [1310, 900, true], [1440, 950, true]] as const) {
     await page.setViewportSize({ width, height });
     if (large) await pl.evaluate((e, [w, h]) => { Object.assign((e as HTMLElement).style, { left: '8px', top: '40px', width: `${w - 140}px`, height: `${h - 85}px` }); }, [width, height] as const);
-    const hidden = () => pl.evaluate((e) => [...e.querySelectorAll('.pl-outcome, .pl-chain-sum, .pl-apply-out ~ .pl-row button')].filter((q) => {
-      const { left, right, top, bottom } = q.getBoundingClientRect();
-      const seen = [[left + 3, top + 3], [right - 3, top + 3], [left + 3, bottom - 3], [right - 3, bottom - 3]].every(([x, y]) => q.contains(document.elementFromPoint(x, y)));
-      return !seen || (q.matches('.pl-outcome') && q.scrollHeight > q.clientHeight + 1);
-    }).map((q) => q.className));
-    await expect.poll(hidden, `${width} × ${height}${large ? ', large' : ''}`).toEqual([]);
+    const size = `${width} × ${height}${large ? ', large' : ''}`;
+    await expect.poll(() => pl.evaluate(outcomeHidden), size).toEqual([]);
+    await each?.(size);
     if (shot) await page.screenshot({ path: `${SHOTS}/${shot}-${width}${large ? '-large' : ''}.png` });
   }
   await page.setViewportSize(was);
@@ -1901,7 +1907,7 @@ test('flyby chain: Use this chain flies Earth, Venus, Earth, 2:1 return and Jupi
     await use.click();
     await expect(out).toHaveAttribute('data-state', /done|failed|canceled/, { timeout: 300_000 });
     console.log(`Jupiter, ${vehicle}: ${(await out.innerText()).replace(/\s*\n\s*/g, ' | ')}`);
-    await out.scrollIntoViewIfNeeded();
+    await out.locator('.pl-outcome').scrollIntoViewIfNeeded();
   };
   // The probe alone cannot leave: it is told what can.
   await fly('the probe alone', null);
@@ -1969,7 +1975,7 @@ test('flyby chain: Use this chain meets Mars when the leg on to Jupiter takes le
   await expect(out).toHaveAttribute('data-state', /done|failed|canceled/, { timeout: 300_000 });
   const said = (await out.innerText()).replace(/\s*\n\s*/g, ' | ');
   console.log(`Low at Mars, ${((Date.now() - t0) / 1000).toFixed(1)} s: ${said}`);
-  await out.scrollIntoViewIfNeeded();
+  await out.locator('.pl-outcome').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/8h-use-low-at-mars.png` });
   await expect(out).toHaveAttribute('data-state', 'done');
   await expect(out.locator('tr[data-ok="true"]')).toHaveCount(5);
@@ -1982,12 +1988,11 @@ test('flyby chain: Use this chain shares a departure between the upper stage of 
   test.setTimeout(600_000);
   const pl = await marsJupiter(page, ['2027-08-22', '2028-05-23', '2029-02-14', '2031-02-14', '2031-05-19', '2033-04-23'], 150);
   console.log(`Mars and Jupiter chain: ${(await pl.locator('.pl-chain :is(.pl-ends, .pl-legs, .pl-burns)').allTextContents()).join(' | ')}`);
-  const before = await page.evaluateHandle(() => (window as any).sendit.store.get().plan);
   const out = pl.locator('.pl-apply-out');
   await pl.getByRole('button', { name: /^Use this chain/ }).click();
   await expect(out).toHaveAttribute('data-state', /done|failed|canceled/, { timeout: 300_000 });
   console.log(`Shared departure: ${(await out.innerText()).replace(/\s*\n\s*/g, ' | ')}`);
-  await out.scrollIntoViewIfNeeded();
+  await out.locator('.pl-outcome').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/8e-use-shared.png` });
   await expect(out).toHaveAttribute('data-state', 'done');
   await expect(out.locator('tr[data-ok="true"]')).toHaveCount(5);
@@ -2004,18 +2009,146 @@ test('flyby chain: Use this chain shares a departure between the upper stage of 
   expect(flown.seps).toBe(1);
   // (Not at the usual 500 km: the lowest safe pass at Jupiter is higher.)
   expect(Math.abs(flown.jupiter - 1000e3)).toBeLessThan(20e3);
-  // With an orbit about Jupiter there is too little left at the end: the legs stay, and both stages are added up.
-  await page.evaluate((p) => (window as any).sendit.editor.replacePlan(p, null, []), before);
-  await settled(page);
+  expect(errors).toEqual([]);
+});
+
+/** With an orbit about Jupiter there is too little left at the end: the legs stay, and both stages are added up. */
+test('flyby chain: a shared departure that leaves too little for the capture says so, and each offer changes only what its button says', async ({ page }) => {
+  test.setTimeout(900_000);
+  const pl = await marsJupiter(page, ['2027-08-22', '2028-05-23', '2029-02-14', '2031-02-14', '2031-05-19', '2033-04-23'], 150);
+  const out = pl.locator('.pl-apply-out');
   await pl.locator('select[title="At the last stop"]').selectOption('ellipse');
+  await pl.locator('.pl-capture input').nth(1).fill('643000');
+  await pl.locator('.pl-capture input').nth(1).press('Enter');
   await plotsReady(pl);
   await pl.getByRole('button', { name: /^Use this chain/ }).click();
   await expect(out).toHaveAttribute('data-state', 'failed', { timeout: 300_000 });
   console.log(`Shared departure, capture: ${(await out.innerText()).replace(/\s*\n\s*/g, ' | ')}`);
   await expect(out.locator('tr[data-ok="true"]')).toHaveCount(5);
   await expect(out.locator('.pl-short')).toContainText(/Falls short at the capture at Jupiter\. The departure takes 5,9\d\d m\/s, shared by two stages.*the spacecraft 2,506 m\/s: 7,7\d\d m\/s together/);
-  await out.scrollIntoViewIfNeeded();
+  await out.locator('.pl-outcome').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/8g-use-shared-short.png` });
+  // The plan is then as it was before the chain.
+  const now = () => page.evaluate(() => { const { plan } = (window as any).sendit.store.get(); return [plan.spacecraft.wetMass, plan.burns.length]; });
+  const ap = pl.locator('.pl-capture input').nth(1);
+  await out.getByRole('button', { name: 'Change capture', exact: true }).click();
+  await expect(ap).not.toHaveValue('643000');
+  await expect(out).toBeEmpty();
+  expect(await now()).toEqual([2000, 0]);
+  await ap.fill('643000');
+  await ap.press('Enter');
+  await plotsReady(pl);
+  await pl.getByRole('button', { name: /^Use this chain/ }).click();
+  await expect(out).toHaveAttribute('data-state', 'failed', { timeout: 300_000 });
+  await out.getByRole('button', { name: 'Change ship', exact: true }).click();
+  await expect(out).toBeEmpty();
+  await expect(ap).toHaveValue('643000');
+  expect(await now()).toEqual([23000, 0]);
+  expect(errors).toEqual([]);
+});
+
+/** The owner's case: the sandbox's 30 t spacecraft on Falcon 9, which burns out getting it to orbit, and a tight orbit about Jupiter. */
+test('flyby chain: a ship that cannot fly a chain is offered one that can, and a looser orbit; a click changes them, and it flies', async ({ page }) => {
+  test.setTimeout(600_000);
+  const pl = await marsJupiter(page, ['2027-12-05', '2028-06-12', '2029-02-20', '2031-02-20', '2031-05-22', '2033-08-27'], 177);
+  const craft = (wetMass: number, dryMass: number, thrust: number, isp: number) => page.evaluate((c) => (window as any).sendit.editor.setSpacecraft(c), { wetMass, dryMass, engines: [{ thrust, isp }] });
+  const mass = () => page.evaluate(() => (window as any).sendit.store.get().plan.spacecraft.wetMass);
+  const end = pl.locator('select[title="At the last stop"]');
+  const ap = pl.locator('.pl-capture input').nth(1);
+  const cost = pl.locator('.pl-capture-cost');
+  const out = pl.locator('.pl-apply-out');
+  const use = pl.getByRole('button', { name: /^Use this chain/ });
+  await expect(cost).toBeHidden();
+  await end.selectOption('ellipse');
+  // To begin with, an orbit that the small probe can get into.
+  await expect(ap).toHaveValue('3400000');
+  await expect(cost).toHaveText(/^Takes [89]\d\d m\/s; the ship has [12],\d{3} m\/s left for it$/);
+  await expect(cost).not.toHaveClass(/bad/);
+  await ap.fill('643000');
+  await ap.press('Enter');
+  await expect(cost).toHaveText(/^Takes 3,0\d\d m\/s; the ship has [12],\d{3} m\/s left for it$/);
+  await expect(cost).toHaveClass(/bad/);
+  await craft(30000, 12000, 200e3, 450);
+  await settled(page);
+  await expect(cost).toHaveText(/; the ship has nothing left for it$/);
+  await cost.scrollIntoViewIfNeeded();
+  expect(await cost.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+  await page.screenshot({ path: `${SHOTS}/8i-capture-cost.png` });
+  await expect(use).toBeEnabled({ timeout: 120_000 });
+  await use.click();
+  await expect(out).toHaveAttribute('data-state', 'failed', { timeout: 300_000 });
+  console.log(`30 t on Falcon 9: ${(await out.innerText()).replace(/\s*\n\s*/g, ' | ')}`);
+  await outcomeInView(page, [/^Falls short at leg 1, Earth → Venus\./, /burned out getting this spacecraft to orbit/, /Choose the spacecraft preset “Interplanetary probe” and capture into 2,000 × [\d,]+ km alt/, /To keep the orbit of 2,000 × 643,000 km alt, choose the spacecraft preset “Hydrolox kick stage”/], '8i-use-offers');
+  // Nothing has changed yet; a click changes both, and leaves the flying to the player.
+  expect(await mass()).toBe(30000);
+  await expect(ap).toHaveValue('643000');
+  await out.getByRole('button', { name: 'Change ship and capture' }).click();
+  await expect(ap).toHaveValue('2000000');
+  await expect(out).toBeEmpty();
+  expect(await mass()).toBe(2000);
+  expect(await page.evaluate(() => (window as any).sendit.store.get().plan.burns.length)).toBe(0);
+  await expect(cost).not.toHaveClass(/bad/);
+  await settled(page);
+  await expect(use).toBeEnabled({ timeout: 120_000 });
+  await use.click();
+  await expect(out).toHaveAttribute('data-state', /done|failed|canceled/, { timeout: 300_000 });
+  console.log(`As offered: ${(await out.innerText()).replace(/\s*\n\s*/g, ' | ')}`);
+  await expect(out).toHaveAttribute('data-state', 'done');
+  await expect(out.locator('.pl-outcome')).toContainText(/^In orbit about Jupiter/);
+  await page.screenshot({ path: `${SHOTS}/8i-use-offered.png` });
+  expect(errors).toEqual([]);
+});
+
+/** The longest reports of a chain that falls short, in words like chain-remedy.ts's: two parts to add up, the capture named, two offers, long names. */
+const LONG_REPORTS = [
+  ['Falls short at leg 1, Neptune → Mercury.', 'The departure takes 14,573 m/s, and the spacecraft has 13,389 m/s. The Delta IV Heavy + Star 48BV upper stage burned out getting this spacecraft to orbit, and the spacecraft spent 1,657 m/s finishing the climb.',
+    ['Choose the spacecraft preset “Interplanetary probe” and the vehicle preset Delta IV Heavy + Star 48BV and capture into 12,000 × 2,000,000 km alt: 11,297 m/s (up to 11,656 m/s with so small an engine). The orbit asked for takes 13,088 m/s, and that ship has 12,148 m/s left for it after the departure.', 'Change ship and capture'],
+    ['To keep the orbit of 12,000 × 643,000 km alt, choose the spacecraft preset “Lunar injection stage” and the vehicle preset Delta IV Heavy + Star 48BV: its stages share the departure, and the spacecraft then has about 12,299 m/s for the rest.', 'Change ship'], 'Nothing was applied; the plan is unchanged.'],
+  ['Falls short at the capture at Neptune.', 'The departure takes 5,973 m/s, shared by two stages, and the corrections and burns after it at least 13,495 m/s: 19,468 m/s together. The Delta IV Heavy + Star 48BV upper stage has 5,249 m/s and the spacecraft 2,506 m/s: 7,755 m/s together.',
+    ['The capture is the problem: into 2,000 × 643,000 km alt it takes 13,089 m/s, and no ship here can do that after the rest. Choose the spacecraft preset “Lunar injection stage” and the vehicle preset Delta IV Heavy + Star 48BV, and capture into 2,000 × 2,000,000 km alt: 11,298 m/s (up to 11,725 m/s with so small an engine).', 'Change ship and capture'], 'The legs are in the plan, the capture burn is not: as it is, the ship flies past Neptune.'],
+] as const;
+
+test('flyby chain: what is said of a chain that falls short is all in view with its buttons, with room to spare, in any font', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await fresh(page);
+  await toolButton(page, 'planner').click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  await pl.locator('select[title="At the last stop"]').selectOption('ellipse');
+  await plotsReady(pl);
+  const out = pl.locator('.pl-apply-out');
+  // As chain-flight-view.ts and planner-ui.ts write it, with a table of six legs under it.
+  const html = LONG_REPORTS.map(([head, what, ...parts]) => {
+    const offers = parts.slice(0, -1).map(([t, b], i) => `<div class="pl-remedy">${t} <button type="button" class="ui-btn small" data-remedy="${i}">${b}</button></div>`).join('');
+    return `<div class="pl-fail pl-short pl-outcome"><b>${head}</b> ${what} ${offers} ${parts.at(-1)}</div><div class="pl-apply-rest"><table class="pl-table pl-apply-legs"><tr><th>Leg</th><th>Result</th></tr>${'<tr><td>Leg 1<br><small>Earth → Venus</small></td><td>closest approach <b>12,060 km alt</b> (asked 12,069 km alt) at 2028-06-12 00:27 UTC; burn #1 4578.0 m/s</td></tr>'.repeat(6)}</table></div>`;
+  });
+  const wide = 'font-family: Verdana, "DejaVu Sans" !important';
+  const styles = ['', 'letter-spacing: 0.7px !important', wide, `${wide}; letter-spacing: 0.3px !important`, 'font-size: 14px !important', `${wide}; font-size: 14px !important`];
+  const style = await page.addStyleTag({ content: ' ' });
+  await out.evaluate((e, h) => { e.innerHTML = h; }, html[0]);
+  // (One size after another, and in each every font with every report: only what the page lays out anew by itself.)
+  await outcomeInView(page, [], undefined, async (size) => {
+    for (const [i, h] of html.entries()) {
+      await out.evaluate((e, t) => { e.innerHTML = t; }, h);
+      for (const css of styles) {
+        await style.evaluate((e, t) => { e.textContent = t; }, css && `.planner * { ${css}; }`);
+        const at = `report ${i + 1}, ${size}, ${css || 'as it is'}`;
+        expect(await pl.evaluate(outcomeHidden), at).toEqual([]);
+        // What is left of the tab when all but the table of legs is there. The table has it while nobody else needs it.
+        const room = await pl.evaluate((e) => {
+          const foot = e.querySelector('.pl-chain > .pl-foot')!;
+          const { offsetHeight: legs } = foot.querySelector<HTMLElement>('.pl-apply-rest')!;
+          return Math.round(foot.parentElement!.clientHeight - foot.scrollHeight + legs);
+        });
+        console.log(`Room, ${at}: ${room} px`);
+        // (The check that counts is outcomeHidden, above: all of it in view and whole. This is a margin for the fonts of other machines.)
+        expect(room, `room left, ${at}`).toBeGreaterThan(24);
+      }
+    }
+    await style.evaluate((e) => { e.textContent = ''; });
+    await out.evaluate((e, t) => { e.innerHTML = t; }, html[0]);
+  });
   expect(errors).toEqual([]);
 });
 
@@ -2054,7 +2187,7 @@ test('flyby chain: Use this chain flies Earth → Venus → Mercury into nodes, 
   const out = pl.locator('.pl-apply-out');
   await expect(out).toHaveAttribute('data-state', /done|failed|canceled/, { timeout: 540_000 });
   console.log(`use this chain: ${(await out.innerText()).replace(/\s*\n\s*/g, ' | ')}`);
-  await out.scrollIntoViewIfNeeded();
+  await out.locator('.pl-outcome').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/8-use-chain.png` });
   // Leg 1 (departure and the Venus flyby) is flown and applied; the report covers each leg tried.
   await expect(out.locator('tr[data-leg="1"]')).toHaveAttribute('data-ok', 'true');

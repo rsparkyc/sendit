@@ -131,6 +131,9 @@
 /* (A column is as wide as its label, which depends on the font and the View setting.) */
 .pl-capture .pl-field > .ui-number { width: 0; min-width: 100%; }
 .pl-capture .pl-field[hidden] { display: none; }
+/* What the burn takes and the ship has for it: a line of its own, which does not make the list wider. */
+.pl-capture-cost { flex: 1 0 100%; width: 0; min-width: 100%; min-height: 1.4em; font-variant-numeric: tabular-nums; }
+.pl-capture-cost.bad { color: var(--bad); }
 /* Stop order (stop-drag.ts): the grip, the card being dragged, and a bar where it would land. */
 .pl-grip, .pl-grip-room { display: flex; gap: var(--sp-1); align-items: center; min-height: var(--ctl-h); padding: 0 2px; font: inherit; white-space: nowrap; color: var(--text-2); background: none; border: 0; border-radius: var(--radius); cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
 .pl-grip-name { display: grid; text-align: left; }
@@ -163,6 +166,10 @@
 /* "Use this chain": how it ended, all of it in view, and the legs, which scroll by themselves: the buttons below stay in view. */
 .pl-apply-out { display: grid; align-content: start; gap: 6px; }
 .pl-apply-rest { display: grid; align-content: start; gap: 6px; max-height: clamp(40px, 100cqh - 245px, 110px); overflow: hidden auto; scrollbar-width: thin; }
+/* What would fly the chain instead, each with its button. */
+.pl-remedy { margin-top: 4px; }
+.pl-remedy > .ui-btn { margin-left: 4px; }
+.pl-apply-out.stale .pl-remedy > .ui-btn { display: none; }
 /* One porkchop per leg and what its marks mean. */
 .pl-plot-key { display: flex; flex-wrap: wrap; gap: 2px var(--sp-3); align-items: center; font-size: var(--fs-small); color: var(--text-2); }
 .pl-ramp { display: inline-block; width: 90px; height: 9px; margin: 0 6px; vertical-align: -1px; border-radius: 2px; background: linear-gradient(90deg, #440154, #472c7a, #3b518b, #2c718e, #21908d, #27ad81, #5cc863, #aadc32, #fde725); }
@@ -210,10 +217,14 @@
 .pl-flyby-svg { display: block; width: 100%; height: auto; }
 /* The whole chain from above, over the part that scrolls. It gives way until a whole plot (the smallest: 250 px) fits under it. */
 .pl-chain { container-type: size; }
-/* (In a low window the report of "Use this chain" and the buttons come before what is above them; the last search's words make room for it.) */
-.pl-chain > .pl-foot { max-height: calc(100% - 20px); }
+/* The report of "Use this chain" and the buttons come first, whatever the font: the last search's words, the map and the plots, and
+   then the table of legs give way to them, down to nothing. (So the report's parts are the foot's own, each to shrink or not.) */
+.pl-chain > .pl-foot { max-height: 100%; }
+.pl-chain > .pl-foot > *, .pl-chain .pl-outcome { flex: none; }
+.pl-chain > .pl-foot > .pl-apply-out:not(:empty) { display: contents; }
+.pl-chain .pl-apply-rest { flex: 0 1 auto; min-height: 0; }
 .pl-apply-out:not(:empty) ~ .pl-chain-status { display: none; }
-.pl-chain-main { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.pl-chain-main { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .pl-strip { flex: 0 0 clamp(120px, min(35cqh, 100% - 252px), 340px); min-height: 0; display: flex; border-bottom: 1px solid var(--edge); }
 .pl-map { position: relative; flex: 1 1 0; background: #0b0f18; }
 .pl-map-pic { position: absolute; inset: 0; }
