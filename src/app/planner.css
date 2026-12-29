@@ -166,7 +166,8 @@
 /* "Use this chain": how it ended, all of it in view, and the legs, which scroll by themselves: the buttons below stay in view. */
 .pl-apply-out { display: grid; align-content: start; gap: 6px; }
 .pl-apply-rest { display: grid; align-content: start; gap: 6px; max-height: clamp(40px, 100cqh - 245px, 110px); overflow: hidden auto; scrollbar-width: thin; }
-/* What would fly the chain instead, each with its button. */
+/* What would fly the chain instead, each with its button. The legs make room for it. */
+.pl-apply-out:has(.pl-remedy) > .pl-apply-rest { max-height: 42px; }
 .pl-remedy { margin-top: 4px; }
 .pl-remedy > .btn { margin-left: 4px; }
 .pl-apply-out.stale .pl-remedy > .btn { display: none; }
@@ -217,10 +218,11 @@
 .pl-flyby-svg { display: block; width: 100%; height: auto; }
 /* The whole chain from above, over the part that scrolls. It gives way until a whole plot (the smallest: 250 px) fits under it. */
 .pl-chain { container-type: size; }
+/* (The foot covers the map there, never the other way around.) */
 /* (In a low window the report of "Use this chain" and the buttons come before what is above them; the last search's words make room for it.) */
 .pl-chain > .pl-foot { max-height: calc(100% - 20px); }
 .pl-apply-out:not(:empty) ~ .pl-chain-status { display: none; }
-.pl-chain-main { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.pl-chain-main { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .pl-strip { flex: 0 0 clamp(120px, min(35cqh, 100% - 252px), 340px); min-height: 0; display: flex; border-bottom: 1px solid var(--edge); }
 .pl-map { position: relative; flex: 1 1 0; background: #0b0f18; }
 .pl-map-pic { position: absolute; inset: 0; }

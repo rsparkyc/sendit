@@ -1756,7 +1756,7 @@ test('flyby chain: capture at the last stop, circular or an ellipse: in the tabl
 });
 
 /** How "Use this chain" ended is all in view, with the buttons under it, in the window as it opens and made large, without scrolling anything. */
-async function outcomeInView(page: Page, says: RegExp[], shot?: string): Promise<void> {
+async function outcomeInView(page: Page, says: RegExp[], shot?: string, spare = 0): Promise<void> {
   const pl = page.locator('.planner');
   const ended = pl.locator('.pl-apply-out .pl-outcome');
   for (const t of says) await expect(ended).toContainText(t);
@@ -1771,6 +1771,8 @@ async function outcomeInView(page: Page, says: RegExp[], shot?: string): Promise
       return !seen || (q.matches('.pl-outcome') && q.scrollHeight > q.clientHeight + 1);
     }).map((q) => q.className));
     await expect.poll(hidden, `${width} × ${height}${large ? ', large' : ''}`).toEqual([]);
+    // (What the foot may grow to is chosen in planner.css, .pl-chain > .pl-foot; the map gives way to it.)
+    if (spare) expect(await pl.evaluate((e) => { const f = e.querySelector('.pl-chain > .pl-foot')!; return Math.round(f.parentElement!.clientHeight - 20 - f.scrollHeight); }), `room left, ${width} × ${height}${large ? ', large' : ''}`).toBeGreaterThan(spare);
     if (shot) await page.screenshot({ path: `${SHOTS}/${shot}-${width}${large ? '-large' : ''}.png` });
   }
   await page.setViewportSize(was);
@@ -2070,6 +2072,40 @@ test('flyby chain: a ship that cannot fly a chain is offered one that can, and a
   await expect(out).toHaveAttribute('data-state', 'done');
   await expect(out.locator('.pl-outcome')).toContainText(/^In orbit about Jupiter/);
   await page.screenshot({ path: `${SHOTS}/8i-use-offered.png` });
+  expect(errors).toEqual([]);
+});
+
+/** The longest reports of a chain that falls short, in words like chain-remedy.ts's: two parts to add up, the capture named, two offers, long names. */
+const LONG_REPORTS = [
+  ['Falls short at leg 1, Neptune → Mercury.', 'The departure takes 14,573 m/s, and the spacecraft has 13,389 m/s. The Delta IV Heavy + Star 48BV upper stage burned out getting this spacecraft to orbit, and the spacecraft spent 1,657 m/s finishing the climb.',
+    ['To fly it, choose the spacecraft preset “Lunar injection stage” and the vehicle preset Delta IV Heavy + Star 48BV: its stages share the departure, and the spacecraft then has about 12,299 m/s for the rest.', 'Change ship'],
+    ['Or choose the spacecraft preset “Interplanetary probe” and the vehicle preset Delta IV Heavy + Star 48BV, and capture into 12,000 × 2,000,000 km alt: 11,297 m/s instead of 13,088 m/s (up to 11,656 m/s with so small an engine).', 'Change ship and capture'], 'Nothing was applied; the plan is unchanged.'],
+  ['Falls short at the capture at Neptune.', 'The departure takes 5,973 m/s, shared by two stages, and the corrections and burns after it at least 13,495 m/s: 19,468 m/s together. The Delta IV Heavy + Star 48BV upper stage has 5,249 m/s and the spacecraft 2,506 m/s: 7,755 m/s together.',
+    ['The capture is the problem: into 2,000 × 643,000 km alt it takes 13,089 m/s, and no ship here can do that after the rest. Choose the spacecraft preset “Lunar injection stage” and the vehicle preset Delta IV Heavy + Star 48BV, and capture into 2,000 × 2,000,000 km alt: 11,298 m/s (up to 11,725 m/s with so small an engine).', 'Change ship and capture'], 'The legs are in the plan, the capture burn is not: as it is, the ship flies past Neptune.'],
+] as const;
+
+test('flyby chain: what is said of a chain that falls short is all in view with its buttons, with room to spare, in any font', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await fresh(page);
+  await toolButton(page, 'planner').click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  await pl.locator('select[title="At the last stop"]').selectOption('ellipse');
+  await plotsReady(pl);
+  const out = pl.locator('.pl-apply-out');
+  for (const [head, what, ...parts] of LONG_REPORTS) {
+    // As chain-flight-view.ts and planner-ui.ts write it, with a table of six legs under it.
+    await out.evaluate((e, [h, w, p]) => {
+      const offers = p.slice(0, -1).map(([t, b], i) => `<div class="pl-remedy">${t} <button type="button" class="btn small" data-remedy="${i}">${b}</button></div>`).join('');
+      e.innerHTML = `<div class="pl-fail pl-short pl-outcome"><b>${h}</b> ${w} ${offers} ${p.at(-1)}</div><div class="pl-apply-rest"><table class="pl-table pl-apply-legs"><tr><th>Leg</th><th>Result</th></tr>${'<tr><td>Leg 1<br><small>Earth → Venus</small></td><td>closest approach <b>12,060 km alt</b> (asked 12,069 km alt) at 2028-06-12 00:27 UTC; burn #1 4578.0 m/s</td></tr>'.repeat(6)}</table></div>`;
+    }, [head, what, parts] as const);
+    for (const css of ['letter-spacing: 0', 'letter-spacing: 0.7px', 'font-family: Verdana, "DejaVu Sans"', 'font-family: Verdana, "DejaVu Sans"; letter-spacing: 0.3px', 'font-size: 14px']) {
+      const style = await page.addStyleTag({ content: `.planner * { ${css} !important; }` });
+      await outcomeInView(page, [], undefined, 12);
+      await style.evaluate((e) => (e as HTMLElement).remove());
+    }
+  }
   expect(errors).toEqual([]);
 });
 

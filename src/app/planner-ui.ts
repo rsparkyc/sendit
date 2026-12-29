@@ -906,7 +906,9 @@ export class PlannerWindow {
     }
     // (A ship under way is what it is.)
     const choose = !missionById(this.store.get().missionId)?.def && this.store.get().now === null;
-    show(f.state, chainOutcome(f, choose, changed), chainTable(f) + tail);
+    // (A departure that falls short is all there is, and the outcome says it.)
+    const table = f.rows.length === 1 && f.rows[0].short ? '' : chainTable(f);
+    show(f.state, chainOutcome(f, choose, changed), table + tail);
     return {
       remedies: chainRemedies(f, choose),
       ready: (r) => {

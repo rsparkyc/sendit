@@ -250,7 +250,7 @@ function burnedOut(plan: MissionPlan): string {
   const last = rows.length - 1;
   if (!ascent?.ok || last < 1 || ascent.upperStage < last) return '';
   const spent = rows[last].deltaV - stagePlan(bare(plan), ascent)[last].dvLeft;
-  return ` The ${rows[last - 1].name} is not there to fly it: it burned out getting this spacecraft to orbit${spent > 1 ? `, and the spacecraft spent ${ms(spent)} finishing the climb` : ''}.`;
+  return ` The ${rows[last - 1].name} burned out getting this spacecraft to orbit${spent > 1 ? `, and the spacecraft spent ${ms(spent)} finishing the climb` : ''}.`;
 }
 
 const who = (name: string) => (name === 'Spacecraft' ? 'the spacecraft' : `the ${name}`);
@@ -268,7 +268,7 @@ export function shortText(plan: MissionPlan, s: Shortage, needs: Needs): string 
 function shipText(r: Remedy): string {
   if (r.stage === 'Spacecraft') return `it has about ${ms(r.departure + r.after)} in all`;
   const { finish } = r;
-  if (finish) return `the ${r.stage} has about ${ms(r.departure)} in orbit and burns out in the departure, and ${who(finish.stage)} finishes it with up to ${ms(finish.dv)}${finish.stage === 'Spacecraft' ? ' and has' : '; the spacecraft has'} ${ms(r.after)} for the rest`;
+  if (finish) return `its stages share the departure, and the spacecraft then has about ${ms(r.after)} for the rest`;
   return `the ${r.stage} has about ${ms(r.departure)} in orbit for the departure, and the spacecraft ${ms(r.after)} for the rest`;
 }
 
