@@ -144,7 +144,6 @@ export function burnNames(stops: readonly MoonStop[], names: readonly string[], 
 
 /** What a tour takes with the corrections it should need, m/s. */
 export const withCorrections = (t: Pick<MoonTour, 'dv' | 'corrections'>): { dv: number; corrections: number } => ({ dv: t.dv + t.corrections, corrections: t.corrections });
-};
 
 // -- The map ------------------------------------------------------------------------
 
