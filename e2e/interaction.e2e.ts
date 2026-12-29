@@ -130,7 +130,8 @@ test.describe('desktop', () => {
 
     // Delete from the list row, then undo with Ctrl+Z (the canvas has focus, not a text field).
     const plan0 = await page.evaluate(() => JSON.stringify((window as any).sendit.store.get().plan));
-    await expect(page.getByRole('button', { name: /^(Delete|Disable) (burn|this)/ })).toHaveCount(2);
+    await expect(page.getByRole('button', { name: /^Delete (burn|this)/ })).toHaveCount(1);
+    await expect(page.getByRole('checkbox', { name: /^Burn \d enabled$/ })).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Delete burn 1' })).toBeVisible();
     await page.getByRole('button', { name: 'Delete burn 1' }).click();
     expect(await nodeCount(page)).toBe(0);
@@ -154,13 +155,17 @@ test.describe('desktop', () => {
     await page.locator('.topbar').getByRole('button', { name: /^Undo\b/ }).click();
     expect(await nodeCount(page)).toBe(1);
 
-    // Disable and Enable look alike and sit in the same place on the row.
-    await page.getByRole('button', { name: 'Disable burn 1' }).click();
+    // The box sits in the same place on the row, on and off.
+    const on = page.getByRole('checkbox', { name: 'Burn 1 enabled' });
+    await expect(on).toBeChecked();
+    const place = (b: typeof on) => b.evaluate((e) => { const r = e.getBoundingClientRect(), l = e.closest('.node-row')!.getBoundingClientRect(); return [r.left - l.left, r.top - l.top, r.width, r.height]; });
+    const was = await place(on);
+    await on.click();
     expect(await nodeCount(page)).toBe(0);
-    const en = page.getByRole('button', { name: /^Enable the disabled node/ });
+    const en = page.getByRole('checkbox', { name: /^Enable the disabled node/ });
     await expect(en).toBeVisible();
-    const [cDis, cEn] = [await page.evaluate(() => 'nact-btn toggle'), await en.getAttribute('class')];
-    expect(cEn).toContain(cDis);
+    await expect(en).not.toBeChecked();
+    expect(await place(en)).toEqual(was);
     await page.locator('.panel.nodes').screenshot({ path: `${SHOTS}/4-disabled-1280.png` });
     await en.click();
     expect(await nodeCount(page)).toBe(1);

@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 
 /** A call of the browser's confirm, alert or prompt, bare or on the window; not a method or a word that ends the same. */
 const NATIVE = /(?<![\w$.])(?:(?:window|globalThis|self)\s*\??\.\s*)?(?:confirm|alert|prompt)\s*(?:\?\.\s*)?\(/;
-const SOURCES = import.meta.glob(['../**/*.ts', '!../**/*.test.ts', '../../index.html', '../../check.html'], { eager: true, query: '?raw', import: 'default' }) as Record<string, string>;
+const SOURCES = import.meta.glob(['../**/*.ts', '!../**/*.test.ts', '../../index.html', '../../check.html', '../../controls.html'], { eager: true, query: '?raw', import: 'default' }) as Record<string, string>;
 
 it('no native dialog in the app: ask in a modal instead (ask-dialog.ts)', () => {
   expect(Object.keys(SOURCES)).toEqual(expect.arrayContaining(['./editor-ui.ts', '../../index.html']));

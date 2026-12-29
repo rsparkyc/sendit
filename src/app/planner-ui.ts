@@ -786,7 +786,7 @@ export class PlannerWindow {
       const chosen = o === this.chosenOp;
       const b = el('button', {
         type: 'button',
-        className: `pl-op${chosen ? ' chosen' : ''}${o.allowed ? '' : ' blocked'}`,
+        className: `pl-op${o.allowed ? '' : ' blocked'}`,
         disabled: !o.allowed,
         innerHTML: `<b>${esc(fmtDate(o.t))}</b> <span>azimuth ${o.azimuthDeg.toFixed(2)}°</span> <span>${o.allowed ? (inTime(o) ? `${((sel.tDep - o.t) / 3600).toFixed(1)} h before departure` : 'too late for this departure') : 'outside the range-safety corridor'}</span>`,
       });
@@ -795,7 +795,6 @@ export class PlannerWindow {
       b.onclick = () => {
         this.chosenOp = o;
         for (const x of list.children) {
-          x.classList.toggle('chosen', x === b);
           x.setAttribute('aria-checked', String(x === b));
         }
         note();

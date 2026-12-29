@@ -1,0 +1,593 @@
+/**
+ * The page's content: sections of controls, each with what it is for, the control itself on a window's background, and
+ * what it holds. What the fields hold is in this file's closures; nothing is kept.
+ */
+import { ask, showShareLink } from '../app/ask-dialog';
+import { button, checkbox, checkRow, el, fact, fold, foldNote, section, setSummary, setText } from '../app/dom';
+import { DurationField } from '../app/duration-field';
+import { keptFold, panelFold } from '../app/folds';
+import { aboveZero, NumberField, type NumberFieldOptions } from '../app/number-field';
+import { wrapDegrees } from '../app/number-parts';
+import { GIZMO, MAP, SPACECRAFT_COLOR, stageChip } from '../app/palette';
+import { closePopover, showPopover } from '../app/popover';
+import { calendarToTdb, DAY, labelTime } from '../app/time';
+import { TimeField, type TimeFieldOptions } from '../app/time-field';
+import { onTimeMode, setTimeMode, TIME_MODE_LABEL, timeMode, type TimeMode } from '../app/timefmt';
+import { parseDecimal } from '../app/decimal';
+import { StepChoice, Tuner } from '../app/tuner';
+
+/** 2027-01-10 12:58:50 UTC. */
+const EPOCH = labelTime(calendarToTdb({ year: 2027, month: 1, day: 10, hour: 12, minute: 58, second: 50 }), 'utc');
+
+/** One line of an example: what is shown, and beside it what it holds. */
+interface Line {
+  body: HTMLElement;
+  holds?: HTMLElement;
+  /** The state it is in, and what brings it back to that. */
+  caption?: string;
+  again?(): void;
+  /** What it says under itself needs room. */
+  tall?: boolean;
+}
+
+interface Item {
+  name: string;
+  use: string;
+  code: string;
+  notes?: readonly string[];
+  lines: readonly Line[];
+}
+
+function item({ name, use, code, notes, lines }: Item): HTMLElement {
+  const back = el('section', { className: 'float-win', ariaHidden: 'true' });
+  back.style.gridRow = `1 / span ${lines.length}`;
+  return el('article', { className: 'cx-item', ariaLabel: name },
+    about(name, use, code, notes),
+    el('div', { className: 'cx-live' }, back, ...lines.map(({ body, holds, caption, again, tall }, k) => {
+      const head = caption ? el('div', { className: 'cx-caption' }, caption, again ? button('Show', again, 'small') : null) : null;
+      const cell = el('div', { className: 'fw-body cx-cell' }, head, body);
+      cell.style.gridRow = String(k + 1);
+      if (holds) holds.style.gridRow = String(k + 1);
+      return el('div', { className: `cx-line${tall ? ' tall' : ''}` }, cell, holds);
+    })));
+}
+
+function about(name: string, use: string, code: string, notes: readonly string[] = []): HTMLElement {
+  return el('div', { className: 'cx-about' }, el('h3', { textContent: name }), el('p', { textContent: use }),
+    notes.length ? el('ul', {}, ...notes.map((textContent) => el('li', { textContent }))) : null,
+    el('code', { textContent: code }));
+}
+
+/** What a control holds: the value itself, and what it is. */
+function held(what = ''): { root: HTMLElement; set(v: string | number): void } {
+  const b = el('b');
+  return { root: el('div', { className: 'cx-holds' }, b, what), set: (v) => setText(b, String(v)) };
+}
+
+const group = (...c: HTMLElement[]) => el('div', { className: 'cx-group' }, ...c);
+const stack = (...c: HTMLElement[]) => el('div', { className: 'cx-stack' }, ...c);
+const row = (text: string, c: HTMLElement) => el('label', { className: 'frow' }, el('span', { textContent: text }), c);
+const options = (...names: string[]) => names.map((textContent, k) => el('option', { value: String(k), textContent }));
+
+// ---- The fields, each holding its own value -----------------------------------------------------------------------
+
+type Field<F> = { f: F; holds: HTMLElement };
+
+function time(o: Omit<TimeFieldOptions, 'set'> & { refuse?(t: number): string | null }, t = 0, ep = EPOCH): Field<TimeField> {
+  const h = held(o.precision === 'clock' ? 's of the day' : ep ? 's after the start' : 's from J2000 (TDB)');
+  const show = (x: number) => {
+    f.setValue(x, ep);
+    h.set(x);
+  };
+  const f: TimeField = new TimeField({ ...o, set: (x) => {
+    const why = o.refuse?.(x);
+    if (why) return why;
+    show(x);
+  } });
+  show(t);
+  return { f, holds: h.root };
+}
+
+function duration(o: Omit<ConstructorParameters<typeof DurationField>[0], 'set'>, t: number): Field<DurationField> {
+  const h = held('s');
+  const show = (x: number) => {
+    f.setValue(x);
+    h.set(x);
+  };
+  const f: DurationField = new DurationField({ ...o, set: show });
+  show(t);
+  return { f, holds: h.root };
+}
+
+function number(o: Omit<NumberFieldOptions, 'set'> & { wraps?: boolean }, v: number): Field<NumberField> {
+  const h = held(o.unit === '°' ? 'degrees' : o.unit || 'a count');
+  const show = (x: number) => {
+    f.setValue(x);
+    h.set(Number.isNaN(x) ? 'empty' : x);
+  };
+  const f: NumberField = new NumberField({ ...o, set: (x, dir) => show(o.wraps && dir ? wrapDegrees(x) : x) });
+  show(v);
+  return { f, holds: h.root };
+}
+
+type AnyField = TimeField | DurationField | NumberField;
+const key = (f: AnyField, k: string) => f.input.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+
+/** The states a field can be in. Each is brought about as the player would: by a step, a key or a typed text. */
+function states(make: (label: string, name: string) => Field<AnyField>, wrong: string): Line[] {
+  const line = (caption: string, label: string, enter?: (f: AnyField) => void, tall = false): Line => {
+    const { f, holds } = make(label, `${label} (example)`);
+    enter?.(f);
+    return { caption, body: f.root, holds, tall, ...(enter ? { again: () => enter(f) } : {}) };
+  };
+  const off: Line = { ...line('Disabled: just the value', 'Locked', (f) => f.setDisabled(true)), again: undefined };
+  return [
+    line('In hand: the part picked is the step', 'Picked'),
+    line('A step stopped, and why', 'Stopped', (f) => { key(f, 'ArrowDown'); key(f, 'ArrowDown'); }, true),
+    line('An entry refused, and why', 'Refused', (f) => {
+      f.input.value = wrong;
+      for (const t of ['input', 'change']) f.input.dispatchEvent(new Event(t, { bubbles: true }));
+    }, true),
+    off,
+  ].map((l, k) => (k ? l : { ...l, again: () => {
+    // (Its focus is the button's until the click is over.)
+    const input = l.body.querySelector('input')!;
+    input.focus();
+    setTimeout(() => {
+      for (const to of ['ArrowLeft', 'ArrowRight']) input.dispatchEvent(new KeyboardEvent('keydown', { key: to, bubbles: true, cancelable: true }));
+    });
+  } }));
+}
+
+const mostLength = { limits: () => [60, 400 * DAY] as const, most: () => 'this mission’s maximum' };
+
+/** Which clock the times are shown on, as the Map window sets it for the whole app. */
+function clockChoice(): HTMLElement {
+  const modes: TimeMode[] = ['met', 'utc', 'tdb'];
+  const buttons = modes.map((m) => {
+    const b = el('button', { type: 'button', textContent: TIME_MODE_LABEL[m] });
+    b.onclick = () => setTimeMode(m);
+    return b;
+  });
+  const seg = el('div', { className: 'ui-seg', role: 'group', ariaLabel: 'Clock' }, ...buttons);
+  const sync = () => buttons.forEach((b, k) => b.setAttribute('aria-pressed', String(modes[k] === timeMode())));
+  onTimeMode(sync);
+  sync();
+  return seg;
+}
+
+// ---- The sections -------------------------------------------------------------------------------------------------
+
+function together(): HTMLElement[] {
+  const site = el('select', { className: 'ui-input' }, ...options('Cape Canaveral', 'Kourou', 'Baikonur'));
+  const t = time({ label: 'Liftoff', name: 'Liftoff', precision: 'second', part: 'minute' }, EPOCH, 0);
+  const az = number({ label: 'Azimuth', name: 'Azimuth, degrees', buttons: 'Azimuth', unit: '°', digits: [1, 2], step: 0, wraps: true }, 90);
+  const alt = number({ label: 'Parking alt', name: 'Parking altitude, km', buttons: 'Parking altitude', unit: 'km', digits: [0, 3], step: 0, limits: () => [100, 2000] }, 185);
+  const len = duration({ label: 'Length', name: 'Flight length, with the others', precision: 'minute', part: 'day', ...mostLength }, 12.5 * DAY);
+  const box = el('div', { className: 'launch-box' }, row('Site', site), t.f.root, az.f.root, alt.f.root, len.f.root);
+  const holds = el('div', { className: 'cx-holds cx-rows' }, t.holds, az.holds, alt.holds, len.holds);
+  return [item({
+    name: 'Rows in a window', code: 'window.css .ui-step, style.css .frow',
+    use: 'One value to a row: label, box, −, the step, +. The buttons line up from row to row.',
+    notes: ['Click a part or a digit in the box: that is the step.', 'Arrow keys, the wheel and a sideways drag of the label step it. Shift: ten at a time.', 'Or type a value. Enter takes it, Escape takes it back.', 'In .launch-box and .orbit-box a number leaves room at its end for a time’s calendar. A length does not yet.'],
+    lines: [{ body: section('Rows', 'start', box), holds }],
+  })];
+}
+
+function times(): HTMLElement[] {
+  const second = time({ label: 'Start', name: 'Start of the flight', precision: 'second', part: 'minute' }, EPOCH, 0);
+  const met = time({ label: 'Time', name: 'Burn center', precision: 'tenth', part: 'minute', met: true, mark: GIZMO.time }, 93784.5);
+  const day = time({ label: 'Depart', name: 'Departure day', precision: 'day', part: 'day' }, labelTime(calendarToTdb({ year: 2031, month: 5, day: 4, hour: 0, minute: 0, second: 0 }), 'utc'), 0);
+  const clock = time({ label: 'Hour', name: 'Local solar time', precision: 'clock', part: 'hour', local: 'Local solar time: at 12:00 the Sun is highest' }, 10.5 * 3600);
+  const mode = held('the clock in use');
+  const sync = () => mode.set(TIME_MODE_LABEL[timeMode()]);
+  onTimeMode(sync);
+  sync();
+  return [
+    item({
+      name: 'TimeField', code: 'new TimeField({ … }) · src/app/time-field.ts',
+      use: 'Every point in time. It follows the clock the app shows; showing a time never changes it.',
+      notes: ['precision: second, tenth, day or clock (a time of day).', 'met: may be shown as T+; its clock’s name then switches the clock.', 'The button at the end opens the calendar.'],
+      lines: [
+        { caption: 'The app’s clock (Map window)', body: group(clockChoice()), holds: mode.root },
+        { caption: 'To the second, always a date', body: second.f.root, holds: second.holds },
+        { caption: 'To the tenth, T+ or a date', body: met.f.root, holds: met.holds },
+        { caption: 'A day', body: day.f.root, holds: day.holds },
+        { caption: 'A time of day on a clock of its own', body: clock.f.root, holds: clock.holds },
+      ],
+    }),
+    item({
+      name: 'Its states', code: 'set() returns why a time is refused · setDisabled(true)',
+      use: 'What the field says stands over what is below it, so nothing moves.',
+      lines: states((label, name) => time({ label, name, precision: 'second', part: 'minute', refuse: (t) => (t >= 0 ? null : 'It cannot be before the start of the flight.') }), 'soon'),
+    }),
+  ];
+}
+
+function durations(): HTMLElement[] {
+  const len = duration({ label: 'Length', name: 'Flight length', precision: 'minute', part: 'day', ...mostLength }, 12.5 * DAY);
+  const range = duration({ label: 'Search range', name: 'Search range', sign: '± ', precision: 'day', part: 'day', limits: () => [DAY, 400 * DAY] }, 30 * DAY);
+  return [
+    item({
+      name: 'DurationField', code: 'new DurationField({ … }) · src/app/duration-field.ts',
+      use: 'Every length of time. A number typed alone is days; “2d 4h”, “36h” and “01:30:00” also work.',
+      notes: ['precision: minute or day.', 'sign: put before it, as ± for a range either way.', 'jump(): set it from a button beside it.'],
+      lines: [
+        { caption: 'To the minute', body: stack(len.f.root, group(button('÷2', () => len.f.jump(Math.round(len.f.value / 2)), 'small'), button('×2', () => len.f.jump(len.f.value * 2), 'small'), button('Max', () => len.f.jump(400 * DAY), 'small'))), holds: len.holds },
+        { caption: 'Days, either way', body: range.f.root, holds: range.holds },
+      ],
+    }),
+    item({
+      name: 'Its states', code: 'limits(), most() · setDisabled(true)',
+      use: 'It stops at the least and the most it can be, and says so.',
+      lines: states((label, name) => duration({ label, name, precision: 'minute', part: 'day', ...mostLength }, label === 'Stopped' ? 60 : 3 * DAY), 'a while'),
+    }),
+  ];
+}
+
+function numbers(): HTMLElement[] {
+  const angle = number({ label: 'Azimuth', name: 'Launch azimuth, degrees', buttons: 'Launch azimuth', unit: '°', digits: [1, 2], step: 0, wraps: true }, 359);
+  const km = number({ label: 'Apoapsis', name: 'Apoapsis, km', buttons: 'Apoapsis', unit: 'km', digits: [0, 3], step: 1, grouped: true, limits: () => [185, 400000], least: () => 'the periapsis' }, 35786);
+  const ships = number({ label: 'Ships', name: 'Ships', unit: '', digits: [0, 0], step: 0, limits: () => [1, 12] }, 3);
+  const empty = number({ label: 'Target inc', name: 'Target inclination, degrees', buttons: 'Target inclination', unit: '°', digits: [1, 2], step: 0, optional: true, start: () => 28.5, limits: () => [0, 180] }, NaN);
+  const thrust = number({ label: '', name: 'Thrust, kN', unit: 'kN', digits: [0, 3], step: 0, compact: true, limits: () => [-Infinity, 10000], refuse: aboveZero('kN') }, 981);
+  const isp = number({ label: '', name: 'Isp, s', unit: 's', digits: [0, 2], step: 0, compact: true, limits: () => [-Infinity, 1000], refuse: aboveZero('s') }, 348);
+  return [
+    item({
+      name: 'NumberField', code: 'new NumberField({ … }) · src/app/number-field.ts',
+      use: 'Every number with a unit. The unit stands in the box, not in the label.',
+      notes: ['digits: always shown, and shown at most.', 'grouped: 35,786 typed is no decimal comma.', 'optional: it may be empty; start() is where a step begins then.', 'Alt: a tenth of the step.'],
+      lines: [
+        { caption: 'An angle that goes round', body: angle.f.root, holds: angle.holds },
+        { caption: 'A distance with limits', body: km.f.root, holds: km.holds },
+        { caption: 'A count, no unit', body: ships.f.root, holds: ships.holds },
+        { caption: 'May be empty', body: empty.f.root, holds: empty.holds },
+      ],
+    }),
+    item({
+      name: 'NumberField, compact', code: 'compact: true',
+      use: 'The box alone, for tables and dense forms. The same keys; no buttons.',
+      lines: [{ body: el('div', { className: 'engine' }, el('span', { textContent: 'E1' }), thrust.f.root, isp.f.root), holds: el('div', { className: 'cx-holds cx-rows' }, thrust.holds, isp.holds) }],
+    }),
+    item({
+      name: 'Its states', code: 'limits(), least(), most(), refuse() · setDisabled(true)',
+      use: 'It stops at its limits and says what set them. What can never be is refused.',
+      lines: states((label, name) => number({ label, name, unit: 'kg', digits: [0, 3], step: 2, limits: (dir) => [dir ? 1200 : -Infinity, 50000], least: () => 'the dry mass' }, label === 'Stopped' ? 1200 : 4200), 'heavy'),
+    }),
+  ];
+}
+
+function tuners(): HTMLElement[] {
+  const levels = [0.1, 1, 10] as const;
+  const text = (v: number) => `${v} m/s`;
+  const choice = new StepChoice([text(0.1), text(1), text(10)]);
+  const level = held('the step all three share');
+  const syncLevel = () => level.set(text(levels[choice.level]));
+  choice.onChange(syncLevel);
+  syncLevel();
+  const axis = (label: string, mark: string, v: number): Line => {
+    const h = held('m/s');
+    const set = (x: number) => {
+      v = Number(x.toFixed(6)) + 0;
+      t.setValue(String(+v.toFixed(4) + 0));
+      h.set(v);
+    };
+    const t = new Tuner({
+      label, mark, choice, levels, levelText: text, title: `${label} delta-v, m/s`, inputClass: 'dv', inputMode: 'decimal',
+      nudge: (d) => set(v + d), zero: () => set(0), negate: () => set(-v),
+      commit: (s) => {
+        const x = s.trim() ? parseDecimal(s) : NaN;
+        if (!Number.isFinite(x)) return 'Not a number';
+        set(x);
+        return null;
+      },
+    });
+    set(v);
+    return { body: t.root, holds: h.root };
+  };
+  return [item({
+    name: 'Tuner and StepChoice', code: 'new Tuner({ … }), new StepChoice([ … ]) · src/app/tuner.ts',
+    use: 'Only for the three Δv rows of the Burn window, which share one step. Any other number is a NumberField.',
+    notes: ['The mark is the color the value has on the map.', '0 and ± show on hover and focus.', 'Alt: fine, Shift: coarse, for one click, key or drag.'],
+    lines: [{ body: group(choice.view()), holds: level.root }, axis('Prograde', GIZMO.prograde, 3120.5), axis('Normal', GIZMO.normal, 0), axis('Radial out', GIZMO.radial, -42)],
+  })];
+}
+
+function buttons(): HTMLElement[] {
+  const last = held('pressed last');
+  last.set('none');
+  const press = (text: string, cls = '', disabled = false) => {
+    const b = button(text, () => last.set(b.ariaLabel || text), cls);
+    b.disabled = disabled;
+    return b;
+  };
+  const cross = press('✕', 'icon');
+  cross.ariaLabel = cross.title = 'Remove';
+  const toggled = held('aria-pressed');
+  const toggle = button('Choose', () => sync(toggle.getAttribute('aria-pressed') !== 'true'));
+  const sync = (on: boolean) => {
+    toggle.setAttribute('aria-pressed', String(on));
+    toggled.set(String(on));
+  };
+  sync(true);
+  const second = button('Choose', () => second.setAttribute('aria-pressed', String(second.getAttribute('aria-pressed') !== 'true')));
+  second.ariaLabel = 'Choose, off at first';
+  second.setAttribute('aria-pressed', 'false');
+  const offOn = button('Choose', () => {});
+  offOn.setAttribute('aria-pressed', 'true');
+  offOn.disabled = true;
+  return [item({
+    name: 'Button', code: 'button(text, onClick, \'primary\') · src/app/dom.ts, .ui-btn',
+    use: 'Buttons are dark, and light when they are on. The bold one with a brighter edge does what the window is for; a part of a window has at most one.',
+    notes: ['aria-pressed: "true" is on, "false" is off. Light means on, never “press me”.', 'primary: the main action.', 'small: beside a field, in a table or a title bar.', 'icon: quiet, for a sign alone. Give it an aria-label and a title.'],
+    lines: [
+      { caption: 'Primary and normal', body: group(press('Insert burn', 'primary'), press('Refine')), holds: last.root },
+      { caption: 'Small', body: group(press('Small primary', 'primary small'), press('Small', 'small')) },
+      { caption: 'Icon', body: group(cross) },
+      { caption: 'On, off, and beside them a primary and a normal one', body: group(toggle, second, press('Insert burn', 'primary'), press('Refine')), holds: toggled.root },
+      { caption: 'Disabled', body: group(press('Insert burn', 'primary', true), press('Refine', '', true), offOn, press('✕', 'icon', true)) },
+    ],
+  })];
+}
+
+function choices(): HTMLElement[] {
+  const seg = held('');
+  const names = ['Auto', 'Show', 'Hide'];
+  const pick = (k: number) => {
+    btns.forEach((b, i) => b.setAttribute('aria-pressed', String(i === k)));
+    seg.set(names[k]);
+  };
+  const btns = names.map((textContent, k) => {
+    const b = el('button', { type: 'button', textContent });
+    b.onclick = () => pick(k);
+    return b;
+  });
+  pick(0);
+
+  const select = (cls: string, name: string) => {
+    const h = held('');
+    const s = el('select', { className: cls, ariaLabel: name }, ...options('Earth', 'Mars', 'Jupiter'));
+    s.onchange = () => h.set(s.selectedOptions[0].textContent!);
+    h.set('Earth');
+    return { s, h: h.root };
+  };
+  const plain = select('ui-input', 'Body'), quiet = select('ui-input quiet', 'Frame'), off = select('ui-input', 'Body, disabled');
+  off.s.disabled = true;
+
+  const check = (checked: boolean, name = '') => {
+    const h = held('');
+    const c = checkbox({ checked, ariaLabel: name || null });
+    c.onchange = () => h.set(String(c.checked));
+    h.set(String(checked));
+    return { c, h: h.root };
+  };
+  const nodes = check(true), axis = check(false), alone = check(true, 'Burn 1 enabled'), offs = [check(true), check(false)];
+  for (const o of offs) o.c.disabled = true;
+  return [
+    item({
+      name: 'Segmented choice', code: '.ui-seg, aria-pressed on the one that is on',
+      use: 'Two to four short choices, all in view. The one picked is light.',
+      lines: [{ body: group(el('div', { className: 'ui-seg', role: 'group', ariaLabel: 'Orbit line' }, ...btns)), holds: seg.root }],
+    }),
+    item({
+      name: 'Select', code: '<select class="ui-input">',
+      use: 'One of a longer list. For planets and moons fill it with fillBodySelect (dom.ts).',
+      notes: ['quiet: reads as text until the pointer or the focus is on it.'],
+      lines: [
+        { caption: 'Normal', body: plain.s, holds: plain.h },
+        { caption: 'Quiet', body: quiet.s, holds: quiet.h },
+        { caption: 'Disabled', body: off.s, holds: off.h },
+      ],
+    }),
+    item({
+      name: 'Checkbox', code: 'checkbox({ … }), checkRow(box, text) · src/app/dom.ts, .ui-check',
+      use: 'Something that is on or off. The only checkbox: no browser one.',
+      notes: ['checkRow: with its name beside it; a click on the name counts.', 'checkbox: alone, in a row of a list where a click on the row does something else. Give it an aria-label.'],
+      lines: [
+        { caption: 'With its name', body: checkRow(nodes.c, 'Mark ascending and descending nodes'), holds: nodes.h },
+        { body: checkRow(axis.c, 'Rotation axis'), holds: axis.h },
+        { caption: 'Alone in a row', body: group(alone.c, el('span', { textContent: 'Burn 1' })), holds: alone.h },
+        { caption: 'Disabled', body: group(checkRow(offs[0].c, 'On'), checkRow(offs[1].c, 'Off')) },
+      ],
+    }),
+  ];
+}
+
+function texts(): HTMLElement[] {
+  const input = (cls: string, name: string, value: string) => {
+    const h = held('');
+    const i = el('input', { type: 'text', className: cls, ariaLabel: name, value, spellcheck: false, autocomplete: 'off' });
+    i.oninput = () => h.set(i.value || 'empty');
+    h.set(value || 'empty');
+    return { i, h: h.root };
+  };
+  const plain = input('ui-input', 'Burn name', 'Mars departure'), quiet = input('ui-input quiet', 'Burn name, quiet', 'Mars departure'), bad = input('ui-input', 'Burn name, invalid', 'Mars departure'), off = input('ui-input', 'Burn name, disabled', 'Mars departure');
+  bad.i.ariaInvalid = 'true';
+  off.i.disabled = true;
+  const find = input('ui-input', 'Find a number', '');
+  find.i.type = 'search';
+  find.i.placeholder = 'Find a number';
+  const slider = el('input', { type: 'range', min: '0.05', max: '0.8', step: '0.05', value: '0.35', ariaLabel: 'Opacity' });
+  const at = held('');
+  slider.oninput = () => at.set(slider.value);
+  at.set(slider.value);
+  return [
+    item({
+      name: 'Text input', code: '<input class="ui-input">',
+      use: 'Names, links and searches. Not for a time or a number: those have fields of their own.',
+      lines: [
+        { caption: 'Normal', body: plain.i, holds: plain.h },
+        { caption: 'Search', body: find.i, holds: find.h },
+        { caption: 'Quiet', body: quiet.i, holds: quiet.h },
+        { caption: 'Invalid (aria-invalid)', body: bad.i, holds: bad.h },
+        { caption: 'Disabled', body: off.i, holds: off.h },
+      ],
+    }),
+    item({
+      name: 'Slider', code: '<input type="range"> in .frow · style.css',
+      use: 'How something looks, where the exact number does not matter. It has no ui- class yet.',
+      lines: [{ body: row('Opacity', slider), holds: at.root }],
+    }),
+  ];
+}
+
+function folds(): HTMLElement[] {
+  const open = (f: HTMLDetailsElement) => {
+    const h = held('open');
+    f.addEventListener('toggle', () => h.set(String(f.open)));
+    h.set(String(f.open));
+    return h.root;
+  };
+  const hint = (textContent: string) => el('div', { className: 'hint', textContent });
+  const inner = fold('A fold in a fold', hint('Set in a little from the one around it.'));
+  const kept = keptFold('controls-kept', 'Nodes and passes', false, hint('It is still open the next time the app is loaded.'), inner);
+  foldNote(kept, 'AN in 2 h 10 min');
+  const panel = section('Time cursor', 'controls-panel', hint('A whole panel, named after the panel.'));
+  setSummary(panel, 'T+1d 02:03:04');
+  const whole = panelFold('controls-panel', panel);
+  return [item({
+    name: 'Fold', code: 'keptFold(), panelFold() · src/app/folds.ts, fold(), foldNote(), setSummary() · src/app/dom.ts',
+    use: 'For what is needed now and then. Its line says in a few words what is in it.',
+    notes: ['keptFold: remembers being open, under its key.', 'panelFold: a whole panel, with setSummary for its note.', 'fold: forgets.'],
+    lines: [{ body: stack(kept), holds: open(kept) }, { body: stack(whole), holds: open(whole) }],
+  })];
+}
+
+function facts(): HTMLElement[] {
+  const shown = ([['Δv', '3,120.5 m/s'], ['Burn', '4 min 12 s'], ['Propellant left', '−120 kg']] as const).map(([name, value]) => {
+    const f = fact(name);
+    f.set(value);
+    return f.root;
+  });
+  shown[2].classList.add('warn');
+  const kv = (name: string, value: string, cls = '') => el('div', { className: `kv ${cls}` }, el('span', { textContent: name }), el('b', { textContent: value }));
+  const chip = (text: string, tone: string) => el('button', { type: 'button', className: `chip tone-${tone}`, textContent: text });
+  return [
+    item({
+      name: 'Facts', code: 'fact() · src/app/dom.ts, in a .ui-facts',
+      use: 'The few numbers that always show, three to a row. warn: something is wrong with it.',
+      lines: [{ body: el('div', { className: 'ui-facts' }, ...shown) }],
+    }),
+    item({
+      name: 'Value rows', code: '<div class="kv"><span>…</span><b>…</b></div> · style.css',
+      use: 'A longer list, a name and a value to a line. Numbers about the flight come from readouts.ts.',
+      lines: [{ body: el('div', {}, kv('Periapsis', '185 km'), kv('Apoapsis', '35,786 km'), kv('Inclination', '28.5°'), kv('Ascent', 'cannot reach orbit', 'bad')) }],
+    }),
+    item({
+      name: 'Badges', code: 'stageChip() · src/app/palette.ts, .chip.tone-* · style.css',
+      use: 'The stage that flies a burn, in its color and always with its name; and how the flight ends, in the status bar.',
+      lines: [
+        { caption: 'Stages', body: group(...[0, 1, 2, 3].map((i) => stageChip(i, false, `S${i + 1}`)), stageChip(4, true, 'SC')) },
+        { caption: 'Status', body: group(chip('Success', 'ok'), chip('Impact', 'fail'), chip('Replaying…', 'busy'), chip('Preview', 'info')) },
+      ],
+    }),
+    item({
+      name: 'Notes', code: '.hint, .notice, .error · style.css',
+      use: 'A line of explanation, something to know before going on, and what went wrong.',
+      lines: [
+        { body: el('div', { className: 'hint', textContent: 'Early is cheap but inaccurate; late is accurate but dear.' }) },
+        { body: el('div', { className: 'notice', textContent: 'This plan was made for an older version of the mission.' }) },
+        { body: el('div', { className: 'error', textContent: 'The burn begins before the one before it has ended.' }) },
+      ],
+    }),
+  ];
+}
+
+function overs(): HTMLElement[] {
+  const len = duration({ label: 'Length', name: 'Length, in a popover', precision: 'minute', part: 'day', ...mostLength }, 12.5 * DAY);
+  const box = el('div', { className: 'ui-pop cx-popped', role: 'dialog', ariaLabel: 'Example popover' }, len.f.root);
+  const opener = button('Flight length…', () => {
+    if (!closePopover(opener)) showPopover({ root: box, anchor: opener, opener });
+  });
+  const tipped = button('Rest the pointer here', () => {});
+  tipped.title = 'What it does, in a sentence, and its key if it has one';
+  const answer = held('the answer');
+  answer.set('none yet');
+  const asks = button('Discard plan…', async () => {
+    answer.set((await ask({ title: 'Discard the current plan?', text: 'Nothing is lost here: this is the example on the controls page.', action: 'Discard plan', opener: asks })) ? 'yes' : 'no');
+  });
+  const link = button('Share link…', () => void showShareLink('https://example.com/#plan', link));
+  return [
+    item({
+      name: 'Popover', code: 'showPopover(), closePopover() · src/app/popover.ts, .ui-pop',
+      use: 'A small box a button opens beside it. One at a time; Escape or a press elsewhere closes it.',
+      lines: [{ body: group(opener), holds: len.holds }],
+    }),
+    item({
+      name: 'Tooltip', code: 'title="…"',
+      use: 'The browser’s own. Never the only place something is said.',
+      lines: [{ body: group(tipped) }],
+    }),
+    item({
+      name: 'Question', code: 'await ask({ title, text, action }) · src/app/ask-dialog.ts',
+      use: 'Before something is lost. The button names what it does, never “OK”. No browser confirm or prompt anywhere.',
+      notes: ['showShareLink(): the same box with a link to copy.'],
+      lines: [{ body: group(asks, link), holds: answer.root }],
+    }),
+  ];
+}
+
+function windows(): HTMLElement[] {
+  const frame = el('iframe', { className: 'cx-frame', src: '?stage', title: 'Two windows and the toolbar' });
+  return [el('article', { className: 'cx-wide', ariaLabel: 'Window' },
+    about('Window', 'Every panel over the map. Drag the title bar; resize by the edges and the corner. Opacity, collapse and the grip show while the pointer is in it.',
+      'layout.addWindow(key, label, body, { size, fit, side, tools }) · src/app/layout.ts, and a button in src/app/tools.ts',
+      ['fit: as tall as what is in it.', 'side: worked in on the left, read on the right.', 'tools: controls of its own in the title bar.']),
+    frame)];
+}
+
+function variables(): HTMLElement[] {
+  const css = getComputedStyle(document.documentElement);
+  const entry = (name: string, use: string, sample: HTMLElement, value = css.getPropertyValue(name).trim()) =>
+    el('div', { className: 'cx-var' }, el('span', { className: 'cx-sample' }, sample), el('code', { textContent: name }), el('span', { textContent: `${use} ${value}` }));
+  const styled = (style: Partial<CSSStyleDeclaration>, text = '') => {
+    const i = el('i', { textContent: text });
+    Object.assign(i.style, { fontStyle: 'normal', ...style });
+    return i;
+  };
+  const fill = (name: string, use: string) => entry(name, use, styled({ background: `var(${name})` }));
+  const letters = (name: string, use: string) => entry(name, use, styled({ color: `var(${name})`, width: 'auto', height: 'auto' }, 'Aa'));
+  const part = (name: string, use: string, code: string, ...vars: HTMLElement[]) => el('article', { className: 'cx-wide', ariaLabel: name }, about(name, use, code), el('div', { className: 'cx-vars' }, ...vars));
+  const color = (name: string, value: string) => entry(name, '', styled({ background: value }), value);
+  const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
+  return [
+    part('Gray: windows and controls', 'Lighter is nearer or pressed. A window’s own opacity is the player’s.', ':root in src/app/window.css',
+      entry('--win-rgb', 'A window.', styled({ background: 'rgb(var(--win-rgb))' })), fill('--surface-1', 'A title bar, a row under the pointer.'), fill('--surface-2', 'A button.'), fill('--surface-3', 'The main button; a window that is open.'), fill('--on', 'On, or picked.'), fill('--on-text', 'Text on that.'), fill('--field', 'A box to type in.'),
+      entry('--edge', 'Borders.', styled({ border: '1px solid var(--edge)' })), entry('--edge-strong', 'The border of what is on or in hand.', styled({ border: '1px solid var(--edge-strong)' })),
+      letters('--text', 'Text and values.'), letters('--text-2', 'Labels, units, notes.')),
+    part('Size', 'Three spaces, three sizes of type.', ':root in src/app/window.css',
+      ...([['--sp-1', 'Within a group.'], ['--sp-2', 'Between controls.'], ['--sp-3', 'A window’s sides.']] as const).map(([n, u]) => entry(n, u, styled({ width: `var(${n})`, height: `var(${n})`, background: 'var(--text-2)', borderRadius: '0' }))),
+      ...([['--fs-small', 'Labels and notes.'], ['--fs-text', 'Text and controls.'], ['--fs-strong', 'The numbers that matter.']] as const).map(([n, u]) => entry(n, u, styled({ font: `var(${n}) system-ui, sans-serif`, width: 'auto', height: 'auto' }, 'Aa'))),
+      entry('--ctl-h', 'The height of a control.', styled({ width: '4px', height: 'var(--ctl-h)', background: 'var(--text-2)' })), entry('--radius', 'Corners.', styled({ width: '24px', height: '24px', border: '1px solid var(--text-2)' }))),
+    part('Color: the flight', 'Orbits, burns, warnings, plots and how it ends. Never a menu, a window or a button.', 'MAP, GIZMO, stageStyle() · src/app/palette.ts; --warn, --bad, --accent · src/app/style.css',
+      color('MAP.coastPast', hex(MAP.coastPast)), color('MAP.coast', hex(MAP.coast)), color('MAP.planned', hex(MAP.planned)), color('SPACECRAFT_COLOR', SPACECRAFT_COLOR), color('GIZMO.prograde', GIZMO.prograde), color('GIZMO.normal', GIZMO.normal), color('GIZMO.radial', GIZMO.radial),
+      fill('--warn', 'Look at this.'), fill('--bad', 'Wrong, or refused.'), fill('--accent', 'Done, or it worked.')),
+  ];
+}
+
+const SECTIONS: readonly { id: string; title: string; text: string; make(): HTMLElement[] }[] = [
+  { id: 'together', title: 'Side by side', text: 'A time, two numbers and a length, one under the other in the Launch window’s box.', make: together },
+  { id: 'time', title: 'Time', text: 'A point in time.', make: times },
+  { id: 'duration', title: 'Duration', text: 'A length of time.', make: durations },
+  { id: 'number', title: 'Number', text: 'A number with a unit.', make: numbers },
+  { id: 'tuner', title: 'Δv', text: 'The three parts of a burn.', make: tuners },
+  { id: 'buttons', title: 'Buttons', text: 'Something to press.', make: buttons },
+  { id: 'choices', title: 'Choices', text: 'One of a few, one of many, on or off.', make: choices },
+  { id: 'text', title: 'Text and slider', text: 'Words, and amounts by eye.', make: texts },
+  { id: 'folds', title: 'Folds', text: 'What can wait, behind one line.', make: folds },
+  { id: 'facts', title: 'Values and notes', text: 'What is shown and not set.', make: facts },
+  { id: 'over', title: 'Popovers and questions', text: 'What comes up over the rest.', make: overs },
+  { id: 'windows', title: 'Windows', text: 'What everything else stands in. Try these: they are the app’s own, on an empty ground.', make: windows },
+  { id: 'variables', title: 'Color and size', text: 'Color belongs to the flight; controls are gray. Use the variables, not values of your own.', make: variables },
+];
+
+export function showPage(root: HTMLElement): void {
+  root.append(
+    el('nav', { className: 'cx-nav', ariaLabel: 'Sections' }, ...SECTIONS.map(({ id, title }) => el('a', { href: `#${id}`, textContent: title }))),
+    el('main', {},
+      el('header', { className: 'cx-intro' }, el('h1', { textContent: 'Shared controls' }),
+        el('p', { textContent: 'The controls the app is built from, live. Use one of these before making a new one. On the right is the value each one holds. Nothing here touches your plan or settings.' })),
+      ...SECTIONS.map(({ id, title, text, make }) => el('section', { className: 'cx-section', id }, el('header', {}, el('h2', { textContent: title }), el('p', { textContent: text })), ...make()))));
+  // (What the address points at was not there yet when the page loaded.)
+  if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+}

@@ -1,5 +1,5 @@
 /** Small controls the planner's panes share: labeled fields, the closest-approach distance, the pass side, progress. */
-import { el } from './dom';
+import { button, el } from './dom';
 import { BODIES } from './physics';
 import type { MissionPlan } from './mission-layer';
 import { tidy } from './editor';
@@ -12,11 +12,7 @@ import { TimeField } from './time-field';
 import { PASS_SIDES } from './transfer';
 import { bodyRadius, distanceMode, onDistanceMode } from './units';
 
-export function button(text: string, onClick: () => void, cls = ''): HTMLButtonElement {
-  const b = el('button', { className: `ui-btn ${cls}`, textContent: text, type: 'button' });
-  b.onclick = onClick;
-  return b;
-}
+export { button, fold, foldNote } from './dom';
 
 export function field2(label: string, ctl: HTMLElement): HTMLElement {
   return el('label', { className: 'pl-field' }, el('span', { textContent: label }), ctl);
@@ -25,15 +21,6 @@ export function field2(label: string, ctl: HTMLElement): HTMLElement {
 /** One tab of the planner: a part that scrolls over a footer that always shows. */
 export function pane(cls: string, body: HTMLElement[], foot: HTMLElement[]): HTMLElement {
   return el('div', { className: cls }, el('div', { className: 'pl-scroll' }, ...body), el('div', { className: 'pl-foot' }, ...foot));
-}
-
-/** A part folded away behind its title; `foldNote` says in a few words what is in it. */
-export function fold(title: string, ...children: HTMLElement[]): HTMLDetailsElement {
-  return el('details', { className: 'ui-fold' }, el('summary', {}, title, el('span', { className: 'ui-fold-note' })), ...children);
-}
-
-export function foldNote(f: HTMLDetailsElement, text: string): void {
-  f.querySelector('.ui-fold-note')!.textContent = text;
 }
 
 /**
