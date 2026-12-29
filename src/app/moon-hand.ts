@@ -69,7 +69,7 @@ export class OptionList {
       this.root.dataset.first = String(first);
       this.rows = options.map((o, i) => {
         const b = el('button', { type: 'button', className: `pl-next-row${o.deadEnd ? ' dead' : ''}`, title: `${nameOf(o.body)} on ${fmtDay(o.t)}${o.deadEnd ? ': no pass can follow this one' : ''}`,
-          innerHTML: `<span class="pl-dot" style="background:${bodyColor(o.body)}"></span><span>${esc(nameOf(o.body))}</span><span>${fmtDay(o.t)}</span><span>${days(o.days)} d${o.resonance ? ` <small>${o.resonance.m}:${o.resonance.n}</small>` : ''}</span><span>${Math.round(o.altitude / 1e3).toLocaleString('en-US')}</span><span>${o.dv >= 0.05 ? o.dv.toFixed(1) : '·'}</span><span>${o.deadEnd ? 'dead end' : o.rest === null ? 'goal too far' : Math.round(o.dv + o.rest).toLocaleString('en-US')}</span>` });
+          innerHTML: `<span class="pl-next-moon" style="background:${bodyColor(o.body)}"></span><span>${esc(nameOf(o.body))}</span><span>${fmtDay(o.t)}</span><span>${days(o.days)} d${o.resonance ? ` <small>${o.resonance.m}:${o.resonance.n}</small>` : ''}</span><span>${Math.round(o.altitude / 1e3).toLocaleString('en-US')}</span><span>${o.dv >= 0.05 ? o.dv.toFixed(1) : '·'}</span><span>${o.deadEnd ? 'dead end' : o.rest === null ? 'goal too far' : Math.round(o.dv + o.rest).toLocaleString('en-US')}</span>` });
         b.onpointerenter = b.onfocus = () => this.aim(i);
         b.onclick = () => this.pick(i);
         return b;

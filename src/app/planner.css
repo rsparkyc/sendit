@@ -415,6 +415,6 @@ button.pl-tour-row[aria-expanded="true"] { background: var(--surface-2); }
 button.pl-next-row { cursor: pointer; }
 button.pl-next-row.aimed { background: var(--surface-2); }
 button.pl-next-row:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
-.pl-dot { width: 8px; height: 8px; border-radius: 50%; align-self: center; }
+.pl-next-moon { width: 8px; height: 8px; border-radius: 50%; align-self: center; }
 .pl-tour-wishes { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-1) var(--sp-2); }
 @container (max-height: 640px) { .pl-tour-close { height: 78px; } }
