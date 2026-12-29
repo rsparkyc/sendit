@@ -63,6 +63,8 @@ export interface MoonFlight {
   last: { body: string; t: number; rp: number; w: number; /** About a moon: the highest point of the orbit chosen, radius, m. */ ra?: number } | null;
   /** What the goal's burn there should take, m/s. */
   goalDv: number;
+  /** Not at the goal: the flight up to where it had come nearest to it. `orbit`: the one it is on then, radii, m. */
+  furthest: { plan: MissionPlan; rows: MoonFlightRow[]; orbit: { rp: number; ra: number } } | null;
   /** A chosen pass that could not be flown to (of capture.fixed), or -1. */
   stuck: number;
   /** How often the rest of the tour was looked for again. */
@@ -107,7 +109,7 @@ function aimFor(before: V3, after: V3, mu: number): V3 {
 
 export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBefore: StateBefore, show: (f: MoonFlight) => void = () => undefined, pause: () => Promise<void> = () => Promise.resolve()): Promise<MoonFlight> {
   const { system: s, capture: found, settings: o } = input;
-  const f: MoonFlight = { ok: false, why: '', plan: { ...input.plan, duration: Math.max(input.plan.duration, o.latest - input.plan.epoch) }, rows: [], last: null, goalDv: NaN, stuck: -1, searches: 0 };
+  const f: MoonFlight = { ok: false, why: '', plan: { ...input.plan, duration: Math.max(input.plan.duration, o.latest - input.plan.epoch) }, rows: [], last: null, goalDv: NaN, furthest: null, stuck: -1, searches: 0 };
   const fail = (why: string) => { f.why = why; return f; };
   if (input.plan.rtol > RTOL) return fail(`the plan is flown with a tolerance of ${input.plan.rtol}: moon passes need ${RTOL}, from the launch on`);
   const by = realCoaster(ephem, s);
@@ -171,7 +173,7 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
     return [dot(less(B, want), e1), dot(less(B, want), e2)];
   };
   const a = leastNorm(aimAt, [0, 0, 0], 20e3, [0.05, 0.05, 0.05], 20, 20);
-  if (!a || a.miss > 200e3) return fail('the closest approach could not be aimed as the capture wants it');
+  if (!a || a.miss > 200e3) return fail(`the flight comes in ${Math.round(norm([...aimAt([0, 0, 0]), 0]) / 1e6) * 1e3} km from where the capture wants it, too far to correct on the way: aim the arrival for a low pass of the planet first`);
   const aim = push(tb, [a.x[0], a.x[1], a.x[2]]);
   f.rows.push({ kind: 'aim', body: s.id, t: found.t, rp: found.rp, w: h0.w, before: null, out: null, after: null, burn: add(aim, 0) });
   show(f);
@@ -207,6 +209,7 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
 
   // The tour, from there: the legs as they were searched for; each is made exact when the ship comes to it.
   const goalRp = o.goal.kind === 'moon' ? o.goal.rp : null;
+  const goalMoon = o.goal.kind === 'moon' ? o.goal.moon : null;
   /** The hyperbola about a moon of a flight stopped short of it, and across the way in where it is aimed. */
   const passAt = (y: ArrayLike<number>, m: Moon, t: number) => {
     const read = (z: ArrayLike<number>, tz: number) => {
@@ -385,8 +388,9 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
     const kept = stop + 1 < found.fixed;
     const end = ((): End | null => {
       if (kept || (input.only && next)) return null;
+      if (input.only && m.id !== goalMoon) return { ...direct, goalDv: 0, last: null };
       const e = ender.end(at);
-      if (!e) return input.only ? { ...direct, goalDv: 0, last: null } : null;
+      if (!e) return null;
       if (goalRp !== null) {
         // (Any side does: the one it is on.)
         if (o.goal.kind !== 'moon') return null;
@@ -457,7 +461,7 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
       const planned = realLeg(ephem, s, at, next, by, o.highest);
       if (planned && (way.legs.length === 1 || Math.abs(planned.t1 - next.t1) < FITS)) consider(planned, way.legs.slice(1), after(way.legs, at));
       if (out.length && norm(out[0].x) - norm(way.kick) < DEAR) return { ways: out, end, why: none };
-    } else if (end) return { ways: [], end, why: none };
+    } else if (end || input.only) return { ways: [], end, why: `the orbit about ${m.id} cannot be reached from the last pass` };
     if (kept && next) {
       // The same moon at about the same time, another way.
       const m2 = s.moons[next.to];
@@ -495,6 +499,7 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
   /** Burns so far, and time and passes at their prices, at a pass at t, m/s. */
   const sofar = (t: number) => spent() + (o.price * (t - found.t)) / DAY + o.each * f.rows.length;
   let back = 0;
+  let nearest = Infinity;
   for (;;) {
     await pause();
     const { ways, end, why } = options(way, tried, best ? best.worth - sofar(way.t) : Infinity, trail.length);
@@ -518,6 +523,8 @@ export async function flyMoons(ephem: Ephemeris, input: MoonFlightInput, stateBe
       if (spare()) {
         show(f);
         const l = pick.leg;
+        const still = ender.value.at(l.orbit);
+        if (still < nearest) { nearest = still; f.furthest = { plan: f.plan, rows: f.rows.slice(), orbit: l.orbit }; }
         const long = l.t1 - l.t0;
         way = { to: l.to, t: l.t1, v: l.v1, tb: l.burn ? l.tBurn : l.t0 + Math.max(0.12 * long, Math.min(0.3 * long, 0.5 * DAY)), kick: kickOf(l), legs: pick.legs };
         continue;

@@ -66,7 +66,7 @@ export interface MoonAsk {
   effort?: 1 | 2 | 3;
   /** The first passes, as the player wants them; the search finds the rest. */
   stops?: MoonChoice[];
-  /** Only these passes, no more: the tour ends after the last of them. */
+  /** Only these passes, no more: the tour ends with the last of them, in orbit there when it is the goal's moon; else nothing is done for the goal. */
   only?: boolean;
 }
 
@@ -171,8 +171,13 @@ export interface MoonTotals {
 export interface MoonFlyAnswer {
   /** The goal is reached, in the scoring replay, and lasts (`lasts.ok`). */
   ok: boolean;
-  /** Why not, in plain words. */
+  /** In plain words: with how much to spare, or why it was not reached. */
   message: string;
+  /** The goal; or, when no tour got there, a captured orbit on the way (the plan is the one that got furthest); or not even that. */
+  reached: 'goal' | 'orbit' | 'nothing';
+  /** Which of the tours it is, 0 the one asked for, and what stopped the ones flown before it or beside it. */
+  tour: number;
+  failed: { tour: number; message: string; dv: number; days: number }[];
   /** The plan with all burns that worked. */
   plan: MissionPlan;
   stops: MoonStop[];
@@ -193,4 +198,4 @@ export interface MoonFlyAnswer {
 }
 
 /** Sent while `moon-fly` works: the stops so far. */
-export interface MoonProgress { stops: MoonStop[]; days: number; dv: number }
+export interface MoonProgress { stops: MoonStop[]; days: number; dv: number; /** Which tour, from 0, of how many it may try. */ tour: number; tours: number }
