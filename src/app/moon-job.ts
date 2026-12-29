@@ -24,6 +24,8 @@ const OVERTIME = 1.15;
 const KEPT = 0.9;
 /** What flying tours has taken, against dv, corrections and losses as the search has them: least and most. */
 const GROWTH = [1.1, 1.9] as const;
+/** A flight that took this many times what its tour should have (burns and corrections) is dear: one more tour is flown, and the cheaper of the two kept. */
+const DEAR = 1.5;
 /** Orbits tried where the one asked for does not last: their highest point, as a share of the altitude asked for. */
 const LOWER = [1, 0.7, 0.5, 0.35, 0.25, 0.15, 0.1];
 /** The next passes are looked for this long after one, s, and this many of them are told. */
@@ -305,19 +307,38 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
   type Flown = MoonFlyAnswer & { furthest: MoonFlight['furthest'] };
   type FlyJob = Extract<ToPlanner, { type: 'moon-fly' }>;
 
+  /** For a flight much dearer than its tour: by how much, and what most of it went into. */
+  const dearBy = (a: Flown, c: MoonCapture): string => {
+    const { totals: t } = a;
+    const had = c.dv + c.corrections;
+    if (t.all < DEAR * had) return '';
+    const ms = (x: number) => Math.round(x).toLocaleString('en-US');
+    const last = a.stops.reduce((q, z) => q + z.burns.filter((b) => b.kind === 'goal').length, 0);
+    const parts = [
+      { what: last > 1 ? `the last ${last} burns, which bring it clear of the moons, take` : 'the last burn takes', now: t.goal, then: c.tour.goalDv },
+      { what: 'corrections take', now: t.corrections, then: c.corrections },
+      { what: 'the capture takes', now: t.aim + t.capture, then: c.start.dv },
+    ].sort((p, q) => q.now - q.then - (p.now - p.then));
+    const [most] = parts;
+    return `. It takes ${ms(t.all)} m/s, where the search had ${ms(had)}: ${most.what} ${ms(most.now)}, not ${ms(most.then)}`;
+  };
+
   async function fly(m: FlyJob): Promise<void> {
     const t0 = host.now();
     const list = [m.capture, ...(m.others ?? [])];
     const failed: MoonFlyAnswer['failed'] = [];
     let far: { a: Flown; tour: number; still: number } | null = null;
-    const post = (a: Flown, tour: number) => { const { furthest: _, ...rest } = a; host.post({ type: 'moon-fly', id: m.id, ms: host.now() - t0, ...rest, tour, failed: failed.filter((q) => q.tour !== tour) }); };
+    const answer = (a: Flown, tour: number): MoonFlyAnswer => { const { furthest: _, ...rest } = a; return { ...rest, tour, failed: failed.filter((q) => q.tour !== tour) }; };
+    const post = (a: Flown, tour: number) => host.post({ type: 'moon-fly', id: m.id, ms: host.now() - t0, ...answer(a, tour) });
+    /** At the goal, but dear: kept unless the next one is cheaper. */
+    let kept: { a: Flown; tour: number } | null = null;
     // Those that begin like one that failed last: they tend to become the same flight.
     const queue = [...list.entries()];
     const begun = new Set<number>();
     while (queue.length && failed.length < (m.tries ?? 3)) {
       const i = Math.max(0, queue.findIndex(([, c]) => !begun.has(c.start.at.t)));
       const [[tour, capture]] = queue.splice(i, 1);
-      if (failed.length && host.now() - t0 > (m.minutes ?? 5) * 60e3) break;
+      if ((failed.length || kept) && host.now() - t0 > (m.minutes ?? 5) * 60e3) break;
       begun.add(capture.start.at.t);
       let a: Flown;
       try {
@@ -331,11 +352,22 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
       // (The last orbit itself is as low as it was asked for.)
       const why = a.ok && end ? low(m.ask, a.plan, end.t + (end.kind === 'goal' ? -1800 : 3600)) : null;
       if (why) a = { ...a, ok: false, reached: 'nothing', message: why };
-      if (a.ok) return post(a, tour);
+      if (a.ok) {
+        const why = dearBy(a, capture);
+        const now = { a: { ...a, message: `${a.message}${why}` }, tour };
+        if (kept) return a.totals.all < kept.a.totals.all ? post(now.a, tour) : post(kept.a, kept.tour);
+        // (One that begins like it would become the same flight.)
+        if (!why || !queue.some(([, c]) => !begun.has(c.start.at.t))) return post(now.a, tour);
+        kept = now;
+        host.post({ type: 'progress', id: m.id, done: 0, total: 1, label: 'a cheaper way', moons: { stops: a.stops, days: a.days, dv: a.totals.all, tour, tours: list.length, finished: answer(now.a, tour) } });
+        continue;
+      }
+      if (kept) break;
       failed.push({ tour, message: a.message, dv: a.totals.all, days: a.days });
       const still = a.furthest ? a.furthest.orbit.ra : Infinity;
       if (!far || still < far.still) far = { a, tour, still };
     }
+    if (kept) return post(kept.a, kept.tour);
     const { a, tour } = far!;
     post(a.furthest ? await partWay(m, list[tour], a) : a, tour);
   }

@@ -105,6 +105,35 @@ describe.skipIf(!engine)('a tour of moons picked by hand and flown', () => {
     }
   }, 120_000);
 
+  it('flies another tour when one takes much more than it should, shows the first meanwhile, and keeps the cheaper', async () => {
+    // (Two ways to begin, each to one pass. What they should take is set far too low, so they come out dear.)
+    const starts = [...new Map(first.options.filter((q) => !q.deadEnd).map((q) => [q.t, q])).values()].slice(0, 12);
+    const each: { q: MoonNext; all: number }[] = [];
+    for (const q of starts) {
+      await run.moonFly({ type: 'moon-fly', id: 20, plan, missionId: 'sandbox', ask: { ...read, only: true }, capture: q.tour.capture });
+      const f = answer('moon-fly');
+      if (f.ok) each.push({ q, all: f.totals.all });
+      if (each.length === 2) break;
+    }
+    expect(each).toHaveLength(2);
+    const [cheap, costly] = each.sort((a, b) => a.all - b.all);
+    const put = (c: MoonNext, dv: number) => ({ ...c.tour.capture, dv, corrections: 0 });
+    for (const [one, two] of [[costly, cheap], [cheap, costly]]) {
+      out.length = 0;
+      await run.moonFly({ type: 'moon-fly', id: 21, plan, missionId: 'sandbox', ask: { ...read, only: true }, capture: put(one.q, 100), others: [put(two.q, 100)] });
+      const f = answer('moon-fly');
+      const shown = out.flatMap((m) => (m.type === 'progress' && m.moons?.finished ? [m.moons.finished] : []));
+      expect(shown.map((q) => [q.tour, q.totals.all])).toEqual([[0, one.all]]);
+      expect([f.tour, f.totals.all]).toEqual([one === cheap ? 0 : 1, cheap.all]);
+      expect(f.message).toMatch(/It takes [\d,]+ m\/s, where the search had 100: /);
+    }
+    // One that takes what it should is the answer at once.
+    out.length = 0;
+    await run.moonFly({ type: 'moon-fly', id: 22, plan, missionId: 'sandbox', ask: { ...read, only: true }, capture: put(costly.q, costly.all), others: [put(cheap.q, cheap.all)] });
+    expect(answer('moon-fly')).toMatchObject({ tour: 0, totals: { all: costly.all } });
+    expect(answer('moon-fly').message).not.toMatch(/It takes/);
+  }, 120_000);
+
   it('just captures: past the first moon at a safe height, and up at the top, so that it lasts', async () => {
     await run.moonSearch({ type: 'moon-search', id: 8, plan, ask: { ...ask, goal: { kind: 'capture' } } });
     const { ask: from, tours } = answer('moon-search') as MoonSearchAnswer;

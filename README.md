@@ -883,7 +883,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     *Picking passes by hand* is `moon-choice.ts`: what can come after a pass, and why a chosen one is refused.
     *Flying* (`moon-flight.ts`) puts real burns in the plan, one correction between passes at most, each solved in the core through the next
     pass to the one after; where the tour cannot be followed it searches again from where the ship is. The last orbit is flown on for a year, and a flight that goes by the planet or a moon lower than its lowest safe altitude anywhere is not handed back as done (`orbit-lasts.ts`). A flight that is late may go on to 15 %
-    past the longest time, and one with no cheap way on spends what is left, but for 100 m/s. One that still does not get there gives way to the next tour. Where just a capture is asked for, a burn at the highest
+    past the longest time, and one with no cheap way on spends what is left, but for 100 m/s. One that still does not get there gives way to the next tour. One that gets there for over 1.5
+    times what was searched is shown (`finished` in the progress), another way to begin is flown, and the cheaper is the answer; if that is dear too, it says what most of it went into. Where just a capture is asked for, a burn at the highest
     point after the first moon lifts the orbit by as little as makes it last. The answer says what is left, and when no
     tour gets there, how far the best one came, and whether time, propellant or the geometry stopped it. The plan needs a tolerance of 1e-12 from launch: with a looser one the replay leaves the tour.
   - The tables (`chain-results.ts`) are filled from the same chain in the same frame. In a tab at least 980 px wide they
