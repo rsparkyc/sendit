@@ -101,7 +101,7 @@ export interface MoonStop {
   pass: MoonPass | null;
   /** The player's choice, not the search's. */
   chosen: boolean;
-  /** The burns made for this stop: on the way to it (`aim`, `correction`), at it (`capture`, `goal`). `planned`: what the search had for it. Index: in the plan's burns, null when only searched for. */
+  /** The burns made for this stop: on the way to it (`aim`, `correction`), at it (`capture`, `goal`). `planned`: what the search had for it. Index: in the plan's burns, null when only searched for. `t`: its ignition (searched for: when it is made, all at once). */
   burns: { kind: 'aim' | 'correction' | 'capture' | 'goal'; index: number | null; t: number; dv: number; planned: number }[];
 }
 
