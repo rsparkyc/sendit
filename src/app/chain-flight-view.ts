@@ -1,7 +1,7 @@
 /** What "Use this chain" did, leg by leg, for the Flyby chain tab. */
 import { orbitText } from './capture-orbit';
 import type { ChainFlight, ChainRow } from './chain-flight';
-import { shortText } from './chain-remedy';
+import { chainRemedies, needsOf, noneText, remedyButton, remedyTexts, shortText } from './chain-remedy';
 import { esc } from './dom';
 import { dvMagnitude, G0, nodesOf, separationsOf, stageCutoffMass } from './nodes';
 import { BODIES } from './physics';
@@ -22,6 +22,8 @@ export function chainTable(f: ChainFlight): string {
     else if (r.pass) said.push(r.burn ? `burn #${r.burn.index + 1} ${r.burn.dv.toFixed(1)} m/s` : 'no burn needed');
     if (r.finish) said.push(`burn #${r.finish.index + 1} by the next stage finishes the departure, ${r.finish.dv.toFixed(1)} m/s, ${Math.max(1, Math.round(r.finish.duration / 60))} min`);
     if (r.pass?.impact) said.push('<b class="bad">enters the atmosphere or impacts</b>');
+    if (r.capture && Math.abs(r.capture.higher) >= 1e3) said.push(`aimed ${Math.round(Math.abs(r.capture.higher) / 1e3).toLocaleString('en-US')} km ${r.capture.higher > 0 ? 'higher' : 'lower'} than the periapsis asked for, so that the orbit comes back to a safe height near it`);
+    if (r.capture?.pass != null) said.push(`closest approach with the burn <b>${esc(fromSurface(r.capture.pass, r.body))}</b>`);
     if (r.capture?.strays) said.push('<b class="bad">so large an orbit is soon pulled out of shape</b>: correct it at the apoapsis');
     return `${r.ok ? '' : '<b class="bad">failed</b>: '}${said.join('; ')}${r.error ? `${said.length ? ': ' : ''}${esc(convertText(r.error, r.body))}` : ''}`;
   };
@@ -55,10 +57,19 @@ export function chainOutcome(f: ChainFlight, choose: boolean, changed = false): 
       hit ? `It enters the atmosphere or impacts at ${name(hit.body)}.` : '', capture?.strays ? 'So large an orbit is soon pulled out of shape.' : '', kept);
   }
   const where = last.leg === 'capture' ? `the capture at ${at}` : `leg ${last.leg}, ${name(last.from)} → ${at}`;
-  if (!last.short) return say('pl-fail', `${where[0].toUpperCase()}${where.slice(1)}, failed.`, `${convertText(last.error ?? '', last.body).replace(/^./, (c) => c.toUpperCase()).replace(/\.*$/, '.')}`, kept);
-  // (What the flight took so far, if that is more; and what a small engine's long burns and the corrections add.)
-  const needs = { departure: Math.max(f.needs.departure, last.short.part === 'departure' ? last.short.needs : 0), after: Math.max(1.2 * f.needs.after + 50, last.short.part === 'after' ? last.short.needs - (last.short.finished?.dv ?? 0) : 0) };
-  return say('pl-fail pl-short', `Falls short at ${where}.`, shortText(f.plan, last.short, needs, choose), last.leg === 'capture' ? 'A looser orbit (a higher apoapsis) takes less.' : '', kept);
+  const remedies = chainRemedies(f, choose);
+  const needs = needsOf(f);
+  const past = last.leg === 'capture' && f.applied === f.legs;
+  // A button each, for what the player may want of it; nothing changes without a click (chain-editor.ts).
+  const offers = remedyTexts(remedies, needs, choose, past).map((t, i) => {
+    const r = remedies[i];
+    const button = !changed && (r.vehicle || r.preset || r.capture || (r.capture === null && !past)) ? ` <button type="button" class="ui-btn small" data-remedy="${i}">${esc(remedyButton(r))}</button>` : '';
+    return ` <div class="pl-remedy">${esc(t)}${button}</div>`;
+  }).join('');
+  const looser = last.low ? 'An orbit with a higher periapsis or a lower apoapsis stays clear of it.' : last.leg === 'capture' && !remedies.some((r) => r.capture !== undefined) ? 'A looser orbit (a higher apoapsis) takes less.' : '';
+  const box = (cls: string, head: string, ...rest: string[]) => `<div class="${cls} pl-outcome"><b>${esc(head)}</b> ${rest.filter(Boolean).map(esc).join(' ')}${offers} ${esc([looser, kept].filter(Boolean).join(' '))}</div>`;
+  if (!last.short) return box('pl-fail', `${where[0].toUpperCase()}${where.slice(1)}, failed.`, convertText(last.error ?? '', last.body).replace(/^./, (c) => c.toUpperCase()).replace(/\.*$/, '.'));
+  return box('pl-fail pl-short', `Falls short at ${where}.`, shortText(f.plan, last.short, needs), choose && !remedies.length ? noneText(needs) : '');
 }
 
 /** What else to know of the flight. */
