@@ -35,6 +35,7 @@ import { chainRemedies, type Remedy } from './chain-remedy';
 import { assetChunkRange, BODIES, type Ephemeris } from './physics';
 import {  } from './units';
 import { Canceled, PlannerClient } from './planner-client';
+import { RouteDates } from './route-dates';
 import { NumberField } from './number-field';
 import { button, dayField, field2, fold, foldNote, FlybyDistance, pane, PassSidePicker, Progress, Stale, type ChainSide } from './planner-widgets';
 import { CoursePane } from './course-ui';
@@ -56,7 +57,6 @@ import { ChainEditor, type ChainJob } from './chain-editor';
 import { MoonEditor, type ChainThere, type MoonHost, type MoonJob } from './moon-editor';
 import { stopOfBurn, type KeptTour } from './kept-tour';
 import { arrivalIn, finer, tourCenters, type FoundArrival } from './moon-view';
-import type { Route, RoutePlanet, RouteQuery } from './planning-layer';
 import { defaultInclination, launchOpportunities, type LaunchOpportunity } from './transfer';
 
 const DEG = 180 / Math.PI;
@@ -149,6 +149,8 @@ export class PlannerWindow {
   private readonly corrector: Corrector;
   readonly aim: AimTool;
   // Chain tab.
+  /** For ChainEditor: the searches behind Suggest routes, in workers of their own. */
+  readonly routeDates: RouteDates;
   private readonly chainUi: ChainEditor;
   /** The same tab about a planet, once its moons are what to go on with. */
   private readonly moonUi: MoonEditor;
@@ -161,6 +163,7 @@ export class PlannerWindow {
   constructor(private readonly store: Store<AppState>, private readonly editor: Editor, private readonly eph: Ephemeris, private readonly pool: ChunkPool, layout: Layout, /** Have the map show a burn just put in the plan. */ readonly showBurn: (i: number) => void) {
     this.newClient = () => new PlannerClient(eph, pool, (plan) => planningLevels(plan, bestEstimate(store.get())));
     this.client = this.newClient();
+    this.routeDates = new RouteDates(eph, pool);
     this.chainUi = new ChainEditor(this, eph);
     this.moonUi = new MoonEditor(this);
     this.corrector = new Corrector(store, editor, {
@@ -968,11 +971,6 @@ export class PlannerWindow {
   async runChain(job: ChainJob, [ta, tb]: [number, number], quiet: boolean): Promise<Extract<FromPlanner, { type: 'chain' }> | null> {
     if (quiet) return this.client.run({ type: 'chain', ...job }, ta, tb, () => undefined).catch((e: Error) => (e instanceof Canceled ? null : Promise.reject(e)));
     return this.job(() => this.client.run({ type: 'chain', ...job }, ta, tb, this.onProgress));
-  }
-
-  /** For ChainEditor: planet sequences worth a date search (null when canceled). It needs no planet positions: `t` is any date held. */
-  async findRoutes(job: { planets: RoutePlanet[]; query: RouteQuery }, t: number): Promise<Route[] | null> {
-    return this.client.run({ type: 'routes', ...job }, t, t, () => undefined).then((r) => r.routes, (e: Error) => (e instanceof Canceled ? null : Promise.reject(e)));
   }
 
   /** For ChainEditor: offer each flyby's turn toward the next body as a pass side in Refine and in the Burns window's Aim for a flyby. */
