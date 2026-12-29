@@ -250,8 +250,13 @@ export class MoonEditor {
   // -- Jobs ---------------------------------------------------------------------------
 
   private settings(): string {
+    return JSON.stringify([this.view.central, this.goal, this.longest, !!this.from]);
+  }
+
+  /** What was found is for the goal, the time and the arrival as they are now (an arrival read from the flight is off by some minutes). */
+  private current(): boolean {
     const s = this.start();
-    return JSON.stringify([this.view.central, this.goal, this.longest, s && Math.round(s.t / DAY), !!this.from]);
+    return !!this.answer && !!s && this.answer.settings === this.settings() && Math.abs(this.answer.r.ask.t - s.t) < DAY;
   }
 
   private ask(effort: 1 | 2 | 3): MoonAsk {
@@ -306,7 +311,7 @@ export class MoonEditor {
     return this.work('fly', async () => {
       const say = (state: string, html: string) => { this.out.dataset.state = state; this.out.innerHTML = html; };
       /** The tour is one the player has seen, from the arrival as it is flown. */
-      const before = !!this.from && this.answer?.settings === this.settings();
+      const before = !!this.from && this.current();
       if (!this.from) {
         const { chain } = this;
         if (!(await chain!.fly(this.out))) return;
@@ -317,7 +322,7 @@ export class MoonEditor {
       if (this.host.begun() && finer(given) !== given) {
         return say('failed', '<div class="pl-fail">This flight has begun, and passes of moons need it worked out more finely from the launch on. Rewind it to its start, then fly the tour.</div>');
       }
-      if (this.answer?.settings !== this.settings() && !(await this.look(this.answer?.effort ?? 1))) {
+      if (!this.current() && !(await this.look(this.answer?.effort ?? 1))) {
         return say('failed', this.answer?.r.message ? `<div class="pl-fail">${esc(this.sentence(this.answer.r.message))}</div>` : '');
       }
       const { r } = this.answer!;
@@ -385,7 +390,7 @@ export class MoonEditor {
     this.arrives.textContent = s ? `Arrives ${fmtDay(s.t)} at v∞ ${(s.vInf / 1e3).toFixed(2)} km/s, ${this.from ? 'as your plan flies' : 'by the chain’s dates (not flown yet)'}` : 'Nothing arrives there';
     const selected = this.selected !== null && this.selected < stops.length ? this.selected : null;
     this.map.update(view, { stops, selected, goal: this.goal });
-    const current = this.answer?.settings === this.settings();
+    const current = this.current();
     const busy = this.working !== null;
     this.findBtn.disabled = busy || !s;
     this.findBtn.textContent = this.answer && !current ? 'Find a tour again' : 'Find a tour';
