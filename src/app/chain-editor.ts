@@ -84,6 +84,7 @@ interface Host {
   useChain(chain: { central: string; seq: string[]; times: number[]; result: ChainResult; sides: number[]; capture: CaptureOrbit | null; finely: boolean }, out: HTMLElement): Promise<boolean>;
   /** Where the plan's flight comes to a body with moons worth a flyby. */
   arrival(): FoundArrival | null;
+  begun(): boolean;
   /** The tour of moons in the plan. */
   tour(): KeptTour | null;
   /** Go on there with its moons (moon-editor.ts). */
@@ -1786,7 +1787,7 @@ export class ChainEditor {
     this.using = true;
     this.useBtn.disabled = true;
     try {
-      return await this.host.useChain({ central: this.view.central, seq: this.stops.map((s) => s.id), times: r.times, result: r.result, sides: r.sides, capture: this.capture?.moons ? null : this.capture, finely: !!this.capture?.moons }, out);
+      return await this.host.useChain({ central: this.view.central, seq: this.stops.map((s) => s.id), times: r.times, result: r.result, sides: r.sides, capture: this.capture?.moons ? null : this.capture, finely: !!this.capture?.moons || (hasTour(this.lastId) && !this.host.begun()) }, out);
     } catch (e) {
       out.dataset.state = 'failed';
       out.innerHTML = `<div class="pl-fail">${esc((e as Error).message)}</div>`;

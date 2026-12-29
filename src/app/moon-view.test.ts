@@ -87,5 +87,5 @@ it('names every burn after its stop, and leaves the names before', () => {
   const b = (kind: 'aim' | 'correction' | 'capture' | 'goal', index: number) => ({ kind, index, t: 0, dv: 1, planned: 1 });
   const stops = [stop({ kind: 'capture', body: 'jupiter', burns: [b('aim', 1), b('capture', 2)] }), stop({ burns: [b('correction', 3)] }), stop({ kind: 'goal', body: 'jupiter', burns: [b('goal', 4)] })];
   expect(burnNames(stops, ['Departure'], 5)).toEqual(['Departure', 'Aim for Jupiter', 'Capture at Jupiter', 'To 1. Ganymede', 'Into orbit about Jupiter']);
-  expect(withCorrections({ dv: 100, stops })).toEqual({ dv: 106, corrections: 6 });
+  expect(withCorrections({ dv: 100, corrections: 6 })).toEqual({ dv: 106, corrections: 6 });
 });

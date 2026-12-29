@@ -198,7 +198,7 @@ export class MoonEditor {
         el('div', { className: 'hint', textContent: 'A pass of a moon turns the ship’s way past it. Passing ahead of the moon takes speed off the ship’s orbit about the planet, passing behind it adds some, and neither costs fuel. After a burn into a very long orbit, one pass after another makes the orbit smaller.' }),
         el('div', { className: 'hint', textContent: 'On the map every orbit about the planet is a point: how close it comes to the planet across, how far out it goes up. All orbits on one of a moon’s lines meet that moon at the same v∞, so a pass moves the ship along such a line, and where two moons’ lines cross it can change from one moon to the other.' }),
         el('div', { className: 'hint', textContent: 'By hand: each large dot on the map is a pass that can come next. Click one, then the next, and have the rest found whenever you like. How high a pass is follows from where the ship goes after it, so it is known once the next one is picked.' }),
-        el('div', { className: 'hint', textContent: 'Finding a tour takes up to half a minute; it takes the moons where they really are, and the ship on ellipses between them. Flying it takes two to six minutes: every pass is aimed and flown in the full simulation, and where a pass turns out not to lead on, another way or another tour is tried, so the list can change and get shorter. The last orbit is flown on for a year to see that it lasts. No burn goes exactly as planned: small corrections come on top as you fly.' })),
+        el('div', { className: 'hint', textContent: 'Finding a tour takes up to a minute; it takes the moons where they really are, and the ship on ellipses between them. Flying it takes two to six minutes: every pass is aimed and flown in the full simulation, and where a pass turns out not to lead on, another way or another tour is tried, so the list can change and get shorter. The last orbit is flown on for a year to see that it lasts. No burn goes exactly as planned: small corrections come on top as you fly.' })),
     ], [this.out, this.sum, el('div', { className: 'pl-row' }, this.flyBtn, this.restBtn, this.flyHandBtn, this.changeBtn, this.findBtn, this.widerBtn, this.handBtn)]);
     this.picker.append(this.pickerSaid, this.options.root);
     const body = this.root.firstElementChild!;
@@ -767,7 +767,7 @@ export class MoonEditor {
       const aboard = has === null ? '' : `, of the ${fmtDv(has)} the ship arrives with`;
       say(moved + (t ? `<div>${passesOf(t.stops)} picked, up to ${fmtDay(t.stops.at(-1)!.t)}.</div>` : ''));
       this.numbers.hidden = !this.numbers.innerHTML;
-      this.sum.innerHTML = this.working === 'find' ? 'Looking for the rest: up to half a minute…' : t ? `<b>${fmtDv(t.dv)}</b> in ${days(t.days)} for ${passesOf(t.stops)}${aboard}` : `By hand: no pass yet${aboard}`;
+      this.sum.innerHTML = this.working === 'find' ? 'Looking for the rest: up to a minute…' : t ? `<b>${fmtDv(t.dv)}</b> in ${days(t.days)} for ${passesOf(t.stops)}${aboard}` : `By hand: no pass yet${aboard}`;
       return;
     }
     this.numbers.hidden = false;
@@ -775,7 +775,7 @@ export class MoonEditor {
       const why = r?.message ?? '';
       const without = r?.alone ? ` With burns alone the same takes ${fmtDv(r.alone.dv)} ${r.alone.days < 0.5 ? 'at once' : `in ${days(r.alone.days)}`}.` : '';
       say(moved + (why ? `<div class="pl-fail">${esc(this.sentence(why))}${without} Allow more time, or choose another orbit.</div>` : `<div class="hint">Choose a goal, then Find a tour: how to get there with the least fuel by flying past ${esc(usefulMoons(this.view.system).map((m) => m.name).join(', '))}.${has === null ? '' : ` The ship arrives with ${fmtDv(has)}.`}</div>`));
-      this.sum.textContent = this.working === 'find' ? 'Looking for tours: up to half a minute…' : 'No tour yet';
+      this.sum.textContent = this.working === 'find' ? 'Looking for tours: up to a minute…' : 'No tour yet';
       return;
     }
     const need = withCorrections((flown && this.asFound) || tour);
@@ -820,7 +820,7 @@ export class MoonEditor {
       this.sum.innerHTML = `<b class="bad">${flown.reached === 'orbit' ? 'In orbit, but not the one asked for' : 'The goal was not reached'}</b>: ${fmtDv(dv)} in ${days(time)}, ${passesOf(flown.stops)} flown`;
       return;
     }
-    this.sum.innerHTML = this.working === 'find' ? 'Looking for tours: up to half a minute…' : `<b>${fmtDv(dv)}</b>${flown ? ` flown (${fmtDv(need.dv)} as searched for)` : ''} in ${days(time)}${left === null ? '' : left < 0 ? `, <b class="bad">${fmtDv(-left)} short</b>` : `, <b class="${scarce ? 'warnc' : ''}">${fmtDv(left)} left</b>`}${alone && saves > 0 ? `, ${fmtDv(saves)} less than with burns alone` : ''}`;
+    this.sum.innerHTML = this.working === 'find' ? 'Looking for tours: up to a minute…' : `<b>${fmtDv(dv)}</b>${flown ? ` flown (${fmtDv(need.dv)} as searched for)` : ''} in ${days(time)}${left === null ? '' : left < 0 ? `, <b class="bad">${fmtDv(-left)} short</b>` : `, <b class="${scarce ? 'warnc' : ''}">${fmtDv(left)} left</b>`}${alone && saves > 0 ? `, ${fmtDv(saves)} less than with burns alone` : ''}`;
   }
 
   private renderOthers(): void {

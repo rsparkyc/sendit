@@ -142,12 +142,8 @@ export function burnNames(stops: readonly MoonStop[], names: readonly string[], 
   return out;
 }
 
-/** What each pass takes to correct, m/s, as the search counts it (planning/moon-capture.ts `each`). */
-const EACH = 3;
-/** What a tour takes with its corrections, which only the flight shows, m/s. */
-export const withCorrections = (t: Pick<MoonTour, 'dv' | 'stops'>): { dv: number; corrections: number } => {
-  const corrections = EACH * t.stops.filter((z) => z.kind !== 'capture').length;
-  return { dv: t.dv + corrections, corrections };
+/** What a tour takes with the corrections it should need, m/s. */
+export const withCorrections = (t: Pick<MoonTour, 'dv' | 'corrections'>): { dv: number; corrections: number } => ({ dv: t.dv + t.corrections, corrections: t.corrections });
 };
 
 // -- The map ------------------------------------------------------------------------
