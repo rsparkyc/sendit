@@ -1082,8 +1082,8 @@ async function capture(m: Extract<ToPlanner, { type: 'capture' }>, answer: (m: E
   const R = BODY_DATA[bi].referenceRadius;
   const name = BODIES.find((b) => b.id === m.body)?.name ?? m.body;
   const mu = ephem.gm[bi];
-  const done = (o: Partial<Pick<Extract<FromPlanner, { type: 'capture' }>, 'plan' | 'index' | 'dv' | 'has' | 'duration' | 'orbit'>> & { ok: boolean; message: string }) =>
-    answer({ type: 'capture', id: m.id, plan: null, index: -1, dv: NaN, has: null, duration: NaN, orbit: null, ms: performance.now() - t0w, ...o });
+  const done = (o: Partial<Pick<Extract<FromPlanner, { type: 'capture' }>, 'plan' | 'index' | 'dv' | 'has' | 'duration' | 'orbit' | 'pass'>> & { ok: boolean; message: string }) =>
+    answer({ type: 'capture', id: m.id, plan: null, index: -1, dv: NaN, has: null, duration: NaN, orbit: null, pass: null, ms: performance.now() - t0w, ...o });
   const n = plan.burns.length;
   const free = n ? plan.burns[n - 1].start + plan.burns[n - 1].duration : simulationStartOffset(plan.start);
   const progress1 = (done: number, label: string) => { if (!quiet) progress(m.id, done, 3, label); };
@@ -1178,8 +1178,12 @@ async function capture(m: Extract<ToPlanner, { type: 'capture' }>, answer: (m: E
     const { burn } = nodesOf(node.plan)[node.index];
     const end = burn.start + burn.duration;
     const plan2 = { ...node.plan, duration: Math.max(plan.duration, end + 1.6 * period) };
-    const after = replay({ ...plan2, duration: end + turns * period }, m.missionId).events.filter((q) => q.body === m.body && q.t > plan.epoch + end + 1);
-    return { node, burn, plan2, apo: after.find((q) => q.kind === 'apoapsis'), per: after.find((q) => q.kind === 'periapsis' || q.kind === 'impact' || q.kind === 'atmosphere-entry'), crash: after.find((q) => q.kind === 'impact') };
+    const seen = replay({ ...plan2, duration: end + turns * period }, m.missionId).events.filter((q) => q.body === m.body && q.t > early.t);
+    const after = seen.filter((q) => q.t > plan.epoch + end + 1);
+    const apo = after.find((q) => q.kind === 'apoapsis');
+    // (A burn that ends before the closest approach has that one still ahead: the orbit's own periapsis comes after its apoapsis.)
+    const lows = seen.filter((q) => q.kind === 'periapsis' || q.kind === 'impact' || q.kind === 'atmosphere-entry');
+    return { node, burn, plan2, apo, pass: lows.find((q) => !(apo && q.t > apo.t)), per: lows.find((q) => apo ? q.t > apo.t : q.t > plan.epoch + end + 1), crash: after.find((q) => q.kind === 'impact') };
   };
   progress1(2, 'replaying the plan with the capture');
   await yieldNow();
@@ -1216,12 +1220,14 @@ async function capture(m: Extract<ToPlanner, { type: 'capture' }>, answer: (m: E
   const good = ways.filter((w) => w.off <= 0.005);
   const best = good.length ? good.reduce((p, q) => (Math.hypot(q.x[0], q.x[2]) < Math.hypot(p.x[0], p.x[2]) ? q : p)) : ways.reduce((p, q) => (q.off < p.off ? q : p));
   const f = flight(best.x, 1.6);
-  const { node, apo, per, crash, plan2: next } = f;
+  const { node, apo, per, pass, crash, plan2: next } = f;
   const b = nodesOf(node.plan)[node.index];
   // (No turn flown: then it is the orbit asked for as far as the burn goes.)
   const orbit = apo && per ? { periapsis: per.altitude, apoapsis: apo.altitude, flown: true } : { periapsis: m.periapsis, apoapsis: apo?.altitude ?? m.apoapsis, flown: false };
-  if (crash) return done({ ok: false, message: `after the burn the replay ends in ${name}` });
-  done({ ok: true, message: '', plan: next, index: node.index, dv: dvMagnitude(b.node.dv), duration: b.burn.duration, orbit });
+  // (The orbit then goes down to there: whoever asks can aim the arrival higher.)
+  if (pass && pass.kind !== 'periapsis') return done({ ok: false, orbit: { ...orbit, periapsis: pass.altitude, flown: true }, pass: pass.altitude, message: `the burn takes the ship down into ${pass.kind === 'impact' ? name : `the atmosphere of ${name}`}` });
+  if (crash) return done({ ok: false, orbit, pass: pass?.altitude ?? null, message: `after the burn the replay ends in ${name}` });
+  done({ ok: true, message: '', plan: next, index: node.index, dv: dvMagnitude(b.node.dv), duration: b.burn.duration, orbit, pass: pass?.altitude ?? null });
 }
 
 /** Pass side of each chain flyby toward the next body. */
