@@ -326,9 +326,20 @@ test('a time in the Burns list goes T+, countdown, UTC; the countdown is the lis
   expect(await seconds(0)).toBe(40);
   expect((await left()).x).toBeCloseTo(hours.x, 1);
   expect((await left()).width).toBeCloseTo(hours.width, 1);
+  // Played for 3 s of flight, by the flight's own clock (slow frames make it run behind real time; at 1x none is longer
+  // than a quarter second of flight, so it stops far from the ignition). In every frame looked at, the text is the clock's.
   await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ warpIndex: 0 }); w.togglePlay(); });
-  await expect.poll(() => seconds(0)).toBeLessThan(38);
-  await page.evaluate(() => (window as any).sendit.store.set({ paused: true }));
+  const played = await (await page.waitForFunction((ignition) => {
+    const w = window as any, left = ignition - w.sendit.now();
+    const seen: { text: string; left: number }[] = (w.countdownSeen ??= []);
+    seen.push({ text: document.querySelector('.node-row .nmet')!.textContent!, left });
+    if (left > 37) return null;
+    w.sendit.store.set({ paused: true });
+    return seen;
+  }, burns[0].start, { timeout: 120_000 })).jsonValue() as { text: string; left: number }[];
+  expect(played.filter((x) => x.text !== `in ${Math.floor(x.left)}s`)).toEqual([]);
+  expect(new Set(played.map((x) => x.text)).size, 'it ticked while playing').toBeGreaterThanOrEqual(3);
+  expect(await seconds(0)).toBeGreaterThan(35);
 
   // Closed or collapsed it stands still; opened again it is right.
   await win.locator('.fw-collapse').click();
