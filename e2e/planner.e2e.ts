@@ -1962,6 +1962,44 @@ async function marsJupiter(page: Page, days: string[], turn: number): Promise<Lo
   return pl;
 }
 
+test('flyby chain: the flybys’ table says what each does to the speed about the Sun, and fits', async ({ page }) => {
+  const pl = await marsJupiter(page, ['2027-12-04', '2028-06-12', '2029-02-20', '2031-02-20', '2031-05-22', '2033-08-28'], 180);
+  const rows = await pl.locator('.pl-flybys tr').evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.textContent!)));
+  console.log(`Flybys: ${rows.map((r) => r.join(', ')).join(' | ')}`);
+  const k = rows[0].indexOf('Speed vs Sun');
+  expect(k).toBeGreaterThan(0);
+  expect(rows[4][0]).toBe('5. Mars');
+  // About +1.0 km/s, though its v∞ is the same in and out; a tenth more or less for half a day.
+  const mars = Number(rows[4][k].replace(/[^\d]/g, ''));
+  expect(rows[4][k]).toMatch(/^\+/);
+  expect(Math.abs(mars - 1000)).toBeLessThan(300);
+  // As long as its texts get.
+  await pl.locator('.pl-flybys tr').nth(3).evaluate((tr) => {
+    const c = tr.children;
+    c[2].textContent = c[3].textContent = '123,456 km alt';
+    c[5].textContent = '−12,345 m/s';
+    c[6].innerHTML = '<b class="bad">below surface</b>';
+  });
+  for (const width of [460, 720, 900, 984, 1100, 1240, 1310, 1387, 1420]) {
+    await pl.evaluate((e, w) => { Object.assign(e.style, { left: '8px', top: '40px', width: `${w}px`, height: '865px' }); }, width);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const m = await pl.locator('.pl-chain-result').evaluate((r) => {
+      const tables = [...r.querySelectorAll('.pl-table')].map((t) => t.getBoundingClientRect());
+      const spill = [...r.querySelectorAll('.pl-flybys :is(td, th)')].filter((c) => {
+        const g = document.createRange();
+        g.selectNodeContents(c);
+        return g.getBoundingClientRect().right > c.getBoundingClientRect().right + 1;
+      }).map((c) => c.textContent);
+      const over = tables.some((a, i) => tables.some((b, j) => i < j && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
+      return { spill, over, wide: r.scrollWidth - r.clientWidth };
+    });
+    await pl.locator('.pl-flybys').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${SHOTS}/4l-flyby-speed-${width}.png` });
+    expect([m.spill, m.over, m.wide], `${width}`).toEqual([[], false, 0]);
+  }
+  expect(errors).toEqual([]);
+});
+
 test('flyby chain: Use this chain meets Mars when the leg on to Jupiter takes least', async ({ page }) => {
   test.setTimeout(600_000);
   const pl = await marsJupiter(page, ['2027-12-05', '2028-06-12', '2029-02-20', '2031-02-20', '2031-05-22', '2033-08-28'], 180);

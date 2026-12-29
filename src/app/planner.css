@@ -344,7 +344,9 @@
   /* The flybys next to the burns. */
   .beside .pl-result-body { grid-template-columns: max-content minmax(0, 1fr); }
   .beside .pl-result-body > :is(.pl-ends, .pl-legs, .ui-fold) { grid-column: 1 / -1; }
-  .beside .pl-result-body > .pl-flybys :is(th, td):not(:last-child) { padding-right: 7px; }
+  .beside .pl-result-body > .pl-flybys :is(th, td):not(:last-child) { padding-right: 5px; }
+  /* (Just room enough: what is long goes on two lines, not off the edge.) */
+  .beside .pl-chain-result > .pl-result-body > .pl-flybys.pl-table :is(th, td:not(:first-child)) { white-space: normal; }
 }
 @container (min-width: 1054px) {
   /* Room for the burns (some 500 px) next to the legs and the flybys: a long chain fits too. */

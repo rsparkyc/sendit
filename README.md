@@ -827,6 +827,10 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - A flyby has two numbers, under the same names in the burns table and the close-up: its *periapsis burn*
     (`periapsisDv`), which is what it costs, and the *v∞ change* this makes (`mismatch`), which is larger (Oberth effect)
     and is only shown. The table also has the v∞ at every stop.
+  - The flybys' table also has the speed each flyby gains or loses relative to the body the chain goes around (*Speed vs Sun*,
+    *Speed vs Jupiter*; `speedGain` in `chain-results.ts`): |v| at the start of the leg that leaves less |v| at the end of the leg
+    that arrives. An unpowered flyby has the same v∞ in and out, so this is what shows how much it helps. A periapsis burn's
+    effect is in it. It is only shown.
   - A flyby that is too low is charged for the burn at the lowest safe altitude (`flybyBurn` in `src/planning/flyby.ts`): deeper
     down the formula gives ever smaller burns, down to next to nothing inside the planet. The search also adds
     a steep penalty (`lowPenalty`) that no total shows, so that it ends on dates that can be flown where there are any.
