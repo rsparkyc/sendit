@@ -349,5 +349,44 @@
   .pl-strip { flex-basis: 160px; }
 }
 
+/* A tour of a planet's moons (moon-editor.ts): the same tab about that planet. */
+.pl-tour-offer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.pl-tour-offer[hidden] { display: none; }
+.pl-tour-head { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--sp-2); padding: var(--sp-1) var(--sp-3); font-size: var(--fs-small); color: var(--text-2); border-bottom: 1px solid var(--edge); }
+.pl-tour-head > b { font-size: var(--fs-text); font-weight: 600; color: var(--text); }
+.pl-moons .pl-strip.where { flex-basis: clamp(140px, min(48cqh, 100% - 170px), 420px); }
+.pl-moons.beside .pl-strip.where { flex-basis: clamp(200px, min(56cqh, 100% - 170px), 520px); }
+.pl-moons.beside .pl-where { contain: strict; flex: 1 1 0; width: auto; border-right: 1px solid var(--edge); }
+/* (Two lines, whatever they say.) */
+.pl-tour-text { min-height: calc(2 * 1.35 * var(--fs-small) + 6px); }
+.pl-tour-text > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-tour-result, .pl-tour-numbers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; line-height: 1.4; }
+.pl-moons.beside .pl-tour-result { flex: 0 0 340px; padding: var(--sp-2) var(--sp-3); overflow: hidden auto; scrollbar-width: thin; }
+.pl-tour-sums td { font-variant-numeric: tabular-nums; }
+.pl-tour-sums :is(th, td):not(:first-child) { text-align: right; padding-right: 0; padding-left: var(--sp-2); white-space: nowrap; }
+.pl-tour-sums .main { font-weight: 600; }
+.pl-tour-part { padding-left: var(--sp-3); color: var(--text-2); }
+.pl-tour-goal { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-1) var(--sp-2); max-width: 600px; }
+.pl-tour-goal > .pl-field { flex: 1 0 9rem; }
+.pl-tour-goal > .pl-field[hidden] { display: none; }
+.pl-moons [inert] { opacity: 0.5; }
+.pl-tour-others { display: grid; gap: var(--sp-1); max-width: 600px; }
+.pl-tour-others[hidden] { display: none; }
+/* One stop a line; the one looked at is open under its line. */
+.pl-tour { max-width: 600px; }
+.pl-tour[hidden] { display: none; }
+.pl-tour-row { width: 100%; display: grid; grid-template-columns: 1.4rem minmax(4.5rem, 1.4fr) 5.2rem 4.3rem minmax(5.4rem, 1.3fr) 3.7rem; gap: 0 var(--sp-1); align-items: baseline; padding: 3px 4px; text-align: left; font: var(--fs-text)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: none; border: 0; border-radius: var(--radius); }
+button.pl-tour-row { cursor: pointer; }
+button.pl-tour-row:hover { background: var(--surface-1); }
+button.pl-tour-row:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+button.pl-tour-row[aria-expanded="true"] { background: var(--surface-2); }
+.pl-tour-row > :nth-child(n + 4) { text-align: right; }
+.pl-tour-row > :first-child { color: var(--text-2); text-align: right; }
+.pl-tour-row.head { align-items: end; font-size: var(--fs-small); color: var(--text-2); }
+.pl-tour-stop + .pl-tour-stop { border-top: 1px solid var(--edge); }
+.pl-tour-detail { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); padding: var(--sp-1) var(--sp-1) var(--sp-2) 1.8rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.pl-tour-detail > .pl-pass-pic { flex: 0 0 170px; }
+.pl-tour-detail > :last-child { flex: 1 1 200px; }
+
 /* Correct course (course-ui.ts): a short form, not stretched across a wide window. */
 .pl-course .pl-scroll > * { max-width: 40rem; }

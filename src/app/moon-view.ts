@@ -127,7 +127,7 @@ export function burnNames(stops: readonly MoonStop[], names: readonly string[], 
   stops.forEach((z, k) => {
     for (const b of z.burns) {
       if (b.index === null || b.index >= count) continue;
-      out[b.index] = b.kind === 'aim' ? `Aim for ${nameOf(z.body)}` : b.kind === 'capture' ? `Capture at ${nameOf(z.body)}` : b.kind === 'goal' ? `Into orbit about ${nameOf(z.body)}` : `To ${k + 1}. ${nameOf(z.body)}`;
+      out[b.index] = b.kind === 'aim' ? `Aim for ${nameOf(z.body)}` : b.kind === 'capture' ? `Capture at ${nameOf(z.body)}` : b.kind === 'goal' ? `Into orbit about ${nameOf(z.body)}` : `To ${k}. ${nameOf(z.body)}`;
     }
   });
   return out;

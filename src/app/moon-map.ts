@@ -1,0 +1,191 @@
+/**
+ * The map of a tour of moons (moon-editor.ts): every orbit about the planet is a point, its closest across and its farthest up, with
+ * each moon's lines of equal v∞ (pass-map-view.ts draws those for this map and for "Where next?" of the Flyby chain tab alike).
+ * On it the orbits the tour goes through, joined in order and in the color of the moon that turned the ship; what the pass
+ * looked at could have done; and the goal. Pointing says what an orbit is, a click on one of the tour's looks at that pass.
+ */
+import { drawer } from './chain-views';
+import { el, esc } from './dom';
+import { bodyColor, labeler, type Box } from './flyby-view';
+import type { MoonGoalAsked, MoonStop } from './moon-types';
+import { orbitAfter, nameOf, tourLook, tourPass } from './moon-view';
+import { graph, graphSvg, isLarge, mapFrame, mapScale, meets, onLook, type Graph, type MapFrame } from './pass-map-view';
+import { orbitPeriod, type Orbit } from './planning-layer';
+import type { SystemView } from './system-view';
+import { bodyRadius } from './units';
+
+export interface TourOnMap {
+  stops: readonly MoonStop[];
+  /** The stop looked at (0: the capture); null: none. */
+  selected: number | null;
+  goal: MoonGoalAsked;
+}
+
+const DARK = '#0b0f18';
+const fx = (v: number) => v.toFixed(1);
+
+/** An orbit by its distances from the center: "0.79 × 9.2 million km"; `bare`: without the unit. */
+export function orbitSize(center: string, o: Orbit, bare = false): string {
+  const { unit } = tourLook(center);
+  const at = (r: number) => {
+    const v = r / unit.size;
+    return unit.digits === 2 ? (v < 9.95 ? v.toFixed(2) : v.toFixed(1)) : v < 99.5 && unit.digits ? v.toFixed(1) : Math.round(v).toLocaleString('en-US');
+  };
+  return `${at(o.rp)} × ${at(o.ra)}${bare ? '' : ` ${unit.unit}`}`;
+}
+
+/** The tour's orbits with the stop that leads to each, those that are on the map. */
+export function tourPoints(center: string, stops: readonly MoonStop[]): { i: number; o: Orbit }[] {
+  const look = tourLook(center);
+  return stops.flatMap((z, i) => {
+    const o = orbitAfter(center, z);
+    return o && onLook(o, look) ? [{ i, o }] : [];
+  });
+}
+
+/** What lies over the moons' lines. */
+export function tourSvg(view: SystemView, d: TourOnMap, f: MapFrame, at: Orbit | null, text: string, taken: readonly Box[]): string {
+  const { x, y } = mapScale(f);
+  const { central } = view;
+  const place = (o: Orbit): [number, number] => [x(o.rp), y(o.ra)];
+  const path = (pts: readonly Orbit[]) => pts.map((o, i) => `${i ? 'L' : 'M'}${place(o).map(fx).join()}`).join('');
+  const out = [`<svg class="pl-tour-map" viewBox="0 0 ${f.w} ${f.h}" width="${f.w}" height="${f.h}" role="img" aria-label="${esc(text)}" xmlns="http://www.w3.org/2000/svg">`];
+  out.push(`<clipPath id="pl-tour-clip"><rect x="${f.l}" y="${f.t}" width="${fx(f.r - f.l)}" height="${fx(f.b - f.t)}"/></clipPath><g clip-path="url(#pl-tour-clip)">`);
+  const { goal, stops, selected } = d;
+  const spots: Box[] = [...taken, { x: 0, y: 0, w: f.l, h: f.h }, { x: 0, y: f.b, w: f.w, h: f.h - f.b }];
+  if (goal.kind === 'planet') {
+    const ra = goal.apoapsis + bodyRadius(central);
+    if (ra > f.look.axes.y[0] && ra < f.look.axes.y[1]) out.push(`<path class="pl-goal" d="M${f.l},${fx(y(ra))}H${fx(Math.min(f.r, x(ra)))}" stroke="#fff" stroke-width="1.5" stroke-dasharray="2 4"/>`);
+  } else if (goal.kind === 'moon') {
+    const a = view.system.members.find((m) => m.id === goal.moon)?.a;
+    if (a) out.push(`<circle class="pl-goal" cx="${fx(x(a))}" cy="${fx(y(a))}" r="9" fill="none" stroke="#fff" stroke-width="1.5" stroke-dasharray="2 4"/>`);
+  }
+  // What the pass looked at can do, from the orbit it comes on.
+  const z = selected === null ? undefined : stops[selected];
+  const pass = z && z.kind !== 'capture' ? tourPass(view, z, orbitAfter(central, stops[selected! - 1])) : null;
+  if (z && pass) {
+    const col = bodyColor(z.body);
+    out.push(`<path class="pl-line" d="${path(pass.all)}" fill="none" stroke="${col}" stroke-width="1.5" stroke-dasharray="6 3"/>`);
+    out.push(`<path d="${path(pass.near)}" fill="none" stroke="${DARK}" stroke-width="8"/><path class="pl-reach" d="${path(pass.near)}" fill="none" stroke="${col}" stroke-width="5" stroke-opacity="0.75"/>`);
+  }
+  const points = tourPoints(central, stops);
+  points.forEach(({ i, o }, k) => {
+    const before = points[k - 1];
+    if (before) out.push(`<path class="pl-tour-way" d="${path([before.o, o])}" stroke="${DARK}" stroke-width="4"/><path d="${path([before.o, o])}" stroke="${bodyColor(stops[i].body)}" stroke-width="2"/>`);
+  });
+  out.push('</g>');
+  for (const { o } of points) { const [px, py] = place(o); spots.push({ x: px - 4, y: py - 4, w: 8, h: 8 }); }
+  const near = labeler(f.w, f.h, spots);
+  for (const { i, o } of points) {
+    if (i === selected) continue;
+    const [px, py] = place(o);
+    out.push(`<circle class="pl-tour-orbit" data-stop="${i}" cx="${fx(px)}" cy="${fx(py)}" r="${i ? 3.5 : 5}" fill="${i ? bodyColor(stops[i].body) : '#fff'}" stroke="${DARK}" stroke-width="1"/>`);
+  }
+  const last = points.at(-1);
+  for (const { i, o } of points) {
+    if (i === selected || !(i === 0 || i === last?.i || points.length < 12 || i % 5 === 0)) continue;
+    const text = i === 0 ? 'Capture' : String(i);
+    const spot = near(text, ...place(o), 1, 1);
+    if (spot) out.push(`<text x="${fx(spot[0])}" y="${fx(spot[1])}" class="lbl">${text}</text>`);
+  }
+  const own = points.find((p) => p.i === selected);
+  if (own) {
+    const [px, py] = place(own.o);
+    out.push(`<g class="pl-map-leg" data-stop="${own.i}"><circle cx="${fx(px)}" cy="${fx(py)}" r="9" fill="#1b2233" stroke="#fff" stroke-width="1.5"/><text x="${fx(px)}" y="${fx(py + 4)}" text-anchor="middle" class="lbl leg">${own.i || 'C'}</text></g>`);
+  }
+  if (at && onLook(at, f.look)) out.push(`<circle class="pl-here" cx="${fx(x(at.rp))}" cy="${fx(y(at.ra))}" r="12" fill="none" stroke="#ff7ac8" stroke-width="2"/>`);
+  out.push('</svg>');
+  return out.join('');
+}
+
+export class MoonMap {
+  private readonly lines = el('div', { className: 'pl-where-svg' });
+  private readonly svg = el('div', { className: 'pl-where-svg' });
+  private readonly pic = el('div', { className: 'pl-where-pic' }, this.lines, this.svg);
+  private readonly text = el('div', { className: 'pl-where-text pl-tour-text' });
+  readonly root = el('div', { className: 'pl-where pl-tour-where' }, this.pic, this.text);
+  private readonly paint = drawer(this.svg);
+  private view: SystemView | null = null;
+  private d: TourOnMap = { stops: [], selected: null, goal: { kind: 'capture' } };
+  private size = { w: 0, h: 0 };
+  private graph: { of: string; g: Graph } | null = null;
+  private drawn: { of: string; taken: Box[] } = { of: '', taken: [] };
+  /** What is pointed at: an orbit, of the tour (`stop`) or not. */
+  private at: { o: Orbit; stop: number | null } | null = null;
+
+  constructor(private readonly select: (stop: number) => void) {
+    new ResizeObserver(([e]) => {
+      this.size = { w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) };
+      this.draw();
+    }).observe(this.pic);
+    this.pic.addEventListener('pointermove', (e) => this.point(e));
+    this.pic.addEventListener('pointerleave', () => { this.at = null; this.pic.classList.remove('can'); this.draw(); });
+    this.pic.addEventListener('click', (e) => {
+      this.point(e);
+      if (this.at?.stop != null) this.select(this.at.stop);
+    });
+  }
+
+  update(view: SystemView, d: TourOnMap): void {
+    if (view !== this.view) this.graph = null;
+    this.view = view;
+    this.d = d;
+    this.draw();
+  }
+
+  private frame(): MapFrame {
+    return mapFrame(this.size.w, this.size.h, tourLook(this.view!.central));
+  }
+
+  private point(e: MouseEvent): void {
+    if (!this.view) return;
+    const box = this.pic.getBoundingClientRect();
+    const [px, py] = [e.clientX - box.left, e.clientY - box.top];
+    const { x, y, orbit } = mapScale(this.frame());
+    let best: { d: number; i: number; o: Orbit } | null = null;
+    for (const { i, o } of tourPoints(this.view.central, this.d.stops)) {
+      const d = Math.hypot(x(o.rp) - px, y(o.ra) - py);
+      if (d < (best?.d ?? 9)) best = { d, i, o };
+    }
+    const o = best?.o ?? orbit(px, py);
+    this.at = o && { o, stop: best?.i ?? null };
+    this.pic.classList.toggle('can', !!best);
+    this.draw();
+  }
+
+  private draw(): void {
+    const { w, h } = this.size;
+    const { view, d } = this;
+    if (!view || w < 80 || h < 60) return;
+    const f = this.frame();
+    const strong = new Set([...d.stops.map((z) => z.body), ...(d.stops.length ? [] : view.bodies.map((b) => b.id)), ...(d.goal.kind === 'moon' ? [d.goal.moon] : [])]);
+    const large = `${view.central} ${isLarge(f)}`;
+    if (this.graph?.of !== large) this.graph = { of: large, g: graph(view.bodies, view.mu, f) };
+    const of = [view.central, w, h, ...[...strong].sort()].join();
+    if (this.drawn.of !== of) {
+      const { svg, taken } = graphSvg(this.graph.g, f, strong);
+      this.lines.innerHTML = svg;
+      this.drawn = { of, taken };
+    }
+    this.paint(tourSvg(view, d, f, this.at?.o ?? null, `Orbits by their closest and farthest from ${view.about}, with each moon’s lines of equal v∞, and those of the tour`, this.drawn.taken));
+    const html = this.said().map((t, i) => `<div${i ? '' : ' class="pl-where-first"'}>${esc(t)}</div>`).join('');
+    if (this.text.innerHTML !== html) this.text.innerHTML = html;
+  }
+
+  /** Two lines, whatever they say. */
+  private said(): [string, string] {
+    const { view, d, at } = this;
+    if (!view) return ['', ''];
+    if (at) {
+      const met = meets(at.o, view.bodies, view.mu).map((m) => `${m.name} ${(m.w / 1e3).toFixed(1)}`);
+      const z = at.stop === null ? null : d.stops[at.stop];
+      return [
+        `${z ? `After ${at.stop ? `${at.stop}. ` : 'the capture at '}${nameOf(z.body)}: ` : ''}${orbitSize(view.central, at.o)}, period ${view.long(orbitPeriod(at.o, view.mu), true)}`,
+        met.length ? `v∞ ${met.join(', ')} km/s` : 'Meets no moon',
+      ];
+    }
+    if (!d.stops.length) return [`Every orbit about ${view.about} is a point`, 'Lines: orbits that meet a moon at the v∞ on them, km/s'];
+    const z = d.selected === null ? null : d.stops[d.selected];
+    return z && z.kind === 'pass' && z.vInf !== null ? [`Thick line: what one pass of ${nameOf(z.body)} can do, v∞ ${(z.vInf / 1e3).toFixed(2)} km/s`, 'Each dot is the orbit after a stop: click one'] : ['Each dot is the orbit after a stop: click one', 'White dashes: the goal'];
+  }
+}
