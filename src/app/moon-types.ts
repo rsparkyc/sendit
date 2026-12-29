@@ -110,6 +110,13 @@ export interface MoonTour {
   /** All burns as planned; what corrections should take on top of them, from tours flown (show the sum as what it takes); and the days from the arrival. */
   dv: number;
   corrections: number;
+  /** What this ship adds, where the plan was given: the aim on the way in, and what is lost in a capture burn as long as its engine needs. */
+  losses: number;
+  /**
+   * What flying it should take in all, from least to most: dv, corrections and losses, and as much more as tours flown have taken
+   * (moon-job.ts GROWTH). Show this rather than dv.
+   */
+  likely: [number, number];
   days: number;
   /** For `moon-fly` and `moon-next`, and MoonSearch.from. Hand it back as it is. */
   capture: MoonCapture;
@@ -155,6 +162,8 @@ export interface MoonSearchAnswer {
   tours: MoonTour[];
   /** The same goal with burns alone; null: not within the time. */
   alone: { dv: number; days: number } | null;
+  /** Where the time asked for is too short for the moons to help: how long it would take, days, and the burns then. `message` says it too. */
+  longer?: { days: number; dv: number };
   /** The player's choices that could not be kept. */
   refused: MoonRefusal[];
 }

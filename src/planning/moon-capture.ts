@@ -64,6 +64,9 @@ export interface MoonCaptureInput {
 /** What the search takes for `each`, m/s: with all of EACH it goes for slow tours, which then do not end in time. What is found is ordered with all of it. */
 export const SEARCHED = 3;
 
+/** Tours this much dearer than the best are not looked for, m/s. */
+const DEARER = 300;
+
 /** Widths of the tour search (TourSettings.beam) by effort. */
 export const EFFORTS = [15, 40, 100];
 
@@ -404,7 +407,7 @@ export function searchMoonCapture(ephem: Ephemeris, bodies: readonly BodyData[],
     for (const beam of EFFORTS.slice((input.above ?? 1) - 1, Math.max(1, input.effort ?? 1))) {
       for (const own of groups.values()) {
         const best = [...inTime, ...got].map(searched).sort((a, b) => a - b);
-        for (const { start, tour } of search(beam).run(own.map((i) => froms[i]), input.t, count, false, best[count - 1] ?? Infinity)) got.push(captureOf(paths[own[start]], tour));
+        for (const { start, tour } of search(beam).run(own.map((i) => froms[i]), input.t, count, false, Math.min(best[count - 1] ?? Infinity, (best[0] ?? Infinity) + DEARER))) got.push(captureOf(paths[own[start]], tour));
       }
     }
     return got;
@@ -418,5 +421,10 @@ export function searchMoonCapture(ephem: Ephemeris, bodies: readonly BodyData[],
   all.sort((a, b) => a.f - b.f);
   // (Searches of another width find some of the same.)
   const same = (a: MoonCapture, b: MoonCapture) => Math.abs(a.f - b.f) < 1e-6 && Math.abs(a.time - b.time) < 1;
-  return { system: s, found: all.filter((q, i) => !i || !same(q, all[i - 1])).slice(0, count), refused, alone };
+  // The best of each way to begin first, if not much dearer, then others: flown, tours that begin alike can become the same one, and are no way out for each other.
+  const own = all.filter((q, i) => !i || !same(q, all[i - 1]));
+  const seen = new Set<number>();
+  const heads = own.filter((q) => q.f < own[0].f + DEARER && !seen.has(q.start.at.t) && seen.add(q.start.at.t));
+  const list = [...heads, ...own.filter((q) => !heads.includes(q))].slice(0, count).sort((x, y) => x.f - y.f);
+  return { system: s, found: list, refused, alone };
 }
