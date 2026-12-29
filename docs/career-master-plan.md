@@ -280,6 +280,14 @@ Showing dose and ring crossings in the planner is useful without a career: #362.
 **Wanted, in outline:** each hazard you can discover also brings a way for a mission to fail. Which to model, and how,
 is open (Q13, Q29).
 
+**Wanted: a mix of predictability and chance.** Some damage builds up in a way you can plan for, such as radiation dose.
+Some is luck: crossing a ring, one encounter with a larger particle is enough to end the mission.
+
+**Proposed:** the odds themselves are predictable. They follow from the route (how dense the dust is, how long the craft
+is in it, how fast it meets the grains, how large the craft is), so the planner can show a chance of loss for each
+crossing. A steep crossing through a known gap is a small risk; an orbit in the ring plane is a large one. Before the
+ring is mapped, the planner can only say the risk is unknown.
+
 | Hazard | What could go wrong (Proposed) | What helps |
 | --- | --- | --- |
 | Radiation, built up over time | Electronics and solar cells weaken, then fail | Shielding, hardened parts, a higher periapsis |
@@ -292,7 +300,8 @@ is open (Q13, Q29).
 **Proposed:**
 
 - **Warn first.** A failure should follow from a risk the player could see, or was told is unknown.
-- **Weaken before breaking.** Less power, worse aim or a lost instrument makes a better story than a sudden end.
+- **Weaken before breaking, where damage builds up.** Less power, worse aim or a lost instrument makes a better story than
+  a sudden end. A chance hit is the exception: it can end a mission at once, so its odds are shown beforehand.
 - **A failure teaches.** Data sent before the loss counts, and knowing what killed the craft is knowledge too.
 - **Hazards never touch the scored missions.** Replays there must stay exact.
 
@@ -493,9 +502,9 @@ Each step should be fun, or at least tell us something, on its own.
 - **Q11. Reentry science before flying.** Trajectories already give entry speed, but nothing flies through
   the atmosphere. Is a simple computed reentry good enough at first?
 - **Q12. Comms, power and radiation.** None of these are modeled. How simple can each be and still matter?
-- **Q13. Failures.** Do parts fail at random, and does testing make them reliable, as in RP-1? For hazards such as
-  dose, a fixed limit is predictable and easy to plan for; chance is more realistic but can feel unfair. A mix is
-  possible: damage builds up predictably, and only what breaks first is chance.
+- **Q13. Failures.** Agreed for hazards: a mix of predictability and chance. Still open: do parts also fail at random, and
+  does testing make them reliable, as in RP-1? And does a rewind roll the dice again? Suggested: no. The luck is fixed
+  for each flight, so the same route meets the same grain, and only a different plan changes the outcome.
 - **Q29. Which hazards first?** Suggested: accumulated dose, since it needs only the trajectory and a belt model. How
   rough can the belt and dust models be and still give the right choices?
 - **Q23. Showing what is unknown.** The band must be honest without giving the answer away. For gravity, the typical
