@@ -17,4 +17,4 @@ export { aimMiss, flyable, flightTimes, searchChainDates, type DateSearch, type 
 export { findBody, minFlybyAltitude, parkingAltitude, type PlanningBody } from '../planning/bodies';
 export { memberOf, rootOf, systemOf, systemsOf, type Scale, type System, type SystemMember } from '../planning/system';
 export { propagate, setPropagator, type Propagator, type PlanningPropagateOptions } from '../planning/propagator';
-export { keplerPropagate } from '../planning/kepler';
+export { captureDv, keplerPropagate } from '../planning/kepler';

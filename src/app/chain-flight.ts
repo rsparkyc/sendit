@@ -11,7 +11,7 @@ import { findSite, geocentricLatitudeDeg, planAscent, simulationStartOffset, veh
 import { launchOf, missionById, siteRemoved, withLaunch, withLaunchRule } from './missions';
 import { addSeparation, dvMagnitude, firstStage, G0, nodesOf, stageAt, stageCutoffMass } from './nodes';
 import { BODIES, BODY_DATA } from './physics';
-import { systemOf, type ChainResult, type LegSpec } from './planning-layer';
+import { memberOf, systemOf, type ChainResult, type LegSpec } from './planning-layer';
 import type { FromPlanner, ToPlanner } from './protocol';
 import { DAY } from './time';
 import { stagePlan, stageRows } from './vehicle';
@@ -62,6 +62,9 @@ export interface Shortage {
   finished?: { dv: number; stage: number; has: number };
 }
 
+/** A capture, as it is known before the flight: the speed far away it comes with, m/s, the burn were it done at once, and the radius of the body's sphere of influence, m. */
+export interface CaptureNeed { body: string; vInf: number; orbit: CaptureOrbit; dv: number; soi: number }
+
 export interface ChainRow {
   leg: number | 'capture';
   from: string;
@@ -78,6 +81,8 @@ export interface ChainRow {
   finish?: ChainBurn & { duration: number };
   /** The part of the flight there is too little delta-v for: what it takes and what the stage that flies it has, m/s. */
   short?: Shortage;
+  /** There is propellant for the capture, but the engine takes too long over it. */
+  weak?: boolean;
   capture?: { duration: number; orbit: CaptureOrbit & { flown: boolean }; asked: CaptureOrbit; strays: boolean };
 }
 
@@ -92,8 +97,8 @@ export interface ChainFlight {
   /** The departure burn. */
   first: number | null;
   aims: readonly Aim[];
-  /** What the chain takes, m/s: its departure and the burns after it. */
-  needs: { departure: number; after: number };
+  /** What the chain takes, m/s: its departure and the burns after it; and the capture that is the last of those. */
+  needs: { departure: number; after: number; capture?: CaptureNeed };
   /** What is being worked out, while running. */
   doing: string;
 }
@@ -118,18 +123,23 @@ function dvLeft(plan: MissionPlan, i: number): number {
   return vehicleStages(plan)[x.stage].engines[0].isp * G0 * Math.log(x.m0 / stageCutoffMass(plan, i));
 }
 
+/** This part of a departure is not worth starting on a stage. */
+const NEXT_TO_NOTHING = 0.1;
+
 /**
  * The plan with the stage that is to fly a departure of `dv` on top: one that reached orbit with too little left for it is
- * dropped there, when a stage above it, short of the spacecraft, has enough (Ariane 5's core arrives nearly empty).
+ * dropped there, when a stage above it, short of the spacecraft, has enough (Ariane 5's core arrives nearly empty). So is
+ * one with next to nothing left under a spacecraft that has enough for all of it, with `after`: a first burn of a few
+ * seconds on the old stage is no help (Falcon 9 under the 23 t kick stage has some 100 m/s).
  */
-export function departureStage(plan: MissionPlan, dv: number): MissionPlan {
+export function departureStage(plan: MissionPlan, dv: number, after = 0): MissionPlan {
   const k = firstStage(plan);
   const stages = stagePlan(plan, planAscent(plan, BODY_DATA));
   const last = stages.length - 1;
   if (plan.separations?.length || plan.burns.length || k >= last || stages[k].dvLeft >= dv) return plan;
   let to = k + 1;
   while (to < last && stages[to].dvLeft < dv) to++;
-  if (to >= last) return plan;
+  if (to >= last && !(stages.slice(k, last).reduce((s, q) => s + q.dvLeft, 0) < NEXT_TO_NOTHING * dv && stages[last].dvLeft >= dv + after)) return plan;
   return dropTo(plan, k, to);
 }
 
@@ -162,7 +172,7 @@ export function finishing(plan: MissionPlan, k: number, dv: number, after: numbe
 
 /** departureStage; and where no one stage has enough, with the first on top of which that and the next have, together. */
 export function departurePlan(plan: MissionPlan, dv: number, after: number): MissionPlan {
-  const one = departureStage(plan, dv);
+  const one = departureStage(plan, dv, after);
   const k = firstStage(plan);
   const stages = stagePlan(plan, planAscent(plan, BODY_DATA));
   if (one !== plan || plan.separations?.length || plan.burns.length || stages[k].dvLeft >= dv) return one;
@@ -192,7 +202,12 @@ interface Way {
 export async function flyChain(chain: ChainToFly, start: MissionPlan, host: ChainHost, jobs: ChainJobs, show: (f: ChainFlight) => void): Promise<ChainFlight> {
   const f: ChainFlight = { state: 'running', rows: [], plan: start, applied: 0, legs: chain.seq.length - 1, first: null, aims: [], needs: { departure: chain.result.departureDv, after: chain.result.totalDv - chain.result.departureDv }, doing: '' };
   const { missionId } = host;
-  const { tick } = systemOf(BODY_DATA, chain.central);
+  const system = systemOf(BODY_DATA, chain.central);
+  const { tick } = system;
+  if (chain.capture) {
+    const body = chain.seq[chain.seq.length - 1];
+    f.needs.capture = { body, vInf: chain.result.arrivalVInf, orbit: chain.capture, dv: chain.result.arrivalDv, soi: memberOf(system, body)?.soi ?? Infinity };
+  }
   const tDep = chain.times[0];
   const end = (state: ChainFlight['state']) => { f.state = state; return f; };
   const doing = (what: string) => { f.doing = what; show(f); };
@@ -374,7 +389,7 @@ export async function flyChain(chain: ChainToFly, start: MissionPlan, host: Chai
   const next = c.plan ? host.within(c.plan) : null;
   const why = next ? host.refusal(next) : c.message;
   if (c.has !== null) return failed('capture', body, from, `${c.message}.`, { short: after(base, c.dv, c.has, stageAt(base, prev - base.epoch)) });
-  if (!next || !c.orbit || why) return failed('capture', body, from, `${why ?? 'no burn found'}.`);
+  if (!next || !c.orbit || why) return failed('capture', body, from, `${why ?? 'no burn found'}.`, c.plan || !Number.isFinite(c.duration) ? {} : { weak: true });
   f.plan = next;
   const strays = Math.abs(c.orbit.periapsis - orbit.periapsis) > flownTolerance(orbit.periapsis) || Math.abs(c.orbit.apoapsis - orbit.apoapsis) > 0.05 * orbit.apoapsis;
   f.rows.push({ leg: 'capture', from, body, ok: true, burn: { index: c.index, dv: c.dv, stage: nodesOf(next)[c.index].stage }, capture: { duration: c.duration, orbit: c.orbit, asked: orbit, strays } });

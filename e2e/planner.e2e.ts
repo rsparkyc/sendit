@@ -2008,6 +2008,8 @@ test('flyby chain: Use this chain shares a departure between the upper stage of 
   await page.evaluate((p) => (window as any).sendit.editor.replacePlan(p, null, []), before);
   await settled(page);
   await pl.locator('select[title="At the last stop"]').selectOption('ellipse');
+  await pl.locator('.pl-capture input').nth(1).fill('643000');
+  await pl.locator('.pl-capture input').nth(1).press('Enter');
   await plotsReady(pl);
   await pl.getByRole('button', { name: /^Use this chain/ }).click();
   await expect(out).toHaveAttribute('data-state', 'failed', { timeout: 300_000 });
@@ -2016,6 +2018,58 @@ test('flyby chain: Use this chain shares a departure between the upper stage of 
   await expect(out.locator('.pl-short')).toContainText(/Falls short at the capture at Jupiter\. The departure takes 5,9\d\d m\/s, shared by two stages.*the spacecraft 2,506 m\/s: 7,7\d\d m\/s together/);
   await out.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/8g-use-shared-short.png` });
+  expect(errors).toEqual([]);
+});
+
+/** The owner's case: the sandbox's 30 t spacecraft on Falcon 9, which burns out getting it to orbit, and a tight orbit about Jupiter. */
+test('flyby chain: a ship that cannot fly a chain is offered one that can, and a looser orbit; a click changes them, and it flies', async ({ page }) => {
+  test.setTimeout(600_000);
+  const pl = await marsJupiter(page, ['2027-12-05', '2028-06-12', '2029-02-20', '2031-02-20', '2031-05-22', '2033-08-27'], 177);
+  const craft = (wetMass: number, dryMass: number, thrust: number, isp: number) => page.evaluate((c) => (window as any).sendit.editor.setSpacecraft(c), { wetMass, dryMass, engines: [{ thrust, isp }] });
+  const mass = () => page.evaluate(() => (window as any).sendit.store.get().plan.spacecraft.wetMass);
+  const end = pl.locator('select[title="At the last stop"]');
+  const ap = pl.locator('.pl-capture input').nth(1);
+  const cost = pl.locator('.pl-capture-cost');
+  const out = pl.locator('.pl-apply-out');
+  const use = pl.getByRole('button', { name: /^Use this chain/ });
+  await expect(cost).toBeHidden();
+  await end.selectOption('ellipse');
+  // To begin with, an orbit that the small probe can get into.
+  await expect(ap).toHaveValue('3400000');
+  await expect(cost).toHaveText(/^Takes [89]\d\d m\/s; the ship has [12],\d{3} m\/s left for it$/);
+  await expect(cost).not.toHaveClass(/bad/);
+  await ap.fill('643000');
+  await ap.press('Enter');
+  await expect(cost).toHaveText(/^Takes 3,0\d\d m\/s; the ship has [12],\d{3} m\/s left for it$/);
+  await expect(cost).toHaveClass(/bad/);
+  await craft(30000, 12000, 200e3, 450);
+  await settled(page);
+  await expect(cost).toHaveText(/; the ship has nothing left for it$/);
+  await cost.scrollIntoViewIfNeeded();
+  expect(await cost.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+  await page.screenshot({ path: `${SHOTS}/8i-capture-cost.png` });
+  await expect(use).toBeEnabled({ timeout: 120_000 });
+  await use.click();
+  await expect(out).toHaveAttribute('data-state', 'failed', { timeout: 300_000 });
+  console.log(`30 t on Falcon 9: ${(await out.innerText()).replace(/\s*\n\s*/g, ' | ')}`);
+  await outcomeInView(page, [/^Falls short at leg 1, Earth → Venus\./, /burned out getting this spacecraft to orbit/, /To fly it, choose the spacecraft preset “Hydrolox kick stage” in the Vehicle window/, /Or choose the spacecraft preset “Interplanetary probe” and capture into 2,000 × [\d,]+ km alt/], '8i-use-offers');
+  // Nothing has changed yet; a click changes both, and leaves the flying to the player.
+  expect(await mass()).toBe(30000);
+  await expect(ap).toHaveValue('643000');
+  await out.getByRole('button', { name: 'Change ship and capture' }).click();
+  await expect(ap).toHaveValue('2000000');
+  await expect(out).toBeEmpty();
+  expect(await mass()).toBe(2000);
+  expect(await page.evaluate(() => (window as any).sendit.store.get().plan.burns.length)).toBe(0);
+  await expect(cost).not.toHaveClass(/bad/);
+  await settled(page);
+  await expect(use).toBeEnabled({ timeout: 120_000 });
+  await use.click();
+  await expect(out).toHaveAttribute('data-state', /done|failed|canceled/, { timeout: 300_000 });
+  console.log(`As offered: ${(await out.innerText()).replace(/\s*\n\s*/g, ' | ')}`);
+  await expect(out).toHaveAttribute('data-state', 'done');
+  await expect(out.locator('.pl-outcome')).toContainText(/^In orbit about Jupiter/);
+  await page.screenshot({ path: `${SHOTS}/8i-use-offered.png` });
   expect(errors).toEqual([]);
 });
 
