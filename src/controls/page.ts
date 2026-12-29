@@ -332,7 +332,7 @@ function buttons(): HTMLElement[] {
 
 function choices(): HTMLElement[] {
   const seg = held('');
-  const names = ['Auto', 'Show', 'Hide'];
+  const names = ['Fine', 'Medium', 'Coarse'];
   const pick = (k: number) => {
     btns.forEach((b, i) => b.setAttribute('aria-pressed', String(i === k)));
     seg.set(names[k]);
@@ -367,12 +367,12 @@ function choices(): HTMLElement[] {
     item({
       name: 'Segmented choice', code: '.ui-seg, aria-pressed on the one that is on',
       use: 'Two to four short choices, all in view. The one picked is light.',
-      lines: [{ body: group(el('div', { className: 'ui-seg', role: 'group', ariaLabel: 'Orbit line' }, ...btns)), holds: seg.root }],
+      lines: [{ body: group(el('div', { className: 'ui-seg', role: 'group', ariaLabel: 'Step size' }, ...btns)), holds: seg.root }],
     }),
     item({
       name: 'Select', code: '<select class="ui-input">',
       use: 'One of a longer list. For planets and moons fill it with fillBodySelect (dom.ts).',
-      notes: ['quiet: reads as text until the pointer or the focus is on it.'],
+      notes: ['quiet: reads as text until the pointer or the focus is on it. In a list, for what is left as it was: what was changed stands out.'],
       lines: [
         { caption: 'Normal', body: plain.s, holds: plain.h },
         { caption: 'Quiet', body: quiet.s, holds: quiet.h },

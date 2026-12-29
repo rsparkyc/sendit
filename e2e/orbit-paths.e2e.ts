@@ -4,7 +4,7 @@
  * and phone widths (Chromium).
  */
 import { expect, test, type Page } from './test';
-import { openWindow } from './windows';
+import { openWindow, unfold, windowOf } from './windows';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = process.env.ORBIT_PATH_SHOTS ?? 'test-results/orbit-paths';
@@ -66,3 +66,53 @@ for (const [label, w, h] of [['desktop', 1280, 800], ['phone', 360, 740]] as con
     }
   });
 }
+
+test('each body has a choice of Auto, Show and Hide: it does what it says, is kept over a reload, and works from the keyboard', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const ready = () => page.waitForFunction(() => { const s = (window as any).sendit?.store.get(); return s?.replay && s.replayStatus === 'idle' && s.loadingTarget === null; }, null, { timeout: 120_000 });
+  await page.goto(`${BASE}/`);
+  await ready();
+  const map = await openWindow(page, 'map');
+  await unfold(map, 'Orbit lines');
+  for (const part of ['Around the Sun', 'Around Earth']) await map.locator('summary', { hasText: part }).click();
+  const choice = (name: string) => windowOf(page, 'map').getByRole('combobox', { name: `${name}'s orbit line`, exact: true });
+  const state = (name: string) => windowOf(page, 'map').locator('.path-row', { has: page.getByRole('combobox', { name: `${name}'s orbit line`, exact: true }) }).locator('.path-state');
+  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('sendit.view.v1') ?? '{}').pathModes ?? {});
+  const drawn = (id: string) => page.evaluate((b) => { const w = (window as any).sendit; return (w.scene.paths[w.bodies.indexOf(b)].segs.length > 0) as boolean; }, id);
+  const summary = map.locator('details.path-lines > summary');
+
+  await expect(choice('Mars')).toHaveValue('auto');
+  await expect(state('Mars')).toHaveText('· hidden');
+  await expect(state('Moon')).toHaveText('· shown');
+  await expect.poll(() => drawn('mars')).toBe(false);
+  await expect.poll(() => drawn('moon')).toBe(true);
+  await choice('Mars').selectOption({ label: 'Show' });
+  await choice('Moon').selectOption({ label: 'Hide' });
+  const changed = async () => {
+    await expect(choice('Mars')).toHaveValue('show');
+    await expect(choice('Moon')).toHaveValue('hide');
+    await expect(choice('Venus')).toHaveValue('auto');
+    await expect(state('Mars')).toHaveText('');
+    await expect(summary).toContainText('2 set by hand');
+    await expect.poll(() => drawn('mars')).toBe(true);
+    await expect.poll(() => drawn('moon')).toBe(false);
+    expect(await kept()).toEqual({ mars: 'show', moon: 'hide' });
+  };
+  await changed();
+  await page.reload();
+  await ready();
+  await changed();
+
+  // Back to Auto, from the keyboard: nothing of it is kept.
+  await choice('Mars').focus();
+  await page.keyboard.type('Auto');
+  await expect(choice('Mars')).toHaveValue('auto');
+  await expect(state('Mars')).toHaveText('· hidden');
+  await expect.poll(() => drawn('mars')).toBe(false);
+  expect(await kept()).toEqual({ moon: 'hide' });
+  await choice('Mars').selectOption('show');
+  await map.getByRole('button', { name: 'All to Auto' }).click();
+  await expect(choice('Moon')).toHaveValue('auto');
+  await expect(summary).not.toContainText('set by hand');
+  expect(await kept()).toEqual({});
+});

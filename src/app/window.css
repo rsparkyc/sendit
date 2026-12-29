@@ -135,11 +135,11 @@
 .ui-seg > button + button { border-left: 1px solid var(--edge); }
 .ui-seg > button:hover { color: var(--text); background: var(--surface-1); }
 .ui-seg > button:focus-visible { outline-offset: -2px; }
-/* On, or the one picked: the same for a button, a segment, and a row that is one of a few. The weight stays, so nothing moves. */
-:is(.ui-btn, .btn, .ui-seg > button)[aria-pressed="true"], .pl-op.pl-op[aria-checked="true"] { color: var(--on-text); background: var(--on); border-color: transparent; }
-:is(.ui-btn, .btn, .ui-seg > button)[aria-pressed="true"]:enabled:hover, .pl-op.pl-op[aria-checked="true"]:enabled:hover { background: var(--on-hover); }
-:is(.ui-btn, .btn, .ui-seg > button)[aria-pressed="true"]:enabled:active, .pl-op.pl-op[aria-checked="true"]:enabled:active { background: var(--on-down); }
-:is(.ui-btn, .btn)[aria-pressed="true"]:focus-visible, .pl-op.pl-op[aria-checked="true"]:focus-visible { outline-offset: 2px; }
+/* On, or the one picked: the same for a button, a segment, a row that is one of a few, and a burn's button whose form is open. The weight stays, so nothing moves. */
+:is(.ui-btn, .btn, .ui-seg > button)[aria-pressed="true"], .pl-op.pl-op[aria-checked="true"], .burn-acts > .ui-btn[aria-expanded="true"] { color: var(--on-text); background: var(--on); border-color: transparent; }
+:is(.ui-btn, .btn, .ui-seg > button)[aria-pressed="true"]:enabled:hover, .pl-op.pl-op[aria-checked="true"]:enabled:hover, .burn-acts > .ui-btn[aria-expanded="true"]:enabled:hover { background: var(--on-hover); }
+:is(.ui-btn, .btn, .ui-seg > button)[aria-pressed="true"]:enabled:active, .pl-op.pl-op[aria-checked="true"]:enabled:active, .burn-acts > .ui-btn[aria-expanded="true"]:enabled:active { background: var(--on-down); }
+:is(.ui-btn, .btn)[aria-pressed="true"]:focus-visible, .pl-op.pl-op[aria-checked="true"]:focus-visible, .burn-acts > .ui-btn[aria-expanded="true"]:focus-visible { outline-offset: 2px; }
 .ui-seg > button[aria-pressed="true"]:focus-visible { outline-color: var(--on-text); }
 /* The one checkbox (dom.ts `checkbox`), and one with its text (`checkRow`). */
 input.ui-check { appearance: none; -webkit-appearance: none; position: relative; flex: none; box-sizing: border-box; width: 14px; height: 14px; min-height: 0; margin: 0; padding: 0; vertical-align: middle; background: var(--field); border: 1px solid var(--edge-strong); border-radius: 3px; cursor: pointer; }

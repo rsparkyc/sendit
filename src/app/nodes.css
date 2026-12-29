@@ -62,7 +62,6 @@
 .nodes .flown-lock { opacity: 0.8; }
 .burn-head > .ui-input[inert] { appearance: none; -webkit-appearance: none; }
 .burn-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
-.burn-acts > .ui-btn[aria-expanded="true"] { background: var(--surface-3); border-color: var(--edge-strong); }
 
 /* "Aim for a flyby…" (aim-tool.ts), opened under the actions. Its result boxes and progress bar are planner.css's. */
 .aim-tool { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); margin: 2px 0; padding: var(--sp-1) var(--sp-2) 0; background: var(--surface-1); border-radius: var(--radius); }
