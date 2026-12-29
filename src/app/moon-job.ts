@@ -358,8 +358,22 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
     const totals = () => totalsOf(plan, stops);
     const done = (a: Partial<MoonFlyAnswer> & { message: string }): Flown => ({ furthest: f.furthest, reached: a.ok ? 'goal' : 'nothing', tour, failed: [], ok: false, plan, stops, totals: totals(), days: stops.length ? (stops[stops.length - 1].t - ask.t) / DAY : 0, orbit: null, instead: null, lasts: null, crosses: [], hits: null, refused: f.stuck < 0 ? [] : [{ stop: f.stuck, why: 'out-of-reach' }], ...a, message: a.ok ? `${spare(totals().left)}${after((a.days ?? NaN) - ask.longest)}` : a.message });
     if (!f.ok) return done({ message: f.why });
+    /** No last burn: the orbit after the last pass is what there is, whether or not it lasts. */
+    const asIs = (): Flown => {
+      const end = f.rows[f.rows.length - 1];
+      const free = plan.burns[plan.burns.length - 1];
+      let on: { rp: number; ra: number } | null = null;
+      try {
+        const z = host.stateBefore(plan, plan.burns.length, Math.max(end.t - plan.epoch + DAY, free.start + free.duration + 60));
+        const q = about(z.y, z.t, s.central);
+        on = conicOf(s, q.r, q.v);
+      } catch { /* (Into something within the day: `lasts` says into what.) */ }
+      const lasts = lasting(s, s.id, plan, Math.max(end.t - plan.epoch + DAY, free.start + free.duration + 60));
+      const a = done({ ok: true, orbit: on && alt(s.id, on), lasts, hits: lasts.hits, crosses: lasts.crosses, message: '' });
+      return lasts.hits === null ? a : { ...a, message: `${a.message}. Left as it is, the ship runs into ${name(lasts.hits)} after ${lasts.days.toFixed(0)} days` };
+    };
     // (Nothing to do after the last pass.)
-    if (!f.last) return done({ ok: true, message: '' });
+    if (!f.last) return asIs();
     const { last } = f;
     const R = radius(last.body);
 
@@ -421,7 +435,7 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
         if (lasts.ok) return done({ ok: true, plan: { ...plan, duration: Math.max(plan.duration, peri - plan.epoch + LASTING * DAY) }, stops, totals: totals(), days: (peri - ask.t) / DAY, orbit: { periapsis: asked.periapsis, apoapsis: ra - R }, lasts, crosses: lasts.crosses, message: '' });
         asked = { ...asked, apoapsis: 0.99 * (ra - R) };
       }
-    } else return done({ ok: true, message: '' });
+    } else return asIs();
 
     let message = '';
     // (About a planet, on an orbit that crosses its moons', another size is another date with them.)

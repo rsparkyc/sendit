@@ -79,7 +79,11 @@ describe.skipIf(!engine)('a tour of moons picked by hand and flown', () => {
     await run.moonFly({ type: 'moon-fly', id: 5, plan, missionId: 'sandbox', ask: { ...read, only: true }, capture: second.tour.capture });
     const f = answer('moon-fly');
     expect({ ok: f.ok, reached: f.reached, refused: f.refused, message: f.message }).toMatchObject({ ok: true, reached: 'goal', refused: [] });
-    expect(f.message).toMatch(/m\/s is left$/);
+    expect(f.message).toMatch(/m\/s is left/);
+    // No last burn: where that leaves the ship is told all the same.
+    expect(f.orbit!.apoapsis).toBeGreaterThan(f.orbit!.periapsis);
+    expect(f.lasts!.ok).toBe(f.hits === null);
+    expect(f.message.includes('runs into')).toBe(f.hits !== null);
     expect(f.stops.map((z) => z.body)).toEqual(['jupiter', pick.body, second.body]);
     expect(f.stops.slice(1).every((z) => z.chosen)).toBe(true);
     expect(out.some((m) => m.type === 'progress' && m.moons)).toBe(true);
