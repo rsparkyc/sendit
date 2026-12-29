@@ -1,7 +1,7 @@
 // Capture at a planet by flybys of its moons (moon-editor.ts, #310): picked by hand from the map and the list, taken back, kept over
 // a reload, flown into the plan as one line of burns, undone. The flight that arrives is a saved one (Earth, Venus, Earth, Earth, Jupiter).
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 
 const BASE = 'http://localhost:4173';
 const PLAN = JSON.parse(readFileSync(new URL('./fixtures/jupiter-arrival.json', import.meta.url), 'utf8')) as unknown;
