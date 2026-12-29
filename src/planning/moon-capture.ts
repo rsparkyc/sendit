@@ -34,7 +34,7 @@ export interface MoonCaptureInput {
   t: number;
   vInf: Vec3;
   goal: MoonGoal;
-  /** Radius of the closest approach, m. Default: the lowest safe one. */
+  /** Radius of the closest approach, m. Default: the lowest from which the ship comes back no lower than is safe: the tide of what the planet goes round can take some off. */
   rp?: number;
   /** Longest time from the arrival to the goal, s. */
   longest: number;
@@ -48,7 +48,7 @@ export interface MoonCaptureInput {
   effort?: number;
   /** Leave out what narrower ones find, as it is in `known` already: from this effort on. */
   above?: number;
-  /** The first passes as chosen (moon-choice.ts), or a tour to go on from as it is; `only`: end with them. */
+  /** The first passes as chosen (moon-choice.ts), or a tour to go on from as it is; `only`: end with them, in orbit about the last one's moon when that is the goal. */
   choices?: readonly PassChoice[];
   from?: MoonCapture;
   only?: boolean;
@@ -60,8 +60,9 @@ export interface MoonCaptureInput {
 export const EFFORTS = [15, 40, 100];
 
 export interface CaptureStart {
-  /** The burn at the planet, m/s, the apoapsis it gives, m, and the plane of the approach (unit normal). */
+  /** The burn at the planet, m/s, the radius it is at and the apoapsis it gives, m, and the plane of the approach (unit normal). */
   dv: number;
+  rp: number;
   ra: number;
   normal: Vec3;
   /** The orbit the ship comes back on, and the moon it meets then. */
@@ -156,11 +157,10 @@ const TRIED = 36;
 export function captures(ephem: Ephemeris, s: MoonSystem, input: MoonCaptureInput, value: GoalValue, by: Coaster): CaptureStart[] {
   const { t, vInf } = input;
   const price = input.price ?? value.price;
-  const rp = input.rp ?? s.rMin;
   const S = unit(vInf);
   const highest = value.highest;
   const V = norm(vInf);
-  const v0 = Math.sqrt(V * V + (2 * s.mu) / rp + deeper(s, rp));
+  const burn = (rp: number, ra: number) => Math.sqrt(V * V + (2 * s.mu) / rp + deeper(s, rp)) - captureSpeed(s, rp, ra);
   const sinD = dot(S, s.z);
   const h0 = unit([0, 1, 2].map((k) => s.z[k] - S[k] * sinD) as Vec3);
   const k0 = cross(S, h0);
@@ -169,7 +169,7 @@ export function captures(ephem: Ephemeris, s: MoonSystem, input: MoonCaptureInpu
    * The flight from the burn into an orbit up to ra, in the plane th, for dt. The last stretch, `short`, is an ellipse: the moon
    * it goes to must not pull yet, as its pass is a turn of its own.
    */
-  const flight = (ra: number, th: number, dt: number, short: number) => {
+  const flight = (rp: number, ra: number, th: number, dt: number, short: number) => {
     const p = periapsisState(s, vInf, normalAt(th), rp);
     const q = by(p.r, scale(p.dir, captureSpeed(s, rp, ra)), t, dt - short, 0);
     return q && coast(s, q.r, q.v, t + dt - short, short);
@@ -178,16 +178,18 @@ export function captures(ephem: Ephemeris, s: MoonSystem, input: MoonCaptureInpu
   const shortOf = (m: MoonSystem['moons'][number]) => (10 * m.soi) / Math.sqrt((2 * s.mu) / m.a);
   const outer = Math.max(...s.moons.map((m) => m.a));
   const lowest = Math.min(0.5 * highest, 1.6 * outer);
-  const span = 1.3 * (TWO_PI * Math.sqrt(((rp + highest) / 2) ** 3 / s.mu));
-  type Row = { ra: number; th: number; dt: number; d: number; worth: number };
-  const tries: { moon: number; ra: number; th: number; dt: number; f: number }[] = [];
+  const span = 1.3 * (TWO_PI * Math.sqrt(((s.rMin + highest) / 2) ** 3 / s.mu));
+  type Row = { rp: number; ra: number; th: number; dt: number; d: number; worth: number };
+  const tries: { moon: number; rp: number; ra: number; th: number; dt: number; f: number }[] = [];
   s.moons.forEach((m, j) => {
+    let rp = input.rp ?? s.rMin;
     if (!(rp < m.a)) return;
     const path = new MoonPath(ephem, s, m, t, t + span);
     let was: Row | null = null;
     for (let i = 0; i < SIZES; i++) {
       const ra = lowest * (highest / lowest) ** (i / (SIZES - 1));
       const row = ((): Row | null => {
+        // (As high as the size before needed it: it takes more the larger the orbit.)
         const a = (rp + ra) / 2;
         const P = periodOf(s.mu, rp, ra);
         const ecc = (ra - rp) / (ra + rp);
@@ -195,8 +197,13 @@ export function captures(ephem: Ephemeris, s: MoonSystem, input: MoonCaptureInpu
         let dt = P * (1 - (E - ecc * Math.sin(E)) / TWO_PI);
         // The plane in which the moon's orbit is crossed just there: from the angle, along the way, between the way in and the crossing.
         const back = (th: number) => {
-          const q = flight(ra, th, dt, shortOf(m));
-          const c = q && conicOf(s, q.r, q.v);
+          let q = flight(rp, ra, th, dt, shortOf(m));
+          let c = q && conicOf(s, q.r, q.v);
+          for (let k = 0; input.rp === undefined && k < 4 && c && c.rp < s.rMin && rp < 0.5 * m.a; k++) {
+            rp += 1.1 * (s.rMin - c.rp) + 1e-3 * s.rMin;
+            q = flight(rp, ra, th, dt, shortOf(m));
+            c = q && conicOf(s, q.r, q.v);
+          }
           if (!q || !c || !(c.rp >= s.rMin) || !(c.rp < m.a && c.ra > m.a)) return null;
           // On to the moon's distance, on the way in.
           const nu = -Math.acos(Math.max(-1, Math.min(1, ((c.a * (1 - c.e * c.e)) / m.a - 1) / c.e)));
@@ -216,7 +223,7 @@ export function captures(ephem: Ephemeris, s: MoonSystem, input: MoonCaptureInpu
         }
         if (!g) return null;
         const lon = Math.atan2(dot(g.r, s.y), dot(g.r, s.x));
-        return { ra, th, dt: g.dt, d: lon - path.at(t + g.dt), worth: value.at({ rp: g.c.rp, ra: g.c.ra }) };
+        return { rp, ra, th, dt: g.dt, d: lon - path.at(t + g.dt), worth: value.at({ rp: g.c.rp, ra: g.c.ra }) };
       })();
       if (row && was) {
         // The ship's longitude hardly changes with the size, the moon goes round many times.
@@ -230,7 +237,7 @@ export function captures(ephem: Ephemeris, s: MoonSystem, input: MoonCaptureInpu
           const ra = mix(was.ra, row.ra);
           const worth = mix(was.worth, row.worth);
           const dt = mix(was.dt, row.dt);
-          if (worth < NEVER / 2) tries.push({ moon: j, ra, th: mix(was.th, row.th), dt, f: v0 - captureSpeed(s, rp, ra) + worth + (price * dt) / DAY });
+          if (worth < NEVER / 2) tries.push({ moon: j, rp: mix(was.rp, row.rp), ra, th: mix(was.th, row.th), dt, f: burn(mix(was.rp, row.rp), ra) + worth + (price * dt) / DAY });
         }
       }
       was = row;
@@ -242,10 +249,11 @@ export function captures(ephem: Ephemeris, s: MoonSystem, input: MoonCaptureInpu
   const out: CaptureStart[] = [];
   for (const q of some) {
     const m = s.moons[q.moon];
+    const { rp } = q;
     /** Size (as the period), plane and time that end at the moon. */
     const at = (x: number[]) => {
       const ra = 2 * Math.cbrt(s.mu * (x[0] / TWO_PI) ** 2) - rp;
-      const g = ra > rp && ra <= 1.05 * highest ? flight(ra, x[1], x[2], shortOf(m)) : null;
+      const g = ra > rp && ra <= 1.05 * highest ? flight(rp, ra, x[1], x[2], shortOf(m)) : null;
       if (!g) return null;
       const b = relativeState(ephem, s.central, m.index, t + x[2]);
       return { ra, g, b, e: [g.r[0] - b.r[0], g.r[1] - b.r[1], g.r[2] - b.r[2]] };
@@ -267,7 +275,7 @@ export function captures(ephem: Ephemeris, s: MoonSystem, input: MoonCaptureInpu
     if (!now || !(norm(now.e) <= 0.02 * m.soi + 50e3)) continue;
     const c = conicOf(s, now.b.r, now.g.v);
     if (!c || c.rp < s.rMin) continue;
-    out.push({ dv: v0 - captureSpeed(s, rp, now.ra), ra: now.ra, normal: normalAt(x[1]), back: { rp: c.rp, ra: c.ra }, at: { moon: q.moon, t: t + x[2], v: now.g.v } });
+    out.push({ dv: burn(rp, now.ra), rp, ra: now.ra, normal: normalAt(x[1]), back: { rp: c.rp, ra: c.ra }, at: { moon: q.moon, t: t + x[2], v: now.g.v } });
   }
   return out;
 }
@@ -305,7 +313,6 @@ export function searchMoonCapture(ephem: Ephemeris, bodies: readonly BodyData[],
   const price = input.price ?? 0.2;
   const each = input.each ?? 3;
   const highest = input.highest ?? 0.4 * hillRadius(s, input.t);
-  const rp = input.rp ?? s.rMin;
   const alone = withoutMoons(s, input, highest, price);
   if (!s.moons.length) return { system: s, found: [], refused: [], alone };
   const settings = { goal: input.goal, price, each, latest: input.t + input.longest, highest };
@@ -328,11 +335,11 @@ export function searchMoonCapture(ephem: Ephemeris, bodies: readonly BodyData[],
     const tour: Tour = { legs, goalDv: rest.goalDv, dv: spent + rest.dv, time: (legs.at(-1)?.t1 ?? q.at.t) - q.at.t, last: rest.last };
     const dv = q.dv + tour.dv;
     const time = q.at.t - input.t + tour.time;
-    return { t: input.t, rp, start: q, tour, dv, time, f: dv + (price * time) / DAY + each * legs.length, fixed };
+    return { t: input.t, rp: q.rp, start: q, tour, dv, time, f: dv + (price * time) / DAY + each * legs.length, fixed };
   };
   if (input.only) {
     const last = search(1);
-    const found = paths.slice(0, fixed ? count : 0).map((p) => { const e = last.end(arrivalOf(p)); return captureOf(p, { legs: [], goalDv: e?.goalDv ?? 0, dv: e?.goalDv ?? 0, time: 0, last: e?.last ?? null }); });
+    const found = paths.slice(0, fixed ? count : 0).map((p) => { const e = input.goal.kind === 'moon' && s.moons[arrivalOf(p).moon].id === input.goal.moon ? last.end(arrivalOf(p)) : null; return captureOf(p, { legs: [], goalDv: e?.goalDv ?? 0, dv: e?.goalDv ?? 0, time: 0, last: e?.last ?? null }); });
     return { system: s, found, refused, alone };
   }
   // (The last pass chosen may have to be a high one.)

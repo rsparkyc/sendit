@@ -171,7 +171,7 @@ export type ToPlanner =
   /** The passes that can follow a tour's last one (null: the first after the capture). Quick with the ask of a `moon-search` answer and plan null; with a plan the arrival is read from its flight first, which takes a second, and the first time for an arrival the ways to begin are worked out, a few seconds. */
   | { type: 'moon-next'; id: number; plan: import('./mission-layer').MissionPlan | null; ask: import('./moon-types').MoonAsk; tour: import('./planning-layer').MoonCapture | null }
   /** One of them as burns at the end of the plan, up to the goal; takes a minute or two. Can be canceled. */
-  | { type: 'moon-fly'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; ask: import('./moon-types').MoonAsk; capture: import('./planning-layer').MoonCapture };
+  | { type: 'moon-fly'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; ask: import('./moon-types').MoonAsk; capture: import('./planning-layer').MoonCapture; /** Tours to go on to when that one cannot be flown to its end, at most `tries` in all (default 3), none begun later than `minutes` (default 5). */ others?: import('./planning-layer').MoonCapture[]; tries?: number; minutes?: number };
 
 /** A leg of a chain as the replay flies it. */
 export interface LegOption {
