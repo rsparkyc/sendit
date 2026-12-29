@@ -100,7 +100,6 @@ export function realTour(ephem: Ephemeris, s: MoonSystem, o: TourSettings, start
       const next = todo[0];
       const l = realLeg(ephem, s, at, next, by, o.highest);
       flown++;
-      if ((globalThis as any).DBG) console.log('    leg', s.moons[next.from].id, s.moons[next.to].id, ((next.t1 - next.t0) / DAY).toFixed(1), next.burn.toFixed(1), l ? 'late ' + ((l.t1 - next.t1) / 3600).toFixed(2) + ' burn ' + l.burn.toFixed(1) : 'none');
       if (!l) { off = true; break; }
       todo.shift();
       go(l);
@@ -108,7 +107,6 @@ export function realTour(ephem: Ephemeris, s: MoonSystem, o: TourSettings, start
     }
     if (!off) break;
     // The rest again, from where the ship really is.
-    if ((globalThis as any).DBG) console.log('    again from', s.moons[at.moon].id, 'after', legs.length, 'left', todo.length, 'at', ((at.t - o.latest) / DAY).toFixed(0), conicOf(s, passFrame(ephem, s, s.moons[at.moon], at.t).r, at.v)?.ra);
     for (let on = false; !on;) {
       if (made++ >= searches) return null;
       const from = at;

@@ -29,7 +29,7 @@ import { stageRows } from './vehicle';
 import { BODIES, BODY_DATA, sourcedEphemeris, type Burn } from './physics';
 import type { CoreEngine } from './core-engine';
 import { corePropagator, type CorePropagateStats } from './core-propagate';
-import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyable, flyToTarget, costAfter, optimizeChain, osculatingVInf, planDeparture, propagate, restOfChain, searchChainDates, searchRoutes, systemOf, setPropagator, turnSide, type BPlaneTarget, type ChainResult, type PositionTarget, type RestOfChain } from './planning-layer';
+import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, memberOf, flyable, flyToTarget, costAfter, optimizeChain, osculatingVInf, planDeparture, propagate, restOfChain, searchChainDates, searchRoutes, systemOf, setPropagator, turnSide, type BPlaneTarget, type ChainResult, type PositionTarget, type RestOfChain } from './planning-layer';
 import { bandRuns } from './ahead';
 import { BAND_SIGMAS, aimDistance, aimPoint, cross3, passOdds, passState, periapsisRadius, makeUp } from './pass';
 import { leastNorm, jacobian, minNormStep, newton3, norm3, pseudoInverse, tryF, type LeastNorm } from './newton';
@@ -1093,9 +1093,17 @@ async function capture(m: Extract<ToPlanner, { type: 'capture' }>): Promise<void
     ephem.bodyState(bi, t, b);
     return { r: [y[0] - b[0], y[1] - b[1], y[2] - b[2]], v: [y[3] - b[3], y[4] - b[4], y[5] - b[5]] };
   };
-  const tEarly = Math.max(free + 60, m.tPeri - plan.epoch - 6 * 3600);
+  let tEarly = Math.max(free + 60, m.tPeri - plan.epoch - 6 * 3600);
   if (!(plan.epoch + tEarly < m.tPeri - 600)) return done({ ok: false, message: `there is no time for a burn before the closest approach to ${name}` });
-  const early = stateBefore(plan, n, tEarly);
+  let early = stateBefore(plan, n, tEarly);
+  // (Of a slow arrival at a moon, six hours before is where its planet pulls as much, and what that does is not the moon's: nearer, then.)
+  const { parent } = BODY_DATA[bi];
+  const inside = parent ? 0.5 * (memberOf(systemOf(BODY_DATA, parent), m.body)?.soi ?? Infinity) : Infinity;
+  const from = about(early.y, early.t);
+  if (norm3(from.r) > inside) {
+    tEarly = Math.min(m.tPeri - plan.epoch - 1200, Math.max(tEarly, m.tPeri - plan.epoch - inside / norm3(from.v)));
+    early = stateBefore(plan, n, tEarly);
+  }
   const enc = flyToTarget(ephem, bi, early.y, early.t, m.tPeri + 3600, m.tPeri, [], { rtol });
   const tp = enc.tClosest;
   const peri = about(flyToTarget(ephem, bi, early.y, early.t, tp, tp, [], { rtol }).y, tp);
