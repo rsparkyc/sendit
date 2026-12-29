@@ -17,6 +17,8 @@ import { rootOf, systemOf } from './system';
 
 const TWO_PI = 2 * Math.PI;
 
+/** Room kept over the planet's lowest safe radius: flown, some passes come out hundreds of km lower at Jupiter. */
+const ROOM = 1.01;
 /** Lowest radius to pass a body at, m. */
 export const safeRadius = (b: BodyData): number => b.referenceRadius + minFlybyAltitude(b);
 
@@ -48,6 +50,8 @@ export interface MoonSystem {
   mu: number;
   radius: number;
   /** Lowest radius to pass the planet at, m. */
+  safe: number;
+  /** The lowest a tour is planned to pass it, radius, m: a little over the lowest safe one, as real gravity takes some off on the way there. */
   rMin: number;
   /** J2 times its reference radius squared, m^2 (0: a round planet). */
   j2: number;
@@ -116,7 +120,7 @@ export function moonSystem(ephem: Ephemeris, bodies: readonly BodyData[], centra
   const z: Vec3 = found.length ? found[0].n : planet.pole ? [planet.pole[0], planet.pole[1], planet.pole[2]] : [0, 0, 1];
   const x = found.length ? unit(found[0].r) : unit(cross(z, Math.abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
   return {
-    central: c, id: planet.id, mu, radius: planet.referenceRadius, rMin: safeRadius(planet), j2: (planet.j2 ?? 0) * (planet.j2Radius ?? 0) ** 2,
+    central: c, id: planet.id, mu, radius: planet.referenceRadius, safe: safeRadius(planet), rMin: ROOM * safeRadius(planet), j2: (planet.j2 ?? 0) * (planet.j2Radius ?? 0) ** 2,
     x, y: cross(z, x), z, bands, sun, calm: sun ? norm(sun.at(t)) * Math.cbrt((TIDE * mu) / (2 * sun.mu)) : Infinity,
     moons: found.map(({ b, index, a, n }): Moon => {
       const m = ephem.gm[index];

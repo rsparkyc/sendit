@@ -110,6 +110,13 @@ export interface MoonTour {
   /** All burns as planned; what corrections should take on top of them, from tours flown (show the sum as what it takes); and the days from the arrival. */
   dv: number;
   corrections: number;
+  /** What this ship adds, where the plan was given: the aim on the way in, and what is lost in a capture burn as long as its engine needs. */
+  losses: number;
+  /**
+   * What flying it should take in all, from least to most: dv, corrections and losses, and as much more as tours flown have taken
+   * (moon-job.ts GROWTH). Show this rather than dv.
+   */
+  likely: [number, number];
   days: number;
   /** For `moon-fly` and `moon-next`, and MoonSearch.from. Hand it back as it is. */
   capture: MoonCapture;
@@ -131,9 +138,9 @@ export interface MoonNext {
   on: Altitudes;
   smallest: Altitudes;
   largest: Altitudes;
-  /** What everything from there to the goal should take at the least, m/s (time and passes at their prices). For the order of the list, and to color the map. Null: the goal is not in reach from there. */
+  /** What everything from there to the goal should take at the least, m/s (time and passes at their prices), however long that takes: it does not know the time left. For the order of the list, and to color the map. Null: the goal is not in reach from there. */
   rest: number | null;
-  /** No pass can follow this one: the ship would come down into the planet, or meets no moon in time. Last in the list. */
+  /** No pass can follow this one: the ship would come down into the planet, or meets no moon in time. (Only the next pass is looked for: one after it can still be the last.) Last in the list. */
   deadEnd: boolean;
   /** The tour up to this pass, all of it chosen: `stops` to show, `capture` for the next `moon-next`, or as `from` of a `moon-search` that finds the rest. */
   tour: MoonTour;
@@ -155,6 +162,8 @@ export interface MoonSearchAnswer {
   tours: MoonTour[];
   /** The same goal with burns alone; null: not within the time. */
   alone: { dv: number; days: number } | null;
+  /** Where the time asked for is too short for the moons to help: how long it would take, days, and the burns then. `message` says it too. */
+  longer?: { days: number; dv: number };
   /** The player's choices that could not be kept. */
   refused: MoonRefusal[];
 }
@@ -172,7 +181,7 @@ export interface MoonTotals {
 }
 
 export interface MoonFlyAnswer {
-  /** The goal is reached, in the scoring replay, and lasts (`lasts.ok`). */
+  /** The goal is reached, in the scoring replay, and lasts (`lasts.ok`). With no last burn (`only`, or just a capture): all passes are flown; whether the orbit lasts is in `hits` and `lasts`. */
   ok: boolean;
   /** In plain words: with how much to spare, or why it was not reached. */
   message: string;
