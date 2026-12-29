@@ -11,6 +11,7 @@ import { initialPlan, missionById, SPACECRAFT_PRESETS } from './missions';
 import { nodesOf, setStages } from './nodes';
 import { BODY_DATA } from './physics';
 import type { MoonAsk, MoonNext, MoonNextAnswer, MoonSearchAnswer } from './moon-types';
+import { tooLow } from './orbit-lasts';
 import { plannerCore } from './planner-core';
 import type { FromPlanner } from './protocol';
 import { measuredClosest } from './transfer';
@@ -89,6 +90,7 @@ describe.skipIf(!engine)('a tour of moons picked by hand and flown', () => {
     const last = f.stops[2];
     const r = engine!.replayFull({ ...f.plan, duration: last.t - f.plan.epoch + 2 * DAY }, 'sandbox', missionById('sandbox')!.def, 1).result;
     expect(r.outcome).toBe('completed');
+    expect(tooLow(r.events, ['jupiter', 'io', 'europa', 'ganymede', 'callisto'], read.t - DAY, last.t + DAY)).toBeNull();
     // (Each by itself: the two can be of the same moon.)
     for (const z of f.stops.slice(1)) {
       const near = measuredClosest(r.events.filter((e) => Math.abs(e.t - z.t) < DAY), z.body)!;
