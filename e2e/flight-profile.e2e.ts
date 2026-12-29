@@ -2,7 +2,7 @@
  * The flight as planned beside the one expected now (#351), on a flight under way to Jupiter that misses Venus: worked out from an
  * older link, shown at Venus, switched off and on, handed to Correct course, kept through the correction and a reload.
  */
-import { CHAIN_LINK } from '../src/app/owner-chain-fixture';
+import { CHAIN_LINK, EARLY_LINK } from '../src/app/owner-chain-fixture';
 import { expect, test, type Page } from './test';
 import { openWindow, unfold } from './windows';
 
@@ -86,4 +86,19 @@ test('a flight that misses Venus shows where it was planned to pass, and correct
   await pl.getByRole('button', { name: 'Forget it' }).click();
   await expect(ring).toBeHidden();
   expect((await S(page)).state).toBe('none');
+});
+
+test('a pass at the planned height that comes early and leaves for elsewhere is not on plan', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto(`http://localhost:4173/${EARLY_LINK}&v=1~venus~in:venus~885395714.365~4~1~1.1237~0.7662~26.5038~5~`);
+  await ready(page);
+  expect((await S(page)).pairs[0].onPlan).toBe(false);
+  await page.evaluate(() => (window as any).sendit.camera.setDistance(2e8, true));
+  await expect(page.locator('.label .text', { hasText: /^Venus pass now: 12,869 km alt.* · 9 h early, leaves 2\d0 m\/s off plan$/ })).toBeVisible();
+  await page.locator('.cb-course').click();
+  const pl = page.locator('.planner');
+  await expect(pl.locator('.pl-pass')).toContainText('9 h early, leaves');
+  await unfold(pl, 'The flight as planned');
+  await expect(pl.locator('.pl-planlist tbody tr').first()).toContainText('9 h early, leaves');
+  await expect(pl.locator('.pl-rest')).toContainText('Correct for Venus again');
 });

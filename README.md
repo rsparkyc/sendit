@@ -670,7 +670,11 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     picked and those of the body in view are named. Each pass is placed relative to its body at its own time, so being late does not
     look like missing. A click on a ring gives the numbers and leads to Correct course for that pass.
   - *The numbers* are readouts (group "Planned pass"): height, side, time and incoming speed, planned and now. On plan means as good as a
-    correction would make it: the height within 5 % or 10 km (`flownTolerance`), and the side as closely.
+    correction would make it: the height within 5 % or 10 km (`flownTolerance`), the side as closely, and the ship leaves for the next stop as
+    planned (`pass-leaving.ts`). For that last one the velocity it leaves with relative to the body, and the start from another place that being early
+    or late gives it, may be off by no more m/s than a pass at the edge of the height allowed (or a thousandth of the body's own speed, if that
+    is more). It does not count when the next planned pass is made all the same, nor after the last pass, where only going into orbit or flying on does.
+    A pass like that is labeled "9 h early, leaves 240 m/s off plan".
   - *The aims stay the targets* of Correct course; a planned pass without an aim noted is offered as one. The burns after a corrected pass
     are not worked out again: the list of passes shows which are off plan then, and says to fly past the body first and correct for the next
     one after it, which aims the chain's own burn there again.

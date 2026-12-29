@@ -18,7 +18,7 @@ export function roughDistance(m: number): string {
 }
 
 /** Game time to go, rounded: "40 min", "7 h", "12 d". */
-function about(s: number): string {
+export function about(s: number): string {
   if (s < 600) return `${Math.max(1, Math.ceil(s / 60))} min`;
   if (s < 5400) return `${Math.round(s / 300) * 5} min`;
   return s < 2 * 86400 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} d`;
