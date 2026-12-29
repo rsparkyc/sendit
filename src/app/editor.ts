@@ -17,7 +17,7 @@ import type { Aim } from './aims';
 import { History } from './history';
 import { earliestIgnition, ignite, nextIgnition, nowMet, nowT, openPlan, pastChange, rewound } from './flight';
 import { fromIcrf, remapGround, toIcrf, type Axes, type NodeFrame } from './ground';
-import { insertName, moveName, remapNames, removeName, sanitizeName, setName } from './node-names';
+import { fitNames, insertName, moveName, remapNames, removeName, sanitizeName, setName } from './node-names';
 
 /** What undo restores: the plan with what is kept beside it, the disabled nodes and the selection. */
 export interface PlanSnapshot {
@@ -239,8 +239,8 @@ export class Editor {
   }
 
   /** Replace the plan with one made by a planning aid (same mission; ordinary nodes), which may note the passes it aims for. */
-  replacePlan(plan: MissionPlan, selectedNode: number | null = null, aims: readonly Aim[] = this.store.get().aims): void {
-    this.commit(plan, { selectedNode, aims, nodeNames: remapNames(this.names, this.plan.burns, plan.burns), nodeGround: remapGround(this.ground, this.plan.burns, plan.burns) });
+  replacePlan(plan: MissionPlan, selectedNode: number | null = null, aims: readonly Aim[] = this.store.get().aims, names: readonly string[] | null = null): void {
+    this.commit(plan, { selectedNode, aims, nodeNames: names ? fitNames(names, plan.burns.length) : remapNames(this.names, this.plan.burns, plan.burns), nodeGround: remapGround(this.ground, this.plan.burns, plan.burns) });
   }
 
   /**
