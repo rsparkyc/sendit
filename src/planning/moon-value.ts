@@ -18,7 +18,7 @@ const DAY = 86400;
 export type MoonGoal =
   /** Just captured: the orbit after the burn at the planet will do. */
   | { kind: 'capture' }
-  /** An orbit about the planet, with its highest point at ra; rp null: its lowest wherever the tour leaves it. */
+  /** An orbit about the planet, with its highest point at ra; rp null: no higher than ra, its lowest point wherever that is cheapest, clear of the moons' orbits (planetEnd). */
   | { kind: 'planet'; rp: number | null; ra: number }
   /** An orbit about a moon, reached by a burn at its closest approach. */
   | { kind: 'moon'; moon: string; rp: number; ra: number };
@@ -35,9 +35,29 @@ export function changeDv(mu: number, a: { rp: number; ra: number }, b: { rp: num
   return Math.min(high, low);
 }
 
-/** What an orbit about the planet takes from another, m/s. */
-export const planetDv = (mu: number, a: { rp: number; ra: number }, goal: { rp: number | null; ra: number }): number =>
-  goal.rp === null ? (goal.ra < a.rp ? NEVER : Math.max(0, speedAt(mu, a.rp, a.ra, a.rp) - speedAt(mu, a.rp, goal.ra, a.rp))) : changeDv(mu, a, { rp: goal.rp, ra: goal.ra });
+/**
+ * The orbit about the planet that ends a tour from another one, and what it takes, m/s. With both ends asked for, just that. With its
+ * lowest point left open: the cheapest one no higher than ra that keeps clear of every moon's orbit, since on one that does not,
+ * sooner or later the ship meets the moon again.
+ */
+export function planetEnd(s: Pick<MoonSystem, 'mu' | 'bands' | 'rMin'>, a: { rp: number; ra: number }, goal: { rp: number | null; ra: number }): { dv: number; rp: number; ra: number } | null {
+  if (goal.rp !== null) return { dv: changeDv(s.mu, a, { rp: goal.rp, ra: goal.ra }), rp: goal.rp, ra: goal.ra };
+  let best: { dv: number; rp: number; ra: number } | null = null;
+  let lo = s.rMin;
+  for (const b of [...s.bands, { lo: Infinity, hi: Infinity }]) {
+    if (b.lo > lo) {
+      const rp = Math.max(a.rp, lo);
+      const ra = Math.min(a.ra, goal.ra, b.lo);
+      // (Higher than the way there reaches: the lowest there is, round.)
+      const o = ra >= rp ? { rp, ra } : lo <= Math.min(goal.ra, b.lo) ? (rp > lo && a.rp > Math.min(goal.ra, b.lo) ? { rp: Math.min(goal.ra, b.lo), ra: Math.min(goal.ra, b.lo) } : { rp: lo, ra: lo }) : null;
+      const dv = o ? changeDv(s.mu, a, o) : Infinity;
+      if (o && dv < (best?.dv ?? Infinity)) best = { dv, ...o };
+    }
+    lo = Math.max(lo, b.hi);
+    if (lo > goal.ra) break;
+  }
+  return best;
+}
 
 /** The orbit after a tangential change of speed dv at its highest point (at 'low': its lowest); null when it does not stay closed. */
 export function apsisBurn(mu: number, o: { rp: number; ra: number }, dv: number, at: 'high' | 'low'): { rp: number; ra: number } | null {
@@ -157,7 +177,7 @@ export class GoalValue {
   direct(o: { rp: number; ra: number }): number {
     const { goal, s } = this;
     if (goal.kind === 'capture') return 0;
-    if (goal.kind === 'planet') return Math.min(NEVER, planetDv(s.mu, o, goal));
+    if (goal.kind === 'planet') return Math.min(NEVER, planetEnd(s, o, goal)?.dv ?? NEVER);
     const m = s.moons.find((q) => q.id === goal.moon);
     const w = m ? crossingSpeed(s.mu, m.a, o.rp, o.ra, m.sense) : NaN;
     return Number.isFinite(w) ? insertionDv(w, m!.mu, goal.rp, goal.ra) : NEVER;

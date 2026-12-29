@@ -11,7 +11,7 @@ import { ballisticPeriapsis, maxTurn } from './flyby';
 import { dot, norm, scale, type Vec3 } from './kepler';
 import { insertionDv, type MoonSystem } from './moon-system';
 import { conicOf, followLeg, kickLeg, passFrame, wayAtTop, patched, relative, TourSearch, type Arrival, type Coaster, type Tour, type TourLeg, type TourSettings } from './moon-tour';
-import { planetDv } from './moon-value';
+import { planetEnd } from './moon-value';
 
 const DAY = 86400;
 /** The most of a moon's turn a leg in real gravity may take. */
@@ -81,5 +81,5 @@ export function lastBurn(ephem: Ephemeris, s: MoonSystem, o: Pick<TourSettings, 
   if (goal.kind === 'moon') return insertionDv(norm(relative(at.v, f)), m.mu, goal.rp, goal.ra);
   if (goal.kind === 'capture') return 0;
   const c = conicOf(s, f.r, at.v);
-  return c ? planetDv(s.mu, c, goal) : NaN;
+  return c ? planetEnd(s, c, goal)?.dv ?? NaN : NaN;
 }
