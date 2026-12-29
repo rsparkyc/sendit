@@ -727,6 +727,16 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     When the pass before gives another v∞, the dates before it change; an orbit that does not meet the stop looked at is offered with
     both its planets as new stops. Asked and found are shown together (while it looks, the map says so; when the dates are others than those found, it says what they give "now"): planets on circles in one plane are an estimate, and at Mercury they are often 1 km/s apart or more.
     Aiming only chooses dates: every cost shown is burns.
+  - **Capture with a planet's moons** (`moon-editor.ts`; map `moon-map.ts`, words and goals `moon-view.ts`, by hand `moon-hand.ts`), in the same tab, wherever a planet has a moon worth
+    a flyby: for a plan whose flight arrives there ("Capture with its moons…"), or after a chain (the last stop's "moons" choice). Nothing in it names a planet: the moons, axes, goals and colors come from
+    the body list, and `moon-view-made-up.test.ts` runs them about a made-up giant. All the useful moons' lines are on one map of orbits; each dot is the orbit after a stop.
+    - "Find a tour" searches; "Build by hand" shows every pass that can come next, as dots on the map (larger: less still to spend; hollow: a dead end) and in a list, with a picture of the pass under the map.
+      A stop can be chosen again, taken out, or given a date or lowest altitude, and "Find the rest" goes on from the passes picked. What is still to spend does not know the time left, so that is shown beside it.
+    - Costs are burns, as a range: what flying a tour has taken, against what the search has (`likely` in `moon-types.ts`). After flying, what it took is shown with what was searched for.
+    - Passes of moons need the flight worked out with `rtol` 1e-12 from the launch on. A chain that ends at such a planet is flown so from the start; for another flight the change, and where it moves the arrival, is said first and asked.
+    - Tours are searched and flown in a planner worker of their own, so that another planner job does not end one that takes minutes.
+    - A flown tour is kept beside the plan (`kept-tour.ts`), undone and saved with it, but is never in the plan or a link: its burns are one line in the burn list and one band on the timeline. One not flown yet is kept in the browser for that flight.
+    - Radiation is not modeled.
   - "Suggest routes", beside "Where next?" on the pinned map, lists whole sequences in the map's place (`route-list.ts`, search in
     `src/planning/routes.ts`, run in the planner worker: about 0.3 s for up to 3 flybys, 1 to 2 s for 4, 4 s for 5). It knows no dates:
     planets move on circles in one plane, a pass turns no more than the lowest safe altitude allows, and same-planet

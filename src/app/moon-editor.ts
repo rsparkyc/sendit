@@ -617,11 +617,14 @@ export class MoonEditor {
       if (!before && takes > aboard) {
         return say('partial', `<div class="pl-fail">The chain is in the plan, the tour is not: from its arrival as flown the best tour found takes ${fmtDv(takes)} at the least, and the ship arrives with ${fmtDv(aboard)}. Look wider, allow more time, or ask for a larger orbit.</div>`);
       }
+      if (before && !picked && takes > aboard && !(await question({ title: 'Fly a tour this ship cannot finish?', action: 'Fly it anyway', text: `It should take ${fmtDv(takes)} at the least, and the ship arrives with ${fmtDv(aboard)}. Flying it takes some minutes and will most likely end in an orbit short of the goal. More time, a larger orbit or more propellant can help.` }))) {
+        return say('canceled', '<div class="hint">Not flown: the plan is as it was.</div>');
+      }
       const { plan: rest, removed } = upTo(start, r.ask.t);
       const plan = finer(rest);
       // (The one chosen, and those to go on to when it cannot be flown.)
       const tours = [r.tours[this.pick], ...r.tours.filter((_, i) => i !== this.pick)];
-      say('running', '<div class="hint">Flying the tour, pass by pass: two to six minutes. The map and the clock can be used meanwhile; the plan gets it all at the end.</div>');
+      say('running', '<div class="hint">Flying the tour, pass by pass: mostly one to six minutes, at times ten. The map and the clock can be used meanwhile; the plan gets it all at the end.</div>');
       const f = await this.host.moonJob({ type: 'moon-fly', plan, missionId: this.host.missionId(), ask: r.ask, capture: tours[0].capture, others: tours.slice(1).map((t) => t.capture) }, ...this.span(plan, r.ask.t), (label, done, total, moons) => {
         this.bar(label, done, total);
         if (!moons) return;
@@ -718,7 +721,7 @@ export class MoonEditor {
     this.widerBtn.disabled = busy;
     this.flyBtn.disabled = busy || !s || !this.tour || !current;
     this.flyBtn.textContent = this.from ? 'Fly this tour' : 'Fly the chain and a tour';
-    this.flyBtn.title = this.from ? 'Fly this tour: put its burns in the plan (two to six minutes)' : 'Fly the chain into the plan, look for tours again from its arrival as flown, and fly the best one (some minutes)';
+    this.flyBtn.title = this.from ? 'Fly this tour: put its burns in the plan (mostly one to six minutes)' : 'Fly the chain into the plan, look for tours again from its arrival as flown, and fly the best one (some minutes)';
     for (const f of [this.goalSel, this.periSel]) f.disabled = busy;
     for (const f of [this.time.root, this.apo.root, this.peri.root]) f.inert = busy;
     this.renderNumbers(current);
