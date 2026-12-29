@@ -240,6 +240,7 @@ The same pattern elsewhere:
 | Gravity field | Low, near-polar orbits | Trustworthy low orbits, fewer trims | Trackers, paired craft |
 | Radiation belts | Flying through them with a detector | Routes with less dose, thinner shielding margins | Shielding, hardened electronics |
 | Rings and dust | Imaging on a flyby, then a dust detector | Safe places and angles to cross the ring plane | Dust shields |
+| Magnetic field | A magnetometer, on a flyby or in orbit | Where to expect belts, and where magnetic coils work | Magnetic coils |
 | Upper atmosphere | Low passes, entry probes | Aerobraking and entry you can plan | Heat shields |
 | Terrain | Imaging and radar from orbit | Safe landing sites | Landing radar |
 
@@ -265,6 +266,18 @@ Both follow the same steps (Proposed):
   dies in the belts can still be a success if its data got home.
 - **Knowing them changes the route:** a high periapsis, short dips, or a polar orbit that threads the gap close to
   the planet, as Juno does.
+
+**The magnetic field comes with them**
+
+**Wanted:** measuring a planet's magnetic field tells you two things: where to expect radiation belts, and where
+[magnetic coils](#turning-and-holding-still) can empty the reaction wheels. The rest is Proposed:
+
+- **A magnetometer is a cheap first instrument.** It weighs little and works on a single flyby. It sits on a boom, away
+  from the craft's own magnetism.
+- **It is a hint, not a map.** A strong field means belts are likely, and about where. How intense they are still takes a
+  radiation detector.
+- **No field is an answer too.** Venus has none of its own and Mars only patches in its crust: no lasting belts to fear, but
+  coils do not work there.
 
 **Rings**
 
@@ -377,6 +390,7 @@ can saturate and then need propellant to reset. Spin stabilization is another wa
 | Spinning the craft | Cheap, simple, nothing to run out; suits the 1950s | Holds one direction; hard to turn, hard to take pictures |
 | Thrusters | Strong, quick turns | Every turn uses propellant |
 | Reaction wheels | Precise, need only power | Weak and slow, wear out, saturate |
+| Control moment gyroscopes | Far stronger than wheels, need only power | Heavy, complex, wear out, saturate |
 
 The details are Proposed:
 
@@ -385,8 +399,21 @@ The details are Proposed:
   until they reach their limit. Thrusters then hold the craft while the wheels slow down.
 - **A mission can run out of turning.** The propellant for this is a budget of its own, and often what ends a long
   mission.
-- **Near a planet with a strong magnetic field,** such as in low Earth orbit, magnetic coils can empty the wheels without
-  propellant: a good early technology.
+- **Magnetic coils empty the wheels without propellant** where the planet's field is strong enough. The coil pushes against
+  the field, and the stored spin passes into the planet. An early technology: such coils flew on weather satellites
+  around 1960, and Hubble has no thrusters at all.
+  - They are weak, so they work a little at a time, all the time. They also stop a tumbling craft.
+  - They cannot twist the craft around the field line itself. A tilted orbit helps, since the field's direction changes along it.
+  - The field fades with the cube of the distance: good in low Earth orbit, some 300 times weaker at geostationary height,
+    useless between planets. So resets are free near Earth and cost propellant beyond.
+  - Jupiter's field at about 2.4 radii is as strong as in low Earth orbit, but that is deep in its radiation belts.
+- **Wanted: control moment gyroscopes as the step up from wheels,** for stations and other large craft. The wheel keeps a
+  constant speed and is tilted instead. The ISS has four, each giving about 250 N·m, where a reaction wheel usually gives
+  well under 1. They saturate when all have tilted the same way. Two of the station's failed and were replaced on
+  spacewalks.
+- **Wanted: turns that cost nothing, as a late planning unlock.** In 2007 the ISS turned 180° without propellant, on a
+  slow, planned path that let gravity and drag do part of the work. Proposed: the player trades time for propellant. The
+  same knowledge gives a resting angle where those pushes nearly cancel, so the gyroscopes fill up slowly.
 - **Losing wheels is a new situation, not the end.** Three can point anywhere, so a fourth is the spare. Kepler lost two
   of four, and flew on for years by balancing against sunlight.
 - **Mass and small pushes.** Propellant used for turning makes the craft lighter, and unbalanced thrusters nudge its path.
