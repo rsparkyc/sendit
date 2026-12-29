@@ -1,0 +1,266 @@
+/**
+ * The flight's drawn line, made smooth between its samples. A flight of years sends few samples for each revolution of a low
+ * orbit (some 30: corners of 12 degrees, chords passing 35 km inside the orbit), and straight lines between them show. Here
+ * points are added where the line turns, by the same cubic Hermite interpolation that places the spacecraft and the markers
+ * (trajectory.ts stateAt), each taken into the frame at its own time. Display only. Pure.
+ *
+ * A flight can hold years of parking orbit, so the points added are capped (`budget`). They go outward from the `seeds` (the
+ * time cursor and now) both ways, each side getting its share: what is near them is smooth whatever the rest of the flight
+ * would cost. `near` says how far the seeds may move before it is worth doing again.
+ */
+import { computeFrame, newFrameState, toFrame, type FrameSpec } from './frames';
+import { anchorSegments, SLICE_SAMPLES, trajectoryPathJob, type AnchoredSegment, type FrameContext, type FramePath, type SlicedJob } from './paths';
+import { findInterval, SAMPLE_STRIDE, stateAt, type Trajectory } from './trajectory';
+
+/** The most the drawn line turns from one chord to the next, rad (about 1 degree): some 310 points a revolution, 330 m off a low orbit. */
+export const SMOOTH_TURN = 0.02;
+/** A stretch whose chord passes nearer than this to the curve needs no points, m. */
+const FLAT = 1;
+/** Samples per block of the line (SmoothPath.blocks). */
+const BLOCK = 255;
+
+export interface SmoothPath extends FramePath {
+  /** The line with a point per sample only. */
+  readonly base: FramePath;
+  /** Points added, and the most there could have been. */
+  readonly added: number;
+  readonly budget: number;
+  /** The times (absolute s) around each seed within which the line is smooth well beyond a cursor there. */
+  readonly near: readonly (readonly [number, number])[];
+  /** Vertex of every BLOCK-th sample: stretches between two of them that got the same points are the same from one path to the next. */
+  readonly blocks: Int32Array;
+}
+
+export interface SmoothOptions {
+  readonly seeds: readonly number[];
+  /** Points added at most. */
+  readonly budget: number;
+  /** Absolute time from which the samples are of another flight (store.ts Kept): not joined to it by a curve. */
+  readonly join?: number;
+}
+
+/** trajectoryPath, smooth around the seeds. */
+export function smoothPath(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, opts: SmoothOptions): SmoothPath {
+  return smoothTrajectoryJob(ctx, spec, tr, opts).step(Infinity)!;
+}
+
+/** smoothPath in slices; `base`: the line through the samples, when it is there already. */
+export function smoothTrajectoryJob(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, opts: SmoothOptions, base?: FramePath): SlicedJob<SmoothPath> {
+  const first = base ? null : trajectoryPathJob(ctx, spec, tr);
+  let work = base ? addPoints(ctx, spec, tr, base, opts) : null;
+  return {
+    step(deadline) {
+      if (!work) {
+        const path = first!.step(deadline);
+        if (!path) return null;
+        work = addPoints(ctx, spec, tr, path, opts);
+      }
+      return work.step(deadline);
+    },
+  };
+}
+
+/** Whether the line should be made again: a seed has left the stretch that is smooth around it, or more points are allowed now. */
+export function smoothStale(p: SmoothPath, seeds: readonly number[], budget: number): boolean {
+  if (p.added >= p.budget && budget > p.budget) return true;
+  return seeds.some((t) => !p.near.some(([a, b]) => t >= a && t <= b));
+}
+
+/** One way out from a seed: the next stretch to look at, and the points spent so far. */
+interface Side { i: number; readonly step: 1 | -1; spent: number; done: boolean }
+
+function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: FramePath, opts: SmoothOptions): SlicedJob<SmoothPath> {
+  const { times, points } = base;
+  const n = times.length, m = n - 1;
+  const s = { pos: new Float64Array(3 * ctx.count), vel: new Float64Array(3 * ctx.count), fs: newFrameState() };
+  const st = new Float64Array(6);
+  const frame = (t: number): boolean => {
+    if (!ctx.evaluate(t, s.pos, s.vel)) return false;
+    computeFrame(spec, { count: ctx.count, pos: s.pos, vel: s.vel, gm: ctx.gm, t, orient: ctx.orient, pole: ctx.pole, sunward: ctx.sunward }, s.fs);
+    return true;
+  };
+  /** The points added in stretch i (vertex i to i + 1), and their number + 1 (0: not looked at yet). */
+  const extra = new Map<number, Float64Array>();
+  const pieces = new Int32Array(Math.max(0, m));
+  let left = Math.max(0, Math.floor(opts.budget));
+
+  /** Sample of vertex i (samples without ephemeris have none). */
+  const sampleOf = (i: number): number => {
+    if (n === tr.n) return i;
+    const j = findInterval(tr, times[i]);
+    return tr.data[j * SAMPLE_STRIDE] === times[i] ? j : j + 1;
+  };
+  /** Whether stretch i is one motion between two samples next to each other, not a gap in the ephemeris nor the join of two flights. */
+  const whole = (i: number): boolean => {
+    const j = sampleOf(i);
+    if (sampleOf(i + 1) !== j + 1) return false;
+    if (opts.join !== undefined && times[i] <= opts.join && times[i + 1] > opts.join) return false;
+    // The mean velocity is that of the two ends, but for a fraction of its change, unless a jump is in between.
+    const d = tr.data, a = j * SAMPLE_STRIDE, b = a + SAMPLE_STRIDE, h = d[b] - d[a];
+    if (!(h > 0)) return false;
+    let off = 0, change = 0;
+    for (let k = 1; k <= 3; k++) {
+      off += ((d[b + k] - d[a + k]) / h - (d[a + 3 + k] + d[b + 3 + k]) / 2) ** 2;
+      change += (d[b + 3 + k] - d[a + 3 + k]) ** 2;
+    }
+    return Math.sqrt(off) <= 0.3 * Math.sqrt(change) + 1e-2;
+  };
+  const chord = (i: number): number => Math.hypot(points[3 * i + 3] - points[3 * i], points[3 * i + 4] - points[3 * i + 1], points[3 * i + 5] - points[3 * i + 2]);
+  /** How sharply the line bends at vertex i, rad/m; 0 where it does not go on there. */
+  const bend = (i: number): number => {
+    if (i <= 0 || i >= m) return 0;
+    const a = chord(i - 1), b = chord(i);
+    if (!(a > 0) || !(b > 0)) return 0;
+    let dot = 0;
+    for (let k = 0; k < 3; k++) dot += (points[3 * i + k] - points[3 * i - 3 + k]) * (points[3 * i + 3 + k] - points[3 * i + k]);
+    return (2 * Math.acos(Math.max(-1, Math.min(1, dot / (a * b))))) / (a + b);
+  };
+  /** How fast the frame turns, rad/s. Over a stretch in which it turns far, the samples alone don't show how the line winds. */
+  let spin = 0;
+  if (spec.kind !== 'inertial' && spec.kind !== 'barycentric') for (const t of opts.seeds) if (frame(t)) spin = Math.max(spin, Math.hypot(s.fs.omega[0], s.fs.omega[1], s.fs.omega[2]));
+  const turnOf = (i: number): number => {
+    const l = chord(i);
+    const ends = Math.max(bend(i), bend(i + 1));
+    let turn = Math.min(Math.PI, l * ends);
+    // A flight of two samples has no corner to go by.
+    if (m === 1 && frame((times[0] + times[1]) / 2) && stateAt(tr, (times[0] + times[1]) / 2, st)) {
+      const q = [0, 0, 0];
+      toFrame(s.fs, st, 0, q, 0);
+      turn = l > 0 ? (8 * Math.hypot(...q.map((x, k) => x - (points[k] + points[3 + k]) / 2))) / l : 0;
+    }
+    if ((l * turn) / 8 < FLAT) turn = 0;
+    const wound = spin * (times[i + 1] - times[i]);
+    return wound > 1 ? Math.max(turn, wound) : turn;
+  };
+  /** Look at stretch i: the points it got. */
+  const look = (i: number): number => {
+    if (pieces[i]) return 0;
+    pieces[i] = 1;
+    const p = Math.min(left + 1, Math.ceil(turnOf(i) / SMOOTH_TURN));
+    if (!(p > 1) || !whole(i)) return 0;
+    const out = new Float64Array(3 * (p - 1));
+    const ta = times[i], h = times[i + 1] - ta;
+    for (let k = 1; k < p; k++) {
+      const t = ta + (h * k) / p;
+      if (!frame(t) || !stateAt(tr, t, st)) return 0;
+      toFrame(s.fs, st, 0, out, 3 * k - 3);
+    }
+    extra.set(i, out);
+    pieces[i] = p;
+    left -= p - 1;
+    return p - 1;
+  };
+
+  const at = (t: number): number => {
+    let lo = 0, hi = n;
+    while (lo < hi) {
+      const k = (lo + hi) >> 1;
+      if (times[k] <= t) lo = k + 1;
+      else hi = k;
+    }
+    return Math.max(0, Math.min(m - 1, lo - 1));
+  };
+  const starts = m > 0 ? opts.seeds.filter(Number.isFinite).map(at) : [];
+  const sides: Side[] = starts.flatMap((i): Side[] => [{ i, step: 1, spent: 0, done: false }, { i: i - 1, step: -1, spent: 0, done: i === 0 }]);
+  let out: SmoothPath | null = null;
+
+  /** Where side d has half of its points behind it; without end when it got to the end of the flight. */
+  const reach = (d: Side): number => {
+    if (d.done) return d.step * Infinity;
+    let i = d.i - d.step, spent = 0;
+    while (i > 0 && i < m && spent < d.spent / 2) {
+      spent += pieces[i] - 1;
+      i -= d.step;
+    }
+    return times[Math.max(0, Math.min(m, d.step > 0 ? i + 1 : i))];
+  };
+  const join = (): SmoothPath => {
+    const near = starts.map((i, k): [number, number] => [Math.min(times[i], reach(sides[2 * k + 1])), Math.max(times[i + 1], reach(sides[2 * k]))]);
+    // (Nothing to be smooth: the cursor may go anywhere.)
+    if (!near.length) near.push([-Infinity, Infinity]);
+    const added = opts.budget - left;
+    const blocks = new Int32Array(Math.floor(m / BLOCK) + 1);
+    if (!extra.size) {
+      for (let b = 0; b < blocks.length; b++) blocks[b] = b * BLOCK;
+      return { points, times, base, added: 0, budget: opts.budget, near, blocks };
+    }
+    const ps = new Float64Array(3 * (n + added)), ts = new Float64Array(n + added);
+    let from = 0, o = 0, b = 0;
+    /** Vertices from..to of the base as they are. */
+    const copy = (to: number) => {
+      ps.set(points.subarray(3 * from, 3 * to + 3), 3 * o);
+      ts.set(times.subarray(from, to + 1), o);
+      for (; b < blocks.length && b * BLOCK <= to; b++) blocks[b] = o + b * BLOCK - from;
+      o += to + 1 - from;
+      from = to + 1;
+    };
+    for (const i of [...extra.keys()].sort((x, y) => x - y)) {
+      copy(i);
+      const x = extra.get(i)!, p = pieces[i], h = times[i + 1] - times[i];
+      ps.set(x, 3 * o);
+      for (let k = 1; k < p; k++) ts[o++] = times[i] + (h * k) / p;
+    }
+    copy(m);
+    return { points: ps, times: ts, base, added, budget: opts.budget, near, blocks };
+  };
+
+  return {
+    step(deadline) {
+      while (!out) {
+        for (let k = 0; k < SLICE_SAMPLES; k++) {
+          let d: Side | null = null;
+          for (const x of sides) if (!x.done && (!d || x.spent < d.spent)) d = x;
+          if (!d || left <= 0) {
+            out = join();
+            break;
+          }
+          d.spent += look(d.i);
+          d.i += d.step;
+          if (d.i < 0 || d.i >= m) d.done = true;
+        }
+        if (!out && performance.now() >= deadline) return null;
+      }
+      return out;
+    },
+  };
+}
+
+/** The line's segments as last drawn, by what they cover (LineSegments). */
+type Drawn = Map<string, AnchoredSegment>;
+
+/**
+ * anchorSegments of stretches of a SmoothPath, cut at its blocks. When only the smooth part has moved (`again`), a stretch with
+ * the same points is the same object as before, and the scene leaves it on the GPU: years of parking orbit are not sent anew.
+ */
+export class LineSegments {
+  private before: Drawn = new Map();
+  private now: Drawn = new Map();
+
+  /** A line is about to be drawn; `again`: the one drawn before, smooth elsewhere. */
+  begin(again: boolean): void {
+    this.before = again ? this.now : new Map();
+    this.now = new Map();
+  }
+
+  /** Vertices a to z (inclusive). `glow`: of the whole line. */
+  of(path: FramePath & { blocks?: Int32Array }, a: number, z: number, unit: number, glow?: Float32Array): AnchoredSegment[] {
+    const cut = (i: number, j: number) => anchorSegments(path.points.subarray(3 * i, 3 * j + 3), unit, 256, glow?.subarray(3 * i, 3 * j + 3));
+    if (!(z > a)) return [];
+    if (!path.blocks) return cut(a, z);
+    const out: AnchoredSegment[] = [];
+    let b = 0;
+    while (b < path.blocks.length && path.blocks[b] <= a) b++;
+    for (let i = a; i < z; b++) {
+      const j = b < path.blocks.length ? Math.min(z, path.blocks[b]) : z;
+      if (j - i >= 256) out.push(...cut(i, j)); // (with points added: made anew)
+      else {
+        const key = `${path.times[i]} ${path.times[j]} ${j - i}`;
+        const seg = this.before.get(key) ?? cut(i, j)[0];
+        this.now.set(key, seg);
+        out.push(seg);
+      }
+      i = j;
+    }
+    return out;
+  }
+}

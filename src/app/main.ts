@@ -31,7 +31,7 @@ import { listEvents, thinEvents, isApsis, eventMarker, eventExplain, eventWords,
 import { chooseApsides, type ApsisChoice, type ApsisWhy } from './apsides';
 import { crossingsJob, crossingsNear, type PlacedCrossings, type PlaneCrossing } from './plane-nodes';
 import { drawnEnd, defaultDiscRadius, loadViewSettings, orbitsAnimated, saveViewSettings } from './view-settings';
-import { bodyGlow, GLOW_QUICK, glowParts, OrbitGlow, trajectoryGlow, type LineGlow } from './orbit-glow';
+import { bodyGlow, GLOW_QUICK, glowParts, OrbitGlow, trajectoryGlow, type GlowPart, type LineGlow } from './orbit-glow';
 import { ViewOptions } from './view-ui';
 import { Timeline } from './timeline';
 import { ClockBar, REWIND_HINT } from './clock-ui';
@@ -87,7 +87,8 @@ import { fmtSpeed, siteShort } from './numfmt';
 import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
 import { nearestSample, pathBlocks, type PathBlocks } from './path-pick';
-import { anchorRuns, anchorSegments, bodyPath, boundOf, coneFill, CONE_FILL_RINGS, frameAt, pathArc, refineRuns, trajectoryPath, trajectoryPathJob, type AnchoredSegment, type Bound, type ConeMesh, type FrameContext, type FramePath, type SlicedJob } from './paths';
+import { anchorRuns, anchorSegments, bodyPath, boundOf, coneFill, CONE_FILL_RINGS, frameAt, pathArc, refineRuns, trajectoryPath, type AnchoredSegment, type Bound, type ConeMesh, type FrameContext, type FramePath, type SlicedJob } from './paths';
+import { LineSegments, smoothPath, smoothStale, smoothTrajectoryJob, type SmoothPath } from './smooth-path';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
@@ -1858,7 +1859,7 @@ const pathState: (PathState | null)[] = new Array(n).fill(null);
 let trajectoryDirty = false;
 let trajectoryCoverage = -1;
 let trajectoryClipped = false;
-let trajectoryPathCache: FramePath | null = null;
+let trajectoryPathCache: (FramePath & Partial<SmoothPath>) | null = null;
 /** Ephemeris that was missing where the line's bright stretches (drawTrajectory) and the events and markers (rebuildMarkers) needed it. */
 let lineGaps = new EphemerisGaps(eph), markerGaps = new EphemerisGaps(eph);
 /** What a path was made from: the flight (null: only part of one is left, see cutTrajectory) and its plan, the frame, the plan's epoch (the frames' poles) and the ephemeris there was. */
@@ -1869,7 +1870,26 @@ let pathSource: PathSource | null = null;
  * The trajectory's path being made over several frames: a parking orbit flown for years has millions of samples, and
  * all of them in one frame froze the page for seconds. The line before it stays drawn meanwhile.
  */
-let pathJob: { job: SlicedJob<FramePath>; source: PathSource; t0: number } | null = null;
+let pathJob: { job: SlicedJob<SmoothPath>; source: PathSource; t0: number } | null = null;
+/**
+ * Points added to the line between its samples (smooth-path.ts), at most: some 95 revolutions of a low orbit, around the time cursor
+ * and now. While a flight is dragged each one is drawn whole within a frame: fewer. And for the purple coast past the next burn.
+ */
+const SMOOTH_POINTS = 30_000;
+const SMOOTH_POINTS_DRAG = 3000;
+const SMOOTH_POINTS_COAST = 6000;
+const smoothBudget = (): number => (grab || dragPreview.burn !== null ? SMOOTH_POINTS_DRAG : SMOOTH_POINTS);
+const smoothSeeds = (): number[] => { const s = store.get(); return [...new Set([s.t, nowT(s)])]; };
+/** The same line being made smooth elsewhere, as the cursor has moved (smoothAround): over several frames, at most once in SMOOTH_EVERY_MS. */
+let smoothJob: { job: SlicedJob<SmoothPath>; path: SmoothPath | null } | null = null;
+const SMOOTH_EVERY_MS = 250;
+/** Longest a frame spends on it, ms: less than on a new line (SLICE_MS), as the cursor is on the move. Once made it is drawn in a frame of its own. */
+const SMOOTH_SLICE_MS = 5;
+let smoothedAt = -Infinity;
+const lineSegments = new LineSegments();
+/** The trajectory's glow by orbital period (craftGlow), as last worked out, and the purple coast past the next burn. */
+let craftParts: GlowPart[] | null = null;
+let coastDrawn: { bright: AnchoredSegment[]; faint: AnchoredSegment[]; end: number } = { bright: [], faint: [], end: -Infinity };
 /**
  * Longest a frame spends on the path, and on the plane crossings after it, ms: the frame a new one is started in (most flights are
  * done in it, at once), and each one after.
@@ -1881,7 +1901,7 @@ const SLICE_MS = 10;
 let burnGone = false;
 /** Tests: keep the path, or the crossings, from being worked out, as if they took forever. */
 let linesHeld: 'path' | 'nodes' | null = null;
-const linesPending = (): boolean => trajectoryDirty || pathJob !== null || crossingsDirty || crossingWork !== null;
+const linesPending = (): boolean => trajectoryDirty || pathJob !== null || smoothJob !== null || crossingsDirty || crossingWork !== null;
 let markersDirty = true;
 
 interface Marker {
@@ -2020,15 +2040,16 @@ function craftGlow(path: FramePath): LineGlow | null {
   });
   const ts = [...at].sort((a, b) => a - b).map((v) => times[v]);
   const body = ts.map((t) => bodyIndex(dominantBody(t - r.plan.epoch)));
-  return trajectoryGlow(times, glowParts({ t: ts, period: ts.map(periodAt), body }, end));
+  craftParts = glowParts({ t: ts, period: ts.map(periodAt), body }, end);
+  return trajectoryGlow(times, craftParts);
 }
 
 /** Vertex where the drawn line's blue starts: the ignition of the first burn ahead (the last vertex when none is). */
 let burnVertex = 0;
 
 /** The bright stretch [a, b] and the faint rest up to `end` of a path's vertices from a on, as line segments (each may be empty). */
-function brightAndFaint(path: FramePath, a: number, b: number, end: number, bright: AnchoredSegment[], faint: AnchoredSegment[], glow?: Float32Array): void {
-  const cut = (i: number, j: number) => (j > i ? anchorSegments(path.points.subarray(3 * i, 3 * j + 3), UNIT, 256, glow?.subarray(3 * i, 3 * j + 3)) : []);
+function brightAndFaint(path: FramePath, a: number, b: number, end: number, bright: AnchoredSegment[], faint: AnchoredSegment[], glow?: Float32Array, segs = new LineSegments()): void {
+  const cut = (i: number, j: number) => segs.of(path, i, j, UNIT, glow);
   const m = Math.max(a, Math.min(b, end));
   bright.push(...cut(a, m));
   faint.push(...cut(m, end));
@@ -2049,6 +2070,7 @@ function clearTrajectory(): void {
   orbitGlow.set(n, null);
   scene.setBurnArcs(null);
   trajectoryPathCache = null;
+  smoothJob = null;
   pathSource = null;
   markers = [];
   apsides = [];
@@ -2069,6 +2091,7 @@ function rebuildTrajectory(frame: FrameSpec, deadline: number): void {
     crossingsDirty = true; // no flight, no nodes
     return;
   }
+  smoothJob = null;
   const source: PathSource = { trajectory, plan: r.plan, frame, epoch: store.get().plan.epoch, coverage: coverageVersion };
   const same = (x: PathSource) => x.trajectory === source.trajectory && x.frame === frame && x.epoch === source.epoch;
   // Only how the line is drawn has changed: the path itself is there already, or on its way.
@@ -2080,7 +2103,7 @@ function rebuildTrajectory(frame: FrameSpec, deadline: number): void {
   }
   if (!pathJob || !same(pathJob.source)) {
     const pole = (b: number, out: Float64Array) => displayPole(b, source.epoch, out);
-    pathJob = { job: trajectoryPathJob({ ...ctx, pole }, frame, trajectory), source, t0: performance.now() };
+    pathJob = { job: smoothTrajectoryJob({ ...ctx, pole }, frame, trajectory, { seeds: smoothSeeds(), budget: smoothBudget(), join: r.kept?.from }), source, t0: performance.now() };
   }
   if (stepTrajectory(deadline)) {
     rebuildMarkers(frame);
@@ -2124,22 +2147,48 @@ function stepTrajectory(deadline: number): boolean {
   pathJob = null;
   pathSource = work.source;
   trajectoryCoverage = work.source.coverage;
-  trajectoryClipped = path.times.length < work.source.trajectory!.n;
+  trajectoryClipped = path.base.times.length < work.source.trajectory!.n;
   if (work.source.coverage !== coverageVersion) markersDirty = true;
   drawTrajectory(work.source.frame, path);
   return true;
 }
 
-/** Draw the trajectory along its path, with its burn arcs. */
-function drawTrajectory(frame: FrameSpec, path: FramePath): void {
+/** Once the time cursor or now has left the stretch where the line is smooth, make it smooth there: a bit each frame, the line as it is staying up meanwhile. */
+function smoothAround(frame: FrameSpec, now: number): void {
+  const path = trajectoryPathCache, source = pathSource, r = bestEstimate(store.get());
+  if (!r || !path?.base || !source?.trajectory || source.trajectory !== trajectory || source.frame !== frame || linesHeld === 'path') return;
+  if (!smoothJob) {
+    if (!smoothStale(path as SmoothPath, smoothSeeds(), smoothBudget())) return;
+    if (now - smoothedAt < SMOOTH_EVERY_MS) {
+      viewDirty = true;
+      return;
+    }
+    const pole = (b: number, out: Float64Array) => displayPole(b, source.epoch, out);
+    smoothJob = { job: smoothTrajectoryJob({ ...ctx, pole }, frame, source.trajectory, { seeds: smoothSeeds(), budget: smoothBudget(), join: r.kept?.from }, path.base), path: null };
+  }
+  const next = smoothJob.path;
+  if (!next) {
+    smoothJob.path = smoothJob.job.step(performance.now() + SMOOTH_SLICE_MS);
+    return;
+  }
+  smoothJob = null;
+  smoothedAt = now;
+  drawTrajectory(frame, next, true);
+}
+
+/** Draw the trajectory along its path, with its burn arcs. `again`: the same one, smooth elsewhere (smoothAround). */
+function drawTrajectory(frame: FrameSpec, path: FramePath & Partial<SmoothPath>, again = false): void {
   const s = store.get();
   const r = bestEstimate(s);
   if (!r || !trajectory) return;
-  bandDirty = true;
-  legBright.clear();
+  if (!again) {
+    bandDirty = true;
+    legBright.clear();
+  }
   trajectoryPathCache = path;
-  updateDrawn();
-  const glow = glowOn ? craftGlow(path) : null;
+  if (!again) updateDrawn();
+  lineSegments.begin(again);
+  const glow = !glowOn ? null : again && craftParts ? trajectoryGlow(path.times, craftParts) : craftGlow(path);
   orbitGlow.set(n, glow);
   // Green and purple up to the first burn ahead (split at the cursor each frame); blue from its ignition on.
   // While a burn fires, what is ahead starts with the rest of it: blue from now (setTrajectoryFiring up to its cutoff), and
@@ -2154,12 +2203,12 @@ function drawTrajectory(frame: FrameSpec, path: FramePath): void {
   r.plan.burns.forEach((_, i) => lineGaps.look(cutoffOf(i)));
   const tBurn = firing ? cutoffOf(firing.k) : k < r.plan.burns.length ? r.plan.epoch + r.plan.burns[k].start : Infinity;
   burnVertex = splitFlight(path.times, -Infinity, tBurn).burn;
-  scene.setTrajectory(anchorSegments(path.points.subarray(0, 3 * burnVertex + 3), UNIT, 256, glow?.data.subarray(0, 3 * burnVertex + 3)));
+  scene.setTrajectory(lineSegments.of(path, 0, burnVertex, UNIT, glow?.data));
   // Past `fresh` the line is still the flight before the edit: dimmed (what is faint anyway stays so). It starts a vertex on, as it need not meet the new one.
   const from = r.kept?.from ?? Infinity, apart = from < Infinity && from >= tBurn;
   const fresh = apart ? vertexAt(path.times, from) : Infinity;
-  const planned: AnchoredSegment[] = [], plannedFaint: AnchoredSegment[] = [], plannedOld: AnchoredSegment[] = [], coast: AnchoredSegment[] = [], coastFaint: AnchoredSegment[] = [];
-  let coastBright = -Infinity;
+  const planned: AnchoredSegment[] = [], plannedFaint: AnchoredSegment[] = [], plannedOld: AnchoredSegment[] = [];
+  if (!again) coastDrawn = { bright: [], faint: [], end: -Infinity };
   if (Number.isFinite(tBurn)) {
     const legs = legsFrom(r.plan, k, finalT);
     legs.forEach((leg, i) => {
@@ -2171,31 +2220,34 @@ function drawTrajectory(frame: FrameSpec, path: FramePath): void {
       const z = lastLeg ? path.times.length - 1 : vertexAt(path.times, leg.t1 + 1e-6);
       const b = end >= leg.t1 ? z : vertexAt(path.times, end) + 1;
       const e = lastLeg && !drawn.faintRest ? Math.min(z, b) : z;
-      brightAndFaint(path, a, b, Math.min(e, fresh), planned, plannedFaint, glow?.data);
-      if (fresh < e) brightAndFaint(path, Math.max(a, fresh + 1), b, e, plannedOld, plannedFaint, glow?.data);
+      brightAndFaint(path, a, b, Math.min(e, fresh), planned, plannedFaint, glow?.data, lineSegments);
+      if (fresh < e) brightAndFaint(path, Math.max(a, fresh + 1), b, e, plannedOld, plannedFaint, glow?.data, lineSegments);
     });
-    const c = firing ? null : s.ahead?.coast;
+    const c = firing || again ? null : s.ahead?.coast;
     const tr = c && trajectory.data[(trajectory.n - 1) * SAMPLE_STRIDE] > tBurn ? trajectoryFrom(toStride7(c)) : null;
     if (tr && tr.n >= 2) {
-      const p = trajectoryPath(ctx, frame, tr);
+      const p = smoothPath(ctx, frame, tr, { seeds: [tBurn], budget: Math.min(SMOOTH_POINTS_COAST, smoothBudget()) });
       const z = p.times.length - 1;
       if (z > 0) {
         const span = drawnEnd(viewSettings, tBurn, periodAt(tBurn), p.times[z]);
-        coastBright = span.t;
+        coastDrawn.end = span.t;
         const b = span.t >= p.times[z] ? z : vertexAt(p.times, span.t) + 1;
-        brightAndFaint(p, vertexAt(p.times, tBurn + 1e-6), b, span.faintRest ? z : b, coast, coastFaint);
+        brightAndFaint(p, vertexAt(p.times, tBurn + 1e-6), b, span.faintRest ? z : b, coastDrawn.bright, coastDrawn.faint);
       }
     }
   }
   // The band around the purple line: as far as that is drawn bright, and at least the next revolutions from now.
   const tNow = nowT(s);
-  const reach = Number.isFinite(tBurn) ? Math.max(tBurn, coastBright) : drawn.t;
-  if (firing) legBright.delete(COAST_LEG); // drawn by drawCut, over its whole stretch
+  const reach = Number.isFinite(tBurn) ? Math.max(tBurn, coastDrawn.end) : drawn.t;
+  if (again) { /* as it was */ }
+  else if (firing) legBright.delete(COAST_LEG); // drawn by drawCut, over its whole stretch
   else legBright.set(COAST_LEG, Math.max(reach, tNow + LEG_REVS * (periodAt(tNow) || 0)));
   scene.setPlanned(planned, plannedFaint, plannedOld);
   scene.setTrajectoryFiring(!!firing);
-  if (!firing) scene.setCoast(coast, coastFaint);
-  else cutDraw = null; // in this frame, at once
+  if (!again) {
+    if (!firing) scene.setCoast(coastDrawn.bright, coastDrawn.faint);
+    else cutDraw = null; // in this frame, at once
+  }
   // Dimmed while a newer edit is waiting, except during a gizmo drag: there every edit is newer than the line, which keeps up.
   scene.setTrajectoryDim((r.plan !== s.plan && dragPreview.burn === null) || (from < Infinity && !apart));
   // Burn arcs: the drawn path from each burn's ignition to its actual cutoff, and nothing of the coast around it.
@@ -2214,7 +2266,7 @@ function drawTrajectory(frame: FrameSpec, path: FramePath): void {
     arcTimes.push([ta, ta + b.burnTime]);
   });
   scene.setBurnArcs(arcs);
-  crossingsDirty = true;
+  if (!again) crossingsDirty = true;
 }
 
 /** Longest a frame spends on a band being refined, ms. */
@@ -2305,7 +2357,7 @@ const cutDrawn = (): boolean => { const c = cutShown(store.get()); return !c || 
 function* cutMeshes(cut: NonNullable<AppState['cut']>, frame: FrameSpec): Generator<void, CutMeshes> {
   const coast: AnchoredSegment[] = [], faint: AnchoredSegment[] = [];
   const tr = trajectoryFrom(toStride7(cut.coast));
-  const p = tr.n >= 2 ? trajectoryPath(ctx, frame, tr) : null;
+  const p = tr.n >= 2 ? smoothPath(ctx, frame, tr, { seeds: [cut.plan.epoch + cut.t], budget: SMOOTH_POINTS_DRAG }) : null;
   yield;
   const z = p ? p.times.length - 1 : 0;
   if (p && z > 0) {
@@ -3370,7 +3422,7 @@ function tick(now: number): void {
   // Render only when something can have changed: time running, the view or store touched,
   // camera moving, new ephemeris coverage, paths or trajectory pending. A slow heartbeat
   // picks up anything else (textures arriving). requestAnimationFrame already stops in hidden tabs.
-  const busy = !s.paused || s.loadingTarget !== null || viewDirty || !camera.settled() || coverageVersion !== renderedCoverage || trajectoryDirty || markersDirty || pathsPending || pathJob !== null || crossingWork !== null;
+  const busy = !s.paused || s.loadingTarget !== null || viewDirty || !camera.settled() || coverageVersion !== renderedCoverage || trajectoryDirty || markersDirty || pathsPending || pathJob !== null || smoothJob !== null || crossingWork !== null;
   if (!busy && now - lastRender < 1000) {
     if (glowOn) glowTick(now, t);
     requestAnimationFrame(tick);
@@ -3403,6 +3455,7 @@ function tick(now: number): void {
       const r = bestEstimate(store.get());
       if (stepTrajectory(sliceEnd(SLICE_MS)) && r) metrics.redrawLatencyMs = r.latencyMs + (performance.now() - t0);
     }
+    if (!started && !pathJob) smoothAround(frame, now);
     if (burnToShow !== null) showPlannedBurn();
     if (!pathJob) updateBand(frame); // around the line drawn, not the one on its way
     drawCut(frame);
@@ -3699,6 +3752,8 @@ Object.assign(window, {
       hold: (what: 'path' | 'nodes' | null): void => { linesHeld = what; viewDirty = true; },
       pending: () => linesPending(),
       path: () => trajectoryPathCache,
+      /** Where the spacecraft is drawn, in the frame, m. */
+      craft: () => Array.from(scFrame),
       arcs: () => (trajectoryPathCache ? arcTimes : []),
     },
     /** Whether the flight drawn is the current plan's (after a burn fires or a rewind, it is flown again), its line and nodes all there. */
