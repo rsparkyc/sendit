@@ -683,6 +683,11 @@ export class TourSearch {
     return { from: n.at.moon, to: g.to, t0: n.at.t, t1: n.at.t + q.dt, v0: q.v0, v1: q.v1, rp: ballisticPeriapsis(w, m.mu, turn), burn: norm(q.kick), kick: q.kick, tBurn: n.at.t + q.tBurn, orbit: { rp: c.rp, ra: c.ra } };
   }
 
+  /** Whether any pass can follow one: after some the next closest approach is in the planet, or no moon is there in time. (Quick: no leg is made exact.) */
+  goesOn(at: Arrival): boolean {
+    return this.meetings(this.node(at, 0, null, null)).length > 0;
+  }
+
   /** Every leg a pass can lead into, one for each time it meets a moon, the soonest and cheapest first. */
   onward(at: Arrival): TourLeg[] {
     const n = this.node(at, 0, null, null);
