@@ -750,17 +750,41 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     When the pass before gives another v∞, the dates before it change; an orbit that does not meet the stop looked at is offered with
     both its planets as new stops. Asked and found are shown together (while it looks, the map says so; when the dates are others than those found, it says what they give "now"): planets on circles in one plane are an estimate, and at Mercury they are often 1 km/s apart or more.
     Aiming only chooses dates: every cost shown is burns.
-  - "Suggest routes", beside "Where next?" on the pinned map, lists whole sequences in the map's place (`route-list.ts`, search in
-    `src/planning/routes.ts`, run in the planner worker: about 0.3 s for up to 3 flybys, 1 to 2 s for 4, 4 s for 5). It knows no dates:
-    planets move on circles in one plane, a pass turns no more than the lowest safe altitude allows, and same-planet
-    returns buy more turning. It does solve for a planet passed before being there again; without that, energy alone
-    suggests routes that no date can fly. A click sets the stops and legs, and looks for dates (one Undo step); a chain that would leave before the mission starts is first moved to after its start, by the search range. There are
-    no deep-space maneuvers, so tours that need one are missing.
-    The order is by departure burn plus the burn to just stay at the end, with allowances (`COST`) for time, flybys, further
+  - "Suggest routes", beside "Where next?" on the pinned map, lists whole sequences in the map's place (`route-list.ts`), each on real
+    dates. It works in two steps:
+    1. Which sequences to try (`src/planning/routes.ts`: about 0.3 s for up to 3 flybys, 1 to 2 s for 4, 4 s for 5). This knows no dates:
+       planets move on circles in one plane, a pass turns no more than the lowest safe altitude allows, and same-planet
+       returns buy more turning. It does solve for a planet passed before being there again; without that, energy alone
+       suggests routes that no date can fly. "Leave at v∞ up to" limits only this step: on real dates a route may leave faster, and is listed all the same. There are
+       no deep-space maneuvers, so tours that need one are missing.
+    2. Dates for every one of them: the search "Search dates" does, with the same departure to look around, range, time limit and capture,
+       and farther once when nothing can be flown. The list then goes by the total Δv found, cheapest first (alike: in the order of step 1), with those that have no dates last.
+       No number of step 1 is shown.
+
+    A click makes a route the chain on the dates listed (one Undo step), with no other search. Before its dates are found it is searched as the chain is,
+    and the row takes that answer. The list starts over when what it was asked with changes: the ends, the limits, the range, the capture, the mission's start and end, or a departure the player sets.
+    The departure of a route taken from it is none of these (`route-finder.ts`). A chain that would leave before the mission starts is looked for from its start on.
+    Both steps run in up to four workers of their own (`route-dates.ts`, `route-worker.ts`), a route to whichever is free, so they neither wait for nor cancel the planner's jobs.
+    The workers have no physics core: they read the planet positions the page has built, a copy each, and are ended when the list is done or the tab closes.
+    A search is told how far the positions go, so its answer does not depend on the worker.
+    Three cores are left to the page, the planner and the physics. The whole list for Earth to Jupiter, v∞ up to 4 km/s and up to 4 flybys (13 routes; Chromium on 12 cores;
+    memory is the page's process at its most, about 0.8 GB before):
+
+    | workers | whole list | memory |
+    |---|---|---|
+    | 1 | 14.6 s | 1.0 GB |
+    | 2 | 8.6 s | 1.2 GB |
+    | 3 | 6.9 s | 1.3 GB |
+    | 4 | 5.6 s | 1.5 GB |
+    | 6 | 4.8 s | 1.8 GB |
+
+    1.5 s of each is step 1, which is one job. The dates found are the same with any number.
+
+    Step 1 orders by departure burn plus the burn to just stay at the end, with allowances (`COST`) for time, flybys, further
     planets, eccentric orbits, and meeting a planet on one again. They come from Earth to Jupiter routes (departure v∞ up to 4 km/s) run through `optimizeChain` (the search before the one below, which finds better)
     on real dates, one search for each of nine two-year launch windows, starting 2027 to 2035, with half the samples the app takes (departure plus flyby burns, km/s):
 
-    | flybys | estimated v∞ out | windows with every flyby high enough | best | median |
+    | flybys | v∞ out in step 1 | windows with every flyby high enough | best | median |
     |---|---|---|---|---|
     | Venus, Earth, Earth | 3.1 | 9 of 9 | 3.9 | 4.2 |
     | Venus, Venus, Earth | 3.6 | 9 of 9 | 4.3 | 5.5 |
@@ -772,7 +796,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 
     (Mars, Earth, Mars, Earth never got below 16, which is what the allowance for meeting such a planet again is for.)
     A direct flight takes about 6.3. So those by Venus and the Earth are worth a search in most years; those that need Mars as
-    well as Venus mostly are not, and come last.
+    well as Venus mostly are not, and are tried last.
     "Use this chain" flies these chains too, returns to the Earth and passes of Mars included (#317).
 
   - "Search dates" (`src/planning/chain-search.ts`, in the planner worker) looks at every departure within so many years of the one there is (2; 0.1 to 10), in even
