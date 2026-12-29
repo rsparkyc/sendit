@@ -1898,12 +1898,16 @@ let pathSource: PathSource | null = null;
 let pathJob: { job: SlicedJob<SmoothPath>; source: PathSource; t0: number } | null = null;
 /**
  * Points added to the line between its samples (smooth-path.ts), at most: some 35 revolutions of a low orbit, around the time cursor
- * and now (more make every frame slower where the map is drawn without a graphics card). While a flight is dragged each one is drawn whole within a frame: fewer. And for the purple coast past the next burn.
+ * and now (more make every frame slower where the map is drawn without a graphics card). While a flight is dragged each one is drawn
+ * whole within a frame: then at most SMOOTH_WORK_DRAG samples and points are worked out, besides what is as in the flight before.
+ * SMOOTH_POINTS_CUT: of the coast while a burn fires, made again many times a second. And for the purple coast past the next burn.
  */
 const SMOOTH_POINTS = 10_000;
-const SMOOTH_POINTS_DRAG = 3000;
+const SMOOTH_WORK_DRAG = 1500;
+const SMOOTH_POINTS_CUT = 3000;
 const SMOOTH_POINTS_COAST = 6000;
-const smoothBudget = (): number => (grab || dragPreview.burn !== null ? SMOOTH_POINTS_DRAG : SMOOTH_POINTS);
+const smoothDrag = (): boolean => !!grab || dragPreview.burn !== null;
+const smoothOptions = (join?: number) => ({ seeds: smoothSeeds(), budget: SMOOTH_POINTS, join, ...(smoothDrag() ? { work: SMOOTH_WORK_DRAG } : {}) });
 const smoothSeeds = (): number[] => { const s = store.get(); return [...new Set([s.t, nowT(s)])]; };
 /** The same line being made smooth elsewhere, as the cursor has moved (smoothAround): over several frames, at most once in SMOOTH_EVERY_MS. */
 let smoothJob: { job: SlicedJob<SmoothPath>; path: SmoothPath | null } | null = null;
@@ -2130,7 +2134,7 @@ function rebuildTrajectory(frame: FrameSpec, deadline: number): void {
   }
   if (!pathJob || !same(pathJob.source)) {
     const pole = (b: number, out: Float64Array) => displayPole(b, source.epoch, out);
-    pathJob = { job: smoothTrajectoryJob({ ...ctx, pole }, frame, trajectory, { seeds: smoothSeeds(), budget: smoothBudget(), join: r.kept?.from }), source, t0: performance.now() };
+    pathJob = { job: smoothTrajectoryJob({ ...ctx, pole }, frame, trajectory, { ...smoothOptions(r.kept?.from), before: lineBefore(source) }), source, t0: performance.now() };
   }
   if (stepTrajectory(deadline)) {
     rebuildMarkers(frame);
@@ -2186,10 +2190,25 @@ function smoothable(frame: FrameSpec): { path: SmoothPath; source: PathSource; t
   if (!path?.base || !source?.trajectory || source.trajectory !== trajectory || source.frame !== frame) return null;
   return { path: path as SmoothPath, source, trajectory: source.trajectory };
 }
+/** The line drawn, when the points of a new one that are at the same samples would be the same: made whole, in the same frame and by the same ephemeris. */
+function lineBefore(next: PathSource): SmoothPath | null {
+  const path = trajectoryPathCache, x = pathSource;
+  return path?.base && x?.trajectory && x.frame === next.frame && x.epoch === next.epoch && x.coverage === next.coverage ? (path as SmoothPath) : null;
+}
+/** The purple coast past the next burn, as last made: a drag of that burn leaves it as it is. */
+let coastPath: { of: Float64Array; frame: FrameSpec; epoch: number; tBurn: number; coverage: number; path: SmoothPath } | null = null;
+function coastLine(c: Float64Array, tr: Trajectory, frame: FrameSpec, tBurn: number): SmoothPath {
+  const { epoch } = store.get().plan;
+  const x = coastPath, same = x && x.of === c && x.frame === frame && x.epoch === epoch && x.coverage === coverageVersion;
+  if (same && x.tBurn === tBurn && !(x.path.short && !smoothDrag())) return x.path;
+  const path = smoothPath(ctx, frame, tr, { seeds: [tBurn], budget: SMOOTH_POINTS_COAST, before: same ? x.path : null, ...(smoothDrag() ? { work: SMOOTH_WORK_DRAG } : {}) });
+  coastPath = { of: c, frame, epoch, tBurn, coverage: coverageVersion, path };
+  return path;
+}
 /** Whether the time cursor or now has left the stretch where the line is smooth. */
 function smoothDue(frame: FrameSpec): boolean {
   const at = smoothable(frame);
-  return !!at && smoothStale(at.path, smoothSeeds(), smoothBudget());
+  return !!at && smoothStale(at.path, smoothSeeds(), SMOOTH_POINTS, smoothDrag());
 }
 
 /** Once the time cursor or now has left the stretch where the line is smooth, make it smooth there: a bit each frame, the line as it is staying up meanwhile. */
@@ -2204,7 +2223,7 @@ function smoothAround(frame: FrameSpec, now: number): void {
       return;
     }
     const pole = (b: number, out: Float64Array) => displayPole(b, source.epoch, out);
-    smoothJob = { job: smoothTrajectoryJob({ ...ctx, pole }, frame, at.trajectory, { seeds: smoothSeeds(), budget: smoothBudget(), join: r.kept?.from }, path.base), path: null };
+    smoothJob = { job: smoothTrajectoryJob({ ...ctx, pole }, frame, at.trajectory, { ...smoothOptions(r.kept?.from), before: lineBefore({ ...source, coverage: coverageVersion }) }, path.base), path: null };
   }
   const next = smoothJob.path;
   if (!next) {
@@ -2266,7 +2285,7 @@ function drawTrajectory(frame: FrameSpec, path: FramePath & Partial<SmoothPath>,
     const c = firing || again ? null : s.ahead?.coast;
     const tr = c && trajectory.data[(trajectory.n - 1) * SAMPLE_STRIDE] > tBurn ? trajectoryFrom(toStride7(c)) : null;
     if (tr && tr.n >= 2) {
-      const p = smoothPath(ctx, frame, tr, { seeds: [tBurn], budget: Math.min(SMOOTH_POINTS_COAST, smoothBudget()) });
+      const p = coastLine(c!, tr, frame, tBurn);
       const z = p.times.length - 1;
       if (z > 0) {
         const span = drawnEnd(viewSettings, tBurn, periodAt(tBurn), p.times[z]);
@@ -2397,7 +2416,7 @@ const cutDrawn = (): boolean => { const c = cutShown(store.get()); return !c || 
 function* cutMeshes(cut: NonNullable<AppState['cut']>, frame: FrameSpec): Generator<void, CutMeshes> {
   const coast: AnchoredSegment[] = [], faint: AnchoredSegment[] = [];
   const tr = trajectoryFrom(toStride7(cut.coast));
-  const p = tr.n >= 2 ? smoothPath(ctx, frame, tr, { seeds: [cut.plan.epoch + cut.t], budget: SMOOTH_POINTS_DRAG }) : null;
+  const p = tr.n >= 2 ? smoothPath(ctx, frame, tr, { seeds: [cut.plan.epoch + cut.t], budget: SMOOTH_POINTS_CUT }) : null;
   yield;
   const z = p ? p.times.length - 1 : 0;
   if (p && z > 0) {

@@ -141,6 +141,44 @@ describe('the drawn line between samples', () => {
     expect(smoothTrajectoryJob(ctx, INERTIAL, tr, opts, whole.base).step(Infinity)).toEqual(whole);
   });
 
+  it('while a burn is dragged, works out only what comes after it', () => {
+    // 400 revolutions, then 10 after a burn that turns the orbit further in each flight.
+    const same = flight(400).data, n = same.length / 7;
+    const after = (k: number) => trajectoryFrom(Float64Array.from([...same, ...Array.from({ length: 300 }, (_, i) => orbit(400 * REV + ((i + 1) * REV) / 30, 0.001 * k)).flat()]));
+    let evaluated = 0;
+    const counted: FrameContext = { ...ctx, evaluate: (t, p, v) => { evaluated++; return ctx.evaluate(t, p, v); } };
+    const opts = { seeds: [0, 400 * REV], budget: 10_000 };
+    const run = (k: number, before: SmoothPath | null, work?: number) => {
+      evaluated = 0;
+      const p = smoothPath(counted, INERTIAL, after(k), { ...opts, before, work });
+      return { p, evaluated };
+    };
+    const whole = run(0, null);
+    expect(whole.evaluated).toBeGreaterThan(n + 9000);
+    // The same line as made from nothing, from the 300 new samples and the points around them.
+    const next = run(1, whole.p);
+    const anew = run(1, null).p;
+    expect(next.p.points).toEqual(anew.points);
+    expect(next.p.times).toEqual(anew.times);
+    expect(next.p.near).toEqual(anew.near);
+    expect(next.evaluated).toBeLessThan(0.4 * n);
+    // Limited, as in a drag: smooth all the same before the burn and right after it; the rest once the limit is gone.
+    let p = whole.p;
+    for (let k = 1; k <= 5; k++) {
+      const x = run(k, p, 1000);
+      p = x.p;
+      expect(x.evaluated).toBeLessThanOrEqual(1000);
+      expect(turn(p, 398 * REV, 400.9 * REV)).toBeLessThan(1.2 * SMOOTH_TURN);
+      expect(p.short).toBe(true);
+      expect(smoothStale(p, opts.seeds, 10_000, true)).toBe(false);
+      expect(smoothStale(p, opts.seeds, 10_000)).toBe(true);
+      expect(p.near.some(([, b]) => b >= 409 * REV)).toBe(false);
+    }
+    // (Nothing is kept across a gap in the ephemeris.)
+    const gappy: FrameContext = { ...ctx, evaluate: (t, q, v) => !(t > REV && t < 2 * REV) && ctx.evaluate(t, q, v) };
+    expect(smoothPath(gappy, INERTIAL, after(1), { ...opts, before: smoothPath(gappy, INERTIAL, after(0), opts) })).toEqual(smoothPath(gappy, INERTIAL, after(1), opts));
+  });
+
   it('gives the stretches that did not change as the same segments again', () => {
     const tr = flight(400), budget = 3000, segs = new LineSegments();
     const a = smoothPath(ctx, INERTIAL, tr, { seeds: [0], budget }), b = smoothPath(ctx, INERTIAL, tr, { seeds: [20 * REV], budget });

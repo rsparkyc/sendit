@@ -57,3 +57,57 @@ test('a low orbit is drawn as a curve around the cursor on a flight of many revo
     expect(x.off, frame).toBeLessThan(400);
   }
 });
+
+test('dragging the last burn of a long flight works out only what comes after it, and stays smooth before it', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto(`${BASE}/`);
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`${BASE}/`);
+  await settled(page);
+  // 50 days in a low orbit, a burn, and a few more hours.
+  await page.evaluate(() => {
+    const w = (window as any).sendit, e = w.editor, burn = 50 * 86400;
+    e.selectMission('sandbox');
+    e.setDuration(burn + 20_000);
+    e.addNode(burn, { kind: 'orbital', body: 'earth' }, [50, 0, 0]);
+    e.setIgnition(0, burn);
+    w.store.set({ paused: true, selectedNode: 0, focus: -1, t: w.store.get().plan.epoch + burn });
+    w.camera.setDistance(3e7, true);
+  });
+  await settled(page);
+  const handle = page.getByTestId('gizmo-prograde-plus'), grip = page.getByTestId('gizmo-time');
+  await expect(async () => {
+    if (!(await handle.isVisible())) await page.evaluate(() => { (window as any).sendit.camera.azimuth += 0.8; });
+    await expect(handle).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 60_000 });
+  await page.waitForTimeout(1000);
+  const samples = (await line(page)).samples;
+  expect(samples).toBeGreaterThan(15_000);
+  // How often the ephemeris is asked for all the bodies, for each line that is made.
+  await page.evaluate(() => {
+    const w = (window as any).sendit, ask = w.eph.evaluate;
+    const made = ((window as any).made = { lines: 0, asked: 0 });
+    let last = w.lines.path();
+    w.eph.evaluate = function (...a: unknown[]) { made.asked++; return ask.apply(this, a); };
+    const look = () => { const now = w.lines.path(); if (now !== last) made.lines++; last = now; requestAnimationFrame(look); };
+    look();
+  });
+  const box = async (l: typeof handle) => { const b = (await l.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  const h = await box(handle), g = await box(grip), far = Math.hypot(h.x - g.x, h.y - g.y);
+  await page.mouse.move(h.x, h.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 15; i++) {
+    const r = 20 + i;
+    await page.mouse.move(h.x + ((h.x - g.x) / far) * r, h.y + ((h.y - g.y) / far) * r);
+    await page.waitForTimeout(30);
+  }
+  await expect.poll(() => page.evaluate(() => (window as any).made.lines)).toBeGreaterThan(3);
+  const made = await page.evaluate(() => ({ ...(window as any).made }));
+  const during = await line(page);
+  await page.mouse.up();
+  console.log(`Drag: ${made.lines} lines of ${samples} samples, the ephemeris asked ${Math.round(made.asked / made.lines)} times for each; largest turn ${during.turn.toFixed(2)} degrees`);
+  expect(made.asked / made.lines).toBeLessThan(0.5 * samples);
+  expect(during.turn).toBeLessThan(1.5);
+  await settled(page);
+  expect((await line(page)).turn).toBeLessThan(1.5);
+});
