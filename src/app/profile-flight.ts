@@ -4,6 +4,7 @@
 import { cutSamples, drawnTurn, thinSamples } from './ahead';
 import type { CoreEngine } from './core-engine';
 import { REPLAY_SAMPLE_STRIDE as S, type TrajectoryEvent } from './mission-layer';
+import { comesBy } from './pass-scale';
 import { passesOf, type Pass, type PlannedFlight } from './profile';
 
 /** Points sent to the page at most, however long the flight and however many revolutions it has. */
@@ -22,11 +23,13 @@ function drawnTo(p: PlannedFlight, events: readonly TrajectoryEvent[], end: numb
   const by = new Map<string, number[]>();
   for (const e of events) {
     if (e.kind !== 'periapsis' || e.t < from || e.body === 'sun') continue;
+    // (About a planet every revolution has a point closest to each of its moons, mostly far from it.)
+    if (e.distance > comesBy(e.body)) continue;
     const ts = by.get(e.body) ?? [];
     ts.push(e.t);
     by.set(e.body, ts);
     // (Two in a row about one body, with a third to say it goes on: flybys of moons in between start the count again.)
-    if (ts.length > 2) return ts[2];
+    if (ts.length > 2) return ts[1];
     for (const k of by.keys()) if (k !== e.body) by.delete(k);
   }
   return end;

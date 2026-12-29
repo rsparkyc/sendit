@@ -1458,6 +1458,35 @@ test('flyby chain: a route of the list becomes the chain on the dates it was lis
   expect(errors).toEqual([]);
 });
 
+test('flyby chain: with a capture by the moons, routes are priced with the loose orbit that begins it, and one taken keeps it', async ({ page }) => {
+  test.setTimeout(400_000);
+  const pl = await whereNext(page);
+  await pl.locator('select[title="Stop 3 body"]').selectOption('jupiter');
+  const end = pl.locator('select[title="At the last stop"]');
+  const rows = pl.locator('.pl-route-row');
+  await pl.evaluate((e) => {
+    e.querySelector<HTMLButtonElement>('.pl-routes-btn')!.click();
+    const most = e.querySelector<HTMLSelectElement>('select[title="Most flybys"]')!;
+    most.value = '3';
+    most.dispatchEvent(new Event('change'));
+  });
+  await expect(pl.locator('select[title="Where the routes go"]')).toHaveValue('jupiter');
+  await listed(pl);
+  const row = () => rows.first().evaluate((b) => [...b.children].map((c) => c.textContent).join('; '));
+  const dv = (s: string) => Number(/; ([\d.]+) km\/s;/.exec(s)![1]);
+  const passing = dv(await row());
+  await end.selectOption('moons');
+  await expect(rows.first().locator('.pl-route-dv')).toHaveText('finding dates…');
+  await listed(pl);
+  const loose = dv(await row());
+  expect(loose).toBeGreaterThan(passing);
+  await rows.first().click();
+  await expect(rows.first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(end).toHaveValue('moons');
+  await expect(pl.locator('.pl-chain-sum')).toContainText(`${loose.toFixed(2)} km/s`);
+  expect(errors).toEqual([]);
+});
+
 test('flyby chain: a diamond or a route takes nothing for a chain it does not show yet, and a date search ends with the chain it was for', async ({ page }) => {
   const pl = await whereNext(page);
   await pl.evaluate((e) => { Object.assign(e.style, { left: '8px', top: '40px', width: '1310px', height: '865px' }); });

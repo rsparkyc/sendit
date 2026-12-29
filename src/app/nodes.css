@@ -37,6 +37,15 @@
 .nact-btn.delete { opacity: 0.6; }
 .nact-btn.delete:is(:hover, :focus-visible) { opacity: 1; }
 .node-row.flown .nidx { color: #7dff9a; }
+.fold-row > .nfold { grid-column: 1 / 2; text-align: center; color: var(--text-2); }
+.fold-row > .nfold::before { content: '▸'; }
+.fold-row[aria-expanded="true"] > .nfold::before { content: '▾'; }
+.fold-row > .nname { grid-column: 2 / 5; }
+.tour-row > .nname { grid-column: 2 / 6; }
+.tour-row > .nmet { display: none; }
+.fold-row.invalid > .nname::before { content: '⚠ '; color: var(--bad); }
+.stop-row > .nname { padding-left: var(--sp-2); min-width: 92px; }
+.node-row.in-stop > .nname { color: var(--text-2); }
 .parked-row { cursor: default; }
 .parked-row :is(.nname, .nmet, .ndv) { opacity: 0.6; }
 .sep-row .nidx { color: var(--sep); }

@@ -29,6 +29,7 @@
  * total trades naturally between burns. The plots outline the dates within it, and
  * "Snap to budget" moves to the nearest.
  */
+import type { KeptTour } from './kept-tour';
 import { cellAt, CHAIN_SPAN, chainFloor, chainPicture, cheapestInView, LEG_SPAN, NX, plotWindow, slideWindow, windowFor, windowView, type ColorMode, type PlotStyle, type Zoom } from './chain-plot';
 import { PLOT_HELP, PLOT_KEY, PorkchopPlot, type Landing, type PlotDot, type Preview } from './porkchop-plot';
 import { freeLine, snapToFree } from './free-flyby';
@@ -53,6 +54,8 @@ import { fmtDv } from './numfmt';
 import { stopDrag } from './stop-drag';
 import { NumberField } from './number-field';
 import { openingChain } from './opening-chain';
+import type { ChainThere } from './moon-editor';
+import { chainArrival, hasTour, looseCapture, moonsTooSmall, type FoundArrival } from './moon-view';
 import { DAY } from './time';
 import { TimeField } from './time-field';
 import { DAY_SLACK, dayAt, dayStart, fmtDay } from './timefmt';
@@ -82,8 +85,19 @@ interface Host {
   /** When the mission's time is up, s TDB (none: Infinity). */
   deadline(): number;
   setChainSides(sides: ChainSide[]): void;
-  useChain(chain: { central: string; seq: string[]; times: number[]; result: ChainResult; sides: number[]; capture: CaptureOrbit | null }, out: HTMLElement): Promise<Offers>;
+  /** `ok`: every leg of it is in the plan now. `offer`: with the ships that would fly it, when it fell short. */
+  useChain(chain: { central: string; seq: string[]; times: number[]; result: ChainResult; sides: number[]; capture: CaptureOrbit | null; finely: boolean; offer: boolean }, out: HTMLElement): Promise<{ ok: boolean; offers: Offers }>;
+  /** Where the plan's flight comes to a body with moons worth a flyby. */
+  arrival(): FoundArrival | null;
+  begun(): boolean;
+  /** The tour of moons in the plan. */
+  tour(): KeptTour | null;
+  /** Go on there with its moons (moon-editor.ts). */
+  openMoons(body: string, chain: ChainThere | null): void;
 }
+
+/** What happens at the last stop. `moons`: it goes on with flybys of the moons there, from the largest orbit a capture begins on. */
+type Arrival = CaptureOrbit & { moons?: true };
 
 const nameOf = (id: string) => BODIES.find((b) => b.id === id)?.name ?? id;
 /** Radius of a body's sphere of influence, m (none known: no limit). */
@@ -211,15 +225,20 @@ export class ChainEditor {
   private stops: Stop[];
   private legs: LegSpec[];
   /** The orbit to capture into at the last stop; null flies by. */
-  private capture: CaptureOrbit | null = null;
+  private capture: Arrival | null = null;
   private readonly arrival = el('select', { className: 'ui-input', title: 'At the last stop' },
     el('option', { value: 'flyby', textContent: 'Fly by' }), el('option', { value: 'circular', textContent: 'Capture: circular' }), el('option', { value: 'ellipse', textContent: 'Capture: ellipse' }));
   private readonly periapsis = this.captureEnd('periapsis', 'Periapsis');
   private readonly apoapsis = this.captureEnd('apoapsis', 'Apoapsis');
+  /** On to the moons there, when that is the choice; and the choice itself, only where there are such moons. */
+  private readonly moonsBtn = btn('Plan the tour…', () => this.toMoons(), '', 'Plan the tour of its moons');
+  private readonly moonsOption = el('option', { value: 'moons' });
+  /** The plan arrives at a planet with such moons already. */
+  private readonly offer = el('div', { className: 'pl-tour-offer', hidden: true });
   /** What the capture takes and what the ship will have left for it. */
   private readonly captureCost = el('div', { className: 'hint pl-capture-cost', hidden: true });
   /** On the last stop's card. */
-  private readonly captureBox = el('div', { className: 'pl-capture' }, this.arrival, el('div', { className: 'pl-capture-fields' }, this.periapsis.root, this.apoapsis.root), this.captureCost);
+  private readonly captureBox = el('div', { className: 'pl-capture' }, this.arrival, this.moonsBtn, el('div', { className: 'pl-capture-fields' }, this.periapsis.root, this.apoapsis.root), this.captureCost);
   /** Under the last stop's pickers: after as much as a grip takes. */
   private readonly captureRow = el('div', { className: 'pl-capture-row' }, el('div', { className: 'pl-grip-room', ariaHidden: 'true' }, el('span', { textContent: '⠿' }), el('span', { className: 'pl-grip-name' })), this.captureBox);
   private last: ChainMsg | null = null;
@@ -239,7 +258,7 @@ export class ChainEditor {
   private active = -1;
   /** `whole` of that leg when the drag began. */
   private rest: number[] = [];
-  private history: { stops: Stop[]; legs: LegSpec[]; capture: CaptureOrbit | null; asked: Asked | null }[] = [];
+  private history: { stops: Stop[]; legs: LegSpec[]; capture: Arrival | null; asked: Asked | null }[] = [];
   private readonly solver: ChainSolver;
   /** Dates the plots cover (1950 to 2100): the ephemeris builds quickly only where the shipped checkpoints are. */
   private readonly range: { from: number; to: number };
@@ -327,7 +346,7 @@ export class ChainEditor {
       const b = (e.target as Element).closest<HTMLElement>('[data-remedy]');
       if (b) this.take(Number(b.dataset.remedy));
     });
-    this.arrival.onchange = () => this.setCapture(this.arrival.value === 'flyby' ? null : defaultCapture(this.lastId, this.arrival.value as CaptureShape, soiOf(this.lastId)));
+    this.arrival.onchange = () => this.setCapture(this.arrival.value === 'flyby' ? null : this.arrival.value === 'moons' ? { ...looseCapture(this.lastId), moons: true } : defaultCapture(this.lastId, this.arrival.value as CaptureShape, soiOf(this.lastId)));
     // (After the fields have changed what they show themselves.)
     onDistanceMode(() => {
       this.syncCapture();
@@ -382,6 +401,7 @@ export class ChainEditor {
     this.root = pane('pl-chain', [
       this.list,
       chips,
+      this.offer,
       this.settings,
       this.key,
       el('div', { className: 'hint', textContent: `Click a plot or drag its dot to set the dates; it snaps to the pink line, where the flyby needs no burn. Drag a box, or ${PLOT_KEY} + scroll, to zoom.` }),
@@ -730,7 +750,9 @@ export class ChainEditor {
   }
 
   /** The capture there would be with this last stop. */
-  private captureFor(id: string): CaptureOrbit | null {
+  private captureFor(id: string): Arrival | null {
+    // (By its moons, the capture is only a loose orbit to begin the tour from.)
+    if (this.capture?.moons) return hasTour(id) ? { ...looseCapture(id), moons: true } : null;
     return this.capture && captureAt(id, this.capture, soiOf(id));
   }
 
@@ -793,7 +815,7 @@ export class ChainEditor {
   }
 
   /** Capture into an orbit at the last stop, or fly by. The stops and plots stay as they are; what the chain costs changes. `stepped`: the end that was, one of a run. */
-  private setCapture(c: CaptureOrbit | null, stepped: keyof CaptureOrbit | null = null): void {
+  private setCapture(c: Arrival | null, stepped: keyof CaptureOrbit | null = null): void {
     if (JSON.stringify(c) !== JSON.stringify(this.capture)) {
       this.rememberRun(stepped ?? 'capture', !!stepped);
       this.capture = c;
@@ -807,17 +829,48 @@ export class ChainEditor {
 
   private syncCapture(): void {
     const c = this.capture;
-    this.arrival.value = c ? shapeOf(c) : 'flyby';
+    // (Bodies whose moons are all too small say so; those without any have nothing to say.)
+    const small = moonsTooSmall().includes(this.lastId);
+    if (this.view.system.root && (small || hasTour(this.lastId))) {
+      this.moonsOption.disabled = small;
+      this.moonsOption.textContent = small ? 'Its moons are too small for flybys' : 'Capture with its moons';
+      if (!this.moonsOption.parentElement) this.arrival.append(this.moonsOption);
+    } else this.moonsOption.remove();
+    const moons = !!c?.moons;
+    this.arrival.value = c ? (moons ? 'moons' : shapeOf(c)) : 'flyby';
+    this.moonsBtn.hidden = !moons;
     const circular = !!c && shapeOf(c) === 'circular';
     this.periapsis.rename(circular ? 'Orbit' : 'Periapsis');
-    this.periapsis.root.hidden = !c;
-    this.apoapsis.root.hidden = !c || circular;
+    this.periapsis.root.hidden = !c || moons;
+    this.apoapsis.root.hidden = !c || circular || moons;
     if (c) {
       this.periapsis.show(c.periapsis);
       this.apoapsis.show(c.apoapsis);
     }
   }
 
+  /** On with the moons of the last stop: from the chain as it is. */
+  private toMoons(): void {
+    const r = this.last?.result;
+    const at = r && chainArrival(r);
+    if (!at) {
+      this.status.textContent = 'The chain has to reach its last stop first: Search dates finds dates that work.';
+      return;
+    }
+    this.host.openMoons(this.lastId, { ...at, fly: async (out) => (await this.fly(out)) === true });
+  }
+
+  /** The plan or its flight changed: whether it arrives where there are moons to go on with. */
+  arrivalChanged(): void {
+    const a = this.view.system.root ? this.host.arrival() : null;
+    const kept = this.view.system.root ? this.host.tour() : null;
+    const key = `${a ? `${a.body} ${this.view.date(a.t)}` : ''}|${kept?.body ?? ''}`;
+    if ((this.offer.dataset.at ?? '') === key) return;
+    this.offer.dataset.at = key;
+    this.offer.hidden = !a && !kept;
+    if (kept) return this.offer.replaceChildren(el('span', { textContent: `Your plan goes on at ${nameOf(kept.body)} by its moons.` }), btn('Open the tour…', () => this.host.openMoons(kept.body, null), 'small'));
+    this.offer.replaceChildren(...(a ? [el('span', { textContent: `Your plan reaches ${nameOf(a.body)} on ${this.view.date(a.t)}.` }), btn('Capture with its moons…', () => this.host.openMoons(a.body, null), 'small')] : []));
+  }
   /** Beside the altitudes, which change it: the capture's burn, and what the ship has left by then. (While planet positions load it stays as it was, as the tables do.) */
   private showCost(r: ChainResult | null): void {
     this.captureCost.hidden = !this.capture;
@@ -1509,7 +1562,7 @@ export class ChainEditor {
     this.summary(res, dot);
     this.drawings(known);
     this.showCost(known);
-    this.results.update(known, this.stops.map((s) => nameOf(s.id)), style.budget, this.capture && orbitText(this.lastId, this.capture));
+    this.results.update(known, this.stops.map((s) => nameOf(s.id)), style.budget, this.capture && (this.capture.moons ? 'the loosest orbit, then its moons' : orbitText(this.lastId, this.capture)));
     this.steady(at);
     this.legsBox.dataset.state = ready && !left && !zooming ? 'ready' : 'busy';
     const t1 = performance.now();
@@ -1826,18 +1879,26 @@ export class ChainEditor {
   }
 
   private async useChain(): Promise<void> {
+    if (!this.last || this.using) return;
+    this.useStale.clear();
+    if ((await this.fly(this.useOut)) !== null) this.useStale.of(this.host.plan());
+  }
+
+  /** Fly the chain into the plan (on to moons: without a capture), with its report in `out`. Whether all of it worked; null: it could not be tried. */
+  private async fly(out: HTMLElement): Promise<boolean | null> {
     const r = this.last;
-    if (!r || this.using) return;
+    if (!r || this.using) return null;
     this.using = true;
     this.useBtn.disabled = true;
-    this.useStale.clear();
-    this.offers = null;
+    if (out === this.useOut) this.offers = null;
     try {
-      this.offers = await this.host.useChain({ central: this.view.central, seq: this.stops.map((s) => s.id), times: r.times, result: r.result, sides: r.sides, capture: this.capture }, this.useOut);
-      this.useStale.of(this.host.plan());
+      const { ok, offers } = await this.host.useChain({ central: this.view.central, seq: this.stops.map((s) => s.id), times: r.times, result: r.result, sides: r.sides, capture: this.capture?.moons ? null : this.capture, finely: !!this.capture?.moons || (hasTour(this.lastId) && !this.host.begun()), offer: out === this.useOut }, out);
+      if (out === this.useOut) this.offers = offers;
+      return ok;
     } catch (e) {
-      this.useOut.dataset.state = 'failed';
-      this.useOut.innerHTML = `<div class="pl-fail">${esc((e as Error).message)}</div>`;
+      out.dataset.state = 'failed';
+      out.innerHTML = `<div class="pl-fail">${esc((e as Error).message)}</div>`;
+      return null;
     } finally {
       this.using = false;
       this.useBtn.disabled = !this.last || !flyable(this.last.result);

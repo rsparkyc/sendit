@@ -5,7 +5,7 @@
  * would do to both. Nothing changes in the plan until "Add this correction".
  */
 import { lowPassHtml, lowPassText } from './low-pass';
-import { aimsAhead, SAME_PASS, suggestedAltitude, withAim, type Aim } from './aims';
+import { aimsAhead, suggestedAltitude, withAim, type Aim } from './aims';
 import { bestEstimate } from './ahead';
 import { el, esc, fillBodySelect } from './dom';
 import type { Editor } from './editor';
@@ -13,6 +13,8 @@ import { burnsIgnited, flightOver, nowMet, nowT } from './flight';
 import { fmtDv } from './numfmt';
 import type { MissionPlan, MissionDefinition } from './mission-layer';
 import { isHistorical, missionById } from './missions';
+import { byChance } from './kept-tour';
+import { samePass } from './pass-scale';
 import { BODIES } from './physics';
 import { button, field2, fold, FlybyDistance, pane, PassSidePicker, Stale } from './planner-widgets';
 import { PlannedPasses, passTable, whyNone } from './profile-ui';
@@ -144,7 +146,7 @@ export class CoursePane {
   private fromPlan(s: AppState): Aim[] {
     const aims = aimsAhead(s.aims, nowT(s));
     const all = plannedOf(s), noted = new Set(s.aims.map((a) => passFor(all, a)));
-    const more = all.filter((p, i) => p.t > nowT(s) && !p.impact && !noted.has(i));
+    const more = all.filter((p, i) => p.t > nowT(s) && !p.impact && !noted.has(i) && !byChance(s.tour, p));
     return [...aims, ...more.map((p) => ({ body: p.body, altitude: p.altitude, theta: p.theta, t: p.t }))].sort((a, b) => a.t - b.t);
   }
 
@@ -188,7 +190,7 @@ export class CoursePane {
   /** The passes to offer: the remembered ones ahead, else what the mission asks for, if the flight gets near it. */
   private candidates(s: AppState): Aim[] {
     const ahead = this.fromPlan(s), x = this.extra;
-    if (x) return [x, ...ahead.filter((a) => a.body !== x.body || Math.abs(a.t - x.t) > SAME_PASS)];
+    if (x) return [x, ...ahead.filter((a) => a.body !== x.body || Math.abs(a.t - x.t) > samePass(x.body))];
     if (ahead.length) return ahead;
     const def = this.def();
     const ids = [...new Set((def?.objectives ?? []).flatMap((o) => (o.kind === 'sequence' ? o.steps : [o])).flatMap((o) => ('body' in o && o.body !== 'earth' && o.kind !== 'escape' ? [o.body] : [])))];

@@ -54,6 +54,9 @@ import type { AppState, Store } from './store';
 import { DAY, JULIAN_YEAR } from './time';
 import { earliestDeparture, missionDeadline, suggestDates, transferBodies } from './porkchop-dates';
 import { ChainEditor, type ChainJob } from './chain-editor';
+import { MoonEditor, type ChainThere, type MoonHost, type MoonJob } from './moon-editor';
+import { stopOfBurn, type KeptTour } from './kept-tour';
+import { arrivalIn, finer, tourCenters, type FoundArrival } from './moon-view';
 import { defaultInclination, launchOpportunities, type LaunchOpportunity } from './transfer';
 
 const DEG = 180 / Math.PI;
@@ -149,13 +152,20 @@ export class PlannerWindow {
   /** For ChainEditor: the searches behind Suggest routes, in workers of their own. */
   readonly routeDates: RouteDates;
   private readonly chainUi: ChainEditor;
+  /** The same tab about a planet, once its moons are what to go on with. */
+  private readonly moonUi: MoonEditor;
+  private atMoons = false;
+  private readonly newClient: () => PlannerClient;
+  private exact = false;
   // Correct course tab.
   readonly course: CoursePane;
 
   constructor(private readonly store: Store<AppState>, private readonly editor: Editor, private readonly eph: Ephemeris, private readonly pool: ChunkPool, layout: Layout, /** Have the map show a burn just put in the plan. */ readonly showBurn: (i: number) => void) {
-    this.client = new PlannerClient(eph, pool, (plan) => planningLevels(plan, bestEstimate(store.get())));
+    this.newClient = () => new PlannerClient(eph, pool, (plan) => planningLevels(plan, bestEstimate(store.get())));
+    this.client = this.newClient();
     this.routeDates = new RouteDates(eph, pool);
     this.chainUi = new ChainEditor(this, eph);
+    this.moonUi = new MoonEditor(this);
     this.corrector = new Corrector(store, editor, {
       showBurn: (i) => this.showBurn(i),
       stageTable,
@@ -229,6 +239,7 @@ export class PlannerWindow {
     addTab('transfer', 'Transfer', this.transferPane());
     addTab('chain', 'Flyby chain', this.chainPane());
     addTab('course', 'Correct course', this.course.root);
+    this.moonUi.root.classList.add('pl-pane');
     // A button pressed with the mouse gives the focus back to the window, so Space still means play; one reached with
     // the keyboard keeps its own Space and Enter.
     root.addEventListener('click', (e) => {
@@ -277,7 +288,9 @@ export class PlannerWindow {
 
   /** Tests only (window.sendit.setExact): plan with flights without burn execution errors. */
   setExact(on: boolean): void {
+    this.exact = on;
     this.client.setExact(on);
+    this.moonClient?.setExact(on);
   }
 
   open(tab = 'transfer', node: number | null = null): void {
@@ -329,10 +342,15 @@ export class PlannerWindow {
       if (this.departure) this.departure = at === null ? null : { ...this.departure, index: at };
       this.stale.check(s.plan);
       this.chainUi.planChanged(s.plan);
+      this.moonUi.planChanged(s.plan);
       if (this.isOpen) this.syncUse();
     }
     this.course.changed(s, p, this.isOpen && this.shown === 'course');
     if (!this.isOpen) return;
+    if (s.replay !== p.replay || s.plan !== p.plan || s.tour !== p.tour) {
+      this.chainUi.arrivalChanged();
+      this.moonUi.planChanged(s.plan);
+    }
     // The launch proposed follows the site, and whether the flight has begun. (Its own liftoff time does not matter.)
     const site = (x: AppState) => `${x.missionId}|${launchOf(x.plan)?.site ?? x.plan.start.kind}|${x.now !== null}`;
     if (site(s) !== site(p)) this.proposeLaunch();
@@ -340,13 +358,22 @@ export class PlannerWindow {
 
   private tab(id: string): void {
     this.shown = id;
+    const moons = id === 'chain' && this.atMoons;
+    // (In the page only while it shows: its parts go by the names the chain's have.)
+    if (moons !== this.moonUi.root.isConnected) {
+      if (moons) this.chainUi.root.after(this.moonUi.root);
+      else this.moonUi.root.remove();
+    }
     for (const [k, t] of this.tabs) {
-      t.pane.style.display = k === id ? '' : 'none';
+      t.pane.style.display = k === id && !moons ? '' : 'none';
       t.btn.setAttribute('aria-selected', String(k === id));
     }
     if (id === 'transfer') this.chart.draw();
     if (id === 'course') this.course.show();
-    if (id === 'chain' && this.isOpen) this.chainUi.show();
+    if (id === 'chain' && this.isOpen && !moons) {
+      this.chainUi.show();
+      this.chainUi.arrivalChanged();
+    }
     else this.chainUi.hide();
   }
 
@@ -830,6 +857,90 @@ export class PlannerWindow {
     return this.chainUi.root;
   }
 
+  // -- Moons ----------------------------------------------------------------
+
+  /** For ChainEditor: go on with the moons of the planet that a chain, or the plan, comes to. */
+  openMoons(body: string, chain: ChainThere | null): void {
+    this.atMoons = true;
+    this.moonUi.open(body, chain);
+    this.tab('chain');
+  }
+
+  /** For MoonEditor: back to the chain. */
+  back(): void {
+    this.atMoons = false;
+    this.tab('chain');
+  }
+
+  /** For both: where the plan's flight comes to a body with moons worth a flyby, as last flown. */
+  arrival(body?: string): FoundArrival | null {
+    const { replay, plan, now } = this.store.get();
+    if (!replay || replay.preview !== null || replay.plan !== plan) return null;
+    const a = arrivalIn(replay.result, body === undefined ? tourCenters() : [body], body === undefined);
+    // (A few days before it at the least: there the way in can still be aimed.)
+    return a && (now === null || a.t > plan.epoch + now + 5 * DAY) ? a : null;
+  }
+
+  /** For MoonEditor: when the plan's flight is over before its time, s TDB, and what it runs into; null: it is not, or that is not known yet. */
+  endsEarly(): { t: number; body: string } | null {
+    const { replay, plan } = this.store.get();
+    if (!replay || replay.preview !== null || replay.plan !== plan || replay.result.outcome === 'completed') return null;
+    const hit = replay.result.events.filter((e) => e.kind === 'impact' || e.kind === 'atmosphere-entry').at(-1);
+    return hit?.body ? { t: hit.t, body: hit.body } : null;
+  }
+
+  begun(): boolean {
+    return this.store.get().now !== null;
+  }
+
+  missionId(): string {
+    return this.store.get().missionId;
+  }
+
+  nodeNames(): readonly string[] {
+    return this.store.get().nodeNames;
+  }
+
+  /** Tours of moons have a worker of their own: flying one takes minutes, and another job in the same worker would end it. */
+  private moonClient: PlannerClient | null = null;
+  async moonJob<T extends 'moon-search' | 'moon-next' | 'moon-fly'>(job: MoonJob<T> & { type: T }, ta: number, tb: number, onProgress: Parameters<MoonHost['moonJob']>[3]): Promise<Extract<FromPlanner, { type: T }> | null> {
+    if (!this.moonClient) {
+      this.moonClient = this.newClient();
+      if (this.exact) this.moonClient.setExact(true);
+    }
+    try {
+      return (await this.moonClient.run(job as never, ta, tb, onProgress)) as Extract<FromPlanner, { type: T }>;
+    } catch (e) {
+      if (e instanceof Canceled) return null;
+      throw e;
+    }
+  }
+
+  cancelMoons(): void {
+    this.moonClient?.cancel();
+  }
+
+  /** For MoonEditor: a flown tour into the plan, as one change. */
+  applyTour(flown: MissionPlan, names: string[], tour: KeptTour): string | null {
+    const plan = this.corrector.within(flown);
+    const refused = this.corrector.refusal(plan);
+    if (refused) return refused;
+    // (No burn selected: they stay under their one line in the Burn window.)
+    this.editor.replacePlan(plan, null, undefined, commanded(plan), names, tour);
+    const first = stopOfBurn(tour).keys().next().value;
+    if (first !== undefined) this.showBurn(first);
+    return null;
+  }
+
+  /** For both: the tour of moons in the plan. */
+  tour(): KeptTour | null {
+    return this.store.get().tour;
+  }
+
+  workFinely(): void {
+    this.editor.replacePlan(finer(this.store.get().plan));
+  }
+
   /** For ChainEditor: whether a planner job is running. */
   plannerBusy(): boolean {
     return this.client.busy;
@@ -876,13 +987,14 @@ export class PlannerWindow {
    * Reports into `out` (data-state: running, done, failed, canceled). Returns what would fly a chain that fell short, in
    * the order of the report's buttons, and `ready`: put a ship of those in place, with the plan as it was before the chain.
    */
-  async useChain(chain: ChainToFly, out: HTMLElement): Promise<{ remedies: Remedy[]; ready(r: Remedy): void } | null> {
-    const { plan: start, aims } = this.store.get();
+  async useChain(chain: ChainToFly & { /** Moons come after it (moon-view.ts finer). */ finely?: boolean; offer?: boolean }, out: HTMLElement): Promise<{ ok: boolean; offers: { remedies: Remedy[]; ready(r: Remedy): void } | null }> {
+    const { plan: given, aims } = this.store.get();
+    const start = chain.finely ? finer(given) : given;
     /** How it stands or ended, always in view, and under it the rest, which scrolls. */
-    const show = (state: string, outcome: string, rest = ''): null => {
+    const show = (state: string, outcome: string, rest = ''): { ok: boolean; offers: null } => {
       out.dataset.state = state;
       out.innerHTML = outcome + (rest && `<div class="pl-apply-rest">${rest}</div>`);
-      return null;
+      return { ok: state === 'done', offers: null };
     };
     const tDep = chain.times[0];
     const late = start.burns.findIndex((b) => start.epoch + b.start + b.duration >= tDep - 2 * 3600);
@@ -902,7 +1014,7 @@ export class PlannerWindow {
     }, (q) => { show('running', `<div class="hint">Flying the chain: ${esc(q.doing)}…</div>`, chainTable(q)); }).catch((e: Error) => e);
     if (f instanceof Error) return show('failed', `<div class="pl-fail">${esc(f.message)}</div>`);
     // Apply what succeeded, unless canceled or the plan changed meanwhile.
-    const changed = f.state !== 'canceled' && f.applied > 0 && this.store.get().plan !== start;
+    const changed = f.state !== 'canceled' && f.applied > 0 && this.store.get().plan !== given;
     let tail = chainNote(f);
     if (f.state !== 'canceled' && f.applied > 0 && !changed) {
       // The whole flight is in the plan: that is what was planned, whatever its burns then do (profile.ts).
@@ -911,18 +1023,18 @@ export class PlannerWindow {
       tail += `<div class="hint">Applied ${f.applied === f.legs ? 'every leg' : `legs 1 to ${f.applied}`} as ordinary nodes. Play to the departure burn and fire it. When tracking has found out how it went, use Correct course: it remembers the passes of this chain.</div>`;
     }
     // (A ship under way is what it is.)
-    const choose = !missionById(this.store.get().missionId)?.def && this.store.get().now === null;
+    const choose = !missionById(this.store.get().missionId)?.def && this.store.get().now === null && chain.offer !== false;
     // (A departure that falls short is all there is, and the outcome says it.)
     const table = f.rows.length === 1 && f.rows[0].short ? '' : chainTable(f);
-    show(f.state, chainOutcome(f, choose, changed), table + tail);
-    return {
+    const { ok } = show(f.state, chainOutcome(f, choose, changed), table + tail);
+    return { ok: ok && !changed, offers: {
       remedies: chainRemedies(f, choose),
       ready: (r) => {
         // (The clock is not turned back: once the flight has begun, only the orbit asked for changes.)
         if (this.store.get().now !== null) return;
         const own = !r.vehicle && !r.preset;
-        if (!own || f.applied > 0) this.editor.replacePlan(own ? start : setStages(start, r.lower, r.craft), null, aims);
+        if (!own || f.applied > 0) this.editor.replacePlan(own ? given : setStages(given, r.lower, r.craft), null, aims);
       },
-    };
+    } };
   }
 }

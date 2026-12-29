@@ -25,6 +25,7 @@ import { burnsIgnited, nowT } from './flight';
 import { earlyEnd, FlightEnd, type EndEditor } from './flight-end';
 import { el, formatMet, setText } from './dom';
 import { axisTime, fmtTime, otherTime, parseTime, predictedNote, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
+import { stopOfBurn, tourLine } from './kept-tour';
 import { nodesOf } from './nodes';
 import { stageStyle } from './palette';
 import { stageRows } from './vehicle';
@@ -34,6 +35,8 @@ import { formatCalendar, tdbToCalendar } from './time';
 /** Nice axis steps, s. */
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 2 * 86400, 5 * 86400, 10 * 86400, 30 * 86400, 100 * 86400, 365.25 * 86400, 5 * 365.25 * 86400];
 export const MIN_WINDOW = 20; // s
+/** Burns of a tour closer than this on average are drawn as one band. */
+const BAND_PX = 12;
 
 /** Smallest nice step giving at most `maxTicks` ticks over `span` seconds. */
 export function niceStep(span: number, maxTicks: number): number {
@@ -202,7 +205,7 @@ export class Timeline {
     this.wireZoom();
     this.wireTicks();
     store.subscribe((s, p) => {
-      if (s.t !== p.t || s.now !== p.now || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.plan !== p.plan || s.selectedEvent !== p.selectedEvent || s.missionId !== p.missionId) this.render(s);
+      if (s.t !== p.t || s.now !== p.now || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.plan !== p.plan || s.tour !== p.tour || s.selectedEvent !== p.selectedEvent || s.missionId !== p.missionId) this.render(s);
     });
     // First render after the app has finished setting up (the mark getters read state created later).
     requestAnimationFrame(() => {
@@ -443,6 +446,12 @@ export class Timeline {
       const p = press;
       press = null;
       if (!commit || p.moved || !p.times.length) return;
+      if (p.el.dataset.fit) {
+        const [a, b] = p.el.dataset.fit.split(',').map(Number);
+        this.hideTip();
+        this.seek(p.times[0]);
+        return this.setWindow([a, b]);
+      }
       const i = this.cycle && this.cycle.key === p.key ? (this.cycle.i + 1) % p.times.length : 0;
       this.cycle = { key: p.key, i };
       this.seek(p.times[i]);
@@ -573,7 +582,29 @@ export class Timeline {
     const rows = stageRows(s.plan);
     const staged = rows.length > 1;
     const fired = burnsIgnited(s.plan);
-    nodesOf(s.plan).forEach((n, i) => {
+    const px = (t: number) => ((t - w0) / (w1 - w0)) * W;
+    // A tour of moons: one band while its burns are too close to tell apart; a click fits it, and its burns show by themselves.
+    const stopOf = stopOfBurn(s.tour);
+    const infos = nodesOf(s.plan);
+    const tourTimes = infos.flatMap((n, i) => (stopOf.has(i) ? [ep + n.burn.start] : []));
+    const ends = [Math.min(...tourTimes), Math.max(...tourTimes)] as const;
+    const banded = tourTimes.length > 5 && (px(ends[1]) - px(ends[0])) / (tourTimes.length - 1) < BAND_PX;
+    const hidden = (i: number) => banded && stopOf.has(i) && s.selectedNode !== i;
+    if (banded && px(ends[1]) > 0 && px(ends[0]) < W) {
+      const [x0, x1] = [Math.max(0, px(ends[0])), Math.min(W, px(ends[1]))];
+      const text = tourLine(s.tour!, tourTimes.length);
+      const band = el('span', { className: 'tl-tour', role: 'button', tabIndex: -1 });
+      band.dataset.tip = `${text} · ${fmtTime(ends[0] - ep, 0)} to ${fmtTime(ends[1] - ep, 0)}\nClick to see its burns`;
+      band.setAttribute('aria-label', text);
+      band.dataset.times = String(ends[0]);
+      const m = 0.03 * (ends[1] - ends[0]);
+      band.dataset.fit = `${ends[0] - m},${ends[1] + m}`;
+      band.style.left = `${(x0 / W) * 100}%`;
+      band.style.width = `${((x1 - x0) / W) * 100}%`;
+      out.push(band);
+    }
+    infos.forEach((n, i) => {
+      if (hidden(i)) return;
       const row = rows[n.stage];
       const ss = stageStyle(n.stage, !row || row.isSpacecraft, row?.tag);
       const t0 = ep + n.burn.start;
@@ -596,13 +627,14 @@ export class Timeline {
       out.push(sp);
     });
     const pts: Mark[] = [];
-    const px = (t: number) => ((t - w0) / (w1 - w0)) * W;
     // (At its ignition, the time it says.)
-    nodesOf(s.plan).forEach((n, i) => pts.push({ x: px(ep + n.burn.start), t: ep + n.burn.start, label: `Node ${fmtTime(n.burn.start, 0)}`, kind: 'node', words: `Maneuver node ${i + 1}${staged ? ` · ${stageStyle(n.stage, !rows[n.stage] || rows[n.stage].isSpacecraft, rows[n.stage]?.tag).tag}` : ''}` }));
+    infos.forEach((n, i) => hidden(i) || pts.push({ x: px(ep + n.burn.start), t: ep + n.burn.start, label: `Node ${fmtTime(n.burn.start, 0)}`, kind: 'node', words: `Maneuver node ${i + 1}${staged ? ` · ${stageStyle(n.stage, !rows[n.stage] || rows[n.stage].isSpacecraft, rows[n.stage]?.tag).tag}` : ''}` }));
     for (const e of this.marks.events()) pts.push({ x: px(e.t), t: e.t, label: `${e.label} ${fmtTime(e.t - ep, 0)}`, kind: e.kind, words: e.words ?? e.label, old: e.old });
     for (const c of this.marks.crossings()) pts.push({ x: px(c.t), t: c.t, label: `${c.ascending ? 'AN' : 'DN'} ${fmtTime(c.t - ep, 0)}`, kind: c.ascending ? 'pnode an' : 'pnode dn', words: c.words ?? `${c.ascending ? 'Ascending' : 'Descending'} node (crosses the reference plane)`, old: c.old });
     const when = (t: number) => fmtTime(t - ep, 0);
-    for (const g of cluster(pts.filter((p) => p.x >= -2 && p.x <= W + 2), 5)) {
+    // (Its passes and turns are as close as its burns: they come with them, and what ended the flight always shows.)
+    const covered = (p: Mark) => banded && p.kind !== 'node' && p.kind !== 'failure' && p.t >= ends[0] && p.t <= ends[1];
+    for (const g of cluster(pts.filter((p) => p.x >= -2 && p.x <= W + 2 && !covered(p)), 5)) {
       const kinds = new Set(g.map((p) => p.kind));
       const k = kinds.has('failure') ? 'failure' : kinds.has('node') ? 'node' : [...kinds][0];
       const tip = tipText(g, when);

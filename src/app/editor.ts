@@ -16,9 +16,10 @@ import type { FrameSpec } from './frames';
 import type { Aim } from './aims';
 import { cleanProfile, type Profile } from './profile';
 import { History } from './history';
+import { followTour, type KeptTour } from './kept-tour';
 import { earliestIgnition, ignite, nextIgnition, nowMet, nowT, openPlan, pastChange, rewound } from './flight';
 import { fromIcrf, remapGround, toIcrf, type Axes, type NodeFrame } from './ground';
-import { insertName, moveName, remapNames, removeName, sanitizeName, setName } from './node-names';
+import { fitNames, insertName, moveName, remapNames, removeName, sanitizeName, setName } from './node-names';
 
 /** What undo restores: the plan with what is kept beside it, the disabled nodes and the selection. */
 export interface PlanSnapshot {
@@ -27,6 +28,7 @@ export interface PlanSnapshot {
   nodeNames: readonly string[];
   nodeGround: readonly string[];
   aims: readonly Aim[];
+  tour: KeptTour | null;
   profile: Profile;
   selectedNode: number | null;
 }
@@ -55,7 +57,7 @@ export class Editor {
 
   private snapshot(): PlanSnapshot {
     const s = this.store.get();
-    return { plan: s.plan, parked: s.parked, nodeNames: s.nodeNames, nodeGround: s.nodeGround, aims: s.aims, profile: s.profile, selectedNode: s.selectedNode };
+    return { plan: s.plan, parked: s.parked, nodeNames: s.nodeNames, nodeGround: s.nodeGround, aims: s.aims, profile: s.profile, tour: s.tour, selectedNode: s.selectedNode };
   }
 
   private historyChanged(): void {
@@ -148,7 +150,7 @@ export class Editor {
       this.store.set({ notice: `Cannot undo further: it would change what has already been flown. ${why}` });
       return false;
     }
-    if (s) this.store.set({ plan: s.plan, parked: s.parked, nodeNames: s.nodeNames, nodeGround: s.nodeGround, aims: s.aims, profile: s.profile ?? this.store.get().profile, selectedNode: s.selectedNode });
+    if (s) this.store.set({ plan: s.plan, parked: s.parked, nodeNames: s.nodeNames, nodeGround: s.nodeGround, aims: s.aims, profile: s.profile ?? this.store.get().profile, tour: s.tour, selectedNode: s.selectedNode });
     this.historyChanged();
     return !!s;
   }
@@ -215,7 +217,9 @@ export class Editor {
       return;
     }
     this.record(key);
-    this.store.set({ plan, ...extra });
+    const was = this.store.get().tour;
+    const tour = was && followTour(was, this.plan.burns, plan.burns);
+    this.store.set({ plan, ...(tour !== was ? { tour } : {}), ...extra });
   }
 
   selectMission(id: string): void {
@@ -227,17 +231,17 @@ export class Editor {
     // The cursor starts with the clock; in a historical flight (all flown) at its start, to be looked through.
     const t = plan.epoch + simulationStartOffset(plan.start);
     this.resetHistory();
-    this.store.set({ missionId: m.id, plan, now, parked: [], nodeNames: [], nodeGround: [], aims: [], profile: null, planned: null, plannedState: 'none', selectedPass: null, selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ahead: null, cut: null, paused: true, t, loadingTarget: t, ...(frame ? { frame } : {}) });
+    this.store.set({ missionId: m.id, plan, now, parked: [], nodeNames: [], nodeGround: [], aims: [], profile: null, tour: null, planned: null, plannedState: 'none', selectedPass: null, selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ahead: null, cut: null, paused: true, t, loadingTarget: t, ...(frame ? { frame } : {}) });
   }
 
   /** Replace the whole plan (shared link, saved state, a leaderboard flight): the clock is the plan's own. */
-  load(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[] = [], nodeNames: readonly string[] = [], aims: readonly Aim[] = [], nodeGround: readonly string[] = [], profile: Profile = null): void {
+  load(missionId: string, plan: MissionPlan, parked: readonly ManeuverNode[] = [], nodeNames: readonly string[] = [], aims: readonly Aim[] = [], nodeGround: readonly string[] = [], profile: Profile = null, tour: KeptTour | null = null): void {
     const open = openPlan(loadedPlan(missionId, plan), this.fingerprint);
     const m = missionForLoadedPlan(missionId, open.plan);
     const notice = [isHistorical(m.missionId) ? null : open.notice, m.notice].filter(Boolean).join('\n');
     const t = nowT(open);
     this.resetHistory();
-    this.store.set({ missionId: m.missionId, plan: open.plan, now: open.now, paused: true, t, loadingTarget: t, parked, nodeNames, nodeGround, aims, profile: cleanProfile(profile, open.plan), planned: null, plannedState: 'none', selectedPass: null, selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ahead: null, cut: null, ...(notice ? { notice } : {}) });
+    this.store.set({ missionId: m.missionId, plan: open.plan, now: open.now, paused: true, t, loadingTarget: t, parked, nodeNames, nodeGround, aims, profile: cleanProfile(profile, open.plan), tour, planned: null, plannedState: 'none', selectedPass: null, selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ahead: null, cut: null, ...(notice ? { notice } : {}) });
   }
 
   /** Keep `profile` as the flight as planned ('none': take away the one there is); the plan stays as it is. */
@@ -246,8 +250,8 @@ export class Editor {
   }
 
   /** Replace the plan with one made by a planning aid (same mission; ordinary nodes), which may note the passes it aims for. */
-  replacePlan(plan: MissionPlan, selectedNode: number | null = null, aims: readonly Aim[] = this.store.get().aims, profile: Profile = this.store.get().profile): void {
-    this.commit(plan, { selectedNode, aims, profile, nodeNames: remapNames(this.names, this.plan.burns, plan.burns), nodeGround: remapGround(this.ground, this.plan.burns, plan.burns) });
+  replacePlan(plan: MissionPlan, selectedNode: number | null = null, aims: readonly Aim[] = this.store.get().aims, profile: Profile = this.store.get().profile, names: readonly string[] | null = null, tour?: KeptTour): void {
+    this.commit(plan, { selectedNode, aims, profile, ...(tour ? { tour } : {}), nodeNames: names ? fitNames(names, plan.burns.length) : remapNames(this.names, this.plan.burns, plan.burns), nodeGround: remapGround(this.ground, this.plan.burns, plan.burns) });
   }
 
   /**

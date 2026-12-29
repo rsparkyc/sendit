@@ -14,9 +14,10 @@
  * THE AIMS are the targets of Correct course. The profile's passes are where the planned flight goes, worked out by flying it,
  * and they are offered as targets too where no aim is noted (course-ui.ts).
  */
-import { SAME_PASS, type Aim } from './aims';
+import type { Aim } from './aims';
 import { PlanError, decodePlan, encodePlan, type MissionPlan, type PlanBurn, type TrajectoryEvent } from './mission-layer';
 import { aimPoint, type Vec3 } from './pass';
+import { comesBy, samePass } from './pass-scale';
 import { BODIES } from './physics';
 import { flownTolerance, onTarget, sideOf } from './transfer';
 
@@ -146,9 +147,6 @@ export interface Pass {
   at: Vec3;
 }
 
-/** Farther than this at closest (m) it does not come by (as ahead.ts has it). */
-const COMES_BY = 2e9;
-
 const CLOSEST: readonly string[] = ['periapsis', 'impact', 'atmosphere-entry'];
 
 export function passOf(e: TrajectoryEvent): Pass {
@@ -196,7 +194,7 @@ export function passFor(passes: readonly Pass[], a: { body: string; t: number },
   let best = -1;
   passes.forEach((p, i) => {
     if (p.body !== a.body) return;
-    if (!Number.isFinite(a.t) ? best < 0 && p.t > from : Math.abs(p.t - a.t) <= SAME_PASS && (best < 0 || Math.abs(p.t - a.t) < Math.abs(passes[best].t - a.t))) best = i;
+    if (!Number.isFinite(a.t) ? best < 0 && p.t > from : Math.abs(p.t - a.t) <= samePass(p.body) && (best < 0 || Math.abs(p.t - a.t) < Math.abs(passes[best].t - a.t))) best = i;
   });
   return best < 0 ? null : best;
 }
@@ -207,7 +205,7 @@ export function passFor(passes: readonly Pass[], a: { body: string; t: number },
  */
 export function expectedPasses(planned: readonly Pass[], events: readonly TrajectoryEvent[]): (Pass | null)[] {
   const near = new Map<string, TrajectoryEvent[]>();
-  for (const e of events) if (CLOSEST.includes(e.kind) && e.distance < COMES_BY) near.set(e.body, [...(near.get(e.body) ?? []), e]);
+  for (const e of events) if (CLOSEST.includes(e.kind) && e.distance < comesBy(e.body)) near.set(e.body, [...(near.get(e.body) ?? []), e]);
   return planned.map((p, i) => {
     let best: TrajectoryEvent | null = null;
     for (const e of near.get(p.body) ?? []) if (!best || Math.abs(e.t - p.t) < Math.abs(best.t - p.t)) best = e;
@@ -248,6 +246,6 @@ export function passOff(planned: Pass, now: Pass): PassOff {
  * planned. A plan corrected or edited since goes elsewhere when flown without its errors.
  */
 export function meetsAims(passes: readonly Pass[], aims: readonly Aim[]): boolean {
-  return aims.length > 0 && aims.every((a) => passes.some((p) => p.body === a.body && Math.abs(p.t - a.t) < 2 * DAY && onTarget(p, a.altitude)
+  return aims.length > 0 && aims.every((a) => passes.some((p) => p.body === a.body && Math.abs(p.t - a.t) < Math.min(2 * DAY, samePass(a.body)) && onTarget(p, a.altitude)
     && (a.theta === null || p.theta === null || Math.abs(((((p.theta - a.theta) % 360) + 540) % 360) - 180) < 15)));
 }

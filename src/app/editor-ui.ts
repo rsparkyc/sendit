@@ -12,6 +12,7 @@
  *
  * Each panel builds its DOM once and updates it from the store.
  */
+import { stopName, stopOfBurn, tourLine } from './kept-tour';
 import { bestEstimate, spreadOf } from './ahead';
 import { KNOWN, allKnown, openShare } from './tracking';
 import { SPREAD_HINT, TRACKING_HINT, spreadText } from './tracking-view';
@@ -908,7 +909,7 @@ export class NodesPanel {
       this.sepErr);
     this.root = section('Maneuver nodes', 'nodes', this.planErr, el('div', { className: 'burn-bar' }, addCursor, this.addSepBtn), this.list, this.detail, this.sepDetail);
     ctx.store.subscribe((s, p) => {
-      if (s.plan !== p.plan || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.parked !== p.parked || progressKey(s) !== progressKey(p)) this.render();
+      if (s.plan !== p.plan || s.tour !== p.tour || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.parked !== p.parked || progressKey(s) !== progressKey(p)) this.render();
       else if (s.now !== p.now && this.listShown) tickCounts(this.list);
     });
     this.render();
@@ -973,6 +974,21 @@ export class NodesPanel {
   private readonly burnRows = new Map<number, BurnRow & { chip: HTMLElement; chipKey: string }>();
   private readonly sepRows = new Map<number, BurnRow>();
   private readonly offers = new Map<number, { el: HTMLElement; btn: HTMLButtonElement }>();
+
+  /** The burns of a tour of moons are under one line (kept-tour.ts): open or not, and the stop whose burns show. */
+  private tourOpen = false;
+  private tourStop: number | null = null;
+  private tourSel: number | null = null;
+  private readonly tourRow = foldRow('tour-row', () => { this.tourOpen = !this.tourOpen; this.render(); this.onTourFold(); });
+  /** Under its one line; the map then marks it once too. */
+  get tourFolded(): boolean { return !this.tourOpen; }
+  onTourFold: () => void = () => {};
+  private readonly stopRows = new Map<number, ReturnType<typeof foldRow>>();
+  private stopRowFor(k: number) {
+    let r = this.stopRows.get(k);
+    if (!r) this.stopRows.set(k, r = foldRow('stop-row', () => { this.tourStop = this.tourStop === k ? null : k; this.render(); }));
+    return r;
+  }
 
   private parkedShown: AppState['parked'] | null = null;
   private parkedRows: BurnRow[] = [];
@@ -1084,14 +1100,37 @@ export class NodesPanel {
     const fired = burnsIgnited(plan);
     const done = burnsDone(s);
     let si = 0;
+    // A tour's burns: one line for them all, then one for each stop, then the burns of the stop looked at.
+    const stopOf = stopOfBurn(s.tour);
+    const inTour = s.selectedNode === null ? undefined : stopOf.get(s.selectedNode);
+    if (s.selectedNode !== this.tourSel) {
+      this.tourSel = s.selectedNode;
+      if (inTour !== undefined) [this.tourOpen, this.tourStop] = [true, inTour];
+    }
+    let lineIn = false, stopIn: number | undefined;
+    const wrong = (is: Iterable<number>) => [...is].some((i) => errs.burns.has(i) || infos[i]?.short);
+    const asks = (is: Iterable<number>) => [...is].reduce((q, i) => q + dvMagnitude(infos[i].node.dv), 0);
     infos.forEach((x, i) => {
       while (si < seps.length && seps[si].time <= x.burn.start) want.push(sepRow(seps[si++]));
       const e = errs.burns.get(i);
       const frame = s.nodeGround[i] ? `${bodyName(s.nodeGround[i])} surface` : x.node.frame.kind === 'orbital' ? bodyName(x.node.frame.body) : 'inertial';
       const actual = shown?.[i];
       const st = rows[x.stage];
+      const stop = s.tour ? stopOf.get(i) : undefined;
+      if (s.tour && stop !== undefined) {
+        const all = [...stopOf.keys()].filter((j) => infos[j]);
+        if (!lineIn) want.push(this.tourRow.set(tourLine(s.tour, all.length), null, fmtDvFine(asks(all)), this.tourOpen, wrong(all)));
+        lineIn = true;
+        if (!this.tourOpen) return;
+        if (stop !== stopIn) {
+          const own = all.filter((j) => stopOf.get(j) === stop);
+          want.push(this.stopRowFor(stop).set(stopName(s.tour.body, s.tour.flown.stops[stop], stop), x.burn.start, fmtDvFine(asks(own)), this.tourStop === stop, wrong(own), { text: () => burnCount(this.ctx.store.get(), i), what: 'Time to its first ignition, at' }));
+        }
+        stopIn = stop;
+        if (this.tourStop !== stop) return;
+      }
       const r = this.burnRowFor(i);
-      r.el.className = `node-row${s.selectedNode === i ? ' selected' : ''}${e ? ' invalid' : ''}${i < fired ? ' flown' : ''}`;
+      r.el.className = `node-row${s.selectedNode === i ? ' selected' : ''}${e ? ' invalid' : ''}${i < fired ? ' flown' : ''}${stop === undefined ? '' : ' in-stop'}`;
       const chipKey = staged && st ? `${x.stage}/${st.tag}/${st.name}/${st.isSpacecraft}` : '';
       if (r.chipKey !== chipKey) {
         r.chipKey = chipKey;
@@ -1577,6 +1616,26 @@ function burnRow(idx: string, chip: HTMLElement | null, on: HTMLElement | null, 
   const err = el('div', { className: 'nerr', hidden: true });
   const row = el('div', { className: 'node-row' }, el('span', { className: 'non' }, on), el('span', { className: 'nidx', textContent: idx }), chip ?? cell('nchip'), name, met, dv, state, el('span', { className: 'ndel' }, del), err);
   return { el: row, on, name, met, dv, state, del, err };
+}
+
+/** A line of the burn list that others fold under. */
+function foldRow(cls: string, toggle: () => void) {
+  const [name, met, dv] = ['nname', 'nmet', 'ndv'].map((className) => el('span', { className }));
+  const root = el('div', { className: `node-row fold-row ${cls}` }, el('span', { className: 'nfold', ariaHidden: 'true' }), name, met, dv);
+  root.onclick = (e) => { if (!(e.target as Element).closest('.time-toggle')) toggle(); };
+  activatable(root);
+  return {
+    set(text: string, t: number | null, sum: string, open: boolean, wrong: boolean, count?: Parameters<typeof setTimeEl>[3]): HTMLElement {
+      setText(name, text);
+      name.title = text;
+      if (t !== null) setTimeEl(met, t, 0, count);
+      setText(dv, sum);
+      root.setAttribute('aria-expanded', String(open));
+      root.setAttribute('aria-label', `${text}, ${sum}${wrong ? ', with a problem' : ''}`);
+      root.classList.toggle('invalid', wrong);
+      return root;
+    },
+  };
 }
 
 /** A number that always shows, under a small label (window.css `ui-facts`). */
