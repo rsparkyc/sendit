@@ -31,6 +31,8 @@ export interface ChainCase {
   /** Start a day before the departure in a circular orbit this high at the first stop, m, in a plane that has the departure's direction in it. */
   from?: number;
   capture?: CaptureOrbit | null;
+  /** Integrator tolerance of the plan (default: the mission's). */
+  rtol?: number;
   /** Lower stages, then the ship; none: the mission's. */
   stages: readonly Spacecraft[];
 }
@@ -85,7 +87,8 @@ export function chainRunner(engine: CoreEngine, missionId = 'sandbox', opts: Pla
     async fly(c: ChainCase): Promise<{ f: ChainFlight; ch: ReturnType<typeof chainOf>; ms: number }> {
       const ch = chainOf(c);
       const t0 = performance.now();
-      const plan = planOf(c.stages);
+      const own = planOf(c.stages);
+      const plan = c.rtol === undefined ? own : { ...own, rtol: c.rtol };
       const f = await flyChain({ central: c.central, seq: c.seq, ...ch, capture: c.capture ?? null }, c.from === undefined ? plan : { ...plan, epoch: Math.round(ch.times[0] - DAY), start: orbitAt(c.seq[0], c.from, ch.result.departureVInf) }, host, jobs, () => undefined);
       return { f, ch, ms: performance.now() - t0 };
     },
