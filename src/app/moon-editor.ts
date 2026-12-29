@@ -27,7 +27,7 @@ import { fmtDay, plannerDate } from './timefmt';
 import { bodyRadius, distanceMode, fromSurface, onDistanceMode } from './units';
 
 const DEG = 180 / Math.PI;
-/** Room, px, from which the results are beside the map (as in chain-editor.ts, but they are narrower here). */
+/** Room, px, from which the results are beside the map (as in chain-editor.ts, but they need less here). */
 const BESIDE_W = 760;
 const BESIDE_H = 380;
 /** The last orbit is flown on for this long (moon-job.ts LASTING), and positions are held a little longer, days. */
@@ -132,27 +132,29 @@ export class MoonEditor {
       el('div', { className: 'pl-tour-goal' },
         el('label', { className: 'pl-field' }, el('span', { textContent: 'Goal' }), this.goalSel), this.apo.root, this.periField, this.peri.root),
       el('div', { className: 'pl-days' }, this.time.root),
-      this.others, this.list,
       fold('How this works',
         el('div', { className: 'hint', textContent: 'A pass of a moon turns the ship’s way past it. Passing ahead of the moon takes speed off the ship’s orbit about the planet, passing behind it adds some, and neither costs fuel. After a burn into a very long orbit, one pass after another makes the orbit smaller.' }),
         el('div', { className: 'hint', textContent: 'On the map every orbit about the planet is a point: how close it comes to the planet across, how far out it goes up. All orbits on one of a moon’s lines meet that moon at the same v∞, so a pass moves the ship along such a line, and where two moons’ lines cross it can change from one moon to the other.' }),
-        el('div', { className: 'hint', textContent: 'Finding a tour takes some ten seconds; it takes the moons where they really are, and the ship on ellipses between them. Flying it takes two to six minutes: every pass is aimed and flown in the full simulation, and where a pass turns out not to lead on, another way or another tour is tried, so the list can change and get shorter. The last orbit is flown on for a year to see that it lasts. No burn goes exactly as planned: small corrections come on top as you fly.' })),
+        el('div', { className: 'hint', textContent: 'Finding a tour takes up to half a minute; it takes the moons where they really are, and the ship on ellipses between them. Flying it takes two to six minutes: every pass is aimed and flown in the full simulation, and where a pass turns out not to lead on, another way or another tour is tried, so the list can change and get shorter. The last orbit is flown on for a year to see that it lasts. No burn goes exactly as planned: small corrections come on top as you fly.' })),
     ], [this.out, this.sum, el('div', { className: 'pl-row' }, this.flyBtn, this.findBtn, this.widerBtn)]);
     const body = this.root.firstElementChild!;
-    const main = el('div', { className: 'pl-chain-main' });
-    body.replaceWith(main);
+    // Beside the map there is room for all of what was found; in a narrower window it comes after the goal.
+    const found = el('div', { className: 'pl-tour-found' }, this.results, this.others, this.list);
+    const help = body.lastElementChild!;
+    const column = el('div', { className: 'pl-tour-column' }, this.strip, body);
+    const main = el('div', { className: 'pl-chain-main' }, column);
     this.results.append(this.numbers, el('div', { className: 'hint', textContent: 'Radiation near the planet is not modeled.' }));
     this.strip.append(this.map.root);
-    main.append(head, this.strip, body);
-    body.prepend(this.results);
+    this.root.prepend(head, main);
+    help.before(found);
     new ResizeObserver(([e]) => {
       const { width, height } = e.contentRect;
       if (width === 0) return;
       const beside = width >= BESIDE_W && height > BESIDE_H;
-      if (beside === (this.results.parentElement === this.strip)) return;
+      if (beside === (found.parentElement === main)) return;
       this.root.classList.toggle('beside', beside);
-      if (beside) this.strip.append(this.results);
-      else body.prepend(this.results);
+      if (beside) main.append(found);
+      else help.before(found);
     }).observe(this.root);
   }
 
@@ -395,7 +397,7 @@ export class MoonEditor {
       const why = this.failure || (r && !r.ok ? r.message : '');
       const without = r?.alone ? ` With burns alone the same takes ${fmtDv(r.alone.dv)} in ${days(r.alone.days)}.` : '';
       say(why ? `<div class="pl-fail">${esc(this.sentence(why))}${without}${this.failure ? '' : ' Allow more time, or choose another orbit.'}</div>` : `<div class="hint">Choose a goal, then Find a tour: how to get there with the least fuel by flying past ${esc(usefulMoons(this.view.system).map((m) => m.name).join(', '))}.${has === null ? '' : ` The ship arrives with ${fmtDv(has)}.`}</div>`);
-      this.sum.textContent = this.working === 'find' ? 'Looking for tours: some ten seconds…' : 'No tour yet';
+      this.sum.textContent = this.working === 'find' ? 'Looking for tours: up to half a minute…' : 'No tour yet';
       return;
     }
     const need = withCorrections(tour);
@@ -411,7 +413,8 @@ export class MoonEditor {
     const scarce = left !== null && left < Math.max(20, 0.05 * dv);
     let html = `<table class="pl-table pl-tour-sums"><tr><th></th><th>Burns</th><th>Time</th></tr>${row(flown ? 'With its moons, as flown' : 'With its moons', fmtDv(dv), days(time), 'main')}`;
     html += parts.filter(([, v]) => v >= 0.05).map(([what, v]) => row(`<span class="pl-tour-part">${what}</span>`, fmtDv(v), '')).join('');
-    html += alone ? row('Burns alone', fmtDv(alone.dv), days(alone.days)) : row('Burns alone', '—', 'not in that time');
+    if (flown) html += row('As searched for', fmtDv(need.dv), days(tour.days));
+    html += alone ? row('Burns alone', fmtDv(alone.dv), alone.days < 0.5 ? 'at once' : days(alone.days)) : row('Burns alone', '—', 'not in that time');
     if (has !== null) html += row('The ship arrives with', fmtDv(has), '') + row(left! < 0 ? 'Short by' : flown ? 'Left at the end' : 'Would be left', fmtDv(Math.abs(left!)), '', left! < 0 ? 'main bad' : scarce ? 'main warnc' : 'main');
     html += '</table>';
     if (has !== null && left! < 0) html += `<div class="pl-fail">The ship has ${fmtDv(has)} and this takes ${fmtDv(dv)}: ${fmtDv(-left!)} short. Allow more time, ask for a larger orbit, or bring more propellant.</div>`;
@@ -422,14 +425,14 @@ export class MoonEditor {
       const about = this.about;
       const alt = (o: { periapsis: number; apoapsis: number }) => `${fromSurface(o.periapsis, about).replace(/ km.*$/, '')} × ${fromSurface(o.apoapsis, about)}`;
       if (orbit) html += `<div>Ends in ${alt(orbit)} about ${esc(nameOf(about))}.${instead ? ` You asked for ${alt(instead)}: an orbit that size would not last there, so the largest that does was taken.` : ''}</div>`;
-      if (flown.crosses?.length) html += `<div class="pl-note">It comes near the orbit${flown.crosses.length > 1 ? 's' : ''} of ${esc(flown.crosses.map(nameOf).join(' and '))}: over years a close pass there can change it.</div>`;
+      if (flown.crosses.length) html += `<div class="pl-note">It comes near the orbit${flown.crosses.length > 1 ? 's' : ''} of ${esc(flown.crosses.map(nameOf).join(' and '))}: over years a close pass there can change it.</div>`;
       if (r.tours[this.pick].stops.filter((z) => z.kind === 'pass').some((z, k) => flown.stops[k + 1]?.body !== z.body)) html += '<div class="pl-note">The tour found could not be flown as it was: this is the way that worked.</div>';
       if (lasts) html += `<div class="${lasts.ok ? '' : 'bad'}">${lasts.ok ? `It lasts: flown on for ${days(lasts.days)}, it stays between ${fromSurface(lasts.lowest, about)} and ${fromSurface(lasts.highest, about)}.` : `It does not last: ${days(lasts.days)}${flown.hits ? `, then the ship runs into ${esc(nameOf(flown.hits))}` : ''}.`}</div>`;
     }
     if (!current && !flown) html += '<div class="pl-stale">For the goal or the time as they were: find a tour again.</div>';
     say(html);
     const saves = alone ? alone.dv - dv : 0;
-    this.sum.innerHTML = this.working === 'find' ? 'Looking for tours: some ten seconds…' : `<b>${fmtDv(dv)}</b> in ${days(time)}${alone && saves > 0 ? `, ${fmtDv(saves)} less than with burns alone` : ''}${left === null ? '' : left < 0 ? `, <b class="bad">${fmtDv(-left)} short</b>` : `, <b class="${scarce ? 'warnc' : ''}">${fmtDv(left)} left</b>`}`;
+    this.sum.innerHTML = this.working === 'find' ? 'Looking for tours: up to half a minute…' : `<b>${fmtDv(dv)}</b> in ${days(time)}${left === null ? '' : left < 0 ? `, <b class="bad">${fmtDv(-left)} short</b>` : `, <b class="${scarce ? 'warnc' : ''}">${fmtDv(left)} left</b>`}${alone && saves > 0 ? `, ${fmtDv(saves)} less than with burns alone` : ''}`;
   }
 
   private renderOthers(): void {
@@ -480,6 +483,6 @@ export class MoonEditor {
     if (after) lines.push(`Orbit ${before ? `${orbitSize(view.central, before, true)} → ` : ''}${orbitSize(view.central, after)}`);
     const burns = z.burns.filter((b) => b.dv >= 0.005);
     return el('div', { className: 'pl-tour-detail' }, f ? pic : null,
-      el('div', { innerHTML: lines.map((t) => `<div>${esc(t)}</div>`).join('') + (burns.length ? `<table class="pl-table"><tr><th>Burn</th><th>When</th><th>Δv</th></tr>${burns.map((b) => `<tr><td>${b.index === null ? '' : `#${b.index + 1} `}${BURN[b.kind]}</td><td>${fmtDay(b.t)}</td><td>${fmtDvFine(b.dv)}</td></tr>`).join('')}</table>` : '<div class="hint">No burn for this stop.</div>') }));
+      el('div', { innerHTML: lines.map((t) => `<div>${esc(t)}</div>`).join('') + (burns.length ? `<table class="pl-table"><tr><th>Burn</th><th>When</th><th>Δv</th></tr>${burns.map((b) => `<tr><td>${b.index === null ? '' : `#${b.index + 1} `}${BURN[b.kind]}</td><td class="nowrap">${fmtDay(b.t)}</td><td class="nowrap">${fmtDvFine(b.dv)}</td></tr>`).join('')}</table>` : '<div class="hint">No burn for this stop.</div>') }));
   }
 }

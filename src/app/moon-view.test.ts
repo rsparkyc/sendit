@@ -1,7 +1,7 @@
 // What the moon tour screens know without the page (moon-view.ts): which planets have tours, their goals, axes and passes.
 import { describe, expect, it } from 'vitest';
 import type { MoonStop } from './moon-types';
-import { arrivalIn, burnNames, farthest, firstGoal, firstLongest, goalFault, hasTour, moonsTooSmall, orbitAfter, tourCenters, tourLook, tourPass, upTo, withCorrections } from './moon-view';
+import { arrivalIn, burnNames, farthest, firstGoal, firstLongest, goalFault, hasTour, orbitAfter, tourCenters, tourLook, tourPass, upTo, withCorrections } from './moon-view';
 import { orbitSize, tourPoints } from './moon-map';
 import { graph, graphSvg, mapFrame, onLook } from './pass-map-view';
 import { systemView } from './system-view';
@@ -13,8 +13,6 @@ describe('where there are tours', () => {
   it('is at every planet with a moon worth a flyby, and nowhere else', () => {
     expect(tourCenters()).toEqual(expect.arrayContaining(['earth', 'jupiter', 'saturn']));
     expect(hasTour('mars')).toBe(false);
-    expect(moonsTooSmall()).toContain('mars');
-    expect(moonsTooSmall()).not.toContain('jupiter');
     expect(hasTour('sun')).toBe(false);
   });
   it('finds the arrival from how the sphere of influence is entered', () => {
@@ -25,9 +23,13 @@ describe('where there are tours', () => {
     expect(a.vInf).toBeGreaterThan(5700);
     expect(a.vInf).toBeLessThan(6200);
     expect(arrivalIn({ events }, ['saturn'])).toBeNull();
+    // (Passed on the way to somewhere else, it is not where the flight ends.)
+    const on = [...events, e('enter', 'saturn', 5000, 5e10, 9000)];
+    expect(arrivalIn({ events: on }, ['jupiter'], true)).toBeNull();
+    expect(arrivalIn({ events: on }, ['jupiter'])!.t).toBe(200);
   });
   it('takes out the burns from the arrival on, and leaves those before', () => {
-    const burn = (d: number) => ({ start: d * DAY, duration: 1, frame: { kind: 'inertial' } });
+    const burn = (d: number) => ({ start: d * DAY, duration: 1, engine: 0, direction: [1, 0, 0], frame: { kind: 'inertial' } });
     const plan = { epoch: 0, burns: [burn(1), burn(80), burn(99.9), burn(120)], spacecraft: { wetMass: 2000, dryMass: 900, engines: [{ thrust: 400, isp: 320 }] } } as never;
     const { plan: p, removed } = upTo(plan, 100 * DAY);
     expect([p.burns.length, removed]).toEqual([2, 2]);

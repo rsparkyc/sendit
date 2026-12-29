@@ -857,7 +857,7 @@ export class PlannerWindow {
   arrival(body?: string): FoundArrival | null {
     const { replay, plan, now } = this.store.get();
     if (!replay || replay.preview !== null || replay.plan !== plan) return null;
-    const a = arrivalIn(replay.result, body === undefined ? tourCenters() : [body]);
+    const a = arrivalIn(replay.result, body === undefined ? tourCenters() : [body], body === undefined);
     // (A few days before it at the least: there the way in can still be aimed.)
     return a && (now === null || a.t > plan.epoch + now + 5 * DAY) ? a : null;
   }

@@ -57,14 +57,19 @@ export interface FoundArrival {
 }
 
 /**
- * Where a flight comes to a body from far out for the last time: from how it enters the body's sphere of influence (what
- * is burned at the closest approach comes after that). `bodies`: only these. Null: nowhere.
+ * Where a flight comes to one of `bodies` from far out for the last time: from how it enters the body's sphere of influence (what
+ * is burned at the closest approach comes after that). `end`: only if it does not go on to another planet from there. Null: nowhere.
  */
-export function arrivalIn(r: Pick<ReplayResult, 'events'>, bodies: readonly string[]): FoundArrival | null {
+export function arrivalIn(r: Pick<ReplayResult, 'events'>, bodies: readonly string[], end = false): FoundArrival | null {
+  const planets = end ? systemOf(BODY_DATA, rootOf(BODY_DATA)).members.map((m) => m.id) : [];
   const { events } = r;
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
-    if (e.kind !== 'enter' || !bodies.includes(e.body)) continue;
+    if (e.kind !== 'enter') continue;
+    if (!bodies.includes(e.body)) {
+      if (planets.includes(e.body)) return null;
+      continue;
+    }
     const w2 = e.speed * e.speed - (2 * BODY_DATA[bodyIndex(e.body)].gm) / e.distance;
     if (!(w2 > 0)) continue;
     const at = events.slice(i + 1).find((q) => q.body === e.body && (q.kind === 'periapsis' || q.kind === 'impact' || q.kind === 'atmosphere-entry'));
