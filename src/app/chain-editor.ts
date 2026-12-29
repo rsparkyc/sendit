@@ -1784,7 +1784,7 @@ export class ChainEditor {
     if (r.capture !== undefined) this.setCapture(r.capture);
     this.useStale.clear();
     this.offers = null;
-    this.status.textContent = `${remedyButton(r).replace(/^Change (.*)$/, (_, what: string) => `Changed the ${what.replace('and ', 'and the ')}`)}. “Use this chain” flies it; Undo goes back.`;
+    this.status.textContent = `${remedyButton(r).replace(/^Change (.*)$/, (_, what: string) => `Changed the ${what.replace('and ', 'and the ')}`)}. “Use this chain” flies it.`;
   }
 
   // -- Answer ---------------------------------------------------------------------

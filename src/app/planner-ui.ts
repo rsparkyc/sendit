@@ -910,6 +910,8 @@ export class PlannerWindow {
     return {
       remedies: chainRemedies(f, choose),
       ready: (r) => {
+        // (The clock is not turned back: once the flight has begun, only the orbit asked for changes.)
+        if (this.store.get().now !== null) return;
         const own = !r.vehicle && !r.preset;
         if (!own || f.applied > 0) this.editor.replacePlan(own ? start : setStages(start, r.lower, r.craft), null, aims);
       },
