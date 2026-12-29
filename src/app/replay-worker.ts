@@ -29,7 +29,7 @@
  *
  * The points sent to draw a flight go where it turns (DRAWN; core/src/mission/sampling.rs): some 210 a revolution
  * in a low orbit, a flyby or a capture, and as many for a whole orbit about the Sun. A flight of very many revolutions
- * gets fewer for each (at least 30), so that it does not ship hundreds of thousands.
+ * gets fewer for each (some 27 at least), so that it does not ship hundreds of thousands.
  *
  * DRAG PREVIEW (issue #6). While the maneuver gizmo drags a node, each edit is
  * posted as 'preview'. The trajectory before the edited burn does not depend on
