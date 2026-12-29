@@ -136,7 +136,7 @@ export class MoonEditor {
       fold('How this works',
         el('div', { className: 'hint', textContent: 'A pass of a moon turns the ship’s way past it. Passing ahead of the moon takes speed off the ship’s orbit about the planet, passing behind it adds some, and neither costs fuel. After a burn into a very long orbit, one pass after another makes the orbit smaller.' }),
         el('div', { className: 'hint', textContent: 'On the map every orbit about the planet is a point: how close it comes to the planet across, how far out it goes up. All orbits on one of a moon’s lines meet that moon at the same v∞, so a pass moves the ship along such a line, and where two moons’ lines cross it can change from one moon to the other.' }),
-        el('div', { className: 'hint', textContent: 'Finding a tour takes some ten seconds; it takes the moons where they really are, and the ship on ellipses between them. Flying it takes a minute or two: every pass is aimed and flown in the full simulation, and where a pass turns out not to lead on, another way is tried, so the list can change. The last orbit is flown on for a year to see that it lasts. No burn goes exactly as planned: small corrections come on top as you fly.' })),
+        el('div', { className: 'hint', textContent: 'Finding a tour takes some ten seconds; it takes the moons where they really are, and the ship on ellipses between them. Flying it takes two to six minutes: every pass is aimed and flown in the full simulation, and where a pass turns out not to lead on, another way or another tour is tried, so the list can change and get shorter. The last orbit is flown on for a year to see that it lasts. No burn goes exactly as planned: small corrections come on top as you fly.' })),
     ], [this.out, this.sum, el('div', { className: 'pl-row' }, this.flyBtn, this.findBtn, this.widerBtn)]);
     const body = this.root.firstElementChild!;
     const main = el('div', { className: 'pl-chain-main' });
@@ -309,7 +309,7 @@ export class MoonEditor {
       const { r } = this.answer!;
       const start = this.host.plan();
       const { plan, removed } = upTo(start, r.ask.t);
-      say('running', '<div class="hint">Flying the tour, pass by pass: a minute or two. Nothing is in the plan until it is done.</div>');
+      say('running', '<div class="hint">Flying the tour, pass by pass: two to six minutes. The map and the clock can be used meanwhile; the plan gets it all at the end.</div>');
       const f = await this.host.flyMoons({ type: 'moon-fly', plan, missionId: this.host.missionId(), ask: r.ask, capture: r.tours[this.pick].capture }, ...this.span(plan, r.ask.t), (p) => {
         this.live = p;
         this.render();
@@ -317,8 +317,11 @@ export class MoonEditor {
       if (!f) return say('canceled', '<div class="hint">Canceled: the plan is as it was.</div>');
       this.flown = f;
       this.selected = null;
-      const put = () => {
-        if (this.host.plan() !== start) return say('failed', '<div class="pl-fail">Not put in the plan: the plan changed while the tour was being flown. Fly it again.</div>');
+      const put = (anyway = false) => {
+        if (!anyway && this.host.plan() !== start) {
+          say('failed', '<div class="pl-fail">The tour is flown, but the plan changed meanwhile. Putting the tour in it takes the plan back to how it was, with the tour added.</div>');
+          return this.out.append(button('Put the tour in', () => put(true)));
+        }
         const why = this.host.applyTour(f.plan, burnNames(f.stops, this.host.nodeNames().slice(0, plan.burns.length), f.plan.burns.length), plan.burns.length);
         if (why) return say('failed', `<div class="pl-fail">Not put in the plan: it would not be valid (${esc(why)}).</div>`);
         // (Its numbers are for the plan as it is now.)
@@ -328,7 +331,7 @@ export class MoonEditor {
       };
       if (f.ok) return put();
       say('failed', `<div class="pl-fail">${esc(this.sentence(f.message))} The plan is as it was.</div>`);
-      if (f.plan.burns.length > plan.burns.length) this.out.append(button('Put what worked in the plan', put));
+      if (f.plan.burns.length > plan.burns.length) this.out.append(button('Put what worked in the plan', () => put()));
     });
   }
 
@@ -366,7 +369,7 @@ export class MoonEditor {
     this.widerBtn.disabled = busy;
     this.flyBtn.disabled = busy || !s || !this.tour || !current;
     this.flyBtn.textContent = this.from ? 'Fly this tour' : 'Fly the chain and a tour';
-    this.flyBtn.title = this.from ? 'Fly this tour: put its burns in the plan (a minute or two)' : 'Fly the chain into the plan, look for tours again from its arrival as flown, and fly the best one (some minutes)';
+    this.flyBtn.title = this.from ? 'Fly this tour: put its burns in the plan (two to six minutes)' : 'Fly the chain into the plan, look for tours again from its arrival as flown, and fly the best one (some minutes)';
     for (const f of [this.goalSel, this.periSel]) f.disabled = busy;
     for (const f of [this.time.root, this.apo.root, this.peri.root]) f.inert = busy;
     this.renderNumbers(current);
@@ -404,24 +407,29 @@ export class MoonEditor {
     const into = (goal: boolean) => later.reduce((q, b) => q + ((b.kind === 'goal') === goal ? b.dv : 0), 0);
     const parts = t ? [['Aim before the planet', t.aim], ['Capture', t.capture], ['Planned between passes', t.planned], ['Corrections', t.corrections], ['Into the last orbit', t.goal]] as const
       : [['Capture', burnsOf(tour.stops[0])], ['Planned between passes', into(false)], ['Corrections, about', need.corrections], ['Into the last orbit', into(true)]] as const;
+    /** So little that the first burn that does not go as planned uses it up. */
+    const scarce = left !== null && left < Math.max(20, 0.05 * dv);
     let html = `<table class="pl-table pl-tour-sums"><tr><th></th><th>Burns</th><th>Time</th></tr>${row(flown ? 'With its moons, as flown' : 'With its moons', fmtDv(dv), days(time), 'main')}`;
     html += parts.filter(([, v]) => v >= 0.05).map(([what, v]) => row(`<span class="pl-tour-part">${what}</span>`, fmtDv(v), '')).join('');
     html += alone ? row('Burns alone', fmtDv(alone.dv), days(alone.days)) : row('Burns alone', '—', 'not in that time');
-    if (has !== null) html += row('The ship arrives with', fmtDv(has), '') + row(left! < 0 ? '<b class="bad">Short by</b>' : 'Left over', left! < 0 ? `<b class="bad">${fmtDv(-left!)}</b>` : fmtDv(left!), '');
+    if (has !== null) html += row('The ship arrives with', fmtDv(has), '') + row(left! < 0 ? 'Short by' : flown ? 'Left at the end' : 'Would be left', fmtDv(Math.abs(left!)), '', left! < 0 ? 'main bad' : scarce ? 'main warnc' : 'main');
     html += '</table>';
     if (has !== null && left! < 0) html += `<div class="pl-fail">The ship has ${fmtDv(has)} and this takes ${fmtDv(dv)}: ${fmtDv(-left!)} short. Allow more time, ask for a larger orbit, or bring more propellant.</div>`;
+    else if (scarce) html += `<div class="pl-warn">${left! < 1 ? 'Nothing is left' : `Only ${fmtDv(left!)} is left`} for the corrections that burns need in flight: allow more time, ask for a larger orbit, or bring more propellant.</div>`;
     if (has === null) html += '<div class="hint">What the ship has left is known once the chain is flown.</div>';
     if (flown) {
       const { orbit, lasts, instead } = flown;
       const about = this.about;
       const alt = (o: { periapsis: number; apoapsis: number }) => `${fromSurface(o.periapsis, about).replace(/ km.*$/, '')} × ${fromSurface(o.apoapsis, about)}`;
-      if (orbit) html += `<div>Ends in ${alt(orbit)} about ${esc(nameOf(about))}${instead ? `, not ${alt(instead)}, which would not last` : ''}.</div>`;
+      if (orbit) html += `<div>Ends in ${alt(orbit)} about ${esc(nameOf(about))}.${instead ? ` You asked for ${alt(instead)}: an orbit that size would not last there, so the largest that does was taken.` : ''}</div>`;
+      if (flown.crosses?.length) html += `<div class="pl-note">It comes near the orbit${flown.crosses.length > 1 ? 's' : ''} of ${esc(flown.crosses.map(nameOf).join(' and '))}: over years a close pass there can change it.</div>`;
+      if (r.tours[this.pick].stops.filter((z) => z.kind === 'pass').some((z, k) => flown.stops[k + 1]?.body !== z.body)) html += '<div class="pl-note">The tour found could not be flown as it was: this is the way that worked.</div>';
       if (lasts) html += `<div class="${lasts.ok ? '' : 'bad'}">${lasts.ok ? `It lasts: flown on for ${days(lasts.days)}, it stays between ${fromSurface(lasts.lowest, about)} and ${fromSurface(lasts.highest, about)}.` : `It does not last: ${days(lasts.days)}${flown.hits ? `, then the ship runs into ${esc(nameOf(flown.hits))}` : ''}.`}</div>`;
     }
     if (!current && !flown) html += '<div class="pl-stale">For the goal or the time as they were: find a tour again.</div>';
     say(html);
     const saves = alone ? alone.dv - dv : 0;
-    this.sum.innerHTML = this.working === 'find' ? 'Looking for tours: some ten seconds…' : `<b>${fmtDv(dv)}</b> in ${days(time)}${alone && saves > 0 ? `, ${fmtDv(saves)} less than with burns alone` : ''}`;
+    this.sum.innerHTML = this.working === 'find' ? 'Looking for tours: some ten seconds…' : `<b>${fmtDv(dv)}</b> in ${days(time)}${alone && saves > 0 ? `, ${fmtDv(saves)} less than with burns alone` : ''}${left === null ? '' : left < 0 ? `, <b class="bad">${fmtDv(-left)} short</b>` : `, <b class="${scarce ? 'warnc' : ''}">${fmtDv(left)} left</b>`}`;
   }
 
   private renderOthers(): void {
