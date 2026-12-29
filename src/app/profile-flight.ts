@@ -1,7 +1,7 @@
 /**
  * The flight as planned, flown (profile.ts): its passes, and its path for the map. Runs in profile-worker.ts and in tests.
  */
-import { cutSamples, drawnTurn, thinSamples } from './ahead';
+import { cutSamples } from './ahead';
 import type { CoreEngine } from './core-engine';
 import { REPLAY_SAMPLE_STRIDE as S, type TrajectoryEvent } from './mission-layer';
 import { passesOf, type Pass, type PlannedFlight } from './profile';
@@ -35,12 +35,11 @@ function drawnTo(p: PlannedFlight, events: readonly TrajectoryEvent[], end: numb
 export function flyProfile(engine: CoreEngine, p: PlannedFlight): FlownProfile {
   engine.setTracking(p.levels.length ? p.levels : null);
   // (Under no mission's id: its spheres would not have every body's coming and going.)
-  const { result, samples } = engine.replayFull(p.plan, 'sandbox', null, 6);
+  const { result, samples } = engine.replayFull(p.plan, 'sandbox', null, { turn: 0.03, cap: PROFILE_POINTS });
   const first = p.plan.burns[0];
   const from = p.plan.epoch + (first ? first.start : 0);
-  const edges = p.plan.burns.flatMap((b) => [p.plan.epoch + b.start, p.plan.epoch + b.start + b.duration]);
   const cut = cutSamples(samples, from, drawnTo(p, result.events, result.finalT), Infinity, 1);
-  return { passes: passesOf(result.events), samples: capped(thinSamples(cut, drawnTurn(cut, PROFILE_POINTS), edges), PROFILE_POINTS) };
+  return { passes: passesOf(result.events), samples: capped(cut, PROFILE_POINTS) };
 }
 
 /** Every so-manieth point, with the last, when there are still more than `max`. */
