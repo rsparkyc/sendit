@@ -82,6 +82,15 @@ test('a tour of moons by hand: picked on the map and in the list, taken back, ke
   await expect(tour.getByRole('button', { name: 'Fly this tour' })).toBeHidden();
   const flown = await page.evaluate(() => (window as any).sendit.store.get().plan.burns.length as number);
   expect(flown).toBeGreaterThan(before);
+  // It is the flight as planned from now on (#351): every pass of it is one the flight makes.
+  await page.waitForFunction(() => (window as any).sendit.store.get().plannedState === 'ready', null, { timeout: 60_000 });
+  const passes = await page.evaluate(() => {
+    const w = (window as any).sendit, s = w.store.get();
+    const off = (z: { body: string; t: number }) => Math.min(...w.pairs().filter((p: any) => p.now && p.planned.body === z.body).map((p: any) => Math.max(Math.abs(p.planned.t - z.t), Math.abs(p.now.t - z.t))));
+    return s.tour.flown.stops.filter((z: any) => z.kind === 'pass').map(off) as number[];
+  });
+  expect(passes).toHaveLength(2);
+  expect(Math.max(...passes)).toBeLessThan(600);
 
   // One line in the burn list, which opens to its stops; still there after a reload.
   await page.reload();
