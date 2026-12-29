@@ -105,6 +105,26 @@ describe.skipIf(!engine)('a tour of moons picked by hand and flown', () => {
     }
   }, 120_000);
 
+  it('flies a tour again when it takes much more than it should, shows the first meanwhile, and keeps the cheapest', async () => {
+    // (What it should take is set far too low, or as it is.)
+    const fly = async (dv: number) => {
+      out.length = 0;
+      await run.moonFly({ type: 'moon-fly', id: 20, plan, missionId: 'sandbox', ask: { ...read, only: true }, capture: { ...pick.tour.capture, dv, corrections: 0 } });
+      const shown = out.flatMap((m) => (m.type === 'progress' && m.moons?.finished ? [m.moons.finished] : []));
+      return { f: answer('moon-fly'), shown, begun: out.filter((m) => m.type === 'progress' && m.moons && !m.moons.finished && m.moons.stops.length === 1).length };
+    };
+    const once = await fly(1e4);
+    expect(once.f).toMatchObject({ ok: true, tour: 0 });
+    expect(once.f.message).not.toMatch(/It takes/);
+    expect(once.shown).toEqual([]);
+    const dear = await fly(100);
+    expect(dear.f).toMatchObject({ ok: true, tour: 0, failed: [] });
+    expect(dear.f.message).toMatch(/It takes [\d,]+ m\/s, where the search had 100: /);
+    expect(dear.shown.map((q) => q.totals.all)).toEqual([once.f.totals.all]);
+    expect(dear.begun).toBe(3 * once.begun);
+    expect(dear.f.totals.all).toBeLessThanOrEqual(once.f.totals.all);
+  }, 60_000);
+
   it('just captures: past the first moon at a safe height, and up at the top, so that it lasts', async () => {
     await run.moonSearch({ type: 'moon-search', id: 8, plan, ask: { ...ask, goal: { kind: 'capture' } } });
     const { ask: from, tours } = answer('moon-search') as MoonSearchAnswer;

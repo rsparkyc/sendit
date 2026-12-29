@@ -239,10 +239,200 @@ The same pattern elsewhere:
 | --- | --- | --- | --- |
 | Gravity field | Low, near-polar orbits | Trustworthy low orbits, fewer trims | Trackers, paired craft |
 | Radiation belts | Flying through them with a detector | Routes with less dose, thinner shielding margins | Shielding, hardened electronics |
+| Rings and dust | Imaging on a flyby, then a dust detector | Safe places and angles to cross the ring plane | Dust shields |
+| Magnetic field | A magnetometer, on a flyby or in orbit | Where to expect belts, and where magnetic coils work | Magnetic coils |
 | Upper atmosphere | Low passes, entry probes | Aerobraking and entry you can plan | Heat shields |
 | Terrain | Imaging and radar from orbit | Safe landing sites | Landing radar |
 
 This is also how safety factors shrink: what you have not measured, you pay for in margin.
+
+### Discovering belts and rings
+
+**Wanted:** radiation belts are something to discover, for example on an early flyby. **Proposed:** rings too.
+
+Both follow the same steps (Proposed):
+
+1. **Unknown.** The map shows nothing, and the planner says the region has not been measured. It never says it is safe.
+2. **Found.** A first pass shows that something is there and roughly where.
+3. **Mapped.** More passes, at other distances and latitudes, turn it into a region you can plan around.
+
+**Radiation belts**
+
+- **They suit the start date.** Explorer 1 and 3 found Earth's belts in 1958, so this can be one of the first
+  discoveries of a career.
+- **Then Jupiter raises the stakes.** Radio signals hinted at its belts in the 1950s; Pioneer 10 measured them in
+  1973, and the readings shaped the missions that followed.
+- **Finding them takes a risk.** The best data comes from the places that hurt the craft most. A cheap probe that
+  dies in the belts can still be a success if its data got home.
+- **Knowing them changes the route:** a high periapsis, short dips, or a polar orbit that threads the gap close to
+  the planet, as Juno does.
+
+**The magnetic field comes with them**
+
+**Wanted:** measuring a planet's magnetic field tells you two things: where to expect radiation belts, and where
+[magnetic coils](#turning-and-holding-still) can empty the reaction wheels. The rest is Proposed:
+
+- **A magnetometer is a cheap first instrument.** It weighs little and works on a single flyby. It sits on a boom, away
+  from the craft's own magnetism.
+- **It is a hint, not a map.** A strong field means belts are likely, and about where. How intense they are still takes a
+  radiation detector.
+- **No field is an answer too.** Venus has none of its own and Mars only patches in its crust: no lasting belts to fear, but
+  coils do not work there.
+
+**Rings**
+
+- Voyager 1 photographed Jupiter's rings in 1979; before that there were only hints. A camera finds a ring, and a dust
+  detector tells how dangerous it is.
+- **Faint rings** (Jupiter's) are a dust hazard: a steep crossing is brief, an orbit in their plane is not.
+- **Dense rings** (Saturn's main rings) are an obstacle. Their gaps are routes, once known.
+
+Showing dose and ring crossings in the planner is useful without a career: #362. Sandbox knows everything.
+
+### Hazards and failures
+
+**Wanted, in outline:** each hazard you can discover also brings a way for a mission to fail. Which to model, and how,
+is open (Q13, Q29).
+
+**Wanted: a mix of predictability and chance.** Some damage builds up in a way you can plan for, such as radiation dose.
+Some is luck: crossing a ring, one encounter with a larger particle is enough to end the mission.
+
+**Proposed:** the odds themselves are predictable. They follow from the route (how dense the dust is, how long the craft
+is in it, how fast it meets the grains, how large the craft is), so the planner can show a chance of loss for each
+crossing. A steep crossing through a known gap is a small risk; an orbit in the ring plane is a large one. Before the
+ring is mapped, the planner can only say the risk is unknown.
+
+| Hazard | What could go wrong (Proposed) | What helps |
+| --- | --- | --- |
+| Radiation, built up over time | Electronics and solar cells weaken, then fail | Shielding, hardened parts, a higher periapsis |
+| Radiation, single hits and charging | A computer resets, perhaps just before a burn | Hardened computers, a spare, burns outside the belts |
+| Radiation noise | Cameras and star trackers are blinded, so aim is worse | Shielding, navigating before and after the pass |
+| Ring dust | Optics and solar cells wear; a rare large grain ends the mission | Steep crossings, known gaps, a dust shield |
+| Unknown gravity | A low orbit drifts into the ground | A gravity scan, a higher orbit |
+| Unknown upper atmosphere | An orbit decays early, or an entry overheats | Entry probes, margin |
+
+**Proposed:**
+
+- **Warn first.** A failure should follow from a risk the player could see, or was told is unknown.
+- **Weaken before breaking, where damage builds up.** Less power, worse aim or a lost instrument makes a better story than
+  a sudden end. A chance hit is the exception: it can end a mission at once, so its odds are shown beforehand.
+- **A failure teaches.** Data sent before the loss counts, and knowing what killed the craft is knowledge too.
+- **Hazards never touch the scored missions.** Replays there must stay exact.
+
+**Wanted: some instruments keep working in a worn state, others just break.** Dust pitting a camera's lens makes its
+pictures worse, but they are still somewhat useful. Radios could wear too, and a damaged computer could miss the time of
+a burn.
+
+Which parts do which (Proposed):
+
+| Part | How it goes | What is left |
+| --- | --- | --- |
+| Camera | Fades: pitted lens, radiation-damaged sensor | Hazy, noisy pictures: enough to find a ring, not to map it |
+| Solar cells | Fade | Less power, so fewer instruments at once |
+| Star tracker | Fades | Worse aim, larger corrections |
+| Particle and dust detectors | Fade | Rougher readings |
+| Radio | Fades, then breaks | A slower link: less data home per day, and patchier tracking |
+| Computer | Resets and timing faults first, then breaks | It still flies, but a burn may start late or not at all |
+| Data recorder | Breaks | Only what can be sent live, unless there is a spare |
+| Propellant tank, pressure lines | Break when hit | Usually the end of the mission |
+
+- **Wear lowers the yield, not to zero.** A worn instrument fills its experiment more slowly, and may not reach the best
+  quality at all. A coarse first look can still count in full.
+- **It makes order matter.** Do the work that needs a clean lens before the dusty crossing, or save the risky pass
+  for the end of the mission.
+- **A late burn is a new trajectory, not a game over.** The simulation flies whatever really happened. For a capture close
+  to Jupiter, at some 59 km/s, a minute late is about 3,500 km past the planned point. It has happened: in 2019 a wrong
+  clock on Boeing's Starliner spoiled its orbit insertion, and it never reached the space station.
+- **Protection is a design choice:** a lens cover, a spare computer, or turning a dish forward as a shield.
+- **Some damage can be partly undone.** Juno's team heated its camera to recover it from radiation damage.
+
+### Pointing the craft
+
+**Wanted:** which way the craft faces matters, and so does where its parts sit. A camera has to point at something to
+take its picture. A directional antenna has to point at Earth, and stay pointed, to keep contact.
+
+The rest is Proposed:
+
+- **Several things want to point at once,** and often cannot:
+
+| Part | Has to face |
+| --- | --- |
+| Camera | Its target, for the whole exposure |
+| Directional antenna | Earth (or a relay); the bigger the dish, the narrower the beam |
+| Solar panels | The Sun |
+| Main engine | Along the burn |
+| Dust shield | Into the oncoming dust |
+
+- **Placement decides the conflicts.** A camera fixed to the body, as on New Horizons, means turning away from Earth to
+  take pictures, then turning back to send them. A steerable platform, as on Voyager, does both at once, but adds mass
+  and something to jam.
+- **Parts get in each other's way.** A dish can block a camera's view, or shade a panel. An RTG belongs on a boom, away from
+  sensitive instruments.
+- **A simple antenna is the fallback.** It works in almost any direction, but slowly. Galileo's main dish never opened
+  fully, and the mission still returned most of its planned science through a small one.
+- **A flyby becomes a schedule:** pictures, a burn, a dusty crossing, then sending it all home, with time to turn between
+  them. A good trajectory leaves room for it.
+- **It ties into failures.** A blinded star tracker or a computer reset loses the pointing, and with it the contact.
+
+**This does not have to wait for [Flying](#flying).** A first version can be a plan of directions over time (face Earth,
+face the Sun, track Io), with turns that take time, computed beside the trajectory. Flying the turns live, with torque
+and thrusters, is the later and larger piece. Placement needs at least a simple [builder](#the-part-editor).
+
+**Wanted: automatic first, manual override later.** The game picks a sensible direction for each moment. Proposed: it
+shows conflicts on the timeline ("no contact during these pictures").
+
+### Turning and holding still
+
+**Wanted:** turning costs something. Thrusters use propellant. Good reaction wheels do not, but they can fail, and they
+can saturate and then need propellant to reset. Spin stabilization is another way to hold a direction.
+
+| Way | Good | Bad |
+| --- | --- | --- |
+| Spinning the craft | Cheap, simple, nothing to run out; suits the 1950s | Holds one direction; hard to turn, hard to take pictures |
+| Thrusters | Strong, quick turns | Every turn uses propellant |
+| Reaction wheels | Precise, need only power | Weak and slow, wear out, saturate |
+| Control moment gyroscopes | Far stronger than wheels, need only power | Heavy, complex, wear out, saturate |
+
+The details are Proposed:
+
+- **How wheels saturate.** A wheel turns the craft by spinning the other way. A steady push, such as sunlight on a
+  lopsided craft (#294) or gravity pulling harder on one end, has to be absorbed all the time, so the wheels spin faster
+  until they reach their limit. Thrusters then hold the craft while the wheels slow down.
+- **A mission can run out of turning.** The propellant for this is a budget of its own, and often what ends a long
+  mission.
+- **Magnetic coils empty the wheels without propellant** where the planet's field is strong enough. The coil pushes against
+  the field, and the stored spin passes into the planet. An early technology: such coils flew on weather satellites
+  around 1960, and Hubble has no thrusters at all.
+  - They are weak, so they work a little at a time, all the time. They also stop a tumbling craft.
+  - They cannot twist the craft around the field line itself. A tilted orbit helps, since the field's direction changes along it.
+  - The field fades with the cube of the distance: good in low Earth orbit, some 300 times weaker at geostationary height,
+    useless between planets. So resets are free near Earth and cost propellant beyond.
+  - Jupiter's field at about 2.4 radii is as strong as in low Earth orbit, but that is deep in its radiation belts.
+- **Wanted: control moment gyroscopes as the step up from wheels,** for stations and other large craft. The wheel keeps a
+  constant speed and is tilted instead. The ISS has four, each giving about 250 N·m, where a reaction wheel usually gives
+  well under 1. They saturate when all have tilted the same way. Two of the station's failed and were replaced on
+  spacewalks.
+- **Wanted: turns that cost nothing, as a late planning unlock.** In 2007 the ISS turned 180° without propellant, on a
+  slow, planned path that let gravity and drag do part of the work. Proposed: the player trades time for propellant. The
+  same knowledge gives a resting angle where those pushes nearly cancel, so the gyroscopes fill up slowly.
+- **Losing wheels is a new situation, not the end.** Three can point anywhere, so a fourth is the spare. Kepler lost two
+  of four, and flew on for years by balancing against sunlight.
+- **Mass and small pushes.** Propellant used for turning makes the craft lighter, and unbalanced thrusters nudge its path.
+  A first version can set the propellant aside before launch and leave the path alone.
+
+**Spin**
+
+- **It suits the first missions.** Explorer 1 was spun about its long axis. Its flexible antennas lost energy as it
+  wobbled, and it ended up tumbling end over end. A craft is only stable for long when it spins about its fattest axis.
+- **It stays useful.** Pioneer 10 and 11 spun with their dishes on Earth, Juno spins too, and solid upper stages are
+  often spun up to keep their burn straight. Spinning also evens out heating.
+- **What Principia does:** it keeps a craft's rotation through time warp and works out the motion of a free-spinning rigid
+  body from a formula (`physics/euler_solver.hpp`, after Celledoni and others; MIT license). A formula suits sendit, since
+  any moment can be computed directly, at any warp. Ours would be written in the Rust core if the result can affect a
+  flight (`docs/rust-and-typescript.md`).
+- **What that leaves out:** a perfectly rigid body never loses energy, so the solver alone would not show Explorer 1's
+  tumble. That needs a small extra rule for flexible parts and sloshing propellant.
+- It needs the craft's mass distribution, which the builder would supply. Until then each design can have a simple
+  "spins stably or not" rating.
 
 ### The tech tree
 
@@ -441,7 +631,13 @@ Each step should be fun, or at least tell us something, on its own.
 - **Q11. Reentry science before flying.** Trajectories already give entry speed, but nothing flies through
   the atmosphere. Is a simple computed reentry good enough at first?
 - **Q12. Comms, power and radiation.** None of these are modeled. How simple can each be and still matter?
-- **Q13. Failures.** Do parts fail at random, and does testing make them reliable, as in RP-1?
+- **Q13. Failures.** Agreed for hazards: a mix of predictability and chance. Still open: do parts also fail at random, and
+  does testing make them reliable, as in RP-1? And does a rewind roll the dice again? Suggested: no. The luck is fixed
+  for each flight, so the same route meets the same grain, and only a different plan changes the outcome.
+- **Q29. Which hazards first?** Suggested: accumulated dose, since it needs only the trajectory and a belt model. How
+  rough can the belt and dust models be and still give the right choices?
+- **Q30. Pointing and turning.** Agreed: automatic first, manual override later. Still open: what an override can change (a
+  direction, the time of a turn, wheels or thrusters), and whether spin is a full simulation or a simple rating at first.
 - **Q23. Showing what is unknown.** The band must be honest without giving the answer away. For gravity, the typical
   size of unmeasured terms is known from a power law (Kaula's rule), so it could be drawn from that.
 - **Q24. Steps of a gravity model.** Agreed: it improves in clear steps (coarse, medium, fine), not region by

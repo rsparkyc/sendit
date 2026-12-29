@@ -162,9 +162,7 @@ export type ToPlanner =
    * happens at the last stop (default: a flyby). search: look for dates in these ranges instead (planning/chain-search.ts); the
    * answer has the legs with the crank angles found.
    */
-  | { type: 'chain'; id: number; /** What it goes around (default: the body everything goes around). */ central?: string; seq: string[]; times: number[]; windowDays: number | null; legs?: import('./planning-layer').LegSpec[]; tofWindows?: [number, number][]; arrivalOrbit?: import('./planning-layer').ArrivalOrbit; search?: Omit<import('./planning-layer').DateSearch, 'range'> }
-  /** Planet sequences on the Tisserand graph, without dates (planning/routes.ts). */
-  | { type: 'routes'; id: number; planets: import('./planning-layer').RoutePlanet[]; query: import('./planning-layer').RouteQuery }
+  | { type: 'chain'; id: number; /** What it goes around (default: the body everything goes around). */ central?: string; seq: string[]; times: number[]; windowDays: number | null; legs?: import('./planning-layer').LegSpec[]; tofWindows?: [number, number][]; arrivalOrbit?: import('./planning-layer').ArrivalOrbit; /** Without a range: as far as the planet positions held around the first departure go. */ search?: Omit<import('./planning-layer').DateSearch, 'range'> & { range?: import('./planning-layer').DateSearch['range'] } }
   /** A capture burn at the closest approach to `body` near tPeri (s TDB), the plan's last burn, into an orbit of these altitudes, m. */
   | { type: 'capture'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; body: string; tPeri: number; periapsis: number; apoapsis: number }
   /** Tours of a planet's moons to a goal there (moon-types.ts). plan: the flight that comes to it, whose arrival near ask.t is read; null: as ask has it. */
@@ -302,5 +300,4 @@ export type FromPlanner =
     }
     /** Per flyby: the B-plane side (deg) of the turn toward the next body (planning/flyby.ts turnSide). */
   | { type: 'chain'; id: number; times: number[]; result: import('./planning-layer').ChainResult; legs?: import('./planning-layer').LegSpec[]; flyable: boolean; sides: number[]; evaluations: number; ms: number }
-  | { type: 'routes'; id: number; routes: import('./planning-layer').Route[]; ms: number }
   | { type: 'error'; id: number; message: string };
