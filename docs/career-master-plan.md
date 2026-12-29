@@ -361,9 +361,51 @@ The rest is Proposed:
 - **It ties into failures.** A blinded star tracker or a computer reset loses the pointing, and with it the contact.
 
 **This does not have to wait for [Flying](#flying).** A first version can be a plan of directions over time (face Earth,
-face the Sun, track Io), with turns that take time, computed beside the trajectory without changing it. Turning by
-hand, with torque and thrusters, is the later and larger piece. How much the player does is open (Q30), and placement
-needs at least a simple [builder](#the-part-editor).
+face the Sun, track Io), with turns that take time, computed beside the trajectory. Flying the turns live, with torque
+and thrusters, is the later and larger piece. Placement needs at least a simple [builder](#the-part-editor).
+
+**Wanted: automatic first, manual override later.** The game picks a sensible direction for each moment. Proposed: it
+shows conflicts on the timeline ("no contact during these pictures").
+
+### Turning and holding still
+
+**Wanted:** turning costs something. Thrusters use propellant. Good reaction wheels do not, but they can fail, and they
+can saturate and then need propellant to reset. Spin stabilization is another way to hold a direction.
+
+| Way | Good | Bad |
+| --- | --- | --- |
+| Spinning the craft | Cheap, simple, nothing to run out; suits the 1950s | Holds one direction; hard to turn, hard to take pictures |
+| Thrusters | Strong, quick turns | Every turn uses propellant |
+| Reaction wheels | Precise, need only power | Weak and slow, wear out, saturate |
+
+The details are Proposed:
+
+- **How wheels saturate.** A wheel turns the craft by spinning the other way. A steady push, such as sunlight on a
+  lopsided craft (#294) or gravity pulling harder on one end, has to be absorbed all the time, so the wheels spin faster
+  until they reach their limit. Thrusters then hold the craft while the wheels slow down.
+- **A mission can run out of turning.** The propellant for this is a budget of its own, and often what ends a long
+  mission.
+- **Near a planet with a strong magnetic field,** such as in low Earth orbit, magnetic coils can empty the wheels without
+  propellant: a good early technology.
+- **Losing wheels is a new situation, not the end.** Three can point anywhere, so a fourth is the spare. Kepler lost two
+  of four, and flew on for years by balancing against sunlight.
+- **Mass and small pushes.** Propellant used for turning makes the craft lighter, and unbalanced thrusters nudge its path.
+  A first version can set the propellant aside before launch and leave the path alone.
+
+**Spin**
+
+- **It suits the first missions.** Explorer 1 was spun about its long axis. Its flexible antennas lost energy as it
+  wobbled, and it ended up tumbling end over end. A craft is only stable for long when it spins about its fattest axis.
+- **It stays useful.** Pioneer 10 and 11 spun with their dishes on Earth, Juno spins too, and solid upper stages are
+  often spun up to keep their burn straight. Spinning also evens out heating.
+- **What Principia does:** it keeps a craft's rotation through time warp and works out the motion of a free-spinning rigid
+  body from a formula (`physics/euler_solver.hpp`, after Celledoni and others; MIT license). A formula suits sendit, since
+  any moment can be computed directly, at any warp. Ours would be written in the Rust core if the result can affect a
+  flight (`docs/rust-and-typescript.md`).
+- **What that leaves out:** a perfectly rigid body never loses energy, so the solver alone would not show Explorer 1's
+  tumble. That needs a small extra rule for flexible parts and sloshing propellant.
+- It needs the craft's mass distribution, which the builder would supply. Until then each design can have a simple
+  "spins stably or not" rating.
 
 ### The tech tree
 
@@ -567,8 +609,8 @@ Each step should be fun, or at least tell us something, on its own.
   for each flight, so the same route meets the same grain, and only a different plan changes the outcome.
 - **Q29. Which hazards first?** Suggested: accumulated dose, since it needs only the trajectory and a belt model. How
   rough can the belt and dust models be and still give the right choices?
-- **Q30. How much pointing by hand?** Suggested: automatic by default, choosing a sensible direction for each moment and
-  showing conflicts on the timeline ("no contact during these pictures"), with the choice there to change.
+- **Q30. Pointing and turning.** Agreed: automatic first, manual override later. Still open: what an override can change (a
+  direction, the time of a turn, wheels or thrusters), and whether spin is a full simulation or a simple rating at first.
 - **Q23. Showing what is unknown.** The band must be honest without giving the answer away. For gravity, the typical
   size of unmeasured terms is known from a power law (Kaula's rule), so it could be drawn from that.
 - **Q24. Steps of a gravity model.** Agreed: it improves in clear steps (coarse, medium, fine), not region by
