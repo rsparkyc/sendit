@@ -127,6 +127,11 @@ describe.skipIf(!engine)('a tour of moons picked by hand and flown', () => {
       expect([f.tour, f.totals.all]).toEqual([one === cheap ? 0 : 1, cheap.all]);
       expect(f.message).toMatch(/It takes [\d,]+ m\/s, where the search had 100: /);
     }
+    // With no other way to begin, the same tour is flown again.
+    out.length = 0;
+    await run.moonFly({ type: 'moon-fly', id: 23, plan, missionId: 'sandbox', ask: { ...read, only: true }, capture: put(cheap.q, 100) });
+    expect(out.filter((m) => m.type === 'progress' && m.moons?.finished)).toHaveLength(1);
+    expect(answer('moon-fly')).toMatchObject({ tour: 0, ok: true, totals: { all: cheap.all }, failed: [] });
     // One that takes what it should is the answer at once.
     out.length = 0;
     await run.moonFly({ type: 'moon-fly', id: 22, plan, missionId: 'sandbox', ask: { ...read, only: true }, capture: put(costly.q, costly.all), others: [put(cheap.q, cheap.all)] });
