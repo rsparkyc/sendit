@@ -808,10 +808,12 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     down the formula gives ever smaller burns, down to next to nothing inside the planet. The search also adds
     a steep penalty (`lowPenalty`) that no total shows, so that it ends on dates that can be flown where there are any.
   - The last stop is flown by, or captured into an orbit (`capture-orbit.ts`): circular, or an ellipse given by its
-    periapsis and apoapsis altitude, which starts loose (up to about ten times the body's radius) because that is much cheaper. The
+    periapsis and apoapsis altitude, which starts loose (up to about ten times the body's radius, and at a giant planet, where that still takes thousands of m/s,
+    to where the burn is within 600 m/s of the loosest: 3.4 million km at Jupiter) because that is much cheaper. The
     periapsis is at least the lowest safe altitude and the apoapsis inside the sphere of influence. The capture burn is then the
     arrival's burn in every plot, search and total. The choice belongs to whichever stop is last; at another body the altitudes
-    stay if they are possible there, and otherwise become that body's defaults.
+    stay if they are possible there, and otherwise become that body's defaults. Under them is what the burn takes and what the ship has left for it after the
+    departure and the flybys' burns (`leftForCapture` in `chain-remedy.ts`), in red when that is less.
   - "Use this chain" (`chain-flight.ts`; its report is `chain-flight-view.ts`) works on a copy of the plan and flies each leg in the
     scoring replay before the next. The first leg is the departure, corrected. Each later one gets one burn, solved in
     `leg-solver.ts` (the `leg` job): the smallest that gives the pass asked for, over several times to fire it and with the time of
@@ -825,12 +827,22 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     altitude and side of the pass that fit that date; so the passes flown can differ from the chain's. Where two ways to fly a leg are close, both are
     flown on to the next stop, and the cheaper is kept.
   - In the sandbox a launch vehicle's upper stage flies the departure and is dropped a day later; a stage that reaches orbit nearly empty
-    is dropped before it. When no one stage has enough for the departure, two share it: the upper stage burns out and is dropped a second later
+    is dropped before it, also when the spacecraft itself then flies all of it (Falcon 9 under the 23 t kick stage has 150 m/s left). When no one stage has enough for the departure, two share it: the upper stage burns out and is dropped a second later
     (`splitAcrossSeparation` in `nodes.ts`, as in the Burns window), and the next one finishes, if it has enough for that and for the chain's burns after it. The
     `split` job works out both burns together, as long as they are: a small engine finishes in most of an hour, on the way out, and takes 1.3 to 1.8 times what was
     missing. It first finds the pair that leaves as the chain does for the least of the second burn, and then the pass, by small changes of the v-infinity it leaves with. The report says
     which stage flew how much of the departure; when it is still too little, it adds up both stages. The report opens with how it ended, which is always in view: the orbit or pass reached with the burns against those planned, or what failed and what is in the plan. It says which stage flies which burns. When the ship cannot do the chain it says which part is
-    short, with both numbers, and which vehicle and spacecraft presets can (`chain-remedy.ts`).
+    short, with both numbers, why an upper stage does not fly the departure (it burned out in the ascent), and what would fly the chain (`chain-remedy.ts`): the smallest
+    change of vehicle and spacecraft presets for the chain as it is, and the tightest orbit of a round, higher apoapsis that this ship, or else another preset, has enough for.
+    With both, the lighter ship and its looser orbit come first, with why it cannot keep the orbit asked for, and then the ship that can.
+    Only when neither exists does it offer to fly past, and only when that cannot be flown either does it say that none can. A small engine's long capture burn is counted with what it loses:
+    0.04 x² of it, x its length over √(rp³/GM), no longer than x = 4 (flown at Mars and Jupiter with the small probe: 0.014 to 0.034). Each has a button that
+    changes the ship, the capture or both, with the plan as it was before the chain; flying it is another click.
+  - The orbit does not come back to the height it was captured at: with a long burn at a flattened planet, and with moons and the Sun
+    pulling at it all the way out and in, its next periapsis was up to 800 km lower at Jupiter, and at Ganymede a loose orbit hit the ground. So
+    the last leg is flown again, aimed as much higher as that was too low, until the arrival (with the burn) and the next periapsis are
+    both safe and the latter is about what was asked (`arriveAt` in `chain-flight.ts`). It takes 0 to 46 m/s more in the cases
+    tried. One that stays too low is not put in the plan. Only the first turn is looked at.
   - It aims the last leg at the orbit's periapsis and adds the capture burn there (`capture` in
     `planner-core.ts`): a finite burn of the active stage's main engine, solved in the scoring replay for the apoapsis as flown
     (about Jupiter the two-body orbit at the periapsis is millions of km off, since the planet is flattened): the smallest
