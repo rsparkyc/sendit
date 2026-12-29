@@ -305,6 +305,8 @@ export class MoonEditor {
   private fly(): Promise<void> {
     return this.work('fly', async () => {
       const say = (state: string, html: string) => { this.out.dataset.state = state; this.out.innerHTML = html; };
+      /** The tour is one the player has seen, from the arrival as it is flown. */
+      const before = !!this.from && this.answer?.settings === this.settings();
       if (!this.from) {
         const { chain } = this;
         if (!(await chain!.fly(this.out))) return;
@@ -320,6 +322,12 @@ export class MoonEditor {
       }
       const { r } = this.answer!;
       const start = this.host.plan();
+      // (Found just now, from the arrival as flown: not what the player saw when they asked. One the ship cannot do is not begun.)
+      const takes = withCorrections(r.tours[this.pick]).dv;
+      const aboard = budget(upTo(start, r.ask.t).plan).remaining;
+      if (!before && takes > aboard) {
+        return say('partial', `<div class="pl-fail">The chain is in the plan, the tour is not: from its arrival as flown the best tour found takes ${fmtDv(takes)}, and the ship arrives with ${fmtDv(aboard)}. Look wider, allow more time, or ask for a larger orbit.</div>`);
+      }
       const { plan: base, removed } = upTo(start, r.ask.t);
       const plan = finer(base);
       // (The one chosen, and those to go on to when it cannot be flown.)
@@ -447,6 +455,7 @@ export class MoonEditor {
       if (other && !short) html += `<div class="pl-note">${flown.tour ? 'It too' : 'The tour found'} could not be flown quite as it was: some passes are others.</div>`;
       if (lasts) html += `<div class="${lasts.ok ? '' : 'bad'}">${lasts.ok ? `It lasts: flown on for ${days(lasts.days)}, it stays between ${fromSurface(lasts.lowest, about)} and ${fromSurface(lasts.highest, about)}.` : `It does not last: ${days(lasts.days)}${flown.hits ? `, then the ship runs into ${esc(nameOf(flown.hits))}` : ''}.`}</div>`;
     }
+    if (!flown && alone && alone.dv <= dv) html += '<div class="pl-warn">This saves nothing: burns alone get there with less. Look wider, or allow more time.</div>';
     if (!current && !flown) html += '<div class="pl-stale">For the goal or the time as they were: find a tour again.</div>';
     say(html);
     const saves = alone ? alone.dv - dv : 0;
