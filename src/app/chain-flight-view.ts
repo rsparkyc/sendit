@@ -62,7 +62,7 @@ export function chainOutcome(f: ChainFlight, choose: boolean, changed = false): 
   const offers = remedyTexts(remedies, needs, choose, past).map((t, i) => {
     const r = remedies[i];
     const button = !changed && (r.vehicle || r.preset || r.capture || (r.capture === null && !past)) ? ` <button type="button" class="btn small" data-remedy="${i}">${esc(remedyButton(r))}</button>` : '';
-    return `<div class="pl-remedy">${esc(t)}${button}</div>`;
+    return ` <div class="pl-remedy">${esc(t)}${button}</div>`;
   }).join('');
   const looser = last.leg === 'capture' && !remedies.some((r) => r.capture !== undefined) ? 'A looser orbit (a higher apoapsis) takes less.' : '';
   const box = (cls: string, head: string, ...rest: string[]) => `<div class="${cls} pl-outcome"><b>${esc(head)}</b> ${rest.filter(Boolean).map(esc).join(' ')}${offers} ${esc([looser, kept].filter(Boolean).join(' '))}</div>`;
