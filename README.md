@@ -871,6 +871,21 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     (about Jupiter the two-body orbit at the periapsis is millions of km off, since the planet is flattened): the smallest
     burn that does it, before or after the closest approach. Which way the orbit points is left free. It is an ordinary node. When the propellant or the thrust is not enough, the legs are still
     put in the plan, without the burn, and the report says why.
+  - **Captures with the help of moons** (`moon-search`, `moon-next`, `moon-fly` in `moon-job.ts`; no window yet): an arrival at any body with moons,
+    a small capture burn, then passes of the moons down to an orbit about the planet or one of them. The planet and its moons come from the body
+    list (`src/planning/moon-system.ts`), so a made-up system works the same (`test/planning-moon-capture.test.ts`).
+    *Searching* (`moon-capture.ts`, `moon-tour.ts`) is patched conics with the planet's flattening and the Sun's tide, which on the first large orbit can
+    drop the ship into the planet. A pass counts its burn, a price per day, and the corrections it should take (`wear` in `moon-value.ts`, from tours flown).
+    Unless a periapsis is asked for, a last orbit about the planet keeps clear of the moons' own.
+    Each way to begin (moon, way in or out, size of the first orbit) is searched by itself, so more of them never give a worse tour. Tours are looked for within 90 %
+    of the longest time, as flying takes longer; when the moons save nothing in that time but would in twice as long, the answer says how long to allow (`longer`).
+    What a tour should take is a range (`likely`): burns, corrections and what a long capture burn loses, times 1.1 to 1.9, from tours flown.
+    *Picking passes by hand* is `moon-choice.ts`: what can come after a pass, and why a chosen one is refused.
+    *Flying* (`moon-flight.ts`) puts real burns in the plan, one correction between passes at most, each solved in the core through the next
+    pass to the one after; where the tour cannot be followed it searches again from where the ship is. The last orbit is flown on for a year, and a flight that goes by the planet or a moon lower than its lowest safe altitude anywhere is not handed back as done (`orbit-lasts.ts`). A flight that is late may go on to 15 %
+    past the longest time, and one with no cheap way on spends what is left, but for 100 m/s. One that still does not get there gives way to the next tour. Where just a capture is asked for, a burn at the highest
+    point after the first moon lifts the orbit by as little as makes it last. The answer says what is left, and when no
+    tour gets there, how far the best one came, and whether time, propellant or the geometry stopped it. The plan needs a tolerance of 1e-12 from launch: with a looser one the replay leaves the tour.
   - The tables (`chain-results.ts`) are filled from the same chain in the same frame. In a tab at least 980 px wide they
     are beside the map, which is then a square at the top left, and scroll by themselves; in a narrower one the same
     element is at the end of what scrolls (`arrange` in `chain-editor.ts`).

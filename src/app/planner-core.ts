@@ -35,6 +35,7 @@ import { BAND_SIGMAS, aimDistance, aimPoint, cross3, passOdds, passState, periap
 import { leastNorm, jacobian, minNormStep, newton3, norm3, pseudoInverse, tryF, type LeastNorm } from './newton';
 import { flybyAltitude } from './chain-apply';
 import { burnAt, solveLeg, type LegBurn, type LegGoal, type LegSolution } from './leg-solver';
+import { moonJobs, moonMemory } from './moon-job';
 import { KNOWN, openVariance } from './tracking';
 import type { CorrectionOption, FromPlanner, LegOption, StageReport, ToPlanner } from './protocol';
 import { sandboxSpheres } from './core-ascent';
@@ -1079,7 +1080,7 @@ async function split(m: Extract<ToPlanner, { type: 'split' }>): Promise<void> {
  * free: holding that costs a weak engine tens of m/s). The size aimed at is the one that flies up to the apoapsis asked for: close to a flattened
  * planet the speed of an orbit is not the two-body one (near Jupiter by 200 m/s, which would cost as much and end far short).
  */
-async function capture(m: Extract<ToPlanner, { type: 'capture' }>): Promise<void> {
+async function capture(m: Extract<ToPlanner, { type: 'capture' }>, answer: (m: Extract<FromPlanner, { type: 'capture' }>) => void = post, quiet = false): Promise<void> {
   const t0w = performance.now();
   const { plan } = m;
   const bi = bodyIdx(m.body);
@@ -1087,10 +1088,11 @@ async function capture(m: Extract<ToPlanner, { type: 'capture' }>): Promise<void
   const name = BODIES.find((b) => b.id === m.body)?.name ?? m.body;
   const mu = ephem.gm[bi];
   const done = (o: Partial<Pick<Extract<FromPlanner, { type: 'capture' }>, 'plan' | 'index' | 'dv' | 'has' | 'duration' | 'orbit' | 'pass'>> & { ok: boolean; message: string }) =>
-    post({ type: 'capture', id: m.id, plan: null, index: -1, dv: NaN, has: null, duration: NaN, orbit: null, pass: null, ms: performance.now() - t0w, ...o });
+    answer({ type: 'capture', id: m.id, plan: null, index: -1, dv: NaN, has: null, duration: NaN, orbit: null, pass: null, ms: performance.now() - t0w, ...o });
   const n = plan.burns.length;
   const free = n ? plan.burns[n - 1].start + plan.burns[n - 1].duration : simulationStartOffset(plan.start);
-  progress(m.id, 0, 3, 'the approach');
+  const progress1 = (done: number, label: string) => { if (!quiet) progress(m.id, done, 3, label); };
+  progress1(0, 'the approach');
   const rtol = Math.min(plan.rtol, 1e-11);
   /** The state at `t` (s TDB) relative to the body. */
   const about = (y: ArrayLike<number>, t: number): { r: V3; v: V3 } => {
@@ -1130,7 +1132,7 @@ async function capture(m: Extract<ToPlanner, { type: 'capture' }>): Promise<void
   // From well before it starts, however the solution moves it.
   const until = tp - plan.epoch - 0.5 * duration - Math.max(600, 0.5 * duration);
   if (until < free + 60) return weak();
-  progress(m.id, 1, 3, 'the capture burn');
+  progress1(1, 'the capture burn');
   await yieldNow();
   const { y: y0, t: t0 } = stateBefore(plan, n, until);
   const toward: V3 = [peri.r[0] / r0, peri.r[1] / r0, peri.r[2] / r0];
@@ -1188,7 +1190,7 @@ async function capture(m: Extract<ToPlanner, { type: 'capture' }>): Promise<void
     const lows = seen.filter((q) => q.kind === 'periapsis' || q.kind === 'impact' || q.kind === 'atmosphere-entry');
     return { node, burn, plan2, apo, pass: lows.find((q) => !(apo && q.t > apo.t)), per: lows.find((q) => apo ? q.t > apo.t : q.t > plan.epoch + end + 1), crash: after.find((q) => q.kind === 'impact') };
   };
-  progress(m.id, 2, 3, 'replaying the plan with the capture');
+  progress1(2, 'replaying the plan with the capture');
   await yieldNow();
   type Flown = ReturnType<typeof flight>;
   const off = (q: Flown) => Math.abs(1 / (R + (q.apo?.altitude ?? Infinity)) - 1 / ra) * ra;
@@ -1279,5 +1281,26 @@ function addChunks(chunks: readonly { k: number; coeffs: Float64Array }[]): void
   }
 }
 
-  return { addChunks, porkchop, departure, correct, correction, leg, split, chain, routes, capture, setTracking, aborts };
+// -- Capture with the help of moons ------------------------------------------
+
+const moonKept = moonMemory();
+/** One at a time, with an answer to 'cancel' between its steps. */
+async function moonJob(id: number, run: (jobs: ReturnType<typeof moonJobs>) => Promise<void>): Promise<void> {
+  const ac = new AbortController();
+  aborts.set(id, ac);
+  try {
+    await run(moonJobs(ephem, {
+      stateBefore, replay, post, now: () => performance.now(),
+      pause: async () => { await yieldNow(); ac.signal.throwIfAborted(); },
+      capture: async (job) => { let a: Extract<FromPlanner, { type: 'capture' }> | null = null; await capture({ ...job, id }, (q) => { a = q; }, true); return a!; },
+    }, moonKept));
+  } finally {
+    aborts.delete(id);
+  }
+}
+const moonSearch = (m: Extract<ToPlanner, { type: 'moon-search' }>) => moonJob(m.id, (j) => j.search(m));
+const moonNext = (m: Extract<ToPlanner, { type: 'moon-next' }>) => moonJob(m.id, async (j) => j.next(m));
+const moonFly = (m: Extract<ToPlanner, { type: 'moon-fly' }>) => moonJob(m.id, (j) => j.fly(m));
+
+  return { moonSearch, moonNext, moonFly, addChunks, porkchop, departure, correct, correction, leg, split, chain, routes, capture, setTracking, aborts };
 }
