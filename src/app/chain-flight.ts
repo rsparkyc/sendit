@@ -7,6 +7,7 @@ import type { Aim } from './aims';
 import { withAim } from './aims';
 import { arrivalOrbit, type CaptureOrbit } from './capture-orbit';
 import { chainLegSteps, declinationDeg, legSpecs } from './chain-apply';
+import { lowestPass } from './lowest-pass';
 import { findSite, geocentricLatitudeDeg, planAscent, simulationStartOffset, vehicleStages, type MissionPlan } from './mission-layer';
 import { launchOf, missionById, siteRemoved, withLaunch, withLaunchRule } from './missions';
 import { addSeparation, dvMagnitude, firstStage, G0, nodesOf, stageAt, stageCutoffMass } from './nodes';
@@ -83,7 +84,10 @@ export interface ChainRow {
   short?: Shortage;
   /** There is propellant for the capture, but the engine takes too long over it. */
   weak?: boolean;
-  capture?: { duration: number; orbit: CaptureOrbit & { flown: boolean }; asked: CaptureOrbit; strays: boolean };
+  /** `higher`: the arrival was aimed so much higher than the periapsis asked for (less than 0: lower), m, for the orbit to come back to that. `pass`: the closest approach as the burn leaves it, m altitude. */
+  capture?: { duration: number; orbit: CaptureOrbit & { flown: boolean }; asked: CaptureOrbit; strays: boolean; higher: number; pass: number | null };
+  /** A capture whose orbit comes back too low, or into the body, wherever it arrives. */
+  low?: boolean;
 }
 
 export interface ChainFlight {
@@ -183,6 +187,10 @@ export function departurePlan(plan: MissionPlan, dv: number, after: number): Mis
 /** Where a second way is tried when the first found no correction at all, days (ticks of the system) after the flyby. */
 const FEW_DAYS = [{ days: 0 }, { days: 90 }];
 
+/** Room a capture keeps over the lowest safe altitude, m, and how often its arrival is aimed again at most. */
+const SAFE_ROOM = 5e3;
+const MOST_TRIES = 6;
+
 /** A way of flying the chain so far. */
 interface Way {
   plan: MissionPlan;
@@ -196,6 +204,8 @@ interface Way {
   /** What the legs after the first took, and with what the rest should take, m/s. */
   spent: number;
   total: number;
+  /** The way it came to the last pass from, and when it burned after the pass before, days (null: not at all): to fly that leg again. */
+  before?: { way: Way; days: number | null };
 }
 
 /** Fly `chain` on a copy of `start`. A leg that fails ends it; the legs before it are kept. */
@@ -248,7 +258,9 @@ export async function flyChain(chain: ChainToFly, start: MissionPlan, host: Chai
     const short: Shortage = { part: 'departure', needs: dv, has: dvLeft(p, dep.index), stage: node0.stage, ...(rest ? { next: { stage: rest.stage, has: rest.has, after: last ? flybys : 0, length: rest.length } } : {}) };
     return { short, may: rest?.ok ?? false };
   };
-  const split = (p: MissionPlan) => run(() => jobs.split({ type: 'split', plan: p, missionId, burn: dep.index, leave: [vInf[0], vInf[1], vInf[2]], target: { body: s1.body, altitude: s1.altitude, theta: s1.theta, tArr: s1.tArr }, vInf: s1.vInf, nextStop: steps[1]?.tArr ?? null }, p.epoch, later(p, s1.tArr)));
+  /** The plan a departure shared by two stages was worked out from (null: one stage flies it). */
+  let whole: MissionPlan | null = null;
+  const split = (p: MissionPlan, altitude = s1.altitude) => { whole = p; return run(() => jobs.split({ type: 'split', plan: p, missionId, burn: dep.index, leave: [vInf[0], vInf[1], vInf[2]], target: { body: s1.body, altitude, theta: s1.theta, tArr: s1.tArr }, vInf: s1.vInf, nextStop: steps[1]?.tArr ?? null }, p.epoch, later(p, s1.tArr))); };
   const later = (p: MissionPlan, t: number) => Math.max(p.epoch + p.duration, t + 30 * DAY);
   /** How a departure that one stage cannot complete falls short, once that is known. */
   let lacks = node0.short ? shared(work, dep.dv) : null;
@@ -304,12 +316,14 @@ export async function flyChain(chain: ChainToFly, start: MissionPlan, host: Chai
     row.error = 'not on target';
     return end('failed');
   }
-  if (nodesOf(work)[left].stage < (work.lowerStages?.length ?? 0)) {
-    // Drop a lower stage a day after the departure, so the spacecraft's own small engine fires what follows.
-    const db = work.burns[left];
-    const sep = addSeparation(work, db.start + db.duration + Math.min(DAY, 0.1 * (s1.tArr - work.epoch - db.start)));
-    if (!('error' in sep) && !host.refusal(sep.plan)) work = sep.plan;
-  }
+  /** Without the lower stage that flew the departure's end: dropped a day after it, so the spacecraft's own small engine fires what follows. */
+  const dropped = (p: MissionPlan): MissionPlan => {
+    if (nodesOf(p)[left].stage >= (p.lowerStages?.length ?? 0)) return p;
+    const db = p.burns[left];
+    const sep = addSeparation(p, db.start + db.duration + Math.min(DAY, 0.1 * (s1.tArr - p.epoch - db.start)));
+    return 'error' in sep || host.refusal(sep.plan) ? p : sep.plan;
+  };
+  work = dropped(work);
 
   // The legs after it. How a leg is best flown depends on those that follow, down to hours that only their flight shows:
   // where two ways are close, both are flown on, and the better one is told by what the next leg really takes.
@@ -343,7 +357,7 @@ export async function flyChain(chain: ChainToFly, start: MissionPlan, host: Chai
         const { altitude, t, impact } = o.measured;
         const spent = w.spent + (o.burn?.dv ?? 0);
         on.push({
-          plan, prev: t, times: met(o.rest.times, i + 1, t), legs: o.rest.legs, spent, total: spent + o.after, aims: withAim(w.aims, { body: s.body, altitude: o.asked, theta: o.side, t }),
+          before: { way: w, days: o.days }, plan, prev: t, times: met(o.rest.times, i + 1, t), legs: o.rest.legs, spent, total: spent + o.after, aims: withAim(w.aims, { body: s.body, altitude: o.asked, theta: o.side, t }),
           rows: [...w.rows, { leg: s.leg, from: s.from, body: s.body, ok: true, pass: { altitude, t, impact }, asked: o.asked, burn: o.burn && { index: o.burn.index, dv: o.burn.dv, stage: nodesOf(plan)[o.burn.index].stage } }],
         });
       }
@@ -366,6 +380,37 @@ export async function flyChain(chain: ChainToFly, start: MissionPlan, host: Chai
   }
   if (!chain.capture) return end('done');
 
+  /** The last leg flown again, to pass its body at another altitude. */
+  const arriveAt = async (w: Way, altitude: number): Promise<Way | null | Error> => {
+    const s = steps[steps.length - 1];
+    const lastRow = w.rows[w.rows.length - 1];
+    if (!w.before) {
+      // The departure itself; one shared by two stages is worked out again as a whole.
+      const target = { body: s.body, altitude, theta: s.theta, tArr: s.tArr };
+      const a = whole ? await split(whole, altitude) : await run(() => jobs.correct({ type: 'correct', plan: w.plan, missionId, burn: left, target }, w.plan.epoch, later(w.plan, s.tArr)));
+      if (a === null || a instanceof Error) return a;
+      const next = a.plan && host.within(a.plan);
+      if (!next || !a.ok || !a.onTarget || !a.measured || host.refusal(next) || nodesOf(next).some((x) => x.short)) return new Error(a.message);
+      const plan = a.type === 'split' ? dropped(next) : next;
+      const dv = (k: number) => dvMagnitude(nodesOf(plan)[k].node.dv);
+      const row: ChainRow = { ...lastRow, pass: { altitude: a.measured.altitude, t: a.measured.t, impact: a.measured.impact }, asked: altitude, burn: { ...lastRow.burn!, dv: dv(lastRow.burn!.index) } };
+      if (lastRow.finish) row.finish = { ...lastRow.finish, dv: dv(lastRow.finish.index), ...(a.type === 'split' ? { duration: a.parts![1].duration } : {}) };
+      return { ...w, plan, prev: a.measured.t, aims: withAim(w.aims, { body: s.body, altitude, theta: a.side, t: a.measured.t }), rows: [...w.rows.slice(0, -1), row] };
+    }
+    const { way: from, days } = w.before;
+    const i = steps.length - 1;
+    const a = await run<Answer<'leg'>>(() => jobs.leg({ type: 'leg', plan: from.plan, missionId, altitude: from.rows[i - 1].pass!.altitude, arrival: altitude, near: days === null ? FEW_DAYS : [{ days }], chain: { central: chain.central, seq: chain.seq, times: from.times, legs: from.legs, at: i, latest }, arrivalOrbit: arrival }, from.plan.epoch, Math.max(from.plan.epoch + from.plan.duration, all)));
+    if (a === null || a instanceof Error) return a;
+    for (const o of a.options) {
+      const plan = host.within(o.plan);
+      if (host.refusal(plan)) continue;
+      const spent = from.spent + (o.burn?.dv ?? 0);
+      const row: ChainRow = { ...lastRow, pass: { altitude: o.measured.altitude, t: o.measured.t, impact: o.measured.impact }, asked: o.asked, burn: o.burn && { index: o.burn.index, dv: o.burn.dv, stage: nodesOf(plan)[o.burn.index].stage } };
+      return { ...w, plan, prev: o.measured.t, spent, aims: withAim(from.aims, { body: s.body, altitude: o.asked, theta: o.side, t: o.measured.t }), rows: [...from.rows, row] };
+    }
+    return new Error(a.message);
+  };
+
   // The capture, on the flight just worked out. Without it the legs still make a plan.
   const orbit = chain.capture;
   const { body, from } = steps[steps.length - 1];
@@ -382,6 +427,36 @@ export async function flyChain(chain: ChainToFly, start: MissionPlan, host: Chai
     if (!best || needs < best.needs) best = { w, c, needs };
   }
   if (!best) return failed('capture', body, from, `${broke!.message}.`);
+  // The orbit does not come back to the height it was captured at: a flattened planet turns a long burn's orbit otherwise than a
+  // point would, and moons and the Sun pull at it all the way out and in. To raise it by the burn is dear, by the arrival next to
+  // nothing: so that is aimed as much higher (or lower, as far as is safe) as the orbit comes back too low.
+  const least = lowestPass(body);
+  const goal = Math.max(orbit.periapsis, least + SAFE_ROOM);
+  let aimed = orbit.periapsis;
+  const lowest = (c: Answer<'capture'>) => Math.min(c.orbit!.periapsis, c.pass ?? Infinity);
+  /** How far off, m; below what is safe counts most. */
+  const off = (c: Answer<'capture'>) => Math.abs(c.orbit!.periapsis - goal) + (c.plan ? 0 : 1e12) + (lowest(c) < least ? 1e9 : 0);
+  /** (One that ends in the body has an orbit too, down to its surface, and no plan.) */
+  const flown = (c: Answer<'capture'>) => c.orbit !== null && c.orbit.flown && c.has === null;
+  for (let k = 0, at = aimed, step = 0, c = best.c, was = NaN; k < MOST_TRIES && flown(c); k++) {
+    if (off(c) <= 0.3 * flownTolerance(goal)) break;
+    // (Where it meets the air or the ground is all that is known of an orbit that comes back that low: twice as far, then.)
+    const lost = Math.abs(c.orbit!.periapsis - was) < 0.1 * step;
+    was = c.orbit!.periapsis;
+    const next = Math.max(lost ? at + 2 * step : at + goal - was, at + least + SAFE_ROOM - (c.pass ?? at), least + SAFE_ROOM);
+    step = next - at;
+    if (Math.abs(step) < 1e3) break;
+    at = next;
+    doing(`the capture burn at ${name(body)}, for an orbit that comes back to ${Math.round(goal / 1e3).toLocaleString('en-US')} km`);
+    const w = await arriveAt(best.w, at);
+    if (w === null) return end('canceled');
+    if (w instanceof Error) break;
+    const q = await run(() => jobs.capture({ type: 'capture', plan: w.plan, missionId, body, tPeri: w.prev, periapsis: at, apoapsis: orbit.apoapsis }, w.plan.epoch, w.plan.epoch + w.plan.duration + 30 * DAY));
+    if (q === null) return end('canceled');
+    if (q instanceof Error || !flown(q)) break;
+    c = q;
+    if (off(q) < off(best.c)) { best = { w, c: q, needs: w.spent + q.dv }; aimed = at; }
+  }
   ways = [best.w];
   keep();
   const { c } = best;
@@ -389,9 +464,10 @@ export async function flyChain(chain: ChainToFly, start: MissionPlan, host: Chai
   const next = c.plan ? host.within(c.plan) : null;
   const why = next ? host.refusal(next) : c.message;
   if (c.has !== null) return failed('capture', body, from, `${c.message}.`, { short: after(base, c.dv, c.has, stageAt(base, prev - base.epoch)) });
-  if (!next || !c.orbit || why) return failed('capture', body, from, `${why ?? 'no burn found'}.`, c.plan || !Number.isFinite(c.duration) ? {} : { weak: true });
+  if (!next || !c.orbit || why) return failed('capture', body, from, `${why ?? 'no burn found'}.`, flown(c) && !c.plan ? { low: true } : c.plan || !Number.isFinite(c.duration) ? {} : { weak: true });
+  if (flown(c) && lowest(c) < least) return failed('capture', body, from, `${c.orbit.periapsis < least ? 'the orbit comes back to' : 'the burn takes the ship down to'} ${Math.round(lowest(c) / 1e3).toLocaleString('en-US')} km, below the lowest safe altitude there, ${Math.round(least / 1e3).toLocaleString('en-US')} km.`, { low: true });
   f.plan = next;
   const strays = Math.abs(c.orbit.periapsis - orbit.periapsis) > flownTolerance(orbit.periapsis) || Math.abs(c.orbit.apoapsis - orbit.apoapsis) > 0.05 * orbit.apoapsis;
-  f.rows.push({ leg: 'capture', from, body, ok: true, burn: { index: c.index, dv: c.dv, stage: nodesOf(next)[c.index].stage }, capture: { duration: c.duration, orbit: c.orbit, asked: orbit, strays } });
+  f.rows.push({ leg: 'capture', from, body, ok: true, burn: { index: c.index, dv: c.dv, stage: nodesOf(next)[c.index].stage }, capture: { duration: c.duration, orbit: c.orbit, asked: orbit, strays, higher: aimed - orbit.periapsis, pass: c.pass } });
   return end('done');
 }

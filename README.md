@@ -838,6 +838,11 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     Only when neither exists does it offer to fly past, and only when that cannot be flown either does it say that none can. A small engine's long capture burn is counted with what it loses:
     0.04 x² of it, x its length over √(rp³/GM), no longer than x = 4 (flown at Mars and Jupiter with the small probe: 0.014 to 0.034). Each has a button that
     changes the ship, the capture or both, with the plan as it was before the chain; flying it is another click.
+  - The orbit does not come back to the height it was captured at: with a long burn at a flattened planet, and with moons and the Sun
+    pulling at it all the way out and in, its next periapsis was up to 800 km lower at Jupiter, and at Ganymede a loose orbit hit the ground. So
+    the last leg is flown again, aimed as much higher as that was too low, until the arrival (with the burn) and the next periapsis are
+    both safe and the latter is about what was asked (`arriveAt` in `chain-flight.ts`). It takes 0 to 46 m/s more in the cases
+    tried. One that stays too low is not put in the plan. Only the first turn is looked at.
   - It aims the last leg at the orbit's periapsis and adds the capture burn there (`capture` in
     `planner-core.ts`): a finite burn of the active stage's main engine, solved in the scoring replay for the apoapsis as flown
     (about Jupiter the two-body orbit at the periapsis is millions of km off, since the planet is flattened): the smallest

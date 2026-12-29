@@ -22,6 +22,8 @@ export function chainTable(f: ChainFlight): string {
     else if (r.pass) said.push(r.burn ? `burn #${r.burn.index + 1} ${r.burn.dv.toFixed(1)} m/s` : 'no burn needed');
     if (r.finish) said.push(`burn #${r.finish.index + 1} by the next stage finishes the departure, ${r.finish.dv.toFixed(1)} m/s, ${Math.max(1, Math.round(r.finish.duration / 60))} min`);
     if (r.pass?.impact) said.push('<b class="bad">enters the atmosphere or impacts</b>');
+    if (r.capture && Math.abs(r.capture.higher) >= 1e3) said.push(`aimed ${Math.round(Math.abs(r.capture.higher) / 1e3).toLocaleString('en-US')} km ${r.capture.higher > 0 ? 'higher' : 'lower'} than the periapsis asked for, so that the orbit comes back to a safe height near it`);
+    if (r.capture?.pass != null) said.push(`closest approach with the burn <b>${esc(fromSurface(r.capture.pass, r.body))}</b>`);
     if (r.capture?.strays) said.push('<b class="bad">so large an orbit is soon pulled out of shape</b>: correct it at the apoapsis');
     return `${r.ok ? '' : '<b class="bad">failed</b>: '}${said.join('; ')}${r.error ? `${said.length ? ': ' : ''}${esc(convertText(r.error, r.body))}` : ''}`;
   };
@@ -64,7 +66,7 @@ export function chainOutcome(f: ChainFlight, choose: boolean, changed = false): 
     const button = !changed && (r.vehicle || r.preset || r.capture || (r.capture === null && !past)) ? ` <button type="button" class="ui-btn small" data-remedy="${i}">${esc(remedyButton(r))}</button>` : '';
     return ` <div class="pl-remedy">${esc(t)}${button}</div>`;
   }).join('');
-  const looser = last.leg === 'capture' && !remedies.some((r) => r.capture !== undefined) ? 'A looser orbit (a higher apoapsis) takes less.' : '';
+  const looser = last.low ? 'An orbit with a higher periapsis or a lower apoapsis stays clear of it.' : last.leg === 'capture' && !remedies.some((r) => r.capture !== undefined) ? 'A looser orbit (a higher apoapsis) takes less.' : '';
   const box = (cls: string, head: string, ...rest: string[]) => `<div class="${cls} pl-outcome"><b>${esc(head)}</b> ${rest.filter(Boolean).map(esc).join(' ')}${offers} ${esc([looser, kept].filter(Boolean).join(' '))}</div>`;
   if (!last.short) return box('pl-fail', `${where[0].toUpperCase()}${where.slice(1)}, failed.`, convertText(last.error ?? '', last.body).replace(/^./, (c) => c.toUpperCase()).replace(/\.*$/, '.'));
   return box('pl-fail pl-short', `Falls short at ${where}.`, shortText(f.plan, last.short, needs), choose && !remedies.length ? noneText(needs) : '');

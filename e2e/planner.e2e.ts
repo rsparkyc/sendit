@@ -2024,6 +2024,22 @@ test('flyby chain: Use this chain shares a departure between the upper stage of 
   await expect(out.locator('.pl-short')).toContainText(/Falls short at the capture at Jupiter\. The departure takes 5,9\d\d m\/s, shared by two stages.*the spacecraft 2,506 m\/s: 7,7\d\d m\/s together/);
   await out.locator('.pl-outcome').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/8g-use-shared-short.png` });
+  // Each offer changes only what its button says, with the plan as it was before the chain.
+  const now = () => page.evaluate(() => { const { plan } = (window as any).sendit.store.get(); return [plan.spacecraft.wetMass, plan.burns.length]; });
+  const ap = pl.locator('.pl-capture input').nth(1);
+  await out.getByRole('button', { name: 'Change capture', exact: true }).click();
+  await expect(ap).not.toHaveValue('643000');
+  await expect(out).toBeEmpty();
+  expect(await now()).toEqual([2000, 0]);
+  await ap.fill('643000');
+  await ap.press('Enter');
+  await plotsReady(pl);
+  await pl.getByRole('button', { name: /^Use this chain/ }).click();
+  await expect(out).toHaveAttribute('data-state', 'failed', { timeout: 300_000 });
+  await out.getByRole('button', { name: 'Change ship', exact: true }).click();
+  await expect(out).toBeEmpty();
+  await expect(ap).toHaveValue('643000');
+  expect(await now()).toEqual([23000, 0]);
   expect(errors).toEqual([]);
 });
 

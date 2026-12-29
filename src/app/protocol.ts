@@ -254,8 +254,10 @@ export type FromPlanner =
       duration: number;
       /** What the stage that would fire it has left, m/s, when that is too little; else null. */
       has: number | null;
-      /** The orbit after it, altitudes in m: as the real replay flies the next pass of each, or from its state after the burn if the flight ends before. */
+      /** The orbit after it, altitudes in m: as the real replay flies the next pass of each, or from its state after the burn if the flight ends before. One that ends in the body has no plan, and the height it ended at for its periapsis. */
       orbit: { periapsis: number; apoapsis: number; flown: boolean } | null;
+      /** The closest approach it is burned at, as the replay flies it with the burn, m altitude; null: not flown. */
+      pass: number | null;
       ms: number;
     }
   | {
