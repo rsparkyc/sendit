@@ -98,7 +98,11 @@ test('a tour of moons by hand: picked on the map and in the list, taken back, ke
   await page.evaluate(() => (window as any).sendit.planner.close());
   if (!(await page.locator('.tour-row').isVisible())) await page.getByRole('button', { name: 'Burns', exact: true }).click();
   await expect(page.locator('.tour-row')).toContainText('Jupiter by its moons');
+  // The map marks it once too, until its line is opened.
+  const marked = () => page.evaluate(() => { const w = (window as any).sendit, j = w.bodies.indexOf('jupiter'); w.store.set({ frame: { kind: 'inertial', center: j }, focus: j }); w.camera.setDistance(8e9, true); return [...document.querySelectorAll('.marker.node')].filter((e) => /by its moons/.test(e.textContent ?? '') || /by its moons/.test(e.getAttribute('aria-label') ?? '')).length; });
+  await expect.poll(marked).toBeGreaterThan(0);
   await page.locator('.tour-row .nname').click();
+  await expect.poll(marked).toBe(0);
   await expect(page.locator('.stop-row').first()).toContainText('Capture');
   await openTour(page);
   await expect(tour.getByRole('button', { name: 'Change this tour' })).toBeVisible();

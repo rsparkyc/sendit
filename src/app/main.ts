@@ -100,7 +100,7 @@ import { COAST_LEG, LEG_REVS, bestEstimate, brightEnd, cutSamples, flownOpacity,
 import { coreReports } from './core-report';
 import { SceneView, UNIT } from './scene';
 import { burnLabel } from './node-names';
-import { stopOfBurn, tourLine } from './kept-tour';
+import { markOf, stopOfBurn, tourLine } from './kept-tour';
 import { cleanProfile } from './profile';
 import { ProfileKeeper } from './profile-keeper';
 import { ProfileMap } from './profile-map';
@@ -3103,7 +3103,7 @@ function rebuildMarkers(frame: FrameSpec): void {
   nodeGeom.clear();
   // Also while a delta-v drag's replays lag the plan (same nodes, same times): the node and its gizmo stay on the line.
   if (sameNodeTimes(r.plan, s.plan)) {
-    const tourBurns = stopOfBurn(s.tour), firstOfTour = Math.min(...tourBurns.keys());
+    const tourBurns = stopOfBurn(s.tour), tourMark = markOf(s.tour);
     nodesOf(r.plan).forEach((x, i) => {
       const pin = pinnedNode?.i === i ? pinnedNode : null;
       const pos = pin ? pin.pos.slice() : place(r.plan.epoch + x.node.t);
@@ -3126,9 +3126,9 @@ function rebuildMarkers(frame: FrameSpec): void {
         }
       }
       const sel = s.selectedNode === i;
-      // A tour of moons under its one line in the Burns window: one mark for it, at its first burn.
+      // A tour of moons under its one line in the Burns window: one mark for it, at the capture.
       const folded = !sel && nodesPanel.tourFolded && tourBurns.has(i);
-      if (folded && i !== firstOfTour) return;
+      if (folded && i !== tourMark) return;
       const ss = burnStyle(r.plan, x.stage);
       const staged = (r.plan.lowerStages?.length ?? 0) > 0;
       const tag = staged ? ` · ${ss.tag}` : '';

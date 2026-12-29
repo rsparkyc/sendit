@@ -28,6 +28,12 @@ export const burnsAt = (z: MoonStop): number[] => z.burns.flatMap((b) => (b.inde
 /** The stop each of the plan's burns is for. */
 export const stopOfBurn = (t: KeptTour | null): Map<number, number> => new Map((t?.flown.stops ?? []).flatMap((z, k) => burnsAt(z).map((i) => [i, k] as [number, number])));
 
+/** The burn that stands for all of them on the map: the capture, at the planet (the first may be an aim made long before). */
+export function markOf(t: KeptTour | null): number | null {
+  const all = (t?.flown.stops ?? []).flatMap((z) => z.burns).filter((b) => b.index !== null);
+  return (all.find((b) => b.kind === 'capture') ?? all[0])?.index ?? null;
+}
+
 /** What its burns ask for in all, for the one line it takes in the burn list: "Jupiter by its moons: 46 burns". */
 export function tourLine(t: KeptTour, burns: number): string {
   return `${nameOf(t.body)} by its moons: ${burns} ${burns === 1 ? 'burn' : 'burns'}`;

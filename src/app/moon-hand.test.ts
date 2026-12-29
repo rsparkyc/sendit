@@ -1,6 +1,6 @@
 // Tours of moons built by hand (moon-hand.ts) and kept beside the plan (kept-tour.ts).
 import { describe, expect, it } from 'vitest';
-import { cleanTour, followTour, revived, stopName, stopOfBurn, tourLine, type KeptTour } from './kept-tour';
+import { cleanTour, followTour, markOf, revived, stopName, stopOfBurn, tourLine, type KeptTour } from './kept-tour';
 import type { MissionPlan, PlanBurn } from './mission-layer';
 import { cutTour, moreTime, plainAsk, refusalText, wishesOf, without } from './moon-hand';
 import { tourFor, type SavedEditor } from './share';
@@ -75,6 +75,8 @@ describe('a tour kept beside the plan', () => {
 
   it('knows the stop of each burn, and is called by where it is', () => {
     expect([...stopOfBurn(kept())]).toEqual([[1, 0], [2, 1], [3, 1]]);
+    expect(markOf(null)).toBeNull();
+    expect(markOf(kept())).toBe(1);
     expect(tourLine(kept(), 3)).toBe('Jupiter by its moons: 3 burns');
     expect(stopName('jupiter', stop({}), 1)).toBe('1. Ganymede');
     expect(stopName('jupiter', stop({ kind: 'goal', body: 'jupiter' }), 4)).toBe('Last orbit');
