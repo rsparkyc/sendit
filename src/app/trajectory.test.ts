@@ -13,7 +13,7 @@ const orbit = (t: number, r = R): number[] => {
   return [1.5e11 + r * Math.cos(a), r * Math.sin(a), 0, -r * w * Math.sin(a), r * w * Math.cos(a), 0];
 };
 const drop = (x: Float64Array): Float64Array => x.filter((_, i) => i % 8 !== 7);
-const read = (x: Float64Array, join?: number): Trajectory => trajectoryFrom(drop(x), x, join);
+const read = (x: Float64Array, seams?: readonly number[]): Trajectory => trajectoryFrom(drop(x), x, seams);
 const flight = (times: readonly number[], state: (t: number) => number[], mass: (t: number) => number = () => 1000): Float64Array =>
   Float64Array.from(times.flatMap((t) => [t, ...state(t), mass(t)]));
 const st = new Float64Array(6);
@@ -66,7 +66,8 @@ describe('the ends of a coast', () => {
     for (const [name, tr] of [
       ['a burn', read(flight(times, parted, (t) => 1000 - Math.max(0, t - 20 * h)))],
       ['a jump', read(flight(times, parted))],
-      ['a join', read(flight(times, (t) => (t > 20 * h ? orbit(t, 1.0001 * R) : orbit(t))), 20 * h)],
+      ['a join', read(flight(times, (t) => (t > 20 * h ? orbit(t, 1.0001 * R) : orbit(t))), [20 * h])],
+      ['one of several', read(flight(times, (t) => orbit(t, t > 25 * h ? 1.0002 * R : t > 20 * h ? 1.0001 * R : R)), [20 * h, 25 * h])],
     ] as const) {
       expect(off(tr, orbit, 17 * h, 20 * h)[0], name).toBeLessThan(1.01 * cubic[0]);
     }

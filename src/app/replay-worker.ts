@@ -35,10 +35,9 @@
  * posted as 'preview'. The trajectory before the edited burn does not depend on
  * it, so the core resumes from the last state the latest full replay passed
  * through while coasting before the burn (CoreEngine.previewBegin; the cache key
- * is prefixKey) and flies only what follows, PREVIEW_SLICE_MS of integration at
- * a time, posting each slice so the page draws it at once. Between slices the
- * worker yields: a newer message (the next drag frame) ends the preview and the
- * newest edit starts over from the burn. Slices take exactly the steps of one
+ * is prefixKey) and flies only what follows, a few ms of integration at a time,
+ * posting each slice. Between slices the worker yields: the newest edit's first
+ * revolutions come before the rest of an earlier one's (runPreview). Slices take exactly the steps of one
  * run, and the resumed flight is bit for bit the full replay's (core/tests/
  * resume.rs). Previews are drawn only, never scored: the full replay after the
  * drag is the one that counts, as before.
@@ -63,7 +62,7 @@ import { REPLAY_SAMPLE_STRIDE, type MissionDefinition, type MissionPlan } from '
 import { missionById } from './missions';
 import { BODIES, CHECKPOINT_ASSET_URL, Ephemeris } from './physics';
 import type { FromReplay, ToReplay } from './protocol';
-import { CoreEngine, DRAWN_SAMPLING, STEP_MARK } from './core-engine';
+import { CoreEngine, DRAWN_SAMPLING, STEP_MARK, type Sampling } from './core-engine';
 import { burnsIgnited, firingBurn } from './flight';
 import { flyCut, type CutRails } from './cut';
 import { KNOWN } from './tracking';
@@ -97,10 +96,18 @@ let pendingBand: { id: number; plan: MissionPlan; k: number; levels: number[]; n
 const COAST_POINTS = 4400;
 /** Integrator steps of a whole band; a flight of it ends at its share. A low-orbit revolution takes about 16. */
 const BAND_STEPS = 160_000;
-/** Integration time per preview slice (ms): a slice is drawn as soon as it lands, about one frame's worth. */
-const PREVIEW_SLICE_MS = 12;
-/** Steps per preview slice, adapted to PREVIEW_SLICE_MS from the last slice's pace. */
-let sliceSteps = 40;
+/** Integration time (ms) for the newest edit of a drag before anything else, and per slice of the rest: a newer one waits no longer than that. */
+const NEAR_MS = 1.5, FAR_MS = 4;
+/** A burn dragged to a later time has a coast before it, from where the last full flight ignited: no more than this (ms) is flown at once. */
+const COAST_MS = 25;
+/** A flight after the burn that takes less than this (ms) is flown whole for every edit. */
+const WHOLE_MS = 12;
+/** While the handle moves, the rest of a long flight starts over no more often than this (ms): each time the page has all of it to draw. */
+const REST_EVERY_MS = 300;
+/** No new edit for this long (ms): the handle rests. */
+const RESTS_MS = 50;
+/** Integrator steps per ms, from the last slice. */
+let previewPace = 5;
 /** The latest full replay in the core (its snapshots are what a preview resumes from): its plan and final time. */
 let lastFull: { id: number; plan: MissionPlan; missionId: string; finalT: number; levels: number[]; rails: { of: CutRails | null } } | null = null;
 /** What tracking makes of the flown burns (estimate.ts). */
@@ -110,6 +117,8 @@ const PREVIEW_ABOVE_MS = 60;
 const PREVIEW_MS = 25;
 /** The points a flight is drawn by: a cubic between two is within some 70 m of the path, a meter in a low orbit. */
 const DRAWN = DRAWN_SAMPLING;
+/** While a handle is dragged: the first revolutions after the burn as finely, but those months on sooner thinned, as they are drawn again several times a second. */
+const DRAGGED: Sampling = typeof DRAWN === 'number' ? DRAWN : { ...DRAWN, cap: 2000 };
 /** Chunks the core keeps (each ~1.6 MB: 128 days of every body). */
 const CORE_MAX_CHUNKS = 24;
 /** The latest full replay. */
@@ -148,47 +157,130 @@ const yieldQueue: (() => void)[] = [];
 yieldChannel.port1.onmessage = () => yieldQueue.shift()?.();
 const yieldFast = () => new Promise<void>((r) => { yieldQueue.push(r); yieldChannel.port2.postMessage(0); });
 
-/** Fly a drag preview a slice at a time, or say it cannot (the page then replays in full). */
-async function runPreview(job: PreviewJob): Promise<void> {
-  const engine = await ready();
-  if (!(engine instanceof Error)) engine.setExact(exact);
-  const base = lastFull;
-  const b = job.plan.burns[job.burn];
-  const ok = !(engine instanceof Error) && base && b
-    // The snapshots before the burn are this preview's flight: everything before it is the same.
-    && prefixKey(base.plan, base.missionId, job.burn) === prefixKey(job.plan, job.missionId, job.burn)
-    // The base flight ended (impact) before the burn: the edit changes nothing drawn, and the preview would fly on through.
-    && base.finalT > base.plan.epoch + Math.min(b.start, base.plan.burns[job.burn]?.start ?? -Infinity);
-  if (!ok) {
-    post({ type: 'preview-unavailable', id: job.id });
-    return;
+/** Something has come from the page. */
+let arrived: (() => void) | null = null;
+const arrival = (ms: number) => new Promise<void>((r) => { arrived = r; setTimeout(r, ms); });
+
+function joinSamples(parts: readonly Float64Array[]): Float64Array {
+  const out = new Float64Array(parts.reduce((n, x) => n + x.length, 0));
+  let o = 0;
+  for (const x of parts) {
+    out.set(x, o);
+    o += x.length;
   }
-  try {
-    (engine as CoreEngine).setRough(rough);
-    const from = (engine as CoreEngine).previewBegin(job.plan, job.burn, DRAWN);
-    if (from === null) {
-      post({ type: 'preview-unavailable', id: job.id });
-      return;
+  return out;
+}
+
+/** A drag preview being flown: `t`: how far it has come (absolute s). */
+interface PreviewRun { job: PreviewJob; from: number; t: number }
+
+/**
+ * Fly drag previews: of the newest edit at once what NEAR_MS gives, the first revolutions after the burn, so that the orbit there follows
+ * the handle in every frame; and in the time between the rest of the flight, of one edit through to its end, then of the newest by
+ * then. (Were each edit flown whole before the next, the orbit would follow a long flight's handle a few times a second.)
+ * The core holds two, one of them set aside (CoreEngine.previewSwap).
+ */
+async function runPreview(first: PreviewJob): Promise<void> {
+  const ready_ = await ready();
+  if (!(ready_ instanceof Error)) ready_.setExact(exact);
+  let next: PreviewJob | null = first;
+  /** The newest edit's, and an earlier one's whose rest is being flown; `active`: which of them the core is at. */
+  let near: PreviewRun | null = null, far: PreviewRun | null = null, active: PreviewRun | null = null;
+  let id = first.id;
+  /** When the last edit came: once the handle rests, or is let go, the newest one's rest is what counts. */
+  let came = performance.now();
+  /** When the last rest of a flight was begun. */
+  let restBegan = -Infinity;
+  /** What the last flight took, ms; Infinity: more than WHOLE_MS. */
+  let wholeMs = 0;
+  /** Fly the active one on for about `ms`, or as long past time `after` (absolute s; for no more than COAST_MS in all), and post it. True at its end. */
+  const fly = (engine: CoreEngine, run: PreviewRun, ms: number, after?: number): boolean => {
+    const a = performance.now(), from = run.t, parts: Float64Array[] = [];
+    let done: boolean;
+    for (let past = after === undefined; ; ) {
+      const b = performance.now(), steps = Math.max(4, Math.min(5000, Math.round(previewPace * ms))), r = engine.previewStep(steps);
+      if (!r) return true;
+      const now = performance.now();
+      if (!r.done) previewPace = Math.max(1, Math.min(2 * previewPace, steps / Math.max(now - b, 0.1)));
+      run.t = r.t;
+      done = r.done;
+      parts.push(r.samples);
+      if (done || past || now - a > COAST_MS) break;
+      past = r.t >= after!;
+      if (past && parts.length === 1) break; // (the burn is in the first one, with what comes after it)
     }
-    let first = true;
+    const samples = parts.length === 1 ? parts[0] : joinSamples(parts);
+    post({ type: 'preview', id: run.job.id, from, samples, t: run.t, first: after !== undefined, done, ms: performance.now() - a }, [samples.buffer]);
+    return done;
+  };
+  try {
     for (;;) {
-      const a = performance.now();
-      const r = (engine as CoreEngine).previewStep(sliceSteps);
-      if (!r) return;
-      const ms = performance.now() - a;
-      if (ms > 0.5) sliceSteps = Math.max(4, Math.min(5000, Math.round((sliceSteps * PREVIEW_SLICE_MS) / ms)));
-      else sliceSteps = Math.min(5000, sliceSteps * 2);
-      const { samples } = r;
-      post({ type: 'preview', id: job.id, from, samples, t: r.t, first, done: r.done, ms }, [samples.buffer]);
-      first = false;
-      if (r.done) return;
+      if (next) {
+        const job: PreviewJob = next, base = lastFull, b = job.plan.burns[job.burn];
+        next = null;
+        id = job.id;
+        came = performance.now();
+        const ok = !(ready_ instanceof Error) && base && b
+          // The snapshots before the burn are this preview's flight: everything before it is the same.
+          && prefixKey(base.plan, base.missionId, job.burn) === prefixKey(job.plan, job.missionId, job.burn)
+          // The base flight ended (impact) before the burn: the edit changes nothing drawn, and the preview would fly on through.
+          && base.finalT > base.plan.epoch + Math.min(b.start, base.plan.burns[job.burn]?.start ?? -Infinity);
+        if (!ok) {
+          post({ type: 'preview-unavailable', id });
+          return;
+        }
+        const engine = ready_ as CoreEngine;
+        // The edit whose rest is being flown is left where it is.
+        if (active && active === far) engine.previewSwap();
+        engine.setRough(rough);
+        const from = engine.previewBegin(job.plan, job.burn, DRAGGED);
+        if (from === null) {
+          post({ type: 'preview-unavailable', id });
+          return;
+        }
+        active = near = { job, from, t: from };
+        // A flight that takes no longer than that is flown whole.
+        const began = performance.now();
+        let done = fly(engine, near, NEAR_MS, job.plan.epoch + b.start + b.duration);
+        while (!done && wholeMs < WHOLE_MS && performance.now() - began < WHOLE_MS) done = fly(engine, near, NEAR_MS);
+        if (done) {
+          wholeMs = performance.now() - began;
+          near = far = null; // (whole: nothing older is wanted)
+          active = null;
+        } else if (wholeMs < WHOLE_MS) wholeMs = Infinity;
+      } else {
+        if (far && near && performance.now() - came > RESTS_MS) far = null;
+        const run: PreviewRun | null = far ?? near;
+        if (!run) return;
+        const a = performance.now();
+        if (!far && a - came <= RESTS_MS && a - restBegan < REST_EVERY_MS) {
+          await arrival(5);
+          if (pending) return;
+          next = pendingPreview;
+          pendingPreview = null;
+          continue;
+        }
+        if (!far) {
+          restBegan = a;
+          far = near;
+        }
+        const engine = ready_ as CoreEngine;
+        if (active !== run) engine.previewSwap();
+        active = run;
+        if (fly(engine, run, FAR_MS)) {
+          if (run === near) near = active = null;
+          far = null;
+        }
+      }
       await yieldFast();
-      if (pending || pendingPreview) return; // the newest edit wins
+      if (pending) return;
+      next = pendingPreview;
+      pendingPreview = null;
     }
   } catch (e) {
     // A preview is only a drawing: say so and let the full replay (which reports core failures) take over.
     console.warn('sendit preview:', e instanceof Error ? e.message : e);
-    post({ type: 'preview-unavailable', id: job.id });
+    post({ type: 'preview-unavailable', id });
   }
 }
 
@@ -519,6 +611,8 @@ self.onmessage = (ev: MessageEvent<ToReplay>) => {
     pendingPreview = { id: m.id, plan: m.plan, missionId: m.missionId, burn: m.burn };
     void pump();
   }
+  arrived?.();
+  arrived = null;
 };
 
 void core.then((e) => { if (!(e instanceof Error)) post({ type: 'ready' }); });

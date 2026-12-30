@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { FrameSpec, Orientation } from './frames';
 import { trajectoryPath, type FrameContext, type FramePath } from './paths';
-import { LineSegments, smoothPath, smoothStale, smoothTrajectoryJob, SMOOTH_TURN, type SmoothPath } from './smooth-path';
-import { trajectoryFrom, type Trajectory } from './trajectory';
+import { LineSegments, sameVertices, sharedSamples, smoothPath, smoothStale, smoothTrajectoryJob, SMOOTH_TURN, type SmoothPath } from './smooth-path';
+import { SAMPLE_STRIDE, stateAt, trajectoryFrom, type Trajectory } from './trajectory';
 
 /** A planet going round a far Sun at 30 km/s, and a craft in a low circular orbit about it (LEO's numbers). */
 const AU = 1.5e11, YEAR = 3.15e7, W = (2 * Math.PI) / YEAR, R = 6.58e6, RATE = (2 * Math.PI) / 5300, REV = 5300;
@@ -106,9 +106,40 @@ describe('the drawn line between samples', () => {
     expect(inside(smoothPath(ctx, INERTIAL, trajectoryFrom(other), all), a, b)).toBe(0);
     // One that is told of, however near the two are.
     expect(inside(smoothPath(ctx, INERTIAL, tr, all), a, b)).toBeGreaterThan(5);
-    const told = smoothPath(ctx, INERTIAL, tr, { ...all, join: a });
+    const told = smoothPath(ctx, INERTIAL, trajectoryFrom(tr.data, undefined, [a]), all);
     expect(inside(told, a, b)).toBe(0);
     expect(inside(told, b, tr.data[7 * 46])).toBeGreaterThan(5);
+  });
+
+  it('is not drawn between two flights, however many it is put together from, and bends nowhere on their account (#394)', () => {
+    // Three flights: the second a third of a revolution ahead, the third two.
+    const x = flight(12).data.slice(), n = x.length / 7;
+    for (let i = 100; i < n; i++) x.set(orbit(x[7 * i], ((i < 200 ? 1 : 2) * 2 * Math.PI) / 3), 7 * i);
+    const seams = [x[7 * 99], x[7 * 200] - 1], tr = trajectoryFrom(x, undefined, seams);
+    for (const budget of [0, 1e6]) {
+      const p = smoothPath(ctx, INERTIAL, tr, { ...all, budget }), z = p.times.length - 1;
+      expect(p.gaps!.map((g) => [p.times[g], p.times[g + 1]])).toEqual([[x[7 * 99], x[7 * 100]], [x[7 * 199], x[7 * 200]]]);
+      const segs = new LineSegments();
+      segs.begin(false);
+      const line = segs.of(p, 0, z, 1000), breaks = line.filter((s) => s.apart).length;
+      const long = Math.max(...line.flatMap((s) => Array.from({ length: s.verts.length / 3 - 1 }, (_, i) => Math.hypot(...[0, 1, 2].map((k) => s.verts[3 * i + 3 + k] - s.verts[3 * i + k])))));
+      expect(breaks).toBe(2);
+      // A 30th of a revolution is 1400 km; from one flight to another it is ten times that.
+      expect(long).toBeLessThan(1500);
+      // Every vertex is there, counted as the scene does.
+      expect(line.reduce((c, s) => c + s.verts.length / 3 - (s.apart ? 0 : 1), 1)).toBe(z + 1);
+      // A second time each segment is the same object, the ones past a gap too.
+      segs.begin(true);
+      if (!budget) expect(segs.of(p, 0, z, 1000).every((s, i) => s === line[i])).toBe(true);
+      // One end of the line drawn in a gap: nothing of it.
+      expect(segs.of(p, p.gaps![0], p.gaps![0] + 1, 1000)).toEqual([]);
+    }
+    // No place is read between two flights, and each is read as it is up to its own last sample.
+    const out = new Float64Array(6);
+    expect(stateAt(tr, (x[7 * 99] + x[7 * 100]) / 2, out)).toBe(false);
+    expect(stateAt(tr, x[7 * 99], out) && out[0]).toBe(x[7 * 99 + 1]);
+    expect(stateAt(tr, x[7 * 100], out) && out[0]).toBe(x[7 * 100 + 1]);
+    expect(stateAt(tr, (x[7 * 98] + x[7 * 99]) / 2, out)).toBe(true);
   });
 
   it('takes short flights and straight ones', () => {
@@ -174,6 +205,12 @@ describe('the drawn line between samples', () => {
       expect(smoothStale(p, opts.seeds, 10_000)).toBe(true);
       expect(p.near.some(([, b]) => b >= 409 * REV)).toBe(false);
     }
+    // Once no more may be worked out, the stretches it won't add to are not looked at either (their chords are measured to tell).
+    const measured = vi.spyOn(Math, 'hypot');
+    run(6, p, 1000);
+    const chords = measured.mock.calls.length;
+    measured.mockRestore();
+    expect(chords).toBeLessThan(0.7 * n);
     // (Nothing is kept across a gap in the ephemeris.)
     const gappy: FrameContext = { ...ctx, evaluate: (t, q, v) => !(t > REV && t < 2 * REV) && ctx.evaluate(t, q, v) };
     expect(smoothPath(gappy, INERTIAL, after(1), { ...opts, before: smoothPath(gappy, INERTIAL, after(0), opts) })).toEqual(smoothPath(gappy, INERTIAL, after(1), opts));
@@ -197,5 +234,38 @@ describe('the drawn line between samples', () => {
     }
     segs.begin(false);
     expect(segs.of(b, 0, b.times.length - 1, 1000).some((x) => had.has(x))).toBe(false);
+  });
+});
+
+describe('a preview that has flown a part of a long way', () => {
+  // The flight before, and the same with `n` samples from the 200th on flown anew, in place of 100: the rest is still of the one before.
+  const was = flight(30), S = SAMPLE_STRIDE;
+  const partly = (n: number): Trajectory => trajectoryFrom(Float64Array.from([
+    ...was.data.subarray(0, 200 * S), ...Array.from({ length: n }, (_, i) => orbit(was.data[200 * S] + (i * 100 * REV) / (30 * n), 0.01)).flat(), ...was.data.subarray(300 * S)]));
+
+  it('has the samples at both ends in common with the one before', () => {
+    expect(sharedSamples(was, partly(100))).toEqual({ head: 200, tail: was.n - 300 });
+    expect(sharedSamples(was, partly(40))).toEqual({ head: 200, tail: was.n - 300 });
+    expect(sharedSamples(was, trajectoryFrom(was.data.slice()))).toEqual({ head: was.n, tail: 0 });
+    // Never the same sample twice.
+    const twice = trajectoryFrom(Float64Array.from([...was.data.subarray(0, 300 * S), ...was.data.subarray(200 * S)])), is = sharedSamples(was, twice);
+    expect(is.head + is.tail).toBeLessThanOrEqual(was.n);
+  });
+
+  it('is the line worked out whole, for the price of what is new', () => {
+    for (const spec of FRAMES) for (const n of [100, 40, 130]) {
+      const tr = partly(n), opts = { seeds: [was.data[200 * S]], budget: 0 };
+      let asked = 0;
+      const count = (c: FrameContext): FrameContext => ({ ...c, evaluate: (...a) => { asked++; return c.evaluate(...a); } });
+      const old = smoothPath(ctx, spec, was, opts);
+      const got = smoothPath(count(ctx), spec, tr, { ...opts, before: old }), cost = asked, whole = smoothPath(ctx, spec, tr, opts);
+      expect(got.times).toEqual(whole.times);
+      expect(got.points).toEqual(whole.points);
+      expect(cost, `${spec.kind} ${n}`).toBeLessThanOrEqual(n + 10);
+      // The vertices said to be the same are.
+      const same = sameVertices(old, got, 200);
+      expect(same).toBeGreaterThan(190);
+      expect(got.points.subarray(0, 3 * same)).toEqual(old.points.subarray(0, 3 * same));
+    }
   });
 });
