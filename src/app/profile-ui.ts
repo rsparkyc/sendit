@@ -49,11 +49,16 @@ export function whyNone(s: AppState): string {
 }
 
 /**
- * With the next pass on plan and later ones not: why, and what to do about it. The burns after a corrected pass were worked out for
+ * With the next pass as high as planned but leaving for elsewhere: that it is this pass that needs correcting. With it on plan
+ * and later ones not: why, and what to do about it. The burns after a corrected pass were worked out for
  * the flight as planned, and what a correction leaves over grows at every flyby.
  */
 export function restText(pairs: readonly PassPair[], now: number): string | null {
   const ahead = pairs.filter((p) => p.planned.t > now);
+  if (ahead[0]?.off?.astray) {
+    const here = bodyName(ahead[0].planned.body);
+    return `${here} is passed at the planned height, but the ship goes elsewhere from there (${offText(ahead[0])}). Correct for ${here} again before looking at what comes after it.`;
+  }
   const later = ahead.find((p) => !p.off?.onPlan);
   if (!later || later === ahead[0]) return null;
   const before = bodyName(ahead[ahead.indexOf(later) - 1].planned.body), body = bodyName(later.planned.body);

@@ -97,7 +97,7 @@ describe('passes', () => {
 });
 
 describe('ProfileKeeper', () => {
-  const good: FlownProfile = { samples: new Float64Array(16), passes: link.aims.map((a) => ({ body: a.body, t: a.t, altitude: a.altitude, theta: a.theta, speed: 1, vinf: 1, impact: false, at: [1, 0, 0] })) };
+  const good: FlownProfile = { samples: new Float64Array(16), passes: link.aims.map((a) => ({ body: a.body, t: a.t, altitude: a.altitude, theta: a.theta, speed: 1, vinf: 1, impact: false, at: [1, 0, 0], leaves: null })) };
   const rig = (over: Partial<AppState>, answer: FlownProfile) => {
     const store = new Store({ missionId: 'sandbox', plan, aims: link.aims, profile: null, planned: null, plannedState: 'none', selectedPass: null, ...over } as unknown as AppState);
     const fly = vi.fn(() => ({ done: Promise.resolve(answer), stop: () => {} }));

@@ -17,6 +17,15 @@ function orbitOf(id: string): SystemMember | null {
   return (b && systemOf(BODY_DATA, b.parent).members.find((m) => m.id === id)) ?? null;
 }
 
+/** The body's mean speed about its center, m/s; null for one on no closed orbit. */
+export function orbitSpeed(id: string): number | null {
+  const m = orbitOf(id);
+  return m && (2 * Math.PI * m.a) / m.period;
+}
+
+/** Time (s) in which the body's own velocity turns by a thousandth: Venus 52 min, Io 24 s. A pass this early or late is worth saying so. */
+export const noticedTime = (id: string): number => (orbitOf(id)?.period ?? 365 * DAY) / (2000 * Math.PI);
+
 const scales = new Map<string, { by: number; same: number }>();
 function scaleOf(id: string): { by: number; same: number } {
   let s = scales.get(id);

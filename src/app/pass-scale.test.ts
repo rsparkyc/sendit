@@ -6,7 +6,7 @@ import { comesBy, samePass } from './pass-scale';
 import { expectedPasses, meetsAims, passesOf, type Pass } from './profile';
 
 const D = 86400;
-const pass = (body: string, t: number, altitude = 5e5): Pass => ({ body, t, altitude, speed: 1e4, theta: 10, vinf: 5e3, impact: false, at: [2e6, 0, 0] });
+const pass = (body: string, t: number, altitude = 5e5): Pass => ({ body, t, altitude, speed: 1e4, theta: 10, vinf: 5e3, impact: false, at: [2e6, 0, 0], leaves: null });
 const ev = (body: string, t: number, distance: number): TrajectoryEvent => ({ kind: 'periapsis', body, t, distance, altitude: distance - 1.7e6, speed: 1e4, rel: [distance, 0, 0, 0, 1e4, 0], mass: 1 });
 
 describe('what counts as a pass', () => {

@@ -17,7 +17,8 @@
 import type { Aim } from './aims';
 import { PlanError, decodePlan, encodePlan, type MissionPlan, type PlanBurn, type TrajectoryEvent } from './mission-layer';
 import { aimPoint, type Vec3 } from './pass';
-import { comesBy, samePass } from './pass-scale';
+import { leavingCost, leavingLimit, leavingOf, type Leaving } from './pass-leaving';
+import { comesBy, orbitSpeed, samePass } from './pass-scale';
 import { BODIES } from './physics';
 import { flownTolerance, onTarget, sideOf } from './transfer';
 
@@ -145,15 +146,19 @@ export interface Pass {
   impact: boolean;
   /** Position relative to the body, m (ICRF). */
   at: Vec3;
+  /** Where it goes from there (pass-leaving.ts). */
+  leaves: Leaving;
 }
 
 const CLOSEST: readonly string[] = ['periapsis', 'impact', 'atmosphere-entry'];
 
-export function passOf(e: TrajectoryEvent): Pass {
+/** The closest approach `events[i]`. */
+export function passOf(events: readonly TrajectoryEvent[], i: number): Pass {
+  const e = events[i];
   const at = e.rel.slice(0, 3) as Vec3;
   const p = aimPoint(at, e.rel.slice(3, 6) as Vec3, BODIES.find((b) => b.id === e.body)?.gm ?? NaN);
   const open = p.e > 0;
-  return { body: e.body, t: e.t, altitude: e.altitude, speed: e.speed, theta: open ? sideOf(p.bt, p.br) : null, vinf: open ? p.w : null, impact: e.kind !== 'periapsis', at };
+  return { body: e.body, t: e.t, altitude: e.altitude, speed: e.speed, theta: open ? sideOf(p.bt, p.br) : null, vinf: open ? p.w : null, impact: e.kind !== 'periapsis', at, leaves: leavingOf(events, i) };
 }
 
 /** No flight has more worth marking (a tour of moons has some fifty). */
@@ -168,14 +173,14 @@ export function passesOf(events: readonly TrajectoryEvent[]): Pass[] {
   /** Bodies whose sphere it has come into and is in; and those with their orbit's first closest approach already in the list. */
   const come = new Set<string>(), settled = new Set<string>();
   let last = '';
-  for (const e of events) {
+  for (const [i, e] of events.entries()) {
     if (e.kind === 'enter') { come.add(e.body); settled.delete(e.body); }
     // Out of a moon's sphere and back at the planet it started from.
     else if (e.kind === 'exit' && come.delete(e.body)) last = e.body;
     if (e.body === 'sun' || !CLOSEST.includes(e.kind)) continue;
     const back = !come.has(e.body) && last !== '' && BODIES.find((b) => b.id === last)?.parentId === e.body;
     if (!come.has(e.body) && !back) continue;
-    const p = passOf(e);
+    const p = passOf(events, i);
     const prev = out[out.length - 1];
     // (An atmosphere entry, the lowest point and the impact are one pass: its lowest.)
     if (prev?.body === p.body && p.t - prev.t < 3600 && prev.impact) { out[out.length - 1] = p.altitude < prev.altitude ? p : prev; continue; }
@@ -204,12 +209,12 @@ export function passFor(passes: readonly Pass[], a: { body: string; t: number },
  * in time, and nearer to it than to the body's other planned passes. Null: it does not come by there any more.
  */
 export function expectedPasses(planned: readonly Pass[], events: readonly TrajectoryEvent[]): (Pass | null)[] {
-  const near = new Map<string, TrajectoryEvent[]>();
-  for (const e of events) if (CLOSEST.includes(e.kind) && e.distance < comesBy(e.body)) near.set(e.body, [...(near.get(e.body) ?? []), e]);
+  const near = new Map<string, number[]>();
+  events.forEach((e, i) => { if (CLOSEST.includes(e.kind) && e.distance < comesBy(e.body)) near.set(e.body, [...(near.get(e.body) ?? []), i]); });
   return planned.map((p, i) => {
-    let best: TrajectoryEvent | null = null;
-    for (const e of near.get(p.body) ?? []) if (!best || Math.abs(e.t - p.t) < Math.abs(best.t - p.t)) best = e;
-    return best && passFor(planned, best) === i ? passOf(best) : null;
+    let best = -1;
+    for (const j of near.get(p.body) ?? []) if (best < 0 || Math.abs(events[j].t - p.t) < Math.abs(events[best].t - p.t)) best = j;
+    return best >= 0 && passFor(planned, events[best]) === i ? passOf(events, best) : null;
   });
 }
 
@@ -222,19 +227,58 @@ export interface PassOff {
   vinf: number | null;
   /** Between the two closest points, each as seen from the body, m. */
   apart: number;
+  /** As high as planned, and on the planned side. */
+  asAimed: boolean;
+  /** With that, what is wrong all the same: it goes elsewhere from there. `cost`: about what has to be made up after it, m/s; null when it stays where it should leave, or the reverse. */
+  astray: { cost: number | null } | null;
   /** As good as planned: no correction would do more. */
   onPlan: boolean;
 }
 
-export function passOff(planned: Pass, now: Pass): PassOff {
+/** The planned pass after one, and whether the flight now makes it as aimed. */
+export interface NextStop { body: string; t: number; asAimed: boolean }
+
+/**
+ * Whether the ship goes elsewhere after a pass as aimed. Not where the next stop is made all the same: a flight aimed through
+ * this pass at the one after it may well come early. And after the last pass only staying or leaving counts: nothing planned
+ * depends on when it was, or on where the ship goes from there.
+ */
+function astrayAfter(planned: Pass, now: Pass, next: NextStop | null): PassOff['astray'] {
+  if (next?.asAimed || !planned.leaves || !now.leaves) return null;
+  if ((planned.leaves === 'stays') !== (now.leaves === 'stays')) return { cost: null };
+  if (!next) return null;
+  if (planned.leaves === 'stays') {
+    // In orbit it comes by the next stop that much early or late, and finds it as far off as it moves meanwhile.
+    const speed = orbitSpeed(next.body) ?? 0, cost = (speed * Math.abs(now.t - planned.t)) / (next.t - planned.t);
+    return cost > speed / 1000 ? { cost } : null;
+  }
+  const cost = leavingCost(planned, now, next.t);
+  return cost !== null && cost > leavingLimit(planned, flownTolerance(planned.altitude)) ? { cost } : null;
+}
+
+/** Every planned pass against the one expected in its place. */
+export function passesOff(planned: readonly Pass[], now: readonly (Pass | null)[]): (PassOff | null)[] {
+  const alone = planned.map((p, i) => now[i] && passOff(p, now[i]!));
+  return planned.map((p, i) => {
+    if (!now[i]) return null;
+    // (From an orbit, the next other body: coming round again is no stop.)
+    const j = planned.findIndex((q, k) => k > i && (p.leaves !== 'stays' || q.body !== p.body));
+    return passOff(p, now[i]!, j < 0 ? null : { body: planned[j].body, t: planned[j].t, asAimed: !!alone[j]?.asAimed });
+  });
+}
+
+/** `next`: null for the last pass. */
+export function passOff(planned: Pass, now: Pass, next: NextStop | null = null): PassOff {
   const turn = planned.theta === null || now.theta === null ? null : ((((now.theta - planned.theta) % 360) + 540) % 360) - 180;
   const apart = Math.hypot(...now.at.map((x, k) => x - planned.at[k]));
   // The same bar as for a correction's aim, and as far along the side.
   const radius = Math.hypot(...planned.at);
   const beside = turn === null ? 0 : Math.abs(turn) * (Math.PI / 180) * radius;
+  const asAimed = onTarget(now, planned.altitude) && beside <= 2 * flownTolerance(planned.altitude);
+  const astray = asAimed ? astrayAfter(planned, now, next) : null;
   return {
     altitude: now.altitude - planned.altitude, theta: turn, t: now.t - planned.t, vinf: planned.vinf === null || now.vinf === null ? null : now.vinf - planned.vinf, apart,
-    onPlan: onTarget(now, planned.altitude) && beside <= 2 * flownTolerance(planned.altitude),
+    asAimed, astray, onPlan: asAimed && !astray,
   };
 }
 
