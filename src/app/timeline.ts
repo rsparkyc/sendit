@@ -621,7 +621,10 @@ export class Timeline {
     const zoomed = !!this.win;
     this.root.classList.toggle('zoomed', zoomed);
     this.placeHead(s);
-    setText(this.met, `${fmtTime(s.t - s.plan.epoch, 0)}${timeMode() === 'met' ? ' MET' : ''}`);
+    const clock = (t: number) => `${fmtTime(t - s.plan.epoch, 0)}${timeMode() === 'met' ? ' MET' : ''}`;
+    setText(this.met, clock(s.t));
+    // (As wide as at the flight's end: "1d" coming in would make the track narrower in the middle of a drag.)
+    this.met.style.minWidth = `${clock(b).length}ch`;
     const cal = tdbToCalendar(s.t);
     this.met.title = otherTime(s.t - s.plan.epoch) + predictedNote(s.t - s.plan.epoch);
     // Overview.

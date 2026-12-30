@@ -215,7 +215,7 @@ table.burns td { text-align: right; padding: 1px 3px; }
 .tl-tour { position: absolute; top: 0; box-sizing: border-box; height: 8px; min-width: 6px; background: rgba(255,138,61,0.4); border: 1px solid var(--burn); border-radius: 2px; }
 .tl-tour:hover { background: rgba(255,138,61,0.65); }
 .span.burn.short { border-right: 3px solid #ff4d4d; }
-.scrub-met { font: 12px var(--mono); min-width: 9em; text-align: right; }
+.scrub-met { font: 12px var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
 html.touch .scrubber .btn { min-width: 44px; }
 .scrubber { flex-wrap: wrap; row-gap: 2px; }
 .scrub-track { touch-action: pan-y; }
@@ -513,7 +513,7 @@ html.touch .orbit-body { min-height: 44px; }
 .orbit-note { margin-top: 6px; }
 .tb-met { background: none; border: 0; border-bottom: 1px dashed var(--line); font: inherit; cursor: pointer; padding: 0 2px; }
 html.touch .tb-met { min-height: 44px; min-width: 44px; }
-.scrub-met { background: none; border: 0; border-bottom: 1px dashed var(--line); color: inherit; font: inherit; cursor: pointer; }
+.scrub-met { background: none; border: 0; border-bottom: 1px dashed var(--line); color: inherit; font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
 html.touch .scrub-met { min-height: 44px; }
 
 /* Narrow windows: the status bar's orbit readout wraps instead of being cut off on a phone. */

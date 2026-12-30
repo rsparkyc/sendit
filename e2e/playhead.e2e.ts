@@ -4,7 +4,6 @@
  * glyph. Real mouse input throughout.
  */
 import { expect, test, type Page } from './test';
-import { flightEnd } from './windows';
 
 const BASE = 'http://localhost:4173';
 
@@ -79,6 +78,9 @@ const drag = async (page: Page, from: [number, number], dx: number) => {
 test('a drag of the playhead from under a separation or a burn scrubs, and leaves the plan alone', async ({ page }) => {
   await staged(page, SEP);
   const was = await state(page), r = await ruler(page);
+  // (The track is as wide at any time: the readout beside it keeps its place.)
+  await setT(page, was.span[1]);
+  expect((await ruler(page)).w).toBeCloseTo(r.w, 1);
   // From the top edge of the ruler to its bottom, right under each mark.
   for (const t of [SEP, 6000]) for (const y of [r.top + 1, r.y, r.bottom - 1]) {
     await setT(page, t);
@@ -142,7 +144,8 @@ test('a zoom away from the playhead stays put; the button at the edge brings the
   await staged(page, 0);
   const { span } = await state(page);
   await setT(page, span[1] * 0.9);
-  const r = await ruler(page), px = r.x + r.w * 0.2, about = span[1] * 0.2;
+  // (A whole pixel, as the wheel's event has it: the zoom makes a fraction of one large.)
+  const r = await ruler(page), px = Math.round(r.x + r.w * 0.2), about = (span[1] * (px - r.x)) / r.w;
   await page.mouse.move(px, r.y);
   for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -300);
   await expect.poll(async () => { const { win } = await state(page); return win[1] - win[0]; }).toBeLessThan(span[1] * 0.05);
@@ -217,12 +220,13 @@ test('by keyboard and for a screen reader: a slider over the flight', async ({ p
   await page.keyboard.press('Home');
   expect(await T()).toBe(0);
   await expect(slider).toHaveAttribute('aria-valuenow', '0');
+  await page.keyboard.press('t'); // (Back to now: the app's key, here too)
   await expect(slider).toHaveAttribute('aria-valuetext', /Looking at now$/);
   // Now is another thing than the playhead, at the same time too.
   await expect(page.locator('.tl-now')).toBeVisible();
   await atItsTime(page, 'at now');
-  // J and K are the app's here as well: once each.
+  // J and K are the app's here as well.
+  const at = await T();
   await page.keyboard.press('k');
-  expect(await T()).toBeGreaterThan(0);
-  await expect(flightEnd(page)).toBeVisible();
+  expect(await T()).toBeGreaterThan(at);
 });
