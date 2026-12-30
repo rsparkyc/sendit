@@ -35,6 +35,8 @@ export type ToReplay =
   | { type: 'core-module'; module: WebAssembly.Module | null; error: string | null }
   /** A burn is firing: fly the coast if the engine shut down at `t` (mission time) from run `id`, with its band up to `until` (absolute s; null: none; cut.ts). Always answered. */
   | { type: 'cut'; id: number; t: number; until: number | null }
+  /** Fly run `id` with no burn from `burn` on, for a drag of that burn's time (burn-way.ts). (The next burn's coast comes with the run.) */
+  | { type: 'way'; id: number; burn: number }
   /**
    * Tests only (window.sendit.setExact): fly later runs and previews without burn execution errors (CoreEngine.setExact,
    * #165), flown burns included. The game never sends it, and the leaderboard's verifier always flies with the errors.
@@ -69,6 +71,8 @@ export type FromReplay =
   | { type: 'preview'; id: number; from: number; samples: Float64Array; t: number; first: boolean; done: boolean; ms: number }
   /** The coast from run `id`'s next burn (k) with no further burns (display only, issue #203). Sent just before its 'result'. */
   | { type: 'coast'; id: number; k: number; coast: Float64Array | null }
+  /** The answer to 'way' (null: it could not be flown, or a newer run is in the core). */
+  | { type: 'way'; id: number; burn: number; coast: Float64Array | null }
   /** The coast if the firing burn shut down now: just before run `id`'s results (`first`, no band yet), or the answer to 'cut' (null: it could not be flown). */
   | { type: 'cut'; id: number; first: boolean; cut: import('./cut').Cut | null; ms: number }
   /** The error band of run `id` (next burn: k): the legs flown so far (a later one replaces it; `done`: the last one). */

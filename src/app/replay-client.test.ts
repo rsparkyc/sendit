@@ -190,3 +190,36 @@ describe('ReplayClient invalidate: a burn deleted (#134)', () => {
     expect(c.idle).toBe(true);
   });
 });
+
+it('asks once for a later burn\'s coast of the latest flight, and hands on only the answer for that flight (burn-way.ts)', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('Worker', FakeWorker);
+  const { ReplayClient, DEBOUNCE_MS } = await import('./replay-client');
+  const got: unknown[] = [];
+  const c = new ReplayClient({ chunkIndex: () => 0, chunk: () => null } as any, { onResult: () => {}, onWay: (p, k, x) => got.push([(p as any).duration, k, x.length]), onChunk: () => {}, onStatus: () => {}, onError: () => {} });
+  const w = FakeWorker.all[0];
+  const fly = (n: number) => {
+    c.request({ epoch: 0, duration: n } as any, 'm');
+    vi.advanceTimersByTime(DEBOUNCE_MS);
+    const { id } = w.sent.filter((m) => m.type === 'run').at(-1);
+    w.say({ type: 'result', id, result: {}, evaluation: null, samples: new Float64Array(0), ms: 1, preview: null, tracking: null });
+    return id;
+  };
+  const asked = () => w.sent.filter((m) => m.type === 'way').map((m) => [m.id, m.burn]);
+  c.requestWay(1); // nothing flown yet
+  expect(asked()).toEqual([]);
+  const a = fly(1);
+  c.requestWay(1);
+  c.requestWay(1);
+  expect(asked()).toEqual([[a, 1]]);
+  const b = fly(2);
+  w.say({ type: 'way', id: a, burn: 1, coast: new Float64Array(8) });
+  c.requestWay(1);
+  w.say({ type: 'way', id: b, burn: 1, coast: new Float64Array(16) });
+  w.say({ type: 'way', id: b, burn: 2, coast: null });
+  expect(asked()).toEqual([[a, 1], [b, 1]]);
+  expect(got).toEqual([[2, 1, 16]]);
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  FakeWorker.all = [];
+});

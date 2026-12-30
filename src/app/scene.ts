@@ -402,6 +402,7 @@ export class SceneView {
   private readonly plannedOld: AnchoredLine;
   private readonly coast: AnchoredLine;
   private readonly coastFaint: AnchoredLine;
+  private readonly way: AnchoredLine;
   /** The orbit after a burn as it was when the gizmo was grabbed. */
   private readonly ghost: AnchoredLine;
   /** The error band's outermost sample flights: 1 px lines (cheaper than the fat Line2 they were; #195). */
@@ -457,6 +458,9 @@ export class SceneView {
     this.ghost = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.ghost, transparent: true, opacity: 0.4, depthWrite: false }));
     this.ghost.group.renderOrder = -2; // under every line of the flight
     this.scene.add(this.ghost.group);
+    this.way = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.coast, transparent: true, opacity: 0.95, depthWrite: false }));
+    this.way.group.renderOrder = 1; // over the flights of the times dragged through
+    this.scene.add(this.way.group);
     this.bandLines = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.band, transparent: true, opacity: 0.3, depthWrite: false }));
     this.coastBandLines = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.coast, transparent: true, opacity: 0.3, depthWrite: false }));
     this.cutLines = new AnchoredLine(new THREE.LineBasicMaterial({ color: MAP.coast, transparent: true, opacity: 0.3, depthWrite: false }));
@@ -570,6 +574,15 @@ export class SceneView {
     this.ghost.set(segs);
   }
 
+  get waySegments(): number {
+    return this.way.group.children.length;
+  }
+
+  /** What a burn slides along while its time is dragged (empty: none). */
+  setWay(segs: AnchoredSegment[]): void {
+    this.way.set(segs);
+  }
+
   /** The error band around what is ahead, each fill in the color of its line (null: none). */
   setBand(lines: AnchoredSegment[] | null, coastLines: AnchoredSegment[] = [], fills: (ConeMesh & { hex: number })[] | null = null): void {
     this.bandLines.set(lines ?? []);
@@ -661,7 +674,7 @@ export class SceneView {
     this.burnArcs.place(cam);
     for (const l of this.layers) l.place(cam);
     this.burnArcs.hideShort(cam, this.pixelRadius(1, 1), BURN_ARC_PX);
-    for (const l of [this.ghost, this.planned, this.plannedFaint, this.plannedOld, this.coast, this.coastFaint, this.bandLines, this.coastBandLines, this.bandFills, this.cutLines, this.cutFills]) l.place(cam);
+    for (const l of [this.ghost, this.way, this.planned, this.plannedFaint, this.plannedOld, this.coast, this.coastFaint, this.bandLines, this.coastBandLines, this.bandFills, this.cutLines, this.cutFills]) l.place(cam);
     for (const [o, k] of [[this.equatorDisc.mesh, this.overlayPos.equator], [this.targetDisc.mesh, this.overlayPos.target], [this.axis.group, this.overlayPos.axis]] as const) {
       if (o.visible) o.position.set((k[0] - cam[0]) / UNIT, (k[1] - cam[1]) / UNIT, (k[2] - cam[2]) / UNIT);
     }

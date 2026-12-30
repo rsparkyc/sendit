@@ -14,7 +14,7 @@
  *    the handle is pulled from its rest point (outward adds along the handle's
  *    direction, pulling back past rest reverses): a short pull is fine
  *    control, a long one coarse.
- *  - Dragging the center grip moves the node along the trajectory (burn time).
+ *  - Dragging the center grip moves the node along the flight without its burn (burn time; burn-way.ts).
  *  - Each drag is one undo step (the host opens a history gesture around it).
  *
  * Handles sit along the burn's real axes (issue #75): main.ts projects the
@@ -38,7 +38,7 @@ export interface GizmoHost {
    * Delta-v of node i (m/s, in its frame) and whether its frame is inertial; `ground`: it is given relative to a turning
    * surface (ground.ts). Null if there is no such node.
    */
-  node(i: number): { dv: readonly number[]; t: number; inertial: boolean; ground?: boolean; precision?: number; /** Speed over the ground after the burn, for a node relative to it. */ groundSpeed?: string } | null;
+  node(i: number): { dv: readonly number[]; t: number; inertial: boolean; ground?: boolean; precision?: number; /** Speed over the ground after the burn, for a node relative to it. */ groundSpeed?: string; /** While its time is dragged: when it ignites and where. */ sliding?: string } | null;
   /** A drag starts (open an undo step) or ends (close it). */
   gesture(open: boolean): void;
   /** Set node i's delta-v (one coalesced undo step per drag). */
@@ -52,9 +52,8 @@ export interface GizmoHost {
    */
   timeAt(x: number, y: number, drag?: { t: number; px: number; py: number; zoomed: boolean }): { t: number; at: { x: number; y: number } | null } | null;
   /**
-   * Client position of the drawn trajectory at mission time t (the point timeAt would pick), or null when it is not
-   * drawn there. During a time drag the grip is redrawn there every frame: a replay that lands mid-drag redraws the
-   * line, and the grip moves with it instead of staying where the old line was. `zoomed`: as in timeAt.
+   * Client position at mission time t of the way the node slides along (the point timeAt would pick), or null when it is
+   * not drawn there. During a time drag the grip is redrawn there every frame, as the camera may move. `zoomed`: as in timeAt.
    */
   pathAt?(t: number, zoomed: boolean): { x: number; y: number } | null;
   /** Set node i's time; returns the node's index afterwards (nodes stay sorted by time). */
@@ -388,7 +387,7 @@ export class ManeuverGizmo {
       this.spots = layoutHandles(axes);
       this.layout();
     }
-    const pt = [n.precision === undefined ? '' : `±${n.precision < 10 ? n.precision.toPrecision(2) : n.precision.toFixed(0)} m/s 1σ`, n.groundSpeed ? `ground ${n.groundSpeed}` : ''].filter(Boolean).join('\n');
+    const pt = [n.sliding ?? '', n.precision === undefined ? '' : `±${n.precision < 10 ? n.precision.toPrecision(2) : n.precision.toFixed(0)} m/s 1σ`, n.groundSpeed ? `ground ${n.groundSpeed}` : ''].filter(Boolean).join('\n');
     if (this.prec.textContent !== pt) this.prec.textContent = pt;
     this.prec.hidden = !pt;
     this.root.hidden = false;
@@ -549,6 +548,15 @@ export class ManeuverGizmo {
       this.host.gesture(true);
       this.grip.classList.add('dragging');
       this.root.classList.add('editing');
+      // The burn's middle is a little off the way it slides along, which is that without the burn: the grip goes over to it
+      // where it stands in time, and moves from there as the pointer does.
+      const n = this.host.node(this.node), p = n && this.host.pathAt?.(n.t, false);
+      if (p) {
+        d.ox = p.x - d.x;
+        d.oy = p.y - d.y;
+        d.x = p.x;
+        d.y = p.y;
+      }
     }
     // A zoom moved the line away from the pointer: carry on from where the grip is now, as if it were pressed again there.
     if (this.zoomedFrom(d.dist)) {

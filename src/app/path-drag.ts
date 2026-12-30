@@ -81,11 +81,11 @@ export function dragReach(prevX: number, prevY: number, px: number, py: number, 
 
 /**
  * Where a drag stands around sample `i`, as a fractional sample index: `i` itself, or a point between it and a
- * neighbor when the line between them is drawn longer than LONG_SEGMENT. With the camera close the samples lie farther
+ * neighbor when the line between them is drawn longer than `long` px. With the camera close the samples lie farther
  * apart than a drag step reaches (dragReach), and a node that could only sit on samples would not move at all.
  * `pts` takes fractional indices, on the straight line drawn between two samples.
  */
-export function slideFromSample(pts: (f: number) => ScreenPt, count: number, i: number, px: number, py: number): number {
+export function slideFromSample(pts: (f: number) => ScreenPt, count: number, i: number, px: number, py: number, long = LONG_SEGMENT): number {
   const p = pts(i);
   if (!p) return i;
   const d2 = (f: number): number => {
@@ -96,7 +96,7 @@ export function slideFromSample(pts: (f: number) => ScreenPt, count: number, i: 
   let bestD = d2(i);
   for (const j of [i - 1, i + 1]) {
     const q = j >= 0 && j < count ? pts(j) : null;
-    if (!q || Math.hypot(q.x - p.x, q.y - p.y) <= LONG_SEGMENT) continue;
+    if (!q || Math.hypot(q.x - p.x, q.y - p.y) <= long) continue;
     // Along a straight line the distance to the pointer falls, then rises, whatever the perspective.
     let lo = Math.min(i, j), hi = Math.max(i, j);
     for (let k = 0; k < 40; k++) {
