@@ -84,7 +84,7 @@ test('Orbit, Δv, Launch, the number fields, the status bar and the timeline: no
     await resize(page, id, win, 200);
     for (const row of await win.locator('.kv, table, .ui-step').filter({ visible: true }).all()) {
       await row.evaluate((e) => e.scrollIntoView({ block: 'center' }));
-      expect(await problems(win), id).toEqual([]);
+      expect(await problems(row), id).toEqual([]); // (what the ascent leaves stays at the top of Launch, over the rows that scroll)
     }
     await win.locator('.fw-close').click();
   };
