@@ -970,9 +970,15 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   UI): distance from the body's center minus its reference radius (`referenceRadius` in the body data,
   the equatorial radius its gravity field is referred to, e.g. 6,378.1366 km for Earth; the mean
   radius for bodies without a field). The mean radius is used only for drawing.
-- **Timeline** (`timeline.ts`): zoomable about the cursor (wheel, pinch, buttons, fit presets), adaptive
-  axis in the time display's form, clustered ticks, overview strip when zoomed, separations as teal
-  scissors marks (drag to move, tap to edit); its zoom controls only what the scrubber shows.
+- **Timeline** (`timeline.ts`; its scale and what the window follows in `timeline-scale.ts`, pure): two lanes that share no
+  hit areas. The marks above: burns, clustered ticks, and separations as teal scissors marks (drag the mark itself to move it,
+  Escape gives the drag up; click to select, double-click to edit). The ruler below, with an adaptive axis in the time
+  display's form, is where the *playhead* (white, the time cursor) is dragged; a press on the ruler brings it there, and nothing
+  on the ruler can edit the plan. "Now" (green) is another line and is not dragged. Focused, the playhead goes by the arrow keys
+  (a pixel, with Shift ten), Page Up / Down (a tenth of what is shown), Home and End.
+  It zooms about the pointer (wheel, pinch) or the playhead (buttons), with fit presets and an overview strip when
+  zoomed. A zoom or a pan stays where it is put: a button at the edge brings the playhead back when it is out of view, and
+  the window follows only when the time itself changes. The zoom controls only what the timeline shows.
 - **The flight length** (`flight-end.ts`, `flight-end-drag.ts`, pure): the plan's duration (replayed and scored) is set
   at the end of the flight, by the flag "Ends 10d 00h 00m" at the right of the timeline. Drag it back to shorten the
   flight: the scale stands still. Held past the edge the flight grows, faster the farther out, and the scale with it.

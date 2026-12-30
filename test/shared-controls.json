@@ -145,16 +145,15 @@
       "number": { "n": 1, "why": "to clean up" }
     },
     "src/app/style.css": {
-      "look": { "n": 66, "why": "to clean up" }
+      "look": { "n": 64, "why": "to clean up" }
     },
     "src/app/time-el.ts": {
       "role": { "n": 1, "why": "a time anywhere in a text: a click shows it on the next clock" }
     },
     "src/app/timeline.ts": {
       "button": { "n": 2, "why": "to clean up" },
-      "role": { "n": 3, "why": "the marks on the timeline" },
+      "role": { "n": 2, "why": "the marks on the timeline, and its playhead: a line through them, dragged on the ruler" },
       "select": { "n": 1, "why": "to clean up" },
-      "slider": { "n": 1, "why": "the time cursor, the track of the timeline" },
       "wheel": { "n": 1, "why": "zooms the timeline" }
     },
     "src/app/vehicle-ui.ts": {

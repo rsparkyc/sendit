@@ -25,6 +25,7 @@ export const MOUSE: Rows = [
   ['Click a ship on the virtual orbit', 'Makes it the target, or the one on the phasing orbit. How many there are is set in the Target window'],
   ['Right-drag', 'Orbit the camera, as a drag does'],
   ['Double-click', 'Focus what is under the pointer: the spacecraft; a node or burn marker; an event or AN / DN marker; a launch site; a body (the one nearest the camera); else a point on the trajectory. On a burn or a separation it also opens the Burns window'],
+  ['Drag along the timeline’s ruler', 'Moves the playhead (the time cursor) to look anywhere along the flight; a click brings it there. Focused, it goes by the arrow keys (Shift: ten times as far), Page Up / Down, Home and End'],
   ['Hover a timeline mark', 'Says what it is and when; click it to move the time cursor there'],
   ['Drag the timeline’s end', 'Makes the flight shorter; held past the edge, longer. Click it to set the flight length exactly'],
   ['A Δv in the Burns window', 'Drag its name sideways to tune it. − and + go by the step you choose (0.001 to 10 m/s), with Shift by the next larger and with Alt by the next smaller. The arrow keys and the wheel do the same in the field you are typing in'],

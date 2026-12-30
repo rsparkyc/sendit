@@ -235,10 +235,10 @@ test('at the very end the time cursor can still be taken; a historical flight’
   await fresh(page, 'sandbox', 10);
   await page.evaluate(() => { const { store } = (window as any).sendit, s = store.get(); store.set({ t: s.plan.epoch + s.plan.duration, paused: true }); });
   const r = (await page.locator('.scrub-track').boundingBox())!;
-  const thumb = (await page.locator('input.scrub').boundingBox())!;
+  const thumb = (await page.locator('.tl-ruler').boundingBox())!;
   await shot(page, 'whole');
-  // Its whole handle, 8 px either way.
-  for (const dx of [-7, 0, 7]) expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.className, [r.x + r.width + dx, thumb.y + thumb.height / 2])).toBe('scrub');
+  // Its whole grip, 8 px either way.
+  for (const dx of [-7, 0, 7]) expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.className, [r.x + r.width + dx, thumb.y + thumb.height / 2])).toBe('tl-grip');
   await page.mouse.move(r.x + r.width + 5, thumb.y + thumb.height / 2);
   await page.mouse.down();
   await page.mouse.move(r.x + r.width / 2, thumb.y + thumb.height / 2, { steps: 5 });

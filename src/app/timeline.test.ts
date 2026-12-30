@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { axisLabel, axisStep, clampWindow, cluster, MIN_WINDOW, niceStep, zoomWindow } from './timeline';
+import { axisLabel, axisStep, cluster, MIN_WINDOW, niceStep, zoomWindow } from './timeline';
+import { centerWindow, clampWindow, followWindow, keyTime, scrubTime, sideOf, timeAt, xOf, zoomCenter } from './timeline-scale';
 import { drawnEnd } from './view-settings';
 
 describe('timeline math', () => {
@@ -32,6 +33,57 @@ describe('timeline math', () => {
   it('clusters close ticks', () => {
     const g = cluster([{ x: 10 }, { x: 12 }, { x: 40 }, { x: 13 }], 5);
     expect(g.map((x) => x.length)).toEqual([3, 1]);
+  });
+});
+
+describe('the playhead', () => {
+  const W = 800, flight = [8e8, 8e8 + 864_000] as const;
+  const win = [8e8 + 100_000, 8e8 + 108_000] as const;
+  it('has one mapping of time to place, both ways', () => {
+    expect(xOf(win[0], win, W)).toBe(0);
+    expect(xOf(win[1], win, W)).toBe(W);
+    for (const x of [0, 1, 333.3, W]) expect(xOf(timeAt(x, win, W), win, W)).toBeCloseTo(x, 3);
+  });
+  it('is at its time after a zoom, about whatever', () => {
+    const t = timeAt(600, win, W);
+    // About itself it stays; about the left edge, twice the zoom puts it twice as far out: out of view.
+    expect(xOf(t, zoomWindow(...win, t, 0.5, ...flight), W)).toBeCloseTo(600, 3);
+    const about = zoomWindow(...win, win[0], 0.5, ...flight);
+    expect(xOf(t, about, W)).toBeCloseTo(1200, 3);
+    expect(sideOf(t, about)).toBe(1);
+  });
+  it('dragged past the edge stops there, and the window does not follow', () => {
+    for (const x of [-500, 0, 400, W, W + 500]) {
+      const t = scrubTime(x, win, W);
+      expect(sideOf(t, win)).toBe(0);
+      expect(followWindow(win, t, flight)).toEqual(win);
+    }
+    // Nor does it for what rounding makes of the edge.
+    expect(followWindow(win, win[1] + 1e-6, flight)).toEqual(win);
+  });
+  it('that has moved out of view is followed, within the flight', () => {
+    const w = followWindow(win, win[1] + 1000, flight);
+    expect(w[1] - w[0]).toBe(8000);
+    expect(xOf(win[1] + 1000, w, W)).toBeCloseTo(0.9 * W, 3);
+    expect(xOf(win[0] - 1000, followWindow(win, win[0] - 1000, flight), W)).toBeCloseTo(0.1 * W, 3);
+    expect(followWindow(win, flight[1], flight)[1]).toBe(flight[1]);
+    expect(followWindow(win, flight[1] + 5, flight)).toEqual(win); // not on the flight
+  });
+  it('is brought back to the middle, and is what the buttons zoom about only in view', () => {
+    expect(centerWindow(win, win[1] + 50_000, flight)).toEqual([win[1] + 46_000, win[1] + 54_000]);
+    expect(centerWindow(win, flight[0], flight)[0]).toBe(flight[0]);
+    expect(zoomCenter(win, win[0] + 10)).toBe(win[0] + 10);
+    expect(zoomCenter(win, win[1] + 10)).toBe((win[0] + win[1]) / 2);
+  });
+  it('goes by keys: a pixel, ten, a tenth of the window, the ends of the flight', () => {
+    const t = win[0] + 4000, key = (k: string, shift = false, at = t) => keyTime(k, shift, at, win, W, flight);
+    expect(key('ArrowRight')).toBe(t + 10);
+    expect(key('ArrowLeft', true)).toBe(t - 100);
+    expect(key('PageUp')).toBe(t + 800);
+    expect(key('Home')).toBe(flight[0]);
+    expect(key('End')).toBe(flight[1]);
+    expect(key('ArrowRight', false, flight[1])).toBe(flight[1]);
+    for (const k of ['j', 'k', ' ', 'Enter', 'Escape']) expect(key(k)).toBeNull();
   });
 });
 
