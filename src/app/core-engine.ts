@@ -54,6 +54,8 @@ interface Exports {
   engine_set_exact(from: number): void;
   engine_set_rough(degree: number, rtol: number): void;
   engine_set_tracking(p: number, n: number): void;
+  engine_marks_ptr(): number;
+  engine_marks_len(): number;
   engine_relative(body: number, t0: number, t1: number, max: number): number;
   engine_relative_ptr(): number;
   engine_ahead(p: number, n: number): number;
@@ -124,6 +126,15 @@ function fromHex(h: string): number {
   dv.setUint32(4, parseInt(h.slice(8, 16), 16));
   return dv.getFloat64(0);
 }
+
+/**
+ * Which points of a flight are kept to draw it (core/src/mission/sampling.rs): so many per integrator step, or one wherever the pull on
+ * the craft has turned by `turn` (rad) and no farther apart than the cubic between them holds; past `cap` samples the turn is doubled.
+ */
+export type Sampling = number | { readonly turn: number; readonly cap: number };
+const samplingText = (x: Sampling): string => (typeof x === 'number' ? `${x}` : `turn ${x.turn} ${x.cap}`);
+/** Steps between two of `stepMarks` (engine.rs MARK). */
+export const STEP_MARK = 16;
 
 /** Compile the module from a URL (streaming where the engine can) or from bytes. */
 export async function compileCore(src: string | BufferSource): Promise<WebAssembly.Module> {
@@ -232,12 +243,12 @@ export class CoreEngine {
   /**
    * The full replay: the scoring replay of `plan` with the options of mission
    * `missionId` (a campaign mission's; the sandbox's spheres for any other id;
-   * none for "-"), perStep dense-output samples per step, and the mission's
+   * none for "-"), the samples `sampling` keeps, and the mission's
    * evaluation. `def` must be missionById(missionId)?.def ?? null (its
    * objectives name the goals).
    */
-  replayFull(plan: MissionPlan, missionId: string, def: MissionDefinition | null, perStep = 12): CoreFullReplay {
-    const input = new TextEncoder().encode(`${missionId}\n${perStep}\n${encodePlan(plan)}`);
+  replayFull(plan: MissionPlan, missionId: string, def: MissionDefinition | null, sampling: Sampling = 12): CoreFullReplay {
+    const input = new TextEncoder().encode(`${missionId}\n${samplingText(sampling)}\n${encodePlan(plan)}`);
     const p = this.put(input);
     const code = this.x.engine_replay_full(p, input.length);
     this.x.dealloc(p, input.length);
@@ -245,6 +256,11 @@ export class CoreEngine {
     if (code !== 0) throw new Error(`core engine: plan did not decode: ${rep}`);
     const samples = new Float64Array(this.x.memory.buffer, this.x.engine_samples_ptr(), this.x.engine_samples_len()).slice();
     return { ...decodeCoreJson(rep, def), samples };
+  }
+
+  /** When every STEP_MARK-th integrator step of the latest replayFull ended (absolute s). */
+  stepMarks(): Float64Array {
+    return new Float64Array(this.x.memory.buffer, this.x.engine_marks_ptr(), this.x.engine_marks_len()).slice();
   }
 
   /** Make chunk k present (building it, and any between it and the nearest checkpoint); returns the chunks present. */
@@ -310,8 +326,8 @@ export class CoreEngine {
    * so only valid when everything else before the burn is what that replay flew. Returns the time it resumes
    * from (absolute s), or null when there is no such state (the caller replays in full instead).
    */
-  previewBegin(plan: MissionPlan, burn: number, perStep = 12): number | null {
-    const input = new TextEncoder().encode(`${perStep}\n${burn}\n${encodePlan(plan)}`);
+  previewBegin(plan: MissionPlan, burn: number, sampling: Sampling = 12): number | null {
+    const input = new TextEncoder().encode(`${samplingText(sampling)}\n${burn}\n${encodePlan(plan)}`);
     const p = this.put(input);
     const code = this.x.engine_preview_begin(p, input.length);
     this.x.dealloc(p, input.length);

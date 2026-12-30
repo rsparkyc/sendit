@@ -4,7 +4,7 @@
  * (core/src/mission/dispersion.rs estimate).
  */
 import { historyKey } from './ahead';
-import type { CoreEngine, CoreFullReplay } from './core-engine';
+import type { CoreEngine, CoreFullReplay, Sampling } from './core-engine';
 import { burnsIgnited } from './flight';
 import type { MissionDefinition, MissionPlan } from './mission-layer';
 import { BODIES } from './physics';
@@ -47,10 +47,10 @@ export class Tracker {
 }
 
 /** Fly the plan with the errors known so far (`known`, from Tracker.at); its levels go up when the estimate ends before now (tracking.ts bumped). */
-export function flyEstimate(engine: CoreEngine, plan: MissionPlan, missionId: string, def: MissionDefinition | null, now: number | null, known: Tracked | null, perStep: number): { flight: CoreFullReplay; tracking: Tracked | null } {
+export function flyEstimate(engine: CoreEngine, plan: MissionPlan, missionId: string, def: MissionDefinition | null, now: number | null, known: Tracked | null, sampling: Sampling): { flight: CoreFullReplay; tracking: Tracked | null } {
   for (let t = known; ; t = { ...t, levels: bumped(t.levels) }) {
     engine.setTracking(t && t.levels);
-    const flight = engine.replayFull(plan, missionId, def, perStep);
+    const flight = engine.replayFull(plan, missionId, def, sampling);
     if (!t || allKnown(t)) return { flight, tracking: t };
     if (flight.result.finalT - plan.epoch < (now ?? 0) - 1e-3) continue;
     const cutoffs = plan.burns.slice(0, t.levels.length).map((b) => plan.epoch + b.start + b.duration);

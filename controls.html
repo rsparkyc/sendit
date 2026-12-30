@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" class="cx">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="data:," />
+    <title>sendit: shared controls</title>
+    <script>
+      // The controls remember things (folds, windows) in localStorage, which this page shares with the game. Here
+      // they get a storage of their own, gone with the page, before any of them loads: the player's is never touched.
+      {
+        const kept = new Map();
+        const storage = {
+          get length() { return kept.size; },
+          key: (i) => [...kept.keys()][i] ?? null,
+          getItem: (k) => kept.get(String(k)) ?? null,
+          setItem: (k, v) => void kept.set(String(k), String(v)),
+          removeItem: (k) => void kept.delete(String(k)),
+          clear: () => kept.clear(),
+        };
+        Object.defineProperty(window, 'localStorage', { value: storage });
+      }
+    </script>
+  </head>
+  <body>
+    <div id="controls"></div>
+    <noscript>This page needs JavaScript.</noscript>
+    <script type="module" src="/src/controls/main.ts"></script>
+  </body>
+</html>

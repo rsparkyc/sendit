@@ -14,6 +14,7 @@ pub mod mdata;
 pub mod objectives;
 pub mod plan;
 pub mod replay;
+pub mod sampling;
 pub mod sandbox;
 pub mod verify;
 pub mod wire;

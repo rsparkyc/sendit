@@ -46,21 +46,32 @@ export interface BodyVisual {
 
 class AnchoredLine {
   readonly group = new THREE.Group();
-  private segs: { anchor: Float64Array; line: THREE.Line; first: number; count: number }[] = [];
+  private segs: { of: AnchoredSegment; anchor: Float64Array; line: THREE.Line; first: number; count: number }[] = [];
   constructor(readonly material: THREE.LineBasicMaterial) {}
 
+  /** (A segment that was there already keeps its geometry on the GPU.) */
   set(segments: AnchoredSegment[]): void {
-    this.clear();
+    const had = new Map(this.segs.map((s) => [s.of, s]));
+    for (const s of segments) had.delete(s);
+    const kept = new Map(this.segs.filter((s) => !had.has(s.of)).map((s) => [s.of, s.line]));
+    for (const s of had.values()) this.drop(s.line);
+    this.segs = [];
     let first = 0;
     for (const s of segments) {
+      const count = s.verts.length / 3;
+      const old = kept.get(s);
+      if (old) {
+        this.segs.push({ of: s, anchor: s.anchor, line: old, first, count });
+        first += count - 1;
+        continue;
+      }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(s.verts, 3));
       if (s.glow) g.setAttribute('glow', new THREE.BufferAttribute(s.glow, 3));
       const line = new THREE.Line(g, this.material);
       line.frustumCulled = false; // bounding spheres would be computed in anchor space; cheap to skip
       this.group.add(line);
-      const count = s.verts.length / 3;
-      this.segs.push({ anchor: s.anchor, line, first, count });
+      this.segs.push({ of: s, anchor: s.anchor, line, first, count });
       first += count - 1; // segments share an endpoint
     }
   }
@@ -76,11 +87,13 @@ class AnchoredLine {
   }
 
   clear(): void {
-    for (const s of this.segs) {
-      s.line.geometry.dispose();
-      this.group.remove(s.line);
-    }
+    for (const s of this.segs) this.drop(s.line);
     this.segs = [];
+  }
+
+  private drop(line: THREE.Line): void {
+    line.geometry.dispose();
+    this.group.remove(line);
   }
 
   place(cam: Float64Array): void {
@@ -470,12 +483,12 @@ export class SceneView {
     this.light = new THREE.PointLight(0xffffff, 3, 0, 0);
     this.scene.add(this.light, new THREE.AmbientLight(0xffffff, 0.06));
     this.visuals = new BodyVisuals(this.renderer, this.bodies, lightBody); // textures, IAU orientation, rings
-    this.sunFx = new SunFx(this.scene); // glow and lens flare (sun-fx.ts)
+    this.sunFx = new SunFx(this.scene, lightBody < 0 ? null : this.bodies[lightBody]); // after the visuals: they look at the Sun's material
     if (lightBody < 0) this.sunFx.enabled = false;
     if (typeof window !== 'undefined') (window as { senditSunFx?: SunFx }).senditSunFx = this.sunFx; // tests
   }
 
-  /** Sun glow and lens flare (sun-fx.ts). */
+  /** The Sun's glare, corona and prominences (sun-fx.ts). */
   readonly sunFx: SunFx;
 
   /** Lines something else keeps, in frame coordinates. */
@@ -661,8 +674,9 @@ export class SceneView {
     this.redraw();
   }
 
-  /** Draw the last frame again with the same camera and positions (only the glow has moved). */
+  /** Draw the last frame again with the same camera and positions (only the orbits' glow, or the Sun's prominences, have moved). */
   redraw(): void {
+    this.sunFx.setTime(performance.now());
     this.renderer.render(this.scene, this.camera);
     this.sunFx.renderOverlay(this.renderer);
   }

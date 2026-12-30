@@ -205,3 +205,9 @@ it.
   stand-in verifier #57/PR #70, known differences #68, #69); planner math stays in TypeScript;
   mission data stays defined in TypeScript and generated into `core/data/`; remaining TypeScript
   deterministic-math helpers are display and data-generation only.
+- **2026-12-28.** Which points of a flight are kept for drawing it is chosen in the core (`core/src/mission/sampling.rs`), by how
+  much the path turns, not in the replay worker. The worker chose a number per integrator step before the flight, from the step
+  count of the flight before it, so a plan flown after one of years in low orbit was drawn with corners; only inside the step are the
+  pull at both ends and the dense output there for the asking. It observes: steps, events, results and digests are the same whatever
+  is kept, and the frozen references are taken with a fixed number per step as before. Smoothing the line on the page between the
+  points (`src/app/smooth-path.ts`) is display geometry and stays in TypeScript.

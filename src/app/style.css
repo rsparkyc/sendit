@@ -44,6 +44,8 @@ html.touch .label .text { padding: 8px 6px; margin: -8px -6px; line-height: 16px
 .label.dim .dot { opacity: 0.6; }
 /* Map label management (label-layout.ts): leader lines and clusters. Dots stay tappable through the map's own picking (28 px radius on touch). */
 .label .leader { position: absolute; left: 0; top: 0; height: 1px; background: rgba(200, 215, 240, 0.55); transform-origin: 0 50%; pointer-events: none; }
+/* (The Sun far away: its glare is the mark.) */
+.label.star:not(.cluster, .occluded) .dot { opacity: 0; }
 .label.cluster .dot { box-shadow: 0 0 0 2px #000, 0 0 0 4px rgba(255, 255, 255, 0.85); }
 .label.cluster .text { font-weight: 700; }
 
@@ -93,12 +95,11 @@ html.touch .tb-credits { min-height: 44px; display: inline-flex; align-items: ce
 html.touch .btn { min-height: 44px; min-width: 44px; padding: 6px 12px; }
 .btn:hover { background: rgba(255,255,255,0.14); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.btn.active, .btn[aria-pressed="true"] { color: #fff; border-color: var(--edge-strong); background: var(--surface-3); }
-.btn.primary { font-weight: 600; color: #14161a; background: #d5d8de; border-color: transparent; }
-.btn.primary:hover { background: #f2f4f7; }
+/* (Paused, on the play button: not a switch. One that is on, and .primary: window.css.) */
+.btn.active { color: #fff; border-color: var(--edge-strong); background: var(--surface-3); }
 .btn.small { font-size: 12px; padding: 2px 7px; }
 .btn.bad { color: var(--bad); border-color: rgba(255, 120, 120, 0.5); }
-input, select { font: 12px var(--mono); color: var(--fg); background: rgba(0,0,0,0.45); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; min-height: 26px; min-width: 0; }
+input, select { font: 12px var(--mono); color: var(--fg); background-color: rgba(0,0,0,0.45); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; min-height: 26px; min-width: 0; }
 select { font-family: inherit; }
 html.touch input, html.touch select { font-size: 16px; min-height: 44px; padding: 6px 8px; }
 input:focus, select:focus { outline: 2px solid var(--edge-strong); outline-offset: 0; }
@@ -348,7 +349,6 @@ html.touch .fctl { flex-wrap: wrap; gap: 4px; }
 html.touch .fctl > input { flex: 1 0 100%; order: -1; }
 html.touch .fctl .btn.small { min-width: 44px; flex: 1 0 44px; }
 .obj small { font-size: 11px; }
-.check { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; } html.touch .check { min-height: 44px; } .check input { min-height: 0; width: 18px; height: 18px; }
 .apsis-group { width: 100%; text-align: left; font: 12px var(--mono); color: var(--fg); background: rgba(255,255,255,0.03); border: 1px dashed var(--line); }
 .apsis-group .ename { color: var(--muted); }
 
@@ -575,14 +575,12 @@ html.touch .scrub-met { min-height: 44px; }
 .status.results-status { display: block; min-height: 1.4em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .replay-pending .stack-totals .kv:last-child b, .replay-pending .stage-live > div:has(> b:first-child) { opacity: 0.55; }
 
-/* Orbit lines (Map window): one row per body with an Auto / Show / Hide segmented control. */
+/* Orbit lines (Map window): one row per body, with a choice of Auto, Show or Hide. */
 .path-list { display: grid; gap: 2px; margin: 4px 0; }
 .path-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .path-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-.path-seg { display: flex; flex: none; }
-.path-seg .btn.small { min-height: var(--tap, 26px); min-width: var(--tap, 40px); border-radius: 0; }
-.path-seg .btn.small:first-child { border-radius: 4px 0 0 4px; }
-.path-seg .btn.small:last-child { border-radius: 0 4px 4px 0; }
+.path-row > .path-mode { flex: none; width: 72px; min-height: 24px; padding-block: 1px; }
+.path-row > .path-mode.quiet:not(:hover, :focus, [aria-expanded="true"]) { color: var(--text-2); }
 .path-reset { justify-self: start; min-height: var(--tap, 26px); }
 
 /* core-failure.ts: the physics engine did not load or failed. */
