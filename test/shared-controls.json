@@ -103,7 +103,7 @@
       "drawing": { "n": 1, "why": "the line from a locked label to its spot" }
     },
     "src/app/main.ts": {
-      "button": { "n": 8, "why": "to clean up" }
+      "button": { "n": 11, "why": "to clean up" }
     },
     "src/app/map-input.ts": {
       "wheel": { "n": 1, "why": "zooms the map" }
