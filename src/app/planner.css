@@ -250,6 +250,10 @@
 .pl-where, .pl-routes { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: thin; background: #0b0f18; }
 .beside .pl-views { contain: strict; flex: none; width: calc(clamp(240px, min(35cqh, 100cqw - 712px), 340px) - 1px); border-right: 1px solid var(--edge); }
 .beside .pl-strip.big > .pl-views { flex: 1 1 0; width: auto; border-right: 0; }
+/* The tabs and the map's own controls are on one line there, for a taller map: it is as tall as before there were tabs. */
+.pl-strip.big > .pl-views { position: relative; }
+.pl-strip.big .pl-view-tabs { position: absolute; z-index: 2; inset: 0 auto auto 0; width: 20em; font-size: var(--fs-text); border-right-width: 1px; }
+.pl-strip.big .pl-where-head { position: sticky; top: 0; z-index: 1; box-sizing: border-box; min-height: 27px; padding: 0 6px 0 calc(20em + var(--sp-2)); font-size: var(--fs-text); background: var(--panel-solid); border-bottom: 1px solid var(--edge); }
 .pl-where-head, .pl-routes-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); padding: 4px 6px; font-size: var(--fs-small); color: var(--text-2); }
 :is(.pl-where-head, .pl-routes-head) > label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 :is(.pl-where-head, .pl-routes-head) > .ui-btn { margin-left: auto; }

@@ -1150,6 +1150,43 @@ test('flyby chain: the map, the routes and Where next? are tabs in one place, al
   expect(errors).toEqual([]);
 });
 
+test('flyby chain: Where next? enlarged has its controls on the line of the tabs, clear of them at any size and in wider fonts', async ({ page }) => {
+  const pl = await whereNext(page);
+  await pl.getByRole('button', { name: /^Where next/ }).click();
+  await pl.getByRole('button', { name: /^Enlarge/ }).click();
+  for (const [width, height] of [[1310, 865], [984, 620], [720, 740], [460, 740], [340, 740], [340, 300]]) {
+    await pl.evaluate((e, [w, h]) => { Object.assign(e.style, { left: '8px', top: '40px', width: `${w}px`, height: `${h}px` }); }, [width, height]);
+    for (const css of ['letter-spacing: 0', 'letter-spacing: 0.7px', 'font-family: Verdana, "DejaVu Sans"']) {
+      const style = await page.addStyleTag({ content: `.pl-views :not(svg, svg *) { ${css} !important; }` });
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const seen = await pl.locator('.pl-views').evaluate((root) => {
+        const box = (e: Element) => e.getBoundingClientRect();
+        const where = root.querySelector('.pl-where')!;
+        const wrong: string[] = [];
+        const meet = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+        const tabs = [...root.querySelectorAll('.pl-view-tabs > button')], head = [...root.querySelectorAll('.pl-where-head > *, .pl-where-head select')];
+        // As opened, and scrolled to its end where it is higher than the window.
+        for (const top of [0, 1e4]) {
+          where.scrollTop = top;
+          for (const t of tabs) {
+            if (t.scrollWidth > t.clientWidth) wrong.push(`${t.textContent} is cut off`);
+            for (const e of head) if (meet(box(t), box(e))) wrong.push(`${t.textContent} meets ${e.textContent}`);
+            const r = box(t);
+            if (document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)?.closest('button') !== t) wrong.push(`${t.textContent} is covered`);
+          }
+          for (const e of head) if (box(e).right > box(root).right + 0.5) wrong.push(`${e.textContent} leaves the view`);
+        }
+        where.scrollTop = 0;
+        return { wrong, head: box(root.querySelector('.pl-where-pic')!).top - box(root).top };
+      });
+      expect(seen.wrong, `${width} × ${height}, ${css}`).toEqual([]);
+      if (width >= 720) expect(seen.head, `${width} × ${height}, ${css}`).toBeLessThan(32);
+      if (css === 'letter-spacing: 0') await page.screenshot({ path: `${SHOTS}/4o-big-${width}x${height}.png` });
+      await style.evaluate((e) => (e as HTMLElement).remove());
+    }
+  }
+});
+
 test('flyby chain: Where next? takes the map\'s place, reads out the next orbit, and adds a pass that Undo takes back', async ({ page }) => {
   const pl = await whereNext(page);
   // The arrival's burn counts, so a search for dates has a reason to arrive slowly.
