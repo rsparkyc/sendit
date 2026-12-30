@@ -290,7 +290,7 @@ export function compare(found: readonly Finding[], r: Records): { above: string[
   const above: string[] = [], below: string[] = [];
   for (const [key, list] of by) {
     const [file, kind] = key.split(' ') as [string, Kind], n = allowed(r, file, kind);
-    if (list.length > n) above.push(`${file} has ${list.length} of kind "${kind}", ${n ? `${n} recorded: one of these is new` : 'where none is allowed'}\n${list.map((f) => `  ${f.file}:${f.line}: ${f.what}`).join('\n')}\n  Use instead: ${INSTEAD[kind]}.`);
+    if (list.length > n) above.push(`${file} has ${list.length} of kind "${kind}", ${n ? `${n} recorded: "git diff origin/main -- ${file}" shows which of these is new` : 'where none is allowed'}\n${list.map((f) => `  ${f.file}:${f.line}: ${f.what}`).join('\n')}\n  Use instead: ${INSTEAD[kind]}.`);
     if (list.length < n) below.push(`${file}: ${list.length} of kind "${kind}", ${n} recorded`);
   }
   return { above, below };
