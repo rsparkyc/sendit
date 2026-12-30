@@ -1208,9 +1208,13 @@ above the wanted one about five seconds after they stop being wanted. Tiers wide
 browser reports at least 4 GB of memory, and even then take 8192 only when the body is more than
 1400 CSS px in radius on screen; devices reporting under 2 GB stay on the bundled tiers. Sources and
 licenses: `src/assets/planets/CREDITS.md` (also served as `/credits.html`, linked from the app). Most maps
-are public-domain mission mosaics; the Sun, Venus, Saturn, Uranus and Neptune, which have none, use
+are public-domain mission mosaics; the Sun, Venus, Saturn and Neptune, which have none, use
 Solar System Scope maps under CC BY 4.0 (credited there). The Sun's single 1024 tier goes on its unlit
-material once the page is idle. Only the five small Uranian moons stay flat-colored.
+material once the page is idle. Every body has a map
+(`planet-texture-files.test.ts` checks). Two sets are made here from mission images first: Uranus from
+Hubble's OPAL maps (`scripts/make-uranus-map.py`) and its five moons from Voyager 2 images
+(`scripts/make-uranian-moon-maps.py`, needs SPICE). Voyager 2 saw only their southern hemispheres; the
+rest of each is one flat tone, and that is the side in sunlight from 2007 to 2050.
 
 **Sky** (`src/app/sky.ts`). Real stars (8,849, to magnitude 6.5, from NASA's SKY2000 catalog) and the Milky
 Way's glow (from a NASA star map), about 190 kB together, stored in ICRF directions and turned by the
