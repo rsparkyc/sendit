@@ -668,7 +668,7 @@ test.describe('maneuver gizmo, a slow time drag close up', () => {
       return { far, next: Math.hypot(c.x - b.x, c.y - b.y), x: (b.x - a.x) / far, y: (b.y - a.y) / far };
     }, before.t);
     expect(Math.min(line.far, line.next), 'the samples are drawn far apart').toBeGreaterThan(50);
-    await holdResults(page);
+    await holdResults(page, true);
     await page.mouse.move(g.x, g.y);
     await page.mouse.down();
     let t = before.t;
