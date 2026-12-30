@@ -19,6 +19,9 @@ import type { PathMode } from './orbit-lines';
 import { VIRTUAL, VIRTUAL_NAME, withThe } from './target';
 import { saveViewSettings, type DrawSpan, type ViewSettings } from './view-settings';
 
+/** What each body's orbit line can be, and what that means. */
+const PATH_MODES: readonly (readonly [PathMode, string, string])[] = [['auto', 'Auto', 'drawn when relevant to the mission and view'], ['show', 'Show', 'always drawn'], ['hide', 'Hide', 'never drawn']];
+
 export class ViewOptions {
   readonly root: HTMLElement;
   private readonly drawn: DurationField;
@@ -186,7 +189,7 @@ export class ViewOptions {
 
   private readonly folds: Record<'units' | 'path' | 'points' | 'geometry', HTMLDetailsElement>;
   private readonly radiusText: HTMLElement;
-  private readonly pathRows: { id: string; state: HTMLElement; buttons: HTMLButtonElement[] }[] = [];
+  private readonly pathRows: { id: string; name: string; state: HTMLElement; select: HTMLSelectElement }[] = [];
   private pathFold!: HTMLDetailsElement;
   /** The list in parts: the Sun's own, then each planet's moons. */
   private readonly pathGroups: { fold: HTMLDetailsElement; rows: number[] }[] = [];
@@ -198,23 +201,20 @@ export class ViewOptions {
     const parts = new Map<number, { list: HTMLElement; rows: number[] }>();
     BODIES.forEach((bd, i) => {
       const state = el('span', { className: 'path-state hint' });
-      const buttons = (['auto', 'show', 'hide'] as const).map((m) => {
-        const b = el('button', { type: 'button', className: 'btn small path-mode', textContent: m === 'auto' ? 'Auto' : m === 'show' ? 'Show' : 'Hide', title: `${bd.name}'s orbit line: ${m === 'auto' ? 'drawn when relevant to the mission and view' : m === 'show' ? 'always drawn' : 'never drawn'}` });
-        b.dataset.mode = m;
-        b.onclick = () => {
-          if (m === 'auto') delete modes[bd.id];
-          else modes[bd.id] = m;
-          commit();
-          this.syncPaths();
-        };
-        return b;
-      });
-      this.pathRows.push({ id: bd.id, state, buttons });
+      const select = el('select', { ariaLabel: `${bd.name}'s orbit line` }, ...PATH_MODES.map(([value, textContent]) => el('option', { value, textContent })));
+      select.onchange = () => {
+        const m = select.value as PathMode;
+        if (m === 'auto') delete modes[bd.id];
+        else modes[bd.id] = m;
+        commit();
+        this.syncPaths();
+      };
+      this.pathRows.push({ id: bd.id, name: bd.name, state, select });
       const of = groupParent(i);
       let part = parts.get(of);
       if (!part) parts.set(of, (part = { list: el('div', { className: 'path-list' }), rows: [] }));
       part.rows.push(i);
-      part.list.append(el('div', { className: 'path-row', dataset: { body: bd.id } }, el('span', { className: 'path-name' }, bd.name, ' ', state), el('div', { className: 'path-seg', role: 'group' }, ...buttons)));
+      part.list.append(el('div', { className: 'path-row', dataset: { body: bd.id } }, el('span', { className: 'path-name' }, bd.name, ' ', state), select));
     });
     const groups = [...parts].sort(([a], [b]) => a - b).map(([of, { list, rows }]) => {
       const f = of < 0 ? keptFold('orbits-sun', 'Around the Sun', false, list) : keptFold(`orbits-${BODIES[of].id}`, `Around ${BODIES[of].name}`, false, list);
@@ -250,7 +250,10 @@ export class ViewOptions {
       const on = m === 'show' || (m === 'auto' && !!this.pathAuto[i]);
       if (on) drawn++;
       isOn.push(on);
-      for (const b of r.buttons) b.setAttribute('aria-pressed', String(b.dataset.mode === m));
+      // (What is left on Auto reads as quiet text: the ones set by hand stand out.)
+      r.select.className = `ui-input path-mode${m === 'auto' ? ' quiet' : ''}`;
+      r.select.value = m;
+      r.select.title = `${r.name}'s orbit line: ${PATH_MODES.find(([k]) => k === m)![2]}`;
       setText(r.state, m === 'auto' ? (on ? '· shown' : '· hidden') : '');
     });
     for (const g of this.pathGroups) foldNote(g.fold, `${g.rows.filter((i) => isOn[i]).length} of ${g.rows.length} drawn`);

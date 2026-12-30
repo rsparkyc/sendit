@@ -11,9 +11,11 @@
 import '../app/style.css';
 import '../app/window.css';
 import './controls.css';
+import { ownSelects } from '../app/select-list';
 import { showPage } from './page';
 import { showStage } from './stage';
 
+ownSelects();
 const root = document.getElementById('controls')!;
 if (new URLSearchParams(location.search).has('stage')) showStage(root);
 else showPage(root);
