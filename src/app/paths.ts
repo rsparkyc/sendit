@@ -248,13 +248,18 @@ export function trajectoryPath(ctx: FrameContext, spec: FrameSpec, tr: Trajector
 /**
  * trajectoryPath in slices: a parking orbit flown for years has millions of samples, each needing the ephemeris, which
  * in one go block the page for seconds. The same operations on the samples in the same order, so the same path.
+ * `head`: the points of the first samples, when they are there already.
  */
-export function trajectoryPathJob(ctx: FrameContext, spec: FrameSpec, tr: Trajectory): SlicedJob<FramePath> {
+export function trajectoryPathJob(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, head?: FramePath): SlicedJob<FramePath> {
   const s = scratch(ctx);
   const pts = new Float64Array(3 * tr.n);
   const ts = new Float64Array(tr.n);
-  let m = 0;
-  let i = 0;
+  let m = head?.times.length ?? 0;
+  let i = m;
+  if (head) {
+    pts.set(head.points);
+    ts.set(head.times);
+  }
   return {
     step(deadline) {
       while (i < tr.n) {

@@ -18,7 +18,7 @@ import { KNOWN, allKnown, openShare } from './tracking';
 import { SPREAD_HINT, TRACKING_HINT, spreadText } from './tracking-view';
 import { burnsDone, burnsIgnited, earliestIgnition, flightOver, nowMet, progressKey, verdict } from './flight';
 import { ask, showShareLink } from './ask-dialog';
-import { el, esc, fillBodySelect, formatMet, parseDuration, section, setSummary, setText, setValue } from './dom';
+import { checkbox, el, esc, fact, fillBodySelect, formatMet, parseDuration, section, setSummary, setText, setValue } from './dom';
 import { burnCount, separationCount } from './burn-countdown';
 import { setTimeEl, tickCounts, timeEl, timeHtml, hydrateTimes } from './time-el';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
@@ -1017,8 +1017,8 @@ export class NodesPanel {
     const chip = el('span', { className: 'nchip' });
     r = {
       ...burnRow(String(i + 1), chip,
-        nodeAction(true, `Disable burn ${i + 1}`, 'Disable it (it stays here, not flown)', () => this.ctx.editor.disableNode(i)),
-        nodeAction('delete', `Delete burn ${i + 1}`, 'Delete it (Delete key; Undo brings it back)', () => this.ctx.editor.removeNode(i))),
+        burnCheck(true, `Burn ${i + 1} enabled`, 'Disable it (it stays here, not flown)', () => this.ctx.editor.disableNode(i)),
+        deleteCross(`Delete burn ${i + 1}`, 'Delete it (Delete key; Undo brings it back)', () => this.ctx.editor.removeNode(i))),
       chip, chipKey: '?',
     };
     r.el.dataset.index = String(i);
@@ -1037,7 +1037,7 @@ export class NodesPanel {
   private sepRowFor(j: number) {
     let r = this.sepRows.get(j);
     if (r) return r;
-    r = burnRow('✂', null, null, nodeAction('delete', `Delete separation ${j + 1}`, 'Delete it (Undo brings it back)', () => this.ctx.editor.removeSeparation(j)));
+    r = burnRow('✂', null, null, deleteCross(`Delete separation ${j + 1}`, 'Delete it (Undo brings it back)', () => this.ctx.editor.removeSeparation(j)));
     r.el.classList.add('sep-row');
     r.el.dataset.sep = String(j);
     r.el.onclick = () => this.ctx.store.set({ selectedSeparation: j, selectedNode: null });
@@ -1279,8 +1279,8 @@ export class NodesPanel {
   private buildParked(parked: AppState['parked']): BurnRow[] {
     return parked.map((n, k) => {
       const r = burnRow('–', null,
-        nodeAction(false, 'Enable the disabled node', 'Enable it again', () => this.ctx.editor.enableParked(k)),
-        nodeAction('delete', 'Delete the disabled node', 'Delete it (Undo brings it back)', () => this.ctx.editor.deleteParked(k)));
+        burnCheck(false, 'Enable the disabled node', 'Enable it again', () => this.ctx.editor.enableParked(k)),
+        deleteCross('Delete the disabled node', 'Delete it (Undo brings it back)', () => this.ctx.editor.deleteParked(k)));
       r.el.classList.add('parked-row');
       setText(r.name, n.name ?? '');
       r.name.title = n.name ?? '';
@@ -1582,19 +1582,29 @@ export class ResultsPanel {
 
 // ---------------------------------------------------------------------------
 
-/**
- * An action of a list row, whose click does not select the row: a check box (true: ticked, a click disables; false: a click enables) or
- * the cross that deletes.
- */
-function nodeAction(kind: boolean | 'delete', label: string, title: string, f: () => void): HTMLButtonElement {
-  const b = el('button', { className: `ui-btn icon nact-btn ${kind === 'delete' ? 'delete' : 'toggle'}`, type: 'button', title }, kind === 'delete' ? '✕' : el('span', { className: `ui-check${kind ? ' on' : ''}` }));
-  b.setAttribute('aria-label', label);
-  b.onclick = (e) => {
-    e.stopPropagation();
+/** A control of a list row, whose click does not select the row. */
+function apart<T extends HTMLElement>(e: T, label: string): T {
+  e.setAttribute('aria-label', label);
+  e.addEventListener('click', (x) => x.stopPropagation());
+  e.ondblclick = (x) => x.stopPropagation();
+  e.addEventListener('keydown', (x) => x.stopPropagation());
+  return e;
+}
+
+/** The checkbox of a burn: ticked, a click disables it; else a click enables it. The burn moves to a row with the other. */
+function burnCheck(on: boolean, label: string, title: string, f: () => void): HTMLInputElement {
+  const b = apart(checkbox({ checked: on, title }), label);
+  b.onchange = () => {
+    b.checked = on; // (this row stays, for the burn that takes its place)
     f();
   };
-  b.ondblclick = (e) => e.stopPropagation();
-  b.addEventListener('keydown', (e) => e.stopPropagation());
+  return b;
+}
+
+/** The cross that deletes. */
+function deleteCross(label: string, title: string, f: () => void): HTMLButtonElement {
+  const b = apart(el('button', { className: 'ui-btn icon nact-btn', type: 'button', title }, '✕'), label);
+  b.onclick = f;
   return b;
 }
 
@@ -1634,19 +1644,6 @@ function foldRow(cls: string, toggle: () => void) {
       root.setAttribute('aria-label', `${text}, ${sum}${wrong ? ', with a problem' : ''}`);
       root.classList.toggle('invalid', wrong);
       return root;
-    },
-  };
-}
-
-/** A number that always shows, under a small label (window.css `ui-facts`). */
-function fact(label: string): { root: HTMLElement; set(value: string, title?: string): void } {
-  const b = el('b');
-  const root = el('div', { className: 'ui-fact' }, el('span', { textContent: label }), b);
-  return {
-    root,
-    set(value, title = value) {
-      setText(b, value);
-      root.title = title;
     },
   };
 }

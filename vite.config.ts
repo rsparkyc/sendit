@@ -55,6 +55,7 @@ export default defineConfig({
       input: {
         main: resolve(import.meta.dirname, 'index.html'),
         check: resolve(import.meta.dirname, 'check.html'),
+        controls: resolve(import.meta.dirname, 'controls.html'),
       },
     },
   },

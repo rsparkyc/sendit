@@ -1,10 +1,9 @@
 /**
  * Folds that stay as the player left them: a part of a window folded away
- * behind its title and, in a few words, what is in it (planner-widgets.ts
+ * behind its title and, in a few words, what is in it (dom.ts
  * fold, `ui-fold` in window.css).
  */
-import { summaryOf } from './dom';
-import { fold } from './planner-widgets';
+import { fold, summaryOf } from './dom';
 
 const KEY = 'sendit.folds.v1';
 

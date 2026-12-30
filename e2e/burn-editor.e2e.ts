@@ -258,11 +258,20 @@ test('the burn list: disable, enable and delete once per burn; a flown burn and 
   await open(page, [[4000, 600], [20000, 100]]);
   await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
   await expect(page.locator('.node-row')).toHaveCount(2);
-  await expect(page.getByRole('button', { name: /^(Disable|Delete) / })).toHaveCount(4);
-  await page.getByRole('button', { name: 'Disable burn 2' }).click();
+  await expect(page.getByRole('button', { name: /^Delete / })).toHaveCount(2);
+  // The box of a burn does not select it (disabling one selects none).
+  const boxes = page.getByRole('checkbox', { name: /^Burn \d enabled$/ });
+  await expect(boxes).toHaveCount(2);
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__picked = [];
+    w.sendit.store.subscribe((s: any, p: any) => { if (s.selectedNode !== p.selectedNode) w.__picked.push(s.selectedNode); });
+  });
+  await boxes.nth(1).click();
+  expect(await page.evaluate(() => (window as any).__picked)).not.toContain(1);
   const off = page.locator('.parked-row');
   await expect(off).toContainText(/100\.0 m\/s\s*off/);
-  await off.getByRole('button', { name: /^Enable the disabled node/ }).click();
+  await off.getByRole('checkbox', { name: /^Enable the disabled node/ }).press('Space');
   await expect(page.locator('.node-row')).toHaveCount(2);
   expect((await dv(page, 1))[0]).toBeCloseTo(100, 6);
 
@@ -289,7 +298,7 @@ test('the burn list: disable, enable and delete once per burn; a flown burn and 
   await settled(page);
   await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0, selectedSeparation: null }));
   await expect(page.locator('.node-row').first()).toContainText('estimated');
-  await expect(page.getByRole('button', { name: 'Disable burn 1' })).toBeHidden();
+  await expect(page.getByRole('checkbox', { name: 'Burn 1 enabled' })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Delete burn 1' })).toBeHidden();
   await expect(page.locator('.node-detail .ui-step button:visible:not(.ui-time-clock)')).toHaveCount(0); // (the clock's name stays, to be read)
   await expect(page.locator('.node-detail .ui-seg')).toBeHidden();

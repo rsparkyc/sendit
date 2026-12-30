@@ -30,7 +30,7 @@ async function settled(page: Page): Promise<void> {
 }
 
 /** Watched elements: what the user can click, and the rows / readouts around them (reported, not asserted). */
-const CONTROLS = ['.nodes .ui-step button', '.nodes .ui-step-label', '.nodes .ui-step input', '.nodes .node-detail .ui-btn', '.nodes .ui-seg button', '.nodes .node-detail select', '.nodes .node-detail > .ui-fold > summary', '.nodes .nact-btn', '.nodes .sep-offer', '.topbar button:not(.chip)', '.topbar a'];
+const CONTROLS = ['.nodes .ui-step button', '.nodes .ui-step-label', '.nodes .ui-step input', '.nodes .node-detail .ui-btn', '.nodes .ui-seg button', '.nodes .node-detail select', '.nodes .node-detail > .ui-fold > summary', '.nodes .nact-btn', '.nodes .ui-check', '.nodes .sep-offer', '.topbar button:not(.chip)', '.topbar a'];
 const CONTEXT = ['.nodes .node-row', '.nodes .node-readout .kv', '.nodes .ui-step', '.nodes .ui-fact', '.nodes', '#hud section', '#hud section > *', '.nodes > *', '.nodes .node-detail > *', '.nodes .node-list > *', '#hud section:not(.nodes) button', '#hud section:not(.nodes) select', '#hud section:not(.nodes) input', '#hud section:not(.nodes) .kv', '#hud .event-row', '#hud .scrubber'];
 
 interface Report {
@@ -170,7 +170,7 @@ for (const width of [360, 460]) {
       console.log(`  prograde now ${dv}`);
       const controlsMoved = rep.moved.filter((m) => CONTROLS.includes(m.sel));
       expect(controlsMoved).toEqual([]);
-      expect(rep.replaced.filter((r) => /ui-step|nact-btn/.test(r))).toEqual([]);
+      expect(rep.replaced.filter((r) => /ui-step|nact-btn|ui-check/.test(r))).toEqual([]);
       expect(sameEl).toBe(true);
       expect(focused).toBe(true);
       expect(rep.scroll.length).toBe(1);

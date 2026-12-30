@@ -890,7 +890,7 @@ export class MoonEditor {
     const over = this.flown && (this.flown.ok || this.host.tour()?.body === this.view.central);
     this.others.hidden = tours.length < 2 || !!over || !!this.live || !!this.hand;
     this.others.replaceChildren(...(this.others.hidden ? [] : tours.map((t, i) => {
-      const b = el('button', { type: 'button', className: `pl-op${i === this.pick ? ' chosen' : ''}`, disabled: this.working !== null, innerHTML: `<b>${span(likelyOf(t))}</b> <span>${days(t.days)}</span> <span>${passesOf(t.stops)}</span>${has !== null && has < likelyOf(t)[1] ? ` <span class="${has < likelyOf(t)[0] ? 'bad' : 'warnc'}">${has < likelyOf(t)[0] ? 'too much' : 'may be too much'}</span>` : ''}` });
+      const b = el('button', { type: 'button', className: 'pl-op', disabled: this.working !== null, innerHTML: `<b>${span(likelyOf(t))}</b> <span>${days(t.days)}</span> <span>${passesOf(t.stops)}</span>${has !== null && has < likelyOf(t)[1] ? ` <span class="${has < likelyOf(t)[0] ? 'bad' : 'warnc'}">${has < likelyOf(t)[0] ? 'too much' : 'may be too much'}</span>` : ''}` });
       b.setAttribute('role', 'radio');
       b.setAttribute('aria-checked', String(i === this.pick));
       b.onclick = () => { this.pick = i; if (this.flown) this.change(); this.selected = null; this.saveDraft(); this.render(); };
