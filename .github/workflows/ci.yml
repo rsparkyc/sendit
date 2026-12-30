@@ -10,6 +10,8 @@ name: CI
 #   firefox   smoke.e2e.ts on headed Firefox under Xvfb (headless Linux Firefox has no WebGL)
 #   report    merges every browser job's results into one HTML report (uploaded when something failed)
 #   changes   lists the changed files; a documentation-only change (*.md, docs/) skips every job below
+#   ui-exceptions  the exceptions to the shared controls (test/shared-controls.json) did not grow, or the owner's
+#             label "ui-exception" is on the PR (README, "Shared controls")
 #   gate      "CI passed": the single required check for merging into main (every job above succeeded)
 #   deploy    pushes to main only, after all of the above passed, and only while the repository
 #             variable DEPLOY_ENABLED is 'true' (.github/workflows/deploy.yml)
@@ -58,6 +60,38 @@ jobs:
             if [ -n "$files" ] && ! echo "$files" | grep -vqE '(\.md$|^docs/)'; then code=false; fi
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+  # test/shared-controls.test.ts holds the app to the numbers in test/shared-controls.json; this holds the numbers to
+  # those of the base. The label is looked up as it is now, not as the event had it, so running this job again (which
+  # .github/workflows/ui-exception.yml does when the label is put on) sees it.
+  ui-exceptions:
+    name: Shared controls
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      # A PR is checked out merged into its base, a push to main is a merge commit: HEAD^1 is the base of both.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: The exceptions did not grow (or the owner allows it)
+        env:
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          code=0
+          env -u GH_TOKEN node scripts/shared-controls-growth.mjs HEAD^1 || code=$?
+          if [ "$EVENT" != pull_request ] || [ "$code" = 0 ]; then exit 0; fi
+          [ "$code" = 1 ] || exit "$code"
+          labels="$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')"
+          if grep -Fxq ui-exception <<< "$labels"; then echo 'Allowed by the label "ui-exception".'; exit 0; fi
+          echo '::error title=Shared controls::This PR adds exceptions to the shared controls (listed in this log). Use the shared control; only the owner allows an exception.'
+          exit 1
 
   # The unit tests that fly in the Rust core (src/app/core-test-module.ts) load the build job's wasm (artifact
   # core-wasm) rather than compiling the core a second time; REQUIRE_CORE=1 makes a missing module fail them
@@ -472,19 +506,31 @@ jobs:
   # verification job succeeded, so the required check doesn't change when jobs or shards are added.
   gate:
     name: CI passed
-    needs: [changes, unit, build, rust, engines, ui, firefox]
+    needs: [changes, ui-exceptions, unit, build, rust, engines, ui, firefox]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
+    permissions:
+      pull-requests: read
     steps:
       - name: Every verification job succeeded (or the change is documentation only)
         env:
           CHANGES: ${{ needs.changes.result }}
           CODE: ${{ needs.changes.outputs.code }}
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          UI_EXCEPTIONS: ${{ needs.ui-exceptions.result }}
+          RESULTS: ${{ needs.unit.result }} ${{ needs.build.result }} ${{ needs.rust.result }} ${{ needs.engines.result }} ${{ needs.ui.result }} ${{ needs.firefox.result }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "changes: $CHANGES, code: $CODE, results: $RESULTS"
+          echo "changes: $CHANGES, code: $CODE, shared controls: $UI_EXCEPTIONS, results: $RESULTS"
           [ "$CHANGES" = success ] || exit 1
+          if [ "$UI_EXCEPTIONS" != success ]; then
+            # The owner may have put the label on since that job ran.
+            [ "$UI_EXCEPTIONS" = failure ] && [ -n "$PR" ] || exit 1
+            labels="$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')"
+            grep -Fxq ui-exception <<< "$labels" || { echo 'The job "Shared controls" failed.'; exit 1; }
+          fi
           [ "$CODE" = true ] || exit 0
           for r in $RESULTS; do [ "$r" = success ] || exit 1; done
 

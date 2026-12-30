@@ -1295,6 +1295,7 @@ capacity; `scripts/test-lease.sh` tests the mechanism. `scripts/when-idle.sh` is
 
 | job | what | needs |
 |---|---|---|
+| `ui-exceptions` | the exceptions to the shared controls did not grow ("Shared controls" below) | |
 | `unit` | `pnpm typecheck`, `pnpm test` | |
 | `build` | `pnpm build` (uploaded as the artifact `site-dist`), `pnpm build:leaderboard` | |
 | `engines` (×3) | `PW_SUITE=engines` on Chromium, Firefox and WebKit, one job per engine, against `site-dist` | `build` |
@@ -1311,6 +1312,29 @@ would mark a flaky pass separately if retries were ever turned on).
 `.github/workflows/leap-table.yml` runs apart from this, every Monday (and on demand): it fails when fewer than 120
 days are left of the leap second table, and says how to update it (`node scripts/leap-table-check.mjs [YYYY-MM-DD]`).
 It blocks no merge and no deploy.
+
+### Shared controls
+
+Every control of the interface, its look and every chart is made in one place, and `/controls.html` shows them. Two checks keep it so:
+
+- `test/shared-controls.test.ts` (in `unit`) reads the sources. It finds buttons, inputs, checkboxes, sliders, dropdowns
+  without `ui-input`, folds and dialogs made outside the shared modules, by `el`, `createElement` or in HTML, and elements given a control's
+  role; rules outside `window.css` that say how a control looks (placing one is fine); SVG and canvas drawings and wheel
+  handling outside the chart modules; and shared controls that are not on `/controls.html`. Each message has the file and line and what to use instead.
+- `scripts/shared-controls-growth.mjs` (the job `ui-exceptions`) compares the recorded exceptions with those of the base.
+  When they grew the PR fails, unless the owner has put the label `ui-exception` on it. It says so when the rule itself was changed.
+
+`test/shared-controls.json` is the record: the shared modules, the chart modules with how many drawings each has, and the
+exceptions, a number for each file and kind with the reason. More than recorded fails, and so does less, so that a cleanup
+takes its room away with it: `SHARED_CONTROLS=lower pnpm vitest run test/shared-controls.test.ts` brings the numbers down
+(never up). In a conflict in this file keep the higher number and run that. Two PRs that each take one control out of
+the same file can merge to a number one too high; on `main` that is only a warning, so it holds up no deploy, and the next PR brings it down.
+
+Putting the label on runs the failed jobs again, not the whole CI (`.github/workflows/ui-exception.yml`); put on while CI
+still runs, it is seen at the end. It holds for the whole PR, later commits too.
+
+What this cannot see: a second chart drawn inside a drawing that is already counted, a wrapper's calls (a function that makes a
+button counts once), styles set from TypeScript, colors written out in `window.css`, and a widget made of plain elements without a role.
 
 Finding a failure: the run's Summary page lists every failed test with its file and line and
 the artifact that holds it. Each failing browser job uploads `playwright-report-engines-<engine>`
