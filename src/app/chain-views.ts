@@ -4,7 +4,7 @@
  * the chain as the page works it out (chain-editor.ts frame); the pictures themselves are flyby-view.ts's. The page is
  * only touched where something changed.
  */
-import { el, esc } from './dom';
+import { button, el, esc } from './dom';
 import { chainExtent, chainScene, chainSvg, flybySvg, maxTurn, passExtent, solved, verdict, VERDICT_COLOR, VERDICT_TEXT, type ChainPicture, type SceneMemo } from './flyby-view';
 import { keptFold } from './folds';
 import { fmtFlybyChange, fmtFlybyDv } from './numfmt';
@@ -208,8 +208,8 @@ export class PassView {
 
 /** The button that gives a map all the room above the footer, and takes it back: `set` is told which. */
 export function enlarger(set: (on: boolean) => void): { readonly btn: HTMLButtonElement; readonly on: boolean; set(on: boolean): void } {
-  const btn = el('button', { className: 'ui-btn small', type: 'button' });
   let big = false;
+  const btn = button('', () => to(!big), 'small');
   const show = () => {
     btn.textContent = big ? 'Smaller' : 'Enlarge';
     btn.title = big ? 'Make the map smaller again' : 'Enlarge the map';
@@ -220,7 +220,6 @@ export function enlarger(set: (on: boolean) => void): { readonly btn: HTMLButton
     show();
     set(on);
   };
-  btn.onclick = () => to(!big);
   show();
   return { btn, get on() { return big; }, set: to };
 }

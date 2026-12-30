@@ -123,7 +123,7 @@
       "select": { "n": 1, "why": "to clean up" }
     },
     "src/app/pass-map.ts": {
-      "button": { "n": 2, "why": "to clean up" },
+      "button": { "n": 1, "why": "to clean up" },
       "role": { "n": 1, "why": "the map itself, gone over with the arrow keys" }
     },
     "src/app/planner-ui.ts": {
