@@ -1052,7 +1052,13 @@ const PREVIEW_SHORT = 4000;
  * after the burn or some of the rest.
  */
 function flushPreview(now: number): void {
-  const { near, rest: [rest], line, drawn } = dragPreview;
+  const { near, line, drawn } = dragPreview;
+  if (dragPreview.letGo && !near) {
+    // The orbit after the burn is there already. The rest of the last edit comes in one go: it is here sooner when nothing is drawn on the way.
+    if (!dragPreview.ended) return;
+    dragPreview.rest = dragPreview.rest.filter((x) => x.run === dragPreview.newest);
+  }
+  const rest = dragPreview.rest[0];
   const short = !!drawn && !!near && drawn.length / REPLAY_SAMPLE_STRIDE - samplesUpTo(drawn, near.from) < PREVIEW_SHORT;
   if (rest && line && (short || now - dragPreview.restDrawn >= (near ? 1.5 : 0.5) * PREVIEW_REST_MS || (!near && now - dragPreview.nearDrawn > PREVIEW_RESTS_MS))) {
     dragPreview.restDrawn = now;
