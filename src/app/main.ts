@@ -925,7 +925,7 @@ const dragPreview = {
   /** The edit whose orbit after the burn is drawn, and from where to where (absolute s) it is of that edit without a gap. */
   line: null as { run: PreviewRun; from: number; to: number } | null,
   /** Not drawn yet: the newest edit's first slices, and what has come of the rest since `restDrawn`. */
-  near: null as Slices | null, rest: [] as Slices[], nearDrawn: 0, restDrawn: 0,
+  near: null as Slices | null, rest: [] as Slices[], nearDrawn: 0, restDrawn: 0, nears: 0,
   /** The samples and events last drawn, and how far some edit of this drag is flown (absolute s). */
   drawn: null as Float64Array | null,
   events: null as readonly TrajectoryEvent[] | null,
@@ -941,6 +941,8 @@ const dragPreview = {
 const dragLines = new LineBuffers(), dragPoints = new LineBuffers();
 /** Of a long flight's preview the rest is drawn about this often (ms): sooner in a frame with no new orbit after the burn, later in one that it takes from that. */
 const PREVIEW_REST_MS = 120;
+/** And only after this many orbits after the burn, where frames are slow. */
+const PREVIEW_NEARS = 5;
 /** With no new orbit after the burn for this long (ms) the handle rests: the rest is drawn as it comes. */
 const PREVIEW_RESTS_MS = 50;
 /** After the release the last edit's flight is flown to its end for no longer than this (ms), then the whole of it, scored. */
@@ -1060,8 +1062,9 @@ function flushPreview(now: number): void {
   }
   const rest = dragPreview.rest[0];
   const short = !!drawn && !!near && drawn.length / REPLAY_SAMPLE_STRIDE - samplesUpTo(drawn, near.from) < PREVIEW_SHORT;
-  if (rest && line && (short || now - dragPreview.restDrawn >= (near ? 1.5 : 0.5) * PREVIEW_REST_MS || (!near && now - dragPreview.nearDrawn > PREVIEW_RESTS_MS))) {
+  if (rest && line && (short || (now - dragPreview.restDrawn >= (near ? 1.5 : 0.5) * PREVIEW_REST_MS && (!near || dragPreview.nears >= PREVIEW_NEARS)) || (!near && now - dragPreview.nearDrawn > PREVIEW_RESTS_MS))) {
     dragPreview.restDrawn = now;
+    dragPreview.nears = 0;
     if (!short || !near) return drawSlices(null, someRest(now - dragPreview.nearDrawn > PREVIEW_RESTS_MS ? Infinity : PREVIEW_REST_SAMPLES));
     dragPreview.rest.shift();
     dragPreview.near = null;
@@ -1071,6 +1074,7 @@ function flushPreview(now: number): void {
   if (near) {
     dragPreview.near = null;
     dragPreview.nearDrawn = now;
+    dragPreview.nears++;
     if (near.done) dragPreview.rest = [];
     return drawSlices(near, null);
   }

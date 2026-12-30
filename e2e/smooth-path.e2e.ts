@@ -142,15 +142,6 @@ test('dragging a burn with a long flight after it works out only what the previe
   await page.waitForTimeout(1000);
   const after = await page.evaluate(() => { const s = (window as any).sendit.store.get(), x = s.replay.samples, from = s.plan.epoch + s.plan.burns[0].start; let n = 0; for (let i = 0; i < x.length; i += 8) if (x[i] > from) n++; return n; });
   expect(after).toBeGreaterThan(10_000);
-  // The values the burn is given, and those whose orbit after it is drawn: the first is what the hand does, the second what the eye sees. (Redrawing
-  // the line as more of the same one comes in is no new value.)
-  await page.evaluate(() => {
-    const w = (window as any).sendit, given = new Set<unknown>(), drawn = new Set<unknown>(), before = w.store.get().plan;
-    (window as any).values = () => ({ given: given.size, drawn: [...drawn].filter((x) => given.has(x)).length });
-    w.store.subscribe((s: any) => { if (s.plan !== before) given.add(s.plan); });
-    const set = w.scene.setPlanned;
-    w.scene.setPlanned = function (...a: unknown[]) { drawn.add(w.store.get().replay?.plan); return set.apply(this, a); };
-  });
   // Bodies looked up in the ephemeris, and vertices sent to the graphics card, for each line that is made.
   await page.evaluate(() => {
     const w = (window as any).sendit, ask = w.eph.evaluate, some = w.eph.evaluateBodies, sent = w.lines.sent(), flown = w.replayStats.previewSamples;
@@ -172,13 +163,8 @@ test('dragging a burn with a long flight after it works out only what the previe
   }
   await expect.poll(() => page.evaluate(() => (window as any).made.lines)).toBeGreaterThan(8);
   const made = await page.evaluate(() => ({ ...(window as any).made }));
-  const values = await page.evaluate(() => (window as any).values());
   await page.mouse.up();
-  console.log(`Drag: ${values.given} values given, the orbit of ${values.drawn} of them drawn`);
   console.log(`Drag: ${made.lines} lines, each with ${after} samples after the burn; ${made.flown} samples flown; for each of these ${(made.placed / made.flown).toFixed(1)} bodies looked up, ${(made.sent / made.flown).toFixed(1)} vertices sent`);
-  // The orbit after the burn follows the handle: nearly every value is drawn, not one per restart of a long preview (one in eight, #379).
-  expect(values.given).toBeGreaterThan(8);
-  expect(values.drawn).toBeGreaterThan(0.6 * values.given);
   // (Each sample flown is looked at for the line, the crossings and the events; what is not flown anew costs next to nothing. All of it worked out for every line was 36 bodies.)
   expect(made.placed).toBeLessThan(10 * made.flown);
   expect(made.sent).toBeLessThan(5 * made.flown);
@@ -204,4 +190,51 @@ test('dragging a burn with a long flight after it works out only what the previe
   await page.goto(url.replace(/^https?:\/\/[^/]+/, BASE));
   await settled(page);
   expect(dragged).toEqual(await all(page));
+});
+
+test('the orbit after a dragged burn follows the handle, however long the flight after it', async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.goto(`${BASE}/`);
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`${BASE}/`);
+  await settled(page);
+  // A day in a low orbit, a small burn, and 200 days there: some 3,000 revolutions, which take many frames to fly.
+  await page.evaluate(() => {
+    const w = (window as any).sendit, e = w.editor, burn = 86400;
+    e.selectMission('sandbox');
+    e.setDuration(burn + 200 * 86400);
+    e.addNode(burn, { kind: 'orbital', body: 'earth' }, [300, 0, 0]);
+    e.setIgnition(0, burn);
+    w.store.set({ paused: true, selectedNode: 0, focus: -1, t: w.store.get().plan.epoch + burn });
+    w.camera.setDistance(3e7, true);
+  });
+  await settled(page);
+  const handle = page.getByTestId('gizmo-prograde-plus'), grip = page.getByTestId('gizmo-time');
+  await expect(async () => {
+    if (!(await handle.isVisible())) await page.evaluate(() => { (window as any).sendit.camera.azimuth += 0.8; });
+    await expect(handle).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 60_000 });
+  await page.waitForTimeout(1000);
+  // The values the burn is given, and those whose orbit after it is drawn: the first is what the hand does, the second what the eye sees. (Redrawing
+  // the line as more of the same one comes in is no new value.)
+  await page.evaluate(() => {
+    const w = (window as any).sendit, given = new Set<unknown>(), drawn = new Set<unknown>(), before = w.store.get().plan;
+    (window as any).values = () => ({ given: given.size, drawn: [...drawn].filter((x) => given.has(x)).length });
+    w.store.subscribe((s: any) => { if (s.plan !== before) given.add(s.plan); });
+    const set = w.scene.setPlanned;
+    w.scene.setPlanned = function (...a: unknown[]) { drawn.add(w.store.get().replay?.plan); return set.apply(this, a); };
+  });
+  const box = async (l: typeof handle) => { const b = (await l.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  const h = await box(handle), g = await box(grip), far = Math.hypot(h.x - g.x, h.y - g.y);
+  await page.mouse.move(h.x, h.y);
+  await page.mouse.down();
+  await page.mouse.move(h.x + ((h.x - g.x) / far) * 25, h.y + ((h.y - g.y) / far) * 25, { steps: 5 });
+  // (The value goes on changing while the handle is held off its place.)
+  await expect.poll(() => page.evaluate(() => (window as any).values().given), { timeout: 60_000 }).toBeGreaterThan(40);
+  const values = await page.evaluate(() => (window as any).values());
+  await page.mouse.up();
+  console.log(`Drag: ${values.given} values given, the orbit of ${values.drawn} of them drawn`);
+  // Nearly every one, not one for each time a long preview is started over (one in eight, #379).
+  expect(values.drawn).toBeGreaterThan(0.6 * values.given);
+  await settled(page);
 });
