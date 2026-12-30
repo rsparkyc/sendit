@@ -44,6 +44,24 @@ export interface BodyVisual {
   readonly emissive: boolean;
 }
 
+/**
+ * Lines are not culled, but three.js still asks where each one's middle is, to sort them: the middle as it would work that out, without the
+ * second pass over the vertices for a radius that nobody asks for.
+ */
+function sortSphere(v: Float32Array): THREE.Sphere {
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (let i = 0; i < v.length; i += 3) {
+    const x = v[i], y = v[i + 1], z = v[i + 2];
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+    if (z < z0) z0 = z;
+    if (z > z1) z1 = z;
+  }
+  return new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), Infinity);
+}
+
 class AnchoredLine {
   readonly group = new THREE.Group();
   private segs: { of: AnchoredSegment; anchor: Float64Array; line: THREE.Line; first: number; count: number }[] = [];
@@ -54,13 +72,17 @@ class AnchoredLine {
   /** (A segment that was there already keeps its geometry on the GPU.) */
   set(segments: AnchoredSegment[]): void {
     this.range = null;
-    const had = new Map(this.segs.map((s) => [s.of, s]));
-    for (const s of segments) had.delete(s);
-    const kept = new Map(this.segs.filter((s) => !had.has(s.of)).map((s) => [s.of, s.line]));
+    // Years of low orbit before a dragged burn are hundreds of segments that stay in their places.
+    let same = 0;
+    while (same < segments.length && this.segs[same]?.of === segments[same]) same++;
+    const rest = this.segs.splice(same);
+    const had = new Map(rest.map((s) => [s.of, s]));
+    for (let i = same; i < segments.length; i++) had.delete(segments[i]);
+    const kept = new Map(rest.filter((s) => !had.has(s.of)).map((s) => [s.of, s.line]));
     for (const s of had.values()) this.drop(s.line);
-    this.segs = [];
-    let first = 0;
-    for (const s of segments) {
+    let first = same ? this.segs[same - 1].first + this.segs[same - 1].count - 1 : 0;
+    for (let i = same; i < segments.length; i++) {
+      const s = segments[i];
       const count = s.verts.length / 3;
       const old = kept.get(s);
       if (old) {
@@ -71,6 +93,7 @@ class AnchoredLine {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(s.verts, 3));
       if (s.glow) g.setAttribute('glow', new THREE.BufferAttribute(s.glow, 3));
+      g.boundingSphere = sortSphere(s.verts);
       const line = new THREE.Line(g, this.material);
       line.frustumCulled = false; // bounding spheres would be computed in anchor space; cheap to skip
       this.segs.push({ of: s, anchor: s.anchor, line, first, count });

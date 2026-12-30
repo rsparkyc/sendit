@@ -104,7 +104,7 @@ export function joinShown(r: ReplayView, shown: ReplayView, ahead: AheadView | n
     if (!flown) break;
     burns.push(flown);
   }
-  const events = previewEvents([], end, r.result.events, end, old.events.filter((e) => e.t <= last));
+  const events = previewEvents(old.events.filter((e) => e.t <= last), -Infinity, r.result.events, end);
   // (What tracking has found out since `shown` was flown changes all of it.)
   const holds = r.tracking || shown.tracking ? end : Math.min(plan.epoch + part.t, old.from);
   const k = burnsIgnited(plan);

@@ -14,6 +14,7 @@ import { timeEl } from './time-el';
 import { coreModule } from './core-module';
 import { installAscentCore, sandboxSpheres } from './core-ascent';
 import { ATMOSPHERE_HEIGHT } from '../mission/world';
+import { LineBuffers } from './line-buffers';
 import { LiveEvents, previewEvents } from './live-events';
 import { afterEdit, clearOf, follow, identify, loadLocks, sameLock, saveLocks, whichOne, within, type Lock, type LockPoint, type Rect, type Span } from './locks';
 import { LockLabels } from './lock-labels';
@@ -909,46 +910,47 @@ let bandDirty = true;
 /** Per leg's burn, the end of its bright stretch (absolute s; rebuildTrajectory). */
 const legBright = new Map<number, number>();
 
+/** The flight after the edited burn as one edit of a drag has it: how far it is flown (absolute s), and the events found on it. */
+interface PreviewRun { id: number; plan: MissionPlan; t: number; done: boolean; live: LiveEvents }
+/** Slices of one of them that are not drawn yet: from `from` to where it was flown then. */
+interface Slices { run: PreviewRun; from: number; to: number; done: boolean; samples: Float64Array[] }
 /**
- * Drag preview (gizmo axis drag on burn `burn`; replay-client.ts requestPreview): the slices of the newest edit
- * so far, merged into one trajectory once per animation frame.
+ * Drag preview (gizmo axis drag on burn `burn`; replay-client.ts requestPreview). Every edit's first revolutions come at once, and are drawn in
+ * the next frame, put into the line there is; the rest of the flight follows, an edit or some old while the handle moves (replay-worker.ts).
  */
 const dragPreview = {
-  burn: null as number | null, used: false, slices: [] as Float64Array[], from: NaN, plan: null as MissionPlan | null, t: NaN, raf: 0,
-  /** The samples last drawn: their part past the newest preview's end is kept (the far revolutions do not blink away). */
+  burn: null as number | null, used: false,
+  /** The newest edit there are slices of, and those by id whose rest may still come. */
+  newest: null as PreviewRun | null, runs: new Map<number, PreviewRun>(),
+  /** The edit whose orbit after the burn is drawn, and how far (absolute s) it is of that edit without a gap. */
+  line: null as { run: PreviewRun; to: number } | null,
+  /** Not drawn yet: the newest edit's first slices, and what has come of the rest since `restDrawn`. */
+  near: null as Slices | null, rest: [] as Slices[], nearDrawn: 0, restDrawn: 0,
+  /** The samples and events last drawn, and how far some edit of this drag is flown (absolute s). */
   drawn: null as Float64Array | null,
-  /** Of those, how many are of the preview in flight (null: none of it is drawn yet). */
-  flown: null as { of: Float64Array; n: number } | null,
-  /** The preview has flown to the end of the flight: nothing of an older line is left. */
-  done: false,
-  /** The events found on its slices (live-events.ts), and the ones last shown (null: none yet in this drag). */
-  live: new LiveEvents(BODIES.map((b) => ({ id: b.id, refRadius: b.refRadius, atmosphere: ATMOSPHERE_HEIGHT[b.id] ?? 0 })), (t, which, p, v) => eph.evaluateBodies(t, which, p, v)),
   events: null as readonly TrajectoryEvent[] | null,
-  /** When the preview in flight was posted (performance.now), whether it is still flying, and a newer edit waits. */
-  sent: 0, flushed: 0, flying: false, pending: false, timer: 0 as ReturnType<typeof setTimeout> | 0,
+  reached: -Infinity,
+  /** How many samples at the start are the same in all its lines. */
+  same: 0,
+  /** The handle has been let go; the last edit's flight is awaited, but no longer than this timer. */
+  letGo: 0 as ReturnType<typeof setTimeout> | 0,
+  /** It is here: over as soon as it is drawn. */
+  ended: false,
 };
-/**
- * A preview in flight runs this long (ms) before a newer edit restarts it. Restarting on every drag frame flew only
- * the first day or two after the burn, so the far revolutions (the faint band) changed only on release.
- */
-const PREVIEW_RUN_MS = 200;
-/** Of a long flight's preview the first slice (the orbit after the burn) is drawn at once, the ones after it together, this often (ms), and the last. */
-const PREVIEW_DRAW_MS = 50;
-/** While a line comes in nearly every frame of a drag, its crossings wait for a frame without one, but no longer than this, ms. */
+/** Its lines, and the same as toStride7 has them. */
+const dragLines = new LineBuffers(), dragPoints = new LineBuffers();
+/** Of a long flight's preview the rest is drawn this often (ms): it takes a frame from the orbit after the burn. */
+const PREVIEW_REST_MS = 120;
+/** With no new orbit after the burn for this long (ms) the handle rests: the rest is drawn as it comes. */
+const PREVIEW_RESTS_MS = 50;
+/** After the release the last edit's flight is flown to its end for no longer than this (ms), then the whole of it, scored. */
+const PREVIEW_END_MS = 500;
+const liveEvents = (): LiveEvents => new LiveEvents(LIVE_BODIES, (t, which, p, v) => eph.evaluateBodies(t, which, p, v));
+const LIVE_BODIES = BODIES.map((b) => ({ id: b.id, refRadius: b.refRadius, atmosphere: ATMOSPHERE_HEIGHT[b.id] ?? 0 }));
+/** While a line comes in nearly every frame of a drag, its crossings wait for a frame without one, but no longer than this, ms (five times that with the cursor before the burn: those shown are around it, and stay as they are). */
 const CROSSINGS_WAIT_MS = 100;
 /** Since when crossings have been waiting; 0: they are not. */
 let crossingsWait = 0;
-
-function sendPreview(): void {
-  if (dragPreview.timer) clearTimeout(dragPreview.timer);
-  dragPreview.timer = 0;
-  dragPreview.pending = false;
-  const s = store.get();
-  if (dragPreview.burn === null || errorCount(planErrors(s.plan)) > 0) return;
-  dragPreview.sent = performance.now();
-  dragPreview.flying = true;
-  replayClient.requestPreview(s.plan, s.missionId, dragPreview.burn);
-}
 
 /** The flight's last sample at or before t: where a preview from there goes on. */
 function sampleBefore(r: AppState['replay'], t: number): Float64Array | null {
@@ -976,47 +978,93 @@ function previewBurns(base: NonNullable<AppState['replay']>, plan: MissionPlan, 
   return { ...base.result, burns };
 }
 
-function flushPreview(): void {
-  dragPreview.raf = 0;
-  dragPreview.flushed = performance.now();
+/** Draw slices: each is put into the line there is, between the two times it covers. Of an edit's rest only what is past the part of the one drawn. */
+function drawSlices(near: Slices | null, rest: Slices | null): void {
   const base = lastFullReplay; // the flight the preview continues
-  const plan = dragPreview.plan;
-  if (dragPreview.burn === null || !base || !plan) return;
-  const S = REPLAY_SAMPLE_STRIDE;
-  const bs = base.samples;
-  const n = samplesUpTo(bs, dragPreview.from);
-  let len = n * S;
-  for (const x of dragPreview.slices) len += x.length;
-  const samples = new Float64Array(len);
-  samples.set(bs.subarray(0, n * S));
-  let o = n * S;
-  for (const x of dragPreview.slices) {
-    samples.set(x, o);
-    o += x.length;
+  if (dragPreview.burn === null || !base) return;
+  const { line } = dragPreview;
+  if (rest && line) {
+    const from = rest.run === line.run ? rest.from : Math.max(rest.from, line.to);
+    if (from > rest.from) rest = { ...rest, from, samples: rest.samples.map((x) => x.subarray(samplesUpTo(x, from) * REPLAY_SAMPLE_STRIDE)) };
+    if (rest.to > from) splice(base, rest);
   }
-  // Past the newest preview's end, the last drawn line (one edit older; at first the flight as it was grabbed) until this preview gets there.
-  const shown = store.get().replay ?? base;
-  const prev = dragPreview.drawn ?? drawnOf(shown).samples;
-  let out = samples, tail = 0;
-  if (len >= S && !dragPreview.done) {
-    const k = samplesUpTo(prev, samples[len - S]) * S;
-    if (k < prev.length) {
-      out = new Float64Array(len + prev.length - k);
-      out.set(samples);
-      out.set(prev.subarray(k), len);
-      tail = (prev.length - k) / S;
-    }
+  if (near) {
+    splice(base, near);
+    dragPreview.line = { run: near.run, to: near.to };
   }
-  // (Up to the burn it is the flight that was grabbed, in every one of them; past it, what has been drawn of this edit's already.)
-  const { flown } = dragPreview;
-  likeBefore = prev === dragPreview.drawn || prev === bs ? { of: out, before: prev, head: flown?.of === prev ? flown.n : n, tail } : null;
-  dragPreview.flown = { of: out, n: len / S };
-  dragPreview.drawn = out;
-  dragPreview.events = previewEvents(base.result.events, dragPreview.from, dragPreview.live.events, dragPreview.done ? Infinity : dragPreview.t, dragPreview.events ?? drawnOf(shown).events);
-  const view = { ...base, plan, result: { ...previewBurns(base, plan, dragPreview.burn), events: dragPreview.events }, samples: out, evaluation: null, preview: dragPreview.t - plan.epoch };
+  // The line is of the edit whose orbit after the burn it has; an edit's rest alone does not make it that edit's.
+  if (!dragPreview.drawn || !dragPreview.line) return;
+  const { plan } = dragPreview.line.run, end = plan.epoch + plan.duration;
+  const view = { ...base, plan, result: { ...previewBurns(base, plan, dragPreview.burn), events: dragPreview.events ?? [] }, samples: dragPreview.drawn, evaluation: null, preview: Math.min(dragPreview.reached, end) - plan.epoch };
   // The coast with no burns ahead does not depend on them (a flown burn cannot be dragged).
   const { ahead: a, cut } = store.get();
   store.set({ replay: view, ahead: a && { ...a, plan }, cut: cut && { ...cut, plan }, replayStatus: 'running' });
+}
+function splice(base: NonNullable<AppState['replay']>, { run, from, to, done, samples }: Slices): void {
+  const S = REPLAY_SAMPLE_STRIDE, shown = store.get().replay ?? base;
+  const prev = dragPreview.drawn ?? drawnOf(shown).samples;
+  const head = samplesUpTo(prev, from), after = done ? prev.length / S : samplesUpTo(prev, to), tail = prev.length / S - after;
+  let n = 0;
+  for (const x of samples) n += x.length;
+  // Up to where the first change began, every line of this drag is the flight before it.
+  dragPreview.same = prev === base.samples ? head : Math.min(dragPreview.same, head);
+  const { out, has } = dragLines.next(head * S + n + tail * S, dragPreview.same * S);
+  out.set(prev.subarray(has, head * S), has);
+  let o = head * S;
+  for (const x of samples) {
+    out.set(x, o);
+    o += x.length;
+  }
+  out.set(prev.subarray(after * S), o);
+  // (Two in one frame: what neither has changed.)
+  const x = likeBefore?.of === prev && strideHad?.samples !== prev ? likeBefore : null;
+  likeBefore = prev !== dragPreview.drawn && prev !== base.samples ? null
+    : { of: out, before: x?.before ?? prev, head: Math.min(head, x?.head ?? head), tail: Math.min(tail, x?.tail ?? tail), same: dragPreview.same };
+  dragPreview.drawn = out;
+  dragPreview.events = previewEvents(dragPreview.events ?? drawnOf(shown).events, from, run.live.events, done ? Infinity : to);
+  dragPreview.reached = Math.max(dragPreview.reached, done ? Infinity : to);
+}
+
+/** A line this many samples long after the burn may be made anew whole in a frame. */
+const PREVIEW_SHORT = 4000;
+/**
+ * At the start of a frame: draw what has come. What two lines share is taken over only before and after one change, so on a long flight it is either the orbit
+ * after the burn or some of the rest.
+ */
+function flushPreview(now: number): void {
+  const { near, rest: [rest], line, drawn } = dragPreview;
+  const short = !!drawn && !!near && drawn.length / REPLAY_SAMPLE_STRIDE - samplesUpTo(drawn, near.from) < PREVIEW_SHORT;
+  if (rest && line && (short || now - dragPreview.restDrawn >= PREVIEW_REST_MS || (!near && now - dragPreview.nearDrawn > PREVIEW_RESTS_MS))) {
+    dragPreview.rest.shift();
+    dragPreview.restDrawn = now;
+    if (!short || !near) return drawSlices(null, rest);
+    dragPreview.near = null;
+    if (near.done) dragPreview.rest = []; // (it may end long before the edit they are of)
+    return drawSlices(near, near.done ? null : rest);
+  }
+  if (near) {
+    dragPreview.near = null;
+    dragPreview.nearDrawn = now;
+    if (near.done) dragPreview.rest = [];
+    return drawSlices(near, null);
+  }
+  if (dragPreview.ended && !rest) endDragPreview();
+}
+
+/** The drag is over: the full replay of the final plan (scored) replaces the preview. */
+function endDragPreview(): void {
+  if (dragPreview.letGo) clearTimeout(dragPreview.letGo);
+  const { used } = dragPreview;
+  dragPreview.runs.clear();
+  dragLines.clear();
+  dragPoints.clear();
+  Object.assign(dragPreview, { burn: null, used: false, newest: null, line: null, ended: false, near: null, rest: [], drawn: null, events: null, reached: -Infinity, same: 0, letGo: 0 });
+  handleHeld = false;
+  bandDirty = true;
+  replayClient.endPreview();
+  const s = store.get();
+  settling = used && errorCount(planErrors(s.plan)) === 0;
+  if (settling) replayClient.request(s.plan, s.missionId, nowMet(s));
 }
 
 /** A run's own cut is as old as its request: one the page has asked for since, of the same burn, is further on. */
@@ -1030,20 +1078,25 @@ const replayClient = new ReplayClient(eph, {
   onPreview(d) {
     if (dragPreview.burn === null) return;
     if (d.first) {
-      dragPreview.slices = [];
-      dragPreview.flown = null;
-      dragPreview.live.begin(sampleBefore(lastFullReplay, d.from), eventReach());
+      dragPreview.newest = { id: d.id, plan: d.plan, t: d.from, done: false, live: liveEvents() };
+      dragPreview.newest.live.begin(sampleBefore(lastFullReplay, d.from), eventReach());
+      dragPreview.runs.set(d.id, dragPreview.newest);
+      metrics.previewLatencyMs = d.latencyMs;
     }
-    dragPreview.live.add(d.samples, eventSpheres(), d.done && d.t < d.plan.epoch + d.plan.duration - 1e-3);
-    dragPreview.done = d.done;
-    dragPreview.slices.push(d.samples);
-    dragPreview.from = d.from;
-    dragPreview.plan = d.plan;
-    dragPreview.t = d.t;
-    if (d.first) metrics.previewLatencyMs = d.latencyMs;
-    if (!dragPreview.raf && (d.first || d.done || performance.now() - dragPreview.flushed >= PREVIEW_DRAW_MS)) dragPreview.raf = requestAnimationFrame(flushPreview);
-    if (d.done) dragPreview.flying = false;
-    if (dragPreview.pending && (d.done || performance.now() - dragPreview.sent >= PREVIEW_RUN_MS)) sendPreview();
+    const run = dragPreview.runs.get(d.id), newest = dragPreview.newest;
+    if (!run || !newest) return;
+    // (The rest comes of one edit at a time, each newer than the last.)
+    if (!d.first) for (const id of dragPreview.runs.keys()) if (id < d.id) dragPreview.runs.delete(id);
+    run.live.add(d.samples, eventSpheres(), d.done && d.t < d.plan.epoch + d.plan.duration - 1e-3);
+    run.t = d.t;
+    run.done = d.done;
+    const { near, rest } = dragPreview, last = rest[rest.length - 1], had = near?.run === run ? near : last?.run === run ? last : null;
+    const slices: Slices = had && !d.first ? { ...had, to: d.t, done: d.done, samples: [...had.samples, d.samples] } : { run, from: d.from, to: d.t, done: d.done, samples: [d.samples] };
+    if (d.first || had === near && near) dragPreview.near = slices;
+    else if (had) rest[rest.length - 1] = slices;
+    else rest.push(slices);
+    viewDirty = true;
+    if (dragPreview.letGo && newest.done && newest.plan === store.get().plan) dragPreview.ended = true;
   },
   onBand(d) {
     if (lastFullReplay?.plan !== d.plan) return;
@@ -1121,16 +1174,11 @@ function burnDropped(): void {
 function planChanged(): void {
   const s = store.get();
   if (errorCount(planErrors(s.plan)) === 0) {
+    if (dragPreview.letGo) endDragPreview(); // another edit, just after a release
     // A gizmo axis drag: only the flight after the edited burn changes; the worker flies it progressively.
-    if (dragPreview.burn !== null && lastFullReplay) {
+    else if (dragPreview.burn !== null && lastFullReplay) {
       dragPreview.used = true;
-      const age = performance.now() - dragPreview.sent;
-      if (!dragPreview.flying || age >= PREVIEW_RUN_MS) sendPreview();
-      else {
-        // The preview in flight runs on; the newest edit goes when it is done or PREVIEW_RUN_MS old.
-        dragPreview.pending = true;
-        if (!dragPreview.timer) dragPreview.timer = setTimeout(sendPreview, PREVIEW_RUN_MS - age);
-      }
+      replayClient.requestPreview(s.plan, s.missionId, dragPreview.burn);
     } else replayClient.request(s.plan, s.missionId, nowMet(s));
   }
   else store.set({ replayStatus: 'idle' });
@@ -1246,16 +1294,16 @@ coreModule().then(installAscentCore).then(
   (e: unknown) => console.warn('ascent preview: the core did not load:', e instanceof Error ? e.message : e),
 );
 
-/** The samples that a preview's flight (`of`) has in common with the one `before` it, at the start and at the end. */
-let likeBefore: { of: Float64Array; before: Float64Array; head: number; tail: number } | null = null;
+/** The samples that a preview's flight (`of`) has in common with the one `before` it, at the start and at the end; `same`: with all of this drag, at the start. */
+let likeBefore: { of: Float64Array; before: Float64Array; head: number; tail: number; same: number } | null = null;
 /** The flight last taken apart by toStride7 as a whole, and what came of it: the next preview's is the same up to the burn. */
 let strideHad: { samples: Float64Array; out: Float64Array } | null = null;
 function toStride7(samples: Float64Array): Float64Array {
   const m = samples.length / REPLAY_SAMPLE_STRIDE;
-  const out = new Float64Array(m * SAMPLE_STRIDE);
   const x = likeBefore?.of === samples && strideHad?.samples === likeBefore.before ? likeBefore : null;
+  const { out, has } = x ? dragPoints.next(m * SAMPLE_STRIDE, x.same * SAMPLE_STRIDE) : { out: new Float64Array(m * SAMPLE_STRIDE), has: 0 };
   if (x) {
-    out.set(strideHad!.out.subarray(0, x.head * SAMPLE_STRIDE));
+    out.set(strideHad!.out.subarray(has, x.head * SAMPLE_STRIDE), has);
     out.set(strideHad!.out.subarray(strideHad!.out.length - x.tail * SAMPLE_STRIDE), (m - x.tail) * SAMPLE_STRIDE);
     sharing(strideHad!.out, out, x);
   }
@@ -1714,25 +1762,15 @@ const gizmo: ManeuverGizmo = new ManeuverGizmo({
     if (open) startGrab();
     else endGrab();
     if (!open && dragPreview.burn !== null) {
-      // The drag ended: no more preview slices; the full replay of the final plan (scored) replaces the preview.
-      const used = dragPreview.used;
-      dragPreview.burn = null;
-      handleHeld = false;
-      bandDirty = true;
-      dragPreview.used = false;
-      dragPreview.slices = [];
-      dragPreview.drawn = dragPreview.flown = null;
-      dragPreview.events = null;
-      dragPreview.flying = false;
-      dragPreview.pending = false;
-      if (dragPreview.timer) clearTimeout(dragPreview.timer);
-      dragPreview.timer = 0;
-      if (dragPreview.raf) cancelAnimationFrame(dragPreview.raf);
-      dragPreview.raf = 0;
-      replayClient.endPreview();
-      const s = store.get();
-      settling = used && errorCount(planErrors(s.plan)) === 0;
-      if (settling) replayClient.request(s.plan, s.missionId, nowMet(s));
+      // The last edit's flight is drawn to its end first, so that the line goes over into the full replay's without a jump.
+      const { newest, near, rest } = dragPreview;
+      if (!dragPreview.used || errorCount(planErrors(store.get().plan)) > 0 || (newest?.done && newest.plan === store.get().plan && !near && !rest.length)) endDragPreview();
+      else {
+        settling = true;
+        handleHeld = false;
+        dragPreview.ended = !!newest?.done && newest.plan === store.get().plan;
+        dragPreview.letGo = setTimeout(endDragPreview, PREVIEW_END_MS);
+      }
     }
     hideTapPop();
   },
@@ -1744,6 +1782,7 @@ const gizmo: ManeuverGizmo = new ManeuverGizmo({
   },
   setDv: (i, dv) => {
     // Node i flies burn i (nodesOf): its edits are previewed from that burn on.
+    if (dragPreview.letGo) endDragPreview();
     dragPreview.burn = i;
     handleHeld = true;
     bandDirty = true; // hidden while dragging: it is the old plan's
@@ -2603,13 +2642,13 @@ function updateDrawn(): void {
 function periodAt(t: number): number {
   const r = bestEstimate(store.get());
   const st = new Float64Array(6);
-  const bp = new Float64Array(3 * n);
-  const bv = new Float64Array(3 * n);
-  if (!r || !trajectory || !stateAt(trajectory, t, st) || !eph.evaluate(t, bp, bv)) return NaN;
+  const bp = new Float64Array(3);
+  const bv = new Float64Array(3);
+  if (!r || !trajectory || !stateAt(trajectory, t, st)) return NaN;
   const di = bodyIndex(dominantBody(t - r.plan.epoch));
-  if (di < 0) return NaN;
-  const d = Math.hypot(st[0] - bp[3 * di], st[1] - bp[3 * di + 1], st[2] - bp[3 * di + 2]);
-  const v2 = (st[3] - bv[3 * di]) ** 2 + (st[4] - bv[3 * di + 1]) ** 2 + (st[5] - bv[3 * di + 2]) ** 2;
+  if (di < 0 || !eph.evaluateBodies(t, [di], bp, bv)) return NaN;
+  const d = Math.hypot(st[0] - bp[0], st[1] - bp[1], st[2] - bp[2]);
+  const v2 = (st[3] - bv[0]) ** 2 + (st[4] - bv[1]) ** 2 + (st[5] - bv[2]) ** 2;
   const mu = BODIES[di].gm;
   const inv = 2 / d - v2 / mu;
   return inv > 0 ? 2 * Math.PI * Math.sqrt((1 / inv) ** 3 / mu) : NaN;
@@ -3026,7 +3065,7 @@ function resolveLocks(frame: FrameSpec): void {
   if (seen && seen.burns.length !== now.burns.length) for (const l of locks) l.lock = afterEdit(l.lock, seen.points, seen.burns, now.burns);
   lockSeen = now;
   // A preview that has flown the whole flight is current to its end.
-  const fresh = r.preview === null || dragPreview.done ? Infinity : r.preview;
+  const fresh = r.preview === null || dragPreview.reached === Infinity ? Infinity : r.preview;
   const place = placer(frame);
   for (const l of locks) {
     const f = follow(l.lock, now.points, now.burns, fresh);
@@ -3592,6 +3631,7 @@ function tick(now: number): void {
   const cpu0 = performance.now();
   updateTracking(now);
   updateCut(now);
+  flushPreview(now);
   let s = store.get();
 
   // Time.
@@ -3759,7 +3799,7 @@ if (burnGone) cutCrossings();
     if (pathJob) {
       // The new flight's nodes come after its line; until then the old ones stay, unless they were placed in another frame.
       if (crossings.length && crossingFrame !== frame) clearCrossings();
-    } else if (crossingsDirty && started && handleHeld && now - (crossingsWait ||= now) < CROSSINGS_WAIT_MS) viewDirty = true;
+    } else if (crossingsDirty && started && handleHeld && now - (crossingsWait ||= now) < (t < s.plan.epoch + (s.plan.burns[dragPreview.burn ?? 0]?.start ?? 0) ? 5 : 1) * CROSSINGS_WAIT_MS) viewDirty = true;
     else if (crossingsDirty) computeCrossings(sliceEnd(started ? FIRST_SLICE_MS : SLICE_MS));
     else if (crossingWork) stepCrossings(sliceEnd(SLICE_MS));
     if (burnGone && (pathJob || crossingWork)) listCrossings();

@@ -213,17 +213,14 @@ export class LiveEvents {
   }
 }
 
-/** The flight's events up to t. The same ones are asked for all through a drag, of what may be tens of thousands. */
-let cutOff: { base: readonly TrajectoryEvent[]; t: number; events: TrajectoryEvent[] } | null = null;
-function upTo(base: readonly TrajectoryEvent[], t: number): TrajectoryEvent[] {
-  if (cutOff?.base !== base || cutOff.t !== t) cutOff = { base, t, events: base.filter((e) => e.t <= t) };
-  return cutOff.events;
+/** How many of the events (by time) are at or before t. */
+function upTo(events: readonly TrajectoryEvent[], t: number): number {
+  let lo = 0, hi = events.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (events[m].t <= t) lo = m + 1; else hi = m; }
+  return lo;
 }
 
-/**
- * The events to show during a preview: the flight's own up to where the preview goes on from, the ones found on it, and
- * beyond its end the ones of the line still drawn there, an edit older (`tail`; they are drawn faded).
- */
-export function previewEvents(base: readonly TrajectoryEvent[], from: number, live: readonly TrajectoryEvent[], end: number, tail: readonly TrajectoryEvent[]): TrajectoryEvent[] {
-  return upTo(base, from).concat(live, end === Infinity ? [] : tail.filter((e) => e.t > end));
+/** The events to show when the line from `from` to `end` is drawn anew: those `shown` before and after it, and the ones found on it. */
+export function previewEvents(shown: readonly TrajectoryEvent[], from: number, live: readonly TrajectoryEvent[], end: number): TrajectoryEvent[] {
+  return shown.slice(0, upTo(shown, from)).concat(live.slice(upTo(live, from), upTo(live, end)), shown.slice(upTo(shown, end)));
 }

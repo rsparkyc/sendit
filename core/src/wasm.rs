@@ -410,6 +410,8 @@ struct Engine {
     marks: Vec<f64>,
     /// The drag preview in progress (engine_preview_begin / engine_preview_step).
     preview: Option<crate::mission::engine::Preview>,
+    /// The one set aside (engine_preview_swap).
+    parked: Option<crate::mission::engine::Preview>,
     /// The state at the start of that flight, for a burn with no snapshot before it (display only).
     start_snap: Option<crate::mission::engine::Snapshot>,
     /// engine_set_exact: replays and previews fly the burns from this index on without execution errors.
@@ -435,7 +437,7 @@ pub extern "C" fn engine_new() -> u32 {
     let asset = file("checkpoints-1950-2100.bin");
     match crate::data::ephemeris(&w, asset.as_deref(), Some(&d.checkpoint_version)) {
         Ok((eph, fm)) => {
-            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d), result: [0.0; 10], snaps: Vec::new(), snap_starts: Vec::new(), marks: Vec::new(), preview: None, start_snap: None, exact_from: None, tracking: None, rough: None, rel: Vec::new() }));
+            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d), result: [0.0; 10], snaps: Vec::new(), snap_starts: Vec::new(), marks: Vec::new(), preview: None, parked: None, start_snap: None, exact_from: None, tracking: None, rough: None, rel: Vec::new() }));
             0
         }
         Err(m) => {
@@ -638,6 +640,18 @@ pub extern "C" fn engine_preview_step(max_steps: u32) -> u32 {
                 3
             }
         }
+    })
+}
+
+/// Set the drag preview in progress aside and go on with the one set aside before, if any. While a handle is dragged the page
+/// flies the first revolutions of each new edit at once, and the rest of an earlier one in the time between. Each takes exactly
+/// the steps it takes alone (core/tests/resume.rs).
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_preview_swap() {
+    ENGINE.with(|e| {
+        let mut g = e.borrow_mut();
+        let en = g.as_mut().expect("engine_new first");
+        std::mem::swap(&mut en.preview, &mut en.parked);
     })
 }
 

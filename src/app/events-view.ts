@@ -111,8 +111,8 @@ export const isApsis = (x: ListedEvent): boolean => x.role === 'event' && (x.ev.
 export function thinEvents(all: ListedEvent[], max = LIST_MAX): ListedEvent[] {
   if (all.length <= max) return all;
   const kept = (x: ListedEvent) => x.failure || !isApsis(x);
-  const keep = all.filter(kept);
-  const rest = all.filter((x) => !kept(x));
+  const keep: ListedEvent[] = [], rest: ListedEvent[] = [];
+  for (const x of all) (kept(x) ? keep : rest).push(x);
   const room = Math.max(0, max - keep.length);
   const stride = rest.length / Math.max(1, room);
   const thinned = rest.filter((_, i) => Math.floor(i / stride) !== Math.floor((i - 1) / stride));

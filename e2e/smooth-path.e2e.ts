@@ -142,6 +142,15 @@ test('dragging a burn with a long flight after it works out only what the previe
   await page.waitForTimeout(1000);
   const after = await page.evaluate(() => { const s = (window as any).sendit.store.get(), x = s.replay.samples, from = s.plan.epoch + s.plan.burns[0].start; let n = 0; for (let i = 0; i < x.length; i += 8) if (x[i] > from) n++; return n; });
   expect(after).toBeGreaterThan(10_000);
+  // The values the burn is given, and those whose orbit after it is drawn: the first is what the hand does, the second what the eye sees. (Redrawing
+  // the line as more of the same one comes in is no new value.)
+  await page.evaluate(() => {
+    const w = (window as any).sendit, given = new Set<unknown>(), drawn = new Set<unknown>(), before = w.store.get().plan;
+    (window as any).values = () => ({ given: given.size, drawn: [...drawn].filter((x) => given.has(x)).length });
+    w.store.subscribe((s: any) => { if (s.plan !== before) given.add(s.plan); });
+    const set = w.scene.setPlanned;
+    w.scene.setPlanned = function (...a: unknown[]) { drawn.add(w.store.get().replay?.plan); return set.apply(this, a); };
+  });
   // Bodies looked up in the ephemeris, and vertices sent to the graphics card, for each line that is made.
   await page.evaluate(() => {
     const w = (window as any).sendit, ask = w.eph.evaluate, some = w.eph.evaluateBodies, sent = w.lines.sent(), flown = w.replayStats.previewSamples;
@@ -163,8 +172,13 @@ test('dragging a burn with a long flight after it works out only what the previe
   }
   await expect.poll(() => page.evaluate(() => (window as any).made.lines)).toBeGreaterThan(8);
   const made = await page.evaluate(() => ({ ...(window as any).made }));
+  const values = await page.evaluate(() => (window as any).values());
   await page.mouse.up();
+  console.log(`Drag: ${values.given} values given, the orbit of ${values.drawn} of them drawn`);
   console.log(`Drag: ${made.lines} lines, each with ${after} samples after the burn; ${made.flown} samples flown; for each of these ${(made.placed / made.flown).toFixed(1)} bodies looked up, ${(made.sent / made.flown).toFixed(1)} vertices sent`);
+  // The orbit after the burn follows the handle: nearly every value is drawn, not one per restart of a long preview (one in eight, #379).
+  expect(values.given).toBeGreaterThan(8);
+  expect(values.drawn).toBeGreaterThan(0.6 * values.given);
   // (Each sample flown is looked at for the line, the crossings and the events; what is not flown anew costs next to nothing. All of it worked out for every line was 36 bodies.)
   expect(made.placed).toBeLessThan(10 * made.flown);
   expect(made.sent).toBeLessThan(5 * made.flown);
