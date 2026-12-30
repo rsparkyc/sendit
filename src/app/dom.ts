@@ -159,9 +159,9 @@ export function setSummary(panel: HTMLElement, text: string): void {
   setText(summaryOf(panel), text);
 }
 
-/** The one button (window.css `ui-btn`); `cls`: `primary`, `small`, `icon`. */
-export function button(text: string, onClick: () => void, cls = ''): HTMLButtonElement {
-  const b = el('button', { className: `ui-btn ${cls}`, textContent: text, type: 'button' });
+/** The one button (window.css `ui-btn`); `cls`: `primary`, `small`, `icon`; `props`: its title, aria-label and so on. */
+export function button(text: string, onClick: ((e: MouseEvent) => void) | null, cls = '', props: Partial<Omit<HTMLButtonElement, 'dataset'>> = {}): HTMLButtonElement {
+  const b = el('button', { className: `ui-btn ${cls}`.trim(), textContent: text, type: 'button', ...props });
   b.onclick = onClick;
   return b;
 }

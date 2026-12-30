@@ -5,7 +5,7 @@
  * geometry; each group a fold that says on its line what is set. Display
  * settings persist (view-settings.ts).
  */
-import { checkbox, checkRow, el, groupParent, section, setText, setValue } from './dom';
+import { button, checkbox, checkRow, el, groupParent, section, setText, setValue } from './dom';
 import { DurationField } from './duration-field';
 import { keptFold } from './folds';
 import { foldNote } from './planner-widgets';
@@ -221,12 +221,11 @@ export class ViewOptions {
       this.pathGroups.push({ fold: f, rows });
       return f;
     });
-    const reset = el('button', { type: 'button', className: 'btn small path-reset', textContent: 'All to Auto', title: 'Clear every orbit-line override' });
-    reset.onclick = () => {
+    const reset = button('All to Auto', () => {
       for (const k of Object.keys(modes)) delete modes[k];
       commit();
       this.syncPaths();
-    };
+    }, 'small path-reset', { title: 'Clear every orbit-line override' });
     this.pathFold = keptFold('map-orbits', 'Orbit lines', false, animate, ...groups, reset);
     this.pathFold.classList.add('path-lines');
     this.syncPaths();

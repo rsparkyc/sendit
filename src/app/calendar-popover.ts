@@ -5,7 +5,7 @@
  * Keys in the days: arrows by a day and a week, Home / End the ends of the week, Page Up / Down by a month (with Shift
  * a year), Enter or Space takes the day.
  */
-import { el } from './dom';
+import { button, el } from './dom';
 import { closePopover, showPopover } from './popover';
 import { daysInMonth } from './time-parts';
 
@@ -42,12 +42,7 @@ export function openCalendar(o: CalendarOptions): void {
   let shut: (refocus: boolean) => void = () => {};
 
   let at: Day = { year: clampYear(o.date.year), month: o.date.month, day: o.date.day };
-  const btn = (text: string, label: string, f: () => void) => {
-    const b = el('button', { className: 'ui-btn icon', type: 'button', textContent: text, title: label });
-    b.setAttribute('aria-label', label);
-    b.onclick = f;
-    return b;
-  };
+  const btn = (text: string, label: string, f: () => void) => button(text, f, 'icon', { title: label, ariaLabel: label });
   const month = el('select', { className: 'ui-input', ariaLabel: 'Month' }, ...MONTHS.map((m, k) => el('option', { value: String(k + 1), textContent: m })));
   const year = el('input', { className: 'ui-input', type: 'text', inputMode: 'numeric', ariaLabel: 'Year', maxLength: 4, autocomplete: 'off', title: 'Type a year, or Arrow Up / Down (Shift: ten years)' });
   const grid = el('div', { className: 'ui-cal-days' });

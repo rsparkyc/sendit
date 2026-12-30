@@ -8,7 +8,7 @@
  * goes back to the button that opened it.
  */
 import { buildStamp } from './build-info';
-import { el, modalBehavior } from './dom';
+import { button, el, modalBehavior } from './dom';
 import { BINDINGS, BINDING_NOTES, GROUP_TITLE, type BindingGroup } from './shortcuts';
 
 type Rows = readonly [string, string][];
@@ -132,8 +132,7 @@ export class KeysDialog {
 
   constructor(private readonly fallbackFocus: () => HTMLElement | null) {
     const title = el('h2', { id: 'keys-title', textContent: 'Help and shortcuts' });
-    const close = el('button', { className: 'btn keys-close', type: 'button', textContent: 'Close' });
-    close.onclick = () => this.root.close();
+    const close = button('Close', () => this.root.close(), 'keys-close');
     this.root.setAttribute('aria-labelledby', 'keys-title');
     this.body.setAttribute('aria-label', 'Help text');
     this.root.append(el('header', { className: 'keys-head' }, title, close), this.body, el('footer', { className: 'keys-foot' }, buildStamp()));

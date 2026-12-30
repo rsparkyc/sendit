@@ -26,6 +26,7 @@ export function coreFailed(message: string): void {
   detail.textContent = message;
   const reload = document.createElement('button');
   reload.type = 'button';
+  reload.className = 'ui-btn';
   reload.textContent = 'Reload';
   reload.addEventListener('click', () => location.reload());
   el.append(text, detail, reload);

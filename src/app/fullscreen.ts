@@ -5,7 +5,7 @@
  * hidden there, and a one-time dismissible hint suggests Add to Home Screen instead (the web app manifest
  * and apple-mobile-web-app-capable make the installed app open without browser UI).
  */
-import { el } from './dom';
+import { button, el } from './dom';
 
 // ---------------------------------------------------------------------------
 // Detection (pure: unit-tested in fullscreen.test.ts)
@@ -93,7 +93,7 @@ const ICON_EXIT = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="
 /** The topbar button, or null where the API is missing (iPhone). Kept in step with `fullscreenchange`. */
 export function createFullscreenButton(doc: Document = document): HTMLButtonElement | null {
   if (!fullscreenSupported(doc)) return null;
-  const b = el('button', { className: 'btn tb-btn tb-fullscreen', type: 'button' }) as HTMLButtonElement;
+  const b = button('', () => { void toggleFullscreen(doc); }, 'tb-btn tb-fullscreen');
   b.id = 'fullscreen-toggle';
   const sync = (): void => {
     const on = isFullscreen(doc);
@@ -103,7 +103,6 @@ export function createFullscreenButton(doc: Document = document): HTMLButtonElem
     b.title = on ? 'Exit full screen (F or Esc)' : 'Full screen (F)';
     doc.documentElement.classList.toggle('is-fullscreen', on);
   };
-  b.onclick = () => { void toggleFullscreen(doc); };
   doc.addEventListener('fullscreenchange', sync);
   doc.addEventListener('webkitfullscreenchange', sync);
   sync();
@@ -132,7 +131,7 @@ function readSeen(): string | null {
 export function maybeShowInstallHint(root: HTMLElement, below?: HTMLElement, p: PlatformInfo = platformInfo(), doc: Document = document): HTMLElement | null {
   if (!shouldShowInstallHint(p, fullscreenSupported(doc), readSeen())) return null;
   try { localStorage.setItem(HINT_KEY, '1'); } catch { /* ignore */ }
-  const close = el('button', { className: 'btn a2hs-close', type: 'button', textContent: '×', ariaLabel: 'Dismiss' });
+  const close = button('×', () => remove(), 'a2hs-close', { ariaLabel: 'Dismiss' });
   const hint = el('div', { className: 'a2hs-hint', role: 'note' },
     el('span', { textContent: 'For full screen, tap Share, then Add to Home Screen.' }), close);
   hint.id = 'a2hs-hint';
@@ -140,7 +139,6 @@ export function maybeShowInstallHint(root: HTMLElement, below?: HTMLElement, p: 
   const ro = below && typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null;
   const outside = (e: Event): void => { if (!hint.contains(e.target as Node)) remove(); };
   const remove = (): void => { hint.remove(); ro?.disconnect(); doc.removeEventListener('pointerdown', outside, true); };
-  close.onclick = remove;
   doc.addEventListener('pointerdown', outside, true);
   root.append(hint);
   place();

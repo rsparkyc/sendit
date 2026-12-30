@@ -35,7 +35,7 @@ import { PLOT_HELP, PLOT_KEY, PorkchopPlot, type Landing, type PlotDot, type Pre
 import { freeLine, snapToFree } from './free-flyby';
 import { snapStep, type PlotLimits, type PlotPoint, type PlotView } from './plot-zoom';
 import type { PlotPicture } from './porkchop-view';
-import { el, esc } from './dom';
+import { button, el, esc } from './dom';
 import { ChainMap, PassView } from './chain-views';
 import { leftForCapture, remedyButton, type Remedy } from './chain-remedy';
 import { arrivalOrbit, captureAt, captureFault, defaultCapture, orbitText, shapeOf, type CaptureOrbit, type CaptureShape } from './capture-orbit';
@@ -157,9 +157,7 @@ function unsnapped(t: number[], { at, by }: { at: number; by: number }): number[
   return t.map((x, i) => (i >= at && (set < 0 || i < set) ? x - by : x));
 }
 function btn(text: string, onClick: () => void, cls = '', title = ''): HTMLButtonElement {
-  const b = el('button', { className: `ui-btn ${cls}`, textContent: text, type: 'button', title: title || text, ariaLabel: title || text });
-  b.onclick = onClick;
-  return b;
+  return button(text, onClick, cls, { title: title || text, ariaLabel: title || text });
 }
 
 interface Cover { ta: number; tb: number; release: () => void }
