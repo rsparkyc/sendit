@@ -124,13 +124,14 @@ test('at the planned time of a pass the planned ship is at the body, and in the 
   const ship = page.locator('.label.planned-ship .text');
   await expect(ship).toHaveText(/^Planned ship · yours is [\d,]+ km (ahead|away), 9 h early at Venus$/);
   await expect(page.locator('.label .text', { hasText: /^Venus pass now: .* · 9 h early, leaves/ })).toBeVisible();
-  const off = await page.evaluate(() => {
+  // (Polled: the ship is placed by the next frame drawn.)
+  const off = () => page.evaluate(() => {
     const w = (window as any).sendit, s = w.store.get(), n = w.bodies.length, v = w.bodies.indexOf('venus'), p = new Float64Array(3 * n), q = new Float64Array(3 * n);
     w.eph.evaluate(s.t, p, q);
     const x = w.profileMap.ship.state;
     return Math.hypot(x[0] - p[3 * v], x[1] - p[3 * v + 1], x[2] - p[3 * v + 2]) - Math.hypot(...w.pairs()[0].planned.at);
   });
-  expect(Math.abs(off)).toBeLessThan(5e3); // (at its closest point, to 5 km of some 19,000)
+  await expect.poll(async () => Math.abs(await off())).toBeLessThan(5e3); // (at its closest point, to 5 km of some 19,000)
 
   // In the Sun's frame Venus is on its planned shadow, and the expected one is where it was 9 h before.
   await expect(page.locator('.label.body-shadow')).toHaveCount(0);
@@ -140,8 +141,8 @@ test('at the planned time of a pass the planned ship is at the body, and in the 
   const spot = (key: string) => page.locator(`.label${key}`).evaluate((e) => { const m = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec((e as HTMLElement).style.transform)!; return [Number(m[1]), Number(m[2])]; });
   const venus = await page.evaluate(() => (window as any).sendit.bodies.indexOf('venus'));
   const apart = async (key: string) => { const [a, b] = [await spot(key), await spot(`[data-key="${venus}"]`)]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
-  expect(await apart('.body-shadow.planned')).toBeLessThan(1);
-  expect(await apart('.body-shadow.expected')).toBeGreaterThan(60);
+  await expect.poll(() => apart('.body-shadow.planned')).toBeLessThan(1);
+  await expect.poll(() => apart('.body-shadow.expected')).toBeGreaterThan(60);
 
   // From far off the two are one mark that says the same.
   await page.evaluate(() => (window as any).sendit.camera.setDistance(4e11, true));
