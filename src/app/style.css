@@ -125,7 +125,8 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .ed { padding: 0; }
 .ed.collapsed .sec-body { display: none; }
 .ed .sec-body { padding: 0 12px 10px; display: grid; gap: 6px; }
-.frow { display: grid; grid-template-columns: 82px minmax(0, 1fr); align-items: center; gap: 6px; }
+/* (Its control begins where the box of a stepper row does: window.css .ui-step, whose gap is 2 px.) */
+.frow { display: grid; grid-template-columns: calc(var(--label-w, 86px) - 4px) minmax(0, 1fr); align-items: center; gap: 6px; }
 .frow > span { color: var(--muted); font-size: 12px; }
 .fctl { display: flex; align-items: center; gap: 3px; min-width: 0; }
 .fctl > input { flex: 1; width: 100%; }
@@ -473,6 +474,9 @@ html.touch .ascent-detail summary { min-height: 44px; display: flex; align-items
 .chart .cur { stroke: var(--burn); stroke-width: 1.5; stroke-dasharray: 3 2; }
 .chart .curpt { fill: var(--burn); stroke: #000; stroke-width: 1; }
 .chart-read { font: 11px var(--mono); color: var(--fg); min-height: 1.4em; }
+/* One label column for all of the Launch window. */
+.start { --label-w: 65px; --step-w: 38px; }
+.time { --label-w: 48px; } /* (one row) */
 .launch-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .launch-box > .ascent-summary { position: sticky; top: 0; z-index: 3; background: var(--panel-solid); padding: 4px 6px; margin: 0 -6px 4px; border-bottom: 1px solid var(--line); }
 .launch-box > .ascent-summary.fail { background: #2a0f12; }

@@ -84,6 +84,9 @@
 .ui-btn.icon:hover { color: var(--text); background: var(--surface-2); }
 .ui-btn:focus-visible, .ui-input:focus-visible, .ui-seg > button:focus-visible, .ui-fold > summary:focus-visible { outline: 2px solid var(--text); outline-offset: 0; }
 .ui-input { width: 100%; min-width: 0; min-height: var(--ctl-h); padding: 3px 6px; font: var(--fs-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background-color: var(--field); border: 1px solid var(--edge); border-radius: var(--radius); color-scheme: dark; }
+.ui-input:disabled { opacity: 0.4; cursor: default; }
+/* (A field out of reach is not dimmed: its box goes, and the value stays.) */
+.ui-step[inert] .ui-input:disabled { opacity: 1; }
 /* A part folded away: its title, and in a few words what is in it. */
 .ui-fold { border-top: 1px solid var(--edge); }
 .ui-fold > summary { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--ctl-h); font-size: var(--fs-text); color: var(--text); cursor: pointer; list-style: none; border-radius: var(--radius); }
@@ -134,7 +137,7 @@
 select { appearance: none; -webkit-appearance: none; text-overflow: ellipsis; cursor: pointer; background-repeat: no-repeat; background-position: right 7px center; background-size: 8px 5px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M.7.7 4 4 7.3.7' fill='none' stroke='%23a2a6ad' stroke-width='1.4'/%3E%3C/svg%3E"); }
 select:not([multiple]):not([size]) { padding-right: 20px; }
-select:disabled { opacity: 0.5; cursor: default; }
+select:disabled { opacity: 0.4; cursor: default; }
 select[aria-expanded="true"] { outline: 2px solid var(--edge-strong); outline-offset: 0; }
 .ui-list { position: fixed; inset: auto; margin: 0; padding: 3px; box-sizing: border-box; width: max-content; max-width: min(440px, calc(100vw - 8px)); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; pointer-events: auto; -webkit-user-select: none; user-select: none; text-align: left; text-shadow: none; letter-spacing: normal; text-transform: none;
   font: var(--fs-text)/1.35 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: rgb(var(--win-rgb)); border: 1px solid var(--edge-strong); border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45); }
@@ -176,7 +179,7 @@ html.touch .ui-check-row { min-height: 44px; }
 /* A stepper row (tuner.ts): label, value, − step +. The label is dragged sideways; 0 and ± show on hover and focus, in a place of their own. */
 .ui-step { display: flex; align-items: center; gap: 2px; min-height: 24px; border-radius: var(--radius); }
 .ui-step:hover, .ui-step:focus-within, .ui-step.dragging { background: var(--surface-1); }
-.ui-step-label { flex: 0 0 76px; align-self: stretch; display: flex; align-items: center; gap: 6px; padding-left: 4px; font-size: var(--fs-text); color: var(--text-2); white-space: nowrap; cursor: ew-resize; touch-action: none; -webkit-user-select: none; user-select: none; border-radius: var(--radius); }
+.ui-step-label { flex: 0 0 var(--label-w, 86px); align-self: stretch; display: flex; align-items: center; gap: 6px; padding-left: 4px; font-size: var(--fs-text); color: var(--text-2); white-space: nowrap; cursor: ew-resize; touch-action: none; -webkit-user-select: none; user-select: none; border-radius: var(--radius); }
 .ui-step-label:hover, .ui-step.dragging > .ui-step-label { color: var(--text); background: var(--surface-2); }
 .ui-step-label:not(:has(> .ui-step-mark)) { padding-left: 0; }
 .ui-step-mark { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mark); }
@@ -184,19 +187,25 @@ html.touch .ui-check-row { min-height: 44px; }
 .ui-step:hover > .ui-step-quiet, .ui-step:focus-within > .ui-step-quiet { opacity: 1; }
 .ui-step .ui-btn.icon { min-width: 22px; min-height: 22px; font-size: var(--fs-text); }
 .ui-step .ui-input { flex: 1; min-height: 22px; padding-block: 1px; text-align: right; }
-.ui-step-amount { flex: none; width: 46px; text-align: center; font-size: var(--fs-small); color: var(--text-2); white-space: nowrap; }
+/* (As wide whatever it says, so that − stays.) */
+.ui-step-amount { flex: none; width: var(--step-w, 42px); display: flex; justify-content: center; font-size: var(--fs-small); color: var(--text-2); white-space: nowrap; }
 .ui-step .ui-step-btn { font-size: 15px; line-height: 1; color: var(--text); background: var(--surface-2); border-color: var(--edge); }
 .ui-step .ui-step-btn:hover { background: var(--surface-3); }
 /* Out of reach (its time has passed): just the value. */
 .ui-step[inert] > :is(.ui-step-quiet, .ui-step-btn, .ui-step-amount) { display: none; }
 .ui-step[inert] > .ui-input { background: none; border-color: transparent; }
+/* Rows under each other, whatever kinds they are: their labels are one column, as wide as the group says (--label-w; style.css .frow
+   follows it), and their − and + stand under each other: beside a time with a calendar, the others leave room for one. */
+.ui-rows:has(> .ui-step > .ui-time-cal:not([hidden])) > .ui-step:not(:has(> .ui-time-cal:not([hidden]))) { padding-right: 24px; }
+/* 0 and ± show over the empty side of their box, which begins where the others do. */
+.ui-step-quiet { position: relative; z-index: 1; margin-right: -46px; }
 /* A point in time (time-field.ts): a stepper row whose value has its clock's name after it, and a calendar at the end. */
 :is(.ui-time, .ui-number) { position: relative; }
-:is(.ui-time, .ui-number) > .ui-step-label { flex-basis: 48px; }
-:is(.ui-time, .ui-number) > .ui-step-amount { width: 42px; }
-/* Made narrow, the value goes before the size of its step (which the buttons still say). */
+/* Made narrow, the value goes before the size of its step (which the buttons still say): in every row of the group. */
 :is(.start, .time) > .sec-body { container-type: inline-size; }
-@container (max-width: 325px) { .ui-time:not([data-precision="day"], .ui-duration) > .ui-step-amount { display: none; } }
+@container (max-width: 325px) { .time .ui-time > .ui-step-amount { display: none; } }
+@container (max-width: 343px) { .start .ui-rows > .ui-step > .ui-step-amount { display: none; } }
+@container (max-width: 361px) { .nodes .ui-rows:has(> .ui-step > .ui-time-cal:not([hidden])) > .ui-step > .ui-step-amount { display: none; } }
 .ui-time-box { flex: 1; min-width: 0; min-height: 22px; display: flex; align-items: center; background: var(--field); border: 1px solid var(--edge); border-radius: var(--radius); }
 .ui-time-box:focus-within { border-color: var(--edge-strong); }
 .ui-time-box:has([aria-invalid="true"]) { border-color: var(--bad); }
@@ -216,18 +225,12 @@ button.ui-time-clock:focus-visible { outline: 2px solid var(--text); }
 :is(.ui-time-said, .ui-number-said):empty { display: none; }
 /* A length of time (duration-field.ts): the same row, without a clock and a calendar. */
 .ui-duration .ui-input { padding-inline: 4px; }
-/* Its value stands under those of the rows around it (style.css .frow: 82 px and a gap of 6). */
-.ui-duration > .ui-step-label { flex-basis: 86px; }
 .ui-duration[hidden] { display: none; }
 /* A number with its unit (number-field.ts): the same row; or, compact, its box alone. */
-.ui-number > .ui-step-label { flex-basis: 86px; }
-.ui-number > .ui-step-amount { width: auto; min-width: 42px; }
 .ui-unit { flex: none; padding: 0 5px 0 1px; font: var(--fs-small) system-ui, sans-serif; color: var(--text-2); }
 .ui-unit.tight { padding-left: 0; }
 .ui-number .ui-input { padding-inline: 4px 1px; }
 .ui-number .ui-input:last-child { padding-right: 5px; }
-/* (− and + stand under those of the time above, which has a calendar after them.) */
-:is(.launch-box, .orbit-box) > .ui-number { padding-right: 24px; }
 /* (What it says is as wide as the row or the form it stands in, which is placed for it.) */
 .ui-number.compact { position: static; flex: 1; min-width: 0; min-height: 0; background: none; }
 .pl-field > .ui-number .ui-time-box { min-height: var(--ctl-h); }
@@ -235,8 +238,7 @@ button.ui-time-clock:focus-visible { outline: 2px solid var(--text); }
 /* A popover (popover.ts), in the page's top layer. */
 .ui-pop { position: fixed; inset: auto; margin: 0; padding: var(--sp-2) var(--sp-3); box-sizing: border-box; color: var(--text); background: rgb(var(--win-rgb)); border: 1px solid var(--edge-strong); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45); font: var(--fs-text) system-ui, sans-serif; overflow: visible; }
 /* The flight's length (flight-end.ts): its jumps are right under it, so what it says goes above. */
-.flight-length { width: 316px; }
-.flight-length > .ui-duration > .ui-step-label { flex-basis: 52px; }
+.flight-length { --label-w: 52px; width: 316px; }
 .flight-length > .dur-row { display: flex; gap: 4px; margin-top: 4px; padding-left: 54px; }
 /* These stand at the bottom of their window. */
 .pl-refine .ui-number-said { top: auto; bottom: calc(100% + 2px); }

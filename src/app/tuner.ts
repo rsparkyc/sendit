@@ -98,6 +98,7 @@ export abstract class Stepper {
   protected readonly inc: HTMLButtonElement;
   private readonly name: string;
   private readonly amount = el('span', { className: 'ui-step-amount' });
+  private stepSaid = '';
   private readonly labelText: HTMLElement;
   /** The value as last set. */
   protected shown = '';
@@ -131,10 +132,11 @@ export abstract class Stepper {
   /** Take what was typed; false when it is not a value. */
   protected abstract take(text: string): boolean;
 
-  /** Say how much a step is. */
+  /** Say how much a step is. In the row a long one goes without its unit, which is in the box: the place for it stays as wide. */
   protected sayStep(text: string): void {
-    if (this.amount.textContent === text) return;
-    this.amount.textContent = text;
+    if (this.stepSaid === text) return;
+    this.stepSaid = text;
+    this.amount.textContent = text.replace(/^(\d{4,}) .*/, '$1');
     this.dec.setAttribute('aria-label', `${this.name}: −${text}`);
     this.inc.setAttribute('aria-label', `${this.name}: +${text}`);
   }

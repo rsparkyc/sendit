@@ -326,8 +326,8 @@ export class StartPanel {
   readonly root: HTMLElement;
   private readonly kind = el('select', { title: 'How the flight starts' });
   private readonly lockNote = el('div', { className: 'hint lock-note' });
-  private readonly launchBox = el('div', { className: 'launch-box' });
-  private readonly orbitBox = el('div', { className: 'orbit-box' });
+  private readonly launchBox = el('div', { className: 'launch-box ui-rows' });
+  private readonly orbitBox = el('div', { className: 'orbit-box ui-rows' });
   // Launch.
   private readonly site = el('select', { title: 'Launch site' });
   /** What the chosen site costs or buys in this mission: its reference solution and its limits. */
@@ -752,7 +752,7 @@ export class NodesPanel {
   readonly root: HTMLElement;
   private readonly list = el('div', { className: 'node-list' });
   private listShown = false;
-  private readonly detail = el('div', { className: 'node-detail' });
+  private readonly detail = el('div', { className: 'node-detail ui-rows' });
   private readonly planErr = el('div', { className: 'error' });
   // Detail controls.
   private readonly steps = new StepChoice(DV_LEVELS.map(dvText) as [string, string, string]);
@@ -778,7 +778,7 @@ export class NodesPanel {
   /** The ground speed and orbit after a burn over the ground: always in view, since such a burn is tuned by them. */
   private readonly groundBox = el('div', { className: 'ground-box' });
   private readonly nodeErr = el('div', { className: 'error' });
-  private readonly sepDetail = el('div', { className: 'sep-detail' });
+  private readonly sepDetail = el('div', { className: 'sep-detail ui-rows' });
   private readonly sepField: TimeField;
   private readonly sepErr = el('div', { className: 'error' });
   private readonly addSepBtn: HTMLButtonElement;

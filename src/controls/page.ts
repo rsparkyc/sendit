@@ -166,12 +166,12 @@ function together(): HTMLElement[] {
   const az = number({ label: 'Azimuth', name: 'Azimuth, degrees', buttons: 'Azimuth', unit: '°', digits: [1, 2], step: 0, wraps: true }, 90);
   const alt = number({ label: 'Parking alt', name: 'Parking altitude, km', buttons: 'Parking altitude', unit: 'km', digits: [0, 3], step: 0, limits: () => [100, 2000] }, 185);
   const len = duration({ label: 'Length', name: 'Flight length, with the others', precision: 'minute', part: 'day', ...mostLength }, 12.5 * DAY);
-  const box = el('div', { className: 'launch-box' }, row('Site', site), t.f.root, az.f.root, alt.f.root, len.f.root);
+  const box = el('div', { className: 'launch-box ui-rows' }, row('Site', site), t.f.root, az.f.root, alt.f.root, len.f.root);
   const holds = el('div', { className: 'cx-holds cx-rows' }, t.holds, az.holds, alt.holds, len.holds);
   return [item({
-    name: 'Rows in a window', code: 'window.css .ui-step, style.css .frow',
+    name: 'Rows in a window', code: '.ui-rows around them, --label-w on it · window.css .ui-step, style.css .frow',
     use: 'One value to a row: label, box, −, the step, +. The buttons line up from row to row.',
-    notes: ['Click a part or a digit in the box: that is the step.', 'Arrow keys, the wheel and a sideways drag of the label step it. Shift: ten at a time.', 'Or type a value. Enter takes it, Escape takes it back.', 'In .launch-box and .orbit-box a number leaves room at its end for a time’s calendar. A length does not yet.'],
+    notes: ['Click a part or a digit in the box: that is the step.', 'Arrow keys, the wheel and a sideways drag of the label step it. Shift: ten at a time.', 'Or type a value. Enter takes it, Escape takes it back.', '.ui-rows: boxes, − and + are under each other, also where one row is a time with its calendar. --label-w is the width of the labels.'],
     lines: [{ body: section('Rows', 'start', box), holds }],
   })];
 }

@@ -53,7 +53,7 @@
 .sep-offer.empty { color: var(--sep); border-color: var(--sep); }
 
 /* The selected burn or separation. */
-.node-detail, .sep-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding-top: var(--sp-1); border-top: 1px solid var(--edge); }
+.node-detail, .sep-detail { --label-w: 74px; --step-w: 38px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding-top: var(--sp-1); border-top: 1px solid var(--edge); }
 .burn-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 24px; }
 .burn-head > .ui-input { flex: 1; min-height: 22px; padding-block: 1px; }
 .burn-head-title { flex: 1; padding-left: 4px; color: var(--text-2); }
@@ -92,5 +92,4 @@
   .node-list { grid-template-columns: 18px auto auto minmax(0, 1fr) auto auto auto 16px; column-gap: 3px; }
   .nact-btn.ui-btn.icon { min-width: 16px; }
   .sep-row .nname { visibility: hidden; } /* (a letter of it at best; the row's tooltip says what is dropped) */
-  .ui-step-label { flex-basis: 72px; }
 }
