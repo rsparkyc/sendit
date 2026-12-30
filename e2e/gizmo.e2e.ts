@@ -678,6 +678,8 @@ test.describe('maneuver gizmo, a slow time drag close up', () => {
       if (k % 10) continue;
       const grip = (await page.getByTestId('gizmo-time').boundingBox())!;
       expect(Math.hypot(grip.x + grip.width / 2 - g.x - k * line.x, grip.y + grip.height / 2 - g.y - k * line.y), `after ${k} px: from the pointer to the grip`).toBeLessThan(8);
+      // Its marker waits with the line: gone until the flight of the new time is there, it would blink all through a drag.
+      await expect(page.locator('.label[data-key="node:0"]'), `after ${k} px: the burn's marker is on the map`).toHaveCount(1, { timeout: 1 });
       const now = (await node0(page)).t;
       expect(now, `after ${k} px: the burn is later`).toBeGreaterThan(t);
       t = now;

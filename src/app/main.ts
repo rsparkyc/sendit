@@ -2920,11 +2920,11 @@ const nodeGeom = new Map<number, { pos: Float64Array; axes: Float64Array }>();
  * each (changing) replay instead, it would move with the burn while the replays lag the drag.
  */
 let pinnedNode: { i: number; pos: Float64Array; axes: Float64Array } | null = null;
-/** Whether two plans have the same nodes at the same times (a delta-v edit; a node's time is start + duration / 2, so allow rounding): node markers of one fit the other. */
-function sameNodeTimes(a: MissionPlan, b: MissionPlan): boolean {
+/** Whether two plans have the same nodes at the same times (a delta-v edit; a node's time is start + duration / 2, so allow rounding; `but`: whatever the time of this one): node markers of one fit the other. */
+function sameNodeTimes(a: MissionPlan, b: MissionPlan, but = -1): boolean {
   if (a === b) return true;
   const na = nodesOf(a), nb = nodesOf(b);
-  return na.length === nb.length && na.every((x, i) => Math.abs(x.node.t - nb[i].node.t) < 1e-3 && x.stage === nb[i].stage);
+  return na.length === nb.length && na.every((x, i) => (i === but || Math.abs(x.node.t - nb[i].node.t) < 1e-3) && x.stage === nb[i].stage);
 }
 const gzAxes: ScreenAxis[] = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
 const gzP = new Float64Array(3);
@@ -3494,7 +3494,8 @@ function rebuildMarkers(frame: FrameSpec): void {
   burnEnds = [];
   nodeGeom.clear();
   // Also while a delta-v drag's replays lag the plan (same nodes, same times): the node and its gizmo stay on the line.
-  if (sameNodeTimes(r.plan, s.plan)) {
+  // A burn whose time is dragged: its marks are a frame behind with the line, rather than gone until the preview of the new time is there.
+  if (sameNodeTimes(r.plan, s.plan) || (dragPreview.burn !== null && sameNodeTimes(r.plan, s.plan, dragPreview.burn))) {
     const tourBurns = stopOfBurn(s.tour), tourMark = markOf(s.tour);
     nodesOf(r.plan).forEach((x, i) => {
       const pin = pinnedNode?.i === i ? pinnedNode : null;
