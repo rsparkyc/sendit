@@ -922,8 +922,8 @@ const dragPreview = {
   burn: null as number | null, used: false,
   /** The newest edit there are slices of, and those by id whose rest may still come. */
   newest: null as PreviewRun | null, runs: new Map<number, PreviewRun>(),
-  /** The edit whose orbit after the burn is drawn, and how far (absolute s) it is of that edit without a gap. */
-  line: null as { run: PreviewRun; to: number } | null,
+  /** The edit whose orbit after the burn is drawn, and from where to where (absolute s) it is of that edit without a gap. */
+  line: null as { run: PreviewRun; from: number; to: number } | null,
   /** Not drawn yet: the newest edit's first slices, and what has come of the rest since `restDrawn`. */
   near: null as Slices | null, rest: [] as Slices[], nearDrawn: 0, restDrawn: 0,
   /** The samples and events last drawn, and how far some edit of this drag is flown (absolute s). */
@@ -989,8 +989,11 @@ function drawSlices(near: Slices | null, rest: Slices | null): void {
     if (rest.to > from) splice(base, rest);
   }
   if (near) {
+    // Dragged in time a burn may go on from later than the one drawn did: up to there the flight is the one before the drag again.
+    const S = REPLAY_SAMPLE_STRIDE, was = dragPreview.line?.from ?? Infinity;
+    if (was < near.from) splice(base, { run: { live: base.result }, from: was, to: near.from, done: false, samples: [base.samples.subarray(samplesUpTo(base.samples, was) * S, samplesUpTo(base.samples, near.from) * S)] });
     splice(base, near);
-    dragPreview.line = { run: near.run, to: near.to };
+    dragPreview.line = { run: near.run, from: near.from, to: near.to };
   }
   // The line is of the edit whose orbit after the burn it has; an edit's rest alone does not make it that edit's.
   if (!dragPreview.drawn || !dragPreview.line) return;
@@ -1000,7 +1003,7 @@ function drawSlices(near: Slices | null, rest: Slices | null): void {
   const { ahead: a, cut } = store.get();
   store.set({ replay: view, ahead: a && { ...a, plan }, cut: cut && { ...cut, plan }, replayStatus: 'running' });
 }
-function splice(base: NonNullable<AppState['replay']>, { run, from, to, done, samples }: Slices): void {
+function splice(base: NonNullable<AppState['replay']>, { run, from, to, done, samples }: Omit<Slices, 'run'> & { run: { live: { events: readonly TrajectoryEvent[] } } }): void {
   const S = REPLAY_SAMPLE_STRIDE, shown = store.get().replay ?? base;
   const prev = dragPreview.drawn ?? drawnOf(shown).samples;
   const head = samplesUpTo(prev, from), after = done ? prev.length / S : samplesUpTo(prev, to), tail = prev.length / S - after;
@@ -1068,14 +1071,33 @@ function flushPreview(now: number): void {
   if (dragPreview.ended && !rest) endDragPreview();
 }
 
+/** A handle of burn i's gizmo is being dragged: its edits are previewed from that burn on. */
+function previewFrom(i: number): void {
+  if (dragPreview.letGo && dragPreview.burn === i) {
+    // Grabbed again at once: the same drag goes on.
+    clearTimeout(dragPreview.letGo);
+    dragPreview.letGo = 0;
+    dragPreview.ended = settling = false;
+  } else if (dragPreview.letGo) endDragPreview();
+  dragPreview.burn = i;
+  handleHeld = true;
+  bandDirty = true; // hidden while dragging: it is the old plan's
+}
+
+/** Nothing of this drag is drawn yet, or no more: it starts from the last full flight. */
+function forgetDrawn(): void {
+  dragPreview.runs.clear();
+  dragLines.clear();
+  dragPoints.clear();
+  Object.assign(dragPreview, { newest: null, line: null, ended: false, near: null, rest: [], drawn: null, events: null, reached: -Infinity, same: 0 });
+}
+
 /** The drag is over: the full replay of the final plan (scored) replaces the preview. */
 function endDragPreview(): void {
   if (dragPreview.letGo) clearTimeout(dragPreview.letGo);
   const { used } = dragPreview;
-  dragPreview.runs.clear();
-  dragLines.clear();
-  dragPoints.clear();
-  Object.assign(dragPreview, { burn: null, used: false, newest: null, line: null, ended: false, near: null, rest: [], drawn: null, events: null, reached: -Infinity, same: 0, letGo: 0 });
+  forgetDrawn();
+  Object.assign(dragPreview, { burn: null, used: false, letGo: 0 });
   handleHeld = false;
   bandDirty = true;
   replayClient.endPreview();
@@ -1136,7 +1158,10 @@ const replayClient = new ReplayClient(eph, {
       return;
     }
     const view: ReplayView = { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: d.preview, tracking: d.tracking };
-    if (d.preview === null) lastFullReplay = view;
+    if (d.preview === null) {
+      lastFullReplay = view;
+      forgetDrawn(); // (the previews of a drag go on from this one now)
+    }
     if (d.preview === null && d.plan === store.get().plan && settling) setTimeout(() => { settling = false; }, SETTLE_MS);
     // After any other edit (#321), and a release whose last edits no preview had flown yet (#254): the line of the edit before goes on past the first look.
     const joined = d.preview !== null && shown ? joinShown(view, shown, store.get().ahead) : null;
@@ -1799,10 +1824,7 @@ const gizmo: ManeuverGizmo = new ManeuverGizmo({
   },
   setDv: (i, dv) => {
     // Node i flies burn i (nodesOf): its edits are previewed from that burn on.
-    if (dragPreview.letGo) endDragPreview();
-    dragPreview.burn = i;
-    handleHeld = true;
-    bandDirty = true; // hidden while dragging: it is the old plan's
+    previewFrom(i);
     editor.setDv(i, [dv[0], dv[1], dv[2]], 'gizmo');
   },
   timeAt(x, y, drag) {
@@ -1811,6 +1833,7 @@ const gizmo: ManeuverGizmo = new ManeuverGizmo({
   },
   pathAt: (t, zoomed) => trajectoryScreenAt(t, !zoomed, true),
   setTime(i, t) {
+    previewFrom(i);
     editor.updateNode(i, { t }, 'gizmo');
     return store.get().selectedNode ?? i;
   },

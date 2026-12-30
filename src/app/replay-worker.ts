@@ -98,6 +98,8 @@ const COAST_POINTS = 4400;
 const BAND_STEPS = 160_000;
 /** Integration time (ms) for the newest edit of a drag before anything else, and per slice of the rest: a newer one waits no longer than that. */
 const NEAR_MS = 1.5, FAR_MS = 4;
+/** A burn dragged to a later time has a coast before it, from where the last full flight ignited: no more than this (ms) is flown at once. */
+const COAST_MS = 25;
 /** A flight after the burn that takes less than this (ms) is flown whole for every edit. */
 const WHOLE_MS = 12;
 /** While the handle moves, the rest of a long flight starts over no more often than this (ms): each time the page has all of it to draw. */
@@ -159,6 +161,16 @@ const yieldFast = () => new Promise<void>((r) => { yieldQueue.push(r); yieldChan
 let arrived: (() => void) | null = null;
 const arrival = (ms: number) => new Promise<void>((r) => { arrived = r; setTimeout(r, ms); });
 
+function joinSamples(parts: readonly Float64Array[]): Float64Array {
+  const out = new Float64Array(parts.reduce((n, x) => n + x.length, 0));
+  let o = 0;
+  for (const x of parts) {
+    out.set(x, o);
+    o += x.length;
+  }
+  return out;
+}
+
 /** A drag preview being flown: `t`: how far it has come (absolute s). */
 interface PreviewRun { job: PreviewJob; from: number; t: number }
 
@@ -181,17 +193,25 @@ async function runPreview(first: PreviewJob): Promise<void> {
   let restBegan = -Infinity;
   /** What the last flight took, ms; Infinity: more than WHOLE_MS. */
   let wholeMs = 0;
-  /** Fly the active one on for about `ms`, and post it. True at its end. */
-  const fly = (engine: CoreEngine, run: PreviewRun, ms: number, start: boolean): boolean => {
-    const a = performance.now();
-    const steps = Math.max(4, Math.min(5000, Math.round(previewPace * ms))), r = engine.previewStep(steps);
-    if (!r) return true;
-    const took = performance.now() - a;
-    if (!r.done) previewPace = Math.max(1, Math.min(2 * previewPace, steps / Math.max(took, 0.1)));
-    const from = run.t;
-    run.t = r.t;
-    post({ type: 'preview', id: run.job.id, from, samples: r.samples, t: r.t, first: start, done: r.done, ms: took }, [r.samples.buffer]);
-    return r.done;
+  /** Fly the active one on for about `ms`, or as long past time `after` (absolute s; for no more than COAST_MS in all), and post it. True at its end. */
+  const fly = (engine: CoreEngine, run: PreviewRun, ms: number, after?: number): boolean => {
+    const a = performance.now(), from = run.t, parts: Float64Array[] = [];
+    let done: boolean;
+    for (let past = after === undefined; ; ) {
+      const b = performance.now(), steps = Math.max(4, Math.min(5000, Math.round(previewPace * ms))), r = engine.previewStep(steps);
+      if (!r) return true;
+      const now = performance.now();
+      if (!r.done) previewPace = Math.max(1, Math.min(2 * previewPace, steps / Math.max(now - b, 0.1)));
+      run.t = r.t;
+      done = r.done;
+      parts.push(r.samples);
+      if (done || past || now - a > COAST_MS) break;
+      past = r.t >= after!;
+      if (past && parts.length === 1) break; // (the burn is in the first one, with what comes after it)
+    }
+    const samples = parts.length === 1 ? parts[0] : joinSamples(parts);
+    post({ type: 'preview', id: run.job.id, from, samples, t: run.t, first: after !== undefined, done, ms: performance.now() - a }, [samples.buffer]);
+    return done;
   };
   try {
     for (;;) {
@@ -221,8 +241,8 @@ async function runPreview(first: PreviewJob): Promise<void> {
         active = near = { job, from, t: from };
         // A flight that takes no longer than that is flown whole.
         const began = performance.now();
-        let done = fly(engine, near, NEAR_MS, true);
-        while (!done && wholeMs < WHOLE_MS && performance.now() - began < WHOLE_MS) done = fly(engine, near, NEAR_MS, false);
+        let done = fly(engine, near, NEAR_MS, job.plan.epoch + b.start + b.duration);
+        while (!done && wholeMs < WHOLE_MS && performance.now() - began < WHOLE_MS) done = fly(engine, near, NEAR_MS);
         if (done) {
           wholeMs = performance.now() - began;
           near = far = null; // (whole: nothing older is wanted)
@@ -247,7 +267,7 @@ async function runPreview(first: PreviewJob): Promise<void> {
         const engine = ready_ as CoreEngine;
         if (active !== run) engine.previewSwap();
         active = run;
-        if (fly(engine, run, FAR_MS, false)) {
+        if (fly(engine, run, FAR_MS)) {
           if (run === near) near = active = null;
           far = null;
         }
