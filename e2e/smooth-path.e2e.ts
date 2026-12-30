@@ -215,6 +215,8 @@ test('the orbit after a dragged burn follows the handle, however long the flight
     await expect(handle).toBeVisible({ timeout: 2000 });
   }).toPass({ timeout: 60_000 });
   await page.waitForTimeout(1000);
+  // Without the graphics, which are slow in software: with fewer frames than previews any way of flying these would do.
+  await page.evaluate(() => { (window as any).sendit.scene.renderer.render = () => {}; });
   // The values the burn is given, and those whose orbit after it is drawn: the first is what the hand does, the second what the eye sees. (Redrawing
   // the line as more of the same one comes in is no new value.)
   await page.evaluate(() => {
