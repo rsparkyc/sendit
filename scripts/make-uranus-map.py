@@ -2,7 +2,7 @@
 
 Usage: python3 -I scripts/make-uranus-map.py fetch|make <download-dir>     # writes <download-dir>/opal/uranus.png
 
-Source: Outer Planet Atmospheres Legacy (OPAL), Uranus, Cycle 22, first rotation (November 8, 2014), WFC3/UVIS
+Source: Outer Planet Atmospheres Legacy (OPAL), Uranus, Cycle 22, second rotation (November 9, 2014), WFC3/UVIS
 global maps, 721 x 361 at 2 pixels per degree, already corrected for limb darkening (F845M is not). CC BY 4.0 (stated
 in each FITS header and at https://archive.stsci.edu/hlsp/opal); credit NASA, ESA, A.A. Simon, M.H. Wong, DOI
 10.17909/T9G593. Of the yearly maps this one shows the most: Hubble then looked from 28 deg north, so it reaches
@@ -15,20 +15,22 @@ in 2014 to 2017, within 0.3 deg in 2023 to 2026, when the readme counts longitud
 
 Color: F658N, F547M and F467M as red, green and blue, in reflectance (I/F) with one common scale, so the hue is the
 measured one; brightness is then multiplied by a power (NEAR_IR) of F845M, near infrared, over its mean, where bands
-and clouds stand out. Contrast about the mean is then raised (CONTRAST). South of what Hubble could see the map goes over smoothly to
+and clouds stand out. Compact spots in
+F658N that F845M does not show (cosmic ray hits, or unexplained) are replaced by the mean of their latitude.
+Contrast about the mean is then raised (CONTRAST). South of what Hubble could see the map goes over smoothly to
 one flat color, the mean of the southernmost good latitudes. Nothing is drawn in.
 """
 import os, sys, urllib.request
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 URL = 'https://archive.stsci.edu/hlsps/opal/cycle22/uranus/'
-NAME = 'hlsp_opal_hst_wfc3-uvis_uranus-2014a_{}_v1_globalmap.fits'
+NAME = 'hlsp_opal_hst_wfc3-uvis_uranus-2014b_{}_v1_globalmap.fits'
 # I/F per map unit, from the product's readme.
 SCALE = {'f658n': 0.00127, 'f547m': 0.00260, 'f467m': 0.00325, 'f845m': 0.00047}
 NEAR_IR = 0.3  # exponent of F845M in the brightness
-CONTRAST = 2.0
+CONTRAST = 1.6
 FADE = (-22.0, -8.0)  # planetocentric latitude: flat color below the first, Hubble's map above the second
 BRIGHT = 0.62  # reflectance (I/F, after the common scale) the mean green is put at
 W, H = 1024, 512
@@ -72,6 +74,10 @@ def main():
         a = read(f'{d}/{NAME.format(f)}') * s
         at = lambda i, j: a[i][:, j]
         band[f] = (at(r0, c0) * (1 - fc) + at(r0, c0 + 1) * fc) * (1 - fr) + (at(r0 + 1, c0) * (1 - fc) + at(r0 + 1, c0 + 1) * fc) * fr
+    over = lambda f: band[f] / np.maximum(np.median(band[f], axis=1, keepdims=True), 1e-6)
+    spot = (over('f658n') > 1.03) & (over('f845m') < 1.02)
+    spot = np.asarray(Image.fromarray(np.uint8(spot * 255)).filter(ImageFilter.MaxFilter(9))) > 0
+    band['f658n'] = np.where(spot & (lat[:, None] > FADE[1]), np.median(band['f658n'], axis=1, keepdims=True), band['f658n'])
     good = (lat > FADE[1])[:, None] * np.cos(np.radians(lat))[:, None] * np.ones((H, W))
     mean = lambda x: (x * good).sum() / good.sum()
     rgb = np.stack([band['f658n'], band['f547m'], band['f467m']], -1)

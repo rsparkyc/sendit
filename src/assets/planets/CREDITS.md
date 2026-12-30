@@ -31,10 +31,11 @@ limb and the edge of the frame. Contrast is raised 1.4 times. The mean gray is t
 (NASA NSSDC fact sheet). Shadows and lit slopes are those of January 1986. Ground that was never imaged in
 light has one flat tone; nothing was painted, mirrored or synthesized.
 
-**Processing, Uranus** (`scripts/make-uranus-map.py`). The measured reflectances in F658N, F547M and F467M are
-the red, green and blue of the map, on one scale; brightness is multiplied by F845M (near infrared) over its
-mean to the power 0.3, where bands and clouds stand out; contrast about the mean is then doubled, so the bands
-are stronger than the eye would see them. The latitudes Hubble could not see go over smoothly to one flat
+**Processing, Uranus** (`scripts/make-uranus-map.py`). The measured reflectances in F658N, F547M and
+F467M are the red, green and blue of the map, on one scale; brightness is multiplied by F845M (near
+infrared) over its mean to the power 0.3, where bands and clouds stand out; small spots in F658N alone
+(cosmic ray hits) are removed, and contrast about the mean is then raised 1.6 times, so the bands are
+stronger than the eye would see them. The latitudes Hubble could not see go over smoothly to one flat
 color.
 
 **Longitude conventions.** The source convention is taken from each product's ISIS label
@@ -74,7 +75,7 @@ at 0 deg east. The renderer places longitude 0 on the IAU prime meridian (src/ap
 | Sun | Solar System Scope, 2k_sun.jpg, 2048 x 1024: https://www.solarsystemscope.com/textures/download/2k_sun.jpg (page: https://www.solarsystemscope.com/textures/) | Solar System Scope (INOVE) | CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) | longitude arbitrary (the photosphere has no fixed features) | partly artistic photosphere texture; one 1024 x 512 tier, put on the Sun's unlit material in place of its flat color once the page is idle |
 | Venus | Solar System Scope, 2k_venus_atmosphere.jpg, 2048 x 1024: https://www.solarsystemscope.com/textures/download/2k_venus_atmosphere.jpg | Solar System Scope (INOVE) | CC BY 4.0 | longitude arbitrary (cloud tops, which rotate in about 4 days, not with the surface) | partly artistic cloud-top texture, not the radar surface |
 | Saturn | Solar System Scope, 2k_saturn.jpg, 2048 x 1024: https://www.solarsystemscope.com/textures/download/2k_saturn.jpg | Solar System Scope (INOVE), based on NASA/JPL/Space Science Institute Cassini imagery | CC BY 4.0 | longitude arbitrary (banded) | belts and zones only |
-| Uranus | Made here from the Hubble OPAL global maps of November 8, 2014 (Cycle 22, first rotation; F658N, F547M, F467M, F845M), 721 x 361: https://archive.stsci.edu/hlsps/opal/cycle22/uranus/ (page: https://archive.stsci.edu/hlsp/opal, DOI https://doi.org/10.17909/T9G593) | NASA, ESA, A.A. Simon, M.H. Wong (OPAL program); changes by `scripts/make-uranus-map.py` | CC BY 4.0 (stated at https://archive.stsci.edu/hlsp/opal and in each file) | 0-360, east-positive (checked with SPICE), planetographic latitude converted to planetocentric, IAU north up | three visible-light filters as red, green and blue, brightness modulated by the near-infrared one, contrast doubled; 63% covered, south of about 15 deg S one flat color; the clouds are those of that day; 1024 high tier |
+| Uranus | Made here from the Hubble OPAL global maps of November 9, 2014 (Cycle 22, second rotation; F658N, F547M, F467M, F845M), 721 x 361: https://archive.stsci.edu/hlsps/opal/cycle22/uranus/ (page: https://archive.stsci.edu/hlsp/opal, DOI https://doi.org/10.17909/T9G593) | NASA, ESA, A.A. Simon, M.H. Wong (OPAL program); changes by `scripts/make-uranus-map.py` | CC BY 4.0 (stated at https://archive.stsci.edu/hlsp/opal and in each file) | 0-360, east-positive (checked with SPICE), planetographic latitude converted to planetocentric, IAU north up | three visible-light filters as red, green and blue, brightness modulated by the near-infrared one, contrast raised 1.6 times; 63% covered, south of about 15 deg S one flat color; the clouds are those of that day; 1024 high tier |
 | Neptune | Solar System Scope, 2k_neptune.jpg, 2048 x 1024: https://www.solarsystemscope.com/textures/download/2k_neptune.jpg | Solar System Scope (INOVE) | CC BY 4.0 | longitude arbitrary | partly artistic; storm positions are not those of the simulated date |
 
 The `planetarymaps.usgs.gov/mosaic/...` URLs redirect to the USGS Astrogeology bucket
