@@ -19,6 +19,15 @@ describe('label layout', () => {
     expect(sep.hidden && pe.hidden).toBe(true);
   });
 
+  it('the planned ship stands beside a cluster: neither in it nor leading it', () => {
+    const [ship, a, b] = layoutLabels([mk('ship', 200, 200, 900, { alone: true }), mk('a', 202, 200, 300), mk('b', 203, 201, 200)], base);
+    expect([ship.clusterSize, ship.clusteredInto, ship.text]).toEqual([0, null, 'SHIP']);
+    expect([a.clusterSize, a.clusteredInto]).toEqual([1, null]);
+    expect(b.clusteredInto).toBe('a');
+    const under = layoutLabels([mk('ship', 200, 200, 10, { alone: true }), mk('a', 202, 200, 300)], base);
+    expect(under.map((p) => p.clusteredInto)).toEqual([null, null]);
+  });
+
   it('an expanded cluster fans its members out with leader lines back to their true points', () => {
     const out = layoutLabels([mk('burn', 400, 300, 700), mk('sep', 403, 302, 680)], { ...base, expanded: 'burn' });
     const sep = out[1];

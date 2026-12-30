@@ -364,6 +364,14 @@ html.touch .fctl .btn.small { min-width: 44px; flex: 1 0 44px; }
 /* A pass as planned (profile-map.ts): a ring, for where the craft is not going to be. */
 .label.marker.planned-pass .dot { width: 9px; height: 9px; left: -4.5px; top: -4.5px; background: none !important; border: 1.5px solid #e3dccb; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); box-sizing: border-box; }
 .label.marker.planned-pass .text { color: #e3dccb; }
+.label.marker.planned-pass.here .dot, .label.marker.planned-ship .dot { background: rgba(227, 220, 203, 0.45) !important; }
+.label.marker.planned-ship .dot { width: 9px; height: 9px; left: -4.5px; top: -4.5px; border: 1px solid #e3dccb; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); box-sizing: border-box; }
+.label.marker.planned-ship .text { color: #e3dccb; }
+.label.marker.body-shadow .dot { pointer-events: none; box-sizing: border-box; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--mc) 70%, white); background: color-mix(in srgb, var(--mc) 25%, transparent) !important; }
+.label.marker.body-shadow .text { color: color-mix(in srgb, var(--mc) 45%, white); }
+.label.marker.body-shadow.planned .text { color: #e3dccb; }
+.label.marker.body-shadow.planned .dot { border: 2px dashed #e3dccb; background: none !important; }
+.label.marker.body-shadow.both .dot { outline: 1px dashed #e3dccb; outline-offset: 2px; }
 .label.marker.lagrange .dot { border-radius: 0; width: 7px; height: 7px; left: -3.5px; top: -3.5px; transform: rotate(45deg); background: none !important; border: 1.5px solid #ffb070; box-sizing: border-box; }
 .label.marker.lagrange .text { color: #ffcf9e; }
 .label.marker.site .dot {border-radius: 1px; width: 7px; height: 7px; left: -3.5px; top: -3.5px; }

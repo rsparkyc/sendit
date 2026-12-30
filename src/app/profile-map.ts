@@ -3,18 +3,23 @@
  * line from there to where the flight is now expected to pass.
  *
  * A PASS IS SEEN FROM ITS BODY. In a frame that goes with the body, each point is placed at its own time, as the flight's line
- * is, so being late does not look like missing. In any other frame the body has moved on between the two passes, by its
- * whole orbital speed; there the planned pass is put beside the body as it is at the expected pass.
+ * is, so being late does not look like missing. In the frame of what the body goes around too: there the body has moved on between
+ * the two passes, and that is what is to be seen, with a shadow of it at either (body-shadows.ts). In a frame further out it has
+ * moved with everything around it; there the planned pass is put beside the body as it is at the expected pass.
+ *
+ * THE PLANNED SHIP is what shows being late: where the flight as planned is at the time cursor, in the frame at that same time, with
+ * a line from it to the ship. With the cursor at a planned pass it is at the body, and the ship still short of it.
  */
 import * as THREE from 'three';
-import { computeFrame, newFrameState, toFrame, type FrameSpec } from './frames';
+import { computeFrame, newFrameState, toFrame, type FrameSpec, type FrameState } from './frames';
+import { parentFrame } from './body-shadows';
 import { MAP } from './palette';
 import { anchorSegments, type AnchoredSegment, type FrameContext, type FramePath, type SlicedJob } from './paths';
 import type { PassPair } from './profile-view';
 import type { SceneLayer } from './scene';
 import { smoothTrajectoryJob } from './smooth-path';
 import type { AppState } from './store';
-import { SAMPLE_STRIDE, trajectoryFrom } from './trajectory';
+import { SAMPLE_STRIDE, endTime, startTime, stateAt, trajectoryFrom, type Trajectory } from './trajectory';
 import { REPLAY_SAMPLE_STRIDE } from './mission-layer';
 
 /** Longest a frame spends on the line, ms. */
@@ -25,7 +30,7 @@ const SMOOTH_POINTS = 5000;
 export interface PassMark { i: number; at: Float64Array; now: Float64Array | null }
 
 /** Where a pass's closest points are in a frame, the planned one and the one expected (header); null without the bodies' places. */
-export function placePass(ctx: FrameContext, frame: FrameSpec, body: number, p: PassPair): Omit<PassMark, 'i'> | null {
+export function placePass(ctx: FrameContext, frame: FrameSpec, body: number, p: PassPair, parents: readonly (number | null)[]): Omit<PassMark, 'i'> | null {
   const pos = new Float64Array(3 * ctx.count), vel = new Float64Array(3 * ctx.count), fs = newFrameState();
   const put = (at: readonly number[], t: number): Float64Array | null => {
     if (!ctx.evaluate(t, pos, vel)) return null;
@@ -34,9 +39,16 @@ export function placePass(ctx: FrameContext, frame: FrameSpec, body: number, p: 
     toFrame(fs, x, 0, q, 0);
     return q;
   };
-  const withBody = 'center' in frame && frame.center === body;
-  const at = put(p.planned.at, withBody || !p.now ? p.planned.t : p.now.t);
+  const ownTime = ('center' in frame && frame.center === body) || parentFrame(frame, body, parents);
+  const at = put(p.planned.at, ownTime || !p.now ? p.planned.t : p.now.t);
   return at && { at, now: p.now && put(p.now.at, p.now.t) };
+}
+
+/** A flight's samples as `stateAt` reads them (a cubic with the velocities: right also close to a body). */
+export function plannedTrajectory(samples: Float64Array): Trajectory {
+  const n = samples.length / REPLAY_SAMPLE_STRIDE, seven = new Float64Array(n * SAMPLE_STRIDE);
+  for (let i = 0; i < n; i++) seven.set(samples.subarray(i * REPLAY_SAMPLE_STRIDE, i * REPLAY_SAMPLE_STRIDE + SAMPLE_STRIDE), i * SAMPLE_STRIDE);
+  return trajectoryFrom(seven);
 }
 
 export class ProfileMap implements SceneLayer {
@@ -44,6 +56,11 @@ export class ProfileMap implements SceneLayer {
   marks: PassMark[] = [];
   private readonly line = new THREE.LineBasicMaterial({ color: MAP.profile, transparent: true, opacity: 0.5, depthWrite: false });
   private readonly tie = new THREE.LineBasicMaterial({ color: MAP.profile, transparent: true, opacity: 0.28, depthWrite: false });
+  private readonly gapLine = new THREE.LineBasicMaterial({ color: MAP.profile, transparent: true, opacity: 0.6, depthWrite: false });
+  private readonly gap = new Gap(this.group, this.gapLine);
+  private flight: { of: NonNullable<AppState['planned']>; path: Trajectory } | null = null;
+  /** The planned ship's state (ICRF) and its place in the frame, as last asked for (shipAt). */
+  readonly ship = { state: new Float64Array(6), at: new Float64Array(3) };
   private path: Pieces = new Pieces(this.group, this.line);
   private ties: Pieces = new Pieces(this.group, this.tie);
   private key: readonly unknown[] = [];
@@ -56,11 +73,27 @@ export class ProfileMap implements SceneLayer {
   /** Time spent on it, ms, and points in the line (window.sendit). */
   readonly stats = { ms: 0, points: 0, frames: 0 };
 
-  constructor(private readonly unit: number) {
+  /** `parents`: what each body goes around, by number. */
+  constructor(private readonly unit: number, private readonly parents: () => readonly (number | null)[]) {
     this.group.renderOrder = -2; // under every line of the flight
   }
 
   setResolution(): void {}
+
+  private flown(planned: NonNullable<AppState['planned']>): Trajectory {
+    if (this.flight?.of !== planned) this.flight = { of: planned, path: plannedTrajectory(planned.samples) };
+    return this.flight.path;
+  }
+
+  /** Place the planned ship at t in the frame `fs` (which is at t too); false when the planned flight has not begun, or is over. Before every render: `line`. */
+  shipAt(planned: AppState['planned'], t: number, fs: FrameState): boolean {
+    if (!planned || !stateAt(this.flown(planned), t, this.ship.state)) return false;
+    toFrame(fs, this.ship.state, 0, this.ship.at, 0);
+    return true;
+  }
+
+  /** The line from the planned ship to the one flying, at `to` in the frame; null: none. */
+  lineTo(to: ArrayLike<number> | null): void { this.gap.set(this.ship.at, to); }
 
   /** Still at work: it wants another frame. */
   get pending(): boolean { return this.job !== null; }
@@ -79,15 +112,13 @@ export class ProfileMap implements SceneLayer {
       if (this.key[1] !== frame || this.key[0] !== planned) this.path.set([]);
       this.key = key;
       this.lacks = false;
-      const x = planned.samples, n = x.length / REPLAY_SAMPLE_STRIDE, seven = new Float64Array(n * SAMPLE_STRIDE);
-      for (let i = 0; i < n; i++) seven.set(x.subarray(i * REPLAY_SAMPLE_STRIDE, i * REPLAY_SAMPLE_STRIDE + SAMPLE_STRIDE), i * SAMPLE_STRIDE);
-      const from = x[0], to = x[(n - 1) * REPLAY_SAMPLE_STRIDE], seeds = [from, ...pairs.map((p) => p.planned.t), to];
-      this.job = n > 1 ? { job: smoothTrajectoryJob(ctx, frame, trajectoryFrom(seven), { seeds, budget: SMOOTH_POINTS }), from, to } : null;
+      const path = this.flown(planned), from = startTime(path), to = endTime(path), seeds = [from, ...pairs.map((p) => p.planned.t), to];
+      this.job = path.n > 1 ? { job: smoothTrajectoryJob(ctx, frame, path, { seeds, budget: SMOOTH_POINTS }), from, to } : null;
     }
     const markKey = [...key, pairs];
     if (!same(this.markKey, markKey) || (this.lacksMark && this.coverage !== coverage)) {
       this.markKey = markKey;
-      this.marks = pairs.flatMap((p, i) => { const m = placePass(ctx, frame, bodyIndex(p.planned.body), p); return m ? [{ i, ...m }] : []; });
+      this.marks = pairs.flatMap((p, i) => { const m = placePass(ctx, frame, bodyIndex(p.planned.body), p, this.parents()); return m ? [{ i, ...m }] : []; });
       this.lacksMark = this.marks.length < pairs.length || this.marks.some((m) => pairs[m.i].now && !m.now);
       this.ties.set(this.marks.flatMap((m) => (m.now && !pairs[m.i].off?.onPlan ? anchorSegments(Float64Array.of(...m.at, ...m.now), this.unit) : [])));
     }
@@ -116,6 +147,29 @@ export class ProfileMap implements SceneLayer {
   place(cam: Float64Array): void {
     this.path.place(cam, this.unit);
     this.ties.place(cam, this.unit);
+    this.gap.place(cam, this.unit);
+  }
+}
+
+/** One straight line whose ends move with every frame: written relative to the camera, so it is as sharp at either end. */
+class Gap {
+  private readonly ends = new Float64Array(6);
+  private readonly at = new THREE.BufferAttribute(new Float32Array(6), 3).setUsage(THREE.DynamicDrawUsage);
+  private readonly line: THREE.Line;
+  constructor(group: THREE.Group, material: THREE.LineBasicMaterial) {
+    this.line = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', this.at), material);
+    this.line.frustumCulled = this.line.visible = false;
+    this.line.renderOrder = -1;
+    group.add(this.line);
+  }
+  set(from: ArrayLike<number>, to: ArrayLike<number> | null): void {
+    this.line.visible = to !== null;
+    if (to) for (let k = 0; k < 3; k++) { this.ends[k] = from[k]; this.ends[3 + k] = to[k]; }
+  }
+  place(cam: Float64Array, unit: number): void {
+    if (!this.line.visible) return;
+    for (let k = 0; k < 6; k++) this.at.array[k] = (this.ends[k] - cam[k % 3]) / unit;
+    this.at.needsUpdate = true;
   }
 }
 
