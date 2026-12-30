@@ -115,7 +115,7 @@ test.describe('desktop', () => {
     expect(await dv()).toBeCloseTo(-600, 6);
     // The burst is grouped by interaction (the pointer stays on the button), not by wall-clock time: a pause
     // longer than the 1.5 s idle window in the middle (what a loaded machine produces) still gives one step.
-    await page.locator('.node-detail').getByRole('button', { name: 'Coarse' }).click();
+    await page.locator('.node-detail').getByRole('button', { name: '10', exact: true }).click();
     for (let k = 0; k < 5; k++) {
       if (k === 2) await page.waitForTimeout(2000);
       await pro.getByRole('button', { name: 'Prograde: +10 m/s', exact: true }).click();
