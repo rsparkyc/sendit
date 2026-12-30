@@ -101,16 +101,16 @@ test('− and + take the chosen step; Shift and Alt go over it; a burst on one b
   expect((await dv(page))[0]).toBeCloseTo(612.1, 9);
   expect(await undos(page)).toBe(n0 + 1);
   // One choice for the three delta-vs, said in each; a time's step is the part picked in it.
-  await size(page, 'Coarse');
+  await size(page, '10');
   await expect(page.locator('.node-detail .ui-step-amount')).toHaveText(['1 min', '10 m/s', '10 m/s', '10 m/s']);
-  await expect(page.locator('.node-detail .ui-seg [aria-pressed="true"]')).toHaveText('Coarse');
+  await expect(page.locator('.node-detail .ui-seg [aria-pressed="true"]')).toHaveText('10');
   await expect(minus).toHaveAccessibleName('Prograde: −10 m/s');
   await minus.click();
   expect((await dv(page))[0]).toBeCloseTo(602.1, 9);
   const t0 = await time(page);
   await t.locator('.ui-step-btn.inc').click();
   expect(await time(page)).toBeCloseTo(t0 + 60, 6);
-  await size(page, 'Fine');
+  await size(page, '0.1');
   await t.locator('.ui-step-btn.dec').click();
   expect(await time(page)).toBeCloseTo(t0, 6);
   await minus.click();
@@ -128,6 +128,57 @@ test('− and + take the chosen step; Shift and Alt go over it; a burst on one b
   await page.keyboard.press('w');
   await page.keyboard.press('Shift+W');
   expect((await dv(page))[0]).toBeCloseTo(v2 + 11, 9);
+});
+
+test('steps of 0.01 and 0.001 m/s: buttons, keys, wheel and drag, with the other digits kept', async ({ page }) => {
+  await open(page, [[4000, 600]]);
+  const radial = row(page, 'Radial out'), field = radial.locator('input'), plus = radial.locator('.ui-step-btn.inc');
+  await field.fill('-11.6803');
+  await field.press('Enter');
+  await size(page, '0.01');
+  await expect(radial.locator('.ui-step-amount')).toHaveText('0.01 m/s');
+  const n0 = await undos(page);
+  await plus.click();
+  await expect(field).toHaveValue('-11.6703');
+  await plus.click({ modifiers: ['Alt'] }); // one size finer
+  await expect(field).toHaveValue('-11.6693');
+  await plus.click({ modifiers: ['Shift'] }); // one size coarser
+  await expect(field).toHaveValue('-11.5693');
+  expect((await dv(page))[2]).toBeCloseTo(-11.5693, 8);
+  expect(await undos(page), 'one burst, one undo step').toBe(n0 + 1);
+  // The smallest: Alt has no finer one.
+  await size(page, '0.001');
+  await field.click();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect(field).toHaveValue('-11.5673');
+  await page.mouse.wheel(0, 100);
+  await expect(field).toHaveValue('-11.5683');
+  const b = (await radial.locator('.ui-step-label').boundingBox())!;
+  await page.mouse.move(b.x + 20, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 20 + 36, b.y + b.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(field).toHaveValue('-11.5653');
+  expect((await dv(page))[2]).toBeCloseTo(-11.5653, 8);
+  // Steps finer than the burn is flown say so; the coarse ones do not.
+  const button = (n: string) => page.locator('.node-detail .ui-seg').getByRole('button', { name: n, exact: true });
+  await expect(button('0.001')).toHaveAttribute('title', /projection.*±/);
+  await expect(button('10')).toHaveAttribute('title', 'Steps of 10 m/s');
+  // The time's − and + are above those of the delta-vs, and the longest size fits between them, also in a wider system font.
+  const amounts = page.locator('.node-detail .ui-step-amount');
+  for (const font of ['', '14px monospace']) {
+    await amounts.evaluateAll((es, f) => es.forEach((e) => { (e as HTMLElement).style.font = f; }), font);
+    for (const b of ['dec', 'inc']) expect(new Set(await page.locator(`.node-detail .ui-step-btn.${b}`).evaluateAll((es) => es.map((e) => Math.round(e.getBoundingClientRect().x)))).size, `${b} ${font}`).toBe(1);
+    expect(await amounts.evaluateAll((es) => es.filter((e) => e.scrollWidth > e.clientWidth).length), font).toBe(0);
+  }
+  await amounts.evaluateAll((es) => es.forEach((e) => { (e as HTMLElement).style.font = ''; }));
+  // Everything is inside the row, also in a window as narrow as it gets.
+  for (const width of [null, 300]) {
+    if (width) await page.locator('.node-detail').evaluate((e, w) => { (e as HTMLElement).style.width = `${w}px`; }, width);
+    const out = await page.locator('.node-detail').evaluate((e) => [...e.querySelectorAll('.burn-head, .ui-step, .ui-step-amount')].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.className));
+    expect(out).toEqual([]);
+  }
 });
 
 test('dragging a label steps by the distance, as one undo step however long it takes', async ({ page }) => {

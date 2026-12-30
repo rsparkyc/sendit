@@ -137,7 +137,7 @@ export function modalBehavior(root: HTMLDialogElement): void {
   root.addEventListener('click', (e) => { if (pressed && outside(e)) root.close(); });
   root.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab') return;
-    const f = [...root.querySelectorAll<HTMLElement>('button, input, [tabindex="0"], a[href]')].filter((x) => x.offsetParent !== null);
+    const f = [...root.querySelectorAll<HTMLElement>('button, input, select, [tabindex="0"], a[href]')].filter((x) => x.offsetParent !== null);
     if (!f.length) return;
     // Every step, not only the wrap: Safari's own Tab skips buttons and would leave the modal.
     e.preventDefault();

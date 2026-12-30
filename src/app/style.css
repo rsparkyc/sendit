@@ -44,6 +44,8 @@ html.touch .label .text { padding: 8px 6px; margin: -8px -6px; line-height: 16px
 .label.dim .dot { opacity: 0.6; }
 /* Map label management (label-layout.ts): leader lines and clusters. Dots stay tappable through the map's own picking (28 px radius on touch). */
 .label .leader { position: absolute; left: 0; top: 0; height: 1px; background: rgba(200, 215, 240, 0.55); transform-origin: 0 50%; pointer-events: none; }
+/* (The Sun far away: its glare is the mark.) */
+.label.star:not(.cluster, .occluded) .dot { opacity: 0; }
 .label.cluster .dot { box-shadow: 0 0 0 2px #000, 0 0 0 4px rgba(255, 255, 255, 0.85); }
 .label.cluster .text { font-weight: 700; }
 
@@ -97,7 +99,7 @@ html.touch .btn { min-height: 44px; min-width: 44px; padding: 6px 12px; }
 .btn.active { color: #fff; border-color: var(--edge-strong); background: var(--surface-3); }
 .btn.small { font-size: 12px; padding: 2px 7px; }
 .btn.bad { color: var(--bad); border-color: rgba(255, 120, 120, 0.5); }
-input, select { font: 12px var(--mono); color: var(--fg); background: rgba(0,0,0,0.45); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; min-height: 26px; min-width: 0; }
+input, select { font: 12px var(--mono); color: var(--fg); background-color: rgba(0,0,0,0.45); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; min-height: 26px; min-width: 0; }
 select { font-family: inherit; }
 html.touch input, html.touch select { font-size: 16px; min-height: 44px; padding: 6px 8px; }
 input:focus, select:focus { outline: 2px solid var(--edge-strong); outline-offset: 0; }
@@ -362,6 +364,14 @@ html.touch .fctl .btn.small { min-width: 44px; flex: 1 0 44px; }
 /* A pass as planned (profile-map.ts): a ring, for where the craft is not going to be. */
 .label.marker.planned-pass .dot { width: 9px; height: 9px; left: -4.5px; top: -4.5px; background: none !important; border: 1.5px solid #e3dccb; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); box-sizing: border-box; }
 .label.marker.planned-pass .text { color: #e3dccb; }
+.label.marker.planned-pass.here .dot, .label.marker.planned-ship .dot { background: rgba(227, 220, 203, 0.45) !important; }
+.label.marker.planned-ship .dot { width: 9px; height: 9px; left: -4.5px; top: -4.5px; border: 1px solid #e3dccb; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); box-sizing: border-box; }
+.label.marker.planned-ship .text { color: #e3dccb; }
+.label.marker.body-shadow .dot { pointer-events: none; box-sizing: border-box; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--mc) 70%, white); background: color-mix(in srgb, var(--mc) 25%, transparent) !important; }
+.label.marker.body-shadow .text { color: color-mix(in srgb, var(--mc) 45%, white); }
+.label.marker.body-shadow.planned .text { color: #e3dccb; }
+.label.marker.body-shadow.planned .dot { border: 2px dashed #e3dccb; background: none !important; }
+.label.marker.body-shadow.both .dot { outline: 1px dashed #e3dccb; outline-offset: 2px; }
 .label.marker.lagrange .dot { border-radius: 0; width: 7px; height: 7px; left: -3.5px; top: -3.5px; transform: rotate(45deg); background: none !important; border: 1.5px solid #ffb070; box-sizing: border-box; }
 .label.marker.lagrange .text { color: #ffcf9e; }
 .label.marker.site .dot {border-radius: 1px; width: 7px; height: 7px; left: -3.5px; top: -3.5px; }
@@ -565,14 +575,12 @@ html.touch .scrub-met { min-height: 44px; }
 .status.results-status { display: block; min-height: 1.4em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .replay-pending .stack-totals .kv:last-child b, .replay-pending .stage-live > div:has(> b:first-child) { opacity: 0.55; }
 
-/* Orbit lines (Map window): one row per body with an Auto / Show / Hide segmented control. */
+/* Orbit lines (Map window): one row per body, with a choice of Auto, Show or Hide. */
 .path-list { display: grid; gap: 2px; margin: 4px 0; }
 .path-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .path-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-.path-seg { display: flex; flex: none; }
-.path-seg .btn.small { min-height: var(--tap, 26px); min-width: var(--tap, 40px); border-radius: 0; }
-.path-seg .btn.small:first-child { border-radius: 4px 0 0 4px; }
-.path-seg .btn.small:last-child { border-radius: 0 4px 4px 0; }
+.path-row > .path-mode { flex: none; width: 72px; min-height: 24px; padding-block: 1px; }
+.path-row > .path-mode.quiet:not(:hover, :focus, [aria-expanded="true"]) { color: var(--text-2); }
 .path-reset { justify-self: start; min-height: var(--tap, 26px); }
 
 /* core-failure.ts: the physics engine did not load or failed. */

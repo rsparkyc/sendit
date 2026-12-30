@@ -710,10 +710,11 @@ export class CraftPanel {
 /** A 1σ execution precision, m/s, with two significant digits. */
 const fmtPrecision = (v: number) => `${v < 10 ? v.toPrecision(2) : v.toFixed(0)} m/s`;
 
-/** Small, medium, large steps. Δv, trim to shape: Fine, Medium, Coarse, and the map's keys with Alt, plain, Shift. Time, 1 s to 10 min: the map's [ and ] only (a time field steps the part picked in it). */
+/** The Δv rows' steps, m/s. The smallest are for tuning the projection: a burn is flown less closely than that (plan.ts burnPrecision). */
+const DV_STEPS = [0.001, 0.01, 0.1, 1, 10] as const;
+/** The map's keys with Alt, plain, Shift: Δv, m/s, and time, 1 s to 10 min (in the Burns window a time field steps the part picked in it). */
 export const DV_LEVELS = [0.1, 1, 10] as const;
 export const T_LEVELS = [1, 60, 600] as const;
-const dvText = (v: number) => `${v} m/s`;
 const AXES = ['Prograde', 'Normal', 'Radial out'] as const;
 /** The axes' colors on the map's gizmo. */
 const AXIS_COLORS = [GIZMO.prograde, GIZMO.normal, GIZMO.radial] as const;
@@ -755,7 +756,7 @@ export class NodesPanel {
   private readonly detail = el('div', { className: 'node-detail' });
   private readonly planErr = el('div', { className: 'error' });
   // Detail controls.
-  private readonly steps = new StepChoice(DV_LEVELS.map(dvText) as [string, string, string]);
+  private readonly steps = new StepChoice(DV_STEPS, 'm/s', DV_STEPS.indexOf(1));
   private readonly stepView = this.steps.view();
   private readonly timeField: TimeField;
   private readonly dvTuners: Tuner[] = [];
@@ -846,8 +847,6 @@ export class NodesPanel {
       title: `${name} delta-v, m/s`,
       inputClass: 'dv',
       inputMode: 'decimal',
-      levels: DV_LEVELS,
-      levelText: dvText,
       gesture,
       zero: () => {
         const i = sel();
@@ -1215,6 +1214,7 @@ export class NodesPanel {
       firedBy.b.className = 'nstage-name';
       if (staged && stage) firedBy.b.style.setProperty('--stage', stageStyle(x.stage, stage.isSpacecraft, stage.tag).color);
       const pr = nodePrecision(plan, x);
+      this.steps.setDelivered(pr.total);
       const [dvFact, burnFact, leftFact] = this.facts;
       dvFact.set(fmtDvFine(req), `${fmtDvFine(req)} asked for`);
       burnFact.set(burnLength(x.burn.duration), `${x.burn.duration.toFixed(2)} s, from ignition to cutoff`);

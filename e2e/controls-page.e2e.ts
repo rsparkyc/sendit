@@ -62,6 +62,9 @@ test('every shared control of window.css is on the page', async ({ page }) => {
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Flight length…' }).click();
   await look();
+  await item(page, 'Dropdown').getByRole('button', { name: 'Show' }).first().click();
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await look();
   expect(families.filter((f) => !seen.has(f)), 'window.css has a shared control that src/controls/page.ts does not show: add it there').toEqual([]);
 });
 
@@ -100,7 +103,19 @@ test('times, lengths, numbers and Δv step, take what is typed, and say what the
   await expect(thrust).toHaveValue('981');
 
   const normal = field(page, 'Normal delta-v, m/s');
-  await item(page, 'Tuner and StepChoice').getByRole('button', { name: 'Coarse' }).click();
+  const tuner = item(page, 'Tuner and StepChoice'), sizes = page.getByRole('group', { name: 'Step size, m/s' });
+  await expect(sizes.getByRole('button')).toHaveText(['0.001', '0.01', '0.1', '1', '10']);
+  await expect(sizes.getByRole('button', { name: '1', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await sizes.getByRole('button', { name: '0.001', exact: true }).click();
+  await expect(line(page, sizes).locator('.cx-holds b')).toHaveText('0.001 m/s');
+  const up = page.getByRole('button', { name: 'Normal: +0.001 m/s' });
+  await up.click();
+  await up.click({ modifiers: ['Shift'] });
+  await expect(holds(page, normal)).toHaveText('0.011');
+  await expect(normal).toHaveValue('0.011');
+  expect(await tuner.locator('.ui-step-amount').evaluateAll((es) => es.filter((e) => e.scrollWidth > e.clientWidth).length), 'the size fits between the buttons').toBe(0);
+  await tuner.getByRole('button', { name: 'Normal: set to zero' }).click();
+  await sizes.getByRole('button', { name: '10', exact: true }).click();
   await page.getByRole('button', { name: 'Normal: +10 m/s' }).click();
   await expect(holds(page, normal)).toHaveText('10');
   // Sideways on its label: a step for every 12 px.
@@ -140,7 +155,7 @@ test('on is light, and turning something on or off moves nothing', async ({ page
   const toggle = buttons.getByRole('button', { name: 'Choose', exact: true }).first(), second = buttons.getByRole('button', { name: 'Choose, off at first' });
   const light = await look(toggle), dark = await look(second), primary = await look(buttons.getByRole('button', { name: 'Insert burn' }).first());
   expect(new Set([light, dark, primary]).size).toBe(3);
-  const seg = item(page, 'Segmented choice').getByRole('button', { name: 'Show' });
+  const seg = item(page, 'Segmented choice').getByRole('button', { name: 'Medium' });
   const alone = page.getByRole('checkbox', { name: 'Burn 1 enabled' }), row = page.getByRole('checkbox', { name: 'Rotation axis' });
   for (const c of [toggle, second, seg, alone, row]) {
     const [at, was] = [await box(c), await look(c)];
@@ -173,8 +188,8 @@ test('buttons, choices, texts, folds, questions and windows work, and the player
   await buttons.getByRole('button', { name: 'Insert burn' }).first().click();
   await expect(buttons.locator('.cx-holds b').first()).toHaveText('Insert burn');
   const seg = item(page, 'Segmented choice');
-  await seg.getByRole('button', { name: 'Hide' }).click();
-  await expect(seg.locator('.cx-holds b')).toHaveText('Hide');
+  await seg.getByRole('button', { name: 'High' }).click();
+  await expect(seg.locator('.cx-holds b')).toHaveText('High');
   const select = page.getByRole('combobox', { name: 'Body', exact: true });
   await select.selectOption({ label: 'Mars' });
   await expect(holds(page, select)).toHaveText('Mars');

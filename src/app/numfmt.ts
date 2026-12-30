@@ -4,7 +4,8 @@
  *
  *  Δv (budgets, limits, totals, reserves): whole m/s. Nothing in a mission
  *    budget is meaningful below 1 m/s, and limits are whole by definition.
- *  Δv of a single burn (requested, flown): 0.1 m/s, the editor's finest step.
+ *  Δv of a single burn (requested, flown): 0.1 m/s, about what a small thruster delivers. (The Burns window's
+ *    fields show 0.0001: its steps go down to 0.001, to tune the projection.)
  *  Δv at a flyby (its burn, its v∞ change): whole m/s, below 10 m/s to 0.1, where it tells a free flyby from a nearly free one.
  *  Speed (state at an instant): 0.1 m/s; km/s with 0.001 above 10 km/s.
  *  Mass: whole kg; tonnes with 0.1 at and above 100 t.
@@ -22,7 +23,7 @@ export function fmtDv(v: number): string {
   return Number.isFinite(v) ? `${n0(v)} m/s` : '—';
 }
 
-/** Δv of one burn, to the editor's finest step: "3,167.2 m/s". */
+/** Δv of one burn, to about what a small thruster delivers: "3,167.2 m/s". */
 export function fmtDvFine(v: number): string {
   return Number.isFinite(v) ? `${nf(v, 1)} m/s` : '—';
 }

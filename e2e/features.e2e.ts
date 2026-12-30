@@ -274,14 +274,14 @@ test.describe('desktop', () => {
     const pro = page.locator('.ui-step', { has: page.locator('input[title="Prograde delta-v, m/s"]') });
     const size = (n: string) => page.locator('.node-detail').getByRole('button', { name: n, exact: true }).click();
     const step = (n: string) => pro.getByRole('button', { name: `Prograde: ${n}`, exact: true });
-    await size('Coarse');
+    await size('10');
     await step('+10 m/s').click();
     await step('+10 m/s').click();
-    await size('Medium');
+    await size('1');
     await step('+1 m/s').click();
-    await size('Fine');
+    await size('0.1');
     await step('+0.1 m/s').click();
-    await size('Medium');
+    await size('1');
     await step('−1 m/s').click();
     // (As shown: the mission opens in the view that turns with the surface, so the node is relative to the ground.)
     const dv = () => page.evaluate(() => (window as any).sendit.editor.shownDv(0)[0]);
@@ -291,7 +291,7 @@ test.describe('desktop', () => {
     const t0 = await page.evaluate(() => (window as any).sendit.nodesOf()[0].node.t);
     const time = page.locator('.ui-step', { has: page.locator('input.met-input') });
     await time.getByRole('button', { name: 'Time: +1 min', exact: true }).click();
-    await size('Fine');
+    await size('0.1');
     await page.locator('input.met-input').press('ArrowRight'); // from the minute to the second
     await time.getByRole('button', { name: 'Time: −1 s', exact: true }).click();
     expect(await page.evaluate(() => (window as any).sendit.nodesOf()[0].node.t)).toBeCloseTo(t0 + 59, 6);
