@@ -5,15 +5,19 @@
  * Layout: `data` holds n records of SAMPLE_STRIDE float64: t, x, y, z, vx, vy, vz
  * (ICRF barycentric, s, m, m/s), with strictly increasing t.
  */
+import { seamBetween } from './seams';
+
 export const SAMPLE_STRIDE = 7;
 
 export interface Trajectory {
   readonly data: Float64Array;
   readonly n: number;
+  /** Times where it goes over to another flight (seams.ts). */
+  readonly seams?: readonly number[];
 }
 
-export function trajectoryFrom(data: Float64Array): Trajectory {
-  return { data, n: Math.floor(data.length / SAMPLE_STRIDE) };
+export function trajectoryFrom(data: Float64Array, seams?: readonly number[]): Trajectory {
+  return { data, n: Math.floor(data.length / SAMPLE_STRIDE), seams };
 }
 
 export function startTime(tr: Trajectory): number {
@@ -40,7 +44,7 @@ export function findInterval(tr: Trajectory, t: number): number {
 /**
  * State at t by cubic Hermite interpolation of position with velocity
  * (velocity from the derivative of the cubic). Returns false if t is outside
- * the trajectory. out: x y z vx vy vz.
+ * the trajectory, or between two flights (seams). out: x y z vx vy vz.
  */
 export function stateAt(tr: Trajectory, t: number, out: Float64Array): boolean {
   if (tr.n < 2 || t < startTime(tr) || t > endTime(tr)) return false;
@@ -53,6 +57,7 @@ export function stateAt(tr: Trajectory, t: number, out: Float64Array): boolean {
     out.set(d.subarray(a + 1, a + 7));
     return true;
   }
+  if (tr.seams?.length && t > d[a] && t < d[b] && seamBetween(tr.seams, d[a], d[b])) return false;
   const s = (t - d[a]) / h;
   const s2 = s * s;
   const s3 = s2 * s;

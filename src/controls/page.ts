@@ -260,11 +260,10 @@ function numbers(): HTMLElement[] {
 }
 
 function tuners(): HTMLElement[] {
-  const levels = [0.1, 1, 10] as const;
-  const text = (v: number) => `${v} m/s`;
-  const choice = new StepChoice([text(0.1), text(1), text(10)]);
+  const choice = new StepChoice([0.001, 0.01, 0.1, 1, 10], 'm/s', 3);
+  choice.setDelivered(0.02);
   const level = held('the step all three share');
-  const syncLevel = () => level.set(text(levels[choice.level]));
+  const syncLevel = () => level.set(choice.text);
   choice.onChange(syncLevel);
   syncLevel();
   const axis = (label: string, mark: string, v: number): Line => {
@@ -275,7 +274,7 @@ function tuners(): HTMLElement[] {
       h.set(v);
     };
     const t = new Tuner({
-      label, mark, choice, levels, levelText: text, title: `${label} delta-v, m/s`, inputClass: 'dv', inputMode: 'decimal',
+      label, mark, choice, title: `${label} delta-v, m/s`, inputClass: 'dv', inputMode: 'decimal',
       nudge: (d) => set(v + d), zero: () => set(0), negate: () => set(-v),
       commit: (s) => {
         const x = s.trim() ? parseDecimal(s) : NaN;
@@ -288,9 +287,9 @@ function tuners(): HTMLElement[] {
     return { body: t.root, holds: h.root };
   };
   return [item({
-    name: 'Tuner and StepChoice', code: 'new Tuner({ … }), new StepChoice([ … ]) · src/app/tuner.ts',
+    name: 'Tuner and StepChoice', code: 'new Tuner({ … }), new StepChoice([ … ], unit, first) · src/app/tuner.ts',
     use: 'Only for the three Δv rows of the Burn window, which share one step. Any other number is a NumberField.',
-    notes: ['The mark is the color the value has on the map.', '0 and ± show on hover and focus.', 'Alt: fine, Shift: coarse, for one click, key or drag.'],
+    notes: ['The mark is the color the value has on the map.', '0 and ± show on hover and focus.', 'Shift: the next larger step, Alt: the next smaller, for one click, key or drag.', 'setDelivered(0.02): the tooltips of the steps below it say that the burn is not flown that closely.'],
     lines: [{ body: group(choice.view()), holds: level.root }, axis('Prograde', GIZMO.prograde, 3120.5), axis('Normal', GIZMO.normal, 0), axis('Radial out', GIZMO.radial, -42)],
   })];
 }
@@ -334,7 +333,7 @@ function buttons(): HTMLElement[] {
 
 function choices(): HTMLElement[] {
   const seg = held('');
-  const names = ['Fine', 'Medium', 'Coarse'];
+  const names = ['Low', 'Medium', 'High'];
   const pick = (k: number) => {
     btns.forEach((b, i) => b.setAttribute('aria-pressed', String(i === k)));
     seg.set(names[k]);
@@ -375,8 +374,8 @@ function choices(): HTMLElement[] {
   return [
     item({
       name: 'Segmented choice', code: '.ui-seg, aria-pressed on the one that is on',
-      use: 'Two to four short choices, all in view. The one picked is light.',
-      lines: [{ body: group(el('div', { className: 'ui-seg', role: 'group', ariaLabel: 'Step size' }, ...btns)), holds: seg.root }],
+      use: 'Two to five short choices, all in view. The one picked is light.',
+      lines: [{ body: group(el('div', { className: 'ui-seg', role: 'group', ariaLabel: 'Detail' }, ...btns)), holds: seg.root }],
     }),
     item({
       name: 'Dropdown', code: '<select class="ui-input">, and no more · the list: src/app/select-list.ts, .ui-list',

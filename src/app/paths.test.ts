@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deriveMeta } from './body-meta';
-import { anchorRuns, anchorSegments, bodyPath, boundOf, frameAt, keplerPosition, longEnough, pathArc, PATH_MAX_TURN, refinePath, trajectoryPath, trajectoryPathJob, type FrameContext, type FramePath } from './paths';
+import { anchorRuns, anchorSegments, bodyPath, boundOf, frameAt, keplerPosition, longEnough, pathArc, pathArcs, PATH_MAX_TURN, refinePath, trajectoryPath, trajectoryPathJob, type FrameContext, type FramePath } from './paths';
 import { toFrame } from './frames';
 import { BODIES, Ephemeris } from './physics';
 import { stateAt, trajectoryFrom } from './trajectory';
@@ -285,6 +285,12 @@ describe('burn arcs (issue #198)', () => {
     expect(pathArc(p, T0 - 9, T0 - 1)).toBeNull();
     expect(pathArc(p, T0 + 5, T0 + 5)).toBeNull();
     expect(pathArc({ times: new Float64Array(0), points: new Float64Array(0) }, T0, T0 + 1)).toBeNull();
+    // Nothing between two flights (here from 10 to 20 s).
+    const two = (a: number, b: number) => pathArcs({ ...p, gaps: [1] }, T0 + a, T0 + b).map((x) => xs(x).map((v) => +v.toFixed(5)));
+    expect(two(5, 25)).toEqual([[5, 10], [20, 25]]);
+    expect(two(12, 18)).toEqual([]);
+    expect(two(2, 14)).toEqual([[2, 10]]);
+    expect(two(20, 25)).toEqual([[20, 25]]);
   });
 
   it('is long enough to draw by its length on screen', () => {

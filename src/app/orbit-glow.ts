@@ -185,16 +185,17 @@ export function glowParts(s: OrbitSamples, end: number): GlowPart[] {
 /**
  * The glow of the spacecraft's trajectory: a pulse per revolution, all starting together, each at its own
  * stretch's pace. Phase counts laps along the whole flight; each stretch starts on a whole lap. A revolution
- * cut short (a burn, the end of the flight) fades out at the cut.
+ * cut short (a burn, the end of the flight) fades out at the cut. `head`: the numbers of the first vertices, when they are there already.
  */
-export function trajectoryGlow(times: ArrayLike<number>, parts: readonly GlowPart[]): LineGlow | null {
+export function trajectoryGlow(times: ArrayLike<number>, parts: readonly GlowPart[], head?: Float32Array): LineGlow | null {
   if (!parts.length || times.length < 2) return null;
   const n = times.length;
   const data = new Float32Array(3 * n);
   const sweeps = parts.map((p) => sweepSeconds(p.period));
   const last = parts[parts.length - 1];
   let k = 0, base = 0;
-  for (let i = 0; i < n; i++) {
+  if (head) data.set(head);
+  for (let i = head ? head.length / 3 : 0; i < n; i++) {
     const t = times[i];
     const k0 = k;
     while (k < parts.length - 1 && t >= parts[k].t1) {

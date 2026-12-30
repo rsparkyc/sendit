@@ -39,7 +39,8 @@ import { lineNodes, markElement, marksNote, objectiveMark, partRows } from './ob
 import { orbitParts, type OrbitPart } from './orbit-parts';
 import { GIZMO, stageChip, stageStyle } from './palette';
 import { bandFromCenter, bodyRadius, convertText, distanceMode, fromCenter, fromSurface, onDistanceMode } from './units';
-import { eventLabel, listEvents, type ListedEvent } from './events-view';
+import { eventLabel, EventLister, type ListedEvent, type ListOptions } from './events-view';
+import { Paced } from './paced';
 import { groupCrossings, type PlaneCrossing } from './plane-nodes';
 import { formatDistance, formatSpeed } from './format';
 import { fmtAngle, fmtDv, fmtDvFine, fmtMass, tidyDetail, siteName } from './numfmt';
@@ -700,10 +701,11 @@ export class CraftPanel {
 /** A 1σ execution precision, m/s, with two significant digits. */
 const fmtPrecision = (v: number) => `${v < 10 ? v.toPrecision(2) : v.toFixed(0)} m/s`;
 
-/** Small, medium, large steps. Δv, trim to shape: Fine, Medium, Coarse, and the map's keys with Alt, plain, Shift. Time, 1 s to 10 min: the map's [ and ] only (a time field steps the part picked in it). */
+/** The Δv rows' steps, m/s. The smallest are for tuning the projection: a burn is flown less closely than that (plan.ts burnPrecision). */
+const DV_STEPS = [0.001, 0.01, 0.1, 1, 10] as const;
+/** The map's keys with Alt, plain, Shift: Δv, m/s, and time, 1 s to 10 min (in the Burns window a time field steps the part picked in it). */
 export const DV_LEVELS = [0.1, 1, 10] as const;
 export const T_LEVELS = [1, 60, 600] as const;
-const dvText = (v: number) => `${v} m/s`;
 const AXES = ['Prograde', 'Normal', 'Radial out'] as const;
 /** The axes' colors on the map's gizmo. */
 const AXIS_COLORS = [GIZMO.prograde, GIZMO.normal, GIZMO.radial] as const;
@@ -745,7 +747,7 @@ export class NodesPanel {
   private readonly detail = el('div', { className: 'node-detail ui-rows' });
   private readonly planErr = el('div', { className: 'error' });
   // Detail controls.
-  private readonly steps = new StepChoice(DV_LEVELS.map(dvText) as [string, string, string]);
+  private readonly steps = new StepChoice(DV_STEPS, 'm/s', DV_STEPS.indexOf(1));
   private readonly stepView = this.steps.view();
   private readonly timeField: TimeField;
   private readonly dvTuners: Tuner[] = [];
@@ -832,8 +834,6 @@ export class NodesPanel {
       title: `${name} delta-v, m/s`,
       inputClass: 'dv',
       inputMode: 'decimal',
-      levels: DV_LEVELS,
-      levelText: dvText,
       gesture,
       zero: () => {
         const i = sel();
@@ -1200,6 +1200,7 @@ export class NodesPanel {
       firedBy.b.className = 'nstage-name';
       if (staged && stage) firedBy.b.style.setProperty('--stage', stageStyle(x.stage, stage.isSpacecraft, stage.tag).color);
       const pr = nodePrecision(plan, x);
+      this.steps.setDelivered(pr.total);
       const [dvFact, burnFact, leftFact] = this.facts;
       dvFact.set(fmtDvFine(req), `${fmtDvFine(req)} asked for`);
       burnFact.set(burnLength(x.burn.duration), `${x.burn.duration.toFixed(2)} s, from ignition to cutoff`);
@@ -1284,13 +1285,19 @@ export class EventsPanel {
   private readonly summary = el('div', { className: 'hint' });
   private readonly planeList = el('div', { className: 'event-list plane-list' });
   listed: ListedEvent[] = [];
+  private readonly lister = new EventLister();
+  private fmt: AppState['fmt'];
+  private readonly followCrossings: Paced;
   private crossings: { list: readonly PlaneCrossing[]; epoch: number; label: string } = { list: [], epoch: 0, label: '' };
 
-  constructor(private readonly ctx: UiContext, private readonly listOptions: () => Parameters<typeof listEvents>[2]) {
+  /** `busy`: a burn is being dragged on the map, with a new flight in every frame. */
+  constructor(private readonly ctx: UiContext, private readonly listOptions: () => ListOptions, busy: () => boolean = () => false) {
     this.root = section('Events', 'events', this.summary, this.list, this.planeList);
     onDistanceMode(() => this.render());
+    const follow = new Paced(() => this.render(), busy);
+    this.followCrossings = new Paced(() => this.renderCrossings(), busy);
     ctx.store.subscribe((s, p) => {
-      if (s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedEvent !== p.selectedEvent || s.spread !== p.spread) this.render();
+      if (s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedEvent !== p.selectedEvent || s.spread !== p.spread) follow.ask();
     });
     this.render();
   }
@@ -1304,7 +1311,9 @@ export class EventsPanel {
       this.listed = [];
       return;
     }
-    this.listed = listEvents(r.result.events, this.ctx.soi, this.listOptions());
+    if (s.fmt !== this.fmt) this.lister.clear(); // (ephemeris has come: main.ts refill)
+    this.fmt = s.fmt;
+    this.listed = this.lister.list(r.result.events, this.ctx.soi, this.listOptions());
     setSummary(this.root, `${this.listed.filter((x) => !x.distant).length} along the flight`);
     setText(this.summary, `${this.listed.length} of ${r.result.events.length} events (extrema of bodies whose sphere of influence the craft is in, crossings, and closest approaches)`);
     const epoch = r.plan.epoch;
@@ -1365,7 +1374,7 @@ export class EventsPanel {
   /** Ascending / descending node crossings of the reference plane (main.ts computes them from the replay). */
   setCrossings(list: readonly PlaneCrossing[], epoch: number, label: string): void {
     this.crossings = { list, epoch, label };
-    this.renderCrossings();
+    this.followCrossings.ask();
   }
 
   private renderCrossings(): void {

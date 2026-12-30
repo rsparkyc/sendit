@@ -153,6 +153,8 @@ select[aria-expanded="true"] { outline: 2px solid var(--edge-strong); outline-of
 /* A few choices side by side, one of them on. */
 .ui-seg { flex: none; display: inline-flex; border: 1px solid var(--edge); border-radius: var(--radius); overflow: hidden; }
 .ui-seg > button { min-height: 20px; padding: 0 8px; font: var(--fs-small)/1 system-ui, sans-serif; color: var(--text-2); background: none; border: 0; cursor: pointer; }
+/* (tuner.ts StepChoice: five sizes.) */
+.ui-seg.steps > button { padding: 0 6px; font-variant-numeric: tabular-nums; }
 .ui-seg > button + button { border-left: 1px solid var(--edge); }
 .ui-seg > button:hover { color: var(--text); background: var(--surface-1); }
 .ui-seg > button:focus-visible { outline-offset: -2px; }

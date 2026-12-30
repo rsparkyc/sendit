@@ -173,3 +173,36 @@ fn a_coarser_preview_and_the_replay_after_it_do_not_touch_each_other() {
         assert!(bits(&between(&samples, snaps[0].t, want.final_t)) != bits(&between(&alone, snaps[0].t, want.final_t)), "degree {degree} is coarser");
     }
 }
+
+/// While a handle is dragged two previews are flown in turns (wasm.rs engine_preview_swap): each is what it is alone.
+#[test]
+fn two_previews_in_turns_are_each_as_alone() {
+    let d: &'static MissionData = Box::leak(Box::new(MissionData::parse(sendit_core::data::MISSION_JSON)));
+    let asset = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/data/checkpoints-1950-2100.bin")).unwrap();
+    let w = sendit_core::data::world();
+    let (eph, fm) = sendit_core::data::ephemeris(&w, Some(&asset), Some(&d.checkpoint_version)).unwrap();
+    let mut world = MissionWorld { eph, fm, d };
+    let text = std::fs::read_to_string(dir().join("replay.txt")).expect("run `sh scripts/fixtures.sh` in core/ first");
+    let line = text.lines().find(|l| l.starts_with("replay state-leo ")).expect("no replay state-leo");
+    let mut plan = decode_plan(line.split(' ').nth(2).unwrap(), d).unwrap();
+    plan.model = sendit_core::spacecraft::FINE_FIELD_MODEL;
+    plan.burns.truncate(1);
+    let (_, _, snaps) = replay_with_snapshots(&plan, &mut world, &ReplayOptions::default(), 12, plan.epoch + plan.burns[0].start);
+    let mut other = plan.clone();
+    other.burns[0].duration *= 1.1;
+    let snap = snaps.last().expect("a snapshot before the burn");
+    let alone = [preview(&plan, &mut world, snap, 7).0, preview(&other, &mut world, snap, 7).0];
+    assert!(bits(&alone[0]) != bits(&alone[1]));
+    let mut both = [Preview::start(&plan, &mut world, snap, 12).unwrap(), Preview::start(&other, &mut world, snap, 12).unwrap()];
+    let (mut out, mut done) = ([Vec::new(), Vec::new()], [false, false]);
+    while !(done[0] && done[1]) {
+        for (k, steps) in [(0, 7), (1, 3)] {
+            if !done[k] {
+                done[k] = both[k].advance(&mut world, steps, &mut out[k]).unwrap();
+            }
+        }
+    }
+    for k in 0..2 {
+        assert!(bits(&out[k]) == bits(&alone[k]), "preview {k}");
+    }
+}

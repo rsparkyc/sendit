@@ -103,7 +103,7 @@ for (const width of [360, 460]) {
       await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0, selectedSeparation: null }));
       await settled(page);
       const step = page.locator('.nodes .ui-step').nth(1).locator('.ui-step-btn.inc'); // Prograde, small step
-      await page.locator('.nodes .node-detail').getByRole('button', { name: 'Fine' }).click();
+      await page.locator('.nodes .node-detail').getByRole('button', { name: '0.1', exact: true }).click();
       await page.locator('.nodes .node-detail > .ui-fold > summary').click(); // the readout, open
       await step.scrollIntoViewIfNeeded();
       await page.waitForTimeout(300);

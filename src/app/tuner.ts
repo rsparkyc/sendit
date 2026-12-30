@@ -9,50 +9,78 @@
  *  - the label is dragged sideways: one step per 12 px, so a long drag is coarse and a short one fine. A click on it
  *    goes to the field.
  *
- * How much a step is comes from the StepChoice the rows share; Alt (fine) and Shift (coarse) go over it for one
- * click, key, wheel turn or drag.
+ * How much a step is comes from the StepChoice the rows share; Shift takes the next larger size and Alt the next
+ * smaller for one click, key, wheel turn or drag.
  *
  * `Stepper` is what such a row does whatever its value is; `Tuner` is the row for a number, `TimeField` (time-field.ts)
  * the one for a point in time.
  */
 import { button, el } from './dom';
-import { DragSteps, levelOf, WheelSteps, type StepLevel } from './step';
+import { DragSteps, levelOf, WheelSteps } from './step';
 
 export type Mods = { shiftKey: boolean; altKey: boolean };
 
-/** The step size chosen for a set of rows; each view is a fine / medium / coarse switch showing it. */
+/** The step size chosen for a set of rows, smallest first; each view is a switch showing the sizes. */
 export class StepChoice {
-  private chosen: StepLevel = 1;
   private readonly listeners: (() => void)[] = [];
+  private delivered = 0;
 
-  /** `hints`: what fine, medium and coarse are, e.g. "0.1 m/s". */
-  constructor(private readonly hints: readonly [string, string, string]) {}
+  /** `unit` goes after a size in the rows and tooltips; the switch has the bare numbers. `chosen`: the index to start with. */
+  constructor(private readonly sizes: readonly number[], private readonly unit: string, private chosen: number) {}
 
-  get level(): StepLevel {
-    return this.chosen;
+  /** The size of one click, key or drag with these keys held. */
+  size(e: Mods): number {
+    return this.sizes[levelOf(e, this.chosen, this.sizes.length)];
+  }
+
+  /** The chosen size in words, e.g. "0.01 m/s". */
+  get text(): string {
+    return this.textOf(this.chosen);
+  }
+
+  private textOf(k: number): string {
+    return `${this.sizes[k]} ${this.unit}`;
+  }
+
+  /** How closely what the rows set is carried out (1σ): the tooltips of smaller steps say so. */
+  setDelivered(v: number): void {
+    if (v === this.delivered) return;
+    this.delivered = v;
+    this.changed();
   }
 
   onChange(f: () => void): void {
     this.listeners.push(f);
   }
 
+  private changed(): void {
+    for (const f of this.listeners) f();
+  }
+
+  private hint(k: number): string {
+    const key = k === this.chosen + 1 ? ' (Shift: for one click, key or drag)' : k === this.chosen - 1 ? ' (Alt: for one click, key or drag)' : '';
+    const fine = this.sizes[k] < this.delivered ? `. For tuning the projection: finer than this burn is flown, ±${this.delivered.toPrecision(2)} ${this.unit} (1σ)` : '';
+    return `Steps of ${this.textOf(k)}${key}${fine}`;
+  }
+
   view(): HTMLElement {
-    const names = ['Fine', 'Medium', 'Coarse'];
-    const held = ['Alt: for one click, key or drag', '', 'Shift: for one click, key or drag'];
-    const btns = names.map((n, k) => {
-      const b = el('button', { type: 'button', textContent: n, title: `Steps of ${this.hints[k]}${held[k] ? ` (${held[k]})` : ''}` });
+    const btns = this.sizes.map((v, k) => {
+      const b = el('button', { type: 'button', textContent: String(v) });
       b.onclick = () => {
-        this.chosen = k as StepLevel;
-        for (const f of this.listeners) f();
+        this.chosen = k;
+        this.changed();
       };
       return b;
     });
-    const sync = () => btns.forEach((b, k) => b.setAttribute('aria-pressed', String(k === this.chosen)));
+    const sync = () => btns.forEach((b, k) => {
+      b.setAttribute('aria-pressed', String(k === this.chosen));
+      b.title = this.hint(k);
+    });
     this.onChange(sync);
     sync();
-    const root = el('div', { className: 'ui-seg' }, ...btns);
+    const root = el('div', { className: 'ui-seg steps' }, ...btns);
     root.setAttribute('role', 'group');
-    root.setAttribute('aria-label', 'Step size');
+    root.setAttribute('aria-label', `Step size, ${this.unit}`);
     return root;
   }
 }
@@ -76,11 +104,7 @@ export interface StepperOptions {
 }
 
 export interface TunerOptions extends StepperOptions {
-  /** Fine, medium and coarse step. */
-  levels: readonly [number, number, number];
   choice: StepChoice;
-  /** Text of a step, e.g. "1 m/s". */
-  levelText(v: number): string;
   /** Change by delta (one nudge or a drag increment). */
   nudge(delta: number): void;
   /** Direct entry; return an error message or null. */
@@ -346,7 +370,7 @@ export class Tuner extends Stepper {
     this.input.replaceWith(box);
     if (o.zero && o.negate) box.append(el('span', { className: 'ui-step-quiet' }, quiet('0', 'Set to zero', () => o.zero!()), quiet('±', 'Flip sign', () => o.negate!())));
     box.append(this.input);
-    const sync = () => this.sayStep(o.levelText(o.levels[o.choice.level]));
+    const sync = () => this.sayStep(o.choice.text);
     o.choice.onChange(sync);
     sync();
   }
@@ -356,7 +380,7 @@ export class Tuner extends Stepper {
   }
 
   protected size(e: Mods): number {
-    return this.o.levels[levelOf(e, this.o.choice.level)];
+    return this.o.choice.size(e);
   }
 
   protected step(total: number): void {

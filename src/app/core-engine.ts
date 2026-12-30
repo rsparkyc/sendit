@@ -51,6 +51,7 @@ interface Exports {
   engine_result_ptr(): number;
   engine_preview_begin(p: number, l: number): number;
   engine_preview_step(maxSteps: number): number;
+  engine_preview_swap(): void;
   engine_set_exact(from: number): void;
   engine_set_rough(degree: number, rtol: number): void;
   engine_set_tracking(p: number, n: number): void;
@@ -353,6 +354,11 @@ export class CoreEngine {
     const samples = new Float64Array(this.x.memory.buffer, this.x.engine_samples_ptr(), this.x.engine_samples_len()).slice();
     const t = new Float64Array(this.x.memory.buffer, this.x.engine_result_ptr(), 1)[0];
     return { samples, t, done: code === 1 };
+  }
+
+  /** Set the preview in progress aside, and go on with the one set aside before, if any. Each flies as it does alone. */
+  previewSwap(): void {
+    this.x.engine_preview_swap();
   }
 
   /**
