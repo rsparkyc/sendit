@@ -10,7 +10,7 @@
  *    marker collapse into it; the strongest one is drawn with a "+N" badge
  *    and is one tap target (key `cluster:<leader>`). Expanding it fans its
  *    members out on a ring, each joined to its true point by a leader line.
- *    The selected item, the prominent ones and bodies are never absorbed.
+ *    The selected item, the prominent ones and bodies are never absorbed; the planned ship (`alone`) stands beside the cluster.
  *  - PLACEMENT: each label tries positions around its point (right, left,
  *    below, above, the diagonals), then the same further out with a leader
  *    line; a position is refused if it overlaps a placed label or the disc
@@ -53,6 +53,8 @@ export interface LayoutItem {
   keep?: boolean;
   /** Named before anything else (see above). */
   prominent?: boolean;
+  /** Neither absorbed into a cluster nor the leader of one: its text is a sentence, and a click on it is for it. */
+  alone?: boolean;
 }
 
 export interface Disc { x: number; y: number; r: number }
@@ -138,8 +140,8 @@ export function layoutLabels(items: readonly LayoutItem[], o: LayoutOptions): Pl
   const memberOf = new Map<string, string>();
   for (const { it } of order) {
     if (!inView(it)) continue;
-    const canJoin = it.marker && !it.body && !it.selected && !it.prominent && !it.occluded;
-    const lead = canJoin ? leaders.find((l) => l.it.marker && !l.it.body && !l.it.occluded && Math.hypot(l.it.x - it.x, l.it.y - it.y) < o.clusterRadius) : undefined;
+    const canJoin = it.marker && !it.body && !it.selected && !it.prominent && !it.occluded && !it.alone;
+    const lead = canJoin ? leaders.find((l) => l.it.marker && !l.it.body && !l.it.occluded && !l.it.alone && Math.hypot(l.it.x - it.x, l.it.y - it.y) < o.clusterRadius) : undefined;
     if (lead) {
       lead.members.push(it);
       memberOf.set(it.key, lead.it.key);

@@ -669,6 +669,14 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     each planned pass ahead, and a thin line from it to the pass expected now, whose label says how far off plan it is. The next pass, the one
     picked and those of the body in view are named. Each pass is placed relative to its body at its own time, so being late does not
     look like missing. A click on a ring gives the numbers and leads to Correct course for that pass.
+  - *The planned ship* shows when the ship has to be where: a pale dot where the flight as planned is at the time cursor, with a line from it
+    to the ship at that same moment. A ring's popup has "Look at this time", which moves the time cursor (and nothing else) to the planned
+    time of the pass: the planned ship is at the body then, and the ship still short of it, or past it. The gap closes as the burn is edited, also
+    while it is dragged. Its label says how far away the ship is, and within a few days of a pass how early or late it is there: "yours is
+    110,000 km ahead, 4 h early at Earth". That time is always the pass's own (`timeOff` in `profile-view.ts`), from the same numbers as the rest;
+    between passes only the distance is given, since being late means nothing there. "Ahead" and "behind" are said only where the way from one to
+    the other lies along the flight (`shipOff`); else it is "away". It is hidden with the planned line's switch, before and after the planned flight, and when it
+    would lie on the ship.
   - *The numbers* are readouts (group "Planned pass"): height, side, time and incoming speed, planned and now. On plan means as good as a
     correction would make it: the height within 5 % or 10 km (`flownTolerance`), the side as closely, and the ship leaves for the next stop as
     planned (`pass-leaving.ts`). For that last one the velocity it leaves with relative to the body, and the start from another place that being early

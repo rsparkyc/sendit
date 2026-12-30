@@ -13,7 +13,7 @@
  *               hue is used by a stage, so the trajectory never reads as a burn
  *               (launch sites are green too but drawn as squares, never lines).
  *               The flight as planned, where the present one has left it: a thin gray
- *               line under all of them, its passes gray rings (profile-map.ts); gray is
+ *               line under all of them, its passes gray rings, and where it is at the cursor a gray dot on a line to the ship (profile-map.ts); gray is
  *               for what the craft is not on.
  *               While a gizmo handle is held, a faint gray line: the orbit after the burn as it was at the grab.
  *  Burns        thick line (4.5 px, three times the coast) in the color of the

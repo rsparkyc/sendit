@@ -105,7 +105,7 @@ import { cleanProfile } from './profile';
 import { ProfileKeeper } from './profile-keeper';
 import { ProfileMap } from './profile-map';
 import { passTable } from './profile-ui';
-import { bodyName as passBody, explainPass, nowLabel, pairOf, passPairs, passShown, plannedLabel } from './profile-view';
+import { atPass, bodyName as passBody, EXPLAIN_SHIP, explainPass, livePairs, nowLabel, pairOf, passAround, passPairs, passShown, plannedLabel, shipAtPassLabel, shipLabel, shipOff } from './profile-view';
 import { loadSaved, tourFor, parsePlanHash, planHash, save, versionNotice } from './share';
 import { decodeView, encodeView } from './view-hash';
 import { Store, WARP_RATES, type AppState, type ReplayView } from './store';
@@ -330,8 +330,14 @@ function labelPick(key: string): void {
     store.set({ selectedPass: i });
     const go = el('button', { className: 'btn tp-correct', type: 'button', textContent: 'Correct course for this pass…' });
     go.onclick = () => { hideTapPop(); planner.correctPass(i); };
+    const look = el('button', { className: 'btn', type: 'button', textContent: 'Look at this time', title: 'Move the time cursor to the planned time of this pass: the planned ship is here then, and yours where it is at that moment' });
+    look.onclick = () => { hideTapPop(); lookAt(p.planned.t); };
     const table = passTable(s, i);
-    showTapPop(null, at.x, at.y, explainPass(p), [...(table ? [table] : []), ...(p.planned.t > nowT(s) && !p.off?.onPlan ? [go] : [])], `${passBody(p.planned.body)} pass`);
+    showTapPop(null, at.x, at.y, explainPass(p), [...(table ? [table] : []), look, ...(p.planned.t > nowT(s) && !p.off?.onPlan ? [go] : [])], `${passBody(p.planned.body)} pass`);
+    return;
+  }
+  if (key === 'pship') {
+    showTapPop(null, at.x, at.y, EXPLAIN_SHIP, [], 'Planned ship');
     return;
   }
   if (key === VIRTUAL) return virtualMenu();
@@ -2689,9 +2695,11 @@ function burnOrbit(r: ReplayView): [number, number] | null {
 function plannedMarks(c: FrameContext, frame: FrameSpec, s: AppState): LabelItem[] {
   const pairs = pairsShown();
   profileMap.update(c, frame, viewSettings.showProfile ? s.planned : null, pairs, coverageVersion, bodyIndex);
-  if (!profileMap.marks.length) return [];
+  const ship = plannedShip(s);
   const now = nowT(s), shown = passShown(s);
-  return profileMap.marks.flatMap(({ i, at, now: on }) => {
+  /** The pass whose ring the planned ship is on: one mark for the two, and the ring says it. */
+  let ringed = -1;
+  const rings: LabelItem[] = profileMap.marks.flatMap(({ i, at, now: on }) => {
     const p = pairs[i];
     // Once flown a pass is only a comparison: shown while it is the one picked.
     if (!p || (p.planned.t <= now && s.selectedPass !== i)) return [];
@@ -2701,8 +2709,34 @@ function plannedMarks(c: FrameContext, frame: FrameSpec, s: AppState): LabelItem
     if (apart < 9) return [];
     // Named: the next pass or the one picked, and those of the body looked at. (A tour of moons has some fifty.)
     const near = i === shown || s.focus === bodyIndex(p.planned.body);
-    return [{ key: `pp:${i}`, text: near ? plannedLabel(p.planned) : '', color: PROFILE_CSS, priority: i === shown ? 640 : 25, x, y, marker: true, offset: 0, onScreen: seen, className: 'marker planned-pass', title: `${explainPass(p)} Click for the numbers.`, occluded: seen && behindBody(at, 0), t: p.planned.t }];
+    const here = !!ship?.off && ship.pass === i && ship.on && atPass(p, s.t) && Math.hypot(ship.x - x, ship.y - y) < 9;
+    if (here) ringed = i;
+    return [{ key: `pp:${i}`, text: here ? shipAtPassLabel(p.planned, ship.offNamed!) : near ? plannedLabel(p.planned) : '', color: PROFILE_CSS, priority: here ? SHIP_PRIORITY : i === shown ? 640 : 25, x, y, marker: true, offset: 0, onScreen: seen, className: `marker planned-pass${here ? ' here' : ''}`, title: `${explainPass(p)} Click for the numbers.`, occluded: seen && behindBody(at, 0), t: p.planned.t, alone: here }];
   });
+  if (ship && ringed < 0) rings.push({ key: 'pship', text: shipLabel(ship.off), color: PROFILE_CSS, priority: SHIP_PRIORITY, x: ship.x, y: ship.y, marker: true, offset: 0, onScreen: ship.on, className: `marker planned-ship${shipShown.kept ? ' old' : ''}`, title: EXPLAIN_SHIP, occluded: ship.on && behindBody(profileMap.ship.at, 0), alone: true });
+  return rings;
+}
+/** Of the planned ship's name: before the events', after the body looked at. */
+const SHIP_PRIORITY = 950;
+/** Whether the planned ship is there at the cursor, and the ship to hold it against; set before every render (placePlannedShip). */
+const shipShown = { planned: false, craft: false, kept: false };
+function placePlannedShip(s: AppState, craft: boolean, kept: boolean): void {
+  shipShown.planned = viewSettings.showProfile && profileMap.shipAt(s.planned, s.t, fs);
+  shipShown.craft = craft;
+  shipShown.kept = kept;
+  profileMap.lineTo(shipShown.planned && craft ? scFrame : null);
+}
+/** The planned ship on the screen, and how far the ship is from it, in words; null when it is not to be shown: none, or on the ship itself. */
+function plannedShip(s: AppState): { x: number; y: number; on: boolean; pass: number | null; off: string | null; offNamed: string | null } | null {
+  if (!shipShown.planned) return null;
+  const q = profileMap.ship, on = scene.project(q.at, 0, camera.position, proj), x = proj.x, y = proj.y;
+  if (!shipShown.craft) return { x, y, on, pass: null, off: null, offNamed: null };
+  if (scene.project(scFrame, 0, camera.position, projA) && Math.hypot(projA.x - x, projA.y - y) < 9) return null;
+  // (The ship of the flight before an edit, until the new one is flown this far, with that one's passes.)
+  const pairs = shipShown.kept ? passPairs(s) : livePairs(s), pass = passAround(pairs, s.t), pair = pass === null ? null : pairs[pass];
+  const b = pair ? 3 * bodyIndex(pair.planned.body) : -1;
+  const to = [0, 1, 2].map((k) => q.state[k] - scState[k]), v = [0, 1, 2].map((k) => scState[3 + k] - (pair ? vel[b + k] : 0));
+  return { x, y, on, pass, off: shipOff(to, v, pair), offNamed: shipOff(to, v, pair, true) };
 }
 /** Draw the faint line, once per grab and frame of reference. */
 function drawGhost(frame: FrameSpec): void {
@@ -3507,6 +3541,7 @@ function tick(now: number): void {
         craftStand.set(scFrame, framePos.subarray(c, c + 3), BODIES[frame.center].radius);
       }
     }
+    placePlannedShip(s, scVisible, scKept);
     scene.render(camera.position, camera.target, framePos, fs.axes);
     camera.markRendered();
 
@@ -3748,6 +3783,7 @@ Object.assign(window, {
     /** The flight's line on the map (absolute s, points in the frame, burn arcs), and whether it or the nodes are still being worked out; `hold` keeps them so. */
     /** The flight as planned on the map (profile-map.ts): its marks and what drawing it costs. */
     profileMap,
+    plannedShip: () => plannedShip(store.get()),
     pairs: () => passPairs(store.get()),
     lines: {
       hold: (what: 'path' | 'nodes' | null): void => { linesHeld = what; viewDirty = true; },

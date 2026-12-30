@@ -28,6 +28,8 @@ export interface LabelItem {
   t?: number;
   /** Named before anything else (label-layout.ts). */
   prominent?: boolean;
+  /** Never part of a cluster (label-layout.ts). */
+  alone?: boolean;
 }
 
 interface Entry {
@@ -177,7 +179,7 @@ export class Labels {
     this.clusterRadius = ctx.touch ? 22 : 7;
     const layout = layoutLabels(shown.map((i) => ({
       key: i.key, text: i.text, priority: i.priority, x: i.x, y: i.y, marker: i.marker, offset: i.offset, t: i.t,
-      selected: /\bselected\b/.test(i.className ?? ''), keep: /\bfailure\b/.test(i.className ?? ''), occluded: i.occluded, prominent: i.prominent, body: /^\d+$/.test(i.key),
+      selected: /\bselected\b/.test(i.className ?? ''), keep: /\bfailure\b/.test(i.className ?? ''), occluded: i.occluded, prominent: i.prominent, alone: i.alone, body: /^\d+$/.test(i.key),
     })), { width: w, height: h, cursor: ctx.cursor, fadeScale: ctx.fadeScale, discs: ctx.discs, blocked: ctx.blocked, avoid: ctx.avoid, clusterRadius: this.clusterRadius, expanded: this.expanded });
     const byKey = new Map(layout.map((p) => [p.key, p]));
     for (const item of items) {
