@@ -156,7 +156,7 @@ function unsnapped(t: number[], { at, by }: { at: number; by: number }): number[
   const set = t.findIndex((x, i) => i > at && isMidnight(x));
   return t.map((x, i) => (i >= at && (set < 0 || i < set) ? x - by : x));
 }
-function btn(text: string, onClick: () => void, cls = '', title = ''): HTMLButtonElement {
+function btn(text: string, onClick: (e: MouseEvent) => void, cls = '', title = ''): HTMLButtonElement {
   return button(text, onClick, cls, { title: title || text, ariaLabel: title || text });
 }
 
@@ -362,11 +362,11 @@ export class ChainEditor {
       this.syncCapture();
       this.draw();
     });
-    const opens = (what: InPlace, text: string, title: string) => button(text, (e) => {
+    const opens = (what: InPlace, text: string, title: string) => btn(text, (e) => {
       // (From the keyboard: on to the view. The mouse leaves the focus to the window.)
       this.views.show(what, e.detail === 0);
       this.strip.scrollIntoView({ block: 'nearest' });
-    }, `pl-${what}-btn`, { title: `${text}${text.endsWith('?') ? '' : ':'} ${title}` });
+    }, `pl-${what}-btn`, `${text}${text.endsWith('?') ? '' : ':'} ${title}`);
     const planets = el('div', { className: 'pl-chips', role: 'group', ariaLabel: 'Add a stop' },
       el('span', { className: 'pl-chips-label', textContent: 'Add a stop:' }),
       ...view.picks.map((b) => {
