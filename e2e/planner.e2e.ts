@@ -330,6 +330,9 @@ test('porkchop zoom: two box zooms into the Earth to Mars 2026 minimum, back and
 /** The Flyby chain tab's plots are drawn for the current dates. */
 const plotsReady = (pl: Locator) => expect(pl.locator('.pl-legplots')).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
 
+/** One of the tabs over the map at the top left of the Flyby chain tab. */
+const viewTab = (pl: Locator, name: 'Chain' | 'Routes' | 'Where next?') => pl.getByRole('tab', { name, exact: true });
+
 /** A search for dates has ended, and found some. */
 const searched = (pl: Locator) => expect(pl.locator('.pl-chain-status')).toHaveAttribute('data-search', 'done', { timeout: 120_000 });
 
@@ -366,6 +369,7 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   const starts = await page.evaluate(() => new Date(((window as any).sendit.store.get().plan.epoch + 946728000) * 1000).toISOString().slice(0, 10));
   expect((await pl.locator('input[aria-label="Stop 1 date"]').inputValue()) > starts).toBe(true);
   for (const name of [/^Suggest routes/, /^Where next/]) await expect(pl.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+  for (const name of ['Chain', 'Routes', 'Where next?']) await expect(pl.getByRole('tab', { name, exact: true })).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: `${SHOTS}/4-chain-opening.png` });
   // Dates that do not work are said to be that, and are not to be used.
   await hohmannDates(pl);
@@ -703,7 +707,7 @@ test('flyby chain: in a wide window the results are beside a square map, live an
     const box = (q: string) => { const { left, top, right, bottom, width, height } = root.querySelector(q)!.getBoundingClientRect(); return { left, top, right, bottom, width, height }; };
     const res = root.querySelector('.pl-chain-result')!;
     return {
-      tab: box('.pl-chain'), map: box('.pl-map'), results: box('.pl-chain-result'), scroll: box('.pl-chain .pl-scroll'), plot: box('.pl-legplots .pl-plot'),
+      tab: box('.pl-chain'), views: box('.pl-views'), map: box('.pl-map'), results: box('.pl-chain-result'), scroll: box('.pl-chain .pl-scroll'), plot: box('.pl-legplots .pl-plot'),
       last: Math.max(...[...res.querySelectorAll('.pl-table')].map((t) => t.getBoundingClientRect().bottom)),
       notes: res.querySelector('summary')!.getBoundingClientRect().bottom,
       heads: [...res.querySelectorAll('th')].map((c) => { const { left, top } = c.getBoundingClientRect(); return [Math.round(left), Math.round(top)]; }),
@@ -719,10 +723,10 @@ test('flyby chain: in a wide window the results are beside a square map, live an
     expect(m.pinned, `${width}`).toBe(true);
     expect(Math.abs(m.map.width - m.map.height), `${width}`).toBeLessThanOrEqual(1);
     expect(m.map.height).toBeGreaterThan(220);
-    expect(Math.abs(m.map.left - m.tab.left) + Math.abs(m.map.top - m.tab.top)).toBeLessThan(1);
-    expect(m.results.left).toBeGreaterThanOrEqual(m.map.right - 0.5);
+    expect(Math.abs(m.views.left - m.tab.left) + Math.abs(m.views.top - m.tab.top)).toBeLessThan(1);
+    expect(m.results.left).toBeGreaterThanOrEqual(m.views.right - 0.5);
     expect(Math.abs(m.results.right - m.tab.right)).toBeLessThan(1);
-    expect(Math.abs(m.results.top - m.map.top)).toBeLessThan(1);
+    expect(Math.abs(m.results.top - m.views.top)).toBeLessThan(1);
     // Every table in view, and the notes' line, without scrolling the results either way.
     expect(m.notes, `${width}`).toBeLessThanOrEqual(m.results.bottom);
     expect(m.last, `${width}`).toBeLessThanOrEqual(m.results.bottom);
@@ -1073,6 +1077,79 @@ async function whereNext(page: Page): Promise<Locator> {
   return pl;
 }
 
+test('flyby chain: the map, the routes and Where next? are tabs in one place, always in view, and two buttons open them', async ({ page }) => {
+  const pl = await whereNext(page);
+  const roots = { Chain: '.pl-map', Routes: '.pl-routes', 'Where next?': '.pl-where' } as const;
+  type View = keyof typeof roots;
+  const names = Object.keys(roots) as View[];
+  /** This view is shown, alone, and its tab is the one picked and the one Tab stops at. */
+  const shown = async (view: View) => {
+    for (const name of names) {
+      await expect(pl.locator(roots[name])).toBeVisible({ visible: name === view });
+      await expect(viewTab(pl, name)).toHaveAttribute('aria-selected', String(name === view));
+      await expect(viewTab(pl, name)).toHaveAttribute('tabindex', name === view ? '0' : '-1');
+    }
+    await expect(pl.getByRole('tabpanel', { name: view, exact: true })).toBeVisible();
+  };
+  const size = async (width: number, height: number) => {
+    await pl.evaluate((e, [w, h]) => { Object.assign(e.style, { left: '8px', top: '40px', width: `${w}px`, height: `${h}px` }); }, [width, height]);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  };
+  await shown('Chain');
+  // From each to each other, by its tab.
+  for (const view of ['Routes', 'Where next?', 'Chain', 'Where next?', 'Routes', 'Chain'] as const) {
+    await viewTab(pl, view).click();
+    await shown(view);
+  }
+  // By the keyboard: the arrows go around, Home and End to the ends.
+  await viewTab(pl, 'Chain').focus();
+  for (const [key, view] of [['ArrowRight', 'Routes'], ['ArrowRight', 'Where next?'], ['ArrowRight', 'Chain'], ['ArrowLeft', 'Where next?'], ['Home', 'Chain'], ['End', 'Where next?'], ['Home', 'Chain']] as const) {
+    await page.keyboard.press(key);
+    await expect(viewTab(pl, view)).toBeFocused();
+    await shown(view);
+  }
+  // The buttons before the planets: by the mouse, and by the keyboard, which goes on to the view.
+  const open = { Routes: pl.getByRole('button', { name: /^Suggest routes/ }), 'Where next?': pl.getByRole('button', { name: /^Where next/ }) };
+  for (const view of ['Routes', 'Where next?'] as const) {
+    await open[view].click();
+    await shown(view);
+    await viewTab(pl, 'Chain').click();
+    await open[view].press('Enter');
+    await shown(view);
+    await expect(viewTab(pl, view)).toBeFocused();
+  }
+  // In the lowest window the map scrolls away with the rest: they bring it back.
+  await size(460, 330);
+  await open.Routes.scrollIntoViewIfNeeded();
+  await open.Routes.click();
+  await expect(viewTab(pl, 'Routes')).toBeInViewport({ ratio: 1 });
+  // The tabs stay where they are in every view, whole and on one line, at any width and in wider fonts.
+  for (const [width, height] of [[1310, 865], [984, 865], [984, 620], [460, 740], [340, 740], [340, 300]]) {
+    await size(width, height);
+    // "Add a stop:" begins the line its planets are on.
+    const line = await pl.locator('.pl-chips[role="group"]').evaluate((g) => [...g.children].slice(0, 2).map((e) => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; }));
+    expect(Math.abs(line[0] - line[1]), `${width}`).toBeLessThan(2);
+    for (const css of ['letter-spacing: 0', 'letter-spacing: 0.7px', 'font-family: Verdana, "DejaVu Sans"']) {
+      const style = await page.addStyleTag({ content: `.pl-view-tabs * { ${css} !important; }` });
+      const seen = new Set<string>();
+      for (const view of names) {
+        await viewTab(pl, view).click();
+        const tabs = await pl.locator('.pl-view-tabs').evaluate((bar) => {
+          const box = bar.getBoundingClientRect();
+          return { at: [box.left, box.top, box.width, box.height].map(Math.round).join(), cut: [...bar.children].filter((b) => b.scrollWidth > b.clientWidth || b.getBoundingClientRect().right > box.right + 0.5).map((b) => b.textContent) };
+        });
+        expect(tabs.cut, `${width} × ${height}, ${css}`).toEqual([]);
+        seen.add(tabs.at);
+        if (css === 'letter-spacing: 0') await page.screenshot({ path: `${SHOTS}/4o-view-${width}x${height}-${names.indexOf(view)}.png` });
+      }
+      expect([...seen], `${width} × ${height}, ${css}`).toHaveLength(1);
+      expect(Number([...seen][0].split(',')[3])).toBeLessThan(30);
+      await style.evaluate((e) => (e as HTMLElement).remove());
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
 test('flyby chain: Where next? takes the map\'s place, reads out the next orbit, and adds a pass that Undo takes back', async ({ page }) => {
   const pl = await whereNext(page);
   // The arrival's burn counts, so a search for dates has a reason to arrive slowly.
@@ -1149,7 +1226,7 @@ test('flyby chain: Where next? takes the map\'s place, reads out the next orbit,
   await page.keyboard.press('Enter');
   await expect(pl.locator('.pl-stop')).toHaveCount(4);
   // And back to the top-down map.
-  await pl.getByRole('button', { name: /^Back to the top-down map/ }).click();
+  await viewTab(pl, 'Chain').click();
   await expect(pl.locator('.pl-where')).toBeHidden();
   await expect(pl.locator('svg.pl-chain-map path.pl-leg')).toHaveCount(3);
   expect(errors).toEqual([]);
@@ -1166,29 +1243,27 @@ test('flyby chain: Where next? enlarged takes no room from the routes or the top
   const enlarge = pl.getByRole('button', { name: 'Enlarge', exact: true });
   const smaller = pl.getByRole('button', { name: 'Smaller', exact: true });
   // With a route of the list as the chain, as it was found.
-  await pl.getByRole('button', { name: /^Suggest routes/ }).click();
+  await viewTab(pl, 'Routes').click();
   await pl.locator('select[title="Where the routes go"]').selectOption('jupiter');
   await expect(pl.locator('.pl-route-row').first()).toContainText('By Venus, Earth, Earth', { timeout: 30_000 });
   await pl.locator('.pl-route-row').first().click();
   await expect(pl.locator('.pl-stop')).toHaveCount(5);
   await searched(pl);
-  await pl.getByRole('button', { name: /^Back to the top-down map/ }).click();
-  await pl.getByRole('button', { name: /^Where next/ }).click();
+  await viewTab(pl, 'Where next?').click();
   await all(true);
   await enlarge.click();
   await all(false);
   await expect(smaller).toBeVisible();
   // The routes and the map have their usual size, with the results, the stops and the plots.
-  await pl.getByRole('button', { name: /^Back to the top-down map/ }).click();
-  await pl.getByRole('button', { name: /^Suggest routes/ }).click();
+  await viewTab(pl, 'Routes').click();
   await expect(pl.locator('.pl-routes')).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/4p-routes-after-enlarge.png` });
   await all(true);
-  await pl.getByRole('button', { name: /^Back to the top-down map/ }).click();
+  await viewTab(pl, 'Chain').click();
   await expect(pl.locator('svg.pl-chain-map')).toBeVisible();
   await all(true);
   // Back at Where next?, it is as large as it was, and the button says so.
-  await pl.getByRole('button', { name: /^Where next/ }).click();
+  await viewTab(pl, 'Where next?').click();
   await all(false);
   await expect(smaller).toBeVisible();
   await expect(enlarge).toHaveCount(0);
@@ -1417,7 +1492,7 @@ test('flyby chain: Suggest routes finds the way to Jupiter by Venus and the Eart
   expect(Number(/([\d.]+) km\/s/.exec((await pl.locator('.pl-chain-sum').textContent())!)![1])).toBeLessThan(4.5);
   await expect(pl.locator('.pl-chain-sum')).not.toContainText('Too low');
   await page.screenshot({ path: `${SHOTS}/4m-route-dates.png` });
-  await pl.locator('.pl-routes').getByRole('button', { name: /^Back to the top-down map/ }).click();
+  await viewTab(pl, 'Chain').click();
   await expect(pl.locator('svg.pl-chain-map path.pl-leg')).toHaveCount(4);
   await page.screenshot({ path: `${SHOTS}/4n-route-map.png` });
   expect(errors).toEqual([]);
@@ -1553,8 +1628,7 @@ test('flyby chain: a diamond or a route takes nothing for a chain it does not sh
   await plotsReady(pl);
   await expect(pl.locator('.pl-stop')).toHaveCount(2);
   // The same with a route: those listed leave from the Earth, and the chain from Mars now.
-  await pl.locator('.pl-where').getByRole('button', { name: /^Back to the top-down map/ }).click();
-  await pl.getByRole('button', { name: /^Suggest routes/ }).click();
+  await viewTab(pl, 'Routes').click();
   const rows = pl.locator('.pl-route-row');
   await expect(rows.first()).toContainText('By Venus, Earth, Earth', { timeout: 30_000 });
   await pl.evaluate((root) => {
