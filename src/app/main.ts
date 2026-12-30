@@ -944,7 +944,7 @@ const PREVIEW_REST_MS = 120;
 /** With no new orbit after the burn for this long (ms) the handle rests: the rest is drawn as it comes. */
 const PREVIEW_RESTS_MS = 50;
 /** After the release the last edit's flight is flown to its end for no longer than this (ms), then the whole of it, scored. */
-const PREVIEW_END_MS = 500;
+const PREVIEW_END_MS = 1000;
 const liveEvents = (): LiveEvents => new LiveEvents(LIVE_BODIES, (t, which, p, v) => eph.evaluateBodies(t, which, p, v));
 const LIVE_BODIES = BODIES.map((b) => ({ id: b.id, refRadius: b.refRadius, atmosphere: ATMOSPHERE_HEIGHT[b.id] ?? 0 }));
 /** While a line comes in nearly every frame of a drag, its crossings wait for a frame without one, but no longer than this, ms (five times that with the cursor before the burn: those shown are around it, and stay as they are). */
