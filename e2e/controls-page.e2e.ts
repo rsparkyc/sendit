@@ -191,8 +191,9 @@ test('buttons, choices, texts, folds, questions and windows work, and the player
   await name.fill('Venus');
   await expect(holds(page, name)).toHaveText('Venus');
   const slider = item(page, 'Slider');
-  await slider.getByRole('slider').press('ArrowRight');
-  await expect(slider.locator('.cx-holds b')).toHaveText('0.4');
+  await slider.getByRole('slider', { name: 'Opacity', exact: true }).press('ArrowRight');
+  await expect(slider.locator('.cx-holds b').first()).toHaveText('0.4');
+  await expect(slider.locator('.ui-range-value').first()).toHaveText('40%');
   const fold = item(page, 'Fold');
   await fold.getByText('Nodes and passes').click();
   await expect(fold.locator('.cx-holds b').first()).toHaveText('true');

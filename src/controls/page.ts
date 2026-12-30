@@ -3,7 +3,7 @@
  * what it holds. What the fields hold is in this file's closures; nothing is kept.
  */
 import { ask, showShareLink } from '../app/ask-dialog';
-import { button, checkbox, checkRow, el, fact, fillBodySelect, fold, foldNote, section, setSummary, setText } from '../app/dom';
+import { button, checkbox, checkRow, el, fact, fillBodySelect, fold, foldNote, section, setSummary, setText, slider, sliderRow } from '../app/dom';
 import { DurationField } from '../app/duration-field';
 import { keptFold, panelFold } from '../app/folds';
 import { aboveZero, NumberField, type NumberFieldOptions } from '../app/number-field';
@@ -319,12 +319,12 @@ function buttons(): HTMLElement[] {
   offOn.setAttribute('aria-pressed', 'true');
   offOn.disabled = true;
   return [item({
-    name: 'Button', code: 'button(text, onClick, \'primary\') · src/app/dom.ts, .ui-btn',
+    name: 'Button', code: 'button(text, onClick, \'primary\', { title, ariaLabel }) · src/app/dom.ts, .ui-btn',
     use: 'Buttons are dark, and light when they are on. The bold one with a brighter edge does what the window is for; a part of a window has at most one.',
     notes: ['aria-pressed: "true" is on, "false" is off. Light means on, never “press me”.', 'primary: the main action.', 'small: beside a field, in a table or a title bar.', 'icon: quiet, for a sign alone. Give it an aria-label and a title.'],
     lines: [
       { caption: 'Primary and normal', body: group(press('Insert burn', 'primary'), press('Refine')), holds: last.root },
-      { caption: 'Small', body: group(press('Small primary', 'primary small'), press('Small', 'small')) },
+      { caption: 'Small', body: group(press('Small primary', 'primary small'), press('Small', 'small'), press('Small, disabled', 'small', true)) },
       { caption: 'Icon', body: group(cross) },
       { caption: 'On, off, and beside them a primary and a normal one', body: group(toggle, second, press('Insert burn', 'primary'), press('Refine')), holds: toggled.root },
       { caption: 'Disabled', body: group(press('Insert burn', 'primary', true), press('Refine', '', true), offOn, press('✕', 'icon', true)) },
@@ -418,10 +418,18 @@ function texts(): HTMLElement[] {
   const find = input('ui-input', 'Find a number', '');
   find.i.type = 'search';
   find.i.placeholder = 'Find a number';
-  const slider = el('input', { type: 'range', min: '0.05', max: '0.8', step: '0.05', value: '0.35', ariaLabel: 'Opacity' });
-  const at = held('');
-  slider.oninput = () => at.set(slider.value);
-  at.set(slider.value);
+  const range = (name: string, className = '', disabled = false) => {
+    const s = slider({ min: '0.05', max: '0.8', step: '0.05', value: '0.35', ariaLabel: name, className, disabled });
+    const h = held(''), said = el('span');
+    s.oninput = () => {
+      h.set(s.value);
+      setText(said, `${Math.round(Number(s.value) * 100)}%`);
+    };
+    s.dispatchEvent(new Event('input'));
+    return { s, said, h: h.root };
+  };
+  const shown = range('Opacity'), alone = range('Opacity, no value'), tiny = range('Opacity, small', 'small'), still = range('Opacity, disabled', '', true);
+  tiny.s.style.width = '36px';
   return [
     item({
       name: 'Text input', code: '<input class="ui-input">',
@@ -435,9 +443,15 @@ function texts(): HTMLElement[] {
       ],
     }),
     item({
-      name: 'Slider', code: '<input type="range"> in .frow · style.css',
-      use: 'How something looks, where the exact number does not matter. It has no ui- class yet.',
-      lines: [{ body: row('Opacity', slider), holds: at.root }],
+      name: 'Slider', code: 'slider({ … }), sliderRow(slider, value) · src/app/dom.ts, .ui-range',
+      use: 'How something looks, or an amount found by eye. For an exact number use a NumberField.',
+      notes: ['sliderRow: with what it stands at beside it.', 'small: for a window’s title bar.', 'Arrow keys step it; Home and End go to its ends.', 'The timeline’s is the same one with a larger thumb.'],
+      lines: [
+        { caption: 'With its value', body: row('Opacity', sliderRow(shown.s, shown.said)), holds: shown.h },
+        { caption: 'Alone', body: row('Opacity', alone.s), holds: alone.h },
+        { caption: 'Small', body: group(tiny.s), holds: tiny.h },
+        { caption: 'Disabled', body: row('Opacity', sliderRow(still.s, still.said)), holds: still.h },
+      ],
     }),
   ];
 }
