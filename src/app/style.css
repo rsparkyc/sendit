@@ -411,6 +411,8 @@ html.touch .fctl .btn.small { min-width: 44px; flex: 1 0 44px; }
 .gizmo .dragging { cursor: grabbing; }
 .gizmo .dragging::before { box-shadow: 0 0 0 1px #000, 0 0 0 5px rgba(255,255,255,0.25); }
 .gizmo.editing .gz-handle:not(.dragging), .gizmo.editing .gz-grip:not(.dragging) { opacity: 0.35; }
+/* Dragged along behind a body: dimmed, and still there to follow. */
+.gizmo.behind .gz-grip::before, .gizmo.behind .gz-prec { opacity: 0.7; }
 canvas#view { cursor: grab; }
 canvas#view.grabbing { cursor: grabbing; }
 canvas#view.add-here { cursor: crosshair; }

@@ -30,6 +30,7 @@
  */
 import { el } from './dom';
 import { GIZMO } from './palette';
+import type { Slide } from './path-drag';
 
 export interface GizmoHost {
   /** A right click on it: for the marker underneath. */
@@ -47,15 +48,16 @@ export interface GizmoHost {
    * Mission time of the trajectory point nearest a client point, or null. With `drag` (the node's current time and
    * the previous pointer position), only the stretch of path near that time is searched, so a drag slides the node
    * continuously and never jumps to another revolution drawn nearby. `at` is that point's client position (null when
-   * it is not drawn): during a drag the gizmo is drawn there, on the line, wherever the pointer wanders. `zoomed`: the
-   * view was zoomed during this drag, which can put the node behind a body; it then slides on along the hidden line.
+   * there is none): during a drag the gizmo is drawn there, on the line, wherever the pointer wanders, also behind a body.
+   * `slide`: what this drag has done so far (path-drag.ts), the host's to change.
    */
-  timeAt(x: number, y: number, drag?: { t: number; px: number; py: number; zoomed: boolean }): { t: number; at: { x: number; y: number } | null } | null;
+  timeAt(x: number, y: number, drag?: { t: number; px: number; py: number; slide: Slide }): { t: number; at: { x: number; y: number } | null } | null;
   /**
    * Client position at mission time t of the way the node slides along (the point timeAt would pick), or null when it is
-   * not drawn there. During a time drag the grip is redrawn there every frame, as the camera may move. `zoomed`: as in timeAt.
+   * not drawn there. During a time drag the grip is redrawn there every frame, as the camera may move. `hidden`: it is
+   * behind a body there, and the gizmo is dimmed.
    */
-  pathAt?(t: number, zoomed: boolean): { x: number; y: number } | null;
+  pathAt?(t: number): { x: number; y: number; hidden?: boolean } | null;
   /** Set node i's time; returns the node's index afterwards (nodes stay sorted by time). */
   setTime(i: number, t: number): number;
   /** An axis drag of node i starts (null: it ends). The node's place on the trajectory does not change while only its delta-v does. */
@@ -285,7 +287,7 @@ export class ManeuverGizmo {
   /** The drag in progress. */
   private drag:
     | { kind: 'axis'; h: number; id: number; x0: number; y0: number; pull: number; dv: number[]; last: number; raf: number }
-    | { kind: 'time'; id: number; x: number; y: number; px: number; py: number; x0: number; y0: number; moved: boolean; type: string; ox: number; oy: number; dist: number; zoomed: boolean }
+    | { kind: 'time'; id: number; x: number; y: number; px: number; py: number; x0: number; y0: number; moved: boolean; type: string; ox: number; oy: number; dist: number; zoomed: boolean; slide: Slide }
     | null = null;
 
   constructor(private readonly host: GizmoHost) {
@@ -355,8 +357,9 @@ export class ManeuverGizmo {
     if (this.drag?.kind === 'time') {
       const d = this.drag;
       if (this.zoomedFrom(d.dist)) d.zoomed = true;
-      const p = d.moved || d.zoomed ? this.host.pathAt?.(n.t, d.zoomed) : null;
+      const p = d.moved || d.zoomed ? this.host.pathAt?.(n.t) : null;
       if (p) {
+        this.root.classList.toggle('behind', !!p.hidden);
         d.x = p.x;
         d.y = p.y;
       }
@@ -509,7 +512,7 @@ export class ManeuverGizmo {
     this.capture(e);
     // The edit (and its undo step) starts once the press moves past the tap slop: a tap or double tap on the grip
     // goes to the map as if the grip were not there (it covers the node marker).
-    this.drag = { kind: 'time', id: e.pointerId, x: this.anchor.x, y: this.anchor.y, px: e.clientX, py: e.clientY, x0: e.clientX, y0: e.clientY, moved: false, type: e.pointerType, ox: 0, oy: 0, dist: this.host.distance?.() ?? 0, zoomed: false };
+    this.drag = { kind: 'time', id: e.pointerId, x: this.anchor.x, y: this.anchor.y, px: e.clientX, py: e.clientY, x0: e.clientX, y0: e.clientY, moved: false, type: e.pointerType, ox: 0, oy: 0, dist: this.host.distance?.() ?? 0, zoomed: false, slide: { dir: 0, back: 0 } };
     this.listenWheel(true);
   }
 
@@ -550,7 +553,7 @@ export class ManeuverGizmo {
       this.root.classList.add('editing');
       // The burn's middle is a little off the way it slides along, which is that without the burn: the grip goes over to it
       // where it stands in time, and moves from there as the pointer does.
-      const n = this.host.node(this.node), p = n && this.host.pathAt?.(n.t, false);
+      const n = this.host.node(this.node), p = n && this.host.pathAt?.(n.t);
       if (p) {
         d.ox = p.x - d.x;
         d.oy = p.y - d.y;
@@ -565,11 +568,17 @@ export class ManeuverGizmo {
       d.ox = d.x - d.px;
       d.oy = d.y - d.py;
     }
-    const prev = { x: d.px + d.ox, y: d.py + d.oy };
-    d.px = e.clientX;
-    d.py = e.clientY;
     const n = this.host.node(this.node);
-    const hit = this.host.timeAt(e.clientX + d.ox, e.clientY + d.oy, n ? { t: n.t, px: prev.x, py: prev.y, zoomed: d.zoomed } : undefined);
+    // Every place the pointer has been at since the last frame: where it turned at a limb tells which way the node goes on (path-drag.ts).
+    const seen = n ? e.getCoalescedEvents?.() ?? [] : [];
+    let t = n?.t, hit: ReturnType<GizmoHost['timeAt']> = null;
+    for (const p of seen.length ? seen : [e]) {
+      const prev = { x: d.px + d.ox, y: d.py + d.oy };
+      d.px = p.clientX;
+      d.py = p.clientY;
+      const h = this.host.timeAt(d.px + d.ox, d.py + d.oy, t === undefined ? undefined : { t, px: prev.x, py: prev.y, slide: d.slide });
+      if (h) [hit, t] = [h, h.t];
+    }
     // The gizmo is drawn at the chosen point on the trajectory, not under the pointer: it slides along the line at
     // once, before the edited plan's replay lands.
     if (hit?.at) {
@@ -596,7 +605,7 @@ export class ManeuverGizmo {
     this.listenWheel(false);
     for (const h of this.handles) h.el.classList.remove('dragging');
     this.grip.classList.remove('dragging');
-    this.root.classList.remove('editing');
+    this.root.classList.remove('editing', 'behind');
     this.layout();
     if (d.kind === 'axis' || d.moved) this.host.gesture(false);
     if (d.kind === 'axis') this.host.pin?.(null);

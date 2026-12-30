@@ -56,7 +56,7 @@ import { CoreEngine } from './core-engine';
 import { newNodeFrame, nodeGroundAxes, overGround, stopOverGround, type Axes, type GroundWorld, type NodeFrame } from './ground';
 import { burnAxes, ManeuverGizmo, type ScreenAxis } from './gizmo';
 import { BurnWay, burnTimeWithin, partDue, sameBefore } from './burn-way';
-import { dragReach, dragSampleIndex, LONG_SEGMENT, sampleIndexAt, type ScreenPt, slideFromSample } from './path-drag';
+import { dragReach, LONG_SEGMENT, sampleIndexAt, type ScreenPt, type Slide, slideAlong } from './path-drag';
 import { DOT_TAP_RADIUS, dotUnderTap, isDoubleTap, kindOfLabel, pickTarget, type PickCandidate } from './pick';
 import { poolSizing } from './schedule';
 import { objectiveBodies, statusOf } from './status';
@@ -1579,23 +1579,22 @@ function trajectoryScreenAt(tMission: number, visibleOnly = false, between = fal
   return p;
 }
 
+/** Fractional index of absolute time t on a path. */
+function pathIndexAt(path: FramePath, t: number): number {
+  const v = vertexAt(path.times, t), h = path.times[v + 1] - path.times[v];
+  return h > 0 ? v + Math.max(0, t - path.times[v]) / h : v;
+}
 /**
- * Mission time a node drag moves to along `path` (the burn's way: wayPath): the nearest point within a short stretch of it around mission time
- * `fromT` (path-drag.ts), so the node slides along its revolution instead of jumping to another one drawn nearby.
- * Between samples it slides along the line drawn there (#231). After a zoom
- * during the drag (`zoomed`) it also slides on behind a body the zoom put it behind; off camera it stays where it is.
+ * Mission time a node drag moves to along `path` (the burn's way: wayPath) from mission time `fromT`, and where that is: seen or behind a
+ * body (path-drag.ts slideAlong). Behind the camera it stays where it is.
  */
-function dragTrajectory(path: FramePath, x: number, y: number, fromT: number, prevX: number, prevY: number, zoomed: boolean): { t: number; at: { x: number; y: number } | null } | null {
-  if (path.times.length === 0) return null;
-  const epoch = store.get().plan.epoch;
-  const count = path.times.length;
-  const from = sampleIndexAt(path.times, fromT + epoch);
-  const hidden = zoomed && !pathPointOnScreen(path, from, true);
-  if (hidden && !pathPointOnScreen(path, from, false)) return null;
-  const at = (f: number): ScreenPt => pathPointOnScreen(path, f, !hidden);
-  const i = dragSampleIndex(at, count, from, x, y, dragReach(prevX, prevY, x, y), WAY_HIDDEN);
-  if (i < 0) return null;
-  const f = slideFromSample(at, count, i, x, y, 1);
+function dragTrajectory(path: FramePath, x: number, y: number, drag: { t: number; px: number; py: number; slide: Slide }): { t: number; at: ScreenPt } | null {
+  const count = path.times.length, { epoch } = store.get().plan;
+  if (count === 0) return null;
+  const at = (f: number): ScreenPt => pathPointOnScreen(path, f, false);
+  const from = pathIndexAt(path, drag.t + epoch);
+  if (!at(from)) return null;
+  const f = slideAlong(at, count, from, x, y, dragReach(drag.px, drag.py, x, y), drag.slide);
   const k = Math.floor(f);
   const t = f > k ? path.times[k] + (f - k) * (path.times[k + 1] - path.times[k]) : path.times[k];
   return { t: t - epoch, at: at(f) };
@@ -1604,8 +1603,6 @@ function dragTrajectory(path: FramePath, x: number, y: number, fromT: number, pr
 // The way a burn slides along while its time is dragged: the flight without it (burn-way.ts).
 /** The coasts without a burn there are for the latest full flight, by burn: the next one's comes with it, a later one's when that is selected. */
 let ways: { plan: MissionPlan; coasts: Map<number, Float64Array> } | null = null;
-/** A run of this many points behind a body ends a drag there (dragSampleIndex): a third of a low orbit, where the line is smooth. */
-const WAY_HIDDEN = 100;
 /** The way of the last burn dragged. */
 let way: BurnWay | null = null;
 /** The stretch of it on the map around the burn, and the line drawn of that. */
@@ -1658,13 +1655,12 @@ function wayPath(i: number, t: number): SmoothPath | null {
 function wayScreenAt(i: number, t: number, visibleOnly: boolean): ScreenPt {
   const path = wayPath(i, t), at = store.get().plan.epoch + t;
   if (!path || path.times.length === 0 || way!.end < at) return null;
-  const v = vertexAt(path.times, at), h = path.times[v + 1] - path.times[v];
-  return pathPointOnScreen(path, h > 0 ? v + Math.max(0, at - path.times[v]) / h : v, visibleOnly);
+  return pathPointOnScreen(path, pathIndexAt(path, at), visibleOnly);
 }
 /** The time a drag of burn i's grip gives it, and where on its way that is; null: it stays. */
-function slideTo(i: number, x: number, y: number, drag: { t: number; px: number; py: number; zoomed: boolean }): { t: number; at: ScreenPt } | null {
+function slideTo(i: number, x: number, y: number, drag: { t: number; px: number; py: number; slide: Slide }): { t: number; at: ScreenPt } | null {
   const s = store.get(), path = wayPath(i, drag.t);
-  const hit = path && way && dragTrajectory(path, x, y, drag.t, drag.px, drag.py, drag.zoomed);
+  const hit = path && way && dragTrajectory(path, x, y, drag);
   if (!hit) return null;
   const end = way!.end - s.plan.epoch;
   // Most of the coast is behind it: more of it is flown from the burn's new time, unless the flight ends there.
@@ -1672,7 +1668,7 @@ function slideTo(i: number, x: number, y: number, drag: { t: number; px: number;
   // Without the coast the way ends at the ignition, before the burn's middle: it can go back, but not on, until that is here.
   if (!way!.coasts && hit.t >= end - 1e-3) return null;
   const t = burnTimeWithin(s.plan, i, hit.t, earliestIgnition(s));
-  return t === null ? null : t === hit.t ? hit : { t, at: wayScreenAt(i, t, !drag.zoomed) };
+  return t === null ? null : t === hit.t ? hit : { t, at: wayScreenAt(i, t, false) };
 }
 /** The drag is over. The way is kept: the next grab may come before the flight of the new time does. */
 function endSlide(): void {
@@ -1843,9 +1839,9 @@ const gizmo: ManeuverGizmo = new ManeuverGizmo({
     const t = pickTrajectory(x, y, 80);
     return t === null || t < nowMet(store.get()) ? null : { t, at: null };
   },
-  pathAt(t, zoomed) {
-    const i = store.get().selectedNode;
-    return i === null ? null : wayScreenAt(i, t, !zoomed);
+  pathAt(t) {
+    const i = store.get().selectedNode, p = i === null ? null : wayScreenAt(i, t, false);
+    return p && { ...p, hidden: !wayScreenAt(i!, t, true) };
   },
   setTime(i, t) {
     editor.updateNode(i, { t }, 'gizmo');
