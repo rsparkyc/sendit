@@ -57,8 +57,7 @@
 .burn-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 24px; }
 .burn-head > .ui-input { flex: 1; min-height: 22px; padding-block: 1px; }
 .burn-head-title { flex: 1; padding-left: 4px; color: var(--text-2); }
-/* Five sizes beside the frame, and "0.001 m/s" between a row's buttons. */
-.burn-head > .ui-seg > button { padding: 0 6px; font-variant-numeric: tabular-nums; }
+/* (The time's − and + stand under those of the delta-vs: window.css, .ui-step.tuner.) */
 .node-detail .ui-step-amount { width: 54px; }
 :is(.node-detail, .sep-detail) > :is(.ui-facts, .ground-box) { padding: 2px 4px; }
 /* A burn already flown: its numbers, without the means to change them. */

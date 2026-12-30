@@ -150,6 +150,8 @@ select[aria-expanded="true"] { outline: 2px solid var(--edge-strong); outline-of
 /* A few choices side by side, one of them on. */
 .ui-seg { flex: none; display: inline-flex; border: 1px solid var(--edge); border-radius: var(--radius); overflow: hidden; }
 .ui-seg > button { min-height: 20px; padding: 0 8px; font: var(--fs-small)/1 system-ui, sans-serif; color: var(--text-2); background: none; border: 0; cursor: pointer; }
+/* (tuner.ts StepChoice: five sizes.) */
+.ui-seg.steps > button { padding: 0 6px; font-variant-numeric: tabular-nums; }
 .ui-seg > button + button { border-left: 1px solid var(--edge); }
 .ui-seg > button:hover { color: var(--text); background: var(--surface-1); }
 .ui-seg > button:focus-visible { outline-offset: -2px; }
@@ -185,6 +187,7 @@ html.touch .ui-check-row { min-height: 44px; }
 .ui-step .ui-btn.icon { min-width: 22px; min-height: 22px; font-size: var(--fs-text); }
 .ui-step .ui-input { flex: 1; min-height: 22px; padding-block: 1px; text-align: right; }
 .ui-step-amount { flex: none; width: 46px; text-align: center; font-size: var(--fs-small); color: var(--text-2); white-space: nowrap; }
+.ui-step.tuner > .ui-step-amount { width: 54px; } /* "0.001 m/s" */
 .ui-step .ui-step-btn { font-size: 15px; line-height: 1; color: var(--text); background: var(--surface-2); border-color: var(--edge); }
 .ui-step .ui-step-btn:hover { background: var(--surface-3); }
 /* Out of reach (its time has passed): just the value. */

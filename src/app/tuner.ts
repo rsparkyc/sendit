@@ -78,7 +78,7 @@ export class StepChoice {
     });
     this.onChange(sync);
     sync();
-    const root = el('div', { className: 'ui-seg' }, ...btns);
+    const root = el('div', { className: 'ui-seg steps' }, ...btns);
     root.setAttribute('role', 'group');
     root.setAttribute('aria-label', `Step size, ${this.unit}`);
     return root;
@@ -356,6 +356,7 @@ export abstract class Stepper {
 export class Tuner extends Stepper {
   constructor(private readonly o: TunerOptions) {
     super(o);
+    this.root.classList.add('tuner');
     const quiet = (text: string, title: string, f: () => void) => {
       const b = el('button', { className: 'ui-btn icon', type: 'button', textContent: text, title });
       b.setAttribute('aria-label', `${o.name ?? o.label}: ${title.toLowerCase()}`);
