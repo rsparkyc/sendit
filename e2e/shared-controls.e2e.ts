@@ -76,8 +76,13 @@ test.describe('stacked rows', () => {
         expect(await page.locator('.node-detail .met-input').evaluate((i: HTMLInputElement) => i.scrollWidth - i.clientWidth)).toBeLessThanOrEqual(0);
       }
       expect(await everyStep(page, page.locator('.node-detail .ui-step:has(.met-input)'))).toContain('1 month');
-      await page.locator('.node-detail').getByRole('button', { name: 'Coarse' }).click();
-      await everyStep(page, page.locator('.node-detail .ui-step:has(.dv)'));
+      const sizes = await page.locator('.node-detail .ui-seg > button').all();
+      expect(sizes.length).toBeGreaterThan(2);
+      for (const size of sizes) {
+        await size.click();
+        await everyStep(page, page.locator('.node-detail .ui-step:has(.dv)').first());
+        expect(await columns(page.locator('.node-detail'))).toEqual({ rows: 4, box: ONE, dec: ONE, inc: ONE });
+      }
 
       await openWindow(page, 'launch');
       await page.locator('select[title="How the flight starts"]').selectOption('state');
