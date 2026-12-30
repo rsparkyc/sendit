@@ -97,7 +97,7 @@ html.touch .btn { min-height: 44px; min-width: 44px; padding: 6px 12px; }
 .btn.active { color: #fff; border-color: var(--edge-strong); background: var(--surface-3); }
 .btn.small { font-size: 12px; padding: 2px 7px; }
 .btn.bad { color: var(--bad); border-color: rgba(255, 120, 120, 0.5); }
-input, select { font: 12px var(--mono); color: var(--fg); background: rgba(0,0,0,0.45); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; min-height: 26px; min-width: 0; }
+input, select { font: 12px var(--mono); color: var(--fg); background-color: rgba(0,0,0,0.45); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; min-height: 26px; min-width: 0; }
 select { font-family: inherit; }
 html.touch input, html.touch select { font-size: 16px; min-height: 44px; padding: 6px 8px; }
 input:focus, select:focus { outline: 2px solid var(--edge-strong); outline-offset: 0; }
@@ -570,7 +570,7 @@ html.touch .scrub-met { min-height: 44px; }
 .path-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .path-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .path-row > .path-mode { flex: none; width: 72px; min-height: 24px; padding-block: 1px; }
-.path-row > .path-mode.quiet:not(:hover, :focus) { color: var(--text-2); }
+.path-row > .path-mode.quiet:not(:hover, :focus, [aria-expanded="true"]) { color: var(--text-2); }
 .path-reset { justify-self: start; min-height: var(--tap, 26px); }
 
 /* core-failure.ts: the physics engine did not load or failed. */

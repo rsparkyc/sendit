@@ -62,6 +62,9 @@ test('every shared control of window.css is on the page', async ({ page }) => {
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Flight length…' }).click();
   await look();
+  await item(page, 'Dropdown').getByRole('button', { name: 'Show' }).first().click();
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await look();
   expect(families.filter((f) => !seen.has(f)), 'window.css has a shared control that src/controls/page.ts does not show: add it there').toEqual([]);
 });
 

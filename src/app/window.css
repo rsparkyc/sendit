@@ -83,7 +83,7 @@
 .ui-btn.icon { flex: none; min-width: 26px; min-height: 26px; padding: 0; color: var(--text-2); background: none; border-color: transparent; }
 .ui-btn.icon:hover { color: var(--text); background: var(--surface-2); }
 .ui-btn:focus-visible, .ui-input:focus-visible, .ui-seg > button:focus-visible, .ui-fold > summary:focus-visible { outline: 2px solid var(--text); outline-offset: 0; }
-.ui-input { width: 100%; min-width: 0; min-height: var(--ctl-h); padding: 3px 6px; font: var(--fs-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: var(--field); border: 1px solid var(--edge); border-radius: var(--radius); color-scheme: dark; }
+.ui-input { width: 100%; min-width: 0; min-height: var(--ctl-h); padding: 3px 6px; font: var(--fs-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background-color: var(--field); border: 1px solid var(--edge); border-radius: var(--radius); color-scheme: dark; }
 /* A part folded away: its title, and in a few words what is in it. */
 .ui-fold { border-top: 1px solid var(--edge); }
 .ui-fold > summary { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--ctl-h); font-size: var(--fs-text); color: var(--text); cursor: pointer; list-style: none; border-radius: var(--radius); }
@@ -127,8 +127,26 @@
 .mr-choices .mr-row:hover { background: var(--surface-1); }
 .mr-choices .mr-row > b { font-size: var(--fs-small); color: var(--text-2); }
 /* A field that reads as text until the pointer or the focus is on it. */
-.ui-input.quiet { padding-left: 2px; background: none; border-color: transparent; text-overflow: ellipsis; }
-.ui-input.quiet:hover, .ui-input.quiet:focus { background: var(--field); border-color: var(--edge); }
+.ui-input.quiet { padding-left: 2px; background-color: transparent; border-color: transparent; text-overflow: ellipsis; }
+.ui-input.quiet:is(:hover, :focus, [aria-expanded="true"]) { background-color: var(--field); border-color: var(--edge); }
+/* A dropdown: the <select>'s box with the app's own mark, and the list it opens (select-list.ts), in the page's top layer.
+   (The two :not()s are there for their weight: the mark keeps its room whatever a form does with its fields' padding.) */
+select { appearance: none; -webkit-appearance: none; text-overflow: ellipsis; cursor: pointer; background-repeat: no-repeat; background-position: right 7px center; background-size: 8px 5px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M.7.7 4 4 7.3.7' fill='none' stroke='%23a2a6ad' stroke-width='1.4'/%3E%3C/svg%3E"); }
+select:not([multiple]):not([size]) { padding-right: 20px; }
+select:disabled { opacity: 0.5; cursor: default; }
+select[aria-expanded="true"] { outline: 2px solid var(--edge-strong); outline-offset: 0; }
+.ui-list { position: fixed; inset: auto; margin: 0; padding: 3px; box-sizing: border-box; width: max-content; max-width: min(440px, calc(100vw - 8px)); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; pointer-events: auto; -webkit-user-select: none; user-select: none; text-align: left; text-shadow: none; letter-spacing: normal; text-transform: none;
+  font: var(--fs-text)/1.35 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: rgb(var(--win-rgb)); border: 1px solid var(--edge-strong); border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45); }
+.ui-list:focus { outline: none; }
+.ui-list-row { min-height: 24px; box-sizing: border-box; padding: 4px 10px 4px 7px; border-radius: 3px; overflow-wrap: anywhere; cursor: default; }
+.ui-list-row.in { padding-left: 19px; }
+.ui-list-row.active { background: var(--surface-2); }
+.ui-list-row[aria-selected="true"] { color: var(--on-text); background: var(--on); }
+.ui-list-row[aria-selected="true"].active { background: var(--on-hover); }
+.ui-list-row[aria-disabled="true"] { opacity: 0.45; }
+.ui-list-head { padding: 6px 7px 2px; font-size: var(--fs-small); color: var(--text-2); }
+.ui-list-group + *, .ui-list-row + .ui-list-group { margin-top: 4px; }
 /* A few choices side by side, one of them on. */
 .ui-seg { flex: none; display: inline-flex; border: 1px solid var(--edge); border-radius: var(--radius); overflow: hidden; }
 .ui-seg > button { min-height: 20px; padding: 0 8px; font: var(--fs-small)/1 system-ui, sans-serif; color: var(--text-2); background: none; border: 0; cursor: pointer; }

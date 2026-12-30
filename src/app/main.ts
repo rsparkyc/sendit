@@ -110,6 +110,7 @@ import { bodyName as passBody, explainPass, nowLabel, pairOf, passPairs, passSho
 import { loadSaved, tourFor, parsePlanHash, planHash, save, versionNotice } from './share';
 import { decodeView, encodeView } from './view-hash';
 import { Store, WARP_RATES, type AppState, type ReplayView } from './store';
+import { ownSelects } from './select-list';
 import { isTypingTarget, matchBinding, stepLevel } from './shortcuts';
 import { TimeKeys } from './time-keys';
 import { averageInterval, sliceMs } from './frame-interval';
@@ -244,6 +245,7 @@ const editor = new Editor(store, fingerprint);
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 const overlay = document.getElementById('labels') as HTMLElement;
 const hudRoot = document.getElementById('hud') as HTMLElement;
+ownSelects(); // every dropdown opens the app's own list
 installTapLayer(); // every button-like control acts once per clean touch tap, even when the browser drops its click
 // A first visit shows the readouts and, under them, the mission; whatever opens keeps clear of the body in focus and the selected burn.
 const layout = new Layout(hudRoot, ['readouts', 'mission'], () => mapKeepsClear());

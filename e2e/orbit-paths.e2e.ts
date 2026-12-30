@@ -106,6 +106,7 @@ test('each body has a choice of Auto, Show and Hide: it does what it says, is ke
   // Back to Auto, from the keyboard: nothing of it is kept.
   await choice('Mars').focus();
   await page.keyboard.type('Auto');
+  await page.keyboard.press('Enter');
   await expect(choice('Mars')).toHaveValue('auto');
   await expect(state('Mars')).toHaveText('· hidden');
   await expect.poll(() => drawn('mars')).toBe(false);
