@@ -62,6 +62,9 @@ test('every shared control of window.css is on the page', async ({ page }) => {
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Flight length…' }).click();
   await look();
+  await item(page, 'Dropdown').getByRole('button', { name: 'Show' }).first().click();
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await look();
   expect(families.filter((f) => !seen.has(f)), 'window.css has a shared control that src/controls/page.ts does not show: add it there').toEqual([]);
 });
 
@@ -140,7 +143,7 @@ test('on is light, and turning something on or off moves nothing', async ({ page
   const toggle = buttons.getByRole('button', { name: 'Choose', exact: true }).first(), second = buttons.getByRole('button', { name: 'Choose, off at first' });
   const light = await look(toggle), dark = await look(second), primary = await look(buttons.getByRole('button', { name: 'Insert burn' }).first());
   expect(new Set([light, dark, primary]).size).toBe(3);
-  const seg = item(page, 'Segmented choice').getByRole('button', { name: 'Show' });
+  const seg = item(page, 'Segmented choice').getByRole('button', { name: 'Medium' });
   const alone = page.getByRole('checkbox', { name: 'Burn 1 enabled' }), row = page.getByRole('checkbox', { name: 'Rotation axis' });
   for (const c of [toggle, second, seg, alone, row]) {
     const [at, was] = [await box(c), await look(c)];
@@ -173,8 +176,8 @@ test('buttons, choices, texts, folds, questions and windows work, and the player
   await buttons.getByRole('button', { name: 'Insert burn' }).first().click();
   await expect(buttons.locator('.cx-holds b').first()).toHaveText('Insert burn');
   const seg = item(page, 'Segmented choice');
-  await seg.getByRole('button', { name: 'Hide' }).click();
-  await expect(seg.locator('.cx-holds b')).toHaveText('Hide');
+  await seg.getByRole('button', { name: 'Coarse' }).click();
+  await expect(seg.locator('.cx-holds b')).toHaveText('Coarse');
   const select = page.getByRole('combobox', { name: 'Body', exact: true });
   await select.selectOption({ label: 'Mars' });
   await expect(holds(page, select)).toHaveText('Mars');

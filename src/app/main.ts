@@ -103,14 +103,16 @@ import { coreReports } from './core-report';
 import { SceneView, UNIT } from './scene';
 import { burnLabel } from './node-names';
 import { markOf, stopOfBurn, tourLine } from './kept-tour';
-import { cleanProfile } from './profile';
+import { cleanProfile, passesOf, type Pass } from './profile';
 import { ProfileKeeper } from './profile-keeper';
+import { BodyShadows, explainShadow, LEAST_PX, oneMark, shadowName, uncrowded, type Outline, type ShadowPass } from './body-shadows';
 import { ProfileMap } from './profile-map';
 import { passTable } from './profile-ui';
-import { bodyName as passBody, explainPass, nowLabel, pairOf, passPairs, passShown, plannedLabel } from './profile-view';
+import { atPass, bodyName as passBody, EXPLAIN_SHIP, explainPass, livePairs, nowLabel, pairOf, passAround, passLate, passPairs, passShown, plannedLabel, shipAtPassLabel, shipLabel, shipOff } from './profile-view';
 import { loadSaved, tourFor, parsePlanHash, planHash, save, versionNotice } from './share';
 import { decodeView, encodeView } from './view-hash';
 import { Store, WARP_RATES, type AppState, type ReplayView } from './store';
+import { ownSelects } from './select-list';
 import { isTypingTarget, matchBinding, stepLevel } from './shortcuts';
 import { TimeKeys } from './time-keys';
 import { averageInterval, sliceMs } from './frame-interval';
@@ -245,6 +247,7 @@ const editor = new Editor(store, fingerprint);
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 const overlay = document.getElementById('labels') as HTMLElement;
 const hudRoot = document.getElementById('hud') as HTMLElement;
+ownSelects(); // every dropdown opens the app's own list
 installTapLayer(); // every button-like control acts once per clean touch tap, even when the browser drops its click
 // A first visit shows the readouts and, under them, the mission; whatever opens keeps clear of the body in focus and the selected burn.
 const layout = new Layout(hudRoot, ['readouts', 'mission'], () => mapKeepsClear());
@@ -276,6 +279,8 @@ scene.renderer.setPixelRatio(Math.min(DPR_CAP, window.devicePixelRatio || 1));
 const camera = new OrbitCamera();
 camera.inertia = !reducedMotion.matches;
 reducedMotion.addEventListener?.('change', () => (camera.inertia = !reducedMotion.matches));
+scene.sunFx.still = reducedMotion.matches;
+reducedMotion.addEventListener?.('change', () => { scene.sunFx.still = reducedMotion.matches; viewDirty = true; });
 camera.setDistance(Number(params.get('dist') ?? 6e7), true);
 if (params.has('az')) camera.azimuth = Number(params.get('az'));
 if (params.has('el')) camera.elevation = Number(params.get('el'));
@@ -332,8 +337,24 @@ function labelPick(key: string): void {
     store.set({ selectedPass: i });
     const go = el('button', { className: 'btn tp-correct', type: 'button', textContent: 'Correct course for this pass…' });
     go.onclick = () => { hideTapPop(); planner.correctPass(i); };
+    const look = el('button', { className: 'btn', type: 'button', textContent: 'Look at this time', title: 'Move the time cursor to the planned time of this pass: the planned ship is here then, and yours where it is at that moment' });
+    look.onclick = () => { hideTapPop(); lookAt(p.planned.t); };
     const table = passTable(s, i);
-    showTapPop(null, at.x, at.y, explainPass(p), [...(table ? [table] : []), ...(p.planned.t > nowT(s) && !p.off?.onPlan ? [go] : [])], `${passBody(p.planned.body)} pass`);
+    showTapPop(null, at.x, at.y, explainPass(p), [...(table ? [table] : []), look, ...(p.planned.t > nowT(s) && !p.off?.onPlan ? [go] : [])], `${passBody(p.planned.body)} pass`);
+    return;
+  }
+  if (key.startsWith('bs:')) {
+    const [, kind, k] = key.split(':'), q = shadows.shown[Number(k)];
+    if (!q) return;
+    if (kind === 'planned' && q.pair !== null) return labelPick(`pp:${q.pair}`);
+    const t = kind === 'planned' ? q.planned : q.now;
+    const look = el('button', { className: 'btn', type: 'button', textContent: 'Look at this time', title: 'Move the time cursor to the ship’s closest approach' });
+    look.onclick = () => { hideTapPop(); if (t !== null) lookAt(t); };
+    showTapPop(null, at.x, at.y, explainShadow(kind as 'now' | 'both', BODIES[q.body].name, q.late), [look], `${BODIES[q.body].name} pass`);
+    return;
+  }
+  if (key === 'pship') {
+    showTapPop(null, at.x, at.y, EXPLAIN_SHIP, [], 'Planned ship');
     return;
   }
   if (key === VIRTUAL) return virtualMenu();
@@ -364,7 +385,10 @@ function labelPick(key: string): void {
     if (!ev) return; // of the flight before an edit: gone in a moment
     store.set({ selectedEvent: i, t: ev.t, paused: true, loadingTarget: ev.t });
     const x = allListed.find((y) => y.index === i);
-    if (x) showTapPop(null, at.x, at.y, eventExplain(x, bodyName), lockButtons(key));
+    // (A pass as high as planned has no ring of its own on the map: from here to when it was to be.)
+    const plan = x && pairOf(pairsShown(), x.ev), look = el('button', { className: 'btn', type: 'button', textContent: 'Look at its planned time', title: 'Move the time cursor to when this pass was planned: the planned ship is here then, and yours where it is at that moment' });
+    if (plan) look.onclick = () => { hideTapPop(); lookAt(plan.planned.t); };
+    if (x) showTapPop(null, at.x, at.y, eventExplain(x, bodyName), [...(plan ? [look] : []), ...lockButtons(key)]);
   } else store.set({ focus: Number(key) });
 }
 /** Screen position of a label's anchor point (for popovers). */
@@ -713,7 +737,7 @@ let virtualNodesAt = 0;
 for (const l of virtual.lines) scene.addLayer(l);
 scene.addLayer(virtual.stand);
 /** The flight as planned (profile.ts), beside the one expected now. */
-const profileMap = new ProfileMap(UNIT), PROFILE_CSS = `#${MAP.profile.toString(16)}`;
+const profileMap = new ProfileMap(UNIT, () => PARENTS), PROFILE_CSS = `#${MAP.profile.toString(16)}`;
 scene.addLayer(profileMap);
 new ProfileKeeper(store);
 store.subscribe((s, p) => { if (s.planned !== p.planned) markersDirty = true; });
@@ -2982,9 +3006,11 @@ function burnOrbit(r: ReplayView): [number, number] | null {
 function plannedMarks(c: FrameContext, frame: FrameSpec, s: AppState): LabelItem[] {
   const pairs = pairsShown();
   profileMap.update(c, frame, viewSettings.showProfile ? s.planned : null, pairs, coverageVersion, bodyIndex);
-  if (!profileMap.marks.length) return [];
+  const ship = plannedShip(s);
   const now = nowT(s), shown = passShown(s);
-  return profileMap.marks.flatMap(({ i, at, now: on }) => {
+  /** The pass whose ring the planned ship is on: one mark for the two, and the ring says it. */
+  let ringed = -1;
+  const rings: LabelItem[] = profileMap.marks.flatMap(({ i, at, now: on }) => {
     const p = pairs[i];
     // Once flown a pass is only a comparison: shown while it is the one picked.
     if (!p || (p.planned.t <= now && s.selectedPass !== i)) return [];
@@ -2994,8 +3020,79 @@ function plannedMarks(c: FrameContext, frame: FrameSpec, s: AppState): LabelItem
     if (apart < 9) return [];
     // Named: the next pass or the one picked, and those of the body looked at. (A tour of moons has some fifty.)
     const near = i === shown || s.focus === bodyIndex(p.planned.body);
-    return [{ key: `pp:${i}`, text: near ? plannedLabel(p.planned) : '', color: PROFILE_CSS, priority: i === shown ? 640 : 25, x, y, marker: true, offset: 0, onScreen: seen, className: 'marker planned-pass', title: `${explainPass(p)} Click for the numbers.`, occluded: seen && behindBody(at, 0), t: p.planned.t }];
+    const here = !!ship?.off && ship.pass === i && ship.on && atPass(p, s.t) && Math.hypot(ship.x - x, ship.y - y) < 9;
+    if (here) ringed = i;
+    return [{ key: `pp:${i}`, text: here ? shipAtPassLabel(p.planned, ship.offNamed!) : near ? plannedLabel(p.planned) : '', color: PROFILE_CSS, priority: here ? SHIP_PRIORITY : i === shown ? 640 : 25, x, y, marker: true, offset: 0, onScreen: seen, className: `marker planned-pass${here ? ' here' : ''}`, title: `${explainPass(p)} Click for the numbers.`, occluded: seen && behindBody(at, 0), t: p.planned.t, alone: here }];
   });
+  if (ship && ringed < 0) rings.push({ key: 'pship', text: shipLabel(ship.off), color: PROFILE_CSS, priority: SHIP_PRIORITY, x: ship.x, y: ship.y, marker: true, offset: 0, onScreen: ship.on, className: `marker planned-ship${shipShown.kept ? ' old' : ''}`, title: EXPLAIN_SHIP, occluded: ship.on && behindBody(profileMap.ship.at, 0), alone: true });
+  return rings;
+}
+/** Of the planned ship's name: before the events', after the body looked at. */
+const SHIP_PRIORITY = 950;
+/** Whether the planned ship is there at the cursor, and the ship to hold it against; set before every render (placePlannedShip). */
+const shipShown = { planned: false, craft: false, kept: false };
+function placePlannedShip(s: AppState, craft: boolean, kept: boolean): void {
+  shipShown.planned = viewSettings.showProfile && profileMap.shipAt(s.planned, s.t, fs);
+  shipShown.craft = craft;
+  shipShown.kept = kept;
+  profileMap.lineTo(shipShown.planned && craft ? scFrame : null);
+}
+/** The planned ship on the screen, and how far the ship is from it, in words; null when it is not to be shown: none, or on the ship itself. */
+function plannedShip(s: AppState): { x: number; y: number; on: boolean; pass: number | null; off: string | null; offNamed: string | null } | null {
+  if (!shipShown.planned) return null;
+  const q = profileMap.ship, on = scene.project(q.at, 0, camera.position, proj), x = proj.x, y = proj.y;
+  if (!shipShown.craft) return { x, y, on, pass: null, off: null, offNamed: null };
+  if (scene.project(scFrame, 0, camera.position, projA) && Math.hypot(projA.x - x, projA.y - y) < 9) return null;
+  // (The ship of the flight before an edit, until the new one is flown this far, with that one's passes.)
+  const pairs = shipShown.kept ? passPairs(s) : livePairs(s), pass = passAround(pairs, s.t), pair = pass === null ? null : pairs[pass];
+  const b = pair ? 3 * bodyIndex(pair.planned.body) : -1;
+  const to = [0, 1, 2].map((k) => q.state[k] - scState[k]), v = [0, 1, 2].map((k) => scState[3 + k] - (pair ? vel[b + k] : 0));
+  return { x, y, on, pass, off: shipOff(to, v, pair), offNamed: shipOff(to, v, pair, true) };
+}
+const shadows = new BodyShadows();
+let expected: { r: ReplayView; passes: Pass[] } | null = null;
+/** The passes of the flight shown; of the one before an edit until the new one is flown. */
+function passesNow(r: ReplayView): Pass[] {
+  if (!expected || (expected.r !== r && !r.kept)) expected = { r, passes: passesOf(r.result.events) };
+  return expected.passes;
+}
+/** The passes whose body gets its shadows: the next or the one picked, the one the cursor is at, and those of the body looked at. */
+function shadowPasses(s: AppState): ShadowPass[] {
+  const r = bestEstimate(s), now = nowT(s);
+  if (!r) return [];
+  if (viewSettings.showProfile && s.planned) {
+    const pairs = r.kept ? passPairs(s) : livePairs(s), shown = passShown(s), around = passAround(pairs, s.t);
+    return uncrowded(pairs.flatMap((p, i) => {
+      const body = bodyIndex(p.planned.body), named = i === shown || i === around;
+      if ((!named && s.focus !== body) || (p.planned.t <= now && s.selectedPass !== i)) return [];
+      return [{ pair: i, body, now: p.now?.t ?? null, planned: p.planned.t, late: passLate(p), named }];
+    }));
+  }
+  const passes = passesNow(r), next = passes.findIndex((p) => p.t > now), picked = s.selectedEvent === null ? undefined : r.result.events[s.selectedEvent]?.t;
+  return uncrowded(passes.flatMap((p, i) => {
+    const body = bodyIndex(p.body), named = i === next || p.t === picked;
+    return (!named && s.focus !== body) || (p.t <= now && p.t !== picked) ? [] : [{ pair: null, body, now: p.t, planned: null, late: null, named }];
+  }));
+}
+/** Where the passed bodies are at the passes, on the map of what they go around. `rings`: the planned passes' marks, which name the planned place already. */
+function shadowMarks(c: FrameContext, frame: FrameSpec, s: AppState, rings: readonly LabelItem[]): LabelItem[] {
+  const out: LabelItem[] = [];
+  shadows.update(c, frame, shadowPasses(s), PARENTS, coverageVersion).forEach((q, k) => {
+    const name = BODIES[q.body].name;
+    const outline = (at: Float64Array | null): (Outline & { on: boolean; at: Float64Array }) | null => {
+      if (!at) return null;
+      const on = scene.project(at, 0, camera.position, proj);
+      return { x: proj.x, y: proj.y, on, at, d: Math.max(LEAST_PX, 2 * scene.pixelRadius(BODIES[q.body].radius, Math.hypot(at[0] - camera.position[0], at[1] - camera.position[1], at[2] - camera.position[2]))) };
+    };
+    const a = outline(q.nowAt), b = outline(q.plannedAt), one = !!a && !!b && a.on && b.on && oneMark(a, b);
+    const put = (o: NonNullable<typeof a>, kind: 'now' | 'planned' | 'both') => {
+      const said = kind === 'planned' && rings.some((x) => x.text && Math.hypot(x.x - o.x, x.y - o.y) < 20);
+      out.push({ key: `bs:${kind}:${k}`, text: said ? '' : shadowName(kind === 'planned' ? kind : 'now', name, q.late), color: kind === 'planned' ? PROFILE_CSS : meta[q.body].color, priority: q.named ? (kind === 'planned' ? 630 : 900) : 24, x: o.x, y: o.y, marker: true, offset: o.d / 2, size: o.d, alone: true, onScreen: o.on, className: `marker body-shadow ${kind === 'now' ? 'expected' : kind}`, title: explainShadow(kind, name, q.late), occluded: o.on && behindBody(o.at, 0, q.body) });
+    };
+    if (a) put(a, one ? 'both' : 'now');
+    if (b && !one) put(b, 'planned');
+  });
+  return out;
 }
 /** Draw the faint line, once per grab and frame of reference. */
 function drawGhost(frame: FrameSpec): void {
@@ -3649,6 +3746,18 @@ function glowTick(now: number, t: number): void {
   glowFrames++;
   scene.redraw();
 }
+/** Its own light marks the Sun where it is too small to see: no dot over it (style.css). */
+const sunBody = BODIES.findIndex((b) => b.id === 'sun');
+/** Between full frames, while a resolved Sun is on screen: redraw what moves on it, slowly (each frame drawn anyway shows it too). */
+const SUN_FRAME_MS = 1000 / 15;
+let sunFrames = 0;
+let lastSunDraw = 0;
+function sunTick(now: number): void {
+  if (!scene.sunFx.animating || now - Math.max(lastSunDraw, lastGlowDraw, lastRender) < SUN_FRAME_MS - 4) return;
+  lastSunDraw = now;
+  sunFrames++;
+  scene.redraw();
+}
 let renderCount = 0;
 const busyLabel = () => (store.get().paused && camera.settled() ? 'idle when still · ' : '');
 let renderedCoverage = -1;
@@ -3719,6 +3828,7 @@ function tick(now: number): void {
   const busy = !s.paused || s.loadingTarget !== null || viewDirty || !camera.settled() || coverageVersion !== renderedCoverage || trajectoryDirty || markersDirty || pathsPending || pathJob !== null || smoothJob !== null || crossingWork !== null || profileMap.pending;
   if (!busy && now - lastRender < 1000) {
     if (glowOn) glowTick(now, t);
+    sunTick(now);
     requestAnimationFrame(tick);
     return;
   }
@@ -3804,6 +3914,7 @@ function tick(now: number): void {
         craftStand.set(scFrame, framePos.subarray(c, c + 3), BODIES[frame.center].radius);
       }
     }
+    placePlannedShip(s, scVisible, scKept);
     scene.render(camera.position, camera.target, framePos, fs.axes);
     camera.markRendered();
 
@@ -3818,7 +3929,7 @@ function tick(now: number): void {
       const px = scene.pixelRadius(BODIES[i].radius, d);
       if (on && px > 4) discs.push({ x: proj.x, y: proj.y, r: px });
       if (on && i === aimed) targetMark.update({ x: proj.x, y: proj.y, r: px, behind: behindBody(framePos, 3 * i, i) });
-      items.push({ key: String(i), text: BODIES[i].name, color: meta[i].color, title: i === aimed ? 'The target. Click to focus, right-click to clear it.' : 'Click to focus, right-click to set it as the target.', priority: (i === s.focus ? 1000 : i === aimed ? 900 : 0) + Math.log10(BODIES[i].gm), x: proj.x, y: proj.y, marker: px < 3, offset: px < 3 ? (i === aimed ? 7 : 0) : px, onScreen: on });
+      items.push({ key: String(i), text: BODIES[i].name, color: meta[i].color, title: i === aimed ? 'The target. Click to focus, right-click to clear it.' : 'Click to focus, right-click to set it as the target.', priority: (i === s.focus ? 1000 : i === aimed ? 900 : 0) + Math.log10(BODIES[i].gm), x: proj.x, y: proj.y, marker: px < 3, offset: px < 3 ? (i === aimed ? 7 : 0) : px, onScreen: on, ...(i === sunBody && scene.sunFx.state.flare > 0.3 ? { className: 'star' } : {}) });
     }
     // A ship at the drop-off says so itself: the two marks would be one, and the ship the one hidden.
     const marks = virtual.marks(), drop = marks.find((q) => q.kind === 'drop'), atDrop = drop && marks.find((q) => q.kind === 'slot' && Math.hypot(q.x - drop.x, q.y - drop.y) < 8);
@@ -3862,7 +3973,8 @@ if (burnGone) cutCrossings();
     if (locksDirty) resolveLocks(frame); // which points are locked
     updateApsides(t);
     drawGhost(frame);
-    items.push(...plannedMarks(ctx, frame, s));
+    const rings = plannedMarks(ctx, frame, s);
+    items.push(...rings, ...shadowMarks(ctx, frame, s, rings));
     for (const m of apsisMarkers) {
       const on = scene.project(m.pos, 0, camera.position, proj);
       // The orbit the burn being edited leads to: named first, unless it is all but a point on the screen.
@@ -4046,6 +4158,9 @@ Object.assign(window, {
     /** The flight's line on the map (absolute s, points in the frame, burn arcs), and whether it or the nodes are still being worked out; `hold` keeps them so. */
     /** The flight as planned on the map (profile-map.ts): its marks and what drawing it costs. */
     profileMap,
+    plannedShip: () => plannedShip(store.get()),
+    /** The passed bodies' shadows (body-shadows.ts). */
+    shadows: () => shadows.shown,
     pairs: () => passPairs(store.get()),
     lines: {
       hold: (what: 'path' | 'nodes' | null): void => { linesHeld = what; viewDirty = true; },
@@ -4149,6 +4264,8 @@ Object.assign(window, {
     renders: () => renderCount,
     /** The orbit lines' glow: frames that only moved it, and a fixed wall time (s) to hold it at (null: run). */
     glow: { on: () => glowOn, frames: () => glowFrames, hold: (s: number | null): void => { glowHold = s; } },
+    /** Frames that only moved the Sun's prominences. */
+    sunFrames: () => sunFrames,
     /** Map pick at a client point: the candidates (kinds, keys) and the winner by the precedence in pick.ts. */
     pickAt(x: number, y: number, touch = false, withBodies = true): { candidates: PickCandidate[]; winner: PickCandidate | null } {
       const candidates = candidatesAt(x, y, touch, withBodies);

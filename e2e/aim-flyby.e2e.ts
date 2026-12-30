@@ -42,6 +42,7 @@ const nodes = (page: Page): Promise<{ t: number; dv: number[] }[]> => page.evalu
 const selected = (page: Page) => page.evaluate(() => (window as any).sendit.store.get().selectedNode);
 const undos = (page: Page) => page.evaluate(() => (window as any).sendit.editor.history.past.length);
 const toggle = (page: Page) => page.getByRole('button', { name: 'Aim for a flyby…' });
+const fill = (page: Page) => toggle(page).evaluate((e) => getComputedStyle(e).backgroundColor);
 const go = (page: Page) => page.locator('.aim-tool').getByRole('button', { name: 'Aim this burn' });
 const applied = (page: Page) => page.waitForFunction(() => document.querySelector('.aim-tool .pl-result')?.getAttribute('data-applied') === 'true', null, { timeout: 120_000 });
 
@@ -53,8 +54,15 @@ test('closed by default, one click opens and closes it; aims the burn with the p
   await expect(tool).toBeHidden();
   const closed = (await panel.boundingBox())!.height;
   await panel.screenshot({ path: `${SHOTS}/closed.png` });
+  const [at, dark] = [await toggle(page).boundingBox(), await fill(page)];
   await toggle(page).click();
   await expect(tool).toBeVisible();
+  // Light while its form is open, and no larger.
+  await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
+  await page.mouse.move(0, 0);
+  expect(await fill(page)).not.toBe(dark);
+  const now = (await toggle(page).boundingBox())!;
+  expect([now.width, now.height]).toEqual([at!.width, at!.height]);
   expect((await panel.boundingBox())!.height - closed).toBeLessThan(150);
   await panel.screenshot({ path: `${SHOTS}/open.png` });
   await toggle(page).click();

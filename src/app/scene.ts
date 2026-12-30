@@ -521,12 +521,12 @@ export class SceneView {
     this.light = new THREE.PointLight(0xffffff, 3, 0, 0);
     this.scene.add(this.light, new THREE.AmbientLight(0xffffff, 0.06));
     this.visuals = new BodyVisuals(this.renderer, this.bodies, lightBody); // textures, IAU orientation, rings
-    this.sunFx = new SunFx(this.scene); // glow and lens flare (sun-fx.ts)
+    this.sunFx = new SunFx(this.scene, lightBody < 0 ? null : this.bodies[lightBody]); // after the visuals: they look at the Sun's material
     if (lightBody < 0) this.sunFx.enabled = false;
     if (typeof window !== 'undefined') (window as { senditSunFx?: SunFx }).senditSunFx = this.sunFx; // tests
   }
 
-  /** Sun glow and lens flare (sun-fx.ts). */
+  /** The Sun's glare, corona and prominences (sun-fx.ts). */
   readonly sunFx: SunFx;
 
   /** Lines something else keeps, in frame coordinates. */
@@ -712,8 +712,9 @@ export class SceneView {
     this.redraw();
   }
 
-  /** Draw the last frame again with the same camera and positions (only the glow has moved). */
+  /** Draw the last frame again with the same camera and positions (only the orbits' glow, or the Sun's prominences, have moved). */
   redraw(): void {
+    this.sunFx.setTime(performance.now());
     this.renderer.render(this.scene, this.camera);
     this.sunFx.renderOverlay(this.renderer);
   }

@@ -1,89 +1,27 @@
 /**
- * Sun glow ("bloom") and lens flare. Purely cosmetic; reads mesh positions the scene already set.
+ * The Sun's light around its disc. Purely cosmetic; reads mesh positions the scene already set.
  *
- * Bloom: a full-screen bloom pass (UnrealBloomPass) would mean an EffectComposer, losing the canvas MSAA and the
- * stencil the faint-revolution lines rely on, plus several half-resolution blur passes every frame on phones. The
- * only bright thing in the scene is the Sun, so its bloom is drawn directly: an additive, depth-tested billboard
- * behind the Sun's disc (a planet in front hides the part it covers, so an eclipse leaves a corona around the
- * limb). It never shrinks below a few dozen pixels, so a distant Sun still reads as a bright star.
+ * A full-screen bloom pass (UnrealBloomPass) would mean an EffectComposer, losing the canvas MSAA and the stencil the
+ * faint-revolution lines rely on. The only bright thing in the scene is the Sun, so its light is drawn directly, as
+ * shaders on a few quads (no image assets). What is drawn follows how large the disc is on screen, in two looks that
+ * cross-fade (`flareAt`, `detailAt`) while it is some 20 to 70 px across:
  *
- * Lens flare: a starburst at the Sun and a few ghosts along the line through the screen center, drawn in a
- * screen-space overlay after the scene. Its strength is the fraction of the Sun's disc that no body covers
- * (circle-overlap of angular discs, on the CPU: no GPU readback), so it fades as a planet slides over the Sun and
- * is gone when the Sun is hidden. It also fades out as the Sun leaves the screen.
+ * Far away, a bright star. A small halo stands at the Sun's depth, so a planet in front hides the part it covers. Over
+ * the scene lies the glare, as an eye or a lens makes it: a white core, a smooth tail with no edge, fine uneven rays
+ * that melt into it, and a few faint ghosts along the line through the screen center. Its strength is the fraction of
+ * the disc that no body covers (circle-overlap of angular discs, on the CPU: no GPU readback), so it fades as a planet
+ * slides over the Sun and is gone when the Sun is hidden. It also fades out as the Sun leaves the screen.
  *
- * All textures are generated here on a canvas (no image assets, nothing to license). Cost: one extra sprite in the
- * scene and up to seven in the overlay, all small additive quads, the same on phones and desktops.
+ * Close up, a place. No glare; a corona with streamers around the limb, a thin chromosphere and limb darkening
+ * (sun-corona.ts), and prominences standing on the surface (sun-prominences.ts). All at their own depth, so planets
+ * cover them, and an eclipse leaves the corona around the planet's limb.
+ *
+ * Motion (drifting filaments, a flare now and then) follows `phase`, wall time in seconds. It asks for no frames
+ * itself: `animating` says whether a new phase would show, and the app then redraws at a low rate (main.ts, sunTick).
  */
 import * as THREE from 'three';
-
-/** Radial gradient texture on a canvas: stops are [offset 0..1, alpha 0..1]. */
-function radial(size: number, stops: readonly [number, number][], rgb = '255,255,255', ring?: [number, number]): THREE.Texture {
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const g = c.getContext('2d')!;
-  const h = size / 2;
-  const grad = g.createRadialGradient(h, h, 0, h, h, h);
-  for (const [o, a] of stops) grad.addColorStop(o, `rgba(${rgb},${a})`);
-  g.fillStyle = grad;
-  g.fillRect(0, 0, size, size);
-  if (ring) {
-    // A thin bright annulus (a lens ghost's rim) on top.
-    g.strokeStyle = `rgba(${rgb},${ring[1]})`;
-    g.lineWidth = size * 0.03;
-    g.beginPath();
-    g.arc(h, h, h * ring[0], 0, 2 * Math.PI);
-    g.stroke();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-/** Soft glow with a hot core and a long faint tail (approximates a bloom kernel). */
-function glowTexture(): THREE.Texture {
-  return radial(256, [[0, 1], [0.08, 0.9], [0.2, 0.45], [0.45, 0.12], [0.7, 0.03], [1, 0]]);
-}
-
-/** Starburst: thin rays over a soft core. */
-function starTexture(): THREE.Texture {
-  const size = 512;
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const g = c.getContext('2d')!;
-  const h = size / 2;
-  g.globalCompositeOperation = 'lighter';
-  const core = g.createRadialGradient(h, h, 0, h, h, h * 0.35);
-  core.addColorStop(0, 'rgba(255,255,255,0.9)');
-  core.addColorStop(0.3, 'rgba(255,240,220,0.35)');
-  core.addColorStop(1, 'rgba(255,220,180,0)');
-  g.fillStyle = core;
-  g.fillRect(0, 0, size, size);
-  // Rays: fixed pseudo-random lengths (deterministic, no Math.random) so every load looks the same.
-  const rays = 12;
-  for (let i = 0; i < rays; i++) {
-    const a = (i / rays) * Math.PI * 2 + 0.13;
-    const len = h * (i % 3 === 0 ? 0.98 : i % 2 === 0 ? 0.62 : 0.45);
-    const w = i % 3 === 0 ? 3 : 2;
-    g.save();
-    g.translate(h, h);
-    g.rotate(a);
-    const lg = g.createLinearGradient(0, 0, len, 0);
-    lg.addColorStop(0, 'rgba(255,250,235,0.55)');
-    lg.addColorStop(1, 'rgba(255,230,200,0)');
-    g.fillStyle = lg;
-    g.beginPath();
-    g.moveTo(0, -w);
-    g.lineTo(len, 0);
-    g.lineTo(0, w);
-    g.closePath();
-    g.fill();
-    g.restore();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
+import { NOISE, SCREEN, makeCorona, patchSurface, type CoronaUniforms } from './sun-corona';
+import { makeProminences, type ProminenceUniforms } from './sun-prominences';
 
 /** Fraction of a disc of angular radius `a` covered by a disc of angular radius `b` at separation `d` (flat approximation). */
 export function discCover(a: number, b: number, d: number): number {
@@ -98,71 +36,177 @@ export function discCover(a: number, b: number, d: number): number {
   return Math.min(1, area / (Math.PI * a2));
 }
 
-interface Ghost { t: number; size: number; color: number; opacity: number; tex: 'disc' | 'ring' }
+/** Smooth step in the logarithm of the size, so that zooming (exponential) crosses it evenly. */
+function logStep(from: number, to: number, px: number): number {
+  const x = Math.min(1, Math.max(0, Math.log(Math.max(px, 1e-9) / from) / Math.log(to / from)));
+  return x * x * (3 - 2 * x);
+}
+/** Strength of the glare (1 far away, 0 with the disc resolved) for a disc of radius `px` CSS px. */
+export const flareAt = (px: number): number => 1 - logStep(7, 34, px);
+/** Strength of the corona, limb and texture (0 far away, 1 with the disc resolved). */
+export const detailAt = (px: number): number => logStep(9, 36, px);
+/** The prominences come a little later: under this they would be a pixel or two of noise. */
+export const prominencesAt = (px: number): number => logStep(24, 80, px);
+/** Disc radius, CSS px, from which their motion can be seen. */
+const MOVES_PX = 40;
 
-/** Ghost positions as a multiple of the Sun's offset from screen center (1 = at the Sun, -1 = mirrored). */
+interface Ghost { t: number; size: number; color: number; opacity: number }
+
+/** Ghost positions as a multiple of the Sun's offset from screen center (1 = at the Sun, -1 = mirrored); size of the screen's shorter side. */
 const GHOSTS: readonly Ghost[] = [
-  { t: 0.55, size: 0.05, color: 0xffd9a0, opacity: 0.35, tex: 'disc' },
-  { t: 0.25, size: 0.11, color: 0x9fd0ff, opacity: 0.16, tex: 'ring' },
-  { t: -0.15, size: 0.035, color: 0xbfffd0, opacity: 0.35, tex: 'disc' },
-  { t: -0.45, size: 0.16, color: 0xb8a0ff, opacity: 0.12, tex: 'ring' },
-  { t: -0.8, size: 0.07, color: 0xffb080, opacity: 0.22, tex: 'disc' },
+  { t: 0.5, size: 0.022, color: 0xffd9a0, opacity: 0.10 },
+  { t: -0.22, size: 0.045, color: 0xa8d4ff, opacity: 0.05 },
+  { t: -0.6, size: 0.085, color: 0xc4b4ff, opacity: 0.035 },
 ];
 
+// A quad of `uSize` px (half its side) around the Sun or a ghost, at the depth of `center`.
+const QUAD_VERT = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_vertex>
+uniform vec3 uCenter;
+uniform vec2 uSize; // half its side, in NDC
+varying vec2 vQ;
+void main() {
+  vQ = position.xy;
+  gl_Position = projectionMatrix * viewMatrix * vec4(uCenter, 1.0);
+  gl_Position.xy += position.xy * uSize * gl_Position.w;
+  #include <logdepthbuf_vertex>
+}`;
+
+// The star's image: r in CSS px. Core, then a tail like a lens's (a power law), taken to exactly 0 at the quad's edge.
+const GLARE_FRAG = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_fragment>
+uniform float uHalf;  // half the quad's side, CSS px
+uniform float uDisc;  // the disc's radius, CSS px
+uniform float uGain;
+uniform float uRays;
+uniform float uCore;  // how far the disc is burned out: it shows its own face as this goes to 0
+varying vec2 vQ;
+${NOISE}
+float around(float a, float n, float seed) { // noise around the circle, n cells
+  float x = a / 6.2831853 * n, i = floor(x), f = x - i;
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(hash12(vec2(i, seed)), hash12(vec2(mod(i + 1.0, n), seed)), f);
+}
+void main() {
+  #include <logdepthbuf_fragment>
+  float q = length(vQ);
+  if (q >= 1.0) discard;
+  float r = q * uHalf, w = 1.0 - q * q;
+  w *= w;
+  float s = max(uDisc, 1.6);
+  float core = exp(-pow(r / (s * 1.35 + 1.5), 2.0)) * uCore;
+  float e = max(0.0, r - s);
+  float near = 0.55 / (1.0 + pow(e / 7.0, 2.0));
+  float tail = 0.16 / (1.0 + pow(e / 26.0, 1.7));
+  float i = core + (near + tail) * mix(smoothstep(0.75 * s, 1.1 * s, r), 1.0, uCore);
+  if (uRays > 0.0) {
+    float a = atan(vQ.y, vQ.x) + 3.14159265;
+    float ray = pow(around(a, 97.0, 1.0), 5.0) * (0.35 + 0.9 * around(a, 23.0, 2.0)) + 0.6 * pow(around(a, 211.0, 3.0), 6.0);
+    float len = 14.0 + 38.0 * around(a, 41.0, 4.0);
+    i += uRays * ray * exp(-e / len) * smoothstep(3.0, 16.0, e);
+  }
+  i *= w * uGain;
+  vec3 tint = mix(vec3(1.0, 0.80, 0.55), vec3(1.0, 0.97, 0.91), smoothstep(0.0, 0.7, i));
+  gl_FragColor = vec4(dithered(min(i, 1.0) * tint), 1.0);
+}`;
+
+const GHOST_FRAG = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_fragment>
+uniform vec3 uColor;
+uniform float uGain;
+varying vec2 vQ;
+${NOISE}
+void main() {
+  #include <logdepthbuf_fragment>
+  float q = length(vQ);
+  if (q >= 1.0) discard;
+  gl_FragColor = vec4(dithered(uColor * uGain * (0.55 + 0.45 * q * q) * (1.0 - smoothstep(0.62, 1.0, q))), 1.0);
+}`;
+
+function quad(uniforms: Record<string, THREE.IUniform>, fragmentShader: string, depthTest: boolean): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
+  const u = { uCenter: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector2() }, ...uniforms };
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: u, vertexShader: QUAD_VERT, fragmentShader, ...SCREEN, depthTest }));
+  m.frustumCulled = false;
+  return m;
+}
+
 export class SunFx {
-  /** Set false to drop the glow and flare (tests, before / after screenshots). */
+  /** Set false to drop all of it (no Sun; tests, before / after screenshots). */
   enabled = true;
-  private readonly glow: THREE.Sprite;
+  /** Hold still (prefers-reduced-motion). */
+  still = false;
+  /** Tests: the phase to hold, s, or null for the clock. */
+  hold: number | null = null;
+  private readonly halo: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private readonly glare: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private readonly ghosts: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[] = [];
   private readonly overlay = new THREE.Scene();
   private readonly ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
-  private readonly star: THREE.Sprite;
-  private readonly ghosts: THREE.Sprite[] = [];
+  private readonly corona: THREE.Mesh;
+  private readonly prominences: THREE.Mesh;
+  private readonly surface = { value: 0 };
+  private readonly u: CoronaUniforms & ProminenceUniforms;
   private readonly s = new THREE.Vector3();
   private readonly b = new THREE.Vector3();
   private readonly v = new THREE.Vector3();
-  /** Last frame's state, for tests. */
-  readonly state = { visible: 0, flare: 0, x: 0, y: 0 };
+  private readonly m4 = new THREE.Matrix4();
+  /** Last frame's state, for tests: the Sun's visible fraction, the strength of the glare and its ghosts, of the corona, of the prominences, the disc's radius (px), and its place on the canvas (px). */
+  readonly state = { visible: 0, flare: 0, corona: 0, prominences: 0, sunPx: 0, x: 0, y: 0 };
+  /** Whether a frame at a later phase would look different: the disc is resolved and some of what moves is on screen. */
+  animating = false;
 
-  constructor(scene: THREE.Scene) {
-    const add = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending } as const;
-    this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffe2b0, ...add }));
-    this.glow.frustumCulled = false;
-    this.glow.renderOrder = -1; // before the transparent lines, so they draw over the haze
-    scene.add(this.glow);
-    const over = { ...add, depthTest: false };
-    this.star = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTexture(), color: 0xfff1dc, ...over }));
-    this.overlay.add(this.star);
-    const disc = radial(128, [[0, 0.9], [0.6, 0.6], [0.85, 0.25], [1, 0]]);
-    const ring = radial(128, [[0, 0.08], [0.7, 0.12], [0.9, 0.05], [1, 0]], '255,255,255', [0.8, 0.5]);
+  constructor(scene: THREE.Scene, sun: THREE.Mesh | null) {
+    const phase = { value: 0 };
+    this.u = {
+      uW: { value: 1 }, uProj: { value: new THREE.Vector4() }, uSun: { value: new THREE.Vector3() }, uViewToSun: { value: new THREE.Matrix3() }, uSunToView: { value: new THREE.Matrix3() },
+      uDetail: { value: 0 }, uPx: { value: 1 }, uPhase: phase, uR: { value: 1 }, uPerPx: { value: 1 }, uShow: { value: 0 },
+    };
+    this.corona = makeCorona(this.u);
+    this.prominences = makeProminences(this.u);
+    const glare = (rays: number) => ({ uHalf: { value: 1 }, uDisc: { value: 1 }, uGain: { value: 0 }, uRays: { value: rays }, uCore: { value: 1 } });
+    this.halo = quad(glare(0), GLARE_FRAG, true);
+    this.glare = quad(glare(0.2), GLARE_FRAG, false);
+    // Before the transparent lines, so they draw over the light.
+    this.halo.renderOrder = this.corona.renderOrder = -4;
+    this.prominences.renderOrder = -3;
+    for (const m of [this.halo, this.corona, this.prominences]) {
+      m.visible = false;
+      scene.add(m);
+    }
+    this.overlay.add(this.glare);
     for (const g of GHOSTS) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: g.tex === 'disc' ? disc : ring, color: g.color, ...over }));
-      this.ghosts.push(sp);
-      this.overlay.add(sp);
+      const m = quad({ uColor: { value: new THREE.Color().setHex(g.color, THREE.LinearSRGBColorSpace) }, uGain: { value: 0 } }, GHOST_FRAG, false);
+      this.ghosts.push(m);
+      this.overlay.add(m);
+    }
+    if (sun) {
+      // Finer than the shared sphere (64 x 32), whose flat edges would show against the rim.
+      sun.geometry = new THREE.SphereGeometry(1, 256, 128);
+      patchSurface(sun.material as THREE.Material, this.surface);
     }
   }
 
   /**
-   * Place the glow and flare. Positions are camera-relative render units (the camera sits at the origin),
+   * Place all of it. Positions are camera-relative render units (the camera sits at the origin),
    * `sun` the Sun mesh, `bodies` every body mesh (scale = radius), `w`, `h` the canvas in CSS px.
    */
   update(camera: THREE.PerspectiveCamera, sun: THREE.Mesh, bodies: readonly THREE.Mesh[], w: number, h: number): void {
-    const on = this.enabled;
-    this.glow.visible = on;
-    this.state.visible = this.state.flare = 0;
-    if (!on) return;
+    const st = this.state;
+    this.halo.visible = this.corona.visible = this.prominences.visible = this.glare.visible = this.animating = false;
+    st.visible = st.flare = st.corona = st.prominences = 0;
     const S = this.s.copy(sun.position);
     const ds = S.length();
     const rs = sun.scale.x;
-    if (!(ds > rs)) { // inside the Sun: nothing sensible to draw
-      this.glow.visible = false;
-      return;
-    }
-    // Glow: radius in px, at least a few dozen (a far Sun is a bright star), at most a good share of the screen.
+    this.surface.value = 1;
+    if (!this.enabled || !(ds > rs)) return; // (inside the Sun: nothing sensible to draw)
     const fpx = h / 2 / Math.tan((camera.fov * Math.PI) / 360); // px per unit angle-tangent
-    const sunPx = (rs / ds) * fpx;
-    const glowPx = Math.min(Math.max(sunPx * 5, 36), Math.max(w, h) * 0.9);
-    this.glow.position.copy(S);
-    this.glow.scale.setScalar(((2 * glowPx) / fpx) * ds);
+    const sunPx = (rs / Math.sqrt(ds * ds - rs * rs)) * fpx; // the limb's, not the center plane's: larger close up
+    st.sunPx = sunPx;
+    const detail = detailAt(sunPx);
+    this.surface.value = detail;
 
     // Occlusion: how much of the Sun's disc the nearer bodies cover.
     const as = Math.asin(Math.min(1, rs / ds));
@@ -189,34 +233,67 @@ export class SunFx {
     const margin = 0.15 * Math.min(w, h);
     const edge = Math.min(w / 2 + margin - Math.abs(x), h / 2 + margin - Math.abs(y));
     const onScreen = ahead ? Math.min(1, Math.max(0, edge / margin)) : 0;
-    // Weaker when the Sun's disc is huge on screen (close to it) so the flare doesn't wash out the view.
-    const near = 1 / (1 + Math.max(0, sunPx - 60) / 120);
-    const flare = visible * onScreen * near;
-    this.state.visible = visible;
-    this.state.flare = flare;
-    this.state.x = x + w / 2;
-    this.state.y = h / 2 - y;
+    const flare = visible * onScreen * flareAt(sunPx);
+    st.visible = visible;
+    st.flare = flare;
+    st.x = x + w / 2;
+    st.y = h / 2 - y;
 
-    const o = this.ortho;
-    o.left = -w / 2; o.right = w / 2; o.top = h / 2; o.bottom = -h / 2;
-    o.updateProjectionMatrix();
+    // Far away: the halo in the scene, the glare over it.
     const minDim = Math.min(w, h);
-    this.star.visible = flare > 0.002;
-    this.star.position.set(x, y, 0);
-    this.star.scale.setScalar(Math.max(minDim * 0.45, sunPx * 3));
-    (this.star.material as THREE.SpriteMaterial).opacity = 0.85 * flare;
-    for (let i = 0; i < GHOSTS.length; i++) {
-      const g = GHOSTS[i], sp = this.ghosts[i];
-      sp.visible = this.star.visible;
-      sp.position.set(x * g.t, y * g.t, 0);
-      sp.scale.setScalar(g.size * minDim * 2);
-      (sp.material as THREE.SpriteMaterial).opacity = g.opacity * flare;
-    }
+    const place = (m: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>, half: number, gain: number) => {
+      const u = m.material.uniforms;
+      m.visible = gain > 0.002;
+      u.uSize.value.set((2 * half) / w, (2 * half) / h);
+      u.uGain.value = gain;
+      if (u.uHalf) {
+        u.uHalf.value = half;
+        u.uDisc.value = sunPx;
+        u.uCore.value = 1 - logStep(7, 20, sunPx);
+      }
+    };
+    place(this.halo, 44 + sunPx * 2, ahead ? 0.5 * flareAt(sunPx) : 0);
+    this.halo.material.uniforms.uCenter.value.copy(S);
+    place(this.glare, minDim * 0.3 + sunPx * 2, flare);
+    // The overlay's camera is the canvas itself, -1 to 1.
+    this.glare.material.uniforms.uCenter.value.set(p.x, p.y, 0);
+    GHOSTS.forEach((g, i) => {
+      place(this.ghosts[i], g.size * minDim, g.opacity * flare);
+      this.ghosts[i].material.uniforms.uCenter.value.set(p.x * g.t, p.y * g.t, 0);
+    });
+
+    // Close up. (Off screen: nothing to draw, or to move.)
+    const reach = sunPx * 5 + margin;
+    const near = Math.abs(x) < w / 2 + reach && Math.abs(y) < h / 2 + reach && (ahead || ds < 6 * rs);
+    st.corona = near ? detail : 0;
+    st.prominences = near ? prominencesAt(sunPx) : 0;
+    this.corona.visible = st.corona > 0.002;
+    this.prominences.visible = st.prominences > 0.002;
+    if (!this.corona.visible) return;
+    const u = this.u, e = camera.projectionMatrix.elements;
+    u.uProj.value.set(e[0], e[5], e[8], e[9]);
+    const V = this.v.copy(S).applyMatrix4(camera.matrixWorldInverse);
+    u.uW.value = Math.max(-V.z, rs * 0.01);
+    u.uSun.value.copy(V).divideScalar(rs);
+    u.uSunToView.value.setFromMatrix4(this.m4.makeRotationFromQuaternion(sun.quaternion).premultiply(camera.matrixWorldInverse));
+    u.uViewToSun.value.copy(u.uSunToView.value).transpose();
+    u.uDetail.value = st.corona;
+    u.uShow.value = st.prominences;
+    u.uPx.value = sunPx;
+    u.uR.value = rs;
+    u.uPerPx.value = 1 / fpx;
+    const seen = sunPx * 1.4;
+    this.animating = !this.still && this.hold === null && visible > 0 && sunPx > MOVES_PX && ahead && Math.abs(x) < w / 2 + seen && Math.abs(y) < h / 2 + seen;
   }
 
-  /** Draw the flare overlay over what the renderer just drew. */
+  /** Before drawing: what moves is as it is at wall time `now` (ms). */
+  setTime(now: number): void {
+    this.u.uPhase.value = this.hold ?? (this.still ? 0 : now / 1000);
+  }
+
+  /** Draw the glare over what the renderer just drew. */
   renderOverlay(renderer: THREE.WebGLRenderer): void {
-    if (!this.enabled || !this.star.visible) return;
+    if (!this.enabled || !this.glare.visible) return;
     const auto = renderer.autoClear;
     renderer.autoClear = false;
     renderer.render(this.overlay, this.ortho);

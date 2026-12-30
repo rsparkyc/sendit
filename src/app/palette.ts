@@ -13,7 +13,7 @@
  *               hue is used by a stage, so the trajectory never reads as a burn
  *               (launch sites are green too but drawn as squares, never lines).
  *               The flight as planned, where the present one has left it: a thin gray
- *               line under all of them, its passes gray rings (profile-map.ts); gray is
+ *               line under all of them, its passes gray rings, and where it is at the cursor a gray dot on a line to the ship (profile-map.ts); gray is
  *               for what the craft is not on.
  *               While a gizmo handle is held, a faint gray line: the orbit after the burn as it was at the grab.
  *  Burns        thick line (4.5 px, three times the coast) in the color of the
@@ -33,7 +33,8 @@
  *               diamond; failure: red, bold; maneuver nodes: round dot in the
  *               stage color, boxed bold text; burn ignition ▶ / cutoff ■;
  *               separations: teal ✂ with "S1 → S2"; plane AN / DN: violet
- *               triangles up / down; the target: four violet corners around it.
+ *               triangles up / down; a body where it is passed: its outline in its own color,
+ *               and dashed gray where that was planned (body-shadows.ts); the target: four violet corners around it.
  *  Virtual      orbit and its craft: a thick dashed cyan line (no other line is dashed),
  *               a ring of the same color. Where the map turns the dashes are
  *               its path and the ellipse a thin faint ring; over one place on

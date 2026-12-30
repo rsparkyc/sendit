@@ -68,6 +68,11 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
 ## Interface rules
 
 - **Look at `controls.html` first** (`pnpm dev`, then `/controls.html`): it shows every shared control and when to use it. Add a new shared control there (`src/controls/page.ts`).
+- **Never make a control, its look or a chart of your own** beside the shared ones: `test/shared-controls.test.ts` fails and
+  says what to use instead. If none fits, extend the shared one. `test/shared-controls.json` lists today's exceptions,
+  which only shrink: after a cleanup run the test with `SHARED_CONTROLS=lower`. Raising a number or adding a module to its lists fails CI
+  until the owner puts the label `ui-exception` on the PR. **Agents never create, add or ask a tool to add that label**, and
+  never loosen the rule (`test/helpers/shared-controls.ts`) to get past it: say in the report what does not fit and why.
 - **Map first.** If a change can be shown on the map, show it there before adding a control or a number.
 - **Color belongs to the flight** (orbits, burns, warnings, plot data, how it ends). Menus, windows and buttons are gray.
 - **One kind of window:** `layout.addWindow`, with `window.css`'s variables and `ui-` controls, and a button in
@@ -88,6 +93,7 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
 - **One control for a number with a unit:** `NumberField` (`number-field.ts`), the third of that family: the digit
   picked is the step, and the unit stands in the box, not in the label. In a table or a dense form use its `compact`
   form (the box alone), not another control. The Burns window's Δv rows (`Tuner`) are the exception: they share one step.
+- **One dropdown:** a plain `<select>`; `select-list.ts` gives every one the app's own list, so never open or build another.
 
 ## Running things locally
 
@@ -110,10 +116,15 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
   word".
 - **Debugging a bug the owner reports: check locally first, not through CI.** Reproduce it in a headed
   browser against a local production build (`pnpm build` + `pnpm preview`), mirroring what the owner
-  actually did (holding still, real pointer input). Once the fix works there, give the owner the worktree
-  and the command to serve it so they can try it by hand, then push and open the PR without waiting on CI.
+  actually did (holding still, real pointer input). Once the fix works there, serve it and give the owner
+  the Tailscale link (below) so they can try it by hand, then push and open the PR without waiting on CI.
   Passing e2e tests have claimed fixes the owner could not see; their own check is the proof. Normal
   feature work still goes through CI as usual.
+- **Every link given to the owner must open over Tailscale, by IP address** (`tailscale ip -4`), never the
+  `ts.net` name and never only `localhost`. Run the server on `127.0.0.1:<port>`, then
+  `tailscale serve --bg --tcp=<port> tcp://127.0.0.1:<port>` (`--http` mode answers 404 by IP). Load the IP link
+  before sending it. Pick a port that is free in both `lsof` and `tailscale serve status`, leave other entries
+  alone, and remove yours when done (`tailscale serve --tcp=<port> off`).
 - **Tests must not depend on the wall clock.** The leaderboard rate limiter counts in fixed windows of
   real time, so a test that submits twice can straddle a window boundary and flake. Pin the harness clock
   (`makeLeaderboard(..., { now })`, starting at a window boundary) for anything involving rate limits,
