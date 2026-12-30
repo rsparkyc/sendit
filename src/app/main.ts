@@ -829,7 +829,7 @@ store.subscribe((s, p) => { if (s.missionId !== p.missionId) layout.arrange(); }
 layout.addWindow('launch', 'Launch', startPanel.root, { size: { w: 370, h: 760 }, fit: true });
 layout.addWindow('vehicle', 'Vehicle', page(new VehiclePanel(ui).root, panelFold('vehicle-craft', new CraftPanel(ui).root, true)), { size: { w: 360, h: 760 }, fit: true });
 nodesPanel.onTourFold = () => { markersDirty = true; };
-layout.addWindow('burn', 'Burns', nodesPanel.root, { size: { w: 380, h: 2000 }, min: { w: 300, h: 140 }, fit: true });
+layout.addWindow('burn', 'Burns', nodesPanel.root, { size: { w: 388, h: 2000 }, min: { w: 300, h: 140 }, fit: true });
 layout.addWindow('readouts', 'My readouts', readouts.root, { size: { w: 280, h: 560 }, fit: true, side: 'right', tools: [readouts.chooseBtn], opened: () => readouts.opened() });
 readouts.onResize = () => layout.arrange(); // (the windows below make room)
 layout.addWindow('orbit', 'Orbit', orbitPanel.root, { size: { w: 360, h: 640 }, fit: true, side: 'right' });

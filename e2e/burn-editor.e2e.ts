@@ -165,6 +165,14 @@ test('steps of 0.01 and 0.001 m/s: buttons, keys, wheel and drag, with the other
   const button = (n: string) => page.locator('.node-detail .ui-seg').getByRole('button', { name: n, exact: true });
   await expect(button('0.001')).toHaveAttribute('title', /projection.*±/);
   await expect(button('10')).toHaveAttribute('title', 'Steps of 10 m/s');
+  // The time's − and + are above those of the delta-vs, and the longest size fits between them, also in a wider system font.
+  const amounts = page.locator('.node-detail .ui-step-amount');
+  for (const font of ['', '14px monospace']) {
+    await amounts.evaluateAll((es, f) => es.forEach((e) => { (e as HTMLElement).style.font = f; }), font);
+    for (const b of ['dec', 'inc']) expect(new Set(await page.locator(`.node-detail .ui-step-btn.${b}`).evaluateAll((es) => es.map((e) => Math.round(e.getBoundingClientRect().x)))).size, `${b} ${font}`).toBe(1);
+    expect(await amounts.evaluateAll((es) => es.filter((e) => e.scrollWidth > e.clientWidth).length), font).toBe(0);
+  }
+  await amounts.evaluateAll((es) => es.forEach((e) => { (e as HTMLElement).style.font = ''; }));
   // Everything is inside the row, also in a window as narrow as it gets.
   for (const width of [null, 300]) {
     if (width) await page.locator('.node-detail').evaluate((e, w) => { (e as HTMLElement).style.width = `${w}px`; }, width);
