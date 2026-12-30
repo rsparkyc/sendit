@@ -671,9 +671,28 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - *On the map* (`profile-map.ts`; Map window, "Flight path" has the switch): a thin gray line under the flight's own, a ring at
     each planned pass ahead, and a thin line from it to the pass expected now, whose label says how far off plan it is. The next pass, the one
     picked and those of the body in view are named. Each pass is placed relative to its body at its own time, so being late does not
-    look like missing. A click on a ring gives the numbers and leads to Correct course for that pass.
+    look like missing; in the frame of what the body goes around too, where the way between the two shadows below is what being late looks
+    like. (In a frame further out the planned pass is put beside the body as it is at the expected pass.) A click on a ring gives the numbers and leads to Correct course for that pass.
+  - *The planned ship* shows when the ship has to be where: a pale dot where the flight as planned is at the time cursor, with a line from it
+    to the ship at that same moment. A ring's popup has "Look at this time" and that of the pass expected now "Look at its planned time", which move the time cursor (and
+    nothing else) to the planned time of the pass: the planned ship is at the body then, and the ship still short of it, or past it. The gap closes as the burn is edited, also
+    while it is dragged. Its label says how far away the ship is, and within a few days of a pass how early or late it is there: "yours is
+    110,000 km ahead, 4 h early at Earth". That time is always the pass's own (`timeOff` in `profile-view.ts`), from the same numbers as the rest;
+    between passes only the distance is given, since being late means nothing there. "Ahead" and "behind" are said only where the way from one to
+    the other lies along the flight (`shipOff`); else it is "away". It is hidden with the planned line's switch, before and after the planned flight, and when it
+    would lie on the ship.
+  - *Shadows of the passed body* (`body-shadows.ts`) show where on its orbit the pass is, in the frame of what the body goes around (a planet in the
+    Sun's, a moon in its planet's): a filled outline in the body's color where it will be when the ship comes by ("Earth when you pass · 9 h late"),
+    and a dashed gray one where it was planned to be, the place to match. The best view is the body in focus, a few million km across, in the Sun's
+    frame, with the time cursor at the planned pass: the body is on the dashed one then. The places are true, from the ephemeris; the outlines are as large as the body
+    or 20 px across, whichever is more, and two that lie on each other are one mark, which still says how late. Shown for the next pass, the one picked, the one the cursor is at and
+    those of the body in focus when none of these is one of its own (a year later a planet is passed at nearly the same place). Without a planned flight only the expected one is there.
   - *The numbers* are readouts (group "Planned pass"): height, side, time and incoming speed, planned and now. On plan means as good as a
-    correction would make it: the height within 5 % or 10 km (`flownTolerance`), and the side as closely.
+    correction would make it: the height within 5 % or 10 km (`flownTolerance`), the side as closely, and the ship leaves for the next stop as
+    planned (`pass-leaving.ts`). For that last one the velocity it leaves with relative to the body, and the start from another place that being early
+    or late gives it, may be off by no more m/s than a pass at the edge of the height allowed (or a thousandth of the body's own speed, if that
+    is more). It does not count when the next planned pass is made all the same, nor after the last pass, where only going into orbit or flying on does.
+    A pass like that is labeled "9 h early, leaves 240 m/s off plan".
   - *The aims stay the targets* of Correct course; a planned pass without an aim noted is offered as one. The burns after a corrected pass
     are not worked out again: the list of passes shows which are off plan then, and says to fly past the body first and correct for the next
     one after it, which aims the chain's own burn there again.
