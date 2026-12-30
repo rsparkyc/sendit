@@ -110,10 +110,15 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
   word".
 - **Debugging a bug the owner reports: check locally first, not through CI.** Reproduce it in a headed
   browser against a local production build (`pnpm build` + `pnpm preview`), mirroring what the owner
-  actually did (holding still, real pointer input). Once the fix works there, give the owner the worktree
-  and the command to serve it so they can try it by hand, then push and open the PR without waiting on CI.
+  actually did (holding still, real pointer input). Once the fix works there, serve it and give the owner
+  the Tailscale link (below) so they can try it by hand, then push and open the PR without waiting on CI.
   Passing e2e tests have claimed fixes the owner could not see; their own check is the proof. Normal
   feature work still goes through CI as usual.
+- **Every link given to the owner must open over Tailscale, by IP address** (`tailscale ip -4`), never the
+  `ts.net` name and never only `localhost`. Run the server on `127.0.0.1:<port>`, then
+  `tailscale serve --bg --tcp=<port> tcp://127.0.0.1:<port>` (`--http` mode answers 404 by IP). Load the IP link
+  before sending it. Pick a port that is free in both `lsof` and `tailscale serve status`, leave other entries
+  alone, and remove yours when done (`tailscale serve --tcp=<port> off`).
 - **Tests must not depend on the wall clock.** The leaderboard rate limiter counts in fixed windows of
   real time, so a test that submits twice can straddle a window boundary and flake. Pin the harness clock
   (`makeLeaderboard(..., { now })`, starting at a window boundary) for anything involving rate limits,
