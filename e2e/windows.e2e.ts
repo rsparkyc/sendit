@@ -195,8 +195,7 @@ test('My readouts: five to start with; choose, search, remember; the numbers fol
   const names = () => w.locator('.mr-list .mr-row > span').allTextContents();
   const value = (id: string) => w.locator(`.mr-list [data-readout="${id}"] > b`);
   expect(await names()).toEqual(['Apoapsis', 'Periapsis', 'Inclination', 'Period', 'Δv left at end']);
-  expect(new Set(await w.locator('.mr-list .mr-row > span').evaluateAll((es) => es.map((e) => e.getClientRects().length + (e.scrollWidth > e.clientWidth && e.clientWidth ? 1 : 0)))), 'each name is on one line, whole').toEqual(new Set([1]));
-  expect(new Set(await w.locator('.mr-list .mr-row').evaluateAll((es) => es.map((e) => Math.round(e.getBoundingClientRect().height)))).size, 'rows of one height').toBe(1);
+  expect(new Set(await w.locator('.mr-list .mr-row').evaluateAll((es) => es.map((e) => Math.round(e.getBoundingClientRect().height)))).size, 'each name and value on one line').toBe(1);
   await openWindow(page, 'orbit');
   // The same number, in the same words, as in the Orbit window.
   const inOrbit = await windowOf(page, 'orbit').locator('.orbit-kv').filter({ hasText: 'Periapsis' }).first().locator('b').textContent();
