@@ -1156,8 +1156,9 @@ normal, E/Q radial (Alt, none, Shift: the small, medium, large step, 0.1, 1, 10 
 removes it, Esc clears the selection, N (or Enter) adds a node at the picked trajectory point or else at the time cursor. Ctrl/Cmd Z undoes any plan edit and Shift Ctrl/Cmd Z (or Ctrl Y) redoes it
 (`history.ts`: a drag or a burst of step clicks on one value is one step); the status bar has Undo / Redo buttons.
 The Burns window is for exact values (`editor-ui.ts` NodesPanel, `nodes.css`): a line per burn, and for the selected one a stepper row (`tuner.ts`, `step.ts`)
-each for the time and the three components. Type a value; press − or + by the step size chosen for the Δv rows (Shift coarse, Alt fine for one click), or for the time by the part picked in it ("Setting a time" above); drag a
-row's label sideways; or use Arrow Up / Down or the mouse wheel in the field that has the focus. The name, engine and the remaining numbers are under Details.
+each for the time and the three components. Type a value; press − or + by the step size chosen for the Δv rows (0.001, 0.01, 0.1, 1 or 10 m/s; for one click Shift takes the next larger, Alt the next smaller), or for the time by the part picked in it ("Setting a time" above); drag a
+row's label sideways; or use Arrow Up / Down or the mouse wheel in the field that has the focus. The steps below 0.1 m/s tune the projection, where 0.01 m/s before a
+flyby can move the next pass by 100,000 km and more; the burn is still flown only as closely as its engine allows ("Release: burn execution errors"), as their tooltips say. The name, engine and the remaining numbers are under Details.
 "Aim for a flyby…" there (`aim-tool.ts`) adjusts the selected burn, one that has not fired yet, so the flight passes a body at the height and on the side asked for. It
 opens under the burn, needs no planner window, and runs the same corrector as the planner's Refine (`corrector.ts`). A result stays with the burn it is for, also when
 another is selected while it is worked out. For a burn that has fired the window offers "Correct course…" instead: a new burn for what the fired one missed by.

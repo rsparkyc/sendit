@@ -3,12 +3,12 @@
  * mouse wheel makes of its pixels; and where a step stops. Pure: no DOM.
  */
 
-/** Which of a value's three step sizes: 0 fine, 1 medium, 2 coarse. */
-export type StepLevel = 0 | 1 | 2;
-
-/** The level of one click, key or drag: Shift is coarse and Alt is fine, whatever is chosen (as with the W S D A E Q [ ] keys). */
-export function levelOf(e: { shiftKey: boolean; altKey: boolean }, chosen: StepLevel): StepLevel {
-  return e.shiftKey ? 2 : e.altKey ? 0 : chosen;
+/**
+ * Which of `count` step sizes, smallest first, one click, key or drag takes: the chosen one, with Shift the next larger
+ * and with Alt the next smaller, as far as there is one. (The map's keys have three fixed sizes: shortcuts.ts stepLevel.)
+ */
+export function levelOf(e: { shiftKey: boolean; altKey: boolean }, chosen: number, count: number): number {
+  return e.shiftKey ? Math.min(chosen + 1, count - 1) : e.altKey ? Math.max(chosen - 1, 0) : chosen;
 }
 
 /** Sideways drag for one step, px: a long drag is a large change and a short one a small one. */

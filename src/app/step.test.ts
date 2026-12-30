@@ -2,16 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { DragSteps, levelOf, PX_PER_STEP, WheelSteps } from './step';
 
 describe('levelOf', () => {
-  const none = { shiftKey: false, altKey: false };
+  const none = { shiftKey: false, altKey: false }, shift = { shiftKey: true, altKey: false }, alt = { shiftKey: false, altKey: true };
+  const all = [0, 1, 2, 3, 4];
   it('is the chosen step without a modifier', () => {
-    for (const l of [0, 1, 2] as const) expect(levelOf(none, l)).toBe(l);
+    expect(all.map((l) => levelOf(none, l, 5))).toEqual(all);
   });
-  it('Shift is coarse and Alt fine whatever is chosen; Shift wins', () => {
-    for (const l of [0, 1, 2] as const) {
-      expect(levelOf({ shiftKey: true, altKey: false }, l)).toBe(2);
-      expect(levelOf({ shiftKey: false, altKey: true }, l)).toBe(0);
-      expect(levelOf({ shiftKey: true, altKey: true }, l)).toBe(2);
-    }
+  it('Shift is one size larger and Alt one smaller, as far as there is one; Shift wins', () => {
+    expect(all.map((l) => levelOf(shift, l, 5))).toEqual([1, 2, 3, 4, 4]);
+    expect(all.map((l) => levelOf(alt, l, 5))).toEqual([0, 0, 1, 2, 3]);
+    expect(levelOf({ shiftKey: true, altKey: true }, 2, 5)).toBe(3);
   });
 });
 
