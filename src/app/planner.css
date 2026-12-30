@@ -387,6 +387,8 @@
 .pl-moons.beside .pl-chain-main { position: relative; }
 .pl-tour-column:has(> .pl-strip.big) + .pl-tour-found { position: absolute; inset: 0 0 0 auto; width: clamp(396px, 44cqw, 560px); visibility: hidden; }
 .pl-tour-pic { position: relative; flex: 1 1 0; min-height: 0; display: flex; }
+/* (The pointer is on the picture, never on a dot of it: a dot is replaced as the map is drawn again, and WebKit then never says that the pointer left.) */
+.pl-tour-pic .pl-where-svg { pointer-events: none; }
 /* (Above the numbers of the axis.) */
 .pl-tour-pic > .pl-map-btns { right: 14px; bottom: 40px; }
 /* (Two lines, whatever they say.) */

@@ -251,9 +251,10 @@ test('a tour of moons: the map enlarged to all the room above the footer, and ba
     const [strip, foot] = [(await tour.locator('.pl-strip').boundingBox())!, (await tour.locator('.pl-foot').boundingBox())!];
     expect(Math.abs(strip.y + strip.height - foot.y)).toBeLessThan(2);
     for (const hidden of ['.pl-next button', 'select[title="Goal"]', '.pl-tour-close']) await expect(tour.locator(hidden).first()).toBeHidden();
-    await smaller.focus();
-    await page.keyboard.press('Tab');
-    expect(await page.evaluate(() => !!document.activeElement?.closest('.pl-moons .pl-foot'))).toBe(true);
+    // (Asked of each control: which ones Tab stops at is a setting of the system in WebKit on a Mac.)
+    const takes = (part: string) => tour.locator(part).evaluateAll((all) => all.flatMap((e) => [...e.querySelectorAll<HTMLElement>('button, input, select, summary')]).filter((e) => { e.focus(); return document.activeElement === e; }).length);
+    expect(await takes('.pl-scroll, .pl-tour-found, .pl-tour-close')).toBe(0);
+    expect(await takes('.pl-foot')).toBeGreaterThan(0);
 
     // A dot is where it is drawn: pointed at, then clicked. The next ones are then on the map.
     const i = await tour.locator('circle.pl-next-dot:not(.dead)').last().getAttribute('data-next');
@@ -264,9 +265,15 @@ test('a tour of moons: the map enlarged to all the room above the footer, and ba
     const ring = (await tour.locator('.pl-here').boundingBox())!;
     expect(Math.hypot(ring.x + ring.width / 2 - at[0], ring.y + ring.height / 2 - at[1])).toBeLessThan(2);
     await page.screenshot({ path: `${SHOTS}/moon-map-${width}-large.png` });
+    // Off the map nothing is pointed at any more, though the dot that was has been drawn anew since.
+    await page.mouse.move(5, 5);
+    await expect(tour.locator('.pl-here')).toHaveCount(0);
+    await expect(text).toContainText('Each large dot is a pass that can come next');
+    await page.mouse.move(...at);
     await page.mouse.click(...at);
     await expect(rows).toHaveCount(2); // the capture and the pass
     await page.mouse.move(5, 5);
+    await expect(tour.locator('.pl-here')).toHaveCount(0);
     await idle(page);
     await expect(tour.locator('circle.pl-next-dot').first()).toBeVisible();
     // The footer works, and the map stays large.
