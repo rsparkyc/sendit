@@ -64,7 +64,7 @@ export function siteSummary(def: MissionDefinition, site: string): string | null
   return `Reference ${fmtDv(o.deltaV)}, ${d(o.time)} · limits ${fmtDv(o.maxDeltaV)}, ${d(o.maxTime)}`;
 }
 import { conformance, craftPerformance, launchOf, LISTED, missionById, MISSIONS, SPACECRAFT_PRESETS, type MissionEntry } from './missions';
-import { budget, dvMagnitude, elementsFromState, orbitOf, unbound, nodesOf, nodePrecision, parkedIgnition, propellantLeft, separationOffer, separationRefusal, separationsOf, stageAt, stateFromElements, type OrbitElements, type Vec3 } from './nodes';
+import { budget, dvLeft, dvMagnitude, elementsFromState, orbitOf, unbound, nodesOf, nodePrecision, parkedIgnition, propellantLeft, separationOffer, separationRefusal, separationsOf, stageAt, stateFromElements, type OrbitElements, type Vec3 } from './nodes';
 import { stageRows } from './vehicle';
 import { spacecraftLeft } from './readouts';
 import type { AimTool } from './aim-tool';
@@ -761,7 +761,7 @@ export class NodesPanel {
   private readonly engineSel = el('select', { className: 'ui-input', title: 'Engine' });
   private readonly nameInput = el('input', { type: 'text', className: 'ui-input node-name', maxLength: NAME_MAX, autocomplete: 'off', spellcheck: false, enterKeyHint: 'done' });
   /** What always shows of the selected burn, and of the selected separation. */
-  private readonly facts = [fact('Δv'), fact('Burn'), fact('Propellant left')] as const;
+  private readonly facts = [fact('Δv'), fact('Burn'), fact('Δv left')] as const;
   private readonly sepFacts = [fact('Drops'), fact('With propellant'), fact('Then active')] as const;
   /** The rest of the numbers, the name and the engine: folded away, with the gist of them in its summary. */
   private readonly readout = el('div', { className: 'node-readout' });
@@ -1204,7 +1204,8 @@ export class NodesPanel {
       const [dvFact, burnFact, leftFact] = this.facts;
       dvFact.set(fmtDvFine(req), `${fmtDvFine(req)} asked for`);
       burnFact.set(burnLength(x.burn.duration), `${x.burn.duration.toFixed(2)} s, from ignition to cutoff`);
-      leftFact.set(fmtKg(propellantLeft(plan, x)), `In the stage that fires it, once it is over: it uses ${fmtKg(x.m0 - x.m1)}`);
+      const propLeft = fmtKg(propellantLeft(plan, x));
+      leftFact.set(fmtDv(dvLeft(plan, x)), `In ${staged && stage ? `${stage.name}, the stage that fires it,` : 'the spacecraft'} after this burn, on the same engine: ${propLeft} of propellant left, ${fmtKg(x.m0 - x.m1)} used`);
       leftFact.root.classList.toggle('warn', x.short);
       setText(this.moreNote, [engines.length > 1 ? `Engine ${x.node.engine + 1}` : '', `±${fmtPrecision(pr.total)}`, `${fmtKg(x.m1)} after`].filter(Boolean).join(' · '));
       const prec = this.kv('prec', 'Execution error (1σ)', `±${fmtPrecision(pr.total)}`);
@@ -1229,6 +1230,7 @@ export class NodesPanel {
       ign.b.title = '';
       this.kv('mass', 'Mass', `${fmtKg(x.m0)} → ${fmtKg(x.m1)}`);
       this.kv('prop', 'Propellant', `${fmtKg(x.m0 - x.m1)} · ${i < done ? 'flown' : 'projected'} ${rep ? fmtKg(rep.propellant) : '…'} · ${Number.isFinite(mdot) ? mdot.toFixed(2) : '—'} kg/s`);
+      this.kv('propleft', 'Propellant left after burn', propLeft);
       for (const k of ['rep', 'burn', 'prop']) this.kv(k).row.classList.toggle('stale', stale);
       const nodeMsgs = [...(errs.burns.get(i) ?? []), dv ? '' : GROUND_UNKNOWN, x.short ? 'Not enough propellant left for the requested Δv: the burn will run the tanks dry.' : ''].filter(Boolean).join('\n');
       setText(this.nodeErr, nodeMsgs);

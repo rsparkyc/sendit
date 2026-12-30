@@ -478,7 +478,7 @@ function folds(): HTMLElement[] {
 }
 
 function facts(): HTMLElement[] {
-  const shown = ([['Δv', '3,120.5 m/s'], ['Burn', '4 min 12 s'], ['Propellant left', '−120 kg']] as const).map(([name, value]) => {
+  const shown = ([['Δv', '3,120.5 m/s'], ['Burn', '4 min 12 s'], ['Δv left', '0 m/s']] as const).map(([name, value]) => {
     const f = fact(name);
     f.set(value);
     return f.root;

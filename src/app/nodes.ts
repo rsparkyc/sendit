@@ -188,6 +188,17 @@ export function propellantLeft(plan: MissionPlan, info: NodeInfo): number {
   return Math.max(0, info.m1 - emptyMass(stackOf(plan), info.stage));
 }
 
+/** What the stage that fires node i's burn has from stack mass `m` until it is dry, with all above it as payload, on its engine `engine`, m/s. */
+export function stageDv(plan: MissionPlan, info: NodeInfo, m: number, engine: number): number {
+  const st = stackOf(plan), sc = st.stages[info.stage];
+  return (sc.engines[engine] ?? sc.engines[0]).isp * G0 * Math.log(m / emptyMass(st, info.stage));
+}
+
+/** Delta-v the stage that fires node i's burn still has after it, on the engine that fires it, m/s. (The spacecraft's after all burns: `budget`.) */
+export function dvLeft(plan: MissionPlan, info: NodeInfo): number {
+  return Math.max(0, stageDv(plan, info, info.m1, info.burn.engine));
+}
+
 function sortNodes(nodes: ManeuverNode[]): ManeuverNode[] {
   return nodes.map((n, i) => ({ n, i })).sort((a, b) => a.n.t - b.n.t || a.i - b.i).map((x) => x.n);
 }

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { makePlan, PHYSICS_MODEL, validatePlan, type MissionPlan } from './mission-layer';
-import { addNode, budget, burnToNode, disableNode, elementsFromState, enableNode, followBurn, G0, nodesOf, nodeTimeFor, nodeToBurn, parkedIgnition, orbitOf, removeNode, setSpacecraft, stateFromElements, unbound, updateNode, type OrbitElements, type ManeuverNode } from './nodes';
+import { addNode, budget, burnToNode, disableNode, dvLeft, elementsFromState, enableNode, followBurn, G0, nodesOf, nodeTimeFor, nodeToBurn, parkedIgnition, orbitOf, propellantLeft, removeNode, setSpacecraft, stageCutoffMass, stageDv, stateFromElements, unbound, updateNode, type OrbitElements, type ManeuverNode } from './nodes';
+import { fmtDv } from './numfmt';
+import { readout, type ReadoutSource } from './readouts';
 
 const craft = { wetMass: 30000, dryMass: 12000, engines: [{ thrust: 200e3, isp: 450 }, { thrust: 2000, isp: 300 }] };
 const base: MissionPlan = makePlan({ data: '01234567', epoch: 0, duration: 86400, rtol: 1e-10, start: { kind: 'state', center: 'earth', state: [7e6, 0, 0, 0, 7546, 0] }, spacecraft: craft, burns: [] });
@@ -32,6 +34,48 @@ describe('node <-> burn', () => {
   it('a zero delta-v node becomes a burn the plan layer rejects (shown as an error on that node)', () => {
     const p = addNode(base, node(100, [0, 0, 0])).plan;
     expect(validatePlan(p).some((e) => e.includes('burns[0]'))).toBe(true);
+  });
+});
+
+describe('delta-v left after a burn', () => {
+  const ve = 450 * G0, full = ve * Math.log(30000 / 12000);
+
+  it('is what the tanks hold less the burns so far, and nothing once they are dry', () => {
+    const p = addNode(addNode(base, node(1000, [1000, 0, 0])).plan, node(5000, [500, 0, 0])).plan;
+    const [a, b] = nodesOf(p);
+    expect(dvLeft(p, a)).toBeCloseTo(full - 1000, 6);
+    expect(dvLeft(p, b)).toBeCloseTo(full - 1500, 6);
+    const dry = addNode(base, node(1000, [90000, 0, 0])).plan;
+    const x = nodesOf(dry)[0];
+    expect(x.short).toBe(true);
+    expect(dvLeft(dry, x)).toBe(0);
+    expect(propellantLeft(dry, x)).toBe(0);
+  });
+
+  it('is on the engine that fires the burn', () => {
+    const p = addNode(base, node(1000, [100, 0, 0], 1)).plan;
+    const x = nodesOf(p)[0];
+    expect(dvLeft(p, x)).toBeCloseTo(300 * G0 * Math.log(x.m1 / 12000), 9);
+  });
+
+  it('of a lower stage: its own, with the stages above it as payload', () => {
+    const lower = { wetMass: 60000, dryMass: 6000, engines: [{ thrust: 1e6, isp: 350 }] };
+    const { format: _one, ...rest } = base;
+    const staged = makePlan({ ...rest, burns: [], lowerStages: [lower], separations: [{ time: 20000 }] });
+    const p = addNode(addNode(staged, node(1000, [500, 0, 0])).plan, node(30000, [700, 0, 0])).plan;
+    const [a, b] = nodesOf(p);
+    expect([a.stage, b.stage]).toEqual([0, 1]);
+    expect(dvLeft(p, a)).toBeCloseTo(350 * G0 * Math.log(90000 / 36000) - 500, 6);
+    expect(dvLeft(p, b)).toBeCloseTo(full - 700, 6);
+    // The chain's shortage is of the same sum, before the burn: to the bit what it was.
+    [a, b].forEach((x, i) => expect(stageDv(p, x, x.m0, 0)).toBe([350, 450][i] * G0 * Math.log(x.m0 / stageCutoffMass(p, i))));
+  });
+
+  it('after the last burn of one stage on engine 1 is the readout “Δv left” before the flight', () => {
+    const p = addNode(addNode(base, node(1000, [1000, 0, 0])).plan, node(5000, [500, 0, 0])).plan;
+    const says = readout('dvleft').value({ s: { plan: p, replay: null } } as unknown as ReadoutSource);
+    expect(says).toBe(fmtDv(dvLeft(p, nodesOf(p)[1])));
+    expect(dvLeft(p, nodesOf(p)[1])).toBeCloseTo(budget(p).remaining, 9);
   });
 });
 
