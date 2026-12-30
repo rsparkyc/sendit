@@ -44,6 +44,8 @@ html.touch .label .text { padding: 8px 6px; margin: -8px -6px; line-height: 16px
 .label.dim .dot { opacity: 0.6; }
 /* Map label management (label-layout.ts): leader lines and clusters. Dots stay tappable through the map's own picking (28 px radius on touch). */
 .label .leader { position: absolute; left: 0; top: 0; height: 1px; background: rgba(200, 215, 240, 0.55); transform-origin: 0 50%; pointer-events: none; }
+/* (The Sun far away: its glare is the mark.) */
+.label.star:not(.cluster, .occluded) .dot { opacity: 0; }
 .label.cluster .dot { box-shadow: 0 0 0 2px #000, 0 0 0 4px rgba(255, 255, 255, 0.85); }
 .label.cluster .text { font-weight: 700; }
 
