@@ -21,7 +21,7 @@
  * and a newer preview ends the one running (replay-worker.ts). Each slice goes
  * to `onPreview`. A preview the worker cannot resume falls back to `request`.
  */
-import type { Evaluation, MissionPlan, ReplayResult } from './mission-layer';
+import { REPLAY_SAMPLE_STRIDE, type Evaluation, type MissionPlan, type ReplayResult } from './mission-layer';
 import type { Ephemeris } from './physics';
 import type { BandLeg, Spread } from './ahead';
 import type { Cut } from './cut';
@@ -108,7 +108,7 @@ export class ReplayClient {
    * flight always finishes and is shown; only the newest edit waiting behind it flies next (the ones between are dropped).
    */
   private live = false;
-  readonly stats = { runs: 0, cancels: 0, lastLatencyMs: 0, lastReplayMs: 0, lastBandMs: 0, lastCutMs: 0, cutLatencies: [] as number[], updates: 0, updateLatencies: [] as number[], latencies: [] as number[], previews: 0, previewSlices: 0, previewFallbacks: 0, previewLatencies: [] as number[], previewSliceMs: [] as number[] };
+  readonly stats = { runs: 0, cancels: 0, lastLatencyMs: 0, lastReplayMs: 0, lastBandMs: 0, lastCutMs: 0, cutLatencies: [] as number[], updates: 0, updateLatencies: [] as number[], latencies: [] as number[], previews: 0, previewSlices: 0, previewSamples: 0, previewFallbacks: 0, previewLatencies: [] as number[], previewSliceMs: [] as number[] };
   /** The drag preview the page waits for (only the newest one's slices are delivered). */
   private preview: (Omit<Job, 'now' | 'update'> & { burn: number }) | null = null;
   /** The run of the latest full result delivered: its band follows. */
@@ -345,6 +345,7 @@ export class ReplayClient {
         return;
       }
       this.stats.previewSlices++;
+      this.stats.previewSamples += m.samples.length / REPLAY_SAMPLE_STRIDE;
       this.stats.previewSliceMs.push(m.ms);
       if (this.stats.previewSliceMs.length > 200) this.stats.previewSliceMs.shift();
       const latencyMs = performance.now() - pv.requestedAt;

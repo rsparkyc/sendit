@@ -144,12 +144,12 @@ test('dragging a burn with a long flight after it works out only what the previe
   expect(after).toBeGreaterThan(15_000);
   // Bodies looked up in the ephemeris, and vertices sent to the graphics card, for each line that is made.
   await page.evaluate(() => {
-    const w = (window as any).sendit, ask = w.eph.evaluate, some = w.eph.evaluateBodies, sent = w.lines.sent();
-    const made = ((window as any).made = { lines: 0, placed: 0, sent: 0 });
+    const w = (window as any).sendit, ask = w.eph.evaluate, some = w.eph.evaluateBodies, sent = w.lines.sent(), flown = w.replayStats.previewSamples;
+    const made = ((window as any).made = { lines: 0, placed: 0, sent: 0, flown: 0 });
     let last = w.lines.path(), inside = false;
     w.eph.evaluate = function (...a: unknown[]) { made.placed += w.bodies.length; inside = true; try { return ask.apply(this, a); } finally { inside = false; } };
     w.eph.evaluateBodies = function (...a: any[]) { if (!inside) made.placed += a[1].length; return some.apply(this, a); };
-    const look = () => { const now = w.lines.path(); if (now !== last) made.lines++; last = now; made.sent = w.lines.sent() - sent; requestAnimationFrame(look); };
+    const look = () => { const now = w.lines.path(); if (now !== last) made.lines++; last = now; made.sent = w.lines.sent() - sent; made.flown = w.replayStats.previewSamples - flown; requestAnimationFrame(look); };
     look();
   });
   const box = async (l: typeof handle) => { const b = (await l.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
@@ -164,10 +164,11 @@ test('dragging a burn with a long flight after it works out only what the previe
   await expect.poll(() => page.evaluate(() => (window as any).made.lines)).toBeGreaterThan(8);
   const made = await page.evaluate(() => ({ ...(window as any).made }));
   await page.mouse.up();
-  const each = (n: number) => Math.round(n / made.lines);
-  console.log(`Drag: ${made.lines} lines, ${after} samples after the burn; for each ${each(made.placed)} bodies looked up, ${each(made.sent)} vertices sent`);
-  expect(each(made.placed)).toBeLessThan(after);
-  expect(each(made.sent)).toBeLessThan(after);
+  console.log(`Drag: ${made.lines} lines, each with ${after} samples after the burn; ${made.flown} samples flown; for each of these ${(made.placed / made.flown).toFixed(1)} bodies looked up, ${(made.sent / made.flown).toFixed(1)} vertices sent`);
+  // (Each sample flown is looked at for the line, the crossings and the events; what is not flown anew costs next to nothing, however many lines are made of it.)
+  expect(made.lines * after).toBeGreaterThan(5 * made.flown);
+  expect(made.placed).toBeLessThan(10 * made.flown);
+  expect(made.sent).toBeLessThan(5 * made.flown);
 
   // What has been taken over from line to line is what a page that opens the plan works out from nothing.
   await settled(page);

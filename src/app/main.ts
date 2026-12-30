@@ -964,7 +964,8 @@ function samplesUpTo(x: Float64Array, t: number): number {
 /** How near the craft must be to each body for its events to be listed (events-view.ts listEvents). */
 const eventReach = () => {
   const always = [...eventTargets(), BODIES[nodeCenter()].id];
-  return BODIES.map((b) => (always.includes(b.id) ? Infinity : 10 * (soi.get(b.id) ?? Infinity)));
+  // (A moon too small for a sphere, as Mimas, never holds the craft: only hitting it counts. Watched from anywhere, its fast orbit cost more than all the rest.)
+  return BODIES.map((b, i) => (always.includes(b.id) ? Infinity : 10 * (soi.get(b.id) ?? (meta[i].parent < 0 ? Infinity : 10 * b.refRadius))));
 };
 /** The spheres whose crossings the replay reports: the mission's, else the sandbox's. */
 const eventSpheres = () => { const def = missionById(store.get().missionId)?.def; return def ? def.spheres ?? [] : sandboxSpheres() ?? []; };

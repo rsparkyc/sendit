@@ -26,6 +26,8 @@ export interface LiveBody {
 
 /** Samples between two looks at which bodies are near enough to matter. */
 const BLOCK = 24;
+/** Blocks between two looks at every body: in between, those that cannot come within reach that soon, even at FAST times their speed or FAST_SPEED (m/s), are left out. */
+const LOOK = 8, FAST = 4, FAST_SPEED = 1e5;
 /** Within a block the bodies' places come from cubics between its ends and its middle, if those are about this near, m: asking the ephemeris for every sample is most of the work. */
 const CUBIC_OFF = 20;
 
@@ -36,6 +38,9 @@ export class LiveEvents {
   /** The bodies being watched (indices), and the craft relative to each of them at the last sample and this one. */
   private near: number[] = [];
   private reach: readonly number[] = [];
+  /** The bodies that may matter up to `clear`, s. */
+  private maybe: readonly number[] = [];
+  private clear = -Infinity;
   private rel0: Float64Array;
   private rel1: Float64Array;
   private readonly p: Float64Array;
@@ -70,6 +75,7 @@ export class LiveEvents {
     this.events = [];
     this.last = sample && sample.slice(0, S);
     this.reach = reach;
+    this.clear = -Infinity;
   }
 
   /** The next slice. `spheres`: the ones whose crossings are events; `ended`: the flight ended here, before the plan does. */
@@ -77,7 +83,7 @@ export class LiveEvents {
     const found: TrajectoryEvent[] = [];
     for (let from = 0; from + S <= x.length; from += BLOCK * S) {
       const to = Math.min(x.length, from + BLOCK * S);
-      this.look(this.last ?? x.subarray(0, S), x[to - S]);
+      this.look(this.last ?? x.subarray(0, S), x[to - S], x[Math.min(x.length, from + LOOK * BLOCK * S) - S]);
       if (this.has0) this.span((this.last ?? x)[0], x[to - S]);
       this.around = spheres.flatMap((s) => {
         const b = this.near.findIndex((y) => this.bodies[y].id === s.body);
@@ -97,15 +103,22 @@ export class LiveEvents {
     this.events.push(...found);
   }
 
-  /** Watch the bodies that can come within reach from sample `a` until time t. */
-  private look(a: Float64Array, t: number): void {
-    this.near = this.every as number[];
+  /** Watch the bodies that can come within reach from sample `a` until time t; every one is looked at only when the last look at them all does not hold until then, and that look is to hold until `ahead`. */
+  private look(a: Float64Array, t: number, ahead: number): void {
+    const all = !(t <= this.clear);
+    this.near = (all ? this.every : this.maybe) as number[];
     this.cubic = null;
     this.has0 = this.relative(a, 0, this.rel0);
     if (!this.has0) return;
-    const r = this.rel0;
-    this.near = this.every.filter((b) => Math.hypot(r[6 * b], r[6 * b + 1], r[6 * b + 2]) - 1.5 * (t - a[0]) * Math.hypot(r[6 * b + 3], r[6 * b + 4], r[6 * b + 5]) < this.reach[b]);
-    this.near.forEach((b, i) => r.copyWithin(6 * i, 6 * b, 6 * b + 6));
+    const r = this.rel0, of = this.near;
+    const within = (i: number, way: (speed: number) => number) => Math.hypot(r[6 * i], r[6 * i + 1], r[6 * i + 2]) - way(Math.hypot(r[6 * i + 3], r[6 * i + 4], r[6 * i + 5])) < this.reach[of[i]];
+    if (all) {
+      this.maybe = of.filter((_, i) => within(i, (v) => (ahead - a[0]) * Math.max(FAST * v, FAST_SPEED)));
+      this.clear = ahead;
+    }
+    const at = of.flatMap((_, i) => (within(i, (v) => 1.5 * (t - a[0]) * v) ? [i] : []));
+    this.near = at.map((i) => of[i]);
+    at.forEach((i, k) => r.copyWithin(6 * k, 6 * i, 6 * i + 6));
   }
 
   /** From t0 to t1 the bodies' places may be read from cubics, if that is good enough. */
