@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from './test';
 
 const BASE = 'http://localhost:4173';
+const SHOTS = 'test-results/moon-tour';
 const PLAN = JSON.parse(readFileSync(new URL('./fixtures/jupiter-arrival.json', import.meta.url), 'utf8')) as unknown;
 
 /**
@@ -210,4 +211,90 @@ test('a tour of moons that is flown again for less: the first one is shown, and 
   await expect(out).toContainText('In the plan');
   await settled(page);
   expect(await page.evaluate(() => (window as any).sendit.store.get().tour.flown.ok)).toBe(true);
+});
+
+test('a tour of moons: the map enlarged to all the room above the footer, and back', async ({ page }) => {
+  test.setTimeout(300_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await page.goto(`${BASE}/`);
+  await settled(page);
+  await page.evaluate((p) => (window as any).sendit.editor.load('sandbox', p), PLAN);
+  await settled(page);
+  await openTour(page);
+  const tour = page.locator('.pl-moons');
+  const rows = tour.locator('.pl-tour-row[data-stop]');
+  const pic = tour.locator('.pl-where-pic');
+  const text = tour.locator('.pl-tour-text');
+  const enlarge = tour.getByRole('button', { name: 'Enlarge', exact: true }), smaller = tour.getByRole('button', { name: 'Smaller', exact: true });
+  const size = async () => { const b = (await pic.boundingBox())!; return [Math.round(b.width), Math.round(b.height)]; };
+  /** The picture is drawn for the size it has. */
+  const drawn = () => expect.poll(async () => {
+    const [w, h] = await size();
+    return tour.locator('svg.pl-tour-map').evaluate((e, [w, h]) => Math.abs(Number(e.getAttribute('width')) - w) + Math.abs(Number(e.getAttribute('height')) - h), [w, h]);
+  }).toBeLessThanOrEqual(2);
+  await tour.getByRole('button', { name: 'Build by hand' }).click();
+  await expect(tour.locator('.pl-next button').first()).toBeVisible({ timeout: 150_000 });
+  await idle(page);
+  let stops = 1;
+  for (const width of [1000, 520]) {
+    await page.locator('.planner').evaluate((e, w) => { e.style.width = `${w}px`; }, width);
+    await expect(tour).toHaveClass(width > 760 ? /beside/ : /^(?!.*beside)/);
+    await drawn();
+    const was = await size();
+    await page.screenshot({ path: `${SHOTS}/moon-map-${width}.png` });
+    await enlarge.click();
+    await expect.poll(async () => (await size())[1]).toBeGreaterThan(was[1] + 80);
+    await drawn();
+    if (width > 760) expect((await size())[0]).toBeGreaterThan(was[0] + 300);
+    // It ends where the footer begins, and what is hidden takes no key.
+    const [strip, foot] = [(await tour.locator('.pl-strip').boundingBox())!, (await tour.locator('.pl-foot').boundingBox())!];
+    expect(Math.abs(strip.y + strip.height - foot.y)).toBeLessThan(2);
+    for (const hidden of ['.pl-next button', 'select[title="Goal"]', '.pl-tour-close']) await expect(tour.locator(hidden).first()).toBeHidden();
+    await smaller.focus();
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => !!document.activeElement?.closest('.pl-moons .pl-foot'))).toBe(true);
+
+    // A dot is where it is drawn: pointed at, then clicked. The next ones are then on the map.
+    const i = await tour.locator('circle.pl-next-dot:not(.dead)').last().getAttribute('data-next');
+    const dot = (await tour.locator(`circle.pl-next-dot[data-next="${i}"]`).boundingBox())!;
+    const at = [dot.x + dot.width / 2, dot.y + dot.height / 2] as const;
+    await page.mouse.move(...at);
+    await expect(text).toContainText('click to go there');
+    const ring = (await tour.locator('.pl-here').boundingBox())!;
+    expect(Math.hypot(ring.x + ring.width / 2 - at[0], ring.y + ring.height / 2 - at[1])).toBeLessThan(2);
+    await page.screenshot({ path: `${SHOTS}/moon-map-${width}-large.png` });
+    await page.mouse.click(...at);
+    stops = stops === 1 ? 2 : stops + 1;
+    await expect(rows).toHaveCount(stops);
+    await page.mouse.move(5, 5);
+    await idle(page);
+    await expect(tour.locator('circle.pl-next-dot').first()).toBeVisible();
+    // The footer works, and the map stays large.
+    await tour.getByRole('button', { name: 'Take back the last pass' }).click();
+    await expect(rows).toHaveCount(stops - 1);
+    await idle(page);
+    stops -= 1;
+
+    // To another tab and back it stays as it was left; smaller, it is as before.
+    await page.getByRole('tab', { name: 'Transfer', exact: true }).click();
+    await page.getByRole('tab', { name: 'Flyby chain' }).click();
+    await expect(smaller).toBeVisible();
+    await smaller.click();
+    await expect.poll(size).toEqual(was);
+    await drawn();
+    await expect(tour.locator('select[title="Goal"]')).toBeVisible();
+    await expect(enlarge).toBeVisible();
+  }
+  // What the list says is said on the map while that hides it: here that nothing leads on.
+  await enlarge.click();
+  await page.evaluate(() => {
+    const u = (window as any).sendit.planner.moonUi;
+    u.hand = { ...u.hand, options: [], said: 'No pass can follow in the time there is.' };
+    u.render();
+  });
+  await expect(text).toContainText('No pass can follow in the time there is.');
+  await page.screenshot({ path: `${SHOTS}/moon-map-said.png` });
+  expect(errors).toEqual([]);
 });

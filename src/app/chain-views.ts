@@ -205,3 +205,22 @@ export class PassView {
     }
   }
 }
+
+/** The button that gives a map all the room above the footer, and takes it back: `set` is told which. */
+export function enlarger(set: (on: boolean) => void): { readonly btn: HTMLButtonElement; readonly on: boolean; set(on: boolean): void } {
+  const btn = el('button', { className: 'ui-btn small', type: 'button' });
+  let big = false;
+  const show = () => {
+    btn.textContent = big ? 'Smaller' : 'Enlarge';
+    btn.title = big ? 'Make the map smaller again' : 'Enlarge the map';
+  };
+  const to = (on: boolean) => {
+    if (on === big) return;
+    big = on;
+    show();
+    set(on);
+  };
+  btn.onclick = () => to(!big);
+  show();
+  return { btn, get on() { return big; }, set: to };
+}
