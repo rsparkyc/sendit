@@ -13,6 +13,8 @@ export interface FrameContext {
   readonly count: number;
   readonly gm: ArrayLike<number>;
   readonly evaluate: Evaluator;
+  /** The same numbers for the bodies `which` only, one after the other: a frame about one body does not need the rest. */
+  readonly evaluateSome?: (t: number, which: readonly number[], pos: Float64Array, vel: Float64Array) => boolean;
   /** Body orientation, for surface-fixed frames. */
   readonly orient?: Orientation;
   /** Axes of frames turning with the Sun. */
@@ -31,7 +33,36 @@ export interface FramePath {
   readonly filled?: number;
 }
 
-function scratch(ctx: FrameContext) {
+/** The bodies whose place a frame goes by; null: all of them. */
+const bodiesOf = (spec: FrameSpec): readonly number[] | null =>
+  (spec.kind === 'inertial' || spec.kind === 'surface' ? [spec.center] : spec.kind === 'rotating' ? [spec.center, spec.secondary] : null);
+
+/** Work out the frame at t (false: no ephemeris there), asking for no more bodies than it takes; the rest of `s` stays as it is. */
+export function frameEvaluator(ctx: FrameContext, spec: FrameSpec, s: FrameScratch = scratch(ctx)): (t: number) => FrameState | null {
+  const which = ctx.evaluateSome ? bodiesOf(spec) : null;
+  const p = new Float64Array(3 * (which?.length ?? 0)), v = new Float64Array(p.length);
+  let axes = false;
+  return (t) => {
+    if (which) {
+      if (!ctx.evaluateSome!(t, which, p, v)) return null;
+      // An inertial frame only goes along with its center: its axes hold for all times.
+      if (axes) {
+        s.fs.origin.set(p);
+        s.fs.originVel.set(v);
+        return s.fs;
+      }
+      axes = spec.kind === 'inertial';
+      for (let j = 0; j < which.length; j++) for (let k = 0; k < 3; k++) {
+        s.pos[3 * which[j] + k] = p[3 * j + k];
+        s.vel[3 * which[j] + k] = v[3 * j + k];
+      }
+    } else if (!ctx.evaluate(t, s.pos, s.vel)) return null;
+    return computeFrame(spec, { count: ctx.count, pos: s.pos, vel: s.vel, gm: ctx.gm, t, orient: ctx.orient, pole: ctx.pole, sunward: ctx.sunward }, s.fs);
+  };
+}
+
+type FrameScratch = { pos: Float64Array; vel: Float64Array; fs: FrameState };
+function scratch(ctx: FrameContext): FrameScratch {
   return { pos: new Float64Array(3 * ctx.count), vel: new Float64Array(3 * ctx.count), fs: newFrameState() };
 }
 
@@ -248,10 +279,11 @@ export function trajectoryPath(ctx: FrameContext, spec: FrameSpec, tr: Trajector
 /**
  * trajectoryPath in slices: a parking orbit flown for years has millions of samples, each needing the ephemeris, which
  * in one go block the page for seconds. The same operations on the samples in the same order, so the same path.
- * `head`: the points of the first samples, when they are there already.
+ * `head`, `tail`: the points of the first and of the last samples, when they are there already.
  */
-export function trajectoryPathJob(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, head?: FramePath): SlicedJob<FramePath> {
-  const s = scratch(ctx);
+export function trajectoryPathJob(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, head?: FramePath, tail?: FramePath): SlicedJob<FramePath> {
+  const frame = frameEvaluator(ctx, spec);
+  const to = tr.n - (tail?.times.length ?? 0);
   const pts = new Float64Array(3 * tr.n);
   const ts = new Float64Array(tr.n);
   let m = head?.times.length ?? 0;
@@ -262,18 +294,25 @@ export function trajectoryPathJob(ctx: FrameContext, spec: FrameSpec, tr: Trajec
   }
   return {
     step(deadline) {
-      while (i < tr.n) {
-        for (const end = Math.min(tr.n, i + SLICE_SAMPLES); i < end; i++) {
+      while (i < to) {
+        for (const end = Math.min(to, i + SLICE_SAMPLES); i < end; i++) {
           const o = i * SAMPLE_STRIDE;
           const t = tr.data[o];
-          if (!ctx.evaluate(t, s.pos, s.vel)) continue;
-          computeFrame(spec, { count: ctx.count, pos: s.pos, vel: s.vel, gm: ctx.gm, t, orient: ctx.orient, pole: ctx.pole, sunward: ctx.sunward }, s.fs);
-          toFrame(s.fs, tr.data, o + 1, pts, 3 * m);
+          const fs = frame(t);
+          if (!fs) continue;
+          toFrame(fs, tr.data, o + 1, pts, 3 * m);
           ts[m] = t;
           m++;
         }
-        if (i < tr.n && performance.now() >= deadline) return null;
+        if (i < to && performance.now() >= deadline) return null;
       }
+      if (tail) {
+        pts.set(tail.points, 3 * m);
+        ts.set(tail.times, m);
+        m += tail.times.length;
+        tail = undefined;
+      }
+      if (m === tr.n) return { points: pts, times: ts };
       return { points: pts.slice(0, 3 * m), times: ts.slice(0, m) };
     },
   };

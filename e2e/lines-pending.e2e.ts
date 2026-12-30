@@ -33,7 +33,7 @@ function install(): void {
     const app = w.sendit, epoch = app.store.get().plan.epoch, path = app.lines.path();
     let hash = 0;
     if (path) for (const x of path.points) hash = (hash * 31 + x) % 1e15;
-    const verts = (l: any) => l.group.children.reduce((n: number, c: any) => n + c.geometry.getAttribute('position').count - 1, 0);
+    const verts = (l: any) => l.segs.reduce((n: number, c: any) => n + c.count - 1, 0);
     const picked: number[] = [];
     for (let x = 300; x < 1140; x += 12) for (let y = 80; y < 760; y += 12) for (const c of app.pickAt(x, y, false, false).candidates) if (c.kind === 'trajectory') picked.push(Number(c.key));
     return {

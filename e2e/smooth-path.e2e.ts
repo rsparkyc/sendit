@@ -1,6 +1,6 @@
 /**
  * The flight's drawn line is a smooth curve in a low orbit (smooth-path.ts): also on a flight of years, whose samples lie some 12
- * degrees apart there, wherever the time cursor goes, and in frames that turn.
+ * degrees apart there, wherever the time cursor goes, and in frames that turn. And what dragging a burn costs for each line drawn.
  */
 import { expect, test, type Page } from './test';
 import { settled } from './flight';
@@ -115,4 +115,78 @@ test('dragging the last burn of a long flight works out only what comes after it
   expect(during.turn).toBeLessThan(1.5);
   await settled(page);
   expect((await line(page)).turn).toBeLessThan(1.5);
+});
+
+test('dragging a burn with a long flight after it works out only what the preview has newly flown, and ends as a flight worked out whole', async ({ page, context }) => {
+  test.setTimeout(240_000);
+  await page.goto(`${BASE}/`);
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`${BASE}/`);
+  await settled(page);
+  // 20 days in a low orbit, a burn to a high one, and 200 days there; the cursor is near the launch (#378: a burn at 300 days of 509).
+  await page.evaluate(() => {
+    const w = (window as any).sendit, e = w.editor, burn = 20 * 86400;
+    e.selectMission('sandbox');
+    e.setDuration(burn + 200 * 86400);
+    e.addNode(burn, { kind: 'orbital', body: 'earth' }, [2600, 0, 0]);
+    e.setIgnition(0, burn);
+    w.store.set({ paused: true, selectedNode: 0, focus: w.bodies.indexOf('earth'), t: w.store.get().plan.epoch + 4600 });
+    w.camera.setDistance(1.2e8, true);
+  });
+  await settled(page);
+  const handle = page.getByTestId('gizmo-prograde-plus'), grip = page.getByTestId('gizmo-time');
+  await expect(async () => {
+    if (!(await handle.isVisible())) await page.evaluate(() => { (window as any).sendit.camera.azimuth += 0.8; });
+    await expect(handle).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 60_000 });
+  await page.waitForTimeout(1000);
+  const after = await page.evaluate(() => { const s = (window as any).sendit.store.get(), x = s.replay.samples, from = s.plan.epoch + s.plan.burns[0].start; let n = 0; for (let i = 0; i < x.length; i += 8) if (x[i] > from) n++; return n; });
+  expect(after).toBeGreaterThan(15_000);
+  // Bodies looked up in the ephemeris, and vertices sent to the graphics card, for each line that is made.
+  await page.evaluate(() => {
+    const w = (window as any).sendit, ask = w.eph.evaluate, some = w.eph.evaluateBodies, sent = w.lines.sent();
+    const made = ((window as any).made = { lines: 0, placed: 0, sent: 0 });
+    let last = w.lines.path(), inside = false;
+    w.eph.evaluate = function (...a: unknown[]) { made.placed += w.bodies.length; inside = true; try { return ask.apply(this, a); } finally { inside = false; } };
+    w.eph.evaluateBodies = function (...a: any[]) { if (!inside) made.placed += a[1].length; return some.apply(this, a); };
+    const look = () => { const now = w.lines.path(); if (now !== last) made.lines++; last = now; made.sent = w.lines.sent() - sent; requestAnimationFrame(look); };
+    look();
+  });
+  const box = async (l: typeof handle) => { const b = (await l.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  const h = await box(handle), g = await box(grip), far = Math.hypot(h.x - g.x, h.y - g.y);
+  await page.mouse.move(h.x, h.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 40; i++) {
+    const r = 10 + i / 4;
+    await page.mouse.move(h.x + ((h.x - g.x) / far) * r, h.y + ((h.y - g.y) / far) * r);
+    await page.waitForTimeout(30);
+  }
+  await expect.poll(() => page.evaluate(() => (window as any).made.lines)).toBeGreaterThan(8);
+  const made = await page.evaluate(() => ({ ...(window as any).made }));
+  await page.mouse.up();
+  const each = (n: number) => Math.round(n / made.lines);
+  console.log(`Drag: ${made.lines} lines, ${after} samples after the burn; for each ${each(made.placed)} bodies looked up, ${each(made.sent)} vertices sent`);
+  expect(each(made.placed)).toBeLessThan(after);
+  expect(each(made.sent)).toBeLessThan(after);
+
+  // What has been taken over from line to line is what a page that opens the plan works out from nothing.
+  await settled(page);
+  const all = (q: Page) => q.evaluate(() => {
+    const w = (window as any).sendit, r = w.store.get().replay, path = w.lines.path();
+    const at = new Map<number, number>();
+    path.times.forEach((t: number, i: number) => at.set(t, i));
+    const line: number[] = [];
+    for (let i = 0; i < r.samples.length; i += 8) { const k = at.get(r.samples[i])!; line.push(path.points[3 * k], path.points[3 * k + 1], path.points[3 * k + 2]); }
+    const hash = (x: Iterable<number>) => { let a = 0; for (const v of x) a = (a * 31 + v) % 1e15; return a; };
+    return {
+      plan: JSON.stringify(r.plan.burns), samples: r.samples.length, flight: hash(r.samples), line: hash(line), digest: r.result.digest,
+      crossings: w.crossings().map((c: any) => [c.t, c.ascending, c.inclinationDeg]), events: w.listedEvents().map((x: any) => [x.index, x.role, x.ev.kind, x.ev.t, x.ev.altitude]),
+      panel: document.querySelectorAll('.event-row').length,
+    };
+  });
+  const url = await page.evaluate(() => (window as any).sendit.shareUrl());
+  const fresh = await context.newPage();
+  await fresh.goto(url.replace(/^https?:\/\/[^/]+/, BASE));
+  await settled(fresh);
+  expect(await all(page)).toEqual(await all(fresh));
 });

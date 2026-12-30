@@ -27,7 +27,7 @@ import { deriveMeta } from './body-meta';
 import { OrbitCamera } from './camera';
 import { Editor } from './editor';
 import { bodyName, groundSpeedText, CraftPanel, DV_LEVELS, T_LEVELS, EventsPanel, MissionPanel, NodesPanel, ResultsPanel, StartPanel, type UiContext } from './editor-ui';
-import { listEvents, thinEvents, isApsis, eventMarker, eventExplain, eventWords, type ListedEvent } from './events-view';
+import { EventLister, thinEvents, isApsis, eventMarker, eventExplain, eventWords, type ListedEvent } from './events-view';
 import { chooseApsides, type ApsisChoice, type ApsisWhy } from './apsides';
 import { crossingsJob, crossingsNear, type PlacedCrossings, type PlaneCrossing } from './plane-nodes';
 import { drawnEnd, defaultDiscRadius, loadViewSettings, orbitsAnimated, saveViewSettings } from './view-settings';
@@ -89,7 +89,7 @@ import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
 import { nearestSample, pathBlocks, type PathBlocks } from './path-pick';
 import { anchorRuns, anchorSegments, bodyPath, boundOf, coneFill, CONE_FILL_RINGS, frameAt, pathArc, refineRuns, trajectoryPath, type AnchoredSegment, type Bound, type ConeMesh, type FrameContext, type FramePath, type SlicedJob } from './paths';
-import { LineSegments, sameSamples, smoothPath, smoothStale, smoothTrajectoryJob, type SmoothPath } from './smooth-path';
+import { LineSegments, sameVertices, sharedSamples, sharing, smoothPath, smoothStale, smoothTrajectoryJob, type SmoothPath } from './smooth-path';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
@@ -389,6 +389,15 @@ function cutShown(s: AppState): AppState['cut'] {
   return k !== null && s.cut?.k === k && s.cut.plan === bestEstimate(s)?.plan ? s.cut : null;
 }
 
+/** A burn's axis is being dragged on the map (dragPreview): the lists and the timeline follow a few times a second. */
+let handleHeld = false;
+/** It has been let go, and the whole flight, flown and scored, is on its way or has just come: its line is there already, so there is no hurry. */
+let settling = false;
+/** After the flight has come, ms. */
+const SETTLE_MS = 500;
+/** What comes with a new flight, but need not come in the same frame (paced.ts), may wait. */
+const mayWait = () => handleHeld || settling;
+
 // The drawn flight's trajectory (ahead.ts bestEstimate). Subscribed before the top bar and the panels so they see it updated.
 let trajectory: Trajectory | null = null;
 /** The part of it that numbers are read from: all but what is kept of the flight before an edit (store.ts Kept). */
@@ -398,6 +407,8 @@ store.subscribe((s, p) => {
   if (r !== bestEstimate(p)) {
     const x = r && drawnOf(r).samples;
     trajectory = x && trajectoryFrom(toStride7(x));
+    strideHad = x && { samples: x, out: trajectory!.data };
+    if (likeBefore?.of !== x) likeBefore = null;
     readable = x && r.kept ? trajectoryFrom(toStride7(cutSamples(x, -Infinity, r.kept.from, Infinity, 1))) : trajectory;
   }
   if (r !== bestEstimate(p) || s.ahead !== p.ahead) trajectoryDirty = true;
@@ -603,7 +614,7 @@ function failureKinds(): readonly EventKind[] {
 
 const planner = new PlannerWindow(store, editor, eph, pool, layout, (i) => { burnToShow = i; viewDirty = true; });
 const nodesPanel = new NodesPanel(ui, planner.aim);
-const eventsPanel = new EventsPanel(ui, () => ({ failureKinds: failureKinds(), targets: eventTargets(), dominant: dominantAt }));
+const eventsPanel = new EventsPanel(ui, () => ({ failureKinds: failureKinds(), targets: eventTargets(), dominant: dominantAt }), mayWait);
 /** Bodies whose closest approach counts as an encounter: the mission's objective bodies, the target, the node-plane body. */
 function eventTargets(): string[] {
   const def = missionById(store.get().missionId)?.def;
@@ -834,6 +845,7 @@ layout.addWindow('results', 'Results', page(new ResultsPanel(ui).root, panelFold
 layout.addWindow('map', 'Map', page(hud.viewPanel, viewOptions.root, panelFold('map-frame', hud.infoPanel), panelFold('map-time', hud.timePanel), panelFold('map-perf', hud.perfPanel)), { size: { w: 364, h: 760 }, fit: true, side: 'right' });
 for (const t of TOOLS) layout.addTool(t.id === 'planner' ? { ...t, open: () => planner.open() } : t);
 const timeline = new Timeline(store, {
+  busy: mayWait,
   events: () => listed.filter((x) => !x.distant).map((x) => ({ t: x.ev.t, label: eventMarker(x, bodyName), words: eventWords(x, bodyName), kind: x.failure ? 'failure' : x.role === 'closest' ? 'closest' : 'event', old: keptAt(x.ev.t) })),
   crossings: () => (viewSettings.showNodes ? crossings.map((c) => ({ t: c.t, ascending: c.ascending, words: `${c.ascending ? 'Ascending' : 'Descending'} node (crosses ${crossingLabel})`, old: keptAt(c.t) })) : []),
   period: (t) => periodAt(t),
@@ -905,19 +917,27 @@ const dragPreview = {
   burn: null as number | null, used: false, slices: [] as Float64Array[], from: NaN, plan: null as MissionPlan | null, t: NaN, raf: 0,
   /** The samples last drawn: their part past the newest preview's end is kept (the far revolutions do not blink away). */
   drawn: null as Float64Array | null,
+  /** Of those, how many are of the preview in flight (null: none of it is drawn yet). */
+  flown: null as { of: Float64Array; n: number } | null,
   /** The preview has flown to the end of the flight: nothing of an older line is left. */
   done: false,
   /** The events found on its slices (live-events.ts), and the ones last shown (null: none yet in this drag). */
   live: new LiveEvents(BODIES.map((b) => ({ id: b.id, refRadius: b.refRadius, atmosphere: ATMOSPHERE_HEIGHT[b.id] ?? 0 })), (t, which, p, v) => eph.evaluateBodies(t, which, p, v)),
   events: null as readonly TrajectoryEvent[] | null,
   /** When the preview in flight was posted (performance.now), whether it is still flying, and a newer edit waits. */
-  sent: 0, flying: false, pending: false, timer: 0 as ReturnType<typeof setTimeout> | 0,
+  sent: 0, flushed: 0, flying: false, pending: false, timer: 0 as ReturnType<typeof setTimeout> | 0,
 };
 /**
  * A preview in flight runs this long (ms) before a newer edit restarts it. Restarting on every drag frame flew only
  * the first day or two after the burn, so the far revolutions (the faint band) changed only on release.
  */
 const PREVIEW_RUN_MS = 200;
+/** Of a long flight's preview the first slice (the orbit after the burn) is drawn at once, the ones after it together, this often (ms), and the last. */
+const PREVIEW_DRAW_MS = 50;
+/** While a line comes in nearly every frame of a drag, its crossings wait for a frame without one, but no longer than this, ms. */
+const CROSSINGS_WAIT_MS = 100;
+/** Since when crossings have been waiting; 0: they are not. */
+let crossingsWait = 0;
 
 function sendPreview(): void {
   if (dragPreview.timer) clearTimeout(dragPreview.timer);
@@ -932,11 +952,14 @@ function sendPreview(): void {
 
 /** The flight's last sample at or before t: where a preview from there goes on. */
 function sampleBefore(r: AppState['replay'], t: number): Float64Array | null {
-  if (!r) return null;
-  const S = REPLAY_SAMPLE_STRIDE;
-  let lo = 0, hi = r.samples.length / S;
-  while (lo < hi) { const m = (lo + hi) >> 1; if (r.samples[m * S] <= t) lo = m + 1; else hi = m; }
-  return lo > 0 ? r.samples.subarray((lo - 1) * S, lo * S) : null;
+  const S = REPLAY_SAMPLE_STRIDE, k = r ? samplesUpTo(r.samples, t) : 0;
+  return k > 0 ? r!.samples.subarray((k - 1) * S, k * S) : null;
+}
+/** How many of the samples are at or before t. */
+function samplesUpTo(x: Float64Array, t: number): number {
+  let lo = 0, hi = x.length / REPLAY_SAMPLE_STRIDE;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (x[m * REPLAY_SAMPLE_STRIDE] <= t) lo = m + 1; else hi = m; }
+  return lo;
 }
 /** How near the craft must be to each body for its events to be listed (events-view.ts listEvents). */
 const eventReach = () => {
@@ -954,13 +977,13 @@ function previewBurns(base: NonNullable<AppState['replay']>, plan: MissionPlan, 
 
 function flushPreview(): void {
   dragPreview.raf = 0;
+  dragPreview.flushed = performance.now();
   const base = lastFullReplay; // the flight the preview continues
   const plan = dragPreview.plan;
   if (dragPreview.burn === null || !base || !plan) return;
   const S = REPLAY_SAMPLE_STRIDE;
   const bs = base.samples;
-  let n = 0;
-  while (n * S < bs.length && bs[n * S] <= dragPreview.from) n++;
+  const n = samplesUpTo(bs, dragPreview.from);
   let len = n * S;
   for (const x of dragPreview.slices) len += x.length;
   const samples = new Float64Array(len);
@@ -973,17 +996,20 @@ function flushPreview(): void {
   // Past the newest preview's end, the last drawn line (one edit older; at first the flight as it was grabbed) until this preview gets there.
   const shown = store.get().replay ?? base;
   const prev = dragPreview.drawn ?? drawnOf(shown).samples;
-  let out = samples;
+  let out = samples, tail = 0;
   if (len >= S && !dragPreview.done) {
-    const end = samples[len - S];
-    let k = prev.length;
-    while (k >= S && prev[k - S] > end) k -= S;
+    const k = samplesUpTo(prev, samples[len - S]) * S;
     if (k < prev.length) {
       out = new Float64Array(len + prev.length - k);
       out.set(samples);
       out.set(prev.subarray(k), len);
+      tail = (prev.length - k) / S;
     }
   }
+  // (Up to the burn it is the flight that was grabbed, in every one of them; past it, what has been drawn of this edit's already.)
+  const { flown } = dragPreview;
+  likeBefore = prev === dragPreview.drawn || prev === bs ? { of: out, before: prev, head: flown?.of === prev ? flown.n : n, tail } : null;
+  dragPreview.flown = { of: out, n: len / S };
   dragPreview.drawn = out;
   dragPreview.events = previewEvents(base.result.events, dragPreview.from, dragPreview.live.events, dragPreview.done ? Infinity : dragPreview.t, dragPreview.events ?? drawnOf(shown).events);
   const view = { ...base, plan, result: { ...previewBurns(base, plan, dragPreview.burn), events: dragPreview.events }, samples: out, evaluation: null, preview: dragPreview.t - plan.epoch };
@@ -1004,6 +1030,7 @@ const replayClient = new ReplayClient(eph, {
     if (dragPreview.burn === null) return;
     if (d.first) {
       dragPreview.slices = [];
+      dragPreview.flown = null;
       dragPreview.live.begin(sampleBefore(lastFullReplay, d.from), eventReach());
     }
     dragPreview.live.add(d.samples, eventSpheres(), d.done && d.t < d.plan.epoch + d.plan.duration - 1e-3);
@@ -1013,7 +1040,7 @@ const replayClient = new ReplayClient(eph, {
     dragPreview.plan = d.plan;
     dragPreview.t = d.t;
     if (d.first) metrics.previewLatencyMs = d.latencyMs;
-    if (!dragPreview.raf) dragPreview.raf = requestAnimationFrame(flushPreview);
+    if (!dragPreview.raf && (d.first || d.done || performance.now() - dragPreview.flushed >= PREVIEW_DRAW_MS)) dragPreview.raf = requestAnimationFrame(flushPreview);
     if (d.done) dragPreview.flying = false;
     if (dragPreview.pending && (d.done || performance.now() - dragPreview.sent >= PREVIEW_RUN_MS)) sendPreview();
   },
@@ -1039,6 +1066,7 @@ const replayClient = new ReplayClient(eph, {
     }
     const view: ReplayView = { plan: d.plan, result: d.result, evaluation: d.evaluation, samples: d.samples, replayMs: d.replayMs, latencyMs: d.latencyMs, preview: d.preview, tracking: d.tracking };
     if (d.preview === null) lastFullReplay = view;
+    if (d.preview === null && d.plan === store.get().plan && settling) setTimeout(() => { settling = false; }, SETTLE_MS);
     // After any other edit (#321), and a release whose last edits no preview had flown yet (#254): the line of the edit before goes on past the first look.
     const joined = d.preview !== null && shown ? joinShown(view, shown, store.get().ahead) : null;
     store.set({
@@ -1063,6 +1091,7 @@ const replayClient = new ReplayClient(eph, {
     store.set({ replayStatus: s });
   },
   onError(message) {
+    settling = false;
     metrics.errors.push(message);
     console.error('replay worker:', message);
     // The status is back to idle; say why the trajectory did not update instead of showing a stale one silently.
@@ -1216,10 +1245,21 @@ coreModule().then(installAscentCore).then(
   (e: unknown) => console.warn('ascent preview: the core did not load:', e instanceof Error ? e.message : e),
 );
 
+/** The samples that a preview's flight (`of`) has in common with the one `before` it, at the start and at the end. */
+let likeBefore: { of: Float64Array; before: Float64Array; head: number; tail: number } | null = null;
+/** The flight last taken apart by toStride7 as a whole, and what came of it: the next preview's is the same up to the burn. */
+let strideHad: { samples: Float64Array; out: Float64Array } | null = null;
 function toStride7(samples: Float64Array): Float64Array {
   const m = samples.length / REPLAY_SAMPLE_STRIDE;
   const out = new Float64Array(m * SAMPLE_STRIDE);
-  for (let i = 0, a = 0, b = 0; i < m; i++, a += REPLAY_SAMPLE_STRIDE, b += SAMPLE_STRIDE) for (let k = 0; k < SAMPLE_STRIDE; k++) out[b + k] = samples[a + k];
+  const x = likeBefore?.of === samples && strideHad?.samples === likeBefore.before ? likeBefore : null;
+  if (x) {
+    out.set(strideHad!.out.subarray(0, x.head * SAMPLE_STRIDE));
+    out.set(strideHad!.out.subarray(strideHad!.out.length - x.tail * SAMPLE_STRIDE), (m - x.tail) * SAMPLE_STRIDE);
+    sharing(strideHad!.out, out, x);
+  }
+  const from = x?.head ?? 0, to = m - (x?.tail ?? 0);
+  for (let i = from, a = from * REPLAY_SAMPLE_STRIDE, b = from * SAMPLE_STRIDE; i < to; i++, a += REPLAY_SAMPLE_STRIDE, b += SAMPLE_STRIDE) for (let k = 0; k < SAMPLE_STRIDE; k++) out[b + k] = samples[a + k];
   return out;
 }
 
@@ -1676,10 +1716,11 @@ const gizmo: ManeuverGizmo = new ManeuverGizmo({
       // The drag ended: no more preview slices; the full replay of the final plan (scored) replaces the preview.
       const used = dragPreview.used;
       dragPreview.burn = null;
+      handleHeld = false;
       bandDirty = true;
       dragPreview.used = false;
       dragPreview.slices = [];
-      dragPreview.drawn = null;
+      dragPreview.drawn = dragPreview.flown = null;
       dragPreview.events = null;
       dragPreview.flying = false;
       dragPreview.pending = false;
@@ -1689,7 +1730,8 @@ const gizmo: ManeuverGizmo = new ManeuverGizmo({
       dragPreview.raf = 0;
       replayClient.endPreview();
       const s = store.get();
-      if (used && errorCount(planErrors(s.plan)) === 0) replayClient.request(s.plan, s.missionId, nowMet(s));
+      settling = used && errorCount(planErrors(s.plan)) === 0;
+      if (settling) replayClient.request(s.plan, s.missionId, nowMet(s));
     }
     hideTapPop();
   },
@@ -1702,6 +1744,7 @@ const gizmo: ManeuverGizmo = new ManeuverGizmo({
   setDv: (i, dv) => {
     // Node i flies burn i (nodesOf): its edits are previewed from that burn on.
     dragPreview.burn = i;
+    handleHeld = true;
     bandDirty = true; // hidden while dragging: it is the old plan's
     editor.setDv(i, [dv[0], dv[1], dv[2]], 'gizmo');
   },
@@ -1892,7 +1935,33 @@ window.addEventListener('keydown', (e) => {
 
 /** Body-centered inertial frames put the center body's north pole (at the plan epoch) up on screen. */
 const framePole = (b: number, out: Float64Array): boolean => displayPole(b, store.get().plan.epoch, out);
-const ctx: FrameContext = { count: n, gm: BODY_GM, evaluate: (t, p, v) => eph.evaluate(t, p, v), orient: bodyOrientation, pole: framePole, sunward: sunwardAxes };
+/**
+ * The place of one body, remembered for the times last asked for: the line, the crossings and the markers of a flight ask for its center at
+ * the same samples, one after the other. (By time, in a table that later times write over.)
+ */
+const PLACES = 1 << 13;
+const places = { t: new Float64Array(PLACES).fill(NaN), body: new Int32Array(PLACES), pv: new Float64Array(6 * PLACES), coverage: -1 };
+const timeBits = new Float64Array(1), timeWords = new Uint32Array(timeBits.buffer);
+function bodyAt(t: number, which: readonly number[], p: Float64Array, v: Float64Array): boolean {
+  if (which.length !== 1) return eph.evaluateBodies(t, which, p, v);
+  const x = places, b = which[0];
+  if (x.coverage !== coverageVersion) {
+    x.t.fill(NaN);
+    x.coverage = coverageVersion;
+  }
+  timeBits[0] = t;
+  const i = (Math.imul(timeWords[0] ^ timeWords[1], 0x9e3779b1) >>> 19), o = 6 * i;
+  if (x.t[i] !== t || x.body[i] !== b) {
+    if (!eph.evaluateBodies(t, which, p, v)) return false;
+    x.t[i] = t;
+    x.body[i] = b;
+    for (let k = 0; k < 3; k++) { x.pv[o + k] = p[k]; x.pv[o + 3 + k] = v[k]; }
+    return true;
+  }
+  for (let k = 0; k < 3; k++) { p[k] = x.pv[o + k]; v[k] = x.pv[o + 3 + k]; }
+  return true;
+}
+const ctx: FrameContext = { count: n, gm: BODY_GM, evaluate: (t, p, v) => eph.evaluate(t, p, v), evaluateSome: bodyAt, orient: bodyOrientation, pole: framePole, sunward: sunwardAxes };
 
 interface PathState {
   center: number; // time the window is centered on
@@ -2074,25 +2143,36 @@ function glowPeriod(i: number, c: number | null): number {
 
 /** Vertices at which craftGlow looks at the orbit, spread over the drawn line (and the ones beside each burn's two ends). */
 const GLOW_ORBIT_SAMPLES = 600;
-/** The glow of the trajectory as drawn, from the craft's osculating period about its dominant body along it. */
-function craftGlow(path: FramePath): LineGlow | null {
+/**
+ * The glow of the trajectory as drawn, from the craft's osculating period about its dominant body along it. `before`: the glow of the line
+ * drawn before, whose first `same` vertices these are too: they keep theirs, and only the rest is looked at.
+ */
+function craftGlow(path: FramePath, before?: { glow: LineGlow; same: number } | null): LineGlow | null {
   const r = bestEstimate(store.get());
   const times = path.times;
   const end = drawn.faintRest ? Infinity : drawn.t;
   const last = Math.min(times.length - 1, vertexAt(times, end) + 1);
   if (!r || last < 1) return null;
+  const first = before && craftParts ? Math.min(before.same, last) - 1 : 0;
   const at = new Set<number>();
-  for (let k = 0; k <= GLOW_ORBIT_SAMPLES; k++) at.add(Math.round((k * last) / GLOW_ORBIT_SAMPLES));
+  const looks = first > 0 ? GLOW_ORBIT_SAMPLES / 5 : GLOW_ORBIT_SAMPLES;
+  for (let k = 0; k <= looks; k++) at.add(first + Math.round((k * (last - first)) / looks));
   r.plan.burns.forEach((b, i) => {
     const t0 = r.plan.epoch + b.start;
     for (const t of [t0, t0 + (r.result.burns[i]?.burnTime ?? b.duration)]) {
       const v = vertexAt(times, t);
-      for (const x of [v, v + 1]) if (x <= last) at.add(x);
+      for (const x of [v, v + 1]) if (x >= first && x <= last) at.add(x);
     }
   });
   const ts = [...at].sort((a, b) => a - b).map((v) => times[v]);
   const body = ts.map((t) => bodyIndex(dominantBody(t - r.plan.epoch)));
-  craftParts = glowParts({ t: ts, period: ts.map(periodAt), body }, end);
+  const parts = glowParts({ t: ts, period: ts.map(periodAt), body }, end);
+  if (first > 0) {
+    const t = times[first];
+    craftParts = [...craftParts!.filter((p) => p.t0 < t).map((p) => (p.t1 > t ? { ...p, t1: t } : p)), ...parts];
+    return trajectoryGlow(times, craftParts, before!.glow.data.subarray(0, 3 * first));
+  }
+  craftParts = parts;
   return trajectoryGlow(times, craftParts);
 }
 
@@ -2256,6 +2336,8 @@ function smoothAround(frame: FrameSpec, now: number): void {
   drawTrajectory(frame, next, true);
 }
 
+/** The line last drawn, for the vertices the next one has in common with it. */
+let lineShown: { path: SmoothPath; frame: FrameSpec; coverage: number; glow: LineGlow | null } | null = null;
 /** Draw the trajectory along its path, with its burn arcs. `again`: the same one, smooth elsewhere (smoothAround). */
 function drawTrajectory(frame: FrameSpec, path: FramePath & Partial<SmoothPath>, again = false): void {
   const s = store.get();
@@ -2265,10 +2347,17 @@ function drawTrajectory(frame: FrameSpec, path: FramePath & Partial<SmoothPath>,
     bandDirty = true;
     legBright.clear();
   }
+  const was = lineShown;
+  // The vertices that are the last line's too (before a dragged burn, say) are left as they are.
+  const head = again || !was || was.frame !== frame || was.coverage !== trajectoryCoverage || !path.from ? 0 : sharedSamples(was.path.from.tr, path.from.tr).head;
+  let same = head > 0 ? sameVertices(was!.path, path as SmoothPath, head) : 0;
   trajectoryPathCache = path;
   if (!again) updateDrawn();
-  lineSegments.begin(again);
-  const glow = !glowOn ? null : again && craftParts ? trajectoryGlow(path.times, craftParts) : craftGlow(path);
+  if (glowOn !== !!was?.glow) same = 0;
+  const glow = !glowOn ? null : again && craftParts ? trajectoryGlow(path.times, craftParts) : craftGlow(path, same > 1 ? { glow: was!.glow!, same } : null);
+  if (glowOn && !glow) same = 0;
+  lineSegments.begin(again, same - 1);
+  lineShown = path.from ? { path: path as SmoothPath, frame, coverage: trajectoryCoverage, glow } : null;
   orbitGlow.set(n, glow);
   // Green and purple up to the first burn ahead (split at the cursor each frame); blue from its ignition on.
   // While a burn fires, what is ahead starts with the rest of it: blue from now (setTrajectoryFiring up to its cutoff), and
@@ -2333,7 +2422,8 @@ function drawTrajectory(frame: FrameSpec, path: FramePath & Partial<SmoothPath>,
   // Burn arcs: the drawn path from each burn's ignition to its actual cutoff, and nothing of the coast around it.
   const arcs: (AnchoredSegment & { hex: number; bound: Bound; arc: number })[] = [];
   arcTimes = [];
-  flownRevs = revolutionTimes(r.result.events);
+  // (Those flown by now: a burn that is dragged is ahead.)
+  if (!handleHeld || !flownRevs.length) flownRevs = revolutionTimes(r.result.events);
   const burnNodes = nodesOf(r.plan);
   flownBurns.forEach((b, i) => {
     if (!(b.burnTime > 0)) return;
@@ -2612,6 +2702,7 @@ function stepCrossings(deadline: number): void {
 }
 function computeCrossings(deadline: number): void {
   crossingsDirty = false;
+  crossingsWait = 0;
   crossingWork = null;
   const r = bestEstimate(store.get());
   // Against the target's plane, about the body it orbits; without a target (or for the Sun, which has no plane) as the Map window says.
@@ -2645,7 +2736,7 @@ function computeCrossings(deadline: number): void {
   const sampleAt = (i: number) => {
     const o = i * SAMPLE_STRIDE;
     const t = d[o];
-    if (!eph.evaluateBodies(t, need, np, nv)) { gaps.look(t); return null; }
+    if (!bodyAt(t, need, np, nv)) { gaps.look(t); return null; }
     for (let j = 0; j < need.length; j++) for (let k = 0; k < 3; k++) { bp[3 * need[j] + k] = np[3 * j + k]; bv[3 * need[j] + k] = nv[3 * j + k]; }
     const rel = [d[o + 1] - bp[3 * center], d[o + 2] - bp[3 * center + 1], d[o + 3] - bp[3 * center + 2], d[o + 4] - bv[3 * center], d[o + 5] - bv[3 * center + 1], d[o + 6] - bv[3 * center + 2]];
     if (others.some((x) => Math.hypot(d[o + 1] - bp[3 * x.i], d[o + 2] - bp[3 * x.i + 1], d[o + 3] - bp[3 * x.i + 2]) < x.r)) return null;
@@ -2678,7 +2769,7 @@ function computeCrossings(deadline: number): void {
     listCrossings();
     targetKnown();
   };
-  crossingWork = { job: crossingsJob(tr.n, sampleAt, place, had && { found: had.found, same: sameSamples(had.tr, tr) }), done };
+  crossingWork = { job: crossingsJob(tr.n, sampleAt, place, had && { found: had.found, same: sharedSamples(had.tr, tr), n: had.tr.n }), done };
   stepCrossings(deadline);
   // The ones before are of another plane, or placed in another frame: not to be left up.
   if (crossingWork && (crossingFrame !== frame || crossingLabel !== label)) clearCrossings();
@@ -3175,6 +3266,7 @@ function updateApsides(t: number): void {
     apsisMarkers.push({ ...m, text, cls: grab && why === 'edited' ? `${m.cls} changing` : m.cls, priority: Math.max(m.priority, APSIS_PRIORITY[why]), why, body: bodyIndex(x.ev.body) });
   }
 }
+const lister = new EventLister();
 function rebuildMarkers(frame: FrameSpec): void {
   markersDirty = false;
   locksDirty = true;
@@ -3183,6 +3275,7 @@ function rebuildMarkers(frame: FrameSpec): void {
   apsisMade.clear();
   apsides = [];
   choice = null;
+  if (markerGaps.any) lister.clear(); // (what it could not say then, it may now)
   markerGaps = new EphemerisGaps(eph);
   const s = store.get();
   const r = bestEstimate(s);
@@ -3190,7 +3283,7 @@ function rebuildMarkers(frame: FrameSpec): void {
   const { events } = drawnOf(r);
   for (const ev of events) markerGaps.look(ev.t);
   for (const t of [...r.plan.burns.map((b) => b.start), ...separationsOf(r.plan).map((x) => x.time)]) markerGaps.look(r.plan.epoch + t);
-  allListed = listEvents(events, soi, { failureKinds: failureKinds(), targets: eventTargets(), max: Infinity, dominant: dominantAt });
+  allListed = lister.list(events, soi, { failureKinds: failureKinds(), targets: eventTargets(), max: Infinity, dominant: dominantAt });
   listed = thinEvents(allListed);
   pathsPending = true; // the approached bodies feed the orbit-line auto rule
   apsides = allListed.filter(isApsis);
@@ -3553,7 +3646,7 @@ function tick(now: number): void {
 
     // Spacecraft. A map drag's line follows it: each flight of it is drawn whole, at once.
     const started = trajectoryDirty || (!pathJob && trajectoryClipped && trajectoryCoverage !== coverageVersion);
-    const sliceEnd = (ms: number) => (grab || dragPreview.burn !== null ? Infinity : performance.now() + ms);
+    const sliceEnd = (ms: number) => (grab?.held || dragPreview.burn !== null ? Infinity : performance.now() + (settling ? Math.min(ms, SLICE_MS) : ms));
     if (started) {
       trajectoryDirty = false;
       rebuildTrajectory(frame, sliceEnd(FIRST_SLICE_MS));
@@ -3665,7 +3758,8 @@ if (burnGone) cutCrossings();
     if (pathJob) {
       // The new flight's nodes come after its line; until then the old ones stay, unless they were placed in another frame.
       if (crossings.length && crossingFrame !== frame) clearCrossings();
-    } else if (crossingsDirty) computeCrossings(sliceEnd(started ? FIRST_SLICE_MS : SLICE_MS));
+    } else if (crossingsDirty && started && handleHeld && now - (crossingsWait ||= now) < CROSSINGS_WAIT_MS) viewDirty = true;
+    else if (crossingsDirty) computeCrossings(sliceEnd(started ? FIRST_SLICE_MS : SLICE_MS));
     else if (crossingWork) stepCrossings(sliceEnd(SLICE_MS));
     if (burnGone && (pathJob || crossingWork)) listCrossings();
     burnGone = false;
@@ -3869,6 +3963,8 @@ Object.assign(window, {
       /** Where the spacecraft is drawn, in the frame, m. */
       craft: () => Array.from(scFrame),
       arcs: () => (trajectoryPathCache ? arcTimes : []),
+      /** Vertices of the line sent to the graphics card so far. */
+      sent: () => lineSegments.sent,
     },
     /** Whether the flight drawn is the current plan's (after a burn fires or a rewind, it is flown again), its line and nodes all there. */
     aheadSettled: () => flightSettled() && replayClient.idle && !trackingBehind() && !linesPending(),

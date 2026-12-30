@@ -92,24 +92,30 @@ export interface PlacedCrossings {
  * known, or out of reach; no crossing is looked for across such a gap), then the place of each, in slices
  * (paths.ts SlicedJob): the same as planeCrossings on each stretch between gaps.
  *
- * `before`: the crossings of a flight whose first `same` samples are these ones too, against the same plane and placed in the
- * same frame. While a burn is dragged that is all before it, which may be months of low orbit: those are taken as they are.
+ * `before`: the crossings of a flight of `n` samples whose first `same.head` and last `same.tail` samples are these ones too, against
+ * the same plane and placed in the same frame: those between them are taken as they are. While a burn is dragged that is all before it,
+ * which may be months of low orbit, and after it what the preview has not come to yet.
  */
 export function crossingsJob(
-  n: number, sampleAt: (i: number) => RelSample | null, place: (c: PlaneCrossing) => Float64Array | null, before?: { found: PlacedCrossings; same: number } | null,
+  n: number, sampleAt: (i: number) => RelSample | null, place: (c: PlaneCrossing) => Float64Array | null, before?: { found: PlacedCrossings; same: { head: number; tail: number }; n: number } | null,
 ): SlicedJob<PlacedCrossings> {
   // (Not the ones by the last sample that is the same: the way through it may depend on the next.)
-  let i = Math.max(0, Math.min(n, before?.same ?? 0) - 2), kept = 0;
+  let i = Math.max(0, Math.min(n, before?.same.head ?? 0) - 2), kept = 0;
   const old = before?.found;
   while (old && kept < old.at.length && old.at[kept] <= i) kept++;
   const crossings = old ? old.crossings.slice(0, kept) : [];
   const pos = old ? old.pos.slice(0, kept) : [];
   const at = old ? old.at.slice(0, kept) : [];
+  // The ones between two of the last samples in common, and where the search ends for them (at the first of those samples).
+  const shift = n - (before?.n ?? 0);
+  let rest = old ? old.at.length : 0;
+  while (old && rest > kept && old.at[rest - 1] > before!.n - before!.same.tail) rest--;
+  const to = before && before.same.tail > 1 ? Math.max(i, n - before.same.tail + 1) : n;
   let last: RelSample | null = null;
   return {
     step(deadline) {
-      while (i < n) {
-        for (const end = Math.min(n, i + SLICE_SAMPLES); i < end; i++) {
+      while (i < to) {
+        for (const end = Math.min(to, i + SLICE_SAMPLES); i < end; i++) {
           const x = sampleAt(i);
           const c = last && x && crossingBetween(last, x);
           if (c) {
@@ -123,6 +129,11 @@ export function crossingsJob(
       while (pos.length < crossings.length) {
         for (const end = Math.min(crossings.length, pos.length + SLICE_SAMPLES); pos.length < end;) pos.push(place(crossings[pos.length]));
         if (pos.length < crossings.length && performance.now() >= deadline) return null;
+      }
+      if (old && to < n) for (let k = rest; k < old.at.length; k++) {
+        crossings.push(old.crossings[k]);
+        pos.push(old.pos[k]);
+        at.push(old.at[k] + shift);
       }
       return { crossings, pos, at };
     },

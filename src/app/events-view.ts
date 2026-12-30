@@ -34,34 +34,69 @@ export const FAILURE_KINDS: readonly EventKind[] = ['impact', 'atmosphere-entry'
 /** Most events listed (a drag's or a long flight's rest are thinned evenly). */
 export const LIST_MAX = 400;
 
-export function listEvents(
-  events: readonly TrajectoryEvent[],
-  soi: ReadonlyMap<string, number>,
-  opts: { nearFactor?: number; encounterFactor?: number; targets?: readonly string[]; max?: number; failureKinds?: readonly EventKind[]; dominant?: (t: number, ev: TrajectoryEvent) => string } = {},
-): ListedEvent[] {
+export interface ListOptions { nearFactor?: number; encounterFactor?: number; targets?: readonly string[]; max?: number; failureKinds?: readonly EventKind[]; dominant?: (t: number, ev: TrajectoryEvent) => string }
+
+export function listEvents(events: readonly TrajectoryEvent[], soi: ReadonlyMap<string, number>, opts: ListOptions = {}): ListedEvent[] {
+  return new EventLister().list(events, soi, opts);
+}
+
+/**
+ * listEvents, again and again: of a list that starts as the one before did, only the rest is looked at. While a burn is dragged that is
+ * what comes after it, and before it there may be months of low orbit. `clear` when what `dominant` says has changed.
+ */
+export class EventLister {
+  private events: readonly TrajectoryEvent[] = [];
+  private key = '';
+  /** What is listed, without the closest approaches, and what could be one of those (indices). */
+  private out: ListedEvent[] = [];
+  private approaches: number[] = [];
+
+  clear(): void {
+    this.events = [];
+    this.out = [];
+    this.approaches = [];
+  }
+
+  list(events: readonly TrajectoryEvent[], soi: ReadonlyMap<string, number>, opts: ListOptions = {}): ListedEvent[] {
+    const key = JSON.stringify([soi.size, opts.nearFactor, opts.targets, opts.failureKinds]);
+    if (key !== this.key) this.clear();
+    this.key = key;
+    let same = 0;
+    while (same < events.length && events[same] === this.events[same]) same++;
+    while (this.out.length && this.out[this.out.length - 1].index >= same) this.out.pop();
+    while (this.approaches.length && this.approaches[this.approaches.length - 1] >= same) this.approaches.pop();
+    this.events = events;
+    return listFrom(events, same, this.out, this.approaches, soi, opts);
+  }
+}
+
+/** Look at the events from `from` on, adding to `list` and `approaches`; the whole list. */
+function listFrom(events: readonly TrajectoryEvent[], from: number, list: ListedEvent[], approaches: number[], soi: ReadonlyMap<string, number>, opts: ListOptions): ListedEvent[] {
   const near = opts.nearFactor ?? 10;
   const enc = opts.encounterFactor ?? 1.5;
   const targets = opts.targets ?? [];
   const max = opts.max ?? LIST_MAX;
   const failures = opts.failureKinds ?? FAILURE_KINDS;
-  const out: ListedEvent[] = [];
-  const closest = new Map<string, number>();
-  events.forEach((ev, index) => {
+  for (let index = from; index < events.length; index++) {
+    const ev = events[index];
     const r = soi.get(ev.body);
     if (ev.kind !== 'periapsis' && ev.kind !== 'apoapsis') {
-      out.push({ index, ev, role: 'event', failure: failures.includes(ev.kind) });
-      return;
+      list.push({ index, ev, role: 'event', failure: failures.includes(ev.kind) });
+      continue;
     }
     const inside = r === undefined ? (opts.dominant ? opts.dominant(ev.t, ev) === ev.body : true) : ev.distance < r;
     if (inside) {
-      out.push({ index, ev, role: 'event', failure: false });
-      return;
+      list.push({ index, ev, role: 'event', failure: false });
+      continue;
     }
-    if (ev.kind === 'periapsis' && r !== undefined && (ev.distance < near * r || targets.includes(ev.body))) {
-      const c = closest.get(ev.body);
-      if (c === undefined || ev.distance < events[c].distance) closest.set(ev.body, index);
-    }
-  });
+    if (ev.kind === 'periapsis' && r !== undefined && (ev.distance < near * r || targets.includes(ev.body))) approaches.push(index);
+  }
+  const out = list.slice();
+  const closest = new Map<string, number>();
+  for (const index of approaches) {
+    const ev = events[index], c = closest.get(ev.body);
+    if (c === undefined || ev.distance < events[c].distance) closest.set(ev.body, index);
+  }
   for (const [body, index] of closest) {
     const r = soi.get(body)!;
     out.push({ index, ev: events[index], role: 'closest', failure: false, distant: !(events[index].distance < enc * r) && !targets.includes(body) });

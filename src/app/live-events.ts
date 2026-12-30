@@ -26,6 +26,8 @@ export interface LiveBody {
 
 /** Samples between two looks at which bodies are near enough to matter. */
 const BLOCK = 24;
+/** Within a block the bodies' places come from cubics between its ends and its middle, if those are about this near, m: asking the ephemeris for every sample is most of the work. */
+const CUBIC_OFF = 20;
 
 export class LiveEvents {
   /** What has been found so far, by time. */
@@ -39,6 +41,11 @@ export class LiveEvents {
   private readonly p: Float64Array;
   private readonly v: Float64Array;
   private has0 = false;
+  /** The spheres watched in this block, each with the place of its body in `near`. */
+  private around: { b: number; radius: number }[] = [];
+  /** The bodies' places at the start, the middle and the end of the block (in the order of `near`), its start and half its length; null: asked for at every sample. */
+  private readonly knots: { p: Float64Array; v: Float64Array }[];
+  private cubic: { t: number; h: number } | null = null;
   private readonly every: readonly number[];
 
   constructor(
@@ -52,6 +59,7 @@ export class LiveEvents {
     this.p = new Float64Array(3 * n);
     this.v = new Float64Array(3 * n);
     this.every = bodies.map((_, i) => i);
+    this.knots = [0, 1, 2].map(() => ({ p: new Float64Array(3 * n), v: new Float64Array(3 * n) }));
   }
 
   /**
@@ -70,9 +78,14 @@ export class LiveEvents {
     for (let from = 0; from + S <= x.length; from += BLOCK * S) {
       const to = Math.min(x.length, from + BLOCK * S);
       this.look(this.last ?? x.subarray(0, S), x[to - S]);
+      if (this.has0) this.span((this.last ?? x)[0], x[to - S]);
+      this.around = spheres.flatMap((s) => {
+        const b = this.near.findIndex((y) => this.bodies[y].id === s.body);
+        return b < 0 ? [] : [{ b, radius: s.radius }];
+      });
       for (let o = from; o + S <= to; o += S) {
         const ok = this.relative(x, o, this.rel1);
-        if (ok && this.has0 && this.last && x[o] > this.last[0]) this.between(this.last, x.subarray(o, o + S), spheres, found);
+        if (ok && this.has0 && this.last && x[o] > this.last[0]) this.between(this.last, x.subarray(o, o + S), found);
         this.last = x.subarray(o, o + S);
         this.has0 = ok;
         [this.rel0, this.rel1] = [this.rel1, this.rel0];
@@ -87,6 +100,7 @@ export class LiveEvents {
   /** Watch the bodies that can come within reach from sample `a` until time t. */
   private look(a: Float64Array, t: number): void {
     this.near = this.every as number[];
+    this.cubic = null;
     this.has0 = this.relative(a, 0, this.rel0);
     if (!this.has0) return;
     const r = this.rel0;
@@ -94,8 +108,31 @@ export class LiveEvents {
     this.near.forEach((b, i) => r.copyWithin(6 * i, 6 * b, 6 * b + 6));
   }
 
+  /** From t0 to t1 the bodies' places may be read from cubics, if that is good enough. */
+  private span(t0: number, t1: number): void {
+    const h = (t1 - t0) / 2, [a, m, z] = this.knots;
+    if (!(h > 0) || !this.evaluate(t0, this.near, a.p, a.v) || !this.evaluate(t0 + h, this.near, m.p, m.v) || !this.evaluate(t1, this.near, z.p, z.v)) return;
+    // How far one cubic over the whole block is off in the middle: each of the two is off by a sixteenth of that.
+    for (let k = 0; k < 3 * this.near.length; k++) if (!(Math.abs((a.p[k] + z.p[k]) / 2 + (h / 4) * (a.v[k] - z.v[k]) - m.p[k]) < 16 * CUBIC_OFF)) return;
+    this.cubic = { t: t0, h };
+  }
+
+  /** The bodies near at time t, into p and v. */
+  private bodiesAt(t: number): boolean {
+    if (!this.cubic) return this.evaluate(t, this.near, this.p, this.v);
+    const { h } = this.cubic, w = (t - this.cubic.t) / h, i = w < 1 ? 0 : 1, a = this.knots[i], z = this.knots[i + 1], u = w - i, u2 = u * u, u3 = u2 * u;
+    const p1 = 3 * u2 - 2 * u3, m0 = (u3 - 2 * u2 + u) * h, m1 = (u3 - u2) * h, d = (6 * u - 6 * u2) / h, n0 = 3 * u2 - 4 * u + 1, n1 = 3 * u2 - 2 * u;
+    for (let k = 0; k < 3 * this.near.length; k++) {
+      // (From the first end on, so that a place so far from the origin keeps its last digits.)
+      const D = z.p[k] - a.p[k];
+      this.p[k] = a.p[k] + p1 * D + m0 * a.v[k] + m1 * z.v[k];
+      this.v[k] = d * D + n0 * a.v[k] + n1 * z.v[k];
+    }
+    return true;
+  }
+
   private relative(x: Float64Array, o: number, out: Float64Array): boolean {
-    if (!this.evaluate(x[o], this.near, this.p, this.v)) return false;
+    if (!this.bodiesAt(x[o])) return false;
     for (let b = 0; b < this.near.length; b++) for (let k = 0; k < 3; k++) {
       out[6 * b + k] = x[o + 1 + k] - this.p[3 * b + k];
       out[6 * b + 3 + k] = x[o + 4 + k] - this.v[3 * b + k];
@@ -103,7 +140,7 @@ export class LiveEvents {
     return true;
   }
 
-  private between(a: Float64Array, z: Float64Array, spheres: readonly { body: string; radius: number }[], found: TrajectoryEvent[]): void {
+  private between(a: Float64Array, z: Float64Array, found: TrajectoryEvent[]): void {
     const { rel0: p, rel1: q } = this;
     const h = z[0] - a[0];
     for (let b = 0; b < this.near.length; b++) {
@@ -113,11 +150,9 @@ export class LiveEvents {
       const min = g0 < 0 && g1 >= 0;
       if (min || (g0 > 0 && g1 <= 0)) this.push(min ? 'periapsis' : 'apoapsis', b, a, z, h, this.root(o, h, (s) => (s[0] * s[3] + s[1] * s[4] + s[2] * s[5]) * (min ? 1 : -1)), found);
     }
-    for (const x of spheres) {
-      const b = this.near.findIndex((y) => this.bodies[y].id === x.body);
-      if (b < 0) continue;
-      const o = 6 * b, d = (r: Float64Array) => r[o] ** 2 + r[o + 1] ** 2 + r[o + 2] ** 2 - x.radius ** 2;
-      const d0 = d(p), d1 = d(q);
+    for (const x of this.around) {
+      const { b } = x, o = 6 * b, R2 = x.radius * x.radius;
+      const d0 = p[o] * p[o] + p[o + 1] * p[o + 1] + p[o + 2] * p[o + 2] - R2, d1 = q[o] * q[o] + q[o + 1] * q[o + 1] + q[o + 2] * q[o + 2] - R2;
       const into = d0 > 0 && d1 <= 0;
       if (into || (d0 <= 0 && d1 > 0)) this.push(into ? 'enter' : 'exit', b, a, z, h, this.root(o, h, (s) => (s[0] ** 2 + s[1] ** 2 + s[2] ** 2 - x.radius ** 2) * (into ? -1 : 1)), found, x.radius);
     }
@@ -165,10 +200,17 @@ export class LiveEvents {
   }
 }
 
+/** The flight's events up to t. The same ones are asked for all through a drag, of what may be tens of thousands. */
+let cutOff: { base: readonly TrajectoryEvent[]; t: number; events: TrajectoryEvent[] } | null = null;
+function upTo(base: readonly TrajectoryEvent[], t: number): TrajectoryEvent[] {
+  if (cutOff?.base !== base || cutOff.t !== t) cutOff = { base, t, events: base.filter((e) => e.t <= t) };
+  return cutOff.events;
+}
+
 /**
  * The events to show during a preview: the flight's own up to where the preview goes on from, the ones found on it, and
  * beyond its end the ones of the line still drawn there, an edit older (`tail`; they are drawn faded).
  */
 export function previewEvents(base: readonly TrajectoryEvent[], from: number, live: readonly TrajectoryEvent[], end: number, tail: readonly TrajectoryEvent[]): TrajectoryEvent[] {
-  return [...base.filter((e) => e.t <= from), ...live, ...tail.filter((e) => e.t > end)];
+  return upTo(base, from).concat(live, end === Infinity ? [] : tail.filter((e) => e.t > end));
 }

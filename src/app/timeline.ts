@@ -27,6 +27,7 @@ import { el, formatMet, setText } from './dom';
 import { axisTime, fmtTime, otherTime, parseTime, predictedNote, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { stopOfBurn, tourLine } from './kept-tour';
 import { nodesOf } from './nodes';
+import { Paced } from './paced';
 import { stageStyle } from './palette';
 import { stageRows } from './vehicle';
 import type { AppState, Store } from './store';
@@ -104,6 +105,8 @@ export function cluster<T extends { x: number }>(items: readonly T[], px: number
 }
 
 export interface TimelineMarks {
+  /** A burn is being dragged on the map: the marks that come with each new flight may wait a moment (paced.ts). */
+  busy(): boolean;
   /** Listed events to tick (absolute time, short label, css kind). `old`: of the flight before an edit, whose own is not here yet (dimmed). */
   events(): { t: number; label: string; kind: string; words?: string; old?: boolean }[];
   /** Plane-node crossings (absolute time, ascending, optional plain-words description). */
@@ -204,8 +207,9 @@ export class Timeline {
     this.root = el('div', { className: 'panel scrubber' }, start, this.track, this.end.root, el('div', { className: 'tl-zoom' }, zout, zin, fit, presets), this.met);
     this.wireZoom();
     this.wireTicks();
+    const follow = new Paced(() => this.render(store.get()), () => marks.busy());
     store.subscribe((s, p) => {
-      if (s.t !== p.t || s.now !== p.now || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.plan !== p.plan || s.tour !== p.tour || s.selectedEvent !== p.selectedEvent || s.missionId !== p.missionId) this.render(s);
+      if (s.t !== p.t || s.now !== p.now || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.plan !== p.plan || s.tour !== p.tour || s.selectedEvent !== p.selectedEvent || s.missionId !== p.missionId) follow.ask();
     });
     // First render after the app has finished setting up (the mark getters read state created later).
     requestAnimationFrame(() => {

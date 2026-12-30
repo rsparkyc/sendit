@@ -47,10 +47,13 @@ export interface BodyVisual {
 class AnchoredLine {
   readonly group = new THREE.Group();
   private segs: { of: AnchoredSegment; anchor: Float64Array; line: THREE.Line; first: number; count: number }[] = [];
+  /** The vertices drawn as last set (setRange); null: the segments have changed since. */
+  private range: [number, number] | null = null;
   constructor(readonly material: THREE.LineBasicMaterial) {}
 
   /** (A segment that was there already keeps its geometry on the GPU.) */
   set(segments: AnchoredSegment[]): void {
+    this.range = null;
     const had = new Map(this.segs.map((s) => [s.of, s]));
     for (const s of segments) had.delete(s);
     const kept = new Map(this.segs.filter((s) => !had.has(s.of)).map((s) => [s.of, s.line]));
@@ -70,25 +73,37 @@ class AnchoredLine {
       if (s.glow) g.setAttribute('glow', new THREE.BufferAttribute(s.glow, 3));
       const line = new THREE.Line(g, this.material);
       line.frustumCulled = false; // bounding spheres would be computed in anchor space; cheap to skip
-      this.group.add(line);
       this.segs.push({ of: s, anchor: s.anchor, line, first, count });
       first += count - 1; // segments share an endpoint
     }
+    this.show(this.segs.map((s) => s.line));
+  }
+
+  /** Have just these lines in the group: a line that is not drawn costs time in every frame too, and years of low orbit are hundreds of them in each of five groups. */
+  private show(lines: THREE.Line[]): void {
+    this.group.children = lines;
+    for (const l of lines) l.parent = this.group;
   }
 
   /** Draw only vertices [from, to] of the whole polyline (global vertex indices, inclusive). */
   setRange(from: number, to: number): void {
+    if (this.range && this.range[0] === from && this.range[1] === to) return;
+    this.range = [from, to];
+    const shown: THREE.Line[] = [];
     for (const s of this.segs) {
       const a = Math.max(from, s.first) - s.first;
       const b = Math.min(to, s.first + s.count - 1) - s.first;
-      s.line.visible = b > a;
-      if (b > a) s.line.geometry.setDrawRange(a, b - a + 1);
+      if (!(b > a)) continue;
+      s.line.geometry.setDrawRange(a, b - a + 1);
+      shown.push(s.line);
     }
+    this.show(shown);
   }
 
   clear(): void {
     for (const s of this.segs) this.drop(s.line);
     this.segs = [];
+    this.range = null;
   }
 
   private drop(line: THREE.Line): void {
