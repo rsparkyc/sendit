@@ -186,7 +186,7 @@
 /* One leg per row at every width. Beside its plot, or under it in the narrowest windows, the passes at its ends. */
 .pl-legplots { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
 /* A plot is as big as fits in the part that scrolls (the tab's height less the map and the footer). */
-.pl-legplot-card { --plot-w: min(100%, clamp(276px, 65cqh - 76px, 480px)); display: grid; grid-template-columns: minmax(0, var(--plot-w)); gap: 6px; align-content: start; padding-top: 6px; border-top: 1px solid var(--edge); }
+.pl-legplot-card { --plot-w: min(100%, clamp(276px, min(65cqh - 62px, 54cqh + 8px), 480px)); display: grid; grid-template-columns: minmax(0, var(--plot-w)); gap: 6px; align-content: start; padding-top: 6px; border-top: 1px solid var(--edge); }
 .pl-passes { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 240px)); gap: var(--sp-2) var(--sp-3); align-items: start; }
 .pl-leg-head { min-height: var(--ctl-h); display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); }
 .pl-launch-at { min-height: 51px; line-height: 1.4; }
@@ -303,7 +303,7 @@
 .pl-root svg.pl-flyby-svg .lbl { font-size: 8.5px; }
 /* Beside the plot from the default width on, so that a pass is in view while a dot is dragged; the plot makes room for it. */
 @container (min-width: 440px) {
-  .pl-legplot-card { --plot-w: clamp(276px, 65cqh - 76px, max(276px, 100% - 212px)); grid-template-columns: var(--plot-w) minmax(0, 1fr); column-gap: var(--sp-3); grid-template-rows: repeat(6, auto) 1fr; }
+  .pl-legplot-card { --plot-w: clamp(276px, min(65cqh - 62px, 54cqh + 8px), max(276px, 100% - 212px)); grid-template-columns: var(--plot-w) minmax(0, 1fr); column-gap: var(--sp-3); grid-template-rows: repeat(6, auto) 1fr; }
   .pl-legplot-card > * { grid-column: 1; }
   .pl-legplot-card > .pl-passes { grid-area: 1 / 2 / -1; align-self: start; position: sticky; top: 0; grid-template-columns: minmax(0, 220px); }
   .pl-flyby-card:only-child { grid-template-columns: minmax(0, 1fr); }
@@ -318,7 +318,7 @@
   .two .pl-pass-name { display: block; }
 }
 @container (min-width: 800px) {
-  .pl-legplot-card { --plot-w: clamp(276px, 65cqh - 76px, 480px); }
+  .pl-legplot-card { --plot-w: clamp(276px, min(65cqh - 62px, 54cqh + 8px), 480px); }
   .pl-legplot-card > .pl-passes { grid-template-columns: minmax(0, 420px); }
   /* The picture beside its text: both passes of a leg are as tall as its plot. */
   .pl-flyby-card, .pl-flyby-card:only-child { grid-template-columns: 150px minmax(0, 1fr); }
