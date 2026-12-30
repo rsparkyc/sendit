@@ -263,11 +263,11 @@ function roundLength(m: number): number {
   return (m >= 5 * p ? 5 : m >= 2 * p ? 2 : 1) * p;
 }
 
-/** How to draw the map: its size, px; how much of the plane it covers; the leg being changed (0-based), or -1; and the room at the bottom right that a button takes. */
-export interface MapView { w: number; h: number; ext?: number; active?: number; keep?: { w: number; h: number } }
+/** How to draw the map: its size, px; how much of the plane it covers; and the leg being changed (0-based), or -1. */
+export interface MapView { w: number; h: number; ext?: number; active?: number }
 
 /** Top-down SVG of the chain: the central body, its members' orbits, Lambert legs, encounter markers. Centered, however wide it is. */
-export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1, keep }: MapView = { w: 420, h: 420 }, scene = chainScene(p)): string {
+export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1 }: MapView = { w: 420, h: 420 }, scene = chainScene(p)): string {
   const legs = p.result.legs;
   const ext = given ?? chainExtent(scene);
   const [cx, cy] = [w / 2, h / 2];
@@ -295,7 +295,7 @@ export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1, keep 
     const [x, y] = toPlane(p.states[i], p.plane);
     return [sx(x), sy(y)];
   });
-  const place = labeler(w, h, [{ x: cx - 6, y: cy - 6, w: 12, h: 12 }, { x: 0, y: 0, w: 15 * CHAR + 8, h: 2 * LINE + 6 }, { x: 0, y: h - 30, w: 60, h: 30 }, ...(keep ? [{ x: w - keep.w, y: h - keep.h, ...keep }] : []), ...at.map(([x, y]) => ({ x: x - 7, y: y - 7, w: 14, h: 14 }))]);
+  const place = labeler(w, h, [{ x: cx - 6, y: cy - 6, w: 12, h: 12 }, { x: 0, y: 0, w: 15 * CHAR + 8, h: 2 * LINE + 6 }, { x: 0, y: h - 30, w: 60, h: 30 }, ...at.map(([x, y]) => ({ x: x - 7, y: y - 7, w: 14, h: 14 }))]);
   p.seq.forEach((id, i) => {
     const [x, y] = at[i];
     const f = flyIdx.get(i);

@@ -3,7 +3,7 @@
  * what it holds. What the fields hold is in this file's closures; nothing is kept.
  */
 import { ask, showShareLink } from '../app/ask-dialog';
-import { button, checkbox, checkRow, el, fact, fillBodySelect, fold, foldNote, section, setSummary, setText } from '../app/dom';
+import { button, checkbox, checkRow, el, fact, fillBodySelect, fold, foldNote, section, setSummary, setText, tabStrip } from '../app/dom';
 import { DurationField } from '../app/duration-field';
 import { keptFold, panelFold } from '../app/folds';
 import { aboveZero, NumberField, type NumberFieldOptions } from '../app/number-field';
@@ -369,6 +369,16 @@ function choices(): HTMLElement[] {
     h.set(String(checked));
     return { c, h: h.root };
   };
+  const tab = held('shown');
+  const view = (textContent: string) => el('p', { textContent });
+  const views = {
+    chain: { text: 'Chain', title: 'The chain from above', panel: view('The whole chain from above.') },
+    routes: { text: 'Routes', title: 'Whole sequences of flybys', panel: view('Sequences that could get there.') },
+    where: { text: 'Where next?', title: 'Where the next pass can go', panel: view('Where the next pass can go.') },
+  };
+  const strip = tabStrip('View (example)', views, (key) => tab.set(views[key].text));
+  strip.show('chain');
+
   const nodes = check(true), axis = check(false), alone = check(true, 'Burn 1 enabled'), offs = [check(true), check(false)];
   for (const o of offs) o.c.disabled = true;
   return [
@@ -376,6 +386,12 @@ function choices(): HTMLElement[] {
       name: 'Segmented choice', code: '.ui-seg, aria-pressed on the one that is on',
       use: 'Two to five short choices, all in view. The one picked is light.',
       lines: [{ body: group(el('div', { className: 'ui-seg', role: 'group', ariaLabel: 'Detail' }, ...btns)), holds: seg.root }],
+    }),
+    item({
+      name: 'Tab strip', code: 'tabStrip(name, { key: { text, title, panel }, … }, shown, cls) · src/app/dom.ts, .ui-tabs',
+      use: 'Two to four views that take the same place, one at a time. To set a value, a segmented choice.',
+      notes: ['It goes along the top of its views. Give them one size, so that going from tab to tab moves nothing.', 'Left, right, Home and End go from tab to tab; Tab goes on into the view.', 'show(key, focus) shows one from elsewhere, as a button that opens a view does.', 'cls only places it.'],
+      lines: [{ body: el('div', {}, strip.root, ...Object.values(views).map((v) => v.panel)), holds: tab.root }],
     }),
     item({
       name: 'Dropdown', code: '<select class="ui-input">, and no more · the list: src/app/select-list.ts, .ui-list',
