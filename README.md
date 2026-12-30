@@ -1212,6 +1212,15 @@ under 2 GB of memory get no clouds. Clouds are hidden while Earth is under 24 de
 (the depth buffer cannot separate 8 km from the ground at that range). Cosmetic only: nothing here
 touches the physics. `e2e/atmosphere.e2e.ts` checks the layers and takes screenshots.
 
+**The Sun** (`src/app/sun-fx.ts`, `sun-corona.ts`, `sun-prominences.ts`). Two looks that cross-fade by the size of
+the disc on screen (`flareAt`, `detailAt`, roughly 15 to 70 px across). Far away, a bright star: a soft glare over the
+map whose strength is the part of the disc no body covers, and a small halo at the Sun's own depth. Close up: limb
+darkening, a thin chromosphere, a corona whose streamers belong to places on the Sun, and prominences, 3D strands
+standing on the surface that go around the limb with the camera. Planets cover all of it. No bloom pass and no image
+assets; the same Sun on every load. The prominences drift slowly by wall time: an idle page redraws them at 15 fps at
+most, only while the disc is on screen and over 80 px across, and not under reduced motion (`sunTick` in `main.ts`;
+tests hold the time with `senditSunFx.hold`). `e2e/sun-fx.e2e.ts` checks it and takes screenshots.
+
 To try the streamed tiers locally: `scripts/build-remote-textures.sh`, then `pnpm dev`.
 `e2e/texture-tiers.e2e.ts` checks the tiers in the built site (the streamed part only when
 `public/textures/` exists, so not in CI).

@@ -1,7 +1,8 @@
 /**
- * Sun glow and lens flare (src/app/sun-fx.ts) in the built site, Chromium. Checks the flare is on with the Sun in
- * view and gone with the Sun behind Earth, at desktop and phone sizes. Screenshots go to $SUN_SHOTS (default
- * test-results/sun-fx) for a human to look at: sun-<desktop|phone>-<beside|eclipse|deep>.png.
+ * The Sun's light (src/app/sun-fx.ts) in the built site, Chromium: the glare is on with a far Sun in view, gone with
+ * the Sun behind Earth, and gives way to the corona and prominences as the disc grows; what moves is redrawn at a low
+ * rate, and only up close. Screenshots go to $SUN_SHOTS (default test-results/sun-fx) for a human to look at:
+ * sun-desktop-<beside|eclipse|deep>.png and sun-disc-<radius in px>.png.
  */
 import { expect, test, type Page } from './test';
 
@@ -65,11 +66,77 @@ test('desktop: flare with the Sun in view, none behind Earth', async ({ page }) 
   expect(errors).toEqual([]);
 });
 
-test('phone: flare with the Sun in view, none behind Earth', async ({ browser }) => {
-  test.skip(true, 'mobile support dropped');
-  const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, screen: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
-  const page = await ctx.newPage();
+/** Look at the Sun with its disc `px` CSS px in radius on screen. */
+async function atSun(page: Page, px: number): Promise<void> {
+  await page.evaluate((px) => {
+    const w = (window as any).sendit, sun = w.bodies.indexOf('sun');
+    w.store.set({ paused: true, focus: sun, frame: { kind: 'inertial', center: sun } });
+    const f = w.scene.lens().f;
+    w.camera.setDistance(6.957e8 * Math.hypot(1, f / px), true);
+  }, px);
+  await expect.poll(async () => (await state(page)).sunPx, { timeout: 20_000 }).toBeCloseTo(px, 0);
+}
+/** The canvas, r + g + b per pixel, with what moves on the Sun held at `phase` s. */
+const pixels = (page: Page, phase: number): Promise<number[]> => page.evaluate((phase) => {
+  const w = (window as any).sendit, fx = (window as any).senditSunFx, held = fx.hold;
+  fx.hold = phase;
+  w.scene.redraw(); // the drawing buffer is only readable right after a draw
+  fx.hold = held;
+  const gl = w.scene.renderer.domElement as HTMLCanvasElement, c = document.createElement('canvas');
+  c.width = gl.width; c.height = gl.height;
+  const g = c.getContext('2d')!;
+  g.drawImage(gl, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height).data, out: number[] = [];
+  for (let i = 0; i < d.length; i += 4) out.push(d[i] + d[i + 1] + d[i + 2]);
+  return out;
+}, phase);
+/** Frames drawn over `ms`: full ones, and those that only moved the Sun's prominences. */
+async function framesOver(page: Page, ms: number): Promise<{ full: number; sun: number }> {
+  const read = () => page.evaluate(() => [(window as any).sendit.renders(), (window as any).sendit.sunFrames()]);
+  const a = await read();
+  await page.waitForTimeout(ms);
+  const b = await read();
+  return { full: b[0] - a[0], sun: b[1] - a[1] };
+}
+
+test('from a bright star to a disc with a corona and prominences, without a jump', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
   await open(page);
-  await check(page, 'phone');
-  await ctx.close();
+  let last: { flare: number; corona: number; prominences: number } | null = null;
+  for (const px of [3, 7, 10, 14, 19, 26, 36, 50, 70, 100, 250]) {
+    await atSun(page, px);
+    const s = await state(page);
+    if (px <= 7) expect([s.flare, s.corona, s.prominences]).toEqual([1, 0, 0].map((v) => expect.closeTo(v, 2)));
+    if (px >= 36) expect(s.flare, `no glare or ghosts at ${px} px`).toBe(0);
+    if (px >= 100) expect([s.corona, s.prominences]).toEqual([1, 1]);
+    if (last) for (const k of ['flare', 'corona', 'prominences'] as const) expect(Math.abs(s[k] - last[k]), `${k} at ${px} px`).toBeLessThan(0.45);
+    last = s;
+    await page.screenshot({ path: `${SHOTS}/sun-disc-${px}.png` });
+  }
+  // The picture follows the phase alone.
+  const a = await pixels(page, 20), again = await pixels(page, 20), later = await pixels(page, 60);
+  const changed = (b: number[]) => a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 12 ? 1 : 0), 0);
+  expect(changed(again)).toBe(0);
+  expect(changed(later)).toBeGreaterThan(50);
+});
+
+test('an idle page draws the Sun at a low rate up close, and not at all otherwise', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page);
+  await atSun(page, 5);
+  await page.waitForTimeout(3000); // (textures, paths)
+  expect((await framesOver(page, 2000)).sun, 'far away').toBe(0);
+  await atSun(page, 200);
+  await page.waitForTimeout(3000);
+  const near = await framesOver(page, 3000);
+  expect(near.sun, 'it moves').toBeGreaterThan(0);
+  expect(near.sun, 'at 15 frames a second at most').toBeLessThanOrEqual(3 * 15 + 5);
+  expect(near.full, 'only the idle heartbeat').toBeLessThanOrEqual(6);
+  await page.evaluate(() => { (window as any).senditSunFx.hold = 20; });
+  await page.waitForTimeout(1500); // (the next full frame sees it)
+  expect((await framesOver(page, 2000)).sun, 'held').toBe(0);
+  await page.evaluate(() => { (window as any).senditSunFx.hold = null; });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForTimeout(1500);
+  expect((await framesOver(page, 2000)).sun, 'reduced motion').toBe(0);
 });

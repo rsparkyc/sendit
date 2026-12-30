@@ -275,6 +275,8 @@ scene.renderer.setPixelRatio(Math.min(DPR_CAP, window.devicePixelRatio || 1));
 const camera = new OrbitCamera();
 camera.inertia = !reducedMotion.matches;
 reducedMotion.addEventListener?.('change', () => (camera.inertia = !reducedMotion.matches));
+scene.sunFx.still = reducedMotion.matches;
+reducedMotion.addEventListener?.('change', () => { scene.sunFx.still = reducedMotion.matches; viewDirty = true; });
 camera.setDistance(Number(params.get('dist') ?? 6e7), true);
 if (params.has('az')) camera.azimuth = Number(params.get('az'));
 if (params.has('el')) camera.elevation = Number(params.get('el'));
@@ -3440,6 +3442,18 @@ function glowTick(now: number, t: number): void {
   glowFrames++;
   scene.redraw();
 }
+/** Its own light marks the Sun where it is too small to see: no dot over it (style.css). */
+const sunBody = BODIES.findIndex((b) => b.id === 'sun');
+/** Between full frames, while a resolved Sun is on screen: redraw what moves on it, slowly (each frame drawn anyway shows it too). */
+const SUN_FRAME_MS = 1000 / 15;
+let sunFrames = 0;
+let lastSunDraw = 0;
+function sunTick(now: number): void {
+  if (!scene.sunFx.animating || now - Math.max(lastSunDraw, lastGlowDraw, lastRender) < SUN_FRAME_MS - 4) return;
+  lastSunDraw = now;
+  sunFrames++;
+  scene.redraw();
+}
 let renderCount = 0;
 const busyLabel = () => (store.get().paused && camera.settled() ? 'idle when still · ' : '');
 let renderedCoverage = -1;
@@ -3509,6 +3523,7 @@ function tick(now: number): void {
   const busy = !s.paused || s.loadingTarget !== null || viewDirty || !camera.settled() || coverageVersion !== renderedCoverage || trajectoryDirty || markersDirty || pathsPending || pathJob !== null || smoothJob !== null || crossingWork !== null || profileMap.pending;
   if (!busy && now - lastRender < 1000) {
     if (glowOn) glowTick(now, t);
+    sunTick(now);
     requestAnimationFrame(tick);
     return;
   }
@@ -3608,7 +3623,7 @@ function tick(now: number): void {
       const px = scene.pixelRadius(BODIES[i].radius, d);
       if (on && px > 4) discs.push({ x: proj.x, y: proj.y, r: px });
       if (on && i === aimed) targetMark.update({ x: proj.x, y: proj.y, r: px, behind: behindBody(framePos, 3 * i, i) });
-      items.push({ key: String(i), text: BODIES[i].name, color: meta[i].color, title: i === aimed ? 'The target. Click to focus, right-click to clear it.' : 'Click to focus, right-click to set it as the target.', priority: (i === s.focus ? 1000 : i === aimed ? 900 : 0) + Math.log10(BODIES[i].gm), x: proj.x, y: proj.y, marker: px < 3, offset: px < 3 ? (i === aimed ? 7 : 0) : px, onScreen: on });
+      items.push({ key: String(i), text: BODIES[i].name, color: meta[i].color, title: i === aimed ? 'The target. Click to focus, right-click to clear it.' : 'Click to focus, right-click to set it as the target.', priority: (i === s.focus ? 1000 : i === aimed ? 900 : 0) + Math.log10(BODIES[i].gm), x: proj.x, y: proj.y, marker: px < 3, offset: px < 3 ? (i === aimed ? 7 : 0) : px, onScreen: on, ...(i === sunBody && scene.sunFx.state.flare > 0.3 ? { className: 'star' } : {}) });
     }
     // A ship at the drop-off says so itself: the two marks would be one, and the ship the one hidden.
     const marks = virtual.marks(), drop = marks.find((q) => q.kind === 'drop'), atDrop = drop && marks.find((q) => q.kind === 'slot' && Math.hypot(q.x - drop.x, q.y - drop.y) < 8);
@@ -3936,6 +3951,8 @@ Object.assign(window, {
     renders: () => renderCount,
     /** The orbit lines' glow: frames that only moved it, and a fixed wall time (s) to hold it at (null: run). */
     glow: { on: () => glowOn, frames: () => glowFrames, hold: (s: number | null): void => { glowHold = s; } },
+    /** Frames that only moved the Sun's prominences. */
+    sunFrames: () => sunFrames,
     /** Map pick at a client point: the candidates (kinds, keys) and the winner by the precedence in pick.ts. */
     pickAt(x: number, y: number, touch = false, withBodies = true): { candidates: PickCandidate[]; winner: PickCandidate | null } {
       const candidates = candidatesAt(x, y, touch, withBodies);
