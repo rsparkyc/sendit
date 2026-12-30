@@ -4,7 +4,7 @@
  * On it the orbits the tour goes through, joined in order and in the color of the moon that turned the ship; what the pass
  * looked at could have done; and the goal. Pointing says what an orbit is, a click on one of the tour's looks at that pass.
  */
-import { drawer } from './chain-views';
+import { drawer, enlarger } from './chain-views';
 import { el, esc } from './dom';
 import { bodyColor, labeler, type Box } from './flyby-view';
 import type { MoonGoalAsked, MoonNext, MoonStop } from './moon-types';
@@ -22,6 +22,8 @@ export interface TourOnMap {
   /** The passes that can come next, the best first, and the one looked at. */
   next?: readonly MoonNext[];
   aimed?: number | null;
+  /** What the list says that the map does not show: said under the map while that hides the list. */
+  say?: string;
 }
 
 const DARK = '#0b0f18';
@@ -155,7 +157,13 @@ export class MoonMap {
   private readonly svg = el('div', { className: 'pl-where-svg' });
   private readonly pic = el('div', { className: 'pl-where-pic' }, this.lines, this.svg);
   private readonly text = el('div', { className: 'pl-where-text pl-tour-text' });
-  readonly root = el('div', { className: 'pl-where pl-tour-where' }, this.pic, this.text);
+  private readonly big = enlarger((on) => {
+    this.enlarge(on);
+    this.draw();
+  });
+  // (The button lies in the corner where no orbit is: none is closer at its farthest than at its closest. Not in the picture, which takes clicks.)
+  readonly root = el('div', { className: 'pl-where pl-tour-where' },
+    el('div', { className: 'pl-tour-pic' }, this.pic, el('div', { className: 'pl-map-btns' }, this.big.btn)), this.text);
   private readonly paint = drawer(this.svg);
   private view: SystemView | null = null;
   private d: TourOnMap = { stops: [], selected: null, goal: { kind: 'capture' } };
@@ -165,7 +173,7 @@ export class MoonMap {
   /** What is pointed at: an orbit, of the tour (`stop`) or not. */
   private at: { o: Orbit; stop: number | null; next: number | null } | null = null;
 
-  constructor(private readonly select: (stop: number) => void, private readonly next: { aim(i: number): void; pick(i: number): void }) {
+  constructor(private readonly select: (stop: number) => void, private readonly next: { aim(i: number): void; pick(i: number): void }, private readonly enlarge: (on: boolean) => void) {
     new ResizeObserver(([e]) => {
       this.size = { w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) };
       this.draw();
@@ -184,6 +192,11 @@ export class MoonMap {
     this.view = view;
     this.d = d;
     this.draw();
+  }
+
+  /** Back to the size it has beside the rest. */
+  smaller(): void {
+    this.big.set(false);
   }
 
   private frame(): MapFrame {
@@ -237,8 +250,8 @@ export class MoonMap {
     if (this.text.innerHTML !== html) this.text.innerHTML = html;
   }
 
-  /** Two lines, whatever they say. */
-  private said(): [string, string] {
+  /** Two lines, whatever they say. (`say` alone goes on in the second.) */
+  private said(): [string, string] | [string] {
     const { view, d, at } = this;
     if (!view) return ['', ''];
     if (at?.next != null && d.next?.[at.next]) {
@@ -254,6 +267,7 @@ export class MoonMap {
         met.length ? `v∞ ${met.join(', ')} km/s` : 'Meets no moon',
       ];
     }
+    if (this.big.on && d.say) return [d.say];
     if (d.next?.length) return ['Each large dot is a pass that can come next: click one', 'The larger, the less is still to spend; hollow: a dead end'];
     if (!d.stops.length) return [`Every orbit about ${view.about} is a point`, 'Lines: orbits that meet a moon at the v∞ on them, km/s'];
     const z = d.selected === null ? null : d.stops[d.selected];

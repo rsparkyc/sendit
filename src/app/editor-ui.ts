@@ -39,7 +39,8 @@ import { lineNodes, markElement, marksNote, objectiveMark, partRows } from './ob
 import { orbitParts, type OrbitPart } from './orbit-parts';
 import { GIZMO, stageChip, stageStyle } from './palette';
 import { bandFromCenter, bodyRadius, convertText, distanceMode, fromCenter, fromSurface, onDistanceMode } from './units';
-import { eventLabel, listEvents, type ListedEvent } from './events-view';
+import { eventLabel, EventLister, type ListedEvent, type ListOptions } from './events-view';
+import { Paced } from './paced';
 import { groupCrossings, type PlaneCrossing } from './plane-nodes';
 import { formatDistance, formatSpeed } from './format';
 import { fmtAngle, fmtDv, fmtDvFine, fmtMass, tidyDetail, siteName } from './numfmt';
@@ -1299,13 +1300,19 @@ export class EventsPanel {
   private readonly summary = el('div', { className: 'hint' });
   private readonly planeList = el('div', { className: 'event-list plane-list' });
   listed: ListedEvent[] = [];
+  private readonly lister = new EventLister();
+  private fmt: AppState['fmt'];
+  private readonly followCrossings: Paced;
   private crossings: { list: readonly PlaneCrossing[]; epoch: number; label: string } = { list: [], epoch: 0, label: '' };
 
-  constructor(private readonly ctx: UiContext, private readonly listOptions: () => Parameters<typeof listEvents>[2]) {
+  /** `busy`: a burn is being dragged on the map, with a new flight in every frame. */
+  constructor(private readonly ctx: UiContext, private readonly listOptions: () => ListOptions, busy: () => boolean = () => false) {
     this.root = section('Events', 'events', this.summary, this.list, this.planeList);
     onDistanceMode(() => this.render());
+    const follow = new Paced(() => this.render(), busy);
+    this.followCrossings = new Paced(() => this.renderCrossings(), busy);
     ctx.store.subscribe((s, p) => {
-      if (s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedEvent !== p.selectedEvent || s.spread !== p.spread) this.render();
+      if (s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedEvent !== p.selectedEvent || s.spread !== p.spread) follow.ask();
     });
     this.render();
   }
@@ -1319,7 +1326,9 @@ export class EventsPanel {
       this.listed = [];
       return;
     }
-    this.listed = listEvents(r.result.events, this.ctx.soi, this.listOptions());
+    if (s.fmt !== this.fmt) this.lister.clear(); // (ephemeris has come: main.ts refill)
+    this.fmt = s.fmt;
+    this.listed = this.lister.list(r.result.events, this.ctx.soi, this.listOptions());
     setSummary(this.root, `${this.listed.filter((x) => !x.distant).length} along the flight`);
     setText(this.summary, `${this.listed.length} of ${r.result.events.length} events (extrema of bodies whose sphere of influence the craft is in, crossings, and closest approaches)`);
     const epoch = r.plan.epoch;
@@ -1381,7 +1390,7 @@ export class EventsPanel {
   /** Ascending / descending node crossings of the reference plane (main.ts computes them from the replay). */
   setCrossings(list: readonly PlaneCrossing[], epoch: number, label: string): void {
     this.crossings = { list, epoch, label };
-    this.renderCrossings();
+    this.followCrossings.ask();
   }
 
   private renderCrossings(): void {

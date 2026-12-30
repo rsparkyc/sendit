@@ -131,7 +131,11 @@ export class MoonEditor {
   private selected: number | null = null;
   private working: 'find' | 'fly' | null = null;
   private readonly options = new OptionList((i) => this.aim(i, false), (i) => this.pickNext(i));
-  private readonly map = new MoonMap((i) => this.select(i, true), { aim: (i) => this.aim(i, true), pick: (i) => this.pickNext(i) });
+  private readonly map = new MoonMap((i) => this.select(i, true), { aim: (i) => this.aim(i, true), pick: (i) => this.pickNext(i) }, (on) => {
+    this.strip.classList.toggle('big', on);
+    // (Looked at on the enlarged map: its line comes into view with the list.)
+    if (!on && this.selected !== null) this.reveal(this.selected);
+  });
   private readonly progress = new Progress(() => this.host.cancelMoons());
   /** The pass looked at or being chosen, live, always in view under the map. */
   private readonly closePic = el('div', { className: 'pl-pass-pic' });
@@ -248,6 +252,8 @@ export class MoonEditor {
     if (chain && this.from && Math.abs(this.from.t - chain.t) > 30 * DAY) this.from = null;
     if (!this.from && !chain && this.host.tour()?.body !== body) return;
     if (other) {
+      // (Another planet begins with its goal, which the enlarged map hides.)
+      this.map.smaller();
       this.answer = this.flown = this.live = this.hand = this.read = this.kept = null;
       this.selected = null;
       this.stale.clear();
@@ -695,7 +701,11 @@ export class MoonEditor {
   private select(i: number | null, scroll = false): void {
     this.selected = i === this.selected && !scroll ? null : i;
     this.render();
-    if (scroll) this.list.querySelector(`[data-stop="${i}"]`)?.scrollIntoView({ block: 'nearest' });
+    if (scroll && i !== null) this.reveal(i);
+  }
+
+  private reveal(i: number): void {
+    this.list.querySelector(`[data-stop="${i}"]`)?.scrollIntoView({ block: 'nearest' });
   }
 
   private render(): void {
@@ -741,7 +751,25 @@ export class MoonEditor {
     const { hand, stops } = this;
     const selected = this.selected !== null && this.selected < stops.length ? this.selected : null;
     const next = hand && !this.live && !hand.loading ? hand.options : undefined;
-    this.map.update(this.view, { stops, selected, goal: this.goal, next, aimed: next && selected === null ? hand!.aimed : null });
+    this.map.update(this.view, { stops, selected, goal: this.goal, next, aimed: next && selected === null ? hand!.aimed : null, say: this.unseen() });
+  }
+
+  /** Whether a pass can come next that is no dead end. */
+  private readonly leadsOn = (h: Hand): boolean => h.options.some((o) => !o.deadEnd);
+
+  /** What there is to do next, or why there is nothing. */
+  private nextText(h: Hand): string {
+    const last = h.tour?.stops.at(-1);
+    const over = !!last && !h.loading && !this.leadsOn(h);
+    return over && h.options.length ? `After ${nameOf(last.body)} there are only dead ends: take back the last pass and choose another, or stop here.` : over && h.said && h.said !== 'Canceled.' ? `${h.said} Take back the last pass and choose another, or stop here.` : h.loading ? (h.tour ? 'Looking for the passes that can come next…' : 'Working out the ways to begin: some seconds…') : h.said || (last ? `After ${nameOf(last.body)}: click where to go next, here or on the map.` : 'Click the first moon to pass after the capture, here or on the map.');
+  }
+
+  /** What the list says that neither the map nor the footer does: why there is nothing to click, or why no tour was found. */
+  private unseen(): string {
+    const { hand: h, answer } = this;
+    if (this.live || this.working) return '';
+    if (h) return h.loading || !this.leadsOn(h) ? this.nextText(h) : '';
+    return answer && !answer.r.ok ? this.sentence(answer.r.message) : '';
   }
 
   private renderPicker(): void {
@@ -749,10 +777,7 @@ export class MoonEditor {
     this.picker.hidden = !h;
     if (!h) return;
     const refused = h.refused.map((q) => `<div class="pl-warn">${q.stop + 1}. ${esc(refusalText(q, q.moon))}</div>`).join('');
-    const last = h.tour?.stops.at(-1);
-    const over = !!last && !h.loading && !h.options.some((o) => !o.deadEnd);
-    const what = over && h.options.length ? `After ${nameOf(last.body)} there are only dead ends: take back the last pass and choose another, or stop here.` : over && h.said && h.said !== 'Canceled.' ? `${h.said} Take back the last pass and choose another, or stop here.` : h.loading ? (h.tour ? 'Looking for the passes that can come next…' : 'Working out the ways to begin: some seconds…') : h.said || (last ? `After ${nameOf(last.body)}: click where to go next, here or on the map.` : 'Click the first moon to pass after the capture, here or on the map.');
-    this.pickerSaid.innerHTML = `${refused}<div>${esc(what)}</div>`;
+    this.pickerSaid.innerHTML = `${refused}<div>${esc(this.nextText(h))}</div>`;
     this.options.root.hidden = !h.options.length;
     this.options.show(h.options, this.selected === null ? h.aimed : -1, h.loading || this.working !== null, !h.tour);
   }

@@ -51,6 +51,7 @@ interface Exports {
   engine_result_ptr(): number;
   engine_preview_begin(p: number, l: number): number;
   engine_preview_step(maxSteps: number): number;
+  engine_preview_swap(): void;
   engine_set_exact(from: number): void;
   engine_set_rough(degree: number, rtol: number): void;
   engine_set_tracking(p: number, n: number): void;
@@ -132,6 +133,11 @@ function fromHex(h: string): number {
  * the craft has turned by `turn` (rad) and no farther apart than the cubic between them holds; past `cap` samples the turn is doubled.
  */
 export type Sampling = number | { readonly turn: number; readonly cap: number };
+/**
+ * How the drawn flights are sampled. The page's interpolation needs no more in a low orbit (trajectory.ts stateAt); this many a revolution
+ * keep the line round where it is not smoothed (smooth-path.ts).
+ */
+export const DRAWN_SAMPLING: Sampling = { turn: 0.06, cap: 15_000 };
 const samplingText = (x: Sampling): string => (typeof x === 'number' ? `${x}` : `turn ${x.turn} ${x.cap}`);
 /** Steps between two of `stepMarks` (engine.rs MARK). */
 export const STEP_MARK = 16;
@@ -353,6 +359,11 @@ export class CoreEngine {
     const samples = new Float64Array(this.x.memory.buffer, this.x.engine_samples_ptr(), this.x.engine_samples_len()).slice();
     const t = new Float64Array(this.x.memory.buffer, this.x.engine_result_ptr(), 1)[0];
     return { samples, t, done: code === 1 };
+  }
+
+  /** Set the preview in progress aside, and go on with the one set aside before, if any. Each flies as it does alone. */
+  previewSwap(): void {
+    this.x.engine_preview_swap();
   }
 
   /**

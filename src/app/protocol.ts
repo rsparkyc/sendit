@@ -28,7 +28,8 @@ export type ToReplay =
   | { type: 'run'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; now: number | null; update: boolean }
   /**
    * Drag preview (the maneuver gizmo): `plan` is an edit of burn `burn` of the plan the worker last replayed in
-   * full; fly it from just before that burn, a time slice at a time, posting each slice. A newer message ends it.
+   * full; fly it from just before that burn, a time slice at a time, posting each slice. A newer message goes first; the
+   * rest of the flight of an earlier one is still flown in between (replay-worker.ts runPreview).
    */
   | { type: 'preview'; id: number; plan: import('./mission-layer').MissionPlan; missionId: string; burn: number }
   /** The Rust core's module, compiled once by the page (core-module.ts), or why it could not be. */
@@ -65,8 +66,8 @@ export type FromReplay =
     }
   | { type: 'error'; id: number; message: string }
   /**
-   * A slice of drag preview `id`: samples after time `from` (absolute s; the first slice of a preview starts
-   * there, the trajectory before it is the last full replay's), up to `t`; `done` at the end of the flight.
+   * A slice of drag preview `id`: samples after time `from` (absolute s) up to `t`; `done` at the end of the flight. Before the `first`
+   * one's `from` the trajectory is the last full replay's.
    */
   | { type: 'preview'; id: number; from: number; samples: Float64Array; t: number; first: boolean; done: boolean; ms: number }
   /** The coast from run `id`'s next burn (k) with no further burns (display only, issue #203). Sent just before its 'result'. */

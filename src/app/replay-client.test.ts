@@ -120,6 +120,38 @@ describe('ReplayClient while the page is being left (#104)', () => {
   });
 });
 
+describe('ReplayClient drag previews', () => {
+  afterEach(() => { vi.unstubAllGlobals(); FakeWorker.all = []; });
+
+  it('posts every edit at once and hands on the rest of an earlier one among the first slices of the newer, until the drag ends', async () => {
+    vi.stubGlobal('Worker', FakeWorker);
+    const { ReplayClient } = await import('./replay-client');
+    const got: string[] = [];
+    const c = new ReplayClient({ chunkIndex: () => 0, chunk: () => null } as any, {
+      onResult: () => {}, onChunk: () => {}, onStatus: () => {}, onError: () => {},
+      onPreview: (d) => got.push(`${d.plan.duration} ${d.from}-${d.t}${d.first ? ' first' : ''}`),
+    });
+    const [w] = FakeWorker.all;
+    for (const n of [1, 2, 3, 4]) c.requestPreview({ epoch: 0, duration: n } as any, 'm', 0);
+    const ids = w.sent.filter((m) => m.type === 'preview').map((m) => m.id);
+    expect(ids).toHaveLength(4);
+    const slice = (k: number, from: number, first = false) => w.say({ type: 'preview', id: ids[k - 1], from, samples: new Float64Array(8), t: from + 5, first, done: false, ms: 1 });
+    slice(1, 0, true);
+    slice(1, 5);
+    slice(3, 0, true); // (2 was overtaken in the worker)
+    slice(1, 10);
+    w.say({ type: 'preview-unavailable', id: ids[2] });
+    slice(3, 5);
+    slice(1, 15); // the rest is of 3 now
+    slice(4, 0, true);
+    expect(got).toEqual(['1 0-5 first', '1 5-10', '3 0-5 first', '1 10-15', '3 5-10', '4 0-5 first']);
+    expect(c.stats.previewFallbacks).toBe(0);
+    c.endPreview();
+    slice(4, 5);
+    expect(got).toHaveLength(6);
+  });
+});
+
 describe('ReplayClient invalidate: a burn deleted (#134)', () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); FakeWorker.all = []; });
 

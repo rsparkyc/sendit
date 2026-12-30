@@ -17,11 +17,11 @@
  * has been handed to the store, i.e. what the player waits for.
  *
  * Drag previews (`requestPreview`, the maneuver gizmo): posted at once, no
- * debounce; the worker flies the flight after the edited burn in time slices
- * and a newer preview ends the one running (replay-worker.ts). Each slice goes
+ * debounce; the worker flies the flight after the edited burn in time slices, the
+ * newest edit's first and the rest of an earlier one's in between (replay-worker.ts). Each slice goes
  * to `onPreview`. A preview the worker cannot resume falls back to `request`.
  */
-import type { Evaluation, MissionPlan, ReplayResult } from './mission-layer';
+import { REPLAY_SAMPLE_STRIDE, type Evaluation, type MissionPlan, type ReplayResult } from './mission-layer';
 import type { Ephemeris } from './physics';
 import type { BandLeg, Spread } from './ahead';
 import type { Cut } from './cut';
@@ -57,13 +57,17 @@ export interface ReplayDelivery {
   tracking: Tracked | null;
 }
 
-/** A slice of a drag preview: the edited plan's trajectory after `from` (absolute s), so far up to `t`. */
+/**
+ * A slice of a drag preview: the edited plan's trajectory after `from` (absolute s) up to `t`. The first of each edit come in the order of the
+ * edits; the rest of an earlier edit may come among them.
+ */
 export interface PreviewDelivery {
+  id: number;
   plan: MissionPlan;
   from: number;
   samples: Float64Array;
   t: number;
-  /** The first slice of this preview (the samples after `from` start over). */
+  /** The first slice of this preview (`from`: where it goes on from the flight before). */
   first: boolean;
   done: boolean;
   /** Edit to this slice drawn (ms; first slices only). */
@@ -110,9 +114,11 @@ export class ReplayClient {
    * flight always finishes and is shown; only the newest edit waiting behind it flies next (the ones between are dropped).
    */
   private live = false;
-  readonly stats = { runs: 0, cancels: 0, lastLatencyMs: 0, lastReplayMs: 0, lastBandMs: 0, lastCutMs: 0, cutLatencies: [] as number[], updates: 0, updateLatencies: [] as number[], latencies: [] as number[], previews: 0, previewSlices: 0, previewFallbacks: 0, previewLatencies: [] as number[], previewSliceMs: [] as number[] };
+  readonly stats = { runs: 0, cancels: 0, lastLatencyMs: 0, lastReplayMs: 0, lastBandMs: 0, lastCutMs: 0, cutLatencies: [] as number[], updates: 0, updateLatencies: [] as number[], latencies: [] as number[], previews: 0, previewSlices: 0, previewSamples: 0, previewFallbacks: 0, previewLatencies: [] as number[], previewSliceMs: [] as number[] };
   /** The drag preview the page waits for (only the newest one's slices are delivered). */
   private preview: (Omit<Job, 'now' | 'update'> & { burn: number }) | null = null;
+  /** The edits whose slices may still come. */
+  private readonly previewed = new Map<number, NonNullable<ReplayClient['preview']>>();
   /** The run of the latest full result delivered: its band follows. */
   private lastResult: { id: number; plan: MissionPlan } | null = null;
   /** Rust core: full results it computed, errors (the worker cannot fly after one), the last error, the last replay time. */
@@ -195,6 +201,7 @@ export class ReplayClient {
     const prev = this.preview?.requestedAt;
     const requestedAt = prev !== undefined && Number.isFinite(prev) ? prev : performance.now();
     this.preview = { id: this.nextId++, plan, missionId, burn, requestedAt };
+    this.previewed.set(this.preview.id, this.preview);
     this.stats.previews++;
     this.post({ type: 'preview', id: this.preview.id, plan, missionId, burn });
   }
@@ -202,6 +209,7 @@ export class ReplayClient {
   /** Stop delivering preview slices (the drag ended: the full replay follows). */
   endPreview(): void {
     this.preview = null;
+    this.previewed.clear();
   }
 
   /**
@@ -212,6 +220,7 @@ export class ReplayClient {
     this.validFrom = this.nextId;
     this.queued = null;
     this.preview = null;
+    this.previewed.clear();
     this.lastResult = null;
   }
 
@@ -348,25 +357,31 @@ export class ReplayClient {
     if (w !== this.worker) return; // spare saying ready, or a terminated worker's last words
     if (m.type === 'ready') return;
     if (m.type === 'preview' || m.type === 'preview-unavailable') {
-      const pv = this.preview;
-      if (!pv || m.id !== pv.id) return; // an older edit's preview
+      const pv = this.previewed.get(m.id);
+      if (!pv) return; // the drag is over
       if (m.type === 'preview-unavailable') {
+        if (pv !== this.preview) return; // (the newest edit has its own answer)
         this.preview = null;
+        this.previewed.clear();
         this.stats.previewFallbacks++;
         this.request(pv.plan, pv.missionId);
         return;
       }
       this.stats.previewSlices++;
+      this.stats.previewSamples += m.samples.length / REPLAY_SAMPLE_STRIDE;
       this.stats.previewSliceMs.push(m.ms);
       if (this.stats.previewSliceMs.length > 200) this.stats.previewSliceMs.shift();
       const latencyMs = performance.now() - pv.requestedAt;
+      if (m.done) this.previewed.delete(m.id);
+      // (The rest comes of one edit at a time, each newer than the last.)
+      if (!m.first) for (const id of this.previewed.keys()) if (id < m.id) this.previewed.delete(id);
       if (m.first) {
         this.stats.previewLatencies.push(latencyMs);
         if (this.stats.previewLatencies.length > 200) this.stats.previewLatencies.shift();
         // Latency of the next edit is from that edit on (this one is drawn).
         pv.requestedAt = Infinity;
       }
-      this.hooks.onPreview?.({ plan: pv.plan, from: m.from, samples: m.samples, t: m.t, first: m.first, done: m.done, latencyMs });
+      this.hooks.onPreview?.({ id: m.id, plan: pv.plan, from: m.from, samples: m.samples, t: m.t, first: m.first, done: m.done, latencyMs });
       return;
     }
     if (m.type === 'band') {

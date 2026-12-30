@@ -6,12 +6,15 @@
  */
 export class EphemerisGaps {
   private readonly lacked = new Set<number>();
+  private last = NaN;
 
   constructor(private readonly eph: { chunkIndex(t: number): number; has(k: number): boolean }) {}
 
   /** Something is worked out for time t: remember its chunk if that is not there. */
   look(t: number): void {
     const k = this.eph.chunkIndex(t);
+    if (k === this.last) return;
+    this.last = k;
     if (!this.eph.has(k)) this.lacked.add(k);
   }
 
