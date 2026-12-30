@@ -237,7 +237,6 @@ test('a tour of moons: the map enlarged to all the room above the footer, and ba
   await tour.getByRole('button', { name: 'Build by hand' }).click();
   await expect(tour.locator('.pl-next button').first()).toBeVisible({ timeout: 150_000 });
   await idle(page);
-  let stops = 1;
   for (const width of [1000, 520]) {
     await page.locator('.planner').evaluate((e, w) => { e.style.width = `${w}px`; }, width);
     await expect(tour).toHaveClass(width > 760 ? /beside/ : /^(?!.*beside)/);
@@ -266,16 +265,14 @@ test('a tour of moons: the map enlarged to all the room above the footer, and ba
     expect(Math.hypot(ring.x + ring.width / 2 - at[0], ring.y + ring.height / 2 - at[1])).toBeLessThan(2);
     await page.screenshot({ path: `${SHOTS}/moon-map-${width}-large.png` });
     await page.mouse.click(...at);
-    stops = stops === 1 ? 2 : stops + 1;
-    await expect(rows).toHaveCount(stops);
+    await expect(rows).toHaveCount(2); // the capture and the pass
     await page.mouse.move(5, 5);
     await idle(page);
     await expect(tour.locator('circle.pl-next-dot').first()).toBeVisible();
     // The footer works, and the map stays large.
     await tour.getByRole('button', { name: 'Take back the last pass' }).click();
-    await expect(rows).toHaveCount(stops - 1);
+    await expect(rows).toHaveCount(0);
     await idle(page);
-    stops -= 1;
 
     // To another tab and back it stays as it was left; smaller, it is as before.
     await page.getByRole('tab', { name: 'Transfer', exact: true }).click();
@@ -296,5 +293,26 @@ test('a tour of moons: the map enlarged to all the room above the footer, and ba
   });
   await expect(text).toContainText('No pass can follow in the time there is.');
   await page.screenshot({ path: `${SHOTS}/moon-map-said.png` });
+
+  // The large layout and its button go together wherever the map goes. Back to the flyby chain, which has all its parts, and here again: as it was left.
+  const chain = page.locator('.pl-chain:not(.pl-moons)');
+  await tour.getByRole('button', { name: '‹ Flyby chain' }).click();
+  await expect(tour).toHaveCount(0);
+  await expect(chain.locator('.pl-strip')).not.toHaveClass(/big/);
+  await expect(chain.locator('.pl-stop').first()).toBeVisible();
+  await chain.locator('.pl-tour-offer button').click();
+  await expect(tour.locator('.pl-strip')).toHaveClass(/big/);
+  await expect(smaller).toBeVisible();
+  // Another planet begins small, with its goal in view.
+  await page.evaluate(() => {
+    const p = (window as any).sendit.planner;
+    p.openMoons('saturn', { t: p.moonUi.start().t, vInf: [6000, 0, 0], fly: async () => false });
+  });
+  await expect(tour.locator('.pl-tour-head')).toContainText('Saturn by its moons');
+  await expect(tour.locator('.pl-strip')).not.toHaveClass(/big/);
+  await expect(enlarge).toBeVisible();
+  await expect(smaller).toHaveCount(0);
+  await expect(tour.locator('select[title="Goal"]')).toBeVisible();
+  await drawn();
   expect(errors).toEqual([]);
 });
