@@ -370,7 +370,7 @@ export class Editor {
       return;
     }
     const dv: Vec3 = [...shown];
-    dv[axis] = tidy(dv[axis] + delta);
+    dv[axis] = tidy(dv[axis] + delta, 9);
     this.setDv(i, dv, `dv:${i}:${axis}`);
   }
 
@@ -451,7 +451,8 @@ export class Editor {
   }
 }
 
-/** Without the float noise that repeated steps leave (a millionth of a m/s or a second); a step changes no other digit of the value. */
-export function tidy(x: number): number {
-  return Math.round(x * 1e6) / 1e6;
+/** Without the float noise that repeated steps leave: to `digits` decimals, far below any step, so that a step changes no other digit of the value. */
+export function tidy(x: number, digits = 6): number {
+  const k = 10 ** digits;
+  return Math.round(x * k) / k;
 }

@@ -105,6 +105,24 @@ describe('editing a node over the ground', () => {
     near(nodesOf(store.get().plan)[0].node.dv, [60, 0, 0], 6);
   });
 
+  it('steps of a hundredth and a thousandth keep every other digit and gather no noise, and a gesture of them is one undo step', () => {
+    const { store, editor } = makeEditor();
+    const dv = () => nodesOf(store.get().plan)[1].node.dv;
+    editor.setDv(1, [812.3456, 0, -11.6803]);
+    const before = store.get().plan;
+    editor.gesture(true);
+    for (let k = 0; k < 300; k++) editor.nudgeDv(1, 2, k % 3 ? 0.001 : 0.01);
+    editor.gesture(false);
+    near(dv(), [812.3456, 0, -10.4803], 8);
+    editor.undo();
+    expect(store.get().plan).toBe(before);
+    editor.setDv(1, [812.3456, 0, -11.68031234]);
+    editor.nudgeDv(1, 2, 0.001);
+    near(dv(), [812.3456, 0, -11.67931234], 8);
+    editor.nudgeDv(1, 2, -0.001);
+    near(dv(), [812.3456, 0, -11.68031234], 8);
+  });
+
   it('a large step changes no other digit of a time or a delta-v', () => {
     const { store, editor } = makeEditor();
     const node = () => nodesOf(store.get().plan)[0].node;

@@ -1,0 +1,36 @@
+name: Shared controls exception
+
+# When the owner puts the label "ui-exception" on a PR whose CI has failed, run the failed jobs of that run again (the
+# few that failed, not the whole CI): "Shared controls" and "CI passed" look the label up as they run. While CI is still
+# running there is nothing to do, since "CI passed" comes last and looks for itself.
+#
+# Nothing of the PR is checked out or run here, and it reads nothing of it but its commit. (A PR from a fork gets a
+# token that may not do this: run the failed jobs again by hand.)
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  again:
+    name: Run the failed jobs again
+    if: ${{ github.event.label.name == 'ui-exception' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Run the failed jobs of this commit's CI again
+        env:
+          SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$SHA&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"')"
+          echo "CI of $SHA: $run"
+          case "$run" in
+            *' completed failure') gh run rerun "${run%% *}" --failed --repo "$REPO" ;;
+            *) echo 'It has not failed: nothing to run again.' ;;
+          esac
