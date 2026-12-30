@@ -80,10 +80,11 @@ class AnchoredLine {
     for (let i = same; i < segments.length; i++) had.delete(segments[i]);
     const kept = new Map(rest.filter((s) => !had.has(s.of)).map((s) => [s.of, s.line]));
     for (const s of had.values()) this.drop(s.line);
-    let first = same ? this.segs[same - 1].first + this.segs[same - 1].count - 1 : 0;
+    let first = same ? this.segs[same - 1].first + this.segs[same - 1].count - 1 : 0; // segments share an endpoint, but for `apart` ones
     for (let i = same; i < segments.length; i++) {
       const s = segments[i];
       const count = s.verts.length / 3;
+      if (s.apart) first++;
       const old = kept.get(s);
       if (old) {
         this.segs.push({ of: s, anchor: s.anchor, line: old, first, count });
@@ -97,7 +98,7 @@ class AnchoredLine {
       const line = new THREE.Line(g, this.material);
       line.frustumCulled = false; // bounding spheres would be computed in anchor space; cheap to skip
       this.segs.push({ of: s, anchor: s.anchor, line, first, count });
-      first += count - 1; // segments share an endpoint
+      first += count - 1;
     }
     this.show(this.segs.map((s) => s.line));
   }

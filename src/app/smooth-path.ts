@@ -13,6 +13,7 @@
  */
 import { newFrameState, toFrame, type FrameSpec } from './frames';
 import { anchorSegments, frameEvaluator, SLICE_SAMPLES, trajectoryPathJob, type AnchoredSegment, type FrameContext, type FramePath, type SlicedJob } from './paths';
+import { gapsAt } from './seams';
 import { findInterval, SAMPLE_STRIDE, stateAt, type Trajectory } from './trajectory';
 
 /** The most the drawn line turns from one chord to the next, rad (about 1 degree): some 310 points a revolution, 330 m off a low orbit. */
@@ -42,8 +43,6 @@ export interface SmoothOptions {
   readonly seeds: readonly number[];
   /** Points added at most. */
   readonly budget: number;
-  /** Absolute time from which the samples are of another flight (store.ts Kept): not joined to it by a curve. */
-  readonly join?: number;
   /** Samples and points worked out at most, not counting those of `before`; of the points at least LEAST_POINTS. Absent: as many as there are. */
   readonly work?: number;
   /** The line drawn before this one, in the same frame and by the same ephemeris. */
@@ -135,6 +134,8 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
   let fresh = opts.work === undefined ? Infinity : Math.max(LEAST_POINTS, opts.work - (tr.n - kept - tail));
   const old = kept ? opts.before!.from.extra : null;
   let short = false;
+  /** The stretches between two flights: not drawn, and no part of how the line bends. */
+  const apart = new Set(gapsAt(times, tr.seams));
   /** The stretches the line before has points in, in order: once no more may be worked out, only these are worth a look. */
   const had = old && fresh < Infinity ? Int32Array.from(old.keys()).sort() : new Int32Array(0);
   /** The first of them from stretch i on, going `step`'s way; past the flight's end when there is none. */
@@ -154,11 +155,10 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
     const j = findInterval(tr, times[i]);
     return tr.data[j * SAMPLE_STRIDE] === times[i] ? j : j + 1;
   };
-  /** Whether stretch i is one motion between two samples next to each other, not a gap in the ephemeris nor the join of two flights. */
+  /** Whether stretch i is one motion between two samples next to each other, not a gap in the ephemeris nor between two flights. */
   const whole = (i: number): boolean => {
     const j = sampleOf(i);
-    if (sampleOf(i + 1) !== j + 1) return false;
-    if (opts.join !== undefined && times[i] <= opts.join && times[i + 1] > opts.join) return false;
+    if (apart.has(i) || sampleOf(i + 1) !== j + 1) return false;
     // The mean velocity is that of the two ends, but for a fraction of its change, unless a jump is in between.
     const d = tr.data, a = j * SAMPLE_STRIDE, b = a + SAMPLE_STRIDE, h = d[b] - d[a];
     if (!(h > 0)) return false;
@@ -172,7 +172,7 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
   const chord = (i: number): number => Math.hypot(points[3 * i + 3] - points[3 * i], points[3 * i + 4] - points[3 * i + 1], points[3 * i + 5] - points[3 * i + 2]);
   /** How sharply the line bends at vertex i, rad/m; 0 where it does not go on there. */
   const bend = (i: number): number => {
-    if (i <= 0 || i >= m) return 0;
+    if (i <= 0 || i >= m || apart.has(i - 1) || apart.has(i)) return 0;
     const a = chord(i - 1), b = chord(i);
     if (!(a > 0) || !(b > 0)) return 0;
     let dot = 0;
@@ -261,7 +261,7 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
     const blocks = new Int32Array(Math.floor(m / BLOCK) + 1);
     if (!extra.size) {
       for (let b = 0; b < blocks.length; b++) blocks[b] = b * BLOCK;
-      return { points, times, base, added: 0, budget: opts.budget, near, blocks, short, from: { tr, extra } };
+      return { points, times, gaps: [...apart], base, added: 0, budget: opts.budget, near, blocks, short, from: { tr, extra } };
     }
     const ps = new Float64Array(3 * (n + added)), ts = new Float64Array(n + added);
     let from = 0, o = 0, b = 0;
@@ -280,7 +280,7 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
       for (let k = 1; k < p; k++) ts[o++] = times[i] + (h * k) / p;
     }
     copy(m);
-    return { points: ps, times: ts, base, added, budget: opts.budget, near, blocks, short, from: { tr, extra } };
+    return { points: ps, times: ts, gaps: gapsAt(ts, tr.seams), base, added, budget: opts.budget, near, blocks, short, from: { tr, extra } };
   };
 
   return {
@@ -346,13 +346,25 @@ export class LineSegments {
     this.now = new Map();
   }
 
-  /** Vertices a to z (inclusive). `glow`: of the whole line. */
+  /** The same segment with `apart`, one object for as long as the segment is. */
+  private readonly pasts = new WeakMap<AnchoredSegment, AnchoredSegment>();
+  private past(x: AnchoredSegment): AnchoredSegment {
+    if (x.apart) return x;
+    let y = this.pasts.get(x);
+    if (!y) this.pasts.set(x, (y = { ...x, apart: true }));
+    return y;
+  }
+
+  /** Vertices a to z (inclusive), but for the stretches at its gaps. `glow`: of the whole line. */
   of(path: FramePath & { blocks?: Int32Array }, a: number, z: number, unit: number, glow?: Float32Array): AnchoredSegment[] {
     const cut = (i: number, j: number) => {
       this.sent += j - i + 1;
       return anchorSegments(path.points.subarray(3 * i, 3 * j + 3), unit, 256, glow?.subarray(3 * i, 3 * j + 3));
     };
     if (!(z > a)) return [];
+    const gap = path.gaps?.find((g) => g >= a && g < z);
+    // (Of what is past it the first says so, for the scene's count of vertices.)
+    if (gap !== undefined) return [...this.of(path, a, gap, unit, glow), ...this.of(path, gap + 1, z, unit, glow).map((x, k) => (k ? x : this.past(x)))];
     if (!path.blocks) return cut(a, z);
     const out: AnchoredSegment[] = [];
     let b = 0;

@@ -45,6 +45,13 @@ function sample(state: (t: number) => number[], t1: number, dt: number, normal: 
 }
 
 describe('crossingsJob', () => {
+  it('finds none on the way from one flight to another', () => {
+    const n = [0, 0, 1], xs: RelSample[] = [-1, 1, -1, 1].map((z, i) => ({ t: 10 * i, s: [1, 0, z, 0, 1, 0], n }));
+    const found = (apart?: (i: number) => boolean) => crossingsJob(4, (i) => xs[i], () => null, null, apart).step(Infinity)!.at;
+    expect(found()).toEqual([1, 2, 3]);
+    expect(found((i) => i === 2)).toEqual([1, 3]);
+  });
+
   it('finds in slices what planeCrossings finds on each stretch between gaps, and places each', () => {
     const o = kepler(12_000e3, 0.3, 28.5 * DEG, 40 * DEG, 70 * DEG);
     const xs: (RelSample | null)[] = sample(o.state, 40 * o.period, 60, [0, 0, 1]);

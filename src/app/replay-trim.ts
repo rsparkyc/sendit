@@ -108,8 +108,10 @@ export function joinShown(r: ReplayView, shown: ReplayView, ahead: AheadView | n
   // (What tracking has found out since `shown` was flown changes all of it.)
   const holds = r.tracking || shown.tracking ? end : Math.min(plan.epoch + part.t, old.from);
   const k = burnsIgnited(plan);
+  // (Where the plans part later than `end`, the two are the same flight there.) What was drawn may have been put together from several itself.
+  const seams = [...(r.tracking || shown.tracking || plan.epoch + part.t < end ? [end] : []), ...(shown.seams ?? []).filter((t) => t > end && t < last)];
   return {
-    replay: { ...r, kept: { samples, events, burns, finalT: Math.min(old.finalT, last), from: Math.max(end, holds) } },
+    replay: { ...r, seams, kept: { samples, events, burns, finalT: Math.min(old.finalT, last), from: Math.max(end, holds) } },
     // (Without a coast there is still where the burns ahead begin.)
     ahead: ahead?.plan === shown.plan && ahead.k <= part.burns ? { ...ahead, plan } : k < plan.burns.length ? { plan, k, coast: null } : null,
   };

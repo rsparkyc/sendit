@@ -4,6 +4,7 @@
  */
 import { expect, test, type Page } from './test';
 import { settled } from './flight';
+import { holdResults, installHold, releaseOne, releaseResults } from './hold-results';
 
 const BASE = 'http://localhost:4173';
 
@@ -239,4 +240,87 @@ test('the orbit after a dragged burn follows the handle, however long the flight
   // Nearly every one, not one for each time a long preview is started over (one in eight, #379).
   expect(values.drawn).toBeGreaterThan(0.6 * values.given);
   await settled(page);
+});
+
+/** Of the flight's line as it is on the graphics card, in all its parts: the corners sharper than 1 rad, and its vertices. */
+const onScreen = (page: Page): Promise<{ corners: number; vertices: number; seams: number }> => page.evaluate(() => {
+  const w = (window as any).sendit, scene = w.scene;
+  let corners = 0, vertices = 0;
+  for (const part of ['trajectory', 'planned', 'plannedFaint', 'plannedOld']) {
+    // The segments of a line follow each other: one that starts where the last one ended goes on from it.
+    let last: number[][] = [];
+    for (const s of scene[part].segs) {
+      const v = s.line.geometry.getAttribute('position').array;
+      for (let i = 0; i < v.length; i += 3) {
+        const p = [0, 1, 2].map((k) => s.anchor[k] / 1000 + v[i + k]), q = last[last.length - 1];
+        if (!i && q) {
+          if (Math.hypot(...p.map((x, k) => x - q[k])) < 0.01) continue;
+          last = [];
+        }
+        vertices++;
+        last = [...last.slice(-2), p];
+        if (last.length < 3) continue;
+        const [a, b, c] = last, x = b.map((y, k) => y - a[k]), y = c.map((z, k) => z - b[k]), l = Math.hypot(...x) * Math.hypot(...y);
+        if (l > 0 && Math.acos(Math.max(-1, Math.min(1, (x[0] * y[0] + x[1] * y[1] + x[2] * y[2]) / l))) > 1) corners++;
+      }
+    }
+  }
+  return { corners, vertices, seams: w.store.get().replay?.seams?.length ?? 0 };
+});
+
+test('the line drawn during a drag has no corner where one edit\'s flight ends and another\'s begins', async ({ page }) => {
+  test.setTimeout(300_000);
+  await installHold(page);
+  await page.goto(`${BASE}/`);
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`${BASE}/`);
+  await settled(page);
+  // A day in a low orbit, a small burn, and 60 days there.
+  await page.evaluate(() => {
+    const w = (window as any).sendit, e = w.editor, burn = 86400;
+    e.selectMission('sandbox');
+    e.setDuration(burn + 60 * 86400);
+    e.addNode(burn, { kind: 'orbital', body: 'earth' }, [100, 0, 0]);
+    e.setIgnition(0, burn);
+    w.viewSettings.brightAll = true;
+    w.store.set({ paused: true, selectedNode: 0, focus: -1, t: w.store.get().plan.epoch + burn });
+    w.camera.setDistance(3e7, true);
+  });
+  await settled(page);
+  const handle = page.getByTestId('gizmo-prograde-plus'), grip = page.getByTestId('gizmo-time');
+  await expect(async () => {
+    if (!(await handle.isVisible())) await page.evaluate(() => { (window as any).sendit.camera.azimuth += 0.8; });
+    await expect(handle).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 60_000 });
+  await page.waitForTimeout(1000);
+  const before = await onScreen(page);
+  expect(before.vertices).toBeGreaterThan(20_000);
+  expect(before.corners, 'before the drag').toBe(0);
+  const box = async (l: typeof handle) => { const b = (await l.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  const h = await box(handle), g = await box(grip), far = Math.hypot(h.x - g.x, h.y - g.y);
+  // What has been flown comes in a piece at a time, so that the line is seen in each of its states, however fast this runs.
+  await holdResults(page, true);
+  await page.mouse.move(h.x, h.y);
+  await page.mouse.down();
+  await page.mouse.move(h.x + ((h.x - g.x) / far) * 40, h.y + ((h.y - g.y) / far) * 40, { steps: 5 });
+  let views = 0, most = 0, corners = 0, worst = 0;
+  for (let k = 0; k < 60; k++) {
+    await releaseOne(page);
+    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+    const x = await onScreen(page);
+    if (x.seams) views++;
+    most = Math.max(most, x.seams);
+    if (x.corners) corners++;
+    worst = Math.max(worst, x.corners);
+    expect(x.vertices, 'the line is there').toBeGreaterThan(20_000);
+  }
+  await page.mouse.up();
+  await releaseResults(page);
+  await settled(page);
+  console.log(`Of 60 views of the line ${views} had flights of several edits, up to ${most + 1}; ${corners} had corners, up to ${worst}`);
+  expect(corners, 'views with corners').toBe(0);
+  // (Else there was nothing to see.)
+  expect(views).toBeGreaterThan(20);
+  expect(most, 'several at once').toBeGreaterThan(1);
+  expect((await onScreen(page)).corners, 'after the release').toBe(0);
 });

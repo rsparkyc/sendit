@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { FrameSpec, Orientation } from './frames';
 import { trajectoryPath, type FrameContext, type FramePath } from './paths';
 import { LineSegments, sameVertices, sharedSamples, smoothPath, smoothStale, smoothTrajectoryJob, SMOOTH_TURN, type SmoothPath } from './smooth-path';
-import { SAMPLE_STRIDE, trajectoryFrom, type Trajectory } from './trajectory';
+import { SAMPLE_STRIDE, stateAt, trajectoryFrom, type Trajectory } from './trajectory';
 
 /** A planet going round a far Sun at 30 km/s, and a craft in a low circular orbit about it (LEO's numbers). */
 const AU = 1.5e11, YEAR = 3.15e7, W = (2 * Math.PI) / YEAR, R = 6.58e6, RATE = (2 * Math.PI) / 5300, REV = 5300;
@@ -106,9 +106,40 @@ describe('the drawn line between samples', () => {
     expect(inside(smoothPath(ctx, INERTIAL, trajectoryFrom(other), all), a, b)).toBe(0);
     // One that is told of, however near the two are.
     expect(inside(smoothPath(ctx, INERTIAL, tr, all), a, b)).toBeGreaterThan(5);
-    const told = smoothPath(ctx, INERTIAL, tr, { ...all, join: a });
+    const told = smoothPath(ctx, INERTIAL, trajectoryFrom(tr.data, [a]), all);
     expect(inside(told, a, b)).toBe(0);
     expect(inside(told, b, tr.data[7 * 46])).toBeGreaterThan(5);
+  });
+
+  it('is not drawn between two flights, however many it is put together from, and bends nowhere on their account (#394)', () => {
+    // Three flights: the second a third of a revolution ahead, the third two.
+    const x = flight(12).data.slice(), n = x.length / 7;
+    for (let i = 100; i < n; i++) x.set(orbit(x[7 * i], ((i < 200 ? 1 : 2) * 2 * Math.PI) / 3), 7 * i);
+    const seams = [x[7 * 99], x[7 * 200] - 1], tr = trajectoryFrom(x, seams);
+    for (const budget of [0, 1e6]) {
+      const p = smoothPath(ctx, INERTIAL, tr, { ...all, budget }), z = p.times.length - 1;
+      expect(p.gaps!.map((g) => [p.times[g], p.times[g + 1]])).toEqual([[x[7 * 99], x[7 * 100]], [x[7 * 199], x[7 * 200]]]);
+      const segs = new LineSegments();
+      segs.begin(false);
+      const line = segs.of(p, 0, z, 1000), breaks = line.filter((s) => s.apart).length;
+      const long = Math.max(...line.flatMap((s) => Array.from({ length: s.verts.length / 3 - 1 }, (_, i) => Math.hypot(...[0, 1, 2].map((k) => s.verts[3 * i + 3 + k] - s.verts[3 * i + k])))));
+      expect(breaks).toBe(2);
+      // A 30th of a revolution is 1400 km; from one flight to another it is ten times that.
+      expect(long).toBeLessThan(1500);
+      // Every vertex is there, counted as the scene does.
+      expect(line.reduce((c, s) => c + s.verts.length / 3 - (s.apart ? 0 : 1), 1)).toBe(z + 1);
+      // A second time each segment is the same object, the ones past a gap too.
+      segs.begin(true);
+      if (!budget) expect(segs.of(p, 0, z, 1000).every((s, i) => s === line[i])).toBe(true);
+      // One end of the line drawn in a gap: nothing of it.
+      expect(segs.of(p, p.gaps![0], p.gaps![0] + 1, 1000)).toEqual([]);
+    }
+    // No place is read between two flights, and each is read as it is up to its own last sample.
+    const out = new Float64Array(6);
+    expect(stateAt(tr, (x[7 * 99] + x[7 * 100]) / 2, out)).toBe(false);
+    expect(stateAt(tr, x[7 * 99], out) && out[0]).toBe(x[7 * 99 + 1]);
+    expect(stateAt(tr, x[7 * 100], out) && out[0]).toBe(x[7 * 100 + 1]);
+    expect(stateAt(tr, (x[7 * 98] + x[7 * 99]) / 2, out)).toBe(true);
   });
 
   it('takes short flights and straight ones', () => {

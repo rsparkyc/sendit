@@ -89,7 +89,7 @@ export interface PlacedCrossings {
 
 /**
  * The crossings along `n` samples (`sampleAt`: null where the plane or the craft's place about its center is not
- * known, or out of reach; no crossing is looked for across such a gap), then the place of each, in slices
+ * known, or out of reach; no crossing is looked for across such a gap, nor between sample i - 1 and one that is `apart`, of another flight), then the place of each, in slices
  * (paths.ts SlicedJob): the same as planeCrossings on each stretch between gaps.
  *
  * `before`: the crossings of a flight of `n` samples whose first `same.head` and last `same.tail` samples are these ones too, against
@@ -98,6 +98,7 @@ export interface PlacedCrossings {
  */
 export function crossingsJob(
   n: number, sampleAt: (i: number) => RelSample | null, place: (c: PlaneCrossing) => Float64Array | null, before?: { found: PlacedCrossings; same: { head: number; tail: number }; n: number } | null,
+  apart: (i: number) => boolean = () => false,
 ): SlicedJob<PlacedCrossings> {
   // (Not the ones by the last sample that is the same: the way through it may depend on the next.)
   let i = Math.max(0, Math.min(n, before?.same.head ?? 0) - 2), kept = 0;
@@ -117,7 +118,7 @@ export function crossingsJob(
       while (i < to) {
         for (const end = Math.min(to, i + SLICE_SAMPLES); i < end; i++) {
           const x = sampleAt(i);
-          const c = last && x && crossingBetween(last, x);
+          const c = last && x && !apart(i) && crossingBetween(last, x);
           if (c) {
             crossings.push(c);
             at.push(i);

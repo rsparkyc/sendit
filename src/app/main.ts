@@ -89,7 +89,7 @@ import { fmtSpeed, siteShort } from './numfmt';
 import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
 import { nearestSample, pathBlocks, type PathBlocks } from './path-pick';
-import { anchorRuns, anchorSegments, bodyPath, boundOf, coneFill, CONE_FILL_RINGS, frameAt, pathArc, refineRuns, trajectoryPath, type AnchoredSegment, type Bound, type ConeMesh, type FrameContext, type FramePath, type SlicedJob } from './paths';
+import { anchorRuns, anchorSegments, bodyPath, boundOf, coneFill, CONE_FILL_RINGS, frameAt, pathArcs, refineRuns, trajectoryPath, type AnchoredSegment, type Bound, type ConeMesh, type FrameContext, type FramePath, type SlicedJob } from './paths';
 import { LineSegments, sameVertices, sharedSamples, sharing, smoothPath, smoothStale, smoothTrajectoryJob, type SmoothPath } from './smooth-path';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
@@ -97,6 +97,7 @@ import { ChunkPool } from './chunk-pool';
 import { EphemerisGaps } from './ephemeris-gaps';
 import { PlannerWindow } from './planner-ui';
 import { ReplayClient } from './replay-client';
+import { piecesOf, putPiece, seamBetween, seamsOf, type Piece } from './seams';
 import { drawnOf, joinShown, plansPart, validPart } from './replay-trim';
 import { COAST_LEG, LEG_REVS, bestEstimate, brightEnd, cutSamples, flownOpacity, positionSpread, revolutionTimes, spreadOf, legRings, legsFrom, splitFlight, splitPath, vertexAt, type BandLeg, type PathSplit } from './ahead';
 import { coreReports } from './core-report';
@@ -431,7 +432,7 @@ store.subscribe((s, p) => {
   const r = bestEstimate(s);
   if (r !== bestEstimate(p)) {
     const x = r && drawnOf(r).samples;
-    trajectory = x && trajectoryFrom(toStride7(x));
+    trajectory = x && trajectoryFrom(toStride7(x), r.seams);
     strideHad = x && { samples: x, out: trajectory!.data };
     if (likeBefore?.of !== x) likeBefore = null;
     readable = x && r.kept ? trajectoryFrom(toStride7(cutSamples(x, -Infinity, r.kept.from, Infinity, 1))) : trajectory;
@@ -936,6 +937,8 @@ const legBright = new Map<number, number>();
 
 /** The flight after the edited burn as one edit of a drag has it: how far it is flown (absolute s), and the events found on it. */
 interface PreviewRun { id: number; plan: MissionPlan; t: number; done: boolean; live: LiveEvents }
+/** Whose the line's pieces are that no edit of the drag has replaced: the last full flight's. */
+const GRABBED = 'grabbed';
 /** Slices of one of them that are not drawn yet: from `from` to where it was flown then. */
 interface Slices { run: PreviewRun; from: number; to: number; done: boolean; samples: Float64Array[] }
 /**
@@ -953,6 +956,8 @@ const dragPreview = {
   /** The samples and events last drawn, and how far some edit of this drag is flown (absolute s). */
   drawn: null as Float64Array | null,
   events: null as readonly TrajectoryEvent[] | null,
+  /** Which edit's flight each piece of them is. Numbers: what the line there was had past its own seams. */
+  pieces: [] as readonly Piece<PreviewRun | typeof GRABBED | number>[],
   reached: -Infinity,
   /** How many samples at the start are the same in all its lines. */
   same: 0,
@@ -1017,21 +1022,22 @@ function drawSlices(near: Slices | null, rest: Slices | null): void {
   if (near) {
     // Dragged in time a burn may go on from later than the one drawn did: up to there the flight is the one before the drag again.
     const S = REPLAY_SAMPLE_STRIDE, was = dragPreview.line?.from ?? Infinity;
-    if (was < near.from) splice(base, { run: { live: base.result }, from: was, to: near.from, done: false, samples: [base.samples.subarray(samplesUpTo(base.samples, was) * S, samplesUpTo(base.samples, near.from) * S)] });
-    splice(base, near);
+    if (was < near.from) splice(base, { run: GRABBED, from: was, to: near.from, done: false, samples: [base.samples.subarray(samplesUpTo(base.samples, was) * S, samplesUpTo(base.samples, near.from) * S)] });
+    splice(base, near, true);
     dragPreview.line = { run: near.run, from: near.from, to: near.to };
   }
   // The line is of the edit whose orbit after the burn it has; an edit's rest alone does not make it that edit's.
   if (!dragPreview.drawn || !dragPreview.line) return;
   const { plan } = dragPreview.line.run, end = plan.epoch + plan.duration;
-  const view = { ...base, plan, result: { ...previewBurns(base, plan, dragPreview.burn), events: dragPreview.events ?? [] }, samples: dragPreview.drawn, evaluation: null, preview: Math.min(dragPreview.reached, end) - plan.epoch };
+  const view = { ...base, plan, result: { ...previewBurns(base, plan, dragPreview.burn), events: dragPreview.events ?? [] }, samples: dragPreview.drawn, seams: seamsOf(dragPreview.pieces), evaluation: null, preview: Math.min(dragPreview.reached, end) - plan.epoch };
   // The coast with no burns ahead does not depend on them (a flown burn cannot be dragged).
   const { ahead: a, cut } = store.get();
   store.set({ replay: view, ahead: a && { ...a, plan }, cut: cut && { ...cut, plan }, replayStatus: 'running' });
 }
-function splice(base: NonNullable<AppState['replay']>, { run, from, to, done, samples }: Omit<Slices, 'run'> & { run: { live: { events: readonly TrajectoryEvent[] } } }): void {
+/** Put slices into the line. `on`: they go on from the flight that was grabbed; else only from the same edit's. */
+function splice(base: NonNullable<AppState['replay']>, { run, from, to, done, samples }: Omit<Slices, 'run'> & { run: PreviewRun | typeof GRABBED }, on = false): void {
   const S = REPLAY_SAMPLE_STRIDE, shown = store.get().replay ?? base;
-  const prev = dragPreview.drawn ?? drawnOf(shown).samples;
+  const was = dragPreview.drawn, prev = was ?? drawnOf(shown).samples;
   const head = samplesUpTo(prev, from), after = done ? prev.length / S : samplesUpTo(prev, to), tail = prev.length / S - after;
   let n = 0;
   for (const x of samples) n += x.length;
@@ -1050,7 +1056,9 @@ function splice(base: NonNullable<AppState['replay']>, { run, from, to, done, sa
   likeBefore = prev !== dragPreview.drawn && prev !== base.samples ? null
     : { of: out, before: x?.before ?? prev, head: Math.min(head, x?.head ?? head), tail: Math.min(tail, x?.tail ?? tail), same: dragPreview.same };
   dragPreview.drawn = out;
-  dragPreview.events = previewEvents(dragPreview.events ?? drawnOf(shown).events, from, run.live.events, done ? Infinity : to);
+  if (!was) dragPreview.pieces = piecesOf<PreviewRun | typeof GRABBED | number>(GRABBED, (k) => k, shown.seams);
+  dragPreview.pieces = putPiece(dragPreview.pieces, run, from, done ? Infinity : to, on);
+  dragPreview.events = previewEvents(dragPreview.events ?? drawnOf(shown).events, from, (run === GRABBED ? base.result : run.live).events, done ? Infinity : to);
   dragPreview.reached = Math.max(dragPreview.reached, done ? Infinity : to);
 }
 
@@ -1123,7 +1131,7 @@ function forgetDrawn(): void {
   dragPreview.runs.clear();
   dragLines.clear();
   dragPoints.clear();
-  Object.assign(dragPreview, { newest: null, line: null, ended: false, near: null, rest: [], drawn: null, events: null, reached: -Infinity, same: 0 });
+  Object.assign(dragPreview, { newest: null, line: null, ended: false, near: null, rest: [], drawn: null, events: null, pieces: [], reached: -Infinity, same: 0 });
 }
 
 /** The drag is over: the full replay of the final plan (scored) replaces the preview. */
@@ -1695,6 +1703,7 @@ const pickScreen = { x: 0, y: 0 };
 /** Client position of the drawn line at sample `f` (fractional: on the straight line between two samples), or null (off camera, or hidden behind a body with `visibleOnly`). */
 function pathPointOnScreen(path: FramePath, f: number, visibleOnly: boolean): ScreenPt {
   const i = Math.floor(f), u = f - i;
+  if (u > 0 && path.gaps?.includes(i)) return null;
   for (let k = 0; k < 3; k++) pathP[k] = u > 0 ? path.points[3 * i + k] + u * (path.points[3 * i + 3 + k] - path.points[3 * i + k]) : path.points[3 * i + k];
   if (!scene.project(pathP, 0, camera.position, pathScreen) || (visibleOnly && behindBody(pathP, 0))) return null;
   const rect = canvas.getBoundingClientRect();
@@ -1717,7 +1726,7 @@ function trajectoryScreenAt(tMission: number, visibleOnly = false, between = fal
   if (between && p && j >= 0 && j < path.times.length && t !== path.times[i]) {
     const q = pathPointOnScreen(path, j, visibleOnly);
     const u = (t - path.times[i]) / (path.times[j] - path.times[i]);
-    if (q && u > 0 && u < 1 && Math.hypot(q.x - p.x, q.y - p.y) > LONG_SEGMENT) return pathPointOnScreen(path, i + u * (j - i), visibleOnly);
+    if (q && u > 0 && u < 1 && Math.hypot(q.x - p.x, q.y - p.y) > LONG_SEGMENT) return pathPointOnScreen(path, i + u * (j - i), visibleOnly) ?? p;
   }
   return p;
 }
@@ -2111,7 +2120,7 @@ const SMOOTH_WORK_DRAG = 1500;
 const SMOOTH_POINTS_CUT = 3000;
 const SMOOTH_POINTS_COAST = 6000;
 const smoothDrag = (): boolean => !!grab || dragPreview.burn !== null;
-const smoothOptions = (join?: number) => ({ seeds: smoothSeeds(), budget: SMOOTH_POINTS, join, ...(smoothDrag() ? { work: SMOOTH_WORK_DRAG } : {}) });
+const smoothOptions = () => ({ seeds: smoothSeeds(), budget: SMOOTH_POINTS, ...(smoothDrag() ? { work: SMOOTH_WORK_DRAG } : {}) });
 const smoothSeeds = (): number[] => { const s = store.get(); return [...new Set([s.t, nowT(s)])]; };
 /** The same line being made smooth elsewhere, as the cursor has moved (smoothAround): over several frames, at most once in SMOOTH_EVERY_MS. */
 let smoothJob: { job: SlicedJob<SmoothPath>; path: SmoothPath | null } | null = null;
@@ -2349,7 +2358,7 @@ function rebuildTrajectory(frame: FrameSpec, deadline: number): void {
   }
   if (!pathJob || !same(pathJob.source)) {
     const pole = (b: number, out: Float64Array) => displayPole(b, source.epoch, out);
-    pathJob = { job: smoothTrajectoryJob({ ...ctx, pole }, frame, trajectory, { ...smoothOptions(r.kept?.from), before: lineBefore(source) }), source, t0: performance.now() };
+    pathJob = { job: smoothTrajectoryJob({ ...ctx, pole }, frame, trajectory, { ...smoothOptions(), before: lineBefore(source) }), source, t0: performance.now() };
   }
   if (stepTrajectory(deadline)) {
     rebuildMarkers(frame);
@@ -2381,7 +2390,7 @@ function cutTrajectory(frame: FrameSpec, next: MissionPlan): void {
   const last = vertexAt(path.times, next.epoch + part.t);
   if (last < 1) return;
   pathSource = { ...source, trajectory: null, plan: next };
-  drawTrajectory(frame, { points: path.points.subarray(0, 3 * last + 3), times: path.times.subarray(0, last + 1) });
+  drawTrajectory(frame, { points: path.points.subarray(0, 3 * last + 3), times: path.times.subarray(0, last + 1), gaps: path.gaps });
 }
 
 /** Work on the path until `deadline`, and draw it once it is done (true). */
@@ -2438,7 +2447,7 @@ function smoothAround(frame: FrameSpec, now: number): void {
       return;
     }
     const pole = (b: number, out: Float64Array) => displayPole(b, source.epoch, out);
-    smoothJob = { job: smoothTrajectoryJob({ ...ctx, pole }, frame, at.trajectory, { ...smoothOptions(r.kept?.from), before: lineBefore({ ...source, coverage: coverageVersion }) }, path.base), path: null };
+    smoothJob = { job: smoothTrajectoryJob({ ...ctx, pole }, frame, at.trajectory, { ...smoothOptions(), before: lineBefore({ ...source, coverage: coverageVersion }) }, path.base), path: null };
   }
   const next = smoothJob.path;
   if (!next) {
@@ -2542,11 +2551,13 @@ function drawTrajectory(frame: FrameSpec, path: FramePath & Partial<SmoothPath>,
   flownBurns.forEach((b, i) => {
     if (!(b.burnTime > 0)) return;
     const ta = r.plan.epoch + r.plan.burns[i].start;
-    const arc = pathArc(path, ta, ta + b.burnTime);
-    if (!arc) return;
+    const parts = pathArcs(path, ta, ta + b.burnTime);
+    if (!parts.length) return;
     const hex = burnStyle(r.plan, burnNodes[i]?.stage).hex;
-    const bound = boundOf(arc);
-    arcs.push(...anchorSegments(arc, UNIT).map((x) => ({ ...x, hex, bound, arc: arcTimes.length })));
+    for (const arc of parts) {
+      const bound = boundOf(arc);
+      arcs.push(...anchorSegments(arc, UNIT).map((x) => ({ ...x, hex, bound, arc: arcTimes.length })));
+    }
     arcTimes.push([ta, ta + b.burnTime]);
   });
   scene.setBurnArcs(arcs);
@@ -2883,7 +2894,7 @@ function computeCrossings(deadline: number): void {
     listCrossings();
     targetKnown();
   };
-  crossingWork = { job: crossingsJob(tr.n, sampleAt, place, had && { found: had.found, same: sharedSamples(had.tr, tr), n: had.tr.n }), done };
+  crossingWork = { job: crossingsJob(tr.n, sampleAt, place, had && { found: had.found, same: sharedSamples(had.tr, tr), n: had.tr.n }, (i) => i > 0 && seamBetween(tr.seams, d[(i - 1) * SAMPLE_STRIDE], d[i * SAMPLE_STRIDE])), done };
   stepCrossings(deadline);
   // The ones before are of another plane, or placed in another frame: not to be left up.
   if (crossingWork && (crossingFrame !== frame || crossingLabel !== label)) clearCrossings();
@@ -3889,8 +3900,8 @@ function tick(now: number): void {
       if (scVisible) focusPos.set(scFrame);
       else if (trajectoryPathCache && trajectoryPathCache.times.length > 0) {
         const p = trajectoryPathCache.points;
-        const end = t < trajectoryPathCache.times[0] ? 0 : p.length - 3;
-        focusPos.set(p.subarray(end, end + 3));
+        const { times } = trajectoryPathCache, end = 3 * vertexAt(times, t);
+        focusPos.set(p.subarray(end, end + 3)); // (its first or last place; between two flights the one before)
       } else focusPos.set(framePos.subarray(3 * home, 3 * home + 3));
     } else {
       focusPos.set(framePos.subarray(3 * s.focus, 3 * s.focus + 3));

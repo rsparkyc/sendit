@@ -56,6 +56,8 @@ export interface ReplayView {
   tracking: Tracked | null;
   /** A preview shown after an edit: what the map draws on past it. Everything else above is the preview's own. */
   kept?: Kept;
+  /** Times (absolute s, in order) where the line drawn goes over to another edit's flight (seams.ts): in `kept`, and in the samples while a burn is dragged. */
+  seams?: readonly number[];
 }
 
 /** The flight as the map draws it: a preview, and past its end the flight of the edit before, until the whole new one is here. Never read as the new flight's. */

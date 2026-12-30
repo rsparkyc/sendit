@@ -31,6 +31,8 @@ export interface FramePath {
   readonly runs?: readonly number[];
   /** Samples filled from the Kepler orbit rather than evaluated. */
   readonly filled?: number;
+  /** Vertices from which no line goes to the next one: that is of another flight (seams.ts). */
+  readonly gaps?: readonly number[];
 }
 
 /** The bodies whose place a frame goes by; null: all of them. */
@@ -320,6 +322,19 @@ export function trajectoryPathJob(ctx: FrameContext, spec: FrameSpec, tr: Trajec
 /** Samples between looks at the clock in a sliced job. */
 export const SLICE_SAMPLES = 256;
 
+/** pathArc in the parts that are drawn: a burn may be under way where the line goes over to another flight. */
+export function pathArcs(path: FramePath, ta: number, tb: number): Float64Array[] {
+  const out: Float64Array[] = [], { times } = path;
+  let from = ta;
+  const add = (a: number, b: number) => { const x = pathArc(path, a, b); if (x) out.push(x); };
+  for (const g of path.gaps ?? []) if (times[g + 1] > from && times[g] < tb) {
+    add(from, Math.min(tb, times[g]));
+    from = times[g + 1];
+  }
+  add(from, tb);
+  return out;
+}
+
 /**
  * The stretch of a drawn path between two times (a burn's ignition and cutoff): its ends interpolated along the
  * drawn line, with the path's own samples in between. Never a neighboring sample outside [ta, tb]: in a coast those
@@ -388,6 +403,8 @@ export interface AnchoredSegment {
   readonly verts: Float32Array;
   /** The glow's 3 numbers per vertex (orbit-glow.ts), when the line has one. */
   readonly glow?: Float32Array;
+  /** It starts at the vertex after the last one of the segment before, not at that one: the line has a gap there (FramePath.gaps). */
+  readonly apart?: boolean;
 }
 
 /**
