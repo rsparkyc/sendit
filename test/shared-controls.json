@@ -1,0 +1,180 @@
+{
+  "sharedModules": {
+    "src/app/ask-dialog.ts": "ask, showShareLink",
+    "src/app/calendar-popover.ts": "the calendar of a TimeField",
+    "src/app/dom.ts": "button, checkbox, checkRow, fold, fact, section, fillBodySelect",
+    "src/app/duration-field.ts": "DurationField",
+    "src/app/float-window.ts": "the window every panel is in",
+    "src/app/folds.ts": "keptFold, panelFold",
+    "src/app/number-field.ts": "NumberField",
+    "src/app/part-field.ts": "what the three fields share",
+    "src/app/popover.ts": "showPopover",
+    "src/app/select-list.ts": "the list of every <select>",
+    "src/app/time-field.ts": "TimeField",
+    "src/app/toolbar.ts": "the toolbar",
+    "src/app/tuner.ts": "Tuner, StepChoice"
+  },
+  "chartModules": {
+    "src/app/flyby-view.ts": {
+      "draws": "the chain seen from above, and a flyby close up",
+      "drawing": 2
+    },
+    "src/app/moon-map.ts": {
+      "draws": "a tour of moons, on the pass map's lines",
+      "drawing": 1
+    },
+    "src/app/pass-map-view.ts": {
+      "draws": "the pass map: \"Where next?\", a Tisserand graph",
+      "drawing": 1
+    },
+    "src/app/porkchop-plot.ts": {
+      "draws": "a porkchop, in the Transfer and the Flyby chain tab",
+      "drawing": 9,
+      "wheel": 2
+    }
+  },
+  "notOnPage": {
+    "FloatWindow": "every example on the page stands in one, drawn as a picture",
+    "Toolbar": "there is one, and it is on the map",
+    "openCalendar": "opened by a TimeField's calendar button, which is there",
+    "ownSelects": "called once a page: gives every <select> its list",
+    "summaryOf": "a part of panelFold, which is there"
+  },
+  "exceptions": {
+    "index.html": {
+      "drawing": { "n": 1, "why": "the map" }
+    },
+    "src/app/aim-tool.ts": {
+      "button": { "n": 1, "why": "to clean up" }
+    },
+    "src/app/chain-editor.ts": {
+      "button": { "n": 2, "why": "to clean up" },
+      "slider": { "n": 2, "why": "to clean up" }
+    },
+    "src/app/chain-flight-view.ts": {
+      "button": { "n": 1, "why": "to clean up" }
+    },
+    "src/app/clock-ui.ts": {
+      "button": { "n": 4, "why": "to clean up" }
+    },
+    "src/app/core-failure.ts": {
+      "button": { "n": 1, "why": "shown when the app could not start, so it is made without it" }
+    },
+    "src/app/corrector.ts": {
+      "fold": { "n": 1, "why": "to clean up" }
+    },
+    "src/app/editor-ui.ts": {
+      "button": { "n": 16, "why": "to clean up" },
+      "fold": { "n": 1, "why": "to clean up" },
+      "role": { "n": 1, "why": "to clean up" },
+      "select": { "n": 6, "why": "to clean up" }
+    },
+    "src/app/flight-end.ts": {
+      "button": { "n": 2, "why": "to clean up" }
+    },
+    "src/app/fullscreen.ts": {
+      "button": { "n": 2, "why": "to clean up" }
+    },
+    "src/app/gizmo.ts": {
+      "drawing": { "n": 1, "why": "the icons on its handles" },
+      "role": { "n": 2, "why": "the handles on the map, which are the burn's own control" },
+      "wheel": { "n": 1, "why": "while a handle is dragged: zooms the map as always" }
+    },
+    "src/app/hud.ts": {
+      "button": { "n": 9, "why": "to clean up" },
+      "select": { "n": 4, "why": "to clean up" }
+    },
+    "src/app/keys-dialog.ts": {
+      "button": { "n": 1, "why": "to clean up" },
+      "dialog": { "n": 1, "why": "to clean up" }
+    },
+    "src/app/leaderboard-ui.ts": {
+      "button": { "n": 13, "why": "to clean up" },
+      "dialog": { "n": 1, "why": "to clean up" },
+      "fold": { "n": 1, "why": "to clean up" },
+      "select": { "n": 1, "why": "to clean up" },
+      "text": { "n": 3, "why": "to clean up" }
+    },
+    "src/app/legend.ts": {
+      "fold": { "n": 1, "why": "to clean up" }
+    },
+    "src/app/lock-labels.ts": {
+      "button": { "n": 1, "why": "to clean up" },
+      "drawing": { "n": 1, "why": "the line from a locked label to its spot" }
+    },
+    "src/app/main.ts": {
+      "button": { "n": 8, "why": "to clean up" }
+    },
+    "src/app/map-input.ts": {
+      "wheel": { "n": 1, "why": "zooms the map" }
+    },
+    "src/app/moon-editor.ts": {
+      "button": { "n": 2, "why": "to clean up" },
+      "role": { "n": 1, "why": "to clean up: rows of which one is picked have no shared control yet" }
+    },
+    "src/app/moon-hand.ts": {
+      "button": { "n": 1, "why": "to clean up" }
+    },
+    "src/app/nodes.css": {
+      "look": { "n": 10, "why": "to clean up" }
+    },
+    "src/app/orbit-ui.ts": {
+      "button": { "n": 1, "why": "to clean up" },
+      "select": { "n": 1, "why": "to clean up" }
+    },
+    "src/app/pass-map.ts": {
+      "button": { "n": 2, "why": "to clean up" },
+      "role": { "n": 1, "why": "the map itself, gone over with the arrow keys" }
+    },
+    "src/app/planner-ui.ts": {
+      "button": { "n": 2, "why": "to clean up" },
+      "role": { "n": 2, "why": "to clean up: tabs, and rows of which one is picked, have no shared control yet" },
+      "wheel": { "n": 2, "why": "without a key held, the wheel scrolls the tab and not the plot under it" }
+    },
+    "src/app/planner.css": {
+      "look": { "n": 31, "why": "to clean up" }
+    },
+    "src/app/porkchop-plot.ts": {
+      "role": { "n": 1, "why": "the dot on the plot, moved by the arrow keys" }
+    },
+    "src/app/readouts-ui.ts": {
+      "button": { "n": 2, "why": "to clean up" }
+    },
+    "src/app/route-list.ts": {
+      "button": { "n": 1, "why": "to clean up" },
+      "number": { "n": 1, "why": "to clean up" }
+    },
+    "src/app/style.css": {
+      "look": { "n": 66, "why": "to clean up" }
+    },
+    "src/app/time-el.ts": {
+      "role": { "n": 1, "why": "a time anywhere in a text: a click shows it on the next clock" }
+    },
+    "src/app/timeline.ts": {
+      "button": { "n": 2, "why": "to clean up" },
+      "role": { "n": 3, "why": "the marks on the timeline" },
+      "select": { "n": 1, "why": "to clean up" },
+      "slider": { "n": 1, "why": "the time cursor, the track of the timeline" },
+      "wheel": { "n": 1, "why": "zooms the timeline" }
+    },
+    "src/app/vehicle-ui.ts": {
+      "button": { "n": 3, "why": "to clean up" },
+      "drawing": { "n": 1, "why": "to clean up: the chart of Δv left at insertion belongs in a chart module" },
+      "fold": { "n": 1, "why": "to clean up" },
+      "select": { "n": 1, "why": "to clean up" }
+    },
+    "src/app/view-ui.ts": {
+      "button": { "n": 1, "why": "to clean up" },
+      "select": { "n": 7, "why": "to clean up" },
+      "slider": { "n": 2, "why": "to clean up" }
+    },
+    "src/app/virtual-map.ts": {
+      "button": { "n": 1, "why": "to clean up" },
+      "role": { "n": 1, "why": "the handles of a planned orbit on the map" },
+      "wheel": { "n": 1, "why": "on a handle: zooms the map under it" }
+    },
+    "src/app/virtual.css": {
+      "look": { "n": 2, "why": "to clean up" }
+    }
+  }
+}
