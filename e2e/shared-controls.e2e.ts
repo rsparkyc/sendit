@@ -86,6 +86,9 @@ test.describe('stacked rows', () => {
       const far = orbit.locator('.ui-step', { hasText: 'Ap alt' });
       await far.locator('input').fill('357860');
       await far.locator('input').press('Enter');
+      const node = orbit.locator('.ui-step', { hasText: 'LAN' }).locator('input');
+      await node.fill('200');
+      await node.press('Enter');
       expect(await columns(orbit)).toEqual({ rows: 7, box: ONE, dec: ONE, inc: ONE });
       const steps = await everyStep(page, orbit.locator('.ui-step'));
       for (const s of ['1 month', '10k km', '100k km', '100°']) expect(steps).toContain(s);

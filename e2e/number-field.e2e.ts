@@ -417,6 +417,8 @@ test('a button held goes on when its step moves it away from under the pointer (
   test.setTimeout(120_000);
   await fresh(page, 'plane-change');
   await openWindow(page, 'launch');
+  // As wide as that the summary's text takes one more line after the first step.
+  await page.evaluate(() => { const w = (window as any).sendit.layout.windows.get('launch'); w.state.w = 370; w.win.render(); });
   const name = 'Inertial launch azimuth', plus = row(page, name).locator('.ui-step-btn.inc');
   await seal(page);
   const n = await undos(page), top = (await plus.boundingBox())!.y;
