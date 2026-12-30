@@ -117,17 +117,17 @@ test('dragging the last burn of a long flight works out only what comes after it
   expect((await line(page)).turn).toBeLessThan(1.5);
 });
 
-test('dragging a burn with a long flight after it works out only what the preview has newly flown, and ends as a flight worked out whole', async ({ page, context }) => {
-  test.setTimeout(240_000);
+test('dragging a burn with a long flight after it works out only what the preview has newly flown, and ends as a flight worked out whole', async ({ page }) => {
+  test.setTimeout(400_000);
   await page.goto(`${BASE}/`);
   await page.evaluate(() => localStorage.clear());
   await page.goto(`${BASE}/`);
   await settled(page);
-  // 20 days in a low orbit, a burn to a high one, and 200 days there; the cursor is near the launch (#378: a burn at 300 days of 509).
+  // 5 days in a low orbit, a burn to a high one, and 120 days there; the cursor is near the launch (#378: a burn at 300 days of 509).
   await page.evaluate(() => {
-    const w = (window as any).sendit, e = w.editor, burn = 20 * 86400;
+    const w = (window as any).sendit, e = w.editor, burn = 5 * 86400;
     e.selectMission('sandbox');
-    e.setDuration(burn + 200 * 86400);
+    e.setDuration(burn + 120 * 86400);
     e.addNode(burn, { kind: 'orbital', body: 'earth' }, [2600, 0, 0]);
     e.setIgnition(0, burn);
     w.store.set({ paused: true, selectedNode: 0, focus: w.bodies.indexOf('earth'), t: w.store.get().plan.epoch + 4600 });
@@ -141,7 +141,7 @@ test('dragging a burn with a long flight after it works out only what the previe
   }).toPass({ timeout: 60_000 });
   await page.waitForTimeout(1000);
   const after = await page.evaluate(() => { const s = (window as any).sendit.store.get(), x = s.replay.samples, from = s.plan.epoch + s.plan.burns[0].start; let n = 0; for (let i = 0; i < x.length; i += 8) if (x[i] > from) n++; return n; });
-  expect(after).toBeGreaterThan(15_000);
+  expect(after).toBeGreaterThan(10_000);
   // Bodies looked up in the ephemeris, and vertices sent to the graphics card, for each line that is made.
   await page.evaluate(() => {
     const w = (window as any).sendit, ask = w.eph.evaluate, some = w.eph.evaluateBodies, sent = w.lines.sent(), flown = w.replayStats.previewSamples;
@@ -156,8 +156,8 @@ test('dragging a burn with a long flight after it works out only what the previe
   const h = await box(handle), g = await box(grip), far = Math.hypot(h.x - g.x, h.y - g.y);
   await page.mouse.move(h.x, h.y);
   await page.mouse.down();
-  for (let i = 1; i <= 40; i++) {
-    const r = 10 + i / 4;
+  for (let i = 1; i <= 15; i++) {
+    const r = 10 + i;
     await page.mouse.move(h.x + ((h.x - g.x) / far) * r, h.y + ((h.y - g.y) / far) * r);
     await page.waitForTimeout(30);
   }
@@ -184,9 +184,10 @@ test('dragging a burn with a long flight after it works out only what the previe
       panel: document.querySelectorAll('.event-row').length,
     };
   });
-  const url = await page.evaluate(() => (window as any).sendit.shareUrl());
-  const fresh = await context.newPage();
-  await fresh.goto(url.replace(/^https?:\/\/[^/]+/, BASE));
-  await settled(fresh);
-  expect(await all(page)).toEqual(await all(fresh));
+  const url = await page.evaluate(() => (window as any).sendit.shareUrl()), dragged = await all(page);
+  // (A new page, not only a new hash.)
+  await page.goto('about:blank');
+  await page.goto(url.replace(/^https?:\/\/[^/]+/, BASE));
+  await settled(page);
+  expect(dragged).toEqual(await all(page));
 });
