@@ -173,7 +173,7 @@ export class LeaderboardPanel {
     } catch {
       /* not remembered */
     }
-    const nameIn = el('input', { type: 'text', id: 'lb-name', value: name, maxLength: 24, enterKeyHint: 'send', spellcheck: false, required: true });
+    const nameIn = el('input', { type: 'text', className: 'ui-input', id: 'lb-name', value: name, maxLength: 24, enterKeyHint: 'send', spellcheck: false, required: true });
     const go = button('Submit flight', null, 'primary', { type: 'submit' });
     const out = el('div', { className: 'lb-out', role: 'status' });
     out.setAttribute('aria-live', 'polite');
@@ -352,10 +352,10 @@ export class LeaderboardPanel {
     const d = el('details', { className: 'lb-id' }, el('summary', { textContent: 'Your identity key (export / import)' }));
     const p = el('p', { className: 'hint' });
     p.innerHTML = `Your entries belong to a secret key kept in this browser. <b>Losing it means losing ownership of your entries</b>: they stay on the board, but you can no longer improve them. Copy it to keep it safe or to use another device, and treat it like a password.`;
-    const out = el('input', { type: 'text', readOnly: true, className: 'lb-secret', ariaLabel: 'Your identity key', spellcheck: false });
+    const out = el('input', { type: 'text', readOnly: true, className: 'ui-input lb-secret', ariaLabel: 'Your identity key', spellcheck: false });
     const show = button('Show key', null);
     const copy = button('Copy', null);
-    const inp = el('input', { type: 'text', placeholder: 'Paste a key from another browser', className: 'lb-import', ariaLabel: 'Identity key to import', spellcheck: false, autocomplete: 'off' });
+    const inp = el('input', { type: 'text', placeholder: 'Paste a key from another browser', className: 'ui-input lb-import', ariaLabel: 'Identity key to import', spellcheck: false, autocomplete: 'off' });
     const use = button('Use this key', null);
     const msg = el('p', { className: 'hint', role: 'status' });
     show.onclick = async () => {
