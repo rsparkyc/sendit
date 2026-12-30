@@ -1167,7 +1167,7 @@ each for the time and the three components. Type a value; press − or + by the 
 row's label sideways; or use Arrow Up / Down or the mouse wheel in the field that has the focus. The steps below 0.1 m/s tune the projection, where 0.01 m/s before a
 flyby can move the next pass by 100,000 km and more; the burn is still flown only as closely as its engine allows ("Release: burn execution errors"), as their tooltips say. The name, engine and the remaining numbers are under Details.
 Always in view are the burn's Δv, its length and *Δv left* (`dvLeft` in `nodes.ts`): what the stage that fires it still has after this burn, on the same engine and with all above it as payload
-(the kilograms are in its tooltip and under Details). The readout *Δv left* in My readouts is the spacecraft's at the end of the whole flight.
+(the kilograms are in its tooltip and under Details). The readout *Δv left at end* in My readouts is another number: the spacecraft's, after every burn in the plan.
 "Aim for a flyby…" there (`aim-tool.ts`) adjusts the selected burn, one that has not fired yet, so the flight passes a body at the height and on the side asked for. It
 opens under the burn, needs no planner window, and runs the same corrector as the planner's Refine (`corrector.ts`). A result stays with the burn it is for, also when
 another is selected while it is worked out. For a burn that has fired the window offers "Correct course…" instead: a new burn for what the fired one missed by.

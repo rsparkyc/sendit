@@ -194,7 +194,9 @@ test('My readouts: five to start with; choose, search, remember; the numbers fol
   const w = windowOf(page, 'readouts');
   const names = () => w.locator('.mr-list .mr-row > span').allTextContents();
   const value = (id: string) => w.locator(`.mr-list [data-readout="${id}"] > b`);
-  expect(await names()).toEqual(['Apoapsis', 'Periapsis', 'Inclination', 'Period', 'Δv left']);
+  expect(await names()).toEqual(['Apoapsis', 'Periapsis', 'Inclination', 'Period', 'Δv left at end']);
+  expect(new Set(await w.locator('.mr-list .mr-row > span').evaluateAll((es) => es.map((e) => e.getClientRects().length + (e.scrollWidth > e.clientWidth && e.clientWidth ? 1 : 0)))), 'each name is on one line, whole').toEqual(new Set([1]));
+  expect(new Set(await w.locator('.mr-list .mr-row').evaluateAll((es) => es.map((e) => Math.round(e.getBoundingClientRect().height)))).size, 'rows of one height').toBe(1);
   await openWindow(page, 'orbit');
   // The same number, in the same words, as in the Orbit window.
   const inOrbit = await windowOf(page, 'orbit').locator('.orbit-kv').filter({ hasText: 'Periapsis' }).first().locator('b').textContent();
@@ -209,7 +211,7 @@ test('My readouts: five to start with; choose, search, remember; the numbers fol
   await find.fill('period');
   await w.locator('input[data-readout="period"]').uncheck();
   await w.getByRole('button', { name: 'Done' }).click();
-  expect(await names()).toEqual(['Apoapsis', 'Periapsis', 'Inclination', 'Δv left', 'Burn Δv']);
+  expect(await names()).toEqual(['Apoapsis', 'Periapsis', 'Inclination', 'Δv left at end', 'Burn Δv']);
   await expect(value('bdv')).toHaveText('—');
   const dv = async () => Number((await value('dvleft').textContent())!.replace(/[^\d]/g, ''));
   const full = await dv();
@@ -219,7 +221,7 @@ test('My readouts: five to start with; choose, search, remember; the numbers fol
   await expect.poll(async () => Math.abs(full - (await dv()) - 250)).toBeLessThanOrEqual(2);
   await page.reload();
   await settled(page);
-  expect(await names()).toEqual(['Apoapsis', 'Periapsis', 'Inclination', 'Δv left', 'Burn Δv']);
+  expect(await names()).toEqual(['Apoapsis', 'Periapsis', 'Inclination', 'Δv left at end', 'Burn Δv']);
 });
 
 test('a click, drag or wheel on a window never reaches the map', async ({ page }) => {

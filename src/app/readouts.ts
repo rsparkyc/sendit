@@ -172,7 +172,7 @@ export const READOUTS: readonly ReadoutDef[] = [
   ...plannedAndNow('side', 'Pass side'),
   ...plannedAndNow('time', 'Time of the pass'),
   ...plannedAndNow('vinf', 'Incoming excess speed'),
-  of('Vehicle', 'dvleft', 'Δv left', (s) => fmtDv(left(s).deltaV), (x) => isShort(x.s)),
+  of('Vehicle', 'dvleft', 'Δv left at end', (s) => fmtDv(left(s).deltaV), (x) => isShort(x.s)),
   of('Vehicle', 'dvused', 'Δv used', (s) => { const r = flown(s); return r && fmtDv(r.result.totalDeltaV); }),
   of('Vehicle', 'propleft', 'Propellant left', (s) => fmtMass(left(s).propellant)),
   orbit('mass', 'Mass at the cursor', (c) => fmtMass(c.mass), undefined, 'Vehicle'),

@@ -71,7 +71,7 @@ describe('delta-v left after a burn', () => {
     [a, b].forEach((x, i) => expect(stageDv(p, x, x.m0, 0)).toBe([350, 450][i] * G0 * Math.log(x.m0 / stageCutoffMass(p, i))));
   });
 
-  it('after the last burn of one stage on engine 1 is the readout “Δv left” before the flight', () => {
+  it('after the last burn of one stage on engine 1 is the readout “Δv left at end” before the flight', () => {
     const p = addNode(addNode(base, node(1000, [1000, 0, 0])).plan, node(5000, [500, 0, 0])).plan;
     const says = readout('dvleft').value({ s: { plan: p, replay: null } } as unknown as ReadoutSource);
     expect(says).toBe(fmtDv(dvLeft(p, nodesOf(p)[1])));
