@@ -156,9 +156,7 @@
 .pl-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; font-size: var(--fs-small); color: var(--text-2); }
 .pl-chip { min-height: 22px; padding: 1px 7px; font-size: var(--fs-small); border-radius: 11px; }
 .pl-choice { flex: 1 1 auto; }
-.pl-budget-out { min-width: 5.5em; font-variant-numeric: tabular-nums; color: var(--text); }
-.pl-slider-row { display: flex; gap: var(--sp-2); align-items: center; }
-.pl-range { flex: 1; min-height: 20px; padding: 0; background: none; border: 0; accent-color: var(--text-2); touch-action: none; }
+.pl-budget-out { min-width: 5.5em; }
 /* (One line of one height, whatever it says: it changes while a dot is dragged.) */
 .pl-chain-sum { height: calc(var(--fs-strong) * 1.6); line-height: calc(var(--fs-strong) * 1.6); font-variant-numeric: tabular-nums; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-chain-sum b { line-height: 1; font-size: var(--fs-strong); font-weight: 600; color: var(--text); }
@@ -195,7 +193,7 @@
 /* A resonant leg's choices are long sentences: one per line. */
 .pl-legplot-card[data-kind="resonant"] .pl-leg-controls select { flex-basis: 100%; }
 .pl-crank-row { min-width: 12rem; flex: 1 1 100%; }
-.pl-crank-out { min-width: 6.5em; font-variant-numeric: tabular-nums; }
+.pl-crank-out { min-width: 6.5em; }
 .pl-flyby-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px var(--sp-2); align-content: start; }
 .pl-flyby-card > .pl-card-title > span { white-space: nowrap; }
 .pl-pass-name { display: none; font-weight: 600; }

@@ -238,7 +238,7 @@ test('at the very end the time cursor can still be taken; a historical flight’
   const thumb = (await page.locator('input.scrub').boundingBox())!;
   await shot(page, 'whole');
   // Its whole handle, 8 px either way.
-  for (const dx of [-7, 0, 7]) expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.className, [r.x + r.width + dx, thumb.y + thumb.height / 2])).toBe('scrub');
+  for (const dx of [-7, 0, 7]) expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.matches('input.scrub'), [r.x + r.width + dx, thumb.y + thumb.height / 2])).toBe(true);
   await page.mouse.move(r.x + r.width + 5, thumb.y + thumb.height / 2);
   await page.mouse.down();
   await page.mouse.move(r.x + r.width / 2, thumb.y + thumb.height / 2, { steps: 5 });

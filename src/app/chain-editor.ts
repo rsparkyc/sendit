@@ -35,7 +35,7 @@ import { PLOT_HELP, PLOT_KEY, PorkchopPlot, type Landing, type PlotDot, type Pre
 import { freeLine, snapToFree } from './free-flyby';
 import { snapStep, type PlotLimits, type PlotPoint, type PlotView } from './plot-zoom';
 import type { PlotPicture } from './porkchop-view';
-import { button, el, esc } from './dom';
+import { button, el, esc, slider, sliderRow } from './dom';
 import { ChainMap, PassView } from './chain-views';
 import { leftForCapture, remedyButton, type Remedy } from './chain-remedy';
 import { arrivalOrbit, captureAt, captureFault, defaultCapture, orbitText, shapeOf, type CaptureOrbit, type CaptureShape } from './capture-orbit';
@@ -202,7 +202,7 @@ export class ChainEditor {
   private readonly launch = el('div', { className: 'pl-launch-at' });
   private readonly list = el('div', { className: 'pl-stops' });
   private readonly status = el('div', { className: 'hint pl-chain-status', role: 'status' });
-  private readonly budget = el('input', { type: 'range', className: 'pl-range', title: 'Δv budget, km/s' });
+  private readonly budget = slider({ title: 'Δv budget, km/s' });
   private readonly budgetOut = el('span', { className: 'pl-budget-out' });
   /** How far either way of the departure Search dates looks, in `view.range`'s unit: years about the Sun. */
   private searchYears: number;
@@ -390,7 +390,7 @@ export class ChainEditor {
     this.renderStops();
     this.renderKey();
     this.settings.append(
-      el('label', { className: 'pl-field' }, el('span', { textContent: 'Δv budget (whole chain)' }), el('div', { className: 'pl-slider-row' }, this.budget, this.budgetOut)),
+      el('label', { className: 'pl-field' }, el('span', { textContent: 'Δv budget (whole chain)' }), sliderRow(this.budget, this.budgetOut)),
       el('div', { className: 'pl-row' }, mode.box, zoom.box),
       el('div', { className: 'pl-days' }, this.win.root, el('div', { className: 'hint', textContent: 'Either way of the departure date (not before the mission starts, if the chain leaves after that). Flight times are tried from a third of each leg’s Hohmann time to two and a half times it.' })),
       el('div', { className: 'pl-row' },
@@ -1223,8 +1223,8 @@ export class ChainEditor {
         };
         controls.push(side);
       } else {
-        const crank = el('input', { type: 'range', className: 'pl-range pl-crank', min: '-180', max: '180', step: '1', value: String(Math.round(((leg.crank ?? 0) * 180) / Math.PI)), title: `Leg ${i} crank angle` });
-        const out = el('span', { className: 'pl-crank-out', textContent: `crank ${crank.value}°` });
+        const crank = slider({ className: 'pl-crank', min: '-180', max: '180', step: '1', value: String(Math.round(((leg.crank ?? 0) * 180) / Math.PI)), title: `Leg ${i} crank angle` });
+        const out = el('span', { className: 'ui-range-value pl-crank-out', textContent: `crank ${crank.value}°` });
         let turning = false;
         crank.oninput = () => {
           if (!turning) this.remember();
@@ -1236,7 +1236,7 @@ export class ChainEditor {
         crank.onchange = () => {
           turning = false;
         };
-        controls.push(el('div', { className: 'pl-slider-row pl-crank-row' }, crank, out));
+        controls.push(el('div', { className: 'ui-range-row pl-crank-row' }, crank, out));
       }
     } else {
       const revs = el('select', { className: 'ui-input', title: `Leg ${i} revolutions` });

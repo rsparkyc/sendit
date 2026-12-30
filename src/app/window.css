@@ -47,7 +47,7 @@
 .float-win.collapsed .fw-bar { border-bottom: 0; }
 .fw-move { cursor: move; }
 .fw-title { flex: 1 1 auto; min-width: 0; margin: 0; padding-left: var(--sp-2); font: 600 13px/1.4 system-ui, sans-serif; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fw-opacity { width: 28px; min-height: 0; padding: 0; background: none; border: 0; accent-color: var(--text-2); cursor: pointer; }
+input.ui-range.fw-opacity { width: 36px; margin-inline: 2px; }
 .fw-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; display: flex; flex-direction: column; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; text-shadow: 0 0 2px rgba(0, 0, 0, 0.85); }
 /* A window as tall as what is in it. */
 .float-win.fit .fw-body { flex: 0 1 auto; }
@@ -176,6 +176,23 @@ input.ui-check:disabled { opacity: 0.4; cursor: default; }
 .ui-check-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 22px; font-size: var(--fs-text); color: var(--text-2); cursor: pointer; }
 .ui-check-row:has(:disabled) { cursor: default; }
 html.touch .ui-check-row { min-height: 44px; }
+/* The one slider (dom.ts `slider`): a track and a light thumb, drawn the same in every browser, which each has its own names for them. */
+input.ui-range { --thumb: 14px; --track: 4px; appearance: none; -webkit-appearance: none; flex: 1; width: 100%; min-width: 0; height: 22px; min-height: 0; margin: 0; padding: 0; background: none; border: 0; cursor: pointer; touch-action: none; }
+input.ui-range.small { --thumb: 10px; --track: 3px; flex: none; }
+.ui-range::-webkit-slider-runnable-track { height: var(--track); background: var(--surface-3); border-radius: 2px; }
+.ui-range::-moz-range-track { height: var(--track); background: var(--surface-3); border-radius: 2px; }
+.ui-range::-webkit-slider-thumb { -webkit-appearance: none; box-sizing: border-box; width: var(--thumb); height: var(--thumb); margin-top: calc((var(--track) - var(--thumb)) / 2); background: var(--on); border: 0; border-radius: 50%; }
+.ui-range::-moz-range-thumb { box-sizing: border-box; width: var(--thumb); height: var(--thumb); background: var(--on); border: 0; border-radius: 50%; }
+.ui-range:enabled:hover::-webkit-slider-thumb { background: var(--on-hover); }
+.ui-range:enabled:hover::-moz-range-thumb { background: var(--on-hover); }
+.ui-range:enabled:active::-webkit-slider-thumb { background: #fff; }
+.ui-range:enabled:active::-moz-range-thumb { background: #fff; }
+input.ui-range:focus { outline: none; }
+input.ui-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px rgb(var(--win-rgb)), 0 0 0 4px var(--text); }
+input.ui-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 2px rgb(var(--win-rgb)), 0 0 0 4px var(--text); }
+input.ui-range:disabled { opacity: 0.4; cursor: default; }
+.ui-range-row { display: flex; align-items: center; gap: var(--sp-2); }
+.ui-range-value { flex: none; font-size: var(--fs-text); font-variant-numeric: tabular-nums; color: var(--text); }
 /* A stepper row (tuner.ts): label, value, − step +. The label is dragged sideways; 0 and ± show on hover and focus, in a place of their own. */
 .ui-step { display: flex; align-items: center; gap: 2px; min-height: 24px; border-radius: var(--radius); }
 .ui-step:hover, .ui-step:focus-within, .ui-step.dragging { background: var(--surface-1); }

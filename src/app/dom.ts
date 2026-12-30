@@ -176,6 +176,21 @@ export function checkRow(box: HTMLInputElement, text: string, title = ''): HTMLL
   return el('label', { className: 'ui-check-row', title }, box, el('span', { textContent: text }));
 }
 
+/** The one slider (window.css `ui-range`), for how something looks or an amount found by eye; `small`, in `className`: for a title bar. */
+export function slider(props: Partial<Omit<HTMLInputElement, 'dataset'>> = {}): HTMLInputElement {
+  const { className = '', min, max, step, value, ...rest } = props;
+  const s = el('input', { type: 'range', className: `ui-range ${className}`.trim(), ...rest });
+  // (In this order: a value is held to the limits and the step there are when it is set.)
+  for (const [k, v] of Object.entries({ min, max, step, value })) if (v !== undefined) s[k as 'min'] = v;
+  return s;
+}
+
+/** A slider with what it stands at beside it, in words. */
+export const sliderRow = (s: HTMLInputElement, value: HTMLElement): HTMLElement => {
+  value.classList.add('ui-range-value');
+  return el('div', { className: 'ui-range-row' }, s, value);
+};
+
 /** A part folded away behind its title; `foldNote` says in a few words what is in it. */
 export function fold(title: string, ...children: HTMLElement[]): HTMLDetailsElement {
   return el('details', { className: 'ui-fold' }, el('summary', {}, title, el('span', { className: 'ui-fold-note' })), ...children);

@@ -23,7 +23,7 @@
 import { bestEstimate } from './ahead';
 import { burnsIgnited, nowT } from './flight';
 import { earlyEnd, FlightEnd, type EndEditor } from './flight-end';
-import { button, el, formatMet, setText } from './dom';
+import { button, el, formatMet, setText, slider } from './dom';
 import { axisTime, fmtTime, otherTime, parseTime, predictedNote, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { stopOfBurn, tourLine } from './kept-tour';
 import { nodesOf } from './nodes';
@@ -137,7 +137,7 @@ export function tipText(marks: readonly { words: string; t: number }[], when: (t
 
 export class Timeline {
   readonly root: HTMLElement;
-  private readonly range = el('input', { type: 'range', min: '0', max: '100000', step: '1', className: 'scrub', title: 'Time cursor: drag to look anywhere along the flight. Nothing is flown or changed.', ariaLabel: 'Time cursor' });
+  private readonly range = slider({ min: '0', max: '100000', step: '1', className: 'scrub', title: 'Time cursor: drag to look anywhere along the flight. Nothing is flown or changed.', ariaLabel: 'Time cursor' });
   private readonly met = el('button', { className: 'scrub-met', type: 'button', onclick: () => setTimeMode(nextTimeMode(timeMode())) });
   private readonly track = el('div', { className: 'scrub-track' });
   private readonly ticks = el('div', { className: 'scrub-ticks' });
