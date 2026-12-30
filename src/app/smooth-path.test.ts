@@ -106,7 +106,7 @@ describe('the drawn line between samples', () => {
     expect(inside(smoothPath(ctx, INERTIAL, trajectoryFrom(other), all), a, b)).toBe(0);
     // One that is told of, however near the two are.
     expect(inside(smoothPath(ctx, INERTIAL, tr, all), a, b)).toBeGreaterThan(5);
-    const told = smoothPath(ctx, INERTIAL, trajectoryFrom(tr.data, [a]), all);
+    const told = smoothPath(ctx, INERTIAL, trajectoryFrom(tr.data, undefined, [a]), all);
     expect(inside(told, a, b)).toBe(0);
     expect(inside(told, b, tr.data[7 * 46])).toBeGreaterThan(5);
   });
@@ -115,7 +115,7 @@ describe('the drawn line between samples', () => {
     // Three flights: the second a third of a revolution ahead, the third two.
     const x = flight(12).data.slice(), n = x.length / 7;
     for (let i = 100; i < n; i++) x.set(orbit(x[7 * i], ((i < 200 ? 1 : 2) * 2 * Math.PI) / 3), 7 * i);
-    const seams = [x[7 * 99], x[7 * 200] - 1], tr = trajectoryFrom(x, seams);
+    const seams = [x[7 * 99], x[7 * 200] - 1], tr = trajectoryFrom(x, undefined, seams);
     for (const budget of [0, 1e6]) {
       const p = smoothPath(ctx, INERTIAL, tr, { ...all, budget }), z = p.times.length - 1;
       expect(p.gaps!.map((g) => [p.times[g], p.times[g + 1]])).toEqual([[x[7 * 99], x[7 * 100]], [x[7 * 199], x[7 * 200]]]);

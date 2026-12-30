@@ -429,10 +429,10 @@ store.subscribe((s, p) => {
   const r = bestEstimate(s);
   if (r !== bestEstimate(p)) {
     const x = r && drawnOf(r).samples;
-    trajectory = x && trajectoryFrom(toStride7(x), r.seams);
+    trajectory = x && flightLine(x, r.seams);
     strideHad = x && { samples: x, out: trajectory!.data };
     if (likeBefore?.of !== x) likeBefore = null;
-    readable = x && r.kept ? trajectoryFrom(toStride7(cutSamples(x, -Infinity, r.kept.from, Infinity, 1))) : trajectory;
+    readable = x && r.kept ? flightLine(cutSamples(x, -Infinity, r.kept.from, Infinity, 1)) : trajectory;
   }
   if (r !== bestEstimate(p) || s.ahead !== p.ahead) trajectoryDirty = true;
   // While a burn fires, only the purple line moves (drawCut); when it starts or ends, all of what is ahead is drawn anew.
@@ -1392,6 +1392,8 @@ function toStride7(samples: Float64Array): Float64Array {
   for (let i = from, a = from * REPLAY_SAMPLE_STRIDE, b = from * SAMPLE_STRIDE; i < to; i++, a += REPLAY_SAMPLE_STRIDE, b += SAMPLE_STRIDE) for (let k = 0; k < SAMPLE_STRIDE; k++) out[b + k] = samples[a + k];
   return out;
 }
+/** The trajectory through samples as the worker sends them; `seams`: where they go over to another flight. */
+const flightLine = (samples: Float64Array, seams?: readonly number[]): Trajectory => trajectoryFrom(toStride7(samples), samples, seams);
 
 // ---------------------------------------------------------------------------
 // Input: drag rotates, wheel zooms, a click on the trajectory adds a burn there
@@ -2110,10 +2112,10 @@ let pathJob: { job: SlicedJob<SmoothPath>; source: PathSource; t0: number } | nu
  * whole within a frame: then at most SMOOTH_WORK_DRAG samples and points are worked out, besides what is as in the flight before.
  * SMOOTH_POINTS_CUT: of the coast while a burn fires, made again many times a second. And for the purple coast past the next burn.
  */
-const SMOOTH_POINTS = 10_000;
+const SMOOTH_POINTS = 13_500;
 const SMOOTH_WORK_DRAG = 1500;
-const SMOOTH_POINTS_CUT = 3000;
-const SMOOTH_POINTS_COAST = 6000;
+const SMOOTH_POINTS_CUT = 4000;
+const SMOOTH_POINTS_COAST = 8000;
 const smoothDrag = (): boolean => !!grab || dragPreview.burn !== null;
 const smoothOptions = () => ({ seeds: smoothSeeds(), budget: SMOOTH_POINTS, ...(smoothDrag() ? { work: SMOOTH_WORK_DRAG } : {}) });
 const smoothSeeds = (): number[] => { const s = store.get(); return [...new Set([s.t, nowT(s)])]; };
@@ -2283,8 +2285,8 @@ function craftGlow(path: FramePath, before?: { glow: LineGlow; same: number } | 
     }
   });
   const ts = [...at].sort((a, b) => a - b).map((v) => times[v]);
-  const body = ts.map((t) => bodyIndex(dominantBody(t - r.plan.epoch)));
-  const parts = glowParts({ t: ts, period: ts.map(periodAt), body }, end);
+  const orbits = ts.map(orbitAt);
+  const parts = glowParts({ t: ts, period: orbits.map((x) => x.period), body: orbits.map((x) => x.body) }, end);
   if (first > 0) {
     const t = times[first];
     craftParts = [...craftParts!.filter((p) => p.t0 < t).map((p) => (p.t1 > t ? { ...p, t1: t } : p)), ...parts];
@@ -2511,7 +2513,7 @@ function drawTrajectory(frame: FrameSpec, path: FramePath & Partial<SmoothPath>,
       if (fresh < e) brightAndFaint(path, Math.max(a, fresh + 1), b, e, plannedOld, plannedFaint, glow?.data, lineSegments);
     });
     const c = firing || again ? null : s.ahead?.coast;
-    const tr = c && trajectory.data[(trajectory.n - 1) * SAMPLE_STRIDE] > tBurn ? trajectoryFrom(toStride7(c)) : null;
+    const tr = c && trajectory.data[(trajectory.n - 1) * SAMPLE_STRIDE] > tBurn ? flightLine(c) : null;
     if (tr && tr.n >= 2) {
       const p = coastLine(c!, tr, frame, tBurn);
       const z = p.times.length - 1;
@@ -2569,7 +2571,7 @@ function* bandMeshes(legs: readonly BandLeg[], center: Float64Array, frame: Fram
   const lines: AnchoredSegment[] = [], coastLines: AnchoredSegment[] = [];
   const fills: BandMeshes['fills'] = [];
   const pathOf = (x: Float64Array, leg: BandLeg) => {
-    const tr = trajectoryFrom(toStride7(cutSamples(x, leg.t0, legBright.get(leg.burn) ?? leg.t1, Infinity, 1)));
+    const tr = flightLine(cutSamples(x, leg.t0, legBright.get(leg.burn) ?? leg.t1, Infinity, 1));
     if (gaps) for (let i = 0; i < tr.n; i++) gaps.look(tr.data[i * SAMPLE_STRIDE]);
     const p = tr.n >= 2 ? trajectoryPath(ctx, frame, tr) : null;
     return p && p.times.length >= 2 ? p : null;
@@ -2646,7 +2648,7 @@ const cutDrawn = (): boolean => { const c = cutShown(store.get()); return !c || 
 
 function* cutMeshes(cut: NonNullable<AppState['cut']>, frame: FrameSpec): Generator<void, CutMeshes> {
   const coast: AnchoredSegment[] = [], faint: AnchoredSegment[] = [];
-  const tr = trajectoryFrom(toStride7(cut.coast));
+  const tr = flightLine(cut.coast);
   const p = tr.n >= 2 ? smoothPath(ctx, frame, tr, { seeds: [cut.plan.epoch + cut.t], budget: SMOOTH_POINTS_CUT }) : null;
   yield;
   const z = p ? p.times.length - 1 : 0;
@@ -2720,18 +2722,19 @@ function updateDrawn(): void {
 }
 /** Orbital period about the dominant body at absolute time t; NaN if unbound. */
 function periodAt(t: number): number {
+  return orbitAt(t).period;
+}
+/** The dominant body (index) at t, and the period about it (NaN when unbound or not known): asks for all the bodies once. */
+function orbitAt(t: number): { body: number; period: number } {
   const r = bestEstimate(store.get());
-  const st = new Float64Array(6);
-  const bp = new Float64Array(3);
-  const bv = new Float64Array(3);
-  if (!r || !trajectory || !stateAt(trajectory, t, st)) return NaN;
-  const di = bodyIndex(dominantBody(t - r.plan.epoch));
-  if (di < 0 || !eph.evaluateBodies(t, [di], bp, bv)) return NaN;
+  const body = r ? bodyIndex(dominantBody(t - r.plan.epoch)) : -1;
+  const bp = new Float64Array(3), bv = new Float64Array(3), st = tmpState;
+  if (body < 0 || !trajectory || !stateAt(trajectory, t, st) || !eph.evaluateBodies(t, [body], bp, bv)) return { body, period: NaN };
   const d = Math.hypot(st[0] - bp[0], st[1] - bp[1], st[2] - bp[2]);
   const v2 = (st[3] - bv[0]) ** 2 + (st[4] - bv[1]) ** 2 + (st[5] - bv[2]) ** 2;
-  const mu = BODIES[di].gm;
+  const mu = BODIES[body].gm;
   const inv = 2 / d - v2 / mu;
-  return inv > 0 ? 2 * Math.PI * Math.sqrt((1 / inv) ** 3 / mu) : NaN;
+  return { body, period: inv > 0 ? 2 * Math.PI * Math.sqrt((1 / inv) ** 3 / mu) : NaN };
 }
 
 // ---------------------------------------------------------------------------

@@ -57,15 +57,11 @@ export class ChainMap {
   /** Bodies the scale is for, and the scale: it moves in steps, so a drag does not make the map breathe. */
   private scale: { of: string; ext: number } | null = null;
   private size = { w: 0, h: 0 };
-  /** What the button takes of it at the bottom right. */
-  private keep = { w: 0, h: 0 };
 
-  /** `button`: shown on the map. */
-  constructor(button: HTMLElement) {
-    this.root = el('div', { className: 'pl-map' }, this.pic, this.note, button);
+  constructor() {
+    this.root = el('div', { className: 'pl-map' }, this.pic, this.note);
     new ResizeObserver(([e]) => {
       this.size = { w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) };
-      this.keep = { w: button.offsetWidth + 10, h: button.offsetHeight + 10 };
       this.draw();
     }).observe(this.pic);
   }
@@ -87,7 +83,7 @@ export class ChainMap {
     const of = p.seq.join();
     const ext = chainExtent(scene, this.scale?.of === of && active >= 0 ? this.scale.ext : null);
     this.scale = { of, ext };
-    this.write(chainSvg(p, { w, h, ext, active, keep: this.keep }, scene));
+    this.write(chainSvg(p, { w, h, ext, active }, scene));
   }
 }
 

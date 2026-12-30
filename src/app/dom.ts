@@ -212,3 +212,49 @@ export function fact(label: string): { root: HTMLElement; set(value: string, tit
     },
   };
 }
+
+export interface TabStrip<K extends string> {
+  /** The tabs alone: put it over the panels, or wherever it fits. */
+  root: HTMLElement;
+  /** Show this tab's panel and hide the others; with `focus`, go to its tab. */
+  show(key: K, focus?: boolean): void;
+}
+let strips = 0;
+/**
+ * The one tab strip (window.css `ui-tabs`): a tab for each panel, of which one shows, the first to begin with. A click, the
+ * arrow keys, Home and End show another. `shown` is told after each change, `show` included; `name` says what the tabs are of;
+ * `cls` places the strip.
+ */
+export function tabStrip<K extends string>(name: string, tabs: Record<K, { text: string; title?: string; panel: HTMLElement }>, shown: (key: K) => void = () => {}, cls = ''): TabStrip<K> {
+  const id = `ui-tabs-${++strips}`;
+  const keys = Object.keys(tabs) as K[];
+  const buttons = keys.map((key, i) => {
+    const { text, title = '', panel } = tabs[key];
+    const b = el('button', { type: 'button', id: `${id}-${key}`, role: 'tab', textContent: text, title });
+    panel.id ||= `${id}-${key}-panel`;
+    panel.role = 'tabpanel';
+    panel.setAttribute('aria-labelledby', b.id);
+    b.setAttribute('aria-controls', panel.id);
+    b.onclick = () => show(key);
+    b.onkeydown = (e) => {
+      const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: keys.length - 1 }[e.key];
+      if (to === undefined || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      show(keys[(to + keys.length) % keys.length], true);
+    };
+    return b;
+  });
+  const mark = (key: K) => keys.forEach((k, i) => {
+    tabs[k].panel.hidden = k !== key;
+    buttons[i].ariaSelected = String(k === key);
+    buttons[i].tabIndex = k === key ? 0 : -1;
+  });
+  const show = (key: K, focus = false) => {
+    mark(key);
+    shown(key);
+    if (focus) buttons[keys.indexOf(key)].focus();
+  };
+  mark(keys[0]);
+  return { root: el('div', { className: `ui-tabs ${cls}`, role: 'tablist', ariaLabel: name }, ...buttons), show };
+}

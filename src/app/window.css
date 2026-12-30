@@ -150,6 +150,15 @@ select[aria-expanded="true"] { outline: 2px solid var(--edge-strong); outline-of
 .ui-list-row[aria-disabled="true"] { opacity: 0.45; }
 .ui-list-head { padding: 6px 7px 2px; font-size: var(--fs-small); color: var(--text-2); }
 .ui-list-group + *, .ui-list-row + .ui-list-group { margin-top: 4px; }
+/* The one tab strip (dom.ts `tabStrip`), along the top of what its tabs show: they share its width, and the one shown is light. */
+.ui-tabs { flex: none; display: flex; font: var(--fs-text)/1 system-ui, sans-serif; background: var(--panel-solid); border-bottom: 1px solid var(--edge); }
+.ui-tabs > button { flex: 1 1 auto; min-height: 26px; padding: 0 4px; font: inherit; color: var(--text-2); background: none; border: 0; cursor: pointer; }
+.ui-tabs > button + button { border-left: 1px solid var(--edge); }
+.ui-tabs > button:hover { color: var(--text); background: var(--surface-1); }
+.ui-tabs > button[aria-selected="true"] { color: var(--on-text); background: var(--on); }
+.ui-tabs > button[aria-selected="true"]:hover { background: var(--on-hover); }
+.ui-tabs > button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.ui-tabs > button[aria-selected="true"]:focus-visible { outline-color: var(--on-text); }
 /* A few choices side by side, one of them on. */
 .ui-seg { flex: none; display: inline-flex; border: 1px solid var(--edge); border-radius: var(--radius); overflow: hidden; }
 .ui-seg > button { min-height: 20px; padding: 0 8px; font: var(--fs-small)/1 system-ui, sans-serif; color: var(--text-2); background: none; border: 0; cursor: pointer; }
