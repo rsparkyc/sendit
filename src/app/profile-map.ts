@@ -9,15 +9,18 @@
 import * as THREE from 'three';
 import { computeFrame, newFrameState, toFrame, type FrameSpec } from './frames';
 import { MAP } from './palette';
-import { anchorSegments, trajectoryPathJob, type AnchoredSegment, type FrameContext, type FramePath, type SlicedJob } from './paths';
+import { anchorSegments, type AnchoredSegment, type FrameContext, type FramePath, type SlicedJob } from './paths';
 import type { PassPair } from './profile-view';
 import type { SceneLayer } from './scene';
+import { smoothTrajectoryJob } from './smooth-path';
 import type { AppState } from './store';
 import { SAMPLE_STRIDE, trajectoryFrom } from './trajectory';
 import { REPLAY_SAMPLE_STRIDE } from './mission-layer';
 
 /** Longest a frame spends on the line, ms. */
 const SLICE_MS = 6;
+/** Points added to it, at most, so that it is as smooth as the flight's own line (smooth-path.ts) at its start, its passes and its end. */
+const SMOOTH_POINTS = 5000;
 
 export interface PassMark { i: number; at: Float64Array; now: Float64Array | null }
 
@@ -78,7 +81,8 @@ export class ProfileMap implements SceneLayer {
       this.lacks = false;
       const x = planned.samples, n = x.length / REPLAY_SAMPLE_STRIDE, seven = new Float64Array(n * SAMPLE_STRIDE);
       for (let i = 0; i < n; i++) seven.set(x.subarray(i * REPLAY_SAMPLE_STRIDE, i * REPLAY_SAMPLE_STRIDE + SAMPLE_STRIDE), i * SAMPLE_STRIDE);
-      this.job = n > 1 ? { job: trajectoryPathJob(ctx, frame, trajectoryFrom(seven)), from: x[0], to: x[(n - 1) * REPLAY_SAMPLE_STRIDE] } : null;
+      const from = x[0], to = x[(n - 1) * REPLAY_SAMPLE_STRIDE], seeds = [from, ...pairs.map((p) => p.planned.t), to];
+      this.job = n > 1 ? { job: smoothTrajectoryJob(ctx, frame, trajectoryFrom(seven), { seeds, budget: SMOOTH_POINTS }), from, to } : null;
     }
     const markKey = [...key, pairs];
     if (!same(this.markKey, markKey) || (this.lacksMark && this.coverage !== coverage)) {

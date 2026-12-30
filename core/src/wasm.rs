@@ -406,6 +406,8 @@ struct Engine {
     /// plan's burn start times (engine_preview_begin resumes from one).
     snaps: Vec<crate::mission::engine::Snapshot>,
     snap_starts: Vec<f64>,
+    /// engine_marks_ptr.
+    marks: Vec<f64>,
     /// The drag preview in progress (engine_preview_begin / engine_preview_step).
     preview: Option<crate::mission::engine::Preview>,
     /// The state at the start of that flight, for a burn with no snapshot before it (display only).
@@ -433,7 +435,7 @@ pub extern "C" fn engine_new() -> u32 {
     let asset = file("checkpoints-1950-2100.bin");
     match crate::data::ephemeris(&w, asset.as_deref(), Some(&d.checkpoint_version)) {
         Ok((eph, fm)) => {
-            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d), result: [0.0; 10], snaps: Vec::new(), snap_starts: Vec::new(), preview: None, start_snap: None, exact_from: None, tracking: None, rough: None, rel: Vec::new() }));
+            ENGINE.with(|e| *e.borrow_mut() = Some(Engine { world: crate::mission::replay::MissionWorld { eph, fm, d }, state0: w.initial.clone(), samples: Vec::new(), poles: crate::mission::objectives::Poles::new(&w, d), result: [0.0; 10], snaps: Vec::new(), snap_starts: Vec::new(), marks: Vec::new(), preview: None, start_snap: None, exact_from: None, tracking: None, rough: None, rel: Vec::new() }));
             0
         }
         Err(m) => {
@@ -506,13 +508,15 @@ pub extern "C" fn engine_samples_len() -> usize {
 /// TypeScript's shapes (src/mission/wire.rs); the evaluation is the
 /// campaign mission's (evaluate(mission, result, world, plan.epoch, plan)),
 /// null for any other id. Samples as engine_replay. Returns 0, or 1 when the
-/// plan did not decode (the reason in the report).
+/// plan did not decode (the reason in the report). "per step" may be how the
+/// samples are taken by turn instead (mission/sampling.rs Sampling::parse), here and
+/// in engine_preview_begin: nothing else depends on it.
 #[unsafe(no_mangle)]
 pub extern "C" fn engine_replay_full(ptr: *const u8, len: usize) -> u32 {
     let t = text(ptr, len);
     let mut f = t.splitn(3, '\n');
     let (mission, per_step, plan) = (f.next().unwrap_or(""), f.next().unwrap_or("12"), f.next().unwrap_or(""));
-    let per_step: u32 = per_step.parse().unwrap_or(12).max(1);
+    let sampling = crate::mission::sampling::Sampling::parse(per_step);
     ENGINE.with(|e| {
         let mut g = e.borrow_mut();
         let en = g.as_mut().expect("engine_new first");
@@ -530,15 +534,16 @@ pub extern "C" fn engine_replay_full(ptr: *const u8, len: usize) -> u32 {
         o.tracking = en.tracking.clone();
         let starts: Vec<f64> = p.burns.iter().map(|b| p.epoch + b.start).collect();
         let until = starts.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let (r, s, snaps) = crate::mission::engine::replay_with_snapshots(&p, &mut en.world, &o, per_step, until);
-        let (n, first) = (crate::mission::engine::STRIDE, per_step as usize * crate::mission::engine::STRIDE);
-        en.start_snap = (s.len() > first).then(|| {
+        let crate::mission::engine::Drawn { result: r, samples: s, snaps, first, marks } = crate::mission::engine::replay_drawn(&p, &mut en.world, &o, sampling, until);
+        let n = crate::mission::engine::STRIDE;
+        en.marks = marks;
+        en.start_snap = first.filter(|&t| s.len() > n && t <= r.final_t).map(|t| {
             let stages = p.stages();
             let stage = r.ascent.as_ref().map_or(0, |a| a.upper_stage);
             let mut y = [0.0; 7];
             y.copy_from_slice(&s[1..n]);
             let dry_mass = crate::mission::ascent::mass_above(&stages, stage as isize) + stages[stage].dry_mass;
-            crate::mission::engine::Snapshot { t: s[0], y, h: s[first] - s[0], dry_mass, stage }
+            crate::mission::engine::Snapshot { t: s[0], y, h: t - s[0], dry_mass, stage }
         });
         en.snaps = snaps;
         en.snap_starts = starts;
@@ -553,6 +558,16 @@ pub extern "C" fn engine_replay_full(ptr: *const u8, len: usize) -> u32 {
     })
 }
 
+/// When every 16th step of the latest engine_replay_full ended (engine.rs MARK), absolute s.
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_marks_ptr() -> *const f64 {
+    ENGINE.with(|e| e.borrow().as_ref().map_or(std::ptr::null(), |en| en.marks.as_ptr()))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_marks_len() -> usize {
+    ENGINE.with(|e| e.borrow().as_ref().map_or(0, |en| en.marks.len()))
+}
+
 /// Start a drag preview (mission/engine.rs Preview): input "per step\nburn index\nencoded plan". It resumes
 /// from the last snapshot the last engine_replay_full took before that burn's start (in its plan and in this
 /// one), so it is valid only when everything else before the burn is what that replay flew (the caller checks).
@@ -563,7 +578,7 @@ pub extern "C" fn engine_preview_begin(ptr: *const u8, len: usize) -> u32 {
     let t = text(ptr, len);
     let mut f = t.splitn(3, '\n');
     let (per_step, k, plan) = (f.next().unwrap_or("12"), f.next().unwrap_or(""), f.next().unwrap_or(""));
-    let per_step: u32 = per_step.parse().unwrap_or(12).max(1);
+    let sampling = crate::mission::sampling::Sampling::parse(per_step);
     ENGINE.with(|e| {
         let mut g = e.borrow_mut();
         let en = g.as_mut().expect("engine_new first");
@@ -584,7 +599,7 @@ pub extern "C" fn engine_preview_begin(ptr: *const u8, len: usize) -> u32 {
         let Some(&base) = en.snap_starts.get(k) else { return 2 };
         let limit = (p.epoch + b.start).min(base);
         let Some(snap) = en.snaps.iter().rev().find(|s| s.t < limit).copied() else { return 2 };
-        match crate::mission::engine::Preview::start_rough(&p, &mut en.world, &snap, per_step, crate::mission::dispersion::Dispersion::of(en.exact_from, en.tracking.as_ref()), en.rough) {
+        match crate::mission::engine::Preview::start_rough(&p, &mut en.world, &snap, sampling, crate::mission::dispersion::Dispersion::of(en.exact_from, en.tracking.as_ref()), en.rough) {
             Ok(pv) => {
                 en.preview = Some(pv);
                 en.result[0] = snap.t;
