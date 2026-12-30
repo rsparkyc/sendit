@@ -232,8 +232,6 @@
 .pl-strip { flex: 0 0 clamp(120px, min(35cqh + 27px, 100% - 252px), 367px); min-height: 0; display: flex; border-bottom: 1px solid var(--edge); }
 /* Three views in one place, as wide in each, and over them their tabs. (27 px in the strip's height is for those; longer words go on two lines.) */
 .pl-views { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; background: #0b0f18; }
-.pl-view-tabs { display: flex; border-width: 0 0 1px; border-radius: 0; background: var(--panel-solid); }
-.pl-view-tabs > button { flex: 1 1 auto; min-height: 26px; padding: 0 4px; font-size: var(--fs-text); }
 .pl-map { position: relative; flex: 1 1 0; min-height: 0; }
 .pl-map-pic { position: absolute; inset: 0; }
 .pl-map-pic > svg { display: block; }
@@ -252,7 +250,7 @@
 .beside .pl-strip.big > .pl-views { flex: 1 1 0; width: auto; border-right: 0; }
 /* The tabs and the map's own controls are on one line there, for a taller map: it is as tall as before there were tabs. */
 .pl-strip.big > .pl-views { position: relative; }
-.pl-strip.big .pl-view-tabs { position: absolute; z-index: 2; inset: 0 auto auto 0; width: 20em; font-size: var(--fs-text); border-right-width: 1px; }
+.pl-strip.big .pl-view-tabs { position: absolute; z-index: 2; inset: 0 auto auto 0; width: 20em; border-right: 1px solid var(--edge); }
 .pl-strip.big .pl-where-head { position: sticky; top: 0; z-index: 1; box-sizing: border-box; min-height: 27px; padding: 0 6px 0 calc(20em + var(--sp-2)); font-size: var(--fs-text); background: var(--panel-solid); border-bottom: 1px solid var(--edge); }
 .pl-where-head, .pl-routes-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); padding: 4px 6px; font-size: var(--fs-small); color: var(--text-2); }
 :is(.pl-where-head, .pl-routes-head) > label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }

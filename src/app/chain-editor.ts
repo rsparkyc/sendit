@@ -35,7 +35,7 @@ import { PLOT_HELP, PLOT_KEY, PorkchopPlot, type Landing, type PlotDot, type Pre
 import { freeLine, snapToFree } from './free-flyby';
 import { snapStep, type PlotLimits, type PlotPoint, type PlotView } from './plot-zoom';
 import type { PlotPicture } from './porkchop-view';
-import { el, esc } from './dom';
+import { el, esc, tabStrip, type TabStrip } from './dom';
 import { ChainMap, PassView } from './chain-views';
 import { leftForCapture, remedyButton, type Remedy } from './chain-remedy';
 import { arrivalOrbit, captureAt, captureFault, defaultCapture, orbitText, shapeOf, type CaptureOrbit, type CaptureShape } from './capture-orbit';
@@ -199,8 +199,8 @@ export class ChainEditor {
   private readonly results: ChainResults;
   /** What stays over the part that scrolls: the map, and beside it, in a wide window, the results. */
   private readonly strip = el('div', { className: 'pl-strip' });
-  /** The three views in one place, and the tab of each over them. */
-  private readonly views: Record<InPlace, { tab: HTMLButtonElement; root: HTMLElement }>;
+  /** The tabs of the three views in one place. */
+  private readonly views: TabStrip<InPlace>;
   private readonly map = new ChainMap();
   /** "Where next?" is enlarged: it stays so while another view, which never is, is looked at. */
   private enlarged = false;
@@ -331,11 +331,11 @@ export class ChainEditor {
     });
     const wheres = `Every ${view.noun}’s lines of equal v∞, and which orbits the next pass can give`;
     const routes = 'Whole sequences of flybys that could get there with a small launch';
-    this.views = {
-      map: { tab: this.viewTab('map', 'Chain', 'The chain from above'), root: this.map.root },
-      routes: { tab: this.viewTab('routes', 'Routes', routes), root: this.routes.root },
-      where: { tab: this.viewTab('where', 'Where next?', wheres), root: this.where.root },
-    };
+    this.views = tabStrip('View', {
+      map: { text: 'Chain', title: 'The chain from above', panel: this.map.root },
+      routes: { text: 'Routes', title: routes, panel: this.routes.root },
+      where: { text: 'Where next?', title: wheres, panel: this.where.root },
+    }, (what) => this.inPlace(what), 'pl-view-tabs');
     this.win = new NumberField({
       label: 'Search range ±', name: `Search range, ${view.range.unit} either way`, unit: view.range.unit, digits: [1, 1], step: 0,
       limits: () => [view.range.least, view.range.most],
@@ -367,10 +367,9 @@ export class ChainEditor {
     const opens = (what: InPlace, text: string, title: string) => {
       const b = btn(text, () => {}, `pl-${what}-btn`, `${text}${text.endsWith('?') ? '' : ':'} ${title}`);
       b.onclick = (e) => {
-        this.showInPlace(what);
-        this.strip.scrollIntoView({ block: 'nearest' });
         // (From the keyboard: on to the view. The mouse leaves the focus to the window.)
-        if (e.detail === 0) this.views[what].tab.focus();
+        this.views.show(what, e.detail === 0);
+        this.strip.scrollIntoView({ block: 'nearest' });
       };
       return b;
     };
@@ -446,15 +445,8 @@ export class ChainEditor {
     const body = this.root.firstElementChild!;
     const main = el('div', { className: 'pl-chain-main' });
     body.replaceWith(main);
-    for (const [k, { tab, root }] of Object.entries(this.views)) {
-      Object.assign(root, { id: `pl-view-${k}`, role: 'tabpanel' });
-      root.setAttribute('aria-labelledby', tab.id);
-    }
-    const views = Object.values(this.views);
-    this.strip.append(el('div', { className: 'pl-views' },
-      el('div', { className: 'ui-seg pl-view-tabs', role: 'tablist', ariaLabel: 'View' }, ...views.map((v) => v.tab)),
-      ...views.map((v) => v.root)));
-    this.showInPlace('map');
+    this.strip.append(el('div', { className: 'pl-views' }, this.views.root, this.map.root, this.routes.root, this.where.root));
+    this.views.show('map');
     main.append(this.strip, body);
     const after = this.results.root.nextElementSibling!;
     new ResizeObserver(([e]) => {
@@ -787,35 +779,10 @@ export class ChainEditor {
     return this.capture && captureAt(id, this.capture, soiOf(id));
   }
 
-  /** The tab of one of the views in the map's place. The arrow keys, Home and End go from tab to tab. */
-  private viewTab(what: InPlace, text: string, title: string): HTMLButtonElement {
-    const b = el('button', { type: 'button', id: `pl-view-tab-${what}`, role: 'tab', textContent: text, title });
-    b.setAttribute('aria-controls', `pl-view-${what}`);
-    b.onclick = () => this.showInPlace(what);
-    b.onkeydown = (e) => {
-      const all = Object.keys(this.views) as InPlace[];
-      const i = all.indexOf(what);
-      const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: all.length - 1 }[e.key];
-      if (to === undefined || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const next = all[(to + all.length) % all.length];
-      this.showInPlace(next);
-      this.views[next].tab.focus();
-    };
-    return b;
-  }
-
-  /** What is in the map's place: the top-down map, suggested routes, or where the next pass can go. */
-  private showInPlace(what: InPlace): void {
+  /** What is in the map's place now: the top-down map, suggested routes, or where the next pass can go. */
+  private inPlace(what: InPlace): void {
     this.strip.classList.toggle('where', what !== 'map');
     this.strip.classList.toggle('big', what === 'where' && this.enlarged);
-    for (const [k, { tab, root }] of Object.entries(this.views)) {
-      const on = k === what;
-      root.hidden = !on;
-      tab.ariaSelected = String(on);
-      tab.tabIndex = on ? 0 : -1;
-    }
     this.draw();
   }
 
