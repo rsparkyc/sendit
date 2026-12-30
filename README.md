@@ -673,7 +673,11 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     picked and those of the body in view are named. Each pass is placed relative to its body at its own time, so being late does not
     look like missing. A click on a ring gives the numbers and leads to Correct course for that pass.
   - *The numbers* are readouts (group "Planned pass"): height, side, time and incoming speed, planned and now. On plan means as good as a
-    correction would make it: the height within 5 % or 10 km (`flownTolerance`), and the side as closely.
+    correction would make it: the height within 5 % or 10 km (`flownTolerance`), the side as closely, and the ship leaves for the next stop as
+    planned (`pass-leaving.ts`). For that last one the velocity it leaves with relative to the body, and the start from another place that being early
+    or late gives it, may be off by no more m/s than a pass at the edge of the height allowed (or a thousandth of the body's own speed, if that
+    is more). It does not count when the next planned pass is made all the same, nor after the last pass, where only going into orbit or flying on does.
+    A pass like that is labeled "9 h early, leaves 240 m/s off plan".
   - *The aims stay the targets* of Correct course; a planned pass without an aim noted is offered as one. The burns after a corrected pass
     are not worked out again: the list of passes shows which are off plan then, and says to fly past the body first and correct for the next
     one after it, which aims the chain's own burn there again.
@@ -1019,6 +1023,9 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   parking band, the dry mass, a virtual orbit's other end) and says so. Digits too fine to be shown are kept. A run of steps is one step to undo.
   Commas between thousands (35,786 km) are read where the app writes them; elsewhere a comma is a decimal one.
   A held − or + goes on until it is let go or the pointer slides off it, also when what it changes moves the button (`tuner.ts`, #304).
+- **Dropdowns** (`select-list.ts`): every `<select>` opens the app's own list, not the browser's. The `<select>` keeps the
+  options, value, label and `change`; presses and keys that would open the system menu are taken over for the whole page
+  (`ownSelects`), and one shared list is shown in the top layer, inside the window, dialog or popover the dropdown is in.
 - **Map labels** (`label-layout.ts`, pure; `labels.ts` applies it): priority by kind, raised for the
   selected item and for items near the time cursor in time; labels never overlap each other or sit on a
   globe (a marker over a planet gets its name outside the disc with a leader line); markers within a few
@@ -1213,6 +1220,15 @@ Earth shows a 2048 day map; phones keep the bundled tier and skip the disk haze;
 under 2 GB of memory get no clouds. Clouds are hidden while Earth is under 24 device px in radius
 (the depth buffer cannot separate 8 km from the ground at that range). Cosmetic only: nothing here
 touches the physics. `e2e/atmosphere.e2e.ts` checks the layers and takes screenshots.
+
+**The Sun** (`src/app/sun-fx.ts`, `sun-corona.ts`, `sun-prominences.ts`). Two looks that cross-fade by the size of
+the disc on screen (`flareAt`, `detailAt`, roughly 15 to 70 px across). Far away, a bright star: a soft glare over the
+map whose strength is the part of the disc no body covers, and a small halo at the Sun's own depth. Close up: limb
+darkening, a thin chromosphere, a corona whose streamers belong to places on the Sun, and prominences, 3D strands
+standing on the surface that go around the limb with the camera. Planets cover all of it. No bloom pass and no image
+assets; the same Sun on every load. The prominences drift slowly by wall time: an idle page redraws them at 15 fps at
+most, only while the disc is on screen and over 80 px across, and not under reduced motion (`sunTick` in `main.ts`;
+tests hold the time with `senditSunFx.hold`). `e2e/sun-fx.e2e.ts` checks it and takes screenshots.
 
 To try the streamed tiers locally: `scripts/build-remote-textures.sh`, then `pnpm dev`.
 `e2e/texture-tiers.e2e.ts` checks the tiers in the built site (the streamed part only when

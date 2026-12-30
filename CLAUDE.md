@@ -88,6 +88,7 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
 - **One control for a number with a unit:** `NumberField` (`number-field.ts`), the third of that family: the digit
   picked is the step, and the unit stands in the box, not in the label. In a table or a dense form use its `compact`
   form (the box alone), not another control. The Burns window's Δv rows (`Tuner`) are the exception: they share one step.
+- **One dropdown:** a plain `<select>`; `select-list.ts` gives every one the app's own list, so never open or build another.
 
 ## Running things locally
 

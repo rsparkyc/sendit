@@ -4,10 +4,11 @@ import { nowT } from './flight';
 import type { TrajectoryEvent } from './mission-layer';
 import { fmtAngle, fmtSpeed } from './numfmt';
 import { BODIES } from './physics';
-import { expectedPasses, passOff, type Pass, type PassOff } from './profile';
+import { expectedPasses, passesOff, type Pass, type PassOff } from './profile';
 import type { AppState, ReplayView } from './store';
 import { fmtTime, plannerDate, timeEpoch, timeMode } from './timefmt';
-import { roughDistance } from './tracking-view';
+import { noticedTime } from './pass-scale';
+import { about, roughDistance } from './tracking-view';
 import { fromSurface } from './units';
 
 export interface PassPair {
@@ -27,7 +28,8 @@ export function passPairs(s: Shown): readonly PassPair[] {
   if (!s.planned || !r) return NONE;
   if (made?.planned === s.planned && (made.r === r || r.preview !== null)) return made.pairs;
   const now = expectedPasses(s.planned.passes, r.result.events);
-  made = { planned: s.planned, r, pairs: s.planned.passes.map((planned, i) => ({ planned, now: now[i], off: now[i] && passOff(planned, now[i]!) })) };
+  const off = passesOff(s.planned.passes, now);
+  made = { planned: s.planned, r, pairs: s.planned.passes.map((planned, i) => ({ planned, now: now[i], off: off[i] })) };
   return made.pairs;
 }
 
@@ -48,9 +50,22 @@ export const passTime = (t: number): string => (timeMode() === 'met' ? fmtTime(t
 
 export const passHeight = (p: Pass): string => (p.impact && p.altitude < 1000 ? 'hits the surface' : fromSurface(p.altitude, p.body));
 
-/** "531,000 km off plan", "on plan", or that it does not come by. */
+/** "9 h early"; null when it is too little to matter at that body. (An arrival into orbit has its burn, and the moons after it, to be in time for.) */
+function timeOff(p: PassPair): string | null {
+  const t = p.off?.t ?? 0;
+  return Math.abs(t) < (p.planned.leaves === 'stays' ? 60 : noticedTime(p.planned.body)) ? null : `${about(Math.abs(t))} ${t < 0 ? 'early' : 'late'}`;
+}
+
+/** Where it goes instead, after a pass as aimed: "leaves 240 m/s off plan". */
+function astrayText(p: PassPair, cost: number | null): string {
+  if (cost === null) return p.planned.leaves === 'stays' ? 'flies on, off plan' : 'stays in orbit, off plan';
+  return p.planned.leaves === 'stays' ? 'off plan' : `leaves ${Number(cost.toPrecision(2)).toLocaleString('en-US')} m/s off plan`;
+}
+
+/** "531,000 km off plan", "9 h early, leaves 240 m/s off plan", "on plan", or that it does not come by. */
 export function offText(p: PassPair): string {
   if (!p.off) return `no pass of ${bodyName(p.planned.body)} any more`;
+  if (p.off.astray) return [timeOff(p), astrayText(p, p.off.astray.cost)].filter((x) => x).join(', ');
   return p.off.onPlan ? 'on plan' : `${roughDistance(p.off.apart)} off plan`;
 }
 
@@ -68,6 +83,7 @@ export function pairOf(pairs: readonly PassPair[], ev: TrajectoryEvent): (PassPa
 export function explainPass(p: PassPair): string {
   const b = bodyName(p.planned.body);
   if (!p.now || !p.off) return `The flight as planned passes ${b} here. As things stand now it does not come by ${b} around that time.`;
+  if (p.off.astray) return `The flight as planned passes ${b} here. As things stand now it passes as high and on the same side, but goes elsewhere from there: ${offText(p)}.`;
   return p.off.onPlan ? `The flight as planned passes ${b} here, and it is on target.`
     : `The flight as planned passes ${b} here. As things stand now it passes ${roughDistance(p.off.apart)} from this point.`;
 }
