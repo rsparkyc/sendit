@@ -865,7 +865,7 @@ layout.addWindow('burn', 'Burns', nodesPanel.root, { size: { w: 388, h: 2000 }, 
 layout.addWindow('readouts', 'My readouts', readouts.root, { size: { w: 280, h: 560 }, fit: true, side: 'right', tools: [readouts.chooseBtn], opened: () => readouts.opened() });
 readouts.onResize = () => layout.arrange(); // (the windows below make room)
 layout.addWindow('orbit', 'Orbit', orbitPanel.root, { size: { w: 360, h: 640 }, fit: true, side: 'right' });
-layout.addWindow('target', 'Target', targetPanel.root, { size: { w: 340, h: 560 }, fit: true, side: 'right', opened: () => targetPanel.show() });
+layout.addWindow('target', 'Target', targetPanel.root, { size: { w: 340, h: 560 }, min: { w: 300, h: 140 }, fit: true, side: 'right', opened: () => targetPanel.show() });
 targetPanel.onResize = () => layout.arrange();
 layout.addWindow('results', 'Results', page(new ResultsPanel(ui).root, panelFold('results-events', eventsPanel.root, true), leaderboard.root), { size: { w: 360, h: 760 }, fit: true, side: 'right' });
 layout.addWindow('map', 'Map', page(hud.viewPanel, viewOptions.root, panelFold('map-frame', hud.infoPanel), panelFold('map-time', hud.timePanel), panelFold('map-perf', hud.perfPanel)), { size: { w: 364, h: 760 }, fit: true, side: 'right' });

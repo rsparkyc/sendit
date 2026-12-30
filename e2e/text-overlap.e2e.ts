@@ -69,24 +69,40 @@ for (const { name, days, dv, longest } of [
   });
 }
 
-test('Orbit, Δv, Launch, the status bar and the timeline: no text is cut off or over another in a narrow place', async ({ page }) => {
+test('Orbit, Δv, Launch, the number fields, the status bar and the timeline: no text is cut off or over another in a narrow place', async ({ page }) => {
   test.setTimeout(240_000);
   await fly(page, 4383, 4500);
   await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ t: w.store.get().plan.epoch + 3000 * 86400, paused: true }); });
   // The last label of the scale ends before the box after it.
+  await expect(page.locator('.scrub-axis .ax').last()).toHaveText('4383.0d');
   expect(await problems(page.locator('.scrubber'))).toEqual([]);
   await clock(page, 'utc');
-  for (const id of ['orbit', 'results', 'launch'] as const) {
+  /** Every row of a window, scrolled to, in the narrowest it gets. */
+  const narrow = async (id: WindowId, ...folds: string[]) => {
     const win = await openWindow(page, id);
-    if (id === 'results') await unfold(win, 'Δv and propellant');
-    if (id === 'launch') await unfold(win, 'Altitude and azimuth charts');
-    await resize(page, id, win, 240);
-    for (const box of await win.locator('.kv, table, .ui-step, .chart').all()) {
-      await box.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    for (const f of folds) await unfold(win, f);
+    await resize(page, id, win, 200);
+    for (const row of await win.locator('.kv, table, .ui-step').filter({ visible: true }).all()) {
+      await row.evaluate((e) => e.scrollIntoView({ block: 'center' }));
       expect(await problems(win), id).toEqual([]);
     }
     await win.locator('.fw-close').click();
-  }
+  };
+  await narrow('orbit');
+  await narrow('results', 'Δv and propellant');
+  await narrow('vehicle');
+  // A label longer than its column takes of the field, instead of running into it.
+  await page.evaluate(() => (window as any).sendit.planner.open('chain'));
+  await unfold(page.locator('.planner'), 'Budget, colors and search');
+  const range = page.locator('.planner .ui-step', { hasText: 'Search range' });
+  await range.scrollIntoViewIfNeeded();
+  expect(await problems(range)).toEqual([]);
+  await page.evaluate(() => (window as any).sendit.planner.close());
+  // A mission that begins on a launcher: what its ascent leaves, with the name of the stage that reaches orbit.
+  await page.evaluate(() => (window as any).sendit.editor.selectMission('lunar-flyby'));
+  await settled(page);
+  await narrow('launch', 'Ascent breakdown');
+
   await page.setViewportSize({ width: 800, height: 700 });
   await page.evaluate(() => { document.querySelector('.topbar .chip')!.textContent = '✗ Projected: atmospheric entry'; });
   expect(await problems(page.locator('.topbar'))).toEqual([]);
