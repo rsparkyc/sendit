@@ -32,40 +32,75 @@ const ONE = [expect.any(Number)];
 test.describe('stacked rows', () => {
   test.skip(({ browserName }) => browserName !== 'chromium', 'layout is checked in Chromium');
 
-  test('Launch and Burns: boxes, − and + are under each other, on every clock', async ({ page }) => {
-    await open(page);
-    await page.evaluate(() => (window as any).sendit.editor.selectMission('sandbox'));
-    await settled(page);
-    await page.evaluate(() => (window as any).sendit.editor.addNode(4000, { kind: 'orbital', body: 'earth' }, [600, 0, 0]));
-    await settled(page);
-    for (const mode of ['met', 'utc']) {
-      await page.evaluate((m) => (window as any).sendit.setTimeMode(m), mode);
-      await openWindow(page, 'launch');
-      expect(await columns(page.locator('.launch-box')), mode).toEqual({ rows: 4, box: ONE, dec: ONE, inc: ONE });
-      await openWindow(page, 'burn');
-      expect(await columns(page.locator('.node-detail')), mode).toEqual({ rows: 4, box: ONE, dec: ONE, inc: ONE });
-      // All of the time is in its box.
-      expect(await page.locator('.node-detail .met-input').evaluate((i: HTMLInputElement) => i.scrollWidth - i.clientWidth)).toBeLessThanOrEqual(0);
+  /** Every step a row can have, from the least to the largest there is in its number: its text keeps clear of − and +, and they stay. */
+  async function everyStep(page: Page, rows: Locator): Promise<Set<string>> {
+    const said = new Set<string>();
+    for (const row of await rows.all()) {
+      if (!(await row.isVisible())) continue;
+      const input = row.locator('input'), amount = row.locator('.ui-step-amount');
+      const look = () => amount.evaluate((a) => {
+        const r = document.createRange(), x = (e: Element) => e.getBoundingClientRect();
+        r.selectNodeContents(a);
+        const t = r.getBoundingClientRect(), dec = x(a.previousElementSibling!), inc = x(a.parentElement!.querySelector('.inc')!);
+        return { text: a.textContent!, clear: t.left >= dec.right && t.right <= inc.left, at: [dec.left, inc.left] };
+      });
+      await input.press('End');
+      for (let k = 0; k < 12; k++) await input.press('ArrowRight');
+      const first = await look();
+      for (let k = 0; k < 12; k++) {
+        const now = await look();
+        expect(now, now.text).toEqual({ text: now.text, clear: true, at: first.at });
+        said.add(now.text);
+        await input.press('ArrowLeft');
+      }
     }
-    await openWindow(page, 'launch');
-    await page.locator('select[title="How the flight starts"]').selectOption('state');
-    await expect(page.locator('.orbit-box')).toBeVisible();
-    expect(await columns(page.locator('.orbit-box'))).toEqual({ rows: 7, box: ONE, dec: ONE, inc: ONE });
-    // A step of many digits moves nothing, and keeps clear of its buttons.
-    const row = page.locator('.orbit-box .ui-step', { hasText: 'Ap alt' }), i = row.locator('input');
-    await i.fill('35786');
-    await i.press('Enter');
-    for (let k = 0; k < 5; k++) await i.press('ArrowLeft');
-    await expect(row.locator('.ui-step-amount')).toHaveText('10000');
-    await expect(row.getByRole('button', { name: /\+10000 km$/ })).toBeVisible();
-    expect(await columns(page.locator('.orbit-box'))).toEqual({ rows: 7, box: ONE, dec: ONE, inc: ONE });
-    expect(await row.locator('.ui-step-amount').evaluate((a) => {
-      const r = document.createRange();
-      r.selectNodeContents(a);
-      const text = r.getBoundingClientRect();
-      return text.left >= a.previousElementSibling!.getBoundingClientRect().right && text.right <= a.nextElementSibling!.getBoundingClientRect().left;
-    })).toBe(true);
-  });
+    return said;
+  }
+
+  // The columns hold in whatever font the system has: its own, and a wide one.
+  for (const font of ['', 'Verdana, "DejaVu Sans", sans-serif']) {
+    test(`Launch and Burns: boxes, − and + are under each other, on every clock, ${font ? 'in a wide font' : 'in the system’s font'}`, async ({ page }) => {
+      await open(page);
+      if (font) await page.addStyleTag({ content: `* { font-family: ${font} !important; }` });
+      await page.evaluate(() => (window as any).sendit.editor.selectMission('sandbox'));
+      await settled(page);
+      await page.evaluate(() => (window as any).sendit.editor.addNode(4000, { kind: 'orbital', body: 'earth' }, [600, 0, 0]));
+      await settled(page);
+      for (const mode of ['met', 'utc', 'tdb']) {
+        await page.evaluate((m) => (window as any).sendit.setTimeMode(m), mode);
+        await openWindow(page, 'launch');
+        expect(await columns(page.locator('.launch-box')), mode).toEqual({ rows: 4, box: ONE, dec: ONE, inc: ONE });
+        await openWindow(page, 'burn');
+        expect(await columns(page.locator('.node-detail')), mode).toEqual({ rows: 4, box: ONE, dec: ONE, inc: ONE });
+        // All of the time is in its box.
+        expect(await page.locator('.node-detail .met-input').evaluate((i: HTMLInputElement) => i.scrollWidth - i.clientWidth)).toBeLessThanOrEqual(0);
+      }
+      expect(await everyStep(page, page.locator('.node-detail .ui-step:has(.met-input)'))).toContain('1 month');
+      await page.locator('.node-detail').getByRole('button', { name: 'Coarse' }).click();
+      await everyStep(page, page.locator('.node-detail .ui-step:has(.dv)'));
+
+      await openWindow(page, 'launch');
+      await page.locator('select[title="How the flight starts"]').selectOption('state');
+      const orbit = page.locator('.orbit-box');
+      await expect(orbit).toBeVisible();
+      const far = orbit.locator('.ui-step', { hasText: 'Ap alt' });
+      await far.locator('input').fill('357860');
+      await far.locator('input').press('Enter');
+      expect(await columns(orbit)).toEqual({ rows: 7, box: ONE, dec: ONE, inc: ONE });
+      const steps = await everyStep(page, orbit.locator('.ui-step'));
+      for (const s of ['1 month', '10k km', '100k km', '100°']) expect(steps).toContain(s);
+      expect(await columns(orbit)).toEqual({ rows: 7, box: ONE, dec: ONE, inc: ONE });
+      // (To a screen reader it is the whole number.)
+      await expect(far.getByRole('button', { name: /\+100000 km$/ })).toBeVisible();
+
+      const vehicle = await openWindow(page, 'vehicle');
+      const wet = vehicle.locator('.craft-edit .ui-step', { hasText: 'Wet mass' });
+      if (!(await wet.isVisible())) await unfold(vehicle, 'Spacecraft');
+      await wet.locator('input').fill('1234567');
+      await wet.locator('input').press('Enter');
+      expect(await everyStep(page, wet)).toContain('1M kg');
+    });
+  }
 
   test('the controls page: a time, two numbers and a length', async ({ page }) => {
     await page.goto(`${BASE}/controls.html`);

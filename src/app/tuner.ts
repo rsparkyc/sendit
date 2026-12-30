@@ -91,6 +91,12 @@ export interface TunerOptions extends StepperOptions {
   zero?(): void;
 }
 
+/** A step of a thousand or more, which is a power of ten: 10k, 1M. */
+const short = (digits: string): string => {
+  const [n, sign] = ([[1e9, 'G'], [1e6, 'M'], [1e3, 'k']] as const).find(([k]) => Number(digits) >= k)!;
+  return `${Number(digits) / n}${sign}`;
+};
+
 export abstract class Stepper {
   readonly root: HTMLElement;
   readonly input: HTMLInputElement;
@@ -132,11 +138,11 @@ export abstract class Stepper {
   /** Take what was typed; false when it is not a value. */
   protected abstract take(text: string): boolean;
 
-  /** Say how much a step is. In the row a long one goes without its unit, which is in the box: the place for it stays as wide. */
+  /** Say how much a step is. In the row there is room for “100M km” (window.css `.ui-step-amount`): thousands are said short, 10k km. */
   protected sayStep(text: string): void {
     if (this.stepSaid === text) return;
     this.stepSaid = text;
-    this.amount.textContent = text.replace(/^(\d{4,}) .*/, '$1');
+    this.amount.textContent = text.replace(/^\d{4,}/, short);
     this.dec.setAttribute('aria-label', `${this.name}: −${text}`);
     this.inc.setAttribute('aria-label', `${this.name}: +${text}`);
   }
@@ -335,7 +341,11 @@ export class Tuner extends Stepper {
   constructor(private readonly o: TunerOptions) {
     super(o);
     const quiet = (text: string, title: string, f: () => void) => button(text, f, 'icon', { title, ariaLabel: `${o.name ?? o.label}: ${title.toLowerCase()}` });
-    if (o.zero && o.negate) this.input.before(el('span', { className: 'ui-step-quiet' }, quiet('0', 'Set to zero', () => o.zero!()), quiet('±', 'Flip sign', () => o.negate!())));
+    // In the box, before the number, which keeps clear of them.
+    const box = el('span', { className: 'ui-time-box' });
+    this.input.replaceWith(box);
+    if (o.zero && o.negate) box.append(el('span', { className: 'ui-step-quiet' }, quiet('0', 'Set to zero', () => o.zero!()), quiet('±', 'Flip sign', () => o.negate!())));
+    box.append(this.input);
     const sync = () => this.sayStep(o.levelText(o.levels[o.choice.level]));
     o.choice.onChange(sync);
     sync();

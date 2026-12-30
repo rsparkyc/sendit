@@ -467,9 +467,9 @@ html.touch .ascent-detail summary { min-height: 44px; display: flex; align-items
 .chart .curpt { fill: var(--burn); stroke: #000; stroke-width: 1; }
 .chart-read { font: 11px var(--mono); color: var(--fg); min-height: 1.4em; }
 /* One label column for all of the Launch window. */
-.start { --label-w: 65px; --step-w: 38px; }
+.start { --label-w: 65px; }
 .time { --label-w: 48px; } /* (one row) */
-.launch-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.launch-box { row-gap: 6px; }
 .launch-box > .ascent-summary { position: sticky; top: 0; z-index: 3; background: var(--panel-solid); padding: 4px 6px; margin: 0 -6px 4px; border-bottom: 1px solid var(--line); }
 .launch-box > .ascent-summary.fail { background: #2a0f12; }
 
