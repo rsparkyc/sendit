@@ -207,7 +207,7 @@ input.ui-range:disabled { opacity: 0.4; cursor: default; }
 .ui-step .ui-input { flex: 1; min-height: 22px; padding-block: 1px; text-align: right; }
 /* (As wide as the longest there is, in whatever font, so that − stays and stands under the − of the row above.) */
 .ui-step-amount { flex: none; display: inline-grid; justify-items: center; font-size: var(--fs-small); color: var(--text-2); white-space: nowrap; }
-.ui-step-amount::after { content: '100M km\A 100 m/s\A 1 month'; height: 0; overflow: hidden; visibility: hidden; white-space: pre; }
+.ui-step-amount::after { content: '100M km\A 0.001 m/s\A 1 month'; height: 0; overflow: hidden; visibility: hidden; white-space: pre; }
 .ui-step .ui-step-btn { font-size: 15px; line-height: 1; color: var(--text); background: var(--surface-2); border-color: var(--edge); }
 .ui-step .ui-step-btn:hover { background: var(--surface-3); }
 /* Out of reach (its time has passed): just the value. */
@@ -230,8 +230,8 @@ input.ui-range:disabled { opacity: 0.4; cursor: default; }
 /* Made narrow, the value goes before the size of its step (which the buttons still say): in every row of the group. */
 :is(.start, .time) > .sec-body { container-type: inline-size; }
 @container (max-width: 325px) { .time .ui-time > .ui-step-amount { display: none; } }
-@container (max-width: 350px) { .start .ui-rows > .ui-step > .ui-step-amount { display: none; } }
-@container (max-width: 372px) { .nodes .ui-rows > .ui-step > .ui-step-amount { display: none; } }
+@container (max-width: 356px) { .start .ui-rows > .ui-step > .ui-step-amount { display: none; } }
+@container (max-width: 378px) { .nodes .ui-rows > .ui-step > .ui-step-amount { display: none; } }
 .ui-time-box { flex: 1; min-width: 0; min-height: 22px; display: flex; align-items: center; background: var(--field); border: 1px solid var(--edge); border-radius: var(--radius); }
 .ui-time-box:focus-within { border-color: var(--edge-strong); }
 .ui-time-box:has([aria-invalid="true"]) { border-color: var(--bad); }

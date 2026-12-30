@@ -138,7 +138,7 @@ export abstract class Stepper {
   /** Take what was typed; false when it is not a value. */
   protected abstract take(text: string): boolean;
 
-  /** Say how much a step is. In the row there is room for “100M km” (window.css `.ui-step-amount`): thousands are said short, 10k km. */
+  /** Say how much a step is. In the row there is room for “100M km” and “0.001 m/s” (window.css `.ui-step-amount`): thousands are said short, 10k km. */
   protected sayStep(text: string): void {
     if (this.stepSaid === text) return;
     this.stepSaid = text;
