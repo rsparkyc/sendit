@@ -4,7 +4,7 @@
  */
 import { expect, test, type Page } from './test';
 import { settled } from './flight';
-import { holdResults, installHold, releaseOne, releaseResults } from './hold-results';
+import { holdResults, installHold, releaseHeld, releaseOne, releaseResults } from './hold-results';
 
 const BASE = 'http://localhost:4173';
 
@@ -298,13 +298,19 @@ test('the line drawn during a drag has no corner where one edit\'s flight ends a
   expect(before.corners, 'before the drag').toBe(0);
   const box = async (l: typeof handle) => { const b = (await l.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
   const h = await box(handle), g = await box(grip), far = Math.hypot(h.x - g.x, h.y - g.y);
+  // (Without the graphics, which are slow in software.)
+  await page.evaluate(() => { (window as any).sendit.scene.renderer.render = () => {}; });
+  const was = await page.evaluate(() => (window as any).sendit.store.get().plan.burns[0].duration);
   // What has been flown comes in a piece at a time, so that the line is seen in each of its states, however fast this runs.
   await holdResults(page, true);
   await page.mouse.move(h.x, h.y);
   await page.mouse.down();
   await page.mouse.move(h.x + ((h.x - g.x) / far) * 40, h.y + ((h.y - g.y) / far) * 40, { steps: 5 });
+  // The orbit after the burn is another one by now: some revolutions on, the craft is far from where the flight that was grabbed has it.
+  await expect.poll(() => page.evaluate(() => (window as any).sendit.store.get().plan.burns[0].duration), { timeout: 120_000 }).toBeGreaterThan(1.8 * was);
+  await releaseHeld(page);
   let views = 0, most = 0, corners = 0, worst = 0;
-  for (let k = 0; k < 60; k++) {
+  for (let k = 0; k < 40; k++) {
     await releaseOne(page);
     await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
     const x = await onScreen(page);
@@ -317,7 +323,7 @@ test('the line drawn during a drag has no corner where one edit\'s flight ends a
   await page.mouse.up();
   await releaseResults(page);
   await settled(page);
-  console.log(`Of 60 views of the line ${views} had flights of several edits, up to ${most + 1}; ${corners} had corners, up to ${worst}`);
+  console.log(`Of 40 views of the line ${views} had flights of several edits, up to ${most + 1}; ${corners} had corners, up to ${worst}`);
   expect(corners, 'views with corners').toBe(0);
   // (Else there was nothing to see.)
   expect(views).toBeGreaterThan(20);

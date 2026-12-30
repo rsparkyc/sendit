@@ -7,7 +7,7 @@ import type { Page } from '@playwright/test';
 /** Before the page is opened: from then on results (first looks and whole flights) wait while they are held. */
 export async function installHold(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const hold = { on: false, previews: false, waiting: [] as (() => void)[], release() { this.on = false; for (const f of this.waiting.splice(0)) f(); }, one() { this.waiting.shift()!(); } };
+    const hold = { on: false, previews: false, waiting: [] as (() => void)[], release() { this.on = false; for (const f of this.waiting.splice(0)) f(); }, one() { this.waiting.shift()!(); }, all() { for (const f of this.waiting.splice(0)) f(); } };
     (window as any).__hold = hold;
     const setter = Object.getOwnPropertyDescriptor(Worker.prototype, 'onmessage')!.set!;
     window.Worker = class extends Worker {
@@ -30,3 +30,5 @@ export async function releaseOne(page: Page): Promise<void> {
   await page.waitForFunction(() => (window as any).__hold.waiting.length > 0, null, { timeout: 60_000 });
   await page.evaluate(() => (window as any).__hold.one());
 }
+/** Give the page all that is held by now, at once, and go on holding. */
+export const releaseHeld = (page: Page): Promise<void> => page.evaluate(() => (window as any).__hold.all());
