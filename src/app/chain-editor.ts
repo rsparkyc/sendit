@@ -198,6 +198,8 @@ export class ChainEditor {
   private readonly strip = el('div', { className: 'pl-strip' });
   private readonly map: ChainMap;
   private readonly where: PassMap;
+  /** "Where next?" is enlarged: it stays so while another view, which never is, is looked at. */
+  private enlarged = false;
   private readonly routes: RouteList;
   /** The flybys' close-ups, by stop (0-based), and where leg 1 starts: the launch. */
   private passes = new Map<number, PassView>();
@@ -307,6 +309,7 @@ export class ChainEditor {
       go: (stop, id) => this.addNext(stop, id),
       plan: (leg, orbit) => this.planLeg(leg, orbit),
       enlarge: (on) => {
+        this.enlarged = on;
         this.strip.classList.toggle('big', on);
         this.draw();
       },
@@ -760,6 +763,7 @@ export class ChainEditor {
   private showInPlace(what: 'map' | 'where' | 'routes'): void {
     const focus = this.strip.contains(document.activeElement) || document.activeElement?.classList.contains('pl-routes-btn');
     this.strip.classList.toggle('where', what !== 'map');
+    this.strip.classList.toggle('big', what === 'where' && this.enlarged);
     const all = { map: this.map.root, where: this.where.root, routes: this.routes.root };
     for (const [k, root] of Object.entries(all)) root.hidden = k !== what;
     if (focus) all[what].querySelector<HTMLElement>('.ui-btn')!.focus();

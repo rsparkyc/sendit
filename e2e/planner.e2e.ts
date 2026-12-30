@@ -1155,6 +1155,50 @@ test('flyby chain: Where next? takes the map\'s place, reads out the next orbit,
   expect(errors).toEqual([]);
 });
 
+test('flyby chain: Where next? enlarged takes no room from the routes or the top-down map, and its button says what it is', async ({ page }) => {
+  const pl = await whereNext(page);
+  await pl.evaluate((e) => { Object.assign(e.style, { left: '8px', top: '40px', width: '1310px', height: '865px' }); });
+  await expect(pl.locator('.pl-chain.beside')).toHaveCount(1);
+  const rest = [pl.locator('.pl-legs'), pl.locator('.pl-stop').first(), pl.locator('.pl-legplots .pl-canvas').first()];
+  const all = async (visible: boolean) => {
+    for (const part of rest) await expect(part).toBeVisible({ visible });
+  };
+  const enlarge = pl.getByRole('button', { name: 'Enlarge', exact: true });
+  const smaller = pl.getByRole('button', { name: 'Smaller', exact: true });
+  // With a route of the list as the chain, as it was found.
+  await pl.getByRole('button', { name: /^Suggest routes/ }).click();
+  await pl.locator('select[title="Where the routes go"]').selectOption('jupiter');
+  await expect(pl.locator('.pl-route-row').first()).toContainText('By Venus, Earth, Earth', { timeout: 30_000 });
+  await pl.locator('.pl-route-row').first().click();
+  await expect(pl.locator('.pl-stop')).toHaveCount(5);
+  await searched(pl);
+  await pl.getByRole('button', { name: /^Back to the top-down map/ }).click();
+  await pl.getByRole('button', { name: /^Where next/ }).click();
+  await all(true);
+  await enlarge.click();
+  await all(false);
+  await expect(smaller).toBeVisible();
+  // The routes and the map have their usual size, with the results, the stops and the plots.
+  await pl.getByRole('button', { name: /^Back to the top-down map/ }).click();
+  await pl.getByRole('button', { name: /^Suggest routes/ }).click();
+  await expect(pl.locator('.pl-routes')).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/4p-routes-after-enlarge.png` });
+  await all(true);
+  await pl.getByRole('button', { name: /^Back to the top-down map/ }).click();
+  await expect(pl.locator('svg.pl-chain-map')).toBeVisible();
+  await all(true);
+  // Back at Where next?, it is as large as it was, and the button says so.
+  await pl.getByRole('button', { name: /^Where next/ }).click();
+  await all(false);
+  await expect(smaller).toBeVisible();
+  await expect(enlarge).toHaveCount(0);
+  await smaller.click();
+  await all(true);
+  await expect(enlarge).toBeVisible();
+  await expect(smaller).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('flyby chain: the lines of all planets on one map; where two cross is a leg, planned with the v∞ of both', async ({ page }) => {
   const pl = await whereNext(page);
   await pl.locator('select[title="At the last stop"]').selectOption('circular');
