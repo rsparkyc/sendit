@@ -61,6 +61,44 @@ test('a low orbit is drawn as a curve around the cursor on a flight of many revo
   }
 });
 
+test('every revolution of a long flight and of the coast past its next burn is drawn without corners, not only those near the cursor', async ({ page }) => {
+  await page.goto(`${BASE}/`);
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`${BASE}/`);
+  await settled(page);
+  // 18 hours in a low orbit, a burn to a high one and 100 days there; the coast without that burn is some 9 days of the low one.
+  await page.evaluate(() => {
+    const e = (window as any).sendit.editor, burn = 0.77 * 86400;
+    e.selectMission('sandbox');
+    e.setDuration(100 * 86400);
+    e.addNode(burn, { kind: 'orbital', body: 'earth' }, [2820, 0, 0]);
+    e.setIgnition(0, burn);
+  });
+  await settled(page);
+  // The largest corner of each line as it is on the graphics card, degrees.
+  const corners = await page.evaluate(() => {
+    const { scene } = (window as any).sendit, out: Record<string, [number, number]> = {};
+    for (const part of ['trajectory', 'planned', 'plannedFaint', 'coast', 'coastFaint']) {
+      let most = 0, count = 0;
+      for (const s of scene[part].segs) {
+        const v = s.line.geometry.getAttribute('position').array;
+        for (let i = 3; i + 3 < v.length; i += 3) {
+          const x = [0, 1, 2].map((k) => v[i + k] - v[i - 3 + k]), y = [0, 1, 2].map((k) => v[i + 3 + k] - v[i + k]);
+          count++;
+          most = Math.max(most, Math.acos(Math.max(-1, Math.min(1, (x[0] * y[0] + x[1] * y[1] + x[2] * y[2]) / Math.hypot(...x) / Math.hypot(...y)))));
+        }
+      }
+      out[part] = [count, (most * 180) / Math.PI];
+    }
+    return out;
+  });
+  console.log(`Vertices and largest corner: ${JSON.stringify(corners)}`);
+  expect(corners.plannedFaint[0]).toBeGreaterThan(5000);
+  expect(corners.coastFaint[0]).toBeGreaterThan(20_000);
+  // (With points around the cursor only: 17 and 14.)
+  for (const part of Object.keys(corners)) expect(corners[part][1], part).toBeLessThan(4);
+});
+
 test('dragging the last burn of a long flight works out only what comes after it, and stays smooth before it', async ({ page }) => {
   test.setTimeout(240_000);
   await page.goto(`${BASE}/`);
